@@ -72,15 +72,24 @@ jobs:
           path: packages/renderer/web/pkg
           key: wasm-${{ hashFiles('packages/renderer/crates/**', 'packages/renderer/Cargo.toml', 'packages/renderer/Cargo.lock', 'packages/renderer/rust-toolchain.toml', 'packages/renderer/web/src/user-shaders.ts', 'packages/renderer/scripts/build-wasm.sh', 'packages/renderer/scripts/wasm-env.sh') }}
 
+      # The Node addon this runner's tests load (packages/renderer-node), keyed on
+      # its Rust inputs. Built on ubuntu-latest, so never the one published: the
+      # `addons` jobs build those, on an older glibc.
+      - id: addon
+        uses: actions/cache/restore@v4
+        with:
+          path: packages/renderer-node/npm/linux-x64-gnu/ms-renderer-node.node
+          key: addon-test-${{ runner.os }}-${{ hashFiles('packages/renderer/crates/**', 'packages/renderer/web/src/user-shaders.ts', 'packages/renderer-node/native/**', 'packages/renderer-node/scripts/build-addon.mjs') }}
+
       # rustup reads packages/renderer/rust-toolchain.toml: the pinned
       # toolchain and the wasm32 target.
       - name: Install the pinned Rust toolchain
-        if: steps.wasm.outputs.cache-hit != 'true'
+        if: steps.wasm.outputs.cache-hit != 'true' || steps.addon.outputs.cache-hit != 'true'
         working-directory: packages/renderer
         run: rustup toolchain install && rustc --version
 
       - name: Cache cargo
-        if: steps.wasm.outputs.cache-hit != 'true'
+        if: steps.wasm.outputs.cache-hit != 'true' || steps.addon.outputs.cache-hit != 'true'
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: packages/renderer
@@ -105,6 +114,7 @@ jobs:
       - name: Build libraries
         env:
           MS_WASM_CACHED: ${{ steps.wasm.outputs.cache-hit == 'true' && '1' || '0' }}
+          MS_ADDON_CACHED: ${{ steps.addon.outputs.cache-hit == 'true' && '1' || '0' }}
         run: pnpm build:lib
 
       # build:lib skips apps/*, but the example apps import this one.
@@ -118,7 +128,15 @@ jobs:
           path: packages/renderer/web/pkg
           key: ${{ steps.wasm.outputs.cache-primary-key }}
 
-      # Every build output is a dist/ folder, plus the renderer's web/pkg. Tracked
+      - name: Cache the addon
+        if: steps.addon.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: packages/renderer-node/npm/linux-x64-gnu/ms-renderer-node.node
+          key: ${{ steps.addon.outputs.cache-primary-key }}
+
+      # Every build output is a dist/ folder, plus the renderer's web/pkg and the
+      # test addon (renderer-node's npm/linux-x64-gnu). Tracked
       # files stay out: web/pkg holds a committed .d.ts that a Linux build rewrites
       # with other crate hashes, and unpacking it would dirty the release's tree.
       - name: Pack the build
@@ -126,6 +144,7 @@ jobs:
           echo "$GITHUB_SHA" > build-sha.txt
           find packages apps/shaders -name node_modules -prune -o -type d -name dist -print > build-files.txt
           echo packages/renderer/web/pkg >> build-files.txt
+          echo packages/renderer-node/npm/linux-x64-gnu/ms-renderer-node.node >> build-files.txt
           echo build-sha.txt >> build-files.txt
           xargs git ls-files -- < build-files.txt > build-tracked.txt
           tar -I zstd -cf build.tar.zst -X build-tracked.txt -T build-files.txt
@@ -137,6 +156,67 @@ jobs:
           path: build.tar.zst
           retention-days: 7
           compression-level: 0
+
+  # The addon for every platform @motionscript/renderer-node ships, each in its
+  # platform package's folder, uploaded for the release workflow to publish.
+  # Linux builds on 22.04 (glibc 2.35), so Debian 12 and Ubuntu 22.04 load it;
+  # darwin-x64 cross-compiles on Apple silicon. Cached by target and inputs.
+  addons:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { id: darwin-arm64, os: macos-14, target: aarch64-apple-darwin }
+          - { id: darwin-x64, os: macos-14, target: x86_64-apple-darwin }
+          - { id: linux-x64-gnu, os: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
+          - { id: linux-arm64-gnu, os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu }
+          - { id: win32-x64-msvc, os: windows-2022, target: x86_64-pc-windows-msvc }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - id: addon
+        uses: actions/cache/restore@v4
+        with:
+          path: packages/renderer-node/npm/${{ matrix.id }}/ms-renderer-node.node
+          key: addon-${{ matrix.target }}-${{ hashFiles('packages/renderer/crates/**', 'packages/renderer/web/src/user-shaders.ts', 'packages/renderer-node/native/**', 'packages/renderer-node/scripts/build-addon.mjs') }}
+
+      - name: Install the pinned Rust toolchain and the target
+        if: steps.addon.outputs.cache-hit != 'true'
+        working-directory: packages/renderer-node/native
+        run: rustup toolchain install && rustup target add ${{ matrix.target }} && rustc --version
+
+      - name: Cache cargo
+        if: steps.addon.outputs.cache-hit != 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: packages/renderer-node/native
+          key: ${{ matrix.target }}
+
+      - name: Build the addon
+        if: steps.addon.outputs.cache-hit != 'true'
+        run: node packages/renderer-node/scripts/build-addon.mjs --target ${{ matrix.target }}
+
+      - if: steps.addon.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: packages/renderer-node/npm/${{ matrix.id }}/ms-renderer-node.node
+          key: ${{ steps.addon.outputs.cache-primary-key }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: renderer-node-${{ matrix.id }}
+          path: packages/renderer-node/npm/${{ matrix.id }}/ms-renderer-node.node
+          if-no-files-found: error
+          retention-days: 7
 
   lint-typecheck:
     needs: [gate, build]
@@ -211,7 +291,16 @@ jobs:
 
       # Each package may pin its own Playwright, and so its own Chromium.
       - name: Install Playwright Chromium
-        run: pnpm --filter @motionscript/browser --filter ${{ matrix.also }} exec playwright install --with-deps chromium
+        run: pnpm --filter @motionscript/browser exec playwright install --with-deps chromium
+
+      - name: Install Playwright Chromium for ${{ matrix.also }}
+        if: matrix.also == '@motionscript/react'
+        run: pnpm --filter @motionscript/react exec playwright install --with-deps chromium
+
+      # headless renders in-process on wgpu's software adapter (lavapipe, from Mesa) and encodes with ffmpeg: no browser.
+      - name: Install Mesa's Vulkan driver and ffmpeg
+        if: matrix.also == '@motionscript/headless'
+        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers ffmpeg
 
       # Headed under Xvfb: the tests draw through WebGPU on SwiftShader, and
       # headless Chromium on Linux reads a WebGPU canvas back empty.
@@ -240,19 +329,12 @@ jobs:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/setup-built
 
-      - uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ hashFiles('pnpm-lock.yaml') }}
-          restore-keys: playwright-
+      # The lane renders in-process on wgpu's software adapter (lavapipe, from Mesa): no browser.
+      - name: Install Mesa's Vulkan driver
+        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
 
-      - name: Install Playwright Chromium
-        run: pnpm --filter @motionscript/headless exec playwright install --with-deps chromium
-
-      # Headed under Xvfb: headless Chromium on Linux reads a SwiftShader
-      # WebGPU canvas back empty (packages/headless README, `headed`).
       - name: e2e (wgpu lane), shard ${{ matrix.shard }}/2
-        run: xvfb-run -a pnpm --filter @motionscript/e2e exec tsx scripts/wgpu-lane.ts --shard ${{ matrix.shard }}/2
+        run: pnpm --filter @motionscript/e2e exec tsx scripts/wgpu-lane.ts --shard ${{ matrix.shard }}/2
 
       - name: Upload wgpu lane report
         if: always()
@@ -284,7 +366,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .rust-passed
-          key: rust-passed-${{ hashFiles('packages/renderer/crates/**', 'packages/renderer/Cargo.toml', 'packages/renderer/Cargo.lock', 'packages/renderer/rust-toolchain.toml', 'packages/renderer/about.toml', 'packages/renderer/THIRD_PARTY_NOTICES.txt', 'packages/renderer/scripts/**', 'packages/renderer/web/src/user-shaders.ts', 'packages/renderer/web/pkg*/*.d.ts') }}
+          key: rust-passed-${{ hashFiles('packages/renderer/crates/**', 'packages/renderer/Cargo.toml', 'packages/renderer/Cargo.lock', 'packages/renderer/rust-toolchain.toml', 'packages/renderer/about.toml', 'packages/renderer/THIRD_PARTY_NOTICES.txt', 'packages/renderer/scripts/**', 'packages/renderer/web/src/user-shaders.ts', 'packages/renderer/web/pkg*/*.d.ts', 'packages/renderer-node/native/**', 'packages/renderer-node/scripts/**', 'packages/renderer-node/THIRD_PARTY_NOTICES.txt', 'packages/renderer-node/npm/*/THIRD_PARTY_NOTICES.txt') }}
           lookup-only: ${{ !inputs.full }}
 
       - name: Already passed
@@ -340,6 +422,10 @@ jobs:
       - name: THIRD_PARTY_NOTICES.txt is current
         if: steps.passed.outputs.cache-hit != 'true' || inputs.full
         run: pnpm --filter @motionscript/renderer notices:check
+
+      - name: The addon's THIRD_PARTY_NOTICES.txt files are current
+        if: steps.passed.outputs.cache-hit != 'true' || inputs.full
+        run: pnpm --filter @motionscript/renderer-node notices:check
 
       - name: Build the renderer, text and 3D WASM
         if: steps.passed.outputs.cache-hit != 'true' || inputs.full
