@@ -2,9 +2,8 @@
 
 A small HTTP server that renders Motion Script scenes from Node through
 `@motionscript/headless` and hands the bytes back. The engine bundles
-`src/project.ts` with esbuild and renders it with the browser engine in a
-headless Chromium page, so install Chromium once with
-`pnpm --filter @motionscript/headless exec playwright install chromium`.
+`src/project.ts` with esbuild and renders in-process on the GPU; video needs
+ffmpeg (with ffprobe) on `PATH`.
 
 ```bash
 pnpm build:lib                                  # the apps run against built dist/

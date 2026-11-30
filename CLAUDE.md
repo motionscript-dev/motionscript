@@ -82,8 +82,10 @@ Details: `scripts/runbooks/release-and-ci.md`.
 
 ### Visually verifying a change
 
-`packages/e2e` renders every scene through `@motionscript/headless` (a Chromium
-page on SwiftShader's WebGPU adapter — no dev server). Engine changes need a build first:
+`packages/e2e` renders every scene through `@motionscript/headless`, in-process
+on the native renderer (`@motionscript/renderer-node`) with a software adapter
+(lavapipe on Linux) — no browser, no dev server. macOS has no software adapter:
+there, set `MS_E2E_GPU=1` to draw on the GPU. Engine changes need a build first:
 
 ```bash
 pnpm build:lib

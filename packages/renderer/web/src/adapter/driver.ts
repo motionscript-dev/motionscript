@@ -5,6 +5,7 @@ import {
     AssetManager, AudioSink, ClipStore, AssetTimeline, ManifestAssetCatalog, type ProjectDocument, type Registry,
     renderSettled, setTheme, StateEvaluator, StorageAdapter,
 } from "@motionscript/core";
+import type { RgbaImage } from "../doc";
 import type { WgpuRenderContext } from "./context";
 
 class SilentAudio extends AudioSink {
@@ -22,7 +23,7 @@ class SilentAudio extends AudioSink {
 export const assetKey = (src: string) => src.replace(/^\.?\//, "");
 
 /** A decoded image the doc can paint with. */
-export interface Decoded { bitmap: ImageBitmap; bytes: Uint8Array; width: number; height: number }
+export interface Decoded { bitmap: ImageBitmap | RgbaImage; bytes: Uint8Array; width: number; height: number }
 
 /** Media for the harness: decoded images by asset key (video and fonts later). */
 export class AdapterStorage extends StorageAdapter {

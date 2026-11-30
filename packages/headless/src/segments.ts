@@ -1,6 +1,4 @@
-import type { ExportRequest } from './page-bridge.js';
-
-export type FrameRange = NonNullable<ExportRequest['frames']>;
+import type { FrameRange } from '@motionscript/core';
 
 /**
  * `totalFrames` as at most `concurrency` contiguous ranges in timeline order,

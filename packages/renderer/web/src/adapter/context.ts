@@ -9,7 +9,7 @@ import {
     type MaskOptions, type NodeRenderState, type RenderContext2D, type RenderIssue, type ShadowResolved, shadowOps, type Size2D, type StrokeResolved, strokeOps,
     type TextSegment, type TileRect, type TransformState, type Vector2,
 } from "@motionscript/core";
-import { BLEND_MODES, type BlendMode, Doc, type ImageAsset, isAxisAligned, isProjective, type Mat, type Member, type MemberOp, mulX, type Node, type Paint, PathBuilder, type PathData, pathBounds, type Shadow, type TextRunSpec, type TextSpec, transformPath, type Xform } from "../doc";
+import { BLEND_MODES, type BlendMode, Doc, type ImageAsset, type RgbaImage, isAxisAligned, isProjective, type Mat, type Member, type MemberOp, mulX, type Node, type Paint, PathBuilder, type PathData, pathBounds, type Shadow, type TextRunSpec, type TextSpec, transformPath, type Xform } from "../doc";
 import { assetKey } from "./driver";
 import { fillPaint, shadowOf } from "./paint";
 import { shaderParamIssues } from "./shader-params";
@@ -137,7 +137,7 @@ function frameVersion(frame: object): number {
 export interface VideoFrames {
     videos: Map<string, { duration: number }>;
     /** The frame of `src` at `time` s, or null (queued for warmPendingDecodes). */
-    videoFrame(src: string, time: number): ImageBitmap | null;
+    videoFrame(src: string, time: number): ImageBitmap | RgbaImage | null;
     /** A draw of image `src` `edge` device px along its long side. */
     wantImageEdge?(src: string, edge: number): void;
     /** A render starts: frames earlier ones asked for are no longer wanted. */

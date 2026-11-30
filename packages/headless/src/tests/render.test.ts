@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { isEngineError } from '../errors.js';
 import { MotionScriptServerEngine } from '../server-engine.js';
 import {
     BARE_ENTRY,
@@ -42,14 +41,6 @@ async function failureOf(work: Promise<unknown>): Promise<unknown> {
     return work.then(() => undefined, (error: unknown) => error);
 }
 
-/** What a failure inside the page looks like to the caller: Playwright's own error, not a coded one. */
-function expectPageFailure(failure: unknown, message: RegExp): void {
-    expect(failure).toBeInstanceOf(Error);
-    expect(isEngineError(failure)).toBe(false);
-    expect((failure as Error).message).toMatch(/^page\.evaluate: /);
-    expect((failure as Error).message).toMatch(message);
-}
-
 const imageDocument = stillOf('#000000', [
     {
         id: 'frame',
@@ -70,7 +61,10 @@ const textDocument = (text: string) => stillOf('#000000', [
     },
 ]);
 
-describe('rendering through the page', () => {
+/** A software adapter where there is one: macOS has none, so a Mac draws on its GPU. */
+const SOFTWARE = process.platform !== 'darwin';
+
+describe('rendering in process', () => {
     let project: ScratchProject;
     let engine: MotionScriptServerEngine;
     const messages = pageMessages();
@@ -83,7 +77,7 @@ describe('rendering through the page', () => {
         engine = new MotionScriptServerEngine({
             projectRoot: project.dir,
             cacheDir: project.cacheDir,
-            softwareRender: true,
+            softwareRender: SOFTWARE,
             onPageMessage: messages.onPageMessage,
             manifest: {
                 image: { 'dot.png': { src: '/dot.png', width: 4, height: 4, sizeBytes: dot.length } },
@@ -190,7 +184,7 @@ describe('rendering through the page', () => {
             expect(decodePng((await engine.renderImage({ document })).bytes).pixel(16, 12)).toEqual(BLACK);
         });
 
-        it.todo('rejects a frame, scale or format the page cannot honour as INVALID_OPTION before it reaches the page (nothing validates today)');
+        it.todo('rejects a frame, scale or format the renderer cannot honour as INVALID_OPTION before it reaches the renderer (nothing validates today)');
 
         it('renders two stills at once, each from its own session', async () => {
             const [red, blue, green] = await Promise.all([
@@ -224,7 +218,7 @@ describe('rendering through the page', () => {
             expect(decodePng(still.bytes).pixel(16, 12)).toEqual(MAGENTA);
         });
 
-        it('draws without a font the manifest does not declare, and the page says so', async () => {
+        it('draws without a font the manifest does not declare, and the engine says so', async () => {
             const still = await engine.renderImage({ document: textDocument('Hello') });
 
             expect(still.bytes.length).toBeGreaterThan(0);
@@ -245,9 +239,9 @@ describe('rendering through the page', () => {
     });
 
     describe('a scale of 0', () => {
-        it('is passed to the page unchecked: the engine validates nothing', async () => {
+        it('fails downstream for a video, unchecked: the engine validates nothing', async () => {
             await failureOf(engine.renderImage({ document: slidingSquareProject(), scale: 0 }));
-            expectPageFailure(await failureOf(engine.renderVideo({ document: slidingSquareProject(), scale: 0 })), /./);
+            expect(await failureOf(engine.renderVideo({ document: slidingSquareProject(), scale: 0 }))).toBeInstanceOf(Error);
         });
 
         it.todo('is refused as INVALID_OPTION by renderImage and renderVideo (nothing validates today)');
@@ -266,7 +260,7 @@ describe('an engine whose entry has no default project and no manifest', () => {
         engine = new MotionScriptServerEngine({
             projectRoot: project.dir,
             cacheDir: project.cacheDir,
-            softwareRender: true,
+            softwareRender: SOFTWARE,
             onPageMessage: messages.onPageMessage,
         });
         await engine.start();
@@ -277,7 +271,7 @@ describe('an engine whose entry has no default project and no manifest', () => {
         project?.remove();
     });
 
-    it('cannot draw an image although the assets directory serves it, and the page says so', async () => {
+    it('cannot draw an image although the assets directory serves it, and the engine says so', async () => {
         expect(fs.existsSync(`${project.assetsDir}/dot.png`)).toBe(true);
         const still = await engine.renderImage({ document: imageDocument });
 
@@ -287,8 +281,12 @@ describe('an engine whose entry has no default project and no manifest', () => {
 
     it('rejects a request that names no document when the entry has no default to fall back on', async () => {
         const noDocument = /This request named no document, and the project entry has no default export to fall back on\./;
-        expectPageFailure(await failureOf(engine.renderImage({})), noDocument);
-        expectPageFailure(await failureOf(engine.renderVideo({})), noDocument);
+        const failure = await failureOf(engine.renderImage({}));
+        expect(failure).toMatchObject({ code: 'INVALID_OPTION' });
+        expect((failure as Error).message).toMatch(noDocument);
+        const video = await failureOf(engine.renderVideo({}));
+        expect(video).toMatchObject({ code: 'INVALID_OPTION' });
+        expect((video as Error).message).toMatch(noDocument);
     });
 
     it('carries a frame of more than one base64 chunk across intact', async () => {

@@ -4,12 +4,27 @@
 // previous key frame every time: on a source with a key frame every few
 // seconds that is a hundred decodes for one frame.
 
-import type { VideoSample } from "mediabunny";
+import type { DecodedSource } from "./images";
 
-/** What a reader decodes from: mediabunny's `VideoSampleSink.samples`, and the key frame at or before a time. */
+/** One frame off a stream: a mediabunny `VideoSample` in a browser, a frame ffmpeg piped out in Node. */
+export interface ReaderSample {
+    /** Seconds. */
+    readonly timestamp: number;
+    /** The frame as something the doc paints with. */
+    image(): Promise<DecodedSource>;
+    /** Releases the sample (not the image `image` returned). */
+    close(): void;
+}
+
+/** What a reader decodes from: a forward stream of samples from a time, and the key frame at or before a time. */
 export interface FrameSource {
-    samples(start: number): AsyncGenerator<VideoSample, void, unknown>;
+    samples(start: number): AsyncGenerator<ReaderSample, void, unknown>;
     keyFrameAt(time: number): Promise<number | null>;
+}
+
+/** Releases a kept frame: an `ImageBitmap` closes, pixels are left to the collector. */
+function release(image: DecodedSource): void {
+    if ("close" in image) image.close();
 }
 
 /** Decoded bytes one video keeps resident; its frame count follows from its size. */
@@ -28,14 +43,14 @@ interface Frame {
     /** Shown from `start` until `end` (the next sample's start; Infinity for the last). */
     start: number;
     end: number;
-    bitmap: ImageBitmap;
+    bitmap: DecodedSource;
     used: number;
 }
 
 interface Stream {
-    samples: AsyncGenerator<VideoSample, void, unknown>;
+    samples: AsyncGenerator<ReaderSample, void, unknown>;
     /** Pulled but not kept yet: its start is where the frame before it ends. */
-    peek: VideoSample | null;
+    peek: ReaderSample | null;
     done: boolean;
 }
 
@@ -69,7 +84,7 @@ export class VideoReader {
     }
 
     /** The decoded frame showing at `time`, or null. */
-    frameAt(time: number): ImageBitmap | null {
+    frameAt(time: number): DecodedSource | null {
         const frame = this.find(time);
         if (!frame) return null;
         frame.used = ++this.clock;
@@ -77,7 +92,7 @@ export class VideoReader {
     }
 
     /** The decoded frame closest to `time`, so a draw keeps a picture while the exact one decodes. */
-    nearest(time: number): ImageBitmap | null {
+    nearest(time: number): DecodedSource | null {
         let best: Frame | null = null;
         let gap = Infinity;
         for (const f of this.frames) {
@@ -142,7 +157,7 @@ export class VideoReader {
         this.wake?.();
         if (this.idle) clearTimeout(this.idle);
         void this.serial(() => this.closeStream());
-        for (const f of this.frames) f.bitmap.close();
+        for (const f of this.frames) release(f.bitmap);
         this.frames = [];
     }
 
@@ -232,7 +247,7 @@ export class VideoReader {
     /** Reads on to the sample showing at `t` and keeps it; the samples passed on the way are closed. */
     private async advance(t: number): Promise<void> {
         const s = this.stream!;
-        let current: VideoSample | null = null;
+        let current: ReaderSample | null = null;
         let start = 0;
         for (;;) {
             const next = s.peek ?? (await this.pull(s));
@@ -250,7 +265,7 @@ export class VideoReader {
         }
     }
 
-    private async pull(s: Stream): Promise<VideoSample | null> {
+    private async pull(s: Stream): Promise<ReaderSample | null> {
         if (s.done) return null;
         const result = await s.samples.next();
         if (result.done) {
@@ -260,17 +275,15 @@ export class VideoReader {
         return result.value;
     }
 
-    private async keep(sample: VideoSample, start: number, end: number): Promise<void> {
-        let bitmap: ImageBitmap;
-        const frame = sample.toVideoFrame();
+    private async keep(sample: ReaderSample, start: number, end: number): Promise<void> {
+        let bitmap: DecodedSource;
         try {
-            bitmap = await createImageBitmap(frame);
+            bitmap = await sample.image();
         } finally {
-            frame.close();
             sample.close();
         }
         if (this.closed) {
-            bitmap.close();
+            release(bitmap);
             return;
         }
         let i = this.frames.length;
@@ -338,5 +351,5 @@ export class VideoReader {
 
 /** Still painted by a doc until the next frame replaces it. */
 function retire(frame: Frame): void {
-    queueMicrotask(() => frame.bitmap.close());
+    queueMicrotask(() => release(frame.bitmap));
 }

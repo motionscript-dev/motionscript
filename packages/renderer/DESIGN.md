@@ -1037,6 +1037,9 @@ leaf's opacity folds into what its effects read.
 ```
 crates/renderer/src/
   lib.rs        wasm-bindgen API: create, delta_buffer, apply, render, read_pixels, wait_gpu, stats, shader_*, validate_shader
+  core_renderer.rs  the renderer both front ends share: scene, frame build, surfaces, encode, readback, stats
+  native.rs     NativeRenderer (feature `native`): the core on a native device, render_into and a blocking read_pixels
+  replay.rs     applies a recorded export stream to a NativeRenderer (feature `native`)
   user_shader.rs  user WGSL: assembly, name prefixing, naga validation, Params reflection (§6.3)
   protocol.rs   delta opcodes and decoder
   scene.rs      typed columns, paint table

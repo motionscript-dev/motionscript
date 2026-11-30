@@ -186,3 +186,113 @@ export declare function createNativeExportContext(
     storage: WgpuStorageAdapter,
     options: { viewport: { width: number; height: number }; effects: readonly string[]; size: { width: number; height: number } },
 ): NativeExportContext;
+
+/** Decoded pixels: premultiplied, sRGB-encoded RGBA8 rows. */
+export interface RgbaImage {
+    width: number;
+    height: number;
+    data: Uint8Array;
+}
+
+/** What a host decoder returns: a browser's `ImageBitmap`, or pixels. */
+export type DecodedSource = ImageBitmap | RgbaImage;
+
+/** An SVG, kept so it can be drawn again at the size a draw needs. */
+export interface VectorImage {
+    readonly image: DecodedSource;
+    rasterize(width: number, height: number): Promise<DecodedSource>;
+}
+
+/** How a storage adapter decodes images. */
+export interface ImageDecoder {
+    /** A raster image's bytes, no larger than `maxEdge` px along its long side. */
+    raster(blob: Blob, maxEdge: number): Promise<DecodedSource>;
+    vector(svg: Blob): Promise<VectorImage>;
+    close(image: DecodedSource): void;
+}
+
+/** One frame off a video stream. */
+export interface ReaderSample {
+    /** Seconds. */
+    readonly timestamp: number;
+    image(): Promise<DecodedSource>;
+    /** Releases the sample (not the image `image` returned). */
+    close(): void;
+}
+
+/** A forward stream of a video's samples from a time, and the key frame at or before a time. */
+export interface FrameSource {
+    samples(start: number): AsyncGenerator<ReaderSample, void, unknown>;
+    keyFrameAt(time: number): Promise<number | null>;
+}
+
+/** How an opener reaches a video's bytes. */
+export interface VideoAccess {
+    /** The address the source's bytes live at now. */
+    address(): string;
+    bytes(url: string): Promise<Blob>;
+    local?(url: string): Promise<Blob | null>;
+}
+
+export interface OpenedVideo {
+    /** Seconds. */
+    duration: number;
+    /** Display size, px. */
+    width: number;
+    height: number;
+    frames: FrameSource;
+    dispose(): void;
+}
+
+/** How a storage adapter opens video clips for frame reads. */
+export interface VideoOpener {
+    open(src: string, access: VideoAccess): Promise<OpenedVideo>;
+}
+
+/** The ms-text calls core's text measurement uses (`MsText`'s, flat results). */
+export interface Shaper {
+    register_font(bytes: Uint8Array, family: string): number;
+    measure_text(text: string, size: number, family: string, weight: number, letterSpacing: number, slant: number): Float32Array;
+    text_block(text: string, runs: Float32Array, families: string, fontSize: number, minFontSize: number, lineHeight: number, align: number, valign: number, wrap: boolean, width: number, height: number): Float32Array;
+}
+
+/** Where a {@link HostRenderContext} draws: an object with the WASM `Renderer`'s methods, and the memory `delta_buffer` points into. */
+export interface HostSurface {
+    renderer: object;
+    memory: { buffer: ArrayBufferLike };
+}
+
+/** A render context with no canvas, drawing through a {@link HostSurface}; frames are read back. */
+export type HostRenderContext = EngineRenderContext & {
+    whenMounted(): Promise<void>;
+    /** The next frame draws `width`×`height` px. */
+    setSize(size: { width: number; height: number }): void;
+    /** The frame last drawn, as RGBA8 rows with premultiplied alpha. */
+    readPixels(): Promise<Uint8Array>;
+    whenShadersReady(): Promise<void>;
+};
+
+export interface HostRendererOptions {
+    /** A renderer `width`×`height` px with the WASM `Renderer`'s surface, and its delta memory (`@motionscript/renderer-node`'s `NodeRenderer`). */
+    createSurface(width: number, height: number): HostSurface;
+    /** Text shaping for core's measurement (`@motionscript/renderer-node`'s `MsText`). */
+    createShaper(): Shaper;
+    /** Image decoders returning premultiplied pixels. */
+    images: ImageDecoder;
+    /** Opens video clips for frame reads, yielding pixels. */
+    videos: VideoOpener;
+    /** Fetches an asset's bytes. */
+    loadBytes(src: string): Promise<Blob>;
+}
+
+/** A {@link WgpuRenderer} for a host with no browser; frames are read back from its contexts. */
+export interface HostRenderer {
+    createStorageAdapter(deps: PlatformDeps): WgpuStorageAdapter;
+    /** `size` is the render target in pixels; set it per frame with `setSize`. Defaults to the viewport. */
+    createRenderContext(storage: WgpuStorageAdapter, size?: { width: number; height: number }): HostRenderContext;
+    createMeasureContext(storage: WgpuStorageAdapter): MeasureContext2D;
+    dispose?(): void;
+}
+
+/** The renderer for a host that draws natively (Node): the page's storage, adapter and backend over a renderer, shaper and decoders the host supplies. Loads no WASM. */
+export declare function createHostRenderer(options: HostRendererOptions): HostRenderer;

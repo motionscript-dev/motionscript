@@ -1,0 +1,5 @@
+# The renderer's toolchain (packages/renderer/rust-toolchain.toml): the addon
+# compiles the renderer's crates, so the two move together.
+[toolchain]
+channel = "1.99.1"
+profile = "minimal"

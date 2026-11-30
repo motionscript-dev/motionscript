@@ -11,6 +11,12 @@ export interface MixAudioOptions {
     sampleRate?: number;
     /** Resolves a request's `src` to the address its bytes live at, as the storage adapter does for live paths. Omitted, a `src` is fetched as written, right only while the host keys its manifest by URL. */
     catalog?: AssetCatalog;
+    /** The offline context the mix renders in; defaults to the global `OfflineAudioContext`. A host without Web Audio (Node) passes one from its own implementation. */
+    createContext?: (channels: number, length: number, sampleRate: number) => OfflineAudioContext;
+    /** Decodes a source's bytes; defaults to the context's `decodeAudioData`. */
+    decode?: (bytes: ArrayBuffer, context: OfflineAudioContext) => Promise<AudioBuffer>;
+    /** A source's bytes; defaults to `loadAssetBytes`. */
+    loadBytes?: (src: string) => Promise<Blob>;
 }
 
 /** Audio first, then video: a clip's own soundtrack is requested under the video's key. */
@@ -28,9 +34,10 @@ function audioUrl(src: string, catalog: AssetCatalog | undefined): string {
 }
 
 /** Reads and decodes an audio source against a scratch `OfflineAudioContext`. The host's byte source is asked first, as for every asset read: a mix that went to the network would fail where the preview played (offline, or bytes not yet uploaded). */
-async function fetchAudioBuffer(src: string, ctx: OfflineAudioContext): Promise<AudioBuffer> {
-    const blob = await loadAssetBytes(src);
-    return ctx.decodeAudioData(await blob.arrayBuffer());
+async function fetchAudioBuffer(src: string, ctx: OfflineAudioContext, options: MixAudioOptions): Promise<AudioBuffer> {
+    const blob = await (options.loadBytes ?? loadAssetBytes)(src);
+    const bytes = await blob.arrayBuffer();
+    return options.decode ? options.decode(bytes, ctx) : ctx.decodeAudioData(bytes);
 }
 
 /**
@@ -52,7 +59,8 @@ export async function mixAudio(
     if (frames <= 0) return null;
 
     const uniqueSrcs = [...new Set(requests.map(r => r.request.src))];
-    const scratchCtx = new OfflineAudioContext(2, frames, sampleRate);
+    const context = options.createContext ?? ((channels, length, rate) => new OfflineAudioContext(channels, length, rate));
+    const scratchCtx = context(2, frames, sampleRate);
 
     // A source only a picture's own sound wants may hold no audio at all, which
     // is silence rather than a failed mix — see `AudioRequest.optional`.
@@ -60,13 +68,13 @@ export async function mixAudio(
     const decoded = new Map<string, AudioBuffer>();
     await Promise.all(uniqueSrcs.map(async (src) => {
         try {
-            decoded.set(src, await fetchAudioBuffer(audioUrl(src, options.catalog), scratchCtx));
+            decoded.set(src, await fetchAudioBuffer(audioUrl(src, options.catalog), scratchCtx, options));
         } catch (cause) {
             if (asked.has(src)) throw cause;
         }
     }));
 
-    const mixCtx = new OfflineAudioContext(2, frames, sampleRate);
+    const mixCtx = context(2, frames, sampleRate);
     // The same shared-chain rule the live device uses, for the same reason: an
     // export that flattened buses into per-clip processing would not match what
     // the preview sounded like.

@@ -6,7 +6,7 @@ import { HttpError } from './errors.js';
  *
  * Kept apart from the server so a bad value fails here with the engine's own
  * `INVALID_OPTION` (which the server answers as a 400) rather than reaching
- * the page and coming back as a 500 or as bytes labelled as something else.
+ * the renderer and coming back as a 500 or as bytes labelled as something else.
  */
 
 /** A number parameter; absent or empty yields `undefined`. */

@@ -2,6 +2,24 @@
 
 Decisions that shaped this code, with what was ruled out. Each section is one decision; add one when a choice is not obvious from the code.
 
+## A host with no browser drives the page's own storage, adapter and backend
+
+Status: experimental (2026-11-30)
+
+### Context
+
+`@motionscript/headless` renders from Node. The renderer now builds natively (`@motionscript/renderer-node`), so a Node host can draw without a page, but everything that turns a scene into renderer calls (the storage adapter, the adapter's render context, `WgpuBackend`) lives here in TypeScript.
+
+### Decision
+
+`createHostRenderer` runs that same code over what the host hands in: a surface with the WASM `Renderer`'s methods (the addon's `NodeRenderer`), a text shaper (its `MsText`), image decoders returning premultiplied pixels (`RgbaImage`), and a byte loader. The storage adapter takes its decoders and shaper as options (`ImageDecoder`, `createShaper`; the browser's `createImageBitmap` and the WASM `MsText` by default), and `HostRenderContext` is the native-export context generalised: the export's recorder is one surface, a native renderer another. It loads no WASM. A second, Node-only adapter and context were ruled out: they would drift from the page's, and pixel parity between a preview and a server render is the point.
+
+### Consequences
+
+- An effect's aux texture (a LUT, the `ascii` atlas) goes up as pixels where there is no `OffscreenCanvas`.
+- The `ascii` effect still rasterises its atlas through canvas 2D, so it does not draw in Node.
+- Video clips go the same way: the storage adapter's `VideoOpener` (mediabunny over WebCodecs by default) yields `ReaderSample`s, and `VideoReader` keeps its one-stream, look-ahead logic whoever decodes. A Node host decodes with ffmpeg.
+
 ## A host process can replay the renderer's call stream natively
 
 Status: experimental (2026-11-11)
@@ -18,7 +36,8 @@ The page keeps running the frame loop, the adapter and the backend. Only the WAS
 
 - The native renderer draws 1080p (from 2× supersampled 4K) at 1,450–1,800 fps, and the result matches the WebCodecs file at 46–49 dB PSNR on the e2e scenes: the host's encoder sets the export's speed.
 - The stream format lives in two places, `recorder.ts` and `replay.rs`; `replay.rs`'s tests read `recorder.ts` and fail when the op numbers or the version drift apart.
-- `ms-renderer` builds natively only under `native`, which picks no wgpu backend: the host enables the ones it runs on. The WASM build is unchanged.
+- `ms-renderer` builds natively only under `native`, which turns on wgpu's Metal, Vulkan and DX12 backends (each compiles only on its own platform). The WASM build is unchanged.
+- `NativeRenderer` and the WASM `Renderer` are thin front ends over one `CoreRenderer` (`src/core_renderer.rs`). They differ only in where images come from (pixels or browser image sources), what they draw into (a texture view or the canvas), and how a readback is awaited (a blocking poll or a promise).
 
 ## Plain rects and ellipses draw as the renderer's own shapes
 

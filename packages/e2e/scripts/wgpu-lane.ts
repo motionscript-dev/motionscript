@@ -1,6 +1,7 @@
 /**
  * The wgpu lane: renders the scenes in wgpu-lane.json through
- * `@motionscript/renderer` (WebGPU on SwiftShader, no GPU needed) and diffs
+ * `@motionscript/headless` (the native renderer on a software adapter, no GPU
+ * needed; `MS_E2E_GPU=1` on macOS, which has none) and diffs
  * each frame against the committed wgpu-baseline/ PNGs.
  *
  *   tsx scripts/wgpu-lane.ts                  # shoot + compare; exits 1 on a failed frame

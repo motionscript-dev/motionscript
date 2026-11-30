@@ -77,11 +77,13 @@ built once and the tests fan out over that build:
     `node --test scripts/*.test.mjs`.
   - **`test-node`**: `pnpm -r test` without `browser`, `react` and `headless`.
   - **`test-browser`** (2 jobs): `browser`'s vitest in `--shard i/2`, plus `react`
-    in one job and `headless` in the other. They run in real Chromium, headed
-    under Xvfb (`HEADED=1`), because headless Chromium on Linux reads a
-    SwiftShader WebGPU canvas back empty.
+    in one job and `headless` in the other. `browser` and `react` run in real
+    Chromium, headed under Xvfb (`HEADED=1`), because headless Chromium on Linux
+    reads a SwiftShader WebGPU canvas back empty. `headless` needs no browser:
+    it renders in-process on lavapipe (`mesa-vulkan-drivers`) and encodes with
+    `ffmpeg`, both installed in that job.
   - **`e2e`** (2 jobs): the wgpu lane, `wgpu-lane.ts --shard i/2`. Listed scenes
-    are drawn on SwiftShader's WebGPU adapter under Xvfb and diffed against
+    are drawn in-process on lavapipe (`mesa-vulkan-drivers`) and diffed against
     `packages/e2e/wgpu-baseline/`. Each shard's `out/wgpu`, `out/wgpu-diff` and
     `out/wgpu-summary.json` upload for 5 days, pass or fail.
 - **`rust`** (in parallel with `build`):
@@ -237,6 +239,17 @@ does not run CI or Release again.
   on Windows). A pack without the build fails in the renderer's `prepack`
   rather than shipping an empty `dist/`. `THIRD_PARTY_NOTICES.txt` is kept
   current by CI (`pnpm --filter @motionscript/renderer notices` regenerates it).
+- **`renderer-node`'s addon is built per platform, by CI.** CI's `addons` jobs
+  build it for darwin-arm64, darwin-x64 (cross-compiled on Apple silicon),
+  linux-x64-gnu and linux-arm64-gnu (on Ubuntu 22.04, for glibc 2.35) and
+  win32-x64-msvc, and the release workflow puts each into its platform package
+  (`packages/renderer-node/npm/<platform>/ms-renderer-node.node`). The release
+  publishes the platform packages first, and refuses to publish anything while
+  one lacks its addon (each also refuses to pack without it). By hand, download
+  a CI run's `renderer-node-<platform>` artifacts into those folders first; a
+  local build makes only this machine's. `pnpm --filter
+  @motionscript/renderer-node notices` regenerates the addon's notices, in the
+  package and in every platform package.
 - **`geography` generates its data on pack.** Its `prepack` generates `data/`
   when absent, from the sources pinned (tag and sha256) in
   `sources.lock.json`, then verifies it.
@@ -256,11 +269,14 @@ itself when its work is done.
 ## The e2e baseline
 
 The e2e suite is the wgpu lane: `packages/e2e/wgpu-lane.json` lists the scenes,
-each drawn on SwiftShader's WebGPU adapter and diffed against the PNGs committed in
-`packages/e2e/wgpu-baseline/` (`pnpm --filter @motionscript/e2e test:e2e`). A change
-that moves pixels on purpose rebaselines with `test:e2e -- --update` and commits the
-new PNGs, saying in the commit which scenes moved and why; SwiftShader on Linux and
-Windows agree to within the lane's threshold. Workflow:
+each drawn through `headless` on a software adapter and diffed against the PNGs
+committed in `packages/e2e/wgpu-baseline/` (`pnpm --filter @motionscript/e2e
+test:e2e`). A change that moves pixels on purpose rebaselines with
+`test:e2e -- --update` and commits the new PNGs, saying in the commit which scenes
+moved and why. The committed PNGs were recorded on SwiftShader in a Chromium page;
+Metal frames matched them within every scene's threshold, and lavapipe (what CI
+draws on) is expected to, but a first CI run on lavapipe is the check. Record a
+new baseline on Linux (lavapipe), not on a GPU. Workflow:
 [`packages/e2e/README.md`](../../packages/e2e/README.md).
 
 ## The docs site

@@ -4,9 +4,9 @@
  *   tsx scripts/shoot.ts                                # every scene
  *   tsx scripts/shoot.ts --scenes rect-basic,text-basic
  *
- * Renders through `@motionscript/headless`, which drives the browser engine in
- * a page on SwiftShader's WebGPU adapter (headed on Linux, where a headless
- * page reads a WebGPU canvas back empty). Each scene is its document
+ * Renders through `@motionscript/headless`, in-process on the native renderer
+ * with a software adapter (`MS_E2E_GPU=1` draws on the GPU, for macOS, which
+ * has none). Each scene is its document
  * (src/scenes/catalog.ts, plus the WGSL scenes in scripts/wgpu/scenes.ts) as a
  * one-track project (`projectOf`, src/project.ts). For each scene it:
  *   1. captures its last frame to learn the scene's total frame count,
@@ -199,16 +199,15 @@ function mp4Duration(file: string): number {
 }
 
 /**
- * The browser engine, driven in a headless page.
+ * The renderer, in this process.
  *
  * Images and video come from the project's own `public/`, and fonts from this
- * package's `fonts/`, over the page's origin, so none of the ffmpeg probing the
- * CPU path needs applies — a browser reads its own media.
+ * package's `fonts/`, through headless's asset source (`assetsDir`, `serve`).
  */
-function browserEngine(projectRoot: string): ShootEngine {
+function inProcessEngine(projectRoot: string): ShootEngine {
     // Fonts have to be *declared*, not just present. The catalog throws for a
     // `src` it has never heard of, so an undeclared face is never fetched — and
-    // a browser then shapes against a fallback instead of failing, which for
+    // the shaper then falls back to another face instead of failing, which for
     // these scenes means a blank frame that diffs clean against any other blank
     // frame. That is the one failure a visual suite must not have.
     const fonts = sceneFonts();
@@ -226,18 +225,15 @@ function browserEngine(projectRoot: string): ShootEngine {
         };
     }
 
-    // A browser fails softly where Node failed loudly: an undeclared font shapes
+    // The engine fails softly: an undeclared font shapes
     // against a fallback rather than rendering nothing, and a blank or
     // wrong-typeface frame diffs clean against any other. So the warnings that
     // mean "this frame is wrong" are collected and raised per scene.
     let softFailures: string[] = [];
     const assetsDir = assetsDirFor(projectRoot);
-    rendererWasm();
 
     const engine = createServerEngine({
         projectRoot,
-        // Headless Chromium on Linux reads a SwiftShader WebGPU canvas back empty.
-        headed: process.platform === 'linux',
         assetsDir,
         serve,
         onPageMessage({ type, text }) {
@@ -248,8 +244,9 @@ function browserEngine(projectRoot: string): ShootEngine {
             if (type === 'error') softFailures.push(text);
         },
         manifest: { ...mediaManifest(assetsDir), audio: {}, font: fontManifest },
-        // A GPU frame and a SwiftShader frame do not match, and the baseline is SwiftShader's.
-        softwareRender: true,
+        // A GPU frame and a software frame do not match, and the baseline is a software adapter's.
+        // MS_E2E_GPU=1 draws on the GPU instead, for a machine with no software adapter (macOS).
+        softwareRender: process.env.MS_E2E_GPU !== '1',
     });
     return {
         async render({ target, at, scale }) {
@@ -267,15 +264,6 @@ function browserEngine(projectRoot: string): ShootEngine {
         },
         close: () => engine.close(),
     };
-}
-
-/** Fails early, with the fix, when the renderer was never built (`pnpm build:lib`, Rust). */
-function rendererWasm(): string {
-    const file = fileURLToPath(import.meta.resolve('@motionscript/renderer/ms_renderer_bg.wasm'));
-    if (!fs.existsSync(file)) {
-        throw new Error(`No renderer WASM at ${file}: run "pnpm build:renderer" from the repo root (needs Rust).`);
-    }
-    return file;
 }
 
 async function main(): Promise<void> {
@@ -300,7 +288,7 @@ async function main(): Promise<void> {
     );
 
     const targetOf = await targetsFor(projectRoot, extra);
-    const engine = browserEngine(projectRoot);
+    const engine = inProcessEngine(projectRoot);
 
     const failures: { id: string; error: string }[] = [];
     const started = Date.now();

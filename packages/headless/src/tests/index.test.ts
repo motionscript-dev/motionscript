@@ -4,20 +4,12 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import * as barrel from '../index.js';
 import type {
-    Bridge,
-    BuiltBundle,
-    BundleOptions,
-    ConcatRequest,
-    ConcatResult,
     EngineErrorCode,
-    ExportRequest,
     FrameSelector,
     FrameSpec,
     ImageFormat,
     ParsedFrame,
     ResolvedImageFormat,
-    ScreenshotRequest,
-    ScreenshotResult,
     ServerEngineOptions,
     ServerImage,
     ServerImageOptions,
@@ -27,8 +19,7 @@ import type {
 
 /** Every type the barrel must carry. Missing one is a compile error, which `pnpm typecheck` reports. */
 export type ListedTypes = [
-    ServerEngineOptions, ServerImageOptions, ServerImage, ServerVideoOptions, BundleOptions, BuiltBundle, Bridge,
-    ScreenshotRequest, ScreenshotResult, ExportRequest, ConcatRequest, ConcatResult, EngineErrorCode,
+    ServerEngineOptions, ServerImageOptions, ServerImage, ServerVideoOptions, EngineErrorCode,
     FrameSelector, FrameSpec, ParsedFrame, ResolvedImageFormat, VideoCodec, ImageFormat,
 ];
 
@@ -37,7 +28,6 @@ describe('the package barrel', () => {
         expect(Object.keys(barrel).sort()).toEqual([
             'EngineError',
             'MotionScriptServerEngine',
-            'bundlePage',
             'createServerEngine',
             'isEngineError',
             'parseBitrate',
@@ -52,7 +42,7 @@ describe('the package barrel', () => {
         ]);
     });
 
-    it.each(['serveFile', 'splitFrames'])(
+    it.each(['assetLoader', 'splitFrames', 'loadProject', 'createNodeEngine'])(
         'does not export %s, which is internal',
         (name) => {
             expect(barrel).not.toHaveProperty(name);

@@ -4,7 +4,7 @@
 
 import { encodeScene3D, GeometryTable, TextureTable } from "./r3d/encode";
 import init, { Renderer } from "../pkg/ms_renderer.js";
-import { BLEND_MODES, D, Doc, type ImageAsset, imageMatrix, isProjective, KIND_CODE, MASK_CODE, MEMBER_OP, memberOp, Node, type Paint, type PathData, pathBounds } from "./doc";
+import { BLEND_MODES, D, Doc, type ImageAsset, type RgbaImage, imageMatrix, isProjective, KIND_CODE, MASK_CODE, MEMBER_OP, memberOp, Node, type Paint, type PathData, pathBounds } from "./doc";
 import { DeltaWriter, NONE, OP } from "./protocol";
 import { type AuxTexture, type Packed, PORTS } from "./effects/_port";
 import { isWgslShader, normalizeUniforms } from "@motionscript/core";
@@ -52,6 +52,26 @@ const MEMBER_KIND = { rect: 1, ellipse: 2, path: 3 } as const;
 const ALIGN = { left: 0, right: 1, center: 2, justify: 3 } as const;
 const VALIGN = { top: 0, center: 1, bottom: 2 } as const;
 const utf8 = new TextEncoder();
+
+/** Effects whose port bakes its aux texture with canvas 2D (the `ascii` glyph atlas): missing where there is no canvas (Node), as an effect with no port is. */
+const CANVAS_PORTS = new Set(["ascii"]);
+
+/** An effect's aux texture as an image source: a canvas in a browser, premultiplied pixels where there is none (Node). */
+function auxSource(aux: AuxTexture): OffscreenCanvas | RgbaImage {
+    if (typeof OffscreenCanvas !== "undefined") {
+        const c = new OffscreenCanvas(aux.width, aux.height);
+        c.getContext("2d")!.putImageData(new ImageData(new Uint8ClampedArray(aux.pixels), aux.width, aux.height), 0, 0);
+        return c;
+    }
+    const data = new Uint8Array(aux.pixels);
+    for (let i = 0; i < data.length; i += 4) {
+        const a = data[i + 3];
+        if (a === 255) continue;
+        for (let c = i; c < i + 3; c++) data[c] = Math.floor((data[c] * a + 127) / 255);
+    }
+    return { width: aux.width, height: aux.height, data };
+}
+
 /** Syncs an unused path or paint is kept before its id is freed for reuse. */
 const KEEP_UNUSED = 120;
 
@@ -579,9 +599,7 @@ export class WgpuBackend {
         let id = this.auxIds.get(aux.key);
         if (id === undefined) {
             id = 1_000_000 + this.auxIds.size;
-            const c = new OffscreenCanvas(aux.width, aux.height);
-            c.getContext("2d")!.putImageData(new ImageData(new Uint8ClampedArray(aux.pixels), aux.width, aux.height), 0, 0);
-            this.r.upload_image(id, c, false);
+            this.r.upload_image(id, auxSource(aux), false);
             this.auxIds.set(aux.key, id);
         }
         return id;
@@ -606,6 +624,10 @@ export class WgpuBackend {
                 }
                 const port = PORTS.get(e.type);
                 const index = this.effectIndex.get(e.type);
+                if (CANVAS_PORTS.has(e.type) && typeof OffscreenCanvas === "undefined") {
+                    this.missing.add(e.type);
+                    continue;
+                }
                 if (!port || index === undefined) {
                     if (!this.missing.has(e.type)) console.info(`effect "${e.type}" has no WGSL port yet; skipped`);
                     this.missing.add(e.type);

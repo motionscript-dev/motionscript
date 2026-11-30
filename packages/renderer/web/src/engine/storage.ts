@@ -1,23 +1,22 @@
 // The engine's StorageAdapter for the wgpu renderer: assets decoded into what
-// the adapter's render context paints with (ImageBitmaps by asset key, video
-// frames by source and time) and font bytes for ms-text. Bytes come through
-// the host's `loadBytes` (a plain fetch by default), so a local store is honoured.
+// the adapter's render context paints with (images by asset key, video frames
+// by source and time) and font bytes for ms-text. Bytes come through the
+// host's `loadBytes` (a plain fetch by default), so a local store is honoured;
+// images through its `ImageDecoder` (the browser's by default).
 
 import { type AssetCatalog, type Size2D, StorageAdapter } from "@motionscript/core";
-import { ALL_FORMATS, BlobSource, EncodedPacketSink, Input, type InputVideoTrack, UrlSource, VideoSampleSink } from "mediabunny";
 import type { VideoFrames } from "../adapter/context";
 import { assetKey, type Decoded } from "../adapter/driver";
+import { browserImages, type DecodedSource, type ImageDecoder, type VectorImage } from "./images";
 import { VideoReader } from "./video";
+import { browserVideos, type VideoOpener } from "./videos";
 
 /** WebGPU's guaranteed texture edge; larger images are downscaled to fit. */
 const MAX_TEXTURE_EDGE = 8192;
-/** Addresses a video is read from in ranges rather than downloaded whole. */
-const STREAMABLE = /^https?:/i;
-
 interface VideoTrack {
     duration: number;
     reader: VideoReader;
-    input: Input;
+    dispose(): void;
 }
 
 export interface FontFile {
@@ -45,6 +44,26 @@ async function fetchBytes(src: string): Promise<Blob> {
 type LoadBytes = (src: string) => Promise<Blob>;
 /** Bytes the host holds for a source, or `null`: never the network. */
 export type LocalBytes = (src: string) => Promise<Blob | null>;
+
+/** ms-text's calls core's text questions use (`engine/text.ts`): the page's WASM `MsText`, or a host's own. */
+export interface Shaper {
+    register_font(bytes: Uint8Array, family: string): number;
+    measure_text(text: string, size: number, family: string, weight: number, letterSpacing: number, slant: number): Float32Array;
+    text_block(text: string, runs: Float32Array, families: string, fontSize: number, minFontSize: number, lineHeight: number, align: number, valign: number, wrap: boolean, width: number, height: number): Float32Array;
+}
+
+export interface StorageOptions {
+    /** Fetches an asset's bytes; defaults to `fetch`, rejecting on a failed response. */
+    loadBytes?: LoadBytes;
+    /** The bytes the host already holds for a source, or `null`. */
+    localBytes?: LocalBytes;
+    /** Defaults to the browser's (`createImageBitmap`). */
+    images?: ImageDecoder;
+    /** Defaults to the browser's (mediabunny over WebCodecs). */
+    videos?: VideoOpener;
+    /** The text shaper this adapter's fonts feed; defaults to the WASM `MsText`, which needs the renderer's WASM loaded. */
+    createShaper?: () => Shaper;
+}
 
 const sharedLoaders = new WeakMap<LoadBytes, LoadBytes>();
 
@@ -75,7 +94,7 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
     private pass = 0;
     private playing = false;
     /** SVGs by asset key, kept to rasterize again at the edge a draw needs. */
-    private vectors = new Map<string, { img: HTMLImageElement; edge: number }>();
+    private vectors = new Map<string, { vector: VectorImage; edge: number }>();
     /** Vector keys a draw wants sharper, and the long edge (px) it wants. */
     private upgrades = new Map<string, number>();
     /** Other work a settled frame waits for (a surface's shader compiles): a promise while there is some. */
@@ -86,16 +105,18 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
     private videoLoads = new Map<string, Promise<void>>();
     private fontLoads = new Map<string, Promise<boolean>>();
     private readonly loadBytes: LoadBytes;
+    private readonly localBytes?: LocalBytes;
+    private readonly decoder: ImageDecoder;
+    private readonly opener: VideoOpener;
+    readonly createShaper?: () => Shaper;
 
-    constructor(
-        catalog: AssetCatalog,
-        viewport: Size2D,
-        readonly fps: number,
-        loadBytes: LoadBytes = fetchBytes,
-        private readonly localBytes?: LocalBytes,
-    ) {
+    constructor(catalog: AssetCatalog, viewport: Size2D, readonly fps: number, options: StorageOptions = {}) {
         super(catalog, viewport);
-        this.loadBytes = sharedLoader(loadBytes);
+        this.loadBytes = sharedLoader(options.loadBytes ?? fetchBytes);
+        this.localBytes = options.localBytes;
+        this.decoder = options.images ?? browserImages;
+        this.opener = options.videos ?? browserVideos;
+        this.createShaper = options.createShaper;
     }
 
     /** The session's viewport, in scene units. */
@@ -124,27 +145,19 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
     private async decodeImage(src: string, key: string): Promise<void> {
         const url = this.url(src, (c) => c.getImageMeta(src));
         const blob = await this.loadBytes(url);
-        let bitmap: ImageBitmap;
+        let bitmap;
         if (blob.type === "image/svg+xml" || /\.svg(\?|#|$)/i.test(url)) {
-            // createImageBitmap can't decode SVG; an <img> can.
-            const img = new Image();
-            img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(await blob.text())}`;
-            await img.decode();
-            bitmap = await createImageBitmap(img);
-            this.vectors.set(key, { img, edge: Math.max(bitmap.width, bitmap.height) });
+            const vector = await this.decoder.vector(blob);
+            bitmap = vector.image;
+            const edge = Math.max(bitmap.width, bitmap.height);
+            if (edge > MAX_TEXTURE_EDGE) {
+                const k = MAX_TEXTURE_EDGE / edge;
+                this.decoder.close(bitmap);
+                bitmap = await vector.rasterize(Math.max(1, Math.round(bitmap.width * k)), Math.max(1, Math.round(bitmap.height * k)));
+            }
+            this.vectors.set(key, { vector, edge: Math.max(bitmap.width, bitmap.height) });
         } else {
-            bitmap = await createImageBitmap(blob, { colorSpaceConversion: "none" });
-        }
-        const edge = Math.max(bitmap.width, bitmap.height);
-        if (edge > MAX_TEXTURE_EDGE) {
-            const k = MAX_TEXTURE_EDGE / edge;
-            const scaled = await createImageBitmap(bitmap, {
-                resizeWidth: Math.max(1, Math.round(bitmap.width * k)),
-                resizeHeight: Math.max(1, Math.round(bitmap.height * k)),
-                resizeQuality: "high",
-            });
-            bitmap.close();
-            bitmap = scaled;
+            bitmap = await this.decoder.raster(blob, MAX_TEXTURE_EDGE);
         }
         this.images.set(key, { bitmap, bytes: new Uint8Array(0), width: bitmap.width, height: bitmap.height });
     }
@@ -156,48 +169,17 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
     }
 
     private async openVideo(src: string, key: string): Promise<void> {
-        const { input, track } = await this.openVideoInput(src, () => this.url(src, (c) => c.getVideoMeta(src)));
-        const [duration, width, height] = await Promise.all([input.computeDuration(), track.getDisplayWidth(), track.getDisplayHeight()]);
-        const sink = new VideoSampleSink(track);
-        const packets = new EncodedPacketSink(track);
-        const reader = new VideoReader(duration, {
-            samples: (start) => sink.samples(start),
-            keyFrameAt: async (time) => (await packets.getKeyPacket(time, { metadataOnly: true }))?.timestamp ?? null,
-        }, width * height * 4);
+        const video = await this.opener.open(src, {
+            address: () => this.url(src, (c) => c.getVideoMeta(src)),
+            bytes: (url) => this.loadBytes(url),
+            local: this.localBytes,
+        });
+        const reader = new VideoReader(video.duration, video.frames, video.width * video.height * 4);
         reader.setPlaying(this.playing);
-        this.videos.set(key, { duration, reader, input });
+        this.videos.set(key, { duration: video.duration, reader, dispose: () => video.dispose() });
     }
 
-    /**
-     * Bytes the host holds are opened as they are. Anything else is read in ranges as frames are asked for, each
-     * request at the source's current address (a signed one may be re-minted in a long session), instead of being
-     * downloaded whole before the first frame; a server that will not serve ranges gets the whole download.
-     */
-    private async openVideoInput(src: string, address: () => string): Promise<{ input: Input; track: InputVideoTrack }> {
-        const url = address();
-        const local = this.localBytes ? await this.localBytes(url).catch(() => null) : null;
-        if (!local && STREAMABLE.test(url)) {
-            const streamed = new Input({
-                source: new UrlSource(url, {
-                    fetchFn: (_request, init) => fetch(address(), init),
-                    getRetryDelay: (attempts) => (attempts < 2 ? 0.5 : null),
-                }),
-                formats: ALL_FORMATS,
-            });
-            const track = await streamed.getPrimaryVideoTrack().catch(() => null);
-            if (track) return { input: streamed, track };
-            streamed.dispose();
-        }
-        const input = new Input({ source: new BlobSource(local ?? (await this.loadBytes(url))), formats: ALL_FORMATS });
-        const track = await input.getPrimaryVideoTrack();
-        if (!track) {
-            input.dispose();
-            throw new Error(`loadVideo(${src}): no video track`);
-        }
-        return { input, track };
-    }
-
-    videoFrame(src: string, time: number): ImageBitmap | null {
+    videoFrame(src: string, time: number): DecodedSource | null {
         const key = assetKey(src);
         const video = this.videos.get(key);
         if (!video) return null;
@@ -251,14 +233,12 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
             const vector = this.vectors.get(key), image = this.images.get(key);
             if (!vector || !image) continue;
             const k = edge / Math.max(image.width, image.height);
-            const canvas = new OffscreenCanvas(Math.max(1, Math.round(image.width * k)), Math.max(1, Math.round(image.height * k)));
-            canvas.getContext("2d")!.drawImage(vector.img, 0, 0, canvas.width, canvas.height);
             const old = image.bitmap;
             // The natural size stays what places it; only the raster grows.
-            image.bitmap = await createImageBitmap(canvas);
+            image.bitmap = await vector.vector.rasterize(Math.max(1, Math.round(image.width * k)), Math.max(1, Math.round(image.height * k)));
             vector.edge = edge;
             // Still painted by a doc until the next frame replaces it.
-            queueMicrotask(() => old.close());
+            queueMicrotask(() => this.decoder.close(old));
         }
         return true;
     }
@@ -321,11 +301,11 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
     }
 
     override dispose(): void {
-        for (const image of this.images.values()) image.bitmap.close();
+        for (const image of this.images.values()) this.decoder.close(image.bitmap);
         this.images.clear();
         for (const video of this.videos.values()) {
             video.reader.close();
-            video.input.dispose();
+            video.dispose();
         }
         this.videos.clear();
         this.pending.clear();

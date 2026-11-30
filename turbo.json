@@ -6,7 +6,8 @@
                 "^build"
             ],
             "passThroughEnv": [
-                "MS_WASM_CACHED"
+                "MS_WASM_CACHED",
+                "MS_ADDON_CACHED"
             ],
             "outputs": [
                 "dist/**",

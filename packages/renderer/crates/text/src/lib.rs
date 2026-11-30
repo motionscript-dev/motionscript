@@ -6,6 +6,7 @@
 //! opportunities, and our own line breaker (see DESIGN.md §5).
 
 pub mod block;
+pub mod flat;
 pub mod font;
 pub mod layout;
 pub mod on_path;

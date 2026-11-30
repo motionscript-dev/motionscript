@@ -398,7 +398,8 @@ async fn shared_device() -> Result<SharedDevice, String> {
             .request_adapter(&wgpu::RequestAdapterOptions {
                 power_preference: wgpu::PowerPreference::HighPerformance,
                 compatible_surface: None,
-                force_fallback_adapter: false,
+                // Native: `WGPU_FORCE_FALLBACK_ADAPTER=1` asks for the software adapter (lavapipe, WARP).
+                force_fallback_adapter: !cfg!(target_arch = "wasm32") && std::env::var("WGPU_FORCE_FALLBACK_ADAPTER").is_ok_and(|v| v == "1"),
                 apply_limit_buckets: false,
             })
             .await

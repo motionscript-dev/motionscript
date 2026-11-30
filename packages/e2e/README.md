@@ -2,8 +2,8 @@
 
 Visual end-to-end tests for Motion Script. One scene per entry in
 [`src/scenes/catalog.json`](src/scenes/catalog.json), rendered at **960×540
-(Quarter HD), 30 fps** through `@motionscript/headless` on SwiftShader's WebGPU
-adapter. The suite, the **wgpu lane**, captures the **first, mid and last frame**
+(Quarter HD), 30 fps** through `@motionscript/headless`, which draws stills
+in-process on the native renderer. The suite, the **wgpu lane**, captures the **first, mid and last frame**
 of each scene listed in [`wgpu-lane.json`](wgpu-lane.json) and pixel-diffs them
 against the PNGs committed in `wgpu-baseline/`, so a rendering change shows up as
 a visible diff and a non-zero exit code.
@@ -62,17 +62,17 @@ scene's `threshold` (percent of pixels, pixelmatch at `pixelThreshold`), is
 missing on either side, or is fully transparent (every scene fills its stage, so a
 renderer that drew nothing must neither pass nor be recorded by `--update`).
 
-- **WebGPU without a GPU.** The page runs on SwiftShader's adapter
-  (headless's `softwareRender`, `--use-webgpu-adapter=swiftshader`), so the frames
-  match across machines, not a GPU's.
-- **Headed on Linux.** Headless Chromium on Linux reads a SwiftShader WebGPU
-  canvas back empty (buffers and textures work, the canvas does not), so there
-  the harness launches a windowed Chromium (headless's `headed`) and needs a
-  display: `xvfb-run -a pnpm --filter @motionscript/e2e run test:e2e`, as CI
-  runs it. On Windows it runs headless.
-- **One baseline for both.** Frames from Windows (headless) and Linux (headed
-  under Xvfb, Playwright's noble image) matched pixel for pixel when the
-  baseline was recorded, so it can be recorded on either.
+- **No browser, no GPU.** Stills draw in-process (`@motionscript/renderer-node`)
+  on a software adapter (headless's `softwareRender`: lavapipe on Linux, which
+  needs `mesa-vulkan-drivers`; WARP on Windows), so frames match across machines,
+  not a GPU's. Chromium is not used.
+- **macOS has no software adapter.** Set `MS_E2E_GPU=1` to draw on the GPU
+  instead (`MS_E2E_GPU=1 pnpm --filter @motionscript/e2e run test:e2e`). Metal
+  frames matched the baseline within every scene's threshold (2026-11-30).
+- **The baseline was recorded on SwiftShader** in a Chromium page, before
+  headless rendered in-process. Metal frames match it within every scene's
+  threshold; lavapipe, what CI draws on, is expected to. Record a new baseline on
+  Linux (`--update` with `mesa-vulkan-drivers`), not on a GPU.
 - Only the listed scenes are compared. Add one by naming it in `wgpu-lane.json` and
   running `--update`; a scene that draws something wrong is a renderer bug to fix,
   not a frame to record.

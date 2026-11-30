@@ -44,7 +44,7 @@ export function indexPage(scenes: PageScene[]): string {
 <body>
 <main>
   <h1>Motion Script — engine server</h1>
-  <p>Scenes rendered from this Node process through the browser engine in headless Chromium (WebGPU).
+  <p>Scenes rendered in this Node process on the native renderer (Metal, Vulkan or DX12).
      Video needs <code>ffmpeg</code> on <code>PATH</code>.</p>
 
   <div class="row">

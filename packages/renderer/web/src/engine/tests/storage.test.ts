@@ -19,7 +19,7 @@ const catalog = {
     getImageMeta: (src: string) => ({ src: `https://cdn.test/${src}` }),
 } as unknown as AssetCatalog;
 
-const adapter = (load: (src: string) => Promise<Blob>) => new WgpuStorageAdapter(catalog, { width: 100, height: 100 }, 30, load);
+const adapter = (load: (src: string) => Promise<Blob>) => new WgpuStorageAdapter(catalog, { width: 100, height: 100 }, 30, { loadBytes: load });
 
 afterEach(() => {
     vi.unstubAllGlobals();

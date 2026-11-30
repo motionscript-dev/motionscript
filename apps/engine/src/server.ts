@@ -164,7 +164,7 @@ server.listen(PORT, HOST, () => {
     console.log(`[engine] scenes: ${SCENE_DOCS.map(s => s.id).join(', ')}`);
     if (FONTS.length === 0) {
         console.warn(
-            '[engine] No fonts declared. The page would shape against a fallback face —\n' +
+            '[engine] No fonts declared. The engine would shape against a fallback face —\n' +
             '         a wrong typeface rather than a blank frame, which is harder to spot —\n' +
             '         so font-naming scenes are refused. Drop a .ttf into\n' +
             '         apps/engine/assets/fonts/ (e.g. Inter.ttf) and restart.',

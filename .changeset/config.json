@@ -18,7 +18,13 @@
       "@motionscript/code",
       "@motionscript/geography",
       "@motionscript/math",
-      "@motionscript/sdk"
+      "@motionscript/sdk",
+      "@motionscript/renderer-node",
+      "@motionscript/renderer-node-darwin-arm64",
+      "@motionscript/renderer-node-darwin-x64",
+      "@motionscript/renderer-node-linux-x64-gnu",
+      "@motionscript/renderer-node-linux-arm64-gnu",
+      "@motionscript/renderer-node-win32-x64-msvc"
     ]
   ],
   "linked": [],

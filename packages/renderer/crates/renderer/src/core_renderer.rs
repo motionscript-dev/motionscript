@@ -1,0 +1,422 @@
+//! The renderer with no platform glue: the scene, the frame builder, text and
+//! the GPU executor behind one set of calls. The WASM `Renderer` (`lib.rs`)
+//! and `NativeRenderer` (`native.rs`) are thin front ends over it that only
+//! differ in where images come from, what they draw into, and how a readback
+//! is awaited.
+
+use std::collections::HashMap;
+
+use crate::{frame, gpu, paths, protocol, scene, user_shader};
+
+/// Milliseconds on a monotonic clock, for the stats.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn now() -> f64 {
+    #[wasm_bindgen::prelude::wasm_bindgen]
+    extern "C" {
+        // Works in windows and workers alike.
+        #[wasm_bindgen(js_namespace = performance, js_name = now)]
+        fn performance_now() -> f64;
+    }
+    performance_now()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn now() -> f64 {
+    static EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    EPOCH.get_or_init(std::time::Instant::now).elapsed().as_secs_f64() * 1000.0
+}
+
+pub(crate) struct CoreRenderer {
+    pub scene: scene::Scene,
+    pub gpu: gpu::Gpu,
+    builder: frame::FrameBuilder,
+    frame: frame::Frame,
+    geom: paths::GeomCache,
+    text: ms_text::TextEngine,
+    built_revision: u64,
+    /// Per surface image: root node, size, the scene revision it was drawn at
+    /// and the generations of the images it painted with.
+    surfaces: HashMap<u32, (u32, u32, u32, u64, u64)>,
+    surface_frame: frame::Frame,
+    pub last_apply_ms: f64,
+    pub last_build_ms: f64,
+    pub last_encode_ms: f64,
+    last_scene3d_set_ms: f64,
+    /// `set_scene3d` decode + hand-over since the last draw.
+    scene3d_set_ms: f64,
+    scene3d_draw_ms: f64,
+    scene3d_maps_ms: f64,
+    /// Surfaces redrawn by the last frame.
+    surfaces_drawn: u32,
+}
+
+/// An offscreen frame on its way to the CPU: map `buffer`, then [`Readback::pack`].
+pub(crate) struct Readback {
+    pub texture: wgpu::Texture,
+    pub buffer: wgpu::Buffer,
+    row: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+impl Readback {
+    /// The mapped rows without their 256-byte alignment padding.
+    pub fn pack(&self, mapped: &[u8]) -> Vec<u8> {
+        let (row, line) = (self.row as usize, (self.width * 4) as usize);
+        let mut packed = vec![0u8; line * self.height as usize];
+        for y in 0..self.height as usize {
+            packed[y * line..(y + 1) * line].copy_from_slice(&mapped[y * row..y * row + line]);
+        }
+        packed
+    }
+}
+
+impl CoreRenderer {
+    pub fn new(gpu: gpu::Gpu) -> CoreRenderer {
+        CoreRenderer {
+            scene: scene::Scene::new(),
+            gpu,
+            builder: Default::default(),
+            frame: Default::default(),
+            geom: Default::default(),
+            text: ms_text::TextEngine::new(),
+            built_revision: u64::MAX,
+            surfaces: Default::default(),
+            surface_frame: Default::default(),
+            last_apply_ms: 0.0,
+            last_build_ms: 0.0,
+            last_encode_ms: 0.0,
+            last_scene3d_set_ms: 0.0,
+            scene3d_set_ms: 0.0,
+            scene3d_draw_ms: 0.0,
+            scene3d_maps_ms: 0.0,
+            surfaces_drawn: 0,
+        }
+    }
+
+    pub fn apply(&mut self, words: &[u32]) -> Result<(), String> {
+        let t0 = now();
+        protocol::apply(&mut self.scene, words)?;
+        if self.scene.paints.dirty {
+            let (p, s) = self.scene.paints.pack();
+            self.gpu.upload_paints(&p, &s);
+        }
+        self.last_apply_ms = now() - t0;
+        Ok(())
+    }
+
+    pub fn resize(&mut self, width: u32, height: u32) {
+        self.gpu.resize(width, height);
+        self.built_revision = u64::MAX;
+    }
+
+    /// Registers font bytes under a family name; returns the font id, or -1
+    /// if the bytes aren't a font.
+    pub fn register_font(&mut self, bytes: &[u8], family: &str) -> i32 {
+        let id = self.text.register_font(bytes.to_vec(), family).map(|f| f.0 as i32).unwrap_or(-1);
+        // Text already in the scene may lay out differently now.
+        self.scene.revision += 1;
+        self.scene.flush_rev = self.scene.revision;
+        self.scene.content_flush = self.scene.revision;
+        for t in self.scene.text.iter_mut().flatten() {
+            t.rev = self.scene.revision;
+        }
+        id
+    }
+
+    /// Image `id` becomes what `upload` writes: no longer a surface or a 3D
+    /// scene, and the next draw rebinds it (draws bind images at encode time).
+    pub fn replace_image(&mut self, id: u32, upload: impl FnOnce(&mut gpu::Gpu)) {
+        self.surfaces.remove(&id);
+        self.gpu.drop_scene3d(id);
+        upload(&mut self.gpu);
+        self.built_revision = u64::MAX;
+    }
+
+    pub fn set_scene3d(&mut self, id: u32, width: u32, height: u32, words: &[u32]) -> Result<(), String> {
+        // An image id is one thing at a time.
+        self.surfaces.remove(&id);
+        let t0 = now();
+        let scene = ms_render3d::decode(words)?;
+        self.gpu.set_scene3d(id, width.max(1), height.max(1), scene);
+        self.scene3d_set_ms += now() - t0;
+        Ok(())
+    }
+
+    pub fn set_surface(&mut self, id: u32, root: u32, width: u32, height: u32) {
+        let (w, h) = (width.max(1), height.max(1));
+        self.gpu.drop_scene3d(id);
+        self.gpu.ensure_surface(id, w, h);
+        // Handed over again as it was (a host rebuilding its document every
+        // frame): what it drew stands until its content changes.
+        if !matches!(self.surfaces.get(&id), Some(s) if (s.0, s.1, s.2) == (root, w, h)) {
+            self.surfaces.insert(id, (root, w, h, u64::MAX, 0));
+        }
+    }
+
+    pub fn scene3d_bind(&mut self, scene: u32, tex: u32, image: u32, srgb: bool) {
+        self.gpu.scene3d_bind(scene, tex, image, srgb);
+    }
+
+    pub fn scene3d_pixels(&mut self, scene: u32, tex: u32, rgba: &[u8], width: u32, height: u32, srgb: bool) {
+        self.gpu.scene3d_pixels(scene, tex, rgba, width, height, srgb);
+    }
+
+    pub fn scene3d_skipped(&self, id: u32) -> Vec<String> {
+        self.gpu.scene3d_skipped(id)
+    }
+
+    pub fn free_image(&mut self, id: u32) {
+        self.surfaces.remove(&id);
+        self.gpu.free_image(id);
+    }
+
+    /// core's `measureText`: `[width, height]`.
+    pub fn measure_text(&mut self, text: &str, size: f32, family: &str, weight: f32, letter_spacing: f32, slant: u32) -> Vec<f32> {
+        let (w, h) = self.text.measure_text(text, size, family, weight, letter_spacing, ms_text::Slant::from_index(slant));
+        vec![w, h]
+    }
+
+    /// core's `layoutTextBlock` for a text node already in the scene, flat:
+    /// `[width, height, lineCount, then per line: start, end, top, bottom,
+    /// caretCount, carets…]`; empty when there is none.
+    pub fn text_block_layout(&mut self, id: u32) -> Vec<f32> {
+        let Some(Some(t)) = self.scene.text.get(id as usize) else { return Vec::new() };
+        if t.path != scene::NONE {
+            return Vec::new();
+        }
+        let Some(l) = self.text.text_block_layout(&t.state.clone()) else { return Vec::new() };
+        let mut out = vec![l.width, l.height, l.lines.len() as f32];
+        for line in &l.lines {
+            out.extend_from_slice(&[line.start as f32, line.end as f32, line.top, line.bottom, line.carets.len() as f32]);
+            out.extend_from_slice(&line.carets);
+        }
+        out
+    }
+
+    pub fn set_options(&mut self, linear: bool, dither: bool) {
+        self.gpu.linear = linear;
+        self.gpu.dither = dither;
+    }
+
+    /// Validates user shader `source` (`kind` 0 = fill, 1 = effect) and, when
+    /// valid, adds it as program `id`. Its draws are skipped until `shader_build`.
+    pub fn shader_add(&mut self, id: u32, kind: u32, source: &str) -> Result<user_shader::Compiled, Vec<user_shader::Diagnostic>> {
+        let result = user_shader::compile(kind, source);
+        if let Ok(c) = &result {
+            self.gpu.user_add(id, kind, &c.wgsl);
+        }
+        result
+    }
+
+    pub fn shader_build(&mut self, id: u32) {
+        self.gpu.user_build(id);
+    }
+
+    pub fn shader_remove(&mut self, id: u32) {
+        self.gpu.user_remove(id);
+    }
+
+    /// The output formats of a user program's pipelines, in order (WebGPU names).
+    pub fn shader_formats(&self, kind: u32) -> Vec<String> {
+        self.gpu
+            .user_formats(kind)
+            .into_iter()
+            .map(|f| match f {
+                wgpu::TextureFormat::Rgba16Float => "rgba16float",
+                wgpu::TextureFormat::Bgra8Unorm => "bgra8unorm",
+                _ => "rgba8unorm",
+            })
+            .map(String::from)
+            .collect()
+    }
+
+    /// Names of the built-in effects, in `OP_EFFECTS` index order.
+    pub fn effect_names() -> Vec<&'static str> {
+        crate::effects::EFFECTS.iter().map(|(n, _)| *n).collect()
+    }
+
+    /// Forces the next draw to rebuild the frame program even if no delta
+    /// arrived, to measure the full CPU path.
+    pub fn invalidate(&mut self) {
+        self.built_revision = u64::MAX;
+        self.builder.flush();
+    }
+
+    /// Redraws every surface whose subtree changed since it was drawn, or an
+    /// image it paints with (so a surface's 3D maps rebuild only then). The
+    /// main frame rebuilds after these (their geometry is uploaded and drawn
+    /// before the main build sweeps the cache).
+    fn render_surfaces(&mut self) {
+        let rev = self.scene.revision;
+        let s = &self.scene;
+        let stale: Vec<(u32, u64)> = self
+            .surfaces
+            .iter()
+            .filter_map(|(&id, &(root, _, _, drawn, images))| {
+                let sig = self.subtree_images(root);
+                let changed = drawn == u64::MAX
+                    || s.content_rev.get(root as usize).is_none_or(|&r| r > drawn)
+                    || s.content_flush > drawn
+                    || sig != images;
+                changed.then_some((id, sig))
+            })
+            .collect();
+        self.surfaces_drawn = stale.len() as u32;
+        for (id, sig) in stale {
+            let (root, w, h, _, _) = self.surfaces[&id];
+            self.builder.build_subtree(&self.scene, &mut self.geom, &mut self.text, root, w, h, &mut self.surface_frame);
+            self.gpu.render_surface(&self.surface_frame, &mut self.geom, id);
+            let e = self.surfaces.get_mut(&id).unwrap();
+            (e.3, e.4) = (rev, sig);
+        }
+    }
+
+    /// The generations of the images `root`'s subtree paints with, folded.
+    fn subtree_images(&self, root: u32) -> u64 {
+        let s = &self.scene;
+        let paints = &s.paints.paints;
+        let mut sig = 0u64;
+        let mut fold = |p: u32| {
+            if let Some(paint) = paints.get(p as usize)
+                && paint.head[0] & 0xff == scene::PAINT_IMAGE
+            {
+                let image = paint.head[3];
+                sig = sig.rotate_left(7) ^ ((image as u64) << 40) ^ self.gpu.image_generation(image);
+            }
+        };
+        let mut stack = vec![root];
+        while let Some(id) = stack.pop() {
+            let i = id as usize;
+            if i >= s.len() {
+                continue;
+            }
+            fold(s.fill[i]);
+            fold(s.stroke[i].paint);
+            if let Some(t) = &s.text[i] {
+                t.run_paints.iter().for_each(|&p| fold(p));
+            }
+            stack.extend_from_slice(&s.children[i]);
+        }
+        sig
+    }
+
+    fn build(&mut self) {
+        self.render_surfaces();
+        if self.built_revision != self.scene.revision {
+            let t0 = now();
+            self.builder.build(&self.scene, &mut self.geom, &mut self.text, &mut self.frame);
+            self.built_revision = self.scene.revision;
+            self.last_build_ms = now() - t0;
+        } else {
+            self.last_build_ms = 0.0;
+        }
+    }
+
+    fn clear_color(&self) -> [f32; 4] {
+        self.scene.viewport.as_ref().map(|v| v.clear).unwrap_or([0.0, 0.0, 0.0, 1.0])
+    }
+
+    /// Builds the frame and draws the 3D scenes it samples; then [`Self::encode`].
+    pub fn prepare(&mut self) {
+        self.build();
+        let t0 = now();
+        self.gpu.refresh_maps3d();
+        let t1 = now();
+        self.gpu.draw_scenes3d();
+        self.scene3d_maps_ms = t1 - t0;
+        self.scene3d_draw_ms = now() - t1;
+    }
+
+    /// Records and submits the prepared frame into `view`. `rgba8` when `view`
+    /// is an `Rgba8Unorm` texture rather than the canvas; `extra` records after
+    /// the frame in the same submission (a conversion or copy of the result).
+    pub fn encode(&mut self, view: &wgpu::TextureView, rgba8: bool, extra: Option<Box<dyn FnOnce(&mut wgpu::CommandEncoder)>>) {
+        let t0 = now();
+        let clear = self.clear_color();
+        self.gpu.render(&self.frame, &mut self.geom, view, rgba8, clear, extra);
+        self.last_encode_ms = now() - t0;
+        self.last_scene3d_set_ms = std::mem::take(&mut self.scene3d_set_ms);
+    }
+
+    /// Draws the scene offscreen, undithered, and submits a copy of it into a
+    /// mappable buffer.
+    pub fn readback(&mut self) -> Readback {
+        self.build();
+        let (w, h) = self.gpu.size();
+        let device = self.gpu.device.clone();
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("readback"),
+            size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let row = (w * 4).div_ceil(256) * 256;
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("readback"),
+            size: (row * h) as u64,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let view = texture.create_view(&Default::default());
+        let (t2, b2) = (texture.clone(), buffer.clone());
+        let clear = self.clear_color();
+        let dither = self.gpu.dither;
+        self.gpu.dither = false;
+        self.gpu.render(
+            &self.frame,
+            &mut self.geom,
+            &view,
+            true,
+            clear,
+            Some(Box::new(move |enc: &mut wgpu::CommandEncoder| {
+                enc.copy_texture_to_buffer(
+                    wgpu::TexelCopyTextureInfo { texture: &t2, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                    wgpu::TexelCopyBufferInfo {
+                        buffer: &b2,
+                        layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(h) },
+                    },
+                    wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+                );
+            })),
+        );
+        self.gpu.dither = dither;
+        Readback { texture, buffer, row, width: w, height: h }
+    }
+
+    /// [build ms, encode+submit ms, apply ms, prims, ops, layers, passes,
+    ///  draws, culled, outlines built this frame, pool textures, pool MiB,
+    ///  cached outline segments, prims reused from recorded subtrees, prims
+    ///  left on the GPU from the previous build, 3D decode + set ms, 3D draw
+    ///  CPU ms, 3D map refresh ms, surfaces redrawn, surfaces, band sets built
+    ///  this frame]
+    pub fn stats(&self) -> Vec<f64> {
+        vec![
+            self.last_build_ms,
+            self.last_encode_ms,
+            self.last_apply_ms,
+            self.frame.prims.len() as f64,
+            self.frame.op_count() as f64,
+            self.frame.layers.len() as f64,
+            self.gpu.last_passes as f64,
+            self.gpu.last_draws as f64,
+            self.frame.culled as f64,
+            self.geom.built_this_frame as f64,
+            self.gpu.pool.count() as f64,
+            self.gpu.pool.bytes() as f64 / (1024.0 * 1024.0),
+            self.geom.segs.len() as f64,
+            self.frame.reused as f64,
+            self.frame.clean.iter().map(|r| r[1] - r[0]).sum::<u32>() as f64,
+            self.last_scene3d_set_ms,
+            self.scene3d_draw_ms,
+            self.scene3d_maps_ms,
+            self.surfaces_drawn as f64,
+            self.surfaces.len() as f64,
+            self.geom.banded_this_frame as f64,
+        ]
+    }
+}

@@ -1,0 +1,26 @@
+# cargo-about: the crates compiled into the Node addon on every platform it
+# ships for, for THIRD_PARTY_NOTICES.txt (scripts/third-party-notices.mjs). A
+# crate under a licence missing here fails the generation; add one only once
+# it is checked to be permissive and compatible with shipping inside an
+# Apache-2.0 package.
+targets = [
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+]
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+private = { ignore = true }
+accepted = [
+    "MIT",
+    "Apache-2.0",
+    "Zlib",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "Unicode-3.0",
+    "Unlicense",
+    # libloading (the Vulkan loader, napi's symbol lookup): permissive, MIT's terms in other words.
+    "ISC",
+]
