@@ -2,10 +2,12 @@
 // createBrowserEngine() draws with. Hosts use that entry; this one is for it.
 
 import type { MeasureContext2D, PlatformDeps, Size2D } from "@motionscript/core";
-import { NativeExportContext } from "../native/context";
+import { HostRenderContext, type HostSurface, NativeExportContext } from "../native/context";
 import { StreamWriter } from "../native/recorder";
 import { loadRendererWasm, prewarmDevice } from "../backend-wgpu";
-import { type LocalBytes, WgpuStorageAdapter } from "./storage";
+import { type LocalBytes, type Shaper, WgpuStorageAdapter } from "./storage";
+import type { ImageDecoder } from "./images";
+import type { VideoOpener } from "./videos";
 import { WgpuSurfaceContext } from "./surface";
 import { measureText, shaperFor } from "./text";
 
@@ -13,7 +15,11 @@ export { onWgpuEvent } from "./faults";
 export type { WgpuEvent } from "./faults";
 export { ShaderPreview, validateShader, WGSL_PRELUDE } from "./shader-preview";
 export type { ShaderDiagnostic, ShaderField, ShaderPreviewInput, ShaderReport, ShaderScope, ShaderStatus } from "./shader-preview";
-export type { WgpuStorageAdapter, WgpuSurfaceContext, NativeExportContext };
+export type { WgpuStorageAdapter, WgpuSurfaceContext, NativeExportContext, HostRenderContext, HostSurface, Shaper, ImageDecoder };
+export type { DecodedSource, VectorImage } from "./images";
+export type { OpenedVideo, VideoAccess, VideoOpener } from "./videos";
+export type { FrameSource, ReaderSample } from "./video";
+export type { RgbaImage } from "../doc";
 
 export interface WgpuRendererOptions {
     /** Where `ms_renderer_bg.wasm` is served; defaults to beside this module. */
@@ -60,7 +66,7 @@ export async function createWgpuRenderer(options: WgpuRendererOptions = {}): Pro
     const { loadBytes, localBytes } = options;
     return {
         createStorageAdapter({ catalog, viewport, fps }: PlatformDeps): WgpuStorageAdapter {
-            return new WgpuStorageAdapter(catalog, viewport, fps, loadBytes, localBytes);
+            return new WgpuStorageAdapter(catalog, viewport, fps, { loadBytes, localBytes });
         },
         createRenderContext(storage: WgpuStorageAdapter): WgpuSurfaceContext {
             return new WgpuSurfaceContext(storage, storage.size);
@@ -83,3 +89,43 @@ export function createNativeExportContext(storage: WgpuStorageAdapter, options: 
 }
 
 export { NATIVE_RECORD, STREAM_VERSION as NATIVE_STREAM_VERSION } from "../native/recorder";
+
+export interface HostRendererOptions {
+    /** A renderer `width`×`height` px with the WASM `Renderer`'s surface, and its delta memory (`@motionscript/renderer-node`'s `NodeRenderer`). */
+    createSurface(width: number, height: number): HostSurface;
+    /** Text shaping for core's measurement (`@motionscript/renderer-node`'s `MsText`). */
+    createShaper(): Shaper;
+    /** Image decoders returning premultiplied pixels. */
+    images: ImageDecoder;
+    /** Opens video clips for frame reads, yielding pixels. */
+    videos: VideoOpener;
+    /** Fetches an asset's bytes. */
+    loadBytes(src: string): Promise<Blob>;
+}
+
+/** A {@link WgpuRenderer} for a host with no browser: no WASM, no canvas; frames are read back from its contexts. */
+export interface HostRenderer extends Omit<WgpuRenderer, "createRenderContext"> {
+    /** `size` is the render target in pixels; set it per frame with `setSize`. Defaults to the viewport. */
+    createRenderContext(storage: WgpuStorageAdapter, size?: { width: number; height: number }): HostRenderContext;
+}
+
+/**
+ * The renderer for a host that draws natively (Node): the same storage,
+ * adapter and backend as a page, over a renderer, shaper and decoders the
+ * host supplies. Loads no WASM.
+ */
+export function createHostRenderer(options: HostRendererOptions): HostRenderer {
+    const { createSurface, createShaper, images, videos, loadBytes } = options;
+    return {
+        createStorageAdapter({ catalog, viewport, fps }: PlatformDeps): WgpuStorageAdapter {
+            return new WgpuStorageAdapter(catalog, viewport, fps, { loadBytes, images, videos, createShaper });
+        },
+        createRenderContext(storage: WgpuStorageAdapter, size = storage.size): HostRenderContext {
+            return new HostRenderContext(storage, storage.size, createSurface(size.width, size.height), size);
+        },
+        createMeasureContext(storage: WgpuStorageAdapter): MeasureContext2D {
+            const shaper = shaperFor(storage);
+            return { measureText: (...args) => measureText(shaper, ...args) };
+        },
+    };
+}

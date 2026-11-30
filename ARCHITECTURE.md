@@ -8,7 +8,7 @@ The rules behind this layout are in [`RULES.md`](RULES.md); the reasons behind n
 
 ## Layers
 
-The **engine** (`core`) knows how a scene evolves over time but nothing about pixels. The **renderer** (`renderer`, Rust/wgpu on WebGPU, compiled to WebAssembly) knows how to draw a frame, 2D and 3D, but not what it is drawing onto; it is the only backend, and a browser without WebGPU cannot draw ([why](packages/renderer/docs/why.md#webgpu-is-the-only-renderer-canvaskit-sksl-and-threejs-are-removed)). A **platform** (`browser`) builds the renderer in and supplies the entry points, the export frame loop, encoding and audio. `react` mounts all of that into a host's UI, and `headless` drives the same browser render from Node through a headless Chromium page.
+The **engine** (`core`) knows how a scene evolves over time but nothing about pixels. The **renderer** (`renderer`, Rust/wgpu on WebGPU, compiled to WebAssembly) knows how to draw a frame, 2D and 3D, but not what it is drawing onto; it is the only backend, and a browser without WebGPU cannot draw ([why](packages/renderer/docs/why.md#webgpu-is-the-only-renderer-canvaskit-sksl-and-threejs-are-removed)). A **platform** (`browser`) builds the renderer in and supplies the entry points, the export frame loop, encoding and audio. `react` mounts all of that into a host's UI, and `headless` renders from Node in-process on `renderer-node`, the renderer's native build, through the same storage, adapter, backend and frame loop a page uses, encoding with the host's ffmpeg.
 
 ```
 a project document (JSON: tracks of still / composition / audio clips)
@@ -20,8 +20,8 @@ a project document (JSON: tracks of still / composition / audio clips)
         ▼                                   ▼
 @motionscript/react         @motionscript/headless
   useMotionPlayer + MotionStage:  Node-side driver: bundles the project entry
-  a session and its transport,    with esbuild, runs it in headless Chromium.
-  a canvas bound to it.           Same render, from a server or a script.
+  a session and its transport,    with esbuild; draws on renderer-node in
+  a canvas bound to it.           process, encodes with the host's ffmpeg.
         │ uses                             │ uses
         ├──────────────────────────────┬────┘
         ▼                              ▼
@@ -42,11 +42,12 @@ a project document (JSON: tracks of still / composition / audio clips)
 | `sdk` | The authoring surface: a deliberate subset of core (the component factories and their modules, the built-in components, attributes and their ops values, `Graphics2D`, commands, `Registry`). No classes to extend, no decorators, no JSX. Component kits build on it, never on core. |
 | `browser` | The browser platform: `createBrowserEngine`, stills, the export frame loop and encoding, audio; draws with `renderer`, a dependency. |
 | `react` | `useMotionPlayer` and `MotionStage`: a session, its transport and a canvas. |
-| `headless` | Renders from Node by driving the browser engine in headless Chromium. |
+| `headless` | Renders from Node in-process: a core `Engine` on a Node platform drawing through `renderer-node`, `browser`'s frame loop and mixer graph, the host's ffmpeg to encode and decode. No browser. |
 | `components/*` | Four published kits of scene components (charts, code, geography, math), built on the SDK. `geography` also carries the Natural Earth outlines its `GeoBorder` draws. |
 | `renderer` | The renderer, in Rust/wgpu (WebGPU): a retained 2D/3D renderer compiled to WASM, its storage and text measurement, and an adapter implementing `RenderContext2D` that drives core's render path. Imports nothing from `browser`. Building it needs Rust. |
+| `renderer-node` | The same renderer as a native Node addon (wgpu on Metal, Vulkan or DX12), with text, shader validation and image codecs, behind the WASM `Renderer`'s surface so the renderer's backend attaches to it unchanged. Its Rust (`native/`) is a Cargo workspace of its own, so its features never reach the WASM build; the prebuilt addon ships in five platform packages (`npm/<platform>`) npm installs the matching one of. |
 | `docs` | The documentation pages (MDX) the docs site renders, published with every release at the engine's version so the site shows the docs of the engine it pins. Content only: no code, imports nothing. |
-| `e2e` | Visual regression: renders scenes through `headless` on SwiftShader's WebGPU adapter and pixel-diffs them against the committed `wgpu-baseline/` (not published). |
+| `e2e` | Visual regression: renders scenes through `headless` (in-process, on a software adapter) and pixel-diffs them against the committed `wgpu-baseline/` (not published). |
 | `apps/*` | `react` (a Vite player page) and `engine` (an HTTP render server) run against built `dist/`; `shaders` is the demo kit of custom nodes on custom WGSL shaders they import. |
 
 ## Dependency rules
@@ -98,4 +99,4 @@ Terms that carry a specific meaning in this repo.
 | **Platform** | The package supplying surface, media decode, encoding and audio to a renderer: `browser`. |
 | **Kit** | A published package of components built on `@motionscript/sdk` (`packages/components/*`) and exported as a `NODES` array plus a `kit` barrel. |
 | **Declared asset** | An image, font, video or loader a node announces so the runtime loads it before it draws: a component's typed entries (`Types.fill`, `Types.image`, …) declare themselves, and its `load` declares the rest. A sound is scheduled from the command that plays it. |
-| **wgpu lane** | The e2e suite: scenes in `packages/e2e/wgpu-lane.json` drawn on SwiftShader's WebGPU adapter and diffed against `wgpu-baseline/`. |
+| **wgpu lane** | The e2e suite: scenes in `packages/e2e/wgpu-lane.json` drawn through `headless` and diffed against `wgpu-baseline/` (recorded on SwiftShader's WebGPU adapter). |

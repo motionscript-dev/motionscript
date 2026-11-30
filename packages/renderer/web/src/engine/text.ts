@@ -3,19 +3,19 @@
 
 import { type FontStyle, type Size2D, type TextBlockLayout, type TextState, withTextDescriptor } from "@motionscript/core";
 import { MsText } from "../../pkg/ms_renderer.js";
-import type { WgpuStorageAdapter } from "./storage";
+import type { Shaper, WgpuStorageAdapter } from "./storage";
 
 const SLANT: Record<string, number> = { normal: 0, italic: 1, oblique: 2 };
 const ALIGN: Record<string, number> = { left: 0, right: 1, center: 2, justify: 3, start: 4, end: 5 };
 const VALIGN: Record<string, number> = { top: 0, center: 1, bottom: 2 };
 
 /** One ms-text engine per storage adapter, fed the same fonts its renderers get. */
-const shapers = new WeakMap<WgpuStorageAdapter, MsText>();
+const shapers = new WeakMap<WgpuStorageAdapter, Shaper>();
 
-export function shaperFor(storage: WgpuStorageAdapter): MsText {
+export function shaperFor(storage: WgpuStorageAdapter): Shaper {
     let ms = shapers.get(storage);
     if (!ms) {
-        const shaper = (ms = new MsText());
+        const shaper = (ms = storage.createShaper?.() ?? new MsText());
         for (const f of storage.fonts) shaper.register_font(f.bytes, f.family);
         storage.onFont((f) => shaper.register_font(f.bytes, f.family));
         shapers.set(storage, shaper);
@@ -23,7 +23,7 @@ export function shaperFor(storage: WgpuStorageAdapter): MsText {
     return ms;
 }
 
-export function measureText(ms: MsText, text: string, fontSize: number, fontFamily: string, fontWeight = 400, letterSpacing = 0, fontStyle?: FontStyle): Size2D {
+export function measureText(ms: Shaper, text: string, fontSize: number, fontFamily: string, fontWeight = 400, letterSpacing = 0, fontStyle?: FontStyle): Size2D {
     const [width, height] = ms.measure_text(text, fontSize, fontFamily, fontWeight, letterSpacing, SLANT[fontStyle ?? "normal"] ?? 0);
     return { width, height };
 }
@@ -31,7 +31,7 @@ export function measureText(ms: MsText, text: string, fontSize: number, fontFami
 type Any = Record<string, any>;
 
 /** layoutTextBlock: null for text on a path and for segments with a transform. */
-export function layoutTextBlock(ms: MsText, state: Partial<TextState>): TextBlockLayout | null {
+export function layoutTextBlock(ms: Shaper, state: Partial<TextState>): TextBlockLayout | null {
     const f = withTextDescriptor(state as never) as Any;
     if (f.path != null) return null;
     const autofit = f.fontSize === "autofit";

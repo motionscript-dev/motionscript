@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AssetCatalog } from "@motionscript/core";
-import type { VideoSample } from "mediabunny";
 import { WgpuStorageAdapter } from "../storage";
-import { type FrameSource, VideoReader } from "../video";
+import { type FrameSource, type ReaderSample, VideoReader } from "../video";
 
 const FPS = 30;
 /** A frame small enough that a reader keeps its most frames. */
@@ -14,12 +13,11 @@ interface Bitmap { index: number; closed: boolean; close(): void }
 function clip(count: number, keyEvery: number) {
     const stats = { opened: 0, decoded: 0 };
     const index = (t: number) => Math.max(0, Math.min(count - 1, Math.floor(t * FPS + 1e-9)));
-    const sample = (i: number) => ({
+    const sample = (i: number): ReaderSample => ({
         timestamp: i / FPS,
-        duration: 1 / FPS,
-        toVideoFrame: () => ({ index: i, close() {} }),
+        image: () => createImageBitmap({ index: i } as never),
         close() {},
-    }) as unknown as VideoSample;
+    });
     const source: FrameSource = {
         async *samples(start: number) {
             stats.opened++;
@@ -210,7 +208,7 @@ describe("the storage adapter's video asks", () => {
         const store = adapter();
         const { source } = clip(300, 150);
         const reader = new VideoReader(10, source, SMALL);
-        store.videos.set("clip.mp4", { duration: 10, reader, input: { dispose() {} } as never });
+        store.videos.set("clip.mp4", { duration: 10, reader, dispose() {} });
 
         store.beginPass();
         store.videoFrame("clip.mp4", 1);

@@ -11,10 +11,10 @@ crate-type = ["cdylib", "rlib"]
 
 [features]
 # The offscreen native renderer (`src/native.rs`) and the export stream's
-# replay (`src/replay.rs`), for a host process that draws a page's recorded
-# export on the native GPU. That host picks wgpu's native backends. The WASM
-# build never enables it.
-native = ["dep:pollster"]
+# replay (`src/replay.rs`), for a host process that draws on the native GPU,
+# with wgpu's native backends (each builds only on its own platform). The
+# WASM build never enables it.
+native = ["dep:pollster", "wgpu/metal", "wgpu/vulkan", "wgpu/dx12"]
 
 [dependencies]
 wgpu = { version = "30", default-features = false, features = ["std", "webgpu", "wgsl"] }

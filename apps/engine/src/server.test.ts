@@ -435,7 +435,7 @@ describe('a request that fails', () => {
 
     it.each([
         ['START_FAILED'],
-        ['BRIDGE_TIMEOUT'],
+        ['RENDER_FAILED'],
         ['PROJECT_NOT_FOUND'],
         ['CLOSED'],
     ] as const)('answers every other engine code, such as %s, with 500, and logs it', async (code) => {

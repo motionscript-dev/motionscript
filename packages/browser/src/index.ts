@@ -31,6 +31,13 @@ export {
 export { exportScreenshot, type ScreenshotParams, type ScreenshotResult, type ScreenshotFormat, type FrameSpec } from "./screenshot";
 // Thrown by a still and an export alike for a frame whose every track failed to build.
 export { NothingToDrawError } from "./frame-loop";
+// The frame loop over any render context, sink and mixer, as a still and an export run it: for a host that brings its own (a Node renderer, an ffmpeg sink).
+export {
+    drawFrameAt, renderTimeline,
+    type DrawFrameParams, type DrawnFrame, type RenderTimelineParams, type VideoFrameSink, type AudioMixer, type ScheduledAudioRequest,
+} from "./frame-loop";
+// The encoded size and supersampling an export picks, for a host encoding the frames itself.
+export { exportGeometry } from "./exporter";
 // Joins separately-encoded MP4s (or WebMs) without re-encoding, which is what makes parallel export worthwhile; see `concat.ts` for the two things a caller must guarantee.
 export { concatVideoSegments, createSegmentJoiner, ConcatMismatchError, type ConcatOptions, type SegmentJoiner } from "./concat";
 // One export across several renderers: chunks of frames on lanes the run admits

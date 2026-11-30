@@ -18,11 +18,9 @@ import { PulseRing } from './components/pulse-ring.js';
 /**
  * A node whose source is a **string**, compiled and registered at engine
  * boot instead of imported as a value — `createServerEngine` bundles this
- * entry with real Node `esbuild` (`page-bundle.ts`), same as every
- * component above, but the string itself is compiled *inside the page* by
- * `@motionscript/browser`'s own lazily-loaded `esbuild-wasm` default the
- * moment this array reaches `createBrowserEngine` there — headless never
- * had to do anything special to inherit that. See `scenes/documents.ts`'s
+ * entry with esbuild, same as every component above, and compiles the
+ * string with esbuild too as its engine starts, as a browser engine
+ * compiles one with `esbuild-wasm`. See `scenes/documents.ts`'s
  * `dynamicDocument` for where `"dynamicBadge"` is drawn from.
  */
 const dynamicBadgeSource = `
@@ -81,11 +79,11 @@ export const FPS = 60;
 export { THEME } from './scenes/documents.js';
 
 /**
- * The output the engine opens its page with: the size and frame rate every
+ * The output the engine opens with: the size and frame rate every
  * scene renders at.
  *
  * A composition document carries neither, so they come from the engine's own
- * settings, and the page builds that engine from this entry's `default`. With
+ * settings, which come from this entry's `default`. With
  * no `default` it falls back to 1920×1080, so `/health` and `/scenes` would
  * report a size the pictures were not rendered at. It has no tracks because
  * the documents themselves are JSON: the server passes whichever one a request

@@ -477,6 +477,46 @@ fn type_name(module: &naga::Module, ty: naga::Handle<naga::Type>) -> String {
     }
 }
 
+/// A compile result as the JSON `validate_shader` returns.
+pub fn report_json(r: &Result<Compiled, Vec<Diagnostic>>) -> String {
+    fn esc(s: &str) -> String {
+        let mut o = String::with_capacity(s.len() + 2);
+        o.push('"');
+        for c in s.chars() {
+            match c {
+                '"' => o.push_str("\\\""),
+                '\\' => o.push_str("\\\\"),
+                c if (c as u32) < 0x20 => o.push_str(&format!("\\u{:04x}", c as u32)),
+                c => o.push(c),
+            }
+        }
+        o.push('"');
+        o
+    }
+    match r {
+        Ok(c) => {
+            let fields: Vec<String> = c
+                .fields
+                .iter()
+                .map(|f| {
+                    format!(
+                        "{{\"name\":{},\"offset\":{},\"scalar\":{},\"components\":{},\"elements\":{},\"stride\":{},\"type\":{}}}",
+                        esc(&f.name), f.offset, f.scalar, f.components, f.elements, f.stride, esc(&f.ty)
+                    )
+                })
+                .collect();
+            format!("{{\"ok\":true,\"diagnostics\":[],\"fields\":[{}],\"size\":{},\"wgsl\":{}}}", fields.join(","), c.size, esc(&c.wgsl))
+        }
+        Err(d) => {
+            let ds: Vec<String> = d
+                .iter()
+                .map(|d| format!("{{\"line\":{},\"column\":{},\"length\":{},\"message\":{}}}", d.line, d.column, d.length, esc(&d.message)))
+                .collect();
+            format!("{{\"ok\":false,\"diagnostics\":[{}],\"fields\":[],\"size\":0}}", ds.join(","))
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -109,7 +109,9 @@ function packageDirs(dir, depth = 0) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     if (!entry.isDirectory() || entry.name === "node_modules" || entry.name.startsWith(".")) return []
     const path = join(dir, entry.name)
-    return existsSync(join(path, "package.json")) ? [path] : packageDirs(path, depth + 1)
+    if (!existsSync(join(path, "package.json"))) return packageDirs(path, depth + 1)
+    // A package's npm/ holds packages published with it (renderer-node's per-platform addons).
+    return existsSync(join(path, "npm")) ? [path, ...packageDirs(join(path, "npm"), depth + 1)] : [path]
   })
 }
 
@@ -278,11 +280,14 @@ async function publishStep() {
   built = true
   stampBrowserManifests(todo)
   if (capture("git status --porcelain").out) fail("the build changed tracked files; commit or fix them, then run pnpm release again.")
+  // A platform package's addon is built on its own platform (CI's addon jobs), never by build:lib alone.
+  const unbuilt = todo.filter((pkg) => pkg.os && !existsSync(join(pkg.dir, pkg.main ?? "")))
+  if (unbuilt.length) fail(`${unbuilt.map((pkg) => pkg.name).join(", ")} lack their prebuilt addon; nothing was published. CI's addon jobs build them.`)
   if (!(await confirm(`Publish ${todo.length} package(s) at ${version} to npm under "${channel.tag}"? A published version can't be reused.`))) fail("stopped before publishing.")
 
   // By hand, one at a time, so npm's one-time-password prompt reaches the person.
   const failed = []
-  await inPool(todo, ci ? 4 : 1, async (pkg) => {
+  const publishOne = async (pkg) => {
     const packs = mkdtempSync(join(tmpdir(), "ms-pack-"))
     try {
       const exec = ci ? captureAsync : async (command, cwd) => ({ ok: run(command, cwd), out: "" })
@@ -297,7 +302,11 @@ async function publishStep() {
     } finally {
       rmSync(packs, { recursive: true, force: true })
     }
-  })
+  }
+  // Platform packages first, all of them: a package naming them as optional dependencies must not reach npm before they do.
+  await inPool(todo.filter((pkg) => pkg.os), ci ? 4 : 1, publishOne)
+  if (failed.length) fail(`publishing ${failed.join(", ")} failed; nothing that depends on them was published. Fix it and run pnpm release again.`)
+  await inPool(todo.filter((pkg) => !pkg.os), ci ? 4 : 1, publishOne)
   if (failed.length) fail(`publishing ${failed.join(", ")} failed; the others are on npm. Fix it and run pnpm release again for the rest.`)
   for (const pkg of publicPackages()) {
     const tag = tagOf(pkg.name, version)

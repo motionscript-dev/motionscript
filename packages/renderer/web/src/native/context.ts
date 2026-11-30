@@ -1,7 +1,7 @@
-// A render context whose frames go to a native host process instead of a
-// canvas: the same adapter and backend as WgpuSurfaceContext, over a
-// RecordingRenderer. The export's sink marks each finished frame
-// (`frameDone`); the host replays, renders and encodes it.
+// Render contexts with no canvas: the adapter and backend a surface uses,
+// attached to any object with the WASM `Renderer`'s surface. A host that
+// draws natively (`@motionscript/renderer-node`) reads its frames back; the
+// native export records them as a stream for a host process instead.
 
 import { renderIssueKey, type RenderIssue, type Size2D, type TextBlockLayout, type TextState } from "@motionscript/core";
 import { WgpuRenderContext } from "../adapter/context";
@@ -13,29 +13,31 @@ import { missingMessage, TRANSIENT } from "../engine/surface";
 import { SKSL_EFFECT, SKSL_FILL } from "../user-shaders";
 import { RecordingRenderer, REC, type StreamWriter } from "./recorder";
 
-export class NativeExportContext extends WgpuRenderContext {
-    readonly recorder: RecordingRenderer;
-    private readonly backend = new WgpuBackend();
+/** Where a {@link HostRenderContext} draws: an object with the WASM `Renderer`'s methods, and the memory `delta_buffer` points into. */
+export interface HostSurface {
+    renderer: object;
+    memory: { buffer: ArrayBufferLike };
+}
+
+export class HostRenderContext extends WgpuRenderContext {
+    protected readonly backend = new WgpuBackend();
     private readonly shaper: ReturnType<typeof shaperFor>;
     private readonly stopFonts: () => void;
     private readonly stopSettle: () => void;
     private viewportKey = "";
-    private frameCount = 0;
+    /** Kinds `execute` has warned about, as a surface warns once per page. */
+    private readonly reported = new Set<string>();
+    /** Whether a frame drawn without something says so on the console, as a surface does. */
+    protected warnNotDrawn = true;
 
-    /**
-     * `size` is the render target in pixels (the output times its
-     * supersampling); `effects` the host renderer's built-in effect names in
-     * its index order (`NativeRenderer::effect_names`).
-     */
-    constructor(private readonly store: WgpuStorageAdapter, viewport: Size2D, readonly out: StreamWriter, effects: readonly string[], private readonly size: { width: number; height: number }) {
+    /** `size` is the render target in pixels: the output times its supersampling or scale. */
+    constructor(private readonly store: WgpuStorageAdapter, viewport: Size2D, surface: HostSurface, private size: { width: number; height: number }) {
         const shaper = shaperFor(store);
         super(viewport.width, viewport.height, (text, s, family, weight, spacing, style) => measureText(shaper, text, s, family, weight, spacing, style));
         this.shaper = shaper;
         this.storage = store;
         this.images = store.images;
-        this.recorder = new RecordingRenderer(out, effects, size.width, size.height);
-        const memory = this.recorder.memory;
-        this.backend.attach(this.recorder as unknown as Renderer, memory, size.width, size.height);
+        this.backend.attach(surface.renderer as Renderer, surface.memory as WebAssembly.Memory, size.width, size.height);
         this.backend.setOptions(false, false);
         this.backend.collectUnused = true;
         for (const f of store.fonts) this.backend.registerFont(f.bytes, f.family);
@@ -47,6 +49,11 @@ export class NativeExportContext extends WgpuRenderContext {
     unmount(): void {}
     whenMounted(): Promise<void> {
         return Promise.resolve();
+    }
+
+    /** The next frame draws `width`×`height` px. */
+    setSize(size: { width: number; height: number }): void {
+        this.size = size;
     }
 
     execute(callback: () => void): void {
@@ -63,12 +70,24 @@ export class NativeExportContext extends WgpuRenderContext {
                 this.viewportKey = key;
             }
             this.backend.sync(doc);
+            if (this.warnNotDrawn) {
+                for (const kind of this.missing) {
+                    if (this.reported.has(kind) || kind.endsWith("-not-decoded")) continue;
+                    this.reported.add(kind);
+                    console.warn(`[wgpu] not drawn yet: ${kind}`);
+                }
+            }
         }
     }
 
-    /** The scene as last synced is the next video frame. */
-    frameDone(): void {
-        this.out.record(REC.FRAME, [this.frameCount++]);
+    /** The frame last drawn, as the renderer's RGBA8 readback (premultiplied alpha). */
+    readPixels(): Promise<Uint8Array> {
+        return this.backend.readPixels();
+    }
+
+    /** Settles once every user shader the last frames used has compiled (or failed). */
+    whenShadersReady(): Promise<void> {
+        return this.backend.whenShadersReady();
     }
 
     override takeRenderIssues(): RenderIssue[] {
@@ -101,6 +120,26 @@ export class NativeExportContext extends WgpuRenderContext {
         this.stopFonts();
         this.stopSettle();
         this.store.dispose();
+        this.backend.destroy();
         super.dispose();
+    }
+}
+
+/** A render context whose frames go to a native host process: the export's sink marks each finished frame (`frameDone`), and the host replays, renders and encodes it. */
+export class NativeExportContext extends HostRenderContext {
+    readonly recorder: RecordingRenderer;
+    private frameCount = 0;
+    protected override warnNotDrawn = false;
+
+    /** `effects`: the host renderer's built-in effect names in its index order (`NativeRenderer::effect_names`). */
+    constructor(store: WgpuStorageAdapter, viewport: Size2D, readonly out: StreamWriter, effects: readonly string[], size: { width: number; height: number }) {
+        const recorder = new RecordingRenderer(out, effects, size.width, size.height);
+        super(store, viewport, { renderer: recorder, memory: recorder.memory }, size);
+        this.recorder = recorder;
+    }
+
+    /** The scene as last synced is the next video frame. */
+    frameDone(): void {
+        this.out.record(REC.FRAME, [this.frameCount++]);
     }
 }

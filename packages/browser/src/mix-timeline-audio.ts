@@ -8,10 +8,13 @@ import {
     type ProjectDocument,
     type VisualDocument,
     type Size2D,
+    type MeasureContext2D,
+    type PlatformDeps,
+    type StorageAdapter,
 } from "@motionscript/core";
 import { collectAudio } from "./frame-loop";
 
-import { mixAudio } from "./audio/mixer";
+import { mixAudio, type MixAudioOptions } from "./audio/mixer";
 import { loadRenderer, type RendererWasmOption } from "./renderer";
 
 export interface MixTimelineAudioParams extends RendererWasmOption {
@@ -24,6 +27,13 @@ export interface MixTimelineAudioParams extends RendererWasmOption {
     manifest?: AssetManifest;
     /** Mixdown rate. Defaults to the mixer's own (44100). */
     sampleRate?: number;
+    /** What measures text for discovery; defaults to the WASM renderer. A host without one (Node) passes its own. */
+    renderer?: {
+        createStorageAdapter(deps: PlatformDeps): StorageAdapter;
+        createMeasureContext(storage: StorageAdapter): MeasureContext2D;
+    };
+    /** How the mix renders, decodes and reads bytes; see {@link MixAudioOptions}. */
+    mix?: Pick<MixAudioOptions, "createContext" | "decode" | "loadBytes">;
 }
 
 const EMPTY_MANIFEST: AssetManifest = { image: {}, video: {}, audio: {}, font: {} };
@@ -48,10 +58,10 @@ export async function mixTimelineAudio(
     const fps = project.fps!;
 
     // The renderer only for its text shaper; nothing is drawn.
-    const renderer = await loadRenderer(params, { gpu: false });
+    const renderer = params.renderer ?? await loadRenderer(params, { gpu: false });
     const catalog = new ManifestAssetCatalog(manifest);
     const storage = renderer.createStorageAdapter({ catalog, viewport, fps });
-    const measurer = renderer.createMeasureContext(storage);
+    const measurer = renderer.createMeasureContext(storage as never);
 
     // Audio is declared from each node's arrival state, so no asset windows are refined.
     const precomper = new AssetTimeline(project, { registry, viewport, fps, assets: catalog, measurer }, { assets: false });
@@ -61,7 +71,7 @@ export async function mixTimelineAudio(
         const scheduled = collectAudio(precomp);
         if (scheduled.length === 0) return null;
 
-        return await mixAudio(scheduled, precomp.totalDuration, { sampleRate, catalog });
+        return await mixAudio(scheduled, precomp.totalDuration, { ...params.mix, sampleRate, catalog });
     } finally {
         precomper.dispose();
         // The adapter holds decode sessions and cached images; without this a mix

@@ -1,6 +1,6 @@
-// @motionscript/headless: render Motion Script projects from Node by driving the **browser** engine in a headless page,
-// so a server export and a user's preview are the same code (an in-process rasterizer could not draw `Canvas3D` and
-// threw on audio).
+// @motionscript/headless: render Motion Script projects from Node, in this process, on the native renderer
+// (`@motionscript/renderer-node`) through the same storage, adapter, backend and frame loop a page runs, so a server
+// export and a user's preview are the same code. Video is encoded by the host's ffmpeg.
 //
 //     const engine = createServerEngine({ projectRoot: './my-project' });
 //     const still = await engine.renderImage({ document, frame: 'last' });
@@ -8,22 +8,10 @@
 //
 // The entry is a **file** (a module such as `src/project.ts` exporting the `nodes` and `shaders` its documents name, and
 // optionally a default project): node types are classes, which do not survive a process boundary, so the entry is
-// bundled into the page. Documents are data and arrive per request.
+// bundled and imported. Documents are data and arrive per request.
 
 export { MotionScriptServerEngine, createServerEngine } from './server-engine.js';
 export type { ServerEngineOptions, ServerImageOptions, ServerImage, ServerVideoOptions } from './server-engine.js';
-
-export { bundlePage } from './page-bundle.js';
-export type { BundleOptions, BuiltBundle } from './page-bundle.js';
-
-export type {
-    Bridge,
-    ScreenshotRequest,
-    ScreenshotResult,
-    ExportRequest,
-    ConcatRequest,
-    ConcatResult,
-} from './page-bridge.js';
 
 export {
     EngineError,

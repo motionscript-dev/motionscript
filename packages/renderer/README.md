@@ -49,7 +49,7 @@ toolchain and runs `cargo test --locked --workspace` (with
 renderer ships through naga's validation), `pnpm notices:check`, the three
 WASM builds, a check that the committed `.d.ts` files are current, lint,
 typecheck, and the e2e wgpu lane (`packages/e2e`, `pnpm test:wgpu`: scenes
-drawn by this renderer on SwiftShader's WebGPU adapter, diffed against
+drawn by this renderer's native build through `headless`, diffed against
 committed frames).
 
 `pnpm notices` regenerates [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)

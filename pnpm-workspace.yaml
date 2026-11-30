@@ -14,6 +14,8 @@ packages:
   - "packages/sdk"
   - "packages/docs"
   - "packages/renderer"
+  - "packages/renderer-node"
+  - "packages/renderer-node/npm/*"
 
 allowBuilds:
   '@swc/core': false

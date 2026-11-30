@@ -1,17 +1,11 @@
 /**
  * The engine, and the two things this app asks it for: a still and a video.
  *
- * One engine for the whole process. It holds a headless browser and a built page
- * bundle, both of which are expensive to start and cheap to reuse, so a second
- * one would buy nothing but a second Chromium.
- *
- * ### Why a browser
- *
- * An in-process rasterizer could not draw `Canvas3D` at
- * all — `upload3DFrame` returned null and warned once — and `loadAudio` threw
- * outright. A server export and a user's preview were different pictures, and
- * nothing said so. Here they are the same code: `createServerEngine` drives the
- * *browser* engine in a page.
+ * One engine for the whole process. It holds the bundled project entry and
+ * the GPU device, which are cheap to reuse; there is one device per process
+ * anyway. `createServerEngine` draws with the same renderer, frame loop and
+ * mixer a page runs, natively, so a server export and a user's preview are
+ * the same code.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -93,7 +87,7 @@ export function isAvailable(scene: SceneDoc): boolean {
  * The document a request names.
  *
  * Sent as JSON, which is the whole reason the entry carries no project: a
- * document is data and crosses to the page freely, so there is nothing to
+ * document is data and reaches the engine freely, so there is nothing to
  * pre-assemble and nothing to filter back down by name.
  */
 function documentFor(id?: string): CompositionDocument {

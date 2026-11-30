@@ -24,13 +24,20 @@ export interface Stop {
 
 export type TileMode = "clamp" | "repeat" | "mirror" | "decal";
 
+/** Decoded pixels: premultiplied, sRGB-encoded RGBA8 rows. What a host without browser image sources (Node) decodes images into. */
+export interface RgbaImage {
+    width: number;
+    height: number;
+    data: Uint8Array;
+}
+
 /** An image or video frame the backend samples; `version` bumps when a video frame changes. */
 export interface ImageAsset {
     id: number;
     width: number;
     height: number;
     /** Null for a 3D scene, which the renderer draws itself. */
-    source: ImageBitmap | VideoFrame | HTMLCanvasElement | OffscreenCanvas | null;
+    source: ImageBitmap | VideoFrame | HTMLCanvasElement | OffscreenCanvas | RgbaImage | null;
     /** A core `Scene3D` drawn into this image at width × height logical px
      *  (× the viewport scale): the shape's device size. */
     scene3d?: Scene3D;

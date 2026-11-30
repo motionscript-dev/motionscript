@@ -15,9 +15,6 @@
     "include": [
         "src/**/*"
     ],
-    "exclude": [
-        "src/page/**/*"
-    ],
     "references": [
         { "path": "../core/tsconfig.build.json" }
     ]
