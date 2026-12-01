@@ -3,13 +3,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { EMPTY_MANIFEST, ManifestAssetCatalog, placeTracks, totalFramesOf, type AssetManifest, type FrameRange, type ProjectDocument, type Registry, type RenderIssue } from '@motionscript/core';
 import {
-    DEFAULT_AUDIO_BITRATE, DEFAULT_SUPERSAMPLE, exportGeometry, mixAudio, mixTimelineAudio, motionGraphicsBitrate, renderTimeline, type AudioPlatform,
+    DEFAULT_AUDIO_BITRATE, DEFAULT_SUPERSAMPLE, encodeWav, exportBitrate, exportGeometry, mixAudio, mixTimelineAudio, motionGraphicsBitrate, renderTimeline,
+    type AudioPlatform, type ExportQuality,
 } from '@motionscript/runtime';
 import type { HostRenderer } from '@motionscript/renderer';
 import { splitFrames } from '../segments.js';
 import { interleave } from './audio.js';
 import { run, type Ffmpeg } from './ffmpeg.js';
-import { FfmpegSink, muxAudio, type HardwareAcceleration, type VideoCodec } from './sink.js';
+import { codecFor, FfmpegSink, muxAudio, type HardwareAcceleration, type VideoCodec, type VideoContainer } from './sink.js';
 
 export interface InProcessVideo {
     host: HostRenderer;
@@ -25,7 +26,10 @@ export interface VideoRequest {
     scale?: number;
     supersample?: number;
     codec?: VideoCodec;
+    container?: VideoContainer;
     hardwareAcceleration?: HardwareAcceleration;
+    /** Sizes the bitrate when `bitrate` is not given (`exportBitrate`); neither gives `motionGraphicsBitrate`. */
+    quality?: ExportQuality;
     bitrate?: number;
     includeAudio?: boolean;
     frames?: FrameRange;
@@ -35,9 +39,10 @@ export interface VideoRequest {
 }
 
 /**
- * One MP4, as the page's `exportVideo` makes it: the same geometry, the same
- * frame loop (`renderTimeline`), the same mixer graph; drawn by the native
- * renderer and encoded by ffmpeg.
+ * One MP4 or WebM, as the page's `exportVideo` makes it: the same geometry,
+ * the same frame loop (`renderTimeline`), the same mixer graph; drawn by the
+ * native renderer and encoded by ffmpeg. With `frames`, those frames alone,
+ * silent and timestamped from 0: one segment of a split export.
  */
 export async function exportVideoInProcess(video: InProcessVideo, request: VideoRequest): Promise<Uint8Array> {
     const { project, registry, scale = 1, supersample = DEFAULT_SUPERSAMPLE, includeAudio = true } = request;
@@ -48,14 +53,19 @@ export async function exportVideoInProcess(video: InProcessVideo, request: Video
     const catalog = new ManifestAssetCatalog(request.manifest ?? EMPTY_MANIFEST);
     const storage = video.host.createStorageAdapter({ catalog, viewport, fps });
     const context = video.host.createRenderContext(storage, render);
+    const container = request.container ?? 'mp4';
+    const codec = codecFor(container, request.codec);
     const sink = new FfmpegSink({
         tool: video.tool,
         context,
         render,
         output,
-        codec: request.codec ?? 'avc',
+        codec,
+        container,
         acceleration: request.hardwareAcceleration,
-        bitrate: request.bitrate ?? motionGraphicsBitrate(output.width, output.height, fps),
+        bitrate: request.bitrate ?? (request.quality
+            ? exportBitrate(request.quality, output.width, output.height, fps, codec)
+            : motionGraphicsBitrate(output.width, output.height, fps)),
         audioBitrate: DEFAULT_AUDIO_BITRATE,
     });
     try {
@@ -95,30 +105,43 @@ export async function exportSplitInProcess(video: InProcessVideo, request: Video
     const { project } = request;
     const ranges = splitFrames(totalFramesOf(placeTracks(project.tracks, project.fps!)), concurrency);
     if (ranges.length < 2) return null;
+    const ext = request.container ?? 'mp4';
     const segments = await Promise.all(ranges.map((frames) => exportVideoInProcess(video, { ...request, frames, includeAudio: false, onProgress: undefined })));
     const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'motionscript-join-'));
     try {
         const files = await Promise.all(segments.map(async (bytes, i) => {
-            const file = path.join(dir, `segment-${i}.mp4`);
+            const file = path.join(dir, `segment-${i}.${ext}`);
             await fs.promises.writeFile(file, bytes);
             return file;
         }));
         const list = path.join(dir, 'segments.txt');
         await fs.promises.writeFile(list, files.map((file) => `file '${file.replace(/'/g, "'\\''")}'`).join('\n'));
-        const joined = path.join(dir, 'joined.mp4');
-        await run(video.tool.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', '-movflags', '+faststart', joined]);
-        const audio = request.includeAudio === false ? null : await mixTimelineAudio({
-            document: project,
-            registry: request.registry,
-            manifest: request.manifest,
-            renderer: video.host,
-            mix: video.mix,
-        });
+        const joined = path.join(dir, `joined.${ext}`);
+        await run(video.tool.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', ...(ext === 'mp4' ? ['-movflags', '+faststart'] : []), joined]);
+        const audio = request.includeAudio === false ? null : await mixInProcess(video, request);
         if (!audio) return new Uint8Array(await fs.promises.readFile(joined));
-        const muxed = path.join(dir, 'muxed.mp4');
-        await muxAudio(video.tool, joined, { pcm: interleave(audio), sampleRate: audio.sampleRate, channels: audio.numberOfChannels }, DEFAULT_AUDIO_BITRATE, muxed, dir);
+        const muxed = path.join(dir, `muxed.${ext}`);
+        await muxAudio(video.tool, joined, { pcm: interleave(audio), sampleRate: audio.sampleRate, channels: audio.numberOfChannels }, DEFAULT_AUDIO_BITRATE, muxed, dir, ext);
         return new Uint8Array(await fs.promises.readFile(muxed));
     } finally {
         fs.rmSync(dir, { recursive: true, force: true });
     }
+}
+
+/** The timeline's audio mixed alone, as a split export's coordinator mixes it once for every segment; `null` when nothing plays. */
+export function mixInProcess(video: InProcessVideo, request: Pick<VideoRequest, 'project' | 'registry' | 'manifest'> & { sampleRate?: number }): Promise<AudioBuffer | null> {
+    return mixTimelineAudio({
+        document: request.project,
+        registry: request.registry,
+        manifest: request.manifest,
+        sampleRate: request.sampleRate,
+        renderer: video.host,
+        mix: video.mix,
+    });
+}
+
+/** {@link mixInProcess} as a 16-bit PCM WAV file. */
+export async function mixWavInProcess(video: InProcessVideo, request: Parameters<typeof mixInProcess>[1]): Promise<Uint8Array | null> {
+    const mixed = await mixInProcess(video, request);
+    return mixed ? encodeWav(mixed) : null;
 }

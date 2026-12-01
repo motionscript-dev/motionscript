@@ -1,4 +1,3 @@
-import * as esbuild from 'esbuild';
 import * as sdk from '@motionscript/core/sdk';
 import {
     EMPTY_MANIFEST,
@@ -9,6 +8,7 @@ import {
     type ExportedStill,
     type ExportStillRequest,
     type ExportVideoRequest,
+    type DynamicNodeConfig,
     type Exporter,
     type NodeConstructor,
     type NodeTypeMap,
@@ -117,6 +117,8 @@ export interface NativeEngineOptions {
     manifest?: AssetManifest;
     /** Defaults to `ffmpeg` on `PATH`; only video, video clips and audio need it. */
     ffmpegPath?: string;
+    /** How a node given as TypeScript source compiles, and the modules it may import; native esbuild and the SDK by default. */
+    dynamicNodes?: Partial<DynamicNodeConfig>;
 }
 
 export interface NativeEngine {
@@ -167,10 +169,7 @@ export async function createNativeEngine(options: NativeEngineOptions): Promise<
         viewport: project.default?.viewport,
         fps: project.default?.fps,
         manifest: options.manifest,
-        dynamicNodes: dynamicNodeConfig(undefined, {
-            sdk,
-            compile: async (source) => (await esbuild.transform(source, DYNAMIC_NODE_TRANSFORM)).code,
-        }),
+        dynamicNodes: dynamicNodeConfig(options.dynamicNodes, { sdk, compile: compileWithEsbuild }),
     });
     for (const source of sources) {
         try {
@@ -181,6 +180,12 @@ export async function createNativeEngine(options: NativeEngineOptions): Promise<
         }
     }
     return { engine, video };
+}
+
+/** Native esbuild, loaded on the first source node: a host passing its own compiler (or none) never loads it. */
+async function compileWithEsbuild(source: string): Promise<string> {
+    const esbuild = await import('esbuild');
+    return (await esbuild.transform(source, DYNAMIC_NODE_TRANSFORM)).code;
 }
 
 /** Drops the process's GPU device. Call once every engine is disposed. */

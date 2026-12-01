@@ -3,7 +3,7 @@ import {
     type FrameRange, type ProjectDocument, type RenderIssue, type VisualDocument, type Size2D, type StorageAdapter, type Theme,
 } from "@motionscript/core";
 import {
-    DEFAULT_AUDIO_BITRATE, DEFAULT_SUPERSAMPLE, exportGeometry, motionGraphicsBitrate, renderTimeline, type VideoFrameSink,
+    DEFAULT_AUDIO_BITRATE, DEFAULT_KEY_FRAME_INTERVAL, DEFAULT_SUPERSAMPLE, exportGeometry, motionGraphicsBitrate, renderTimeline, type VideoFrameSink,
 } from "@motionscript/runtime";
 import {
     AudioBufferSource,
@@ -59,8 +59,6 @@ export type AudioEncoderOptions = {
     sampleRate?: number;
 };
 
-/** See {@link VideoEncoderOptions.keyFrameInterval}. */
-const DEFAULT_KEY_FRAME_INTERVAL = 1;
 
 export type ExportParams = RendererWasmOption & {
     /** A project, or a lone still or composition as the one track of one. */

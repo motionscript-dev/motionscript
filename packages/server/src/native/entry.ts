@@ -3,11 +3,11 @@ import fs from 'node:fs';
 import { builtinModules } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import * as esbuild from 'esbuild';
+import type * as esbuild from 'esbuild';
 import type { ProjectDocument } from '@motionscript/core';
 import { EngineError } from '../errors.js';
 
-/** What a project entry may export. Only these three are read. */
+/** What a project entry may export (or a host passes as `project`). Only these three are read. */
 export interface ProjectModule {
     /** What a request that brings no document renders. */
     default?: ProjectDocument;
@@ -38,7 +38,7 @@ export async function loadProject(options: { entry: string; projectRoot: string;
     const cacheDir = options.cacheDir ?? path.join(path.dirname(entry), '..', 'node_modules', '.cache', 'motionscript');
     let result: esbuild.BuildResult;
     try {
-        result = await esbuild.build({
+        result = await (await import('esbuild')).build({
             entryPoints: [entry],
             bundle: true,
             write: false,

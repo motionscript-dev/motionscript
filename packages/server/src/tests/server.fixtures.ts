@@ -84,7 +84,7 @@ export const BARE_ENTRY = 'export const nodes = [];\n';
 export const SOURCE_NODE_KEY = 'greenBox';
 
 /** A component whose source is a string, compiled as the engine starts: it fills its parent with green. */
-const GREEN_BOX_SOURCE = `
+export const GREEN_BOX_SOURCE = `
     import { component2d, Rect } from "@motionscript/sdk";
 
     export default component2d({

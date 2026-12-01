@@ -1,15 +1,22 @@
 import path from 'node:path';
-import { resolveProjectDocument, type RenderIssue } from '@motionscript/core';
+import { resolveProjectDocument, type AssetManifest, type DynamicNodeConfig, type FrameRange, type RenderIssue } from '@motionscript/core';
+import type { ExportQuality } from '@motionscript/runtime';
 import { EngineError, isEngineError } from './errors.js';
 import { assetLoader } from './native/assets.js';
 import { capturingConsole } from './native/console.js';
 import { createNativeEngine, releaseGpu, type NativeEngine } from './native/engine.js';
 import { loadProject, type ProjectModule } from './native/entry.js';
-import { exportSplitInProcess, exportVideoInProcess } from './native/export.js';
+import { exportSplitInProcess, exportVideoInProcess, mixWavInProcess } from './native/export.js';
 
 export interface ServerEngineOptions {
     /** The project entry to render. Defaults to `<projectRoot>/src/project.ts`. */
     entry?: string;
+    /** The project as a module already loaded (`{ nodes, shaders, default }`), instead of an entry file: for a host that bundles its own, which then needs no esbuild. Wins over `entry`. */
+    project?: ProjectModule;
+    /** How a node given as TypeScript source compiles and what it may import (see `registerNode`); native esbuild and the SDK by default. */
+    dynamicNodes?: Partial<DynamicNodeConfig>;
+    /** Asked first for an asset's bytes, with its source as the manifest gives it; `null` falls through to `serve`, `assetsDir` and the network. For bytes only the host holds. */
+    loadBytes?: (src: string) => Promise<Blob | null>;
     projectRoot?: string;
     /** Where a document's relative `src` values are read from. Defaults to `<projectRoot>/public`. */
     assetsDir?: string;
@@ -47,15 +54,35 @@ export interface ServerVideoOptions {
     scale?: number;
     /** Frames drawn at this multiple of the output and averaged down (default 2). */
     supersample?: number;
-    /** Default `'avc'`; one this ffmpeg has no encoder for is `INVALID_OPTION`. */
+    /** `'mp4'` (default; H.264 and AAC) or `'webm'` (VP9 and Opus). */
+    container?: 'mp4' | 'webm';
+    /** The container's own by default; one it cannot hold, or this ffmpeg has no encoder for, is `INVALID_OPTION`. */
     codec?: 'avc' | 'hevc' | 'av1' | 'vp9';
-    /** Bits per second; defaults to 0.2 bits per pixel per frame. */
+    /** `'high'` (0.2 bits per pixel per frame) or `'standard'` (half), sized for the codec: the same bitrate every platform encodes at (`exportBitrate`). Ignored when `bitrate` is given. */
+    quality?: ExportQuality;
+    /** Bits per second; defaults to `quality`'s, else 0.2 bits per pixel per frame. */
     bitrate?: number;
     /** Default `'no-preference'`: the machine's hardware encoder where one works (VideoToolbox on a Mac, NVENC on an NVIDIA GPU), else ffmpeg's software one. `'prefer-software'` for the same bytes across machines. */
     hardwareAcceleration?: 'no-preference' | 'prefer-hardware' | 'prefer-software';
     includeAudio?: boolean;
+    /** Render only these frames (`end` excluded), timestamped from 0 and silent: one segment of a split export, which starts on a key frame. Not with `concurrency`. */
+    frames?: FrameRange;
     /** Runs of frames rendered and encoded at once, joined without re-encoding (default 1). */
     concurrency?: number;
+    /** This render's asset metadata, instead of the engine's (`setManifest`). */
+    manifest?: unknown;
+    /** In [0, 1] as frames are drawn; the audio mix and the mux are the tail. */
+    onProgress?: (progress: number) => void;
+    /** Aborting rejects with `ABORTED` and stops ffmpeg. */
+    signal?: AbortSignal;
+}
+
+export interface ServerAudioOptions {
+    /** The document to mix: the object, or its JSON text. Defaults to the entry's `default` project. */
+    document?: unknown;
+    manifest?: unknown;
+    /** Mixdown rate (default 44100). */
+    sampleRate?: number;
 }
 
 type Running = NativeEngine & { project: ProjectModule };
@@ -120,19 +147,49 @@ export class MotionScriptServerEngine {
     /** Encoded by ffmpeg (`ffmpegPath`). `concurrency` runs of frames are exported at once and joined without re-encoding. */
     async renderVideo(options: ServerVideoOptions = {}): Promise<Uint8Array> {
         const { engine, project, video } = await this.engine();
-        const { concurrency = 1, document, codec, hardwareAcceleration, bitrate, supersample, scale, includeAudio } = options;
+        const {
+            concurrency = 1, document, container, codec, quality, hardwareAcceleration, bitrate, supersample, scale, includeAudio, frames,
+            onProgress, signal,
+        } = options;
+        if (frames && concurrency > 1) throw new EngineError('INVALID_OPTION', 'renderVideo takes `frames` or `concurrency`, not both: a segment is already one run.');
         return this.reporting(async () => {
             const request = {
                 project: resolveProjectDocument(documentOf(document, project) as never, {}, engine),
                 registry: engine.registry,
-                manifest: engine.manifest,
-                scale, supersample, codec, hardwareAcceleration, bitrate, includeAudio,
+                manifest: (options.manifest as AssetManifest | undefined) ?? engine.manifest,
+                scale, supersample, container, codec, quality, hardwareAcceleration, bitrate, includeAudio, frames, onProgress, signal,
                 onIssue: warnIssue,
             };
             const tools = video();
             const bytes = (concurrency > 1 ? await exportSplitInProcess(tools, request, concurrency) : null) ?? await exportVideoInProcess(tools, request);
             return asBuffer(bytes);
+        }, signal);
+    }
+
+    /** The timeline's audio mixed alone as a 16-bit WAV, without drawing a frame (a split export's one mix); `null` when nothing plays. */
+    async mixAudio(options: ServerAudioOptions = {}): Promise<Uint8Array | null> {
+        const { engine, project, video } = await this.engine();
+        return this.reporting(async () => {
+            const wav = await mixWavInProcess(video(), {
+                project: resolveProjectDocument(documentOf(options.document, project) as never, {}, engine),
+                registry: engine.registry,
+                manifest: (options.manifest as AssetManifest | undefined) ?? engine.manifest,
+                sampleRate: options.sampleRate,
+            });
+            return wav ? asBuffer(wav) : null;
         });
+    }
+
+    /** Asset metadata for the renders that start after this; decodes already cached are kept. */
+    async setManifest(manifest: unknown): Promise<void> {
+        const { engine } = await this.engine();
+        engine.setManifest(manifest as AssetManifest);
+    }
+
+    /** Compiles a node given as TypeScript source (`dynamicNodes`) and registers it under the key it declares; `replace` swaps one already registered. */
+    async registerNode(source: string, options: { replace?: boolean } = {}): Promise<void> {
+        const { engine } = await this.engine();
+        await this.reporting(async () => { await engine.registerNode(source, options); });
     }
 
     async close(): Promise<void> {
@@ -162,14 +219,15 @@ export class MotionScriptServerEngine {
     private async boot(): Promise<Running> {
         const projectRoot = this.options.projectRoot ?? process.cwd();
         const entry = this.options.entry ?? path.join(projectRoot, 'src', 'project.ts');
-        const project = await loadProject({ entry, projectRoot, cacheDir: this.options.cacheDir });
+        const project = this.options.project ?? await loadProject({ entry, projectRoot, cacheDir: this.options.cacheDir });
         this.assertOpen();
         if (this.options.softwareRender) process.env.WGPU_FORCE_FALLBACK_ADAPTER = '1';
         const node = await createNativeEngine({
             project,
             manifest: this.options.manifest as never,
             ffmpegPath: this.options.ffmpegPath,
-            loadBytes: assetLoader({ assetsDir: this.options.assetsDir ?? path.join(projectRoot, 'public'), serve: this.options.serve }),
+            dynamicNodes: this.options.dynamicNodes,
+            loadBytes: assetLoader({ assetsDir: this.options.assetsDir ?? path.join(projectRoot, 'public'), serve: this.options.serve, loadBytes: this.options.loadBytes }),
         });
         if (this.closed) {
             node.engine.dispose();
@@ -179,13 +237,14 @@ export class MotionScriptServerEngine {
         return this.ready;
     }
 
-    /** Runs a render with the engine's console going to `onMessage`, and a failure that is not already coded coded as `RENDER_FAILED`. */
-    private reporting<T>(work: () => Promise<T>): Promise<T> {
+    /** Runs a render with the engine's console going to `onMessage`, and a failure that is not already coded coded as `RENDER_FAILED` (`ABORTED` once `signal` has fired). */
+    private reporting<T>(work: () => Promise<T>, signal?: AbortSignal): Promise<T> {
         const coded = async () => {
             try {
                 return await work();
             } catch (err) {
                 if (isEngineError(err)) throw err;
+                if (signal?.aborted) throw new EngineError('ABORTED', 'The render was aborted.', { cause: signal.reason });
                 throw new EngineError('RENDER_FAILED', (err as Error)?.message ?? String(err), { cause: err });
             }
         };
