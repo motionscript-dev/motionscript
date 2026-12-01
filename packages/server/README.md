@@ -154,6 +154,9 @@ extension.
   Mac, NVENC on an NVIDIA GPU; probed once per process), else the software one;
   `'prefer-software'` uses libx264, libx265 or libsvtav1 first, for the same
   bytes on every machine. `concurrency` is below.
+- `engine.renderVideoFile(path, options)` takes `renderVideo`'s options and
+  writes the file to `path` instead of returning it, so a long video is never
+  held in memory.
 - `engine.mixAudio({ document?, manifest?, sampleRate? })` returns the
   timeline's audio mixed alone as a 16-bit WAV, without drawing a frame (the
   one mix a split export muxes under its joined segments), or `null` when

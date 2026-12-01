@@ -1,4 +1,6 @@
 import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createServerEngine, MotionScriptServerEngine } from '../server-engine.js';
 import {
@@ -149,5 +151,31 @@ describe('a project passed as a module, with bytes only the host holds', () => {
 
         expect(asked).toContain('/held.png');
         expect(decodePng(still.bytes).pixel(16, 12)).toEqual(MAGENTA);
+    });
+});
+
+describe('renderVideoFile', () => {
+    let project: ScratchProject;
+    let engine: MotionScriptServerEngine;
+
+    beforeAll(async () => {
+        project = scratchProject('file');
+        project.writeEntry(BARE_ENTRY);
+        engine = new MotionScriptServerEngine({ projectRoot: project.dir, cacheDir: project.cacheDir, softwareRender: SOFTWARE });
+        await engine.start();
+    }, BOOT_TIMEOUT_MS);
+
+    afterAll(async () => {
+        await engine?.close();
+        project?.remove();
+    });
+
+    it('writes the video to the path it is given, whole or split', { timeout: 60_000 }, async () => {
+        for (const concurrency of [1, 2]) {
+            const out = path.join(project.dir, `out-${concurrency}.mp4`);
+            await engine.renderVideoFile(out, { document: slidingSquareProject(), scale: 5, concurrency });
+            const tracks = mp4Tracks(new Uint8Array(fs.readFileSync(out)));
+            expect(tracks[0].samples).toBe(10);
+        }
     });
 });
