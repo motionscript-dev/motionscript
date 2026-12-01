@@ -5,7 +5,10 @@
 //! `Renderer`'s surface. Every call runs on the JS thread: the GPU device is
 //! held per thread.
 
+mod export;
+
 use std::io::Cursor;
+use std::path::PathBuf;
 
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
@@ -17,6 +20,55 @@ fn err(e: impl std::fmt::Display) -> Error {
 #[napi(js_name = "NativeRenderer")]
 pub struct Renderer {
     inner: Option<ms_renderer::native::NativeRenderer>,
+    /// The video export this renderer's frames go to, between `export_begin` and `export_finish`.
+    export: Option<export::VideoExport>,
+}
+
+/// What `export_begin` encodes: the output size and rate, the codec, container and bitrate, the ffmpeg to run and
+/// where the file goes.
+#[napi(object)]
+pub struct VideoExportOptions {
+    pub width: u32,
+    pub height: u32,
+    pub fps: f64,
+    /// `avc`, `hevc`, `av1` or `vp9`.
+    pub codec: String,
+    /// `mp4` or `webm`.
+    pub container: String,
+    pub bitrate: u32,
+    /// Seconds between key frames.
+    pub key_frame_interval: f64,
+    pub ffmpeg: String,
+    /// An ffmpeg encoder by name; else the best that opens on this GPU, hardware first unless `prefer_software`.
+    pub encoder: Option<String>,
+    pub prefer_software: Option<bool>,
+    /// The finished file.
+    pub out: String,
+}
+
+/// The mixed soundtrack `export_finish` muxes: interleaved little-endian f32.
+#[napi(object)]
+pub struct VideoExportAudio {
+    pub sample_rate: u32,
+    pub channels: u32,
+    pub pcm: Buffer,
+    pub bitrate: u32,
+}
+
+#[napi(object)]
+pub struct VideoEncoderChoice {
+    /// The encoder an export would use, or `None` when none opens.
+    pub encoder: Option<String>,
+    /// Whether it is a GPU or media-engine encoder rather than the CPU's.
+    pub hardware: bool,
+    /// Every candidate in preference order, and whether it opens here.
+    pub candidates: Vec<VideoEncoderCandidate>,
+}
+
+#[napi(object)]
+pub struct VideoEncoderCandidate {
+    pub name: String,
+    pub works: bool,
 }
 
 #[napi]
@@ -25,7 +77,7 @@ impl Renderer {
     #[napi(factory)]
     pub fn create(width: u32, height: u32) -> Result<Renderer> {
         let inner = ms_renderer::native::block_on(ms_renderer::native::NativeRenderer::new(width, height)).map_err(err)?;
-        Ok(Renderer { inner: Some(inner) })
+        Ok(Renderer { inner: Some(inner), export: None })
     }
 
     /// Names of the built-in effects, in `OP_EFFECTS` index order.
@@ -147,13 +199,79 @@ impl Renderer {
     }
 
     /// The current scene as RGBA8 rows, as the WASM `read_pixels` resolves
-    /// them, blocking until the GPU has drawn it. `downsample` (default 1)
-    /// averages each block of that many pixels square on the GPU first, so a
-    /// supersampled frame comes back at its output size; the size must be a
-    /// whole multiple of it.
+    /// them, blocking until the GPU has drawn it.
     #[napi]
-    pub fn read_pixels(&mut self, downsample: Option<u32>) -> Result<Buffer> {
-        Ok(self.r_mut()?.read_pixels_scaled(downsample.unwrap_or(1)).map_err(err)?.into())
+    pub fn read_pixels(&mut self) -> Result<Buffer> {
+        Ok(self.r_mut()?.read_pixels().map_err(err)?.into())
+    }
+
+    /// Starts a video export of this renderer's frames (see `export/mod.rs`); the renderer's size must be a whole
+    /// multiple of the output's. Returns the encoder chosen. An error starting `[no-encoder]` means this ffmpeg has
+    /// none for the codec that runs here.
+    #[napi]
+    pub fn export_begin(&mut self, options: VideoExportOptions) -> Result<String> {
+        if let Some(previous) = self.export.take() {
+            previous.abort();
+        }
+        let codec = export::encode::Codec::from_name(&options.codec).map_err(err)?;
+        let fps_milli = (options.fps * 1000.0).round() as u32;
+        let opts = export::Options {
+            width: options.width,
+            height: options.height,
+            fps_milli,
+            codec,
+            container: export::encode::Container::from_name(&options.container).map_err(err)?,
+            bitrate: options.bitrate,
+            gop: (options.fps * options.key_frame_interval).round().max(1.0) as u32,
+            ffmpeg: PathBuf::from(options.ffmpeg),
+            encoder: options.encoder,
+            prefer_software: options.prefer_software.unwrap_or(false),
+            out: PathBuf::from(options.out),
+        };
+        let started = export::VideoExport::begin(self.r()?, opts).map_err(err)?;
+        let name = started.encoder_name.clone();
+        self.export = Some(started);
+        Ok(name)
+    }
+
+    /// Draws the current scene into the export and queues it for the encoder.
+    #[napi]
+    pub fn export_frame(&mut self) -> Result<()> {
+        let r = self.inner.as_mut().ok_or_else(|| err("the renderer was freed"))?;
+        let export = self.export.as_mut().ok_or_else(|| err("export_frame before export_begin"))?;
+        export.frame(r).map_err(err)
+    }
+
+    /// Waits for the encoder and writes the file, muxing `audio` when given.
+    #[napi]
+    pub fn export_finish(&mut self, audio: Option<VideoExportAudio>) -> Result<()> {
+        let export = self.export.take().ok_or_else(|| err("export_finish before export_begin"))?;
+        let bitrate = audio.as_ref().map_or(0, |a| a.bitrate);
+        let pcm = audio.as_ref().map(|a| (a.sample_rate, a.channels, a.pcm.as_ref()));
+        export.finish(pcm, bitrate).map_err(err)
+    }
+
+    /// Stops an export in progress and removes what it wrote.
+    #[napi]
+    pub fn export_abort(&mut self) {
+        if let Some(export) = self.export.take() {
+            export.abort();
+        }
+    }
+
+    /// The encoder a video export of `codec` would use with this ffmpeg on this renderer's GPU, and every candidate
+    /// it tried; probed once per process.
+    #[napi]
+    pub fn video_encoder(&self, ffmpeg: String, codec: String, prefer_software: Option<bool>) -> Result<VideoEncoderChoice> {
+        let codec = export::encode::Codec::from_name(&codec).map_err(err)?;
+        let tried = export::encode::probe(&PathBuf::from(ffmpeg), self.r()?.adapter_vendor(), codec, prefer_software.unwrap_or(false));
+        let encoder = tried.iter().find(|(_, ok)| *ok).map(|(n, _)| n.clone());
+        let hardware = encoder.as_deref().is_some_and(|e| export::encode::Family::of(e) != export::encode::Family::Software);
+        Ok(VideoEncoderChoice {
+            encoder,
+            hardware,
+            candidates: tried.into_iter().map(|(name, works)| VideoEncoderCandidate { name, works }).collect(),
+        })
     }
 
     /// Blocks until the GPU has finished all submitted work.
@@ -169,6 +287,9 @@ impl Renderer {
     /// Drops the renderer's GPU resources now; any later call throws.
     #[napi]
     pub fn free(&mut self) {
+        if let Some(export) = self.export.take() {
+            export.abort();
+        }
         self.inner = None;
     }
 

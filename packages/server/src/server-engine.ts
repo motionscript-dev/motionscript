@@ -6,7 +6,9 @@ import { assetLoader } from './native/assets.js';
 import { capturingConsole } from './native/console.js';
 import { createNativeEngine, releaseGpu, type NativeEngine } from './native/engine.js';
 import { loadProject, type ProjectModule } from './native/entry.js';
+import { NativeRenderer } from '@motionscript/renderer-native';
 import { exportSplitInProcess, exportVideoInProcess, mixWavInProcess } from './native/export.js';
+import { locateFfmpeg } from './native/ffmpeg.js';
 
 export interface ServerEngineOptions {
     /** The project entry to render. Defaults to `<projectRoot>/src/project.ts`. */
@@ -75,6 +77,13 @@ export interface ServerVideoOptions {
     onProgress?: (progress: number) => void;
     /** Aborting rejects with `ABORTED` and stops ffmpeg. */
     signal?: AbortSignal;
+}
+
+export interface ServerVideoEncoder {
+    /** The ffmpeg encoder a video export would use, or `null` when none runs here (or there is no ffmpeg). */
+    encoder: string | null;
+    /** Whether it is the GPU's own (VideoToolbox, NVENC, AMF, Quick Sync) rather than the CPU's. */
+    hardware: boolean;
 }
 
 export interface ServerAudioOptions {
@@ -180,6 +189,25 @@ export class MotionScriptServerEngine {
         });
     }
 
+    /** The encoder a video export of `codec` (default `'avc'`) would use with this ffmpeg on this GPU, probed once per process: for a host choosing between this engine and another route. */
+    async videoEncoder(options: { codec?: 'avc' | 'hevc' | 'av1' | 'vp9'; hardwareAcceleration?: ServerVideoOptions['hardwareAcceleration'] } = {}): Promise<ServerVideoEncoder> {
+        this.assertOpen();
+        let ffmpeg: string;
+        try {
+            ffmpeg = locateFfmpeg(this.options.ffmpegPath).ffmpeg;
+        } catch {
+            return { encoder: null, hardware: false };
+        }
+        if (this.options.softwareRender) process.env.WGPU_FORCE_FALLBACK_ADAPTER = '1';
+        const probe = NativeRenderer.create(1, 1);
+        try {
+            const { encoder, hardware } = probe.videoEncoder(ffmpeg, options.codec ?? 'avc', options.hardwareAcceleration === 'prefer-software');
+            return { encoder, hardware };
+        } finally {
+            probe.free();
+        }
+    }
+
     /** Asset metadata for the renders that start after this; decodes already cached are kept. */
     async setManifest(manifest: unknown): Promise<void> {
         const { engine } = await this.engine();
@@ -249,7 +277,11 @@ export class MotionScriptServerEngine {
             }
         };
         const listener = this.options.onMessage;
-        return listener ? capturingConsole(listener, coded) : coded();
+        // Node exits when nothing it tracks is pending, and a render's work runs where it cannot see it: ffmpeg spawned
+        // by the addon, the audio mix on node-web-audio-api's thread. One handle per render keeps the process waiting.
+        const alive = setInterval(() => {}, 1 << 30);
+        const running = listener ? capturingConsole(listener, coded) : coded();
+        return running.finally(() => clearInterval(alive));
     }
 
     private assertOpen(): void {

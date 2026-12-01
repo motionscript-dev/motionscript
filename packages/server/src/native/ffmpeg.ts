@@ -1,4 +1,4 @@
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import path from 'node:path';
 import type { Readable } from 'node:stream';
 import { EngineError } from '../errors.js';
@@ -98,29 +98,5 @@ export function readExactly(stream: Readable, size: number): Promise<Buffer | nu
         stream.on('end', onEnd);
         stream.on('error', onError);
         attempt();
-    });
-}
-
-/** Writes and waits for the pipe to take it, so a slow encoder slows the frame loop rather than filling memory. */
-export function writeAll(child: ChildProcess, bytes: Uint8Array): Promise<void> {
-    const stdin = child.stdin!;
-    return new Promise((resolve, reject) => {
-        if (stdin.destroyed) {
-            reject(new Error('the encoder closed its input'));
-            return;
-        }
-        if (stdin.write(bytes)) resolve();
-        else {
-            const onDrain = () => {
-                stdin.off('error', onError);
-                resolve();
-            };
-            const onError = (error: Error) => {
-                stdin.off('drain', onDrain);
-                reject(error);
-            };
-            stdin.once('drain', onDrain);
-            stdin.once('error', onError);
-        }
     });
 }

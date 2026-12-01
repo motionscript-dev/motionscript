@@ -74,18 +74,19 @@ tree, ffmpeg and Chromium included (`packages/e2e/scripts/bench-server.ts`).
 | Ready to render (`start()`) | 0.87 s | 0.12 s |
 | One still, from a cold process | 1.08 s | 0.31 s |
 | Peak memory, one still | 1.29 GB | 0.23 GB |
-| 10 s video, process start to file | 3.13 s | 2.45 s (VideoToolbox), 3.67 s (libx264) |
-| 10 s video, the export alone | 2.18 s (137 fps) | 2.32 s (129 fps), 3.54 s (85 fps) |
-| 10 s video with audio, the export alone | 2.15 s | 2.59 s, 3.64 s |
-| Peak memory, video | 1.34 GB | 0.41 GB (VideoToolbox), 1.06 GB (libx264) |
+| 10 s video, process start to file | 3.13 s | 1.88 s (VideoToolbox), 1.46 s (libx264) |
+| 10 s video, the export alone | 2.18 s (137 fps) | 1.73 s (173 fps), 1.33 s (226 fps) |
+| 10 s video with audio, the export alone | 2.15 s | 1.86 s, 1.44 s |
+| Peak memory, video | 1.34 GB | 0.69 GB (VideoToolbox), 1.08 GB (libx264) |
 | Install | 98 MB of packages and a 192 MB Chromium | 85 MB of packages, no browser (`node-web-audio-api` is 45 MB of it, the platform addon 11 MB) |
 
-Each frame is drawn at the supersampled size, averaged down to the output size
-on the GPU (a box filter, what ffmpeg's `area` scaler did on the CPU: the two
-files measure 62 dB PSNR apart) and read back, 8 MB a frame at 1080p; ffmpeg
-only converts to 4:2:0 and encodes, and the next frame draws while it does.
-Encoding is the slowest stage, so the hardware encoder sets the pace where
-there is one.
+The export is the native addon's (`@motionscript/renderer-native`): each frame
+is drawn at the supersampled size, averaged down and converted to NV12 on the
+GPU in one pass (3 MB a frame at 1080p instead of 33 MB of RGBA), read back into
+a ring of slots and written into ffmpeg from a thread of the addon's, so the
+next frame draws while the last one encodes. The files measure 63 dB (libx264)
+and 60 dB (VideoToolbox) PSNR from the earlier CPU-resize pipeline's. On an M4,
+x264's `veryfast` across every core outruns the media engine.
 
 ## The project entry
 
@@ -157,6 +158,10 @@ extension.
   timeline's audio mixed alone as a 16-bit WAV, without drawing a frame (the
   one mix a split export muxes under its joined segments), or `null` when
   nothing plays.
+- `engine.videoEncoder({ codec?, hardwareAcceleration? })` returns
+  `{ encoder, hardware }`: the ffmpeg encoder a video export would use on this
+  GPU (probed once per process), or `null` without one. A host choosing between
+  this engine and another route reads `hardware`.
 - `engine.setManifest(manifest)` replaces the asset metadata for the renders
   that start after it, keeping decodes already cached.
 - `engine.registerNode(source, { replace? })` compiles a node given as

@@ -45,11 +45,16 @@ attaches to it as it does to the WASM build. It differs in three places:
   return them. A browser image source throws.
 - **Blocking readback.** `read_pixels` and `wait_gpu` block the thread on the
   GPU before their promise resolves. `render` does nothing: a native frame is
-  drawn when it is read. `read_pixels(downsample)` averages each block that many
-  pixels square on the GPU before the copy (a box filter, as ffmpeg's `area`
-  scaler), so a supersampled export reads its output size; the size must be a
-  whole multiple of it. The textures and buffer a readback uses are kept while
-  the size and factor hold.
+  drawn when it is read.
+- **Video export.** `exportBegin(options)` starts encoding this renderer's
+  frames: each `exportFrame()` draws the current scene into a target at the
+  renderer's size, averages it down to the output size and converts it to NV12
+  (BT.709, limited range) in one compute pass, and queues it in a ring of
+  readback slots that a writer thread pipes into ffmpeg; `exportFinish(audio?)`
+  waits for the file and muxes the soundtrack. The encoder is the GPU's own
+  where ffmpeg can open it (NVENC, AMF, Quick Sync, VideoToolbox), else the
+  CPU's (`preferSoftware` the other way round); `videoEncoder(ffmpeg, codec)`
+  says which, probed once per process. The code is `native/src/export/`.
 
 `MsText` and `validate_shader` answer exactly as the WASM build does, because
 they run the same Rust code (`ms-text`'s `FlatText`, `ms-renderer`'s

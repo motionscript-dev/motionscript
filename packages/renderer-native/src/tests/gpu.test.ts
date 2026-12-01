@@ -1,3 +1,7 @@
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { Graphics2D } from "@motionscript/core";
 import { decodeImage, encodePng, NativeRenderer } from "../index.js";
@@ -10,7 +14,7 @@ import { decodeImage, encodePng, NativeRenderer } from "../index.js";
 interface Backend {
     attach(renderer: unknown, memory: unknown, width: number, height: number): void;
     sync(doc: unknown): void;
-    readPixels(downsample?: number): Promise<Uint8Array>;
+    readPixels(): Promise<Uint8Array>;
 }
 interface Context {
     readonly doc: unknown;
@@ -38,21 +42,23 @@ const adapter = (() => {
 const W = 64;
 const H = 32;
 
-/** What the page does per frame: draw into a context, sync its Doc into the backend, read back (at each of `downsample`). */
-async function frames(draw: (g: Graphics2D) => Graphics2D, ...downsample: number[]): Promise<Uint8Array[]> {
+/** What the page does per frame: draw into a context and sync its Doc into the backend; `read` reads it back. */
+function drawn(draw: (g: Graphics2D) => Graphics2D): { renderer: NativeRenderer; read: () => Promise<Uint8Array> } {
     const renderer = NativeRenderer.create(W, H);
     const backend = new WgpuBackend();
     backend.attach(renderer, renderer.memory, W, H);
     const ctx = new WgpuRenderContext(W, H, () => ({ width: 0, height: 0 }));
     ctx.execute(() => ctx.draw(draw(new Graphics2D())));
     backend.sync(ctx.doc);
-    const out: Uint8Array[] = [];
-    for (const d of downsample.length > 0 ? downsample : [1]) out.push(await backend.readPixels(d));
-    renderer.free();
-    return out;
+    return { renderer, read: () => backend.readPixels() };
 }
 
-const frame = async (draw: (g: Graphics2D) => Graphics2D) => (await frames(draw))[0];
+async function frame(draw: (g: Graphics2D) => Graphics2D): Promise<Uint8Array> {
+    const { renderer, read } = drawn(draw);
+    const px = await read();
+    renderer.free();
+    return px;
+}
 
 const at = (px: Uint8Array, x: number, y: number) => [...px.subarray((y * W + x) * 4, (y * W + x) * 4 + 4)];
 
@@ -72,29 +78,83 @@ describe.skipIf(!adapter)("NativeRenderer under the page's WgpuBackend", () => {
         expect(at(px, 0, 0)).not.toEqual([0, 0, 255, 255]);
     });
 
-    it("averages each block on the GPU when reading back downsampled, as a box filter over the full frame would", async () => {
-        const scene = (g: Graphics2D) => g.ellipse({ width: 40, height: 22 }).fill("#ff8000").rect({ x: 6, y: -4, width: 13, height: 9 }).fill("#2060ff");
-        const [full, half] = await frames(scene, 1, 2);
-        expect(half.length).toBe((W / 2) * (H / 2) * 4);
-        let worst = 0;
-        let edges = 0;
-        for (let y = 0; y < H / 2; y++) {
-            for (let x = 0; x < W / 2; x++) {
-                for (let c = 0; c < 4; c++) {
-                    const block = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([dx, dy]) => full[((2 * y + dy) * W + 2 * x + dx) * 4 + c]);
-                    const mean = block.reduce((a, b) => a + b, 0) / 4;
-                    worst = Math.max(worst, Math.abs(half[(y * (W / 2) + x) * 4 + c] - mean));
-                    if (Math.max(...block) !== Math.min(...block)) edges++;
-                }
-            }
+    it("exports a supersampled scene averaged down on the GPU, as a box filter over the full frame would", { timeout: 60_000 }, async () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ms-export-"));
+        try {
+            const scene = (g: Graphics2D) => g.ellipse({ width: 40, height: 22 }).fill("#ff8000").rect({ x: 6, y: -4, width: 13, height: 9 }).fill("#2060ff");
+            const { renderer, read } = drawn(scene);
+            const full = await read();
+            const out = path.join(dir, "out.mp4");
+            const encoder = renderer.exportBegin({
+                width: W / 2, height: H / 2, fps: 10, codec: "avc", container: "mp4", bitrate: 4_000_000, keyFrameInterval: 1,
+                ffmpeg: "ffmpeg", preferSoftware: true, out,
+            });
+            for (let i = 0; i < 3; i++) renderer.exportFrame();
+            renderer.exportFinish();
+            renderer.free();
+            expect(encoder).toBe("libx264");
+
+            // The route this replaces: the full frame read back and averaged down by ffmpeg's area scaler, then the same encoder.
+            const fullFile = path.join(dir, "full.rgba");
+            fs.writeFileSync(fullFile, full);
+            const reference = path.join(dir, "reference.mp4");
+            execFileSync("ffmpeg", [
+                "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", `${W}x${H}`, "-r", "10", "-i", fullFile,
+                "-vf", `scale=${W / 2}:${H / 2}:flags=area:out_color_matrix=bt709:out_range=tv,format=yuv420p`,
+                "-c:v", "libx264", "-preset", "veryfast", "-b:v", "4000000", reference,
+            ]);
+            const planes = (file: string) => execFileSync("ffmpeg", ["-v", "error", "-i", file, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-"]);
+            const ours = planes(out);
+            const theirs = planes(reference);
+            const lumaBytes = (W / 2) * (H / 2);
+            expect(ours.length).toBe(lumaBytes * 1.5);
+            const psnr = (a: Uint8Array, b: Uint8Array) => {
+                let sum = 0;
+                for (let i = 0; i < a.length; i++) sum += (a[i] - b[i]) ** 2;
+                return 10 * Math.log10((255 * 255) / Math.max(1e-9, sum / a.length));
+            };
+            const luma = psnr(ours.subarray(0, lumaBytes), theirs.subarray(0, lumaBytes));
+            const chroma = psnr(ours.subarray(lumaBytes), theirs.subarray(lumaBytes));
+            // Measured 56/54 dB: rounding on a frame of hard edges, encoded twice. Raw NV12 read as BT.601 and re-matrixed
+            // (the colour tags given only as output options) measured 39/37; a wrong matrix or swapped chroma is under 20.
+            expect(luma).toBeGreaterThan(50);
+            expect(chroma).toBeGreaterThan(48);
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
         }
-        // Anti-aliased edges, so the blocks are not all flat and the mean is tested; within rounding of it.
-        expect(edges).toBeGreaterThan(20);
-        expect(worst).toBeLessThanOrEqual(1);
     });
 
-    it("refuses a downsample that does not divide the size", async () => {
-        await expect(frames((g) => g.rect({ width: W, height: H }).fill("#ff0000"), 3)).rejects.toThrow(/multiple of 3/);
+    it("exports a width that is not a multiple of 4 at its own size", { timeout: 60_000 }, async () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ms-export-"));
+        try {
+            const renderer = NativeRenderer.create(36, 16);
+            const backend = new WgpuBackend();
+            backend.attach(renderer, renderer.memory, 36, 16);
+            const ctx = new WgpuRenderContext(36, 16, () => ({ width: 0, height: 0 }));
+            ctx.execute(() => ctx.draw(new Graphics2D().rect({ width: 72, height: 32 }).fill("#00ff00")));
+            backend.sync(ctx.doc);
+            const out = path.join(dir, "odd.mp4");
+            renderer.exportBegin({ width: 18, height: 8, fps: 10, codec: "avc", container: "mp4", bitrate: 2_000_000, keyFrameInterval: 1, ffmpeg: "ffmpeg", preferSoftware: true, out });
+            renderer.exportFrame();
+            renderer.exportFinish();
+            renderer.free();
+            const size = execFileSync("ffprobe", ["-v", "error", "-show_entries", "stream=width,height", "-of", "csv=p=0", out], { encoding: "utf8" }).trim();
+            expect(size).toBe("18,8");
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    it("names the encoder an export would use, and none for an ffmpeg that does not run", () => {
+        const r = NativeRenderer.create(8, 8);
+        const software = r.videoEncoder("ffmpeg", "avc", true);
+        expect(software.encoder).toBe("libx264");
+        expect(software.hardware).toBe(false);
+        expect(software.candidates[0]).toEqual({ name: "libx264", works: true });
+        const missing = r.videoEncoder("/nonexistent/ffmpeg", "avc");
+        expect(missing.encoder).toBeNull();
+        expect(missing.candidates.every((c) => !c.works)).toBe(true);
+        r.free();
     });
 
     it("reads back pixels that encode to a PNG", async () => {
