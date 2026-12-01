@@ -9,7 +9,7 @@ import type { HostRenderer } from '@motionscript/renderer';
 import { splitFrames } from '../segments.js';
 import { interleave } from './audio.js';
 import { run, type Ffmpeg } from './ffmpeg.js';
-import { FfmpegSink, muxAudio, type VideoCodec } from './sink.js';
+import { FfmpegSink, muxAudio, type HardwareAcceleration, type VideoCodec } from './sink.js';
 
 export interface InProcessVideo {
     host: HostRenderer;
@@ -25,6 +25,7 @@ export interface VideoRequest {
     scale?: number;
     supersample?: number;
     codec?: VideoCodec;
+    hardwareAcceleration?: HardwareAcceleration;
     bitrate?: number;
     includeAudio?: boolean;
     frames?: FrameRange;
@@ -53,6 +54,7 @@ export async function exportVideoInProcess(video: InProcessVideo, request: Video
         render,
         output,
         codec: request.codec ?? 'avc',
+        acceleration: request.hardwareAcceleration,
         bitrate: request.bitrate ?? motionGraphicsBitrate(output.width, output.height, fps),
         audioBitrate: DEFAULT_AUDIO_BITRATE,
     });

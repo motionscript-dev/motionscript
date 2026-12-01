@@ -147,10 +147,13 @@ impl Renderer {
     }
 
     /// The current scene as RGBA8 rows, as the WASM `read_pixels` resolves
-    /// them, blocking until the GPU has drawn it.
+    /// them, blocking until the GPU has drawn it. `downsample` (default 1)
+    /// averages each block of that many pixels square on the GPU first, so a
+    /// supersampled frame comes back at its output size; the size must be a
+    /// whole multiple of it.
     #[napi]
-    pub fn read_pixels(&mut self) -> Result<Buffer> {
-        Ok(self.r_mut()?.read_pixels().map_err(err)?.into())
+    pub fn read_pixels(&mut self, downsample: Option<u32>) -> Result<Buffer> {
+        Ok(self.r_mut()?.read_pixels_scaled(downsample.unwrap_or(1)).map_err(err)?.into())
     }
 
     /// Blocks until the GPU has finished all submitted work.

@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -9,21 +9,60 @@ import { interleave } from './audio.js';
 import { run, tail, writeAll, type Ffmpeg } from './ffmpeg.js';
 
 export type VideoCodec = 'avc' | 'hevc' | 'av1' | 'vp9';
+export type HardwareAcceleration = 'no-preference' | 'prefer-hardware' | 'prefer-software';
 
-/** The ffmpeg encoder for each codec, in order of preference, and its own settings. */
-const ENCODERS: Record<VideoCodec, { name: string; args: string[] }[]> = {
-    avc: [{ name: 'libx264', args: [] }],
-    // `hvc1` so QuickTime and Safari play it, as they would WebCodecs' output.
-    hevc: [{ name: 'libx265', args: ['-tag:v', 'hvc1'] }],
-    av1: [{ name: 'libsvtav1', args: [] }, { name: 'libaom-av1', args: ['-cpu-used', '6', '-row-mt', '1'] }],
+interface Encoder {
+    name: string;
+    args: string[];
+    /** A GPU or media-engine encoder: listed by an ffmpeg built with it whether or not this machine has the hardware, so it is probed before use. */
+    hardware?: boolean;
+}
+
+/** The ffmpeg encoders for each codec, hardware first, and their own settings. `hvc1` so QuickTime and Safari play HEVC, as they would WebCodecs' output. */
+const ENCODERS: Record<VideoCodec, Encoder[]> = {
+    avc: [
+        { name: 'h264_videotoolbox', args: [], hardware: true },
+        { name: 'h264_nvenc', args: ['-preset', 'p5'], hardware: true },
+        { name: 'libx264', args: [] },
+    ],
+    hevc: [
+        { name: 'hevc_videotoolbox', args: ['-tag:v', 'hvc1'], hardware: true },
+        { name: 'hevc_nvenc', args: ['-preset', 'p5', '-tag:v', 'hvc1'], hardware: true },
+        { name: 'libx265', args: ['-tag:v', 'hvc1'] },
+    ],
+    av1: [
+        { name: 'av1_nvenc', args: ['-preset', 'p5'], hardware: true },
+        { name: 'libsvtav1', args: [] },
+        { name: 'libaom-av1', args: ['-cpu-used', '6', '-row-mt', '1'] },
+    ],
     vp9: [{ name: 'libvpx-vp9', args: ['-row-mt', '1'] }],
 };
 
-/** The encoder this ffmpeg has for `codec`, or a coded error naming what is missing. */
-export function encoderFor(tool: Ffmpeg, codec: VideoCodec): { name: string; args: string[] } {
-    const encoder = ENCODERS[codec].find((e) => tool.encoders.has(e.name));
+const probed = new Map<string, boolean>();
+
+/** Whether a hardware encoder this ffmpeg lists encodes here: a tenth of a second of black, once per process. */
+function encodesHere(tool: Ffmpeg, name: string): boolean {
+    const key = `${tool.ffmpeg}\0${name}`;
+    let works = probed.get(key);
+    if (works === undefined) {
+        const probe = spawnSync(tool.ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=320x240:r=30:d=0.1', '-pix_fmt', 'yuv420p', '-c:v', name, '-f', 'null', '-'], { timeout: 15_000 });
+        works = probe.status === 0;
+        probed.set(key, works);
+    }
+    return works;
+}
+
+/**
+ * The encoder for `codec`: the machine's hardware encoder where it has one that works (VideoToolbox on a Mac, NVENC
+ * on an NVIDIA GPU), else ffmpeg's software one, as the browser's `'no-preference'` picks; `'prefer-software'` tries
+ * the software ones first. A coded error when this ffmpeg has none.
+ */
+export function encoderFor(tool: Ffmpeg, codec: VideoCodec, acceleration: HardwareAcceleration = 'no-preference'): Encoder {
+    const listed = ENCODERS[codec].filter((e) => tool.encoders.has(e.name));
+    const ordered = acceleration === 'prefer-software' ? [...listed.filter((e) => !e.hardware), ...listed.filter((e) => e.hardware)] : listed;
+    const encoder = ordered.find((e) => !e.hardware || encodesHere(tool, e.name));
     if (!encoder) {
-        throw new EngineError('INVALID_OPTION', `This ffmpeg has no ${codec} encoder (${ENCODERS[codec].map((e) => e.name).join(' or ')}); use another codec or an ffmpeg built with one.`);
+        throw new EngineError('INVALID_OPTION', `This ffmpeg has no ${codec} encoder that runs here (${ENCODERS[codec].map((e) => e.name).join(', ')}); use another codec or an ffmpeg built with one.`);
     }
     return encoder;
 }
@@ -32,21 +71,24 @@ export interface FfmpegSinkOptions {
     tool: Ffmpeg;
     /** What each frame is read back from. */
     context: HostRenderContext;
-    /** The size the context draws at: a whole multiple of `output`, which ffmpeg averages down. */
+    /** The size the context draws at: a whole multiple of `output`, which the GPU averages down before the readback. */
     render: { width: number; height: number };
     /** The encoded size. */
     output: { width: number; height: number };
     codec: VideoCodec;
+    acceleration?: HardwareAcceleration;
     /** Bits per second. */
     bitrate: number;
     audioBitrate: number;
 }
 
 /**
- * Frames read back from the render context and written raw to ffmpeg, which
- * downsamples, converts to BT.709 4:2:0 and encodes MP4 with a key frame every
- * second, as the page's WebCodecs sink does. The mixed audio arrives after the
- * last frame, so it is muxed in a second pass with the video copied.
+ * Frames averaged down to the output size on the GPU, read back and written
+ * raw to ffmpeg, which converts to BT.709 4:2:0 and encodes MP4 with a key
+ * frame every second, as the page's WebCodecs sink does. One frame's write is
+ * left in flight while the next is drawn, so drawing and encoding overlap. The
+ * mixed audio arrives after the last frame, so it is muxed in a second pass
+ * with the video copied.
  */
 export class FfmpegSink implements VideoFrameSink<AudioBuffer> {
     private dir: string | null = null;
@@ -54,19 +96,28 @@ export class FfmpegSink implements VideoFrameSink<AudioBuffer> {
     private exit: Promise<number | null> | null = null;
     private log = '';
     private audio: { pcm: Uint8Array; sampleRate: number; channels: number } | null = null;
+    /** The previous frame's write, settled with its failure (never rejecting, so nothing goes unhandled while a frame draws). */
+    private writing: Promise<unknown> = Promise.resolve();
+    private readonly downsample: number;
 
-    constructor(private readonly options: FfmpegSinkOptions) { }
+    constructor(private readonly options: FfmpegSinkOptions) {
+        const { render, output } = options;
+        this.downsample = render.width / output.width;
+        if (!Number.isInteger(this.downsample) || render.height !== output.height * this.downsample) {
+            throw new Error(`FfmpegSink: ${render.width}x${render.height} is not a whole multiple of ${output.width}x${output.height}`);
+        }
+    }
 
     /** `info`'s size is `viewport × scale` before rounding to even; the frames are `render`-sized. */
     async start(info: { fps: number }): Promise<void> {
-        const { tool, render, output, codec, bitrate } = this.options;
-        const encoder = encoderFor(tool, codec);
+        const { tool, output, codec, bitrate } = this.options;
+        const encoder = encoderFor(tool, codec, this.options.acceleration);
         this.dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'motionscript-export-'));
         const keyframes = Math.max(1, Math.round(info.fps));
         this.child = spawn(tool.ffmpeg, [
             '-hide_banner', '-loglevel', 'error', '-y',
-            '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${render.width}x${render.height}`, '-framerate', String(info.fps), '-i', 'pipe:0',
-            '-vf', `scale=${output.width}:${output.height}:flags=area:out_color_matrix=bt709:out_range=tv,format=yuv420p`,
+            '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${output.width}x${output.height}`, '-framerate', String(info.fps), '-i', 'pipe:0',
+            '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p',
             '-c:v', encoder.name, ...encoder.args,
             '-b:v', String(Math.round(bitrate)), '-g', String(keyframes),
             '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv',
@@ -79,12 +130,17 @@ export class FfmpegSink implements VideoFrameSink<AudioBuffer> {
     }
 
     async addFrame(): Promise<void> {
-        const pixels = await this.options.context.readPixels();
-        try {
-            await writeAll(this.child!, pixels);
-        } catch (cause) {
+        const pixels = await this.options.context.readPixels(this.downsample);
+        await this.settleWrite();
+        this.writing = writeAll(this.child!, pixels).then(() => null, (cause: Error) => cause);
+    }
+
+    /** Waits for the frame in flight; throws ffmpeg's own words if it stopped taking frames. */
+    private async settleWrite(): Promise<void> {
+        const cause = await this.writing;
+        if (cause instanceof Error) {
             await this.exit;
-            throw new Error(`ffmpeg stopped encoding: ${tail(this.log) || (cause as Error).message}`, { cause });
+            throw new Error(`ffmpeg stopped encoding: ${tail(this.log) || cause.message}`, { cause });
         }
     }
 
@@ -95,6 +151,7 @@ export class FfmpegSink implements VideoFrameSink<AudioBuffer> {
     async finalize(): Promise<Uint8Array> {
         const dir = this.dir!;
         try {
+            await this.settleWrite();
             this.child!.stdin!.end();
             const code = await this.exit;
             if (code !== 0) throw new Error(`ffmpeg failed to encode (${code}): ${tail(this.log)}`);

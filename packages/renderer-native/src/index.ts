@@ -140,8 +140,9 @@ export class NativeRenderer {
         });
     }
 
-    read_pixels(): Promise<Uint8Array> {
-        return new Promise((resolve) => resolve(this.r.readPixels()));
+    /** `downsample` averages each block that many pixels square on the GPU before the readback (see the addon's `read_pixels`). */
+    read_pixels(downsample = 1): Promise<Uint8Array> {
+        return new Promise((resolve) => resolve(this.r.readPixels(downsample)));
     }
 
     stats(): Float64Array {

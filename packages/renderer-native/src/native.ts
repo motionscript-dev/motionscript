@@ -27,7 +27,7 @@ export interface NativeRendererHandle {
     shaderRemove(id: number): void;
     shaderFormats(kind: number): string[];
     invalidate(): void;
-    readPixels(): Uint8Array;
+    readPixels(downsample?: number): Uint8Array;
     waitGpu(): void;
     stats(): number[];
     free(): void;

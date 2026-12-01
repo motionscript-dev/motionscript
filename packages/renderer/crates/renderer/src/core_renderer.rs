@@ -342,7 +342,6 @@ impl CoreRenderer {
     /// Draws the scene offscreen, undithered, and submits a copy of it into a
     /// mappable buffer.
     pub fn readback(&mut self) -> Readback {
-        self.build();
         let (w, h) = self.gpu.size();
         let device = self.gpu.device.clone();
         let texture = device.create_texture(&wgpu::TextureDescriptor {
@@ -364,16 +363,9 @@ impl CoreRenderer {
         });
         let view = texture.create_view(&Default::default());
         let (t2, b2) = (texture.clone(), buffer.clone());
-        let clear = self.clear_color();
-        let dither = self.gpu.dither;
-        self.gpu.dither = false;
-        self.gpu.render(
-            &self.frame,
-            &mut self.geom,
+        self.render_for_readback(
             &view,
-            true,
-            clear,
-            Some(Box::new(move |enc: &mut wgpu::CommandEncoder| {
+            Box::new(move |enc: &mut wgpu::CommandEncoder| {
                 enc.copy_texture_to_buffer(
                     wgpu::TexelCopyTextureInfo { texture: &t2, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
                     wgpu::TexelCopyBufferInfo {
@@ -382,10 +374,21 @@ impl CoreRenderer {
                     },
                     wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
                 );
-            })),
+            }),
         );
-        self.gpu.dither = dither;
         Readback { texture, buffer, row, width: w, height: h }
+    }
+
+    /// Builds and draws the scene undithered into `view` (an `Rgba8Unorm`
+    /// texture this renderer's size), with `extra` recorded after it in the
+    /// same submission: the draw every readback makes.
+    pub(crate) fn render_for_readback(&mut self, view: &wgpu::TextureView, extra: Box<dyn FnOnce(&mut wgpu::CommandEncoder)>) {
+        self.build();
+        let clear = self.clear_color();
+        let dither = self.gpu.dither;
+        self.gpu.dither = false;
+        self.gpu.render(&self.frame, &mut self.geom, view, true, clear, Some(extra));
+        self.gpu.dither = dither;
     }
 
     /// [build ms, encode+submit ms, apply ms, prims, ops, layers, passes,

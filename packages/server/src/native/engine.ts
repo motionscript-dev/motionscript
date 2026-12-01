@@ -23,7 +23,7 @@ import { nativeImages } from './assets.js';
 import { nativeAudio } from './audio.js';
 import { exportVideoInProcess, type InProcessVideo } from './export.js';
 import { locateFfmpeg } from './ffmpeg.js';
-import type { VideoCodec } from './sink.js';
+import type { HardwareAcceleration, VideoCodec } from './sink.js';
 import { ffmpegVideos } from './video-clips.js';
 import type { ProjectModule } from './entry.js';
 
@@ -49,9 +49,9 @@ class NativeExporter implements Exporter {
 
     constructor(private readonly host: HostRenderer, private readonly video: () => InProcessVideo) { }
 
-    /** `encode` takes `codec`, `bitrate` (bits per second) and `supersample`. */
+    /** `encode` takes `codec`, `bitrate` (bits per second), `supersample` and `hardwareAcceleration`. */
     exportVideo(request: ExportVideoRequest): Promise<Uint8Array | void> {
-        const encode = (request.encode ?? {}) as { codec?: VideoCodec; bitrate?: number; supersample?: number };
+        const encode = (request.encode ?? {}) as { codec?: VideoCodec; bitrate?: number; supersample?: number; hardwareAcceleration?: HardwareAcceleration };
         return exportVideoInProcess(this.video(), { ...request, ...encode });
     }
 

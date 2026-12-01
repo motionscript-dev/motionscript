@@ -102,7 +102,8 @@ if (scenario === 'still') {
     result.bytes = still.bytes.length;
 } else {
     const t = ms();
-    const video = await engine.renderVideo({ document: documentFor(scenario === 'video-audio'), supersample: 2, codec: 'avc', includeAudio: scenario === 'video-audio' });
+    // MS_BENCH_ACCEL: prefer-software to time the software encoder where a hardware one would be picked.
+    const video = await engine.renderVideo({ document: documentFor(scenario === 'video-audio'), supersample: 2, codec: 'avc', includeAudio: scenario === 'video-audio', hardwareAcceleration: process.env.MS_BENCH_ACCEL });
     result.renderMs = ms() - t;
     result.fps = Math.round((SECONDS * FPS) / (result.renderMs / 1000));
     fs.writeFileSync(path.join(workdir, `${scenario}.mp4`), video);

@@ -269,8 +269,8 @@ export type HostRenderContext = EngineRenderContext & {
     whenMounted(): Promise<void>;
     /** The next frame draws `width`×`height` px. */
     setSize(size: { width: number; height: number }): void;
-    /** The frame last drawn, as RGBA8 rows with premultiplied alpha. */
-    readPixels(): Promise<Uint8Array>;
+    /** The frame last drawn, as RGBA8 rows with premultiplied alpha. `downsample` (default 1) averages each block that many pixels square into one on the GPU first; the size must be a whole multiple of it. */
+    readPixels(downsample?: number): Promise<Uint8Array>;
     whenShadersReady(): Promise<void>;
 };
 
