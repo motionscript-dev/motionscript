@@ -27,6 +27,15 @@ napi-derive = "3"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
 resvg = { version = "0.50", default-features = false }
 
+# NVENC from GPU memory (`src/export/nvenc.rs`): Vulkan external memory through the ash wgpu-hal uses, and the CUDA and
+# NVENC driver libraries loaded at run time, never linked.
+[target.'cfg(any(windows, target_os = "linux"))'.dependencies]
+ash = "0.38"
+libloading = "0.8"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Pipes", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_Security"] }
+
 [build-dependencies]
 napi-build = "2"
 

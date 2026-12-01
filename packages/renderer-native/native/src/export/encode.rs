@@ -5,7 +5,9 @@
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, Command, Stdio};
+#[cfg(not(windows))]
+use std::process::ChildStdin;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
@@ -244,9 +246,16 @@ impl Log {
 pub struct Encoder {
     child: Child,
     log: Log,
+    /// The named pipe frames go through (Windows), to unblock its connect if ffmpeg dies first.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pipe_name: Option<String>,
     tx: Option<mpsc::Sender<Frame>>,
     writer: Option<JoinHandle<Result<(), String>>>,
 }
+
+/// The Windows frame pipe's buffer: a few frames of 1080p NV12. An inherited anonymous pipe caps near 340 fps.
+#[cfg(windows)]
+const PIPE_BUFFER: u32 = 16 << 20;
 
 fn rate(fps_milli: u32) -> String {
     if fps_milli % 1000 == 0 { format!("{}", fps_milli / 1000) } else { format!("{fps_milli}/1000") }
@@ -258,7 +267,13 @@ impl Encoder {
         // The input's own colour, before `-i`: raw NV12 is otherwise taken as BT.601, and a software encoder's
         // conversion to planar 4:2:0 would then re-matrix it to the BT.709 the output is tagged with (red 97 -> 83 luma).
         args.extend(["-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv"].map(String::from));
-        args.extend(["-s".into(), format!("{}x{}", s.pitch, s.height), "-r".into(), rate(s.fps_milli), "-thread_queue_size".into(), "64".into(), "-i".into(), "-".into()]);
+        args.extend(["-s".into(), format!("{}x{}", s.pitch, s.height), "-r".into(), rate(s.fps_milli), "-thread_queue_size".into(), "64".into()]);
+        #[cfg(windows)]
+        let pipe = super::winpipe::Pipe::create(PIPE_BUFFER).map_err(|e| format!("named pipe: {e}"))?;
+        #[cfg(windows)]
+        args.extend(["-i".into(), pipe.name.clone()]);
+        #[cfg(not(windows))]
+        args.extend(["-i".into(), "-".into()]);
         if s.pitch != s.width {
             args.extend(["-vf".into(), format!("crop={}:{}:0:0", s.width, s.height)]);
         }
@@ -271,25 +286,31 @@ impl Encoder {
         }
         args.extend(s.container.args().iter().map(|a| a.to_string()));
         args.push(s.out.to_string_lossy().into_owned());
+        #[cfg_attr(windows, allow(unused_mut))]
         let mut child = Command::new(&s.ffmpeg)
             .args(&args)
-            .stdin(Stdio::piped())
+            .stdin(if cfg!(windows) { Stdio::null() } else { Stdio::piped() })
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .spawn()
             .map_err(|e| format!("could not start ffmpeg ({}): {e}", s.ffmpeg.display()))?;
         let log = Log::default();
         log.follow(child.stderr.take().unwrap());
-        let mut stdin: ChildStdin = child.stdin.take().unwrap();
+        #[cfg(windows)]
+        let (pipe_name, mut input) = (Some(pipe.name.clone()), pipe);
+        #[cfg(not(windows))]
+        let (pipe_name, mut input): (Option<String>, ChildStdin) = (None, child.stdin.take().unwrap());
         // Unbounded: the readback slots bound what is in flight.
         let (tx, rx) = mpsc::channel::<Frame>();
         let writer = std::thread::spawn(move || -> Result<(), String> {
+            #[cfg(windows)]
+            input.connect().map_err(|e| format!("ffmpeg did not open the frame pipe: {e}"))?;
             for frame in rx {
-                frame.write_to(&mut stdin).map_err(|e| format!("ffmpeg stopped taking frames: {e}"))?;
+                frame.write_to(&mut input).map_err(|e| format!("ffmpeg stopped taking frames: {e}"))?;
             }
-            stdin.flush().map_err(|e| e.to_string())
+            input.flush().map_err(|e| e.to_string())
         });
-        Ok(Encoder { child, log, tx: Some(tx), writer: Some(writer) })
+        Ok(Encoder { child, log, pipe_name, tx: Some(tx), writer: Some(writer) })
     }
 
     pub fn push(&self, frame: Frame) -> Result<(), String> {
@@ -299,6 +320,10 @@ impl Encoder {
     /// Ends the input and waits for the file; ffmpeg's own words on failure.
     pub fn finish(mut self) -> Result<(), String> {
         drop(self.tx.take());
+        #[cfg(windows)]
+        if let (Some(name), Ok(Some(_))) = (&self.pipe_name, self.child.try_wait()) {
+            super::winpipe::Pipe::unblock(name);
+        }
         let written = self.writer.take().unwrap().join().map_err(|_| "the ffmpeg writer panicked".to_string())?;
         let status = self.child.wait().map_err(|e| e.to_string())?;
         if !status.success() {
@@ -311,10 +336,38 @@ impl Encoder {
         drop(self.tx.take());
         let _ = self.child.kill();
         let _ = self.child.wait();
+        #[cfg(windows)]
+        if let Some(name) = &self.pipe_name {
+            super::winpipe::Pipe::unblock(name);
+        }
         if let Some(w) = self.writer.take() {
             let _ = w.join();
         }
     }
+}
+
+/// An ffmpeg that copies an Annex-B elementary stream from its stdin into
+/// `s.out`, at exact frame times: the raw stream's own drift by a tick, which
+/// pairs the wrong frames in a comparison. The times are in the input's own
+/// time base (`TB`): FFmpeg 9 ignores `setts`'s `time_base` on a stream copy.
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+pub fn spawn_mux(s: &Settings, codec: Codec) -> Result<Child, String> {
+    let elementary = if codec == Codec::Hevc { "hevc" } else { "h264" };
+    let tick = format!("1000/({}*TB)", s.fps_milli);
+    let mut cmd = Command::new(&s.ffmpeg);
+    cmd.args(["-hide_banner", "-loglevel", "error", "-y", "-f", elementary, "-framerate", &rate(s.fps_milli), "-i", "-", "-c", "copy"])
+        .args(["-bsf:v".to_string(), format!("setts=pts=N*{tick}:dts=N*{tick}:duration={tick}"), "-video_track_timescale".into(), s.fps_milli.to_string()])
+        .args(["-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv"]);
+    if codec == Codec::Hevc {
+        cmd.args(["-tag:v", "hvc1"]);
+    }
+    cmd.args(s.container.args())
+        .arg(&s.out)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::inherit())
+        .spawn()
+        .map_err(|e| format!("could not start the muxing ffmpeg: {e}"))
 }
 
 /// Each family's settings: VBR at the target bitrate (peaks to twice it), the
