@@ -236,5 +236,11 @@ server's sink is now a thin wrapper (`NativeSink`). 10 s 1080p on the M4:
 the CPU-resize pipeline. One trap found on the way: raw NV12 on ffmpeg's input
 is taken as BT.601 unless its colour is tagged before `-i`, and a software
 encoder's repack to planar 4:2:0 then re-matrixes it (pure red: luma 97 -> 83).
-Not yet ported: the direct NVENC route from GPU memory (Windows, Vulkan) and
-pipe lanes.
+Then ported (2026-12-01), **compiled for Windows and Linux but not yet run on an
+NVIDIA GPU**: the direct NVENC route from GPU memory (Vulkan external memory
+imported by CUDA, as an opaque Win32 handle on Windows and, new, an opaque file
+descriptor on Linux), two NVENC sessions taking GOPs in turn, pipe lanes
+(`lanes > 1`) and the Windows named pipe. The desktop app's measurements on an
+RTX 5070 Ti were ~1,000 fps direct and 360–400 fps through a pipe at 1080p; the
+port has to match them on that machine before the desktop app drops its own
+exporter.

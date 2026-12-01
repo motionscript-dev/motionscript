@@ -664,8 +664,10 @@ dependencies = [
 name = "ms-renderer-native"
 version = "0.0.1"
 dependencies = [
+ "ash",
  "bytemuck",
  "image",
+ "libloading 0.8.9",
  "ms-renderer",
  "ms-text",
  "napi",
@@ -673,6 +675,7 @@ dependencies = [
  "napi-derive",
  "resvg",
  "wgpu",
+ "windows-sys",
 ]
 
 [[package]]

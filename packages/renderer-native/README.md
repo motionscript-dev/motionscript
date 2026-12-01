@@ -54,7 +54,14 @@ attaches to it as it does to the WASM build. It differs in three places:
   waits for the file and muxes the soundtrack. The encoder is the GPU's own
   where ffmpeg can open it (NVENC, AMF, Quick Sync, VideoToolbox), else the
   CPU's (`preferSoftware` the other way round); `videoEncoder(ffmpeg, codec)`
-  says which, probed once per process. The code is `native/src/export/`.
+  says which, probed once per process. On an NVIDIA GPU under Vulkan (Windows,
+  Linux) an H.264 or HEVC export to MP4 skips the readback: the NV12 lands in
+  Vulkan memory CUDA imports and NVENC encodes it in place, two sessions taking
+  GOPs in turn (`lanes`; `direct: false` takes the pipe), and only the
+  bitstream reaches the CPU, on its way to a muxing ffmpeg. The code is
+  `native/src/export/`; `nvenc_sys.rs` is bindgen output from FFmpeg's
+  nv-codec-headers (MIT, in THIRD_PARTY_NOTICES.txt), and the CUDA and NVENC
+  libraries are loaded from the driver at run time, never linked.
 
 `MsText` and `validate_shader` answer exactly as the WASM build does, because
 they run the same Rust code (`ms-text`'s `FlatText`, `ms-renderer`'s
