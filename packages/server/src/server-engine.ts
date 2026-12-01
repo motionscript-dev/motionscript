@@ -162,16 +162,23 @@ export class MotionScriptServerEngine {
         } = options;
         if (frames && concurrency > 1) throw new EngineError('INVALID_OPTION', 'renderVideo takes `frames` or `concurrency`, not both: a segment is already one run.');
         return this.reporting(async () => {
-            const request = {
-                project: resolveProjectDocument(documentOf(document, project) as never, {}, engine),
-                registry: engine.registry,
-                manifest: (options.manifest as AssetManifest | undefined) ?? engine.manifest,
-                scale, supersample, container, codec, quality, hardwareAcceleration, bitrate, includeAudio, frames, onProgress, signal,
-                onIssue: warnIssue,
-            };
+            const request = this.videoRequest(engine, project, { document, scale, supersample, container, codec, quality, hardwareAcceleration, bitrate, includeAudio, frames, onProgress, signal, manifest: options.manifest });
             const tools = video();
             const bytes = (concurrency > 1 ? await exportSplitInProcess(tools, request, concurrency) : null) ?? await exportVideoInProcess(tools, request);
             return asBuffer(bytes);
+        }, signal);
+    }
+
+    /** {@link renderVideo} written to `out` instead of returned, so a long video is never held in memory. Resolves once the file is complete. */
+    async renderVideoFile(out: string, options: ServerVideoOptions = {}): Promise<void> {
+        const { engine, project, video } = await this.engine();
+        const { concurrency = 1, frames, signal } = options;
+        if (frames && concurrency > 1) throw new EngineError('INVALID_OPTION', 'renderVideoFile takes `frames` or `concurrency`, not both: a segment is already one run.');
+        await this.reporting(async () => {
+            const request = { ...this.videoRequest(engine, project, options), out };
+            const tools = video();
+            if (concurrency > 1 && await exportSplitInProcess(tools, request, concurrency)) return;
+            await exportVideoInProcess(tools, request);
         }, signal);
     }
 
@@ -263,6 +270,17 @@ export class MotionScriptServerEngine {
         }
         this.ready = { ...node, project };
         return this.ready;
+    }
+
+    private videoRequest(engine: Running['engine'], project: ProjectModule, options: ServerVideoOptions) {
+        const { document, scale, supersample, container, codec, quality, hardwareAcceleration, bitrate, includeAudio, frames, onProgress, signal } = options;
+        return {
+            project: resolveProjectDocument(documentOf(document, project) as never, {}, engine),
+            registry: engine.registry,
+            manifest: (options.manifest as AssetManifest | undefined) ?? engine.manifest,
+            scale, supersample, container, codec, quality, hardwareAcceleration, bitrate, includeAudio, frames, onProgress, signal,
+            onIssue: warnIssue,
+        };
     }
 
     /** Runs a render with the engine's console going to `onMessage`, and a failure that is not already coded coded as `RENDER_FAILED` (`ABORTED` once `signal` has fired). */

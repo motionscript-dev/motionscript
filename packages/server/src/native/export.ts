@@ -33,6 +33,8 @@ export interface VideoRequest {
     bitrate?: number;
     includeAudio?: boolean;
     frames?: FrameRange;
+    /** Write the finished file here; the export then resolves to no bytes. */
+    out?: string;
     onProgress?: (progress: number) => void;
     onIssue?: (issue: RenderIssue) => void;
     signal?: AbortSignal;
@@ -67,6 +69,7 @@ export async function exportVideoInProcess(video: InProcessVideo, request: Video
             ? exportBitrate(request.quality, output.width, output.height, fps, codec)
             : motionGraphicsBitrate(output.width, output.height, fps)),
         audioBitrate: DEFAULT_AUDIO_BITRATE,
+        out: request.out,
     });
     try {
         const bytes = await renderTimeline<AudioBuffer>({
@@ -106,7 +109,7 @@ export async function exportSplitInProcess(video: InProcessVideo, request: Video
     const ranges = splitFrames(totalFramesOf(placeTracks(project.tracks, project.fps!)), concurrency);
     if (ranges.length < 2) return null;
     const ext = request.container ?? 'mp4';
-    const segments = await Promise.all(ranges.map((frames) => exportVideoInProcess(video, { ...request, frames, includeAudio: false, onProgress: undefined })));
+    const segments = await Promise.all(ranges.map((frames) => exportVideoInProcess(video, { ...request, frames, includeAudio: false, onProgress: undefined, out: undefined })));
     const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'motionscript-join-'));
     try {
         const files = await Promise.all(segments.map(async (bytes, i) => {
@@ -119,10 +122,14 @@ export async function exportSplitInProcess(video: InProcessVideo, request: Video
         const joined = path.join(dir, `joined.${ext}`);
         await run(video.tool.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', ...(ext === 'mp4' ? ['-movflags', '+faststart'] : []), joined]);
         const audio = request.includeAudio === false ? null : await mixInProcess(video, request);
-        if (!audio) return new Uint8Array(await fs.promises.readFile(joined));
-        const muxed = path.join(dir, `muxed.${ext}`);
-        await muxAudio(video.tool, joined, { pcm: interleave(audio), sampleRate: audio.sampleRate, channels: audio.numberOfChannels }, DEFAULT_AUDIO_BITRATE, muxed, dir, ext);
-        return new Uint8Array(await fs.promises.readFile(muxed));
+        let finished = joined;
+        if (audio) {
+            finished = path.join(dir, `muxed.${ext}`);
+            await muxAudio(video.tool, joined, { pcm: interleave(audio), sampleRate: audio.sampleRate, channels: audio.numberOfChannels }, DEFAULT_AUDIO_BITRATE, finished, dir, ext);
+        }
+        if (!request.out) return new Uint8Array(await fs.promises.readFile(finished));
+        await fs.promises.copyFile(finished, request.out);
+        return new Uint8Array(0);
     } finally {
         fs.rmSync(dir, { recursive: true, force: true });
     }

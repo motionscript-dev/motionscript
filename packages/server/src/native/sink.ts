@@ -42,6 +42,8 @@ export interface NativeSinkOptions {
     /** Bits per second. */
     bitrate: number;
     audioBitrate: number;
+    /** Write the finished file here and resolve `finalize` to no bytes, instead of reading it into memory. */
+    out?: string;
 }
 
 /**
@@ -70,7 +72,7 @@ export class NativeSink implements VideoFrameSink<AudioBuffer> {
     async start(info: { fps: number }): Promise<void> {
         const { tool, output, codec, bitrate, acceleration } = this.options;
         this.dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'motionscript-export-'));
-        this.out = path.join(this.dir, `video.${this.container}`);
+        this.out = this.options.out ?? path.join(this.dir, `video.${this.container}`);
         try {
             this.renderer.exportBegin({
                 width: output.width,
@@ -101,7 +103,7 @@ export class NativeSink implements VideoFrameSink<AudioBuffer> {
     async finalize(): Promise<Uint8Array> {
         try {
             this.renderer.exportFinish(this.audio ?? undefined);
-            return new Uint8Array(await fs.promises.readFile(this.out));
+            return this.options.out ? new Uint8Array(0) : new Uint8Array(await fs.promises.readFile(this.out));
         } finally {
             this.cleanup();
         }
