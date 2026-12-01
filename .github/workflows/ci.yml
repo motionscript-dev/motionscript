@@ -179,9 +179,12 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      # No pnpm in this job, and setup-node's automatic cache would call it for
+      # the root's `packageManager`.
       - uses: actions/setup-node@v5
         with:
           node-version: 22
+          package-manager-cache: false
 
       - id: addon
         uses: actions/cache/restore@v4
@@ -261,6 +264,11 @@ jobs:
       - uses: ./.github/actions/setup-built
 
       # Everything but the three packages that drive a real Chromium.
+      # apps/engine renders through headless, whose node-web-audio-api links
+      # PipeWire on Linux; without it every test that imports it fails to load.
+      - name: Install PipeWire
+        run: sudo apt-get update && sudo apt-get install -y libpipewire-0.3-0
+
       - name: Unit tests
         env:
           CI: "true"
@@ -298,9 +306,10 @@ jobs:
         run: pnpm --filter @motionscript/react exec playwright install --with-deps chromium
 
       # headless renders in-process on wgpu's software adapter (lavapipe, from Mesa) and encodes with ffmpeg: no browser.
-      - name: Install Mesa's Vulkan driver and ffmpeg
+      # node-web-audio-api, headless's audio, links PipeWire on Linux.
+      - name: Install Mesa's Vulkan driver, ffmpeg and PipeWire
         if: matrix.also == '@motionscript/headless'
-        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers ffmpeg libpipewire-0.3-0
 
       # Headed under Xvfb: the tests draw through WebGPU on SwiftShader, and
       # headless Chromium on Linux reads a WebGPU canvas back empty.
@@ -331,7 +340,7 @@ jobs:
 
       # The lane renders in-process on wgpu's software adapter (lavapipe, from Mesa): no browser.
       - name: Install Mesa's Vulkan driver
-        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
+        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers libpipewire-0.3-0
 
       - name: e2e (wgpu lane), shard ${{ matrix.shard }}/2
         run: pnpm --filter @motionscript/e2e exec tsx scripts/wgpu-lane.ts --shard ${{ matrix.shard }}/2
