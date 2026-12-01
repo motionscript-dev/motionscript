@@ -766,20 +766,8 @@ export class WgpuBackend {
         return this.r.wait_gpu();
     }
 
-    /**
-     * The frame last drawn as RGBA8 rows. `downsample` > 1 asks the surface to
-     * average each block that many pixels square on the GPU first (the native
-     * renderer can; the WASM one cannot, and the size check refuses it).
-     */
-    async readPixels(downsample = 1): Promise<Uint8Array> {
-        if (downsample === 1) return (await this.r.read_pixels()) as Uint8Array;
-        const read = this.r.read_pixels as (this: Renderer, downsample: number) => Promise<Uint8Array>;
-        const pixels = await read.call(this.r, downsample);
-        const { w, h } = this.viewport;
-        if (pixels.length !== (w / downsample) * (h / downsample) * 4) {
-            throw new Error(`readPixels: this surface cannot average ${w}x${h} down by ${downsample}`);
-        }
-        return pixels;
+    async readPixels(): Promise<Uint8Array> {
+        return (await this.r.read_pixels()) as Uint8Array;
     }
 
     stats(): Record<string, number> {

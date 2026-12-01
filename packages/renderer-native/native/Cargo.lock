@@ -664,6 +664,7 @@ dependencies = [
 name = "ms-renderer-native"
 version = "0.0.1"
 dependencies = [
+ "bytemuck",
  "image",
  "ms-renderer",
  "ms-text",

@@ -31,13 +31,13 @@ export class HostRenderContext extends WgpuRenderContext {
     protected warnNotDrawn = true;
 
     /** `size` is the render target in pixels: the output times its supersampling or scale. */
-    constructor(private readonly store: WgpuStorageAdapter, viewport: Size2D, surface: HostSurface, private size: { width: number; height: number }) {
+    constructor(private readonly store: WgpuStorageAdapter, viewport: Size2D, private readonly surfaceValue: HostSurface, private size: { width: number; height: number }) {
         const shaper = shaperFor(store);
         super(viewport.width, viewport.height, (text, s, family, weight, spacing, style) => measureText(shaper, text, s, family, weight, spacing, style));
         this.shaper = shaper;
         this.storage = store;
         this.images = store.images;
-        this.backend.attach(surface.renderer as Renderer, surface.memory as WebAssembly.Memory, size.width, size.height);
+        this.backend.attach(surfaceValue.renderer as Renderer, surfaceValue.memory as WebAssembly.Memory, size.width, size.height);
         this.backend.setOptions(false, false);
         this.backend.collectUnused = true;
         for (const f of store.fonts) this.backend.registerFont(f.bytes, f.family);
@@ -80,9 +80,14 @@ export class HostRenderContext extends WgpuRenderContext {
         }
     }
 
-    /** The frame last drawn, as the renderer's RGBA8 readback (premultiplied alpha), each block of `downsample` pixels square averaged into one on the GPU. */
-    readPixels(downsample = 1): Promise<Uint8Array> {
-        return this.backend.readPixels(downsample);
+    /** The frame last drawn, as the renderer's RGBA8 readback (premultiplied alpha). */
+    readPixels(): Promise<Uint8Array> {
+        return this.backend.readPixels();
+    }
+
+    /** What this context draws on, for a host that drives it beyond a readback (the native renderer's video export). */
+    get hostSurface(): HostSurface {
+        return this.surfaceValue;
     }
 
     /** Settles once every user shader the last frames used has compiled (or failed). */

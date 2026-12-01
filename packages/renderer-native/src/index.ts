@@ -1,6 +1,6 @@
-import { native, type NativeRendererHandle, type NativeText, type Pixels } from "./native.js";
+import { native, type NativeRendererHandle, type NativeText, type Pixels, type VideoEncoderChoice, type VideoExportAudio, type VideoExportOptions } from "./native.js";
 
-export type { Pixels } from "./native.js";
+export type { Pixels, VideoEncoderChoice, VideoExportAudio, VideoExportOptions } from "./native.js";
 
 const INITIAL_DELTA_WORDS = 1 << 16;
 
@@ -140,9 +140,39 @@ export class NativeRenderer {
         });
     }
 
-    /** `downsample` averages each block that many pixels square on the GPU before the readback (see the addon's `read_pixels`). */
-    read_pixels(downsample = 1): Promise<Uint8Array> {
-        return new Promise((resolve) => resolve(this.r.readPixels(downsample)));
+    read_pixels(): Promise<Uint8Array> {
+        return new Promise((resolve) => resolve(this.r.readPixels()));
+    }
+
+    /**
+     * Starts a video export of this renderer's frames: each `exportFrame` draws the current scene, averages it down to
+     * the output size and converts it on the GPU, and queues it for ffmpeg on a thread of its own. The renderer's size
+     * must be a whole multiple of the output's. Returns the encoder chosen; an error starting `[no-encoder]` means this
+     * ffmpeg has none for the codec that runs here.
+     */
+    exportBegin(options: VideoExportOptions): string {
+        return this.r.exportBegin(options);
+    }
+
+    /** Draws the current scene into the export; waits only while every frame slot is still on its way to ffmpeg. */
+    exportFrame(): void {
+        this.r.exportFrame();
+    }
+
+    /** Waits for the encoder and writes the file, muxing `audio` when given. */
+    exportFinish(audio?: VideoExportAudio): void {
+        this.r.exportFinish(audio ?? null);
+    }
+
+    /** Stops an export in progress and removes what it wrote. */
+    exportAbort(): void {
+        this.r.exportAbort();
+    }
+
+    /** The encoder an export of `codec` would use with this ffmpeg on this GPU, probed once per process. */
+    videoEncoder(ffmpeg: string, codec: VideoExportOptions["codec"], preferSoftware = false): VideoEncoderChoice {
+        const choice = this.r.videoEncoder(ffmpeg, codec, preferSoftware);
+        return { ...choice, encoder: choice.encoder ?? null };
     }
 
     stats(): Float64Array {

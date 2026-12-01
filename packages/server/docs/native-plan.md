@@ -225,3 +225,16 @@ hardware one where it works (`hardwareAcceleration`).
 Per frame with libx264 before: 9.8 ms readback (a new 4K texture and 33 MB
 buffer each frame) and 9.8 ms waiting on ffmpeg's single-core downsample and
 encode. After, with VideoToolbox: about 3 ms readback, the rest the encoder.
+
+### The export moved into the addon (2026-11-30)
+
+`renderer-native`'s `export/` (ported from the desktop app's native exporter):
+NV12 conversion with the box downsample on the GPU, a slot ring with a writer
+thread into ffmpeg, encoder choice by GPU vendor with a cached probe. The
+server's sink is now a thin wrapper (`NativeSink`). 10 s 1080p on the M4:
+1.33 s with libx264 `veryfast`, 1.73 s with VideoToolbox; 63/60 dB PSNR from
+the CPU-resize pipeline. One trap found on the way: raw NV12 on ffmpeg's input
+is taken as BT.601 unless its colour is tagged before `-i`, and a software
+encoder's repack to planar 4:2:0 then re-matrixes it (pure red: luma 97 -> 83).
+Not yet ported: the direct NVENC route from GPU memory (Windows, Vulkan) and
+pipe lanes.

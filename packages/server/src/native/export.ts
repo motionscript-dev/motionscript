@@ -10,7 +10,7 @@ import type { HostRenderer } from '@motionscript/renderer';
 import { splitFrames } from '../segments.js';
 import { interleave } from './audio.js';
 import { run, type Ffmpeg } from './ffmpeg.js';
-import { codecFor, FfmpegSink, muxAudio, type HardwareAcceleration, type VideoCodec, type VideoContainer } from './sink.js';
+import { codecFor, muxAudio, NativeSink, type HardwareAcceleration, type VideoCodec, type VideoContainer } from './sink.js';
 
 export interface InProcessVideo {
     host: HostRenderer;
@@ -55,7 +55,7 @@ export async function exportVideoInProcess(video: InProcessVideo, request: Video
     const context = video.host.createRenderContext(storage, render);
     const container = request.container ?? 'mp4';
     const codec = codecFor(container, request.codec);
-    const sink = new FfmpegSink({
+    const sink = new NativeSink({
         tool: video.tool,
         context,
         render,

@@ -27,10 +27,47 @@ export interface NativeRendererHandle {
     shaderRemove(id: number): void;
     shaderFormats(kind: number): string[];
     invalidate(): void;
-    readPixels(downsample?: number): Uint8Array;
+    readPixels(): Uint8Array;
+    exportBegin(options: VideoExportOptions): string;
+    exportFrame(): void;
+    exportFinish(audio?: VideoExportAudio | null): void;
+    exportAbort(): void;
+    videoEncoder(ffmpeg: string, codec: string, preferSoftware?: boolean): VideoEncoderChoice;
     waitGpu(): void;
     stats(): number[];
     free(): void;
+}
+
+/** What a video export encodes (see the addon's `export/mod.rs`): the output size and rate, the codec, container and bitrate, the ffmpeg to run and the finished file. */
+export interface VideoExportOptions {
+    width: number;
+    height: number;
+    fps: number;
+    codec: "avc" | "hevc" | "av1" | "vp9";
+    container: "mp4" | "webm";
+    bitrate: number;
+    /** Seconds between key frames. */
+    keyFrameInterval: number;
+    ffmpeg: string;
+    /** An ffmpeg encoder by name; else the best that opens on this GPU, hardware first unless `preferSoftware`. */
+    encoder?: string;
+    preferSoftware?: boolean;
+    out: string;
+}
+
+/** The mixed soundtrack an export muxes: interleaved little-endian f32 PCM. */
+export interface VideoExportAudio {
+    sampleRate: number;
+    channels: number;
+    pcm: Uint8Array;
+    bitrate: number;
+}
+
+export interface VideoEncoderChoice {
+    /** The encoder an export would use, or null when none opens. */
+    encoder: string | null;
+    hardware: boolean;
+    candidates: { name: string; works: boolean }[];
 }
 
 export interface NativeText {
