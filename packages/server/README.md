@@ -133,18 +133,34 @@ extension.
 - `engine.renderImage({ document?, frame?, scale?, format? })` returns
   `{ bytes, frame, totalFrames }`. `frame` is a frame index, `'first'` or
   `'last'` (the default). `format` is `'png'` (the default) or `'jpeg'`.
-- `engine.renderVideo({ document?, scale?, supersample?, codec?, bitrate?, includeAudio?, concurrency? })`
-  returns the encoded MP4 bytes. The options are the browser exporter's:
+- `engine.renderVideo({ document?, scale?, supersample?, container?, codec?, quality?, bitrate?, includeAudio?, frames?, concurrency?, manifest?, onProgress?, signal? })`
+  returns the encoded bytes. The options are the browser exporter's:
   `supersample` defaults to 2 (frames drawn at twice the output and averaged
-  down), `codec` to `'avc'` (one this ffmpeg has no encoder for is
-  `INVALID_OPTION`), `bitrate` (bits per second) to 0.2 bits per pixel per
-  frame, and `includeAudio: false` writes no audio track (AAC, 192 kbps,
-  otherwise). Video is BT.709 4:2:0 with a key frame every second.
+  down); `container` to `'mp4'` (H.264, AAC 192 kbps) or `'webm'` (VP9, Opus);
+  `codec` to the container's (one it cannot hold, or this ffmpeg has no encoder
+  for, is `INVALID_OPTION`); `quality` (`'high'` or `'standard'`) sizes the
+  bitrate the way every platform does (`exportBitrate` in
+  `@motionscript/runtime`), and an explicit `bitrate` (bits per second) wins,
+  else 0.2 bits per pixel per frame; `includeAudio: false` writes no audio
+  track. Video is BT.709 4:2:0 with a key frame every second. `frames`
+  (`{ start, end }`, end excluded) renders only those frames, timestamped from
+  0 and silent: one segment of a split export, which begins on a key frame and
+  joins the others with a stream copy. `manifest` replaces the engine's for this
+  render. `onProgress` gets values in [0, 1]; aborting `signal` rejects with
+  `ABORTED`.
   `hardwareAcceleration` (default `'no-preference'`) picks the machine's
   hardware encoder where this ffmpeg has one that works here (VideoToolbox on a
   Mac, NVENC on an NVIDIA GPU; probed once per process), else the software one;
   `'prefer-software'` uses libx264, libx265 or libsvtav1 first, for the same
   bytes on every machine. `concurrency` is below.
+- `engine.mixAudio({ document?, manifest?, sampleRate? })` returns the
+  timeline's audio mixed alone as a 16-bit WAV, without drawing a frame (the
+  one mix a split export muxes under its joined segments), or `null` when
+  nothing plays.
+- `engine.setManifest(manifest)` replaces the asset metadata for the renders
+  that start after it, keeping decodes already cached.
+- `engine.registerNode(source, { replace? })` compiles a node given as
+  TypeScript source (`dynamicNodes`) and registers it under the key it declares.
 - `engine.listTracks()`, `engine.projectName()` and `engine.fps()` describe the
   entry's default project.
 - `engine.close()` disposes the engine and releases the GPU device. A closed engine throws `CLOSED`.
@@ -152,7 +168,8 @@ extension.
 Nothing is validated, queued or timed. Every option reaches the renderer as
 given, so run the `parse*` helpers below at the edge. Each render runs in a
 session of its own; stills share one render target and queue for it, videos
-each draw into their own, and neither has a time limit or abort signal.
+each draw into their own. Nothing has a time limit; a video stops on its
+`signal`.
 
 ## Parallel export
 
@@ -180,6 +197,9 @@ process's thread and GPU, so the gain is the encoders running side by side.
 | --- | --- | --- |
 | `projectRoot` | `process.cwd()` | Where the entry and assets are looked up. |
 | `entry` | `<projectRoot>/src/project.ts` | The file to bundle. |
+| `project` | none | The project as a module already loaded (`{ nodes, shaders, default }`), instead of `entry`: for a host that bundles its own, which then never loads esbuild. |
+| `dynamicNodes` | native esbuild and the SDK | `{ compile, modules }`: how a node given as TypeScript source compiles, and the modules its imports resolve to. |
+| `loadBytes` | none | `(src) => Promise<Blob \| null>`, asked first for an asset's bytes; `null` falls through to `serve`, `assetsDir` and the network. For bytes only the host holds. |
 | `assetsDir` | `<projectRoot>/public` | Where a document's relative `src` values are read from. |
 | `serve` | none | Extra files to serve, by URL path. Overrides `assetsDir`. |
 | `manifest` | none | Asset manifest the catalog resolves `src` values against. Fonts need it: an undeclared family is never fetched. |
@@ -198,6 +218,7 @@ them without matching on message text:
 | `PROJECT_NOT_FOUND` | There is no file at the entry path. |
 | `START_FAILED` | The entry failed to bundle or to load, a source node did not compile, or a video has no ffmpeg to run. |
 | `RENDER_FAILED` | A render or its encode threw; the cause is attached. |
+| `ABORTED` | The render's `signal` fired. |
 | `CLOSED` | The engine was used after `close()`. |
 
 `isEngineError(err)` narrows an unknown error. A still that fails to draw is a

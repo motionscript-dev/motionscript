@@ -12,16 +12,21 @@ export interface AssetFiles {
     assetsDir: string;
     /** Files by URL path (percent-encoded), ahead of `assetsDir`. */
     serve?: Record<string, string>;
+    /** Asked first, with the source as the document or manifest gives it; `null` falls through to the rest. */
+    loadBytes?: (src: string) => Promise<Blob | null>;
 }
 
 /**
- * An asset's bytes as the page got them: `serve[pathname]`, then `assetsDir`,
- * for a source relative to the origin root; anything with a scheme of its own
- * (`https:`, `data:`) from the network. A missing file rejects.
+ * An asset's bytes as the page got them: the host's `loadBytes` first, then
+ * `serve[pathname]` and `assetsDir` for a source relative to the origin root;
+ * anything with a scheme of its own (`https:`, `data:`) from the network. A
+ * missing file rejects.
  */
 export function assetLoader(files: AssetFiles): (src: string) => Promise<Blob> {
     const root = path.resolve(files.assetsDir);
     return async (src) => {
+        const held = files.loadBytes ? await files.loadBytes(src) : null;
+        if (held) return held;
         const url = new URL(src, `${ORIGIN}/`);
         if (url.origin !== ORIGIN) {
             const res = await fetch(url);

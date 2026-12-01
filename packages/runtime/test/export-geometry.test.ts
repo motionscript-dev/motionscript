@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { exportGeometry, fittedSupersample, MAX_RENDER_AXIS, motionGraphicsBitrate } from "../src/export-geometry";
+import { exportBitrate, exportGeometry, fittedSupersample, MAX_RENDER_AXIS, motionGraphicsBitrate } from "../src/export-geometry";
 import { stillFrameSpec } from "../src/still-frame";
 
 describe("motionGraphicsBitrate", () => {
@@ -26,6 +26,26 @@ describe("motionGraphicsBitrate", () => {
 
     it("rounds to a whole number of bits", () => {
         expect(Number.isInteger(motionGraphicsBitrate(1366, 768, 29.97))).toBe(true);
+    });
+});
+
+describe("exportBitrate", () => {
+    it("is motionGraphicsBitrate at high and half of it at standard, for H.264", () => {
+        expect(exportBitrate("high", 1920, 1080, 30)).toBe(motionGraphicsBitrate(1920, 1080, 30));
+        expect(exportBitrate("standard", 1920, 1080, 30)).toBe(6_220_800);
+    });
+
+    it("scales with the frame rate, unlike a resolution-only preset", () => {
+        expect(exportBitrate("standard", 1920, 1080, 60)).toBe(2 * exportBitrate("standard", 1920, 1080, 30));
+    });
+
+    it("asks less of a more efficient codec", () => {
+        expect(exportBitrate("high", 1920, 1080, 30, "av1")).toBe(Math.round(motionGraphicsBitrate(1920, 1080, 30) * 0.4));
+    });
+
+    it("keeps the floor and the ceiling", () => {
+        expect(exportBitrate("standard", 64, 64, 10)).toBe(2_000_000);
+        expect(exportBitrate("high", 7680, 4320, 60)).toBe(100_000_000);
     });
 });
 

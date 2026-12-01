@@ -10,8 +10,9 @@ export {
 } from "./frame-loop";
 
 export {
-    exportGeometry, evenUp, fittedSupersample, motionGraphicsBitrate,
-    MAX_RENDER_AXIS, DEFAULT_SUPERSAMPLE, DEFAULT_AUDIO_BITRATE,
+    exportGeometry, evenUp, fittedSupersample, motionGraphicsBitrate, exportBitrate,
+    MAX_RENDER_AXIS, DEFAULT_SUPERSAMPLE, DEFAULT_AUDIO_BITRATE, DEFAULT_KEY_FRAME_INTERVAL,
+    type ExportQuality, type ExportVideoCodec,
 } from "./export-geometry";
 
 export { stillFrameSpec, type FrameRef } from "./still-frame";

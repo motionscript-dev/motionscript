@@ -18,6 +18,23 @@ export function motionGraphicsBitrate(width: number, height: number, fps: number
     return Math.round(Math.min(MAX_VIDEO_BITRATE, Math.max(MIN_VIDEO_BITRATE, raw)));
 }
 
+/** Seconds between key frames: shorter than encoders' usual 2 because an inter frame carries its reference's error (flat synthetic backgrounds shimmer less), and it halves seek granularity. A split export cuts on these. */
+export const DEFAULT_KEY_FRAME_INTERVAL = 1;
+
+/** A host's quality setting: `high` is {@link motionGraphicsBitrate}, `standard` half of it. */
+export type ExportQuality = "standard" | "high";
+export type ExportVideoCodec = "avc" | "hevc" | "vp9" | "av1" | "vp8";
+
+const QUALITY_FACTOR: Record<ExportQuality, number> = { standard: 0.5, high: 1 };
+/** Bits an encoder needs for the same picture, relative to H.264. */
+const CODEC_EFFICIENCY: Record<ExportVideoCodec, number> = { avc: 1, hevc: 0.6, vp9: 0.6, av1: 0.4, vp8: 1.2 };
+
+/** The bitrate a quality level encodes at, the same on every platform so a file is the same size whichever exported it. */
+export function exportBitrate(quality: ExportQuality, width: number, height: number, fps: number, codec: ExportVideoCodec = "avc"): number {
+    const raw = width * height * fps * BITS_PER_PIXEL * QUALITY_FACTOR[quality] * CODEC_EFFICIENCY[codec];
+    return Math.round(Math.min(MAX_VIDEO_BITRATE, Math.max(MIN_VIDEO_BITRATE, raw)));
+}
+
 /** Longest axis the render surface may reach: a 4K export at `supersample: 2` already draws 8K frames, and 8192 is WebGPU's default `maxTextureDimension2D`. */
 export const MAX_RENDER_AXIS = 8192;
 
