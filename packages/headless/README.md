@@ -33,6 +33,9 @@ npm install @motionscript/headless @motionscript/core
 - **A GPU adapter.** A Linux host without a GPU needs Mesa's Vulkan software
   driver (`apt-get install mesa-vulkan-drivers`, lavapipe) and
   `softwareRender: true`.
+- **PipeWire's client library on Linux** (`apt-get install libpipewire-0.3-0`),
+  which the audio mixer (`node-web-audio-api`) loads, even for stills; most
+  desktops have it, slim images do not.
 - **ffmpeg, with ffprobe beside it,** for video, video clips and audio: on
   `PATH`, or `ffmpegPath`. Its encoders decide the codecs: `libx264` (`'avc'`),
   `libx265` (`'hevc'`), `libsvtav1` or `libaom-av1` (`'av1'`), `libvpx-vp9`
@@ -171,7 +174,7 @@ refused.
 
 **Containers need `softwareRender`.** On a host without a GPU there is no
 adapter unless Mesa's lavapipe is installed. Set `softwareRender: true` there
-and install `mesa-vulkan-drivers` and `ffmpeg`. A GPU frame and a software frame do
+and install `mesa-vulkan-drivers`, `ffmpeg` and `libpipewire-0.3-0`. A GPU frame and a software frame do
 not match pixel for pixel, so anything comparing renders should fix the mode
 and record which one made a baseline.
 
