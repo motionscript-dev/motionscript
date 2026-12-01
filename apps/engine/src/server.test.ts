@@ -89,7 +89,7 @@ class FakeResponse {
 
 interface Loaded {
     HttpError: typeof import('./errors.js').HttpError;
-    EngineError: typeof import('@motionscript/headless').EngineError;
+    EngineError: typeof import('@motionscript/server').EngineError;
     /** Send one request through the server's listener and wait for the answer. */
     request(url: string, options?: { method?: string; setup?: (res: FakeResponse) => void }): Promise<FakeResponse>;
     /** The request object of the last `request`, to emit events on. */
@@ -105,7 +105,7 @@ async function loadServer(env: { PORT?: string; HOST?: string } = {}): Promise<L
     }
     await import('./server.js');
     const { HttpError } = await import('./errors.js');
-    const { EngineError } = await import('@motionscript/headless');
+    const { EngineError } = await import('@motionscript/server');
     let last: EventEmitter = new EventEmitter();
     return {
         HttpError,

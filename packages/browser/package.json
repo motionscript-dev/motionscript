@@ -66,6 +66,7 @@
   "dependencies": {
     "@mediabunny/mp3-encoder": "catalog:",
     "@motionscript/renderer": "workspace:^",
+    "@motionscript/runtime": "workspace:^",
     "esbuild-wasm": "catalog:",
     "mediabunny": "catalog:"
   },

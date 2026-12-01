@@ -1,6 +1,6 @@
 import { Registry, type RenderIssue } from "@motionscript/core";
-import { renderTimeline, type VideoFrameSink } from "../frame-loop";
-import { exportGeometry, MediabunnyVideoSink, openExportSurface } from "../exporter";
+import { exportGeometry, renderTimeline, type VideoFrameSink } from "@motionscript/runtime";
+import { MediabunnyVideoSink, openExportSurface } from "../exporter";
 import type { LaneEnvironment, LaneReport, LaneSession, SegmentSpec } from "./lane";
 
 /** How often a lane reports its frames, in ms. */

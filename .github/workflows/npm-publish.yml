@@ -3,7 +3,7 @@
 #   main   stable versions under `latest` (`pnpm promote` fast-forwards alpha)
 #
 # It publishes the commit CI tested, with the build CI made: it downloads that
-# run's `build` artifact and its prebuilt addons (`renderer-node-<platform>`,
+# run's `build` artifact and its prebuilt addons (`renderer-native-<platform>`,
 # one per platform package) and runs `node scripts/release.mjs --ci --prebuilt`,
 # so no Rust and no rebuild here. The script, the same one a maintainer runs by
 # hand: with pending changesets it versions them and commits that, publishes
@@ -72,12 +72,12 @@ jobs:
           registry-url: https://registry.npmjs.org/
 
       # The addons CI's `addons` jobs built, one per platform, each into its
-      # platform package (packages/renderer-node/npm/<id>/).
+      # platform package (packages/renderer-native/npm/<id>/).
       - name: Fetch the prebuilt addons
         if: steps.tip.outputs.current == 'true'
         uses: actions/download-artifact@v4
         with:
-          pattern: renderer-node-*
+          pattern: renderer-native-*
           path: addons
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ github.token }}
@@ -85,12 +85,12 @@ jobs:
       - name: Put each addon in its platform package
         if: steps.tip.outputs.current == 'true'
         run: |
-          for dir in addons/renderer-node-*; do
-            id="${dir#addons/renderer-node-}"
-            mv "$dir/ms-renderer-node.node" "packages/renderer-node/npm/$id/ms-renderer-node.node"
+          for dir in addons/renderer-native-*; do
+            id="${dir#addons/renderer-native-}"
+            mv "$dir/ms-renderer-native.node" "packages/renderer-native/npm/$id/ms-renderer-native.node"
           done
           rm -r addons
-          ls -l packages/renderer-node/npm/*/ms-renderer-node.node
+          ls -l packages/renderer-native/npm/*/ms-renderer-native.node
 
       # Trusted Publishing needs npm 11.5.1 or newer.
       - name: Upgrade npm

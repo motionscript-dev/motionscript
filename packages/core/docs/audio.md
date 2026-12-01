@@ -93,7 +93,7 @@ A transition (`AudioTransition`, `attributes/audio/transition.ts`) is `{ duratio
 - **A source missing from the manifest throws at declaration** (`requestOf` reads `catalog.getMediaDuration` even when the length is unused); `ClipStore` records it as a build error for that owner and keeps declaring the others.
 - **An authored `@bus` row is not rejected** (the validator reserves only `""`) and collides with the lowered root bus.
 - **Effects key by `paramKey`**, the JSON of a ramp's keys, so any edit changes the key and the same ramp built twice does not. An unknown effect type contributes no key and no node.
-- **The live device and the offline mixer build bus chains with one `AudioBusGraph`** (`packages/browser/src/audio/player.ts`, `mixer.ts`), so an export, including a headless one, sounds like the preview.
+- **The live device and the offline mixer build bus chains with one `AudioBusGraph`** (the live device is `packages/browser/src/audio/player.ts`; the offline mixer and `AudioBusGraph` are in `packages/runtime/src/audio/`), so an export, including a server one, sounds like the preview.
 
 ## Where to look
 

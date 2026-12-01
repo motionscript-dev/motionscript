@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { setTheme, type Theme } from "@motionscript/core";
 import { node, project, still, track } from "./document.fixtures";
-import { createStillRenderer, stillFrameSpec, type StillRenderer } from "../src/still";
+import { createStillRenderer, type StillRenderer } from "../src/still";
 import { snapshotPixels } from "./pixels.fixtures";
 
 /**
@@ -127,38 +127,6 @@ describe("encoding", () => {
 });
 
 describe("naming a frame", () => {
-    it("takes the time over the frame, converting with the fps", () => {
-        expect(stillFrameSpec({ time: 0.5, frame: 3 }, 10)).toEqual({ kind: "frame", frame: 5 });
-        expect(stillFrameSpec({ time: 0.5 }, 24)).toEqual({ kind: "frame", frame: 12 });
-    });
-
-    it("rounds a time to the nearest whole frame", () => {
-        expect(stillFrameSpec({ time: 0.26 }, 10)).toEqual({ kind: "frame", frame: 3 });
-        expect(stillFrameSpec({ time: 0.24 }, 10)).toEqual({ kind: "frame", frame: 2 });
-        expect(stillFrameSpec({ time: 0.3 }, 10)).toEqual({ kind: "frame", frame: 3 });
-    });
-
-    it("passes first, last and a frame spec straight through, and defaults to the first frame", () => {
-        expect(stillFrameSpec(undefined, 10)).toEqual({ kind: "first" });
-        expect(stillFrameSpec({}, 10)).toEqual({ kind: "first" });
-        expect(stillFrameSpec({ frame: "first" }, 10)).toEqual({ kind: "first" });
-        expect(stillFrameSpec({ frame: "last" }, 10)).toEqual({ kind: "last" });
-        expect(stillFrameSpec({ frame: 7 }, 10)).toEqual({ kind: "frame", frame: 7 });
-        const spec = { kind: "frame", frame: 4 } as const;
-        expect(stillFrameSpec({ frame: spec }, 10)).toBe(spec);
-        expect(stillFrameSpec({ frame: { kind: "last" } }, 10)).toEqual({ kind: "last" });
-    });
-
-    it("hands a negative or non-numeric frame on as it is, for the draw to clamp", () => {
-        expect(stillFrameSpec({ frame: -3 }, 10)).toEqual({ kind: "frame", frame: -3 });
-        expect(stillFrameSpec({ frame: NaN }, 10)).toEqual({ kind: "frame", frame: NaN });
-    });
-
-    it("maps a negative time to a negative frame and a NaN time to NaN", () => {
-        expect(stillFrameSpec({ time: -0.5 }, 10)).toEqual({ kind: "frame", frame: -5 });
-        expect(stillFrameSpec({ time: NaN }, 10)).toEqual({ kind: "frame", frame: NaN });
-    });
-
     it("clamps a negative frame to the first when drawing", async () => {
         const renderer = await make();
         const doc = project([

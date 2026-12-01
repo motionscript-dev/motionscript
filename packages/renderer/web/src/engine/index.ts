@@ -28,6 +28,8 @@ export interface WgpuRendererOptions {
     loadBytes?: (src: string) => Promise<Blob>;
     /** The bytes the host already holds for a source, or `null`; a video it holds none of is streamed from its URL. */
     localBytes?: LocalBytes;
+    /** How a video clip is opened for frame reads: `@motionscript/browser` passes mediabunny over WebCodecs. */
+    videos: VideoOpener;
 }
 
 /** What a platform draws a session's frames with, and the storage and measurement they read from. */
@@ -58,15 +60,15 @@ export function isWgpuSupported(): Promise<boolean> {
  * Loads the renderer's WASM. Rejects where WebGPU is unavailable only once a
  * surface mounts; check {@link isWgpuSupported} first.
  */
-export async function createWgpuRenderer(options: WgpuRendererOptions = {}): Promise<WgpuRenderer> {
+export async function createWgpuRenderer(options: WgpuRendererOptions): Promise<WgpuRenderer> {
     await loadRendererWasm(options.wasmUrl);
     // Started, not awaited: the device comes up while the host loads fonts and
     // builds its document, and the first mount waits for what is left.
     prewarmDevice().catch(() => {});
-    const { loadBytes, localBytes } = options;
+    const { loadBytes, localBytes, videos } = options;
     return {
         createStorageAdapter({ catalog, viewport, fps }: PlatformDeps): WgpuStorageAdapter {
-            return new WgpuStorageAdapter(catalog, viewport, fps, { loadBytes, localBytes });
+            return new WgpuStorageAdapter(catalog, viewport, fps, { loadBytes, localBytes, videos });
         },
         createRenderContext(storage: WgpuStorageAdapter): WgpuSurfaceContext {
             return new WgpuSurfaceContext(storage, storage.size);
@@ -91,9 +93,9 @@ export function createNativeExportContext(storage: WgpuStorageAdapter, options: 
 export { NATIVE_RECORD, STREAM_VERSION as NATIVE_STREAM_VERSION } from "../native/recorder";
 
 export interface HostRendererOptions {
-    /** A renderer `width`×`height` px with the WASM `Renderer`'s surface, and its delta memory (`@motionscript/renderer-node`'s `NodeRenderer`). */
+    /** A renderer `width`×`height` px with the WASM `Renderer`'s surface, and its delta memory (`@motionscript/renderer-native`'s `NativeRenderer`). */
     createSurface(width: number, height: number): HostSurface;
-    /** Text shaping for core's measurement (`@motionscript/renderer-node`'s `MsText`). */
+    /** Text shaping for core's measurement (`@motionscript/renderer-native`'s `MsText`). */
     createShaper(): Shaper;
     /** Image decoders returning premultiplied pixels. */
     images: ImageDecoder;

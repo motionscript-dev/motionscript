@@ -11,13 +11,14 @@ Thank you for your interest in contributing to MotionScript! This guide covers h
 ```
 motionscript/
 ├── apps/
-│   ├── engine/        # example Node render server over @motionscript/headless
+│   ├── engine/        # example Node render server over @motionscript/server
 │   ├── react/         # example React host over @motionscript/react
 │   └── shaders/       # demo custom nodes built on WGSL shaders
 ├── packages/
 │   ├── core/          # @motionscript/core — the animation engine
 │   ├── browser/       # @motionscript/browser — browser platform, exporter, audio
-│   ├── headless/      # @motionscript/headless — rendering from Node
+│   ├── runtime/       # @motionscript/runtime — what every platform runs the same way
+│   ├── server/        # @motionscript/server — rendering from Node, Bun and Deno
 │   ├── react/         # @motionscript/react — React bindings
 │   ├── sdk/           # @motionscript/sdk — the flagship package
 │   ├── site/          # This documentation site

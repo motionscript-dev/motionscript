@@ -1,0 +1,19 @@
+{
+    "$schema": "https://turborepo.dev/schema.json",
+    "extends": [
+        "//"
+    ],
+    "tasks": {
+        "build": {
+            "inputs": [
+                "$TURBO_DEFAULT$",
+                "$TURBO_ROOT$/packages/renderer/Cargo.toml",
+                "$TURBO_ROOT$/packages/renderer/crates/**"
+            ],
+            "outputs": [
+                "dist/**",
+                "npm/*/ms-renderer-native.node"
+            ]
+        }
+    }
+}

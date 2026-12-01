@@ -1,5 +1,5 @@
 import type { ExportLane, LaneEnvironment, LaneReport, LaneSession, SegmentSpec } from "./lane";
-import type { ExportChunk } from "./plan";
+import type { ExportChunk } from "@motionscript/runtime";
 import { openSegmentSession } from "./session";
 
 /** A lane that renders in this realm, with its renderer, registry and warm caches. */

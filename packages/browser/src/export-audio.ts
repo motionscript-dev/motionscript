@@ -5,7 +5,7 @@ import { deliver } from "./deliver";
 import type { RendererWasmOption } from "./renderer";
 import type { AudioEncoderOptions, ExportProgressCallback } from "./exporter";
 import { audioTrackSource, ensureAudioEncoder, formatSpec, type AudioFormat } from "./formats";
-import { mixTimelineAudio } from "./mix-timeline-audio";
+import { mixTimelineAudioInPage } from "./mix-timeline-audio";
 
 export type ExportAudioParams = RendererWasmOption & {
     /** A project, or a lone still or composition as the one track of one. */
@@ -45,7 +45,7 @@ export async function exportAudio(params: ExportAudioParams): Promise<Uint8Array
     // Before the mix, so a browser that cannot encode the format fails fast.
     await ensureAudioEncoder(format);
 
-    const mixed = await mixTimelineAudio({
+    const mixed = await mixTimelineAudioInPage({
         document: params.document,
         registry: params.registry,
         viewport: params.viewport,

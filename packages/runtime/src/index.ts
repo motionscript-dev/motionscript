@@ -1,0 +1,35 @@
+// @motionscript/runtime: what every platform runs the same way. The frame loop that draws a still and every export
+// frame, the export geometry and default bitrates, the audio mixer graph, the split-export scheduler and the dynamic
+// node transform. Nothing here touches a DOM, a GPU or a file: each platform (`@motionscript/browser`,
+// `@motionscript/server`) passes in its render context, sink, audio context and byte source.
+
+export {
+    drawFrameAt, renderTimeline, collectAudio, NothingToDrawError, NoopAudioSink,
+    type DrawFrameParams, type DrawnFrame, type RenderTimelineParams, type FrameRenderContext,
+    type VideoFrameSink, type AudioMixer, type ScheduledAudioRequest, type ScreenshotFormat, type FrameSpec,
+} from "./frame-loop";
+
+export {
+    exportGeometry, evenUp, fittedSupersample, motionGraphicsBitrate,
+    MAX_RENDER_AXIS, DEFAULT_SUPERSAMPLE, DEFAULT_AUDIO_BITRATE,
+} from "./export-geometry";
+
+export { stillFrameSpec, type FrameRef } from "./still-frame";
+
+// Mixes a timeline's audio without rendering a frame: the other half of a split export (AAC cannot be concatenated across pieces).
+export { mixTimelineAudio, type MixTimelineAudioParams, type MeasuringRenderer } from "./mix-timeline-audio";
+export { mixAudio, encodeWav, DEFAULT_SAMPLE_RATE, type MixAudioOptions, type AudioPlatform } from "./audio/mixer";
+// The graph pieces the mixer and a platform's live audio device share, so the two build the same chains.
+export { AudioBusGraph } from "./audio/bus-graph";
+export { applyLoop, wrapIntoRegion } from "./audio/loop-region";
+export {
+    applySpeedToPlaybackRate, applyTransitions, buildAudioEffectGraph, buildLevel, playbackOf, sourceOffsetOf,
+} from "./audio/effect-graph";
+
+// One export across several lanes: chunks admitted while they add throughput, retried once elsewhere on failure.
+export { planChunks, type ExportChunk } from "./parallel/plan";
+export { LaneGovernor, type GovernorOptions, type FrameSample } from "./parallel/governor";
+export { runLanes } from "./parallel/run-lanes";
+export type { ExportLane, LaneReport, LaneSession, SegmentSpec } from "./parallel/lane";
+
+export { DYNAMIC_NODE_TRANSFORM, dynamicNodeConfig } from "./dynamic-nodes";

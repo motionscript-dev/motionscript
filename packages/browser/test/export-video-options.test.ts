@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { project, track } from "./document.fixtures";
-import { exportVideo, motionGraphicsBitrate } from "../src/exporter";
+import { exportVideo } from "../src/exporter";
 import { requireAac, requireAvc } from "./encoders.fixtures";
 import { FPS, VIEWPORT, centres, fullBleed, inspect, render, solidProject, toneSource, withSound } from "./export-video.fixtures";
 
@@ -300,33 +300,6 @@ describe("exportVideo — the audio track", () => {
         const out = await inspect(await render({ document: solidProject("#ff0000"), includeAudio: true }));
 
         expect(out.audio).toBeNull();
-    });
-});
-
-describe("motionGraphicsBitrate", () => {
-    it("is 0.2 bits per pixel per frame", () => {
-        expect(motionGraphicsBitrate(1920, 1080, 60)).toBe(24_883_200);
-        expect(motionGraphicsBitrate(1920, 1080, 30)).toBe(12_441_600);
-        expect(motionGraphicsBitrate(1280, 720, 24)).toBe(4_423_680);
-    });
-
-    it("doubles with the frame rate, which a resolution-only quality level would not", () => {
-        expect(motionGraphicsBitrate(1920, 1080, 60)).toBe(2 * motionGraphicsBitrate(1920, 1080, 30));
-    });
-
-    it("floors at 2 Mbps so a tiny viewport still gets enough bits", () => {
-        expect(motionGraphicsBitrate(64, 64, 10)).toBe(2_000_000);
-        expect(motionGraphicsBitrate(1, 1, 1)).toBe(2_000_000);
-    });
-
-    it("is capped at 100 Mbps, which 4K at 60 fps is already near", () => {
-        expect(motionGraphicsBitrate(3840, 2160, 60)).toBe(99_532_800);
-        expect(motionGraphicsBitrate(3840, 2160, 120)).toBe(100_000_000);
-        expect(motionGraphicsBitrate(7680, 4320, 60)).toBe(100_000_000);
-    });
-
-    it("rounds to a whole number of bits", () => {
-        expect(Number.isInteger(motionGraphicsBitrate(1366, 768, 29.97))).toBe(true);
     });
 });
 

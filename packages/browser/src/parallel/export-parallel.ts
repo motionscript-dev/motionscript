@@ -1,11 +1,10 @@
 import { DEFAULT_OUTPUT, placeTracks, Registry, renderIssueKey, resolveProjectDocument, totalFramesOf, type AssetManifest } from "@motionscript/core";
 import { createSegmentJoiner, type ConcatOptions } from "../concat";
-import { exportGeometry, plainVideoEncoding, resolveVideoEncoding, type ExportParams } from "../exporter";
+import { plainVideoEncoding, resolveVideoEncoding, type ExportParams } from "../exporter";
 import { formatSpec } from "../formats";
-import { mixTimelineAudio } from "../mix-timeline-audio";
+import { mixTimelineAudioInPage } from "../mix-timeline-audio";
+import { exportGeometry, planChunks, runLanes } from "@motionscript/runtime";
 import type { ExportLane, SegmentSpec } from "./lane";
-import { planChunks } from "./plan";
-import { runLanes } from "./run-lanes";
 
 export interface ParallelExportParams extends Omit<ExportParams, "frames" | "returnBytes" | "filename"> {
     /** Where the frames are drawn, most preferred first. A run starts on the first alone and admits the next only while that raises throughput (see `LaneGovernor`), so the first should be the warmest, usually `localLane()`. */
@@ -51,7 +50,7 @@ export async function exportVideoParallel(params: ParallelExportParams): Promise
 
     // Started now so it is ready by the first join; failures surface there.
     const mixed = includeAudio
-        ? mixTimelineAudio({
+        ? mixTimelineAudioInPage({
             document: project, registry, manifest, sampleRate: audio.sampleRate,
             rendererWasmUrl: params.rendererWasmUrl,
         })

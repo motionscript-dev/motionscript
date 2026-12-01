@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { ManifestAssetCatalog, RenderBackendError, Registry, resolveProjectDocument, type RenderIssue } from "@motionscript/core";
-import { drawFrameAt, renderTimeline } from "../src/frame-loop";
+import { drawFrameAt, renderTimeline } from "@motionscript/runtime";
 import type { BrowserRenderContext, BrowserRenderer } from "../src/engine";
 import { loadRenderer } from "../src/renderer";
 import { comp, node } from "./document.fixtures";

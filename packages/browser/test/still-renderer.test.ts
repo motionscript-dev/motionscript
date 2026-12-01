@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterEach } from "vitest";
 import { comp, node, project, still, track } from "./document.fixtures";
 import { Registry, setTheme, type VisualDocument, type Theme } from "@motionscript/core";
 import { component2d } from "@motionscript/core/sdk";
-import { NothingToDrawError } from "../src/frame-loop";
+import { NothingToDrawError } from "@motionscript/runtime";
 import { createStillRenderer, type StillRenderer } from "../src/still";
 import { createBrowserEngine } from "../src/engine";
 import { snapshotPixels } from "./pixels.fixtures";

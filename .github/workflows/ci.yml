@@ -6,8 +6,8 @@
 #                   a fast-forward to main, or a release commit, is skipped
 #   build           build:lib once, uploaded as the `build` artifact; the
 #                   renderer's WASM comes from a cache keyed on every Rust input
-#   lint-typecheck, test-node, test-browser (2), e2e (2)
-#                   in parallel on that artifact, with no Rust
+#   lint-typecheck, test-node, test-browser (2), runtimes, e2e (2)
+#                   in parallel on that artifact, with no Rust (runtimes: server on Node, Bun, Deno)
 #   rust            the crates' tests, notices, the text and 3D WASM and the
 #                   committed .d.ts, skipped when these Rust inputs passed before
 #
@@ -72,14 +72,14 @@ jobs:
           path: packages/renderer/web/pkg
           key: wasm-${{ hashFiles('packages/renderer/crates/**', 'packages/renderer/Cargo.toml', 'packages/renderer/Cargo.lock', 'packages/renderer/rust-toolchain.toml', 'packages/renderer/web/src/user-shaders.ts', 'packages/renderer/scripts/build-wasm.sh', 'packages/renderer/scripts/wasm-env.sh') }}
 
-      # The Node addon this runner's tests load (packages/renderer-node), keyed on
+      # The native addon this runner's tests load (packages/renderer-native), keyed on
       # its Rust inputs. Built on ubuntu-latest, so never the one published: the
       # `addons` jobs build those, on an older glibc.
       - id: addon
         uses: actions/cache/restore@v4
         with:
-          path: packages/renderer-node/npm/linux-x64-gnu/ms-renderer-node.node
-          key: addon-test-${{ runner.os }}-${{ hashFiles('packages/renderer/crates/**', 'packages/renderer/web/src/user-shaders.ts', 'packages/renderer-node/native/**', 'packages/renderer-node/scripts/build-addon.mjs') }}
+          path: packages/renderer-native/npm/linux-x64-gnu/ms-renderer-native.node
+          key: addon-test-${{ runner.os }}-${{ hashFiles('packages/renderer/crates/**', 'packages/renderer/web/src/user-shaders.ts', 'packages/renderer-native/native/**', 'packages/renderer-native/scripts/build-addon.mjs') }}
 
       # rustup reads packages/renderer/rust-toolchain.toml: the pinned
       # toolchain and the wasm32 target.
@@ -132,11 +132,11 @@ jobs:
         if: steps.addon.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
-          path: packages/renderer-node/npm/linux-x64-gnu/ms-renderer-node.node
+          path: packages/renderer-native/npm/linux-x64-gnu/ms-renderer-native.node
           key: ${{ steps.addon.outputs.cache-primary-key }}
 
       # Every build output is a dist/ folder, plus the renderer's web/pkg and the
-      # test addon (renderer-node's npm/linux-x64-gnu). Tracked
+      # test addon (renderer-native's npm/linux-x64-gnu). Tracked
       # files stay out: web/pkg holds a committed .d.ts that a Linux build rewrites
       # with other crate hashes, and unpacking it would dirty the release's tree.
       - name: Pack the build
@@ -144,7 +144,7 @@ jobs:
           echo "$GITHUB_SHA" > build-sha.txt
           find packages apps/shaders -name node_modules -prune -o -type d -name dist -print > build-files.txt
           echo packages/renderer/web/pkg >> build-files.txt
-          echo packages/renderer-node/npm/linux-x64-gnu/ms-renderer-node.node >> build-files.txt
+          echo packages/renderer-native/npm/linux-x64-gnu/ms-renderer-native.node >> build-files.txt
           echo build-sha.txt >> build-files.txt
           xargs git ls-files -- < build-files.txt > build-tracked.txt
           tar -I zstd -cf build.tar.zst -X build-tracked.txt -T build-files.txt
@@ -157,7 +157,7 @@ jobs:
           retention-days: 7
           compression-level: 0
 
-  # The addon for every platform @motionscript/renderer-node ships, each in its
+  # The addon for every platform @motionscript/renderer-native ships, each in its
   # platform package's folder, uploaded for the release workflow to publish.
   # Linux builds on 22.04 (glibc 2.35), so Debian 12 and Ubuntu 22.04 load it;
   # darwin-x64 cross-compiles on Apple silicon. Cached by target and inputs.
@@ -189,35 +189,35 @@ jobs:
       - id: addon
         uses: actions/cache/restore@v4
         with:
-          path: packages/renderer-node/npm/${{ matrix.id }}/ms-renderer-node.node
-          key: addon-${{ matrix.target }}-${{ hashFiles('packages/renderer/crates/**', 'packages/renderer/web/src/user-shaders.ts', 'packages/renderer-node/native/**', 'packages/renderer-node/scripts/build-addon.mjs') }}
+          path: packages/renderer-native/npm/${{ matrix.id }}/ms-renderer-native.node
+          key: addon-${{ matrix.target }}-${{ hashFiles('packages/renderer/crates/**', 'packages/renderer/web/src/user-shaders.ts', 'packages/renderer-native/native/**', 'packages/renderer-native/scripts/build-addon.mjs') }}
 
       - name: Install the pinned Rust toolchain and the target
         if: steps.addon.outputs.cache-hit != 'true'
-        working-directory: packages/renderer-node/native
+        working-directory: packages/renderer-native/native
         run: rustup toolchain install && rustup target add ${{ matrix.target }} && rustc --version
 
       - name: Cache cargo
         if: steps.addon.outputs.cache-hit != 'true'
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: packages/renderer-node/native
+          workspaces: packages/renderer-native/native
           key: ${{ matrix.target }}
 
       - name: Build the addon
         if: steps.addon.outputs.cache-hit != 'true'
-        run: node packages/renderer-node/scripts/build-addon.mjs --target ${{ matrix.target }}
+        run: node packages/renderer-native/scripts/build-addon.mjs --target ${{ matrix.target }}
 
       - if: steps.addon.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
-          path: packages/renderer-node/npm/${{ matrix.id }}/ms-renderer-node.node
+          path: packages/renderer-native/npm/${{ matrix.id }}/ms-renderer-native.node
           key: ${{ steps.addon.outputs.cache-primary-key }}
 
       - uses: actions/upload-artifact@v4
         with:
-          name: renderer-node-${{ matrix.id }}
-          path: packages/renderer-node/npm/${{ matrix.id }}/ms-renderer-node.node
+          name: renderer-native-${{ matrix.id }}
+          path: packages/renderer-native/npm/${{ matrix.id }}/ms-renderer-native.node
           if-no-files-found: error
           retention-days: 7
 
@@ -263,16 +263,16 @@ jobs:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/setup-built
 
-      # Everything but the three packages that drive a real Chromium.
-      # apps/engine renders through headless, whose node-web-audio-api links
-      # PipeWire on Linux; without it every test that imports it fails to load.
+      # Everything but browser and react, which drive a real Chromium, and server, which needs a GPU adapter and ffmpeg:
+      # test-browser runs those. apps/engine renders through server, whose node-web-audio-api links PipeWire on Linux;
+      # without it every test that imports it fails to load.
       - name: Install PipeWire
         run: sudo apt-get update && sudo apt-get install -y libpipewire-0.3-0
 
       - name: Unit tests
         env:
           CI: "true"
-        run: pnpm -r --filter '!@motionscript/browser' --filter '!@motionscript/react' --filter '!@motionscript/headless' test
+        run: pnpm -r --filter '!@motionscript/browser' --filter '!@motionscript/react' --filter '!@motionscript/server' test
 
   test-browser:
     needs: [gate, build]
@@ -286,7 +286,7 @@ jobs:
           - shard: 1
             also: "@motionscript/react"
           - shard: 2
-            also: "@motionscript/headless"
+            also: "@motionscript/server"
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/setup-built
@@ -305,10 +305,10 @@ jobs:
         if: matrix.also == '@motionscript/react'
         run: pnpm --filter @motionscript/react exec playwright install --with-deps chromium
 
-      # headless renders in-process on wgpu's software adapter (lavapipe, from Mesa) and encodes with ffmpeg: no browser.
-      # node-web-audio-api, headless's audio, links PipeWire on Linux.
+      # server renders in-process on wgpu's software adapter (lavapipe, from Mesa) and encodes with ffmpeg: no browser.
+      # node-web-audio-api, server's audio, links PipeWire on Linux.
       - name: Install Mesa's Vulkan driver, ffmpeg and PipeWire
-        if: matrix.also == '@motionscript/headless'
+        if: matrix.also == '@motionscript/server'
         run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers ffmpeg libpipewire-0.3-0
 
       # Headed under Xvfb: the tests draw through WebGPU on SwiftShader, and
@@ -324,6 +324,40 @@ jobs:
           HEADED: "1"
           CI: "true"
         run: xvfb-run -a pnpm --filter ${{ matrix.also }} test
+
+  # @motionscript/server on each JS runtime it supports: one still and one short video with audio through
+  # createServerEngine on Node, Bun and Deno, compared with Node's (packages/server/scripts/compare.mjs).
+  runtimes:
+    needs: [gate, build]
+    if: needs.gate.outputs.tested != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup-built
+      - uses: oven-sh/setup-bun@v2
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Install Mesa's Vulkan driver, ffmpeg and PipeWire
+        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers ffmpeg libpipewire-0.3-0
+
+      - name: Node
+        working-directory: packages/server
+        run: node scripts/smoke.mjs out/node
+
+      - name: Bun
+        working-directory: packages/server
+        run: bun scripts/smoke.mjs out/bun
+
+      - name: Deno
+        working-directory: packages/server
+        run: deno run --allow-ffi --allow-run --allow-read --allow-write --allow-env --allow-sys scripts/smoke.mjs out/deno
+
+      - name: Bun and Deno match Node
+        working-directory: packages/server
+        run: node scripts/compare.mjs out/node out/bun out/deno
 
   e2e:
     needs: [gate, build]
@@ -375,7 +409,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .rust-passed
-          key: rust-passed-${{ hashFiles('packages/renderer/crates/**', 'packages/renderer/Cargo.toml', 'packages/renderer/Cargo.lock', 'packages/renderer/rust-toolchain.toml', 'packages/renderer/about.toml', 'packages/renderer/THIRD_PARTY_NOTICES.txt', 'packages/renderer/scripts/**', 'packages/renderer/web/src/user-shaders.ts', 'packages/renderer/web/pkg*/*.d.ts', 'packages/renderer-node/native/**', 'packages/renderer-node/scripts/**', 'packages/renderer-node/THIRD_PARTY_NOTICES.txt', 'packages/renderer-node/npm/*/THIRD_PARTY_NOTICES.txt') }}
+          key: rust-passed-${{ hashFiles('packages/renderer/crates/**', 'packages/renderer/Cargo.toml', 'packages/renderer/Cargo.lock', 'packages/renderer/rust-toolchain.toml', 'packages/renderer/about.toml', 'packages/renderer/THIRD_PARTY_NOTICES.txt', 'packages/renderer/scripts/**', 'packages/renderer/web/src/user-shaders.ts', 'packages/renderer/web/pkg*/*.d.ts', 'packages/renderer-native/native/**', 'packages/renderer-native/scripts/**', 'packages/renderer-native/THIRD_PARTY_NOTICES.txt', 'packages/renderer-native/npm/*/THIRD_PARTY_NOTICES.txt') }}
           lookup-only: ${{ !inputs.full }}
 
       - name: Already passed
@@ -434,7 +468,7 @@ jobs:
 
       - name: The addon's THIRD_PARTY_NOTICES.txt files are current
         if: steps.passed.outputs.cache-hit != 'true' || inputs.full
-        run: pnpm --filter @motionscript/renderer-node notices:check
+        run: pnpm --filter @motionscript/renderer-native notices:check
 
       - name: Build the renderer, text and 3D WASM
         if: steps.passed.outputs.cache-hit != 'true' || inputs.full

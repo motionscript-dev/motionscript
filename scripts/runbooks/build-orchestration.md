@@ -69,7 +69,7 @@ CI builds never publish or test a cached `dist/`.
   is also a `workspace:*` devDependency of the package that
   peers on it; a new package keeps that pairing rather than relying on a peer
   alone to order its build.
-- **`typecheck` is `tsc -p tsconfig.json --noEmit`.** `headless` runs a second
+- **`typecheck` is `tsc -p tsconfig.json --noEmit`.** `server` once ran a second
   program for browser code, `tsc -p tsconfig.page.json` (DOM lib, no Node types,
   `include` `src/page/**/*` and `src/page-bridge.ts`), and excludes `src/page/**`
   from its Node build.
@@ -84,7 +84,7 @@ CI builds never publish or test a cached `dist/`.
 the `@/*` paths to relative imports (`--resolve-full-paths` in `core` and the kits
 also writes `.js` extensions). Variations: `core`, `sdk`, `browser` and `react` start
 with `eslint .`, so a lint error stops their build;
-`react` adds `vite build` after declaration-only `tsc`; `headless` is `tsc -p` alone
+`react` adds `vite build` after declaration-only `tsc`; `server` is `tsc -p` alone
 (NodeNext, explicit `.js` extensions, no `@/` alias); `renderer` is
 `scripts/build-wasm.sh` (cargo and wasm-bindgen), `vite build` of its engine entry
 and the CDN build.

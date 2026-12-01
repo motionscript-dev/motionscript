@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { createServerEngine } from '@motionscript/headless';
+import { createServerEngine } from '@motionscript/server';
 
 // Scratch: render dumped drawing-template layouts to PNG. `tsx zz-tmpl/render.ts <out-dir> <tmpl.json...>`
 const here = import.meta.dirname;
@@ -34,7 +34,7 @@ const engine = createServerEngine({
     serve,
     manifest: { image: {}, video: {}, audio: {}, font } as never,
     softwareRender: process.env.GPU !== '1',
-    onPageMessage({ type, text }) {
+    onMessage({ type, text }) {
         if (type === 'error' || /warn/i.test(type)) console.log(`[page ${type}] ${text}`);
     },
 });

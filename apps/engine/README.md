@@ -1,7 +1,7 @@
 # `apps/engine` — rendering a video from a server
 
 A small HTTP server that renders Motion Script scenes from Node through
-`@motionscript/headless` and hands the bytes back. The engine bundles
+`@motionscript/server` and hands the bytes back. The engine bundles
 `src/project.ts` with esbuild and renders in-process on the GPU; video needs
 ffmpeg (with ffprobe) on `PATH`.
 
@@ -45,4 +45,4 @@ than rendering against a fallback.
 ## Known gaps
 
 - `signal` and `onProgress` on the app's render requests are accepted but not
-  forwarded; `@motionscript/headless` takes neither.
+  forwarded; `@motionscript/server` takes neither.

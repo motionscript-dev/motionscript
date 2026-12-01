@@ -54,9 +54,6 @@
     "effects:gen": "node scripts/gen-effect-params.mjs",
     "test:effects": "node --test scripts/effect-params.test.mjs"
   },
-  "dependencies": {
-    "mediabunny": "catalog:"
-  },
   "peerDependencies": {
     "@motionscript/core": "workspace:^"
   },

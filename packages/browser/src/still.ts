@@ -1,10 +1,8 @@
 import {
-    AssetCatalog, DEFAULT_OUTPUT, ManifestAssetCatalog,
-    frameSpecAtTime,
+    AssetCatalog, DEFAULT_OUTPUT, EMPTY_MANIFEST, ManifestAssetCatalog,
     Registry,
     resolveProjectDocument,
     type AssetManifest,
-    type FrameSpec,
     type RenderIssue,
     type ProjectDocument,
     type VisualDocument,
@@ -12,21 +10,14 @@ import {
     type StorageAdapter,
     type Theme,
 } from "@motionscript/core";
-import {
-    drawFrameAt,
-    type DrawnFrame,
-    type ScreenshotFormat,
-} from "./frame-loop";
+import { drawFrameAt, stillFrameSpec, type DrawnFrame, type FrameRef, type ScreenshotFormat } from "@motionscript/runtime";
 import type { BrowserRenderContext, BrowserRenderer } from "./engine";
 import { loadRenderer, type RendererWasmOption } from "./renderer";
-
-const EMPTY_MANIFEST: AssetManifest = { image: {}, video: {}, audio: {}, font: {} };
 
 /** Anything a still can be rendered from: a project, or a lone still or composition as the one track of one. */
 export type StillSource = ProjectDocument | VisualDocument;
 
-/** Which frame to draw: a global frame index, the timeline's `"first"`/`"last"`, or a `FrameSpec`. */
-export type FrameRef = FrameSpec | number | "first" | "last";
+export type { FrameRef };
 
 export interface StillRendererOptions extends RendererWasmOption {
     /** Omit and the renderer makes its own hidden canvas and removes it on {@link StillRenderer.dispose}; a live preview passes the one it shows. */
@@ -59,15 +50,6 @@ export interface EncodeStillOptions {
     format?: ScreenshotFormat;
     /** JPEG or WebP quality in [0,1]; ignored for png. Defaults to 0.92. */
     quality?: number;
-}
-
-export function stillFrameSpec(options: RenderStillOptions | undefined, fps: number): FrameSpec {
-    if (options?.time !== undefined) return frameSpecAtTime(options.time, fps);
-    const frame = options?.frame;
-    if (frame === undefined || frame === "first") return { kind: "first" };
-    if (frame === "last") return { kind: "last" };
-    if (typeof frame === "number") return { kind: "frame", frame };
-    return frame;
 }
 
 function mimeOf(format: ScreenshotFormat): string {

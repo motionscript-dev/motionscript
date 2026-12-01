@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { AudioEffects, ramp, type AudioRequest } from "@motionscript/core";
-import { mixAudio } from "../src/audio/mixer";
+import { mixAudio } from "@motionscript/runtime";
+import { webAudioPlatform } from "../src/audio/mixer";
 import { SAMPLE_RATE, peakBetween, playLive, request, scheduled, sineBuffer, stepBuffer, urlOf } from "./audio.fixtures";
 
 /**
@@ -37,7 +38,7 @@ async function bothSound(req: AudioRequest, seconds = SECONDS): Promise<{ live: 
         sink.schedule([req]);
         sink.syncTo(req.startAt);
     }, [req.src]);
-    const mixed = (await mixAudio([scheduled(req)], seconds, { sampleRate: SAMPLE_RATE }))!;
+    const mixed = (await mixAudio([scheduled(req)], seconds, { ...webAudioPlatform, sampleRate: SAMPLE_RATE }))!;
     return { live, mixed };
 }
 

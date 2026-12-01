@@ -40,7 +40,7 @@ export function App() {
   first (default `[]`, built once); `onError` replaces the default
   `console.error` when the factory rejects. The latest `create` is always the
   one called, so an inline arrow rebuilds nothing. It imports no platform: the
-  factory is `createBrowserEngine`, a headless engine or a test double.
+  factory is `createBrowserEngine`, a server engine or a test double.
 - **`useMotionPlayer`**: opens a session on an engine and gives you the
   transport for it — `play`/`pause`/`seek`/`speed`/`mute`/`loop`, the duration,
   build errors, and the editor surface (`getTreeState`, `pickNode`,
@@ -81,7 +81,7 @@ export function App() {
 
 There is no provider. Say how to build an engine with `useEngine` and pass what
 it returns in — which is also why nothing in this package imports a platform, so
-it works with `@motionscript/browser`'s engine, a headless one, or a test double.
+it works with `@motionscript/browser`'s engine, a server one, or a test double.
 
 **Create it once and share it.** It holds the renderer and the exporter, so a
 second engine is a second wasm module and a second renderer. `engine` is

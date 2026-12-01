@@ -18,7 +18,7 @@ function packageDirs(dir, depth = 0) {
     if (!entry.isDirectory() || entry.name === "node_modules" || entry.name.startsWith(".")) return []
     const path = join(dir, entry.name)
     if (!existsSync(join(path, "package.json"))) return packageDirs(path, depth + 1)
-    // A package's npm/ holds packages published with it (renderer-node's per-platform addons).
+    // A package's npm/ holds packages published with it (renderer-native's per-platform addons).
     return existsSync(join(path, "npm")) ? [path, ...packageDirs(join(path, "npm"), depth + 1)] : [path]
   })
 }

@@ -47,8 +47,8 @@ describe("a consumer bundled with rolldown", () => {
         },
     );
 
-    it("importing only the audio mixdown carries no renderer", async () => {
-        const code = await bundle(`export { mixAudio } from "@motionscript/browser";`);
+    it("importing only the page's audio for the mixdown carries no renderer", async () => {
+        const code = await bundle(`export { webAudioPlatform } from "@motionscript/browser";`);
 
         expect(code).not.toMatch(/@motionscript\/renderer/);
     });

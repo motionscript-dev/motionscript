@@ -11,7 +11,7 @@
 
 /**
  * Grouped by what each would be used for, so the list is auditable; leaving one out is the bug. Scoped to a
- * browser-realm page (a tab, or headless's Playwright page), not Node globals.
+ * browser-realm page (a tab, or a Playwright page in a test), not Node globals.
  */
 export const DENIED_GLOBALS: readonly string[] = [
     // Reaching the global object, and from it everything else.

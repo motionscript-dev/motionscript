@@ -70,8 +70,9 @@ describe("package.json", () => {
         expect(pkg.sideEffects).toBe(false);
         expect(pkg.peerDependencies).toEqual({ "@motionscript/core": "workspace:^" });
         expect(pkg.peerDependenciesMeta).toBeUndefined();
-        expect(Object.keys(pkg.dependencies).sort()).toEqual(["@mediabunny/mp3-encoder", "@motionscript/renderer", "esbuild-wasm", "mediabunny"]);
+        expect(Object.keys(pkg.dependencies).sort()).toEqual(["@mediabunny/mp3-encoder", "@motionscript/renderer", "@motionscript/runtime", "esbuild-wasm", "mediabunny"]);
         expect(pkg.dependencies["@motionscript/renderer"]).toBe("workspace:^");
+        expect(pkg.dependencies["@motionscript/runtime"]).toBe("workspace:^");
         expect(pkg.motionscriptBrowser).toEqual({
             assets: { "esbuild.wasm": "esbuild-wasm/esbuild.wasm", "ms_renderer_bg.wasm": "@motionscript/renderer/ms_renderer_bg.wasm" },
         });
@@ -83,10 +84,10 @@ describe("package.json", () => {
 });
 
 describe("the audio subpath", () => {
-    it("reaches @motionscript/core at run time and not the renderer", async () => {
+    it("reaches core and runtime at run time and not the renderer", async () => {
         const chunks = await bundle({ audio: `${SRC}audio/index.ts` });
 
-        expect(externalsOf(chunks)).toEqual(["@motionscript/core"]);
+        expect(externalsOf(chunks)).toEqual(["@motionscript/core", "@motionscript/runtime"]);
     });
 
     it("is what the root barrel does reach: it needs the renderer (so the comparison has teeth)", async () => {
@@ -103,6 +104,7 @@ describe("dist/browser", () => {
         }
     });
 
+    // runtime is a dependency, not a peer, so it is bundled in like the renderer.
     it("imports exactly the peers and core's SDK, and nothing else", async () => {
         const chunks = await bundle({ index: `${CDN}index.js`, audio: `${CDN}audio.js` });
 

@@ -14,8 +14,8 @@ const hoisted = vi.hoisted(() => ({
     createServerEngine: vi.fn(),
 }));
 
-vi.mock('@motionscript/headless', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('@motionscript/headless')>()),
+vi.mock('@motionscript/server', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('@motionscript/server')>()),
     createServerEngine: hoisted.createServerEngine,
 }));
 

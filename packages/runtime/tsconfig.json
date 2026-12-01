@@ -1,0 +1,21 @@
+{
+    "extends": "../../tsconfig.base.json",
+    "compilerOptions": {
+        "composite": true,
+        "outDir": "dist",
+        // DOM for the Web Audio *types* the mixer is written against (a server passes its own implementation of them).
+        // No global value may be used: lint refuses them, and test/no-globals.test.ts scans the source.
+        "lib": ["ES2022", "DOM"],
+        "types": ["node"],
+        "paths": {
+            "@/*": ["./src/*"]
+        }
+    },
+    "include": [
+        "src/**/*",
+        "test/**/*"
+    ],
+    "references": [
+        { "path": "../core/tsconfig.build.json" }
+    ]
+}

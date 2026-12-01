@@ -1,6 +1,6 @@
 // Render contexts with no canvas: the adapter and backend a surface uses,
 // attached to any object with the WASM `Renderer`'s surface. A host that
-// draws natively (`@motionscript/renderer-node`) reads its frames back; the
+// draws natively (`@motionscript/renderer-native`) reads its frames back; the
 // native export records them as a stream for a host process instead.
 
 import { renderIssueKey, type RenderIssue, type Size2D, type TextBlockLayout, type TextState } from "@motionscript/core";

@@ -9,7 +9,7 @@ import type { VideoFrames } from "../adapter/context";
 import { assetKey, type Decoded } from "../adapter/driver";
 import { browserImages, type DecodedSource, type ImageDecoder, type VectorImage } from "./images";
 import { VideoReader } from "./video";
-import { browserVideos, type VideoOpener } from "./videos";
+import type { VideoOpener } from "./videos";
 
 /** WebGPU's guaranteed texture edge; larger images are downscaled to fit. */
 const MAX_TEXTURE_EDGE = 8192;
@@ -59,7 +59,7 @@ export interface StorageOptions {
     localBytes?: LocalBytes;
     /** Defaults to the browser's (`createImageBitmap`). */
     images?: ImageDecoder;
-    /** Defaults to the browser's (mediabunny over WebCodecs). */
+    /** How a video clip is opened for frame reads; the platform's (`@motionscript/browser`'s is mediabunny over WebCodecs). Without one, a video load rejects. */
     videos?: VideoOpener;
     /** The text shaper this adapter's fonts feed; defaults to the WASM `MsText`, which needs the renderer's WASM loaded. */
     createShaper?: () => Shaper;
@@ -107,7 +107,7 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
     private readonly loadBytes: LoadBytes;
     private readonly localBytes?: LocalBytes;
     private readonly decoder: ImageDecoder;
-    private readonly opener: VideoOpener;
+    private readonly opener?: VideoOpener;
     readonly createShaper?: () => Shaper;
 
     constructor(catalog: AssetCatalog, viewport: Size2D, readonly fps: number, options: StorageOptions = {}) {
@@ -115,7 +115,7 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
         this.loadBytes = sharedLoader(options.loadBytes ?? fetchBytes);
         this.localBytes = options.localBytes;
         this.decoder = options.images ?? browserImages;
-        this.opener = options.videos ?? browserVideos;
+        this.opener = options.videos;
         this.createShaper = options.createShaper;
     }
 
@@ -169,6 +169,7 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
     }
 
     private async openVideo(src: string, key: string): Promise<void> {
+        if (!this.opener) throw new Error(`loadVideo(${src}): this storage adapter was given no video opener (StorageOptions.videos)`);
         const video = await this.opener.open(src, {
             address: () => this.url(src, (c) => c.getVideoMeta(src)),
             bytes: (url) => this.loadBytes(url),

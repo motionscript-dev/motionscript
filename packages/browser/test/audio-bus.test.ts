@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll } from "vitest";
 import { AudioEffects, hold, ramp, type AudioBusStop, type AudioRequest } from "@motionscript/core";
-import type { ScheduledAudioRequest } from "../src/frame-loop";
-import { encodeWav, mixAudio } from "../src/audio/mixer";
+import { encodeWav, mixAudio, type ScheduledAudioRequest } from "@motionscript/runtime";
+import { webAudioPlatform } from "../src/audio/mixer";
 import { WebAudioSink } from "../src/audio/player";
 
 /**
@@ -84,9 +84,9 @@ beforeAll(() => { tone = makeTone(2, 0.5); });
 
 describe("bus levels", () => {
     it("scales a clip by its bus's gain", async () => {
-        const plain = await mixAudio([request(tone)], 2, { sampleRate: SAMPLE_RATE });
+        const plain = await mixAudio([request(tone)], 2, { ...webAudioPlatform, sampleRate: SAMPLE_RATE });
         const bussed = await mixAudio(
-            [request(tone, { bus: [bus("music", { volume: 0.5 })] })], 2, { sampleRate: SAMPLE_RATE },
+            [request(tone, { bus: [bus("music", { volume: 0.5 })] })], 2, { ...webAudioPlatform, sampleRate: SAMPLE_RATE },
         );
 
         expect(peakBetween(plain!, 0.5, 1.5)).toBeCloseTo(0.5, 2);
@@ -96,7 +96,7 @@ describe("bus levels", () => {
     it("multiplies down a chain of buses, source-adjacent first", async () => {
         const mixed = await mixAudio(
             [request(tone, { bus: [bus("dialogue", { volume: 0.5 }), bus("master", { volume: 0.5 })] })],
-            2, { sampleRate: SAMPLE_RATE },
+            2, { ...webAudioPlatform, sampleRate: SAMPLE_RATE },
         );
         expect(peakBetween(mixed!, 0.5, 1.5)).toBeCloseTo(0.125, 2);
     });
@@ -107,13 +107,13 @@ describe("bus levels", () => {
                 request(tone, { id: "a", bus: [bus("sfx", { mute: true })] }),
                 request(tone, { id: "b", bus: [bus("sfx", { mute: true })] }),
             ],
-            2, { sampleRate: SAMPLE_RATE },
+            2, { ...webAudioPlatform, sampleRate: SAMPLE_RATE },
         );
         expect(peakBetween(mixed!, 0.5, 1.5)).toBeCloseTo(0, 3);
     });
 
     it("leaves a clip with no bus alone", async () => {
-        const mixed = await mixAudio([request(tone)], 2, { sampleRate: SAMPLE_RATE });
+        const mixed = await mixAudio([request(tone)], 2, { ...webAudioPlatform, sampleRate: SAMPLE_RATE });
         expect(peakBetween(mixed!, 0.5, 1.5)).toBeCloseTo(0.5, 2);
     });
 });
@@ -125,7 +125,7 @@ describe("a bus is one shared chain", () => {
                 request(tone, { id: "a", bus: [bus("music", { volume: 0.5 })] }),
                 request(tone, { id: "b", bus: [bus("music", { volume: 0.5 })] }),
             ],
-            2, { sampleRate: SAMPLE_RATE },
+            2, { ...webAudioPlatform, sampleRate: SAMPLE_RATE },
         );
         // Two 0.5 tones at 0.5 bus gain sum to 0.5, not 0.25 or 1.
         expect(peakBetween(mixed!, 0.5, 1.5)).toBeCloseTo(0.5, 2);
@@ -137,7 +137,7 @@ describe("a bus is one shared chain", () => {
                 request(tone, { id: "a", bus: [bus("loud", { volume: 1 })] }),
                 request(tone, { id: "b", bus: [bus("quiet", { volume: 0 })] }),
             ],
-            2, { sampleRate: SAMPLE_RATE },
+            2, { ...webAudioPlatform, sampleRate: SAMPLE_RATE },
         );
         expect(peakBetween(mixed!, 0.5, 1.5)).toBeCloseTo(0.5, 2);
     });
@@ -151,14 +151,14 @@ describe("a bus is one shared chain", () => {
 
         const one = await mixAudio(
             [request(short, { id: "a", endAt: 1, bus: [bus("verb", { effects: [...echo] })] })],
-            2, { sampleRate: SAMPLE_RATE },
+            2, { ...webAudioPlatform, sampleRate: SAMPLE_RATE },
         );
         const two = await mixAudio(
             [
                 request(short, { id: "a", endAt: 1, bus: [bus("verb", { effects: [...echo] })] }),
                 request(short, { id: "b", endAt: 1, bus: [bus("verb", { effects: [...echo] })] }),
             ],
-            2, { sampleRate: SAMPLE_RATE },
+            2, { ...webAudioPlatform, sampleRate: SAMPLE_RATE },
         );
 
         const tailOne = peakBetween(one!, 1.1, 1.4);
@@ -178,7 +178,7 @@ describe("a bus is one shared chain", () => {
  */
 describe("bus curves", () => {
     const mix = (requests: ScheduledAudioRequest[], seconds: number) =>
-        mixAudio(requests, seconds, { sampleRate: SAMPLE_RATE }).then((b) => b!);
+        mixAudio(requests, seconds, { ...webAudioPlatform, sampleRate: SAMPLE_RATE }).then((b) => b!);
 
     it("fades a bus in from its start", async () => {
         // `.hold()` keeps the fade at the start: a curve's last segment lands on the end.
@@ -232,7 +232,7 @@ describe("the live device's buses", () => {
     it("fades a bus from where a seek lands, as the mix does", async () => {
         const fading = bus("dialogue", { effects: [...AudioEffects.gain(hold().ramp(1, 0, 1))] });
         const req = clip(tone, { bus: [fading] });
-        const mixed = await mixAudio([{ request: req, globalOffset: 0 }], 2, { sampleRate: SAMPLE_RATE });
+        const mixed = await mixAudio([{ request: req, globalOffset: 0 }], 2, { ...webAudioPlatform, sampleRate: SAMPLE_RATE });
         const live = await playLive(1, (sink) => {
             sink.schedule([req]);
             sink.syncTo(1);
@@ -248,7 +248,7 @@ describe("the live device's buses", () => {
     it("anchors a bus a clip enters partway through, as the mix does", async () => {
         const swell = bus("music", { endAt: 4, effects: [...AudioEffects.gain(ramp(0, 1, 4))] });
         const req = clip(tone, { startAt: 2, endAt: 4, bus: [swell] });
-        const mixed = await mixAudio([{ request: req, globalOffset: 0 }], 4, { sampleRate: SAMPLE_RATE });
+        const mixed = await mixAudio([{ request: req, globalOffset: 0 }], 4, { ...webAudioPlatform, sampleRate: SAMPLE_RATE });
         const live = await playLive(2, (sink) => {
             sink.schedule([req]);
             sink.syncTo(2);

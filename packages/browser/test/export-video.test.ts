@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { BufferSource, Input, MP4, VideoSampleSink } from "mediabunny";
 import { Registry, setTheme, type ProjectDocument, type Theme } from "@motionscript/core";
 import { component2d } from "@motionscript/core/sdk";
-import { NothingToDrawError } from "../src/frame-loop";
+import { NothingToDrawError } from "@motionscript/runtime";
 
 import { node, project, still, track } from "./document.fixtures";
 import { exportVideo, type ExportParams } from "../src/exporter";

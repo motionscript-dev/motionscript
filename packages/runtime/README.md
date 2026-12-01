@@ -1,0 +1,50 @@
+# @motionscript/runtime
+
+What every Motion Script platform runs the same way. A still and every export
+frame go through one frame loop whichever platform draws them, so a preview in
+a browser and a render on a server match:
+
+- **The frame loop**: `renderTimeline` (every frame of a project into a
+  `VideoFrameSink`, then the mixed audio) and `drawFrameAt` (one frame), with
+  `NothingToDrawError` for a frame whose every track failed to build.
+- **Export geometry**: `exportGeometry` (the encoded size, rounded to even, and
+  the supersampling that fits), `motionGraphicsBitrate`, the default
+  supersample and audio bitrate.
+- **The audio mixer**: `mixAudio` renders scheduled requests through a Web Audio
+  graph (levels, loops, effects, buses), `mixTimelineAudio` mixes a timeline
+  without drawing, `encodeWav`, and the graph pieces a live audio device shares
+  with it (`AudioBusGraph`, `buildAudioEffectGraph`, …).
+- **Split exports**: `planChunks`, `runLanes` and `LaneGovernor` cut a timeline
+  into key-frame-aligned chunks and admit lanes while they add throughput.
+- `stillFrameSpec` and the dynamic-node transform (`DYNAMIC_NODE_TRANSFORM`,
+  `dynamicNodeConfig`).
+
+It depends on `@motionscript/core` alone and touches no DOM, GPU, Node global or
+file: lint refuses them in `src/` and `test/no-globals.test.ts` scans for them.
+A platform passes in what it has: a render context and storage adapter, a sink,
+an `AudioPlatform` (an `OfflineAudioContext` factory and a byte source), a
+renderer to measure text.
+
+| Platform | Passes in |
+|---|---|
+| [`@motionscript/browser`](../browser) | the WASM renderer's context, a WebCodecs sink, Web Audio and the page's asset bytes (`webAudioPlatform`) |
+| [`@motionscript/server`](../server) | the native renderer's context, an ffmpeg sink, `node-web-audio-api` with ffmpeg decoding, files |
+
+Most hosts use a platform and never import this package. It is for one that
+brings its own context, sink or mixer.
+
+```ts
+import { mixAudio } from '@motionscript/runtime';
+import { webAudioPlatform } from '@motionscript/browser/audio';
+
+const mixed = await mixAudio(requests, duration, { ...webAudioPlatform, sampleRate: 48_000 });
+```
+
+`@motionscript/core` is a peer dependency: two copies in one module graph break
+class identity silently.
+
+## Tests
+
+`pnpm --filter @motionscript/runtime test` runs in Node. The audio tests render
+through `node-web-audio-api`, the implementation a server passes in; the browser
+package's tests check the live device against this mixer in Chromium.
