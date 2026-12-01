@@ -1,6 +1,5 @@
 import type { AudioRequest } from "@motionscript/core";
-import type { ScheduledAudioRequest } from "../src/frame-loop";
-import { encodeWav } from "../src/audio/mixer";
+import { encodeWav, type ScheduledAudioRequest } from "@motionscript/runtime";
 import { WebAudioSink } from "../src/audio/player";
 
 /**

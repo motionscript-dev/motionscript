@@ -4,7 +4,7 @@
  *   tsx scripts/shoot.ts                                # every scene
  *   tsx scripts/shoot.ts --scenes rect-basic,text-basic
  *
- * Renders through `@motionscript/headless`, in-process on the native renderer
+ * Renders through `@motionscript/server`, in-process on the native renderer
  * with a software adapter (`MS_E2E_GPU=1` draws on the GPU, for macOS, which
  * has none). Each scene is its document
  * (src/scenes/catalog.ts, plus the WGSL scenes in scripts/wgpu/scenes.ts) as a
@@ -18,8 +18,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
-import { createServerEngine } from '@motionscript/headless';
-import type { FontSource } from '@motionscript/headless';
+import { createServerEngine } from '@motionscript/server';
+import type { FontSource } from '@motionscript/server';
 import type { AssetManifest, CompositionDocument, FontMeta, ImageMeta, ProjectDocument, VideoMeta } from '@motionscript/core';
 import { FRAME_LABELS, resolveFrames } from './lib/frames.ts';
 
@@ -202,7 +202,7 @@ function mp4Duration(file: string): number {
  * The renderer, in this process.
  *
  * Images and video come from the project's own `public/`, and fonts from this
- * package's `fonts/`, through headless's asset source (`assetsDir`, `serve`).
+ * package's `fonts/`, through server's asset source (`assetsDir`, `serve`).
  */
 function inProcessEngine(projectRoot: string): ShootEngine {
     // Fonts have to be *declared*, not just present. The catalog throws for a
@@ -236,7 +236,7 @@ function inProcessEngine(projectRoot: string): ShootEngine {
         projectRoot,
         assetsDir,
         serve,
-        onPageMessage({ type, text }) {
+        onMessage({ type, text }) {
             if (/No font manifest entry|not drawn yet|not loaded|Unsupported color format|decode failed|failed to decode|no video track|asset not found/i.test(text)) {
                 softFailures.push(text);
                 return;

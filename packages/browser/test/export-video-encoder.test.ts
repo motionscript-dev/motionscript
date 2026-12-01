@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { QUALITY_HIGH, QUALITY_LOW, type VideoCodec } from "mediabunny";
 import { Fills, setTheme, type Theme } from "@motionscript/core";
 import { createStillRenderer } from "../src/still";
-import { motionGraphicsBitrate } from "../src/exporter";
+import { motionGraphicsBitrate } from "@motionscript/runtime";
 import { requireAac, requireAvc } from "./encoders.fixtures";
 import { FPS, VIEWPORT, inspect, render, solidProject, toneSource, withSound } from "./export-video.fixtures";
 import { node, project, still, track } from "./document.fixtures";

@@ -19,7 +19,7 @@ the frame goes to the encoder.
 - **Supersampling.** The default `supersample: 2` renders 4× the pixels and
   lets the encoder's `transform` scale the canvas down to the output size.
 - **Video frames** are read off one forward WebCodecs stream per video
-  (mediabunny `VideoSampleSink.samples`, `engine/video.ts`), so each costs one
+  (mediabunny `VideoSampleSink.samples` in browser's `src/videos.ts`, read by `engine/video.ts`), so each costs one
   decode, then `createImageBitmap` and a re-upload. Asking for each frame on
   its own (`getSample`) decoded again from the previous key frame every time.
 

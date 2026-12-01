@@ -1,5 +1,5 @@
 /**
- * A small HTTP front door for `@motionscript/headless`.
+ * A small HTTP front door for `@motionscript/server`.
  *
  * The point of this app is to prove the library renders a video **from a
  * server** — you POST/GET a scene id and get mp4 bytes back — so it is
@@ -15,7 +15,7 @@
  *   GET /video?scene=shapes&scale=0.5        → MP4
  */
 import http from 'node:http';
-import { isEngineError } from '@motionscript/headless';
+import { isEngineError } from '@motionscript/server';
 import { indexPage } from './index-page.js';
 import { SCENE_DOCS } from './scenes/documents.js';
 import { HttpError } from './errors.js';

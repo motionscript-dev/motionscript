@@ -8,8 +8,10 @@ documents can be drawn to a canvas, played back with synchronized audio, and
 exported to video all in the browser.
 
 How a frame is drawn (shapes, fills, strokes, effects, text, 3D) lives in the
-renderer (Rust/wgpu compiled to WebAssembly). This package supplies the browser's
-half: the export frame loop, encoding, Web Audio, the clock and the entry points.
+renderer (Rust/wgpu compiled to WebAssembly). The frame loop, export geometry
+and audio mixer every platform shares are
+[`@motionscript/runtime`](../runtime)'s. This package supplies the web's half:
+surfaces, WebCodecs encoding, Web Audio, the clock and the entry points.
 A browser without WebGPU cannot draw: every entry that draws rejects with
 `WebGpuUnavailableError` (check `isWgpuSupported()` first to say so up front).
 
@@ -32,7 +34,7 @@ A browser without WebGPU cannot draw: every entry that draws rejects with
   segments into one file of the same container without re-encoding, so an export can be split across workers. A segment is
   `exportVideo({ frames: { start, end } })` (or `session.export({ frames })`):
   that range alone, timestamped from 0 and silent.
-  `mixTimelineAudio` mixes the whole timeline's audio once for the joined file.
+  runtime's `mixTimelineAudio` mixes the whole timeline's audio once for the joined file.
   Every segment must share one encoder configuration; a mismatch throws
   `ConcatMismatchError`.
 - **Parallel export**: `exportVideoParallel` takes `exportVideo`'s parameters
@@ -46,9 +48,10 @@ A browser without WebGPU cannot draw: every entry that draws rejects with
   render, joins each range as soon as the ones before it are done (into
   `stream` when given) and reports progress by frames drawn.
   `createSegmentJoiner` is the incremental join underneath.
-- **Audio**: `WebAudioPlayer` drives playback through the Web Audio API;
-  `mixAudio` and `encodeWav` (also on the `@motionscript/browser/audio`
-  subpath, which skips the renderer) mix down offline.
+- **Audio**: `WebAudioPlayer` drives playback through the Web Audio API.
+  `webAudioPlatform` (also on the `@motionscript/browser/audio` subpath, which
+  skips the renderer) is the page's audio for runtime's `mixAudio`:
+  `mixAudio(requests, duration, { ...webAudioPlatform })`.
 - **Assets**: `setAssetByteSource` lets a host answer for an asset's bytes (a file
   the user just chose, say) before the renderer's storage goes to the network; it
   applies to previews, exports and stills alike. `loadAssetBytes` reads through it.

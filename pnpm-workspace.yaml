@@ -3,9 +3,10 @@ packages:
   - "apps/react"
   - "apps/shaders"
   - "packages/core"
-  - "packages/headless"
+  - "packages/server"
   - "packages/react"
   - "packages/browser"
+  - "packages/runtime"
   - "packages/e2e"
   - "packages/components/charts"
   - "packages/components/geography"
@@ -14,8 +15,8 @@ packages:
   - "packages/sdk"
   - "packages/docs"
   - "packages/renderer"
-  - "packages/renderer-node"
-  - "packages/renderer-node/npm/*"
+  - "packages/renderer-native"
+  - "packages/renderer-native/npm/*"
 
 allowBuilds:
   '@swc/core': false

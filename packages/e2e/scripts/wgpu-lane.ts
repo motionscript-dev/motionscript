@@ -1,6 +1,6 @@
 /**
  * The wgpu lane: renders the scenes in wgpu-lane.json through
- * `@motionscript/headless` (the native renderer on a software adapter, no GPU
+ * `@motionscript/server` (the native renderer on a software adapter, no GPU
  * needed; `MS_E2E_GPU=1` on macOS, which has none) and diffs
  * each frame against the committed wgpu-baseline/ PNGs.
  *

@@ -1,11 +1,10 @@
 import {
-    DEFAULT_OUTPUT, ManifestAssetCatalog, Registry, resolveProjectDocument, type AssetManifest,
+    DEFAULT_OUTPUT, EMPTY_MANIFEST, ManifestAssetCatalog, Registry, resolveProjectDocument, type AssetManifest,
     type FrameRange, type ProjectDocument, type RenderIssue, type VisualDocument, type Size2D, type StorageAdapter, type Theme,
 } from "@motionscript/core";
 import {
-    renderTimeline,
-    type VideoFrameSink,
-} from "./frame-loop";
+    DEFAULT_AUDIO_BITRATE, DEFAULT_SUPERSAMPLE, exportGeometry, motionGraphicsBitrate, renderTimeline, type VideoFrameSink,
+} from "@motionscript/runtime";
 import {
     AudioBufferSource,
     BufferTarget,
@@ -20,7 +19,7 @@ import { loadRenderer, type RendererWasmOption } from "./renderer";
 import { WebAudioMixer } from "./audio/mixer";
 import { deliver } from "./deliver";
 import {
-    audioTrackSource, DEFAULT_AUDIO_BITRATE, ensureAudioEncoder, formatSpec, type VideoFormat,
+    audioTrackSource, ensureAudioEncoder, formatSpec, type VideoFormat,
 } from "./formats";
 
 /** Reports export progress in [0, 1]; video encoding occupies most of the range, audio mixing/finalize the tail. */
@@ -40,7 +39,7 @@ export type VideoEncoderOptions = {
      * `'prefer-software'` when byte-identical output across machines matters more than speed.
      */
     hardwareAcceleration?: 'no-preference' | 'prefer-hardware' | 'prefer-software';
-    /** Bits per second or a mediabunny `Quality`. Defaults to {@link motionGraphicsBitrate}, not `QUALITY_VERY_HIGH`, which is frame-rate blind (ringing on glyph edges at 60 fps). */
+    /** Bits per second or a mediabunny `Quality`. Defaults to `motionGraphicsBitrate` (`@motionscript/runtime`), not `QUALITY_VERY_HIGH`, which is frame-rate blind (ringing on glyph edges at 60 fps). */
     bitrate?: number | Quality;
     /** Defaults to mediabunny's `'variable'`. `'constant'` is the reproducible-output choice. */
     bitrateMode?: 'constant' | 'variable';
@@ -52,19 +51,6 @@ export type VideoEncoderOptions = {
     contentHint?: string;
 };
 
-/** Bits per pixel per frame for the default bitrate. Motion graphics (hard glyph edges, flat fields, noise-free gradients) compress worse than camera footage, so this is well above a streaming preset. */
-const BITS_PER_PIXEL = 0.2;
-/** Floor, so a tiny viewport still gets enough bits to be legible. */
-const MIN_VIDEO_BITRATE = 2_000_000;
-/** Ceiling: past it the returns are gone and AVC levels start excluding hardware decoders (4K60 lands here; level 5.1 allows 240 Mbps). */
-const MAX_VIDEO_BITRATE = 100_000_000;
-
-/** Default video bitrate scaled by **both** axes: mediabunny's `Quality` levels scale with resolution only, so doubling the frame rate halved the bits per frame (clean stills, mushy video). */
-export function motionGraphicsBitrate(width: number, height: number, fps: number): number {
-    const raw = width * height * fps * BITS_PER_PIXEL;
-    return Math.round(Math.min(MAX_VIDEO_BITRATE, Math.max(MIN_VIDEO_BITRATE, raw)));
-}
-
 /** How the mixed audio track is encoded. */
 export type AudioEncoderOptions = {
     /** Bitrate in bits per second for AAC, Opus and MP3; WAV ignores it. Defaults to 192 kbps. */
@@ -75,8 +61,6 @@ export type AudioEncoderOptions = {
 
 /** See {@link VideoEncoderOptions.keyFrameInterval}. */
 const DEFAULT_KEY_FRAME_INTERVAL = 1;
-/** See {@link ExportParams.supersample}. */
-const DEFAULT_SUPERSAMPLE = 2;
 
 export type ExportParams = RendererWasmOption & {
     /** A project, or a lone still or composition as the one track of one. */
@@ -119,19 +103,12 @@ export type ExportParams = RendererWasmOption & {
      * it off). Every browser-encodable codec is 4:2:0, so chroma fringing on saturated edges is a property of the
      * format; downsampling first makes each chroma sample average four real pixels (2 measured 2.7 dB closer to a
      * reference than a 1x encode). Costs `supersample²` render work; `scale: 2` is cheaper and better when the
-     * resolution is wanted in the file. Clamped to {@link MAX_RENDER_AXIS}.
+     * resolution is wanted in the file. Clamped to `MAX_RENDER_AXIS` (`@motionscript/runtime`).
      */
     supersample?: number;
     /** Return the encoded bytes instead of triggering a browser download (for headless drivers that write to disk). */
     returnBytes?: boolean;
 }
-
-const EMPTY_MANIFEST: AssetManifest = {
-    image: {},
-    video: {},
-    audio: {},
-    font: {},
-};
 
 /**
  * mediabunny/WebCodecs frame sink wrapping the very canvas the renderer draws into: `addFrame` costs only a timestamp
@@ -195,22 +172,6 @@ export class MediabunnyVideoSink implements VideoFrameSink<AudioBuffer> {
         if (!buffer) throw new Error('Export produced no data');
         return new Uint8Array(buffer);
     }
-}
-
-function evenUp(n: number): number {
-    const rounded = Math.round(n);
-    return rounded % 2 === 0 ? rounded : rounded + 1;
-}
-
-/** Longest axis the render surface may reach: a 4K export at `supersample: 2` already draws 8K frames, and 8192 is WebGPU's default `maxTextureDimension2D`. */
-const MAX_RENDER_AXIS = 8192;
-
-/** How far the frame can be supersampled at this output size; reduced rather than refused, since a slightly softer file beats no file. */
-function fittedSupersample(requested: number, output: { width: number; height: number }): number {
-    const longest = Math.max(output.width, output.height);
-    let factor = Math.max(1, Math.round(requested));
-    while (factor > 1 && longest * factor > MAX_RENDER_AXIS) factor--;
-    return factor;
 }
 
 /**
@@ -295,15 +256,6 @@ export function plainVideoEncoding(
     if (typeof bitrate === 'number') return { ...encoding, bitrate };
     const quality = bitrate as unknown as { _toVideoBitrate(c: VideoCodec, w: number, h: number): number };
     return { ...encoding, bitrate: quality._toVideoBitrate(encoding.codec, output.width, output.height) };
-}
-
-/** The encoded size, rounded up to even, and how far each frame is supersampled. */
-export function exportGeometry(viewport: Size2D, scale: number, supersample: number) {
-    // Every block-based codec works in macroblocks, so an odd dimension is
-    // padded by the encoder with a smeared strip that was never drawn.
-    const output = { width: evenUp(viewport.width * scale), height: evenUp(viewport.height * scale) };
-    const oversample = fittedSupersample(supersample, output);
-    return { output, oversample, renderScale: scale * oversample };
 }
 
 /** A hidden canvas with a mounted render context, reusable across renders of one project. */

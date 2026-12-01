@@ -1,7 +1,7 @@
-import { ManifestAssetCatalog, Registry, resolveProjectDocument, DEFAULT_OUTPUT, type AssetManifest } from "@motionscript/core";
+import { EMPTY_MANIFEST, ManifestAssetCatalog, Registry, resolveProjectDocument, DEFAULT_OUTPUT } from "@motionscript/core";
 import { createNativeExportContext, NATIVE_RECORD, type NativeExportContext } from "@motionscript/renderer";
-import { renderTimeline, type VideoFrameSink } from "./frame-loop";
-import { exportGeometry, motionGraphicsBitrate, type ExportParams } from "./exporter";
+import { DEFAULT_SUPERSAMPLE, exportGeometry, motionGraphicsBitrate, renderTimeline, type VideoFrameSink } from "@motionscript/runtime";
+import type { ExportParams } from "./exporter";
 import { loadRenderer } from "./renderer";
 import { WebAudioMixer } from "./audio/mixer";
 
@@ -73,8 +73,6 @@ class NativeSink implements VideoFrameSink<AudioBuffer> {
     }
 }
 
-const EMPTY_MANIFEST: AssetManifest = { image: {}, video: {}, audio: {}, font: {} };
-
 /**
  * Experimental: {@link exportVideo} through a native host process. The frame
  * loop, adapter, text and assets run here exactly as for a canvas export;
@@ -85,7 +83,7 @@ const EMPTY_MANIFEST: AssetManifest = { image: {}, video: {}, audio: {}, font: {
 export async function exportVideoNative(params: NativeExportParams): Promise<Uint8Array | void> {
     const {
         document: source, registry = new Registry(), scale = 1, manifest = EMPTY_MANIFEST, theme,
-        includeAudio = true, video, audio = {}, frames, onProgress, signal, supersample = 2, transport,
+        includeAudio = true, video, audio = {}, frames, onProgress, signal, supersample = DEFAULT_SUPERSAMPLE, transport,
     } = params;
     const project = resolveProjectDocument(source, params, DEFAULT_OUTPUT);
     if (project.tracks.length === 0) return;

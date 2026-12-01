@@ -65,7 +65,7 @@ What each one is for:
 | `@motionscript/sdk` | The library itself: node types, document types, props, layout, and the factories a node type of your own is written with. This is what your scenes import. |
 | `@motionscript/browser` | The browser platform: WebGPU rendering (through `@motionscript/renderer`, installed with it), video export and audio playback. |
 | `@motionscript/react` | React bindings: a hook that owns the session and a component that draws it. Install this too if your host is React (it needs `react` and `react-dom` 19). |
-| `@motionscript/headless` | Renders the same documents from Node — a script, a queue, an HTTP handler. It drives a headless Chromium, so run `npx playwright install chromium` once after installing it. |
+| `@motionscript/server` | Renders the same documents from Node, Bun or Deno — a script, a queue, an HTTP handler. It needs `ffmpeg` on your `PATH`. |
 
 :::tip WebGPU
 `@motionscript/browser` draws with WebGPU. Its renderer's WebAssembly resolves beside the module, which a bundler serves for you; a CDN setup passes its URL as `rendererWasmUrl`. A browser without WebGPU cannot draw, and `createBrowserEngine` rejects with `WebGpuUnavailableError` there.
@@ -151,11 +151,11 @@ session.playback?.play();
 
 ### Node and servers
 
-`@motionscript/headless` renders the same documents without a browser window. It drives the *browser* engine inside a headless page, which is the point: a server export and a reader's preview are the same code, so they are the same picture.
+`@motionscript/server` renders the same documents without a browser. It renders in-process on the native renderer, through the same runtime frame loop the browser uses, so a server export matches a browser preview.
 
 ```ts title="render.ts"
 import { writeFile } from 'node:fs/promises';
-import { createServerEngine } from '@motionscript/headless';
+import { createServerEngine } from '@motionscript/server';
 import scene from './scenes/intro.js';
 
 const engine = createServerEngine({ projectRoot: '.' });

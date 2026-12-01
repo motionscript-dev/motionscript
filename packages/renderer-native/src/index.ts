@@ -1,0 +1,237 @@
+import { native, type NativeRendererHandle, type NativeText, type Pixels } from "./native.js";
+
+export type { Pixels } from "./native.js";
+
+const INITIAL_DELTA_WORDS = 1 << 16;
+
+function isPixels(source: unknown): source is Pixels {
+    const s = source as Partial<Pixels> | null;
+    return !!s && typeof s.width === "number" && typeof s.height === "number" && s.data instanceof Uint8Array;
+}
+
+/**
+ * The WASM `Renderer`'s surface (`@motionscript/renderer`'s `ms_renderer.d.ts`)
+ * over the native addon, so the page's `WgpuBackend` can `attach` to it with
+ * {@link NativeRenderer.memory} as its delta memory. Images arrive as
+ * {@link Pixels}, not browser image sources, and `read_pixels`/`wait_gpu`
+ * block the thread before they resolve.
+ */
+export class NativeRenderer {
+    /** Stands in for WASM memory: `delta_buffer` replaces `buffer` when it grows, which is how `DeltaWriter` knows to refresh its views. */
+    readonly memory = { buffer: new ArrayBuffer(INITIAL_DELTA_WORDS * 4) };
+
+    private constructor(private readonly r: NativeRendererHandle) {}
+
+    /** A renderer `width`×`height` px on the process's shared GPU device. */
+    static create(width: number, height: number): NativeRenderer {
+        return new NativeRenderer(native.NativeRenderer.create(width, height));
+    }
+
+    /** Drops the shared GPU device. Call once every renderer is freed, before the process exits. */
+    static releaseDevice(): void {
+        native.NativeRenderer.releaseDevice();
+    }
+
+    delta_buffer(minWords: number): number {
+        if (this.memory.buffer.byteLength < minWords * 4) {
+            let words = INITIAL_DELTA_WORDS;
+            while (words < minWords) words *= 2;
+            this.memory.buffer = new ArrayBuffer(words * 4);
+        }
+        return 0;
+    }
+
+    delta_capacity(): number {
+        return this.memory.buffer.byteLength / 4;
+    }
+
+    apply(words: number): void {
+        this.r.apply(new Uint32Array(this.memory.buffer, 0, Math.min(words, this.delta_capacity())));
+    }
+
+    effect_names(): string[] {
+        return native.NativeRenderer.effectNames();
+    }
+
+    adapter_info(): string {
+        return this.r.adapterInfo();
+    }
+
+    gpu_device(): null {
+        return null;
+    }
+
+    set_options(linear: boolean, dither: boolean): void {
+        this.r.setOptions(linear, dither);
+    }
+
+    resize(width: number, height: number): void {
+        this.r.resize(width, height);
+    }
+
+    register_font(bytes: Uint8Array, family: string): number {
+        return this.r.registerFont(bytes, family);
+    }
+
+    upload_image(id: number, source: unknown, mipmaps: boolean): void {
+        if (!isPixels(source)) throw new Error("upload_image: a Node renderer takes { width, height, data } pixels");
+        this.r.uploadRgba(id, source.width, source.height, source.data, mipmaps);
+    }
+
+    set_scene3d(id: number, width: number, height: number, words: Uint32Array | number[]): void {
+        this.r.setScene3D(id, width, height, words instanceof Uint32Array ? words : Uint32Array.from(words));
+    }
+
+    set_surface(id: number, root: number, width: number, height: number): void {
+        this.r.setSurface(id, root, width, height);
+    }
+
+    scene3d_bind(scene: number, tex: number, image: number, srgb: boolean): void {
+        this.r.scene3DBind(scene, tex, image, srgb);
+    }
+
+    scene3d_pixels(scene: number, tex: number, rgba: Uint8Array, width: number, height: number, srgb: boolean): void {
+        this.r.scene3DPixels(scene, tex, rgba, width, height, srgb);
+    }
+
+    scene3d_skipped(id: number): string[] {
+        return this.r.scene3DSkipped(id);
+    }
+
+    free_image(id: number): void {
+        this.r.freeImage(id);
+    }
+
+    measure_text(text: string, size: number, family: string, weight: number, letterSpacing: number, slant: number): Float32Array {
+        return Float32Array.from(this.r.measureText(text, size, family, weight, letterSpacing, slant));
+    }
+
+    text_block_layout(id: number): Float32Array {
+        return Float32Array.from(this.r.textBlockLayout(id));
+    }
+
+    shader_add(id: number, kind: number, source: string): string {
+        return this.r.shaderAdd(id, kind, source);
+    }
+
+    shader_build(id: number): void {
+        this.r.shaderBuild(id);
+    }
+
+    shader_remove(id: number): void {
+        this.r.shaderRemove(id);
+    }
+
+    shader_formats(kind: number): string[] {
+        return this.r.shaderFormats(kind);
+    }
+
+    /** Native frames are drawn when read; a canvas `render` has nothing to present to. */
+    render(): void {}
+
+    invalidate(): void {
+        this.r.invalidate();
+    }
+
+    wait_gpu(): Promise<void> {
+        return new Promise((resolve) => {
+            this.r.waitGpu();
+            resolve();
+        });
+    }
+
+    read_pixels(): Promise<Uint8Array> {
+        return new Promise((resolve) => resolve(this.r.readPixels()));
+    }
+
+    stats(): Float64Array {
+        return Float64Array.from(this.r.stats());
+    }
+
+    /** Releases its GPU resources now; later calls throw. */
+    free(): void {
+        this.r.free();
+    }
+}
+
+/**
+ * The page's `MsText` (`ms-text`'s wasm API): the same arguments, and the
+ * same flat results as `Float32Array`s.
+ */
+export class MsText {
+    private readonly t: NativeText = new native.MsText();
+
+    register_font(bytes: Uint8Array, family: string): number {
+        return this.t.registerFont(bytes, family);
+    }
+
+    set_family_fallbacks(family: string, ids: Uint32Array): void {
+        this.t.setFamilyFallbacks(family, ids);
+    }
+
+    set_default_fallbacks(ids: Uint32Array): void {
+        this.t.setDefaultFallbacks(ids);
+    }
+
+    measure_text(text: string, size: number, family: string, weight: number, letterSpacing: number, slant: number): Float32Array {
+        return Float32Array.from(this.t.measureText(text, size, family, weight, letterSpacing, slant));
+    }
+
+    layout(text: string, runs: Float32Array, families: string, lineHeight: number, align: number, maxWidth: number, boxWidth: number): Float32Array {
+        return Float32Array.from(this.t.layout(text, runs, families, lineHeight, align, maxWidth, boxWidth));
+    }
+
+    text_block(text: string, runs: Float32Array, families: string, fontSize: number, minFontSize: number, lineHeight: number, align: number, valign: number, wrap: boolean, width: number, height: number): Float32Array {
+        return Float32Array.from(this.t.textBlock(text, runs, families, fontSize, minFontSize, lineHeight, align, valign, wrap, width, height));
+    }
+
+    glyph_path(font: number, glyph: number, size: number, weight: number): Float32Array {
+        return Float32Array.from(this.t.glyphPath(font, glyph, size, weight));
+    }
+
+    text_on_path(text: string, runs: Float32Array, families: string, lineHeight: number, align: number, points: Float32Array): Float32Array {
+        return Float32Array.from(this.t.textOnPath(text, runs, families, lineHeight, align, points));
+    }
+
+    free(): void {}
+}
+
+/** The WASM `validate_shader`: user WGSL (`kind` 0 = fill, 1 = effect) checked without a device, as JSON. */
+export function validate_shader(kind: number, source: string): string {
+    return native.validateShader(kind, source);
+}
+
+/** A PNG, JPEG, WebP or GIF (its first frame) as premultiplied pixels, EXIF orientation applied. */
+export function decodeImage(bytes: Uint8Array): Pixels {
+    return native.decodeImage(bytes);
+}
+
+/** An SVG as premultiplied pixels at `width`×`height` (stretched), or at its own size. Text in it is not drawn. */
+export function rasterizeSvg(bytes: Uint8Array, width?: number, height?: number): Pixels {
+    return native.rasterizeSvg(bytes, width, height);
+}
+
+/** Premultiplied pixels resized (Lanczos3): what an image over the texture limit is drawn from. */
+export function resizeImage(image: Pixels, width: number, height: number): Pixels {
+    return native.resizeImage(image.data, image.width, image.height, width, height);
+}
+
+/** Premultiplied RGBA8 rows (a readback) as straight alpha, in place: what PNG and JPEG encoders take. */
+export function unpremultiply(rgba: Uint8Array): Uint8Array {
+    for (let i = 0; i < rgba.length; i += 4) {
+        const a = rgba[i + 3];
+        if (a === 255 || a === 0) continue;
+        for (let c = i; c < i + 3; c++) rgba[c] = Math.min(255, Math.round((rgba[c] * 255) / a));
+    }
+    return rgba;
+}
+
+/** Straight-alpha RGBA8 rows as a PNG file. */
+export function encodePng(rgba: Uint8Array, width: number, height: number): Uint8Array {
+    return native.encodePng(rgba, width, height);
+}
+
+/** RGBA8 rows as a JPEG file (alpha dropped), `quality` 1–100. */
+export function encodeJpeg(rgba: Uint8Array, width: number, height: number, quality = 92): Uint8Array {
+    return native.encodeJpeg(rgba, width, height, quality);
+}

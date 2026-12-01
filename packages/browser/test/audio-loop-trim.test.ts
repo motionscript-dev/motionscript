@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import type { AudioRequest } from "@motionscript/core";
-import type { ScheduledAudioRequest } from "../src/frame-loop";
-import { encodeWav, mixAudio } from "../src/audio/mixer";
+import { encodeWav, mixAudio, type ScheduledAudioRequest } from "@motionscript/runtime";
+import { webAudioPlatform } from "../src/audio/mixer";
 import { WebAudioSink } from "../src/audio/player";
 
 /**
@@ -37,7 +37,7 @@ function loopRequest(src: string, over: Partial<AudioRequest> = {}): AudioReques
 
 async function mix(request: AudioRequest, seconds: number): Promise<AudioBuffer> {
     const scheduled: ScheduledAudioRequest[] = [{ request, globalOffset: 0 }];
-    const buffer = await mixAudio(scheduled, seconds, { sampleRate: SAMPLE_RATE });
+    const buffer = await mixAudio(scheduled, seconds, { ...webAudioPlatform, sampleRate: SAMPLE_RATE });
     if (!buffer) throw new Error("nothing mixed");
     return buffer;
 }

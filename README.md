@@ -84,7 +84,7 @@ This is a pnpm + Turborepo monorepo. The published pieces:
 | [`@motionscript/renderer`](packages/renderer) | The WebGPU renderer (Rust/wgpu, WebAssembly): 2D and 3D, WGSL shaders. |
 | [`@motionscript/browser`](packages/browser) | The browser platform: `createBrowserEngine`, the video exporter, stills, and audio playback, drawn by the renderer. |
 | [`@motionscript/react`](packages/react) | React bindings: a hook that owns a session and a component that draws it. |
-| [`@motionscript/headless`](packages/headless) | Renders projects to stills and video from Node, through the browser engine in a headless Chromium page. |
+| [`@motionscript/server`](packages/server) | Renders projects to stills and video from Node, Bun or Deno, in-process on the native renderer. No browser. |
 | [`packages/components/*`](packages/components) | Component kits: `charts`, `code`, `geography` and `math`. |
 | [`packages/docs`](packages/docs) | The documentation pages behind motionscript.dev/docs; edit a page here. |
 

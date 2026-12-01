@@ -15,7 +15,7 @@
   "dependencies": {
     "@motionscript/sdk": "workspace:*",
     "@motionscript/core": "workspace:*",
-    "@motionscript/headless": "workspace:*",
+    "@motionscript/server": "workspace:*",
     "@motionscript/shaders": "workspace:*"
   },
   "devDependencies": {

@@ -49,10 +49,11 @@ Workspaces live under `packages/*` (and `packages/components/*`). The root
 Motion Script separates the **animation engine** from the **renderer** from the
 **platform**: `core` knows how a scene evolves over time but knows nothing
 about pixels; `renderer` (Rust/wgpu on WebGPU) knows how to draw a frame but not
-what it draws onto; `browser` builds the renderer in and supplies the entry
-points, encoding and audio. `react`
-mounts that into a host's UI, and `headless` drives the same browser render
-from Node.
+what it draws onto; `runtime` is what every platform runs the same way (the
+frame loop, export geometry, the audio mixer graph, the split-export scheduler).
+`browser` adds the renderer (WASM) and the web APIs: surfaces, encoding and
+audio. `react` mounts that into a host's UI, and `server` renders in-process on
+the native renderer, through the same runtime, from Node, Bun or Deno.
 
 ```
 a project document (JSON: tracks of still / composition / audio clips)
@@ -62,9 +63,9 @@ a project document (JSON: tracks of still / composition / audio clips)
         │
         ├──────────────────────────────┐
         ▼                              ▼
-@motionscript/react            @motionscript/headless
+@motionscript/react            @motionscript/server
   a hook that owns a session,    bundles a project entry with esbuild and
-  a canvas bound to it           renders it in headless Chromium
+  a canvas bound to it           renders it in-process, natively
         │                              │
         ▼                              ▼
 @motionscript/core      ◀──▶   @motionscript/browser
@@ -135,11 +136,11 @@ The entry points over the renderer. Notable exports
 `MotionStage` is a canvas bound to that session. The host builds the engine
 and passes it in.
 
-### `@motionscript/headless`: rendering from Node
+### `@motionscript/server`: rendering from Node
 
-`createServerEngine` bundles a project entry with esbuild, loads it into a
-headless Chromium page driven by Playwright, and renders it there with the
-browser engine.
+`createServerEngine` bundles a project entry with esbuild and renders it
+in-process on the native renderer, through the same `runtime` frame loop the
+browser uses. It runs on Node, Bun and Deno.
 
 ### Component kits
 
@@ -210,10 +211,10 @@ Conventions for a buildable package:
 - **Unit tests:** [Vitest](https://vitest.dev/), `pnpm --filter <pkg> test`, or
   `pnpm test` for everything.
 - **End-to-end:** `packages/e2e` renders its scenes through
-  `@motionscript/headless` on SwiftShader's WebGPU adapter and pixel-diffs them
+  `@motionscript/server` on SwiftShader's WebGPU adapter and pixel-diffs them
   against the committed `wgpu-baseline/`, `pnpm test:e2e` (see
   [its README](packages/e2e/README.md)). On Linux, run browser tests and e2e
-  under `xvfb-run`: a headless page reads a WebGPU canvas back empty.
+  under `xvfb-run`: a headless Chromium page reads a WebGPU canvas back empty.
 
 Please add or update tests alongside behavior changes.
 
@@ -262,7 +263,7 @@ Commits follow [Conventional Commits 1.0](https://www.conventionalcommits.org/en
 
 Scopes in use:
 
-- Packages: `core`, `renderer`, `browser`, `headless`, `react`, `sdk`, `cli`, `e2e`, `docs`
+- Packages: `core`, `renderer`, `runtime`, `browser`, `server`, `react`, `sdk`, `cli`, `e2e`, `docs`
 - Component kits: `charts`, `geography`, `code`, `math`
 - Other workspaces: `apps` (`apps/engine`, `apps/react`, `apps/shaders`)
 - Repo-wide: `deps`, `release`, `changeset`, `ci`

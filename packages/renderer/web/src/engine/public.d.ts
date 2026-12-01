@@ -8,6 +8,8 @@ export interface WgpuRendererOptions {
     loadBytes?: (src: string) => Promise<Blob>;
     /** The bytes the host already holds for a source, or `null`; a video it holds none of is streamed from its URL. */
     localBytes?: (src: string) => Promise<Blob | null>;
+    /** How a video clip is opened for frame reads: `@motionscript/browser` passes mediabunny over WebCodecs. */
+    videos: VideoOpener;
 }
 
 /** The renderer's asset storage: decoded images and video frames, and font bytes. */
@@ -52,7 +54,7 @@ export declare function onWgpuEvent(listener: (event: WgpuEvent) => void): () =>
  * to draw with. Rejects where WebGPU is unavailable only once a surface mounts;
  * check {@link isWgpuSupported} first.
  */
-export declare function createWgpuRenderer(options?: WgpuRendererOptions): Promise<WgpuRenderer>;
+export declare function createWgpuRenderer(options: WgpuRendererOptions): Promise<WgpuRenderer>;
 
 // ── User shaders (WGSL) ─────────────────────────────────────────────────────
 
@@ -273,9 +275,9 @@ export type HostRenderContext = EngineRenderContext & {
 };
 
 export interface HostRendererOptions {
-    /** A renderer `width`×`height` px with the WASM `Renderer`'s surface, and its delta memory (`@motionscript/renderer-node`'s `NodeRenderer`). */
+    /** A renderer `width`×`height` px with the WASM `Renderer`'s surface, and its delta memory (`@motionscript/renderer-native`'s `NativeRenderer`). */
     createSurface(width: number, height: number): HostSurface;
-    /** Text shaping for core's measurement (`@motionscript/renderer-node`'s `MsText`). */
+    /** Text shaping for core's measurement (`@motionscript/renderer-native`'s `MsText`). */
     createShaper(): Shaper;
     /** Image decoders returning premultiplied pixels. */
     images: ImageDecoder;

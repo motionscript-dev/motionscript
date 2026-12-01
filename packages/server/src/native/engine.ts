@@ -1,0 +1,189 @@
+import * as esbuild from 'esbuild';
+import * as sdk from '@motionscript/core/sdk';
+import {
+    EMPTY_MANIFEST,
+    Engine,
+    ManifestAssetCatalog,
+    type AssetManifest,
+    type EnginePlatform,
+    type ExportedStill,
+    type ExportStillRequest,
+    type ExportVideoRequest,
+    type Exporter,
+    type NodeConstructor,
+    type NodeTypeMap,
+    type Registry,
+    type Size2D,
+} from '@motionscript/core';
+import { DYNAMIC_NODE_TRANSFORM, drawFrameAt, dynamicNodeConfig, NoopAudioSink } from '@motionscript/runtime';
+import { createHostRenderer, type HostRenderContext, type HostRenderer, type WgpuStorageAdapter } from '@motionscript/renderer';
+import { encodeJpeg, encodePng, MsText, NativeRenderer, unpremultiply } from '@motionscript/renderer-native';
+import { EngineError } from '../errors.js';
+import { nativeImages } from './assets.js';
+import { nativeAudio } from './audio.js';
+import { exportVideoInProcess, type InProcessVideo } from './export.js';
+import { locateFfmpeg } from './ffmpeg.js';
+import type { VideoCodec } from './sink.js';
+import { ffmpegVideos } from './video-clips.js';
+import type { ProjectModule } from './entry.js';
+
+/** One storage adapter and render context kept across stills, as the page's still renderer keeps its surface and decode cache. */
+interface StillTarget {
+    viewport: Size2D;
+    fps: number;
+    registry: Registry;
+    catalog: ManifestAssetCatalog;
+    storage: WgpuStorageAdapter;
+    context: HostRenderContext;
+}
+
+/**
+ * Stills drawn in this process: `drawFrameAt`, the pass the page runs for a
+ * still and for every export frame, into a context drawing through the native
+ * renderer, read back and encoded here. Calls are queued, since one surface
+ * holds one frame between its draw and its read.
+ */
+class NativeExporter implements Exporter {
+    private target: StillTarget | null = null;
+    private queue: Promise<unknown> = Promise.resolve();
+
+    constructor(private readonly host: HostRenderer, private readonly video: () => InProcessVideo) { }
+
+    /** `encode` takes `codec`, `bitrate` (bits per second) and `supersample`. */
+    exportVideo(request: ExportVideoRequest): Promise<Uint8Array | void> {
+        const encode = (request.encode ?? {}) as { codec?: VideoCodec; bitrate?: number; supersample?: number };
+        return exportVideoInProcess(this.video(), { ...request, ...encode });
+    }
+
+    exportStill(request: ExportStillRequest): Promise<ExportedStill> {
+        const still = this.queue.then(() => this.drawStill(request));
+        this.queue = still.catch(() => undefined);
+        return still;
+    }
+
+    dispose(): void {
+        this.target?.context.dispose();
+        this.target = null;
+    }
+
+    private async drawStill(request: ExportStillRequest): Promise<ExportedStill> {
+        const { project, registry, scale = 1, format = 'png' } = request;
+        if (project.viewport === undefined || project.fps === undefined) {
+            throw new Error('exportStill takes a project whose fps and viewport are resolved — see Session.');
+        }
+        const target = this.targetFor(project.viewport, project.fps, registry, request.manifest);
+        // As a canvas sized `viewport × scale` would be.
+        const width = Math.max(1, Math.trunc(project.viewport.width * scale));
+        const height = Math.max(1, Math.trunc(project.viewport.height * scale));
+        target.context.setSize({ width, height });
+        const drawn = await drawFrameAt({
+            project,
+            registry,
+            scale,
+            renderContext: target.context,
+            storageAdapter: target.storage,
+            assetCatalog: target.catalog,
+            frame: request.frame,
+            onIssue: request.onIssue,
+        });
+        const rgba = unpremultiply(await target.context.readPixels());
+        const bytes = format === 'jpeg'
+            ? encodeJpeg(rgba, width, height, Math.round((request.quality ?? 0.92) * 100))
+            : encodePng(rgba, width, height);
+        return { bytes, frame: drawn.frame, totalFrames: drawn.totalFrames };
+    }
+
+    /** The kept target, rebuilt when the viewport, fps or registry change; a new manifest only swaps the catalog, keeping decodes. */
+    private targetFor(viewport: Size2D, fps: number, registry: Registry, manifest = EMPTY_MANIFEST): StillTarget {
+        const t = this.target;
+        if (t && t.viewport.width === viewport.width && t.viewport.height === viewport.height && t.fps === fps && t.registry === registry) {
+            t.catalog = new ManifestAssetCatalog(manifest);
+            t.storage.setCatalog(t.catalog);
+            return t;
+        }
+        t?.context.dispose();
+        const catalog = new ManifestAssetCatalog(manifest);
+        const storage = this.host.createStorageAdapter({ catalog, viewport, fps });
+        const context = this.host.createRenderContext(storage);
+        this.target = { viewport, fps, registry, catalog, storage, context };
+        return this.target;
+    }
+}
+
+export interface NativeEngineOptions {
+    project: ProjectModule;
+    /** An asset's bytes by its document `src`. */
+    loadBytes(src: string): Promise<Blob>;
+    manifest?: AssetManifest;
+    /** Defaults to `ffmpeg` on `PATH`; only video, video clips and audio need it. */
+    ffmpegPath?: string;
+}
+
+export interface NativeEngine {
+    engine: Engine<WgpuStorageAdapter>;
+    /** What a video export draws, encodes and mixes with; locates ffmpeg, so it throws `START_FAILED` without one. */
+    video(): InProcessVideo;
+}
+
+/**
+ * A core `Engine` on this process's GPU: the page's storage, adapter and
+ * backend (`createHostRenderer`) over `@motionscript/renderer-native`. Sessions
+ * have no playback (`createTicker` is `null`). A node the entry lists as
+ * TypeScript source is compiled and registered, in order, before it resolves.
+ */
+export async function createNativeEngine(options: NativeEngineOptions): Promise<NativeEngine> {
+    const { project } = options;
+    const raw = project.nodes;
+    const classes = Array.isArray(raw) ? raw.filter((n) => typeof n !== 'string') : raw;
+    const sources = Array.isArray(raw) ? raw.filter((n): n is string => typeof n === 'string') : [];
+    const host = createHostRenderer({
+        createSurface: (width, height) => {
+            const renderer = NativeRenderer.create(width, height);
+            return { renderer, memory: renderer.memory };
+        },
+        createShaper: () => new MsText(),
+        images: nativeImages,
+        // Opened lazily, so a project without video clips never needs ffmpeg.
+        videos: { open: (src, access) => ffmpegVideos(locateFfmpeg(options.ffmpegPath)).open(src, access) },
+        loadBytes: options.loadBytes,
+    });
+    const video = (): InProcessVideo => {
+        const tool = locateFfmpeg(options.ffmpegPath);
+        return { host, tool, mix: nativeAudio(tool, options.loadBytes) };
+    };
+    const exporter = new NativeExporter(host, video);
+    const platform: EnginePlatform<WgpuStorageAdapter> = {
+        createStorageAdapter: (deps) => host.createStorageAdapter(deps),
+        createRenderContext: (storage) => host.createRenderContext(storage),
+        createMeasureContext: (storage) => host.createMeasureContext(storage),
+        createAudioSink: () => new NoopAudioSink(),
+        createTicker: () => null,
+        createExporter: () => exporter,
+        dispose: () => exporter.dispose(),
+    };
+    const engine = new Engine<WgpuStorageAdapter>(platform, {
+        nodes: classes as NodeTypeMap | readonly NodeConstructor[] | undefined,
+        shaders: project.shaders as never,
+        viewport: project.default?.viewport,
+        fps: project.default?.fps,
+        manifest: options.manifest,
+        dynamicNodes: dynamicNodeConfig(undefined, {
+            sdk,
+            compile: async (source) => (await esbuild.transform(source, DYNAMIC_NODE_TRANSFORM)).code,
+        }),
+    });
+    for (const source of sources) {
+        try {
+            await engine.registerNode(source);
+        } catch (cause) {
+            engine.dispose();
+            throw new EngineError('START_FAILED', `The project entry failed to load: a source node did not compile: ${(cause as Error).message}`, { cause });
+        }
+    }
+    return { engine, video };
+}
+
+/** Drops the process's GPU device. Call once every engine is disposed. */
+export function releaseGpu(): void {
+    NativeRenderer.releaseDevice();
+}

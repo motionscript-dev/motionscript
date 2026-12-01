@@ -9,6 +9,7 @@ import {
     type OutputFormat,
     type VideoCodec,
 } from "mediabunny";
+import { DEFAULT_AUDIO_BITRATE } from "@motionscript/runtime";
 
 /** A file with a picture: rendered frame by frame, with the mixed audio as a second track. */
 export type VideoFormat = "mp4" | "webm";
@@ -73,7 +74,6 @@ export function isAudioFormat(format: ExportFormat): format is AudioFormat {
     return formatSpec(format).kind === "audio";
 }
 
-export const DEFAULT_AUDIO_BITRATE = 192_000;
 const OPUS_SAMPLE_RATE = 48_000;
 
 /** The mixed-audio track for `format`. Ensure its encoder first with {@link ensureAudioEncoder}. */

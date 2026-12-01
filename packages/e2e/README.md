@@ -2,7 +2,7 @@
 
 Visual end-to-end tests for Motion Script. One scene per entry in
 [`src/scenes/catalog.json`](src/scenes/catalog.json), rendered at **960×540
-(Quarter HD), 30 fps** through `@motionscript/headless`, which draws stills
+(Quarter HD), 30 fps** through `@motionscript/server`, which draws stills
 in-process on the native renderer. The suite, the **wgpu lane**, captures the **first, mid and last frame**
 of each scene listed in [`wgpu-lane.json`](wgpu-lane.json) and pixel-diffs them
 against the PNGs committed in `wgpu-baseline/`, so a rendering change shows up as
@@ -20,7 +20,7 @@ src/scenes/catalog.json ──gen──▶ src/scenes/catalog.ts
         │
         │   shoot.ts builds each scene's document in Node as a one-track project
         │   (projectOf, src/project.ts — 960×540 · 30fps), renders it through
-        │   @motionscript/headless and writes 3 PNGs per scene:
+        │   @motionscript/server and writes 3 PNGs per scene:
         ▼
    out/wgpu/<id>.{first,mid,last}.png
         │
@@ -62,15 +62,15 @@ scene's `threshold` (percent of pixels, pixelmatch at `pixelThreshold`), is
 missing on either side, or is fully transparent (every scene fills its stage, so a
 renderer that drew nothing must neither pass nor be recorded by `--update`).
 
-- **No browser, no GPU.** Stills draw in-process (`@motionscript/renderer-node`)
-  on a software adapter (headless's `softwareRender`: lavapipe on Linux, which
+- **No browser, no GPU.** Stills draw in-process (`@motionscript/renderer-native`)
+  on a software adapter (server's `softwareRender`: lavapipe on Linux, which
   needs `mesa-vulkan-drivers`; WARP on Windows), so frames match across machines,
   not a GPU's. Chromium is not used.
 - **macOS has no software adapter.** Set `MS_E2E_GPU=1` to draw on the GPU
   instead (`MS_E2E_GPU=1 pnpm --filter @motionscript/e2e run test:e2e`). Metal
   frames matched the baseline within every scene's threshold (2026-11-30).
 - **The baseline was recorded on SwiftShader** in a Chromium page, before
-  headless rendered in-process. Metal frames match it within every scene's
+  server rendered in-process. Metal frames match it within every scene's
   threshold; lavapipe, what CI draws on, is expected to. Record a new baseline on
   Linux (`--update` with `mesa-vulkan-drivers`), not on a GPU.
 - Only the listed scenes are compared. Add one by naming it in `wgpu-lane.json` and
@@ -80,7 +80,7 @@ renderer that drew nothing must neither pass nor be recorded by `--update`).
 ## Visually verifying a change
 
 To see what a change to the engine actually draws, render the scenes. No dev
-server is involved: they render through `@motionscript/headless`, which imports
+server is involved: they render through `@motionscript/server`, which imports
 the *built* `dist/` of the packages.
 
 ```bash

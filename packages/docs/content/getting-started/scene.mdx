@@ -172,10 +172,10 @@ const engine = await createBrowserEngine({ nodes, shaders });
 Now any document opened on that engine can add a `pulseRing` node. The built-in nodes are always available, so you don't need this file until you write a node type of your own; see [Custom nodes](/docs/custom-node/introduction). Anything a JSON value can't express, such as a live function or a computed lookup table, belongs in a component.
 
 :::info Rendering from Node
-`@motionscript/headless` renders the same documents from a script or a server. It bundles your project entry, so your node types come with it, and takes the document per request:
+`@motionscript/server` renders the same documents from a script or a server. It bundles your project entry, so your node types come with it, and takes the document per request:
 
 ```ts
-import { createServerEngine } from '@motionscript/headless';
+import { createServerEngine } from '@motionscript/server';
 
 const server = createServerEngine({ projectRoot: '.' });
 const { bytes } = await server.renderImage({ document: myScene, frame: 'last' });

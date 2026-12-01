@@ -1,4 +1,4 @@
-import { parseFrameSelector, parseImageFormat, toFrameSpec } from '@motionscript/headless';
+import { parseFrameSelector, parseImageFormat, toFrameSpec } from '@motionscript/server';
 import { HttpError } from './errors.js';
 
 /**

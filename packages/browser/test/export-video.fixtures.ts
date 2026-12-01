@@ -1,7 +1,7 @@
 import { BufferSource, EncodedPacketSink, Input, MP4, VideoSampleSink } from "mediabunny";
 import type { AssetManifest, ProjectDocument } from "@motionscript/core";
 import { node, project, still, track } from "./document.fixtures";
-import { encodeWav } from "../src/audio/mixer";
+import { encodeWav } from "@motionscript/runtime";
 import { exportVideo, type ExportParams } from "../src/exporter";
 import { toneBuffer } from "./audio.fixtures";
 

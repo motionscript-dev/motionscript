@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isEngineError } from '@motionscript/headless';
+import { isEngineError } from '@motionscript/server';
 import { HttpError } from './errors.js';
 import { parseFormatParam, parseFrameParam, parseNumber } from './request.js';
 

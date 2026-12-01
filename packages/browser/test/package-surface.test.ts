@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
 import * as mediabunny from "mediabunny";
 import * as renderer from "@motionscript/renderer";
-import * as frameLoop from "../src/frame-loop";
+import * as runtime from "@motionscript/runtime";
 import * as barrel from "../src";
 import * as audio from "../src/audio";
-import { WebAudioMixer, mixAudio, encodeWav, DEFAULT_SAMPLE_RATE } from "../src/audio/mixer";
+import { WebAudioMixer, webAudioPlatform } from "../src/audio/mixer";
 import { WebAudioSink } from "../src/audio/player";
-import { AudioBusGraph } from "../src/audio/bus-graph";
 
 /**
  * The package's import surface, by name. Types do not
@@ -36,10 +35,7 @@ describe("the root barrel", () => {
             "createBrowserEngine",
             "createSegmentJoiner",
             "createStillRenderer",
-            "drawFrameAt",
-            "encodeWav",
             "exportAudio",
-            "exportGeometry",
             "exportScreenshot",
             "exportVideo",
             "exportVideoNative",
@@ -48,13 +44,11 @@ describe("the root barrel", () => {
             "loadAssetBytes",
             "localLane",
             "messagePortLane",
-            "mixAudio",
-            "mixTimelineAudio",
             "onWgpuEvent",
-            "renderTimeline",
             "serveExportLane",
             "setAssetByteSource",
             "validateShader",
+            "webAudioPlatform",
         ]);
     });
 
@@ -77,6 +71,13 @@ describe("the root barrel", () => {
             "formatSpec",
             "audioTrackSource",
             "ensureAudioEncoder",
+            // runtime's, imported from there.
+            "drawFrameAt",
+            "renderTimeline",
+            "exportGeometry",
+            "mixAudio",
+            "mixTimelineAudio",
+            "encodeWav",
         ]) {
             expect(barrel, name).not.toHaveProperty(name);
         }
@@ -90,14 +91,14 @@ describe("the root barrel", () => {
         for (const name of ["isWgpuSupported", "onWgpuEvent", "ShaderPreview", "validateShader", "WGSL_PRELUDE"] as const) {
             expect(barrel[name], name).toBe(renderer[name]);
         }
-        expect(barrel.NothingToDrawError).toBe(frameLoop.NothingToDrawError);
+        expect(barrel.NothingToDrawError).toBe(runtime.NothingToDrawError);
         for (const level of ["QUALITY_VERY_LOW", "QUALITY_LOW", "QUALITY_MEDIUM", "QUALITY_HIGH", "QUALITY_VERY_HIGH"] as const) {
             expect(barrel[level]).toBe(mediabunny[level]);
         }
     });
 
     it("exports the engine factory and the function forms of the standalone entry points", () => {
-        for (const name of ["createBrowserEngine", "exportVideo", "exportScreenshot", "mixTimelineAudio", "concatVideoSegments", "createStillRenderer", "mixAudio", "encodeWav", "setAssetByteSource"] as const) {
+        for (const name of ["createBrowserEngine", "exportVideo", "exportScreenshot", "concatVideoSegments", "createStillRenderer", "setAssetByteSource"] as const) {
             expect(typeof barrel[name], name).toBe("function");
         }
         for (const name of ["WebTicker", "StillRenderer", "ConcatMismatchError", "WebGpuUnavailableError"] as const) {
@@ -107,27 +108,20 @@ describe("the root barrel", () => {
 });
 
 describe("the /audio subpath", () => {
-    it("exports the mixdown, the live device under both names and the bus graph, and nothing else", () => {
+    it("exports the live device under both names and the page's mixer platform, and nothing else", () => {
         expect(Object.keys(audio).sort()).toEqual([
-            "AudioBusGraph",
-            "DEFAULT_SAMPLE_RATE",
             "WebAudioMixer",
             "WebAudioPlayer",
             "WebAudioSink",
-            "encodeWav",
-            "mixAudio",
+            "webAudioPlatform",
         ]);
     });
 
     it("is the same code the root names, not a copy", () => {
         expect(audio.WebAudioSink).toBe(WebAudioSink);
         expect(audio.WebAudioPlayer).toBe(WebAudioSink);
-        expect(audio.mixAudio).toBe(mixAudio);
-        expect(audio.encodeWav).toBe(encodeWav);
         expect(audio.WebAudioMixer).toBe(WebAudioMixer);
-        expect(audio.AudioBusGraph).toBe(AudioBusGraph);
-        expect(audio.DEFAULT_SAMPLE_RATE).toBe(DEFAULT_SAMPLE_RATE);
-        expect(barrel.mixAudio).toBe(mixAudio);
-        expect(barrel.encodeWav).toBe(encodeWav);
+        expect(audio.webAudioPlatform).toBe(webAudioPlatform);
+        expect(barrel.webAudioPlatform).toBe(webAudioPlatform);
     });
 });

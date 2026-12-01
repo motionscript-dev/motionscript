@@ -16,32 +16,29 @@ Render a scene to an MP4 or a PNG from a script, a queue worker or an HTTP handl
   <TabItem value="npm" label="npm">
 
 ```bash
-npm install @motionscript/core @motionscript/sdk @motionscript/headless
-npx playwright install chromium
+npm install @motionscript/core @motionscript/sdk @motionscript/server
 ```
 
   </TabItem>
   <TabItem value="pnpm" label="pnpm">
 
 ```bash
-pnpm add @motionscript/core @motionscript/sdk @motionscript/headless
-pnpm exec playwright install chromium
+pnpm add @motionscript/core @motionscript/sdk @motionscript/server
 ```
 
   </TabItem>
   <TabItem value="yarn" label="yarn">
 
 ```bash
-yarn add @motionscript/core @motionscript/sdk @motionscript/headless
-yarn playwright install chromium
+yarn add @motionscript/core @motionscript/sdk @motionscript/server
 ```
 
   </TabItem>
 </Tabs>
 
-`@motionscript/core` is a peer dependency of the SDK, so it is listed explicitly. The second command downloads the Chromium build Playwright drives; run it once per machine (on a fresh Linux box or CI image, add `--with-deps` to install Chromium's system libraries too).
+`@motionscript/core` is a peer dependency of the SDK, so it is listed explicitly. The server also needs `ffmpeg` on your `PATH` (or pass `ffmpegPath`).
 
-`@motionscript/headless` drives the **browser** engine inside a headless Chromium page. That is not an implementation detail: a server export and a reader's preview are the same code, so they are the same picture — 3D and audio included.
+`@motionscript/server` renders in-process on the native renderer, through the same runtime frame loop the browser uses, so a server export and a reader's preview are the same picture — 3D and audio included. It runs on Node 22+, Bun and Deno 2, not on edge runtimes.
 
 ## 2. Add a project entry
 
@@ -62,7 +59,7 @@ export const shaders = {};
 
 ```ts title="render.ts"
 import { writeFile } from 'node:fs/promises';
-import { createServerEngine } from '@motionscript/headless';
+import { createServerEngine } from '@motionscript/server';
 
 const scene = {
   kind: 'composition',
@@ -100,7 +97,7 @@ One engine is warm and serves many renders. Documents are data and arrive per re
 
 ```ts title="server.ts"
 import { createServer } from 'node:http';
-import { createServerEngine, isEngineError } from '@motionscript/headless';
+import { createServerEngine, isEngineError } from '@motionscript/server';
 
 const engine = createServerEngine({ projectRoot: '.' });
 
@@ -127,7 +124,7 @@ createServer(async (req, res) => {
 }).listen(3000);
 ```
 
-Build the engine **once**, outside the handler. Starting one per request pays for a Chromium launch and a bundle build on every call.
+Build the engine **once**, outside the handler. Starting one per request pays for a bundle build on every call.
 
 ## Things to know
 

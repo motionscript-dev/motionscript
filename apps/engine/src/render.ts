@@ -10,7 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createServerEngine, type MotionScriptServerEngine } from '@motionscript/headless';
+import { createServerEngine, type MotionScriptServerEngine } from '@motionscript/server';
 import type { CompositionDocument, FontMeta } from '@motionscript/sdk';
 import { HttpError } from './errors.js';
 import { FPS } from './project.js';

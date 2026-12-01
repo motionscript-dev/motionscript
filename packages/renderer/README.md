@@ -3,7 +3,9 @@
 A retained-mode 2D/3D renderer in Rust on wgpu/WebGPU, compiled to
 WebAssembly: the renderer `@motionscript/browser` draws every frame with.
 Hosts use browser's `createBrowserEngine()`, which builds this package in; it
-depends on nothing but `@motionscript/core` (a peer) and mediabunny.
+depends on nothing but `@motionscript/core` (a peer). `@motionscript/server`
+installs it too, so a platform's media library is handed in rather than imported
+(lint refuses `mediabunny` here).
 Apache-2.0; the Rust crates compiled into the WASM are listed with their
 licences in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
 
@@ -49,7 +51,7 @@ toolchain and runs `cargo test --locked --workspace` (with
 renderer ships through naga's validation), `pnpm notices:check`, the three
 WASM builds, a check that the committed `.d.ts` files are current, lint,
 typecheck, and the e2e wgpu lane (`packages/e2e`, `pnpm test:wgpu`: scenes
-drawn by this renderer's native build through `headless`, diffed against
+drawn by this renderer's native build through `server`, diffed against
 committed frames).
 
 `pnpm notices` regenerates [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)
@@ -68,16 +70,18 @@ page; there is no other backend to fall back to.
 `wasmUrl` is where `@motionscript/renderer/ms_renderer_bg.wasm` is served. It
 defaults to beside the module.
 
-- `WgpuStorageAdapter` decodes images to `ImageBitmap`s, video frames with
-  mediabunny, and hands font bytes to ms-text. Bytes come through
+- `WgpuStorageAdapter` decodes images to `ImageBitmap`s, opens video clips
+  through the `VideoOpener` the platform hands in (`createWgpuRenderer`'s
+  `videos`: browser's is mediabunny over WebCodecs, server's runs ffmpeg; a
+  storage adapter without one rejects a video load), and hands font bytes to ms-text. Bytes come through
   `loadBytes` (a plain `fetch` by default), which a platform points at its own
   asset store. A load in flight is joined, never repeated: per adapter by asset
   (a font by family, since every weight registers the family's files) and
   page-wide by source, so the sessions, stills and exports asking for one file
   while it arrives share one download (`sharedLoader`). A video the host holds no
   bytes for (`localBytes` answers `null`) at an `http(s)` address is read in ranges
-  as frames are asked for (mediabunny `UrlSource`, each request at the source's
-  current address), not downloaded whole before its first frame; a server that
+  as frames are asked for (browser's opener uses mediabunny's `UrlSource`, each
+  request at the source's current address), not downloaded whole before its first frame; a server that
   will not serve ranges gets the whole download. Each video's frames come off
   one forward decode stream (`VideoReader`, `engine/video.ts`) that later
   frames read on from; a step back, or a jump past a key frame, opens a new

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { Registry, setTheme, type Theme } from "@motionscript/core";
 import { component2d } from "@motionscript/core/sdk";
-import { NothingToDrawError } from "../src/frame-loop";
+import { NothingToDrawError } from "@motionscript/runtime";
 import { comp, node, project, still, track } from "./document.fixtures";
 import { exportScreenshot } from "../src/screenshot";
 

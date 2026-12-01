@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## What this is
 
 Motion Script is an open-source motion design engine: it renders "scenes"
-through a WebGPU renderer (Rust/wgpu), in a browser or from Node.
+through a WebGPU renderer (Rust/wgpu), in a browser or on a server (Node, Bun, Deno).
 
 **A scene is data, not code.** It is a `StillDocument` (nodes and props) or a
 `CompositionDocument` (the same nodes, each with a `startAt`/`endAt` span, plus
@@ -75,15 +75,15 @@ headed: `HEADED=1 xvfb-run -a pnpm test`.
 CI (`.github/workflows/ci.yml`) builds once, with the renderer's WASM from a cache
 keyed on its Rust inputs. Then, in parallel on that build, it runs lint and
 typecheck, the Node tests, the browser tests and the e2e wgpu lane (each split in
-two), and beside them the Rust tests. A `gate` job (`scripts/ci-tested.mjs`) skips
+two), `server` on Node, Bun and Deno (`runtimes`), and beside them the Rust tests. A `gate` job (`scripts/ci-tested.mjs`) skips
 the tests when the code already passed and only release bookkeeping changed since,
 as after `pnpm promote`. Release publishes CI's build (`release.mjs --prebuilt`).
 Details: `scripts/runbooks/release-and-ci.md`.
 
 ### Visually verifying a change
 
-`packages/e2e` renders every scene through `@motionscript/headless`, in-process
-on the native renderer (`@motionscript/renderer-node`) with a software adapter
+`packages/e2e` renders every scene through `@motionscript/server`, in-process
+on the native renderer (`@motionscript/renderer-native`) with a software adapter
 (lavapipe on Linux) — no browser, no dev server. macOS has no software adapter:
 there, set `MS_E2E_GPU=1` to draw on the GPU. Engine changes need a build first:
 
@@ -135,10 +135,12 @@ describes updates that doc in the same commit.
 
 The **engine** (`core`) knows how a scene evolves over time but nothing about
 pixels; the **renderer** (`renderer`, Rust/wgpu on WebGPU, the only backend) knows
-how to draw a frame but not what it is drawing onto; a **platform** (`browser`,
-which builds the renderer in) supplies the entry points, encoding and audio;
-`react` mounts that into a host's UI; `headless` drives the same browser render
-from Node. `ARCHITECTURE.md` has the diagram and the
+how to draw a frame but not what it is drawing onto; `runtime` is the frame loop,
+export geometry and audio mixer every platform shares, with no DOM, GPU or Node
+global of its own; a **platform** supplies the entry points, surfaces, encoding
+and audio around it: `browser` (the web, building the WASM renderer in) or
+`server` (Node, Bun, Deno, drawing on `renderer-native`, never importing
+`browser`); `react` mounts `browser` into a host's UI. `ARCHITECTURE.md` has the diagram and the
 dependency rules. The ones that fail silently when broken:
 
 - **Two copies of `@motionscript/core` in one module graph break class

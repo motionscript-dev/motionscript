@@ -2,7 +2,7 @@ import {
     DEFAULT_OUTPUT, resolveProjectDocument,
     type AssetManifest, type FrameSpec, type ProjectDocument, type Registry, type VisualDocument, type Size2D, type Theme,
 } from "@motionscript/core";
-import type { ScreenshotFormat } from "./frame-loop";
+import type { ScreenshotFormat } from "@motionscript/runtime";
 import type { RendererWasmOption } from "./renderer";
 import { createStillRenderer, type FrameRef } from "./still";
 

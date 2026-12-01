@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { node, project, still, track } from "./document.fixtures";
-import { mixTimelineAudio } from "../src/mix-timeline-audio";
+import { mixTimelineAudioInPage as mixTimelineAudio } from "../src/mix-timeline-audio";
 import { levelAt, peakBetween } from "./audio.fixtures";
 import { FPS, VIEWPORT, fullBleed, toneSource } from "./export-video.fixtures";
 

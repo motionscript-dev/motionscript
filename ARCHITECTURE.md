@@ -1,6 +1,6 @@
 # Architecture
 
-Motion Script is an open-source motion design engine: it renders scenes through a WebGPU renderer (Rust/wgpu), in a browser or from Node.
+Motion Script is an open-source motion design engine: it renders scenes through a WebGPU renderer (Rust/wgpu), in a browser or on a server (Node, Bun or Deno).
 
 **A scene is data, not code.** It is a `StillDocument` (nodes and props) or a `CompositionDocument` (the same nodes, each with a `startAt`/`endAt` span, plus commands placed at times that animate them): plain JSON, described in `packages/core/src/document/`. **Node types are the code half**: a component (one spec handed to `component2d`, `component3d` or `componentAudio`, which generates the node class) registered under its string key, which is also where a custom node joins the system and where anything JSON cannot express belongs. A frame is a pure function of its time: a scene is built once and asked what it looks like at `t`, never advanced to it ([why](packages/core/docs/why.md#a-frame-is-a-pure-function-of-its-time)).
 
@@ -8,30 +8,35 @@ The rules behind this layout are in [`RULES.md`](RULES.md); the reasons behind n
 
 ## Layers
 
-The **engine** (`core`) knows how a scene evolves over time but nothing about pixels. The **renderer** (`renderer`, Rust/wgpu on WebGPU, compiled to WebAssembly) knows how to draw a frame, 2D and 3D, but not what it is drawing onto; it is the only backend, and a browser without WebGPU cannot draw ([why](packages/renderer/docs/why.md#webgpu-is-the-only-renderer-canvaskit-sksl-and-threejs-are-removed)). A **platform** (`browser`) builds the renderer in and supplies the entry points, the export frame loop, encoding and audio. `react` mounts all of that into a host's UI, and `headless` renders from Node in-process on `renderer-node`, the renderer's native build, through the same storage, adapter, backend and frame loop a page uses, encoding with the host's ffmpeg.
+The **engine** (`core`) knows how a scene evolves over time but nothing about pixels. The **renderer** (`renderer`, Rust/wgpu on WebGPU, compiled to WebAssembly) knows how to draw a frame, 2D and 3D, but not what it is drawing onto; it is the only backend, and a browser without WebGPU cannot draw ([why](packages/renderer/docs/why.md#webgpu-is-the-only-renderer-canvaskit-sksl-and-threejs-are-removed)). The **runtime** (`runtime`) is what every platform runs the same way: the frame loop behind a still and every export frame, the export geometry, the audio mixer graph and the split-export scheduler; it touches no DOM, GPU or file, so each platform passes those in. A **platform** supplies the entry points, surfaces, encoding and audio: `browser` builds the WASM renderer in and encodes with WebCodecs, and `server` draws in-process on `renderer-native`, the renderer's native build, encoding with the host's ffmpeg. Both draw through the same storage, adapter, backend and frame loop, so a server export matches a browser preview. `react` mounts `browser` into a host's UI.
+
+Every arrow means "uses":
 
 ```
-a project document (JSON: tracks of still / composition / audio clips)
+  @motionscript/react
         │
-        ▼  engine.open({ document }) — a lone clip is a one-track project
-    a Session: one clip instance per track, each a compiled timeline over a Canvas2D
-        │
-        ├───────────────────────────────────┐
-        ▼                                   ▼
-@motionscript/react         @motionscript/headless
-  useMotionPlayer + MotionStage:  Node-side driver: bundles the project entry
-  a session and its transport,    with esbuild; draws on renderer-node in
-  a canvas bound to it.           process, encodes with the host's ffmpeg.
-        │ uses                             │ uses
-        ├──────────────────────────────┬────┘
-        ▼                              ▼
-@motionscript/core          @motionscript/browser
-  engine, no rendering         entry points, export frame loop, encoding, audio;
-  Node → Node2D | Node3D       draws through the renderer it builds in
-  props/tweens/layout                  │ depends on
-                                       ▼
-     implements core's        @motionscript/renderer
-     RenderContext2D          Rust/wgpu (WebGPU, WASM): 2D and 3D, WGSL shaders
+        ▼
+  @motionscript/browser                    @motionscript/server
+  the web: WebGPU canvas,                  Node, Bun, Deno: native GPU,
+  WebCodecs export, Web Audio              ffmpeg, node-web-audio-api
+        │          │                          │         │          │
+        │          └──────────┬───────────────┘         │          ▼
+        │                     ▼                         │   @motionscript/renderer-native
+        │           @motionscript/runtime               │   the renderer as a native addon,
+        │           frame loop, export geometry,        │   one prebuilt package per platform
+        │           mixer, split-export scheduler       │
+        │                     │                         │
+        └──────────┬──────────┼─────────────────────────┘
+                   ▼          │
+       @motionscript/renderer │
+       Rust/wgpu: the WASM    │
+       build for the web, and │
+       the storage, adapter   │
+       and backend both use   │
+                   │          │
+                   ▼          ▼
+               @motionscript/core
+               documents, timeline, scene graph; no rendering
 ```
 
 ## Packages
@@ -40,22 +45,23 @@ a project document (JSON: tracks of still / composition / audio clips)
 |---|---|
 | `core` | The animation engine: documents, registry, expressions, timeline, commands, scene graph (`Node2D`, `Node3D`, `NodeAudio`), layout, runtime and session. No DOM, no rendering. |
 | `sdk` | The authoring surface: a deliberate subset of core (the component factories and their modules, the built-in components, attributes and their ops values, `Graphics2D`, commands, `Registry`). No classes to extend, no decorators, no JSX. Component kits build on it, never on core. |
-| `browser` | The browser platform: `createBrowserEngine`, stills, the export frame loop and encoding, audio; draws with `renderer`, a dependency. |
+| `runtime` | What every platform runs the same way: the frame loop (`renderTimeline`, `drawFrameAt`), export geometry and default bitrates, the audio mixer graph (`mixAudio`, `mixTimelineAudio`), the split-export scheduler and the dynamic-node transform. Depends on `core` only; no DOM, GPU or Node globals (lint and a source scan refuse them), so a platform passes in its render context, sink, audio context and byte source. |
+| `browser` | The web platform: `createBrowserEngine`, stills, WebCodecs export, Web Audio playback, the esbuild-wasm compiler; draws with `renderer`, a dependency, over `runtime`'s frame loop. |
 | `react` | `useMotionPlayer` and `MotionStage`: a session, its transport and a canvas. |
-| `headless` | Renders from Node in-process: a core `Engine` on a Node platform drawing through `renderer-node`, `browser`'s frame loop and mixer graph, the host's ffmpeg to encode and decode. No browser. |
+| `server` | The server platform, on Node, Bun and Deno: a core `Engine` drawing in-process through `renderer-native` over `runtime`'s frame loop and mixer graph, the host's ffmpeg to encode and decode. No browser, and no dependency on `browser`. Not for edge runtimes (no GPU, addons or ffmpeg). |
 | `components/*` | Four published kits of scene components (charts, code, geography, math), built on the SDK. `geography` also carries the Natural Earth outlines its `GeoBorder` draws. |
 | `renderer` | The renderer, in Rust/wgpu (WebGPU): a retained 2D/3D renderer compiled to WASM, its storage and text measurement, and an adapter implementing `RenderContext2D` that drives core's render path. Imports nothing from `browser`. Building it needs Rust. |
-| `renderer-node` | The same renderer as a native Node addon (wgpu on Metal, Vulkan or DX12), with text, shader validation and image codecs, behind the WASM `Renderer`'s surface so the renderer's backend attaches to it unchanged. Its Rust (`native/`) is a Cargo workspace of its own, so its features never reach the WASM build; the prebuilt addon ships in five platform packages (`npm/<platform>`) npm installs the matching one of. |
+| `renderer-native` | The same renderer as a native Node-API addon, which Node, Bun and Deno load (wgpu on Metal, Vulkan or DX12), with text, shader validation and image codecs, behind the WASM `Renderer`'s surface so the renderer's backend attaches to it unchanged. Its Rust (`native/`) is a Cargo workspace of its own, so its features never reach the WASM build; the prebuilt addon ships in five platform packages (`npm/<platform>`) npm installs the matching one of. |
 | `docs` | The documentation pages (MDX) the docs site renders, published with every release at the engine's version so the site shows the docs of the engine it pins. Content only: no code, imports nothing. |
-| `e2e` | Visual regression: renders scenes through `headless` (in-process, on a software adapter) and pixel-diffs them against the committed `wgpu-baseline/` (not published). |
+| `e2e` | Visual regression: renders scenes through `server` (in-process, on a software adapter) and pixel-diffs them against the committed `wgpu-baseline/` (not published). |
 | `apps/*` | `react` (a Vite player page) and `engine` (an HTTP render server) run against built `dist/`; `shaders` is the demo kit of custom nodes on custom WGSL shaders they import. |
 
 ## Dependency rules
 
 - `core` imports no renderer and no platform; it describes 3D as data, and the renderer draws it ([why](packages/core/docs/why.md#core-describes-3d-as-data-it-never-imports-a-3d-library)).
-- `renderer` depends on `core` only; `browser` depends on `renderer`, and `headless` and `react` on `browser`. A dependency the other way is a cycle turbo refuses, so what the renderer needs from the platform (`loadAssetBytes`) is handed to `createWgpuRenderer`.
-- `browser`, `headless` and `react` wrap core's `Engine`/`Session` and the renderer. They add platform I/O but no scene semantics: export, stills and playback of the same document produce the same pixels. User shaders are WGSL ([why](packages/renderer/docs/why.md#user-shaders-are-wgsl-sksl-loads-but-does-not-draw)); a shader stored in the retired SkSL language draws nothing and is reported.
-- Kits take authoring names from `sdk`; only platform and renderer packages (`renderer`, `browser`, `headless`, `react`) use `core` directly. Kit lint configs forbid `@motionscript/core*`.
+- `renderer` and `runtime` depend on `core` only. `browser` depends on `runtime` and `renderer`; `server` on `runtime`, `renderer` and `renderer-native`, never on `browser`; `react` on `browser`. A dependency the other way is a cycle turbo refuses, so what the renderer needs from the platform (`loadAssetBytes`) is handed to `createWgpuRenderer`, and what `runtime` needs (a render context, a sink, an audio context, a byte source) is handed to it.
+- `browser`, `server` and `react` wrap core's `Engine`/`Session` and the renderer. They add platform I/O but no scene semantics: export, stills and playback of the same document produce the same pixels. User shaders are WGSL ([why](packages/renderer/docs/why.md#user-shaders-are-wgsl-sksl-loads-but-does-not-draw)); a shader stored in the retired SkSL language draws nothing and is reported.
+- Kits take authoring names from `sdk`; only platform, runtime and renderer packages (`renderer`, `runtime`, `browser`, `server`, `react`) use `core` directly. Kit lint configs forbid `@motionscript/core*`.
 - `@motionscript/core` is a peer dependency of everything built on it: two copies in one module graph break class identity silently.
 - Each package exposes a deliberate barrel plus documented subpaths; lint (`import-x/no-internal-modules`, `no-cycle`) enforces it. Members prefixed `_` are outside the authoring API.
 - One registry per engine; packages register nothing on import ([why](packages/core/docs/why.md#one-registry-per-engine-a-decorator-declares-it-does-not-register)).
@@ -96,7 +102,8 @@ Terms that carry a specific meaning in this repo.
 | **Session** | An opened project: one clip instance per track, its playback controller and asset timeline. |
 | **Host** | An application embedding the engine (a player page, a server, an editor). Named only as a generic role in this repo's docs. |
 | **Renderer** | `@motionscript/renderer`: Rust/wgpu on WebGPU compiled to WASM, the one backend implementing `RenderContext2D` / `RenderContext3D`. `@motionscript/browser` builds it in. |
-| **Platform** | The package supplying surface, media decode, encoding and audio to a renderer: `browser`. |
+| **Platform** | The package supplying surface, media decode, encoding and audio around `runtime`'s frame loop: `browser` (the web) or `server` (Node, Bun, Deno). |
+| **Runtime** | `@motionscript/runtime`: the frame loop, export geometry, mixer and scheduler both platforms share, given their platform pieces as parameters. |
 | **Kit** | A published package of components built on `@motionscript/sdk` (`packages/components/*`) and exported as a `NODES` array plus a `kit` barrel. |
 | **Declared asset** | An image, font, video or loader a node announces so the runtime loads it before it draws: a component's typed entries (`Types.fill`, `Types.image`, …) declare themselves, and its `load` declares the rest. A sound is scheduled from the command that plays it. |
-| **wgpu lane** | The e2e suite: scenes in `packages/e2e/wgpu-lane.json` drawn through `headless` and diffed against `wgpu-baseline/` (recorded on SwiftShader's WebGPU adapter). |
+| **wgpu lane** | The e2e suite: scenes in `packages/e2e/wgpu-lane.json` drawn through `server` on a software adapter and diffed against `wgpu-baseline/`. |

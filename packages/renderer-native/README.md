@@ -1,0 +1,83 @@
+# @motionscript/renderer-native
+
+The Motion Script renderer as a native addon (Node-API, loaded by Node, Bun and Deno): the same Rust renderer
+`@motionscript/renderer` compiles to WebAssembly, built natively on wgpu's
+Metal, Vulkan or DX12 backend. It also carries the calls a page gets from the
+browser: text shaping, user shader validation, image decoding and PNG/JPEG
+encoding. It is what `@motionscript/server` draws with
+([plan](../server/docs/native-plan.md)).
+
+## Install
+
+```bash
+npm install @motionscript/renderer-native
+```
+
+The addon is prebuilt, in a package per platform that npm installs as the
+matching optional dependency: `@motionscript/renderer-native-darwin-arm64`,
+`-darwin-x64`, `-linux-x64-gnu`, `-linux-arm64-gnu` (glibc 2.35 or newer:
+Ubuntu 22.04, Debian 12) and `-win32-x64-msvc`. musl (Alpine) and other
+platforms have no build, and loading the package there throws saying so, as it
+does when optional dependencies were left out (`--omit=optional`).
+
+```ts
+import { NativeRenderer, MsText, decodeImage, encodePng } from "@motionscript/renderer-native";
+
+const renderer = NativeRenderer.create(1920, 1080);
+backend.attach(renderer, renderer.memory, 1920, 1080); // the renderer's WgpuBackend
+// … sync a Doc …
+const rgba = await renderer.read_pixels();
+renderer.free();
+NativeRenderer.releaseDevice();
+```
+
+## The seam
+
+`NativeRenderer` has the WASM `Renderer`'s method names and arguments
+(`web/pkg/ms_renderer.d.ts` in `renderer`), so the renderer's `WgpuBackend`
+attaches to it as it does to the WASM build. It differs in three places:
+
+- **Delta memory.** `memory` is `{ buffer: ArrayBuffer }`, not WASM memory.
+  `delta_buffer` replaces `buffer` when it grows, and `DeltaWriter` already
+  refreshes its views when `memory.buffer` changes identity.
+- **Images are pixels.** `upload_image` takes `{ width, height, data }`:
+  premultiplied, sRGB-encoded RGBA8, as `decodeImage` and `rasterizeSvg`
+  return them. A browser image source throws.
+- **Blocking readback.** `read_pixels` and `wait_gpu` block the thread on the
+  GPU before their promise resolves. `render` does nothing: a native frame is
+  drawn when it is read.
+
+`MsText` and `validate_shader` answer exactly as the WASM build does, because
+they run the same Rust code (`ms-text`'s `FlatText`, `ms-renderer`'s
+`user_shader`); `src/tests/addon.test.ts` compares the two.
+
+## Building
+
+```bash
+pnpm --filter @motionscript/renderer-native build                       # this machine's addon (profile `addon`), then tsc
+node packages/renderer-native/scripts/build-addon.mjs --target x86_64-apple-darwin   # another target
+node packages/renderer-native/scripts/build-addon.mjs --debug           # a dev-profile addon
+pnpm --filter @motionscript/renderer-native notices                     # THIRD_PARTY_NOTICES.txt, here and per platform
+```
+
+The Rust is `native/`, a Cargo workspace of its own (with its own lockfile):
+in the renderer's, cargo would unify this crate's `native` feature into the
+WASM build's dependency graph. The addon lands in its platform package,
+`npm/<platform>/ms-renderer-native.node`, which the loader finds as that package
+(pnpm links them all in this repository) or by path. The `addon` profile
+unwinds on panic, so a Rust panic is a JS error rather than the end of the
+process. CI builds every platform's (`addons` in `ci.yml`), and the release
+publishes the platform packages before this one; each refuses to pack without
+its addon. `native/about.toml` lists the licences the notices accept: ISC joins
+the renderer's list, for `libloading`.
+
+## Traps
+
+- **One GPU device per thread.** Every call must come from the JS thread that
+  made the renderer. Call `NativeRenderer.releaseDevice()` after freeing the last
+  renderer: left to process teardown, the device can outlive its driver.
+- **No adapter, no renderer.** `NativeRenderer.create` throws on a machine with
+  no GPU and no software adapter. On Linux without a GPU, install Mesa's Vulkan
+  drivers (`mesa-vulkan-drivers`, lavapipe). The GPU tests skip, saying so,
+  when there is none.
+- **SVG text is not drawn.** `rasterizeSvg` carries no fonts.

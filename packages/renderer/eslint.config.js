@@ -25,6 +25,11 @@ export default defineConfig([
           caughtErrors: "none",
         },
       ],
+      // A server installs this package too, and the library build bundles anything but core: a platform's media
+      // library is handed in by the platform (`StorageOptions.videos`), never imported here.
+      "no-restricted-imports": ["error", {
+        patterns: [{ group: ["mediabunny", "mediabunny/*", "@mediabunny/*"], message: "@motionscript/browser passes its video opener in." }],
+      }],
     },
   },
 ]);

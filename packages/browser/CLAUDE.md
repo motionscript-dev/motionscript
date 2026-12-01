@@ -5,17 +5,16 @@ Traps for editing the browser platform. Overview and commands are in `README.md`
 ## Registration and bundling
 
 - **Register nothing on import.** The package is `sideEffects: false`; module-level state (`setAssetByteSource`, the compiler memo) is fine, a module-scope call is not.
-- **`test/tree-shaking.node.test.ts` is the guard.** It bundles each entry that draws with rolldown and requires the renderer in the output, and requires `mixAudio` alone to carry none. Keep it passing when adding an entry.
-- **`@motionscript/core` stays the one peer dependency; `@motionscript/renderer` is a dependency.** `scripts/build-browser.mjs` reads the peers to decide what stays external, so the CDN build bundles the renderer and copies its WASM (`motionscriptBrowser.assets`); dropping core from the peers quietly bundles a second core into `dist/browser/` and `instanceof` fails across packages with no error. `test/cdn-build.node.test.ts` pins the bare imports of the output. `dist/browser/` is generated; never edit it. The renderer imports nothing from this package (it would be a cycle turbo refuses); what it needs from here, such as `loadAssetBytes`, is handed to `createWgpuRenderer` (`src/renderer.ts`).
-- **Every entry that draws goes through `loadRenderer`** (`src/renderer.ts`), which rejects with `WebGpuUnavailableError` where there is no WebGPU adapter; `mixTimelineAudio` only measures text and loads it with `gpu: false`.
-- **`dist/` loads in plain Node.** The build runs `tsc-alias --resolve-full-paths`, so every relative import carries its `.js`; `headless` imports `drawFrameAt` from here in Node. Without it Node fails on the first extensionless import.
-- **The root barrel is an exact list** (`test/package-surface.test.ts`). `WebExporter`, `loadRenderer`, `resolveDynamicNodes` and `DEFAULT_OUTPUT` stay off it.
+- **`test/tree-shaking.node.test.ts` is the guard.** It bundles each entry that draws with rolldown and requires the renderer in the output, and requires `webAudioPlatform` alone to carry none. Keep it passing when adding an entry.
+- **`@motionscript/core` stays the one peer dependency; `@motionscript/renderer` and `@motionscript/runtime` are dependencies.** `scripts/build-browser.mjs` reads the peers to decide what stays external, so the CDN build bundles runtime and the renderer and copies the renderer's WASM (`motionscriptBrowser.assets`); dropping core from the peers quietly bundles a second core into `dist/browser/` and `instanceof` fails across packages with no error. `test/cdn-build.node.test.ts` pins the bare imports of the output. `dist/browser/` is generated; never edit it. The renderer imports nothing from this package (it would be a cycle turbo refuses); what it needs from here, such as `loadAssetBytes`, is handed to `createWgpuRenderer` (`src/renderer.ts`).
+- **Every entry that draws goes through `loadRenderer`** (`src/renderer.ts`), which rejects with `WebGpuUnavailableError` where there is no WebGPU adapter; `mixTimelineAudioInPage` (`src/mix-timeline-audio.ts`) only measures text and loads it with `gpu: false`.
+- **The root barrel is an exact list** (`test/package-surface.test.ts`). `WebExporter`, `loadRenderer`, `resolveDynamicNodes` and `DEFAULT_OUTPUT` stay off it, and so does anything platform-neutral: the frame loop, geometry and mixer belong in `@motionscript/runtime`, which must not import this package or touch a DOM.
 - **`src/audio/` imports no renderer value** (a type-only import is fine), so `@motionscript/browser/audio` loads without the WASM. `cdn-build.node.test.ts` checks it.
 
 ## WASM URLs
 
 - **The renderer's WASM resolves beside its module by default; `rendererWasmUrl` overrides it** on every entry that draws. `compilerWasmUrl` is memoised in `src/dynamic-nodes.ts`: the first call wins and a failed init is permanent.
-- **Compute a default URL lazily, inside the function.** `import.meta.url` is empty in an IIFE bundle (the headless page), and `new URL(...)` at import throws before a caller can pass the explicit one.
+- **Compute a default URL lazily, inside the function.** `import.meta.url` is empty in an IIFE bundle, and `new URL(...)` at import throws before a caller can pass the explicit one.
 - **In the CDN build both default URLs 404.** A host passes `rendererWasmUrl` and `compilerWasmUrl`.
 
 ## Ticker and sessions

@@ -1,0 +1,44 @@
+// @motionscript/server: render Motion Script projects from Node, in this process, on the native renderer
+// (`@motionscript/renderer-native`) through the same storage, adapter, backend and frame loop a page runs, so a server
+// export and a user's preview are the same code. Video is encoded by the host's ffmpeg.
+//
+//     const engine = createServerEngine({ projectRoot: './my-project' });
+//     const still = await engine.renderImage({ document, frame: 'last' });
+//     const video = await engine.renderVideo({ document });
+//
+// The entry is a **file** (a module such as `src/project.ts` exporting the `nodes` and `shaders` its documents name, and
+// optionally a default project): node types are classes, which do not survive a process boundary, so the entry is
+// bundled and imported. Documents are data and arrive per request.
+
+export { MotionScriptServerEngine, createServerEngine } from './server-engine.js';
+export type { ServerEngineOptions, ServerImageOptions, ServerImage, ServerVideoOptions } from './server-engine.js';
+
+export {
+    EngineError,
+    isEngineError,
+    type EngineErrorCode,
+} from './errors.js';
+
+export {
+    parseFrameSelector,
+    toFrameSpec,
+    type FrameSelector,
+    type FrameSpec,
+    type ParsedFrame,
+} from './frame.js';
+
+// Option parsers, for a service validating a request body at the edge: each
+// throws INVALID_OPTION naming the value it refused. The engine itself does not
+// call them.
+export {
+    parseBitrate,
+    parseCodec,
+    parseConcurrency,
+    parseImageFormat,
+    parseScale,
+    parseSupersample,
+    parseTimeout,
+    type ResolvedImageFormat,
+    type VideoCodec,
+    type ImageFormat,
+} from './validate.js';

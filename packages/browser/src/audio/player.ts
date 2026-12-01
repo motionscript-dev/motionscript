@@ -1,7 +1,7 @@
 import { AudioSink, AudioRequest } from "@motionscript/core";
-import { AudioBusGraph } from "./bus-graph";
-import { applyLoop, wrapIntoRegion } from "./loop-region";
-import { applySpeedToPlaybackRate, buildAudioEffectGraph, buildLevel, playbackOf, sourceOffsetOf } from "./effect-graph";
+import {
+    AudioBusGraph, applyLoop, applySpeedToPlaybackRate, buildAudioEffectGraph, buildLevel, playbackOf, sourceOffsetOf, wrapIntoRegion,
+} from "@motionscript/runtime";
 
 type ActiveSource = {
     source: AudioBufferSourceNode;

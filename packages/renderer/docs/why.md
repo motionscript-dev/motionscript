@@ -8,17 +8,17 @@ Status: experimental (2026-11-30)
 
 ### Context
 
-`@motionscript/headless` renders from Node. The renderer now builds natively (`@motionscript/renderer-node`), so a Node host can draw without a page, but everything that turns a scene into renderer calls (the storage adapter, the adapter's render context, `WgpuBackend`) lives here in TypeScript.
+`@motionscript/server` renders from Node. The renderer now builds natively (`@motionscript/renderer-native`), so a Node host can draw without a page, but everything that turns a scene into renderer calls (the storage adapter, the adapter's render context, `WgpuBackend`) lives here in TypeScript.
 
 ### Decision
 
-`createHostRenderer` runs that same code over what the host hands in: a surface with the WASM `Renderer`'s methods (the addon's `NodeRenderer`), a text shaper (its `MsText`), image decoders returning premultiplied pixels (`RgbaImage`), and a byte loader. The storage adapter takes its decoders and shaper as options (`ImageDecoder`, `createShaper`; the browser's `createImageBitmap` and the WASM `MsText` by default), and `HostRenderContext` is the native-export context generalised: the export's recorder is one surface, a native renderer another. It loads no WASM. A second, Node-only adapter and context were ruled out: they would drift from the page's, and pixel parity between a preview and a server render is the point.
+`createHostRenderer` runs that same code over what the host hands in: a surface with the WASM `Renderer`'s methods (the addon's `NativeRenderer`), a text shaper (its `MsText`), image decoders returning premultiplied pixels (`RgbaImage`), and a byte loader. The storage adapter takes its decoders and shaper as options (`ImageDecoder`, `createShaper`; the browser's `createImageBitmap` and the WASM `MsText` by default), and `HostRenderContext` is the native-export context generalised: the export's recorder is one surface, a native renderer another. It loads no WASM. A second, Node-only adapter and context were ruled out: they would drift from the page's, and pixel parity between a preview and a server render is the point.
 
 ### Consequences
 
 - An effect's aux texture (a LUT, the `ascii` atlas) goes up as pixels where there is no `OffscreenCanvas`.
 - The `ascii` effect still rasterises its atlas through canvas 2D, so it does not draw in Node.
-- Video clips go the same way: the storage adapter's `VideoOpener` (mediabunny over WebCodecs by default) yields `ReaderSample`s, and `VideoReader` keeps its one-stream, look-ahead logic whoever decodes. A Node host decodes with ffmpeg.
+- Video clips go the same way: the storage adapter's `VideoOpener`, handed in by the platform (browser's is mediabunny over WebCodecs, in `@motionscript/browser`, so a server never installs mediabunny), yields `ReaderSample`s, and `VideoReader` keeps its one-stream, look-ahead logic whoever decodes. A Node host decodes with ffmpeg.
 
 ## A host process can replay the renderer's call stream natively
 
@@ -138,13 +138,13 @@ The wgpu renderer (`packages/renderer`) became the primary backend with CanvasKi
 - `@motionscript/canvaskit` and `@motionscript/skia-render` are deleted, and with them the three.js 3D backend and every benchmark against CanvasKit or other frameworks. `@motionscript/renderer` draws 2D and 3D (`crates/render3d` keeps three r185's conventions, `packages/renderer/docs-3d-coverage.md`).
 - `@motionscript/browser` depends on the renderer and builds it in: no `renderer` option, no fallback. Where there is no WebGPU adapter every entry that draws rejects with `WebGpuUnavailableError`. The renderer imports nothing from `browser` (that would be a cycle); what it needs from the platform is handed to `createWgpuRenderer`. The export frame loop that lived in `skia-render` is `browser`'s (`src/frame-loop.ts`).
 - SkSL is gone from core: `ShaderLanguage` is `"wgsl"`. Document format 2 stamps `language: "sksl"` on a stored SkSL shader (and renames the retired `sksl` effect key) so it keeps loading, keeps its source, draws nothing and is reported as a `shader` render issue asking for a WGSL port.
-- `headless` always launches its page with WebGPU, on SwiftShader's adapter with `softwareRender`; e2e is the wgpu lane alone.
+- `server` renders in-process on the native renderer, on a software adapter with `softwareRender`; e2e is the wgpu lane alone.
 
 ### Consequences
 
 - A browser without WebGPU cannot play or export a scene. A host checks `isWgpuSupported()` and says so.
 - Building the engine needs Rust and `wasm-bindgen-cli`: `pnpm build:lib` builds the renderer's WASM before `browser`.
-- On Linux, anything that reads a frame back (browser tests, e2e, headless) runs headed under Xvfb, since a headless page reads a SwiftShader WebGPU canvas back empty.
+- On Linux, anything that reads a frame back (browser tests) runs headed under Xvfb, since a headless page reads a SwiftShader WebGPU canvas back empty.
 - 3D that only three.js drew is skipped and reported as `missing` until the renderer implements it: glTF models and their clips, `matcap` and GLSL `shader` materials, texture maps other than `map` and a toon `gradientMap`, and a physical material's sheen, iridescence, anisotropy and dispersion.
 - The image decode-resolution ladder and the CanvasKit-specific tests went with `skia-render`; the renderer decodes at its own texture limit.
 - Every package is Apache-2.0; the BSD-3 split is gone. The two npm packages stay published at their last version and are deprecated there.

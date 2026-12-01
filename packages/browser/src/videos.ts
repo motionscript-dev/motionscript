@@ -1,0 +1,72 @@
+// The page's video opener for the renderer's storage adapter: mediabunny demuxes, WebCodecs decodes. It lives here, not
+// in the renderer, so a server (which opens videos with ffmpeg) never installs mediabunny.
+
+import { ALL_FORMATS, BlobSource, EncodedPacketSink, Input, type InputVideoTrack, UrlSource, VideoSampleSink } from "mediabunny";
+import type { VideoAccess, VideoOpener } from "@motionscript/renderer";
+
+/** Addresses a video is read from in ranges rather than downloaded whole. */
+const STREAMABLE = /^https?:/i;
+
+/**
+ * mediabunny over WebCodecs. Bytes the host holds are opened as they are.
+ * Anything else is read in ranges as frames are asked for, each request at the
+ * source's current address, instead of being downloaded whole before the first
+ * frame; a server that will not serve ranges gets the whole download.
+ */
+export const browserVideos: VideoOpener = {
+    async open(src, access) {
+        const { input, track } = await openInput(src, access);
+        const [duration, width, height] = await Promise.all([input.computeDuration(), track.getDisplayWidth(), track.getDisplayHeight()]);
+        const sink = new VideoSampleSink(track);
+        const packets = new EncodedPacketSink(track);
+        return {
+            duration,
+            width,
+            height,
+            frames: {
+                async *samples(start) {
+                    for await (const sample of sink.samples(start)) {
+                        yield {
+                            timestamp: sample.timestamp,
+                            async image() {
+                                const frame = sample.toVideoFrame();
+                                try {
+                                    return await createImageBitmap(frame);
+                                } finally {
+                                    frame.close();
+                                }
+                            },
+                            close: () => sample.close(),
+                        };
+                    }
+                },
+                keyFrameAt: async (time) => (await packets.getKeyPacket(time, { metadataOnly: true }))?.timestamp ?? null,
+            },
+            dispose: () => input.dispose(),
+        };
+    },
+};
+
+async function openInput(src: string, access: VideoAccess): Promise<{ input: Input; track: InputVideoTrack }> {
+    const url = access.address();
+    const local = access.local ? await access.local(url).catch(() => null) : null;
+    if (!local && STREAMABLE.test(url)) {
+        const streamed = new Input({
+            source: new UrlSource(url, {
+                fetchFn: (_request, init) => fetch(access.address(), init),
+                getRetryDelay: (attempts) => (attempts < 2 ? 0.5 : null),
+            }),
+            formats: ALL_FORMATS,
+        });
+        const track = await streamed.getPrimaryVideoTrack().catch(() => null);
+        if (track) return { input: streamed, track };
+        streamed.dispose();
+    }
+    const input = new Input({ source: new BlobSource(local ?? (await access.bytes(url))), formats: ALL_FORMATS });
+    const track = await input.getPrimaryVideoTrack();
+    if (!track) {
+        input.dispose();
+        throw new Error(`loadVideo(${src}): no video track`);
+    }
+    return { input, track };
+}

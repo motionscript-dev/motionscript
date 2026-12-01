@@ -1,11 +1,12 @@
 // The package's library build: the engine entry (src/engine) as ESM in dist/,
-// with core and mediabunny left as imports and the renderer's WASM
-// emitted beside it.
+// with core left as an import and the renderer's WASM emitted beside it. Nothing
+// else is imported: a server installs this package, so a browser-only dependency
+// (mediabunny for video) belongs to @motionscript/browser, which passes it in.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
 
-const external = /^(@motionscript\/core(\/.*)?|mediabunny)$/;
+const external = /^@motionscript\/core(\/.*)?$/;
 const WASM = "ms_renderer_bg.wasm";
 const DEFAULT_URL = `new URL('${WASM}', import.meta.url)`;
 const HIDDEN_URL = `new URL('ms_renderer_bg' + '.wasm', import.meta.url)`;
