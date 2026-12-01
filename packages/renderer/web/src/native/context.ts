@@ -80,9 +80,9 @@ export class HostRenderContext extends WgpuRenderContext {
         }
     }
 
-    /** The frame last drawn, as the renderer's RGBA8 readback (premultiplied alpha). */
-    readPixels(): Promise<Uint8Array> {
-        return this.backend.readPixels();
+    /** The frame last drawn, as the renderer's RGBA8 readback (premultiplied alpha), each block of `downsample` pixels square averaged into one on the GPU. */
+    readPixels(downsample = 1): Promise<Uint8Array> {
+        return this.backend.readPixels(downsample);
     }
 
     /** Settles once every user shader the last frames used has compiled (or failed). */

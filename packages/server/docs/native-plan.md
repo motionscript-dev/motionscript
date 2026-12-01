@@ -169,14 +169,9 @@ Each phase ends green on `pnpm check` and on its own render test.
 
 - An untagged clip is read as BT.709, which is what browsers are believed
   to assume for HD video; not compared against Chromium.
-- `hardwareAcceleration` is ignored: ffmpeg's software encoders only. A
-  hardware path (VideoToolbox, NVENC) would be a choice of encoder in
-  `sink.ts`.
-- Video is about 3× slower than 1.0.0's Chromium path (benchmark below): each
-  frame is read back at the supersampled size (33 MB at 4K) and ffmpeg
-  downsamples on one core before libx264. Downsample on the GPU before the
-  readback, overlap the readback with the next draw, and use a hardware
-  encoder where there is one.
+- The readback is synchronous: the GPU copy (about 3 ms a frame at 1080p)
+  does not overlap the next frame's scene evaluation. Encoding is the slower
+  stage, so this waits until it is not.
 - `softwareRender` on macOS rejects a still: there is no software adapter.
   The e2e harness draws on the GPU there with `MS_E2E_GPU=1`.
 - Soft failures reach `onMessage` by capturing `console.warn` and
@@ -212,3 +207,21 @@ processes; memory is the whole process tree's peak.
 The two stills were pixel-identical. ffmpeg alone, fed the same 300 4K frames
 from a file, takes 3.55 s with this sink's arguments: 2.86 s of it the area
 downsample, on one core; libx264 on already-1080p frames takes 1.57 s.
+
+### After the GPU downsample (2026-11-30)
+
+Same scene and machine. Frames are averaged down on the GPU before the
+readback (`read_pixels(downsample)` in the addon, a box filter matching
+ffmpeg's `area` scaler: 62 dB PSNR between the two files), one frame's write to
+ffmpeg stays in flight while the next draws, and the encoder is the machine's
+hardware one where it works (`hardwareAcceleration`).
+
+| 10 s video | 1.0.0 (Chromium) | Before | VideoToolbox | libx264 |
+|---|---|---|---|---|
+| Export alone | 2.18 s | 6.39 s | 2.32 s | 3.54 s |
+| Process start to file | 3.13 s | 6.54 s | 2.45 s | 3.67 s |
+| Peak memory | 1339 MB | 1092 MB | 406 MB | 1057 MB |
+
+Per frame with libx264 before: 9.8 ms readback (a new 4K texture and 33 MB
+buffer each frame) and 9.8 ms waiting on ffmpeg's single-core downsample and
+encode. After, with VideoToolbox: about 3 ms readback, the rest the encoder.

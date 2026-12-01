@@ -45,7 +45,11 @@ attaches to it as it does to the WASM build. It differs in three places:
   return them. A browser image source throws.
 - **Blocking readback.** `read_pixels` and `wait_gpu` block the thread on the
   GPU before their promise resolves. `render` does nothing: a native frame is
-  drawn when it is read.
+  drawn when it is read. `read_pixels(downsample)` averages each block that many
+  pixels square on the GPU before the copy (a box filter, as ffmpeg's `area`
+  scaler), so a supersampled export reads its output size; the size must be a
+  whole multiple of it. The textures and buffer a readback uses are kept while
+  the size and factor hold.
 
 `MsText` and `validate_shader` answer exactly as the WASM build does, because
 they run the same Rust code (`ms-text`'s `FlatText`, `ms-renderer`'s

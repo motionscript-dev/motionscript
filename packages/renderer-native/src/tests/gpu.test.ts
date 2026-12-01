@@ -10,7 +10,7 @@ import { decodeImage, encodePng, NativeRenderer } from "../index.js";
 interface Backend {
     attach(renderer: unknown, memory: unknown, width: number, height: number): void;
     sync(doc: unknown): void;
-    readPixels(): Promise<Uint8Array>;
+    readPixels(downsample?: number): Promise<Uint8Array>;
 }
 interface Context {
     readonly doc: unknown;
@@ -38,18 +38,21 @@ const adapter = (() => {
 const W = 64;
 const H = 32;
 
-/** What the page does per frame: draw into a context, sync its Doc into the backend, read back. */
-async function frame(draw: (g: Graphics2D) => Graphics2D): Promise<Uint8Array> {
+/** What the page does per frame: draw into a context, sync its Doc into the backend, read back (at each of `downsample`). */
+async function frames(draw: (g: Graphics2D) => Graphics2D, ...downsample: number[]): Promise<Uint8Array[]> {
     const renderer = NativeRenderer.create(W, H);
     const backend = new WgpuBackend();
     backend.attach(renderer, renderer.memory, W, H);
     const ctx = new WgpuRenderContext(W, H, () => ({ width: 0, height: 0 }));
     ctx.execute(() => ctx.draw(draw(new Graphics2D())));
     backend.sync(ctx.doc);
-    const px = await backend.readPixels();
+    const out: Uint8Array[] = [];
+    for (const d of downsample.length > 0 ? downsample : [1]) out.push(await backend.readPixels(d));
     renderer.free();
-    return px;
+    return out;
 }
+
+const frame = async (draw: (g: Graphics2D) => Graphics2D) => (await frames(draw))[0];
 
 const at = (px: Uint8Array, x: number, y: number) => [...px.subarray((y * W + x) * 4, (y * W + x) * 4 + 4)];
 
@@ -67,6 +70,31 @@ describe.skipIf(!adapter)("NativeRenderer under the page's WgpuBackend", () => {
         const px = await frame((g) => g.ellipse({ width: 20, height: 20 }).fill("#0000ff"));
         expect(at(px, W / 2, H / 2)).toEqual([0, 0, 255, 255]);
         expect(at(px, 0, 0)).not.toEqual([0, 0, 255, 255]);
+    });
+
+    it("averages each block on the GPU when reading back downsampled, as a box filter over the full frame would", async () => {
+        const scene = (g: Graphics2D) => g.ellipse({ width: 40, height: 22 }).fill("#ff8000").rect({ x: 6, y: -4, width: 13, height: 9 }).fill("#2060ff");
+        const [full, half] = await frames(scene, 1, 2);
+        expect(half.length).toBe((W / 2) * (H / 2) * 4);
+        let worst = 0;
+        let edges = 0;
+        for (let y = 0; y < H / 2; y++) {
+            for (let x = 0; x < W / 2; x++) {
+                for (let c = 0; c < 4; c++) {
+                    const block = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([dx, dy]) => full[((2 * y + dy) * W + 2 * x + dx) * 4 + c]);
+                    const mean = block.reduce((a, b) => a + b, 0) / 4;
+                    worst = Math.max(worst, Math.abs(half[(y * (W / 2) + x) * 4 + c] - mean));
+                    if (Math.max(...block) !== Math.min(...block)) edges++;
+                }
+            }
+        }
+        // Anti-aliased edges, so the blocks are not all flat and the mean is tested; within rounding of it.
+        expect(edges).toBeGreaterThan(20);
+        expect(worst).toBeLessThanOrEqual(1);
+    });
+
+    it("refuses a downsample that does not divide the size", async () => {
+        await expect(frames((g) => g.rect({ width: W, height: H }).fill("#ff0000"), 3)).rejects.toThrow(/multiple of 3/);
     });
 
     it("reads back pixels that encode to a PNG", async () => {

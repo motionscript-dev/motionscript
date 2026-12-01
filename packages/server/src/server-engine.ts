@@ -51,7 +51,7 @@ export interface ServerVideoOptions {
     codec?: 'avc' | 'hevc' | 'av1' | 'vp9';
     /** Bits per second; defaults to 0.2 bits per pixel per frame. */
     bitrate?: number;
-    /** Accepted for compatibility and ignored: ffmpeg's software encoders are used. */
+    /** Default `'no-preference'`: the machine's hardware encoder where one works (VideoToolbox on a Mac, NVENC on an NVIDIA GPU), else ffmpeg's software one. `'prefer-software'` for the same bytes across machines. */
     hardwareAcceleration?: 'no-preference' | 'prefer-hardware' | 'prefer-software';
     includeAudio?: boolean;
     /** Runs of frames rendered and encoded at once, joined without re-encoding (default 1). */
@@ -120,13 +120,13 @@ export class MotionScriptServerEngine {
     /** Encoded by ffmpeg (`ffmpegPath`). `concurrency` runs of frames are exported at once and joined without re-encoding. */
     async renderVideo(options: ServerVideoOptions = {}): Promise<Uint8Array> {
         const { engine, project, video } = await this.engine();
-        const { concurrency = 1, document, codec, bitrate, supersample, scale, includeAudio } = options;
+        const { concurrency = 1, document, codec, hardwareAcceleration, bitrate, supersample, scale, includeAudio } = options;
         return this.reporting(async () => {
             const request = {
                 project: resolveProjectDocument(documentOf(document, project) as never, {}, engine),
                 registry: engine.registry,
                 manifest: engine.manifest,
-                scale, supersample, codec, bitrate, includeAudio,
+                scale, supersample, codec, hardwareAcceleration, bitrate, includeAudio,
                 onIssue: warnIssue,
             };
             const tools = video();

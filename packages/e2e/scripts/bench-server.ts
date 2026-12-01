@@ -50,7 +50,8 @@ function runOnce(engine: string, scenario: string): Promise<Run> {
         const child = spawn(process.execPath, [WORKER, engine, scenario, workdir], { stdio: ['ignore', 'pipe', 'inherit'] });
         let out = '';
         let peak = 0;
-        const timer = setInterval(() => { peak = Math.max(peak, treeRssKb(child.pid!)); }, 50);
+        // Every 250 ms: sampling faster costs enough CPU to slow the render it measures.
+        const timer = setInterval(() => { peak = Math.max(peak, treeRssKb(child.pid!)); }, 250);
         child.stdout.on('data', (chunk) => { out += chunk; });
         child.on('exit', (code) => {
             clearInterval(timer);

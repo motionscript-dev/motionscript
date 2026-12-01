@@ -71,19 +71,21 @@ tree, ffmpeg and Chromium included (`packages/e2e/scripts/bench-server.ts`).
 
 | | 1.0.0 (Chromium) | Native |
 |---|---|---|
-| Ready to render (`start()`) | 0.87 s | 0.15 s |
-| One still, from a cold process | 1.09 s | 0.33 s |
-| Peak memory, one still | 1.29 GB | 0.25 GB |
-| 10 s video | 2.0 s (149 fps) | 6.4 s (47 fps) |
-| 10 s video with audio | 2.1 s | 6.6 s |
-| Peak memory, video | 1.31 GB | 1.09 GB, ffmpeg about 0.67 GB of it |
+| Ready to render (`start()`) | 0.87 s | 0.12 s |
+| One still, from a cold process | 1.08 s | 0.31 s |
+| Peak memory, one still | 1.29 GB | 0.23 GB |
+| 10 s video, process start to file | 3.13 s | 2.45 s (VideoToolbox), 3.67 s (libx264) |
+| 10 s video, the export alone | 2.18 s (137 fps) | 2.32 s (129 fps), 3.54 s (85 fps) |
+| 10 s video with audio, the export alone | 2.15 s | 2.59 s, 3.64 s |
+| Peak memory, video | 1.34 GB | 0.41 GB (VideoToolbox), 1.06 GB (libx264) |
 | Install | 98 MB of packages and a 192 MB Chromium | 85 MB of packages, no browser (`node-web-audio-api` is 45 MB of it, the platform addon 11 MB) |
 
-Video is slower than the Chromium build was: Chromium downsampled on the GPU and
-encoded on the hardware encoder, while this path reads each 4K frame back
-(33 MB), pipes it to ffmpeg, and ffmpeg downsamples on one core (about 2.9 s of
-the 6.4) and encodes with libx264. Downsampling on the GPU before the readback
-and encoding on hardware where there is one are the fix.
+Each frame is drawn at the supersampled size, averaged down to the output size
+on the GPU (a box filter, what ffmpeg's `area` scaler did on the CPU: the two
+files measure 62 dB PSNR apart) and read back, 8 MB a frame at 1080p; ffmpeg
+only converts to 4:2:0 and encodes, and the next frame draws while it does.
+Encoding is the slowest stage, so the hardware encoder sets the pace where
+there is one.
 
 ## The project entry
 
@@ -138,8 +140,11 @@ extension.
   `INVALID_OPTION`), `bitrate` (bits per second) to 0.2 bits per pixel per
   frame, and `includeAudio: false` writes no audio track (AAC, 192 kbps,
   otherwise). Video is BT.709 4:2:0 with a key frame every second.
-  `hardwareAcceleration` is accepted and ignored: ffmpeg's software encoders are
-  used. `concurrency` is below.
+  `hardwareAcceleration` (default `'no-preference'`) picks the machine's
+  hardware encoder where this ffmpeg has one that works here (VideoToolbox on a
+  Mac, NVENC on an NVIDIA GPU; probed once per process), else the software one;
+  `'prefer-software'` uses libx264, libx265 or libsvtav1 first, for the same
+  bytes on every machine. `concurrency` is below.
 - `engine.listTracks()`, `engine.projectName()` and `engine.fps()` describe the
   entry's default project.
 - `engine.close()` disposes the engine and releases the GPU device. A closed engine throws `CLOSED`.
