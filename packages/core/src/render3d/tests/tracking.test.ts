@@ -6,7 +6,8 @@ import { Rect } from "@/components/builtins/geometry/geometry";
 import { Graphics3D } from '@/render3d/graphics3d';
 import { Scene3D } from '@/render3d/scene3d';
 import { declare3DResources as declareStatic } from '@/render3d/tracking';
-import { Geo, Mat, Tex } from '@/render3d/builders';
+import { Env, Fog, Geo, Mat, Post, Tex } from '@/render3d/builders';
+import { Gpu } from '@/render3d/gpu';
 import {
     canvas3DResourceKey, parseCanvas3DResourceKey,
     type Canvas3DResourceKind,
@@ -106,16 +107,48 @@ describe('declare3DResources: surface textures', () => {
     });
 });
 
+describe('declare3DResources: shaders', () => {
+    it('declares the images a scene’s shaders, passes and programs read', () => {
+        const source = 'fn any() { }';
+        const program = Gpu.program({
+            buffers: { agents: Gpu.buffer({ type: 'vec4f', count: 4 }), verts: Gpu.buffer({ type: 'vec4f', count: 4 }) },
+            inputs: { textures: { field: '/field.png' } },
+            passes: [Gpu.kernel(source, { over: 'agents' })],
+        });
+        const scene = new Scene3D()
+            .draw(new Graphics3D()
+                .box({ material: Mat.shader(source, { textures: { wood: '/wood.png' } }) })
+                .volume({ material: Mat.volume(source, { textures: { dye: '/dye.png' } }) })
+                .particles({ count: 4, material: Mat.basic(), from: program.buffers.agents }))
+            .draw(new Graphics3D().mesh(Geo.gpu({ vertices: program.buffers.verts })))
+            .environment(Env.shader(source, { textures: { stars: '/stars.png' } }))
+            .fog(Fog.volume(source, { textures: { haze: '/haze.png' } }))
+            .post(Post.shader(source, { textures: { lut: '/lut.png' } }));
+        const { scope, recorded } = recordingScope();
+
+        declareStatic(scene, scope);
+
+        // Followed into the program once, however many of its buffers are read.
+        expect(recorded.images).toEqual(['/wood.png', '/dye.png', '/field.png', '/haze.png', '/stars.png', '/lut.png']);
+    });
+});
+
 describe('declare3DResources: loaders', () => {
     beforeEach(() => vi.resetModules());
 
-    it('declares no loader while no backend has registered one', async () => {
+    it('declares a loader the storage adapter runs while no backend has registered one', async () => {
         const { declare3DResources, Graphics3D } = await fresh();
         const { scope, recorded } = recordingScope();
 
         declare3DResources(new Graphics3D().model({ src: '/crate.glb' }), scope);
+        const again = recordingScope();
+        declare3DResources(new Graphics3D().model({ src: '/crate.glb' }), again.scope);
 
-        expect(recorded.loaders).toEqual([]);
+        expect(recorded.loaders.map((l) => l.key)).toEqual(['three:gltf:/crate.glb']);
+        expect(again.recorded.loaders[0].load).toBe(recorded.loaders[0].load);
+        const loadResource3D = vi.fn(async () => { });
+        await recorded.loaders[0].load({ loadResource3D } as never);
+        expect(loadResource3D).toHaveBeenCalledWith('gltf', '/crate.glb');
     });
 
     it('declares a model op as a gltf loader keyed by the shared key', async () => {

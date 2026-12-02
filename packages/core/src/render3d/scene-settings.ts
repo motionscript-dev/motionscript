@@ -1,10 +1,10 @@
 import type { Color } from "@/attributes/shape/fill/color/parser";
 import type { Passthrough3D } from "./geometry";
 import type { Uniform3D } from "./material";
+import type { ShaderSource3D } from "./shader";
 import type { Vector3Input } from "./vector3";
 
-/**
- /** Depth haze fading distant geometry toward a colour. One shape: {@link density} gives exponential fog, {@link near}/{@link far} linear. `color` is derived from the viewport's own fill when omitted; fog that doesn't match what is behind it reads as a grey wall, not distance. */
+/** Depth haze fading distant geometry toward a colour, or air written in WGSL. {@link shader} is a volume marched through the scene, {@link density} exponential fog, {@link near}/{@link far} linear; `Fog` builds each. `color` is derived from the viewport's own fill when omitted; fog that doesn't match what is behind it reads as a grey wall, not distance. */
 export interface FogData3D {
     color?: Color;
     /** Linear fog: distance at which fog begins. */
@@ -13,6 +13,12 @@ export interface FogData3D {
     far?: number;
     /** Exponential-squared falloff. Wins over {@link near}/{@link far}. */
     density?: number;
+    /** The scene's air as `fn medium(in: VolumeIn) -> Medium`, lit and shadowed. Wins over the rest. */
+    shader?: ShaderSource3D;
+    /** With {@link shader}: samples along each ray. Default 48. */
+    steps?: number;
+    /** With {@link shader}: how far from the camera the air is marched. Default 200. */
+    reach?: number;
 }
 
 /**
@@ -20,23 +26,23 @@ export interface FogData3D {
  * panorama seen behind it. A solid colour, gradient or flat image behind the scene is a **2D fill** on the
  * `Canvas3D`; only a sky that *reprojects* as the camera turns needs the 3D pass.
  *
- * What renders today: only {@link preset} `"studio"` (a neutral grey room generated per renderer). {@link src} and
- * {@link faces} are declared, tracked by the asset window and recorded, but no backend loads an HDR, EXR or cubemap,
- * so an environment naming only those lights nothing and draws no {@link background}. {@link params} is not applied
- * either. In development the first of each warns.
+ * One source: {@link shader}, {@link src}, {@link faces} or {@link preset}, the first of them set. {@link params} is not
+ * applied; in development the first warns.
  */
 export interface EnvironmentData3D extends Passthrough3D {
-    /** A 360° panorama (`.hdr`/`.exr` for real IBL, or a plain image). **Not loaded yet**: see the type. */
+    /** A 360° equirectangular panorama: `.hdr` or `.exr` for real light, or a plain image. */
     src?: string;
-    /** Six faces in three's order: +X, −X, +Y, −Y, +Z, −Z. **Not loaded yet**: see the type. */
+    /** Six square faces (any of the kinds `src` takes) in three's order: +X, −X, +Y, −Y, +Z, −Z. */
     faces?: readonly string[];
-    /** A built-in studio interior. Needs no asset — the fastest way to good metal. The only environment that renders. */
+    /** A built-in studio interior. Needs no asset — the fastest way to good metal. */
     preset?: "studio";
+    /** A sky written in WGSL, `fn sky(dir: vec3f) -> vec3f`: what lit materials reflect, and the background when {@link background}. Wins over {@link preset}. */
+    shader?: ShaderSource3D;
     /** Multiplies the light received. Default 1. */
     intensity?: number;
-    /** Rotate the panorama, in **degrees**. */
+    /** Turns the environment, in **degrees**. */
     rotation?: Vector3Input;
-    /** Also draw it behind the scene, as an infinitely distant sky. Draws the `preset`; there is nothing to draw for `src`/`faces`. */
+    /** Also draw it behind the scene, as an infinitely distant sky. */
     background?: boolean;
     /** Blur applied to the background only, 0–1. Leaves the lighting sharp. */
     blur?: number;
@@ -81,19 +87,25 @@ export interface ToneSettings3D {
  * `effects` chain (vignette, grain, grading, blur, chromatic aberration) already runs over the composited result, and
  * viewport `antialias` does MSAA. What remains needs the 3D pass: `ssao` and `dof` read depth, `outline` reads object
  * ids, `bloom` reads **HDR radiance before tone mapping** (an emissive surface blooms here and merely brightens in 2D),
- * and `shaderPass` is the escape hatch. Post-processing forces an offscreen target, so any pass costs more than none.
+ * and `shader` is a pass of your own. Post-processing forces an offscreen target, so any pass costs more than none.
  *
- * **No pass is applied yet.** The chain is recorded and read only to track the textures a `shaderPass` names; a scene
- * with `bloom` renders like one without, and so does every `params`. The first `post` set in development warns.
- * Meanwhile use the 2D `effects` of the `Canvas3D`.
+ * They run in the order given, except `outline`, which is drawn over the tone-mapped picture so its colour is exact.
+ * `Post` builds each. `params` is not applied.
  */
 export type PostEffect3D =
     /** Bleeds light from bright pixels, in HDR. What makes `emission` actually glow. */
     | ({ type: "bloom"; strength?: number; radius?: number; threshold?: number } & Passthrough3D)
-    /** Contact shadows in creases, from screen-space geometry. */
+    /** Contact shadows in creases, from the depth of what is drawn. `radius` is how far a crease reaches, in world units (default 0.5); `intensity` how dark (default 1). */
     | ({ type: "ssao"; radius?: number; intensity?: number } & Passthrough3D)
+    /** A line around each object, where one ends and another (or nothing) begins. `thickness` in pixels of the viewport (default 2), black by default. */
     | ({ type: "outline"; color?: Color; thickness?: number } & Passthrough3D)
-    /** Depth of field. `focus` is the sharp distance, `aperture` the blur strength. */
+    /** Depth of field. `focus` is the sharp distance from the camera (default: the point it looks at), `aperture` how fast things blur away from it (default 0.02) and `maxBlur` the widest blur, as a share of the viewport's height (default 0.02). */
     | ({ type: "dof"; focus?: number; aperture?: number; maxBlur?: number } & Passthrough3D)
-    /** Anything expressible as one fragment pass inside the 3D composite. */
+    /** A pass over the whole frame in linear HDR, before tone mapping, written in WGSL as `fn post(in: PostIn) -> vec4f`. */
+    | ({ type: "shader" } & ShaderSource3D)
+    /**
+     * The old GLSL pass: recorded and never drawn.
+     *
+     * @deprecated Use the `shader` pass (`Post.shader`).
+     */
     | ({ type: "shaderPass"; fragment: string; uniforms?: Readonly<Record<string, Uniform3D>> } & Passthrough3D);

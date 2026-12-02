@@ -8,8 +8,10 @@ import {
     type ShadowSettings3D, type Shadows3D, type ToneSettings3D,
 } from "./scene-settings";
 import { warnInert3D } from "./inert";
+import { recordedSims3D, type Sim3D, type SimPast3D } from "./sims";
 import type { Shadow3D, Transform3D } from "./transform";
 import type { Color } from "@/attributes/shape/fill/color/parser";
+import type { Node } from "@/components/trees/node/node";
 
 /** Options accepted by {@link Scene3D.perspective}. */
 type ParamsOf<T extends { type: string }> = Omit<T, "type">;
@@ -34,6 +36,11 @@ export type Scene3DOp =
  * A bare `Scene3D` coerces to a `canvas3D` fill, so `fill={scene}` and `fill={["#0b0d12", scene]}` both work.
  */
 export class Scene3D extends RenderContext3D {
+    /** The viewport's seconds into its span: the clock of a sky, an air, a post pass and anything drawn outside a node. @internal */
+    elapsed?: number;
+    /** The viewport that recorded it and its clip's simulations. Private to the language: a scene compares as what it records, and these reach the whole clip. */
+    #origin: { readonly viewport: Node; readonly past: SimPast3D } | null = null;
+
     private _ops: Scene3DOp[] = [];
     private _camera: CameraData3D | null = null;
     private _fog: FogData3D | null = null;
@@ -48,7 +55,7 @@ export class Scene3D extends RenderContext3D {
 
     override begin(state: Node3DRenderState): void {
         // The node's id rides on the transform's `key` (the renderer's identity slot), so a group is cached against the node that opened it, not its index among siblings.
-        this._ops.push({ kind: "push", transform: { ...state.transform, key: state.id } });
+        this._ops.push({ kind: "push", transform: { ...state.transform, key: state.id, ...(state.time !== undefined && { time: state.time }) } });
         this._shadowScopes.push(state.transform?.shadow);
         this._depth++;
     }
@@ -110,13 +117,6 @@ export class Scene3D extends RenderContext3D {
 
     override environment(environment: EnvironmentData3D | null): this {
         if (environment) {
-            if (environment.src !== undefined || (environment.faces?.length ?? 0) > 0) {
-                warnInert3D(
-                    "environment-src",
-                    "An environment's `src` and `faces` (HDR, EXR, cubemap) are recorded, and no backend loads them. Only `preset: \"studio\"` is rendered: "
-                    + "without a preset the scene gets no image-based light and its `background` is not drawn.",
-                );
-            }
             if (environment.params && Object.keys(environment.params).length > 0) {
                 warnInert3D(
                     "environment-params",
@@ -140,11 +140,11 @@ export class Scene3D extends RenderContext3D {
 
     override post(effects: PostEffect3D | readonly PostEffect3D[]): this {
         const added = Array.isArray(effects) ? (effects as PostEffect3D[]) : [effects as PostEffect3D];
-        if (added.length > 0) {
+        const inert = added.filter((effect) => effect.type === "shaderPass");
+        if (inert.length > 0) {
             warnInert3D(
                 "post",
-                `Post-processing (${added.map((effect) => `"${effect.type}"`).join(", ")}) is recorded, and no backend applies a pass: the scene renders exactly as it would without \`post\`. `
-                + "Use the Canvas3D's 2D `effects` over the composited result instead.",
+                "A GLSL `shaderPass` is recorded, and no backend applies it. Write the pass in WGSL instead, as `Post.shader(source)`.",
             );
         }
         this._post.push(...added);
@@ -174,6 +174,20 @@ export class Scene3D extends RenderContext3D {
     }
     postEffects(): readonly PostEffect3D[] {
         return this._post;
+    }
+
+    /** Ties this scene to the viewport recording it, whose clip knows its simulations' earlier uniforms. @internal */
+    _recordedBy(viewport: Node, past: SimPast3D | null): void {
+        this.#origin = past && { viewport, past };
+    }
+
+    /** The simulations this scene reads, each with the uniforms every step so far had: what a backend replays them from. A scene of no clip takes them as constant. */
+    sims(): readonly Sim3D[] {
+        const origin = this.#origin;
+        return recordedSims3D(this).map((sim) => ({
+            key: sim.key,
+            track: { step: sim.program.step!, values: origin?.past.valuesOf(origin.viewport, sim) ?? [sim.uniforms] },
+        }));
     }
 
     /** True when nothing would be drawn (no mesh, light or other drawable); the node then skips the whole 3D pass. */

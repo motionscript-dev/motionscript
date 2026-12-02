@@ -5,7 +5,8 @@ import type {
     PlaneGeometry3D, PolyhedronGeometry3D, RingGeometry3D, SphereGeometry3D,
     TorusGeometry3D, TorusKnotGeometry3D, TubeGeometry3D,
 } from "./geometry";
-import type { Material3D, Shading3D } from "./material";
+import type { GpuBufferRef3D } from "./gpu";
+import type { Material3D, Shading3D, VolumeMaterial3D } from "./material";
 import type { Texture3D } from "./texture";
 import { resolveFill3D, type Fill3D } from "./fill3d";
 import { inspectDrawable3D } from "./inert";
@@ -54,12 +55,35 @@ export type Graphics3DOp =
         /** Replace materials on the loaded graph, keyed by mesh or material name. */
         override?: Readonly<Record<string, Material3D>>;
         transform?: Transform3D;
+    }
+    | {
+        kind: "particles";
+        geometry: Geometry3D;
+        material: Material3D;
+        count: number;
+        /** The buffer the copies come from, one element each. */
+        from?: GpuBufferRef3D;
+        /** Draw far to near. */
+        sort?: "depth";
+        /** Fade out within this distance of what is behind. */
+        soft?: number;
+        /** The buffer the count comes from, in place of `count`. */
+        indirect?: GpuBufferRef3D;
+        transform?: Transform3D;
+    }
+    | {
+        kind: "volume";
+        width: number;
+        height: number;
+        depth: number;
+        material: VolumeMaterial3D;
+        transform?: Transform3D;
     };
 
 /** Op kinds that put something in the scene; shared with `Scene3D` (this list plus `push`/`pop`/`light`/`camera`) so "is anything drawn here" has one definition. */
 /** @internal */
 export const DRAWABLE_KINDS: ReadonlySet<string> = new Set([
-    "mesh", "light", "instances", "points", "line", "sprite", "model",
+    "mesh", "light", "instances", "points", "line", "sprite", "model", "particles", "volume",
 ]);
 
 /**
@@ -166,7 +190,7 @@ type ParamsOf<G> = Omit<G, "type">;
 
 /**
  * What one 3D node draws: the `Graphics2D` of 3D. Records an ordered list of drawables (meshes, instanced meshes,
- * points, lines, sprites, models), each with its own geometry, material and local transform; camera, lights and
+ * points, lines, sprites, models, particles, volumes), each with its own geometry, material and local transform; camera, lights and
  * hierarchy belong to the `Node3D` tree and its scene. A built `Graphics3D` is spliced into a {@link RenderContext3D}.
  *
  *   render: (ctx) => ctx.draw(new Graphics3D()
@@ -371,6 +395,47 @@ export class Graphics3D {
         return this;
     }
 
+    /** Records `count` copies of one geometry (a unit quad in XY unless given) placed on the GPU: the material's `fn vertex` puts each copy where its element of a buffer says, by `in.instance`. */
+    particles(options: {
+        count: number;
+        material: Material3D;
+        geometry?: Geometry3D;
+        from?: GpuBufferRef3D;
+        sort?: "depth";
+        soft?: number;
+        indirect?: GpuBufferRef3D;
+        transform?: Transform3D;
+    }): this {
+        const { count, material, geometry, from, sort, soft, indirect, transform } = options;
+        if (!Number.isInteger(count) || count < 0) throw new TypeError(`Graphics3D.particles: \`count\` must be a whole number, not ${String(count)}.`);
+        this.record({
+            kind: "particles",
+            geometry: geometry ?? UNIT_QUAD,
+            material,
+            count,
+            ...(from !== undefined && { from }),
+            ...(sort !== undefined && { sort }),
+            ...(soft !== undefined && { soft }),
+            ...(indirect !== undefined && { indirect }),
+            transform,
+        });
+        return this;
+    }
+
+    /** Records a box of lit, shadowed air: smoke, fire, a cloud. `Mat.volume` says what fills it. */
+    volume(options: { width?: number; height?: number; depth?: number; material: VolumeMaterial3D } & Transform3D): this {
+        const { width, height, depth, material } = options;
+        this.record({
+            kind: "volume",
+            width: width ?? 1,
+            height: height ?? 1,
+            depth: depth ?? 1,
+            material,
+            transform: pickTransform(options),
+        });
+        return this;
+    }
+
     /** The recorded ops, in order. Replayed by the renderer. */
     ops(): readonly Graphics3DOp[] {
         return this._ops;
@@ -381,6 +446,8 @@ export class Graphics3D {
         return this._ops.length === 0;
     }
 }
+
+const UNIT_QUAD: Geometry3D = { type: "plane", width: 1, height: 1 };
 
 /** A 3D line's paint, mirroring the 2D `Stroke`. `cap`/`join` are absent (a GL line has no outline to cap); `weight` above 1 is ignored by most WebGL implementations, so draw a `tube` for a thick line. */
 export interface LineStroke3D {

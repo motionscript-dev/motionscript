@@ -127,7 +127,7 @@ export class AssetManager {
         const existing = this.loaderInFlight.get(key);
         if (existing) return existing;
 
-        const job = load()
+        const job = load(this.storageAdapter)
             .then(disposer => {
                 // A loader resolving nothing keeps its result resident on purpose (see `LoaderFn`); a no-op disposer keeps `loaderDisposers.has(key)` the single "already loaded" test.
                 this.loaderDisposers.set(key, disposer ?? NO_DISPOSE);

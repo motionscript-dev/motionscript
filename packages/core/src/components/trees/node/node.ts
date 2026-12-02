@@ -24,6 +24,7 @@ import type { PropLayer } from "./node-reactive";
 import { advanceNodeTime, createNodeTime, type MutableNodeTime, type NodeTime } from "@/components/trees/node/node-time";
 import type { PropInputs } from "@/attributes/properties/inputs";
 import { command } from "@/tween/command-decorator";
+import type { SimPast3D } from "@/render3d/sims";
 
 export type { NodeTime } from "@/components/trees/node/node-time";
 export type { PropInput, PropInputs } from "@/attributes/properties/inputs";
@@ -385,6 +386,35 @@ export abstract class Node<P extends NodeProps = NodeProps> implements PropHost 
     public get time(): NodeTime {
         if (_observer !== null) _observer.clock?.(this);
         return this._time;
+    }
+
+    /** @internal Where this node's row begins on the clip's clock, set by the clip that built it. A node that is no row has none. */
+    _spanStart: number | undefined;
+
+    /** @internal On a clip's root: what knows the uniforms its simulations had at their earlier steps. */
+    _sims: SimPast3D | null = null;
+
+    /** @internal The clip's {@link _sims}; `null` for a tree no clip built, and for a detached one. Reads nothing an observer hears. */
+    _simPast(): SimPast3D | null {
+        let at: Node = this;
+        while (at._parent) at = at._parent;
+        return at._sims;
+    }
+
+    /** @internal When this node's span began: its own row's start, or its nearest ancestor's. `undefined` outside a clip. */
+    _startsAt(): number | undefined {
+        for (let at: Node | null = this; at; at = at._parent) if (at._spanStart !== undefined) return at._spanStart;
+        return undefined;
+    }
+
+    /**
+     * @internal Seconds into this node's span, for what is recorded with a drawing: a function of the clip's time
+     * alone, where `time.elapsed` counts from whenever the node was first attached. Never reported to an observer:
+     * recording a time is no dependency on it.
+     */
+    _recordedTime(): number {
+        const start = this._startsAt();
+        return start === undefined ? this._time.elapsed : this._time.total - start;
     }
 
     /**

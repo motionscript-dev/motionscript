@@ -20,6 +20,7 @@ import { nodePath } from "@/project/tree";
 import type { MeasureContext2D } from "@/render/measure-context";
 import type { RenderPass2D } from "@/render/render-context2d";
 import { ContextMap } from "@/util/context";
+import { SimPast } from "./sim-past";
 
 export interface RuntimeScope {
     registry: Registry;
@@ -49,6 +50,12 @@ export class ClipInstance {
          */
         this.canvas = new Canvas2D({ id: ROOT_NODE_ID, width, height, flow: "freeform" });
         this._timeline = new ClipTimeline(this._doc, _scope.registry, this.canvas);
+        this.canvas._spanStart = 0;
+        this.canvas._sims = this._sims = new SimPast(this, _scope.fps, () => {
+            const replica = new ClipInstance(this._clip, this._duration, _scope);
+            replica.build();
+            return replica;
+        });
         this._indexRows();
     }
 
@@ -64,6 +71,7 @@ export class ClipInstance {
     build(measurer: MeasureContext2D = this._scope.measurer): void {
         this.attach(0);
         this._timeline.build();
+        this._placeSpans();
         this.sample();
         this.layout(measurer);
         this._timeline.compile(() => {
@@ -109,6 +117,8 @@ export class ClipInstance {
         this._doc = patch.next.doc;
         this._duration = duration;
         this._indexRows();
+        this._placeSpans();
+        this._sims.reset();
     }
 
     placedCommands(): readonly PlacedCommandInfo[] {
@@ -230,6 +240,7 @@ export class ClipInstance {
     }
 
     dispose(): void {
+        this._sims.reset();
         for (const child of this.canvas.children) child.dispose();
         this.canvas.dispose();
     }
@@ -239,6 +250,14 @@ export class ClipInstance {
     private _duration: number;
     private readonly _timeline: ClipTimeline;
     private readonly _rows = new Map<string, { parentId: string | null; span: NodeSpan }>();
+    private readonly _sims: SimPast;
+
+    private _placeSpans(): void {
+        for (const [id, row] of this._rows) {
+            const node = this._timeline.liveNode(id);
+            if (node) node._spanStart = row.span.start;
+        }
+    }
 
     private _indexRows(): void {
         this._rows.clear();
