@@ -225,6 +225,14 @@ describe('the node', () => {
         ]);
     });
 
+    it('cuts with one mask however many erasers follow each other', () => {
+        const eraser = (x: number) => ({ erase: true, weight: 10, points: [[x, -0.3], [x, 0.3]] });
+        const run = make({ strokes: [drawn[0], eraser(-0.2), eraser(0), eraser(0.2), drawn[1]] });
+        expect(kinds(run)).toEqual([
+            'mask', 'path', 'stroke', 'path', 'stroke', 'path', 'stroke', 'applyMask', 'path', 'stroke', 'endMask', 'path', 'stroke',
+        ]);
+    });
+
     it('draws an eraser with nothing before it as nothing', () => {
         expect(kinds(make({ strokes: [{ erase: true, weight: 10, points: line(3) }, drawn[0]] }))).toEqual(['path', 'stroke']);
     });

@@ -27,20 +27,23 @@ function strokeOps(shown: Shown, paint: StrokeResolved, size: Size2D): GraphicsO
 }
 
 /**
- * Strokes in order, and each eraser cuts what came before it: an inverted mask whose mask is the eraser's stroke,
- * over everything earlier, so several erasers in a row nest, the last outermost.
+ * Strokes in order, and each run of erasers cuts what came before it: an inverted mask whose mask is that run's
+ * strokes, over everything earlier, so runs with ink between them nest, the last outermost.
  */
 function layers(items: readonly { shown: Shown; paint: StrokeResolved }[], size: Size2D): GraphicsOp[] {
-    let last = -1;
-    items.forEach((item, i) => { if (item.shown.item.stroke.erase) last = i; });
+    const erases = (i: number): boolean => items[i].shown.item.stroke.erase;
+    let last = items.length - 1;
+    while (last >= 0 && !erases(last)) last--;
     if (last < 0) return items.flatMap((item) => strokeOps(item.shown, item.paint, size));
-    const before = layers(items.slice(0, last), size);
+    let first = last;
+    while (first > 0 && erases(first - 1)) first--;
+    const before = layers(items.slice(0, first), size);
     const after = items.slice(last + 1).flatMap((item) => strokeOps(item.shown, item.paint, size));
     // Nothing earlier to cut.
     if (before.length === 0) return after;
     return [
         { kind: "mask", options: { inverted: true } },
-        ...strokeOps(items[last].shown, items[last].paint, size),
+        ...items.slice(first, last + 1).flatMap((item) => strokeOps(item.shown, item.paint, size)),
         { kind: "applyMask" },
         ...before,
         { kind: "endMask" },
