@@ -1,7 +1,8 @@
 import { fillOps } from '@/attributes/shape/fill/registry';
 import { FillResolved } from '../fill/union';
 import { Fill } from '../fill/chain';
-import { brushOps, type Brush, type BrushResolved } from './brush';
+import { brushOps, declareBrush, type Brush, type BrushResolved } from './brush';
+import type { AssetScope } from '@/assets/scope';
 import { profileOps, type WidthProfile, type WidthProfileResolved } from './profile';
 import type { AttributeOps } from '@/attributes/shared/operators';
 
@@ -190,6 +191,12 @@ function lerpStroke(from: StrokeResolved, to: StrokeResolved, t: number): Stroke
         ...(profile && { profile }),
         ...(brush && { brush }),
     };
+}
+
+/** States every image a stroke paints with: its fills and its brush's art. */
+export function declareStroke(stroke: StrokeResolved, assets: AssetScope): void {
+    assets.fill(stroke.fill);
+    declareBrush(stroke.brush, assets);
 }
 
 export const strokeOps: AttributeOps<Stroke, StrokeResolved[]> = {

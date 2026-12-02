@@ -3,6 +3,7 @@ import type { Fill } from "@/attributes/shape/fill/chain";
 import type { FillResolved } from "@/attributes/shape/fill/union";
 import type { ShadowResolved } from "@/attributes/shape/shadow/shadow";
 import type { StrokeResolved } from "@/attributes/shape/stroke/stroke";
+import { profileOps } from "@/attributes/shape/stroke/profile";
 import type { GraphicsOp, Graphics2D } from "@/render/graphics2d";
 import type { RenderContext2D, Values } from "@/components/factory/api";
 import { clipOf } from "@/components/factory/clip-of";
@@ -123,7 +124,10 @@ export function draw(ctx: RenderContext2D, s: PaintState, shape: Graphics2D | nu
 export function inset(s: Values<typeof state>): InsetsResolved {
     let extra = 0;
     for (const stroke of s.stroke as StrokeResolved[]) {
-        const intrusion = stroke.weight * (1 - stroke.align) / 2;
+        // A profiled or brushed stroke is centred on its path, as thick as its thickest point.
+        const intrusion = stroke.profile || stroke.brush
+            ? stroke.weight * (stroke.profile ? profileOps.max(stroke.profile) : 1) / 2
+            : stroke.weight * (1 - stroke.align) / 2;
         if (intrusion > extra) extra = intrusion;
     }
     return { left: extra, right: extra, top: extra, bottom: extra };

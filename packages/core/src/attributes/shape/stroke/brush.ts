@@ -5,7 +5,10 @@ import type { PathData } from '@/render/descriptors/path';
 import type { ShaderTexture } from '../fill/implementations/shader';
 import type { ShaderUniform, ShaderUniformRecord } from '../shaders/uniforms';
 import { fillOps } from '../fill/registry';
+import type { BrushShader } from '../shaders/pack';
+import type { AssetScope } from '@/assets/scope';
 import { normalizeUniforms } from '../shaders/uniforms';
+import { resolveShaderProperties, type ShaderPropertyValues } from '../shaders/resolve';
 
 /** A piece of a brush's artwork: an outline, painted with its own fill or, where it has none, the stroke's. */
 export interface BrushArt {
@@ -334,6 +337,26 @@ export function brushSeed(brush: { seed: number; boil: number }, time: number): 
     return brush.boil > 0 ? brush.seed + Math.floor(Math.max(0, time) * brush.boil + 1e-6) * 101 : brush.seed;
 }
 
+/** States the images a brush draws with, as a fill's `declare` does: a built-in tip or grain needs none. */
+export function declareBrush(brush: BrushResolved | undefined, assets: AssetScope): void {
+    if (!brush) return;
+    switch (brush.type) {
+        case 'stretch':
+        case 'pattern':
+        case 'scatter':
+            if (brush.src) assets.image(brush.src);
+            for (const piece of brush.shape ?? []) if (piece.fill) assets.fill(piece.fill);
+            return;
+        case 'stamp':
+            if (brush.tip && !(STAMP_TIPS as readonly string[]).includes(brush.tip)) assets.image(brush.tip);
+            if (brush.grain && !(STAMP_GRAINS as readonly string[]).includes(brush.grain.src)) assets.image(brush.grain.src);
+            return;
+        case 'shader':
+            for (const texture of brush.textures) assets.image(texture.src);
+            return;
+    }
+}
+
 type Options<T extends BrushProp> = Omit<T, 'type'>;
 
 /** Builders for a stroke's `brush`, each returning the plain value a document stores. */
@@ -346,5 +369,25 @@ export const Brushes = {
     stamp: (options: Options<StampBrushProp> = {}): StampBrushProp => ({ type: 'stamp', ...options }),
     bristle: (options: Options<BristleBrushProp> = {}): BristleBrushProp => ({ type: 'bristle', ...options }),
     wash: (options: Options<WashBrushProp> = {}): WashBrushProp => ({ type: 'wash', ...options }),
-    shader: (source: string, options: Omit<Options<ShaderBrushProp>, 'source'> = {}): ShaderBrushProp => ({ type: 'shader', source, ...options }),
+    /** A brush written in WGSL, or a registered `brush` shader pack: `values` resolve to uniforms, and `uniforms` laid over them win. */
+    shader: (
+        source: string | BrushShader,
+        options: Omit<Options<ShaderBrushProp>, 'source' | 'shaderId'> & { values?: ShaderPropertyValues } = {},
+    ): ShaderBrushProp => {
+        const pack = typeof source === 'string' ? undefined : source;
+        if (pack && pack.scope !== 'brush') {
+            throw new Error(
+                `Brushes.shader was given a "${(pack as { scope: string }).scope}" shader ("${pack.name}"). ` +
+                `A brush is told where it is on a stroke, which a fill or an effect is not; write it with scope "brush".`,
+            );
+        }
+        const { values, uniforms, ...rest } = options;
+        return {
+            type: 'shader',
+            source: pack ? pack.source : source as string,
+            ...rest,
+            ...(pack ? { uniforms: { ...resolveShaderProperties(pack, values), ...normalizeUniforms(uniforms ?? {}) } } : uniforms === undefined ? {} : { uniforms }),
+            ...(pack?.id !== undefined ? { shaderId: pack.id } : {}),
+        };
+    },
 };

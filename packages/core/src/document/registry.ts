@@ -5,6 +5,7 @@ import { getPropertyMeta, type PropertyEditor } from "@/attributes/properties/de
 import { getCommandMeta, type CommandArg, type CommandArgDescriptor } from "@/tween/command-decorator";
 import {
     normalizeShaderPack,
+    type BrushShader,
     type EffectShader,
     type FillShader,
     type Shader,
@@ -484,6 +485,11 @@ export class Registry {
     fillShader(key: string): FillShader | undefined {
         const pack = this._shaders.get(key);
         return pack?.scope === "fill" ? pack : undefined;
+    }
+
+    brushShader(key: string): BrushShader | undefined {
+        const pack = this._shaders.get(key);
+        return pack?.scope === "brush" ? pack : undefined;
     }
 
     effectShader(key: string): EffectShader | undefined {
