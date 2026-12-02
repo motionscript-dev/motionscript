@@ -202,3 +202,26 @@ Ruled out: advancing per drawn frame (a scrub would show another simulation); ba
 - Each lane of a split export replays to its own start.
 - A tweened uniform costs one evaluation of the clip per earlier frame, once.
 - Two GPUs may differ in the last digits of a long replay. On one machine a still, a scrub and an export agree.
+
+## A brush is data on the stroke, and a sketch is many strokes
+
+Status: accepted
+
+### Context
+
+A hand-drawn look (a tapering ink line, chalk, a wash, a stamped pattern) could be built by drawing more shapes, or by giving the renderer a second kind of stroke. Either leaves the look out of the stroke, where `weight`, `fill`, `dash` and `cap` already are, so it cannot be tweened, stored in a document or read back by a host, and every shape would need its own variant.
+
+### Decision
+
+- **`profile` and `brush` are two more fields of a stroke**, resolved and tweened by their own ops values (`profileOps`, `brushOps`) like any other attribute. `profile` is the width along the path, easing monotonically between stops so it never overshoots; `brush` is a tagged value, one resolver per type. A profiled or brushed stroke is centred on its path, as one with a marker is, so `align` has nothing left to say and `Paint.inset` takes the thickest point.
+- **A brush's images are declared with the stroke's fills**, once, in `declareStroke`, so a missing tip fails where a missing image fill does. Shader brushes are shader packs of their own scope (`"brush"`), because a brush is told where it is on a stroke and a fill is not.
+- **A freehand drawing is a node, not a path with a lot of points.** `sketch` holds pens (strokes by name) and a list of strokes through pressured points. Each stroke is one cubic path with its own profile from the pressure at each point's arc position, so the line can be revealed by `start`/`end` without cutting the points, which would reshape its profile. Erasing is an inverted mask of the eraser's stroke over everything earlier, not a boolean on geometry, so it keeps each stroke's brush.
+
+Ruled out: a separate brush-stroke node (no tween, no brush on a rect's border); baking pressure into extra path outline (the width would stop being data a host can edit); cutting points to reveal a stroke (its pressure profile would shift as it grows).
+
+### Consequences
+
+- A brush type is a resolver and a renderer arm; nothing in core knows how it is drawn.
+- Recorded strokes keep their timing (`ms`), so `pace: 'recorded'` replays a drawing as it was made.
+- A stroke with pressure all `1` and no pen profile adds no profile, so a plain sketch draws as a plain stroke.
+

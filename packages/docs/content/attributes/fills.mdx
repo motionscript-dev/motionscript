@@ -296,6 +296,30 @@ Rect({ width: 640, height: 400, fill: Fills.shader(RIPPLE, {
 }) })
 ```
 
+#### Shader brushes
+
+The same program can paint a stroke's band instead: `Brushes.shader` on a stroke's `brush` (see [Strokes](./strokes#shader-brushes)). A brush defines `fn brush(in: BrushIn) -> vec4f` and returns **premultiplied** rgba, in front of which the renderer puts:
+
+```wgsl
+struct BrushIn {
+    along: f32,     // 0–1 along the path
+    across: f32,    // -1–1 across the band, -1 on the left of travel
+    distance: f32,  // px along the path
+    length: f32,    // the path's whole length, px
+    width: f32,     // the band's width here, px
+    pressure: f32,  // 0–1, from the width profile
+    local: vec2f,   // px from the stroke's top-left
+    paint: vec4f,   // the stroke's own fill at this pixel, premultiplied
+    time: f32,      // seconds the node has existed
+    scale: f32,     // device px per px
+    seed: f32,      // the brush's seed, stepped on by `boil`
+}
+var<uniform> u: Params;
+fn sample_texture(uv: vec2f) -> vec4f   // the brush's first texture
+```
+
+The rules of a fill shader hold: return premultiplied alpha and leave `opacity` alone. A pack with `scope: 'brush'` and `textures` is registered like a fill pack (`registry.addShader(key, pack)`, then `Brushes.shader(pack, { values, uniforms, textures })`); a fill or effect pack handed to `Brushes.shader` throws.
+
 #### Errors
 
 A source that doesn't compile draws nothing. The renderer validates it before anything reaches the GPU and reports the problem with a line and column in **your** code; a host's shader editor shows those as you type. Pipelines compile in the background, so a new shader appears a moment after it is first drawn — a frame never waits for it, while an export does.

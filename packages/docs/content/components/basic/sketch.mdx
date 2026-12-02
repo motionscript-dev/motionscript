@@ -1,0 +1,82 @@
+---
+sidebar_position: 15
+---
+
+# Sketch
+
+A freehand drawing: a list of strokes, each a smooth curve through the points it was drawn with, painted by a named pen. Pressure thins and thickens the line, and an eraser cuts what was drawn before it. Where a [Path](./path) holds one outline, a `sketch` holds a whole drawing, and reveals it the way it was made.
+
+## Usage
+
+```tsx
+export default {
+  kind: 'still',
+  nodes: [
+    { id: 'note', type: 'sketch', parentId: null, layerOrder: 0,
+      props: {
+        width: 400, height: 200,
+        pens: { ink: { weight: 9, fill: '#23262b', cap: 'round' } },
+        strokes: [
+          { pen: 'ink', points: [[-0.4, 0.1, 0.3], [-0.2, -0.2, 0.9], [0.1, 0.15, 1], [0.4, -0.1, 0.4]] },
+          { pen: 'ink', points: [[0, 0.35]] },
+        ],
+      } },
+  ],
+};
+```
+
+## Props
+
+| Prop | Type | Default | Description |
+|---|---|---|---|
+| `pens` | `Record<string, StrokeProp>` | `{}` | The pens, by name. Each is a [stroke](../../attributes/strokes): `weight`, `fill`, `cap`, `dash`, `profile`, `brush`, … |
+| `strokes` | `SketchStroke[]` | `[]` | The strokes, in the order they were drawn |
+| `start` | `number` | `0` | Where the drawing starts to show, 0–1 |
+| `end` | `number` | `1` | Where it stops, 0–1 |
+| `pace` | `'length' \| 'recorded'` | `'length'` | What `start` and `end` count |
+
+`sketch` takes the layout props of any node (`width`, `height`, `x`, `y`, `opacity`, …) but no `fill` or `stroke` of its own: each stroke is painted by its pen.
+
+### Points
+
+A point is `[x, y, pressure = 1, ms]`. `x` and `y` are in the node's unit box, exactly as a [`path`](./path)'s `data` is: they run -0.5 to 0.5 across it. `pressure` is 0–1. `ms` is when the point was drawn, in milliseconds; it is only read with `pace: 'recorded'`.
+
+Each stroke becomes one smooth cubic through its points (a Catmull-Rom spline), so a hand's few samples draw a smooth line. A single point draws a dot, round whatever the pen's `cap`.
+
+### Strokes
+
+```ts
+// Painted with the pen named 'ink'
+{ pen: 'ink', points: [...] }
+
+// ...with some of the pen's props replaced for this stroke
+{ pen: 'ink', stroke: { weight: 14 }, points: [...] }
+
+// Cuts what was drawn before it
+{ erase: true, weight: 24, points: [...] }
+```
+
+A stroke with no usable point, or with a pen that isn't there, is skipped; the rest still draws. An eraser's `weight` defaults to `16`.
+
+### Pressure
+
+A stroke's width follows its points' pressure along the line, as a [`profile`](../../attributes/strokes#profile) built from the pressure at each point's place along the arc (kept to 64 stops). A pen's own `profile` multiplies it, so a `'taper'` pen tapers a pressured line. A stroke whose pressure is all `1` adds no profile.
+
+### Erasing
+
+An eraser cuts everything drawn before it, as an inverted mask of its own stroke. Several erasers in a row each cut what came before them, and ink drawn after an eraser stays whole.
+
+### Revealing
+
+`start` and `end` show part of the drawing. With `pace: 'length'` they count ink across the strokes in order, so `end: 0.5` is half the ink. With `pace: 'recorded'` they count the recorded milliseconds, so the pauses between strokes are kept; strokes with no `ms` get a clock of their own (500 px a second, a quarter second's rest between strokes). A stroke keeps its width profile over its whole length however much of it shows.
+
+## Animating
+
+`pens` tween as strokes where both sides name the pen (`weight`, `fill`, `profile`, `brush`); `strokes` snap. `progressTo` reveals the drawing:
+
+```tsx
+{ id: 'write', type: 'progressTo', targetId: 'note', at: 0, duration: 3,
+  args: { start: 0, end: 1, pace: 'recorded' } },
+```
+
+A `pace` in the command takes hold from its first frame.
