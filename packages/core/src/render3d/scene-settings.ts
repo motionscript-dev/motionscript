@@ -55,13 +55,14 @@ export interface ShadowSettings3D {
     quality?: "low" | "medium" | "high";
 }
 
-/** Shadows as written on a viewport: a switch, or the settings. */
-export type Shadows3D = boolean | ShadowSettings3D;
+/** Shadows as written on a viewport: a switch, a quality by name, or the settings. */
+export type Shadows3D = boolean | "off" | "low" | "medium" | "high" | ShadowSettings3D;
 
 /** Normalize a viewport's `shadows` prop. */
 export function resolveShadows3D(value: Shadows3D | undefined): ShadowSettings3D | null {
-    if (value === undefined || value === false) return null;
+    if (value === undefined || value === false || value === "off") return null;
     if (value === true) return { enabled: true };
+    if (typeof value === "string") return { enabled: true, quality: value };
     return { enabled: true, ...value };
 }
 

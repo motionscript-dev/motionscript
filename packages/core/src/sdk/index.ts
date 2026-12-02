@@ -335,6 +335,10 @@ export type {
     StageLight3D, StageLightType3D, StageShadow3D, AmbientStageLight3D, SunStageLight3D, SkyStageLight3D,
     LampStageLight3D, SpotStageLight3D, SoftBoxStageLight3D, StageLightResolved3D,
 } from '../components/modules/lights3d';
+export type { EnvironmentEntryValue3D, StageEnvironment3D, StageEnvironmentType3D } from '../components/modules/environment3d';
+export type { FogEntryValue3D, StageFog3D, StageFogType3D } from '../components/modules/fog3d';
+export type { PostEntryValue3D } from '../components/modules/post3d';
+export type { StageShader3D, StageShaderResolved3D } from '../components/modules/shader3d';
 export type {
     // A 3D parent's own coordinates for its children's position: see `Node3D._spaceOf`.
     ChildSpace3D,

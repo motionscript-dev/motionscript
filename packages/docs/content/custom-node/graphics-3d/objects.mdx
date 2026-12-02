@@ -102,6 +102,10 @@ Torus3D({ radius: 1.4, thickness: 0.08, unlit: true, fill: 'white' })
 | `vertexColors` | Read per-vertex colour from the geometry |
 | `blend` | `'normal'`, `'additive'`, `'subtractive'`, `'multiply'` or `'none'` |
 | `unlit` | A `basic` material instead of `standard`: right for anything that should read as its own light source |
+| `toon` | Banded cel shading |
+| `transmission`, `transmissionDepth`, `ior`, `tint` | Light through the surface, as glass: how much, how deep, how bent (`1.5` is glass, `1.33` water), and the colour it takes on the way. Any of these, or a clearcoat, makes a `physical` material |
+| `clearcoat`, `clearcoatRoughness` | A second, glossy layer over the surface, as lacquer |
+| `surface` | A surface written in WGSL: `{ source, uniforms, textures }`. Wins over everything here but `material`. See [Shaders](./shaders#surfaces) |
 | `material` | A full `Mat` descriptor. Wins over everything above |
 
 **There is no `color` prop.** The surface is `fill`, so `color: 'tomato'` is dropped without a word and the mesh renders white. `fill` takes the whole 2D fill chain, which is what replaced the flat colour plus a texture slot for each kind of map.
@@ -346,7 +350,7 @@ Baked animation is sampled at an explicit time rather than advanced by a delta, 
 Model3D({ src: 'robot.glb', animation: [{ clip: 'Walk', time: walkTime(), weight: 1 }] })
 ```
 
-`clip` is a name or an index, and defaults to the first clip. A `time` past the clip's end goes round. Give several entries with `weight` values to cross-fade between them; weights that add up to less than one leave the rest to the model's rest pose. `animation` holds records rather than numbers, so a `to` command cannot tween it; bind `time` to something that moves, such as a [variable](./animating#variables).
+`clip` is a name or an index, and defaults to the first clip. A `time` past the clip's end goes round. Give several entries with `weight` values to cross-fade between them; weights that add up to less than one leave the rest to the model's rest pose. `animation` holds records rather than numbers, so a `to` command cannot tween it; bind `time` to something that moves, such as a [variable](./animating#variables), or state one clip as `clip` (its name, or its index as a string) and `clipTime`, which `playTo` moves.
 
 A model's shadow follows its pose. `override` takes any material, a [surface of your own](./shaders) included: its `fn vertex` runs on the posed vertices.
 

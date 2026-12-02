@@ -29,6 +29,11 @@ export function optionalBoolean(): Type<boolean | undefined> {
     return Types.custom<boolean | undefined>(undefined, { kind: "boolean" });
 }
 
+/** One of a few names, whose value may also be written another way (a switch, unset). */
+export function choice<T>(initial: T, options: readonly string[]): Type<T> {
+    return Types.custom<T>(initial, { kind: "enum", options } as never);
+}
+
 /** A value a number editor edits (a count pair or a tuple as its parts), unset until given. */
 export function optionalNumeric<T>(hints: NumberHints): Type<T | undefined> {
     return optionalNumber(hints) as unknown as Type<T | undefined>;

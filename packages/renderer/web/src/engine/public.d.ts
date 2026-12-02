@@ -58,7 +58,8 @@ export declare function createWgpuRenderer(options: WgpuRendererOptions): Promis
 
 // ── User shaders (WGSL) ─────────────────────────────────────────────────────
 
-export type ShaderScope = "fill" | "effect" | "brush";
+/** 2D's scopes, and 3D's: a surface, a sky, volumetric fog, a post pass. */
+export type ShaderScope = "fill" | "effect" | "brush" | "surface" | "sky" | "air" | "post";
 
 /** One problem in an author's source. `line`/`column` are 1-based; 0 = not in the source. */
 export interface ShaderDiagnostic {
@@ -97,7 +98,7 @@ export interface ShaderReport {
 }
 
 /**
- * Validates a WGSL fill, effect or brush with naga (loading the renderer's WASM on
+ * Validates a WGSL shader with naga (loading the renderer's WASM on
  * first use): diagnostics located in `source`, and the reflected `Params`.
  */
 export declare function validateShader(scope: ShaderScope, source: string, wasmUrl?: string | URL, textures?: readonly { name: string }[]): Promise<ShaderReport>;
@@ -106,7 +107,8 @@ export declare function validateShader(scope: ShaderScope, source: string, wasmU
 export declare const WGSL_PRELUDE: Record<ShaderScope, string>;
 
 export interface ShaderPreviewInput {
-    scope: "fill" | "effect" | "brush";
+    /** 3D's draw over a small scene: a surface on a ball, a sky behind a mirror ball, fog and a post pass over a still life. */
+    scope: ShaderScope;
     source: string;
     /** `Params` values by member name. */
     uniforms: Record<string, number | readonly number[]>;
@@ -122,9 +124,9 @@ export interface ShaderPreviewInput {
     frame?: "full" | "inset";
     /** The content underneath, cover-fitted, in place of the test pattern (or of nothing, under a fill). */
     image?: ImageBitmap | null;
-    /** Before/after: left of `split × width` shows the content without the shader. */
+    /** Before/after: left of `split × width` shows the content without the shader (a fill, an effect, fog, a post pass). */
     split?: number | null;
-    /** A fill's or a brush's texture (`sample_texture`). */
+    /** A fill's, a brush's or a 3D shader's texture (`sample_texture`). */
     texture?: ImageBitmap | null;
     /** Brushes: the stroke's colour (default near black), and the brush's seed (default 1). */
     color?: readonly [number, number, number, number];

@@ -1,0 +1,136 @@
+import { describe, expect, it } from 'vitest';
+import { Canvas3D as Canvas3DComponent } from "@/components/builtins/three/canvas3d";
+import { Box3D, Model3D } from "@/components/builtins/three/three";
+import { environmentToFrame, type EnvironmentEntryValue3D } from "@/components/modules/environment3d";
+import { fogToFrame, type FogEntryValue3D } from "@/components/modules/fog3d";
+import { postToFrame } from "@/components/modules/post3d";
+import { parseColor } from '@/attributes/shape/fill/color/parser';
+import { Graphics3D, resolveMaterialShorthand3D } from '@/render3d/graphics3d';
+import type { PostEffect3D } from '@/render3d/scene-settings';
+import { Scene3D } from '@/render3d/scene3d';
+
+type Canvas3D = Canvas3DComponent & { _scene3D(): Scene3D };
+const scene = (props: Record<string, unknown>, children = [new Box3D()]) =>
+    (new (Canvas3DComponent as unknown as new (p: object) => Canvas3D)({ ...props, children }))._scene3D();
+
+const AIR = 'fn medium(in: VolumeIn) -> Medium { return new_medium(in); }';
+const SKY = 'fn sky(dir: vec3f) -> vec3f { return dir; }';
+
+describe('fog', () => {
+    it('reads a fill list as it always has', () => {
+        expect(scene({ fog: '#ff0000', fogNear: 2, fogFar: 9 }).fogDescriptor()).toEqual({ color: parseColor('#ff0000'), near: 2, far: 9 });
+        expect(scene({ fogNear: 2 }).fogDescriptor()).toBeNull();
+    });
+
+    it('thickens over a distance, or by a density', () => {
+        expect(scene({ fog: { type: 'distance', color: '#ff0000' } }).fogDescriptor()).toEqual({ color: parseColor('#ff0000'), near: 8, far: 30 });
+        expect(scene({ fog: { type: 'thick', color: '#ff0000', density: 0.2 } }).fogDescriptor()).toEqual({ color: parseColor('#ff0000'), density: 0.2 });
+        expect(scene({ fog: { type: 'thick', density: 0 } }).fogDescriptor()).toBeNull();
+    });
+
+    it('takes the background where it names no colour', () => {
+        expect(scene({ fill: '#00ff00', fog: { type: 'thick' } }).fogDescriptor()).toEqual({ color: parseColor('#00ff00'), density: 0.05 });
+    });
+
+    it('is a volume with a source, and nothing without one', () => {
+        const fog = scene({ fog: { type: 'volume', source: AIR, uniforms: { amount: 2 }, textures: [{ name: 'noise', src: 'n.png' }] } }).fogDescriptor();
+        expect(fog).toMatchObject({ steps: 48, reach: 200, shader: { source: AIR, language: 'wgsl', uniforms: { amount: 2 }, textures: { noise: 'n.png' } } });
+        expect(scene({ fog: { type: 'volume', source: ' ' } }).fogDescriptor()).toBeNull();
+    });
+
+    it('moves only the fields given, and only those its kind has', () => {
+        const fog: FogEntryValue3D = { type: 'distance', near: 0, far: 10 };
+        expect(fogToFrame(fog, { far: 30, density: 4 }, 0.5)).toMatchObject({ type: 'distance', near: 0, far: 20 });
+        expect(fogToFrame([], { far: 30 }, 0.5)).toEqual([]);
+    });
+});
+
+describe('environment', () => {
+    it('reads a fill list as an image, as it always has', () => {
+        expect(scene({ environment: [{ type: 'image', src: 'sky.hdr' }] }).environmentDescriptor()).toEqual({ src: 'sky.hdr' });
+        expect(scene({}).environmentDescriptor()).toBeNull();
+    });
+
+    it('is the studio, a picture or a sky, with its light, turn and background', () => {
+        expect(scene({ environment: { type: 'studio', intensity: 0.5 } }).environmentDescriptor()).toEqual({ preset: 'studio', intensity: 0.5, background: false, blur: 0 });
+        expect(scene({ environment: { type: 'image', src: 'sky.hdr', rotation: 90, background: true, blur: 0.2 } }).environmentDescriptor())
+            .toEqual({ src: 'sky.hdr', intensity: 1, rotation: [0, 90, 0], background: true, blur: 0.2 });
+        expect(scene({ environment: { type: 'shader', source: SKY, uniforms: { haze: [1, 0, 0] } } }).environmentDescriptor())
+            .toMatchObject({ shader: { source: SKY, uniforms: { haze: [1, 0, 0] } }, intensity: 1 });
+        expect(scene({ environment: { type: 'image' } }).environmentDescriptor()).toBeNull();
+    });
+
+    it('is drawn behind a stage with nothing in it', () => {
+        expect(scene({ environment: { type: 'studio', background: true } }, []).isEmpty()).toBe(false);
+        expect(scene({ environment: { type: 'studio' } }, []).isEmpty()).toBe(true);
+    });
+
+    it('moves its light, turn and blur', () => {
+        const from: EnvironmentEntryValue3D = { type: 'studio', intensity: 1, rotation: 0, background: true, blur: 0 };
+        expect(environmentToFrame(from, { rotation: 180 }, 0.5)).toEqual({ ...from, rotation: 90 });
+    });
+});
+
+describe('post', () => {
+    it('gives a document’s shader pass the form a builder makes', () => {
+        const source = 'fn post(in: PostIn) -> vec4f { return in.color; }';
+        expect(scene({ post: [{ type: 'bloom' }, { type: 'shader', source, uniforms: { a: 1 } }, { type: 'shader', source: '' }] }).postEffects())
+            .toEqual([{ type: 'bloom' }, { type: 'shader', source, language: 'wgsl', contract: 1, uniforms: { a: 1 } }]);
+    });
+
+    it('moves one pass, from the renderer’s own value where it states none', () => {
+        const list: PostEffect3D[] = [{ type: 'bloom' }, { type: 'dof', focus: 2 }];
+        expect(postToFrame(list, 0, { strength: 1.6, focus: 9 }, 0.5)).toEqual([{ type: 'bloom', strength: 1.1, threshold: 1, radius: 0.6 }, list[1]]);
+        expect(postToFrame(list, 1, { focus: 4 }, 0.5)).toMatchObject([list[0], { type: 'dof', focus: 3 }]);
+    });
+
+    it('takes shadows by quality', () => {
+        expect(scene({ shadows: 'high' }).shadowSettings()).toEqual({ enabled: true, quality: 'high' });
+        expect(scene({ shadows: 'off' }).shadowSettings()).toBeNull();
+    });
+});
+
+describe('a mesh’s material entries', () => {
+    const material = (props: object) => resolveMaterialShorthand3D(props);
+
+    it('stays standard until one asks for more', () => {
+        expect(material({ fill: 'red', roughness: 0.2 })).toEqual({ type: 'standard', color: 'red', roughness: 0.2 });
+        expect(material({ clearcoat: 1 })).toEqual({ type: 'physical', clearcoat: 1 });
+        expect(material({ transmission: 0.9, ior: 1.5, transmissionDepth: 2, tint: 'blue' }))
+            .toEqual({ type: 'physical', transmission: 0.9, ior: 1.5, thickness: 2, attenuationColor: 'blue', attenuationDistance: 2 });
+        expect(material({ toon: true, fill: 'red' })).toEqual({ type: 'toon', color: 'red' });
+    });
+
+    it('is a WGSL surface where one is given, over the rest', () => {
+        const source = 'fn surface(in: SurfaceIn) -> Surface { return new_surface(in); }';
+        expect(material({ fill: 'red', opacity: 0.5, surface: { source, uniforms: { k: 1 }, textures: [{ name: 'map', src: 'a.png' }] } }))
+            .toEqual({ type: 'surface', opacity: 0.5, source, language: 'wgsl', contract: 1, uniforms: { k: 1 }, textures: { map: 'a.png' } });
+        expect(material({ surface: { source: '' } })).toEqual({ type: 'standard' });
+    });
+
+    it('keeps the entries out of the geometry', () => {
+        const [op] = new Graphics3D().box({ width: 2, clearcoat: 1, toon: false } as never).ops();
+        expect((op as { geometry: object }).geometry).toEqual({ type: 'box', width: 2 });
+    });
+
+    it('leaves a shape the entries that are its own', () => {
+        const [op] = new Graphics3D().torus({ radius: 1, thickness: 0.2 }).ops();
+        expect((op as { geometry: object }).geometry).toEqual({ type: 'torus', radius: 1, thickness: 0.2 });
+        expect((op as { material: object }).material).toEqual({ type: 'standard' });
+    });
+});
+
+describe('Model3D', () => {
+    const drawn = (props: object) => {
+        const children = [new (Model3D as unknown as new (p: object) => Box3D)(props)];
+        return scene({}, children).ops().find((op) => op.kind === 'model') as { animation?: unknown } | undefined;
+    };
+
+    it('poses one clip by name or index, and is as it was with neither', () => {
+        expect(drawn({ src: 'a.glb' })?.animation).toBeUndefined();
+        expect(drawn({ src: 'a.glb', clip: 'Walk', clipTime: 1.5 })?.animation).toEqual([{ clip: 'Walk', time: 1.5 }]);
+        expect(drawn({ src: 'a.glb', clip: '1' })?.animation).toEqual([{ clip: 1, time: 0 }]);
+        expect(drawn({ src: 'a.glb', clip: 'Walk', animation: { clip: 'Run', time: 2 } })?.animation).toEqual([{ clip: 'Run', time: 2 }]);
+        expect(drawn({})).toBeUndefined();
+    });
+});

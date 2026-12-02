@@ -4,9 +4,11 @@ import { Graphics3D, resolveMaterialShorthand3D, type MaterialShorthand3D } from
 import type { Material3D, Shading3D } from "@/render3d/material";
 import type { Texture3D } from "@/render3d/texture";
 import type { Blend3D, Faces3D } from "@/render3d/transform";
-import type { Values } from "@/components/factory/api";
+import type { Type, Values } from "@/components/factory/api";
+import { commandsFor } from "@/components/factory/commands-for";
 import { Types } from "@/components/factory/types";
-import { optional, optionalBoolean, optionalColor, optionalNumber } from "@/components/modules/three-entries";
+import { lerpStageShader, resolveStageShader, type StageShader3D, type StageShaderResolved3D } from "@/components/modules/shader3d";
+import { defined, optional, optionalBoolean, optionalColor, optionalNumber } from "@/components/modules/three-entries";
 
 /** `Mesh3D`'s surface: a material, or the shorthand entries one is built from. */
 export const state = {
@@ -29,7 +31,35 @@ export const state = {
     vertexColors: optionalBoolean(),
     blend: optional<Blend3D>(),
     unlit: Types.custom(false),
+    toon: optionalBoolean(),
+    transmission: optionalNumber({ min: 0, max: 1, step: 0.01 }),
+    transmissionDepth: optionalNumber({ min: 0, step: 0.05 }),
+    ior: optionalNumber({ min: 1, max: 2.5, step: 0.01 }),
+    tint: optionalColor(),
+    clearcoat: optionalNumber({ min: 0, max: 1, step: 0.01 }),
+    clearcoatRoughness: optionalNumber({ min: 0, max: 1, step: 0.01 }),
+    surface: surfaceEntry(),
 };
+
+/** A WGSL surface, `fn surface(in: SurfaceIn) -> Surface` or `fn shade(in: SurfaceIn) -> vec4f`, unset until given; its uniforms tween. */
+function surfaceEntry(): Type<StageShader3D | undefined, StageShaderResolved3D | undefined> {
+    return Types.custom<StageShader3D | undefined, StageShaderResolved3D | undefined>(undefined, {
+        resolve: (value) => (value ? resolveStageShader(value) : undefined),
+        lerp: (from, to, t) => (from && to ? lerpStageShader(from, to, t) : t < 1 ? from : to),
+        kind: "surface3d",
+    });
+}
+
+const { roughness, metalness, opacity, emission, emissionStrength, envMapIntensity, transmission, transmissionDepth, ior, tint, clearcoat, clearcoatRoughness } = state;
+const MATERIAL_ARGS = { roughness, metalness, opacity, emission, emissionStrength, envMapIntensity, transmission, transmissionDepth, ior, tint, clearcoat, clearcoatRoughness };
+
+/** `materialTo`: the surface's own numbers and colours, only those given. */
+export const commands = commandsFor(state, {
+    materialTo: {
+        args: MATERIAL_ARGS,
+        run: (timeline) => timeline.tween(defined<object>(timeline.args, Object.keys(MATERIAL_ARGS))),
+    },
+});
 
 type MaterialState = Values<typeof state>;
 
@@ -38,6 +68,7 @@ const SHORTHAND_KEYS = [
     "emission", "emissionStrength", "normalMap", "roughnessMap",
     "metalnessMap", "aoMap", "alphaMap", "envMapIntensity", "wireframe",
     "shading", "faces", "vertexColors", "blend",
+    "toon", "transmission", "transmissionDepth", "ior", "tint", "clearcoat", "clearcoatRoughness", "surface",
 ] as const;
 
 /** The entries that are set, as a material shorthand. */

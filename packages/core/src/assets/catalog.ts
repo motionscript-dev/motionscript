@@ -1,4 +1,4 @@
-import { type AudioMeta, type FontMeta, type ImageMeta, AssetManifest, type VideoMeta } from "./manifest";
+import { type AudioMeta, type FileMeta, type FontMeta, type ImageMeta, AssetManifest, type VideoMeta } from "./manifest";
 
 /**
  * What a scene can ask about available assets: strictly read-only *metadata* (dimensions, durations, font faces).
@@ -16,6 +16,9 @@ export interface AssetCatalog {
     getAudioMeta(src: string): AudioMeta;
 
     getFontMeta(key: string): FontMeta;
+
+    /** Where a 3D model or a panorama is: a plain file, or a picture. Absent, a picture is all a catalog knows. */
+    getFileMeta?(src: string): FileMeta;
 
     /** Every face registered for a family across weights and slants, so the font matcher can resolve any weight to the nearest file. Empty if unknown. */
     getFontFamilyMetas(fontFamily: string): FontMeta[];
@@ -68,6 +71,13 @@ export class ManifestAssetCatalog implements AssetCatalog {
     getFontMeta(key: string): FontMeta {
         const meta = this.manifest.font[key];
         if (!meta) throw new Error(`No font metadata for key: ${key}`);
+        return meta;
+    }
+
+    getFileMeta(src: string): FileMeta {
+        const key = this.normalizeKey(src);
+        const meta = this.manifest.file?.[key] ?? this.manifest.image[key];
+        if (!meta) throw new Error(`File asset not found: "${src}". Check the file exists in your public folder and the src matches its filename.`);
         return meta;
     }
 
