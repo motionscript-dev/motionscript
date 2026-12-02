@@ -792,6 +792,144 @@
     "description": "High miterLimit vs low miterLimit on a sharp-angle polygon"
   },
   {
+    "id": "stroke-profile",
+    "name": "StrokeProfile",
+    "section": "Strokes",
+    "description": "Width along a path: presets, lists of widths, and stops with a reach to each side"
+  },
+  {
+    "id": "stroke-profile-tween",
+    "name": "StrokeProfileTween",
+    "section": "Strokes",
+    "description": "A profile tweens to another with different stops"
+  },
+  {
+    "id": "stroke-profile-corners",
+    "name": "StrokeProfileCorners",
+    "section": "Strokes",
+    "description": "A profile round corners, along dashes, on closed contours, and with end markers"
+  },
+  {
+    "id": "brush-nib",
+    "name": "BrushNib",
+    "section": "Brushes",
+    "description": "A calligraphy nib held at an angle"
+  },
+  {
+    "id": "brush-rough",
+    "name": "BrushRough",
+    "section": "Brushes",
+    "description": "A sketched line over perfect shapes, in several passes"
+  },
+  {
+    "id": "brush-boil",
+    "name": "BrushBoil",
+    "section": "Brushes",
+    "description": "A boiling line: the seed steps on several times a second"
+  },
+  {
+    "id": "brush-stretch",
+    "name": "BrushStretch",
+    "section": "Brushes",
+    "description": "Vector artwork stretched along a path"
+  },
+  {
+    "id": "brush-stretch-image",
+    "name": "BrushStretchImage",
+    "section": "Brushes",
+    "description": "An image stretched along a path, in its own colours and tinted"
+  },
+  {
+    "id": "brush-pattern",
+    "name": "BrushPattern",
+    "section": "Brushes",
+    "description": "A rope tile bent along a path, its copies overlapping"
+  },
+  {
+    "id": "brush-pattern-image",
+    "name": "BrushPatternImage",
+    "section": "Brushes",
+    "description": "An image tile repeated along a path"
+  },
+  {
+    "id": "brush-scatter",
+    "name": "BrushScatter",
+    "section": "Brushes",
+    "description": "Leaves scattered round a ring, differing in size, angle and shade"
+  },
+  {
+    "id": "brush-scatter-image",
+    "name": "BrushScatterImage",
+    "section": "Brushes",
+    "description": "An image scattered along a path"
+  },
+  {
+    "id": "brush-airbrush",
+    "name": "BrushAirbrush",
+    "section": "Brushes",
+    "description": "A soft tip laid down faintly, building up where it passes again"
+  },
+  {
+    "id": "brush-pencil",
+    "name": "BrushPencil",
+    "section": "Brushes",
+    "description": "A pencil: paper grain caught by light pressure and filled by heavy"
+  },
+  {
+    "id": "brush-charcoal",
+    "name": "BrushCharcoal",
+    "section": "Brushes",
+    "description": "Charcoal and chalk: a ragged tip over coarse grain, and grain the tip drags"
+  },
+  {
+    "id": "brush-bristle",
+    "name": "BrushBristle",
+    "section": "Brushes",
+    "description": "A dry brush whose hairs run out of paint"
+  },
+  {
+    "id": "brush-marker",
+    "name": "BrushMarker",
+    "section": "Brushes",
+    "description": "A chisel marker: flat strokes that darken where they cross"
+  },
+  {
+    "id": "brush-wash",
+    "name": "BrushWash",
+    "section": "Brushes",
+    "description": "Watercolour leaves: translucent washes with darker edges, multiplied"
+  },
+  {
+    "id": "brush-shader",
+    "name": "BrushShader",
+    "section": "Brushes",
+    "description": "A brush written in WGSL, with uniforms, over solid, gradient and image fills"
+  },
+  {
+    "id": "brush-fills",
+    "name": "BrushFills",
+    "section": "Brushes",
+    "description": "Textured brushes over image, gradient and shader fills"
+  },
+  {
+    "id": "brush-trim",
+    "name": "BrushTrim",
+    "section": "Brushes",
+    "description": "Every kind of brush written on, its marks staying where they are"
+  },
+  {
+    "id": "brush-tween",
+    "name": "BrushTween",
+    "section": "Brushes",
+    "description": "A brush keeps its type and tweens its numbers"
+  },
+  {
+    "id": "sketch-basic",
+    "name": "SketchBasic",
+    "section": "Brushes",
+    "description": "A sketch: pens, pressure, an eraser and a dot, drawn on at its recorded pace"
+  },
+  {
     "id": "shadow-drop-basic",
     "name": "ShadowDropBasic",
     "section": "Shadows",

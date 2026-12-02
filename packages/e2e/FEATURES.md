@@ -155,6 +155,32 @@ Screenshots: first, mid, and last frame of each scene.
 - [ ] `stroke-gradient-fill`: Stroke using a linear gradient fill
 - [ ] `stroke-layered`: Multiple strokes stacked on one shape
 - [ ] `stroke-miter-limit`: High miterLimit vs low miterLimit on a sharp-angle polygon
+- [ ] `stroke-profile`: Width along a path: presets, lists of widths, and stops with a reach to each side
+- [ ] `stroke-profile-tween`: A profile tweens to another with different stops
+- [ ] `stroke-profile-corners`: A profile round corners, along dashes, on closed contours, and with end markers
+
+### Brushes
+
+- [ ] `brush-nib`: A calligraphy nib held at an angle
+- [ ] `brush-rough`: A sketched line over perfect shapes, in several passes
+- [ ] `brush-boil`: A boiling line: the seed steps on several times a second
+- [ ] `brush-stretch`: Vector artwork stretched along a path
+- [ ] `brush-stretch-image`: An image stretched along a path, in its own colours and tinted
+- [ ] `brush-pattern`: A rope tile bent along a path, its copies overlapping
+- [ ] `brush-pattern-image`: An image tile repeated along a path
+- [ ] `brush-scatter`: Leaves scattered round a ring, differing in size, angle and shade
+- [ ] `brush-scatter-image`: An image scattered along a path
+- [ ] `brush-airbrush`: A soft tip laid down faintly, building up where it passes again
+- [ ] `brush-pencil`: A pencil: paper grain caught by light pressure and filled by heavy
+- [ ] `brush-charcoal`: Charcoal and chalk: a ragged tip over coarse grain, and grain the tip drags
+- [ ] `brush-bristle`: A dry brush whose hairs run out of paint
+- [ ] `brush-marker`: A chisel marker: flat strokes that darken where they cross
+- [ ] `brush-wash`: Watercolour leaves: translucent washes with darker edges, multiplied
+- [ ] `brush-shader`: A brush written in WGSL, with uniforms, over solid, gradient and image fills
+- [ ] `brush-fills`: Textured brushes over image, gradient and shader fills
+- [ ] `brush-trim`: Every kind of brush written on, its marks staying where they are
+- [ ] `brush-tween`: A brush keeps its type and tweens its numbers
+- [ ] `sketch-basic`: A sketch: pens, pressure, an eraser and a dot, drawn on at its recorded pace
 
 ---
 
