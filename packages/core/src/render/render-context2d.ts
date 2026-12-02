@@ -48,6 +48,8 @@ export interface NodeRenderState {
     id: string;
     rects: SpaceRects;
     elapsed: number;
+    /** Seconds into the node's span: the clip's time alone decides it, where `elapsed` counts from the frame the node was first drawn, so a jump or a split export agrees with playing. */
+    recorded: number;
     /** The frame delta, in seconds, used to derive displacement from velocity. */
     dt: number;
     /** Translational velocity in px/sec, world space (y-down). `{0,0}` when unknown. */

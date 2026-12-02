@@ -308,7 +308,7 @@ struct BrushIn {
     length: f32,    // the path's whole length, px
     width: f32,     // the band's width here, px
     pressure: f32,  // 0–1, from the width profile
-    local: vec2f,   // px from the stroke's top-left
+    local: vec2f,   // px in the node's own space
     paint: vec4f,   // the stroke's own fill at this pixel, premultiplied
     time: f32,      // seconds the node has existed
     scale: f32,     // device px per px

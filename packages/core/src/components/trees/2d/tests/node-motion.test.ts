@@ -9,7 +9,7 @@ import { laidOut, RecordingContext } from '@/components/trees/tests/recording-co
 import type { NodeRenderState } from '@/render/render-context2d';
 
 const state = (): NodeRenderState => ({
-    id: 'n', rects: {}, elapsed: 0, dt: 0, velocity: { x: 0, y: 0 }, direction: 0, speed: 0, angularVelocity: 0, scaleVelocity: 0,
+    id: 'n', rects: {}, elapsed: 0, recorded: 0, dt: 0, velocity: { x: 0, y: 0 }, direction: 0, speed: 0, angularVelocity: 0, scaleVelocity: 0,
 });
 
 /** A history that has seen one frame, at `t = 0` and the origin. */

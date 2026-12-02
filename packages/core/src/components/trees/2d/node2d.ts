@@ -873,6 +873,7 @@ export class Node2D<P extends Node2DProps = Node2DProps> extends Node<P> {
         id: this.id,
         rects: {},
         elapsed: 0,
+        recorded: 0,
         dt: 0,
         velocity: { x: 0, y: 0 },
         direction: 0,
@@ -1075,6 +1076,7 @@ export class Node2D<P extends Node2DProps = Node2DProps> extends Node<P> {
         // Skipped when the context never resolves `space:'parent'` fills: the precomp pass walks every node purely to discover assets, so this would be a per-node per-frame allocation nothing reads.
         s.rects = ctx.readsSpaceRects ? this._spaceRects() : NO_SPACE_RECTS;
         s.elapsed = this._time.elapsed;
+        s.recorded = this._recordedTime();
         return s;
     }
 

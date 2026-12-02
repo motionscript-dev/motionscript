@@ -1135,8 +1135,9 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
                 this.doc.pathNode(content, { path: merge(cuts), fill: BLACK });
             }
             drawBrush({
-                doc: this.doc, parent: content, path, range: shape.whole ?? null, stroke: st, paint, time: this.elapsed(), scale,
+                doc: this.doc, parent: content, path, range: shape.whole ?? null, stroke: st, paint, time: this.currentRenderState()?.recorded ?? 0, scale,
                 fill: (f, b) => fillPaint(f, this.spaceBounds(f, b), this.missing, this.assets), image: (src) => this.image(src), missing: this.missing,
+                checkShader: (brush) => this.checkShader("brush", brush),
             });
             if (heads.length) this.doc.pathNode(parent, { path: merge(heads), fill: paint });
         };
@@ -1376,7 +1377,7 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
     }
     override endEffects(): void {}
 
-    private checkShader(scope: "fill" | "effect", shader: unknown): void {
+    private checkShader(scope: "fill" | "effect" | "brush", shader: unknown): void {
         const nodeId = this.currentNodeStack[this.currentNodeStack.length - 1];
         for (const issue of shaderParamIssues(scope, shader as Parameters<typeof shaderParamIssues>[1])) {
             this.shaderIssues.push(nodeId === undefined ? issue : { ...issue, nodeId });
