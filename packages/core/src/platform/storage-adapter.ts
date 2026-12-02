@@ -1,6 +1,7 @@
 import { AssetCatalog } from "@/assets/catalog";
 import { AssetNotLoadedError } from "@/assets/errors";
-import { AssetRecord } from "@/assets/record";
+import { AssetRecord, type Disposer } from "@/assets/record";
+import type { Canvas3DResourceKind } from "@/render3d/resources";
 import { Size2D } from "@/attributes/layout/size";
 
 /** How an adapter picks the decode resolution and how strict it is about what it cannot load. `"exact"` (export, stills): the level follows the current draw alone, so a frame is the same whatever was drawn before on a reused adapter, and an undescribed font family is refused. `"interactive"` (preview): reuse any resident level that is good enough, upgrade in the background, and draw an undescribed family in the fallback face. */
@@ -88,6 +89,9 @@ export abstract class StorageAdapter {
             fontWeight: isNaN(fontWeight) ? 400 : fontWeight,
         };
     }
+
+    /** Loads a 3D scene's panorama or model, resolving what frees it. A backend without 3D keeps the default, which loads nothing. */
+    async loadResource3D(_kind: Canvas3DResourceKind, _src: string): Promise<Disposer | void> { }
 
     /** Decode resolution follows the draw, so a load names only the source. */
     abstract loadImage(src: string): Promise<void>;

@@ -1,6 +1,7 @@
 import type { PathData } from "@/render/descriptors/path";
 import type { PathBuilder } from "@/render/descriptors/path-builder";
 import { type Color, parseColor } from "@/attributes/shape/fill/color/parser";
+import type { GpuBufferRef3D } from "./gpu";
 import type { Vector3, Vector3Input } from "./vector3";
 import type { Segments3D } from "./segments";
 
@@ -247,6 +248,19 @@ export interface ModelGeometry3D extends Passthrough3D {
     node?: string;
 }
 
+/** Geometry a program computed: no vertex is encoded on the CPU. */
+export interface GpuGeometry3D extends Passthrough3D {
+    type: "gpu";
+    /** Elements with a `position: vec3f` and, when they have them, a `normal: vec3f` and a `uv: vec2f`. */
+    vertices: GpuBufferRef3D;
+    /** Triangle indices, as `u32`. */
+    indices?: GpuBufferRef3D;
+    /** Draw arguments, as WebGPU lays them out; `count` is not read then. */
+    indirect?: GpuBufferRef3D;
+    /** How many vertices (or indices) to draw. Default all. */
+    count?: number;
+}
+
 /** Normalize {@link CylinderGeometry3D.radius} to its `[top, bottom]` pair. */
 export function cylinderRadii(
     radius: number | readonly [number, number] | undefined,
@@ -375,4 +389,5 @@ export type Geometry3D =
     | ParametricGeometry3D
     | EdgesGeometry3D
     | WireframeGeometry3D
-    | ModelGeometry3D;
+    | ModelGeometry3D
+    | GpuGeometry3D;

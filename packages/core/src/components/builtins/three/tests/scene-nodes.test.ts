@@ -42,7 +42,7 @@ describe("a component that sets the scene's camera, fog or environment", () => {
         const camera = new SceneCamera({ position: [0, 0, 9], lookAt: [0, 1, 0] });
         const [push] = opsOf(camera);
         // Identity: nothing of the placement is on the group, or the shot would face backwards.
-        expect(push).toEqual({ kind: 'push', transform: { key: camera.id } });
+        expect(push).toEqual({ kind: 'push', transform: { key: camera.id, time: 0 } });
         expect(cameraOp(camera)).toMatchObject({
             position: { x: 0, y: 0, z: 9 },
             lookAt: { x: 0, y: 1, z: 0 },

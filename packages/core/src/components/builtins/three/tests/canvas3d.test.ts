@@ -12,8 +12,10 @@ import { lightToFrame } from "@/components/modules/lights3d";
 import { Graphics3D } from '@/render3d/graphics3d';
 import { Scene3D, type Scene3DOp } from '@/render3d/scene3d';
 import { resetInertWarnings3D } from '@/render3d/inert';
-import { Tex } from '@/render3d/builders';
+import type { AssetScope } from '@/assets/scope';
+import { Fog, Post, Tex } from '@/render3d/builders';
 import { Fills } from '@/attributes/shape/fill/chain';
+import { canvas3DFill, type Canvas3DFillResolved } from '@/attributes/shape/fill/implementations/canvas3d';
 import { parseColor } from '@/attributes/shape/fill/color/parser';
 import { Rect } from "@/components/builtins/geometry/geometry";
 import { Text } from "@/components/builtins/text/text";
@@ -242,8 +244,24 @@ describe('Canvas3D render settings', () => {
         expect(scene({ post: { type: 'bloom' } }).postEffects().map((e) => e.type)).toEqual(['bloom']);
         expect(scene({ post: [{ type: 'ssao' }, { type: 'bloom' }] }).postEffects().map((e) => e.type))
             .toEqual(['ssao', 'bloom']);
-        // No backend applies a pass, so the first one set says so.
-        expect(warn).toHaveBeenCalled();
+        expect(warn).not.toHaveBeenCalled();
+    });
+
+    it('takes the Post builders, and loads what a pass reads', () => {
+        const post = [Post.bloom({ strength: 0.6 }), Post.shader('fn post(in: PostIn) -> vec4f { }', { textures: { lut: '/lut.png' } })];
+        expect(scene({ post }).postEffects()).toEqual(post);
+        expect(warn).not.toHaveBeenCalled();
+
+        const images: string[] = [];
+        // Any other declaration is none of this test's.
+        const assets = new Proxy({}, {
+            get: (_, kind) => (kind === 'image' ? (src: string) => { images.push(src); }
+                : kind === 'fill' ? (fill: Canvas3DFillResolved) => { if (fill.type === 'canvas3D') canvas3DFill.declare!(fill, assets); } : () => { }),
+        }) as AssetScope;
+        new Canvas3D({ post }).declareAssets(assets);
+        expect(images).toEqual(['/lut.png']);
+        new Canvas3D({ children: [new Box3D()] }).declareAssets(assets);
+        expect(images).toEqual(['/lut.png']);
     });
 });
 
@@ -253,6 +271,13 @@ describe('Canvas3D fog colour', () => {
 
     it('gives a fog with no colour the first solid layer of the viewport fill', () => {
         expect(fogOf({ fill: '#102030' })).toEqual({ near: 5, far: 30, color: parseColor('#102030') });
+    });
+
+    it('leaves an air written in WGSL its own colour', () => {
+        const Air = component3d({ key: 'testAir', render: (ctx) => ctx.fog(Fog.volume('fn medium(in: VolumeIn) -> Medium { }')) });
+        const fog = new Canvas3D({ fill: '#102030', children: [new Air(), new Box3D()] } as never)._scene3D().fogDescriptor();
+        expect(fog?.shader).toBeDefined();
+        expect(fog?.color).toBeUndefined();
     });
 
     it('reads past a gradient to the first solid layer of a stack', () => {

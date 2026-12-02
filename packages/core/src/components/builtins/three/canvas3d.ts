@@ -21,7 +21,7 @@ export const Canvas3D = component2d({
     defaults: { width: "fill", height: "fill" },
     commands: { ...Paint.commands, ...View3D.commands },
     allowedChildren: ["2d", "3d"],
-    load: (loader) => View3D.load(loader),
+    load: (loader, state) => View3D.load(loader, undefined, state),
     measure: (measurer, state, children) => Flow.measure(measurer, state, children, Paint.inset(state)),
     layout: (box, state, children) => Flow.layout(box, state, children, Paint.inset(state)),
     render: (ctx, state) => View3D.draw(ctx, state),
@@ -42,7 +42,7 @@ export interface Canvas3DProps extends RectProps {
     tone: ToneMapping3D;
     /** Stops of exposure applied before tone mapping. Default 1. */
     exposure: number;
-    /** Post-processing inside the 3D composite: `bloom`, `ssao`, `dof`, `outline`. Short by design: the 2D `effects` chain already runs over the composited result, so only passes needing depth, object ids or pre-tone-mapping HDR radiance are here. **Inert today**: the chain is recorded and no pass is applied (the first set warns in development); use the viewport's 2D `effects`. */
+    /** Passes over the 3D frame in linear HDR, before tone mapping: `Post.bloom`, `Post.ssao`, `Post.dof`, `Post.shader`, and `Post.outline` over the finished picture. Short by design: the 2D `effects` chain already runs over the composited result. */
     post: PostEffect3D | readonly PostEffect3D[];
     /** The camera as three numbers rather than a camera a child sets, so a timeline `to` can tween it, a scrub reproduce it, and a drag-to-orbit write the values the timeline reads. Only read when the scene has no camera of its own. */
 
@@ -66,7 +66,7 @@ export interface Canvas3DProps extends RectProps {
   fog: Fill;
   fogNear: number;
   fogFar: number;
-  /** The sky that lights the scene: an image fill's picture. Empty is none. **Inert today**, as an environment's `src` is. */
+  /** The sky that lights the scene: an image fill's picture, read as a 360° panorama. Empty is none. */
   environment: Fill;
 
   /** Whether the ground plane is drawn. **Off by default**: it is an authoring reference, not part of the picture. */

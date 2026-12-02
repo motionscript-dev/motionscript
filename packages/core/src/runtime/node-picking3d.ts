@@ -388,7 +388,8 @@ function scopeMatrix(parent: Matrix4, transform: Transform3D | undefined): Matri
 
 /** In world space, or in the frame `into` maps world space to. */
 function drawableBox3(op: Scene3DOp, parent: Matrix4, into?: Matrix4): Box3 | null {
-    if (op.kind === "model") return null; // its extent arrives with the file
+    // A model's extent arrives with the file; particles are placed on the GPU.
+    if (op.kind === "model" || op.kind === "particles") return null;
     if (!("transform" in op)) return null;
 
     const world = scopeMatrix(parent, op.transform);
@@ -401,6 +402,8 @@ function drawableBox3(op: Scene3DOp, parent: Matrix4, into?: Matrix4): Box3 | nu
          */
         return transformBox3(centeredBox3(0.5, 0.5, 0), matrix);
     }
+
+    if (op.kind === "volume") return transformBox3(centeredBox3(op.width / 2, op.height / 2, op.depth / 2), matrix);
 
     if (!("geometry" in op)) return null;
     const local = geometryBounds3D(op.geometry);

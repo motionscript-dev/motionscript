@@ -33,7 +33,7 @@ const SDK_3D_VALUES = [
     'Box3D', 'Sphere3D', 'Plane3D', 'Cylinder3D', 'Cone3D', 'Torus3D', 'TorusKnot3D',
     'Circle3D', 'Ring3D', 'Capsule3D', 'Polyhedron3D', 'Extrude3D', 'Lathe3D', 'Tube3D',
     'Instances3D', 'Points3D', 'Line3D', 'Sprite3D', 'Model3D',
-    'Graphics3D', 'Scene3D', 'RenderContext3D', 'Geo', 'Mat', 'Tex',
+    'Graphics3D', 'Scene3D', 'RenderContext3D', 'Geo', 'Mat', 'Tex', 'Env', 'Fog', 'Post', 'Gpu', 'Buf',
     'lerpVector3', 'lerpEuler3', 'slerpQuaternion', 'quaternionFromEuler', 'normalizeQuaternion',
     'resolveVector3', 'evaluateParametric', 'evaluateRoundedBox', 'resolveSurfaceSource',
     'resolveFill3D', 'segmentsOf', 'resolveCameraPlacement', 'resolveShadows3D',
@@ -43,6 +43,7 @@ const SDK_3D_VALUES = [
 /** Root-only: the sdk leaves these out. */
 const ROOT_ONLY_VALUES = [
     'ModelView3D', 'vector3Ops', 'euler3Ops', 'quaternionOps', 'geometryBounds3D', 'isOrbitCamera3D',
+    'forEachTexture3D', 'forEachProgram3D', 'programKey3D', 'simKey3D', 'simSteps3D', 'simUniforms3D', 'isGpuBufferRef3D', 'isGpuTextureRef3D',
 ] as const;
 
 /** Exported from no barrel at all. */

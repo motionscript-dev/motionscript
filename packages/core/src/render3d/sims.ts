@@ -1,0 +1,91 @@
+import { lerpUniformValue, type ShaderUniformRecord } from "@/attributes/shape/shaders/uniforms";
+import type { Node } from "@/components/trees/node/node";
+import { simKey3D, type GpuProgram3D } from "./gpu";
+import type { ShaderUniforms3D } from "./shader";
+import type { Scene3D } from "./scene3d";
+import { forEachProgram3D } from "./walk";
+
+/** A simulation's uniforms step by step: `values[k]` is what step `k` had, at `k * step` seconds. One entry alone is every step's. */
+export interface SimTrack3D {
+    readonly step: number;
+    readonly values: readonly ShaderUniforms3D[];
+}
+
+/** One simulation a scene reads, under its {@link simKey3D}. */
+export interface Sim3D {
+    readonly key: string;
+    readonly track: SimTrack3D;
+}
+
+/** A simulation as a scene recorded it: who drew it, how long that has run, and its uniforms now. @internal */
+export interface RecordedSim3D {
+    readonly key: string;
+    readonly node: string;
+    readonly program: GpuProgram3D;
+    readonly elapsed: number;
+    readonly uniforms: ShaderUniforms3D;
+}
+
+/** What knows the uniforms a simulation `viewport` draws had at its earlier steps: the clip it belongs to. @internal */
+export interface SimPast3D {
+    valuesOf(viewport: Node, sim: RecordedSim3D): readonly ShaderUniforms3D[];
+}
+
+/** Every simulation `scene` reads, each once per node. @internal */
+export function recordedSims3D(scene: Scene3D): RecordedSim3D[] {
+    const found = new Map<string, RecordedSim3D>();
+    forEachProgram3D(scene, (program, node, time) => {
+        if (program.gpu !== "sim") return;
+        const key = simKey3D(node, program);
+        if (!found.has(key)) found.set(key, { key, node, program, elapsed: time ?? 0, uniforms: simUniforms3D(program) });
+    });
+    return [...found.values()];
+}
+
+/**
+ * A sim's uniforms as its track carries them: the program's under their own names, and what one pass adds under
+ * `"<pass index>.<name>"` (`"init.<index>.<name>"` for a pass of `init`).
+ */
+export function simUniforms3D(program: GpuProgram3D): ShaderUniforms3D {
+    const out: Record<string, number | boolean | readonly number[]> = { ...program.uniforms };
+    const own = (passes: readonly { uniforms?: ShaderUniforms3D }[] | undefined, prefix: string): void => {
+        passes?.forEach((pass, i) => {
+            for (const name in pass.uniforms) out[`${prefix}${i}.${name}`] = pass.uniforms[name];
+        });
+    };
+    own(program.passes, "");
+    own(program.init, "init.");
+    return out;
+}
+
+/** The whole steps a sim has taken by `elapsed` seconds; a step within float error of taken counts as taken. */
+export function simSteps3D(elapsed: number, step: number): number {
+    const steps = elapsed / step;
+    const nearest = Math.round(steps);
+    return Math.max(0, Math.abs(steps - nearest) <= 1e-9 * Math.max(1, Math.abs(steps)) ? nearest : Math.floor(steps));
+}
+
+/** Uniforms between two evaluations; a value whose shape changed swaps halfway. @internal */
+export function lerpSimUniforms3D(from: ShaderUniforms3D, to: ShaderUniforms3D, t: number): ShaderUniforms3D {
+    if (t <= 0 || from === to) return from;
+    if (t >= 1) return to;
+    const out: Record<string, ShaderUniforms3D[string]> = {};
+    for (const name of Object.keys({ ...from, ...to })) {
+        const a = from[name], b = to[name];
+        if (a === undefined || b === undefined || typeof a === "boolean" || typeof b === "boolean") out[name] = t < 0.5 ? a ?? b : b ?? a;
+        else out[name] = lerpUniformValue(a as ShaderUniformRecord[string], b as ShaderUniformRecord[string], t);
+    }
+    return out;
+}
+
+/** @internal */
+export function sameSimUniforms3D(a: ShaderUniforms3D, b: ShaderUniforms3D): boolean {
+    if (a === b) return true;
+    const names = Object.keys(a);
+    if (names.length !== Object.keys(b).length) return false;
+    return names.every((name) => {
+        const x = a[name], y = b[name];
+        if (x === y) return true;
+        return Array.isArray(x) && Array.isArray(y) && x.length === y.length && x.every((v, i) => v === y[i]);
+    });
+}

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Graphics3D } from '@/render3d/graphics3d';
 import { Scene3D } from '@/render3d/scene3d';
-import { Mat } from '@/render3d/builders';
+import { Env, Mat, Post } from '@/render3d/builders';
 import { resetInertWarnings3D } from '@/render3d/inert';
 import { Model3D, Points3D, Box3D } from "@/components/builtins/three/three";
 import { SceneEnvironment } from "@/components/builtins/three/tests/scene-wide.fixtures";
@@ -25,13 +25,18 @@ afterEach(() => {
 const messages = (): string[] => warn.mock.calls.map((call: unknown[]) => String(call[0]));
 
 describe('inert 3D inputs', () => {
-    it('warns once for a post chain, however many frames record it', () => {
+    it('warns once for a post pass nothing applies, however many frames record it', () => {
         for (let frame = 0; frame < 3; frame++) {
-            new Scene3D().post([{ type: 'bloom', strength: 1 }, { type: 'ssao' }]);
+            new Scene3D().post([{ type: 'bloom', strength: 1 }, { type: 'shaderPass', fragment: '' }]);
         }
         expect(messages()).toHaveLength(1);
-        expect(messages()[0]).toContain('"bloom", "ssao"');
-        expect(messages()[0]).toContain('no backend applies a pass');
+        expect(messages()[0]).toContain('no backend applies it');
+    });
+
+    it('stays quiet for the passes that draw, and for a sky written in WGSL', () => {
+        new Scene3D().post([Post.bloom(), Post.ssao(), Post.dof(), Post.outline(), Post.shader('fn post(in: PostIn) -> vec4f { }')]);
+        new Scene3D().environment(Env.shader('fn sky(dir: vec3f) -> vec3f { }', { background: true }));
+        expect(messages()).toEqual([]);
     });
 
     it('still records the chain it warned about', () => {
@@ -45,14 +50,11 @@ describe('inert 3D inputs', () => {
         expect(messages()).toEqual([]);
     });
 
-    it('warns for environment src and faces, but not for a preset', () => {
+    it('stays quiet for an environment, whatever it is made of', () => {
         new Scene3D().environment({ preset: 'studio', background: true });
+        new Scene3D().environment(Env.image('/sky.hdr', { background: true }));
+        new Scene3D().environment(Env.cube(['a', 'b', 'c', 'd', 'e', 'f']));
         expect(messages()).toEqual([]);
-
-        new Scene3D().environment({ src: '/sky.hdr', background: true });
-        new Scene3D().environment({ faces: ['a', 'b', 'c', 'd', 'e', 'f'] });
-        expect(messages()).toHaveLength(1);
-        expect(messages()[0]).toContain('`src` and `faces`');
 
         const scene = new Scene3D();
         new SceneEnvironment({ src: '/sky.exr' }).render(scene);
@@ -82,12 +84,13 @@ describe('inert 3D inputs', () => {
         expect(messages()).toEqual([]);
     });
 
-    it('warns for a shader material that extends a built-in model', () => {
-        new Graphics3D().box({ material: { type: 'shader', vertex: '', fragment: '', extends: 'standard' } });
-        new Graphics3D().box({ material: { type: 'shader', vertex: '', fragment: '', extends: null } });
+    it('warns once for a GLSL shader material, and not for a WGSL one', () => {
+        new Graphics3D().box({ material: Mat.shader('fn shade(in: SurfaceIn) -> vec4f { }') });
+        expect(messages()).toEqual([]);
+        new Graphics3D().box({ material: Mat.shader({ vertex: '', fragment: '', extends: 'standard' }) });
         new Graphics3D().box({ material: { type: 'shader', vertex: '', fragment: '' } });
         expect(messages()).toHaveLength(1);
-        expect(messages()[0]).toContain('extends: "standard"');
+        expect(messages()[0]).toContain('recorded and never drawn');
     });
 
     it('warns for an OBJ model, and not for glTF or GLB', () => {

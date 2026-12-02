@@ -1,7 +1,7 @@
 import type { Graphics3DOp } from "./graphics3d";
-import type { Material3D } from "./material";
+import type { Material3D, VolumeMaterial3D } from "./material";
 
-/** Development warnings for 3D inputs that are accepted, typed and recorded but acted on by no renderer: the post chain, HDR/EXR/cubemap environments, `params` on a geometry or environment, `extends` on a shader material, OBJ models. Each renders exactly like a scene without it, silently, which costs an afternoon; these say so once per session, in development, naming the input and what to do instead. Nothing here changes what is recorded. */
+/** Development warnings for 3D inputs that are accepted, typed and recorded but acted on by no renderer: GLSL shader materials, the post passes other than `bloom` and `shader`, HDR/EXR/cubemap environments, `params` on a geometry or environment, OBJ models. Each renders exactly like a scene without it, silently, which costs an afternoon; these say so once per session, in development, naming the input and what to do instead. Nothing here changes what is recorded. */
 
 const warned = new Set<string>();
 let development: boolean | undefined;
@@ -46,12 +46,12 @@ export function inspectDrawable3D(op: Graphics3DOp): void {
 
     if ("material" in op) {
         const materials = Array.isArray(op.material) ? op.material : [op.material];
-        for (const material of materials as readonly Material3D[]) {
-            if (material.type === "shader" && material.extends != null) {
+        for (const material of materials as readonly (Material3D | VolumeMaterial3D)[]) {
+            if (material.type === "shader") {
                 warnInert3D(
-                    "shader-extends",
-                    `\`extends: "${material.extends}"\` on a shader material is not applied: the shader replaces the built-in model, so scene lighting, shadows and fog do not reach it. `
-                    + "Write the lighting you need in the shader.",
+                    "shader-glsl",
+                    "A GLSL shader material (`Mat.shader({ vertex, fragment })`) is recorded and never drawn: the mesh shows none of it. "
+                    + "Write the surface in WGSL instead, as `Mat.shader(source, { uniforms })`.",
                 );
             }
         }

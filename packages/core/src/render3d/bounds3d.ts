@@ -195,10 +195,11 @@ export function geometryBounds3D(geometry: Geometry3D | undefined): Box3 | null 
             };
         }
 
-        // Two that need what this package hasn't got: a callback that may read
-        // the clock, and a file off the network.
+        // Three that need what this package hasn't got: a callback that may read
+        // the clock, a file off the network, and a buffer on the GPU.
         case "parametric":
         case "modelGeometry":
+        case "gpu":
         default:
             return null;
     }

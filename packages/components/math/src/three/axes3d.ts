@@ -110,7 +110,7 @@ export const Axes3d = component2d({
     },
     allowedChildren: ["2d", "3d"],
     load: (loader, s) => {
-        View3D.load(loader, furnish(s));
+        View3D.load(loader, furnish(s), s);
         if (s.fontFamily !== "") loader.font(s.fontFamily);
     },
     provide: (s) => [provides(GRAPH_3D, graphOfAxes(s))],

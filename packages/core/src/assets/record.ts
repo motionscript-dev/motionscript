@@ -1,10 +1,12 @@
+import type { StorageAdapter } from "@/platform/storage-adapter";
+
 export type AssetType = 'image' | 'font' | 'video' | 'audio' | 'loader';
 
 /** Frees whatever a {@link LoaderFn} loaded. Called when its window is evicted. */
 export type Disposer = () => void;
 
-/** An opaque async load owned by the declaring package (a code component's Shiki highlighter loads its own resources without core depending on it). Resolving nothing means "keep it resident": grammars and 3D runtimes are cheap to hold and expensive to refetch; resolving a {@link Disposer} opts into eviction when the frame window closes. */
-export type LoaderFn = () => Promise<void | Disposer>;
+/** An opaque async load owned by the declaring package (a code component's Shiki highlighter loads its own resources without core depending on it). Resolving nothing means "keep it resident": grammars and 3D runtimes are cheap to hold and expensive to refetch; resolving a {@link Disposer} opts into eviction when the frame window closes. It is handed the adapter whose frames need it. */
+export type LoaderFn = (storage?: StorageAdapter) => Promise<void | Disposer>;
 
 /** The frame window one asset is needed over. */
 interface BaseAssetRecord {

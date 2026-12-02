@@ -481,6 +481,8 @@ export class RenderContextImpl implements RenderContext2D {
     /** Your 3D children, rendered in order into a new scene. */
     scene3D(): Scene3D {
         const scene = new Scene3D();
+        scene.elapsed = this.host._recordedTime();
+        scene._recordedBy(this.host, this.host._simPast());
         for (const child of this.host._allChildren) if (child instanceof Node3D) child.render(scene);
         this._declare({ scene });
         return scene;

@@ -206,11 +206,11 @@ export class Node3D<P extends Node3DProps = Node3DProps> extends Node<P> {
         // The editor's flag folds into `visible` (honoured by the picking walk) rather than adding a second "do not show"
         // flag; the scope still opens, as above.
         if (this.hidden) {
-            ctx.begin({ id: this.id, transform: { ...this.groupTransform(), visible: false } });
+            ctx.begin({ id: this.id, transform: { ...this.groupTransform(), visible: false }, time: this._recordedTime() });
             ctx.end();
             return;
         }
-        ctx.begin({ id: this.id, transform: this.groupTransform() });
+        ctx.begin({ id: this.id, transform: this.groupTransform(), time: this._recordedTime() });
         this.renderSelf(ctx);
         for (const child of this._children) {
             if (child instanceof Node3D) child.render(ctx);
@@ -221,9 +221,14 @@ export class Node3D<P extends Node3DProps = Node3DProps> extends Node<P> {
     /** What {@link renderSelf} records, never {@link render}: placement lives on the group scope, so moving a node doesn't change what it declares. */
     declareAssets(assets: AssetScope): void {
         if (this.renderSelf === Node3D.prototype.renderSelf) return;
+        declare3DResources(this._recordSelf(), assets);
+    }
+
+    /** @internal What {@link renderSelf} records, in a scene of its own. */
+    _recordSelf(): Scene3D {
         const scene = new Scene3D();
         this.renderSelf(scene);
-        declare3DResources(scene, assets);
+        return scene;
     }
 }
 

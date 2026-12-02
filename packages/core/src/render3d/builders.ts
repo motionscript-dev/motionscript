@@ -1,16 +1,20 @@
 import type {
     BoxGeometry3D, BufferGeometry3D, CapsuleGeometry3D, CircleGeometry3D,
     ConeGeometry3D, CylinderGeometry3D, EdgesGeometry3D, ExtrudeGeometry3D,
-    Geometry3D, LatheGeometry3D, ModelGeometry3D, ParametricGeometry3D,
+    Geometry3D, GpuGeometry3D, LatheGeometry3D, ModelGeometry3D, ParametricGeometry3D,
     PlaneGeometry3D, PolyhedronGeometry3D, RingGeometry3D, SphereGeometry3D,
     TorusGeometry3D, TorusKnotGeometry3D, TubeGeometry3D, WireframeGeometry3D,
 } from "./geometry";
+import type { Color } from "@/attributes/shape/fill/color/parser";
+import { shaderTexture3D, type GpuTextureRef3D } from "./gpu";
 import type {
     BasicMaterial3D, DepthMaterial3D, LambertMaterial3D, LineBasicMaterial3D,
     LineDashedMaterial3D, MatcapMaterial3D, NormalMaterial3D, PhongMaterial3D,
-    PhysicalMaterial3D, PointsMaterial3D, ShaderMaterial3D, ShadowMaterial3D,
-    SpriteMaterial3D, StandardMaterial3D, ToonMaterial3D,
+    MaterialCommon3D, PhysicalMaterial3D, PointsMaterial3D, ShaderMaterial3D, ShadowMaterial3D,
+    SpriteMaterial3D, StandardMaterial3D, SurfaceMaterial3D, ToonMaterial3D, VolumeMaterial3D,
 } from "./material";
+import type { EnvironmentData3D, FogData3D, PostEffect3D } from "./scene-settings";
+import { shaderSource3D, type ShaderOptions3D } from "./shader";
 import type { DataTexture3D, ImageTexture3D, SurfaceSource3D, SurfaceTexture3D, TextureOptions3D } from "./texture";
 
 /** A descriptor's own params, with the `type` discriminant removed. */
@@ -62,9 +66,29 @@ export const Geo = {
 
     model: (src: string, o?: Omit<ParamsOf<ModelGeometry3D>, "src">): ModelGeometry3D =>
         ({ type: "modelGeometry", src, ...o }),
+
+    /** Triangles a GPU program computed: marching cubes, hair, grass. */
+    gpu: (o: ParamsOf<GpuGeometry3D>): GpuGeometry3D => ({ type: "gpu", ...o }),
 } as const;
 
-/** Material descriptors, shareable values: one hoisted material across many meshes compiles one shader program instead of N. Prefer {@link Mat.standard}; {@link Mat.physical} only for clearcoat, transmission, sheen or iridescence (costlier per pixel); {@link Mat.shader} is the escape hatch. */
+/** What {@link Mat.shader} takes beside its source. */
+export type SurfaceOptions3D = ShaderOptions3D & MaterialCommon3D & Pick<SurfaceMaterial3D, "mirror" | "reach">;
+
+/** A builder's options split from what the shader reads. */
+function withoutInputs<T extends ShaderOptions3D>(o: T | undefined): Omit<T, keyof ShaderOptions3D> {
+    const { uniforms: _u, textures: _t, buffers: _b, ...rest } = o ?? ({} as T);
+    return rest;
+}
+
+function shaderMaterial(source: string, options?: SurfaceOptions3D): SurfaceMaterial3D;
+/** @deprecated GLSL is never drawn: write the surface in WGSL, `Mat.shader(source, options)`. */
+function shaderMaterial(o: ParamsOf<ShaderMaterial3D>): ShaderMaterial3D;
+function shaderMaterial(source: string | ParamsOf<ShaderMaterial3D>, options?: SurfaceOptions3D): SurfaceMaterial3D | ShaderMaterial3D {
+    if (typeof source === "object") return { type: "shader", ...source };
+    return { type: "surface", ...withoutInputs(options), ...shaderSource3D("Mat.shader", source, options) };
+}
+
+/** Material descriptors, shareable values: one hoisted material across many meshes compiles one shader program instead of N. Prefer {@link Mat.standard}; {@link Mat.physical} only for clearcoat, transmission, sheen or iridescence (costlier per pixel); {@link Mat.shader} is a surface of your own, in WGSL. */
 export const Mat = {
     basic: (o?: ParamsOf<BasicMaterial3D>): BasicMaterial3D => ({ type: "basic", ...o }),
     standard: (o?: ParamsOf<StandardMaterial3D>): StandardMaterial3D => ({ type: "standard", ...o }),
@@ -80,8 +104,56 @@ export const Mat = {
     lineDashed: (o?: ParamsOf<LineDashedMaterial3D>): LineDashedMaterial3D => ({ type: "lineDashed", ...o }),
     sprite: (o?: ParamsOf<SpriteMaterial3D>): SpriteMaterial3D => ({ type: "sprite", ...o }),
     shadow: (o?: ParamsOf<ShadowMaterial3D>): ShadowMaterial3D => ({ type: "shadow", ...o }),
-    /** Raw GLSL. Uniform *values* are free to animate; source changes recompile. */
-    shader: (o: ParamsOf<ShaderMaterial3D>): ShaderMaterial3D => ({ type: "shader", ...o }),
+    /**
+     * A surface written in WGSL: `fn surface(in: SurfaceIn) -> Surface` (lit) or `fn shade(in: SurfaceIn) -> vec4f`
+     * (its own colour), and an optional `fn vertex(in: VertexIn) -> Vertex`. Its uniforms are `struct Params`, read as
+     * `u.<name>`; their values are free to animate, and a source change recompiles.
+     *
+     *   Mat.shader(RUST, { uniforms: { amount: s.amount } })
+     */
+    shader: shaderMaterial,
+    /** What fills a `volume`: `fn medium(in: VolumeIn) -> Medium`, marched, lit and shadowed for you. */
+    volume: (source: string, o?: ShaderOptions3D & Pick<VolumeMaterial3D, "steps">): VolumeMaterial3D =>
+        ({ type: "volume", ...withoutInputs(o), ...shaderSource3D("Mat.volume", source, o) }),
+} as const;
+
+/** The sky that lights a scene, for `ctx.environment`. */
+export const Env = {
+    /** A sky written in WGSL, `fn sky(dir: vec3f) -> vec3f` in linear HDR. Lit materials reflect it; `background: true` draws it behind the scene too. */
+    shader: (source: string, o?: ShaderOptions3D & Pick<EnvironmentData3D, "intensity" | "background">): EnvironmentData3D =>
+        ({ ...withoutInputs(o), shader: shaderSource3D("Env.shader", source, o) }),
+    /** A 360° panorama: `.hdr` or `.exr` for real light, or a plain image. */
+    image: (src: string, o?: Omit<EnvironmentData3D, "preset" | "shader" | "src" | "faces">): EnvironmentData3D => ({ src, ...o }),
+    /** Six cube faces, in three's order: +X, −X, +Y, −Y, +Z, −Z. */
+    cube: (faces: readonly string[], o?: Omit<EnvironmentData3D, "preset" | "shader" | "src" | "faces">): EnvironmentData3D => ({ faces, ...o }),
+    /** The generated studio interior. */
+    studio: (o?: Omit<EnvironmentData3D, "preset" | "shader" | "src" | "faces">): EnvironmentData3D => ({ preset: "studio", ...o }),
+} as const;
+
+/** The air, for `ctx.fog`. */
+export const Fog = {
+    /** Thickening from `near` to `far` away from the camera. */
+    linear: (o?: Pick<FogData3D, "color" | "near" | "far">): FogData3D => ({ ...o }),
+    /** Thickening with the square of the distance. */
+    exp: (o: Pick<FogData3D, "color"> & { density: number }): FogData3D => ({ ...o }),
+    /** The whole scene's air written in WGSL, `fn medium(in: VolumeIn) -> Medium`, lit and shadowed. */
+    volume: (source: string, o?: ShaderOptions3D & Pick<FogData3D, "steps" | "reach">): FogData3D =>
+        ({ ...withoutInputs(o), shader: shaderSource3D("Fog.volume", source, o) }),
+} as const;
+
+/** Passes over the finished frame in linear HDR, for a viewport's `post`. */
+export const Post = {
+    /** Light bleeding from what is brighter than `threshold`. */
+    bloom: (o?: { threshold?: number; strength?: number; radius?: number }): Extract<PostEffect3D, { type: "bloom" }> => ({ type: "bloom", ...o }),
+    /** Contact shadows in creases, `radius` world units deep. */
+    ssao: (o?: { radius?: number; intensity?: number }): Extract<PostEffect3D, { type: "ssao" }> => ({ type: "ssao", ...o }),
+    /** Depth of field around `focus`, a distance from the camera. */
+    dof: (o?: { focus?: number; aperture?: number; maxBlur?: number }): Extract<PostEffect3D, { type: "dof" }> => ({ type: "dof", ...o }),
+    /** A line around each object. */
+    outline: (o?: { color?: Color; thickness?: number }): Extract<PostEffect3D, { type: "outline" }> => ({ type: "outline", ...o }),
+    /** A pass of your own, `fn post(in: PostIn) -> vec4f`. */
+    shader: (source: string, o?: ShaderOptions3D): Extract<PostEffect3D, { type: "shader" }> =>
+        ({ type: "shader", ...shaderSource3D("Post.shader", source, o) }),
 } as const;
 
 /** Texture descriptors. {@link Tex.image} takes a manifest path loaded through the ordinary image pipeline (pixels resident before the frame draws); a bare string works anywhere a texture is expected, so it is only needed for sampler options. */
@@ -116,4 +188,7 @@ export const Tex = {
         ...o,
         source,
     }),
+    /** A texture computed on the GPU, `fn texel(in: TexelIn) -> vec4f` per pixel, for a shader's `textures`. */
+    shader: (source: string, o: ShaderOptions3D & TextureOptions3D & { width: number; height: number }): GpuTextureRef3D =>
+        shaderTexture3D(source, o),
 } as const;

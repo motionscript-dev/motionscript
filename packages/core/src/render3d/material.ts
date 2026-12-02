@@ -3,6 +3,7 @@ import type { Vector2 } from "@/attributes/layout/vector2";
 import type { Vector3 } from "./vector3";
 import type { Passthrough3D } from "./geometry";
 import type { Blend3D, Faces3D } from "./transform";
+import type { ShaderSource3D } from "./shader";
 import type { Texture3D } from "./texture";
 
 /** Facet or smooth shading. `"flat"` gives one normal per triangle. */
@@ -241,7 +242,31 @@ export type Uniform3D =
     | readonly number[]
     | Texture3D;
 
-/** Raw GLSL, both stages. Uniform **values** are cheap in-place writes; uniform *names* and the shader **source** are structural (changing either recompiles). {@link extends} is declared but **not read yet**: a shader always replaces the model, so scene lighting, shadows and fog don't reach it (the first material setting it warns in development). */
+/**
+ * A surface written in WGSL. The entry functions decide what it is: `fn surface(in: SurfaceIn) -> Surface` a lit one,
+ * `fn shade(in: SurfaceIn) -> vec4f` its final linear HDR colour, and beside either, or alone, `fn vertex(in: VertexIn)
+ * -> Vertex` a displacement that shadows follow.
+ */
+export interface SurfaceMaterial3D extends MaterialCommon3D, ShaderSource3D {
+    type: "surface";
+    /** Draw the scene mirrored in this mesh's own plane, for the shader to read as `reflection(uv)`. One plane per scene. */
+    mirror?: boolean;
+    /** How far `vertex` may move a point, in the mesh's own units: grows its bounds, so a displaced point is never culled. */
+    reach?: number;
+}
+
+/** What fills a `volume`, written in WGSL as `fn medium(in: VolumeIn) -> Medium`; the engine marches, lights and shadows it. */
+export interface VolumeMaterial3D extends ShaderSource3D {
+    type: "volume";
+    /** Samples along each ray. Default 64. */
+    steps?: number;
+}
+
+/**
+ * The old GLSL shader material: recorded, so a stored scene reads as it did, and **never drawn**.
+ *
+ * @deprecated Use {@link SurfaceMaterial3D}, written in WGSL (`Mat.shader(source, options)`).
+ */
 export interface ShaderMaterial3D extends MaterialCommon3D {
     type: "shader";
     /** Vertex stage source. */
@@ -273,6 +298,7 @@ export type Material3D =
     | LineDashedMaterial3D
     | SpriteMaterial3D
     | ShadowMaterial3D
+    | SurfaceMaterial3D
     | ShaderMaterial3D;
 
 /** Fields the renderer writes in place without recompiling; everything else is structural and rebuilds the material. Shared by the reconciler and the `MeshShorthand` desugarer so they can't disagree about what is cheap. */

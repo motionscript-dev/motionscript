@@ -13,6 +13,8 @@ export interface Node3DRenderState {
     id: string;
     /** This node's placement relative to its parent. */
     transform?: Transform3D;
+    /** This node's seconds into its span, what its shaders read as `in.time`. @internal */
+    time?: number;
 }
 
 /**
@@ -47,9 +49,9 @@ export abstract class RenderContext3D {
 
     // Scene-wide settings have no position, so they are not hierarchical: a scene has one fog and one environment, and the last node to set one wins.
 
-    /** Set the scene fog. A bare colour is sugar for `{ color }`; `null` clears it. */
+    /** Set the scene fog, `Fog.volume` included. A bare colour is sugar for `{ color }`; `null` clears it. */
     abstract fog(fog: FogData3D | Color | null): void;
-    /** Set the image-based lighting environment and sky, or `null` for none. */
+    /** Set the image-based lighting environment and sky (`Env.shader` writes one in WGSL), or `null` for none. */
     abstract environment(environment: EnvironmentData3D | null): void;
     /** Enable/configure shadow casting for the whole scene. */
     abstract shadows(settings?: Shadows3D): void;

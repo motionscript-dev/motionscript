@@ -66,6 +66,12 @@ export interface Transform3D {
      * @internal
      */
     key?: string;
+    /**
+     * The node's seconds into its span, stamped with {@link key}: a shader's `in.time`.
+     *
+     * @internal
+     */
+    time?: number;
 }
 
 /** Which faces of a surface are rasterized. */

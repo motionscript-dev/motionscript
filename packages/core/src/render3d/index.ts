@@ -13,7 +13,21 @@ export type { Scene3DOp } from "./scene3d";
 export { RenderContext3D } from "./render-context3d";
 export type { Node3DRenderState } from "./render-context3d";
 
-export { Geo, Mat, Tex } from "./builders";
+export { Env, Fog, Geo, Mat, Post, Tex } from "./builders";
+export type { SurfaceOptions3D } from "./builders";
+
+export { Buf, Gpu } from "./gpu";
+/** @internal */ export { isGpuBufferRef3D, isGpuTextureRef3D, programKey3D, simKey3D } from "./gpu";
+export type {
+    GpuBufferRef3D, GpuTextureRef3D, GpuBufferSpec3D, GpuGridSpec3D, GpuGridFormat3D, GpuTopology3D,
+    GpuPass3D, GpuKernelPass3D, GpuTexelPass3D, GpuElementPass3D, GpuDrawPass3D,
+    GpuInputs3D, GpuProgram3D, GpuProgramOptions3D, GpuSimOptions3D,
+} from "./gpu";
+
+/** @internal */ export { simSteps3D, simUniforms3D } from "./sims";
+export type { Sim3D, SimTrack3D } from "./sims";
+
+export type { ShaderInputs3D, ShaderOptions3D, ShaderSource3D, ShaderUniforms3D } from "./shader";
 
 export { resolveFill3D, looksLikeAssetPath } from "./fill3d";
 export type { Fill3D, Fill3DOptions, ResolvedFill3D } from "./fill3d";
@@ -52,7 +66,7 @@ export type {
     ConeGeometry3D, TorusGeometry3D, TorusKnotGeometry3D, CircleGeometry3D,
     RingGeometry3D, CapsuleGeometry3D, PolyhedronGeometry3D, ExtrudeGeometry3D,
     LatheGeometry3D, TubeGeometry3D, BufferGeometry3D, ParametricGeometry3D,
-    ParametricVertex3D, EdgesGeometry3D, WireframeGeometry3D, ModelGeometry3D,
+    ParametricVertex3D, EdgesGeometry3D, WireframeGeometry3D, ModelGeometry3D, GpuGeometry3D,
 } from "./geometry";
 
 export { MUTABLE_MATERIAL_KEYS, STRUCTURAL_MATERIAL_KEYS } from "./material";
@@ -61,7 +75,7 @@ export type {
     BasicMaterial3D, StandardMaterial3D, PhysicalMaterial3D, PhongMaterial3D,
     LambertMaterial3D, ToonMaterial3D, NormalMaterial3D, DepthMaterial3D,
     MatcapMaterial3D, PointsMaterial3D, LineBasicMaterial3D, LineDashedMaterial3D,
-    SpriteMaterial3D, ShadowMaterial3D, ShaderMaterial3D,
+    SpriteMaterial3D, ShadowMaterial3D, SurfaceMaterial3D, VolumeMaterial3D, ShaderMaterial3D,
 } from "./material";
 
 export { isDataTexture3D, isSurfaceTexture3D, resolveTexture3D, resolveSurfaceSource, texture3DSource } from "./texture";
@@ -88,7 +102,7 @@ export type {
     ToneSettings3D, ToneMapping3D, PostEffect3D,
 } from "./scene-settings";
 
-/** @internal */ export { forEachTexture3D, isTextureLike, TEXTURE_KEYS } from "./walk";
+/** @internal */ export { forEachProgram3D, forEachTexture3D, isTextureLike, TEXTURE_KEYS } from "./walk";
 
 export { registerCanvas3DWarmup, registerCanvas3DResourceLoader } from "./resources";
 export { canvas3DResourceKey, parseCanvas3DResourceKey } from "./resources";

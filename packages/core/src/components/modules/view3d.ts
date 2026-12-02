@@ -92,17 +92,27 @@ const loadThreeRuntime: LoaderFn = async () => {
 };
 
 /**
- * The 3D runtime, warmed before the first frame, and whatever `extend` draws:
- * pass the `extend` your render hands {@link draw}, so its textures, models and
- * surfaces load before a frame needs them, as a 3D child's own drawing does.
+ * The 3D runtime, warmed before the first frame, what `extend` draws and what
+ * the state's `post` passes and `environment` read: pass the `extend` your render hands
+ * {@link draw}, so its textures, models and surfaces load before a frame needs
+ * them, as a 3D child's own drawing does.
  */
-export function load(loader: Loader, extend?: (scene: Scene3D) => void): void {
+export function load(loader: Loader, extend?: (scene: Scene3D) => void, s?: Pick<ViewState, "post"> & Partial<Pick<ViewState, "environment">>): void {
     loader.task("three:runtime", loadThreeRuntime);
-    if (!extend) return;
+    const post = s?.post;
+    const sky = skyPicture(s?.environment);
+    if (!extend && post === undefined && !sky) return;
     const scene = new Scene3D();
-    extend(scene);
+    if (post !== undefined) scene.post(post);
+    extend?.(scene);
+    if (sky && scene.environmentDescriptor() === null) scene.environment({ src: sky });
     const fill: Canvas3DFillResolved = { type: "canvas3D", scene };
     loader.fill(fill);
+}
+
+/** The picture an `environment` fill names. */
+function skyPicture(fill: ViewState["environment"] | undefined): string | undefined {
+    return (fill?.find((layer) => (layer as { type?: string } | null)?.type === "image") as { src?: string } | undefined)?.src;
 }
 
 const grids = new WeakMap<object, { readonly key: string; readonly geometry: BufferGeometry3D }>();
@@ -121,10 +131,10 @@ export function scene(ctx: RenderContext2D, s: ViewState, extend?: (scene: Scene
     if (s.post !== undefined) scene.post(s.post);
     const air = firstSolid(s.fog);
     if (air !== undefined && scene.fogDescriptor() === null) scene.fog({ color: air, near: s.fogNear, far: s.fogFar });
-    const sky = s.environment.find((layer) => (layer as { type?: string } | null)?.type === "image") as { src?: string } | undefined;
-    if (sky?.src && scene.environmentDescriptor() === null) scene.environment({ src: sky.src });
+    const sky = skyPicture(s.environment);
+    if (sky && scene.environmentDescriptor() === null) scene.environment({ src: sky });
     const fog = scene.fogDescriptor();
-    if (fog && fog.color === undefined) {
+    if (fog && fog.color === undefined && fog.shader === undefined) {
         const base = firstSolid(s.fill);
         if (base !== undefined) scene.fog({ ...fog, color: base });
     }

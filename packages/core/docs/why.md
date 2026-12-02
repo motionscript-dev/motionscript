@@ -16,7 +16,7 @@ A scene is data: a document of node rows and command rows. It is built once and 
 
 ### Consequences
 
-- Seeking costs the same in either direction and however far.
+- Seeking costs the same in either direction and however far, a simulation aside ([below](#a-simulation-is-a-replay-kept-cheap-by-checkpoints)).
 - A document's duration is computable without playing it.
 - A document's commands animate the tree its node rows declare; they never add, remove or reparent nodes, so seeking never has to undo a structural edit (`packages/core/docs/why.md#nodes-and-variables-are-fields-not-commands-a-constant-is-an-undriven-variable`).
 - Anything JSON cannot express belongs in a node class (the code half), registered with an engine (`packages/core/docs/why.md#one-registry-per-engine-a-decorator-declares-it-does-not-register`).
@@ -177,3 +177,28 @@ A document is stored by hosts for as long as their users keep work, and is opene
 - The format number moves only when a step is added, not every release. Hosts keep their own release-keyed migrations for their own envelopes and call these for the engine's part.
 - A document can now render with a node silently missing for a host that ignores `buildErrors`; that is the trade for not losing the rest of the clip.
 - Migrations go up only. A host that must hand a document to an older engine keeps the original.
+
+## A simulation is a replay, kept cheap by checkpoints
+
+Status: accepted (2026-12-02). Amends [A frame is a pure function of its time](#a-frame-is-a-pure-function-of-its-time).
+
+### Context
+
+Fluids, flocks and cloth have no formula for their state at `t`: step *k* is computed from step *k* - 1. Everything else in the engine is asked for a time and answers it directly, which is what makes a seek cheap and a split export agree with a whole one. A simulation advanced frame by frame would break both: what it shows would depend on the frames drawn before.
+
+### Decision
+
+- **The state at `t` is defined as a replay**: from the seed, `floor(t / step)` fixed steps, each with the uniforms the document gives at that step's time. It is a function of the document, the registry and `t`, so the rule holds; only the cost of finding it differs.
+- **A backend keeps checkpoints** of that replay and starts from the nearest one at or before `t`. A checkpoint is a cache of the definition, never a second source of it: dropping every checkpoint changes nothing but time.
+- **The step is the simulation's own** (`Gpu.sim`'s `step`), never the frame's, so the frame rate does not change what is simulated.
+- **Animated uniforms are read at each step's time.** Core evaluates the clip at the earlier frames and blends between two for a step that falls between them (`runtime/sim-past.ts`). It does so on a second instance of the clip, because the live one is being drawn and carries what an editor wrote on it, and only for a simulation something in the clip can drive.
+- **Time counts from the node's span**, not from its first attach, which a cold seek and a playthrough reach at different times.
+
+Ruled out: advancing per drawn frame (a scrub would show another simulation); baking a simulation to a cache file (a document would depend on an artefact, and every edit would invalidate it); evaluating uniforms at each step's exact time (as many clip evaluations as steps, for a difference below what a frame shows).
+
+### Consequences
+
+- A cold seek into a simulation costs its replay from the nearest checkpoint, and from the start the first time. Everything without one still seeks at one cost.
+- Each lane of a split export replays to its own start.
+- A tweened uniform costs one evaluation of the clip per earlier frame, once.
+- Two GPUs may differ in the last digits of a long replay. On one machine a still, a scrub and an export agree.

@@ -13,7 +13,7 @@ import {
 } from "./resources";
 import { forEachTexture3D } from "./walk";
 
-/** Declares every asset a 3D scene or drawable list needs: textures as images, models and environment panoramas through the backend's loader, each `Tex.surface` node source as a subtree of the declaring node. A `Graphics2D` surface source declares nothing. */
+/** Declares every asset a 3D scene or drawable list needs: textures (a shader's and a GPU program's included) as images, models and environment panoramas through the backend's loader, each `Tex.surface` node source as a subtree of the declaring node. A `Graphics2D` surface source declares nothing. */
 export function declare3DResources(g3: Graphics3D | Scene3D, assets: AssetScope): void {
     forEachTexture3D(g3, (value) => {
         if (isSurfaceTexture3D(value)) {
@@ -40,6 +40,7 @@ export function declare3DResources(g3: Graphics3D | Scene3D, assets: AssetScope)
             case "points":
             case "line":
             case "instances":
+            case "particles":
                 geometry(op.geometry);
                 break;
             case "model":
@@ -64,15 +65,19 @@ export function declareEnvironment(
 // Stable per backend loader and key, so declaring a resource again hands the scope
 // the same function rather than tripping its conflicting-loader check.
 const resourceLoads = new WeakMap<Canvas3DResourceLoader, Map<string, LoaderFn>>();
+const adapterLoads = new Map<string, LoaderFn>();
 
+/** A resource a registered loader loads, else the storage adapter whose frames need it. */
 function declareLoader(kind: Canvas3DResourceKind, src: string, assets: AssetScope): void {
     const load = canvas3DResourceLoader();
-    if (!load) return;
     const key = canvas3DResourceKey(kind, src);
-    let byKey = resourceLoads.get(load);
-    if (!byKey) resourceLoads.set(load, (byKey = new Map()));
+    let byKey = adapterLoads;
+    if (load) {
+        byKey = resourceLoads.get(load) ?? new Map();
+        resourceLoads.set(load, byKey);
+    }
     let fn = byKey.get(key);
-    if (!fn) byKey.set(key, (fn = () => load(kind, src)));
+    if (!fn) byKey.set(key, (fn = load ? () => load(kind, src) : async (storage) => storage?.loadResource3D(kind, src)));
     assets.loader(key, fn);
 }
 
