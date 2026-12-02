@@ -13,11 +13,15 @@ import {
     cylinderRadii, evaluateExtrude, evaluateParametric, evaluateRoundedBox, parseColor,
     resolveCameraPlacement, resolveShadowOptions3D, segmentsOf,
     type BufferGeometry3D, type CameraData3D, type Color, type Geometry3D,
-    type LightData3D, type Material3D, type Scene3D, type Transform3D,
+    type GpuTextureRef3D, type LightData3D, type Material3D, type RenderIssue, type Scene3D, type SurfaceMaterial3D,
+    type Transform3D, type VolumeMaterial3D,
 } from "@motionscript/core";
+import type { ModelFile, ModelGeometry } from "./gltf";
+import { modelGeometry, poseModel } from "./model";
+import { type ProgramHost, type ProgramTable, type ShaderScope3D, ShaderWriter } from "./programs";
 
 export const MAGIC = 0x52334431;
-export const VERSION = 4;
+export const VERSION = 5;
 
 type Vec = { x: number; y: number; z: number };
 type VecIn = Vec | readonly number[] | number | undefined;
@@ -39,7 +43,7 @@ const GEOMETRY: Record<string, number> = {
 const POLYHEDRON: Record<string, number> = { tetrahedron: 0, octahedron: 1, icosahedron: 2, dodecahedron: 3 };
 const MATERIAL: Record<string, number> = {
     basic: 0, standard: 1, physical: 2, lambert: 3, phong: 4, normal: 5, points: 6, lineBasic: 7,
-    lineDashed: 8, sprite: 9, shadow: 10, toon: 11, matcap: 12, depth: 13, shader: 14,
+    lineDashed: 8, sprite: 9, shadow: 10, toon: 11, matcap: 12, depth: 13, shader: 14, surface: 15, volume: 16,
 };
 const LIGHT: Record<string, number> = { ambient: 0, hemisphere: 1, directional: 2, point: 3, spot: 4, area: 5 };
 const FACES: Record<string, number> = { front: 0, back: 1, both: 2 };
@@ -49,6 +53,8 @@ const MAP_KEYS = ["map", "gradientMap", "alphaMap", "aoMap", "normalMap", "rough
 /** What a scene recorded that this encoder or the renderer does not draw yet. */
 export interface EncodeReport {
     unsupported: Set<string>;
+    /** User shaders' own problems, with the node that drew them. */
+    issues?: RenderIssue[];
 }
 
 /** A texture the host must provide to the renderer under `id`. */
@@ -170,8 +176,9 @@ function writeTransform(w: Writer, t: Transform3D | undefined): void {
 
 function writeBuffer(w: Writer, b: BufferGeometry3D): void {
     const n = Math.floor(b.position.length / 3);
+    const { skin, morphs } = b as ModelGeometry;
     const flags = (b.normal ? 1 : 0) | (b.uv ? 2 : 0) | (b.color ? 4 : 0) | (b.index ? 8 : 0)
-        | (b.computeNormals ? 16 : 0);
+        | (b.computeNormals ? 16 : 0) | (skin ? 32 : 0) | (morphs?.length ? 64 : 0);
     w.u(GEOMETRY.buffer);
     w.u(flags);
     w.u(n);
@@ -181,6 +188,18 @@ function writeBuffer(w: Writer, b: BufferGeometry3D): void {
     if (b.uv) w.floats(b.uv);
     if (b.color) w.floats(b.color);
     if (b.index) w.words(b.index);
+    if (skin) {
+        for (let i = 0; i < n * 4; i += 2) w.u(skin.joints[i] | (skin.joints[i + 1] << 16));
+        w.floats(skin.weights);
+    }
+    if (morphs?.length) {
+        w.u(morphs.length);
+        for (const m of morphs) {
+            w.u((m.position ? 1 : 0) | (m.normal ? 2 : 0));
+            if (m.position) w.floats(m.position);
+            if (m.normal) w.floats(m.normal);
+        }
+    }
 }
 
 function writeGeometry(w: Writer, g: Geometry3D, report: EncodeReport): void {
@@ -339,6 +358,7 @@ export class GeometryTable {
     private next = 1;
     private byKey = new Map<string, number>();
     private slots = new Map<string, Slot>();
+    private models = new Map<ModelGeometry, number>();
     private live = new Set<number>();
     private nth = new Map<string, number>();
     private defs = new Writer();
@@ -358,6 +378,7 @@ export class GeometryTable {
         w.append(this.defs);
         for (const [k, id] of this.byKey) if (!this.live.has(id)) this.byKey.delete(k);
         for (const [k, s] of this.slots) if (!this.live.has(s.id)) this.slots.delete(k);
+        for (const [k, id] of this.models) if (!this.live.has(id)) this.models.delete(k);
     }
 
     /** The def id for `g`, drawn by an op of `kind` in node scope `scope`. */
@@ -410,6 +431,18 @@ export class GeometryTable {
         return id;
     }
 
+    /** The def id for a model file's own geometry, which never changes. */
+    model(g: ModelGeometry): number {
+        const known = this.models.get(g);
+        if (known !== undefined) return this.use(known);
+        const start = this.defs.n;
+        this.defs.u(0);
+        writeBuffer(this.defs, g);
+        const id = this.add(start);
+        this.models.set(g, id);
+        return id;
+    }
+
     private use(id: number): number {
         this.live.add(id);
         return id;
@@ -426,6 +459,17 @@ export class GeometryTable {
 
 const WRAP: Record<string, number> = { clamp: 0, repeat: 1, mirror: 2 };
 
+/** A generated texture's sampler, as the renderer keys it (`sampler_key`). */
+function gpuSampler(t: GpuTextureRef3D): number {
+    return (WRAP[t.wrapS ?? "clamp"] ?? 0) | ((WRAP[t.wrapT ?? "clamp"] ?? 0) << 2)
+        | (t.magFilter === "nearest" ? 16 : 0) | (t.minFilter === "nearest" ? 32 : 0) | (anisotropyLevel(t.anisotropy) << 6);
+}
+
+/** The maps beside `map`, in the order the renderer reads them. */
+const OTHER_MAPS = ["normalMap", "roughnessMap", "metalnessMap", "emissionMap", "aoMap", "alphaMap"] as const;
+/** Maps that hold colour rather than data. */
+const COLOR_MAPS = new Set(["emissionMap"]);
+
 function pair(v: unknown, d: number): [number, number] {
     if (v === undefined) return [d, d];
     if (Array.isArray(v)) return [v[0] ?? d, v[1] ?? d];
@@ -434,14 +478,14 @@ function pair(v: unknown, d: number): [number, number] {
 }
 
 /** The map slot: id, three's `Texture.matrix` (setUvTransform), sampler flags. */
-function writeMap(w: Writer, map: Texture3D | undefined, textures: TextureTable | undefined, report: EncodeReport): void {
+function writeMap(w: Writer, map: Texture3D | undefined, textures: TextureTable | undefined, report: EncodeReport, srgbDefault = true): void {
     if (map === undefined || !textures) {
         if (map !== undefined) report.unsupported.add("texture:map");
         w.u(0); w.u(0); w.f(1); w.f(0); w.f(0); w.f(0); w.f(1); w.f(0); w.u(0);
         return;
     }
     const t = resolveTexture3D(map);
-    const srgb = t.colorSpace !== "linear";
+    const srgb = t.colorSpace === undefined ? srgbDefault : t.colorSpace !== "linear";
     w.u(1);
     w.u(textures.id(map, srgb));
     const [tx, ty] = pair(t.offset, 0);
@@ -464,13 +508,21 @@ function anisotropyLevel(anisotropy: number | undefined): number {
     return a <= 1 ? 0 : a <= 4 ? 1 : a <= 8 ? 2 : 3;
 }
 
-function writeMaterial(w: Writer, m: Material3D, report: EncodeReport, textures?: TextureTable): void {
+/** Where a drawable's shader sits: its node and clock, and what writes it. */
+interface MaterialContext {
+    shaders: ShaderWriter;
+    at: ShaderScope3D;
+}
+
+function writeMaterial(w: Writer, m: Material3D | VolumeMaterial3D, report: EncodeReport, textures: TextureTable | undefined, ctx: MaterialContext): void {
     const bag = m as unknown as Record<string, unknown>;
     w.u(MATERIAL[m.type] ?? 1);
-    if (!["basic", "standard", "physical", "lambert", "phong", "normal", "lineBasic", "lineDashed", "sprite", "shadow", "points", "toon", "depth"].includes(m.type)) {
+    if (!["basic", "standard", "physical", "lambert", "phong", "normal", "lineBasic", "lineDashed", "sprite", "shadow", "points", "toon", "depth", "surface", "volume"].includes(m.type)) {
         report.unsupported.add(`material:${m.type}`);
     }
-    for (const k of MAP_KEYS) if (k !== "map" && k !== "gradientMap" && bag[k] !== undefined) report.unsupported.add(`texture:${k}`);
+    const lit = ["standard", "physical", "phong", "lambert"].includes(m.type);
+    const drawn = new Set<string>(lit ? OTHER_MAPS : m.type === "basic" ? ["alphaMap"] : []);
+    for (const k of MAP_KEYS) if (k !== "map" && k !== "gradientMap" && !drawn.has(k) && bag[k] !== undefined) report.unsupported.add(`texture:${k}`);
     if (bag.gradientMap !== undefined && m.type !== "toon") report.unsupported.add("texture:gradientMap");
     // Physical draws as standard plus clearcoat and transmission; the other lobes are unsupported.
     for (const k of ["sheen", "iridescence", "anisotropy", "dispersion"]) {
@@ -517,6 +569,24 @@ function writeMaterial(w: Writer, m: Material3D, report: EncodeReport, textures?
     // v4
     w.f(bag.polygonOffsetFactor as number | undefined);
     w.f(bag.polygonOffsetUnits as number | undefined);
+    // v5: the other maps, and a user shader.
+    const others = OTHER_MAPS.map((k) => (drawn.has(k) ? bag[k] as Texture3D | undefined : undefined));
+    w.u(others.some((t) => t !== undefined) ? 1 : 0);
+    if (others.some((t) => t !== undefined)) {
+        others.forEach((t, i) => {
+            if (t !== undefined && typeof t === "object" && (t as { rotation?: number }).rotation) report.unsupported.add(`texture:${OTHER_MAPS[i]}-rotation`);
+        });
+        others.forEach((t, i) => writeMap(w, t, textures, report, COLOR_MAPS.has(OTHER_MAPS[i])));
+        const [nx, ny] = pair(bag.normalScale, 1);
+        w.f(nx); w.f(ny); w.f(bag.aoMapIntensity as number | undefined);
+    }
+    if (m.type === "surface" || m.type === "volume") {
+        const s = m as SurfaceMaterial3D | VolumeMaterial3D;
+        ctx.shaders.shader(s.type, s, ctx.at);
+        w.u(s.type === "surface" && s.mirror ? 1 : 0);
+        w.f(s.type === "surface" ? s.reach : undefined);
+        w.u(s.type === "volume" ? s.steps ?? 64 : 0);
+    }
 }
 
 function writeLight(w: Writer, l: LightData3D, t: Transform3D | undefined): void {
@@ -555,6 +625,24 @@ function writeCamera(w: Writer, c: CameraData3D): void {
     w.f(c.distance);
 }
 
+/** What of a scene's surroundings the host knows. */
+export interface SceneHost {
+    /** The id the environment's image was uploaded under. */
+    panorama?: number;
+    /** Drawn pixels in one of the viewport's. */
+    pixelRatio?: number;
+    /** A model file, once it is loaded. */
+    model?(src: string): ModelFile | null;
+}
+
+/** How far a camera is from what it looks at. */
+function focusOf(c: CameraData3D | null): number | undefined {
+    if (!c) return undefined;
+    const placement = resolveCameraPlacement(c);
+    const p = vec(placement.position as VecIn), t = vec(placement.lookAt as VecIn);
+    return Math.hypot(p.x - t.x, p.y - t.y, p.z - t.z);
+}
+
 /**
  * Encodes a recorded scene. `report` collects what will not draw. With
  * `geometries`, geometry goes by reference to defs the renderer keeps (pass
@@ -565,12 +653,47 @@ export function encodeScene3D(
     report: EncodeReport = { unsupported: new Set() },
     textures?: TextureTable,
     geometries?: GeometryTable,
+    programs?: { host: ProgramHost; table: ProgramTable },
+    host?: SceneHost,
 ): Uint32Array {
+    const panorama = host?.panorama;
     const w = new Writer();
     geometries?.begin();
+    programs?.table.begin();
+    const shaders = new ShaderWriter(w, programs?.host, programs?.table, (t) => writeMap(w, t, textures, report), gpuSampler, report);
+    const root: ShaderScope3D = { node: "", time: scene.elapsed ?? 0 };
+    const at: ShaderScope3D[] = [root];
+    const ctx = (): MaterialContext => ({ shaders, at: at[at.length - 1] });
     // The node scopes the ops sit in (core puts the node id on a push's `key`).
     const scopes: string[] = [""];
-    const geometry = (g: Geometry3D, kind: string) => {
+    const gpuArguments = (g: Geometry3D) => {
+        if (g.type === "gpu") shaders.ref(g.indirect, ctx().at);
+    };
+    const loaded = (src: string): ModelFile | null => {
+        const file = host?.model?.(src) ?? null;
+        if (!file) report.unsupported.add(`model:${src}`);
+        for (const what of file?.unread ?? []) report.unsupported.add(`model:${src}:${what}`);
+        return file;
+    };
+    /** A geometry out of a model file as the buffers it is, wherever it sits. */
+    const resolved = (g: Geometry3D): Geometry3D => {
+        if (g.type === "edges" || g.type === "wireframe") {
+            const source = resolved(g.source);
+            return source === g.source ? g : { ...g, source };
+        }
+        if (g.type !== "modelGeometry") return g;
+        const file = loaded(g.src);
+        return (file && modelGeometry(file, g.node)) ?? { type: "buffer", position: [], staticData: true };
+    };
+    const geometry = (given: Geometry3D, kind: string) => {
+        const g = resolved(given);
+        if (g.type === "gpu") {
+            w.u(17);
+            shaders.ref(g.vertices, ctx().at);
+            shaders.ref(g.indices, ctx().at);
+            w.u(g.count ?? 0);
+            return;
+        }
         if (!geometries) return writeGeometry(w, g, report);
         w.u(16);
         w.u(geometries.ref(g, scopes[scopes.length - 1], kind, report));
@@ -591,11 +714,36 @@ export function encodeScene3D(
     w.f(fog?.far);
     w.f(fog?.density);
     const env = scene.environmentDescriptor();
-    w.u(env?.preset === "studio" ? 1 : 0);
+    const image = env !== null && !env.shader && (env.src ?? env.faces) !== undefined;
+    if (image && panorama === undefined) report.unsupported.add(`environment:${env.src ?? env.faces}`);
+    w.u(image ? (panorama === undefined ? 0 : 2) : env?.preset === "studio" ? 1 : 0);
     w.f(env?.intensity);
     w.u(env?.background ? 1 : 0);
     w.f(env?.blur);
-    if (scene.postEffects().length > 0) report.unsupported.add("post");
+    if (image && panorama !== undefined) w.u(panorama);
+    w.v3(vec(env?.rotation as VecIn));
+    // v5: sky, volumetric fog, post.
+    w.u(env?.shader ? 1 : 0);
+    if (env?.shader) shaders.shader("sky", env.shader, root);
+    w.u(fog?.shader ? 1 : 0);
+    if (fog?.shader) {
+        shaders.shader("air", fog.shader, root);
+        w.u(fog.steps ?? 48);
+        w.f(fog.reach ?? 200);
+    }
+    const post = scene.postEffects().filter((p) => {
+        if (p.type !== "shaderPass") return true;
+        report.unsupported.add(`post:${p.type}`);
+        return false;
+    });
+    w.u(post.length);
+    for (const p of post) {
+        if (p.type === "shader") { w.u(0); shaders.shader("post", p, root); }
+        else if (p.type === "bloom") { w.u(1); w.f(p.threshold); w.f(p.strength); w.f(p.radius); }
+        else if (p.type === "ssao") { w.u(2); w.f(p.radius); w.f(p.intensity); }
+        else if (p.type === "dof") { w.u(3); w.f(p.focus ?? focusOf(scene.cameraDescriptor())); w.f(p.aperture); w.f(p.maxBlur); }
+        else if (p.type === "outline") { w.u(4); w.color(p.color); w.f((p.thickness ?? 2) * (host?.pixelRatio ?? 1)); }
+    }
 
     const ops = scene.ops();
     w.u(ops.length);
@@ -604,10 +752,14 @@ export function encodeScene3D(
             case "push": {
                 const key = (op.transform as { key?: unknown } | undefined)?.key;
                 scopes.push(key === undefined ? `${scopes[scopes.length - 1]}/${scopes.length}` : String(key));
+                at.push({ node: key === undefined ? "" : String(key), time: (op.transform as { time?: number } | undefined)?.time ?? at[at.length - 1].time });
                 w.u(1); writeTransform(w, op.transform);
                 break;
             }
-            case "pop": if (scopes.length > 1) scopes.pop(); w.u(2); break;
+            case "pop":
+                if (scopes.length > 1) { scopes.pop(); at.pop(); }
+                w.u(2);
+                break;
             case "light":
                 w.u(3); writeLight(w, op.light, op.transform);
                 break;
@@ -617,14 +769,16 @@ export function encodeScene3D(
                 geometry(op.geometry, op.kind);
                 const list = Array.isArray(op.material) ? (op.material as readonly Material3D[]) : [op.material as Material3D];
                 w.u(Array.isArray(op.material) ? list.length : 1);
-                for (const m of list) writeMaterial(w, m, report, textures);
+                for (const m of list) writeMaterial(w, m, report, textures, ctx());
+                gpuArguments(op.geometry);
                 writeTransform(w, op.transform);
                 break;
             }
             case "instances": {
                 w.u(6);
                 geometry(op.geometry, op.kind);
-                writeMaterial(w, op.material, report, textures);
+                writeMaterial(w, op.material, report, textures, ctx());
+                gpuArguments(op.geometry);
                 writeTransform(w, op.transform);
                 w.u(op.instances.length);
                 for (const t of op.instances) writeTransform(w, t);
@@ -637,24 +791,60 @@ export function encodeScene3D(
                 break;
             }
             case "points":
-                w.u(7); geometry(op.geometry, op.kind); writeMaterial(w, op.material, report, textures);
+                w.u(7); geometry(op.geometry, op.kind); writeMaterial(w, op.material, report, textures, ctx());
+                gpuArguments(op.geometry);
                 writeTransform(w, op.transform);
                 break;
             case "line":
-                w.u(8); geometry(op.geometry, op.kind); writeMaterial(w, op.material, report, textures);
+                w.u(8); geometry(op.geometry, op.kind); writeMaterial(w, op.material, report, textures, ctx());
                 w.u(op.mode === "segments" ? 1 : op.mode === "loop" ? 2 : 0);
+                gpuArguments(op.geometry);
                 writeTransform(w, op.transform);
                 break;
             case "sprite":
-                w.u(9); writeMaterial(w, op.material, report, textures); writeTransform(w, op.transform);
+                w.u(9); writeMaterial(w, op.material, report, textures, ctx()); writeTransform(w, op.transform);
                 break;
-            case "model":
-                report.unsupported.add("model");
+            case "particles":
+                w.u(11);
+                geometry(op.geometry, op.kind);
+                writeMaterial(w, op.material, report, textures, ctx());
+                w.u(op.count);
+                w.u(op.sort === "depth" ? 1 : 0);
+                w.f(op.soft);
+                shaders.ref(op.from, ctx().at);
+                shaders.ref(op.indirect, ctx().at);
+                writeTransform(w, op.transform);
+                break;
+            case "volume":
+                w.u(12);
+                w.f(op.width); w.f(op.height); w.f(op.depth);
+                writeMaterial(w, op.material, report, textures, ctx());
+                writeTransform(w, op.transform);
+                break;
+            case "model": {
                 w.u(10); writeTransform(w, op.transform);
+                const file = loaded(op.src);
+                const parts = file ? poseModel(file, op.animation, op.override) : [];
+                w.u(parts.length);
+                for (const p of parts) {
+                    const { geometry: g, kind } = p.primitive;
+                    w.u(kind === "points" ? 1 : kind === "segments" ? 2 : 0);
+                    if (geometries) { w.u(16); w.u(geometries.model(g)); }
+                    else writeBuffer(w, g);
+                    writeMaterial(w, p.material, report, textures, ctx());
+                    w.u(p.matrices.length / 16);
+                    w.floats(p.matrices);
+                    w.u((p.joints ? 1 : 0) | (p.weights ? 2 : 0) | (p.bounds ? 4 : 0));
+                    if (p.joints) { w.u(p.joints.length / 12); w.floats(p.joints); }
+                    if (p.weights) { w.u(p.weights.length); w.floats(p.weights); }
+                    if (p.bounds) w.floats(p.bounds);
+                }
                 break;
+            }
         }
     }
     if (geometries) geometries.end(w);
     else w.u(0);
+    shaders.programs(programs ? scene.sims() : []);
     return w.result();
 }

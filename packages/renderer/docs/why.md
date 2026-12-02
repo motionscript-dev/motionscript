@@ -145,7 +145,7 @@ The wgpu renderer (`packages/renderer`) became the primary backend with CanvasKi
 - A browser without WebGPU cannot play or export a scene. A host checks `isWgpuSupported()` and says so.
 - Building the engine needs Rust and `wasm-bindgen-cli`: `pnpm build:lib` builds the renderer's WASM before `browser`.
 - On Linux, anything that reads a frame back (browser tests) runs headed under Xvfb, since a headless page reads a SwiftShader WebGPU canvas back empty.
-- 3D that only three.js drew is skipped and reported as `missing` until the renderer implements it: glTF models and their clips, `matcap` and GLSL `shader` materials, texture maps other than `map` and a toon `gradientMap`, and a physical material's sheen, iridescence, anisotropy and dispersion.
+- 3D that only three.js drew is skipped and reported as `missing` until the renderer implements it: `matcap` and GLSL `shader` materials, light, displacement and env maps, and a physical material's sheen, iridescence, anisotropy and dispersion.
 - The image decode-resolution ladder and the CanvasKit-specific tests went with `skia-render`; the renderer decodes at its own texture limit.
 - Every package is Apache-2.0; the BSD-3 split is gone. The two npm packages stay published at their last version and are deprecated there.
 
@@ -168,4 +168,46 @@ Thin parts a hair apart (a plate lifted 0.002, lettering 0.004 above a token, be
 
 - At 20 units, surfaces 0.001 apart resolve; truly coplanar overlaps still fight and are an authoring error (`core/docs/3d.md`).
 - `Mat.depth()` reads the fragment's own z, which equals three's `1 - gl_FragCoord.z`.
-- The scene stream is version 4; the decoder reads no older stream.
+- The decoder reads no older scene stream than its own.
+
+## 3D shaders are functions the renderer calls, and a simulation is a replay
+
+Status: accepted (2026-12-02).
+
+### Context
+
+A surface, a sky, a particle system or a fluid could not be written as a component: the 3D material shader took GLSL and never drew, and there was no compute. WebGPU can do all of it, with bind groups, pipelines, passes and buffers an author would manage. A simulation also needs what the engine rules out: a frame that depends on the one before it.
+
+### Decision
+
+- An author writes WGSL functions with fixed names (`surface`, `shade`, `vertex`, `sky`, `post`, `medium`, `texel`, `element`) or a kernel, and names what they read. The renderer writes every binding and refuses the author's own, which nothing would bind (a native pipeline using one ended the host process).
+- What a shader reads of the frame (the scene behind, its depth, a mirror, the sky) is read off its source, and a scene pays for what it names. A scene with no user shader takes the direct path it always did (within a rounding of one level: six scenes of every built-in material differed from 1.1.0 in 4 pixels of 3.1 million).
+- A simulation's state at a step is the replay of every step before it, with the parameters each had, from its seed. Checkpoints bound the replay. Not taken: keeping state between frames (a scrub or an export lane would show another picture) and baking every step ahead of time (a million particles over six seconds is 11 GB).
+- A kernel over a resource stops at its end by itself, and a dispatch is bounded.
+
+### Consequences
+
+- Seeking into a simulation costs the steps since the nearest checkpoint, and each parallel export lane pays its own way to its first frame.
+- Two GPUs may round a chaotic simulation apart; on one, a frame is the same however it is reached.
+- HDR post moves fog and blending to linear light in the scenes that use it.
+
+## Panoramas and models are read in TypeScript, and posed on the CPU
+
+Status: accepted (2026-12-02).
+
+### Context
+
+HDR and EXR panoramas, glTF models, and the `ssao`, `dof` and `outline` passes were recorded and drew nothing.
+
+### Decision
+
+- The parser is our own. A glTF file is a small format; what is large is turning it into this renderer's stream, its materials and its poses, and a loader written for another scene graph brings that graph with it. What is hard to write, unpacking compressed meshes, is meshoptimizer's and Draco's own decoders, bundled in chunks a page loads only when a file needs them. Not taken: KTX2 textures. The decoders that read them everywhere are a transcoder of 450 KB and more behind a second engine's package; a file that requires them is refused by name.
+- Clips are sampled in TypeScript at the time a scene gives, and the stream carries matrices and weights. Vertices move on the GPU, in a compute pass, so the draws and their shadows read ordinary vertices and a user's `fn vertex` still runs after them.
+- A panorama is filtered once, on the GPU, into the map a sky shader already drew into.
+- An outline is found in object ids, not in depth or normals: it goes around what an author drew, wherever the surface bends.
+
+### Consequences
+
+- A model's clip costs CPU time in proportion to its nodes and channels, not its vertices.
+- An outline around a component goes around each thing it draws, and around a model as a whole.
+- Files are read by the host's `loadBytes`, so a `.gltf`'s neighbours must be where its own address says.

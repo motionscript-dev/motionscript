@@ -7,7 +7,8 @@
 import { validate_shader } from "../pkg/ms_renderer.js";
 import type { Renderer } from "../pkg/ms_renderer.js";
 
-export type ShaderScope = "fill" | "effect";
+/** What a shader is: a 2D fill or effect, or one of 3D's (a surface, a sky, a post pass, a generated texture…). */
+export type ShaderScope = "fill" | "effect" | "surface" | "sky" | "post" | "texel" | "element" | "kernel" | "draw" | "volume" | "air";
 
 /** One problem in an author's source. `line`/`column` are 1-based; 0 = not in the source. */
 export interface ShaderDiagnostic {
@@ -41,16 +42,27 @@ export interface ShaderReport {
     fields: ShaderField[];
     /** Size of `Params` in bytes. */
     size: number;
+    /** What a 3D shader reads of its frame (`USES_*`). */
+    uses?: number;
     /** The assembled module (header, renderer code, the author's). */
     wgsl?: string;
 }
 
-const KIND = { fill: 0, effect: 1 } as const;
+/** The renderer's shader kinds (`KIND_*`). */
+const KIND = { fill: 0, effect: 1, surface: 2, sky: 3, post: 4, texel: 5, element: 6, kernel: 7, draw: 8, volume: 9, air: 10 } as const satisfies Record<ShaderScope, number>;
 
 function parse(json: string): ShaderReport {
     const r = JSON.parse(json) as ShaderReport;
     for (const d of r.diagnostics) d.source = "naga";
     return r;
+}
+
+/** A fill's source with its textures named, so each reads as `sample_<name>(uv)` (the renderer's packed form, `user_shader3d.rs` `unpack`). */
+export function packFill(source: string, textures: readonly { name: string }[] | undefined): string {
+    const names = (textures ?? []).map((t) => t.name).filter((n) => /^[a-z][a-zA-Z0-9]*$/.test(n));
+    // Only a source that names one needs it: the others compile as they always have.
+    if (!names.some((n) => n !== "texture" && new RegExp(`\\bsample_${n}\\b`).test(source))) return source;
+    return `\u0001${names.slice(0, 4).map((n) => ["tex", n, "2d", "1"].join("\u001f")).join("\u001e")}\u0002${source}`;
 }
 
 /** Validates a source with naga; needs the renderer's WASM loaded (`loadRendererWasm`). */
@@ -101,7 +113,7 @@ export interface UserProgram {
 }
 
 /** Max programs kept per device before the least recently used go. */
-const MAX_PROGRAMS = 64;
+const MAX_PROGRAMS = 256;
 
 /**
  * How long the browser may take to compile a program and its pipelines. A
@@ -182,10 +194,10 @@ export class UserShaders {
                     this.r.shader_remove(p.id);
                     return;
                 }
-                const formats = this.r.shader_formats(KIND[p.scope]);
-                const warm = await withinTimeout(Promise.all(formats.map((f) => device.createRenderPipelineAsync(pipelineDesc(device, module, p.scope, f)).catch(() => null))), "build its pipelines");
+                // A 3D program's pipelines depend on what draws with it, so the renderer makes each at its first use.
+                const formats = p.scope === "fill" || p.scope === "effect" ? this.r.shader_formats(KIND[p.scope]) : [];
+                await withinTimeout(Promise.all(formats.map((f) => device.createRenderPipelineAsync(pipelineDesc(device, module, p.scope as "fill" | "effect", f)))), "build its pipelines");
                 this.r.shader_build(p.id);
-                void warm;
             } else {
                 this.r.shader_build(p.id);
             }
@@ -193,6 +205,7 @@ export class UserShaders {
             this.onReady();
         } catch (e) {
             p.state = "failed";
+            this.r.shader_remove(p.id);
             p.browser.push({ line: 0, column: 0, length: 0, message: `error: ${String((e as Error)?.message ?? e)}`, source: "browser" });
         }
     }
@@ -219,6 +232,7 @@ export const USER_LAYOUTS = {
         ["uniform", "storage", "storage", "storage", "storage", "storage", "unfilterable-2d-array", "storage"],
         ["texture", "sampler"],
         ["uniform"],
+        ["texture", "texture", "texture"],
     ],
     effect: [
         ["texture", "texture", "texture", "sampler", "sampler", "uniform", "texture"],
@@ -234,11 +248,11 @@ const ENTRY: Record<string, object> = {
     "unfilterable-2d-array": { texture: { sampleType: "unfilterable-float", viewDimension: "2d-array" } },
 };
 
-function layouts(device: any, scope: ShaderScope): any[] {
+function layouts(device: any, scope: "fill" | "effect"): any[] {
     return USER_LAYOUTS[scope].map((group) => device.createBindGroupLayout({ entries: group.map((kind, binding) => ({ binding, visibility: VIS, ...ENTRY[kind] })) }));
 }
 
-function pipelineDesc(device: any, module: any, scope: ShaderScope, format: string): object {
+function pipelineDesc(device: any, module: any, scope: "fill" | "effect", format: string): object {
     const over = { srcFactor: "one", dstFactor: "one-minus-src-alpha", operation: "add" };
     const fill = scope === "fill";
     return {

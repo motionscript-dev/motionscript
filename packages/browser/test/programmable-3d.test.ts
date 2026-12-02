@@ -1,0 +1,161 @@
+import { afterEach, describe, expect, it } from "vitest";
+import {
+    Buf, Env, Fog, Geo, Gpu, Graphics3D, Mat, Post, Tex,
+    type AssetManifest, type CompositionDocument, type NodeConstructor, type RenderIssue,
+} from "@motionscript/core";
+import { component3d, Types } from "@motionscript/core/sdk";
+import { comp, node } from "./document.fixtures";
+import { createBrowserEngine } from "../src/engine";
+
+/** User shaders and GPU programs in a 3D scene: each kind draws in a browser, and a simulation's frame is the same however it is reached. */
+
+const VIEWPORT = { width: 96, height: 64 };
+const FPS = 10;
+const MANIFEST: AssetManifest = { image: {}, video: {}, audio: {}, font: {} };
+
+const cleanup: Array<() => void> = [];
+afterEach(() => {
+    while (cleanup.length) cleanup.pop()!();
+});
+
+async function open(component: unknown, stage: Record<string, unknown> = {}, seconds = 1) {
+    const document_: CompositionDocument = comp(
+        [
+            node("bg", "rect", { width: "fill", height: "fill", fill: "#101418" }),
+            node("view", "canvas3d", { width: "fill", height: "fill", fill: [], orbit: 90, elevation: 10, zoom: 4, tone: "none", ...stage }, null, 1),
+            node("it", "probe", {}, "view"),
+        ] as never,
+        [],
+        seconds,
+    );
+    const engine = await createBrowserEngine({ viewport: VIEWPORT, fps: FPS, manifest: MANIFEST, nodes: { probe: component as NodeConstructor } });
+    const canvas = document.createElement("canvas");
+    canvas.width = VIEWPORT.width;
+    canvas.height = VIEWPORT.height;
+    document.body.appendChild(canvas);
+    const session = engine.open({ document: document_, viewport: VIEWPORT, fps: FPS, target: canvas });
+    cleanup.push(() => { session.dispose(); engine.dispose(); canvas.remove(); });
+    const issues: RenderIssue[] = [];
+    const frame = async (n: number) => {
+        const still = await session.image({ frame: { kind: "frame", frame: n }, onIssue: (i: RenderIssue) => issues.push(i) } as never);
+        const bitmap = await createImageBitmap(new Blob([still.bytes as BlobPart]));
+        const c = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d", { willReadFrequently: true })!;
+        c.drawImage(bitmap, 0, 0);
+        return c.getImageData(0, 0, bitmap.width, bitmap.height).data;
+    };
+    return { session, issues, frame };
+}
+
+const at = (px: Uint8ClampedArray, x: number, y: number) => [...px.subarray((y * VIEWPORT.width + x) * 4, (y * VIEWPORT.width + x) * 4 + 3)];
+const middle = (px: Uint8ClampedArray) => at(px, VIEWPORT.width / 2, VIEWPORT.height / 2);
+
+const probe = (draw: (g3: Graphics3D, ctx: { environment(e: unknown): void; fog(f: unknown): void }) => void) =>
+    component3d({ key: "probe", render: (ctx) => { const g3 = new Graphics3D(); draw(g3, ctx as never); ctx.draw(g3); } });
+
+describe("3D user shaders", () => {
+    it("draw a surface that gives its own colour, and one the scene lights", async () => {
+        const own = await open(probe((g3) => g3.plane({ width: 4, height: 4, material: Mat.shader("struct Params { tint: vec3f }\nfn shade(in: SurfaceIn) -> vec4f { return vec4f(u.tint, 1.0); }", { uniforms: { tint: [1, 0, 0] } }) })));
+        expect(middle(await own.frame(0))).toEqual([255, 0, 0]);
+        expect(own.issues).toEqual([]);
+        const lit = await open(probe((g3) => g3.plane({ width: 4, height: 4, material: Mat.shader("fn surface(in: SurfaceIn) -> Surface { var s = new_surface(in); s.color = vec3f(0.0, 1.0, 0.0); return s; }") })));
+        const [r, g, b] = middle(await lit.frame(0));
+        expect(g).toBeGreaterThan(r + 40);
+        expect(g).toBeGreaterThan(b + 40);
+        expect(lit.issues).toEqual([]);
+    });
+
+    it("move vertices", async () => {
+        const moved = await open(probe((g3) => g3.plane({ width: 1, height: 1, material: Mat.shader("fn vertex(in: VertexIn) -> Vertex { var v = new_vertex(in); v.position.x += 50.0; return v; }\nfn shade(in: SurfaceIn) -> vec4f { return vec4f(1.0); }", { reach: 50 }) })));
+        expect(middle(await moved.frame(0))).toEqual([0x10, 0x14, 0x18]);
+    });
+
+    it("read the scene behind, its depth, a sky and a mirror", async () => {
+        const water = await open(probe((g3, ctx) => {
+            ctx.environment(Env.shader("fn sky(dir: vec3f) -> vec3f { return vec3f(0.0, 0.0, 1.0); }"));
+            g3.plane({ width: 8, height: 8, position: [0, 0, -2], unlit: true, fill: "#00ff00" });
+            g3.plane({ width: 8, height: 8, material: Mat.shader("fn shade(in: SurfaceIn) -> vec4f { let d = step(1.5, scene_depth(in.screen) - in.depth); return vec4f(reflection(in.screen).a * 0.0 + d, scene_color(in.screen).g, sky_light(in.normal, 0.0).b, 1.0); }", { mirror: true }) });
+        }));
+        expect(middle(await water.frame(0))).toEqual([255, 255, 255]);
+        expect(water.issues).toEqual([]);
+    });
+
+    it("run post passes and bloom in linear light, and volumetric fog", async () => {
+        const post = await open(probe((g3) => g3.plane({ width: 8, height: 8, unlit: true, fill: "#ffffff" })), { post: [Post.bloom({ threshold: 4 }), Post.shader("fn post(in: PostIn) -> vec4f { return vec4f(in.color.r, 0.0, 0.0, 1.0); }")] });
+        expect(middle(await post.frame(0))).toEqual([255, 0, 0]);
+        const fog = await open(probe((g3, ctx) => {
+            ctx.fog(Fog.volume("fn medium(in: VolumeIn) -> Medium { var m = new_medium(in); m.density = 50.0; m.albedo = vec3f(0.0); m.emission = vec3f(0.0, 0.0, 1.0); return m; }"));
+            g3.plane({ width: 8, height: 8, unlit: true, fill: "#ffffff" });
+        }));
+        const [r, , b] = middle(await fog.frame(0));
+        expect(b).toBeGreaterThan(240);
+        expect(r).toBeLessThan(20);
+        expect([...post.issues, ...fog.issues]).toEqual([]);
+    });
+
+    it("read a generated texture, a computed buffer and a kernel's grid", async () => {
+        const c = await open(probe((g3) => {
+            const tex = Tex.shader("fn texel(in: TexelIn) -> vec4f { return vec4f(1.0, 0.0, 0.0, 1.0); }", { width: 16, height: 16 });
+            const buf = Buf.compute("struct Element { value: f32 }\nfn element(i: u32, time: f32) -> Element { return Element(f32(i)); }", { count: 4 });
+            const prog = Gpu.program({ textures: { grid: Gpu.grid([8, 8]) }, passes: [Gpu.kernel("@compute @workgroup_size(8, 8) fn fill(@builtin(global_invocation_id) id: vec3u) { store_grid(id.xy, vec4f(0.0, 0.0, 1.0, 1.0)); }", { over: "grid" })] });
+            g3.plane({ width: 8, height: 8, material: Mat.shader("fn shade(in: SurfaceIn) -> vec4f { return vec4f(sample_tex(in.uv).r, buf[3].value / 3.0, sample_grid(in.uv).b, 1.0); }", { textures: { tex, grid: prog.textures.grid }, buffers: { buf } }) });
+        }));
+        expect(middle(await c.frame(0))).toEqual([255, 255, 255]);
+        expect(c.issues).toEqual([]);
+    });
+
+    it("draw sorted particles and a mesh a program filled", async () => {
+        const c = await open(probe((g3) => {
+            const dots = Buf.compute("struct Element { position: vec3f, size: f32 }\nfn element(i: u32, time: f32) -> Element { return Element(vec3f(0.0, 0.0, f32(i) * -0.5), 4.0); }", { count: 5 });
+            g3.particles({ count: 5, from: dots, sort: "depth", material: Mat.shader("fn vertex(in: VertexIn) -> Vertex { var v = new_vertex(in); v.position = billboard(in.position, dots[in.instance].position, dots[in.instance].size); v.color = select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), in.instance == 0u); return v; }\nfn shade(in: SurfaceIn) -> vec4f { return vec4f(in.color, 1.0); }", { buffers: { dots }, transparent: true, depthWrite: false, depthTest: false, reach: 4 }) });
+        }));
+        // Back to front, the nearest (instance 0) is drawn last.
+        expect(middle(await c.frame(0))).toEqual([255, 0, 0]);
+        const mesh = await open(probe((g3) => {
+            const p = Gpu.program({
+                types: "struct V { position: vec3f, normal: vec3f, uv: vec2f }",
+                buffers: { verts: Gpu.buffer({ type: "V", count: 3 }) },
+                passes: [Gpu.kernel("@compute @workgroup_size(3) fn tri(@builtin(global_invocation_id) id: vec3u) { let p = array<vec3f, 3>(vec3f(-4.0, -4.0, 0.0), vec3f(4.0, -4.0, 0.0), vec3f(0.0, 6.0, 0.0)); verts[id.x] = V(p[id.x], vec3f(0.0, 0.0, 1.0), vec2f(0.0)); }", { over: "verts" })],
+            });
+            g3.mesh(Geo.gpu({ vertices: p.buffers.verts }), Mat.basic({ color: "#ff00ff" }));
+        }));
+        expect(middle(await mesh.frame(0))).toEqual([255, 0, 255]);
+        expect([...c.issues, ...mesh.issues]).toEqual([]);
+    });
+
+    it("say what a shader got wrong, with its place and node, and draw the rest", async () => {
+        const c = await open(probe((g3) => {
+            g3.plane({ width: 8, height: 8, unlit: true, fill: "#00ff00" });
+            g3.plane({ width: 1, height: 1, position: [0, 0, 1], material: Mat.shader("fn shade(in: SurfaceIn) -> vec4f {\n    return nope;\n}") });
+        }));
+        expect(middle(await c.frame(0))).toEqual([0, 255, 0]);
+        expect(c.issues.map((i) => [i.kind, i.nodeId, i.message.includes("line 2")])).toEqual([["shader", "it", true]]);
+    });
+
+    it("give a simulation's frame the same pixels played, scrubbed back to and jumped to", async () => {
+        const drift = component3d({
+            key: "probe",
+            state: { push: Types.number(1) },
+            render: (ctx, s) => {
+                const sim = Gpu.sim({
+                    step: 1 / 30, checkpoint: 0.2, seed: 7,
+                    types: "struct P { position: vec3f, speed: f32 }",
+                    buffers: { ps: Gpu.buffer({ type: "P", count: 100 }) },
+                    uniforms: { push: s.push },
+                    init: [Gpu.kernel("@compute @workgroup_size(64) fn seed(@builtin(global_invocation_id) id: vec3u) { ps[id.x] = P(vec3f(hash(vec2f(f32(id.x), clock.seed)) * 2.0 - 1.0, 0.0, 0.0), hash(vec2f(f32(id.x), 2.0))); }", { over: "ps" })],
+                    passes: [Gpu.kernel("struct Params { push: f32 }\n@compute @workgroup_size(64) fn go(@builtin(global_invocation_id) id: vec3u) { ps[id.x].position.y += (ps[id.x].speed - 0.5) * u.push * clock.dt * 2.0; }", { over: "ps" })],
+                });
+                const ps = sim.buffers.ps;
+                ctx.draw(new Graphics3D().particles({ count: 100, material: Mat.shader("fn vertex(in: VertexIn) -> Vertex { var v = new_vertex(in); v.position = billboard(in.position, ps[in.instance].position, 0.15); return v; }\nfn shade(in: SurfaceIn) -> vec4f { return vec4f(1.0); }", { buffers: { ps }, reach: 3 }) }));
+            },
+        });
+        const c = await open(drift);
+        const frames: Record<string, string> = {};
+        const key = (px: Uint8ClampedArray) => px.join();
+        const cold = key(await c.frame(8));
+        for (const n of [0, 1, 2, 3, 4, 5, 6, 7, 8]) frames[n] = key(await c.frame(n));
+        expect(frames[8]).toBe(cold);
+        expect(key(await c.frame(3))).toBe(frames[3]);
+        expect(frames[3]).not.toBe(frames[8]);
+        expect(c.issues).toEqual([]);
+    });
+});

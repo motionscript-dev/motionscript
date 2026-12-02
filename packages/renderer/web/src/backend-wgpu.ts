@@ -3,11 +3,12 @@
 // crosses into WASM once.
 
 import { encodeScene3D, GeometryTable, TextureTable } from "./r3d/encode";
+import { ProgramTable } from "./r3d/programs";
 import init, { Renderer } from "../pkg/ms_renderer.js";
-import { BLEND_MODES, D, Doc, type ImageAsset, type RgbaImage, imageMatrix, isProjective, KIND_CODE, MASK_CODE, MEMBER_OP, memberOp, Node, type Paint, type PathData, pathBounds } from "./doc";
+import { BLEND_MODES, D, Doc, type ImageAsset, type Panorama, type RgbaImage, imageMatrix, isProjective, KIND_CODE, MASK_CODE, MEMBER_OP, memberOp, Node, type Paint, type PathData, pathBounds } from "./doc";
 import { DeltaWriter, NONE, OP } from "./protocol";
 import { type AuxTexture, type Packed, PORTS } from "./effects/_port";
-import { isWgslShader, normalizeUniforms } from "@motionscript/core";
+import { isWgslShader, normalizeUniforms, type RenderIssue } from "@motionscript/core";
 import { EFFECT_BLEND, packParams, SKSL_EFFECT, type UserProgram, UserShaders } from "./user-shaders";
 
 /** An `OP_EFFECTS` index at or above this is a user program (gpu.rs `USER_EFFECT`). */
@@ -203,7 +204,7 @@ export class WgpuBackend {
         }
         // Image paints key on the asset id, not its bytes or source.
         const key = p.kind === "image" ? `image:${p.image.id}:${p.fit ?? "fill"}:${p.box.join(",")}:${p.matrix?.join(",") ?? ""}:${p.tile ?? ""}`
-            : p.kind === "shader" ? `shader:${this.userProgram("fill", p.source).id}:${p.box.join(",")}:${p.time}:${p.texture?.id ?? ""}:${JSON.stringify(p.uniforms)}`
+            : p.kind === "shader" ? `shader:${this.userProgram("fill", p.source).id}:${p.box.join(",")}:${p.time}:${p.texture?.id ?? ""}:${p.more?.map((t) => t.id).join(",") ?? ""}:${JSON.stringify(p.uniforms)}`
             : JSON.stringify(p);
         let entry = this.paintByKey.get(key);
         if (entry) entry.used = this.generation;
@@ -270,15 +271,20 @@ export class WgpuBackend {
         const prog = this.userProgram("fill", p.source);
         const words = prog.report.ok ? packParams(prog.report.fields, prog.report.size, p.uniforms) : new Uint32Array(0);
         const stops = Math.ceil(words.length / 4);
+        const more = p.more ?? [];
         const w = this.w;
-        w.begin(12 + stops * 5);
+        w.begin(12 + (stops + (more.length ? 1 : 0)) * 5);
         w.u(OP.DEF_PAINT); w.u(id); w.u(10);
         for (const v of p.box) w.f(v);
-        w.f(p.time); w.f(p.texture ? p.texture.id : -1); w.f(prog.id); w.f(0);
-        w.u(stops);
+        w.f(p.time); w.f(p.texture ? p.texture.id : -1); w.f(prog.id); w.f(more.length);
+        w.u(stops + (more.length ? 1 : 0));
         for (let s = 0; s < stops; s++) {
             w.f(0);
             for (let k = 0; k < 4; k++) w.u(words[s * 4 + k] ?? 0);
+        }
+        if (more.length) {
+            w.f(0);
+            for (let k = 0; k < 4; k++) w.f(more[k]?.id ?? -1);
         }
     }
 
@@ -551,6 +557,9 @@ export class WgpuBackend {
     readonly missing3d = new Set<string>();
     /** Per 3D scene asset, its texture ids (stable across versions). */
     private textures3d = new Map<number, TextureTable>();
+    /** Per 3D scene asset, the GPU programs its renderer keeps, and what its shaders got wrong. */
+    private programs3d = new Map<number, ProgramTable>();
+    readonly issues3d = new Map<number, readonly RenderIssue[]>();
     /** Per 3D scene asset, the geometry its renderer keeps. */
     private geometries3d = new Map<number, GeometryTable>();
 
@@ -573,12 +582,22 @@ export class WgpuBackend {
             else if (fresh.has(req)) this.missing3d.add("src" in t ? `image:${t.src}` : "surface");
         }
     }
+    /** What the last frame's 3D user shaders got wrong, and what the GPU could not do for them. */
+    shaderIssues3d(): RenderIssue[] {
+        const gpu = this.r.scene3d_issues().map((message): RenderIssue => ({ kind: "shader", feature: "3d:program", message: `In 3D, ${message}.` }));
+        return [...[...this.issues3d.values()].flat(), ...gpu];
+    }
+    /** Per 3D scene asset, the panorama its renderer holds. */
+    private panoramas3d = new Map<number, { panorama: Panorama; id: number }>();
     private scene3dSigs = new Map<number, string>();
     /** Ids are positional per frame, so a scene's id can turn into a surface or
      *  an image; the renderer drops that scene, and so must what is kept for it. */
     private forgetScene3d(id: number) {
         this.textures3d.delete(id);
         this.geometries3d.delete(id);
+        this.programs3d.delete(id);
+        this.issues3d.delete(id);
+        this.panoramas3d.delete(id);
         this.scene3dSigs.delete(id);
     }
     /** The last sync's 3D encode (and signature) time and words. */
@@ -702,14 +721,22 @@ export class WgpuBackend {
                 this.r.set_surface(img.id, img.surface.id, img.width, img.height);
             } else if (img.scene3d) {
                 const k = this.viewport.w / doc.width;
-                const report = { unsupported: new Set<string>() };
+                const report = { unsupported: new Set<string>(), issues: [] as RenderIssue[] };
+                let programs = this.programs3d.get(img.id);
+                if (!programs) this.programs3d.set(img.id, (programs = new ProgramTable()));
                 let table = this.textures3d.get(img.id);
                 if (!table) this.textures3d.set(img.id, (table = new TextureTable()));
                 const [pw, ph] = img.scale3d ? [Math.ceil(img.width * img.scale3d), Math.ceil(img.height * img.scale3d)] : [Math.round(img.width * k), Math.round(img.height * k)];
                 const t0 = performance.now();
                 let geometries = this.geometries3d.get(img.id);
                 if (!geometries) this.geometries3d.set(img.id, (geometries = new GeometryTable()));
-                const words = encodeScene3D(img.scene3d, report, table, geometries);
+                let held = this.panoramas3d.get(img.id);
+                const env = img.scene3d.environmentDescriptor();
+                const panorama = env && (env.src ?? env.faces) !== undefined && !env.shader ? img.links3d?.panorama?.(env) ?? null : null;
+                const fresh = panorama !== null && held?.panorama !== panorama;
+                if (fresh) this.panoramas3d.set(img.id, (held = { panorama, id: (held?.id ?? 0) + 1 }));
+                const words = encodeScene3D(img.scene3d, report, table, geometries, { host: this.shaders, table: programs }, { panorama: panorama ? held!.id : undefined, pixelRatio: pw / img.width, model: img.links3d?.model });
+                this.issues3d.set(img.id, report.issues);
                 // A scene handed over again unchanged (every frame, when the
                 // caller rebuilds its document) keeps what is already drawn.
                 const sig = `${pw}x${ph}:${words.length}:${hashWords(words)}`;
@@ -722,11 +749,13 @@ export class WgpuBackend {
                         // The renderer didn't take this frame's defs: start over.
                         this.geometries3d.delete(img.id);
                         this.scene3dSigs.delete(img.id);
+                        this.panoramas3d.delete(img.id);
                         throw e;
                     }
                     this.scene3dSigs.set(img.id, sig);
                 }
                 for (const u of report.unsupported) this.missing3d.add(u);
+                if (fresh) this.r.scene3d_env(img.id, held!.id, new Uint8Array(panorama.data.buffer, panorama.data.byteOffset, panorama.data.byteLength), panorama.width, panorama.height);
                 this.bindTextures3d(img, table);
             } else {
                 this.forgetScene3d(img.id);

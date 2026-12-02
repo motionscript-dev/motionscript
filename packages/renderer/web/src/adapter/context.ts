@@ -7,9 +7,10 @@ import {
     alignmentOps, AUTOFIT_PROBE_SIZE, forEachTexture3D, isStrokeMarker, isSurfaceTexture3D, resolveSurfaceSource, resolveVideoTimestamp, withRichTextDescriptor,
     type Alignment, type BooleanOperation, CanvasRenderContext2D, type Clip, type FillResolved, fillOps, type FontStyle, type Graphics2D,
     type MaskOptions, type NodeRenderState, type RenderContext2D, type RenderIssue, type ShadowResolved, shadowOps, type Size2D, type StrokeResolved, strokeOps,
-    type TextSegment, type TileRect, type TransformState, type Vector2,
+    type TextSegment, type TileRect, type TransformState, type Vector2, type EnvironmentData3D,
 } from "@motionscript/core";
-import { BLEND_MODES, type BlendMode, Doc, type ImageAsset, type RgbaImage, isAxisAligned, isProjective, type Mat, type Member, type MemberOp, mulX, type Node, type Paint, PathBuilder, type PathData, pathBounds, type Shadow, type TextRunSpec, type TextSpec, transformPath, type Xform } from "../doc";
+import { BLEND_MODES, type BlendMode, Doc, type ImageAsset, type RgbaImage, isAxisAligned, isProjective, type Mat, type Member, type MemberOp, mulX, type Node, type Paint, type Panorama, PathBuilder, type PathData, pathBounds, type Shadow, type TextRunSpec, type TextSpec, transformPath, type Xform } from "../doc";
+import type { ModelFile } from "../r3d/gltf";
 import { assetKey } from "./driver";
 import { fillPaint, shadowOf } from "./paint";
 import { shaderParamIssues } from "./shader-params";
@@ -142,6 +143,10 @@ export interface VideoFrames {
     wantImageEdge?(src: string, edge: number): void;
     /** A render starts: frames earlier ones asked for are no longer wanted. */
     beginPass?(): void;
+    /** A 3D environment's panorama, once its files are loaded. */
+    panorama?(environment: EnvironmentData3D): Panorama | null;
+    /** A model file, once it is loaded. */
+    model?(src: string): ModelFile | null;
 }
 
 interface Scope {
@@ -177,7 +182,8 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
                 }
             });
             const images = new Proxy({} as Record<string, ImageAsset>, { get: (_, src) => (typeof src === "string" ? this.image(src) ?? undefined : undefined) });
-            const a = this.doc.addScene3D(scene as never, w, h, { images, surfaces });
+            const storage = this.storage;
+            const a = this.doc.addScene3D(scene as never, w, h, { images, surfaces, panorama: (e) => storage?.panorama?.(e) ?? null, model: (src) => storage?.model?.(src) ?? null });
             a.scale3d = ratio;
             // A scene is redrawn whenever it is handed over (it may animate).
             a.version = ++sceneVersion;

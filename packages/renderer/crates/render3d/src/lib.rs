@@ -11,10 +11,14 @@
 
 mod dfg;
 pub mod geometry;
+pub mod hooks;
+mod passes;
+pub mod programs;
 pub mod renderer;
 pub mod scene;
 #[cfg(feature = "wasm")]
 mod wasm;
 
+pub use programs::{Program3D, ProgramSource, Programs3D};
 pub use renderer::{Renderer3D, Shared3D, Stats};
 pub use scene::{Scene, decode};

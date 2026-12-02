@@ -11,7 +11,7 @@ export const STREAM_VERSION = 1;
 export const REC = {
     BEGIN: 1, APPLY: 2, FONT: 3, IMAGE: 4, SURFACE: 5, SCENE3D: 6, SCENE3D_BIND: 7, SCENE3D_PIXELS: 8,
     FREE_IMAGE: 9, SHADER_ADD: 10, SHADER_BUILD: 11, SHADER_REMOVE: 12, OPTIONS: 13, RESIZE: 14,
-    FRAME: 15, AUDIO: 16, END: 17, INVALIDATE: 18, CREATE: 19,
+    FRAME: 15, AUDIO: 16, END: 17, INVALIDATE: 18, CREATE: 19, SCENE3D_ENV: 20,
 } as const;
 export const NATIVE_RECORD = REC;
 
@@ -89,7 +89,7 @@ export class StreamWriter {
 }
 
 /** RGBA8 rows of an image source (straight alpha), read through a 2D canvas. */
-function pixelsOf(source: CanvasImageSource & { width?: number; height?: number }, scratch: { c?: OffscreenCanvas }): { w: number; h: number; rgba: Uint8Array } {
+export function pixelsOf(source: CanvasImageSource & { width?: number; height?: number }, scratch: { c?: OffscreenCanvas }): { w: number; h: number; rgba: Uint8Array } {
     const s = source as { displayWidth?: number; displayHeight?: number; naturalWidth?: number; naturalHeight?: number; videoWidth?: number; videoHeight?: number; width?: number; height?: number };
     const w = s.displayWidth ?? s.naturalWidth ?? s.videoWidth ?? s.width ?? 0;
     const h = s.displayHeight ?? s.naturalHeight ?? s.videoHeight ?? s.height ?? 0;
@@ -187,6 +187,10 @@ export class RecordingRenderer {
         this.out.record(REC.SCENE3D_PIXELS, [scene, tex, width, height, +srgb], rgba);
     }
 
+    scene3d_env(scene: number, id: number, half: Uint8Array, width: number, height: number) {
+        this.out.record(REC.SCENE3D_ENV, [scene, id, width, height], half);
+    }
+
     scene3d_skipped(_id: number): string[] {
         return [];
     }
@@ -208,6 +212,11 @@ export class RecordingRenderer {
 
     shader_remove(id: number) {
         this.out.record(REC.SHADER_REMOVE, [id]);
+    }
+
+    /** The host that replays the stream draws the scenes; nothing is known of them here. */
+    scene3d_issues(): string[] {
+        return [];
     }
 
     shader_formats(_kind: number): string[] {

@@ -626,9 +626,15 @@ importers:
       '@motionscript/core':
         specifier: workspace:*
         version: link:../core
+      draco3d:
+        specifier: 1.5.9
+        version: 1.5.9
       eslint:
         specifier: 'catalog:'
         version: 9.39.4
+      meshoptimizer:
+        specifier: 1.3.0
+        version: 1.3.0
       typescript:
         specifier: 'catalog:'
         version: 6.0.3
@@ -1934,6 +1940,9 @@ packages:
     resolution: {integrity: sha512-WkrWp9GR4KXfKGYzOLmTuGVi1UWFfws377n9cc55/tb6DuqyF6pcQ5AbiHEshaDpY9v6oaSr2XCDidGmMwdzIA==}
     engines: {node: '>=8'}
 
+  draco3d@1.5.9:
+    resolution: {integrity: sha512-MqC0eAfW5gPATGY3GABIyFWpHwdDGAyewTdek5R/e+mhI9ZDUMKb2mTDkTMUW0+Vm7an+ThEMUop3+svS72Uug==}
+
   electron-to-chromium@1.5.376:
     resolution: {integrity: sha512-cUVA7/RvbFTEuw/i3obUwDTRIXojaxkResf+ibByPFxjc6XK3VNtcQXV0NSbAlJ0FMjcJGgftVVB4Qo184EXvA==}
 
@@ -2406,6 +2415,9 @@ packages:
   merge2@1.4.1:
     resolution: {integrity: sha512-8q7VEgMJW4J8tcfVPy8g09NcQwZdbwFEqhe/WZkoIzjn/3TGDwtOCYtXGxA3O8tPzpczCCDgv+P2P5y00ZJOOg==}
     engines: {node: '>= 8'}
+
+  meshoptimizer@1.3.0:
+    resolution: {integrity: sha512-2oZqMAcEEiCtXWUjIGtZ71oPx1B0ZxYGTqIKsXB1wzWFhleNsCFxQuUJzgCV706bRcwPWtMGf1odmQvAcqKkIw==}
 
   mhchemparser@4.2.1:
     resolution: {integrity: sha512-kYmyrCirqJf3zZ9t/0wGgRZ4/ZJw//VwaRVGA75C4nhE60vtnIzhl9J9ndkX/h6hxSN7pjg/cE0VxbnNM+bnDQ==}
@@ -4224,6 +4236,8 @@ snapshots:
     dependencies:
       path-type: 4.0.0
 
+  draco3d@1.5.9: {}
+
   electron-to-chromium@1.5.376: {}
 
   emoji-regex@8.0.0: {}
@@ -4681,6 +4695,8 @@ snapshots:
       '@types/dom-webcodecs': 0.1.13
 
   merge2@1.4.1: {}
+
+  meshoptimizer@1.3.0: {}
 
   mhchemparser@4.2.1: {}
 

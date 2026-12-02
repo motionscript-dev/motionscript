@@ -1,0 +1,98 @@
+import { describe, expect, it } from "vitest";
+import { Buf, Env, Gpu, Graphics3D, Mat, Scene3D, Tex } from "@motionscript/core";
+import { encodeScene3D } from "../encode";
+import { packShader, ProgramTable, structsOf } from "../programs";
+import type { UserProgram } from "../../user-shaders";
+
+const report = () => ({ unsupported: new Set<string>(), issues: [] as { kind: string; nodeId?: string; message: string }[] });
+
+/** A host that compiles nothing: each packed source is a program of its own. */
+function host(fields: UserProgram["report"]["fields"] = [], failed = false) {
+    const packed: string[] = [];
+    return {
+        packed,
+        program(scope: string, source: string): UserProgram {
+            const key = `${scope}|${source}`;
+            if (!packed.includes(key)) packed.push(key);
+            return { id: packed.indexOf(key), scope: scope as never, state: failed ? "failed" : "ready", browser: [], settled: Promise.resolve(), report: { ok: !failed, diagnostics: failed ? [{ line: 2, column: 5, length: 1, message: "no definition", source: "naga" }] : [], fields, size: 16, uses: 8 } };
+        },
+    };
+}
+
+const SIM = () => Gpu.sim({ step: 0.1, types: "struct P { position: vec3f, speed: f32 }", buffers: { ps: Gpu.buffer({ type: "P", count: 10 }) }, passes: [Gpu.kernel("@compute @workgroup_size(8) fn go(@builtin(global_invocation_id) id: vec3u) { ps[id.x].speed = 1.0; }", { over: "ps" })] });
+
+describe("packed shaders", () => {
+    it("leave a source with no inputs alone", () => {
+        expect(packShader({ source: "fn shade() {}" })).toBe("fn shade() {}");
+    });
+
+    it("declare textures, then buffers with the structs they are made of", () => {
+        const tex = Tex.shader("fn texel(in: TexelIn) -> vec4f { return vec4f(1.0); }", { width: 4, height: 4 });
+        const dots = Buf.compute("struct Element { position: vec3f }\nfn element(i: u32, time: f32) -> Element { return Element(vec3f(0.0)); }", { count: 4 });
+        const packed = packShader({ source: "SRC", textures: { tex }, buffers: { dots } });
+        expect(packed).toBe("\u0001tex\u001ftex\u001f2d\u001f1\u001ebuf\u001fdots\u001fElement\u001etypes\u001fstruct Element { position: vec3f }\u0002SRC");
+    });
+
+    it("keep apart two structs of one name, and leave one the shader declares to it", () => {
+        const a = Buf.compute("struct Element { a: f32 }\nfn element(i: u32, time: f32) -> Element { return Element(0.0); }", { count: 4 });
+        const b = Buf.compute("struct Element { b: f32 }\nfn element(i: u32, time: f32) -> Element { return Element(0.0); }", { count: 4 });
+        const both = packShader({ source: "", buffers: { a, b } });
+        expect(both).toContain("buf\u001fb\u001fElement_b");
+        expect(both).toContain("struct Element_b { b: f32 }");
+        expect(packShader({ source: "struct Element { a: f32 }", buffers: { a } })).not.toContain("types");
+    });
+
+    it("read structs past comments", () => {
+        expect([...structsOf("// struct No { a: f32 }\nstruct Yes { a: f32 }").keys()]).toEqual(["Yes"]);
+    });
+});
+
+describe("encoding user shaders", () => {
+    it("says what doesn't compile, with its place and node", () => {
+        const r = report();
+        const scene = new Scene3D();
+        scene.begin({ id: "water", transform: {} } as never);
+        scene.draw(new Graphics3D().plane({ material: Mat.shader("fn shade(in: SurfaceIn) -> vec4f { return nope; }") }));
+        scene.end();
+        encodeScene3D(scene, r as never, undefined, undefined, { host: host([], true) as never, table: new ProgramTable() });
+        expect(r.issues.map((i) => [i.kind, i.nodeId])).toEqual([["shader", "water"]]);
+        expect(r.issues[0].message).toContain("line 2:5");
+    });
+
+    it("says which of Params is given no value", () => {
+        const r = report();
+        const fields = [{ name: "amount", offset: 0, scalar: 0, components: 1, elements: 1, stride: 0, type: "f32" }];
+        encodeScene3D(new Scene3D().environment(Env.shader("fn sky(dir: vec3f) -> vec3f { return dir; }")), r as never, undefined, undefined, { host: host(fields) as never, table: new ProgramTable() });
+        expect(r.issues.map((i) => i.kind)).toEqual(["params"]);
+    });
+
+    it("keeps a program's slot while its structure is the same, whatever frame built it", () => {
+        const table = new ProgramTable();
+        const at = { node: "n", time: 0 };
+        table.begin();
+        const first = table.slot(SIM(), at);
+        table.end();
+        table.begin();
+        expect(table.slot(SIM(), at)).toBe(first);
+        expect(table.slot(SIM(), { node: "other", time: 0 })).not.toBe(first);
+        expect(table.end()).toHaveLength(2);
+        table.begin();
+        expect(table.end()).toEqual([]);
+        // Dropped, so the next is new: its state starts over.
+        table.begin();
+        expect(table.slot(SIM(), at)).not.toBe(first);
+    });
+
+    it("redraws with the clock only what reads it", () => {
+        const draw = (elapsed: number, uses: number) => {
+            const h = host();
+            const program = h.program.bind(h);
+            h.program = (scope, source) => { const p = program(scope, source); p.report.uses = uses; return p; };
+            const scene = new Scene3D().environment(Env.shader("fn sky(dir: vec3f) -> vec3f { return dir; }"));
+            scene.elapsed = elapsed;
+            return encodeScene3D(scene, report() as never, undefined, undefined, { host: h as never, table: new ProgramTable() });
+        };
+        expect(draw(0, 0)).toEqual(draw(1, 0));
+        expect(draw(0, 8)).not.toEqual(draw(1, 8));
+    });
+});

@@ -103,6 +103,10 @@ impl NativeRenderer {
         self.core.scene3d_pixels(scene, tex, rgba, width, height, srgb);
     }
 
+    pub fn scene3d_env(&mut self, scene: u32, id: u32, half: &[u8], width: u32, height: u32) {
+        self.core.scene3d_env(scene, id, half, width, height);
+    }
+
     pub fn scene3d_skipped(&self, id: u32) -> Vec<String> {
         self.core.scene3d_skipped(id)
     }
@@ -134,12 +138,25 @@ impl NativeRenderer {
         crate::user_shader::report_json(&self.core.shader_add(id, kind, source))
     }
 
-    pub fn shader_build(&mut self, id: u32) {
-        self.core.shader_build(id);
+    /// An `Err` says why the GPU refused the program; it then draws nothing.
+    pub fn shader_build(&mut self, id: u32) -> Result<(), String> {
+        self.core.shader_build(id)
+    }
+
+    /// The GPU error raised since the last call, if any: a frame drawn over one is not to be trusted.
+    pub fn check(&self) -> Result<(), String> {
+        match self.core.gpu.fault.lock().ok().and_then(|mut f| f.take()) {
+            Some(e) => Err(format!("gpu: {e}")),
+            None => Ok(()),
+        }
     }
 
     pub fn shader_remove(&mut self, id: u32) {
         self.core.shader_remove(id);
+    }
+
+    pub fn scene3d_issues(&mut self) -> Vec<String> {
+        self.core.scene3d_issues()
     }
 
     pub fn shader_formats(&self, kind: u32) -> Vec<String> {
@@ -172,6 +189,7 @@ impl NativeRenderer {
             let _ = tx.send(res);
         });
         self.core.gpu.device.poll(wgpu::PollType::wait_indefinitely()).map_err(|e| format!("poll: {e}"))?;
+        self.check()?;
         let mapped = rx.recv().map_err(|e| e.to_string())?;
         rb.texture.destroy();
         let packed = match mapped {

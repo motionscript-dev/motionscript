@@ -23,6 +23,7 @@ mod protocol;
 pub mod replay;
 mod scene;
 pub mod user_shader;
+pub mod user_shader3d;
 
 /// Built-in effects (`src/effects/*.wgsl`) and the header each is compiled with.
 pub mod effects {
@@ -202,6 +203,11 @@ mod api {
             self.core.scene3d_pixels(scene, tex, rgba, width, height, srgb);
         }
 
+        /// Panorama `id` of scene `scene`: rows of linear RGBA half floats, top first.
+        pub fn scene3d_env(&mut self, scene: u32, id: u32, half: &[u8], width: u32, height: u32) {
+            self.core.scene3d_env(scene, id, half, width, height);
+        }
+
         /// What the last 3D scenes recorded that `ms-render3d` doesn't draw.
         pub fn scene3d_skipped(&self, id: u32) -> Vec<String> {
             self.core.scene3d_skipped(id)
@@ -321,8 +327,8 @@ mod api {
         }
 
         /// Creates program `id`'s pipelines; from the next render it draws.
-        pub fn shader_build(&mut self, id: u32) {
-            self.core.shader_build(id);
+        pub fn shader_build(&mut self, id: u32) -> Result<(), JsValue> {
+            self.core.shader_build(id).map_err(|e| JsValue::from_str(&e))
         }
 
         pub fn shader_remove(&mut self, id: u32) {
@@ -332,6 +338,11 @@ mod api {
         /// The output formats of a user program's pipelines, in order (WebGPU names).
         pub fn shader_formats(&self, kind: u32) -> Vec<String> {
             self.core.shader_formats(kind)
+        }
+
+        /// What 3D scenes' user shaders could not do since the last call.
+        pub fn scene3d_issues(&mut self) -> Vec<String> {
+            self.core.scene3d_issues()
         }
 
         /// The `GPUDevice` this renderer draws with.

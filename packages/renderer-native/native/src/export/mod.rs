@@ -168,6 +168,7 @@ impl VideoExport {
             }
         };
         r.render_into(&self.target_view, None);
+        r.check()?;
         let mut enc = r.device().create_command_encoder(&Default::default());
         self.convert.record(&mut enc, &dst);
         let submission = r.queue().submit([enc.finish()]);

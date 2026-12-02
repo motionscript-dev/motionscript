@@ -41,10 +41,10 @@ struct FrameU {
     proj: mat4x4<f32>,
     // world position; w = 1 for an orthographic camera
     camera: vec4<f32>,
-    // world-space +Z of the camera (the view direction three uses when orthographic)
+    // world-space +Z of the camera (the view direction three uses when orthographic); w = the background's blur
     camera_dir: vec4<f32>,
     ambient: vec4<f32>,
-    // uniform environment radiance; w = 1 when present
+    // uniform environment radiance; w = 1 when present, 2 when a sky's map is (rgb its intensity)
     env: vec4<f32>,
     // rgb, w = kind (0 none, 1 linear, 2 exp2)
     fog: vec4<f32>,
@@ -55,8 +55,15 @@ struct FrameU {
     // width, height, 1/width, 1/height
     viewport: vec4<f32>,
     // transmission target width, height, present; w = 1: linear output
-    // (the transmission pre-pass), no sRGB encode
+    // (the transmission pre-pass), no sRGB encode; w = 2: linear output for post,
+    // fog mixed in linear light; w = 3: linear without fog
     trans: vec4<f32>,
+    // linear rgb behind everything (the fog's colour); w = levels of the sky map
+    backdrop: vec4<f32>,
+    // a mirror pass's plane (normal, offset): what is under it is cut
+    clip_plane: vec4<f32>,
+    // world to panorama directions, columns
+    env_turn: array<vec4<f32>, 3>,
     lights: array<LightU, 16>,
     shadows: array<ShadowU, 4>,
 };
@@ -82,6 +89,10 @@ struct DrawU {
     layer1: vec4<f32>,
     // attenuation colour (linear), dash scale
     layer2: vec4<f32>,
+    // the other maps' uv offset and scale: normal, roughness, metalness,
+    // emission, ao, alpha. map0.w and map1.w are normalScale, flags.w the ao
+    // intensity's bits, flags.z which maps are flipped.
+    maps: array<vec4<f32>, 6>,
 };
 
 const F_VERTEX_COLORS: u32 = 1u;
@@ -101,6 +112,12 @@ const F_MAP_FLIP_Y: u32 = 8192u;
 const F_DASHED: u32 = 16384u;
 const F_GRADIENT: u32 = 32768u;
 const F_GRADIENT_FLIP_Y: u32 = 65536u;
+const F_NORMAL_MAP: u32 = 131072u;
+const F_ROUGHNESS_MAP: u32 = 262144u;
+const F_METALNESS_MAP: u32 = 524288u;
+const F_EMISSION_MAP: u32 = 1048576u;
+const F_AO_MAP: u32 = 2097152u;
+const F_ALPHA_MAP: u32 = 4194304u;
 
 @group(0) @binding(0) var<uniform> frame: FrameU;
 @group(0) @binding(1) var dfg_tex: texture_2d<f32>;
@@ -109,11 +126,53 @@ const F_GRADIENT_FLIP_Y: u32 = 65536u;
 @group(0) @binding(4) var shadow_sampler: sampler_comparison;
 @group(0) @binding(5) var trans_tex: texture_2d<f32>;
 @group(0) @binding(6) var trans_sampler: sampler;
+@group(0) @binding(7) var depth_tex: texture_2d<f32>;
+@group(0) @binding(8) var mirror_tex: texture_2d<f32>;
+@group(0) @binding(9) var sky_tex: texture_2d<f32>;
+@group(0) @binding(10) var sky_sampler: sampler;
 @group(1) @binding(0) var<uniform> draw: DrawU;
 @group(2) @binding(0) var map_tex: texture_2d<f32>;
 @group(2) @binding(1) var map_sampler: sampler;
 @group(2) @binding(2) var grad_tex: texture_2d<f32>;
 @group(2) @binding(3) var grad_sampler: sampler;
+// @maps
+@group(2) @binding(4) var normal_tex: texture_2d<f32>;
+@group(2) @binding(5) var normal_sampler: sampler;
+@group(2) @binding(6) var roughness_tex: texture_2d<f32>;
+@group(2) @binding(7) var roughness_sampler: sampler;
+@group(2) @binding(8) var metalness_tex: texture_2d<f32>;
+@group(2) @binding(9) var metalness_sampler: sampler;
+@group(2) @binding(10) var emission_tex: texture_2d<f32>;
+@group(2) @binding(11) var emission_sampler: sampler;
+@group(2) @binding(12) var ao_tex: texture_2d<f32>;
+@group(2) @binding(13) var ao_sampler: sampler;
+@group(2) @binding(14) var alpha_tex: texture_2d<f32>;
+@group(2) @binding(15) var alpha_sampler: sampler;
+
+fn other_uv(i: u32, uv: vec2<f32>) -> vec2<f32> {
+    let t = draw.maps[i];
+    var o = uv * t.zw + t.xy;
+    if ((draw.flags.z & (1u << i)) != 0u) {
+        o.y = 1.0 - o.y;
+    }
+    return o;
+}
+
+// three's perturbNormal2Arb: a tangent frame from the uv's own derivatives.
+fn perturbed(n: vec3<f32>, p: vec3<f32>, uv: vec2<f32>, map_n: vec3<f32>) -> vec3<f32> {
+    let q0 = dpdx(p);
+    let q1 = -dpdy(p);
+    let st0 = dpdx(uv);
+    let st1 = -dpdy(uv);
+    let q1perp = cross(q1, n);
+    let q0perp = cross(n, q0);
+    let t = q1perp * st0.x + q0perp * st1.x;
+    let b = q1perp * st0.y + q0perp * st1.y;
+    let det = max(dot(t, t), dot(b, b));
+    let k = select(inverseSqrt(max(det, 1e-20)), 0.0, det == 0.0);
+    return normalize(t * (map_n.x * k) + b * (map_n.y * k) + n * map_n.z);
+}
+// @end
 
 struct VsIn {
     @location(0) position: vec3<f32>,
@@ -362,6 +421,24 @@ fn ltc_diffuse(n: vec3<f32>, v: vec3<f32>, p: vec3<f32>, r0: vec3<f32>, r1: vec3
     // LTC_ClippedSphereFormFactor
     let l = length(f);
     return max((l * l + f.z) / (l + 1.0), 0.0);
+}
+
+// ─── Environment ────────────────────────────────────────────────────────────
+
+// Where a direction lies on the sky's equirectangular map.
+fn sky_uv(d: vec3<f32>) -> vec2<f32> {
+    return vec2<f32>(atan2(d.z, d.x) * 0.15915494 + 0.5, acos(clamp(d.y, -1.0, 1.0)) * RECIPROCAL_PI);
+}
+
+// The environment's radiance from a direction: the constant room, or the sky's map, blurred by roughness
+// (its levels are prefiltered for it).
+fn env_radiance(dir: vec3<f32>, roughness: f32) -> vec3<f32> {
+    if (frame.env.w < 1.5) {
+        return frame.env.rgb;
+    }
+    let level = saturate(roughness) * (frame.backdrop.w - 1.0);
+    let d = normalize(frame.env_turn[0].xyz * dir.x + frame.env_turn[1].xyz * dir.y + frame.env_turn[2].xyz * dir.z);
+    return textureSampleLevel(sky_tex, sky_sampler, sky_uv(d), level).rgb * frame.env.rgb;
 }
 
 // ─── Transmission (transmission_pars_fragment) ──────────────────────────────
@@ -621,6 +698,14 @@ fn srgb_oetf(c: vec3<f32>) -> vec3<f32> {
     return select(hi, lo, c <= vec3<f32>(0.0031308));
 }
 
+// The world direction through a pixel.
+fn background_dir(frag: vec2<f32>) -> vec3<f32> {
+    let ndc = vec2<f32>(frag.x * frame.viewport.z * 2.0 - 1.0, 1.0 - frag.y * frame.viewport.w * 2.0);
+    let v = vec3<f32>(ndc.x / frame.proj[0][0], ndc.y / frame.proj[1][1], -1.0);
+    let d = select(v, vec3<f32>(0.0, 0.0, -1.0), frame.camera.w > 0.5);
+    return normalize((transpose(frame.view) * vec4<f32>(d, 0.0)).xyz);
+}
+
 fn finish(rgb_in: vec3<f32>, alpha: f32, fog_depth: f32) -> vec4<f32> {
     var rgb = rgb_in;
     if (has(F_TONE_MAPPED) && frame.tone.x > 0.5) {
@@ -630,7 +715,7 @@ fn finish(rgb_in: vec3<f32>, alpha: f32, fog_depth: f32) -> vec4<f32> {
         rgb = srgb_oetf(rgb);
     }
     let fog_kind = frame.fog.w;
-    if (has(F_FOG) && fog_kind > 0.5) {
+    if (has(F_FOG) && fog_kind > 0.5 && frame.trans.w < 2.5) {
         var factor: f32;
         if (fog_kind > 1.5) {
             let d = frame.fog_params.z;
@@ -638,7 +723,7 @@ fn finish(rgb_in: vec3<f32>, alpha: f32, fog_depth: f32) -> vec4<f32> {
         } else {
             factor = smoothstep(frame.fog_params.x, frame.fog_params.y, fog_depth);
         }
-        rgb = mix(rgb, frame.fog.rgb, factor);
+        rgb = mix(rgb, select(frame.fog.rgb, frame.backdrop.rgb, frame.trans.w > 1.5), factor);
     }
     return vec4<f32>(rgb, alpha);
 }
@@ -648,6 +733,9 @@ fn finish(rgb_in: vec3<f32>, alpha: f32, fog_depth: f32) -> vec4<f32> {
 @fragment
 fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let kind = draw.flags.x;
+    if (kind != 4u && dot(frame.clip_plane.xyz, in.world_pos) < frame.clip_plane.w) {
+        discard;
+    }
     var diffuse = vec4<f32>(draw.color.rgb * in.color, draw.color.a);
     // map_fragment: diffuseColor *= texture(map, mapTransform * uv). Sampled
     // in uniform control flow; a draw without a map binds a white texel.
@@ -679,6 +767,15 @@ fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
             n = -n;
         }
     }
+    var base_roughness = draw.pbr.x;
+    var base_metalness = draw.pbr.y;
+    var base_emission = draw.emissive.rgb;
+    var occlusion = 1.0;
+    // @maps
+    if (has(F_ALPHA_MAP)) {
+        diffuse.a = diffuse.a * textureSample(alpha_tex, alpha_sampler, other_uv(5u, in.uv)).g;
+    }
+    // @end
     let view_n = (frame.view * vec4<f32>(n, 0.0)).xyz;
     let dxy = max(abs(dpdx(view_n)), abs(dpdy(view_n)));
     let geometry_roughness = max(max(dxy.x, dxy.y), dxy.z);
@@ -686,6 +783,26 @@ fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
         discard;
     }
 
+    // @maps
+    if (has(F_NORMAL_MAP)) {
+        let uv = other_uv(0u, in.uv);
+        var m = textureSample(normal_tex, normal_sampler, uv).xyz * 2.0 - 1.0;
+        m = vec3<f32>(m.xy * vec2<f32>(draw.map0.w, draw.map1.w), m.z);
+        n = perturbed(n, in.world_pos, uv, m);
+    }
+    if (has(F_ROUGHNESS_MAP)) {
+        base_roughness = base_roughness * textureSample(roughness_tex, roughness_sampler, other_uv(1u, in.uv)).g;
+    }
+    if (has(F_METALNESS_MAP)) {
+        base_metalness = base_metalness * textureSample(metalness_tex, metalness_sampler, other_uv(2u, in.uv)).b;
+    }
+    if (has(F_EMISSION_MAP)) {
+        base_emission = base_emission * textureSample(emission_tex, emission_sampler, other_uv(3u, in.uv)).rgb;
+    }
+    if (has(F_AO_MAP)) {
+        occlusion = (textureSample(ao_tex, ao_sampler, other_uv(4u, in.uv)).r - 1.0) * bitcast<f32>(draw.flags.w) + 1.0;
+    }
+    // @end
     var shadow_mask = 1.0;
     var outgoing = diffuse.rgb;
     let light_count = u32(frame.tone.w);
@@ -704,12 +821,12 @@ fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
         } else {
             v = normalize(frame.camera.xyz - in.world_pos);
         }
-        let metal = draw.pbr.y;
+        let metal = base_metalness;
         var m: Material;
         m.diffuse_color = diffuse.rgb;
         m.diffuse_contribution = diffuse.rgb * (1.0 - metal);
         m.metalness = metal;
-        m.roughness = min(max(draw.pbr.x, 0.0525) + geometry_roughness, 1.0);
+        m.roughness = min(max(base_roughness, 0.0525) + geometry_roughness, 1.0);
         let ior = draw.layer1.x;
         m.specular_color = vec3<f32>(0.04);
         if (ior != 1.5) {
@@ -800,25 +917,33 @@ fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
             // irradiance (lights_fragment_end: irradiance += iblIrradiance);
             // toon takes none.
             if (kind == 5u) {
-                irradiance = irradiance + PI * frame.env.rgb;
+                irradiance = irradiance + PI * env_radiance(n, 1.0);
             }
-            outgoing = direct_diffuse + irradiance * RECIPROCAL_PI * diffuse.rgb + direct_specular + draw.emissive.rgb;
+            outgoing = direct_diffuse + irradiance * RECIPROCAL_PI * diffuse.rgb * occlusion + direct_specular + base_emission;
             return finish(outgoing, select(diffuse.a, 1.0, has(F_OPAQUE)), in.fog_depth);
         }
 
         let indirect_diffuse_amb = irradiance * RECIPROCAL_PI * m.diffuse_contribution;
         // Environment: three's PMREM of a uniform room is uniform, so the
         // irradiance and radiance lookups are both the constant radiance.
-        let ibl_irradiance = PI * frame.env.rgb;
-        let radiance = frame.env.rgb;
+        let ibl_irradiance = PI * env_radiance(n, 1.0);
+        let radiance = env_radiance(reflect(-v, n), m.roughness);
         let d = multiscattering(n, v, m.specular_color, m.specular_f90, m.roughness);
         let mm = multiscattering(n, v, m.diffuse_color, m.specular_f90, m.roughness);
         let single = mix(d.single, mm.single, metal);
         let multi = mix(d.multi, mm.multi, metal);
         let total_d = d.single + d.multi;
         let cos_w = ibl_irradiance * RECIPROCAL_PI;
-        let indirect_specular = radiance * single + multi * cos_w;
-        let indirect_diffuse = indirect_diffuse_amb + m.diffuse_contribution * (1.0 - total_d) * cos_w;
+        var indirect_specular = radiance * single + multi * cos_w;
+        var indirect_diffuse = indirect_diffuse_amb + m.diffuse_contribution * (1.0 - total_d) * cos_w;
+        // @maps
+        if (has(F_AO_MAP)) {
+            // aomap_fragment, with three's computeSpecularOcclusion.
+            let dot_nv = saturate(dot(n, v));
+            indirect_diffuse = indirect_diffuse * occlusion;
+            indirect_specular = indirect_specular * saturate(pow(dot_nv + occlusion, exp2(-16.0 * m.roughness - 1.0)) - 1.0 + occlusion);
+        }
+        // @end
 
         var total_diffuse = direct_diffuse + indirect_diffuse;
         var alpha_t = 1.0;
@@ -845,7 +970,7 @@ fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
             alpha_t = mix(1.0, transmitted.a, transmission);
             total_diffuse = mix(total_diffuse, transmitted.rgb, transmission);
         }
-        outgoing = total_diffuse + direct_specular + indirect_specular + draw.emissive.rgb;
+        outgoing = total_diffuse + direct_specular + indirect_specular + base_emission;
         if (clearcoat > 0.0) {
             let cc_indirect = radiance * environment_brdf(n, v, vec3<f32>(0.04), 1.0, cc_roughness);
             let fcc = f_schlick(vec3<f32>(0.04), 1.0, saturate(dot(n, v)));
@@ -874,7 +999,7 @@ fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
         }
         diffuse.a = diffuse.a * (1.0 - shadow_mask);
     } else if (kind == 4u) {
-        outgoing = frame.env.rgb;
+        outgoing = env_radiance(background_dir(in.clip.xy), frame.camera_dir.w);
     }
 
     var alpha = diffuse.a;

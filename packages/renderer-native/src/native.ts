@@ -17,6 +17,7 @@ export interface NativeRendererHandle {
     setSurface(id: number, root: number, width: number, height: number): void;
     scene3DBind(scene: number, tex: number, image: number, srgb: boolean): void;
     scene3DPixels(scene: number, tex: number, rgba: Uint8Array, width: number, height: number, srgb: boolean): void;
+    scene3DEnv(scene: number, id: number, half: Uint8Array, width: number, height: number): void;
     scene3DSkipped(id: number): string[];
     freeImage(id: number): void;
     measureText(text: string, size: number, family: string, weight: number, letterSpacing: number, slant: number): number[];
@@ -25,6 +26,7 @@ export interface NativeRendererHandle {
     shaderAdd(id: number, kind: number, source: string): string;
     shaderBuild(id: number): void;
     shaderRemove(id: number): void;
+    scene3DIssues(): string[];
     shaderFormats(kind: number): string[];
     invalidate(): void;
     readPixels(): Uint8Array;

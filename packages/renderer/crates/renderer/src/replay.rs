@@ -53,6 +53,8 @@ pub mod op {
     pub const INVALIDATE: u32 = 18;
     /// render w, render h: creates the renderer (the host surface mounting)
     pub const CREATE: u32 = 19;
+    /// scene, id, w, h, RGBA16F rows
+    pub const SCENE3D_ENV: u32 = 20;
 }
 
 pub struct Record {
@@ -238,6 +240,10 @@ impl Replay {
                 rec.need(5)?;
                 r.scene3d_pixels(rec.u32(0), rec.u32(1), rec.bytes(5), rec.u32(2), rec.u32(3), rec.u32(4) != 0);
             }
+            op::SCENE3D_ENV => {
+                rec.need(4)?;
+                r.scene3d_env(rec.u32(0), rec.u32(1), rec.bytes(4), rec.u32(2), rec.u32(3));
+            }
             op::FREE_IMAGE => {
                 rec.need(1)?;
                 r.free_image(rec.u32(0));
@@ -249,7 +255,7 @@ impl Replay {
             }
             op::SHADER_BUILD => {
                 rec.need(1)?;
-                r.shader_build(rec.u32(0));
+                r.shader_build(rec.u32(0))?;
             }
             op::SHADER_REMOVE => {
                 rec.need(1)?;
@@ -360,6 +366,7 @@ mod tests {
             ("FREE_IMAGE", op::FREE_IMAGE), ("SHADER_ADD", op::SHADER_ADD), ("SHADER_BUILD", op::SHADER_BUILD),
             ("SHADER_REMOVE", op::SHADER_REMOVE), ("OPTIONS", op::OPTIONS), ("RESIZE", op::RESIZE), ("FRAME", op::FRAME),
             ("AUDIO", op::AUDIO), ("END", op::END), ("INVALIDATE", op::INVALIDATE), ("CREATE", op::CREATE),
+            ("SCENE3D_ENV", op::SCENE3D_ENV),
         ];
         let theirs: Vec<(&str, u32)> = table
             .split(|c: char| c == ',' || c == '{')

@@ -94,6 +94,10 @@ export class NativeRenderer {
         this.r.scene3DPixels(scene, tex, rgba, width, height, srgb);
     }
 
+    scene3d_env(scene: number, id: number, half: Uint8Array, width: number, height: number): void {
+        this.r.scene3DEnv(scene, id, half, width, height);
+    }
+
     scene3d_skipped(id: number): string[] {
         return this.r.scene3DSkipped(id);
     }
@@ -120,6 +124,10 @@ export class NativeRenderer {
 
     shader_remove(id: number): void {
         this.r.shaderRemove(id);
+    }
+
+    scene3d_issues(): string[] {
+        return this.r.scene3DIssues();
     }
 
     shader_formats(kind: number): string[] {

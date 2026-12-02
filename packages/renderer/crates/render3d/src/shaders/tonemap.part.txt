@@ -1,0 +1,17 @@
+
+// Post's last step, on the mesh module's own tone mapping: linear and premultiplied in, display out.
+@vertex
+fn vs_tonemap(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+    let uv = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
+    return vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0);
+}
+
+@fragment
+fn fs_tonemap(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+    let c = textureLoad(trans_tex, vec2<i32>(pos.xy), 0);
+    var rgb = c.rgb / max(c.a, 1e-4);
+    if (frame.tone.x > 0.5) {
+        rgb = tone_map(rgb);
+    }
+    return vec4<f32>(srgb_oetf(saturate(rgb)) * c.a, c.a);
+}

@@ -5,7 +5,7 @@
 
 import { loadRendererWasm, WgpuBackend } from "../backend-wgpu";
 import { Doc, type Node, type Paint } from "../doc";
-import { type ShaderDiagnostic, type ShaderReport, type ShaderScope, validateShader as validate } from "../user-shaders";
+import { packFill, type ShaderDiagnostic, type ShaderReport, type ShaderScope, validateShader as validate } from "../user-shaders";
 
 export type { ShaderDiagnostic, ShaderField, ShaderReport, ShaderScope } from "../user-shaders";
 
@@ -13,9 +13,9 @@ export type { ShaderDiagnostic, ShaderField, ShaderReport, ShaderScope } from ".
  * Validates a WGSL fill or effect with naga (loading the renderer's WASM on
  * first use): diagnostics located in `source`, and the reflected `Params`.
  */
-export async function validateShader(scope: ShaderScope, source: string, wasmUrl?: string | URL): Promise<ShaderReport> {
+export async function validateShader(scope: ShaderScope, source: string, wasmUrl?: string | URL, textures?: readonly { name: string }[]): Promise<ShaderReport> {
     await loadRendererWasm(wasmUrl);
-    return validate(scope, source);
+    return validate(scope, scope === "fill" ? packFill(source, textures) : source);
 }
 
 /**
@@ -33,6 +33,7 @@ struct FillIn {
 }
 var<uniform> u: Params;                 // your struct Params, if you declare one
 fn sample_texture(uv: vec2f) -> vec4f   // the fill's first texture, premultiplied
+fn sample_<name>(uv: vec2f) -> vec4f    // each of its textures, by name (up to four)
 
 // You write:
 fn fill(in: FillIn) -> vec4f            // premultiplied rgba, opacity not folded in
@@ -55,10 +56,99 @@ fn sample_src_px(px: vec2f) -> vec4f    // the same at device px; clamped at the
 // You write:
 fn effect(in: EffectIn) -> vec4f        // premultiplied rgba
 `,
+    surface: `// Provided to every 3D surface:
+struct SurfaceIn {
+    world: vec3f, local: vec3f,         // the point in the world, and in the mesh before vertex moved it
+    normal: vec3f, view: vec3f,         // world space; view points at the camera
+    uv: vec2f, color: vec3f,
+    screen: vec2f, pixel: vec2f,        // 0-1 across the viewport, y down; and in px
+    depth: f32,                         // distance along the camera's axis
+    time: f32, instance: u32, front: bool,
+}
+struct Surface { color: vec3f, alpha: f32, normal: vec3f, roughness: f32, metalness: f32, emission: vec3f }
+struct VertexIn { position: vec3f, normal: vec3f, uv: vec2f, color: vec3f, time: f32, instance: u32, vertex: u32 }
+struct Vertex { position: vec3f, normal: vec3f, uv: vec2f, color: vec3f }
+struct Light { direction: vec3f, color: vec3f, shadow: f32 }
+fn new_surface(in: SurfaceIn) -> Surface
+fn new_vertex(in: VertexIn) -> Vertex
+fn world_normal(n: vec3f) -> vec3f      // mesh space to world
+fn view_normal(n: vec3f) -> vec3f       // world to camera: x right, y up
+fn main_light(in: SurfaceIn) -> Light
+fn light_at(world: vec3f) -> vec3f      // all the light at a point, shadowed
+fn shadow_at(world: vec3f) -> f32
+fn sky_light(dir: vec3f, roughness: f32) -> vec3f
+fn scene_color(uv: vec2f) -> vec3f      // the opaque scene behind
+fn scene_depth(uv: vec2f) -> f32
+fn reflection(uv: vec2f) -> vec4f       // with mirror: true
+fn billboard(corner: vec3f, center: vec3f, size: f32) -> vec3f
+fn camera_position() -> vec3f
+fn viewport() -> vec2f
+fn to_screen(world: vec3f) -> vec2f
+
+// You write one of these, and vertex if it moves:
+fn surface(in: SurfaceIn) -> Surface    // lit
+fn shade(in: SurfaceIn) -> vec4f        // the final linear colour
+fn vertex(in: VertexIn) -> Vertex
+`,
+    volume: `// Provided to every volume:
+struct VolumeIn { world: vec3f, local: vec3f, uvw: vec3f, time: f32 }
+struct Medium { density: f32, albedo: vec3f, emission: vec3f, anisotropy: f32 }
+fn new_medium(in: VolumeIn) -> Medium
+
+// You write:
+fn medium(in: VolumeIn) -> Medium
+`,
+    air: `// Provided to volumetric fog:
+struct VolumeIn { world: vec3f, local: vec3f, uvw: vec3f, time: f32 }
+struct Medium { density: f32, albedo: vec3f, emission: vec3f, anisotropy: f32 }
+fn new_medium(in: VolumeIn) -> Medium
+
+// You write:
+fn medium(in: VolumeIn) -> Medium
+`,
+    sky: `// Provided to every sky:
+fn time() -> f32
+
+// You write:
+fn sky(dir: vec3f) -> vec3f             // linear light from a direction
+`,
+    post: `// Provided to every post pass:
+struct PostIn { uv: vec2f, pixel: vec2f, size: vec2f, time: f32, color: vec4f }
+fn scene_color(uv: vec2f) -> vec3f      // the pass before, linear
+fn scene_depth(uv: vec2f) -> f32
+
+// You write:
+fn post(in: PostIn) -> vec4f            // linear, premultiplied
+`,
+    texel: `// Provided to every generated texture:
+struct TexelIn { uv: vec2f, pixel: vec2u, size: vec2f, time: f32 }
+
+// You write:
+fn texel(in: TexelIn) -> vec4f
+`,
+    element: `// You write, for a computed buffer:
+struct Element { position: vec3f, size: f32 }
+fn element(i: u32, time: f32) -> Element
+`,
+    kernel: `// Provided to every kernel: each resource by name.
+clock.time, clock.dt, clock.index, clock.seed
+// a buffer x: x[i], and prev_x[i] from before this pass
+// a grid x: load_x(id), sample_x(uv), store_x(id, value), size_x()
+
+// You write:
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) id: vec3u)
+`,
+    draw: `// Provided to every raw draw: each resource by name (x[i], sample_x(uv)), and clock.
+
+// You write:
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f
+@fragment fn fs() -> @location(0) vec4f
+`,
 };
 
 export interface ShaderPreviewInput {
-    scope: ShaderScope;
+    scope: "fill" | "effect";
     source: string;
     /** `Params` values by member name. */
     uniforms: Record<string, number | readonly number[]>;

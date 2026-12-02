@@ -179,7 +179,7 @@ export declare const NATIVE_RECORD: {
     readonly BEGIN: 1; readonly APPLY: 2; readonly FONT: 3; readonly IMAGE: 4; readonly SURFACE: 5; readonly SCENE3D: 6;
     readonly SCENE3D_BIND: 7; readonly SCENE3D_PIXELS: 8; readonly FREE_IMAGE: 9; readonly SHADER_ADD: 10; readonly SHADER_BUILD: 11;
     readonly SHADER_REMOVE: 12; readonly OPTIONS: 13; readonly RESIZE: 14; readonly FRAME: 15; readonly AUDIO: 16; readonly END: 17;
-    readonly INVALIDATE: 18; readonly CREATE: 19;
+    readonly INVALIDATE: 18; readonly CREATE: 19; readonly SCENE3D_ENV: 20;
 };
 export declare const NATIVE_STREAM_VERSION: number;
 

@@ -4,15 +4,23 @@
 // host's `loadBytes` (a plain fetch by default), so a local store is honoured;
 // images through its `ImageDecoder` (the browser's by default).
 
-import { type AssetCatalog, type Size2D, StorageAdapter } from "@motionscript/core";
+import { type AssetCatalog, type Canvas3DResourceKind, type Disposer, type EnvironmentData3D, type Size2D, StorageAdapter } from "@motionscript/core";
 import type { VideoFrames } from "../adapter/context";
 import { assetKey, type Decoded } from "../adapter/driver";
+import type { Panorama } from "../doc";
+import { modelDecoders } from "../r3d/decoders";
+import { decodeExr } from "../r3d/exr";
+import { type ModelFile, readGltf } from "../r3d/gltf";
+import { decodeHdr, type FloatImage, floatKind, halfRows, linearOf, panoramaOf } from "../r3d/hdr";
+import { pixelsOf } from "../native/recorder";
 import { browserImages, type DecodedSource, type ImageDecoder, type VectorImage } from "./images";
 import { VideoReader } from "./video";
 import type { VideoOpener } from "./videos";
 
 /** WebGPU's guaranteed texture edge; larger images are downscaled to fit. */
 const MAX_TEXTURE_EDGE = 8192;
+/** A panorama lights and fills what is behind a scene; a larger one is halved until it fits. */
+const MAX_PANORAMA = 4096;
 interface VideoTrack {
     duration: number;
     reader: VideoReader;
@@ -39,6 +47,19 @@ async function fetchBytes(src: string): Promise<Blob> {
     const res = await fetch(src);
     if (!res.ok) throw new Error(`${src}: HTTP ${res.status}`);
     return res.blob();
+}
+
+/** `uri` as a file beside `src` writes it. */
+function beside(src: string, uri: string): string {
+    if (/^(?:[a-z][a-z0-9+.-]*:|\/)/i.test(uri)) return uri;
+    const path = src.replace(/[?#].*$/, "");
+    const parts = `${path.slice(0, path.lastIndexOf("/") + 1)}${decodeURIComponent(uri)}`.split("/");
+    const out: string[] = [];
+    for (const part of parts) {
+        if (part === ".." && out.length && out[out.length - 1] !== "..") out.pop();
+        else if (part !== ".") out.push(part);
+    }
+    return out.join("/");
 }
 
 type LoadBytes = (src: string) => Promise<Blob>;
@@ -99,6 +120,10 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
     private upgrades = new Map<string, number>();
     /** Other work a settled frame waits for (a surface's shader compiles): a promise while there is some. */
     private settlers = new Set<() => Promise<void> | null>();
+    /** Panoramas and cube faces by asset key, and the panoramas made of faces. */
+    private floats = new Map<string, FloatImage | Panorama>();
+    private cubes = new Map<string, Panorama>();
+    private models = new Map<string, ModelFile>();
     private audioData = new Map<string, Promise<ArrayBuffer>>();
     /** Loads in flight, so a second ask joins the first (font weights share a family's files). */
     private imageLoads = new Map<string, Promise<void>>();
@@ -160,6 +185,93 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
             bitmap = await this.decoder.raster(blob, MAX_TEXTURE_EDGE);
         }
         this.images.set(key, { bitmap, bytes: new Uint8Array(0), width: bitmap.width, height: bitmap.height });
+    }
+
+    /** A file that doesn't load leaves its scene without it, as a missing picture does: the renderer reports it where it would be drawn. */
+    override async loadResource3D(kind: Canvas3DResourceKind, src: string): Promise<Disposer | void> {
+        try {
+            return await this.loadFile3D(kind, src);
+        } catch (cause) {
+            console.error(`[3D] ${src} did not load: ${cause instanceof Error ? cause.message : String(cause)}`);
+        }
+    }
+
+    private async loadFile3D(kind: Canvas3DResourceKind, src: string): Promise<Disposer | void> {
+        const key = assetKey(src);
+        if (kind === "gltf") {
+            if (!this.models.has(key)) await once(this.imageLoads, `model:${key}`, () => this.readModel(src, key));
+            return () => this.dropModel(key);
+        }
+        if (kind !== "hdr" && kind !== "exr") return;
+        if (!this.floats.has(key)) await once(this.imageLoads, `float:${key}`, () => this.decodeFloats(src, key));
+        return () => {
+            this.floats.delete(key);
+            this.cubes.clear();
+        };
+    }
+
+    private async decodeFloats(src: string, key: string): Promise<void> {
+        const blob = await this.loadBytes(this.url(src, (c) => c.getImageMeta(src)));
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        const kind = floatKind(bytes);
+        if (kind === "hdr") this.floats.set(key, decodeHdr(bytes));
+        else if (kind === "exr") this.floats.set(key, await decodeExr(bytes));
+        else {
+            const picture = await this.decoder.raster(blob, MAX_PANORAMA);
+            this.floats.set(key, linearOf(picture.width, picture.height, "data" in picture ? picture.data : pixelsOf(picture as never, {}).rgba));
+            this.decoder.close(picture);
+        }
+    }
+
+    model(src: string): ModelFile | null {
+        return this.models.get(assetKey(src)) ?? null;
+    }
+
+    /** A model's images join the others, under keys of their own. */
+    private async readModel(src: string, key: string): Promise<void> {
+        const bytes = async (s: string) => new Uint8Array(await (await this.loadBytes(this.url(s, (c) => c.getImageMeta(s)))).arrayBuffer());
+        const file = await readGltf(await bytes(src), {
+            decoders: modelDecoders,
+            file: (uri) => bytes(beside(src, uri)),
+            image: async (index, data, mimeType) => {
+                const name = `model:${key}#${index}`;
+                const picture = await this.decoder.raster(new Blob([data as BlobPart], { type: mimeType ?? "" }), MAX_TEXTURE_EDGE);
+                this.images.set(name, { bitmap: picture, bytes: new Uint8Array(0), width: picture.width, height: picture.height });
+                return name;
+            },
+        });
+        this.models.set(key, file);
+    }
+
+    private dropModel(key: string): void {
+        this.models.delete(key);
+        for (const [name, image] of this.images) {
+            if (!name.startsWith(`model:${key}#`)) continue;
+            this.images.delete(name);
+            // Still painted by a doc until the next frame replaces it.
+            queueMicrotask(() => this.decoder.close(image.bitmap));
+        }
+    }
+
+    panorama(environment: EnvironmentData3D): Panorama | null {
+        const { src, faces } = environment;
+        if (src !== undefined) {
+            const key = assetKey(src), image = this.floats.get(key);
+            if (!image) return null;
+            if (!(image.data instanceof Float32Array)) return image as Panorama;
+            const half = halfRows(image as FloatImage, MAX_PANORAMA);
+            this.floats.set(key, half);
+            return half;
+        }
+        if (!faces) return null;
+        const key = faces.map(assetKey).join("|");
+        let cube = this.cubes.get(key);
+        if (!cube) {
+            const images = faces.map((f) => this.floats.get(assetKey(f)));
+            if (images.some((i) => !i || !(i.data instanceof Float32Array))) return null;
+            this.cubes.set(key, (cube = halfRows(panoramaOf(images as FloatImage[]), MAX_PANORAMA)));
+        }
+        return cube;
     }
 
     loadVideo(src: string): Promise<void> {
@@ -312,6 +424,9 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
         this.pending.clear();
         this.vectors.clear();
         this.upgrades.clear();
+        this.floats.clear();
+        this.cubes.clear();
+        this.models.clear();
         this.fontListeners.clear();
         this.imageLoads.clear();
         this.videoLoads.clear();

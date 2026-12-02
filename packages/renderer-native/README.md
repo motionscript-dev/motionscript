@@ -80,9 +80,10 @@ The Rust is `native/`, a Cargo workspace of its own (with its own lockfile):
 in the renderer's, cargo would unify this crate's `native` feature into the
 WASM build's dependency graph. The addon lands in its platform package,
 `npm/<platform>/ms-renderer-native.node`, which the loader finds as that package
-(pnpm links them all in this repository) or by path. The `addon` profile
-unwinds on panic, so a Rust panic is a JS error rather than the end of the
-process. CI builds every platform's (`addons` in `ci.yml`), and the release
+(pnpm links them all in this repository) or by path. A Rust panic ends the
+process; a GPU error does not: a user shader the GPU refuses is a failed program
+(`scoped` in `gpu.rs`), and any other error fails the frame that raised it
+(`NativeRenderer::check`). CI builds every platform's (`addons` in `ci.yml`), and the release
 publishes the platform packages before this one; each refuses to pack without
 its addon. `native/about.toml` lists the licences the notices accept: ISC joins
 the renderer's list, for `libloading`.

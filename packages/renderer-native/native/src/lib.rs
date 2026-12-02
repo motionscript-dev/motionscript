@@ -147,6 +147,12 @@ impl Renderer {
     }
 
     #[napi]
+    pub fn scene3d_env(&mut self, scene: u32, id: u32, half: &[u8], width: u32, height: u32) -> Result<()> {
+        self.r_mut()?.scene3d_env(scene, id, half, width, height);
+        Ok(())
+    }
+
+    #[napi]
     pub fn scene3d_skipped(&self, id: u32) -> Result<Vec<String>> {
         Ok(self.r()?.scene3d_skipped(id))
     }
@@ -181,14 +187,18 @@ impl Renderer {
 
     #[napi]
     pub fn shader_build(&mut self, id: u32) -> Result<()> {
-        self.r_mut()?.shader_build(id);
-        Ok(())
+        self.r_mut()?.shader_build(id).map_err(err)
     }
 
     #[napi]
     pub fn shader_remove(&mut self, id: u32) -> Result<()> {
         self.r_mut()?.shader_remove(id);
         Ok(())
+    }
+
+    #[napi]
+    pub fn scene3d_issues(&mut self) -> Result<Vec<String>> {
+        Ok(self.r_mut()?.scene3d_issues())
     }
 
     #[napi]

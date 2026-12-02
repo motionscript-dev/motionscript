@@ -1,0 +1,619 @@
+//! 3D user shaders: surfaces, volumes, skies, post passes, generated textures and buffers, and GPU programs. The
+//! author's code goes after an API header and, for a surface, `mesh.wgsl` with its hooks (`ms_render3d::hooks`), every
+//! renderer name prefixed `ms_` as in 2D (`user_shader.rs`). Inputs are declared by name in a packed source: the
+//! author never writes a binding, and this file writes them.
+
+use crate::user_shader::{declared_names, declares, mentions, prefixed};
+use ms_render3d::hooks::{self, Fragment};
+pub use ms_render3d::programs::*;
+
+const API: &str = include_str!("shaders/surface_api.part.txt");
+const LIB: &str = include_str!("shaders/lib.wgsl");
+
+/// One declared input, in binding order.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Input {
+    /// `sample_<name>(uv)`.
+    Texture { name: String, three_d: bool, filterable: bool },
+    /// The array `<name>`.
+    Buffer { name: String, ty: String },
+    /// A kernel's texture, readable and writable.
+    Grid { name: String, three_d: bool, format: String },
+    /// A kernel's buffer, readable and writable.
+    State { name: String, ty: String },
+}
+
+impl Input {
+    pub fn name(&self) -> &str {
+        match self {
+            Input::Texture { name, .. } | Input::Buffer { name, .. } | Input::Grid { name, .. } | Input::State { name, .. } => name,
+        }
+    }
+}
+
+/// A packed source: `\u{1}` items `\u{2}` source, items split by `\u{1e}` and their fields by `\u{1f}` (`web/src/r3d/programs.ts`
+/// writes it). A source without one has no inputs.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Packed {
+    pub inputs: Vec<Input>,
+    pub types: String,
+    pub workgroups: Option<[u32; 3]>,
+}
+
+pub fn unpack(packed: &str) -> Result<(Packed, &str), String> {
+    let Some(rest) = packed.strip_prefix('\u{1}') else { return Ok((Packed::default(), packed)) };
+    let (head, source) = rest.split_once('\u{2}').ok_or("a packed source with no end to its inputs")?;
+    let mut out = Packed::default();
+    for item in head.split('\u{1e}').filter(|i| !i.is_empty()) {
+        let f: Vec<&str> = item.split('\u{1f}').collect();
+        let at = |i: usize| f.get(i).copied().unwrap_or("");
+        let name = at(1).to_string();
+        match at(0) {
+            "tex" => out.inputs.push(Input::Texture { name, three_d: at(2) == "3d", filterable: at(3) != "0" }),
+            "buf" => out.inputs.push(Input::Buffer { name, ty: at(2).to_string() }),
+            "grid" => out.inputs.push(Input::Grid { name, three_d: at(2) == "3d", format: at(3).to_string() }),
+            "state" => out.inputs.push(Input::State { name, ty: at(2).to_string() }),
+            "types" => out.types = at(1).to_string(),
+            other => return Err(format!("unknown shader input \"{other}\"")),
+        }
+    }
+    Ok((out, source))
+}
+
+/// The library blocks `source` calls and doesn't declare, with what they build on.
+pub fn library(source: &str) -> String {
+    let own = declared_names(source);
+    let mut blocks: Vec<(&str, Vec<&str>, &str)> = Vec::new();
+    for part in LIB.split("//! ").skip(1) {
+        let (head, body) = part.split_once('\n').unwrap_or((part, ""));
+        let mut words = head.split_whitespace();
+        let name = words.next().unwrap_or("");
+        blocks.push((name, words.collect(), body));
+    }
+    let mut want: Vec<&str> = blocks.iter().map(|b| b.0).filter(|n| mentions(source, n) && !own.iter().any(|o| o == n)).collect();
+    // What a wanted block builds on comes along, but only its private functions: the public alias would shadow the author's.
+    let mut private: Vec<&str> = Vec::new();
+    let mut stack: Vec<&str> = want.clone();
+    while let Some(n) = stack.pop() {
+        if let Some(b) = blocks.iter().find(|b| b.0 == n) {
+            for d in &b.1 {
+                if !want.contains(d) && !private.contains(d) {
+                    private.push(d);
+                }
+                stack.push(d);
+            }
+        }
+    }
+    want.sort();
+    let mut out = String::new();
+    for (name, _, body) in &blocks {
+        if want.contains(name) {
+            out.push_str(body);
+        } else if private.contains(name) {
+            for f in body.split("\nfn ").map(|f| if f.starts_with("fn ") { f.to_string() } else { format!("fn {f}") }) {
+                if f.starts_with("fn ms_lib_") {
+                    out.push_str(&f);
+                    out.push('\n');
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The declarations of `inputs` in `group`, bindings from `first`, with the functions that read them.
+pub fn declare(inputs: &[Input], group: u32, first: u32, source: &str) -> Result<(String, Vec<Binding>), String> {
+    let mut out = String::new();
+    let mut bindings = Vec::new();
+    let mut next = first;
+    let mut bind = |kind: BindingKind, input: usize, next: &mut u32| {
+        let b = *next;
+        *next += 1;
+        bindings.push(Binding { binding: b, kind, input: input as u32 });
+        b
+    };
+    for (i, input) in inputs.iter().enumerate() {
+        let n = input.name();
+        match input {
+            Input::Texture { three_d, filterable, .. } => {
+                let dim = if *three_d { "3d" } else { "2d" };
+                let uv = if *three_d { "vec3f" } else { "vec2f" };
+                let id = if *three_d { "vec3u" } else { "vec2u" };
+                if !["sample_", "load_", "size_"].iter().any(|f| mentions(source, &format!("{f}{n}"))) && !mentions(source, &format!("sample_{n}_level")) {
+                    continue;
+                }
+                let b = bind(BindingKind::Texture { three_d: *three_d, filterable: *filterable }, i, &mut next);
+                let sb = bind(BindingKind::Sampler { filtering: *filterable }, i, &mut next);
+                out.push_str(&format!(
+                    "@group({group}) @binding({b}) var ms_t_{n}: texture_{dim}<f32>;\n@group({group}) @binding({sb}) var ms_s_{n}: sampler;\n\
+                     fn sample_{n}(uv: {uv}) -> vec4f {{ return textureSampleLevel(ms_t_{n}, ms_s_{n}, uv, 0.0); }}\n\
+                     fn sample_{n}_level(uv: {uv}, level: f32) -> vec4f {{ return textureSampleLevel(ms_t_{n}, ms_s_{n}, uv, level); }}\n\
+                     fn load_{n}(at: {id}) -> vec4f {{ return textureLoad(ms_t_{n}, at, 0); }}\n\
+                     fn size_{n}() -> {id} {{ return textureDimensions(ms_t_{n}); }}\n"
+                ));
+            }
+            Input::Buffer { ty, .. } => {
+                if !mentions(source, n) {
+                    continue;
+                }
+                let b = bind(BindingKind::Buffer, i, &mut next);
+                out.push_str(&format!("@group({group}) @binding({b}) var<storage, read> {n}: array<{ty}>;\n"));
+            }
+            Input::Grid { three_d, format, .. } => {
+                let index = format_index(format).ok_or_else(|| format!("{n}: a grid's format is one of {}", FORMATS.join(", ")))? as u32;
+                let dim = if *three_d { "3d" } else { "2d" };
+                let uv = if *three_d { "vec3f" } else { "vec2f" };
+                let id = if *three_d { "vec3u" } else { "vec2u" };
+                let reads = ["sample", "load", "size"].iter().any(|f| mentions(source, &format!("{f}_{n}")));
+                let writes = mentions(source, &format!("store_{n}"));
+                // 32-bit formats aren't filterable everywhere: sampled with nearest.
+                let filterable = !format.ends_with("32float");
+                if reads {
+                    let b = bind(BindingKind::Texture { three_d: *three_d, filterable }, i, &mut next);
+                    let sb = bind(BindingKind::Sampler { filtering: filterable }, i, &mut next);
+                    out.push_str(&format!(
+                        "@group({group}) @binding({b}) var ms_t_{n}: texture_{dim}<f32>;\n@group({group}) @binding({sb}) var ms_s_{n}: sampler;\n\
+                         fn sample_{n}(uv: {uv}) -> vec4f {{ return textureSampleLevel(ms_t_{n}, ms_s_{n}, uv, 0.0); }}\n\
+                         fn load_{n}(at: {id}) -> vec4f {{ return textureLoad(ms_t_{n}, at, 0); }}\n\
+                         fn size_{n}() -> {id} {{ return textureDimensions(ms_t_{n}); }}\n"
+                    ));
+                }
+                if writes {
+                    let b = bind(BindingKind::Store { three_d: *three_d, format: index }, i, &mut next);
+                    out.push_str(&format!(
+                        "@group({group}) @binding({b}) var ms_w_{n}: texture_storage_{dim}<{format}, write>;\n\
+                         fn store_{n}(at: {id}, value: vec4f) {{ textureStore(ms_w_{n}, at, value); }}\n"
+                    ));
+                }
+            }
+            Input::State { ty, .. } => {
+                if mentions(source, n) {
+                    let b = bind(BindingKind::State, i, &mut next);
+                    out.push_str(&format!("@group({group}) @binding({b}) var<storage, read_write> {n}: array<{ty}>;\n"));
+                }
+                let prev = format!("prev_{n}");
+                if mentions(source, &prev) {
+                    let b = bind(BindingKind::Previous, i, &mut next);
+                    out.push_str(&format!("@group({group}) @binding({b}) var<storage, read> {prev}: array<{ty}>;\n"));
+                }
+            }
+        }
+    }
+    Ok((out, bindings))
+}
+
+/// The API header of a shader that draws in a scene.
+pub fn surface_api() -> &'static str {
+    API
+}
+
+/// A GPU program's clock.
+const CLOCK: &str = "struct ms_Clock { time: f32, dt: f32, index: u32, seed: f32, over: vec3u }\n@group(0) @binding(1) var<uniform> clock: ms_Clock;\n";
+
+const SURFACE_BRIDGE: &str = "fn ms_user_instance_of(ii: u32) -> u32 {
+    let i = ii - ms_engine.first_instance;
+    if (ms_engine.size.w > 0.5) {
+        return ms_order[i].y;
+    }
+    return i;
+}
+fn ms_user_vertex(raw: ms_VsIn, ii: u32, vi: u32) -> ms_VsIn {
+    var v = raw;
+    ms_normal_matrix = mat3x3f(raw.n0.xyz, raw.n1.xyz, raw.n2.xyz);
+    let o = MS_VERTEX(VertexIn(raw.position, raw.normal, raw.uv, raw.color, ms_engine.time, ms_user_instance_of(ii), vi));
+    v.position = o.position;
+    v.normal = o.normal;
+    v.uv = o.uv;
+    v.color = o.color;
+    return v;
+}
+fn ms_surface_in(in: ms_VsOut, n: vec3f, front: bool) -> SurfaceIn {
+    ms_normal_matrix = mat3x3f(in.user_n0, in.user_n1, in.user_n2);
+    let view = select(normalize(ms_frame.camera.xyz - in.world_pos), ms_frame.camera_dir.xyz, ms_frame.camera.w > 0.5);
+    return SurfaceIn(in.world_pos, in.user_local, n, view, in.uv, in.color, in.clip.xy * ms_frame.viewport.zw, in.clip.xy, in.fog_depth, ms_engine.time, in.user_instance, front);
+}
+fn ms_soft(in: SurfaceIn) -> f32 {
+    if (ms_engine.soft <= 0.0) {
+        return 1.0;
+    }
+    return saturate((scene_depth(in.screen) - in.depth) / ms_engine.soft);
+}
+";
+
+/// A volume's own types, the march through its box, and what stops it.
+const MEDIUM_TYPES: &str = "struct VolumeIn {
+    world: vec3f,
+    local: vec3f,
+    uvw: vec3f,
+    time: f32,
+}
+struct Medium {
+    density: f32,
+    albedo: vec3f,
+    emission: vec3f,
+    // -1 scatters back, 0 evenly, 1 forward
+    anisotropy: f32,
+}
+fn new_medium(in: VolumeIn) -> Medium {
+    return Medium(0.0, vec3f(1.0), vec3f(0.0), 0.0);
+}
+fn ms_phase(cos_theta: f32, g: f32) -> f32 {
+    let k = clamp(g, -0.95, 0.95);
+    let d = 1.0 + k * k - 2.0 * k * cos_theta;
+    return (1.0 - k * k) / (d * sqrt(d));
+}
+fn ms_scatter(world: vec3f, toward: vec3f, g: f32) -> vec3f {
+    var sum = ms_frame.ambient.rgb * 0.31830988;
+    for (var i = 0u; i < ms_light_count(); i++) {
+        let light = ms_frame.lights[i];
+        if (u32(light.info.x) == 1u) {
+            sum += mix(light.ground.rgb, light.color.rgb, 0.5) * 0.31830988;
+            continue;
+        }
+        let l = ms_light(i, world, vec3f(0.0), vec2f(0.0));
+        sum += l.color * l.shadow * 0.31830988 * ms_phase(dot(-l.direction, toward), g);
+    }
+    return sum;
+}
+";
+
+const VOLUME_BRIDGE: &str = "fn ms_user_shade(in: ms_VsOut, n: vec3f, diffuse: vec4f, front: bool) -> vec4f {
+    let s = ms_surface_in(in, n, front);
+    var ro = (ms_engine.inv_model * vec4f(ms_frame.camera.xyz, 1.0)).xyz;
+    if (ms_frame.camera.w > 0.5) {
+        ro = (ms_engine.inv_model * vec4f(in.world_pos + ms_frame.camera_dir.xyz * s.depth, 1.0)).xyz;
+    }
+    let to = in.user_local - ro;
+    let reach = max(length(to), 1e-5);
+    let rd = to / reach;
+    let half_size = ms_engine.size.xyz * 0.5;
+    let inv = 1.0 / select(rd, vec3f(1e-6), abs(rd) < vec3f(1e-6));
+    let a = (-half_size - ro) * inv;
+    let b = (half_size - ro) * inv;
+    let near = max(max(max(min(a.x, b.x), min(a.y, b.y)), min(a.z, b.z)), 0.0);
+    var far = min(min(max(a.x, b.x), max(a.y, b.y)), max(a.z, b.z));
+    // View depth runs evenly along the ray, so the scene's depth says where it ends.
+    let per_depth = reach / max(s.depth, 1e-5);
+    far = min(far, scene_depth(s.screen) * per_depth);
+    if (far <= near) {
+        discard;
+    }
+    let steps = clamp(ms_engine.steps, 1u, 512u);
+    let dt = (far - near) / f32(steps);
+    let world_step = length((ms_engine.model * vec4f(rd, 0.0)).xyz) * dt;
+    let toward = normalize((ms_engine.model * vec4f(rd, 0.0)).xyz);
+    let jitter = ms_interleaved_gradient_noise(in.clip.xy);
+    var seen = vec3f(0.0);
+    var through = 1.0;
+    for (var i = 0u; i < steps; i++) {
+        let local = ro + rd * (near + (f32(i) + jitter) * dt);
+        let world = (ms_engine.model * vec4f(local, 1.0)).xyz;
+        let m = medium(VolumeIn(world, local, local / ms_engine.size.xyz + 0.5, ms_engine.time));
+        let taken = 1.0 - exp(-max(m.density, 0.0) * world_step);
+        if (taken > 0.0) {
+            seen += through * taken * (m.albedo * ms_scatter(world, toward, m.anisotropy) + m.emission);
+            through *= 1.0 - taken;
+            if (through < 0.005) {
+                break;
+            }
+        }
+    }
+    let alpha = 1.0 - through;
+    return vec4f(seen / max(alpha, 1e-4), alpha);
+}
+";
+
+const FULLSCREEN: &str = "struct ms_FullOut { @builtin(position) pos: vec4f, @location(0) uv: vec2f }
+@vertex
+fn ms_vs_full(@builtin(vertex_index) i: u32) -> ms_FullOut {
+    let uv = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
+    return ms_FullOut(vec4f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0), uv);
+}
+";
+
+const SKY_BRIDGE: &str = "@fragment
+fn ms_fs_sky(in: ms_FullOut) -> @location(0) vec4f {
+    let phi = (in.uv.x - 0.5) * 6.2831853;
+    let theta = in.uv.y * 3.14159265;
+    let d = vec3f(sin(theta) * cos(phi), cos(theta), sin(theta) * sin(phi));
+    return vec4f(clamp(sky(d), vec3f(0.0), vec3f(60000.0)), 1.0);
+}
+";
+
+const POST_BRIDGE: &str = "struct PostIn {
+    uv: vec2f,
+    pixel: vec2f,
+    size: vec2f,
+    time: f32,
+    // the pass before, linear and premultiplied
+    color: vec4f,
+}
+@fragment
+fn ms_fs_post(in: ms_FullOut) -> @location(0) vec4f {
+    let size = ms_frame.viewport.xy;
+    return clamp(post(PostIn(in.uv, in.pos.xy, size, ms_engine.time, textureSampleLevel(ms_trans_tex, ms_trans_sampler, in.uv, 0.0))), vec4f(0.0), vec4f(60000.0));
+}
+";
+
+const AIR_BRIDGE: &str = "@fragment
+fn ms_fs_post(in: ms_FullOut) -> @location(0) vec4f {
+    let behind = textureSampleLevel(ms_trans_tex, ms_trans_sampler, in.uv, 0.0);
+    let dir_view = vec3f((in.uv.x * 2.0 - 1.0) / ms_frame.proj[0][0], (1.0 - in.uv.y * 2.0) / ms_frame.proj[1][1], -1.0);
+    let toward = normalize((transpose(ms_frame.view) * vec4f(dir_view, 0.0)).xyz);
+    let far = min(scene_depth(in.uv) * length(dir_view), ms_engine.size.x);
+    let steps = clamp(ms_engine.steps, 1u, 512u);
+    let jitter = ms_interleaved_gradient_noise(in.pos.xy);
+    var seen = vec3f(0.0);
+    var through = 1.0;
+    var from_t = 0.0;
+    for (var i = 0u; i < steps; i++) {
+        // Steps grow with distance: detail is near the camera.
+        let k = (f32(i) + 1.0) / f32(steps);
+        let to_t = far * k * k;
+        let t = mix(from_t, to_t, jitter);
+        let world = ms_frame.camera.xyz + toward * t;
+        let m = medium(VolumeIn(world, world, vec3f(in.uv, k), ms_engine.time));
+        let taken = 1.0 - exp(-max(m.density, 0.0) * (to_t - from_t));
+        if (taken > 0.0) {
+            seen += through * taken * (m.albedo * ms_scatter(world, toward, m.anisotropy) + m.emission);
+            through *= 1.0 - taken;
+        }
+        from_t = to_t;
+    }
+    return vec4f(behind.rgb * through + seen, 1.0 - (1.0 - behind.a) * through);
+}
+";
+
+/// What `assemble` made: everything before the author's code, and what its module binds.
+pub struct Assembly {
+    pub prefix: String,
+    pub bindings: Vec<Binding>,
+    pub inputs: Vec<Input>,
+    pub uses: u32,
+}
+
+/// The header of `kind` for `source`, with its inputs declared.
+pub fn assemble(kind: u32, packed: &Packed, source: &str) -> Result<Assembly, String> {
+    let has = |name: &str| declares(source, "fn", name);
+    let need = |entry: &str, signature: &str, what: &str| if has(entry) { Ok(()) } else { Err(format!("no `fn {entry}{signature}`: {what} defines it")) };
+    let mut uses = 0;
+    let mut flag = |on: bool, bit: u32| {
+        if on {
+            uses |= bit
+        }
+    };
+    flag(mentions(source, "scene_color") || mentions(source, "scene_color_level"), USES_COLOR);
+    flag(mentions(source, "scene_depth") || matches!(kind, KIND_VOLUME | KIND_AIR), USES_DEPTH);
+    flag(mentions(source, "reflection"), USES_MIRROR);
+    flag(mentions(source, "time") || mentions(source, "clock"), USES_TIME);
+
+    let mut out = String::new();
+    let types = &packed.types;
+    let mut bindings = Vec::new();
+    let mut inputs = |group: u32, first: u32, out: &mut String| -> Result<(), String> {
+        let (text, b) = declare(&packed.inputs, group, first, source)?;
+        out.push_str(&text);
+        bindings = b;
+        Ok(())
+    };
+    match kind {
+        KIND_SURFACE | KIND_VOLUME => {
+            let fragment = if kind == KIND_VOLUME {
+                need("medium", "(in: VolumeIn) -> Medium", "a volume")?;
+                Fragment::Shade
+            } else {
+                match (has("surface"), has("shade")) {
+                    (true, false) => Fragment::Surface,
+                    (false, true) => Fragment::Shade,
+                    (true, true) => return Err("both `fn surface` and `fn shade`: a material has one of them".into()),
+                    // `fn vertex` alone: the standard material, moved.
+                    (false, false) if has("vertex") => Fragment::Surface,
+                    (false, false) => return Err("no `fn surface(in: SurfaceIn) -> Surface` or `fn shade(in: SurfaceIn) -> vec4f`: a material defines one".into()),
+                }
+            };
+            flag(has("vertex"), HAS_VERTEX);
+            let plain = kind == KIND_SURFACE && !has("surface") && !has("shade");
+            flag(fragment == Fragment::Surface, IS_LIT);
+            out.push_str(API);
+            out.push_str("@group(3) @binding(0) var<uniform> u: Params;\n");
+            inputs(3, 2, &mut out)?;
+            out.push_str(&prefixed(&hooks::hooked(fragment), &hooks::HOOK_NAMES));
+            out.push_str(&SURFACE_BRIDGE.replace("MS_VERTEX", if has("vertex") { "vertex" } else { "new_vertex" }));
+            match (kind, fragment) {
+                (KIND_VOLUME, _) => {
+                    out.push_str(MEDIUM_TYPES);
+                    out.push_str(VOLUME_BRIDGE);
+                }
+                (_, Fragment::Surface) => out.push_str(
+                    &"fn ms_user_surface(in: ms_VsOut, n: vec3f, diffuse: vec4f, front: bool) -> Surface {\n    let s = ms_surface_in(in, n, front);\n    var o = surface(s);\n    \
+                     o.alpha *= ms_soft(s);\n    o.normal = normalize(o.normal);\n    return o;\n}\n"
+                        .replace("surface(s)", if plain { "new_surface(s)" } else { "surface(s)" }),
+                ),
+                (_, Fragment::Shade) => out.push_str(
+                    "fn ms_user_shade(in: ms_VsOut, n: vec3f, diffuse: vec4f, front: bool) -> vec4f {\n    let s = ms_surface_in(in, n, front);\n    let c = shade(s);\n    \
+                     return vec4f(c.rgb, c.a * ms_soft(s));\n}\n",
+                ),
+            }
+        }
+        KIND_POST | KIND_AIR => {
+            if kind == KIND_POST {
+                need("post", "(in: PostIn) -> vec4f", "a post pass")?;
+            } else {
+                need("medium", "(in: VolumeIn) -> Medium", "volumetric fog")?;
+            }
+            out.push_str(API);
+            out.push_str("@group(3) @binding(0) var<uniform> u: Params;\n");
+            inputs(3, 2, &mut out)?;
+            out.push_str(&prefixed(&hooks::without_maps(), &[]));
+            out.push_str(FULLSCREEN);
+            if kind == KIND_POST {
+                out.push_str(POST_BRIDGE);
+            } else {
+                out.push_str(MEDIUM_TYPES);
+                out.push_str(AIR_BRIDGE);
+            }
+        }
+        KIND_SKY => {
+            need("sky", "(dir: vec3f) -> vec3f", "a sky")?;
+            out.push_str("struct ms_SkyEngine { time: f32, pad: vec3f }\n@group(0) @binding(0) var<uniform> u: Params;\n@group(0) @binding(1) var<uniform> ms_sky_engine: ms_SkyEngine;\nfn time() -> f32 { return ms_sky_engine.time; }\n");
+            inputs(0, 2, &mut out)?;
+            out.push_str(FULLSCREEN);
+            out.push_str(SKY_BRIDGE);
+        }
+        KIND_TEXEL => {
+            need("texel", "(in: TexelIn) -> vec4f", "a generated texture")?;
+            out.push_str("@group(0) @binding(0) var<uniform> u: Params;\n");
+            out.push_str(CLOCK);
+            out.push_str("@group(0) @binding(2) var ms_out: texture_storage_2d<rgba16float, write>;\n");
+            inputs(0, 3, &mut out)?;
+            out.push_str(
+                "struct TexelIn { uv: vec2f, pixel: vec2u, size: vec2f, time: f32 }\n@compute @workgroup_size(8, 8)\nfn ms_main(@builtin(global_invocation_id) id: vec3u) {\n    \
+                 let size = vec2f(textureDimensions(ms_out));\n    if (f32(id.x) < size.x && f32(id.y) < size.y) {\n        \
+                 textureStore(ms_out, id.xy, texel(TexelIn((vec2f(id.xy) + 0.5) / size, id.xy, size, clock.time)));\n    }\n}\n",
+            );
+        }
+        KIND_ELEMENT => {
+            need("element", "(i: u32, time: f32) -> Element", "a computed buffer")?;
+            if !declares(source, "struct", "Element") && !declares(types, "struct", "Element") {
+                return Err("no `struct Element`: what one entry of the buffer holds".into());
+            }
+            out.push_str("@group(0) @binding(0) var<uniform> u: Params;\n");
+            out.push_str(CLOCK);
+            out.push_str("@group(0) @binding(2) var<storage, read_write> ms_out: array<Element>;\n");
+            inputs(0, 3, &mut out)?;
+            out.push_str(
+                "@compute @workgroup_size(64)\nfn ms_main(@builtin(global_invocation_id) id: vec3u) {\n    if (id.x < arrayLength(&ms_out)) {\n        ms_out[id.x] = element(id.x, clock.time);\n    }\n}\n",
+            );
+            flag(true, USES_TIME);
+        }
+        KIND_KERNEL => {
+            out.push_str("@group(0) @binding(0) var<uniform> u: Params;\n");
+            out.push_str(CLOCK);
+            inputs(0, 2, &mut out)?;
+        }
+        KIND_DRAW => {
+            out.push_str("@group(0) @binding(0) var<uniform> u: Params;\n");
+            out.push_str(CLOCK);
+            inputs(0, 2, &mut out)?;
+        }
+        _ => return Err(format!("unknown shader kind {kind}")),
+    }
+    out.push_str(types);
+    out.push('\n');
+    Ok(Assembly { prefix: out, bindings, inputs: packed.inputs.clone(), uses })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::user_shader::compile;
+
+    fn ok(kind: u32, src: &str) -> crate::user_shader::Compiled {
+        compile(kind, src).unwrap_or_else(|e| panic!("{e:#?}\n{src}"))
+    }
+
+    #[test]
+    fn a_lit_surface_compiles() {
+        let c = ok(
+            KIND_SURFACE,
+            "struct Params { amount: f32 }
+fn surface(in: SurfaceIn) -> Surface {
+    var s = new_surface(in);
+    let m = smoothstep(0.4, 0.6, fbm(in.world.xz * 2.0) * u.amount);
+    s.color = mix(vec3f(0.5), vec3f(0.35, 0.12, 0.04), m);
+    s.roughness = mix(0.2, 0.9, m);
+    s.metalness = 1.0 - m;
+    return s;
+}",
+        );
+        assert_eq!(c.uses, IS_LIT);
+        assert_eq!(c.fields.len(), 1);
+    }
+
+    /// The plan's ocean, as an author writes it.
+    pub const OCEAN: &str = include_str!("../tests/ocean.wgsl");
+
+    #[test]
+    fn the_ocean_compiles_and_says_what_it_uses() {
+        let c = ok(KIND_SURFACE, OCEAN);
+        assert_eq!(c.uses, USES_COLOR | USES_DEPTH | USES_MIRROR | USES_TIME | HAS_VERTEX);
+    }
+
+    #[test]
+    fn every_other_kind_compiles() {
+        ok(KIND_SKY, "fn sky(dir: vec3f) -> vec3f { return vec3f(dir.y, noise(dir.xz), time()); }");
+        ok(KIND_POST, "fn post(in: PostIn) -> vec4f { return vec4f(scene_color(in.uv) * scene_depth(in.uv), in.color.a); }");
+        ok(KIND_VOLUME, "fn medium(in: VolumeIn) -> Medium { var m = new_medium(in); m.density = fbm3(in.world); return m; }");
+        ok(KIND_AIR, "fn medium(in: VolumeIn) -> Medium { var m = new_medium(in); m.density = exp(-in.world.y); m.albedo = light_at(in.world); return m; }");
+        ok(KIND_TEXEL, "fn texel(in: TexelIn) -> vec4f { return vec4f(in.uv, voronoi(in.uv * 8.0).x, 1.0); }");
+        let c = ok(KIND_ELEMENT, "struct Element { position: vec3f, life: f32 }\nfn element(i: u32, time: f32) -> Element { return Element(curl(vec3f(f32(i))), time); }");
+        assert_eq!((c.arrays[0].stride, c.arrays[0].members[1].clone()), (16, ("life".to_string(), 12, 1)));
+    }
+
+    #[test]
+    fn a_vertex_function_alone_moves_the_standard_material() {
+        let c = ok(KIND_SURFACE, "fn vertex(in: VertexIn) -> Vertex { var v = new_vertex(in); v.position.y += 1.0; return v; }");
+        assert_eq!(c.uses, HAS_VERTEX | IS_LIT);
+    }
+
+    #[test]
+    fn inputs_become_names() {
+        let packed = "\u{1}tex\u{1f}foam\u{1f}2d\u{1f}1\u{1e}buf\u{1f}agents\u{1f}Agent\u{1e}types\u{1f}struct Agent { position: vec3f, size: f32 }\u{2}";
+        let c = ok(
+            KIND_SURFACE,
+            &format!("{packed}fn vertex(in: VertexIn) -> Vertex {{ var v = new_vertex(in); v.position = billboard(in.position, agents[in.instance].position, agents[in.instance].size); return v; }}
+fn shade(in: SurfaceIn) -> vec4f {{ return sample_foam(in.uv); }}"),
+        );
+        assert_eq!(c.bindings.iter().map(|b| b.binding).collect::<Vec<_>>(), vec![2, 3, 4]);
+        let agents = c.arrays.iter().find(|a| a.name == "agents").unwrap();
+        assert_eq!(agents.members.iter().map(|m| m.1).collect::<Vec<_>>(), vec![0, 12]);
+    }
+
+    #[test]
+    fn a_kernel_reads_and_writes_its_resources_by_name() {
+        let packed = "\u{1}grid\u{1f}vel\u{1f}3d\u{1f}rgba16float\u{1e}state\u{1f}heads\u{1f}atomic<u32>\u{1e}state\u{1f}cells\u{1f}f32\u{2}";
+        let c = ok(
+            KIND_KERNEL,
+            &format!("{packed}@compute @workgroup_size(4, 4, 4)
+fn advect(@builtin(global_invocation_id) id: vec3u) {{
+    let here = vec3f(id) + 0.5;
+    let back = here - load_vel(id).xyz * clock.dt;
+    atomicAdd(&heads[id.x], 1u);
+    cells[id.x] = prev_cells[id.x] + 1.0;
+    store_vel(id, sample_vel(back / vec3f(size_vel())));
+}}"),
+        );
+        let e = c.entry.unwrap();
+        assert_eq!((e.compute.as_deref(), e.workgroup), (Some("advect"), [4, 4, 4]));
+        assert_eq!(c.bindings.len(), 6);
+    }
+
+    #[test]
+    fn a_kernel_stops_where_its_resource_ends() {
+        // A dispatch is whole workgroups, and an index past the end lands on the last element: without the stop, the
+        // extra invocations race for it.
+        let packed = "\u{1}state\u{1f}cells\u{1f}f32\u{2}";
+        let c = ok(KIND_KERNEL, &format!("{packed}@compute @workgroup_size(64)\nfn seed(@builtin(global_invocation_id) at: vec3u) {{\n    cells[at.x] = 1.0;\n}}"));
+        assert!(c.wgsl.contains("at: vec3u) { if any(at >= clock.over) { return; }\n    cells"), "{}", c.wgsl);
+        // A barrier must be reached by all of a workgroup or none, so such a kernel checks for itself.
+        let c = ok(KIND_KERNEL, &format!("{packed}@compute @workgroup_size(64) fn sum(@builtin(global_invocation_id) at: vec3u) {{ workgroupBarrier(); cells[min(at.x, 3u)] = 1.0; }}"));
+        assert!(!c.wgsl.contains("clock.over) {"));
+    }
+
+    #[test]
+    fn the_library_leaves_the_authors_names_alone() {
+        let own = "fn noise(p: vec2f) -> f32 { return 0.25; }
+fn shade(in: SurfaceIn) -> vec4f { return vec4f(noise(in.uv), fbm(in.uv), 0.0, 1.0); }";
+        ok(KIND_SURFACE, own);
+        ok(crate::user_shader::KIND_FILL, "fn hash(p: vec2f) -> f32 { return p.x; }\nfn fill(in: FillIn) -> vec4f { return vec4f(hash(in.uv), noise(in.uv), curl(vec3f(in.uv, 1.0)).x, 1.0); }");
+        assert_eq!(library("fn fill(in: FillIn) -> vec4f { return vec4f(0.0); }"), "");
+    }
+
+    #[test]
+    fn a_missing_entry_says_which() {
+        for (kind, word) in [(KIND_SURFACE, "fn surface"), (KIND_SKY, "fn sky"), (KIND_POST, "fn post"), (KIND_VOLUME, "fn medium"), (KIND_TEXEL, "fn texel"), (KIND_ELEMENT, "fn element"), (KIND_KERNEL, "@compute"), (KIND_DRAW, "@vertex")] {
+            let d = compile(kind, "fn other() {}").unwrap_err();
+            assert!(d[0].message.contains(word), "{d:?}");
+        }
+    }
+}

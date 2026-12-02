@@ -3,6 +3,7 @@
 
 import type { FillResolved, ShadowResolved } from "@motionscript/core";
 import { isWgslShader } from "@motionscript/core";
+import { packFill } from "../user-shaders";
 import { computeImageMatrix } from "./geometry/image-matrix";
 import type { ImageAsset, Mat, Paint, Shadow, Stop } from "../doc";
 
@@ -101,9 +102,19 @@ export function fillPaint(f: FillResolved, bounds: Bounds, missing: Set<string>,
                 missing.add("fill:image-not-loaded");
                 return null;
             }
+            // The others, as far as the source reads them.
+            const more: ImageAsset[] = [];
+            for (const t of (any.textures ?? []).slice(1, 4)) {
+                const asset = image?.(t.src);
+                if (!asset && new RegExp(`\\bsample_${t.name}\\b`).test(any.source)) {
+                    missing.add("fill:image-not-loaded");
+                    return null;
+                }
+                if (asset) more.push(asset);
+            }
             return {
-                kind: "shader", source: any.source, uniforms: any.uniforms ?? {}, time: assets?.time?.() ?? 0,
-                box: [bounds[0], bounds[1], bounds[2] - bounds[0], bounds[3] - bounds[1]], ...(texture ? { texture } : {}),
+                kind: "shader", source: packFill(any.source, any.textures), uniforms: any.uniforms ?? {}, time: assets?.time?.() ?? 0,
+                box: [bounds[0], bounds[1], bounds[2] - bounds[0], bounds[3] - bounds[1]], ...(texture ? { texture } : {}), ...(more.length ? { more } : {}),
             };
         }
         case "dotGrid": case "grid": case "stripe": case "noise": case "fractalNoise":

@@ -1,0 +1,208 @@
+// What a 3D shader (a surface, a volume, the air) can use. Names without `ms_` are the author's API.
+
+struct VertexIn {
+    position: vec3f,
+    normal: vec3f,
+    uv: vec2f,
+    color: vec3f,
+    time: f32,
+    instance: u32,
+    vertex: u32,
+}
+
+struct Vertex {
+    position: vec3f,
+    normal: vec3f,
+    uv: vec2f,
+    color: vec3f,
+}
+
+struct SurfaceIn {
+    world: vec3f,
+    local: vec3f,
+    normal: vec3f,
+    view: vec3f,
+    uv: vec2f,
+    color: vec3f,
+    screen: vec2f,
+    pixel: vec2f,
+    depth: f32,
+    time: f32,
+    instance: u32,
+    front: bool,
+}
+
+struct Surface {
+    color: vec3f,
+    alpha: f32,
+    normal: vec3f,
+    roughness: f32,
+    metalness: f32,
+    emission: vec3f,
+}
+
+struct Light {
+    direction: vec3f,
+    color: vec3f,
+    shadow: f32,
+}
+
+struct ms_Engine {
+    shadow_vp: mat4x4f,
+    model: mat4x4f,
+    inv_model: mat4x4f,
+    time: f32,
+    soft: f32,
+    first_instance: u32,
+    // a volume's steps
+    steps: u32,
+    // a volume's size; w = 1 when instances are drawn in sorted order
+    size: vec4f,
+}
+@group(3) @binding(1) var<uniform> ms_engine: ms_Engine;
+@group(3) @binding(30) var<storage, read> ms_order: array<vec2u>;
+
+var<private> ms_normal_matrix: mat3x3f = mat3x3f(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0);
+
+fn new_vertex(in: VertexIn) -> Vertex {
+    return Vertex(in.position, in.normal, in.uv, in.color);
+}
+
+fn new_surface(in: SurfaceIn) -> Surface {
+    return Surface(ms_draw.color.rgb * in.color, ms_draw.color.a, in.normal, ms_draw.pbr.x, ms_draw.pbr.y, ms_draw.emissive.rgb);
+}
+
+// A direction from the mesh's space to the world's.
+fn world_normal(n: vec3f) -> vec3f {
+    return normalize(ms_normal_matrix * n);
+}
+
+// A world direction in the camera's space: x right, y up, z towards the viewer.
+fn view_normal(n: vec3f) -> vec3f {
+    return normalize((ms_frame.view * vec4f(n, 0.0)).xyz);
+}
+
+fn camera_position() -> vec3f {
+    return ms_frame.camera.xyz;
+}
+
+fn viewport() -> vec2f {
+    return ms_frame.viewport.xy;
+}
+
+// Where a world point lands on screen, 0 to 1 with y down.
+fn to_screen(world: vec3f) -> vec2f {
+    let c = ms_frame.proj * ms_frame.view * vec4f(world, 1.0);
+    return vec2f(c.x / c.w * 0.5 + 0.5, 0.5 - c.y / c.w * 0.5);
+}
+
+// A point `size` wide facing the camera, for a particle's quad corner.
+fn billboard(corner: vec3f, center: vec3f, size: f32) -> vec3f {
+    let right = vec3f(ms_frame.view[0].x, ms_frame.view[1].x, ms_frame.view[2].x);
+    let up = vec3f(ms_frame.view[0].y, ms_frame.view[1].y, ms_frame.view[2].y);
+    return center + (right * corner.x + up * corner.y) * size;
+}
+
+// One light at a point: the direction to it, its colour there and what reaches it.
+fn ms_light(i: u32, world: vec3f, normal: vec3f, pixel: vec2f) -> Light {
+    let light = ms_frame.lights[i];
+    let kind = u32(light.info.x);
+    var out = Light(vec3f(0.0, 1.0, 0.0), vec3f(0.0), 1.0);
+    if (kind == 1u || kind == 5u) {
+        return out;
+    }
+    out.color = light.color.rgb;
+    if (kind == 2u) {
+        out.direction = light.position.xyz;
+    } else {
+        let to = light.position.xyz - world;
+        let d = length(to);
+        out.direction = to / max(d, 1e-5);
+        if (kind == 4u) {
+            out.color *= smoothstep(light.params.z, light.params.w, dot(out.direction, light.direction.xyz));
+        }
+        out.color *= ms_distance_attenuation(d, light.params.x, light.params.y);
+    }
+    let slot = i32(light.info.y);
+    if (ms_frame.tone.z > 0.5 && slot >= 0) {
+        out.shadow = ms_get_shadow(slot, world, normal, pixel);
+    }
+    return out;
+}
+
+fn ms_light_count() -> u32 {
+    return u32(ms_frame.tone.w);
+}
+
+// The scene's main light here: its first sun, else its first other light.
+fn main_light(in: SurfaceIn) -> Light {
+    var pick = ms_light_count();
+    for (var i = 0u; i < ms_light_count(); i++) {
+        let kind = u32(ms_frame.lights[i].info.x);
+        if (kind == 2u) {
+            pick = i;
+            break;
+        }
+        if ((kind == 3u || kind == 4u) && pick == ms_light_count()) {
+            pick = i;
+        }
+    }
+    if (pick == ms_light_count()) {
+        return Light(vec3f(0.0, 1.0, 0.0), vec3f(0.0), 1.0);
+    }
+    return ms_light(pick, in.world, in.normal, in.pixel);
+}
+
+// All the light arriving at a point in space, shadows included: what fog and smoke scatter.
+fn light_at(world: vec3f) -> vec3f {
+    var sum = ms_frame.ambient.rgb * 0.31830988;
+    for (var i = 0u; i < ms_light_count(); i++) {
+        let light = ms_frame.lights[i];
+        if (u32(light.info.x) == 1u) {
+            sum += mix(light.ground.rgb, light.color.rgb, 0.5) * 0.31830988;
+            continue;
+        }
+        let l = ms_light(i, world, vec3f(0.0), vec2f(0.0));
+        sum += l.color * l.shadow * 0.31830988;
+    }
+    return sum;
+}
+
+// How much of the main light reaches a point in space, 0 to 1.
+fn shadow_at(world: vec3f) -> f32 {
+    for (var i = 0u; i < ms_light_count(); i++) {
+        if (u32(ms_frame.lights[i].info.x) == 2u) {
+            return ms_light(i, world, vec3f(0.0), vec2f(0.0)).shadow;
+        }
+    }
+    return 1.0;
+}
+
+// The light from the scene's environment in a direction.
+fn sky_light(dir: vec3f, roughness: f32) -> vec3f {
+    return ms_env_radiance(dir, roughness);
+}
+
+// The opaque scene behind, before fog, in linear light.
+fn scene_color(uv: vec2f) -> vec3f {
+    let c = textureSampleLevel(ms_trans_tex, ms_trans_sampler, uv, 0.0);
+    return c.rgb + (1.0 - c.a) * ms_frame.backdrop.rgb;
+}
+
+// The same, blurred by roughness.
+fn scene_color_level(uv: vec2f, level: f32) -> vec3f {
+    let c = textureSampleLevel(ms_trans_tex, ms_trans_sampler, uv, level);
+    return c.rgb + (1.0 - c.a) * ms_frame.backdrop.rgb;
+}
+
+// How far the opaque scene is from the camera, in scene units along its view axis.
+fn scene_depth(uv: vec2f) -> f32 {
+    let size = vec2f(textureDimensions(ms_depth_tex));
+    let at = vec2i(clamp(uv, vec2f(0.0), vec2f(1.0)) * size);
+    return textureLoad(ms_depth_tex, min(at, vec2i(size) - 1), 0).r;
+}
+
+// What a mirror sees; alpha is how much of it is covered.
+fn reflection(uv: vec2f) -> vec4f {
+    return textureSampleLevel(ms_mirror_tex, ms_lin_sampler, uv, 0.0);
+}

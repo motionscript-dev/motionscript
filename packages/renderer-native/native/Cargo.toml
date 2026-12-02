@@ -39,8 +39,9 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_
 [build-dependencies]
 napi-build = "2"
 
-# The shipped build. Unwinding, so a Rust panic becomes a JS error instead of
-# ending the host process.
+# The shipped build. A panic still ends the host process: no `#[napi]` function
+# asks for `catch_unwind`, which would leave wgpu in an unknown state. GPU
+# errors don't panic (`Gpu`'s fault and `scoped`).
 [profile.addon]
 inherits = "release"
 panic = "unwind"

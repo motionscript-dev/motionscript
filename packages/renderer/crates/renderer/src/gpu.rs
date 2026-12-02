@@ -325,7 +325,12 @@ struct SharedDevice {
     adapter: wgpu::Adapter,
     device: wgpu::Device,
     queue: wgpu::Queue,
+    fault: Fault,
 }
+
+/// The first GPU error no scope caught, until a frame's caller takes it (native: in a browser the page's
+/// `uncapturederror` listener reports it). wgpu's own handler would end the host process.
+pub(crate) type Fault = std::sync::Arc<std::sync::Mutex<Option<String>>>;
 
 /// What surfaces of one output format share on the shared device.
 #[derive(Clone)]
@@ -336,6 +341,7 @@ struct Core {
     effect_layout: wgpu::BindGroupLayout,
     mip_layout: wgpu::BindGroupLayout,
     user_layout: wgpu::BindGroupLayout,
+    more_layout: wgpu::BindGroupLayout,
     user_fill_pl: wgpu::PipelineLayout,
     user_effect_pl: wgpu::PipelineLayout,
     sampler: wgpu::Sampler,
@@ -376,6 +382,16 @@ fn surface_format(caps: &wgpu::SurfaceCapabilities) -> wgpu::TextureFormat {
         .unwrap_or(caps.formats[0])
 }
 
+/// WebGPU's default limits, with room for large GPU programs where the adapter has it. What the renderer's own
+/// pipelines need never exceeds the defaults.
+fn raised_limits(adapter: &wgpu::Adapter) -> wgpu::Limits {
+    let has = adapter.limits();
+    let mut l = wgpu::Limits::default().using_resolution(has.clone());
+    l.max_buffer_size = has.max_buffer_size.max(l.max_buffer_size);
+    l.max_storage_buffer_binding_size = has.max_storage_buffer_binding_size.max(l.max_storage_buffer_binding_size);
+    l
+}
+
 async fn shared_device() -> Result<SharedDevice, String> {
     if let Some(d) = SHARED.with(|s| s.borrow().clone()) {
         return Ok(d);
@@ -408,8 +424,9 @@ async fn shared_device() -> Result<SharedDevice, String> {
     let (device, queue) = adapter
         .request_device(&wgpu::DeviceDescriptor {
             label: Some("ms-renderer"),
-            required_features: wgpu::Features::empty(),
-            required_limits: wgpu::Limits::default().using_resolution(adapter.limits()),
+            // What a user shader may turn on, where the adapter has it.
+            required_features: adapter.features() & (wgpu::Features::SHADER_F16 | wgpu::Features::SUBGROUP),
+            required_limits: raised_limits(&adapter),
             ..Default::default()
         })
         .await
@@ -428,8 +445,39 @@ async fn shared_device() -> Result<SharedDevice, String> {
             forget_shared_device();
         }
     });
-    let d = SharedDevice { id, instance, adapter, device, queue };
+    let fault = Fault::default();
+    #[cfg(not(target_arch = "wasm32"))]
+    device.on_uncaptured_error({
+        let fault = fault.clone();
+        std::sync::Arc::new(move |e: wgpu::Error| {
+            if let Ok(mut f) = fault.lock() {
+                f.get_or_insert_with(|| e.to_string());
+            }
+        })
+    });
+    let d = SharedDevice { id, instance, adapter, device, queue, fault };
     Ok(SHARED.with(|s| s.borrow_mut().get_or_insert(d).clone()))
+}
+
+/// Runs `make` with its GPU errors as an `Err`, where they can be waited for: natively. In a browser the page
+/// compiled the same descriptors first (`createRenderPipelineAsync`).
+pub(crate) fn scoped<T>(device: &wgpu::Device, make: impl FnOnce() -> T) -> Result<T, String> {
+    #[cfg(feature = "native")]
+    {
+        let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
+        let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let made = make();
+        let invalid = pollster::block_on(validation.pop());
+        match invalid.or(pollster::block_on(internal.pop())) {
+            Some(e) => Err(e.to_string()),
+            None => Ok(made),
+        }
+    }
+    #[cfg(not(feature = "native"))]
+    {
+        let _ = device;
+        Ok(make())
+    }
 }
 
 /// Forgets the shared device and every format's pipelines.
@@ -684,9 +732,13 @@ fn build_core(device: &wgpu::Device, format: wgpu::TextureFormat) -> Core {
         label: Some("user-params"),
         entries: &[wgpu::BindGroupLayoutEntry { binding: 0, visibility: vis, ty: dyn_uniform, count: None }],
     });
+    let more_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("user-textures"),
+        entries: &[tex_entry(0), tex_entry(1), tex_entry(2)],
+    });
     let user_fill_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("user-fill"),
-        bind_group_layouts: &[Some(&globals_layout), Some(&image_layout), Some(&user_layout)],
+        bind_group_layouts: &[Some(&globals_layout), Some(&image_layout), Some(&user_layout), Some(&more_layout)],
         immediate_size: 0,
     });
     let user_effect_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -726,6 +778,7 @@ fn build_core(device: &wgpu::Device, format: wgpu::TextureFormat) -> Core {
         effect_layout,
         mip_layout,
         user_layout,
+        more_layout,
         user_fill_pl,
         user_effect_pl,
         sampler,
@@ -798,12 +851,22 @@ pub struct Gpu {
     user: Vec<Option<UserProgram>>,
     /// group(2) of a user fill, group(1) of a user effect: its `Params`.
     user_layout: wgpu::BindGroupLayout,
+    /// group(3) of a user fill: its textures after the first.
+    more_layout: wgpu::BindGroupLayout,
+    no_texture: wgpu::TextureView,
     user_fill_pl: wgpu::PipelineLayout,
     user_effect_pl: wgpu::PipelineLayout,
     /// The uniform arena bound as `Params` (rebuilt with the arena).
     user_group: Option<wgpu::BindGroup>,
     /// Output formats of `Pipelines::direct`, in order.
     direct_formats: Vec<wgpu::TextureFormat>,
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub(crate) fault: Fault,
+    /// 3D user programs by id: added, and built.
+    pending3d: std::collections::HashMap<u32, ms_render3d::ProgramSource>,
+    programs3d: ms_render3d::Programs3D,
+    /// What scenes' user shaders could not do, until the host takes it.
+    pub issues3d: Vec<String>,
     /// Declared last so it drops last: the browser loses every device of an instance that goes.
     _instance: wgpu::Instance,
 }
@@ -863,7 +926,7 @@ impl Gpu {
     }
 
     async fn create(target: Option<wgpu::SurfaceTarget<'static>>, width: u32, height: u32) -> Result<Gpu, String> {
-        let SharedDevice { instance, adapter, device, queue, .. } = shared_device().await?;
+        let SharedDevice { instance, adapter, device, queue, fault, .. } = shared_device().await?;
         let surface = target.map(|t| instance.create_surface(t).map_err(|e| format!("surface: {e}"))).transpose()?;
         let info = adapter.get_info();
 
@@ -886,7 +949,7 @@ impl Gpu {
             s.configure(&device, &config);
         }
 
-        let Core { globals_layout, comp_layout, image_layout, effect_layout, mip_layout, user_layout, user_fill_pl, user_effect_pl, sampler, sampler_nearest, image_sampler, pipes, direct_formats } = core_for(&device, format);
+        let Core { globals_layout, comp_layout, image_layout, effect_layout, mip_layout, user_layout, more_layout, user_fill_pl, user_effect_pl, sampler, sampler_nearest, image_sampler, pipes, direct_formats } = core_for(&device, format);
         let dummy = device
             .create_texture_with_data(
                 &queue,
@@ -938,6 +1001,7 @@ impl Gpu {
             &dummy_array, &clip_buf,
         );
 
+        let no_texture = dummy.clone();
         let no_image = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("no-image"),
             layout: &image_layout,
@@ -993,12 +1057,30 @@ impl Gpu {
             last_draws: 0,
             user: Vec::new(),
             user_layout,
+            more_layout,
+            no_texture,
             user_fill_pl,
             user_effect_pl,
             user_group: None,
             direct_formats,
+            fault,
+            pending3d: Default::default(),
+            programs3d: Default::default(),
+            issues3d: Vec::new(),
             _instance: instance,
         })
+    }
+
+    /// Which of a shader's required features this device lacks.
+    pub fn missing_features(&self, requires: &[&'static str]) -> Vec<&'static str> {
+        let has = self.device.features();
+        let lacks = |f: &&'static str| !has.contains(if *f == "shader-f16" { wgpu::Features::SHADER_F16 } else { wgpu::Features::SUBGROUP });
+        requires.iter().copied().filter(lacks).collect()
+    }
+
+    /// Adds a 3D user program (user_shader3d.rs); scenes draw with it after `user_build`.
+    pub fn user_add3d(&mut self, id: u32, source: ms_render3d::ProgramSource) {
+        self.pending3d.insert(id, source);
     }
 
     /// Adds user program `id` (a validated module, see user_shader.rs). Its
@@ -1017,10 +1099,26 @@ impl Gpu {
 
     /// Creates program `id`'s pipelines (after the browser compiled them
     /// asynchronously from the same descriptors, so this hits its cache).
-    pub fn user_build(&mut self, id: u32) {
-        let Some(Some(p)) = self.user.get(id as usize) else { return };
+    /// Native: an `Err` is the reason they can't be, and the program stays unbuilt.
+    pub fn user_build(&mut self, id: u32) -> Result<(), String> {
+        if let Some(source) = self.pending3d.remove(&id) {
+            let program = scoped(&self.device, || {
+                let p = ms_render3d::Program3D::new(&self.device, source);
+                p.build(&self.device);
+                p
+            })?;
+            self.programs3d.insert(id, std::rc::Rc::new(program));
+            // Their scenes' words haven't changed, so nothing else would draw them again.
+            for scene in self.scenes3d.keys() {
+                if !self.dirty3d.contains(scene) {
+                    self.dirty3d.push(*scene);
+                }
+            }
+            return Ok(());
+        }
+        let Some(Some(p)) = self.user.get(id as usize) else { return Ok(()) };
         if !p.pipes.is_empty() {
-            return;
+            return Ok(());
         }
         let make = |layout: &wgpu::PipelineLayout, vs: &str, fs: &str, format: wgpu::TextureFormat, blend: Option<wgpu::BlendState>| {
             self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -1040,20 +1138,23 @@ impl Gpu {
                 cache: None,
             })
         };
-        let pipes = if p.kind == KIND_FILL {
-            std::iter::once(WORK_FORMAT)
+        let pipes = scoped(&self.device, || match p.kind {
+            KIND_FILL => std::iter::once(WORK_FORMAT)
                 .chain(self.direct_formats.iter().copied())
                 .map(|f| make(&self.user_fill_pl, "ms_vs_quad", "ms_fs_prim", f, Some(blend_state(0))))
-                .collect()
-        } else {
-            vec![make(&self.user_effect_pl, "ms_vs_effect", "ms_fs_effect", WORK_FORMAT, None)]
-        };
+                .collect(),
+            KIND_EFFECT => vec![make(&self.user_effect_pl, "ms_vs_effect", "ms_fs_effect", WORK_FORMAT, None)],
+            other => unreachable!("user program kind {other}"),
+        })?;
         if let Some(Some(p)) = self.user.get_mut(id as usize) {
             p.pipes = pipes;
         }
+        Ok(())
     }
 
     pub fn user_remove(&mut self, id: u32) {
+        self.pending3d.remove(&id);
+        self.programs3d.remove(&id);
         if let Some(p) = self.user.get_mut(id as usize) {
             *p = None;
         }
@@ -1083,6 +1184,18 @@ impl Gpu {
 
     fn has_prefilter(&self, index: u32) -> bool {
         index < USER_EFFECT && self.pipes.effects[index as usize].1.is_some()
+    }
+
+    /// A user fill's textures after the first.
+    fn more_textures(&self, ids: &[u32]) -> wgpu::BindGroup {
+        let views: Vec<wgpu::TextureView> = (0..3)
+            .map(|i| {
+                let image = ids.get(i).and_then(|id| self.images.get(*id as usize)).and_then(|i| i.as_ref());
+                image.map_or_else(|| self.no_texture.clone(), |i| i.tex.create_view(&Default::default()))
+            })
+            .collect();
+        let entries: Vec<_> = views.iter().enumerate().map(|(i, v)| wgpu::BindGroupEntry { binding: i as u32, resource: wgpu::BindingResource::TextureView(v) }).collect();
+        self.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("user-textures"), layout: &self.more_layout, entries: &entries })
     }
 
     fn user_group(&mut self) -> wgpu::BindGroup {
@@ -1319,6 +1432,16 @@ impl Gpu {
         }
     }
 
+    /// Panorama `id` of scene `scene`: rows of linear RGBA half floats.
+    pub fn scene3d_env(&mut self, scene: u32, id: u32, half: &[u8], w: u32, h: u32) {
+        if let Some(r) = self.scenes3d.get_mut(&scene) {
+            r.upload_environment(id, half, w, h);
+            if !self.dirty3d.contains(&scene) {
+                self.dirty3d.push(scene);
+            }
+        }
+    }
+
     /// Brings every bound map up to date with its image and rebinds the
     /// scenes whose maps changed (they redraw).
     pub fn refresh_maps3d(&mut self) {
@@ -1455,7 +1578,12 @@ impl Gpu {
                 continue;
             };
             let view = img.tex.create_view(&Default::default());
-            renderer.render(&mut enc, &view, img.w, img.h);
+            renderer.render(&mut enc, &view, img.w, img.h, &self.programs3d);
+            for issue in renderer.issues.drain(..) {
+                if !self.issues3d.contains(&issue) {
+                    self.issues3d.push(issue);
+                }
+            }
             self.touch_image(id);
         }
         self.queue.submit([enc.finish()]);
@@ -2836,11 +2964,13 @@ impl Exec<'_> {
         }
         let off = self.uniforms.push_bytes(bytemuck::cast_slice(&padded(&up.params)));
         let ug = self.gpu.user_group();
+        let more = self.gpu.more_textures(&up.more);
         let image = self.gpu.images.get(up.texture as usize).and_then(|i| i.as_ref()).map(|i| i.group.clone());
         let pass = self.pass.as_mut().unwrap();
         pass.set_pipeline(self.gpu.user_pipe(up.program, KIND_FILL, k).unwrap());
         pass.set_bind_group(1, image.as_ref().unwrap_or(&self.gpu.no_image), &[]);
         pass.set_bind_group(2, &ug, &[off]);
+        pass.set_bind_group(3, &more, &[]);
         pass.draw(0..6, start..start + count);
         self.draws += 1;
         self.cur_pipe = usize::MAX;
