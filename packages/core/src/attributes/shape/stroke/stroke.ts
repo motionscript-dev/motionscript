@@ -1,6 +1,8 @@
 import { fillOps } from '@/attributes/shape/fill/registry';
 import { FillResolved } from '../fill/union';
 import { Fill } from '../fill/chain';
+import { brushOps, type Brush, type BrushResolved } from './brush';
+import { profileOps, type WidthProfile, type WidthProfileResolved } from './profile';
 import type { AttributeOps } from '@/attributes/shared/operators';
 
 /** Where the stroke sits relative to the shape's edge, in `[-1, 1]`: -1 fully inside, 0 centred (straddling), +1 fully outside; named values map to the endpoints, intermediate numbers bias partway (like Figma's stroke alignment). */
@@ -89,6 +91,10 @@ export interface StrokeProp {
     join?: StrokeJoin;
     /** Maximum miter length to stroke width ratio before a `'miter'` join truncates to a bevel (default 4). */
     miterLimit?: number;
+    /** How thick the stroke is along its path, in multiples of `weight`. Uniform when left out; `null` goes back to it. A profiled stroke is centred on its path. */
+    profile?: WidthProfile | WidthProfileResolved | null;
+    /** How the band is drawn. Solid when left out; `null` goes back to it. A brushed stroke is centred on its path. */
+    brush?: Brush;
 }
 
 /** Fully resolved stroke: all fields normalised, defaults applied. */
@@ -106,6 +112,10 @@ export interface StrokeResolved {
     capScale: number;
     join: StrokeJoin;
     miterLimit: number;
+    /** Absent means `weight` all the way. */
+    profile?: WidthProfileResolved;
+    /** Absent means a solid band. */
+    brush?: BrushResolved;
 }
 
 /** Accepted shapes for a node's `stroke`: a loose {@link StrokeProp}, an array of them (stacked bottom-to-top), or already-resolved values, which pass through `resolveStroke` idempotently so a read-back `stroke` can be assigned straight back. */
@@ -123,6 +133,8 @@ export function resolveStroke(prop: StrokeProp, previous?: StrokeResolved): Stro
         dash = previous?.dash;
     }
     const cap = resolveStrokeCap(prop.cap, previous?.cap ?? 'butt');
+    const profile = prop.profile === undefined ? previous?.profile : prop.profile === null ? undefined : profileOps.resolve(prop.profile as WidthProfile);
+    const brush = prop.brush === undefined ? previous?.brush : brushOps.resolve(prop.brush, previous?.brush) ?? undefined;
     return {
         weight: prop.weight ?? previous?.weight ?? 1,
         fill: prop.fill != null ? fillOps.resolve(prop.fill) : (previous?.fill ?? fillOps.resolve('transparent')),
@@ -135,6 +147,9 @@ export function resolveStroke(prop: StrokeProp, previous?: StrokeResolved): Stro
         capScale: Math.max(0, prop.capScale ?? previous?.capScale ?? DEFAULT_CAP_SCALE),
         join: resolveStrokeJoin(prop.join, previous?.join ?? 'miter'),
         miterLimit: prop.miterLimit ?? previous?.miterLimit ?? 4,
+        // Left out where there is none, so a plain stroke resolves to the value it always has.
+        ...(profile && { profile }),
+        ...(brush && { brush }),
     };
 }
 
@@ -154,7 +169,11 @@ function lerpDashArray(from: number[] | undefined, to: number[] | undefined, t: 
     return result;
 }
 
+const UNIFORM = profileOps.resolve([1]);
+
 function lerpStroke(from: StrokeResolved, to: StrokeResolved, t: number): StrokeResolved {
+    const profile = from.profile || to.profile ? profileOps.lerp(from.profile ?? UNIFORM, to.profile ?? UNIFORM, t) : undefined;
+    const brush = brushOps.lerp(from.brush ?? null, to.brush ?? null, t);
     return {
         weight: from.weight + (to.weight - from.weight) * t,
         fill: fillOps.lerp(from.fill, to.fill, t),
@@ -168,6 +187,8 @@ function lerpStroke(from: StrokeResolved, to: StrokeResolved, t: number): Stroke
         capScale: from.capScale + (to.capScale - from.capScale) * t,
         join: t < 0.5 ? from.join : to.join,
         miterLimit: from.miterLimit + (to.miterLimit - from.miterLimit) * t,
+        ...(profile && { profile }),
+        ...(brush && { brush }),
     };
 }
 
