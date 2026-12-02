@@ -92,7 +92,7 @@ TypeScript owns the document; Rust owns a mirror of what it needs to draw.
 
 Op set (prototype, `protocol.rs`): `CREATE, DESTROY, CHILDREN, TRANSFORM,
 SIZE, RADII, FILL, STROKE, SHADOWS, OPACITY, BLEND, CLIP, FILTER, PATH,
-DEF_PAINT, DEF_PATH, DEF_DASH, FREE_PATH, ROOT, VIEWPORT`. Missing for the
+RIBBON, DEF_PAINT, DEF_PATH, DEF_DASH, FREE_PATH, ROOT, VIEWPORT`. Missing for the
 real thing: `TEXT_*` (Phase 2), `IMAGE`/`VIDEO` (Phase 2), `EFFECTS` (Phase 3),
 `MASK`, `CUT`/union semantics, `FREE_PAINT` with refcounts.
 
@@ -298,6 +298,44 @@ Two blending modes:
 
 Rgba16Float stores 0.1 as 0.09998, so a flat colour drawn through an
 intermediate target can land one 8-bit step off its authored value.
+
+### 4.4.1 Ribbons (2026-12-02)
+
+A textured brush is a `ribbon` node: the stroke's spines (`adapter/brush/spine.ts`),
+a paint, and a **brush program** (§6.3) with its `Params`, textures, seed, time
+and reach. Drawn by `shaders/ribbon.part.txt` over `prim.wgsl`:
+
+- **Records** (`ribbon.rs`): two vec4 per spine point, kept in the outline
+  cache's segment arena by a hash of what they were built from, so a spine
+  written again as it was uploads nothing. Neighbouring quads read the same
+  record, so they share their cross edge to the bit. A corner splits the spine
+  into legs that run on to its point (no further than the ribbon's half width)
+  and overlap; an open end runs on by its cap and the reach. Bounds include
+  the reach.
+- **Coordinates** are worked out per pixel, not interpolated: the place between
+  two points is where the cross line through the pixel sits (a quadratic, as
+  cross lines turn evenly), so `across` and `distance` have no kink along a
+  quad's diagonal, and their derivatives run on across quads.
+- **Prints** (`builtin:stamp`): each quad is the box round its stretch of spine
+  grown by the reach, and draws the prints laid on that stretch. The quads blend
+  as the prints would, so each print lands once however tightly the path turns
+  (a tip wider than the bend included). A stretch with no print on it draws no
+  pixel. Prints closer than 0.75 device px or a twentieth of the tip are laid at
+  every 2nd, 4th… place with as much more flow, so cost is bounded.
+- **Layers.** Prints build up in a half-float layer (8 bits would band). A wash
+  takes the stronger of what overlaps (`max` blending, in its layer), so a fold
+  in a tight bend does not darken. Any other ribbon is layered only to fade.
+  A translucent solid fades the whole stroke.
+- **Paint.** Solid, gradient and procedural fills are evaluated in the program's
+  own fragment. An image, a user shader, or a see-through fill under prints
+  can't be, so the ribbon is drawn white as an alpha mask over it
+  (`adapter/brush/ribbon.ts`).
+
+`brushes/*.wgsl` are the renderer's own programs (`builtin:<name>`; they may also
+read `ms_rib`), compiled once each. Every random value comes from the seed and
+the place on the whole contour. On an Apple M4 a 1,000 px stroke at 1080p adds
+0.4 ms (80 px airbrush, 54 px chalk with grain), 0.3 ms (60 px bristle, 58 px
+wash) or 0.15 ms (7 px pencil), CPU included.
 
 ### 4.5 Risks and decisions for Phase 1
 
@@ -722,9 +760,20 @@ struct EffectIn { uv: vec2f, px: vec2f, local: vec2f, size: vec2f, time: f32, sc
 fn sample_src(uv: vec2f) -> vec4f       // the input at box uv (clamped)
 fn sample_src_px(px: vec2f) -> vec4f    // the same at device px
 fn effect(in: EffectIn) -> vec4f        // the author's: premultiplied
-// both
+// brushes
+struct BrushIn { along: f32, across: f32, distance: f32, length: f32, width: f32, pressure: f32, local: vec2f, paint: vec4f, time: f32, scale: f32, seed: f32 }
+fn sample_<name>(uv: vec2f) -> vec4f    // each of its textures by name, up to four
+fn brush(in: BrushIn) -> vec4f          // the author's: premultiplied
+// all
 var<uniform> u: Params;                 // the author's own `struct Params`
 ```
+
+A brush runs along a stroke (§4.4.1): `along` is 0–1 of the whole contour,
+`across` -1 left of travel to 1 (further within its `reach`), `distance` and
+`length` px, `width` the stroke here, `pressure` the profile here over its
+thickest, `local` px in the node's space and `paint` the stroke's fill at this
+pixel. Where `reach` is 0 the edges, the ends and their cap are the renderer's,
+anti-aliased.
 
 `uv`/`local`/`size` are the fill box or the node's box (logical px), `px`
 device px, `time` the node's elapsed seconds, `scale` device px per logical
@@ -737,7 +786,8 @@ its output replaces the input unless the effect has a `blendMode`. `reach`
 **Assembly** (`user_shader.rs`). The author's code goes last, after the
 header and the renderer's own code: for a fill all of `prim.wgsl`, whose
 `user_paint` stub (paint kind 10) is replaced by a bridge that builds `FillIn`
-and calls `fill()`; for an effect the built-in effect header plus a bridge
+and calls `fill()`; for a brush `prim.wgsl` and `ribbon.part.txt`, which calls
+`brush()`; for an effect the built-in effect header plus a bridge
 from its `effect(p)` entry to the author's `effect(in)`. Every module-scope
 name in the renderer's code is renamed `ms_<name>` by a token pass, so an
 author's `cov`, `value_noise` or `src` can't collide. `struct Params { ms_unused: f32 }`
@@ -781,7 +831,9 @@ until then a fill's prims are skipped and an effect's layer passes through.
 registers it with the storage adapter's `warmPendingDecodes`, so
 `renderSettled` (export, settled seeks) draws again once compiles finish.
 
-**Drawing.** A fill is paint kind 10 (geom = box, color = time, texture,
+**Drawing.** A brush program is paint kind 11, laid out as a fill's, named by
+`OP_RIBBON`; it takes the fill's bind group layouts and one pipeline more (the
+`max` blend). A fill is paint kind 10 (geom = box, color = time, texture,
 program; its stops carry the `Params` words). `PaintTable::images` gives each
 user paint its own batch key (`USER_FILL | paint`), so a run of its prims is
 drawn on its own with the program's pipeline (work format, plus one per
@@ -1066,6 +1118,7 @@ crates/renderer/src/
   core_renderer.rs  the renderer both front ends share: scene, frame build, surfaces, encode, readback, stats
   native.rs     NativeRenderer (feature `native`): the core on a native device, render_into and a blocking read_pixels
   replay.rs     applies a recorded export stream to a NativeRenderer (feature `native`)
+  ribbon.rs     ribbon spines into point records, and their bounds (§4.4.1)
   user_shader.rs  user WGSL: assembly, name prefixing, naga validation, Params reflection (§6.3)
   protocol.rs   delta opcodes and decoder
   scene.rs      typed columns, paint table
@@ -1076,7 +1129,8 @@ crates/renderer/src/
   gpu.rs        shared device, pipelines, pool, render-graph executor (levels, atlas pages, backdrops, blur)
   layout_parity_test.rs  holds user-shaders.ts' USER_LAYOUTS equal to gpu.rs's bind group layouts
   fxhash.rs     hasher for the per-frame cache maps
-  shaders/      prim.wgsl (SDF + analytic path coverage + clip), composite.wgsl (composite, masks, 16 blend modes, blur, blit)
+  shaders/      prim.wgsl (SDF + analytic path coverage + clip), ribbon.part.txt (ribbons, appended to prim.wgsl), composite.wgsl (composite, masks, 16 blend modes, blur, blit)
+  brushes/      built-in brush programs (<type>.wgsl, _lib.wgsl)
   effects/      built-in effect passes (<type>.wgsl, _header.wgsl; gen/ accessors), docs-effects-porting.md
 crates/text/src/   (ms-text, no wgpu)
   font.rs       font registry, CSS face matching, fallback lists, wght instances, metrics
@@ -1091,7 +1145,8 @@ crates/text/tests/  parity.rs + cases.json + oracle.json (recorded reference num
 crates/render3d/   ms-render3d (docs-3d-renderer.md)
 web/src/
   engine/       the library entry: createWgpuRenderer, surface, storage, text (ms-text), faults (§8.0), shader-preview (ShaderPreview, validateShader, WGSL_PRELUDE)
-  adapter/      WgpuRenderContext (context.ts), paints, shapes, brushes (brush/), stroke ends, path measure, SVG paths, shader-params (uniforms against Params), driver
+  adapter/      WgpuRenderContext (context.ts), paints, shapes, stroke ends, path measure, SVG paths, shader-params (uniforms against Params), driver
+  adapter/brush/  profiled and brushed strokes: the sampled spine, outlines, artwork, ribbons
   adapter/geometry/  shape outlines as SVG paths (rect, ellipse, line, polygon + polygram, path), end markers, computeImageMatrix, resolveMotionBlur
   backend-wgpu.ts  the doc into deltas: interning, sync, render
   doc.ts        the retained document model the renderer draws

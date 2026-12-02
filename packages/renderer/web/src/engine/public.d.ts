@@ -58,7 +58,7 @@ export declare function createWgpuRenderer(options: WgpuRendererOptions): Promis
 
 // ── User shaders (WGSL) ─────────────────────────────────────────────────────
 
-export type ShaderScope = "fill" | "effect";
+export type ShaderScope = "fill" | "effect" | "brush";
 
 /** One problem in an author's source. `line`/`column` are 1-based; 0 = not in the source. */
 export interface ShaderDiagnostic {
@@ -97,16 +97,16 @@ export interface ShaderReport {
 }
 
 /**
- * Validates a WGSL fill or effect with naga (loading the renderer's WASM on
+ * Validates a WGSL fill, effect or brush with naga (loading the renderer's WASM on
  * first use): diagnostics located in `source`, and the reflected `Params`.
  */
-export declare function validateShader(scope: ShaderScope, source: string, wasmUrl?: string | URL): Promise<ShaderReport>;
+export declare function validateShader(scope: ShaderScope, source: string, wasmUrl?: string | URL, textures?: readonly { name: string }[]): Promise<ShaderReport>;
 
 /** What the renderer puts in front of an author's code, for an editor to show. */
 export declare const WGSL_PRELUDE: Record<ShaderScope, string>;
 
 export interface ShaderPreviewInput {
-    scope: ShaderScope;
+    scope: "fill" | "effect";
     source: string;
     /** `Params` values by member name. */
     uniforms: Record<string, number | readonly number[]>;

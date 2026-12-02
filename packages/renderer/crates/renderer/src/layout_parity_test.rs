@@ -104,6 +104,7 @@ fn web_layouts(scope: &str) -> Vec<Vec<String>> {
         .collect()
 }
 
+// A brush's pipelines take the fill's layouts.
 #[test]
 fn user_fill_layouts_match_gpu_rs() {
     assert_eq!(web_layouts("fill"), gpu_pipeline("user-fill"));

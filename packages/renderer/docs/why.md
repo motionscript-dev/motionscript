@@ -149,6 +149,25 @@ The wgpu renderer (`packages/renderer`) became the primary backend with CanvasKi
 - The image decode-resolution ladder and the CanvasKit-specific tests went with `skia-render`; the renderer decodes at its own texture limit.
 - Every package is Apache-2.0; the BSD-3 split is gone. The two npm packages stay published at their last version and are deprecated there.
 
+## Textured brushes are one ribbon running WGSL, built-ins included
+
+Status: accepted (2026-12-02).
+
+### Context
+
+A stroke can look drawn with an airbrush, pencil, chalk, bristles or watercolour, or with a brush its author writes. A frame is a function of time, so a brush cannot leave paint behind for the next frame, and an export split across lanes must agree with playback.
+
+### Decision
+
+- One GPU thing draws them all: a ribbon of quads along the stroke's spine running a brush program (`fn brush(in: BrushIn) -> vec4f`), the third user-shader scope. The built-in brushes are such programs, not special cases. They may also read the renderer's own `ms_rib`.
+- Prints are evaluated in the fragment, not baked into a texture: nothing is kept between frames, and the same path drawn at any zoom is drawn again at that zoom. Each quad draws only the prints on its own stretch of spine and the quads blend. A ribbon folded inside a tight bend would draw its prints twice, and a pixel looking along the spine would miss the other leg.
+- Randomness is made from the seed and the place on the whole contour, and the spine is sampled at the same places however much of it is drawn, so a trim reveals without moving anything.
+
+### Consequences
+
+- A stroke that folds on itself is drawn twice there by a translucent author's brush; a wash takes the stronger instead, at the cost of a layer.
+- A fill that needs bindings of its own (an image, video or shader) is drawn under the brush as a mask, so a program's `paint` is white there.
+
 ## 3D depth is reversed Z, with an infinite derived far plane
 
 Status: accepted (2026-11-12).

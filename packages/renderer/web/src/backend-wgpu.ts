@@ -5,7 +5,7 @@
 import { encodeScene3D, GeometryTable, TextureTable } from "./r3d/encode";
 import { ProgramTable } from "./r3d/programs";
 import init, { Renderer } from "../pkg/ms_renderer.js";
-import { BLEND_MODES, D, Doc, type ImageAsset, type Panorama, type RgbaImage, imageMatrix, isProjective, KIND_CODE, MASK_CODE, MEMBER_OP, memberOp, Node, type Paint, type PathData, pathBounds } from "./doc";
+import { BLEND_MODES, type BrushProgram, D, Doc, type ImageAsset, type Panorama, type RgbaImage, imageMatrix, isProjective, KIND_CODE, MASK_CODE, MEMBER_OP, memberOp, Node, type Paint, type PathData, pathBounds } from "./doc";
 import { DeltaWriter, NONE, OP } from "./protocol";
 import { type AuxTexture, type Packed, PORTS } from "./effects/_port";
 import { isWgslShader, normalizeUniforms, type RenderIssue } from "@motionscript/core";
@@ -112,7 +112,7 @@ export class WgpuBackend {
     readonly name = "wgpu";
     private r!: Renderer;
     private w!: DeltaWriter;
-    private paintIds = new WeakMap<Paint, Interned>();
+    private paintIds = new WeakMap<Paint | BrushProgram, Interned>();
     private paintByKey = new Map<string, Interned>();
     private freePaints: number[] = [];
     private pathIds = new WeakMap<PathData, Interned>();
@@ -167,7 +167,7 @@ export class WgpuBackend {
         return this.shaders.whenReady();
     }
 
-    private userProgram(scope: "fill" | "effect", source: string): UserProgram {
+    private userProgram(scope: "fill" | "effect" | "brush", source: string): UserProgram {
         const p = this.shaders.program(scope, source);
         const d = p.report.diagnostics[0] ?? p.browser.find((m) => m.message.startsWith("error"));
         if (p.state === "failed" && d) {
@@ -268,15 +268,17 @@ export class WgpuBackend {
      *  vec4 parameter slots carried as stops (see prim.wgsl). */
     /** Paint kind 10: geom = box, color = time, texture image (−1 = none), program; stops = `Params` words. */
     private shaderPaint(id: number, p: Extract<Paint, { kind: "shader" }>) {
-        const prog = this.userProgram("fill", p.source);
-        const words = prog.report.ok ? packParams(prog.report.fields, prog.report.size, p.uniforms) : new Uint32Array(0);
+        this.programPaint(id, 10, p.box, p.time, this.userProgram("fill", p.source), p.uniforms, p.texture ?? null, p.more ?? []);
+    }
+
+    private programPaint(id: number, kind: number, geom: readonly number[], first: number, prog: UserProgram, uniforms: Record<string, number | number[]>, texture: ImageAsset | null, more: readonly (ImageAsset | null)[]) {
+        const words = prog.report.ok ? packParams(prog.report.fields, prog.report.size, uniforms) : new Uint32Array(0);
         const stops = Math.ceil(words.length / 4);
-        const more = p.more ?? [];
         const w = this.w;
         w.begin(12 + (stops + (more.length ? 1 : 0)) * 5);
-        w.u(OP.DEF_PAINT); w.u(id); w.u(10);
-        for (const v of p.box) w.f(v);
-        w.f(p.time); w.f(p.texture ? p.texture.id : -1); w.f(prog.id); w.f(more.length);
+        w.u(OP.DEF_PAINT); w.u(id); w.u(kind);
+        for (const v of geom) w.f(v);
+        w.f(first); w.f(texture ? texture.id : -1); w.f(prog.id); w.f(more.length);
         w.u(stops + (more.length ? 1 : 0));
         for (let s = 0; s < stops; s++) {
             w.f(0);
@@ -286,6 +288,29 @@ export class WgpuBackend {
             w.f(0);
             for (let k = 0; k < 4; k++) w.f(more[k]?.id ?? -1);
         }
+    }
+
+    /** A brush program as a paint (kind 11): geom = seed, time, print step, weight; color = flags, first texture, program, how many more; stops as a user fill's. */
+    private brush(b: BrushProgram): number {
+        const known = this.paintIds.get(b);
+        if (known?.live) {
+            known.used = this.generation;
+            return known.id;
+        }
+        const prog = this.userProgram("brush", b.source);
+        const [texture, ...more] = b.textures;
+        const geom = [b.seed, b.time, b.step ?? 0, b.weight];
+        const flags = (b.step ? 1 : 0) | (b.isolate ? 2 : 0) | (b.union ? 4 : 0);
+        const key = `brush:${prog.id}:${geom.join(",")}:${flags}:${b.textures.map((t) => t?.id ?? "").join(",")}:${JSON.stringify(b.uniforms)}`;
+        let entry = this.paintByKey.get(key);
+        if (entry) entry.used = this.generation;
+        else {
+            entry = { id: this.freePaints.pop() ?? this.nextPaint++, used: this.generation, live: true };
+            this.paintByKey.set(key, entry);
+            this.programPaint(entry.id, 11, geom, flags, prog, b.uniforms, texture ?? null, more);
+        }
+        this.paintIds.set(b, entry);
+        return entry.id;
     }
 
     private procedural(id: number, p: Extract<Paint, { kind: "procedural" }>) {
@@ -523,6 +548,17 @@ export class WgpuBackend {
                 }
             });
             w.u(pathId);
+        }
+        if (bits & D.RIBBON && n.ribbon) {
+            const r = n.ribbon;
+            const brush = this.brush(r.brush);
+            w.begin(7 + r.spines.reduce((sum, s) => sum + 3 + s.points.length, 0));
+            w.u(OP.RIBBON); w.u(id); w.u(brush); w.u(CAP[r.cap]); w.f(r.reach); w.u(r.brush.step ? 1 : 0);
+            w.u(r.spines.length);
+            for (const s of r.spines) {
+                w.u(s.closed ? 1 : 0); w.f(s.length); w.u(s.points.length / 8);
+                for (let k = 0; k < s.points.length; k++) w.f(s.points[k]);
+            }
         }
         if (bits & D.PATH && n.path) {
             const pid = this.pathId(n.path);

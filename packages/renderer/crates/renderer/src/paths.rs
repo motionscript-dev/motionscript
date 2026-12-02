@@ -321,6 +321,8 @@ pub enum GeomSource {
     Compound { node: u32, hash: u64 },
     /// A glyph outline at a size and `wght` (bits).
     Glyph { font: u32, glyph: u32, size: u32, weight: u32 },
+    /// A ribbon's point records, by what they were built from.
+    Ribbon { hash: u64 },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -648,6 +650,21 @@ impl GeomCache {
         let words = self.bands.len() as u32 - block;
         self.band_map.insert(key, BandEntry { seg: seg_key, outline, start: block, words, last_used: frame });
         Some(outline)
+    }
+
+    /// Where the ribbon records for `hash` start among the segments, built with `build` when not cached.
+    pub fn ribbon(&mut self, hash: u64, frame: u64, build: impl FnOnce() -> Vec<[f32; 4]>) -> u32 {
+        let key = SegKey { source: GeomSource::Ribbon { hash }, style: GeomStyle::Fill { even_odd: false }, zoom: EXACT };
+        if let Some(e) = self.seg_map.get_mut(&key) {
+            e.last_used = frame;
+            return e.start;
+        }
+        let records = build();
+        self.built_this_frame += 1;
+        let start = self.segs.len() as u32;
+        self.segs.extend_from_slice(&records);
+        self.seg_map.insert(key, SegEntry { start, add: records.len() as u32, sub: 0, even_odd: false, bounds: [0.0; 4], last_used: frame });
+        start
     }
 
     /// Drops the least recently used outlines until the arenas are half their

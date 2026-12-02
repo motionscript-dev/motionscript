@@ -1,7 +1,7 @@
-//! User shaders: fills and effects an author writes in WGSL against the
+//! User shaders: fills, effects and brushes an author writes in WGSL against the
 //! contract in DESIGN.md §6.3. The author's code is appended to a header and
-//! to the renderer's own shader (`prim.wgsl` for a fill, the effect header for
-//! an effect) with every renderer name prefixed `ms_`, so the author's names
+//! to the renderer's own shader (`prim.wgsl` for a fill, that and the ribbon's
+//! for a brush, the effect header for an effect) with every renderer name prefixed `ms_`, so the author's names
 //! can't collide with ours. naga validates the assembled module and reflects
 //! `struct Params` (the uniforms `u`); diagnostics point into the author's code.
 
@@ -10,6 +10,11 @@ use naga::{AddressSpace, ScalarKind, TypeInner};
 
 pub const KIND_FILL: u32 = 0;
 pub const KIND_EFFECT: u32 = 1;
+/// After the 3D kinds (user_shader3d.rs).
+pub const KIND_BRUSH: u32 = 11;
+
+/// Opens the source of a brush the renderer ships (`brushes/`): `builtin:<name>`.
+pub const BUILTIN: &str = "builtin:";
 
 /// Largest `Params` struct, in bytes: one uniform slot of the frame's arena.
 pub const MAX_PARAMS: u32 = 512;
@@ -29,6 +34,8 @@ const LOOP_COUNTER: &str = "var<private> ms_loop_spent: u32 = 0u;\n";
 /// `break` would make every derivative after a loop an error. naga has
 /// already checked the author's own code, unguarded.
 const GUARDED_DIRECTIVE: &str = "diagnostic(off, derivative_uniformity);\n";
+
+const PRIM: &str = include_str!("shaders/prim.wgsl");
 
 /// What the author's code can use in a fill (prepended, documented in
 /// DESIGN.md §6.3 and the site's shader docs).
@@ -56,6 +63,26 @@ const FILL_BRIDGE: &str = "fn ms_user_paint(pt: ms_Paint, p: vec2f, dx: vec2f, d
     fi.scale = inverseSqrt(max(abs(dx.x * dy.y - dx.y * dy.x), 1e-12));
     let c = fill(fi);
     return ms_working(vec4f(select(vec3f(0.0), c.rgb / c.a, c.a > 0.0), c.a));
+}
+";
+
+/// What the author's code can use in a brush. Its textures are bound as a fill's.
+const BRUSH_HEADER: &str = "struct BrushIn {
+    along: f32,
+    across: f32,
+    distance: f32,
+    length: f32,
+    width: f32,
+    pressure: f32,
+    local: vec2f,
+    paint: vec4f,
+    time: f32,
+    scale: f32,
+    seed: f32,
+}
+@group(2) @binding(0) var<uniform> u: Params;
+fn sample_texture(uv: vec2f) -> vec4f {
+    return textureSampleLevel(ms_image_tex, ms_image_samp, uv, 0.0);
 }
 ";
 
@@ -232,18 +259,26 @@ pub fn compile(kind: u32, packed: &str) -> Result<Compiled, Vec<Diagnostic>> {
     // `enable` and the like must open the module, so they are taken out to its top (their place left blank).
     let (head, body) = directives(source);
     let requires = required_features(&head);
+    let body = match body.strip_prefix(BUILTIN) {
+        Some(name) if kind == KIND_BRUSH => crate::brushes::source(name).ok_or_else(|| vec![outside(format!("no built-in brush \"{name}\""))])?,
+        _ => body,
+    };
     let source = body.as_str();
     if source.len() > 64_000 {
         return Err(vec![outside(format!("the source is {} characters, over the 64000 limit", source.len()))]);
     }
     let mut assembly = match kind {
-        KIND_FILL | KIND_EFFECT => {
-            let (entry, input) = if kind == KIND_FILL { ("fill", "FillIn") } else { ("effect", "EffectIn") };
+        KIND_FILL | KIND_EFFECT | KIND_BRUSH => {
+            let (entry, input) = match kind {
+                KIND_FILL => ("fill", "FillIn"),
+                KIND_BRUSH => ("brush", "BrushIn"),
+                _ => ("effect", "EffectIn"),
+            };
             if !declares(source, "fn", entry) {
                 return Err(vec![outside(format!("no `fn {entry}(in: {input}) -> vec4f`: a {entry} shader defines it"))]);
             }
             let mut prefix = assemble_prefix(kind);
-            if kind == KIND_FILL {
+            if kind != KIND_EFFECT {
                 prefix.push_str(&fill_textures(&inputs.inputs));
             }
             three::Assembly { prefix, bindings: Vec::new(), inputs: Vec::new(), uses: 0 }
@@ -466,7 +501,7 @@ fn comment_end(b: &[u8], i: usize) -> Option<usize> {
     }
 }
 
-/// A fill's textures by name: the first is the one `sample_texture` reads.
+/// A fill's or brush's textures by name: the first is the one `sample_texture` reads.
 fn fill_textures(inputs: &[Input]) -> String {
     let mut out = String::new();
     for (i, input) in inputs.iter().take(4).enumerate() {
@@ -490,7 +525,10 @@ fn assemble_prefix(kind: u32) -> String {
     let mut out = String::new();
     if kind == KIND_FILL {
         out.push_str(FILL_HEADER);
-        out.push_str(&with_bridge(&prefixed(include_str!("shaders/prim.wgsl"), &[]), "fn ms_user_paint(", FILL_BRIDGE));
+        out.push_str(&with_bridge(&prefixed(PRIM, &[]), "fn ms_user_paint(", FILL_BRIDGE));
+    } else if kind == KIND_BRUSH {
+        out.push_str(BRUSH_HEADER);
+        out.push_str(&prefixed(&format!("{PRIM}\n{}", include_str!("shaders/ribbon.part.txt")), &[]));
     } else {
         out.push_str(EFFECT_HEADER);
         out.push_str(&prefixed(crate::effects::HEADER, &["effect", "TILE_CLAMP", "FILTER_NEAREST"]));
@@ -915,6 +953,29 @@ fn fill(in: FillIn) -> vec4f {
     fn a_fill_reads_each_of_its_textures_by_name() {
         let packed = "\u{1}tex\u{1f}paper\u{1f}2d\u{1f}1\u{1e}tex\u{1f}ink\u{1f}2d\u{1f}1\u{2}fn fill(in: FillIn) -> vec4f { return sample_paper(in.uv) * sample_ink(in.uv) * sample_texture(in.uv); }";
         compile(KIND_FILL, packed).unwrap();
+    }
+
+    #[test]
+    fn a_brush_compiles_with_its_params_textures_and_the_library() {
+        let src = "struct Params { hairs: f32, dry: f32 }
+fn cov(x: f32) -> f32 { return x; }
+fn brush(in: BrushIn) -> vec4f {
+    let hair = noise(vec2f(floor(in.across * u.hairs), in.seed)) * cov(in.pressure);
+    return in.paint * step(hair, 1.0 - in.along * u.dry) * sample_paper(in.local / in.width).a;
+}";
+        let c = compile(KIND_BRUSH, &format!("\u{1}tex\u{1f}paper\u{1f}2d\u{1f}1\u{2}{src}")).unwrap();
+        assert_eq!(c.fields.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), vec!["hairs", "dry"]);
+        assert!(c.wgsl.contains("fn ms_vs_ribbon(") && c.wgsl.contains("fn ms_fs_ribbon("));
+        let d = compile(KIND_BRUSH, "fn brush(in: BrushIn) -> vec4f {\n    return in.nope;\n}").unwrap_err();
+        assert_eq!(d[0].line, 2, "{d:?}");
+        assert!(compile(KIND_BRUSH, "fn fill(in: BrushIn) -> vec4f { return in.paint; }").unwrap_err()[0].message.contains("fn brush"));
+        let d = compile(KIND_BRUSH, "@group(3) @binding(0) var<uniform> extra: vec4f;\nfn brush(in: BrushIn) -> vec4f { return extra; }").unwrap_err();
+        assert!(d[0].message.contains("`extra` declares a binding"), "{d:?}");
+        let guarded = compile(KIND_BRUSH, "fn brush(in: BrushIn) -> vec4f { var a = 0.0; loop { a += 1.0; } return in.paint * a; }").unwrap();
+        assert!(guarded.wgsl.contains(GUARD_AT));
+        assert!(compile(KIND_BRUSH, "builtin:nope").is_err());
+        // Only a brush names one.
+        assert!(compile(KIND_FILL, "builtin:stamp").is_err());
     }
 
     #[test]

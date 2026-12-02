@@ -20,6 +20,8 @@ pub enum Kind {
     /// A text block laid out by ms-text; local space is block-local (origin
     /// at the block's centre, as core draws text).
     Text,
+    /// A stroke drawn by a brush program along its spines (`ribbon.rs`).
+    Ribbon,
 }
 
 impl Kind {
@@ -31,6 +33,7 @@ impl Kind {
             3 => Kind::Path,
             4 => Kind::Compound,
             5 => Kind::Text,
+            6 => Kind::Ribbon,
             _ => Kind::Free,
         }
     }
@@ -151,6 +154,15 @@ pub const PAINT_IMAGE: u32 = 4;
 /// `Params` bytes, four words per stop colour. color[3] is how many more
 /// textures it has (up to three): their ids are then the last stop's colour.
 pub const PAINT_USER: u32 = 10;
+/// Paint kind of a brush program: a user fill's layout (its box is seed, time,
+/// print step and the stroke's weight, and color[0] is `BRUSH_*` flags).
+pub const PAINT_BRUSH: u32 = 11;
+/// Prints are laid along the spine and drawn by the stretch each is on.
+pub const BRUSH_PRINTS: u32 = 1;
+/// Drawn into a layer of its own, in half floats.
+pub const BRUSH_ISOLATE: u32 = 2;
+/// Where the ribbon overlaps itself, the stronger of the two (in a layer).
+pub const BRUSH_UNION: u32 = 4;
 /// Set in a paint's batch key (`PaintTable::images`) for a user fill: each
 /// draws on its own, with its own pipeline and `Params`.
 pub const USER_FILL: u32 = 0x8000_0000;
@@ -159,6 +171,8 @@ pub const USER_FILL: u32 = 0x8000_0000;
 #[derive(Clone, Debug)]
 pub struct UserPaint {
     pub program: u32,
+    /// A brush's `BRUSH_*` flags; `None` for a fill.
+    pub brush: Option<u32>,
     pub texture: u32,
     /// The textures after the first (`sample_<name>`).
     pub more: Vec<u32>,
@@ -213,24 +227,26 @@ impl PaintTable {
             .enumerate()
             .map(|(i, p)| match p.head[0] & 0xff {
                 PAINT_IMAGE => p.head[3],
-                PAINT_USER => USER_FILL | i as u32,
+                PAINT_USER | PAINT_BRUSH => USER_FILL | i as u32,
                 _ => NONE,
             })
             .collect()
     }
 
-    /// The user fill paints, by paint id.
+    /// The user fill and brush paints, by paint id.
     pub fn users(&self) -> Vec<Option<UserPaint>> {
         self.paints
             .iter()
             .enumerate()
             .map(|(i, p)| {
-                (p.head[0] & 0xff == PAINT_USER).then(|| {
+                let brush = p.head[0] & 0xff == PAINT_BRUSH;
+                (brush || p.head[0] & 0xff == PAINT_USER).then(|| {
                     let id = |v: f32| if v < 0.0 { NONE } else { v as u32 };
                     let n = (p.color[3] as usize).min(3);
                     let (params, more) = self.stops[i].split_at(self.stops[i].len() - (n > 0 && !self.stops[i].is_empty()) as usize);
                     UserPaint {
                         program: p.head[3],
+                        brush: brush.then_some(p.color[0] as u32),
                         texture: id(p.color[1]),
                         more: more.iter().flat_map(|s| s.color).take(n).map(id).collect(),
                         params: params.iter().flat_map(|s| s.color).collect(),
@@ -286,6 +302,7 @@ pub struct Scene {
     /// 4 inverted luminance. The group's first child is the mask.
     pub mask: Vec<u8>,
     pub text: Vec<Option<TextNode>>,
+    pub ribbon: Vec<Option<crate::ribbon::Ribbon>>,
     /// Node effects in application order, and the box they measure against
     /// (local x, y, w, h).
     pub effects: Vec<Vec<EffectSpec>>,
@@ -359,6 +376,7 @@ impl Scene {
         self.members.resize(n, Vec::new());
         self.mask.resize(n, 0);
         self.text.resize(n, None);
+        self.ribbon.resize(n, None);
         self.effects.resize(n, Vec::new());
         self.effect_box.resize(n, [0.0; 4]);
         self.effect_time.resize(n, 0.0);
@@ -450,6 +468,7 @@ impl Scene {
         self.members[i].clear();
         self.mask[i] = 0;
         self.text[i] = None;
+        self.ribbon[i] = None;
         self.effects[i].clear();
     }
 

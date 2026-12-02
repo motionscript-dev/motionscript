@@ -26,6 +26,7 @@ export const OP = {
     DEF_PATH: 21,
     DEF_DASH: 22,
     FREE_PATH: 24,
+    RIBBON: 25,
     ROOT: 30,
     VIEWPORT: 31,
 } as const;

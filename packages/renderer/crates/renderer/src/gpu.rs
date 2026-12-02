@@ -11,8 +11,8 @@ mod native;
 
 use crate::frame::{hardware_blend, DevFilter, Frame, Op};
 use crate::paths::GeomCache;
-use crate::scene::{GpuPaint, GpuStop, NONE, USER_FILL};
-use crate::user_shader::{KIND_EFFECT, KIND_FILL};
+use crate::scene::{GpuPaint, GpuStop, BRUSH_UNION, NONE, USER_FILL};
+use crate::user_shader::{KIND_BRUSH, KIND_EFFECT, KIND_FILL};
 
 /// An effect index at or above this is user program `index - USER_EFFECT`.
 pub const USER_EFFECT: u32 = 0x4000_0000;
@@ -304,6 +304,10 @@ fn blend_state(i: usize) -> wgpu::BlendState {
             color: C { src_factor: F::One, dst_factor: F::One, operation: O::Add },
             alpha: C { src_factor: F::One, dst_factor: F::One, operation: O::Add },
         },
+        3 => {
+            let max = C { src_factor: F::One, dst_factor: F::One, operation: O::Max };
+            wgpu::BlendState { color: max, alpha: max }
+        }
         2 => wgpu::BlendState {
             color: C { src_factor: F::One, dst_factor: F::OneMinusSrc, operation: O::Add },
             alpha: over,
@@ -1087,7 +1091,11 @@ impl Gpu {
     /// draws are skipped until `user_build`.
     pub fn user_add(&mut self, id: u32, kind: u32, wgsl: &str) {
         let module = self.device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some(if kind == KIND_FILL { "user-fill" } else { "user-effect" }),
+            label: Some(match kind {
+                KIND_FILL => "user-fill",
+                KIND_BRUSH => "user-brush",
+                _ => "user-effect",
+            }),
             source: wgpu::ShaderSource::Wgsl(wgsl.into()),
         });
         let i = id as usize;
@@ -1143,6 +1151,13 @@ impl Gpu {
                 .chain(self.direct_formats.iter().copied())
                 .map(|f| make(&self.user_fill_pl, "ms_vs_quad", "ms_fs_prim", f, Some(blend_state(0))))
                 .collect(),
+            // The last is the union of what overlaps (`BRUSH_UNION`), only ever into a layer.
+            KIND_BRUSH => std::iter::once(WORK_FORMAT)
+                .chain(self.direct_formats.iter().copied())
+                .map(|f| (f, 0))
+                .chain([(WORK_FORMAT, 3)])
+                .map(|(f, blend)| make(&self.user_fill_pl, "ms_vs_ribbon", "ms_fs_ribbon", f, Some(blend_state(blend))))
+                .collect(),
             KIND_EFFECT => vec![make(&self.user_effect_pl, "ms_vs_effect", "ms_fs_effect", WORK_FORMAT, None)],
             other => unreachable!("user program kind {other}"),
         })?;
@@ -1162,8 +1177,8 @@ impl Gpu {
 
     /// The output formats of a user program's pipelines, in pipeline order.
     pub fn user_formats(&self, kind: u32) -> Vec<wgpu::TextureFormat> {
-        if kind == KIND_FILL {
-            std::iter::once(WORK_FORMAT).chain(self.direct_formats.iter().copied()).collect()
+        if kind == KIND_FILL || kind == KIND_BRUSH {
+            std::iter::once(WORK_FORMAT).chain(self.direct_formats.iter().copied()).chain((kind == KIND_BRUSH).then_some(WORK_FORMAT)).collect()
         } else {
             vec![WORK_FORMAT]
         }
@@ -2954,12 +2969,16 @@ impl Exec<'_> {
         }
     }
 
-    /// Prims painted by user fill `paint`: its own pipeline, texture and
+    /// Prims painted by user fill or brush `paint`: its own pipeline, textures and
     /// `Params`. Skipped while the program compiles (or if it failed).
     fn user_fill(&mut self, frame: &Frame, paint: u32, start: u32, count: u32) {
         let Some(Some(up)) = frame.user_paints.get(paint as usize) else { return };
-        let k = self.direct.map(|d| d + 1).unwrap_or(0);
-        if self.gpu.user_pipe(up.program, KIND_FILL, k).is_none() {
+        let kind = if up.brush.is_some() { KIND_BRUSH } else { KIND_FILL };
+        let k = match up.brush {
+            Some(flags) if flags & BRUSH_UNION != 0 => 1 + self.gpu.direct_formats.len(),
+            _ => self.direct.map(|d| d + 1).unwrap_or(0),
+        };
+        if self.gpu.user_pipe(up.program, kind, k).is_none() {
             return;
         }
         let off = self.uniforms.push_bytes(bytemuck::cast_slice(&padded(&up.params)));
@@ -2967,12 +2986,20 @@ impl Exec<'_> {
         let more = self.gpu.more_textures(&up.more);
         let image = self.gpu.images.get(up.texture as usize).and_then(|i| i.as_ref()).map(|i| i.group.clone());
         let pass = self.pass.as_mut().unwrap();
-        pass.set_pipeline(self.gpu.user_pipe(up.program, KIND_FILL, k).unwrap());
+        pass.set_pipeline(self.gpu.user_pipe(up.program, kind, k).unwrap());
         pass.set_bind_group(1, image.as_ref().unwrap_or(&self.gpu.no_image), &[]);
         pass.set_bind_group(2, &ug, &[off]);
         pass.set_bind_group(3, &more, &[]);
-        pass.draw(0..6, start..start + count);
-        self.draws += 1;
+        if up.brush.is_some() {
+            // A ribbon's quads are its vertices: one draw each, of its own length.
+            for i in start..start + count {
+                pass.draw(0..6 * frame.prims[i as usize].ext[1].saturating_sub(1), i..i + 1);
+                self.draws += 1;
+            }
+        } else {
+            pass.draw(0..6, start..start + count);
+            self.draws += 1;
+        }
         self.cur_pipe = usize::MAX;
         self.cur_image = u32::MAX - 1;
     }

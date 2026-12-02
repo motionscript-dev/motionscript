@@ -19,6 +19,7 @@ mod gpu;
 pub mod native;
 mod paths;
 mod protocol;
+pub mod ribbon;
 #[cfg(feature = "native")]
 pub mod replay;
 mod scene;
@@ -41,6 +42,26 @@ pub mod effects {
             src.push_str("@fragment\nfn fs_prefilter(in: EffectV) -> @location(0) vec4f {\n    return prefilter(device_of(in.pos.xy));\n}\n");
         }
         (src, prefilter)
+    }
+}
+
+/// The brushes the renderer draws itself, as brush programs.
+pub mod brushes {
+    const LIB: &str = include_str!("brushes/_lib.wgsl");
+    const BODIES: &[(&str, &str)] = &[
+        ("stamp", include_str!("brushes/stamp.wgsl")),
+        ("bristle", include_str!("brushes/bristle.wgsl")),
+        ("wash", include_str!("brushes/wash.wgsl")),
+        ("stretch", include_str!("brushes/stretch.wgsl")),
+        ("pattern", include_str!("brushes/pattern.wgsl")),
+    ];
+
+    pub fn names() -> impl Iterator<Item = &'static str> {
+        BODIES.iter().map(|s| s.0)
+    }
+
+    pub fn source(name: &str) -> Option<String> {
+        BODIES.iter().find(|s| s.0 == name).map(|s| format!("{LIB}{}", s.1))
     }
 }
 
@@ -317,7 +338,7 @@ mod api {
             self.core.stats()
         }
 
-        /// Validates user shader `source` (`kind` 0 = fill, 1 = effect) and,
+        /// Validates user shader `source` (`kind` 0 = fill, 1 = effect, 11 = brush) and,
         /// when valid, adds it as program `id` on this device. Its draws are
         /// skipped until `shader_build`; the caller compiles the pipelines
         /// asynchronously first (see `web/src/user-shaders.ts`). Returns the
@@ -367,7 +388,7 @@ mod api {
     }
 }
 
-/// Validates a user shader without a device: `kind` 0 = fill, 1 = effect.
+/// Validates a user shader without a device: `kind` 0 = fill, 1 = effect, 11 = brush.
 /// JSON `{ ok, diagnostics: [{ line, column, length, message }], fields:
 /// [{ name, offset, scalar, components, elements, stride, type }], size, wgsl }`;
 /// `line` is 1-based in `source`, 0 for a problem outside it.

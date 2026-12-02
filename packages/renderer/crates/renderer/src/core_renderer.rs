@@ -203,7 +203,7 @@ impl CoreRenderer {
         self.gpu.dither = dither;
     }
 
-    /// Validates user shader `source` (`kind` 0 = fill, 1 = effect) and, when
+    /// Validates user shader `source` (`kind` 0 = fill, 1 = effect, 11 = brush) and, when
     /// valid, adds it as program `id`. Its draws are skipped until `shader_build`.
     pub fn shader_add(&mut self, id: u32, kind: u32, source: &str) -> Result<user_shader::Compiled, Vec<user_shader::Diagnostic>> {
         let result = user_shader::compile(kind, source).and_then(|c| match self.gpu.missing_features(&c.requires).as_slice() {
@@ -212,7 +212,7 @@ impl CoreRenderer {
         });
         if let Ok(c) = &result {
             match kind {
-                user_shader::KIND_FILL | user_shader::KIND_EFFECT => self.gpu.user_add(id, kind, &c.wgsl),
+                user_shader::KIND_FILL | user_shader::KIND_EFFECT | user_shader::KIND_BRUSH => self.gpu.user_add(id, kind, &c.wgsl),
                 _ => self.gpu.user_add3d(id, c.program(kind)),
             }
         }
