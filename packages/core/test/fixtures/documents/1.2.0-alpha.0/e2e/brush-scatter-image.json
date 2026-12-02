@@ -1,0 +1,106 @@
+{
+  "kind": "project",
+  "name": "brush-scatter-image",
+  "fps": 30,
+  "viewport": {
+    "width": 960,
+    "height": 540
+  },
+  "theme": {
+    "colors": {
+      "bg": "#0d0f15",
+      "card": "#161a21",
+      "primary": "#6990dd",
+      "accent": "#e8617c"
+    }
+  },
+  "tracks": [
+    {
+      "id": "brush-scatter-image",
+      "clip": {
+        "kind": "composition",
+        "duration": 2,
+        "variables": [],
+        "nodes": [
+          {
+            "id": "",
+            "type": "canvas2d",
+            "parentId": null,
+            "layerOrder": 0,
+            "props": {
+              "fill": "#fcfcfa"
+            }
+          },
+          {
+            "id": "rect0",
+            "type": "rect",
+            "parentId": null,
+            "layerOrder": 0,
+            "props": {
+              "width": "fill",
+              "height": "fill",
+              "flow": "freeform",
+              "align": {
+                "x": 0,
+                "y": 0
+              }
+            }
+          },
+          {
+            "id": "path0",
+            "type": "path",
+            "parentId": "rect0",
+            "layerOrder": 0,
+            "props": {
+              "width": 960,
+              "height": 540,
+              "data": "M -0.44 -0.104 C -0.41667 -0.14 -0.35 -0.28 -0.3 -0.32 C -0.25 -0.36 -0.19333 -0.372 -0.14 -0.344 C -0.08667 -0.316 -0.03 -0.2 0.02 -0.152 C 0.07 -0.104 0.11333 -0.056 0.16 -0.056 C 0.20667 -0.056 0.25333 -0.104 0.3 -0.152 C 0.34667 -0.2 0.41667 -0.312 0.44 -0.344",
+              "stroke": {
+                "weight": 120,
+                "fill": "#7a3b66",
+                "brush": {
+                  "type": "scatter",
+                  "src": "kingfisher.jpg",
+                  "gap": 0.4,
+                  "size": 0.6,
+                  "spread": 0.8,
+                  "sizeJitter": 0.4,
+                  "angleJitter": 40,
+                  "seed": 5
+                }
+              }
+            }
+          },
+          {
+            "id": "path1",
+            "type": "path",
+            "parentId": "rect0",
+            "layerOrder": 1,
+            "props": {
+              "width": 960,
+              "height": 540,
+              "data": "M -0.44 0.356 C -0.41667 0.32 -0.35 0.18 -0.3 0.14 C -0.25 0.1 -0.19333 0.088 -0.14 0.116 C -0.08667 0.144 -0.03 0.26 0.02 0.308 C 0.07 0.356 0.11333 0.404 0.16 0.404 C 0.20667 0.404 0.25333 0.356 0.3 0.308 C 0.34667 0.26 0.41667 0.148 0.44 0.116",
+              "stroke": {
+                "weight": 120,
+                "fill": "#7a3b66",
+                "brush": {
+                  "type": "scatter",
+                  "src": "logo.svg",
+                  "tint": true,
+                  "gap": 0.4,
+                  "size": 0.5,
+                  "spread": 0.6,
+                  "angleJitter": 180,
+                  "seed": 9
+                }
+              }
+            }
+          }
+        ],
+        "commands": []
+      },
+      "duration": 2
+    }
+  ],
+  "formatVersion": 1
+}
