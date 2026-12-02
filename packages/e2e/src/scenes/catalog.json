@@ -1710,6 +1710,48 @@
     "description": "Translucent 3D composited over a 2D fill, in a colour that separates correct blending from additive"
   },
   {
+    "id": "view3d-shader-surfaces",
+    "name": "View3dShaderSurfaces",
+    "section": "3D",
+    "description": "3D user shaders: a lit surface, a displaced one that casts its own shadow, and one with its own light"
+  },
+  {
+    "id": "view3d-ocean",
+    "name": "View3dOcean",
+    "section": "3D",
+    "description": "An ocean component: waves, a sky shader, refraction by depth and a planar mirror"
+  },
+  {
+    "id": "view3d-gpu-programs",
+    "name": "View3dGpuPrograms",
+    "section": "3D",
+    "description": "GPU programs: a generated texture, a mesh a kernel fills, and sorted particles"
+  },
+  {
+    "id": "view3d-simulation",
+    "name": "View3dSimulation",
+    "section": "3D",
+    "description": "A simulation with an animated wind, drawn as a lit volume in volumetric fog, with bloom"
+  },
+  {
+    "id": "view3d-environment",
+    "name": "View3dEnvironment",
+    "section": "3D",
+    "description": "An HDR panorama reflected at every roughness, lighting what is matt, blurred behind and turned"
+  },
+  {
+    "id": "view3d-model",
+    "name": "View3dModel",
+    "section": "3D",
+    "description": "A glTF model: materials and textures, skinning and morphs posed at a time, copies, replaced materials, its geometry reused"
+  },
+  {
+    "id": "view3d-post",
+    "name": "View3dPost",
+    "section": "3D",
+    "description": "Ambient occlusion, depth of field and outlines over one scene"
+  },
+  {
     "id": "texture3d-zoom",
     "name": "Texture3dZoom",
     "section": "3D",
