@@ -225,7 +225,7 @@ describe('Canvas3D render settings', () => {
     });
 
     it('turns shadows on with a switch or a quality', () => {
-        expect(scene({ shadows: true }).shadowSettings()).toEqual({ enabled: true });
+        expect(scene({ shadows: true }).shadowSettings()).toEqual({ enabled: true, quality: 'medium' });
         expect(scene({ shadows: { quality: 'high' } }).shadowSettings()).toEqual({ enabled: true, quality: 'high' });
         expect(scene({ shadows: false }).shadowSettings()).toBeNull();
     });

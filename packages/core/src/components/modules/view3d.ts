@@ -40,6 +40,13 @@ function color3D(initial: Color): Type<Color, NormalizedColor> {
     return Types.custom<Color, NormalizedColor>(initial, { resolve: resolveColor3D, lerp: lerpColor3D });
 }
 
+/** A quality by its name where it is one, so a host reads `true` as the quality it is; `false` stays false. */
+function namedShadows(value: Shadows3D): Shadows3D {
+    if (value === true) return "medium";
+    if (typeof value !== "object" || value === null || value.enabled === false) return value;
+    return Object.keys(value).every((key) => key === "quality" || key === "enabled") ? value.quality ?? "medium" : value;
+}
+
 export const state = {
     orbit: Types.number(35, { step: 1, unit: "°" }),
     elevation: Types.number(20, { min: -89, max: 89, step: 1, unit: "°" }),
@@ -70,7 +77,7 @@ export const state = {
     gridFadeColor: color3D("#0b0d12"),
     maxPixelRatio: Types.custom(2),
     antialias: Types.custom(true),
-    shadows: choice<Shadows3D>(false, ["off", "low", "medium", "high"]),
+    shadows: choice<Shadows3D>(false, ["off", "low", "medium", "high"], namedShadows),
     tone: choice<ToneMapping3D | undefined>(undefined, ["aces", "agx", "neutral", "reinhard", "cineon", "linear", "none"]),
     exposure: optionalNumber({ min: 0, step: 0.05 }),
     post: postEntry(),
