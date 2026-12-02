@@ -40,13 +40,15 @@ Rect({ stroke: { weight: 24, fill: [Fills.stripe({ color: 'white' }), 'black/20'
 | `fill` | `Fill` | | Any fill: a colour, gradient, image, video, shader, pattern, 3D scene, or a stack of them |
 | `dash` | `number \| number[]` | | Dash pattern (e.g. `[10, 5]` for 10px on, 5px off) |
 | `dashOffset` | `number` | `0` | Offset into the dash pattern |
-| `align` | `number \| 'inside' \| 'center' \| 'outside'` | `'center'` | Where the stroke sits relative to the path edge |
+| `align` | `number \| 'inside' \| 'center' \| 'outside'` | `'inside'` | Where the stroke sits relative to the path edge, so a stroke stays within the shape's bounds |
 | `cap` | `'butt' \| 'round' \| 'square'` | `'butt'` | Shape of dash ends, and of open-path ends |
 | `startCap` | a cap, or a [marker](#end-markers) | `cap` | Shape of each open contour's start |
 | `endCap` | a cap, or a [marker](#end-markers) | `cap` | Shape of each open contour's end |
 | `capScale` | `number` | `4` | A marker's length, as a multiple of `weight` |
 | `join` | `'miter' \| 'round' \| 'bevel'` | `'miter'` | Shape of corners where segments meet |
 | `miterLimit` | `number` | `4` | Max miter-length / width ratio before a `'miter'` join bevels |
+| `profile` | a [preset, list or stops](#profile) | uniform | How thick the stroke is along its path, in multiples of `weight` |
+| `brush` | a [brush](#brush) | solid | How the band is drawn |
 
 ---
 
@@ -102,7 +104,7 @@ Path({ data: 'M 0 0 L 200 0', stroke: { weight: 2, fill: 'white', endCap: 'arrow
 - A pointed head (`arrow`, `triangle`, `stealth`) has its tip exactly on the path's end and turns with the path, so it follows a curve.
 - A marker is `capScale × weight` long and as wide as it is long. It never outgrows its contour: on a short one it shrinks to fit, which is what makes an arrow grow from nothing as `end` goes from `0` to `1`.
 - A marker rides `start`/`end`, is drawn even where a dash pattern leaves the end bare, and takes the stroke's fill.
-- A stroke with a marker is centred on its path, whatever its `align`. `cap` itself takes no marker: dashes keep plain caps.
+- A stroke with a marker, a `profile` or a `brush` is centred on its path, whatever its `align`. `cap` itself takes no marker: dashes keep plain caps.
 
 ---
 
@@ -152,6 +154,99 @@ export default {
   ],
 };
 ```
+
+---
+
+## Profile
+
+`profile` varies the width along the path, in multiples of `weight`. A profiled stroke is centred on its path whatever its `align`, and is as wide as its thickest point (`weight` times the largest stop) wherever the layout asks.
+
+```ts
+// A preset: 'taper' (thin at both ends), 'taperIn', 'taperOut', 'leaf' (swells to its middle)
+Path({ data: 'M 0 0 C 80 -60 160 60 240 0', stroke: { weight: 16, fill: 'white', profile: 'taper' } })
+
+// Widths spaced evenly from start to end
+Path({ data, stroke: { weight: 16, fill: 'white', profile: [0.2, 1, 0.4, 1, 0] } })
+
+// Stops: `at` is 0–1 along the path; a pair is the reach to the left and right of travel
+Path({ data, stroke: { weight: 16, fill: 'white', profile: [{ at: 0, width: 0 }, { at: 0.3, width: [1, 0.2] }, { at: 1, width: 0 }] } })
+```
+
+Between stops the width eases without overshooting, so it never swells past or dips below a stop. A pair `[left, right]` is the reach on either side, so a plain number `w` is `[w / 2, w / 2]`. Each contour of a path runs the whole profile. `profile: null` goes back to a uniform width, and a tween between two profiles reads both at every stop either one has.
+
+---
+
+## Brush
+
+`brush` changes how the band is drawn. It is a plain value you can store, built with `Brushes`:
+
+```ts
+Path({ data, stroke: { weight: 14, fill: '#23262b', cap: 'round', brush: Brushes.rough({ amplitude: 2 }) } })
+```
+
+A brushed stroke is centred on its path, takes `profile` for its width, and still uses `fill` for its colour (a gradient or image runs across the whole stroke). `brush: null` takes it off. Writing an object with no `type` changes the brush the stroke already has, so `{ brush: { amplitude: 6 } }` tweens one number. Numbers of the same type tween; a change of type snaps at the midpoint.
+
+Brushes that sprinkle or wobble (`rough`, `scatter`, `stamp`, `bristle`, `wash`, `shader`) take a `seed` (default `1`) and a `boil` (default `0`): the number of times a second the seed steps on, for a hand-drawn shimmer. The same seed draws the same marks wherever and whenever it is drawn, and a seed never tweens.
+
+### Outline brushes
+
+| Brush | Props (defaults) | |
+|---|---|---|
+| `nib` | `angle` `40` (degrees from horizontal), `ratio` `0.2` | A flat oval tip held at an angle, so the width follows the direction of travel |
+| `rough` | `amplitude` `3` px, `wavelength` `32` px, `passes` `1` (1–8), `seed`, `boil` | The path pushed aside by noise; each pass has its own wobble |
+
+### Artwork brushes
+
+`stretch`, `pattern` and `scatter` take artwork: vector `shape` (path data, or pieces `{ data, fill? }` each in its own fill, falling back to the stroke's), or an image `src`. `tint: true` (default `false`) paints an image's alpha with the stroke's fill. The artwork's bounds are fitted to the stroke, with +x along the path.
+
+| Brush | Props (defaults) | |
+|---|---|---|
+| `stretch` | `reverse` `false` | One piece of artwork stretched over the whole path and bent along it |
+| `pattern` | `gap` `0` (in tile lengths; negative overlaps, down to -0.95) | Artwork repeated along the path; the tile is fitted to a whole number of repeats |
+| `scatter` | `gap` `0.5`, `size` `0.5`, `spread` `1` (multiples of `weight`), `sizeJitter` `0`, `angleJitter` `0`, `rotation` `0` (degrees), `colorJitter` `0`, `seed`, `boil` | Copies sprinkled near the path |
+
+### Stamp brushes
+
+`stamp` prints a small tip again and again along the path: airbrush, pencil, charcoal.
+
+| Prop | Default | |
+|---|---|---|
+| `tip` | `'round'` | `'round'`, `'soft'`, `'rough'`, `'chalk'`, or an image path |
+| `spacing` | `0.1` | Distance between prints, as a share of the tip |
+| `flow` | `1` | 0–1: paint one print lays down |
+| `scatter` | `0` | How far prints stray from the path, as a multiple of `weight` |
+| `sizeJitter` | `0` | 0–1: how much prints differ in size |
+| `angleJitter` | `180` | Degrees a print may turn either way |
+| `grain` | none | `'paper'`, `'canvas'`, an image path, or `{ src, scale = 1, depth = 1, anchor = 'paper' }`; `anchor: 'tip'` fixes the texture to the tip, which drags it into streaks |
+| `pressure` | `{ size: 1, flow: 0 }` | 0–1: how much the width profile drives a print's size and its flow |
+
+### Bristle and wash
+
+| Brush | Props (defaults) | |
+|---|---|---|
+| `bristle` | `count` `40` (1–200), `load` `0.8`, `variation` `0.3` | Hairs that each leave their own trail and run dry at their own time; `load` `1` reaches the end of the path |
+| `wash` | `edge` `0.5`, `pooling` `0.4`, `bleed` `0.12` (× `weight`), `grain` `0.3` | A translucent wash: a soft wandering edge, darker where pigment gathers |
+
+### Shader brushes
+
+`Brushes.shader(source, { uniforms, textures, reach })` draws the band with your own WGSL. `reach` (default `0`, up to 4) is how far past the stroke's width the brush may draw, as a multiple of it; at most four `textures` are bound. Like a shader fill, its `source` is the compile-cache key and snaps in a tween, so hoist it and put what moves in a uniform. The contract is in [Shader brushes](./fills#shader-brushes).
+
+```ts
+const INK = `
+struct Params { grit: f32 }
+fn brush(in: BrushIn) -> vec4f {
+    let edge = 1.0 - smoothstep(0.7, 1.0, abs(in.across));
+    return in.paint * edge * (1.0 - u.grit * fract(sin(in.distance * 0.7) * 43758.5));
+}`;
+
+Path({ data, stroke: { weight: 20, fill: '#23262b', brush: Brushes.shader(INK, { uniforms: { grit: 0.3 } }) } })
+```
+
+A registered shader pack with `scope: 'brush'` works the way a fill pack does: `Brushes.shader(pack, { values, uniforms })`, with `values` resolved to uniforms and `uniforms` laid over them.
+
+### Images
+
+A brush's images load with the stroke's fills: a `stretch`, `pattern` or `scatter` `src`, a `stamp`'s `tip` and `grain` when they are paths and not built in, a shader brush's `textures`, and the fills of artwork pieces. A missing one is reported when the node is declared.
 
 ---
 
