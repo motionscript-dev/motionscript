@@ -14,6 +14,8 @@ import {
 } from '@motionscript/math';
 import { Path } from '@motionscript/sdk';
 import { GaugeV2, RadialMenuV2, RectV2 } from '@/components/component-syntax';
+import { Blocks, ModelKit, PanoramaBalls } from '@/components/models3d';
+import { DriftingPuff, GpuPieces, OceanWater, ShaderSurfaces } from '@/components/programmable3d';
 
 /**
  * Node types the scenes name beyond core's own, by document key. Handed to the
@@ -39,7 +41,15 @@ export const NODES: Record<string, unknown> = {
     spinBoxEllipse: SpinBoxEllipse,
     spinBoxStrokeRect: SpinBoxStrokeRect,
     lutRect: LutRect,
-    themedRect: ThemedRect,    numberLine: NumberLine,
+    panoramaBalls: PanoramaBalls,
+    modelKit: ModelKit,
+    blocks: Blocks,
+    shaderSurfaces: ShaderSurfaces,
+    oceanWater: OceanWater,
+    gpuPieces: GpuPieces,
+    driftingPuff: DriftingPuff,
+    themedRect: ThemedRect,
+    numberLine: NumberLine,
     axes2d: Axes2d,
     numberPlane: NumberPlane,
     functionPlot: FunctionPlot,
