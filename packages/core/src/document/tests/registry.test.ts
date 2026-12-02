@@ -496,6 +496,30 @@ describe("Registry.addShader replace option", () => {
     });
 });
 
+describe("Registry.addShader with a brush pack", () => {
+    const inkwell = {
+        scope: "brush" as const, name: "Inkwell", textures: [{ name: "grain" }, { nope: 1 }],
+        source: "fn brush(in: BrushIn) -> vec4f { return in.paint; }",
+        properties: { amount: { kind: "number", default: 1, inputs: { value: "amount" } } },
+    };
+
+    it("keeps the scope and its textures, and narrows with brushShader", () => {
+        const r = new Registry();
+        const pack = r.addShader("ink", inkwell);
+        expect(pack.scope).toBe("brush");
+        expect((pack as { textures?: unknown }).textures).toEqual([{ name: "grain" }]);
+        expect(r.brushShader("ink")).toBe(pack);
+        expect(r.fillShader("ink")).toBeUndefined();
+        expect(r.effectShader("ink")).toBeUndefined();
+    });
+
+    it("refuses a different scope under a name it holds", () => {
+        const r = new Registry();
+        r.addShader("ink", inkwell);
+        expect(() => r.addShader("ink", { ...inkwell, scope: "fill" })).toThrow(/already registered/);
+    });
+});
+
 describe("Registry.addEase", () => {
     const bounce = (t: number) => t * t;
     const wobble = (t: number) => 1 - (1 - t) * (1 - t);
