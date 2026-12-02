@@ -21,6 +21,7 @@ pub const K_STROKE_RRECT: u32 = 2;
 pub const K_STROKE_ELLIPSE: u32 = 3;
 pub const K_SHADOW_RRECT: u32 = 4;
 pub const K_PATH: u32 = 5;
+pub const K_RIBBON: u32 = 6;
 /// `Prim::info[0]` flag: the prim's transform is projective (`p` ≠ 0 0 1).
 /// Lets affine fragments skip the perspective row entirely.
 pub const PROJECTIVE: u32 = 0x100;
@@ -64,7 +65,7 @@ pub struct Prim {
 // Projective prims (flag `PROJECTIVE` in info.x) carry the transform's
 // perspective row g h i in a slot their kind leaves unused, keeping the
 // instance at 128 bytes (a 144-byte stride cost ~2% on a card-heavy frame):
-// paths in `rect.xyz` (the shader never reads a path's rect), every other
+// paths and ribbons in `rect.xyz` (the shader never reads their rect), every other
 // kind as f32 bits in `ext.xyz`. See `base_prim`, `path_fields`.
 
 #[derive(Clone, Copy, Debug)]
@@ -251,7 +252,7 @@ fn outset(a: Rect, d: f32) -> Rect {
 /// Flags a non-path prim whose `base_prim` stashed a perspective row in
 /// `ext` (paths are flagged by `path_fields`).
 fn mark_projective(p: &mut Prim) {
-    if p.info[0] & 0xff != K_PATH && p.ext[3] == EXT_ROW {
+    if !matches!(p.info[0] & 0xff, K_PATH | K_RIBBON) && p.ext[3] == EXT_ROW {
         p.info[0] |= PROJECTIVE;
     }
 }
@@ -821,6 +822,10 @@ impl FrameBuilder {
                 }
                 if is_empty(&local) { empty_rect() } else { self.leaf_device(i, &m, local) }
             }
+            Kind::Ribbon => match &s.ribbon[i] {
+                Some(r) if !r.spines.is_empty() => self.leaf_device(i, &m, r.bounds),
+                _ => empty_rect(),
+            },
             Kind::Path => match s.paths.get(s.path[i]) {
                 Some(p) => {
                     let st = &s.stroke[i];
@@ -886,11 +891,16 @@ impl FrameBuilder {
         layer.node_frame = node_frame(m, s.effect_box[i], b, sc);
     }
 
-    fn push_prim(out: &mut Frame, mut p: Prim) {
+    fn push_prim(out: &mut Frame, p: Prim) {
+        let image = if p.info[1] == NONE { NONE } else { out.paint_images.get(p.info[1] as usize).copied().unwrap_or(NONE) };
+        Self::push_run(out, p, image);
+    }
+
+    /// `push_prim`, drawn with paint batch `image` (see `PaintTable::images`).
+    fn push_run(out: &mut Frame, mut p: Prim, image: u32) {
         mark_projective(&mut p);
         let idx = out.prims.len() as u32;
         p.info[3] = out.cur_clip;
-        let image = if p.info[1] == NONE { NONE } else { out.paint_images.get(p.info[1] as usize).copied().unwrap_or(NONE) };
         out.prims.push(p);
         let rect = out.cur_rect;
         let sealed = out.seal == (out.cur, out.targets[out.cur].ops.len());
@@ -956,7 +966,7 @@ impl FrameBuilder {
                 }
                 self.record_sub(s, geom, out, id, ctx, m, opacity);
             }
-            Kind::Rect | Kind::Ellipse | Kind::Path | Kind::Compound | Kind::Text => {
+            Kind::Rect | Kind::Ellipse | Kind::Path | Kind::Compound | Kind::Text | Kind::Ribbon => {
                 let blend = s.blend[i];
                 let alpha = ctx.alpha * opacity;
                 if s.effects[i].iter().any(is_backdrop) {
@@ -964,7 +974,9 @@ impl FrameBuilder {
                 }
                 let foreground = s.effects[i].iter().any(|e| !is_backdrop(e));
                 out.cur_rect = intersect(b, ctx.cull);
-                if blend == BLEND_NORMAL && !foreground {
+                // A ribbon laps over itself, so it fades as a unit.
+                let lapped = s.kind[i] == Kind::Ribbon && (alpha < 1.0 || isolated(s, i));
+                if blend == BLEND_NORMAL && !foreground && !lapped {
                     self.emit_shadow_layers(s, geom, out, id, &m, alpha, ctx.cull);
                     out.cur_rect = intersect(b, ctx.cull);
                     self.emit_leaf(s, geom, out, id, &m, alpha);
@@ -976,7 +988,7 @@ impl FrameBuilder {
                     let r = intersect(b, outset(ctx.cull, bounded_reach(ctx.cull, reach)));
                     let (layer, saved) = out.begin_layer(Layer {
                         rect: [r[0].floor() as i32, r[1].floor() as i32, r[2].ceil() as i32, r[3].ceil() as i32],
-                        opacity: 1.0,
+                        opacity: if lapped { alpha } else { 1.0 },
                         blend,
                         filter: DevFilter::None,
                         target: 0,
@@ -989,7 +1001,7 @@ impl FrameBuilder {
                     self.attach_effects(s, out, layer, i, &m, |_, e| !is_backdrop(e));
                     self.emit_shadow_layers(s, geom, out, id, &m, alpha, r);
                     out.cur_rect = r;
-                    self.emit_leaf(s, geom, out, id, &m, alpha);
+                    self.emit_leaf(s, geom, out, id, &m, if lapped { 1.0 } else { alpha });
                     out.end_layer(layer, saved);
                 }
             }
@@ -1493,6 +1505,27 @@ impl FrameBuilder {
                     }
                 }
             }
+            Kind::Ribbon => {
+                let Some(r) = &s.ribbon[i] else { return };
+                let Some(image) = out.paint_images.get(r.brush as usize).copied().filter(|&b| b != NONE) else { return };
+                let Some(brush) = s.paints.paints.get(r.brush as usize) else { return };
+                for (k, spine) in r.spines.iter().enumerate() {
+                    let at = geom.ribbon(r.hashes[k], self.frame_no, || crate::ribbon::records(spine, r.cap, r.reach, r.prints));
+                    let mut p = Self::base_prim(m, alpha);
+                    let row = p.ext;
+                    p.info = [K_RIBBON, fill, r.prints as u32, 0];
+                    if row[3] == EXT_ROW {
+                        p.info[0] |= PROJECTIVE;
+                        p.rect = [f32::from_bits(row[0]), f32::from_bits(row[1]), f32::from_bits(row[2]), 0.0];
+                    }
+                    p.rect[3] = spine.length;
+                    p.radii = [r.reach, aa, brush.geom[3], brush.geom[2]];
+                    let end = spine.points.len() - 1;
+                    p.quad = [spine.points[0][6], spine.points[end][6], r.cap as f32, spine.closed as u32 as f32];
+                    p.ext = [at, r.counts[k], 0, r.brush];
+                    Self::push_run(out, p, image);
+                }
+            }
             _ => {}
         }
     }
@@ -1922,6 +1955,12 @@ impl FrameBuilder {
         p.quad = outset(o.bounds, aa);
         Self::push_prim(out, p);
     }
+}
+
+/// Whether ribbon `i`'s brush asks for a layer of its own.
+fn isolated(s: &Scene, i: usize) -> bool {
+    let brush = s.ribbon[i].as_ref().and_then(|r| s.paints.paints.get(r.brush as usize));
+    brush.is_some_and(|p| p.color[0] as u32 & (BRUSH_ISOLATE | BRUSH_UNION) != 0)
 }
 
 fn is_backdrop(e: &EffectSpec) -> bool {

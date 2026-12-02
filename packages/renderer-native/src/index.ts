@@ -235,7 +235,7 @@ export class MsText {
     free(): void {}
 }
 
-/** The WASM `validate_shader`: user WGSL (`kind` 0 = fill, 1 = effect) checked without a device, as JSON. */
+/** The WASM `validate_shader`: user WGSL (`kind` 0 = fill, 1 = effect, 11 = brush) checked without a device, as JSON. */
 export function validate_shader(kind: number, source: string): string {
     return native.validateShader(kind, source);
 }

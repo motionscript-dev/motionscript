@@ -10,12 +10,12 @@ import { packFill, type ShaderDiagnostic, type ShaderReport, type ShaderScope, v
 export type { ShaderDiagnostic, ShaderField, ShaderReport, ShaderScope } from "../user-shaders";
 
 /**
- * Validates a WGSL fill or effect with naga (loading the renderer's WASM on
+ * Validates a WGSL fill, effect or brush with naga (loading the renderer's WASM on
  * first use): diagnostics located in `source`, and the reflected `Params`.
  */
 export async function validateShader(scope: ShaderScope, source: string, wasmUrl?: string | URL, textures?: readonly { name: string }[]): Promise<ShaderReport> {
     await loadRendererWasm(wasmUrl);
-    return validate(scope, scope === "fill" ? packFill(source, textures) : source);
+    return validate(scope, scope === "fill" || scope === "brush" ? packFill(source, textures) : source);
 }
 
 /**
@@ -37,6 +37,26 @@ fn sample_<name>(uv: vec2f) -> vec4f    // each of its textures, by name (up to 
 
 // You write:
 fn fill(in: FillIn) -> vec4f            // premultiplied rgba, opacity not folded in
+`,
+    brush: `// Provided to every WGSL brush:
+struct BrushIn {
+    along: f32,     // 0-1 from the whole path's start to its end
+    across: f32,    // -1 on the left of travel, 1 on the right; past them within the brush's reach
+    distance: f32,  // px along the path; runs past 0 and length under a cap
+    length: f32,    // the whole path, px
+    width: f32,     // the stroke here, px
+    pressure: f32,  // 0-1: the profile here, over its thickest
+    local: vec2f,   // px in the node's own space
+    paint: vec4f,   // the stroke's fill at this pixel, premultiplied
+    time: f32,      // the node's elapsed seconds
+    scale: f32,     // device px per px
+    seed: f32,
+}
+var<uniform> u: Params;                 // your struct Params, if you declare one
+fn sample_<name>(uv: vec2f) -> vec4f    // each of the brush's textures, by name (up to four), premultiplied
+
+// You write:
+fn brush(in: BrushIn) -> vec4f          // premultiplied rgba; the edges at ±1 are anti-aliased where reach is 0
 `,
     effect: `// Provided to every WGSL effect:
 struct EffectIn {

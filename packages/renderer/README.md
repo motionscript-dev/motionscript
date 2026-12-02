@@ -133,7 +133,7 @@ iterations per pixel and a compile that takes over 10 s fails
 
 ### User shaders (WGSL)
 
-Shader fills and shader effects are WGSL, written against the contract in
+Shader fills, shader effects and shader brushes are WGSL, written against the contract in
 [DESIGN.md §6.3](DESIGN.md#63-user-shaders-wgsl-built-2026-11-02). A session
 validates each new source with naga, compiles its pipelines in the background
 and draws it once they are ready (an export, and any settled frame, waits). A
@@ -150,7 +150,7 @@ editor the package also exports:
 - `WGSL_PRELUDE`: what the renderer puts in front of the author's code, to show
   beside the editor.
 
-`node scripts/validate-wgsl.mjs fill|effect <files>` runs the same validation
+`node scripts/validate-wgsl.mjs fill|effect|brush <files>` runs the same validation
 in Node (after `pnpm build:wasm`), and `pnpm dev` serves `web/shaders.html`,
 a page that drives the preview (http://localhost:5190/shaders.html).
 

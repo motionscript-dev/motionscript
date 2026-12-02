@@ -1,0 +1,208 @@
+// A brushed stroke: quads between a spine's point records (ribbon.rs), running
+// the brush program over stroke coordinates. Appended to prim.wgsl.
+
+const RIBBON_BREAK: u32 = 1u;
+const RIBBON_START: u32 = 2u;
+const RIBBON_END: u32 = 4u;
+const RIBBON_CAPPED: u32 = 8u;
+
+struct RibbonPoint {
+    pos: vec2f,
+    tangent: vec2f,
+    // Reach left and right of travel, px.
+    side: vec2f,
+    d: f32,
+    pressure: f32,
+    flags: u32,
+}
+
+// What a built-in program may read past `BrushIn`.
+struct RibbonIn {
+    a: RibbonPoint,
+    b: RibbonPoint,
+    // Px past the open end nearest (negative inside), and the place on the stretch drawn.
+    past: f32,
+    // Px inside the end a leg runs on to at a corner, less the brush's reach.
+    leg: f32,
+    span: vec2f,
+    closed: bool,
+    cap: f32,
+    // Signed px left of the spine, and half the width on that side.
+    off: f32,
+    half: f32,
+    weight: f32,
+    step: f32,
+    ddx: vec2f,
+    ddy: vec2f,
+}
+var<private> rib: RibbonIn;
+
+struct RibbonOut {
+    @builtin(position) pos: vec4f,
+    @location(0) local: vec2f,
+    @location(1) @interpolate(flat) inst: u32,
+    @location(2) @interpolate(flat) seg: u32,
+}
+
+// prim: rect.w the contour's length; radii = reach, AA reach, weight, print
+// step; quad = the stretch drawn, the cap, closed; info.z 1 = prints;
+// ext = first record, records, 0, brush paint.
+fn ribbon_point(pr: Prim, i: u32) -> RibbonPoint {
+    let p = segs[pr.ext.x + i * 2u];
+    let q = segs[pr.ext.x + i * 2u + 1u];
+    var o: RibbonPoint;
+    o.flags = u32(floor(q.w * 0.5));
+    o.pressure = q.w - 2.0 * f32(o.flags);
+    o.tangent = p.zw;
+    o.side = q.xy;
+    // An end runs on by its AA ramp.
+    let end = f32((o.flags & RIBBON_END) >> 2u) - f32((o.flags & RIBBON_START) >> 1u);
+    o.pos = p.xy + p.zw * (end * pr.radii.y);
+    o.d = q.z + end * pr.radii.y;
+    return o;
+}
+
+fn left_of(t: vec2f) -> vec2f {
+    return vec2f(t.y, -t.x);
+}
+
+// Prints sit at whole steps of the whole contour, so drawing less of it moves none.
+fn print_step(pr: Prim) -> f32 {
+    return pr.rect.w / max(round(pr.rect.w / max(pr.radii.w, 1e-3)), 1.0);
+}
+
+@vertex
+fn vs_ribbon(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> RibbonOut {
+    let pr = prims[ii];
+    let seg = vi / 6u;
+    let k = vi % 6u;
+    let ahead = ((0x32u >> k) & 1u) == 1u;
+    let left = ((0x2Cu >> k) & 1u) == 0u;
+    let a = ribbon_point(pr, seg);
+    let b = ribbon_point(pr, seg + 1u);
+    var o: RibbonOut;
+    o.inst = ii;
+    o.seg = seg;
+    var none = (b.flags & RIBBON_BREAK) != 0u;
+    var local: vec2f;
+    if (pr.info.z == 1u) {
+        let step = print_step(pr);
+        let first = ceil(a.d / step) * step;
+        // The print on the contour's very end belongs to the last stretch.
+        none = none || first > b.d || (first == b.d && b.d < pr.rect.w);
+        let delta = b.pos - a.pos;
+        let len = length(delta);
+        let dir = select(a.tangent, delta / max(len, 1e-9), len > 1e-6);
+        let r = max(max(a.side.x, a.side.y), max(b.side.x, b.side.y)) + pr.radii.x + pr.radii.y;
+        local = select(a.pos - dir * r, b.pos + dir * r, ahead) + left_of(dir) * select(-r, r, left);
+    } else {
+        var p = a;
+        if (ahead) {
+            p = b;
+        }
+        let grow = pr.radii.x + pr.radii.y;
+        local = p.pos + left_of(p.tangent) * select(-(p.side.y + grow), p.side.x + grow, left);
+    }
+    o.local = local;
+    o.pos = to_clip(to_device(pr, local));
+    if (none) {
+        o.pos = vec4f(2.0, 2.0, 0.0, 1.0);
+    }
+    return o;
+}
+
+// How far from a to b the cross line through `p` sits: cross lines turn evenly
+// from one point's to the other's, so `t` meets its neighbours' at both ends.
+// Not held to 0–1: derivatives read it just past a quad's edge.
+fn ribbon_t(a: RibbonPoint, b: RibbonPoint, p: vec2f) -> f32 {
+    let delta = b.pos - a.pos;
+    let turn = b.tangent - a.tangent;
+    let q = p - a.pos;
+    let c0 = dot(q, a.tangent);
+    let c1 = dot(q, turn) - dot(delta, a.tangent);
+    let c2 = -dot(delta, turn);
+    let root = sqrt(max(c1 * c1 - 4.0 * c2 * c0, 0.0));
+    let k = -0.5 * (c1 + select(root, -root, c1 < 0.0));
+    return clamp(c0 / select(k, 1e-6, abs(k) < 1e-6), -4.0, 5.0);
+}
+
+fn srgb_encode(c: vec3f) -> vec3f {
+    let x = max(c, vec3f(0.0));
+    return select(1.055 * pow(x, vec3f(1.0 / 2.4)) - 0.055, x * 12.92, x <= vec3f(0.0031308));
+}
+
+@fragment
+fn fs_ribbon(in: RibbonOut) -> @location(0) vec4f {
+    let pr = prims[in.inst];
+    let a = ribbon_point(pr, in.seg);
+    let b = ribbon_point(pr, in.seg + 1u);
+    let ddx = dpdx(in.local);
+    let ddy = dpdy(in.local);
+    let t = ribbon_t(a, b, in.local);
+    let tangent = normalize(mix(a.tangent, b.tangent, t));
+    let delta = in.local - mix(a.pos, b.pos, t);
+    let off = dot(delta, left_of(tangent));
+    let d = mix(a.d, b.d, t);
+    let side = max(mix(a.side, b.side, t), vec2f(0.0));
+    let half = max(select(side.y, side.x, off > 0.0), 1e-4);
+    let px = max(length(vec2f(dpdx(off), dpdy(off))), 1e-6);
+    let closed = pr.quad.w == 1.0;
+    let ends = vec2f(pr.quad.x - d, d - pr.quad.y);
+    rib.a = a;
+    rib.b = b;
+    rib.span = pr.quad.xy;
+    rib.closed = closed;
+    rib.cap = pr.quad.z;
+    rib.past = select(max(ends.x, ends.y), -1e6, closed);
+    rib.leg = 1e6;
+    if ((b.flags & (RIBBON_END | RIBBON_CAPPED)) == RIBBON_END) {
+        rib.leg = b.d - d - pr.radii.y - pr.radii.x;
+    }
+    if ((a.flags & (RIBBON_START | RIBBON_CAPPED)) == RIBBON_START) {
+        rib.leg = min(rib.leg, d - a.d - pr.radii.y - pr.radii.x);
+    }
+    rib.off = off;
+    rib.half = half;
+    rib.weight = pr.radii.z;
+    rib.step = print_step(pr);
+    rib.ddx = ddx;
+    rib.ddy = ddy;
+
+    var bi: BrushIn;
+    let brush_paint = paints[pr.ext.w];
+    bi.distance = d;
+    bi.length = pr.rect.w;
+    bi.along = clamp(d / max(pr.rect.w, 1e-6), 0.0, 1.0);
+    bi.across = -off / half;
+    bi.width = side.x + side.y;
+    bi.pressure = mix(a.pressure, b.pressure, t);
+    bi.local = in.local;
+    bi.seed = brush_paint.geom.x;
+    bi.time = brush_paint.geom.y;
+    bi.scale = inverseSqrt(max(abs(ddx.x * ddy.y - ddx.y * ddy.x), 1e-12));
+    var fill = vec4f(1.0);
+    if (pr.info.y != PAINT_NONE) {
+        fill = eval_paint(pr.info.y, in.local, ddx, ddy);
+        if (vp.flags.x == 1u) {
+            fill = vec4f(srgb_encode(fill.rgb), fill.a);
+        }
+    }
+    bi.paint = vec4f(fill.rgb * fill.a, fill.a);
+    let c = brush(bi);
+
+    var cover = 1.0;
+    if (pr.info.z == 0u && pr.radii.x <= 0.0) {
+        // A program drawing within the stroke: its edge and ends are ours.
+        var past = abs(off) - half;
+        if (pr.quad.z == 1.0) {
+            past = length(vec2f(max(rib.past, 0.0), off)) - half;
+        } else {
+            past = max(past, rib.past - select(0.0, half, pr.quad.z == 2.0));
+        }
+        cover = clamp(0.5 - past / px, 0.0, 1.0);
+        cover *= clamp(rib.leg / px + 0.5, 0.0, 1.0);
+    }
+    let w = working(vec4f(select(vec3f(0.0), c.rgb / c.a, c.a > 0.0), c.a));
+    let alpha = w.a * pr.t.z * cover * clip_value(pr.info.w, device_pos(in.pos.xy));
+    return vec4f(w.rgb * alpha, alpha);
+}

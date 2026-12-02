@@ -95,6 +95,41 @@ export type Paint =
 export type ProceduralFill =
     | DotGridFillResolved | GridFillResolved | StripeFillResolved | NoiseFillResolved | FractalNoiseFillResolved;
 
+/** One stretch of a stroke's path, as a ribbon is drawn along it: 8 floats a point (x, y, tangent, reach left and right, arc length, pressure, which is −1 − pressure where the path turns sharply). */
+export interface RibbonSpine {
+    points: Float32Array;
+    closed: boolean;
+    /** Arc length of the whole contour it is a stretch of. */
+    length: number;
+}
+
+/** The WGSL program a ribbon runs in stroke coordinates, or one of the renderer's own (`builtin:<name>`). */
+export interface BrushProgram {
+    source: string;
+    uniforms: Record<string, number | number[]>;
+    /** Its named textures in order; null binds nothing in that place. */
+    textures: readonly (ImageAsset | null)[];
+    seed: number;
+    time: number;
+    /** The stroke's weight, px. */
+    weight: number;
+    /** Px between the prints of a program that lays them along the spine (`builtin:stamp`). */
+    step?: number;
+    /** Drawn into a half-float layer of its own: for marks that build up. */
+    isolate?: boolean;
+    /** Where the ribbon overlaps itself, the stronger of the two rather than one over the other. */
+    union?: boolean;
+}
+
+/** A stroke drawn along its spines by a brush program; `fill` is what the program's `paint` is. */
+export interface RibbonSpec {
+    spines: readonly RibbonSpine[];
+    brush: BrushProgram;
+    cap: "butt" | "round" | "square";
+    /** How far past the stroke's width the brush draws, px. */
+    reach: number;
+}
+
 export interface StrokeStyle {
     paint: Paint;
     width: number;
@@ -131,8 +166,8 @@ export interface PathData {
     points: Float32Array;
 }
 
-export type Kind = "group" | "rect" | "ellipse" | "path" | "compound" | "text";
-export const KIND_CODE: Record<Kind, number> = { group: 0, rect: 1, ellipse: 2, path: 3, compound: 4, text: 5 };
+export type Kind = "group" | "rect" | "ellipse" | "path" | "compound" | "text" | "ribbon";
+export const KIND_CODE: Record<Kind, number> = { group: 0, rect: 1, ellipse: 2, path: 3, compound: 4, text: 5, ribbon: 6 };
 
 export interface TextRunSpec {
     text: string;
@@ -211,7 +246,8 @@ export const D = {
     MASK: 1 << 14,
     TEXT: 1 << 15,
     EFFECTS: 1 << 16,
-    ALL: (1 << 17) - 1,
+    RIBBON: 1 << 17,
+    ALL: (1 << 18) - 1,
 } as const;
 
 export class Node {
@@ -231,6 +267,7 @@ export class Node {
     mask?: MaskMode;
     members?: Member[];
     text?: TextSpec;
+    ribbon?: RibbonSpec;
     /** core NodeEffects (built with core's `Effects`), in authored order. */
     effects?: object[];
     /** Seconds the node's effects animate with (its elapsed time). */
@@ -290,6 +327,9 @@ export class Doc {
     }
     textNode(parent: Node, props: Props) {
         return this.add(parent, "text", props);
+    }
+    ribbonNode(parent: Node, props: Props) {
+        return this.add(parent, "ribbon", props);
     }
 
     addImage(source: ImageAsset["source"], width: number, height: number, opts: { mipmaps?: boolean } = {}): ImageAsset {

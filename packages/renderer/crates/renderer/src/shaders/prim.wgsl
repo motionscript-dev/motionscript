@@ -64,6 +64,7 @@ const K_STROKE_RRECT: u32 = 2u;
 const K_STROKE_ELLIPSE: u32 = 3u;
 const K_SHADOW_RRECT: u32 = 4u;
 const K_PATH: u32 = 5u;
+const K_RIBBON: u32 = 6u;
 const PAINT_NONE: u32 = 0xffffffffu;
 // info.x flag: the transform has a perspective row (prim.p isn't 0 0 1).
 const PROJECTIVE: u32 = 0x100u;
@@ -79,12 +80,12 @@ struct VOut {
 // and paints are evaluated in local space through the inverse map per
 // pixel) and clips the quad where it crosses w = 0.
 // The perspective row g h i: 0 0 1 unless flagged PROJECTIVE, then packed
-// in a slot the kind leaves unused (paths: rect.xyz, others: ext.xyz bits).
+// in a slot the kind leaves unused (paths and ribbons: rect.xyz, others: ext.xyz bits).
 fn persp(pr: Prim) -> vec3f {
     if ((pr.info.x & PROJECTIVE) == 0u) {
         return vec3f(0.0, 0.0, 1.0);
     }
-    if ((pr.info.x & 0xffu) == K_PATH) {
+    if ((pr.info.x & 0xffu) == K_PATH || (pr.info.x & 0xffu) == K_RIBBON) {
         return pr.rect.xyz;
     }
     return bitcast<vec3f>(pr.ext.xyz);

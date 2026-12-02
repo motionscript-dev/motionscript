@@ -1,14 +1,14 @@
-// User shaders: WGSL fills and effects written against the contract in
+// User shaders: WGSL fills, effects and brushes written against the contract in
 // DESIGN.md §6.3. naga (in the WASM) validates and reflects a source at once;
 // the browser then compiles its pipelines asynchronously, and only when they
 // are ready does the renderer draw with them. A frame never waits: until then
-// the fill draws nothing and the effect passes its input through.
+// the fill or brush draws nothing and the effect passes its input through.
 
 import { validate_shader } from "../pkg/ms_renderer.js";
 import type { Renderer } from "../pkg/ms_renderer.js";
 
-/** What a shader is: a 2D fill or effect, or one of 3D's (a surface, a sky, a post pass, a generated texture…). */
-export type ShaderScope = "fill" | "effect" | "surface" | "sky" | "post" | "texel" | "element" | "kernel" | "draw" | "volume" | "air";
+/** What a shader is: a 2D fill, effect or brush, or one of 3D's (a surface, a sky, a post pass, a generated texture…). */
+export type ShaderScope = "fill" | "effect" | "surface" | "sky" | "post" | "texel" | "element" | "kernel" | "draw" | "volume" | "air" | "brush";
 
 /** One problem in an author's source. `line`/`column` are 1-based; 0 = not in the source. */
 export interface ShaderDiagnostic {
@@ -49,7 +49,7 @@ export interface ShaderReport {
 }
 
 /** The renderer's shader kinds (`KIND_*`). */
-const KIND = { fill: 0, effect: 1, surface: 2, sky: 3, post: 4, texel: 5, element: 6, kernel: 7, draw: 8, volume: 9, air: 10 } as const satisfies Record<ShaderScope, number>;
+const KIND = { fill: 0, effect: 1, surface: 2, sky: 3, post: 4, texel: 5, element: 6, kernel: 7, draw: 8, volume: 9, air: 10, brush: 11 } as const satisfies Record<ShaderScope, number>;
 
 function parse(json: string): ShaderReport {
     const r = JSON.parse(json) as ShaderReport;
@@ -57,12 +57,17 @@ function parse(json: string): ShaderReport {
     return r;
 }
 
-/** A fill's source with its textures named, so each reads as `sample_<name>(uv)` (the renderer's packed form, `user_shader3d.rs` `unpack`). */
+/** A fill's or brush's source with its textures named, so each reads as `sample_<name>(uv)` (the renderer's packed form, `user_shader3d.rs` `unpack`). */
 export function packFill(source: string, textures: readonly { name: string }[] | undefined): string {
     const names = (textures ?? []).map((t) => t.name).filter((n) => /^[a-z][a-zA-Z0-9]*$/.test(n));
     // Only a source that names one needs it: the others compile as they always have.
     if (!names.some((n) => n !== "texture" && new RegExp(`\\bsample_${n}\\b`).test(source))) return source;
-    return `\u0001${names.slice(0, 4).map((n) => ["tex", n, "2d", "1"].join("\u001f")).join("\u001e")}\u0002${source}`;
+    return packNamed(source, names.slice(0, 4));
+}
+
+/** `source` with textures `names` declared, in order. */
+export function packNamed(source: string, names: readonly string[]): string {
+    return `\u0001${names.map((n) => ["tex", n, "2d", "1"].join("\u001f")).join("\u001e")}\u0002${source}`;
 }
 
 /** Validates a source with naga; needs the renderer's WASM loaded (`loadRendererWasm`). */
@@ -195,8 +200,8 @@ export class UserShaders {
                     return;
                 }
                 // A 3D program's pipelines depend on what draws with it, so the renderer makes each at its first use.
-                const formats = p.scope === "fill" || p.scope === "effect" ? this.r.shader_formats(KIND[p.scope]) : [];
-                await withinTimeout(Promise.all(formats.map((f) => device.createRenderPipelineAsync(pipelineDesc(device, module, p.scope as "fill" | "effect", f)))), "build its pipelines");
+                const formats = isFlat(p.scope) ? this.r.shader_formats(KIND[p.scope]) : [];
+                await withinTimeout(Promise.all(formats.map((f, k) => device.createRenderPipelineAsync(pipelineDesc(device, module, p.scope as FlatScope, f, p.scope === "brush" && k === formats.length - 1)))), "build its pipelines");
                 this.r.shader_build(p.id);
             } else {
                 this.r.shader_build(p.id);
@@ -225,7 +230,7 @@ const VIS = 3; // VERTEX | FRAGMENT
 
 /**
  * gpu.rs's bind group layouts for user pipelines, by group, one entry per
- * binding from 0. `layout_parity_test.rs` holds them equal to gpu.rs's.
+ * binding from 0 (a brush's are a fill's). `layout_parity_test.rs` holds them equal to gpu.rs's.
  */
 export const USER_LAYOUTS = {
     fill: [
@@ -248,22 +253,30 @@ const ENTRY: Record<string, object> = {
     "unfilterable-2d-array": { texture: { sampleType: "unfilterable-float", viewDimension: "2d-array" } },
 };
 
-function layouts(device: any, scope: "fill" | "effect"): any[] {
-    return USER_LAYOUTS[scope].map((group) => device.createBindGroupLayout({ entries: group.map((kind, binding) => ({ binding, visibility: VIS, ...ENTRY[kind] })) }));
+type FlatScope = "fill" | "effect" | "brush";
+const isFlat = (scope: ShaderScope): scope is FlatScope => scope === "fill" || scope === "effect" || scope === "brush";
+/** Entry points by 2D scope. */
+const ENTRIES: Record<FlatScope, [vertex: string, fragment: string]> = {
+    fill: ["ms_vs_quad", "ms_fs_prim"], effect: ["ms_vs_effect", "ms_fs_effect"], brush: ["ms_vs_ribbon", "ms_fs_ribbon"],
+};
+
+function layouts(device: any, scope: FlatScope): any[] {
+    return USER_LAYOUTS[scope === "effect" ? "effect" : "fill"].map((group) => device.createBindGroupLayout({ entries: group.map((kind, binding) => ({ binding, visibility: VIS, ...ENTRY[kind] })) }));
 }
 
-function pipelineDesc(device: any, module: any, scope: "fill" | "effect", format: string): object {
-    const over = { srcFactor: "one", dstFactor: "one-minus-src-alpha", operation: "add" };
-    const fill = scope === "fill";
+/** `union`: a brush's last pipeline, which keeps the stronger of what overlaps (gpu.rs `blend_state`). */
+function pipelineDesc(device: any, module: any, scope: FlatScope, format: string, union: boolean): object {
+    const mix = union ? { srcFactor: "one", dstFactor: "one", operation: "max" } : { srcFactor: "one", dstFactor: "one-minus-src-alpha", operation: "add" };
+    const [vertex, fragment] = ENTRIES[scope];
     return {
         layout: device.createPipelineLayout({ bindGroupLayouts: layouts(device, scope) }),
-        vertex: { module, entryPoint: fill ? "ms_vs_quad" : "ms_vs_effect", buffers: [] },
+        vertex: { module, entryPoint: vertex, buffers: [] },
         primitive: { topology: "triangle-list", cullMode: "none" },
         multisample: { count: 1 },
         fragment: {
             module,
-            entryPoint: fill ? "ms_fs_prim" : "ms_fs_effect",
-            targets: [{ format, ...(fill ? { blend: { color: over, alpha: over } } : {}), writeMask: 0xf }],
+            entryPoint: fragment,
+            targets: [{ format, ...(scope === "effect" ? {} : { blend: { color: mix, alpha: mix } }), writeMask: 0xf }],
         },
     };
 }

@@ -139,7 +139,7 @@ export class Renderer {
      */
     set_surface(id: number, root: number, width: number, height: number): void;
     /**
-     * Validates user shader `source` (`kind` 0 = fill, 1 = effect) and,
+     * Validates user shader `source` (`kind` 0 = fill, 1 = effect, 11 = brush) and,
      * when valid, adds it as program `id` on this device. Its draws are
      * skipped until `shader_build`; the caller compiles the pipelines
      * asynchronously first (see `web/src/user-shaders.ts`). Returns the
@@ -197,7 +197,7 @@ export function set_panic_listener(listener?: Function | null): void;
 export function start(): void;
 
 /**
- * Validates a user shader without a device: `kind` 0 = fill, 1 = effect.
+ * Validates a user shader without a device: `kind` 0 = fill, 1 = effect, 11 = brush.
  * JSON `{ ok, diagnostics: [{ line, column, length, message }], fields:
  * [{ name, offset, scalar, components, elements, stride, type }], size, wgsl }`;
  * `line` is 1-based in `source`, 0 for a problem outside it.

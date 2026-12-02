@@ -28,7 +28,7 @@ function membersOf(scope: ShaderScope, source: string): readonly string[] | null
     return known;
 }
 
-/** What a WGSL fill or effect's uniforms and its `Params` disagree on, and a contract newer than this renderer's. */
+/** What a WGSL fill, effect or brush's uniforms and its `Params` disagree on, and a contract newer than this renderer's. */
 export function shaderParamIssues(scope: ShaderScope, shader: { source?: string; language?: string; contract?: number; uniforms?: unknown; textures?: readonly { name: string }[] }): RenderIssue[] {
     const source = shader.source ?? "";
     const contract = shaderContractOf(shader);
@@ -40,7 +40,7 @@ export function shaderParamIssues(scope: ShaderScope, shader: { source?: string;
             message: `A WGSL shader ${scope} is written for shader contract ${contract}; this renderer implements ${WGSL_CONTRACT}, so it may not draw as intended.`,
         });
     }
-    const names = membersOf(scope, scope === "fill" ? packFill(source, shader.textures) : source);
+    const names = membersOf(scope, scope === "fill" || scope === "brush" ? packFill(source, shader.textures) : source);
     if (!names) return out;
     const values = normalizeUniforms((shader.uniforms ?? {}) as Parameters<typeof normalizeUniforms>[0]);
     for (const name of Object.keys(values)) {

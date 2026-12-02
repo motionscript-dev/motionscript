@@ -46,7 +46,7 @@ describe("validate_shader", () => {
     it("reports valid and broken WGSL as the WASM build does", () => {
         const good = "struct Params { tint: vec4f }\nfn fill(p: vec2f) -> vec4f { return params.tint; }";
         const bad = "fn fill(p: vec2f) -> vec4f { return nope; }";
-        for (const [kind, source] of [[0, good], [0, bad], [1, bad]] as const) {
+        for (const [kind, source] of [[0, good], [0, bad], [1, bad], [11, "fn brush(in: BrushIn) -> vec4f { return in.paint; }"], [11, "builtin:wash"]] as const) {
             expect(validate_shader(kind, source)).toBe(wasm.validate_shader(kind, source));
         }
         expect(JSON.parse(validate_shader(0, bad)).ok).toBe(false);

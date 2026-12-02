@@ -2,6 +2,7 @@
 //! into WASM memory. Each record is `opcode, payload…`; floats travel as their
 //! IEEE bits. `web/src/protocol.ts` is the writer and must match this file.
 
+use crate::ribbon::{self, Ribbon, Spine};
 use crate::scene::*;
 
 pub const OP_CREATE: u32 = 1;
@@ -28,8 +29,14 @@ pub const OP_DEF_PAINT: u32 = 20;
 pub const OP_DEF_PATH: u32 = 21;
 pub const OP_DEF_DASH: u32 = 22;
 pub const OP_FREE_PATH: u32 = 24;
+pub const OP_RIBBON: u32 = 25;
 pub const OP_ROOT: u32 = 30;
 pub const OP_VIEWPORT: u32 = 31;
+
+/// Ops that write one node, its id first.
+fn writes_node(op: u32) -> bool {
+    (OP_CREATE..=OP_TRANSFORM3).contains(&op) || op == OP_RIBBON
+}
 
 struct Reader<'a> {
     w: &'a [u32],
@@ -95,10 +102,10 @@ fn apply_ops(scene: &mut Scene, words: &[u32], rev: u64, touched: &mut Vec<u32>,
         apply_op(scene, &mut r, rev, touched)?;
         // Content tracking: each node's ops and each definition, by their words.
         let op = words[start];
-        let has_id = (OP_CREATE..=OP_TRANSFORM3).contains(&op) || matches!(op, OP_DEF_PAINT | OP_DEF_PATH | OP_DEF_DASH | OP_FREE_PATH);
+        let has_id = writes_node(op) || matches!(op, OP_DEF_PAINT | OP_DEF_PATH | OP_DEF_DASH | OP_FREE_PATH);
         let id = if has_id { words.get(start + 1).copied().unwrap_or(NONE) } else { NONE };
         let h = hash_words(&words[start..r.i]);
-        if (OP_CREATE..=OP_TRANSFORM3).contains(&op) {
+        if writes_node(op) {
             scene.add_words(id, h, rev, written);
         } else if scene.def_words.insert((op, id), h).is_some_and(|old| old != h) {
             // A redefinition may change any node using it; a new id changes
@@ -114,7 +121,7 @@ fn apply_op(scene: &mut Scene, r: &mut Reader, rev: u64, touched: &mut Vec<u32>)
     {
         let op = r.u()?;
         // Node ops start with the node id: note it for change tracking.
-        if (OP_CREATE..=OP_EFFECTS).contains(&op) {
+        if (OP_CREATE..=OP_EFFECTS).contains(&op) || op == OP_RIBBON {
             if let Some(&id) = words.get(r.i) {
                 touched.push(id);
             }
@@ -296,6 +303,38 @@ fn apply_op(scene: &mut Scene, r: &mut Reader, rev: u64, touched: &mut Vec<u32>)
                 }
                 scene.effects[id] = list;
             }
+            OP_RIBBON => {
+                let id = r.u()? as usize;
+                let (brush, cap, reach, prints) = (r.u()?, r.u()? as u8, r.f()?, r.u()? != 0);
+                let n = r.u()? as usize;
+                let (mut spines, mut hashes, mut counts) = (Vec::with_capacity(n), Vec::with_capacity(n), Vec::with_capacity(n));
+                let mut bounds = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+                for _ in 0..n {
+                    let from = r.i;
+                    let closed = r.u()? != 0;
+                    let length = r.f()?;
+                    let mut points = Vec::new();
+                    for _ in 0..r.u()? {
+                        let mut p = [0.0; 8];
+                        for v in &mut p {
+                            *v = r.f()?;
+                        }
+                        points.push(p);
+                    }
+                    if points.len() < 2 {
+                        continue;
+                    }
+                    let shape = [cap as u32, reach.to_bits(), prints as u32];
+                    hashes.push(hash_words(&words[from..r.i]).rotate_left(17) ^ hash_words(&shape));
+                    let spine = Spine { points, closed, length };
+                    let records = ribbon::records(&spine, cap, reach, prints);
+                    counts.push(records.len() as u32 / 2);
+                    let b = ribbon::bounds(&records, reach);
+                    bounds = [bounds[0].min(b[0]), bounds[1].min(b[1]), bounds[2].max(b[2]), bounds[3].max(b[3])];
+                    spines.push(spine);
+                }
+                scene.ribbon[id] = Some(Ribbon { brush, cap, reach, prints, spines, hashes, counts, bounds });
+            }
             OP_MASK => {
                 let id = r.u()? as usize;
                 scene.mask[id] = r.u()? as u8;
@@ -330,7 +369,7 @@ fn apply_op(scene: &mut Scene, r: &mut Reader, rev: u64, touched: &mut Vec<u32>)
                 }
                 // Image paints carry their image id in color.z (see paint docs
                 // in prim.wgsl); the frame builder batches draws by it.
-                let image = if kind & 0xff == PAINT_IMAGE || kind & 0xff == PAINT_USER { color[2] as u32 } else { NONE };
+                let image = if kind & 0xff == PAINT_IMAGE || matches!(kind & 0xff, PAINT_USER | PAINT_BRUSH) { color[2] as u32 } else { NONE };
                 scene.paints.define(id, GpuPaint { head: [kind, 0, 0, image], color, geom }, stops);
             }
             OP_DEF_PATH => {

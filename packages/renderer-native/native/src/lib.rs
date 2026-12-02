@@ -403,7 +403,7 @@ impl Text {
     }
 }
 
-/// Validates a user shader without a device (`kind` 0 = fill, 1 = effect); the WASM `validate_shader`'s JSON.
+/// Validates a user shader without a device (`kind` 0 = fill, 1 = effect, 11 = brush); the WASM `validate_shader`'s JSON.
 #[napi]
 pub fn validate_shader(kind: u32, source: String) -> String {
     ms_renderer::user_shader::report_json(&ms_renderer::user_shader::compile(kind, &source))
