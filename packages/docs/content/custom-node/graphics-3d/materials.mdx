@@ -57,7 +57,7 @@ The shorthand is what a designer writes; the descriptor is the renderer's vocabu
 | `Mat.lineBasic` / `Mat.lineDashed` | no | Lines |
 | `Mat.sprite` | no | Camera-facing quads |
 | `Mat.shadow` | – | Catches shadows on an otherwise invisible surface |
-| `Mat.shader` | – | Raw GLSL |
+| `Mat.shader` | your choice | A surface of your own, in WGSL. See [Shaders](./shaders) |
 
 Reach for `Mat.standard` by default. Use `Mat.physical` only when a surface genuinely needs glass, car paint or fabric. `unlit` on a mesh node picks `Mat.basic` for you.
 
@@ -170,19 +170,29 @@ The stage's own `environment` prop does not render yet. See [Environment](./scen
 | `specularIntensity`, `specularColor` | Non-metal specular tint |
 | `anisotropy`, `anisotropyRotation` | Brushed metal, hair |
 
-## Raw GLSL
+## Shaders
 
-`Mat.shader` is the full escape hatch:
+`Mat.shader` takes a surface written in WGSL. Define `surface` and the scene lights, shadows and fogs it like any other material:
 
-```tsx
-Mat.shader({
-  vertex: vertexSource,
-  fragment: fragmentSource,
-  uniforms: { uTime: phase(), uColor: [1, 0.3, 0.2] },
-})
+```ts
+const RUST = `
+struct Params { amount: f32 }
+
+fn surface(in: SurfaceIn) -> Surface {
+  var s = new_surface(in);
+  let m = smoothstep(0.4, 0.6, fbm(in.world.xz * 2.0) * u.amount);
+  s.color = mix(vec3f(0.5), vec3f(0.35, 0.12, 0.04), m);
+  s.roughness = mix(0.2, 0.9, m);
+  s.metalness = 1.0 - m;
+  return s;
+}`;
+
+new Graphics3D().sphere({ radius: 1, material: Mat.shader(RUST, { uniforms: { amount: 0.8 } }) });
 ```
 
-Uniform values are free to animate. Changing the shader source recompiles the program, so keep the source constant and drive it through uniforms. A shader replaces the built-in shading model rather than wrapping it, so write its lighting yourself. The `extends` option the type declares (`'standard'`, `'basic'`, `'phong'`) is not read: it is inert, and the first material that sets it logs a warning in development.
+Uniform values are free to animate. A change to the source recompiles, so keep it in a constant and drive it through uniforms. [Shaders](./shaders) has the rest: your own colour, moving vertices, textures, buffers, skies and particles.
+
+The old form, `Mat.shader({ vertex, fragment })`, took GLSL. It is kept so that stored scenes still open, it is deprecated, and it has never drawn: a mesh with it logs a warning in development.
 
 ## Escape hatches, in order
 
@@ -190,7 +200,7 @@ When a descriptor does not expose what you need, work down this list:
 
 1. The full parameter surface on the named descriptor.
 2. Arbitrary vertex data with `Geo.buffer` or `Geo.parametric`.
-3. Raw GLSL with `Mat.shader`.
+3. WGSL of your own, with `Mat.shader` and the rest of [Shaders](./shaders).
 4. A `params` object, passed straight through to the underlying renderer object.
 
 `params` is read on materials, lights and cameras. It is the last resort, since what it accepts is renderer-specific. It is **not applied** on geometries, the environment or post effects, so setting it there does nothing; in development the first one logs a warning. Set a geometry's own fields instead.

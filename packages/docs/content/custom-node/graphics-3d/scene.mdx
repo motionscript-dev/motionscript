@@ -105,11 +105,32 @@ The stage's `environment` is a fill whose image layer names the picture, a 360 d
 Canvas3D({ environment: { type: 'image', src: '/sky.hdr' } })
 ```
 
-:::caution Not rendered yet
-No backend loads an HDR, EXR or cubemap panorama yet, so a stage's `environment` is recorded and lights nothing, and in development the first one logs a warning. Empty, the default, is no environment.
-:::
+An `.hdr` or `.exr` file holds real light, so a window in it can be a hundred times brighter than its walls; an ordinary image works too, and lights more flatly. Empty, the default, is no environment.
 
-The environment that does render today is the generated studio, a flat, neutral grey interior: enough variation to give metal something to reflect, with no tint. It needs no asset, and it is set from a node of your own whose `render` calls `ctx.environment({ preset: 'studio' })`; see [Taking over from a node](#taking-over-from-a-node). That call also takes `intensity`, `background` (draw the environment behind the scene as an infinitely distant sky that turns with the camera), `blur` (the background only, `0` to `1`) and `rotation`.
+A node of your own sets one from its `render`, with more to say about it (see [Taking over from a node](#taking-over-from-a-node)). `Env` builds each kind:
+
+```ts
+ctx.environment(Env.image('sky.hdr', { background: true, rotation: [0, 40, 0] }))
+ctx.environment(Env.cube(['px.png', 'nx.png', 'py.png', 'ny.png', 'pz.png', 'nz.png']))
+ctx.environment(Env.studio())
+ctx.environment(Env.shader(SKY, { background: true }))
+```
+
+| Builder | What it is |
+|---|---|
+| `Env.image(src)` | A 360 degree panorama, twice as wide as it is tall: `.hdr`, `.exr` or an image |
+| `Env.cube(faces)` | Six square faces, in three's order: +X, -X, +Y, -Y, +Z, -Z |
+| `Env.studio()` | A generated grey interior: enough to give metal something to reflect, with no tint and no asset |
+| `Env.shader(source)` | A sky written in WGSL. See [Shaders](./shaders#skies) |
+
+| Option | Type | Default | Description |
+|---|---|---|---|
+| `intensity` | `number` | `1` | Multiplies the light received |
+| `rotation` | `Vector3Input` | none | Turns the environment, in degrees. Free to animate |
+| `background` | `boolean` | `false` | Also draw it behind the scene, as an infinitely distant sky that turns with the camera |
+| `blur` | `number` | `0` | Blurs the background only, `0` to `1`. The light stays as it is |
+
+EXR files are read as scanlines, uncompressed or compressed with RLE, ZIP, PIZ or PXR24; tiled files and the B44 and DWA compressions are not. A panorama wider than 4096 pixels is halved until it fits.
 
 The environment is also the one thing that does not belong in a 2D `fill`. The viewport's `fill` is the backdrop for most scenes, because it composites under the 3D and is unaffected by lights and fog. Reach for an environment's `background` only when you need a sky that reprojects as the camera turns.
 
@@ -129,7 +150,7 @@ Canvas3D({ fill: '#0b0d12', fog: '#0b0d12', fogNear: 15, fogFar: 36 })
 
 Give the fog the backdrop's colour. Fog that does not match what is behind it reads as a grey wall rather than as distance.
 
-Leave `fog` empty for no fog. Exponential fog (a `density` instead of `near` and `far`) is the fog a node's `render` sets with `ctx.fog({ density })`; a `ctx.fog` with no colour takes the viewport's first opaque solid fill.
+Leave `fog` empty for no fog. Exponential fog (a `density` instead of `near` and `far`) is the fog a node's `render` sets with `ctx.fog({ density })`; a `ctx.fog` with no colour takes the viewport's first opaque solid fill. `Fog.linear` and `Fog.exp` build the two, and `Fog.volume` is air written in WGSL, lit and shadowed: see [Shaders](./shaders#volumes-and-air).
 
 ## Taking over from a node
 
@@ -210,26 +231,26 @@ Leave `tone` out and you get `'aces'`. `exposure` (default `1`) is applied befor
 
 ## Post effects
 
-Full-frame passes applied after the scene renders, in the order given. They are props of the viewport too:
+Full-frame passes applied after the scene renders and before tone mapping, in the order given (`ssao` comes first wherever it is, and `outline` is drawn over the finished picture). They are props of the viewport too, and `Post` builds them:
 
 ```ts
-Canvas3D({ post: { type: 'bloom', strength: 0.8, radius: 0.4, threshold: 0.85 } })
-Canvas3D({ post: [{ type: 'ssao', radius: 8 }, { type: 'outline', thickness: 2 }] })
+Canvas3D({ post: Post.bloom({ threshold: 1, strength: 0.6 }) })
+Canvas3D({ post: [Post.bloom(), Post.shader(LENS, { uniforms: { amount: 0.3 } })] })
 ```
 
-:::caution Not rendered yet
-`post` is recorded on the scene, and **no pass is applied**: a viewport with `post` renders exactly like one without. In development the first `post` set logs a warning saying so. The types and the table below describe what the chain is for. Until the passes land, do the equivalent in 2D: a `Canvas3D` is a node, so vignette, grain, grading and blur are its ordinary `effects` over the composited result.
-:::
+A pass is plain data, so a document can hold one: `post: [{ type: 'bloom', strength: 0.6 }]`.
 
 | Effect | Parameters | What it does |
 |---|---|---|
 | `bloom` | `strength`, `radius`, `threshold` | Bleeds light from bright pixels. What makes `emission` glow |
-| `ssao` | `radius`, `intensity` | Contact shadows in creases |
-| `outline` | `color`, `thickness` | Draws an outline around geometry |
-| `dof` | `focus`, `aperture`, `maxBlur` | Depth of field |
-| `shaderPass` | `fragment`, `uniforms` | Anything expressible as one fragment pass |
+| `ssao` | `radius` (`0.5`), `intensity` (`1`) | Contact shadows in creases and where things meet. `radius` is how far a crease reaches, in the scene's units |
+| `dof` | `focus`, `aperture` (`0.02`), `maxBlur` (`0.02`) | Depth of field. `focus` is the sharp distance from the camera, by default the point it looks at; `aperture` how fast things blur away from it; `maxBlur` the widest blur, as a share of the viewport's height |
+| `outline` | `color` (black), `thickness` (`2`) | A line around each object, in pixels of the viewport. Each mesh and each instance is an object, and a model is one |
+| `shader` | `source`, `uniforms`, `textures`, `buffers` | A pass of your own, in WGSL. See [Shaders](./shaders#post-passes) |
 
-The chain is short on purpose. What belongs in it is what needs the depth buffer, object ids, or HDR radiance before tone mapping. There is no `fxaa` or `smaa`: the viewport's own `antialias` multisamples the 3D pass.
+The old GLSL `shaderPass` is accepted and recorded, and not applied; in development the first logs a warning.
+
+The chain is short on purpose. What belongs in it is what needs the depth buffer, object ids, or HDR radiance before tone mapping. Vignette, grain, grading and blur are the `Canvas3D`'s ordinary 2D `effects`, over the composited result. There is no `fxaa` or `smaa`: the viewport's own `antialias` multisamples the 3D pass.
 
 ## Putting it together
 
