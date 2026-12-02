@@ -207,6 +207,8 @@ export type PosTan = [number, number, number, number];
 export interface Contour {
     length: number;
     closed: boolean;
+    /** Where the direction turns sharply, as arc lengths; a closed contour's own start is not among them. */
+    corners: number[];
     posTan(d: number): PosTan;
     /** The stretch between two arc lengths, appended to `b` as an open contour. */
     segment(from: number, to: number, b: PathBuilder): boolean;
@@ -222,22 +224,50 @@ function derivative(s: Seg, t: number): [number, number] {
     ];
 }
 
+/** The least turn that counts as a corner. */
+const CORNER_COS = Math.cos((25 * Math.PI) / 180);
+
+function cornersOf(segs: Seg[], ends: number[]): number[] {
+    const out: number[] = [];
+    for (let i = 1; i < segs.length; i++) {
+        const [ax, ay] = direction(segs[i - 1], 1), [bx, by] = direction(segs[i], 0);
+        if (ax * bx + ay * by < CORNER_COS) out.push(ends[i - 1]);
+    }
+    return out;
+}
+
+/** The unit direction at one end of a segment. */
+function direction(s: Seg, t: 0 | 1): [number, number] {
+    let [x, y] = derivative(s, t);
+    if (Math.hypot(x, y) < 1e-9) {
+        const a = at(s, t === 0 ? 0 : 1 - 1e-3), b = at(s, t === 0 ? 1e-3 : 1);
+        x = b[0] - a[0]; y = b[1] - a[1];
+    }
+    const n = Math.hypot(x, y) || 1;
+    return [x / n, y / n];
+}
+
 /** The path's contours of non-zero length (ContourMeasureIter, forceClosed = false). */
 export function measureContours(path: PathData): Contour[] {
     return contours(path).map((c): Contour => {
         const segs = c.segs.filter((s) => s.len > 0);
-        const length = segs.reduce((m, s) => m + s.len, 0);
+        const ends: number[] = [];
+        let length = 0;
+        for (const s of segs) ends.push(length += s.len);
         return {
             length,
             closed: c.closed,
+            get corners() { return cornersOf(segs, ends); },
             posTan(d: number): PosTan {
                 d = Math.max(0, Math.min(length, d));
-                let pos = 0, s = segs[segs.length - 1];
-                for (const seg of segs) {
-                    if (pos + seg.len >= d) { s = seg; break; }
-                    pos += seg.len;
+                let lo = 0, hi = segs.length - 1;
+                while (lo < hi) {
+                    const mid = (lo + hi) >> 1;
+                    if (ends[mid] >= d) hi = mid;
+                    else lo = mid + 1;
                 }
-                const t = tAt(s, d - pos);
+                const s = segs[lo];
+                const t = tAt(s, d - (lo ? ends[lo - 1] : 0));
                 const [x, y] = at(s, t);
                 let [tx, ty] = derivative(s, t);
                 // A control point on the end leaves no derivative there: step inward.

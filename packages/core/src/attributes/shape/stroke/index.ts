@@ -6,3 +6,16 @@ export type { Stroke, StrokeProp, StrokeAlign, StrokeCap, StrokeMarker, StrokeEn
     isStrokeMarker, DEFAULT_CAP_SCALE,
     strokeOps,
 } from './stroke';
+export type {
+    Brush, BrushArt, BrushProp, BrushShape, BrushType, BristleBrushProp, GrainProp, NibBrushProp, PatternBrushProp,
+    RoughBrushProp, ScatterBrushProp, ShaderBrushProp, StampBrushProp, StampGrain, StampTip, StretchBrushProp, WashBrushProp,
+} from './brush';
+export { Brushes } from './brush';
+/** @internal */ export type {
+    BrushArtResolved, BrushResolved, BristleBrushResolved, GrainResolved, NibBrushResolved, PatternBrushResolved,
+    RoughBrushResolved, ScatterBrushResolved, ShaderBrushResolved, StampBrushResolved, StretchBrushResolved, WashBrushResolved,
+} from './brush';
+/** @internal */ export { brushOps, brushSeed, STAMP_GRAINS, STAMP_TIPS } from './brush';
+export type { WidthPreset, WidthProfile, WidthStop } from './profile';
+/** @internal */ export type { WidthProfileResolved, WidthStopResolved } from './profile';
+/** @internal */ export { profileOps } from './profile';

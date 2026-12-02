@@ -120,6 +120,8 @@ export interface ShapeOut {
     alignInterior?: Member[];
     /** Trimmed: its outline is a stretch of the shape's. */
     trimmed?: boolean;
+    /** What `stroke` is a stretch of, and the fractions of its length it keeps: a profile runs the whole path, however much is drawn. Unset where `stroke` is all of it. */
+    whole?: { path: PathData; start: number; end: number };
     /** The silhouette grown (or shrunk) by a shadow's spread; unset where the
      *  shape ignores spread (only rects and ellipses resize cleanly). */
     spread?: (spread: number) => PathData | null;
@@ -155,12 +157,20 @@ function viaGeometry(Shape: new (state: Any) => ShapeGeometry<any, any>, state: 
         const p = base();
         return p && range ? trimPath(p, range.start, range.end) : p;
     });
-    const stroke = once(() => {
+    const ring = once(() => {
         // A ratio-1 ellipse fills nothing; it strokes its bare outline or arc.
-        const ring = shape instanceof EllipseGeometry ? shape.ringOutline(geo) : null;
-        if (ring == null) return fill();
-        const outline = parse(ring, full);
-        return outline && range ? trimPath(outline, range.start, range.end) : outline;
+        const svg = shape instanceof EllipseGeometry ? shape.ringOutline(geo) : null;
+        return svg == null ? null : { path: parse(svg, full) };
+    });
+    const stroke = once(() => {
+        const own = ring();
+        if (!own) return fill();
+        return own.path && range ? trimPath(own.path, range.start, range.end) : own.path;
+    });
+    const whole = once(() => {
+        const own = ring();
+        const path = own ? own.path : base();
+        return range && path ? { path, start: range.start, end: range.end } : undefined;
     });
     const interior = once(() => {
         const svg = shape.buildSVGAlignInterior(geo);
@@ -172,6 +182,7 @@ function viaGeometry(Shape: new (state: Any) => ShapeGeometry<any, any>, state: 
         get fill() { return fill(); },
         get stroke() { return stroke(); },
         get interior() { return interior(); },
+        get whole() { return whole(); },
         bounds: b ? [b.left, b.top, b.right, b.bottom] : null,
         spread,
         trimmed: !!range,
@@ -236,7 +247,7 @@ function pathShape(state: Any): ShapeOut {
         const trim = `${place}|${range.start},${range.end}`;
         fill = variants.get(trim) ?? keepParsed(variants, trim, trimPath(base, range.start, range.end), place);
     }
-    return { fill, stroke: fill, interior: range ? base : fill, bounds: null, trimmed: !!range };
+    return { fill, stroke: fill, interior: range ? base : fill, bounds: null, trimmed: !!range, ...(range && { whole: { path: base, start: range.start, end: range.end } }) };
 }
 
 // Parsed paths by SVG string, then by placement (centring, turn, trim), so a path drawn again unchanged is the same
