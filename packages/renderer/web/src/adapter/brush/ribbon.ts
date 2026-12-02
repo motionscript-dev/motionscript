@@ -23,7 +23,7 @@ export interface RibbonInput {
     weight: number;
     /** The seed this frame, `boil` applied. */
     seed: number;
-    /** The node's elapsed seconds. */
+    /** Seconds into the node's span. */
     time: number;
     /** Device px per local px. */
     scale: number;

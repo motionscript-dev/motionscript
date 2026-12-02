@@ -2,7 +2,7 @@
 // filled outlines, kept by the path and the stroke's values; textured ones are
 // ribbons (ribbon.ts).
 
-import { brushSeed, type FillResolved, type ScatterBrushResolved, type StrokeResolved } from "@motionscript/core";
+import { brushSeed, type FillResolved, type ScatterBrushResolved, type ShaderBrushResolved, type StrokeResolved } from "@motionscript/core";
 import { type Doc, type ImageAsset, type Node, type Paint, type PathData, pathBounds } from "../../doc";
 import { type Art, type ArtDraw, artOf, bendArt, type Copy, placeArt, scatterCopies } from "./art";
 import { kept } from "./cache";
@@ -23,7 +23,7 @@ export interface BrushInput {
     stroke: StrokeResolved;
     /** One layer of the stroke's fill. */
     paint: Paint;
-    /** The node's elapsed seconds. */
+    /** Seconds into the node's span. */
     time: number;
     /** Device px per local px. */
     scale: number;
@@ -31,6 +31,8 @@ export interface BrushInput {
     fill(layer: FillResolved, bounds: Bounds): Paint | null;
     image(src: string): ImageAsset | null;
     missing: Set<string>;
+    /** Sees a WGSL brush drawn, to check its uniforms against its `Params`. */
+    checkShader?(brush: ShaderBrushResolved): void;
 }
 
 /** Draws one fill layer under `parent`; opacity and blend are the parent's. */
@@ -60,7 +62,7 @@ export function drawBrush(input: BrushInput): void {
     }
     drawRibbon({
         doc, parent, spines: spinesOf(input), stroke, brush, paint, weight: stroke.weight, seed: "seed" in brush ? brushSeed(brush, input.time) : 0,
-        time: input.time, scale: input.scale, image: input.image, missing: input.missing,
+        time: input.time, scale: input.scale, image: input.image, missing: input.missing, checkShader: input.checkShader,
     });
 }
 
