@@ -46,7 +46,7 @@ describe("normalizeShaderPack", () => {
 
     it("refuses a pack with no scope, naming both", () => {
         expect(() => normalizeShaderPack({ ...SWIRL, scope: "paint" }))
-            .toThrow(/scope "fill" or "effect"/);
+            .toThrow(/scope "fill", "brush" or "effect"/);
     });
 
     it("refuses a pack with no source", () => {

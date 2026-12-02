@@ -42,8 +42,9 @@ describe('a stroke carrying a profile and a brush', () => {
         const from = resolveStroke({ weight: 4, fill: '#000' });
         const to = resolveStroke({ weight: 4, fill: '#000', profile: [0, 2, 0], brush: Brushes.nib() });
         const [mid] = strokeOps.lerp([from], [to], 0.5);
+        const [early] = strokeOps.lerp([from], [to], 0.4);
         expect(profileOps.at(mid.profile!, 0.5).left).toBeCloseTo(0.75);
-        expect(mid.brush).toBeUndefined();
+        expect(early.brush).toBeUndefined();
         const [late] = strokeOps.lerp([from], [to], 0.6);
         expect(late.brush).toMatchObject({ type: 'nib' });
     });
