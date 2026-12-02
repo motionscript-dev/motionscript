@@ -3,8 +3,11 @@
 // same compile path and draw as a session's, so what an author sees here is
 // what the canvas and an export show.
 
+import { resolveStroke } from "@motionscript/core";
+import { drawRibbon } from "../adapter/brush/ribbon";
+import { spines } from "../adapter/brush/spine";
 import { loadRendererWasm, WgpuBackend } from "../backend-wgpu";
-import { Doc, type Node, type Paint } from "../doc";
+import { Doc, type Node, type Paint, PathBuilder } from "../doc";
 import { packFill, type ShaderDiagnostic, type ShaderReport, type ShaderScope, validateShader as validate } from "../user-shaders";
 
 export type { ShaderDiagnostic, ShaderField, ShaderReport, ShaderScope } from "../user-shaders";
@@ -168,7 +171,7 @@ fn main(@builtin(global_invocation_id) id: vec3u)
 };
 
 export interface ShaderPreviewInput {
-    scope: "fill" | "effect";
+    scope: "fill" | "effect" | "brush";
     source: string;
     /** `Params` values by member name. */
     uniforms: Record<string, number | readonly number[]>;
@@ -178,7 +181,7 @@ export interface ShaderPreviewInput {
     backdrop?: boolean;
     /** Effects: how the output composites onto the input (core blend name); absent = replaces it. */
     blendMode?: string;
-    /** Effects: px the effect may draw or read past the shape. */
+    /** Effects: px the effect may draw or read past the shape. Brushes: how far past the stroke's width one draws, as a multiple of it. */
     reach?: number;
     /** Effects: the whole frame (default), or an inset rounded rect so the untouched content shows around it. */
     frame?: "full" | "inset";
@@ -186,8 +189,11 @@ export interface ShaderPreviewInput {
     image?: ImageBitmap | null;
     /** Before/after: left of `split × width` shows the content without the shader. */
     split?: number | null;
-    /** A fill's texture (`sample_texture`). */
+    /** A fill's or a brush's texture (`sample_texture`). */
     texture?: ImageBitmap | null;
+    /** Brushes: the stroke's colour (default near black), and the brush's seed (default 1). */
+    color?: readonly [number, number, number, number];
+    seed?: number;
 }
 
 export interface ShaderStatus {
@@ -198,6 +204,7 @@ export interface ShaderStatus {
 
 const INSET = 0.14;
 const RADIUS = 0.06;
+const INK: [number, number, number, number] = [0.137, 0.149, 0.169, 1];
 /** Coral, green and sky: far apart in hue, so a channel split reads at every edge. */
 const DISCS: [number, number, number][] = [[0.98, 0.45, 0.4], [0.35, 0.8, 0.5], [0.35, 0.65, 0.98]];
 
@@ -304,6 +311,11 @@ export class ShaderPreview {
             doc.rect(host, { w, h, fill: paint });
             return doc;
         }
+        if (input.scope === "brush") {
+            if (input.image) content(root);
+            this.stroke(doc, root, input, w, h);
+            return doc;
+        }
         content(root);
         const short = Math.min(w, h);
         const inset = input.frame === "inset";
@@ -324,6 +336,25 @@ export class ShaderPreview {
             content(g);
         }
         return doc;
+    }
+
+    /** A brush's stroke: an S across the frame, tapered, so a brush shows what it does with pressure. */
+    private stroke(doc: Doc, parent: Node, input: ShaderPreviewInput, w: number, h: number): void {
+        const weight = Math.min(h * 0.42, w * 0.3);
+        const path = new PathBuilder().moveTo(w * 0.12, h * 0.6)
+            .cubicTo(w * 0.32, h * 0.05, w * 0.5, h * 0.3, w * 0.56, h * 0.55)
+            .cubicTo(w * 0.64, h * 0.85, w * 0.8, h * 0.8, w * 0.88, h * 0.36).build();
+        const stroke = resolveStroke({ weight, fill: "black", cap: "round", profile: [0.5, 1, 0.8, 0.4] });
+        const texture = input.texture ? this.asset(doc, input.texture) : null;
+        drawRibbon({
+            doc, parent, stroke, weight, spines: spines(path, stroke, { weight, scale: 1 }),
+            brush: {
+                type: "shader", source: input.source, uniforms: input.uniforms as Record<string, number | number[]>,
+                textures: texture ? [{ name: "texture", src: "texture" }] : [], reach: input.reach ?? 0, seed: input.seed ?? 1, boil: 0,
+            },
+            paint: { kind: "solid", color: [...(input.color ?? INK)] as [number, number, number, number] },
+            seed: input.seed ?? 1, time: input.time, scale: 1, image: () => texture, missing: new Set(),
+        });
     }
 
     private asset(doc: Doc, bitmap: ImageBitmap) {

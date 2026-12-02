@@ -99,6 +99,7 @@
         "assertValidDocument",
         "brushOps",
         "brushSeed",
+        "childFramePointAt",
         "childPlanePointAt",
         "clamp",
         "collectBoxes",

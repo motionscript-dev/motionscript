@@ -203,6 +203,12 @@ export interface Player {
      */
     childPlanePoint(path: string, point: Vector2): Vector2 | null;
     /**
+     * Where `point` lands in the frame the node at `path` positions its children
+     * in, pixels or not, through every camera and turn: the `x`/`y` a node
+     * drawn there takes. `null` when that plane can't be reached.
+     */
+    childFramePoint(path: string, point: Vector2): Vector2 | null;
+    /**
      * What keeps the node at `path` looking as it does once it moves under the
      * node at `parentPath`: `offsets` (`x`/`y` values it takes under its parent
      * now) as the ones that put it at the same place there, and the turn to add
@@ -492,6 +498,8 @@ export function useMotionPlayer(options: MotionPlayerOptions): Player {
                 controllerRef.current?.parentPlanePoint(path, point) ?? null,
             childPlanePoint: (path: string, point: Vector2) =>
                 controllerRef.current?.childPlanePoint(path, point) ?? null,
+            childFramePoint: (path: string, point: Vector2) =>
+                controllerRef.current?.childFramePoint(path, point) ?? null,
             reparentPlacement: (path: string, parentPath: string, offsets: readonly Vector2[]) =>
                 controllerRef.current?.reparentPlacement(path, parentPath, offsets) ?? null,
             nodeHandles: (path: string) => controllerRef.current?.nodeHandles(path) ?? null,

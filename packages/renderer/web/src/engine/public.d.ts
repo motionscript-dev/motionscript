@@ -106,7 +106,7 @@ export declare function validateShader(scope: ShaderScope, source: string, wasmU
 export declare const WGSL_PRELUDE: Record<ShaderScope, string>;
 
 export interface ShaderPreviewInput {
-    scope: "fill" | "effect";
+    scope: "fill" | "effect" | "brush";
     source: string;
     /** `Params` values by member name. */
     uniforms: Record<string, number | readonly number[]>;
@@ -116,7 +116,7 @@ export interface ShaderPreviewInput {
     backdrop?: boolean;
     /** Effects: how the output composites onto the input (core blend name); absent = replaces it. */
     blendMode?: string;
-    /** Effects: px the effect may draw or read past the shape. */
+    /** Effects: px the effect may draw or read past the shape. Brushes: how far past the stroke's width one draws, as a multiple of it. */
     reach?: number;
     /** Effects: the whole frame (default), or an inset rounded rect so the untouched content shows around it. */
     frame?: "full" | "inset";
@@ -124,8 +124,11 @@ export interface ShaderPreviewInput {
     image?: ImageBitmap | null;
     /** Before/after: left of `split × width` shows the content without the shader. */
     split?: number | null;
-    /** A fill's texture (`sample_texture`). */
+    /** A fill's or a brush's texture (`sample_texture`). */
     texture?: ImageBitmap | null;
+    /** Brushes: the stroke's colour (default near black), and the brush's seed (default 1). */
+    color?: readonly [number, number, number, number];
+    seed?: number;
 }
 
 export interface ShaderStatus {
