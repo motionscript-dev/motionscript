@@ -2,6 +2,8 @@ export * from './attributes';
 export * from './components/trees';
 export * from './components/builtins/geometry/geometry';
 export * from './components/builtins/geometry/composite';
+export * from './components/builtins/geometry/sketch';
+export * from './components/builtins/geometry/sketch-ink';
 export * from './components/builtins/layout/layout';
 export * from './components/builtins/layout/repeater';
 export * from './components/builtins/layout/parallax';

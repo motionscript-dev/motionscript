@@ -457,7 +457,7 @@ describe("Registry shaders", () => {
     it("refuses a pack that is not one", () => {
         const registry = new Registry();
         expect(() => registry.addShader("s", null)).toThrow(/must be an object/);
-        expect(() => registry.addShader("s", { name: "x", source: "y" })).toThrow(/needs scope "fill" or "effect"/);
+        expect(() => registry.addShader("s", { name: "x", source: "y" })).toThrow(/needs scope "fill", "brush" or "effect"/);
         expect(() => registry.addShader("s", { scope: "fill", name: "x", source: "  " })).toThrow(/has no source/);
         expect(registry.shaderKeys()).toEqual([]);
     });
@@ -597,7 +597,7 @@ describe("the built-in vocabulary", () => {
     const CONTRACT: Record<string, string[]> = {
         "clip root and structural": ["canvas2d", "provider", "theme-provider", "default-text-style"],
         geometry: [
-            "rect", "ellipse", "path", "polygon", "polygram", "boolean", "mask",
+            "rect", "ellipse", "path", "sketch", "polygon", "polygram", "boolean", "mask",
             "triangle", "rightTriangle", "pentagon", "hexagon", "octagon", "star",
         ],
         layout: ["camera", "orbitCamera", "rotated-box", "repeater", "parallax"],
@@ -614,8 +614,8 @@ describe("the built-in vocabulary", () => {
     const keys = Object.values(CONTRACT).flat();
     const registry = new Registry();
 
-    it("is exactly the contract's 50 keys", () => {
-        expect(keys).toHaveLength(50);
+    it("is exactly the contract's 51 keys", () => {
+        expect(keys).toHaveLength(51);
         expect(registry.nodeKeys()).toEqual([...keys].sort());
     });
 

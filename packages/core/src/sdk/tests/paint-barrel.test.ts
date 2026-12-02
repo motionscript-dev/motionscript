@@ -56,6 +56,14 @@ describe('the paint attribute barrel', () => {
         }
     }, COLD);
 
+    it('exposes the stroke brush and profile surface from the root and /sdk', () => {
+        for (const name of ['Brushes', 'brushOps', 'profileOps', 'brushSeed', 'STAMP_TIPS', 'STAMP_GRAINS', 'Sketch'] as const) {
+            expect(root[name]).toBeDefined();
+            expect(sdk[name]).toBe(root[name]);
+        }
+        expect(sdk.Brushes.nib()).toEqual({ type: 'nib' });
+    }, COLD);
+
     it('carries colorOps on /sdk too, as the same object', () => {
         expect(sdk.colorOps).toBeDefined();
         expect(sdk.colorOps).toBe(root.colorOps);

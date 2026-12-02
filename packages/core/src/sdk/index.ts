@@ -196,6 +196,9 @@ export {
     Star,
 } from '../components/builtins/geometry/geometry';
 export { BooleanGroup, MaskGroup } from '../components/builtins/geometry/composite';
+export { Sketch } from '../components/builtins/geometry/sketch';
+export type { SketchProps } from '../components/builtins/geometry/sketch';
+export type { SketchPoint, SketchInk, SketchEraser, SketchStrokeInput, SketchStroke, SketchPace } from '../components/builtins/geometry/sketch-ink';
 export type {
     PaintProps,
     ShapeProps,
