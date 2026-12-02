@@ -11,6 +11,7 @@ import { BooleanGroup, MaskGroup } from "@/components/builtins/geometry/composit
 import {
     Ellipse, Hexagon, Octagon, PathShape, Pentagon, Polygon, Polygram, Rect, RightTriangle, Star, Triangle,
 } from "@/components/builtins/geometry/geometry";
+import { Sketch } from "@/components/builtins/geometry/sketch";
 import { Camera, OrbitCamera, RotatedBox } from "@/components/builtins/layout/layout";
 import { Parallax } from "@/components/builtins/layout/parallax";
 import { Repeater } from "@/components/builtins/layout/repeater";
@@ -54,6 +55,7 @@ const NODE_TYPES: Record<string, NodeConstructor> = {
      * is reached by importing the class, not by naming a type in a document.
      */
     path: PathShape as unknown as NodeConstructor,
+    sketch: Sketch as unknown as NodeConstructor,
     polygon: Polygon as unknown as NodeConstructor,
     polygram: Polygram as unknown as NodeConstructor,
     triangle: Triangle as unknown as NodeConstructor,

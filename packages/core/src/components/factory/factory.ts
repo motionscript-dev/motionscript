@@ -394,5 +394,6 @@ function loaderOf(assets: AssetScope): Loader {
         video: (src, trim) => assets.video(src, trim),
         task: (key, load, options) => assets.loader(key, taskOf(load), { gate: options?.before === "layout" ? "layout" : "render" }),
         fill: (fills) => assets.fill(fills),
+        stroke: (strokes) => { for (const stroke of strokes) declareStroke(stroke, assets); },
     };
 }

@@ -246,6 +246,8 @@ export interface Loader {
     task(key: string, load: () => Promise<unknown>, options?: { readonly before?: "layout" | "render" }): void;
     /** A paint the component works out itself (a run's fill); paint entries load themselves. */
     fill(fills: FillResolved | readonly FillResolved[]): void;
+    /** Strokes the component works out itself: their fills and their brushes' images. */
+    stroke(strokes: readonly StrokeResolved[]): void;
 }
 
 /** A value a component hands its subtree under a context, which `Types.*({ inherit })` entries read. */
