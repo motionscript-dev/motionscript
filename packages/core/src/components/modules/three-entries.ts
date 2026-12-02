@@ -29,9 +29,9 @@ export function optionalBoolean(): Type<boolean | undefined> {
     return Types.custom<boolean | undefined>(undefined, { kind: "boolean" });
 }
 
-/** One of a few names, whose value may also be written another way (a switch, unset). */
-export function choice<T>(initial: T, options: readonly string[]): Type<T> {
-    return Types.custom<T>(initial, { kind: "enum", options } as never);
+/** One of a few names, whose value may also be written another way (a switch, unset); `resolve` names what it can. */
+export function choice<T>(initial: T, options: readonly string[], resolve?: (value: T) => T): Type<T> {
+    return Types.custom<T>(initial, { kind: "enum", options, ...(resolve && { resolve }) } as never);
 }
 
 /** A value a number editor edits (a count pair or a tuple as its parts), unset until given. */

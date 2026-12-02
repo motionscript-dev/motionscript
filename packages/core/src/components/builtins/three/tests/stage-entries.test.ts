@@ -86,7 +86,10 @@ describe('post', () => {
 
     it('takes shadows by quality', () => {
         expect(scene({ shadows: 'high' }).shadowSettings()).toEqual({ enabled: true, quality: 'high' });
+        expect(scene({ shadows: true }).shadowSettings()).toEqual({ enabled: true, quality: 'medium' });
+        expect(scene({ shadows: { quality: 'low' } }).shadowSettings()).toEqual({ enabled: true, quality: 'low' });
         expect(scene({ shadows: 'off' }).shadowSettings()).toBeNull();
+        expect(scene({ shadows: false }).shadowSettings()).toBeNull();
     });
 });
 
