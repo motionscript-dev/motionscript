@@ -1,5 +1,11 @@
 # @motionscript/react
 
+## 1.2.0-alpha.0
+
+### Minor Changes
+
+- 1b62cfb: `childFramePoint` (`childFramePointAt`) says where a point on screen lands in the frame a node positions its children in, through every camera, turn and scale: the `x`/`y` of a node drawn or dropped there. `ShaderPreview` draws a WGSL brush as a stroke (`scope: "brush"`).
+
 ## 1.1.0
 
 ## 1.0.0
