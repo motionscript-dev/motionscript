@@ -162,6 +162,10 @@ impl CoreRenderer {
         self.gpu.scene3d_pixels(scene, tex, rgba, width, height, srgb);
     }
 
+    pub fn scene3d_env(&mut self, scene: u32, id: u32, half: &[u8], width: u32, height: u32) {
+        self.gpu.scene3d_env(scene, id, half, width, height);
+    }
+
     pub fn scene3d_skipped(&self, id: u32) -> Vec<String> {
         self.gpu.scene3d_skipped(id)
     }
@@ -202,19 +206,30 @@ impl CoreRenderer {
     /// Validates user shader `source` (`kind` 0 = fill, 1 = effect) and, when
     /// valid, adds it as program `id`. Its draws are skipped until `shader_build`.
     pub fn shader_add(&mut self, id: u32, kind: u32, source: &str) -> Result<user_shader::Compiled, Vec<user_shader::Diagnostic>> {
-        let result = user_shader::compile(kind, source);
+        let result = user_shader::compile(kind, source).and_then(|c| match self.gpu.missing_features(&c.requires).as_slice() {
+            [] => Ok(c),
+            missing => Err(vec![user_shader::Diagnostic { line: 0, column: 0, length: 0, message: format!("this GPU has no {}", missing.join(" or ")) }]),
+        });
         if let Ok(c) = &result {
-            self.gpu.user_add(id, kind, &c.wgsl);
+            match kind {
+                user_shader::KIND_FILL | user_shader::KIND_EFFECT => self.gpu.user_add(id, kind, &c.wgsl),
+                _ => self.gpu.user_add3d(id, c.program(kind)),
+            }
         }
         result
     }
 
-    pub fn shader_build(&mut self, id: u32) {
-        self.gpu.user_build(id);
+    pub fn shader_build(&mut self, id: u32) -> Result<(), String> {
+        self.gpu.user_build(id)
     }
 
     pub fn shader_remove(&mut self, id: u32) {
         self.gpu.user_remove(id);
+    }
+
+    /// What scenes' user shaders could not do since the last call.
+    pub fn scene3d_issues(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.gpu.issues3d)
     }
 
     /// The output formats of a user program's pipelines, in order (WebGPU names).

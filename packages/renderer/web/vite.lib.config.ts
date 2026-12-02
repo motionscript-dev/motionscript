@@ -1,10 +1,12 @@
 // The package's library build: the engine entry (src/engine) as ESM in dist/,
 // with core left as an import and the renderer's WASM emitted beside it. Nothing
 // else is imported: a server installs this package, so a browser-only dependency
-// (mediabunny for video) belongs to @motionscript/browser, which passes it in.
+// (mediabunny for video) belongs to @motionscript/browser, which passes it in, and
+// what unpacks compressed models is bundled, in chunks of their own.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
+import { base64 } from "./base64";
 
 const external = /^@motionscript\/core(\/.*)?$/;
 const WASM = "ms_renderer_bg.wasm";
@@ -30,10 +32,23 @@ function wasmBeside(): Plugin {
     };
 }
 
+/** Draco's loader looks for its files where it thinks it runs; handed its binary, it needs neither Node nor a page. */
+function dracoAnywhere(): Plugin {
+    return {
+        name: "renderer-draco",
+        enforce: "pre",
+        transform(code, id) {
+            if (!id.endsWith("draco_decoder_nodejs.js")) return;
+            if (!code.includes("globalThis.process")) throw new Error("draco3d's loader changed: see dracoAnywhere");
+            return code.replaceAll("globalThis.process", "undefined");
+        },
+    };
+}
+
 export default defineConfig({
     root: fileURLToPath(new URL(".", import.meta.url)),
     publicDir: false,
-    plugins: [wasmBeside()],
+    plugins: [wasmBeside(), base64(), dracoAnywhere()],
     build: {
         outDir: fileURLToPath(new URL("../dist", import.meta.url)),
         emptyOutDir: true,

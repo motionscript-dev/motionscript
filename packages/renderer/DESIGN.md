@@ -715,6 +715,7 @@ editor shows):
 // fills
 struct FillIn { uv: vec2f, local: vec2f, size: vec2f, time: f32, scale: f32 }
 fn sample_texture(uv: vec2f) -> vec4f   // the fill's first texture, premultiplied
+fn sample_<name>(uv: vec2f) -> vec4f    // each of its textures by name, up to four
 fn fill(in: FillIn) -> vec4f            // the author's: premultiplied, no opacity
 // effects
 struct EffectIn { uv: vec2f, px: vec2f, local: vec2f, size: vec2f, time: f32, scale: f32, node: vec2f, node_size: vec2f }
@@ -748,7 +749,9 @@ the author's part map to 1-based line and column in their source, anything
 else is reported at line 0. Reflection finds `u` and lays out each `Params`
 member (offset, scalar kind, components, elements and stride, so `vec3f`
 padding, matrices and `array<vec4f, N>` pack right). `Params` ≤ 512 bytes:
-one uniform arena slot. `validate_shader` (free function) and
+one uniform arena slot. An author's own `@group`/`@binding` global, or an `override` with no value, is
+refused at its line: nothing binds one, so its pipeline could not be created (natively that error is caught by
+a scope in `user_build`, and any other GPU error fails the frame that raised it). `validate_shader` (free function) and
 `Renderer::shader_add` return the same JSON report.
 
 **Loop budget (2026-11-06).** An endless loop would hang the GPU until the
@@ -766,7 +769,7 @@ browser compile, or its pipelines, that takes over 10 s fails the program
 (`user-shaders.ts`), so an export's wait on shaders is bounded too.
 
 **Compile** (`web/src/user-shaders.ts`). One `UserShaders` per device keeps
-programs by scope and source (LRU of 64). `shader_add` validates and creates
+programs by scope and source (LRU of 256; a 3D scene's shaders are kept here too). `shader_add` validates and creates
 the wgpu module; then, asynchronously, the browser compiles the same WGSL
 (`getCompilationInfo()`: its messages are kept for the editor, an error fails
 the program) and the pipelines with `createRenderPipelineAsync` from

@@ -135,7 +135,11 @@ ops         u count, then per op:
   7 points  geometry, material, transform
   8 line    geometry, material, u mode (0 strip 1 segments 2 loop), transform
   9 sprite  material, transform
-  10 model  transform (recorded, not drawn)
+  11 particles geometry, material, u count, u sort, f soft, buffer from, buffer indirect, transform
+  12 volume f w h d, material, transform
+  10 model  transform, u n, then per part: u kind (0 mesh 1 points 2 line segments), geometry, material,
+            u copies + f matrix*16 each, u flags (1 skin 2 morphs 4 bounds),
+            [u joints + f rows*12 each], [u n + f weight*n], [f min xyz, f max xyz]
 transform   u flags (1 position, 2 rotation, 4 quaternion, 8 scale, 16 lookAt, 32 hidden,
             64 shadow, 128 renderOrder), then present fields in that order:
             f xyz | f xyz deg + u order (XYZ YXZ ZXY ZYX YZX XZY) | f xyzw | f xyz | f xyz |
@@ -145,14 +149,17 @@ geometry    u type, then: 0 box f w h d, seg | 1 sphere f r, seg, f start sweep 
             4 cone f r height, seg, u capped, f start sweep | 5 torus f r tube, seg, f start sweep |
             6 torusKnot f r tube, seg, f p q | 7 circle f r, seg, f start sweep |
             8 ring f r inner, seg, f start sweep |
-            9 buffer u flags (1 normal 2 uv 4 color 8 index 16 computeNormals), u nVerts, u nIndex,
-              f position*3n, [normal*3n], [uv*2n], [color*3n], [u index*nIndex] |
+            9 buffer u flags (1 normal 2 uv 4 color 8 index 16 computeNormals 32 skin 64 morphs), u nVerts, u nIndex,
+              f position*3n, [normal*3n], [uv*2n], [color*3n], [u index*nIndex],
+              [u joints*2n (two a word), f weights*4n], [u targets, then u has (1 position 2 normal), [f 3n], [f 3n]] |
             10 capsule f r height, seg | 11 polyhedron u shape (0 tetra 1 octa 2 icosa 3 dodeca),
               f r, f detail (resolved: 0 unless segments) | 12 lathe u n, f (x y)*n, seg, f start sweep |
             13 tube u n, f (x y z)*n, u closed, f r, seg | 14 edges f threshold, geometry |
-            15 wireframe geometry | 16 ref u def id | 255 unsupported
+            15 wireframe geometry | 16 ref u def id |
+            17 gpu buffer vertices, buffer indices, u count (and buffer indirect after its material) | 255 unsupported
 material    u type (0 basic 1 standard 2 physical 3 lambert 4 phong 5 normal 6 points 7 lineBasic
-            8 lineDashed 9 sprite 10 shadow 11 toon 12 matcap 13 depth 14 shader), colour,
+            8 lineDashed 9 sprite 10 shadow 11 toon 12 matcap 13 depth 14 shader (GLSL, not drawn)
+            15 surface 16 volume), colour,
             f opacity, f roughness, f metalness, colour emission, f emissionStrength,
             f envMapIntensity, u flags (1 transparent 4 wireframe 8 vertexColors 16 flat
             32 !toneMapped 64 !visible 128 !depthTest 256 depthWrite set 512 its value
@@ -161,15 +168,28 @@ material    u type (0 basic 1 standard 2 physical 3 lambert 4 phong 5 normal 6 p
             colour specular, f shininess, map,
             f clearcoat, f clearcoatRoughness, f transmission, f thickness, f ior,
             f attenuationDistance, colour attenuationColor, f dashSize, f gapSize, f scale,
-            map gradientMap (toon only), f polygonOffsetFactor, f polygonOffsetUnits
+            map gradientMap (toon only), f polygonOffsetFactor, f polygonOffsetUnits,
+            u hasMaps, [map normal roughness metalness emission ao alpha, f normalScale x y, f aoIntensity],
+            (15, 16 only) shader, u mirror, f reach, u steps
+shader      u program (0xffffffff: none, draws nothing), f time, u n + u params*n,
+            u n + texture*n (u kind: 1 map | 2 u program slot, u resource, u sampler),
+            u n + buffer*n (u program slot, u resource; 0xffffffff none)
 map         u has, u texture id, f uv matrix rows (a b c, d e f), u flags (wrap s 0-1, wrap t 2-3,
             16 flipY, 32 mag nearest, 64 min nearest)
 ```
 
-then, after the ops:
+then, after the ops (and, v5, after the settings' `f blur`: [u panorama id, when the environment's kind is 2], f rotation
+xyz in degrees; u has + shader sky; u has + shader air, u steps, f reach; u n + post*n (0 shader | 1 bloom f threshold
+strength radius | 2 ssao f radius intensity | 3 dof f focus aperture maxBlur | 4 outline colour, f thickness in px)):
 
 ```
 defs        u count, then per def: u id, geometry      (v3)
+programs    u count, then per program (v5): u slot, f time, f step, u checkpoint, u target, f seed,
+            u n + resource*n (0 buffer u count, u n + u init*n | 1 grid u w h d, u is3d, u format),
+            u n + texture*n, u n + buffer*n, u n + pass*n (init), u n + pass*n
+pass        u kind, u program, (u 0, u resource | u 1, u x y z), u repeat, u n + (u n + u params*n)*n,
+            u n + (u 0 own | 1 texture | 2 buffer, u at)*n,
+            u isDraw, [u count, u instances, u blend, u topology, u clear, u n + u target*n, u indirect, u depth]
 ```
 
 Version 2 added the light's width/height, geometry types 10-15 and the
@@ -330,19 +350,88 @@ background); MSAA 4x; three's transparency sorting; instancing.
 
 **Deferred** (the encoder reports each in `report.unsupported`, the page shows
 them):
-- texture maps other than `map` (normal, roughness, metalness, ao, alpha,
-  emission, light, displacement, env); a map on points (`gl_PointCoord`);
-- glTF models and skinning (`model`, `modelGeometry`);
-- environment `src`/`faces` (HDR/EXR/cube) and real IBL prefiltering (core
-  itself only renders `preset: "studio"`, which is done); `blur`;
+- light, displacement and env maps; rotation on the maps beside `map`; a map on points (`gl_PointCoord`);
+- of a glTF file: extensions beyond those `web/src/r3d/gltf.ts` lists (KTX2 textures among them), a second set of
+  texture coordinates, more than four joints a vertex; its cameras and lights are not used;
 - physical extras: sheen, iridescence, anisotropy, dispersion, specular
   colour/intensity, clearcoat and transmission maps; transmission's extra
   back-face render of a double-sided transmissive mesh into the target
   (three does it when `WEBGL_multisampled_render_to_texture` is missing);
-  matcap (drawn as standard); custom shaders (`Mat.shader`, WGSL only);
+  matcap (drawn as standard); GLSL shader materials (a surface is WGSL);
 - the area light's specular lobe (LTC tables; zero in three as the engine
-  sets it up), `params` passthrough, `post` (core does not
-  apply it either).
+  sets it up), `params` passthrough.
+
+## Files: panoramas and models
+
+Core declares a scene's panoramas and models (`declare3DResources`) and hands them to the storage adapter's
+`loadResource3D`; `WgpuStorageAdapter` reads them, and a draw finds them through the scene asset's `links3d`. A file
+that doesn't load is logged, and reported as missing where it would be drawn.
+
+| Piece | Where |
+|---|---|
+| Radiance HDR, half floats, cube faces as one panorama | `web/src/r3d/hdr.ts` |
+| OpenEXR scanlines: none, RLE, ZIPS, ZIP, PIZ, PXR24 | `web/src/r3d/exr.ts` |
+| glTF 2.0 into descriptors (`.glb`, `.gltf`; sparse, quantized, strips, copies) | `web/src/r3d/gltf.ts` |
+| Posing it: clips by explicit time, blending, joints, morph weights | `web/src/r3d/model.ts` |
+| meshoptimizer and Draco, each a chunk loaded the first time a file needs it | `web/src/r3d/decoders.ts`, `draco.ts` |
+| A panorama's map: mips, then one blurred level a roughness | `crates/render3d/src/renderer/user.rs` (`env_map`), `passes.wgsl` (`fs_prefilter`) |
+| Skins and morphs: a compute pass into the draw's own vertices | `crates/render3d/src/renderer/deform.rs`, `deform.wgsl` |
+
+**Panoramas.** Decoded to linear half floats, at most 4096 wide, uploaded once (`scene3d_env`, `SCENE3D_ENV` in an export
+stream) and filtered by the first frame that draws them: level 0 as it came, then GGX at five roughnesses, each sample
+read from the mip whose texels cover it, so a bright sun doesn't speckle. A sky shader's map is the same thing drawn
+every frame. `rotation` turns the lookup, so a turning environment filters nothing again; `blur` picks the level the
+background reads. Cube faces are laid out as three shows them (its lookup turns x around).
+
+**Models.** A part's geometry is a def sent once. Each frame carries the parts' matrices, joint rows and morph weights,
+so a pose is a function of the time asked for and nothing is kept between frames. A skinned part's bounds are its
+joints' own boxes, moved, since the vertices where the mesh was bound say nothing of where it is now.
+
+**Post passes of the renderer's own** (`post.wgsl`). `ssao` darkens before the air is laid over the scene; `dof`
+gathers over a disc in HDR; `outline` draws the opaque and blended meshes again into object ids at twice the size (the
+same vertex stage, `hooks::identified`, so what a shader displaces is outlined where it is) and lays a line over the
+tone-mapped picture. An object is a draw, an instance of one, or a whole model.
+
+## User shaders and GPU programs
+
+A scene can be written in WGSL: surfaces, skies, post passes, volumes, the air, generated textures and buffers, compute
+programs and simulations. The author writes functions; the renderer owns every binding.
+
+| Piece | Where |
+|---|---|
+| Compile, per kind: API header, declared inputs, `mesh.wgsl` with its hooks, library, the author's code last | `crates/renderer/src/user_shader3d.rs`, over `user_shader.rs` (naga, diagnostics, loop guard) |
+| `mesh.wgsl`'s hooks | `crates/render3d/src/hooks.rs`: text edits that must each land (tested). The shipped module carries none of them, so a scene without user shaders is drawn as built-in scenes always are |
+| What authors call: `new_surface`, `main_light`, `scene_color`, `scene_depth`, `reflection`, `sky_light`, `light_at`… | `crates/renderer/src/shaders/surface_api.part.txt` |
+| The library (`noise`, `fbm`, `curl`, `fresnel`, `palette`…), added only where called and not declared, for 2D shaders too | `crates/renderer/src/shaders/lib.wgsl` |
+| Programs: layouts, resources, compute and raw passes, simulation replay and checkpoints | `crates/render3d/src/programs.rs` |
+| The frame: groups, pipelines, sky map, mirror, capture, post | `crates/render3d/src/renderer.rs`, `renderer/user.rs`, `passes.rs` |
+| Encoding: packed sources, program identity, issues with their node | `web/src/r3d/programs.ts` |
+
+**Bind groups.** 0 the frame (and what passes read of it: 5 the opaque scene, 7 its view distance, 8 the mirror, 9 the
+sky's map, 10 its sampler), 1 the draw, 2 maps, 3 the author's `Params` (0), the engine block (1), their inputs (2…) and sorted order
+(30). Built-in materials bind eight maps in group 2; user modules leave the six extra ones out (`// @maps` in
+`mesh.wgsl`), so an author's eight textures fit a stage's sixteen. A generated texture, buffer or kernel has one group.
+
+**Frame, when a scene asks for more than the direct path.** GPU programs (own submissions); sky map and its prefiltered
+levels; particle sort; shadows (a user vertex function through its own pipeline); the mirror pass; the opaque scene
+captured linear and unfogged, its depth copied to view distance, its mips; the main pass; then, only with `post` or
+volumetric fog, into HDR with fog and blending in linear light, air, post passes, tone map. `scene_color`,
+`scene_depth`, `reflection` and the rest are read off the source, so a scene pays for what it names. With post on,
+`toneMapped: false` has no effect: the whole image is tone mapped.
+
+**A kernel runs over its resource, no further.** A dispatch is whole workgroups, and WGSL puts an index past an array's
+end on its last element, where the extra invocations would race: 60 000 agents over workgroups of 64 is 60 032, and the
+33 that meet on the last one made a simulation differ from run to run. A kernel over a resource returns at once past it
+(`bound_kernel`); one with a barrier, which all of a workgroup must reach, checks for itself.
+
+**Simulations.** State at step `k` is the replay of steps `0..k` with the parameters each had (core's `Scene3D.sims()`
+carries them), so a frame's pixels don't depend on how it was reached: played, scrubbed, or entered by an export lane.
+Checkpoints (256 MB a simulation, thinned evenly past that) bound what a seek repeats; a parameter that changes in the
+past drops the checkpoints after it. Two GPUs may round a chaotic simulation apart.
+
+**Limits.** A dispatch of at most 2^28 invocations; loops of 16 384 iterations an invocation; grids with 32-bit formats
+are sampled with nearest, everywhere, since filtering them is optional on a GPU. `enable f16;` and `enable subgroups;`
+work where the device has them, and are a diagnostic where it doesn't. Bindings of the author's own are refused.
 
 ## Integration seam (for the main session)
 
@@ -350,7 +439,7 @@ them):
 let shared = ms_render3d::Shared3D::get(&device, &queue);   // the device's one set of pipelines
 let mut r3d = ms_render3d::Renderer3D::with_shared(&shared, wgpu::TextureFormat::Rgba8Unorm);
 r3d.set_scene(ms_render3d::decode(&words)?);         // or build a `Scene` directly
-r3d.render(&mut encoder, &target_view, width, height); // shadow passes + MSAA pass resolved into target
+r3d.render(&mut encoder, &target_view, width, height, &programs); // shadow passes + MSAA pass resolved into target
 queue.submit([encoder.finish()]);
 ```
 

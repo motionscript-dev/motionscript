@@ -1,0 +1,109 @@
+//! `mesh.wgsl` with an author's functions hooked into it. The shipped module is left as it is (a scene without user
+//! shaders compiles the same code); a user material's module is this text, renamed and followed by the author's source
+//! (`ms-renderer`'s `user_shader3d.rs`). Every edit must land: [`hooked`] panics otherwise, and its test runs each.
+
+pub const MESH_WGSL: &str = include_str!("shaders/mesh.wgsl");
+
+/// How a user material's fragment stage runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fragment {
+    /// `fn surface`: the standard lit material with the author's surface.
+    Surface,
+    /// `fn shade` (or a volume's march): the final colour.
+    Shade,
+}
+
+/// Functions the hooks call, for the module that declares them (`user_*`, all renamed like the rest).
+pub const HOOK_NAMES: [&str; 5] = ["user_vertex", "user_surface", "user_shade", "user_instance_of", "engine"];
+
+/// `mesh.wgsl` without what only built-in materials bind (between `// @maps` and `// @end`), which leaves the bindings
+/// to an author's own textures.
+pub fn without_maps() -> String {
+    let mut out = String::new();
+    let mut rest = MESH_WGSL;
+    while let Some((before, after)) = rest.split_once("// @maps\n") {
+        out.push_str(before);
+        rest = after.split_once("// @end\n").expect("mesh.wgsl: @maps without @end").1;
+    }
+    out.push_str(rest);
+    out
+}
+
+pub fn hooked(fragment: Fragment) -> String {
+    let mut s = without_maps();
+    let mut edit = |from: &str, to: &str| {
+        assert_eq!(s.matches(from).count(), 1, "mesh.wgsl changed under a hook: {from}");
+        s = s.replace(from, to);
+    };
+    edit(
+        "    @location(6) model_scale: vec3<f32>,\n};",
+        "    @location(6) model_scale: vec3<f32>,\n    @location(7) user_local: vec3<f32>,\n    @location(8) @interpolate(flat) user_instance: u32,\n    \
+         @location(9) @interpolate(flat) user_n0: vec3<f32>,\n    @location(10) @interpolate(flat) user_n1: vec3<f32>,\n    @location(11) @interpolate(flat) user_n2: vec3<f32>,\n};",
+    );
+    edit(
+        "fn vs_main(v: VsIn) -> VsOut {\n",
+        "fn vs_main(raw: VsIn, @builtin(instance_index) ii: u32, @builtin(vertex_index) vi: u32) -> VsOut {\n    let v = user_vertex(raw, ii, vi);\n",
+    );
+    edit(
+        "    out.model_scale = vec3<f32>(length(v.m0.xyz), length(v.m1.xyz), length(v.m2.xyz));\n    return out;",
+        "    out.model_scale = vec3<f32>(length(v.m0.xyz), length(v.m1.xyz), length(v.m2.xyz));\n    out.user_local = raw.position;\n    \
+         out.user_instance = user_instance_of(ii);\n    out.user_n0 = v.n0.xyz;\n    out.user_n1 = v.n1.xyz;\n    out.user_n2 = v.n2.xyz;\n    return out;",
+    );
+    let view_n = "    let view_n = (frame.view * vec4<f32>(n, 0.0)).xyz;";
+    match fragment {
+        Fragment::Shade => edit(
+            view_n,
+            &format!("    if (true) {{\n        let c = user_shade(in, n, diffuse, front);\n        return finish(c.rgb, select(c.a, 1.0, has(F_OPAQUE)), in.fog_depth);\n    }}\n{view_n}"),
+        ),
+        Fragment::Surface => {
+            edit(view_n, &format!("    let us = user_surface(in, n, diffuse, front);\n    diffuse = vec4<f32>(us.color, us.alpha);\n    n = us.normal;\n    \
+                 base_roughness = us.roughness;\n    base_metalness = us.metalness;\n    base_emission = us.emission;\n{view_n}"));
+        }
+    }
+    s.push_str("\n@fragment\nfn fs_id(in: VsOut) -> @location(0) vec4<f32> {\n    return vec4<f32>(f32(select(draw.flags.z >> 8u, in.user_instance + engine.first_instance + 1u, draw.flags.z < 256u)), 0.0, 0.0, 1.0);\n}\n");
+    // The shadow pass draws through the same vertex stage, so a displaced surface casts its own shadow.
+    s.push_str(
+        "\n@vertex\nfn vs_shadow(raw: VsIn, @builtin(instance_index) ii: u32, @builtin(vertex_index) vi: u32) -> @builtin(position) vec4<f32> {\n    \
+         let v = user_vertex(raw, ii, vi);\n    let model = mat4x4<f32>(v.m0, v.m1, v.m2, v.m3);\n    return engine.shadow_vp * model * vec4<f32>(v.position, 1.0);\n}\n",
+    );
+    s
+}
+
+/// `mesh.wgsl` whose fragments write which object they are, for outlines: `draw.flags.z`'s high bits, else the instance's place in the frame, from 1.
+pub fn identified() -> String {
+    let mut s = MESH_WGSL.to_string();
+    let mut edit = |from: &str, to: &str| {
+        assert_eq!(s.matches(from).count(), 1, "mesh.wgsl changed under a hook: {from}");
+        s = s.replace(from, to);
+    };
+    edit("    @location(6) model_scale: vec3<f32>,\n};", "    @location(6) model_scale: vec3<f32>,\n    @location(7) @interpolate(flat) object: u32,\n};");
+    edit("fn vs_main(v: VsIn) -> VsOut {\n", "fn vs_main(v: VsIn, @builtin(instance_index) ii: u32) -> VsOut {\n");
+    edit(
+        "length(v.m2.xyz));\n    return out;",
+        "length(v.m2.xyz));\n    out.object = select(draw.flags.z >> 8u, ii + 1u, draw.flags.z < 256u);\n    return out;",
+    );
+    s.push_str(
+        "\n@fragment\nfn fs_id(in: VsOut) -> @location(0) vec4<f32> {\n    var a = draw.color.a;\n    var uv = in.uv;\n    \
+         uv = vec2<f32>(dot(draw.map0.xyz, vec3<f32>(uv, 1.0)), dot(draw.map1.xyz, vec3<f32>(uv, 1.0)));\n    \
+         if (has(F_MAP_FLIP_Y)) {\n        uv.y = 1.0 - uv.y;\n    }\n    if (has(F_MAP)) {\n        a = a * textureSample(map_tex, map_sampler, uv).a;\n    }\n    \
+         if (a < draw.pbr.z) {\n        discard;\n    }\n    return vec4<f32>(f32(in.object), 0.0, 0.0, 1.0);\n}\n",
+    );
+    s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_hook_lands() {
+        assert!(identified().contains("out.object ="));
+        for f in [Fragment::Surface, Fragment::Shade] {
+            let s = hooked(f);
+            assert!(s.contains("let v = user_vertex(raw, ii, vi);"));
+        }
+        let lit = hooked(Fragment::Surface);
+        assert!(lit.contains("base_emission = us.emission"));
+        assert!(!lit.contains("normal_tex") && !lit.contains("@maps"));
+    }
+}

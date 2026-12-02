@@ -4,7 +4,7 @@
 use glam::{Mat4, Quat, Vec3, Vec4};
 use ms_render3d::geometry::{self, Segments};
 use ms_render3d::renderer;
-use ms_render3d::scene::{self, DrawKind, GeometryDesc, LightKind, MaterialKind};
+use ms_render3d::scene::{self, DrawKind, GeometryDesc, LightKind, MaterialKind, PostDesc};
 
 #[test]
 fn primitive_counts_match_three() {
@@ -50,6 +50,8 @@ impl W {
         }
         self
     }
+    /// v5: an environment that isn't turned.
+    fn turn(&mut self) -> &mut Self { self.f(0.0).f(0.0).f(0.0) }
     fn material(&mut self, ty: u32, color: [f32; 4]) -> &mut Self {
         self.material_with(ty, color, 0, [f32::NAN; 2])
     }
@@ -64,6 +66,8 @@ impl W {
             .u(0).u(0).f(1.0).f(0.0).f(0.0).f(0.0).f(1.0).f(0.0).u(0)
             // v4: polygonOffset factor, units
             .f(offset[0]).f(offset[1])
+            // v5: no other maps
+            .u(0)
     }
 }
 
@@ -72,7 +76,7 @@ fn decodes_a_scene_stream() {
     let mut w = W(Vec::new());
     w.u(scene::MAGIC).u(scene::VERSION);
     // tone aces, exposure, shadows on/medium, no fog, studio env
-    w.u(4).f(f32::NAN).u(1).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).u(1).f(0.5).u(0).f(f32::NAN);
+    w.u(4).f(f32::NAN).u(1).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).u(1).f(0.5).u(0).f(f32::NAN).turn().u(0).u(0).u(0);
     w.u(4); // ops
     // push: position (0, 2, 0), hidden=false
     w.u(1).u(1).f(0.0).f(2.0).f(0.0);
@@ -84,7 +88,7 @@ fn decodes_a_scene_stream() {
     w.u(1).material(1, [1.0, 0.0, 0.0, 0.5]);
     w.u(1).f(1.0).f(0.0).f(0.0);
     w.u(2);
-    w.u(0); // no geometry defs
+    w.u(0).u(0); // no geometry defs, no GPU programs
     let s = scene::decode(&w.0).expect("decodes");
     assert!(s.settings.shadows && s.settings.environment.is_some());
     assert_eq!(s.lights.len(), 1);
@@ -106,13 +110,13 @@ fn decodes_a_scene_stream() {
 fn geometry_defs_and_refs() {
     let mut w = W(Vec::new());
     w.u(scene::MAGIC).u(scene::VERSION);
-    w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).u(0).f(f32::NAN).u(0).f(f32::NAN);
+    w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).u(0).f(f32::NAN).u(0).f(f32::NAN).turn().u(0).u(0).u(0);
     w.u(2);
     // a mesh drawing def 7, and a hidden one drawing def 9 (still kept)
     w.u(5).u(16).u(7).u(1).material(0, [1.0; 4]).u(0);
     w.u(5).u(16).u(9).u(1).material(0, [1.0; 4]).u(32);
     // def 7 is new this frame: a sphere of radius 2
-    w.u(1).u(7).u(1).f(2.0).u(0).f(f32::NAN).f(f32::NAN).f(f32::NAN).f(f32::NAN).f(f32::NAN).f(f32::NAN).f(f32::NAN);
+    w.u(1).u(7).u(1).f(2.0).u(0).f(f32::NAN).f(f32::NAN).f(f32::NAN).f(f32::NAN).f(f32::NAN).f(f32::NAN).f(f32::NAN).u(0);
     let s = scene::decode(&w.0).expect("decodes");
     assert_eq!(s.draws.len(), 1);
     assert_eq!(s.draws[0].geometry, GeometryDesc::Ref(7));
@@ -125,16 +129,87 @@ fn geometry_defs_and_refs() {
 fn decodes_polygon_offset() {
     let mut w = W(Vec::new());
     w.u(scene::MAGIC).u(scene::VERSION);
-    w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).u(0).f(f32::NAN).u(0).f(f32::NAN);
+    w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).u(0).f(f32::NAN).u(0).f(f32::NAN).turn().u(0).u(0).u(0);
     w.u(2);
     w.u(5).u(0).f(1.0).f(1.0).f(1.0).u(0).f(f32::NAN).f(f32::NAN).f(f32::NAN);
     w.u(1).material_with(0, [1.0; 4], 2048, [1.0, 2.0]).u(0);
     w.u(5).u(0).f(1.0).f(1.0).f(1.0).u(0).f(f32::NAN).f(f32::NAN).f(f32::NAN);
     w.u(1).material_with(0, [1.0; 4], 0, [1.0, 2.0]).u(0);
-    w.u(0);
+    w.u(0).u(0);
     let s = scene::decode(&w.0).expect("decodes");
     assert_eq!(s.draws[0].materials[0].polygon_offset, Some((1.0, 2.0)));
     assert_eq!(s.draws[1].materials[0].polygon_offset, None);
+}
+
+#[test]
+fn decodes_a_panorama_and_the_built_in_post_passes() {
+    let mut w = W(Vec::new());
+    w.u(scene::MAGIC).u(scene::VERSION);
+    // panorama 7 at 1.5, background, blur 0.25, turned 90 degrees about y
+    w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).u(2).f(1.5).u(1).f(0.25).u(7).f(0.0).f(90.0).f(0.0);
+    w.u(0).u(0);
+    w.u(3);
+    w.u(2).f(0.8).f(f32::NAN);
+    w.u(3).f(f32::NAN).f(0.1).f(f32::NAN);
+    w.u(4).color(Some([1.0, 0.0, 0.0, 0.5])).f(3.0);
+    w.u(0).u(0).u(0);
+    let s = scene::decode(&w.0).expect("decodes").settings;
+    assert_eq!((s.env_map, s.env_intensity, s.env_background, s.env_blur), (Some(7), 1.5, true, 0.25));
+    assert!(s.environment.is_none());
+    assert!((s.env_rotation * Vec3::X).abs_diff_eq(-Vec3::Z, 1e-6));
+    assert_eq!(s.post[0], PostDesc::Ssao { radius: 0.8, intensity: 1.0 });
+    assert!(matches!(s.post[1], PostDesc::Dof { focus, aperture, max_blur } if focus.is_nan() && aperture == 0.1 && max_blur == 0.02));
+    assert_eq!(s.post[2], PostDesc::Outline { color: Vec4::new(1.0, 0.0, 0.0, 0.5), thickness: 3.0 });
+}
+
+#[test]
+fn decodes_a_models_parts() {
+    let mut w = W(Vec::new());
+    w.u(scene::MAGIC).u(scene::VERSION);
+    w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).u(0).f(f32::NAN).u(0).f(f32::NAN).turn().u(0).u(0).u(0);
+    w.u(2);
+    // a model 2 up, of a skinned and morphed triangle and two copies of a sphere
+    w.u(10).u(1).f(0.0).f(2.0).f(0.0).u(2);
+    let place = |w: &mut W, x: f32| Mat4::from_translation(Vec3::new(x, 0.0, 0.0)).to_cols_array().iter().for_each(|v| { w.f(*v); });
+    w.u(0).u(9).u(32 | 64).u(3).u(0);
+    (0..9).for_each(|k| { w.f(k as f32); });
+    (0..3).for_each(|_| { w.u(1 << 16).u(0).f(0.25).f(0.75).f(0.0).f(0.0); });
+    // (joints come first, then weights)
+    let at = w.0.len() - 18;
+    let (joints, weights): (Vec<u32>, Vec<u32>) = (
+        w.0[at..].chunks(6).flat_map(|c| c[..2].to_vec()).collect(),
+        w.0[at..].chunks(6).flat_map(|c| c[2..].to_vec()).collect(),
+    );
+    w.0.truncate(at);
+    w.0.extend(joints);
+    w.0.extend(weights);
+    w.u(1).u(1);
+    (0..9).for_each(|_| { w.f(0.5); });
+    w.material(1, [1.0; 4]).u(1);
+    place(&mut w, 0.0);
+    w.u(7).u(2);
+    (0..24).for_each(|k| { w.f(k as f32); });
+    w.u(1).f(0.5);
+    (0..6).for_each(|k| { w.f(k as f32); });
+    w.u(0).u(1).f(2.0).u(0).f(f32::NAN).f(f32::NAN).f(f32::NAN).f(f32::NAN).f(f32::NAN).f(f32::NAN).f(f32::NAN);
+    w.material(1, [1.0; 4]).u(2);
+    place(&mut w, 1.0);
+    place(&mut w, 3.0);
+    w.u(0);
+    // a hidden model is read past
+    w.u(10).u(32).u(0);
+    w.u(0).u(0);
+    let s = scene::decode(&w.0).expect("decodes");
+    assert_eq!(s.draws.len(), 2);
+    let pose = s.draws[0].deform.as_ref().unwrap();
+    assert_eq!((pose.joints.len(), pose.weights.as_slice()), (24, [0.5].as_slice()));
+    assert_eq!(pose.bounds, Some((Vec3::new(0.0, 1.0, 2.0), Vec3::new(3.0, 4.0, 5.0))));
+    let GeometryDesc::Buffer(b) = &s.draws[0].geometry else { panic!("a buffer") };
+    assert_eq!((b.joints.len(), b.weights.len(), b.morphs.len()), (6, 12, 1));
+    assert!(s.draws[0].world.w_axis.truncate().abs_diff_eq(Vec3::new(0.0, 2.0, 0.0), 1e-6));
+    assert!(s.draws[1].deform.is_none());
+    assert_eq!(s.draws[1].instances.len(), 2);
+    assert_eq!((s.draws[0].model, s.draws[1].model), (Some(0), Some(0)));
 }
 
 #[test]

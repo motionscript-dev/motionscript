@@ -5,6 +5,7 @@
 //! can't collide with ours. naga validates the assembled module and reflects
 //! `struct Params` (the uniforms `u`); diagnostics point into the author's code.
 
+use crate::user_shader3d::{self as three, ArrayLayout, Binding, Input};
 use naga::{AddressSpace, ScalarKind, TypeInner};
 
 pub const KIND_FILL: u32 = 0;
@@ -137,21 +138,130 @@ pub struct Compiled {
     pub fields: Vec<Field>,
     /// Size of `Params` in bytes.
     pub size: u32,
+    /// 3D shaders: what the module binds beside its own block, its declared inputs, what it uses of the frame, and
+    /// what its arrays and entry point are.
+    pub bindings: Vec<Binding>,
+    pub inputs: Vec<Input>,
+    pub uses: u32,
+    pub entry: Option<Entry>,
+    pub arrays: Vec<ArrayLayout>,
+    /// Optional GPU features it turns on (`enable f16;`), by WebGPU name: a device without one can't draw it.
+    pub requires: Vec<&'static str>,
+}
+
+impl Compiled {
+    /// A 3D shader, as `ms-render3d` takes it.
+    pub fn program(&self, kind: u32) -> ms_render3d::ProgramSource {
+        let entry = self.entry.clone().unwrap_or_default();
+        ms_render3d::ProgramSource {
+            kind,
+            wgsl: self.wgsl.clone(),
+            bindings: self.bindings.clone(),
+            inputs: self.inputs.iter().map(|i| i.name().to_string()).collect(),
+            params_size: self.size.div_ceil(16) * 16,
+            uses: self.uses,
+            compute: entry.compute,
+            workgroup: entry.workgroup,
+            vertex: entry.vertex,
+            fragment: entry.fragment,
+            arrays: self.arrays.clone(),
+        }
+    }
+}
+
+/// A kernel's or raw pass's entry points, as the author named them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Entry {
+    pub compute: Option<String>,
+    pub workgroup: [u32; 3],
+    pub vertex: Option<String>,
+    pub fragment: Option<String>,
+}
+
+/// The directives that open `source`, and `source` with them blanked (its lines and columns kept).
+fn directives(source: &str) -> (String, String) {
+    let b = source.as_bytes();
+    let mut i = 0;
+    let mut head = String::new();
+    let mut body = source.to_string();
+    while i < b.len() {
+        if let Some(end) = comment_end(b, i) {
+            i = end;
+        } else if b[i].is_ascii_whitespace() {
+            i += 1;
+        } else if ["enable", "requires", "diagnostic"].iter().any(|d| source[i..].starts_with(d)) {
+            let Some(end) = source[i..].find(';').map(|e| i + e + 1) else { break };
+            let text = &source[i..end];
+            head.push_str(&text.replace('\n', " "));
+            head.push('\n');
+            let blank: String = text.chars().map(|c| if c == '\n' { '\n' } else { ' ' }).collect();
+            body.replace_range(i..end, &blank);
+            i = end;
+        } else {
+            break;
+        }
+    }
+    (head, body)
+}
+
+/// The GPU features `enable` directives ask for.
+fn required_features(head: &str) -> Vec<&'static str> {
+    let mut out = Vec::new();
+    for (word, feature) in [("f16", "shader-f16"), ("subgroups", "subgroups")] {
+        if tokens(head).iter().any(|t| t.1 == word) {
+            out.push(feature);
+        }
+    }
+    out
+}
+
+fn capabilities(requires: &[&'static str]) -> naga::valid::Capabilities {
+    let mut caps = naga::valid::Capabilities::default();
+    for r in requires {
+        caps |= match *r {
+            "shader-f16" => naga::valid::Capabilities::SHADER_FLOAT16,
+            _ => naga::valid::Capabilities::SUBGROUP | naga::valid::Capabilities::SUBGROUP_BARRIER,
+        };
+    }
+    caps
 }
 
 /// Validates the author's `source` for `kind` and assembles its module.
-pub fn compile(kind: u32, source: &str) -> Result<Compiled, Vec<Diagnostic>> {
+pub fn compile(kind: u32, packed: &str) -> Result<Compiled, Vec<Diagnostic>> {
+    let (inputs, source) = three::unpack(packed).map_err(|e| vec![outside(e)])?;
+    // `enable` and the like must open the module, so they are taken out to its top (their place left blank).
+    let (head, body) = directives(source);
+    let requires = required_features(&head);
+    let source = body.as_str();
     if source.len() > 64_000 {
         return Err(vec![outside(format!("the source is {} characters, over the 64000 limit", source.len()))]);
     }
-    let entry = if kind == KIND_FILL { "fill" } else { "effect" };
-    if !declares(source, "fn", entry) {
-        return Err(vec![outside(format!(
-            "no `fn {entry}(in: {}) -> vec4f`: a {entry} shader defines it",
-            if kind == KIND_FILL { "FillIn" } else { "EffectIn" }
-        ))]);
+    let mut assembly = match kind {
+        KIND_FILL | KIND_EFFECT => {
+            let (entry, input) = if kind == KIND_FILL { ("fill", "FillIn") } else { ("effect", "EffectIn") };
+            if !declares(source, "fn", entry) {
+                return Err(vec![outside(format!("no `fn {entry}(in: {input}) -> vec4f`: a {entry} shader defines it"))]);
+            }
+            let mut prefix = assemble_prefix(kind);
+            if kind == KIND_FILL {
+                prefix.push_str(&fill_textures(&inputs.inputs));
+            }
+            three::Assembly { prefix, bindings: Vec::new(), inputs: Vec::new(), uses: 0 }
+        }
+        _ => three::assemble(kind, &inputs, source).map_err(|e| vec![outside(e)])?,
+    };
+    // After the 2D headers too: a fill calls `noise` as a surface does.
+    assembly.prefix.push_str(&three::library(source));
+    if !declares(source, "struct", "Params") {
+        assembly.prefix.push_str("struct Params { ms_unused: f32 }\n");
     }
-    let (prefix, user_at) = assemble_prefix(kind, source);
+    if !head.is_empty() {
+        assembly.prefix.insert_str(0, &head);
+    }
+    assembly.prefix.push_str(LOOP_COUNTER);
+    assembly.prefix.push_str("// ── the author's code ──\n");
+    let prefix = &assembly.prefix;
+    let user_at = prefix.len();
     let wgsl = format!("{prefix}{source}\n");
     let module = naga::front::wgsl::parse_str(&wgsl).map_err(|e| {
         let mut out: Vec<Diagnostic> = e.labels().map(|(span, label)| at(&wgsl, user_at, span, message_with(e.message(), label))).collect();
@@ -162,7 +272,7 @@ pub fn compile(kind: u32, source: &str) -> Result<Compiled, Vec<Diagnostic>> {
         out.dedup_by(|a, b| a.line == b.line && a.column == b.column);
         out
     })?;
-    let mut validator = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::default());
+    let mut validator = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), capabilities(&requires));
     validator.validate(&module).map_err(|e| {
         let message = chain(e.as_inner());
         let mut out: Vec<Diagnostic> = e.spans().map(|(span, label)| at(&wgsl, user_at, *span, message_with(&message, label))).collect();
@@ -174,20 +284,110 @@ pub fn compile(kind: u32, source: &str) -> Result<Compiled, Vec<Diagnostic>> {
         out.truncate(1);
         out
     })?;
+    let unbindable = author_bindings(&module, &wgsl, user_at);
+    if !unbindable.is_empty() {
+        return Err(unbindable);
+    }
     let (fields, size) = reflect(&module).map_err(|m| vec![outside(m)])?;
-    let guarded = guard_loops(source);
+    let entry = if matches!(kind, three::KIND_KERNEL | three::KIND_DRAW) { Some(entries(&module, kind).map_err(|m| vec![outside(m)])?) } else { None };
+    let entry_args = kernel_id(&module);
+    let arrays = array_layouts(&module);
+    let done = |wgsl: String| Compiled { wgsl, fields, size, bindings: assembly.bindings.clone(), inputs: assembly.inputs.clone(), uses: assembly.uses, entry, arrays, requires: requires.clone() };
+    let bounded = match &entry_args {
+        Some((name, arg)) if kind == three::KIND_KERNEL => bound_kernel(source, name, arg),
+        _ => source.to_string(),
+    };
+    let guarded = guard_loops(&bounded);
     if guarded == source {
-        return Ok(Compiled { wgsl, fields, size });
+        return Ok(done(wgsl));
     }
     let wgsl = format!("{GUARDED_DIRECTIVE}{prefix}{guarded}\n");
     let checked = naga::front::wgsl::parse_str(&wgsl).map_err(|e| e.message().to_string()).and_then(|m| {
-        naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::default())
+        naga::valid::Validator::new(naga::valid::ValidationFlags::all(), capabilities(&requires))
             .validate(&m)
             .map(|_| ())
             .map_err(|e| chain(e.as_inner()))
     });
     checked.map_err(|m| vec![outside(format!("the renderer's loop guard broke this shader (a renderer bug): {m}"))])?;
-    Ok(Compiled { wgsl, fields, size })
+    Ok(done(wgsl))
+}
+
+/// The entry points an author's kernel or raw pass defines.
+fn entries(module: &naga::Module, kind: u32) -> Result<Entry, String> {
+    let of = |stage: naga::ShaderStage| -> Vec<&naga::EntryPoint> { module.entry_points.iter().filter(|e| e.stage == stage).collect() };
+    let one = |stage: naga::ShaderStage, what: &str| match of(stage).as_slice() {
+        [e] => Ok(e.name.clone()),
+        [] => Err(format!("no {what} entry point")),
+        _ => Err(format!("more than one {what} entry point")),
+    };
+    if kind == three::KIND_KERNEL {
+        let name = one(naga::ShaderStage::Compute, "`@compute`")?;
+        let workgroup = of(naga::ShaderStage::Compute)[0].workgroup_size;
+        return Ok(Entry { compute: Some(name), workgroup, ..Default::default() });
+    }
+    Ok(Entry { vertex: Some(one(naga::ShaderStage::Vertex, "`@vertex`")?), fragment: Some(one(naga::ShaderStage::Fragment, "`@fragment`")?), ..Default::default() })
+}
+
+/// A kernel's entry point and the name it gives `global_invocation_id`.
+fn kernel_id(module: &naga::Module) -> Option<(String, String)> {
+    let e = module.entry_points.iter().find(|e| e.stage == naga::ShaderStage::Compute)?;
+    let id = e.function.arguments.iter().find(|a| a.binding == Some(naga::Binding::BuiltIn(naga::BuiltIn::GlobalInvocationId)))?;
+    Some((e.name.clone(), id.name.clone()?))
+}
+
+/// `source` with the kernel `name` returning at once past the end of what it runs over: a dispatch is whole
+/// workgroups, and WGSL puts an index past an array's end on its last element, where the extras would race. Written
+/// on the function's own line. A kernel with a barrier, which all of a workgroup must reach, is left as it is.
+fn bound_kernel(source: &str, name: &str, id: &str) -> String {
+    let toks = tokens(source);
+    if toks.iter().any(|t| matches!(t.1, "workgroupBarrier" | "storageBarrier" | "textureBarrier" | "workgroupUniformLoad")) {
+        return source.to_string();
+    }
+    let at = toks.windows(2).find(|w| w[0].1 == "fn" && w[1].1 == name).map(|w| w[1].0 + name.len());
+    let Some(open) = at.and_then(|a| body_open(source, a)) else { return source.to_string() };
+    format!("{} if any({id} >= clock.over) {{ return; }}{}", &source[..=open], &source[open + 1..])
+}
+
+/// The storage arrays of `module`, as laid out.
+fn array_layouts(module: &naga::Module) -> Vec<ArrayLayout> {
+    let mut out = Vec::new();
+    for (_, v) in module.global_variables.iter() {
+        if !matches!(v.space, AddressSpace::Storage { .. }) {
+            continue;
+        }
+        let TypeInner::Array { base, stride, .. } = module.types[v.ty].inner else { continue };
+        let members = match &module.types[base].inner {
+            TypeInner::Struct { members, .. } => members
+                .iter()
+                .filter_map(|m| {
+                    let components = match module.types[m.ty].inner {
+                        TypeInner::Scalar(_) => 1,
+                        TypeInner::Vector { size, .. } => size as u32,
+                        _ => return None,
+                    };
+                    Some((m.name.clone()?, m.offset, components))
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        out.push(ArrayLayout { name: v.name.clone().unwrap_or_default(), stride, members });
+    }
+    out
+}
+
+/// The author's own `@group`/`@binding` globals and value-less `override`s. Nothing binds them: the pipeline layout
+/// is the renderer's, so a pipeline using one fails to create.
+fn author_bindings(module: &naga::Module, wgsl: &str, user_at: usize) -> Vec<Diagnostic> {
+    let theirs = |span: naga::Span| span.to_range().is_some_and(|r| r.start >= user_at);
+    let globals = module.global_variables.iter().filter(|(_, v)| v.binding.is_some()).map(|(h, v)| {
+        let name = v.name.clone().unwrap_or_default();
+        (module.global_variables.get_span(h), format!("`{name}` declares a binding: the renderer binds a shader's inputs, so use `struct Params` and its own inputs instead"))
+    });
+    let overrides = module.overrides.iter().filter(|(_, o)| o.init.is_none()).map(|(h, o)| {
+        let name = o.name.clone().unwrap_or_default();
+        (module.overrides.get_span(h), format!("`override {name}` has no value: nothing sets one, so give it a default or use `struct Params`"))
+    });
+    globals.chain(overrides).filter(|(span, _)| theirs(*span)).map(|(span, message)| at(wgsl, user_at, span, message)).collect()
 }
 
 /// `source` with every `loop`, `for` and `while` body opening on a check of
@@ -266,9 +466,27 @@ fn comment_end(b: &[u8], i: usize) -> Option<usize> {
     }
 }
 
-/// Header and renderer code before the author's, and the byte offset where
-/// the author's code starts.
-fn assemble_prefix(kind: u32, source: &str) -> (String, usize) {
+/// A fill's textures by name: the first is the one `sample_texture` reads.
+fn fill_textures(inputs: &[Input]) -> String {
+    let mut out = String::new();
+    for (i, input) in inputs.iter().take(4).enumerate() {
+        let n = input.name();
+        if i == 0 {
+            if n != "texture" {
+                out.push_str(&format!("fn sample_{n}(uv: vec2f) -> vec4f {{ return sample_texture(uv); }}\n"));
+            }
+        } else {
+            out.push_str(&format!(
+                "@group(3) @binding({}) var ms_more_{i}: texture_2d<f32>;\nfn sample_{n}(uv: vec2f) -> vec4f {{ return textureSampleLevel(ms_more_{i}, ms_image_samp, uv, 0.0); }}\n",
+                i - 1
+            ));
+        }
+    }
+    out
+}
+
+/// A 2D shader's header and renderer code, before the author's.
+fn assemble_prefix(kind: u32) -> String {
     let mut out = String::new();
     if kind == KIND_FILL {
         out.push_str(FILL_HEADER);
@@ -278,19 +496,35 @@ fn assemble_prefix(kind: u32, source: &str) -> (String, usize) {
         out.push_str(&prefixed(crate::effects::HEADER, &["effect", "TILE_CLAMP", "FILTER_NEAREST"]));
         out.push_str(EFFECT_BRIDGE);
     }
-    if !declares(source, "struct", "Params") {
-        out.push_str("struct Params { ms_unused: f32 }\n");
-    }
-    out.push_str(LOOP_COUNTER);
-    out.push_str("// ── the author's code ──\n");
-    let at = out.len();
-    (out, at)
+    out
 }
 
 /// Whether `source` (comments aside) declares `keyword name`.
-fn declares(source: &str, keyword: &str, name: &str) -> bool {
+pub(crate) fn declares(source: &str, keyword: &str, name: &str) -> bool {
     let toks = tokens(source);
     toks.windows(2).any(|w| w[0].1 == keyword && w[1].1 == name)
+}
+
+/// Whether `source` (comments aside) uses the identifier `name`.
+pub(crate) fn mentions(source: &str, name: &str) -> bool {
+    tokens(source).iter().any(|t| t.1 == name)
+}
+
+/// The names `source` declares at module scope.
+pub(crate) fn declared_names(source: &str) -> Vec<String> {
+    let toks = tokens(source);
+    let mut depth = 0i32;
+    let mut at = 0;
+    let mut out = Vec::new();
+    for (k, &(pos, word)) in toks.iter().enumerate() {
+        depth += source[at..pos].bytes().map(|b| (b == b'{') as i32 - (b == b'}') as i32).sum::<i32>();
+        at = pos;
+        if depth == 0 && matches!(word, "fn" | "struct" | "const" | "var" | "alias" | "override") {
+            let name = toks[k + 1..].iter().map(|t| t.1).find(|w| !matches!(*w, "uniform" | "storage" | "read" | "read_write" | "private" | "workgroup"));
+            out.extend(name.map(str::to_string));
+        }
+    }
+    out
 }
 
 /// The identifier tokens of WGSL `src` (comments skipped), with byte offsets.
@@ -321,7 +555,7 @@ fn tokens(src: &str) -> Vec<(usize, &str)> {
 
 /// `src` with every module-scope name it declares (plus `extra`) renamed
 /// `ms_<name>`, wherever it appears.
-fn prefixed(src: &str, extra: &[&str]) -> String {
+pub(crate) fn prefixed(src: &str, extra: &[&str]) -> String {
     let toks = tokens(src);
     let mut names: Vec<&str> = extra.to_vec();
     for (k, &(at, word)) in toks.iter().enumerate() {
@@ -505,7 +739,7 @@ pub fn report_json(r: &Result<Compiled, Vec<Diagnostic>>) -> String {
                     )
                 })
                 .collect();
-            format!("{{\"ok\":true,\"diagnostics\":[],\"fields\":[{}],\"size\":{},\"wgsl\":{}}}", fields.join(","), c.size, esc(&c.wgsl))
+            format!("{{\"ok\":true,\"diagnostics\":[],\"fields\":[{}],\"size\":{},\"uses\":{},\"wgsl\":{}}}", fields.join(","), c.size, c.uses, esc(&c.wgsl))
         }
         Err(d) => {
             let ds: Vec<String> = d
@@ -649,6 +883,43 @@ fn fill(in: FillIn) -> vec4f {
         let src = "fn fill(in: FillIn) -> vec4f {\n    for (var i = 0; i < 2; i++) { let q = nope; }\n    return vec4f(1.0);\n}\n";
         let d = compile(KIND_FILL, src).unwrap_err();
         assert_eq!((d[0].line, d[0].column), (2, 43), "{d:?}");
+    }
+
+    #[test]
+    fn author_bindings_are_refused_where_they_stand() {
+        for binding in ["@group(3) @binding(0) var<uniform> extra: vec4f;", "@group(2) @binding(9) var<storage, read> extra: array<vec4f>;"] {
+            let d = compile(KIND_FILL, &format!("{binding}\nfn fill(in: FillIn) -> vec4f {{ return vec4f(1.0); }}")).unwrap_err();
+            assert_eq!(d[0].line, 1, "{d:?}");
+            assert!(d[0].message.contains("`extra` declares a binding"), "{d:?}");
+        }
+        let d = compile(KIND_EFFECT, "\noverride amount: f32;\nfn effect(in: EffectIn) -> vec4f { return vec4f(amount); }").unwrap_err();
+        assert_eq!(d[0].line, 2, "{d:?}");
+        // Ours stay usable, and so do values nothing has to bind.
+        compile(KIND_FILL, "override amount: f32 = 0.5;\nvar<private> seen: f32;\nfn fill(in: FillIn) -> vec4f { seen = amount; return sample_texture(in.uv) * seen; }").unwrap();
+    }
+
+    #[test]
+    fn directives_open_the_module_and_name_what_they_need() {
+        let c = compile(KIND_FILL, "// half floats\nenable f16;\nfn fill(in: FillIn) -> vec4f { let h: f16 = 0.5h; return vec4f(f32(h)); }").unwrap();
+        assert!(c.wgsl.starts_with("enable f16;"));
+        assert_eq!(c.requires, vec!["shader-f16"]);
+        // The line the author wrote it on still counts.
+        let d = compile(KIND_FILL, "enable f16;\nfn fill(in: FillIn) -> vec4f { return nope; }").unwrap_err();
+        assert_eq!(d[0].line, 2, "{d:?}");
+        assert!(compile(KIND_FILL, FILL).unwrap().requires.is_empty());
+        // Without the directive, the type is refused.
+        assert!(compile(KIND_FILL, "fn fill(in: FillIn) -> vec4f { let h: f16 = 0.5h; return vec4f(f32(h)); }").is_err());
+    }
+
+    #[test]
+    fn a_fill_reads_each_of_its_textures_by_name() {
+        let packed = "\u{1}tex\u{1f}paper\u{1f}2d\u{1f}1\u{1e}tex\u{1f}ink\u{1f}2d\u{1f}1\u{2}fn fill(in: FillIn) -> vec4f { return sample_paper(in.uv) * sample_ink(in.uv) * sample_texture(in.uv); }";
+        compile(KIND_FILL, packed).unwrap();
+    }
+
+    #[test]
+    fn an_unknown_kind_is_refused() {
+        assert!(compile(99, FILL).unwrap_err()[0].message.contains("unknown shader kind"));
     }
 
     #[test]

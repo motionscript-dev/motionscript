@@ -1,0 +1,124 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { Env, Graphics3D, Mat, Post, type AssetManifest, type CompositionDocument, type NodeConstructor, type RenderIssue } from "@motionscript/core";
+import { component3d } from "@motionscript/core/sdk";
+import { comp, node } from "./document.fixtures";
+import { AMBER_HDR, DRACO_QUAD, MESHOPT_QUAD, SKINNED_QUAD } from "./models-3d.fixtures";
+import { createBrowserEngine } from "../src/engine";
+
+/** Files a 3D scene reads (models and panoramas) and the post passes of its own, in a browser. */
+
+const VIEWPORT = { width: 96, height: 64 };
+const FPS = 10;
+const MANIFEST: AssetManifest = { image: {}, video: {}, audio: {}, font: {} };
+
+const cleanup: Array<() => void> = [];
+afterEach(() => {
+    while (cleanup.length) cleanup.pop()!();
+});
+
+async function open(draw: (ctx: { environment(e: unknown): void; draw(g: Graphics3D): void; time: { elapsed: number } }) => void, stage: Record<string, unknown> = {}) {
+    const document_: CompositionDocument = comp(
+        [
+            node("bg", "rect", { width: "fill", height: "fill", fill: "#101418" }),
+            node("view", "canvas3d", { width: "fill", height: "fill", fill: [], orbit: 90, elevation: 0, zoom: 4, tone: "none", lights: [], ...stage }, null, 1),
+            node("it", "probe", {}, "view"),
+        ] as never,
+        [],
+        1,
+    );
+    const engine = await createBrowserEngine({ viewport: VIEWPORT, fps: FPS, manifest: MANIFEST, nodes: { probe: component3d({ key: "probe", render: draw as never }) as unknown as NodeConstructor } });
+    const canvas = document.createElement("canvas");
+    canvas.width = VIEWPORT.width;
+    canvas.height = VIEWPORT.height;
+    document.body.appendChild(canvas);
+    const session = engine.open({ document: document_, viewport: VIEWPORT, fps: FPS, target: canvas });
+    cleanup.push(() => { session.dispose(); engine.dispose(); canvas.remove(); });
+    const issues: RenderIssue[] = [];
+    const frame = async (n: number) => {
+        const still = await session.image({ frame: { kind: "frame", frame: n }, onIssue: (i: RenderIssue) => issues.push(i) } as never);
+        const bitmap = await createImageBitmap(new Blob([still.bytes as BlobPart]));
+        const c = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d", { willReadFrequently: true })!;
+        c.drawImage(bitmap, 0, 0);
+        const px = c.getImageData(0, 0, bitmap.width, bitmap.height).data;
+        return (x: number, y: number) => [...px.subarray((y * VIEWPORT.width + x) * 4, (y * VIEWPORT.width + x) * 4 + 3)];
+    };
+    return { issues, frame };
+}
+
+const BACKDROP = [0x10, 0x14, 0x18];
+const near = (a: number[], b: number[], by = 4) => a.forEach((v, i) => expect(Math.abs(v - b[i]), `${a} is not ${b}`).toBeLessThanOrEqual(by));
+
+describe("a model", () => {
+    it("is unpacked, whichever way it is packed", async () => {
+        const scene = await open((ctx) => ctx.draw(new Graphics3D().model({ src: MESHOPT_QUAD, position: [-2, 0, 0] }).model({ src: DRACO_QUAD, position: [2, 0, 0] })));
+        const at = await scene.frame(0);
+        expect(at(24, 32)).toEqual([0, 255, 0]);
+        expect(at(72, 32)).toEqual([0, 0, 255]);
+        expect(scene.issues).toEqual([]);
+    });
+
+    it("is posed by its joints and morph targets at the time it is given", async () => {
+        const at = async (clip: string, time: number) => (await (await open((ctx) => ctx.draw(new Graphics3D().model({ src: SKINNED_QUAD, animation: { clip, time } })))).frame(0))(30, 32);
+        expect(await at("leave", 0)).toEqual([255, 0, 0]);
+        expect(await at("leave", 0.9)).toEqual(BACKDROP);
+        expect(await at("shrink", 0.9)).toEqual(BACKDROP);
+        expect(await at("shrink", 0.05)).toEqual([255, 0, 0]);
+    });
+});
+
+describe("a panorama", () => {
+    it("lights what it surrounds and is drawn behind it", async () => {
+        const scene = await open((ctx) => {
+            ctx.environment(Env.image(AMBER_HDR, { background: true }));
+            ctx.draw(new Graphics3D().sphere({ radius: 1.2, material: Mat.standard({ color: "#ffffff", metalness: 1, roughness: 0.3 }) }));
+        });
+        const at = await scene.frame(0);
+        // Linear 0.5 and 0.25, as a screen shows them.
+        near(at(4, 4), [188, 137, 0]);
+        near(at(48, 32), [188, 137, 0], 12);
+        expect(scene.issues).toEqual([]);
+    });
+});
+
+describe("the built-in post passes", () => {
+    const walls = (g: Graphics3D) => g
+        .plane({ width: 20, height: 20, rotation: [-90, 0, 0], material: Mat.basic({ color: "#ffffff" }) })
+        .box({ width: 2, height: 2, depth: 2, position: [0, 1, 0], material: Mat.basic({ color: "#ffffff" }) });
+    const open_ = (post: unknown) => open((ctx) => ctx.draw(walls(new Graphics3D())), { post, elevation: 30, zoom: 6 });
+    const darkest = (at: (x: number, y: number) => number[]) => {
+        let low = 255;
+        for (let y = 20; y < 60; y++) for (let x = 20; x < 76; x++) low = Math.min(low, at(x, y)[0]);
+        return low;
+    };
+
+    it("darken creases, and leave what is open alone", async () => {
+        expect(darkest(await (await open_([])).frame(0))).toBe(255);
+        const at = await (await open_(Post.ssao({ radius: 1, intensity: 1.5 }))).frame(0);
+        expect(darkest(at)).toBeLessThan(225);
+        expect(at(48, 62)[0]).toBeGreaterThan(245);
+    });
+
+    it("draw a line around each object in the colour asked for", async () => {
+        const at = await (await open_(Post.outline({ color: "#ff0000", thickness: 2 }))).frame(0);
+        let red = 0;
+        for (let y = 0; y < 64; y++) for (let x = 0; x < 96; x++) {
+            const [r, g] = at(x, y);
+            if (r > 200 && g < 60) red++;
+        }
+        expect(red).toBeGreaterThan(40);
+        expect(red).toBeLessThan(900);
+        expect(at(48, 30)).toEqual([255, 255, 255]);
+    });
+
+    it("blur what is out of focus", async () => {
+        const edge = async (post: unknown) => {
+            const scene = await open((ctx) => ctx.draw(new Graphics3D().box({ width: 2, height: 8, depth: 0.1, material: Mat.basic({ color: "#ffffff" }) })), { post });
+            const at = await scene.frame(0);
+            let soft = 0;
+            for (let x = 0; x < 96; x++) if (at(x, 32)[0] > 30 && at(x, 32)[0] < 240) soft++;
+            return soft;
+        };
+        const sharp = await edge(Post.dof({ focus: 4, aperture: 0.5, maxBlur: 0.1 }));
+        expect(await edge(Post.dof({ focus: 1, aperture: 0.5, maxBlur: 0.1 }))).toBeGreaterThan(sharp + 4);
+    });
+});

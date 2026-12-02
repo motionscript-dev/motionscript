@@ -1,0 +1,391 @@
+// User shaders and GPU programs in a 3D scene's word stream (crates/render3d/src/scene.rs, v5): a shader goes as the
+// id of its compiled program with its `Params`, textures and buffers; a GPU program as the resources it keeps and the
+// passes that fill them. The shader's inputs are named in a packed source, which the renderer declares bindings from
+// (crates/renderer/src/user_shader3d.rs `unpack`).
+
+import {
+    isGpuBufferRef3D, isGpuTextureRef3D, simKey3D, simSteps3D,
+    type GpuBufferRef3D, type GpuPass3D, type GpuProgram3D, type GpuTextureRef3D, type RenderIssue,
+    type ShaderSource3D, type ShaderUniforms3D, type SimTrack3D, type Texture3D,
+} from "@motionscript/core";
+import { packParams, type ShaderScope, type UserProgram } from "../user-shaders";
+
+/** What the encoder needs of the word writer. */
+export interface WordWriter {
+    u(v: number): void;
+    f(v: number | undefined): void;
+    words(a: ArrayLike<number>): void;
+}
+
+/** Compiles (or finds) the program for a packed source. */
+export interface ProgramHost {
+    program(scope: ShaderScope, packed: string): UserProgram;
+}
+
+export const NONE = 0xffffffff;
+
+type InputTexture = Texture3D | GpuTextureRef3D;
+
+/** A node's shader time, and who to name in an issue. */
+export interface ShaderScope3D {
+    node: string;
+    time: number;
+}
+
+const SEP = { item: "\u001e", field: "\u001f", start: "\u0001", end: "\u0002" };
+const KIND: Record<GpuPass3D["kind"], number> = { texel: 5, element: 6, kernel: 7, draw: 8 };
+const FORMATS = ["rgba16float", "r32float", "rgba32float", "rgba8unorm"];
+const TOPOLOGY = ["triangle-list", "point-list", "line-list", "triangle-strip", "line-strip"];
+const BLEND: Record<string, number> = { none: 0, normal: 1, additive: 2, multiply: 3, subtractive: 4 };
+
+const word = (name: string) => new RegExp(`\\b${name}\\b`, "g");
+
+/** The module-scope struct declarations of WGSL `source`, by name. */
+export function structsOf(source: string): Map<string, string> {
+    const out = new Map<string, string>();
+    const text = source.replace(/\/\/[^\n]*/g, "").replace(/\/\*[\s\S]*?\*\//g, "");
+    for (const m of text.matchAll(/\bstruct\s+([A-Za-z_]\w*)\s*\{[^}]*\}/g)) out.set(m[1], m[0]);
+    return out;
+}
+
+/** The struct declarations a program's buffers are typed with: its `types`, and what a one-function pass declares. */
+function programStructs(program: GpuProgram3D): Map<string, string> {
+    const out = structsOf(program.types);
+    for (const pass of [...program.passes, ...(program.init ?? [])]) {
+        for (const [name, text] of structsOf(pass.source)) if (name !== "Params" && !out.has(name)) out.set(name, text);
+    }
+    return out;
+}
+
+/** The struct names `text` uses among `known`, itself aside. */
+function uses(text: string, known: ReadonlyMap<string, string>): string[] {
+    return [...known.keys()].filter((name) => new RegExp(`\\b${name}\\b`).test(text));
+}
+
+/**
+ * A buffer's element type as another shader reads it, with the structs it needs added to `types`. A struct the
+ * shader already declares is left to it; one that differs from a struct of the same name is renamed after the buffer.
+ */
+function elementType(ref: GpuBufferRef3D, name: string, own: ReadonlyMap<string, string>, types: Map<string, string>): string {
+    const spec = ref.program.bufferSpecs[ref.buffer];
+    let type = (spec?.type ?? "f32").replace(/^\s*atomic\s*<(.*)>\s*$/, "$1").trim();
+    const known = programStructs(ref.program);
+    const wanted = new Set<string>();
+    const add = (text: string) => {
+        for (const n of uses(text, known)) if (!wanted.has(n)) { wanted.add(n); add(known.get(n)!.replace(word(n), "")); }
+    };
+    add(type);
+    for (const struct of wanted) {
+        if (own.has(struct)) continue;
+        const text = known.get(struct)!;
+        const there = types.get(struct);
+        if (there === undefined || there === text) {
+            types.set(struct, text);
+            continue;
+        }
+        const renamed = `${struct}_${name}`;
+        types.set(renamed, text.replace(word(struct), renamed));
+        type = type.replace(word(struct), renamed);
+    }
+    return type;
+}
+
+function textureItem(name: string, texture: InputTexture): string {
+    if (!isGpuTextureRef3D(texture)) return ["tex", name, "2d", "1"].join(SEP.field);
+    const spec = texture.program.textureSpecs[texture.texture];
+    return ["tex", name, spec?.size.length === 3 ? "3d" : "2d", spec?.format.endsWith("32float") ? "0" : "1"].join(SEP.field);
+}
+
+function pack(items: string[], types: Iterable<string>, source: string): string {
+    const declared = [...types].join("\n");
+    if (declared) items.push(["types", declared].join(SEP.field));
+    return items.length ? `${SEP.start}${items.join(SEP.item)}${SEP.end}${source}` : source;
+}
+
+/** A shader with its inputs named: what a host validates. Textures come first, then buffers, as they are written. */
+export function packShader(shader: Pick<ShaderSource3D, "source" | "textures" | "buffers">): string {
+    const items = Object.entries(shader.textures ?? {}).map(([name, t]) => textureItem(name, t));
+    const own = structsOf(shader.source);
+    const types = new Map<string, string>();
+    for (const [name, ref] of Object.entries(shader.buffers ?? {})) items.push(["buf", name, elementType(ref, name, own, types)].join(SEP.field));
+    return pack(items, types.values(), shader.source);
+}
+
+/** The inputs of one pass, in the order they are declared, with what each is bound to. */
+function passInputs(program: GpuProgram3D, pass: GpuPass3D): { packed: string; bound: [kind: number, at: number][] } {
+    const buffers = Object.keys(program.bufferSpecs), grids = Object.keys(program.textureSpecs);
+    const items: string[] = [];
+    const bound: [number, number][] = [];
+    const kernel = pass.kind === "kernel";
+    const written = pass.kind === "draw" ? new Set(pass.targets) : new Set(typeof pass.over === "string" && !kernel ? [pass.over] : []);
+    grids.forEach((name, i) => {
+        if (written.has(name)) return;
+        const spec = program.textureSpecs[name];
+        const dim = spec.size.length === 3 ? "3d" : "2d";
+        items.push(kernel ? ["grid", name, dim, spec.format].join(SEP.field) : ["tex", name, dim, spec.format.endsWith("32float") ? "0" : "1"].join(SEP.field));
+        bound.push([0, buffers.length + i]);
+    });
+    buffers.forEach((name, i) => {
+        if (written.has(name)) return;
+        const type = program.bufferSpecs[name].type;
+        items.push(kernel ? ["state", name, type].join(SEP.field) : ["buf", name, type.replace(/^\s*atomic\s*<(.*)>\s*$/, "$1")].join(SEP.field));
+        bound.push([0, i]);
+    });
+    const own = structsOf(`${program.types}\n${pass.source}`);
+    const types = new Map<string, string>();
+    Object.entries(program.inputs.textures ?? {}).forEach(([name, t], i) => {
+        items.push(textureItem(name, t));
+        bound.push([1, i]);
+    });
+    Object.entries(program.inputs.buffers ?? {}).forEach(([name, ref], i) => {
+        items.push(["buf", name, elementType(ref, name, own, types)].join(SEP.field));
+        bound.push([2, i]);
+    });
+    return { packed: pack(items, [program.types, ...types.values()].filter(Boolean), pass.source), bound };
+}
+
+/** Uniform values as `Params` takes them. */
+function values(uniforms: ShaderUniforms3D | undefined): Record<string, number | readonly number[]> {
+    const out: Record<string, number | readonly number[]> = {};
+    for (const [name, v] of Object.entries(uniforms ?? {})) out[name] = typeof v === "boolean" ? (v ? 1 : 0) : v;
+    return out;
+}
+
+/** A pass's uniforms among a sim's: the program's own, then what the pass adds under `<prefix>.<name>` (`simUniforms3D`). */
+function passUniforms(all: ShaderUniforms3D, prefix: string): ShaderUniforms3D {
+    const out: Record<string, ShaderUniforms3D[string]> = {};
+    for (const name in all) if (!name.includes(".")) out[name] = all[name];
+    for (const name in all) if (name.startsWith(`${prefix}.`)) out[name.slice(prefix.length + 1)] = all[name];
+    return out;
+}
+
+/** A buffer's starting bytes: integers as they are for an integer type, else floats. */
+const initWords = new WeakMap<object, Uint32Array>();
+function wordsOfInit(init: ArrayLike<number>, type: string): Uint32Array {
+    let words = initWords.get(init as object);
+    if (!words) {
+        const whole = init instanceof Uint32Array || init instanceof Int32Array || /^\s*(atomic\s*<\s*)?(u32|i32|vec[234][ui]|vec[234]<[ui]32>)/.test(type);
+        words = whole ? Uint32Array.from(init, (v) => v >>> 0) : new Uint32Array(Float32Array.from(init).buffer);
+        initWords.set(init as object, words);
+    }
+    return words;
+}
+
+/**
+ * The GPU programs one scene draws with, by the node that drew them and their structure: a program built afresh every
+ * frame keeps its slot, and so its state. One table per renderer scene, beside its texture and geometry tables.
+ */
+export class ProgramTable {
+    private next = 0;
+    private slots = new Map<string, number>();
+    private live = new Map<string, { slot: number; program: GpuProgram3D; scope: ShaderScope3D }>();
+    private order: string[] = [];
+
+    begin(): void {
+        this.live.clear();
+        this.order = [];
+    }
+
+    /** The slot of `program` as `scope` draws with it; what it reads comes before it. */
+    slot(program: GpuProgram3D, scope: ShaderScope3D): number {
+        const key = simKey3D(scope.node, program);
+        const known = this.live.get(key);
+        if (known) return known.slot;
+        let slot = this.slots.get(key);
+        if (slot === undefined) this.slots.set(key, (slot = this.next++));
+        this.live.set(key, { slot, program, scope });
+        for (const t of Object.values(program.inputs.textures ?? {})) if (isGpuTextureRef3D(t)) this.slot(t.program, scope);
+        for (const b of Object.values(program.inputs.buffers ?? {})) if (isGpuBufferRef3D(b)) this.slot(b.program, scope);
+        this.order.push(key);
+        return slot;
+    }
+
+    /** Ends a frame: what to write, in the order it runs. */
+    end(): { slot: number; program: GpuProgram3D; scope: ShaderScope3D }[] {
+        for (const key of this.slots.keys()) if (!this.live.has(key)) this.slots.delete(key);
+        return this.order.map((key) => this.live.get(key)!);
+    }
+}
+
+/** The resource of a ref, as the stream names it. */
+function resourceOf(ref: GpuBufferRef3D | GpuTextureRef3D): number {
+    const buffers = Object.keys(ref.program.bufferSpecs);
+    if ("buffer" in ref) return buffers.indexOf(ref.buffer);
+    return buffers.length + Object.keys(ref.program.textureSpecs).indexOf(ref.texture);
+}
+
+/** Writes shaders and programs for one scene. */
+export class ShaderWriter {
+    constructor(
+        private readonly w: WordWriter,
+        private readonly host: ProgramHost | undefined,
+        private readonly table: ProgramTable | undefined,
+        private readonly texture: (texture: Texture3D) => void,
+        private readonly sampler: (ref: GpuTextureRef3D) => number,
+        private readonly report: { unsupported: Set<string>; issues?: RenderIssue[] },
+    ) {}
+
+    private issue(kind: "shader" | "params", node: string, feature: string, message: string): void {
+        this.report.issues?.push({ kind, feature, message, ...(node && { nodeId: node }) });
+    }
+
+    private compiled(scope: ShaderScope, packed: string, at: ShaderScope3D): UserProgram | null {
+        if (!this.host) {
+            this.report.unsupported.add(`shader:${scope}`);
+            return null;
+        }
+        const p = this.host.program(scope, packed);
+        const d = p.report.diagnostics[0] ?? (p.state === "failed" ? p.browser.find((m) => m.message.startsWith("error")) ?? p.browser[0] : undefined);
+        if (p.state === "failed") {
+            const where = d?.line ? ` (line ${d.line}:${d.column})` : "";
+            this.issue("shader", at.node, `3d:${scope}`, `A 3D ${scope} shader does not compile${where}: ${d?.message ?? "the GPU refused it"}`);
+            return null;
+        }
+        return p;
+    }
+
+    private params(p: UserProgram, scope: ShaderScope, uniforms: ShaderUniforms3D | undefined, at: ShaderScope3D): Uint32Array {
+        const given = values(uniforms);
+        for (const f of p.report.fields) {
+            if (!(f.name in given)) this.issue("params", at.node, `params:${f.name}`, `A 3D ${scope} shader's Params.${f.name} is given no value, so it reads 0.`);
+        }
+        return packParams(p.report.fields, p.report.size, given);
+    }
+
+    private list(words: ArrayLike<number>): void {
+        this.w.u(words.length);
+        this.w.words(words);
+    }
+
+    private textureUse(t: InputTexture, at: ShaderScope3D): void {
+        if (!isGpuTextureRef3D(t)) {
+            this.w.u(1);
+            this.texture(t);
+            return;
+        }
+        this.w.u(2);
+        this.ref(t, at);
+        this.w.u(this.sampler(t));
+    }
+
+    /** A resource of a program, or nothing. */
+    ref(ref: GpuBufferRef3D | GpuTextureRef3D | undefined, at: ShaderScope3D): void {
+        if (!ref || !this.table) {
+            this.w.u(NONE);
+            this.w.u(0);
+            return;
+        }
+        this.w.u(this.table.slot(ref.program, at));
+        this.w.u(resourceOf(ref));
+    }
+
+    /** A shader as a draw uses it. */
+    shader(scope: ShaderScope, s: ShaderSource3D, at: ShaderScope3D): void {
+        const p = this.compiled(scope, packShader(s), at);
+        this.w.u(p ? p.id : NONE);
+        // Only what reads the clock carries it: a scene redraws when its words change.
+        this.w.f(p && usesTime(p) ? at.time : 0);
+        this.list(p ? this.params(p, scope, s.uniforms, at) : []);
+        const textures = Object.values(s.textures ?? {}), buffers = Object.values(s.buffers ?? {});
+        this.w.u(textures.length);
+        for (const t of textures) this.textureUse(t, at);
+        this.w.u(buffers.length);
+        for (const b of buffers) this.ref(b, at);
+    }
+
+    /** Every program the scene drew with, what each reads before it. */
+    programs(tracks: readonly { key: string; track: SimTrack3D }[]): void {
+        // What a program's own inputs name is slotted while it is written, so the list is taken once.
+        const list = this.table?.end() ?? [];
+        this.w.u(list.length);
+        for (const { slot, program, scope } of list) {
+            const sim = program.gpu === "sim";
+            const step = sim ? program.step ?? 0 : 0;
+            const track = sim ? tracks.find((t) => t.key === simKey3D(scope.node, program))?.track : undefined;
+            const rows: readonly ShaderUniforms3D[] = track && track.values.length ? track.values : [simless(program)];
+            const compile = (passes: readonly GpuPass3D[] | undefined, prefix: string) => (passes ?? []).map((pass, i) => {
+                const { packed, bound } = passInputs(program, pass);
+                return { pass, bound, name: `${prefix}${i}`, p: this.compiled(pass.kind, packed, scope) };
+            });
+            const init = compile(program.init, "init."), passes = compile(program.passes, "");
+            const timed = !sim && passes.some((x) => x.p && usesTime(x.p));
+            this.w.u(slot);
+            this.w.f(timed ? scope.time : 0);
+            this.w.f(step);
+            this.w.u(sim ? Math.max(1, Math.round((program.checkpoint ?? 2) / step)) : 0);
+            this.w.u(sim ? simSteps3D(scope.time, step) : 0);
+            this.w.f(program.seed ?? 0);
+            const buffers = Object.values(program.bufferSpecs), grids = Object.values(program.textureSpecs);
+            this.w.u(buffers.length + grids.length);
+            for (const b of buffers) {
+                this.w.u(0);
+                this.w.u(b.count);
+                this.list(b.init ? wordsOfInit(b.init, b.type) : []);
+            }
+            for (const g of grids) {
+                this.w.u(1);
+                this.w.u(g.size[0]); this.w.u(g.size[1]); this.w.u(g.size[2] ?? 1);
+                this.w.u(g.size.length === 3 ? 1 : 0);
+                this.w.u(Math.max(0, FORMATS.indexOf(g.format)));
+            }
+            const textures = Object.values(program.inputs.textures ?? {}), inputs = Object.values(program.inputs.buffers ?? {});
+            this.w.u(textures.length);
+            for (const t of textures) this.textureUse(t, scope);
+            this.w.u(inputs.length);
+            for (const b of inputs) this.ref(b, scope);
+            for (const group of [init, passes]) {
+                this.w.u(group.length);
+                for (const x of group) this.pass(program, x.pass, x.bound, x.p, x.name, rows, scope);
+            }
+        }
+    }
+
+    private pass(program: GpuProgram3D, pass: GpuPass3D, bound: readonly [number, number][], p: UserProgram | null, name: string, rows: readonly ShaderUniforms3D[], at: ShaderScope3D): void {
+        const buffers = Object.keys(program.bufferSpecs), grids = Object.keys(program.textureSpecs);
+        const place = (n: string) => {
+            const b = buffers.indexOf(n);
+            return b >= 0 ? b : buffers.length + grids.indexOf(n);
+        };
+        this.w.u(KIND[pass.kind]);
+        this.w.u(p ? p.id : NONE);
+        if (pass.kind === "draw") { this.w.u(0); this.w.u(place(pass.targets[0])); }
+        else if (typeof pass.over === "string") { this.w.u(0); this.w.u(place(pass.over)); }
+        else { this.w.u(1); for (const n of pass.over) this.w.u(n); }
+        this.w.u(pass.kind === "draw" ? 1 : pass.repeat);
+        const own = name.startsWith("init.") ? rows.slice(0, 1) : rows;
+        this.w.u(p ? own.length : 0);
+        if (p) for (const [i, row] of own.entries()) {
+            const given = passUniforms(row, name);
+            this.list(i === 0 ? this.params(p, pass.kind, given, at) : packParams(p.report.fields, p.report.size, values(given)));
+        }
+        this.w.u(bound.length);
+        for (const [kind, i] of bound) { this.w.u(kind); this.w.u(i); }
+        if (pass.kind !== "draw") {
+            this.w.u(0);
+            return;
+        }
+        this.w.u(1);
+        this.w.u(pass.count);
+        this.w.u(1);
+        this.w.u(BLEND[pass.blend ?? "none"] ?? 0);
+        this.w.u(Math.max(0, TOPOLOGY.indexOf(pass.topology ?? "triangle-list")));
+        this.w.u(pass.blend === undefined || pass.blend === "none" ? 1 : 0);
+        this.w.u(pass.targets.length);
+        for (const t of pass.targets) this.w.u(place(t));
+        this.w.u(pass.indirect === undefined ? NONE : place(pass.indirect));
+        this.w.u(pass.depth ? 1 : 0);
+    }
+}
+
+/** `USES_TIME` (crates/render3d/src/programs.rs). */
+function usesTime(p: UserProgram): boolean {
+    return ((p.report.uses ?? 0) & 8) !== 0;
+}
+
+/** A program's uniforms as a one-step track would carry them. */
+function simless(program: GpuProgram3D): ShaderUniforms3D {
+    const out: Record<string, ShaderUniforms3D[string]> = { ...program.uniforms };
+    program.passes.forEach((p, i) => { for (const n in p.uniforms) out[`${i}.${n}`] = p.uniforms[n]; });
+    program.init?.forEach((p, i) => { for (const n in p.uniforms) out[`init.${i}.${n}`] = p.uniforms[n]; });
+    return out;
+}

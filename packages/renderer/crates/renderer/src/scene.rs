@@ -148,7 +148,8 @@ pub struct Dash {
 pub const PAINT_IMAGE: u32 = 4;
 /// Paint kind of a user (WGSL) fill: head[3] = program, color = time,
 /// texture image (or `NONE` as -1), geom = the fill box; its stops carry the
-/// `Params` bytes, four words per stop colour.
+/// `Params` bytes, four words per stop colour. color[3] is how many more
+/// textures it has (up to three): their ids are then the last stop's colour.
 pub const PAINT_USER: u32 = 10;
 /// Set in a paint's batch key (`PaintTable::images`) for a user fill: each
 /// draws on its own, with its own pipeline and `Params`.
@@ -159,6 +160,8 @@ pub const USER_FILL: u32 = 0x8000_0000;
 pub struct UserPaint {
     pub program: u32,
     pub texture: u32,
+    /// The textures after the first (`sample_<name>`).
+    pub more: Vec<u32>,
     pub params: Vec<f32>,
 }
 
@@ -222,10 +225,16 @@ impl PaintTable {
             .iter()
             .enumerate()
             .map(|(i, p)| {
-                (p.head[0] & 0xff == PAINT_USER).then(|| UserPaint {
-                    program: p.head[3],
-                    texture: if p.color[1] < 0.0 { NONE } else { p.color[1] as u32 },
-                    params: self.stops[i].iter().flat_map(|s| s.color).collect(),
+                (p.head[0] & 0xff == PAINT_USER).then(|| {
+                    let id = |v: f32| if v < 0.0 { NONE } else { v as u32 };
+                    let n = (p.color[3] as usize).min(3);
+                    let (params, more) = self.stops[i].split_at(self.stops[i].len() - (n > 0 && !self.stops[i].is_empty()) as usize);
+                    UserPaint {
+                        program: p.head[3],
+                        texture: id(p.color[1]),
+                        more: more.iter().flat_map(|s| s.color).take(n).map(id).collect(),
+                        params: params.iter().flat_map(|s| s.color).collect(),
+                    }
                 })
             })
             .collect()

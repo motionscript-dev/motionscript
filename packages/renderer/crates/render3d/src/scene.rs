@@ -8,7 +8,10 @@ use crate::geometry::Segments;
 use glam::{Mat3, Mat4, Quat, Vec3, Vec4};
 
 pub const MAGIC: u32 = 0x5233_4431; // "R3D1"
-pub const VERSION: u32 = 4;
+pub const VERSION: u32 = 5;
+
+/// No program, or no resource.
+pub const NONE: u32 = u32::MAX;
 
 // ─── Descriptors ─────────────────────────────────────────────────────────────
 
@@ -39,6 +42,8 @@ pub enum GeometryDesc {
     SpriteQuad,
     /// A geometry def the renderer keeps across frames (v3), by id.
     Ref(u32),
+    /// A buffer a GPU program fills (v5), drawn as it lies.
+    Gpu { vertices: ResourceRef, indices: Option<ResourceRef>, count: u32 },
     /// A type this renderer doesn't build yet (drawn as nothing).
     Unsupported(u32),
 }
@@ -51,6 +56,154 @@ pub struct BufferDesc {
     pub colors: Option<Vec<f32>>,
     pub indices: Option<Vec<u32>>,
     pub compute_normals: bool,
+    /// A skinned geometry's: four joints a vertex, as two words, and their weights.
+    pub joints: Vec<u32>,
+    pub weights: Vec<f32>,
+    pub morphs: Vec<MorphDesc>,
+}
+
+/// What a morph target adds, empty where it adds nothing.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MorphDesc {
+    pub positions: Vec<f32>,
+    pub normals: Vec<f32>,
+}
+
+/// How a draw's vertices are moved before it is drawn.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DeformDesc {
+    /// Three rows a joint.
+    pub joints: Vec<f32>,
+    /// A weight a morph target.
+    pub weights: Vec<f32>,
+    /// The box the moved vertices fill.
+    pub bounds: Option<(Vec3, Vec3)>,
+}
+
+/// A buffer or grid of a GPU program in the same stream: (program slot, resource).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ResourceRef {
+    pub program: u32,
+    pub resource: u32,
+}
+
+/// A texture a shader names: a map, or what a GPU program writes.
+#[derive(Clone, Debug, PartialEq)]
+pub enum TextureUse {
+    None,
+    Map(MapDesc),
+    Gpu { at: ResourceRef, sampler: u8 },
+}
+
+/// A user shader as one draw uses it: the program, and what it is given.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShaderUse {
+    /// `NONE` while it doesn't compile: then it draws nothing.
+    pub program: u32,
+    pub time: f32,
+    /// `Params`, packed.
+    pub params: Vec<u32>,
+    pub textures: Vec<TextureUse>,
+    pub buffers: Vec<Option<ResourceRef>>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SurfaceDesc {
+    pub shader: ShaderUse,
+    pub mirror: bool,
+    /// How far the vertex function may move a point.
+    pub reach: f32,
+    /// A volume's march (0 for a surface).
+    pub steps: u32,
+    pub volume: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum PostDesc {
+    Shader(ShaderUse),
+    Bloom { threshold: f32, strength: f32, radius: f32 },
+    Ssao { radius: f32, intensity: f32 },
+    /// `focus` is NaN for the camera's distance to what it looks at; `max_blur` a share of the height.
+    Dof { focus: f32, aperture: f32, max_blur: f32 },
+    /// The colour as the screen shows it; `thickness` in pixels.
+    Outline { color: Vec4, thickness: f32 },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct AirDesc {
+    pub shader: ShaderUse,
+    pub steps: u32,
+    pub reach: f32,
+}
+
+/// What a kernel input of a pass is bound to.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PassInput {
+    /// A buffer or grid of this program, by place.
+    Own(u32),
+    /// A texture or buffer from outside, by place in the program's own lists.
+    Texture(u32),
+    Buffer(u32),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Over {
+    Resource(u32),
+    Groups([u32; 3]),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PassDesc {
+    /// The shader's kind (`KIND_TEXEL`, `KIND_ELEMENT`, `KIND_KERNEL`, `KIND_DRAW`).
+    pub kind: u32,
+    pub program: u32,
+    pub over: Over,
+    pub repeat: u32,
+    /// `Params`, packed: one row, or one per step.
+    pub params: Vec<Vec<u32>>,
+    pub inputs: Vec<PassInput>,
+    /// A raw draw: vertices, blend, its targets (grids), cleared or kept.
+    pub draw: Option<PassDraw>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PassDraw {
+    pub count: u32,
+    pub instances: u32,
+    /// 0 none, 1 alpha, 2 additive, 3 multiply, 4 subtractive.
+    pub blend: u32,
+    /// 0 triangles, 1 points, 2 lines, 3 triangle strip, 4 line strip.
+    pub topology: u32,
+    pub clear: bool,
+    pub targets: Vec<u32>,
+    pub indirect: Option<u32>,
+    /// Tests and writes a depth buffer the targets' size, cleared first.
+    pub depth: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum ResourceDesc {
+    Buffer { count: u32, init: Vec<u32> },
+    Grid { size: [u32; 3], three_d: bool, format: u32 },
+}
+
+/// A GPU program: the resources it keeps and the passes that fill them (v5).
+#[derive(Clone, Debug, PartialEq)]
+pub struct GpuProgramDesc {
+    /// Stable while the program's structure is.
+    pub slot: u32,
+    pub resources: Vec<ResourceDesc>,
+    pub textures: Vec<TextureUse>,
+    pub buffers: Vec<Option<ResourceRef>>,
+    pub init: Vec<PassDesc>,
+    pub passes: Vec<PassDesc>,
+    pub time: f32,
+    /// Seconds a step, 0 for a program that only depends on its time.
+    pub step: f32,
+    /// Steps between checkpoints.
+    pub checkpoint: u32,
+    pub target: u32,
+    pub seed: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -68,6 +221,8 @@ pub enum MaterialKind {
     Toon,
     /// `MeshDepthMaterial` (basic packing): `1 - gl_FragCoord.z`, raw.
     Depth,
+    /// A user shader's surface or volume (`MaterialDesc::surface`).
+    User,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -122,6 +277,8 @@ pub struct MaterialDesc {
     /// three's latched `transparent`: blended and sorted back to front.
     pub transparent: bool,
     pub depth_write: bool,
+    /// Whether the author said so.
+    pub depth_write_set: bool,
     pub depth_test: bool,
     pub side: Side,
     pub blend: Blend,
@@ -150,6 +307,12 @@ pub struct MaterialDesc {
     pub gradient_map: Option<MapDesc>,
     /// `polygonOffset`: (factor, units), GL's sense (positive pushes away).
     pub polygon_offset: Option<(f32, f32)>,
+    /// A user shader (v5).
+    pub surface: Option<SurfaceDesc>,
+    /// The maps beside `map` (v5): normal, roughness, metalness, emission, ao, alpha.
+    pub maps: [Option<MapDesc>; 6],
+    /// `normalScale` (x, y), ao intensity.
+    pub map_scale: [f32; 3],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -159,6 +322,22 @@ pub enum DrawKind {
     /// 0 strip, 1 segments, 2 loop.
     Line(u32),
     Sprite,
+    /// Copies placed by the material's vertex function (v5).
+    Particles,
+    /// A box a volume material marches through (v5).
+    Volume,
+}
+
+/// How many copies, in what order, and how they meet the scene.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ParticlesDesc {
+    pub count: u32,
+    pub sort: bool,
+    pub soft: f32,
+    /// The buffer whose `position` sorting reads.
+    pub from: Option<ResourceRef>,
+    /// Draw arguments from a buffer, in place of `count`.
+    pub indirect: Option<ResourceRef>,
 }
 
 #[derive(Clone, Debug)]
@@ -179,6 +358,14 @@ pub struct Draw {
     pub render_order: f32,
     /// Index in recording order (three's object id tiebreak).
     pub order: u32,
+    pub particles: Option<ParticlesDesc>,
+    /// A volume's box.
+    pub size: Vec3,
+    /// Draw arguments from a buffer, in place of the geometry's count.
+    pub indirect: Option<ResourceRef>,
+    pub deform: Option<DeformDesc>,
+    /// The first draw of the model this is a part of: an outline goes around it whole.
+    pub model: Option<u32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -262,6 +449,16 @@ pub struct Settings {
     /// three generates (a 0xbbbbbb background through PMREM).
     pub environment: Option<Vec3>,
     pub env_background: bool,
+    /// A sky shader (v5), or the id of a panorama the host uploads, and what multiplies and turns it.
+    pub sky: Option<ShaderUse>,
+    pub env_map: Option<u32>,
+    pub env_intensity: f32,
+    pub env_rotation: Mat3,
+    /// Blurs the background only, 0..1.
+    pub env_blur: f32,
+    /// Volumetric fog (v5).
+    pub air: Option<AirDesc>,
+    pub post: Vec<PostDesc>,
 }
 
 impl Default for Settings {
@@ -278,6 +475,13 @@ impl Default for Settings {
             fog_density: 0.0,
             environment: None,
             env_background: false,
+            sky: None,
+            env_map: None,
+            env_intensity: 1.0,
+            env_rotation: Mat3::IDENTITY,
+            env_blur: 0.0,
+            air: None,
+            post: Vec::new(),
         }
     }
 }
@@ -295,6 +499,8 @@ pub struct Scene {
     /// stream refers to (hidden draws included): what the renderer keeps.
     pub geometry_defs: Vec<(u32, GeometryDesc)>,
     pub geometry_refs: Vec<u32>,
+    /// What the scene's GPU programs keep (v5).
+    pub programs: Vec<GpuProgramDesc>,
 }
 
 // ─── three.js math ───────────────────────────────────────────────────────────
@@ -390,6 +596,18 @@ impl Reader<'_> {
         let has = self.u()? != 0;
         let c = self.v4()?;
         Ok(has.then_some(c))
+    }
+    fn resource(&mut self) -> Result<Option<ResourceRef>, String> {
+        let (program, resource) = (self.u()?, self.u()?);
+        Ok((program != NONE).then_some(ResourceRef { program, resource }))
+    }
+    fn list<T>(&mut self, read: impl Fn(&mut Self) -> Result<T, String>) -> Result<Vec<T>, String> {
+        let n = self.u()? as usize;
+        // Every entry is at least a word, so a count past the stream is a broken one, not an allocation.
+        if n > self.w.len() - self.i.min(self.w.len()) {
+            return Err("scene stream truncated".into());
+        }
+        (0..n).map(|_| read(self)).collect()
     }
     fn segments(&mut self) -> Result<Segments, String> {
         let kind = self.u()?;
@@ -551,6 +769,20 @@ fn read_geometry(r: &mut Reader) -> Result<GeometryDesc, String> {
             if flags & 8 != 0 {
                 b.indices = Some(r.words(ni)?);
             }
+            // v5: what moves the vertices.
+            if flags & 32 != 0 {
+                b.joints = r.words(n * 2)?;
+                b.weights = r.floats(n * 4)?;
+            }
+            if flags & 64 != 0 {
+                for _ in 0..r.u()? {
+                    let has = r.u()?;
+                    b.morphs.push(MorphDesc {
+                        positions: if has & 1 != 0 { r.floats(n * 3)? } else { Vec::new() },
+                        normals: if has & 2 != 0 { r.floats(n * 3)? } else { Vec::new() },
+                    });
+                }
+            }
             GeometryDesc::Buffer(b)
         }
         10 => GeometryDesc::Capsule { radius: or(r.f()?, 0.5), height: or(r.f()?, 1.0), seg: r.segments()? },
@@ -575,7 +807,95 @@ fn read_geometry(r: &mut Reader) -> Result<GeometryDesc, String> {
             r.refs.push(id);
             GeometryDesc::Ref(id)
         }
+        17 => {
+            let vertices = r.resource()?;
+            let indices = r.resource()?;
+            let count = r.u()?;
+            match vertices {
+                Some(vertices) => GeometryDesc::Gpu { vertices, indices, count },
+                None => GeometryDesc::Unsupported(17),
+            }
+        }
         other => GeometryDesc::Unsupported(other),
+    })
+}
+
+fn read_texture_use(r: &mut Reader) -> Result<TextureUse, String> {
+    Ok(match r.u()? {
+        1 => read_map(r)?.map_or(TextureUse::None, TextureUse::Map),
+        2 => {
+            let at = r.resource()?;
+            let sampler = r.u()? as u8;
+            at.map_or(TextureUse::None, |at| TextureUse::Gpu { at, sampler })
+        }
+        _ => TextureUse::None,
+    })
+}
+
+/// A user shader and what it is given (v5).
+fn read_shader(r: &mut Reader) -> Result<ShaderUse, String> {
+    Ok(ShaderUse {
+        program: r.u()?,
+        time: r.f()?,
+        params: r.list(|r| r.u())?,
+        textures: r.list(read_texture_use)?,
+        buffers: r.list(|r| r.resource())?,
+    })
+}
+
+fn read_pass(r: &mut Reader) -> Result<PassDesc, String> {
+    let kind = r.u()?;
+    let program = r.u()?;
+    let over = match r.u()? {
+        0 => Over::Resource(r.u()?),
+        _ => Over::Groups([r.u()?, r.u()?, r.u()?]),
+    };
+    let repeat = r.u()?;
+    let params = r.list(|r| r.list(|r| r.u()))?;
+    let inputs = r.list(|r| {
+        let kind = r.u()?;
+        let at = r.u()?;
+        Ok(match kind {
+            0 => PassInput::Own(at),
+            1 => PassInput::Texture(at),
+            _ => PassInput::Buffer(at),
+        })
+    })?;
+    let draw = if r.u()? != 0 {
+        Some(PassDraw {
+            count: r.u()?,
+            instances: r.u()?,
+            blend: r.u()?,
+            topology: r.u()?,
+            clear: r.u()? != 0,
+            targets: r.list(|r| r.u())?,
+            indirect: Some(r.u()?).filter(|v| *v != NONE),
+            depth: r.u()? != 0,
+        })
+    } else {
+        None
+    };
+    Ok(PassDesc { kind, program, over, repeat, params, inputs, draw })
+}
+
+fn read_program(r: &mut Reader) -> Result<GpuProgramDesc, String> {
+    Ok(GpuProgramDesc {
+        slot: r.u()?,
+        time: r.f()?,
+        step: r.f()?,
+        checkpoint: r.u()?,
+        target: r.u()?,
+        seed: r.f()?,
+        resources: r.list(|r| {
+            Ok(match r.u()? {
+                0 => ResourceDesc::Buffer { count: r.u()?, init: r.list(|r| r.u())? },
+                _ => ResourceDesc::Grid { size: [r.u()?, r.u()?, r.u()?], three_d: r.u()? != 0, format: r.u()? },
+            })
+        })?,
+        textures: r.list(read_texture_use)?,
+        buffers: r.list(|r| r.resource())?,
+        init: r.list(read_pass)?,
+        passes: r.list(read_pass)?,
     })
 }
 
@@ -624,6 +944,20 @@ fn read_material(r: &mut Reader) -> Result<MaterialDesc, String> {
     let dash = [or(r.f()?, 3.0), or(r.f()?, 1.0), or(r.f()?, 1.0)];
     let gradient_map = read_map(r)?;
     let polygon_offset = (or(r.f()?, 0.0), or(r.f()?, 0.0));
+    // v5: the other maps, and a user shader.
+    let mut maps: [Option<MapDesc>; 6] = Default::default();
+    let mut map_scale = [1.0; 3];
+    if r.u()? != 0 {
+        for m in &mut maps {
+            *m = read_map(r)?;
+        }
+        map_scale = [or(r.f()?, 1.0), or(r.f()?, 1.0), or(r.f()?, 1.0)];
+    }
+    let surface = if matches!(ty, 15 | 16) {
+        Some(SurfaceDesc { shader: read_shader(r)?, mirror: r.u()? != 0, reach: or(r.f()?, 0.0), steps: r.u()?, volume: ty == 16 })
+    } else {
+        None
+    };
 
     let kind = match ty {
         0 => MaterialKind::Basic,
@@ -635,6 +969,7 @@ fn read_material(r: &mut Reader) -> Result<MaterialDesc, String> {
         10 => MaterialKind::Shadow,
         11 => MaterialKind::Toon,
         13 => MaterialKind::Depth,
+        15 | 16 => MaterialKind::User,
         _ => MaterialKind::Standard,
     };
     // A colour's alpha stands in for `opacity` when that is unset.
@@ -645,7 +980,7 @@ fn read_material(r: &mut Reader) -> Result<MaterialDesc, String> {
     let physical = ty == 2;
     let transmission = if physical { transmission } else { 0.0 };
     let blends =
-        explicit_transparent || (!opacity.is_nan() && opacity < 1.0) || color_alpha < 1.0 || transmission > 0.0;
+        explicit_transparent || ty == 16 || (ty == 15 && blend != 0) || maps[5].is_some() || (!opacity.is_nan() && opacity < 1.0) || color_alpha < 1.0 || transmission > 0.0;
     let default_color = match kind {
         MaterialKind::Shadow => Vec3::ZERO,
         _ => Vec3::ONE,
@@ -669,8 +1004,11 @@ fn read_material(r: &mut Reader) -> Result<MaterialDesc, String> {
         // A shadow material is always transparent in three.
         transparent: blends || kind == MaterialKind::Shadow,
         depth_write: if flags & 256 != 0 { flags & 512 != 0 } else { !blends },
+        depth_write_set: flags & 256 != 0,
         depth_test: flags & 128 == 0,
+        // A volume draws its far side, so a camera inside it still sees it.
         side: match faces {
+            _ if ty == 16 => Side::Back,
             1 => Side::Back,
             2 => Side::Both,
             _ => Side::Front,
@@ -702,6 +1040,9 @@ fn read_material(r: &mut Reader) -> Result<MaterialDesc, String> {
         dash: (ty == 8).then_some(dash),
         gradient_map: if ty == 11 { gradient_map } else { None },
         polygon_offset: (flags & 2048 != 0).then_some(polygon_offset),
+        surface,
+        maps,
+        map_scale,
     })
 }
 
@@ -748,10 +1089,33 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
     let env = r.u()?;
     let env_intensity = or(r.f()?, 1.0);
     s.env_background = r.u()? != 0;
-    let _blur = r.f()?;
+    s.env_blur = or(r.f()?, 0.0).clamp(0.0, 1.0);
     if env == 1 {
         s.environment = Some(Vec3::splat(srgb_to_linear(0xbb as f32 / 255.0) * env_intensity));
     }
+    // v5: a panorama, and how the environment is turned.
+    if env == 2 {
+        s.env_map = Some(r.u()?);
+    }
+    let [x, y, z] = [0; 3].map(|_| r.f().map(|v| or(v, 0.0).to_radians()));
+    s.env_rotation = Mat3::from_euler(glam::EulerRot::XYZ, x?, y?, z?);
+    s.env_intensity = env_intensity;
+    // v5: sky, volumetric fog, post.
+    if r.u()? != 0 {
+        s.sky = Some(read_shader(&mut r)?);
+    }
+    if r.u()? != 0 {
+        s.air = Some(AirDesc { shader: read_shader(&mut r)?, steps: r.u()?, reach: r.f()? });
+    }
+    s.post = r.list(|r| {
+        Ok(match r.u()? {
+            0 => PostDesc::Shader(read_shader(r)?),
+            1 => PostDesc::Bloom { threshold: or(r.f()?, 1.0), strength: or(r.f()?, 0.6), radius: or(r.f()?, 0.6) },
+            2 => PostDesc::Ssao { radius: or(r.f()?, 0.5), intensity: or(r.f()?, 1.0) },
+            3 => PostDesc::Dof { focus: r.f()?, aperture: or(r.f()?, 0.02), max_blur: or(r.f()?, 0.02) },
+            _ => PostDesc::Outline { color: r.color()?.unwrap_or(Vec4::W), thickness: r.f()? },
+        })
+    })?;
 
     let count = r.u()? as usize;
     let mut stack = vec![Frame { world: Mat4::IDENTITY, visible: true }];
@@ -852,6 +1216,8 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     materials.push(read_material(&mut r)?);
                 }
                 let mode = if op == 8 { r.u()? } else { 0 };
+                // A GPU geometry's own draw arguments (v5).
+                let indirect = if matches!(geometry, GeometryDesc::Gpu { .. }) { r.resource()? } else { None };
                 let t = Transform::read(&mut r)?;
                 let mut instances = Vec::new();
                 let mut instance_colors = Vec::new();
@@ -893,12 +1259,130 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     receive_shadow: receive,
                     render_order: t.render_order.unwrap_or(0.0),
                     order,
+                    particles: None,
+                    size: Vec3::ONE,
+                    indirect,
+                    deform: None,
+                    model: None,
+                });
+                order += 1;
+            }
+            11 => {
+                let geometry = read_geometry(&mut r)?;
+                let mut material = read_material(&mut r)?;
+                let particles = ParticlesDesc { count: r.u()?, sort: r.u()? != 0, soft: or(r.f()?, 0.0), from: r.resource()?, indirect: r.resource()? };
+                // Sorted or soft, they are blended.
+                if particles.sort || particles.soft > 0.0 {
+                    material.transparent = true;
+                    material.depth_write = material.depth_write && material.depth_write_set;
+                }
+                let t = Transform::read(&mut r)?;
+                if !(top.1 && !t.hidden) {
+                    continue;
+                }
+                let (cast, receive) = t.shadow.unwrap_or((true, true));
+                scene.draws.push(Draw {
+                    kind: DrawKind::Particles,
+                    geometry,
+                    materials: vec![material],
+                    material_array: false,
+                    world: top.0 * t.local(&top.0, false),
+                    instances: Vec::new(),
+                    instance_colors: Vec::new(),
+                    cast_shadow: cast,
+                    receive_shadow: receive,
+                    render_order: t.render_order.unwrap_or(0.0),
+                    order,
+                    indirect: particles.indirect,
+                    particles: Some(particles),
+                    size: Vec3::ONE,
+                    deform: None,
+                    model: None,
+                });
+                order += 1;
+            }
+            12 => {
+                let size = Vec3::new(or(r.f()?, 1.0), or(r.f()?, 1.0), or(r.f()?, 1.0));
+                let material = read_material(&mut r)?;
+                let t = Transform::read(&mut r)?;
+                if !(top.1 && !t.hidden) {
+                    continue;
+                }
+                scene.draws.push(Draw {
+                    kind: DrawKind::Volume,
+                    geometry: GeometryDesc::Box { w: size.x, h: size.y, d: size.z, seg: Segments::Unset },
+                    materials: vec![material],
+                    material_array: false,
+                    world: top.0 * t.local(&top.0, false),
+                    instances: Vec::new(),
+                    instance_colors: Vec::new(),
+                    cast_shadow: false,
+                    receive_shadow: false,
+                    render_order: t.render_order.unwrap_or(0.0),
+                    order,
+                    particles: None,
+                    size,
+                    indirect: None,
+                    deform: None,
+                    model: None,
                 });
                 order += 1;
             }
             10 => {
-                let _ = Transform::read(&mut r)?;
-                scene.skipped.push("model");
+                let t = Transform::read(&mut r)?;
+                let shown = top.1 && !t.hidden;
+                let world = top.0 * t.local(&top.0, false);
+                let (cast, receive) = t.shadow.unwrap_or((true, true));
+                let first = order;
+                for _ in 0..r.u()? {
+                    let kind = match r.u()? {
+                        1 => DrawKind::Points,
+                        2 => DrawKind::Line(1),
+                        _ => DrawKind::Mesh,
+                    };
+                    let geometry = read_geometry(&mut r)?;
+                    let material = read_material(&mut r)?;
+                    let mut places = Vec::new();
+                    for _ in 0..r.u()? {
+                        let m: [f32; 16] = r.floats(16)?.try_into().unwrap();
+                        places.push(Mat4::from_cols_array(&m));
+                    }
+                    let flags = r.u()?;
+                    let mut deform = DeformDesc::default();
+                    if flags & 1 != 0 {
+                        let n = r.u()? as usize;
+                        deform.joints = r.floats(n * 12)?;
+                    }
+                    if flags & 2 != 0 {
+                        let n = r.u()? as usize;
+                        deform.weights = r.floats(n)?;
+                    }
+                    if flags & 4 != 0 {
+                        deform.bounds = Some((r.v3()?, r.v3()?));
+                    }
+                    if !shown || places.is_empty() {
+                        continue;
+                    }
+                    scene.draws.push(Draw {
+                        kind,
+                        geometry,
+                        materials: vec![material],
+                        material_array: false,
+                        world: if places.len() == 1 { world * places[0] } else { world },
+                        instances: if places.len() == 1 { Vec::new() } else { places },
+                        instance_colors: Vec::new(),
+                        cast_shadow: cast,
+                        receive_shadow: receive,
+                        render_order: t.render_order.unwrap_or(0.0),
+                        order,
+                        particles: None,
+                        size: Vec3::ONE,
+                        indirect: None,
+                        deform: (flags != 0).then_some(deform),
+                        model: Some(first),
+                    });
+                    order += 1;
+                }
             }
             other => return Err(format!("unknown scene op {other}")),
         }
@@ -908,6 +1392,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
         let id = r.u()?;
         scene.geometry_defs.push((id, read_geometry(&mut r)?));
     }
+    scene.programs = r.list(read_program)?;
     scene.geometry_refs = r.refs;
     Ok(scene)
 }

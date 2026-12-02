@@ -117,7 +117,7 @@ impl R3d {
 
     fn draw(&mut self, enc: &mut wgpu::CommandEncoder) {
         let view = self.offscreen.create_view(&Default::default());
-        self.renderer.render(enc, &view, self.config.width, self.config.height);
+        self.renderer.render(enc, &view, self.config.width, self.config.height, &Default::default());
     }
 
     /// Renders the current scene to the canvas.

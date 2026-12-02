@@ -1,4 +1,5 @@
-import type { DotGridFillResolved, FractalNoiseFillResolved, GridFillResolved, NoiseFillResolved, Scene3D, StripeFillResolved } from "@motionscript/core";
+import type { DotGridFillResolved, EnvironmentData3D, FractalNoiseFillResolved, GridFillResolved, NoiseFillResolved, Scene3D, StripeFillResolved } from "@motionscript/core";
+import type { ModelFile } from "./r3d/gltf";
 // The document both backends draw: a small Figma-like node tree. It stands in
 // for what core's evaluator hands a renderer each frame (transforms, sizes,
 // paints, the Graphics2D op lists of component renders).
@@ -31,6 +32,23 @@ export interface RgbaImage {
     data: Uint8Array;
 }
 
+/** A panorama's rows of linear RGBA half floats, top first. */
+export interface Panorama {
+    width: number;
+    height: number;
+    data: Uint16Array;
+}
+
+/** What a 3D scene's descriptors name, as the backend asks for it. */
+export interface Links3D {
+    images?: Record<string, ImageAsset>;
+    surfaces?: Map<object, ImageAsset>;
+    /** An environment's panorama, once its files are loaded. */
+    panorama?(environment: EnvironmentData3D): Panorama | null;
+    /** A model file, once it is loaded. */
+    model?(src: string): ModelFile | null;
+}
+
 /** An image or video frame the backend samples; `version` bumps when a video frame changes. */
 export interface ImageAsset {
     id: number;
@@ -45,7 +63,7 @@ export interface ImageAsset {
     scale3d?: number;
     /** What the 3D scene's textures come from: images by their `src`, and
      *  `Tex.surface` textures by descriptor (each a surface asset). */
-    links3d?: { images?: Record<string, ImageAsset>; surfaces?: Map<object, ImageAsset> };
+    links3d?: Links3D;
     /** A `Tex.surface` source: this detached subtree drawn at width × height
      *  px (pixel ratio 1, as the engine's default), origin top-left. */
     surface?: Node;
@@ -72,7 +90,7 @@ export type Paint =
     /** A user WGSL fill (DESIGN.md §6.1) over `box` (x, y, w, h, local units):
      *  its source, `Params` values by name, the node's elapsed seconds, and the
      *  image `sample_texture` reads. */
-    | { kind: "shader"; source: string; uniforms: Record<string, number | number[]>; box: [number, number, number, number]; time: number; texture?: ImageAsset };
+    | { kind: "shader"; source: string; uniforms: Record<string, number | number[]>; box: [number, number, number, number]; time: number; texture?: ImageAsset; more?: ImageAsset[] };
 
 export type ProceduralFill =
     | DotGridFillResolved | GridFillResolved | StripeFillResolved | NoiseFillResolved | FractalNoiseFillResolved;
@@ -280,7 +298,7 @@ export class Doc {
         return asset;
     }
 
-    addScene3D(scene: Scene3D, width: number, height: number, links3d?: ImageAsset["links3d"]): ImageAsset {
+    addScene3D(scene: Scene3D, width: number, height: number, links3d?: Links3D): ImageAsset {
         const asset: ImageAsset = { id: this.images.length, width, height, source: null, mipmaps: false, version: 1, scene3d: scene, links3d };
         this.images.push(asset);
         return asset;

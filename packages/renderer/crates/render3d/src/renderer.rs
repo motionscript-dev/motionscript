@@ -14,15 +14,25 @@
 
 use crate::dfg::DFG_LUT;
 use crate::geometry::{self, Group, MeshData};
+use crate::passes::Passes;
+use crate::programs::{self as user_programs, GpuPrograms, Programs3D};
 use crate::scene::*;
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat3, Mat4, Vec3, Vec4};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
+use std::rc::Rc;
 use std::sync::{Arc, Mutex, Weak};
 
+mod deform;
+mod user;
+use deform::{DeformSource, Deformed};
+use user::{EngineU, EnvMap, GpuMesh, HdrTarget, IdTarget, PostFrame, MESH_SHAPE, SkyTarget, UserDraw, UserUniforms, VertexShape, ENGINE_SIZE};
+
 pub const SAMPLE_COUNT: u32 = 4;
+/// View distance where nothing is.
+pub(crate) const FAR: f32 = 1e5;
 /// Camera depth is reversed-Z ([`perspective_reversed`]): cleared to 0,
 /// nearer is greater. Shadow maps keep standard Z.
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -99,6 +109,11 @@ struct FrameU {
     /// Transmission target width, height, present; w = 1 for linear output
     /// (the transmission pre-pass: no tone mapping, no sRGB encode).
     trans: [f32; 4],
+    /// Linear rgb behind everything; w: levels of the sky's map.
+    backdrop: [f32; 4],
+    /// A mirror pass cuts what is under this plane (normal, offset).
+    clip_plane: [f32; 4],
+    env_turn: [[f32; 4]; 3],
     lights: [LightU; MAX_LIGHTS],
     shadows: [ShadowU; MAX_SHADOWS],
 }
@@ -121,6 +136,8 @@ struct DrawU {
     layer1: [f32; 4],
     /// Attenuation colour (linear), dash scale.
     layer2: [f32; 4],
+    /// The other maps' uv offset and scale.
+    maps: [[f32; 4]; 6],
 }
 
 /// Per instance: model matrix, normal matrix (3 columns), colour.
@@ -149,6 +166,8 @@ const F_MAP_FLIP_Y: u32 = 8192;
 const F_DASHED: u32 = 16384;
 const F_GRADIENT: u32 = 32768;
 const F_GRADIENT_FLIP_Y: u32 = 65536;
+/// The other maps' flags, from this bit on, in `MaterialDesc::maps`'s order.
+const F_NORMAL_MAP: u32 = 131072;
 
 /// How a geometry's index buffer is built: triangles, or one of the line
 /// expansions (all drawn as line lists).
@@ -179,6 +198,7 @@ struct GpuGeom {
     bounds: Option<(Vec3, Vec3)>,
     sphere: (Vec3, f32),
     used: u64,
+    deform: Option<DeformSource>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -197,6 +217,7 @@ struct PipeKey {
     /// `polygonOffset` as depth bias: (constant, slope scale's bits), signs
     /// flipped for reversed Z; (0, 0) when unset.
     bias: (i32, u32),
+    shape: VertexShape,
 }
 
 struct Item {
@@ -211,6 +232,17 @@ struct Item {
     z: f32,
     render_order: f32,
     order: u32,
+    /// A user shader, by place in the frame's list.
+    user: Option<usize>,
+    /// A GPU program's mesh, by place in the frame's list.
+    mesh: Option<usize>,
+    /// Draw arguments from a buffer (particles).
+    indirect: Option<wgpu::Buffer>,
+    /// What the item reads of the frame (`programs::USES_*`).
+    uses: u32,
+    mirror: Option<[f32; 4]>,
+    /// Something an outline goes around.
+    solid: bool,
 }
 
 struct ShadowCaster {
@@ -220,6 +252,11 @@ struct ShadowCaster {
     first_instance: u32,
     instances: u32,
     range: (u32, u32),
+    /// A user shader that moves its vertices, and its engine block for the first shadow layer.
+    user: Option<(usize, u32)>,
+    shape: VertexShape,
+    indirect: Option<wgpu::Buffer>,
+    mesh: Option<usize>,
 }
 
 /// Counters for the page's readout.
@@ -248,7 +285,7 @@ struct TransmissionTarget {
     textures: [wgpu::Texture; 2],
 }
 
-const HDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+pub(crate) const HDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 /// GPU state every [`Renderer3D`] on one device can share: shader modules,
 /// bind group and pipeline layouts, pipelines (per target format), the DFG
@@ -263,6 +300,8 @@ pub struct Shared3D {
     frame_layout: wgpu::BindGroupLayout,
     draw_layout: wgpu::BindGroupLayout,
     shadow_layout: wgpu::BindGroupLayout,
+    /// A material's maps: all of them for built-in materials, the first two for user shaders (whose own textures take the rest).
+    maps_layout: wgpu::BindGroupLayout,
     map_layout: wgpu::BindGroupLayout,
     mip_layout: wgpu::BindGroupLayout,
     pipe_layout: wgpu::PipelineLayout,
@@ -273,9 +312,20 @@ pub struct Shared3D {
     shadow_sampler: wgpu::Sampler,
     /// Trilinear, clamped: the transmission target's sampler.
     mip_sampler: wgpu::Sampler,
+    sky_sampler: wgpu::Sampler,
+    deform: std::cell::OnceCell<(wgpu::BindGroupLayout, wgpu::ComputePipeline)>,
+    id_module: std::cell::OnceCell<wgpu::ShaderModule>,
+    id_pipelines: std::cell::RefCell<HashMap<PipeKey, wgpu::RenderPipeline>>,
     white: wgpu::TextureView,
+    /// Transparent black, and a depth nothing is nearer than.
+    clear: wgpu::TextureView,
+    far: wgpu::TextureView,
+    /// A shadow map with nothing in it, for passes that draw into the real ones.
+    no_shadow: wgpu::TextureView,
+    white_color: wgpu::Buffer,
+    passes: Passes,
     pipelines: Mutex<HashMap<(PipeKey, wgpu::TextureFormat), wgpu::RenderPipeline>>,
-    shadow_pipelines: Mutex<HashMap<(u8, bool), wgpu::RenderPipeline>>,
+    shadow_pipelines: Mutex<HashMap<(u8, bool, VertexShape), wgpu::RenderPipeline>>,
     samplers: Mutex<HashMap<u8, wgpu::Sampler>>,
 }
 
@@ -290,12 +340,16 @@ pub struct Renderer3D {
     format: wgpu::TextureFormat,
     /// Handles cloned from the shared caches, so passes borrow without locking.
     pipelines: HashMap<PipeKey, wgpu::RenderPipeline>,
-    shadow_pipelines: HashMap<(u8, bool), wgpu::RenderPipeline>,
+    shadow_pipelines: HashMap<(u8, bool, VertexShape), wgpu::RenderPipeline>,
     textures: HashMap<u32, wgpu::TextureView>,
     map_groups: HashMap<MapKey, wgpu::BindGroup>,
+    /// The same for user shaders: the first two maps.
+    user_map_groups: HashMap<MapKey, wgpu::BindGroup>,
     frame_buf: wgpu::Buffer,
     /// The frame uniforms of the transmission pre-pass (linear output, no tone mapping).
     trans_frame_buf: wgpu::Buffer,
+    mirror_frame_buf: wgpu::Buffer,
+    post_frame_buf: wgpu::Buffer,
     draw_buf: wgpu::Buffer,
     draw_cap: u64,
     inst_buf: wgpu::Buffer,
@@ -303,13 +357,30 @@ pub struct Renderer3D {
     shadow_pass_buf: wgpu::Buffer,
     /// The shadow-map array: its texture, array view, layers, size and per-layer views.
     shadow_tex: Option<(wgpu::Texture, wgpu::TextureView, u32, u32, Vec<wgpu::TextureView>)>,
-    frame_group: Option<wgpu::BindGroup>,
-    trans_frame_group: Option<wgpu::BindGroup>,
     draw_group: wgpu::BindGroup,
     shadow_group: wgpu::BindGroup,
     /// Width, height, MSAA colour and depth views, and their textures.
-    targets: Option<(u32, u32, wgpu::TextureView, wgpu::TextureView, [wgpu::Texture; 2])>,
+    targets: Option<(u32, u32, wgpu::TextureView, wgpu::TextureView, [wgpu::Texture; 2], bool)>,
     transmission: Option<TransmissionTarget>,
+    /// User shaders: what the scene's GPU programs keep, their uniforms, and the images they read.
+    gpu: GpuPrograms,
+    user_buf: wgpu::Buffer,
+    user_cap: u64,
+    no_order: wgpu::Buffer,
+    orders: HashMap<u32, wgpu::Buffer>,
+    sky: Option<SkyTarget>,
+    /// The panoramas the host uploaded, by id: as they came until a frame filters them.
+    env_maps: HashMap<u32, EnvMap>,
+    mirror: Option<HdrTarget>,
+    hdr: Option<HdrTarget>,
+    ids: Option<IdTarget>,
+    /// Skinned and morphed draws' vertices, by the draw's order.
+    deformed: HashMap<u32, Deformed>,
+    depth_copy: Option<(u32, u32, wgpu::TextureView, wgpu::Texture)>,
+    #[allow(clippy::type_complexity)]
+    bloom: Option<Vec<(wgpu::Texture, wgpu::TextureView, wgpu::Texture, wgpu::TextureView)>>,
+    /// What the last frame's user shaders could not do, for the host.
+    pub issues: Vec<String>,
     geoms: HashMap<u64, GpuGeom>,
     /// Geometry the last frame stopped drawing, whose buffers a geometry of the
     /// same sizes takes over (an animated surface is a new def every frame).
@@ -325,18 +396,39 @@ pub struct Renderer3D {
 // its JS object, which a WASM heap rarely prompts: what a scene owns goes with it.
 impl Drop for Renderer3D {
     fn drop(&mut self) {
-        for b in [&self.frame_buf, &self.trans_frame_buf, &self.draw_buf, &self.inst_buf, &self.shadow_pass_buf] {
+        for b in [&self.frame_buf, &self.trans_frame_buf, &self.mirror_frame_buf, &self.post_frame_buf, &self.draw_buf, &self.inst_buf, &self.shadow_pass_buf, &self.user_buf, &self.no_order] {
+            b.destroy();
+        }
+        self.gpu.destroy();
+        self.orders.values().for_each(wgpu::Buffer::destroy);
+        for t in [&self.mirror, &self.hdr].into_iter().flatten() {
+            t.textures.iter().for_each(wgpu::Texture::destroy);
+        }
+        if let Some(s) = &self.sky {
+            s.texture.destroy();
+        }
+        self.env_maps.values().for_each(EnvMap::destroy);
+        self.deformed.values().for_each(|d| d.vertices.destroy());
+        if let Some(t) = &self.ids {
+            t.textures.iter().for_each(wgpu::Texture::destroy);
+        }
+        if let Some((.., t)) = &self.depth_copy {
+            t.destroy();
+        }
+        for (a, _, b, _) in self.bloom.iter().flatten() {
+            a.destroy();
             b.destroy();
         }
         for g in self.geoms.values().chain(&self.spare) {
             g.vbuf.destroy();
             g.cbuf.destroy();
             g.ibuf.destroy();
+            g.deform.iter().for_each(DeformSource::destroy);
         }
         if let Some((t, ..)) = &self.shadow_tex {
             t.destroy();
         }
-        if let Some((.., t)) = &self.targets {
+        if let Some((.., t, _)) = &self.targets {
             t.iter().for_each(wgpu::Texture::destroy);
         }
         if let Some(t) = &self.transmission {
@@ -345,9 +437,14 @@ impl Drop for Renderer3D {
     }
 }
 
+pub(crate) fn sampler_key(m: &MapDesc) -> u8 {
+    m.wrap_s | (m.wrap_t << 2) | ((m.mag_nearest as u8) << 4) | ((m.min_nearest as u8) << 5) | (m.anisotropy << 6)
+}
+
 /// A material's textures: (id, sampler key) of the `map` and of the toon
-/// `gradientMap`; `WHITE` stands in for either.
-type MapKey = ((u32, u8), (u32, u8));
+/// `gradientMap`, then of the other maps; `WHITE` stands in for any.
+type MapKey = [(u32, u8); 8];
+const NO_MAPS: MapKey = [WHITE; 8];
 const WHITE: (u32, u8) = (u32::MAX, 0);
 
 fn mat(m: Mat4) -> [[f32; 4]; 4] {
@@ -457,8 +554,12 @@ impl Shared3D {
                 sampler_entry(2, vf, wgpu::SamplerBindingType::Filtering),
                 texture_entry(3, vf, wgpu::TextureSampleType::Depth, wgpu::TextureViewDimension::D2Array),
                 sampler_entry(4, vf, wgpu::SamplerBindingType::Comparison),
-                texture_entry(5, fs, float, d2),
-                sampler_entry(6, fs, wgpu::SamplerBindingType::Filtering),
+                texture_entry(5, vf, float, d2),
+                sampler_entry(6, vf, wgpu::SamplerBindingType::Filtering),
+                texture_entry(7, vf, wgpu::TextureSampleType::Float { filterable: false }, d2),
+                texture_entry(8, vf, float, d2),
+                texture_entry(9, vf, float, d2),
+                sampler_entry(10, vf, wgpu::SamplerBindingType::Filtering),
             ],
         });
         let draw_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -478,13 +579,19 @@ impl Shared3D {
                 sampler_entry(3, fs, wgpu::SamplerBindingType::Filtering),
             ],
         });
+        let maps_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("r3d-maps"),
+            entries: &(0..8)
+                .flat_map(|i| [texture_entry(i * 2, fs, float, d2), sampler_entry(i * 2 + 1, fs, wgpu::SamplerBindingType::Filtering)])
+                .collect::<Vec<_>>(),
+        });
         let mip_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("r3d-mip"),
             entries: &[texture_entry(0, fs, float, d2), sampler_entry(1, fs, wgpu::SamplerBindingType::Filtering)],
         });
         let pipe_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("r3d"),
-            bind_group_layouts: &[Some(&frame_layout), Some(&draw_layout), Some(&map_layout)],
+            bind_group_layouts: &[Some(&frame_layout), Some(&draw_layout), Some(&maps_layout)],
             immediate_size: 0,
         });
         let shadow_pipe_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -554,6 +661,7 @@ impl Shared3D {
             frame_layout,
             draw_layout,
             shadow_layout,
+            maps_layout,
             map_layout,
             mip_layout,
             pipe_layout,
@@ -563,7 +671,53 @@ impl Shared3D {
             sampler: linear("r3d-linear", false),
             shadow_sampler,
             mip_sampler: linear("r3d-trilinear", true),
+            deform: Default::default(),
+            id_module: Default::default(),
+            id_pipelines: Default::default(),
+            // A panorama's left edge meets its right one.
+            sky_sampler: device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("r3d-sky"),
+                address_mode_u: wgpu::AddressMode::Repeat,
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                mipmap_filter: wgpu::MipmapFilterMode::Linear,
+                ..Default::default()
+            }),
             white: upload_rgba(device, queue, &[255; 4], 1, 1, false, false),
+            clear: upload_rgba(device, queue, &[0; 4], 1, 1, false, false),
+            far: {
+                let t = device.create_texture(&wgpu::TextureDescriptor {
+                    label: Some("r3d-far"),
+                    size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::R32Float,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                    view_formats: &[],
+                });
+                queue.write_texture(
+                    t.as_image_copy(),
+                    bytemuck::cast_slice(&[FAR]),
+                    wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4), rows_per_image: Some(1) },
+                    wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+                );
+                t.create_view(&Default::default())
+            },
+            no_shadow: device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some("r3d-no-shadow"),
+                    size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: DEPTH_FORMAT,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                })
+                .create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() }),
+            white_color: init_buffer(device, queue, "r3d-white-color", bytemuck::cast_slice(&[1.0f32; 3]), wgpu::BufferUsages::VERTEX),
+            passes: Passes::new(device),
             pipelines: Mutex::new(HashMap::new()),
             shadow_pipelines: Mutex::new(HashMap::new()),
             samplers: Mutex::new(HashMap::new()),
@@ -616,6 +770,11 @@ impl Renderer3D {
         let frame_size = std::mem::size_of::<FrameU>() as u64;
         let frame_buf = buffer(device, "r3d-frame", frame_size, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
         let trans_frame_buf = buffer(device, "r3d-frame-trans", frame_size, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
+        let mirror_frame_buf = buffer(device, "r3d-frame-mirror", frame_size, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
+        let post_frame_buf = buffer(device, "r3d-frame-post", frame_size, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
+        let user_cap = 4 * UNIFORM_STRIDE;
+        let user_buf = buffer(device, "r3d-user", user_cap, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
+        let no_order = buffer(device, "r3d-no-order", 16, wgpu::BufferUsages::STORAGE);
         let draw_cap = 64 * UNIFORM_STRIDE;
         let draw_buf = buffer(device, "r3d-draws", draw_cap, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
         let inst_cap = 256 * std::mem::size_of::<InstanceU>() as u64;
@@ -639,20 +798,35 @@ impl Renderer3D {
             shadow_pipelines: HashMap::new(),
             textures,
             map_groups: HashMap::new(),
+            user_map_groups: HashMap::new(),
             frame_buf,
             trans_frame_buf,
+            mirror_frame_buf,
+            post_frame_buf,
             draw_buf,
             draw_cap,
             inst_buf,
             inst_cap,
             shadow_pass_buf,
             shadow_tex: None,
-            frame_group: None,
-            trans_frame_group: None,
             draw_group,
             shadow_group,
             targets: None,
             transmission: None,
+            gpu: GpuPrograms::default(),
+            user_buf,
+            user_cap,
+            no_order,
+            orders: HashMap::new(),
+            sky: None,
+            env_maps: HashMap::new(),
+            mirror: None,
+            hdr: None,
+            ids: None,
+            deformed: HashMap::new(),
+            depth_copy: None,
+            bloom: None,
+            issues: Vec::new(),
             geoms: HashMap::new(),
             spare: Vec::new(),
             defs: HashMap::new(),
@@ -678,7 +852,8 @@ impl Renderer3D {
     /// minifies with mipmaps.
     pub fn set_texture_view(&mut self, id: u32, view: wgpu::TextureView) {
         self.textures.insert(id, view);
-        self.map_groups.retain(|(a, b), _| a.0 != id && b.0 != id);
+        self.map_groups.retain(|k, _| k.iter().all(|m| m.0 != id));
+        self.user_map_groups.retain(|k, _| k.iter().all(|m| m.0 != id));
     }
 
     pub fn remove_texture(&mut self, id: u32) {
@@ -686,30 +861,35 @@ impl Renderer3D {
             return;
         }
         self.textures.remove(&id);
-        self.map_groups.retain(|(a, b), _| a.0 != id && b.0 != id);
+        self.map_groups.retain(|k, _| k.iter().all(|m| m.0 != id));
+        self.user_map_groups.retain(|k, _| k.iter().all(|m| m.0 != id));
     }
 
-    fn sampler_key(m: &MapDesc) -> u8 {
-        m.wrap_s | (m.wrap_t << 2) | ((m.mag_nearest as u8) << 4) | ((m.min_nearest as u8) << 5) | (m.anisotropy << 6)
-    }
-
-    fn map_group(&mut self, key: MapKey) {
-        if self.map_groups.contains_key(&key) {
+    fn map_group(&mut self, key: MapKey, user: bool) {
+        let groups = if user { &self.user_map_groups } else { &self.map_groups };
+        if groups.contains_key(&key) {
             return;
         }
-        let (Some(map), Some(grad)) = (self.textures.get(&key.0.0), self.textures.get(&key.1.0)) else { return };
-        let (ms, gs) = (self.shared.sampler(key.0.1), self.shared.sampler(key.1.1));
-        let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("r3d-map"),
-            layout: &self.shared.map_layout,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(map) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&ms) },
-                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(grad) },
-                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&gs) },
-            ],
-        });
-        self.map_groups.insert(key, group);
+        let used = if user { &key[..2] } else { &key[..] };
+        let views: Vec<&wgpu::TextureView> = used.iter().filter_map(|m| self.textures.get(&m.0)).collect();
+        if views.len() != used.len() {
+            return;
+        }
+        let samplers: Vec<wgpu::Sampler> = used.iter().map(|m| self.shared.sampler(m.1)).collect();
+        let entries: Vec<wgpu::BindGroupEntry> = views
+            .iter()
+            .zip(&samplers)
+            .enumerate()
+            .flat_map(|(i, (view, sampler))| {
+                [
+                    wgpu::BindGroupEntry { binding: i as u32 * 2, resource: wgpu::BindingResource::TextureView(view) },
+                    wgpu::BindGroupEntry { binding: i as u32 * 2 + 1, resource: wgpu::BindingResource::Sampler(sampler) },
+                ]
+            })
+            .collect();
+        let layout = if user { &self.shared.map_layout } else { &self.shared.maps_layout };
+        let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("r3d-map"), layout, entries: &entries });
+        if user { &mut self.user_map_groups } else { &mut self.map_groups }.insert(key, group);
     }
 
     /// Replaces the scene drawn by the next [`render`](Self::render), taking
@@ -809,6 +989,10 @@ impl Renderer3D {
             GeometryDesc::Ref(id) => {
                 17u8.hash(h);
                 id.hash(h);
+            }
+            GeometryDesc::Gpu { vertices, indices, count } => {
+                18u8.hash(h);
+                (vertices, indices, count).hash(h);
             }
             GeometryDesc::Unsupported(t) => t.hash(h),
             GeometryDesc::Capsule { radius, height, seg: s } => {
@@ -931,7 +1115,7 @@ impl Renderer3D {
             }
             GeometryDesc::Edges { source, threshold } => geometry::edges(&Self::build_mesh(source), *threshold),
             GeometryDesc::Wireframe { source } => geometry::wireframe(&Self::build_mesh(source)),
-            GeometryDesc::Unsupported(_) | GeometryDesc::Ref(_) => MeshData::default(),
+            GeometryDesc::Unsupported(_) | GeometryDesc::Ref(_) | GeometryDesc::Gpu { .. } => MeshData::default(),
         }
     }
 
@@ -1056,7 +1240,7 @@ impl Renderer3D {
             None => {
                 let dev = &self.device;
                 (
-                    init_buffer(dev, &self.queue, "r3d-vertices", vdata, wgpu::BufferUsages::VERTEX),
+                    init_buffer(dev, &self.queue, "r3d-vertices", vdata, wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE),
                     init_buffer(dev, &self.queue, "r3d-colors", cdata, wgpu::BufferUsages::VERTEX),
                     init_buffer(dev, &self.queue, "r3d-indices", idata, wgpu::BufferUsages::INDEX),
                 )
@@ -1072,6 +1256,11 @@ impl Renderer3D {
             bounds: m.bounds(),
             sphere: m.bounding_sphere(),
             used: self.frame_no,
+            // Points are copied into quads, so their vertices are no longer the geometry's.
+            deform: match def.unwrap_or(desc) {
+                GeometryDesc::Buffer(b) if mode != Mode::Points => DeformSource::new(&self.device, &self.queue, b),
+                _ => None,
+            },
         };
         self.geoms.insert(key, g);
         key
@@ -1085,24 +1274,6 @@ impl Renderer3D {
             let p = self.shared.pipeline(key, format);
             self.pipelines.insert(key, p);
         }
-    }
-
-    fn vertex_layouts() -> [Option<wgpu::VertexBufferLayout<'static>>; 3] {
-        const GEOM: [wgpu::VertexAttribute; 3] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2];
-        const COLOR: [wgpu::VertexAttribute; 1] = wgpu::vertex_attr_array![3 => Float32x3];
-        const INST: [wgpu::VertexAttribute; 8] = wgpu::vertex_attr_array![
-            4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4,
-            8 => Float32x4, 9 => Float32x4, 10 => Float32x4, 11 => Float32x4
-        ];
-        [
-            Some(wgpu::VertexBufferLayout { array_stride: 32, step_mode: wgpu::VertexStepMode::Vertex, attributes: &GEOM }),
-            Some(wgpu::VertexBufferLayout { array_stride: 12, step_mode: wgpu::VertexStepMode::Vertex, attributes: &COLOR }),
-            Some(wgpu::VertexBufferLayout {
-                array_stride: std::mem::size_of::<InstanceU>() as u64,
-                step_mode: wgpu::VertexStepMode::Instance,
-                attributes: &INST,
-            }),
-        ]
     }
 
     fn blend_state(blend: u8) -> Option<wgpu::BlendState> {
@@ -1120,14 +1291,15 @@ impl Renderer3D {
 
     // ─── Targets ─────────────────────────────────────────────────────────────
 
-    fn ensure_targets(&mut self, w: u32, h: u32) {
-        if matches!(&self.targets, Some((tw, th, ..)) if *tw == w && *th == h) {
+    /// `read_depth`: a pass reads the depth buffer after it is drawn (`scene_depth`).
+    fn ensure_targets(&mut self, w: u32, h: u32, read_depth: bool) {
+        if matches!(&self.targets, Some((tw, th, .., readable)) if *tw == w && *th == h && (*readable || !read_depth)) {
             return;
         }
-        if let Some((.., old)) = self.targets.take() {
+        if let Some((.., old, _)) = self.targets.take() {
             old.iter().for_each(wgpu::Texture::destroy);
         }
-        let make = |format, label| {
+        let make = |format, label, usage| {
             self.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
                 size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
@@ -1135,13 +1307,14 @@ impl Renderer3D {
                 sample_count: SAMPLE_COUNT,
                 dimension: wgpu::TextureDimension::D2,
                 format,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | usage,
                 view_formats: &[],
             })
         };
-        let color = make(self.format, "r3d-msaa");
-        let depth = make(DEPTH_FORMAT, "r3d-depth");
-        self.targets = Some((w, h, color.create_view(&Default::default()), depth.create_view(&Default::default()), [color, depth]));
+        let none = wgpu::TextureUsages::empty();
+        let color = make(self.format, "r3d-msaa", none);
+        let depth = make(DEPTH_FORMAT, "r3d-depth", if read_depth { wgpu::TextureUsages::TEXTURE_BINDING } else { none });
+        self.targets = Some((w, h, color.create_view(&Default::default()), depth.create_view(&Default::default()), [color, depth], read_depth));
     }
 
     fn ensure_shadow_maps(&mut self, layers: u32, size: u32) {
@@ -1178,37 +1351,6 @@ impl Renderer3D {
             })
             .collect();
         self.shadow_tex = Some((tex, view, layers, size, layer_views));
-        self.frame_group = None;
-        self.trans_frame_group = None;
-    }
-
-    /// The main pass's frame group (samples the transmission target, when
-    /// there is one) and the transmission pre-pass's (white in its place: a
-    /// pass can't sample what it renders into).
-    fn ensure_frame_groups(&mut self) {
-        if self.frame_group.is_some() && self.trans_frame_group.is_some() {
-            return;
-        }
-        let sh = &self.shared;
-        let shadow_view = &self.shadow_tex.as_ref().unwrap().1;
-        let make = |buf: &wgpu::Buffer, trans: &wgpu::TextureView| {
-            self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("r3d-frame"),
-                layout: &sh.frame_layout,
-                entries: &[
-                    wgpu::BindGroupEntry { binding: 0, resource: buf.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&sh.dfg_view) },
-                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&sh.sampler) },
-                    wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(shadow_view) },
-                    wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(&sh.shadow_sampler) },
-                    wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(trans) },
-                    wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::Sampler(&sh.mip_sampler) },
-                ],
-            })
-        };
-        let trans = self.transmission.as_ref().map(|t| &t.view).unwrap_or(&sh.white);
-        self.frame_group = Some(make(&self.frame_buf, trans));
-        self.trans_frame_group = Some(make(&self.trans_frame_buf, &sh.white));
     }
 
     /// three's transmission render target at the viewport size: 4x MSAA,
@@ -1261,7 +1403,6 @@ impl Renderer3D {
             .collect();
         let view = resolved.create_view(&Default::default());
         self.transmission = Some(TransmissionTarget { w, h, msaa, view, mips, blits, textures: [msaa_tex, resolved] });
-        self.frame_group = None;
     }
 
     // ─── Frame ───────────────────────────────────────────────────────────────
@@ -1270,12 +1411,30 @@ impl Renderer3D {
     /// resolved into `target` (a `width` x `height` view of the format given
     /// to [`new`](Self::new)). Buffer uploads go through the queue now, so
     /// submit `encoder` before the next `render`.
-    pub fn render(&mut self, encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, width: u32, height: u32) {
+    /// `programs` are the host's compiled user shaders, by id; a draw whose program isn't there yet is skipped. The
+    /// scene's GPU programs run first, in submissions of their own.
+    pub fn render(&mut self, encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, width: u32, height: u32, programs: &Programs3D) {
         let (width, height) = (width.max(1), height.max(1));
         self.frame_no += 1;
-        self.ensure_targets(width, height);
         let scene = std::mem::take(&mut self.scene);
         let mut stats = Stats::default();
+        self.issues.clear();
+        {
+            let mut gpu = std::mem::take(&mut self.gpu);
+            let (textures, shared) = (&self.textures, &self.shared);
+            gpu.update(
+                &self.device,
+                &self.queue,
+                programs,
+                &scene.programs,
+                &|id| textures.get(&id).cloned(),
+                &|key| shared.sampler(key),
+                &shared.white,
+                &|t, e| Renderer3D::fill_mips(shared, t, e),
+            );
+            self.issues.append(&mut gpu.issues);
+            self.gpu = gpu;
+        }
 
         // Geometry first: the bounds frame the camera and the shadow frustums.
         struct Resolved {
@@ -1291,7 +1450,7 @@ impl Renderer3D {
                 DrawKind::Line(0) => Mode::LineStrip,
                 DrawKind::Line(1) => Mode::LineSegments,
                 DrawKind::Line(_) => Mode::LineLoop,
-                DrawKind::Sprite => Mode::Tri,
+                DrawKind::Sprite | DrawKind::Particles | DrawKind::Volume => Mode::Tri,
                 DrawKind::Mesh => {
                     if d.materials.first().is_some_and(|m| m.wireframe) {
                         Mode::Wire
@@ -1303,7 +1462,9 @@ impl Renderer3D {
             let geom = self.ensure_geometry(&d.geometry, mode);
             let instances: Vec<Mat4> =
                 if d.instances.is_empty() { vec![d.world] } else { d.instances.iter().map(|l| d.world * *l).collect() };
-            if let Some((lo, hi)) = self.geoms[&geom].bounds {
+            let reach = d.materials.iter().filter_map(|m| m.surface.as_ref()).map(|s| s.reach).fold(0.0, f32::max);
+            let moved = d.deform.as_ref().and_then(|p| p.bounds);
+            if let Some((lo, hi)) = moved.or(self.geoms[&geom].bounds).map(|(lo, hi)| (lo - Vec3::splat(reach), hi + Vec3::splat(reach))) {
                 for m in &instances {
                     for c in 0..8 {
                         let p = Vec3::new(
@@ -1462,19 +1623,31 @@ impl Renderer3D {
         }
         self.ensure_shadow_maps(shadow_view_projs.len() as u32, if shadow_view_projs.is_empty() { 1 } else { map_size });
 
-        let env = settings.environment.unwrap_or(Vec3::ZERO);
+        let sky_view = match &settings.sky {
+            Some(sky) => self.draw_sky(encoder, sky, programs),
+            None => settings.env_map.and_then(|id| self.env_map(encoder, id)),
+        };
+        let has_sky = sky_view.is_some();
+        let sky_view = sky_view.unwrap_or_else(|| self.shared.white.clone());
+        let turn = settings.env_rotation.transpose();
+        let env = if has_sky { Vec3::splat(settings.env_intensity) } else { settings.environment.unwrap_or(Vec3::ZERO) };
+        let lit_by_env = has_sky || settings.environment.is_some();
+        let backdrop = if settings.fog > 0 { settings.fog_color.to_array().map(srgb_to_linear) } else { [0.0; 3] };
         let frame = FrameU {
             view: mat(view),
             proj: mat(proj),
             camera: v4(cam_world.w_axis.truncate(), if ortho { 1.0 } else { 0.0 }),
-            camera_dir: v4(cam_world.z_axis.truncate().normalize_or_zero(), 0.0),
+            camera_dir: v4(cam_world.z_axis.truncate().normalize_or_zero(), settings.env_blur),
             ambient: v4(ambient, 0.0),
-            env: v4(env, if settings.environment.is_some() { 1.0 } else { 0.0 }),
+            env: v4(env, if has_sky { 2.0 } else if settings.environment.is_some() { 1.0 } else { 0.0 }),
             fog: v4(settings.fog_color, settings.fog as f32),
             fog_params: [settings.fog_near, settings.fog_far, settings.fog_density, 0.0],
             tone: [settings.tone as u32 as f32, settings.exposure, if settings.shadows { 1.0 } else { 0.0 }, n_lights as f32],
             viewport: [width as f32, height as f32, 1.0 / width as f32, 1.0 / height as f32],
             trans: [width as f32, height as f32, 0.0, 0.0],
+            backdrop: [backdrop[0], backdrop[1], backdrop[2], Renderer3D::sky_levels()],
+            clip_plane: [0.0; 4],
+            env_turn: [v4(turn.x_axis, 0.0), v4(turn.y_axis, 0.0), v4(turn.z_axis, 0.0)],
             lights,
             shadows,
         };
@@ -1489,8 +1662,13 @@ impl Renderer3D {
         // into the transmission target, before transparent.
         let mut transmissive: Vec<Item> = Vec::new();
         let mut casters: Vec<ShadowCaster> = Vec::new();
+        // User shaders: their uniforms staged first, their groups made once the buffer's size is known.
+        let mut staged_user = UserUniforms { data: Vec::new() };
+        let mut pending: Vec<(Rc<user_programs::Program3D>, &ShaderUse, u32, u32, Option<u32>)> = Vec::new();
+        let mut meshes: Vec<GpuMesh> = Vec::new();
+        let mut uses = 0u32;
 
-        if settings.env_background && settings.environment.is_some() {
+        if settings.env_background && lit_by_env {
             uniforms.push(DrawU {
                 color: [0.0; 4],
                 emissive: [0.0; 4],
@@ -1502,9 +1680,10 @@ impl Renderer3D {
                 layer0: [0.0; 4],
                 layer1: [0.0; 4],
                 layer2: [0.0; 4],
+                maps: [[0.0; 4]; 6],
             });
             opaque.push(Item {
-                maps: (WHITE, WHITE),
+                maps: NO_MAPS,
                 geom: 0,
                 pipe: PipeKey {
                     lines: false,
@@ -1516,6 +1695,7 @@ impl Renderer3D {
                     background: true,
                     hdr: false,
                     bias: (0, 0),
+                    shape: MESH_SHAPE,
                 },
                 uniform: 0,
                 first_instance: 0,
@@ -1524,13 +1704,22 @@ impl Renderer3D {
                 z: f32::NEG_INFINITY,
                 render_order: f32::NEG_INFINITY,
                 order: 0,
+                user: None,
+                mesh: None,
+                indirect: None,
+                uses: 0,
+                mirror: None,
+                solid: false,
             });
         }
 
+        let mut models: HashMap<u32, u32> = HashMap::new();
         for r in &resolved {
             let d = &scene.draws[r.draw];
             let g = &self.geoms[&r.geom];
             let first = instances.len() as u32;
+            // A model's parts are one object: its first part's place in the frame, from 1.
+            let object = d.model.map_or(0, |m| *models.entry(m).or_insert(first + 1));
             let colored = !d.instance_colors.is_empty();
             for (k, m) in r.instances.iter().enumerate() {
                 let nm = Mat3::from_mat4(*m).inverse().transpose();
@@ -1550,6 +1739,39 @@ impl Renderer3D {
             let cw = Mat3::from_mat4(d.world).determinant() < 0.0;
             let lines = matches!(d.kind, DrawKind::Line(_)) || d.materials.first().is_some_and(|m| m.wireframe);
 
+            // A mesh a GPU program fills, or copies of one it places.
+            let mut shape = MESH_SHAPE;
+            let mut mesh = None;
+            let mut mesh_count = 0;
+            if let GeometryDesc::Gpu { vertices, indices, count } = &d.geometry {
+                let Some((m, s, n)) = self.gpu_mesh(programs, *vertices, *indices, d.indirect) else { continue };
+                shape = s;
+                mesh_count = if *count > 0 { *count } else { n };
+                mesh = Some(meshes.len());
+                meshes.push(m);
+            }
+            if let Some(pose) = &d.deform
+                && let Some(vertices) = self.deform(encoder, r.geom, d.order, pose)
+            {
+                let g = &self.geoms[&r.geom];
+                mesh_count = g.count;
+                mesh = Some(meshes.len());
+                meshes.push(GpuMesh { vertices, indices: Some(g.ibuf.clone()), indirect: None, colored: true });
+            }
+            let g = &self.geoms[&r.geom];
+            let mut copies = n_inst;
+            let mut indirect = None;
+            if let Some(p) = &d.particles {
+                shape.shared_instance = true;
+                copies = p.count;
+                if let Some(at) = p.indirect {
+                    match self.gpu.buffer(at) {
+                        Some(b) => indirect = Some(b.0),
+                        None => continue,
+                    }
+                }
+            }
+
             // (material, index range): a material array draws by groups.
             let mut parts: Vec<(usize, (u32, u32))> = Vec::new();
             if d.material_array && !lines {
@@ -1559,7 +1781,7 @@ impl Renderer3D {
                     }
                 }
             } else if !d.materials.is_empty() {
-                parts.push((0, (0, g.count)));
+                parts.push((0, (0, if mesh.is_some() { mesh_count } else { g.count })));
             }
 
             for (mi, range) in parts {
@@ -1574,8 +1796,45 @@ impl Renderer3D {
                     MaterialKind::Phong => 5,
                     MaterialKind::Toon => 6,
                     MaterialKind::Depth => 7,
+                    MaterialKind::User => 1,
                     _ => 0,
                 };
+                let mut item_uses = 0;
+                let mut user = None;
+                let mut mirror = None;
+                if let Some(surface) = &m.surface {
+                    let Some(program) = programs.get(&surface.shader.program) else { continue };
+                    let soft = d.particles.as_ref().map_or(0.0, |p| p.soft);
+                    item_uses = program.source.uses | if soft > 0.0 { user_programs::USES_DEPTH } else { 0 };
+                    uses |= item_uses;
+                    if surface.mirror {
+                        let normal = d.world.transform_vector3(Vec3::Z).normalize_or_zero();
+                        mirror = Some([normal.x, normal.y, normal.z, normal.dot(d.world.w_axis.truncate())]);
+                    }
+                    let sorted = match &d.particles {
+                        Some(p) if p.sort && p.from.is_some() => Some(d.order),
+                        _ => None,
+                    };
+                    let mut engine = EngineU {
+                        shadow_vp: mat(Mat4::IDENTITY),
+                        model: mat(d.world),
+                        inv_model: mat(d.world.inverse()),
+                        time: surface.shader.time,
+                        soft,
+                        first_instance: if shape.shared_instance { 0 } else { first },
+                        steps: surface.steps,
+                        size: [d.size.x, d.size.y, d.size.z, if sorted.is_some() { 1.0 } else { 0.0 }],
+                    };
+                    let params = staged_user.push(bytemuck::cast_slice(&surface.shader.params), program.source.params_size.max(16) as u64);
+                    let at = staged_user.push(user::engine_bytes(&engine), ENGINE_SIZE);
+                    // One block per shadow layer follows, with that layer's projection.
+                    for svp in &shadow_view_projs {
+                        engine.shadow_vp = mat(*svp);
+                        staged_user.push(user::engine_bytes(&engine), ENGINE_SIZE);
+                    }
+                    user = Some(pending.len());
+                    pending.push((program.clone(), &surface.shader, params, at, sorted));
+                }
                 let blend = match (m.blend, m.transparent) {
                     (Blend::None, _) => 0,
                     (Blend::Normal, false) => 0,
@@ -1585,7 +1844,7 @@ impl Renderer3D {
                     (Blend::Multiply, _) => 4,
                 };
                 let mut flags = 0;
-                if m.vertex_colors && g.has_color {
+                if (m.vertex_colors && g.has_color) || user.is_some() {
                     flags |= F_VERTEX_COLORS;
                 }
                 if m.flat && kind != 0 && kind != 3 {
@@ -1620,7 +1879,7 @@ impl Renderer3D {
                         if md.flip_y {
                             flags |= F_MAP_FLIP_Y;
                         }
-                        Some((md.texture, Self::sampler_key(md), md.transform))
+                        Some((md.texture, sampler_key(md), md.transform))
                     }
                     _ => None,
                 };
@@ -1636,10 +1895,23 @@ impl Renderer3D {
                         if gm.flip_y {
                             flags |= F_GRADIENT_FLIP_Y;
                         }
-                        (gm.texture, Self::sampler_key(gm))
+                        (gm.texture, sampler_key(gm))
                     }
                     _ => WHITE,
                 };
+                // The other maps: what is loaded, as a flag, a uv offset and scale, and a flip.
+                let mut keys = NO_MAPS;
+                keys[0] = map.map(|(t, k, _)| (t, k)).unwrap_or(WHITE);
+                keys[1] = grad;
+                let mut others = [[0.0f32; 4]; 6];
+                let mut flips = 0u32;
+                for (i, o) in m.maps.iter().enumerate() {
+                    let Some(o) = o.as_ref().filter(|o| user.is_none() && self.textures.contains_key(&o.texture)) else { continue };
+                    flags |= F_NORMAL_MAP << i;
+                    flips |= (o.flip_y as u32) << i;
+                    others[i] = [o.transform[2], o.transform[5], o.transform[0], o.transform[4]];
+                    keys[2 + i] = (o.texture, sampler_key(o));
+                }
                 let dash = m.dash.unwrap_or([0.0; 3]);
                 let sides: &[(Side, u32)] = match (m.side, m.transparent && !lines) {
                     (Side::Both, true) => &[(Side::Back, F_DOUBLE_SIDED), (Side::Front, F_DOUBLE_SIDED)],
@@ -1653,10 +1925,10 @@ impl Renderer3D {
                         color: v4(m.color, m.opacity),
                         emissive: v4(m.emissive, m.env_intensity),
                         pbr: [m.roughness, m.metalness, m.alpha_test, m.size],
-                        flags: [kind, flags | side_flag, 0, 0],
+                        flags: [kind, flags | side_flag, flips | object << 8, m.map_scale[2].to_bits()],
                         spec: v4(m.specular, m.shininess),
-                        map0: map.map(|(_, _, t)| [t[0], t[1], t[2], 0.0]).unwrap_or([1.0, 0.0, 0.0, 0.0]),
-                        map1: map.map(|(_, _, t)| [t[3], t[4], t[5], 0.0]).unwrap_or([0.0, 1.0, 0.0, 0.0]),
+                        map0: map.map(|(_, _, t)| [t[0], t[1], t[2], m.map_scale[0]]).unwrap_or([1.0, 0.0, 0.0, m.map_scale[0]]),
+                        map1: map.map(|(_, _, t)| [t[3], t[4], t[5], m.map_scale[1]]).unwrap_or([0.0, 1.0, 0.0, m.map_scale[1]]),
                         layer0: [m.clearcoat, m.clearcoat_roughness, m.transmission, m.thickness],
                         layer1: [
                             m.ior,
@@ -1665,6 +1937,7 @@ impl Renderer3D {
                             dash[1],
                         ],
                         layer2: v4(m.attenuation_color, dash[2]),
+                        maps: others,
                     });
                     let cull = if lines {
                         0
@@ -1676,7 +1949,7 @@ impl Renderer3D {
                         }
                     };
                     let item = Item {
-                        maps: (map.map(|(t, k, _)| (t, k)).unwrap_or(WHITE), grad),
+                        maps: keys,
                         geom: r.geom,
                         pipe: PipeKey {
                             lines,
@@ -1684,7 +1957,8 @@ impl Renderer3D {
                             cw,
                             blend,
                             depth_write: m.depth_write,
-                            depth_test: m.depth_test,
+                            // A volume ends where the scene does by itself; its far side alone would be hidden whole.
+                            depth_test: m.depth_test && d.kind != DrawKind::Volume,
                             background: false,
                             hdr: false,
                             // WebGPU refuses depth bias on line topology.
@@ -1692,20 +1966,29 @@ impl Renderer3D {
                                 Some((factor, units)) if !lines => (-(units.round() as i32), (-factor).to_bits()),
                                 _ => (0, 0),
                             },
+                            shape,
                         },
                         uniform,
                         first_instance: first,
-                        instances: n_inst,
+                        instances: copies,
                         range,
                         z,
                         render_order: d.render_order,
                         order: d.order,
+                        user,
+                        mesh,
+                        indirect: indirect.clone(),
+                        uses: item_uses,
+                        mirror,
+                        solid: !lines && matches!(d.kind, DrawKind::Mesh | DrawKind::Sprite),
                     };
                     stats.draws += 1;
                     if !lines {
-                        stats.triangles += (range.1 / 3) as u64 * n_inst as u64;
+                        stats.triangles += (range.1 / 3) as u64 * copies as u64;
                     }
-                    if m.transmission > 0.0 {
+                    // What reads the scene behind it is drawn after it, as three's transmissive list is.
+                    let reads = item.uses & (user_programs::USES_COLOR | user_programs::USES_DEPTH) != 0;
+                    if m.transmission > 0.0 || (reads && !m.transparent) {
                         transmissive.push(item)
                     } else if m.transparent {
                         transparent.push(item)
@@ -1713,14 +1996,26 @@ impl Renderer3D {
                         opaque.push(item)
                     }
                 }
-                if d.cast_shadow && !lines && d.kind == DrawKind::Mesh && !shadow_view_projs.is_empty() {
+                if d.cast_shadow && !lines && matches!(d.kind, DrawKind::Mesh | DrawKind::Particles) && !shadow_view_projs.is_empty() {
                     // three renders the opposite side into the shadow map.
                     let cull = match m.side {
                         Side::Front => 2,
                         Side::Back => 1,
                         Side::Both => 0,
                     };
-                    casters.push(ShadowCaster { geom: r.geom, cull, cw, first_instance: first, instances: n_inst, range });
+                    let moves = user.filter(|u| pending[*u].0.uses(user_programs::HAS_VERTEX) || d.particles.is_some());
+                    casters.push(ShadowCaster {
+                        geom: r.geom,
+                        cull,
+                        cw,
+                        first_instance: first,
+                        instances: copies,
+                        range,
+                        user: moves.map(|u| (u, pending[u].3 + UNIFORM_STRIDE as u32)),
+                        shape,
+                        indirect: indirect.clone(),
+                        mesh,
+                    });
                 }
             }
         }
@@ -1729,7 +2024,44 @@ impl Renderer3D {
         let back_to_front = |a: &Item, b: &Item| cmp(&a.render_order, &b.render_order).then(cmp(&b.z, &a.z)).then(a.order.cmp(&b.order));
         transparent.sort_by(back_to_front);
         transmissive.sort_by(back_to_front);
-        let has_transmission = !transmissive.is_empty();
+        // A user shader whose inputs aren't there draws nothing.
+        let user_bytes = (staged_user.data.len() as u64).max(UNIFORM_STRIDE);
+        if user_bytes > self.user_cap {
+            self.user_cap = user_bytes.next_power_of_two();
+            let grown = buffer(&self.device, "r3d-user", self.user_cap, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
+            std::mem::replace(&mut self.user_buf, grown).destroy();
+        }
+        if !staged_user.data.is_empty() {
+            self.queue.write_buffer(&self.user_buf, 0, &staged_user.data);
+        }
+        self.sort_particles(encoder, &scene, programs, cam_world);
+        let user_draws: Vec<Option<UserDraw>> = pending
+            .iter()
+            .map(|(program, shader, params, engine, sorted)| {
+                let order = sorted.and_then(|o| self.orders.get(&o)).unwrap_or(&self.no_order);
+                let group = self.user_group(program, shader, &self.user_buf, ENGINE_SIZE, order)?;
+                Some(UserDraw { program: program.clone(), group, params: *params, engine: *engine })
+            })
+            .collect();
+        let drawable = |it: &Item| it.user.is_none_or(|u| user_draws[u].is_some());
+        for list in [&mut opaque, &mut transmissive, &mut transparent] {
+            list.retain(drawable);
+        }
+
+        // Post and volumetric fog draw the scene into an HDR image first; everything else stays on the direct path.
+        let air = settings.air.as_ref().filter(|a| programs.contains_key(&a.shader.program));
+        let hdr_main = !settings.post.is_empty() || settings.air.is_some();
+        let post_reads_depth = air.is_some()
+            || settings.post.iter().any(|p| matches!(p, PostDesc::Ssao { .. } | PostDesc::Dof { .. }))
+            || settings.post.iter().any(|p| matches!(p, PostDesc::Shader(sh) if programs.get(&sh.program).is_some_and(|q| q.uses(user_programs::USES_DEPTH))));
+        let read_color = uses & user_programs::USES_COLOR != 0;
+        let read_depth = uses & user_programs::USES_DEPTH != 0;
+        let has_transmission = !transmissive.is_empty() || read_color || read_depth;
+        let refracts = scene.draws.iter().any(|d| d.materials.iter().any(|m| m.transmission > 0.0));
+        self.ensure_targets(width, height, read_depth || post_reads_depth);
+        if read_depth || post_reads_depth {
+            self.ensure_depth_copy(width, height);
+        }
         if has_transmission {
             self.ensure_transmission(width, height);
             frame.trans[2] = 1.0;
@@ -1737,8 +2069,45 @@ impl Renderer3D {
             // linear (working colour space) target.
             let mut tf = frame;
             tf.tone[0] = 0.0;
-            tf.trans[3] = 1.0;
+            // What a user shader reads has no fog: it is fogged with what reads it.
+            tf.trans[3] = if read_color { 3.0 } else { 1.0 };
             self.queue.write_buffer(&self.trans_frame_buf, 0, bytemuck::bytes_of(&tf));
+        }
+        // The first mirror's plane; a scene has one.
+        let mirrors: Vec<[f32; 4]> = opaque.iter().chain(&transmissive).chain(&transparent).filter_map(|it| it.mirror.filter(|_| it.uses & user_programs::USES_MIRROR != 0)).collect();
+        let mirror_plane = mirrors.first().copied();
+        if let Some(first) = mirror_plane {
+            if mirrors.iter().any(|m| m.iter().zip(&first).any(|(a, b)| (a - b).abs() > 1e-3)) {
+                self.issues.push("a scene has one mirror plane: the first is used, and the others reflect it".into());
+            }
+            let n = Vec3::new(first[0], first[1], first[2]);
+            let d = first[3];
+            let reflect = Mat4::from_cols(
+                Vec4::new(1.0 - 2.0 * n.x * n.x, -2.0 * n.x * n.y, -2.0 * n.x * n.z, 0.0),
+                Vec4::new(-2.0 * n.x * n.y, 1.0 - 2.0 * n.y * n.y, -2.0 * n.y * n.z, 0.0),
+                Vec4::new(-2.0 * n.x * n.z, -2.0 * n.y * n.z, 1.0 - 2.0 * n.z * n.z, 0.0),
+                Vec4::new(2.0 * n.x * d, 2.0 * n.y * d, 2.0 * n.z * d, 1.0),
+            );
+            let mut mf = frame;
+            mf.view = mat(view * reflect);
+            let eye = reflect.transform_point3(cam_world.w_axis.truncate());
+            mf.camera = v4(eye, frame.camera[3]);
+            mf.camera_dir = v4(reflect.transform_vector3(cam_world.z_axis.truncate()).normalize_or_zero(), settings.env_blur);
+            // Everything on the eye's side of the mirror.
+            let side = if n.dot(cam_world.w_axis.truncate()) >= d { 1.0 } else { -1.0 };
+            mf.clip_plane = [n.x * side, n.y * side, n.z * side, d * side];
+            mf.tone[0] = 0.0;
+            mf.trans[2] = 0.0;
+            mf.trans[3] = 2.0;
+            self.queue.write_buffer(&self.mirror_frame_buf, 0, bytemuck::bytes_of(&mf));
+            Renderer3D::ensure_hdr(&mut self.mirror, &self.device, width, height, 1);
+        }
+        if hdr_main {
+            self.queue.write_buffer(&self.post_frame_buf, 0, bytemuck::bytes_of(&frame));
+            let count = if settings.post.iter().any(|p| matches!(p, PostDesc::Ssao { .. })) { 3 } else { 2 };
+            Renderer3D::ensure_hdr(&mut self.hdr, &self.device, width, height, count);
+            frame.tone[0] = 0.0;
+            frame.trans[3] = 2.0;
         }
         self.queue.write_buffer(&self.frame_buf, 0, bytemuck::bytes_of(&frame));
 
@@ -1774,25 +2143,47 @@ impl Renderer3D {
         self.queue.write_buffer(&self.shadow_pass_buf, 0, &svp_bytes);
 
         // Pipelines and bind groups are created before the passes borrow them.
+        self.map_group(NO_MAPS, true);
         for it in opaque.iter().chain(transmissive.iter()).chain(transparent.iter()) {
-            self.pipeline(it.pipe);
-            self.map_group(it.maps);
+            self.map_group(it.maps, it.user.is_some());
+            if it.user.is_some() {
+                continue;
+            }
+            self.pipeline(PipeKey { hdr: hdr_main, ..it.pipe });
+            if mirror_plane.is_some() {
+                self.pipeline(PipeKey { hdr: true, cw: !it.pipe.cw, ..it.pipe });
+            }
         }
         if has_transmission {
-            for it in &opaque {
+            for it in opaque.iter().filter(|it| it.user.is_none()) {
                 self.pipeline(PipeKey { hdr: true, ..it.pipe });
             }
         }
-        for c in &casters {
-            if !self.shadow_pipelines.contains_key(&(c.cull, c.cw)) {
-                let p = self.shared.shadow_pipeline(c.cull, c.cw);
-                self.shadow_pipelines.insert((c.cull, c.cw), p);
+        for c in casters.iter().filter(|c| c.user.is_none()) {
+            let key = (c.cull, c.cw, c.shape);
+            if !self.shadow_pipelines.contains_key(&key) {
+                let p = self.shared.shadow_pipeline(key);
+                self.shadow_pipelines.insert(key, p);
             }
         }
-        self.ensure_frame_groups();
+        let shadow_view = self.shadow_tex.as_ref().unwrap().1.clone();
+        let trans_view = if has_transmission { self.transmission.as_ref().unwrap().view.clone() } else { self.shared.white.clone() };
+        let depth_view = match &self.depth_copy {
+            Some(d) if read_depth => d.2.clone(),
+            _ => self.shared.far.clone(),
+        };
+        let mirror_view = match (&self.mirror, mirror_plane) {
+            (Some(m), Some(_)) => m.views[0].clone(),
+            _ => self.shared.clear.clone(),
+        };
+        // A pass can't sample what it draws into: each stands something else in its place.
+        let frame_group = self.frame_group_for(&self.frame_buf, &shadow_view, &trans_view, &depth_view, &mirror_view, &sky_view);
+        let trans_frame_group = self.frame_group_for(&self.trans_frame_buf, &shadow_view, &self.shared.white, &self.shared.far, &mirror_view, &sky_view);
+        let mirror_frame_group = self.frame_group_for(&self.mirror_frame_buf, &shadow_view, &self.shared.clear, &self.shared.far, &self.shared.clear, &sky_view);
 
         // Shadow passes.
         if let Some((_, _, _, _, layer_views)) = &self.shadow_tex {
+            let user_frame = casters.iter().any(|c| c.user.is_some()).then(|| self.frame_group_for(&self.frame_buf, &self.shared.no_shadow, &self.shared.white, &self.shared.far, &self.shared.clear, &sky_view));
             for (k, view) in layer_views.iter().enumerate().take(shadow_view_projs.len()) {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("r3d-shadow"),
@@ -1806,66 +2197,106 @@ impl Renderer3D {
                     occlusion_query_set: None,
                     multiview_mask: None,
                 });
-                pass.set_bind_group(0, &self.shadow_group, &[(k as u64 * UNIFORM_STRIDE) as u32]);
-                pass.set_vertex_buffer(1, self.inst_buf.slice(..));
                 for c in &casters {
                     let g = &self.geoms[&c.geom];
-                    pass.set_pipeline(&self.shadow_pipelines[&(c.cull, c.cw)]);
-                    pass.set_vertex_buffer(0, g.vbuf.slice(..));
-                    pass.set_index_buffer(g.ibuf.slice(..), wgpu::IndexFormat::Uint32);
-                    pass.draw_indexed(c.range.0..c.range.0 + c.range.1, 0, c.first_instance..c.first_instance + c.instances);
+                    let mesh = c.mesh.map(|m| &meshes[m]);
+                    let vbuf = mesh.map_or(&g.vbuf, |m| &m.vertices);
+                    let inst = if c.shape.shared_instance { c.first_instance as u64 * std::mem::size_of::<InstanceU>() as u64 } else { 0 };
+                    match c.user {
+                        Some((u, engine)) => {
+                            let Some(d) = &user_draws[u] else { continue };
+                            pass.set_pipeline(&self.user_shadow_pipeline(&d.program, c.cull, c.cw, c.shape));
+                            pass.set_bind_group(0, user_frame.as_ref().unwrap(), &[]);
+                            pass.set_bind_group(1, &self.draw_group, &[0]);
+                            pass.set_bind_group(2, &self.user_map_groups[&NO_MAPS], &[]);
+                            pass.set_bind_group(3, &d.group, &[d.params, engine + k as u32 * UNIFORM_STRIDE as u32]);
+                            pass.set_vertex_buffer(0, vbuf.slice(..));
+                            pass.set_vertex_buffer(1, if mesh.is_some_and(|m| !m.colored) { self.shared.white_color.slice(..) } else { g.cbuf.slice(..) });
+                            pass.set_vertex_buffer(2, self.inst_buf.slice(inst..));
+                        }
+                        None => {
+                            pass.set_pipeline(&self.shadow_pipelines[&(c.cull, c.cw, c.shape)]);
+                            pass.set_bind_group(0, &self.shadow_group, &[(k as u64 * UNIFORM_STRIDE) as u32]);
+                            pass.set_vertex_buffer(0, vbuf.slice(..));
+                            pass.set_vertex_buffer(1, self.inst_buf.slice(inst..));
+                        }
+                    }
+                    draw_geometry(&mut pass, g, mesh, c.range, if c.shape.shared_instance { 0 } else { c.first_instance }, c.instances, c.indirect.as_ref());
                 }
                 stats.shadow_maps += 1;
             }
         }
 
-        let (_, _, color, depth, _) = self.targets.as_ref().unwrap();
-        let draw_items = |pass: &mut wgpu::RenderPass, items: &[&Item], hdr: bool| {
+        let (_, _, color, depth, _, _) = self.targets.as_ref().unwrap();
+        let draw_items = |pass: &mut wgpu::RenderPass, items: &[&Item], hdr: bool, flip: bool| {
             for it in items {
-                pass.set_pipeline(&self.pipelines[&PipeKey { hdr, ..it.pipe }]);
-                pass.set_bind_group(2, &self.map_groups[&it.maps], &[]);
+                let key = PipeKey { hdr, cw: it.pipe.cw != flip, ..it.pipe };
+                match it.user {
+                    Some(u) => {
+                        let Some(d) = &user_draws[u] else { continue };
+                        pass.set_pipeline(&self.user_pipeline(&d.program, key, if hdr { HDR_FORMAT } else { self.format }));
+                        pass.set_bind_group(3, &d.group, &[d.params, d.engine]);
+                    }
+                    None => pass.set_pipeline(&self.pipelines[&key]),
+                }
+                pass.set_bind_group(2, if it.user.is_some() { &self.user_map_groups[&it.maps] } else { &self.map_groups[&it.maps] }, &[]);
                 pass.set_bind_group(1, &self.draw_group, &[(it.uniform as u64 * UNIFORM_STRIDE) as u32]);
                 if it.pipe.background {
                     pass.draw(0..3, 0..1);
                     continue;
                 }
                 let g = &self.geoms[&it.geom];
-                pass.set_vertex_buffer(0, g.vbuf.slice(..));
-                pass.set_vertex_buffer(1, g.cbuf.slice(..));
-                pass.set_index_buffer(g.ibuf.slice(..), wgpu::IndexFormat::Uint32);
-                pass.draw_indexed(it.range.0..it.range.0 + it.range.1, 0, it.first_instance..it.first_instance + it.instances);
+                let mesh = it.mesh.map(|m| &meshes[m]);
+                pass.set_vertex_buffer(0, mesh.map_or(&g.vbuf, |m| &m.vertices).slice(..));
+                pass.set_vertex_buffer(1, if mesh.is_some_and(|m| !m.colored) { self.shared.white_color.slice(..) } else { g.cbuf.slice(..) });
+                let shared = it.pipe.shape.shared_instance;
+                pass.set_vertex_buffer(2, self.inst_buf.slice(if shared { it.first_instance as u64 * std::mem::size_of::<InstanceU>() as u64 } else { 0 }..));
+                draw_geometry(pass, g, mesh, it.range, if shared { 0 } else { it.first_instance }, it.instances, it.indirect.as_ref());
             }
         };
+        let scene_pass = |encoder: &mut wgpu::CommandEncoder, label: &str, view: &wgpu::TextureView, resolve: &wgpu::TextureView, clear: wgpu::Color, depth_store: wgpu::StoreOp, group: &wgpu::BindGroup, items: &[&Item], hdr: bool, flip: bool| {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some(label),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view,
+                    depth_slice: None,
+                    resolve_target: Some(resolve),
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(clear), store: wgpu::StoreOp::Discard },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: depth,
+                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0.0), store: depth_store }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_bind_group(0, group, &[]);
+            draw_items(&mut pass, items, hdr, flip);
+        };
+        let keep = |on: bool| if on { wgpu::StoreOp::Store } else { wgpu::StoreOp::Discard };
+        let depth_terms = [proj.z_axis.z, proj.w_axis.z, if ortho { 1.0 } else { 0.0 }, FAR];
+
+        // What the mirror sees: everything that doesn't read the scene itself, from the eye's reflection.
+        if mirror_plane.is_some() {
+            let m = self.mirror.as_ref().unwrap();
+            let plain = |it: &&Item| it.mirror.is_none() && it.uses & (user_programs::USES_COLOR | user_programs::USES_DEPTH | user_programs::USES_MIRROR) == 0;
+            let items: Vec<&Item> = opaque.iter().chain(transparent.iter()).filter(plain).collect();
+            scene_pass(encoder, "r3d-mirror", &m.msaa, &m.views[0], wgpu::Color::TRANSPARENT, wgpu::StoreOp::Discard, &mirror_frame_group, &items, true, true);
+        }
 
         // Transmission pre-pass (renderTransmissionPass): the opaque list into
         // the half-float target, cleared to white at half alpha (three's
-        // stand-in for a transparent clear, premultiplied), then its mips.
+        // stand-in for a transparent clear, premultiplied), then its mips. What
+        // user shaders read (`scene_color`, `scene_depth`) is the same pass,
+        // cleared to nothing unless a material refracts too.
         if has_transmission {
             let t = self.transmission.as_ref().unwrap();
-            {
-                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("r3d-transmission"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &t.msaa,
-                        depth_slice: None,
-                        resolve_target: Some(&t.mips[0]),
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(wgpu::Color { r: 0.5, g: 0.5, b: 0.5, a: 0.5 }),
-                            store: wgpu::StoreOp::Discard,
-                        },
-                    })],
-                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                        view: depth,
-                        depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0.0), store: wgpu::StoreOp::Discard }),
-                        stencil_ops: None,
-                    }),
-                    timestamp_writes: None,
-                    occlusion_query_set: None,
-                    multiview_mask: None,
-                });
-                pass.set_bind_group(0, self.trans_frame_group.as_ref().unwrap(), &[]);
-                pass.set_vertex_buffer(2, self.inst_buf.slice(..));
-                draw_items(&mut pass, &opaque.iter().collect::<Vec<_>>(), true);
+            let clear = if refracts { wgpu::Color { r: 0.5, g: 0.5, b: 0.5, a: 0.5 } } else { wgpu::Color::TRANSPARENT };
+            scene_pass(encoder, "r3d-transmission", &t.msaa, &t.mips[0], clear, keep(read_depth), &trans_frame_group, &opaque.iter().collect::<Vec<_>>(), true, false);
+            if read_depth {
+                self.shared.passes.copy_depth(&self.queue, encoder, depth, &self.depth_copy.as_ref().unwrap().2, depth_terms);
             }
             for (level, src) in t.blits.iter().enumerate() {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -1889,27 +2320,24 @@ impl Renderer3D {
 
         // Main pass.
         {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("r3d-main"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: color,
-                    depth_slice: None,
-                    resolve_target: Some(target),
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Discard },
-                })],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: depth,
-                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0.0), store: wgpu::StoreOp::Discard }),
-                    stencil_ops: None,
-                }),
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            pass.set_bind_group(0, self.frame_group.as_ref().unwrap(), &[]);
-            pass.set_vertex_buffer(2, self.inst_buf.slice(..));
             let items: Vec<&Item> = opaque.iter().chain(transmissive.iter()).chain(transparent.iter()).collect();
-            draw_items(&mut pass, &items, false);
+            let (view, resolve) = match (&self.hdr, hdr_main) {
+                (Some(h), true) => (&h.msaa, &h.views[0]),
+                _ => (color, target),
+            };
+            scene_pass(encoder, "r3d-main", view, resolve, wgpu::Color::TRANSPARENT, keep(post_reads_depth), &frame_group, &items, hdr_main, false);
+        }
+        if hdr_main {
+            if post_reads_depth {
+                self.shared.passes.copy_depth(&self.queue, encoder, depth, &self.depth_copy.as_ref().unwrap().2, depth_terms);
+            }
+            let focus = cam_world.w_axis.truncate().length();
+            self.run_post(encoder, target, &PostFrame { width, height, proj, ortho, focus, air, shadow: &shadow_view, sky: &sky_view }, &settings.post, programs);
+            for p in &settings.post {
+                let PostDesc::Outline { color, thickness } = p else { continue };
+                let items: Vec<&Item> = opaque.iter().chain(&transmissive).chain(&transparent).filter(|it| it.solid).collect();
+                self.draw_outline(encoder, target, width, height, &frame_group, &items, &meshes, &user_draws, *color, *thickness);
+            }
         }
 
         // Sweep geometry nothing drew this frame (the reconciler's sweep); it
@@ -1918,6 +2346,7 @@ impl Renderer3D {
             g.vbuf.destroy();
             g.cbuf.destroy();
             g.ibuf.destroy();
+            g.deform.iter().for_each(DeformSource::destroy);
         }
         let frame_no = self.frame_no;
         let swept: Vec<u64> = self.geoms.iter().filter(|(_, g)| g.used != frame_no).map(|(k, _)| *k).collect();
@@ -1925,10 +2354,30 @@ impl Renderer3D {
             let g = self.geoms.remove(&k).unwrap();
             self.spare.push(g);
         }
+        self.sweep_deformed();
         stats.geometries = self.geoms.len() as u32;
         stats.pipelines = (self.pipelines.len() + self.shadow_pipelines.len()) as u32;
         self.stats = stats;
         self.scene = scene;
+    }
+}
+
+/// Draws a geometry's range, or the mesh a GPU program filled in its place.
+fn draw_geometry(pass: &mut wgpu::RenderPass, g: &GpuGeom, mesh: Option<&GpuMesh>, range: (u32, u32), first: u32, copies: u32, indirect: Option<&wgpu::Buffer>) {
+    let indirect = mesh.and_then(|m| m.indirect.as_ref()).or(indirect);
+    match mesh {
+        Some(GpuMesh { indices: None, .. }) => match indirect {
+            Some(b) => pass.draw_indirect(b, 0),
+            None => pass.draw(range.0..range.0 + range.1, first..first + copies),
+        },
+        _ => {
+            let indices = mesh.and_then(|m| m.indices.as_ref()).unwrap_or(&g.ibuf);
+            pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
+            match indirect {
+                Some(b) => pass.draw_indexed_indirect(b, 0),
+                None => pass.draw_indexed(range.0..range.0 + range.1, 0, first..first + copies),
+            }
+        }
     }
 }
 
@@ -1938,20 +2387,24 @@ impl Shared3D {
         cache.entry((key, format)).or_insert_with(|| self.make_pipeline(key, format)).clone()
     }
 
-    fn shadow_pipeline(&self, cull: u8, cw: bool) -> wgpu::RenderPipeline {
+    fn shadow_pipeline(&self, key: (u8, bool, VertexShape)) -> wgpu::RenderPipeline {
         let mut cache = self.shadow_pipelines.lock().unwrap();
-        cache.entry((cull, cw)).or_insert_with(|| self.make_shadow_pipeline(cull, cw)).clone()
+        cache.entry(key).or_insert_with(|| self.make_shadow_pipeline(key.0, key.1, key.2)).clone()
     }
 
     fn make_pipeline(&self, key: PipeKey, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
-        let layouts = Renderer3D::vertex_layouts();
+        self.make_pipeline_with(key, format, &self.pipe_layout, &self.module, if key.background { "vs_background" } else { "vs_main" }, "fs_main")
+    }
+
+    fn make_pipeline_with(&self, key: PipeKey, format: wgpu::TextureFormat, layout: &wgpu::PipelineLayout, module: &wgpu::ShaderModule, vs: &str, fs: &str) -> wgpu::RenderPipeline {
+        let layouts = user::vertex_layouts(key.shape);
         let buffers: &[Option<wgpu::VertexBufferLayout>] = if key.background { &[] } else { &layouts };
         self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("r3d-mesh"),
-            layout: Some(&self.pipe_layout),
+            layout: Some(layout),
             vertex: wgpu::VertexState {
-                module: &self.module,
-                entry_point: Some(if key.background { "vs_background" } else { "vs_main" }),
+                module,
+                entry_point: Some(vs),
                 compilation_options: Default::default(),
                 buffers,
             },
@@ -1976,8 +2429,8 @@ impl Shared3D {
             }),
             multisample: wgpu::MultisampleState { count: SAMPLE_COUNT, mask: !0, alpha_to_coverage_enabled: false },
             fragment: Some(wgpu::FragmentState {
-                module: &self.module,
-                entry_point: Some("fs_main"),
+                module,
+                entry_point: Some(fs),
                 compilation_options: Default::default(),
                 targets: &[Some(wgpu::ColorTargetState {
                     format,
@@ -1990,9 +2443,56 @@ impl Shared3D {
         })
     }
 
-    fn make_shadow_pipeline(&self, cull: u8, cw: bool) -> wgpu::RenderPipeline {
+    /// What draws `key` into the object ids: opaque, unsampled.
+    fn make_id_pipeline(&self, key: PipeKey, layout: &wgpu::PipelineLayout, module: &wgpu::ShaderModule, vs: &str, fs: &str) -> wgpu::RenderPipeline {
+        let layouts = user::vertex_layouts(key.shape);
+        self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("r3d-ids"),
+            layout: Some(layout),
+            vertex: wgpu::VertexState { module, entry_point: Some(vs), compilation_options: Default::default(), buffers: &layouts },
+            primitive: wgpu::PrimitiveState {
+                front_face: if key.cw { wgpu::FrontFace::Cw } else { wgpu::FrontFace::Ccw },
+                cull_mode: match key.cull {
+                    1 => Some(wgpu::Face::Back),
+                    2 => Some(wgpu::Face::Front),
+                    _ => None,
+                },
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
+                stencil: Default::default(),
+                bias: wgpu::DepthBiasState { constant: key.bias.0, slope_scale: f32::from_bits(key.bias.1), clamp: 0.0 },
+            }),
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module,
+                entry_point: Some(fs),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState { format: wgpu::TextureFormat::R32Float, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        })
+    }
+
+    fn id_pipeline(&self, key: PipeKey) -> wgpu::RenderPipeline {
+        let module = self.id_module.get_or_init(|| {
+            self.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("r3d-ids"), source: wgpu::ShaderSource::Wgsl(crate::hooks::identified().into()) })
+        });
+        self.id_pipelines
+            .borrow_mut()
+            .entry(PipeKey { blend: 0, depth_write: true, depth_test: true, hdr: false, ..key })
+            .or_insert_with(|| self.make_id_pipeline(key, &self.pipe_layout, module, "vs_main", "fs_id"))
+            .clone()
+    }
+
+    fn make_shadow_pipeline(&self, cull: u8, cw: bool, shape: VertexShape) -> wgpu::RenderPipeline {
         {
-            const GEOM: [wgpu::VertexAttribute; 1] = wgpu::vertex_attr_array![0 => Float32x3];
+            let (stride, position) = shape.gpu.map_or((32, 0), |g| (g.0 as u64, g.1 as u64));
+            let geom = [wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: position, shader_location: 0 }];
             const INST: [wgpu::VertexAttribute; 4] =
                 wgpu::vertex_attr_array![4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4];
             self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -2003,9 +2503,9 @@ impl Shared3D {
                     entry_point: Some("vs_shadow"),
                     compilation_options: Default::default(),
                     buffers: &[
-                        Some(wgpu::VertexBufferLayout { array_stride: 32, step_mode: wgpu::VertexStepMode::Vertex, attributes: &GEOM }),
+                        Some(wgpu::VertexBufferLayout { array_stride: stride, step_mode: wgpu::VertexStepMode::Vertex, attributes: &geom }),
                         Some(wgpu::VertexBufferLayout {
-                            array_stride: std::mem::size_of::<InstanceU>() as u64,
+                            array_stride: if shape.shared_instance { 0 } else { std::mem::size_of::<InstanceU>() as u64 },
                             step_mode: wgpu::VertexStepMode::Instance,
                             attributes: &INST,
                         }),
