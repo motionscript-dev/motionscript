@@ -209,6 +209,8 @@ export interface Contour {
     closed: boolean;
     /** Where the direction turns sharply, as arc lengths; a closed contour's own start is not among them. */
     corners: number[];
+    /** Where segments meet at less than a corner, as arc lengths. */
+    joints: number[];
     posTan(d: number): PosTan;
     /** The stretch between two arc lengths, appended to `b` as an open contour. */
     segment(from: number, to: number, b: PathBuilder): boolean;
@@ -226,14 +228,18 @@ function derivative(s: Seg, t: number): [number, number] {
 
 /** The least turn that counts as a corner. */
 const CORNER_COS = Math.cos((25 * Math.PI) / 180);
+/** The least turn that counts as a joint. */
+const JOINT_COS = Math.cos((0.5 * Math.PI) / 180);
 
-function cornersOf(segs: Seg[], ends: number[]): number[] {
-    const out: number[] = [];
+function turnsOf(segs: Seg[], ends: number[]): { corners: number[]; joints: number[] } {
+    const corners: number[] = [], joints: number[] = [];
     for (let i = 1; i < segs.length; i++) {
         const [ax, ay] = direction(segs[i - 1], 1), [bx, by] = direction(segs[i], 0);
-        if (ax * bx + ay * by < CORNER_COS) out.push(ends[i - 1]);
+        const cos = ax * bx + ay * by;
+        if (cos < CORNER_COS) corners.push(ends[i - 1]);
+        else if (cos < JOINT_COS) joints.push(ends[i - 1]);
     }
-    return out;
+    return { corners, joints };
 }
 
 /** The unit direction at one end of a segment. */
@@ -254,10 +260,12 @@ export function measureContours(path: PathData): Contour[] {
         const ends: number[] = [];
         let length = 0;
         for (const s of segs) ends.push(length += s.len);
+        let turns: ReturnType<typeof turnsOf> | null = null;
         return {
             length,
             closed: c.closed,
-            get corners() { return cornersOf(segs, ends); },
+            get corners() { return (turns ??= turnsOf(segs, ends)).corners; },
+            get joints() { return (turns ??= turnsOf(segs, ends)).joints; },
             posTan(d: number): PosTan {
                 d = Math.max(0, Math.min(length, d));
                 let lo = 0, hi = segs.length - 1;

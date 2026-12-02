@@ -211,3 +211,26 @@ HDR and EXR panoramas, glTF models, and the `ssao`, `dof` and `outline` passes w
 - A model's clip costs CPU time in proportion to its nodes and channels, not its vertices.
 - An outline around a component goes around each thing it draws, and around a model as a whole.
 - Files are read by the host's `loadBytes`, so a `.gltf`'s neighbours must be where its own address says.
+
+## Brushes that are shapes become filled outlines
+
+Status: accepted (2026-12-02)
+
+### Context
+
+A stroke can vary in width (`profile`), be drawn with an oval tip (`nib`), wobble (`rough`) or be vector artwork laid along its path. The renderer's stroker (kurbo) draws one width, so each needed either a stroker of its own in Rust, stamps of the tip, or an outline made before the renderer.
+
+### Decision
+
+The adapter builds the outline in TypeScript and hands it over as a filled compound (`web/src/adapter/brush/`). Stamping was ruled out: overlapping ovals scallop the edge, double up translucent paint and cost a node each. Teaching the Rust stroker widths was ruled out because the outline already draws exactly through what fills use, coverage and boolean union, and the spine it is built on is the one the textured ribbons need in TypeScript anyway.
+
+The outline is many same-wound pieces rather than one traced edge. A single edge offset by the width crosses itself wherever the path bends tighter than it is wide, and those loops wind backwards and cancel what lies under them. Pieces that all wind one way cannot cancel, and the compound's non-zero union makes them one silhouette, so overlaps neither thicken the anti-aliased edge nor darken a translucent stroke.
+
+Noise and random copies are functions of (seed, contour, arc length or copy index) alone. Anything drawn in order from a generator would move when a trim changes how many are drawn.
+
+### Consequences
+
+- No Rust or WGSL: any paint, blend or shadow a fill takes works on these strokes.
+- An animated trim rebuilds the outline each frame, and the renderer unions it again; the sampling is kept, so a 2,000-segment path costs about 2 ms more than a plain stroke.
+- Text and boolean results have no contour in the adapter, so their strokes draw plain and say so.
+- Artwork is bent as polygons: straight chords between the spine's points, finer as the device scale passes each power of two.

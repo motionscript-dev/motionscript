@@ -95,7 +95,7 @@ defaults to beside the module.
   page behind it. What the adapter can't draw yet is logged once per kind
   (`[wgpu] not drawn yet: …`) and returned by `takeRenderIssues()` as a
   `missing` issue per kind and node (a blend mode it lacks, text on a path,
-  `rasterize()`, nested or projective booleans, an off-centre motion-blur
+  `rasterize()`, nested or projective booleans, a brush on text or on a boolean result, an off-centre motion-blur
   shutter, an effect with no WGSL port, a 3D feature it doesn't draw), beside
   `shader` issues (WGSL that does not compile, a stored SkSL shader) and
   `params` issues (a uniform that names no `Params` member, a member given no

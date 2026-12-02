@@ -904,6 +904,29 @@ Pieces, all under `web/src/adapter/`:
   is the same object, so its bounds, alignment and closedness (remembered per
   `PathData`) and its backend id (`pathKey`) are worked out once, not every
   frame.
+- **Brushed strokes** (2026-12-02, `brush/`): a stroke with a `profile` or a
+  `brush` is centred on its path and drawn by `strokeBrush`, before native
+  shapes and the thin-stroke rule. `spine.ts` samples the whole contour once
+  (adaptively, for the next power of two of the device scale), and a trim or a
+  dash only cuts that sample. A profile alone, `nib` and `rough` become a filled
+  outline (`outline.ts`): the strip between the path's two edges, then joins
+  and caps, every piece wound alike and a step whose edges cross put in as its
+  hull, drawn as a compound's only member so the union of §4.2 takes the
+  overlaps out. `nib.ts` offsets the edges by the tip's support point instead of
+  the normal, with whole ovals at ends, corners and tight bends; `rough.ts`
+  moves the spine by value noise along the whole contour first. Vector artwork
+  (`art.ts`) is flattened, cut at the spine's points and bent through it
+  (`stretch`, `pattern`), or placed as it is (`scatter`); copies that paint alike
+  are one path. Artwork that straddles a corner is bevelled across its outside.
+  What is built is kept by the path (`canonical`: one object per content) and the
+  stroke's values, up to 1024 entries and 4M floats, so a static stroke is the
+  same `PathData` every frame. Textured brushes go to `ribbon.ts`. Each fill layer
+  is one group with its opacity and blend. A single coloured drop shadow is the
+  group's filter; any other is the stroke again, as a mask on the shadow's fill.
+  Reported and not drawn: a brush on text or on a boolean result (both stroke
+  plain), an inner shadow, `colorJitter` on an image. Measured on a 2,000-segment
+  freehand path whose trim moves every frame (M-series, native): under 0.5 ms in the
+  adapter, the whole still about 2 ms over a plain stroke's.
 - **Paint** (`paint.ts`): core `Fill`/`Stroke`/`Shadow` to the doc's paints
   (solid, gradients, images, procedural fills, canvas3d as a 3D scene asset).
 - **Text**: text and rich-text ops to the doc's `TextSpec` (fonts registered
@@ -1068,7 +1091,7 @@ crates/text/tests/  parity.rs + cases.json + oracle.json (recorded reference num
 crates/render3d/   ms-render3d (docs-3d-renderer.md)
 web/src/
   engine/       the library entry: createWgpuRenderer, surface, storage, text (ms-text), faults (§8.0), shader-preview (ShaderPreview, validateShader, WGSL_PRELUDE)
-  adapter/      WgpuRenderContext (context.ts), paints, shapes, stroke ends, path measure, SVG paths, shader-params (uniforms against Params), driver
+  adapter/      WgpuRenderContext (context.ts), paints, shapes, brushes (brush/), stroke ends, path measure, SVG paths, shader-params (uniforms against Params), driver
   adapter/geometry/  shape outlines as SVG paths (rect, ellipse, line, polygon + polygram, path), end markers, computeImageMatrix, resolveMotionBlur
   backend-wgpu.ts  the doc into deltas: interning, sync, render
   doc.ts        the retained document model the renderer draws
