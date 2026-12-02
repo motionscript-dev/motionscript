@@ -35,7 +35,7 @@ These are settings of the thing doing the rendering rather than objects in the s
 | `shadows` | `boolean \| { quality }` | `false` | Turn shadow casting on for the scene. `quality` is `'low'`, `'medium'` or `'high'` |
 | `tone` | `ToneMapping3D` | `'aces'` | How HDR colour is compressed to what the screen shows |
 | `exposure` | `number` | `1` | Exposure applied before tone mapping |
-| `post` | `PostEffect3D \| PostEffect3D[]` | none | Post-processing passes. **Recorded but not applied yet** (it warns once in development), see [Post effects](./scene#post-effects) |
+| `post` | `PostEffect3D \| PostEffect3D[]` | none | Passes over the 3D frame: `Post.bloom`, `Post.ssao`, `Post.dof`, `Post.outline` and `Post.shader`. See [Post effects](./scene#post-effects) |
 
 `maxPixelRatio` is the knob for an expensive scene. Lower it and the 3D renders into a smaller buffer that is scaled up when composited, trading sharpness for fill rate.
 
@@ -248,7 +248,7 @@ export const Turntable = component2d({
   defaults: { width: 'fill', height: 'fill' },
   commands: { ...Paint.commands, ...View3D.commands },
   allowedChildren: ['2d', '3d'],
-  load: (loader) => View3D.load(loader),
+  load: (loader, state) => View3D.load(loader, undefined, state),
   render: (ctx, state) => View3D.draw(ctx, state, (scene) => {
     const a = (state.angle * Math.PI) / 180;
     scene
@@ -258,7 +258,7 @@ export const Turntable = component2d({
 });
 ```
 
-It runs inside the render pass on every frame, so every entry read there samples the current frame. A camera it sets wins over the default one, because a scene keeps its last camera. The viewport's `shadows`, `tone`, `exposure` and `post` still apply. `View3D.load` warms the 3D runtime before the first frame. Add entries for anything a document should animate with a `to` command, exactly as for any other custom node. See [State](../properties).
+It runs inside the render pass on every frame, so every entry read there samples the current frame. A camera it sets wins over the default one, because a scene keeps its last camera. The viewport's `shadows`, `tone`, `exposure` and `post` still apply. `View3D.load` warms the 3D runtime before the first frame, and loads what the `post` passes in its third argument read (and, given the same function as its second, what that draws). Add entries for anything a document should animate with a `to` command, exactly as for any other custom node. See [State](../properties).
 
 ## Cost
 

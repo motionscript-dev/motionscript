@@ -323,7 +323,16 @@ Load a glTF or GLB file:
 Model3D({ src: 'robot.glb', position: [0, 0, 0], scale: 0.5 })
 ```
 
-Only glTF and GLB load. Any other format, OBJ included, resolves to an empty slot and draws nothing. A `.obj` source logs a warning in development, and a file that fails to load (a wrong path, bytes that are not glTF) logs one naming the file, once.
+Only glTF 2.0 loads, as `.glb` or as `.gltf` with its files beside it. Any other format, OBJ included, draws nothing. A `.obj` source logs a warning in development, and a file that fails to load (a wrong path, bytes that are not glTF) logs an error naming it and is reported with the frame.
+
+What is read:
+
+* **Meshes**: triangles, strips, fans, lines and points; vertex colours; quantized and sparse data; `EXT_mesh_gpu_instancing`.
+* **Materials**: metallic-roughness with its maps, normal, occlusion and emissive maps, alpha cut-out and blending, both faces, `KHR_texture_transform`, and the unlit, emissive strength, clearcoat, transmission, ior and volume extensions.
+* **Motion**: node animation, skins of four joints a vertex, and morph targets.
+* **Compression**: meshopt and Draco. The decoder is fetched the first time a file needs it.
+
+Textures in KTX2 are not read, and neither are a second set of texture coordinates or the sheen, iridescence, anisotropy and specular extensions. A file that *requires* an extension that isn't read fails by name rather than drawing wrong; one that merely uses it draws without, and the frame reports it. Cameras and lights in a file are not used: the stage has its own.
 
 | Prop | Type | Description |
 |---|---|---|
@@ -337,6 +346,8 @@ Baked animation is sampled at an explicit time rather than advanced by a delta, 
 Model3D({ src: 'robot.glb', animation: [{ clip: 'Walk', time: walkTime(), weight: 1 }] })
 ```
 
-`clip` is a name or an index, and defaults to the first clip. Give several entries with `weight` values to cross-fade between them. `animation` holds records rather than numbers, so a `to` command cannot tween it; bind `time` to something that moves, such as a [variable](./animating#variables).
+`clip` is a name or an index, and defaults to the first clip. A `time` past the clip's end goes round. Give several entries with `weight` values to cross-fade between them; weights that add up to less than one leave the rest to the model's rest pose. `animation` holds records rather than numbers, so a `to` command cannot tween it; bind `time` to something that moves, such as a [variable](./animating#variables).
+
+A model's shadow follows its pose. `override` takes any material, a [surface of your own](./shaders) included: its `fn vertex` runs on the posed vertices.
 
 `Geo.model(src, { node })` gives you the geometry of one mesh inside a loaded file, for when you want the shape and not the scene.
