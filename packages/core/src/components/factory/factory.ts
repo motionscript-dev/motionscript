@@ -3,7 +3,7 @@ import type { AssetScope } from "@/assets/scope";
 import { getPropertyMeta, property, type PropertyMeta } from "@/attributes/properties/decorator";
 import type { FillResolved } from "@/attributes/shape/fill/union";
 import type { ShadowResolved } from "@/attributes/shape/shadow/shadow";
-import type { StrokeResolved } from "@/attributes/shape/stroke/stroke";
+import { declareStroke, type StrokeResolved } from "@/attributes/shape/stroke/stroke";
 import { node } from "@/document/node-decorator";
 import { declarePropEvolution } from "@/document/prop-evolution";
 import type { Node } from "@/components/trees/node/node";
@@ -364,7 +364,7 @@ function declareEntry(assets: AssetScope, kind: string, value: unknown): void {
     if (value === undefined || value === null || value === "") return;
     switch (kind) {
         case "fills": return assets.fill(value as FillResolved[]);
-        case "strokes": for (const stroke of value as StrokeResolved[]) assets.fill(stroke.fill); return;
+        case "strokes": for (const stroke of value as StrokeResolved[]) declareStroke(stroke, assets); return;
         case "shadows": for (const shadow of value as ShadowResolved[]) assets.fill(shadow.fill); return;
         case "image": return assets.image(value as string);
         case "video": return assets.video(value as string);

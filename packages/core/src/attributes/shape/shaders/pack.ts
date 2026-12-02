@@ -3,12 +3,12 @@ import type { ShaderLanguage } from "./language";
 
 /**
  * A **shader pack**: a program plus what a host may edit about it, the interchange format for a shader (authored as
- * JSON, handed to `Fills.shader` or `Effects.shader`). A bare source string says nothing about which uniforms are
- * editable, their panel names or ranges. **Two scopes, one shape**: a fill paints inside a shape's path and may
- * sample textures, an effect paints over a layer and may sample what is beneath it; as union arms,
+ * JSON, handed to `Fills.shader`, `Effects.shader` or `Brushes.shader`). A bare source string says nothing about which uniforms are
+ * editable, their panel names or ranges. **Three scopes, one shape**: a fill paints inside a shape's path and may
+ * sample textures, a brush paints a stroke's band and may sample textures, an effect paints over a layer and may sample what is beneath it; as union arms,
  * `Fills.shader(anEffectShader)` is a compile error instead of a first-frame failure.
  */
-export type Shader = FillShader | EffectShader;
+export type Shader = FillShader | EffectShader | BrushShader;
 
 export interface ShaderBase {
     /** Format tag, so a file that is not one of these can be told from one merely from a newer version. */
@@ -19,7 +19,7 @@ export interface ShaderBase {
     description?: string;
     /** The language `source` is written in; normalising a pack stamps WGSL when absent. */
     language?: ShaderLanguage;
-    /** The program. WGSL: a fill defines `fn fill(in: FillIn) -> vec4f`, an effect `fn effect(in: EffectIn) -> vec4f`; uniforms are the members of `struct Params`, which `properties` name in their `inputs`. */
+    /** The program. WGSL: a fill defines `fn fill(in: FillIn) -> vec4f`, a brush `fn brush(in: BrushIn) -> vec4f`, an effect `fn effect(in: EffectIn) -> vec4f`; uniforms are the members of `struct Params`, which `properties` name in their `inputs`. */
     source: string;
     /** Uniform values the properties do not cover, by name. */
     uniforms?: ShaderUniformRecord;
@@ -30,6 +30,12 @@ export interface ShaderBase {
 export interface FillShader extends ShaderBase {
     scope: "fill";
     /** The images the program samples, by name; WGSL `sample_texture(uv)` samples the first. The applying fill supplies each `src`. */
+    textures?: readonly { name: string; description?: string }[];
+}
+
+export interface BrushShader extends ShaderBase {
+    scope: "brush";
+    /** The images the program samples, by name; the applying brush supplies each `src`. */
     textures?: readonly { name: string; description?: string }[];
 }
 
@@ -141,11 +147,11 @@ export function normalizeShaderPack(input: unknown): Shader {
     const raw = input as Record<string, unknown>;
 
     const scope = raw.scope;
-    if (scope !== "fill" && scope !== "effect") {
+    if (scope !== "fill" && scope !== "effect" && scope !== "brush") {
         throw new Error(
-            `A shader pack needs scope "fill" or "effect", got ${JSON.stringify(scope)}. ` +
-            `The two are written against different contracts — a fill has no backdrop to ` +
-            `sample and an effect has no shape box to map coordinates onto.`,
+            `A shader pack needs scope "fill", "brush" or "effect", got ${JSON.stringify(scope)}. ` +
+            `They are written against different contracts — a fill has no backdrop to ` +
+            `sample, a brush is told where it is on a stroke, and an effect has no shape box to map coordinates onto.`,
         );
     }
 
@@ -176,14 +182,14 @@ export function normalizeShaderPack(input: unknown): Shader {
         properties: normalizeProperties(raw.properties, String(raw.name ?? "?")),
     };
 
-    if (scope === "fill") {
+    if (scope === "fill" || scope === "brush") {
         const textures = Array.isArray(raw.textures)
             ? (raw.textures as unknown[]).filter((t): t is { name: string; description?: string } =>
                 isRecord(t) && typeof t.name === "string").map((t) => ({ name: t.name, ...(typeof t.description === "string" ? { description: t.description } : {}) }))
             : [];
         return {
             ...base,
-            scope: "fill",
+            scope,
             ...(textures.length ? { textures } : {}),
         };
     }
