@@ -32,7 +32,7 @@ These are settings of the thing doing the rendering rather than objects in the s
 |---|---|---|---|
 | `maxPixelRatio` | `number` | `2` | Ceiling on the 3D buffer's device-pixel ratio |
 | `antialias` | `boolean` | `true` | Multisample the 3D pass |
-| `shadows` | `boolean \| { quality }` | `false` | Turn shadow casting on for the scene. `quality` is `'low'`, `'medium'` or `'high'` |
+| `shadows` | `boolean \| 'off' \| 'low' \| 'medium' \| 'high' \| { quality }` | `false` | Turn shadow casting on for the scene, at a quality. `true` is `'medium'` |
 | `tone` | `ToneMapping3D` | `'aces'` | How HDR colour is compressed to what the screen shows |
 | `exposure` | `number` | `1` | Exposure applied before tone mapping |
 | `post` | `PostEffect3D \| PostEffect3D[]` | none | Passes over the 3D frame: `Post.bloom`, `Post.ssao`, `Post.dof`, `Post.outline` and `Post.shader`. See [Post effects](./scene#post-effects) |
@@ -54,8 +54,8 @@ The camera, the lights, the air and the sky are props of the viewport, so a scen
 | `projection` / `frustumHeight` | `'perspective' \| 'orthographic'` / `number` | `'perspective'` / `10` | The projection, and an orthographic camera's visible height |
 | `target` | `Vector3Input` | origin | What the camera looks at and orbits |
 | `lights` | `StageLight3D[]` | the rig below | The lights, as a list of typed items |
-| `fog` / `fogNear` / `fogFar` | `Fill` / `number` / `number` | empty / `8` / `30` | The air's colour (its first solid layer; empty is clear air) and where it begins and is total |
-| `environment` | `Fill` | empty | The sky that lights the scene, an image fill's picture. **Not rendered yet** |
+| `fog` | `StageFog3D` | empty | The air: distance or thick fog, or a volume written in WGSL. Empty is clear air |
+| `environment` | `StageEnvironment3D` | empty | The surroundings that light the scene and may show behind it: the studio, a panorama or a sky written in WGSL |
 
 [Scene setup](./scene) covers each of them. Three things to know:
 
@@ -63,7 +63,7 @@ The camera, the lights, the air and the sky are props of the viewport, so a scen
 * **`zoom` is a distance, not a lens factor**: it moves the camera back. And `orbit` is measured from the **+X** axis, so `orbit: 90` is head-on from +Z. Both are kept this way so that stored scenes frame the way they always did.
 * **A node can take a part over.** A custom node whose `render` sets a camera, a light, fog or an environment replaces that part of the stage; one light replaces the whole list. See [Taking over from a node](./scene#taking-over-from-a-node).
 
-They exist for a viewport driven by a handful of numbers: a command can tween them and a drag gesture can write them. `orbitTo` swings the camera, `lookTo` moves its `target` and `lightTo` moves one light:
+They exist for a viewport driven by a handful of numbers: a command can tween them and a drag gesture can write them. `orbitTo` swings the camera, `lookTo` moves its `target`, `lightTo` moves one light, `fogTo` and `environmentTo` the air and the surroundings, `exposureTo` the exposure and `postTo` one post pass:
 
 ```tsx
 export default {

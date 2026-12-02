@@ -211,7 +211,7 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
     }
 
     private async decodeFloats(src: string, key: string): Promise<void> {
-        const blob = await this.loadBytes(this.url(src, (c) => c.getImageMeta(src)));
+        const blob = await this.loadBytes(this.fileUrl(src));
         const bytes = new Uint8Array(await blob.arrayBuffer());
         const kind = floatKind(bytes);
         if (kind === "hdr") this.floats.set(key, decodeHdr(bytes));
@@ -229,7 +229,7 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
 
     /** A model's images join the others, under keys of their own. */
     private async readModel(src: string, key: string): Promise<void> {
-        const bytes = async (s: string) => new Uint8Array(await (await this.loadBytes(this.url(s, (c) => c.getImageMeta(s)))).arrayBuffer());
+        const bytes = async (s: string) => new Uint8Array(await (await this.loadBytes(this.fileUrl(s))).arrayBuffer());
         const file = await readGltf(await bytes(src), {
             decoders: modelDecoders,
             file: (uri) => bytes(beside(src, uri)),
@@ -435,6 +435,10 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
     }
 
     /** The address a source's bytes live at: the manifest's, else the source itself. */
+    private fileUrl(src: string): string {
+        return this.url(src, (c) => c.getFileMeta?.(src) ?? c.getImageMeta(src));
+    }
+
     private url(src: string, meta: (catalog: AssetCatalog) => { src?: string }): string {
         try {
             return meta(this.catalog).src || src;

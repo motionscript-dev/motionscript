@@ -30,6 +30,12 @@ export interface FontMeta {
     sizeBytes: number;
 }
 
+/** Where a file is that nothing is known of until it is read: a 3D model, a panorama. */
+export interface FileMeta {
+    src: string;
+    sizeBytes?: number;
+}
+
 /** Discriminated union of all asset metadata shapes. */
 export type AssetMeta = ImageMeta | VideoMeta | AudioMeta | FontMeta;
 
@@ -39,4 +45,6 @@ export interface AssetManifest {
     video: Record<string, VideoMeta>;
     audio: Record<string, AudioMeta>;
     font: Record<string, FontMeta>;
+    /** 3D models and panoramas, which have no metadata to capture. */
+    file?: Record<string, FileMeta>;
 }

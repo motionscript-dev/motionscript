@@ -3,17 +3,17 @@
 // same compile path and draw as a session's, so what an author sees here is
 // what the canvas and an export show.
 
-import { resolveStroke } from "@motionscript/core";
+import { Env, Fog, Graphics3D, Mat, Post, resolveStroke, Scene3D } from "@motionscript/core";
 import { drawRibbon } from "../adapter/brush/ribbon";
 import { spines } from "../adapter/brush/spine";
 import { loadRendererWasm, WgpuBackend } from "../backend-wgpu";
-import { Doc, type Node, type Paint, PathBuilder } from "../doc";
+import { Doc, type ImageAsset, type Node, type Paint, PathBuilder } from "../doc";
 import { packFill, type ShaderDiagnostic, type ShaderReport, type ShaderScope, validateShader as validate } from "../user-shaders";
 
 export type { ShaderDiagnostic, ShaderField, ShaderReport, ShaderScope } from "../user-shaders";
 
 /**
- * Validates a WGSL fill, effect or brush with naga (loading the renderer's WASM on
+ * Validates a WGSL shader of any scope with naga (loading the renderer's WASM on
  * first use): diagnostics located in `source`, and the reflected `Params`.
  */
 export async function validateShader(scope: ShaderScope, source: string, wasmUrl?: string | URL, textures?: readonly { name: string }[]): Promise<ShaderReport> {
@@ -170,8 +170,11 @@ fn main(@builtin(global_invocation_id) id: vec3u)
 `,
 };
 
+/** The scopes a preview draws: 2D's, and 3D's over a small scene of its own. */
+export type ShaderPreviewScope = "fill" | "effect" | "brush" | "surface" | "sky" | "air" | "post";
+
 export interface ShaderPreviewInput {
-    scope: "fill" | "effect" | "brush";
+    scope: ShaderPreviewScope;
     source: string;
     /** `Params` values by member name. */
     uniforms: Record<string, number | readonly number[]>;
@@ -187,9 +190,9 @@ export interface ShaderPreviewInput {
     frame?: "full" | "inset";
     /** The content underneath, cover-fitted, in place of the test pattern (or of nothing, under a fill). */
     image?: ImageBitmap | null;
-    /** Before/after: left of `split × width` shows the content without the shader. */
+    /** Before/after: left of `split × width` shows the content without the shader (a fill, an effect, fog, a post pass). */
     split?: number | null;
-    /** A fill's or a brush's texture (`sample_texture`). */
+    /** A fill's, a brush's or a 3D shader's texture (`sample_texture`). */
     texture?: ImageBitmap | null;
     /** Brushes: the stroke's colour (default near black), and the brush's seed (default 1). */
     color?: readonly [number, number, number, number];
@@ -316,6 +319,12 @@ export class ShaderPreview {
             this.stroke(doc, root, input, w, h);
             return doc;
         }
+        if (input.scope !== "effect") {
+            const draws = input.scope === "air" || input.scope === "post" ? split : 0;
+            if (draws > 0) this.scene(doc, root, input, w, h, false);
+            this.scene(doc, draws > 0 ? doc.group(root, { clip: { x: draws, y: 0, w: w - draws, h, r: 0 } }) : root, input, w, h, true);
+            return doc;
+        }
         content(root);
         const short = Math.min(w, h);
         const inset = input.frame === "inset";
@@ -355,6 +364,47 @@ export class ShaderPreview {
             paint: { kind: "solid", color: [...(input.color ?? INK)] as [number, number, number, number] },
             seed: input.seed ?? 1, time: input.time, scale: 1, image: () => texture, missing: new Set(),
         });
+    }
+
+    /** A 3D shader's scene: a surface on a ball, a sky behind a mirror ball, fog and a post pass over a still life. */
+    private scene(doc: Doc, parent: Node, input: ShaderPreviewInput, w: number, h: number, applied: boolean): void {
+        const scene = new Scene3D();
+        scene.elapsed = input.time;
+        const g3 = new Graphics3D();
+        const texture = input.texture ? this.asset(doc, input.texture) : null;
+        const options = { uniforms: input.uniforms as Record<string, number | number[]>, ...(texture ? { textures: { texture: "texture" } } : {}) };
+        const source = applied && input.source.trim() ? input.source : null;
+        if (input.scope === "surface") {
+            scene.perspective({ orbit: 60, elevation: 12, distance: 3.3, fov: 40 });
+            scene.environment(Env.studio({ intensity: 0.6 }));
+            if (source !== null) g3.sphere({ radius: 1, segments: [96, 64], material: Mat.shader(source, options) });
+        } else if (input.scope === "sky") {
+            scene.perspective({ orbit: 80, elevation: -6, distance: 4, fov: 62 });
+            if (source !== null) scene.environment(Env.shader(source, { ...options, background: true }));
+            g3.sphere({ radius: 0.8, segments: [64, 48], fill: "#ffffff", roughness: 0.04, metalness: 1 });
+        } else {
+            scene.perspective({ orbit: 58, elevation: 20, distance: 7.2, fov: 42, target: [0, 0.5, 0] });
+            scene.shadows({ quality: "medium" });
+            scene.environment(Env.studio({ intensity: 0.35 }));
+            g3.plane({ width: 40, height: 40, fill: "#6d7077", roughness: 0.9, rotation: [-90, 0, 0] });
+            g3.box({ width: 1.3, height: 1.3, depth: 1.3, fill: "#d9694f", roughness: 0.5, position: [-1.5, 0.65, 0.4], rotation: [0, 25, 0] });
+            g3.sphere({ radius: 0.8, segments: [48, 32], fill: "#5b84d8", roughness: 0.25, position: [0.5, 0.8, -0.6] });
+            g3.cone({ radius: 0.6, height: 1.6, segments: [48, 1], fill: "#e3b04b", roughness: 0.6, position: [1.9, 0.8, 0.9] });
+            g3.sphere({ radius: 0.28, segments: [32, 24], fill: "#ffffff", emission: "#ffe9c4", emissionStrength: 3, position: [-0.2, 0.28, 1.5] });
+            if (source !== null) {
+                if (input.scope === "air") scene.fog(Fog.volume(source, { ...options, reach: 24 }));
+                else scene.post([Post.shader(source, options)]);
+            }
+        }
+        scene.draw(g3);
+        scene.light({ type: "ambient", color: "#ffffff", intensity: 0.3 });
+        scene.light({ type: "directional", color: "#fff6e6", intensity: 2.4, shadow: {} }, { position: [5, 7, 4] });
+        scene.light({ type: "directional", color: "#b9ccff", intensity: 0.6, shadow: false }, { position: [-5, 2, -4] });
+        const images: Record<string, ImageAsset> = texture ? { texture } : {};
+        const asset = doc.addScene3D(scene, w, h, { images, surfaces: new Map() });
+        asset.scale3d = 1;
+        asset.version = ++this.version;
+        doc.rect(parent, { w, h, fill: { kind: "image", image: asset, box: [0, 0, w, h], fit: "stretch" } });
     }
 
     private asset(doc: Doc, bitmap: ImageBitmap) {

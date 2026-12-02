@@ -1890,6 +1890,12 @@
     "description": "Ambient occlusion, depth of field and outlines over one scene"
   },
   {
+    "id": "view3d-stage-entries",
+    "name": "View3dStageEntries",
+    "section": "3D",
+    "description": "A stage written as data: thick fog that clears, a WGSL sky behind, bloom, and glass, lacquer, toon and WGSL surfaces"
+  },
+  {
     "id": "texture3d-zoom",
     "name": "Texture3dZoom",
     "section": "3D",

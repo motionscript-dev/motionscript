@@ -7,7 +7,7 @@ import { gridGeometry3D, type Grid3DOptions } from "@/components/builtins/three/
 import type { BufferGeometry3D } from "@/render3d/geometry";
 import { Graphics3D } from "@/render3d/graphics3d";
 import { warmCanvas3D } from "@/render3d/resources";
-import { resolveShadows3D, type PostEffect3D, type Shadows3D, type ToneMapping3D } from "@/render3d/scene-settings";
+import { resolveShadows3D, type Shadows3D, type ToneMapping3D } from "@/render3d/scene-settings";
 import { Scene3D } from "@/render3d/scene3d";
 import type { Canvas3DFillResolved } from "@/attributes/shape/fill/implementations/canvas3d";
 import { isSurfaceTexture3D, resolveSurfaceSource } from "@/render3d/texture";
@@ -18,10 +18,16 @@ import { Types } from "@/components/factory/types";
 import { internalsOf } from "@/components/factory/views";
 import * as Corners from "@/components/modules/corners";
 import * as Paint from "@/components/modules/paint";
+import { environmentData, environmentEntry, environmentTo, environmentToFrame } from "@/components/modules/environment3d";
+import { fogData, fogEntry, fogTo, fogToFrame } from "@/components/modules/fog3d";
 import { lightsEntry, lightStage, lightTo, lightToFrame } from "@/components/modules/lights3d";
+import { postData, postEntry, postTo, postToFrame } from "@/components/modules/post3d";
 
+export { STAGE_ENVIRONMENT_DEFAULTS, STAGE_ENVIRONMENT_TYPES } from "@/components/modules/environment3d";
+export { STAGE_FOG_DEFAULTS, STAGE_FOG_TYPES } from "@/components/modules/fog3d";
 export { STAGE_LIGHT_DEFAULTS, STAGE_LIGHT_TYPES, stageRig } from "@/components/modules/lights3d";
-import { optional, optionalVector3 } from "@/components/modules/three-entries";
+export { STAGE_POST_DEFAULTS, STAGE_POST_TYPES } from "@/components/modules/post3d";
+import { choice, optionalNumber, optionalVector3 } from "@/components/modules/three-entries";
 
 /**
  * A viewport onto its 3D children, and everything scene-wide about them: the
@@ -45,12 +51,12 @@ export const state = {
     /** The point the camera looks at and orbits; the origin while unset. */
     target: optionalVector3("origin"),
     lights: lightsEntry(),
-    /** The air: its first solid colour, thickening from `fogNear` to `fogFar` away from the camera. Empty is clear air. */
-    fog: Types.fill,
+    /** The air. A fill list is its first solid colour, thickening from `fogNear` to `fogFar` away from the camera; empty is clear air. */
+    fog: fogEntry(),
     fogNear: Types.number(8, { min: 0, step: 0.5 }),
     fogFar: Types.number(30, { min: 0, step: 0.5 }),
-    /** The sky that lights the scene: an image fill's picture (a 360° panorama). Empty is none. */
-    environment: Types.fill,
+    /** The surroundings that light the scene and may show behind it. A fill list is an image fill's picture (a 360° panorama); empty is none. */
+    environment: environmentEntry(),
     showGrid: Types.custom(false),
     gridSize: Types.custom(40),
     gridDivisions: Types.custom(40),
@@ -64,10 +70,10 @@ export const state = {
     gridFadeColor: color3D("#0b0d12"),
     maxPixelRatio: Types.custom(2),
     antialias: Types.custom(true),
-    shadows: Types.custom<Shadows3D>(false),
-    tone: optional<ToneMapping3D>(),
-    exposure: optional<number>(),
-    post: optional<PostEffect3D | readonly PostEffect3D[]>(),
+    shadows: choice<Shadows3D>(false, ["off", "low", "medium", "high"]),
+    tone: choice<ToneMapping3D | undefined>(undefined, ["aces", "agx", "neutral", "reinhard", "cineon", "linear", "none"]),
+    exposure: optionalNumber({ min: 0, step: 0.05 }),
+    post: postEntry(),
 };
 
 export const commands = commandsFor(state, {
@@ -83,6 +89,34 @@ export const commands = commandsFor(state, {
             return timeline.animate((t) => ({ lights: lightToFrame(from, light, fields, t) }));
         },
     },
+    /** Move the fog's own fields: only those given, each from where it stands. */
+    fogTo: {
+        args: fogTo.args,
+        run: (timeline, s) => {
+            const from = s.fog;
+            const fields = { ...timeline.args };
+            return timeline.animate((t) => ({ fog: fogToFrame(from, fields, t) }));
+        },
+    },
+    /** Move the environment's light, turn and blur: only those given. */
+    environmentTo: {
+        args: environmentTo.args,
+        run: (timeline, s) => {
+            const from = s.environment;
+            const fields = { ...timeline.args };
+            return timeline.animate((t) => ({ environment: environmentToFrame(from, fields, t) }));
+        },
+    },
+    /** Move one of the post passes, by its place in the list: only the fields given. */
+    postTo: {
+        args: postTo.args,
+        run: (timeline, s) => {
+            const from = s.post;
+            const { pass, ...fields } = timeline.args;
+            return timeline.animate((t) => ({ post: postToFrame(from, pass, fields, t) }));
+        },
+    },
+    exposureTo: { args: ["exposure"] },
 });
 
 type ViewState = Values<typeof state> & { readonly fill: FillResolved[] };
@@ -93,26 +127,23 @@ const loadThreeRuntime: LoaderFn = async () => {
 
 /**
  * The 3D runtime, warmed before the first frame, what `extend` draws and what
- * the state's `post` passes and `environment` read: pass the `extend` your render hands
+ * the state's `post` passes, `environment` and `fog` read: pass the `extend` your render hands
  * {@link draw}, so its textures, models and surfaces load before a frame needs
  * them, as a 3D child's own drawing does.
  */
-export function load(loader: Loader, extend?: (scene: Scene3D) => void, s?: Pick<ViewState, "post"> & Partial<Pick<ViewState, "environment">>): void {
+export function load(loader: Loader, extend?: (scene: Scene3D) => void, s?: Pick<ViewState, "post"> & Partial<Pick<ViewState, "environment" | "fog">>): void {
     loader.task("three:runtime", loadThreeRuntime);
-    const post = s?.post;
-    const sky = skyPicture(s?.environment);
-    if (!extend && post === undefined && !sky) return;
+    const post = postData(s?.post);
+    const sky = environmentData(s?.environment);
+    const air = s?.fog && !Array.isArray(s.fog) ? fogData(s.fog, 0, 0) : undefined;
+    if (!extend && post.length === 0 && !sky && !air?.shader) return;
     const scene = new Scene3D();
-    if (post !== undefined) scene.post(post);
+    if (post.length > 0) scene.post(post);
     extend?.(scene);
-    if (sky && scene.environmentDescriptor() === null) scene.environment({ src: sky });
+    if (sky && scene.environmentDescriptor() === null) scene.environment(sky);
+    if (air?.shader && scene.fogDescriptor() === null) scene.fog(air);
     const fill: Canvas3DFillResolved = { type: "canvas3D", scene };
     loader.fill(fill);
-}
-
-/** The picture an `environment` fill names. */
-function skyPicture(fill: ViewState["environment"] | undefined): string | undefined {
-    return (fill?.find((layer) => (layer as { type?: string } | null)?.type === "image") as { src?: string } | undefined)?.src;
 }
 
 const grids = new WeakMap<object, { readonly key: string; readonly geometry: BufferGeometry3D }>();
@@ -128,11 +159,12 @@ export function scene(ctx: RenderContext2D, s: ViewState, extend?: (scene: Scene
     const shadows = resolveShadows3D(s.shadows);
     if (shadows) scene.shadows(shadows);
     if (s.tone !== undefined || s.exposure !== undefined) scene.tone({ mapping: s.tone, exposure: s.exposure });
-    if (s.post !== undefined) scene.post(s.post);
-    const air = firstSolid(s.fog);
-    if (air !== undefined && scene.fogDescriptor() === null) scene.fog({ color: air, near: s.fogNear, far: s.fogFar });
-    const sky = skyPicture(s.environment);
-    if (sky && scene.environmentDescriptor() === null) scene.environment({ src: sky });
+    const post = postData(s.post);
+    if (post.length > 0) scene.post(post);
+    const air = fogData(s.fog, s.fogNear, s.fogFar);
+    if (air && scene.fogDescriptor() === null) scene.fog(air);
+    const sky = environmentData(s.environment);
+    if (sky && scene.environmentDescriptor() === null) scene.environment(sky);
     const fog = scene.fogDescriptor();
     if (fog && fog.color === undefined && fog.shader === undefined) {
         const base = firstSolid(s.fill);
@@ -145,7 +177,8 @@ export function scene(ctx: RenderContext2D, s: ViewState, extend?: (scene: Scene
             material: { type: "lineBasic", vertexColors: true, toneMapped: false },
         }));
     }
-    if (!extend && scene.isEmpty() && !hasChildren) return null;
+    // A sky shown behind the scene is something to see with nothing in it.
+    if (!extend && scene.isEmpty() && !hasChildren && !scene.environmentDescriptor()?.background) return null;
     if (scene.cameraDescriptor() === null) {
         const place = { orbit: cameraOrbit(s.orbit), elevation: s.elevation, distance: s.zoom, ...(s.target ? { target: s.target } : {}) };
         if (s.projection === "orthographic") scene.orthographic({ ...place, frustumHeight: s.frustumHeight });

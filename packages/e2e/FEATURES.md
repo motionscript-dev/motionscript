@@ -440,6 +440,7 @@ Coordinate systems, plots and marks from `@motionscript/math`; the gallery scene
 - [ ] `view3d-environment`: An HDR panorama reflected at every roughness, lighting what is matt, blurred behind and turned (wgpu lane)
 - [ ] `view3d-model`: A glTF model: materials and textures, skinning and morphs posed at a time, copies, replaced materials, its geometry reused (wgpu lane)
 - [ ] `view3d-post`: Ambient occlusion, depth of field and outlines over one scene (wgpu lane)
+- [ ] `view3d-stage-entries`: A stage written as data: thick fog that clears, a WGSL sky behind, bloom, and glass, lacquer, toon and WGSL surfaces (wgpu lane)
 - [ ] `math-plane-transform`: A number plane with basis arrows and a circle, sheared by a matrix over its ghost and then bent by a function (Manim's linear transformations and OpeningManim)
 - [ ] `math-vector-field`: Arrows of a vector field coloured by strength, morphing, over flowing stream lines (Manim's ArrowVectorField and StreamLines)
 - [ ] `math-polar-plane`: A rose on a polar plane and the trail a point leaves along a spiral (Manim's PolarPlane and TracedPath)

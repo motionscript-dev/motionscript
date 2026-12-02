@@ -8,6 +8,8 @@ import type { PostEffect3D, Shadows3D, ToneMapping3D } from "@/render3d/scene-se
 import type { RectProps } from "@/components/builtins/geometry/geometry";
 import type { Color } from "@/attributes/shape/fill/color/parser";
 import type { Fill } from "@/attributes/shape/fill/chain";
+import type { StageEnvironment3D } from "@/components/modules/environment3d";
+import type { StageFog3D } from "@/components/modules/fog3d";
 import type { StageLight3D } from "@/components/modules/lights3d";
 import type { Vector3Input } from "@/render3d/vector3";
 
@@ -62,12 +64,12 @@ export interface Canvas3DProps extends RectProps {
   target: Vector3Input;
   /** The lights, as a list of differently shaped items (ambient, sun, sky, lamp, spot, soft box). Default an ambient fill, a key and a rim. A child that adds a light (`ctx.light`) replaces them all. */
   lights: StageLight3D[];
-  /** The air: its first solid colour, thickening from {@link fogNear} to {@link fogFar}. Empty is clear air. */
-  fog: Fill;
+  /** The air: distance or thick fog, or a volume written in WGSL. A fill list is its first solid colour, thickening from {@link fogNear} to {@link fogFar}; empty is clear air. */
+  fog: Fill | StageFog3D;
   fogNear: number;
   fogFar: number;
-  /** The sky that lights the scene: an image fill's picture, read as a 360° panorama. Empty is none. */
-  environment: Fill;
+  /** The surroundings that light the scene and may show behind it: the studio, a panorama, or a sky written in WGSL. A fill list is an image fill's picture; empty is none. */
+  environment: Fill | StageEnvironment3D;
 
   /** Whether the ground plane is drawn. **Off by default**: it is an authoring reference, not part of the picture. */
   showGrid: boolean;

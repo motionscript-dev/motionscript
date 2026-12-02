@@ -7,6 +7,7 @@ import type {
 } from "./geometry";
 import type { GpuBufferRef3D } from "./gpu";
 import type { Material3D, Shading3D, VolumeMaterial3D } from "./material";
+import { shaderSource3D, type ShaderOptions3D } from "./shader";
 import type { Texture3D } from "./texture";
 import { resolveFill3D, type Fill3D } from "./fill3d";
 import { inspectDrawable3D } from "./inert";
@@ -119,6 +120,27 @@ export interface MaterialShorthand3D {
     blend?: Blend3D;
     /** Shade with an unlit `basic` material instead of `standard`. */
     unlit?: boolean;
+    /** Banded cel shading instead of `standard`. */
+    toon?: boolean;
+    /** Light through the surface (0 to 1), as glass: {@link transmissionDepth} deep, bent by {@link ior}, coloured by {@link tint}. Any of these makes a `physical` material. */
+    transmission?: number;
+    /** A `physical` material's `thickness`, which on a torus is the shape's own. */
+    transmissionDepth?: number;
+    /** Index of refraction: 1.33 water, 1.5 glass, 2.42 diamond. */
+    ior?: number;
+    /** What light through one `transmissionDepth` of the surface is coloured. */
+    tint?: Color;
+    /** A second, glossy layer over the surface, as lacquer. Makes a `physical` material. */
+    clearcoat?: number;
+    clearcoatRoughness?: number;
+    /** A surface written in WGSL. Wins over every other entry but {@link material}. */
+    surface?: MaterialSurface3D;
+}
+
+/** A WGSL surface as a shorthand holds it: the program and what it reads. */
+export interface MaterialSurface3D extends Omit<ShaderOptions3D, "textures"> {
+    source: string;
+    textures?: ShaderOptions3D["textures"] | readonly { readonly name: string; readonly src: string }[];
 }
 
 /** Transform + material shorthand, accepted by every geometry sugar method. */
@@ -138,7 +160,16 @@ const MATERIAL_SHORTHAND_KEYS = [
 ] as const;
 
 /** Every key the shorthand owns, for stripping a geometry bag. */
-const SHORTHAND_KEYS: readonly string[] = [...MATERIAL_SHORTHAND_KEYS, "fill", "material", "unlit"];
+const SHORTHAND_KEYS: readonly string[] = [
+    ...MATERIAL_SHORTHAND_KEYS, "fill", "material", "unlit", "toon", "surface",
+    "transmission", "transmissionDepth", "ior", "tint", "clearcoat", "clearcoatRoughness",
+];
+
+/** What only a `physical` material has. */
+const PHYSICAL_KEYS = ["transmission", "ior", "clearcoat", "clearcoatRoughness"] as const;
+
+/** What a WGSL surface keeps of the shorthand: everything else is the program's. */
+const SURFACE_KEYS = ["opacity", "wireframe", "faces", "blend", "vertexColors"] as const;
 
 /** Pulls the {@link Transform3D} fields out of a shorthand bag; `undefined` rather than `{}` when none, so the renderer can skip the matrix write. */
 function pickTransform(source: object): Transform3D | undefined {
@@ -160,7 +191,26 @@ function pickTransform(source: object): Transform3D | undefined {
 export function resolveMaterialShorthand3D(source: MaterialShorthand3D): Material3D | readonly Material3D[] {
     if (source.material !== undefined) return source.material;
 
-    const material: Record<string, unknown> = { type: source.unlit ? "basic" : "standard" };
+    const surface = source.surface;
+    if (surface !== undefined && surface !== null && surface.source?.trim()) {
+        const own: Record<string, unknown> = {};
+        for (const key of SURFACE_KEYS) if (source[key] !== undefined) own[key] = source[key];
+        const textures = Array.isArray(surface.textures)
+            ? Object.fromEntries(surface.textures.filter((t) => t.name && t.src).map((t) => [t.name, t.src]))
+            : (surface.textures as ShaderOptions3D["textures"]);
+        return { type: "surface", ...own, ...shaderSource3D("surface", surface.source, { uniforms: surface.uniforms, textures, buffers: surface.buffers }) } as Material3D;
+    }
+
+    const physical = PHYSICAL_KEYS.some((key) => source[key] !== undefined) || source.transmissionDepth !== undefined || source.tint !== undefined;
+    const material: Record<string, unknown> = { type: source.unlit ? "basic" : source.toon ? "toon" : physical ? "physical" : "standard" };
+    if (material.type === "physical") {
+        for (const key of PHYSICAL_KEYS) if (source[key] !== undefined) material[key] = source[key];
+        if (source.transmissionDepth !== undefined) material.thickness = source.transmissionDepth;
+        if (source.tint !== undefined) {
+            material.attenuationColor = source.tint;
+            material.attenuationDistance = source.transmissionDepth || 1;
+        }
+    }
 
     const fill = resolveFill3D(source.fill);
     if (fill.color !== undefined) material.color = fill.color;

@@ -11,6 +11,7 @@ import type { NodeOf, Type } from "@/components/factory/api";
 import { component3d } from "@/components/factory/component3d";
 import { Types } from "@/components/factory/types";
 import * as Material from "@/components/modules/material";
+import type { StageShader3D } from "@/components/modules/shader3d";
 import * as Paint3D from "@/components/modules/paint3d";
 import { optional, optionalBoolean, optionalNumber, optionalNumeric, optionalPath, optionalPoints, stated } from "@/components/modules/three-entries";
 import type { Vector2 } from "@/attributes/layout/vector2";
@@ -28,6 +29,7 @@ const mesh = { geometry: optional<Geometry3D>(), ...Material.state };
 export const Mesh3D = component3d({
     key: "mesh3d",
     state: mesh,
+    commands: Material.commands,
     render: (ctx, s) => ctx.draw(Material.mesh(s, s.geometry)),
 });
 export type Mesh3D = NodeOf<typeof Mesh3D>;
@@ -45,6 +47,7 @@ function shape3d<const K extends string, const S extends Record<string, Type<unk
     return component3d({
         key,
         state: { ...mesh, ...own },
+        commands: Material.commands,
         render: (ctx, s) => ctx.draw(Material.mesh(s as never, stated<Geometry3D>(type, s, keys))),
     });
 }
@@ -106,6 +109,7 @@ export type Capsule3D = NodeOf<typeof Capsule3D>;
 export const Polyhedron3D = component3d({
     key: "polyhedron3d",
     state: { ...mesh, shape: Types.oneOf(["tetrahedron", "octahedron", "icosahedron", "dodecahedron"] as const, { default: "icosahedron" }), radius: size(), segments: optionalNumeric<Segments3D>({ min: 0, step: 1 }) },
+    commands: Material.commands,
     render: (ctx, s) => ctx.draw(Material.mesh(s, stated<Geometry3D>("polyhedron", s, ["shape", "radius", "segments"]))),
 });
 export type Polyhedron3D = NodeOf<typeof Polyhedron3D>;
@@ -117,6 +121,7 @@ export const Extrude3D = component3d({
         ...mesh, path: optionalPath(), depth: optionalNumber({ min: 0, step: 0.05 }), segments: segments(),
         bevel: optionalNumeric<number | Bevel3D>({ min: 0, step: 0.01 }),
     },
+    commands: Material.commands,
     render: (ctx, s) => {
         if (typeof s.path === "string" ? s.path.trim() === "" : !s.path) return;
         ctx.draw(Material.mesh(s, stated<Geometry3D>("extrude", s, ["path", "depth", "segments", "bevel"])));
@@ -128,6 +133,7 @@ export type Extrude3D = NodeOf<typeof Extrude3D>;
 export const Lathe3D = component3d({
     key: "lathe3d",
     state: { ...mesh, points: optionalPoints<Vector2 | Vector3Input>("vector2"), segments: segments(), ...sweep },
+    commands: Material.commands,
     render: (ctx, s) => {
         if ((s.points?.length ?? 0) < 2) return;
         const points = s.points!.map((p): Vector3Input => {
@@ -143,6 +149,7 @@ export type Lathe3D = NodeOf<typeof Lathe3D>;
 export const Tube3D = component3d({
     key: "tube3d",
     state: { ...mesh, points: optionalPoints<Vector3Input>("vector3"), radius: size(), segments: segments(), closed: optionalBoolean() },
+    commands: Material.commands,
     render: (ctx, s) => {
         if ((s.points?.length ?? 0) < 2) return;
         ctx.draw(Material.mesh(s, stated<Geometry3D>("tube", s, ["points", "radius", "segments", "closed"])));
@@ -153,6 +160,7 @@ export type Tube3D = NodeOf<typeof Tube3D>;
 export const Instances3D = component3d({
     key: "instances3d",
     state: { ...mesh, instances: optional<readonly Transform3D[]>(), colors: optional<readonly Color[]>() },
+    commands: Material.commands,
     render: (ctx, s) => {
         if (!s.geometry || !s.instances?.length) return;
         ctx.draw(new Graphics3D().instances(s.geometry, Material.single(s), s.instances, { colors: s.colors }));
@@ -239,9 +247,16 @@ export const Model3D = component3d({
         src: optional<string>(),
         animation: optional<readonly ModelAnimation3D[] | ModelAnimation3D>(),
         override: optional<Readonly<Record<string, Material3D>>>(),
+        /** One clip as two flat entries, read where `animation` says nothing: its name, or its index as a string (the first while a time is given), and the moment in it, in seconds. */
+        clip: "",
+        clipTime: Types.number(0, { step: 0.1, unit: "s" }),
     },
+    commands: { playTo: { args: ["clipTime"] } },
     render: (ctx, s) => {
-        if (s.src) ctx.draw(new Graphics3D().model({ src: s.src, animation: s.animation, override: s.override }));
+        if (!s.src) return;
+        const posed = s.clip.trim() !== "" || s.clipTime !== 0;
+        const animation = s.animation ?? (posed ? { clip: modelClip(s.clip), time: s.clipTime } : undefined);
+        ctx.draw(new Graphics3D().model({ src: s.src, animation, override: s.override }));
     },
 });
 export type Model3D = NodeOf<typeof Model3D>;
@@ -315,6 +330,18 @@ export interface Material3DProps {
     blend: Blend3D;
     /** Shade with an unlit `basic` material instead of `standard`. */
     unlit: boolean;
+    /** Banded cel shading instead of `standard`. */
+    toon: boolean;
+    /** Light through the surface, as glass: `transmissionDepth` deep, bent by `ior`, coloured by `tint`. */
+    transmission: number;
+    transmissionDepth: number;
+    ior: number;
+    tint: Color | undefined;
+    /** A second, glossy layer over the surface. */
+    clearcoat: number;
+    clearcoatRoughness: number;
+    /** A surface written in WGSL; wins over every entry but `material`. */
+    surface: StageShader3D | undefined;
 }
 
 export interface Mesh3DProps extends Node3DProps, Partial<Material3DProps> {
@@ -389,4 +416,8 @@ export interface Model3DProps extends Node3DProps {
     animation: readonly ModelAnimation3D[] | ModelAnimation3D | undefined;
     /** Replace materials on the loaded graph, keyed by mesh or material name. */
     override: Readonly<Record<string, Material3D>> | undefined;
+    /** One clip by name, or by its index as a string. Read where `animation` says nothing. */
+    clip: string;
+    /** The moment in {@link clip}, in seconds. */
+    clipTime: number;
 }

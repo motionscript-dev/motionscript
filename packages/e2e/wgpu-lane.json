@@ -54,6 +54,7 @@
     "view3d-simulation": {},
     "view3d-environment": {},
     "view3d-model": {},
-    "view3d-post": {}
+    "view3d-post": {},
+    "view3d-stage-entries": {}
   }
 }

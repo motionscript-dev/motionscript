@@ -6,7 +6,7 @@ sidebar_position: 3
 
 Camera, lights and the scene-wide settings. These decide how a scene reads before you add a single object.
 
-None of them is a node. They are props of the [`Canvas3D`](./canvas3d) itself, the stage the objects stand on: its camera (`orbit`, `elevation`, `zoom`, `fov`, `projection`, `frustumHeight`, `target`), its `lights`, its air (`fog`, `fogNear`, `fogFar`) and its sky (`environment`). Commands move them by the viewport's id: `orbitTo`, `lookTo` and `lightTo`. (Before 0.5.0 these were the `Camera3D`, light, `Fog3D` and `Environment3D` nodes.)
+None of them is a node. They are props of the [`Canvas3D`](./canvas3d) itself, the stage the objects stand on: its camera (`orbit`, `elevation`, `zoom`, `fov`, `projection`, `frustumHeight`, `target`), its `lights`, its air (`fog`) and its surroundings (`environment`). Commands move them by the viewport's id: `orbitTo`, `lookTo`, `lightTo`, `fogTo`, `environmentTo`, `exposureTo` and `postTo`. (Before 0.5.0 these were the `Camera3D`, light, `Fog3D` and `Environment3D` nodes.)
 
 Everything else a scene needs is a prop on the viewport too: the background (its own `fill`), shadows, tone mapping, exposure and post-processing. There are no `Background3D`, `Shadows3D`, `ToneMapping3D` or `PostEffects3D` nodes.
 
@@ -99,13 +99,23 @@ A reliable starting point is one ambient item at low intensity plus one sun for 
 
 Image-based lighting: light the scene with an environment rather than with discrete lights. This is what makes metals read as metal. Without something to reflect, a surface with high `metalness` renders black.
 
-The stage's `environment` is a fill whose image layer names the picture, a 360 degree panorama:
+The stage's `environment` is one of three kinds:
 
 ```ts
-Canvas3D({ environment: { type: 'image', src: '/sky.hdr' } })
+Canvas3D({ environment: { type: 'studio', intensity: 0.8 } })
+Canvas3D({ environment: { type: 'image', src: '/sky.hdr', rotation: 40, background: true } })
+Canvas3D({ environment: { type: 'shader', source: SKY, uniforms: { haze: [0.8, 0.8, 0.78] }, background: true } })
 ```
 
-An `.hdr` or `.exr` file holds real light, so a window in it can be a hundred times brighter than its walls; an ordinary image works too, and lights more flatly. Empty, the default, is no environment.
+| `type` | What it is |
+|---|---|
+| `'studio'` | A generated grey interior: enough to give metal something to reflect, with no tint and no asset |
+| `'image'` | `src`, a 360 degree panorama. An `.hdr` or `.exr` file holds real light, so a window in it can be a hundred times brighter than its walls; an ordinary image works too, and lights more flatly |
+| `'shader'` | A sky written in WGSL: `source`, and its `uniforms` and `textures`. See [Shaders](./shaders#skies) |
+
+Each takes `intensity` (`1`), `rotation` about the vertical axis in degrees (`0`), `background` (`false`) and `blur` (`0`), as the table below says. Empty, the default, is no environment. A fill list is the older form, read as its image layer's picture.
+
+`environmentTo` moves `intensity`, `rotation` and `blur`, only those it is given.
 
 A node of your own sets one from its `render`, with more to say about it (see [Taking over from a node](#taking-over-from-a-node)). `Env` builds each kind:
 
@@ -136,21 +146,25 @@ The environment is also the one thing that does not belong in a 2D `fill`. The v
 
 ## Fog
 
-Fades distant geometry toward a colour. The stage's `fog` is a fill, and its first solid colour is the colour of the air; the fog is linear, thickening from `fogNear` to `fogFar` away from the camera:
+Fades distant geometry toward a colour. The stage's `fog` is one of three kinds:
 
 ```ts
-Canvas3D({ fill: '#0b0d12', fog: '#0b0d12', fogNear: 15, fogFar: 36 })
+Canvas3D({ fill: '#0b0d12', fog: { type: 'distance', near: 15, far: 36 } })
+Canvas3D({ fill: '#0b0d12', fog: { type: 'thick', density: 0.04 } })
+Canvas3D({ fog: { type: 'volume', source: MIST, uniforms: { density: 0.3 } } })
 ```
 
-| Prop | Type | Default | Description |
-|---|---|---|---|
-| `fog` | `Fill` | empty | The air's colour, its first solid layer. Empty is clear air |
-| `fogNear` | `number` | `8` | Distance at which the fog begins |
-| `fogFar` | `number` | `30` | Distance at which the fog is total |
+| `type` | Fields (defaults) | What it is |
+|---|---|---|
+| `'distance'` | `color`, `near` (`8`), `far` (`30`) | Begins at `near` and is total at `far`, away from the camera |
+| `'thick'` | `color`, `density` (`0.05`) | Thickens with the square of the distance |
+| `'volume'` | `source`, `uniforms`, `textures`, `steps` (`48`), `reach` (`200`) | Air written in WGSL, lit and shadowed. See [Shaders](./shaders#volumes-and-air) |
 
-Give the fog the backdrop's colour. Fog that does not match what is behind it reads as a grey wall rather than as distance.
+With no `color` the fog takes the viewport's first opaque solid fill. Fog that does not match what is behind it reads as a grey wall rather than as distance.
 
-Leave `fog` empty for no fog. Exponential fog (a `density` instead of `near` and `far`) is the fog a node's `render` sets with `ctx.fog({ density })`; a `ctx.fog` with no colour takes the viewport's first opaque solid fill. `Fog.linear` and `Fog.exp` build the two, and `Fog.volume` is air written in WGSL, lit and shadowed: see [Shaders](./shaders#volumes-and-air).
+`fogTo` moves `color`, `near`, `far` and `density`, only those it is given and its kind has. Empty, the default, is clear air. A fill list is the older form: its first solid colour, from the stage's `fogNear` (`8`) to its `fogFar` (`30`).
+
+A node's `render` sets fog with `ctx.fog`; `Fog.linear`, `Fog.exp` and `Fog.volume` build the three.
 
 ## Taking over from a node
 
@@ -175,7 +189,7 @@ Shadows are off by default, because enabling them recompiles every material that
 
 ```ts
 Canvas3D({ shadows: true })                   // medium quality
-Canvas3D({ shadows: { quality: 'high' } })
+Canvas3D({ shadows: 'high' })                 // or { quality: 'high' }; 'off' is false
 ```
 
 | `quality` | Shadow map | Filtering |

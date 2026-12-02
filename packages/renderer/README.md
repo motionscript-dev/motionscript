@@ -144,7 +144,9 @@ editor the package also exports:
 - `validateShader(scope, source)`: naga's diagnostics (line and column in the
   author's code) and the reflected `struct Params` members.
 - `ShaderPreview`: a fill or an effect drawn on its own canvas over a test
-  pattern or an image (`frame`, `split`, `backdrop`), with the browser's
+  pattern or an image (`frame`, `split`, `backdrop`), a brush's stroke, or a 3D
+  shader over a small scene (a surface on a ball, a sky behind a mirror ball,
+  fog and a post pass over a still life), with the browser's
   `getCompilationInfo()` messages in its status and `snapshot()` for
   thumbnails. It redraws by itself when a program finishes compiling.
 - `WGSL_PRELUDE`: what the renderer puts in front of the author's code, to show
