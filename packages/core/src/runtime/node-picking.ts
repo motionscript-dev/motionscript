@@ -125,6 +125,24 @@ export function childPlanePointAt(root: Node2D, path: string, point: Vector2): V
 }
 
 /**
+ * Where `point` lands in the frame the node at `path` positions its children in: the `x`/`y` that centres a child
+ * there where the parent centres its children, through any camera the parent opens and every turn, scale and camera
+ * above it. In a parent's own units where it has them ({@link Node2D._planeOf}). `null` when the path names no 2D
+ * node, or the plane cannot be reached (edge-on, or the point is behind the camera).
+ */
+export function childFramePointAt(root: Node2D, path: string, point: Vector2): Vector2 | null {
+    const parent = nodeAt(root, path);
+    if (!(parent instanceof Node2D)) return null;
+    const m = childrenMatrix(parent);
+    const inv = invert(m);
+    if (!inv) return null;
+    const p = applyToPoint(inv, { x: point.x, y: -point.y });
+    if (behindCamera(m, p)) return null;
+    const plane = parent._planeOf(null);
+    return plane ? plane.toCoords(p.x, -p.y) : { x: p.x, y: -p.y };
+}
+
+/**
  * What keeps the node at `path` looking the same once it moves under `parentPath`, as a design tool does: each
  * of `offsets` carried to the one that puts its centre at the same place, plus the `turn` to add to its
  * rotation and the `scale` to multiply by so the parents' own turn and scale, cameras included, are undone.

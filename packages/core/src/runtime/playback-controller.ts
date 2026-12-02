@@ -24,7 +24,7 @@ import type { NodeEditorStates } from "@/components/trees/node/node-editor-state
 import type { ProjectDocument } from "@/document/project";
 import type { Registry } from "@/document/registry";
 import { Vector2 } from "@/attributes/layout/vector2";
-import { NodeBox, childPlanePointAt, collectBoxes, handleValueAt, nodeAt, nodeBoxAt, nodeHandlesAt, parentPlanePointAt, pickNode, projectNode3DAt, reparentPlacementAt, type ReparentPlacement } from "./node-picking";
+import { NodeBox, childFramePointAt, childPlanePointAt, collectBoxes, handleValueAt, nodeAt, nodeBoxAt, nodeHandlesAt, parentPlanePointAt, pickNode, projectNode3DAt, reparentPlacementAt, type ReparentPlacement } from "./node-picking";
 import type { Node3DFrame } from "./node-picking3d";
 import type { Vector3 } from "@/render3d/vector3";
 import { NodeTextLayout, nodeTextLayout } from "./text-geometry";
@@ -712,6 +712,12 @@ export class PlaybackController {
         const canvas = this.stateEvaluator.currentCanvas;
         if (!canvas) return null;
         return childPlanePointAt(canvas, path, point);
+    }
+
+    childFramePoint(path: string, point: Vector2): Vector2 | null {
+        const canvas = this.stateEvaluator.currentCanvas;
+        if (!canvas) return null;
+        return childFramePointAt(canvas, path, point);
     }
 
     reparentPlacement(path: string, parentPath: string, offsets: readonly Vector2[]): ReparentPlacement | null {

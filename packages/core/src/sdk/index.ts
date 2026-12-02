@@ -814,6 +814,7 @@ export {
     pickNode,
     collectBoxes,
     parentPlanePointAt,
+    childFramePointAt,
     childPlanePointAt,
     reparentPlacementAt,
     nodeHandlesAt,
