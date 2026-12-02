@@ -17,21 +17,12 @@ import { shaderParamIssues } from "./shader-params";
 import { isClosed, reversePath, signedArea } from "./path-measure";
 import { type NativeShape, shapeOf, type ShapeOut, textOf, type TextOut } from "./shapes";
 import { resolveMotionBlur, SAMPLE_THRESHOLD } from "./geometry/motion-blur";
+import { canonical } from "./brush/cache";
+import { brushReach, drawBrush } from "./brush/draw";
+import { merge } from "./brush/merge";
 import { endBox, endDisc, markerInset, markerPath, type PathEnd, strokePlan, type StrokePlan } from "./stroke-ends";
 
 type Measure = (text: string, size: number, family: string, weight: number, letterSpacing: number, style: FontStyle | undefined) => Size2D;
-
-function merge(paths: PathData[]): PathData {
-    if (paths.length === 1) return paths[0];
-    const verbs = new Uint8Array(paths.reduce((n, p) => n + p.verbs.length, 0));
-    const points = new Float32Array(paths.reduce((n, p) => n + p.points.length, 0));
-    let v = 0, q = 0;
-    for (const p of paths) {
-        verbs.set(p.verbs, v); v += p.verbs.length;
-        points.set(p.points, q); q += p.points.length;
-    }
-    return { verbs, points };
-}
 
 type Bounds = [number, number, number, number];
 
@@ -77,6 +68,9 @@ function offsetBox(box: NativeShape, d: number): NativeShape | null {
 
 /** What a paint covers: one path, or a compound's members (a boolean result). */
 type Geom = { path: PathData } | { members: Member[] };
+
+/** Drawn by `strokeBrush`, not by the renderer's stroker. */
+const isBrushed = (st: StrokeResolved) => !!(st.profile || st.brush);
 
 const BLACK: Paint = { kind: "solid", color: [0, 0, 0, 1] };
 const CLEAR: Paint = { kind: "solid", color: [0, 0, 0, 0] };
@@ -738,6 +732,7 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
             s.paints[j] = layerPaint(st.fill);
         }));
         for (const { st, paints } of [...strokes.values()].sort((a, b) => a.k - b.k)) {
+            if (isBrushed(st)) this.missing.add("stroke:brush-on-text");
             const strokeRuns = runs.map((r, j) => ({ ...r, paint: paints[j] }));
             this.doc.textNode(this.cur, { text: { ...spec, runs: strokeRuns }, opacity: this.worldAlpha, stroke: { paint: clear, width: st.weight, join: st.join, cap: st.cap, miter: st.miterLimit } });
         }
@@ -748,6 +743,7 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
         for (const shape of this.shapes) {
             const t = shape.text;
             if (!t) continue;
+            if (stroke && isBrushed(stroke)) this.missing.add("stroke:brush-on-text");
             for (const f of layers) {
                 const paint = fillPaint(f, textBox(t), this.missing, this.assets);
                 if (paint) this.textLayer(t, t.spec, t.spec, paint, this.worldAlpha * ((f as any).opacity ?? 1), stroke);
@@ -782,6 +778,7 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
             if (!strokes.has(key)) strokes.set(key, { k, st });
         }));
         for (const [key, { k, st }] of [...strokes].sort((a, b) => a[1].k - b[1].k)) {
+            if (isBrushed(st)) this.missing.add("stroke:brush-on-text");
             const layers = Math.max(...segments.map((seg) => seg.stroke?.[k]?.fill.length ?? 0));
             for (let m = 0; m < layers; m++) {
                 const paint = (seg: TextSegment) => {
@@ -1031,8 +1028,14 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
         for (const st of strokes) {
             // Under 2.5 device px (unturned), a whole number of device px.
             const thin = !rotated && st.weight > 0 && scale > 0 && st.weight * scale < 2.5 ? Math.max(1, Math.round(st.weight * scale)) : -1;
-            if (this.strokeNative(st, thin > 0 ? thin / scale : st.weight, thin, dev)) continue;
-            for (const shape of this.strokeShapes()) {
+            const brushed = isBrushed(st);
+            if (!brushed && this.strokeNative(st, thin > 0 ? thin / scale : st.weight, thin, dev)) continue;
+            for (const shape of brushed ? this.brushShapes() : this.strokeShapes()) {
+                if (brushed && !shape.members) {
+                    this.strokeBrush(st, shape, surfaceFill(), scale);
+                    continue;
+                }
+                if (brushed) this.missing.add("stroke:brush-on-boolean");
                 // Only an outline of horizontal and vertical lines is crisper on pixel edges. Any other keeps its
                 // authored width and place, as text does: snapped, it steps while scaling and is stroked again
                 // every frame.
@@ -1096,6 +1099,77 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
         // A boolean result has no contour of its own to add.
         if (withPaths.some((s) => s.members)) return this.shapes;
         return [{ fill: merge(withPaths.map((s) => s.fill!)), stroke: merge(withPaths.map((s) => s.stroke ?? s.fill!)), interior: null, alignInterior: members, bounds }];
+    }
+
+    /** The shapes a brush strokes: each on its own where their contours would go down together, so each keeps its own whole. */
+    private brushShapes(): ShapeOut[] {
+        const shapes = this.strokeShapes();
+        return shapes.some((s) => s.members) ? shapes : this.shapes;
+    }
+
+    /** A stroke with a profile or a brush, centred on its path: each fill layer under a group with that layer's opacity and blend. */
+    private strokeBrush(st: StrokeResolved, shape: ShapeOut, surface: PathData | null, scale: number) {
+        const drawn = shape.stroke;
+        if (!drawn?.verbs.length || !(st.weight > 0)) return;
+        const path = canonical(shape.whole?.path ?? drawn);
+        const bounds = this.bounds(surface ?? path);
+        const layers = st.fill.flatMap((f) => {
+            const paint = fillPaint(f, this.spaceBounds(f, bounds), this.missing, this.assets);
+            return paint ? [{ paint, opacity: f.opacity ?? 1, blend: this.blendOf(f) }] : [];
+        });
+        if (!layers.length) return;
+
+        const marked = isStrokeMarker(st.startCap) || isStrokeMarker(st.endCap);
+        const markers = marked ? (strokePlan({ ...st, dash: undefined, cap: "butt" }, drawn, st.weight, false)?.ends ?? []).filter((e) => isStrokeMarker(e.cap)) : [];
+        const reach = brushReach(st);
+        const heads = markers.map((e) => markerPath(e, e.cap as never));
+        // The band stops where a head takes over; scattered copies have no band to cut.
+        const cuts = st.brush?.type === "scatter" ? [] : markers.flatMap((e) => {
+            const inset = markerInset(e.cap as never, e.size, e.weight);
+            return inset > 0 ? [endBox({ ...e, x: e.x - e.dx * inset, y: e.y - e.dy * inset }, inset + reach, reach)] : [];
+        });
+        const paintLayer = (parent: Node, paint: Paint) => {
+            let content = parent;
+            if (cuts.length) {
+                content = this.doc.group(parent, { mask: "invertAlpha" });
+                this.doc.pathNode(content, { path: merge(cuts), fill: BLACK });
+            }
+            drawBrush({
+                doc: this.doc, parent: content, path, range: shape.whole ?? null, stroke: st, paint, time: this.elapsed(), scale,
+                fill: (f, b) => fillPaint(f, this.spaceBounds(f, b), this.missing, this.assets), image: (src) => this.image(src), missing: this.missing,
+            });
+            if (heads.length) this.doc.pathNode(parent, { path: merge(heads), fill: paint });
+        };
+        const shadows = this.shadows.filter((sh) => !sh.inner);
+        if (shadows.length < this.shadows.length) this.missing.add("shadow:inner-on-brush");
+        // One coloured shadow is a drop shadow of the whole stroke; any other is the stroke, moved and blurred, as a mask on the shadow's fill.
+        const only = shadows.length === 1 && shadows[0].fill.length === 1 && isSolid(shadows[0].fill[0]) ? shadowOf(shadows[0], this.missing) : null;
+        const paintAll = (parent: Node, alpha: number, blended: boolean) => {
+            for (const l of layers) paintLayer(this.doc.group(parent, { opacity: alpha * l.opacity, ...(blended && { blend: l.blend }) }), l.paint);
+        };
+        if (only) {
+            const { dx, dy, sigma, color } = only;
+            const one = layers.length === 1;
+            paintAll(this.doc.group(this.cur, { opacity: this.worldAlpha, blend: one ? layers[0].blend : "normal", filter: { kind: "dropShadow", dx, dy, sigma, color } }), 1, !one);
+            return;
+        }
+        for (const sh of shadows) this.castBrush(sh, path, bounds, reach, (parent) => paintAll(parent, 1, false));
+        paintAll(this.cur, this.worldAlpha, true);
+    }
+
+    /** A shadow in the shape of what `content` draws. */
+    private castBrush(sh: ShadowResolved, path: PathData, bounds: Bounds, reach: number, content: (parent: Node) => void) {
+        const [x0, y0, x1, y1] = pathBounds(path);
+        const cast = this.doc.group(this.cur, {
+            transform: [1, 0, 0, 1, sh.offset?.x ?? 0, -(sh.offset?.y ?? 0)], opacity: this.worldAlpha,
+            filter: sh.blur > 0 ? { kind: "blur", sigma: sh.blur / 2 } : undefined,
+        });
+        const masked = this.doc.group(cast, { mask: "alpha" });
+        content(this.doc.group(masked));
+        for (const f of sh.fill) {
+            const paint = fillPaint(f, this.spaceBounds(f, bounds), this.missing, this.assets);
+            if (paint) this.doc.rect(masked, { transform: [1, 0, 0, 1, x0 - reach, y0 - reach], w: x1 - x0 + 2 * reach, h: y1 - y0 + 2 * reach, fill: paint, opacity: f.opacity ?? 1 });
+        }
     }
 
     /** A stroke leaf with its plan's ends re-capped (StrokeHandler.strokeBand):
