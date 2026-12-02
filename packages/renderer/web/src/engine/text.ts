@@ -1,7 +1,7 @@
 // core's two text questions (measureText, layoutTextBlock) answered by ms-text,
 // the same shaper the renderer draws with, on the main thread.
 
-import { type FontStyle, type Size2D, type TextBlockLayout, type TextState, withTextDescriptor } from "@motionscript/core";
+import { type FontStyle, type MeasureContext2D, type Size2D, type TextBlockLayout, type TextState, withTextDescriptor } from "@motionscript/core";
 import { MsText } from "../../pkg/ms_renderer.js";
 import type { Shaper, WgpuStorageAdapter } from "./storage";
 
@@ -26,6 +26,15 @@ export function shaperFor(storage: WgpuStorageAdapter): Shaper {
 export function measureText(ms: Shaper, text: string, fontSize: number, fontFamily: string, fontWeight = 400, letterSpacing = 0, fontStyle?: FontStyle): Size2D {
     const [width, height] = ms.measure_text(text, fontSize, fontFamily, fontWeight, letterSpacing, SLANT[fontStyle ?? "normal"] ?? 0);
     return { width, height };
+}
+
+/** A session's measurer: the sizes layout asks for, and the caret slots an editor draws its cursor from. */
+export function measureContextFor(storage: WgpuStorageAdapter) {
+    const shaper = shaperFor(storage);
+    return {
+        measureText: (...args: Parameters<MeasureContext2D["measureText"]>) => measureText(shaper, ...args),
+        layoutTextBlock: (state: Partial<TextState>) => layoutTextBlock(shaper, state),
+    };
 }
 
 type Any = Record<string, any>;

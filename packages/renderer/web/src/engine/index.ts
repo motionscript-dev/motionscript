@@ -9,7 +9,7 @@ import { type LocalBytes, type Shaper, WgpuStorageAdapter } from "./storage";
 import type { ImageDecoder } from "./images";
 import type { VideoOpener } from "./videos";
 import { WgpuSurfaceContext } from "./surface";
-import { measureText, shaperFor } from "./text";
+import { measureContextFor } from "./text";
 
 export { onWgpuEvent } from "./faults";
 export type { WgpuEvent } from "./faults";
@@ -74,8 +74,7 @@ export async function createWgpuRenderer(options: WgpuRendererOptions): Promise<
             return new WgpuSurfaceContext(storage, storage.size);
         },
         createMeasureContext(storage: WgpuStorageAdapter): MeasureContext2D {
-            const shaper = shaperFor(storage);
-            return { measureText: (...args) => measureText(shaper, ...args) };
+            return measureContextFor(storage);
         },
     };
 }
@@ -126,8 +125,7 @@ export function createHostRenderer(options: HostRendererOptions): HostRenderer {
             return new HostRenderContext(storage, storage.size, createSurface(size.width, size.height), size);
         },
         createMeasureContext(storage: WgpuStorageAdapter): MeasureContext2D {
-            const shaper = shaperFor(storage);
-            return { measureText: (...args) => measureText(shaper, ...args) };
+            return measureContextFor(storage);
         },
     };
 }
