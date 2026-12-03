@@ -1,5 +1,11 @@
 # @motionscript/code
 
+## 1.3.1-alpha.0
+
+### Patch Changes
+
+- @motionscript/sdk@1.3.1-alpha.0
+
 ## 1.3.0
 
 ## 1.3.0-alpha.0

@@ -1,5 +1,7 @@
 # @motionscript/renderer-native-linux-arm64-gnu
 
+## 1.3.1-alpha.0
+
 ## 1.3.0
 
 ## 1.3.0-alpha.0

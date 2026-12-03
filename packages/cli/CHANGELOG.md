@@ -1,5 +1,18 @@
 # @motionscript/cli
 
+## 1.3.1-alpha.0
+
+### Patch Changes
+
+- Updated dependencies [2ef8ed0]
+  - @motionscript/core@1.3.1-alpha.0
+  - @motionscript/charts@1.3.1-alpha.0
+  - @motionscript/code@1.3.1-alpha.0
+  - @motionscript/geography@1.3.1-alpha.0
+  - @motionscript/math@1.3.1-alpha.0
+  - @motionscript/sdk@1.3.1-alpha.0
+  - @motionscript/server@1.3.1-alpha.0
+
 ## 1.3.0
 
 ### Minor Changes
