@@ -8,6 +8,8 @@ import { sourceTimeFor, type VideoFillProp, type VideoFillResolved } from "@/att
 import { resolveFill, UNSET_MEDIA_FILL } from "@/attributes/shape/fill/registry";
 import type { FillProp } from "@/attributes/shape/fill/union";
 import { resolveChainAdjustments, type VideoAdjustment } from "@/attributes/shape/filters/chain";
+import { lerpMediaPreset, resolveMediaPreset, type MediaPresetResolved, type VideoPresetProp } from "@/attributes/shape/fill/media-preset";
+import type { MediaAdjustment, VideoOnlyAdjustment } from "@/attributes/shape/filters/union";
 import { lerpFilterArray, type AnyFilter } from "@/attributes/shape/filters/registry";
 import { Graphics2D } from "@/render/graphics2d";
 import type { NodeOf, Values } from "@/components/factory/api";
@@ -32,6 +34,10 @@ const video = {
         resolve: (v) => resolveChainAdjustments(v),
         lerp: lerpFilterArray,
     }),
+    preset: Types.custom<VideoPresetProp | undefined, GradeResolved | undefined>(undefined, {
+        resolve: (v) => resolveMediaPreset(v),
+        lerp: (a, b, t) => lerpMediaPreset(a, b, t),
+    }),
     playing: true,
     timestamp: Types.custom<number | null | undefined>(undefined),
     trimStart: Types.custom<number | undefined>(undefined),
@@ -45,6 +51,14 @@ const video = {
     bus: Types.custom<string | undefined>(undefined),
     segments: Types.custom<readonly VideoSegment[]>([]),
 };
+
+type GradeResolved = MediaPresetResolved<MediaAdjustment | VideoOnlyAdjustment>;
+
+/** What the picture is graded with: `filters` first, then the preset's chain, the whole chain mixed at the preset's `intensity`. `undefined` when ungraded, the renderer's cheaper path. */
+function gradeOf(filters: readonly AnyFilter[], preset: GradeResolved | undefined): VideoFillProp["preset"] {
+    if (!preset) return filters.length > 0 ? { adjustments: filters as never } : undefined;
+    return { adjustments: [...filters, ...preset.adjustments] as never, intensity: preset.intensity };
+}
 
 type VideoState = Values<typeof video> & { readonly crop: InsetsResolved; readonly anchor: Alignment };
 
@@ -67,7 +81,12 @@ function scheduledTimestamp(s: VideoState, elapsed: number): number | undefined 
     return sourceTimeFor(played + (first ? first.from - start : 0), start, s.trimEnd ?? Infinity, s.loop, s.duration);
 }
 
-const pictures = new WeakMap<object, { readonly key: string; readonly fill: VideoFillResolved }>();
+const pictures = new WeakMap<object, {
+    readonly key: string;
+    readonly filters: readonly AnyFilter[];
+    readonly preset: GradeResolved | undefined;
+    readonly fill: VideoFillResolved;
+}>();
 
 /** The frame to paint, resolved once per change of what it depends on. */
 function pictureOf(host: object, s: VideoState, elapsed: number): VideoFillResolved | null {
@@ -83,14 +102,15 @@ function pictureOf(host: object, s: VideoState, elapsed: number): VideoFillResol
         s.timestamp ?? "", s.trimStart ?? "", s.trimEnd ?? "", s.speed ?? "", s.loop ?? "", s.duration ?? "", scheduled ?? "",
     ].join("|");
     const kept = pictures.get(host);
-    if (kept && kept.key === key) return kept.fill;
+    // The grade by identity: a resolved value is a new object exactly when it changed (an edit, a tween frame).
+    if (kept && kept.key === key && kept.filters === s.filters && kept.preset === s.preset) return kept.fill;
     const prop: VideoFillProp = {
         type: "video", src: s.src, fit: s.fit, crop: s.crop, zoom: s.zoom, anchor: s.anchor, matrix: s.matrix,
-        preset: { adjustments: s.filters }, playing: s.playing, timestamp: s.timestamp ?? scheduled,
+        preset: gradeOf(s.filters, s.preset), playing: s.playing, timestamp: s.timestamp ?? scheduled,
         trimStart: s.trimStart, trimEnd: s.trimEnd, speed: s.speed, loop: s.loop, duration: s.duration,
     };
     const fill = resolveFill(prop as FillProp) as VideoFillResolved;
-    pictures.set(host, { key, fill });
+    pictures.set(host, { key, filters: s.filters, preset: s.preset, fill });
     return fill;
 }
 
@@ -129,7 +149,7 @@ export const Video = component2d({
     load: (loader, state) => {
         if (!state.src) return;
         loader.fill(resolveFill({
-            type: "video", src: state.src, preset: { adjustments: state.filters }, trimStart: state.trimStart, trimEnd: state.trimEnd,
+            type: "video", src: state.src, preset: gradeOf(state.filters, state.preset), trimStart: state.trimStart, trimEnd: state.trimEnd,
         } as unknown as FillProp));
     },
     measure: (measurer, state, children) => Flow.measure(measurer, state, children, Paint.inset(state)),
@@ -166,6 +186,8 @@ export interface VideoProps extends RectProps {
     matrix?: ImageMatrix;
     /** Visual filters applied to the rendered frame (blur, color, posterizeTime, echo, …). */
     filters?: VideoAdjustment;
+    /** The grade laid over the footage: an adjustment chain plus a 0–1 `intensity`, as a video fill's `preset` (see {@link VideoPresetProp}). Applied after `filters`, and `intensity` mixes the whole chain, `filters` included, against the ungraded frame. */
+    preset?: VideoPresetProp;
     /** Whether playback advances with the node's clock (drives both picture and sound). Default true. */
     playing?: boolean;
     /** Explicit source time to show, in seconds. Omitted, the picture is timed from the moment this node appeared; set it to drive the playhead, or `null` to hand it back to the clock (`set()` merges a partial, so `undefined` won't clear it). */

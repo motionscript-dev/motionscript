@@ -193,3 +193,52 @@ describe("Video with a playback schedule", () => {
         expect(requests[0].trimStart ?? 0).toBeCloseTo(0);
     });
 });
+
+/** The grade the drawn picture carries — read off the recorded video fill. */
+function drawnGrade(video: Video): { adjustments: { type: string }[]; intensity: number } | undefined {
+    if (!video.mounted) laidOut(video, { x: 0, y: 0, width: 200, height: 100 });
+    const fills = recorded(video).graphics
+        .flatMap((g) => g.ops() as readonly { kind: string; fills?: readonly { type: string; preset?: { adjustments: { type: string }[]; intensity: number } }[] }[])
+        .flatMap((op) => (op.kind === 'fill' ? op.fills ?? [] : []));
+    return fills.find((fill) => fill.type === 'video')?.preset;
+}
+
+describe("Video grade", () => {
+    it("paints its preset's chain at the preset's intensity", () => {
+        const video = new Video({
+            width: 200, height: 100, src: VIDEO_SRC,
+            preset: { adjustments: [{ type: 'grayscale', amount: 1 }], intensity: 0.4 },
+        });
+
+        const grade = drawnGrade(video);
+        expect(grade?.adjustments.map((a) => a.type)).toEqual(['grayscale']);
+        expect(grade?.intensity).toBeCloseTo(0.4);
+    });
+
+    it("runs filters first, then the preset, under one mix", () => {
+        const video = new Video({
+            width: 200, height: 100, src: VIDEO_SRC,
+            filters: [{ type: 'blur', radius: 2 }],
+            preset: { adjustments: [{ type: 'grayscale', amount: 1 }], intensity: 0.5 },
+        });
+
+        const grade = drawnGrade(video);
+        expect(grade?.adjustments.map((a) => a.type)).toEqual(['blur', 'grayscale']);
+        expect(grade?.intensity).toBeCloseTo(0.5);
+    });
+
+    it("is ungraded with neither", () => {
+        expect(drawnGrade(new Video({ width: 200, height: 100, src: VIDEO_SRC }))).toBeUndefined();
+    });
+
+    it("repaints when the grade changes", () => {
+        const video = new Video({
+            width: 200, height: 100, src: VIDEO_SRC,
+            preset: { adjustments: [{ type: 'grayscale', amount: 1 }], intensity: 1 },
+        });
+        expect(drawnGrade(video)?.intensity).toBeCloseTo(1);
+
+        video.set({ preset: { adjustments: [{ type: 'grayscale', amount: 1 }], intensity: 0.25 } });
+        expect(drawnGrade(video)?.intensity).toBeCloseTo(0.25);
+    });
+});
