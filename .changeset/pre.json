@@ -30,8 +30,10 @@
     "brush-ribbons",
     "child-frame-brush-preview",
     "environments-models-post",
+    "measure-context-carets",
     "programmable-3d-renderer",
     "programmable-3d",
+    "stage-entries-3d",
     "stroke-profile-brush-sketch"
   ]
 }
