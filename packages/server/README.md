@@ -34,8 +34,9 @@ npm install @motionscript/server @motionscript/core
 - **A GPU adapter.** A Linux host without a GPU needs Mesa's Vulkan software
   driver (`apt-get install mesa-vulkan-drivers`, lavapipe) and
   `softwareRender: true`.
-- **PipeWire's client library on Linux** (`apt-get install libpipewire-0.3-0`),
-  which the audio mixer (`node-web-audio-api`) loads, even for stills; most
+- **PipeWire's client library on Linux** (`apt-get install libpipewire-0.3-0`)
+  for video and audio: the audio mixer (`node-web-audio-api`) loads it, and is
+  itself loaded only by a render that mixes, so stills need neither. Most
   desktops have it, slim images do not.
 - **ffmpeg, with ffprobe beside it,** for video, video clips and audio: on
   `PATH`, or `ffmpegPath`. Its encoders decide the codecs: `libx264` (`'avc'`),
@@ -171,6 +172,21 @@ extension.
   TypeScript source (`dynamicNodes`) and registers it under the key it declares.
 - `engine.listTracks()`, `engine.projectName()` and `engine.fps()` describe the
   entry's default project.
+- `engine.validate(document?)` returns core's `{ valid, issues }` for the
+  document (an object or JSON text; a project or a lone clip) after migration,
+  checked against this engine's registry: every node type and command it cannot
+  build is an issue. A render draws an unknown type as an empty placeholder and
+  skips an unknown command without failing, so this is the check to run first.
+- `engine.vocabulary()` returns every node type with its props' kinds and
+  defaults and its commands (`registryVocabulary`); `engine.nodeType(key)`
+  returns one type's placement (`within`, `beside`, `layout`), its props'
+  descriptors and each command's arguments, or `null`.
+- `probeEnvironment({ ffmpegPath?, softwareRender? })`, also importable alone as
+  `@motionscript/server/doctor` (which loads no native library at import),
+  reports the Node version, the renderer build for this platform, the GPU
+  adapter, ffmpeg and ffprobe with their encoders, and the audio mixer, each
+  `{ ok, neededFor: 'stills' | 'video', detail, fix? }` with the fix for this OS,
+  plus `stills` and `video`: whether each can render here. It never throws.
 - `engine.close()` disposes the engine and releases the GPU device. A closed engine throws `CLOSED`.
 
 Nothing is validated, queued or timed. Every option reaches the renderer as

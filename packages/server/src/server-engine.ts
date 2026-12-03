@@ -1,5 +1,21 @@
 import path from 'node:path';
-import { resolveProjectDocument, type AssetManifest, type DynamicNodeConfig, type FrameRange, type RenderIssue } from '@motionscript/core';
+import {
+    isProjectDocument,
+    migrateDocument,
+    registryVocabulary,
+    resolveProjectDocument,
+    validateDocument,
+    validateProjectDocument,
+    type AssetManifest,
+    type CommandArgDescriptor,
+    type DynamicNodeConfig,
+    type FrameRange,
+    type NodeLayoutDescriptor,
+    type NodePropertyDescriptor,
+    type RegistryVocabulary,
+    type RenderIssue,
+    type ValidationResult,
+} from '@motionscript/core';
 import type { ExportQuality } from '@motionscript/runtime';
 import { EngineError, isEngineError } from './errors.js';
 import { assetLoader } from './native/assets.js';
@@ -94,6 +110,18 @@ export interface ServerAudioOptions {
     sampleRate?: number;
 }
 
+/** A node type as `nodeType` describes it: where it goes, its props, and its commands with their arguments. */
+export interface ServerNodeType {
+    key: string;
+    /** The types it goes inside (a plot in a coordinate system); unsaid, anywhere its dimension allows. */
+    within?: readonly string[];
+    /** Types it needs at least one of beside it, under the same parent. */
+    beside?: readonly string[];
+    layout?: NodeLayoutDescriptor;
+    properties: Record<string, NodePropertyDescriptor>;
+    commands: Record<string, { args: readonly CommandArgDescriptor[]; entrance?: true }>;
+}
+
 type Running = NativeEngine & { project: ProjectModule };
 
 /**
@@ -163,7 +191,7 @@ export class MotionScriptServerEngine {
         if (frames && concurrency > 1) throw new EngineError('INVALID_OPTION', 'renderVideo takes `frames` or `concurrency`, not both: a segment is already one run.');
         return this.reporting(async () => {
             const request = this.videoRequest(engine, project, { document, scale, supersample, container, codec, quality, hardwareAcceleration, bitrate, includeAudio, frames, onProgress, signal, manifest: options.manifest });
-            const tools = video();
+            const tools = await video();
             const bytes = (concurrency > 1 ? await exportSplitInProcess(tools, request, concurrency) : null) ?? await exportVideoInProcess(tools, request);
             return asBuffer(bytes);
         }, signal);
@@ -176,7 +204,7 @@ export class MotionScriptServerEngine {
         if (frames && concurrency > 1) throw new EngineError('INVALID_OPTION', 'renderVideoFile takes `frames` or `concurrency`, not both: a segment is already one run.');
         await this.reporting(async () => {
             const request = { ...this.videoRequest(engine, project, options), out };
-            const tools = video();
+            const tools = await video();
             if (concurrency > 1 && await exportSplitInProcess(tools, request, concurrency)) return;
             await exportVideoInProcess(tools, request);
         }, signal);
@@ -186,7 +214,7 @@ export class MotionScriptServerEngine {
     async mixAudio(options: ServerAudioOptions = {}): Promise<Uint8Array | null> {
         const { engine, project, video } = await this.engine();
         return this.reporting(async () => {
-            const wav = await mixWavInProcess(video(), {
+            const wav = await mixWavInProcess(await video(), {
                 project: resolveProjectDocument(documentOf(options.document, project) as never, {}, engine),
                 registry: engine.registry,
                 manifest: (options.manifest as AssetManifest | undefined) ?? engine.manifest,
@@ -213,6 +241,58 @@ export class MotionScriptServerEngine {
         } finally {
             probe.free();
         }
+    }
+
+    /**
+     * The document checked against this engine's registry, after migration: every structural problem, and every node
+     * type or command it cannot build. A render draws an unknown type as an empty placeholder and skips an unknown
+     * command without failing, so this is the check to run first.
+     */
+    async validate(document?: unknown): Promise<ValidationResult> {
+        const { engine, project } = await this.engine();
+        let source: unknown;
+        try {
+            source = documentOf(document, project);
+        } catch (err) {
+            if (isEngineError(err)) throw err;
+            return { valid: false, issues: [{ path: '', message: `The document is not JSON: ${(err as Error).message}` }] };
+        }
+        let migrated: unknown;
+        try {
+            migrated = migrateDocument(source).document;
+        } catch (err) {
+            return { valid: false, issues: [{ path: 'formatVersion', message: (err as Error).message }] };
+        }
+        const registry = engine.registry;
+        return isProjectDocument(migrated) ? validateProjectDocument(migrated, { registry }) : validateDocument(migrated, { registry });
+    }
+
+    /** Every node type this engine builds, with its props' kinds and defaults and its commands, as JSON. */
+    async vocabulary(): Promise<RegistryVocabulary> {
+        const { engine } = await this.engine();
+        return registryVocabulary(engine.registry);
+    }
+
+    /** One node type as a document author needs it, or `null` when this engine has none by that key. */
+    async nodeType(key: string): Promise<ServerNodeType | null> {
+        const { engine } = await this.engine();
+        const { registry } = engine;
+        const record = registry.node(key);
+        const descriptor = registry.describe(key);
+        if (!record || !descriptor) return null;
+        const commands: ServerNodeType['commands'] = {};
+        for (const name of registry.commandKeys(key)) {
+            const entry = record.commands.get(name);
+            commands[name] = { args: entry?.args ?? [], ...(entry?.entrance && { entrance: true as const }) };
+        }
+        return {
+            key,
+            ...(descriptor.within && { within: descriptor.within }),
+            ...(descriptor.beside && { beside: descriptor.beside }),
+            ...(descriptor.layout && { layout: descriptor.layout }),
+            properties: descriptor.properties ?? {},
+            commands,
+        };
     }
 
     /** Asset metadata for the renders that start after this; decodes already cached are kept. */

@@ -11,7 +11,8 @@
 // bundled and imported. Documents are data and arrive per request.
 
 export { MotionScriptServerEngine, createServerEngine } from './server-engine.js';
-export type { ServerEngineOptions, ServerImageOptions, ServerImage, ServerVideoOptions, ServerAudioOptions, ServerVideoEncoder } from './server-engine.js';
+export type { ServerEngineOptions, ServerImageOptions, ServerImage, ServerVideoOptions, ServerAudioOptions, ServerVideoEncoder, ServerNodeType } from './server-engine.js';
+export { probeEnvironment, type EnvironmentCheck, type EnvironmentCheckId, type EnvironmentReport, type ProbeOptions } from './doctor.js';
 export type { ProjectModule } from './native/entry.js';
 
 export {

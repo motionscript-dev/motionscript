@@ -20,7 +20,7 @@ import { createHostRenderer, type HostRenderContext, type HostRenderer, type Wgp
 import { encodeJpeg, encodePng, MsText, NativeRenderer, unpremultiply } from '@motionscript/renderer-native';
 import { EngineError } from '../errors.js';
 import { nativeImages } from './assets.js';
-import { nativeAudio } from './audio.js';
+import { loadWebAudio, nativeAudio } from './audio.js';
 import { exportVideoInProcess, type InProcessVideo } from './export.js';
 import { locateFfmpeg } from './ffmpeg.js';
 import type { HardwareAcceleration, VideoCodec } from './sink.js';
@@ -47,12 +47,12 @@ class NativeExporter implements Exporter {
     private target: StillTarget | null = null;
     private queue: Promise<unknown> = Promise.resolve();
 
-    constructor(private readonly host: HostRenderer, private readonly video: () => InProcessVideo) { }
+    constructor(private readonly host: HostRenderer, private readonly video: () => Promise<InProcessVideo>) { }
 
     /** `encode` takes `codec`, `bitrate` (bits per second), `supersample` and `hardwareAcceleration`. */
-    exportVideo(request: ExportVideoRequest): Promise<Uint8Array | void> {
+    async exportVideo(request: ExportVideoRequest): Promise<Uint8Array | void> {
         const encode = (request.encode ?? {}) as { codec?: VideoCodec; bitrate?: number; supersample?: number; hardwareAcceleration?: HardwareAcceleration };
-        return exportVideoInProcess(this.video(), { ...request, ...encode });
+        return exportVideoInProcess(await this.video(), { ...request, ...encode });
     }
 
     exportStill(request: ExportStillRequest): Promise<ExportedStill> {
@@ -123,8 +123,8 @@ export interface NativeEngineOptions {
 
 export interface NativeEngine {
     engine: Engine<WgpuStorageAdapter>;
-    /** What a video export draws, encodes and mixes with; locates ffmpeg, so it throws `START_FAILED` without one. */
-    video(): InProcessVideo;
+    /** What a video export draws, encodes and mixes with; locates ffmpeg and loads the mixer, so it rejects with `START_FAILED` without them. */
+    video(): Promise<InProcessVideo>;
 }
 
 /**
@@ -149,9 +149,9 @@ export async function createNativeEngine(options: NativeEngineOptions): Promise<
         videos: { open: (src, access) => ffmpegVideos(locateFfmpeg(options.ffmpegPath)).open(src, access) },
         loadBytes: options.loadBytes,
     });
-    const video = (): InProcessVideo => {
+    const video = async (): Promise<InProcessVideo> => {
         const tool = locateFfmpeg(options.ffmpegPath);
-        return { host, tool, mix: nativeAudio(tool, options.loadBytes) };
+        return { host, tool, mix: nativeAudio(await loadWebAudio(), tool, options.loadBytes) };
     };
     const exporter = new NativeExporter(host, video);
     const platform: EnginePlatform<WgpuStorageAdapter> = {
