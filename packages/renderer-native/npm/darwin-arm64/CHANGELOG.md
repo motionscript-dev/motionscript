@@ -1,5 +1,7 @@
 # @motionscript/renderer-native-darwin-arm64
 
+## 1.2.0
+
 ## 1.2.0-alpha.1
 
 ## 1.2.0-alpha.0

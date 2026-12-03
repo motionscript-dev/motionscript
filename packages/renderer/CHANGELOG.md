@@ -1,5 +1,42 @@
 # @motionscript/renderer
 
+## 1.2.0
+
+### Minor Changes
+
+- fc45d70: A stroke's `profile` and its outline brushes draw: variable width with caps, joins and dashes, `nib`, `rough`, and vector artwork (`stretch`, `pattern`, `scatter`), or a scattered image. Static ones are built once.
+- 6713f61: Strokes draw with textured brushes: `stamp` (airbrush, pencil, chalk), `bristle`, `wash`, and `stretch` and `pattern` with an image. A `shader` brush is WGSL, `fn brush(in: BrushIn) -> vec4f`, in stroke coordinates: `validateShader("brush", …)` checks one and `WGSL_PRELUDE.brush` says what it can read.
+- 1b62cfb: `childFramePoint` (`childFramePointAt`) says where a point on screen lands in the frame a node positions its children in, through every camera, turn and scale: the `x`/`y` of a node drawn or dropped there. `ShaderPreview` draws a WGSL brush as a stroke (`scope: "brush"`).
+- 01b0c8d: 3D scenes can be lit by a picture. `environment` loads `.hdr`, `.exr` and image panoramas (`Env.image`) and cube faces (`Env.cube`), reflected at every roughness, with `rotation`, `background` and `blur`; a stage's `environment` fill works too.
+
+  glTF models draw: `.glb` and `.gltf`, with their materials and maps, node animation, skins and morph targets posed at the time you give, cross-fading by weight, copies, replaced materials, and `Geo.model` for one mesh's geometry. meshopt and Draco files are unpacked, by decoders loaded when a file needs them.
+
+  `Post.ssao`, `Post.dof` and `Post.outline` are applied. Each was recorded and drew nothing.
+
+  `StorageAdapter.loadResource3D` is what a host's adapter implements to load a scene's panoramas and models; an asset loader (`LoaderFn`) is now handed the adapter.
+
+- 01b0c8d: The renderer draws 3D written in WGSL: surfaces (with displacement that shadows follow), skies that light and are reflected, post passes and bloom in linear HDR, volumes and volumetric fog, generated textures and computed buffers, compute kernels, GPU particles (sorted, soft) and meshes, and simulations that are the same frame played, scrubbed or split across an export. `validateShader` takes their scopes and `WGSL_PRELUDE` says what each can call. A library (`noise`, `fbm`, `curl`, `fresnel`, `palette`, …) is there for every shader, 2D ones too.
+
+  Normal, roughness, metalness, emission, ao and alpha maps draw. A WGSL fill reads each of its textures as `sample_<name>(uv)`, where only the first could be read. A 3D shader's problems name their node. `enable f16;` and `enable subgroups;` work where the GPU has them.
+
+  A shader declaring a binding of its own ended the host process on the native renderer; it is now refused where it stands, and any other GPU error fails the frame that raised it.
+
+- 2f15145: A 3D stage's air and surroundings say what they are. `fog` is `{ type: "distance" | "thick" | "volume" }` and `environment` is `{ type: "studio" | "image" | "shader" }` with intensity, rotation, background and blur; the fill lists they were still read as they did. `fogTo`, `environmentTo`, `exposureTo` and `postTo` move them, `post` passes blend one by one, and `shadows` takes a quality by name.
+
+  Meshes take `toon`, `transmission`, `transmissionDepth`, `ior`, `tint`, `clearcoat`, `clearcoatRoughness` and `surface` (a WGSL surface as data), and `materialTo` moves their numbers and colours. `Model3D` takes one clip as `clip` and `clipTime`, moved by `playTo`.
+
+  A manifest may list models and panoramas under `file`, read by `AssetCatalog.getFileMeta`.
+
+  `ShaderPreview` draws 3D shaders (a surface, a sky, volumetric fog, a post pass), and the public `ShaderScope` names them.
+
+- 965fb31: A stroke can vary in width and be drawn with a brush. `profile` sets how thick it is along its path (a preset, a list of widths or stops that ease without overshooting), and `brush` (`Brushes.nib`, `rough`, `stretch`, `pattern`, `scatter`, `stamp`, `bristle`, `wash`, `shader`) sets how the band is drawn. Both tween, and a brush's images are declared with the stroke's fills. Shader packs gain a `brush` scope for `Brushes.shader(pack, ...)`.
+
+  A new `sketch` node holds a freehand drawing: named pens, and strokes through points with pressure, drawn as smooth paths whose width follows the pressure, revealed by ink length or recorded time, with erasers that cut what was drawn before.
+
+### Patch Changes
+
+- cc54a6a: A session in the browser answers `getTextLayout` again, so an editor can place a caret in the text it draws.
+
 ## 1.2.0-alpha.1
 
 ### Minor Changes
