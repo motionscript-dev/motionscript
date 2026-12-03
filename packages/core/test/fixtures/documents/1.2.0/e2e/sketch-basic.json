@@ -1,0 +1,284 @@
+{
+  "kind": "project",
+  "name": "sketch-basic",
+  "fps": 30,
+  "viewport": {
+    "width": 960,
+    "height": 540
+  },
+  "theme": {
+    "colors": {
+      "bg": "#0d0f15",
+      "card": "#161a21",
+      "primary": "#6990dd",
+      "accent": "#e8617c"
+    }
+  },
+  "tracks": [
+    {
+      "id": "sketch-basic",
+      "clip": {
+        "kind": "composition",
+        "duration": 2,
+        "variables": [],
+        "nodes": [
+          {
+            "id": "",
+            "type": "canvas2d",
+            "parentId": null,
+            "layerOrder": 0,
+            "props": {
+              "fill": "#fcfcfa"
+            }
+          },
+          {
+            "id": "rect0",
+            "type": "rect",
+            "parentId": null,
+            "layerOrder": 0,
+            "props": {
+              "width": "fill",
+              "height": "fill",
+              "flow": "freeform",
+              "align": {
+                "x": 0,
+                "y": 0
+              }
+            }
+          },
+          {
+            "id": "sketch0",
+            "type": "sketch",
+            "parentId": "rect0",
+            "layerOrder": 0,
+            "props": {
+              "width": 720,
+              "height": 500,
+              "end": 0,
+              "strokes": [
+                {
+                  "pen": "ink",
+                  "points": [
+                    [
+                      0,
+                      0.45,
+                      1,
+                      0
+                    ],
+                    [
+                      0.01,
+                      0.2,
+                      0.8,
+                      120
+                    ],
+                    [
+                      -0.01,
+                      0,
+                      0.6,
+                      240
+                    ],
+                    [
+                      0.04,
+                      -0.22,
+                      0.4,
+                      360
+                    ],
+                    [
+                      0.08,
+                      -0.36,
+                      0.05,
+                      460
+                    ]
+                  ]
+                },
+                {
+                  "pen": "ink",
+                  "points": [
+                    [
+                      0,
+                      0.1,
+                      0.6,
+                      600
+                    ],
+                    [
+                      -0.08,
+                      -0.06,
+                      0.4,
+                      700
+                    ],
+                    [
+                      -0.14,
+                      -0.2,
+                      0.05,
+                      800
+                    ]
+                  ]
+                },
+                {
+                  "pen": "ink",
+                  "points": [
+                    [
+                      0.02,
+                      -0.04,
+                      0.5,
+                      900
+                    ],
+                    [
+                      0.1,
+                      -0.14,
+                      0.3,
+                      980
+                    ],
+                    [
+                      0.17,
+                      -0.2,
+                      0.05,
+                      1060
+                    ]
+                  ]
+                },
+                {
+                  "pen": "leaf",
+                  "points": [
+                    [
+                      -0.2,
+                      -0.24,
+                      1,
+                      1200
+                    ],
+                    [
+                      -0.06,
+                      -0.38,
+                      1,
+                      1320
+                    ],
+                    [
+                      0.1,
+                      -0.42,
+                      1,
+                      1440
+                    ],
+                    [
+                      0.22,
+                      -0.26,
+                      1,
+                      1560
+                    ]
+                  ]
+                },
+                {
+                  "pen": "chalk",
+                  "points": [
+                    [
+                      -0.4,
+                      0.44,
+                      0.6,
+                      1700
+                    ],
+                    [
+                      -0.1,
+                      0.4,
+                      1,
+                      1800
+                    ],
+                    [
+                      0.2,
+                      0.43,
+                      1,
+                      1900
+                    ],
+                    [
+                      0.42,
+                      0.4,
+                      0.5,
+                      2000
+                    ]
+                  ]
+                },
+                {
+                  "erase": true,
+                  "weight": 26,
+                  "points": [
+                    [
+                      -0.2,
+                      0.44,
+                      1,
+                      2200
+                    ],
+                    [
+                      0.22,
+                      0.4,
+                      1,
+                      2400
+                    ]
+                  ]
+                },
+                {
+                  "pen": "ink",
+                  "stroke": {
+                    "fill": "#c8452f",
+                    "weight": 34
+                  },
+                  "points": [
+                    [
+                      0.34,
+                      -0.34,
+                      1,
+                      2600
+                    ]
+                  ]
+                }
+              ],
+              "pens": {
+                "ink": {
+                  "weight": 22,
+                  "fill": "#23262b",
+                  "cap": "round"
+                },
+                "leaf": {
+                  "weight": 80,
+                  "fill": "#2f7d4f",
+                  "brush": {
+                    "type": "scatter",
+                    "shape": "M -1 0 Q 0 -0.75 1 0 Q 0 0.75 -1 0 Z",
+                    "gap": 0.2,
+                    "size": 0.45,
+                    "angleJitter": 80,
+                    "colorJitter": 0.5,
+                    "seed": 2
+                  }
+                },
+                "chalk": {
+                  "weight": 40,
+                  "fill": "#23262b",
+                  "brush": {
+                    "type": "stamp",
+                    "tip": "chalk",
+                    "spacing": 0.09,
+                    "flow": 0.2,
+                    "grain": "paper"
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "commands": [
+          {
+            "id": "step0",
+            "type": "progressTo",
+            "targetId": "sketch0",
+            "at": 0,
+            "duration": 1.5,
+            "args": {
+              "end": 1,
+              "pace": "recorded"
+            }
+          }
+        ]
+      },
+      "duration": 2
+    }
+  ],
+  "formatVersion": 1
+}
