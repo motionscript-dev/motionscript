@@ -263,8 +263,8 @@ jobs:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/setup-built
 
-      # Everything but browser and react, which drive a real Chromium, and server, which needs a GPU adapter and ffmpeg:
-      # test-browser runs those. apps/engine renders through server, whose node-web-audio-api links PipeWire on Linux;
+      # Everything but browser and react, which drive a real Chromium, and server and cli, which need a GPU adapter and
+      # ffmpeg: test-browser runs those. apps/engine renders through server, whose node-web-audio-api links PipeWire on Linux;
       # without it every test that imports it fails to load.
       - name: Install PipeWire
         run: sudo apt-get update && sudo apt-get install -y libpipewire-0.3-0
@@ -272,7 +272,7 @@ jobs:
       - name: Unit tests
         env:
           CI: "true"
-        run: pnpm -r --filter '!@motionscript/browser' --filter '!@motionscript/react' --filter '!@motionscript/server' test
+        run: pnpm -r --filter '!@motionscript/browser' --filter '!@motionscript/react' --filter '!@motionscript/server' --filter '!@motionscript/cli' test
 
   test-browser:
     needs: [gate, build]
@@ -324,6 +324,13 @@ jobs:
           HEADED: "1"
           CI: "true"
         run: xvfb-run -a pnpm --filter ${{ matrix.also }} test
+
+      # The motionscript command boots server's engine in every case and renders in some: the same lane.
+      - name: "@motionscript/cli"
+        if: matrix.also == '@motionscript/server'
+        env:
+          CI: "true"
+        run: pnpm --filter @motionscript/cli test
 
   # @motionscript/server on each JS runtime it supports: one still and one short video with audio through
   # createServerEngine on Node, Bun and Deno, compared with Node's (packages/server/scripts/compare.mjs).

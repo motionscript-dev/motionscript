@@ -1,0 +1,73 @@
+import { parseArgs } from 'node:util';
+import { CliError } from './output.js';
+
+const OPTIONS = {
+    json: { type: 'boolean' },
+    cwd: { type: 'string' },
+    help: { type: 'boolean', short: 'h' },
+    version: { type: 'boolean', short: 'v' },
+    size: { type: 'string' },
+    fps: { type: 'string' },
+    duration: { type: 'string' },
+    name: { type: 'string' },
+    code: { type: 'boolean' },
+    force: { type: 'boolean' },
+    'no-install': { type: 'boolean' },
+    at: { type: 'string' },
+    out: { type: 'string' },
+    scale: { type: 'string' },
+    codec: { type: 'string' },
+    quality: { type: 'string' },
+    software: { type: 'boolean' },
+    ffmpeg: { type: 'string' },
+    editor: { type: 'string' },
+    surface: { type: 'string' },
+    timeout: { type: 'string' },
+} as const;
+
+export type Flags = {
+    [K in keyof typeof OPTIONS]?: (typeof OPTIONS)[K]['type'] extends 'boolean' ? boolean : string;
+};
+
+export interface Invocation {
+    command: string | undefined;
+    positionals: string[];
+    flags: Flags;
+    /** `--cwd`, else the process's. */
+    cwd: string;
+}
+
+export function parseInvocation(argv: readonly string[], cwd = process.cwd()): Invocation {
+    let parsed;
+    try {
+        parsed = parseArgs({ args: [...argv], options: OPTIONS, allowPositionals: true, strict: true });
+    } catch (err) {
+        throw new CliError((err as Error).message, 'Run `motionscript --help` for the commands and their options.', 'INVALID_OPTION');
+    }
+    const [command, ...positionals] = parsed.positionals;
+    const flags = parsed.values as Flags;
+    return { command, positionals, flags, cwd: flags.cwd ?? cwd };
+}
+
+export function numberFlag(value: string | undefined, name: string, check: (n: number) => boolean = (n) => n > 0): number | undefined {
+    if (value === undefined) return undefined;
+    const n = Number(value);
+    if (!Number.isFinite(n) || !check(n)) throw new CliError(`--${name} must be a positive number (got ${JSON.stringify(value)}).`, undefined, 'INVALID_OPTION');
+    return n;
+}
+
+const SIZES: Record<string, [number, number]> = {
+    landscape: [1920, 1080],
+    short: [1080, 1920],
+    vertical: [1080, 1920],
+    square: [1080, 1080],
+};
+
+/** `1920x1080`, or a name: `landscape`, `short` (`vertical`) or `square`. */
+export function parseSize(value: string | undefined): { width: number; height: number } {
+    const named = SIZES[(value ?? 'landscape').toLowerCase()];
+    if (named) return { width: named[0], height: named[1] };
+    const match = /^(\d+)\s*[x×]\s*(\d+)$/i.exec(value ?? '');
+    if (!match) throw new CliError(`--size must be WIDTHxHEIGHT or one of ${Object.keys(SIZES).join(', ')} (got ${JSON.stringify(value)}).`, undefined, 'INVALID_OPTION');
+    return { width: Number(match[1]), height: Number(match[2]) };
+}

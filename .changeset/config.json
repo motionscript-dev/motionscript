@@ -15,6 +15,7 @@
       "@motionscript/renderer",
       "@motionscript/react",
       "@motionscript/server",
+      "@motionscript/cli",
       "@motionscript/charts",
       "@motionscript/code",
       "@motionscript/geography",
