@@ -1,5 +1,12 @@
 # @motionscript/browser
 
+## 1.3.1
+
+### Patch Changes
+
+- @motionscript/renderer@1.3.1
+- @motionscript/runtime@1.3.1
+
 ## 1.3.1-alpha.0
 
 ### Patch Changes

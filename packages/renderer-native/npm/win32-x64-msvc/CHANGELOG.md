@@ -1,5 +1,7 @@
 # @motionscript/renderer-native-win32-x64-msvc
 
+## 1.3.1
+
 ## 1.3.1-alpha.0
 
 ## 1.3.0
