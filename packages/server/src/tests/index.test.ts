@@ -38,6 +38,7 @@ describe('the package barrel', () => {
             'parseScale',
             'parseSupersample',
             'parseTimeout',
+            'probeEnvironment',
             'toFrameSpec',
         ]);
     });
@@ -49,9 +50,16 @@ describe('the package barrel', () => {
         },
     );
 
-    it('is the only entry the package exposes', () => {
+    it('exposes the barrel and the doctor, nothing else', () => {
         const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
         const { exports } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as { exports: Record<string, unknown> };
-        expect(Object.keys(exports)).toEqual(['.']);
+        expect(Object.keys(exports)).toEqual(['.', './doctor']);
+    });
+
+    it('serves the doctor without loading the engine: its module imports nothing native at the top', () => {
+        const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+        const source = fs.readFileSync(path.join(root, 'doctor.ts'), 'utf8');
+        const imports = [...source.matchAll(/^import .* from '([^']+)';$/gm)].map((m) => m[1]);
+        expect(imports).toEqual(['node:child_process', './native/ffmpeg.js']);
     });
 });

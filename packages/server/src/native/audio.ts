@@ -1,9 +1,23 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { OfflineAudioContext } from 'node-web-audio-api';
 import type { AudioPlatform } from '@motionscript/runtime';
+import { EngineError } from '../errors.js';
 import { run, type Ffmpeg } from './ffmpeg.js';
+
+type WebAudio = typeof import('node-web-audio-api');
+
+let webAudio: Promise<WebAudio> | null = null;
+
+/** node-web-audio-api loads PipeWire's client library on import, so only a render that mixes imports it: stills never need it. */
+export function loadWebAudio(): Promise<WebAudio> {
+    webAudio ??= import('node-web-audio-api').catch((cause: unknown) => {
+        webAudio = null;
+        const fix = process.platform === 'linux' ? ' Install PipeWire\'s client library (`apt-get install libpipewire-0.3-0`).' : '';
+        throw new EngineError('START_FAILED', `The audio mixer (node-web-audio-api) failed to load: ${(cause as Error)?.message ?? cause}.${fix}`, { cause });
+    });
+    return webAudio;
+}
 
 /** Channels every source is decoded to: the mix is stereo, and ffmpeg's mono upmix copies the channel as Web Audio's does. */
 const CHANNELS = 2;
@@ -17,9 +31,9 @@ const CHANNELS = 2;
  * recording, anything not written with `faststart`) needs a seek back, and from
  * a pipe ffmpeg decodes nothing once the file outgrows its read buffer.
  */
-export function nativeAudio(tool: Ffmpeg, loadBytes: (src: string) => Promise<Blob>): Required<AudioPlatform> {
+export function nativeAudio(audio: WebAudio, tool: Ffmpeg, loadBytes: (src: string) => Promise<Blob>): Required<AudioPlatform> {
     return {
-        createContext: (channels, length, sampleRate) => new OfflineAudioContext(channels, length, sampleRate) as unknown as globalThis.OfflineAudioContext,
+        createContext: (channels, length, sampleRate) => new audio.OfflineAudioContext(channels, length, sampleRate) as unknown as globalThis.OfflineAudioContext,
         decode: async (bytes, context) => {
             const rate = context.sampleRate;
             const pcm = await decodeFile(tool, new Uint8Array(bytes), rate);
