@@ -13,6 +13,16 @@ import type { PathData } from "@/render/descriptors/path";
 import type { TextSegment, TextState } from "@/render/descriptors/text";
 import type { MeasureContext2D } from "@/render/measure-context";
 import { AUTOFIT_PROBE_SIZE } from "@/render/descriptors/text";
+import { hostTextFamily } from "./text-defaults";
+
+/**
+ * The family the text is set in: the cascade's own (prop, preset, `<DefaultTextStyle>`, theme), else the host's,
+ * as `requireFontFamily` draws it. Measuring, declaring and cutting runs must agree with the draw, or the host's face
+ * is never loaded and the shaper is handed no family at all.
+ */
+function familyOf(s: { readonly fontFamily?: string }): string {
+    return s.fontFamily || hostTextFamily();
+}
 
 /**
  * Setting a string in a face: measuring the block, cutting it into styled
@@ -77,7 +87,7 @@ export function measureGlyphs(s: TextValues, src: TextSource, constraints: SizeC
     const lineStyles = styled === null
         ? null
         : measureStyledLines(styled, {
-            fontFamily: s.fontFamily,
+            fontFamily: familyOf(s),
             fontSize: measureFontSize,
             fontStyle: s.fontStyle,
             fontWeight: s.fontWeight,
@@ -90,7 +100,7 @@ export function measureGlyphs(s: TextValues, src: TextSource, constraints: SizeC
             (w, run) => w + scope.measureText(run.text, run.fontSize, run.fontFamily, run.fontWeight, run.letterSpacing, run.fontStyle).width,
             0,
         )))
-        : Math.max(...paragraphs.map(l => scope.measureText(l, measureFontSize, s.fontFamily, s.fontWeight, s.letterSpacing, s.fontStyle).width));
+        : Math.max(...paragraphs.map(l => scope.measureText(l, measureFontSize, familyOf(s), s.fontWeight, s.letterSpacing, s.fontStyle).width));
 
     const wm = s.width;
     const hm = s.height;
@@ -106,7 +116,7 @@ export function measureGlyphs(s: TextValues, src: TextSource, constraints: SizeC
     const intrinsicH = lineSizes
         ? lineSizes.reduce((h, size) => h + size * s.lineHeight, 0)
         : (wraps
-            ? paragraphs.reduce((n, p) => n + countWrappedLines(p, resolvedW, measureFontSize, s.fontFamily, s.fontWeight, scope, s.letterSpacing, s.fontStyle), 0)
+            ? paragraphs.reduce((n, p) => n + countWrappedLines(p, resolvedW, measureFontSize, familyOf(s), s.fontWeight, scope, s.letterSpacing, s.fontStyle), 0)
             : paragraphs.length) * lineH;
 
     return { width: resolvedW, height: typeof hm === "number" ? hm : intrinsicH };
@@ -151,7 +161,7 @@ export function textSegments(s: TextValues, src: TextSource): TextSegment[] | nu
         // read a piece the same way.
         const seg: TextSegment = {
             text: text.slice(start, end),
-            fontFamily: s.fontFamily,
+            fontFamily: familyOf(s),
             fontSize: nodeFontSize,
             fontStyle: s.fontStyle,
             fontWeight: s.fontWeight,
@@ -189,7 +199,7 @@ export function textState(s: TextValues, src: TextSource, size: Size2D | undefin
     return {
         text: casedText(s, src),
         fontSize: s.fontSize,
-        fontFamily: s.fontFamily,
+        fontFamily: familyOf(s),
         fontWeight: s.fontWeight,
         fontStyle: s.fontStyle,
         letterSpacing: s.letterSpacing,
@@ -209,9 +219,10 @@ export function textState(s: TextValues, src: TextSource, size: Size2D | undefin
 /** The node's own face plus whatever a piece sets in another, and the pieces' paints; naming a family here lets it load before layout rather than being discovered by measuring against the fallback face. */
 export function declareGlyphAssets(s: TextValues, src: TextSource, assets: Pick<AssetScope, "font" | "fill">): void {
     // Nothing may name a family at all; an `undefined` key is not a font to load.
-    if (s.fontFamily) assets.font(s.fontFamily, s.fontWeight);
+    const own = familyOf(s);
+    if (own) assets.font(own, s.fontWeight);
     for (const segment of textSegments(s, src) ?? []) {
-        const family = segment.fontFamily ?? s.fontFamily;
+        const family = segment.fontFamily || own;
         if (family) assets.font(family, segment.fontWeight);
         assets.fill(segment.fill ?? []);
         for (const stroke of segment.stroke ?? []) assets.fill(stroke.fill);
@@ -339,7 +350,7 @@ export interface RichValues {
 /** Every span flattened to a run, each field it leaves unset taken from the node. */
 export function richRuns(s: RichValues): ResolvedTextSpan[] {
     return textOps.flatten(s.spans, {
-        fontFamily: s.fontFamily,
+        fontFamily: familyOf(s),
         fontSize: s.fontSize,
         fontWeight: s.fontWeight,
         fontStyle: s.fontStyle,
