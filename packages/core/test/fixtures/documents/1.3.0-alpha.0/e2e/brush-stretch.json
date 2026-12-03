@@ -1,0 +1,123 @@
+{
+  "kind": "project",
+  "name": "brush-stretch",
+  "fps": 30,
+  "viewport": {
+    "width": 960,
+    "height": 540
+  },
+  "theme": {
+    "colors": {
+      "bg": "#0d0f15",
+      "card": "#161a21",
+      "primary": "#6990dd",
+      "accent": "#e8617c"
+    }
+  },
+  "tracks": [
+    {
+      "id": "brush-stretch",
+      "clip": {
+        "kind": "composition",
+        "duration": 2,
+        "variables": [],
+        "nodes": [
+          {
+            "id": "",
+            "type": "canvas2d",
+            "parentId": null,
+            "layerOrder": 0,
+            "props": {
+              "fill": "#fcfcfa"
+            }
+          },
+          {
+            "id": "rect0",
+            "type": "rect",
+            "parentId": null,
+            "layerOrder": 0,
+            "props": {
+              "width": "fill",
+              "height": "fill",
+              "flow": "freeform",
+              "align": {
+                "x": 0,
+                "y": 0
+              }
+            }
+          },
+          {
+            "id": "path0",
+            "type": "path",
+            "parentId": "rect0",
+            "layerOrder": 0,
+            "props": {
+              "width": 960,
+              "height": 540,
+              "data": "M -0.44 -0.244 C -0.41667 -0.265 -0.35 -0.34667 -0.3 -0.37 C -0.25 -0.39333 -0.19333 -0.40033 -0.14 -0.384 C -0.08667 -0.36767 -0.03 -0.3 0.02 -0.272 C 0.07 -0.244 0.11333 -0.216 0.16 -0.216 C 0.20667 -0.216 0.25333 -0.244 0.3 -0.272 C 0.34667 -0.3 0.41667 -0.36533 0.44 -0.384",
+              "stroke": {
+                "weight": 90,
+                "fill": "#7a3b66",
+                "brush": {
+                  "type": "stretch",
+                  "shape": "M 0 20 C 20 4 50 6 70 10 L 100 2 L 78 18 L 98 20 L 74 28 L 96 34 L 70 38 L 88 46 C 60 48 30 52 4 42 L 14 36 L 0 30 L 10 26 Z"
+                }
+              }
+            }
+          },
+          {
+            "id": "path1",
+            "type": "path",
+            "parentId": "rect0",
+            "layerOrder": 1,
+            "props": {
+              "width": 960,
+              "height": 540,
+              "data": "M -0.44 0.056 C -0.41667 0.035 -0.35 -0.04667 -0.3 -0.07 C -0.25 -0.09333 -0.19333 -0.10033 -0.14 -0.084 C -0.08667 -0.06767 -0.03 0 0.02 0.028 C 0.07 0.056 0.11333 0.084 0.16 0.084 C 0.20667 0.084 0.25333 0.056 0.3 0.028 C 0.34667 0 0.41667 -0.06533 0.44 -0.084",
+              "stroke": {
+                "weight": 90,
+                "fill": "#2a4fa8",
+                "brush": {
+                  "type": "stretch",
+                  "shape": "M 0 20 C 20 4 50 6 70 10 L 100 2 L 78 18 L 98 20 L 74 28 L 96 34 L 70 38 L 88 46 C 60 48 30 52 4 42 L 14 36 L 0 30 L 10 26 Z",
+                  "reverse": true
+                }
+              }
+            }
+          },
+          {
+            "id": "path2",
+            "type": "path",
+            "parentId": "rect0",
+            "layerOrder": 2,
+            "props": {
+              "width": 960,
+              "height": 540,
+              "data": "M -0.4 0.4 C -0.35 0.36333 -0.2 0.17167 -0.1 0.18 C 0 0.18833 0.11333 0.44333 0.2 0.45 C 0.28667 0.45667 0.38333 0.25833 0.42 0.22",
+              "stroke": {
+                "weight": 60,
+                "fill": "#2f7d4f",
+                "profile": "leaf",
+                "brush": {
+                  "type": "stretch",
+                  "shape": [
+                    {
+                      "data": "M 0 10 Q 50 -10 100 10 Q 50 30 0 10 Z"
+                    },
+                    {
+                      "data": "M 4 9 L 92 9.6 L 92 10.4 L 4 11 Z",
+                      "fill": "white/60"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        ],
+        "commands": []
+      },
+      "duration": 2
+    }
+  ],
+  "formatVersion": 1
+}
