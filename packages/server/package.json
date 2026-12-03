@@ -1,6 +1,6 @@
 {
   "name": "@motionscript/server",
-  "version": "1.3.1-alpha.0",
+  "version": "1.3.1",
   "description": "Render Motion Script projects to images and video on a server (Node, Bun or Deno), in-process on the native renderer, encoding with the host's ffmpeg.",
   "repository": {
     "type": "git",
