@@ -1,0 +1,169 @@
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { CliError } from './output.js';
+import { editorsDir } from './paths.js';
+
+/**
+ * The editor connection: an editor application that can take a document publishes one file per install in
+ * `<MOTIONSCRIPT_HOME>/editors/<id>.json` (mode 0600). `launch` says how to start it; `running` is present while it
+ * runs and carries a token minted for that run, the URLs of its status and open endpoints, and its MCP surfaces.
+ */
+export interface EditorFile {
+    protocol: 1;
+    id: string;
+    name: string;
+    version?: string;
+    launch?: { command: string; args?: string[] };
+    running?: {
+        pid: number;
+        startedAt?: string;
+        token: string;
+        status: string;
+        open: string;
+        mcp?: Record<string, string>;
+    };
+}
+
+export interface EditorStatus {
+    /** The editor can take a document now: someone is signed in, or a workspace is open. */
+    ready: boolean;
+    workspace?: string | null;
+    project?: string | null;
+}
+
+/** An editor as the CLI reports it: never the token. */
+export interface Editor {
+    id: string;
+    name: string;
+    version?: string;
+    file: string;
+    installed: boolean;
+    running: boolean;
+    /** A `running` block whose process is gone: the editor quit without saying so. */
+    stale: boolean;
+    status?: EditorStatus;
+    /** Why `status` is missing while `running` is true. */
+    statusError?: string;
+    mcp: string[];
+}
+
+export function readEditorFiles(dir = editorsDir()): Array<{ file: string; editor: EditorFile }> {
+    if (!fs.existsSync(dir)) return [];
+    const out: Array<{ file: string; editor: EditorFile }> = [];
+    for (const name of fs.readdirSync(dir).filter((n) => n.endsWith('.json')).sort()) {
+        const file = path.join(dir, name);
+        try {
+            const editor = JSON.parse(fs.readFileSync(file, 'utf8')) as EditorFile;
+            if (editor && editor.protocol === 1 && typeof editor.id === 'string' && typeof editor.name === 'string') out.push({ file, editor });
+        } catch {
+            // A file being rewritten, or someone else's: skipped rather than failing the listing.
+        }
+    }
+    return out;
+}
+
+export function isAlive(pid: number): boolean {
+    try {
+        process.kill(pid, 0);
+        return true;
+    } catch (err) {
+        return (err as NodeJS.ErrnoException).code === 'EPERM';
+    }
+}
+
+export async function listEditors(options: { dir?: string; probe?: boolean } = {}): Promise<Editor[]> {
+    const editors: Editor[] = [];
+    for (const { file, editor } of readEditorFiles(options.dir)) {
+        const running = editor.running && isAlive(editor.running.pid) ? editor.running : undefined;
+        const entry: Editor = {
+            id: editor.id,
+            name: editor.name,
+            ...(editor.version && { version: editor.version }),
+            file,
+            installed: Boolean(editor.launch),
+            running: Boolean(running),
+            stale: Boolean(editor.running && !running),
+            mcp: running?.mcp ? Object.keys(running.mcp) : [],
+        };
+        if (running && options.probe !== false) {
+            try {
+                entry.status = await fetchStatus(editor);
+            } catch (err) {
+                entry.statusError = (err as Error).message;
+            }
+        }
+        editors.push(entry);
+    }
+    return editors;
+}
+
+export async function fetchStatus(editor: EditorFile, timeoutMs = 2000): Promise<EditorStatus> {
+    const running = requireRunning(editor);
+    const res = await fetch(running.status, { headers: { authorization: `Bearer ${running.token}` }, signal: AbortSignal.timeout(timeoutMs) });
+    if (!res.ok) throw new Error(`${editor.name} answered ${res.status} on its status endpoint.`);
+    const json = await res.json() as Partial<EditorStatus>;
+    return { ready: json.ready === true, workspace: json.workspace ?? null, project: json.project ?? null };
+}
+
+export interface OpenResult {
+    projectId?: string;
+    name?: string;
+}
+
+export async function postOpen(editor: EditorFile, documentPath: string, timeoutMs = 120_000): Promise<OpenResult> {
+    const running = requireRunning(editor);
+    const res = await fetch(running.open, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${running.token}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ path: documentPath }),
+        signal: AbortSignal.timeout(timeoutMs),
+    });
+    const text = await res.text();
+    let json: Record<string, unknown> = {};
+    try {
+        json = text ? JSON.parse(text) as Record<string, unknown> : {};
+    } catch {
+        // Reported below with the status.
+    }
+    if (!res.ok) {
+        const message = typeof json.error === 'string' ? json.error : text.slice(0, 300) || `HTTP ${res.status}`;
+        const issues = Array.isArray(json.issues) ? json.issues.filter((i): i is string => typeof i === 'string') : [];
+        const listed = issues.length ? `\n${issues.slice(0, 10).map((i) => `  - ${i}`).join('\n')}${issues.length > 10 ? `\n  … and ${issues.length - 10} more` : ''}` : '';
+        throw new CliError(`${editor.name} could not open the document: ${message}${listed}`, typeof json.fix === 'string' ? json.fix : undefined, 'OPEN_FAILED');
+    }
+    return {
+        ...(typeof json.projectId === 'string' && { projectId: json.projectId }),
+        ...(typeof json.name === 'string' && { name: json.name }),
+    };
+}
+
+/** Starts an installed editor, detached: it outlives this command. */
+export function launchEditor(editor: EditorFile): void {
+    if (!editor.launch) throw new CliError(`${editor.name} has no launch command in its editor file.`, `Start ${editor.name} yourself, then run the command again.`, 'NOT_LAUNCHABLE');
+    const child = spawn(editor.launch.command, editor.launch.args ?? [], { detached: true, stdio: 'ignore' });
+    child.on('error', () => undefined);
+    child.unref();
+}
+
+/** Re-reads the editor's file until it runs and is ready, or `timeoutMs` passes. */
+export async function waitForReady(id: string, options: { dir?: string; timeoutMs?: number; intervalMs?: number } = {}): Promise<EditorFile | null> {
+    const deadline = Date.now() + (options.timeoutMs ?? 60_000);
+    while (Date.now() < deadline) {
+        const found = readEditorFiles(options.dir).find(({ editor }) => editor.id === id)?.editor;
+        if (found?.running && isAlive(found.running.pid)) {
+            try {
+                if ((await fetchStatus(found)).ready) return found;
+            } catch {
+                // Still starting.
+            }
+        }
+        await new Promise((resolve) => setTimeout(resolve, options.intervalMs ?? 1000));
+    }
+    return null;
+}
+
+function requireRunning(editor: EditorFile): NonNullable<EditorFile['running']> {
+    if (!editor.running) throw new CliError(`${editor.name} is not running.`, undefined, 'NOT_RUNNING');
+    return editor.running;
+}

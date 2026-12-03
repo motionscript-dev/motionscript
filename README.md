@@ -47,12 +47,31 @@ text, audio and 3D are all supported. See the
 
 ## Getting started
 
-Install the library with the browser backend. Until 0.1.0 every release is a
-prerelease on the `alpha` dist-tag, so install that tag to get every package
-from the same release:
+### From a terminal or a coding agent
+
+The `motionscript` command makes a video from a JSON document with nothing
+installed beforehand: `npx` fetches it, and it draws on the machine's GPU.
 
 ```bash
-npm install @motionscript/sdk@alpha @motionscript/browser@alpha
+npx @motionscript/cli init my-video     # video.json and public/
+cd my-video
+npx @motionscript/cli check             # problems a render would hit
+npx @motionscript/cli still --at 1s     # PNGs to look at
+npx @motionscript/cli render            # out/my-video.mp4 (needs ffmpeg)
+```
+
+`npx @motionscript/cli doctor` says what this machine can render and how to fix
+what it lacks. Coding agents use the same commands with `--json`; the
+[coding agents guide](https://motionscript.dev/docs/framework-quickstarts/coding-agents)
+has the skill that teaches them.
+
+### In an application
+
+Install the library with the browser backend; every package is released at
+the same version, so keep them in step:
+
+```bash
+npm install @motionscript/sdk @motionscript/browser
 ```
 
 Then open a document on an engine (a browser with WebGPU is required;
@@ -85,6 +104,7 @@ This is a pnpm + Turborepo monorepo. The published pieces:
 | [`@motionscript/browser`](packages/browser) | The browser platform: `createBrowserEngine`, the video exporter, stills, and audio playback, drawn by the renderer. |
 | [`@motionscript/react`](packages/react) | React bindings: a hook that owns a session and a component that draws it. |
 | [`@motionscript/server`](packages/server) | Renders projects to stills and video from Node, Bun or Deno, in-process on the native renderer. No browser. |
+| [`@motionscript/cli`](packages/cli) | The `motionscript` command: start, check and render a video from a terminal or a coding agent, and hand it to an editor. |
 | [`packages/components/*`](packages/components) | Component kits: `charts`, `code`, `geography` and `math`. |
 | [`packages/docs`](packages/docs) | The documentation pages behind motionscript.dev/docs; edit a page here. |
 

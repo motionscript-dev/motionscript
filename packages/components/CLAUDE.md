@@ -194,5 +194,5 @@ dependency, or copied into a project from the same source (the files each
 
 ## Docs
 
-- [`cli`](../cli/README.md) and [`sdk`](../sdk/README.md) READMEs; [Rules III](../../RULES.md); [why](../core/docs/why.md#one-registry-per-engine-a-decorator-declares-it-does-not-register), [why](../core/docs/why.md#node-types-are-factory-specs-not-decorated-classes)
+- The [`sdk`](../sdk/README.md) README; [Rules III](../../RULES.md); [why](../core/docs/why.md#one-registry-per-engine-a-decorator-declares-it-does-not-register), [why](../core/docs/why.md#node-types-are-factory-specs-not-decorated-classes)
 - [Build orchestration](../../scripts/runbooks/build-orchestration.md), [Release and CI](../../scripts/runbooks/release-and-ci.md)

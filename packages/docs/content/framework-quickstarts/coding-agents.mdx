@@ -1,0 +1,67 @@
+---
+sidebar_position: 4
+title: Coding agents
+---
+
+# Coding agents
+
+Ask a coding agent (Claude Code, Codex, Cursor, Gemini CLI and others) to "build
+this with Motionscript" and it writes the document, checks it, looks at frames
+and renders the video, with the [command line](./command-line) underneath.
+
+## Install the skill
+
+The skill teaches the agent the document format, the commands, and how to make
+a video that reads well. Install it once per machine:
+
+```bash
+npx skills add motionscript-dev/skills
+```
+
+In Claude Code, the plugin brings the skill and keeps it up to date:
+
+```bash
+claude plugin marketplace add motionscript-dev/skills
+claude plugin install motionscript@motionscript
+```
+
+Then ask: *Build a 20-second explainer of the Pythagorean theorem with
+Motionscript.*
+
+## What the agent runs
+
+Nothing needs installing beforehand: the agent runs `npx @motionscript/cli`, and
+npm fetches it the first time.
+
+1. `doctor --json`: what this machine can render; the agent relays a fix (such
+   as installing ffmpeg) and asks before installing anything.
+2. `init`, then `nodes --json` to learn what a document may name.
+3. It writes `video.json`, then `check --json` until no error is left.
+4. `still --at …` and it reads the PNGs: it looks at its own frames.
+5. `render` when you approve, or ask for the file.
+
+Every command answers with `--json`, and a failure carries a `fix` line saying
+what to do next.
+
+## Handing a project to an editor
+
+An editor application installed on the machine can register itself so the
+command line can reach it: one file per install in `~/.motionscript/editors/`,
+naming how to start it and, while it runs, a status endpoint, an open endpoint
+and its MCP surfaces, behind a token minted for that run.
+
+- `npx @motionscript/cli editors` lists them.
+- `npx @motionscript/cli open` imports the project into the editor as a new
+  project, starting an installed editor when none runs.
+- `npx @motionscript/cli mcp --surface scene` is an MCP server on stdio that
+  forwards to the running editor's tools, so an agent can keep editing the open
+  project live. It lists no tools while no editor runs, and tells the client
+  when one starts or quits.
+
+The file format is in the [`@motionscript/cli` README](https://github.com/motionscript-dev/motionscript/tree/main/packages/cli#editors).
+
+## Projects you were sent
+
+A project with node types of its own (`init --code`) runs its own code when it
+renders. Read its `src/` before rendering a project from someone else, as you
+would before running any script.

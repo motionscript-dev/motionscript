@@ -1,0 +1,57 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { numberFlag } from '../args.js';
+import type { Context } from '../context.js';
+import { CliError, type Outcome } from '../output.js';
+import { withEngine } from '../session.js';
+import { checkDocument, formatCheck } from './check.js';
+
+const CODECS = ['avc', 'hevc', 'av1', 'vp9'] as const;
+type Codec = (typeof CODECS)[number];
+
+function slug(name: string): string {
+    return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'video';
+}
+
+export async function render(ctx: Context): Promise<Outcome> {
+    const { flags, cwd } = ctx.inv;
+    const codec = flags.codec as Codec | undefined;
+    if (codec && !CODECS.includes(codec)) throw new CliError(`--codec must be one of ${CODECS.join(', ')}.`, undefined, 'INVALID_OPTION');
+    const quality = flags.quality;
+    if (quality && quality !== 'high' && quality !== 'standard') throw new CliError('--quality must be high or standard.', undefined, 'INVALID_OPTION');
+    const scale = numberFlag(flags.scale, 'scale');
+    return withEngine(ctx, async (session) => {
+        const { engine, document, project } = session;
+        if (!flags.force) {
+            const result = await checkDocument(session);
+            if (!result.ok) throw new CliError(formatCheck('The document', result), 'Fix the errors (`motionscript check`), or pass --force to render anyway.', 'INVALID_DOCUMENT');
+        }
+        const name = (document as { name?: string } | undefined)?.name ?? await engine.projectName();
+        const out = path.resolve(cwd, flags.out ?? path.join(project.root, 'out', `${slug(name)}.${codec === 'vp9' ? 'webm' : 'mp4'}`));
+        const container = path.extname(out).toLowerCase() === '.webm' ? 'webm' : 'mp4';
+        fs.mkdirSync(path.dirname(out), { recursive: true });
+        const started = Date.now();
+        let shown = -1;
+        await engine.renderVideoFile(out, {
+            document,
+            container,
+            codec,
+            quality: quality as 'high' | 'standard' | undefined,
+            scale,
+            onProgress: (p) => {
+                const step = Math.floor(p * 10);
+                if (step > shown) {
+                    shown = step;
+                    ctx.io.err(`Rendering… ${step * 10}%`);
+                }
+            },
+        });
+        for (const m of session.messages) ctx.io.err(`${m.type}: ${m.text}`);
+        const bytes = fs.statSync(out).size;
+        const seconds = (Date.now() - started) / 1000;
+        return {
+            json: { file: out, bytes, container, seconds, messages: session.messages },
+            text: `Rendered ${out} (${(bytes / 1e6).toFixed(1)} MB) in ${seconds.toFixed(1)} s.`,
+        };
+    });
+}

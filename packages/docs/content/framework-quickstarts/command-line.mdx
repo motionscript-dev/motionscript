@@ -1,0 +1,95 @@
+---
+sidebar_position: 3
+title: Command line
+---
+
+# Command line quickstart
+
+Make a video from a terminal with nothing installed first: `npx` fetches the
+`motionscript` command, which draws on your GPU and encodes with your ffmpeg. No
+browser, no editor, no project setup.
+
+## 1. Check the machine
+
+```bash
+npx @motionscript/cli doctor
+```
+
+It lists Node, the renderer, the GPU adapter, ffmpeg and ffprobe, each with the
+command that fixes it when it is missing. Stills need only the GPU; video also
+needs ffmpeg (`brew install ffmpeg`, `sudo apt-get install ffmpeg` or
+`winget install Gyan.FFmpeg`).
+
+## 2. Start a video
+
+```bash
+npx @motionscript/cli init my-video --size 1920x1080
+cd my-video
+```
+
+`init` writes `video.json`, a project document with one scene, and an empty
+`public/` folder for images, clips, sound and fonts. `--size short` makes a
+1080 × 1920 vertical video.
+
+A document is JSON: scenes (tracks), each a clip of nodes with their starting
+props, and commands placed at times that animate them.
+
+```json
+{
+  "id": "title-in",
+  "type": "fadeTo",
+  "targetId": "title",
+  "at": 0.5,
+  "duration": 1,
+  "args": { "opacity": 1 }
+}
+```
+
+`npx @motionscript/cli nodes` lists the node types a document may name, and
+`npx @motionscript/cli nodes text` shows one type's props and the commands it
+takes with their arguments.
+
+## 3. Check, look, render
+
+```bash
+npx @motionscript/cli check                       # problems a render would hit
+npx @motionscript/cli still --at first,1s,last    # PNGs in out/stills
+npx @motionscript/cli render                      # out/my-video.mp4
+```
+
+`check` catches what a render would not complain about: a node type or command
+the engine cannot build (it would draw nothing), a file missing from `public/`,
+a font that is not declared (text would fall back to another face). `still` and
+`render` run it first.
+
+## Assets and fonts
+
+Put files in `public/` and name them relative to it: `"src": "clips/intro.mp4"`.
+Every file there is declared to the engine for you. A font is named by its file:
+`public/fonts/Lora-Bold.ttf` is the family `Lora` at weight 700. Text with no
+`fontFamily` is set in Inter, which ships with the command.
+
+## Node types of your own
+
+```bash
+npx @motionscript/cli init my-video --code
+```
+
+makes a package whose `src/project.ts` exports the node types its documents may
+name: every kit, plus components you write (see [Custom nodes](../custom-node/introduction)).
+The command renders it with the project's own installed engine.
+
+## Every command
+
+Each takes `--json` (one JSON value on stdout, `{ "error": { code, message, fix } }`
+on failure) and `--cwd <dir>`; `npx @motionscript/cli --help` lists the options.
+
+| Command | Does |
+| --- | --- |
+| `init [dir]` | A new project: `video.json`, `public/` |
+| `doctor` | What this machine can render, and the fix for what it lacks |
+| `nodes [type]` | The node types and commands a document may name |
+| `check [file]` | Problems a render would hit |
+| `still [file]` | PNGs of chosen frames |
+| `render [file]` | The video file |
+| `editors`, `open [file]`, `mcp` | Hand the project to an installed editor ([Coding agents](./coding-agents)) |

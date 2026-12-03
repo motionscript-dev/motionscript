@@ -4,6 +4,7 @@ packages:
   - "apps/shaders"
   - "packages/core"
   - "packages/server"
+  - "packages/cli"
   - "packages/react"
   - "packages/browser"
   - "packages/runtime"

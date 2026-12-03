@@ -1,0 +1,98 @@
+# @motionscript/cli
+
+The `motionscript` command: start, check and render a [Motion Script](https://motionscript.dev)
+video from a terminal or a coding agent, with no editor and no browser. Frames are
+drawn on the machine's GPU by [`@motionscript/server`](../server); video is encoded
+by your own ffmpeg.
+
+```bash
+npx @motionscript/cli init my-video        # video.json and public/
+cd my-video
+npx @motionscript/cli check                # what a render would trip on
+npx @motionscript/cli still --at first,1s,last
+npx @motionscript/cli render               # out/my-video.mp4
+```
+
+Every command takes `--json` (one JSON value on stdout; progress and warnings on
+stderr; exit code 1 on failure, with `{ "error": { code, message, fix } }`) and
+`--cwd <dir>`. `motionscript --help` lists the options.
+
+| Command | Does |
+| --- | --- |
+| `init [dir]` | `video.json` (a one-scene project document), `public/`, `.gitignore`. `--size 1920x1080\|landscape\|short\|square`, `--fps`, `--duration`, `--name`, `--force`. `--code` makes a package whose `src/project.ts` can add node types of its own, and installs it. |
+| `doctor` | Node, the renderer build, the GPU adapter, ffmpeg and ffprobe, the audio mixer, each with the fix for this OS; the project here; the registered editors. Exit 1 when stills cannot render. |
+| `nodes [type]` | Every node type a document may name, with its commands; with a type, its props (the starting state) and each command's arguments. |
+| `check [file]` | Node types and commands the engine cannot build, structural errors, files missing from `public/`, undeclared fonts, and `to`/`set` where a named command says it better. Exit 1 on an error. |
+| `still [file]` | PNGs of frames: `--at first,mid,last,90,2.5s` (a whole number is a frame, a decimal or `s` a time), `--scale` (default 0.5), `--out` (default `out/stills`). |
+| `render [file]` | The video: `--out` (`.mp4` or `.webm`), `--codec avc\|hevc\|av1\|vp9`, `--quality high\|standard`, `--scale`. |
+| `editors` | Editors registered on this machine and whether they run and can take a document. |
+| `open [file]` | Hands the document to an editor as a new project, starting an installed one when none runs. |
+| `mcp --surface <name>` | An MCP server on stdio that forwards to the running editor's MCP surface, and lists no tools while none runs. |
+
+`still`, `render` and `open` run `check` first and refuse a document with errors
+(`--force` renders anyway). `[file]` defaults to `./video.json`.
+
+## Projects
+
+- **A document project** (what `init` makes) is a folder with a document and a
+  `public/` folder. It renders on this package's own engine with every kit
+  (`charts`, `code`, `geography`, `math`). Nothing is installed in the folder.
+- **A code project** (`init --code`) is a package depending on
+  `@motionscript/server`; its `src/project.ts` exports the node types its
+  documents name, kits and its own. It renders on the project's engine, never
+  this package's: a node class from a second copy of core is not an instance of
+  the first copy's classes and draws as an empty placeholder. Rendering a code
+  project runs its code, so read a project you were sent before rendering it.
+
+**Assets** go in `public/` and a document names them relative to it
+(`"src": "clips/intro.mp4"`). Every file there is declared to the engine for you:
+images by their header, video and audio through ffprobe, fonts by file name
+(`public/fonts/Lora-Bold.ttf` is `Lora` at 700). An undeclared image draws nothing
+and an undeclared font falls back without an error, which is why `check` names
+both.
+
+**Text** with no `fontFamily` is set in Inter; Inter (400, 500, 700) and
+JetBrains Mono (400, 700) ship with this package under the SIL Open Font
+License (`fonts/*/OFL.txt`).
+
+## Editors
+
+An editor application that can take a document publishes an *editor connection*:
+one file per install, `~/.motionscript/editors/<id>.json` (mode 0600;
+`MOTIONSCRIPT_HOME` moves `~/.motionscript`).
+
+```json
+{
+  "protocol": 1,
+  "id": "com.example.editor",
+  "name": "Example Editor",
+  "version": "1.0.0",
+  "launch": { "command": "/usr/bin/open", "args": ["-a", "/Applications/Example Editor.app", "--args"] },
+  "running": {
+    "pid": 4242,
+    "token": "<minted for this run>",
+    "status": "http://127.0.0.1:4517/status",
+    "open": "http://127.0.0.1:4517/open",
+    "mcp": { "scene": "http://127.0.0.1:4517/mcp/scene" }
+  }
+}
+```
+
+- `launch` is how to start it; `running` is present while it runs and removed
+  when it quits (a `running` whose `pid` is gone is stale).
+- Every request carries `Authorization: Bearer <token>`.
+- `GET status` answers `{ "ready": boolean, "workspace": string | null, "project": string | null }`;
+  `ready` is false until the editor can take a document (signed in, a workspace open).
+- `POST open` with `{ "path": "<absolute path to the document>" }` imports it, with
+  the assets in the `public/` beside it, as a new project, and answers
+  `{ "projectId", "name" }`, or an error status with `{ "error", "fix"? }`.
+- `mcp` maps surface names to Streamable HTTP MCP endpoints; `motionscript mcp
+  --surface <name>` serves the running editor's on stdio, so an agent registers
+  one command and never handles the token or the port.
+
+## Checks
+
+`pnpm --filter @motionscript/cli test`: the pure logic, the editor connection
+and the MCP proxy against a stand-in editor, and the commands end to end. The
+cases that render skip where there is no GPU adapter (they run on Metal, and on
+lavapipe in CI's server lane).

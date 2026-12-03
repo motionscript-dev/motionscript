@@ -108,9 +108,10 @@ of anything under `apps/` (their `typecheck` runs).
 
 ## Changesets
 
-`.changeset/config.json` has one `fixed` group of the 14 public packages (`core`,
-`runtime`, `browser`, `renderer`, `react`, `server`, `cli`, `sdk`
-and the seven kits): a bump to any moves all to one version. `access` is
+`.changeset/config.json` has one `fixed` group of the 19 public packages (`core`,
+`docs`, `runtime`, `browser`, `renderer`, `react`, `server`, `cli`, `sdk`, the
+four kits, `renderer-native` and its five platform packages): a bump to any
+moves all to one version. `access` is
 `public`, `baseBranch` `main`, `updateInternalDependencies` `patch`, and
 `privatePackages` is `{ "version": false, "tag": false }`, so the apps, `e2e` and
 `docs` are neither versioned nor tagged.

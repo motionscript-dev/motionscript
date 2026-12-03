@@ -1,0 +1,171 @@
+import path from 'node:path';
+import type { MotionScriptServerEngine } from '@motionscript/server';
+import type { Context } from '../context.js';
+import { MEDIA_EXTENSIONS, type ScannedAssets } from '../manifest.js';
+import type { Outcome } from '../output.js';
+import { withEngine, type EngineSession } from '../session.js';
+
+export interface CheckIssue {
+    severity: 'error' | 'warning';
+    path: string;
+    message: string;
+    fix?: string;
+}
+
+export interface CheckResult {
+    ok: boolean;
+    errors: number;
+    warnings: number;
+    issues: CheckIssue[];
+}
+
+/** Everything `check` reports, for `still`, `render` and `open` to refuse a document on. */
+export async function checkDocument(session: EngineSession): Promise<CheckResult> {
+    const { engine, document, opened } = session;
+    const issues: CheckIssue[] = [];
+    const validation = await engine.validate(document);
+    for (const issue of validation.issues) issues.push({ severity: 'error', ...issue, ...fixFor(issue.message) });
+    if (document !== undefined && validation.issues.every((i) => i.path !== '')) {
+        const clips = clipsOf(document);
+        issues.push(...commandWarnings(clips));
+        issues.push(...assetIssues(clips, opened.assets));
+        issues.push(...await fontIssues(clips, opened.assets, engine));
+    }
+    for (const skipped of opened.assets.skipped) {
+        issues.push({ severity: 'warning', path: `public/${skipped.file}`, message: `Not declared to the engine: ${skipped.reason}.` });
+    }
+    const errors = issues.filter((i) => i.severity === 'error').length;
+    return { ok: errors === 0, errors, warnings: issues.length - errors, issues };
+}
+
+export async function check(ctx: Context): Promise<Outcome> {
+    return withEngine(ctx, async (session) => {
+        const result = await checkDocument(session);
+        const name = session.project.documentPath ? path.relative(ctx.inv.cwd, session.project.documentPath) || session.project.documentPath : 'the project entry';
+        return {
+            json: { document: session.project.documentPath, ...result },
+            text: formatCheck(name, result),
+            exitCode: result.ok ? 0 : 1,
+        };
+    });
+}
+
+export function formatCheck(name: string, result: CheckResult): string {
+    if (result.issues.length === 0) return `${name}: no problems.`;
+    const lines = [`${name}: ${result.errors} error(s), ${result.warnings} warning(s)`];
+    for (const issue of result.issues) {
+        lines.push(`${issue.severity === 'error' ? '✗' : '!'} ${issue.path || '(document)'}: ${issue.message}`);
+        if (issue.fix) lines.push(`    fix: ${issue.fix}`);
+    }
+    return lines.join('\n');
+}
+
+function fixFor(message: string): { fix?: string } {
+    if (/node type .* not registered|unknown node type/i.test(message)) return { fix: '`motionscript nodes` lists every type this project can name.' };
+    if (/command/i.test(message) && /not registered|unknown|does not take|cannot/i.test(message)) return { fix: '`motionscript nodes <type>` lists the commands a type takes and their arguments.' };
+    return {};
+}
+
+interface Clip {
+    /** `tracks[2].clip`, or `` for a lone clip. */
+    at: string;
+    nodes: Array<{ id?: string; type?: string; props?: Record<string, unknown> }>;
+    commands: Array<{ id?: string; type?: string; targetId?: string }>;
+}
+
+function clipsOf(document: unknown): Clip[] {
+    const doc = document as { kind?: string; tracks?: Array<{ clip?: unknown }> } & Partial<Clip>;
+    const asClip = (value: unknown, at: string): Clip | null => {
+        const clip = value as Partial<Clip> | undefined;
+        if (!clip || !Array.isArray(clip.nodes)) return null;
+        return { at, nodes: clip.nodes, commands: Array.isArray(clip.commands) ? clip.commands : [] };
+    };
+    if (doc?.kind === 'project') {
+        return (doc.tracks ?? []).map((t, i) => asClip(t.clip, `tracks[${i}].clip`)).filter((c): c is Clip => c !== null);
+    }
+    const lone = asClip(doc, '');
+    return lone ? [lone] : [];
+}
+
+const prefixed = (clip: Clip, rest: string) => (clip.at ? `${clip.at}.${rest}` : rest);
+
+/** `to` and `set` are the editor user's: an authored scene says what changes with the command that names it. */
+function commandWarnings(clips: Clip[]): CheckIssue[] {
+    const issues: CheckIssue[] = [];
+    for (const clip of clips) {
+        clip.commands.forEach((command, i) => {
+            if (command.type === 'to' || command.type === 'set') {
+                const target = clip.nodes.find((n) => n.id === command.targetId)?.type;
+                issues.push({
+                    severity: 'warning',
+                    path: prefixed(clip, `commands[${i}]`),
+                    message: `"${command.type}" sets raw props; animate with the command that names the change (moveTo, fadeTo, scaleTo, …).`,
+                    fix: `\`motionscript nodes ${target ?? '<type>'}\` lists the commands it takes.`,
+                });
+            }
+        });
+    }
+    return issues;
+}
+
+function isLocalMedia(value: string): boolean {
+    if (/^[a-z][a-z0-9+.-]*:/i.test(value) || value.startsWith('//')) return false;
+    return MEDIA_EXTENSIONS.has(path.extname(value.split(/[?#]/)[0]).toLowerCase());
+}
+
+function assetIssues(clips: Clip[], assets: ScannedAssets): CheckIssue[] {
+    const declared = new Set<string>();
+    for (const table of Object.values(assets.manifest)) for (const key of Object.keys(table)) declared.add(key.replace(/^\//, ''));
+    const skipped = new Map(assets.skipped.map((s) => [s.file, s.reason]));
+    const issues: CheckIssue[] = [];
+    for (const clip of clips) {
+        clip.nodes.forEach((node, i) => {
+            walkStrings(node.props, `props`, (value, where) => {
+                if (!isLocalMedia(value)) return;
+                const key = value.replace(/^\.?\//, '').split(/[?#]/)[0];
+                if (declared.has(key)) return;
+                const why = skipped.get(key);
+                issues.push({
+                    severity: 'error',
+                    path: prefixed(clip, `nodes[${i}].${where}`),
+                    message: why ? `${value} is in public/ but cannot be used: ${why}.` : `${value} is not in public/.`,
+                    fix: why ? 'Run `motionscript doctor`.' : `Put the file at public/${key}, or fix the path (it is relative to public/).`,
+                });
+            });
+        });
+    }
+    return issues;
+}
+
+async function fontIssues(clips: Clip[], assets: ScannedAssets, engine: MotionScriptServerEngine): Promise<CheckIssue[]> {
+    const families = new Set(Object.values(assets.manifest.font).map((f) => f.fontFamily));
+    const defaults = new Map<string, string | undefined>();
+    const issues: CheckIssue[] = [];
+    const fix = `Use one of ${[...families].map((f) => `"${f}"`).join(', ')}, or add the face to public/fonts/ as <Family>-<Weight>.ttf (e.g. Lora-Bold.ttf).`;
+    for (const clip of clips) {
+        for (const [i, node] of clip.nodes.entries()) {
+            const own = node.props?.fontFamily;
+            if (typeof own === 'string') {
+                if (!families.has(own)) issues.push({ severity: 'warning', path: prefixed(clip, `nodes[${i}].props.fontFamily`), message: `"${own}" is not declared, so the text is set in a fallback face.`, fix });
+                continue;
+            }
+            if (!node.type) continue;
+            if (!defaults.has(node.type)) {
+                const described = await engine.nodeType(node.type);
+                const value = described?.properties.fontFamily?.default;
+                defaults.set(node.type, typeof value === 'string' && value !== '' ? value : undefined);
+            }
+            const inherited = defaults.get(node.type);
+            if (inherited && !families.has(inherited)) {
+                issues.push({ severity: 'warning', path: prefixed(clip, `nodes[${i}]`), message: `A ${node.type} is set in "${inherited}" by default, which is not declared, so it falls back.`, fix: `Set props.fontFamily. ${fix}` });
+            }
+        }
+    }
+    return issues;
+}
+
+function walkStrings(value: unknown, where: string, visit: (value: string, where: string) => void): void {
+    if (typeof value === 'string') visit(value, where);
+    else if (Array.isArray(value)) value.forEach((v, i) => walkStrings(v, `${where}[${i}]`, visit));
+    else if (value && typeof value === 'object') for (const [k, v] of Object.entries(value)) walkStrings(v, `${where}.${k}`, visit);
+}
