@@ -232,7 +232,9 @@ const fills = [
             { type: 'spot', position: [0, 4, 2], angle: 25 }, { type: 'softBox', position: [0, 3, 3], width: 2 },
         ],
         fog: 'bg', fogNear: 4, fogFar: 20, shadows: true,
+        environment: { type: 'studio', intensity: 1, blur: 0 }, exposure: 1, post: [{ type: 'bloom', strength: 0.4 }],
     });
+    const robot = row('model3d', { src: 'robot.glb', scaleX: 0.5, scaleY: 0.5, scaleZ: 0.5 }, group.id);
     const onStage = row('line3d', { points: [[0, 0, 0], [1, 1, 0], [2, 0, 0]], stroke: [{ fill: 'accent', weight: 20 }] }, stage.id);
     const three = [
         'sphere3d', 'plane3d', 'circle3d', 'cylinder3d', 'cone3d', 'capsule3d', 'torus3d', 'torus-knot3d', 'ring3d',
@@ -248,7 +250,7 @@ const fills = [
             row('tube3d', { points: [[0, 0, 0], [1, 1, 0], [2, 0, 1]], radius: 0.1 }, group.id),
             row('extrude3d', { path: 'M0 0 L1 0 L1 1 Z', depth: 0.2 }, group.id),
             row('line3d', { points: [[0, 0, 0], [1, 1, 1]], stroke: { color: 'accent', width: 2 } }, group.id),
-            row('model3d', { src: 'robot.glb', scaleX: 0.5, scaleY: 0.5, scaleZ: 0.5 }, group.id),
+            robot,
         ],
         commands: [
             command('moveTo', cube.id, 0, { x: 1, y: 0.5, z: 0 }),
@@ -260,6 +262,11 @@ const fills = [
             command('lightTo', stage.id, 0, { light: 1, orbit: 120, intensity: 1 }, { duration: 1 }),
             command('lookTo', stage.id, 1, { target: [0, 0, 0] }),
             command('strokeTo', onStage.id, 0, { stroke: [{ fill: 'primary', weight: 10 }] }),
+            command('environmentTo', stage.id, 0, { intensity: 0.5, rotation: 90 }, { duration: 1 }),
+            command('exposureTo', stage.id, 0, { exposure: 1.4 }, { duration: 1 }),
+            command('postTo', stage.id, 0, { pass: 0, strength: 1 }, { duration: 1 }),
+            command('materialTo', cube.id, 0, { roughness: 0.2, metalness: 0.8 }, { duration: 1 }),
+            command('playTo', robot.id, 0, { clipTime: 1 }, { duration: 1 }),
         ],
     };
     write('coverage', 'three', project('three', comp));
