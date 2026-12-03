@@ -1,5 +1,15 @@
 # @motionscript/headless
 
+## 1.2.0-alpha.1
+
+### Patch Changes
+
+- Updated dependencies [cc54a6a]
+- Updated dependencies [2f15145]
+  - @motionscript/renderer@1.2.0-alpha.1
+  - @motionscript/renderer-native@1.2.0-alpha.1
+  - @motionscript/runtime@1.2.0-alpha.1
+
 ## 1.2.0-alpha.0
 
 ### Patch Changes

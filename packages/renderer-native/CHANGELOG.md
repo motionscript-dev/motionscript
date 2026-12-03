@@ -1,5 +1,7 @@
 # @motionscript/renderer-native
 
+## 1.2.0-alpha.1
+
 ## 1.2.0-alpha.0
 
 ### Minor Changes

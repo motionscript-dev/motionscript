@@ -1,6 +1,6 @@
 {
   "name": "@motionscript/code",
-  "version": "1.2.0-alpha.0",
+  "version": "1.2.0-alpha.1",
   "type": "module",
   "description": "Animated, syntax-highlighted code blocks for Motion Script, with token-level append, insert, remove, replace, and highlight transitions.",
   "repository": {
