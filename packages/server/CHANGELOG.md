@@ -1,5 +1,15 @@
 # @motionscript/headless
 
+## 1.3.1-alpha.0
+
+### Patch Changes
+
+- Updated dependencies [2ef8ed0]
+  - @motionscript/core@1.3.1-alpha.0
+  - @motionscript/renderer@1.3.1-alpha.0
+  - @motionscript/renderer-native@1.3.1-alpha.0
+  - @motionscript/runtime@1.3.1-alpha.0
+
 ## 1.3.0
 
 ### Minor Changes
