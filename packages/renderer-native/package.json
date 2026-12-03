@@ -1,6 +1,6 @@
 {
   "name": "@motionscript/renderer-native",
-  "version": "1.2.0-alpha.1",
+  "version": "1.2.0",
   "description": "The Motion Script renderer as a native Node-API addon (Node, Bun, Deno): native wgpu drawing (Metal, Vulkan, DX12), text shaping, shader validation and image codecs. The prebuilt addon comes in a platform package npm picks.",
   "repository": {
     "type": "git",
