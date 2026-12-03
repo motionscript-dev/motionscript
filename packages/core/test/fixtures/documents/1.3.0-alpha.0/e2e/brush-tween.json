@@ -1,0 +1,97 @@
+{
+  "kind": "project",
+  "name": "brush-tween",
+  "fps": 30,
+  "viewport": {
+    "width": 960,
+    "height": 540
+  },
+  "theme": {
+    "colors": {
+      "bg": "#0d0f15",
+      "card": "#161a21",
+      "primary": "#6990dd",
+      "accent": "#e8617c"
+    }
+  },
+  "tracks": [
+    {
+      "id": "brush-tween",
+      "clip": {
+        "kind": "composition",
+        "duration": 2,
+        "variables": [],
+        "nodes": [
+          {
+            "id": "",
+            "type": "canvas2d",
+            "parentId": null,
+            "layerOrder": 0,
+            "props": {
+              "fill": "#fcfcfa"
+            }
+          },
+          {
+            "id": "rect0",
+            "type": "rect",
+            "parentId": null,
+            "layerOrder": 0,
+            "props": {
+              "width": "fill",
+              "height": "fill",
+              "flow": "freeform",
+              "align": {
+                "x": 0,
+                "y": 0
+              }
+            }
+          },
+          {
+            "id": "path0",
+            "type": "path",
+            "parentId": "rect0",
+            "layerOrder": 0,
+            "props": {
+              "width": 960,
+              "height": 540,
+              "data": "M -0.42 0.12 C -0.4 0.07667 -0.34333 -0.08667 -0.3 -0.14 C -0.25667 -0.19333 -0.21 -0.22667 -0.16 -0.2 C -0.11 -0.17333 -0.04667 -0.04333 0 0.02 C 0.04667 0.08333 0.07667 0.17 0.12 0.18 C 0.16333 0.19 0.20833 0.14333 0.26 0.08 C 0.31167 0.01667 0.40167 -0.15333 0.43 -0.2",
+              "stroke": {
+                "weight": 10,
+                "fill": "#23262b",
+                "brush": {
+                  "type": "rough",
+                  "amplitude": 2,
+                  "wavelength": 40,
+                  "passes": 2,
+                  "seed": 5
+                }
+              }
+            }
+          }
+        ],
+        "commands": [
+          {
+            "id": "step0",
+            "type": "strokeTo",
+            "targetId": "path0",
+            "at": 0,
+            "duration": 1.2,
+            "easing": {
+              "kind": "inOut",
+              "args": "quad"
+            },
+            "args": {
+              "stroke": {
+                "brush": {
+                  "amplitude": 30
+                }
+              }
+            }
+          }
+        ]
+      },
+      "duration": 2
+    }
+  ],
+  "formatVersion": 1
+}
