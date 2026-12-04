@@ -1,0 +1,142 @@
+{
+  "kind": "project",
+  "name": "brush-shader",
+  "fps": 30,
+  "viewport": {
+    "width": 960,
+    "height": 540
+  },
+  "theme": {
+    "colors": {
+      "bg": "#0d0f15",
+      "card": "#161a21",
+      "primary": "#6990dd",
+      "accent": "#e8617c"
+    }
+  },
+  "tracks": [
+    {
+      "id": "brush-shader",
+      "clip": {
+        "kind": "composition",
+        "duration": 2,
+        "variables": [],
+        "nodes": [
+          {
+            "id": "",
+            "type": "canvas2d",
+            "parentId": null,
+            "layerOrder": 0,
+            "props": {
+              "fill": "#fcfcfa"
+            }
+          },
+          {
+            "id": "rect0",
+            "type": "rect",
+            "parentId": null,
+            "layerOrder": 0,
+            "props": {
+              "width": "fill",
+              "height": "fill",
+              "flow": "freeform",
+              "align": {
+                "x": 0,
+                "y": 0
+              }
+            }
+          },
+          {
+            "id": "path0",
+            "type": "path",
+            "parentId": "rect0",
+            "layerOrder": 0,
+            "props": {
+              "width": 960,
+              "height": 540,
+              "data": "M -0.44 -0.252 C -0.41667 -0.27 -0.35 -0.34 -0.3 -0.36 C -0.25 -0.38 -0.19333 -0.386 -0.14 -0.372 C -0.08667 -0.358 -0.03 -0.3 0.02 -0.276 C 0.07 -0.252 0.11333 -0.228 0.16 -0.228 C 0.20667 -0.228 0.25333 -0.252 0.3 -0.276 C 0.34667 -0.3 0.41667 -0.356 0.44 -0.372",
+              "stroke": {
+                "weight": 90,
+                "fill": "#c8452f",
+                "brush": {
+                  "type": "shader",
+                  "source": "\nstruct Params { hairs: f32, dry: f32 }\n\nfn brush(in: BrushIn) -> vec4f {\n    let hair = floor((in.across * 0.5 + 0.5) * u.hairs);\n    let load = 0.4 + 0.6 * hash(vec2f(hair, in.seed));\n    return in.paint * (1.0 - smoothstep(load - 0.1, load, in.along * u.dry));\n}",
+                  "seed": 4,
+                  "uniforms": {
+                    "hairs": 40,
+                    "dry": 1
+                  }
+                }
+              }
+            }
+          },
+          {
+            "id": "path1",
+            "type": "path",
+            "parentId": "rect0",
+            "layerOrder": 1,
+            "props": {
+              "width": 960,
+              "height": 540,
+              "data": "M -0.44 0.048 C -0.41667 0.03 -0.35 -0.04 -0.3 -0.06 C -0.25 -0.08 -0.19333 -0.086 -0.14 -0.072 C -0.08667 -0.058 -0.03 0 0.02 0.024 C 0.07 0.048 0.11333 0.072 0.16 0.072 C 0.20667 0.072 0.25333 0.048 0.3 0.024 C 0.34667 0 0.41667 -0.056 0.44 -0.072",
+              "stroke": {
+                "weight": 90,
+                "fill": [
+                  {
+                    "type": "linear-gradient",
+                    "colors": [
+                      "#2a4fa8",
+                      "#c8452f"
+                    ]
+                  }
+                ],
+                "brush": {
+                  "type": "shader",
+                  "source": "\nstruct Params { hairs: f32, dry: f32 }\n\nfn brush(in: BrushIn) -> vec4f {\n    let hair = floor((in.across * 0.5 + 0.5) * u.hairs);\n    let load = 0.4 + 0.6 * hash(vec2f(hair, in.seed));\n    return in.paint * (1.0 - smoothstep(load - 0.1, load, in.along * u.dry));\n}",
+                  "seed": 9,
+                  "uniforms": {
+                    "hairs": 24,
+                    "dry": 0.8
+                  }
+                }
+              }
+            }
+          },
+          {
+            "id": "path2",
+            "type": "path",
+            "parentId": "rect0",
+            "layerOrder": 2,
+            "props": {
+              "width": 960,
+              "height": 540,
+              "data": "M -0.44 0.348 C -0.41667 0.33 -0.35 0.26 -0.3 0.24 C -0.25 0.22 -0.19333 0.214 -0.14 0.228 C -0.08667 0.242 -0.03 0.3 0.02 0.324 C 0.07 0.348 0.11333 0.372 0.16 0.372 C 0.20667 0.372 0.25333 0.348 0.3 0.324 C 0.34667 0.3 0.41667 0.244 0.44 0.228",
+              "stroke": {
+                "weight": 90,
+                "fill": [
+                  {
+                    "type": "image",
+                    "src": "kingfisher.jpg",
+                    "fit": "fill"
+                  }
+                ],
+                "brush": {
+                  "type": "shader",
+                  "source": "\nstruct Params { hairs: f32, dry: f32 }\n\nfn brush(in: BrushIn) -> vec4f {\n    let hair = floor((in.across * 0.5 + 0.5) * u.hairs);\n    let load = 0.4 + 0.6 * hash(vec2f(hair, in.seed));\n    return in.paint * (1.0 - smoothstep(load - 0.1, load, in.along * u.dry));\n}",
+                  "seed": 2,
+                  "uniforms": {
+                    "hairs": 60,
+                    "dry": 0.9
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "commands": []
+      },
+      "duration": 2
+    }
+  ],
+  "formatVersion": 1
+}

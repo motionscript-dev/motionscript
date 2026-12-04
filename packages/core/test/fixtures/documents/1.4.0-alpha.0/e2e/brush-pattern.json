@@ -1,0 +1,108 @@
+{
+  "kind": "project",
+  "name": "brush-pattern",
+  "fps": 30,
+  "viewport": {
+    "width": 960,
+    "height": 540
+  },
+  "theme": {
+    "colors": {
+      "bg": "#0d0f15",
+      "card": "#161a21",
+      "primary": "#6990dd",
+      "accent": "#e8617c"
+    }
+  },
+  "tracks": [
+    {
+      "id": "brush-pattern",
+      "clip": {
+        "kind": "composition",
+        "duration": 2,
+        "variables": [],
+        "nodes": [
+          {
+            "id": "",
+            "type": "canvas2d",
+            "parentId": null,
+            "layerOrder": 0,
+            "props": {
+              "fill": "#fcfcfa"
+            }
+          },
+          {
+            "id": "rect0",
+            "type": "rect",
+            "parentId": null,
+            "layerOrder": 0,
+            "props": {
+              "width": "fill",
+              "height": "fill",
+              "flow": "freeform",
+              "align": {
+                "x": 0,
+                "y": 0
+              }
+            }
+          },
+          {
+            "id": "path0",
+            "type": "path",
+            "parentId": "rect0",
+            "layerOrder": 0,
+            "props": {
+              "width": 960,
+              "height": 540,
+              "data": "M -0.44 0.1 C -0.41667 0.05 -0.35 -0.12333 -0.3 -0.2 C -0.25 -0.27667 -0.19667 -0.35 -0.14 -0.36 C -0.08333 -0.37 0.00667 -0.32 0.04 -0.26 C 0.07333 -0.2 0.07667 -0.05333 0.06 0 C 0.04333 0.05333 -0.03667 0.08333 -0.06 0.06 C -0.08333 0.03667 -0.10667 -0.08333 -0.08 -0.14 C -0.05333 -0.19667 0.03667 -0.27333 0.1 -0.28 C 0.16333 -0.28667 0.24167 -0.24333 0.3 -0.18 C 0.35833 -0.11667 0.425 0.05333 0.45 0.1",
+              "stroke": {
+                "weight": 54,
+                "fill": "#b98a4a",
+                "brush": {
+                  "type": "pattern",
+                  "shape": [
+                    {
+                      "data": "M 2 34 C 2 20 18 2 34 2 C 44 2 46 8 46 12 C 46 26 30 44 14 44 C 4 44 2 38 2 34 Z",
+                      "fill": "#6e4b20"
+                    },
+                    {
+                      "data": "M 5 34 C 5 22 20 5 34 5 C 42 5 43 9 43 12 C 43 25 28 41 14 41 C 6 41 5 37 5 34 Z"
+                    },
+                    {
+                      "data": "M 12 30 C 14 22 24 12 34 11 C 26 16 18 24 16 32 Z",
+                      "fill": "white/45"
+                    }
+                  ],
+                  "gap": -0.45
+                }
+              }
+            }
+          },
+          {
+            "id": "path1",
+            "type": "path",
+            "parentId": "rect0",
+            "layerOrder": 1,
+            "props": {
+              "width": 960,
+              "height": 540,
+              "data": "M -0.44 0.38 C -0.41667 0.365 -0.35 0.30667 -0.3 0.29 C -0.25 0.27333 -0.19333 0.26833 -0.14 0.28 C -0.08667 0.29167 -0.03 0.34 0.02 0.36 C 0.07 0.38 0.11333 0.4 0.16 0.4 C 0.20667 0.4 0.25333 0.38 0.3 0.36 C 0.34667 0.34 0.41667 0.29333 0.44 0.28",
+              "stroke": {
+                "weight": 30,
+                "fill": "#c8452f",
+                "brush": {
+                  "type": "pattern",
+                  "shape": "M 0 10 L 10 0 L 20 10 L 10 20 Z",
+                  "gap": 0.3
+                }
+              }
+            }
+          }
+        ],
+        "commands": []
+      },
+      "duration": 2
+    }
+  ],
+  "formatVersion": 1
+}
