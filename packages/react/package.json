@@ -1,6 +1,6 @@
 {
   "name": "@motionscript/react",
-  "version": "1.3.1",
+  "version": "1.4.0-alpha.0",
   "type": "module",
   "description": "React bindings for Motion Script.",
   "repository": {
