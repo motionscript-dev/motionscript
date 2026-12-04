@@ -15,7 +15,7 @@ Every rule about how a scene looks or moves has exactly one implementation, in `
 ### II. Documents are data; a frame is a function of time
 A scene is a JSON document (Still, Composition, Audio clip, Project) validated by core. Rendering frame `t` depends only on the document, the registry and `t`.
 - A simulation keeps that: its state at `t` is the replay of its steps from its seed, with the parameters the document gave each, so a frame is the same played, sought or split across an export. State may be kept to bound the replay (checkpoints), never as what a frame depends on. A seek into one costs the steps since the nearest checkpoint.
-- Validation returns `ValidationIssue[]` and has `assert*` variants. Retired fields are reported as issues, not silently dropped.
+- Validation returns `ValidationIssue[]` and has `assert*` variants. Fields retired since 1.0 are reported as issues, not silently dropped.
 - Every document carries the `formatVersion` it was written in (absent is the engine's own; 1.0 restarted the count at 1 and reads nothing a 0.x engine wrote). Opening one runs core's pure, tested migrations up to the engine's format and refuses a newer one with `DocumentTooNewError`. Documents saved by every release from 1.0.0 stay in the fixture corpus and keep building.
 - A document's command rows animate the tree its node rows declare; they never add, remove or reparent nodes. The tree a document plays is the tree its rows describe, so seeking never has to undo a structural edit. A node type may still expose tree-editing commands (`addChildAt`, `removeChildAt`, `reparent`) for scenes built in code. Variable commands (`variableTo`, `variableSet`) animate variables and are allowed.
 - Node ids are unique within a document's id space.
@@ -66,6 +66,6 @@ A scene is a JSON document (Still, Composition, Audio clip, Project) validated b
 
 ## Governance
 
-These rules supersede conflicting guidance in READMEs. `CLAUDE.md` elaborates it; when the two disagree, one is amended in the same change. Amendments bump the version: MAJOR when a principle is removed or reversed, MINOR when one is added or materially expanded, PATCH for wording.
+These rules supersede conflicting guidance in READMEs. `CLAUDE.md` elaborates it; when the two disagree, one is amended in the same change. Each amendment adds a dated entry below.
 
-**Version**: 3.1.0 | **Ratified**: 2026-10-08 | **Last Amended**: 2026-12-02 (a simulation is a checkpointed replay) | 2026-11-07 (WebGPU is the only renderer: the CanvasKit fallback, SkSL and the three.js backend are removed, and "same pixels" holds across platforms again; documents carry a format version and migrate on open; an unknown node type builds as a placeholder)
+**Adopted**: 2026-12-04 (the initial set for the first release)

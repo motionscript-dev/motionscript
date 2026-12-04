@@ -262,26 +262,6 @@ export interface VolumeMaterial3D extends ShaderSource3D {
     steps?: number;
 }
 
-/**
- * The old GLSL shader material: recorded, so a stored scene reads as it did, and **never drawn**.
- *
- * @deprecated Use {@link SurfaceMaterial3D}, written in WGSL (`Mat.shader(source, options)`).
- */
-export interface ShaderMaterial3D extends MaterialCommon3D {
-    type: "shader";
-    /** Vertex stage source. */
-    vertex: string;
-    /** Fragment stage source. */
-    fragment: string;
-    uniforms?: Readonly<Record<string, Uniform3D>>;
-    /** `#define`s injected ahead of both stages. **Structural.** */
-    defines?: Readonly<Record<string, string | number | boolean>>;
-    /** Wraps a built-in shading model so scene lighting, shadows and fog still apply; null (default) is a raw shader. **Not implemented**: no backend reads it. */
-    extends?: "standard" | "basic" | "phong" | null;
-    /** Skip three's automatic attribute/uniform prelude (a raw shader). */
-    raw?: boolean;
-}
-
 /** Every material a drawable can be shaded with. Discriminated on `type`. */
 export type Material3D =
     | BasicMaterial3D
@@ -298,8 +278,7 @@ export type Material3D =
     | LineDashedMaterial3D
     | SpriteMaterial3D
     | ShadowMaterial3D
-    | SurfaceMaterial3D
-    | ShaderMaterial3D;
+    | SurfaceMaterial3D;
 
 /** Fields the renderer writes in place without recompiling; everything else is structural and rebuilds the material. Shared by the reconciler and the `MeshShorthand` desugarer so they can't disagree about what is cheap. */
 export const MUTABLE_MATERIAL_KEYS: readonly string[] = [

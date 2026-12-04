@@ -93,7 +93,6 @@ export const shaderFill: FillData<ShaderFillResolved> = {
     resolve: (prop: ShaderFillProp) => ({
         type: 'shader',
         source: prop.source ?? '',
-        // A stored document may still say "sksl"; carried so the renderer can report it.
         language: prop.language ?? 'wgsl',
         ...withContract(prop),
         // Carried, never read: see `ShaderFillProp.shaderId`. Omitted when absent

@@ -97,9 +97,8 @@ lists it in `buildErrors`, and `exportVideo`, `exportVideoParallel`,
 `RenderBackendError` (from `@motionscript/core`; `retryable` when the backend
 recovered on a new device).
 
-A shader stored in the retired SkSL language (`language: "sksl"`, from documents
-written before WGSL was the only one) draws nothing and is reported as a `shader`
-issue asking for a WGSL port.
+A shader fill or effect whose `language` is not WGSL draws nothing and is reported
+as a `missing` issue (`fill:shader:<language>`, `effect:shader:<language>`).
 
 ## CDN build
 

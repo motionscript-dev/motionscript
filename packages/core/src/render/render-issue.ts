@@ -2,7 +2,7 @@
  * What a render issue is about:
  *
  * - `missing`: a feature the backend does not draw (`feature` names it).
- * - `shader`: a user shader that does not compile, or one that is not WGSL (an SkSL shader from an old document).
+ * - `shader`: a user shader that does not compile.
  * - `params`: a shader's uniforms and its `struct Params` disagree (a value with no member, a member with no value).
  * - `gpu`: a WebGPU validation or out-of-memory error.
  * - `device-lost`: the GPU device was lost; the backend is drawing on a new one.
@@ -18,11 +18,6 @@ export interface RenderIssue {
     feature?: string;
     /** The node it was found on, when the backend knows. */
     nodeId?: string;
-}
-
-/** A backend's issue as a typed one; a bare string is the shader message backends reported before issues were typed. */
-export function toRenderIssue(issue: RenderIssue | string): RenderIssue {
-    return typeof issue === "string" ? { kind: "shader", message: issue } : issue;
 }
 
 /** One key per kind, feature and node: what an issue list is deduplicated by. */

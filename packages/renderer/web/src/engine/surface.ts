@@ -8,7 +8,6 @@ import { WgpuBackend } from "../backend-wgpu";
 import type { Doc, Node, Xform } from "../doc";
 import type { WgpuStorageAdapter } from "./storage";
 import { layoutTextBlock, measureText, shaperFor } from "./text";
-import { SKSL_EFFECT, SKSL_FILL } from "../user-shaders";
 import { addFaultTarget, crashMessage, watchDevice } from "./faults";
 
 type Shaper = ReturnType<typeof shaperFor>;
@@ -177,15 +176,13 @@ export class WgpuSurfaceContext extends WgpuRenderContext {
         for (const issue of this.faults.splice(0)) add(issue);
         const backend = this.halted ? null : this.backend;
         for (const message of backend?.shaderIssues ?? []) {
-            add({ kind: "shader", ...(message === SKSL_EFFECT && { feature: "effect:shader-sksl" }), message });
+            add({ kind: "shader", message });
         }
         backend?.shaderIssues.clear();
         for (const issue of this.shaderIssues) add(issue);
         for (const kind of this.missing) {
             if (TRANSIENT.test(kind)) continue;
-            const issue: RenderIssue = kind === "fill:shader-sksl"
-                ? { kind: "shader", feature: kind, message: SKSL_FILL }
-                : { kind: "missing", feature: kind, message: missingMessage(kind) };
+            const issue: RenderIssue = { kind: "missing", feature: kind, message: missingMessage(kind) };
             const nodes = this.missing.nodes.get(kind);
             if (!nodes?.size) add(issue);
             else for (const nodeId of nodes) add({ ...issue, nodeId });

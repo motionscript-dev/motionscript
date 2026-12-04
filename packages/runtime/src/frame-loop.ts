@@ -1,7 +1,7 @@
 import {
     AssetCatalog, AssetManager, AudioSink, type AudioRequest, type BuildError, type CanvasRenderContext2D, ClipStore, MeasureContext2D,
     AssetTimeline, type AssetTimelineResult, type FrameRange, type ProjectDocument, type Registry,
-    isFatalRenderIssue, RenderBackendError, type RenderIssue, renderIssueKey, renderSettled, SETTLE_PASSES, setTheme, toRenderIssue,
+    isFatalRenderIssue, RenderBackendError, type RenderIssue, renderIssueKey, renderSettled, SETTLE_PASSES, setTheme,
     type FrameSpec, type Size2D, spansCovering, StateEvaluator, type StorageAdapter, type Theme, yieldToScheduler,
 } from "@motionscript/core";
 
@@ -83,8 +83,7 @@ interface CommonParams extends RenderHarness {
 
 /** Hands the context's issues since the last call to `onIssue`, once per key in `seen`; throws on one that makes the drawn frames untrustworthy. */
 function drainIssues(renderContext: CanvasRenderContext2D, seen: Set<string>, onIssue?: (issue: RenderIssue) => void): void {
-    for (const raw of renderContext.takeRenderIssues()) {
-        const issue = toRenderIssue(raw);
+    for (const issue of renderContext.takeRenderIssues()) {
         if (isFatalRenderIssue(issue)) throw new RenderBackendError(issue);
         const key = renderIssueKey(issue);
         if (seen.has(key)) continue;

@@ -326,10 +326,6 @@ A source that doesn't compile draws nothing. The renderer validates it before an
 
 **Animating:** uniform values interpolate, component-wise for vectors, and so does `opacity`. `source` and `textures` **snap** at the midpoint of a tween rather than cross-fading — the source is the compile-cache key, and there is no halfway value between two programs. To dissolve between two shaders, stack them as two layers and tween their opacities in opposite directions.
 
-#### SkSL
-
-Before WGSL, shaders were written in SkSL (`vec4 main(vec2 fragCoord)`, `uniform` declarations, `u_size`/`u_time` built-ins, `coords`). Motion Script no longer runs SkSL. A saved document with an SkSL shader still loads (it is marked `language: 'sksl'` and keeps its source), but the fill draws nothing and is reported as a render error so a host can ask for the shader to be converted. Rewriting one is mostly mechanical: `main` becomes `fn fill(in: FillIn)`, `uniform float u_x` becomes a `Params` member read as `u.x`, `u_size`/`u_time`/`u_aspect` come from `in`, and `fragCoord` under `coords` becomes `in.uv` or `in.local`.
-
 Shader fills also paint a node's stroke and its shadow, so a shader-filled shape casts a shader-coloured shadow rather than a flat silhouette.
 
 ---

@@ -15,7 +15,7 @@ import { documentDuration } from "./types";
  */
 export interface ProjectDocument {
     kind: "project";
-    /** Absent is format 0 (written before the field existed); see `migrate.ts`. */
+    /** Absent is read as the engine's own format; see `migrate.ts`. */
     formatVersion?: number;
     name: string;
     /** Target frame rate. Defaults to 60. */

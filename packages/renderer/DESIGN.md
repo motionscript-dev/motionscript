@@ -668,8 +668,8 @@ option, never the default for exports.
   (docs-effects-porting.md), so effects can be ported in parallel.
 - **WGSL only** (decision 2026-11-02, `packages/renderer/docs/why.md#user-shaders-are-wgsl-sksl-loads-but-does-not-draw`): user shaders
   are written in WGSL against the contract below, with no translator from
-  another language. A shader stored with `language: "sksl"` draws nothing and
-  gets a `shader` render issue telling the author to port it to WGSL (§6.3).
+  another language. A shader in any other `language` draws nothing and gets a
+  `missing` render issue (§6.3).
 
 ### 6.1 Procedural fills (built, 2026-11-02)
 
@@ -844,10 +844,10 @@ draws on rects, ellipses, paths, strokes, shadows and text alike. An effect is
 it like a built-in, its params being the blend (+1) and then the `Params`
 words, bound at group(1).
 
-**Other languages.** A fill or effect stored with `language: "sksl"` (the
-value an old document's migration stamps) is never compiled: the fill draws
-nothing, the effect is skipped, and the surface reports a `shader` render
-issue asking for a WGSL port (`SKSL_FILL`/`SKSL_EFFECT` in `user-shaders.ts`).
+**Other languages.** A fill or effect whose `language` is not `"wgsl"` is
+never compiled: the fill draws nothing, the effect is skipped, and the surface
+reports a `missing` render issue (`fill:shader:<language>`,
+`effect:shader:<language>`).
 
 **Checks.** The e2e shader scenes (`fill-shader-custom`,
 `effect-shader-custom`, `effect-shader-named`, `effect-shader-backdrop`, and
@@ -1076,8 +1076,7 @@ script and count bytes made but never destroyed, by label.
   (`geometry/motion-blur.ts`, `resolveMotionBlur`) and drawn as the
   directional blur its continuous smear is.
 
-Still not drawn: shaders stored with `language: "sksl"` (§6.3),
-`rasterize()` (no caller left: `Tex.surface` records into a detached
+Still not drawn: `rasterize()` (no caller left: `Tex.surface` records into a detached
 subtree), motion blur with an off-centre shutter or more than 32 samples.
 Known renderer issues: sibling path leaves sharing a paint are sometimes not
 drawn (half the grid in `math-vector-arrow`, `math-plane-transform`), and a

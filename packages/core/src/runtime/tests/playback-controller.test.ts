@@ -180,7 +180,7 @@ describe("PlaybackController – render paths load before they paint", () => {
 });
 
 describe("PlaybackController – render issues", () => {
-    it("reports typed issues once per kind, feature and node, and bare strings as shader issues", async () => {
+    it("reports issues once per kind, feature and node", async () => {
         const { controller, rc } = makeController();
         const seen: number[] = [];
         controller.onRenderError = (errors) => seen.push(errors.length);
@@ -188,7 +188,7 @@ describe("PlaybackController – render issues", () => {
             { kind: "missing", feature: "blend:color-dodge", nodeId: "p", message: "color-dodge is not drawn" },
             { kind: "missing", feature: "blend:color-dodge", nodeId: "p", message: "color-dodge is not drawn" },
             { kind: "missing", feature: "blend:color-dodge", nodeId: "q", message: "color-dodge is not drawn" },
-            "A shader that does not compile",
+            { kind: "shader", message: "A shader that does not compile" },
         ];
         await controller.seek(1);
         await controller.seek(2);

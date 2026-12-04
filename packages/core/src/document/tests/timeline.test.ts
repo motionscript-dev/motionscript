@@ -347,17 +347,6 @@ describe("presence", () => {
     });
 });
 
-describe("retired command types", () => {
-    it("names `endAt` when a `remove` reaches a node type without one", () => {
-        const doc: CompositionDocument = {
-            kind: "composition",
-            nodes: [node("box", "rect", { width: 1, height: 1 })],
-            commands: [{ id: "r", type: "remove", targetId: "box", at: 1, args: {} }],
-        };
-        expect(precompOver(doc).buildErrors[0]?.message ?? "").toMatch(/leaves at its `endAt`/);
-    });
-});
-
 describe("a command whose targetId names no row", () => {
     const missing = (type: string, args: Record<string, unknown> = {}): CompositionDocument => ({
         kind: "composition",

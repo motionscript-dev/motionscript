@@ -1,11 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { isFatalRenderIssue, RenderBackendError, renderIssueKey, toRenderIssue } from "@/render/render-issue";
+import { isFatalRenderIssue, RenderBackendError, renderIssueKey } from "@/render/render-issue";
 
 describe("render issues", () => {
-    it("reads a bare string as a shader issue", () => {
-        expect(toRenderIssue("does not compile")).toEqual({ kind: "shader", message: "does not compile" });
-    });
-
     it("keys a feature issue by kind, feature and node, whatever its wording", () => {
         const a = renderIssueKey({ kind: "missing", feature: "text:path", nodeId: "t", message: "one" });
         expect(renderIssueKey({ kind: "missing", feature: "text:path", nodeId: "t", message: "two" })).toBe(a);

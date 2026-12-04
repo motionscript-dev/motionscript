@@ -94,8 +94,10 @@ export function fillPaint(f: FillResolved, bounds: Bounds, missing: Set<string>,
         case "shader": {
             // Nothing to draw yet (a host's picker before a shader is chosen).
             if (!any.source?.trim()) return null;
-            // WGSL only: a stored SkSL fill draws nothing (reported as fill:shader-sksl).
-            if (!isWgslShader(any)) break;
+            if (!isWgslShader(any)) {
+                missing.add(`fill:shader:${any.language}`);
+                return null;
+            }
             assets?.checkShader?.(any);
             const texture = any.textures?.[0] ? image?.(any.textures[0].src) : undefined;
             if (any.textures?.[0] && !texture) {
@@ -120,7 +122,7 @@ export function fillPaint(f: FillResolved, bounds: Bounds, missing: Set<string>,
         case "dotGrid": case "grid": case "stripe": case "noise": case "fractalNoise":
             return { kind: "procedural", fill: any, box: [bounds[0], bounds[1], bounds[2] - bounds[0], bounds[3] - bounds[1]] };
     }
-    missing.add(any.type === "shader" ? "fill:shader-sksl" : `fill:${any.type}`);
+    missing.add(`fill:${any.type}`);
     return null;
 }
 

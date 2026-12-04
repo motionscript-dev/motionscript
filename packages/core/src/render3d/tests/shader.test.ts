@@ -32,11 +32,6 @@ describe('shader builders', () => {
         expect(Mat.shader(SURFACE)).toEqual({ type: 'surface', source: SURFACE, ...WGSL });
     });
 
-    it('Mat.shader with an object is still the old GLSL descriptor, as given', () => {
-        expect(Mat.shader({ vertex: 'v', fragment: 'f', uniforms: { uTime: 1 } }))
-            .toEqual({ type: 'shader', vertex: 'v', fragment: 'f', uniforms: { uTime: 1 } });
-    });
-
     it('builds a volume, a sky, an air and a post pass around the same source', () => {
         const source = 'struct Params { density: f32 }\nfn medium(in: VolumeIn) -> Medium { return new_medium(in); }';
         const shader = { source, ...WGSL, uniforms: { density: 3 } };

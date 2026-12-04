@@ -42,9 +42,6 @@ Rect({ fill: Fills.video('./clip.mp4', { preset: { adjustments: VideoAdjustments
 Video({ src: './clip.mp4', filters: VideoAdjustments.grayscale(1) })
 ```
 
-A saved document whose fill still carries the older `filters` key is migrated to
-`preset.adjustments` when it is opened.
-
 ## Using the Adjustments builder
 
 `Adjustments` is an empty, immutable chain: each method returns a **new** chain with

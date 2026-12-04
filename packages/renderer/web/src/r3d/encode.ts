@@ -43,8 +43,9 @@ const GEOMETRY: Record<string, number> = {
 const POLYHEDRON: Record<string, number> = { tetrahedron: 0, octahedron: 1, icosahedron: 2, dodecahedron: 3 };
 const MATERIAL: Record<string, number> = {
     basic: 0, standard: 1, physical: 2, lambert: 3, phong: 4, normal: 5, points: 6, lineBasic: 7,
-    lineDashed: 8, sprite: 9, shadow: 10, toon: 11, matcap: 12, depth: 13, shader: 14, surface: 15, volume: 16,
+    lineDashed: 8, sprite: 9, shadow: 10, toon: 11, matcap: 12, depth: 13, surface: 15, volume: 16,
 };
+const POST_TYPES: ReadonlySet<string> = new Set(["shader", "bloom", "ssao", "dof", "outline"]);
 const LIGHT: Record<string, number> = { ambient: 0, hemisphere: 1, directional: 2, point: 3, spot: 4, area: 5 };
 const FACES: Record<string, number> = { front: 0, back: 1, both: 2 };
 const BLEND: Record<string, number> = { normal: 0, additive: 1, subtractive: 2, multiply: 3, none: 4 };
@@ -731,8 +732,9 @@ export function encodeScene3D(
         w.u(fog.steps ?? 48);
         w.f(fog.reach ?? 200);
     }
+    // A stored pass of a type this renderer has no code for would otherwise leave the count and the words disagreeing.
     const post = scene.postEffects().filter((p) => {
-        if (p.type !== "shaderPass") return true;
+        if (POST_TYPES.has(p.type)) return true;
         report.unsupported.add(`post:${p.type}`);
         return false;
     });

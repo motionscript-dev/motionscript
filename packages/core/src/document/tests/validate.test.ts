@@ -175,21 +175,6 @@ describe("validateDocument", () => {
         })).toEqual(["nodes[0]"]);
     });
 
-    it("names where a retired command or field went", () => {
-        const { issues } = validateDocument({
-            kind: "composition",
-            constants: [{ id: "g", kind: "number", value: 1 }],
-            nodes: [],
-            commands: [
-                { id: "a", type: "add", targetId: null, at: 0, args: { id: "x", type: "rect", parentId: null, layerOrder: 0, props: {} } },
-                { id: "v", type: "variable", targetId: null, at: 0, args: { id: "g", value: 0 } },
-            ],
-        });
-        expect(issues.map((i) => i.path)).toEqual(["constants", "commands[0].type", "commands[1].type"]);
-        expect(issues[1].message).toMatch(/row in `nodes`.*`startAt`/);
-        expect(issues[2].message).toMatch(/declared in `variables`/);
-    });
-
     it("rejects a negative or non-finite time", () => {
         expect(paths({
             kind: "composition",
@@ -341,11 +326,6 @@ describe("validateDocument: audio rows", () => {
         }))).toEqual({ valid: true, issues: [] });
         expect(validateDocument(sound({ transitionOut: { duration: 2, curve: "equalPower" } }, "audioBus")).valid).toBe(true);
         expect(validateDocument(sound({ volume: "=0.5 * 2", speed: "=1 + 0.5" })).valid).toBe(true);
-    });
-
-    it("names the rename of `filters`", () => {
-        expect(validateDocument(sound({ filters: [{ type: "gain", value: 2 }] })).issues)
-            .toEqual([{ path: "nodes[0].props.filters", message: "audio `filters` was renamed to `effects`." }]);
     });
 
     it("finds a malformed ramp key", () => {
@@ -690,14 +670,6 @@ describe("what a document is", () => {
         }
         // Absent and explicitly undefined are the same thing.
         expect(only({ kind: "still", nodes: [], commands: undefined })).toEqual([]);
-    });
-
-    it("sends constants to variables on a still and on a composition alike", () => {
-        for (const kind of ["still", "composition", "audio"]) {
-            const found = only({ kind, nodes: [], commands: kind === "still" ? undefined : [], constants: [] });
-            expect(found.map((i) => i.path)).toEqual(["constants"]);
-            expect(found[0].message).toMatch(/merged into `variables`/);
-        }
     });
 
     it("wants an audio document's root to be a bus", () => {

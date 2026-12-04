@@ -12,14 +12,10 @@ const fill = (source: string, extra: Record<string, unknown> = {}): FillResolved
     resolveFill({ type: 'shader', source, ...extra } as never);
 
 describe('shader fill', () => {
-    it('resolves a WGSL fill with its contract, and one in a retired language with neither', () => {
+    it('resolves a WGSL fill with its contract', () => {
         expect((fill(SRC_A) as ShaderFillResolved).contract).toBe(1);
         expect((fill(SRC_A, { contract: 3 }) as ShaderFillResolved).contract).toBe(3);
         expect(shaderFill.equals(fill(SRC_A) as ShaderFillResolved, fill(SRC_A, { contract: 2 }) as ShaderFillResolved)).toBe(false);
-        // What a migrated document carries; the renderer reports it rather than drawing it.
-        const retired = fill(SRC_A, { language: 'sksl' }) as ShaderFillResolved;
-        expect(retired.language).toBe('sksl');
-        expect('contract' in retired).toBe(false);
     });
 
     it('defaults the language to WGSL and uniforms to an empty record', () => {

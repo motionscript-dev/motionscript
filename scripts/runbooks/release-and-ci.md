@@ -72,8 +72,7 @@ built once and the tests fan out over that build:
   - **`lint-typecheck`**: `pnpm lint`; `sync-notice --check` (every published
     package carries the root `NOTICE`); `check-changesets` (the breaking marker,
     below); `check-deprecations` (a kit's `@deprecated` export is gone by the
-    release it names, and a kit retired whole in its `package.json` is too; it
-    prints that kit's `npm deprecate` to run by hand); `pnpm typecheck`; and
+    release it names); `pnpm typecheck`; and
     `node --test scripts/*.test.mjs`.
   - **`test-node`**: `pnpm -r test` without `browser`, `react` and `server`.
   - **`test-browser`** (2 jobs): `browser`'s vitest in `--shard i/2`, plus `react`

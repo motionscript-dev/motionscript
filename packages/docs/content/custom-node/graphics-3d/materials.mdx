@@ -192,8 +192,6 @@ new Graphics3D().sphere({ radius: 1, material: Mat.shader(RUST, { uniforms: { am
 
 Uniform values are free to animate. A change to the source recompiles, so keep it in a constant and drive it through uniforms. [Shaders](./shaders) has the rest: your own colour, moving vertices, textures, buffers, skies and particles.
 
-The old form, `Mat.shader({ vertex, fragment })`, took GLSL. It is kept so that stored scenes still open, it is deprecated, and it has never drawn: a mesh with it logs a warning in development.
-
 ## Escape hatches, in order
 
 When a descriptor does not expose what you need, work down this list:

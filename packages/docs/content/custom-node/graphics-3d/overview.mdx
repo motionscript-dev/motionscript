@@ -155,9 +155,7 @@ Every angle in the 3D API (Euler rotations, camera orbit and field of view, spot
 
 Some of what the types accept does nothing yet. Each is accepted and recorded without an error, renders exactly as if it were left out, and logs a warning once in development:
 
-* **The GLSL `shaderPass` of `post`** is recorded on the scene and not applied. Write the pass in WGSL. See [Post effects](./scene#post-effects).
 * **`params` on a geometry or an environment** is not applied. It works on materials, lights and cameras. See [Escape hatches](./materials#escape-hatches-in-order).
-* **A GLSL shader material** (`Mat.shader({ vertex, fragment })`) is never drawn. Write the surface in WGSL. See [Shaders](./shaders).
 * **OBJ models** do not load. Only glTF and GLB do. See [Models](./objects#models).
 
 A line `weight` above `1` is also ignored by most WebGL implementations, with nothing substituted for it; draw a `Tube3D`.

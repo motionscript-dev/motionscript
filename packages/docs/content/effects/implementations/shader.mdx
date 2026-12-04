@@ -63,14 +63,10 @@ Uniforms are the members of your `struct Params`, read as `u.<name>` and supplie
 | `type` | `'shader'` | – | Effect identifier |
 | `source` | `string` | – | The program. Keep it constant: it is the compile cache's key |
 | `uniforms` | `Record<string, number \| number[]>` | `{}` | `Params` values by member name; they interpolate |
-| `language` | `'wgsl'` | `'wgsl'` | The source's language. Only a saved SkSL effect carries anything else (`'sksl'`), and it draws nothing |
+| `language` | `'wgsl'` | `'wgsl'` | The source's language. WGSL is the only one; an effect in any other is skipped and reported as a render error |
 | `contract` | `number` | `1` | WGSL only: the version of the shader contract above it was written for; stamped when absent, so a renderer can tell a shader written for a newer one |
 | `reach` | `number` | `0` | Px past the node's box the effect may draw or read |
 | `blendMode` | `BlendMode` | – | Composites the output onto the input instead of replacing it. Foreground only |
 | `mode` | `'foreground' \| 'backdrop'` | `'foreground'` | The node's own content, or the backdrop beneath it |
 
 A source that doesn't compile leaves the node unaffected, and the renderer reports the error with a line and column in your code. A new program compiles in the background, so it takes effect a moment after it is first drawn; an export waits for it.
-
-## SkSL
-
-Effects written before WGSL are SkSL (`half4 main(float2 coord)`, `uniform shader u_backdrop`), which Motion Script no longer runs. Documents carrying them still load, but the effect is skipped and reported as a render error, so a host can ask for a conversion. `u_backdrop.eval(coord)` becomes `sample_src_px(in.px)`, the backdrop built-ins (`u_center`, `u_half`, `u_time`) come from `in`, and a foreground SkSL effect — which only generated colour, screen-blended by default — becomes one that composites onto `sample_src(in.uv)` or sets `blendMode: 'screen'`.

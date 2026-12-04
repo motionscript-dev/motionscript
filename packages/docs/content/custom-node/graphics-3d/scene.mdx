@@ -262,8 +262,6 @@ A pass is plain data, so a document can hold one: `post: [{ type: 'bloom', stren
 | `outline` | `color` (black), `thickness` (`2`) | A line around each object, in pixels of the viewport. Each mesh and each instance is an object, and a model is one |
 | `shader` | `source`, `uniforms`, `textures`, `buffers` | A pass of your own, in WGSL. See [Shaders](./shaders#post-passes) |
 
-The old GLSL `shaderPass` is accepted and recorded, and not applied; in development the first logs a warning.
-
 The chain is short on purpose. What belongs in it is what needs the depth buffer, object ids, or HDR radiance before tone mapping. Vignette, grain, grading and blur are the `Canvas3D`'s ordinary 2D `effects`, over the composited result. There is no `fxaa` or `smaa`: the viewport's own `antialias` multisamples the 3D pass.
 
 ## Putting it together
