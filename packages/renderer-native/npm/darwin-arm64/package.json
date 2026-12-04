@@ -1,6 +1,6 @@
 {
   "name": "@motionscript/renderer-native-darwin-arm64",
-  "version": "1.4.0-alpha.0",
+  "version": "1.4.0",
   "description": "The Motion Script renderer's native addon for macOS on Apple silicon. Installed by @motionscript/renderer-native; not used on its own.",
   "repository": {
     "type": "git",
