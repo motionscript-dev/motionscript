@@ -74,8 +74,8 @@ export abstract class CanvasRenderContext2D implements RenderPass2D {
 
     /** Runs `callback`, which issues shape/paint calls, then flushes to the render target. A throwing callback still throws, and the next pass starts clean. */
     abstract execute(callback: () => void): void;
-    /** What the frames since the last call drew without failing but not as the document says (a missing blend mode, a shader that doesn't compile, a lost GPU device), once per kind, feature and node; a bare string is a `shader` issue. Playback reports them as render errors, export hands them to `onIssue`. */
-    takeRenderIssues(): Array<RenderIssue | string> {
+    /** What the frames since the last call drew without failing but not as the document says (a missing blend mode, a shader that doesn't compile, a lost GPU device), once per kind, feature and node. Playback reports them as render errors, export hands them to `onIssue`. */
+    takeRenderIssues(): RenderIssue[] {
         return [];
     }
     /** Capture the current frame as a base-64 PNG data URL, or `undefined` if unsupported. */

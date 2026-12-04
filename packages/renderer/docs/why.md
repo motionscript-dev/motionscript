@@ -108,7 +108,7 @@ Upstream Skia ships CanvasKit Graphite, or a frame-time spike (CPU draw plus flu
 
 ## User shaders are WGSL; SkSL loads but does not draw
 
-Status: accepted (2026-11-02). Supersedes the shader half of [Stay on CanvasKit (Ganesh, WebGL) and SkSL](#stay-on-canvaskit-ganesh-webgl-and-sksl); amended by [WebGPU is the only renderer; CanvasKit, SkSL and three.js are removed](#webgpu-is-the-only-renderer-canvaskit-sksl-and-threejs-are-removed), which removed SkSL from core and CanvasKit altogether.
+Status: accepted (2026-11-02). Supersedes the shader half of [Stay on CanvasKit (Ganesh, WebGL) and SkSL](#stay-on-canvaskit-ganesh-webgl-and-sksl); amended by [WebGPU is the only renderer; CanvasKit, SkSL and three.js are removed](#webgpu-is-the-only-renderer-canvaskit-sksl-and-threejs-are-removed), which removed SkSL from core and CanvasKit altogether. Amended 2026-12-04: no 1.x engine writes `language: "sksl"`, so the SkSL path went too, and a shader in any language but WGSL is an ordinary `missing` render issue.
 
 ### Context
 
@@ -117,8 +117,8 @@ Shader fills and shader effects were SkSL, compiled by CanvasKit. The wgpu rende
 ### Decision
 
 - User shaders are written in WGSL against a small contract (`packages/renderer/DESIGN.md` §6.3): a fill defines `fn fill(in: FillIn) -> vec4f`, an effect `fn effect(in: EffectIn) -> vec4f`; uniforms are the author's `struct Params`, read as `u`; an effect reads its input with `sample_src`. The renderer validates with naga in its WASM, reflects `Params`, compiles pipelines asynchronously and never makes a frame wait.
-- A shader carries `language: 'wgsl'` (packs, `shader` fills, `shader` effects); absent means WGSL. Document format 2 stamps `language: 'sksl'` on a stored SkSL shader, which is the only place that value appears.
-- **SkSL keeps loading and draws nothing.** A document naming an SkSL source still parses, builds and plays, and nothing throws. An SkSL fill paints nothing and an SkSL effect is skipped (the node renders as if it had none), and the renderer reports it through `RenderContext.takeRenderIssues()`, which the playback controller turns into a render error (`buildErrors`, `onRenderError`) that a host can show and offer to convert. There is no automatic translation; an SkSL shader is rewritten by hand (the mapping is in the site's fill and shader-effect docs).
+- A shader carries `language: 'wgsl'` (packs, `shader` fills, `shader` effects); absent means WGSL.
+- **Any other language loads and draws nothing.** A document naming a non-WGSL source still parses, builds and plays, and nothing throws. Such a fill paints nothing and such an effect is skipped (the node renders as if it had none), and the renderer reports a `missing` issue (`fill:shader:<language>`, `effect:shader:<language>`) through `RenderContext.takeRenderIssues()`, which the playback controller turns into a render error (`buildErrors`, `onRenderError`). There is no automatic translation.
 
 ### Consequences
 
@@ -137,7 +137,7 @@ The wgpu renderer (`packages/renderer`) became the primary backend with CanvasKi
 
 - `@motionscript/canvaskit` and `@motionscript/skia-render` are deleted, and with them the three.js 3D backend and every benchmark against CanvasKit or other frameworks. `@motionscript/renderer` draws 2D and 3D (`crates/render3d` keeps three r185's conventions, `packages/renderer/docs-3d-coverage.md`).
 - `@motionscript/browser` depends on the renderer and builds it in: no `renderer` option, no fallback. Where there is no WebGPU adapter every entry that draws rejects with `WebGpuUnavailableError`. The renderer imports nothing from `browser` (that would be a cycle); what it needs from the platform is handed to `createWgpuRenderer`. The export frame loop that lived in `skia-render` is `browser`'s (`src/frame-loop.ts`).
-- SkSL is gone from core: `ShaderLanguage` is `"wgsl"`. Document format 2 stamps `language: "sksl"` on a stored SkSL shader (and renames the retired `sksl` effect key) so it keeps loading, keeps its source, draws nothing and is reported as a `shader` render issue asking for a WGSL port.
+- SkSL is gone from core: `ShaderLanguage` is `"wgsl"`. (Format 2 once stamped `language: "sksl"` on a stored SkSL shader so it kept loading; 1.0 reads no 0.x format, and that path was removed before launch.)
 - `server` renders in-process on the native renderer, on a software adapter with `softwareRender`; e2e is the wgpu lane alone.
 
 ### Consequences
@@ -145,7 +145,7 @@ The wgpu renderer (`packages/renderer`) became the primary backend with CanvasKi
 - A browser without WebGPU cannot play or export a scene. A host checks `isWgpuSupported()` and says so.
 - Building the engine needs Rust and `wasm-bindgen-cli`: `pnpm build:lib` builds the renderer's WASM before `browser`.
 - On Linux, anything that reads a frame back (browser tests) runs headed under Xvfb, since a headless page reads a SwiftShader WebGPU canvas back empty.
-- 3D that only three.js drew is skipped and reported as `missing` until the renderer implements it: `matcap` and GLSL `shader` materials, light, displacement and env maps, and a physical material's sheen, iridescence, anisotropy and dispersion.
+- 3D that only three.js drew is skipped and reported as `missing` until the renderer implements it: `matcap` materials, light, displacement and env maps, and a physical material's sheen, iridescence, anisotropy and dispersion.
 - The image decode-resolution ladder and the CanvasKit-specific tests went with `skia-render`; the renderer decodes at its own texture limit.
 - Every package is Apache-2.0; the BSD-3 split is gone. The two npm packages stay published at their last version and are deprecated there.
 

@@ -25,14 +25,6 @@ afterEach(() => {
 const messages = (): string[] => warn.mock.calls.map((call: unknown[]) => String(call[0]));
 
 describe('inert 3D inputs', () => {
-    it('warns once for a post pass nothing applies, however many frames record it', () => {
-        for (let frame = 0; frame < 3; frame++) {
-            new Scene3D().post([{ type: 'bloom', strength: 1 }, { type: 'shaderPass', fragment: '' }]);
-        }
-        expect(messages()).toHaveLength(1);
-        expect(messages()[0]).toContain('no backend applies it');
-    });
-
     it('stays quiet for the passes that draw, and for a sky written in WGSL', () => {
         new Scene3D().post([Post.bloom(), Post.ssao(), Post.dof(), Post.outline(), Post.shader('fn post(in: PostIn) -> vec4f { }')]);
         new Scene3D().environment(Env.shader('fn sky(dir: vec3f) -> vec3f { }', { background: true }));
@@ -82,15 +74,6 @@ describe('inert 3D inputs', () => {
     it('does not warn for params on a material, where they are applied', () => {
         new Graphics3D().box({ material: Mat.standard({ params: { name: 'x' } }) });
         expect(messages()).toEqual([]);
-    });
-
-    it('warns once for a GLSL shader material, and not for a WGSL one', () => {
-        new Graphics3D().box({ material: Mat.shader('fn shade(in: SurfaceIn) -> vec4f { }') });
-        expect(messages()).toEqual([]);
-        new Graphics3D().box({ material: Mat.shader({ vertex: '', fragment: '', extends: 'standard' }) });
-        new Graphics3D().box({ material: { type: 'shader', vertex: '', fragment: '' } });
-        expect(messages()).toHaveLength(1);
-        expect(messages()[0]).toContain('recorded and never drawn');
     });
 
     it('warns for an OBJ model, and not for glTF or GLB', () => {

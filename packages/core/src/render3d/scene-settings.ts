@@ -1,6 +1,5 @@
 import type { Color } from "@/attributes/shape/fill/color/parser";
 import type { Passthrough3D } from "./geometry";
-import type { Uniform3D } from "./material";
 import type { ShaderSource3D } from "./shader";
 import type { Vector3Input } from "./vector3";
 
@@ -103,10 +102,4 @@ export type PostEffect3D =
     /** Depth of field. `focus` is the sharp distance from the camera (default: the point it looks at), `aperture` how fast things blur away from it (default 0.02) and `maxBlur` the widest blur, as a share of the viewport's height (default 0.02). */
     | ({ type: "dof"; focus?: number; aperture?: number; maxBlur?: number } & Passthrough3D)
     /** A pass over the whole frame in linear HDR, before tone mapping, written in WGSL as `fn post(in: PostIn) -> vec4f`. */
-    | ({ type: "shader" } & ShaderSource3D)
-    /**
-     * The old GLSL pass: recorded and never drawn.
-     *
-     * @deprecated Use the `shader` pass (`Post.shader`).
-     */
-    | ({ type: "shaderPass"; fragment: string; uniforms?: Readonly<Record<string, Uniform3D>> } & Passthrough3D);
+    | ({ type: "shader" } & ShaderSource3D);

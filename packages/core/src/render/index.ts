@@ -32,5 +32,5 @@ export type { TextBlockLayout, TextBlockLine, TextBlockSource } from './text-lay
 /** @internal */ export { NullRenderContext } from './null-render-context';
 
 export type { RenderSurface } from './surface';
-export { RenderBackendError, isFatalRenderIssue, renderIssueKey, toRenderIssue } from './render-issue';
+export { RenderBackendError, isFatalRenderIssue, renderIssueKey } from './render-issue';
 export type { RenderIssue, RenderIssueKind } from './render-issue';

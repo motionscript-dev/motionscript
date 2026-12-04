@@ -6,7 +6,7 @@ import type { Graphics3D } from "./graphics3d";
 import type { Scene3D } from "./scene3d";
 import type { Material3D, VolumeMaterial3D } from "./material";
 import type { ShaderInputs3D } from "./shader";
-import { looksLikeAssetPath, type Texture3D } from "./texture";
+import type { Texture3D } from "./texture";
 
 /** Material fields that hold a {@link Texture3D}. */
 export const TEXTURE_KEYS: readonly string[] = [
@@ -70,17 +70,6 @@ function walk(
         for (const name in from.buffers) ref(from.buffers[name]);
     };
 
-    const uniforms = (bag: Record<string, unknown> | undefined): void => {
-        if (!bag) return;
-        for (const key in bag) {
-            const value = bag[key];
-            // A bare string is a texture path only when it looks like one; any other string is a colour uniform.
-            if ((typeof value === "string" && looksLikeAssetPath(value)) || isTextureLike(value)) {
-                texture(value as Texture3D);
-            }
-        }
-    };
-
     const material = (value: Material3D | VolumeMaterial3D | readonly Material3D[] | undefined): void => {
         if (value === undefined) return;
         const list = Array.isArray(value) ? (value as readonly Material3D[]) : [value as Material3D | VolumeMaterial3D];
@@ -89,8 +78,6 @@ function walk(
             for (const key of TEXTURE_KEYS) {
                 if (bag[key] !== undefined) texture(bag[key] as Texture3D);
             }
-            // An old GLSL shader's uniforms can hold textures; a WGSL one's are in `textures`.
-            uniforms(bag.uniforms as Record<string, unknown> | undefined);
             inputs(entry as ShaderInputs3D);
         }
     };
@@ -148,7 +135,6 @@ function walk(
     const sky = scene.environmentDescriptor()?.shader;
     if (sky) inputs(sky);
     for (const effect of scene.postEffects()) {
-        uniforms((effect as { uniforms?: Record<string, unknown> }).uniforms);
         inputs(effect as ShaderInputs3D);
     }
 }

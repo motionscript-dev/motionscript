@@ -137,7 +137,7 @@ export interface CommandSpec {
  */
 export interface StillDocument {
     kind: "still";
-    /** Absent is format 0 (written before the field existed); see `migrate.ts`. */
+    /** Absent is read as the engine's own format; see `migrate.ts`. */
     formatVersion?: number;
     /** Order is irrelevant: `parentId`/`layerOrder` carry the structure. */
     nodes: NodeSpec[];
@@ -157,7 +157,7 @@ export interface StillDocument {
  */
 export interface CompositionDocument {
     kind: "composition";
-    /** Absent is format 0 (written before the field existed); see `migrate.ts`. */
+    /** Absent is read as the engine's own format; see `migrate.ts`. */
     formatVersion?: number;
     /** Order is irrelevant: `parentId`/`layerOrder` carry the structure. */
     nodes: TimedNodeSpec[];
@@ -181,7 +181,7 @@ export interface CompositionDocument {
  */
 export interface AudioDocument {
     kind: "audio";
-    /** Absent is format 0 (written before the field existed); see `migrate.ts`. */
+    /** Absent is read as the engine's own format; see `migrate.ts`. */
     formatVersion?: number;
     nodes: TimedNodeSpec[];
     variables?: VariableSpec[];

@@ -75,7 +75,7 @@ export type {
     BasicMaterial3D, StandardMaterial3D, PhysicalMaterial3D, PhongMaterial3D,
     LambertMaterial3D, ToonMaterial3D, NormalMaterial3D, DepthMaterial3D,
     MatcapMaterial3D, PointsMaterial3D, LineBasicMaterial3D, LineDashedMaterial3D,
-    SpriteMaterial3D, ShadowMaterial3D, SurfaceMaterial3D, VolumeMaterial3D, ShaderMaterial3D,
+    SpriteMaterial3D, ShadowMaterial3D, SurfaceMaterial3D, VolumeMaterial3D,
 } from "./material";
 
 export { isDataTexture3D, isSurfaceTexture3D, resolveTexture3D, resolveSurfaceSource, texture3DSource } from "./texture";

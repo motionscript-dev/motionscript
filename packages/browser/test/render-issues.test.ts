@@ -106,9 +106,9 @@ describe("render issues on the export path", () => {
         expect(issues).toEqual([blend("r")]);
     });
 
-    it("reports a stored SkSL shader fill as a shader issue on its node, and draws the rest", async () => {
-        const sksl = { type: "shader", language: "sksl", source: "half4 main(float2 p) { return half4(1); }" };
-        const h = await harness(comp([node("lit", "rect", { width: 32, height: 32, fill: [sksl] })], [], 1));
+    it("reports a shader fill that is not WGSL as missing on its node, and draws the rest", async () => {
+        const glsl = { type: "shader", language: "glsl", source: "void main() { gl_FragColor = vec4(1.0); }" };
+        const h = await harness(comp([node("lit", "rect", { width: 32, height: 32, fill: [glsl] })], [], 1));
         const plain = renderer.createRenderContext(h.storageAdapter);
         const canvas = document.createElement("canvas");
         canvas.width = VIEWPORT.width;
@@ -118,6 +118,6 @@ describe("render issues on the export path", () => {
         cleanup.push(() => plain.dispose());
         const issues: RenderIssue[] = [];
         await drawFrameAt({ ...h, renderContext: plain, frame: { kind: "first" }, onIssue: (i) => issues.push(i) });
-        expect(issues.map((i) => [i.kind, i.feature, i.nodeId])).toEqual([["shader", "fill:shader-sksl", "lit"]]);
+        expect(issues.map((i) => [i.kind, i.feature, i.nodeId])).toEqual([["missing", "fill:shader:glsl", "lit"]]);
     });
 });

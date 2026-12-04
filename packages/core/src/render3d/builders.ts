@@ -10,7 +10,7 @@ import { shaderTexture3D, type GpuTextureRef3D } from "./gpu";
 import type {
     BasicMaterial3D, DepthMaterial3D, LambertMaterial3D, LineBasicMaterial3D,
     LineDashedMaterial3D, MatcapMaterial3D, NormalMaterial3D, PhongMaterial3D,
-    MaterialCommon3D, PhysicalMaterial3D, PointsMaterial3D, ShaderMaterial3D, ShadowMaterial3D,
+    MaterialCommon3D, PhysicalMaterial3D, PointsMaterial3D, ShadowMaterial3D,
     SpriteMaterial3D, StandardMaterial3D, SurfaceMaterial3D, ToonMaterial3D, VolumeMaterial3D,
 } from "./material";
 import type { EnvironmentData3D, FogData3D, PostEffect3D } from "./scene-settings";
@@ -80,11 +80,7 @@ function withoutInputs<T extends ShaderOptions3D>(o: T | undefined): Omit<T, key
     return rest;
 }
 
-function shaderMaterial(source: string, options?: SurfaceOptions3D): SurfaceMaterial3D;
-/** @deprecated GLSL is never drawn: write the surface in WGSL, `Mat.shader(source, options)`. */
-function shaderMaterial(o: ParamsOf<ShaderMaterial3D>): ShaderMaterial3D;
-function shaderMaterial(source: string | ParamsOf<ShaderMaterial3D>, options?: SurfaceOptions3D): SurfaceMaterial3D | ShaderMaterial3D {
-    if (typeof source === "object") return { type: "shader", ...source };
+function shaderMaterial(source: string, options?: SurfaceOptions3D): SurfaceMaterial3D {
     return { type: "surface", ...withoutInputs(options), ...shaderSource3D("Mat.shader", source, options) };
 }
 

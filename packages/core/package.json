@@ -36,10 +36,6 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
-    "./experimental": {
-      "types": "./dist/experimental.d.ts",
-      "default": "./dist/experimental.js"
-    },
     "./component": {
       "types": "./dist/component.d.ts",
       "default": "./dist/component.js"

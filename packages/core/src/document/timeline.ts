@@ -795,8 +795,7 @@ export class ClipTimeline {
             if (!factory) {
                 const message = `Node type "${typeKey}" has no command "${spec.type}" ` +
                     `(command ${spec.id}). It publishes: ` +
-                    `${this._registry.commandKeys(typeKey).join(", ") || "none"}.` +
-                    (LEGACY_COMMAND_HINTS[spec.type] ? ` ${LEGACY_COMMAND_HINTS[spec.type]}` : "");
+                    `${this._registry.commandKeys(typeKey).join(", ") || "none"}.`;
                 if (this._registry.strict) throw new Error(message);
                 return this._skip(spec, `${message} It is skipped.`, spec.type);
             }
@@ -1262,13 +1261,6 @@ export class ClipTimeline {
         return rebuilt;
     }
 }
-
-/** A document written before nodes carried spans would otherwise get a "no command" error naming nothing fixable. */
-const LEGACY_COMMAND_HINTS: Readonly<Record<string, string>> = {
-    add: "A node is a row in `nodes`, entering at its `startAt`.",
-    remove: "A node leaves at its `endAt`.",
-    variable: "A variable is declared in `variables`.",
-};
 
 const NO_LAYER: PropLayer = new Map();
 

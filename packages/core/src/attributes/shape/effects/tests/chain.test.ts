@@ -230,17 +230,11 @@ describe('Effects builders', () => {
             expect(resolveChainEffects(current as never)[0]).toBe(current);
         });
 
-        it('stamps the WGSL contract on a WGSL effect that states none, and none on a retired language', () => {
+        it('stamps the WGSL contract on a WGSL effect that states none', () => {
             const wgsl = { type: 'shader', source: 'fn effect(in: EffectIn) -> vec4f { return vec4f(1.0); }', uniforms: {} };
             expect(resolveChainEffects(wgsl as never)[0]).toEqual({ ...wgsl, contract: WGSL_CONTRACT });
             const later = { ...wgsl, contract: 7 };
             expect(resolveChainEffects(later as never)[0]).toBe(later);
-            const retired = { type: 'shader', source: 's', language: 'sksl', uniforms: {} };
-            expect(resolveChainEffects(retired as never)[0]).toBe(retired);
-        });
-
-        it('no longer knows the retired sksl key, which migration rewrites', () => {
-            expect(hasEffect('sksl')).toBe(false);
         });
     });
 

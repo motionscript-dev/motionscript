@@ -139,15 +139,7 @@ export class Scene3D extends RenderContext3D {
     }
 
     override post(effects: PostEffect3D | readonly PostEffect3D[]): this {
-        const added = Array.isArray(effects) ? (effects as PostEffect3D[]) : [effects as PostEffect3D];
-        const inert = added.filter((effect) => effect.type === "shaderPass");
-        if (inert.length > 0) {
-            warnInert3D(
-                "post",
-                "A GLSL `shaderPass` is recorded, and no backend applies it. Write the pass in WGSL instead, as `Post.shader(source)`.",
-            );
-        }
-        this._post.push(...added);
+        this._post.push(...(Array.isArray(effects) ? (effects as PostEffect3D[]) : [effects as PostEffect3D]));
         return this;
     }
 

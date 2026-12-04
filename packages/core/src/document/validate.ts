@@ -122,9 +122,6 @@ function checkTransition(transition: unknown, path: string, issues: ValidationIs
 }
 
 function checkAudioProps(type: string, props: Record<string, unknown>, path: string, issues: ValidationIssue[]): void {
-    if ("filters" in props) {
-        issues.push({ path: `${path}.filters`, message: "audio `filters` was renamed to `effects`." });
-    }
     for (const name of ["volume", "pan", ...(type === "sound" ? ["speed"] : [])]) checkParam(props[name], `${path}.${name}`, issues);
     if (type === "sound" && props.loop === true && isPlainObject(props.speed)) {
         issues.push({ path: `${path}.speed`, message: "a looping sound cannot ramp its speed: there is no one pass of the source for the ramp to run over." });
@@ -573,19 +570,6 @@ function checkIdSpace(
     }
 }
 
-/**
- * Refuse the fields the format folded away, by name: a document written before nodes carried spans would
- * otherwise fail as "nodes must be an array" or an unresolved `[id]`, neither of which names the fix.
- */
-function checkRetiredFields(doc: object, issues: ValidationIssue[]): void {
-    if ((doc as { constants?: unknown }).constants !== undefined) {
-        issues.push({
-            path: "constants",
-            message: "constants were merged into `variables` — move each row there and drop its `kind`.",
-        });
-    }
-}
-
 function checkFormatVersion(doc: object, issues: ValidationIssue[]): void {
     const version = (doc as { formatVersion?: unknown }).formatVersion;
     if (version === undefined) return;
@@ -598,15 +582,6 @@ function checkFormatVersion(doc: object, issues: ValidationIssue[]): void {
         });
     }
 }
-
-const RETIRED_PROJECT_FIELDS: Readonly<Record<string, string>> = {
-    visualTracks: "visual and audio tracks were merged into `tracks` — move each row there.",
-    audioTracks: "visual and audio tracks were merged into `tracks` — move each row there.",
-    backgrounds: "a background is a track — put it first in `tracks`.",
-    overlays: "an overlay is a track — put it last in `tracks`.",
-    commands: "a project has no commands — each clip carries its own.",
-    constants: "a project has no constants — declare `variables` in each clip.",
-};
 
 function checkVocabulary(
     sites: readonly NodeSite[],
@@ -675,7 +650,6 @@ function checkSpan(spec: TimedNodeSpec, path: string, issues: ValidationIssue[])
 }
 
 function validateStill(doc: StillDocument, issues: ValidationIssue[], registry: Registry | undefined): void {
-    checkRetiredFields(doc, issues);
     if ((doc as { commands?: unknown }).commands !== undefined) {
         issues.push({
             path: "commands",
@@ -721,19 +695,12 @@ function validateAudio(doc: AudioDocument, issues: ValidationIssue[], registry: 
     validateTimedDocument(doc, "audioBus", issues, registry);
 }
 
-/** Command types the format no longer has, and where what they did went. */
-const RETIRED_COMMANDS: Readonly<Record<string, string>> = {
-    add: "a node is a row in `nodes` — its `startAt` is when it enters.",
-    variable: "a variable is declared in `variables`.",
-};
-
 function validateTimedDocument(
     doc: CompositionDocument | AudioDocument,
     rootType: string,
     issues: ValidationIssue[],
     registry: Registry | undefined,
 ): void {
-    checkRetiredFields(doc, issues);
     if (!Array.isArray(doc.commands)) {
         issues.push({ path: "commands", message: "commands must be an array." });
         return;
@@ -758,11 +725,6 @@ function validateTimedDocument(
         if (!checkCommandSpec(c, `commands[${i}]`, issues)) return;
         if (ids.has(c.id)) {
             issues.push({ path: `commands[${i}].id`, message: `duplicate command id "${c.id}".` });
-            return;
-        }
-        const retired = RETIRED_COMMANDS[c.type];
-        if (retired) {
-            issues.push({ path: `commands[${i}].type`, message: `there is no "${c.type}" command — ${retired}` });
             return;
         }
         ids.add(c.id);
@@ -867,9 +829,6 @@ export function validateProjectDocument(doc: unknown, options: ValidateOptions =
         issues.push({ path: "fps", message: "fps must be a positive number when present." });
     }
     checkFormatVersion(project, issues);
-    for (const [field, message] of Object.entries(RETIRED_PROJECT_FIELDS)) {
-        if (project[field] !== undefined) issues.push({ path: field, message });
-    }
 
     /**
      * Zero tracks is legitimate: a new project has no clips, and every host of this array treats an empty one as

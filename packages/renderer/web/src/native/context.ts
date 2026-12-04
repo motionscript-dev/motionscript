@@ -10,7 +10,6 @@ import type { Renderer } from "../../pkg/ms_renderer.js";
 import type { WgpuStorageAdapter } from "../engine/storage";
 import { layoutTextBlock, measureText, shaperFor } from "../engine/text";
 import { missingMessage, TRANSIENT } from "../engine/surface";
-import { SKSL_EFFECT, SKSL_FILL } from "../user-shaders";
 import { RecordingRenderer, REC, type StreamWriter } from "./recorder";
 
 /** Where a {@link HostRenderContext} draws: an object with the WASM `Renderer`'s methods, and the memory `delta_buffer` points into. */
@@ -99,15 +98,13 @@ export class HostRenderContext extends WgpuRenderContext {
         const out = new Map<string, RenderIssue>();
         const add = (issue: RenderIssue) => out.set(renderIssueKey(issue), issue);
         for (const message of this.backend.shaderIssues) {
-            add({ kind: "shader", ...(message === SKSL_EFFECT && { feature: "effect:shader-sksl" }), message });
+            add({ kind: "shader", message });
         }
         this.backend.shaderIssues.clear();
         for (const issue of this.shaderIssues) add(issue);
         for (const kind of this.missing) {
             if (TRANSIENT.test(kind)) continue;
-            const issue: RenderIssue = kind === "fill:shader-sksl"
-                ? { kind: "shader", feature: kind, message: SKSL_FILL }
-                : { kind: "missing", feature: kind, message: missingMessage(kind) };
+            const issue: RenderIssue = { kind: "missing", feature: kind, message: missingMessage(kind) };
             const nodes = this.missing.nodes.get(kind);
             if (!nodes?.size) add(issue);
             else for (const nodeId of nodes) add({ ...issue, nodeId });

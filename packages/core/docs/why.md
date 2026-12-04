@@ -52,7 +52,7 @@ Nodes and variables were once introduced by `add`, `remove` and `variable` comma
 
 ### Decision
 
-- A node is one row wherever it lives; a composition's row adds `startAt`/`endAt`, so a subtree moves between a still and a composition by dropping or adding those fields. A document's command rows only animate (node classes may still expose tree-editing `@command()` methods such as `addChildAt`, `removeChildAt` and `reparent` for scenes built in code); the validator names both retired command types, and a compile-time `remove` miss names `endAt`.
+- A node is one row wherever it lives; a composition's row adds `startAt`/`endAt`, so a subtree moves between a still and a composition by dropping or adding those fields. A document's command rows only animate (node classes may still expose tree-editing `@command()` methods such as `addChildAt`, `removeChildAt` and `reparent` for scenes built in code).
 - A variable is declared in `variables` on every clip kind. On a still nothing can change it, so it is a fixed value; a `constants` field is a validation error. A variable has no presence span: it holds its declared value from t=0 until a command changes it.
 - Nodes and variables share one id space, so a command's single `targetId` is unambiguous (`Registry.addVariableCommand` sets `scope: "variable"`); a collision is a validation error. `NodeSpec.key` is a reference handle, not in that space, optional and never generated.
 - One command can drive many nodes through bound props: twelve nodes moving together is one `variableTo` and twelve expressions, and re-timing is one field.

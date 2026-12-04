@@ -10,7 +10,7 @@ import type { ProjectDocument } from "../project";
 import { Registry } from "../registry";
 import { validateProjectDocument } from "../validate";
 import { registryVocabulary, vocabularyBreaks, type RegistryVocabulary } from "../vocabulary";
-import { jsonFiles, manifestFor, releases, removedRows, root } from "./corpus.fixtures";
+import { jsonFiles, manifestFor, releases, root } from "./corpus.fixtures";
 
 /** The notes of every changeset not yet released that start `**Breaking:**`. */
 function pendingBreakingNotes(): string {
@@ -38,7 +38,6 @@ function unsnapshottedBreakingNotes(): string {
 }
 
 const registry = new Registry({ strict: true });
-const lenient = new Registry();
 
 describe("the saved-document corpus", () => {
     it("has a set from at least one release", () => {
@@ -86,18 +85,12 @@ describe("the saved-document corpus", () => {
                     const stored = JSON.parse(readFileSync(file, "utf8")) as ProjectDocument;
                     const { document, to } = migrateDocument(stored);
                     expect(to).toBe(DOCUMENT_FORMAT_VERSION);
-                    const removed = removedRows(document);
-                    expect(validateProjectDocument(document, { registry }).issues)
-                        .toEqual(removed.map(({ type, path }) => ({ path, message: `node type "${type}" is not registered.` })));
+                    expect(validateProjectDocument(document, { registry }).issues).toEqual([]);
 
                     const assets = new ManifestAssetCatalog(manifestFor(document));
-                    const scope = { registry: removed.length > 0 ? lenient : registry, assets, fps: document.fps!, viewport: document.viewport! };
+                    const scope = { registry, assets, fps: document.fps!, viewport: document.viewport! };
                     const result = precompFor(document, scope).run();
-                    const ids = new Set(removed.map(({ id }) => id));
-                    expect(result.buildErrors.filter((e) => e.code === "unknown-node-type").map((e) => e.nodeId)).toEqual([...ids]);
-                    // A command aimed at a removed row is skipped with it.
-                    expect(result.buildErrors.filter((e) => e.code !== "unknown-node-type" && !(e.code === "unknown-command" && ids.has(e.nodeId!))))
-                        .toEqual([]);
+                    expect(result.buildErrors).toEqual([]);
 
                     const evaluator = evaluatorFor(document, scope);
                     for (const frame of new Set([0, Math.floor(result.totalFrames / 2), Math.max(0, result.totalFrames - 1)])) {

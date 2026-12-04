@@ -2,7 +2,7 @@ import { AssetManager } from "../assets/manager";
 import { MeasureContext2D } from "../render/measure-context";
 import { CanvasRenderContext2D } from "../render/canvas-render-context2d";
 import { asTextBlockSource } from "../render/text-layout";
-import { renderIssueKey, toRenderIssue, type RenderIssue } from "../render/render-issue";
+import { renderIssueKey, type RenderIssue } from "../render/render-issue";
 import { StateEvaluator } from "./state-evaluator";
 import { renderSettled, SETTLE_PASSES, type SettleOutcome } from "./settle";
 import { NodeState, TreeState, WaveformInfo, nodePath } from "@/project/tree";
@@ -454,8 +454,7 @@ export class PlaybackController {
             this.renderContext.execute(() => {
                 this.stateEvaluator.render(this.renderContext);
             });
-            for (const raw of this.renderContext.takeRenderIssues()) {
-                const issue = toRenderIssue(raw);
+            for (const issue of this.renderContext.takeRenderIssues()) {
                 this.captureRenderError(new Error(issue.message), undefined, issue);
             }
         } catch (error) {

@@ -158,7 +158,7 @@ geometry    u type, then: 0 box f w h d, seg | 1 sphere f r, seg, f start sweep 
             15 wireframe geometry | 16 ref u def id |
             17 gpu buffer vertices, buffer indices, u count (and buffer indirect after its material) | 255 unsupported
 material    u type (0 basic 1 standard 2 physical 3 lambert 4 phong 5 normal 6 points 7 lineBasic
-            8 lineDashed 9 sprite 10 shadow 11 toon 12 matcap 13 depth 14 shader (GLSL, not drawn)
+            8 lineDashed 9 sprite 10 shadow 11 toon 12 matcap 13 depth (14 unused)
             15 surface 16 volume), colour,
             f opacity, f roughness, f metalness, colour emission, f emissionStrength,
             f envMapIntensity, u flags (1 transparent 4 wireframe 8 vertexColors 16 flat
@@ -357,7 +357,7 @@ them):
   colour/intensity, clearcoat and transmission maps; transmission's extra
   back-face render of a double-sided transmissive mesh into the target
   (three does it when `WEBGL_multisampled_render_to_texture` is missing);
-  matcap (drawn as standard); GLSL shader materials (a surface is WGSL);
+  matcap (drawn as standard);
 - the area light's specular lobe (LTC tables; zero in three as the engine
   sets it up), `params` passthrough.
 

@@ -491,15 +491,15 @@ describe("shader language", () => {
     it("is WGSL when a shader says so or says nothing", () => {
         expect(isWgslShader({})).toBe(true);
         expect(isWgslShader({ language: "wgsl" })).toBe(true);
-        expect(isWgslShader({ language: "sksl" })).toBe(false);
+        expect(isWgslShader({ language: "glsl" })).toBe(false);
         expect(shaderContractOf({})).toBe(WGSL_CONTRACT);
         expect(shaderContractOf({ contract: 3 })).toBe(3);
-        expect(shaderContractOf({ language: "sksl" })).toBeUndefined();
+        expect(shaderContractOf({ language: "glsl" })).toBeUndefined();
     });
 
     it("normalising a pack stamps WGSL, and refuses any other language", () => {
         expect(normalizeShaderPack(SWIRL).language).toBe("wgsl");
-        expect(() => normalizeShaderPack({ ...SWIRL, language: "sksl" })).toThrow(/only WGSL is supported/);
+        expect(() => normalizeShaderPack({ ...SWIRL, language: "glsl" })).toThrow(/only WGSL is supported/);
         const wgsl = normalizeShaderPack({ scope: "fill", name: "W", source: WGSL_FILL, properties: {}, textures: [{ name: "image" }, 3] });
         expect(wgsl.language).toBe("wgsl");
         expect((wgsl as { textures?: unknown }).textures).toEqual([{ name: "image" }]);

@@ -21,7 +21,7 @@
 | `util/` | Leaf helpers (`clamp01`, `Random`, ...). |
 | `sdk/` | Named re-exports that form `@motionscript/sdk` (`@motionscript/core/sdk`). |
 
-Entry points (`package.json` `exports`): `.` (`src/index.ts`), `./sdk`, `./component` (`src/component.ts`, what a component package needs beyond the sdk: number formatting, text defaults, shape outlines, the orbit-camera lerps), and `./experimental` (`src/experimental.ts`, deprecated: a duplicate of the sdk's factories, `Types` and modules, kept until the next major; it names the corners and text modules `Corners` and `TextStyle`, where the sdk has `Shapes.corners` and `Typeface`).
+Entry points (`package.json` `exports`): `.` (`src/index.ts`), `./sdk`, `./component` (`src/component.ts`, what a component package needs beyond the sdk: number formatting, text defaults, shape outlines, the orbit-camera lerps).
 
 ### Document conventions
 
@@ -43,7 +43,7 @@ Entry points (`package.json` `exports`): `.` (`src/index.ts`), `./sdk`, `./compo
 
 - **Total and structural.** Neither validator throws for any input (`null`, an array, a primitive) or inspects a prop value. A `formatVersion` must be a whole number no newer than `DOCUMENT_FORMAT_VERSION`, or absent. Only with `{ registry }` do they report an unregistered node `type` or a command the target's type does not publish (a build builds a placeholder and skips the command instead). These validate and fail later: an unregistered lerp or ease, a command aimed at the wrong kind of target, `variableTo` without `value`, a formula in a command that cannot bind one.
 - **Exhaustive, with holes.** All issues come out in check order, except: a composition or audio clip whose `commands` is not an array reports that and stops; a project whose `tracks` is not an array stops after the top-level checks. A row that fails its own shape check is left out of the cross-row checks (tree, targets, presence, expressions, cycles), but later issues keep each row's authored index in their `path`.
-- **`path` is the contract, not `message`.** Paths are JSON-pointer style (`nodes[2].parentId`, `tracks[1].clip.commands[0].at`), `""` is the document. Forms the format does not have are named by message (a clip's `constants`, a project's `visualTracks`, `audioTracks`, `backgrounds`, `overlays`, `commands` and `constants`, the `add` and `variable` command types). `migrateDocument` runs before validation when a document is opened ([project-document.md](project-document.md)).
+- **`path` is the contract, not `message`.** Paths are JSON-pointer style (`nodes[2].parentId`, `tracks[1].clip.commands[0].at`), `""` is the document. `migrateDocument` runs before validation when a document is opened ([project-document.md](project-document.md)).
 - **Not checked:** `theme`, `viewport`, a command running after its target has left, a variable id containing `.` (valid, but no formula can name it).
 - **`validateProjectDocument` caches per clip object** (a `WeakMap`), so re-validating after an edit that replaced one clip walks one clip; a clip mutated in place is not re-walked. The same identity contract holds for `diffClip` and `Session.replace`: documents are immutable by convention.
 

@@ -286,7 +286,3 @@ export const EFFECT_BLEND: Record<string, number> = {
     normal: 0, multiply: 1, screen: 2, overlay: 3, darken: 4, lighten: 5, "color-dodge": 6, "color-burn": 7,
     "hard-light": 8, "soft-light": 9, difference: 10, exclusion: 11, hue: 12, saturation: 13, color: 14, luminosity: 15,
 };
-
-/** What a host is told about a shader stored with `language: "sksl"` from before Motion Script ran only WGSL. */
-export const SKSL_FILL = "A shader fill is written in SkSL, which Motion Script no longer runs, so it draws nothing. Port it to WGSL (fn fill(in: FillIn) -> vec4f).";
-export const SKSL_EFFECT = "A shader effect is written in SkSL, which Motion Script no longer runs, so it is skipped. Port it to WGSL (fn effect(in: EffectIn) -> vec4f).";

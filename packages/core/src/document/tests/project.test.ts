@@ -385,13 +385,6 @@ describe("validation of the project shell", () => {
         expect(validateProjectDocument(shell())).toEqual({ valid: true, issues: [] });
     });
 
-    it("reports a project's retired fields by name, saying where each went", () => {
-        const retired = ["visualTracks", "audioTracks", "backgrounds", "overlays", "commands", "constants"];
-        const issues = found(shell(Object.fromEntries(retired.map((field) => [field, []]))));
-        expect(issues.map((i) => i.path)).toEqual(retired);
-        expect(issues[0].message).toMatch(/merged into `tracks`/);
-    });
-
     it("reports a project whose fps is Infinity", () => {
         expect(at(shell({ fps: Infinity }))).toEqual(["fps"]);
     });

@@ -9,7 +9,7 @@ import { BLEND_MODES, type BrushProgram, D, Doc, type ImageAsset, type Panorama,
 import { DeltaWriter, NONE, OP } from "./protocol";
 import { type AuxTexture, type Packed, PORTS } from "./effects/_port";
 import { isWgslShader, normalizeUniforms, type RenderIssue } from "@motionscript/core";
-import { EFFECT_BLEND, packParams, SKSL_EFFECT, type UserProgram, UserShaders } from "./user-shaders";
+import { EFFECT_BLEND, packParams, type UserProgram, UserShaders } from "./user-shaders";
 
 /** An `OP_EFFECTS` index at or above this is a user program (gpu.rs `USER_EFFECT`). */
 const USER_EFFECT = 0x4000_0000;
@@ -716,7 +716,7 @@ export class WgpuBackend {
     private userEffect(e: UserEffect): { index: number; aux: number; p: Packed; words: Uint32Array } | null {
         if (!e.source?.trim()) return null;
         if (!isWgslShader(e)) {
-            this.shaderIssues.add(SKSL_EFFECT);
+            this.missing.add(`shader:${e.language}`);
             return null;
         }
         const prog = this.userProgram("effect", e.source);

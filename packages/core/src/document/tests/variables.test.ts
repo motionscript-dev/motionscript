@@ -320,11 +320,6 @@ describe("validation", () => {
         expect(issues(doc)[0]).toMatch(/variables\[1\]\.id: duplicate variable id "g"/);
     });
 
-    it("points a document declaring `constants` at `variables`", () => {
-        const doc = { kind: "still", constants: [{ id: "g", kind: "number", value: 0 }], nodes: [] };
-        expect(issues(doc)[0]).toMatch(/constants: constants were merged into `variables`/);
-    });
-
     it("reports a variable id that is already a node id", () => {
         const doc: StillDocument = {
             kind: "still",
@@ -758,27 +753,13 @@ describe("a formula in a variable command", () => {
     it.todo("reports a formula in a non-binding command's args as a validation issue");
 });
 
-describe("the retired commands", () => {
-    const buildError = (doc: CompositionDocument): string =>
-        precompFor(opened(doc), { registry }).run().buildErrors.map((e) => e.message).join("\n");
-
-    it("explains `add` and `variable` at build as it does `remove`", () => {
-        const comp = (type: string): CompositionDocument => ({
-            kind: "composition",
-            nodes: [node("a", { width: 10, height: 10 })],
-            commands: [{ id: "c", type, targetId: "a", at: 0, args: {} }],
-        });
-        expect(buildError(comp("add"))).toMatch(/Node type "rect" has no command "add".*A node is a row in `nodes`, entering at its `startAt`\./);
-        expect(buildError(comp("variable"))).toMatch(/has no command "variable".*A variable is declared in `variables`\./);
-        expect(buildError(comp("remove"))).toMatch(/has no command "remove".*A node leaves at its `endAt`\./);
-    });
-
-    it("lists what the type does publish alongside the hint", () => {
-        const message = buildError({
+describe("a command the target's type does not publish", () => {
+    it("is skipped at build, naming what the type does publish", () => {
+        const message = precompFor(opened({
             kind: "composition",
             nodes: [node("a", { width: 10, height: 10 })],
             commands: [{ id: "c", type: "add", targetId: "a", at: 0, args: {} }],
-        });
-        expect(message).toMatch(/It publishes: .*fadeTo/);
+        }), { registry }).run().buildErrors.map((e) => e.message).join("\n");
+        expect(message).toMatch(/^Node type "rect" has no command "add" \(command c\)\. It publishes: .*fadeTo.*\. It is skipped\.$/);
     });
 });

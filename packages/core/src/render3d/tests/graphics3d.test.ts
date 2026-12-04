@@ -345,29 +345,6 @@ describe('Texture3D discrimination', () => {
     });
 });
 
-describe('shader uniform textures', () => {
-    // A bare string uniform is a colour unless it looks like a path, so declaring
-    // the assets of a shader with a colour uniform must not ask for an image.
-    it('declare3DResources requests only path-like uniform strings', () => {
-        const requested: string[] = [];
-        const assets = {
-            image: (src: string) => { requested.push(src); },
-            subtree: () => { },
-            loader: () => { },
-        } as unknown as AssetScope;
-
-        const g3 = new Graphics3D().plane({
-            material: Mat.shader({
-                vertex: '', fragment: '',
-                uniforms: { uTint: 'tomato', uMask: '/mask.png', uSpeed: 2 },
-            }),
-        });
-        declare3DResources(g3, assets);
-
-        expect(requested).toEqual(['/mask.png']);
-    });
-});
-
 describe('evaluateParametric', () => {
     it('builds a (segments+1)^2 vertex grid with two triangles per cell', () => {
         const buffer = evaluateParametric({

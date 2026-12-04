@@ -19,7 +19,7 @@ same now. This is the record of those conventions, and of what parity rested on.
 - **Materials** map 1:1 to three classes (`basic`→MeshBasic, `standard`→MeshStandard, `physical`, `phong`, `lambert`, `toon`, `normal`, `depth`, `matcap`, `points`, `lineBasic`, `lineDashed`, `sprite`, `shadow`, `shader`). The mesh shorthand `fill: color` + `roughness`/`metalness` → `standard` (`unlit: true` → `basic`); three's defaults apply to anything unset (standard: roughness 1, metalness 0). `transparent` is derived and *latched on* when opacity < 1 / colour alpha / alphaMap / transmission / explicit; `depthWrite = !blends` unless stated. `faces` front/back/both → three Side. `shading: "flat"` → `flatShading`.
 - **Environment**: `preset: "studio"` is a PMREM of a plain `0xbbbbbb` background scene (`PMREMGenerator.fromScene(scene, 0.04)`), i.e. a **uniform grey light-field**, not a RoomEnvironment — so metals reflect flat grey. `scene.environmentIntensity = intensity`; `background: true` shows it (`backgroundBlurriness = blur`, `backgroundIntensity = intensity`) so the "background" is a flat grey (0xbbbbbb tone-mapped), not an image. `src` and `faces` are panoramas (`docs-3d-renderer.md`). Without an environment, `metalness: 1` renders black except for direct specular.
 - **Fog**: `density` set → `FogExp2`, else `Fog(near ?? 1, far ?? 1000)`. Fog with no colour takes the viewport's first solid fill (the oracle's `withViewDefaults({ fill })` does that). Fog is applied in materials (also on lines/points unless `fog:false` params), not on the background.
-- **Not applied** (recorded and ignored): environment `params`, the GLSL `shaderPass`, OBJ, shader `extends`.
+- **Not applied** (recorded and ignored): environment `params`, OBJ.
 - **Instancing**: `InstancedMesh` with per-instance matrix and optional per-instance colour. **Models**: glTF/GLB via GLTFLoader, `SkeletonUtils.clone` per instance, animation seeked (not advanced). No model scene exists in the oracle (needs an asset + loader; the harness' `images` seam only covers image textures — see "Not reproducible").
 
 ## Prioritized feature list for the wgpu renderer
@@ -38,7 +38,7 @@ By how much of the engine's own e2e + realistic scenes depend on it:
 10. **Fog** (linear + exp2, colour from viewport fill), **environment studio** (uniform 0xbbbbbb PMREM → image-based diffuse+specular; `environmentIntensity`; background mode), **tone mapping modes** (none, linear, reinhard, cineon, aces, agx, neutral) + exposure.
 11. **Other materials**: physical (clearcoat, transmission, ior, sheen, iridescence…), phong, lambert, toon, normal, depth, matcap, emission.
 12. **Instancing**, points/lines/sprites, line dash.
-13. **Area light** (RectAreaLight/LTC), models (glTF + skeletal clips), GLSL shader materials (never drawn; a surface is WGSL, see `docs-3d-renderer.md`), and post passes.
+13. **Area light** (RectAreaLight/LTC), models (glTF + skeletal clips), and post passes.
 14. **MSAA** (antialias default true: 4× MSAA in three on the default framebuffer).
 
 ## Parity notes from the gap work (ms-render3d, 3d-gaps)

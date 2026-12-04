@@ -47,11 +47,7 @@ export const shaderSpec = defineEffect({
     neutral: null,
     params: {
         source: param.text({ required: true, hidden: true }),
-        language: {
-            ...param.choice(["wgsl"] satisfies ShaderLanguage[], { optional: true, hidden: true }),
-            // "sksl" is the retired value documents from before WGSL carry: it draws nothing and is reported.
-            options: ["wgsl", "sksl"],
-        },
+        language: param.choice(["wgsl"] satisfies ShaderLanguage[], { optional: true, hidden: true }),
         reach: param.number({ optional: true, min: 0, unit: "px", hidden: true }),
         uniforms: param.of<ShaderUniformRecord | ShaderUniform[]>()({ kind: "uniforms", default: {}, hidden: true }),
         shaderId: param.text({ optional: true, hidden: true }),

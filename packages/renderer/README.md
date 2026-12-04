@@ -96,8 +96,9 @@ defaults to beside the module.
   (`[wgpu] not drawn yet: …`) and returned by `takeRenderIssues()` as a
   `missing` issue per kind and node (a blend mode it lacks, text on a path,
   `rasterize()`, nested or projective booleans, a brush on text or on a boolean result, an off-centre motion-blur
-  shutter, an effect with no WGSL port, a 3D feature it doesn't draw), beside
-  `shader` issues (WGSL that does not compile, a stored SkSL shader) and
+  shutter, an effect with no WGSL port, a shader whose `language` is not WGSL,
+  a 3D feature it doesn't draw), beside `shader` issues (WGSL that does not
+  compile) and
   `params` issues (a uniform that names no `Params` member, a member given no
   value). A session lists them in `buildErrors`; an export hands them to
   `onIssue`.
@@ -137,9 +138,8 @@ Shader fills, shader effects and shader brushes are WGSL, written against the co
 [DESIGN.md §6.3](DESIGN.md#63-user-shaders-wgsl-built-2026-11-02). A session
 validates each new source with naga, compiles its pipelines in the background
 and draws it once they are ready (an export, and any settled frame, waits). A
-document stored with an SkSL shader (`language: "sksl"`) draws nothing there
-and gets a `shader` render issue saying to port it to WGSL. For a shader
-editor the package also exports:
+shader whose `language` is anything but `"wgsl"` draws nothing and is reported
+as a `missing` render issue. For a shader editor the package also exports:
 
 - `validateShader(scope, source)`: naga's diagnostics (line and column in the
   author's code) and the reflected `struct Params` members.
