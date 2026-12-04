@@ -1,0 +1,242 @@
+{
+  "kind": "project",
+  "name": "brush-trim",
+  "fps": 30,
+  "viewport": {
+    "width": 960,
+    "height": 540
+  },
+  "theme": {
+    "colors": {
+      "bg": "#0d0f15",
+      "card": "#161a21",
+      "primary": "#6990dd",
+      "accent": "#e8617c"
+    }
+  },
+  "tracks": [
+    {
+      "id": "brush-trim",
+      "clip": {
+        "kind": "composition",
+        "duration": 2,
+        "variables": [],
+        "nodes": [
+          {
+            "id": "",
+            "type": "canvas2d",
+            "parentId": null,
+            "layerOrder": 0,
+            "props": {
+              "fill": "#fcfcfa"
+            }
+          },
+          {
+            "id": "rect0",
+            "type": "rect",
+            "parentId": null,
+            "layerOrder": 0,
+            "props": {
+              "width": "fill",
+              "height": "fill",
+              "flow": "freeform",
+              "align": {
+                "x": 0,
+                "y": 0
+              }
+            }
+          },
+          {
+            "id": "path0",
+            "type": "path",
+            "parentId": "rect0",
+            "layerOrder": 0,
+            "props": {
+              "width": 960,
+              "height": 540,
+              "data": "M -0.44 -0.368 C -0.41667 -0.38 -0.35 -0.42667 -0.3 -0.44 C -0.25 -0.45333 -0.19333 -0.45733 -0.14 -0.448 C -0.08667 -0.43867 -0.03 -0.4 0.02 -0.384 C 0.07 -0.368 0.11333 -0.352 0.16 -0.352 C 0.20667 -0.352 0.25333 -0.368 0.3 -0.384 C 0.34667 -0.4 0.41667 -0.43733 0.44 -0.448",
+              "stroke": {
+                "weight": 26,
+                "fill": "#23262b",
+                "profile": "taper"
+              },
+              "end": 0.15
+            }
+          },
+          {
+            "id": "path1",
+            "type": "path",
+            "parentId": "rect0",
+            "layerOrder": 1,
+            "props": {
+              "width": 960,
+              "height": 540,
+              "data": "M -0.44 -0.208 C -0.41667 -0.22 -0.35 -0.26667 -0.3 -0.28 C -0.25 -0.29333 -0.19333 -0.29733 -0.14 -0.288 C -0.08667 -0.27867 -0.03 -0.24 0.02 -0.224 C 0.07 -0.208 0.11333 -0.192 0.16 -0.192 C 0.20667 -0.192 0.25333 -0.208 0.3 -0.224 C 0.34667 -0.24 0.41667 -0.27733 0.44 -0.288",
+              "stroke": {
+                "weight": 36,
+                "fill": "#2a4fa8",
+                "brush": {
+                  "type": "rough",
+                  "amplitude": 5,
+                  "passes": 2
+                }
+              },
+              "end": 0.15
+            }
+          },
+          {
+            "id": "path2",
+            "type": "path",
+            "parentId": "rect0",
+            "layerOrder": 2,
+            "props": {
+              "width": 960,
+              "height": 540,
+              "data": "M -0.44 -0.048 C -0.41667 -0.06 -0.35 -0.10667 -0.3 -0.12 C -0.25 -0.13333 -0.19333 -0.13733 -0.14 -0.128 C -0.08667 -0.11867 -0.03 -0.08 0.02 -0.064 C 0.07 -0.048 0.11333 -0.032 0.16 -0.032 C 0.20667 -0.032 0.25333 -0.048 0.3 -0.064 C 0.34667 -0.08 0.41667 -0.11733 0.44 -0.128",
+              "stroke": {
+                "weight": 50,
+                "fill": "#c8452f",
+                "brush": {
+                  "type": "bristle",
+                  "seed": 4
+                }
+              },
+              "end": 0.15
+            }
+          },
+          {
+            "id": "path3",
+            "type": "path",
+            "parentId": "rect0",
+            "layerOrder": 3,
+            "props": {
+              "width": 960,
+              "height": 540,
+              "data": "M -0.44 0.112 C -0.41667 0.1 -0.35 0.05333 -0.3 0.04 C -0.25 0.02667 -0.19333 0.02267 -0.14 0.032 C -0.08667 0.04133 -0.03 0.08 0.02 0.096 C 0.07 0.112 0.11333 0.128 0.16 0.128 C 0.20667 0.128 0.25333 0.112 0.3 0.096 C 0.34667 0.08 0.41667 0.04267 0.44 0.032",
+              "stroke": {
+                "weight": 60,
+                "fill": "#2f7d4f",
+                "brush": {
+                  "type": "scatter",
+                  "shape": "M -1 0 Q 0 -0.75 1 0 Q 0 0.75 -1 0 Z",
+                  "gap": 0.2,
+                  "angleJitter": 80,
+                  "colorJitter": 0.4,
+                  "seed": 7
+                }
+              },
+              "end": 0.15
+            }
+          },
+          {
+            "id": "path4",
+            "type": "path",
+            "parentId": "rect0",
+            "layerOrder": 4,
+            "props": {
+              "width": 960,
+              "height": 540,
+              "data": "M -0.44 0.272 C -0.41667 0.26 -0.35 0.21333 -0.3 0.2 C -0.25 0.18667 -0.19333 0.18267 -0.14 0.192 C -0.08667 0.20133 -0.03 0.24 0.02 0.256 C 0.07 0.272 0.11333 0.288 0.16 0.288 C 0.20667 0.288 0.25333 0.272 0.3 0.256 C 0.34667 0.24 0.41667 0.20267 0.44 0.192",
+              "stroke": {
+                "weight": 50,
+                "fill": "#23262b",
+                "brush": {
+                  "type": "stamp",
+                  "tip": "chalk",
+                  "spacing": 0.09,
+                  "flow": 0.15,
+                  "grain": "paper"
+                }
+              },
+              "end": 0.15
+            }
+          },
+          {
+            "id": "path5",
+            "type": "path",
+            "parentId": "rect0",
+            "layerOrder": 5,
+            "props": {
+              "width": 960,
+              "height": 540,
+              "data": "M -0.44 0.432 C -0.41667 0.42 -0.35 0.37333 -0.3 0.36 C -0.25 0.34667 -0.19333 0.34267 -0.14 0.352 C -0.08667 0.36133 -0.03 0.4 0.02 0.416 C 0.07 0.432 0.11333 0.448 0.16 0.448 C 0.20667 0.448 0.25333 0.432 0.3 0.416 C 0.34667 0.4 0.41667 0.36267 0.44 0.352",
+              "stroke": {
+                "weight": 60,
+                "fill": "#d19a2a",
+                "brush": {
+                  "type": "wash",
+                  "seed": 3
+                }
+              },
+              "end": 0.15
+            }
+          }
+        ],
+        "commands": [
+          {
+            "id": "step0",
+            "type": "progressTo",
+            "targetId": "path0",
+            "at": 0,
+            "duration": 1.4,
+            "args": {
+              "end": 1
+            }
+          },
+          {
+            "id": "step1",
+            "type": "progressTo",
+            "targetId": "path1",
+            "at": 0,
+            "duration": 1.4,
+            "args": {
+              "end": 1
+            }
+          },
+          {
+            "id": "step2",
+            "type": "progressTo",
+            "targetId": "path2",
+            "at": 0,
+            "duration": 1.4,
+            "args": {
+              "end": 1
+            }
+          },
+          {
+            "id": "step3",
+            "type": "progressTo",
+            "targetId": "path3",
+            "at": 0,
+            "duration": 1.4,
+            "args": {
+              "end": 1
+            }
+          },
+          {
+            "id": "step4",
+            "type": "progressTo",
+            "targetId": "path4",
+            "at": 0,
+            "duration": 1.4,
+            "args": {
+              "end": 1
+            }
+          },
+          {
+            "id": "step5",
+            "type": "progressTo",
+            "targetId": "path5",
+            "at": 0,
+            "duration": 1.4,
+            "args": {
+              "end": 1
+            }
+          }
+        ]
+      },
+      "duration": 2
+    }
+  ],
+  "formatVersion": 1
+}
