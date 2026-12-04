@@ -1,0 +1,164 @@
+{
+  "kind": "project",
+  "name": "brush-marker",
+  "fps": 30,
+  "viewport": {
+    "width": 960,
+    "height": 540
+  },
+  "theme": {
+    "colors": {
+      "bg": "#0d0f15",
+      "card": "#161a21",
+      "primary": "#6990dd",
+      "accent": "#e8617c"
+    }
+  },
+  "tracks": [
+    {
+      "id": "brush-marker",
+      "clip": {
+        "kind": "composition",
+        "duration": 2,
+        "variables": [],
+        "nodes": [
+          {
+            "id": "",
+            "type": "canvas2d",
+            "parentId": null,
+            "layerOrder": 0,
+            "props": {
+              "fill": "#fcfcfa"
+            }
+          },
+          {
+            "id": "rect0",
+            "type": "rect",
+            "parentId": null,
+            "layerOrder": 0,
+            "props": {
+              "width": "fill",
+              "height": "fill",
+              "flow": "freeform",
+              "align": {
+                "x": 0,
+                "y": 0
+              }
+            }
+          },
+          {
+            "id": "path0",
+            "type": "path",
+            "parentId": "rect0",
+            "layerOrder": 0,
+            "props": {
+              "width": 960,
+              "height": 540,
+              "data": "M -0.44 -0.18 L 0.44 -0.16",
+              "stroke": {
+                "weight": 100,
+                "fill": [
+                  {
+                    "type": "solid",
+                    "color": "#d19a2a",
+                    "opacity": 0.55,
+                    "blend": "multiply"
+                  }
+                ],
+                "brush": {
+                  "type": "nib",
+                  "angle": 75,
+                  "ratio": 0.3
+                }
+              }
+            }
+          },
+          {
+            "id": "path1",
+            "type": "path",
+            "parentId": "rect0",
+            "layerOrder": 1,
+            "props": {
+              "width": 960,
+              "height": 540,
+              "data": "M -0.44 0.2 L 0.44 0.16",
+              "stroke": {
+                "weight": 100,
+                "fill": [
+                  {
+                    "type": "solid",
+                    "color": "#5fae86",
+                    "opacity": 0.55,
+                    "blend": "multiply"
+                  }
+                ],
+                "brush": {
+                  "type": "nib",
+                  "angle": 75,
+                  "ratio": 0.3
+                }
+              }
+            }
+          },
+          {
+            "id": "path2",
+            "type": "path",
+            "parentId": "rect0",
+            "layerOrder": 2,
+            "props": {
+              "width": 960,
+              "height": 540,
+              "data": "M -0.2 -0.44 L -0.22 0.44",
+              "stroke": {
+                "weight": 80,
+                "fill": [
+                  {
+                    "type": "solid",
+                    "color": "#d87b8f",
+                    "opacity": 0.55,
+                    "blend": "multiply"
+                  }
+                ],
+                "brush": {
+                  "type": "nib",
+                  "angle": 75,
+                  "ratio": 0.3
+                }
+              }
+            }
+          },
+          {
+            "id": "path3",
+            "type": "path",
+            "parentId": "rect0",
+            "layerOrder": 3,
+            "props": {
+              "width": 960,
+              "height": 540,
+              "data": "M 0.2 -0.44 L 0.22 0.44",
+              "stroke": {
+                "weight": 80,
+                "fill": [
+                  {
+                    "type": "solid",
+                    "color": "#7aa6d8",
+                    "opacity": 0.55,
+                    "blend": "multiply"
+                  }
+                ],
+                "brush": {
+                  "type": "nib",
+                  "angle": 75,
+                  "ratio": 0.3
+                }
+              }
+            }
+          }
+        ],
+        "commands": []
+      },
+      "duration": 2
+    }
+  ],
+  "formatVersion": 1
+}
