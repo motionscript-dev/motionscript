@@ -161,6 +161,44 @@ describe("WebTicker pacing", () => {
 
         expect(Math.abs(ticker.currentTime - context.currentTime)).toBeLessThanOrEqual(0.05);
     });
+
+    it("holds at the anchor until the audio clock starts", async () => {
+        const fps = 30;
+        const { context, ticker, ticks } = make(10, fps);
+
+        ticker.play(1, false);
+        // A new context opening its device: the display runs, the audio clock does not.
+        for (let i = 0; i < 30; i++) await step(context, 0, 1 / 60);
+        expect(ticks).toEqual([]);
+        expect(ticker.currentTime).toBe(0);
+
+        for (let i = 0; i < 30; i++) await step(context, 1 / 60);
+        const frameNumbers = ticks.map((t) => Math.floor(t * fps + 1e-6));
+        expect(frameNumbers[0]).toBe(1);
+        for (let i = 1; i < frameNumbers.length; i++) expect(frameNumbers[i] - frameNumbers[i - 1]).toBe(1);
+    });
+
+    for (const reverse of [false, true]) {
+        it(`waits for an audio clock that falls behind rather than stepping back${reverse ? ", in reverse" : ""}`, async () => {
+            const fps = 30;
+            const from = reverse ? 5 : 0;
+            const { context, ticker, ticks } = make(10, fps);
+            ticker.seek(from);
+
+            ticker.play(1, reverse);
+            for (let i = 0; i < 10; i++) await step(context, 1 / 60);
+            for (let i = 0; i < 30; i++) await step(context, 0, 1 / 60);
+            for (let i = 0; i < 30; i++) await step(context, 1 / 60);
+
+            const direction = reverse ? -1 : 1;
+            const frameNumbers = ticks.map((t) => Math.floor(t * fps + 1e-6));
+            for (let i = 1; i < frameNumbers.length; i++) {
+                expect((frameNumbers[i] - frameNumbers[i - 1]) * direction).toBeGreaterThan(0);
+            }
+            const audio = from + direction * context.currentTime;
+            expect(Math.abs(ticker.currentTime - audio)).toBeLessThanOrEqual(0.05);
+        });
+    }
 });
 
 describe("WebTicker's context", () => {

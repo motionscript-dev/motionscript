@@ -105,14 +105,18 @@ export class WebTicker extends Ticker {
         }
     }
 
-    /** Where the playhead is now, from elapsed `context.currentTime` (so it stays sample-accurate), and whether that is the end of the run. */
-    private position(): { time: number; ended: boolean } {
+    /** Where the playhead is now, from elapsed `context.currentTime` (so it stays sample-accurate), whether that clock has moved since `play` or `seek` anchored it, and whether that is the end of the run. */
+    private position(): { time: number; moved: boolean; ended: boolean } {
         const elapsed = (this.context.currentTime - this.playStartCtxTime) * this.speed;
         const next = this.reverse
             ? this.seekOffset - elapsed
             : this.seekOffset + elapsed;
         const time = Math.max(0, Math.min(next, this.duration));
-        return { time, ended: this.reverse ? time <= 0 : time >= this.duration };
+        return {
+            time,
+            moved: this.context.currentTime !== this.playStartCtxTime,
+            ended: this.reverse ? time <= 0 : time >= this.duration,
+        };
     }
 
     /**
@@ -120,8 +124,11 @@ export class WebTicker extends Ticker {
      * once more at the end of the run. `context.currentTime` moves in whole render quanta handed over in bursts (at
      * 48 kHz on a 60 Hz display 8, 10.67, 18.67 or 21.33 ms between frames), so a playhead read straight off it skipped
      * up to a third of the frames. The playhead therefore advances by each animation frame's own interval, pulled 5% of
-     * the way to the audio clock every frame and snapped to it past 50 ms apart (a stall, a seek). A listener may `seek`
-     * (a host looping wraps to 0 on the end), so the end is re-read after listeners and tick callbacks run.
+     * the way to the audio clock every frame and snapped forward to it past 50 ms ahead. It never steps back inside a
+     * run: it holds at the anchor until the audio clock first moves (a new context opening its device, a resume not
+     * yet landed), and waits for an audio clock more than 50 ms behind. Running on display time instead and snapping
+     * back past 50 ms replayed the first frames over and over while a device opened. A listener may `seek` (a host
+     * looping wraps to 0 on the end), so the end is re-read after listeners and tick callbacks run.
      */
     private startLoop(): void {
         if (this.rafId !== null) return;
@@ -130,6 +137,10 @@ export class WebTicker extends Ticker {
         let steady: { time: number; at: number; epoch: number } | null = null;
         const steadied = (now: number): { time: number; ended: boolean } => {
             const audio = this.position();
+            if (!audio.moved) {
+                steady = null;
+                return audio;
+            }
             let time = audio.time;
             if (!audio.ended && steady && steady.epoch === this.seekEpoch) {
                 const step = ((now - steady.at) / 1000) * this.speed;
@@ -137,6 +148,7 @@ export class WebTicker extends Ticker {
                 const drift = audio.time - predicted;
                 const next = predicted + drift * 0.05;
                 if (Math.abs(drift) <= 0.05 && next > 0 && next < this.duration) time = next;
+                if (this.reverse ? time > steady.time : time < steady.time) time = steady.time;
             }
             steady = { time, at: now, epoch: this.seekEpoch };
             return { time, ended: audio.ended };
