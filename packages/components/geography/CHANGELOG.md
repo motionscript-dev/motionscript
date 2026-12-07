@@ -1,5 +1,7 @@
 # @motionscript/geography
 
+## 1.4.1
+
 ## 1.4.1-alpha.0
 
 ### Patch Changes

@@ -1,5 +1,17 @@
 # @motionscript/cli
 
+## 1.4.1
+
+### Patch Changes
+
+- @motionscript/core@1.4.1
+- @motionscript/server@1.4.1
+- @motionscript/charts@1.4.1
+- @motionscript/code@1.4.1
+- @motionscript/geography@1.4.1
+- @motionscript/math@1.4.1
+- @motionscript/sdk@1.4.1
+
 ## 1.4.1-alpha.0
 
 ### Patch Changes
