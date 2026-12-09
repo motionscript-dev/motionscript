@@ -19,7 +19,7 @@ export abstract class AudioSink {
     /** Sets the working set for the current look-ahead window: requests no longer present stop; new ones become eligible via {@link syncTo} once their data is appended. */
     abstract schedule(requests: readonly AudioRequest[]): void;
 
-    /** Starts/stops scheduled sources to match `clipTime`, every tick; sources whose data isn't appended yet are skipped. */
+    /** Starts/stops scheduled sources to match `clipTime`, every tick; sources whose data isn't appended yet are skipped. A source already playing is left as it is, so a jump of the playhead calls {@link stop} first. */
     abstract syncTo(clipTime: number): void;
 
     abstract play(time: number, speed: number, reverse: boolean): void | Promise<void>;
