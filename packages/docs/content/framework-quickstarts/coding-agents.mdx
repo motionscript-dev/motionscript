@@ -51,8 +51,15 @@ naming how to start it and, while it runs, a status endpoint, an open endpoint
 and its MCP surfaces, behind a token minted for that run.
 
 - `npx @motionscript/cli editors` lists them.
-- `npx @motionscript/cli open` imports the project into the editor as a new
-  project, starting an installed editor when none runs.
+- `npx @motionscript/cli open` imports the project into the editor, starting an
+  installed editor when none runs. The project it becomes is recorded in
+  `.motionscript/editor.json` beside the document, and every later `open`
+  updates that project in place instead of importing a copy: run it again after
+  each change. `--into <projectId>` names another project to update, `--new`
+  imports a copy.
+- `npx @motionscript/cli pull` writes the project open in the editor back to the
+  document, with its media in `public/`, so edits made in the editor reach the
+  file a render reads.
 - `npx @motionscript/cli mcp --surface scene` is an MCP server on stdio that
   forwards to the running editor's tools, so an agent can keep editing the open
   project live. It lists no tools while no editor runs, and tells the client

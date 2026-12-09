@@ -1,6 +1,7 @@
 import path from 'node:path';
 import type { MotionScriptServerEngine } from '@motionscript/server';
 import type { Context } from '../context.js';
+import { geoDataDirs } from '../geo-data.js';
 import { MEDIA_EXTENSIONS, type ScannedAssets } from '../manifest.js';
 import type { Outcome } from '../output.js';
 import { withEngine, type EngineSession } from '../session.js';
@@ -30,6 +31,8 @@ export async function checkDocument(session: EngineSession): Promise<CheckResult
         issues.push(...commandWarnings(clips));
         issues.push(...assetIssues(clips, opened.assets));
         issues.push(...await fontIssues(clips, opened.assets, engine));
+        issues.push(...geoIssues(clips, session.project.publicDir));
+        issues.push(...pathIssues(clips));
     }
     for (const skipped of opened.assets.skipped) {
         issues.push({ severity: 'warning', path: `public/${skipped.file}`, message: `Not declared to the engine: ${skipped.reason}.` });
@@ -137,16 +140,56 @@ function assetIssues(clips: Clip[], assets: ScannedAssets): CheckIssue[] {
     return issues;
 }
 
+/** A `path`'s `data` is a unit box (−0.5…0.5, y down) stretched to its width and height; pixel coordinates overflow it. */
+function pathIssues(clips: Clip[]): CheckIssue[] {
+    const issues: CheckIssue[] = [];
+    for (const clip of clips) {
+        for (const [i, node] of clip.nodes.entries()) {
+            if (node.type !== 'path' || node.props?.data === undefined) continue;
+            const text = typeof node.props.data === 'string' ? node.props.data : JSON.stringify(node.props.data);
+            const extent = Math.max(0, ...(text.match(/-?\d*\.?\d+(?:e[-+]?\d+)?/gi) ?? []).map((n) => Math.abs(Number(n))).filter(Number.isFinite));
+            if (extent > 2) {
+                issues.push({
+                    severity: 'warning',
+                    path: prefixed(clip, `nodes[${i}].props.data`),
+                    message: `This path's coordinates reach ${extent}, but path data is a unit box (−0.5 to 0.5, y down) stretched to the node's width and height, so it is drawn about ${Math.round(extent * 2)}× too large.`,
+                    fix: 'Divide the coordinates by the shape\'s size so they span −0.5…0.5, and set width and height to that size in pixels.',
+                });
+            }
+        }
+    }
+    return issues;
+}
+
+function geoIssues(clips: Clip[], publicDir: string): CheckIssue[] {
+    if (geoDataDirs(publicDir).length > 0) return [];
+    for (const clip of clips) {
+        const i = clip.nodes.findIndex((node) => typeof node.type === 'string' && /^geo[A-Z]/.test(node.type));
+        if (i >= 0) {
+            return [{ severity: 'warning', path: prefixed(clip, `nodes[${i}]`), message: `No map data was found, so every ${clip.nodes[i].type} draws nothing.`, fix: 'Reinstall @motionscript/cli (its @motionscript/geography ships the outlines), or put the data files in public/geo/v1/.' }];
+        }
+    }
+    return [];
+}
+
 async function fontIssues(clips: Clip[], assets: ScannedAssets, engine: MotionScriptServerEngine): Promise<CheckIssue[]> {
     const families = new Set(Object.values(assets.manifest.font).map((f) => f.fontFamily));
+    const italics = new Set(Object.entries(assets.manifest.font).filter(([key]) => /@\d+i$/.test(key)).map(([, f]) => f.fontFamily));
     const defaults = new Map<string, string | undefined>();
     const issues: CheckIssue[] = [];
-    const fix = `Use one of ${[...families].map((f) => `"${f}"`).join(', ')}, or add the face to public/fonts/ as <Family>-<Weight>.ttf (e.g. Lora-Bold.ttf).`;
+    const fix = `Use one of ${[...families].map((f) => `"${f}"`).join(', ')}, or add the family: \`motionscript fonts add "<Family>"\` (a Google Fonts family, italics included), or a file in public/fonts/ such as Lora-Bold.ttf or Lora-BoldItalic.ttf.`;
     for (const clip of clips) {
         for (const [i, node] of clip.nodes.entries()) {
             const own = node.props?.fontFamily;
             if (typeof own === 'string') {
-                if (!families.has(own)) issues.push({ severity: 'warning', path: prefixed(clip, `nodes[${i}].props.fontFamily`), message: `"${own}" is not declared, so the text is set in a fallback face.`, fix });
+                const base = own.replace(/\s+(italic|oblique)$/i, '');
+                if (!families.has(own) && base !== own && families.has(base)) {
+                    issues.push({ severity: 'warning', path: prefixed(clip, `nodes[${i}].props.fontFamily`), message: `"${own}" is not a family; italic is a style of "${base}".`, fix: `Set fontFamily "${base}" and fontStyle "italic".` });
+                } else if (!families.has(own)) {
+                    issues.push({ severity: 'warning', path: prefixed(clip, `nodes[${i}].props.fontFamily`), message: `"${own}" is not declared, so the text is set in a fallback face.`, fix });
+                } else if (node.props?.fontStyle === 'italic' && !italics.has(own)) {
+                    issues.push({ severity: 'warning', path: prefixed(clip, `nodes[${i}].props.fontStyle`), message: `"${own}" has no italic face in public/fonts, so this text is not set in a true italic.`, fix: `Add the italic: \`motionscript fonts add "${own}"\`, or a file such as ${own.replace(/\s+/g, '')}-Italic.ttf.` });
+                }
                 continue;
             }
             if (!node.type) continue;

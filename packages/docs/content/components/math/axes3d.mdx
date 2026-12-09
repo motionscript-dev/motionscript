@@ -88,6 +88,15 @@ backdrop behind the graph.
 - **A child's `x`, `y` and `z` are graph units**, whatever the child is, and it
   keeps its own size and turn. The built-in `moveTo` moves it in graph units,
   and `rangeTo` carries it.
+- **Only the position is graph units.** A child's own geometry stays in scene
+  units along the scene's axes: a `line3d`'s `points`, a mesh's vertices, a
+  box's size. So a `line3d` at the origin with points `[0,0,0]` to `[1,2,3]`
+  does not reach graph point (1, 2, 3): its second point is 1 scene unit along
+  scene x (graph y), 2 up (graph z) and 3 along scene z (graph x), and it keeps
+  that length when a range changes. To join graph points, use
+  [`vectorArrow3d`](/docs/components/math/vector-arrow3d) (`tail` and `head` in
+  graph units) or a straight [`curvePlot3d`](/docs/components/math/curve-plot3d),
+  `(x0 + (x1 - x0)t, y0 + (y1 - y0)t, z0 + (z1 - z0)t)` over `domain: [0, 1]`.
 - Lengths that are not graph values (`thickness`, `tickSize`, `labelSize`) are
   scene units, so they keep their size when a range changes. Labels are cards
   that always face the camera.

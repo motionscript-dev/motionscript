@@ -69,7 +69,7 @@ export async function init(ctx: Context): Promise<Outcome> {
     };
     write(documentPath, `${JSON.stringify(starterDocument({ name, width, height, fps, duration }), null, 2)}\n`);
     fs.mkdirSync(path.join(dir, 'public'), { recursive: true });
-    write(path.join(dir, '.gitignore'), 'out/\nnode_modules/\n', true);
+    write(path.join(dir, '.gitignore'), 'out/\nnode_modules/\n.motionscript/\n', true);
 
     let installed: boolean | undefined;
     if (flags.code) {

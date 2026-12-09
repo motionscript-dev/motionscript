@@ -1,0 +1,51 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import type { Context } from '../context.js';
+import { postExport, readEditorFiles, readyEditor } from '../editors.js';
+import { readLink, writeLink } from '../links.js';
+import { scanAssets } from '../manifest.js';
+import { CliError, type Outcome } from '../output.js';
+import { editorsDir } from '../paths.js';
+
+/**
+ * Writes the project open in the editor back to the document: the edits made there, with the media it uses under
+ * `public/`. Refuses unless the open project is the one the document is linked to (or `--project` names). The file
+ * it replaces is kept as `.motionscript/<name>.before-pull.json`.
+ */
+export async function pull(ctx: Context): Promise<Outcome> {
+    const { flags, positionals, cwd } = ctx.inv;
+    const documentPath = path.resolve(cwd, positionals[0] ?? 'video.json');
+    if (path.extname(documentPath).toLowerCase() !== '.json') throw new CliError(`${documentPath} is not a .json file.`, undefined, 'INVALID_OPTION');
+
+    const files = readEditorFiles(editorsDir(ctx.env)).map((f) => f.editor).filter((e) => !flags.editor || e.id === flags.editor);
+    const editor = await readyEditor(files);
+    if (!editor) {
+        throw new CliError('No editor is running with a project open.', 'Open the project in the editor, then run `motionscript pull` again.', 'NOT_RUNNING');
+    }
+    const link = readLink(documentPath);
+    const projectId = flags.project ?? (link && link.editor === editor.id ? link.projectId : null);
+
+    let backup: string | null = null;
+    if (fs.existsSync(documentPath)) {
+        backup = path.join(path.dirname(documentPath), '.motionscript', `${path.basename(documentPath, '.json')}.before-pull.json`);
+        fs.mkdirSync(path.dirname(backup), { recursive: true });
+        fs.copyFileSync(documentPath, backup);
+    }
+    const exported = await postExport(editor, documentPath, { projectId });
+    if (exported.projectId) writeLink(documentPath, { editor: editor.id, projectId: exported.projectId, ...(exported.name && { name: exported.name }) });
+
+    // The editor reports families it held no file for, such as its own catalog's; a render only needs them here.
+    const declared = new Set(
+        Object.values(scanAssets(path.join(path.dirname(documentPath), 'public'), { ffprobe: null }).manifest.font).map((f) => f.fontFamily.toLowerCase()),
+    );
+    const missingFonts = exported.missingFonts.filter((family) => !declared.has(family.toLowerCase()));
+    const lines = [
+        `Wrote ${documentPath} from "${exported.name ?? 'the open project'}" in ${editor.name}${exported.files.length ? `, with ${exported.files.length} file${exported.files.length === 1 ? '' : 's'} in public/` : ''}.`,
+        ...(backup ? [`The previous version is ${backup}.`] : []),
+        ...missingFonts.map((family) => `note: "${family}" is not in public/fonts; run \`motionscript fonts add "${family}"\` before rendering.`),
+    ];
+    return {
+        json: { editor: { id: editor.id, name: editor.name }, document: documentPath, backup, ...exported, missingFonts },
+        text: lines.join('\n'),
+    };
+}

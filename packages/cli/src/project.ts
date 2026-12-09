@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { MotionScriptServerEngine, ServerEngineOptions } from '@motionscript/server';
+import { useGeoData } from './geo-data.js';
 import { DEFAULT_FAMILY, scanAssets, type ScannedAssets } from './manifest.js';
 import { CliError } from './output.js';
 import { cliVersion } from './paths.js';
@@ -103,6 +104,7 @@ export async function openEngine(project: Project, options: EngineOptions = {}):
             import('./kits.js'),
         ]);
         setHostTextFamily(DEFAULT_FAMILY);
+        await useGeoData(project.publicDir);
         return { engine: createServerEngine({ ...base, project: { nodes: KIT_NODES } }), assets };
     }
     const require = createRequire(path.join(project.root, 'package.json'));

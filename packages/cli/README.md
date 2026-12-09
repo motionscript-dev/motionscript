@@ -22,11 +22,13 @@ stderr; exit code 1 on failure, with `{ "error": { code, message, fix } }`) and
 | `init [dir]` | `video.json` (a one-scene project document), `public/`, `.gitignore`. `--size 1920x1080\|landscape\|short\|square`, `--fps`, `--duration`, `--name`, `--force`. `--code` makes a package whose `src/project.ts` can add node types of its own, and installs it. |
 | `doctor` | Node, the renderer build, the GPU adapter, ffmpeg and ffprobe, the audio mixer, each with the fix for this OS; the project here; the registered editors. Exit 1 when stills cannot render. |
 | `nodes [type]` | Every node type a document may name, with its commands; with a type, its props (the starting state) and each command's arguments. |
-| `check [file]` | Node types and commands the engine cannot build, structural errors, files missing from `public/`, undeclared fonts, and `to`/`set` where a named command says it better. Exit 1 on an error. |
+| `check [file]` | Node types and commands the engine cannot build, structural errors, files missing from `public/`, undeclared fonts and missing italics, `path` data drawn at pixel scale, map nodes with no map data, and `to`/`set` where a named command says it better. Exit 1 on an error. |
 | `still [file]` | PNGs of frames: `--at first,mid,last,90,2.5s` (a whole number is a frame, a decimal or `s` a time), `--scale` (default 0.5), `--out` (default `out/stills`). |
 | `render [file]` | The video: `--out` (`.mp4` or `.webm`), `--codec avc\|hevc\|av1\|vp9`, `--quality high\|standard`, `--scale`. |
+| `fonts` | The font faces a render can use. `fonts add "<Family>"…` downloads a Google Fonts family, every weight and italic, into `public/fonts/`. |
 | `editors` | Editors registered on this machine and whether they run and can take a document. |
-| `open [file]` | Hands the document to an editor as a new project, starting an installed one when none runs. |
+| `open [file]` | Hands the document to an editor, starting an installed one when none runs. The first time it imports a new project and records it in `.motionscript/editor.json` beside the document; after that it updates that project in place. `--into <projectId>` names the project to update, `--new` imports a copy. |
+| `pull [file]` | Writes the project open in the editor back to the document, with the media it uses in `public/`: edits made in the editor come home. Refuses unless the open project is the linked one (or `--project <id>`); the replaced file is kept in `.motionscript/<name>.before-pull.json`. |
 | `mcp --surface <name>` | An MCP server on stdio that forwards to the running editor's MCP surface, and lists no tools while none runs. |
 
 `still`, `render` and `open` run `check` first and refuse a document with errors
@@ -46,10 +48,17 @@ stderr; exit code 1 on failure, with `{ "error": { code, message, fix } }`) and
 
 **Assets** go in `public/` and a document names them relative to it
 (`"src": "clips/intro.mp4"`). Every file there is declared to the engine for you:
-images by their header, video and audio through ffprobe, fonts by file name
-(`public/fonts/Lora-Bold.ttf` is `Lora` at 700). An undeclared image draws nothing
-and an undeclared font falls back without an error, which is why `check` names
-both.
+images by their header, video and audio through ffprobe, fonts by the family,
+weight and slant the file declares (falling back to its name:
+`public/fonts/Lora-Bold.ttf` is `Lora` at 700, `Lora-BoldItalic.ttf` its italic).
+An italic is a style, not a family: text names `fontFamily: "Lora"` and
+`fontStyle: "italic"`, and is set in a true italic when an italic face is
+declared. An undeclared image draws nothing and an undeclared font falls back
+without an error, which is why `check` names both.
+
+**Maps**: the geography kit's nodes read their outlines from the data
+`@motionscript/geography` ships, or from `public/geo/v1/` when a project has its
+own. Without either they draw nothing, and `check` says so.
 
 **Text** with no `fontFamily` is set in Inter; Inter (400, 500, 700) and
 JetBrains Mono (400, 700) ship with this package under the SIL Open Font
@@ -73,6 +82,7 @@ one file per install, `~/.motionscript/editors/<id>.json` (mode 0600;
     "token": "<minted for this run>",
     "status": "http://127.0.0.1:4517/status",
     "open": "http://127.0.0.1:4517/open",
+    "export": "http://127.0.0.1:4517/export",
     "mcp": { "scene": "http://127.0.0.1:4517/mcp/scene" }
   }
 }
@@ -83,9 +93,16 @@ one file per install, `~/.motionscript/editors/<id>.json` (mode 0600;
 - Every request carries `Authorization: Bearer <token>`.
 - `GET status` answers `{ "ready": boolean, "workspace": string | null, "project": string | null }`;
   `ready` is false until the editor can take a document (signed in, a workspace open).
-- `POST open` with `{ "path": "<absolute path to the document>" }` imports it, with
-  the assets in the `public/` beside it, as a new project, and answers
-  `{ "projectId", "name" }`, or an error status with `{ "error", "fix"? }`.
+- `POST open` with `{ "path": "<absolute path to the document>", "into"?: "<projectId>" }`
+  imports it, with the assets in the `public/` beside it, as a new project, or
+  replaces the scenes of the project `into` names, and answers
+  `{ "projectId", "name", "updated"? }`, or an error status with
+  `{ "error", "fix"?, "code"? }`; `code` is `PROJECT_NOT_FOUND` when `into` names
+  no project. An editor that ignores `into` answers without `updated`.
+- `POST export` (optional) with `{ "path", "projectId"? }` writes the project it
+  has open to `path` as a document, and the files it uses under the `public/`
+  beside it, and answers `{ "projectId", "name", "files", "missingFonts" }`;
+  `code` is `NOTHING_OPEN` or `PROJECT_NOT_OPEN` when it cannot.
 - `mcp` maps surface names to Streamable HTTP MCP endpoints; `motionscript mcp
   --surface <name>` serves the running editor's on stdio, so an agent registers
   one command and never handles the token or the port.

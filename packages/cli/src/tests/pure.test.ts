@@ -6,7 +6,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { parseInvocation, parseSize } from '../args.js';
 import { parseAt, stillFileName } from '../commands/still.js';
 import { starterDocument } from '../commands/init.js';
-import { faceOf, imageSize, scanAssets } from '../manifest.js';
+import { faceOf, imageSize, readFontFace, scanAssets } from '../manifest.js';
+import { FONTS_DIR } from '../paths.js';
 import { CliError } from '../output.js';
 import { resolveProject } from '../project.js';
 
@@ -57,11 +58,18 @@ describe('arguments', () => {
 
 describe('the asset manifest', () => {
     it('names a font file by family and weight', () => {
-        expect(faceOf('Lora-Bold')).toEqual({ family: 'Lora', weight: 700 });
-        expect(faceOf('Playfair Display-SemiBold')).toEqual({ family: 'Playfair Display', weight: 600 });
-        expect(faceOf('Inter-500')).toEqual({ family: 'Inter', weight: 500 });
-        expect(faceOf('Lora-BoldItalic')).toEqual({ family: 'Lora', weight: 700 });
-        expect(faceOf('Bungee')).toEqual({ family: 'Bungee', weight: 400 });
+        expect(faceOf('Lora-Bold')).toEqual({ family: 'Lora', weight: 700, italic: false });
+        expect(faceOf('Playfair Display-SemiBold')).toEqual({ family: 'Playfair Display', weight: 600, italic: false });
+        expect(faceOf('Inter-500')).toEqual({ family: 'Inter', weight: 500, italic: false });
+        expect(faceOf('Lora-BoldItalic')).toEqual({ family: 'Lora', weight: 700, italic: true });
+        expect(faceOf('Lora-Italic')).toEqual({ family: 'Lora', weight: 400, italic: true });
+        expect(faceOf('Playfair Display-700i')).toEqual({ family: 'Playfair Display', weight: 700, italic: true });
+        expect(faceOf('Bungee')).toEqual({ family: 'Bungee', weight: 400, italic: false });
+    });
+
+    it('reads the family a font file declares, whatever the file is called', () => {
+        expect(readFontFace(path.join(FONTS_DIR, 'inter', 'inter-700.ttf'))).toMatchObject({ family: 'Inter', weight: 700, italic: false });
+        expect(readFontFace(Buffer.from('not a font'))).toBeNull();
     });
 
     it('reads image sizes from headers', () => {
@@ -70,6 +78,11 @@ describe('the asset manifest', () => {
         fs.writeFileSync(path.join(dir, 'b.svg'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 40"></svg>');
         expect(imageSize(path.join(dir, 'a.png'), '.png')).toEqual({ width: 7, height: 5 });
         expect(imageSize(path.join(dir, 'b.svg'), '.svg')).toEqual({ width: 120, height: 40 });
+        // A PNG name over WebP bytes, as an editor's library may store it.
+        fs.writeFileSync(path.join(dir, 'c.png'), png(7, 5));
+        expect(imageSize(path.join(dir, 'c.png'), '.webp')).toEqual({ width: 7, height: 5 });
+        fs.writeFileSync(path.join(dir, 'd.txt'), 'not an image');
+        expect(imageSize(path.join(dir, 'd.txt'), '.png')).toBeNull();
     });
 
     it('declares every file in public/ and the bundled faces', () => {
@@ -77,10 +90,12 @@ describe('the asset manifest', () => {
         fs.mkdirSync(path.join(dir, 'fonts'));
         fs.writeFileSync(path.join(dir, 'photo.png'), png(4, 3));
         fs.writeFileSync(path.join(dir, 'fonts', 'Lora-Bold.ttf'), 'not really a font');
+        fs.writeFileSync(path.join(dir, 'fonts', 'Lora-BoldItalic.ttf'), 'not really a font either');
         fs.writeFileSync(path.join(dir, 'clip.mp4'), 'not really a video');
         const { manifest, serve, skipped } = scanAssets(dir, { ffprobe: null });
         expect(manifest.image['photo.png']).toMatchObject({ width: 4, height: 3 });
         expect(manifest.font['Lora@700']).toMatchObject({ fontFamily: 'Lora', src: 'fonts/Lora-Bold.ttf' });
+        expect(manifest.font['Lora@700i']).toMatchObject({ fontFamily: 'Lora', src: 'fonts/Lora-BoldItalic.ttf' });
         expect(manifest.font['Inter@400'].src).toMatch(/^\/_motionscript\/fonts\//);
         expect(fs.existsSync(serve[manifest.font['Inter@400'].src])).toBe(true);
         expect(skipped).toEqual([{ file: 'clip.mp4', reason: expect.stringMatching(/ffprobe/) }]);

@@ -59,15 +59,19 @@ npx @motionscript/cli render                      # out/my-video.mp4
 
 `check` catches what a render would not complain about: a node type or command
 the engine cannot build (it would draw nothing), a file missing from `public/`,
-a font that is not declared (text would fall back to another face). `still` and
-`render` run it first.
+a font that is not declared (text would fall back to another face), an italic
+with no italic face, `path` data written in pixels instead of its unit box, and
+map nodes with no map data. `still` and `render` run it first.
 
 ## Assets and fonts
 
 Put files in `public/` and name them relative to it: `"src": "clips/intro.mp4"`.
-Every file there is declared to the engine for you. A font is named by its file:
-`public/fonts/Lora-Bold.ttf` is the family `Lora` at weight 700. Text with no
-`fontFamily` is set in Inter, which ships with the command.
+Every file there is declared to the engine for you. A font declares its own
+family, weight and slant (`public/fonts/Lora-Bold.ttf` is `Lora` at 700,
+`Lora-BoldItalic.ttf` its italic). Italic is a style: name the family and set
+`fontStyle: "italic"`. `npx @motionscript/cli fonts add "Lora"` downloads a
+Google Fonts family, every weight and italic, into `public/fonts/`. Text with
+no `fontFamily` is set in Inter, which ships with the command.
 
 ## Node types of your own
 
@@ -92,4 +96,5 @@ on failure) and `--cwd <dir>`; `npx @motionscript/cli --help` lists the options.
 | `check [file]` | Problems a render would hit |
 | `still [file]` | PNGs of chosen frames |
 | `render [file]` | The video file |
-| `editors`, `open [file]`, `mcp` | Hand the project to an installed editor ([Coding agents](./coding-agents)) |
+| `fonts`, `fonts add "<Family>"` | The faces a render can use; download a Google Fonts family |
+| `editors`, `open [file]`, `pull [file]`, `mcp` | Hand the project to an installed editor, update it there, and bring its edits back ([Coding agents](./coding-agents)) |

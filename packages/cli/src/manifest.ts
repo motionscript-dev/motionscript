@@ -79,8 +79,10 @@ export function scanAssets(publicDir: string, options: { ffprobe?: string | null
                 manifest.audio[src] = { src, duration: probed.duration, sizeBytes };
             }
         } else if (FONT.has(ext)) {
-            const face = faceOf(path.basename(rel, path.extname(rel)));
-            manifest.font[`${face.family}@${face.weight}`] = { src, fontFamily: face.family, fontWeight: face.weight, sizeBytes };
+            const named = faceOf(path.basename(rel, path.extname(rel)));
+            const read = ext === '.ttf' || ext === '.otf' ? readFontFace(file) : null;
+            const face = { family: read?.family ?? named.family, weight: read?.weight ?? named.weight, italic: named.italic || Boolean(read?.italic) };
+            manifest.font[fontKey(face)] = { src, fontFamily: face.family, fontWeight: face.weight, sizeBytes };
         } else if (FILE.has(ext)) {
             manifest.file[src] = { src, sizeBytes };
         }
@@ -88,16 +90,81 @@ export function scanAssets(publicDir: string, options: { ffprobe?: string | null
     return { manifest, serve, skipped };
 }
 
-/** `Playfair Display-Bold` or `PlayfairDisplay-700` → family and weight; a file without a weight is 400. */
-export function faceOf(name: string): { family: string; weight: number } {
-    const upright = name.replace(/[-_ ]?italic$/i, '');
+export interface FontFace {
+    family: string;
+    weight: number;
+    italic: boolean;
+}
+
+/** The manifest key: `family@weight`, `i` appended for an italic, so an italic never replaces its upright face. */
+export function fontKey(face: FontFace): string {
+    return `${face.family}@${face.weight}${face.italic ? 'i' : ''}`;
+}
+
+/**
+ * `Playfair Display-Bold`, `PlayfairDisplay-700`, `Lora-BoldItalic` or `Lora-400i` → family, weight and slant; a file
+ * without a weight is 400. Only the file name: {@link readFontFace} reads the family a face really declares.
+ */
+export function faceOf(name: string): FontFace {
+    const italicWord = /[-_ ]?(italic|oblique)$/i;
+    const italic = italicWord.test(name) || /[-_ ]\d{3}i$/i.test(name);
+    const upright = name.replace(italicWord, '').replace(/([-_ ]\d{3})i$/i, '$1');
     const match = /^(.*?)[-_ ]((?:extra|ultra|semi|demi)?[a-z]+|\d{3})$/i.exec(upright);
     if (match) {
         const word = match[2].toLowerCase();
         const weight = /^\d{3}$/.test(word) ? Number(word) : WEIGHTS[word];
-        if (weight) return { family: match[1].trim(), weight };
+        if (weight) return { family: match[1].trim(), weight, italic };
     }
-    return { family: upright.trim(), weight: 400 };
+    return { family: upright.trim() || name, weight: 400, italic };
+}
+
+/**
+ * The family, weight and slant a TrueType or OpenType file declares (`name` IDs 16 then 1, `OS/2` weight class and
+ * italic bit), or `null` for a file it cannot read. The engine matches a text's `fontFamily` against this family, so
+ * `PlayfairDisplay-Bold.ttf` declares "Playfair Display" whatever the file is called.
+ */
+export function readFontFace(file: string | Buffer): Partial<FontFace> | null {
+    try {
+        const b = typeof file === 'string' ? fs.readFileSync(file) : file;
+        const tables = new Map<string, number>();
+        const count = b.readUInt16BE(4);
+        for (let i = 0; i < count; i++) {
+            const at = 12 + i * 16;
+            tables.set(b.toString('latin1', at, at + 4), b.readUInt32BE(at + 8));
+        }
+        const out: Partial<FontFace> = {};
+        const name = tables.get('name');
+        if (name !== undefined) {
+            const records = b.readUInt16BE(name + 2);
+            const strings = name + b.readUInt16BE(name + 4);
+            const found = new Map<number, string>();
+            for (let i = 0; i < records; i++) {
+                const at = name + 6 + i * 12;
+                const platform = b.readUInt16BE(at);
+                const language = b.readUInt16BE(at + 4);
+                const id = b.readUInt16BE(at + 6);
+                if (id !== 1 && id !== 16) continue;
+                const start = strings + b.readUInt16BE(at + 10);
+                const raw = b.subarray(start, start + b.readUInt16BE(at + 8));
+                if (platform === 3 && (language === 0x409 || !found.has(id))) {
+                    found.set(id, Buffer.from(raw).swap16().toString('utf16le'));
+                } else if (platform === 1 && !found.has(id)) {
+                    found.set(id, raw.toString('latin1'));
+                }
+            }
+            const family = (found.get(16) ?? found.get(1))?.trim();
+            if (family) out.family = family;
+        }
+        const os2 = tables.get('OS/2');
+        if (os2 !== undefined) {
+            const weight = b.readUInt16BE(os2 + 4);
+            if (weight >= 1 && weight <= 1000) out.weight = weight;
+            out.italic = (b.readUInt16BE(os2 + 62) & 1) === 1;
+        }
+        return out;
+    } catch {
+        return null;
+    }
 }
 
 function listFiles(dir: string, prefix = ''): string[] {
@@ -126,9 +193,26 @@ function probeMedia(ffprobe: string, file: string): { duration: number; width?: 
     }
 }
 
+/** The format a file's first bytes say it is, whatever its name says: an editor may store a PNG as WebP. */
+function sniffImage(b: Buffer): string | null {
+    if (b.length >= 4 && b.readUInt32BE(0) === 0x89504e47) return '.png';
+    if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return '.jpg';
+    if (b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP') return '.webp';
+    if (b.toString('ascii', 0, 3) === 'GIF') return '.gif';
+    if (b.toString('ascii', 4, 8) === 'ftyp' && /^avi[fs]$/.test(b.toString('ascii', 8, 12))) return '.avif';
+    return null;
+}
+
 /** Width and height from the file's header, without decoding it. */
 export function imageSize(file: string, ext: string): { width: number; height: number } | null {
     const bytes = fs.readFileSync(file);
+    const named = sizeAs(bytes, ext);
+    if (named) return named;
+    const sniffed = sniffImage(bytes);
+    return sniffed && sniffed !== ext ? sizeAs(bytes, sniffed) : null;
+}
+
+function sizeAs(bytes: Buffer, ext: string): { width: number; height: number } | null {
     try {
         switch (ext) {
             case '.png':

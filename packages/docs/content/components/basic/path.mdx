@@ -6,7 +6,11 @@ import { PathCanvas } from '@site/src/components/docs/node-scenes';
 
 # Path
 
-Renders an SVG path. Accepts any `d` string from Illustrator, Figma, or hand-written SVG via the `data` prop. The node auto-measures its bounding box from the path data and defaults to `width: 'hug'`, `height: 'hug'`.
+Draws an SVG path stretched to its box. `data` is an SVG `d` string, or an array
+of path commands, written in a **unit box**: `-0.5` to `0.5` on each axis,
+centred on the node, with y pointing **down** as in SVG. The node's `width` and
+`height` stretch that box to pixels, so resizing a path is a width or height
+write and never a rewrite of its data.
 
 <PathCanvas />
 
@@ -16,14 +20,15 @@ Renders an SVG path. Accepts any `d` string from Illustrator, Figma, or hand-wri
 export default {
   kind: 'still',
   nodes: [
-    // Triangle from an SVG d string
+    // A triangle 120 px wide and 100 px tall: apex at the top (y = -0.5).
     { id: 'triangle', type: 'path', parentId: null, layerOrder: 0,
-      props: { data: 'M 0 -60 L 52 40 L -52 40 Z', fill: '#6990DD' } },
+      props: { data: 'M 0 -0.5 L 0.5 0.5 L -0.5 0.5 Z', width: 120, height: 100,
+        fill: '#6990DD' } },
 
-    // Heart outline drawn with a stroke
-    { id: 'heart', type: 'path', parentId: null, layerOrder: 1,
-      props: { data: 'M 0 30 C -60 -20 -80 -60 0 -20 C 80 -60 60 -20 0 30 Z',
-        stroke: { fill: '#6990DD', weight: 8 } } },
+    // A lens, drawn with a stroke, 200 by 92 px.
+    { id: 'lens', type: 'path', parentId: null, layerOrder: 1,
+      props: { data: 'M -0.5 0 Q 0 -1 0.5 0 Q 0 1 -0.5 0 Z', width: 200, height: 92,
+        x: 0, y: -160, stroke: { fill: '#6990DD', weight: 8 } } },
   ],
 };
 ```
@@ -32,17 +37,24 @@ export default {
 
 | Prop | Type | Default | Description |
 |---|---|---|---|
-| `data` | `string \| PathCommand[]` | – | SVG path data string, or an array of path commands |
+| `data` | `string \| PathCommand[]` | `''` | The outline in the unit box: `-0.5`…`0.5`, centred, y down |
+| `width`, `height` | `number \| 'fill' \| 'hug'` | `'fill'` | The pixel size the unit box is stretched to. Give both: the default fills the parent |
 
-`Path` takes all the standard paint props (`fill`, `stroke`, `shadow`, `start`, `end`, `opacity`, etc.).
+`Path` takes all the standard paint props (`fill`, `stroke`, `shadow`, `start`,
+`end`, `opacity`, etc.).
 
-### Size defaults
+### From an SVG file
 
-`Path` defaults to `width: 'hug'`, `height: 'hug'`, and auto-measures the bounding box from the path data. Set explicit `width`/`height` to scale the path to a fixed size.
+A `d` copied from an SVG or a design tool is in that file's pixels. Divide every
+coordinate by the shape's size and subtract 0.5 so it spans `-0.5`…`0.5`, then
+set `width` and `height` to the size in pixels. A path whose numbers are in the
+hundreds is drawn hundreds of times too large, covering the frame or missing
+it; `motionscript check` warns about it.
 
 ### PathCommand array
 
-Instead of a string, pass a typed array of command objects:
+Instead of a string, pass a typed array of command objects, in the same unit
+box:
 
 ```ts
 type PathCommand =
@@ -56,7 +68,7 @@ type PathCommand =
 
 ## Animating
 
-Animate `start`/`end` to draw on or erase the path:
+`progressTo` draws the outline on and off through `start` and `end`:
 
 ```tsx
 export default {
@@ -64,33 +76,29 @@ export default {
   nodes: [
     { id: 'shape', type: 'path', parentId: null, layerOrder: 0,
       props: {
-        data: 'M -100 0 C -100 -80 100 -80 100 0 C 100 80 -100 80 -100 0 Z',
+        data: 'M -0.5 0 C -0.5 -0.5 0.5 -0.5 0.5 0 C 0.5 0.5 -0.5 0.5 -0.5 0 Z',
+        width: 200, height: 160,
         stroke: { fill: '#6990DD', weight: 8 },
         end: 0,
       } },
   ],
   commands: [
     // Draw the path on
-    { id: 'draw', type: 'to', targetId: 'shape', at: 0, duration: 1.5,
+    { id: 'draw', type: 'progressTo', targetId: 'shape', at: 0, duration: 1.5,
       easing: { kind: 'inOut' }, args: { end: 1 } },
 
     // Erase it back off
-    { id: 'erase', type: 'to', targetId: 'shape', at: 1.5, duration: 1.5,
-      easing: { kind: 'inOut' }, args: { end: 0 } },
+    { id: 'erase', type: 'progressTo', targetId: 'shape', at: 1.5, duration: 1.5,
+      easing: { kind: 'inOut' }, args: { start: 1 } },
   ],
 };
 ```
 
-Animate any other node prop normally with a `to` command:
-
-```tsx
-// Fade and scale
-{ id: 'fade-out', type: 'to', targetId: 'shape', at: 3, duration: 0.6,
-  easing: { kind: 'inOut' }, args: { opacity: 0, scale: 0.5 } },
-```
+`fadeTo`, `scaleTo`, `moveTo` and the paint commands (`fillTo`, `strokeTo`)
+animate the rest.
 
 ## Notes
 
-- Path coordinates are in the path's own local space. The node auto-centers the bounding box at its origin.
-- Copy the `d` attribute directly from an SVG file or Figma's "Copy as SVG" export into the `data` prop.
-- Paths with only a `stroke` (no `fill`) work well with `start`/`end` animation for line-drawing effects.
+- **Two coordinate systems.** The data is y down, like SVG; the node's own `x`
+  and `y` place its centre on the stage, y up.
+- A path with only a `stroke` (no `fill`) suits `start`/`end` line drawing.

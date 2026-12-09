@@ -7,7 +7,7 @@ import { editorsDir } from './paths.js';
 /**
  * The editor connection: an editor application that can take a document publishes one file per install in
  * `<MOTIONSCRIPT_HOME>/editors/<id>.json` (mode 0600). `launch` says how to start it; `running` is present while it
- * runs and carries a token minted for that run, the URLs of its status and open endpoints, and its MCP surfaces.
+ * runs and carries a token minted for that run, the URLs of its status, open and export endpoints, and its MCP surfaces.
  */
 export interface EditorFile {
     protocol: 1;
@@ -21,6 +21,8 @@ export interface EditorFile {
         token: string;
         status: string;
         open: string;
+        /** Absent from editors that cannot export (`motionscript pull`). */
+        export?: string;
         mcp?: Record<string, string>;
     };
 }
@@ -108,15 +110,21 @@ export async function fetchStatus(editor: EditorFile, timeoutMs = 2000): Promise
 
 export interface OpenResult {
     projectId?: string;
+    documentId?: string;
     name?: string;
+    /** True when the editor replaced the scenes of the project `into` named. */
+    updated?: boolean;
 }
 
-export async function postOpen(editor: EditorFile, documentPath: string, timeoutMs = 120_000): Promise<OpenResult> {
+/** Error codes an editor answers that the CLI acts on; anything else is `OPEN_FAILED` or `EXPORT_FAILED`. */
+const EDITOR_CODES = new Set(['PROJECT_NOT_FOUND', 'PROJECT_NOT_OPEN', 'NOTHING_OPEN']);
+
+async function postJson(editor: EditorFile, url: string, body: unknown, timeoutMs: number, failure: { verb: string; code: string }): Promise<Record<string, unknown>> {
     const running = requireRunning(editor);
-    const res = await fetch(running.open, {
+    const res = await fetch(url, {
         method: 'POST',
         headers: { authorization: `Bearer ${running.token}`, 'content-type': 'application/json' },
-        body: JSON.stringify({ path: documentPath }),
+        body: JSON.stringify(body),
         signal: AbortSignal.timeout(timeoutMs),
     });
     const text = await res.text();
@@ -130,12 +138,63 @@ export async function postOpen(editor: EditorFile, documentPath: string, timeout
         const message = typeof json.error === 'string' ? json.error : text.slice(0, 300) || `HTTP ${res.status}`;
         const issues = Array.isArray(json.issues) ? json.issues.filter((i): i is string => typeof i === 'string') : [];
         const listed = issues.length ? `\n${issues.slice(0, 10).map((i) => `  - ${i}`).join('\n')}${issues.length > 10 ? `\n  … and ${issues.length - 10} more` : ''}` : '';
-        throw new CliError(`${editor.name} could not open the document: ${message}${listed}`, typeof json.fix === 'string' ? json.fix : undefined, 'OPEN_FAILED');
+        const code = typeof json.code === 'string' && EDITOR_CODES.has(json.code) ? json.code : failure.code;
+        throw new CliError(`${editor.name} could not ${failure.verb}: ${message}${listed}`, typeof json.fix === 'string' ? json.fix : undefined, code);
     }
+    return json;
+}
+
+export async function postOpen(editor: EditorFile, documentPath: string, options: { into?: string | null; timeoutMs?: number } = {}): Promise<OpenResult> {
+    const running = requireRunning(editor);
+    const json = await postJson(editor, running.open, { path: documentPath, ...(options.into && { into: options.into }) }, options.timeoutMs ?? 120_000, { verb: 'open the document', code: 'OPEN_FAILED' });
+    return {
+        ...(typeof json.projectId === 'string' && { projectId: json.projectId }),
+        ...(typeof json.documentId === 'string' && { documentId: json.documentId }),
+        ...(typeof json.name === 'string' && { name: json.name }),
+        ...(json.updated === true && { updated: true }),
+    };
+}
+
+export interface ExportResult {
+    projectId?: string;
+    name?: string;
+    kind?: string;
+    /** Written under `public/`, relative to it. */
+    files: string[];
+    /** Families the document uses that neither the CLI ships nor the project holds as files. */
+    missingFonts: string[];
+}
+
+/** Has the editor write its open project to `documentPath`, and the files it uses under `public/` beside it. */
+export async function postExport(editor: EditorFile, documentPath: string, options: { projectId?: string | null; timeoutMs?: number } = {}): Promise<ExportResult> {
+    const running = requireRunning(editor);
+    const url = running.export ?? running.open.replace(/\/open$/, '/export');
+    const json = await postJson(editor, url, { path: documentPath, ...(options.projectId && { projectId: options.projectId }) }, options.timeoutMs ?? 300_000, { verb: 'export the project', code: 'EXPORT_FAILED' }).catch((err: unknown) => {
+        if (!running.export && err instanceof CliError && err.code === 'EXPORT_FAILED' && /\b404\b|Unknown surface/.test(err.message)) {
+            throw new CliError(`${editor.name} ${editor.version ?? ''} cannot export projects.`.replace(/\s+/g, ' '), `Update ${editor.name}, then run \`motionscript pull\` again.`, 'NOT_SUPPORTED');
+        }
+        throw err;
+    });
+    const strings = (value: unknown) => (Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []);
     return {
         ...(typeof json.projectId === 'string' && { projectId: json.projectId }),
         ...(typeof json.name === 'string' && { name: json.name }),
+        ...(typeof json.kind === 'string' && { kind: json.kind }),
+        files: strings(json.files),
+        missingFonts: strings(json.missingFonts),
     };
+}
+
+/** The first running editor that says it is ready, or `null`. */
+export async function readyEditor(files: readonly EditorFile[]): Promise<EditorFile | null> {
+    for (const candidate of files.filter((e) => e.running && isAlive(e.running.pid))) {
+        try {
+            if ((await fetchStatus(candidate)).ready) return candidate;
+        } catch {
+            // Try the next one.
+        }
+    }
+    return null;
 }
 
 /** Starts an installed editor, detached: it outlives this command. */

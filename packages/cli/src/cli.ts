@@ -2,17 +2,19 @@ import { parseInvocation } from './args.js';
 import { check } from './commands/check.js';
 import { doctor } from './commands/doctor.js';
 import { editors } from './commands/editors.js';
+import { fonts } from './commands/fonts.js';
 import { init } from './commands/init.js';
 import { mcp } from './commands/mcp.js';
 import { nodes } from './commands/nodes.js';
 import { open } from './commands/open.js';
+import { pull } from './commands/pull.js';
 import { render } from './commands/render.js';
 import { still } from './commands/still.js';
 import type { Context } from './context.js';
 import { errorJson, errorText, processIo, type Io, type Outcome } from './output.js';
 import { cliVersion } from './paths.js';
 
-const COMMANDS: Record<string, (ctx: Context) => Promise<Outcome>> = { init, doctor, nodes, check, still, render, editors, open };
+const COMMANDS: Record<string, (ctx: Context) => Promise<Outcome>> = { init, doctor, nodes, check, still, render, fonts, editors, open, pull };
 
 export const HELP = `motionscript: make videos from JSON documents, with no editor and no browser.
 
@@ -25,8 +27,13 @@ Usage: motionscript <command> [options]   (add --json to any command for machine
   check [file]        Problems a render would hit: unknown types, missing assets, undeclared fonts
   still [file]        PNGs of frames (--at first,mid,last,2.5s,90 --scale 0.5 --out dir)
   render [file]       The video (--out out/name.mp4 --codec avc|hevc|av1|vp9 --quality high|standard --scale)
+  fonts               The font faces a render can use; \`fonts add "<Family>"\` downloads a Google Fonts family,
+                      every weight and italic, into public/fonts/
   editors             Registered editors and whether they are running
-  open [file]         Hand the document to an editor as a new project (starts an installed one if needed)
+  open [file]         Hand the document to an editor (starts an installed one if needed). Updates the project it
+                      became last time (.motionscript/editor.json); --into <projectId> names one, --new imports a copy
+  pull [file]         Write the project open in the editor back to the document, its media into public/
+                      (--project <projectId>; the replaced file is kept in .motionscript/)
   mcp --surface <s>   An MCP server (stdio) forwarding to the running editor's tools
 
 Every command takes --cwd <dir>. Render commands take --software (no GPU) and --ffmpeg <path>.
