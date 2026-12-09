@@ -21,6 +21,24 @@ export interface RasterizedSurface {
     height: number;
 }
 
+/** What {@link CanvasRenderContext2D.svg} writes. */
+export interface SvgExportOptions {
+    /** Ids of the nodes to write, each with everything it draws, in a box just around them. The whole frame when absent. */
+    nodes?: readonly string[];
+    /** `'outlines'` (the default): glyphs as paths, exactly as drawn. `'text'`: `<text>` elements, which an editor can retype where the font is installed. */
+    text?: "outlines" | "text";
+}
+
+/** A frame as SVG: vectors where SVG can say what is drawn, and an embedded image of just that part where it can't. */
+export interface SvgExport {
+    svg: string;
+    /** The drawing's size, in the scene's px. */
+    width: number;
+    height: number;
+    /** Nodes written as pixels: shader, procedural and conic paints, node effects, brush strokes, 3D, perspective. */
+    rasterized: number;
+}
+
 /** A rect in the current space, y down: what {@link RenderContext2D.paintTiled} repeats, and where. */
 export interface TileRect {
     x: number;

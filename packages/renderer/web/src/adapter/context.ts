@@ -221,6 +221,8 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
         return a;
     };
     private stack: Node[] = [];
+    /** Where the frame's scene is drawn: the group (frame space, origin at its centre) and its first child of the scene's. */
+    scene: { group: Node; from: number } | null = null;
     private scopes: Scope[] = [];
     private worldAlpha = 1;
     // The current surface: shapes chained before a paint, as ShapeHandler.
@@ -251,6 +253,7 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
         this.shaderIssues.length = 0;
         const root = this.doc.group(this.doc.root, { transform: this.rootTransform() });
         const frame = this.frameGroup(root);
+        this.scene = { group: frame, from: frame.children.length };
         this.stack = frame === root ? [root] : [root, frame];
         this.scopes = [];
         this.worldAlpha = 1;
@@ -285,7 +288,7 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
     override begin(state: NodeRenderState): void {
         super.begin(state);
         this.scopes.push({ groups: 1, worldAlpha: this.worldAlpha });
-        this.stack.push(this.doc.group(this.cur));
+        this.stack.push(this.doc.group(this.cur, { source: state.id }));
         this.resetSurface();
     }
 

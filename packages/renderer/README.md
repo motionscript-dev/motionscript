@@ -166,6 +166,26 @@ port changes; `pnpm test:effects` checks that they are current and that the
 spec, the port and the pass agree by name. How to add one:
 [docs-effects-porting.md](docs-effects-porting.md).
 
+## SVG export
+
+`WgpuSurfaceContext.svg({ nodes, text })` writes the frame it last drew as an
+SVG document (`web/src/svg/`). It reads the retained `Doc` the frame was
+recorded into, not the GPU: every group the adapter opens for an engine node
+carries that node's id as `source`, so `nodes` picks those groups out with
+their ancestors' transforms (not their clips, masks or opacity) and the
+viewBox is fitted to them; without `nodes` it is the frame. `partsToSvg`
+writes rects, ellipses and paths with solid, linear, radial and image paints,
+strokes and dashes, clips, alpha and luminance masks, booleans (a union as one
+path with its windings normalised, the rest as luminance masks), opacity, blend
+modes, blur and drop shadows as SVG filters (Figma's own filter shape). Text
+is glyph outlines from ms-text's `text_outlines`, which lays out exactly as
+the frame did, or `<text>` with `text: "text"`. A node with no vector form (a
+projective transform, an effect, a ribbon, a sweep, procedural or shader
+paint, text with an image fill) is cloned into a scratch `Doc`, drawn on the
+same backend at up to two device pixels per unit, and embedded as an
+`<image>` of its own box; the frame is redrawn afterwards. The result's
+`rasterized` counts those parts.
+
 ## Text
 
 `ms-text` (`crates/text`) shapes, lays out and measures text and builds glyph

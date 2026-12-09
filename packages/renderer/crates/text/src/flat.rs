@@ -156,6 +156,68 @@ impl FlatText {
         v
     }
 
+    /// Arguments as [`Self::text_block`], plus each run's decoration and, for
+    /// text on a path, its polyline (`[x, y, …]`, contours split by a NaN
+    /// pair). Result: `[size, lineCount, per line: start, end, left, baseline,
+    /// width, runCount, per run: runIndex, verbCount, pointCount, verbs…,
+    /// x0, y0, …]`, block-local, y down.
+    #[allow(clippy::too_many_arguments)]
+    pub fn text_outlines(
+        &mut self,
+        text: &str,
+        runs: &[f32],
+        families: &str,
+        font_size: f32,
+        min_font_size: f32,
+        line_height: f32,
+        align: u32,
+        valign: u32,
+        wrap: bool,
+        width: f32,
+        height: f32,
+        decorations: &[u8],
+        path: &[f32],
+    ) -> Vec<f32> {
+        let state = TextBlockState {
+            runs: runs_from(text, runs, families),
+            font_size: if font_size.is_nan() { FontSize::Autofit } else { FontSize::Px(font_size) },
+            min_font_size,
+            line_height,
+            align: Align::from_index(align),
+            vertical_align: VerticalAlign::from_index(valign),
+            wrap,
+            width,
+            height,
+        };
+        let mut contours: Vec<Vec<[f32; 2]>> = Vec::new();
+        let mut open = false;
+        for p in path.chunks_exact(2) {
+            if p[0].is_nan() || p[1].is_nan() {
+                open = false;
+                continue;
+            }
+            if !open {
+                contours.push(Vec::new());
+                open = true;
+            }
+            contours.last_mut().unwrap().push([p[0], p[1]]);
+        }
+        let o = self.engine.text_outlines(&state, decorations, (!contours.is_empty()).then_some(contours.as_slice()));
+        let mut v = vec![o.size, o.lines.len() as f32];
+        for l in &o.lines {
+            v.extend([l.start as f32, l.end as f32, l.left, l.baseline, l.width]);
+        }
+        v.push(o.runs.len() as f32);
+        for (run, gp) in &o.runs {
+            v.extend([*run as f32, gp.verbs.len() as f32, gp.points.len() as f32]);
+            v.extend(gp.verbs.iter().map(|&b| b as f32));
+            for pt in &gp.points {
+                v.extend(pt);
+            }
+        }
+        v
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn text_on_path(&mut self, text: &str, runs: &[f32], families: &str, line_height: f32, align: u32, points: &[f32]) -> Vec<f32> {
         let flat: String = text.chars().map(|c| if c == '\n' { ' ' } else { c }).collect();

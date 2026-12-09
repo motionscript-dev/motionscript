@@ -69,7 +69,8 @@ export function App() {
   `view`, `clipToFrame` and `frameBackground` apply only when `surfaceSize` and
   `view` are both given; a `view` change costs a repaint and nothing else.
   `player.screenshot()` returns the surface at its buffer size, so `renderScale`
-  scales it too.
+  scales it too. `player.svg({ nodes })` writes the current frame, or those
+  nodes, as vector SVG in frame units, whatever the `renderScale`.
 - **`usePlayhead`**: subscribes a component to the playhead. The frame moves at
   clock rate, so keeping it out of the player's own state is what stops a host
   re-rendering sixty-plus times a second — but only if you call it **as low in

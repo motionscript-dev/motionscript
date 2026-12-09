@@ -18,6 +18,8 @@ import type {
     VisualDocument,
     Session,
     Size2D,
+    SvgExport,
+    SvgExportOptions,
     TrackSpan,
     TreeState,
     Vector2,
@@ -162,6 +164,8 @@ export interface Player {
     setLoop(loop: boolean): void;
 
     screenshot(): Promise<string | undefined>;
+    /** The current frame, or the picked nodes of it, as SVG vectors; `undefined` when the renderer writes none or nothing picked is drawn. */
+    svg(options?: SvgExportOptions): Promise<SvgExport | undefined>;
     /** Re-layout and repaint the current frame — no re-evaluation. */
     repaint(): void;
 
@@ -479,6 +483,7 @@ export function useMotionPlayer(options: MotionPlayerOptions): Player {
             setLoop: (next: boolean) => setLoopState(next),
 
             screenshot: async () => controllerRef.current?.screenshot() ?? undefined,
+            svg: async (options?: SvgExportOptions) => controllerRef.current?.svg(options) ?? undefined,
             repaint: () => controllerRef.current?.repaint(),
 
             getTreeState: () => controllerRef.current?.getTreeState() ?? null,

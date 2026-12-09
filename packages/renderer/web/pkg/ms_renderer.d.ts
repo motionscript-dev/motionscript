@@ -39,6 +39,10 @@ export class MsText {
      * changes run lengths.
      */
     text_on_path(text: string, runs: Float32Array | number[], families: string, line_height: number, align: number, points: Float32Array | number[]): Float32Array;
+    /**
+     * A text block as glyph outlines merged per run; see `FlatText::text_outlines`.
+     */
+    text_outlines(text: string, runs: Float32Array | number[], families: string, font_size: number, min_font_size: number, line_height: number, align: number, valign: number, wrap: boolean, width: number, height: number, decorations: Uint8Array | number[], path: Float32Array | number[]): Float32Array;
 }
 
 export class Renderer {
@@ -219,6 +223,7 @@ export interface InitOutput {
     readonly mstext_set_family_fallbacks: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly mstext_text_block: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number) => [number, number];
     readonly mstext_text_on_path: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => [number, number];
+    readonly mstext_text_outlines: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number) => [number, number];
     readonly renderer_adapter_info: (a: number) => [number, number];
     readonly renderer_apply: (a: number, b: number) => [number, number];
     readonly renderer_create: (a: any, b: number, c: number) => any;
@@ -254,12 +259,12 @@ export interface InitOutput {
     readonly set_panic_listener: (a: number) => void;
     readonly start: () => void;
     readonly validate_shader: (a: number, b: number, c: number) => [number, number];
-    readonly wasm_bindgen_cf73be30b03cae03___convert__closures_____invoke___js_sys_dadc682b05a6b77c___Function_fn_wasm_bindgen_cf73be30b03cae03___JsValue_____wasm_bindgen_cf73be30b03cae03___sys__Undefined___js_sys_dadc682b05a6b77c___Function_fn_wasm_bindgen_cf73be30b03cae03___JsValue_____wasm_bindgen_cf73be30b03cae03___sys__Undefined_______true_: (a: number, b: number, c: any, d: any) => void;
-    readonly wasm_bindgen_cf73be30b03cae03___convert__closures_____invoke___wasm_bindgen_cf73be30b03cae03___JsValue__core_37ee0ce0c4cd57d5___result__Result_____wasm_bindgen_cf73be30b03cae03___JsError___true_: (a: number, b: number, c: any) => [number, number];
-    readonly wasm_bindgen_cf73be30b03cae03___convert__closures_____invoke___wasm_bindgen_cf73be30b03cae03___sys__JsNullable_wgpu_6ca77b1598dc2020___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_37ee0ce0c4cd57d5___result__Result_____wasm_bindgen_cf73be30b03cae03___JsError___true_: (a: number, b: number, c: any) => [number, number];
-    readonly wasm_bindgen_cf73be30b03cae03___convert__closures_____invoke___wasm_bindgen_cf73be30b03cae03___sys__JsNullable_wgpu_6ca77b1598dc2020___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_37ee0ce0c4cd57d5___result__Result_____wasm_bindgen_cf73be30b03cae03___JsError___true__48: (a: number, b: number, c: any) => [number, number];
-    readonly wasm_bindgen_cf73be30b03cae03___convert__closures_____invoke___wasm_bindgen_cf73be30b03cae03___sys__JsNullable_wgpu_6ca77b1598dc2020___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_37ee0ce0c4cd57d5___result__Result_____wasm_bindgen_cf73be30b03cae03___JsError___true__49: (a: number, b: number, c: any) => [number, number];
-    readonly wasm_bindgen_cf73be30b03cae03___convert__closures_____invoke___wgpu_6ca77b1598dc2020___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true_: (a: number, b: number, c: any) => void;
+    readonly wasm_bindgen_1191a70febc59fc___convert__closures_____invoke___js_sys_2044d24e9c2bb073___Function_fn_wasm_bindgen_1191a70febc59fc___JsValue_____wasm_bindgen_1191a70febc59fc___sys__Undefined___js_sys_2044d24e9c2bb073___Function_fn_wasm_bindgen_1191a70febc59fc___JsValue_____wasm_bindgen_1191a70febc59fc___sys__Undefined_______true_: (a: number, b: number, c: any, d: any) => void;
+    readonly wasm_bindgen_1191a70febc59fc___convert__closures_____invoke___wasm_bindgen_1191a70febc59fc___JsValue__core_37ee0ce0c4cd57d5___result__Result_____wasm_bindgen_1191a70febc59fc___JsError___true_: (a: number, b: number, c: any) => [number, number];
+    readonly wasm_bindgen_1191a70febc59fc___convert__closures_____invoke___wasm_bindgen_1191a70febc59fc___sys__JsNullable_wgpu_1da0beaa27c83114___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_37ee0ce0c4cd57d5___result__Result_____wasm_bindgen_1191a70febc59fc___JsError___true_: (a: number, b: number, c: any) => [number, number];
+    readonly wasm_bindgen_1191a70febc59fc___convert__closures_____invoke___wasm_bindgen_1191a70febc59fc___sys__JsNullable_wgpu_1da0beaa27c83114___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_37ee0ce0c4cd57d5___result__Result_____wasm_bindgen_1191a70febc59fc___JsError___true__49: (a: number, b: number, c: any) => [number, number];
+    readonly wasm_bindgen_1191a70febc59fc___convert__closures_____invoke___wasm_bindgen_1191a70febc59fc___sys__JsNullable_wgpu_1da0beaa27c83114___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_37ee0ce0c4cd57d5___result__Result_____wasm_bindgen_1191a70febc59fc___JsError___true__50: (a: number, b: number, c: any) => [number, number];
+    readonly wasm_bindgen_1191a70febc59fc___convert__closures_____invoke___wgpu_1da0beaa27c83114___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true_: (a: number, b: number, c: any) => void;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;

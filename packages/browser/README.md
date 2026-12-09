@@ -30,6 +30,8 @@ A browser without WebGPU cannot draw: every entry that draws rejects with
 - **Stills**: `StillRenderer` (from `createStillRenderer`) is a long-lived
   renderer that repaints single frames into a canvas the host owns, for
   thumbnails and previews; `exportScreenshot` is the one-shot wrapper over it.
+  `toSvg({ nodes, text })` writes the frame it last drew as vector SVG
+  (the renderer's README, "SVG export").
 - **Concat**: `concatVideoSegments` joins separately encoded MP4 (or WebM)
   segments into one file of the same container without re-encoding, so an export can be split across workers. A segment is
   `exportVideo({ frames: { start, end } })` (or `session.export({ frames })`):

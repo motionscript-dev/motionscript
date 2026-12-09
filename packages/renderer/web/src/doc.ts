@@ -277,6 +277,8 @@ export class Node {
     filter?: Filter;
     path?: PathData;
     evenOdd = false;
+    /** The engine node this group was opened for (its id): how an export finds a selection. Not drawn. */
+    source?: string;
     dirty = D.ALL;
 
     constructor(readonly id: number, readonly kind: Kind) {}

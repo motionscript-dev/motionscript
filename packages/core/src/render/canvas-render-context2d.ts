@@ -11,7 +11,7 @@ import { TextState } from "./descriptors/text";
 import { TextBlockLayout } from "./text-layout";
 import { EMPTY_TEXT_STYLE, textOps } from "@/attributes/text/ops";
 import { applyGraphicsTextDefaults } from "./text-defaults";
-import type { NodeRenderState, RasterizedSurface, RenderContext2D, RenderPass2D, SpaceRects, EffectTarget, TileRect } from "./render-context2d";
+import type { NodeRenderState, RasterizedSurface, RenderContext2D, RenderPass2D, SpaceRects, EffectTarget, SvgExport, SvgExportOptions, TileRect } from "./render-context2d";
 import type { NodeEffect } from "@/attributes/shape/effects/union";
 
 /** The base every {@link RenderContext2D} backend extends. Owns what is the same whatever is rasterized (text-default stack, node scope stack, disposal) plus the host-facing half (`execute`, `screenshot`, `unmount`) the interface leaves out. **`draw` is final by convention**: it resolves ambient text defaults onto the op list and hands it to {@link drawGraphics}; owning that step here keeps the real renderer and the precomp asset walk agreeing on which font an under-specified `text` op uses. */
@@ -80,6 +80,10 @@ export abstract class CanvasRenderContext2D implements RenderPass2D {
     }
     /** Capture the current frame as a base-64 PNG data URL, or `undefined` if unsupported. */
     abstract screenshot(): string | undefined;
+    /** The frame last drawn as SVG, or `undefined` when this backend can't write one (the default) or no picked node was drawn. */
+    svg(options?: SvgExportOptions): SvgExport | undefined {
+        return undefined;
+    }
 
     abstract transform(state: Partial<TransformState>): RenderContext2D;
 

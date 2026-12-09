@@ -8,6 +8,8 @@ import {
     type VisualDocument,
     type Size2D,
     type StorageAdapter,
+    type SvgExport,
+    type SvgExportOptions,
     type Theme,
 } from "@motionscript/core";
 import { drawFrameAt, stillFrameSpec, type DrawnFrame, type FrameRef, type ScreenshotFormat } from "@motionscript/runtime";
@@ -202,6 +204,13 @@ export class StillRenderer {
                 quality,
             );
         });
+    }
+
+    /** The frame on the surface as SVG vectors (see `SvgExportOptions`); `undefined` when none of `nodes` is drawn. */
+    toSvg(options?: SvgExportOptions): SvgExport | undefined {
+        this.assertLive();
+        if (!this.drawn) throw new Error("Nothing has been rendered yet.");
+        return this.renderContext.svg(options);
     }
 
     toDataURL(options?: EncodeStillOptions): string {

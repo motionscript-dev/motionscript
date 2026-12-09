@@ -2,10 +2,14 @@
 // context mounted on a <canvas>, with the preview knobs a host sets (pixel
 // ratio, view, frame, clipToFrame, frameBackground).
 
-import { renderIssueKey, type RenderIssue, type Size2D, type TextBlockLayout, type TextState } from "@motionscript/core";
+import { renderIssueKey, type RenderIssue, type Size2D, type SvgExport, type SvgExportOptions, type TextBlockLayout, type TextState } from "@motionscript/core";
 import { WgpuRenderContext } from "../adapter/context";
 import { WgpuBackend } from "../backend-wgpu";
-import type { Doc, Node, Xform } from "../doc";
+import { Doc, type Node, type Xform } from "../doc";
+import { partsToSvg, type Box } from "../svg/doc-to-svg";
+import { imageDataUrl } from "../svg/image-href";
+import { cloneInto, sceneParts } from "../svg/parts";
+import { textOutlines, type OutlineShaper } from "../svg/text-outlines";
 import type { WgpuStorageAdapter } from "./storage";
 import { layoutTextBlock, measureText, shaperFor } from "./text";
 import { addFaultTarget, crashMessage, watchDevice } from "./faults";
@@ -205,6 +209,63 @@ export class WgpuSurfaceContext extends WgpuRenderContext {
     /** The frame (or the whole surface) as an image data URL. */
     screenshot(mime = "image/png", quality?: number): string | undefined {
         return this.snapshotCanvas()?.toDataURL(mime, quality);
+    }
+
+    /**
+     * The frame last drawn as SVG (see `SvgExportOptions`): the frame's box, or
+     * just around the picked nodes. Text is laid out by the shaper the renderer
+     * draws with; a part SVG has no form for is drawn alone by the renderer,
+     * on this canvas, and embedded as an image, the frame then drawn again.
+     */
+    override svg(options: SvgExportOptions = {}): SvgExport | undefined {
+        const doc = this.lastDoc, scene = this.scene;
+        if (!doc || !scene) return undefined;
+        const parts = sceneParts(scene, options.nodes);
+        if (options.nodes && !parts.length) return undefined;
+        const frame = this.frame ?? { width: this.width, height: this.height };
+        const shaper = this.shaper as typeof this.shaper & Partial<OutlineShaper>;
+        let drewParts = false;
+        try {
+            const out = partsToSvg(parts, {
+                textOutlines: shaper.text_outlines ? (spec) => textOutlines(shaper as OutlineShaper, spec) : undefined,
+                imageHref: imageDataUrl,
+                raster: (node, transform, box) => {
+                    drewParts = true;
+                    return this.drawPart(doc, node, transform, box);
+                },
+            }, { text: options.text, viewBox: options.nodes ? undefined : [-frame.width / 2, -frame.height / 2, frame.width, frame.height] });
+            return { svg: out.svg, width: out.viewBox[2], height: out.viewBox[3], rasterized: out.rasterized };
+        } finally {
+            if (drewParts && this.backend) {
+                this.backend.resize(this.size.width, this.size.height);
+                this.present();
+            }
+        }
+    }
+
+    /** `node` alone under `transform`, drawn over `box` (frame space) at up to 2 px a unit, as a PNG data URL. */
+    private drawPart(from: Doc, node: Node, transform: Xform, box: Box): string | null {
+        const backend = this.halted ? null : this.backend, canvas = this.canvas;
+        if (!backend || !canvas) return null;
+        const { width, height } = this.size;
+        const k = width / from.width;
+        const perUnit = Math.min(2, width / box[2], height / box[3]);
+        const s = perUnit / k;
+        const part = new Doc(from.width, from.height, [0, 0, 0, 0]);
+        const top = part.group(part.root, { transform: [s, 0, 0, s, -box[0] * s, -box[1] * s] });
+        cloneInto(part, node, part.group(top, { transform }));
+        // A resize makes the next sync a full upload, viewport and clear colour included.
+        backend.resize(width, height);
+        backend.sync(part);
+        backend.render();
+        const pw = Math.max(1, Math.round(box[2] * perUnit)), ph = Math.max(1, Math.round(box[3] * perUnit));
+        const out = document.createElement("canvas");
+        out.width = pw;
+        out.height = ph;
+        const ctx = out.getContext("2d");
+        if (!ctx) return null;
+        ctx.drawImage(canvas, 0, 0, pw, ph, 0, 0, pw, ph);
+        return out.toDataURL("image/png");
     }
 
     /**

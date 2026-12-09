@@ -242,3 +242,55 @@ fn block_contract() {
     assert_eq!(b.lines[0].carets, vec![0.0]);
     assert!((b.height - 36.0).abs() < 1e-3);
 }
+
+#[test]
+fn text_outlines_follow_the_block() {
+    let Some(mut e) = engine() else { eprintln!("fonts not found; skipping"); return };
+    let style = RunStyle { family: "Inter".into(), size: 40.0, weight: 400.0, slant: Slant::Normal, letter_spacing: 0.0 };
+    let state = TextBlockState {
+        runs: vec![TextRun { text: "Hi ".into(), style: style.clone() }, TextRun { text: "there".into(), style }],
+        font_size: FontSize::Px(40.0),
+        min_font_size: 0.0,
+        line_height: 0.0,
+        align: Align::Center,
+        vertical_align: VerticalAlign::Center,
+        wrap: false,
+        width: 0.0,
+        height: 0.0,
+    };
+    let o = e.text_outlines(&state, &[1, 0], None);
+    assert_eq!(o.lines.len(), 1);
+    assert_eq!(o.runs.iter().map(|(r, _)| *r).collect::<Vec<_>>(), vec![0, 1]);
+    // Centred on the origin: the glyphs straddle x = 0 and the baseline sits below the centre.
+    let all: Vec<[f32; 2]> = o.runs.iter().flat_map(|(_, p)| p.points.clone()).collect();
+    let (x0, x1) = all.iter().fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p[0]), b.max(p[0])));
+    assert!(x0 < -40.0 && x1 > 40.0 && (x0 + x1).abs() < 10.0, "{x0} {x1}");
+    assert!(o.lines[0].baseline > 0.0 && o.lines[0].baseline < 20.0);
+    // The underline adds one closed rect to run 0, below the baseline.
+    let p0 = &o.runs[0].1;
+    let tail = &p0.points[p0.points.len() - 4..];
+    assert!(tail.iter().all(|p| p[1] > o.lines[0].baseline));
+    assert_eq!(&p0.verbs[p0.verbs.len() - 5..], &[0, 1, 1, 1, 4]);
+}
+
+#[test]
+fn text_outlines_on_a_path() {
+    let Some(mut e) = engine() else { eprintln!("fonts not found; skipping"); return };
+    let style = RunStyle { family: "Inter".into(), size: 20.0, weight: 400.0, slant: Slant::Normal, letter_spacing: 0.0 };
+    let state = TextBlockState {
+        runs: vec![TextRun { text: "abc".into(), style }],
+        font_size: FontSize::Px(20.0),
+        min_font_size: 0.0,
+        line_height: 0.0,
+        align: Align::Left,
+        vertical_align: VerticalAlign::Center,
+        wrap: false,
+        width: 0.0,
+        height: 0.0,
+    };
+    let line = vec![vec![[0.0, 100.0], [400.0, 100.0]]];
+    let o = e.text_outlines(&state, &[], Some(&line));
+    assert!(o.lines.is_empty());
+    let pts = &o.runs[0].1.points;
+    assert!(pts.iter().all(|p| p[0] >= -1.0 && p[1] > 70.0 && p[1] < 110.0));
+}

@@ -68,6 +68,27 @@ impl MsText {
         self.inner.glyph_path(font, glyph, size, weight)
     }
 
+    /// A text block as glyph outlines merged per run; see `FlatText::text_outlines`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn text_outlines(
+        &mut self,
+        text: &str,
+        runs: &[f32],
+        families: &str,
+        font_size: f32,
+        min_font_size: f32,
+        line_height: f32,
+        align: u32,
+        valign: u32,
+        wrap: bool,
+        width: f32,
+        height: f32,
+        decorations: &[u8],
+        path: &[f32],
+    ) -> Vec<f32> {
+        self.inner.text_outlines(text, runs, families, font_size, min_font_size, line_height, align, valign, wrap, width, height, decorations, path)
+    }
+
     /// Text on a path: shapes one unwrapped left-aligned line and places it
     /// along `points` (a polyline, `[x0, y0, x1, y1, …]`) per `align`.
     /// Returns 7 numbers per glyph: the glyph id, then its affine matrix

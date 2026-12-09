@@ -3,6 +3,7 @@ import { MeasureContext2D } from "../render/measure-context";
 import { CanvasRenderContext2D } from "../render/canvas-render-context2d";
 import { asTextBlockSource } from "../render/text-layout";
 import { renderIssueKey, type RenderIssue } from "../render/render-issue";
+import type { SvgExport, SvgExportOptions } from "../render/render-context2d";
 import { StateEvaluator } from "./state-evaluator";
 import { renderSettled, SETTLE_PASSES, type SettleOutcome } from "./settle";
 import { NodeState, TreeState, WaveformInfo, nodePath } from "@/project/tree";
@@ -582,6 +583,15 @@ export class PlaybackController {
      * first.
      */
     async screenshot(): Promise<string | undefined> {
+        return this.capture(() => this.renderContext.screenshot());
+    }
+
+    /** The current frame as SVG, drawn afresh as {@link screenshot} draws it; `undefined` when the backend writes none. */
+    async svg(options?: SvgExportOptions): Promise<SvgExport | undefined> {
+        return this.capture(() => this.renderContext.svg(options));
+    }
+
+    private async capture<T>(take: () => T | undefined): Promise<T | undefined> {
         const frame = this.stateEvaluator.currentFrame;
         const gen = ++this.seekGeneration;
         this.paintInFlight = gen;
@@ -590,7 +600,7 @@ export class PlaybackController {
             if (!this.isCurrent(gen)) return undefined;
             // A capture is kept, not glanced at, so it waits for the upgrades a preview paints behind.
             if (await this.settle(() => this.renderAt(frame), gen, true) === "superseded") return undefined;
-            return this.renderContext.screenshot();
+            return take();
         } finally {
             this.paintLanded(gen);
         }
