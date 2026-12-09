@@ -1,6 +1,6 @@
 {
   "name": "@motionscript/runtime",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "type": "module",
   "description": "What every Motion Script platform runs the same way: the frame loop, export geometry, audio mixdown and split-export scheduling, with no DOM, GPU or file access of its own.",
   "repository": {

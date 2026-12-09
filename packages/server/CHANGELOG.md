@@ -1,5 +1,14 @@
 # @motionscript/headless
 
+## 1.5.0
+
+### Patch Changes
+
+- Updated dependencies [61372f1]
+  - @motionscript/renderer@1.5.0
+  - @motionscript/renderer-native@1.5.0
+  - @motionscript/runtime@1.5.0
+
 ## 1.4.1
 
 ### Patch Changes
