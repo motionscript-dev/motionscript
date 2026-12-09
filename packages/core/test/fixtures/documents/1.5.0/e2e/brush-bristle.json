@@ -1,0 +1,124 @@
+{
+  "kind": "project",
+  "name": "brush-bristle",
+  "fps": 30,
+  "viewport": {
+    "width": 960,
+    "height": 540
+  },
+  "theme": {
+    "colors": {
+      "bg": "#0d0f15",
+      "card": "#161a21",
+      "primary": "#6990dd",
+      "accent": "#e8617c"
+    }
+  },
+  "tracks": [
+    {
+      "id": "brush-bristle",
+      "clip": {
+        "kind": "composition",
+        "duration": 2,
+        "variables": [],
+        "nodes": [
+          {
+            "id": "",
+            "type": "canvas2d",
+            "parentId": null,
+            "layerOrder": 0,
+            "props": {
+              "fill": "#fcfcfa"
+            }
+          },
+          {
+            "id": "rect0",
+            "type": "rect",
+            "parentId": null,
+            "layerOrder": 0,
+            "props": {
+              "width": "fill",
+              "height": "fill",
+              "flow": "freeform",
+              "align": {
+                "x": 0,
+                "y": 0
+              }
+            }
+          },
+          {
+            "id": "path0",
+            "type": "path",
+            "parentId": "rect0",
+            "layerOrder": 0,
+            "props": {
+              "width": 960,
+              "height": 540,
+              "data": "M -0.44 -0.16 C -0.41667 -0.175 -0.35 -0.23333 -0.3 -0.25 C -0.25 -0.26667 -0.19333 -0.27167 -0.14 -0.26 C -0.08667 -0.24833 -0.03 -0.2 0.02 -0.18 C 0.07 -0.16 0.11333 -0.14 0.16 -0.14 C 0.20667 -0.14 0.25333 -0.16 0.3 -0.18 C 0.34667 -0.2 0.41667 -0.24667 0.44 -0.26",
+              "stroke": {
+                "weight": 110,
+                "fill": "#c8452f",
+                "brush": {
+                  "type": "bristle",
+                  "count": 60,
+                  "load": 0.75,
+                  "variation": 0.4,
+                  "seed": 4
+                }
+              }
+            }
+          },
+          {
+            "id": "path1",
+            "type": "path",
+            "parentId": "rect0",
+            "layerOrder": 1,
+            "props": {
+              "width": 960,
+              "height": 540,
+              "data": "M -0.44 0.24 C -0.41667 0.225 -0.35 0.16667 -0.3 0.15 C -0.25 0.13333 -0.19333 0.12833 -0.14 0.14 C -0.08667 0.15167 -0.03 0.2 0.02 0.22 C 0.07 0.24 0.11333 0.26 0.16 0.26 C 0.20667 0.26 0.25333 0.24 0.3 0.22 C 0.34667 0.2 0.41667 0.15333 0.44 0.14",
+              "stroke": {
+                "weight": 110,
+                "fill": "#2a4fa8",
+                "brush": {
+                  "type": "bristle",
+                  "count": 50,
+                  "load": 0.6,
+                  "variation": 0.3,
+                  "seed": 60
+                }
+              }
+            }
+          },
+          {
+            "id": "path2",
+            "type": "path",
+            "parentId": "rect0",
+            "layerOrder": 2,
+            "props": {
+              "width": 960,
+              "height": 540,
+              "data": "M 0.12 -0.42 C 0.13333 -0.35 0.18 -0.14333 0.2 0 C 0.22 0.14333 0.23333 0.36667 0.24 0.44",
+              "stroke": {
+                "weight": 80,
+                "fill": "#d19a2a",
+                "profile": [
+                  1,
+                  0.8,
+                  0.5
+                ],
+                "brush": {
+                  "type": "bristle",
+                  "seed": 90
+                }
+              }
+            }
+          }
+        ],
+        "commands": []
+      },
+      "duration": 2
+    }
+  ],
+  "formatVersion": 1
+}
