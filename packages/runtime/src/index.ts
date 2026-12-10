@@ -34,3 +34,7 @@ export { runLanes } from "./parallel/run-lanes";
 export type { ExportLane, LaneReport, LaneSession, SegmentSpec } from "./parallel/lane";
 
 export { DYNAMIC_NODE_TRANSFORM, dynamicNodeConfig } from "./dynamic-nodes";
+export {
+    BUNDLED_MARK, NODE_ENTRY, NODE_SOURCE_EXTENSIONS, blankComments, bundleNodeFiles, componentKeyOf, nodeExportOf, resolveNodeImport,
+    type NodeBundler, type NodeExport,
+} from "./node-bundle";

@@ -14,6 +14,8 @@ export { MotionScriptServerEngine, createServerEngine } from './server-engine.js
 export type { ServerEngineOptions, ServerImageOptions, ServerImage, ServerVideoOptions, ServerAudioOptions, ServerVideoEncoder, ServerNodeType } from './server-engine.js';
 export { probeEnvironment, type EnvironmentCheck, type EnvironmentCheckId, type EnvironmentReport, type ProbeOptions } from './doctor.js';
 export type { ProjectModule } from './native/entry.js';
+// One script from a component's folder, for `registerNode`: the same bundle a page's host makes.
+export { bundleNodeFiles, componentKeyOf, NODE_ENTRY, NODE_SOURCE_EXTENSIONS, type NodeBundler } from '@motionscript/runtime';
 
 export {
     EngineError,
