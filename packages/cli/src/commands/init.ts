@@ -8,9 +8,9 @@ import { KIT_PACKAGES } from '../kits.js';
 import { scanAssets } from '../manifest.js';
 import { CliError, type Outcome } from '../output.js';
 import { cliVersion } from '../paths.js';
+import { cacheFamilies, copyFamily } from '../font-cache.js';
 import { DEFAULT_DOCUMENT } from '../project.js';
 import { loadStyles, pickAuto, readRecent, recordPick, styleById, themeFor, type Style } from '../styles.js';
-import { addFonts } from './fonts.js';
 
 /** The starter scene; with a theme, its colours and type are the theme's tokens and presets instead of literals. */
 export function starterDocument(options: { name: string; width: number; height: number; fps: number; duration: number; theme?: Style['theme'] }) {
@@ -129,27 +129,23 @@ export async function init(ctx: Context): Promise<Outcome> {
 }
 
 /**
- * `--style <id|auto>` (`auto` with `--tag`): the style's fonts fetched into public/fonts (unless `--no-install`),
- * each one that cannot be set in its bundled fallback, and the pick recorded for the next `auto`.
+ * `--style <id|auto>` (`auto` with `--tag`): the style's fonts copied into public/fonts from the machine's font
+ * cache, fetched into it first unless `--no-install`; each one that cannot be had is set in its bundled fallback,
+ * and the pick is recorded for the next `auto`.
  */
 async function styleProject(ctx: Context, publicDir: string): Promise<{ style: Style; theme: Style['theme']; fonts: string[]; fallbacks: Array<{ family: string; used: string }> }> {
     const { flags } = ctx.inv;
     const library = loadStyles();
     const requested = flags.style!.trim().toLowerCase();
     const style = requested === 'auto' ? pickAuto(library, readRecent(ctx.env), flags.tag) : styleById(library, requested);
-    const fetched: string[] = [];
-    if (!flags['no-install']) {
-        for (const { family } of style.fonts) {
-            try {
-                await addFonts(publicDir, [family]);
-                fetched.push(family);
-            } catch (err) {
-                ctx.io.err(`warning: ${family} was not fetched (${(err as Error).message}); its bundled fallback stands in.`);
-            }
-        }
-    }
-    const available = new Set(Object.values(scanAssets(publicDir, { ffprobe: null }).manifest.font).map((f) => f.fontFamily));
-    const { theme, fallbacks } = themeFor(style, available);
+    const familiesIn = () => new Set(Object.values(scanAssets(publicDir, { ffprobe: null }).manifest.font).map((f) => f.fontFamily));
+    const before = familiesIn();
+    const wanted = style.fonts.map((f) => f.family).filter((family) => !before.has(family));
+    const { cached, failed } = await cacheFamilies(ctx.env, wanted, { offline: Boolean(flags['no-install']) });
+    for (const family of cached) copyFamily(family, publicDir);
+    for (const { family, reason } of failed) if (!flags['no-install']) ctx.io.err(`warning: ${family} could not be fetched (${reason}); its bundled fallback stands in.`);
+    const fetched = cached.map((c) => c.family);
+    const { theme, fallbacks } = themeFor(style, familiesIn());
     recordPick(ctx.env, style.id);
     return { style, theme, fonts: fetched, fallbacks };
 }

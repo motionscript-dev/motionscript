@@ -11,6 +11,7 @@ import { baseFamily, faceOf, imageSize, readFontFace, scanAssets } from '../mani
 import { FONTS_DIR } from '../paths.js';
 import { CliError } from '../output.js';
 import { resolveProject } from '../project.js';
+import { cacheFamilies, copyFamily, fontCacheDir } from '../font-cache.js';
 import { COLOR_TOKENS, ENERGIES, ENTRANCES, loadStyles, matchesTag, pickAuto, themeFor, TYPE_PRESETS, withTheme } from '../styles.js';
 
 const scratch: string[] = [];
@@ -259,5 +260,28 @@ describe('the style library', () => {
         const [root, title] = doc.tracks[0].clip.nodes;
         expect(root.props).toEqual({ fill: 'background' });
         expect(title.props).toEqual({ text: 'Hi', variant: 'title', opacity: 0 });
+    });
+});
+
+describe('the font cache', () => {
+    it('serves a cached family offline, reports a missing one, and copies a family into a project', async () => {
+        const env = { MOTIONSCRIPT_HOME: tempDir() };
+        expect(await cacheFamilies(env, ['Lora'], { offline: true })).toEqual({ cached: [], fetched: [], failed: [{ family: 'Lora', reason: expect.stringMatching(/not cached/) }] });
+        const dir = fontCacheDir(env, 'Lora');
+        expect(path.relative(env.MOTIONSCRIPT_HOME, dir)).toBe(path.join('fonts', 'lora'));
+        fs.mkdirSync(dir, { recursive: true });
+        fs.copyFileSync(path.join(FONTS_DIR, 'inter', 'inter-400.ttf'), path.join(dir, 'Lora-400.ttf'));
+        const { cached, fetched } = await cacheFamilies(env, ['Lora', 'Lora'], { offline: true });
+        expect(cached).toEqual([{ family: 'Lora', dir }]);
+        expect(fetched).toEqual([]);
+
+        const publicDir = path.join(tempDir(), 'public');
+        expect(copyFamily(cached[0], publicDir)).toEqual(['fonts/Lora-400.ttf']);
+        expect(Object.values(scanAssets(publicDir).manifest.font).map((f) => f.fontFamily)).toContain('Lora');
+        // Served from the cache instead, under the family asked for, behind the project's own faces.
+        const served = scanAssets(tempDir(), { fontCache: cached });
+        const face = served.manifest.font['Lora@400'];
+        expect(served.serve[face.src]).toBe(path.join(dir, 'Lora-400.ttf'));
+        expect(served.manifest.font['Inter@400'].src).toBe('/_motionscript/fonts/inter-400.ttf');
     });
 });

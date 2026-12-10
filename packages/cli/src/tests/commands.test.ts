@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { probeEnvironment } from '@motionscript/server/doctor';
 import { main } from '../cli.js';
 import type { Io } from '../output.js';
+import { FONTS_DIR } from '../paths.js';
 import { pixelOf } from './png.js';
 
 /** The commands end to end, as an agent runs them: `--json` out, exit codes, files on disk. Renders need a GPU adapter. */
@@ -412,7 +413,7 @@ describe('styles', () => {
     it('renders the same frame under each style, to pick one', async (context) => {
         if (!canRender) context.skip();
         const dir = path.join(root, 'auto-2');
-        const framed = await run(['still', '--cwd', dir, '--style', 'neon-arcade,annual-report', '--at', 'last', '--scale', '0.25', ...SOFTWARE]);
+        const framed = await run(['still', '--cwd', dir, '--style', 'neon-arcade,annual-report', '--at', 'last', '--scale', '0.25', '--no-install', ...SOFTWARE]);
         expect(framed.code).toBe(0);
         const styles = (framed.json as { styles: Array<{ id: string; stills: Array<{ file: string }> }> }).styles;
         expect(styles.map((s) => s.id)).toEqual(['neon-arcade', 'annual-report']);
@@ -421,5 +422,33 @@ describe('styles', () => {
         // Each frame's ground is its style's background token: #0B0221 and #F6F2E9.
         expect(pixelOf(neon, 4, 4).slice(0, 3)).toEqual([0x0b, 0x02, 0x21]);
         expect(pixelOf(report, 4, 4).slice(0, 3)).toEqual([0xf6, 0xf2, 0xe9]);
+    });
+
+    it('sets a style frame in the style\'s own family from the machine\'s font cache, not in a fallback', async (context) => {
+        if (!canRender) context.skip();
+        const dir = path.join(root, 'auto-3');
+        // A face cached as IBM Plex Mono (terminal-green's only family): Inter's outlines, so it cannot pass for the fallback.
+        const cache = path.join(home, 'fonts', 'ibm-plex-mono');
+        fs.mkdirSync(cache, { recursive: true });
+        fs.copyFileSync(path.join(FONTS_DIR, 'inter', 'inter-400.ttf'), path.join(cache, 'IBM Plex Mono-400.ttf'));
+        const frame = async () => {
+            const framed = await run(['still', '--cwd', dir, '--style', 'terminal-green', '--at', 'last', '--scale', '0.25', '--no-install', ...SOFTWARE]);
+            expect(framed.code).toBe(0);
+            const [style] = (framed.json as { styles: Array<{ fallbacks: unknown[]; stills: Array<{ file: string }> }>; messages: Array<{ text: string }> }).styles;
+            return { fallbacks: style.fallbacks, bytes: fs.readFileSync(style.stills[0].file), messages: (framed.json as { messages: Array<{ text: string }> }).messages };
+        };
+        try {
+            const cached = await frame();
+            expect(cached.fallbacks).toEqual([]);
+            expect(cached.messages.filter((m) => /IBM Plex Mono/.test(m.text))).toEqual([]);
+            expect(fs.existsSync(path.join(dir, 'public', 'fonts'))).toBe(false);
+
+            fs.rmSync(cache, { recursive: true, force: true });
+            const fallen = await frame();
+            expect(fallen.fallbacks).toEqual([{ family: 'IBM Plex Mono', used: 'JetBrains Mono' }]);
+            expect(fallen.bytes.equals(cached.bytes)).toBe(false);
+        } finally {
+            fs.rmSync(path.join(home, 'fonts'), { recursive: true, force: true });
+        }
     });
 });

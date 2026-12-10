@@ -42,26 +42,36 @@ export async function addFonts(publicDir: string, families: string[]): Promise<O
     const dir = path.join(publicDir, 'fonts');
     const added: Array<{ family: string; files: string[] }> = [];
     for (const requested of families) {
-        const files: string[] = [];
-        for (const face of await facesOf(requested)) {
-            const res = await fetch(face.url);
-            if (!res.ok) throw new CliError(`Google Fonts answered ${res.status} for a face of "${requested}".`, 'Try again in a moment.', 'DOWNLOAD_FAILED');
-            const bytes = Buffer.from(await res.arrayBuffer());
-            const ext = sniff(bytes);
-            if (!ext) throw new CliError(`Google Fonts sent "${requested}" in a format the renderer cannot read.`, 'Download the .ttf files yourself into public/fonts/.', 'DOWNLOAD_FAILED');
-            const read = readFontFace(bytes);
-            const real: FontFace = { family: read?.family ?? requested, weight: read?.weight ?? face.weight, italic: read?.italic ?? face.italic };
-            const name = `${requested}-${real.weight}${real.italic ? 'i' : ''}.${ext}`;
-            fs.mkdirSync(dir, { recursive: true });
-            fs.writeFileSync(path.join(dir, name), bytes);
-            files.push(`fonts/${name}`);
-        }
-        added.push({ family: requested, files });
+        added.push({ family: requested, files: (await downloadFamily(requested, dir)).map((name) => `fonts/${name}`) });
     }
     return {
         json: { publicDir, added },
         text: added.map((a) => `${a.family}: ${a.files.length} face${a.files.length === 1 ? '' : 's'} in ${dir} (${a.files.map((f) => path.basename(f, path.extname(f)).split('-').pop()).join(' ')})`).join('\n'),
     };
+}
+
+/** Every face of a Google Fonts family into `dir`, named `<Family>-<weight>[i].<ext>`; the names written. */
+export async function downloadFamily(requested: string, dir: string): Promise<string[]> {
+    const files: string[] = [];
+    for (const face of await facesOf(requested)) {
+        let res: Response;
+        try {
+            res = await fetch(face.url);
+        } catch (err) {
+            throw new CliError(`Could not reach Google Fonts: ${(err as Error).message}`, 'Check the connection, or put the .ttf files in public/fonts/ yourself.', 'DOWNLOAD_FAILED');
+        }
+        if (!res.ok) throw new CliError(`Google Fonts answered ${res.status} for a face of "${requested}".`, 'Try again in a moment.', 'DOWNLOAD_FAILED');
+        const bytes = Buffer.from(await res.arrayBuffer());
+        const ext = sniff(bytes);
+        if (!ext) throw new CliError(`Google Fonts sent "${requested}" in a format the renderer cannot read.`, 'Download the .ttf files yourself into public/fonts/.', 'DOWNLOAD_FAILED');
+        const read = readFontFace(bytes);
+        const real: FontFace = { family: read?.family ?? requested, weight: read?.weight ?? face.weight, italic: read?.italic ?? face.italic };
+        const name = `${requested}-${real.weight}${real.italic ? 'i' : ''}.${ext}`;
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, name), bytes);
+        files.push(name);
+    }
+    return files;
 }
 
 async function facesOf(family: string): Promise<Array<{ weight: number; italic: boolean; url: string }>> {

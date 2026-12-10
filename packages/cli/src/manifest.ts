@@ -48,7 +48,11 @@ const BUNDLED: Array<{ family: string; weight: number; file: string }> = [
     { family: 'JetBrains Mono', weight: 700, file: 'jetbrains-mono/jetbrains-mono-700.ttf' },
 ];
 
-export function scanAssets(publicDir: string, options: { ffprobe?: string | null } = {}): ScannedAssets {
+/**
+ * `fontCache` adds families kept outside the project (`font-cache.ts`), served from there and declared under the
+ * family asked for; the project's own faces win.
+ */
+export function scanAssets(publicDir: string, options: { ffprobe?: string | null; fontCache?: ReadonlyArray<{ family: string; dir: string }> } = {}): ScannedAssets {
     const manifest: Manifest = { image: {}, video: {}, audio: {}, font: {}, file: {} };
     const serve: Record<string, string> = {};
     const skipped: ScannedAssets['skipped'] = [];
@@ -91,6 +95,20 @@ export function scanAssets(publicDir: string, options: { ffprobe?: string | null
             }
         } else if (FILE.has(ext)) {
             manifest.file[src] = { src, sizeBytes };
+        }
+    }
+    for (const [n, cached] of (options.fontCache ?? []).entries()) {
+        for (const name of fs.readdirSync(cached.dir).filter((f) => FONT.has(path.extname(f).toLowerCase())).sort()) {
+            const file = path.join(cached.dir, name);
+            const named = faceOf(path.basename(name, path.extname(name)));
+            const read = readFontFace(file);
+            const face = { family: read?.family ?? cached.family, weight: read?.weight ?? named.weight, italic: named.italic || Boolean(read?.italic) };
+            const src = `/_motionscript/font-cache/${n}/${fontKey(face).replace(/[^a-z0-9]+/gi, '-')}${path.extname(name).toLowerCase()}`;
+            serve[src] = file;
+            const sizeBytes = fs.statSync(file).size;
+            for (const family of new Set([face.family, cached.family])) {
+                aliases.push([fontKey({ ...face, family }), { src, fontFamily: family, fontWeight: face.weight, sizeBytes }]);
+            }
         }
     }
     for (const [key, face] of aliases) manifest.font[key] ??= face;
