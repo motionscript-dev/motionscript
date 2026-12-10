@@ -60,6 +60,9 @@ export function scanAssets(publicDir: string, options: { ffprobe?: string | null
         manifest.font[`${face.family}@${face.weight}`] = { src, fontFamily: face.family, fontWeight: face.weight, sizeBytes: fs.statSync(file).size };
     }
 
+    // A face is also declared under the family its file name says and under the family without a static
+    // instance's style words, once every file has had its own: an alias never replaces another file's face.
+    const aliases: Array<[string, Manifest['font'][string]]> = [];
     for (const rel of listFiles(publicDir)) {
         const file = path.join(publicDir, rel);
         const src = rel.split(path.sep).join('/');
@@ -83,10 +86,14 @@ export function scanAssets(publicDir: string, options: { ffprobe?: string | null
             const read = ext === '.ttf' || ext === '.otf' ? readFontFace(file) : null;
             const face = { family: read?.family ?? named.family, weight: read?.weight ?? named.weight, italic: named.italic || Boolean(read?.italic) };
             manifest.font[fontKey(face)] = { src, fontFamily: face.family, fontWeight: face.weight, sizeBytes };
+            for (const family of new Set([baseFamily(face.family), named.family])) {
+                if (family && family !== face.family) aliases.push([fontKey({ ...face, family }), { src, fontFamily: family, fontWeight: face.weight, sizeBytes }]);
+            }
         } else if (FILE.has(ext)) {
             manifest.file[src] = { src, sizeBytes };
         }
     }
+    for (const [key, face] of aliases) manifest.font[key] ??= face;
     return { manifest, serve, skipped };
 }
 
@@ -94,6 +101,18 @@ export interface FontFace {
     family: string;
     weight: number;
     italic: boolean;
+}
+
+const STYLE_WORD = /\s+(?:\d+(?:\.\d+)?pt|opsz\d*|(?:extra|ultra|semi|demi)?(?:thin|hairline|light|regular|normal|book|medium|bold|black|heavy)|italic|oblique)$/i;
+
+/**
+ * The family a person writes, from the one a static instance declares: Google's files name a weight, an optical
+ * size or both after it ("DM Sans 9pt", "Space Grotesk Light", "Bricolage Grotesque 96pt ExtraBold").
+ */
+export function baseFamily(family: string): string {
+    let out = family.trim();
+    for (let next = out.replace(STYLE_WORD, ''); next !== out && next !== ''; next = out.replace(STYLE_WORD, '')) out = next;
+    return out;
 }
 
 /** The manifest key: `family@weight`, `i` appended for an italic, so an italic never replaces its upright face. */
