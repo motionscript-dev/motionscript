@@ -402,6 +402,13 @@ describe('styles', () => {
         expect(recent.picks.slice(0, 3).map((p) => p.id)).toEqual([...ids].reverse());
     });
 
+    it('warns on a colour written by value in a themed document', async () => {
+        const dir = path.join(root, 'auto-1');
+        const file = withNodes(dir, 'literal.json', [{ id: 'bar', type: 'rect', parentId: null, layerOrder: 2, props: { width: 100, height: 100, fill: '#ff0000' } }]);
+        const issues = issuesOf(await run(['check', file, '--cwd', dir, '--no-layout', ...SOFTWARE]));
+        expect(issues).toEqual([expect.objectContaining({ severity: 'warning', path: 'tracks[0].clip.nodes[2].props.fill', fix: expect.stringMatching(/"primary"/) })]);
+    });
+
     it('renders the same frame under each style, to pick one', async (context) => {
         if (!canRender) context.skip();
         const dir = path.join(root, 'auto-2');

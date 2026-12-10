@@ -45,7 +45,8 @@ A style is a document `theme` and a way of moving: eight colour tokens
 set in, with a bundled face for each when it cannot be fetched, an entrance,
 stagger, eases and overshoot, and what breaks the look (`avoid`). Every style
 names the same tokens and presets, so a document that writes `"fill":
-"primary"` and `"variant": "title"` takes any of them;
+"primary"` and `"variant": "title"` takes any of them; `check` warns on a
+colour written as hex in a themed document, since a style leaves it as it is.
 `init --style` records each pick in `$MOTIONSCRIPT_HOME/styles-recent.json`,
 which `auto` reads to stay off the styles used last.
 

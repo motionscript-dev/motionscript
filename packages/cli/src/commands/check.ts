@@ -40,6 +40,7 @@ export async function checkDocument(session: EngineSession, options: { layout?: 
         issues.push(...geoIssues(clips, session.project.publicDir));
         issues.push(...pathIssues(clips));
         issues.push(...await alignmentIssues(clips, engine));
+        issues.push(...hexIssues(document, clips));
         issues.push(...await componentIssues(opened.components, engine, new Set(clips.flatMap((c) => c.nodes.map((n) => n.type ?? '')))));
     }
     if (options.layout && document !== undefined && issues.every((i) => i.severity !== 'error')) {
@@ -245,6 +246,32 @@ async function alignmentIssues(clips: Clip[], engine: MotionScriptServerEngine):
             const keys = new Set([...args.filter((a) => a.kind === 'alignment').map((a) => a.key), ...(args.some((a) => a.key === 'pivot') ? [] : ['pivot'])]);
             for (const key of keys) visit(command.args[key], prefixed(clip, `commands[${i}].args.${key}`));
         }
+    }
+    return issues;
+}
+
+const HEX = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+
+/** A themed document names its colours, so a style (`still --style`, `init --style`) swaps every one; a literal stays put. */
+function hexIssues(document: unknown, clips: Clip[]): CheckIssue[] {
+    const doc = document as { theme?: { colors?: Record<string, unknown> }; tracks?: Array<{ clip?: { theme?: { colors?: Record<string, unknown> } } }> };
+    const tokens = new Set([...Object.keys(doc?.theme?.colors ?? {}), ...(doc?.tracks ?? []).flatMap((t) => Object.keys(t.clip?.theme?.colors ?? {}))]);
+    if (tokens.size === 0) return [];
+    const issues: CheckIssue[] = [];
+    const fix = `Use a theme colour by name: ${[...tokens].map((t) => `"${t}"`).join(', ')} (\`"primary/50"\` for half its alpha).`;
+    const visit = (value: unknown, where: string, owner: string) => {
+        const literals: Array<{ hex: string; at: string }> = [];
+        walkStrings(value, where, (s, at) => {
+            if (HEX.test(s.trim()) && !/\.text$/.test(at)) literals.push({ hex: s, at });
+        });
+        const [first] = literals;
+        if (first) {
+            issues.push({ severity: 'warning', path: first.at, message: `${owner} sets the colour ${first.hex} by value, though the document has a theme: a style change leaves it as it is.`, fix });
+        }
+    };
+    for (const clip of clips) {
+        clip.nodes.forEach((node, i) => visit(node.props, prefixed(clip, `nodes[${i}].props`), `The ${node.type ?? 'node'}${node.id ? ` ${node.id}` : ''}`));
+        clip.commands.forEach((command, i) => visit(command.args, prefixed(clip, `commands[${i}].args`), `The ${command.type ?? 'command'}${command.id ? ` ${command.id}` : ''}`));
     }
     return issues;
 }
