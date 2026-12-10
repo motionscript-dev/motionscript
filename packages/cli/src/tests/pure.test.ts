@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { parseInvocation, parseSize } from '../args.js';
 import { parseAt, stillFileName } from '../commands/still.js';
 import { starterDocument } from '../commands/init.js';
+import { nearestAlignment } from '../commands/check.js';
 import { baseFamily, faceOf, imageSize, readFontFace, scanAssets } from '../manifest.js';
 import { FONTS_DIR } from '../paths.js';
 import { CliError } from '../output.js';
@@ -77,6 +78,14 @@ describe('arguments', () => {
     it('takes --cwd over the process directory, and refuses an unknown flag with a fix', () => {
         expect(parseInvocation(['check', 'a.json', '--cwd', '/tmp/x']).cwd).toBe('/tmp/x');
         expect(() => parseInvocation(['check', '--nope'])).toThrow(expect.objectContaining({ code: 'INVALID_OPTION', fix: expect.stringMatching(/--help/) }));
+    });
+
+    it('names the alignment a misspelt one most likely meant', () => {
+        expect(nearestAlignment('bottom')).toBe('bottomCenter');
+        expect(nearestAlignment('top-left')).toBe('topLeft');
+        expect(nearestAlignment('right')).toBe('centerRight');
+        expect(nearestAlignment('middle')).toBe('center');
+        expect(nearestAlignment('somewhere')).toBeUndefined();
     });
 
     it('reads --at as names, frames and times', () => {

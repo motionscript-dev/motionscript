@@ -57,6 +57,19 @@ describe('motionscript', () => {
         expect(issues.find((i) => /sparkle/.test(i.message))?.fix).toMatch(/motionscript nodes/);
     });
 
+    it('fails check on an alignment that is not one of the nine names, and names the right one', async () => {
+        const file = path.join(root, 'demo', 'video.json');
+        const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
+        doc.tracks[0].clip.nodes[1].props.pivot = 'bottom';
+        doc.tracks[0].clip.commands.push({ id: 'turn', type: 'rotateTo', targetId: 'title', at: 1, duration: 1, args: { rotation: 10, pivot: 'top-left' } });
+        fs.writeFileSync(path.join(root, 'demo', 'pivot.json'), JSON.stringify(doc));
+        const checked = await run(['check', 'pivot.json', '--cwd', path.join(root, 'demo')]);
+        expect(checked.code).toBe(1);
+        const issues = (checked.json as { issues: Array<{ path: string; severity: string; fix?: string }> }).issues;
+        expect(issues).toContainEqual(expect.objectContaining({ path: 'tracks[0].clip.nodes[1].props.pivot', severity: 'error', fix: 'Use "bottomCenter".' }));
+        expect(issues).toContainEqual(expect.objectContaining({ path: 'tracks[0].clip.commands[1].args.pivot', fix: 'Use "topLeft".' }));
+    });
+
     it('describes a node type with its commands', async () => {
         const rect = await run(['nodes', 'rect']);
         expect(rect.code).toBe(0);

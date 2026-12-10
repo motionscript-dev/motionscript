@@ -1,5 +1,6 @@
 import path from 'node:path';
-import type { MotionScriptServerEngine } from '@motionscript/server';
+import { alignmentOps } from '@motionscript/core';
+import type { MotionScriptServerEngine, ServerNodeType } from '@motionscript/server';
 import type { Context } from '../context.js';
 import { geoDataDirs } from '../geo-data.js';
 import { MEDIA_EXTENSIONS, type ScannedAssets } from '../manifest.js';
@@ -33,6 +34,7 @@ export async function checkDocument(session: EngineSession): Promise<CheckResult
         issues.push(...await fontIssues(clips, opened.assets, engine));
         issues.push(...geoIssues(clips, session.project.publicDir));
         issues.push(...pathIssues(clips));
+        issues.push(...await alignmentIssues(clips, engine));
     }
     for (const skipped of opened.assets.skipped) {
         issues.push({ severity: 'warning', path: `public/${skipped.file}`, message: `Not declared to the engine: ${skipped.reason}.` });
@@ -73,7 +75,7 @@ interface Clip {
     /** `tracks[2].clip`, or `` for a lone clip. */
     at: string;
     nodes: Array<{ id?: string; type?: string; props?: Record<string, unknown> }>;
-    commands: Array<{ id?: string; type?: string; targetId?: string }>;
+    commands: Array<{ id?: string; type?: string; targetId?: string; args?: Record<string, unknown> }>;
 }
 
 function clipsOf(document: unknown): Clip[] {
@@ -156,6 +158,58 @@ function pathIssues(clips: Clip[]): CheckIssue[] {
                     fix: 'Divide the coordinates by the shape\'s size so they span −0.5…0.5, and set width and height to that size in pixels.',
                 });
             }
+        }
+    }
+    return issues;
+}
+
+/** The named alignment a person most likely meant: `bottom` → `bottomCenter`, `top-left` → `topLeft`. */
+export function nearestAlignment(value: string): string | undefined {
+    const words = value.toLowerCase().replace(/[^a-z]+/g, ' ').trim().split(' ').filter((w) => w && w !== 'center' && w !== 'middle' && w !== 'centre');
+    const vertical = words.find((w) => w === 'top' || w === 'bottom');
+    const horizontal = words.find((w) => w === 'left' || w === 'right');
+    const key = vertical && horizontal ? `${vertical}${horizontal[0].toUpperCase()}${horizontal.slice(1)}`
+        : vertical ? `${vertical}Center`
+            : horizontal ? `center${horizontal[0].toUpperCase()}${horizontal.slice(1)}`
+                : words.length === 0 ? 'center' : undefined;
+    return key && alignmentOps.isKey(key) ? key : undefined;
+}
+
+/** Props and command arguments of kind `alignment` (`pivot`, `align`, `targetAnchor`) take one of nine names or a point. */
+async function alignmentIssues(clips: Clip[], engine: MotionScriptServerEngine): Promise<CheckIssue[]> {
+    const types = new Map<string, ServerNodeType | null>();
+    const typeOf = async (key: string | undefined) => {
+        if (!key) return null;
+        if (!types.has(key)) types.set(key, await engine.nodeType(key));
+        return types.get(key) ?? null;
+    };
+    const issues: CheckIssue[] = [];
+    const visit = (value: unknown, where: string) => {
+        if (typeof value !== 'string' || alignmentOps.isKey(value)) return;
+        const near = nearestAlignment(value);
+        issues.push({
+            severity: 'error',
+            path: where,
+            message: `"${value}" is not an alignment: use one of ${alignmentOps.keys.join(', ')}, or a point {x, y} from -1 to 1 (y up).`,
+            ...(near && { fix: `Use "${near}".` }),
+        });
+    };
+    for (const clip of clips) {
+        for (const [i, node] of clip.nodes.entries()) {
+            const type = await typeOf(node.type);
+            if (!type || !node.props) continue;
+            for (const [prop, value] of Object.entries(node.props)) {
+                if (type.properties[prop]?.kind === 'alignment') visit(value, prefixed(clip, `nodes[${i}].props.${prop}`));
+            }
+        }
+        for (const [i, command] of clip.commands.entries()) {
+            if (!command.args || !command.type) continue;
+            const target = clip.nodes.find((n) => (n.id ?? '') === (command.targetId ?? ''));
+            const args = (await typeOf(target?.type))?.commands[command.type]?.args;
+            if (!args) continue;
+            // `pivot` (moveTo, rotateTo, scaleTo) is an alignment every 2D move takes, though no command lists it.
+            const keys = new Set([...args.filter((a) => a.kind === 'alignment').map((a) => a.key), ...(args.some((a) => a.key === 'pivot') ? [] : ['pivot'])]);
+            for (const key of keys) visit(command.args[key], prefixed(clip, `commands[${i}].args.${key}`));
         }
     }
     return issues;
