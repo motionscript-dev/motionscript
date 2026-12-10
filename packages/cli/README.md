@@ -19,10 +19,10 @@ stderr; exit code 1 on failure, with `{ "error": { code, message, fix } }`) and
 
 | Command | Does |
 | --- | --- |
-| `init [dir]` | `video.json` (a one-scene project document), `public/`, `.gitignore`. `--size 1920x1080\|landscape\|short\|square`, `--fps`, `--duration`, `--name`, `--force`. `--code` makes a package whose `src/project.ts` can add node types of its own, and installs it. |
+| `init [dir]` | `video.json` (a one-scene project document), `public/`, `.gitignore`. `--size 1920x1080\|landscape\|short\|square`, `--fps`, `--duration`, `--name`, `--force`. `--code` makes a package whose `src/project.ts` can add node types of its own, and installs it. `init --component "<Name>"` starts `components/<slug>/node.tsx` in a document project. |
 | `doctor` | Node, the renderer build, the GPU adapter, ffmpeg and ffprobe, the audio mixer, each with the fix for this OS; the project here; the registered editors. Exit 1 when stills cannot render. |
-| `nodes [type]` | Every node type a document may name, with its commands; with a type, its props (the starting state) and each command's arguments. |
-| `check [file]` | Node types and commands the engine cannot build, structural errors, files missing from `public/`, undeclared fonts and missing italics, `path` data drawn at pixel scale, map nodes with no map data, and `to`/`set` where a named command says it better. Exit 1 on an error. |
+| `nodes [type]` | Every node type a document may name, with its commands (a component's with `origin: "components/<slug>"`); with a type, its props (the starting state) and each command's arguments. |
+| `check [file]` | Node types and commands the engine cannot build, structural errors, files missing from `public/`, undeclared fonts and missing italics, `path` data drawn at pixel scale, map nodes with no map data, `to`/`set` where a named command says it better, alignments that are not one of the nine names, `moveTo` paths in unit-box units, and each component's compile errors (by file and line) and design-rule warnings. Exit 1 on an error. |
 | `still [file]` | PNGs of frames: `--at first,mid,last,90,2.5s` (a whole number is a frame, a decimal or `s` a time), `--scale` (default 0.5), `--out` (default `out/stills`). |
 | `render [file]` | The video: `--out` (`.mp4` or `.webm`), `--codec avc\|hevc\|av1\|vp9`, `--quality high\|standard`, `--scale`. |
 | `fonts` | The font faces a render can use. `fonts add "<Family>"…` downloads a Google Fonts family, every weight and italic, into `public/fonts/`. |
@@ -45,6 +45,23 @@ stderr; exit code 1 on failure, with `{ "error": { code, message, fix } }`) and
   this package's: a node class from a second copy of core is not an instance of
   the first copy's classes and draws as an empty placeholder. Rendering a code
   project runs its code, so read a project you were sent before rendering it.
+
+**Components** are a document project's own node types, with nothing to install:
+`components/<slug>/node.tsx` default-exports a `component2d` (or `component3d`)
+whose `key` a document names as a `type`, beside any `.ts`, `.tsx` or `.json`
+files it imports by relative path, and an optional `node.json` inspector config.
+It is the folder an editor's library keeps, so one copies across unchanged.
+Every command compiles them with esbuild (cached in
+`.motionscript/cache/components/`) and registers them on this package's engine.
+A component imports the engine from `@motionscript/sdk/v1` and a kit from its
+`/v1` (`@motionscript/charts/v1`), which link to the very modules the command
+loaded, so a component wrapping a chart draws the kit's own chart. `check`
+reports each one that does not compile or link, a key a kit already has, and
+warns where it breaks the design rules: an import that is not `/v1` or relative,
+a command named `to`/`set` or after one every shape takes, a switch or colour or
+line-weight prop where a fill or stroke belongs, more than eight props, and a
+component the document never uses. Components are code: read a project you were
+sent before rendering it.
 
 **Assets** go in `public/` and a document names them relative to it
 (`"src": "clips/intro.mp4"`). Every file there is declared to the engine for you:

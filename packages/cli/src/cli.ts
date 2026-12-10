@@ -21,9 +21,11 @@ export const HELP = `motionscript: make videos from JSON documents, with no edit
 Usage: motionscript <command> [options]   (add --json to any command for machine-readable output)
 
   init [dir]          Start a project: video.json, public/ (--size 1920x1080|short|square, --fps 30,
-                      --duration 5, --name, --code for a package with node types of its own, --force)
+                      --duration 5, --name, --code for a package with node types of its own, --force).
+                      \`init --component "<Name>"\` starts components/<slug>/node.tsx: a node type of the project's own,
+                      compiled by this command, with nothing to install
   doctor              What this machine can render (GPU, ffmpeg) and which editors are installed
-  nodes [type]        The node types a document may name; with a type, its props and commands
+  nodes [type]        The node types a document may name (components/ included); with a type, its props and commands
   check [file]        Problems a render would hit: unknown types, missing assets, undeclared fonts
   still [file]        PNGs of frames (--at first,mid,last,2.5s,90 --scale 0.5 --out dir)
   render [file]       The video (--out out/name.mp4 --codec avc|hevc|av1|vp9 --quality high|standard --scale)

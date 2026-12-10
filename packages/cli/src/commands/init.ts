@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { numberFlag, parseSize } from '../args.js';
+import { scaffoldComponent } from '../components.js';
 import type { Context } from '../context.js';
 import { KIT_PACKAGES } from '../kits.js';
 import { CliError, type Outcome } from '../output.js';
@@ -52,6 +53,7 @@ export const nodes = [${KIT_PACKAGES.map((_, i) => `...kit${i}`).join(', ')}];
 export async function init(ctx: Context): Promise<Outcome> {
     const { flags, positionals, cwd } = ctx.inv;
     const dir = path.resolve(cwd, positionals[0] ?? '.');
+    if (flags.component !== undefined) return initComponent(dir, flags.component, Boolean(flags.force));
     const { width, height } = parseSize(flags.size);
     const fps = numberFlag(flags.fps, 'fps') ?? 30;
     const duration = numberFlag(flags.duration, 'duration') ?? 5;
@@ -108,6 +110,22 @@ export async function init(ctx: Context): Promise<Outcome> {
             ...written.map((f) => `  ${f}`),
             '',
             'Next: edit video.json, then `motionscript check` and `motionscript still --at 1s`.',
+        ].join('\n'),
+    };
+}
+
+/** `init --component <name>`: `components/<slug>/node.tsx` in the project at `dir`, which a document names by its key. */
+function initComponent(dir: string, name: string, force: boolean): Outcome {
+    if (!name.trim()) throw new CliError('Name the component: `motionscript init --component "Fuel gauge"`.', undefined, 'INVALID_OPTION');
+    const { slug, key, file, existed } = scaffoldComponent(dir, name, force);
+    if (existed && !force) throw new CliError(`${file} already exists.`, 'Edit it, or pass --force to replace it with a new starter.', 'ALREADY_EXISTS');
+    return {
+        json: { dir, component: { slug, key, file } },
+        text: [
+            `Created components/${slug}/node.tsx (node type "${key}").`,
+            '',
+            `Next: add a node \`{ "type": "${key}", "props": { "width": 400, "height": 40, "fill": "#4f8cff" } }\` to the document,`,
+            `animate it with \`{ "type": "levelTo", "targetId": "…", "args": { "level": 1 } }\`, then \`motionscript check\`.`,
         ].join('\n'),
     };
 }

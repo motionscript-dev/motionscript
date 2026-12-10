@@ -11,6 +11,7 @@ const OPTIONS = {
     duration: { type: 'string' },
     name: { type: 'string' },
     code: { type: 'boolean' },
+    component: { type: 'string' },
     force: { type: 'boolean' },
     'no-install': { type: 'boolean' },
     at: { type: 'string' },

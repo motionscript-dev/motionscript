@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { probeEnvironment } from '@motionscript/server/doctor';
 import { main } from '../cli.js';
 import type { Io } from '../output.js';
+import { pixelOf } from './png.js';
 
 /** The commands end to end, as an agent runs them: `--json` out, exit codes, files on disk. Renders need a GPU adapter. */
 
@@ -21,6 +22,26 @@ async function run(args: string[]): Promise<{ code: number; json: Record<string,
 let root: string;
 let home: string;
 let canRender = false;
+const SOFTWARE = process.platform !== 'darwin' ? ['--software'] : [];
+
+/** Adds nodes (and commands) to a project's first scene, written back as `name`. */
+function withNodes(dir: string, name: string, nodes: object[], commands: object[] = []): string {
+    const doc = JSON.parse(fs.readFileSync(path.join(dir, 'video.json'), 'utf8'));
+    doc.tracks[0].clip.nodes.push(...nodes);
+    doc.tracks[0].clip.commands.push(...commands);
+    fs.writeFileSync(path.join(dir, name), JSON.stringify(doc));
+    return name;
+}
+
+function writeFiles(dir: string, files: Record<string, string>): void {
+    for (const [rel, text] of Object.entries(files)) {
+        fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+        fs.writeFileSync(path.join(dir, rel), text);
+    }
+}
+
+type Issue = { severity: string; path: string; message: string; fix?: string };
+const issuesOf = (result: { json: Record<string, unknown> }) => (result.json as { issues: Issue[] }).issues;
 
 beforeAll(async () => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), 'ms-cli-cmd-'));
@@ -164,6 +185,103 @@ describe('motionscript', () => {
             fs.rmSync(path.join(home, 'editors', 'test.json'));
             await new Promise<void>((resolve) => server.close(() => resolve()));
         }
+    });
+
+    it('compiles a component in components/, with nothing installed, and lists it as the project\'s own', async () => {
+        const dir = path.join(root, 'parts');
+        await run(['init', dir, '--name', 'Parts']);
+        const made = await run(['init', '--component', 'Fuel gauge', '--cwd', dir]);
+        expect(made).toMatchObject({ code: 0, json: { component: { slug: 'fuel-gauge', key: 'fuelGauge' } } });
+        expect(fs.existsSync(path.join(dir, 'node_modules'))).toBe(false);
+        expect(await run(['init', '--component', 'Fuel gauge', '--cwd', dir])).toMatchObject({ code: 1, json: { error: { code: 'ALREADY_EXISTS' } } });
+
+        const doc = withNodes(dir, 'video.json', [{ id: 'gauge', type: 'fuelGauge', parentId: null, layerOrder: 2, props: { width: 600, height: 40, fill: '#4f8cff' } }],
+            [{ id: 'gauge-up', type: 'levelTo', targetId: 'gauge', at: 0.5, duration: 0.5, args: { level: 1 } }]);
+        expect(await run(['check', doc, '--cwd', dir])).toMatchObject({ code: 0, json: { ok: true, warnings: 0 } });
+        const listed = await run(['nodes', '--cwd', dir]);
+        expect((listed.json as { nodes: Array<{ key: string; origin?: string; commands: string[] }> }).nodes).toContainEqual(expect.objectContaining({ key: 'fuelGauge', origin: 'components/fuel-gauge', commands: expect.arrayContaining(['levelTo']) }));
+        expect((await run(['nodes', 'fuelGauge', '--cwd', dir])).json).toMatchObject({ key: 'fuelGauge', origin: 'components/fuel-gauge' });
+    });
+
+    it('bundles a component of several files, one wrapping a kit chart, and draws the chart itself', async (context) => {
+        const dir = path.join(root, 'parts');
+        writeFiles(path.join(dir, 'components', 'sales-pie'), {
+            'node.tsx': [
+                'import { component2d } from "@motionscript/sdk/v1";',
+                'import { PieChart } from "@motionscript/charts/v1";',
+                'import { SLICES } from "./lib/data";',
+                'import palette from "./palette.json";',
+                '',
+                'export default component2d({',
+                '    key: "salesPie",',
+                '    children: () => [PieChart({ width: "fill", height: "fill", data: SLICES, categoryField: "label", valueField: "value", style: { seriesFills: [palette.slice] } })],',
+                '});',
+            ].join('\n'),
+            'lib/data.ts': 'export const SLICES = [{ label: "All", value: 1 }];\n',
+            'palette.json': '{ "slice": "#ff0000" }\n',
+        });
+        const doc = withNodes(dir, 'pie.json', [{ id: 'pie', type: 'salesPie', parentId: null, layerOrder: 3, props: { width: 400, height: 400, x: 500, y: 0 } }]);
+        expect(await run(['check', doc, '--cwd', dir])).toMatchObject({ code: 0, json: { ok: true } });
+        expect(fs.readdirSync(path.join(dir, '.motionscript', 'cache', 'components')).length).toBeGreaterThanOrEqual(2);
+        if (!canRender) context.skip();
+        const stills = await run(['still', doc, '--at', 'last', '--scale', '0.5', '--cwd', dir, ...SOFTWARE]);
+        expect(stills.code).toBe(0);
+        const file = (stills.json as { stills: Array<{ file: string }> }).stills[0].file;
+        // A chart built on a second copy of core would draw as a bare placeholder: the slice is red, the box's corner is not.
+        const [r, g, b] = pixelOf(file, 705, 215);
+        expect(r).toBeGreaterThan(200);
+        expect(Math.max(g, b)).toBeLessThan(60);
+        expect(pixelOf(file, 636, 176)[0]).toBeLessThan(60);
+    });
+
+    it('reports every component that does not compile, load or link, by file and line, in one check', async () => {
+        const dir = path.join(root, 'broken-parts');
+        await run(['init', dir, '--name', 'Broken']);
+        writeFiles(path.join(dir, 'components'), {
+            'typo/node.tsx': 'import { component2d } from "@motionscript/sdk/v1";\n\nexport default component2d({ key: "typo", render: (ctx) => { ctx.draw( });\n',
+            'lonely/node.tsx': 'import { component2d } from "@motionscript/sdk/v1";\nimport { missing } from "./nowhere";\n\nexport default component2d({ key: "lonely", render: () => missing });\n',
+            'stranger/node.tsx': 'import { component2d } from "@motionscript/sdk/v1";\nimport _ from "lodash";\n\nexport default component2d({ key: "stranger", render: () => _ });\n',
+            'clash/node.tsx': 'import { component2d } from "@motionscript/sdk/v1";\n\nexport default component2d({ key: "barChart" });\n',
+        });
+        const checked = await run(['check', '--cwd', dir]);
+        expect(checked.code).toBe(1);
+        const issues = issuesOf(checked);
+        expect(issues).toContainEqual(expect.objectContaining({ severity: 'error', path: expect.stringMatching(/^components\/typo\/node\.tsx:3:\d+$/) }));
+        expect(issues).toContainEqual(expect.objectContaining({ severity: 'error', path: expect.stringMatching(/^components\/lonely\/node\.tsx:2:\d+$/), message: expect.stringMatching(/not a file of this component/) }));
+        expect(issues).toContainEqual(expect.objectContaining({ severity: 'error', path: 'components/stranger/node.tsx:2', message: expect.stringMatching(/lodash/) }));
+        expect(issues).toContainEqual(expect.objectContaining({ severity: 'error', path: 'components/clash/node.tsx', message: expect.stringMatching(/"barChart" is already a node type/) }));
+        expect(issues.filter((i) => i.path.startsWith('components/stranger')).length).toBe(1);
+    });
+
+    it('warns where a component breaks the design rules', async () => {
+        const dir = path.join(root, 'lint-parts');
+        await run(['init', dir, '--name', 'Lint']);
+        writeFiles(path.join(dir, 'components'), {
+            'dial/node.tsx': [
+                'import { component2d, Types } from "@motionscript/sdk";',
+                '',
+                'export default component2d({',
+                '    key: "dial",',
+                '    state: {',
+                '        showTicks: Types.boolean(true),',
+                '        needleColor: "#ff0000",',
+                '        lineWidth: 2,',
+                '    },',
+                '    commands: { set: { args: ["lineWidth"] } },',
+                '});',
+            ].join('\n'),
+        });
+        const checked = await run(['check', '--cwd', dir]);
+        expect(checked.code).toBe(0);
+        const paths = issuesOf(checked).filter((i) => i.severity === 'warning').map((i) => i.path);
+        expect(paths).toEqual(expect.arrayContaining([
+            'components/dial/node.tsx:1',
+            'components/dial/node.tsx:6',
+            'components/dial/node.tsx:7',
+            'components/dial/node.tsx:8',
+            'components/dial/node.tsx:10',
+            'components/dial',
+        ]));
     });
 
     it('renders stills of the first and last frames', async (context) => {

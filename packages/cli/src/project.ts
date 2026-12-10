@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { MotionScriptServerEngine, ServerEngineOptions } from '@motionscript/server';
+import { registerComponents, scanComponents, type RegisteredComponents } from './components.js';
 import { useGeoData } from './geo-data.js';
 import { DEFAULT_FAMILY, scanAssets, type ScannedAssets } from './manifest.js';
 import { CliError } from './output.js';
@@ -82,6 +83,8 @@ export interface OpenedEngine {
     assets: ScannedAssets;
     /** Set when a code project's engine is not this package's version. */
     versionWarning?: string;
+    /** The project's `components/`: what was found, the key each registered under, and what failed. */
+    components: RegisteredComponents;
 }
 
 /** The engine that renders `project`, with every file in `public/` declared and the bundled faces served. */
@@ -105,7 +108,16 @@ export async function openEngine(project: Project, options: EngineOptions = {}):
         ]);
         setHostTextFamily(DEFAULT_FAMILY);
         await useGeoData(project.publicDir);
-        return { engine: createServerEngine({ ...base, project: { nodes: KIT_NODES } }), assets };
+        const found = scanComponents(project.root);
+        const dynamicNodes = found.length > 0 ? { modules: (await import('./node-modules.js')).NODE_MODULES } : undefined;
+        const engine = createServerEngine({ ...base, project: { nodes: KIT_NODES }, ...(dynamicNodes && { dynamicNodes }) });
+        try {
+            const components = await registerComponents(engine, found, path.join(project.root, '.motionscript', 'cache', 'components'));
+            return { engine, assets, components };
+        } catch (error) {
+            await engine.close();
+            throw error;
+        }
     }
     const require = createRequire(path.join(project.root, 'package.json'));
     let serverEntry: string;
@@ -123,7 +135,15 @@ export async function openEngine(project: Project, options: EngineOptions = {}):
     const versionWarning = installed && installed !== cliVersion()
         ? `This project's engine is ${installed}; this command is ${cliVersion()}. Run it with the project's version: \`npx @motionscript/cli@${installed} …\`.`
         : undefined;
-    return { engine: server.createServerEngine(base), assets, versionWarning };
+    const found = scanComponents(project.root);
+    const components: RegisteredComponents = {
+        found: [],
+        keys: new Map(),
+        issues: found.length > 0
+            ? [{ severity: 'warning', path: 'components', message: 'A code project names its node types in src/project.ts; components/ is read only in a document project.', fix: 'Import each component in src/project.ts and add it to `nodes`.' }]
+            : [],
+    };
+    return { engine: server.createServerEngine(base), assets, versionWarning, components };
 }
 
 function installedVersion(require: NodeJS.Require, name: string): string | null {

@@ -13,7 +13,8 @@ function projectOrDefault(cwd: string): Project {
 
 export async function nodes(ctx: Context): Promise<Outcome> {
     const { positionals, cwd } = ctx.inv;
-    const { engine } = await openEngine(projectOrDefault(cwd));
+    const { engine, components } = await openEngine(projectOrDefault(cwd));
+    const origins = new Map([...components.keys].map(([slug, key]) => [key, `components/${slug}`]));
     try {
         const key = positionals[0];
         if (key) {
@@ -29,18 +30,22 @@ export async function nodes(ctx: Context): Promise<Outcome> {
             for (const [command, { args }] of Object.entries(type.commands)) {
                 lines.push(`  ${command}(${args.map((a) => a.key).join(', ')})`);
             }
-            return { json: type, text: lines.join('\n') };
+            const origin = origins.get(type.key);
+            if (origin) lines.splice(1, 0, `From ${origin}/`);
+            return { json: { ...type, ...(origin && { origin }) }, text: lines.join('\n') };
         }
         const vocabulary = await engine.vocabulary();
         const list = [];
         for (const nodeKey of Object.keys(vocabulary.nodes).sort()) {
             const type = await engine.nodeType(nodeKey);
-            list.push({ key: nodeKey, ...(type?.within && { within: type.within }), commands: vocabulary.nodes[nodeKey].commands });
+            const origin = origins.get(nodeKey);
+            list.push({ key: nodeKey, ...(origin && { origin }), ...(type?.within && { within: type.within }), commands: vocabulary.nodes[nodeKey].commands });
         }
+        for (const issue of components.issues) ctx.io.err(`${issue.severity}: ${issue.path}: ${issue.message}`);
         return {
-            json: { nodes: list, commands: vocabulary.commands },
+            json: { nodes: list, commands: vocabulary.commands, ...(components.issues.length > 0 && { componentIssues: components.issues }) },
             text: [
-                ...list.map((n) => `${n.key}${n.within ? ` (in ${n.within.join('/')})` : ''}: ${n.commands.join(', ')}`),
+                ...list.map((n) => `${n.key}${n.origin ? ` [${n.origin}]` : ''}${n.within ? ` (in ${n.within.join('/')})` : ''}: ${n.commands.join(', ')}`),
                 '',
                 `Commands on any node: ${vocabulary.commands.join(', ')}`,
                 '`motionscript nodes <type>` shows a type\'s props and command arguments.',

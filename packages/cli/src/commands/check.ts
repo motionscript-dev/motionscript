@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { alignmentOps } from '@motionscript/core';
 import type { MotionScriptServerEngine, ServerNodeType } from '@motionscript/server';
+import { componentIssues } from '../components.js';
 import type { Context } from '../context.js';
 import { geoDataDirs } from '../geo-data.js';
 import { MEDIA_EXTENSIONS, type ScannedAssets } from '../manifest.js';
@@ -24,7 +25,7 @@ export interface CheckResult {
 /** Everything `check` reports, for `still`, `render` and `open` to refuse a document on. */
 export async function checkDocument(session: EngineSession): Promise<CheckResult> {
     const { engine, document, opened } = session;
-    const issues: CheckIssue[] = [];
+    const issues: CheckIssue[] = [...opened.components.issues];
     const validation = await engine.validate(document);
     for (const issue of validation.issues) issues.push({ severity: 'error', ...issue, ...fixFor(issue.message) });
     if (document !== undefined && validation.issues.every((i) => i.path !== '')) {
@@ -35,6 +36,7 @@ export async function checkDocument(session: EngineSession): Promise<CheckResult
         issues.push(...geoIssues(clips, session.project.publicDir));
         issues.push(...pathIssues(clips));
         issues.push(...await alignmentIssues(clips, engine));
+        issues.push(...await componentIssues(opened.components, engine, new Set(clips.flatMap((c) => c.nodes.map((n) => n.type ?? '')))));
     }
     for (const skipped of opened.assets.skipped) {
         issues.push({ severity: 'warning', path: `public/${skipped.file}`, message: `Not declared to the engine: ${skipped.reason}.` });
