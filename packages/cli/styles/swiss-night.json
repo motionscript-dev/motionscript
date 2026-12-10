@@ -1,0 +1,117 @@
+{
+  "id": "swiss-night",
+  "name": "Swiss Night",
+  "description": "Paper ink on a deep blue ground in the International Typographic Style: one huge condensed figure, a sentence under it.",
+  "tags": {
+    "mood": [
+      "bold",
+      "editorial"
+    ],
+    "energy": "steady",
+    "use": [
+      "data",
+      "poster",
+      "stats"
+    ]
+  },
+  "theme": {
+    "colors": {
+      "background": "#0D1F45",
+      "surface": "#2A4170",
+      "ink": "#EEECE5",
+      "muted": "#8E9AB5",
+      "primary": "#EEECE5",
+      "secondary": "#8E9AB5",
+      "accent": "#F2C14E",
+      "rule": "#2A4170"
+    },
+    "typography": {
+      "default": {
+        "fontFamily": "Instrument Sans",
+        "fontSize": 46,
+        "fontWeight": 600,
+        "lineHeight": 1.35,
+        "fill": "ink"
+      },
+      "title": {
+        "fontFamily": "Big Shoulders Display",
+        "fontSize": 160,
+        "fontWeight": 900,
+        "lineHeight": 1.05,
+        "fill": "ink"
+      },
+      "heading": {
+        "fontFamily": "Big Shoulders Display",
+        "fontSize": 64,
+        "fontWeight": 600,
+        "lineHeight": 1.1,
+        "fill": "ink"
+      },
+      "body": {
+        "fontFamily": "Instrument Sans",
+        "fontSize": 46,
+        "fontWeight": 600,
+        "lineHeight": 1.35,
+        "fill": "ink"
+      },
+      "label": {
+        "fontFamily": "Geist Mono",
+        "fontSize": 18,
+        "fontWeight": 500,
+        "letterSpacing": 1,
+        "fill": "muted"
+      },
+      "figure": {
+        "fontFamily": "Big Shoulders Display",
+        "fontSize": 300,
+        "fontWeight": 900,
+        "lineHeight": 1,
+        "fill": "primary"
+      }
+    }
+  },
+  "fonts": [
+    {
+      "family": "Big Shoulders Display",
+      "fallback": "Inter"
+    },
+    {
+      "family": "Instrument Sans",
+      "fallback": "Inter"
+    },
+    {
+      "family": "Geist Mono",
+      "fallback": "JetBrains Mono"
+    }
+  ],
+  "motion": {
+    "entrance": {
+      "kind": "slide",
+      "seconds": 0.45
+    },
+    "stagger": 0.06,
+    "eases": {
+      "enter": {
+        "kind": "out",
+        "args": "expo"
+      },
+      "exit": {
+        "kind": "in",
+        "args": "cubic"
+      },
+      "move": {
+        "kind": "inOut",
+        "args": "cubic"
+      }
+    },
+    "overshoot": 1.0
+  },
+  "background": {
+    "fill": "background",
+    "texture": "none"
+  },
+  "avoid": [
+    "centred layouts",
+    "more than one figure per frame"
+  ]
+}

@@ -19,13 +19,14 @@ stderr; exit code 1 on failure, with `{ "error": { code, message, fix } }`) and
 
 | Command | Does |
 | --- | --- |
-| `init [dir]` | `video.json` (a one-scene project document), `public/`, `.gitignore`. `--size 1920x1080\|landscape\|short\|square`, `--fps`, `--duration`, `--name`, `--force`. `--code` makes a package whose `src/project.ts` can add node types of its own, and installs it. `init --component "<Name>"` starts `components/<slug>/node.tsx` in a document project. |
+| `init [dir]` | `video.json` (a one-scene project document), `public/`, `.gitignore`. `--size 1920x1080\|landscape\|short\|square`, `--fps`, `--duration`, `--name`, `--force`. `--code` makes a package whose `src/project.ts` can add node types of its own, and installs it. `init --component "<Name>"` starts `components/<slug>/node.tsx` in a document project. `--style <id\|auto>` starts it in a style (see Styles); `auto` takes the least recently used one, among those `--tag` matches; `--no-install` leaves its fonts to the bundled ones. |
 | `doctor` | Node, the renderer build, the GPU adapter, ffmpeg and ffprobe, the audio mixer, each with the fix for this OS; the project here; the registered editors. Exit 1 when stills cannot render. |
 | `nodes [type]` | Every node type a document may name, with its commands (a component's with `origin: "components/<slug>"`); with a type, its props (the starting state) and each command's arguments. |
 | `check [file]` | Node types and commands the engine cannot build, structural errors, files missing from `public/`, undeclared fonts and missing italics, `path` data drawn at pixel scale, map nodes with no map data, `to`/`set` where a named command says it better, alignments that are not one of the nine names, `moveTo` paths in unit-box units, and each component's compile errors (by file and line) and design-rule warnings. Then where nodes land once each command settles and halfway through each track, as warnings: a node more than 2% off the frame, text outside the 5% title-safe margin, text on top of text or across the edge of a large node, text spilling out of its own box (`--no-layout` skips this). Exit 1 on an error. |
-| `still [file]` | PNGs of frames: `--at first,mid,last,90,2.5s` (a whole number is a frame, a decimal or `s` a time), `--scale` (default 0.5), `--out` (default `out/stills`). |
+| `still [file]` | PNGs of frames: `--at first,mid,last,90,2.5s` (a whole number is a frame, a decimal or `s` a time), `--scale` (default 0.5), `--out` (default `out/stills`). `--style a,b,c` renders the frame (`--at`, default `mid`) under each style into `out/style-frames/<id>.png`. |
 | `filmstrip [file]` | Contact sheets of the timeline, each frame labelled with its number and time: every `--every` seconds (default 0.5), each track's first and last frame, and the frame each command settles on. `--from`/`--to` (`2.5s` or `90f`), `--scale` (default 0.2), `--cols` (default 4, six rows a sheet), `--out` (default `out/filmstrip`). `--json` gives `{ sheets: [{ file, cells: [{ frame, time, track, reason, x, y, w, h }] }] }`. |
 | `render [file]` | The video: `--out` (`.mp4` or `.webm`), `--codec avc\|hevc\|av1\|vp9`, `--quality high\|standard`, `--scale`. |
+| `styles [id]` | The style library, `--tag` filtering by mood, energy or use (`calm`, `punchy`, `finance`, …); with an id, the style whole. |
 | `fonts` | The font faces a render can use. `fonts add "<Family>"…` downloads a Google Fonts family, every weight and italic, into `public/fonts/`. |
 | `editors` | Editors registered on this machine and whether they run and can take a document. |
 | `open [file]` | Hands the document to an editor, starting an installed one when none runs. The first time it imports a new project and records it in `.motionscript/editor.json` beside the document; after that it updates that project in place. `--into <projectId>` names the project to update, `--new` imports a copy. |
@@ -34,6 +35,19 @@ stderr; exit code 1 on failure, with `{ "error": { code, message, fix } }`) and
 
 `still`, `render` and `open` run `check` first and refuse a document with errors
 (`--force` renders anyway). `[file]` defaults to `./video.json`.
+
+## Styles
+
+A style is a document `theme` and a way of moving: eight colour tokens
+(`background`, `surface`, `ink`, `muted`, `primary`, `secondary`, `accent`,
+`rule`), six type presets (`default`, `title`, `heading`, `body`, `label`,
+`figure`, chosen with a text's `variant`), the Google Fonts families they are
+set in, with a bundled face for each when it cannot be fetched, an entrance,
+stagger, eases and overshoot, and what breaks the look (`avoid`). Every style
+names the same tokens and presets, so a document that writes `"fill":
+"primary"` and `"variant": "title"` takes any of them;
+`init --style` records each pick in `$MOTIONSCRIPT_HOME/styles-recent.json`,
+which `auto` reads to stay off the styles used last.
 
 ## Projects
 

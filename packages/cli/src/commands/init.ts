@@ -5,18 +5,26 @@ import { numberFlag, parseSize } from '../args.js';
 import { scaffoldComponent } from '../components.js';
 import type { Context } from '../context.js';
 import { KIT_PACKAGES } from '../kits.js';
+import { scanAssets } from '../manifest.js';
 import { CliError, type Outcome } from '../output.js';
 import { cliVersion } from '../paths.js';
 import { DEFAULT_DOCUMENT } from '../project.js';
+import { loadStyles, pickAuto, readRecent, recordPick, styleById, themeFor, type Style } from '../styles.js';
+import { addFonts } from './fonts.js';
 
-export function starterDocument(options: { name: string; width: number; height: number; fps: number; duration: number }) {
-    const { name, width, height, fps, duration } = options;
+/** The starter scene; with a theme, its colours and type are the theme's tokens and presets instead of literals. */
+export function starterDocument(options: { name: string; width: number; height: number; fps: number; duration: number; theme?: Style['theme'] }) {
+    const { name, width, height, fps, duration, theme } = options;
+    const title = theme
+        ? { text: name, variant: 'title', opacity: 0 }
+        : { text: name, fontSize: Math.round(Math.min(width, height) / 10), fill: '#ffffff', opacity: 0 };
     return {
         formatVersion: 1,
         kind: 'project',
         name,
         fps,
         viewport: { width, height },
+        ...(theme && { theme }),
         tracks: [
             {
                 id: 'scene-1',
@@ -26,13 +34,13 @@ export function starterDocument(options: { name: string; width: number; height: 
                 clip: {
                     kind: 'composition',
                     nodes: [
-                        { id: '', type: 'canvas2d', parentId: null, layerOrder: 0, props: { fill: '#0f1115' } },
+                        { id: '', type: 'canvas2d', parentId: null, layerOrder: 0, props: { fill: theme ? 'background' : '#0f1115' } },
                         {
                             id: 'title',
                             type: 'text',
                             parentId: null,
                             layerOrder: 1,
-                            props: { text: name, fontSize: Math.round(Math.min(width, height) / 10), fill: '#ffffff', opacity: 0 },
+                            props: title,
                         },
                     ],
                     commands: [
@@ -69,8 +77,9 @@ export async function init(ctx: Context): Promise<Outcome> {
         fs.writeFileSync(file, content);
         written.push(path.relative(dir, file));
     };
-    write(documentPath, `${JSON.stringify(starterDocument({ name, width, height, fps, duration }), null, 2)}\n`);
     fs.mkdirSync(path.join(dir, 'public'), { recursive: true });
+    const styled = flags.style !== undefined ? await styleProject(ctx, path.join(dir, 'public')) : undefined;
+    write(documentPath, `${JSON.stringify(starterDocument({ name, width, height, fps, duration, theme: styled?.theme }), null, 2)}\n`);
     write(path.join(dir, '.gitignore'), 'out/\nnode_modules/\n.motionscript/\n', true);
 
     let installed: boolean | undefined;
@@ -104,14 +113,45 @@ export async function init(ctx: Context): Promise<Outcome> {
 
     const mode = flags.code ? 'code' : 'document';
     return {
-        json: { dir, document: documentPath, mode, size: { width, height }, fps, files: written, ...(installed !== undefined && { installed }) },
+        json: {
+            dir, document: documentPath, mode, size: { width, height }, fps, files: written,
+            ...(installed !== undefined && { installed }),
+            ...(styled && { style: { id: styled.style.id, name: styled.style.name, fonts: styled.fonts, fallbacks: styled.fallbacks } }),
+        },
         text: [
             `Created a ${width}×${height} ${mode} project in ${dir}`,
+            ...(styled ? [`  in the style ${styled.style.name} (${styled.style.id})${styled.fallbacks.length ? `; ${styled.fallbacks.map((f) => `${f.family} set in ${f.used}`).join(', ')} until \`motionscript fonts add\` can fetch it` : ''}`] : []),
             ...written.map((f) => `  ${f}`),
             '',
             'Next: edit video.json, then `motionscript check` and `motionscript still --at 1s`.',
         ].join('\n'),
     };
+}
+
+/**
+ * `--style <id|auto>` (`auto` with `--tag`): the style's fonts fetched into public/fonts (unless `--no-install`),
+ * each one that cannot be set in its bundled fallback, and the pick recorded for the next `auto`.
+ */
+async function styleProject(ctx: Context, publicDir: string): Promise<{ style: Style; theme: Style['theme']; fonts: string[]; fallbacks: Array<{ family: string; used: string }> }> {
+    const { flags } = ctx.inv;
+    const library = loadStyles();
+    const requested = flags.style!.trim().toLowerCase();
+    const style = requested === 'auto' ? pickAuto(library, readRecent(ctx.env), flags.tag) : styleById(library, requested);
+    const fetched: string[] = [];
+    if (!flags['no-install']) {
+        for (const { family } of style.fonts) {
+            try {
+                await addFonts(publicDir, [family]);
+                fetched.push(family);
+            } catch (err) {
+                ctx.io.err(`warning: ${family} was not fetched (${(err as Error).message}); its bundled fallback stands in.`);
+            }
+        }
+    }
+    const available = new Set(Object.values(scanAssets(publicDir, { ffprobe: null }).manifest.font).map((f) => f.fontFamily));
+    const { theme, fallbacks } = themeFor(style, available);
+    recordPick(ctx.env, style.id);
+    return { style, theme, fonts: fetched, fallbacks };
 }
 
 /** `init --component <name>`: `components/<slug>/node.tsx` in the project at `dir`, which a document names by its key. */

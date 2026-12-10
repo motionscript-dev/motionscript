@@ -1,0 +1,114 @@
+{
+  "id": "blackboard-math",
+  "name": "Blackboard Math",
+  "description": "Near-black with sky blue, yellow and green: formulas written on stroke by stroke in a serif.",
+  "tags": {
+    "mood": [
+      "thoughtful",
+      "precise"
+    ],
+    "energy": "calm",
+    "use": [
+      "math",
+      "science",
+      "lecture"
+    ]
+  },
+  "theme": {
+    "colors": {
+      "background": "#1A212B",
+      "surface": "#1C758A",
+      "ink": "#FFFFFF",
+      "muted": "#888888",
+      "primary": "#58C4DD",
+      "secondary": "#83C167",
+      "accent": "#F4D345",
+      "rule": "#4A5868"
+    },
+    "typography": {
+      "default": {
+        "fontFamily": "Lora",
+        "fontSize": 40,
+        "fontWeight": 400,
+        "lineHeight": 1.35,
+        "fill": "ink"
+      },
+      "title": {
+        "fontFamily": "Lora",
+        "fontSize": 112,
+        "fontWeight": 500,
+        "letterSpacing": -1,
+        "lineHeight": 1.05,
+        "fill": "ink"
+      },
+      "heading": {
+        "fontFamily": "Lora",
+        "fontSize": 64,
+        "fontWeight": 500,
+        "lineHeight": 1.1,
+        "fill": "ink"
+      },
+      "body": {
+        "fontFamily": "Lora",
+        "fontSize": 40,
+        "fontWeight": 400,
+        "lineHeight": 1.35,
+        "fill": "ink"
+      },
+      "label": {
+        "fontFamily": "Lora",
+        "fontSize": 32,
+        "fontWeight": 400,
+        "fill": "muted"
+      },
+      "figure": {
+        "fontFamily": "Lora",
+        "fontSize": 240,
+        "fontWeight": 500,
+        "letterSpacing": -6,
+        "lineHeight": 1,
+        "fill": "primary"
+      }
+    }
+  },
+  "fonts": [
+    {
+      "family": "Lora",
+      "fallback": "Inter"
+    },
+    {
+      "family": "JetBrains Mono",
+      "fallback": "JetBrains Mono"
+    }
+  ],
+  "motion": {
+    "entrance": {
+      "kind": "draw",
+      "seconds": 0.8
+    },
+    "stagger": 0.15,
+    "eases": {
+      "enter": {
+        "kind": "out",
+        "args": "cubic"
+      },
+      "exit": {
+        "kind": "in",
+        "args": "cubic"
+      },
+      "move": {
+        "kind": "inOut",
+        "args": "sine"
+      }
+    },
+    "overshoot": 1.0
+  },
+  "background": {
+    "fill": "background",
+    "texture": "none"
+  },
+  "avoid": [
+    "boxes behind formulas",
+    "more than three colours per idea"
+  ]
+}

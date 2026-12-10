@@ -11,11 +11,12 @@ import { open } from './commands/open.js';
 import { pull } from './commands/pull.js';
 import { render } from './commands/render.js';
 import { still } from './commands/still.js';
+import { styles } from './commands/styles.js';
 import type { Context } from './context.js';
 import { errorJson, errorText, processIo, type Io, type Outcome } from './output.js';
 import { cliVersion } from './paths.js';
 
-const COMMANDS: Record<string, (ctx: Context) => Promise<Outcome>> = { init, doctor, nodes, check, still, filmstrip, render, fonts, editors, open, pull };
+const COMMANDS: Record<string, (ctx: Context) => Promise<Outcome>> = { init, doctor, nodes, check, still, filmstrip, render, styles, fonts, editors, open, pull };
 
 export const HELP = `motionscript: make videos from JSON documents, with no editor and no browser.
 
@@ -24,17 +25,20 @@ Usage: motionscript <command> [options]   (add --json to any command for machine
   init [dir]          Start a project: video.json, public/ (--size 1920x1080|short|square, --fps 30,
                       --duration 5, --name, --code for a package with node types of its own, --force).
                       \`init --component "<Name>"\` starts components/<slug>/node.tsx: a node type of the project's own,
-                      compiled by this command, with nothing to install
+                      compiled by this command, with nothing to install. \`init --style <id|auto>\` (\`--tag\`) starts it in
+                      a style: theme colours and type, its fonts fetched (bundled ones stand in offline)
   doctor              What this machine can render (GPU, ffmpeg) and which editors are installed
   nodes [type]        The node types a document may name (components/ included); with a type, its props and commands
   check [file]        Problems a render would hit: unknown types, missing assets, undeclared fonts; and where nodes
                       land once each command settles: off the frame, outside the safe area, text on text or
                       spilling out of its box (--no-layout skips that)
-  still [file]        PNGs of frames (--at first,mid,last,2.5s,90 --scale 0.5 --out dir)
+  still [file]        PNGs of frames (--at first,mid,last,2.5s,90 --scale 0.5 --out dir); --style a,b,c renders the
+                      frame under each style into out/style-frames/, to pick a look
   filmstrip [file]    Contact sheets of the timeline: every --every 0.5 seconds, each track's first and last frame
                       and each command's settled frame, labelled (--from 2s --to 6s --scale 0.2 --cols 4 --out dir;
                       --json maps each cell to its frame, time, track and reason)
   render [file]       The video (--out out/name.mp4 --codec avc|hevc|av1|vp9 --quality high|standard --scale)
+  styles [id]         The style library (--tag calm|punchy|finance|…): palettes, type and motion; with an id, one whole
   fonts               The font faces a render can use; \`fonts add "<Family>"\` downloads a Google Fonts family,
                       every weight and italic, into public/fonts/
   editors             Registered editors and whether they are running

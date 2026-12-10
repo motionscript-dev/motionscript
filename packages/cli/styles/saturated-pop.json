@@ -1,0 +1,119 @@
+{
+  "id": "saturated-pop",
+  "name": "Saturated Pop",
+  "description": "Primary red, blue and green on a yellow ground, chunky rounded type, everything bounces.",
+  "tags": {
+    "mood": [
+      "joyful",
+      "loud"
+    ],
+    "energy": "punchy",
+    "use": [
+      "social",
+      "ad",
+      "kids"
+    ]
+  },
+  "theme": {
+    "colors": {
+      "background": "#FFD400",
+      "surface": "#FFFFFF",
+      "ink": "#141414",
+      "muted": "#4D4D4D",
+      "primary": "#FF3B30",
+      "secondary": "#0057FF",
+      "accent": "#00B86B",
+      "rule": "#141414"
+    },
+    "typography": {
+      "default": {
+        "fontFamily": "Rubik",
+        "fontSize": 44,
+        "fontWeight": 500,
+        "lineHeight": 1.35,
+        "fill": "ink"
+      },
+      "title": {
+        "fontFamily": "Rubik",
+        "fontSize": 150,
+        "fontWeight": 900,
+        "letterSpacing": -3,
+        "lineHeight": 1.05,
+        "fill": "ink"
+      },
+      "heading": {
+        "fontFamily": "Rubik",
+        "fontSize": 80,
+        "fontWeight": 800,
+        "letterSpacing": -1,
+        "lineHeight": 1.1,
+        "fill": "ink"
+      },
+      "body": {
+        "fontFamily": "Rubik",
+        "fontSize": 44,
+        "fontWeight": 500,
+        "lineHeight": 1.35,
+        "fill": "ink"
+      },
+      "label": {
+        "fontFamily": "Rubik",
+        "fontSize": 28,
+        "fontWeight": 700,
+        "fill": "muted"
+      },
+      "figure": {
+        "fontFamily": "Rubik",
+        "fontSize": 300,
+        "fontWeight": 900,
+        "letterSpacing": -8,
+        "lineHeight": 1,
+        "fill": "primary"
+      }
+    }
+  },
+  "fonts": [
+    {
+      "family": "Rubik",
+      "fallback": "Inter"
+    },
+    {
+      "family": "JetBrains Mono",
+      "fallback": "JetBrains Mono"
+    }
+  ],
+  "motion": {
+    "entrance": {
+      "kind": "pop",
+      "seconds": 0.35
+    },
+    "stagger": 0.06,
+    "eases": {
+      "enter": {
+        "kind": "out",
+        "args": {
+          "type": "back",
+          "overshoot": 2.0
+        }
+      },
+      "exit": {
+        "kind": "in",
+        "args": "cubic"
+      },
+      "move": {
+        "kind": "inOut",
+        "args": "cubic"
+      }
+    },
+    "overshoot": 2.0
+  },
+  "background": {
+    "fill": "background",
+    "texture": "none"
+  },
+  "avoid": [
+    "grey",
+    "thin weights",
+    "slow fades"
+  ]
+}

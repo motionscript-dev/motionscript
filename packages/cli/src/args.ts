@@ -12,6 +12,8 @@ const OPTIONS = {
     name: { type: 'string' },
     code: { type: 'boolean' },
     component: { type: 'string' },
+    style: { type: 'string' },
+    tag: { type: 'string' },
     force: { type: 'boolean' },
     'no-install': { type: 'boolean' },
     'no-layout': { type: 'boolean' },

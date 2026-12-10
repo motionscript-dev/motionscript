@@ -23,7 +23,7 @@ function publicDirOf(ctx: Context): string {
 export async function fonts(ctx: Context): Promise<Outcome> {
     const [sub, ...families] = ctx.inv.positionals;
     const publicDir = publicDirOf(ctx);
-    if (sub === 'add') return add(publicDir, families);
+    if (sub === 'add') return addFonts(publicDir, families);
     if (sub !== undefined) throw new CliError(`Unknown fonts command "${sub}".`, 'Use `motionscript fonts` or `motionscript fonts add "<Family>"`.', 'INVALID_OPTION');
 
     const faces = Object.entries(scanAssets(publicDir, { ffprobe: null }).manifest.font)
@@ -37,7 +37,7 @@ export async function fonts(ctx: Context): Promise<Outcome> {
     };
 }
 
-async function add(publicDir: string, families: string[]): Promise<Outcome> {
+export async function addFonts(publicDir: string, families: string[]): Promise<Outcome> {
     if (families.length === 0) throw new CliError('Name a family: `motionscript fonts add "Playfair Display"`.', undefined, 'INVALID_OPTION');
     const dir = path.join(publicDir, 'fonts');
     const added: Array<{ family: string; files: string[] }> = [];

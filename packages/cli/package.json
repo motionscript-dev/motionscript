@@ -32,6 +32,7 @@
     "NOTICE",
     "dist",
     "fonts",
+    "styles",
     "CHANGELOG.md",
     "!dist/**/*.tsbuildinfo"
   ],

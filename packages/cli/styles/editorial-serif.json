@@ -1,0 +1,120 @@
+{
+  "id": "editorial-serif",
+  "name": "Editorial Serif",
+  "description": "Magazine pages: oxblood and slate blue on warm paper, a high-contrast serif over a reading serif.",
+  "tags": {
+    "mood": [
+      "elegant",
+      "literary"
+    ],
+    "energy": "calm",
+    "use": [
+      "documentary",
+      "story",
+      "culture"
+    ]
+  },
+  "theme": {
+    "colors": {
+      "background": "#FBF7F0",
+      "surface": "#F1E9DC",
+      "ink": "#2A2522",
+      "muted": "#7A6F66",
+      "primary": "#8C2F39",
+      "secondary": "#3E5C76",
+      "accent": "#C89F5D",
+      "rule": "#DCD2C3"
+    },
+    "typography": {
+      "default": {
+        "fontFamily": "Source Serif 4",
+        "fontSize": 42,
+        "fontWeight": 400,
+        "lineHeight": 1.35,
+        "fill": "ink"
+      },
+      "title": {
+        "fontFamily": "Playfair Display",
+        "fontSize": 128,
+        "fontWeight": 700,
+        "letterSpacing": -2,
+        "lineHeight": 1.05,
+        "fill": "ink"
+      },
+      "heading": {
+        "fontFamily": "Playfair Display",
+        "fontSize": 72,
+        "fontWeight": 600,
+        "letterSpacing": -1,
+        "lineHeight": 1.1,
+        "fill": "ink"
+      },
+      "body": {
+        "fontFamily": "Source Serif 4",
+        "fontSize": 42,
+        "fontWeight": 400,
+        "lineHeight": 1.35,
+        "fill": "ink"
+      },
+      "label": {
+        "fontFamily": "IBM Plex Mono",
+        "fontSize": 22,
+        "fontWeight": 400,
+        "letterSpacing": 2,
+        "fill": "muted"
+      },
+      "figure": {
+        "fontFamily": "Playfair Display",
+        "fontSize": 260,
+        "fontWeight": 700,
+        "letterSpacing": -6,
+        "lineHeight": 1,
+        "fill": "primary"
+      }
+    }
+  },
+  "fonts": [
+    {
+      "family": "Playfair Display",
+      "fallback": "Inter"
+    },
+    {
+      "family": "Source Serif 4",
+      "fallback": "Inter"
+    },
+    {
+      "family": "IBM Plex Mono",
+      "fallback": "JetBrains Mono"
+    }
+  ],
+  "motion": {
+    "entrance": {
+      "kind": "fade",
+      "seconds": 0.6
+    },
+    "stagger": 0.15,
+    "eases": {
+      "enter": {
+        "kind": "out",
+        "args": "cubic"
+      },
+      "exit": {
+        "kind": "in",
+        "args": "cubic"
+      },
+      "move": {
+        "kind": "inOut",
+        "args": "quad"
+      }
+    },
+    "overshoot": 1.0
+  },
+  "background": {
+    "fill": "background",
+    "texture": "none"
+  },
+  "avoid": [
+    "neon",
+    "sans headlines"
+  ]
+}

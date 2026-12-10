@@ -1,0 +1,118 @@
+{
+  "id": "mono-brutalist",
+  "name": "Mono Brutalist",
+  "description": "Black on white, one red, heavy grotesque, hard cuts and no easing to speak of.",
+  "tags": {
+    "mood": [
+      "raw",
+      "loud"
+    ],
+    "energy": "punchy",
+    "use": [
+      "manifesto",
+      "fashion",
+      "announcement"
+    ]
+  },
+  "theme": {
+    "colors": {
+      "background": "#FFFFFF",
+      "surface": "#F0F0F0",
+      "ink": "#000000",
+      "muted": "#555555",
+      "primary": "#000000",
+      "secondary": "#555555",
+      "accent": "#FF2D00",
+      "rule": "#000000"
+    },
+    "typography": {
+      "default": {
+        "fontFamily": "IBM Plex Mono",
+        "fontSize": 32,
+        "fontWeight": 400,
+        "lineHeight": 1.35,
+        "fill": "ink"
+      },
+      "title": {
+        "fontFamily": "Archivo Black",
+        "fontSize": 170,
+        "fontWeight": 400,
+        "letterSpacing": -4,
+        "lineHeight": 1.05,
+        "fill": "ink"
+      },
+      "heading": {
+        "fontFamily": "Archivo Black",
+        "fontSize": 84,
+        "fontWeight": 400,
+        "letterSpacing": -2,
+        "lineHeight": 1.1,
+        "fill": "ink"
+      },
+      "body": {
+        "fontFamily": "IBM Plex Mono",
+        "fontSize": 32,
+        "fontWeight": 400,
+        "lineHeight": 1.35,
+        "fill": "ink"
+      },
+      "label": {
+        "fontFamily": "IBM Plex Mono",
+        "fontSize": 22,
+        "fontWeight": 500,
+        "letterSpacing": 2,
+        "fill": "muted"
+      },
+      "figure": {
+        "fontFamily": "Archivo Black",
+        "fontSize": 320,
+        "fontWeight": 400,
+        "letterSpacing": -10,
+        "lineHeight": 1,
+        "fill": "primary"
+      }
+    }
+  },
+  "fonts": [
+    {
+      "family": "Archivo Black",
+      "fallback": "Inter"
+    },
+    {
+      "family": "IBM Plex Mono",
+      "fallback": "JetBrains Mono"
+    }
+  ],
+  "motion": {
+    "entrance": {
+      "kind": "slide",
+      "seconds": 0.22
+    },
+    "stagger": 0.04,
+    "eases": {
+      "enter": {
+        "kind": "out",
+        "args": "expo"
+      },
+      "exit": {
+        "kind": "in",
+        "args": "expo"
+      },
+      "move": {
+        "kind": "inOut",
+        "args": "expo"
+      }
+    },
+    "overshoot": 1.0
+  },
+  "background": {
+    "fill": "background",
+    "texture": "none"
+  },
+  "avoid": [
+    "rounded corners",
+    "gradients",
+    "soft shadows",
+    "more than one red thing"
+  ]
+}

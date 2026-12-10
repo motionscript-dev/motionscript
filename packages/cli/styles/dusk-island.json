@@ -1,0 +1,121 @@
+{
+  "id": "dusk-island",
+  "name": "Dusk Island",
+  "description": "Peach sky, lawn green and lamp gold: a soft, toy-like 3D world.",
+  "tags": {
+    "mood": [
+      "playful",
+      "warm"
+    ],
+    "energy": "steady",
+    "use": [
+      "3d",
+      "story",
+      "kids"
+    ]
+  },
+  "theme": {
+    "colors": {
+      "background": "#FFE0D4",
+      "surface": "#FDF2E3",
+      "ink": "#1F2430",
+      "muted": "#5E6779",
+      "primary": "#6C5D81",
+      "secondary": "#A3DA78",
+      "accent": "#FFD45A",
+      "rule": "#9AA6B0"
+    },
+    "typography": {
+      "default": {
+        "fontFamily": "Nunito",
+        "fontSize": 40,
+        "fontWeight": 400,
+        "lineHeight": 1.35,
+        "fill": "ink"
+      },
+      "title": {
+        "fontFamily": "Fredoka",
+        "fontSize": 120,
+        "fontWeight": 600,
+        "letterSpacing": -1,
+        "lineHeight": 1.05,
+        "fill": "ink"
+      },
+      "heading": {
+        "fontFamily": "Fredoka",
+        "fontSize": 64,
+        "fontWeight": 600,
+        "lineHeight": 1.1,
+        "fill": "ink"
+      },
+      "body": {
+        "fontFamily": "Nunito",
+        "fontSize": 40,
+        "fontWeight": 400,
+        "lineHeight": 1.35,
+        "fill": "ink"
+      },
+      "label": {
+        "fontFamily": "Nunito",
+        "fontSize": 26,
+        "fontWeight": 700,
+        "fill": "muted"
+      },
+      "figure": {
+        "fontFamily": "Fredoka",
+        "fontSize": 240,
+        "fontWeight": 600,
+        "letterSpacing": -6,
+        "lineHeight": 1,
+        "fill": "primary"
+      }
+    }
+  },
+  "fonts": [
+    {
+      "family": "Fredoka",
+      "fallback": "Inter"
+    },
+    {
+      "family": "Nunito",
+      "fallback": "Inter"
+    },
+    {
+      "family": "JetBrains Mono",
+      "fallback": "JetBrains Mono"
+    }
+  ],
+  "motion": {
+    "entrance": {
+      "kind": "pop",
+      "seconds": 0.5
+    },
+    "stagger": 0.1,
+    "eases": {
+      "enter": {
+        "kind": "out",
+        "args": {
+          "type": "back",
+          "overshoot": 1.6
+        }
+      },
+      "exit": {
+        "kind": "in",
+        "args": "cubic"
+      },
+      "move": {
+        "kind": "inOut",
+        "args": "cubic"
+      }
+    },
+    "overshoot": 1.6
+  },
+  "background": {
+    "fill": "background",
+    "texture": "none"
+  },
+  "avoid": [
+    "hard black outlines",
+    "thin type"
+  ]
+}

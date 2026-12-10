@@ -1,0 +1,119 @@
+{
+  "id": "emerald-ledger",
+  "name": "Emerald Ledger",
+  "description": "Emerald and coral on warm paper, one sans throughout: figures on white cards.",
+  "tags": {
+    "mood": [
+      "trustworthy",
+      "calm"
+    ],
+    "energy": "steady",
+    "use": [
+      "finance",
+      "report",
+      "data"
+    ]
+  },
+  "theme": {
+    "colors": {
+      "background": "#F6F5F1",
+      "surface": "#FFFFFF",
+      "ink": "#14213D",
+      "muted": "#6B7280",
+      "primary": "#0F8B6C",
+      "secondary": "#7CC8B0",
+      "accent": "#E4572E",
+      "rule": "#E5E2DA"
+    },
+    "typography": {
+      "default": {
+        "fontFamily": "Inter",
+        "fontSize": 40,
+        "fontWeight": 500,
+        "lineHeight": 1.35,
+        "fill": "ink"
+      },
+      "title": {
+        "fontFamily": "Inter",
+        "fontSize": 120,
+        "fontWeight": 700,
+        "letterSpacing": -3,
+        "lineHeight": 1.05,
+        "fill": "ink"
+      },
+      "heading": {
+        "fontFamily": "Inter",
+        "fontSize": 64,
+        "fontWeight": 600,
+        "letterSpacing": -1,
+        "lineHeight": 1.1,
+        "fill": "ink"
+      },
+      "body": {
+        "fontFamily": "Inter",
+        "fontSize": 40,
+        "fontWeight": 500,
+        "lineHeight": 1.35,
+        "fill": "ink"
+      },
+      "label": {
+        "fontFamily": "Inter",
+        "fontSize": 24,
+        "fontWeight": 500,
+        "letterSpacing": 1,
+        "fill": "muted"
+      },
+      "figure": {
+        "fontFamily": "Inter",
+        "fontSize": 240,
+        "fontWeight": 700,
+        "letterSpacing": -6,
+        "lineHeight": 1,
+        "fill": "primary"
+      }
+    }
+  },
+  "fonts": [
+    {
+      "family": "Inter",
+      "fallback": "Inter"
+    },
+    {
+      "family": "JetBrains Mono",
+      "fallback": "JetBrains Mono"
+    }
+  ],
+  "motion": {
+    "entrance": {
+      "kind": "rise",
+      "seconds": 0.4
+    },
+    "stagger": 0.07,
+    "eases": {
+      "enter": {
+        "kind": "out",
+        "args": {
+          "type": "back",
+          "overshoot": 1.1
+        }
+      },
+      "exit": {
+        "kind": "in",
+        "args": "cubic"
+      },
+      "move": {
+        "kind": "inOut",
+        "args": "cubic"
+      }
+    },
+    "overshoot": 1.1
+  },
+  "background": {
+    "fill": "background",
+    "texture": "none"
+  },
+  "avoid": [
+    "coral for anything but the one number that fell",
+    "decorative type"
+  ]
+}
