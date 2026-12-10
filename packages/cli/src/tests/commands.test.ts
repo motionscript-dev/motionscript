@@ -82,6 +82,25 @@ describe('motionscript', () => {
         expect(issues.some((i) => i.path === 'tracks[0].clip.commands[2].args.path')).toBe(false);
     });
 
+    it('fails check on a 3D stage environment or post pass the renderer does not draw', async () => {
+        const doc = {
+            formatVersion: 1, kind: 'project', name: 'Stage', fps: 30, viewport: { width: 640, height: 360 },
+            tracks: [{ id: 's', duration: 1, clip: { kind: 'composition', commands: [], nodes: [
+                { id: '', type: 'canvas2d', parentId: null, layerOrder: 0, props: {} },
+                { id: 'stage', type: 'canvas3d', parentId: null, layerOrder: 1, props: { environment: { type: 'hdri' }, post: [{ type: 'bloom', intensity: 2 }, { type: 'vignette' }] } },
+            ] } }],
+        };
+        fs.writeFileSync(path.join(root, 'demo', 'stage.json'), JSON.stringify(doc));
+        const checked = await run(['check', 'stage.json', '--cwd', path.join(root, 'demo')]);
+        expect(checked.code).toBe(1);
+        const paths = (checked.json as { issues: Array<{ path: string }> }).issues.map((i) => i.path);
+        expect(paths).toEqual(expect.arrayContaining([
+            'tracks[0].clip.nodes[1].props.environment.type',
+            'tracks[0].clip.nodes[1].props.post[0].intensity',
+            'tracks[0].clip.nodes[1].props.post[1].type',
+        ]));
+    });
+
     it('describes a node type with its commands', async () => {
         const rect = await run(['nodes', 'rect']);
         expect(rect.code).toBe(0);

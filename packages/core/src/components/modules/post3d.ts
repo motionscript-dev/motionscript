@@ -7,14 +7,14 @@ import { hasSource, shaderOptions, type StageShader3D } from "@/components/modul
 import { optionalColor, optionalNumber } from "@/components/modules/three-entries";
 import { shaderSource3D } from "@/render3d/shader";
 import type { PostEffect3D } from "@/render3d/scene-settings";
+import { STAGE_POST_FIELDS } from "./stage-kinds3d";
 
 /** A 3D stage's post passes as one entry: a list of differently shaped items, run in the order given. */
 
 export type PostEntryValue3D = PostEffect3D | readonly PostEffect3D[] | undefined;
 export type PostType3D = "bloom" | "ssao" | "dof" | "outline" | "shader";
 
-/** The passes a stage can run, in the order a host offers them. */
-export const STAGE_POST_TYPES: readonly PostType3D[] = ["bloom", "ssao", "dof", "outline", "shader"];
+export { STAGE_POST_TYPES } from "./stage-kinds3d";
 
 /** What each pass does when it says nothing else: the renderer's own values. `focus` left out is the point the camera looks at. */
 export const STAGE_POST_DEFAULTS = {
@@ -92,12 +92,7 @@ export const postTo = {
     },
 } as const;
 
-const FIELDS: Readonly<Record<string, readonly string[]>> = {
-    bloom: ["strength", "radius", "threshold"],
-    ssao: ["radius", "intensity"],
-    dof: ["focus", "aperture", "maxBlur"],
-    outline: ["color", "thickness"],
-};
+const FIELDS: Readonly<Record<string, readonly string[]>> = { ...STAGE_POST_FIELDS, shader: [] };
 
 /** The list with pass `index` moved toward `fields` by `t`; fields its kind does not have stay. */
 export function postToFrame(post: PostEntryValue3D, index: number, fields: Readonly<Bag>, t: number): PostEntryValue3D {
