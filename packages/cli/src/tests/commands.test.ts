@@ -285,6 +285,29 @@ describe('motionscript', () => {
         ]));
     });
 
+    it('warns on a render that never draws, and only then', async () => {
+        const dir = path.join(root, 'lint-render');
+        await run(['init', dir, '--name', 'Render']);
+        const component = (key: string, render: string[]) => [
+            'import { component2d, Graphics2D, Paint } from "@motionscript/sdk/v1";',
+            'export default component2d({',
+            `    key: "${key}",`,
+            '    state: { ...Paint.state },',
+            ...render,
+            '});',
+        ].join('\n');
+        writeFiles(path.join(dir, 'components'), {
+            'returned/node.tsx': component('returned', ['    render: (ctx) => {', '        return new Graphics2D().rect({ width: 10, height: 10 });', '    },']),
+            'drawn/node.tsx': component('drawn', ['    render(ctx) {', '        ctx.draw(new Graphics2D().rect({ width: 10, height: 10 }));', '    },']),
+            'painted/node.tsx': component('painted', ['    render: (c, state) => Paint.draw(c, state, new Graphics2D().circle({ radius: 5 })),']),
+            'helper/node.tsx': ['import { component2d, Graphics2D } from "@motionscript/sdk/v1";', 'import { badge } from "./badge";', 'export default component2d({ key: "helper", render: (ctx) => badge(ctx) });'].join('\n'),
+            'helper/badge.ts': 'import { Graphics2D } from "@motionscript/sdk/v1";\nexport const badge = (ctx: { draw(g: Graphics2D): void }) => ctx.draw(new Graphics2D().rect({ width: 4, height: 4 }));\n',
+        });
+        const checked = await run(['check', '--cwd', dir, '--no-layout']);
+        const silent = issuesOf(checked).filter((i) => /never draws/.test(i.message));
+        expect(silent).toEqual([expect.objectContaining({ severity: 'warning', path: 'components/returned/node.tsx:5', fix: expect.stringMatching(/ctx\.draw/) })]);
+    });
+
     it('renders stills of the first and last frames', async (context) => {
         if (!canRender) context.skip();
         const stills = await run(['still', '--at', 'first,last', '--scale', '0.25', '--cwd', path.join(root, 'demo'), ...(process.platform !== 'darwin' ? ['--software'] : [])]);

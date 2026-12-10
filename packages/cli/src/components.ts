@@ -251,6 +251,29 @@ function specObject(text: string, name: string): Array<{ name: string; line: num
     return objectEntries(text, open).map((e) => ({ name: e.name, line: lineOf(text, e.value) }));
 }
 
+/**
+ * The line of a 2D `render` that paints nothing: it never calls a painting method on its context nor hands the
+ * context on (`Paint.draw(ctx, …)`, a kit's helper), and the spec has no `children`. A Graphics2D it returns is
+ * dropped without an error. `null` where that cannot be told from the source (a render named elsewhere, a
+ * destructured context), so the warning only fires when it is certain.
+ */
+export function silentRender(text: string): number | null {
+    const call = /\bcomponent2d\s*\(\s*\{/.exec(text);
+    if (!call) return null;
+    const entries = objectEntries(text, call.index + call[0].length - 1);
+    const at = entries.findIndex((e) => e.name === 'render');
+    if (at === -1 || entries.some((e) => e.name === 'children')) return null;
+    const start = entries[at].value;
+    const body = text.slice(start, entries[at + 1]?.value ?? text.length);
+    const param = /^\s*(?:async\s+)?(?:function\b[^(]*)?\(\s*([A-Za-z_$][\w$]*)/.exec(body) ?? /^\s*(?:async\s+)?([A-Za-z_$][\w$]*)\s*=>/.exec(body);
+    if (!param) return null;
+    const rest = body.slice(param[0].length);
+    const ctx = param[1].replace(/\$/g, '\\$');
+    if (new RegExp(`[(,]\\s*${ctx}\\s*[,)]`).test(rest)) return null;
+    if (new RegExp(`\\b${ctx}\\s*\\.\\s*(?:draw|children|repeat|tile|merge|target|scene3D)\\s*\\(`).test(rest)) return null;
+    return lineOf(text, start);
+}
+
 /** The design-rule warnings (and unlinkable imports) for the registered components of a document's project. */
 export async function componentIssues(registered: RegisteredComponents, engine: MotionScriptServerEngine, documentTypes: ReadonlySet<string>): Promise<CheckIssue[]> {
     const issues: CheckIssue[] = [];
@@ -280,6 +303,15 @@ export async function componentIssues(registered: RegisteredComponents, engine: 
             } else if (builtIn.has(command.name)) {
                 issues.push({ severity: 'warning', path: `${where}:${command.line}`, message: `"${command.name}" is already a command every shape takes, so one of the two is lost.`, fix: 'Name it for this component\'s own change.' });
             }
+        }
+        const silent = silentRender(main);
+        if (silent !== null) {
+            issues.push({
+                severity: 'warning',
+                path: `${where}:${silent}`,
+                message: 'Its render never draws, so the node shows nothing: a Graphics2D it builds or returns is dropped.',
+                fix: 'Paint it: `ctx.draw(graphics)`, or `Paint.draw(ctx, state, graphics)` to use its fill and stroke; `ctx.children()` draws its children.',
+            });
         }
         const state = specObject(main, 'state') ?? [];
         const described = key ? await engine.nodeType(key) : null;
