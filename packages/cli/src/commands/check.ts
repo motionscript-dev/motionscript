@@ -4,6 +4,7 @@ import type { MotionScriptServerEngine, ServerNodeType } from '@motionscript/ser
 import { componentIssues } from '../components.js';
 import type { Context } from '../context.js';
 import { geoDataDirs } from '../geo-data.js';
+import { layoutIssues } from '../layout-lint.js';
 import { MEDIA_EXTENSIONS, type ScannedAssets } from '../manifest.js';
 import type { Outcome } from '../output.js';
 import { withEngine, type EngineSession } from '../session.js';
@@ -22,8 +23,11 @@ export interface CheckResult {
     issues: CheckIssue[];
 }
 
-/** Everything `check` reports, for `still`, `render` and `open` to refuse a document on. */
-export async function checkDocument(session: EngineSession): Promise<CheckResult> {
+/**
+ * Everything `check` reports, for `still`, `render` and `open` to refuse a document on. `layout` also measures
+ * where nodes land (warnings only, so the commands that only refuse on errors leave it off).
+ */
+export async function checkDocument(session: EngineSession, options: { layout?: boolean } = {}): Promise<CheckResult> {
     const { engine, document, opened } = session;
     const issues: CheckIssue[] = [...opened.components.issues];
     const validation = await engine.validate(document);
@@ -38,6 +42,13 @@ export async function checkDocument(session: EngineSession): Promise<CheckResult
         issues.push(...await alignmentIssues(clips, engine));
         issues.push(...await componentIssues(opened.components, engine, new Set(clips.flatMap((c) => c.nodes.map((n) => n.type ?? '')))));
     }
+    if (options.layout && document !== undefined && issues.every((i) => i.severity !== 'error')) {
+        try {
+            issues.push(...await layoutIssues(engine, document));
+        } catch (err) {
+            issues.push({ severity: 'warning', path: '', message: `The layout could not be measured: ${(err as Error).message}`, fix: 'Run `motionscript still` to see the error, or pass --no-layout.' });
+        }
+    }
     for (const skipped of opened.assets.skipped) {
         issues.push({ severity: 'warning', path: `public/${skipped.file}`, message: `Not declared to the engine: ${skipped.reason}.` });
     }
@@ -47,7 +58,7 @@ export async function checkDocument(session: EngineSession): Promise<CheckResult
 
 export async function check(ctx: Context): Promise<Outcome> {
     return withEngine(ctx, async (session) => {
-        const result = await checkDocument(session);
+        const result = await checkDocument(session, { layout: !ctx.inv.flags['no-layout'] });
         const name = session.project.documentPath ? path.relative(ctx.inv.cwd, session.project.documentPath) || session.project.documentPath : 'the project entry';
         return {
             json: { document: session.project.documentPath, ...result },

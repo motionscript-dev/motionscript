@@ -27,7 +27,9 @@ Usage: motionscript <command> [options]   (add --json to any command for machine
                       compiled by this command, with nothing to install
   doctor              What this machine can render (GPU, ffmpeg) and which editors are installed
   nodes [type]        The node types a document may name (components/ included); with a type, its props and commands
-  check [file]        Problems a render would hit: unknown types, missing assets, undeclared fonts
+  check [file]        Problems a render would hit: unknown types, missing assets, undeclared fonts; and where nodes
+                      land once each command settles: off the frame, outside the safe area, text on text or
+                      spilling out of its box (--no-layout skips that)
   still [file]        PNGs of frames (--at first,mid,last,2.5s,90 --scale 0.5 --out dir)
   filmstrip [file]    Contact sheets of the timeline: every --every 0.5 seconds, each track's first and last frame
                       and each command's settled frame, labelled (--from 2s --to 6s --scale 0.2 --cols 4 --out dir;

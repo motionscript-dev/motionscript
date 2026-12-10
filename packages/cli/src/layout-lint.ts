@@ -1,0 +1,172 @@
+import type { MotionScriptServerEngine, ServerLayoutBox, ServerPixelBounds } from '@motionscript/server';
+import type { CheckIssue } from './commands/check.js';
+import { clipAt, issuePath, secondsLabel, settleFrames, timedClips, type TimedClip } from './frames.js';
+
+/** How far past an edge a node may reach, as a share of the frame, before it reads as cut off. */
+const OFF_FRAME = 0.02;
+/** Text inside this share of the frame from an edge is outside the title-safe area. */
+const SAFE_MARGIN = 0.05;
+/** Frames measured at most, so a long project stays quick to check. */
+const MAX_FRAMES = 120;
+
+/**
+ * Where nodes sit once each command has settled, and halfway through each track: a node more than 2% off the
+ * frame, text outside the safe area, text on top of text or across the edge of a large node, and text that
+ * overflows its own box. Warnings only: a layout can be deliberate.
+ */
+export async function layoutIssues(engine: MotionScriptServerEngine, document: unknown): Promise<CheckIssue[]> {
+    const timeline = await engine.timeline({ document });
+    const clips = timedClips(document, timeline);
+    const wanted = new Set<number>();
+    for (const clip of clips) {
+        if (clip.kind === 'audio' || clip.end <= clip.start) continue;
+        wanted.add(Math.floor((clip.start + clip.end - 1) / 2));
+        for (const settle of settleFrames(clip, timeline.fps)) wanted.add(settle.frame);
+    }
+    const frames = [...wanted].sort((a, b) => a - b);
+    const sampled = frames.length > MAX_FRAMES ? frames.filter((_, i) => i % Math.ceil(frames.length / MAX_FRAMES) === 0) : frames;
+    const measured = await engine.layout({ document, frames: sampled });
+
+    const { width: W, height: H, fps } = timeline;
+    const found = new Map<string, CheckIssue>();
+    const report = (key: string, issue: CheckIssue) => {
+        if (!found.has(key)) found.set(key, issue);
+    };
+    for (const frame of measured) {
+        const clip = clips.find((c) => c.id === frame.trackId) ?? clipAt(clips, frame.frame);
+        if (!clip) continue;
+        const when = `At ${secondsLabel(frame.frame, fps)} (frame ${frame.frame})`;
+        const index = new Map(clip.nodes.map((n, i) => [n.id ?? '', i]));
+        const byPath = new Map(frame.nodes.map((n) => [n.path, n]));
+        /** The document node a drawn node belongs to: itself, or the nearest ancestor the document names (a component's own parts). */
+        const ownerOf = (nodePath: string): { box: ServerLayoutBox; at: number } | null => {
+            for (let p = nodePath; p !== ''; p = p.includes('.') ? p.slice(0, p.lastIndexOf('.')) : '') {
+                const box = byPath.get(p);
+                const at = box ? index.get(box.id) : undefined;
+                if (box && at !== undefined) return { box, at };
+            }
+            return null;
+        };
+        const where = (at: number) => issuePath(clip, `nodes[${at}]`);
+        const named = (at: number) => describe(clip, at);
+        const fullBleed = (b: ServerPixelBounds) => b.x <= 1 && b.y <= 1 && b.x + b.width >= W - 1 && b.y + b.height >= H - 1;
+
+        for (const box of frame.nodes) {
+            const at = index.get(box.id);
+            if (at === undefined || box.opacity === 0 || fullBleed(box)) continue;
+            const visible = box.x < W && box.y < H && box.x + box.width > 0 && box.y + box.height > 0;
+            if (!visible) continue;
+            const spansX = box.x <= 0 && box.x + box.width >= W;
+            const spansY = box.y <= 0 && box.y + box.height >= H;
+            const past = Math.max(
+                spansX ? 0 : Math.max(-box.x, box.x + box.width - W) / W,
+                spansY ? 0 : Math.max(-box.y, box.y + box.height - H) / H,
+            );
+            if (past > OFF_FRAME) {
+                report(`off:${where(at)}`, {
+                    severity: 'warning',
+                    path: where(at),
+                    message: `${when}, ${named(at)} runs ${Math.round(past * 100)}% of the frame past its edge, so part of it is cut off.`,
+                    fix: `Bring it inside the ${W}×${H} frame (x and y are from the centre, y up), or make it smaller.`,
+                });
+            }
+        }
+
+        const texts = frame.texts
+            .map((text) => ({ text, owner: ownerOf(text.path) }))
+            .filter((t): t is { text: typeof t.text; owner: NonNullable<typeof t.owner> } => t.owner !== null && t.owner.box.opacity > 0 && t.text.width > 0);
+        for (const { text, owner } of texts) {
+            const margin = Math.min(W, H) * SAFE_MARGIN;
+            const inside = text.x >= 0 && text.y >= 0 && text.x + text.width <= W && text.y + text.height <= H;
+            if (inside && (text.x < margin || text.y < margin || text.x + text.width > W - margin || text.y + text.height > H - margin)) {
+                report(`safe:${where(owner.at)}`, {
+                    severity: 'warning',
+                    path: where(owner.at),
+                    message: `${when}, ${named(owner.at)} is within ${Math.round(margin)} px of the frame's edge, outside the title-safe area.`,
+                    fix: `Keep text at least ${Math.round(margin)} px (5% of the frame) in from every edge.`,
+                });
+            }
+            const own = byPath.get(text.path);
+            const slack = (n: number) => Math.max(2, n * 0.01);
+            if (own && (text.x < own.x - slack(own.width) || text.x + text.width > own.x + own.width + slack(own.width)
+                || text.y < own.y - slack(own.height) || text.y + text.height > own.y + own.height + slack(own.height))) {
+                report(`overflow:${where(owner.at)}`, {
+                    severity: 'warning',
+                    path: where(owner.at),
+                    message: `${when}, the text of ${named(owner.at)} is set ${Math.round(text.width)}×${Math.round(text.height)} px but its box is ${Math.round(own.width)}×${Math.round(own.height)}, so it spills out.`,
+                    fix: 'Widen or heighten the box, lower fontSize, or shorten the text.',
+                });
+            }
+        }
+
+        for (let i = 0; i < texts.length; i++) {
+            for (let j = i + 1; j < texts.length; j++) {
+                const a = texts[i], b = texts[j];
+                if (a.owner.at === b.owner.at || related(a.text.path, b.text.path)) continue;
+                const shared = overlap(inked(a.text), inked(b.text));
+                if (shared > 0.15 * Math.min(area(inked(a.text)), area(inked(b.text)))) {
+                    const [first, second] = [a.owner.at, b.owner.at].sort((x, y) => x - y);
+                    report(`overlap:${first}:${second}:${clip.id}`, {
+                        severity: 'warning',
+                        path: where(second),
+                        message: `${when}, ${named(second)} is drawn on top of ${named(first)} (${where(first)}).`,
+                        fix: 'Move one of them, or show them at different times.',
+                    });
+                }
+            }
+        }
+
+        const heroes = frame.nodes.filter((box) => {
+            const at = index.get(box.id);
+            if (at === undefined || box.opacity === 0 || fullBleed(box)) return false;
+            if (texts.some((t) => t.text.path === box.path)) return false;
+            const share = area(box) / (W * H);
+            return share >= 0.05 && share < 0.9;
+        });
+        for (const { text, owner } of texts) {
+            for (const hero of heroes) {
+                const heroAt = index.get(hero.id)!;
+                if (heroAt === owner.at || related(text.path, hero.path)) continue;
+                const ink = inked(text);
+                const shared = overlap(ink, hero);
+                // Inside a card is a label on it; half on and half off is a title colliding with a picture.
+                if (shared > 0.1 * area(ink) && shared < 0.9 * area(ink)) {
+                    report(`hero:${owner.at}:${heroAt}:${clip.id}`, {
+                        severity: 'warning',
+                        path: where(owner.at),
+                        message: `${when}, ${named(owner.at)} lies across the edge of ${named(heroAt)} (${where(heroAt)}).`,
+                        fix: 'Put the text wholly on it or wholly off it.',
+                    });
+                }
+            }
+        }
+    }
+    return [...found.values()];
+}
+
+function describe(clip: TimedClip, at: number): string {
+    const node = clip.nodes[at];
+    const text = typeof node?.props?.text === 'string' ? ` "${node.props.text.length > 24 ? `${node.props.text.slice(0, 24)}…` : node.props.text}"` : '';
+    return `the ${node?.type ?? 'node'}${node?.id ? ` ${node.id}` : ''}${text}`;
+}
+
+/** One inside the other in the tree: a caption inside its card is placed there on purpose. */
+function related(a: string, b: string): boolean {
+    return a === b || a.startsWith(`${b}.`) || b.startsWith(`${a}.`);
+}
+
+/** A text's line boxes carry the line height's leading above and below the glyphs; trim it so stacked lines don't touch. */
+function inked(text: ServerPixelBounds & { lines: number }): ServerPixelBounds {
+    const trim = (text.height / Math.max(1, text.lines)) * 0.12;
+    return { x: text.x, y: text.y + trim, width: text.width, height: Math.max(0, text.height - 2 * trim) };
+}
+
+function area(b: ServerPixelBounds): number {
+    return Math.max(0, b.width) * Math.max(0, b.height);
+}
+
+function overlap(a: ServerPixelBounds, b: ServerPixelBounds): number {
+    const w = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+    const h = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+    return w > 0 && h > 0 ? w * h : 0;
+}

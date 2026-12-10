@@ -303,6 +303,41 @@ describe('where things land', () => {
         expect((await run(['init', dir, '--name', 'Layout'])).code).toBe(0);
     });
 
+    it('finds nothing wrong with the layout of a fresh project', async (context) => {
+        if (!canRender) context.skip();
+        const checked = await run(['check', '--cwd', dir, ...SOFTWARE]);
+        expect(checked.json).toMatchObject({ ok: true, errors: 0, warnings: 0 });
+    });
+
+    it('a deliberately overlapping title triggers the layout lint', async (context) => {
+        if (!canRender) context.skip();
+        const file = withNodes(dir, 'overlap.json', [text('subtitle', 2, { text: 'Layout again' })], [
+            { id: 'subtitle-in', type: 'fadeTo', targetId: 'subtitle', at: 0.5, duration: 1, args: { opacity: 1 } },
+        ]);
+        const checked = await run(['check', file, '--cwd', dir, ...SOFTWARE]);
+        expect(checked.json).toMatchObject({ ok: true, errors: 0 });
+        const overlap = issuesOf(checked).find((i) => /on top of/.test(i.message));
+        expect(overlap).toMatchObject({ severity: 'warning', path: 'tracks[0].clip.nodes[2]', fix: expect.stringMatching(/Move one/) });
+        expect(overlap?.message).toMatch(/At 1\.50s \(frame 45\).*the text title/);
+
+        const skipped = await run(['check', file, '--no-layout', '--cwd', dir, ...SOFTWARE]);
+        expect(issuesOf(skipped)).toEqual([]);
+    });
+
+    it('warns on a node off the frame, text outside the safe area, and text spilling out of its box', async (context) => {
+        if (!canRender) context.skip();
+        const file = withNodes(dir, 'edges.json', [
+            { id: 'bar', type: 'rect', parentId: null, layerOrder: 2, props: { x: 900, y: 0, width: 400, height: 200, fill: '#ff0000' } },
+            text('corner', 3, { text: 'Corner', fontSize: 40, x: -880, y: 500 }),
+            text('squeezed', 4, { text: 'A much longer headline', width: 200, fontSize: 60, y: -300 }),
+        ]);
+        const issues = issuesOf(await run(['check', file, '--cwd', dir, ...SOFTWARE]));
+        expect(issues.find((i) => /cut off/.test(i.message))).toMatchObject({ severity: 'warning', path: 'tracks[0].clip.nodes[2]' });
+        expect(issues.find((i) => /title-safe/.test(i.message))).toMatchObject({ severity: 'warning', path: 'tracks[0].clip.nodes[3]' });
+        expect(issues.find((i) => /spills out/.test(i.message))).toMatchObject({ severity: 'warning', path: 'tracks[0].clip.nodes[4]' });
+        expect(issues.filter((i) => i.path === 'tracks[0].clip.nodes[1]')).toEqual([]);
+    });
+
     it('draws a filmstrip of the timeline and maps every cell to its frame and why it is there', async (context) => {
         if (!canRender) context.skip();
         const out = path.join(dir, 'out', 'strip');
