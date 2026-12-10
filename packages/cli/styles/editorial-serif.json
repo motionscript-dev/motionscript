@@ -90,9 +90,9 @@
   "motion": {
     "entrance": {
       "kind": "fade",
-      "seconds": 0.6
+      "seconds": 0.5
     },
-    "stagger": 0.15,
+    "stagger": 0.12,
     "eases": {
       "enter": {
         "kind": "out",

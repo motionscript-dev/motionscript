@@ -89,7 +89,7 @@
       "kind": "slide",
       "seconds": 0.28
     },
-    "stagger": 0.04,
+    "stagger": 0.05,
     "eases": {
       "enter": {
         "kind": "out",

@@ -86,7 +86,7 @@
       "kind": "draw",
       "seconds": 0.8
     },
-    "stagger": 0.15,
+    "stagger": 0.12,
     "eases": {
       "enter": {
         "kind": "out",

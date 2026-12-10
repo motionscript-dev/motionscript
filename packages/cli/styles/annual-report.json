@@ -85,7 +85,7 @@
   "motion": {
     "entrance": {
       "kind": "fade",
-      "seconds": 0.7
+      "seconds": 0.5
     },
     "stagger": 0.12,
     "eases": {

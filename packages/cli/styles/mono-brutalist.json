@@ -86,9 +86,9 @@
   "motion": {
     "entrance": {
       "kind": "slide",
-      "seconds": 0.22
+      "seconds": 0.25
     },
-    "stagger": 0.04,
+    "stagger": 0.05,
     "eases": {
       "enter": {
         "kind": "out",

@@ -214,6 +214,21 @@ describe('the style library', () => {
         }
     });
 
+    it('moves snappily: short entrances, tight staggers, slower only for a calm style or a line drawn on', () => {
+        for (const style of library) {
+            const { entrance, stagger } = style.motion;
+            const at = `${style.id}: ${entrance.kind} ${entrance.seconds}s, stagger ${stagger}s`;
+            if (entrance.kind === 'draw' || entrance.kind === 'type') {
+                expect(entrance.seconds, at).toBeLessThanOrEqual(1);
+            } else {
+                expect(entrance.seconds, at).toBeGreaterThanOrEqual(style.tags.energy === 'calm' ? 0.45 : 0.25);
+                expect(entrance.seconds, at).toBeLessThanOrEqual(0.5);
+            }
+            expect(stagger, at).toBeGreaterThanOrEqual(0.05);
+            expect(stagger, at).toBeLessThanOrEqual(0.12);
+        }
+    });
+
     it('looks different from one style to the next', () => {
         const looks = library.map((s) => `${s.theme.colors.background} ${s.theme.colors.primary} ${s.theme.typography.title.fontFamily}`);
         expect(new Set(looks).size).toBe(library.length);
