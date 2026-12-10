@@ -1,6 +1,6 @@
 {
   "name": "@motionscript/core",
-  "version": "1.5.0",
+  "version": "1.6.0-alpha.0",
   "type": "module",
   "description": "Engine-agnostic animation library for Motion Script: scenes, nodes, props, tweens and layout.",
   "repository": {
