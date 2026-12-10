@@ -42,7 +42,7 @@ import { kaleidoscopeEffect, kaleidoscopeSpec } from "./implementations/kaleidos
 import { glassEffect, glassSpec } from "./implementations/glass";
 import { lutEffect, lutSpec } from "./implementations/lut";
 import { EffectData, EffectSurface, EFFECT_OPTION_KEYS } from "./effect-data";
-import { describeSpec, type EffectDescriptor, type EffectSpec } from "./spec";
+import { describeSpec, fillEffectDefaults, type EffectDescriptor, type EffectSpec } from "./spec";
 import type { AssetScope } from "@/assets/scope";
 
 
@@ -98,10 +98,16 @@ function dataFor(type: string): EffectData<NodeEffect> | undefined {
     return EFFECTS.get(type);
 }
 
-/** Normalises one authored effect (see {@link EffectData.resolve}); returned untouched when its type registers no `resolve`, which is every effect but one. */
+/**
+ * Normalises one authored effect: every parameter it leaves out takes its spec default (a document may hold a
+ * partial literal such as `{ type: "glow" }`, which the renderer cannot pack), then the type's own
+ * {@link EffectData.resolve}. Returned untouched when it is complete and its type registers no `resolve`.
+ */
 export function resolveEffect(effect: NodeEffect): NodeEffect {
+    const spec = SPECS.get(effect.type);
+    const filled = spec ? fillEffectDefaults(spec, effect) : effect;
     const data = dataFor(effect.type);
-    return data?.resolve ? data.resolve(effect) : effect;
+    return data?.resolve ? data.resolve(filled) : filled;
 }
 
 /** Every registered effect type, in registration order: the roster itself, so a contract test sweeps the whole set rather than a hand-kept list. */
