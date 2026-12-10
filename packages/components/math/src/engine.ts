@@ -24,7 +24,7 @@ export { createBoundedCache } from './kit/cache';
 export { listed, omit, PAINT, PAINT_COMMANDS, painted } from './kit/component';
 export type { BoundedCache } from './kit/cache';
 
-export { drawSystem, plotArea, systemLayout, systemMap, systemOpenPlane, systemProvides, systemSize } from './kit/system';
+export { BACKDROP, drawSystem, plotArea, systemLayout, systemMap, systemOpenPlane, systemProvides, systemSize } from './kit/system';
 export type { MapFor, SystemState } from './kit/system';
 // A number plane is axes with a grid, so a copied one builds on these rather than a copy of them.
 export { Axes2d, AXES, AXES_COMMANDS, axesFurniture, axesMap, axesOf, loadAxes } from './systems/axes2d';
