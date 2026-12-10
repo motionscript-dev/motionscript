@@ -1,0 +1,201 @@
+{
+  "kind": "project",
+  "name": "brush-wash",
+  "fps": 30,
+  "viewport": {
+    "width": 960,
+    "height": 540
+  },
+  "theme": {
+    "colors": {
+      "bg": "#0d0f15",
+      "card": "#161a21",
+      "primary": "#6990dd",
+      "accent": "#e8617c"
+    }
+  },
+  "tracks": [
+    {
+      "id": "brush-wash",
+      "clip": {
+        "kind": "composition",
+        "duration": 2,
+        "variables": [],
+        "nodes": [
+          {
+            "id": "",
+            "type": "canvas2d",
+            "parentId": null,
+            "layerOrder": 0,
+            "props": {
+              "fill": "#fcfcfa"
+            }
+          },
+          {
+            "id": "rect0",
+            "type": "rect",
+            "parentId": null,
+            "layerOrder": 0,
+            "props": {
+              "width": "fill",
+              "height": "fill",
+              "flow": "freeform",
+              "align": {
+                "x": 0,
+                "y": 0
+              }
+            }
+          },
+          {
+            "id": "path0",
+            "type": "path",
+            "parentId": "rect0",
+            "layerOrder": 0,
+            "props": {
+              "width": 960,
+              "height": 540,
+              "data": "M 0 0.4 C -0.0225 0.36 -0.0975 0.232 -0.135 0.16 C -0.1725 0.088 -0.1975 0.028 -0.225 -0.032 C -0.2525 -0.092 -0.2875 -0.172 -0.3 -0.2",
+              "stroke": {
+                "weight": 120,
+                "profile": "leaf",
+                "fill": [
+                  {
+                    "type": "solid",
+                    "color": "#2f7d4f",
+                    "opacity": 0.8,
+                    "blend": "multiply"
+                  }
+                ],
+                "brush": {
+                  "type": "wash",
+                  "edge": 0.6,
+                  "pooling": 0.5,
+                  "seed": 9
+                }
+              }
+            }
+          },
+          {
+            "id": "path1",
+            "type": "path",
+            "parentId": "rect0",
+            "layerOrder": 1,
+            "props": {
+              "width": 960,
+              "height": 540,
+              "data": "M 0 0.4 C 0.021 0.35733 0.091 0.2208 0.126 0.144 C 0.161 0.0672 0.18433 0.0032 0.21 -0.0608 C 0.23567 -0.1248 0.26833 -0.21013 0.28 -0.24",
+              "stroke": {
+                "weight": 120,
+                "profile": "leaf",
+                "fill": [
+                  {
+                    "type": "solid",
+                    "color": "#3f8f86",
+                    "opacity": 0.8,
+                    "blend": "multiply"
+                  }
+                ],
+                "brush": {
+                  "type": "wash",
+                  "edge": 0.6,
+                  "pooling": 0.5,
+                  "seed": 10
+                }
+              }
+            }
+          },
+          {
+            "id": "path2",
+            "type": "path",
+            "parentId": "rect0",
+            "layerOrder": 2,
+            "props": {
+              "width": 960,
+              "height": 540,
+              "data": "M 0 0.4 C -0.03 0.38533 -0.13 0.3384 -0.18 0.312 C -0.23 0.2856 -0.26333 0.2636 -0.3 0.2416 C -0.33667 0.2196 -0.38333 0.19027 -0.4 0.18",
+              "stroke": {
+                "weight": 120,
+                "profile": "leaf",
+                "fill": [
+                  {
+                    "type": "solid",
+                    "color": "#6f9a3a",
+                    "opacity": 0.8,
+                    "blend": "multiply"
+                  }
+                ],
+                "brush": {
+                  "type": "wash",
+                  "edge": 0.6,
+                  "pooling": 0.5,
+                  "seed": 11
+                }
+              }
+            }
+          },
+          {
+            "id": "path3",
+            "type": "path",
+            "parentId": "rect0",
+            "layerOrder": 3,
+            "props": {
+              "width": 960,
+              "height": 540,
+              "data": "M 0 0.4 C 0.03 0.38267 0.13 0.3272 0.18 0.296 C 0.23 0.2648 0.26333 0.2388 0.3 0.2128 C 0.33667 0.1868 0.38333 0.15213 0.4 0.14",
+              "stroke": {
+                "weight": 120,
+                "profile": "leaf",
+                "fill": [
+                  {
+                    "type": "solid",
+                    "color": "#2f7d4f",
+                    "opacity": 0.8,
+                    "blend": "multiply"
+                  }
+                ],
+                "brush": {
+                  "type": "wash",
+                  "edge": 0.6,
+                  "pooling": 0.5,
+                  "seed": 12
+                }
+              }
+            }
+          },
+          {
+            "id": "path4",
+            "type": "path",
+            "parentId": "rect0",
+            "layerOrder": 4,
+            "props": {
+              "width": 960,
+              "height": 540,
+              "data": "M 0 0.4 C -0.0015 0.34533 -0.0065 0.1704 -0.009 0.072 C -0.0115 -0.0264 -0.01317 -0.1084 -0.015 -0.1904 C -0.01683 -0.2724 -0.01917 -0.38173 -0.02 -0.42",
+              "stroke": {
+                "weight": 120,
+                "profile": "leaf",
+                "fill": [
+                  {
+                    "type": "solid",
+                    "color": "#4d8f4f",
+                    "opacity": 0.8,
+                    "blend": "multiply"
+                  }
+                ],
+                "brush": {
+                  "type": "wash",
+                  "edge": 0.6,
+                  "pooling": 0.5,
+                  "seed": 13
+                }
+              }
+            }
+          }
+        ],
+        "commands": []
+      },
+      "duration": 2
+    }
+  ],
+  "formatVersion": 1
+}

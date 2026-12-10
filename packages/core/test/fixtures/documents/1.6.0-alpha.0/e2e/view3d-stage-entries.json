@@ -1,0 +1,208 @@
+{
+  "kind": "project",
+  "name": "view3d-stage-entries",
+  "fps": 30,
+  "viewport": {
+    "width": 960,
+    "height": 540
+  },
+  "theme": {
+    "colors": {
+      "bg": "#0d0f15",
+      "card": "#161a21",
+      "primary": "#6990dd",
+      "accent": "#e8617c"
+    }
+  },
+  "tracks": [
+    {
+      "id": "view3d-stage-entries",
+      "clip": {
+        "kind": "composition",
+        "duration": 2,
+        "variables": [],
+        "nodes": [
+          {
+            "id": "",
+            "type": "canvas2d",
+            "parentId": null,
+            "layerOrder": 0,
+            "props": {
+              "fill": "bg"
+            }
+          },
+          {
+            "id": "canvas3d0",
+            "type": "canvas3d",
+            "parentId": null,
+            "layerOrder": 0,
+            "props": {
+              "width": 960,
+              "height": 540,
+              "orbit": 90,
+              "elevation": 10,
+              "zoom": 9,
+              "fov": 40,
+              "target": [
+                0,
+                0.4,
+                0
+              ],
+              "shadows": "medium",
+              "lights": [
+                {
+                  "type": "sun",
+                  "intensity": 2.2,
+                  "orbit": 130,
+                  "elevation": 50,
+                  "shadow": true
+                }
+              ],
+              "fog": {
+                "type": "thick",
+                "color": "#c9d4e2",
+                "density": 0.12
+              },
+              "environment": {
+                "type": "shader",
+                "source": "struct Params { haze: vec3f }\nfn sky(dir: vec3f) -> vec3f {\n  return mix(u.haze, vec3f(0.08, 0.22, 0.5), sqrt(max(dir.y, 0.0)));\n}",
+                "uniforms": {
+                  "haze": [
+                    0.75,
+                    0.78,
+                    0.82
+                  ]
+                },
+                "background": true
+              },
+              "post": [
+                {
+                  "type": "bloom",
+                  "threshold": 0.9,
+                  "strength": 0.5
+                }
+              ]
+            }
+          },
+          {
+            "id": "plane3d0",
+            "type": "plane3d",
+            "parentId": "canvas3d0",
+            "layerOrder": 0,
+            "props": {
+              "width": 30,
+              "height": 30,
+              "rotation": [
+                -90,
+                0,
+                0
+              ],
+              "position": [
+                0,
+                -0.6,
+                0
+              ],
+              "fill": "#7a7f86"
+            }
+          },
+          {
+            "id": "sphere3d0",
+            "type": "sphere3d",
+            "parentId": "canvas3d0",
+            "layerOrder": 1,
+            "props": {
+              "radius": 1,
+              "position": [
+                -3.6,
+                0.4,
+                0
+              ],
+              "fill": "#ffffff",
+              "roughness": 0.05,
+              "transmission": 1,
+              "transmissionDepth": 1.2,
+              "ior": 1.5,
+              "tint": "#8fd0c0"
+            }
+          },
+          {
+            "id": "sphere3d1",
+            "type": "sphere3d",
+            "parentId": "canvas3d0",
+            "layerOrder": 2,
+            "props": {
+              "radius": 1,
+              "position": [
+                -1.2,
+                0.4,
+                0
+              ],
+              "fill": "#b3202a",
+              "roughness": 0.6,
+              "clearcoat": 1,
+              "clearcoatRoughness": 0.05
+            }
+          },
+          {
+            "id": "sphere3d2",
+            "type": "sphere3d",
+            "parentId": "canvas3d0",
+            "layerOrder": 3,
+            "props": {
+              "radius": 1,
+              "position": [
+                1.2,
+                0.4,
+                0
+              ],
+              "fill": "#4f8bd6",
+              "toon": true
+            }
+          },
+          {
+            "id": "sphere3d3",
+            "type": "sphere3d",
+            "parentId": "canvas3d0",
+            "layerOrder": 4,
+            "props": {
+              "radius": 1,
+              "position": [
+                3.6,
+                0.4,
+                0
+              ],
+              "surface": {
+                "source": "struct Params { tint: vec3f }\nfn surface(in: SurfaceIn) -> Surface {\n  var s = new_surface(in);\n  let c = floor(in.local * 4.0);\n  s.color = select(vec3f(0.9), u.tint, (i32(c.x + c.y + c.z) & 1) == 0);\n  s.roughness = 0.4;\n  return s;\n}",
+                "uniforms": {
+                  "tint": [
+                    0.1,
+                    0.35,
+                    0.2
+                  ]
+                }
+              }
+            }
+          }
+        ],
+        "commands": [
+          {
+            "id": "step0",
+            "type": "fogTo",
+            "targetId": "canvas3d0",
+            "at": 0,
+            "duration": 1.4,
+            "easing": {
+              "kind": "inOut",
+              "args": "quad"
+            },
+            "args": {
+              "density": 0.01
+            }
+          }
+        ]
+      },
+      "duration": 2
+    }
+  ],
+  "formatVersion": 1
+}
