@@ -33,6 +33,7 @@ describe('the package barrel', () => {
             'bundleNodeFiles',
             'componentKeyOf',
             'createServerEngine',
+            'encodePng',
             'isEngineError',
             'parseBitrate',
             'parseCodec',
