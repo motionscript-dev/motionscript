@@ -1,5 +1,7 @@
 # @motionscript/core
 
+## 1.6.1
+
 ## 1.6.1-alpha.0
 
 ## 1.6.0
