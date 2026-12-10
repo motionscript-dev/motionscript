@@ -70,6 +70,18 @@ describe('motionscript', () => {
         expect(issues).toContainEqual(expect.objectContaining({ path: 'tracks[0].clip.commands[1].args.pivot', fix: 'Use "topLeft".' }));
     });
 
+    it('warns when a moveTo path is written in the unit box a path node uses', async () => {
+        const file = path.join(root, 'demo', 'video.json');
+        const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
+        doc.tracks[0].clip.commands.push({ id: 'walk', type: 'moveTo', targetId: 'title', at: 1, duration: 1, args: { path: 'M -0.5 0 L 0.5 0' } });
+        doc.tracks[0].clip.commands.push({ id: 'walk2', type: 'moveTo', targetId: 'title', at: 2, duration: 1, args: { path: 'M -300 0 L 300 0' } });
+        fs.writeFileSync(path.join(root, 'demo', 'walk.json'), JSON.stringify(doc));
+        const checked = await run(['check', 'walk.json', '--cwd', path.join(root, 'demo')]);
+        const issues = (checked.json as { issues: Array<{ path: string; severity: string }> }).issues;
+        expect(issues).toContainEqual(expect.objectContaining({ path: 'tracks[0].clip.commands[1].args.path', severity: 'warning' }));
+        expect(issues.some((i) => i.path === 'tracks[0].clip.commands[2].args.path')).toBe(false);
+    });
+
     it('describes a node type with its commands', async () => {
         const rect = await run(['nodes', 'rect']);
         expect(rect.code).toBe(0);

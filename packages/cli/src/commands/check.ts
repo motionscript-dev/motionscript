@@ -142,14 +142,35 @@ function assetIssues(clips: Clip[], assets: ScannedAssets): CheckIssue[] {
     return issues;
 }
 
-/** A `path`'s `data` is a unit box (−0.5…0.5, y down) stretched to its width and height; pixel coordinates overflow it. */
+/** The largest absolute coordinate in path data, given as SVG text, commands or points. */
+function pathExtent(data: unknown): number {
+    const text = typeof data === 'string' ? data : JSON.stringify(data);
+    return Math.max(0, ...(text.match(/-?\d*\.?\d+(?:e[-+]?\d+)?/gi) ?? []).map((n) => Math.abs(Number(n))).filter(Number.isFinite));
+}
+
+/**
+ * A `path`'s `data` is a unit box (−0.5…0.5, y down) stretched to its width and height; pixel coordinates overflow it.
+ * A `moveTo` path is the other way round: its points are `x`/`y` values, so unit-box data barely moves the node.
+ */
 function pathIssues(clips: Clip[]): CheckIssue[] {
     const issues: CheckIssue[] = [];
     for (const clip of clips) {
+        clip.commands.forEach((command, i) => {
+            const walked = command.args?.path;
+            if (walked === undefined || walked === null) return;
+            const extent = pathExtent(walked);
+            if (extent > 0 && extent <= 2) {
+                issues.push({
+                    severity: 'warning',
+                    path: prefixed(clip, `commands[${i}].args.path`),
+                    message: `This path's coordinates only reach ${extent}, but a ${command.type ?? 'move'} path is walked in x/y units (pixels from the centre, y up), so the node moves about ${Math.round(extent * 2)} px.`,
+                    fix: 'Write the path in pixels, as you would x and y: a path node\'s unit-box data does not carry over.',
+                });
+            }
+        });
         for (const [i, node] of clip.nodes.entries()) {
             if (node.type !== 'path' || node.props?.data === undefined) continue;
-            const text = typeof node.props.data === 'string' ? node.props.data : JSON.stringify(node.props.data);
-            const extent = Math.max(0, ...(text.match(/-?\d*\.?\d+(?:e[-+]?\d+)?/gi) ?? []).map((n) => Math.abs(Number(n))).filter(Number.isFinite));
+            const extent = pathExtent(node.props.data);
             if (extent > 2) {
                 issues.push({
                     severity: 'warning',
