@@ -23,7 +23,7 @@ import { listed, PAINT, PAINT_COMMANDS } from "../kit/component";
 import { cartesianMap, type CoordinateMap } from "../kit/coords";
 import { AXIS_COLOR, drawLabels, type Label } from "../kit/furniture";
 import { radians } from "../kit/geometry";
-import { drawSystem, systemLayout, systemMap, systemOpenPlane, systemProvides, systemSize } from "../kit/system";
+import { BACKDROP, drawSystem, systemLayout, systemMap, systemOpenPlane, systemProvides, systemSize } from "../kit/system";
 import { formatTick, ticksFor } from "../kit/ticks";
 
 /** How much room, in label sizes, the angles written round the outer ring take from the plane. */
@@ -31,6 +31,7 @@ const LABEL_ROOM = 2.2;
 
 const state = {
     ...PAINT,
+    ...BACKDROP,
     /** The radius of the outermost ring, in graph units. */
     radius: Types.number(4, { min: 0.0001, step: 0.5 }),
     /** The spacing of the rings; zero picks a tidy one for the plane's size. */

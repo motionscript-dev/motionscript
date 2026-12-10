@@ -2,6 +2,7 @@ import {
     Graphics2D,
     insetsOps,
     Paint,
+    Types,
     provides,
     type ChildPlane,
     type ChildView,
@@ -13,6 +14,7 @@ import {
     type Shadow,
     type Fill,
     type Size2D,
+    type StrokeResolved,
     type Vector2,
 } from "@motionscript/sdk";
 import type { CoordinateMap } from "./coords";
@@ -29,7 +31,14 @@ export interface SystemState {
     readonly fill: Fill;
     readonly shadow: Shadow;
     readonly clip: boolean;
+    /** The backdrop's outline, where the system declares one ({@link BACKDROP}). */
+    readonly backdropStroke?: readonly StrokeResolved[];
 }
+
+/** A plane's backdrop outline: the box's edge, drawn over the grid and under what is on the plane. None by default. */
+export const BACKDROP = {
+    backdropStroke: Types.stroke([]),
+};
 
 /** How a system's graph values land on its plot area. */
 export type MapFor<S> = (area: Extents, state: S) => CoordinateMap;
@@ -78,7 +87,8 @@ export function systemOpenPlane<S extends SystemState>(size: Size2D, state: S, m
 /**
  * A system's paint: the backdrop, then the furniture under its children, kept
  * in the plot area where the map spills from it, then the children, confined
- * to the plot area when `clip` is set. The stroke is the axis line, drawn with
+ * to the plot area when `clip` is set, with the backdrop's outline over the
+ * furniture so no grid line crosses it. The stroke is the axis line, drawn with
  * the furniture: painted after the children it would land over them.
  */
 export function drawSystem(ctx: RenderContext, state: SystemState, map: CoordinateMap, furniture: (map: CoordinateMap) => Graphics2D[]): void {
@@ -90,6 +100,8 @@ export function drawSystem(ctx: RenderContext, state: SystemState, map: Coordina
         const parts = furniture(map);
         if (map.spills) ctx.clip(area, () => ctx.draw(parts));
         else ctx.draw(parts);
+        const outline = state.backdropStroke ?? [];
+        if (outline.length > 0) ctx.draw(new Graphics2D().rect({ x: 0, y: 0, width, height }).stroke(outline as StrokeResolved[]));
     });
     // No shape of its own to paint here; the plot area is what clips the children and what picking tests.
     Paint.draw(ctx, state as unknown as Paint.PaintState, null, { clipShape: area });
