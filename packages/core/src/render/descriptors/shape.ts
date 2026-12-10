@@ -2,10 +2,15 @@ import { TransformState } from "./transform";
 import { AlignmentKey, Alignment, alignmentOps } from "@/attributes/layout/alignment";
 import { Vector2 } from "@/attributes/layout/vector2";
 
-/** Per-shape descriptor state. Shapes carry geometry and a local transform (`rotation`/`scale` baked into the path before it joins the union) but not layer effects: effects, opacity and blend apply to the whole drawn union via {@link Graphics2D.effects}, `Graphics2D.opacity()` and the node, so `ShapeState` omits those `TransformState` fields. */
+/** Per-shape descriptor state. Shapes carry geometry and a local transform (`rotation`/`scale` baked into the path before it joins the union) but not layer effects: effects and blend apply to the whole drawn union via {@link Graphics2D.effects} and the node, so `ShapeState` omits those `TransformState` fields. */
 export interface ShapeState extends Omit<TransformState, "effects" | "pivot" | "opacity" | "blend"> {
     start: number;
     end: number;
+    /**
+     * 0–1, multiplied into every fill and stroke painted on this shape (default 1). Shapes of different opacities in
+     * one surface are painted one opacity at a time; `Graphics2D.opacity()` dims the whole drawn union as one layer.
+     */
+    opacity?: number;
     /** Pivot for the shape's local rotation/scale: a named alignment (`.rect({ pivot: 'topRight' })`) or an explicit `Vector2`. `with*Descriptor` normalises it via {@link resolveShapePivot}, so resolved state always carries a concrete pivot. */
     pivot: Alignment;
 }

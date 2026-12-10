@@ -379,6 +379,8 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
                     if (this.painted) this.resetSurface();
                     const shape = shapeOf(op);
                     if (!shape) break;
+                    const own = op.state.opacity;
+                    if (typeof own === "number" && own < 1) shape.opacity = Math.max(0, own);
                     if (this.booleans.length) this.collect(shape);
                     else this.shapes.push(shape);
                     break;
@@ -401,12 +403,13 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
                         this.paintSegments(text, segments);
                     } else if (text) {
                         const [w, h] = text.size, x = text.transform[4], y = text.transform[5];
-                        this.shapes.push({ fill: null, stroke: null, interior: null, bounds: [x - w / 2, y - h / 2, x + w / 2, y + h / 2], text });
+                        const own = op.state.opacity;
+                        this.shapes.push({ fill: null, stroke: null, interior: null, bounds: [x - w / 2, y - h / 2, x + w / 2, y + h / 2], text, ...(typeof own === "number" && own < 1 && { opacity: Math.max(0, own) }) });
                     } else this.missing.add("text:path");
                     break;
                 }
-                case "fill": this.fill(fillOps.resolve(op.fills)); break;
-                case "stroke": this.stroke(strokeOps.resolve(op.strokes)); break;
+                case "fill": this.byShapeOpacity(() => this.fill(fillOps.resolve(op.fills))); break;
+                case "stroke": this.byShapeOpacity(() => this.stroke(strokeOps.resolve(op.strokes))); break;
                 case "shadow": this.shadows = shadowOps.resolve(op.shadows); break;
                 case "effects":
                     if (segment) {
@@ -425,6 +428,29 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
         const first = turned ?? segment;
         if (first) this.stack.splice(this.stack.lastIndexOf(first));
         this.worldAlpha = prevAlpha;
+    }
+
+    /**
+     * A shape's own `opacity` multiplies every paint applied to it. A surface whose shapes all share one opacity is
+     * painted once at it; shapes of different opacities are painted one opacity at a time, each with the shadows.
+     */
+    private byShapeOpacity(paint: () => void): void {
+        const shapes = this.shapes;
+        const levels = [...new Set(shapes.map((s) => s.opacity ?? 1))];
+        if (levels.length === 0 || (levels.length === 1 && levels[0] === 1)) return paint();
+        const alpha = this.worldAlpha;
+        const shadows = this.shadows;
+        try {
+            for (const level of levels) {
+                this.shapes = levels.length === 1 ? shapes : shapes.filter((s) => (s.opacity ?? 1) === level);
+                this.shadows = shadows;
+                this.worldAlpha = alpha * level;
+                paint();
+            }
+        } finally {
+            this.shapes = shapes;
+            this.worldAlpha = alpha;
+        }
     }
 
     /** RenderContext's buildEffectSegments: each effects op's foreground effects
