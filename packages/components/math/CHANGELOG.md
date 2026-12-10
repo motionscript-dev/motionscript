@@ -1,5 +1,11 @@
 # @motionscript/math
 
+## 1.6.0
+
+### Minor Changes
+
+- fad6d0e: `numberPlane` and `polarPlane` take a `backdropStroke`: an outline round the box, drawn over the grid and under what is on the plane. It is empty by default, so existing planes draw as before.
+
 ## 1.6.0-alpha.0
 
 ### Minor Changes

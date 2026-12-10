@@ -1,5 +1,18 @@
 # @motionscript/cli
 
+## 1.6.0
+
+### Patch Changes
+
+- Updated dependencies [fad6d0e]
+  - @motionscript/math@1.6.0
+  - @motionscript/core@1.6.0
+  - @motionscript/server@1.6.0
+  - @motionscript/charts@1.6.0
+  - @motionscript/code@1.6.0
+  - @motionscript/geography@1.6.0
+  - @motionscript/sdk@1.6.0
+
 ## 1.6.0-alpha.0
 
 ### Patch Changes
