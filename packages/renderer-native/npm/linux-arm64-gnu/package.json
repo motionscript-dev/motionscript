@@ -1,6 +1,6 @@
 {
   "name": "@motionscript/renderer-native-linux-arm64-gnu",
-  "version": "1.6.0",
+  "version": "1.6.1-alpha.0",
   "description": "The Motion Script renderer's native addon for Linux arm64 (glibc). Installed by @motionscript/renderer-native; not used on its own.",
   "repository": {
     "type": "git",

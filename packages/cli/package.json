@@ -1,6 +1,6 @@
 {
   "name": "@motionscript/cli",
-  "version": "1.6.0",
+  "version": "1.6.1-alpha.0",
   "description": "The motionscript command: create, check and render Motion Script videos from a terminal or a coding agent, with no editor and no browser.",
   "repository": {
     "type": "git",
