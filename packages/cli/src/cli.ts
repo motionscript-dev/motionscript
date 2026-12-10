@@ -2,6 +2,7 @@ import { parseInvocation } from './args.js';
 import { check } from './commands/check.js';
 import { doctor } from './commands/doctor.js';
 import { editors } from './commands/editors.js';
+import { filmstrip } from './commands/filmstrip.js';
 import { fonts } from './commands/fonts.js';
 import { init } from './commands/init.js';
 import { mcp } from './commands/mcp.js';
@@ -14,7 +15,7 @@ import type { Context } from './context.js';
 import { errorJson, errorText, processIo, type Io, type Outcome } from './output.js';
 import { cliVersion } from './paths.js';
 
-const COMMANDS: Record<string, (ctx: Context) => Promise<Outcome>> = { init, doctor, nodes, check, still, render, fonts, editors, open, pull };
+const COMMANDS: Record<string, (ctx: Context) => Promise<Outcome>> = { init, doctor, nodes, check, still, filmstrip, render, fonts, editors, open, pull };
 
 export const HELP = `motionscript: make videos from JSON documents, with no editor and no browser.
 
@@ -28,6 +29,9 @@ Usage: motionscript <command> [options]   (add --json to any command for machine
   nodes [type]        The node types a document may name (components/ included); with a type, its props and commands
   check [file]        Problems a render would hit: unknown types, missing assets, undeclared fonts
   still [file]        PNGs of frames (--at first,mid,last,2.5s,90 --scale 0.5 --out dir)
+  filmstrip [file]    Contact sheets of the timeline: every --every 0.5 seconds, each track's first and last frame
+                      and each command's settled frame, labelled (--from 2s --to 6s --scale 0.2 --cols 4 --out dir;
+                      --json maps each cell to its frame, time, track and reason)
   render [file]       The video (--out out/name.mp4 --codec avc|hevc|av1|vp9 --quality high|standard --scale)
   fonts               The font faces a render can use; \`fonts add "<Family>"\` downloads a Google Fonts family,
                       every weight and italic, into public/fonts/

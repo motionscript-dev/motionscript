@@ -293,3 +293,41 @@ describe('motionscript', () => {
         for (const file of files) expect(fs.readFileSync(file).subarray(1, 4).toString()).toBe('PNG');
     });
 });
+
+describe('where things land', () => {
+    let dir: string;
+    const text = (id: string, layerOrder: number, props: object) => ({ id, type: 'text', parentId: null, layerOrder, props: { fill: '#ffffff', fontSize: 80, ...props } });
+
+    beforeAll(async () => {
+        dir = path.join(root, 'layout');
+        expect((await run(['init', dir, '--name', 'Layout'])).code).toBe(0);
+    });
+
+    it('draws a filmstrip of the timeline and maps every cell to its frame and why it is there', async (context) => {
+        if (!canRender) context.skip();
+        const out = path.join(dir, 'out', 'strip');
+        const strip = await run(['filmstrip', '--cwd', dir, '--out', out, '--every', '1', '--cols', '3', ...SOFTWARE]);
+        expect(strip.code).toBe(0);
+        const sheets = (strip.json as { sheets: Array<{ file: string; cells: Array<{ frame: number; time: number; track: string; reason: string; x: number; y: number; w: number; h: number }> }> }).sheets;
+        expect(sheets).toHaveLength(1);
+        const { file, cells } = sheets[0];
+        expect(path.dirname(file)).toBe(out);
+        // A 5 s scene at 30 fps: every second, the track's ends, and the title's fade settling at 1.5 s.
+        expect(cells.map((c) => c.frame)).toEqual([0, 30, 45, 60, 90, 120, 149]);
+        expect(cells[0]).toMatchObject({ time: 0, track: 'scene-1', reason: 'every 1s; track scene-1 starts', w: 384, h: 216 });
+        expect(cells[2]).toMatchObject({ time: 1.5, reason: 'tracks[0].clip.commands[0] settles' });
+        expect(cells[6].reason).toBe('track scene-1 ends');
+        // Three to a row: the fifth sits under the second, below its label.
+        expect(cells[4].x).toBe(cells[1].x);
+        expect(cells[4].y).toBe(cells[3].y);
+        expect(cells[4].y).toBeGreaterThan(cells[1].y + cells[1].h + 10);
+        // The title has faded in by 1.5 s: white at the centre of its cell, the dark ground at frame 0.
+        const centre = (c: typeof cells[number]) => pixelOf(file, Math.round(c.x + c.w / 2), Math.round(c.y + c.h / 2));
+        expect(centre(cells[0])[0]).toBeLessThan(60);
+        expect(Math.max(...[cells[2], cells[3]].map((c) => {
+            let brightest = 0;
+            for (let dx = -40; dx <= 40; dx += 2) brightest = Math.max(brightest, pixelOf(file, Math.round(c.x + c.w / 2 + dx), Math.round(c.y + c.h / 2))[0]);
+            return brightest;
+        }))).toBeGreaterThan(200);
+    });
+});
