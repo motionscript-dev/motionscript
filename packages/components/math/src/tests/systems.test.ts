@@ -148,7 +148,7 @@ describe("a plane's backdrop outline", () => {
     it.each(["numberPlane", "polarPlane"])("strokes the box on a %s, over the grid and inside the edge", (type) => {
         const ops = play(scene([plane(type, { backdropStroke: RED })])).at(0).ops();
         const at = ops.findIndex((op, i) => op.kind === "rect" && i > 0);
-        expect(ops[at].state).toMatchObject({ x: 0, y: 0, width: 400, height: 200 });
+        expect((ops[at] as { state: unknown }).state).toMatchObject({ x: 0, y: 0, width: 400, height: 200 });
         // Nothing but its own stroke follows it: the grid and the axes are under it.
         expect(ops.slice(at + 1).map((op) => op.kind)).toEqual(["stroke"]);
         expect((ops[at + 1] as { strokes: { weight: number; align: number }[] }).strokes[0]).toMatchObject({ weight: 3, align: -1 });
