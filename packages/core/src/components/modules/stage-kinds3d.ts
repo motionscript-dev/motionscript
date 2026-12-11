@@ -7,11 +7,14 @@ export const STAGE_ENVIRONMENT_TYPES = ["studio", "image", "shader"] as const;
 /** The passes a stage can run, in the order a host offers them. */
 export const STAGE_POST_TYPES = ["bloom", "ssao", "dof", "outline", "shader"] as const;
 
+/** The fields every shader descriptor carries (`shaderSource3D`), plus a host's `shaderId`. */
+const SHADER_FIELDS = ["source", "language", "contract", "uniforms", "textures", "buffers", "shaderId"] as const;
+
 /** Every environment kind's fields besides `type`; a shader sky also takes the shader's. */
 export const STAGE_ENVIRONMENT_FIELDS: Readonly<Record<(typeof STAGE_ENVIRONMENT_TYPES)[number], readonly string[]>> = {
     studio: ["intensity", "rotation", "background", "blur"],
     image: ["intensity", "rotation", "background", "blur", "src"],
-    shader: ["intensity", "rotation", "background", "blur", "source", "uniforms", "textures", "shaderId"],
+    shader: ["intensity", "rotation", "background", "blur", ...SHADER_FIELDS],
 };
 
 /** Each pass's own fields besides `type` (and `params`, which is not applied). A shader pass takes a shader's. */
@@ -20,5 +23,5 @@ export const STAGE_POST_FIELDS: Readonly<Record<(typeof STAGE_POST_TYPES)[number
     ssao: ["radius", "intensity"],
     dof: ["focus", "aperture", "maxBlur"],
     outline: ["color", "thickness"],
-    shader: ["source", "uniforms", "textures", "shaderId", "contract"],
+    shader: SHADER_FIELDS,
 };

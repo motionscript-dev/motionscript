@@ -58,13 +58,15 @@ describe("resolveDynamicNodes", () => {
         expect(loads).toEqual([]);
     });
 
-    it("takes each field the caller gave and leaves the rest to the defaults", () => {
+    it("takes each field the caller gave and leaves the rest to the defaults", async () => {
         const modules = { "@motionscript/example/kit": {} };
-        const compile = async (source: string) => source;
+        const compiled: string[] = [];
+        const compile = async (source: string) => { compiled.push(source); return source; };
         const custom = { component2d: sdk.component2d };
 
         expect(resolveDynamicNodes({ modules }, undefined)).toMatchObject({ sdk, modules });
-        expect(resolveDynamicNodes({ compile }, undefined).compile).toBe(compile);
+        await expect(resolveDynamicNodes({ compile }, undefined).compile("x")).resolves.toBe("x");
+        expect(compiled).toEqual(["x"]);
         expect(resolveDynamicNodes({ sdk: custom }, undefined)).toMatchObject({ sdk: custom });
     });
 });

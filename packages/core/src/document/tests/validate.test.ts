@@ -54,6 +54,15 @@ describe("validateDocument", () => {
         ]);
     });
 
+    it("takes a shader pass and a shader sky as the 3D builders write them", () => {
+        const stage = (props: Record<string, unknown>): StillDocument => ({
+            kind: "still",
+            nodes: [{ id: "s", type: "canvas3d", parentId: null, layerOrder: 0, props }],
+        });
+        const shader = { source: "fn f() {}", language: "wgsl", contract: 1, uniforms: { k: 1 }, textures: {}, buffers: {} };
+        expect(paths(stage({ environment: { type: "shader", ...shader }, post: [{ type: "shader", ...shader }] }))).toEqual([]);
+    });
+
     it("rejects an unknown kind", () => {
         expect(paths({ kind: "video" })).toEqual(["kind"]);
     });
