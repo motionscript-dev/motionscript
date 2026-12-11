@@ -129,6 +129,13 @@ describe('motionscript', () => {
         expect(Object.keys((rect.json as { commands: object }).commands)).toContain('moveTo');
     });
 
+    it('writes --json output on one line', async () => {
+        let out = '';
+        await main(['nodes', 'rect', '--json'], { out: (t) => (out += t), err: () => undefined }, { ...process.env, MOTIONSCRIPT_HOME: home });
+        expect(out).not.toContain('\n');
+        expect(JSON.parse(out)).toMatchObject({ key: 'rect' });
+    });
+
     it('reports the editors it can reach (none here)', async () => {
         expect(await run(['editors'])).toMatchObject({ code: 0, json: { editors: [] } });
     });

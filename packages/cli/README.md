@@ -13,7 +13,7 @@ npx @motionscript/cli still --at first,1s,last
 npx @motionscript/cli render               # out/my-video.mp4
 ```
 
-Every command takes `--json` (one JSON value on stdout; progress and warnings on
+Every command takes `--json` (one JSON value on stdout, on one line; progress and warnings on
 stderr; exit code 1 on failure, with `{ "error": { code, message, fix } }`) and
 `--cwd <dir>`. `motionscript --help` lists the options.
 

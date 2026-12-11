@@ -20,7 +20,7 @@ const COMMANDS: Record<string, (ctx: Context) => Promise<Outcome>> = { init, doc
 
 export const HELP = `motionscript: make videos from JSON documents, with no editor and no browser.
 
-Usage: motionscript <command> [options]   (add --json to any command for machine-readable output)
+Usage: motionscript <command> [options]   (add --json to any command for machine-readable output, on one line)
 
   init [dir]          Start a project: video.json, public/ (--size 1920x1080|short|square, --fps 30,
                       --duration 5, --name, --code for a package with node types of its own, --force).
@@ -73,15 +73,16 @@ export async function main(argv: readonly string[], io: Io = processIo, env: Nod
         const run = COMMANDS[inv.command];
         if (!run) {
             const message = `Unknown command "${inv.command}".`;
-            if (json) io.out(JSON.stringify(errorJson(new Error(message)), null, 2));
+            if (json) io.out(JSON.stringify(errorJson(new Error(message))));
             else io.err(`${message}\n\n${HELP}`);
             return 2;
         }
         const outcome = await run(ctx);
-        io.out(json ? JSON.stringify(outcome.json, null, 2) : outcome.text);
+        // One line: an agent re-reads every byte of it on each later turn.
+        io.out(json ? JSON.stringify(outcome.json) : outcome.text);
         return outcome.exitCode ?? 0;
     } catch (error) {
-        if (json) io.out(JSON.stringify(errorJson(error), null, 2));
+        if (json) io.out(JSON.stringify(errorJson(error)));
         else io.err(errorText(error));
         return (error as { exitCode?: number }).exitCode ?? 1;
     }
