@@ -1,6 +1,6 @@
 import { numberFlag } from '../args.js';
 import type { Context } from '../context.js';
-import { isAlive, launchEditor, postOpen, readEditorFiles, readyEditor, waitForReady, type EditorFile, type OpenResult } from '../editors.js';
+import { fetchStatus, isAlive, launchEditor, postOpen, readEditorFiles, readyEditor, waitForReady, type EditorFile, type OpenResult } from '../editors.js';
 import { readLink, removeLink, writeLink } from '../links.js';
 import { CliError, type Outcome } from '../output.js';
 import { editorsDir } from '../paths.js';
@@ -43,15 +43,25 @@ export async function editorForDocument(ctx: Context, command: string): Promise<
 export async function open(ctx: Context): Promise<Outcome> {
     const { flags } = ctx.inv;
     if (flags.new && flags.into) throw new CliError('Pass --new or --into, not both.', undefined, 'INVALID_OPTION');
+    let components = 0;
     const documentPath = await withEngine(ctx, async (session) => {
         if (!session.project.documentPath) throw new CliError('There is no document to open.', 'Name one: `motionscript open path/to/video.json`.', 'NO_DOCUMENT');
         const result = await checkDocument(session);
         if (!result.ok) throw new CliError(formatCheck('The document', result), 'Fix the errors (`motionscript check`) first: an editor refuses what a render would.', 'INVALID_DOCUMENT');
         if (session.project.mode === 'code') ctx.io.err('note: an editor builds only the node types it ships; this project\'s own types will be refused.');
+        components = session.opened.components.found.length;
         return session.project.documentPath;
     });
 
     const { editor, launched } = await editorForDocument(ctx, 'open');
+    // Refused before anything is posted: an editor without components would import the rest as a broken copy.
+    if (components > 0 && !(await fetchStatus(editor)).features.includes('components')) {
+        throw new CliError(
+            `${editor.name} ${editor.version ?? ''} can't import this project's components.`.replace(/\s+/g, ' '),
+            `Update ${editor.name}, or remove components/ to open the rest.`,
+            'NOT_SUPPORTED',
+        );
+    }
     const link = readLink(documentPath);
     const linked = link && link.editor === editor.id ? link.projectId : null;
     const into = flags.new ? null : (flags.into ?? linked);

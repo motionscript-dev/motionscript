@@ -47,8 +47,10 @@ Usage: motionscript <command> [options]   (add --json to any command for machine
                       every weight and italic, into public/fonts/
   editors             Registered editors and whether they are running
   open [file]         Hand the document to an editor (starts an installed one if needed). Updates the project it
-                      became last time (.motionscript/editor.json); --into <projectId> names one, --new imports a copy
-  pull [file]         Write the project open in the editor back to the document, its media into public/
+                      became last time (.motionscript/editor.json); --into <projectId> names one, --new imports a copy.
+                      A project with components/ needs an editor that imports them
+  pull [file]         Write the project open in the editor back to the document, its media into public/ and its
+                      components into components/
                       (--project <projectId>; the replaced file is kept in .motionscript/)
   mcp --surface <s>   An MCP server (stdio) forwarding to the running editor's tools
 

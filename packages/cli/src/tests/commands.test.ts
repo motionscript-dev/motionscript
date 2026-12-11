@@ -229,6 +229,52 @@ describe('motionscript', () => {
         }
     });
 
+    it('opens a project with components only in an editor that imports them, and pulls back the ones it wrote', async () => {
+        let features: string[] = [];
+        const calls: string[] = [];
+        const server = http.createServer((req, res) => {
+            let raw = '';
+            req.on('data', (c: Buffer) => (raw += c));
+            req.on('end', () => {
+                calls.push(req.url ?? '');
+                const json = (status: number, value: unknown) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(value));
+                if (req.url === '/status') return json(200, { ready: true, features });
+                if (req.url === '/open') return json(200, { projectId: 'c1', name: 'Gauges' });
+                if (req.url === '/export') {
+                    fs.writeFileSync(String((JSON.parse(raw) as { path: string }).path), fs.readFileSync(path.join(dir, '.motionscript', 'video.before-pull.json')));
+                    return json(200, { projectId: 'c1', name: 'Gauges', files: [], missingFonts: [], components: [{ slug: 'fuel-gauge', key: 'fuelGauge' }, { slug: 7 }] });
+                }
+                json(404, { error: 'Unknown surface.' });
+            });
+        });
+        await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+        const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+        fs.mkdirSync(path.join(home, 'editors'), { recursive: true });
+        fs.writeFileSync(path.join(home, 'editors', 'test.json'), JSON.stringify({ protocol: 1, id: 'test.editor', name: 'Test Editor', version: '1.8.0', running: { pid: process.pid, token: 't', status: `${base}/status`, open: `${base}/open` } }));
+        const dir = path.join(root, 'gauges');
+        await run(['init', dir, '--name', 'Gauges']);
+        await run(['init', '--component', 'Fuel gauge', '--cwd', dir]);
+        try {
+            const refused = await run(['open', '--cwd', dir]);
+            expect(refused).toMatchObject({ code: 1, json: { error: { code: 'NOT_SUPPORTED', message: 'Test Editor 1.8.0 can\'t import this project\'s components.', fix: 'Update Test Editor, or remove components/ to open the rest.' } } });
+            expect(calls).not.toContain('/open');
+            expect(fs.existsSync(path.join(dir, '.motionscript', 'editor.json'))).toBe(false);
+
+            features = ['components'];
+            expect(await run(['open', '--cwd', dir])).toMatchObject({ code: 0, json: { projectId: 'c1' } });
+
+            const pulled = await run(['pull', '--cwd', dir]);
+            expect(pulled).toMatchObject({ code: 0, json: { components: [{ slug: 'fuel-gauge', key: 'fuelGauge' }] } });
+            expect((pulled.json as { components: unknown[] }).components).toHaveLength(1);
+            let out = '';
+            await main(['pull', '--cwd', dir], { out: (t) => (out += t), err: () => undefined }, { ...process.env, MOTIONSCRIPT_HOME: home });
+            expect(out).toContain('Wrote components/fuel-gauge/ (the "fuelGauge" node type).');
+        } finally {
+            fs.rmSync(path.join(home, 'editors', 'test.json'));
+            await new Promise<void>((resolve) => server.close(() => resolve()));
+        }
+    });
+
     it('compiles a component in components/, with nothing installed, and lists it as the project\'s own', async () => {
         const dir = path.join(root, 'parts');
         await run(['init', dir, '--name', 'Parts']);

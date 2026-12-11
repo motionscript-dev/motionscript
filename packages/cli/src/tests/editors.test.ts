@@ -25,7 +25,7 @@ async function fakeEditor(token: string) {
             const json = (status: number, value: unknown, headers: Record<string, string> = {}) => {
                 res.writeHead(status, { 'content-type': 'application/json', ...headers }).end(JSON.stringify(value));
             };
-            if (req.url === '/status') return json(200, { ready: true, workspace: 'w1', project: null });
+            if (req.url === '/status') return json(200, { ready: true, workspace: 'w1', project: null, features: ['components', 7] });
             if (req.url === '/open') return json(200, { projectId: 'p1', name: 'Imported' });
             const message = body as { id?: string; method?: string; params?: Record<string, unknown> };
             if (message.method === 'initialize') {
@@ -79,7 +79,7 @@ describe('the editor connection', () => {
         fs.writeFileSync(path.join(dir, 'junk.json'), '{ not json');
         const list = await listEditors({ dir });
         expect(list.map((e) => [e.id, e.running, e.stale])).toEqual([['dead', false, true], ['test.editor', true, false]]);
-        expect(list[1].status).toEqual({ ready: true, workspace: 'w1', project: null });
+        expect(list[1].status).toEqual({ ready: true, workspace: 'w1', project: null, features: ['components'] });
         expect(JSON.stringify(list)).not.toContain('t0k3n');
     });
 

@@ -29,8 +29,8 @@ stderr; exit code 1 on failure, with `{ "error": { code, message, fix } }`) and
 | `styles [id]` | The style library, `--tag` filtering by mood, energy or use (`calm`, `punchy`, `finance`, …); with an id, the style whole. |
 | `fonts` | The font faces a render can use. `fonts add "<Family>"…` downloads a Google Fonts family, every weight and italic, into `public/fonts/`. |
 | `editors` | Editors registered on this machine and whether they run and can take a document. |
-| `open [file]` | Hands the document to an editor, starting an installed one when none runs. The first time it imports a new project and records it in `.motionscript/editor.json` beside the document; after that it updates that project in place. `--into <projectId>` names the project to update, `--new` imports a copy. |
-| `pull [file]` | Writes the project open in the editor back to the document, with the media it uses in `public/`: edits made in the editor come home. Refuses unless the open project is the linked one (or `--project <id>`); the replaced file is kept in `.motionscript/<name>.before-pull.json`. |
+| `open [file]` | Hands the document to an editor, starting an installed one when none runs. The first time it imports a new project and records it in `.motionscript/editor.json` beside the document; after that it updates that project in place. `--into <projectId>` names the project to update, `--new` imports a copy. A project with `components/` opens only in an editor that imports them; another refuses it (`NOT_SUPPORTED`) and imports nothing. |
+| `pull [file]` | Writes the project open in the editor back to the document, with the media it uses in `public/`: edits made in the editor come home. Refuses unless the open project is the linked one (or `--project <id>`); the replaced file is kept in `.motionscript/<name>.before-pull.json`. The component folders the editor writes under `components/` are listed, one line each (`--json`: `components: [{ slug, key }]`). |
 | `mcp --surface <name>` | An MCP server on stdio that forwards to the running editor's MCP surface, and lists no tools while none runs. |
 
 `still`, `render` and `open` run `check` first and refuse a document with errors
@@ -124,8 +124,10 @@ one file per install, `~/.motionscript/editors/<id>.json` (mode 0600;
 - `launch` is how to start it; `running` is present while it runs and removed
   when it quits (a `running` whose `pid` is gone is stale).
 - Every request carries `Authorization: Bearer <token>`.
-- `GET status` answers `{ "ready": boolean, "workspace": string | null, "project": string | null }`;
+- `GET status` answers `{ "ready": boolean, "workspace": string | null, "project": string | null, "features"?: string[] }`;
   `ready` is false until the editor can take a document (signed in, a workspace open).
+  `features` lists `"components"` when it imports a project's `components/`: without it,
+  `open` refuses a document with components (`NOT_SUPPORTED`) and posts nothing.
 - `POST open` with `{ "path": "<absolute path to the document>", "into"?: "<projectId>" }`
   imports it, with the assets in the `public/` beside it, as a new project, or
   replaces the scenes of the project `into` names, and answers
@@ -134,7 +136,8 @@ one file per install, `~/.motionscript/editors/<id>.json` (mode 0600;
   no project. An editor that ignores `into` answers without `updated`.
 - `POST export` (optional) with `{ "path", "projectId"? }` writes the project it
   has open to `path` as a document, and the files it uses under the `public/`
-  beside it, and answers `{ "projectId", "name", "files", "missingFonts" }`;
+  beside it, and answers `{ "projectId", "name", "files", "missingFonts", "components"? }`,
+  `components` being `[{ "slug", "key" }]`, the folders it wrote under the `components/` beside it;
   `code` is `NOTHING_OPEN` or `PROJECT_NOT_OPEN` when it cannot.
 - `mcp` maps surface names to Streamable HTTP MCP endpoints; `motionscript mcp
   --surface <name>` serves the running editor's on stdio, so an agent registers
