@@ -81,9 +81,36 @@ describe('Canvas2D painting — fill, children, overlay', () => {
         expect(ctx.events.filter((e) => e === 'draw:rect+fill')).toHaveLength(2);
     });
 
-    it('draws no stroke and no shadow of its own: it is not a shape', () => {
-        const ctx = recorded(stage({ fill: 'red', overlay: 'blue' }));
+    it('draws no shadow of its own: it is not a shape', () => {
+        const ctx = recorded(stage({ fill: 'red', overlay: 'blue', shadow: { color: 'black', blur: 10 } }));
         expect(ctx.events).toEqual(['begin:stage', 'transform', 'draw:rect+fill', 'draw:rect+fill', 'end']);
+    });
+
+    it('draws its stroke last, over the children and the overlay, outside the camera', () => {
+        const ctx = recorded(stage({ zoom: 2, overlay: 'blue', stroke: { fill: 'white', weight: 12 } }, child('a')));
+        const events = ctx.events;
+        expect(events.slice(-3)).toEqual(['draw:rect+fill', 'draw:rect+stroke', 'end']);
+        expect(events.indexOf('draw:rect+stroke')).toBeGreaterThan(events.indexOf('endCamera'));
+        const rect = ctx.graphics[ctx.graphics.length - 1].ops().find((op) => op.kind === 'rect') as { state: { width: number; height: number } };
+        expect(rect.state).toMatchObject({ width: 800, height: 600 });
+    });
+
+    it.each(['center', 'outside', 0.5])('draws a stroke aligned %s inside the frame', (align) => {
+        const ctx = recorded(stage({ stroke: { fill: 'white', weight: 12, align } }));
+        const op = ctx.graphics[0].ops().find((o) => o.kind === 'stroke') as { strokes: Array<{ align: number; weight: number }> };
+        expect(op.strokes[0]).toMatchObject({ align: -1, weight: 12 });
+    });
+
+    it('keeps the stroke as authored, so the prop still reads its own align', () => {
+        const root = stage({ stroke: { fill: 'white', weight: 4, align: 'center' } });
+        recorded(root);
+        expect((root.stroke as Array<{ align: number }>)[0].align).toBe(0);
+    });
+
+    it('strokeTo tweens the stroke through the stroke attribute', () => {
+        const root = attached(new Canvas2D({ width: 800, height: 600, stroke: { fill: 'white', weight: 0 } } as never));
+        root.strokeTo({ data: { fill: 'white', weight: 20 }, duration: 1 }).at(0.5);
+        expect((root.stroke as Array<{ weight: number }>)[0].weight).toBe(10);
     });
 
     it('declares both layers as assets, and nothing else', () => {
@@ -92,6 +119,12 @@ describe('Canvas2D painting — fill, children, overlay', () => {
         declareNode(root, declared);
         expect([...declared.declarations.values()].map((d) => `${d.type}:${(d as { src: string }).src}`).sort())
             .toEqual(['image:bg.png', 'video:grain.mp4']);
+    });
+
+    it('declares the images its stroke paints with', () => {
+        const declared = new AssetDeclaration(CATALOG);
+        declareNode(stage({ stroke: { fill: Fills.image('bg.png'), weight: 8 } }), declared);
+        expect([...declared.declarations.values()].map((d) => (d as { src: string }).src)).toEqual(['bg.png']);
     });
 
     it('declares nothing without paint', () => {

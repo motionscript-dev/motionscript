@@ -4,6 +4,7 @@ import { property } from "./decorator";
 import { type Fill } from "@/attributes/shape/fill/chain";
 import { FillResolved } from "@/attributes/shape/fill/union";
 import { fillOps } from "@/attributes/shape/fill/registry";
+import { type Stroke, type StrokeResolved, strokeOps } from "@/attributes/shape/stroke/stroke";
 
 import { type Effect, effectsOps } from "@/attributes/shape/effects/chain";
 import { NodeEffect } from "@/attributes/shape/effects/union";
@@ -50,6 +51,8 @@ function attributeProperty<Ext, Int>(
 
 /** A fill-layer property: a CSS string, a fill prop object, a `Fills` chain, or an array of them, lerped layer by layer. */
 export const fillProperty = attributeProperty<Fill, FillResolved[]>(() => [], fillOps.resolve, fillOps.lerp, "fills");
+
+export const strokeProperty = attributeProperty<Stroke, StrokeResolved[]>(() => [], strokeOps.resolve, strokeOps.lerp, "strokes");
 
 export const effectsProperty = attributeProperty<Effect, NodeEffect[]>(() => [], effectsOps.resolve, effectsOps.lerp, "effects");
 
