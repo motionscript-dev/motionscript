@@ -28,7 +28,8 @@ Usage: motionscript <command> [options]   (add --json to any command for machine
                       compiled by this command, with nothing to install. \`init --style <id|auto>\` (\`--tag\`) starts it in
                       a style: theme colours and type, its fonts from ~/.motionscript/fonts (fetched once; bundled
                       ones stand in offline or with --no-install)
-  doctor              What this machine can render (GPU, ffmpeg) and which editors are installed
+  doctor              What this machine can render (GPU, ffmpeg) and which editors are installed (--json: a summary
+                      with each problem's fix; --verbose: every probe in full)
   nodes [type]        The node types a document may name (components/ included); with a type, its props and commands.
                       --json lists what a type adds to its base (node2d, node3d, audio), which \`nodes base\` shows;
                       --all gives every prop and command of it

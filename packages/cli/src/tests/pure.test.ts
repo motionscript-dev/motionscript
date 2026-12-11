@@ -7,6 +7,7 @@ import { parseInvocation, parseSize } from '../args.js';
 import { parseAt, stillFileName } from '../commands/still.js';
 import { starterDocument } from '../commands/init.js';
 import { nearestAlignment } from '../commands/check.js';
+import { doctorSummary } from '../commands/doctor.js';
 import { baseOf, baseSets, ownPart } from '../commands/nodes.js';
 import { baseFamily, faceOf, imageSize, readFontFace, scanAssets } from '../manifest.js';
 import { FONTS_DIR } from '../paths.js';
@@ -95,6 +96,31 @@ describe('arguments', () => {
         expect(parseAt('first,mid,last,42,2.5s,1.5', 30).map((a) => a.frame)).toEqual(['first', 'mid', 'last', 42, 75, 45]);
         expect(() => parseAt('soon', 30)).toThrow(CliError);
         expect(stillFileName('2.5s')).toBe('2.5s.png');
+    });
+});
+
+describe('the doctor summary', () => {
+    it('keeps versions, problems with their fixes, and whether each editor is ready', () => {
+        const summary = doctorSummary({
+            platform: 'linux-x64', stills: true, video: false,
+            checks: [
+                { id: 'node', ok: true, neededFor: 'stills', detail: 'Node 22.1.0' },
+                { id: 'gpu', ok: true, neededFor: 'stills', detail: 'llvmpipe (Vulkan)' },
+                { id: 'ffmpeg', ok: false, neededFor: 'video', detail: `spawn ffmpeg ENOENT\n${'x'.repeat(5000)}`, fix: 'sudo apt install ffmpeg' },
+            ],
+        }, [{ name: 'Editor', running: true, status: { ready: false } }, { name: 'Other', running: false }]);
+        expect(summary).toMatchObject({
+            ok: false, stills: true, video: false, node: '22.1.0', gpu: 'llvmpipe (Vulkan)', ffmpeg: null,
+            problems: [{ what: 'ffmpeg (needed for video): spawn ffmpeg ENOENT', fix: 'sudo apt install ffmpeg' }],
+            editors: [{ name: 'Editor', running: true, ready: false }, { name: 'Other', running: false, ready: false }],
+        });
+    });
+
+    it('trims an ffmpeg version to the version', () => {
+        const summary = doctorSummary({ platform: 'win32-x64', stills: true, video: true, checks: [
+            { id: 'ffmpeg', ok: true, neededFor: 'video', detail: 'ffmpeg version 8.0-essentials Copyright (c) 2000-2025 the FFmpeg developers; encoders: libx264, aac' },
+        ] }, []);
+        expect(summary.ffmpeg).toBe('8.0-essentials');
     });
 });
 

@@ -159,6 +159,17 @@ describe('motionscript', () => {
         expect(JSON.parse(out)).toMatchObject({ key: 'rect' });
     });
 
+    it('sums the machine up under doctor --json, in full with --verbose', async () => {
+        const summary = (await run(['doctor'])).json;
+        expect(Object.keys(summary)).toEqual(['version', 'ok', 'stills', 'video', 'node', 'gpu', 'ffmpeg', 'problems', 'editors']);
+        expect(summary.node).toBe(process.versions.node);
+        expect(summary.ok).toBe((summary.problems as unknown[]).length === 0);
+        const full = (await run(['doctor', '--verbose'])).json;
+        expect(full).toHaveProperty('checks');
+        expect(full).toHaveProperty('project');
+        expect(JSON.stringify(summary).length).toBeLessThan(JSON.stringify(full).length);
+    });
+
     it('reports the editors it can reach (none here)', async () => {
         expect(await run(['editors'])).toMatchObject({ code: 0, json: { editors: [] } });
     });
