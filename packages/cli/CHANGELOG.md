@@ -1,5 +1,45 @@
 # @motionscript/cli
 
+## 1.7.0
+
+### Minor Changes
+
+- b2c156e: `check` measures where nodes land once each command settles and halfway through each track, and warns on a node more than 2% off the frame, text outside the title-safe area, text on top of text or across the edge of a large node, and text spilling out of its own box, each at the node's path with the time it happens. `--no-layout` skips it.
+- 9178925: `check --motion` renders the timeline at 160 px wide, ten samples a second, and warns where the picture holds for more than 2.5 s even though commands are running: a slow drift under the whole clip no longer hides a hold. A sample counts as still when a frame 0.7 to 1.3 s before it looks the same tile by tile, so a drift or a pulse reads as still and a 0.4 s entrance does not. The end card, stills and stretches the command check already reports are left out. It costs a few seconds (about 4.5 s for a 30 s clip on a fast GPU), so it is not on by default.
+- 9802575: A document project's own node types: `components/<slug>/node.tsx` (and the files beside it) is compiled by every command and registered on the engine, with nothing installed in the project. A component imports `@motionscript/sdk/v1` and a kit's `/v1`, linked to the modules the command loaded. `check` reports compile errors by file and line, imports that cannot link and keys a kit already has, and warns where a component breaks the design rules; `nodes` lists components with their `origin`; `init --component "<Name>"` starts one.
+- ad90869: `motionscript filmstrip` draws contact sheets of the timeline: a frame every `--every` seconds (0.5 by default), each track's first and last frame and the frame each command settles on, each labelled with its number and time. `--from`, `--to`, `--scale`, `--cols` and `--out`; `--json` maps every cell to its frame, time, track and reason. No ffmpeg and no system fonts.
+- bcff55a: A style library: 22 styles, each a document `theme` (eight colour tokens and six type presets every style shares) with its fonts, a way of moving (entrance, stagger, eases, overshoot) and what to avoid. `motionscript styles [--tag]` lists them; `init --style <id|auto>` starts a project in one, fetching its fonts (bundled faces stand in offline) and recording the pick, so `auto` takes the least recently used; `still --style a,b,c` renders the same frame under each into `out/style-frames/`.
+- cc0c688: `doctor --json` is a summary: `{ version, ok, stills, video, node, gpu, ffmpeg, problems: [{ what, fix }], editors: [{ name, running, ready }] }`, each problem on one line of at most 300 characters. `--verbose` gives the full report as before: every probe's detail, the project and the editor files.
+- b5af9ff: Components travel between a document project and an editor. An editor's status may list `features`; `open` refuses a project with `components/` (`NOT_SUPPORTED`, nothing imported) unless its editor lists `"components"`. `pull` reports the component folders the editor wrote under `components/`: one line each, and `components: [{ slug, key }]` under `--json`.
+- d6bf6cd: `nodes <type> --json` lists only what a type adds to its `base` (`node2d`, `node3d` or `audio`), plus any shared prop it describes differently, and names a chart style's presets instead of spelling them out. `nodes --json` and the new `nodes base --json` give each base's shared props and commands once, and the list gives each type's own commands. `--all` keeps the whole of each type, as before. `nodes text --json` goes from 7.4k to 1.8k characters, `nodes barChart --json` from 19.6k to 3.2k.
+
+### Patch Changes
+
+- 45a3cb8: `check` fails a prop or command argument of kind `alignment` (`pivot`, `align`, `targetAnchor`) that is not one of the nine names, such as `"bottom"`, and names the one meant (`"bottomCenter"`). The render threw on it.
+- b05682a: `check` warns where a track holds still for more than 2.5 s: no command running (each loop pass counted, an unlimited loop to the end of the clip) and no video playing. The last track's final 1.5 s is its end card and never counts. The warning names the span in seconds and frames, on `tracks[i]`.
+- 03e90b2: `check` warns when a `moveTo` path is written in the unit box a `path` node uses: a move walks its path in x/y pixels, so such a path barely moves the node.
+- c43fb41: `check` warns on a colour written as hex in a document that has a theme, naming the theme's colours, since a style change leaves a literal as it is.
+- 2fd5dc9: `check` warns on a component whose `render` never draws (it returns a Graphics2D, or builds one and drops it), with the call that paints it. A render that hands its context to a helper, or a spec with `children`, is left alone.
+- a4817aa: `--json` output is written on one line, without indentation: about half the characters for an agent that re-reads it on every later turn. The value is unchanged, and output without `--json` is as before.
+- 4de5580: A font file is also declared under the family its file name says, and under its family without the style words a static instance carries ("DM Sans 9pt", "Space Grotesk Light", "Bricolage Grotesque 96pt ExtraBold"), so `fonts add "DM Sans"` is set by `fontFamily: "DM Sans"` and `check` accepts it. An alias never replaces another file's face.
+- 933c150: `still --style` sets each style frame in the style's own families instead of the bundled fallbacks: they are fetched once into a font cache outside the project (`$MOTIONSCRIPT_HOME/fonts/`) and served from there, never written to `public/`. `init --style` copies its fonts from the same cache. A fallback stands in only for a family that cannot be fetched, or with `--no-install` for one not cached.
+- 052a1cb: Snappier style motion: fade, rise, pop and slide entrances take 0.25 to 0.5 seconds (0.45 to 0.5 for a calm style), a drawn-on entrance at most a second, and every stagger 0.05 to 0.12 seconds. Seven styles changed: annual-report, dark-lecture, editorial-serif and midnight-luxe fade in 0.5 s; their staggers and blackboard-math's are 0.12 s; acid-sport and mono-brutalist stagger 0.05 s, and mono-brutalist slides in 0.25 s.
+- c06e00e: Validation checks a 3D stage's `environment` and `post`: a kind the renderer does not draw (`"hdri"`, a `"vignette"` pass) or a field its kind lacks (`intensity` on `bloom`) is an issue, where the renderer dropped it without a word. A component built on the 3D stage module is checked the same way when a registry is given.
+- Updated dependencies [3b7d545]
+- Updated dependencies [851e12c]
+- Updated dependencies [b1b1a91]
+- Updated dependencies [ed74c07]
+- Updated dependencies [56e8dd6]
+- Updated dependencies [307e2c0]
+- Updated dependencies [c06e00e]
+  - @motionscript/core@1.7.0
+  - @motionscript/server@1.7.0
+  - @motionscript/charts@1.7.0
+  - @motionscript/code@1.7.0
+  - @motionscript/geography@1.7.0
+  - @motionscript/math@1.7.0
+  - @motionscript/sdk@1.7.0
+
 ## 1.6.1
 
 ### Patch Changes

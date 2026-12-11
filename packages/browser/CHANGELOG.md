@@ -1,5 +1,15 @@
 # @motionscript/browser
 
+## 1.7.0
+
+### Patch Changes
+
+- Updated dependencies [851e12c]
+- Updated dependencies [b1b1a91]
+- Updated dependencies [ed74c07]
+  - @motionscript/runtime@1.7.0
+  - @motionscript/renderer@1.7.0
+
 ## 1.6.1
 
 ### Patch Changes

@@ -1,5 +1,12 @@
 # @motionscript/renderer
 
+## 1.7.0
+
+### Patch Changes
+
+- b1b1a91: A shape inside a `Graphics2D` takes its own `opacity` (0 to 1), multiplied into every fill and stroke painted on it: `.rect({ …, opacity: 0.5 }).fill(…)`. It was ignored. Shapes of different opacities in one surface are painted one opacity at a time; `Graphics2D.opacity()` still dims the whole drawing as one layer.
+- ed74c07: An effect written by hand with only some of its fields, such as `{ "type": "glow" }` or `{ "type": "grain", "amount": 0.1 }`, takes the defaults of the rest as `Effects.glow()` does. It passed `check` and then failed every frame with "Cannot read properties of undefined (reading 'length')".
+
 ## 1.6.1
 
 ## 1.6.1-alpha.0

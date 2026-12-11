@@ -1,5 +1,21 @@
 # @motionscript/headless
 
+## 1.7.0
+
+### Minor Changes
+
+- 851e12c: `bundleNodeFiles(esbuild, files)` makes one script from a component's folder (`node.tsx` and the files it imports by relative path), for `registerNode`: relative imports are inlined and bare ones are left for the registry's `require`, so a component never carries a second copy of core. esbuild is the host's (native, or esbuild-wasm in a page). `@motionscript/server` re-exports it with `componentKeyOf`, `NODE_ENTRY` and `NODE_SOURCE_EXTENSIONS`. A bundle passes through a platform's compile untouched.
+- 56e8dd6: `renderImages({ frames })` draws several frames from one session; `timeline()` gives the fps, size, length and each track's frames; `layout({ frames })` gives where every drawn node sits and the extent of each text's set lines, in output pixels. `encodePng` is re-exported for a host composing frames into one picture.
+
+### Patch Changes
+
+- Updated dependencies [851e12c]
+- Updated dependencies [b1b1a91]
+- Updated dependencies [ed74c07]
+  - @motionscript/runtime@1.7.0
+  - @motionscript/renderer@1.7.0
+  - @motionscript/renderer-native@1.7.0
+
 ## 1.6.1
 
 ### Patch Changes

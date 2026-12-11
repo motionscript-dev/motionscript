@@ -1,5 +1,18 @@
 # @motionscript/core
 
+## 1.7.0
+
+### Minor Changes
+
+- 307e2c0: The stage (`canvas2d`) takes a `stroke` and a `strokeTo` command: a border drawn over the children and the overlay, outside the camera so it stays on the frame, and always inside the frame whatever its `align` (half of a centred stroke would fall off the picture). A profiled or brushed stroke stays centred on the edge. It takes no room from the layout.
+
+### Patch Changes
+
+- 3b7d545: Sound plays again after a restart or a seek while playing. The tick that ends a run, or one a pause overtakes while it loads, synced the sound after the pause had stopped it, which left a sound marked as playing but never heard; the next play started only what was not playing, so a bed stayed silent until another pause. `seekWhilePlaying`, which a player looping on its last frame calls, moved the clock and left every sound playing from where it was. A tick now syncs sound only while the clock plays, and `seekWhilePlaying` stops every sound and starts what lies under the new position.
+- b1b1a91: A shape inside a `Graphics2D` takes its own `opacity` (0 to 1), multiplied into every fill and stroke painted on it: `.rect({ …, opacity: 0.5 }).fill(…)`. It was ignored. Shapes of different opacities in one surface are painted one opacity at a time; `Graphics2D.opacity()` still dims the whole drawing as one layer.
+- ed74c07: An effect written by hand with only some of its fields, such as `{ "type": "glow" }` or `{ "type": "grain", "amount": 0.1 }`, takes the defaults of the rest as `Effects.glow()` does. It passed `check` and then failed every frame with "Cannot read properties of undefined (reading 'length')".
+- c06e00e: Validation checks a 3D stage's `environment` and `post`: a kind the renderer does not draw (`"hdri"`, a `"vignette"` pass) or a field its kind lacks (`intensity` on `bloom`) is an issue, where the renderer dropped it without a word. A component built on the 3D stage module is checked the same way when a registry is given.
+
 ## 1.6.1
 
 ## 1.6.1-alpha.0
