@@ -18,6 +18,7 @@ const OPTIONS = {
     'no-install': { type: 'boolean' },
     'no-layout': { type: 'boolean' },
     all: { type: 'boolean' },
+    motion: { type: 'boolean' },
     verbose: { type: 'boolean' },
     every: { type: 'string' },
     from: { type: 'string' },

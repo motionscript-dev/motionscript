@@ -10,6 +10,7 @@ import { nearestAlignment } from '../commands/check.js';
 import { doctorSummary } from '../commands/doctor.js';
 import type { TimedClip } from '../frames.js';
 import { deadStretches } from '../layout-lint.js';
+import { stillStretches, tileMeans } from '../motion.js';
 import { baseOf, baseSets, ownPart } from '../commands/nodes.js';
 import { baseFamily, faceOf, imageSize, readFontFace, scanAssets } from '../manifest.js';
 import { FONTS_DIR } from '../paths.js';
@@ -128,6 +129,34 @@ describe('dead stretches', () => {
         const ending = (start: number, id: string): TimedClip => ({ ...track([]), id, start, end: start + 300, commands: [{ at: 0, duration: 7 }] });
         expect(deadStretches([ending(0, 'last')], 30)).toEqual([]);
         expect(deadStretches([ending(0, 'first'), ending(300, 'last')], 30)).toEqual([expect.objectContaining({ message: expect.stringMatching(/^From 7\.00s to 10\.00s .* on track first\.$/) })]);
+    });
+});
+
+describe('holds seen in the picture', () => {
+    // Ten samples a second of a 2-tile picture; `at(t)` gives each tile's mean luma at time t.
+    const samples = (seconds: number, at: (t: number) => [number, number]) =>
+        Array.from({ length: seconds * 10 }, (_, i) => ({ time: i / 10, tiles: Float64Array.from(at(i / 10)) }));
+
+    it('averages luma per tile', () => {
+        const rgba = new Uint8Array(4 * 4 * 2).fill(0);
+        for (let i = 0; i < 4 * 2; i++) if (i % 4 < 2) rgba.fill(255, i * 4, i * 4 + 3);
+        expect([...tileMeans(4, 2, rgba, 2)].map((v) => Math.round(v))).toEqual([255, 0]);
+    });
+
+    it('finds a stretch where nothing changes, a pulse repeating within a second included', () => {
+        const pulse = (t: number): [number, number] => [100 + 30 * Math.sin(2 * Math.PI * t), 50];
+        const stretches = stillStretches(samples(8, (t) => (t < 2 ? [t * 60, 50] : pulse(t))), 8);
+        expect(stretches).toHaveLength(1);
+        // The ramp stops at 2 s; the pulse is matched once a frame about a second back is in it.
+        expect(stretches[0][0]).toBeGreaterThanOrEqual(2);
+        expect(stretches[0][0]).toBeLessThan(2.3);
+        expect(stretches[0][1]).toBeCloseTo(7.95, 5);
+    });
+
+    it('breaks a stretch where a tile changes, and keeps only stretches over 2.5 s up to the end card', () => {
+        const step = (t: number): [number, number] => [80, t >= 3 ? 200 : 50];
+        expect(stillStretches(samples(6, step), 6)).toEqual([[0, expect.closeTo(2.95, 5)], [expect.closeTo(2.95, 5), expect.closeTo(5.95, 5)]]);
+        expect(stillStretches(samples(6, step), 2.5)).toEqual([]);
     });
 });
 

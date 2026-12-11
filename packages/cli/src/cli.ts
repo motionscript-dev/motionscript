@@ -35,7 +35,8 @@ Usage: motionscript <command> [options]   (add --json to any command for machine
                       --all gives every prop and command of it
   check [file]        Problems a render would hit: unknown types, missing assets, undeclared fonts; and where nodes
                       land once each command settles: off the frame, outside the safe area, text on text or
-                      spilling out of its box; a track where nothing moves for over 2.5 s (--no-layout skips that)
+                      spilling out of its box; a track where nothing moves for over 2.5 s (--no-layout skips that).
+                      --motion renders it small to find holds a drift hides (a few seconds more)
   still [file]        PNGs of frames (--at first,mid,last,2.5s,90 --scale 0.5 --out dir); --style a,b,c renders the
                       frame under each style into out/style-frames/ in its own fonts, to pick a look
   filmstrip [file]    Contact sheets of the timeline: every --every 0.5 seconds, each track's first and last frame

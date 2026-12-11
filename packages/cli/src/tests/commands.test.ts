@@ -384,6 +384,34 @@ describe('motionscript', () => {
         expect(issuesOf(await run(['check', '--cwd', dir])).filter((i) => /nothing moves/.test(i.message))).toEqual([]);
     });
 
+    it('sees a hold under a slow drift with --motion, and not one an entrance breaks up', async (context) => {
+        if (!canRender) context.skip();
+        const dir = path.join(root, 'drift');
+        await run(['init', dir, '--name', 'Drift', '--duration', '6.5']);
+        type Doc = { tracks: Array<{ id: string; clip: { nodes: unknown[]; commands: unknown[] } }> };
+        const doc = JSON.parse(fs.readFileSync(path.join(dir, 'video.json'), 'utf8')) as Doc;
+        const clip = doc.tracks[0].clip;
+        clip.nodes = [
+            ...clip.nodes.filter((n) => (n as { id: string }).id === ''),
+            { id: 'stage', type: 'rect', parentId: null, layerOrder: 1, props: { width: 1920, height: 1080, fill: [] } },
+            { id: 'title', type: 'text', parentId: 'stage', layerOrder: 0, props: { text: 'Four million tonnes', fontSize: 110, fontWeight: 700, y: 120, fill: '#ffffff' } },
+            { id: 'disc', type: 'ellipse', parentId: 'stage', layerOrder: 1, props: { width: 260, height: 260, x: -560, y: -260, fill: '#f59e0b' } },
+            { id: 'head', type: 'text', parentId: null, layerOrder: 2, props: { text: 'A new heading', fontSize: 96, fontWeight: 700, y: -380, opacity: 0, fill: '#ffffff' } },
+        ];
+        // A 3 % drift over 4 s: every command busy, so only the picture shows the hold.
+        clip.commands = [{ id: 'drift', type: 'scaleTo', targetId: 'stage', at: 0.5, duration: 4, args: { scale: 1.03 } }];
+        const holds = async () => {
+            fs.writeFileSync(path.join(dir, 'video.json'), JSON.stringify(doc));
+            const checked = await run(['check', '--cwd', dir, '--motion', ...SOFTWARE]);
+            return issuesOf(checked).filter((i) => /nothing moves/.test(i.message));
+        };
+        expect(await holds()).toEqual([expect.objectContaining({ path: 'tracks[0]', message: expect.stringMatching(/^From 0\.00s to 5\.00s .* on track /) })]);
+        expect(issuesOf(await run(['check', '--cwd', dir])).filter((i) => /nothing moves/.test(i.message))).toEqual([]);
+
+        clip.commands.push({ id: 'head-in', type: 'fadeTo', targetId: 'head', at: 2.4, duration: 0.4, args: { opacity: 1 } });
+        expect(await holds()).toEqual([]);
+    });
+
     it('warns on a render that never draws, and only then', async () => {
         const dir = path.join(root, 'lint-render');
         await run(['init', dir, '--name', 'Render']);

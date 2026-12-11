@@ -9,17 +9,38 @@ const SAFE_MARGIN = 0.05;
 /** Frames measured at most, so a long project stays quick to check. */
 const MAX_FRAMES = 120;
 /** Seconds of stillness on a track that read as a dead stretch. */
-const DEAD_STRETCH = 2.5;
+export const DEAD_STRETCH = 2.5;
 /** The last track's closing seconds: its end card, meant to hold. */
-const END_CARD = 1.5;
+export const END_CARD = 1.5;
+
+/** A stretch of a track where nothing moves, in frames of the whole timeline. */
+export interface Hold {
+    clip: TimedClip;
+    from: number;
+    to: number;
+}
+
+export function holdIssue({ clip, from, to }: Hold, fps: number): CheckIssue {
+    return {
+        severity: 'warning',
+        path: clip.at.replace(/\.clip$/, ''),
+        message: `From ${secondsLabel(from, fps)} to ${secondsLabel(to, fps)} (frames ${from}\u2013${to}) nothing moves on track ${clip.id}.`,
+        fix: 'Give the hold one small live move (a slow drift or scale of 2\u20134 %, a pulse), start the next beat sooner, or cut the beat shorter.',
+    };
+}
+
+export function deadStretches(clips: readonly TimedClip[], fps: number): CheckIssue[] {
+    return commandHolds(clips, fps).map((hold) => holdIssue(hold, fps));
+}
 
 /**
  * The stretches of a composition track where nothing moves for more than 2.5 s: no command running (each pass of a
  * loop counted, an unlimited loop to the clip's end) and no video playing. The last track's final 1.5 s is its end
- * card and never counts.
+ * card and never counts. Blind to a component that animates by itself, and to a drift that runs under a hold: the
+ * rendered check (`check --motion`) sees those.
  */
-export function deadStretches(clips: readonly TimedClip[], fps: number): CheckIssue[] {
-    const issues: CheckIssue[] = [];
+export function commandHolds(clips: readonly TimedClip[], fps: number): Hold[] {
+    const holds: Hold[] = [];
     const pictures = clips.filter((c) => c.kind === 'composition' && c.end > c.start);
     const lastEnd = Math.max(...pictures.map((c) => c.end));
     for (const clip of pictures) {
@@ -40,13 +61,7 @@ export function deadStretches(clips: readonly TimedClip[], fps: number): CheckIs
         let still = 0;
         const hold = (from: number, to: number) => {
             if (to - from <= DEAD_STRETCH + 1e-9) return;
-            const [a, b] = [Math.round(clip.start + from * fps), Math.round(clip.start + to * fps)];
-            issues.push({
-                severity: 'warning',
-                path: clip.at.replace(/\.clip$/, ''),
-                message: `From ${secondsLabel(a, fps)} to ${secondsLabel(b, fps)} (frames ${a}–${b}) nothing moves on track ${clip.id}.`,
-                fix: 'Give the hold one small live move (a slow drift or scale of 2–4 %, a pulse), start the next beat sooner, or cut the beat shorter.',
-            });
+            holds.push({ clip, from: Math.round(clip.start + from * fps), to: Math.round(clip.start + to * fps) });
         };
         for (const [start, end] of busy) {
             if (start >= until) break;
@@ -55,7 +70,7 @@ export function deadStretches(clips: readonly TimedClip[], fps: number): CheckIs
         }
         hold(still, until);
     }
-    return issues;
+    return holds;
 }
 
 /**
