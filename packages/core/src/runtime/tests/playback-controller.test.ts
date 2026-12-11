@@ -1,5 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import type { AssetScope } from "@/assets/scope";
+import type { AudioRequest } from "@/attributes/audio/request";
+import { clipFrameToTime, clipTimeToFrame } from "@/runtime/frame-time";
 import { Rect } from "@/components/builtins/geometry/geometry";
 import type { PlaybackController } from "@/runtime/playback-controller";
 import { SETTLE_PASSES } from "@/runtime/settle";
@@ -243,23 +245,132 @@ describe("PlaybackController – play / pause wiring", () => {
 
 describe("PlaybackController – tick loop", () => {
     it("syncs audio and renders on each tick within the timeline", async () => {
-        const { clock, audio, rc } = makeController();
+        const { controller, clock, audio, rc } = makeController();
+        controller.play();
         const before = rc.renderCount;
         await clock.simulateTick(0.5);
 
         expect(audio.syncToCalls).toContain(0.5);
         expect(rc.renderCount).toBeGreaterThan(before);
-        expect(clock.isPlaying).toBe(false);
+        expect(clock.isPlaying).toBe(true);
     });
 
-    it("pauses automatically once a tick reaches the final frame", async () => {
+    it("pauses automatically once a tick reaches the final frame, and syncs no sound after the pause", async () => {
         const { controller, clock, audio } = makeController();
         controller.play();
         expect(clock.isPlaying).toBe(true);
         await clock.simulateTick(1.0);
 
         expect(clock.isPlaying).toBe(false);
-        expect(audio.syncToCalls).toContain(1.0);
+        expect(audio.stopCount).toBeGreaterThanOrEqual(1);
+        expect(audio.syncToCalls).not.toContain(1.0);
+    });
+});
+
+/** Starts a scheduled sound only when it is not already playing, as a Web Audio device does, and logs each start. */
+class StartOnceSink extends FakeAudioSink {
+    readonly playing = new Set<string>();
+    readonly starts: { src: string; at: number }[] = [];
+    private requests: readonly AudioRequest[] = [];
+
+    override schedule(requests: readonly AudioRequest[]): void {
+        super.schedule(requests);
+        this.requests = requests;
+        for (const id of this.playing) if (!requests.some((r) => r.id === id)) this.playing.delete(id);
+    }
+    override syncTo(clipTime: number): void {
+        super.syncTo(clipTime);
+        const live = this.requests.filter((r) => clipTime >= r.startAt && clipTime < r.endAt);
+        for (const id of this.playing) if (!live.some((r) => r.id === id)) this.playing.delete(id);
+        for (const req of live) {
+            if (this.playing.has(req.id)) continue;
+            this.playing.add(req.id);
+            this.starts.push({ src: req.src, at: clipTime });
+        }
+    }
+    override play(time: number, speed: number, reverse: boolean): void {
+        super.play(time, speed, reverse);
+        this.syncTo(time);
+    }
+    override stop(): void {
+        super.stop();
+        this.playing.clear();
+    }
+}
+
+describe("PlaybackController – sound across a pause, a restart and a seek", () => {
+    const bed = () => node("bed", "sound", { src: "bed.mp3" });
+
+    /** A bed under the whole second. */
+    function openBed(doc = project([track("a", comp([bed()], [1]))])) {
+        const audio = new StartOnceSink();
+        return { ...openController(doc, { audioDevice: audio }), audio };
+    }
+
+    it("leaves no sound playing when a pause lands while a tick loads", async () => {
+        const { controller, clock, audio } = openBed();
+        await controller.seek(0);
+        controller.play();
+        expect(audio.playing.size).toBe(1);
+
+        const tick = clock.simulateTick(0.5);
+        controller.pause();
+        await tick;
+
+        expect(audio.playing.size).toBe(0);
+    });
+
+    it("leaves no sound playing when the run ends inside a sound, so the replay starts it afresh", async () => {
+        // Placed at 0.1 s, a 0.2 s sound ends at 0.1 + 0.2 = 0.30000000000000004 s, past the project's 0.3 s end,
+        // so the tick that ends the run lands inside it.
+        const { controller, clock, audio } = openBed(project([
+            track("a", comp([{ ...bed(), endAt: 0.2 }], [0.2]), { startAt: 0.1 }),
+        ]));
+        await controller.seek(0);
+        controller.play();
+        await clock.simulateTick(0.1);
+        await clock.simulateTick(0.2);
+        await clock.simulateTick(0.3);
+        expect(clock.isPlaying).toBe(false);
+        expect(audio.playing.size).toBe(0);
+
+        controller.play();
+        await flush();
+        await clock.simulateTick(0.1);
+
+        expect(audio.starts).toEqual([{ src: "bed.mp3", at: 0.1 }, { src: "bed.mp3", at: 0.1 }]);
+    });
+
+    it("seekWhilePlaying starts the sound again at the new position", async () => {
+        const { controller, clock, audio } = openBed();
+        await controller.seek(0);
+        controller.play();
+        await clock.simulateTick(0.5);
+
+        controller.seekWhilePlaying(2);
+
+        expect(controller.isPlaying).toBe(true);
+        expect(audio.starts).toEqual([{ src: "bed.mp3", at: 0 }, { src: "bed.mp3", at: clipFrameToTime(2, 10) }]);
+    });
+
+    it("a host looping on the last frame hears the sound again from the top", async () => {
+        const { controller, clock, audio } = openBed();
+        controller.onTime((t) => {
+            if (controller.isPlaying && clipTimeToFrame(t, 10) >= 9) controller.seekWhilePlaying(0);
+        });
+        await controller.seek(0);
+        controller.play();
+        await clock.simulateTick(0.9);
+
+        expect(controller.currentFrame).toBe(0);
+        expect(audio.starts).toEqual([{ src: "bed.mp3", at: 0 }, { src: "bed.mp3", at: 0 }]);
+    });
+
+    it("seekWhilePlaying on a paused clock starts no sound", async () => {
+        const { controller, audio } = openBed();
+        await controller.seek(5);
+        controller.seekWhilePlaying(2);
+        expect(audio.playing.size).toBe(0);
     });
 });
 
@@ -585,15 +696,13 @@ describe("PlaybackController – dispose", () => {
 
 describe("PlaybackController – seekWhilePlaying", () => {
     it("moves the clock to the frame, in seconds, without pausing it", () => {
-        const { controller, clock, audio } = makeController();
+        const { controller, clock } = makeController();
         controller.play();
-        const stopped = audio.stopCount;
 
         controller.seekWhilePlaying(6);
 
         expect(clock.seekCalls.at(-1)).toBeCloseTo(0.6, 9);
         expect(controller.isPlaying).toBe(true);
-        expect(audio.stopCount).toBe(stopped);
     });
 
     it("clamps to the start and to the end of the timeline", () => {
