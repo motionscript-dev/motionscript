@@ -29,7 +29,9 @@ Usage: motionscript <command> [options]   (add --json to any command for machine
                       a style: theme colours and type, its fonts from ~/.motionscript/fonts (fetched once; bundled
                       ones stand in offline or with --no-install)
   doctor              What this machine can render (GPU, ffmpeg) and which editors are installed
-  nodes [type]        The node types a document may name (components/ included); with a type, its props and commands
+  nodes [type]        The node types a document may name (components/ included); with a type, its props and commands.
+                      --json lists what a type adds to its base (node2d, node3d, audio), which \`nodes base\` shows;
+                      --all gives every prop and command of it
   check [file]        Problems a render would hit: unknown types, missing assets, undeclared fonts; and where nodes
                       land once each command settles: off the frame, outside the safe area, text on text or
                       spilling out of its box (--no-layout skips that)

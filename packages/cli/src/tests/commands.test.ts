@@ -123,10 +123,33 @@ describe('motionscript', () => {
         ]));
     });
 
-    it('describes a node type with its commands', async () => {
-        const rect = await run(['nodes', 'rect']);
-        expect(rect.code).toBe(0);
-        expect(Object.keys((rect.json as { commands: object }).commands)).toContain('moveTo');
+    it('describes a node type by what it adds to the base every 2D node shares', async () => {
+        type Described = { base?: string; properties: Record<string, unknown>; commands: Record<string, unknown> };
+        const text = await run(['nodes', 'text']);
+        expect(text.code).toBe(0);
+        const own = text.json as Described;
+        expect(own.base).toBe('node2d');
+        expect(Object.keys(own.properties)).toEqual(expect.arrayContaining(['text', 'fill', 'stroke', 'start', 'end', 'fontSize']));
+        expect(own.properties).not.toHaveProperty('x');
+        expect(own.commands).not.toHaveProperty('moveTo');
+        expect(own.commands).toHaveProperty('progressTo');
+
+        const { bases } = (await run(['nodes', 'base'])).json as { bases: Record<string, Described> };
+        expect(Object.keys(bases)).toEqual(['node2d', 'node3d', 'audio']);
+        expect(bases.node2d.properties).toHaveProperty('x');
+        expect(bases.node2d.commands).toHaveProperty('moveTo');
+        expect(bases.node3d.properties).toHaveProperty('z');
+        // The base and the type together are the whole of it, which --all still gives.
+        const all = (await run(['nodes', 'text', '--all'])).json as Described;
+        expect(all.base).toBeUndefined();
+        expect(Object.keys(all.properties).sort()).toEqual([...new Set([...Object.keys(bases.node2d.properties), ...Object.keys(own.properties)])].sort());
+        expect(Object.keys(all.commands).sort()).toEqual([...new Set([...Object.keys(bases.node2d.commands), ...Object.keys(own.commands)])].sort());
+
+        const listed = (await run(['nodes'])).json as { bases: object; nodes: Array<{ key: string; base: string; commands: string[] }> };
+        expect(listed.bases).toEqual(bases);
+        const rect = listed.nodes.find((n) => n.key === 'rect');
+        expect(rect).toMatchObject({ base: 'node2d', commands: expect.arrayContaining(['progressTo']) });
+        expect(rect?.commands).not.toContain('moveTo');
     });
 
     it('writes --json output on one line', async () => {

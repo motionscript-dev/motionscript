@@ -17,6 +17,7 @@ const OPTIONS = {
     force: { type: 'boolean' },
     'no-install': { type: 'boolean' },
     'no-layout': { type: 'boolean' },
+    all: { type: 'boolean' },
     every: { type: 'string' },
     from: { type: 'string' },
     to: { type: 'string' },

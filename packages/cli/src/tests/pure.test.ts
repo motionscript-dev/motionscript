@@ -7,6 +7,7 @@ import { parseInvocation, parseSize } from '../args.js';
 import { parseAt, stillFileName } from '../commands/still.js';
 import { starterDocument } from '../commands/init.js';
 import { nearestAlignment } from '../commands/check.js';
+import { baseOf, baseSets, ownPart } from '../commands/nodes.js';
 import { baseFamily, faceOf, imageSize, readFontFace, scanAssets } from '../manifest.js';
 import { FONTS_DIR } from '../paths.js';
 import { CliError } from '../output.js';
@@ -94,6 +95,32 @@ describe('arguments', () => {
         expect(parseAt('first,mid,last,42,2.5s,1.5', 30).map((a) => a.frame)).toEqual(['first', 'mid', 'last', 42, 75, 45]);
         expect(() => parseAt('soon', 30)).toThrow(CliError);
         expect(stillFileName('2.5s')).toBe('2.5s.png');
+    });
+});
+
+describe('node bases', () => {
+    const arg = (key: string) => ({ key, kind: 'unknown' as const });
+    const shape = (extra: Record<string, unknown>, width = 0) => ({
+        properties: { x: { kind: 'number', default: 0 }, width: { kind: 'number', default: width }, ...extra } as never,
+        commands: { moveTo: { args: [arg('x')] } } as never,
+    });
+
+    it('shares what every member of a base has, as most describe it, and keeps what a type changes', () => {
+        const rect = shape({ fill: { kind: 'fill' } });
+        const label = shape({ text: { kind: 'string' } }, 100);
+        const sets = baseSets([rect, label, shape({})]);
+        expect(Object.keys(sets.node2d.properties)).toEqual(['x', 'width']);
+        expect(sets.node2d.properties.width).toEqual({ kind: 'number', default: 0 });
+        expect(Object.keys(sets.node2d.commands)).toEqual(['moveTo']);
+        expect(ownPart(label, sets.node2d).properties).toEqual({ width: { kind: 'number', default: 100 }, text: { kind: 'string' } });
+        expect(ownPart(rect, sets.node2d).commands).toEqual({});
+        expect(baseOf({ properties: { x: {}, z: {} } as never, commands: {} })).toBe('node3d');
+        expect(baseOf({ properties: { volume: {} } as never, commands: {} })).toBe('audio');
+    });
+
+    it('names a style\'s presets instead of spelling them out', () => {
+        const chart = shape({ style: { kind: 'style', presets: { paper: { ink: '#000' }, neon: { ink: '#0f0' } } } });
+        expect(ownPart(chart, baseSets([chart, shape({})]).node2d).properties.style).toEqual({ kind: 'style', presets: ['paper', 'neon'] });
     });
 });
 
