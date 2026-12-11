@@ -5,6 +5,8 @@ export interface DocNode {
     type?: string;
     parentId?: string | null;
     props?: Record<string, unknown>;
+    startAt?: number;
+    endAt?: number | null;
 }
 
 export interface DocCommand {

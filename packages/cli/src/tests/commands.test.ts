@@ -372,6 +372,18 @@ describe('motionscript', () => {
         ]));
     });
 
+    it('warns where a track holds still too long', async () => {
+        const dir = path.join(root, 'held');
+        await run(['init', dir, '--name', 'Held', '--duration', '8']);
+        // The starter fades its title in over 0.5-1.5 s, then holds: 5 s of 8 before the end card.
+        const doc = JSON.parse(fs.readFileSync(path.join(dir, 'video.json'), 'utf8')) as { tracks: Array<{ id: string; clip: { commands: unknown[] } }> };
+        const held = issuesOf(await run(['check', '--cwd', dir])).filter((i) => /nothing moves/.test(i.message));
+        expect(held).toEqual([expect.objectContaining({ severity: 'warning', path: 'tracks[0]', message: expect.stringContaining(`on track ${doc.tracks[0].id}.`) })]);
+        doc.tracks[0].clip.commands.push({ id: 'drift', type: 'scaleTo', targetId: 'title', at: 1.5, duration: 5, args: { scale: 1.03 } });
+        fs.writeFileSync(path.join(dir, 'video.json'), JSON.stringify(doc));
+        expect(issuesOf(await run(['check', '--cwd', dir])).filter((i) => /nothing moves/.test(i.message))).toEqual([]);
+    });
+
     it('warns on a render that never draws, and only then', async () => {
         const dir = path.join(root, 'lint-render');
         await run(['init', dir, '--name', 'Render']);

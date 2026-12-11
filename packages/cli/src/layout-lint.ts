@@ -8,6 +8,55 @@ const OFF_FRAME = 0.02;
 const SAFE_MARGIN = 0.05;
 /** Frames measured at most, so a long project stays quick to check. */
 const MAX_FRAMES = 120;
+/** Seconds of stillness on a track that read as a dead stretch. */
+const DEAD_STRETCH = 2.5;
+/** The last track's closing seconds: its end card, meant to hold. */
+const END_CARD = 1.5;
+
+/**
+ * The stretches of a composition track where nothing moves for more than 2.5 s: no command running (each pass of a
+ * loop counted, an unlimited loop to the clip's end) and no video playing. The last track's final 1.5 s is its end
+ * card and never counts.
+ */
+export function deadStretches(clips: readonly TimedClip[], fps: number): CheckIssue[] {
+    const issues: CheckIssue[] = [];
+    const pictures = clips.filter((c) => c.kind === 'composition' && c.end > c.start);
+    const lastEnd = Math.max(...pictures.map((c) => c.end));
+    for (const clip of pictures) {
+        const length = (clip.end - clip.start) / fps;
+        const busy: Array<[number, number]> = [];
+        for (const command of clip.commands) {
+            const duration = command.duration ?? 0;
+            if (duration <= 0) continue;
+            const at = command.at ?? 0;
+            const count = command.loop?.count;
+            busy.push([at, count === null ? length : at + duration * (typeof count === 'number' ? Math.max(0, Math.floor(count)) + 1 : 1)]);
+        }
+        for (const node of clip.nodes) {
+            if (node.type === 'video') busy.push([node.startAt ?? 0, node.endAt ?? length]);
+        }
+        busy.sort((a, b) => a[0] - b[0]);
+        const until = clip.end === lastEnd ? length - END_CARD : length;
+        let still = 0;
+        const hold = (from: number, to: number) => {
+            if (to - from <= DEAD_STRETCH + 1e-9) return;
+            const [a, b] = [Math.round(clip.start + from * fps), Math.round(clip.start + to * fps)];
+            issues.push({
+                severity: 'warning',
+                path: clip.at.replace(/\.clip$/, ''),
+                message: `From ${secondsLabel(a, fps)} to ${secondsLabel(b, fps)} (frames ${a}–${b}) nothing moves on track ${clip.id}.`,
+                fix: 'Give the hold one small live move (a slow drift or scale of 2–4 %, a pulse), start the next beat sooner, or cut the beat shorter.',
+            });
+        };
+        for (const [start, end] of busy) {
+            if (start >= until) break;
+            hold(still, start);
+            still = Math.max(still, end);
+        }
+        hold(still, until);
+    }
+    return issues;
+}
 
 /**
  * Where nodes sit once each command has settled, and halfway through each track: a node more than 2% off the
@@ -17,6 +66,7 @@ const MAX_FRAMES = 120;
 export async function layoutIssues(engine: MotionScriptServerEngine, document: unknown): Promise<CheckIssue[]> {
     const timeline = await engine.timeline({ document });
     const clips = timedClips(document, timeline);
+    const dead = deadStretches(clips, timeline.fps);
     const wanted = new Set<number>();
     for (const clip of clips) {
         if (clip.kind === 'audio' || clip.end <= clip.start) continue;
@@ -141,7 +191,7 @@ export async function layoutIssues(engine: MotionScriptServerEngine, document: u
             }
         }
     }
-    return [...found.values()];
+    return [...found.values(), ...dead];
 }
 
 function describe(clip: TimedClip, at: number): string {

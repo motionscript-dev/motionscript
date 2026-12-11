@@ -8,6 +8,8 @@ import { parseAt, stillFileName } from '../commands/still.js';
 import { starterDocument } from '../commands/init.js';
 import { nearestAlignment } from '../commands/check.js';
 import { doctorSummary } from '../commands/doctor.js';
+import type { TimedClip } from '../frames.js';
+import { deadStretches } from '../layout-lint.js';
 import { baseOf, baseSets, ownPart } from '../commands/nodes.js';
 import { baseFamily, faceOf, imageSize, readFontFace, scanAssets } from '../manifest.js';
 import { FONTS_DIR } from '../paths.js';
@@ -96,6 +98,36 @@ describe('arguments', () => {
         expect(parseAt('first,mid,last,42,2.5s,1.5', 30).map((a) => a.frame)).toEqual(['first', 'mid', 'last', 42, 75, 45]);
         expect(() => parseAt('soon', 30)).toThrow(CliError);
         expect(stillFileName('2.5s')).toBe('2.5s.png');
+    });
+});
+
+describe('dead stretches', () => {
+    // 10 s at 30 fps; a beat at 0-1 s and another at 6-7 s leave 1-6 s still.
+    const track = (commands: TimedClip['commands'], extra: Partial<TimedClip> = {}): TimedClip => ({
+        id: 'scene', kind: 'composition', at: 'tracks[0].clip', start: 0, end: 300, nodes: [], commands: [{ at: 0, duration: 1 }, { at: 6, duration: 1 }, ...commands], ...extra,
+    });
+
+    it('warns on a track where nothing moves for more than 2.5 s', () => {
+        expect(deadStretches([track([])], 30)).toEqual([{
+            severity: 'warning',
+            path: 'tracks[0]',
+            message: 'From 1.00s to 6.00s (frames 30\u2013180) nothing moves on track scene.',
+            fix: expect.stringMatching(/^Give the hold one small live move/),
+        }]);
+    });
+
+    it('takes a slow drift, an unlimited loop or a playing video as movement', () => {
+        expect(deadStretches([track([{ at: 1, duration: 5, type: 'moveTo' }])], 30)).toEqual([]);
+        expect(deadStretches([track([{ at: 1.5, duration: 0.5, loop: { count: null } }])], 30)).toEqual([]);
+        expect(deadStretches([track([{ at: 1.5, duration: 0.5, loop: { count: 1 } }])], 30)).toHaveLength(1);
+        expect(deadStretches([track([], { nodes: [{ id: 'v', type: 'video', startAt: 1 }] })], 30)).toEqual([]);
+    });
+
+    it('leaves the last track\'s final 1.5 s to its end card, and counts it on an earlier track', () => {
+        // Still from 7 s: 3 s to the end, 1.5 s once the end card is set aside.
+        const ending = (start: number, id: string): TimedClip => ({ ...track([]), id, start, end: start + 300, commands: [{ at: 0, duration: 7 }] });
+        expect(deadStretches([ending(0, 'last')], 30)).toEqual([]);
+        expect(deadStretches([ending(0, 'first'), ending(300, 'last')], 30)).toEqual([expect.objectContaining({ message: expect.stringMatching(/^From 7\.00s to 10\.00s .* on track first\.$/) })]);
     });
 });
 
