@@ -41,6 +41,7 @@ export async function pull(ctx: Context): Promise<Outcome> {
     const missingFonts = exported.missingFonts.filter((family) => !declared.has(family.toLowerCase()));
     const lines = [
         `Wrote ${documentPath} from "${exported.name ?? 'the open project'}" in ${editor.name}${exported.files.length ? `, with ${exported.files.length} file${exported.files.length === 1 ? '' : 's'} in public/` : ''}.`,
+        ...exported.components.map((c) => `Wrote components/${c.slug}/ (the "${c.key}" node type).`),
         ...(backup ? [`The previous version is ${backup}.`] : []),
         ...missingFonts.map((family) => `note: "${family}" is not in public/fonts; run \`motionscript fonts add "${family}"\` before rendering.`),
     ];

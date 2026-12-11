@@ -10,6 +10,7 @@ import {
     type CommandArgDescriptor,
     type DynamicNodeConfig,
     type FrameRange,
+    type PlaybackController,
     type NodeLayoutDescriptor,
     type NodePropertyDescriptor,
     type RegistryVocabulary,
@@ -58,6 +59,61 @@ export interface ServerImageOptions {
     frame?: number | 'first' | 'last';
     scale?: number;
     format?: 'png' | 'jpeg';
+}
+
+export interface ServerImagesOptions {
+    /** The document to render: the object, or its JSON text. Defaults to the entry's `default` project. */
+    document?: unknown;
+    frames: readonly number[];
+    scale?: number;
+    format?: 'png' | 'jpeg';
+}
+
+export interface ServerTimeline {
+    fps: number;
+    width: number;
+    height: number;
+    totalFrames: number;
+    /** In paint order, the first at the back; `end` is the first frame after the track. */
+    tracks: Array<{ id: string; kind: string; start: number; end: number }>;
+}
+
+export interface ServerLayoutOptions {
+    /** The document to measure: the object, or its JSON text. Defaults to the entry's `default` project. */
+    document?: unknown;
+    frames: readonly number[];
+}
+
+/** An axis-aligned box in output pixels, origin top left, y down: around the corners of a rotated node. */
+export interface ServerPixelBounds {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+}
+
+export interface ServerLayoutBox extends ServerPixelBounds {
+    /** The runtime node's id: the document node's id. */
+    id: string;
+    /** Structural, from the track's root: `"0.2"` is the root's first child's third. */
+    path: string;
+    opacity: number;
+}
+
+/** Around the glyphs as set, which a fixed-size text box can be smaller than. */
+export interface ServerLayoutText extends ServerPixelBounds {
+    path: string;
+    text: string;
+    lines: number;
+}
+
+export interface ServerLayoutFrame {
+    frame: number;
+    /** The topmost track drawing at this frame, whose nodes these are. */
+    trackId: string | null;
+    /** In paint order. Hidden and fully transparent nodes are left out. */
+    nodes: ServerLayoutBox[];
+    texts: ServerLayoutText[];
 }
 
 export interface ServerImage {
@@ -175,6 +231,84 @@ export class MotionScriptServerEngine {
                     onIssue: warnIssue,
                 });
                 return { bytes: asBuffer(still.bytes), frame: still.frame, totalFrames: still.totalFrames };
+            } finally {
+                session.dispose();
+            }
+        });
+    }
+
+    /** One image per frame, in order, from one session: what a contact sheet or a frame-by-frame check asks for. */
+    async renderImages(options: ServerImagesOptions): Promise<ServerImage[]> {
+        const { engine, project } = await this.engine();
+        return this.reporting(async () => {
+            const session = engine.open({ document: documentOf(options.document, project) as never });
+            try {
+                const images: ServerImage[] = [];
+                for (const frame of options.frames) {
+                    const still = await session.image({ frame: { kind: 'frame', frame }, scale: options.scale, format: options.format, onIssue: warnIssue });
+                    images.push({ bytes: asBuffer(still.bytes), frame: still.frame, totalFrames: still.totalFrames });
+                }
+                return images;
+            } finally {
+                session.dispose();
+            }
+        });
+    }
+
+    /** The document's frame rate, size and length, and where each track sits, in frames. */
+    async timeline(options: { document?: unknown } = {}): Promise<ServerTimeline> {
+        const { engine, project } = await this.engine();
+        return this.reporting(async () => {
+            const session = engine.open({ document: documentOf(options.document, project) as never });
+            try {
+                const resolved = resolveProjectDocument(documentOf(options.document, project) as never, {}, engine);
+                const fps = session.fps;
+                return {
+                    fps,
+                    width: session.viewport.width,
+                    height: session.viewport.height,
+                    totalFrames: session.totalFrames,
+                    tracks: resolved.tracks.map((track) => ({
+                        id: track.id,
+                        kind: track.clip.kind,
+                        start: Math.round((track.startAt ?? 0) * fps),
+                        end: Math.round(((track.startAt ?? 0) + track.duration) * fps),
+                    })),
+                };
+            } finally {
+                session.dispose();
+            }
+        });
+    }
+
+    /**
+     * Where every drawn node sits at each frame, in output pixels (origin top left, y down), and the extent of
+     * each text's set glyphs: enough to find a node off the frame or two texts on top of each other.
+     */
+    async layout(options: ServerLayoutOptions): Promise<ServerLayoutFrame[]> {
+        const { engine, project } = await this.engine();
+        return this.reporting(async () => {
+            const session = engine.open({ document: documentOf(options.document, project) as never });
+            try {
+                const { width, height } = session.viewport;
+                const out: ServerLayoutFrame[] = [];
+                for (const frame of options.frames) {
+                    await session.seekFrame(frame);
+                    const controller = session.controller;
+                    const nodes: ServerLayoutBox[] = [];
+                    const texts: ServerLayoutText[] = [];
+                    for (const box of controller.getNodeBoxes()) {
+                        const corners = [box.topLeft, box.topRight, box.bottomRight, box.bottomLeft].map((p) => toPixels(p, width, height));
+                        nodes.push({ id: box.id, path: box.path, opacity: box.opacity, ...boundsOf(corners) });
+                        const text = textLayoutOf(controller, box.path);
+                        if (text && text.carets.length > 0) {
+                            const ink = text.carets.flatMap((c) => [toPixels(c.top, width, height), toPixels(c.bottom, width, height)]);
+                            texts.push({ path: box.path, text: text.text, lines: text.lines.length, ...boundsOf(ink) });
+                        }
+                    }
+                    out.push({ frame, trackId: controller.currentTrackId, nodes, texts });
+                }
+                return out;
             } finally {
                 session.dispose();
             }
@@ -389,6 +523,28 @@ export class MotionScriptServerEngine {
 
 function warnIssue(issue: RenderIssue): void {
     console.warn(`[render issue] ${issue.kind}${issue.feature ? ` ${issue.feature}` : ''}${issue.nodeId ? ` on ${issue.nodeId}` : ''}: ${issue.message}`);
+}
+
+/** `null` for a text the renderer cannot set (no font family): the draw reports that, not the measurement. */
+function textLayoutOf(controller: { getTextLayout(path: string): ReturnType<PlaybackController['getTextLayout']> }, path: string) {
+    try {
+        return controller.getTextLayout(path);
+    } catch {
+        return null;
+    }
+}
+
+/** Scene space is centred, y up. */
+function toPixels(point: { x: number; y: number }, width: number, height: number): { x: number; y: number } {
+    return { x: width / 2 + point.x, y: height / 2 - point.y };
+}
+
+function boundsOf(points: Array<{ x: number; y: number }>): ServerPixelBounds {
+    const xs = points.map((p) => p.x);
+    const ys = points.map((p) => p.y);
+    const x = Math.min(...xs);
+    const y = Math.min(...ys);
+    return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
 }
 
 function asBuffer(bytes: Uint8Array): Buffer {

@@ -61,7 +61,11 @@ const KIND_TYPE: Partial<Record<EffectParamDescriptor["kind"], ScalarType>> = {
     axis: "vec2f",
 };
 
-function encode(p: EffectParamDescriptor, value: unknown): number | readonly number[] {
+function encode(p: EffectParamDescriptor, given: unknown): number | readonly number[] {
+    // core fills a stored effect's missing parameters, but an effect that reaches a port some other way must not
+    // crash the frame: an absent value packs as its spec default, else zeros.
+    const value = given ?? p.default;
+    if (value === undefined || value === null) return p.kind === "number" || p.kind === "boolean" || p.kind === "enum" ? 0 : new Array<number>(fieldFloats(KIND_TYPE[p.kind]!)).fill(0);
     switch (p.kind) {
         case "number": return value as number;
         case "boolean": return value ? 1 : 0;

@@ -1,0 +1,118 @@
+{
+  "id": "flat-pitch",
+  "name": "Flat Pitch",
+  "description": "Flat cobalt, lime and pink on cream, set in one wide geometric face; each slide grows out of the last shape.",
+  "tags": {
+    "mood": [
+      "bold",
+      "optimistic"
+    ],
+    "energy": "punchy",
+    "use": [
+      "pitch",
+      "startup",
+      "announcement"
+    ]
+  },
+  "theme": {
+    "colors": {
+      "background": "#F4F1E8",
+      "surface": "#FFFFFF",
+      "ink": "#0E0E0E",
+      "muted": "#4A4A46",
+      "primary": "#2B3BFF",
+      "secondary": "#FF7A9A",
+      "accent": "#C8F03C",
+      "rule": "#D9D5CA"
+    },
+    "typography": {
+      "default": {
+        "fontFamily": "Unbounded",
+        "fontSize": 52,
+        "fontWeight": 400,
+        "lineHeight": 1.35,
+        "fill": "ink"
+      },
+      "title": {
+        "fontFamily": "Unbounded",
+        "fontSize": 112,
+        "fontWeight": 700,
+        "letterSpacing": -3,
+        "lineHeight": 1.05,
+        "fill": "ink"
+      },
+      "heading": {
+        "fontFamily": "Unbounded",
+        "fontSize": 64,
+        "fontWeight": 700,
+        "letterSpacing": -1,
+        "lineHeight": 1.1,
+        "fill": "ink"
+      },
+      "body": {
+        "fontFamily": "Unbounded",
+        "fontSize": 52,
+        "fontWeight": 400,
+        "lineHeight": 1.35,
+        "fill": "ink"
+      },
+      "label": {
+        "fontFamily": "Unbounded",
+        "fontSize": 36,
+        "fontWeight": 700,
+        "fill": "muted"
+      },
+      "figure": {
+        "fontFamily": "Unbounded",
+        "fontSize": 296,
+        "fontWeight": 900,
+        "letterSpacing": -12,
+        "lineHeight": 1,
+        "fill": "primary"
+      }
+    }
+  },
+  "fonts": [
+    {
+      "family": "Unbounded",
+      "fallback": "Inter"
+    },
+    {
+      "family": "JetBrains Mono",
+      "fallback": "JetBrains Mono"
+    }
+  ],
+  "motion": {
+    "entrance": {
+      "kind": "pop",
+      "seconds": 0.4
+    },
+    "stagger": 0.08,
+    "eases": {
+      "enter": {
+        "kind": "out",
+        "args": {
+          "type": "back",
+          "overshoot": 1.6
+        }
+      },
+      "exit": {
+        "kind": "in",
+        "args": "cubic"
+      },
+      "move": {
+        "kind": "inOut",
+        "args": "cubic"
+      }
+    },
+    "overshoot": 1.6
+  },
+  "background": {
+    "fill": "background",
+    "texture": "none"
+  },
+  "avoid": [
+    "outlines",
+    "photos"
+  ]
+}

@@ -13,26 +13,42 @@ npx @motionscript/cli still --at first,1s,last
 npx @motionscript/cli render               # out/my-video.mp4
 ```
 
-Every command takes `--json` (one JSON value on stdout; progress and warnings on
+Every command takes `--json` (one JSON value on stdout, on one line; progress and warnings on
 stderr; exit code 1 on failure, with `{ "error": { code, message, fix } }`) and
 `--cwd <dir>`. `motionscript --help` lists the options.
 
 | Command | Does |
 | --- | --- |
-| `init [dir]` | `video.json` (a one-scene project document), `public/`, `.gitignore`. `--size 1920x1080\|landscape\|short\|square`, `--fps`, `--duration`, `--name`, `--force`. `--code` makes a package whose `src/project.ts` can add node types of its own, and installs it. |
-| `doctor` | Node, the renderer build, the GPU adapter, ffmpeg and ffprobe, the audio mixer, each with the fix for this OS; the project here; the registered editors. Exit 1 when stills cannot render. |
-| `nodes [type]` | Every node type a document may name, with its commands; with a type, its props (the starting state) and each command's arguments. |
-| `check [file]` | Node types and commands the engine cannot build, structural errors, files missing from `public/`, undeclared fonts and missing italics, `path` data drawn at pixel scale, map nodes with no map data, and `to`/`set` where a named command says it better. Exit 1 on an error. |
-| `still [file]` | PNGs of frames: `--at first,mid,last,90,2.5s` (a whole number is a frame, a decimal or `s` a time), `--scale` (default 0.5), `--out` (default `out/stills`). |
+| `init [dir]` | `video.json` (a one-scene project document), `public/`, `.gitignore`. `--size 1920x1080\|landscape\|short\|square`, `--fps`, `--duration`, `--name`, `--force`. `--code` makes a package whose `src/project.ts` can add node types of its own, and installs it. `init --component "<Name>"` starts `components/<slug>/node.tsx` in a document project. `--style <id\|auto>` starts it in a style (see Styles); `auto` takes the least recently used one, among those `--tag` matches. Its fonts are copied into `public/fonts/` from the machine's font cache (`$MOTIONSCRIPT_HOME/fonts/`), fetched into it first; `--no-install` uses only what is cached, and the bundled faces stand in for the rest. |
+| `doctor` | Node, the renderer build, the GPU adapter, ffmpeg and ffprobe, the audio mixer, each with the fix for this OS; the project here; the registered editors. Exit 1 when stills cannot render. `--json` is a summary: `{ version, ok, stills, video, node, gpu, ffmpeg, problems: [{ what, fix }], editors: [{ name, running, ready }] }`; `--verbose` adds every probe's full report, the project and the editor files. |
+| `nodes [type]` | Every node type a document may name, with its commands (a component's with `origin: "components/<slug>"`); with a type, its props (the starting state) and each command's arguments. Under `--json` a type lists only what it adds to its `base` (`node2d`, `node3d` or `audio`: the position, transform, layout and timing props and commands every node of that kind shares), plus any shared prop it describes differently; a chart style's presets are listed by name. `nodes --json` and `nodes base --json` give each base once. `--all` gives the whole of each type, as the plain output does. |
+| `check [file]` | Node types and commands the engine cannot build, structural errors, files missing from `public/`, undeclared fonts and missing italics, `path` data drawn at pixel scale, map nodes with no map data, `to`/`set` where a named command says it better, alignments that are not one of the nine names, `moveTo` paths in unit-box units, and each component's compile errors (by file and line) and design-rule warnings, including a `render` that never draws. Then where nodes land once each command settles and halfway through each track, as warnings: a node more than 2% off the frame, text outside the 5% title-safe margin, text on top of text or across the edge of a large node, text spilling out of its own box, and a track where nothing moves for more than 2.5 s: no command running (each loop pass counted, an unlimited loop to the clip's end) and no video playing, the last track's final 1.5 s left to its end card (`--no-layout` skips this). `--motion` also renders the timeline at 160 px wide, ten samples a second, and warns where the picture itself holds for more than 2.5 s, which the commands miss when a drift runs under the whole clip: a sample counts as still when some frame 0.7 to 1.3 s before it looks the same (no 8 px tile's mean luma moved by 18 or more), so a slow drift or a pulse reads as still and a 0.4 s entrance does not. It adds a few seconds (about 4.5 s for a 30 s clip on a fast GPU), so it is off by default. Exit 1 on an error. |
+| `still [file]` | PNGs of frames: `--at first,mid,last,90,2.5s` (a whole number is a frame, a decimal or `s` a time), `--scale` (default 0.5), `--out` (default `out/stills`). `--style a,b,c` renders the frame (`--at`, default `mid`) under each style into `out/style-frames/<id>.png`, each set in its own families from the font cache (fetched into it unless `--no-install`, never into `public/`). |
+| `filmstrip [file]` | Contact sheets of the timeline, each frame labelled with its number and time: every `--every` seconds (default 0.5), each track's first and last frame, and the frame each command settles on. `--from`/`--to` (`2.5s` or `90f`), `--scale` (default 0.2), `--cols` (default 4, six rows a sheet), `--out` (default `out/filmstrip`). `--json` gives `{ sheets: [{ file, cells: [{ frame, time, track, reason, x, y, w, h }] }] }`. |
 | `render [file]` | The video: `--out` (`.mp4` or `.webm`), `--codec avc\|hevc\|av1\|vp9`, `--quality high\|standard`, `--scale`. |
+| `styles [id]` | The style library, `--tag` filtering by mood, energy or use (`calm`, `punchy`, `finance`, …); with an id, the style whole. |
 | `fonts` | The font faces a render can use. `fonts add "<Family>"…` downloads a Google Fonts family, every weight and italic, into `public/fonts/`. |
 | `editors` | Editors registered on this machine and whether they run and can take a document. |
-| `open [file]` | Hands the document to an editor, starting an installed one when none runs. The first time it imports a new project and records it in `.motionscript/editor.json` beside the document; after that it updates that project in place. `--into <projectId>` names the project to update, `--new` imports a copy. |
-| `pull [file]` | Writes the project open in the editor back to the document, with the media it uses in `public/`: edits made in the editor come home. Refuses unless the open project is the linked one (or `--project <id>`); the replaced file is kept in `.motionscript/<name>.before-pull.json`. |
+| `open [file]` | Hands the document to an editor, starting an installed one when none runs. The first time it imports a new project and records it in `.motionscript/editor.json` beside the document; after that it updates that project in place. `--into <projectId>` names the project to update, `--new` imports a copy. A project with `components/` opens only in an editor that imports them; another refuses it (`NOT_SUPPORTED`) and imports nothing. |
+| `pull [file]` | Writes the project open in the editor back to the document, with the media it uses in `public/`: edits made in the editor come home. Refuses unless the open project is the linked one (or `--project <id>`); the replaced file is kept in `.motionscript/<name>.before-pull.json`. The component folders the editor writes under `components/` are listed, one line each (`--json`: `components: [{ slug, key }]`). |
 | `mcp --surface <name>` | An MCP server on stdio that forwards to the running editor's MCP surface, and lists no tools while none runs. |
 
 `still`, `render` and `open` run `check` first and refuse a document with errors
 (`--force` renders anyway). `[file]` defaults to `./video.json`.
+
+## Styles
+
+A style is a document `theme` and a way of moving: eight colour tokens
+(`background`, `surface`, `ink`, `muted`, `primary`, `secondary`, `accent`,
+`rule`), six type presets (`default`, `title`, `heading`, `body`, `label`,
+`figure`, chosen with a text's `variant`), the Google Fonts families they are
+set in, with a bundled face for each when it cannot be fetched, an entrance,
+stagger, eases and overshoot, and what breaks the look (`avoid`). Every style
+names the same tokens and presets, so a document that writes `"fill":
+"primary"` and `"variant": "title"` takes any of them; `check` warns on a
+colour written as hex in a themed document, since a style leaves it as it is.
+`init --style` records each pick in `$MOTIONSCRIPT_HOME/styles-recent.json`,
+which `auto` reads to stay off the styles used last.
 
 ## Projects
 
@@ -45,6 +61,23 @@ stderr; exit code 1 on failure, with `{ "error": { code, message, fix } }`) and
   this package's: a node class from a second copy of core is not an instance of
   the first copy's classes and draws as an empty placeholder. Rendering a code
   project runs its code, so read a project you were sent before rendering it.
+
+**Components** are a document project's own node types, with nothing to install:
+`components/<slug>/node.tsx` default-exports a `component2d` (or `component3d`)
+whose `key` a document names as a `type`, beside any `.ts`, `.tsx` or `.json`
+files it imports by relative path, and an optional `node.json` inspector config.
+It is the folder an editor's library keeps, so one copies across unchanged.
+Every command compiles them with esbuild (cached in
+`.motionscript/cache/components/`) and registers them on this package's engine.
+A component imports the engine from `@motionscript/sdk/v1` and a kit from its
+`/v1` (`@motionscript/charts/v1`), which link to the very modules the command
+loaded, so a component wrapping a chart draws the kit's own chart. `check`
+reports each one that does not compile or link, a key a kit already has, and
+warns where it breaks the design rules: an import that is not `/v1` or relative,
+a command named `to`/`set` or after one every shape takes, a switch or colour or
+line-weight prop where a fill or stroke belongs, more than eight props, and a
+component the document never uses. Components are code: read a project you were
+sent before rendering it.
 
 **Assets** go in `public/` and a document names them relative to it
 (`"src": "clips/intro.mp4"`). Every file there is declared to the engine for you:
@@ -91,8 +124,10 @@ one file per install, `~/.motionscript/editors/<id>.json` (mode 0600;
 - `launch` is how to start it; `running` is present while it runs and removed
   when it quits (a `running` whose `pid` is gone is stale).
 - Every request carries `Authorization: Bearer <token>`.
-- `GET status` answers `{ "ready": boolean, "workspace": string | null, "project": string | null }`;
+- `GET status` answers `{ "ready": boolean, "workspace": string | null, "project": string | null, "features"?: string[] }`;
   `ready` is false until the editor can take a document (signed in, a workspace open).
+  `features` lists `"components"` when it imports a project's `components/`: without it,
+  `open` refuses a document with components (`NOT_SUPPORTED`) and posts nothing.
 - `POST open` with `{ "path": "<absolute path to the document>", "into"?: "<projectId>" }`
   imports it, with the assets in the `public/` beside it, as a new project, or
   replaces the scenes of the project `into` names, and answers
@@ -101,7 +136,8 @@ one file per install, `~/.motionscript/editors/<id>.json` (mode 0600;
   no project. An editor that ignores `into` answers without `updated`.
 - `POST export` (optional) with `{ "path", "projectId"? }` writes the project it
   has open to `path` as a document, and the files it uses under the `public/`
-  beside it, and answers `{ "projectId", "name", "files", "missingFonts" }`;
+  beside it, and answers `{ "projectId", "name", "files", "missingFonts", "components"? }`,
+  `components` being `[{ "slug", "key" }]`, the folders it wrote under the `components/` beside it;
   `code` is `NOTHING_OPEN` or `PROJECT_NOT_OPEN` when it cannot.
 - `mcp` maps surface names to Streamable HTTP MCP endpoints; `motionscript mcp
   --surface <name>` serves the running editor's on stdio, so an agent registers

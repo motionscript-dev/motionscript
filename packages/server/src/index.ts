@@ -11,9 +11,16 @@
 // bundled and imported. Documents are data and arrive per request.
 
 export { MotionScriptServerEngine, createServerEngine } from './server-engine.js';
-export type { ServerEngineOptions, ServerImageOptions, ServerImage, ServerVideoOptions, ServerAudioOptions, ServerVideoEncoder, ServerNodeType } from './server-engine.js';
+export type {
+    ServerEngineOptions, ServerImageOptions, ServerImagesOptions, ServerImage, ServerVideoOptions, ServerAudioOptions, ServerVideoEncoder, ServerNodeType,
+    ServerTimeline, ServerLayoutOptions, ServerLayoutFrame, ServerLayoutBox, ServerLayoutText, ServerPixelBounds,
+} from './server-engine.js';
+// Raw RGBA to PNG, for a host composing frames into one picture (a contact sheet) without a decoder of its own.
+export { encodePng } from '@motionscript/renderer-native';
 export { probeEnvironment, type EnvironmentCheck, type EnvironmentCheckId, type EnvironmentReport, type ProbeOptions } from './doctor.js';
 export type { ProjectModule } from './native/entry.js';
+// One script from a component's folder, for `registerNode`: the same bundle a page's host makes.
+export { bundleNodeFiles, componentKeyOf, NODE_ENTRY, NODE_SOURCE_EXTENSIONS, type NodeBundler } from '@motionscript/runtime';
 
 export {
     EngineError,

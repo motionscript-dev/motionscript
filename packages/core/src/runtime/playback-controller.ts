@@ -324,7 +324,11 @@ export class PlaybackController {
             this.discoverThrough(frame);
             await this.loadFrame(frame);
             if (!this.isCurrent(gen)) return;
-            this.audioDevice.syncTo(currentTime);
+            /**
+             * Not once the clock has paused (the end of the run above, or a pause during the load): a source started after
+             * the pause's stop goes unheard, and the next play, which starts only what is not playing, skips it.
+             */
+            if (this.masterClock.isPlaying) this.audioDevice.syncTo(currentTime);
             this.renderAt(frame);
             this.assetManager.prefetch(frame);
             this.trimAround(frame);
@@ -569,13 +573,17 @@ export class PlaybackController {
         }
     }
 
-    /** Reposition the clock to `frame` without interrupting playback. */
+    /** Reposition the clock to `frame` without interrupting playback; the sound starts again from there. */
     seekWhilePlaying(frame: number): void {
         // Invalidate any in-flight paused seek so its late render can't paint over
         // the live playback position.
         ++this.seekGeneration;
         const clamped = Math.max(0, Math.min(frame, this.totalFrames));
         this.masterClock.seek(clipFrameToTime(clamped, this.fps));
+        // A playing source runs on from where it was, and `syncTo` starts only what is not playing.
+        this.audioDevice.stop();
+        // The clock, not `clamped`: a time listener may have moved or paused it again (a host looping on the end).
+        if (this.masterClock.isPlaying) this.audioDevice.syncTo(this.masterClock.currentTime);
     }
 
     /**

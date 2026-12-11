@@ -135,6 +135,18 @@ extension.
 - `engine.renderImage({ document?, frame?, scale?, format? })` returns
   `{ bytes, frame, totalFrames }`. `frame` is a frame index, `'first'` or
   `'last'` (the default). `format` is `'png'` (the default) or `'jpeg'`.
+- `engine.renderImages({ document?, frames, scale?, format? })` returns one
+  image per frame index, in order, drawn from one session.
+- `engine.timeline({ document? })` returns `{ fps, width, height, totalFrames,
+  tracks }`, each track `{ id, kind, start, end }` in frames (`end` excluded).
+- `engine.layout({ document?, frames })` returns, per frame, where every drawn
+  node sits (`{ id, path, opacity, x, y, width, height }` in output pixels,
+  origin top left, y down, around a rotated node's corners) and the extent of
+  each text's set lines (`{ path, text, lines, x, y, width, height }`), with
+  the topmost track's id. A text whose box is fixed can be smaller than its
+  set lines: that is how a lint finds overflow.
+- `encodePng(rgba, width, height)` encodes raw 8-bit RGBA as a PNG, for a host
+  composing frames into one picture.
 - `engine.renderVideo({ document?, scale?, supersample?, container?, codec?, quality?, bitrate?, includeAudio?, frames?, concurrency?, manifest?, onProgress?, signal? })`
   returns the encoded bytes. The options are the browser exporter's:
   `supersample` defaults to 2 (frames drawn at twice the output and averaged

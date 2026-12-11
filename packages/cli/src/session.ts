@@ -1,6 +1,6 @@
 import type { MotionScriptServerEngine } from '@motionscript/server';
 import type { Context } from './context.js';
-import { openEngine, readDocument, resolveProject, type OpenedEngine, type Project } from './project.js';
+import { openEngine, readDocument, resolveProject, type EngineOptions, type OpenedEngine, type Project } from './project.js';
 
 export interface EngineSession {
     project: Project;
@@ -13,11 +13,12 @@ export interface EngineSession {
 }
 
 /** Resolves the project, opens its engine and runs `work`, closing the engine (and the GPU device) afterwards. */
-export async function withEngine<T>(ctx: Context, work: (session: EngineSession) => Promise<T>): Promise<T> {
+export async function withEngine<T>(ctx: Context, work: (session: EngineSession) => Promise<T>, extra: Pick<EngineOptions, 'fontCache'> = {}): Promise<T> {
     const { flags, positionals, cwd } = ctx.inv;
     const project = resolveProject(cwd, positionals[0]);
     const messages: EngineSession['messages'] = [];
     const opened = await openEngine(project, {
+        ...extra,
         software: flags.software,
         ffmpegPath: flags.ffmpeg,
         onMessage: (message) => {

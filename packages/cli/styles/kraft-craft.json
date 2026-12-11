@@ -1,0 +1,121 @@
+{
+  "id": "kraft-craft",
+  "name": "Kraft Craft",
+  "description": "Brown kraft paper, brick red and sage, a handwritten display over a plain sans: things drawn by hand.",
+  "tags": {
+    "mood": [
+      "handmade",
+      "cozy"
+    ],
+    "energy": "calm",
+    "use": [
+      "food",
+      "craft",
+      "story"
+    ]
+  },
+  "theme": {
+    "colors": {
+      "background": "#D8C3A5",
+      "surface": "#E9DCC7",
+      "ink": "#3B2F2F",
+      "muted": "#6F5E53",
+      "primary": "#A44A3F",
+      "secondary": "#5D7B6F",
+      "accent": "#F2A541",
+      "rule": "#B9A27F"
+    },
+    "typography": {
+      "default": {
+        "fontFamily": "Work Sans",
+        "fontSize": 40,
+        "fontWeight": 400,
+        "lineHeight": 1.35,
+        "fill": "ink"
+      },
+      "title": {
+        "fontFamily": "Caveat",
+        "fontSize": 150,
+        "fontWeight": 700,
+        "lineHeight": 1.05,
+        "fill": "ink"
+      },
+      "heading": {
+        "fontFamily": "Caveat",
+        "fontSize": 80,
+        "fontWeight": 700,
+        "lineHeight": 1.1,
+        "fill": "ink"
+      },
+      "body": {
+        "fontFamily": "Work Sans",
+        "fontSize": 40,
+        "fontWeight": 400,
+        "lineHeight": 1.35,
+        "fill": "ink"
+      },
+      "label": {
+        "fontFamily": "Work Sans",
+        "fontSize": 24,
+        "fontWeight": 500,
+        "letterSpacing": 1,
+        "fill": "muted"
+      },
+      "figure": {
+        "fontFamily": "Caveat",
+        "fontSize": 260,
+        "fontWeight": 700,
+        "lineHeight": 1,
+        "fill": "primary"
+      }
+    }
+  },
+  "fonts": [
+    {
+      "family": "Caveat",
+      "fallback": "Inter"
+    },
+    {
+      "family": "Work Sans",
+      "fallback": "Inter"
+    },
+    {
+      "family": "JetBrains Mono",
+      "fallback": "JetBrains Mono"
+    }
+  ],
+  "motion": {
+    "entrance": {
+      "kind": "draw",
+      "seconds": 0.7
+    },
+    "stagger": 0.12,
+    "eases": {
+      "enter": {
+        "kind": "out",
+        "args": {
+          "type": "back",
+          "overshoot": 1.2
+        }
+      },
+      "exit": {
+        "kind": "in",
+        "args": "cubic"
+      },
+      "move": {
+        "kind": "inOut",
+        "args": "cubic"
+      }
+    },
+    "overshoot": 1.2
+  },
+  "background": {
+    "fill": "background",
+    "texture": "paper"
+  },
+  "avoid": [
+    "neon",
+    "perfect geometry",
+    "pure black"
+  ]
+}

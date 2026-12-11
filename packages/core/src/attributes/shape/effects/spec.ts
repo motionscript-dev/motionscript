@@ -234,6 +234,25 @@ export function effectDataOf<S extends EffectSpec>(spec: S): EffectData<EffectOf
 const copyDefault = (value: unknown) => (Array.isArray(value) ? [...value] : value);
 
 /**
+ * A stored effect with every parameter it leaves out set to its default (normalised), and `mode` to the spec's
+ * `defaultMode`, the way {@link buildEffect} fills builder input, so a hand-written literal such as
+ * `{ type: "glow" }` draws like `Effects.glow()`. Returns **the same object** when nothing is missing.
+ */
+export function fillEffectDefaults<E extends { type: string }>(spec: EffectSpec, effect: E): E {
+    const given = effect as unknown as Record<string, unknown>;
+    let out: Record<string, unknown> | undefined;
+    for (const [name, def] of Object.entries(spec.params)) {
+        if (given[name] !== undefined) continue;
+        const value = copyDefault(def.default);
+        if (value === undefined) continue;
+        out ??= { ...given };
+        out[name] = def.normalize ? def.normalize(value) : value;
+    }
+    if (spec.defaultMode && given.mode === undefined) (out ??= { ...given }).mode = spec.defaultMode;
+    return (out ?? effect) as E;
+}
+
+/**
  * Builds an effect from builder input: the scalar shorthand, then each
  * parameter's option or default (normalised), then `mode`/`clip`.
  */

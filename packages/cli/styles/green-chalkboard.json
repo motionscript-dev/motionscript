@@ -1,0 +1,116 @@
+{
+  "id": "green-chalkboard",
+  "name": "Green Chalkboard",
+  "description": "Chalk on a flat green board: yellow and coral chalk, a rounded sans, lines drawn on before anything fills.",
+  "tags": {
+    "mood": [
+      "handmade",
+      "warm"
+    ],
+    "energy": "calm",
+    "use": [
+      "education",
+      "geography",
+      "lesson"
+    ]
+  },
+  "theme": {
+    "colors": {
+      "background": "#2B3B33",
+      "surface": "#23312B",
+      "ink": "#EEF0E8",
+      "muted": "#A7B6AC",
+      "primary": "#F2D37B",
+      "secondary": "#A7B6AC",
+      "accent": "#EF9A86",
+      "rule": "#3E5047"
+    },
+    "typography": {
+      "default": {
+        "fontFamily": "Nunito",
+        "fontSize": 40,
+        "fontWeight": 400,
+        "lineHeight": 1.35,
+        "fill": "ink"
+      },
+      "title": {
+        "fontFamily": "Nunito",
+        "fontSize": 112,
+        "fontWeight": 700,
+        "letterSpacing": -2,
+        "lineHeight": 1.05,
+        "fill": "ink"
+      },
+      "heading": {
+        "fontFamily": "Nunito",
+        "fontSize": 64,
+        "fontWeight": 700,
+        "letterSpacing": -1,
+        "lineHeight": 1.1,
+        "fill": "ink"
+      },
+      "body": {
+        "fontFamily": "Nunito",
+        "fontSize": 40,
+        "fontWeight": 400,
+        "lineHeight": 1.35,
+        "fill": "ink"
+      },
+      "label": {
+        "fontFamily": "Nunito",
+        "fontSize": 40,
+        "fontWeight": 700,
+        "letterSpacing": 1,
+        "fill": "muted"
+      },
+      "figure": {
+        "fontFamily": "Nunito",
+        "fontSize": 190,
+        "fontWeight": 700,
+        "letterSpacing": -4,
+        "lineHeight": 1,
+        "fill": "primary"
+      }
+    }
+  },
+  "fonts": [
+    {
+      "family": "Nunito",
+      "fallback": "Inter"
+    },
+    {
+      "family": "JetBrains Mono",
+      "fallback": "JetBrains Mono"
+    }
+  ],
+  "motion": {
+    "entrance": {
+      "kind": "draw",
+      "seconds": 0.7
+    },
+    "stagger": 0.12,
+    "eases": {
+      "enter": {
+        "kind": "out",
+        "args": "cubic"
+      },
+      "exit": {
+        "kind": "in",
+        "args": "cubic"
+      },
+      "move": {
+        "kind": "inOut",
+        "args": "cubic"
+      }
+    },
+    "overshoot": 1.0
+  },
+  "background": {
+    "fill": "background",
+    "texture": "grain"
+  },
+  "avoid": [
+    "pure white",
+    "saturated fills"
+  ]
+}

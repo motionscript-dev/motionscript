@@ -296,6 +296,9 @@ importers:
       '@motionscript/server':
         specifier: workspace:^
         version: link:../server
+      esbuild:
+        specifier: 'catalog:'
+        version: 0.28.1
     devDependencies:
       '@types/node':
         specifier: 'catalog:'

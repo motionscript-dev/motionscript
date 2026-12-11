@@ -10,13 +10,14 @@ import type { FlowMode, FlowProps, FlowSettings, GapSize } from "@/layout/types"
 import { fillOps } from "@/attributes/shape/fill/registry";
 import { FillResolved } from "@/attributes/shape/fill/union";
 import { Fill } from "@/attributes/shape/fill/chain";
+import { declareStroke, strokeOps, type Stroke, type StrokeResolved } from "@/attributes/shape/stroke/stroke";
 import type { AssetScope } from "@/assets/scope";
 import { CameraScope, Node2D, NodeConfig, Node2DProps } from "@/components/trees/2d/node2d";
 import { spaceRootFrame } from "@/components/trees/2d/node-space";
 import type { Node, NodeDimension } from "@/components/trees/node/node";
 import { NodeAudio } from "@/components/trees/audio/node-audio";
 import { declareMembers, property } from "@/attributes/properties/decorator";
-import { alignmentProperty, fillProperty, flowProperty } from "@/attributes/properties/typed";
+import { alignmentProperty, fillProperty, flowProperty, strokeProperty } from "@/attributes/properties/typed";
 
 /** @internal */
 export interface Canvas2DProps extends Node2DProps, FlowProps {
@@ -24,6 +25,8 @@ export interface Canvas2DProps extends Node2DProps, FlowProps {
     fill: Fill;
     /** Overlay layer(s), same loose values as {@link fill}, painted over the fill **and** the children (clipped to the viewport): e.g. a VHS-grain image or video across the scene. */
     overlay: Fill;
+    /** A border drawn over everything, always inside the frame whatever its `align` (half a centred one would fall off the picture). A profiled or brushed stroke stays centred on the edge. */
+    stroke: Stroke;
     /** Camera magnification factor. Values > 1 zoom in; < 1 zoom out. */
     zoom: number;
     /** World-space point mapped to the viewport centre. In a {@link space3D} it is also what the camera orbits, and `z` puts it in depth (as a node's `depth`: negative `z` flies in). */
@@ -40,13 +43,14 @@ export interface Canvas2DProps extends Node2DProps, FlowProps {
     dolly: number;
 }
 
-/** The single root container every clip document builds into: a {@link Node2D} that is the clip's layout frame and camera. It lays children out, paints a scene-wide `fill` and `overlay`, and views them through a viewport transform (`zoom`, `lookAt`, `heading`). Not a shape: no stroke, shadow, corner or `start`/`end`. Its layout props are the arrangement {@link Node2D} lays children out by ({@link flowArrangement}). */
+/** The single root container every clip document builds into: a {@link Node2D} that is the clip's layout frame and camera. It lays children out, paints a scene-wide `fill`, `overlay` and inside `stroke`, and views them through a viewport transform (`zoom`, `lookAt`, `heading`). Not a shape: no shadow, corner or `start`/`end`, and its stroke takes no room from the layout. Its layout props are the arrangement {@link Node2D} lays children out by ({@link flowArrangement}). */
 /** @internal */
 export class Canvas2D extends Node2D<Canvas2DProps> {
 
     // Declared loose (`Fill`) so assignment and reads share one type; the accessor stores the resolved value via the mapper.
     declare fill: Fill;
     declare overlay: Fill;
+    declare stroke: Stroke;
 
     declare flow: FlowMode;
     declare readonly gap: GapSize;
@@ -113,6 +117,13 @@ export class Canvas2D extends Node2D<Canvas2DProps> {
         return this.command<Canvas2DProps>(t => ({ overlay: lerp(from, target, t) }) as Partial<Canvas2DProps>, args.duration, args.easing);
     }
 
+    strokeTo(args: CommandArgs<Stroke, StrokeResolved[]> & { duration: number }): Command<Canvas2DProps> {
+        const from = this.stroke as StrokeResolved[];
+        const target = strokeOps.resolve(args.data as Stroke);
+        const lerp = args.lerp ?? strokeOps.lerp;
+        return this.command<Canvas2DProps>(t => ({ stroke: lerp(from, target, t) }) as Partial<Canvas2DProps>, args.duration, args.easing);
+    }
+
     protected override flowArrangement(): FlowSettings {
         return this;
     }
@@ -131,11 +142,12 @@ export class Canvas2D extends Node2D<Canvas2DProps> {
         draw.draw(this.shapeGraphics().fill(fill));
     }
 
-    // Overlay over fill + children, clipped to the viewport silhouette.
+    // Overlay over fill + children, clipped to the viewport silhouette; the stroke over that, outside the camera so it stays on the frame.
     protected override renderOverlay(ctx: RenderContext2D): void {
         const overlay = this.overlay as FillResolved[];
-        if (overlay.length === 0) return;
-        ctx.draw(this.shapeGraphics().fill(overlay));
+        if (overlay.length > 0) ctx.draw(this.shapeGraphics().fill(overlay));
+        const stroke = this.stroke as StrokeResolved[];
+        if (stroke.length > 0) ctx.draw(this.shapeGraphics().stroke(stroke.map(insideStroke)));
     }
 
     /** Accepts audio children as well as 2D ones: the scene root is where the two trees meet (as `Canvas3D`), so a voiceover lives in the document showing the picture it narrates. Nothing partitions them: `Node2D.children` already filters to its own kind and the audio declaration walk reads the unfiltered list. */
@@ -157,6 +169,7 @@ export class Canvas2D extends Node2D<Canvas2DProps> {
         super.declareAssets(assets);
         assets.fill(this.fill as FillResolved[]);
         assets.fill(this.overlay as FillResolved[]);
+        for (const stroke of this.stroke as StrokeResolved[]) declareStroke(stroke, assets);
     }
 
     // The viewport outline — used for `clip` and as the area backdrop effects
@@ -229,9 +242,14 @@ export class Canvas2D extends Node2D<Canvas2DProps> {
     }
 }
 
+function insideStroke(stroke: StrokeResolved): StrokeResolved {
+    return stroke.align === -1 || stroke.profile || stroke.brush ? stroke : { ...stroke, align: -1 };
+}
+
 declareMembers(Canvas2D, {
     fill: fillProperty(),
     overlay: fillProperty(),
+    stroke: strokeProperty(),
     flow: flowProperty(),
     gap: property({ default: 0 }),
     wrap: property({ default: false }),
@@ -253,4 +271,5 @@ declareMembers(Canvas2D, {
     headingTo: command({ args: [{ key: "heading", kind: "number", step: 1, unit: "°" }] }),
     fillTo: command(),
     overlayTo: command(),
+    strokeTo: command(),
 });

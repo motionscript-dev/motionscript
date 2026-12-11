@@ -1,4 +1,5 @@
 import type { DynamicNodeConfig } from "@motionscript/core";
+import { BUNDLED_MARK } from "./node-bundle";
 
 /** How a node given as TypeScript source is compiled: a component is written with calls, so there is no JSX, and it runs as CommonJS against the injected `sdk`. Every platform passes these to its own esbuild (WASM in the browser, native on a server), so the two compile alike. */
 export const DYNAMIC_NODE_TRANSFORM = { loader: "ts", format: "cjs", target: "es2020" } as const;
@@ -11,6 +12,11 @@ export function dynamicNodeConfig(
     return {
         sdk: partial?.sdk ?? defaults.sdk,
         modules: partial?.modules,
-        compile: partial?.compile ?? defaults.compile,
+        compile: passBundles(partial?.compile ?? defaults.compile),
     };
+}
+
+/** A component already bundled (`bundleNodeFiles`) is the script itself: compiling it again would only cost time. */
+function passBundles(compile: DynamicNodeConfig["compile"]): DynamicNodeConfig["compile"] {
+    return (source) => (source.startsWith(BUNDLED_MARK) ? Promise.resolve(source) : compile(source));
 }

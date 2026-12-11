@@ -7,6 +7,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { probeEnvironment } from '@motionscript/server/doctor';
 import { main } from '../cli.js';
 import type { Io } from '../output.js';
+import { FONTS_DIR } from '../paths.js';
+import { pixelOf } from './png.js';
 
 /** The commands end to end, as an agent runs them: `--json` out, exit codes, files on disk. Renders need a GPU adapter. */
 
@@ -21,6 +23,26 @@ async function run(args: string[]): Promise<{ code: number; json: Record<string,
 let root: string;
 let home: string;
 let canRender = false;
+const SOFTWARE = process.platform !== 'darwin' ? ['--software'] : [];
+
+/** Adds nodes (and commands) to a project's first scene, written back as `name`. */
+function withNodes(dir: string, name: string, nodes: object[], commands: object[] = []): string {
+    const doc = JSON.parse(fs.readFileSync(path.join(dir, 'video.json'), 'utf8'));
+    doc.tracks[0].clip.nodes.push(...nodes);
+    doc.tracks[0].clip.commands.push(...commands);
+    fs.writeFileSync(path.join(dir, name), JSON.stringify(doc));
+    return name;
+}
+
+function writeFiles(dir: string, files: Record<string, string>): void {
+    for (const [rel, text] of Object.entries(files)) {
+        fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+        fs.writeFileSync(path.join(dir, rel), text);
+    }
+}
+
+type Issue = { severity: string; path: string; message: string; fix?: string };
+const issuesOf = (result: { json: Record<string, unknown> }) => (result.json as { issues: Issue[] }).issues;
 
 beforeAll(async () => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), 'ms-cli-cmd-'));
@@ -57,10 +79,95 @@ describe('motionscript', () => {
         expect(issues.find((i) => /sparkle/.test(i.message))?.fix).toMatch(/motionscript nodes/);
     });
 
-    it('describes a node type with its commands', async () => {
-        const rect = await run(['nodes', 'rect']);
-        expect(rect.code).toBe(0);
-        expect(Object.keys((rect.json as { commands: object }).commands)).toContain('moveTo');
+    it('fails check on an alignment that is not one of the nine names, and names the right one', async () => {
+        const file = path.join(root, 'demo', 'video.json');
+        const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
+        doc.tracks[0].clip.nodes[1].props.pivot = 'bottom';
+        doc.tracks[0].clip.commands.push({ id: 'turn', type: 'rotateTo', targetId: 'title', at: 1, duration: 1, args: { rotation: 10, pivot: 'top-left' } });
+        fs.writeFileSync(path.join(root, 'demo', 'pivot.json'), JSON.stringify(doc));
+        const checked = await run(['check', 'pivot.json', '--cwd', path.join(root, 'demo')]);
+        expect(checked.code).toBe(1);
+        const issues = (checked.json as { issues: Array<{ path: string; severity: string; fix?: string }> }).issues;
+        expect(issues).toContainEqual(expect.objectContaining({ path: 'tracks[0].clip.nodes[1].props.pivot', severity: 'error', fix: 'Use "bottomCenter".' }));
+        expect(issues).toContainEqual(expect.objectContaining({ path: 'tracks[0].clip.commands[1].args.pivot', fix: 'Use "topLeft".' }));
+    });
+
+    it('warns when a moveTo path is written in the unit box a path node uses', async () => {
+        const file = path.join(root, 'demo', 'video.json');
+        const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
+        doc.tracks[0].clip.commands.push({ id: 'walk', type: 'moveTo', targetId: 'title', at: 1, duration: 1, args: { path: 'M -0.5 0 L 0.5 0' } });
+        doc.tracks[0].clip.commands.push({ id: 'walk2', type: 'moveTo', targetId: 'title', at: 2, duration: 1, args: { path: 'M -300 0 L 300 0' } });
+        fs.writeFileSync(path.join(root, 'demo', 'walk.json'), JSON.stringify(doc));
+        const checked = await run(['check', 'walk.json', '--cwd', path.join(root, 'demo')]);
+        const issues = (checked.json as { issues: Array<{ path: string; severity: string }> }).issues;
+        expect(issues).toContainEqual(expect.objectContaining({ path: 'tracks[0].clip.commands[1].args.path', severity: 'warning' }));
+        expect(issues.some((i) => i.path === 'tracks[0].clip.commands[2].args.path')).toBe(false);
+    });
+
+    it('fails check on a 3D stage environment or post pass the renderer does not draw', async () => {
+        const doc = {
+            formatVersion: 1, kind: 'project', name: 'Stage', fps: 30, viewport: { width: 640, height: 360 },
+            tracks: [{ id: 's', duration: 1, clip: { kind: 'composition', commands: [], nodes: [
+                { id: '', type: 'canvas2d', parentId: null, layerOrder: 0, props: {} },
+                { id: 'stage', type: 'canvas3d', parentId: null, layerOrder: 1, props: { environment: { type: 'hdri' }, post: [{ type: 'bloom', intensity: 2 }, { type: 'vignette' }] } },
+            ] } }],
+        };
+        fs.writeFileSync(path.join(root, 'demo', 'stage.json'), JSON.stringify(doc));
+        const checked = await run(['check', 'stage.json', '--cwd', path.join(root, 'demo')]);
+        expect(checked.code).toBe(1);
+        const paths = (checked.json as { issues: Array<{ path: string }> }).issues.map((i) => i.path);
+        expect(paths).toEqual(expect.arrayContaining([
+            'tracks[0].clip.nodes[1].props.environment.type',
+            'tracks[0].clip.nodes[1].props.post[0].intensity',
+            'tracks[0].clip.nodes[1].props.post[1].type',
+        ]));
+    });
+
+    it('describes a node type by what it adds to the base every 2D node shares', async () => {
+        type Described = { base?: string; properties: Record<string, unknown>; commands: Record<string, unknown> };
+        const text = await run(['nodes', 'text']);
+        expect(text.code).toBe(0);
+        const own = text.json as Described;
+        expect(own.base).toBe('node2d');
+        expect(Object.keys(own.properties)).toEqual(expect.arrayContaining(['text', 'fill', 'stroke', 'start', 'end', 'fontSize']));
+        expect(own.properties).not.toHaveProperty('x');
+        expect(own.commands).not.toHaveProperty('moveTo');
+        expect(own.commands).toHaveProperty('progressTo');
+
+        const { bases } = (await run(['nodes', 'base'])).json as { bases: Record<string, Described> };
+        expect(Object.keys(bases)).toEqual(['node2d', 'node3d', 'audio']);
+        expect(bases.node2d.properties).toHaveProperty('x');
+        expect(bases.node2d.commands).toHaveProperty('moveTo');
+        expect(bases.node3d.properties).toHaveProperty('z');
+        // The base and the type together are the whole of it, which --all still gives.
+        const all = (await run(['nodes', 'text', '--all'])).json as Described;
+        expect(all.base).toBeUndefined();
+        expect(Object.keys(all.properties).sort()).toEqual([...new Set([...Object.keys(bases.node2d.properties), ...Object.keys(own.properties)])].sort());
+        expect(Object.keys(all.commands).sort()).toEqual([...new Set([...Object.keys(bases.node2d.commands), ...Object.keys(own.commands)])].sort());
+
+        const listed = (await run(['nodes'])).json as { bases: object; nodes: Array<{ key: string; base: string; commands: string[] }> };
+        expect(listed.bases).toEqual(bases);
+        const rect = listed.nodes.find((n) => n.key === 'rect');
+        expect(rect).toMatchObject({ base: 'node2d', commands: expect.arrayContaining(['progressTo']) });
+        expect(rect?.commands).not.toContain('moveTo');
+    });
+
+    it('writes --json output on one line', async () => {
+        let out = '';
+        await main(['nodes', 'rect', '--json'], { out: (t) => (out += t), err: () => undefined }, { ...process.env, MOTIONSCRIPT_HOME: home });
+        expect(out).not.toContain('\n');
+        expect(JSON.parse(out)).toMatchObject({ key: 'rect' });
+    });
+
+    it('sums the machine up under doctor --json, in full with --verbose', async () => {
+        const summary = (await run(['doctor'])).json;
+        expect(Object.keys(summary)).toEqual(['version', 'ok', 'stills', 'video', 'node', 'gpu', 'ffmpeg', 'problems', 'editors']);
+        expect(summary.node).toBe(process.versions.node);
+        expect(summary.ok).toBe((summary.problems as unknown[]).length === 0);
+        const full = (await run(['doctor', '--verbose'])).json;
+        expect(full).toHaveProperty('checks');
+        expect(full).toHaveProperty('project');
+        expect(JSON.stringify(summary).length).toBeLessThan(JSON.stringify(full).length);
     });
 
     it('reports the editors it can reach (none here)', async () => {
@@ -122,6 +229,212 @@ describe('motionscript', () => {
         }
     });
 
+    it('opens a project with components only in an editor that imports them, and pulls back the ones it wrote', async () => {
+        let features: string[] = [];
+        const calls: string[] = [];
+        const server = http.createServer((req, res) => {
+            let raw = '';
+            req.on('data', (c: Buffer) => (raw += c));
+            req.on('end', () => {
+                calls.push(req.url ?? '');
+                const json = (status: number, value: unknown) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(value));
+                if (req.url === '/status') return json(200, { ready: true, features });
+                if (req.url === '/open') return json(200, { projectId: 'c1', name: 'Gauges' });
+                if (req.url === '/export') {
+                    fs.writeFileSync(String((JSON.parse(raw) as { path: string }).path), fs.readFileSync(path.join(dir, '.motionscript', 'video.before-pull.json')));
+                    return json(200, { projectId: 'c1', name: 'Gauges', files: [], missingFonts: [], components: [{ slug: 'fuel-gauge', key: 'fuelGauge' }, { slug: 7 }] });
+                }
+                json(404, { error: 'Unknown surface.' });
+            });
+        });
+        await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+        const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+        fs.mkdirSync(path.join(home, 'editors'), { recursive: true });
+        fs.writeFileSync(path.join(home, 'editors', 'test.json'), JSON.stringify({ protocol: 1, id: 'test.editor', name: 'Test Editor', version: '1.8.0', running: { pid: process.pid, token: 't', status: `${base}/status`, open: `${base}/open` } }));
+        const dir = path.join(root, 'gauges');
+        await run(['init', dir, '--name', 'Gauges']);
+        await run(['init', '--component', 'Fuel gauge', '--cwd', dir]);
+        try {
+            const refused = await run(['open', '--cwd', dir]);
+            expect(refused).toMatchObject({ code: 1, json: { error: { code: 'NOT_SUPPORTED', message: 'Test Editor 1.8.0 can\'t import this project\'s components.', fix: 'Update Test Editor, or remove components/ to open the rest.' } } });
+            expect(calls).not.toContain('/open');
+            expect(fs.existsSync(path.join(dir, '.motionscript', 'editor.json'))).toBe(false);
+
+            features = ['components'];
+            expect(await run(['open', '--cwd', dir])).toMatchObject({ code: 0, json: { projectId: 'c1' } });
+
+            const pulled = await run(['pull', '--cwd', dir]);
+            expect(pulled).toMatchObject({ code: 0, json: { components: [{ slug: 'fuel-gauge', key: 'fuelGauge' }] } });
+            expect((pulled.json as { components: unknown[] }).components).toHaveLength(1);
+            let out = '';
+            await main(['pull', '--cwd', dir], { out: (t) => (out += t), err: () => undefined }, { ...process.env, MOTIONSCRIPT_HOME: home });
+            expect(out).toContain('Wrote components/fuel-gauge/ (the "fuelGauge" node type).');
+        } finally {
+            fs.rmSync(path.join(home, 'editors', 'test.json'));
+            await new Promise<void>((resolve) => server.close(() => resolve()));
+        }
+    });
+
+    it('compiles a component in components/, with nothing installed, and lists it as the project\'s own', async () => {
+        const dir = path.join(root, 'parts');
+        await run(['init', dir, '--name', 'Parts']);
+        const made = await run(['init', '--component', 'Fuel gauge', '--cwd', dir]);
+        expect(made).toMatchObject({ code: 0, json: { component: { slug: 'fuel-gauge', key: 'fuelGauge' } } });
+        expect(fs.existsSync(path.join(dir, 'node_modules'))).toBe(false);
+        expect(await run(['init', '--component', 'Fuel gauge', '--cwd', dir])).toMatchObject({ code: 1, json: { error: { code: 'ALREADY_EXISTS' } } });
+
+        const doc = withNodes(dir, 'video.json', [{ id: 'gauge', type: 'fuelGauge', parentId: null, layerOrder: 2, props: { width: 600, height: 40, fill: '#4f8cff' } }],
+            [{ id: 'gauge-up', type: 'levelTo', targetId: 'gauge', at: 0.5, duration: 0.5, args: { level: 1 } }]);
+        expect(await run(['check', doc, '--cwd', dir])).toMatchObject({ code: 0, json: { ok: true, warnings: 0 } });
+        const listed = await run(['nodes', '--cwd', dir]);
+        expect((listed.json as { nodes: Array<{ key: string; origin?: string; commands: string[] }> }).nodes).toContainEqual(expect.objectContaining({ key: 'fuelGauge', origin: 'components/fuel-gauge', commands: expect.arrayContaining(['levelTo']) }));
+        expect((await run(['nodes', 'fuelGauge', '--cwd', dir])).json).toMatchObject({ key: 'fuelGauge', origin: 'components/fuel-gauge' });
+    });
+
+    it('bundles a component of several files, one wrapping a kit chart, and draws the chart itself', async (context) => {
+        const dir = path.join(root, 'parts');
+        writeFiles(path.join(dir, 'components', 'sales-pie'), {
+            'node.tsx': [
+                'import { component2d } from "@motionscript/sdk/v1";',
+                'import { PieChart } from "@motionscript/charts/v1";',
+                'import { SLICES } from "./lib/data";',
+                'import palette from "./palette.json";',
+                '',
+                'export default component2d({',
+                '    key: "salesPie",',
+                '    children: () => [PieChart({ width: "fill", height: "fill", data: SLICES, categoryField: "label", valueField: "value", style: { seriesFills: [palette.slice] } })],',
+                '});',
+            ].join('\n'),
+            'lib/data.ts': 'export const SLICES = [{ label: "All", value: 1 }];\n',
+            'palette.json': '{ "slice": "#ff0000" }\n',
+        });
+        const doc = withNodes(dir, 'pie.json', [{ id: 'pie', type: 'salesPie', parentId: null, layerOrder: 3, props: { width: 400, height: 400, x: 500, y: 0 } }]);
+        expect(await run(['check', doc, '--cwd', dir])).toMatchObject({ code: 0, json: { ok: true } });
+        expect(fs.readdirSync(path.join(dir, '.motionscript', 'cache', 'components')).length).toBeGreaterThanOrEqual(2);
+        if (!canRender) context.skip();
+        const stills = await run(['still', doc, '--at', 'last', '--scale', '0.5', '--cwd', dir, ...SOFTWARE]);
+        expect(stills.code).toBe(0);
+        const file = (stills.json as { stills: Array<{ file: string }> }).stills[0].file;
+        // A chart built on a second copy of core would draw as a bare placeholder: the slice is red, the box's corner is not.
+        const [r, g, b] = pixelOf(file, 705, 215);
+        expect(r).toBeGreaterThan(200);
+        expect(Math.max(g, b)).toBeLessThan(60);
+        expect(pixelOf(file, 636, 176)[0]).toBeLessThan(60);
+    });
+
+    it('reports every component that does not compile, load or link, by file and line, in one check', async () => {
+        const dir = path.join(root, 'broken-parts');
+        await run(['init', dir, '--name', 'Broken']);
+        writeFiles(path.join(dir, 'components'), {
+            'typo/node.tsx': 'import { component2d } from "@motionscript/sdk/v1";\n\nexport default component2d({ key: "typo", render: (ctx) => { ctx.draw( });\n',
+            'lonely/node.tsx': 'import { component2d } from "@motionscript/sdk/v1";\nimport { missing } from "./nowhere";\n\nexport default component2d({ key: "lonely", render: () => missing });\n',
+            'stranger/node.tsx': 'import { component2d } from "@motionscript/sdk/v1";\nimport _ from "lodash";\n\nexport default component2d({ key: "stranger", render: () => _ });\n',
+            'clash/node.tsx': 'import { component2d } from "@motionscript/sdk/v1";\n\nexport default component2d({ key: "barChart" });\n',
+        });
+        const checked = await run(['check', '--cwd', dir]);
+        expect(checked.code).toBe(1);
+        const issues = issuesOf(checked);
+        expect(issues).toContainEqual(expect.objectContaining({ severity: 'error', path: expect.stringMatching(/^components\/typo\/node\.tsx:3:\d+$/) }));
+        expect(issues).toContainEqual(expect.objectContaining({ severity: 'error', path: expect.stringMatching(/^components\/lonely\/node\.tsx:2:\d+$/), message: expect.stringMatching(/not a file of this component/) }));
+        expect(issues).toContainEqual(expect.objectContaining({ severity: 'error', path: 'components/stranger/node.tsx:2', message: expect.stringMatching(/lodash/) }));
+        expect(issues).toContainEqual(expect.objectContaining({ severity: 'error', path: 'components/clash/node.tsx', message: expect.stringMatching(/"barChart" is already a node type/) }));
+        expect(issues.filter((i) => i.path.startsWith('components/stranger')).length).toBe(1);
+    });
+
+    it('warns where a component breaks the design rules', async () => {
+        const dir = path.join(root, 'lint-parts');
+        await run(['init', dir, '--name', 'Lint']);
+        writeFiles(path.join(dir, 'components'), {
+            'dial/node.tsx': [
+                'import { component2d, Types } from "@motionscript/sdk";',
+                '',
+                'export default component2d({',
+                '    key: "dial",',
+                '    state: {',
+                '        showTicks: Types.boolean(true),',
+                '        needleColor: "#ff0000",',
+                '        lineWidth: 2,',
+                '    },',
+                '    commands: { set: { args: ["lineWidth"] } },',
+                '});',
+            ].join('\n'),
+        });
+        const checked = await run(['check', '--cwd', dir]);
+        expect(checked.code).toBe(0);
+        const paths = issuesOf(checked).filter((i) => i.severity === 'warning').map((i) => i.path);
+        expect(paths).toEqual(expect.arrayContaining([
+            'components/dial/node.tsx:1',
+            'components/dial/node.tsx:6',
+            'components/dial/node.tsx:7',
+            'components/dial/node.tsx:8',
+            'components/dial/node.tsx:10',
+            'components/dial',
+        ]));
+    });
+
+    it('warns where a track holds still too long', async () => {
+        const dir = path.join(root, 'held');
+        await run(['init', dir, '--name', 'Held', '--duration', '8']);
+        // The starter fades its title in over 0.5-1.5 s, then holds: 5 s of 8 before the end card.
+        const doc = JSON.parse(fs.readFileSync(path.join(dir, 'video.json'), 'utf8')) as { tracks: Array<{ id: string; clip: { commands: unknown[] } }> };
+        const held = issuesOf(await run(['check', '--cwd', dir])).filter((i) => /nothing moves/.test(i.message));
+        expect(held).toEqual([expect.objectContaining({ severity: 'warning', path: 'tracks[0]', message: expect.stringContaining(`on track ${doc.tracks[0].id}.`) })]);
+        doc.tracks[0].clip.commands.push({ id: 'drift', type: 'scaleTo', targetId: 'title', at: 1.5, duration: 5, args: { scale: 1.03 } });
+        fs.writeFileSync(path.join(dir, 'video.json'), JSON.stringify(doc));
+        expect(issuesOf(await run(['check', '--cwd', dir])).filter((i) => /nothing moves/.test(i.message))).toEqual([]);
+    });
+
+    it('sees a hold under a slow drift with --motion, and not one an entrance breaks up', async (context) => {
+        if (!canRender) context.skip();
+        const dir = path.join(root, 'drift');
+        await run(['init', dir, '--name', 'Drift', '--duration', '6.5']);
+        type Doc = { tracks: Array<{ id: string; clip: { nodes: unknown[]; commands: unknown[] } }> };
+        const doc = JSON.parse(fs.readFileSync(path.join(dir, 'video.json'), 'utf8')) as Doc;
+        const clip = doc.tracks[0].clip;
+        clip.nodes = [
+            ...clip.nodes.filter((n) => (n as { id: string }).id === ''),
+            { id: 'stage', type: 'rect', parentId: null, layerOrder: 1, props: { width: 1920, height: 1080, fill: [] } },
+            { id: 'title', type: 'text', parentId: 'stage', layerOrder: 0, props: { text: 'Four million tonnes', fontSize: 110, fontWeight: 700, y: 120, fill: '#ffffff' } },
+            { id: 'disc', type: 'ellipse', parentId: 'stage', layerOrder: 1, props: { width: 260, height: 260, x: -560, y: -260, fill: '#f59e0b' } },
+            { id: 'head', type: 'text', parentId: null, layerOrder: 2, props: { text: 'A new heading', fontSize: 96, fontWeight: 700, y: -380, opacity: 0, fill: '#ffffff' } },
+        ];
+        // A 3 % drift over 4 s: every command busy, so only the picture shows the hold.
+        clip.commands = [{ id: 'drift', type: 'scaleTo', targetId: 'stage', at: 0.5, duration: 4, args: { scale: 1.03 } }];
+        const holds = async () => {
+            fs.writeFileSync(path.join(dir, 'video.json'), JSON.stringify(doc));
+            const checked = await run(['check', '--cwd', dir, '--motion', ...SOFTWARE]);
+            return issuesOf(checked).filter((i) => /nothing moves/.test(i.message));
+        };
+        expect(await holds()).toEqual([expect.objectContaining({ path: 'tracks[0]', message: expect.stringMatching(/^From 0\.00s to 5\.00s .* on track /) })]);
+        expect(issuesOf(await run(['check', '--cwd', dir])).filter((i) => /nothing moves/.test(i.message))).toEqual([]);
+
+        clip.commands.push({ id: 'head-in', type: 'fadeTo', targetId: 'head', at: 2.4, duration: 0.4, args: { opacity: 1 } });
+        expect(await holds()).toEqual([]);
+    });
+
+    it('warns on a render that never draws, and only then', async () => {
+        const dir = path.join(root, 'lint-render');
+        await run(['init', dir, '--name', 'Render']);
+        const component = (key: string, render: string[]) => [
+            'import { component2d, Graphics2D, Paint } from "@motionscript/sdk/v1";',
+            'export default component2d({',
+            `    key: "${key}",`,
+            '    state: { ...Paint.state },',
+            ...render,
+            '});',
+        ].join('\n');
+        writeFiles(path.join(dir, 'components'), {
+            'returned/node.tsx': component('returned', ['    render: (ctx) => {', '        return new Graphics2D().rect({ width: 10, height: 10 });', '    },']),
+            'drawn/node.tsx': component('drawn', ['    render(ctx) {', '        ctx.draw(new Graphics2D().rect({ width: 10, height: 10 }));', '    },']),
+            'painted/node.tsx': component('painted', ['    render: (c, state) => Paint.draw(c, state, new Graphics2D().circle({ radius: 5 })),']),
+            'helper/node.tsx': ['import { component2d, Graphics2D } from "@motionscript/sdk/v1";', 'import { badge } from "./badge";', 'export default component2d({ key: "helper", render: (ctx) => badge(ctx) });'].join('\n'),
+            'helper/badge.ts': 'import { Graphics2D } from "@motionscript/sdk/v1";\nexport const badge = (ctx: { draw(g: Graphics2D): void }) => ctx.draw(new Graphics2D().rect({ width: 4, height: 4 }));\n',
+        });
+        const checked = await run(['check', '--cwd', dir, '--no-layout']);
+        const silent = issuesOf(checked).filter((i) => /never draws/.test(i.message));
+        expect(silent).toEqual([expect.objectContaining({ severity: 'warning', path: 'components/returned/node.tsx:5', fix: expect.stringMatching(/ctx\.draw/) })]);
+    });
+
     it('renders stills of the first and last frames', async (context) => {
         if (!canRender) context.skip();
         const stills = await run(['still', '--at', 'first,last', '--scale', '0.25', '--cwd', path.join(root, 'demo'), ...(process.platform !== 'darwin' ? ['--software'] : [])]);
@@ -129,5 +442,163 @@ describe('motionscript', () => {
         const files = (stills.json as { stills: Array<{ file: string }> }).stills.map((s) => s.file);
         expect(files).toHaveLength(2);
         for (const file of files) expect(fs.readFileSync(file).subarray(1, 4).toString()).toBe('PNG');
+    });
+});
+
+describe('where things land', () => {
+    let dir: string;
+    const text = (id: string, layerOrder: number, props: object) => ({ id, type: 'text', parentId: null, layerOrder, props: { fill: '#ffffff', fontSize: 80, ...props } });
+
+    beforeAll(async () => {
+        dir = path.join(root, 'layout');
+        expect((await run(['init', dir, '--name', 'Layout'])).code).toBe(0);
+    });
+
+    it('finds nothing wrong with the layout of a fresh project', async (context) => {
+        if (!canRender) context.skip();
+        const checked = await run(['check', '--cwd', dir, ...SOFTWARE]);
+        expect(checked.json).toMatchObject({ ok: true, errors: 0, warnings: 0 });
+    });
+
+    it('a deliberately overlapping title triggers the layout lint', async (context) => {
+        if (!canRender) context.skip();
+        const file = withNodes(dir, 'overlap.json', [text('subtitle', 2, { text: 'Layout again' })], [
+            { id: 'subtitle-in', type: 'fadeTo', targetId: 'subtitle', at: 0.5, duration: 1, args: { opacity: 1 } },
+        ]);
+        const checked = await run(['check', file, '--cwd', dir, ...SOFTWARE]);
+        expect(checked.json).toMatchObject({ ok: true, errors: 0 });
+        const overlap = issuesOf(checked).find((i) => /on top of/.test(i.message));
+        expect(overlap).toMatchObject({ severity: 'warning', path: 'tracks[0].clip.nodes[2]', fix: expect.stringMatching(/Move one/) });
+        expect(overlap?.message).toMatch(/At 1\.50s \(frame 45\).*the text title/);
+
+        const skipped = await run(['check', file, '--no-layout', '--cwd', dir, ...SOFTWARE]);
+        expect(issuesOf(skipped)).toEqual([]);
+    });
+
+    it('warns on a node off the frame, text outside the safe area, and text spilling out of its box', async (context) => {
+        if (!canRender) context.skip();
+        const file = withNodes(dir, 'edges.json', [
+            { id: 'bar', type: 'rect', parentId: null, layerOrder: 2, props: { x: 900, y: 0, width: 400, height: 200, fill: '#ff0000' } },
+            text('corner', 3, { text: 'Corner', fontSize: 40, x: -880, y: 500 }),
+            text('squeezed', 4, { text: 'A much longer headline', width: 200, fontSize: 60, y: -300 }),
+        ]);
+        const issues = issuesOf(await run(['check', file, '--cwd', dir, ...SOFTWARE]));
+        expect(issues.find((i) => /cut off/.test(i.message))).toMatchObject({ severity: 'warning', path: 'tracks[0].clip.nodes[2]' });
+        expect(issues.find((i) => /title-safe/.test(i.message))).toMatchObject({ severity: 'warning', path: 'tracks[0].clip.nodes[3]' });
+        expect(issues.find((i) => /spills out/.test(i.message))).toMatchObject({ severity: 'warning', path: 'tracks[0].clip.nodes[4]' });
+        expect(issues.filter((i) => i.path === 'tracks[0].clip.nodes[1]')).toEqual([]);
+    });
+
+    it('draws a filmstrip of the timeline and maps every cell to its frame and why it is there', async (context) => {
+        if (!canRender) context.skip();
+        const out = path.join(dir, 'out', 'strip');
+        const strip = await run(['filmstrip', '--cwd', dir, '--out', out, '--every', '1', '--cols', '3', ...SOFTWARE]);
+        expect(strip.code).toBe(0);
+        const sheets = (strip.json as { sheets: Array<{ file: string; cells: Array<{ frame: number; time: number; track: string; reason: string; x: number; y: number; w: number; h: number }> }> }).sheets;
+        expect(sheets).toHaveLength(1);
+        const { file, cells } = sheets[0];
+        expect(path.dirname(file)).toBe(out);
+        // A 5 s scene at 30 fps: every second, the track's ends, and the title's fade settling at 1.5 s.
+        expect(cells.map((c) => c.frame)).toEqual([0, 30, 45, 60, 90, 120, 149]);
+        expect(cells[0]).toMatchObject({ time: 0, track: 'scene-1', reason: 'every 1s; track scene-1 starts', w: 384, h: 216 });
+        expect(cells[2]).toMatchObject({ time: 1.5, reason: 'tracks[0].clip.commands[0] settles' });
+        expect(cells[6].reason).toBe('track scene-1 ends');
+        // Three to a row: the fifth sits under the second, below its label.
+        expect(cells[4].x).toBe(cells[1].x);
+        expect(cells[4].y).toBe(cells[3].y);
+        expect(cells[4].y).toBeGreaterThan(cells[1].y + cells[1].h + 10);
+        // The title has faded in by 1.5 s: white at the centre of its cell, the dark ground at frame 0.
+        const centre = (c: typeof cells[number]) => pixelOf(file, Math.round(c.x + c.w / 2), Math.round(c.y + c.h / 2));
+        expect(centre(cells[0])[0]).toBeLessThan(60);
+        expect(Math.max(...[cells[2], cells[3]].map((c) => {
+            let brightest = 0;
+            for (let dx = -40; dx <= 40; dx += 2) brightest = Math.max(brightest, pixelOf(file, Math.round(c.x + c.w / 2 + dx), Math.round(c.y + c.h / 2))[0]);
+            return brightest;
+        }))).toBeGreaterThan(200);
+    });
+});
+
+describe('styles', () => {
+    type Started = { style: { id: string; fallbacks: Array<{ family: string; used: string }> } };
+
+    it('lists the library, filtered by a tag', async () => {
+        const listed = await run(['styles', '--tag', 'finance']);
+        expect(listed.code).toBe(0);
+        const ids = (listed.json as { styles: Array<{ id: string }> }).styles.map((s) => s.id);
+        expect(ids).toContain('emerald-ledger');
+        expect(ids).toContain('annual-report');
+        expect(ids).not.toContain('neon-arcade');
+        const one = await run(['styles', 'neon-arcade']);
+        expect(one.json).toMatchObject({ id: 'neon-arcade', theme: { colors: { background: '#0B0221' } } });
+        expect((await run(['styles', 'nope'])).json).toMatchObject({ error: { code: 'UNKNOWN_STYLE' } });
+    });
+
+    it('starts three projects in three different styles when asked for auto three times', async () => {
+        fs.rmSync(path.join(home, 'styles-recent.json'), { force: true });
+        const ids: string[] = [];
+        for (const n of [1, 2, 3]) {
+            const dir = path.join(root, `auto-${n}`);
+            const made = await run(['init', dir, '--style', 'auto', '--no-install']);
+            expect(made.code).toBe(0);
+            const { style } = made.json as Started;
+            ids.push(style.id);
+            // Offline (--no-install), every family is set in a bundled face, so nothing falls back at render time.
+            const doc = JSON.parse(fs.readFileSync(path.join(dir, 'video.json'), 'utf8'));
+            for (const preset of Object.values(doc.theme.typography) as Array<{ fontFamily: string }>) expect(['Inter', 'JetBrains Mono']).toContain(preset.fontFamily);
+            const checked = await run(['check', '--cwd', dir, '--no-layout', ...SOFTWARE]);
+            expect(checked.json).toMatchObject({ ok: true, errors: 0, warnings: 0 });
+        }
+        expect(new Set(ids).size).toBe(3);
+        const recent = JSON.parse(fs.readFileSync(path.join(home, 'styles-recent.json'), 'utf8')) as { picks: Array<{ id: string }> };
+        expect(recent.picks.slice(0, 3).map((p) => p.id)).toEqual([...ids].reverse());
+    });
+
+    it('warns on a colour written by value in a themed document', async () => {
+        const dir = path.join(root, 'auto-1');
+        const file = withNodes(dir, 'literal.json', [{ id: 'bar', type: 'rect', parentId: null, layerOrder: 2, props: { width: 100, height: 100, fill: '#ff0000' } }]);
+        const issues = issuesOf(await run(['check', file, '--cwd', dir, '--no-layout', ...SOFTWARE]));
+        expect(issues).toEqual([expect.objectContaining({ severity: 'warning', path: 'tracks[0].clip.nodes[2].props.fill', fix: expect.stringMatching(/"primary"/) })]);
+    });
+
+    it('renders the same frame under each style, to pick one', async (context) => {
+        if (!canRender) context.skip();
+        const dir = path.join(root, 'auto-2');
+        const framed = await run(['still', '--cwd', dir, '--style', 'neon-arcade,annual-report', '--at', 'last', '--scale', '0.25', '--no-install', ...SOFTWARE]);
+        expect(framed.code).toBe(0);
+        const styles = (framed.json as { styles: Array<{ id: string; stills: Array<{ file: string }> }> }).styles;
+        expect(styles.map((s) => s.id)).toEqual(['neon-arcade', 'annual-report']);
+        const [neon, report] = styles.map((s) => s.stills[0].file);
+        expect(path.relative(dir, neon)).toBe(path.join('out', 'style-frames', 'neon-arcade.png'));
+        // Each frame's ground is its style's background token: #0B0221 and #F6F2E9.
+        expect(pixelOf(neon, 4, 4).slice(0, 3)).toEqual([0x0b, 0x02, 0x21]);
+        expect(pixelOf(report, 4, 4).slice(0, 3)).toEqual([0xf6, 0xf2, 0xe9]);
+    });
+
+    it('sets a style frame in the style\'s own family from the machine\'s font cache, not in a fallback', async (context) => {
+        if (!canRender) context.skip();
+        const dir = path.join(root, 'auto-3');
+        // A face cached as IBM Plex Mono (terminal-green's only family): Inter's outlines, so it cannot pass for the fallback.
+        const cache = path.join(home, 'fonts', 'ibm-plex-mono');
+        fs.mkdirSync(cache, { recursive: true });
+        fs.copyFileSync(path.join(FONTS_DIR, 'inter', 'inter-400.ttf'), path.join(cache, 'IBM Plex Mono-400.ttf'));
+        const frame = async () => {
+            const framed = await run(['still', '--cwd', dir, '--style', 'terminal-green', '--at', 'last', '--scale', '0.25', '--no-install', ...SOFTWARE]);
+            expect(framed.code).toBe(0);
+            const [style] = (framed.json as { styles: Array<{ fallbacks: unknown[]; stills: Array<{ file: string }> }>; messages: Array<{ text: string }> }).styles;
+            return { fallbacks: style.fallbacks, bytes: fs.readFileSync(style.stills[0].file), messages: (framed.json as { messages: Array<{ text: string }> }).messages };
+        };
+        try {
+            const cached = await frame();
+            expect(cached.fallbacks).toEqual([]);
+            expect(cached.messages.filter((m) => /IBM Plex Mono/.test(m.text))).toEqual([]);
+            expect(fs.existsSync(path.join(dir, 'public', 'fonts'))).toBe(false);
+
+            fs.rmSync(cache, { recursive: true, force: true });
+            const fallen = await frame();
+            expect(fallen.fallbacks).toEqual([{ family: 'IBM Plex Mono', used: 'JetBrains Mono' }]);
+            expect(fallen.bytes.equals(cached.bytes)).toBe(false);
+        } finally {
+            fs.rmSync(path.join(home, 'fonts'), { recursive: true, force: true });
+        }
     });
 });

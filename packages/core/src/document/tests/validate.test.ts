@@ -37,6 +37,23 @@ describe("validateDocument", () => {
         expect(validateDocument(doc)).toEqual({ valid: true, issues: [] });
     });
 
+    it("checks a 3D stage's environment and post passes against the kinds the renderer draws", () => {
+        const stage = (props: Record<string, unknown>): StillDocument => ({
+            kind: "still",
+            nodes: [{ id: "s", type: "canvas3d", parentId: null, layerOrder: 0, props }],
+        });
+        expect(paths(stage({ environment: { type: "studio", intensity: 1.2 }, post: [{ type: "bloom", strength: 0.8 }, { type: "dof", focus: 4 }] }))).toEqual([]);
+        expect(paths(stage({ environment: [{ type: "image", src: "sky.hdr" }], post: { type: "outline", color: "#000" } }))).toEqual([]);
+        expect(paths(stage({ environment: { type: "hdri" } }))).toEqual(["nodes[0].props.environment.type"]);
+        expect(paths(stage({ environment: { type: "image", src: "sky.hdr", exposure: 2 } }))).toEqual(["nodes[0].props.environment.exposure"]);
+        expect(paths(stage({ post: [{ type: "bloom", intensity: 2 }, { type: "vignette" }, "glow", { type: "ssao", radius: "big" }] }))).toEqual([
+            "nodes[0].props.post[0].intensity",
+            "nodes[0].props.post[1].type",
+            "nodes[0].props.post[2]",
+            "nodes[0].props.post[3].radius",
+        ]);
+    });
+
     it("rejects an unknown kind", () => {
         expect(paths({ kind: "video" })).toEqual(["kind"]);
     });

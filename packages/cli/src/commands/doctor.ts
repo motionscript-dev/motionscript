@@ -35,14 +35,40 @@ export async function doctor(ctx: Context): Promise<Outcome> {
     }
 
     return {
-        json: {
-            version: cliVersion(),
-            ...environment,
-            project,
-            editors,
-            editorsDir: fs.existsSync(editorsDir(ctx.env)) ? editorsDir(ctx.env) : null,
-        },
+        json: flags.verbose
+            ? {
+                version: cliVersion(),
+                ...environment,
+                project,
+                editors,
+                editorsDir: fs.existsSync(editorsDir(ctx.env)) ? editorsDir(ctx.env) : null,
+            }
+            : doctorSummary(environment, editors),
         text: lines.join('\n'),
         exitCode: environment.stills ? 0 : 1,
+    };
+}
+
+type Environment = Awaited<ReturnType<typeof import('@motionscript/server/doctor').probeEnvironment>>;
+
+/** `doctor --json` without `--verbose`: what an agent acts on, not the probes' full text. */
+export function doctorSummary(environment: Environment, editors: ReadonlyArray<{ name: string; running: boolean; status?: { ready: boolean } }>) {
+    const detail = (id: string) => {
+        const check = environment.checks.find((c) => c.id === id);
+        return check?.ok ? check.detail.split('\n')[0] : null;
+    };
+    return {
+        version: cliVersion(),
+        ok: environment.checks.every((c) => c.ok),
+        stills: environment.stills,
+        video: environment.video,
+        node: detail('node')?.replace(/^Node /, '') ?? null,
+        gpu: detail('gpu'),
+        ffmpeg: detail('ffmpeg')?.split(';')[0].replace(/^ffmpeg version /, '').replace(/ Copyright.*$/, '') ?? null,
+        problems: environment.checks.filter((c) => !c.ok).map((c) => {
+            const what = `${c.id} (needed for ${c.neededFor}): ${c.detail.split('\n')[0]}`;
+            return { what: what.length > 300 ? `${what.slice(0, 299)}…` : what, ...(c.fix && { fix: c.fix }) };
+        }),
+        editors: editors.map((e) => ({ name: e.name, running: e.running, ready: Boolean(e.status?.ready) })),
     };
 }

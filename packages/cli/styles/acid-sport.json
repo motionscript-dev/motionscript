@@ -1,0 +1,118 @@
+{
+  "id": "acid-sport",
+  "name": "Acid Sport",
+  "description": "Acid yellow-green and orange on black, tall condensed caps, fast diagonal slides.",
+  "tags": {
+    "mood": [
+      "energetic",
+      "aggressive"
+    ],
+    "energy": "punchy",
+    "use": [
+      "sports",
+      "fitness",
+      "hype"
+    ]
+  },
+  "theme": {
+    "colors": {
+      "background": "#111111",
+      "surface": "#1E1E1E",
+      "ink": "#FFFFFF",
+      "muted": "#A0A0A0",
+      "primary": "#D7FF00",
+      "secondary": "#FF4F00",
+      "accent": "#00C2FF",
+      "rule": "#333333"
+    },
+    "typography": {
+      "default": {
+        "fontFamily": "Barlow",
+        "fontSize": 40,
+        "fontWeight": 500,
+        "lineHeight": 1.35,
+        "fill": "ink"
+      },
+      "title": {
+        "fontFamily": "Anton",
+        "fontSize": 190,
+        "fontWeight": 400,
+        "lineHeight": 1.05,
+        "fill": "ink"
+      },
+      "heading": {
+        "fontFamily": "Anton",
+        "fontSize": 96,
+        "fontWeight": 400,
+        "lineHeight": 1.1,
+        "fill": "ink"
+      },
+      "body": {
+        "fontFamily": "Barlow",
+        "fontSize": 40,
+        "fontWeight": 500,
+        "lineHeight": 1.35,
+        "fill": "ink"
+      },
+      "label": {
+        "fontFamily": "Roboto Mono",
+        "fontSize": 22,
+        "fontWeight": 500,
+        "letterSpacing": 2,
+        "fill": "muted"
+      },
+      "figure": {
+        "fontFamily": "Anton",
+        "fontSize": 340,
+        "fontWeight": 400,
+        "lineHeight": 1,
+        "fill": "primary"
+      }
+    }
+  },
+  "fonts": [
+    {
+      "family": "Anton",
+      "fallback": "Inter"
+    },
+    {
+      "family": "Barlow",
+      "fallback": "Inter"
+    },
+    {
+      "family": "Roboto Mono",
+      "fallback": "JetBrains Mono"
+    }
+  ],
+  "motion": {
+    "entrance": {
+      "kind": "slide",
+      "seconds": 0.28
+    },
+    "stagger": 0.05,
+    "eases": {
+      "enter": {
+        "kind": "out",
+        "args": "expo"
+      },
+      "exit": {
+        "kind": "in",
+        "args": "cubic"
+      },
+      "move": {
+        "kind": "inOut",
+        "args": "cubic"
+      }
+    },
+    "overshoot": 1.2
+  },
+  "background": {
+    "fill": "background",
+    "texture": "none"
+  },
+  "avoid": [
+    "slow fades",
+    "serif type",
+    "pastel"
+  ]
+}

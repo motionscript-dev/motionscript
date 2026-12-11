@@ -1,0 +1,122 @@
+{
+  "id": "pastel-soft",
+  "name": "Pastel Soft",
+  "description": "Lavender, mint and peach on blush, rounded type, gentle pops.",
+  "tags": {
+    "mood": [
+      "gentle",
+      "friendly"
+    ],
+    "energy": "calm",
+    "use": [
+      "wellness",
+      "kids",
+      "app"
+    ]
+  },
+  "theme": {
+    "colors": {
+      "background": "#FFF6F0",
+      "surface": "#FFFFFF",
+      "ink": "#3D3A4B",
+      "muted": "#8A8698",
+      "primary": "#8E7CF0",
+      "secondary": "#5CC8B5",
+      "accent": "#FF9F8A",
+      "rule": "#EDE4F0"
+    },
+    "typography": {
+      "default": {
+        "fontFamily": "Nunito Sans",
+        "fontSize": 40,
+        "fontWeight": 400,
+        "lineHeight": 1.35,
+        "fill": "ink"
+      },
+      "title": {
+        "fontFamily": "Quicksand",
+        "fontSize": 112,
+        "fontWeight": 700,
+        "letterSpacing": -1,
+        "lineHeight": 1.05,
+        "fill": "ink"
+      },
+      "heading": {
+        "fontFamily": "Quicksand",
+        "fontSize": 64,
+        "fontWeight": 700,
+        "lineHeight": 1.1,
+        "fill": "ink"
+      },
+      "body": {
+        "fontFamily": "Nunito Sans",
+        "fontSize": 40,
+        "fontWeight": 400,
+        "lineHeight": 1.35,
+        "fill": "ink"
+      },
+      "label": {
+        "fontFamily": "Nunito Sans",
+        "fontSize": 26,
+        "fontWeight": 700,
+        "fill": "muted"
+      },
+      "figure": {
+        "fontFamily": "Quicksand",
+        "fontSize": 240,
+        "fontWeight": 700,
+        "letterSpacing": -6,
+        "lineHeight": 1,
+        "fill": "primary"
+      }
+    }
+  },
+  "fonts": [
+    {
+      "family": "Quicksand",
+      "fallback": "Inter"
+    },
+    {
+      "family": "Nunito Sans",
+      "fallback": "Inter"
+    },
+    {
+      "family": "JetBrains Mono",
+      "fallback": "JetBrains Mono"
+    }
+  ],
+  "motion": {
+    "entrance": {
+      "kind": "pop",
+      "seconds": 0.5
+    },
+    "stagger": 0.1,
+    "eases": {
+      "enter": {
+        "kind": "out",
+        "args": {
+          "type": "back",
+          "overshoot": 1.4
+        }
+      },
+      "exit": {
+        "kind": "in",
+        "args": "cubic"
+      },
+      "move": {
+        "kind": "inOut",
+        "args": "cubic"
+      }
+    },
+    "overshoot": 1.4
+  },
+  "background": {
+    "fill": "background",
+    "texture": "none"
+  },
+  "avoid": [
+    "black",
+    "sharp corners",
+    "fast cuts"
+  ]
+}

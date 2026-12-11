@@ -7,6 +7,7 @@ import { hasSource, lerpStageShader, resolveStageShader, shaderOptions, type Sta
 import { optionalNumber } from "@/components/modules/three-entries";
 import { shaderSource3D } from "@/render3d/shader";
 import type { EnvironmentData3D } from "@/render3d/scene-settings";
+import { STAGE_ENVIRONMENT_TYPES } from "./stage-kinds3d";
 
 /**
  * A 3D stage's surroundings as one entry: what lights it from every side, and may be seen behind it. A fill list is
@@ -40,8 +41,7 @@ export interface ShaderEnvironment3D extends EnvironmentCommon3D, StageShader3D 
 export type StageEnvironment3D = StudioEnvironment3D | ImageEnvironment3D | ShaderEnvironment3D;
 export type StageEnvironmentType3D = StageEnvironment3D["type"];
 
-/** The kinds a stage's environment can be, in the order a host offers them. */
-export const STAGE_ENVIRONMENT_TYPES: readonly StageEnvironmentType3D[] = ["studio", "image", "shader"];
+export { STAGE_ENVIRONMENT_TYPES } from "./stage-kinds3d";
 
 /** What every environment starts as. */
 export const STAGE_ENVIRONMENT_DEFAULTS: Readonly<Required<EnvironmentCommon3D>> = { intensity: 1, rotation: 0, background: false, blur: 0 };

@@ -1,3 +1,4 @@
+import { STAGE_ENVIRONMENT_FIELDS, STAGE_ENVIRONMENT_TYPES, STAGE_POST_FIELDS, STAGE_POST_TYPES } from "@/components/modules/stage-kinds3d";
 import { isEaseCurve } from "@/tween/ease/curve";
 import { EASE_KINDS } from "@/tween/ease/spec";
 import { expressionOps } from "./expression/ops";
@@ -21,7 +22,8 @@ import { effectiveSpanIn } from "./types";
  * Hand-rolled because `@motionscript/core` has no runtime dependencies. Checks structure, not props (a node
  * class checks those where applied): what spans rows, i.e. that a parent exists, the tree has no cycle, and a
  * command's target is present when it runs. Audio rows are the exception: a ramp or transition is JSON their
- * nodes read unchecked, and one a device cannot schedule fails long after the document was accepted.
+ * nodes read unchecked, and one a device cannot schedule fails long after the document was accepted. So are a 3D
+ * stage's `environment` and `post`: a kind or field the renderer does not know is dropped without a word.
  */
 
 export interface ValidationIssue {
@@ -144,6 +146,56 @@ function checkAudioProps(type: string, props: Record<string, unknown>, path: str
     checkTransition(props.transitionOut, `${path}.transitionOut`, issues);
 }
 
+/** The props a 3D stage reads as one JSON entry each, by the kind its type describes them as. */
+const STAGE_KINDS = { environment: "environment3d", post: "post3d" } as const;
+
+function checkStageItem(
+    item: unknown,
+    path: string,
+    what: string,
+    types: readonly string[],
+    fields: Readonly<Record<string, readonly string[]>>,
+    issues: ValidationIssue[],
+): void {
+    if (!isPlainObject(item) || typeof item.type !== "string") {
+        issues.push({ path, message: `${what} must be an object with a \`type\`: one of ${types.join(", ")}.` });
+        return;
+    }
+    if (!types.includes(item.type)) {
+        issues.push({ path: `${path}.type`, message: `${what} type must be one of ${types.join(", ")} (got ${JSON.stringify(item.type)}).` });
+        return;
+    }
+    const own = fields[item.type] ?? [];
+    for (const [field, value] of Object.entries(item)) {
+        if (field === "type" || field === "params") continue;
+        if (!own.includes(field)) {
+            issues.push({ path: `${path}.${field}`, message: `a ${item.type} ${what} has no "${field}": it takes ${own.join(", ") || "nothing else"}.` });
+        } else if (["intensity", "rotation", "blur", "strength", "radius", "threshold", "focus", "aperture", "maxBlur", "thickness"].includes(field) && (typeof value !== "number" || !Number.isFinite(value))) {
+            issues.push({ path: `${path}.${field}`, message: `${field} must be a finite number (got ${JSON.stringify(value)}).` });
+        }
+    }
+}
+
+/**
+ * A 3D stage's `environment` (one kind of surroundings, or the older fill list) and `post` (a pass or a list of
+ * passes), checked against the kinds the renderer draws.
+ */
+function checkStageProps(props: Record<string, unknown>, kinds: Readonly<Record<string, string>>, path: string, issues: ValidationIssue[]): void {
+    for (const [prop, kind] of Object.entries(kinds)) {
+        const value = props[prop];
+        if (value === undefined || value === null) continue;
+        const at = `${path}.${prop}`;
+        if (kind === "environment3d") {
+            // A fill list (an image fill's picture) is the older form, and a fill is checked where it is applied.
+            if (Array.isArray(value) || (isPlainObject(value) && typeof value.type === "string" && !STAGE_ENVIRONMENT_TYPES.includes(value.type as never) && /fill|gradient|solid|color/i.test(value.type))) continue;
+            checkStageItem(value, at, "environment", STAGE_ENVIRONMENT_TYPES, STAGE_ENVIRONMENT_FIELDS, issues);
+        } else if (kind === "post3d") {
+            const list = Array.isArray(value) ? value : [value];
+            list.forEach((pass: unknown, i: number) => checkStageItem(pass, Array.isArray(value) ? `${at}[${i}]` : at, "post pass", STAGE_POST_TYPES, STAGE_POST_FIELDS, issues));
+        }
+    }
+}
+
 function checkLoop(loop: unknown, path: string, issues: ValidationIssue[]): void {
     if (loop === undefined) return;
     if (!isPlainObject(loop)) {
@@ -198,6 +250,8 @@ function checkNodeSpec(node: unknown, path: string, issues: ValidationIssue[]): 
         ok = false;
     } else if (type === "sound" || type === "audioBus") {
         checkAudioProps(type, props, `${path}.props`, issues);
+    } else if (type === "canvas3d") {
+        checkStageProps(props, STAGE_KINDS, `${path}.props`, issues);
     }
     if (key !== undefined) {
         if (typeof key !== "string" || key.length === 0) {
@@ -592,11 +646,22 @@ function checkVocabulary(
     issues: ValidationIssue[],
 ): void {
     const typeOf = new Map<string, string>([["", rootType]]);
+    const stageKinds = new Map<string, Record<string, string> | null>();
     for (const site of sites) {
         typeOf.set(site.spec.id, site.spec.type);
         if (!registry.hasNode(site.spec.type)) {
             issues.push({ path: `${site.path}.type`, message: `node type "${site.spec.type}" is not registered.` });
+            continue;
         }
+        // A component built on the 3D stage module takes the same entries; canvas3d is checked without a registry.
+        if (site.spec.type === "canvas3d") continue;
+        let kinds = stageKinds.get(site.spec.type);
+        if (kinds === undefined) {
+            const props = registry.describe(site.spec.type)?.properties ?? {};
+            const found = Object.entries(props).filter(([, d]) => d.kind === "environment3d" || d.kind === "post3d");
+            stageKinds.set(site.spec.type, (kinds = found.length > 0 ? Object.fromEntries(found.map(([k, d]) => [k, d.kind])) : null));
+        }
+        if (kinds) checkStageProps(site.spec.props, kinds, `${site.path}.props`, issues);
     }
     for (const { spec, path } of commands) {
         if (registry.command(spec.type)) continue;

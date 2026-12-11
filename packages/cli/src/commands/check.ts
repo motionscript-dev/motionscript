@@ -1,7 +1,11 @@
 import path from 'node:path';
-import type { MotionScriptServerEngine } from '@motionscript/server';
+import { alignmentOps } from '@motionscript/core';
+import type { MotionScriptServerEngine, ServerNodeType } from '@motionscript/server';
+import { componentIssues } from '../components.js';
 import type { Context } from '../context.js';
 import { geoDataDirs } from '../geo-data.js';
+import { layoutIssues } from '../layout-lint.js';
+import { motionIssues } from '../motion.js';
 import { MEDIA_EXTENSIONS, type ScannedAssets } from '../manifest.js';
 import type { Outcome } from '../output.js';
 import { withEngine, type EngineSession } from '../session.js';
@@ -20,10 +24,14 @@ export interface CheckResult {
     issues: CheckIssue[];
 }
 
-/** Everything `check` reports, for `still`, `render` and `open` to refuse a document on. */
-export async function checkDocument(session: EngineSession): Promise<CheckResult> {
+/**
+ * Everything `check` reports, for `still`, `render` and `open` to refuse a document on. `layout` also measures
+ * where nodes land (warnings only, so the commands that only refuse on errors leave it off); `motion` renders the
+ * timeline small to find holds the commands hide.
+ */
+export async function checkDocument(session: EngineSession, options: { layout?: boolean; motion?: boolean } = {}): Promise<CheckResult> {
     const { engine, document, opened } = session;
-    const issues: CheckIssue[] = [];
+    const issues: CheckIssue[] = [...opened.components.issues];
     const validation = await engine.validate(document);
     for (const issue of validation.issues) issues.push({ severity: 'error', ...issue, ...fixFor(issue.message) });
     if (document !== undefined && validation.issues.every((i) => i.path !== '')) {
@@ -33,6 +41,23 @@ export async function checkDocument(session: EngineSession): Promise<CheckResult
         issues.push(...await fontIssues(clips, opened.assets, engine));
         issues.push(...geoIssues(clips, session.project.publicDir));
         issues.push(...pathIssues(clips));
+        issues.push(...await alignmentIssues(clips, engine));
+        issues.push(...hexIssues(document, clips));
+        issues.push(...await componentIssues(opened.components, engine, new Set(clips.flatMap((c) => c.nodes.map((n) => n.type ?? '')))));
+    }
+    if (options.layout && document !== undefined && issues.every((i) => i.severity !== 'error')) {
+        try {
+            issues.push(...await layoutIssues(engine, document));
+        } catch (err) {
+            issues.push({ severity: 'warning', path: '', message: `The layout could not be measured: ${(err as Error).message}`, fix: 'Run `motionscript still` to see the error, or pass --no-layout.' });
+        }
+    }
+    if (options.motion && document !== undefined && issues.every((i) => i.severity !== 'error')) {
+        try {
+            issues.push(...await motionIssues(engine, document));
+        } catch (err) {
+            issues.push({ severity: 'warning', path: '', message: `The motion could not be measured: ${(err as Error).message}`, fix: 'Run `motionscript still` to see the error.' });
+        }
     }
     for (const skipped of opened.assets.skipped) {
         issues.push({ severity: 'warning', path: `public/${skipped.file}`, message: `Not declared to the engine: ${skipped.reason}.` });
@@ -43,7 +68,7 @@ export async function checkDocument(session: EngineSession): Promise<CheckResult
 
 export async function check(ctx: Context): Promise<Outcome> {
     return withEngine(ctx, async (session) => {
-        const result = await checkDocument(session);
+        const result = await checkDocument(session, { layout: !ctx.inv.flags['no-layout'], motion: Boolean(ctx.inv.flags.motion) });
         const name = session.project.documentPath ? path.relative(ctx.inv.cwd, session.project.documentPath) || session.project.documentPath : 'the project entry';
         return {
             json: { document: session.project.documentPath, ...result },
@@ -73,7 +98,7 @@ interface Clip {
     /** `tracks[2].clip`, or `` for a lone clip. */
     at: string;
     nodes: Array<{ id?: string; type?: string; props?: Record<string, unknown> }>;
-    commands: Array<{ id?: string; type?: string; targetId?: string }>;
+    commands: Array<{ id?: string; type?: string; targetId?: string; args?: Record<string, unknown> }>;
 }
 
 function clipsOf(document: unknown): Clip[] {
@@ -140,14 +165,35 @@ function assetIssues(clips: Clip[], assets: ScannedAssets): CheckIssue[] {
     return issues;
 }
 
-/** A `path`'s `data` is a unit box (−0.5…0.5, y down) stretched to its width and height; pixel coordinates overflow it. */
+/** The largest absolute coordinate in path data, given as SVG text, commands or points. */
+function pathExtent(data: unknown): number {
+    const text = typeof data === 'string' ? data : JSON.stringify(data);
+    return Math.max(0, ...(text.match(/-?\d*\.?\d+(?:e[-+]?\d+)?/gi) ?? []).map((n) => Math.abs(Number(n))).filter(Number.isFinite));
+}
+
+/**
+ * A `path`'s `data` is a unit box (−0.5…0.5, y down) stretched to its width and height; pixel coordinates overflow it.
+ * A `moveTo` path is the other way round: its points are `x`/`y` values, so unit-box data barely moves the node.
+ */
 function pathIssues(clips: Clip[]): CheckIssue[] {
     const issues: CheckIssue[] = [];
     for (const clip of clips) {
+        clip.commands.forEach((command, i) => {
+            const walked = command.args?.path;
+            if (walked === undefined || walked === null) return;
+            const extent = pathExtent(walked);
+            if (extent > 0 && extent <= 2) {
+                issues.push({
+                    severity: 'warning',
+                    path: prefixed(clip, `commands[${i}].args.path`),
+                    message: `This path's coordinates only reach ${extent}, but a ${command.type ?? 'move'} path is walked in x/y units (pixels from the centre, y up), so the node moves about ${Math.round(extent * 2)} px.`,
+                    fix: 'Write the path in pixels, as you would x and y: a path node\'s unit-box data does not carry over.',
+                });
+            }
+        });
         for (const [i, node] of clip.nodes.entries()) {
             if (node.type !== 'path' || node.props?.data === undefined) continue;
-            const text = typeof node.props.data === 'string' ? node.props.data : JSON.stringify(node.props.data);
-            const extent = Math.max(0, ...(text.match(/-?\d*\.?\d+(?:e[-+]?\d+)?/gi) ?? []).map((n) => Math.abs(Number(n))).filter(Number.isFinite));
+            const extent = pathExtent(node.props.data);
             if (extent > 2) {
                 issues.push({
                     severity: 'warning',
@@ -157,6 +203,84 @@ function pathIssues(clips: Clip[]): CheckIssue[] {
                 });
             }
         }
+    }
+    return issues;
+}
+
+/** The named alignment a person most likely meant: `bottom` → `bottomCenter`, `top-left` → `topLeft`. */
+export function nearestAlignment(value: string): string | undefined {
+    const words = value.toLowerCase().replace(/[^a-z]+/g, ' ').trim().split(' ').filter((w) => w && w !== 'center' && w !== 'middle' && w !== 'centre');
+    const vertical = words.find((w) => w === 'top' || w === 'bottom');
+    const horizontal = words.find((w) => w === 'left' || w === 'right');
+    const key = vertical && horizontal ? `${vertical}${horizontal[0].toUpperCase()}${horizontal.slice(1)}`
+        : vertical ? `${vertical}Center`
+            : horizontal ? `center${horizontal[0].toUpperCase()}${horizontal.slice(1)}`
+                : words.length === 0 ? 'center' : undefined;
+    return key && alignmentOps.isKey(key) ? key : undefined;
+}
+
+/** Props and command arguments of kind `alignment` (`pivot`, `align`, `targetAnchor`) take one of nine names or a point. */
+async function alignmentIssues(clips: Clip[], engine: MotionScriptServerEngine): Promise<CheckIssue[]> {
+    const types = new Map<string, ServerNodeType | null>();
+    const typeOf = async (key: string | undefined) => {
+        if (!key) return null;
+        if (!types.has(key)) types.set(key, await engine.nodeType(key));
+        return types.get(key) ?? null;
+    };
+    const issues: CheckIssue[] = [];
+    const visit = (value: unknown, where: string) => {
+        if (typeof value !== 'string' || alignmentOps.isKey(value)) return;
+        const near = nearestAlignment(value);
+        issues.push({
+            severity: 'error',
+            path: where,
+            message: `"${value}" is not an alignment: use one of ${alignmentOps.keys.join(', ')}, or a point {x, y} from -1 to 1 (y up).`,
+            ...(near && { fix: `Use "${near}".` }),
+        });
+    };
+    for (const clip of clips) {
+        for (const [i, node] of clip.nodes.entries()) {
+            const type = await typeOf(node.type);
+            if (!type || !node.props) continue;
+            for (const [prop, value] of Object.entries(node.props)) {
+                if (type.properties[prop]?.kind === 'alignment') visit(value, prefixed(clip, `nodes[${i}].props.${prop}`));
+            }
+        }
+        for (const [i, command] of clip.commands.entries()) {
+            if (!command.args || !command.type) continue;
+            const target = clip.nodes.find((n) => (n.id ?? '') === (command.targetId ?? ''));
+            const args = (await typeOf(target?.type))?.commands[command.type]?.args;
+            if (!args) continue;
+            // `pivot` (moveTo, rotateTo, scaleTo) is an alignment every 2D move takes, though no command lists it.
+            const keys = new Set([...args.filter((a) => a.kind === 'alignment').map((a) => a.key), ...(args.some((a) => a.key === 'pivot') ? [] : ['pivot'])]);
+            for (const key of keys) visit(command.args[key], prefixed(clip, `commands[${i}].args.${key}`));
+        }
+    }
+    return issues;
+}
+
+const HEX = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+
+/** A themed document names its colours, so a style (`still --style`, `init --style`) swaps every one; a literal stays put. */
+function hexIssues(document: unknown, clips: Clip[]): CheckIssue[] {
+    const doc = document as { theme?: { colors?: Record<string, unknown> }; tracks?: Array<{ clip?: { theme?: { colors?: Record<string, unknown> } } }> };
+    const tokens = new Set([...Object.keys(doc?.theme?.colors ?? {}), ...(doc?.tracks ?? []).flatMap((t) => Object.keys(t.clip?.theme?.colors ?? {}))]);
+    if (tokens.size === 0) return [];
+    const issues: CheckIssue[] = [];
+    const fix = `Use a theme colour by name: ${[...tokens].map((t) => `"${t}"`).join(', ')} (\`"primary/50"\` for half its alpha).`;
+    const visit = (value: unknown, where: string, owner: string) => {
+        const literals: Array<{ hex: string; at: string }> = [];
+        walkStrings(value, where, (s, at) => {
+            if (HEX.test(s.trim()) && !/\.text$/.test(at)) literals.push({ hex: s, at });
+        });
+        const [first] = literals;
+        if (first) {
+            issues.push({ severity: 'warning', path: first.at, message: `${owner} sets the colour ${first.hex} by value, though the document has a theme: a style change leaves it as it is.`, fix });
+        }
+    };
+    for (const clip of clips) {
+        clip.nodes.forEach((node, i) => visit(node.props, prefixed(clip, `nodes[${i}].props`), `The ${node.type ?? 'node'}${node.id ? ` ${node.id}` : ''}`));
+        clip.commands.forEach((command, i) => visit(command.args, prefixed(clip, `commands[${i}].args`), `The ${command.type ?? 'command'}${command.id ? ` ${command.id}` : ''}`));
     }
     return issues;
 }

@@ -32,6 +32,8 @@ export interface EditorStatus {
     ready: boolean;
     workspace?: string | null;
     project?: string | null;
+    /** What it can do beyond the protocol's first version: `components` imports a project's components/. */
+    features: string[];
 }
 
 /** An editor as the CLI reports it: never the token. */
@@ -105,7 +107,8 @@ export async function fetchStatus(editor: EditorFile, timeoutMs = 2000): Promise
     const res = await fetch(running.status, { headers: { authorization: `Bearer ${running.token}` }, signal: AbortSignal.timeout(timeoutMs) });
     if (!res.ok) throw new Error(`${editor.name} answered ${res.status} on its status endpoint.`);
     const json = await res.json() as Partial<EditorStatus>;
-    return { ready: json.ready === true, workspace: json.workspace ?? null, project: json.project ?? null };
+    const features = Array.isArray(json.features) ? json.features.filter((f): f is string => typeof f === 'string') : [];
+    return { ready: json.ready === true, workspace: json.workspace ?? null, project: json.project ?? null, features };
 }
 
 export interface OpenResult {
@@ -163,6 +166,8 @@ export interface ExportResult {
     files: string[];
     /** Families the document uses that neither the CLI ships nor the project holds as files. */
     missingFonts: string[];
+    /** The component folders it wrote under `components/` beside the document. */
+    components: Array<{ slug: string; key: string }>;
 }
 
 /** Has the editor write its open project to `documentPath`, and the files it uses under `public/` beside it. */
@@ -182,6 +187,9 @@ export async function postExport(editor: EditorFile, documentPath: string, optio
         ...(typeof json.kind === 'string' && { kind: json.kind }),
         files: strings(json.files),
         missingFonts: strings(json.missingFonts),
+        components: (Array.isArray(json.components) ? json.components as unknown[] : [])
+            .filter((c): c is { slug: string; key: string } => typeof (c as { slug?: unknown })?.slug === 'string' && typeof (c as { key?: unknown })?.key === 'string')
+            .map(({ slug, key }) => ({ slug, key })),
     };
 }
 

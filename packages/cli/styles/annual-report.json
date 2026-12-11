@@ -1,0 +1,115 @@
+{
+  "id": "annual-report",
+  "name": "Annual Report",
+  "description": "Ivory, one deep green and sand, a newspaper serif with a few monospaced labels and hairline rules drawn left to right.",
+  "tags": {
+    "mood": [
+      "calm",
+      "serious"
+    ],
+    "energy": "calm",
+    "use": [
+      "report",
+      "finance",
+      "corporate"
+    ]
+  },
+  "theme": {
+    "colors": {
+      "background": "#F6F2E9",
+      "surface": "#FFFFFF",
+      "ink": "#1C1F1D",
+      "muted": "#6E6A60",
+      "primary": "#1F5A44",
+      "secondary": "#D9D0BD",
+      "accent": "#B9852A",
+      "rule": "#D9D0BD"
+    },
+    "typography": {
+      "default": {
+        "fontFamily": "Newsreader",
+        "fontSize": 44,
+        "fontWeight": 400,
+        "lineHeight": 1.35,
+        "fill": "ink"
+      },
+      "title": {
+        "fontFamily": "Newsreader",
+        "fontSize": 160,
+        "fontWeight": 400,
+        "letterSpacing": -3,
+        "lineHeight": 1.05,
+        "fill": "ink"
+      },
+      "heading": {
+        "fontFamily": "Newsreader",
+        "fontSize": 92,
+        "fontWeight": 400,
+        "letterSpacing": -1,
+        "lineHeight": 1.1,
+        "fill": "ink"
+      },
+      "body": {
+        "fontFamily": "Newsreader",
+        "fontSize": 44,
+        "fontWeight": 400,
+        "lineHeight": 1.35,
+        "fill": "ink"
+      },
+      "label": {
+        "fontFamily": "IBM Plex Mono",
+        "fontSize": 26,
+        "fontWeight": 400,
+        "fill": "muted"
+      },
+      "figure": {
+        "fontFamily": "Newsreader",
+        "fontSize": 460,
+        "fontWeight": 400,
+        "letterSpacing": -10,
+        "lineHeight": 1,
+        "fill": "primary"
+      }
+    }
+  },
+  "fonts": [
+    {
+      "family": "Newsreader",
+      "fallback": "Inter"
+    },
+    {
+      "family": "IBM Plex Mono",
+      "fallback": "JetBrains Mono"
+    }
+  ],
+  "motion": {
+    "entrance": {
+      "kind": "fade",
+      "seconds": 0.5
+    },
+    "stagger": 0.12,
+    "eases": {
+      "enter": {
+        "kind": "out",
+        "args": "cubic"
+      },
+      "exit": {
+        "kind": "in",
+        "args": "cubic"
+      },
+      "move": {
+        "kind": "inOut",
+        "args": "quart"
+      }
+    },
+    "overshoot": 1.0
+  },
+  "background": {
+    "fill": "background",
+    "texture": "none"
+  },
+  "avoid": [
+    "bold weights",
+    "bounce"
+  ]
+}

@@ -116,6 +116,8 @@ export interface ShapeOut {
     text?: TextOut;
     /** Set for a boolean result or a cut: drawn as one compound node. */
     members?: Member[];
+    /** The shape's own opacity below 1 (`ShapeState.opacity`), multiplied into its paints. */
+    opacity?: number;
     /** The closed region an aligned stroke clips to when `interior` isn't it (a union's). */
     alignInterior?: Member[];
     /** Trimmed: its outline is a stretch of the shape's. */

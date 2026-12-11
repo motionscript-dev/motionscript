@@ -17,6 +17,9 @@ const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 /** The faces this package ships, so text renders with no font declared. */
 export const FONTS_DIR = path.join(packageRoot, 'fonts');
 
+/** The style library: one `<id>.json` per style (see `styles.ts`). */
+export const STYLES_DIR = path.join(packageRoot, 'styles');
+
 export function cliVersion(): string {
     const json = JSON.parse(fs.readFileSync(path.join(packageRoot, 'package.json'), 'utf8')) as { version: string };
     return json.version;

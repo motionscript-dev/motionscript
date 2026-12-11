@@ -1,0 +1,123 @@
+{
+  "id": "cobalt-classroom",
+  "name": "Cobalt Classroom",
+  "description": "Cobalt and amber on cool paper; a geometric sans over a bookish serif.",
+  "tags": {
+    "mood": [
+      "friendly",
+      "clear"
+    ],
+    "energy": "steady",
+    "use": [
+      "explainer",
+      "education",
+      "tutorial"
+    ]
+  },
+  "theme": {
+    "colors": {
+      "background": "#F5F7FA",
+      "surface": "#E2E8F0",
+      "ink": "#0E1A2B",
+      "muted": "#5A6B82",
+      "primary": "#2D5BFF",
+      "secondary": "#14A38B",
+      "accent": "#FFB020",
+      "rule": "#A7B4C6"
+    },
+    "typography": {
+      "default": {
+        "fontFamily": "Merriweather",
+        "fontSize": 44,
+        "fontWeight": 400,
+        "lineHeight": 1.35,
+        "fill": "ink"
+      },
+      "title": {
+        "fontFamily": "DM Sans",
+        "fontSize": 112,
+        "fontWeight": 700,
+        "letterSpacing": -2,
+        "lineHeight": 1.05,
+        "fill": "ink"
+      },
+      "heading": {
+        "fontFamily": "DM Sans",
+        "fontSize": 68,
+        "fontWeight": 500,
+        "letterSpacing": -1,
+        "lineHeight": 1.1,
+        "fill": "ink"
+      },
+      "body": {
+        "fontFamily": "Merriweather",
+        "fontSize": 44,
+        "fontWeight": 400,
+        "lineHeight": 1.35,
+        "fill": "ink"
+      },
+      "label": {
+        "fontFamily": "DM Sans",
+        "fontSize": 24,
+        "fontWeight": 500,
+        "letterSpacing": 1,
+        "fill": "muted"
+      },
+      "figure": {
+        "fontFamily": "DM Sans",
+        "fontSize": 260,
+        "fontWeight": 700,
+        "letterSpacing": -6,
+        "lineHeight": 1,
+        "fill": "primary"
+      }
+    }
+  },
+  "fonts": [
+    {
+      "family": "DM Sans",
+      "fallback": "Inter"
+    },
+    {
+      "family": "Merriweather",
+      "fallback": "Inter"
+    },
+    {
+      "family": "JetBrains Mono",
+      "fallback": "JetBrains Mono"
+    }
+  ],
+  "motion": {
+    "entrance": {
+      "kind": "rise",
+      "seconds": 0.45
+    },
+    "stagger": 0.08,
+    "eases": {
+      "enter": {
+        "kind": "out",
+        "args": {
+          "type": "back",
+          "overshoot": 1.3
+        }
+      },
+      "exit": {
+        "kind": "in",
+        "args": "cubic"
+      },
+      "move": {
+        "kind": "inOut",
+        "args": "cubic"
+      }
+    },
+    "overshoot": 1.3
+  },
+  "background": {
+    "fill": "background",
+    "texture": "none"
+  },
+  "avoid": [
+    "dark grounds",
+    "more than two accents in a frame"
+  ]
+}

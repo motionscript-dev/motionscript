@@ -1,0 +1,119 @@
+{
+  "id": "dark-lecture",
+  "name": "Dark Lecture",
+  "description": "One idea at a time on a black stage: warm white serif, one yellow for the word that matters.",
+  "tags": {
+    "mood": [
+      "thoughtful",
+      "quiet"
+    ],
+    "energy": "calm",
+    "use": [
+      "lecture",
+      "essay",
+      "documentary"
+    ]
+  },
+  "theme": {
+    "colors": {
+      "background": "#0A0A0A",
+      "surface": "#161616",
+      "ink": "#F5F3EE",
+      "muted": "#A9A6A0",
+      "primary": "#FFD447",
+      "secondary": "#F5F3EE",
+      "accent": "#FFD447",
+      "rule": "#3A3A3A"
+    },
+    "typography": {
+      "default": {
+        "fontFamily": "Instrument Serif",
+        "fontSize": 52,
+        "fontWeight": 400,
+        "lineHeight": 1.35,
+        "fill": "ink"
+      },
+      "title": {
+        "fontFamily": "Instrument Serif",
+        "fontSize": 200,
+        "fontWeight": 400,
+        "letterSpacing": -4,
+        "lineHeight": 1.05,
+        "fill": "ink"
+      },
+      "heading": {
+        "fontFamily": "Instrument Serif",
+        "fontSize": 116,
+        "fontWeight": 400,
+        "letterSpacing": -2,
+        "lineHeight": 1.1,
+        "fill": "ink"
+      },
+      "body": {
+        "fontFamily": "Instrument Serif",
+        "fontSize": 52,
+        "fontWeight": 400,
+        "lineHeight": 1.35,
+        "fill": "ink"
+      },
+      "label": {
+        "fontFamily": "Inter Tight",
+        "fontSize": 28,
+        "fontWeight": 500,
+        "fill": "muted"
+      },
+      "figure": {
+        "fontFamily": "Instrument Serif",
+        "fontSize": 580,
+        "fontWeight": 400,
+        "letterSpacing": -10,
+        "lineHeight": 1,
+        "fill": "primary"
+      }
+    }
+  },
+  "fonts": [
+    {
+      "family": "Instrument Serif",
+      "fallback": "Inter"
+    },
+    {
+      "family": "JetBrains Mono",
+      "fallback": "JetBrains Mono"
+    },
+    {
+      "family": "Inter Tight",
+      "fallback": "Inter"
+    }
+  ],
+  "motion": {
+    "entrance": {
+      "kind": "fade",
+      "seconds": 0.5
+    },
+    "stagger": 0.12,
+    "eases": {
+      "enter": {
+        "kind": "out",
+        "args": "cubic"
+      },
+      "exit": {
+        "kind": "in",
+        "args": "cubic"
+      },
+      "move": {
+        "kind": "inOut",
+        "args": "sine"
+      }
+    },
+    "overshoot": 1.0
+  },
+  "background": {
+    "fill": "background",
+    "texture": "none"
+  },
+  "avoid": [
+    "more than one yellow word per frame",
+    "busy backgrounds"
+  ]
+}

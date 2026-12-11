@@ -6,10 +6,18 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { parseInvocation, parseSize } from '../args.js';
 import { parseAt, stillFileName } from '../commands/still.js';
 import { starterDocument } from '../commands/init.js';
-import { faceOf, imageSize, readFontFace, scanAssets } from '../manifest.js';
+import { nearestAlignment } from '../commands/check.js';
+import { doctorSummary } from '../commands/doctor.js';
+import type { TimedClip } from '../frames.js';
+import { deadStretches } from '../layout-lint.js';
+import { stillStretches, tileMeans } from '../motion.js';
+import { baseOf, baseSets, ownPart } from '../commands/nodes.js';
+import { baseFamily, faceOf, imageSize, readFontFace, scanAssets } from '../manifest.js';
 import { FONTS_DIR } from '../paths.js';
 import { CliError } from '../output.js';
 import { resolveProject } from '../project.js';
+import { cacheFamilies, copyFamily, fontCacheDir } from '../font-cache.js';
+import { COLOR_TOKENS, ENERGIES, ENTRANCES, loadStyles, matchesTag, pickAuto, themeFor, TYPE_PRESETS, withTheme } from '../styles.js';
 
 const scratch: string[] = [];
 function tempDir(): string {
@@ -36,6 +44,36 @@ function png(width: number, height: number): Buffer {
     return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', header), chunk('IDAT', zlib.deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]);
 }
 
+/** A TrueType header with only a `name` table (family, name ID 1) and an `OS/2` weight: what readFontFace reads. */
+function fakeFont(family: string, weight: number): Buffer {
+    const text = Buffer.from(family, 'utf16le').swap16();
+    const name = Buffer.alloc(18 + text.length);
+    name.writeUInt16BE(0, 0);
+    name.writeUInt16BE(1, 2);
+    name.writeUInt16BE(18, 4);
+    name.writeUInt16BE(3, 6);
+    name.writeUInt16BE(1, 8);
+    name.writeUInt16BE(0x409, 10);
+    name.writeUInt16BE(1, 12);
+    name.writeUInt16BE(text.length, 14);
+    name.writeUInt16BE(0, 16);
+    text.copy(name, 18);
+    const os2 = Buffer.alloc(96);
+    os2.writeUInt16BE(weight, 4);
+    const head = Buffer.alloc(12 + 2 * 16);
+    head.writeUInt32BE(0x00010000, 0);
+    head.writeUInt16BE(2, 4);
+    const tables: Array<[string, Buffer]> = [['name', name], ['OS/2', os2]];
+    let offset = head.length;
+    tables.forEach(([tag, body], i) => {
+        head.write(tag, 12 + i * 16, 'latin1');
+        head.writeUInt32BE(offset, 12 + i * 16 + 8);
+        head.writeUInt32BE(body.length, 12 + i * 16 + 12);
+        offset += body.length;
+    });
+    return Buffer.concat([head, name, os2]);
+}
+
 describe('arguments', () => {
     it('reads named and WIDTHxHEIGHT sizes, and refuses anything else', () => {
         expect(parseSize(undefined)).toEqual({ width: 1920, height: 1080 });
@@ -49,10 +87,127 @@ describe('arguments', () => {
         expect(() => parseInvocation(['check', '--nope'])).toThrow(expect.objectContaining({ code: 'INVALID_OPTION', fix: expect.stringMatching(/--help/) }));
     });
 
+    it('names the alignment a misspelt one most likely meant', () => {
+        expect(nearestAlignment('bottom')).toBe('bottomCenter');
+        expect(nearestAlignment('top-left')).toBe('topLeft');
+        expect(nearestAlignment('right')).toBe('centerRight');
+        expect(nearestAlignment('middle')).toBe('center');
+        expect(nearestAlignment('somewhere')).toBeUndefined();
+    });
+
     it('reads --at as names, frames and times', () => {
         expect(parseAt('first,mid,last,42,2.5s,1.5', 30).map((a) => a.frame)).toEqual(['first', 'mid', 'last', 42, 75, 45]);
         expect(() => parseAt('soon', 30)).toThrow(CliError);
         expect(stillFileName('2.5s')).toBe('2.5s.png');
+    });
+});
+
+describe('dead stretches', () => {
+    // 10 s at 30 fps; a beat at 0-1 s and another at 6-7 s leave 1-6 s still.
+    const track = (commands: TimedClip['commands'], extra: Partial<TimedClip> = {}): TimedClip => ({
+        id: 'scene', kind: 'composition', at: 'tracks[0].clip', start: 0, end: 300, nodes: [], commands: [{ at: 0, duration: 1 }, { at: 6, duration: 1 }, ...commands], ...extra,
+    });
+
+    it('warns on a track where nothing moves for more than 2.5 s', () => {
+        expect(deadStretches([track([])], 30)).toEqual([{
+            severity: 'warning',
+            path: 'tracks[0]',
+            message: 'From 1.00s to 6.00s (frames 30\u2013180) nothing moves on track scene.',
+            fix: expect.stringMatching(/^Give the hold one small live move/),
+        }]);
+    });
+
+    it('takes a slow drift, an unlimited loop or a playing video as movement', () => {
+        expect(deadStretches([track([{ at: 1, duration: 5, type: 'moveTo' }])], 30)).toEqual([]);
+        expect(deadStretches([track([{ at: 1.5, duration: 0.5, loop: { count: null } }])], 30)).toEqual([]);
+        expect(deadStretches([track([{ at: 1.5, duration: 0.5, loop: { count: 1 } }])], 30)).toHaveLength(1);
+        expect(deadStretches([track([], { nodes: [{ id: 'v', type: 'video', startAt: 1 }] })], 30)).toEqual([]);
+    });
+
+    it('leaves the last track\'s final 1.5 s to its end card, and counts it on an earlier track', () => {
+        // Still from 7 s: 3 s to the end, 1.5 s once the end card is set aside.
+        const ending = (start: number, id: string): TimedClip => ({ ...track([]), id, start, end: start + 300, commands: [{ at: 0, duration: 7 }] });
+        expect(deadStretches([ending(0, 'last')], 30)).toEqual([]);
+        expect(deadStretches([ending(0, 'first'), ending(300, 'last')], 30)).toEqual([expect.objectContaining({ message: expect.stringMatching(/^From 7\.00s to 10\.00s .* on track first\.$/) })]);
+    });
+});
+
+describe('holds seen in the picture', () => {
+    // Ten samples a second of a 2-tile picture; `at(t)` gives each tile's mean luma at time t.
+    const samples = (seconds: number, at: (t: number) => [number, number]) =>
+        Array.from({ length: seconds * 10 }, (_, i) => ({ time: i / 10, tiles: Float64Array.from(at(i / 10)) }));
+
+    it('averages luma per tile', () => {
+        const rgba = new Uint8Array(4 * 4 * 2).fill(0);
+        for (let i = 0; i < 4 * 2; i++) if (i % 4 < 2) rgba.fill(255, i * 4, i * 4 + 3);
+        expect([...tileMeans(4, 2, rgba, 2)].map((v) => Math.round(v))).toEqual([255, 0]);
+    });
+
+    it('finds a stretch where nothing changes, a pulse repeating within a second included', () => {
+        const pulse = (t: number): [number, number] => [100 + 30 * Math.sin(2 * Math.PI * t), 50];
+        const stretches = stillStretches(samples(8, (t) => (t < 2 ? [t * 60, 50] : pulse(t))), 8);
+        expect(stretches).toHaveLength(1);
+        // The ramp stops at 2 s; the pulse is matched once a frame about a second back is in it.
+        expect(stretches[0][0]).toBeGreaterThanOrEqual(2);
+        expect(stretches[0][0]).toBeLessThan(2.3);
+        expect(stretches[0][1]).toBeCloseTo(7.95, 5);
+    });
+
+    it('breaks a stretch where a tile changes, and keeps only stretches over 2.5 s up to the end card', () => {
+        const step = (t: number): [number, number] => [80, t >= 3 ? 200 : 50];
+        expect(stillStretches(samples(6, step), 6)).toEqual([[0, expect.closeTo(2.95, 5)], [expect.closeTo(2.95, 5), expect.closeTo(5.95, 5)]]);
+        expect(stillStretches(samples(6, step), 2.5)).toEqual([]);
+    });
+});
+
+describe('the doctor summary', () => {
+    it('keeps versions, problems with their fixes, and whether each editor is ready', () => {
+        const summary = doctorSummary({
+            platform: 'linux-x64', stills: true, video: false,
+            checks: [
+                { id: 'node', ok: true, neededFor: 'stills', detail: 'Node 22.1.0' },
+                { id: 'gpu', ok: true, neededFor: 'stills', detail: 'llvmpipe (Vulkan)' },
+                { id: 'ffmpeg', ok: false, neededFor: 'video', detail: `spawn ffmpeg ENOENT\n${'x'.repeat(5000)}`, fix: 'sudo apt install ffmpeg' },
+            ],
+        }, [{ name: 'Editor', running: true, status: { ready: false } }, { name: 'Other', running: false }]);
+        expect(summary).toMatchObject({
+            ok: false, stills: true, video: false, node: '22.1.0', gpu: 'llvmpipe (Vulkan)', ffmpeg: null,
+            problems: [{ what: 'ffmpeg (needed for video): spawn ffmpeg ENOENT', fix: 'sudo apt install ffmpeg' }],
+            editors: [{ name: 'Editor', running: true, ready: false }, { name: 'Other', running: false, ready: false }],
+        });
+    });
+
+    it('trims an ffmpeg version to the version', () => {
+        const summary = doctorSummary({ platform: 'win32-x64', stills: true, video: true, checks: [
+            { id: 'ffmpeg', ok: true, neededFor: 'video', detail: 'ffmpeg version 8.0-essentials Copyright (c) 2000-2025 the FFmpeg developers; encoders: libx264, aac' },
+        ] }, []);
+        expect(summary.ffmpeg).toBe('8.0-essentials');
+    });
+});
+
+describe('node bases', () => {
+    const arg = (key: string) => ({ key, kind: 'unknown' as const });
+    const shape = (extra: Record<string, unknown>, width = 0) => ({
+        properties: { x: { kind: 'number', default: 0 }, width: { kind: 'number', default: width }, ...extra } as never,
+        commands: { moveTo: { args: [arg('x')] } } as never,
+    });
+
+    it('shares what every member of a base has, as most describe it, and keeps what a type changes', () => {
+        const rect = shape({ fill: { kind: 'fill' } });
+        const label = shape({ text: { kind: 'string' } }, 100);
+        const sets = baseSets([rect, label, shape({})]);
+        expect(Object.keys(sets.node2d.properties)).toEqual(['x', 'width']);
+        expect(sets.node2d.properties.width).toEqual({ kind: 'number', default: 0 });
+        expect(Object.keys(sets.node2d.commands)).toEqual(['moveTo']);
+        expect(ownPart(label, sets.node2d).properties).toEqual({ width: { kind: 'number', default: 100 }, text: { kind: 'string' } });
+        expect(ownPart(rect, sets.node2d).commands).toEqual({});
+        expect(baseOf({ properties: { x: {}, z: {} } as never, commands: {} })).toBe('node3d');
+        expect(baseOf({ properties: { volume: {} } as never, commands: {} })).toBe('audio');
+    });
+
+    it('names a style\'s presets instead of spelling them out', () => {
+        const chart = shape({ style: { kind: 'style', presets: { paper: { ink: '#000' }, neon: { ink: '#0f0' } } } });
+        expect(ownPart(chart, baseSets([chart, shape({})]).node2d).properties.style).toEqual({ kind: 'style', presets: ['paper', 'neon'] });
     });
 });
 
@@ -70,6 +225,29 @@ describe('the asset manifest', () => {
     it('reads the family a font file declares, whatever the file is called', () => {
         expect(readFontFace(path.join(FONTS_DIR, 'inter', 'inter-700.ttf'))).toMatchObject({ family: 'Inter', weight: 700, italic: false });
         expect(readFontFace(Buffer.from('not a font'))).toBeNull();
+    });
+
+    it('declares a static instance under the family a person writes, and under its file name', () => {
+        expect(baseFamily('DM Sans 9pt')).toBe('DM Sans');
+        expect(baseFamily('Space Grotesk Light')).toBe('Space Grotesk');
+        expect(baseFamily('Bricolage Grotesque 96pt ExtraBold')).toBe('Bricolage Grotesque');
+        expect(baseFamily('Archivo SemiBold')).toBe('Archivo');
+        expect(baseFamily('Inter')).toBe('Inter');
+        const dir = tempDir();
+        fs.mkdirSync(path.join(dir, 'fonts'));
+        fs.writeFileSync(path.join(dir, 'fonts', 'DM Sans-400.ttf'), fakeFont('DM Sans 9pt', 400));
+        fs.writeFileSync(path.join(dir, 'fonts', 'Space Grotesk-300.ttf'), fakeFont('Space Grotesk Light', 300));
+        fs.writeFileSync(path.join(dir, 'fonts', 'Grotesk-700.ttf'), fakeFont('Bricolage Grotesque 96pt ExtraBold', 800));
+        // A real face of the base family is never replaced by another file's alias.
+        fs.writeFileSync(path.join(dir, 'fonts', 'Archivo-600.ttf'), fakeFont('Archivo', 600));
+        fs.writeFileSync(path.join(dir, 'fonts', 'Archivo SemiBold-600.ttf'), fakeFont('Archivo SemiBold', 600));
+        const { font } = scanAssets(dir, { ffprobe: null }).manifest;
+        expect(font['DM Sans@400']).toMatchObject({ fontFamily: 'DM Sans', src: 'fonts/DM Sans-400.ttf' });
+        expect(font['DM Sans 9pt@400']).toBeDefined();
+        expect(font['Space Grotesk@300']).toMatchObject({ fontFamily: 'Space Grotesk', fontWeight: 300 });
+        expect(font['Bricolage Grotesque@800']).toMatchObject({ src: 'fonts/Grotesk-700.ttf' });
+        expect(font['Grotesk@800']).toMatchObject({ src: 'fonts/Grotesk-700.ttf' });
+        expect(font['Archivo@600'].src).toBe('fonts/Archivo-600.ttf');
     });
 
     it('reads image sizes from headers', () => {
@@ -122,5 +300,117 @@ describe('projects', () => {
         const doc = starterDocument({ name: 'Hi', width: 1080, height: 1920, fps: 30, duration: 5 });
         expect(doc.viewport).toEqual({ width: 1080, height: 1920 });
         expect(doc.tracks[0].clip.commands[0]).toMatchObject({ type: 'fadeTo', targetId: 'title' });
+    });
+});
+
+describe('the style library', () => {
+    const library = loadStyles();
+
+    it('holds about twenty styles, each a whole theme over the same tokens and presets', () => {
+        expect(library.length).toBeGreaterThanOrEqual(20);
+        expect(new Set(library.map((s) => s.id)).size).toBe(library.length);
+        for (const style of library) {
+            expect(style.id).toMatch(/^[a-z0-9-]+$/);
+            expect(Object.keys(style.theme.colors).sort()).toEqual([...COLOR_TOKENS].sort());
+            for (const hex of Object.values(style.theme.colors)) expect(hex).toMatch(/^#[0-9A-F]{6}$/);
+            expect(Object.keys(style.theme.typography).sort()).toEqual([...TYPE_PRESETS].sort());
+            const families = new Set(style.fonts.map((f) => f.family));
+            for (const preset of Object.values(style.theme.typography)) {
+                expect(families, `${style.id} fetches ${preset.fontFamily}`).toContain(preset.fontFamily);
+                expect(COLOR_TOKENS, `${style.id} fills with a token`).toContain(preset.fill);
+            }
+            for (const font of style.fonts) expect(['Inter', 'JetBrains Mono']).toContain(font.fallback);
+            expect(ENTRANCES).toContain(style.motion.entrance.kind);
+            expect(ENERGIES).toContain(style.tags.energy);
+            expect(style.motion.stagger).toBeGreaterThan(0);
+            expect(style.background.fill).toBe('background');
+            expect(style.tags.mood.length + style.tags.use.length).toBeGreaterThanOrEqual(3);
+        }
+    });
+
+    it('moves snappily: short entrances, tight staggers, slower only for a calm style or a line drawn on', () => {
+        for (const style of library) {
+            const { entrance, stagger } = style.motion;
+            const at = `${style.id}: ${entrance.kind} ${entrance.seconds}s, stagger ${stagger}s`;
+            if (entrance.kind === 'draw' || entrance.kind === 'type') {
+                expect(entrance.seconds, at).toBeLessThanOrEqual(1);
+            } else {
+                expect(entrance.seconds, at).toBeGreaterThanOrEqual(style.tags.energy === 'calm' ? 0.45 : 0.25);
+                expect(entrance.seconds, at).toBeLessThanOrEqual(0.5);
+            }
+            expect(stagger, at).toBeGreaterThanOrEqual(0.05);
+            expect(stagger, at).toBeLessThanOrEqual(0.12);
+        }
+    });
+
+    it('looks different from one style to the next', () => {
+        const looks = library.map((s) => `${s.theme.colors.background} ${s.theme.colors.primary} ${s.theme.typography.title.fontFamily}`);
+        expect(new Set(looks).size).toBe(library.length);
+        const dark = library.filter((s) => parseInt(s.theme.colors.background.slice(1, 3), 16) < 0x40);
+        expect(dark.length).toBeGreaterThanOrEqual(6);
+        expect(library.length - dark.length).toBeGreaterThanOrEqual(6);
+        for (const energy of ENERGIES) expect(library.filter((s) => s.tags.energy === energy).length).toBeGreaterThanOrEqual(4);
+    });
+
+    it('picks the least recently used style for auto, never the same twice in a row while others are left', () => {
+        const recent: Array<{ id: string; at: string }> = [];
+        const picked: string[] = [];
+        for (let i = 0; i < library.length; i++) {
+            const style = pickAuto(library, recent, undefined, () => 0.5);
+            picked.push(style.id);
+            recent.unshift({ id: style.id, at: '' });
+        }
+        expect(new Set(picked).size).toBe(library.length);
+        // With every style used, the oldest comes round again.
+        expect(pickAuto(library, recent, undefined, () => 0.5).id).toBe(picked[0]);
+        const calm = pickAuto(library, [], 'calm');
+        expect(matchesTag(calm, 'calm')).toBe(true);
+        expect(() => pickAuto(library, [], 'nonsense')).toThrow(/No style is tagged/);
+    });
+
+    it('sets a family the project cannot render in its bundled fallback, and themes every clip that has its own', () => {
+        const style = library.find((s) => s.id === 'terminal-green')!;
+        const { theme, fallbacks } = themeFor(style, new Set(['Inter', 'JetBrains Mono']));
+        expect(fallbacks).toEqual([{ family: 'IBM Plex Mono', used: 'JetBrains Mono' }]);
+        expect(new Set(Object.values(theme.typography).map((p) => p.fontFamily))).toEqual(new Set(['JetBrains Mono']));
+        expect(themeFor(style, new Set(['IBM Plex Mono'])).fallbacks).toEqual([]);
+
+        const doc = { kind: 'project', tracks: [{ clip: { theme: { colors: {} } } }, { clip: {} }] };
+        const themed = withTheme(doc, theme) as { theme: unknown; tracks: Array<{ clip: { theme?: unknown } }> };
+        expect(themed.theme).toBe(theme);
+        expect(themed.tracks[0].clip.theme).toBe(theme);
+        expect(themed.tracks[1].clip.theme).toBeUndefined();
+    });
+
+    it('starts a styled project with tokens and presets, not literals', () => {
+        const { theme } = themeFor(library[0], new Set());
+        const doc = starterDocument({ name: 'Hi', width: 1920, height: 1080, fps: 30, duration: 5, theme });
+        expect(doc.theme).toBe(theme);
+        const [root, title] = doc.tracks[0].clip.nodes;
+        expect(root.props).toEqual({ fill: 'background' });
+        expect(title.props).toEqual({ text: 'Hi', variant: 'title', opacity: 0 });
+    });
+});
+
+describe('the font cache', () => {
+    it('serves a cached family offline, reports a missing one, and copies a family into a project', async () => {
+        const env = { MOTIONSCRIPT_HOME: tempDir() };
+        expect(await cacheFamilies(env, ['Lora'], { offline: true })).toEqual({ cached: [], fetched: [], failed: [{ family: 'Lora', reason: expect.stringMatching(/not cached/) }] });
+        const dir = fontCacheDir(env, 'Lora');
+        expect(path.relative(env.MOTIONSCRIPT_HOME, dir)).toBe(path.join('fonts', 'lora'));
+        fs.mkdirSync(dir, { recursive: true });
+        fs.copyFileSync(path.join(FONTS_DIR, 'inter', 'inter-400.ttf'), path.join(dir, 'Lora-400.ttf'));
+        const { cached, fetched } = await cacheFamilies(env, ['Lora', 'Lora'], { offline: true });
+        expect(cached).toEqual([{ family: 'Lora', dir }]);
+        expect(fetched).toEqual([]);
+
+        const publicDir = path.join(tempDir(), 'public');
+        expect(copyFamily(cached[0], publicDir)).toEqual(['fonts/Lora-400.ttf']);
+        expect(Object.values(scanAssets(publicDir).manifest.font).map((f) => f.fontFamily)).toContain('Lora');
+        // Served from the cache instead, under the family asked for, behind the project's own faces.
+        const served = scanAssets(tempDir(), { fontCache: cached });
+        const face = served.manifest.font['Lora@400'];
+        expect(served.serve[face.src]).toBe(path.join(dir, 'Lora-400.ttf'));
+        expect(served.manifest.font['Inter@400'].src).toBe('/_motionscript/fonts/inter-400.ttf');
     });
 });

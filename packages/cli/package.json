@@ -32,6 +32,7 @@
     "NOTICE",
     "dist",
     "fonts",
+    "styles",
     "CHANGELOG.md",
     "!dist/**/*.tsbuildinfo"
   ],
@@ -53,7 +54,8 @@
     "@motionscript/geography": "workspace:^",
     "@motionscript/math": "workspace:^",
     "@motionscript/sdk": "workspace:^",
-    "@motionscript/server": "workspace:^"
+    "@motionscript/server": "workspace:^",
+    "esbuild": "catalog:"
   },
   "devDependencies": {
     "@types/node": "catalog:",

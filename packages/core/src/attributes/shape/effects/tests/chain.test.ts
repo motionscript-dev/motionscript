@@ -861,3 +861,17 @@ describe('isBackdropEffect and backdropEffects', () => {
         expect(list).toEqual([fore, back]);
     });
 });
+
+describe('a hand-written effect literal', () => {
+    it('takes every default it leaves out, as the builder fills them', () => {
+        expect(resolveEffect({ type: 'glow' } as NodeEffect)).toEqual([...Effects.glow()][0]);
+        expect(resolveEffect({ type: 'grain', amount: 0.1 } as NodeEffect)).toEqual([...Effects.grain({ amount: 0.1 })][0]);
+    });
+
+    it('is returned as it was when nothing is missing', () => {
+        const [complete] = [...Effects.glow(2)];
+        expect(resolveEffect(complete)).toBe(complete);
+        const list = [...Effects.blur(4)];
+        expect(resolveChainEffects(new EffectChain(list as never))).toBe(list);
+    });
+});

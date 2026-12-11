@@ -1,0 +1,119 @@
+{
+  "id": "riso-twin-ink",
+  "name": "Riso Twin Ink",
+  "description": "Fluorescent pink and medium blue on cream stock, printed out of register; a grotesque headline over a monospaced body.",
+  "tags": {
+    "mood": [
+      "playful",
+      "loud"
+    ],
+    "energy": "punchy",
+    "use": [
+      "poster",
+      "event",
+      "zine"
+    ]
+  },
+  "theme": {
+    "colors": {
+      "background": "#F3ECDD",
+      "surface": "#E7DCC6",
+      "ink": "#1F5FD0",
+      "muted": "#6A6F9C",
+      "primary": "#FF3D9A",
+      "secondary": "#1F5FD0",
+      "accent": "#FF3D9A",
+      "rule": "#E7DCC6"
+    },
+    "typography": {
+      "default": {
+        "fontFamily": "Space Mono",
+        "fontSize": 24,
+        "fontWeight": 400,
+        "lineHeight": 1.35,
+        "fill": "ink"
+      },
+      "title": {
+        "fontFamily": "Bricolage Grotesque",
+        "fontSize": 176,
+        "fontWeight": 800,
+        "letterSpacing": -4,
+        "lineHeight": 1.05,
+        "fill": "ink"
+      },
+      "heading": {
+        "fontFamily": "Bricolage Grotesque",
+        "fontSize": 92,
+        "fontWeight": 800,
+        "letterSpacing": -2,
+        "lineHeight": 1.1,
+        "fill": "ink"
+      },
+      "body": {
+        "fontFamily": "Space Mono",
+        "fontSize": 24,
+        "fontWeight": 400,
+        "lineHeight": 1.35,
+        "fill": "ink"
+      },
+      "label": {
+        "fontFamily": "Space Mono",
+        "fontSize": 18,
+        "fontWeight": 700,
+        "letterSpacing": 2,
+        "fill": "muted"
+      },
+      "figure": {
+        "fontFamily": "Bricolage Grotesque",
+        "fontSize": 240,
+        "fontWeight": 800,
+        "letterSpacing": -6,
+        "lineHeight": 1,
+        "fill": "primary"
+      }
+    }
+  },
+  "fonts": [
+    {
+      "family": "Bricolage Grotesque",
+      "fallback": "Inter"
+    },
+    {
+      "family": "Space Mono",
+      "fallback": "JetBrains Mono"
+    }
+  ],
+  "motion": {
+    "entrance": {
+      "kind": "pop",
+      "seconds": 0.35
+    },
+    "stagger": 0.05,
+    "eases": {
+      "enter": {
+        "kind": "out",
+        "args": {
+          "type": "back",
+          "overshoot": 1.8
+        }
+      },
+      "exit": {
+        "kind": "in",
+        "args": "cubic"
+      },
+      "move": {
+        "kind": "inOut",
+        "args": "cubic"
+      }
+    },
+    "overshoot": 1.8
+  },
+  "background": {
+    "fill": "background",
+    "texture": "grain"
+  },
+  "avoid": [
+    "a third ink",
+    "soft shadows"
+  ]
+}
