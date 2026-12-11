@@ -290,11 +290,12 @@ release/<version>                         release/0.1.0-alpha.8
   commit subjects will.
 - Lower case, hyphens, ASCII, at most about 50 characters. No names, dates or
   tool prefixes (`claude/`, `wip/`, `tmp/`).
-- Work goes straight to `alpha`, which publishes an alpha once CI passes;
-  `main` only moves by `pnpm promote`, a fast-forward to `alpha`, and each
-  promote publishes a stable version (`scripts/runbooks/release-and-ci.md`). A branch is for work that should not
-  land yet: keep it short-lived and one topic, fast-forward it into `alpha` and
-  delete it.
+- Work lands on `main` through pull requests, and `main` stays publishable.
+  Nothing publishes on a push: a release is a tag, `v<x.y.z>-alpha.<n>` from
+  any branch or `v<x.y.z>` from `main` (`pnpm release version alpha|stable`,
+  `scripts/runbooks/release-and-ci.md`). A branch is for work that should not
+  land yet: keep it short-lived and one topic, and delete it once merged.
+  Never force-push `main` or move a release tag.
 - Contributions from outside the team arrive as pull requests; title one as a
   Conventional Commit line, in the format above, and say why in the
   description.

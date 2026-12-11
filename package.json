@@ -14,7 +14,6 @@
     "test": "pnpm -r test",
     "test:e2e": "pnpm --filter @motionscript/e2e test:e2e",
     "release": "node scripts/release.mjs",
-    "promote": "node scripts/promote.mjs",
     "clean": "turbo run clean && rimraf .turbo"
   },
   "author": "Motionscript",

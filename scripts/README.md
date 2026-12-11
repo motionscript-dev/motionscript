@@ -32,20 +32,20 @@ at the version `packages/renderer/Cargo.lock` pins
 
 ## Branches and releasing (`runbooks/release-and-ci.md`)
 
-Work lands on `alpha`; pull requests go there too. Once CI passes, every push
-to `alpha` with pending changesets publishes the next `0.1.0-alpha.N` under
-npm's `alpha` tag, and `pnpm promote` (a fast-forward of `main` to `alpha`)
-publishes a stable version under `latest`. The Release workflow does it
-(`release.mjs --ci --prebuilt`).
+Work lands on `main` through pull requests, and nothing publishes on a push. A
+release is a tag `pnpm release version` cuts and you push: `v<x.y.z>-alpha.<n>`
+from any branch publishes under npm's `alpha`, `v<x.y.z>` from `main` under
+`latest`. The Release workflow does the rest (`release.mjs publish github --ci
+--prebuilt`).
 
 | To | Run |
 | --- | --- |
-| Ship an alpha | push to `alpha` with a changeset in it |
-| Ship a stable version | `pnpm promote` once alpha's CI passed (`--dry-run` shows what moves) |
-| See what a release from this branch would do | `pnpm release --dry-run` |
-| Release by hand (a new package's first publish, or CI can't) | `pnpm release` on `alpha` or `main` |
-| Finish a release that stopped partway | `pnpm release` again (finished steps skip themselves) |
-| Run only some steps | `pnpm release snapshot github` (steps: `version publish snapshot github`) |
+| Ship an alpha | `pnpm release version alpha` on the branch, then `git push origin <branch> v<version>` |
+| Ship a stable version | `pnpm release version stable` on main, then `git push origin main v<version>` |
+| See what a release would do | `pnpm release version alpha --dry-run` (or `stable`) |
+| Snapshot the released documents | `pnpm release snapshot` once it is on npm, then push or open a PR |
+| Point npm's `latest` back at a good version | `pnpm release retag <x.y.z>` |
+| Publish by hand (a new package's first publish, or CI can't) | `pnpm release publish github` at the pushed tag |
 
 By hand needs `npm login` and `gh auth login` first.
 

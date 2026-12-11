@@ -46,8 +46,8 @@ pnpm lint             # turbo run lint, every package
 pnpm typecheck        # turbo run typecheck, every package
 pnpm check            # CI's checks in one go: build:lib, notices, changesets, lint, typecheck, test
 pnpm dev [react|engine...]        # the example hosts (after build:lib)
-pnpm release [--dry-run]          # what CI runs on alpha (prereleases) and main (stable); by hand for a first publish
-pnpm promote [--dry-run]          # fast-forward main to alpha once alpha's CI passed: publishes the stable version
+pnpm release version alpha|stable [--dry-run]   # version, commit, tag v<version>; pushing the tag publishes (any branch for alpha, main for stable)
+pnpm release snapshot | retag <x.y.z>           # after a release: the document corpus; npm latest back to a good version
 pnpm clean            # turbo run clean
 ```
 
@@ -77,7 +77,8 @@ keyed on its Rust inputs. Then, in parallel on that build, it runs lint and
 typecheck, the Node tests, the browser tests and the e2e wgpu lane (each split in
 two), `server` on Node, Bun and Deno (`runtimes`), and beside them the Rust tests. A `gate` job (`scripts/ci-tested.mjs`) skips
 the tests when the code already passed and only release bookkeeping changed since,
-as after `pnpm promote`. Release publishes CI's build (`release.mjs --prebuilt`).
+as for a release commit. Release, on a pushed `v*` tag, runs CI on it and publishes
+that build (`release.mjs --prebuilt`).
 Details: `scripts/runbooks/release-and-ci.md`.
 
 ### Visually verifying a change
@@ -162,9 +163,9 @@ dependency rules. The ones that fail silently when broken:
   MIT code ported in.
 - Changesets (`.changeset/`) drive versioning and `scripts/release.mjs`
   publishing — add a changeset for user-facing changes to published packages.
-  `alpha` publishes prereleases under the `alpha` dist-tag (`release.mjs` enters
-  Changesets pre mode for them); `main` publishes stable versions under
-  `latest`. All public packages are one fixed group, `@motionscript/cli`
+  A `v<x.y.z>-alpha.<n>` tag publishes a prerelease under the `alpha` dist-tag
+  (`release.mjs version alpha` enters Changesets pre mode for it); a `v<x.y.z>`
+  tag on `main` publishes a stable version under `latest`. All public packages are one fixed group, `@motionscript/cli`
   included.
 - 3D geometry anywhere (a kit, a scene, the `packages/e2e/zz-arch`
   sources) follows [3d.md, Depth](packages/core/docs/3d.md#depth-thin-and-touching-geometry),
@@ -175,4 +176,4 @@ dependency rules. The ones that fail silently when broken:
 
 ## Commits and branches
 
-Conventional Commits (`type(scope)!: subject`). Work goes straight to `alpha` (every push with a changeset publishes an alpha); `main` only moves by `pnpm promote` (a fast-forward to `alpha`), each a stable release. A `type/short-kebab` branch is only for work that should not land yet. Types, scopes and the rules are in [`CONTRIBUTING.md`](CONTRIBUTING.md#commits-and-branches). Commit or push only when asked.
+Conventional Commits (`type(scope)!: subject`). Work lands on `main` (pull requests), which stays publishable and publishes nothing by itself: a release is a tag `pnpm release version alpha|stable` cuts and you push (an alpha from any branch, a stable version from `main`). A `type/short-kebab` branch is for work that should not land yet. Types, scopes and the rules are in [`CONTRIBUTING.md`](CONTRIBUTING.md#commits-and-branches). Commit or push only when asked.

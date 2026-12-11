@@ -1,89 +1,94 @@
-# Publishes the engine once CI passes on a release branch:
-#   alpha  prereleases, 0.1.0-alpha.N under the `alpha` npm tag
-#   main   stable versions under `latest` (`pnpm promote` fast-forwards alpha)
+# Publishes the engine when a release tag is pushed (`pnpm release version
+# alpha|stable` cuts it; scripts/runbooks/release-and-ci.md):
+#   v1.7.0-alpha.N  any branch; npm's `alpha` dist-tag, a GitHub prerelease
+#   v1.7.0          a commit on main; npm's `latest`, the latest GitHub release
+# A push to a branch or a merge publishes nothing.
 #
-# It publishes the commit CI tested, with the build CI made: it downloads that
-# run's `build` artifact and its prebuilt addons (`renderer-native-<platform>`,
-# one per platform package) and runs `node scripts/release.mjs --ci --prebuilt`,
-# so no Rust and no rebuild here. The script, the same one a maintainer runs by
-# hand: with pending changesets it versions them and commits that, publishes
-# every public package not yet on npm, snapshots the release's documents for
-# core's fixture corpus, pushes the commits and tags back to the branch and cuts
-# one GitHub release. With nothing pending and everything on npm it does
-# nothing. Its pushes use GITHUB_TOKEN, which starts no further workflow runs.
+# 1. guard: `release.mjs check` refuses a tag that disagrees with the root and
+#    core package.json, any prerelease label but -alpha.N, and a stable tag whose
+#    commit isn't on main.
+# 2. ci: the whole CI workflow on the tagged commit (its gate skips the tests
+#    when that code already passed and only the release commit changed since),
+#    whose `build` and addon artifacts are what gets published: no rebuild.
+# 3. publish: `release.mjs publish github --ci --prebuilt` publishes every
+#    public package not yet on npm, with provenance, pushes the per-package
+#    tags and creates the GitHub release. It pushes no branch. Re-running a
+#    failed run publishes only what's missing.
 #
 # npm signs in by Trusted Publishing: no NPM_TOKEN exists, and a stored npm
 # secret would be a defect. Each package needs a Trusted Publisher on
 # npmjs.com naming this repository and this file, so renaming the file breaks
 # publishing. npm only lets a package that already exists have one, so a new
-# package's first version goes out by hand (`pnpm release`).
+# package's first version goes out by hand (`pnpm release publish github`).
 name: Release
+run-name: Release ${{ github.ref_name }}
 
 on:
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
-    branches: [alpha, main]
+  push:
+    tags:
+      - "v*"
 
 concurrency:
-  group: release-${{ github.event.workflow_run.head_branch }}
+  group: release-${{ github.ref_name }}
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
-  release:
-    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request'
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      dist-tag: ${{ steps.check.outputs.dist-tag }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      # Builtins only: no setup, no install.
+      - id: check
+        name: The tag may publish
+        env:
+          TAG: ${{ github.ref_name }}
+        run: node scripts/release.mjs check "$TAG"
+
+  ci:
+    needs: guard
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: [guard, ci]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
-      contents: write # commit, push and tag the release, create the GitHub release
-      id-token: write # the OIDC token npm's Trusted Publishing exchanges
-      actions: read # the CI run's build artifact
+      contents: write # push the package tags, create the GitHub release
+      id-token: write # the OIDC token npm's Trusted Publishing exchanges, and provenance
     env:
-      BRANCH: ${{ github.event.workflow_run.head_branch }}
-      TESTED: ${{ github.event.workflow_run.head_sha }}
+      VERSION: ${{ needs.guard.outputs.version }}
+      DIST_TAG: ${{ needs.guard.outputs.dist-tag }}
     steps:
-      - name: Checkout the tested commit
-        uses: actions/checkout@v5
+      - uses: actions/checkout@v5
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
           fetch-depth: 0
 
-      # A newer push has its own CI run, which releases it; publishing this
-      # one would release code that newer run may still fail. Under
-      # workflow_run GITHUB_REF_NAME is the default branch, so the release
-      # branch is named here for release.mjs.
-      - name: Still the branch tip
-        id: tip
-        run: |
-          tip=$(git ls-remote origin "refs/heads/$BRANCH" | cut -f1)
-          if [ "$tip" != "$TESTED" ]; then
-            echo "$BRANCH has moved on to $tip; its own CI run releases it."
-            echo "current=false" >> "$GITHUB_OUTPUT"
-          else
-            git checkout -B "$BRANCH"
-            echo "current=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - if: steps.tip.outputs.current == 'true'
-        uses: ./.github/actions/setup-built
+      - uses: ./.github/actions/setup-built
         with:
-          run-id: ${{ github.event.workflow_run.id }}
-          github-token: ${{ github.token }}
           registry-url: https://registry.npmjs.org/
 
       # The addons CI's `addons` jobs built, one per platform, each into its
       # platform package (packages/renderer-native/npm/<id>/).
       - name: Fetch the prebuilt addons
-        if: steps.tip.outputs.current == 'true'
         uses: actions/download-artifact@v4
         with:
           pattern: renderer-native-*
           path: addons
-          run-id: ${{ github.event.workflow_run.id }}
-          github-token: ${{ github.token }}
 
       - name: Put each addon in its platform package
-        if: steps.tip.outputs.current == 'true'
         run: |
           for dir in addons/renderer-native-*; do
             id="${dir#addons/renderer-native-}"
@@ -94,14 +99,17 @@ jobs:
 
       # Trusted Publishing needs npm 11.5.1 or newer.
       - name: Upgrade npm
-        if: steps.tip.outputs.current == 'true'
         run: npm install -g npm@latest
 
-      - name: Release
-        if: steps.tip.outputs.current == 'true'
+      - name: Publish ${{ needs.guard.outputs.version }} under ${{ needs.guard.outputs.dist-tag }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
-          node scripts/release.mjs --ci --prebuilt
+          node scripts/release.mjs publish github --ci --prebuilt
+          {
+            echo "## Motion Script $VERSION"
+            echo
+            echo "Published under \`$DIST_TAG\` from \`$(git rev-parse --short HEAD)\`."
+          } >> "$GITHUB_STEP_SUMMARY"

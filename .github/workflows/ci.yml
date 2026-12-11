@@ -1,9 +1,10 @@
 # Main CI gate for Motion Script, on every push to alpha and main and every
-# pull request into them. Release (npm-publish.yml) waits for it and publishes
-# the build this run made, so nothing is built twice.
+# pull request into them; it publishes nothing. Release (npm-publish.yml) calls
+# it on a release tag and publishes the build that run made, so nothing is
+# built twice.
 #
 #   gate            whether this code already passed (scripts/ci-tested.mjs):
-#                   a fast-forward to main, or a release commit, is skipped
+#                   a release commit on tested code skips the tests
 #   build           build:lib once, uploaded as the `build` artifact; the
 #                   renderer's WASM comes from a cache keyed on every Rust input
 #   lint-typecheck, test-node, test-browser (2), runtimes, e2e (2)
@@ -23,6 +24,11 @@ on:
     inputs:
       full:
         description: "Run every test even if this code passed before"
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      full:
         type: boolean
         default: false
 

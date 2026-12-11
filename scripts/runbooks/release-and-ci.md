@@ -8,25 +8,23 @@ suite: [`packages/e2e/README.md`](../../packages/e2e/README.md).
 
 ## The chain
 
-Two release branches, and work lands on `alpha`:
+A release is a tag; nothing publishes on a push or a merge:
 
 ```
-push to alpha ─▶ CI ─▶ Release ─▶ release.mjs --ci --prebuilt ─▶ 0.1.0-alpha.N under "alpha"
-pnpm promote  ─▶ CI (tests skipped) ─▶ Release ─▶ release.mjs --ci --prebuilt ─▶ 0.1.0, 0.1.1… under "latest"
+pnpm release version alpha   (any branch) ─▶ git push origin <branch> v1.7.0-alpha.N ─▶ Release ─▶ npm "alpha", GitHub prerelease
+pnpm release version stable  (main)       ─▶ git push origin main v1.7.0           ─▶ Release ─▶ npm "latest", GitHub release
 ```
 
-`release.mjs` versions the pending changesets, publishes CI's build,
-snapshots the document corpus and pushes the release commit and tags back to
-the branch. `alpha` keeps changesets' pre mode (`.changeset/pre.json`, tag
-`alpha`); on `main` the script runs `changeset pre exit` first, so the stable
-release consumes every changeset since the last one and deletes `pre.json`.
-Merging `main` back into `alpha` brings that deletion, and the next alpha
-release enters pre mode again by itself. Pull requests go to `alpha`.
-
-**`pnpm promote`** (`scripts/promote.mjs`) fast-forwards `main` to `alpha`
-once alpha's latest CI run has passed, and refuses when `main` has commits
-`alpha` lacks. A fast-forward, not a merge: `main` gets commits CI already
-tested, so its run skips the tests (below).
+`release.mjs version` versions the pending changesets, commits
+`ci: release <version>` and tags that commit `v<version>`; it pushes nothing.
+The pushed tag runs `Release` (`npm-publish.yml`), which checks the tag, runs CI
+on it and publishes that run's build. An alpha keeps changesets' pre mode
+(`.changeset/pre.json`, tag `alpha`); a stable version runs `changeset pre
+exit` first, so it consumes every changeset since the last stable release and
+deletes `pre.json`. Work lands on `main` through pull requests and `main`
+stays publishable; the `alpha` branch is optional, a place to gather work
+for alphas before it lands. Merge `main` into a branch after a stable release
+before cutting its next alpha, or that alpha sorts below the stable.
 
 ### Never twice
 
@@ -40,14 +38,15 @@ fires. Bookkeeping means:
 - an added fixture snapshot, whose corpus test `release.mjs` runs before
   committing it.
 
-That covers a promote and a release commit; any other change runs everything.
+That covers a release commit; any other change runs everything.
 A dispatch with `full` runs everything regardless. The build job always runs,
 because Release publishes its artifact.
 
 ## CI
 
 Triggers: pull requests to and pushes to `alpha` and `main`, `workflow_dispatch`
-(with a `full` input). A newer run on the same ref cancels the one in flight.
+(with a `full` input), and `workflow_call` from Release on a tag. It publishes
+nothing. A newer run on the same ref cancels the one in flight.
 Everything runs on the runner itself, with no containers. The libraries are
 built once and the tests fan out over that build:
 
@@ -172,9 +171,10 @@ every set, forever. **A set is never edited or deleted**: a document that stops
 building needs a migration, not a new fixture. The corpus starts at `1.0.0`: the
 0.x sets were deleted with the 0.x formats, which 1.0 does not read.
 
-**Each release snapshots a new set.** `release.mjs`'s snapshot step does it
-right after publishing, at the release commit (`packages/core/package.json`
-already carries the published version). It runs
+**Each release snapshots a new set.** `pnpm release snapshot` does it once
+the release is on npm, on a branch at the release commit or after it
+(`packages/core/package.json` carries the published version), and the commit
+goes to `main` like any other (push it, or a pull request). It runs
 `pnpm --filter @motionscript/e2e exec tsx scripts/snapshot-document-fixtures.ts`
 on the build, runs core's `fixture-corpus.test.ts` on the new set, and commits
 the folder (`test: snapshot <version> documents`). The script refuses an
@@ -185,42 +185,50 @@ test fails: that is the reminder.
 
 ## Release
 
-`Release` (`npm-publish.yml`) runs when a pushed `CI` run completes with
-success on `alpha` or `main`, and never cancels a running release. Re-run a
-failed one from its run page; there is no dispatch, because the build comes
-from a CI run.
+`Release` (`npm-publish.yml`) runs on a pushed tag `v*`, one run per tag,
+never cancelled. Re-run a failed one from its run page: it publishes only what
+is missing.
 
-1. It checks out the commit CI tested. If the branch has moved past that commit,
-   it stops: the newer push has its own CI run, which releases it.
-2. Otherwise it names the branch (`git checkout -B`; under `workflow_run`,
-   `GITHUB_REF_NAME` is the default branch) and unpacks that run's `build`
-   artifact. It installs no Rust and builds nothing.
-3. It runs `node scripts/release.mjs --ci --prebuilt` as `github-actions[bot]`.
-   `--prebuilt` refuses a build whose `build-sha.txt` isn't HEAD. No package
-   embeds its version in `dist/`, so a build made before the version bump is
-   the build that ships.
+1. **guard**: `node scripts/release.mjs check <tag>` refuses a tag that is not
+   `v<x.y.z>` or `v<x.y.z>-alpha.<n>`, one that disagrees with the root and
+   core `package.json`, and a stable tag whose commit is not on `origin/main`.
+2. **ci**: the CI workflow on the tagged commit (`workflow_call`). Its gate
+   skips the tests when the code passed before and only the release commit
+   changed; the build and the addons always run, and are what gets published.
+3. **publish**: unpacks that build and the addons, then
+   `node scripts/release.mjs publish github --ci --prebuilt` as
+   `github-actions[bot]`. `--prebuilt` refuses a build whose `build-sha.txt`
+   isn't HEAD. No package embeds its version in `dist/`.
 
-Its pushes use `GITHUB_TOKEN`, which starts no workflow, so the release commit
-does not run CI or Release again.
+The steps:
 
-- **Version.** `changeset version`, then `node scripts/sync-root-version.js`
-  (which copies `packages/sdk/package.json`'s version into every `fixed`
-  package and the root `package.json`, which Changesets does not version), then
-  `pnpm install --no-frozen-lockfile`; committed as `ci: release <version>`.
+- **Version** (`pnpm release version alpha|stable`, on your machine).
+  `changeset pre enter alpha` or `pre exit`, then `changeset version` with
+  every `@motionscript/*` peer range hidden from changesets (otherwise a
+  prerelease, or a minor at 1.x, leaves the dependents' `workspace:^` peers and
+  changesets forces a major), the manifests restored with only their version
+  changed, then `node scripts/sync-root-version.js` (which copies
+  `packages/sdk/package.json`'s version into every `fixed` package and the
+  root `package.json`), then `pnpm install --no-frozen-lockfile`; committed as
+  `ci: release <version>` and tagged `v<version>`. A stable version is cut
+  only on `main` equal to `origin/main`; an alpha on any branch not behind its
+  remote. It refuses a tag that exists, a version already on npm and a pending
+  major nobody meant. `--dry-run` says what it would release.
 - **Publish.** `pnpm build:lib` (skipped with `--prebuilt`) and `sync-notice`,
   then each `dist/browser/manifest.json` restamped with its package's version
   (a prebuilt tree was built before the version step), then each public package not on npm at the version is packed by `pnpm pack`
   (which rewrites `workspace:` ranges) and uploaded by
-  `npm publish <tarball> --tag <alpha|latest>`, four at a time under `--ci` and
-  one at a time by hand (npm's one-time password), then tagged
-  `@motionscript/<name>@<version>`. A package already on npm is skipped, so a
-  rerun publishes only what is missing; npm is asked about all of them at once,
-  once per run.
-- **Snapshot.** The release's document set (below), committed as
+  `npm publish <tarball> --tag <alpha|latest>` (with `--provenance` in CI),
+  four at a time under `--ci` and one at a time by hand (npm's one-time
+  password), then tagged `@motionscript/<name>@<version>`. A package already on
+  npm is skipped, so a rerun publishes only what is missing.
+- **GitHub.** Pushes the package tags (never a branch), then `gh release create
+  v<version> --verify-tag` with the first `## ` block of
+  `packages/core/CHANGELOG.md` as notes (every package shares one version),
+  `--prerelease` for an alpha.
+- **Snapshot** (`pnpm release snapshot`, on your machine, after the publish).
+  The release's document set (above), committed as
   `test: snapshot <version> documents`.
-- **GitHub.** Pushes the branch and the tags, then `gh release create
-  v<version>` with the first `## ` block of `packages/core/CHANGELOG.md` as
-  notes (every package shares one version), `--prerelease` for an alpha.
 - **Trusted Publishing, no token.** The job has `id-token: write`; npm 11.5.1 or
   newer exchanges it. No `NPM_TOKEN` exists; a stored npm secret would be a
   defect. Each package needs a Trusted Publisher on npmjs.com (package →
@@ -230,12 +238,13 @@ does not run CI or Release again.
   https://registry.npmjs.org/@motionscript%2f<name>`; **renaming the workflow
   file breaks publishing**, and each `package.json` `repository.url` must name
   this repository exactly.
-- **Provenance only from a public repository.** npm attaches it by itself to a
-  trusted publish from a public repository and never from a private one.
+- **Provenance only from a public repository.** npm attaches it to a trusted
+  publish from a public repository and never from a private one.
 - **A new public package is published once by hand.** npm sets up a Trusted
   Publisher only for a package that already exists. So a new package joins
   `pnpm-workspace.yaml` and the `fixed` group, goes out once with
-  `pnpm release` from a maintainer's machine, then gets its Trusted Publisher.
+  `pnpm release publish github` from a maintainer's machine (after its tag is
+  pushed), then gets its Trusted Publisher.
 - **A build by hand needs Rust for `renderer`**: rustup (the toolchain and target
   install from `packages/renderer/rust-toolchain.toml`) and `cargo install
   wasm-bindgen-cli --version <the wasm-bindgen version in
@@ -258,17 +267,56 @@ does not run CI or Release again.
   when absent, from the sources pinned (tag and sha256) in
   `sources.lock.json`, then verifies it.
 
-## Publishing by hand
+## Releasing, step by step
 
-`pnpm release` is the same script on a maintainer's machine, on `alpha` or
-`main`: for a package's first publish, or whenever CI can't. It refuses any
-other branch, a tree with uncommitted changes and a checkout behind its remote,
-and checks `npm whoami` (`npm login`, which the upload uses; pnpm's own login
-is not involved), Rust with the pinned `wasm-bindgen`, and `gh auth status`.
-It asks before publishing and before pushing (`--yes` answers), and
-`--dry-run` stops after the checks and prints what each step would do.
-`pnpm release snapshot github` runs only those steps, and each step skips
-itself when its work is done.
+**An alpha** (to try work in a host before it is stable), from the branch
+holding it, with its changesets:
+
+```sh
+pnpm release version alpha --dry-run   # what it would release
+pnpm release version alpha             # ci: release 1.7.0-alpha.0, tag v1.7.0-alpha.0
+git push origin feat/thing v1.7.0-alpha.0
+```
+
+A host tries it by pinning `1.7.0-alpha.0`. Two branches can both compute the
+same next alpha: the second is refused as an existing tag, so merge the first
+branch's release commit into it, or add a changeset.
+
+**A stable release**, from `main` once everything for it has merged:
+
+```sh
+git switch main && git pull --ff-only
+pnpm release version stable --dry-run
+pnpm release version stable            # ci: release 1.7.0, tag v1.7.0
+git push origin main v1.7.0
+# once it is on npm (about five minutes for every package):
+git switch -c test/snapshot-1.7.0 && pnpm release snapshot   # then push it or open a pull request
+```
+
+**What is unreleased**: `git log --oneline $(git describe --tags --abbrev=0 --match "v*" --exclude "*-*" origin/main)..origin/main`,
+and the pending changesets in `.changeset/` (`node scripts/status.mjs`).
+
+**Going back.** A published version can't be changed or reused. In order of
+preference:
+
+1. Publish a fix: a patch changeset, then a stable release.
+2. Point `latest` back at the last good version while the fix is made:
+   `pnpm release retag 1.6.1` (`npm dist-tag add` for every package; new
+   installs get it, exact pins are untouched), and `npm deprecate
+   @motionscript/<name>@1.7.0 "<why>"` for each package of the bad one.
+3. `npm unpublish` only within npm's 72-hour window and only when nothing
+   depends on the version yet; the number can never be used again.
+
+**A hotfix while `main` holds unready work**: branch `fix/...` from the last
+stable tag, fix it with a patch changeset, cut and push an alpha from it to
+try it, then merge it to `main` and release `main` once `main` is ready, or
+revert or flag the unready work on `main` in the same pull request. Stable
+versions are released only from `main`, never from a side branch.
+
+**Habits that keep `main` publishable**: every user-visible change carries
+its changeset; a change to what a stored document means ships with its
+migration and a `**Breaking:**` note (above); a renamed API keeps a
+`@deprecated` shim until the next major; release often, so each diff is small.
 
 ## The e2e baseline
 
