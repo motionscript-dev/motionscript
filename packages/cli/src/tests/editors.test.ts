@@ -88,6 +88,8 @@ describe('the editor connection', () => {
         servers.push(editor.close);
         expect(await postOpen(editorFile(editor.base, 'abc'), '/tmp/video.json')).toEqual({ projectId: 'p1', name: 'Imported' });
         expect(editor.calls.at(-1)).toEqual({ path: '/open', body: { path: '/tmp/video.json' } });
+        await postOpen(editorFile(editor.base, 'abc'), '/tmp/video.json', { new: true });
+        expect(editor.calls.at(-1)).toEqual({ path: '/open', body: { path: '/tmp/video.json', new: true } });
         await expect(postOpen(editorFile(editor.base, 'wrong'), '/tmp/video.json')).rejects.toThrow(/could not open/);
     });
 });

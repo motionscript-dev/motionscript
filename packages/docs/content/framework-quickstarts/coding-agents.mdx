@@ -56,7 +56,10 @@ and its MCP surfaces, behind a token minted for that run.
   `.motionscript/editor.json` beside the document, and every later `open`
   updates that project in place instead of importing a copy: run it again after
   each change. `--into <projectId>` names another project to update, `--new`
-  imports a copy.
+  imports a copy. It never imports a copy on its own: when the linked project
+  is gone (`LINK_GONE`), or the editor already has a project named like a
+  document that has no link (`NOT_LINKED`, listing the `candidates`), it
+  imports nothing and says to pass `--into` or `--new`.
 - `npx @motionscript/cli pull` writes the project open in the editor back to the
   document, with its media in `public/`, so edits made in the editor reach the
   file a render reads.

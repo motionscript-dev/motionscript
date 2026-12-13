@@ -119,8 +119,16 @@ export interface OpenResult {
     updated?: boolean;
 }
 
+/** A project the editor already has under the document's name, which an unlinked `open` would duplicate. */
+export interface OpenCandidate {
+    id: string;
+    name: string;
+    kind?: string;
+    updatedAt?: string;
+}
+
 /** Error codes an editor answers that the CLI acts on; anything else is `OPEN_FAILED` or `EXPORT_FAILED`. */
-const EDITOR_CODES = new Set(['PROJECT_NOT_FOUND', 'PROJECT_NOT_OPEN', 'NOTHING_OPEN']);
+const EDITOR_CODES = new Set(['PROJECT_NOT_FOUND', 'PROJECT_NOT_OPEN', 'NOTHING_OPEN', 'NOT_LINKED']);
 
 async function postJson(editor: EditorFile, url: string, body: unknown, timeoutMs: number, failure: { verb: string; code: string }): Promise<Record<string, unknown>> {
     const running = requireRunning(editor);
@@ -142,14 +150,23 @@ async function postJson(editor: EditorFile, url: string, body: unknown, timeoutM
         const issues = Array.isArray(json.issues) ? json.issues.filter((i): i is string => typeof i === 'string') : [];
         const listed = issues.length ? `\n${issues.slice(0, 10).map((i) => `  - ${i}`).join('\n')}${issues.length > 10 ? `\n  … and ${issues.length - 10} more` : ''}` : '';
         const code = typeof json.code === 'string' && EDITOR_CODES.has(json.code) ? json.code : failure.code;
-        throw new CliError(`${editor.name} could not ${failure.verb}: ${message}${listed}`, typeof json.fix === 'string' ? json.fix : undefined, code);
+        const details = code === 'NOT_LINKED' ? { candidates: openCandidates(json.candidates) } : undefined;
+        throw new CliError(`${editor.name} could not ${failure.verb}: ${message}${listed}`, typeof json.fix === 'string' ? json.fix : undefined, code, 1, details);
     }
     return json;
 }
 
-export async function postOpen(editor: EditorFile, documentPath: string, options: { into?: string | null; timeoutMs?: number } = {}): Promise<OpenResult> {
+function openCandidates(value: unknown): OpenCandidate[] {
+    return (Array.isArray(value) ? value as Array<Partial<OpenCandidate> | null> : [])
+        .filter((c): c is OpenCandidate => typeof c?.id === 'string' && typeof c.name === 'string')
+        .map((c) => ({ id: c.id, name: c.name, ...(typeof c.kind === 'string' && { kind: c.kind }), ...(typeof c.updatedAt === 'string' && { updatedAt: c.updatedAt }) }));
+}
+
+/** `new` asks for a copy even beside a same-named project; an editor that does not know it imports one anyway. */
+export async function postOpen(editor: EditorFile, documentPath: string, options: { into?: string | null; new?: boolean; timeoutMs?: number } = {}): Promise<OpenResult> {
     const running = requireRunning(editor);
-    const json = await postJson(editor, running.open, { path: documentPath, ...(options.into && { into: options.into }) }, options.timeoutMs ?? 120_000, { verb: 'open the document', code: 'OPEN_FAILED' });
+    const body = { path: documentPath, ...(options.into && { into: options.into }), ...(options.new && { new: true }) };
+    const json = await postJson(editor, running.open, body, options.timeoutMs ?? 120_000, { verb: 'open the document', code: 'OPEN_FAILED' });
     return {
         ...(typeof json.projectId === 'string' && { projectId: json.projectId }),
         ...(typeof json.documentId === 'string' && { documentId: json.documentId }),

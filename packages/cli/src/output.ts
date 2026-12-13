@@ -7,6 +7,8 @@ export class CliError extends Error {
         readonly fix?: string,
         readonly code: string = 'FAILED',
         readonly exitCode = 1,
+        /** More fields for the `--json` error, beside `code`, `message` and `fix`. */
+        readonly details?: Record<string, unknown>,
     ) {
         super(message);
     }
@@ -30,8 +32,8 @@ export const processIo: Io = {
     err: (text) => process.stderr.write(text.endsWith('\n') ? text : `${text}\n`),
 };
 
-export function errorJson(error: unknown): { error: { code: string; message: string; fix?: string } } {
-    if (error instanceof CliError) return { error: { code: error.code, message: error.message, ...(error.fix && { fix: error.fix }) } };
+export function errorJson(error: unknown): { error: { code: string; message: string; fix?: string; [field: string]: unknown } } {
+    if (error instanceof CliError) return { error: { code: error.code, message: error.message, ...(error.fix && { fix: error.fix }), ...error.details } };
     const coded = error as { code?: unknown; message?: unknown };
     return { error: { code: typeof coded?.code === 'string' ? coded.code : 'FAILED', message: String(coded?.message ?? error) } };
 }

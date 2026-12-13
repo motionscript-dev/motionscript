@@ -29,7 +29,7 @@ stderr; exit code 1 on failure, with `{ "error": { code, message, fix } }`) and
 | `styles [id]` | The style library, `--tag` filtering by mood, energy or use (`calm`, `punchy`, `finance`, …); with an id, the style whole. |
 | `fonts` | The font faces a render can use. `fonts add "<Family>"…` downloads a Google Fonts family, every weight and italic, into `public/fonts/`. |
 | `editors` | Editors registered on this machine and whether they run and can take a document. |
-| `open [file]` | Hands the document to an editor, starting an installed one when none runs. The first time it imports a new project and records it in `.motionscript/editor.json` beside the document; after that it updates that project in place. `--into <projectId>` names the project to update, `--new` imports a copy. A project with `components/` opens only in an editor that imports them; another refuses it (`NOT_SUPPORTED`) and imports nothing. |
+| `open [file]` | Hands the document to an editor, starting an installed one when none runs. The first time it imports a new project and records it in `.motionscript/editor.json` beside the document, one link per editor and workspace; after that it updates that project in place. `--into <projectId>` names the project to update, `--new` imports a copy. It never imports a copy on its own: when the linked project is gone it answers `LINK_GONE` (with its `projectId`), and when the editor already has a project named like an unlinked document it answers `NOT_LINKED` (with the `candidates`); both import nothing, and `--into` or `--new` goes on. A project with `components/` opens only in an editor that imports them; another refuses it (`NOT_SUPPORTED`) and imports nothing. |
 | `pull [file]` | Writes the project open in the editor back to the document, with the media it uses in `public/`: edits made in the editor come home. Refuses unless the open project is the linked one (or `--project <id>`); the replaced file is kept in `.motionscript/<name>.before-pull.json`. The component folders the editor writes under `components/` are listed, one line each (`--json`: `components: [{ slug, key }]`). |
 | `mcp --surface <name>` | An MCP server on stdio that forwards to the running editor's MCP surface, and lists no tools while none runs. |
 
@@ -128,12 +128,18 @@ one file per install, `~/.motionscript/editors/<id>.json` (mode 0600;
   `ready` is false until the editor can take a document (signed in, a workspace open).
   `features` lists `"components"` when it imports a project's `components/`: without it,
   `open` refuses a document with components (`NOT_SUPPORTED`) and posts nothing.
-- `POST open` with `{ "path": "<absolute path to the document>", "into"?: "<projectId>" }`
+  `workspace` keys the document's link, so one editor's projects in two workspaces,
+  and two editors (a dev and a release build) in one, keep a link each.
+- `POST open` with `{ "path": "<absolute path to the document>", "into"?: "<projectId>", "new"?: true }`
   imports it, with the assets in the `public/` beside it, as a new project, or
   replaces the scenes of the project `into` names, and answers
   `{ "projectId", "name", "updated"? }`, or an error status with
   `{ "error", "fix"?, "code"? }`; `code` is `PROJECT_NOT_FOUND` when `into` names
-  no project. An editor that ignores `into` answers without `updated`.
+  no project. An editor that ignores `into` answers without `updated`. Without
+  `into` or `new`, an editor may refuse to import a copy beside projects of the
+  same name: it answers 409 with `code` `NOT_LINKED` and
+  `"candidates": [{ "id", "name", "kind"?, "updatedAt"? }]`. The CLI sends `new`
+  only for `open --new`; an editor that does not know it imports as before.
 - `POST export` (optional) with `{ "path", "projectId"? }` writes the project it
   has open to `path` as a document, and the files it uses under the `public/`
   beside it, and answers `{ "projectId", "name", "files", "missingFonts", "components"? }`,
@@ -142,6 +148,19 @@ one file per install, `~/.motionscript/editors/<id>.json` (mode 0600;
 - `mcp` maps surface names to Streamable HTTP MCP endpoints; `motionscript mcp
   --surface <name>` serves the running editor's on stdio, so an agent registers
   one command and never handles the token or the port.
+
+`open` never imports a copy the agent did not ask for. With `--json`, the two
+cases that would have made one answer (exit 1, nothing imported):
+
+```json
+{ "error": { "code": "LINK_GONE", "message": "The project this document is linked to (p1) is not in Example Editor's open workspace; nothing was imported.", "fix": "Run `motionscript open --into <projectId>` to update another project (the editor's project_list tool lists them), or `motionscript open --new` to import a new copy.", "projectId": "p1" } }
+{ "error": { "code": "NOT_LINKED", "message": "Example Editor already has a project named like this document, which is linked to none; nothing was imported.\n  - p7 \"Demo\" (video, updated 2026-12-12T10:00:00Z)", "fix": "Run `motionscript open --into <projectId>` with one of the candidates' ids to update it, or `motionscript open --new` to import a separate copy.", "candidates": [{ "id": "p7", "name": "Demo", "kind": "video", "updatedAt": "2026-12-12T10:00:00Z" }] } }
+```
+
+`.motionscript/editor.json` keeps, for each document file name, the link
+written last under `documents` (as earlier CLIs wrote it, and still read) and
+every link under `links`, each `{ "editor", "workspace"?, "projectId", "name"?, "updatedAt" }`.
+A link without a workspace serves any workspace of its editor until one is written.
 
 ## Checks
 
