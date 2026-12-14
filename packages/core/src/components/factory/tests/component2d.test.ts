@@ -66,7 +66,7 @@ describe("component2d is an ordinary node type to a registry", () => {
 
     it("publishes its commands beside the built-in ones", () => {
         const keys = [...registry.node("gauge")!.commands.keys()];
-        expect(keys).toEqual(expect.arrayContaining(["fillUp", "flash", "progressTo", "moveTo", "fadeTo"]));
+        expect(keys).toEqual(expect.arrayContaining(["fillUp", "progressTo", "moveTo", "fadeTo"]));
     });
 
     it("runs a command from a document's args", () => {

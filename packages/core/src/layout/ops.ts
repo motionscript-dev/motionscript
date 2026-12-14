@@ -28,6 +28,8 @@ export interface FlowOps {
     reusable(measure: FlowMeasure, inner: Size2D): boolean;
     /** Where `settings` would put one more item of `size`, centred and y-up like `place`; `null` for a run or grid, where the slot depends on the others. */
     freeSlot(settings: FlowSettings, inner: Size2D, size: Size2D): BoxBounds | null;
+    /** The point a freeform flow aligns its items by, y-up in `[-1, 1]`; `null` for a run or grid. */
+    freeAlign(settings: FlowSettings): Vector2 | null;
 
     /** The content box a `width` × `height` container measures its items in. */
     contentBox(
@@ -158,6 +160,10 @@ function freeSlot(settings: FlowSettings, inner: Size2D, size: Size2D): BoxBound
     return placeFreeform([size], inner, alignOf(settings))[0];
 }
 
+function freeAlign(settings: FlowSettings): Vector2 | null {
+    return (settings.flow ?? "freeform") === "freeform" ? alignOf(settings) : null;
+}
+
 // A container stores `align` resolved, so only a named key needs resolving here.
 function alignOf(settings: FlowSettings): Vector2 {
     const align = settings.align;
@@ -203,6 +209,7 @@ export const flowOps: AttributeOps<FlowMode, FlowResolved> & FlowOps = {
     place,
     reusable,
     freeSlot,
+    freeAlign,
 
     contentBox,
     size,

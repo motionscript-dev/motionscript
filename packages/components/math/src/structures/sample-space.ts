@@ -89,7 +89,7 @@ export const SampleSpace = component2d({
         loadFormulas(loader, [...s.columnLabels, ...s.rowLabels]);
     },
     commands: {
-        ...omit(PAINT_COMMANDS, "fillTo", "progressTo", "flash"),
+        ...omit(PAINT_COMMANDS, "fillTo", "progressTo"),
         /** Move the cuts: the columns' shares, each column's upper share, or both. */
         divideTo: { args: ["columnShares", "rowShares"] },
     },

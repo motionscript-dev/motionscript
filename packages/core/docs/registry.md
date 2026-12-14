@@ -52,7 +52,7 @@ Five tables, one value per key:
 | `fillTo`, `overlayTo`, `strokeTo`, `shadowTo` | node | the node's method of the same name, reading one arg (`fill`, `overlay`, `stroke`, `shadow`) |
 | `variableTo`, `variableSet` | variable | see [expressions.md](expressions.md) |
 
-`registry.commandKeys()` is exactly these nine, sorted. `restore`, `fadeTo`, `moveTo`, `rotateTo`, `scaleTo`, `layoutTo`, `effectTo`, `pulse`, `wiggle`, `progressTo` and `flash` (shapes), the camera and text commands and the lifecycle commands are a type's own (a component's `commands`, lowered onto `command` methods; the lifecycle commands are `Node2D`'s); `commandKeys(typeKey)` lists a type's.
+`registry.commandKeys()` is exactly these nine, sorted. `restore`, `fadeTo`, `moveTo`, `rotateTo`, `scaleTo`, `layoutTo`, `effectTo`, `pulse`, `wiggle`, `progressTo` (shapes), the camera and text commands and the lifecycle commands are a type's own (a component's `commands`, lowered onto `command` methods; the lifecycle commands are `Node2D`'s); `commandKeys(typeKey)` lists a type's.
 
 Lerps: `number`, `vector2`, `vector3`, `color` (parses both ends with `parseColor`, blends per channel, returns `rgba(r, g, b, a)`), `step` (holds `from` until `t >= 1`). There are no built-in eases or shaders.
 

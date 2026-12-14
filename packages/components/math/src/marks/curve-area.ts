@@ -42,7 +42,7 @@ export const CurveArea = traced(component2d({
     state,
     defaults: { fill: { type: "solid", color: PLOT_COLOR, opacity: 0.35 }, width: "hug", height: "hug" },
     commands: {
-        ...omit(PAINT_COMMANDS, "strokeTo", "progressTo", "flash"),
+        ...omit(PAINT_COMMANDS, "strokeTo", "progressTo"),
         /** Animate the span of x that is filled: sweep an area open, or slide it along. */
         domainTo: { args: ["domain"] },
     },

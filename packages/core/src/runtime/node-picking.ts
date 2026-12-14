@@ -177,13 +177,16 @@ export function reparentPlacementAt(
     const own = from._planeOf(node);
     const pixels = (offset: Vector2): Vector2 => (own ? { ...own.toOffset(offset.x, offset.y) } : offset);
     const now = pixels({ x: node.x, y: node.y });
+    const anchor = node._anchorShift(node.transformOrigin as Vector2 | undefined, to);
+    const ax = anchor.x;
+    const ay = anchor.y;
     const moved = offsets.map((offset) => {
         const o = pixels(offset);
         const drawn = applyToPoint(along, { x: here.x + o.x - now.x, y: here.y - (o.y - now.y) });
         const centre = applyToPoint(into, drawn);
         const x = centre.x - shift.x;
         const y = centre.y - shift.y;
-        return plane ? plane.toCoords(x, -y) : { x: x - slot!.x, y: slot!.y - y };
+        return plane ? plane.toCoords(x, -y) : { x: x - slot!.x + ax, y: slot!.y - y + ay };
     });
     return { offsets: moved, turn, scale };
 }

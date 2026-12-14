@@ -58,7 +58,7 @@ export const FIELD_STATE = {
 };
 
 export const FIELD_COMMANDS = {
-    ...omit(PAINT_COMMANDS, "fillTo", "progressTo", "flash"),
+    ...omit(PAINT_COMMANDS, "fillTo", "progressTo"),
     /** Change the field, each vector turning from the one into the other. */
     morphTo: { args: ["expression"] as const },
     /** Animate the equation's named values. */

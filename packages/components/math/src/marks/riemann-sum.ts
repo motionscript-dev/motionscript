@@ -57,7 +57,7 @@ export const RiemannSum = traced(component2d({
         height: "hug",
     },
     commands: {
-        ...omit(PAINT_COMMANDS, "progressTo", "flash"),
+        ...omit(PAINT_COMMANDS, "progressTo"),
         /** Animate the rectangles' width: narrower is the sum closing in on the area. */
         refineTo: { args: ["dx"] },
         /** Animate the span of x the rectangles cover. */

@@ -29,19 +29,6 @@ export const commands = commandsFor(state, {
     shadowTo: { args: ["shadow"] },
     overlayTo: { args: ["overlay"] },
     progressTo: { args: ["start", "end"] },
-    /** A stretch of the outline travels along it, and leaves it as it was. */
-    flash: {
-        args: { portion: Types.number(0.25, { ...FRACTION, min: 0.01 }) },
-        run: (timeline, s) => {
-            const rest = { start: s.start, end: s.end };
-            const portion = Math.min(1, Math.max(0.01, timeline.args.portion));
-            return timeline.animate((t) => {
-                if (t <= 0 || t >= 1) return rest;
-                const head = t * (1 + portion);
-                return { start: Math.max(0, head - portion), end: Math.min(1, head) };
-            });
-        },
-    },
 });
 
 /** What `draw` reads; a component that spreads `Paint.state` without `overlay` passes as it is. */

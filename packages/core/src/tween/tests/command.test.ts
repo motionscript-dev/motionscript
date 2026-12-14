@@ -182,7 +182,7 @@ describe("command metadata", () => {
         expect(meta.map(m => m.key)).toEqual([
             "to", "restore", "addChildAt",
             "moveTo", "fadeTo", "rotateTo", "scaleTo", "layoutTo", "pulse", "wiggle", "effectTo", "removeChildAt", "reparent",
-            "fillTo", "strokeTo", "shadowTo", "overlayTo", "progressTo", "flash", "staggerChildrenIn", "staggerChildrenOut",
+            "fillTo", "strokeTo", "shadowTo", "overlayTo", "progressTo", "staggerChildrenIn", "staggerChildrenOut",
             "slide", "vanish",
         ]);
     });

@@ -87,22 +87,3 @@ describe("wiggle", () => {
         expect(turn(1)).toBeCloseTo(30, 9);
     });
 });
-
-describe("flash", () => {
-    it("sends a stretch of the outline along it, and leaves the node drawing what it did", () => {
-        const args = { portion: 0.5 };
-        const window = (at: number, props = { end: 0 }) => {
-            const rect = rectAfter([command("flash", args)], at, props);
-            return [rect.start, rect.end];
-        };
-        expect(window(0)).toEqual([0, 0]);
-        expect(window(0.2)[0]).toBe(0);
-        expect(window(0.2)[1]).toBeCloseTo(0.3, 9);
-        expect(window(0.5)[0]).toBeCloseTo(0.25, 9);
-        expect(window(0.5)[1]).toBeCloseTo(0.75, 9);
-        expect(window(0.9)[0]).toBeCloseTo(0.85, 9);
-        expect(window(0.9)[1]).toBe(1);
-        expect(window(1)).toEqual([0, 0]);
-        expect(window(1, { end: 1 })).toEqual([0, 1]);
-    });
-});

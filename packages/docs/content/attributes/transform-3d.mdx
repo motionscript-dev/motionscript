@@ -159,6 +159,12 @@ Left unset it *is* the pivot, so a node goes on turning about whatever its ancho
 positioning gave it. Set, it wins for the whole transform rather than for the 3D
 half of it — one origin, the way CSS has one.
 
+Set, it is also the point `x` and `y` place when the parent lays its children out
+freely, the way an anchor point works in a design tool: a text anchored on
+`centerLeft` keeps its left edge where it is as its text grows, and a box keeps
+that point still as `layoutTo` resizes it. In a row, column or grid the layout
+places the box and the origin only turns and scales it.
+
 ```ts
 // Hinged on its left edge: a door rather than a turntable.
 Rect({

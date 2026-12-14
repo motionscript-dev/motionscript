@@ -51,7 +51,7 @@ export const PlotPoint = anchored(component2d({
         if (s.label !== "" && s.fontFamily !== "") loader.font(s.fontFamily);
         loadFormulas(loader, [s.label]);
     },
-    commands: omit(PAINT_COMMANDS, "progressTo", "flash"),
+    commands: omit(PAINT_COMMANDS, "progressTo"),
     measure: (_measurer, s) => ({ width: s.radius * 2, height: s.radius * 2 }),
     render: (ctx, s) => {
         const size = s.radius * 2;
