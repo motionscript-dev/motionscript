@@ -48,7 +48,10 @@ Usage: motionscript <command> [options]   (add --json to any command for machine
                       every weight and italic, into public/fonts/
   editors             Registered editors and whether they are running
   open [file]         Hand the document to an editor (starts an installed one if needed). Updates the project it
-                      became last time (.motionscript/editor.json); --into <projectId> names one, --new imports a copy.
+                      became last time in that editor and workspace (.motionscript/editor.json); --into <projectId>
+                      names one, --new imports a copy. Never imports a copy on its own: a linked project that is gone
+                      (LINK_GONE) or a same-named one the editor already has (NOT_LINKED, with its candidates) is an
+                      error; answer it with --into or --new.
                       A project with components/ needs an editor that imports them
   pull [file]         Write the project open in the editor back to the document, its media into public/ and its
                       components into components/

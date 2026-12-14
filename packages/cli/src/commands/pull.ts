@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Context } from '../context.js';
-import { postExport, readEditorFiles, readyEditor } from '../editors.js';
+import { fetchStatus, postExport, readEditorFiles, readyEditor } from '../editors.js';
 import { readLink, writeLink } from '../links.js';
 import { scanAssets } from '../manifest.js';
 import { CliError, type Outcome } from '../output.js';
@@ -22,8 +22,8 @@ export async function pull(ctx: Context): Promise<Outcome> {
     if (!editor) {
         throw new CliError('No editor is running with a project open.', 'Open the project in the editor, then run `motionscript pull` again.', 'NOT_RUNNING');
     }
-    const link = readLink(documentPath);
-    const projectId = flags.project ?? (link && link.editor === editor.id ? link.projectId : null);
+    const workspace = (await fetchStatus(editor).catch(() => null))?.workspace ?? null;
+    const projectId = flags.project ?? readLink(documentPath, editor.id, workspace)?.projectId ?? null;
 
     let backup: string | null = null;
     if (fs.existsSync(documentPath)) {
@@ -32,7 +32,7 @@ export async function pull(ctx: Context): Promise<Outcome> {
         fs.copyFileSync(documentPath, backup);
     }
     const exported = await postExport(editor, documentPath, { projectId });
-    if (exported.projectId) writeLink(documentPath, { editor: editor.id, projectId: exported.projectId, ...(exported.name && { name: exported.name }) });
+    if (exported.projectId) writeLink(documentPath, { editor: editor.id, ...(workspace && { workspace }), projectId: exported.projectId, ...(exported.name && { name: exported.name }) });
 
     // The editor reports families it held no file for, such as its own catalog's; a render only needs them here.
     const declared = new Set(

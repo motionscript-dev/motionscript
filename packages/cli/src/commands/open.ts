@@ -1,7 +1,7 @@
 import { numberFlag } from '../args.js';
 import type { Context } from '../context.js';
-import { fetchStatus, isAlive, launchEditor, postOpen, readEditorFiles, readyEditor, waitForReady, type EditorFile, type OpenResult } from '../editors.js';
-import { readLink, removeLink, writeLink } from '../links.js';
+import { fetchStatus, isAlive, launchEditor, postOpen, readEditorFiles, readyEditor, waitForReady, type EditorFile, type OpenCandidate, type OpenResult } from '../editors.js';
+import { readLink, writeLink } from '../links.js';
 import { CliError, type Outcome } from '../output.js';
 import { editorsDir } from '../paths.js';
 import { withEngine } from '../session.js';
@@ -37,8 +37,10 @@ export async function editorForDocument(ctx: Context, command: string): Promise<
 }
 
 /**
- * Hands the document to an editor. The project it became last time (`.motionscript/editor.json`) is updated in place;
- * `--into <projectId>` names another, and `--new` always imports a copy.
+ * Hands the document to an editor. The project it became last time in this editor and workspace
+ * (`.motionscript/editor.json`) is updated in place; `--into <projectId>` names another, and `--new` imports a copy.
+ * Never imports a copy on its own: a linked project that is gone, or a same-named one the editor reports for an unlinked
+ * document, is an error naming both ways on.
  */
 export async function open(ctx: Context): Promise<Outcome> {
     const { flags } = ctx.inv;
@@ -54,34 +56,53 @@ export async function open(ctx: Context): Promise<Outcome> {
     });
 
     const { editor, launched } = await editorForDocument(ctx, 'open');
+    const status = await fetchStatus(editor).catch(() => null);
     // Refused before anything is posted: an editor without components would import the rest as a broken copy.
-    if (components > 0 && !(await fetchStatus(editor)).features.includes('components')) {
+    if (components > 0 && !status?.features.includes('components')) {
         throw new CliError(
             `${editor.name} ${editor.version ?? ''} can't import this project's components.`.replace(/\s+/g, ' '),
             `Update ${editor.name}, or remove components/ to open the rest.`,
             'NOT_SUPPORTED',
         );
     }
-    const link = readLink(documentPath);
-    const linked = link && link.editor === editor.id ? link.projectId : null;
+    const workspace = status?.workspace ?? null;
+    const linked = readLink(documentPath, editor.id, workspace)?.projectId ?? null;
     const into = flags.new ? null : (flags.into ?? linked);
 
     let opened: OpenResult;
-    let relinked = false;
     try {
-        opened = await postOpen(editor, documentPath, { into });
+        opened = await postOpen(editor, documentPath, { into, new: Boolean(flags.new) });
     } catch (err) {
-        // The linked project was deleted in the editor: import a fresh copy and link that instead.
-        if (!(err instanceof CliError && err.code === 'PROJECT_NOT_FOUND') || flags.into || !linked) throw err;
-        ctx.io.err(`note: the project this document was linked to (${linked}) is gone; importing a new one.`);
-        removeLink(documentPath);
-        relinked = true;
-        opened = await postOpen(editor, documentPath);
+        if (!(err instanceof CliError)) throw err;
+        if (err.code === 'PROJECT_NOT_FOUND' && linked && !flags.into) {
+            throw new CliError(
+                `The project this document is linked to (${linked}) is not in ${editor.name}'s open workspace; nothing was imported.`,
+                'Run `motionscript open --into <projectId>` to update another project (the editor\'s project_list tool lists them), or `motionscript open --new` to import a new copy.',
+                'LINK_GONE',
+                1,
+                { projectId: linked },
+            );
+        }
+        if (err.code === 'NOT_LINKED') {
+            const candidates = (err.details?.candidates ?? []) as OpenCandidate[];
+            const listed = candidates.map((c) => {
+                const about = [c.kind, c.updatedAt && `updated ${c.updatedAt}`].filter(Boolean).join(', ');
+                return `\n  - ${c.id} "${c.name}"${about ? ` (${about})` : ''}`;
+            });
+            throw new CliError(
+                `${editor.name} already has ${candidates.length > 1 ? `${candidates.length} projects` : 'a project'} named like this document, which is linked to none; nothing was imported.${listed.join('')}`,
+                'Run `motionscript open --into <projectId>` with one of the candidates\' ids to update it, or `motionscript open --new` to import a separate copy.',
+                'NOT_LINKED',
+                1,
+                { candidates },
+            );
+        }
+        throw err;
     }
-    if (into && !opened.updated && !relinked) {
+    if (into && !opened.updated) {
         ctx.io.err(`note: ${editor.name} ${editor.version ?? ''} cannot update a project in place, so this is a new copy. Update ${editor.name} to stop the duplicates.`.replace(/\s+/g, ' '));
     }
-    if (opened.projectId) writeLink(documentPath, { editor: editor.id, projectId: opened.projectId, ...(opened.name && { name: opened.name }) });
+    if (opened.projectId) writeLink(documentPath, { editor: editor.id, ...(workspace && { workspace }), projectId: opened.projectId, ...(opened.name && { name: opened.name }) });
 
     const verb = opened.updated ? 'Updated' : 'Opened';
     return {

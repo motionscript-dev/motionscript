@@ -41,6 +41,46 @@ function writeFiles(dir: string, files: Record<string, string>): void {
     }
 }
 
+type LinkEntry = { editor: string; workspace?: string; projectId: string; updatedAt: string };
+const readLinksFile = (dir: string) => JSON.parse(fs.readFileSync(path.join(dir, '.motionscript', 'editor.json'), 'utf8')) as { documents: Record<string, LinkEntry>; links: Record<string, LinkEntry[]> };
+
+/**
+ * Stand-in editors registered in `home`, `dev` and `rel` (two builds of one editor), served under `/<id>/`: `open`
+ * answers what `answer` returns, `status` the workspace `workspaces` holds for it at the time.
+ */
+async function serveEditors(
+    calls: Array<{ url: string; body: Record<string, unknown> }>,
+    answer: (id: string, body: Record<string, unknown>) => [number, unknown],
+    workspaces: Record<string, string> = {},
+) {
+    const server = http.createServer((req, res) => {
+        let raw = '';
+        req.on('data', (c: Buffer) => (raw += c));
+        req.on('end', () => {
+            const body = raw ? JSON.parse(raw) as Record<string, unknown> : {};
+            const [, id, route] = /^\/(\w+)\/(\w+)$/.exec(req.url ?? '') ?? [];
+            const json = (status: number, value: unknown) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(value));
+            if (route === 'status') return json(200, { ready: true, workspace: workspaces[id] ?? null, features: [] });
+            calls.push({ url: req.url ?? '', body });
+            if (route === 'open') return json(...answer(id, body));
+            json(404, { error: 'Unknown surface.' });
+        });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    fs.mkdirSync(path.join(home, 'editors'), { recursive: true });
+    for (const id of ['dev', 'rel']) {
+        const running = { pid: process.pid, token: 't', status: `${base}/${id}/status`, open: `${base}/${id}/open` };
+        fs.writeFileSync(path.join(home, 'editors', `${id}.json`), JSON.stringify({ protocol: 1, id, name: `Test Editor (${id})`, running }));
+    }
+    return {
+        close: async () => {
+            for (const id of ['dev', 'rel']) fs.rmSync(path.join(home, 'editors', `${id}.json`));
+            await new Promise<void>((resolve) => server.close(() => resolve()));
+        },
+    };
+}
+
 type Issue = { severity: string; path: string; message: string; fix?: string };
 const issuesOf = (result: { json: Record<string, unknown> }) => (result.json as { issues: Issue[] }).issues;
 
@@ -207,15 +247,21 @@ describe('motionscript', () => {
             expect(await run(['open', '--cwd', cwd])).toMatchObject({ code: 0, json: { projectId: 'p1', updated: true } });
             expect(calls.at(-1)?.body).toEqual({ path: doc, into: 'p1' });
             await run(['open', '--new', '--cwd', cwd]);
-            expect(calls.at(-1)?.body).toEqual({ path: doc });
+            expect(calls.at(-1)?.body).toEqual({ path: doc, new: true });
 
             const link = path.join(cwd, '.motionscript', 'editor.json');
             const links = JSON.parse(fs.readFileSync(link, 'utf8'));
             links.documents['video.json'].projectId = 'gone';
             fs.writeFileSync(link, JSON.stringify(links));
-            const relinked = await run(['open', '--cwd', cwd]);
-            expect(relinked).toMatchObject({ code: 0, json: { projectId: 'p1' } });
-            expect(relinked.err).toMatch(/is gone; importing a new one/);
+            const gone = await run(['open', '--cwd', cwd]);
+            expect(gone).toMatchObject({ code: 1, json: { error: {
+                code: 'LINK_GONE',
+                message: 'The project this document is linked to (gone) is not in Test Editor\'s open workspace; nothing was imported.',
+                fix: 'Run `motionscript open --into <projectId>` to update another project (the editor\'s project_list tool lists them), or `motionscript open --new` to import a new copy.',
+                projectId: 'gone',
+            } } });
+            expect(calls.at(-1)).toEqual({ url: '/open', body: { path: doc, into: 'gone' } });
+            expect(await run(['open', '--new', '--cwd', cwd])).toMatchObject({ code: 0, json: { projectId: 'p1', updated: false } });
 
             const before = fs.readFileSync(doc, 'utf8');
             const pulled = await run(['pull', '--cwd', cwd]);
@@ -226,6 +272,70 @@ describe('motionscript', () => {
         } finally {
             fs.rmSync(path.join(home, 'editors', 'test.json'));
             await new Promise<void>((resolve) => server.close(() => resolve()));
+        }
+    });
+
+    it('imports nothing for an unlinked document the editor already has a project of that name for, until --into or --new', async () => {
+        const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
+        const candidates = [{ id: 'p7', name: 'Demo', kind: 'video', updatedAt: '2026-12-12T10:00:00Z' }];
+        const editor = await serveEditors(calls, (_prefix, body) => {
+            if (body.into) return [200, { projectId: body.into, name: 'Demo', updated: true }];
+            if (body.new) return [200, { projectId: 'p8', name: 'Demo' }];
+            return [409, { error: 'A design named "Demo" already exists.', code: 'NOT_LINKED', candidates: [...candidates, { id: 7 }] }];
+        });
+        const cwd = path.join(root, 'demo');
+        const doc = path.join(cwd, withNodes(cwd, 'dupe.json', []));
+        try {
+            const refused = await run(['open', 'dupe.json', '--cwd', cwd]);
+            expect(refused).toMatchObject({
+                code: 1,
+                json: { error: { code: 'NOT_LINKED', fix: 'Run `motionscript open --into <projectId>` with one of the candidates\' ids to update it, or `motionscript open --new` to import a separate copy.', candidates } },
+            });
+            expect((refused.json.error as { message: string }).message).toContain('- p7 "Demo" (video, updated 2026-12-12T10:00:00Z)');
+            expect(calls.at(-1)).toEqual({ url: '/dev/open', body: { path: doc } });
+            expect(fs.existsSync(path.join(cwd, '.motionscript', 'editor.json')) && readLinksFile(cwd).documents['dupe.json']).toBeFalsy();
+
+            expect(await run(['open', 'dupe.json', '--into', 'p7', '--cwd', cwd])).toMatchObject({ code: 0, json: { projectId: 'p7', updated: true } });
+            expect(await run(['open', 'dupe.json', '--cwd', cwd])).toMatchObject({ code: 0, json: { projectId: 'p7', updated: true } });
+            expect(calls.at(-1)?.body).toEqual({ path: doc, into: 'p7' });
+            expect(await run(['open', 'dupe.json', '--new', '--cwd', cwd])).toMatchObject({ code: 0, json: { projectId: 'p8', updated: false } });
+            expect(calls.at(-1)?.body).toEqual({ path: doc, new: true });
+        } finally {
+            await editor.close();
+        }
+    });
+
+    it('keeps one link per editor and workspace, and reads a link file an earlier CLI wrote', async () => {
+        const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
+        const workspace: Record<string, string> = { dev: 'w1', rel: 'w1' };
+        let imports = 0;
+        const editor = await serveEditors(calls, (prefix, body) => (body.into ? [200, { projectId: body.into, updated: true }] : [200, { projectId: `${prefix}-${++imports}` }]), workspace);
+        const cwd = path.join(root, 'demo');
+        const doc = path.join(cwd, withNodes(cwd, 'both.json', []));
+        const open = async (id: string, file = 'both.json') => (await run(['open', file, '--editor', id, '--cwd', cwd])).json;
+        try {
+            expect(await open('dev')).toMatchObject({ projectId: 'dev-1', updated: false });
+            expect(await open('rel')).toMatchObject({ projectId: 'rel-2', updated: false });
+            expect(calls.at(-1)).toEqual({ url: '/rel/open', body: { path: doc } });
+            expect(await open('dev')).toMatchObject({ projectId: 'dev-1', updated: true });
+            expect(await open('rel')).toMatchObject({ projectId: 'rel-2', updated: true });
+            workspace.dev = 'w2';
+            expect(await open('dev')).toMatchObject({ projectId: 'dev-3', updated: false });
+            expect(readLinksFile(cwd).links['both.json'].map((l) => [l.editor, l.workspace, l.projectId])).toEqual([
+                ['dev', 'w1', 'dev-1'],
+                ['rel', 'w1', 'rel-2'],
+                ['dev', 'w2', 'dev-3'],
+            ]);
+
+            const file = readLinksFile(cwd);
+            file.documents['old.json'] = { editor: 'dev', projectId: 'legacy', updatedAt: '2026-11-01T00:00:00.000Z' };
+            fs.writeFileSync(path.join(cwd, '.motionscript', 'editor.json'), JSON.stringify(file));
+            const old = path.join(cwd, withNodes(cwd, 'old.json', []));
+            expect(await open('dev', 'old.json')).toMatchObject({ projectId: 'legacy', updated: true });
+            expect(calls.at(-1)).toEqual({ url: '/dev/open', body: { path: old, into: 'legacy' } });
+            expect(readLinksFile(cwd).links['old.json']).toEqual([expect.objectContaining({ editor: 'dev', workspace: 'w2', projectId: 'legacy' })]);
+        } finally {
+            await editor.close();
         }
     });
 
