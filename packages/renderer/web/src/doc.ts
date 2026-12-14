@@ -207,8 +207,11 @@ export interface TextSpec {
 /**
  * A letter's pose, as core's `PosedLetter` but y down: the glyphs whose
  * cluster starts in `[start, end)` (UTF-16 offsets into the joined runs) move
- * by `x`, `y`, blur by `blur` (all in ems of their run's size), scale and turn
- * clockwise by `rotation` degrees about the letter's centre, and fade.
+ * by `x`, `y`, blur by `blur` (all in ems of their run's size); about the
+ * letter's centre they scale by `scale` times `scaleX`/`scaleY`, lean by
+ * `skewX` (top right) and `skewY` (right side up) and turn clockwise by
+ * `rotation`, then tilt by `rotationX`/`rotationY` (as a node's), in
+ * degrees; and they fade.
  */
 export interface LetterSpec {
     start: number;
@@ -219,6 +222,17 @@ export interface LetterSpec {
     rotation: number;
     opacity: number;
     blur: number;
+    scaleX: number;
+    scaleY: number;
+    skewX: number;
+    skewY: number;
+    rotationX: number;
+    rotationY: number;
+}
+
+/** A letter's numbers in the order the renderer reads them, start and end first. */
+export function letterWords(l: LetterSpec): number[] {
+    return [l.start, l.end, l.x, l.y, l.scale, l.rotation, l.opacity, l.blur, l.scaleX, l.scaleY, l.skewX, l.skewY, l.rotationX, l.rotationY];
 }
 
 /** How a compound member combines with the members before it. */

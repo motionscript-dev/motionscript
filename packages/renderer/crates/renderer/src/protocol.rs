@@ -283,7 +283,9 @@ fn apply_op(scene: &mut Scene, r: &mut Reader, rev: u64, touched: &mut Vec<u32>)
                     let (start, end) = (r.u()?, r.u()?);
                     let [x, y, scale, rotation] = r.f4()?;
                     let (opacity, blur) = (r.f()?, r.f()?);
-                    letters.push(ms_text::LetterPose { start, end, x, y, scale, rotation, opacity, blur });
+                    let [scale_x, scale_y, skew_x, skew_y] = r.f4()?;
+                    let (rotation_x, rotation_y) = (r.f()?, r.f()?);
+                    letters.push(ms_text::LetterPose { start, end, x, y, scale, rotation, opacity, blur, scale_x, scale_y, skew_x, skew_y, rotation_x, rotation_y });
                 }
                 let font_size = if size > 0.0 { FontSize::Px(size) } else { FontSize::Autofit };
                 let state = TextBlockState { runs, font_size, min_font_size, line_height, align, vertical_align, wrap, width, height };
@@ -475,6 +477,8 @@ mod tests {
         w.extend(s("Inter"));
         w.extend(s("ab"));
         w.extend([NONE, 1, 1, 2, 0, y.to_bits(), 1f32.to_bits(), 0, 1f32.to_bits(), 0]);
+        // Stretch, lean and tilt at rest.
+        w.extend([1f32, 1.0, 0.0, 0.0, 0.0, 0.0].map(f32::to_bits));
         w
     }
 

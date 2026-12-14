@@ -56,12 +56,13 @@ export function multiplyAffine3(a: Affine3, b: Affine3): Affine3 {
 /**
  * A node's transform in its parent's 3D frame: {@link import("./matrix2d").nodeProjectedMatrix} without the perspective,
  * which in a space belongs to the camera: `T(cx + pivotX, cy + pivotY, depth) · Rx · Ry · Rz(rotation + rotationZ) ·
- * S(scale) · T(-pivot) · F(flip)`. The scale is uniform in all three axes, so a scaled group scales its children's depth too.
+ * S(scale · stretchX, scale · stretchY, scale) · T(-pivot) · F(flip)`. `scale` is uniform in all three axes, so a scaled group
+ * scales its children's depth too; the stretch is in-plane only.
  */
 /** @internal */
 export function nodeSpaceMatrix(
     cx: number, cy: number, rotation: number, scale: number, pivotX: number, pivotY: number,
-    p: Projection3D,
+    p: Projection3D, stretchX = 1, stretchY = 1,
 ): Affine3 {
     const rad = Math.PI / 180;
     const ca = Math.cos(p.rotationX * rad), sa = Math.sin(p.rotationX * rad);
@@ -69,9 +70,10 @@ export function nodeSpaceMatrix(
     const cz = (rotation + p.rotationZ) * rad;
     const cc = Math.cos(cz), sc = Math.sin(cz);
 
-    const r00 = cb * cc * scale, r01 = -cb * sc * scale, r02 = sb * scale;
-    const r10 = (sa * sb * cc + ca * sc) * scale, r11 = (ca * cc - sa * sb * sc) * scale, r12 = -sa * cb * scale;
-    const r20 = (sa * sc - ca * sb * cc) * scale, r21 = (ca * sb * sc + sa * cc) * scale, r22 = ca * cb * scale;
+    const sx = scale * stretchX, sy = scale * stretchY;
+    const r00 = cb * cc * sx, r01 = -cb * sc * sy, r02 = sb * scale;
+    const r10 = (sa * sb * cc + ca * sc) * sx, r11 = (ca * cc - sa * sb * sc) * sy, r12 = -sa * cb * scale;
+    const r20 = (sa * sc - ca * sb * cc) * sx, r21 = (ca * sb * sc + sa * cc) * sy, r22 = ca * cb * scale;
 
     // Mirrors negate the two in-plane columns only, about the node's own centre —
     // the same in-place reflection `nodeProjectedMatrix` makes.

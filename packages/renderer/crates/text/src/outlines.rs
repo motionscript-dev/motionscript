@@ -5,7 +5,7 @@
 
 use crate::block::{block_shift, TextBlockState};
 use crate::layout::Align;
-use crate::letters::{pose_glyphs, LetterPose};
+use crate::letters::{pose_glyphs, project, shifted, LetterPose};
 use crate::on_path::{place_on_path, Polyline};
 use crate::outline::{GlyphPath, VERB_CLOSE, VERB_LINE, VERB_MOVE};
 use crate::TextEngine;
@@ -30,9 +30,15 @@ pub struct TextOutlines {
 }
 
 /// `[a, b, c, d, e, f]` applied to every point of `src`, appended to `dst`.
-fn append(dst: &mut GlyphPath, src: &GlyphPath, m: [f32; 6]) {
+/// `src` under `m` (affine plus a perspective row): a tilted letter's control
+/// points are projected, near enough for a glyph-sized curve.
+fn append(dst: &mut GlyphPath, src: &GlyphPath, m: [f32; 9]) {
     dst.verbs.extend_from_slice(&src.verbs);
-    dst.points.extend(src.points.iter().map(|p| [m[0] * p[0] + m[2] * p[1] + m[4], m[1] * p[0] + m[3] * p[1] + m[5]]));
+    dst.points.extend(src.points.iter().map(|&p| project(&m, p)));
+}
+
+fn lift([a, b, c, d, e, f]: [f32; 6]) -> [f32; 9] {
+    [a, b, c, d, e, f, 0.0, 0.0, 1.0]
 }
 
 fn piece(pieces: &mut Vec<(u32, GlyphPath)>, src: u32) -> usize {
@@ -94,9 +100,9 @@ impl TextEngine {
             run.wght.unwrap_or_else(|| para.runs.get(run.run as usize).map(|r| r.style.weight).unwrap_or(400.0))
         };
         let mut pieces: Vec<(u32, GlyphPath)> = Vec::new();
-        let mut items: Vec<(usize, u32, [f32; 6])> = Vec::new();
+        let mut items: Vec<(usize, u32, [f32; 9])> = Vec::new();
         match &placed {
-            Some(placed) => items.extend(placed.iter().map(|g| (g.run as usize, g.id, g.matrix()))),
+            Some(placed) => items.extend(placed.iter().map(|g| (g.run as usize, g.id, lift(g.matrix())))),
             None => {
                 let posed = pose_glyphs(&para, &layout, letters);
                 let mut k = 0;
@@ -106,12 +112,11 @@ impl TextEngine {
                         match posed.get(k).copied().flatten() {
                             Some(p) if letters[p.pose as usize].opacity <= 0.0 => {}
                             Some(p) => {
-                                let [a, b, c, d, e, f] = p.matrix;
                                 // Paragraph space shifted into block space, then the glyph's own placement.
-                                let (e, f) = (e + sx - (a * sx + c * sy), f + sy - (b * sx + d * sy));
-                                items.push((ri, g.id, [a, b, c, d, a * ox + c * oy + e, b * ox + d * oy + f]));
+                                let [a, b, c, d, e, f, gg, h, i] = shifted(p.matrix, [sx, sy]);
+                                items.push((ri, g.id, [a, b, c, d, a * ox + c * oy + e, b * ox + d * oy + f, gg, h, gg * ox + h * oy + i]));
                             }
-                            None => items.push((ri, g.id, [1.0, 0.0, 0.0, 1.0, ox, oy])),
+                            None => items.push((ri, g.id, [1.0, 0.0, 0.0, 1.0, ox, oy, 0.0, 0.0, 1.0])),
                         }
                         k += 1;
                     }

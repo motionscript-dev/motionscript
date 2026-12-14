@@ -74,6 +74,18 @@ mirroring, depth and perspective, see [Mirrors and 3D](./transform-3d).
 Rect({ scale: 1.5, width: 100, height: 100, fill: 'tomato' })
 ```
 
+`scaleX` and `scaleY` stretch the node along its own axes, on top of `scale`: the horizontal size is
+`width × scale × scaleX`. Everything drawn stretches with it, fill, stroke and text alike, while the layout
+keeps the unstretched size, which is what makes a squash and stretch. To make a box bigger and keep its
+stroke and text as they are, change `width` and `height` instead.
+
+```ts
+Text({ text: 'Boing', fontSize: 48, scaleX: 1.4, scaleY: 0.7 })
+```
+
+The outline, picking and `global` follow the stretch. A stretched parent with a turned child shears that
+child into a parallelogram. Blur and shadows stay round, sized for the longer axis.
+
 ---
 
 ## Movement animations
@@ -149,6 +161,14 @@ rule: the path's end is already where the move ends.
 ```tsx
 { id: 'grow', type: 'scaleTo', targetId: 'box', at: 0, duration: 0.4, args: { scale: 2 } },
 { id: 'shrink', type: 'scaleTo', targetId: 'box', at: 0.4, duration: 0.4, args: { scale: 1 } },
+```
+
+`scaleTo` also takes `scaleX` and `scaleY`; leave any of the three out and it stays as it is. A `pivot`
+in the args squashes about that point, here the bottom edge, as a ball landing:
+
+```tsx
+{ id: 'land', type: 'scaleTo', targetId: 'ball', at: 0, duration: 0.15,
+  args: { scaleX: 1.3, scaleY: 0.7, pivot: 'bottomCenter' } },
 ```
 
 ### One tween per command

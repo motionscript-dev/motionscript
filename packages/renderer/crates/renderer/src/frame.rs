@@ -1848,8 +1848,7 @@ impl FrameBuilder {
                         let mut pose = None;
                         if let Some(Some(p)) = posed.get(k) {
                             // The pose is in paragraph space: shifted into block space, ahead of the glyph's placement.
-                            let [a, b, c, d, e, f] = p.matrix;
-                            gt = mul(&lift(&[a, b, c, d, e + sx - (a * sx + c * sy), f + sy - (b * sx + d * sy)]), &gt);
+                            gt = mul(&ms_text::shifted(p.matrix, [sx, sy]), &gt);
                             pose = Some((letters[p.pose as usize], p.size));
                         }
                         items.push((ri, g.id, gt, [ox, oy], pose));

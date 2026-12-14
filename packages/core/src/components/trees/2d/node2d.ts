@@ -24,6 +24,7 @@ import {
     invert,
     Matrix2D,
     multiply,
+    NO_PROJECTION_3D,
     type Projection3D,
 } from "@/attributes/layout/matrix2d";
 import { expandTransform3D, type NodeTransform3D } from "@/attributes/layout/transform3d";
@@ -145,6 +146,10 @@ export interface Node2DProps extends NodeProps {
     /** Sugar for `width` and `height`; an explicit `width` or `height` wins (`{ size: 200, width: 100 }` is 100 by 200). */
     size: SizeInput;
     scale: number;
+    /** Stretch along the node's own x axis, multiplied into `scale`: `2` is twice as wide, drawn and measured, without a new layout. */
+    scaleX: number;
+    /** Stretch along the node's own y axis, multiplied into `scale`. See {@link scaleX}. */
+    scaleY: number;
     rotation: number;
     opacity: number;
     /** Blurs the node and everything in it by this radius in pixels, as one layer: a pose to animate through, apart from the `effects` it keeps. */
@@ -310,14 +315,16 @@ export class Node2D<P extends Node2DProps = Node2DProps> extends Node<P> {
         expandTransform3D(to as Record<string, unknown>);
 
         // `pivot` is a transient origin for this step's rotation and scale (the object-form option of
-        // moveTo/rotateTo/scaleTo, or a bare `to()` key). Not a prop, so strip it before anything else sees it.
+        // moveTo/rotateTo/scaleTo, or a bare `to()` key). Not a prop, so strip it before anything else sees it, even
+        // undefined (a document row that leaves it out still carries the key).
         const explicitPivot = (to as { pivot?: Alignment }).pivot;
-        if (explicitPivot !== undefined) delete (to as { pivot?: Alignment }).pivot;
+        delete (to as { pivot?: Alignment }).pivot;
 
         alignmentOps.validateProps(to as Record<string, unknown>);
 
         // An alignment key in the target resolves to x/y targets plus a transform origin (one-shot alignmentOps math).
         const alignmentKey = alignmentOps.findKey(to as Record<string, unknown>);
+        let reorigin: (() => void) | null = null;
         if (alignmentKey) {
             const raw = (to as any)[alignmentKey] as Vector2;
             const { pivot, x, y } = alignmentOps.resolveTargetOnce(alignmentKey, this._layoutBounds.get(), raw);
@@ -325,15 +332,25 @@ export class Node2D<P extends Node2DProps = Node2DProps> extends Node<P> {
             // and a tween's alignment must not re-point later rotations. An explicit step `pivot` overrides the
             // alignment-derived value: where a position is stated against and where a rotation turns are separate questions.
             const origin = explicitPivot !== undefined ? alignmentOps.resolve(explicitPivot) : pivot;
-            this._moveOrigin(origin);
+            reorigin = this._moveOrigin(origin);
             const shift = this._anchorShift(origin);
             (to as any).x = x + shift.x;
             (to as any).y = y + shift.y;
         } else if (explicitPivot !== undefined) {
-            this._moveOrigin(alignmentOps.resolve(explicitPivot));
+            reorigin = this._moveOrigin(alignmentOps.resolve(explicitPivot));
         }
 
-        return super._prepareStep(to, duration, easing);
+        const stepper = super._prepareStep(to, duration, easing);
+        if (!reorigin) return stepper;
+        // A timeline restores the node before each seek, which undoes the origin written above; a seek restates it.
+        const restate = reorigin;
+        return {
+            seek: (elapsed) => {
+                restate();
+                stepper.seek(elapsed);
+            },
+            advance: (dt) => stepper.advance(dt),
+        };
     }
 
     /** Effects are the only assets a bare node declares; component paint entries declare their own. */
@@ -363,6 +380,8 @@ export class Node2D<P extends Node2DProps = Node2DProps> extends Node<P> {
     declare width: SizeInput;
     declare height: SizeInput;
     declare scale: number;
+    declare scaleX: number;
+    declare scaleY: number;
     declare rotation: number;
     declare opacity: number;
     declare blur: number;
@@ -503,8 +522,8 @@ export class Node2D<P extends Node2DProps = Node2DProps> extends Node<P> {
         return this.to({ data: args.data as Partial<P>, duration: args.duration, easing: args.easing });
     }
 
-    /** Animate `scale`; `pivot` behaves as in {@link moveTo}. */
-    scaleTo(args: CommandArgs<{ scale: number; pivot?: Alignment }> & { duration: number }): Command<P> {
+    /** Animate `scale`, and the stretch `scaleX`/`scaleY` where given; `pivot` behaves as in {@link moveTo}. */
+    scaleTo(args: CommandArgs<{ scale?: number; scaleX?: number; scaleY?: number; pivot?: Alignment }> & { duration: number }): Command<P> {
         return this.to({ data: args.data as Partial<P>, duration: args.duration, easing: args.easing });
     }
 
@@ -622,7 +641,7 @@ export class Node2D<P extends Node2DProps = Node2DProps> extends Node<P> {
         if (slot) {
             return multiply(slot, localMatrix(
                 ox, -oy, this.rotation, this.scale, this._transformOrigin(),
-                r?.width ?? 0, r?.height ?? 0,
+                r?.width ?? 0, r?.height ?? 0, NO_PROJECTION_3D, this.scaleX, this.scaleY,
             ));
         }
         const cx = (r?.x ?? 0) + ox;
@@ -630,7 +649,7 @@ export class Node2D<P extends Node2DProps = Node2DProps> extends Node<P> {
         // No projection: geometry stays flat while paint does not (see above).
         return localMatrix(
             cx, cy, this.rotation, this.scale, this._transformOrigin(),
-            r?.width ?? 0, r?.height ?? 0,
+            r?.width ?? 0, r?.height ?? 0, NO_PROJECTION_3D, this.scaleX, this.scaleY,
         );
     }
 
@@ -666,7 +685,10 @@ export class Node2D<P extends Node2DProps = Node2DProps> extends Node<P> {
     /** @internal */
     _centreShift(rotation = this.rotation, scale = this.scale): Vector2 {
         const r = this.layoutBounds;
-        const own = localMatrix(0, 0, rotation, scale, this._transformOrigin(), r?.width ?? 0, r?.height ?? 0);
+        const own = localMatrix(
+            0, 0, rotation, scale, this._transformOrigin(), r?.width ?? 0, r?.height ?? 0,
+            NO_PROJECTION_3D, this.scaleX, this.scaleY,
+        );
         return applyToPoint(own, { x: 0, y: 0 });
     }
 
@@ -718,15 +740,21 @@ export class Node2D<P extends Node2DProps = Node2DProps> extends Node<P> {
         return s;
     }
 
-    /** Points the transform origin at `origin` and restates `x`/`y` against it, so the node stays where it is. */
-    private _moveOrigin(origin: Vector2): void {
+    /** Points the transform origin at `origin` and restates `x`/`y` against it, so the node stays where it is; returns those writes, to make again. */
+    private _moveOrigin(origin: Vector2): () => void {
         const before = this._anchorShift(this.transformOrigin as Vector2 | undefined);
         const bx = before.x;
         const by = before.y;
         const after = this._anchorShift(origin);
-        if (after.x !== bx) this._writeProp('x', this.x + after.x - bx);
-        if (after.y !== by) this._writeProp('y', this.y + after.y - by);
-        this._writeProp('transformOrigin', origin);
+        const x = after.x !== bx ? this.x + after.x - bx : undefined;
+        const y = after.y !== by ? this.y + after.y - by : undefined;
+        const write = (): void => {
+            if (x !== undefined) this._writeProp('x', x);
+            if (y !== undefined) this._writeProp('y', y);
+            this._writeProp('transformOrigin', origin);
+        };
+        write();
+        return write;
     }
 
     /**
@@ -789,13 +817,13 @@ export class Node2D<P extends Node2DProps = Node2DProps> extends Node<P> {
             return multiplyAffine3(slot, nodeSpaceMatrix(
                 ox, -oy, this.rotation, this.scale,
                 origin.x * (width / 2), -origin.y * (height / 2),
-                this._projection(),
+                this._projection(), this.scaleX, this.scaleY,
             ));
         }
         return nodeSpaceMatrix(
             (r?.x ?? 0) + ox, (r?.y ?? 0) - oy, this.rotation, this.scale,
             origin.x * (width / 2), -origin.y * (height / 2),
-            this._projection(),
+            this._projection(), this.scaleX, this.scaleY,
         );
     }
 
@@ -815,7 +843,8 @@ export class Node2D<P extends Node2DProps = Node2DProps> extends Node<P> {
      */
     get global(): WorldTransform {
         const r = this.layoutBounds;
-        const anchors = worldAnchors(this.worldMatrix(), (r?.width ?? 0) / 2, (r?.height ?? 0) / 2);
+        const world = this.worldMatrix();
+        const anchors = worldAnchors(world, (r?.width ?? 0) / 2, (r?.height ?? 0) / 2);
 
         // Rotation sums; scale and opacity multiply, matching the renderer's nested transforms and pass-through alpha fold.
         let rotation = 0;
@@ -834,6 +863,8 @@ export class Node2D<P extends Node2DProps = Node2DProps> extends Node<P> {
             ...anchors,
             rotation,
             scale,
+            scaleX: Math.hypot(world.a, world.b),
+            scaleY: Math.hypot(world.c, world.d),
             opacity,
         };
     }
@@ -964,12 +995,13 @@ export class Node2D<P extends Node2DProps = Node2DProps> extends Node<P> {
             s.matrix = frame.local;
         } else if (slot) {
             s.matrix = multiply(slot, localMatrix(
-                ox, -oy, s.rotation, s.scale, s.pivot, s.width, s.height, this._projection(),
+                ox, -oy, s.rotation, s.scale, s.pivot, s.width, s.height, this._projection(), this.scaleX, this.scaleY,
             ));
         } else {
             const projection = this._projection();
-            s.matrix = hasProjection3D(projection)
-                ? localMatrix(s.x, s.y, s.rotation, s.scale, s.pivot, s.width, s.height, projection)
+            // The decomposed fields carry one scale, so a stretch goes as the precomposed matrix too.
+            s.matrix = hasProjection3D(projection) || this.scaleX !== 1 || this.scaleY !== 1
+                ? localMatrix(s.x, s.y, s.rotation, s.scale, s.pivot, s.width, s.height, projection, this.scaleX, this.scaleY)
                 : undefined;
         }
         ctx.transform(s);
@@ -1307,6 +1339,8 @@ declareMembers(Node2D, {
     width: property({ default: 'fill', tween: sizeInputOps.lerp }),
     height: property({ default: 'fill', tween: sizeInputOps.lerp }),
     scale: property({ default: 1 }),
+    scaleX: property({ default: 1 }),
+    scaleY: property({ default: 1 }),
     rotation: property({ default: 0 }),
     opacity: property({ default: 1 }),
     blur: property({ default: 0, mapper: (v: number) => (Number.isFinite(v) ? Math.max(0, v) : 0) }),
@@ -1344,11 +1378,12 @@ declareMembers(Node2D, {
             { key: "path", kind: "path" },
             { key: "target", kind: "nodeRef" },
             { key: "targetAnchor", kind: "alignment" },
+            { key: "pivot", kind: "alignment" },
         ],
     }),
     fadeTo: command({ args: ["opacity"] }),
-    rotateTo: command({ args: ["rotation"] }),
-    scaleTo: command({ args: ["scale"] }),
+    rotateTo: command({ args: ["rotation", { key: "pivot", kind: "alignment" }] }),
+    scaleTo: command({ args: ["scale", "scaleX", "scaleY", { key: "pivot", kind: "alignment" }] }),
     layoutTo: command({ args: [{ key: "width", kind: "size" }, { key: "height", kind: "size" }, { key: "padding", kind: "insets" }] }),
     pulse: command({ args: [{ key: "factor", kind: "number", min: 0, step: 0.05, unit: "×", default: 1.2 }] }),
     wiggle: command({

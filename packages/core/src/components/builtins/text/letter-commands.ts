@@ -1,7 +1,12 @@
 /** `Text`'s letter commands: a staggered cascade in or out, and posing chosen letters. */
+import { fillOps } from "@/attributes/shape/fill/registry";
+import type { FillResolved } from "@/attributes/shape/fill/union";
+import { strokeOps, type StrokeResolved } from "@/attributes/shape/stroke/stroke";
+import { shadowOps, type ShadowResolved } from "@/attributes/shape/shadow/shadow";
 import { letterOps } from "@/attributes/text/letters";
+import { mixRuns, type RunBase } from "@/attributes/text/runs";
 import { textOps } from "@/attributes/text/ops";
-import type { LetterPose, LetterRange, LetterUnit, ResolvedLetterPose, TextCase } from "@/attributes/text/types";
+import type { FontStyle, LetterPose, LetterRange, LetterUnit, ResolvedLetterPose, ResolvedTextRun, TextCase, TextDecoration, TextRun } from "@/attributes/text/types";
 import type { Timeline, Piece } from "@/components/factory/api";
 import { Types } from "@/components/factory/types";
 import { STAGGER_ORDERS, staggerProgress, staggerRanks, staggerSchedule, type StaggerOrder } from "@/components/modules/stagger";
@@ -13,11 +18,62 @@ interface LetterState {
     readonly letters: (ResolvedLetterPose | null)[];
 }
 
+/** What a text node's own style reads as, under its runs. */
+interface StyledState extends LetterState {
+    readonly runs: ResolvedTextRun[];
+    readonly fontFamily?: string;
+    readonly fontSize: number | "autofit";
+    readonly fontWeight?: number;
+    readonly fontStyle?: FontStyle;
+    readonly letterSpacing?: number;
+    readonly textDecoration?: TextDecoration;
+    readonly fill: FillResolved[];
+    readonly stroke: StrokeResolved[];
+    readonly shadow?: ShadowResolved[];
+}
+
+/** A run's style as an author writes it: any of a run's fields but its offsets. */
+export type LetterStyle = Omit<TextRun, "start" | "end">;
+
+/** The style as a run over each range, paints resolved; none when the style sets nothing. */
+function styleRuns(style: LetterStyle | undefined, ranges: readonly LetterRange[]): ResolvedTextRun[] {
+    if (style == null || typeof style !== "object") return [];
+    const { fill, stroke, shadow, ...rest } = style;
+    const fields = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined && v !== null && v !== ""));
+    const paint = {
+        ...(fill === undefined || fill === null ? {} : { fill: fillOps.resolve(fill) }),
+        ...(stroke === undefined || stroke === null ? {} : { stroke: strokeOps.resolve(stroke) }),
+        ...(shadow === undefined || shadow === null ? {} : { shadow: shadowOps.resolve(shadow) }),
+    };
+    if (Object.keys(fields).length === 0 && Object.keys(paint).length === 0) return [];
+    return ranges.filter((r) => r.end > r.start).map((r) => ({ start: r.start, end: r.end, ...fields, ...paint }));
+}
+
+function runBase(s: StyledState): RunBase {
+    return {
+        fontFamily: s.fontFamily,
+        fontSize: typeof s.fontSize === "number" ? s.fontSize : undefined,
+        fontWeight: s.fontWeight,
+        fontStyle: s.fontStyle,
+        letterSpacing: s.letterSpacing,
+        textDecoration: s.textDecoration,
+        fill: s.fill,
+        stroke: s.stroke,
+        shadow: s.shadow ?? [],
+    };
+}
+
 interface PoseArgs {
     readonly x: number;
     readonly y: number;
     readonly scale: number;
+    readonly scaleX: number;
+    readonly scaleY: number;
     readonly rotation: number;
+    readonly skewX: number;
+    readonly skewY: number;
+    readonly rotationX: number;
+    readonly rotationY: number;
     readonly opacity: number;
     readonly blur: number;
 }
@@ -31,14 +87,20 @@ interface StaggerArgs extends PoseArgs {
 
 const fraction = (initial: number, min?: number, max?: number) => Types.number(initial, { unit: "%", scale: 100, min, max });
 
-/** The six pose fields as command args: offsets and blur in ems, shown as % of the type size. */
+/** The pose fields as command args: offsets and blur in ems, shown as % of the type size. */
 function poseArgs(p: LetterPose) {
     const full = letterOps.pose(p);
     return {
         x: fraction(full.x),
         y: fraction(full.y),
         scale: fraction(full.scale, 0),
+        scaleX: fraction(full.scaleX, 0),
+        scaleY: fraction(full.scaleY, 0),
         rotation: Types.number(full.rotation, { unit: "°" }),
+        skewX: Types.number(full.skewX, { unit: "°", min: -85, max: 85 }),
+        skewY: Types.number(full.skewY, { unit: "°", min: -85, max: 85 }),
+        rotationX: Types.number(full.rotationX, { unit: "°" }),
+        rotationY: Types.number(full.rotationY, { unit: "°" }),
         opacity: fraction(full.opacity, 0, 1),
         blur: fraction(full.blur, 0),
     };
@@ -93,18 +155,32 @@ export const letterCommands = {
         easing: easeOut(),
         run: (timeline: Timeline<StaggerArgs, never>, state: LetterState) => cascade(timeline, state, false),
     },
-    /** The letters `ranges` cover (offsets into the text, as `runs` give them) tween to the args' pose together. */
+    /**
+     * The letters `ranges` cover (offsets into the text, as `runs` give them) tween to the args' pose together,
+     * and into `style` as one more run over each range: a style changes the text itself (a size or a weight sets
+     * the line again), a pose only moves the letters.
+     */
     animateLetters: {
         args: {
             ranges: Types.custom<LetterRange[]>([], { kind: "textRanges" }),
             ...poseArgs({}),
+            style: Types.custom<LetterStyle>({}, { kind: "textRun" }),
         },
-        run: (timeline: Timeline<PoseArgs & { readonly ranges: LetterRange[] }, { letters: (LetterPose | null)[] }>, state: LetterState) => {
+        run: (
+            timeline: Timeline<PoseArgs & { readonly ranges: LetterRange[]; readonly style: LetterStyle }, { letters: (LetterPose | null)[]; runs: ResolvedTextRun[] }>,
+            state: StyledState,
+        ) => {
             const text = textOps.applyCase(state.text, state.textCase);
             const ranges = Array.isArray(timeline.args.ranges) ? timeline.args.ranges : [];
             const to = letterOps.pose(timeline.args);
             const letters = letterOps.letters(text).map((range, i) => (picked(range, ranges) ? to : state.letters[i] ?? null));
-            return timeline.tween({ letters });
+            const added = styleRuns(timeline.args.style, ranges);
+            if (added.length === 0) return timeline.tween({ letters });
+            const from = state.runs ?? [];
+            const runs = [...from, ...added];
+            const base = runBase(state);
+            const was = state.letters;
+            return timeline.animate((t) => ({ letters: letterOps.lerp(was, letters, t), runs: mixRuns(from, runs, base, t) }));
         },
     },
 };

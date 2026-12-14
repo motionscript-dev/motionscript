@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fillOps, Graphics2D, strokeOps, type TextSegment } from "@motionscript/core";
+import { fillOps, Graphics2D, shadowOps, strokeOps, type TextSegment } from "@motionscript/core";
 import type { Node, Paint } from "../../doc";
 import { WgpuRenderContext } from "../context";
 
@@ -77,5 +77,49 @@ describe("segmented text (styled runs, a Write On reveal)", () => {
         });
         expect(nodes.length).toBeGreaterThan(0);
         for (const n of nodes) for (const r of n.text!.runs) expect(alpha(r.paint)).toBe(0);
+    });
+});
+
+describe("text shadows", () => {
+    const drop = shadowOps.resolve({ fill: "#000000", blur: 8, offset: { x: 2, y: -4 } } as never);
+
+    /** Every text node with the group it sits in, in draw order. */
+    function drawn(g: Graphics2D): { node: Node; parent: Node }[] {
+        const ctx = new WgpuRenderContext(400, 300, (text, size) => ({ width: text.length * size * 0.5, height: size }));
+        ctx.execute(() => ctx.draw(g));
+        const out: { node: Node; parent: Node }[] = [];
+        const walk = (n: Node) => n.children.forEach((c) => {
+            if (c.kind === "text") out.push({ node: c, parent: n });
+            walk(c);
+        });
+        walk(ctx.doc.root);
+        return out;
+    }
+
+    it("casts a text's shadow under its fill: offset y down, blurred, in the shadow's colour", () => {
+        const g = new Graphics2D().text({ text: "Hi", fontFamily: "Inter", fontSize: 40, width: 100, height: 60 } as never).shadow(drop as never).fill("#ff0000" as never);
+        const [shadow, fill] = drawn(g);
+        expect(shadow.parent.transform).toEqual([1, 0, 0, 1, 2, 4]);
+        expect(shadow.parent.filter).toEqual({ kind: "blur", sigma: 4 });
+        expect(shadow.node.text!.runs.map((r) => r.paint)).toEqual([{ kind: "solid", color: [0, 0, 0, 1] }]);
+        expect(fill.node.fill).toMatchObject({ kind: "solid", color: [1, 0, 0, 1] });
+    });
+
+    it("shadows only the runs that carry one, clear elsewhere", () => {
+        const [shadow, ...rest] = drawn(new Graphics2D().text({
+            text: "ab", fontFamily: "Inter", fontSize: 40, width: 100, height: 60,
+            segments: [segment("a"), segment("b", { shadow: drop })],
+        } as never));
+        expect(shadow.parent.filter).toEqual({ kind: "blur", sigma: 4 });
+        expect(shadow.node.text!.runs.map((r) => alpha(r.paint))).toEqual([0, 1]);
+        expect(rest.map((d) => d.node.text!.runs.map((r) => alpha(r.paint)))).toEqual([[1, 1]]);
+    });
+
+    it("casts nothing for a hidden run", () => {
+        const nodes = drawn(new Graphics2D().text({
+            text: "ab", fontFamily: "Inter", fontSize: 40, width: 100, height: 60,
+            segments: [segment("a", { shadow: drop, opacity: 0 }), segment("b")],
+        } as never));
+        expect(nodes[0].node.text!.runs.map((r) => alpha(r.paint))).toEqual([0, 0]);
     });
 });
