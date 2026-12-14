@@ -1,5 +1,14 @@
 # @motionscript/core
 
+## 1.9.0
+
+### Minor Changes
+
+- 0301659: **Breaking:** in a freeform parent, a node with a `transformOrigin` set is placed by that point: `x`/`y` say where the origin sits, so it holds still while the box resizes (a hugging text as its text changes, a `layoutTo`), as an anchor point does in a design tool. Measured from the parent's alignment point, which for a centred parent is its centre. A node with no `transformOrigin` and a child of a run or grid are placed as before. A step that points the origin elsewhere (`moveTo`, `rotateTo` or `scaleTo` with `pivot`, or a named alignment target) restates `x`/`y` so the node does not jump. A saved document whose nodes set `transformOrigin` draws them shifted by the origin's offset from the centre; it ships in a minor because the engine has not launched and has no outside users yet.
+- 706ba6a: **Breaking:** the `flash` command (a stretch of a shape's outline running along it) is gone from every shape and from the math kit (`boolean.flash`, `camera.flash`, `canvas3d.flash`, `ellipse.flash`, `hexagon.flash`, `number.flash`, `octagon.flash`, `path.flash`, `pentagon.flash`, `polygon.flash`, `polygram.flash`, `rect.flash`, `rightTriangle.flash`, `star.flash`, `text.flash`, `triangle.flash`, `video.flash`). By the repo's rules this takes a major release; it ships in a minor because the engine has not launched and has no outside users yet.
+
+  Migration: documents now carry format 3, and a saved format-2 document migrates on load with its `flash` commands dropped. A stretch travelling along an outline is a `progressTo` of `start` and `end`.
+
 ## 1.8.0
 
 ### Minor Changes

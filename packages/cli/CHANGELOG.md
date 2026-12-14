@@ -1,5 +1,19 @@
 # @motionscript/cli
 
+## 1.9.0
+
+### Patch Changes
+
+- Updated dependencies [0301659]
+- Updated dependencies [706ba6a]
+  - @motionscript/core@1.9.0
+  - @motionscript/math@1.9.0
+  - @motionscript/charts@1.9.0
+  - @motionscript/code@1.9.0
+  - @motionscript/geography@1.9.0
+  - @motionscript/sdk@1.9.0
+  - @motionscript/server@1.9.0
+
 ## 1.8.0
 
 ### Patch Changes
