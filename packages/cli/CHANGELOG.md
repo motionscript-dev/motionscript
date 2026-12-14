@@ -1,5 +1,19 @@
 # @motionscript/cli
 
+## 1.8.0
+
+### Patch Changes
+
+- Updated dependencies [cc30420]
+- Updated dependencies [cc30420]
+  - @motionscript/core@1.8.0
+  - @motionscript/charts@1.8.0
+  - @motionscript/code@1.8.0
+  - @motionscript/geography@1.8.0
+  - @motionscript/math@1.8.0
+  - @motionscript/sdk@1.8.0
+  - @motionscript/server@1.8.0
+
 ## 1.7.0
 
 ### Minor Changes

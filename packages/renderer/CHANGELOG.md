@@ -1,5 +1,14 @@
 # @motionscript/renderer
 
+## 1.8.0
+
+### Minor Changes
+
+- cc30420: Letters move on their own. `Text` takes `letters`, one pose per letter (`x`, `y`, `scale`, `rotation`, `opacity`, `blur`; `x`, `y` and `blur` in ems of the type size), which the renderer draws per glyph without laying the text out again. `staggerIn` and `staggerOut` move the letters or words in or out one after another from one pose (`by`, `order`, `seed`, `spread`; a blur rise by default), and `animateLetters` moves the letters some ranges cover. Every node with children gains `staggerChildrenIn` and `staggerChildrenOut`, which cascade its children the same way in any `flow`, with `order`s that follow a grid or where freeform children stand. Every 2D node gains `blur`, in pixels. The schedule is public for a component's own cascades: `staggerRanks`, `staggerSchedule`, `staggerProgress`, `STAGGER_ORDERS` and `letterOps`.
+- cc30420: **Breaking:** `richtext` (`RichText`) is gone, folded into `Text`, whose `runs` style stretches of one string. `RichTextProps`, `TextSpan`, `Graphics2D.richText` and `textOps.flatten` go with it, `RichText` from `@motionscript/sdk/v1` too. By the repo's rules this takes a major release; it ships in a minor because the engine has not launched and has no outside users yet.
+
+  Migration: documents now carry format 2, and a saved format-1 document migrates on load: each `richtext` row becomes a `text` row, its `spans` flattened into `text` and `runs`, and a command's `spans` argument on it is dropped. Code that built a `RichText` builds a `Text` with `runs` instead.
+
 ## 1.7.0
 
 ### Patch Changes

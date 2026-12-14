@@ -1,5 +1,14 @@
 # @motionscript/browser
 
+## 1.8.0
+
+### Patch Changes
+
+- Updated dependencies [cc30420]
+- Updated dependencies [cc30420]
+  - @motionscript/renderer@1.8.0
+  - @motionscript/runtime@1.8.0
+
 ## 1.7.0
 
 ### Patch Changes
