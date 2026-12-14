@@ -32,7 +32,7 @@ const OWN: Record<string, string[]> = {
 
 /**
  * Which of a shape's paints each node is drawn with: its fill, its stroke, and
- * its outline trim (`start`/`end`, `progressTo`, `flash`). It spreads none of the rest.
+ * its outline trim (`start`/`end`, `progressTo`). It spreads none of the rest.
  */
 const PAINTS: Record<string, string[]> = {
     latex: ["fill", "stroke"],
@@ -112,7 +112,7 @@ describe("the math kit's node types", () => {
             expect(paints.includes(paint) ? offers(props, names) : none(props, names), paint).toBe(true);
         check("fill", ["fill"], ["fillTo"]);
         check("stroke", ["stroke"], ["strokeTo"]);
-        check("trim", ["start", "end"], ["progressTo", "flash"]);
+        check("trim", ["start", "end"], ["progressTo"]);
         expect(properties).toHaveProperty("shadow");
     });
 

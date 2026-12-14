@@ -66,7 +66,6 @@ function documentOf(seed: number): CompositionDocument {
         { type: "pulse", args: () => ({ peak: rand() }), lamp: true },
         { type: "wave", args: () => ({}), lamp: true },
         { type: "fadeKids", args: () => ({}), lamp: true },
-        { type: "flash", args: () => ({ portion: 0.3 }), lamp: true },
         { type: "rise", args: () => ({}), lamp: true },
         // Unmarked, on the same slots.
         { type: "to", args: () => ({ x: Math.round(rand() * 100) }), lamp: true },

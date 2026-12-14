@@ -6,7 +6,7 @@ sidebar_position: 42
 
 `EmphasisMark` draws a box, a circle, an underline or a cross on another node,
 or on one part of a formula. Reach for it to point at something: draw it on,
-flash it, or slide it from one term to the next. It ships in
+or slide it from one term to the next. It ships in
 `@motionscript/math`; register the package's `NODES`
 ([overview](/docs/components/math/overview)).
 
@@ -51,14 +51,9 @@ Every mark drawn on another node shares these:
 |---|---|---|
 | `retargetTo` | `{ on?, part?, occurrence? }` | The mark sliding onto another node or part. Naming a new `on` without a `part` takes the whole node |
 | `progressTo` | `{ start?, end? }` | Drawing the mark on |
-| `flash` | `{ portion? }` | A stretch of the outline, `portion` of its length (default `0.25`), running round it |
 
-```tsx
-{ id: 'flash', type: 'flash', targetId: 'box', at: 3, duration: 0.8, args: { portion: 0.3 } },
-```
-
-A mark that rests with `end: 0` and is sent a `flash` is only ever seen as the
-stretch passing.
+A stretch running round the outline is a `progressTo` of `start` and `end`
+together.
 
 ## Notes
 
@@ -72,7 +67,8 @@ stretch passing.
 - `clearance` is in pixels, also inside a coordinate system. `underline` sits
   `clearance` below the target's bottom edge.
 - Manim's `SurroundingRectangle`, `Underline` and `Cross`; `Circumscribe` is an
-  `emphasisMark` drawn on with `progressTo`, and `ShowPassingFlash` is `flash`.
+  `emphasisMark` drawn on with `progressTo`, and `ShowPassingFlash` is a
+  `progressTo` of `start` and `end` together.
 - Related: [`curlyBrace`](/docs/components/math/curly-brace),
   [`angleMark`](/docs/components/math/angle-mark),
   [`latex`](/docs/components/math/latex),

@@ -38,7 +38,7 @@ export const TracedPath = traced(component2d({
     state,
     defaults: { stroke: PLOT_STROKE, width: "hug", height: "hug" },
     commands: {
-        ...omit(PLOT_COMMANDS, "progressTo", "flash"),
+        ...omit(PLOT_COMMANDS, "progressTo"),
         /** Carry the point on to another value, the trail following it. */
         traceTo: { args: ["value"] },
     },

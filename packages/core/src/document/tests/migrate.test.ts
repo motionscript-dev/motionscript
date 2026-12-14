@@ -23,8 +23,8 @@ const project = (clip: object, over: Record<string, unknown> = {}): ProjectDocum
 
 describe("a document's format version", () => {
     it("started again at 1, so nothing a 0.x engine wrote is read, and has a step for each format since", () => {
-        expect(DOCUMENT_FORMAT_VERSION).toBe(2);
-        expect(DOCUMENT_MIGRATIONS.map((m) => m.from)).toEqual([1]);
+        expect(DOCUMENT_FORMAT_VERSION).toBe(3);
+        expect(DOCUMENT_MIGRATIONS.map((m) => m.from)).toEqual([1, 2]);
     });
 
     it("is its formatVersion, or the current one when it has none", () => {
@@ -149,7 +149,7 @@ describe("format 1 to 2: richtext rows become text rows", () => {
                 ],
             },
         });
-        expect(document.formatVersion).toBe(2);
+        expect(document.formatVersion).toBe(3);
         expect(changes.map((c) => c.path)).toEqual(["nodes[0].type"]);
     });
 
@@ -169,7 +169,19 @@ describe("format 1 to 2: richtext rows become text rows", () => {
 
     it("leaves a document with no richtext as it was, apart from its stamp", () => {
         const doc = still({ formatVersion: 1 });
-        expect(migrateDocument(doc).document).toEqual({ ...doc, formatVersion: 2 });
+        expect(migrateDocument(doc).document).toEqual({ ...doc, formatVersion: 3 });
+    });
+});
+
+describe("format 2 to 3", () => {
+    it("drops the flash commands, which are gone", () => {
+        const doc = { ...still({ formatVersion: 2 }), kind: "composition", commands: [
+            { id: "f", type: "flash", targetId: "a", at: 0, duration: 1, args: { portion: 0.3 } },
+            { id: "m", type: "fadeTo", targetId: "a", at: 1, duration: 1, args: { opacity: 0 } },
+        ] };
+        const { document, changes } = migrateDocument(doc as never) as { document: { commands: { id: string }[] }; changes: { path: string }[] };
+        expect(document.commands.map((c) => c.id)).toEqual(["m"]);
+        expect(changes.map((c) => c.path)).toEqual(["commands[0]"]);
     });
 });
 

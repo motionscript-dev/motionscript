@@ -65,7 +65,7 @@ Nothing checks it when a document builds: a plot outside a system builds and
 draws nothing.
 
 Each node takes only the paints it draws. A node spreads the shape paints
-(`fill`, `stroke` and the outline trim `start`, `end`, `progressTo`, `flash`) it
+(`fill`, `stroke` and the outline trim `start`, `end`, `progressTo`) it
 has a use for and leaves the rest out, so they are not offered: a plot, a tangent, an arrow or a brace is a line with
 no fill; an area is a fill with no outline; a field is one stroke for every arrow
 or line; a formula and a traced path reveal themselves (`writeTo`, `traceTo`)
@@ -315,7 +315,7 @@ export default {
   and a morph carries a term both formulas write as one, with its fill.
 - **`written`** writes the formula on glyph by glyph, each outlined and then
   filled; `writeTo` animates it. It is how a formula appears, so a formula has
-  no outline trim (`start`, `end`, `progressTo`, `flash`).
+  no outline trim (`start`, `end`, `progressTo`).
 - **`latexMatrix`** typesets `entries` in the `brackets` it is given. Each entry
   is a part; `entriesTo` morphs to new ones.
 - **`buildLatexPath(latex, fontSize)`**, the underlying helper that turns TeX

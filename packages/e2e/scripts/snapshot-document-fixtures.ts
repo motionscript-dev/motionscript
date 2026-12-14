@@ -189,7 +189,6 @@ const fills = [
             command('layoutTo', box.id, 2, { width: 120 }),
             command('pulse', box.id, 2.5, { factor: 1.2 }),
             command('wiggle', box.id, 3, { angle: 10, turns: 2 }),
-            command('flash', shape.id, 0, { portion: 0.3 }),
             command('effectTo', shape.id, 0.5, { effects: [{ type: 'blur', radius: 6 }] }),
             command('fillTo', shape.id, 1, { fill: 'primary' }),
             command('strokeTo', shape.id, 1.5, { stroke: { weight: 4, fill: 'accent' } }),

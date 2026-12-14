@@ -96,7 +96,7 @@ describe("commandTraits — known", () => {
             ["to", rect], ["set", rect], ["save", rect], ["restore", rect],
             ["fadeTo", rect], ["rotateTo", rect], ["scaleTo", rect], ["moveTo", rect],
             ["layoutTo", rect], ["effectTo", rect], ["progressTo", rect],
-            ["pulse", rect], ["wiggle", rect], ["flash", rect],
+            ["pulse", rect], ["wiggle", rect],
             ["fillTo", rect], ["overlayTo", rect], ["strokeTo", rect], ["shadowTo", rect],
             ["zoomTo", row("", "canvas2d")], ["panTo", row("c", "camera")], ["headingTo", row("c", "camera")],
             ["countTo", row("n", "number")], ["to", row("n", "number")],

@@ -79,7 +79,7 @@ export const TYPESET = {
 };
 
 export const TYPESET_COMMANDS = {
-    ...omit(Paint.commands, "progressTo", "flash"),
+    ...omit(Paint.commands, "progressTo"),
     ...commandsFor(TYPESET, {
         writeTo: { args: ["written"] },
         partFillTo: {
