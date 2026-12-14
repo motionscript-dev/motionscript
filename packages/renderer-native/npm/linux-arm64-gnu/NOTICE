@@ -56,7 +56,9 @@ the LAME MP3 encoder (LGPL, https://lame.sourceforge.io), on first use.
 
 The browser builds under dist/browser/ bundle each package's npm dependencies;
 dist/browser/THIRD_PARTY_LICENSES.txt in each package lists them with their
-licences.
+licences. @motionscript/math's
+dist/tex/mathjax.js also bundles MathJax, listed in
+dist/tex/THIRD_PARTY_LICENSES.txt.
 
 MIT License
 
