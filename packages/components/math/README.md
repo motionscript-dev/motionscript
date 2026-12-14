@@ -324,13 +324,18 @@ export default {
 
 TeX is parsed through MathJax with the `base`, `ams`, `boldsymbol`,
 `newcommand`, `cancel`, `color`, `mhchem`, `physics`, `bbox`, and `mathtools`
-packages enabled. Rendering is synchronous and browser-only.
+packages enabled, and mhchem's arrows drawn from its font extension. `\cancel`'s
+strikes and `\boxed`'s frame are drawn as the band their stroke covers. Rendering
+is synchronous.
 
 A formula MathJax cannot typeset (`\frac{a`, `\fra`, a stray `{`, or `\require`,
 since only the packages above are loaded) throws a `LatexError` from
 `buildLatexPath`, and from a `Latex` node that holds it whenever it is laid out
 (a document holding one fails to build). The error carries the `latex` source and MathJax's `reason`. It is the same
-in a browser and in Node; nothing is drawn in place of the formula.
+in a browser and in Node; nothing is drawn in place of the formula. So is a
+formula with a character only a font file this package leaves out has (`\checkmark`,
+Greek or Hebrew text, `\textsf{é}`): its `reason` names the character and the file.
+A character no MathJax font has at all (Chinese, Arabic) is left out of the drawing.
 
 This package is written against [`@motionscript/sdk`](https://github.com/motionscript-dev/motionscript/tree/main/packages/sdk), which it
 takes as a peer dependency, and renders through whatever backend draws the
@@ -347,7 +352,7 @@ scene, such as [`@motionscript/browser`](https://github.com/motionscript-dev/mot
   first's end.
 - **Glyphs match by key.** A token's key is the character its MathJax glyph id
   decodes to (a mathematical italic `𝑥` is not `x`); a rule or fraction bar is
-  `__rect_N` and a bare path `__path_N`, and those never match. `defaultLatexMorph`
+  `__rect_N`, a strike `__line_N` and a bare path `__path_N`, and those never match. `defaultLatexMorph`
   pairs keys greedily in order, fades deleted tokens over the first half and added
   ones over the second. A custom `morph` (`LatexStrategies`) replaces it, for a
   node built on the typeset helpers, which take it as an argument
@@ -365,6 +370,15 @@ scene, such as [`@motionscript/browser`](https://github.com/motionscript-dev/mot
   draws nothing and is asked again. Code that typesets outside a scene (a tool, a
   test) awaits `loadMathJax()` first: `buildLatexPath` throws `LatexNotLoaded`
   before then, and `latexPartNames` answers with nothing.
+- **Accented Latin and Cyrillic text load per formula.** Their font files (upright,
+  bold, italic and bold italic Latin, and Cyrillic: about 2.3 MB, 0.66 MB
+  gzipped) are modules of their own, imported only when a formula has a letter in
+  one. Each formula also declares `loadLatex(latex)` under
+  `latexLoaderKey(latex)`, which loads MathJax and whatever files it needs and
+  typesets it, so a host that waits for its loaders draws it whole. Typeset before
+  then, it throws `LatexFontsLoading` (a `LatexNotLoaded`, so it draws nothing and
+  is asked again) until the file is in: MathJax would otherwise leave the letter
+  out.
 - **Module state is shared per process**: one MathJax document, and two LRU memos
   (typeset geometry by formula, 128 entries; paths by size and formula, 64).
   Importing the module registers MathJax's HTML handler, with the DOM-free adaptor

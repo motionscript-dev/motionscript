@@ -72,7 +72,7 @@ export const LatexMatrix = formula(component2d({
     key: "latexMatrix",
     state,
     defaults: { width: "hug", height: "hug" },
-    load: (loader) => loadFormula(loader),
+    load: (loader, s) => loadFormula(loader, sourceOf(s)),
     commands: {
         ...TYPESET_COMMANDS,
         morphTo: { args: ["latex"] },

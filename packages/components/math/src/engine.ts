@@ -6,7 +6,7 @@
  * stay a real dependency with one identity.
  */
 export {
-    blankLatex, buildLatexPath, findLatexParts, latexPartNames, LatexError, LatexNotLoaded, loadMathJax, mathJaxLoaded, MATHJAX_LOADER,
+    blankLatex, buildLatexPath, findLatexParts, LatexError, LatexFontsLoading, latexLoaderKey, LatexNotLoaded, latexPartNames, loadLatex, loadMathJax, mathJaxLoaded, MATHJAX_LOADER,
 } from './tex/geometry';
 export type { LatexPart, LatexToken, LatexPathResult } from './tex/geometry';
 export { defaultLatexMorph } from './tex/tween';
