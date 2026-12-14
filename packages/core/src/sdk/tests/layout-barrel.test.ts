@@ -42,7 +42,7 @@ let sdk: Sdk;
 const COLD = 60_000;
 
 const FLOW_OPS_METHODS = [
-    'resolve', 'lerp', 'arrange', 'measure', 'place', 'reusable', 'freeSlot', 'contentBox', 'size', 'collapsedRun',
+    'resolve', 'lerp', 'arrange', 'measure', 'place', 'reusable', 'freeSlot', 'freeAlign', 'contentBox', 'size', 'collapsedRun',
 ] as const;
 
 describe('the layout barrel', () => {

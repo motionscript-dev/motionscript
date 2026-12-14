@@ -324,11 +324,13 @@ export class Node2D<P extends Node2DProps = Node2DProps> extends Node<P> {
             // Written to `transformOrigin`, not `pivot`: `pivot` is the node's permanent origin, set at construction,
             // and a tween's alignment must not re-point later rotations. An explicit step `pivot` overrides the
             // alignment-derived value: where a position is stated against and where a rotation turns are separate questions.
-            this._writeProp('transformOrigin', explicitPivot !== undefined ? alignmentOps.resolve(explicitPivot) : pivot);
-            (to as any).x = x;
-            (to as any).y = y;
+            const origin = explicitPivot !== undefined ? alignmentOps.resolve(explicitPivot) : pivot;
+            this._moveOrigin(origin);
+            const shift = this._anchorShift(origin);
+            (to as any).x = x + shift.x;
+            (to as any).y = y + shift.y;
         } else if (explicitPivot !== undefined) {
-            this._writeProp('transformOrigin', alignmentOps.resolve(explicitPivot));
+            this._moveOrigin(alignmentOps.resolve(explicitPivot));
         }
 
         return super._prepareStep(to, duration, easing);
@@ -555,7 +557,7 @@ export class Node2D<P extends Node2DProps = Node2DProps> extends Node<P> {
         return rotateOffset(o.x, o.y, this.rotation, ox, oy);
     }
 
-    /** Center of the node — equivalent to its x/y position (0,0 is the center of the layout cell). */
+    /** Center of the node from the center of its layout cell: its x/y position, unless a set `transformOrigin` is what x/y place. */
     get center(): Vector2 {
         const o = this._offset();
         return { x: o.x, y: o.y };
@@ -688,9 +690,43 @@ export class Node2D<P extends Node2DProps = Node2DProps> extends Node<P> {
         const plane = this.parent2D?._planeOf(this);
         if (plane) return plane.toOffset(this.x, this.y);
         const o = this._offsetScratch;
-        o.x = this.x;
-        o.y = this.y;
+        const shift = this._anchorShift(this.transformOrigin as Vector2 | undefined);
+        o.x = this.x - shift.x;
+        o.y = this.y - shift.y;
         return o;
+    }
+
+    private readonly _shiftScratch: Vector2 = { x: 0, y: 0 };
+
+    /**
+     * How far `x`/`y` sit from where the box's centre would be without `origin`, y-up: in a freeform parent a set
+     * origin is the point `x`/`y` place, so it holds still as the box resizes. Zero with no origin set (the box keeps
+     * the parent's alignment point) and in a run or grid, which places the box itself. Reused: read it at once.
+     */
+    /** @internal */
+    _anchorShift(origin: Vector2 | undefined, parent: Node2D | null = this.parent2D): Vector2 {
+        const s = this._shiftScratch;
+        s.x = 0;
+        s.y = 0;
+        if (origin === undefined || !parent) return s;
+        const space = parent._childSpace;
+        const align = space ? flowOps.freeAlign(space.settings) : ORIGIN_2D;
+        if (!align) return s;
+        const r = this.layoutBounds;
+        s.x = (origin.x - align.x) * ((r?.width ?? 0) / 2);
+        s.y = (origin.y - align.y) * ((r?.height ?? 0) / 2);
+        return s;
+    }
+
+    /** Points the transform origin at `origin` and restates `x`/`y` against it, so the node stays where it is. */
+    private _moveOrigin(origin: Vector2): void {
+        const before = this._anchorShift(this.transformOrigin as Vector2 | undefined);
+        const bx = before.x;
+        const by = before.y;
+        const after = this._anchorShift(origin);
+        if (after.x !== bx) this._writeProp('x', this.x + after.x - bx);
+        if (after.y !== by) this._writeProp('y', this.y + after.y - by);
+        this._writeProp('transformOrigin', origin);
     }
 
     /**
