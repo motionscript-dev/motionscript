@@ -25,7 +25,9 @@ export interface LetterOps {
     posed(text: string, poses: readonly (ResolvedLetterPose | null)[]): PosedLetter[];
 }
 
-const REST: ResolvedLetterPose = Object.freeze({ x: 0, y: 0, scale: 1, rotation: 0, opacity: 1, blur: 0 });
+const REST: ResolvedLetterPose = Object.freeze({ x: 0, y: 0, scale: 1, scaleX: 1, scaleY: 1, rotation: 0, skewX: 0, skewY: 0, rotationX: 0, rotationY: 0, opacity: 1, blur: 0 });
+/** Past this a skew's tangent runs away: a letter leaning flat is no letter. */
+const SKEW_LIMIT = 85;
 
 /**
  * A grapheme, near enough, and the same on every machine (no `Intl.Segmenter`, whose tables move with the ICU a
@@ -38,20 +40,32 @@ function finite(value: unknown, fallback: number): number {
     return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 }
 
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+
 function pose(value: LetterPose | null | undefined): ResolvedLetterPose {
     if (value == null) return REST;
     return {
         x: finite(value.x, 0),
         y: finite(value.y, 0),
         scale: finite(value.scale, 1),
+        scaleX: finite(value.scaleX, 1),
+        scaleY: finite(value.scaleY, 1),
         rotation: finite(value.rotation, 0),
-        opacity: Math.max(0, Math.min(1, finite(value.opacity, 1))),
+        skewX: clamp(finite(value.skewX, 0), -SKEW_LIMIT, SKEW_LIMIT),
+        skewY: clamp(finite(value.skewY, 0), -SKEW_LIMIT, SKEW_LIMIT),
+        rotationX: finite(value.rotationX, 0),
+        rotationY: finite(value.rotationY, 0),
+        opacity: clamp(finite(value.opacity, 1), 0, 1),
         blur: Math.max(0, finite(value.blur, 0)),
     };
 }
 
 function isRest(p: ResolvedLetterPose | null | undefined): boolean {
-    return p == null || (p.x === 0 && p.y === 0 && p.scale === 1 && p.rotation === 0 && p.opacity === 1 && p.blur === 0);
+    return (
+        p == null ||
+        (p.x === 0 && p.y === 0 && p.scale === 1 && p.scaleX === 1 && p.scaleY === 1 && p.rotation === 0 && p.skewX === 0 &&
+            p.skewY === 0 && p.rotationX === 0 && p.rotationY === 0 && p.opacity === 1 && p.blur === 0)
+    );
 }
 
 function mix(p: ResolvedLetterPose, q: ResolvedLetterPose, t: number): ResolvedLetterPose {
@@ -59,7 +73,13 @@ function mix(p: ResolvedLetterPose, q: ResolvedLetterPose, t: number): ResolvedL
         x: lerpNumber(p.x, q.x, t),
         y: lerpNumber(p.y, q.y, t),
         scale: lerpNumber(p.scale, q.scale, t),
+        scaleX: lerpNumber(p.scaleX, q.scaleX, t),
+        scaleY: lerpNumber(p.scaleY, q.scaleY, t),
         rotation: lerpNumber(p.rotation, q.rotation, t),
+        skewX: lerpNumber(p.skewX, q.skewX, t),
+        skewY: lerpNumber(p.skewY, q.skewY, t),
+        rotationX: lerpNumber(p.rotationX, q.rotationX, t),
+        rotationY: lerpNumber(p.rotationY, q.rotationY, t),
         opacity: lerpNumber(p.opacity, q.opacity, t),
         blur: lerpNumber(p.blur, q.blur, t),
     };

@@ -35,10 +35,12 @@ export function localMatrix(
     width: number,
     height: number,
     projection: Projection3D = NO_PROJECTION_3D,
+    stretchX = 1,
+    stretchY = 1,
 ): Matrix2D {
     const pivotX = pivot.x * (width / 2);
     const pivotY = -pivot.y * (height / 2);
-    return nodeProjectedMatrix(cx, cy, rotation, scale, pivotX, pivotY, projection);
+    return nodeProjectedMatrix(cx, cy, rotation, scale, pivotX, pivotY, projection, stretchX, stretchY);
 }
 
 /** The nine world-space anchor points produced by mapping centered y-up offsets through `m`. */

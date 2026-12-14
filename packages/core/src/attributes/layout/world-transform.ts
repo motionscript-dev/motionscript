@@ -16,8 +16,12 @@ export interface WorldTransform {
     readonly centerRight: Vector2;
     /** Sum of this node's and all ancestors' rotations, in degrees clockwise. */
     readonly rotation: number;
-    /** Product of this node's and all ancestors' scale factors. */
+    /** Product of this node's and all ancestors' uniform `scale` factors; stretch is in {@link scaleX}/{@link scaleY}. */
     readonly scale: number;
+    /** How long one unit along the node's own x axis is in the scene: every scale and stretch above it folded in (mirrors and tilt are paint, so not). */
+    readonly scaleX: number;
+    /** As {@link scaleX}, along the node's own y axis. */
+    readonly scaleY: number;
     /** Product of this node's and all ancestors' opacities in `[0, 1]`: the effective alpha, matching the renderer's pass-through fold. */
     readonly opacity: number;
 }

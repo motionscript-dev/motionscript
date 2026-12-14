@@ -149,11 +149,11 @@ const HELD = new Set([
 ]);
 
 const NEUTRAL_KEYS = new Set([
-    "x", "y", "rotation", "scale", "opacity", "fill", "stroke", "shadow", "overlay",
+    "x", "y", "rotation", "scale", "scaleX", "scaleY", "opacity", "fill", "stroke", "shadow", "overlay",
     "effects", "blend", "transformOrigin", "zoom", "lookAt", "heading",
 ]);
 
-const PLACEMENT_2D = new Set(["x", "y", "rotation", "scale", "opacity"]);
+const PLACEMENT_2D = new Set(["x", "y", "rotation", "scale", "scaleX", "scaleY", "opacity"]);
 
 const PLACEMENT_3D = new Set(["x", "y", "z", "rotationX", "rotationY", "rotationZ", "scaleX", "scaleY", "scaleZ"]);
 
@@ -208,7 +208,7 @@ const NODE_COMMANDS: Readonly<Record<string, readonly string[]>> = {
 const WRITES: Readonly<Record<string, readonly string[]>> = {
     fadeTo: ["opacity"],
     rotateTo: ["rotation"],
-    scaleTo: ["scale"],
+    scaleTo: ["scale", "scaleX", "scaleY"],
     layoutTo: ["width", "height", "padding"],
     effectTo: ["effects"],
     progressTo: ["start", "end"],

@@ -39,7 +39,12 @@ export interface NodeBox {
     height: number;
     /** Degrees clockwise, camera included. */
     rotation: number;
+    /** Every uniform `scale` above and at the node, camera zoom included; stretch is in {@link scaleX}/{@link scaleY}. */
     scale: number;
+    /** Screen pixels per unit along the node's own x axis, every scale, stretch and zoom folded in. */
+    scaleX: number;
+    /** As {@link scaleX}, along the node's own y axis. */
+    scaleY: number;
     /** `0` means the node is present but invisible. */
     opacity: number;
     /**
@@ -297,9 +302,16 @@ export function nodeBox(node: Node2D, path: string): NodeBox {
         height: b.height,
         rotation: folded.rotation,
         scale: folded.scale,
+        scaleX: axisScale(anchors.centerLeft, anchors.centerRight, b.width, m.a, m.b),
+        scaleY: axisScale(anchors.bottomCenter, anchors.topCenter, b.height, m.c, m.d),
         opacity: folded.opacity,
         locked: node.locked,
     };
+}
+
+// Measured across the box's middle, which a perspective foreshortens like the pixels; a zero-size box reads the matrix.
+function axisScale(from: Vector2, to: Vector2, size: number, x: number, y: number): number {
+    return size > 0 ? Math.hypot(to.x - from.x, to.y - from.y) / size : Math.hypot(x, y);
 }
 
 /**

@@ -147,23 +147,26 @@ export function cameraMatrix(
 
 /**
  * Local transform for a node, matching the renderer's `RenderContext2D.transform` exactly (canvas y-down):
- * `T(cx + pivotX, cy + pivotY) · R(deg) · S(scale) · T(-pivotX, -pivotY)`. `rotation` is degrees clockwise;
- * `cx`/`cy` are the node's layout-cell origin; the pivot offsets are in pixels.
+ * `T(cx + pivotX, cy + pivotY) · R(deg) · S(scale · stretchX, scale · stretchY) · T(-pivotX, -pivotY)`. `rotation`
+ * is degrees clockwise; `cx`/`cy` are the node's layout-cell origin; the pivot offsets are in pixels.
  */
 /** @internal */
 export function nodeLocalMatrix(
     cx: number, cy: number, rotation: number, scale: number, pivotX: number, pivotY: number,
+    stretchX = 1, stretchY = 1,
 ): Matrix2D {
     const rad = (rotation * Math.PI) / 180;
     const cos = Math.cos(rad);
     const sin = Math.sin(rad);
-    // R(deg) · S(scale): clockwise rotation in canvas (y-down) is
-    // | cos -sin | · | s 0 | = | s·cos -s·sin |
-    // | sin  cos |   | 0 s |   | s·sin  s·cos |
-    const a = scale * cos;
-    const b = scale * sin;
-    const c = scale * -sin;
-    const d = scale * cos;
+    const sx = scale * stretchX;
+    const sy = scale * stretchY;
+    // R(deg) · S(sx, sy): clockwise rotation in canvas (y-down) is
+    // | cos -sin | · | sx 0  | = | sx·cos -sy·sin |
+    // | sin  cos |   | 0  sy |   | sx·sin  sy·cos |
+    const a = sx * cos;
+    const b = sx * sin;
+    const c = sy * -sin;
+    const d = sy * cos;
     // Fold the pivot translations into e/f:
     // T(cx+pivotX, cy+pivotY) · (RS) · T(-pivotX, -pivotY)
     return {
@@ -235,7 +238,7 @@ export function facesAway(rotationX: number, rotationY: number): boolean {
  * A node's local transform with the out-of-plane half folded in; reduces exactly to {@link nodeLocalMatrix} when
  * {@link hasProjection3D} is false. Composition, innermost first:
  *
- *   `T(pivot) · P(perspective) · Tz(depth) · Rx · Ry · Rz(rotationZ + rotation) · S(scale) · T(-pivot) · F(flip)`
+ *   `T(pivot) · P(perspective) · Tz(depth) · Rx · Ry · Rz(rotationZ + rotation) · S(scale · stretch) · T(-pivot) · F(flip)`
  *
  * The mirrors reflect about the node's own centre, not the pivot, so flipping cannot move the node. The Z angle is
  * the sum of `rotation` (shape) and {@link Projection3D.rotationZ} (paint), which stay two numbers (see
@@ -245,10 +248,10 @@ export function facesAway(rotationX: number, rotationY: number): boolean {
 /** @internal */
 export function nodeProjectedMatrix(
     cx: number, cy: number, rotation: number, scale: number, pivotX: number, pivotY: number,
-    p: Projection3D,
+    p: Projection3D, stretchX = 1, stretchY = 1,
 ): Matrix2D {
     if (!hasProjection3D(p)) {
-        return nodeLocalMatrix(cx, cy, rotation, scale, pivotX, pivotY);
+        return nodeLocalMatrix(cx, cy, rotation, scale, pivotX, pivotY, stretchX, stretchY);
     }
     const rad = Math.PI / 180;
     const ca = Math.cos(p.rotationX * rad), sa = Math.sin(p.rotationX * rad);
@@ -258,13 +261,15 @@ export function nodeProjectedMatrix(
     const cc = Math.cos(cz), sc = Math.sin(cz);
 
     // The two columns of Rx·Ry·Rz that a z = 0 point can reach, scaled.
-    const A = cb * cc * scale;
-    const C = -cb * sc * scale;
-    const B = (sa * sb * cc + ca * sc) * scale;
-    const D = (ca * cc - sa * sb * sc) * scale;
+    const sx = scale * stretchX;
+    const sy = scale * stretchY;
+    const A = cb * cc * sx;
+    const C = -cb * sc * sy;
+    const B = (sa * sb * cc + ca * sc) * sx;
+    const D = (ca * cc - sa * sb * sc) * sy;
     // The row that would have been the projected z, had we kept one.
-    const G = (sa * sc - ca * sb * cc) * scale;
-    const H = (ca * sb * sc + sa * cc) * scale;
+    const G = (sa * sc - ca * sb * cc) * sx;
+    const H = (ca * sb * sc + sa * cc) * sy;
 
     // Perspective: a point at depth z lands at x/w with w = 1 - z/perspective.
     // No perspective means a parallel projection — z is simply dropped, w stays

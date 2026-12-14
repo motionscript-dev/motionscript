@@ -619,6 +619,8 @@ function toNodeBox(node: Node3D, path: string, rect: Rect2D, frame: Canvas3DFram
         height: rect.maxY - rect.minY,
         rotation: frame.box.rotation,
         scale: frame.box.scale,
+        scaleX: frame.box.scaleX,
+        scaleY: frame.box.scaleY,
         opacity: frame.box.opacity,
         /**
          * A locked Canvas3D is already unpickable above, so reaching here means the viewport is free; a mesh locks on

@@ -1,6 +1,7 @@
 import type { FontStyle, PosedLetter, TextAlign, TextDecoration, VerticalAlign } from "@/attributes/text/types";
 import { FillResolved } from "@/attributes/shape/fill/union";
 import { StrokeResolved } from "@/attributes/shape/stroke/stroke";
+import type { ShadowResolved } from "@/attributes/shape/shadow/shadow";
 import { PathData } from "./path";
 import { ShapeAlignmentInput, ShapeState, resolveShapeAlignment, resolveShapePivot, stripShapeAlignmentKeys } from "./shape";
 import { hostTextFamily } from "@/components/builtins/text/text-defaults";
@@ -10,7 +11,7 @@ export const AUTOFIT_PROBE_SIZE = 100;
 
 /**
  * One contiguous piece of a Text node split at run boundaries, carrying its shaping inputs (`text` plus the five
- * font fields) and per-run draw-time overrides: `opacity` folded into paint alpha and optional `fill`/`stroke`
+ * font fields) and per-run draw-time overrides: `opacity` folded into paint alpha and optional `fill`/`stroke`/`shadow`
  * (falling back to the node's). Present only when a Text node has styled runs or a reveal window. An absent optional font field means "the node's own", resolved where the paragraph is built.
  */
 export interface TextSegment {
@@ -24,6 +25,7 @@ export interface TextSegment {
     opacity: number;
     fill?: FillResolved[];
     stroke?: StrokeResolved[];
+    shadow?: ShadowResolved[];
 }
 
 export interface TextState extends ShapeState {

@@ -33,7 +33,7 @@ describe("letterOps.groups", () => {
 describe("the letters attribute", () => {
     it("states a pose in full, and rests a pose with nothing off rest", () => {
         expect(letterOps.resolve([{ y: -0.4 }, null, { scale: 1 }])).toEqual([
-            { x: 0, y: -0.4, scale: 1, rotation: 0, opacity: 1, blur: 0 },
+            { ...letterOps.REST, y: -0.4 },
             null,
             null,
         ]);
@@ -45,8 +45,8 @@ describe("the letters attribute", () => {
         const from = letterOps.resolve([{ y: -1, opacity: 0 }, { blur: 0.2 }]);
         const mid = letterOps.lerp(from, [], 0.5);
         expect(mid).toEqual([
-            { x: 0, y: -0.5, scale: 1, rotation: 0, opacity: 0.5, blur: 0 },
-            { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1, blur: 0.1 },
+            { ...letterOps.REST, y: -0.5, opacity: 0.5 },
+            { ...letterOps.REST, blur: 0.1 },
         ]);
         expect(letterOps.lerp([null], [], 0.5)).toEqual([null]);
     });
@@ -54,8 +54,20 @@ describe("the letters attribute", () => {
     it("lists the letters off rest by their offsets in the string", () => {
         const poses = letterOps.resolve([null, { x: 0.5 }, null, { rotation: 10 }]);
         expect(letterOps.posed("éb c", poses)).toEqual([
-            { start: 2, end: 3, x: 0.5, y: 0, scale: 1, rotation: 0, opacity: 1, blur: 0 },
-            { start: 4, end: 5, x: 0, y: 0, scale: 1, rotation: 10, opacity: 1, blur: 0 },
+            { ...letterOps.REST, start: 2, end: 3, x: 0.5 },
+            { ...letterOps.REST, start: 4, end: 5, rotation: 10 },
         ]);
+    });
+});
+
+describe("stretch and slant", () => {
+    it("rest at no stretch and no slant", () => {
+        expect(letterOps.isRest(letterOps.pose({ scaleX: 1, skewY: 0 }))).toBe(true);
+        expect(letterOps.isRest(letterOps.pose({ scaleY: 1.2 }))).toBe(false);
+    });
+
+    it("keeps a slant short of flat", () => {
+        const p = letterOps.pose({ skewX: 120, skewY: -200 });
+        expect([p.skewX, p.skewY]).toEqual([85, -85]);
     });
 });
