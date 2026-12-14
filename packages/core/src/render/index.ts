@@ -2,7 +2,6 @@
 /** @internal */ export * from './descriptors/rect';
 
 /** @internal */ export * from './descriptors/text';
-/** @internal */ export * from './descriptors/richtext';
 
 
 /** @internal */ export * from './descriptors/transform';

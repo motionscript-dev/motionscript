@@ -147,6 +147,8 @@ export interface Node2DProps extends NodeProps {
     scale: number;
     rotation: number;
     opacity: number;
+    /** Blurs the node and everything in it by this radius in pixels, as one layer: a pose to animate through, apart from the `effects` it keeps. */
+    blur: number;
     /** Layer blend mode. `'pass-through'` (default) does not isolate the node — its opacity scales each child/fill while they blend against the backdrop. Any other mode isolates the node and blends its flattened result against the backdrop. */
     blend: NodeBlendMode;
     effects: Effect;
@@ -361,6 +363,7 @@ export class Node2D<P extends Node2DProps = Node2DProps> extends Node<P> {
     declare scale: number;
     declare rotation: number;
     declare opacity: number;
+    declare blur: number;
     declare blend: NodeBlendMode;
     declare effects: Effect;
     declare padding: Insets;
@@ -855,7 +858,7 @@ export class Node2D<P extends Node2DProps = Node2DProps> extends Node<P> {
     // Reused per frame so applyTransform doesn't allocate a descriptor per node per frame; ctx.transform reads it synchronously and never retains it.
     private readonly _transformScratch: TransformState = {
         x: 0, y: 0, width: 0, height: 0,
-        scale: 1, rotation: 0, opacity: 1, blend: 'pass-through',
+        scale: 1, rotation: 0, opacity: 1, blur: 0, blend: 'pass-through',
         effects: [], pivot: { x: 0, y: 0 },
     };
 
@@ -913,6 +916,7 @@ export class Node2D<P extends Node2DProps = Node2DProps> extends Node<P> {
         s.scale = this.scale;
         s.rotation = this.rotation;
         s.opacity = this.opacity;
+        s.blur = this.blur;
         s.blend = this.blend;
         s.effects = this.effects as NodeEffect[];
         s.pivot = this._transformOrigin();
@@ -1269,6 +1273,7 @@ declareMembers(Node2D, {
     scale: property({ default: 1 }),
     rotation: property({ default: 0 }),
     opacity: property({ default: 1 }),
+    blur: property({ default: 0, mapper: (v: number) => (Number.isFinite(v) ? Math.max(0, v) : 0) }),
     blend: property({ default: 'pass-through' }),
     effects: effectsProperty(),
     padding: insetsProperty(),

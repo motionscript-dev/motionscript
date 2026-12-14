@@ -1,8 +1,10 @@
 import { fillOps } from "@/attributes/shape/fill/registry";
 import { strokeOps } from "@/attributes/shape/stroke/stroke";
-import type { ResolvedTextRun, TextRun, TextSpan, FontStyle, TextAlign, TextCase, TextDecoration, VerticalAlign } from "@/attributes/text/types";
+import { letterOps } from "@/attributes/text/letters";
+import type { LetterPose, ResolvedLetterPose, ResolvedTextRun, TextRun, FontStyle, TextAlign, TextCase, TextDecoration, VerticalAlign } from "@/attributes/text/types";
 import { formatNumber } from "@/components/builtins/text/number-format";
 import { numberNodePattern } from "@/components/builtins/text/number-pattern";
+import { letterCommands } from "@/components/builtins/text/letter-commands";
 import type { PathData } from "@/render/descriptors/path";
 import { PathBuilder } from "@/render/descriptors/path-builder";
 import type { NodeOf } from "@/components/factory/api";
@@ -53,10 +55,19 @@ const textState = {
     wrap: false,
     path: Types.custom<PathData | PathBuilder | null, PathData | null>(null, { resolve: resolvePath }),
     runs: Types.custom<TextRun[], ResolvedTextRun[]>([], { resolve: resolveRuns, animatable: false }),
+    letters: Types.custom<(LetterPose | null)[], (ResolvedLetterPose | null)[]>([], { resolve: letterOps.resolve, lerp: letterOps.lerp }),
 };
 
-const textSource = (state: { readonly text: string; readonly wrap: boolean; readonly path: PathData | null; readonly runs: ResolvedTextRun[] }) =>
-    ({ text: state.text, wraps: state.wrap, glyphPath: state.path, runs: state.runs });
+interface TextSourceState {
+    readonly text: string;
+    readonly wrap: boolean;
+    readonly path: PathData | null;
+    readonly runs: ResolvedTextRun[];
+    readonly letters: (ResolvedLetterPose | null)[];
+}
+
+const textSource = (state: TextSourceState) =>
+    ({ text: state.text, wraps: state.wrap, glyphPath: state.path, runs: state.runs, letters: state.letters });
 
 /** Copy somebody typed: wraps when asked, rides a path, styles stretches of itself. */
 export const Text = component2d({
@@ -77,6 +88,7 @@ export const Text = component2d({
             args: { text: Types.text("", { multiline: true }) },
             run: (timeline, state) => timeline.tween({ text: timeline.args.text + state.text }),
         },
+        ...letterCommands,
     },
     load: (loader, state) => TextLayout.load(loader, state, textSource(state)),
     measure: (measurer, state) => TextLayout.measure(measurer, state, textSource(state)),
@@ -95,7 +107,7 @@ const numberState = {
 };
 
 const numberSource = (state: Parameters<typeof numberNodePattern>[0] & { readonly value: number }) =>
-    ({ text: formatNumber(state.value, numberNodePattern(state)), wraps: false, glyphPath: null, runs: NO_RUNS });
+    ({ text: formatNumber(state.value, numberNodePattern(state)), wraps: false, glyphPath: null, runs: NO_RUNS, letters: NO_RUNS });
 
 /** A figure, formatted from its value: a quantity, not copy. */
 export const NumberNode = component2d({
@@ -109,27 +121,6 @@ export const NumberNode = component2d({
     render: (ctx, state) => TextLayout.draw(ctx, state, numberSource(state)),
 });
 
-const { verticalAlign: _v, textDecoration: _d, textCase: _c, minFontSize: _m, ...richStyle } = TextStyle.state;
-
-/** Spans of text, each styled on its own, set on lines that break only where they say. */
-export const RichText = component2d({
-    key: "richtext",
-    allowedChildren: [],
-    state: {
-        ...glyphPaint,
-        ...richStyle,
-        fontSize: Types.number(48, { inherit: TextStyle.inherit("fontSize", { autofit: false }) }),
-        spans: Types.custom<TextSpan | TextSpan[], TextSpan[]>([], {
-            resolve: (v) => (v == null ? [] : Array.isArray(v) ? v : [v]),
-        }),
-    },
-    defaults: { width: "hug", height: "hug" },
-    commands: { ...glyphCommands },
-    load: (loader, state) => TextLayout.loadRichText(loader, state),
-    measure: (measurer, state) => TextLayout.measureRichText(measurer, state),
-    render: (ctx, state) => TextLayout.drawRichText(ctx, state),
-});
-
 /** The face text below it is set in, field by field, over whatever is inherited from above. */
 export const DefaultTextStyle = component2d({
     key: "default-text-style",
@@ -140,7 +131,6 @@ export const DefaultTextStyle = component2d({
 
 export type Text = NodeOf<typeof Text>;
 export type NumberNode = NodeOf<typeof NumberNode>;
-export type RichText = NodeOf<typeof RichText>;
 export type DefaultTextStyle = NodeOf<typeof DefaultTextStyle>;
 
 // What code building a text node names its props as.
@@ -170,6 +160,8 @@ export interface TextProps extends TextBaseProps {
     path: PathData | PathBuilder;
     /** Stretches of `text` styled apart from the node (see {@link TextRun}); the later of two overlapping runs wins, offsets past the end style nothing, ignored on a `path`. */
     runs: TextRun[];
+    /** Each letter's pose away from where layout set it, by letter (see {@link LetterPose}); `null` or a missing entry sits at rest. Tweens letter by letter; shaping and layout ignore it. */
+    letters: (LetterPose | null)[];
 }
 
 /** How a {@link NumberNode}'s value is written: `'custom'` hands {@link NumberProps.customPattern} over verbatim; the others compose a pattern from {@link NumberProps.fractionDigits} and {@link NumberProps.grouped}. */
@@ -188,25 +180,6 @@ export interface NumberProps extends TextBaseProps {
     grouped: boolean;
     /** The symbol a `'currency'` figure is prefixed with. */
     currencySymbol: string;
-}
-
-export interface RichTextProps extends PaintProps {
-    spans: TextSpan | TextSpan[];
-    /** Default font family inherited by spans that don't set one. */
-    fontFamily: string;
-    /** Default font size inherited by spans that don't set one. */
-    fontSize: number;
-    /** Default font weight inherited by spans that don't set one. */
-    fontWeight: number;
-    /** Default font style inherited by spans that don't set one. */
-    fontStyle: FontStyle;
-    /** Default letter spacing inherited by spans that don't set one. */
-    letterSpacing: number;
-    /** Line height multiplier applied to each run's font size. */
-    lineHeight: number;
-    textAlign: TextAlign;
-    /** Name of a `theme.typography` preset (e.g. `"body"`) supplying node-level defaults not set explicitly, which `runs()` folds into each span. Precedence: explicit prop, then preset, then an inherited `<DefaultTextStyle>`. */
-    variant: string;
 }
 
 export interface DefaultTextStyleProps extends Node2DProps {

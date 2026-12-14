@@ -65,6 +65,7 @@ export const Sketch = component2d({
         pace: Types.oneOf(["length", "recorded"] as const, { default: "length" }),
     },
     commands: {
+        ...Flow.commands,
         /** Reveals more or less of the drawing. A `pace` given takes hold from the command's first frame. */
         progressTo: {
             args: {

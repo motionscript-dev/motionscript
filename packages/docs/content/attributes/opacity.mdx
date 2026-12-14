@@ -46,6 +46,16 @@ export default {
 
 ---
 
+## Blur
+
+`blur` softens a node and its children together, in pixels of radius. It animates like opacity, and `staggerChildrenIn` uses it for a soft-focus entrance.
+
+```ts
+Rect({ blur: 8, width: 200, height: 200, fill: 'royalblue' })
+```
+
+---
+
 ## Blend mode
 
 `blend` controls how a node's rendered result composites against what's behind it. The default `'pass-through'` does not isolate the node: each child blends directly against the backdrop.

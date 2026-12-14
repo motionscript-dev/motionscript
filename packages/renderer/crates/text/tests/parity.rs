@@ -258,7 +258,7 @@ fn text_outlines_follow_the_block() {
         width: 0.0,
         height: 0.0,
     };
-    let o = e.text_outlines(&state, &[1, 0], None);
+    let o = e.text_outlines(&state, &[1, 0], None, &[]);
     assert_eq!(o.lines.len(), 1);
     assert_eq!(o.runs.iter().map(|(r, _)| *r).collect::<Vec<_>>(), vec![0, 1]);
     // Centred on the origin: the glyphs straddle x = 0 and the baseline sits below the centre.
@@ -289,8 +289,46 @@ fn text_outlines_on_a_path() {
         height: 0.0,
     };
     let line = vec![vec![[0.0, 100.0], [400.0, 100.0]]];
-    let o = e.text_outlines(&state, &[], Some(&line));
+    let o = e.text_outlines(&state, &[], Some(&line), &[]);
     assert!(o.lines.is_empty());
     let pts = &o.runs[0].1.points;
     assert!(pts.iter().all(|p| p[0] >= -1.0 && p[1] > 70.0 && p[1] < 110.0));
+}
+
+#[test]
+fn posed_letters_move_their_own_glyphs() {
+    let Some(mut e) = engine() else { eprintln!("fonts not found; skipping"); return };
+    let style = RunStyle { family: "Inter".into(), size: 40.0, weight: 400.0, slant: Slant::Normal, letter_spacing: 0.0 };
+    let state = TextBlockState {
+        runs: vec![TextRun { text: "HHH".into(), style }],
+        font_size: FontSize::Px(40.0),
+        min_font_size: 0.0,
+        line_height: 0.0,
+        align: Align::Center,
+        vertical_align: VerticalAlign::Center,
+        wrap: false,
+        width: 0.0,
+        height: 0.0,
+    };
+    let rest = LetterPose { start: 0, end: 0, x: 0.0, y: 0.0, scale: 1.0, rotation: 0.0, opacity: 1.0, blur: 0.0 };
+    let points = |o: &TextOutlines| o.runs.iter().flat_map(|(_, p)| p.points.clone()).collect::<Vec<_>>();
+    let flat = points(&e.text_outlines(&state, &[], None, &[]));
+    let per = flat.len() / 3;
+
+    // The middle H half an em down (block space is y down): 20 px, and only it.
+    let down = points(&e.text_outlines(&state, &[], None, &[LetterPose { start: 1, end: 2, y: 0.5, ..rest }]));
+    for (i, (a, b)) in flat.iter().zip(&down).enumerate() {
+        let dy = if (per..2 * per).contains(&i) { 20.0 } else { 0.0 };
+        assert!((b[0] - a[0]).abs() < 1e-3 && (b[1] - a[1] - dy).abs() < 1e-3, "point {i}: {a:?} -> {b:?}");
+    }
+
+    // A half turn about its own centre keeps the letter's box where it was.
+    let turned = points(&e.text_outlines(&state, &[], None, &[LetterPose { start: 0, end: 1, rotation: 180.0, ..rest }]));
+    let span = |pts: &[[f32; 2]]| pts.iter().fold([f32::MAX, f32::MIN], |s, p| [s[0].min(p[0]), s[1].max(p[0])]);
+    let (before, after) = (span(&flat[..per]), span(&turned[..per]));
+    assert!((before[0] - after[0]).abs() < 0.5 && (before[1] - after[1]).abs() < 0.5, "{before:?} {after:?}");
+
+    // A letter faded out leaves no outline.
+    let gone = points(&e.text_outlines(&state, &[], None, &[LetterPose { start: 2, end: 3, opacity: 0.0, ..rest }]));
+    assert_eq!(gone.len(), 2 * per);
 }

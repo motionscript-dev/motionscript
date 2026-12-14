@@ -177,6 +177,15 @@ commands: [
 ],
 ```
 
+### Staggering children
+
+`staggerChildrenIn` brings a container's children in one after another, each from the same pose; `staggerChildrenOut` sends them away. Every node with children has both, whatever its `flow`. They take the [letter commands' args](/docs/components/basic/text#letter-by-letter) (`order`, `seed`, `spread`, `x`, `y`, `scale`, `rotation`, `opacity`, `blur`), except that `x` and `y` are fractions of each child's own size and `blur` is in pixels. With no pose given they rise a quarter of each child's height, fading in from clear and sharpening from 8 px. `order` also takes the layout's own directions: `'columns'` and `'diagonal'` follow a grid, `'centre'` goes outward from the middle, `'leftToRight'` and `'topToBottom'` follow where freeform children stand.
+
+```tsx
+{ id: 'cards-in', type: 'staggerChildrenIn', targetId: 'box', at: 0, duration: 1.2,
+  easing: { kind: 'out', args: 'cubic' }, args: { spread: 0.5 } },
+```
+
 ## Notes
 
 - `Rect` is the only node that runs layout on its children. There used to be `Row`, `Column` and `Grid` containers beside it, each a Rect with one of its answers frozen; they are gone, and their jobs are `flow: 'horizontal'`, `flow: 'vertical'` and `flow: 'grid'`. Switching between them is now an animation rather than a different node.

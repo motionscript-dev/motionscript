@@ -43,7 +43,7 @@ describe('Text – path property (text-on-path)', () => {
 describe('Text – path and runs are mutually exclusive', () => {
     // What the renderer would receive, with one run over the first "cat".
     const renderState = (t: Text) =>
-        textState(t as unknown as TextValues, { text: t.text, wraps: false, glyphPath: t.path, runs: t.runs }, undefined);
+        textState(t as unknown as TextValues, { text: t.text, wraps: false, glyphPath: t.path, runs: t.runs, letters: t.letters }, undefined);
     const RUNS = [{ start: 2, end: 5, fontSize: 30 }];
 
     it('skips run segments when a path is set', () => {

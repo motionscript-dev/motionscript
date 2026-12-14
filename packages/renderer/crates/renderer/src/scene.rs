@@ -135,10 +135,13 @@ pub struct TextNode {
     pub rev: u64,
     /// Per run: 0 none, 1 underline, 2 line-through.
     pub decorations: Vec<u8>,
-    /// Per run: its own fill paint (rich text spans), or `NONE` for the node's.
+    /// Per run: its own fill paint (a styled segment), or `NONE` for the node's.
     pub run_paints: Vec<u32>,
     /// Text on a path (a path id), or `NONE`.
     pub path: u32,
+    /// Letters drawn away from where layout set them. Not part of `rev`:
+    /// moving letters never lays the block out again.
+    pub letters: Vec<ms_text::LetterPose>,
 }
 
 #[derive(Clone, Debug)]

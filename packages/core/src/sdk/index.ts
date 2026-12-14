@@ -236,22 +236,27 @@ export type { RepeaterProps, RepeaterStep } from '../components/builtins/layout/
 export { Parallax, parallaxSpeed } from '../components/builtins/layout/parallax';
 export type { ParallaxLayers, ParallaxProps } from '../components/builtins/layout/parallax';
 
-export { Text, RichText, NumberNode, DefaultTextStyle } from '../components/builtins/text/text';
+export { Text, NumberNode, DefaultTextStyle } from '../components/builtins/text/text';
 export type {
     TextProps,
-    RichTextProps,
     NumberProps,
     NumberFormat,
     DefaultTextStyleProps,
 } from '../components/builtins/text/text';
-export { textOps } from '../attributes';
+export { textOps, letterOps } from '../attributes';
+export type { LetterGroup } from '../attributes';
+// When each piece of a staggered animation moves, as `staggerIn` and `staggerChildrenIn` play it.
+export { STAGGER_ORDERS, staggerProgress, staggerRanks, staggerSchedule } from '../components/modules/stagger';
+export type { StaggerOrder, StaggerWindow } from '../components/modules/stagger';
 export type {
+    LetterPose,
+    LetterRange,
+    LetterUnit,
     TextStyle,
     TextAlign,
     VerticalAlign,
     TextDecoration,
     TextCase,
-    TextSpan,
     TextRun,
     FontStyle,
 } from '../attributes';

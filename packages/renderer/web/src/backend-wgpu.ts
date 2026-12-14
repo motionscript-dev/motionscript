@@ -530,7 +530,8 @@ export class WgpuBackend {
             const words = strings.reduce((a, [f, s]) => a + 2 + Math.ceil(f.length / 4) + Math.ceil(s.length / 4) + 6, 0);
             const pathId = t.path ? this.pathId(t.path) : NONE;
             const runPaints = t.runs.map((r) => this.paint(r.paint));
-            w.begin(12 + words);
+            const letters = t.letters ?? [];
+            w.begin(13 + words + 8 * letters.length);
             w.u(OP.TEXT); w.u(id);
             w.u(ALIGN[t.align ?? "center"]); w.u(VALIGN[t.verticalAlign ?? "center"]); w.u(t.wrap ? 1 : 0);
             w.f(t.fontSize === "autofit" ? 0 : t.runs.length === 1 ? t.runs[0].size : 0); w.f(t.minFontSize ?? 0);
@@ -548,6 +549,10 @@ export class WgpuBackend {
                 }
             });
             w.u(pathId);
+            w.u(letters.length);
+            for (const l of letters) {
+                w.u(l.start); w.u(l.end); w.f(l.x); w.f(l.y); w.f(l.scale); w.f(l.rotation); w.f(l.opacity); w.f(l.blur);
+            }
         }
         if (bits & D.RIBBON && n.ribbon) {
             const r = n.ribbon;

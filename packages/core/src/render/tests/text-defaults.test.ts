@@ -13,8 +13,6 @@ import { setTheme } from '@/attributes/shape/fill/color/parser';
 import { attachScope } from '@/components/trees/node/node.fixtures';
 import { FakeMeasureContext } from '@/runtime/runtime.fixtures';
 import type { TextState } from '@/render/descriptors/text';
-import type { RichTextState } from '@/render/descriptors/richtext';
-import type { ResolvedTextSpan } from '@/attributes/text/types';
 import { declareTree } from '@/components/trees/node/node-walk';
 
 const scope = new FakeMeasureContext();
@@ -32,13 +30,6 @@ class RecorderContext extends CanvasRenderContext2D {
     textState(index = 0): Partial<TextState> {
         const op = this.drawn[index]?.ops().find((o) => o.kind === 'text');
         if (!op || op.kind !== 'text') throw new Error(`no text op in draw ${index}`);
-        return op.state;
-    }
-
-    /** The state of the single `richText` op in the nth recorded draw. */
-    richTextState(index = 0): Partial<RichTextState> {
-        const op = this.drawn[index]?.ops().find((o) => o.kind === 'richText');
-        if (!op || op.kind !== 'richText') throw new Error(`no richText op in draw ${index}`);
         return op.state;
     }
 
@@ -157,50 +148,6 @@ describe('text-style defaults on the render context', () => {
         ctx.draw(bareText().opacity(0.4).rotation(30, 'topRight'));
         expect(ctx.drawn[0].groupOpacity()).toBe(0.4);
         expect(ctx.drawn[0].groupTransform()).toMatchObject({ rotation: 30, center: 'topRight' });
-    });
-});
-
-describe('text-style defaults on a richText op', () => {
-    /** A span with only its text set — the rest left for the document to supply. */
-    const bareSpan = (text: string) => ({ text }) as unknown as ResolvedTextSpan;
-
-    it('fills the defaults in span by span', () => {
-        const ctx = new RecorderContext();
-        ctx.pushTextStyle({ fontFamily: 'Inter', fontWeight: 700 });
-        ctx.draw(new Graphics2D().richText({ spans: [bareSpan('a'), bareSpan('b')] }));
-        expect(ctx.richTextState().spans).toMatchObject([
-            { text: 'a', fontFamily: 'Inter', fontWeight: 700 },
-            { text: 'b', fontFamily: 'Inter', fontWeight: 700 },
-        ]);
-    });
-
-    it('leaves a span that names its own family alone', () => {
-        const ctx = new RecorderContext();
-        ctx.pushTextStyle({ fontFamily: 'Inter' });
-        ctx.draw(new Graphics2D().richText({
-            spans: [{ ...bareSpan('a'), fontFamily: 'Fira Mono' } as ResolvedTextSpan, bareSpan('b')],
-        }));
-        expect(ctx.richTextState().spans).toMatchObject([
-            { fontFamily: 'Fira Mono' },
-            { fontFamily: 'Inter' },
-        ]);
-    });
-
-    it('applies lineHeight/textAlign to the block rather than to each span', () => {
-        const ctx = new RecorderContext();
-        ctx.pushTextStyle({ lineHeight: 1.8, textAlign: 'left' });
-        ctx.draw(new Graphics2D().richText({ spans: [bareSpan('a')] }));
-        expect(ctx.richTextState()).toMatchObject({ lineHeight: 1.8, textAlign: 'left' });
-        expect(ctx.richTextState().spans?.[0]).not.toHaveProperty('lineHeight');
-    });
-
-    it("skips an inherited 'autofit' size, which a run inside a block can't mean", () => {
-        const ctx = new RecorderContext();
-        ctx.pushTextStyle({ fontSize: 'autofit', fontFamily: 'Inter' });
-        ctx.draw(new Graphics2D().richText({ spans: [bareSpan('a')] }));
-        const span = ctx.richTextState().spans?.[0];
-        expect(span).toMatchObject({ fontFamily: 'Inter' });
-        expect(span?.fontSize).toBeUndefined();
     });
 });
 
@@ -343,15 +290,6 @@ describe('a variant on a drawn op', () => {
         ctx.pushTextStyle({ fontFamily: 'Inter' });
         ctx.draw(new Graphics2D().text({ text: 'Hi', variant: 'gone' }));
         expect(ctx.textState().fontFamily).toBe('Inter');
-    });
-
-    it('fills a richText op span by span', () => {
-        setTheme({ typography: { caption: { fontFamily: 'Lora', lineHeight: 1.8 } } });
-        const ctx = new RecorderContext();
-        const bare = (text: string) => ({ text }) as unknown as ResolvedTextSpan;
-        ctx.draw(new Graphics2D().richText({ variant: 'caption', spans: [bare('a')] }));
-        expect(ctx.richTextState()).toMatchObject({ lineHeight: 1.8 });
-        expect(ctx.richTextState().spans?.[0]).toMatchObject({ fontFamily: 'Lora' });
     });
 
     it('keeps the op list identity when the variant resolves to nothing', () => {

@@ -430,8 +430,7 @@ fontStyle = 'normal') → { width, height }`** (`MeasureContext2D`).
 - Readers: `runtime/text-geometry.ts` (`nodeTextLayout`, `caretOffsetAt`,
   `caretRangeQuads`), which lift it into viewport space for the editor.
 
-**State fields that drive shaping** (`TextState`, `RichTextState`,
-`TextSegment`):
+**State fields that drive shaping** (`TextState`, `TextSegment`):
 
 | Field | Meaning in layout |
 |---|---|
@@ -441,7 +440,7 @@ fontStyle = 'normal') → { width, height }`** (`MeasureContext2D`).
 | `fontStyle` | Face matching only (no synthetic slant). |
 | `fontSize` | px; `'autofit'` probes an unwrapped layout at 100 px and scales to the box (`min(w/probeW, h/probeH)`); with `wrap`, stops at `minFontSize` and wraps instead. |
 | `letterSpacing` | px added after every cluster, the last one included. |
-| `lineHeight` | 0 = the font's own ascent + descent; otherwise each run's ascent and descent are rescaled to sum to `lineHeight × size`. `RichText` defaults to 1.2, `Text` to 0. |
+| `lineHeight` | 0 = the font's own ascent + descent; otherwise each run's ascent and descent are rescaled to sum to `lineHeight × size`. A `text` op defaults to 0. |
 | `textAlign` | left/right/center/justify/start/end against the layout width (LTR only, so start = left). |
 | `wrap`, `width` | Wrap at `width` when `wrap && width > 0`. Unwrapped, the layout width is `max(ceil(maxIntrinsic) + 1, width)`, so alignment anchors inside the box. |
 | `height`, `verticalAlign` | Only the vertical shift above. |
@@ -599,6 +598,16 @@ retained scene:
 - **Placement.** Glyphs sit exactly where layout puts them, with no pixel
   snapping, so slowly moving or scaling text glides instead of stepping a
   pixel at a time.
+- **Letter poses** (built 2026-12-13). `OP_TEXT` ends with a node's posed
+  letters: each a UTF-16 range of the string with `x`, `y`, `scale`,
+  `rotation`, `opacity` and `blur` (lengths in ems, y down). They change no
+  layout and keep the node's text revision, so a cascade re-lays out nothing.
+  `ms_text::pose_glyphs` gives each glyph whose cluster a letter covers a
+  matrix turning and scaling it about the letter's own centre (the middle of
+  its glyphs, 0.35 em above the baseline). Opacity multiplies the glyph's
+  paint; a blurred glyph is drawn into a blur layer shared with every glyph of
+  the same quantised sigma. Bounds pad by the letters' reach so a moved
+  letter is never culled. Text on a path draws its letters unposed.
 - **Decorations**: underline and line-through are one rect per glyph run,
   from the font's metrics with trailing whitespace excluded, painted with the
   run's paint.
@@ -981,7 +990,7 @@ Pieces, all under `web/src/adapter/`:
   adapter, the whole still about 2 ms over a plain stroke's.
 - **Paint** (`paint.ts`): core `Fill`/`Stroke`/`Shadow` to the doc's paints
   (solid, gradients, images, procedural fills, canvas3d as a 3D scene asset).
-- **Text**: text and rich-text ops to the doc's `TextSpec` (fonts registered
+- **Text**: text ops to the doc's `TextSpec` (fonts registered
   with ms-text from the same files the engine loads).
 - **Driver** (`driver.ts`): a frame drawn from core's `StateEvaluator`,
   `AssetManager` and `renderSettled` around this context.
@@ -1063,7 +1072,7 @@ script and count bytes made but never destroyed, by label.
 - *Text strokes*: an outside (inside) band under the glyphs' alpha eroded
   (dilated) by one device px, a seam bridge — two composite mask modes; a
   partly aligned band is one stroke with the surplus erased past its shorter
-  reach. Rich text draws every fill layer and every distinct stroke.
+  reach. Styled runs draw every fill layer and every distinct stroke.
 - *Media*: video `echo` (the tap stack), `posterizeTime` (core's timestamp),
   preset `intensity` < 1 (the ungraded fill over the graded one at 1 − t);
   an SVG rasterized again at the size it is drawn (storage upgrades).

@@ -5,6 +5,7 @@
 
 use crate::block::{block_shift, TextBlockState};
 use crate::layout::Align;
+use crate::letters::{pose_glyphs, LetterPose};
 use crate::on_path::{place_on_path, Polyline};
 use crate::outline::{GlyphPath, VERB_CLOSE, VERB_LINE, VERB_MOVE};
 use crate::TextEngine;
@@ -51,8 +52,10 @@ fn append_rect(dst: &mut GlyphPath, l: f32, t: f32, r: f32, b: f32) {
 
 impl TextEngine {
     /// `decorations[run]`: 0 none, 1 underline, 2 line-through. `path`: text
-    /// on a path when it has a contour (path space = block space).
-    pub fn text_outlines(&mut self, state: &TextBlockState, decorations: &[u8], path: Option<&[Vec<[f32; 2]>]>) -> TextOutlines {
+    /// on a path when it has a contour (path space = block space). `letters`
+    /// move, turn and scale their glyphs as the frame builder does; a letter
+    /// faded out is left out, and fades and blurs in between are not paths.
+    pub fn text_outlines(&mut self, state: &TextBlockState, decorations: &[u8], path: Option<&[Vec<[f32; 2]>]>, letters: &[LetterPose]) -> TextOutlines {
         let mut out = TextOutlines::default();
         if state.runs.is_empty() {
             return out;
@@ -95,9 +98,22 @@ impl TextEngine {
         match &placed {
             Some(placed) => items.extend(placed.iter().map(|g| (g.run as usize, g.id, g.matrix()))),
             None => {
+                let posed = pose_glyphs(&para, &layout, letters);
+                let mut k = 0;
                 for (ri, run) in layout.runs.iter().enumerate() {
                     for g in &run.glyphs {
-                        items.push((ri, g.id, [1.0, 0.0, 0.0, 1.0, sx + g.x, sy + g.y]));
+                        let (ox, oy) = (sx + g.x, sy + g.y);
+                        match posed.get(k).copied().flatten() {
+                            Some(p) if letters[p.pose as usize].opacity <= 0.0 => {}
+                            Some(p) => {
+                                let [a, b, c, d, e, f] = p.matrix;
+                                // Paragraph space shifted into block space, then the glyph's own placement.
+                                let (e, f) = (e + sx - (a * sx + c * sy), f + sy - (b * sx + d * sy));
+                                items.push((ri, g.id, [a, b, c, d, a * ox + c * oy + e, b * ox + d * oy + f]));
+                            }
+                            None => items.push((ri, g.id, [1.0, 0.0, 0.0, 1.0, ox, oy])),
+                        }
+                        k += 1;
                     }
                 }
             }

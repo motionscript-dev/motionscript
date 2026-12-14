@@ -3,8 +3,7 @@ import type { ShadowResolved } from "@/attributes/shape/shadow/shadow";
 import type { StrokeResolved } from "@/attributes/shape/stroke/stroke";
 import type { Node2D } from "@/components/trees/2d/node2d";
 import {
-    declareGlyphAssets, declareRichAssets, measureGlyphs, measureRich, richState, textState,
-    type RichValues, type TextSource, type TextValues,
+    declareGlyphAssets, measureGlyphs, textState, type TextSource, type TextValues,
 } from "@/components/builtins/text/text-layout";
 import type { TextState } from "@/render/descriptors/text";
 import { Graphics2D } from "@/render/graphics2d";
@@ -16,7 +15,7 @@ import { currentPass, internalsOf, markDecided } from "@/components/factory/view
  * `source` is where the string comes from: a `text` entry, a formatted number.
  */
 
-export type { TextSource, TextValues, RichValues };
+export type { TextSource, TextValues };
 
 type Painted = { readonly shadow: unknown; readonly fill: unknown; readonly stroke: unknown };
 
@@ -60,19 +59,3 @@ export function textStateOf(node: Node2D): Partial<TextState> | null {
     return last ? textState(last.s, last.source, node.layoutBounds) : null;
 }
 
-export function measureRichText(measurer: Measurer, s: RichValues): Size2D {
-    const { scope } = currentPass();
-    return measureRich(s, { maxWidth: measurer.max.width, maxHeight: measurer.max.height }, scope);
-}
-
-export function drawRichText(ctx: RenderContext2D, s: RichValues): void {
-    const c = internalsOf(ctx);
-    if (c.probing) return;
-    const out = c.target();
-    c.inFront(() => out.draw(new Graphics2D().richText(richState(s, c.host.layoutBounds))));
-    ctx.children();
-}
-
-export function loadRichText(loader: Loader, s: RichValues): void {
-    declareRichAssets(s, loader);
-}

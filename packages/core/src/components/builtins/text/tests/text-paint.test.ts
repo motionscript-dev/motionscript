@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { Text, RichText } from "@/components/builtins/text/text";
+import { Text } from "@/components/builtins/text/text";
 import { Rect } from "@/components/builtins/geometry/geometry";
 import { getCommandMeta } from '@/tween/command-decorator';
 import { getPropertyMeta } from '@/attributes/properties/decorator';
@@ -20,7 +20,6 @@ const commandKeys = (node: object) => getCommandMeta(node).map(m => m.key);
 
 describe.each([
     ['Text', () => new Text({ text: 'hello' })],
-    ['RichText', () => new RichText({ spans: { text: 'hello' } })],
 ])('%s paints without an overlay', (_name, make) => {
     it('keeps the three paint stacks it can render', () => {
         const keys = propKeys(make());

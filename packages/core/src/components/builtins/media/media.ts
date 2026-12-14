@@ -119,6 +119,7 @@ export const Video = component2d({
     state: { ...Paint.state, ...Flow.state, ...Corners.state, ...video },
     commands: {
         ...Paint.commands,
+        ...Flow.commands,
         /** Its sound: from `from` in the source for a segment, or as it plays. Cut when the command ends. */
         play: {
             args: {

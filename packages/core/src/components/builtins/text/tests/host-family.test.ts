@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 
-import { declareGlyphAssets, measureGlyphs, richRuns, type TextSource, type TextValues } from "@/components/builtins/text/text-layout";
+import { declareGlyphAssets, measureGlyphs, type TextSource, type TextValues } from "@/components/builtins/text/text-layout";
 import { setHostTextFamily } from "@/components/builtins/text/text-defaults";
 import type { MeasureContext2D } from "@/render/measure-context";
 
@@ -30,7 +30,7 @@ const values = (fontFamily?: string): TextValues => ({
     height: "hug",
 } as unknown as TextValues);
 
-const source: TextSource = { text: "hello", wraps: false, glyphPath: null, runs: [] };
+const source: TextSource = { text: "hello", wraps: false, glyphPath: null, runs: [], letters: [] };
 
 function recordingScope(): { scope: MeasureContext2D; families: unknown[] } {
     const families: unknown[] = [];
@@ -65,11 +65,5 @@ describe("text set in the host's family", () => {
         const { scope, families } = recordingScope();
         measureGlyphs(values("Lora"), source, {}, scope);
         expect(families).toEqual(["Lora"]);
-    });
-
-    it("gives rich text's spans the host's family when the node names none", () => {
-        setHostTextFamily("Inter");
-        const runs = richRuns({ ...values(), spans: [{ text: "a" }] } as never);
-        expect(runs[0].fontFamily).toBe("Inter");
     });
 });

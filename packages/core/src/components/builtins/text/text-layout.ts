@@ -3,11 +3,11 @@ import type { Size2D, SizeInput } from "@/attributes/layout/size";
 import type { FillResolved } from "@/attributes/shape/fill/union";
 import { pathOps } from "@/attributes/shape/path/ops";
 import type { StrokeResolved } from "@/attributes/shape/stroke/stroke";
+import { letterOps } from "@/attributes/text/letters";
 import { textOps } from "@/attributes/text/ops";
 import type {
-    FontStyle, ResolvedTextRun, ResolvedTextSpan, TextAlign, TextCase, TextDecoration, TextSpan, VerticalAlign,
+    FontStyle, ResolvedLetterPose, ResolvedTextRun, TextAlign, TextCase, TextDecoration, VerticalAlign,
 } from "@/attributes/text/types";
-import type { RichTextState } from "@/render/descriptors/richtext";
 import type { SizeConstraints } from "@/layout/constraints";
 import type { PathData } from "@/render/descriptors/path";
 import type { TextSegment, TextState } from "@/render/descriptors/text";
@@ -59,6 +59,8 @@ export interface TextSource {
     readonly glyphPath: PathData | null;
     /** Stretches a document styles apart from the node: `Text`'s `runs`. */
     readonly runs: readonly ResolvedTextRun[];
+    /** Each letter's pose, by letter: `Text`'s `letters`. Drawn, never measured. */
+    readonly letters: readonly (ResolvedLetterPose | null)[];
 }
 
 export function casedText(s: TextValues, src: TextSource): string {
@@ -168,10 +170,6 @@ export function textSegments(s: TextValues, src: TextSource): TextSegment[] | nu
             letterSpacing: s.letterSpacing,
             textDecoration: s.textDecoration,
             opacity: 1,
-            x: 0,
-            y: 0,
-            scale: 1,
-            rotation: 0,
             fill,
             stroke,
         };
@@ -212,6 +210,7 @@ export function textState(s: TextValues, src: TextSource, size: Size2D | undefin
         width: size?.width ?? 0,
         height: size?.height ?? 0,
         segments: textSegments(s, src) ?? undefined,
+        letters: letterOps.posed(casedText(s, src), src.letters),
         path: src.glyphPath,
     };
 }
@@ -331,74 +330,3 @@ function countWrappedLines(
     return lines;
 }
 
-/** What a rich-text node reads: spans, and the face they inherit from. */
-export interface RichValues {
-    readonly spans: readonly TextSpan[];
-    readonly fontFamily: string;
-    readonly fontSize: number;
-    readonly fontWeight: number;
-    readonly fontStyle: FontStyle;
-    readonly letterSpacing: number;
-    readonly lineHeight: number;
-    readonly textAlign: TextAlign;
-    readonly fill: unknown;
-    readonly stroke: unknown;
-    readonly width: SizeInput;
-    readonly height: SizeInput;
-}
-
-/** Every span flattened to a run, each field it leaves unset taken from the node. */
-export function richRuns(s: RichValues): ResolvedTextSpan[] {
-    return textOps.flatten(s.spans, {
-        fontFamily: familyOf(s),
-        fontSize: s.fontSize,
-        fontWeight: s.fontWeight,
-        fontStyle: s.fontStyle,
-        letterSpacing: s.letterSpacing,
-        fill: s.fill as FillResolved[],
-        stroke: s.stroke as StrokeResolved[],
-    });
-}
-
-/** Lines broken only at `\n`, each as tall as its tallest run; an empty node keeps one line of its own size. */
-export function measureRich(s: RichValues, constraints: SizeConstraints, scope: MeasureContext2D): Size2D {
-    let lineW = 0;
-    let maxLineH = 0;
-    let totalW = 0;
-    let totalH = 0;
-    const finishLine = () => {
-        if (lineW > totalW) totalW = lineW;
-        totalH += maxLineH;
-        lineW = 0;
-        maxLineH = 0;
-    };
-    for (const run of richRuns(s)) {
-        const lh = run.fontSize * s.lineHeight;
-        const segments = run.text.split("\n");
-        for (let i = 0; i < segments.length; i++) {
-            if (i > 0) finishLine();
-            lineW += scope.measureText(segments[i], run.fontSize, run.fontFamily, run.fontWeight, run.letterSpacing, run.fontStyle).width;
-            if (lh > maxLineH) maxLineH = lh;
-        }
-    }
-    finishLine();
-    if (totalH === 0) totalH = s.fontSize * s.lineHeight;
-    const wm = s.width;
-    const hm = s.height;
-    return {
-        width: typeof wm === "number" ? wm : wm === "hug" ? totalW : constraints.maxWidth ?? 0,
-        height: typeof hm === "number" ? hm : hm === "hug" ? totalH : constraints.maxHeight ?? 0,
-    };
-}
-
-export function richState(s: RichValues, size: Size2D | undefined): Partial<RichTextState> {
-    return { spans: richRuns(s), lineHeight: s.lineHeight, textAlign: s.textAlign, width: size?.width ?? 0, height: size?.height ?? 0 };
-}
-
-export function declareRichAssets(s: RichValues, assets: Pick<AssetScope, "font" | "fill">): void {
-    for (const run of richRuns(s)) {
-        if (run.fontFamily) assets.font(run.fontFamily, run.fontWeight);
-        assets.fill(run.fill);
-        for (const stroke of run.stroke) assets.fill(stroke.fill);
-    }
-}

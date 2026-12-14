@@ -601,7 +601,7 @@ describe("the built-in vocabulary", () => {
             "triangle", "rightTriangle", "pentagon", "hexagon", "octagon", "star",
         ],
         layout: ["camera", "orbitCamera", "rotated-box", "repeater", "parallax"],
-        text: ["text", "richtext", "number"],
+        text: ["text", "number"],
         media: ["video"],
         audio: ["audioBus", "sound"],
         "3D scene": ["canvas3d", "group3d", "mesh3d"],
@@ -614,8 +614,8 @@ describe("the built-in vocabulary", () => {
     const keys = Object.values(CONTRACT).flat();
     const registry = new Registry();
 
-    it("is exactly the contract's 51 keys", () => {
-        expect(keys).toHaveLength(51);
+    it("is exactly the contract's 50 keys", () => {
+        expect(keys).toHaveLength(50);
         expect(registry.nodeKeys()).toEqual([...keys].sort());
     });
 

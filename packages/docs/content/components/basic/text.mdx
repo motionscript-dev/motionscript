@@ -6,7 +6,7 @@ import { TextCanvas } from '@site/src/components/docs/node-scenes';
 
 # Text
 
-Renders a string with a single consistent style. Like all shape nodes it supports fills, strokes, and shadows.
+Renders a string, in one style or with [stretches styled apart](#styled-stretches). Like all shape nodes it supports fills, strokes, and shadows.
 
 <TextCanvas />
 
@@ -45,6 +45,8 @@ export default {
 | `textCase` | `'none' \| 'upper' \| 'lower' \| 'title'` | `'none'` | Draws the text recased, leaving `text` as typed. `'title'` capitalises each word's first letter |
 | `wrap` | `boolean` | `false` | Enable word wrapping |
 | `minFontSize` | `number` | `12` | Minimum font size when using `'autofit'` |
+| `runs` | `TextRun[]` | `[]` | Stretches of `text` styled apart from the rest. See [Styled stretches](#styled-stretches) |
+| `letters` | `(LetterPose \| null)[]` | `[]` | One pose per letter, moving it away from where layout put it. See [Letter by letter](#letter-by-letter) |
 
 ### Font family
 
@@ -89,6 +91,30 @@ Naming a family is not enough to draw it: the family must be listed in the font 
 | Normal | `'hug'` | `'hug'` |
 | `fontSize: 'autofit'` or `wrap: true` | `'fill'` | `'fill'` |
 
+## Styled stretches
+
+`runs` styles parts of the string on their own: a word in bold, a figure in the accent colour, one phrase outlined. Each run is a `start` and `end` (character offsets into `text`, end excluded) with the fields it changes; what it leaves out is the node's own. Where two runs overlap, the later one wins.
+
+```tsx
+props: {
+  text: 'Motion Script makes styled text easy.',
+  fontSize: 44, fill: 'white',
+  runs: [
+    { start: 20, end: 31, fontWeight: 800, fill: 'accent' },
+    { start: 32, end: 36, fontStyle: 'italic', stroke: { weight: 2, fill: 'primary' } },
+  ],
+}
+```
+
+| Run field | Description |
+|---|---|
+| `start`, `end` | The stretch, as offsets into `text` |
+| `fontFamily`, `fontSize`, `fontWeight`, `fontStyle`, `letterSpacing` | Its face |
+| `textDecoration` | Its underline or line-through |
+| `fill`, `stroke` | Its paint |
+
+Runs wrap with the rest of the text, and a text on a path ignores them. There used to be a separate `RichText` node built from nested spans; it is gone, and a document that used one opens with each turned into a `Text` with runs.
+
 ## Animating
 
 All text props animate with a `to` command. The `append` and `prepend` commands animate characters being typed in:
@@ -132,6 +158,53 @@ commands: [
   { id: 'draw-on', type: 'to', targetId: 'label', at: 0, duration: 1.2, args: { end: 1 } },
 ],
 ```
+
+## Letter by letter
+
+Every letter can move on its own, away from where layout put it. `staggerIn` brings the letters in one after another, each from the same pose; `staggerOut` sends them away the same way. With no pose given, both use a blur rise: each letter starts half an em lower, clear and soft, and eases into place.
+
+```tsx
+commands: [
+  { id: 'in', type: 'staggerIn', targetId: 'title', at: 0, duration: 1.2,
+    easing: { kind: 'out', args: 'cubic' }, args: {} },
+  { id: 'out', type: 'staggerOut', targetId: 'title', at: 3, duration: 0.8,
+    args: { by: 'words', order: 'last', y: 0.5, opacity: 0, blur: 0 } },
+],
+```
+
+| Arg | Default | Description |
+|---|---|---|
+| `by` | `'letters'` | What moves as one: each `'letters'`, or each of the `'words'`. Spaces never count |
+| `order` | `'first'` | Who goes first: `'first'`, `'last'`, `'middle'` (outward from the centre), `'ends'` (inward from both ends) or `'shuffled'` |
+| `seed` | | The shuffle, when `order` is `'shuffled'` |
+| `spread` | `0.3` | How far apart the letters start: `0` all at once, `1` each only once the one before has finished |
+| `x`, `y` | `0`, `-0.45` in, `0.45` out | Where the letters come from or go, in ems of the type size (`0.5` is half the font size), y up |
+| `scale` | `1` | Their size there |
+| `rotation` | `0` | Their turn there, in degrees clockwise, about each letter's own centre |
+| `opacity` | `0` | Their opacity there |
+| `blur` | `0.2` | Their blur there, in ems |
+
+`staggerIn` is an entrance: the letters wait in the starting pose before it plays, so the text never shows before it comes in. The easing applies to each letter's own move, not to the whole cascade.
+
+### By hand
+
+`letters` holds a pose per letter, in reading order: `{ x, y, scale, rotation, opacity, blur }`, every field optional, with `null` for a letter at rest. A letter is what a reader sees as one, so an accented letter or an emoji is one entry. Spaces and line breaks count too, so the fourth entry of `'Hi there'` is the `t`.
+
+```tsx
+props: {
+  text: 'POSED', fontSize: 140, fill: 'white',
+  letters: [{ y: 0.3 }, { rotation: 30 }, { scale: 1.5 }, { opacity: 0.35 }, { blur: 0.08 }],
+}
+```
+
+`letters` animates with `to` like any prop, each letter on its own. `animateLetters` moves just some of them to one pose, leaving the rest where they are; its `ranges` are stretches of the text (`{ start, end }`, character offsets, end excluded):
+
+```tsx
+{ id: 'settle', type: 'animateLetters', targetId: 'word', at: 1, duration: 0.6,
+  args: { ranges: [{ start: 0, end: 3 }] } },   // no pose given: back to rest
+```
+
+Letter poses are drawn, never laid out: the line keeps its shape whatever the letters do, so a pose never reflows the text. They index letters, so editing the text shifts which letter a pose lands on. Text on a path ignores them.
 
 ## Notes
 

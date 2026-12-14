@@ -22,6 +22,8 @@ export type { StageFog3D, StageFogResolved3D, StageFogType3D } from './component
 export { STAGE_POST_DEFAULTS, STAGE_POST_TYPES } from './components/modules/post3d';
 export type { PostType3D } from './components/modules/post3d';
 export type { StageShader3D } from './components/modules/shader3d';
+export { STAGGER_ORDERS, staggerProgress, staggerRanks, staggerSchedule } from './components/modules/stagger';
+export type { StaggerOrder, StaggerWindow } from './components/modules/stagger';
 export * from './project';
 export * from './document';
 export * from './render';

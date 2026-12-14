@@ -29,7 +29,7 @@ const scalarCorners = {
 export const Rect = component2d({
     key: "rect",
     state: { ...Paint.state, ...Flow.state, ...Corners.state },
-    commands: { ...Paint.commands },
+    commands: { ...Paint.commands, ...Flow.commands },
     measure: (measurer, state, children) => Flow.measure(measurer, state, children, Paint.inset(state)),
     layout: (box, state, children) => Flow.layout(box, state, children, Paint.inset(state)),
     render: (ctx, state) => Paint.draw(ctx, state, Corners.rect(ctx.size, state)),
@@ -43,7 +43,7 @@ export const Ellipse = component2d({
         sweep: Types.number(360),
         ratio: Types.number(0),
     },
-    commands: { ...Paint.commands },
+    commands: { ...Paint.commands, ...Flow.commands },
     measure: (measurer, state, children) => Flow.measure(measurer, state, children, Paint.inset(state)),
     layout: (box, state, children) => Flow.layout(box, state, children, Paint.inset(state)),
     render: (ctx, state) => Paint.draw(ctx, state, Shapes.ellipse(ctx.size, state)),
@@ -52,7 +52,7 @@ export const Ellipse = component2d({
 export const Polygon = component2d({
     key: "polygon",
     state: { ...Paint.state, ...Flow.state, sides: Types.number(5), ...scalarCorners },
-    commands: { ...Paint.commands },
+    commands: { ...Paint.commands, ...Flow.commands },
     measure: (measurer, state, children) => Flow.measure(measurer, state, children, Paint.inset(state)),
     layout: (box, state, children) => Flow.layout(box, state, children, Paint.inset(state)),
     render: (ctx, state) => Paint.draw(ctx, state, Shapes.polygon(ctx.size, state)),
@@ -61,7 +61,7 @@ export const Polygon = component2d({
 export const Polygram = component2d({
     key: "polygram",
     state: { ...Paint.state, ...Flow.state, sides: Types.number(5), ratio: Types.number(0.5), ...scalarCorners },
-    commands: { ...Paint.commands },
+    commands: { ...Paint.commands, ...Flow.commands },
     measure: (measurer, state, children) => Flow.measure(measurer, state, children, Paint.inset(state)),
     layout: (box, state, children) => Flow.layout(box, state, children, Paint.inset(state)),
     render: (ctx, state) => Paint.draw(ctx, state, Shapes.polygram(ctx.size, state)),
@@ -71,7 +71,7 @@ export const Polygram = component2d({
 export const PathShape = component2d({
     key: "path",
     state: { ...Paint.state, ...Flow.state, data: Types.path },
-    commands: { ...Paint.commands },
+    commands: { ...Paint.commands, ...Flow.commands },
     measure: (measurer, state, children) => Flow.measure(measurer, state, children, Paint.inset(state)),
     layout: (box, state, children) => Flow.layout(box, state, children, Paint.inset(state)),
     render: (ctx, state) => Paint.draw(ctx, state, Shapes.unitPath(ctx.size, state.data), { clipShape: Shapes.box(ctx.size) }),
@@ -82,7 +82,7 @@ export const Path = component2d({
     key: "facePath",
     state: { ...Paint.state, ...Flow.state, data: Types.path },
     defaults: { width: "hug", height: "hug" },
-    commands: { ...Paint.commands },
+    commands: { ...Paint.commands, ...Flow.commands },
     measure: (_measurer, state) => {
         const intrinsic = pathOps.size(state.data);
         const pad = state.padding;
@@ -96,7 +96,7 @@ function boundsShape<const K extends string>(key: K, kind: ShapeOutlineKind) {
     return component2d({
         key,
         state: { ...Paint.state, ...Flow.state, ...scalarCorners },
-        commands: { ...Paint.commands },
+        commands: { ...Paint.commands, ...Flow.commands },
         measure: (measurer, state, children) => Flow.measure(measurer, state, children, Paint.inset(state)),
         layout: (box, state, children) => Flow.layout(box, state, children, Paint.inset(state)),
         render: (ctx, state) => Paint.draw(ctx, state, Shapes.outline(kind, ctx.size, state), { clipShape: Shapes.box(ctx.size) }),
@@ -116,7 +116,7 @@ export const Star = component2d({
         points: Types.number(STAR_DEFAULT_POINTS),
         ratio: Types.number(STAR_DEFAULT_RATIO),
     },
-    commands: { ...Paint.commands },
+    commands: { ...Paint.commands, ...Flow.commands },
     measure: (measurer, state, children) => Flow.measure(measurer, state, children, Paint.inset(state)),
     layout: (box, state, children) => Flow.layout(box, state, children, Paint.inset(state)),
     render: (ctx, state) => Paint.draw(ctx, state, Shapes.outline("star", ctx.size, {

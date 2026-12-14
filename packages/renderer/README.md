@@ -178,8 +178,9 @@ writes rects, ellipses and paths with solid, linear, radial and image paints,
 strokes and dashes, clips, alpha and luminance masks, booleans (a union as one
 path with its windings normalised, the rest as luminance masks), opacity, blend
 modes, blur and drop shadows as SVG filters (Figma's own filter shape). Text
-is glyph outlines from ms-text's `text_outlines`, which lays out exactly as
-the frame did, or `<text>` with `text: "text"`. A node with no vector form (a
+is glyph outlines from ms-text's `text_outlines`, which lays out and poses
+letters exactly as the frame did, or `<text>` with `text: "text"`; a letter
+partly faded or blurred makes its node pixels. A node with no vector form (a
 projective transform, an effect, a ribbon, a sweep, procedural or shader
 paint, text with an image fill) is cloned into a scratch `Doc`, drawn on the
 same backend at up to two device pixels per unit, and embedded as an

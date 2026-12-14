@@ -42,7 +42,7 @@ export class MsText {
     /**
      * A text block as glyph outlines merged per run; see `FlatText::text_outlines`.
      */
-    text_outlines(text: string, runs: Float32Array | number[], families: string, font_size: number, min_font_size: number, line_height: number, align: number, valign: number, wrap: boolean, width: number, height: number, decorations: Uint8Array | number[], path: Float32Array | number[]): Float32Array;
+    text_outlines(text: string, runs: Float32Array | number[], families: string, font_size: number, min_font_size: number, line_height: number, align: number, valign: number, wrap: boolean, width: number, height: number, decorations: Uint8Array | number[], path: Float32Array | number[], letters: Float32Array | number[]): Float32Array;
 }
 
 export class Renderer {
@@ -223,7 +223,7 @@ export interface InitOutput {
     readonly mstext_set_family_fallbacks: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly mstext_text_block: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number) => [number, number];
     readonly mstext_text_on_path: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => [number, number];
-    readonly mstext_text_outlines: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number) => [number, number];
+    readonly mstext_text_outlines: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number, t: number, u: number) => [number, number];
     readonly renderer_adapter_info: (a: number) => [number, number];
     readonly renderer_apply: (a: number, b: number) => [number, number];
     readonly renderer_create: (a: any, b: number, c: number) => any;

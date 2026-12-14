@@ -35,7 +35,7 @@ function of its time, so a seek costs the same in either direction.
   language, and the per-engine `Registry` that turns a node key into a class.
 - **Runtime**: `Engine` and `Session`, which open a document on a platform and
   play, seek and export it.
-- **Nodes**: the scene graph (`Rect`, `Ellipse`, `Text`, `RichText`, `Video`,
+- **Nodes**: the scene graph (`Rect`, `Ellipse`, `Text`, `Video`,
   paths, 3D, audio, and more) with attributes for fills, gradients, filters, and
   WGSL shader effects. A custom node is a component registered with the engine,
   and any document it opens can name it.

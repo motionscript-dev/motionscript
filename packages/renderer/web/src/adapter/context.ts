@@ -4,7 +4,7 @@
 // otherwise a world alpha multiplied into every paint.
 
 import {
-    alignmentOps, AUTOFIT_PROBE_SIZE, forEachTexture3D, isStrokeMarker, isSurfaceTexture3D, resolveSurfaceSource, resolveVideoTimestamp, withRichTextDescriptor,
+    alignmentOps, AUTOFIT_PROBE_SIZE, forEachTexture3D, isStrokeMarker, isSurfaceTexture3D, resolveSurfaceSource, resolveVideoTimestamp,
     type Alignment, type BooleanOperation, CanvasRenderContext2D, type Clip, type FillResolved, fillOps, type FontStyle, type Graphics2D,
     type MaskOptions, type NodeRenderState, type RenderContext2D, type RenderIssue, type ShadowResolved, shadowOps, type Size2D, type StrokeResolved, strokeOps,
     type TextSegment, type TileRect, type TransformState, type Vector2, type EnvironmentData3D,
@@ -51,7 +51,7 @@ export class MissingKinds extends Set<string> {
     }
 }
 
-const SHAPE_OPS = new Set(["rect", "ellipse", "path", "line", "polygon", "polygram", "text", "richText"]);
+const SHAPE_OPS = new Set(["rect", "ellipse", "path", "line", "polygon", "polygram", "text"]);
 type LeafProps = Parameters<Doc["pathNode"]>[1];
 
 const isSolid = (f: unknown) => (f as { type?: string }).type === "solid";
@@ -336,6 +336,12 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
             this.scopes[this.scopes.length - 1].groups++;
             this.worldAlpha = 1;
         } else if (opacity < 1) this.worldAlpha *= opacity;
+        // A node's blur radius, as one layer under its blend: the blur pass takes a sigma of half the radius.
+        const blur = state.blur ?? 0;
+        if (blur > 0) {
+            this.stack.push(this.doc.group(this.cur, { filter: { kind: "blur", sigma: blur / 2 } }));
+            this.scopes[this.scopes.length - 1].groups++;
+        }
         return this;
     }
 
@@ -386,11 +392,6 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
                     break;
                 }
                 case "cut": this.cut(); break;
-                case "richText": {
-                    if (this.painted) this.resetSurface();
-                    this.richText(op.state);
-                    break;
-                }
                 case "text": {
                     if (this.painted) this.resetSurface();
                     const text = textOf(op.state, (spec) => {
@@ -495,7 +496,7 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
         if (center !== undefined && typeof center !== "string") return { x: center.x, y: center.y };
         let b: Bounds | null = null;
         for (const op of graphics.ops() as any[]) {
-            const p = SHAPE_OPS.has(op.kind) && op.kind !== "text" && op.kind !== "richText" ? shapeOf(op)?.fill : null;
+            const p = SHAPE_OPS.has(op.kind) && op.kind !== "text" ? shapeOf(op)?.fill : null;
             if (!p || !p.verbs.length) continue;
             const pb = pathBounds(p);
             b = b ? [Math.min(b[0], pb[0]), Math.min(b[1], pb[1]), Math.max(b[2], pb[2]), Math.max(b[3], pb[3])] : pb;
@@ -726,44 +727,6 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
                 if (hole) this.leaf(region, hole, { transform: [1, 0, 0, 1, dx, dy], fill: BLACK });
                 this.doc.rect(region, { transform: [1, 0, 0, 1, x0 - pad, y0 - pad], w: x1 - x0 + 2 * pad, h: y1 - y0 + 2 * pad, fill: paint });
             }
-        }
-    }
-
-    /** _richText: spans laid out as one paragraph about the origin (no x/y,
-     *  wrapped at a positive width) and painted eagerly with each span's own
-     *  fill — runs carry their paints — and strokes. */
-    private richText(state: any) {
-        const f = withRichTextDescriptor(state);
-        const spans = f.spans as any[];
-        if (!spans.length) return;
-        const local: [number, number, number, number] = [-f.width / 2, -f.height / 2, f.width / 2, f.height / 2];
-        const clear: Paint = { kind: "solid", color: [0, 0, 0, 0] };
-        const layerPaint = (layers: any[]): Paint => (layers[0] ? fillPaint(layers[0], local, this.missing, this.assets) : null) ?? clear;
-        const runs: TextRunSpec[] = spans.map((sp) => ({
-            text: sp.text, family: sp.fontFamily, size: sp.fontSize, weight: sp.fontWeight,
-            italic: sp.fontStyle === "italic" || sp.fontStyle === "oblique", letterSpacing: sp.letterSpacing,
-        }));
-        const align = ({ start: "left", end: "right" } as Record<string, TextSpec["align"]>)[f.textAlign] ?? (f.textAlign as TextSpec["align"]);
-        const spec: TextSpec = { runs, align, wrap: f.width > 0, width: f.width, lineHeight: f.lineHeight };
-        // One text node per fill layer, each span's k-th layer on its runs (clear
-        // where a span has fewer), then one per distinct stroke. Painting run by
-        // run would differ only where runs overlap.
-        const fills = Math.max(1, ...spans.map((sp) => sp.fill.length));
-        for (let k = 0; k < fills; k++) {
-            const layerRuns = runs.map((r, j) => ({ ...r, paint: layerPaint(spans[j].fill.slice(k, k + 1)) }));
-            this.doc.textNode(this.cur, { text: { ...spec, runs: layerRuns }, fill: clear, opacity: this.worldAlpha });
-        }
-        const strokes = new Map<string, { k: number; st: any; paints: Paint[] }>();
-        spans.forEach((sp, j) => sp.stroke.forEach((st: any, k: number) => {
-            const key = `${k}|${st.weight}|${st.join}|${st.cap}|${st.miterLimit}`;
-            let s = strokes.get(key);
-            if (!s) strokes.set(key, (s = { k, st, paints: spans.map(() => clear) }));
-            s.paints[j] = layerPaint(st.fill);
-        }));
-        for (const { st, paints } of [...strokes.values()].sort((a, b) => a.k - b.k)) {
-            if (isBrushed(st)) this.missing.add("stroke:brush-on-text");
-            const strokeRuns = runs.map((r, j) => ({ ...r, paint: paints[j] }));
-            this.doc.textNode(this.cur, { text: { ...spec, runs: strokeRuns }, opacity: this.worldAlpha, stroke: { paint: clear, width: st.weight, join: st.join, cap: st.cap, miter: st.miterLimit } });
         }
     }
 

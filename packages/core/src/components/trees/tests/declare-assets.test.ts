@@ -18,7 +18,7 @@ import {
     bindDetached, declareNode, declareTree, forEachOwner,
 } from "@/components/trees/node/node-walk";
 import { Rect, Ellipse } from "@/components/builtins/geometry/geometry";
-import { Text, RichText } from "@/components/builtins/text/text";
+import { Text } from "@/components/builtins/text/text";
 import { Canvas3D } from "@/components/builtins/three/canvas3d";
 import { Box3D, Plane3D, Model3D, Group3D } from "@/components/builtins/three/three";
 import { SceneCamera, SceneEnvironment, SceneFog, SceneLight } from "@/components/builtins/three/tests/scene-wide.fixtures";
@@ -99,16 +99,6 @@ const fixtures: Record<string, { build: () => Node; expected: Record<string, str
             runs: [{ start: 6, end: 11, fontFamily: "Georgia", fill: Fills.image("photo.png"), stroke: { fill: Fills.image("sub.png"), weight: 1 } }],
         }),
         expected: { Inter: "font", Georgia: "font", "photo.png": "image", "sub.png": "image" },
-    },
-    "RichText: every run's face and paint": {
-        build: () => new RichText({
-            fontFamily: "Inter",
-            spans: [
-                { text: "a", fontFamily: "Lora", fill: Fills.image("photo.png") },
-                { text: "b", stroke: { fill: Fills.image("sub.png"), weight: 2 } },
-            ],
-        }),
-        expected: { Lora: "font", Inter: "font", "photo.png": "image", "sub.png": "image" },
     },
     "Canvas3D: textures, a model, an environment and a surface source": {
         build: () => new Canvas3D({

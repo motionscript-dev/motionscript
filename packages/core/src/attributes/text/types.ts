@@ -1,4 +1,4 @@
-/** The text attribute's types. A `TextSpan` is what an author writes and a `ResolvedTextSpan` what a renderer reads; a `TextStyle` is the partial style every source of text defaults speaks (`<DefaultTextStyle>`, a `variant` preset, `theme.typography`). */
+/** The text attribute's types. A `TextRun` is what an author writes and a `ResolvedTextRun` what a renderer reads; a `TextStyle` is the partial style every source of text defaults speaks (`<DefaultTextStyle>`, a `variant` preset, `theme.typography`). */
 import type { Fill } from "@/attributes/shape/fill/chain";
 import type { FillResolved } from "@/attributes/shape/fill/union";
 import type { Stroke, StrokeResolved } from "@/attributes/shape/stroke/stroke";
@@ -15,31 +15,6 @@ export type TextDecoration = 'none' | 'underline' | 'line-through';
 export type TextCase = 'none' | 'upper' | 'lower' | 'title';
 
 export type FontStyle = 'normal' | 'italic' | 'oblique';
-
-/** A styled run of text. Spans nest: children inherit the parent's style fields and override those they redeclare (Flutter-style). A span with `children` and no `text` is a pure style scope; with both, its `text` comes before its children. */
-export interface TextSpan {
-    text?: string;
-    fontFamily?: string;
-    fontSize?: number;
-    fontWeight?: number;
-    fontStyle?: FontStyle;
-    letterSpacing?: number;
-    fill?: Fill;
-    stroke?: Stroke;
-    children?: TextSpan[];
-}
-
-/** A span flattened against its parents: every style field concrete, fills/strokes resolved. Newlines are preserved; the renderer splits on `\n`. */
-export interface ResolvedTextSpan {
-    text: string;
-    fontFamily: string;
-    fontSize: number;
-    fontWeight: number;
-    fontStyle: FontStyle;
-    letterSpacing: number;
-    fill: FillResolved[];
-    stroke: StrokeResolved[];
-}
 
 /** A stretch of a `Text` node's string set apart from the rest: `[start, end)` offsets, an absent field being the node's own. */
 export interface TextRun {
@@ -77,3 +52,32 @@ export interface TextStyle {
 
 /** A {@link TextStyle} key that shapes text rather than paints it. */
 export type TextShapingKey = Exclude<keyof TextStyle, "fill" | "stroke" | "shadow">;
+
+/**
+ * One letter's pose, away from where layout set it: `x`, `y` and `blur` in ems (fractions of the letter's type
+ * size, so a pose reads the same at any size), `y` up; `rotation` clockwise in degrees, about the letter's centre
+ * like `scale`. A field left out sits at rest.
+ */
+export interface LetterPose {
+    x?: number;
+    y?: number;
+    scale?: number;
+    rotation?: number;
+    opacity?: number;
+    blur?: number;
+}
+
+/** A {@link LetterPose} with every field stated. */
+export type ResolvedLetterPose = Required<LetterPose>;
+
+/** A run of the string a pose moves, `[start, end)` offsets as {@link TextRun}'s: one letter, or a word in the `"words"` units. */
+export interface LetterRange {
+    start: number;
+    end: number;
+}
+
+/** What a renderer reads: a letter's offsets in the string and its pose, as {@link LetterPose} measures it. Only letters off rest are listed. */
+export interface PosedLetter extends LetterRange, ResolvedLetterPose {}
+
+/** What a staggered text animation moves as one: each letter, or each word. */
+export type LetterUnit = "letters" | "words";

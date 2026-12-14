@@ -22,7 +22,7 @@ const blue = fillOps.resolve("#0000ff" as never);
 function segment(text: string, over: Partial<TextSegment> = {}): TextSegment {
     return {
         text, fontFamily: "Inter", fontSize: 40, fontStyle: "normal", fontWeight: 400, letterSpacing: 0,
-        textDecoration: "none", opacity: 1, x: 0, y: 0, scale: 1, rotation: 0, fill: red, stroke: [], ...over,
+        textDecoration: "none", opacity: 1, fill: red, stroke: [], ...over,
     };
 }
 
