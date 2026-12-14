@@ -178,11 +178,11 @@ describe("command metadata", () => {
         // them in, general before specific. `Node` contributes the generic prop
         // tween, the save-stack rollback and the structural insert, `Node2D` the
         // transform, box and effect helpers and the two emphases, then the Rect
-        // component its `Paint` commands, in the module's order.
+        // component its `Paint` then `Flow` commands, in each module's order.
         expect(meta.map(m => m.key)).toEqual([
             "to", "restore", "addChildAt",
             "moveTo", "fadeTo", "rotateTo", "scaleTo", "layoutTo", "pulse", "wiggle", "effectTo", "removeChildAt", "reparent",
-            "fillTo", "strokeTo", "shadowTo", "overlayTo", "progressTo", "flash",
+            "fillTo", "strokeTo", "shadowTo", "overlayTo", "progressTo", "flash", "staggerChildrenIn", "staggerChildrenOut",
             "slide", "vanish",
         ]);
     });

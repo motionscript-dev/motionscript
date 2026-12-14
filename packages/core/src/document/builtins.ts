@@ -19,7 +19,7 @@ import { Video } from "@/components/builtins/media/media";
 import { AudioBus, SoundNode } from "@/components/builtins/audio/audio";
 import { Canvas2D } from "@/components/trees/root/canvas2d-node";
 import { Provider, ThemeProvider } from "@/components/builtins/providers/providers";
-import { DefaultTextStyle, NumberNode, RichText, Text } from "@/components/builtins/text/text";
+import { DefaultTextStyle, NumberNode, Text } from "@/components/builtins/text/text";
 import { Canvas3D } from "@/components/builtins/three/canvas3d";
 import {
     Box3D, Capsule3D, Circle3D, Cone3D, Cylinder3D, Extrude3D, Group3D, Instances3D, Lathe3D, Line3D, Mesh3D, Model3D,
@@ -74,7 +74,6 @@ const NODE_TYPES: Record<string, NodeConstructor> = {
     "rotated-box": RotatedBox as unknown as NodeConstructor,
 
     text: Text as unknown as NodeConstructor,
-    richtext: RichText as unknown as NodeConstructor,
     number: NumberNode as unknown as NodeConstructor,
 
     video: Video as unknown as NodeConstructor,

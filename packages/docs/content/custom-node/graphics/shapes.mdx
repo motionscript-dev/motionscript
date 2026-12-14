@@ -179,7 +179,7 @@ new Graphics2D()
 
 `PathBuilder.toPathState(props)` attaches the frame, or any other shape prop, to a built path.
 
-## `text` and `richText`
+## `text`
 
 Text as part of a drawing rather than as a node. Use it for axis labels, legends and callouts, where a `Text` node would be more machinery than the job needs.
 
@@ -202,8 +202,6 @@ Text as part of a drawing rather than as a node. Use it for axis labels, legends
 | `textDecoration` | `TextDecoration` | `'none'` | Underline or line-through, painted with the text |
 | `wrap` | `boolean` | `false` | Wrap to `width` |
 | `path` | `PathData` | `null` | Wrap the glyphs along a path |
-
-`richText` takes `spans` instead of `text`, for runs with mixed styling. It is the drawn form of the [`RichText` node](/docs/components/basic/rich-text).
 
 Anything that needs layout, measurement, or animation with `.to()` should be a [`Text` node](/docs/components/basic/text).
 

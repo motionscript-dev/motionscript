@@ -117,33 +117,6 @@ describe('textOps.styleProps', () => {
     });
 });
 
-describe('textOps.flatten', () => {
-    const base = {
-        fontFamily: 'Inter', fontSize: 16, fontWeight: 400, fontStyle: 'normal' as const,
-        letterSpacing: 0, fill: [], stroke: [],
-    };
-
-    it('inherits from the parent span and lets a child override', () => {
-        const out = textOps.flatten([
-            { fontWeight: 700, children: [{ text: 'a' }, { text: 'b', fontWeight: 300 }] },
-        ], base);
-        expect(out.map(s => [s.text, s.fontWeight, s.fontFamily])).toEqual([
-            ['a', 700, 'Inter'],
-            ['b', 300, 'Inter'],
-        ]);
-    });
-
-    it("contributes a span's own text before its children's", () => {
-        const out = textOps.flatten([{ text: 'x', children: [{ text: 'y' }] }], base);
-        expect(out.map(s => s.text)).toEqual(['x', 'y']);
-    });
-
-    it("resolves a span's paint", () => {
-        const [span] = textOps.flatten([{ text: 'a', fill: '#ff0000' }], base);
-        expect(span.fill.length).toBeGreaterThan(0);
-    });
-});
-
 describe('textOps.applyCase', () => {
     it('leaves the text as typed for none', () => {
         expect(textOps.applyCase('Hello World', 'none')).toBe('Hello World');

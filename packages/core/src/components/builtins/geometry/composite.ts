@@ -18,7 +18,7 @@ import type { MaskMode } from "@/attributes/mask/mask";
 export const BooleanGroup = component2d({
     key: "boolean",
     state: { ...Paint.state, ...Flow.state, op: Types.oneOf(["union", "subtract", "intersect", "exclude"]) },
-    commands: { ...Paint.commands },
+    commands: { ...Paint.commands, ...Flow.commands },
     measure: (measurer, state, children) => Flow.measure(measurer, state, children, Paint.inset(state)),
     layout: (box, state, children) => Flow.layout(box, state, children, Paint.inset(state)),
     render: (ctx, state) => ctx.merge(state.op, state),

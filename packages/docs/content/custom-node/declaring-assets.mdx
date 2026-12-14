@@ -14,7 +14,7 @@ Most custom nodes never write `load`. The entries declare themselves:
 | `Types.image`, `Types.video` | its file |
 | `Types.font` | its family |
 | the built-in `effects` | images its effects use |
-| `Text`, `RichText`, and `TextLayout.load` | the font family, and the fonts and paints of any run |
+| `Text` and `TextLayout.load` | the font family, and the fonts and paints of any run |
 | `Video` | its source |
 | a 3D component | whatever its `render` draws: textures, models, an environment (`ctx.declaring` is true on that pass, so costly geometry can be left out) |
 

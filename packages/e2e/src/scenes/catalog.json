@@ -114,6 +114,12 @@
     "description": "Animated path morph between two shapes"
   },
   {
+    "id": "layout-stagger-children",
+    "name": "LayoutStaggerChildren",
+    "section": "Layout",
+    "description": "`staggerChildrenIn` on a row: cards rise into their slots one after another"
+  },
+  {
     "id": "rect-layout-row",
     "name": "RectLayoutRow",
     "section": "Layout",
@@ -240,6 +246,18 @@
     "description": "Write On: `end` animated 0 to 1 reveals the text character by character"
   },
   {
+    "id": "text-stagger-in",
+    "name": "TextStaggerIn",
+    "section": "Text",
+    "description": "`staggerIn` Blur rise: letters rise, fade in and sharpen one after another"
+  },
+  {
+    "id": "text-letter-poses",
+    "name": "TextLetterPoses",
+    "section": "Text",
+    "description": "`letters`: each letter moved, turned, scaled, faded or blurred on its own; `animateLetters` settles three"
+  },
+  {
     "id": "text-on-path",
     "name": "TextOnPath",
     "section": "Text",
@@ -282,16 +300,16 @@
     "description": "Outside text stroke over overlapping glyphs — traces the union only"
   },
   {
-    "id": "richtext-basic",
-    "name": "RichtextBasic",
+    "id": "text-runs",
+    "name": "TextRuns",
     "section": "Text",
-    "description": "RichText with nested spans, each a different style"
+    "description": "Text with `runs`: stretches of one string, each a different style"
   },
   {
-    "id": "richtext-inline-stroke",
-    "name": "RichtextInlineStroke",
+    "id": "text-run-stroke",
+    "name": "TextRunStroke",
     "section": "Text",
-    "description": "RichText span with stroke applied to one word"
+    "description": "Text run with a stroke applied to one word"
   },
   {
     "id": "number-node-integer",

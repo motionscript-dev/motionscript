@@ -277,10 +277,22 @@ fn apply_op(scene: &mut Scene, r: &mut Reader, rev: u64, touched: &mut Vec<u32>)
                     runs.push(TextRun { text, style: RunStyle { family, size, weight, slant, letter_spacing } });
                 }
                 let path = r.u()?;
+                let count = r.u()? as usize;
+                let mut letters = Vec::with_capacity(count);
+                for _ in 0..count {
+                    let (start, end) = (r.u()?, r.u()?);
+                    let [x, y, scale, rotation] = r.f4()?;
+                    let (opacity, blur) = (r.f()?, r.f()?);
+                    letters.push(ms_text::LetterPose { start, end, x, y, scale, rotation, opacity, blur });
+                }
                 let font_size = if size > 0.0 { FontSize::Px(size) } else { FontSize::Autofit };
                 let state = TextBlockState { runs, font_size, min_font_size, line_height, align, vertical_align, wrap, width, height };
-                let rev = scene.revision + 1;
-                scene.text[id] = Some(TextNode { state, rev, decorations, run_paints, path });
+                // Only poses changed: keep the layout.
+                let rev = match &scene.text[id] {
+                    Some(old) if old.state == state && old.decorations == decorations && old.run_paints == run_paints && old.path == path => old.rev,
+                    _ => scene.revision + 1,
+                };
+                scene.text[id] = Some(TextNode { state, rev, decorations, run_paints, path, letters });
             }
             OP_EFFECTS => {
                 let id = r.u()? as usize;
@@ -450,6 +462,34 @@ mod tests {
         // An op the node stops sending is a change too (CREATE reset it).
         apply(&mut s, &frame(0.5)[..10]).unwrap();
         assert_eq!(s.content_rev[1], s.revision);
+    }
+
+    /// Text node 0's state: "ab" in Inter at `size`, with letter 1 raised by `y` ems.
+    fn text(size: f32, y: f32) -> Vec<u32> {
+        let s = |text: &str| {
+            let mut w = vec![text.len() as u32];
+            w.extend(text.as_bytes().chunks(4).map(|c| c.iter().enumerate().fold(0u32, |a, (i, &b)| a | (b as u32) << (8 * i))));
+            w
+        };
+        let mut w = vec![OP_TEXT, 0, 2, 1, 0, size.to_bits(), 0, 0, 0, 0, 1, 0, NONE, size.to_bits(), 400f32.to_bits(), 0, 0];
+        w.extend(s("Inter"));
+        w.extend(s("ab"));
+        w.extend([NONE, 1, 1, 2, 0, y.to_bits(), 1f32.to_bits(), 0, 1f32.to_bits(), 0]);
+        w
+    }
+
+    #[test]
+    fn moving_letters_keeps_the_layout() {
+        let mut s = Scene::new();
+        apply(&mut s, &[OP_CREATE, 0, 5]).unwrap();
+        apply(&mut s, &text(20.0, 0.0)).unwrap();
+        let rev = s.text[0].as_ref().unwrap().rev;
+        apply(&mut s, &text(20.0, 0.5)).unwrap();
+        let node = s.text[0].as_ref().unwrap();
+        assert_eq!(node.rev, rev);
+        assert_eq!((node.letters.len(), node.letters[0].start, node.letters[0].y), (1, 1, 0.5));
+        apply(&mut s, &text(30.0, 0.5)).unwrap();
+        assert_ne!(s.text[0].as_ref().unwrap().rev, rev, "a new size lays the block out again");
     }
 
     #[test]

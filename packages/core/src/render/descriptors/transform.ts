@@ -9,6 +9,8 @@ export interface TransformState {
     width: number;
     height: number;
     opacity: number;
+    /** Blur radius in pixels over the node and its subtree, as one layer. Optional so per-shape descriptors that extend this state needn't carry it. */
+    blur?: number;
     /** Layer blend mode. `'pass-through'` (the default) does not isolate the node; any other mode isolates it and blends its flattened result against the backdrop. Optional so per-shape descriptors that extend this state needn't carry it. */
     blend?: NodeBlendMode;
     rotation: number;

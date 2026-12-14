@@ -8,6 +8,7 @@ export interface OutlineShaper {
     text_outlines(
         text: string, runs: Float32Array, families: string, fontSize: number, minFontSize: number, lineHeight: number,
         align: number, valign: number, wrap: boolean, width: number, height: number, decorations: Uint8Array, path: Float32Array,
+        letters: Float32Array,
     ): Float32Array;
 }
 
@@ -51,6 +52,7 @@ export function textOutlines(shaper: OutlineShaper, spec: TextSpec): TextOutline
         text, new Float32Array(runs), families.join("\n"), size, spec.minFontSize ?? 0, spec.lineHeight ?? 0,
         ALIGN[spec.align ?? "center"], VALIGN[spec.verticalAlign ?? "center"], !!spec.wrap, spec.width ?? 0, spec.height ?? 0,
         decorations, spec.path ? polyline(spec.path) : new Float32Array(0),
+        Float32Array.from((spec.letters ?? []).flatMap((l) => [l.start, l.end, l.x, l.y, l.scale, l.rotation, l.opacity, l.blur])),
     );
     return decode(flat);
 }

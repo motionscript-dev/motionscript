@@ -56,8 +56,8 @@ Screenshots: first, mid, and last frame of each scene.
 - [ ] `text-autofit`: Text with `"autofit"` size scaling to bounds
 - [ ] `text-on-path`: Text laid along a circular/curved SVG path
 - [ ] `text-fill-gradient`: Text with a gradient fill instead of solid color
-- [ ] `richtext-basic`: RichText with nested spans, each a different style
-- [ ] `richtext-inline-stroke`: RichText span with stroke applied to one word
+- [ ] `text-runs`: Text with `runs`, stretches of one string each a different style
+- [ ] `text-run-stroke`: Text run with a stroke applied to one word
 - [ ] `number-node-integer`: NumberNode counting from 0 to 1000
 - [ ] `number-node-currency`: NumberNode formatted as currency
 - [ ] `number-node-percent`: NumberNode formatted as percentage

@@ -720,7 +720,8 @@ impl FrameBuilder {
             }
             return if is_empty(&b) && placed.is_empty() { empty_rect() } else { outset(b, size * 1.2) };
         }
-        outset([sx, sy, sx + t.layout.layout_width, sy + t.layout.height], size * 0.3)
+        let reach = s.text.get(id as usize).and_then(|n| n.as_ref()).map(|n| ms_text::letters_reach(&n.letters)).unwrap_or(0.0);
+        outset([sx, sy, sx + t.layout.layout_width, sy + t.layout.height], size * (0.3 + reach))
     }
 
     /// World transform and device bounds of node `id` and its subtree. A
@@ -1827,30 +1828,50 @@ impl FrameBuilder {
         let weight_of = |run: &ms_text::GlyphRun| {
             run.wght.unwrap_or_else(|| t.para.runs.get(run.run as usize).map(|r| r.style.weight).unwrap_or(400.0))
         };
-        // (glyph run, glyph id, glyph → node transform, paint offset)
-        let mut items: Vec<(usize, u32, Xf, [f32; 2])> = Vec::new();
+        // (glyph run, glyph id, glyph → node transform, paint offset, letter pose)
+        let mut items: Vec<(usize, u32, Xf, [f32; 2], Option<(ms_text::LetterPose, f32)>)> = Vec::new();
         match &t.placed {
             Some(placed) => {
+                // A text on a path draws its letters where the path puts them.
                 for g in placed {
-                    items.push((g.run as usize, g.id, lift(&g.matrix()), [g.x, g.y]));
+                    items.push((g.run as usize, g.id, lift(&g.matrix()), [g.x, g.y], None));
                 }
             }
             None => {
+                let letters: &[ms_text::LetterPose] = s.text.get(id as usize).and_then(|n| n.as_ref()).map(|n| n.letters.as_slice()).unwrap_or(&[]);
+                let posed = ms_text::pose_glyphs(&t.para, &t.layout, letters);
+                let mut k = 0;
                 for (ri, run) in t.layout.runs.iter().enumerate() {
                     for g in &run.glyphs {
                         let (ox, oy) = (sx + g.x, sy + g.y);
-                        items.push((ri, g.id, [1.0, 0.0, 0.0, 1.0, ox, oy, 0.0, 0.0, 1.0], [ox, oy]));
+                        let mut gt = [1.0, 0.0, 0.0, 1.0, ox, oy, 0.0, 0.0, 1.0];
+                        let mut pose = None;
+                        if let Some(Some(p)) = posed.get(k) {
+                            // The pose is in paragraph space: shifted into block space, ahead of the glyph's placement.
+                            let [a, b, c, d, e, f] = p.matrix;
+                            gt = mul(&lift(&[a, b, c, d, e + sx - (a * sx + c * sy), f + sy - (b * sx + d * sy)]), &gt);
+                            pose = Some((letters[p.pose as usize], p.size));
+                        }
+                        items.push((ri, g.id, gt, [ox, oy], pose));
+                        k += 1;
                     }
                 }
             }
         }
-        // Each run paints with its own paint when it has one (rich text spans:
-        // a fill node carries the spans' fills, a stroke node their strokes).
+        // Blurred letters, drawn into a blur layer per radius once the rest is down.
+        let mut blurred: Vec<(f32, Outline, Xf, f32, u32, [f32; 2])> = Vec::new();
+        let device_scale = self.scales[id as usize][0];
+        // Each run paints with its own paint when it has one (a Text's styled
+        // segments: a fill node carries their fills, a stroke node their strokes).
         let run_paint = |src: usize| match t.run_paints.get(src) {
             Some(&p) if p != NONE => p,
             _ => paint,
         };
-        for (ri, glyph, gt, offset) in items {
+        for (ri, glyph, gt, offset, pose) in items {
+            let alpha = alpha * pose.map(|(p, _)| p.opacity.clamp(0.0, 1.0)).unwrap_or(1.0);
+            if alpha <= 0.0 {
+                continue;
+            }
             let run = &t.layout.runs[ri];
             let paint = run_paint(run.run as usize);
             let weight = weight_of(run);
@@ -1878,6 +1899,12 @@ impl FrameBuilder {
             // Glyphs sit exactly where layout puts them: no pixel snapping,
             // so slowly moving or scaling text glides instead of stepping.
             let gm = mul(m, &gt);
+            // A blur's radius in ems; the blur pass takes a sigma of half the radius, as a node's blur does.
+            let sigma = pose.map(|(p, size)| p.blur.max(0.0) * size * 0.5 * device_scale).unwrap_or(0.0);
+            if sigma >= 0.25 {
+                blurred.push(((sigma * 4.0).round() / 4.0, o, gm, alpha, paint, offset));
+                continue;
+            }
             Self::push_outline(out, &gm, alpha, paint, o, aa);
             let p = out.prims.last_mut().unwrap();
             p.radii[0] = offset[0];
@@ -1941,6 +1968,29 @@ impl FrameBuilder {
                 }
                 Self::push_prim(out, p);
             }
+        }
+        blurred.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let saved_rect = out.cur_rect;
+        for group in blurred.chunk_by(|a, b| a.0 == b.0) {
+            let sigma = group[0].0;
+            let r = group.iter().fold(empty_rect(), |r, (_, o, gm, ..)| union(r, map_rect(gm, o.bounds)));
+            let r = outset(r, 3.0 * sigma + 2.0);
+            let rect = [r[0].floor() as i32, r[1].floor() as i32, r[2].ceil() as i32, r[3].ceil() as i32];
+            let (li, saved) = out.begin_layer(Layer { rect, opacity: 1.0, blend: BLEND_NORMAL, filter: DevFilter::Blur { sigma }, ..Default::default() });
+            out.cur_rect = r;
+            for &(_, o, gm, alpha, paint, offset) in group {
+                Self::push_outline(out, &gm, alpha, paint, o, aa);
+                let p = out.prims.last_mut().unwrap();
+                p.radii[0] = offset[0];
+                p.radii[1] = offset[1];
+                if paint == NONE {
+                    p.color = [0.0, 0.0, 0.0, 1.0];
+                }
+            }
+            out.end_layer(li, saved);
+        }
+        if !blurred.is_empty() {
+            out.cur_rect = saved_rect;
         }
         self.texts.insert(id, t);
     }

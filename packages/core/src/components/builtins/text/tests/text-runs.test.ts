@@ -77,3 +77,27 @@ describe('Text runs', () => {
         expect(t.measure({ maxWidth: 30 }, scope).height).toBe(10 + 20);
     });
 });
+
+describe('Text letters', () => {
+    const drawn = (t: Text) => {
+        const n = laidOut(t as unknown as Node2D);
+        recorded(n);
+        return textStateOf(n)!;
+    };
+
+    it('sends the posed letters, by their offsets in the cased string, and nothing at rest', () => {
+        const state = drawn(new Text({ text: 'ab', textCase: 'upper', letters: [null, { y: 0.25, blur: 0.1 }] }));
+        expect(state.text).toBe('AB');
+        expect(state.letters).toEqual([{ start: 1, end: 2, x: 0, y: 0.25, scale: 1, rotation: 0, opacity: 1, blur: 0.1 }]);
+        expect(drawn(new Text({ text: 'ab' })).letters).toEqual([]);
+    });
+
+    it('measures the same posed or not', () => {
+        const posed = new Text({ text: 'abc', fontSize: 10, letters: [{ x: 3, scale: 4 }] });
+        expect(posed.measure({}, scope)).toEqual(new Text({ text: 'abc', fontSize: 10 }).measure({}, scope));
+    });
+
+    it('cuts no segments for poses alone', () => {
+        expect(buildSegments(new Text({ text: 'abc', letters: [{ opacity: 0 }] }))).toBeNull();
+    });
+});

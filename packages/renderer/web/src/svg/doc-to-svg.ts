@@ -324,6 +324,8 @@ class Writer {
         if (n.stroke?.paint.kind === "image") return true;
         if (n.fill?.kind === "image" && (n.kind === "text" || n.kind === "compound" || !this.imageOf(n.fill.image))) return true;
         if (n.text?.runs.some((r) => paintRasters(r.paint) || r.paint?.kind === "image")) return true;
+        // A letter part faded or blurred has no path of its own to carry it.
+        if (n.text?.letters?.some((l) => (l.opacity > 0 && l.opacity < 1) || l.blur > 0)) return true;
         if (n.kind === "text" && !this.textOf(n) && this.options.text !== "text") return true;
         if (n.kind === "compound" && n.stroke && (n.members ?? []).some((mm) => memberOp(mm) !== "union")) return true;
         return false;

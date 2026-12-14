@@ -62,8 +62,7 @@ impl Align {
     }
 }
 
-/// The shaping inputs of one rich run (core's `TextSegment` / `ResolvedTextSpan`
-/// minus paint).
+/// The shaping inputs of one styled run (core's `TextSegment` minus paint).
 #[derive(Clone, Debug, PartialEq)]
 pub struct RunStyle {
     pub family: String,
@@ -79,7 +78,7 @@ impl RunStyle {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct TextRun {
     pub text: String,
     pub style: RunStyle,

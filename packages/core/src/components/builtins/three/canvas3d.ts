@@ -21,7 +21,7 @@ export const Canvas3D = component2d({
     key: "canvas3d",
     state: { ...Paint.state, ...Flow.state, ...Corners.state, ...View3D.state },
     defaults: { width: "fill", height: "fill" },
-    commands: { ...Paint.commands, ...View3D.commands },
+    commands: { ...Paint.commands, ...Flow.commands, ...View3D.commands },
     allowedChildren: ["2d", "3d"],
     load: (loader, state) => View3D.load(loader, undefined, state),
     measure: (measurer, state, children) => Flow.measure(measurer, state, children, Paint.inset(state)),

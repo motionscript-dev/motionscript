@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { ManifestAssetCatalog } from "@/assets/catalog";
 import { Rect } from "@/components/builtins/geometry/geometry";
-import { NumberNode, RichText, Text } from "@/components/builtins/text/text";
+import { NumberNode, Text } from "@/components/builtins/text/text";
 import { parentIssue } from "@/document/placement";
 import { asProjectDocument } from "@/document/project";
 import { Registry } from "@/document/registry";
@@ -12,7 +12,6 @@ import { precompFor } from "@/runtime/document.fixtures";
 const LEAVES = [
     ["text", Text],
     ["number", NumberNode],
-    ["richtext", RichText],
 ] as const;
 
 const registry = new Registry();

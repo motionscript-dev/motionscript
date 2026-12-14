@@ -33,7 +33,7 @@ Five tables, one value per key:
 | Clip root and structural | `canvas2d`, `provider`, `theme-provider`, `default-text-style` |
 | Geometry | `rect`, `ellipse`, `path`, `sketch`, `polygon`, `polygram`, `boolean`, `mask`, `triangle`, `rightTriangle`, `pentagon`, `hexagon`, `octagon`, `star` |
 | Layout | `camera`, `orbitCamera`, `rotated-box`, `repeater`, `parallax` |
-| Text | `text`, `richtext`, `number` |
+| Text | `text`, `number` |
 | Media | `video` |
 | Audio | `audioBus`, `sound` |
 | 3D scene | `canvas3d`, `group3d`, `mesh3d` |

@@ -17,7 +17,7 @@ import type { Node2DProps } from "@/components/trees/2d/node2d";
 export const Camera = component2d({
     key: "camera",
     state: { ...Paint.state, ...Flow.state, ...Aim.state, ...Corners.state },
-    commands: { ...Paint.commands, ...Aim.commands },
+    commands: { ...Paint.commands, ...Flow.commands, ...Aim.commands },
     measure: (measurer, state, children) => Flow.measure(measurer, state, children, Paint.inset(state)),
     layout: (box, state, children) => Flow.layout(box, state, children, Paint.inset(state)),
     render: (ctx, state) => Paint.draw(ctx, state, Corners.rect(ctx.size, state), { children: () => Aim.camera(ctx, state) }),

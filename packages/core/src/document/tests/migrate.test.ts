@@ -22,9 +22,9 @@ const project = (clip: object, over: Record<string, unknown> = {}): ProjectDocum
     ({ kind: "project", name: "P", tracks: [{ id: "t", duration: 1, clip }], ...over }) as ProjectDocument;
 
 describe("a document's format version", () => {
-    it("starts again at 1 with no steps, so nothing a 0.x engine wrote is read", () => {
-        expect(DOCUMENT_FORMAT_VERSION).toBe(1);
-        expect(DOCUMENT_MIGRATIONS).toEqual([]);
+    it("started again at 1, so nothing a 0.x engine wrote is read, and has a step for each format since", () => {
+        expect(DOCUMENT_FORMAT_VERSION).toBe(2);
+        expect(DOCUMENT_MIGRATIONS.map((m) => m.from)).toEqual([1]);
     });
 
     it("is its formatVersion, or the current one when it has none", () => {
@@ -43,7 +43,7 @@ describe("a document's format version", () => {
         expect(validateDocument(still()).valid).toBe(true);
         expect(validateDocument(still({ formatVersion: 1 })).valid).toBe(true);
         expect(validateDocument(still({ formatVersion: 0 })).issues.map((i) => i.path)).toEqual(["formatVersion"]);
-        expect(validateDocument(still({ formatVersion: 2 })).issues.map((i) => i.path)).toEqual(["formatVersion"]);
+        expect(validateDocument(still({ formatVersion: DOCUMENT_FORMAT_VERSION + 1 })).issues.map((i) => i.path)).toEqual(["formatVersion"]);
     });
 });
 
@@ -123,6 +123,53 @@ describe("the runner, over steps of its own", () => {
 
     it("names a gap in the steps", () => {
         expect(() => migrateDocumentWith(still({ formatVersion: 1 }), [steps[1]], 3)).toThrow("No document migration from format 1 to 2.");
+    });
+});
+
+describe("format 1 to 2: richtext rows become text rows", () => {
+    const rich = (props: Record<string, unknown>) =>
+        still({ formatVersion: 1, nodes: [{ id: "r", type: "richtext", parentId: null, layerOrder: 0, props }] });
+
+    it("flattens the span tree into the text and one run per styled span, children inheriting", () => {
+        const { document, changes } = migrateDocument(rich({
+            fontSize: 44, fill: "white",
+            spans: [
+                { text: "Plain " },
+                { text: "bold", fontWeight: 800, fill: "accent", children: [{ text: " and italic", fontStyle: "italic" }] },
+                { text: "." },
+            ],
+        }));
+        expect(document.nodes[0]).toEqual({
+            id: "r", type: "text", parentId: null, layerOrder: 0,
+            props: {
+                fontSize: 44, fill: "white", text: "Plain bold and italic.",
+                runs: [
+                    { start: 6, end: 10, fontWeight: 800, fill: "accent" },
+                    { start: 10, end: 21, fontWeight: 800, fill: "accent", fontStyle: "italic" },
+                ],
+            },
+        });
+        expect(document.formatVersion).toBe(2);
+        expect(changes.map((c) => c.path)).toEqual(["nodes[0].type"]);
+    });
+
+    it("takes a single span, and leaves runs off when no span styles anything", () => {
+        expect(migrateDocument(rich({ spans: { text: "One" } })).document.nodes[0].props).toEqual({ text: "One" });
+        expect(migrateDocument(rich({})).document.nodes[0].props).toEqual({ text: "" });
+    });
+
+    it("drops a command's spans, which a text has no prop for", () => {
+        const doc = { ...rich({ spans: [] }), kind: "composition", commands: [
+            { id: "c", type: "to", targetId: "r", at: 0, duration: 1, args: { spans: [{ text: "x" }], opacity: 0 } },
+        ] };
+        const { document, changes } = migrateDocument(doc as never) as { document: { commands: { args: unknown }[] }; changes: { path: string }[] };
+        expect(document.commands[0].args).toEqual({ opacity: 0 });
+        expect(changes.map((c) => c.path)).toEqual(["nodes[0].type", "commands[0].args.spans"]);
+    });
+
+    it("leaves a document with no richtext as it was, apart from its stamp", () => {
+        const doc = still({ formatVersion: 1 });
+        expect(migrateDocument(doc).document).toEqual({ ...doc, formatVersion: 2 });
     });
 });
 

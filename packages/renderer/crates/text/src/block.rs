@@ -31,11 +31,11 @@ pub enum FontSize {
     Autofit,
 }
 
-/// The shaping fields of a `TextState` (or a `RichTextState`): what
+/// The shaping fields of a `TextState`: what
 /// `layoutTextBlock` reads. Paint, transform and decoration are the renderer's.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct TextBlockState {
-    /// Styled runs (core's `segments`, or `RichText` spans). A plain Text node
+    /// Styled runs (core's `segments`). A plain Text node
     /// is one run. With more than one run, `font_size` is ignored (each run
     /// carries its size, already resolved to the probe size for autofit).
     pub runs: Vec<TextRun>,

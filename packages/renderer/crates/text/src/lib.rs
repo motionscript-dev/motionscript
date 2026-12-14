@@ -9,6 +9,7 @@ pub mod block;
 pub mod flat;
 pub mod font;
 pub mod layout;
+pub mod letters;
 pub mod on_path;
 pub mod outline;
 pub mod outlines;
@@ -22,6 +23,7 @@ pub use block::{block_shift, FontSize, TextBlockLayout, TextBlockLine, TextBlock
 pub use on_path::{place_on_path, PlacedGlyph, Polyline};
 pub use outline::GlyphPath;
 pub use outlines::{OutlineLine, TextOutlines};
+pub use letters::{letters_reach, pose_glyphs, LetterPose, PosedGlyph};
 pub use layout::{Align, Glyph, GlyphRun, Layouter, Line, Paragraph, ParagraphLayout, RunStyle, TextRun};
 
 /// Fonts plus a reusable layouter: the object a host keeps.

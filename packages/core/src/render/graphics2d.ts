@@ -5,7 +5,6 @@ import type { LineState } from "./descriptors/line";
 import type { PolygonState } from "./descriptors/polygon";
 import type { PolygramState } from "./descriptors/polygram";
 import type { TextState } from "./descriptors/text";
-import type { RichTextState } from "./descriptors/richtext";
 import type { ShapeAlignmentInput } from "./descriptors/shape";
 import { PathBuilder } from "./descriptors/path-builder";
 import type { Fill } from "@/attributes/shape/fill/chain";
@@ -33,8 +32,7 @@ export type GraphicsShapeOp =
     | { kind: "line"; state: Partial<LineState> }
     | { kind: "polygon"; state: Partial<PolygonState> & ShapeAlignmentInput }
     | { kind: "polygram"; state: Partial<PolygramState> & ShapeAlignmentInput }
-    | { kind: "text"; state: Partial<TextState> & ShapeAlignmentInput }
-    | { kind: "richText"; state: Partial<RichTextState> & ShapeAlignmentInput };
+    | { kind: "text"; state: Partial<TextState> & ShapeAlignmentInput };
 
 /** One recorded operation: shape ops declare geometry; paint ops (fill/stroke/shadow) apply to the accumulated shapes; cut/mask ops composite. Replayed in order via `RenderContext2D.draw()`. */
 export type GraphicsOp =
@@ -49,7 +47,7 @@ export type GraphicsOp =
     | { kind: "effects"; effects: NodeEffect[] };
 
 const SHAPE_KINDS = new Set<GraphicsOp["kind"]>([
-    "rect", "ellipse", "path", "line", "polygon", "polygram", "text", "richText",
+    "rect", "ellipse", "path", "line", "polygon", "polygram", "text",
 ]);
 
 /**
@@ -117,11 +115,6 @@ export class Graphics2D {
 
     text(state: Partial<TextState> & ShapeAlignmentInput): this {
         this._ops.push({ kind: "text", state });
-        return this;
-    }
-
-    richText(state: Partial<RichTextState> & ShapeAlignmentInput): this {
-        this._ops.push({ kind: "richText", state });
         return this;
     }
 

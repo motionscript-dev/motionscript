@@ -177,12 +177,12 @@ export interface TextRunSpec {
     italic?: boolean;
     letterSpacing?: number;
     decoration?: "underline" | "lineThrough";
-    /** This run's own fill (rich text spans); default: the node's fill. */
+    /** This run's own fill (a styled stretch of a Text); default: the node's fill. */
     paint?: Paint;
 }
 
 /**
- * A text block, as core's TextState/RichTextState reaches the renderer. The
+ * A text block, as core's TextState reaches the renderer. The
  * node's local space is block-local: the block is centred on the origin.
  */
 export interface TextSpec {
@@ -200,6 +200,25 @@ export interface TextSpec {
     minFontSize?: number;
     /** Text on a path (path space = the node's local space; one line). */
     path?: PathData;
+    /** Letters drawn away from where layout set them (ignored on a path). */
+    letters?: LetterSpec[];
+}
+
+/**
+ * A letter's pose, as core's `PosedLetter` but y down: the glyphs whose
+ * cluster starts in `[start, end)` (UTF-16 offsets into the joined runs) move
+ * by `x`, `y`, blur by `blur` (all in ems of their run's size), scale and turn
+ * clockwise by `rotation` degrees about the letter's centre, and fade.
+ */
+export interface LetterSpec {
+    start: number;
+    end: number;
+    x: number;
+    y: number;
+    scale: number;
+    rotation: number;
+    opacity: number;
+    blur: number;
 }
 
 /** How a compound member combines with the members before it. */

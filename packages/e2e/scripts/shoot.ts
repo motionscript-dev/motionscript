@@ -124,7 +124,7 @@ function assetsDirFor(projectRoot: string): string | undefined {
  * **The upright face only.** `registerFont` aliases a file to a family name and
  * the provider then picks among the faces under that alias without consulting
  * the requested style, so adding `inter-italic.ttf` beside the regular sets
- * *every* Inter scene in oblique. One scene (`richtext-basic`) asks for an
+ * *every* Inter scene in oblique. One scene (`text-runs`) asks for an
  * italic run and gets an upright one; forty render correctly, which is the right
  * side of that trade until the adapter can register a face's style.
  */

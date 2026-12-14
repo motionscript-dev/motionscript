@@ -89,7 +89,7 @@ describes *what* should be drawn and *how it changes over time*, leaving the
   `component3d`, `componentAudio`) that lower a spec onto them; `modules/`
   the spread-in behaviours; `builtins/` the built-in components by family:
   geometry (`Rect`, `Ellipse`, `Path`, `Polygon`, `Polygram`, `BooleanGroup`,
-  `MaskGroup`), text (`Text`, `RichText`), media (`Video`), layout
+  `MaskGroup`), text (`Text`), media (`Video`), layout
   (`Camera`), audio and 3D.
 - **`attributes/`**: the animatable properties of nodes: layout, shape (fill,
   stroke, corners, shadow, filters/effects, paths), text, and audio. Each

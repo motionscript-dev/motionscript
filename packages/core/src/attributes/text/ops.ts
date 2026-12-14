@@ -6,14 +6,14 @@ import { getTypographyPreset } from "@/attributes/shape/fill/color/parser";
 import { strokeOps, type StrokeResolved } from "@/attributes/shape/stroke/stroke";
 import { shadowOps, type ShadowResolved } from "@/attributes/shape/shadow/shadow";
 import { lerpNumber } from "@/tween/lerp";
-import type { ResolvedTextSpan, TextCase, TextShapingKey, TextSpan, TextStyle } from "./types";
+import type { TextCase, TextShapingKey, TextStyle } from "./types";
 
 export const TEXT_STYLE_KEYS = [
     'fontFamily', 'fontSize', 'fontWeight', 'fontStyle',
     'letterSpacing', 'lineHeight', 'textAlign', 'fill', 'stroke', 'shadow',
 ] as const satisfies readonly (keyof TextStyle)[];
 
-/** Keys a drawn `text`/`richText` op can inherit; `fill`/`stroke`/`shadow` are absent because in a `Graphics2D` they are group-scoped ops, and defaulting one would change which shapes the group's paint covers. */
+/** Keys a drawn `text` op can inherit; `fill`/`stroke`/`shadow` are absent because in a `Graphics2D` they are group-scoped ops, and defaulting one would change which shapes the group's paint covers. */
 export const TEXT_SHAPING_KEYS = [
     'fontFamily', 'fontSize', 'fontWeight', 'fontStyle',
     'letterSpacing', 'lineHeight', 'textAlign',
@@ -37,9 +37,6 @@ export interface TextOps {
     /** A style as `Text` constructor props: unset keys dropped, the family falling back to the host's. */
     styleProps(style: TextStyle): Record<string, unknown>;
 
-    /** A span tree flattened against `base`: its text-bearing spans, in document order. */
-    flatten(spans: readonly TextSpan[], base: Omit<ResolvedTextSpan, "text">): ResolvedTextSpan[];
-
     /** `text` recased **at its own length**: a character whose mapping would add characters (`ß` → `SS`) keeps its own form, since run offsets, selections and caret slots index the string as typed. */
     applyCase(text: string, textCase: TextCase): string;
 }
@@ -56,8 +53,6 @@ export const textOps: AttributeOps<string, string> & TextOps = {
     lerpStyle,
     lerpFontSize,
     styleProps,
-
-    flatten,
 
     applyCase,
 };
@@ -150,25 +145,6 @@ function lerpStyle(from: TextStyle, to: TextStyle, t: number): TextStyle {
 // `theme.typography.default` would never be consulted. Unset, the host family stays last, in `requireFontFamily`.
 function styleProps(style: TextStyle): Record<string, unknown> {
     return mergeStyle({}, style) as Record<string, unknown>;
-}
-
-function flatten(spans: readonly TextSpan[], base: Omit<ResolvedTextSpan, "text">): ResolvedTextSpan[] {
-    const out: ResolvedTextSpan[] = [];
-    const walk = (span: TextSpan, inherited: Omit<ResolvedTextSpan, "text">): void => {
-        const merged = {
-            fontFamily: span.fontFamily ?? inherited.fontFamily,
-            fontSize: span.fontSize ?? inherited.fontSize,
-            fontWeight: span.fontWeight ?? inherited.fontWeight,
-            fontStyle: span.fontStyle ?? inherited.fontStyle,
-            letterSpacing: span.letterSpacing ?? inherited.letterSpacing,
-            fill: span.fill != null ? fillOps.resolve(span.fill) : inherited.fill,
-            stroke: span.stroke != null ? strokeOps.resolve(span.stroke) : inherited.stroke,
-        };
-        if (span.text) out.push({ text: span.text, ...merged });
-        for (const child of span.children ?? []) walk(child, merged);
-    };
-    for (const span of spans) walk(span, base);
-    return out;
 }
 
 // A letter, digit or apostrophe continues a word, so `don't` and `3rd` keep

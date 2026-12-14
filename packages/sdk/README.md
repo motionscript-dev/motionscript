@@ -66,7 +66,7 @@ all supported. See the
   releases, and the `Registry` a document compiles against.
 - **Nodes**: geometry (`Rect`, `Ellipse`, `Path`, `Polygon`,
   `Polygram`, `MaskGroup`, `BooleanGroup`), text (`Text`,
-  `RichText`, `NumberNode`), structure (`Canvas2D`, `Canvas3D`, `Camera`), and
+  `NumberNode`), structure (`Canvas2D`, `Canvas3D`, `Camera`), and
   media (`Video`; images are a fill, `Fills.image`). Layout is the `flow` prop,
   through `flowOps`. Each is a component: call it to build one
   (`Rect({ fill: 'red', children: [...] })`).

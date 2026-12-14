@@ -1,4 +1,4 @@
-import type { FontStyle, TextAlign, TextDecoration, VerticalAlign } from "@/attributes/text/types";
+import type { FontStyle, PosedLetter, TextAlign, TextDecoration, VerticalAlign } from "@/attributes/text/types";
 import { FillResolved } from "@/attributes/shape/fill/union";
 import { StrokeResolved } from "@/attributes/shape/stroke/stroke";
 import { PathData } from "./path";
@@ -10,9 +10,8 @@ export const AUTOFIT_PROBE_SIZE = 100;
 
 /**
  * One contiguous piece of a Text node split at run boundaries, carrying its shaping inputs (`text` plus the five
- * font fields) and per-run draw-time overrides: `opacity` folded into paint alpha, optional `fill`/`stroke`
- * (falling back to the node's), and a transform about the run's centred position. Present only when a Text node
- * has styled runs or a reveal window. An absent optional font field means "the node's own", resolved where the paragraph is built.
+ * font fields) and per-run draw-time overrides: `opacity` folded into paint alpha and optional `fill`/`stroke`
+ * (falling back to the node's). Present only when a Text node has styled runs or a reveal window. An absent optional font field means "the node's own", resolved where the paragraph is built.
  */
 export interface TextSegment {
     text: string;
@@ -23,10 +22,6 @@ export interface TextSegment {
     letterSpacing: number;
     textDecoration?: TextDecoration;
     opacity: number;
-    x: number;
-    y: number;
-    scale: number;
-    rotation: number;
     fill?: FillResolved[];
     stroke?: StrokeResolved[];
 }
@@ -51,6 +46,8 @@ export interface TextState extends ShapeState {
     height: number;
     /** Per-piece overrides for styled runs: shaped together as one paragraph, each shaped run painted with its piece's overrides instead of the node's single fill. */
     segments?: TextSegment[];
+    /** Letters posed off where layout set them, each drawn moved, turned, scaled, faded and blurred about its own centre; shaping ignores them. Offsets index `text`. */
+    letters?: PosedLetter[];
     /** Wraps the text around this path (text-on-path): glyphs follow it, centred on their baseline, and glyphs past the end are clipped. Mutually exclusive with `segments` in v1. */
     path?: PathData | null;
 }
@@ -107,6 +104,7 @@ export function withTextDescriptor(descriptor: Partial<TextState> & ShapeAlignme
         width: descriptor.width ?? 0,
         height: descriptor.height ?? 0,
         segments: descriptor.segments,
+        letters: descriptor.letters,
         path: descriptor.path ?? null,
     };
 }

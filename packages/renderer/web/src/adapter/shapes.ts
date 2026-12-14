@@ -6,6 +6,7 @@
 // rotation/scale then turns its outline about its (x, y) plus pivot.
 
 import { resolvePivotPosition, resolveShapeAlignment, resolveShapePivot, stripShapeAlignmentKeys, toPathString, withTextDescriptor } from "@motionscript/core";
+import type { PosedLetter } from "@motionscript/core";
 import type { ShapeGeometry } from "./geometry/base";
 import { EllipseGeometry } from "./geometry/ellipse";
 import { LineGeometry } from "./geometry/line";
@@ -83,6 +84,7 @@ export function textOf(state: Any, measure: (spec: TextSpec) => [number, number]
         fontSize: autofit ? "autofit" : undefined,
         minFontSize: f.minFontSize,
         path: onPath,
+        ...(f.letters?.length && !onPath && { letters: (f.letters as PosedLetter[]).map((l) => ({ ...l, y: -l.y })) }),
     };
     if (onPath) return { spec, transform: [1, 0, 0, 1, 0, 0], size: [f.width, f.height] };
     const [lw, lh] = measure(spec);

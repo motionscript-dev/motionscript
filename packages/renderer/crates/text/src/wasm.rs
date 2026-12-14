@@ -85,8 +85,9 @@ impl MsText {
         height: f32,
         decorations: &[u8],
         path: &[f32],
+        letters: &[f32],
     ) -> Vec<f32> {
-        self.inner.text_outlines(text, runs, families, font_size, min_font_size, line_height, align, valign, wrap, width, height, decorations, path)
+        self.inner.text_outlines(text, runs, families, font_size, min_font_size, line_height, align, valign, wrap, width, height, decorations, path, letters)
     }
 
     /// Text on a path: shapes one unwrapped left-aligned line and places it

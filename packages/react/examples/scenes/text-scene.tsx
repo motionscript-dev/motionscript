@@ -27,8 +27,9 @@ const NODES: NodeSpec[] = [
     node("top", "rect", { width: "fill", height: "fill", gap: 40 }, "grid", 0),
     node("rich-card", "rect",
         { cornerRadius: 20, width: "fill", height: "fill", fill: CARD, padding: 20 }, "top", 0),
-    node("rich", "richtext", {
-        spans: [{ text: "hello" }, { text: " world", fill: "red", fontSize: 60 }],
+    node("rich", "text", {
+        text: "hello world",
+        runs: [{ start: 5, end: 11, fill: "red", fontSize: 60 }],
         fontSize: 40,
         fill: "white",
     }, "rich-card", 0),
