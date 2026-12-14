@@ -30,7 +30,7 @@ import {
     type Vector2 as _Vector2,
 } from "@motionscript/sdk";
 // From each module, never the `../engine` barrel: it re-exports this file.
-import { blankLatex, buildLatexPath, findLatexParts, LatexNotLoaded, loadMathJax, MATHJAX_LOADER, type LatexPart, type LatexPathResult, type LatexToken } from "./geometry";
+import { blankLatex, buildLatexPath, findLatexParts, latexLoaderKey, LatexNotLoaded, loadLatex, loadMathJax, MATHJAX_LOADER, type LatexPart, type LatexPathResult, type LatexToken } from "./geometry";
 import { defaultLatexMorph, type AnimatedToken, type LatexMorphStrategy } from "./tween";
 import { createBoundedCache } from "../kit/cache";
 import { omit } from "../kit/component";
@@ -216,9 +216,12 @@ function strokeInset(stroke: readonly StrokeResolved[]) {
     return { left: extra, right: extra, top: extra, bottom: extra };
 }
 
-/** MathJax, before this node is laid out: a scene with no formula in it never loads it. */
-export function loadFormula(loader: Loader): void {
+/** MathJax, and the font files `source` needs at either end, before this node is laid out: a scene with no formula in it never loads it. */
+export function loadFormula(loader: Loader, source?: Morphing<string>): void {
     loader.task(MATHJAX_LOADER, loadMathJax, { before: "layout" });
+    for (const latex of source instanceof Morph ? [source.from, source.to] : [source]) {
+        if (latex) loader.task(latexLoaderKey(latex), loadLatex(latex), { before: "layout" });
+    }
 }
 
 /** The share of one glyph's writing that overlaps the next one's. */

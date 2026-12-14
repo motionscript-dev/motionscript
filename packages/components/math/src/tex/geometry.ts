@@ -36,10 +36,49 @@ export function blankLatex(): LatexPathResult {
 
 /** MathJax is not loaded yet: what typesetting throws before {@link loadMathJax} has resolved. */
 export class LatexNotLoaded extends Error {
-    constructor() {
-        super('MathJax is not loaded: declare the math:mathjax loader, or await loadMathJax(), before typesetting.');
+    constructor(message = 'MathJax is not loaded: declare the math:mathjax loader, or await loadMathJax(), before typesetting.') {
+        super(message);
         this.name = 'LatexNotLoaded';
     }
+}
+
+/**
+ * A font file the formula needs (accented or Cyrillic text) is on its way: what typesetting throws until
+ * {@link loadLatex} for it has resolved. `retry` settles when it has loaded.
+ */
+export class LatexFontsLoading extends LatexNotLoaded {
+    readonly retry: Promise<unknown>;
+
+    constructor(latex: string, retry: Promise<unknown>) {
+        super(`Cannot typeset "${latex}" yet: a font file it needs is loading; await loadLatex() for it first.`);
+        this.name = 'LatexFontsLoading';
+        this.retry = retry;
+    }
+}
+
+/** The loader key a node that typesets `latex` declares {@link loadLatex} under. */
+export function latexLoaderKey(latex: string): string {
+    return `${MATHJAX_LOADER}:${latex}`;
+}
+
+const latexLoads = new Map<string, () => Promise<void>>();
+
+/**
+ * Load MathJax and every font file `latex` needs, then typeset it. A host waits for this before laying the
+ * formula out; one that will not typeset resolves too, and throws when it is typeset. One function per formula,
+ * so declaring its loader twice hands the host the same one.
+ */
+export function loadLatex(latex: string): () => Promise<void> {
+    let load = latexLoads.get(latex);
+    if (!load) {
+        load = () => loadMathJax()
+            .then(() => runtime!.prepare(() => buildLatexPath(latex, 16)))
+            .then(() => undefined, (error: unknown) => {
+                if (!(error instanceof LatexError)) throw error;
+            });
+        latexLoads.set(latex, load);
+    }
+    return load;
 }
 
 /**
@@ -60,7 +99,7 @@ export class LatexError extends Error {
 }
 
 export interface LatexToken {
-    /** The character, or a synthetic key (`__rect_N`, `__path_N`) for a rule or bare path. */
+    /** The character, or a synthetic key (`__rect_N`, `__line_N`, `__path_N`) for a rule, a strike or a bare path. */
     token: string;
     path: PathCommand[];
     /** The source of the top-level term the token belongs to, `a^2` in `a^2 + b^2`; empty for none. */
@@ -135,7 +174,18 @@ export function buildLatexPath(text: string, fontSize: number): LatexPathResult 
 /** Typeset `text` and reduce the SVG MathJax returns to glyph geometry. */
 function buildLatexGeometry(text: string): LatexGeometry {
     if (!runtime) throw new LatexNotLoaded();
-    const svgEl = adaptor.firstChild(runtime.convert(text));
+    let container: unknown;
+    try {
+        container = runtime.convert(text);
+    } catch (error) {
+        if (error instanceof runtime.UnbundledGlyph) throw new LatexError(text, error.message);
+        const retry = (error as { retry?: unknown } | null)?.retry;
+        if (!(retry instanceof Promise)) throw error;
+        // Nothing else may be waiting on it: a load that fails is a glyph MathJax leaves out, not an error.
+        retry.catch(() => undefined);
+        throw new LatexFontsLoading(text, retry);
+    }
+    const svgEl = adaptor.firstChild(container);
     const failure = mathJaxError(svgEl);
     if (failure !== null) throw new LatexError(text, failure);
 
@@ -191,6 +241,14 @@ function parseTransform(str: string | null): Matrix {
             const sx = args[0] || 1;
             const sy = args[1] !== undefined ? args[1] : sx;
             m = multiplyMatrix(m, [sx, 0, 0, sy, 0, 0]);
+        } else if (type === 'rotate') {
+            // SVG's angle is clockwise on screen, about (cx, cy) when given: how `\cancelto` tilts its arrow.
+            const a = (args[0] || 0) * Math.PI / 180;
+            const cx = args[1] || 0;
+            const cy = args[2] || 0;
+            const cos = Math.cos(a);
+            const sin = Math.sin(a);
+            m = multiplyMatrix(m, [cos, sin, -sin, cos, cx - cos * cx + sin * cy, cy - sin * cx - cos * cy]);
         } else if (type === 'matrix') {
             m = multiplyMatrix(m, [args[0], args[1], args[2], args[3], args[4], args[5]]);
         }
@@ -202,6 +260,14 @@ function applyMatrix(x: number, y: number, m: Matrix): [number, number] {
     return [
         x * m[0] + y * m[2] + m[4],
         x * m[1] + y * m[3] + m[5],
+    ];
+}
+
+/** A closed outline through `points`, placed by `matrix`; nothing for none. */
+function polygon(points: number[][], matrix: Matrix): Array<{ cmd: string; args: number[] }> {
+    return points.length === 0 ? [] : [
+        ...points.map(([x, y], i) => ({ cmd: i === 0 ? 'M' : 'L', args: applyMatrix(x, y, matrix) })),
+        { cmd: 'Z', args: [] },
     ];
 }
 
@@ -291,16 +357,33 @@ function parseLatexSvg(svgEl: unknown, heightEx: number): LatexGeometry {
             const w = parseFloat(adaptor.getAttribute(node, "width") || "0");
             const h = parseFloat(adaptor.getAttribute(node, "height") || "0");
 
-            if (w > 0 && h > 0) {
-                const pts = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
-                const tp = pts.map(p => applyMatrix(p[0], p[1], nodeMatrix));
-                pushCmds(`__rect_${synthIdx++}`, [
-                    { cmd: 'M', args: [tp[0][0], tp[0][1]] },
-                    { cmd: 'L', args: [tp[1][0], tp[1][1]] },
-                    { cmd: 'L', args: [tp[2][0], tp[2][1]] },
-                    { cmd: 'L', args: [tp[3][0], tp[3][1]] },
-                    { cmd: 'Z', args: [] },
-                ]);
+            const weight = parseFloat(adaptor.getAttribute(node, "stroke-width") || "0");
+
+            if (adaptor.getAttribute(node, "fill") === "none") {
+                // A frame drawn by its outline (`\boxed`): the band the stroke covers, its hole wound the other way.
+                if (weight > 0 && w > 0 && h > 0) {
+                    const o = weight / 2;
+                    const inner = w > weight && h > weight ? [[x + o, y + o], [x + o, y + h - o], [x + w - o, y + h - o], [x + w - o, y + o]] : [];
+                    pushCmds(`__rect_${synthIdx++}`, [
+                        ...polygon([[x - o, y - o], [x + w + o, y - o], [x + w + o, y + h + o], [x - o, y + h + o]], nodeMatrix),
+                        ...polygon(inner, nodeMatrix),
+                    ]);
+                }
+            } else if (w > 0 && h > 0) {
+                pushCmds(`__rect_${synthIdx++}`, polygon([[x, y], [x + w, y], [x + w, y + h], [x, y + h]], nodeMatrix));
+            }
+        } else if (nodeName === "line") {
+            // A strike (`\cancel`), drawn by its stroke: the band it covers, butt-ended as SVG draws it.
+            const x1 = parseFloat(adaptor.getAttribute(node, "x1") || "0");
+            const y1 = parseFloat(adaptor.getAttribute(node, "y1") || "0");
+            const x2 = parseFloat(adaptor.getAttribute(node, "x2") || "0");
+            const y2 = parseFloat(adaptor.getAttribute(node, "y2") || "0");
+            const weight = parseFloat(adaptor.getAttribute(node, "stroke-width") || "0");
+            const length = Math.hypot(x2 - x1, y2 - y1);
+            if (weight > 0 && length > 0) {
+                const nx = -(y2 - y1) / length * weight / 2;
+                const ny = (x2 - x1) / length * weight / 2;
+                pushCmds(`__line_${synthIdx++}`, polygon([[x1 + nx, y1 + ny], [x2 + nx, y2 + ny], [x2 - nx, y2 - ny], [x1 - nx, y1 - ny]], nodeMatrix));
             }
         } else if (nodeName === "path" && parentKind(node) !== "defs") {
             const d = adaptor.getAttribute(node, "d");

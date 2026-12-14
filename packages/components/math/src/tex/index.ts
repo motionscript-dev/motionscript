@@ -4,7 +4,7 @@ import { Latex } from './node';
 export * from './node';
 export * from './matrix';
 export {
-    blankLatex, buildLatexPath, findLatexParts, latexPartNames, LatexError, LatexNotLoaded, loadMathJax, mathJaxLoaded, MATHJAX_LOADER,
+    blankLatex, buildLatexPath, findLatexParts, LatexError, LatexFontsLoading, latexLoaderKey, LatexNotLoaded, latexPartNames, loadLatex, loadMathJax, mathJaxLoaded, MATHJAX_LOADER,
 } from './geometry';
 export type { LatexPart, LatexToken, LatexPathResult } from './geometry';
 export { defaultLatexMorph } from './tween';

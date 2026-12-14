@@ -60,7 +60,7 @@ export const Latex = formula(component2d({
     key: "latex",
     state,
     defaults: { width: "hug", height: "hug" },
-    load: (loader) => loadFormula(loader),
+    load: (loader, s) => loadFormula(loader, s.latex),
     commands: {
         ...TYPESET_COMMANDS,
         /** Morph this formula into another, its glyphs travelling to their places in it. */

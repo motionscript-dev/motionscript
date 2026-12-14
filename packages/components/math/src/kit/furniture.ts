@@ -1,5 +1,5 @@
 import { Fills, Graphics2D, lerpNumber, toPathString, Types, type AssetScope, type Color, type Loader, type StrokeResolved, type Vector2 } from "@motionscript/sdk";
-import { buildLatexPath, LatexNotLoaded, loadMathJax, MATHJAX_LOADER } from "../tex/geometry";
+import { buildLatexPath, latexLoaderKey, LatexNotLoaded, loadLatex, loadMathJax, MATHJAX_LOADER } from "../tex/geometry";
 import type { Interval } from "./coords";
 
 /** What a system draws its axes and numbers in, and a plot its curve, until told otherwise. */
@@ -30,14 +30,23 @@ const LABEL_BOX_EM = 8;
 /** A label written between dollar signs is a formula: `$\\frac{\\pi}{2}$`. */
 const FORMULA = /^\$([\s\S]+)\$$/;
 
-/** Ask the host for MathJax when any of `texts` is a formula, so it is there before the node is laid out. */
+/** The formulas among `texts`, as typeset. */
+function formulasIn(texts: readonly string[]): string[] {
+    return texts.flatMap((text) => FORMULA.exec(text.trim())?.[1] ?? []);
+}
+
+/** Ask the host for MathJax, and the font files each formula needs, when any of `texts` is a formula, so they are there before the node is laid out. */
 export function declareFormulas(assets: AssetScope, texts: readonly string[]): void {
-    if (texts.some((text) => FORMULA.test(text.trim()))) assets.loader(MATHJAX_LOADER, loadMathJax, { gate: "layout" });
+    const formulas = formulasIn(texts);
+    if (formulas.length > 0) assets.loader(MATHJAX_LOADER, loadMathJax, { gate: "layout" });
+    for (const latex of formulas) assets.loader(latexLoaderKey(latex), loadLatex(latex), { gate: "layout" });
 }
 
 /** {@link declareFormulas}, for a component's `load`. */
 export function loadFormulas(loader: Loader, texts: readonly string[]): void {
-    if (texts.some((text) => FORMULA.test(text.trim()))) loader.task(MATHJAX_LOADER, loadMathJax, { before: "layout" });
+    const formulas = formulasIn(texts);
+    if (formulas.length > 0) loader.task(MATHJAX_LOADER, loadMathJax, { before: "layout" });
+    for (const latex of formulas) loader.task(latexLoaderKey(latex), loadLatex(latex), { before: "layout" });
 }
 
 /** What draws `labels`: text in the scene's face, and a typeset formula for each one written as such. */
