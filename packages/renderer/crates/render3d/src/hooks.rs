@@ -4,6 +4,12 @@
 
 pub const MESH_WGSL: &str = include_str!("shaders/mesh.wgsl");
 
+/// `include_str!` takes the file as checked out, and the edits below match across lines: with `\r\n` line ends (git on
+/// Windows) none would land.
+fn lf(src: &str) -> String {
+    src.replace("\r\n", "\n")
+}
+
 /// How a user material's fragment stage runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fragment {
@@ -19,8 +25,13 @@ pub const HOOK_NAMES: [&str; 5] = ["user_vertex", "user_surface", "user_shade", 
 /// `mesh.wgsl` without what only built-in materials bind (between `// @maps` and `// @end`), which leaves the bindings
 /// to an author's own textures.
 pub fn without_maps() -> String {
+    without_maps_in(MESH_WGSL)
+}
+
+fn without_maps_in(mesh: &str) -> String {
+    let mesh = lf(mesh);
     let mut out = String::new();
-    let mut rest = MESH_WGSL;
+    let mut rest = mesh.as_str();
     while let Some((before, after)) = rest.split_once("// @maps\n") {
         out.push_str(before);
         rest = after.split_once("// @end\n").expect("mesh.wgsl: @maps without @end").1;
@@ -30,7 +41,11 @@ pub fn without_maps() -> String {
 }
 
 pub fn hooked(fragment: Fragment) -> String {
-    let mut s = without_maps();
+    hooked_in(MESH_WGSL, fragment)
+}
+
+fn hooked_in(mesh: &str, fragment: Fragment) -> String {
+    let mut s = without_maps_in(mesh);
     let mut edit = |from: &str, to: &str| {
         assert_eq!(s.matches(from).count(), 1, "mesh.wgsl changed under a hook: {from}");
         s = s.replace(from, to);
@@ -71,7 +86,11 @@ pub fn hooked(fragment: Fragment) -> String {
 
 /// `mesh.wgsl` whose fragments write which object they are, for outlines: `draw.flags.z`'s high bits, else the instance's place in the frame, from 1.
 pub fn identified() -> String {
-    let mut s = MESH_WGSL.to_string();
+    identified_in(MESH_WGSL)
+}
+
+fn identified_in(mesh: &str) -> String {
+    let mut s = lf(mesh);
     let mut edit = |from: &str, to: &str| {
         assert_eq!(s.matches(from).count(), 1, "mesh.wgsl changed under a hook: {from}");
         s = s.replace(from, to);
@@ -105,5 +124,16 @@ mod tests {
         let lit = hooked(Fragment::Surface);
         assert!(lit.contains("base_emission = us.emission"));
         assert!(!lit.contains("normal_tex") && !lit.contains("@maps"));
+    }
+
+    #[test]
+    fn every_hook_lands_on_a_crlf_checkout() {
+        let unix = lf(MESH_WGSL);
+        let windows = unix.replace('\n', "\r\n");
+        assert_eq!(without_maps_in(&windows), without_maps_in(&unix));
+        assert_eq!(identified_in(&windows), identified_in(&unix));
+        for f in [Fragment::Surface, Fragment::Shade] {
+            assert_eq!(hooked_in(&windows, f), hooked_in(&unix, f));
+        }
     }
 }

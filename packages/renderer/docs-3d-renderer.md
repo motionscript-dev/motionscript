@@ -400,7 +400,7 @@ programs and simulations. The author writes functions; the renderer owns every b
 | Piece | Where |
 |---|---|
 | Compile, per kind: API header, declared inputs, `mesh.wgsl` with its hooks, library, the author's code last | `crates/renderer/src/user_shader3d.rs`, over `user_shader.rs` (naga, diagnostics, loop guard) |
-| `mesh.wgsl`'s hooks | `crates/render3d/src/hooks.rs`: text edits that must each land (tested). The shipped module carries none of them, so a scene without user shaders is drawn as built-in scenes always are |
+| `mesh.wgsl`'s hooks | `crates/render3d/src/hooks.rs`: text edits that must each land, whichever line ending the checkout gave the file (tested). The shipped module carries none of them, so a scene without user shaders is drawn as built-in scenes always are |
 | What authors call: `new_surface`, `main_light`, `scene_color`, `scene_depth`, `reflection`, `sky_light`, `light_at`… | `crates/renderer/src/shaders/surface_api.part.txt` |
 | The library (`noise`, `fbm`, `curl`, `fresnel`, `palette`…), added only where called and not declared, for 2D shaders too | `crates/renderer/src/shaders/lib.wgsl` |
 | Programs: layouts, resources, compute and raw passes, simulation replay and checkpoints | `crates/render3d/src/programs.rs` |
