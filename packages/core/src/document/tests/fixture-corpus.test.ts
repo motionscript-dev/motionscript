@@ -25,16 +25,20 @@ function pendingBreakingNotes(): string {
         .join("\n");
 }
 /**
- * The breaking entries of core's changelog for a version that has no snapshot yet. Versioning a release consumes
- * its changesets and its snapshot is written only once it has published, so on the release commit the notes are here.
+ * The breaking entries of core's changelog for every version newer than the newest snapshot. Versioning a release
+ * consumes its changesets and its snapshot is written only once it has published (and may never be), so the notes of
+ * each release since live here.
  */
 function unsnapshottedBreakingNotes(): string {
     const core = resolve(root, "../../..");
-    const { version } = JSON.parse(readFileSync(join(core, "package.json"), "utf8")) as { version: string };
-    if (releases.includes(version)) return "";
+    const newest = releases.at(-1) ?? "0.0.0";
     const changelog = readFileSync(join(core, "CHANGELOG.md"), "utf8").replace(/\r\n/g, "\n");
-    const section = changelog.split(/^## /m).find((part) => part.startsWith(`${version}\n`)) ?? "";
-    return section.split("\n").filter((line) => line.includes("**Breaking:**")).join("\n");
+    return changelog
+        .split(/^## /m)
+        .slice(1)
+        .filter((part) => newest.localeCompare(part.slice(0, part.indexOf("\n")), "en", { numeric: true }) < 0)
+        .flatMap((part) => part.split("\n").filter((line) => line.includes("**Breaking:**")))
+        .join("\n");
 }
 
 const registry = new Registry({ strict: true });
