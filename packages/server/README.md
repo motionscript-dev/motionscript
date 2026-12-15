@@ -132,10 +132,11 @@ extension.
 
 - `createServerEngine(options)` returns a `MotionScriptServerEngine`. It
   starts on the first call, or when you call `start()`.
-- `engine.renderImage({ document?, frame?, scale?, format? })` returns
+- `engine.renderImage({ document?, frame?, scale?, format?, sampling? })` returns
   `{ bytes, frame, totalFrames }`. `frame` is a frame index, `'first'` or
   `'last'` (the default). `format` is `'png'` (the default) or `'jpeg'`.
-- `engine.renderImages({ document?, frames, scale?, format? })` returns one
+  `sampling` is `renderVideo`'s.
+- `engine.renderImages({ document?, frames, scale?, format?, sampling? })` returns one
   image per frame index, in order, drawn from one session.
 - `engine.timeline({ document? })` returns `{ fps, width, height, totalFrames,
   tracks }`, each track `{ id, kind, start, end }` in frames (`end` excluded).
@@ -147,10 +148,13 @@ extension.
   set lines: that is how a lint finds overflow.
 - `encodePng(rgba, width, height)` encodes raw 8-bit RGBA as a PNG, for a host
   composing frames into one picture.
-- `engine.renderVideo({ document?, scale?, supersample?, container?, codec?, quality?, bitrate?, includeAudio?, frames?, concurrency?, manifest?, onProgress?, signal? })`
+- `engine.renderVideo({ document?, scale?, supersample?, sampling?, container?, codec?, quality?, bitrate?, includeAudio?, frames?, concurrency?, manifest?, onProgress?, signal? })`
   returns the encoded bytes. The options are the browser exporter's:
   `supersample` defaults to 2 (frames drawn at twice the output and averaged
-  down); `container` to `'mp4'` (H.264, AAC 192 kbps) or `'webm'` (VP9, Opus);
+  down), or 1 from 4 `sampling.samples`; `sampling` (`{ samples, shutter,
+  shutterAngle }`) averages that many subframes into each frame, spread across
+  `shutterAngle` degrees of it (default 180) with `shutter` on, which is motion
+  blur (core's `docs/subframes.md`); `container` to `'mp4'` (H.264, AAC 192 kbps) or `'webm'` (VP9, Opus);
   `codec` to the container's (one it cannot hold, or this ffmpeg has no encoder
   for, is `INVALID_OPTION`); `quality` (`'high'` or `'standard'`) sizes the
   bitrate the way every platform does (`exportBitrate` in

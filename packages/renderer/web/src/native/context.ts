@@ -55,10 +55,42 @@ export class HostRenderContext extends WgpuRenderContext {
         this.size = size;
     }
 
-    execute(callback: () => void): void {
-        if (this.isDisposed()) return;
+    protected override syncSize(): void {
         this.width = this.size.width / this.pixelRatio;
         this.height = this.size.height / this.pixelRatio;
+    }
+
+    override beginSamples(count: number): boolean {
+        if (count <= 1 || this.isDisposed()) return false;
+        // A full upload writes the viewport; before the sum is sized by it.
+        const key = this.viewportKey;
+        if (!key.startsWith(`${this.size.width}x${this.size.height}/`)) this.backend.resize(this.size.width, this.size.height);
+        if (!this.backend.accumBegin()) return false;
+        this.averaging = true;
+        return true;
+    }
+
+    override addSample(): void {
+        if (this.averaging) this.backend.accumAdd();
+    }
+
+    override endSamples(): void {
+        if (!this.averaging) return;
+        this.averaging = false;
+        this.averaged = true;
+        this.backend.accumEnd();
+    }
+
+    /** Samples are being added; what is read back once they end is their average. */
+    private averaging = false;
+    private averaged = false;
+
+    execute(callback: () => void): void {
+        if (this.isDisposed()) return;
+        if (this.averaged && !this.averaging) {
+            this.averaged = false;
+            this.backend.accumClear();
+        }
         try {
             super.execute(callback);
         } finally {

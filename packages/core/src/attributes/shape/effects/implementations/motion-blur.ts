@@ -7,7 +7,7 @@ import { defineEffect, effectDataOf, param, type EffectFields } from "../spec";
 /** Shutter phase presets — see {@link MotionBlurEffect.alignment}. */
 export type MotionBlurAlignment = "behind" | "centered" | "ahead" | number;
 
-/** Velocity-driven motion blur: unlike {@link DirectionalBlurEffect}'s authored smear, direction and length derive from the node's actual per-frame motion (sampled by the renderer), modelled on After Effects' shutter angle (`length`) and phase (`alignment`). A static node renders sharp. */
+/** The node's own shutter, `length` its angle and `alignment` its phase. An export that averages subframes draws the subtree at its own times across that shutter (`runtime/subframes.ts`); a preview, and an export of one sample, smear along the node's velocity instead. A static node renders sharp. */
 export interface MotionBlurEffect extends ModedEffect, EffectFields<typeof motionBlurSpec.params> {
     type: "motionBlur";
 }
@@ -40,7 +40,7 @@ export const motionBlurSpec = defineEffect({
             lerp: (a, b, t) => lerpNumber(resolveMotionBlurAlignment(a), resolveMotionBlurAlignment(b), t),
             equals: (a, b) => resolveMotionBlurAlignment(a) === resolveMotionBlurAlignment(b),
         }),
-        /** Renderer quality hint; above 32 switches to multi-tap accumulation. */
+        /** The velocity smear's quality; above 32 switches to multi-tap accumulation. A sampled export's subframes are its own. */
         samples: param.number({ default: 16, min: 1, step: 1, hidden: true }),
         /** Blur-length multiplier. */
         strength: param.number({ default: 1, min: 0, max: 2, control: "slider" }),

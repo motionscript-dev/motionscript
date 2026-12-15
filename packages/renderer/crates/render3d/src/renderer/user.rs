@@ -517,6 +517,8 @@ impl Renderer3D {
                     self.bloom(enc, &a, &b, width, height, *threshold, *strength, *radius);
                     cur = 1 - cur;
                 }
+                // A sampled frame draws its depth of field through the lens (`sample.rs`).
+                PostDesc::Dof { .. } if self.sample.active => {}
                 PostDesc::Dof { focus, aperture, max_blur } => {
                     let u = [lens, size, [if focus.is_nan() { f.focus } else { *focus }, *aperture, max_blur.max(0.0) * height as f32, 0.0], [0.0; 4]];
                     self.shared.passes.post(&self.queue, enc, "fs_dof", &hdr.views[1 - cur], HDR_FORMAT, None, &hdr.views[cur], &depth, u);

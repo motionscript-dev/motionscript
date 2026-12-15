@@ -1,9 +1,9 @@
 import {
     DEFAULT_OUTPUT, EMPTY_MANIFEST, ManifestAssetCatalog, Registry, resolveProjectDocument, type AssetManifest,
-    type FrameRange, type ProjectDocument, type RenderIssue, type VisualDocument, type Size2D, type StorageAdapter, type Theme,
+    type FrameRange, type FrameSampling, type ProjectDocument, type RenderIssue, type VisualDocument, type Size2D, type StorageAdapter, type Theme,
 } from "@motionscript/core";
 import {
-    DEFAULT_AUDIO_BITRATE, DEFAULT_KEY_FRAME_INTERVAL, DEFAULT_SUPERSAMPLE, exportGeometry, motionGraphicsBitrate, renderTimeline, type VideoFrameSink,
+    DEFAULT_AUDIO_BITRATE, DEFAULT_KEY_FRAME_INTERVAL, exportGeometry, exportSupersample, motionGraphicsBitrate, renderTimeline, type VideoFrameSink,
 } from "@motionscript/runtime";
 import {
     AudioBufferSource,
@@ -97,13 +97,19 @@ export type ExportParams = RendererWasmOption & {
      */
     onIssue?: (issue: RenderIssue) => void;
     /**
-     * Render each frame at this multiple of the output resolution and downsample before encoding (default 2; 1 turns
-     * it off). Every browser-encodable codec is 4:2:0, so chroma fringing on saturated edges is a property of the
-     * format; downsampling first makes each chroma sample average four real pixels (2 measured 2.7 dB closer to a
+     * Render each frame at this multiple of the output resolution and downsample before encoding (default 2, or 1
+     * when `sampling.samples` is 4 or more, whose jitter antialiases already; 1 turns it off). Every
+     * browser-encodable codec is 4:2:0, so chroma fringing on saturated edges is a property of the format; downsampling first makes each chroma sample average four real pixels (2 measured 2.7 dB closer to a
      * reference than a 1x encode). Costs `supersample²` render work; `scale: 2` is cheaper and better when the
      * resolution is wanted in the file. Clamped to `MAX_RENDER_AXIS` (`@motionscript/runtime`).
      */
     supersample?: number;
+    /**
+     * Subframes averaged into each frame: `samples` draws (default 1) with sub-pixel jitter, and with `shutter` on
+     * each at its own time across `shutterAngle` degrees of the frame (default 180), which is motion blur.
+     * Costs `samples` times the drawing.
+     */
+    sampling?: FrameSampling;
     /** Return the encoded bytes instead of triggering a browser download (for headless drivers that write to disk). */
     returnBytes?: boolean;
 }
@@ -314,9 +320,10 @@ export async function exportVideo(params: ExportParams): Promise<Uint8Array | vo
         onProgress,
         signal,
         rendererWasmUrl,
-        supersample = DEFAULT_SUPERSAMPLE,
+        sampling,
         returnBytes = false,
     } = params;
+    const supersample = exportSupersample(params.supersample, sampling);
 
     const spec = formatSpec(format);
     if (spec.kind !== 'video') throw new RangeError(`exportVideo writes video; "${format}" is audio, which exportAudio writes.`);
@@ -337,7 +344,7 @@ export async function exportVideo(params: ExportParams): Promise<Uint8Array | vo
     try {
         const encoding = await resolveVideoEncoding(video, format, output, fps);
         bytes = await renderTimeline<AudioBuffer>({
-            project, registry, theme, scale: renderScale, includeAudio, frames,
+            project, registry, theme, scale: renderScale, includeAudio, frames, sampling, outputScale: scale,
             renderContext: surface.renderContext, storageAdapter: surface.storageAdapter, assetCatalog: surface.assetCatalog,
             sink: new MediabunnyVideoSink(surface.canvas, output, format, encoding, audio),
             mixer: new WebAudioMixer(audio.sampleRate, surface.assetCatalog),

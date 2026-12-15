@@ -49,6 +49,19 @@ export class Renderer {
     private constructor();
     free(): void;
     [Symbol.dispose](): void;
+    /**
+     * Adds the scene as synced to the average.
+     */
+    accum_add(): void;
+    /**
+     * Starts averaging a frame's samples (see `accum.rs`); false when it cannot at this size.
+     */
+    accum_begin(): boolean;
+    accum_clear(): void;
+    /**
+     * Puts the average on the canvas, and keeps drawing it until `accum_begin` or `accum_clear`.
+     */
+    accum_end(): void;
     adapter_info(): string;
     /**
      * Applies the first `words` words of the delta buffer to the scene.
@@ -125,6 +138,10 @@ export class Renderer {
      * Scene `scene`'s texture `tex` from straight RGBA8 rows (a data texture).
      */
     scene3d_pixels(scene: number, tex: number, rgba: Uint8Array | number[], width: number, height: number, srgb: boolean): void;
+    /**
+     * What 3D scene `id` draws as this subframe: a shift in texels, a lens point and a light point; `active` false for none.
+     */
+    scene3d_sample(id: number, active: boolean, jx: number, jy: number, lx: number, ly: number, gx: number, gy: number): void;
     /**
      * What the last 3D scenes recorded that `ms-render3d` doesn't draw.
      */
@@ -224,6 +241,10 @@ export interface InitOutput {
     readonly mstext_text_block: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number) => [number, number];
     readonly mstext_text_on_path: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => [number, number];
     readonly mstext_text_outlines: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number, t: number, u: number) => [number, number];
+    readonly renderer_accum_add: (a: number) => void;
+    readonly renderer_accum_begin: (a: number) => number;
+    readonly renderer_accum_clear: (a: number) => void;
+    readonly renderer_accum_end: (a: number) => [number, number];
     readonly renderer_adapter_info: (a: number) => [number, number];
     readonly renderer_apply: (a: number, b: number) => [number, number];
     readonly renderer_create: (a: any, b: number, c: number) => any;
@@ -244,6 +265,7 @@ export interface InitOutput {
     readonly renderer_scene3d_env: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
     readonly renderer_scene3d_issues: (a: number) => [number, number];
     readonly renderer_scene3d_pixels: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
+    readonly renderer_scene3d_sample: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
     readonly renderer_scene3d_skipped: (a: number, b: number) => [number, number];
     readonly renderer_set_options: (a: number, b: number, c: number) => void;
     readonly renderer_set_scene3d: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
@@ -262,8 +284,8 @@ export interface InitOutput {
     readonly wasm_bindgen_1191a70febc59fc___convert__closures_____invoke___js_sys_2044d24e9c2bb073___Function_fn_wasm_bindgen_1191a70febc59fc___JsValue_____wasm_bindgen_1191a70febc59fc___sys__Undefined___js_sys_2044d24e9c2bb073___Function_fn_wasm_bindgen_1191a70febc59fc___JsValue_____wasm_bindgen_1191a70febc59fc___sys__Undefined_______true_: (a: number, b: number, c: any, d: any) => void;
     readonly wasm_bindgen_1191a70febc59fc___convert__closures_____invoke___wasm_bindgen_1191a70febc59fc___JsValue__core_37ee0ce0c4cd57d5___result__Result_____wasm_bindgen_1191a70febc59fc___JsError___true_: (a: number, b: number, c: any) => [number, number];
     readonly wasm_bindgen_1191a70febc59fc___convert__closures_____invoke___wasm_bindgen_1191a70febc59fc___sys__JsNullable_wgpu_1da0beaa27c83114___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_37ee0ce0c4cd57d5___result__Result_____wasm_bindgen_1191a70febc59fc___JsError___true_: (a: number, b: number, c: any) => [number, number];
-    readonly wasm_bindgen_1191a70febc59fc___convert__closures_____invoke___wasm_bindgen_1191a70febc59fc___sys__JsNullable_wgpu_1da0beaa27c83114___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_37ee0ce0c4cd57d5___result__Result_____wasm_bindgen_1191a70febc59fc___JsError___true__49: (a: number, b: number, c: any) => [number, number];
-    readonly wasm_bindgen_1191a70febc59fc___convert__closures_____invoke___wasm_bindgen_1191a70febc59fc___sys__JsNullable_wgpu_1da0beaa27c83114___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_37ee0ce0c4cd57d5___result__Result_____wasm_bindgen_1191a70febc59fc___JsError___true__50: (a: number, b: number, c: any) => [number, number];
+    readonly wasm_bindgen_1191a70febc59fc___convert__closures_____invoke___wasm_bindgen_1191a70febc59fc___sys__JsNullable_wgpu_1da0beaa27c83114___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_37ee0ce0c4cd57d5___result__Result_____wasm_bindgen_1191a70febc59fc___JsError___true__54: (a: number, b: number, c: any) => [number, number];
+    readonly wasm_bindgen_1191a70febc59fc___convert__closures_____invoke___wasm_bindgen_1191a70febc59fc___sys__JsNullable_wgpu_1da0beaa27c83114___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_37ee0ce0c4cd57d5___result__Result_____wasm_bindgen_1191a70febc59fc___JsError___true__55: (a: number, b: number, c: any) => [number, number];
     readonly wasm_bindgen_1191a70febc59fc___convert__closures_____invoke___wgpu_1da0beaa27c83114___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true_: (a: number, b: number, c: any) => void;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;

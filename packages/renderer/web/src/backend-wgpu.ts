@@ -636,6 +636,7 @@ export class WgpuBackend {
     /** Ids are positional per frame, so a scene's id can turn into a surface or
      *  an image; the renderer drops that scene, and so must what is kept for it. */
     private forgetScene3d(id: number) {
+        this.sampled3d.delete(id);
         this.textures3d.delete(id);
         this.geometries3d.delete(id);
         this.programs3d.delete(id);
@@ -643,6 +644,8 @@ export class WgpuBackend {
         this.panoramas3d.delete(id);
         this.scene3dSigs.delete(id);
     }
+    /** Scenes last told a subframe of their own, which must be told when there is none. */
+    private sampled3d = new Set<number>();
     /** The last sync's 3D encode (and signature) time and words. */
     private encode3dMs = 0;
     private words3d = 0;
@@ -758,7 +761,7 @@ export class WgpuBackend {
         this.words3d = 0;
         // Images first: a GPU copy per new asset or video frame version.
         for (const img of doc.images) {
-            if (this.uploaded.get(img.id) === img.version) continue;
+            if (img.dropped || this.uploaded.get(img.id) === img.version) continue;
             if (img.surface) {
                 this.forgetScene3d(img.id);
                 this.r.set_surface(img.id, img.surface.id, img.width, img.height);
@@ -799,6 +802,11 @@ export class WgpuBackend {
                 }
                 for (const u of report.unsupported) this.missing3d.add(u);
                 if (fresh) this.r.scene3d_env(img.id, held!.id, new Uint8Array(panorama.data.buffer, panorama.data.byteOffset, panorama.data.byteLength), panorama.width, panorama.height);
+                const sample = img.sample3d;
+                if (sample) {
+                    this.r.scene3d_sample(img.id, true, ...sample);
+                    this.sampled3d.add(img.id);
+                } else if (this.sampled3d.delete(img.id)) this.r.scene3d_sample(img.id, false, 0, 0, 0, 0, 0, 0);
                 this.bindTextures3d(img, table);
             } else {
                 this.forgetScene3d(img.id);
@@ -832,6 +840,25 @@ export class WgpuBackend {
 
     invalidate() {
         this.r.invalidate();
+    }
+
+    /** Starts averaging a frame's samples (`accum.rs`); false when this size cannot. */
+    accumBegin(): boolean {
+        return this.r.accum_begin();
+    }
+
+    /** Draws the scene as last synced and adds it to the average. */
+    accumAdd() {
+        this.r.accum_add();
+    }
+
+    /** What is drawn from now until `accumBegin` or `accumClear` is the average; a canvas shows it at once. */
+    accumEnd() {
+        this.r.accum_end();
+    }
+
+    accumClear() {
+        this.r.accum_clear();
     }
 
     waitGpu(): Promise<void> {

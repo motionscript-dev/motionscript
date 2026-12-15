@@ -4,7 +4,12 @@ sidebar_position: 10
 
 # Motion Blur
 
-Velocity-driven blur that smears a node along its actual per-frame motion path. Unlike [Directional Blur](./directional-blur), the direction and smear length are derived automatically from how far the node moves between frames. A stationary node stays perfectly sharp.
+A node's own camera shutter: it blurs along the node's actual motion, its children's included. Unlike [Directional Blur](./directional-blur), the direction and length come from how the node moves, so a stationary node stays perfectly sharp.
+
+It draws two ways:
+
+- **In an export that averages subframes** (`sampling.samples` above 1, see [Motion Blur on Export](../../getting-started/motion-blur)), the node is drawn at several moments across its open shutter and the draws are averaged, so a spin blurs into an arc, a scale into a radial smear and a letter animation letter by letter.
+- **In the preview, and an export of one sample**, it smears in a straight line along the node's velocity, which is cheap but straight: a rotation or a scale smears as if it were sliding.
 
 <video src="/effects/motion-blur.mp4" autoPlay loop muted playsInline style={{width: '100%', borderRadius: '12px', marginBottom: '1rem'}} />
 
@@ -48,11 +53,11 @@ export default {
 | Prop | Type | Default | Description |
 |---|---|---|---|
 | `type` | `'motionBlur'` | – | Effect identifier |
-| `length` | `number` | `50` | Shutter openness as a percentage: `100` ≈ 360° = smear spanning the node's full per-frame displacement, `0` = no blur |
+| `length` | `number` | `50` | The shutter angle as a percentage: `100` = 360°, a smear spanning the node's whole per-frame motion; `50` = 180°, a film camera's; `0` = no blur |
 | `alignment` | `'behind' \| 'centered' \| 'ahead' \| number` | `'centered'` | Shutter phase: where the smear sits relative to the node's current position. `'behind'` trails, `'centered'` straddles, `'ahead'` leads. A number is clamped to `−1`–`1` |
-| `samples` | `number` | `16` | Quality hint: lower values use a fast continuous smear, and higher values switch to multi-tap accumulation for an AE-style look |
+| `samples` | `number` | `16` | The preview smear's quality: lower values use a fast continuous smear, and higher values switch to multi-tap accumulation. An export's subframes are its `sampling.samples` |
 | `strength` | `number` | `1` | Multiplier on the computed smear length: `1` = nominal, `0` = off |
-| `axis` | `'x' \| 'y' \| 'both' \| { x: number; y: number }` | `'both'` | Per-axis velocity scale. `'x'` smears only horizontal motion; `'y'` only vertical; `{ x, y }` gives fractional control |
+| `axis` | `'x' \| 'y' \| 'both' \| { x: number; y: number }` | `'both'` | Per-axis velocity scale. `'x'` smears only horizontal motion; `'y'` only vertical; `{ x, y }` gives fractional control. Anything but `'both'` keeps the velocity smear in a sampled export too, since a shutter cannot blur one axis |
 
 ## Animating
 

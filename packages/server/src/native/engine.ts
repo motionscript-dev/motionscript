@@ -84,6 +84,7 @@ class NativeExporter implements Exporter {
             storageAdapter: target.storage,
             assetCatalog: target.catalog,
             frame: request.frame,
+            sampling: request.sampling,
             onIssue: request.onIssue,
         });
         const rgba = unpremultiply(await target.context.readPixels());

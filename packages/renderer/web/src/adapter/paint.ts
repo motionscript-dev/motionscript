@@ -35,6 +35,8 @@ export interface PaintAssets {
     time?(): number;
     /** Sees each WGSL shader fill drawn, to check its uniforms against its `Params`. */
     checkShader?(fill: unknown): void;
+    /** A sampled frame's sub-pixel shift in the current units, which a 3D scene's quad is held still against. */
+    sampleShift?(): [number, number] | null;
 }
 
 export function fillPaint(f: FillResolved, bounds: Bounds, missing: Set<string>, assets?: PaintAssets): Paint | null {
@@ -59,7 +61,8 @@ export function fillPaint(f: FillResolved, bounds: Bounds, missing: Set<string>,
             // canvas3d.ts: min(maxPixelRatio ?? 2, max(deviceScale, 1)), stretched over the box.
             const ratio = Math.min(any.maxPixelRatio ?? 2, Math.max(assets.deviceScale(), 1));
             const asset = assets.scene3d(any.scene, w, h, ratio);
-            return { kind: "image", image: asset, box: [bounds[0], bounds[1], w, h], fit: "stretch" };
+            const [dx, dy] = assets.sampleShift?.() ?? [0, 0];
+            return { kind: "image", image: asset, box: [bounds[0] - dx, bounds[1] - dy, w, h], fit: "stretch" };
         }
         case "image": {
             const asset = image?.(any.src);

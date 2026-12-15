@@ -151,16 +151,25 @@ export class WgpuSurfaceContext extends WgpuRenderContext {
         this.canvas = null;
     }
 
+    protected override syncSize(): void {
+        this.width = this.size.width / this.pixelRatio;
+        this.height = this.size.height / this.pixelRatio;
+    }
+
     execute(callback: () => void): void {
         const canvas = this.canvas;
         if (!canvas || this.isDisposed()) return;
-        this.width = this.size.width / this.pixelRatio;
-        this.height = this.size.height / this.pixelRatio;
+        if (this.averaged && !this.averaging) {
+            this.averaged = false;
+            this.backend?.accumClear();
+        }
         try {
             super.execute(callback);
         } finally {
             this.lastDoc = this.doc;
-            this.present();
+            // While averaging, the canvas shows only the average (`endSamples`).
+            if (this.averaging) this.syncDoc();
+            else this.present();
             for (const kind of this.missing) {
                 if (reported.has(kind) || kind.endsWith("-not-decoded")) continue;
                 reported.add(kind);
@@ -195,6 +204,31 @@ export class WgpuSurfaceContext extends WgpuRenderContext {
         for (const what of backend?.missing3d ?? []) add({ kind: "missing", feature: `3d:${what}`, message: missingMessage(`3d:${what}`) });
         for (const issue of backend?.shaderIssues3d() ?? []) add(issue);
         return [...out.values()];
+    }
+
+    override beginSamples(count: number): boolean {
+        const backend = this.halted ? null : this.backend;
+        if (!backend || count <= 1 || !this.canvas) return false;
+        this.syncViewport(backend);
+        if (!backend.accumBegin()) return false;
+        this.averaging = true;
+        return true;
+    }
+
+    override addSample(): void {
+        if (this.averaging && !this.halted) this.backend?.accumAdd();
+    }
+
+    override endSamples(): void {
+        if (!this.averaging) return;
+        this.averaging = false;
+        this.averaged = true;
+        if (this.halted) return;
+        try {
+            this.backend?.accumEnd();
+        } catch (e) {
+            console.error("[wgpu] frame failed:", e);
+        }
     }
 
     /** Settles once every user shader the last frames used has compiled (or failed); an export waits on it. */
@@ -328,24 +362,47 @@ export class WgpuSurfaceContext extends WgpuRenderContext {
 
     /** Hands the last recorded frame to the renderer, once it has started. */
     private present(): void {
-        const backend = this.backend, canvas = this.canvas, doc = this.lastDoc;
-        if (!backend || !canvas || !doc || this.halted) return;
-        const { width, height } = this.size;
-        // The viewport (size, scale, clear colour) is written on a full upload,
-        // which a resize asks for. A canvas left at another size (see `size`)
-        // is configured back.
-        const key = `${width}x${height}/${doc.width}/${doc.background.join(",")}`;
-        if (key !== this.viewportKey || canvas.width !== width || canvas.height !== height) {
-            backend.resize(width, height);
-            this.viewportKey = key;
-        }
+        if (!this.syncDoc()) return;
         try {
-            backend.sync(doc);
-            backend.render();
+            this.backend!.render();
         } catch (e) {
             console.error("[wgpu] frame failed:", e);
         }
     }
+
+    /** The last recorded frame, synced but not drawn; whether there was one to sync. */
+    private syncDoc(): boolean {
+        const backend = this.backend, canvas = this.canvas, doc = this.lastDoc;
+        if (!backend || !canvas || !doc || this.halted) return false;
+        this.syncViewport(backend, doc);
+        try {
+            backend.sync(doc);
+            return true;
+        } catch (e) {
+            console.error("[wgpu] frame failed:", e);
+            return false;
+        }
+    }
+
+    /**
+     * The viewport (size, scale, clear colour) is written on a full upload, which a resize asks for. A canvas left at
+     * another size (see `size`) is configured back.
+     */
+    private syncViewport(backend: WgpuBackend, doc: Doc | null = this.lastDoc): void {
+        const canvas = this.canvas;
+        if (!canvas) return;
+        const { width, height } = this.size;
+        const key = `${width}x${height}/${doc?.width}/${doc?.background.join(",")}`;
+        if (doc && key === this.viewportKey && canvas.width === width && canvas.height === height) return;
+        if (!doc && canvas.width === width && canvas.height === height) return;
+        backend.resize(width, height);
+        if (doc) this.viewportKey = key;
+    }
+
+    /** Samples are being added (`beginSamples`); the canvas waits for their average. */
+    private averaging = false;
+    /** The canvas shows an average: the next frame drawn once clears it. */
+    private averaged = false;
 
     private releaseBackend(): void {
         this.starting = null;

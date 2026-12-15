@@ -18,6 +18,32 @@ the frame goes to the encoder.
   `hardwareAcceleration: no-preference`.
 - **Supersampling.** The default `supersample: 2` renders 4× the pixels and
   lets the encoder's `transform` scale the canvas down to the output size.
+- **Subframes.** With `sampling.samples` above 1 each sample is drawn into an
+  offscreen target and added, linear and premultiplied, into an f32 buffer
+  (`accum.rs`, `accum_add.wgsl`); `accum_end` resolves the average onto the
+  surface, which then encodes and reads back as any frame would until the next
+  draw. The buffer is `width × height × 16` bytes and must fit the device's
+  largest storage binding, or the frame draws once and reports
+  `export:samples`.
+- **What subframes cost.** Each sample re-evaluates, lays out and draws the
+  frame; decode and asset loads stay once per frame. Exporting 10 frames of the
+  e2e `subframe-*` scenes at 960×540 through `@motionscript/server` on WARP (the
+  software adapter, Windows, 2026-12-15; `e2e/scripts/bench-sampling.ts`), in ms
+  per frame:
+
+  | Sampling | `subframe-motion` (2D, text) | `subframe-3d` (shadows) |
+  |---|---|---|
+  | 1 sample, `supersample: 2` (the default) | 311 | 2,246 |
+  | 1 sample, `supersample: 1` | 129 | 740 |
+  | 4 samples, shutter 180° | 954 | 2,773 |
+  | 16 samples, shutter 180° | 3,756 | 11,984 |
+  | 16 samples, a 3D `shutter` alone | 3,261 | 11,821 |
+
+  A 3D sample costs one unsupersampled draw (11,984 ≈ 16 × 740); a 2D one about
+  twice that here, the rest being the per-sample evaluation and text layout.
+  Since 4 samples drop `supersample` to 1, they cost about what the default
+  does. The default stays one sample: motion blur is opt-in at 5–12× the
+  export time on a software adapter.
 - **Video frames** are read off one forward WebCodecs stream per video
   (mediabunny `VideoSampleSink.samples` in browser's `src/videos.ts`, read by `engine/video.ts`), so each costs one
   decode, then `createImageBitmap` and a re-upload. Asking for each frame on

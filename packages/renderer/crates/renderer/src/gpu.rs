@@ -1416,6 +1416,23 @@ impl Gpu {
         }
     }
 
+    /// What scene `id` draws as this subframe; a change redraws it.
+    pub fn scene3d_sample(&mut self, id: u32, sample: ms_render3d::Sample3D) {
+        if let Some(r) = self.scenes3d.get_mut(&id)
+            && r.sample != sample
+        {
+            r.sample = sample;
+            if !self.dirty3d.contains(&id) {
+                self.dirty3d.push(id);
+            }
+        }
+    }
+
+    /// The format the canvas (or a native target) is configured with.
+    pub fn output_format(&self) -> wgpu::TextureFormat {
+        self.config.format
+    }
+
     /// How many times image `id`'s content has changed (0 when it has none).
     pub fn image_generation(&self, id: u32) -> u64 {
         self.images.get(id as usize).and_then(|i| i.as_ref()).map_or(0, |i| i.generation)

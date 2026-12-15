@@ -41,6 +41,7 @@ export function cloneInto(doc: Doc, node: Node, parent: Node | null, images = ne
         else if (a.scene3d) {
             b = doc.addScene3D(a.scene3d, a.width, a.height, a.links3d);
             b.scale3d = a.scale3d;
+            b.sample3d = a.sample3d;
         } else b = doc.addImage(a.source, a.width, a.height, { mipmaps: a.mipmaps });
         b.version = a.version;
         images.set(a, b);

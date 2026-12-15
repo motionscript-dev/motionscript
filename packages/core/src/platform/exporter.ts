@@ -2,6 +2,7 @@ import { AssetManifest } from "@/assets/manifest";
 import type { ProjectDocument } from "@/document/project";
 import type { Registry } from "@/document/registry";
 import type { FrameSpec } from "@/runtime/frame-time";
+import type { FrameSampling } from "@/runtime/subframes";
 import type { RenderIssue } from "@/render/render-issue";
 
 /** Encoding settings, passed through to the platform's exporter; `unknown`-shaped because `core` has no opinion about encoders. */
@@ -25,6 +26,8 @@ export interface ExportVideoRequest {
     includeAudio?: boolean;
     /** Encodes only these frames, as a file of their own starting at 0 and always silent: one segment of a split export, whose audio is mixed once over the whole timeline. */
     frames?: FrameRange;
+    /** Subframes averaged into each frame: sub-pixel jitter, and with `shutter` on, motion blur. Default one sample, no shutter. */
+    sampling?: FrameSampling;
     onProgress?: (progress: number) => void;
     signal?: AbortSignal;
     /** What the renderer drew but not as the document says, once per kind, feature and node. A lost GPU device fails the export with a `RenderBackendError` instead. */
@@ -40,6 +43,8 @@ export interface ExportStillRequest {
     manifest?: AssetManifest;
     format?: "png" | "jpeg";
     quality?: number;
+    /** As a video export's: a still of a moving frame then carries its motion blur. */
+    sampling?: FrameSampling;
     signal?: AbortSignal;
     /** What the renderer drew but not as the document says, once per kind, feature and node. A lost GPU device fails the export with a `RenderBackendError` instead. */
     onIssue?: (issue: RenderIssue) => void;

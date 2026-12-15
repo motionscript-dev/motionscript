@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { numberFlag } from '../args.js';
+import { numberFlag, samplingFlags } from '../args.js';
 import type { Context } from '../context.js';
 import { CliError, type Outcome } from '../output.js';
 import { withEngine, type EngineSession } from '../session.js';
@@ -52,7 +52,7 @@ export async function still(ctx: Context): Promise<Outcome> {
         const stills: Array<{ at: string; frame: number; file: string }> = [];
         for (const at of ats) {
             const frame = at.frame === 'mid' ? Math.floor((totalFrames ?? 1) / 2) : at.frame;
-            const image = await engine.renderImage({ document, frame, scale, format: 'png' });
+            const image = await engine.renderImage({ document, frame, scale, format: 'png', sampling: samplingFlags(flags) });
             totalFrames = image.totalFrames;
             const file = path.join(outDir, stillFileName(at.label));
             fs.writeFileSync(file, image.bytes);

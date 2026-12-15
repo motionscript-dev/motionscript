@@ -4,6 +4,7 @@ export * from './node-picking';
 export * from './text-geometry';
 export * from './placement';
 export * from './frame-time';
+export * from './subframes';
 /** @internal */ export * from './clip-instance';
 /** @internal */ export * from './state-evaluator';
 /** @internal */ export * from './asset-timeline';
