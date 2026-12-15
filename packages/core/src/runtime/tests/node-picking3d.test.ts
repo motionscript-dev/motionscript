@@ -11,6 +11,8 @@ import { FakeMeasureContext } from '@/runtime/runtime.fixtures';
 import { collectBoxes, nodeBoxAt, pickNode, projectNode3DAt, NodeBox } from '@/runtime/node-picking';
 import { geometryBounds3D } from '@/render3d/bounds3d';
 import { component3d } from "@/components/factory/component3d";
+import { Graphics3D } from "@/render3d/graphics3d";
+import { Mat } from "@/render3d/builders";
 
 const scope = new FakeMeasureContext();
 
@@ -675,3 +677,70 @@ describe('projectNode3DAt under a parent with coordinates of its own', () => {
     });
 });
 
+
+describe('a shadow floor', () => {
+    // A box standing on a floor far wider than the frame, as a diorama grounds itself.
+    const Diorama = component3d({
+        key: 'testShadowDiorama',
+        render: (ctx) => ctx.draw(new Graphics3D()
+            .box({ width: 1, height: 1, depth: 1 })
+            .plane({ width: 160, height: 160, material: Mat.shadow(), position: [0, -0.5, 0], rotation: [-90, 0, 0] })),
+    });
+
+    function scene(...nodes: unknown[]): Canvas2D {
+        const root = new Canvas2D({});
+        const canvas = new Canvas3D({
+            width: 400,
+            height: 300,
+            children: [new SceneCamera({ position: [0, 2, 10], lookAt: 0 }), ...nodes],
+        } as any);
+        root.add(canvas as unknown as Node2D);
+        root.layout({ x: 0, y: 0, width: 400, height: 300 } as BoxBounds, scope);
+        canvas.layout({ x: 0, y: 0, width: 400, height: 300 } as BoxBounds, scope);
+        return root;
+    }
+
+    it('does not make its node pickable from empty background', () => {
+        const root = scene(new Diorama());
+
+        expect(pickNode(root, { x: 0, y: 0 })?.path).toBe('0.1');
+        // Sky above the box, and floor well beside it: the viewport, not the diorama.
+        expect(pickNode(root, { x: 0, y: 130 })?.path).toBe('0');
+        expect(pickNode(root, { x: 180, y: -130 })?.path).toBe('0');
+    });
+
+    it('stays out of the box and the bounds an outline is drawn from', () => {
+        const root = scene(new Diorama());
+        const box = nodeBoxAt(root, '0.1');
+        expect(box?.width).toBeLessThan(100);
+
+        const bounds = projectNode3DAt(root, '0.1', [], [])?.bounds;
+        expect(bounds?.min.x).toBeCloseTo(-0.5, 6);
+        expect(bounds?.max.z).toBeCloseTo(0.5, 6);
+    });
+
+    it('still counts a mesh with any material that draws', () => {
+        const Mixed = component3d({
+            key: 'testShadowMixed',
+            render: (ctx) => ctx.draw(new Graphics3D().plane({
+                width: 160,
+                height: 160,
+                material: [Mat.shadow(), Mat.standard()],
+            })),
+        });
+
+        expect(projectNode3DAt(scene(new Mixed()), '0.1', [], [])?.bounds?.max.x).toBeCloseTo(80, 6);
+    });
+
+    it('leaves a node that draws only a shadow floor with no box', () => {
+        const Floor = component3d({
+            key: 'testShadowOnly',
+            render: (ctx) => ctx.draw(new Graphics3D().plane({ width: 160, height: 160, material: Mat.shadow() })),
+        });
+        // A sibling to measure, or the scene has no projection at all.
+        const root = scene(new Floor(), new Box3D({ width: 1, position: [-3, 0, 0] }));
+
+        expect(projectNode3DAt(root, '0.1', [], [])?.bounds).toBeNull();
+        expect(pickNode(root, { x: 0, y: 0 })?.path).toBe('0');
+    });
+});
