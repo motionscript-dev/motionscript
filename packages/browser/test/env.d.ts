@@ -17,7 +17,7 @@ declare module "*?url" {
  * `REQUIRE_ENCODERS` into the page, which has no `process`.
  */
 interface ImportMeta {
-    readonly env: { readonly REQUIRE_ENCODERS?: string };
+    readonly env: { readonly REQUIRE_ENCODERS?: string; readonly REFLECTION_STILLS?: string };
 }
 
 /**

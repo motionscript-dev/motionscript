@@ -56,8 +56,18 @@ core Scene3D ──encode.ts──▶ u32 word stream ──scene::decode──�
    list into a 4x MSAA `Rgba16Float` target at the viewport size, cleared to
    (0.5, 0.5, 0.5, 0.5) (three's white at half alpha, premultiplied), with no
    tone mapping and no sRGB encode (the target is in the working space),
-   resolved, then a mip chain (bilinear 2x2, as `generateMipmap`).
-7. One MSAA pass cleared to transparent (depth to 0) and resolved into the
+   resolved, then a mip chain (bilinear 2x2, as `generateMipmap`). The `ssr`
+   pass needs the same capture and its depth as view distance, so it runs
+   with or without a transmissive item.
+7. With a mirror plane (a standard or physical material's `mirror`, on a flat
+   single mesh: the thinnest axis of its local bounds, a tenth of the next or
+   less, gives the plane, facing the eye; or a `surface` material's `mirror`),
+   the whole scene drawn mirrored about it, clipped to the near side, into an
+   MSAA target resolved into a mip chain. Glass in it refracts the environment,
+   not the capture. One plane a frame: surfaces in another plane reflect the
+   environment, with an issue. `mirrorFade` fades the reflected scene by
+   height above the plane (in `finish`, so it fades to the environment).
+8. One MSAA pass cleared to transparent (depth to 0) and resolved into the
    target. A material's `polygonOffset` is the pipeline's depth bias
    (`constant = -units`, `slopeScale = -factor`, negated for reversed Z), on
    triangles only: WebGPU allows none on lines and points.
@@ -90,6 +100,23 @@ core Scene3D ──encode.ts──▶ u32 word stream ──scene::decode──�
   project the exit point, three's bicubic sample at lod
   `log2(width)·roughness·clamp(2·ior - 2)`, Beer attenuation, `(1 - F)` by
   `EnvironmentBRDF`, then `transmissionAlpha` into the output alpha).
+- Reflections (not in three) take the place of the environment radiance in
+  the indirect specular term, through the same DFG `single` term, so Fresnel
+  applies as for the sky (added after specular occlusion). A
+  `mirror` surface samples the mirror pass bicubically at lod
+  `log2(max(w, h))·roughness`, offset by the normal map's tilt, with the
+  environment where the pass is empty (premultiplied alpha), mixed in by the
+  strength (kept in the draw's `layer1.z`, a dash size only lines read). With
+  `ssr`, any other standard or physical surface marches its reflected ray
+  through the opaque capture's view distance: linear in screen space, a step
+  every two pixels (12 to 64), perspective-correct depth, a hit within `max(thickness, the step's
+  own depth span)`, five bisections, jittered per pixel; the capture's mip by
+  the cone's footprint. It fades to the environment past roughness 0.4-0.7,
+  at the picture's edge, toward the end of its reach and for rays toward the
+  camera, which leave what the capture saw. No G-buffer: each surface traces
+  with its own normal and roughness while shading. A pipeline whose frame
+  reflects nothing sets the `REFLECTIONS` override off, which compiles both
+  out: unrun, a software adapter still paid about 5% for them.
 - Area lights (`RectAreaLight`) on standard/physical only, as three. The
   engine never calls `RectAreaLightUniformsLib.init()`, so three binds its
   empty texture for `ltc_1`/`ltc_2` and samples zeros: the LTC Fresnel, and
@@ -116,7 +143,7 @@ slot is `u has, f r, g, b, a` with core's gamma-encoded values. A segments slot
 is `u kind (0 unset, 1 scalar, 2 tuple), f, f, f`.
 
 ```
-header      u MAGIC 0x52334431 ("R3D1"), u VERSION 4
+header      u MAGIC 0x52334431 ("R3D1"), u VERSION 6
 settings    u tone (0 none 1 linear 2 reinhard 3 cineon 4 aces 5 agx 6 neutral), f exposure
             u shadows on, u quality (0 low 1 medium 2 high)
             u fog (0 none 1 linear 2 exp2), colour fog, f near, f far, f density
@@ -170,6 +197,7 @@ material    u type (0 basic 1 standard 2 physical 3 lambert 4 phong 5 normal 6 p
             f attenuationDistance, colour attenuationColor, f dashSize, f gapSize, f scale,
             map gradientMap (toon only), f polygonOffsetFactor, f polygonOffsetUnits,
             u hasMaps, [map normal roughness metalness emission ao alpha, f normalScale x y, f aoIntensity],
+            f mirror, f mirrorFade (v6; read on standard and physical only),
             (15, 16 only) shader, u mirror, f reach, u steps
 shader      u program (0xffffffff: none, draws nothing), f time, u n + u params*n,
             u n + texture*n (u kind: 1 map | 2 u program slot, u resource, u sampler),
@@ -180,7 +208,7 @@ map         u has, u texture id, f uv matrix rows (a b c, d e f), u flags (wrap 
 
 then, after the ops (and, v5, after the settings' `f blur`: [u panorama id, when the environment's kind is 2], f rotation
 xyz in degrees; u has + shader sky; u has + shader air, u steps, f reach; u n + post*n (0 shader | 1 bloom f threshold
-strength radius | 2 ssao f radius intensity | 3 dof f focus aperture maxBlur | 4 outline colour, f thickness in px)):
+strength radius | 2 ssao f radius intensity | 3 dof f focus aperture maxBlur | 4 outline colour, f thickness in px | 5 ssr f strength reach thickness (v6))):
 
 ```
 defs        u count, then per def: u id, geometry      (v3)
@@ -194,7 +222,8 @@ pass        u kind, u program, (u 0, u resource | u 1, u x y z), u repeat, u n +
 
 Version 2 added the light's width/height, geometry types 10-15 and the
 material fields after `map`. Version 3 added geometry defs and references;
-version 4 the `polygonOffset` flag and fields. Encoder and decoder ship
+version 4 the `polygonOffset` flag and fields; version 6 a lit material's
+`mirror` and `mirrorFade` and the `ssr` pass. Encoder and decoder ship
 together, so the decoder reads only the current version.
 
 ### Retained geometry (v3)

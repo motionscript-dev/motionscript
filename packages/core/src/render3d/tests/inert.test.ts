@@ -26,7 +26,7 @@ const messages = (): string[] => warn.mock.calls.map((call: unknown[]) => String
 
 describe('inert 3D inputs', () => {
     it('stays quiet for the passes that draw, and for a sky written in WGSL', () => {
-        new Scene3D().post([Post.bloom(), Post.ssao(), Post.dof(), Post.outline(), Post.shader('fn post(in: PostIn) -> vec4f { }')]);
+        new Scene3D().post([Post.bloom(), Post.ssao(), Post.dof(), Post.outline(), Post.ssr(), Post.shader('fn post(in: PostIn) -> vec4f { }')]);
         new Scene3D().environment(Env.shader('fn sky(dir: vec3f) -> vec3f { }', { background: true }));
         expect(messages()).toEqual([]);
     });

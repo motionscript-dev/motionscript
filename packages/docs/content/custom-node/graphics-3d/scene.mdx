@@ -260,7 +260,10 @@ A pass is plain data, so a document can hold one: `post: [{ type: 'bloom', stren
 | `ssao` | `radius` (`0.5`), `intensity` (`1`) | Contact shadows in creases and where things meet. `radius` is how far a crease reaches, in the scene's units |
 | `dof` | `focus`, `aperture` (`0.02`), `maxBlur` (`0.02`) | Depth of field. `focus` is the sharp distance from the camera, by default the point it looks at; `aperture` how fast things blur away from it; `maxBlur` the widest blur, as a share of the viewport's height |
 | `outline` | `color` (black), `thickness` (`2`) | A line around each object, in pixels of the viewport. Each mesh and each instance is an object, and a model is one |
+| `ssr` | `strength` (`1`), `reach` (the scene's size), `thickness` (2% of `reach`) | Screen-space reflections on glossy standard and physical surfaces. `reach` is how far a reflection looks, `thickness` how deep a surface is taken to be behind what the camera sees of it |
 | `shader` | `source`, `uniforms`, `textures`, `buffers` | A pass of your own, in WGSL. See [Shaders](./shaders#post-passes) |
+
+`ssr` is not a pass over the finished picture: each glossy surface traces its reflection while it is shaded, so it keeps its own roughness and Fresnel, and its place in the list does not matter. It reflects only what is on screen and opaque, falls back to the environment at the edges, and draws the scene's opaque objects once more to have something to reflect. A flat floor reflects better with [`mirror`](./materials#reflections), which sees off-screen too.
 
 The chain is short on purpose. What belongs in it is what needs the depth buffer, object ids, or HDR radiance before tone mapping. Vignette, grain, grading and blur are the `Canvas3D`'s ordinary 2D `effects`, over the composited result. There is no `fxaa` or `smaa`: the viewport's own `antialias` multisamples the 3D pass.
 

@@ -221,7 +221,7 @@ impl Renderer3D {
             .entry(h.finish())
             .or_insert_with(|| {
                 let layout = self.user_pipe_layout(program);
-                self.shared.make_pipeline_with(key, format, &layout, &program.module, "ms_vs_main", "ms_fs_main")
+                self.shared.make_pipeline_with(key, format, &layout, &program.module, "ms_vs_main", "ms_fs_main", "ms_REFLECTIONS")
             })
             .clone()
     }
@@ -522,8 +522,8 @@ impl Renderer3D {
                     self.shared.passes.post(&self.queue, enc, "fs_dof", &hdr.views[1 - cur], HDR_FORMAT, None, &hdr.views[cur], &depth, u);
                     cur = 1 - cur;
                 }
-                // Already drawn, and drawn over the finished picture.
-                PostDesc::Ssao { .. } | PostDesc::Outline { .. } => {}
+                // Already drawn, drawn over the finished picture, or shaded with the surfaces.
+                PostDesc::Ssao { .. } | PostDesc::Outline { .. } | PostDesc::Ssr { .. } => {}
             }
         }
         let frame = self.frame_group_for(&self.post_frame_buf, shadow, &hdr.views[cur], &depth, &self.shared.clear, &sky);

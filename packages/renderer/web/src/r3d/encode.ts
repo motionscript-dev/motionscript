@@ -21,7 +21,7 @@ import { modelGeometry, poseModel } from "./model";
 import { type ProgramHost, type ProgramTable, type ShaderScope3D, ShaderWriter } from "./programs";
 
 export const MAGIC = 0x52334431;
-export const VERSION = 5;
+export const VERSION = 6;
 
 type Vec = { x: number; y: number; z: number };
 type VecIn = Vec | readonly number[] | number | undefined;
@@ -45,7 +45,7 @@ const MATERIAL: Record<string, number> = {
     basic: 0, standard: 1, physical: 2, lambert: 3, phong: 4, normal: 5, points: 6, lineBasic: 7,
     lineDashed: 8, sprite: 9, shadow: 10, toon: 11, matcap: 12, depth: 13, surface: 15, volume: 16,
 };
-const POST_TYPES: ReadonlySet<string> = new Set(["shader", "bloom", "ssao", "dof", "outline"]);
+const POST_TYPES: ReadonlySet<string> = new Set(["shader", "bloom", "ssao", "dof", "outline", "ssr"]);
 const LIGHT: Record<string, number> = { ambient: 0, hemisphere: 1, directional: 2, point: 3, spot: 4, area: 5 };
 const FACES: Record<string, number> = { front: 0, back: 1, both: 2 };
 const BLEND: Record<string, number> = { normal: 0, additive: 1, subtractive: 2, multiply: 3, none: 4 };
@@ -581,6 +581,9 @@ function writeMaterial(w: Writer, m: Material3D | VolumeMaterial3D, report: Enco
         const [nx, ny] = pair(bag.normalScale, 1);
         w.f(nx); w.f(ny); w.f(bag.aoMapIntensity as number | undefined);
     }
+    // v6: a lit surface's mirror (a surface shader's is its own flag below).
+    w.f(typeof bag.mirror === "number" ? bag.mirror : undefined);
+    w.f(bag.mirrorFade as number | undefined);
     if (m.type === "surface" || m.type === "volume") {
         const s = m as SurfaceMaterial3D | VolumeMaterial3D;
         ctx.shaders.shader(s.type, s, ctx.at);
@@ -745,6 +748,7 @@ export function encodeScene3D(
         else if (p.type === "ssao") { w.u(2); w.f(p.radius); w.f(p.intensity); }
         else if (p.type === "dof") { w.u(3); w.f(p.focus ?? focusOf(scene.cameraDescriptor())); w.f(p.aperture); w.f(p.maxBlur); }
         else if (p.type === "outline") { w.u(4); w.color(p.color); w.f((p.thickness ?? 2) * (host?.pixelRatio ?? 1)); }
+        else if (p.type === "ssr") { w.u(5); w.f(p.strength); w.f(p.reach); w.f(p.thickness); }
     }
 
     const ops = scene.ops();

@@ -44,7 +44,7 @@ export interface Canvas3DProps extends RectProps {
     tone: ToneMapping3D;
     /** Stops of exposure applied before tone mapping. Default 1. */
     exposure: number;
-    /** Passes over the 3D frame in linear HDR, before tone mapping: `Post.bloom`, `Post.ssao`, `Post.dof`, `Post.shader`, and `Post.outline` over the finished picture. Short by design: the 2D `effects` chain already runs over the composited result. */
+    /** Passes over the 3D frame in linear HDR, before tone mapping: `Post.bloom`, `Post.ssao`, `Post.dof`, `Post.shader`, `Post.ssr` (reflections, shaded with the surfaces), and `Post.outline` over the finished picture. Short by design: the 2D `effects` chain already runs over the composited result. */
     post: PostEffect3D | readonly PostEffect3D[];
     /** The camera as three numbers rather than a camera a child sets, so a timeline `to` can tween it, a scrub reproduce it, and a drag-to-orbit write the values the timeline reads. Only read when the scene has no camera of its own. */
 

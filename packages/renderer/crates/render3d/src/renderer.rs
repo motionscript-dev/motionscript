@@ -113,6 +113,8 @@ struct FrameU {
     backdrop: [f32; 4],
     /// A mirror pass cuts what is under this plane (normal, offset).
     clip_plane: [f32; 4],
+    /// Screen-space reflections: reach (0 off), thickness, strength; w a mirror pass's fade height (0 none).
+    reflections: [f32; 4],
     env_turn: [[f32; 4]; 3],
     lights: [LightU; MAX_LIGHTS],
     shadows: [ShadowU; MAX_SHADOWS],
@@ -218,6 +220,8 @@ struct PipeKey {
     /// flipped for reversed Z; (0, 0) when unset.
     bias: (i32, u32),
     shape: VertexShape,
+    /// The frame reflects something here (mirror or `ssr`): off, `REFLECTIONS` compiles that shading out.
+    reflections: bool,
 }
 
 struct Item {
@@ -241,6 +245,8 @@ struct Item {
     /// What the item reads of the frame (`programs::USES_*`).
     uses: u32,
     mirror: Option<[f32; 4]>,
+    /// A standard surface's mirror: its strength's place in the uniforms, and how high its reflections reach.
+    mirrored: Option<(u32, f32)>,
     /// Something an outline goes around.
     solid: bool,
 }
@@ -371,7 +377,8 @@ pub struct Renderer3D {
     sky: Option<SkyTarget>,
     /// The panoramas the host uploaded, by id: as they came until a frame filters them.
     env_maps: HashMap<u32, EnvMap>,
-    mirror: Option<HdrTarget>,
+    /// The mirror's picture and its mips.
+    mirror: Option<TransmissionTarget>,
     hdr: Option<HdrTarget>,
     ids: Option<IdTarget>,
     /// Skinned and morphed draws' vertices, by the draw's order.
@@ -401,7 +408,7 @@ impl Drop for Renderer3D {
         }
         self.gpu.destroy();
         self.orders.values().for_each(wgpu::Buffer::destroy);
-        for t in [&self.mirror, &self.hdr].into_iter().flatten() {
+        if let Some(t) = &self.hdr {
             t.textures.iter().for_each(wgpu::Texture::destroy);
         }
         if let Some(s) = &self.sky {
@@ -431,7 +438,7 @@ impl Drop for Renderer3D {
         if let Some((.., t, _)) = &self.targets {
             t.iter().for_each(wgpu::Texture::destroy);
         }
-        if let Some(t) = &self.transmission {
+        for t in [&self.transmission, &self.mirror].into_iter().flatten() {
             t.textures.iter().for_each(wgpu::Texture::destroy);
         }
     }
@@ -1362,10 +1369,25 @@ impl Renderer3D {
         if let Some(old) = self.transmission.take() {
             old.textures.iter().for_each(wgpu::Texture::destroy);
         }
+        self.transmission = Some(self.mip_target("r3d-transmission", w, h));
+    }
+
+    /// The mirror's picture: the same kind of target as the transmission's.
+    fn ensure_mirror(&mut self, w: u32, h: u32) {
+        if matches!(&self.mirror, Some(t) if t.w == w && t.h == h) {
+            return;
+        }
+        if let Some(old) = self.mirror.take() {
+            old.textures.iter().for_each(wgpu::Texture::destroy);
+        }
+        self.mirror = Some(self.mip_target("r3d-mirror", w, h));
+    }
+
+    fn mip_target(&self, label: &str, w: u32, h: u32) -> TransmissionTarget {
         let levels = 32 - w.max(h).leading_zeros();
         let tex = |samples, levels, usage| {
             self.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("r3d-transmission"),
+                label: Some(label),
                 size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
                 mip_level_count: levels,
                 sample_count: samples,
@@ -1402,7 +1424,29 @@ impl Renderer3D {
             })
             .collect();
         let view = resolved.create_view(&Default::default());
-        self.transmission = Some(TransmissionTarget { w, h, msaa, view, mips, blits, textures: [msaa_tex, resolved] });
+        TransmissionTarget { w, h, msaa, view, mips, blits, textures: [msaa_tex, resolved] }
+    }
+
+    /// Fills a resolved target's mips, each level from the one above.
+    fn draw_mips(&self, encoder: &mut wgpu::CommandEncoder, t: &TransmissionTarget) {
+        for (level, src) in t.blits.iter().enumerate() {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("r3d-mip"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &t.mips[level + 1],
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.shared.mip_pipeline);
+            pass.set_bind_group(0, src, &[]);
+            pass.draw(0..3, 0..1);
+        }
     }
 
     // ─── Frame ───────────────────────────────────────────────────────────────
@@ -1528,6 +1572,7 @@ impl Renderer3D {
 
         // Lights and shadow cameras (handlers/light.ts).
         let settings = &scene.settings;
+        let ssr_on = settings.post.iter().any(|p| matches!(p, PostDesc::Ssr { strength, .. } if *strength > 0.0));
         let mut lights = [LightU::default(); MAX_LIGHTS];
         let mut shadows = [ShadowU::default(); MAX_SHADOWS];
         // One view-projection per shadow-map layer.
@@ -1647,6 +1692,7 @@ impl Renderer3D {
             trans: [width as f32, height as f32, 0.0, 0.0],
             backdrop: [backdrop[0], backdrop[1], backdrop[2], Renderer3D::sky_levels()],
             clip_plane: [0.0; 4],
+            reflections: [0.0; 4],
             env_turn: [v4(turn.x_axis, 0.0), v4(turn.y_axis, 0.0), v4(turn.z_axis, 0.0)],
             lights,
             shadows,
@@ -1696,6 +1742,7 @@ impl Renderer3D {
                     hdr: false,
                     bias: (0, 0),
                     shape: MESH_SHAPE,
+                    reflections: false,
                 },
                 uniform: 0,
                 first_instance: 0,
@@ -1709,6 +1756,7 @@ impl Renderer3D {
                 indirect: None,
                 uses: 0,
                 mirror: None,
+                mirrored: None,
                 solid: false,
             });
         }
@@ -1835,6 +1883,17 @@ impl Renderer3D {
                     user = Some(pending.len());
                     pending.push((program.clone(), &surface.shader, params, at, sorted));
                 }
+                // A lit surface that mirrors the scene, in the plane its flat mesh lies in.
+                let mut mirror_strength = 0.0;
+                if m.surface.is_none() && m.mirror > 0.0 && kind == 1 && !lines && d.kind == DrawKind::Mesh && r.instances.len() == 1 {
+                    match flat_plane(r.instances[0], g.bounds, cam_world.w_axis.truncate()) {
+                        Some(plane) => {
+                            mirror = Some(plane);
+                            mirror_strength = m.mirror.min(1.0);
+                        }
+                        None => self.issues.push("`mirror` needs a flat mesh (a plane, a disc, a thin box): this one reflects the environment".into()),
+                    }
+                }
                 let blend = match (m.blend, m.transparent) {
                     (Blend::None, _) => 0,
                     (Blend::Normal, false) => 0,
@@ -1933,7 +1992,7 @@ impl Renderer3D {
                         layer1: [
                             m.ior,
                             if m.attenuation_distance.is_finite() { m.attenuation_distance } else { -1.0 },
-                            dash[0],
+                            if mirror_strength > 0.0 { mirror_strength } else { dash[0] },
                             dash[1],
                         ],
                         layer2: v4(m.attenuation_color, dash[2]),
@@ -1967,6 +2026,7 @@ impl Renderer3D {
                                 _ => (0, 0),
                             },
                             shape,
+                            reflections: mirror_strength > 0.0 || ssr_on,
                         },
                         uniform,
                         first_instance: first,
@@ -1980,6 +2040,7 @@ impl Renderer3D {
                         indirect: indirect.clone(),
                         uses: item_uses,
                         mirror,
+                        mirrored: (mirror_strength > 0.0).then_some((uniform, m.mirror_fade)),
                         solid: !lines && matches!(d.kind, DrawKind::Mesh | DrawKind::Sprite),
                     };
                     stats.draws += 1;
@@ -2050,13 +2111,27 @@ impl Renderer3D {
 
         // Post and volumetric fog draw the scene into an HDR image first; everything else stays on the direct path.
         let air = settings.air.as_ref().filter(|a| programs.contains_key(&a.shader.program));
-        let hdr_main = !settings.post.is_empty() || settings.air.is_some();
+        // Screen-space reflections are shading, read off the opaque pre-pass: they need no HDR image of their own.
+        let ssr = settings
+            .post
+            .iter()
+            .find_map(|p| match p {
+                PostDesc::Ssr { strength, reach, thickness } => Some((*strength, *reach, *thickness)),
+                _ => None,
+            })
+            .filter(|s| s.0 > 0.0);
+        let hdr_main = settings.post.iter().any(|p| !matches!(p, PostDesc::Ssr { .. })) || settings.air.is_some();
         let post_reads_depth = air.is_some()
             || settings.post.iter().any(|p| matches!(p, PostDesc::Ssao { .. } | PostDesc::Dof { .. }))
             || settings.post.iter().any(|p| matches!(p, PostDesc::Shader(sh) if programs.get(&sh.program).is_some_and(|q| q.uses(user_programs::USES_DEPTH))));
         let read_color = uses & user_programs::USES_COLOR != 0;
-        let read_depth = uses & user_programs::USES_DEPTH != 0;
+        let read_depth = uses & user_programs::USES_DEPTH != 0 || ssr.is_some();
         let has_transmission = !transmissive.is_empty() || read_color || read_depth;
+        if let Some((strength, reach, thickness)) = ssr {
+            let reach = if reach.is_nan() { span.unwrap_or(10.0).max(1.0) } else { reach };
+            let thickness = if thickness.is_nan() { (reach * 0.02).max(0.01) } else { thickness };
+            frame.reflections = [reach.max(0.0), thickness.max(1e-4), strength.min(1.0), 0.0];
+        }
         let refracts = scene.draws.iter().any(|d| d.materials.iter().any(|m| m.transmission > 0.0));
         self.ensure_targets(width, height, read_depth || post_reads_depth);
         if read_depth || post_reads_depth {
@@ -2069,16 +2144,31 @@ impl Renderer3D {
             // linear (working colour space) target.
             let mut tf = frame;
             tf.tone[0] = 0.0;
+            tf.reflections = [0.0; 4];
             // What a user shader reads has no fog: it is fogged with what reads it.
             tf.trans[3] = if read_color { 3.0 } else { 1.0 };
             self.queue.write_buffer(&self.trans_frame_buf, 0, bytemuck::bytes_of(&tf));
         }
-        // The first mirror's plane; a scene has one.
-        let mirrors: Vec<[f32; 4]> = opaque.iter().chain(&transmissive).chain(&transparent).filter_map(|it| it.mirror.filter(|_| it.uses & user_programs::USES_MIRROR != 0)).collect();
-        let mirror_plane = mirrors.first().copied();
+        // The first mirror's plane; a scene has one. Another plane's shader reads it all the same; another plane's
+        // standard surface reflects the environment instead.
+        let mirrors: Vec<&Item> = opaque.iter().chain(&transmissive).chain(&transparent).filter(|it| it.mirror.is_some() && (it.mirrored.is_some() || it.uses & user_programs::USES_MIRROR != 0)).collect();
+        let mirror_plane = mirrors.first().and_then(|it| it.mirror);
+        let mut mirror_fade = 0.0;
         if let Some(first) = mirror_plane {
-            if mirrors.iter().any(|m| m.iter().zip(&first).any(|(a, b)| (a - b).abs() > 1e-3)) {
-                self.issues.push("a scene has one mirror plane: the first is used, and the others reflect it".into());
+            let mut others = false;
+            for it in &mirrors {
+                let same = same_plane(it.mirror.unwrap(), first);
+                others |= !same;
+                if let Some((uniform, fade)) = it.mirrored {
+                    if same {
+                        mirror_fade = if mirror_fade > 0.0 { mirror_fade } else { fade };
+                    } else {
+                        uniforms[uniform as usize].layer1[2] = 0.0;
+                    }
+                }
+            }
+            if others {
+                self.issues.push("a scene has one mirror plane: the first is used, and surfaces in other planes reflect the environment (a shader's `reflection` reads the first)".into());
             }
             let n = Vec3::new(first[0], first[1], first[2]);
             let d = first[3];
@@ -2099,8 +2189,9 @@ impl Renderer3D {
             mf.tone[0] = 0.0;
             mf.trans[2] = 0.0;
             mf.trans[3] = 2.0;
+            mf.reflections = [0.0, 0.0, 0.0, mirror_fade.max(0.0)];
             self.queue.write_buffer(&self.mirror_frame_buf, 0, bytemuck::bytes_of(&mf));
-            Renderer3D::ensure_hdr(&mut self.mirror, &self.device, width, height, 1);
+            self.ensure_mirror(width, height);
         }
         if hdr_main {
             self.queue.write_buffer(&self.post_frame_buf, 0, bytemuck::bytes_of(&frame));
@@ -2151,7 +2242,7 @@ impl Renderer3D {
             }
             self.pipeline(PipeKey { hdr: hdr_main, ..it.pipe });
             if mirror_plane.is_some() {
-                self.pipeline(PipeKey { hdr: true, cw: !it.pipe.cw, ..it.pipe });
+                self.pipeline(PipeKey { hdr: true, cw: !it.pipe.cw, reflections: it.pipe.reflections || mirror_fade > 0.0, ..it.pipe });
             }
         }
         if has_transmission {
@@ -2173,7 +2264,7 @@ impl Renderer3D {
             _ => self.shared.far.clone(),
         };
         let mirror_view = match (&self.mirror, mirror_plane) {
-            (Some(m), Some(_)) => m.views[0].clone(),
+            (Some(m), Some(_)) => m.view.clone(),
             _ => self.shared.clear.clone(),
         };
         // A pass can't sample what it draws into: each stands something else in its place.
@@ -2230,7 +2321,7 @@ impl Renderer3D {
         let (_, _, color, depth, _, _) = self.targets.as_ref().unwrap();
         let draw_items = |pass: &mut wgpu::RenderPass, items: &[&Item], hdr: bool, flip: bool| {
             for it in items {
-                let key = PipeKey { hdr, cw: it.pipe.cw != flip, ..it.pipe };
+                let key = PipeKey { hdr, cw: it.pipe.cw != flip, reflections: it.pipe.reflections || (flip && mirror_fade > 0.0), ..it.pipe };
                 match it.user {
                     Some(u) => {
                         let Some(d) = &user_draws[u] else { continue };
@@ -2278,12 +2369,15 @@ impl Renderer3D {
         let keep = |on: bool| if on { wgpu::StoreOp::Store } else { wgpu::StoreOp::Discard };
         let depth_terms = [proj.z_axis.z, proj.w_axis.z, if ortho { 1.0 } else { 0.0 }, FAR];
 
-        // What the mirror sees: everything that doesn't read the scene itself, from the eye's reflection.
-        if mirror_plane.is_some() {
+        // What the mirror sees: everything that doesn't read the scene itself, from the eye's reflection (glass
+        // refracting the environment there), then its mips, which a rough surface reads it blurred through.
+        if let Some(first) = mirror_plane {
             let m = self.mirror.as_ref().unwrap();
-            let plain = |it: &&Item| it.mirror.is_none() && it.uses & (user_programs::USES_COLOR | user_programs::USES_DEPTH | user_programs::USES_MIRROR) == 0;
-            let items: Vec<&Item> = opaque.iter().chain(transparent.iter()).filter(plain).collect();
-            scene_pass(encoder, "r3d-mirror", &m.msaa, &m.views[0], wgpu::Color::TRANSPARENT, wgpu::StoreOp::Discard, &mirror_frame_group, &items, true, true);
+            // A standard mirror in another plane reflects the environment, so it can be in the picture.
+            let plain = |it: &&Item| it.mirror.is_none_or(|p| it.mirrored.is_some() && !same_plane(p, first)) && it.uses & (user_programs::USES_COLOR | user_programs::USES_DEPTH | user_programs::USES_MIRROR) == 0;
+            let items: Vec<&Item> = opaque.iter().chain(transmissive.iter()).chain(transparent.iter()).filter(plain).collect();
+            scene_pass(encoder, "r3d-mirror", &m.msaa, &m.mips[0], wgpu::Color::TRANSPARENT, wgpu::StoreOp::Discard, &mirror_frame_group, &items, true, true);
+            self.draw_mips(encoder, m);
         }
 
         // Transmission pre-pass (renderTransmissionPass): the opaque list into
@@ -2298,24 +2392,7 @@ impl Renderer3D {
             if read_depth {
                 self.shared.passes.copy_depth(&self.queue, encoder, depth, &self.depth_copy.as_ref().unwrap().2, depth_terms);
             }
-            for (level, src) in t.blits.iter().enumerate() {
-                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("r3d-mip"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &t.mips[level + 1],
-                        depth_slice: None,
-                        resolve_target: None,
-                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
-                    })],
-                    depth_stencil_attachment: None,
-                    timestamp_writes: None,
-                    occlusion_query_set: None,
-                    multiview_mask: None,
-                });
-                pass.set_pipeline(&self.shared.mip_pipeline);
-                pass.set_bind_group(0, src, &[]);
-                pass.draw(0..3, 0..1);
-            }
+            self.draw_mips(encoder, t);
         }
 
         // Main pass.
@@ -2362,6 +2439,33 @@ impl Renderer3D {
     }
 }
 
+/// The plane a flat mesh lies in, from its own bounds: across its thinnest side, on the face toward `eye`, as (normal,
+/// offset). `None` for a mesh that isn't flat (its thinnest side more than a tenth of the next).
+pub fn flat_plane(world: Mat4, bounds: Option<(Vec3, Vec3)>, eye: Vec3) -> Option<[f32; 4]> {
+    let (lo, hi) = bounds?;
+    let size = (hi - lo).to_array();
+    let k = (0..3).min_by(|a, b| size[*a].total_cmp(&size[*b]))?;
+    if size[k] > size[(k + 1) % 3].min(size[(k + 2) % 3]) * 0.1 {
+        return None;
+    }
+    let axis = Vec3::AXES[k];
+    let normal = (Mat3::from_mat4(world).inverse().transpose() * axis).normalize_or_zero();
+    if normal == Vec3::ZERO {
+        return None;
+    }
+    let center = (lo + hi) * 0.5;
+    let side = if normal.dot(eye - world.transform_point3(center)) >= 0.0 { 1.0 } else { -1.0 };
+    let n = normal * side;
+    let p = world.transform_point3(center + axis * (size[k] * 0.5 * side));
+    Some([n.x, n.y, n.z, n.dot(p)])
+}
+
+/// Whether two (normal, offset) planes are one, either way round.
+fn same_plane(a: [f32; 4], b: [f32; 4]) -> bool {
+    let close = |s: f32| a.iter().zip(&b).all(|(x, y)| (x - s * y).abs() <= 1e-3);
+    close(1.0) || close(-1.0)
+}
+
 /// Draws a geometry's range, or the mesh a GPU program filled in its place.
 fn draw_geometry(pass: &mut wgpu::RenderPass, g: &GpuGeom, mesh: Option<&GpuMesh>, range: (u32, u32), first: u32, copies: u32, indirect: Option<&wgpu::Buffer>) {
     let indirect = mesh.and_then(|m| m.indirect.as_ref()).or(indirect);
@@ -2393,10 +2497,11 @@ impl Shared3D {
     }
 
     fn make_pipeline(&self, key: PipeKey, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
-        self.make_pipeline_with(key, format, &self.pipe_layout, &self.module, if key.background { "vs_background" } else { "vs_main" }, "fs_main")
+        self.make_pipeline_with(key, format, &self.pipe_layout, &self.module, if key.background { "vs_background" } else { "vs_main" }, "fs_main", "REFLECTIONS")
     }
 
-    fn make_pipeline_with(&self, key: PipeKey, format: wgpu::TextureFormat, layout: &wgpu::PipelineLayout, module: &wgpu::ShaderModule, vs: &str, fs: &str) -> wgpu::RenderPipeline {
+    /// `reflections`: the module's name for `REFLECTIONS`, set from the key.
+    fn make_pipeline_with(&self, key: PipeKey, format: wgpu::TextureFormat, layout: &wgpu::PipelineLayout, module: &wgpu::ShaderModule, vs: &str, fs: &str, reflections: &str) -> wgpu::RenderPipeline {
         let layouts = user::vertex_layouts(key.shape);
         let buffers: &[Option<wgpu::VertexBufferLayout>] = if key.background { &[] } else { &layouts };
         self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -2431,7 +2536,10 @@ impl Shared3D {
             fragment: Some(wgpu::FragmentState {
                 module,
                 entry_point: Some(fs),
-                compilation_options: Default::default(),
+                compilation_options: wgpu::PipelineCompilationOptions {
+                    constants: &[(reflections, if key.reflections { 1.0 } else { 0.0 })],
+                    ..Default::default()
+                },
                 targets: &[Some(wgpu::ColorTargetState {
                     format,
                     blend: Renderer3D::blend_state(key.blend),

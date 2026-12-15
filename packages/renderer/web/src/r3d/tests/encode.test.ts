@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Graphics3D, Mat, Scene3D, type Material3D } from "@motionscript/core";
+import { Graphics3D, Mat, Post, Scene3D, type Material3D } from "@motionscript/core";
 
 import { encodeScene3D, GeometryTable, VERSION } from "../encode";
 
@@ -18,6 +18,25 @@ describe("encodeScene3D", () => {
         expect(offset[diff[0]] - plain[diff[0]]).toBe(2048);
         expect(diff[2]).toBe(diff[1] + 1);
         expect([offset[diff[1]], offset[diff[2]]]).toEqual([bits(1.25), bits(3.5)]);
+    });
+
+    it("writes a mirror's strength and fade as two material floats", () => {
+        const plain = encode(Mat.standard({ color: "#fff" }));
+        const mirror = encode(Mat.standard({ color: "#fff", mirror: 0.75, mirrorFade: 2 }));
+        expect(mirror.length).toBe(plain.length);
+        const diff = [...plain.keys()].filter((k) => plain[k] !== mirror[k]);
+        expect(diff).toEqual([diff[0], diff[0] + 1]);
+        expect([mirror[diff[0]], mirror[diff[1]]]).toEqual([bits(0.75), bits(2)]);
+    });
+
+    it("writes screen-space reflections as post pass 5", () => {
+        const draw = () => new Scene3D().draw(new Graphics3D().box({ width: 1 }));
+        const plain = encodeScene3D(draw());
+        const ssr = encodeScene3D(draw().post([Post.ssr({ strength: 0.5, reach: 6, thickness: 0.1 })]));
+        expect(ssr.length).toBe(plain.length + 4);
+        const at = [...ssr.keys()].find((k) => ssr[k] === 5 && ssr[k + 1] === bits(0.5));
+        expect(at).toBeDefined();
+        expect([...ssr.slice(at! + 2, at! + 4)]).toEqual([bits(6), bits(0.1)]);
     });
 });
 

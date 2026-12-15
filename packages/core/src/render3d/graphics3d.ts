@@ -111,6 +111,10 @@ export interface MaterialShorthand3D {
     aoMap?: Texture3D;
     alphaMap?: Texture3D;
     envMapIntensity?: number;
+    /** Reflect the scene in this flat surface's plane, 0–1: a glossy floor. Blurred by `roughness`. */
+    mirror?: number;
+    /** How high above the plane a {@link mirror}'s reflection fades out, in world units. */
+    mirrorFade?: number;
     wireframe?: boolean;
     /** Facet or smooth shading. Default `"smooth"`. */
     shading?: Shading3D;
@@ -156,7 +160,7 @@ const MATERIAL_SHORTHAND_KEYS = [
     "opacity", "roughness", "metalness",
     "emission", "emissionStrength", "normalMap", "roughnessMap",
     "metalnessMap", "aoMap", "alphaMap", "envMapIntensity", "wireframe",
-    "shading", "faces", "vertexColors", "blend",
+    "shading", "faces", "vertexColors", "blend", "mirror", "mirrorFade",
 ] as const;
 
 /** Every key the shorthand owns, for stripping a geometry bag. */

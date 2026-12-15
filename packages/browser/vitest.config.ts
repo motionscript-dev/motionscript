@@ -20,7 +20,7 @@ export default defineConfig({
         // The page has no `process`, so `REQUIRE_ENCODERS` reaches a test only through
         // here. `encoders.fixtures.ts` reads it: set to `1`, a suite that needs an H.264
         // or AAC encoder this Chromium lacks fails; otherwise it is skipped with a reason.
-        env: { REQUIRE_ENCODERS: process.env.REQUIRE_ENCODERS ?? "" },
+        env: { REQUIRE_ENCODERS: process.env.REQUIRE_ENCODERS ?? "", REFLECTION_STILLS: process.env.REFLECTION_STILLS ?? "" },
         projects: [
             {
                 extends: true,

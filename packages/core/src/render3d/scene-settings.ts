@@ -87,10 +87,11 @@ export interface ToneSettings3D {
  * `effects` chain (vignette, grain, grading, blur, chromatic aberration) already runs over the composited result, and
  * viewport `antialias` does MSAA. What remains needs the 3D pass: `ssao` and `dof` read depth, `outline` reads object
  * ids, `bloom` reads **HDR radiance before tone mapping** (an emissive surface blooms here and merely brightens in 2D),
- * and `shader` is a pass of your own. Post-processing forces an offscreen target, so any pass costs more than none.
+ * `ssr` reads the scene's own picture, and `shader` is a pass of your own. Post-processing forces an offscreen target,
+ * so any pass costs more than none.
  *
- * They run in the order given, except `outline`, which is drawn over the tone-mapped picture so its colour is exact.
- * `Post` builds each. `params` is not applied.
+ * They run in the order given, except `outline`, which is drawn over the tone-mapped picture so its colour is exact,
+ * and `ssr`, which is shaded with the surfaces themselves. `Post` builds each. `params` is not applied.
  */
 export type PostEffect3D =
     /** Bleeds light from bright pixels, in HDR. What makes `emission` actually glow. */
@@ -101,5 +102,13 @@ export type PostEffect3D =
     | ({ type: "outline"; color?: Color; thickness?: number } & Passthrough3D)
     /** Depth of field. `focus` is the sharp distance from the camera (default: the point it looks at), `aperture` how fast things blur away from it (default 0.02) and `maxBlur` the widest blur, as a share of the viewport's height (default 0.02). */
     | ({ type: "dof"; focus?: number; aperture?: number; maxBlur?: number } & Passthrough3D)
+    /**
+     * Screen-space reflections: glossy surfaces reflect what is on screen, and the environment where a reflected ray
+     * leaves the picture or finds nothing. Blurred by each surface's `roughness`, faded out on rough ones and at the
+     * picture's edges. `strength` 0–1 (default 1); `reach` how far a reflection is looked for, in world units (default
+     * the scene's size); `thickness` how deep a surface on screen is taken to be (default 2% of `reach`). It costs one
+     * more draw of the opaque scene and a march per glossy pixel. A surface's own `mirror` wins over it.
+     */
+    | ({ type: "ssr"; strength?: number; reach?: number; thickness?: number } & Passthrough3D)
     /** A pass over the whole frame in linear HDR, before tone mapping, written in WGSL as `fn post(in: PostIn) -> vec4f`. */
     | ({ type: "shader" } & ShaderSource3D);

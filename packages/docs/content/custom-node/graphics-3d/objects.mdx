@@ -105,6 +105,7 @@ Torus3D({ radius: 1.4, thickness: 0.08, unlit: true, fill: 'white' })
 | `toon` | Banded cel shading |
 | `transmission`, `transmissionDepth`, `ior`, `tint` | Light through the surface, as glass: how much, how deep, how bent (`1.5` is glass, `1.33` water), and the colour it takes on the way. Any of these, or a clearcoat, makes a `physical` material |
 | `clearcoat`, `clearcoatRoughness` | A second, glossy layer over the surface, as lacquer |
+| `mirror`, `mirrorFade` | Reflect the scene in this flat surface, `0` to `1`, fading out over `mirrorFade` units above it. See [Reflections](./materials#reflections) |
 | `surface` | A surface written in WGSL: `{ source, uniforms, textures }`. Wins over everything here but `material`. See [Shaders](./shaders#surfaces) |
 | `material` | A full `Mat` descriptor. Wins over everything above |
 

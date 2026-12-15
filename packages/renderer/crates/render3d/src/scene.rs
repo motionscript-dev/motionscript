@@ -8,7 +8,7 @@ use crate::geometry::Segments;
 use glam::{Mat3, Mat4, Quat, Vec3, Vec4};
 
 pub const MAGIC: u32 = 0x5233_4431; // "R3D1"
-pub const VERSION: u32 = 5;
+pub const VERSION: u32 = 6;
 
 /// No program, or no resource.
 pub const NONE: u32 = u32::MAX;
@@ -125,6 +125,8 @@ pub enum PostDesc {
     Ssao { radius: f32, intensity: f32 },
     /// `focus` is NaN for the camera's distance to what it looks at; `max_blur` a share of the height.
     Dof { focus: f32, aperture: f32, max_blur: f32 },
+    /// Screen-space reflections, shaded with the surfaces: `reach` and `thickness` NaN for the renderer's own.
+    Ssr { strength: f32, reach: f32, thickness: f32 },
     /// The colour as the screen shows it; `thickness` in pixels.
     Outline { color: Vec4, thickness: f32 },
 }
@@ -313,6 +315,10 @@ pub struct MaterialDesc {
     pub maps: [Option<MapDesc>; 6],
     /// `normalScale` (x, y), ao intensity.
     pub map_scale: [f32; 3],
+    /// Standard and physical: how much of the scene it mirrors in its plane (0 none), and the height over the plane
+    /// a reflection fades out by (0 never).
+    pub mirror: f32,
+    pub mirror_fade: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -953,6 +959,8 @@ fn read_material(r: &mut Reader) -> Result<MaterialDesc, String> {
         }
         map_scale = [or(r.f()?, 1.0), or(r.f()?, 1.0), or(r.f()?, 1.0)];
     }
+    let mirror = or(r.f()?, 0.0);
+    let mirror_fade = or(r.f()?, 0.0);
     let surface = if matches!(ty, 15 | 16) {
         Some(SurfaceDesc { shader: read_shader(r)?, mirror: r.u()? != 0, reach: or(r.f()?, 0.0), steps: r.u()?, volume: ty == 16 })
     } else {
@@ -1043,6 +1051,8 @@ fn read_material(r: &mut Reader) -> Result<MaterialDesc, String> {
         surface,
         maps,
         map_scale,
+        mirror: if matches!(ty, 1 | 2) { mirror.max(0.0) } else { 0.0 },
+        mirror_fade: mirror_fade.max(0.0),
     })
 }
 
@@ -1113,7 +1123,8 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
             1 => PostDesc::Bloom { threshold: or(r.f()?, 1.0), strength: or(r.f()?, 0.6), radius: or(r.f()?, 0.6) },
             2 => PostDesc::Ssao { radius: or(r.f()?, 0.5), intensity: or(r.f()?, 1.0) },
             3 => PostDesc::Dof { focus: r.f()?, aperture: or(r.f()?, 0.02), max_blur: or(r.f()?, 0.02) },
-            _ => PostDesc::Outline { color: r.color()?.unwrap_or(Vec4::W), thickness: r.f()? },
+            4 => PostDesc::Outline { color: r.color()?.unwrap_or(Vec4::W), thickness: r.f()? },
+            _ => PostDesc::Ssr { strength: or(r.f()?, 1.0), reach: r.f()?, thickness: r.f()? },
         })
     })?;
 

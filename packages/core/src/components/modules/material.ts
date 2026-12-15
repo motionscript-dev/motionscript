@@ -29,6 +29,8 @@ export const state = {
     aoMap: optional<Texture3D>(),
     alphaMap: optional<Texture3D>(),
     envMapIntensity: optionalNumber({ min: 0, step: 0.05 }),
+    mirror: optionalNumber({ min: 0, max: 1, step: 0.01 }),
+    mirrorFade: optionalNumber({ min: 0, step: 0.1 }),
     wireframe: optionalBoolean(),
     shading: optional<Shading3D>(),
     faces: optional<Faces3D>(),
@@ -54,8 +56,8 @@ function surfaceEntry(): Type<StageShader3D | undefined, StageShaderResolved3D |
     });
 }
 
-const { roughness, metalness, opacity, emission, emissionStrength, envMapIntensity, transmission, transmissionDepth, ior, tint, clearcoat, clearcoatRoughness } = state;
-const MATERIAL_ARGS = { roughness, metalness, opacity, emission, emissionStrength, envMapIntensity, transmission, transmissionDepth, ior, tint, clearcoat, clearcoatRoughness };
+const { roughness, metalness, opacity, emission, emissionStrength, envMapIntensity, transmission, transmissionDepth, ior, tint, clearcoat, clearcoatRoughness, mirror, mirrorFade } = state;
+const MATERIAL_ARGS = { roughness, metalness, opacity, emission, emissionStrength, envMapIntensity, transmission, transmissionDepth, ior, tint, clearcoat, clearcoatRoughness, mirror, mirrorFade };
 
 /** `materialTo`: the surface's own numbers and colours, only those given. */
 export const commands = commandsFor(state, {
@@ -70,7 +72,7 @@ type MaterialState = Values<typeof state>;
 const SHORTHAND_KEYS = [
     "opacity", "roughness", "metalness",
     "emission", "emissionStrength", "normalMap", "roughnessMap",
-    "metalnessMap", "aoMap", "alphaMap", "envMapIntensity", "wireframe",
+    "metalnessMap", "aoMap", "alphaMap", "envMapIntensity", "mirror", "mirrorFade", "wireframe",
     "shading", "faces", "vertexColors", "blend",
     "toon", "transmission", "transmissionDepth", "ior", "tint", "clearcoat", "clearcoatRoughness", "surface",
 ] as const;
