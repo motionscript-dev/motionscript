@@ -1,0 +1,4 @@
+# Shader text the Rust crates compile in with include_str!, which takes the bytes as checked out. Code that edits
+# it matches "\n", so a CRLF checkout (git on Windows) must not reach the build.
+*.wgsl text eol=lf
+*.part.txt text eol=lf
