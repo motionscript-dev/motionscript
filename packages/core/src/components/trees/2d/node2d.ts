@@ -310,14 +310,16 @@ export class Node2D<P extends Node2DProps = Node2DProps> extends Node<P> {
         expandTransform3D(to as Record<string, unknown>);
 
         // `pivot` is a transient origin for this step's rotation and scale (the object-form option of
-        // moveTo/rotateTo/scaleTo, or a bare `to()` key). Not a prop, so strip it before anything else sees it.
+        // moveTo/rotateTo/scaleTo, or a bare `to()` key). Not a prop, so strip it before anything else sees it, even
+        // undefined (a document row that leaves it out still carries the key).
         const explicitPivot = (to as { pivot?: Alignment }).pivot;
-        if (explicitPivot !== undefined) delete (to as { pivot?: Alignment }).pivot;
+        delete (to as { pivot?: Alignment }).pivot;
 
         alignmentOps.validateProps(to as Record<string, unknown>);
 
         // An alignment key in the target resolves to x/y targets plus a transform origin (one-shot alignmentOps math).
         const alignmentKey = alignmentOps.findKey(to as Record<string, unknown>);
+        let reorigin: (() => void) | null = null;
         if (alignmentKey) {
             const raw = (to as any)[alignmentKey] as Vector2;
             const { pivot, x, y } = alignmentOps.resolveTargetOnce(alignmentKey, this._layoutBounds.get(), raw);
@@ -325,15 +327,25 @@ export class Node2D<P extends Node2DProps = Node2DProps> extends Node<P> {
             // and a tween's alignment must not re-point later rotations. An explicit step `pivot` overrides the
             // alignment-derived value: where a position is stated against and where a rotation turns are separate questions.
             const origin = explicitPivot !== undefined ? alignmentOps.resolve(explicitPivot) : pivot;
-            this._moveOrigin(origin);
+            reorigin = this._moveOrigin(origin);
             const shift = this._anchorShift(origin);
             (to as any).x = x + shift.x;
             (to as any).y = y + shift.y;
         } else if (explicitPivot !== undefined) {
-            this._moveOrigin(alignmentOps.resolve(explicitPivot));
+            reorigin = this._moveOrigin(alignmentOps.resolve(explicitPivot));
         }
 
-        return super._prepareStep(to, duration, easing);
+        const stepper = super._prepareStep(to, duration, easing);
+        if (!reorigin) return stepper;
+        // A timeline restores the node before each seek, which undoes the origin written above; a seek restates it.
+        const restate = reorigin;
+        return {
+            seek: (elapsed) => {
+                restate();
+                stepper.seek(elapsed);
+            },
+            advance: (dt) => stepper.advance(dt),
+        };
     }
 
     /** Effects are the only assets a bare node declares; component paint entries declare their own. */
@@ -718,15 +730,21 @@ export class Node2D<P extends Node2DProps = Node2DProps> extends Node<P> {
         return s;
     }
 
-    /** Points the transform origin at `origin` and restates `x`/`y` against it, so the node stays where it is. */
-    private _moveOrigin(origin: Vector2): void {
+    /** Points the transform origin at `origin` and restates `x`/`y` against it, so the node stays where it is; returns those writes, to make again. */
+    private _moveOrigin(origin: Vector2): () => void {
         const before = this._anchorShift(this.transformOrigin as Vector2 | undefined);
         const bx = before.x;
         const by = before.y;
         const after = this._anchorShift(origin);
-        if (after.x !== bx) this._writeProp('x', this.x + after.x - bx);
-        if (after.y !== by) this._writeProp('y', this.y + after.y - by);
-        this._writeProp('transformOrigin', origin);
+        const x = after.x !== bx ? this.x + after.x - bx : undefined;
+        const y = after.y !== by ? this.y + after.y - by : undefined;
+        const write = (): void => {
+            if (x !== undefined) this._writeProp('x', x);
+            if (y !== undefined) this._writeProp('y', y);
+            this._writeProp('transformOrigin', origin);
+        };
+        write();
+        return write;
     }
 
     /**
@@ -1344,11 +1362,12 @@ declareMembers(Node2D, {
             { key: "path", kind: "path" },
             { key: "target", kind: "nodeRef" },
             { key: "targetAnchor", kind: "alignment" },
+            { key: "pivot", kind: "alignment" },
         ],
     }),
     fadeTo: command({ args: ["opacity"] }),
-    rotateTo: command({ args: ["rotation"] }),
-    scaleTo: command({ args: ["scale"] }),
+    rotateTo: command({ args: ["rotation", { key: "pivot", kind: "alignment" }] }),
+    scaleTo: command({ args: ["scale", { key: "pivot", kind: "alignment" }] }),
     layoutTo: command({ args: [{ key: "width", kind: "size" }, { key: "height", kind: "size" }, { key: "padding", kind: "insets" }] }),
     pulse: command({ args: [{ key: "factor", kind: "number", min: 0, step: 0.05, unit: "×", default: 1.2 }] }),
     wiggle: command({

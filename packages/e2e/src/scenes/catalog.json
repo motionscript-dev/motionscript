@@ -1566,6 +1566,12 @@
     "description": "Independent scaleX and scaleY (squash and stretch)"
   },
   {
+    "id": "transform-scale-pivot",
+    "name": "TransformScalePivot",
+    "section": "Transforms",
+    "description": "Scale about a bottomCenter pivot: the card stays on the floor"
+  },
+  {
     "id": "transform-opacity",
     "name": "TransformOpacity",
     "section": "Transforms",

@@ -278,6 +278,7 @@ export const catalog: SceneEntry[] = [
     { id: "transform-rotation", name: "TransformRotation", section: "Transforms", description: "Shape spinning full rotation", load: () => import('./transform-rotation') },
     { id: "transform-scale-uniform", name: "TransformScaleUniform", section: "Transforms", description: "Uniform scale animation", load: () => import('./transform-scale-uniform') },
     { id: "transform-scale-xy", name: "TransformScaleXy", section: "Transforms", description: "Independent scaleX and scaleY (squash and stretch)", load: () => import('./transform-scale-xy') },
+    { id: "transform-scale-pivot", name: "TransformScalePivot", section: "Transforms", description: "Scale about a bottomCenter pivot: the card stays on the floor", load: () => import('./transform-scale-pivot') },
     { id: "transform-opacity", name: "TransformOpacity", section: "Transforms", description: "Opacity fade in/out", load: () => import('./transform-opacity') },
     { id: "transform-pivot-center", name: "TransformPivotCenter", section: "Transforms", description: "Rotation around center pivot", load: () => import('./transform-pivot-center') },
     { id: "transform-pivot-corner", name: "TransformPivotCorner", section: "Transforms", description: "Rotation around top-left corner pivot", load: () => import('./transform-pivot-corner') },
