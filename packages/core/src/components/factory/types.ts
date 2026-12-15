@@ -10,7 +10,7 @@ import type { NodeEffect } from "@/attributes/shape/effects/union";
 import type { Fill } from "@/attributes/shape/fill/chain";
 import type { Color, NormalizedColor } from "@/attributes/shape/fill/color/parser";
 import { colorOps } from "@/attributes/shape/fill/lerp";
-import { fillOps } from "@/attributes/shape/fill/registry";
+import { fillOps, limitFill, type FillLimits } from "@/attributes/shape/fill/registry";
 import type { FillResolved } from "@/attributes/shape/fill/union";
 import { pathOps } from "@/attributes/shape/path/ops";
 import { shadowOps, type Shadow, type ShadowResolved } from "@/attributes/shape/shadow/shadow";
@@ -54,6 +54,9 @@ export interface TextOptions extends EntryOptions {
     readonly multiline?: boolean;
 }
 
+/** What a fill entry can draw (for a stroke, its paint): a host offers nothing else, and resolving drops the rest. */
+export interface FillEntryOptions extends EntryOptions, FillLimits {}
+
 type PrivateOf<O> = O extends { readonly private: true } ? true : false;
 
 /** An attribute type: usable bare (`Types.fill`) or called with a default (`Types.fill('red')`). */
@@ -79,6 +82,26 @@ function attribute<In, Out>(
         make({ ...base, default: initial === undefined ? base.default : initial, editor: meaning(kind, options), private: options?.private === true, inherit: options?.inherit });
     return Object.assign(call, { _def: base }) as unknown as Attribute<In, Out>;
 }
+
+/** An attribute type for a fill or a stroke, whose options say what the node draws of its paint. */
+export interface PaintAttribute<In, Out> extends Type<In, Out, false> {
+    <const O extends FillEntryOptions = {}>(initial?: In, options?: FillEntryOptions & O): Type<In, Out, PrivateOf<O>>;
+}
+
+function paintAttribute<In, Out>(
+    kind: string, resolve: (value: In) => Out, lerp: TweenFn<Out>, limit: (value: Out, limits: FillLimits) => Out,
+): PaintAttribute<In, Out> {
+    const base = attribute<In, Out>(kind, [] as In, resolve, lerp);
+    const call = (initial?: In, options?: FillEntryOptions) => {
+        const made = base(initial, options);
+        if (options?.types === undefined && options?.blend !== false && options?.opacity !== false) return made;
+        return make({ ...made._def, mapper: (value: In) => limit(resolve(value), options) });
+    };
+    return Object.assign(call, { _def: base._def }) as unknown as PaintAttribute<In, Out>;
+}
+
+const limitStrokes = (strokes: StrokeResolved[], limits: FillLimits): StrokeResolved[] =>
+    strokes.map((stroke) => ({ ...stroke, fill: limitFill(stroke.fill, limits) }));
 
 function defaultsOf(shape: StateSpec): Record<string, unknown> {
     const out: Record<string, unknown> = {};
@@ -114,8 +137,10 @@ export const Types = {
         return make({ default: initial ?? values[0], editor: meaning("enum", rest, { options: values }), private: options?.private === true, inherit: options?.inherit });
     },
 
-    fill: attribute<Fill, FillResolved[]>("fills", [], fillOps.resolve, fillOps.lerp),
-    stroke: attribute<Stroke, StrokeResolved[]>("strokes", [], strokeOps.resolve, strokeOps.lerp),
+    /** A fill; `types`, `blend: false` and `opacity: false` say what the node can draw (`Types.fill("#5DB9D4", { types: ["solid"] })`). */
+    fill: paintAttribute<Fill, FillResolved[]>("fills", fillOps.resolve, fillOps.lerp, limitFill),
+    /** A stroke; the same options as `fill` say what the node draws of its paint. */
+    stroke: paintAttribute<Stroke, StrokeResolved[]>("strokes", strokeOps.resolve, strokeOps.lerp, limitStrokes),
     shadow: attribute<Shadow, ShadowResolved[]>("shadows", [], shadowOps.resolve, shadowOps.lerp),
     effects: attribute<Effect, NodeEffect[]>("effects", [], effectsOps.resolve, effectsOps.lerp),
     color: attribute<Color, NormalizedColor>("color", "black", colorOps.resolve, colorOps.lerp),

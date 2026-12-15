@@ -17,7 +17,8 @@ import * as Paint from "@/components/modules/paint";
  */
 export const state = {
     fill: Types.fill,
-    stroke: Types.stroke,
+    // `lines` reads each layer's first solid colour, and a blended one is no colour.
+    stroke: Types.stroke(undefined, { types: ["solid"], blend: false }),
 };
 
 /** `fillTo` and `strokeTo`, the same commands `Paint` has. */

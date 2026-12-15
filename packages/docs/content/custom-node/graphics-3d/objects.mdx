@@ -282,13 +282,13 @@ export const Crate3D = component3d({
 });
 ```
 
-`Paint3D.material(fill)` is an unlit material; pass `{ type: 'standard', roughness: 0.6 }` to light it. A plain colour stays a colour and tweens, and its alpha is the opacity. A gradient or an image becomes a texture.
+`Paint3D.material(fill)` is an unlit material; pass `{ type: 'standard', roughness: 0.6 }` to light it. A plain colour stays a colour and tweens, and its alpha is the opacity. A gradient, a pattern, a shader, an image or a video becomes a texture, and its pictures load before the frame.
 
 `Paint3D.lines(g3, stroke, segments)` draws each `[from, to]` segment as a thin square bar, one batch per stroke layer:
 
 * **`weight` and `dash` are in thousandths of a scene unit.** A weight of 5 is a bar 0.005 across, a fine line on a model a unit or two in size.
 * **`cap: 'square'`** runs each bar half its weight past both ends, so outline corners close. `'butt'` and `'round'` end flush.
-* **The colour is the stroke's first solid fill**, and its alpha fades the line. An empty stroke draws nothing.
+* **The colour is the stroke's first solid fill**, and its alpha fades the line. An empty stroke draws nothing. `Paint3D`'s `stroke` declares `types: ['solid']` and `blend: false`, so a host offers only a colour.
 * **`through: true`** draws the line through solids, for hidden lines.
 * **`lift`** moves every segment by a vector. A line laid on a face needs a real gap above it (see [Thin and touching geometry](#thin-and-touching-geometry)); a line on a solid's edge does not.
 

@@ -25,7 +25,14 @@ export function ffmpegVideos(tool: Ffmpeg): VideoOpener {
             const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'motionscript-clip-'));
             const file = path.join(dir, 'clip');
             await fs.promises.writeFile(file, new Uint8Array(await blob.arrayBuffer()));
-            const remove = () => fs.rmSync(dir, { recursive: true, force: true });
+            // On Windows a decoder still exiting holds the file (EPERM): retry, and never fail a render over a temp folder.
+            const remove = () => {
+                try {
+                    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+                } catch {
+                    // Left for the OS to clean up.
+                }
+            };
             try {
                 const probe = JSON.parse((await run(tool.ffprobe, [
                     '-v', 'error', '-select_streams', 'v:0',

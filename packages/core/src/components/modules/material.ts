@@ -4,16 +4,20 @@ import { Graphics3D, resolveMaterialShorthand3D, type MaterialShorthand3D } from
 import type { Material3D, Shading3D } from "@/render3d/material";
 import type { Texture3D } from "@/render3d/texture";
 import type { Blend3D, Faces3D } from "@/render3d/transform";
+import type { FillLimits } from "@/attributes/shape/fill/registry";
 import type { Type, Values } from "@/components/factory/api";
 import { commandsFor } from "@/components/factory/commands-for";
 import { Types } from "@/components/factory/types";
 import { lerpStageShader, resolveStageShader, type StageShader3D, type StageShaderResolved3D } from "@/components/modules/shader3d";
 import { defined, optional, optionalBoolean, optionalColor, optionalNumber } from "@/components/modules/three-entries";
 
+// A layer's opacity is not drawn: the surface's own `opacity` is. A hint for a host only: `resolveFill3D` drops nothing.
+const SURFACE_LIMITS: FillLimits = { opacity: false };
+
 /** `Mesh3D`'s surface: a material, or the shorthand entries one is built from. */
 export const state = {
     material: optional<Material3D | readonly Material3D[]>(),
-    fill: Types.custom<Fill3D>("white", { lerp: lerpFill3D }),
+    fill: Types.custom<Fill3D>("white", { lerp: lerpFill3D, ...SURFACE_LIMITS }),
     opacity: optionalNumber({ min: 0, max: 1, step: 0.01 }),
     roughness: optionalNumber({ min: 0, max: 1, step: 0.01 }),
     metalness: optionalNumber({ min: 0, max: 1, step: 0.01 }),
