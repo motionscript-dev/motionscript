@@ -323,6 +323,10 @@ export interface Material3DProps {
     aoMap: Texture3D | undefined;
     alphaMap: Texture3D | undefined;
     envMapIntensity: number;
+    /** Reflect the scene in this flat surface's plane, 0–1: a glossy floor, blurred by `roughness`. */
+    mirror: number;
+    /** How high above the plane a `mirror`'s reflection fades out, in world units. */
+    mirrorFade: number;
     wireframe: boolean;
     /** Facet or smooth shading. Default `"smooth"`. */
     shading: Shading3D;

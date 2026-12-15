@@ -12,7 +12,7 @@ import { STAGE_POST_FIELDS } from "./stage-kinds3d";
 /** A 3D stage's post passes as one entry: a list of differently shaped items, run in the order given. */
 
 export type PostEntryValue3D = PostEffect3D | readonly PostEffect3D[] | undefined;
-export type PostType3D = "bloom" | "ssao" | "dof" | "outline" | "shader";
+export type PostType3D = "bloom" | "ssao" | "dof" | "outline" | "ssr" | "shader";
 
 export { STAGE_POST_TYPES } from "./stage-kinds3d";
 
@@ -22,6 +22,7 @@ export const STAGE_POST_DEFAULTS = {
     ssao: { type: "ssao", radius: 0.5, intensity: 1 },
     dof: { type: "dof", aperture: 0.02, maxBlur: 0.02 },
     outline: { type: "outline", color: "#000000", thickness: 2 },
+    ssr: { type: "ssr", strength: 1 },
     shader: { type: "shader" },
 } as const;
 
@@ -33,7 +34,7 @@ type Bag = Record<string, unknown>;
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 
 /** How much of a pass there is: what one fades in by. A pass with none swaps. */
-const AMOUNT: Partial<Record<string, string>> = { bloom: "strength", ssao: "intensity", dof: "maxBlur", outline: "thickness" };
+const AMOUNT: Partial<Record<string, string>> = { bloom: "strength", ssao: "intensity", dof: "maxBlur", outline: "thickness", ssr: "strength" };
 
 function without(pass: PostEffect3D): PostEffect3D {
     const amount = AMOUNT[pass.type];
@@ -88,6 +89,7 @@ export const postTo = {
         aperture: optionalNumber({ min: 0, step: 0.005 }),
         maxBlur: optionalNumber({ min: 0, step: 0.005 }),
         thickness: optionalNumber({ min: 0, step: 0.5 }),
+        reach: optionalNumber({ min: 0, step: 0.5 }),
         color: optionalColor(),
     },
 } as const;

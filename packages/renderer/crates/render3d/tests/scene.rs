@@ -56,10 +56,13 @@ impl W {
         self.material_with(ty, color, 0, [f32::NAN; 2])
     }
     fn material_with(&mut self, ty: u32, color: [f32; 4], flags: u32, offset: [f32; 2]) -> &mut Self {
-        // v6: no layers
-        self.material_core(ty, color, flags, offset).u(0)
+        self.material_mirror(ty, color, flags, offset, [f32::NAN; 2])
     }
-    fn material_core(&mut self, ty: u32, color: [f32; 4], flags: u32, offset: [f32; 2]) -> &mut Self {
+    fn material_mirror(&mut self, ty: u32, color: [f32; 4], flags: u32, offset: [f32; 2], mirror: [f32; 2]) -> &mut Self {
+        // v6: no layers
+        self.material_core(ty, color, flags, offset, mirror).u(0)
+    }
+    fn material_core(&mut self, ty: u32, color: [f32; 4], flags: u32, offset: [f32; 2], mirror: [f32; 2]) -> &mut Self {
         self.u(ty).color(Some(color)).f(f32::NAN).f(0.4).f(f32::NAN).color(None).f(f32::NAN).f(f32::NAN)
             .u(flags).u(0).u(0).f(f32::NAN).f(f32::NAN).color(None).f(f32::NAN)
             .u(0).u(0).f(1.0).f(0.0).f(0.0).f(0.0).f(1.0).f(0.0).u(0)
@@ -72,6 +75,8 @@ impl W {
             .f(offset[0]).f(offset[1])
             // v5: no other maps
             .u(0)
+            // v7: mirror strength, fade
+            .f(mirror[0]).f(mirror[1])
     }
 }
 
@@ -146,10 +151,44 @@ fn decodes_polygon_offset() {
 }
 
 #[test]
+fn decodes_a_mirror_on_lit_materials_only() {
+    let mut w = W(Vec::new());
+    w.u(scene::MAGIC).u(scene::VERSION);
+    w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).u(0).f(f32::NAN).u(0).f(f32::NAN).turn().u(0).u(0).u(0);
+    w.u(3);
+    for ty in [1, 2, 0] {
+        w.u(5).u(2).f(4.0).f(4.0).u(0).f(f32::NAN).f(f32::NAN).f(f32::NAN);
+        w.u(1).material_mirror(ty, [1.0; 4], 0, [f32::NAN; 2], [0.6, 2.5]).u(0);
+    }
+    w.u(0).u(0);
+    let s = scene::decode(&w.0).expect("decodes");
+    let mirror = |i: usize| (s.draws[i].materials[0].mirror, s.draws[i].materials[0].mirror_fade);
+    assert_eq!((mirror(0), mirror(1), mirror(2).0), ((0.6, 2.5), (0.6, 2.5), 0.0));
+}
+
+#[test]
+fn finds_the_plane_a_flat_mesh_lies_in() {
+    let eye = Vec3::new(0.0, 5.0, 5.0);
+    // A plane geometry (XY, normal +Z) laid flat: the floor y = 0, facing up toward the eye.
+    let floor = Mat4::from_rotation_x(-std::f32::consts::FRAC_PI_2);
+    let p = renderer::flat_plane(floor, Some((Vec3::new(-2.0, -2.0, 0.0), Vec3::new(2.0, 2.0, 0.0))), eye).expect("flat");
+    assert!(Vec4::from_array(p).abs_diff_eq(Vec4::new(0.0, 1.0, 0.0, 0.0), 1e-5));
+    // A thin box: its top face, raised with it.
+    let slab = Mat4::from_translation(Vec3::new(0.0, -1.0, 0.0));
+    let p = renderer::flat_plane(slab, Some((Vec3::new(-3.0, -0.05, -3.0), Vec3::new(3.0, 0.05, 3.0))), eye).expect("flat");
+    assert!(Vec4::from_array(p).abs_diff_eq(Vec4::new(0.0, 1.0, 0.0, -0.95), 1e-5));
+    // Seen from below, the bottom face.
+    let p = renderer::flat_plane(slab, Some((Vec3::new(-3.0, -0.05, -3.0), Vec3::new(3.0, 0.05, 3.0))), Vec3::new(0.0, -5.0, 0.0)).expect("flat");
+    assert!(Vec4::from_array(p).abs_diff_eq(Vec4::new(0.0, -1.0, 0.0, 1.05), 1e-5));
+    // A cube is no mirror.
+    assert!(renderer::flat_plane(Mat4::IDENTITY, Some((Vec3::splat(-1.0), Vec3::splat(1.0))), eye).is_none());
+}
+
+#[test]
 fn decodes_material_layers() {
     let no_map = |w: &mut W| { w.u(0).u(0).f(1.0).f(0.0).f(0.0).f(0.0).f(1.0).f(0.0).u(0); };
     let layers = |w: &mut W, ty: u32| {
-        w.u(1).material_core(ty, [1.0; 4], 0, [f32::NAN; 2]).u(1);
+        w.u(1).material_core(ty, [1.0; 4], 0, [f32::NAN; 2], [f32::NAN; 2]).u(1);
         // sheen colour (white, gamma-encoded), weight, roughness
         w.color(Some([1.0; 4])).f(0.5).f(0.3);
         // anisotropy 0.8 at 90 degrees, no map
@@ -205,10 +244,11 @@ fn decodes_a_panorama_and_the_built_in_post_passes() {
     // panorama 7 at 1.5, background, blur 0.25, turned 90 degrees about y
     w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).u(2).f(1.5).u(1).f(0.25).u(7).f(0.0).f(90.0).f(0.0);
     w.u(0).u(0);
-    w.u(3);
+    w.u(4);
     w.u(2).f(0.8).f(f32::NAN);
     w.u(3).f(f32::NAN).f(0.1).f(f32::NAN);
     w.u(4).color(Some([1.0, 0.0, 0.0, 0.5])).f(3.0);
+    w.u(5).f(f32::NAN).f(6.0).f(f32::NAN);
     w.u(0).u(0).u(0);
     let s = scene::decode(&w.0).expect("decodes").settings;
     assert_eq!((s.env_map, s.env_intensity, s.env_background, s.env_blur), (Some(7), 1.5, true, 0.25));
@@ -217,6 +257,7 @@ fn decodes_a_panorama_and_the_built_in_post_passes() {
     assert_eq!(s.post[0], PostDesc::Ssao { radius: 0.8, intensity: 1.0 });
     assert!(matches!(s.post[1], PostDesc::Dof { focus, aperture, max_blur } if focus.is_nan() && aperture == 0.1 && max_blur == 0.02));
     assert_eq!(s.post[2], PostDesc::Outline { color: Vec4::new(1.0, 0.0, 0.0, 0.5), thickness: 3.0 });
+    assert!(matches!(s.post[3], PostDesc::Ssr { strength, reach, thickness } if strength == 1.0 && reach == 6.0 && thickness.is_nan()));
 }
 
 #[test]

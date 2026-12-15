@@ -98,6 +98,15 @@ export interface StandardMaterial3D extends MaterialCommon3D, CommonMaps3D, Emis
     metalness?: number;
     roughnessMap?: Texture3D;
     metalnessMap?: Texture3D;
+    /**
+     * Reflect the scene in this surface's plane, 0–1: a glossy floor. Unset or 0 reflects only the environment. The
+     * surface must be flat (a plane, a disc, a thin box), and blurs what it reflects by its `roughness` and fades it by
+     * its Fresnel, so a dielectric reflects most at grazing angles and a metal everywhere. One plane per scene: it
+     * draws the scene a second time, mirrored.
+     */
+    mirror?: number;
+    /** With {@link mirror}: how high above the plane a reflection fades out, in world units. Unset never fades. */
+    mirrorFade?: number;
     /** **Structural.** Facet or smooth shading. Default `"smooth"`. */
     shading?: Shading3D;
 }
@@ -296,7 +305,7 @@ export const MUTABLE_MATERIAL_KEYS: readonly string[] = [
     "clearcoat", "clearcoatRoughness", "transmission", "thickness", "ior",
     "sheen", "sheenColor", "sheenRoughness", "iridescence", "iridescenceIOR", "iridescenceThicknessRange",
     "specularIntensity", "specularColor", "anisotropy", "anisotropyRotation",
-    "attenuationColor", "attenuationDistance",
+    "attenuationColor", "attenuationDistance", "mirror", "mirrorFade",
     "aoMapIntensity", "lightMapIntensity", "envMapIntensity",
     "normalScale", "displacementScale", "displacementBias",
     "size", "width", "dashSize", "gapSize", "scale", "rotation",

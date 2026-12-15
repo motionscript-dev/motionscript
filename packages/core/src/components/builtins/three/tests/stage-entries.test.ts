@@ -5,6 +5,7 @@ import { environmentToFrame, type EnvironmentEntryValue3D } from "@/components/m
 import { fogToFrame, type FogEntryValue3D } from "@/components/modules/fog3d";
 import { postToFrame } from "@/components/modules/post3d";
 import { parseColor } from '@/attributes/shape/fill/color/parser';
+import { Post } from '@/render3d/builders';
 import { Graphics3D, resolveMaterialShorthand3D } from '@/render3d/graphics3d';
 import type { PostEffect3D } from '@/render3d/scene-settings';
 import { Scene3D } from '@/render3d/scene3d';
@@ -84,6 +85,12 @@ describe('post', () => {
         expect(postToFrame(list, 1, { focus: 4 }, 0.5)).toMatchObject([list[0], { type: 'dof', focus: 3 }]);
     });
 
+    it('records reflections as a pass, and fades them in by their strength', () => {
+        expect(scene({ post: [Post.ssr({ reach: 6 })] }).postEffects()).toEqual([{ type: 'ssr', reach: 6 }]);
+        const list: PostEffect3D[] = [{ type: 'ssr', thickness: 0.2 }];
+        expect(postToFrame(list, 0, { strength: 0.5, reach: 4, radius: 9 }, 1)).toEqual([{ type: 'ssr', strength: 0.5, thickness: 0.2, reach: 4 }]);
+    });
+
     it('takes shadows by quality', () => {
         expect(scene({ shadows: 'high' }).shadowSettings()).toEqual({ enabled: true, quality: 'high' });
         expect(scene({ shadows: true }).shadowSettings()).toEqual({ enabled: true, quality: 'medium' });
@@ -102,6 +109,13 @@ describe('a mesh’s material entries', () => {
         expect(material({ transmission: 0.9, ior: 1.5, transmissionDepth: 2, tint: 'blue' }))
             .toEqual({ type: 'physical', transmission: 0.9, ior: 1.5, thickness: 2, attenuationColor: 'blue', attenuationDistance: 2 });
         expect(material({ toon: true, fill: 'red' })).toEqual({ type: 'toon', color: 'red' });
+    });
+
+    it('mirrors the scene where asked, on a standard or physical surface', () => {
+        expect(material({ fill: 'black', roughness: 0.1, mirror: 0.8, mirrorFade: 3 })).toEqual({ type: 'standard', color: 'black', roughness: 0.1, mirror: 0.8, mirrorFade: 3 });
+        expect(material({ clearcoat: 1, mirror: 1 })).toEqual({ type: 'physical', clearcoat: 1, mirror: 1 });
+        const [op] = new Graphics3D().plane({ width: 8, height: 8, mirror: 1 }).ops();
+        expect((op as { geometry: object }).geometry).toEqual({ type: 'plane', width: 8, height: 8 });
     });
 
     it('is a WGSL surface where one is given, over the rest', () => {

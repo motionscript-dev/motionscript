@@ -35,7 +35,7 @@ These are settings of the thing doing the rendering rather than objects in the s
 | `shadows` | `boolean \| 'off' \| 'low' \| 'medium' \| 'high' \| { quality }` | `false` | Turn shadow casting on for the scene, at a quality. `true` is `'medium'` |
 | `tone` | `ToneMapping3D` | `'aces'` | How HDR colour is compressed to what the screen shows |
 | `exposure` | `number` | `1` | Exposure applied before tone mapping |
-| `post` | `PostEffect3D \| PostEffect3D[]` | none | Passes over the 3D frame: `Post.bloom`, `Post.ssao`, `Post.dof`, `Post.outline` and `Post.shader`. See [Post effects](./scene#post-effects) |
+| `post` | `PostEffect3D \| PostEffect3D[]` | none | Passes over the 3D frame: `Post.bloom`, `Post.ssao`, `Post.dof`, `Post.outline`, `Post.ssr` and `Post.shader`. See [Post effects](./scene#post-effects) |
 
 `maxPixelRatio` is the knob for an expensive scene. Lower it and the 3D renders into a smaller buffer that is scaled up when composited, trading sharpness for fill rate.
 

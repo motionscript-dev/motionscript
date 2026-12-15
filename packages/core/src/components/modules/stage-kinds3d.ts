@@ -5,7 +5,7 @@
 export const STAGE_ENVIRONMENT_TYPES = ["studio", "image", "shader"] as const;
 
 /** The passes a stage can run, in the order a host offers them. */
-export const STAGE_POST_TYPES = ["bloom", "ssao", "dof", "outline", "shader"] as const;
+export const STAGE_POST_TYPES = ["bloom", "ssao", "dof", "outline", "ssr", "shader"] as const;
 
 /** The fields every shader descriptor carries (`shaderSource3D`), plus a host's `shaderId`. */
 const SHADER_FIELDS = ["source", "language", "contract", "uniforms", "textures", "buffers", "shaderId"] as const;
@@ -23,5 +23,6 @@ export const STAGE_POST_FIELDS: Readonly<Record<(typeof STAGE_POST_TYPES)[number
     ssao: ["radius", "intensity"],
     dof: ["focus", "aperture", "maxBlur"],
     outline: ["color", "thickness"],
+    ssr: ["strength", "reach", "thickness"],
     shader: SHADER_FIELDS,
 };

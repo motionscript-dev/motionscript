@@ -109,6 +109,7 @@ Torus3D({ radius: 1.4, thickness: 0.08, unlit: true, fill: 'white' })
 | `anisotropy`, `anisotropyRotation`, `anisotropyMap` | Highlights stretched along the surface's `u` direction (turned by `anisotropyRotation` degrees), as brushed metal. Needs texture coordinates |
 | `iridescence`, `iridescenceIOR`, `iridescenceThicknessMin`, `iridescenceThicknessMax`, `iridescenceThicknessMap` | A thin film's shifting colours, as soap or oil: how much, the film's index (default 1.3), and its thickness in nanometres (100 to 400; without a map, the maximum) |
 | `displacementMap`, `displacementScale`, `displacementBias` | Moves vertices along their normals by the map's height. See [Materials and textures](./materials#displacement) |
+| `mirror`, `mirrorFade` | Reflect the scene in this flat surface, `0` to `1`, fading out over `mirrorFade` units above it. See [Reflections](./materials#reflections) |
 | `surface` | A surface written in WGSL: `{ source, uniforms, textures }`. Wins over everything here but `material`. See [Shaders](./shaders#surfaces) |
 | `material` | A full `Mat` descriptor. Wins over everything above |
 
