@@ -1,6 +1,0 @@
----
-"@motionscript/core": minor
-"@motionscript/renderer": minor
----
-
-3D materials gain sheen, anisotropy, iridescence, displacement, procedural noise and triplanar projection. On a mesh node: `sheen` (a colour) and `sheenRoughness`; `anisotropy`, `anisotropyRotation` and `anisotropyMap`; `iridescence`, `iridescenceIOR`, `iridescenceThicknessMin`, `iridescenceThicknessMax` and `iridescenceThicknessMap`; `displacementMap`, `displacementScale` and `displacementBias`. `Mat.physical` draws its existing `sheen*`, `anisotropy*` and `iridescence*` fields (until now reported unsupported) and takes `anisotropyMap` and `iridescenceThicknessMap`; displacement is drawn on every lit material, after skinning and morphs, with shadows that follow. Base colour, `roughnessMap`, `normalMap` and `displacementMap` take a noise texture, `{ noise: "fbm" | "ridged" | "turbulence" | "cells", scale?, octaves?, seed?, colors? }` (new type `NoiseTexture3D`, guard `isNoiseTexture3D`), computed on the GPU in the mesh's own space, and an image texture takes `projection: "triplanar"` with `triplanarSharpness` to ignore UVs. glTF files read `KHR_materials_sheen`, `KHR_materials_anisotropy` and `KHR_materials_iridescence`. The scene stream is version 6.

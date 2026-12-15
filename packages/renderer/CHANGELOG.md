@@ -1,5 +1,19 @@
 # @motionscript/renderer
 
+## 1.11.0
+
+### Minor Changes
+
+- e794395: 3D materials gain sheen, anisotropy, iridescence, displacement, procedural noise and triplanar projection. On a mesh node: `sheen` (a colour) and `sheenRoughness`; `anisotropy`, `anisotropyRotation` and `anisotropyMap`; `iridescence`, `iridescenceIOR`, `iridescenceThicknessMin`, `iridescenceThicknessMax` and `iridescenceThicknessMap`; `displacementMap`, `displacementScale` and `displacementBias`. `Mat.physical` draws its existing `sheen*`, `anisotropy*` and `iridescence*` fields (until now reported unsupported) and takes `anisotropyMap` and `iridescenceThicknessMap`; displacement is drawn on every lit material, after skinning and morphs, with shadows that follow. Base colour, `roughnessMap`, `normalMap` and `displacementMap` take a noise texture, `{ noise: "fbm" | "ridged" | "turbulence" | "cells", scale?, octaves?, seed?, colors? }` (new type `NoiseTexture3D`, guard `isNoiseTexture3D`), computed on the GPU in the mesh's own space, and an image texture takes `projection: "triplanar"` with `triplanarSharpness` to ignore UVs. glTF files read `KHR_materials_sheen`, `KHR_materials_anisotropy` and `KHR_materials_iridescence`. The scene stream is version 6.
+- 47394d6: 3D reflections. A flat standard or physical surface takes `mirror` (0 to 1) and reflects the scene in its plane, blurred by its roughness and faded by Fresnel and, with `mirrorFade`, by height above it; one mirror plane a scene. `Post.ssr()` (`{ type: 'ssr' }`) gives every other glossy surface screen-space reflections, falling back to the environment off screen. Scenes that use neither cost what they did.
+- 85524a4: Exports can average subframes. A new `sampling` option (`{ samples, shutter, shutterAngle }`) on `session.export`, `session.image`, `exportVideo`, stills, the server's `renderVideo`/`renderImage`, and the CLI's `render`/`still` (`--samples`, `--shutter <degrees>`) draws each frame `samples` times and averages the draws in linear light. With `shutter` on, each draw is at its own time across `shutterAngle` degrees of the frame (default 180, 16 samples), so motion blurs along its real path: rotation into arcs, scale radially, letter animation letter by letter, 3D objects against the camera with correct occlusion. Each draw is also shifted by a fraction of a pixel (antialiasing, so `supersample` now defaults to 1 from 4 samples), and in 3D moves the eye across the lens (depth of field, replacing the `dof` post pass while sampling) and shadow-casting lights across their area (soft shadows). The offsets follow one fixed sequence, so a frame always comes out the same. The default is unchanged: one sample, no shutter.
+
+  The `motionBlur` effect is now its node's own shutter (`length` the angle, `alignment` the phase): a sampled export draws its subtree at those times instead of the velocity smear, which stays for the preview and one-sample exports. A 3D viewport's new `shutter` prop (degrees) does the same for 3D. A renderer that cannot average reports an `export:samples` issue and draws each frame once.
+
+### Patch Changes
+
+- 2225dc9: Fixes a crash of the Windows native renderer (`mesh.wgsl changed under a hook`) on any 3D material written in WGSL (`material: { type: "surface", source, language: "wgsl" }`, what `Mat.shader` builds) and on 3D outlines: a still, a render or an export of such a scene failed on Windows only. The published Windows build compiled its shaders in with Windows line endings, which the code that hooks an author's functions into the mesh shader did not match. The hooks now read either line ending, and the repository checks shader sources out with `\n` on every platform.
+
 ## 1.10.0
 
 ### Minor Changes
