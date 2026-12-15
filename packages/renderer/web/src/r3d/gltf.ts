@@ -83,7 +83,7 @@ type Json = Record<string, any>;
 const COMPONENTS: Record<string, number> = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT2: 4, MAT3: 9, MAT4: 16 };
 const READ = new Set([
     "KHR_materials_unlit", "KHR_materials_emissive_strength", "KHR_materials_clearcoat", "KHR_materials_transmission", "KHR_materials_ior",
-    "KHR_materials_volume", "KHR_texture_transform", "KHR_mesh_quantization", "EXT_mesh_gpu_instancing", "EXT_meshopt_compression",
+    "KHR_materials_volume", "KHR_materials_sheen", "KHR_materials_anisotropy", "KHR_materials_iridescence", "KHR_texture_transform", "KHR_mesh_quantization", "EXT_mesh_gpu_instancing", "EXT_meshopt_compression",
     "KHR_meshopt_compression", "KHR_draco_mesh_compression", "EXT_texture_webp", "EXT_texture_avif",
 ]);
 
@@ -345,7 +345,8 @@ async function readMaterial(m: Json, texture: (info: Json | undefined, space: "s
         if (glow) out.emissionMap = glow;
     }
     const { KHR_materials_clearcoat: coat, KHR_materials_transmission: through, KHR_materials_ior: ior, KHR_materials_volume: volume } = ext;
-    if (!coat && !through && !ior && !volume) return { type: "standard", ...out } as unknown as Material3D;
+    const { KHR_materials_sheen: sheen, KHR_materials_anisotropy: brushed, KHR_materials_iridescence: film } = ext;
+    if (!coat && !through && !ior && !volume && !sheen && !brushed && !film) return { type: "standard", ...out } as unknown as Material3D;
     if (coat) Object.assign(out, { clearcoat: coat.clearcoatFactor ?? 0, clearcoatRoughness: coat.clearcoatRoughnessFactor ?? 0 });
     if (through) out.transmission = through.transmissionFactor ?? 0;
     if (ior) out.ior = ior.ior ?? 1.5;
@@ -353,6 +354,25 @@ async function readMaterial(m: Json, texture: (info: Json | undefined, space: "s
         out.thickness = volume.thicknessFactor ?? 0;
         if (volume.attenuationDistance) out.attenuationDistance = volume.attenuationDistance;
         if (volume.attenuationColor) out.attenuationColor = [...(volume.attenuationColor as number[]).map(srgb), 1];
+    }
+    // Sheen's colour and roughness textures, and iridescence's strength texture, are not read: their factors are.
+    if (sheen) {
+        const [sr, sg, sb] = (sheen.sheenColorFactor ?? [0, 0, 0]) as number[];
+        if (sr || sg || sb) Object.assign(out, { sheenColor: [srgb(sr), srgb(sg), srgb(sb), 1], sheenRoughness: sheen.sheenRoughnessFactor ?? 0 });
+    }
+    if (brushed && brushed.anisotropyStrength) {
+        Object.assign(out, { anisotropy: brushed.anisotropyStrength, anisotropyRotation: ((brushed.anisotropyRotation ?? 0) * 180) / Math.PI });
+        const direction = await texture(brushed.anisotropyTexture, "linear");
+        if (direction) out.anisotropyMap = direction;
+    }
+    if (film && film.iridescenceFactor) {
+        Object.assign(out, {
+            iridescence: film.iridescenceFactor,
+            iridescenceIOR: film.iridescenceIor ?? 1.3,
+            iridescenceThicknessRange: [film.iridescenceThicknessMinimum ?? 100, film.iridescenceThicknessMaximum ?? 400],
+        });
+        const thickness = await texture(film.iridescenceThicknessTexture, "linear");
+        if (thickness) out.iridescenceThicknessMap = thickness;
     }
     return { type: "physical", ...out } as unknown as Material3D;
 }

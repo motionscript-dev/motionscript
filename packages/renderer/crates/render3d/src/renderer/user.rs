@@ -609,7 +609,7 @@ impl Renderer3D {
                         pass.set_bind_group(2, &self.map_groups[&it.maps], &[]);
                     }
                 }
-                pass.set_bind_group(1, &self.draw_group, &[(it.uniform as u64 * UNIFORM_STRIDE) as u32]);
+                pass.set_bind_group(1, &self.draw_group, &[(it.uniform as u64 * DRAW_STRIDE) as u32]);
                 let g = &self.geoms[&it.geom];
                 let mesh = it.mesh.map(|m| &meshes[m]);
                 pass.set_vertex_buffer(0, mesh.map_or(&g.vbuf, |m| &m.vertices).slice(..));

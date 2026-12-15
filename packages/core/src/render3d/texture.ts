@@ -1,4 +1,5 @@
 import type { Vector2 } from "@/attributes/layout/vector2";
+import type { Color } from "@/attributes/shape/fill/color/parser";
 // Type-only, like `Color`: `render3d` is pure data and never reaches into the render or node layers at runtime (see SurfaceSource3D).
 import type { Graphics2D } from "@/render/graphics2d";
 import type { Node } from "@/components/trees/node/node";
@@ -29,7 +30,17 @@ export interface TextureOptions3D {
     anisotropy?: number;
     flipY?: boolean;
     colorSpace?: TextureColorSpace3D;
+    /** `"triplanar"` ignores the mesh's UVs: the image is projected along the mesh's own three axes and blended by its normal, so a shape without good UVs (a scan, a boolean, an extrusion) still textures cleanly. {@link repeat} is then tiles per unit of the mesh's own space. Read by `map`, `roughnessMap`, `normalMap` and `displacementMap`. */
+    projection?: TextureProjection3D;
+    /** How sharply a triplanar projection hands over between axes: higher is a narrower seam. Default 4. */
+    triplanarSharpness?: number;
 }
+
+/** Where a texture's coordinates come from: the mesh's UVs, or the mesh's own position seen along each axis. */
+export type TextureProjection3D = "uv" | "triplanar";
+
+/** The pattern a {@link NoiseTexture3D} draws: smooth `fbm` (clouds, stone), `ridged` (veins, mountains), `turbulence` (marble, smoke), `cells` (scales, cracks, foam). */
+export type NoiseKind3D = "fbm" | "ridged" | "turbulence" | "cells";
 
 /** A texture from the project's asset manifest. `src` is found by the asset-tracking pass and requested through the ordinary image pipeline (as a 2D image fill), so pixels are resident before the frame draws. */
 export interface ImageTexture3D extends TextureOptions3D {
@@ -104,8 +115,31 @@ export function resolveSurfaceSource(source: SurfaceSource3D): ResolvedSurfaceSo
         : { kind: "node", node: source as Node2D };
 }
 
+/**
+ * Procedural noise computed on the GPU at the surface's own position: no pixels, no UVs, no seams, and sharp at any
+ * distance. As a `map` it ramps between {@link colors}; as a `roughnessMap` or `displacementMap` it is the value 0–1; as a
+ * `normalMap` it is a bump whose height is the noise (`normalScale` is its strength).
+ *
+ *   g3.sphere({ fill: { noise: "fbm", scale: 3, colors: ["#3b2a20", "#c9a27a"] } })
+ */
+export interface NoiseTexture3D {
+    noise: NoiseKind3D;
+    /** Features per unit of the mesh's own space. Default 4. */
+    scale?: number;
+    /** Layers of finer detail, 1–8. Default 4. */
+    octaves?: number;
+    /** Picks the pattern. A small change moves it a little, so tweening `seed` makes the noise flow. */
+    seed?: number;
+    /** `map` only: the colours at 0 and 1. Default black to white. */
+    colors?: readonly [Color, Color];
+}
+
 /** A texture reference; a bare string is sugar for `{ src }` (`map: "/wood.png"`). */
-export type Texture3D = string | ImageTexture3D | DataTexture3D | SurfaceTexture3D;
+export type Texture3D = string | ImageTexture3D | DataTexture3D | SurfaceTexture3D | NoiseTexture3D;
+
+export function isNoiseTexture3D(texture: unknown): texture is NoiseTexture3D {
+    return typeof texture === "object" && texture !== null && typeof (texture as { noise?: unknown }).noise === "string";
+}
 
 export function isDataTexture3D(texture: Texture3D): texture is DataTexture3D {
     return typeof texture !== "string" && "data" in texture;
@@ -115,14 +149,14 @@ export function isSurfaceTexture3D(texture: Texture3D): texture is SurfaceTextur
     return typeof texture !== "string" && "source" in texture;
 }
 
-export function resolveTexture3D(texture: Texture3D): ImageTexture3D | DataTexture3D | SurfaceTexture3D {
+export function resolveTexture3D(texture: Texture3D): ImageTexture3D | DataTexture3D | SurfaceTexture3D | NoiseTexture3D {
     return typeof texture === "string" ? { src: texture } : texture;
 }
 
 /** The asset `src` a texture reads from, or `null` for a data or surface texture; the asset-tracking pass uses it, and `null` means "nothing to request". */
 export function texture3DSource(texture: Texture3D): string | null {
     if (typeof texture === "string") return texture;
-    if (isDataTexture3D(texture) || isSurfaceTexture3D(texture)) return null;
+    if (isDataTexture3D(texture) || isSurfaceTexture3D(texture) || isNoiseTexture3D(texture)) return null;
     return texture.src;
 }
 

@@ -1926,6 +1926,12 @@
     "description": "A stage written as data: thick fog that clears, a WGSL sky behind, bloom, and glass, lacquer, toon and WGSL surfaces"
   },
   {
+    "id": "view3d-materials",
+    "name": "View3dMaterials",
+    "section": "3D",
+    "description": "Material layers, one object each: velvet sheen, brushed anisotropy, iridescence, procedural noise, a triplanar image and noise displacement"
+  },
+  {
     "id": "texture3d-zoom",
     "name": "Texture3dZoom",
     "section": "3D",

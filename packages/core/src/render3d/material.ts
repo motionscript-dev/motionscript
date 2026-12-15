@@ -60,8 +60,9 @@ interface CommonMaps3D {
     normalMap?: Texture3D;
     /** Normal strength, per axis. A number applies to both. */
     normalScale?: number | Vector2;
-    /** Displaces vertices along their normals. Needs a subdivided geometry. */
+    /** Moves each vertex along its normal by `value * displacementScale + displacementBias` (red channel, or a noise's value), after any skin or morph; shadows follow. Needs a subdivided geometry: it moves vertices, not pixels. */
     displacementMap?: Texture3D;
+    /** Mesh units at the map's white. Default 1. */
     displacementScale?: number;
     displacementBias?: number;
     /** Reflected environment. Usually inherited from the scene's environment. */
@@ -101,7 +102,7 @@ export interface StandardMaterial3D extends MaterialCommon3D, CommonMaps3D, Emis
     shading?: Shading3D;
 }
 
-/** {@link StandardMaterial3D} plus clearcoat, transmission (real refraction), sheen and iridescence. Costs more per pixel; prefer `standard` unless needed. */
+/** {@link StandardMaterial3D} plus clearcoat, transmission (real refraction), sheen, anisotropy and iridescence. Each layer costs only when it is on. */
 export interface PhysicalMaterial3D extends Omit<StandardMaterial3D, "type"> {
     type: "physical";
     /** A second specular lobe over the base — car paint, lacquer, varnish. */
@@ -121,21 +122,29 @@ export interface PhysicalMaterial3D extends Omit<StandardMaterial3D, "type"> {
     attenuationDistance?: number;
     /** Index of refraction. 1.5 glass, 1.33 water, 2.42 diamond. */
     ior?: number;
-    /** Retroreflective sheen — cloth, velvet, dust. */
+    /** Velvet-like sheen at grazing angles — cloth, velvet, peach fuzz. Weight on {@link sheenColor}; on when either is set. Default 1. */
     sheen?: number;
+    /** The sheen's colour. Unset with `sheen` above 0 is white. */
     sheenColor?: Color;
+    /** 0 a tight rim → 1 a soft haze. Default 1. */
     sheenRoughness?: number;
-    /** Thin-film interference — soap bubbles, oil slicks, beetle shells. */
+    /** Thin-film interference — soap bubbles, oil slicks, beetle shells. 0–1; 0 is off. */
     iridescence?: number;
+    /** The film's index of refraction. Default 1.3. */
     iridescenceIOR?: number;
+    /** Film thickness in nanometres, `[min, max]`; without a thickness map the film is `max` thick everywhere. Default `[100, 400]`. */
     iridescenceThicknessRange?: readonly [number, number];
+    /** Where between min and max the film is, read from the green channel. */
+    iridescenceThicknessMap?: Texture3D;
     /** Strength/tint of the dielectric specular highlight. */
     specularIntensity?: number;
     specularColor?: Color;
-    /** Anisotropic (brushed-metal) highlight stretching. */
+    /** Highlight stretched along the surface's u direction, as brushed metal. 0–1; 0 is off. Needs UVs. */
     anisotropy?: number;
-    /** Degrees. */
+    /** Turns the direction from u towards v, in degrees. */
     anisotropyRotation?: number;
+    /** Direction per pixel, glTF's encoding: red and green a direction in UV space (0.5 is zero), blue the strength. */
+    anisotropyMap?: Texture3D;
 }
 
 /** Classic Blinn-Phong: a diffuse term plus a tight specular highlight. */
@@ -285,7 +294,7 @@ export const MUTABLE_MATERIAL_KEYS: readonly string[] = [
     "color", "opacity", "visible", "emission", "emissionStrength",
     "roughness", "metalness", "shininess", "specular", "reflectivity",
     "clearcoat", "clearcoatRoughness", "transmission", "thickness", "ior",
-    "sheen", "sheenColor", "sheenRoughness", "iridescence", "iridescenceIOR",
+    "sheen", "sheenColor", "sheenRoughness", "iridescence", "iridescenceIOR", "iridescenceThicknessRange",
     "specularIntensity", "specularColor", "anisotropy", "anisotropyRotation",
     "attenuationColor", "attenuationDistance",
     "aoMapIntensity", "lightMapIntensity", "envMapIntensity",
