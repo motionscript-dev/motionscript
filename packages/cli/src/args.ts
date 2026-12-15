@@ -33,6 +33,7 @@ const OPTIONS = {
     ffmpeg: { type: 'string' },
     editor: { type: 'string' },
     into: { type: 'string' },
+    workspace: { type: 'string' },
     new: { type: 'boolean' },
     project: { type: 'string' },
     surface: { type: 'string' },

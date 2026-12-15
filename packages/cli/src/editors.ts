@@ -27,10 +27,16 @@ export interface EditorFile {
     };
 }
 
+export interface EditorWorkspace {
+    id: string;
+    name?: string;
+}
+
 export interface EditorStatus {
     /** The editor can take a document now: someone is signed in, or a workspace is open. */
     ready: boolean;
-    workspace?: string | null;
+    /** The workspace an `open` imports into. Editors answer `{ id, name }`; a bare id is read as one too. */
+    workspace?: EditorWorkspace | null;
     project?: string | null;
     /** What it can do beyond the protocol's first version: `components` imports a project's components/. */
     features: string[];
@@ -108,7 +114,25 @@ export async function fetchStatus(editor: EditorFile, timeoutMs = 2000): Promise
     if (!res.ok) throw new Error(`${editor.name} answered ${res.status} on its status endpoint.`);
     const json = await res.json() as Partial<EditorStatus>;
     const features = Array.isArray(json.features) ? json.features.filter((f): f is string => typeof f === 'string') : [];
-    return { ready: json.ready === true, workspace: json.workspace ?? null, project: json.project ?? null, features };
+    const project = json.project as unknown;
+    return {
+        ready: json.ready === true,
+        workspace: workspaceOf(json.workspace),
+        project: typeof project === 'string' ? project : typeof (project as { id?: unknown } | null)?.id === 'string' ? (project as { id: string }).id : null,
+        features,
+    };
+}
+
+function workspaceOf(value: unknown): EditorWorkspace | null {
+    if (typeof value === 'string') return value ? { id: value } : null;
+    const w = value as { id?: unknown; name?: unknown } | null;
+    if (typeof w?.id !== 'string' || !w.id) return null;
+    return { id: w.id, ...(typeof w.name === 'string' && { name: w.name }) };
+}
+
+/** How a workspace reads in a message: its name, else its id. */
+export function workspaceLabel(workspace: EditorWorkspace | null | undefined): string {
+    return workspace ? (workspace.name ? `"${workspace.name}"` : workspace.id) : 'no workspace';
 }
 
 export interface OpenResult {
@@ -210,16 +234,23 @@ export async function postExport(editor: EditorFile, documentPath: string, optio
     };
 }
 
-/** The first running editor that says it is ready, or `null`. */
-export async function readyEditor(files: readonly EditorFile[]): Promise<EditorFile | null> {
-    for (const candidate of files.filter((e) => e.running && isAlive(e.running.pid))) {
+/** Every running editor that says it is ready, with what it said. */
+export async function readyEditors(files: readonly EditorFile[]): Promise<Array<{ editor: EditorFile; status: EditorStatus }>> {
+    const ready: Array<{ editor: EditorFile; status: EditorStatus }> = [];
+    for (const editor of files.filter((e) => e.running && isAlive(e.running.pid))) {
         try {
-            if ((await fetchStatus(candidate)).ready) return candidate;
+            const status = await fetchStatus(editor);
+            if (status.ready) ready.push({ editor, status });
         } catch {
             // Try the next one.
         }
     }
-    return null;
+    return ready;
+}
+
+/** The first running editor that says it is ready, or `null`. */
+export async function readyEditor(files: readonly EditorFile[]): Promise<EditorFile | null> {
+    return (await readyEditors(files))[0]?.editor ?? null;
 }
 
 /** Starts an installed editor, detached: it outlives this command. */

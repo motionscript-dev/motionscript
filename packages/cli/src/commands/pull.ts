@@ -22,7 +22,7 @@ export async function pull(ctx: Context): Promise<Outcome> {
     if (!editor) {
         throw new CliError('No editor is running with a project open.', 'Open the project in the editor, then run `motionscript pull` again.', 'NOT_RUNNING');
     }
-    const workspace = (await fetchStatus(editor).catch(() => null))?.workspace ?? null;
+    const workspace = (await fetchStatus(editor).catch(() => null))?.workspace?.id ?? null;
     const projectId = flags.project ?? readLink(documentPath, editor.id, workspace)?.projectId ?? null;
 
     let backup: string | null = null;

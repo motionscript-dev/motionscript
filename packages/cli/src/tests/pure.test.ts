@@ -161,7 +161,7 @@ describe('holds seen in the picture', () => {
 });
 
 describe('the doctor summary', () => {
-    it('keeps versions, problems with their fixes, and whether each editor is ready', () => {
+    it('keeps versions, problems with their fixes, and whether each editor is ready, in which workspace', () => {
         const summary = doctorSummary({
             platform: 'linux-x64', stills: true, video: false,
             checks: [
@@ -169,11 +169,17 @@ describe('the doctor summary', () => {
                 { id: 'gpu', ok: true, neededFor: 'stills', detail: 'llvmpipe (Vulkan)' },
                 { id: 'ffmpeg', ok: false, neededFor: 'video', detail: `spawn ffmpeg ENOENT\n${'x'.repeat(5000)}`, fix: 'sudo apt install ffmpeg' },
             ],
-        }, [{ name: 'Editor', running: true, status: { ready: false } }, { name: 'Other', running: false }]);
+        }, [
+            { id: 'ed', name: 'Editor', installed: true, running: true, status: { ready: true, workspace: { id: 'w1', name: 'Channel' } } },
+            { id: 'other', name: 'Other', installed: false, running: false },
+        ]);
         expect(summary).toMatchObject({
             ok: false, stills: true, video: false, node: '22.1.0', gpu: 'llvmpipe (Vulkan)', ffmpeg: null,
             problems: [{ what: 'ffmpeg (needed for video): spawn ffmpeg ENOENT', fix: 'sudo apt install ffmpeg' }],
-            editors: [{ name: 'Editor', running: true, ready: false }, { name: 'Other', running: false, ready: false }],
+            editors: [
+                { id: 'ed', name: 'Editor', installed: true, running: true, ready: true, workspace: { id: 'w1', name: 'Channel' } },
+                { id: 'other', name: 'Other', installed: false, running: false, ready: false, workspace: null },
+            ],
         });
     });
 
