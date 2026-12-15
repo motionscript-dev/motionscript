@@ -26,8 +26,10 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex, Weak};
 
 mod deform;
+mod layers;
 mod user;
 use deform::{DeformSource, Deformed};
+use layers::LayersU;
 use user::{EngineU, EnvMap, GpuMesh, HdrTarget, IdTarget, PostFrame, MESH_SHAPE, SkyTarget, UserDraw, UserUniforms, VertexShape, ENGINE_SIZE};
 
 pub const SAMPLE_COUNT: u32 = 4;
@@ -53,6 +55,8 @@ const CUBE_FACES: [(Vec3, Vec3); 6] = [
     (Vec3::NEG_Z, Vec3::Y),
 ];
 const UNIFORM_STRIDE: u64 = 256;
+/// A draw's uniform block's place in the buffer of them (`DrawU` outgrew one 256-byte step).
+const DRAW_STRIDE: u64 = (std::mem::size_of::<DrawU>() as u64).div_ceil(UNIFORM_STRIDE) * UNIFORM_STRIDE;
 
 /// A camera projection with reversed Z: `near` lands on depth 1, `far` (which
 /// may be infinite) on 0. Float depth is densest near 0, so this puts its
@@ -138,6 +142,7 @@ struct DrawU {
     layer2: [f32; 4],
     /// The other maps' uv offset and scale.
     maps: [[f32; 4]; 6],
+    layers: LayersU,
 }
 
 /// Per instance: model matrix, normal matrix (3 columns), colour.
@@ -254,6 +259,8 @@ struct ShadowCaster {
     range: (u32, u32),
     /// A user shader that moves its vertices, and its engine block for the first shadow layer.
     user: Option<(usize, u32)>,
+    /// A displaced built-in material: its draw uniform and maps.
+    displaced: Option<(u32, MapKey)>,
     shape: VertexShape,
     indirect: Option<wgpu::Buffer>,
     mesh: Option<usize>,
@@ -314,6 +321,8 @@ pub struct Shared3D {
     mip_sampler: wgpu::Sampler,
     sky_sampler: wgpu::Sampler,
     deform: std::cell::OnceCell<(wgpu::BindGroupLayout, wgpu::ComputePipeline)>,
+    displaced_layout: std::cell::OnceCell<wgpu::PipelineLayout>,
+    displaced_pipelines: RefCell<HashMap<(u8, bool, VertexShape), wgpu::RenderPipeline>>,
     id_module: std::cell::OnceCell<wgpu::ShaderModule>,
     id_pipelines: std::cell::RefCell<HashMap<PipeKey, wgpu::RenderPipeline>>,
     white: wgpu::TextureView,
@@ -443,8 +452,10 @@ pub(crate) fn sampler_key(m: &MapDesc) -> u8 {
 
 /// A material's textures: (id, sampler key) of the `map` and of the toon
 /// `gradientMap`, then of the other maps; `WHITE` stands in for any.
-type MapKey = [(u32, u8); 8];
-const NO_MAPS: MapKey = [WHITE; 8];
+type MapKey = [(u32, u8); MAP_SLOTS];
+const NO_MAPS: MapKey = [WHITE; MAP_SLOTS];
+/// `map`, `gradientMap`, the six other maps, then the anisotropy, iridescence thickness and displacement maps.
+const MAP_SLOTS: usize = 11;
 const WHITE: (u32, u8) = (u32::MAX, 0);
 
 fn mat(m: Mat4) -> [[f32; 4]; 4] {
@@ -581,8 +592,12 @@ impl Shared3D {
         });
         let maps_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("r3d-maps"),
-            entries: &(0..8)
-                .flat_map(|i| [texture_entry(i * 2, fs, float, d2), sampler_entry(i * 2 + 1, fs, wgpu::SamplerBindingType::Filtering)])
+            entries: &(0..MAP_SLOTS as u32)
+                .flat_map(|i| {
+                    // The last slot, the displacement map, moves vertices.
+                    let stage = if i as usize == MAP_SLOTS - 1 { wgpu::ShaderStages::VERTEX } else { fs };
+                    [texture_entry(i * 2, stage, float, d2), sampler_entry(i * 2 + 1, stage, wgpu::SamplerBindingType::Filtering)]
+                })
                 .collect::<Vec<_>>(),
         });
         let mip_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -672,6 +687,8 @@ impl Shared3D {
             shadow_sampler,
             mip_sampler: linear("r3d-trilinear", true),
             deform: Default::default(),
+            displaced_layout: Default::default(),
+            displaced_pipelines: Default::default(),
             id_module: Default::default(),
             id_pipelines: Default::default(),
             // A panorama's left edge meets its right one.
@@ -1462,7 +1479,7 @@ impl Renderer3D {
             let geom = self.ensure_geometry(&d.geometry, mode);
             let instances: Vec<Mat4> =
                 if d.instances.is_empty() { vec![d.world] } else { d.instances.iter().map(|l| d.world * *l).collect() };
-            let reach = d.materials.iter().filter_map(|m| m.surface.as_ref()).map(|s| s.reach).fold(0.0, f32::max);
+            let reach = d.materials.iter().map(|m| m.surface.as_ref().map_or(0.0, |s| s.reach).max(layers::displacement_reach(m))).fold(0.0, f32::max);
             let moved = d.deform.as_ref().and_then(|p| p.bounds);
             if let Some((lo, hi)) = moved.or(self.geoms[&geom].bounds).map(|(lo, hi)| (lo - Vec3::splat(reach), hi + Vec3::splat(reach))) {
                 for m in &instances {
@@ -1681,6 +1698,7 @@ impl Renderer3D {
                 layer1: [0.0; 4],
                 layer2: [0.0; 4],
                 maps: [[0.0; 4]; 6],
+                layers: LayersU::zeroed(),
             });
             opaque.push(Item {
                 maps: NO_MAPS,
@@ -1912,6 +1930,7 @@ impl Renderer3D {
                     others[i] = [o.transform[2], o.transform[5], o.transform[0], o.transform[4]];
                     keys[2 + i] = (o.texture, sampler_key(o));
                 }
+                let ext = self.layers(m, kind == 1 && user.is_none(), user.is_none() && !lines && d.kind == DrawKind::Mesh, &mut keys, &mut flags);
                 let dash = m.dash.unwrap_or([0.0; 3]);
                 let sides: &[(Side, u32)] = match (m.side, m.transparent && !lines) {
                     (Side::Both, true) => &[(Side::Back, F_DOUBLE_SIDED), (Side::Front, F_DOUBLE_SIDED)],
@@ -1938,6 +1957,7 @@ impl Renderer3D {
                         ],
                         layer2: v4(m.attenuation_color, dash[2]),
                         maps: others,
+                        layers: ext,
                     });
                     let cull = if lines {
                         0
@@ -2012,6 +2032,7 @@ impl Renderer3D {
                         instances: copies,
                         range,
                         user: moves.map(|u| (u, pending[u].3 + UNIFORM_STRIDE as u32)),
+                        displaced: (ext.displaced() && moves.is_none()).then(|| (uniforms.len() as u32 - 1, keys)),
                         shape,
                         indirect: indirect.clone(),
                         mesh,
@@ -2112,7 +2133,7 @@ impl Renderer3D {
         self.queue.write_buffer(&self.frame_buf, 0, bytemuck::bytes_of(&frame));
 
         // Uploads.
-        let draw_bytes = uniforms.len().max(1) as u64 * UNIFORM_STRIDE;
+        let draw_bytes = uniforms.len().max(1) as u64 * DRAW_STRIDE;
         if draw_bytes > self.draw_cap {
             self.draw_cap = draw_bytes.next_power_of_two();
             let grown = buffer(&self.device, "r3d-draws", self.draw_cap, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
@@ -2122,7 +2143,7 @@ impl Renderer3D {
         }
         let mut staged = vec![0u8; draw_bytes as usize];
         for (i, u) in uniforms.iter().enumerate() {
-            let o = i * UNIFORM_STRIDE as usize;
+            let o = i * DRAW_STRIDE as usize;
             staged[o..o + std::mem::size_of::<DrawU>()].copy_from_slice(bytemuck::bytes_of(u));
         }
         self.queue.write_buffer(&self.draw_buf, 0, &staged);
@@ -2159,7 +2180,7 @@ impl Renderer3D {
                 self.pipeline(PipeKey { hdr: true, ..it.pipe });
             }
         }
-        for c in casters.iter().filter(|c| c.user.is_none()) {
+        for c in casters.iter().filter(|c| c.user.is_none() && c.displaced.is_none()) {
             let key = (c.cull, c.cw, c.shape);
             if !self.shadow_pipelines.contains_key(&key) {
                 let p = self.shared.shadow_pipeline(key);
@@ -2183,7 +2204,7 @@ impl Renderer3D {
 
         // Shadow passes.
         if let Some((_, _, _, _, layer_views)) = &self.shadow_tex {
-            let user_frame = casters.iter().any(|c| c.user.is_some()).then(|| self.frame_group_for(&self.frame_buf, &self.shared.no_shadow, &self.shared.white, &self.shared.far, &self.shared.clear, &sky_view));
+            let user_frame = casters.iter().any(|c| c.user.is_some() || c.displaced.is_some()).then(|| self.frame_group_for(&self.frame_buf, &self.shared.no_shadow, &self.shared.white, &self.shared.far, &self.shared.clear, &sky_view));
             for (k, view) in layer_views.iter().enumerate().take(shadow_view_projs.len()) {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("r3d-shadow"),
@@ -2214,6 +2235,17 @@ impl Renderer3D {
                             pass.set_vertex_buffer(1, if mesh.is_some_and(|m| !m.colored) { self.shared.white_color.slice(..) } else { g.cbuf.slice(..) });
                             pass.set_vertex_buffer(2, self.inst_buf.slice(inst..));
                         }
+                        None if c.displaced.is_some() => {
+                            let (uniform, maps) = c.displaced.unwrap();
+                            pass.set_pipeline(&self.shared.displaced_shadow_pipeline(c.cull, c.cw, c.shape));
+                            pass.set_bind_group(0, user_frame.as_ref().unwrap(), &[]);
+                            pass.set_bind_group(1, &self.draw_group, &[(uniform as u64 * DRAW_STRIDE) as u32]);
+                            pass.set_bind_group(2, &self.map_groups[&maps], &[]);
+                            pass.set_bind_group(3, &self.shadow_group, &[(k as u64 * UNIFORM_STRIDE) as u32]);
+                            pass.set_vertex_buffer(0, vbuf.slice(..));
+                            pass.set_vertex_buffer(1, if mesh.is_some_and(|m| !m.colored) { self.shared.white_color.slice(..) } else { g.cbuf.slice(..) });
+                            pass.set_vertex_buffer(2, self.inst_buf.slice(inst..));
+                        }
                         None => {
                             pass.set_pipeline(&self.shadow_pipelines[&(c.cull, c.cw, c.shape)]);
                             pass.set_bind_group(0, &self.shadow_group, &[(k as u64 * UNIFORM_STRIDE) as u32]);
@@ -2240,7 +2272,7 @@ impl Renderer3D {
                     None => pass.set_pipeline(&self.pipelines[&key]),
                 }
                 pass.set_bind_group(2, if it.user.is_some() { &self.user_map_groups[&it.maps] } else { &self.map_groups[&it.maps] }, &[]);
-                pass.set_bind_group(1, &self.draw_group, &[(it.uniform as u64 * UNIFORM_STRIDE) as u32]);
+                pass.set_bind_group(1, &self.draw_group, &[(it.uniform as u64 * DRAW_STRIDE) as u32]);
                 if it.pipe.background {
                     pass.draw(0..3, 0..1);
                     continue;

@@ -78,11 +78,11 @@ export type {
     SpriteMaterial3D, ShadowMaterial3D, SurfaceMaterial3D, VolumeMaterial3D,
 } from "./material";
 
-export { isDataTexture3D, isSurfaceTexture3D, resolveTexture3D, resolveSurfaceSource, texture3DSource } from "./texture";
+export { isDataTexture3D, isNoiseTexture3D, isSurfaceTexture3D, resolveTexture3D, resolveSurfaceSource, texture3DSource } from "./texture";
 export type {
-    Texture3D, ImageTexture3D, DataTexture3D, SurfaceTexture3D, TextureOptions3D,
+    Texture3D, ImageTexture3D, DataTexture3D, SurfaceTexture3D, NoiseTexture3D, TextureOptions3D,
     SurfaceSource3D, ResolvedSurfaceSource,
-    TextureWrap3D, TextureFilter3D, TextureColorSpace3D,
+    TextureWrap3D, TextureFilter3D, TextureColorSpace3D, TextureProjection3D, NoiseKind3D,
 } from "./texture";
 
 export type {

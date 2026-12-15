@@ -342,6 +342,23 @@ export interface Material3DProps {
     /** A second, glossy layer over the surface. */
     clearcoat: number;
     clearcoatRoughness: number;
+    /** A soft sheen at grazing angles in this colour, as cloth or velvet; unset is none. */
+    sheen: Color | undefined;
+    sheenRoughness: number;
+    /** Highlights stretched along u, as brushed metal; `anisotropyMap` sets the direction per pixel. */
+    anisotropy: number;
+    anisotropyRotation: number;
+    anisotropyMap: Texture3D | undefined;
+    /** Thin-film colours, as a soap bubble: a film `iridescenceThicknessMin` to `…Max` nanometres thick. */
+    iridescence: number;
+    iridescenceIOR: number;
+    iridescenceThicknessMin: number;
+    iridescenceThicknessMax: number;
+    iridescenceThicknessMap: Texture3D | undefined;
+    /** Moves vertices along their normals by the map's value times `displacementScale`, plus `displacementBias`. */
+    displacementMap: Texture3D | undefined;
+    displacementScale: number;
+    displacementBias: number;
     /** A surface written in WGSL; wins over every entry but `material`. */
     surface: StageShader3D | undefined;
 }

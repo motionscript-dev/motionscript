@@ -133,6 +133,28 @@ export interface MaterialShorthand3D {
     /** A second, glossy layer over the surface, as lacquer. Makes a `physical` material. */
     clearcoat?: number;
     clearcoatRoughness?: number;
+    /** A soft sheen at grazing angles, in this colour: cloth, velvet. Makes a `physical` material. */
+    sheen?: Color;
+    /** 0 a tight rim → 1 a soft haze. Default 1. */
+    sheenRoughness?: number;
+    /** Highlights stretched along the surface's u direction (0 to 1), as brushed metal. Makes a `physical` material. */
+    anisotropy?: number;
+    /** Degrees. */
+    anisotropyRotation?: number;
+    anisotropyMap?: Texture3D;
+    /** Thin-film colours (0 to 1), as a soap bubble or oil slick. Makes a `physical` material. */
+    iridescence?: number;
+    /** Default 1.3. */
+    iridescenceIOR?: number;
+    /** The film's thickness in nanometres where the map is black. Default 100. */
+    iridescenceThicknessMin?: number;
+    /** The film's thickness in nanometres where the map is white, and everywhere without one. Default 400. */
+    iridescenceThicknessMax?: number;
+    iridescenceThicknessMap?: Texture3D;
+    /** Moves vertices along their normals by the map's value: needs a subdivided geometry. */
+    displacementMap?: Texture3D;
+    displacementScale?: number;
+    displacementBias?: number;
     /** A surface written in WGSL. Wins over every other entry but {@link material}. */
     surface?: MaterialSurface3D;
 }
@@ -157,16 +179,22 @@ const MATERIAL_SHORTHAND_KEYS = [
     "emission", "emissionStrength", "normalMap", "roughnessMap",
     "metalnessMap", "aoMap", "alphaMap", "envMapIntensity", "wireframe",
     "shading", "faces", "vertexColors", "blend",
+    "displacementMap", "displacementScale", "displacementBias",
 ] as const;
 
 /** Every key the shorthand owns, for stripping a geometry bag. */
 const SHORTHAND_KEYS: readonly string[] = [
     ...MATERIAL_SHORTHAND_KEYS, "fill", "material", "unlit", "toon", "surface",
     "transmission", "transmissionDepth", "ior", "tint", "clearcoat", "clearcoatRoughness",
+    "sheen", "sheenRoughness", "anisotropy", "anisotropyRotation", "anisotropyMap",
+    "iridescence", "iridescenceIOR", "iridescenceThicknessMin", "iridescenceThicknessMax", "iridescenceThicknessMap",
 ];
 
 /** What only a `physical` material has. */
-const PHYSICAL_KEYS = ["transmission", "ior", "clearcoat", "clearcoatRoughness"] as const;
+const PHYSICAL_KEYS = [
+    "transmission", "ior", "clearcoat", "clearcoatRoughness", "sheenRoughness",
+    "anisotropy", "anisotropyRotation", "anisotropyMap", "iridescence", "iridescenceIOR", "iridescenceThicknessMap",
+] as const;
 
 /** What a WGSL surface keeps of the shorthand: everything else is the program's. */
 const SURFACE_KEYS = ["opacity", "wireframe", "faces", "blend", "vertexColors"] as const;
@@ -201,7 +229,8 @@ export function resolveMaterialShorthand3D(source: MaterialShorthand3D): Materia
         return { type: "surface", ...own, ...shaderSource3D("surface", surface.source, { uniforms: surface.uniforms, textures, buffers: surface.buffers }) } as Material3D;
     }
 
-    const physical = PHYSICAL_KEYS.some((key) => source[key] !== undefined) || source.transmissionDepth !== undefined || source.tint !== undefined;
+    const physical = PHYSICAL_KEYS.some((key) => source[key] !== undefined) || source.transmissionDepth !== undefined || source.tint !== undefined
+        || source.sheen !== undefined || source.iridescenceThicknessMin !== undefined || source.iridescenceThicknessMax !== undefined;
     const material: Record<string, unknown> = { type: source.unlit ? "basic" : source.toon ? "toon" : physical ? "physical" : "standard" };
     if (material.type === "physical") {
         for (const key of PHYSICAL_KEYS) if (source[key] !== undefined) material[key] = source[key];
@@ -209,6 +238,10 @@ export function resolveMaterialShorthand3D(source: MaterialShorthand3D): Materia
         if (source.tint !== undefined) {
             material.attenuationColor = source.tint;
             material.attenuationDistance = source.transmissionDepth || 1;
+        }
+        if (source.sheen !== undefined) material.sheenColor = source.sheen;
+        if (source.iridescenceThicknessMin !== undefined || source.iridescenceThicknessMax !== undefined) {
+            material.iridescenceThicknessRange = [source.iridescenceThicknessMin ?? 100, source.iridescenceThicknessMax ?? 400];
         }
     }
 

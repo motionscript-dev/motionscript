@@ -103,8 +103,12 @@ Torus3D({ radius: 1.4, thickness: 0.08, unlit: true, fill: 'white' })
 | `blend` | `'normal'`, `'additive'`, `'subtractive'`, `'multiply'` or `'none'` |
 | `unlit` | A `basic` material instead of `standard`: right for anything that should read as its own light source |
 | `toon` | Banded cel shading |
-| `transmission`, `transmissionDepth`, `ior`, `tint` | Light through the surface, as glass: how much, how deep, how bent (`1.5` is glass, `1.33` water), and the colour it takes on the way. Any of these, or a clearcoat, makes a `physical` material |
+| `transmission`, `transmissionDepth`, `ior`, `tint` | Light through the surface, as glass: how much, how deep, how bent (`1.5` is glass, `1.33` water), and the colour it takes on the way. Any of these, a clearcoat, sheen, anisotropy or iridescence makes a `physical` material |
 | `clearcoat`, `clearcoatRoughness` | A second, glossy layer over the surface, as lacquer |
+| `sheen`, `sheenRoughness` | A soft rim of colour at grazing angles, as velvet or felt. `sheenRoughness` defaults to 1 |
+| `anisotropy`, `anisotropyRotation`, `anisotropyMap` | Highlights stretched along the surface's `u` direction (turned by `anisotropyRotation` degrees), as brushed metal. Needs texture coordinates |
+| `iridescence`, `iridescenceIOR`, `iridescenceThicknessMin`, `iridescenceThicknessMax`, `iridescenceThicknessMap` | A thin film's shifting colours, as soap or oil: how much, the film's index (default 1.3), and its thickness in nanometres (100 to 400; without a map, the maximum) |
+| `displacementMap`, `displacementScale`, `displacementBias` | Moves vertices along their normals by the map's height. See [Materials and textures](./materials#displacement) |
 | `surface` | A surface written in WGSL: `{ source, uniforms, textures }`. Wins over everything here but `material`. See [Shaders](./shaders#surfaces) |
 | `material` | A full `Mat` descriptor. Wins over everything above |
 
@@ -332,11 +336,11 @@ Only glTF 2.0 loads, as `.glb` or as `.gltf` with its files beside it. Any other
 What is read:
 
 * **Meshes**: triangles, strips, fans, lines and points; vertex colours; quantized and sparse data; `EXT_mesh_gpu_instancing`.
-* **Materials**: metallic-roughness with its maps, normal, occlusion and emissive maps, alpha cut-out and blending, both faces, `KHR_texture_transform`, and the unlit, emissive strength, clearcoat, transmission, ior and volume extensions.
+* **Materials**: metallic-roughness with its maps, normal, occlusion and emissive maps, alpha cut-out and blending, both faces, `KHR_texture_transform`, and the unlit, emissive strength, clearcoat, transmission, ior, volume, sheen, anisotropy and iridescence extensions.
 * **Motion**: node animation, skins of four joints a vertex, and morph targets.
 * **Compression**: meshopt and Draco. The decoder is fetched the first time a file needs it.
 
-Textures in KTX2 are not read, and neither are a second set of texture coordinates or the sheen, iridescence, anisotropy and specular extensions. A file that *requires* an extension that isn't read fails by name rather than drawing wrong; one that merely uses it draws without, and the frame reports it. Cameras and lights in a file are not used: the stage has its own.
+Textures in KTX2 are not read, and neither are a second set of texture coordinates, the specular extension, sheen's colour and roughness textures or iridescence's strength texture. A file that *requires* an extension that isn't read fails by name rather than drawing wrong; one that merely uses it draws without, and the frame reports it. Cameras and lights in a file are not used: the stage has its own.
 
 | Prop | Type | Description |
 |---|---|---|

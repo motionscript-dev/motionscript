@@ -56,6 +56,10 @@ impl W {
         self.material_with(ty, color, 0, [f32::NAN; 2])
     }
     fn material_with(&mut self, ty: u32, color: [f32; 4], flags: u32, offset: [f32; 2]) -> &mut Self {
+        // v6: no layers
+        self.material_core(ty, color, flags, offset).u(0)
+    }
+    fn material_core(&mut self, ty: u32, color: [f32; 4], flags: u32, offset: [f32; 2]) -> &mut Self {
         self.u(ty).color(Some(color)).f(f32::NAN).f(0.4).f(f32::NAN).color(None).f(f32::NAN).f(f32::NAN)
             .u(flags).u(0).u(0).f(f32::NAN).f(f32::NAN).color(None).f(f32::NAN)
             .u(0).u(0).f(1.0).f(0.0).f(0.0).f(0.0).f(1.0).f(0.0).u(0)
@@ -139,6 +143,59 @@ fn decodes_polygon_offset() {
     let s = scene::decode(&w.0).expect("decodes");
     assert_eq!(s.draws[0].materials[0].polygon_offset, Some((1.0, 2.0)));
     assert_eq!(s.draws[1].materials[0].polygon_offset, None);
+}
+
+#[test]
+fn decodes_material_layers() {
+    let no_map = |w: &mut W| { w.u(0).u(0).f(1.0).f(0.0).f(0.0).f(0.0).f(1.0).f(0.0).u(0); };
+    let layers = |w: &mut W, ty: u32| {
+        w.u(1).material_core(ty, [1.0; 4], 0, [f32::NAN; 2]).u(1);
+        // sheen colour (white, gamma-encoded), weight, roughness
+        w.color(Some([1.0; 4])).f(0.5).f(0.3);
+        // anisotropy 0.8 at 90 degrees, no map
+        w.f(0.8).f(90.0);
+        no_map(w);
+        // iridescence 1, ior, thickness range unset, no map
+        w.f(1.0).f(1.6).f(f32::NAN).f(f32::NAN);
+        no_map(w);
+        // displacement map slot, scale, bias
+        no_map(w);
+        w.f(0.2).f(f32::NAN);
+        // sources: map triplanar, roughness uv, normal noise, displacement noise
+        w.u(1).f(0.0).f(0.0).f(0.0).f(0.0);
+        w.u(0).f(0.0).f(0.0).f(0.0).f(0.0);
+        w.u(2).f(3.0).f(4.0).f(0.0).f(1.0);
+        w.u(2).f(2.0).f(1.0).f(0.5).f(3.0);
+        w.f(f32::NAN).color(None).color(Some([1.0, 0.0, 0.0, 1.0]));
+        w.u(0);
+    };
+    let mut w = W(Vec::new());
+    w.u(scene::MAGIC).u(scene::VERSION);
+    w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).u(0).f(f32::NAN).u(0).f(f32::NAN).turn().u(0).u(0).u(0);
+    w.u(2);
+    for ty in [2, 1] {
+        w.u(5).u(0).f(1.0).f(1.0).f(1.0).u(0).f(f32::NAN).f(f32::NAN).f(f32::NAN);
+        layers(&mut w, ty);
+    }
+    w.u(0).u(0);
+    let s = scene::decode(&w.0).expect("decodes");
+    let physical = &s.draws[0].materials[0].layers;
+    assert!(physical.sheen.abs_diff_eq(Vec3::splat(0.5), 1e-6));
+    assert_eq!(physical.sheen_roughness, 0.3);
+    assert_eq!(physical.anisotropy, 0.8);
+    assert!((physical.anisotropy_rotation - std::f32::consts::FRAC_PI_2).abs() < 1e-6);
+    assert_eq!((physical.iridescence, physical.iridescence_ior, physical.iridescence_thickness), (1.0, 1.6, [100.0, 400.0]));
+    assert_eq!(physical.displacement, [0.2, 0.0]);
+    assert_eq!(physical.sources[0], scene::Source::Triplanar);
+    assert_eq!(physical.sources[1], scene::Source::Uv);
+    assert_eq!(physical.sources[2], scene::Source::Noise([3.0, 4.0, 0.0, 1.0]));
+    assert_eq!(physical.triplanar_sharpness, 4.0);
+    assert!(physical.noise_colors[0].abs_diff_eq(Vec4::new(0.0, 0.0, 0.0, 1.0), 1e-6));
+    assert!(physical.noise_colors[1].abs_diff_eq(Vec4::new(1.0, 0.0, 0.0, 1.0), 1e-6));
+    // Sheen, anisotropy and iridescence are physical's; a standard material keeps the sources and displacement.
+    let standard = &s.draws[1].materials[0].layers;
+    assert_eq!((standard.sheen, standard.anisotropy, standard.iridescence), (Vec3::ZERO, 0.0, 0.0));
+    assert_eq!(standard.sources[3], scene::Source::Noise([2.0, 1.0, 0.5, 3.0]));
 }
 
 #[test]

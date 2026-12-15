@@ -100,7 +100,11 @@ Most lit materials accept the same texture slots:
 | `envMap` | Reflections, with `envMapIntensity` |
 | `lightMap` | Baked lighting, with `lightMapIntensity` |
 
-A mesh node's shorthand exposes `normalMap`, `roughnessMap`, `metalnessMap`, `aoMap`, `alphaMap` and `envMapIntensity`. The base colour is its `fill`, and the rest of the slots go through a `Mat` descriptor.
+A mesh node's shorthand exposes `normalMap`, `roughnessMap`, `metalnessMap`, `aoMap`, `alphaMap`, `displacementMap` and `envMapIntensity`. The base colour is its `fill`, and the rest of the slots go through a `Mat` descriptor.
+
+### Displacement
+
+`displacementMap` moves each vertex along its normal by the map's height times `displacementScale` (default 1), plus `displacementBias`. It moves vertices, not pixels, so the geometry needs the subdivisions to show it (`segments` on a primitive). It runs after skinning and morphs, along the posed normal, and the mesh's shadow moves with it. A [noise](#procedural-noise-and-triplanar) height also bends the shading normal by its own slope; an image height leaves it to a `normalMap`, as three.js does. A surface written in WGSL is not displaced.
 
 ## Textures
 
@@ -136,6 +140,29 @@ Tex.data(bytes, 256, 1, { magFilter: 'linear' })
 
 `Tex.surface` renders 2D MotionScript content into a texture. See [2D on 3D](./surfaces).
 
+## Procedural noise and triplanar
+
+Base colour (`fill` or `map`), `roughnessMap`, `normalMap` and `displacementMap` also take a texture that needs no image and no UVs:
+
+```ts
+Sphere3D({ radius: 1, fill: { noise: 'fbm', scale: 3, colors: ['#1d3b2a', '#c9b37a'] }, normalMap: { noise: 'cells', scale: 4 } })
+Box3D({ width: 2, height: 2, depth: 2, fill: { src: 'rock.jpg', projection: 'triplanar', repeat: [0.5, 0.5], wrapS: 'repeat', wrapT: 'repeat' } })
+```
+
+A **noise** texture is computed on the GPU in the mesh's own space, so it stays on the surface as the mesh moves and has no seams.
+
+| Field | Description |
+|---|---|
+| `noise` | `'fbm'` (clouds), `'ridged'` (veins, rock), `'turbulence'` (billows) or `'cells'` (Worley cells) |
+| `scale` | Features per mesh unit. Default 4 |
+| `octaves` | Layers of detail, 1 to 8. Default 4 |
+| `seed` | Shifts the pattern. Continuous, so it animates |
+| `colors` | The two colours a base-colour noise runs between. Default black to white |
+
+As a `roughnessMap` the noise multiplies `roughness`; as a `normalMap` it is a bump whose depth is `normalScale`; as a `displacementMap` it is the height.
+
+**Triplanar** (`projection: 'triplanar'` on an image texture) ignores the mesh's UVs: the image is projected along the mesh's three axes and blended by the normal, so a scan, a boolean or an extrusion textures cleanly. `repeat` is then tiles per mesh unit, and `triplanarSharpness` (default 4) narrows the blend between projections.
+
 ## Metals need something to reflect
 
 A `standard` or `physical` material with high `metalness` renders black unless the scene has an environment to reflect. The fastest fix needs no asset: the generated studio, set by a node whose `render` calls `ctx.environment`:
@@ -165,10 +192,10 @@ The stage's own `environment` prop does not render yet. See [Environment](./scen
 | `clearcoat`, `clearcoatRoughness` | Car paint, lacquer |
 | `transmission`, `thickness`, `ior` | Glass and liquids |
 | `attenuationColor`, `attenuationDistance` | Tinting through a volume |
-| `sheen`, `sheenColor`, `sheenRoughness` | Cloth |
-| `iridescence`, `iridescenceIOR`, `iridescenceThicknessRange` | Soap film, oil slick |
+| `sheen`, `sheenColor`, `sheenRoughness` | Cloth: a Charlie sheen whose light the layers under it lose |
+| `iridescence`, `iridescenceIOR`, `iridescenceThicknessRange`, `iridescenceThicknessMap` | Soap film, oil slick: a thin film between `[min, max]` nanometres, the map's green picking between them |
 | `specularIntensity`, `specularColor` | Non-metal specular tint |
-| `anisotropy`, `anisotropyRotation` | Brushed metal, hair |
+| `anisotropy`, `anisotropyRotation`, `anisotropyMap` | Brushed metal, hair: highlights stretched along `u`. The map is glTF's (red-green direction, blue strength) |
 
 ## Shaders
 
