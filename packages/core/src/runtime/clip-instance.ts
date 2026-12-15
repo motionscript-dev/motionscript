@@ -144,8 +144,9 @@ export class ClipInstance {
         }
     }
 
-    evaluateAt(seconds: number, onWrite?: (index: number, slot: PropSlot<unknown>) => void): void {
-        this._timeline.syncPresence(seconds);
+    /** `presenceAt` decides which nodes exist, apart from the time their props are read at: a frame's subframes all keep the frame's nodes. */
+    evaluateAt(seconds: number, onWrite?: (index: number, slot: PropSlot<unknown>) => void, presenceAt = seconds): void {
+        this._timeline.syncPresence(presenceAt);
         this._timeline.evaluateAt(seconds, onWrite);
     }
 

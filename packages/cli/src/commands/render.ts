@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { numberFlag } from '../args.js';
+import { numberFlag, samplingFlags } from '../args.js';
 import type { Context } from '../context.js';
 import { CliError, type Outcome } from '../output.js';
 import { withEngine } from '../session.js';
@@ -20,6 +20,7 @@ export async function render(ctx: Context): Promise<Outcome> {
     const quality = flags.quality;
     if (quality && quality !== 'high' && quality !== 'standard') throw new CliError('--quality must be high or standard.', undefined, 'INVALID_OPTION');
     const scale = numberFlag(flags.scale, 'scale');
+    const sampling = samplingFlags(flags);
     return withEngine(ctx, async (session) => {
         const { engine, document, project } = session;
         if (!flags.force) {
@@ -38,6 +39,7 @@ export async function render(ctx: Context): Promise<Outcome> {
             codec,
             quality: quality as 'high' | 'standard' | undefined,
             scale,
+            sampling,
             onProgress: (p) => {
                 const step = Math.floor(p * 10);
                 if (step > shown) {

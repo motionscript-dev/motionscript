@@ -44,6 +44,19 @@ export const state = {
     tint: optionalColor(),
     clearcoat: optionalNumber({ min: 0, max: 1, step: 0.01 }),
     clearcoatRoughness: optionalNumber({ min: 0, max: 1, step: 0.01 }),
+    sheen: optionalColor(),
+    sheenRoughness: optionalNumber({ min: 0, max: 1, step: 0.01 }),
+    anisotropy: optionalNumber({ min: 0, max: 1, step: 0.01 }),
+    anisotropyRotation: optionalNumber({ step: 1 }),
+    anisotropyMap: optional<Texture3D>(),
+    iridescence: optionalNumber({ min: 0, max: 1, step: 0.01 }),
+    iridescenceIOR: optionalNumber({ min: 1, max: 2.5, step: 0.01 }),
+    iridescenceThicknessMin: optionalNumber({ min: 0, step: 10 }),
+    iridescenceThicknessMax: optionalNumber({ min: 0, step: 10 }),
+    iridescenceThicknessMap: optional<Texture3D>(),
+    displacementMap: optional<Texture3D>(),
+    displacementScale: optionalNumber({ step: 0.01 }),
+    displacementBias: optionalNumber({ step: 0.01 }),
     surface: surfaceEntry(),
 };
 
@@ -56,8 +69,16 @@ function surfaceEntry(): Type<StageShader3D | undefined, StageShaderResolved3D |
     });
 }
 
-const { roughness, metalness, opacity, emission, emissionStrength, envMapIntensity, transmission, transmissionDepth, ior, tint, clearcoat, clearcoatRoughness, mirror, mirrorFade } = state;
-const MATERIAL_ARGS = { roughness, metalness, opacity, emission, emissionStrength, envMapIntensity, transmission, transmissionDepth, ior, tint, clearcoat, clearcoatRoughness, mirror, mirrorFade };
+const {
+    roughness, metalness, opacity, emission, emissionStrength, envMapIntensity, transmission, transmissionDepth, ior, tint, clearcoat, clearcoatRoughness,
+    sheen, sheenRoughness, anisotropy, anisotropyRotation, iridescence, iridescenceIOR, iridescenceThicknessMin, iridescenceThicknessMax,
+    displacementScale, displacementBias, mirror, mirrorFade,
+} = state;
+const MATERIAL_ARGS = {
+    roughness, metalness, opacity, emission, emissionStrength, envMapIntensity, transmission, transmissionDepth, ior, tint, clearcoat, clearcoatRoughness,
+    sheen, sheenRoughness, anisotropy, anisotropyRotation, iridescence, iridescenceIOR, iridescenceThicknessMin, iridescenceThicknessMax,
+    displacementScale, displacementBias, mirror, mirrorFade,
+};
 
 /** `materialTo`: the surface's own numbers and colours, only those given. */
 export const commands = commandsFor(state, {
@@ -74,7 +95,10 @@ const SHORTHAND_KEYS = [
     "emission", "emissionStrength", "normalMap", "roughnessMap",
     "metalnessMap", "aoMap", "alphaMap", "envMapIntensity", "mirror", "mirrorFade", "wireframe",
     "shading", "faces", "vertexColors", "blend",
-    "toon", "transmission", "transmissionDepth", "ior", "tint", "clearcoat", "clearcoatRoughness", "surface",
+    "toon", "transmission", "transmissionDepth", "ior", "tint", "clearcoat", "clearcoatRoughness",
+    "sheen", "sheenRoughness", "anisotropy", "anisotropyRotation", "anisotropyMap",
+    "iridescence", "iridescenceIOR", "iridescenceThicknessMin", "iridescenceThicknessMax", "iridescenceThicknessMap",
+    "displacementMap", "displacementScale", "displacementBias", "surface",
 ] as const;
 
 /** The entries that are set, as a material shorthand. */

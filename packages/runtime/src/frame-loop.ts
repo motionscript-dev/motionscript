@@ -3,6 +3,7 @@ import {
     AssetTimeline, type AssetTimelineResult, type FrameRange, type ProjectDocument, type Registry,
     isFatalRenderIssue, RenderBackendError, type RenderIssue, renderIssueKey, renderSettled, SETTLE_PASSES, setTheme,
     type FrameSpec, type Size2D, spansCovering, StateEvaluator, type StorageAdapter, type Theme, yieldToScheduler,
+    type FrameSampling, type ResolvedSampling, resolveSampling, shutterOffset, subframeSamples, type Subframe,
 } from "@motionscript/core";
 
 /** Rendering a timeline is portable; encoding is not, so the codec is injected as a `VideoFrameSink` (the browser's mediabunny over WebCodecs, a server's ffmpeg). */
@@ -79,6 +80,13 @@ interface CommonParams extends RenderHarness {
     theme?: Theme;
     /** What the backend drew but not as the document says, once per kind, feature and node. A lost device or crashed backend throws a {@link RenderBackendError} instead. */
     onIssue?: (issue: RenderIssue) => void;
+    /** Draw each frame several times through the shutter, across a pixel and the lens, and average them (see `FrameSampling`). One sample by default. */
+    sampling?: FrameSampling;
+    /**
+     * Output pixels per logical px, which the sub-pixel shift spans one of: the encoded size over the layout's,
+     * without any supersampling (which is drawn larger and averaged down). Defaults to the render scale.
+     */
+    outputScale?: number;
 }
 
 /** Hands the context's issues since the last call to `onIssue`, once per key in `seen`; throws on one that makes the drawn frames untrustworthy. */
@@ -98,9 +106,90 @@ async function renderWarmFrame(
     draw: () => void,
     frame: number,
 ): Promise<void> {
-    const outcome = await renderSettled(() => renderContext.execute(draw), storageAdapter, () => true);
+    await settleWarm(storageAdapter, () => renderContext.execute(draw), frame);
+}
+
+async function settleWarm(storageAdapter: StorageAdapter, pass: () => void, frame: number): Promise<void> {
+    const outcome = await renderSettled(pass, storageAdapter, () => true);
     if (outcome === "exhausted") {
         console.warn(`[export] frame ${frame} still had pending decodes after ${SETTLE_PASSES} renders; it may not be exact.`);
+    }
+}
+
+/** How a render draws each frame: once, or averaged over {@link Subframe}s. */
+interface FramePlan {
+    sampling: ResolvedSampling;
+    samples: Subframe[];
+    /** Logical px per output pixel, what a sample's shift is a fraction of. */
+    pixel: number;
+}
+
+function framePlan(params: CommonParams, scale: number): FramePlan {
+    const sampling = resolveSampling(params.sampling);
+    return { sampling, samples: subframeSamples(sampling.samples), pixel: 1 / (params.outputScale ?? scale) };
+}
+
+const UNSAMPLED_FEATURE = "export:samples";
+/** Reported once per render: sampling asked for, but this backend draws each frame once. */
+const UNSAMPLED: RenderIssue = {
+    kind: "missing",
+    feature: UNSAMPLED_FEATURE,
+    message: "This renderer cannot average subframes: each frame is drawn once, without motion blur from the shutter.",
+};
+
+/**
+ * Evaluates `frame` and draws it into the surface: once, or, when the plan samples, once per subframe and averaged.
+ * A subframe draws the scene at its point through the shutter, each node that keeps a shutter of its own (a
+ * `motionBlur` effect, a 3D viewport's `shutter`) captured at its own point and drawn in its place.
+ */
+async function drawFrame(
+    harness: RenderHarness,
+    stateEvaluator: StateEvaluator,
+    measurer: MeasureContext2D,
+    frame: number,
+    plan: FramePlan,
+    seen: Set<string>,
+    onIssue?: (issue: RenderIssue) => void,
+): Promise<void> {
+    const { renderContext, storageAdapter } = harness;
+    const render = () => stateEvaluator.render(renderContext);
+    stateEvaluator.stateAt(frame);
+    const count = plan.samples.length;
+    if (count <= 1 || !renderContext.beginSamples(count)) {
+        if (count > 1 && !seen.has(UNSAMPLED_FEATURE)) {
+            seen.add(UNSAMPLED_FEATURE);
+            onIssue?.(UNSAMPLED);
+        }
+        stateEvaluator.layout(measurer);
+        await renderWarmFrame(harness, render, frame);
+        return;
+    }
+    const scene = plan.sampling.shutter;
+    const classes = stateEvaluator.shutterClasses(scene);
+    try {
+        for (let index = 0; index < count; index++) {
+            const sample = plan.samples[index];
+            renderContext.setSample({
+                index, count,
+                jitterX: sample.jitterX * plan.pixel, jitterY: sample.jitterY * plan.pixel,
+                lensX: sample.lensX, lensY: sample.lensY, lightX: sample.lightX, lightY: sample.lightY,
+            });
+            // Captures and the scene together, so a settling pass that draws again draws all of them again.
+            await settleWarm(storageAdapter, () => {
+                for (const c of classes) {
+                    stateEvaluator.stateAtSample(frame, shutterOffset(sample.shutter, c.shutter));
+                    stateEvaluator.layout(measurer);
+                    renderContext.captureNodes(c.nodeIds, render);
+                }
+                stateEvaluator.stateAtSample(frame, scene ? shutterOffset(sample.shutter, scene) : 0);
+                stateEvaluator.layout(measurer);
+                renderContext.execute(render);
+            }, frame);
+            renderContext.addSample();
+        }
+        renderContext.endSamples();
+    } finally {
+        renderContext.setSample(null);
     }
 }
 
@@ -196,6 +285,7 @@ export async function renderTimeline<TAudio>(
     signal?.throwIfAborted();
 
     renderContext.pixelRatio = scale;
+    const plan = framePlan(params, scale);
     const { store, precomper, stateEvaluator, measurer, fps, viewport, loads, applyTheme } = prepare(params);
     const restorePolicy = exactDecodes(storageAdapter);
     const seen = new Set<string>();
@@ -238,9 +328,7 @@ export async function renderTimeline<TAudio>(
 
                 await assetManager.loadAt(f);
                 applyTheme();
-                stateEvaluator.stateAt(f);
-                stateEvaluator.layout(measurer);
-                await renderWarmFrame(harness, () => stateEvaluator.render(renderContext), f);
+                await drawFrame(harness, stateEvaluator, measurer, f, plan, seen, params.onIssue);
                 drainIssues(renderContext, seen, params.onIssue);
 
                 await sink.addFrame(globalTime, frameDuration);
@@ -306,6 +394,7 @@ export async function drawFrameAt(params: DrawFrameParams): Promise<DrawnFrame> 
     if (project.tracks.length === 0) throw new Error("The project has no tracks to render.");
 
     renderContext.pixelRatio = scale;
+    const plan = framePlan(params, scale);
     const { store, precomper, stateEvaluator, measurer, loads } = prepare(params);
     const restorePolicy = exactDecodes(storageAdapter);
     try {
@@ -321,11 +410,10 @@ export async function drawFrameAt(params: DrawFrameParams): Promise<DrawnFrame> 
         const assetManager = loads.manager = new AssetManager(precomp, storageAdapter, new NoopAudioSink());
         await settleLayoutGates(store, assetManager, spansCovering(store.spans, targetFrame).map((span) => span.id));
         await assetManager.loadAt(targetFrame);
-        stateEvaluator.stateAt(targetFrame);
-        stateEvaluator.layout(measurer);
         renderContext.takeRenderIssues();
-        await renderWarmFrame(harness, () => stateEvaluator.render(renderContext), targetFrame);
-        drainIssues(renderContext, new Set(), params.onIssue);
+        const seen = new Set<string>();
+        await drawFrame(harness, stateEvaluator, measurer, targetFrame, plan, seen, params.onIssue);
+        drainIssues(renderContext, seen, params.onIssue);
 
         return { frame: targetFrame, totalFrames };
     } finally {

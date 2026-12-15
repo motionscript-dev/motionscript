@@ -46,6 +46,8 @@ export interface Canvas3DProps extends RectProps {
     exposure: number;
     /** Passes over the 3D frame in linear HDR, before tone mapping: `Post.bloom`, `Post.ssao`, `Post.dof`, `Post.shader`, `Post.ssr` (reflections, shaded with the surfaces), and `Post.outline` over the finished picture. Short by design: the 2D `effects` chain already runs over the composited result. */
     post: PostEffect3D | readonly PostEffect3D[];
+    /** Motion blur of everything in the scene, the camera's moves included, on an export that samples each frame (`sampling.samples` > 1): degrees the shutter stays open per frame, centred on it. 180 is a film camera's; 0 (the default) is none. */
+    shutter: number;
     /** The camera as three numbers rather than a camera a child sets, so a timeline `to` can tween it, a scrub reproduce it, and a drag-to-orbit write the values the timeline reads. Only read when the scene has no camera of its own. */
 
   /** Camera orbit about the vertical axis, in **degrees**. Animate this to spin. */

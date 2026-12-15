@@ -8,6 +8,7 @@ import type { ClipInstance, RuntimeScope } from "./clip-instance";
 import { ClipStore } from "./clip-store";
 import { clipFrameToTime } from "./frame-time";
 import { frameTime, placeTracks, spansCovering, type TrackSpan } from "./placement";
+import { shutterClasses, type Shutter, type ShutterClass } from "./subframes";
 
 interface Slot {
     track: Track;
@@ -69,7 +70,7 @@ export class StateEvaluator {
          * Evaluation is idempotent, so a repeat would only cost. Compared by slot, not count: a swap can change which
          * tracks are on screen without changing how many.
          */
-        if (!this._stale && target === this._currentFrame && sameSlots(active, this._active)
+        if (!this._stale && !this._sampled && target === this._currentFrame && sameSlots(active, this._active)
             && active.every(slot => this._settled(slot))) {
             return;
         }
@@ -87,6 +88,37 @@ export class StateEvaluator {
 
         this._currentFrame = target;
         this._stale = false;
+        this._sampled = false;
+    }
+
+    /**
+     * Puts the tracks covering `frame` into the state `offset` frames from it (a fraction, either side): one subframe
+     * of an export that samples the shutter. The nodes are the frame's own; only their props, clocks and motion move.
+     * Call {@link stateAt} for the frame first, which seeds what a node remembers of the first frame it was on.
+     */
+    stateAtSample(frame: number, offset: number): void {
+        if (this._disposed) return;
+        if (this._stale || Math.max(0, Math.floor(frame)) !== this._currentFrame) this.stateAt(frame);
+        for (const slot of this._active) {
+            if (slot.instance) this._evaluate(slot, this._currentFrame - slot.span.startFrame, offset);
+        }
+        // What is in the trees is no frame's own: `stateAt` evaluates again, even for this frame.
+        this._sampled = true;
+    }
+
+    /** The nodes on the current frame whose shutter differs from the scene's `shutter`. */
+    shutterClasses(shutter: Shutter | null): ShutterClass[] {
+        const out: ShutterClass[] = [];
+        for (const slot of this._active) {
+            const canvas = this._live(slot)?.canvas;
+            if (!canvas) continue;
+            for (const c of shutterClasses(canvas, shutter)) {
+                const same = out.find((o) => o.shutter.angle === c.shutter.angle && o.shutter.phase === c.shutter.phase);
+                if (same) same.nodeIds.push(...c.nodeIds);
+                else out.push(c);
+            }
+        }
+        return out;
     }
 
     layout(measurer: MeasureContext2D = this._scope.measurer): void {
@@ -158,6 +190,8 @@ export class StateEvaluator {
     private _currentTrackId: string | null;
     /** Kept apart from the frame, so "evaluate again" never reads as "frame -1". */
     private _stale = false;
+    /** The trees hold a subframe's state (see {@link stateAtSample}). */
+    private _sampled = false;
     private _disposed = false;
     private readonly _editorStates = new Map<string, NodeEditorStates>();
 
@@ -206,22 +240,24 @@ export class StateEvaluator {
      * The track runs on its own clock. The frame before is evaluated too and stamped as motion history: motion is
      * a property of the frame, not of the seek that reached it.
      */
-    private _evaluate(slot: Slot, localFrame: number): void {
+    private _evaluate(slot: Slot, localFrame: number, offset?: number): void {
         const instance = slot.instance!;
-        const dt = clipFrameToTime(1, this._scope.fps);
+        const fps = this._scope.fps;
+        const dt = clipFrameToTime(1, fps);
         /**
          * Clamped so a frame held past the end shows where the track stops: a track can cut its clip short, and the
          * clip goes on past the cut.
          */
-        const time = frameTime(localFrame, this._scope.fps, slot.track.duration);
+        const at = frameTime(localFrame, fps, slot.track.duration);
+        const time = offset === undefined ? at : Math.max(0, frameTime(localFrame + offset, fps, slot.track.duration));
         instance.attach(time, this._editorStates.get(slot.track.id));
 
         const previous = Math.max(0, time - dt);
-        instance.evaluateAt(previous);
+        instance.evaluateAt(previous, undefined, offset === undefined ? previous : at);
         instance.layout();
         instance.primeMotion(previous);
 
-        instance.evaluateAt(time);
+        instance.evaluateAt(time, undefined, at);
         instance.layout();
         instance.sample();
     }

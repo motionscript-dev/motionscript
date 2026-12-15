@@ -90,7 +90,11 @@ pnpm --filter @motionscript/e2e run screenshot -- --scenes rect-basic
 ```
 
 Frames land in `packages/e2e/out/wgpu/<id>.<first|mid|last>.png`. Open the PNG
-rather than assuming the render is right. `--scenes` takes ids or PascalCase names,
+rather than assuming the render is right. `--samples 16 --shutter 180` renders through an
+export's subframes instead (motion blur, core's `docs/subframes.md`) into
+`out/wgpu-s16-180/`; `subframe-motion` and `subframe-3d` are the scenes made for
+it. `scripts/bench-sampling.ts [scene ...]` times a short export of them at
+several samplings. `--scenes` takes ids or PascalCase names,
 comma separated. A scene that fails to build or render is reported with its first
 error line and the run moves on, exiting 1 once it is done.
 

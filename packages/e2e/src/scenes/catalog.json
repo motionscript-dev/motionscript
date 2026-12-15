@@ -1032,6 +1032,12 @@
     "description": "Motion blur along 45° axis"
   },
   {
+    "id": "subframe-motion",
+    "name": "SubframeMotion",
+    "section": "Effects",
+    "description": "Fast translation, rotation, scale and letter animation through the mid frame, for exports that average subframes"
+  },
+  {
     "id": "effect-directional-blur-backdrop",
     "name": "EffectDirectionalBlurBackdrop",
     "section": "Effects",
@@ -1924,6 +1930,18 @@
     "name": "View3dStageEntries",
     "section": "3D",
     "description": "A stage written as data: thick fog that clears, a WGSL sky behind, bloom, and glass, lacquer, toon and WGSL surfaces"
+  },
+  {
+    "id": "view3d-materials",
+    "name": "View3dMaterials",
+    "section": "3D",
+    "description": "Material layers, one object each: velvet sheen, brushed anisotropy, iridescence, procedural noise, a triplanar image and noise displacement"
+  },
+  {
+    "id": "subframe-3d",
+    "name": "Subframe3d",
+    "section": "3D",
+    "description": "A fast-spinning box under an orbiting camera with a soft sun shadow and `shutter: 180`, for exports that average subframes"
   },
   {
     "id": "texture3d-zoom",

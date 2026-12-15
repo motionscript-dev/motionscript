@@ -78,5 +78,6 @@ Pinned by `src/tests/barrels.test.ts` and `sdk-parity.test.ts`. `@motionscript/c
 | Layout and text | [layout-and-text.md](layout-and-text.md) |
 | Assets | [assets.md](assets.md) |
 | Project document, session, playback | [project-document.md](project-document.md) |
+| Subframes: export motion blur, antialiasing, 3D lens and soft shadows | [subframes.md](subframes.md) |
 
 Tests sit beside the code (`<dir>/tests/`); `src/tests/` holds the barrel and subpath checks.

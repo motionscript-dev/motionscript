@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { commands } from "vitest/browser";
-import { Env, Graphics3D, Post, type AssetManifest, type CompositionDocument, type NodeConstructor, type RenderIssue } from "@motionscript/core";
+import { Env, Graphics3D, Post, type AssetManifest, type CompositionDocument, type FrameSampling, type NodeConstructor, type RenderIssue } from "@motionscript/core";
 import { component3d } from "@motionscript/core/sdk";
 import { comp, node } from "./document.fixtures";
 import { createBrowserEngine } from "../src/engine";
@@ -55,8 +55,8 @@ async function open(floor: Floor, stage: Record<string, unknown> = {}) {
     const session = engine.open({ document: document_, viewport: VIEWPORT, fps: FPS, target: canvas });
     cleanup.push(() => { session.dispose(); engine.dispose(); canvas.remove(); });
     const issues: RenderIssue[] = [];
-    const frame = async (n: number, name?: string) => {
-        const still = await session.image({ frame: { kind: "frame", frame: n }, onIssue: (i: RenderIssue) => issues.push(i) } as never);
+    const frame = async (n: number, name?: string, sampling?: FrameSampling) => {
+        const still = await session.image({ frame: { kind: "frame", frame: n }, sampling, onIssue: (i: RenderIssue) => issues.push(i) } as never);
         if (SAVE && name) await commands.writeFile(`./__stills__/${name}.f${n}.png`, base64(still.bytes as Uint8Array), "base64");
         const bitmap = await createImageBitmap(new Blob([still.bytes as BlobPart]));
         const c = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d", { willReadFrequently: true })!;
@@ -135,6 +135,20 @@ describe("3D reflections", () => {
             expect(yellow(after)).toBe(0);
         }
         expect(ssr.issues).toEqual([]);
+    });
+
+    it("hold still under the sub-pixel jitter of an export's samples", async () => {
+        for (const [name, scene] of [["mirror", await open({ mirror: 1 })], ["ssr", await open({}, { post: [Post.ssr()] })]] as const) {
+            const one = await scene.frame(10);
+            const many = await scene.frame(10, `${name}-sampled`, { samples: 8 });
+            let diff = 0;
+            for (let i = 0; i < one.length; i += 4) diff += Math.abs(one[i] - many[i]) + Math.abs(one[i + 1] - many[i + 1]) + Math.abs(one[i + 2] - many[i + 2]);
+            expect(diff / (one.length / 4) / 3).toBeLessThan(3);
+            const kept = (px: Uint8ClampedArray) => leaning(px, 0) + leaning(px, 1) + leaning(px, 2);
+            expect(kept(many)).toBeGreaterThan(kept(one) * 0.8);
+            expect(yellow(many)).toBe(0);
+            if (SAVE) await scene.frame(10, `${name}-shutter`, { samples: 8, shutter: true });
+        }
     });
 
     it("reports a mirror on a surface that is not flat", async () => {

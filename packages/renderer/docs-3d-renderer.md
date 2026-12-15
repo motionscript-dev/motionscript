@@ -117,6 +117,17 @@ core Scene3D ──encode.ts──▶ u32 word stream ──scene::decode──�
   with its own normal and roughness while shading. A pipeline whose frame
   reflects nothing sets the `REFLECTIONS` override off, which compiles both
   out: unrun, a software adapter still paid about 5% for them.
+- Layers (`renderer/layers.rs`, `draw.feat`, each behind its own bit so a material without it pays a skipped
+  branch): sheen as three's (Charlie D, Neubelt V, `IBLSheenBRDF`, the layers under it scaled by `1 - max3(sheen) ·
+  albedo`); anisotropy as three's (Filament's anisotropic GGX, `alphaT = mix(α², 1, s²)`, a bent normal for the
+  environment), its tangent from the uv's derivatives, replaced by the smooth tangent around the mesh's own y
+  (how every revolved primitive lays u out) where they agree, since the derivative frame facets per triangle;
+  iridescence as three's (`evalIridescence`, Fresnel and F0 mixed by strength). Noise is gradient noise
+  (pcg3d hash, quintic, analytic gradient) or Worley F1 in the mesh's own space; as a normal it is a bump
+  (Mikkelsen's surface gradient), as displacement it also bends the vertex normal. Triplanar projects
+  along the mesh's axes, weights `|n|^sharpness`. Displacement runs in `vs_main` after `deform.wgsl`'s
+  skin and morph, so along the posed normal; a displaced caster's shadow pass is `vs_displaced_shadow`.
+  `DrawU` grew past 256 bytes, so draws step by `DRAW_STRIDE` (512).
 - Area lights (`RectAreaLight`) on standard/physical only, as three. The
   engine never calls `RectAreaLightUniformsLib.init()`, so three binds its
   empty texture for `ltc_1`/`ltc_2` and samples zeros: the LTC Fresnel, and
@@ -143,7 +154,7 @@ slot is `u has, f r, g, b, a` with core's gamma-encoded values. A segments slot
 is `u kind (0 unset, 1 scalar, 2 tuple), f, f, f`.
 
 ```
-header      u MAGIC 0x52334431 ("R3D1"), u VERSION 6
+header      u MAGIC 0x52334431 ("R3D1"), u VERSION 7
 settings    u tone (0 none 1 linear 2 reinhard 3 cineon 4 aces 5 agx 6 neutral), f exposure
             u shadows on, u quality (0 low 1 medium 2 high)
             u fog (0 none 1 linear 2 exp2), colour fog, f near, f far, f density
@@ -197,8 +208,13 @@ material    u type (0 basic 1 standard 2 physical 3 lambert 4 phong 5 normal 6 p
             f attenuationDistance, colour attenuationColor, f dashSize, f gapSize, f scale,
             map gradientMap (toon only), f polygonOffsetFactor, f polygonOffsetUnits,
             u hasMaps, [map normal roughness metalness emission ao alpha, f normalScale x y, f aoIntensity],
-            f mirror, f mirrorFade (v6; read on standard and physical only),
-            (15, 16 only) shader, u mirror, f reach, u steps
+            f mirror, f mirrorFade (v7; read on standard and physical only),
+            (15, 16 only) shader, u mirror, f reach, u steps,
+            u hasLayers (v6), [colour sheenColor, f sheen, f sheenRoughness, f anisotropy, f anisotropyRotation (deg),
+            map anisotropy, f iridescence, f iridescenceIOR, f thickness min max, map iridescenceThickness,
+            map displacement, f displacementScale, f displacementBias,
+            4 * source (map roughness normal displacement: u 0 uv | 1 triplanar | 2 noise, f scale octaves seed kind
+            (0 fbm 1 ridged 2 turbulence 3 cells)), f triplanarSharpness, colour noise low, colour noise high]
 shader      u program (0xffffffff: none, draws nothing), f time, u n + u params*n,
             u n + texture*n (u kind: 1 map | 2 u program slot, u resource, u sampler),
             u n + buffer*n (u program slot, u resource; 0xffffffff none)
@@ -208,7 +224,7 @@ map         u has, u texture id, f uv matrix rows (a b c, d e f), u flags (wrap 
 
 then, after the ops (and, v5, after the settings' `f blur`: [u panorama id, when the environment's kind is 2], f rotation
 xyz in degrees; u has + shader sky; u has + shader air, u steps, f reach; u n + post*n (0 shader | 1 bloom f threshold
-strength radius | 2 ssao f radius intensity | 3 dof f focus aperture maxBlur | 4 outline colour, f thickness in px | 5 ssr f strength reach thickness (v6))):
+strength radius | 2 ssao f radius intensity | 3 dof f focus aperture maxBlur | 4 outline colour, f thickness in px | 5 ssr f strength reach thickness (v7))):
 
 ```
 defs        u count, then per def: u id, geometry      (v3)
@@ -222,8 +238,8 @@ pass        u kind, u program, (u 0, u resource | u 1, u x y z), u repeat, u n +
 
 Version 2 added the light's width/height, geometry types 10-15 and the
 material fields after `map`. Version 3 added geometry defs and references;
-version 4 the `polygonOffset` flag and fields; version 6 a lit material's
-`mirror` and `mirrorFade` and the `ssr` pass. Encoder and decoder ship
+version 4 the `polygonOffset` flag and fields; version 6 the material layers;
+version 7 a lit material's `mirror` and `mirrorFade` and the `ssr` pass. Encoder and decoder ship
 together, so the decoder reads only the current version.
 
 ### Retained geometry (v3)
@@ -379,10 +395,10 @@ background); MSAA 4x; three's transparency sorting; instancing.
 
 **Deferred** (the encoder reports each in `report.unsupported`, the page shows
 them):
-- light, displacement and env maps; rotation on the maps beside `map`; a map on points (`gl_PointCoord`);
+- light and env maps; rotation on the maps beside `map`; a map on points (`gl_PointCoord`);
 - of a glTF file: extensions beyond those `web/src/r3d/gltf.ts` lists (KTX2 textures among them), a second set of
   texture coordinates, more than four joints a vertex; its cameras and lights are not used;
-- physical extras: sheen, iridescence, anisotropy, dispersion, specular
+- physical extras: dispersion, sheen colour/roughness and iridescence strength textures, specular
   colour/intensity, clearcoat and transmission maps; transmission's extra
   back-face render of a double-sided transmissive mesh into the target
   (three does it when `WEBGL_multisampled_render_to_texture` is missing);
@@ -438,8 +454,10 @@ programs and simulations. The author writes functions; the renderer owns every b
 
 **Bind groups.** 0 the frame (and what passes read of it: 5 the opaque scene, 7 its view distance, 8 the mirror, 9 the
 sky's map, 10 its sampler), 1 the draw, 2 maps, 3 the author's `Params` (0), the engine block (1), their inputs (2…) and sorted order
-(30). Built-in materials bind eight maps in group 2; user modules leave the six extra ones out (`// @maps` in
-`mesh.wgsl`), so an author's eight textures fit a stage's sixteen. A generated texture, buffer or kernel has one group.
+(30). Built-in materials bind eleven maps in group 2 (the last, displacement, read in the vertex stage, so ten in the
+fragment: with group 0's six, a stage's sixteen, none left); user modules leave the nine extra ones out (`// @maps` in
+`mesh.wgsl`), so an author's eight textures fit. `VsOut` uses locations 0-13 (12-13 the mesh-space position and
+normal noise and triplanar read), user modules 7-11 too. A generated texture, buffer or kernel has one group.
 
 **Frame, when a scene asks for more than the direct path.** GPU programs (own submissions); sky map and its prefiltered
 levels; particle sort; shadows (a user vertex function through its own pipeline); the mirror pass; the opaque scene

@@ -28,6 +28,7 @@ export async function openSegmentSession(spec: SegmentSpec, env: LaneEnvironment
             const sink = new TimedSink(new MediabunnyVideoSink(surface.canvas, output, spec.format, spec.encoding), onReport);
             const bytes = await renderTimeline<AudioBuffer>({
                 project, registry, theme: spec.theme, scale: renderScale, includeAudio: false,
+                sampling: spec.sampling, outputScale: spec.scale,
                 frames: { start: chunk.start, end: chunk.end },
                 renderContext: surface.renderContext, storageAdapter: surface.storageAdapter, assetCatalog: surface.assetCatalog,
                 sink, signal,

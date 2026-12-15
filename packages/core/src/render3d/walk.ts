@@ -14,6 +14,7 @@ export const TEXTURE_KEYS: readonly string[] = [
     "lightMap", "emissionMap", "roughnessMap", "metalnessMap", "specularMap",
     "gradientMap", "matcap", "clearcoatMap", "clearcoatNormalMap",
     "clearcoatRoughnessMap", "transmissionMap", "thicknessMap",
+    "anisotropyMap", "iridescenceThicknessMap",
 ];
 
 /** True for a texture descriptor object (vs. a plain uniform value). Structural, as {@link Texture3D} has no `type` discriminant: each member is branded by its own payload key. */

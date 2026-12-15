@@ -1,0 +1,73 @@
+---
+sidebar_position: 7
+---
+
+# Motion Blur on Export
+
+A real camera keeps its shutter open for part of each frame, so anything that moves while it is open smears along its path. An export can do the same: it draws each frame several times at moments spread across the open shutter (**subframes**) and averages them. A spin blurs into an arc, a scale into a radial smear, a letter cascade letter by letter, and a 3D object by its own motion against the camera's, hidden where something passes in front of it.
+
+The same subframes also nudge each draw by a fraction of a pixel, which smooths edges, and in 3D they move the eye across the lens (depth of field) and each shadow-casting light across its area (soft shadows).
+
+## Turning it on
+
+Motion blur is an export setting, `sampling`, because it costs a draw per subframe:
+
+| Field | Default | Meaning |
+|---|---|---|
+| `shutter` | `false` | Blur every node's motion, as a camera would |
+| `shutterAngle` | `180` | Degrees of each frame the shutter stays open, centred on the frame. `180` is a film camera's, `360` smears across the whole frame |
+| `samples` | `16` with `shutter`, else `1` | Subframes averaged into each frame. Each is one more draw of the frame |
+
+```ts
+// Node.js
+const video = await engine.renderVideo({ document, sampling: { shutter: true } });
+
+// A session, in the browser or on a server
+await session.export({ sampling: { shutter: true, shutterAngle: 270, samples: 24 } });
+
+// One frame of it, blurred the same way
+await session.image({ frame: { kind: 'frame', frame: 42 }, sampling: { shutter: true } });
+```
+
+From the command line:
+
+```bash
+npx @motionscript/cli render --shutter 180              # 16 subframes per frame
+npx @motionscript/cli render --shutter 180 --samples 32 # smoother, for very fast moves
+npx @motionscript/cli still --at 1.5s --shutter 180
+```
+
+`samples` without `shutter` averages the subframes at the frame's own time: no motion blur, only the smoother edges, soft 3D shadows and lens depth of field.
+
+## Cost
+
+An export with `samples: N` draws each frame N times, so it takes roughly N times as long to draw. From four samples the export stops drawing at twice the size and scaling down (`supersample` defaults to `1`), because the subframes already smooth the edges, which pays back most of what the first four cost. A move faster than about `samples` pixels per frame shows its subframes as separate copies rather than one smear; raise `samples` for it.
+
+The preview never samples: it shows each frame once, with the [Motion Blur effect](../effects/implementations/motion-blur)'s velocity smear standing in.
+
+## Blur on some nodes only
+
+Leave `shutter` off and give the nodes that should blur a shutter of their own:
+
+- **2D**: the [Motion Blur effect](../effects/implementations/motion-blur). Its `length` is the shutter (`100` is 360°) and `alignment` its phase. In a sampled export its subtree is drawn at its own subframe times; in the preview it draws a smear from its velocity.
+- **3D**: a viewport's `shutter` prop, in degrees.
+
+```ts
+{ id: 'view', type: 'canvas3d', parentId: null, layerOrder: 0,
+  props: { width: 960, height: 540, shutter: 180, shadows: true } }
+```
+
+Either needs an export with `samples` above 1 to blur:
+
+```ts
+await session.export({ sampling: { samples: 16 } });
+```
+
+A node with a shutter of its own keeps it when `shutter` is on too, so a slow, heavy-shuttered title can sit in a scene shot at 180°.
+
+## Things to know
+
+- **The same frame always comes out the same.** The subframes follow one fixed sequence, never a random one.
+- **Nothing else changes.** Audio, a node's entrance frame, simulations and expressions reading `velocity` behave as in an unsampled export.
+- **A renderer that cannot average subframes** draws each frame once and reports a `missing` render issue for `export:samples`.
+- **3D**: with samples, a `dof` post effect becomes real lens blur with the same focus and aperture, but its `maxBlur` cap no longer applies, so far-off parts blur more than in the preview; a wide aperture needs more samples to read as a blur rather than copies. A `rect` light casts no shadow, so it is not softened.

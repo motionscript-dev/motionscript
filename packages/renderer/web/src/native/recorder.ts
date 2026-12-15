@@ -12,7 +12,15 @@ export const REC = {
     BEGIN: 1, APPLY: 2, FONT: 3, IMAGE: 4, SURFACE: 5, SCENE3D: 6, SCENE3D_BIND: 7, SCENE3D_PIXELS: 8,
     FREE_IMAGE: 9, SHADER_ADD: 10, SHADER_BUILD: 11, SHADER_REMOVE: 12, OPTIONS: 13, RESIZE: 14,
     FRAME: 15, AUDIO: 16, END: 17, INVALIDATE: 18, CREATE: 19, SCENE3D_ENV: 20,
+    ACCUM_BEGIN: 21, ACCUM_ADD: 22, ACCUM_END: 23, ACCUM_CLEAR: 24, SCENE3D_SAMPLE: 25,
 } as const;
+
+const floatBits = new Float32Array(1);
+const floatWord = new Uint32Array(floatBits.buffer);
+function bits(v: number): number {
+    floatBits[0] = v;
+    return floatWord[0];
+}
 export const NATIVE_RECORD = REC;
 
 const utf8 = new TextEncoder();
@@ -189,6 +197,28 @@ export class RecordingRenderer {
 
     scene3d_env(scene: number, id: number, half: Uint8Array, width: number, height: number) {
         this.out.record(REC.SCENE3D_ENV, [scene, id, width, height], half);
+    }
+
+    scene3d_sample(id: number, active: boolean, jx: number, jy: number, lx: number, ly: number, gx: number, gy: number) {
+        this.out.record(REC.SCENE3D_SAMPLE, [id, active ? 1 : 0, bits(jx), bits(jy), bits(lx), bits(ly), bits(gx), bits(gy)]);
+    }
+
+    /** The host decides whether its target fits; one that doesn't draws each frame's last sample. */
+    accum_begin(): boolean {
+        this.out.record(REC.ACCUM_BEGIN, []);
+        return true;
+    }
+
+    accum_add() {
+        this.out.record(REC.ACCUM_ADD, []);
+    }
+
+    accum_end() {
+        this.out.record(REC.ACCUM_END, []);
+    }
+
+    accum_clear() {
+        this.out.record(REC.ACCUM_CLEAR, []);
     }
 
     scene3d_skipped(_id: number): string[] {

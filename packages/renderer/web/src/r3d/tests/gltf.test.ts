@@ -107,7 +107,7 @@ describe("readGltf", () => {
             normalTexture: { index: 1, scale: 0.5 }, occlusionTexture: { index: 1, strength: 0.7 },
             extensions: { KHR_materials_emissive_strength: { emissiveStrength: 4 }, KHR_materials_clearcoat: { clearcoatFactor: 0.8 }, KHR_materials_ior: { ior: 1.3 } },
         }, { alphaMode: "BLEND", pbrMetallicRoughness: { baseColorFactor: [1, 1, 1, 0.5] }, extensions: { KHR_materials_unlit: {} } }];
-        g.json.extensionsUsed = ["KHR_materials_clearcoat", "KHR_materials_sheen"];
+        g.json.extensionsUsed = ["KHR_materials_clearcoat", "KHR_materials_dispersion"];
         const n = g.acc(Float32Array.from({ length: 9 }, (_, i) => +(i % 3 === 2)), "VEC3");
         g.node({ mesh: g.mesh({ attributes: { POSITION: position(g), NORMAL: n }, material: 0 }, { attributes: { POSITION: position(g) }, material: 1 }) });
         const decoded: number[] = [];
@@ -125,7 +125,37 @@ describe("readGltf", () => {
         // No normals: flat, but not where nothing is lit.
         expect(materials[meshes[0].primitives[1].material].material).toMatchObject({ type: "basic", transparent: true, opacity: 0.5 });
         expect(decoded).toEqual([0]);
-        expect(unread).toEqual(["KHR_materials_sheen"]);
+        expect(unread).toEqual(["KHR_materials_dispersion"]);
+    });
+
+    it("reads sheen, anisotropy and iridescence", async () => {
+        const g = new Glb();
+        g.json.images = [{ bufferView: g.view(Uint8Array.of(1, 2, 3)), mimeType: "image/png" }];
+        g.json.textures = [{ source: 0 }];
+        g.json.materials = [{
+            extensions: {
+                KHR_materials_sheen: { sheenColorFactor: [1, 0.2140411, 0], sheenRoughnessFactor: 0.4 },
+                KHR_materials_anisotropy: { anisotropyStrength: 0.6, anisotropyRotation: Math.PI / 2, anisotropyTexture: { index: 0 } },
+                KHR_materials_iridescence: { iridescenceFactor: 1, iridescenceIor: 1.8, iridescenceThicknessMaximum: 800, iridescenceThicknessTexture: { index: 0 } },
+            },
+        }, { extensions: { KHR_materials_sheen: {}, KHR_materials_iridescence: { iridescenceFactor: 0 } } }];
+        g.json.extensionsUsed = ["KHR_materials_sheen", "KHR_materials_anisotropy", "KHR_materials_iridescence"];
+        g.node({ mesh: g.mesh({ attributes: { POSITION: position(g) }, material: 0 }, { attributes: { POSITION: position(g) }, material: 1 }) });
+        const { materials, unread } = await read(g, { ...source, image: async (i) => `picture-${i}` });
+        const m = materials[0].material as Json;
+        expect(m).toMatchObject({
+            type: "physical", sheenRoughness: 0.4, anisotropy: 0.6, anisotropyRotation: 90,
+            anisotropyMap: { src: "picture-0", colorSpace: "linear" },
+            iridescence: 1, iridescenceIOR: 1.8, iridescenceThicknessRange: [100, 800],
+            iridescenceThicknessMap: { src: "picture-0", colorSpace: "linear" },
+        });
+        expect(m.sheenColor[0]).toBeCloseTo(1, 4);
+        expect(m.sheenColor[1]).toBeCloseTo(0.5, 4);
+        // A black sheen and no film are the extensions' defaults: nothing to draw.
+        const off = materials[1].material as Json;
+        expect(off).not.toHaveProperty("sheenColor");
+        expect(off).not.toHaveProperty("iridescence");
+        expect(unread).toEqual([]);
     });
 
     it("reads a .gltf with files beside it and data in its addresses", async () => {

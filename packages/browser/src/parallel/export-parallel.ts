@@ -3,7 +3,7 @@ import { createSegmentJoiner, type ConcatOptions } from "../concat";
 import { plainVideoEncoding, resolveVideoEncoding, type ExportParams } from "../exporter";
 import { formatSpec } from "../formats";
 import { mixTimelineAudioInPage } from "../mix-timeline-audio";
-import { exportGeometry, planChunks, runLanes } from "@motionscript/runtime";
+import { exportGeometry, exportSupersample, planChunks, runLanes } from "@motionscript/runtime";
 import type { ExportLane, SegmentSpec } from "./lane";
 
 export interface ParallelExportParams extends Omit<ExportParams, "frames" | "returnBytes" | "filename"> {
@@ -20,7 +20,6 @@ export interface ParallelExportParams extends Omit<ExportParams, "frames" | "ret
 }
 
 const EMPTY_MANIFEST: AssetManifest = { image: {}, video: {}, audio: {}, font: {} };
-const DEFAULT_SUPERSAMPLE = 2;
 /** The share of progress drawing takes; finishing the file is the rest. */
 const DRAWN = 0.97;
 
@@ -28,8 +27,9 @@ const DRAWN = 0.97;
 export async function exportVideoParallel(params: ParallelExportParams): Promise<Uint8Array> {
     const {
         registry = new Registry(), scale = 1, format = "mp4", manifest = EMPTY_MANIFEST,
-        includeAudio = true, audio = {}, signal, onProgress, supersample = DEFAULT_SUPERSAMPLE,
+        includeAudio = true, audio = {}, signal, onProgress, sampling,
     } = params;
+    const supersample = exportSupersample(params.supersample, sampling);
     if (formatSpec(format).kind !== "video") {
         throw new RangeError(`exportVideoParallel writes video; "${format}" is audio, which exportAudio writes.`);
     }
@@ -42,7 +42,7 @@ export async function exportVideoParallel(params: ParallelExportParams): Promise
     const { output } = exportGeometry(project.viewport!, scale, supersample);
     const encoding = plainVideoEncoding(await resolveVideoEncoding(params.video, format, output, fps), output);
     const spec: SegmentSpec = {
-        project, manifest, theme: params.theme, scale, supersample, format, encoding, host: params.host,
+        project, manifest, theme: params.theme, scale, supersample, sampling, format, encoding, host: params.host,
     };
     const chunks = planChunks(totalFrames, {
         fps, keyFrameInterval: encoding.keyFrameInterval, lanes: params.lanes.length, chunkSeconds: params.chunkSeconds,

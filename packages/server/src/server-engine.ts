@@ -10,6 +10,7 @@ import {
     type CommandArgDescriptor,
     type DynamicNodeConfig,
     type FrameRange,
+    type FrameSampling,
     type PlaybackController,
     type NodeLayoutDescriptor,
     type NodePropertyDescriptor,
@@ -59,6 +60,8 @@ export interface ServerImageOptions {
     frame?: number | 'first' | 'last';
     scale?: number;
     format?: 'png' | 'jpeg';
+    /** Subframes averaged into the image, as {@link ServerVideoOptions.sampling}. */
+    sampling?: FrameSampling;
 }
 
 export interface ServerImagesOptions {
@@ -67,6 +70,7 @@ export interface ServerImagesOptions {
     frames: readonly number[];
     scale?: number;
     format?: 'png' | 'jpeg';
+    sampling?: FrameSampling;
 }
 
 export interface ServerTimeline {
@@ -126,8 +130,10 @@ export interface ServerVideoOptions {
     /** The document to render: the object, or its JSON text. Defaults to the entry's `default` project. */
     document?: unknown;
     scale?: number;
-    /** Frames drawn at this multiple of the output and averaged down (default 2). */
+    /** Frames drawn at this multiple of the output and averaged down (default 2, or 1 from 4 `sampling.samples`, whose jitter antialiases already). */
     supersample?: number;
+    /** Subframes averaged into each frame: `samples` draws with sub-pixel jitter (default 1) and, with `shutter`, each at its own time across `shutterAngle` degrees (default 180), which is motion blur. Costs `samples` times the drawing. */
+    sampling?: FrameSampling;
     /** `'mp4'` (default; H.264 and AAC) or `'webm'` (VP9 and Opus). */
     container?: 'mp4' | 'webm';
     /** The container's own by default; one it cannot hold, or this ffmpeg has no encoder for, is `INVALID_OPTION`. */
@@ -228,6 +234,7 @@ export class MotionScriptServerEngine {
                     frame: typeof frame === 'number' ? { kind: 'frame', frame } : { kind: frame },
                     scale: options.scale,
                     format: options.format,
+                    sampling: options.sampling,
                     onIssue: warnIssue,
                 });
                 return { bytes: asBuffer(still.bytes), frame: still.frame, totalFrames: still.totalFrames };
@@ -245,7 +252,7 @@ export class MotionScriptServerEngine {
             try {
                 const images: ServerImage[] = [];
                 for (const frame of options.frames) {
-                    const still = await session.image({ frame: { kind: 'frame', frame }, scale: options.scale, format: options.format, onIssue: warnIssue });
+                    const still = await session.image({ frame: { kind: 'frame', frame }, scale: options.scale, format: options.format, sampling: options.sampling, onIssue: warnIssue });
                     images.push({ bytes: asBuffer(still.bytes), frame: still.frame, totalFrames: still.totalFrames });
                 }
                 return images;
@@ -319,12 +326,12 @@ export class MotionScriptServerEngine {
     async renderVideo(options: ServerVideoOptions = {}): Promise<Uint8Array> {
         const { engine, project, video } = await this.engine();
         const {
-            concurrency = 1, document, container, codec, quality, hardwareAcceleration, bitrate, supersample, scale, includeAudio, frames,
+            concurrency = 1, document, container, codec, quality, hardwareAcceleration, bitrate, supersample, sampling, scale, includeAudio, frames,
             onProgress, signal,
         } = options;
         if (frames && concurrency > 1) throw new EngineError('INVALID_OPTION', 'renderVideo takes `frames` or `concurrency`, not both: a segment is already one run.');
         return this.reporting(async () => {
-            const request = this.videoRequest(engine, project, { document, scale, supersample, container, codec, quality, hardwareAcceleration, bitrate, includeAudio, frames, onProgress, signal, manifest: options.manifest });
+            const request = this.videoRequest(engine, project, { document, scale, supersample, sampling, container, codec, quality, hardwareAcceleration, bitrate, includeAudio, frames, onProgress, signal, manifest: options.manifest });
             const tools = await video();
             const bytes = (concurrency > 1 ? await exportSplitInProcess(tools, request, concurrency) : null) ?? await exportVideoInProcess(tools, request);
             return asBuffer(bytes);
@@ -487,12 +494,12 @@ export class MotionScriptServerEngine {
     }
 
     private videoRequest(engine: Running['engine'], project: ProjectModule, options: ServerVideoOptions) {
-        const { document, scale, supersample, container, codec, quality, hardwareAcceleration, bitrate, includeAudio, frames, onProgress, signal } = options;
+        const { document, scale, supersample, sampling, container, codec, quality, hardwareAcceleration, bitrate, includeAudio, frames, onProgress, signal } = options;
         return {
             project: resolveProjectDocument(documentOf(document, project) as never, {}, engine),
             registry: engine.registry,
             manifest: (options.manifest as AssetManifest | undefined) ?? engine.manifest,
-            scale, supersample, container, codec, quality, hardwareAcceleration, bitrate, includeAudio, frames, onProgress, signal,
+            scale, supersample, sampling, container, codec, quality, hardwareAcceleration, bitrate, includeAudio, frames, onProgress, signal,
             onIssue: warnIssue,
         };
     }

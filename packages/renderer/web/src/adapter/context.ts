@@ -7,8 +7,9 @@ import {
     alignmentOps, AUTOFIT_PROBE_SIZE, forEachTexture3D, isStrokeMarker, isSurfaceTexture3D, resolveSurfaceSource, resolveVideoTimestamp,
     type Alignment, type BooleanOperation, CanvasRenderContext2D, type Clip, type FillResolved, fillOps, type FontStyle, type Graphics2D,
     type MaskOptions, type NodeRenderState, type RenderContext2D, type RenderIssue, type ShadowResolved, shadowOps, type Size2D, type StrokeResolved, strokeOps,
-    type TextSegment, type TileRect, type TransformState, type Vector2, type EnvironmentData3D,
+    type TextSegment, type TileRect, type TransformState, type Vector2, type EnvironmentData3D, type RenderSample, motionBlurShutter,
 } from "@motionscript/core";
+import { capturedParts, type CapturedNode, invertXform, spliceCaptured } from "./captured";
 import { BLEND_MODES, type BlendMode, Doc, type ImageAsset, type RgbaImage, isAxisAligned, isProjective, type Mat, type Member, type MemberOp, mulX, type Node, type Paint, type Panorama, PathBuilder, type PathData, pathBounds, type Shadow, type TextRunSpec, type TextSpec, transformPath, type Xform } from "../doc";
 import type { ModelFile } from "../r3d/gltf";
 import { assetKey } from "./driver";
@@ -179,6 +180,12 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
             const storage = this.storage;
             const a = this.doc.addScene3D(scene as never, w, h, { images, surfaces, panorama: (e) => storage?.panorama?.(e) ?? null, model: (src) => storage?.model?.(src) ?? null });
             a.scale3d = ratio;
+            const sample = this.sampleShift();
+            if (sample) {
+                const s = this.sample!;
+                // The picture moves under the pixel grid in the scene's own texels; `sampleShift` holds its quad still.
+                a.sample3d = [sample[0] * ratio, sample[1] * ratio, s.lensX, s.lensY, s.lightX, s.lightY];
+            }
             // A scene is redrawn whenever it is handed over (it may animate).
             a.version = ++sceneVersion;
             return a;
@@ -206,6 +213,7 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
         },
         time: () => this.elapsed(),
         checkShader: (fill: unknown) => this.checkShader("fill", fill),
+        sampleShift: () => this.sampleShift(),
     };
     private image = (raw: string) => {
         const src = assetKey(raw);
@@ -244,15 +252,52 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
     }
 
     execute(callback: () => void): void {
+        this.record(callback);
+        if (this.scene) spliceCaptured(this.doc, this.scene, this.captured);
+        this.captured.clear();
+        this.captures = false;
+    }
+
+    override setSample(sample: RenderSample | null): void {
+        this.sample = sample && sample.count > 1 ? sample : null;
+    }
+
+    override captureNodes(nodeIds: readonly string[], draw: () => void): boolean {
+        this.record(draw);
+        this.captures = true;
+        if (this.scene) for (const [id, part] of capturedParts(this.scene, new Set(nodeIds))) this.captured.set(id, part);
+        return true;
+    }
+
+    /** What a subframe draws differently, while a frame is sampled. */
+    protected sample: RenderSample | null = null;
+    /** Nodes captured since the last execute, by id (see `captured.ts`). */
+    private readonly captured = new Map<string, CapturedNode>();
+    /** A capture began this pass: what it found is the pass's, as are its decodes. */
+    private captures = false;
+
+    /** The size the next pass lays out at, for a context whose surface sets it. */
+    protected syncSize(): void { }
+
+    /** A pass into a fresh doc, which `execute` hands on and a capture keeps parts of. */
+    private record(callback: () => void): void {
+        this.syncSize();
         // executePass: cleared black, origin at the centre (the backend applies
         // the pixel ratio by scaling the doc to the canvas).
         this.doc = new Doc(this.width, this.height, this.clearColor());
         this.frameImages.clear();
-        this.storage?.beginPass?.();
-        // Only the settled pass counts (earlier passes wait on decodes).
-        this.missing.clear();
-        this.shaderIssues.length = 0;
-        const root = this.doc.group(this.doc.root, { transform: this.rootTransform() });
+        if (!this.captures) {
+            this.storage?.beginPass?.();
+            // Only the settled pass counts (earlier passes wait on decodes).
+            this.missing.clear();
+            this.shaderIssues.length = 0;
+        }
+        const transform = this.rootTransform();
+        if (this.sample) {
+            transform[4] += this.sample.jitterX;
+            transform[5] += this.sample.jitterY;
+        }
+        const root = this.doc.group(this.doc.root, { transform });
         const frame = this.frameGroup(root);
         this.scene = { group: frame, from: frame.children.length };
         this.stack = frame === root ? [root] : [root, frame];
@@ -482,10 +527,16 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
     private motionBlur<E extends { type: string }>(effects: E[]): E[] {
         if (!effects.some((e) => e.type === "motionBlur")) return effects;
         const rs = this.currentRenderState();
+        const sample = this.sample;
         return effects.flatMap((e) => {
             if (e.type !== "motionBlur") return [e];
             const r = rs ? resolveMotionBlur(e as never, rs.velocity, rs.dt) : null;
             if (!r) return [];
+            // Sampled through its shutter, each subframe streaks over its own slice of it, closing the gaps between them.
+            if (sample && motionBlurShutter(e as never)) {
+                const radius = r.radius / sample.count;
+                return radius < 0.01 ? [] : [{ type: "directionalBlur", radius, angle: r.angle } as unknown as E];
+            }
             // An off-centre shutter shifts the smear; many samples step it.
             if (r.phase !== 0 || Math.round(r.samples) > SAMPLE_THRESHOLD) this.missing.add("effect:motionBlur-shutter");
             return [{ type: "directionalBlur", radius: r.radius, angle: r.angle } as unknown as E];
@@ -980,6 +1031,22 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
     /** The current node's elapsed time (s), the `time` its effects get. */
     private elapsed(): number {
         return this.currentRenderState()?.elapsed ?? 0;
+    }
+
+    /**
+     * This subframe's shift of the picture in the current group's own units: what a 3D scene's quad is moved back
+     * by, its picture moving under the pixels in the scene's projection instead (resampling a shifted quad would only
+     * blur it). Null when the frame isn't sampled.
+     */
+    private sampleShift(): [number, number] | null {
+        const s = this.sample;
+        if (!s) return null;
+        let m: Xform = [1, 0, 0, 1, 0, 0];
+        // From the frame's root, which the shift itself moves.
+        for (const g of this.stack.slice(1)) m = mulX(m, g.transform);
+        const inv = invertXform([m[0], m[1], m[2], m[3], 0, 0]);
+        if (!inv) return null;
+        return [inv[0] * s.jitterX + inv[2] * s.jitterY, inv[1] * s.jitterX + inv[3] * s.jitterY];
     }
 
     /** FillHandler.boundsForSpace: local = the shape's bounds; parent = the

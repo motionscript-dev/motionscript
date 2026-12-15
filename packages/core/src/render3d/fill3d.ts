@@ -4,7 +4,7 @@ import type { Fill } from "@/attributes/shape/fill/chain";
 // A value import, unlike the type-only ones in `texture.ts`: building the rect a fill chain paints into needs the
 // recorder. Safe because `render/graphics2d` reaches only the effects chain at runtime, never back into `render3d`.
 import { Graphics2D } from "@/render/graphics2d";
-import { looksLikeAssetPath } from "./texture";
+import { isNoiseTexture3D, looksLikeAssetPath } from "./texture";
 import type { SurfaceSource3D, Texture3D } from "./texture";
 
 export { looksLikeAssetPath };
@@ -56,7 +56,7 @@ export function resolveFill3D(
 
     if (typeof fill === "object") {
         if (isSurfaceSourceValue(fill)) return { map: surfaceFor(fill as SurfaceSource3D, options) };
-        if (isTextureDescriptor(fill)) return { map: fill as Texture3D };
+        if (isTextureDescriptor(fill) || isNoiseTexture3D(fill)) return { map: fill as Texture3D };
         if (isSolidLayer(fill)) return { color: (fill as { color: Color }).color };
     }
 

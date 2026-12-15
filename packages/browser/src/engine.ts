@@ -106,6 +106,7 @@ class WebExporter implements Exporter {
             video: encode.video ?? this.defaults.video,
             audio: encode.audio ?? this.defaults.audio,
             supersample: encode.supersample,
+            sampling: request.sampling,
             filename: encode.filename,
             // A `Session` asks for bytes; only an explicit `download: true` takes
             // the DOM anchor path this function offers a page.
@@ -133,6 +134,7 @@ class WebExporter implements Exporter {
         const renderer = this.renderer(request);
         const drawn = await renderer.render(request.project, {
             scale: request.scale,
+            sampling: request.sampling,
             onIssue: request.onIssue,
             ...frameOption(request.frame),
         });

@@ -95,6 +95,23 @@ struct DrawU {
     // emission, ao, alpha. map0.w and map1.w are normalScale, flags.w the ao
     // intensity's bits, flags.z which maps are flipped.
     maps: array<vec4<f32>, 6>,
+    // The layers beyond three's core set: x the G_* bits, y which extra maps are flipped.
+    feat: vec4<u32>,
+    // sheen colour (linear, times its weight), sheen roughness
+    sheen: vec4<f32>,
+    // anisotropy times (cos, sin) of its rotation
+    aniso: vec4<f32>,
+    // iridescence, its ior, thickness min and max (nm)
+    irid: vec4<f32>,
+    // displacement scale, bias; triplanar sharpness
+    disp: vec4<f32>,
+    // per source (map, roughness, normal, displacement): noise scale, octaves, seed, kind
+    noise: array<vec4<f32>, 4>,
+    // a noise map's colours at 0 and 1 (linear)
+    noise_lo: vec4<f32>,
+    noise_hi: vec4<f32>,
+    // uv offset and scale of the anisotropy, iridescence thickness and displacement maps
+    xmaps: array<vec4<f32>, 3>,
 };
 
 const F_VERTEX_COLORS: u32 = 1u;
@@ -120,6 +137,17 @@ const F_METALNESS_MAP: u32 = 524288u;
 const F_EMISSION_MAP: u32 = 1048576u;
 const F_AO_MAP: u32 = 2097152u;
 const F_ALPHA_MAP: u32 = 4194304u;
+
+// draw.feat.x
+const G_SHEEN: u32 = 1u;
+const G_ANISOTROPY: u32 = 2u;
+const G_ANISOTROPY_MAP: u32 = 4u;
+const G_IRIDESCENCE: u32 = 8u;
+const G_IRIDESCENCE_MAP: u32 = 16u;
+const G_DISPLACEMENT: u32 = 32u;
+// Per source, shifted by its index (map 0, roughness 1, normal 2, displacement 3): sampled triplanar, or noise.
+const G_TRIPLANAR: u32 = 256u;
+const G_NOISE: u32 = 4096u;
 
 @group(0) @binding(0) var<uniform> frame: FrameU;
 @group(0) @binding(1) var dfg_tex: texture_2d<f32>;
@@ -201,6 +229,9 @@ struct VsOut {
     @location(4) fog_depth: f32,
     // scale * lineDistance (dashed lines)
     @location(5) line_distance: f32,
+    // the vertex and its normal in the mesh's own space (triplanar and noise sources)
+    @location(12) local_pos: vec3<f32>,
+    @location(13) local_normal: vec3<f32>,
     // the model matrix's axis lengths (transmission thickness)
     @location(6) model_scale: vec3<f32>,
 };
@@ -215,6 +246,15 @@ fn vs_main(v: VsIn) -> VsOut {
     var out: VsOut;
     var world: vec4<f32>;
     var mv: vec4<f32>;
+    var position = v.position;
+    var normal = v.normal;
+    // @maps
+    if (feat(G_DISPLACEMENT)) {
+        let d = displaced(v.position, v.normal, v.uv);
+        position = d.position;
+        normal = d.normal;
+    }
+    // @end
     if (has(F_BILLBOARD)) {
         // three's sprite.glsl: a quad facing the camera, scaled by the model's axes.
         mv = frame.view * model * vec4<f32>(0.0, 0.0, 0.0, 1.0);
@@ -225,7 +265,7 @@ fn vs_main(v: VsIn) -> VsOut {
         mv = vec4<f32>(mv.xy + v.position.xy * scale, mv.z, mv.w);
         world = vec4<f32>((model * vec4<f32>(0.0, 0.0, 0.0, 1.0)).xyz, 1.0);
     } else {
-        world = model * vec4<f32>(v.position, 1.0);
+        world = model * vec4<f32>(position, 1.0);
         mv = frame.view * world;
     }
     out.clip = frame.proj * mv;
@@ -238,7 +278,7 @@ fn vs_main(v: VsIn) -> VsOut {
         out.clip = vec4<f32>(out.clip.xy + v.uv * size * 2.0 * frame.viewport.zw * out.clip.w, out.clip.zw);
     }
     out.world_pos = world.xyz;
-    var n = mat3x3<f32>(v.n0.xyz, v.n1.xyz, v.n2.xyz) * v.normal;
+    var n = mat3x3<f32>(v.n0.xyz, v.n1.xyz, v.n2.xyz) * normal;
     if (has(F_FLIP_SIDED)) {
         n = -n;
     }
@@ -255,6 +295,8 @@ fn vs_main(v: VsIn) -> VsOut {
     out.fog_depth = -mv.z;
     // Line geometry carries its distance in normal.x (renderer.rs).
     out.line_distance = draw.layer2.w * v.normal.x;
+    out.local_pos = position;
+    out.local_normal = v.normal;
     out.model_scale = vec3<f32>(length(v.m0.xyz), length(v.m1.xyz), length(v.m2.xyz));
     return out;
 }
@@ -272,6 +314,8 @@ fn vs_background(@builtin(vertex_index) i: u32) -> VsOut {
     out.uv = vec2<f32>(0.0);
     out.fog_depth = 0.0;
     out.line_distance = 0.0;
+    out.local_pos = vec3<f32>(0.0);
+    out.local_normal = vec3<f32>(0.0, 0.0, 1.0);
     out.model_scale = vec3<f32>(1.0);
     return out;
 }
@@ -320,8 +364,22 @@ fn brdf_ggx(l: vec3<f32>, v: vec3<f32>, n: vec3<f32>, m: Material) -> vec3<f32> 
     let dot_nv = saturate(dot(n, v));
     let dot_nh = saturate(dot(n, h));
     let dot_vh = saturate(dot(v, h));
-    let f = f_schlick(m.specular_blended, m.specular_f90, dot_vh);
-    return f * (v_ggx_smith_correlated(alpha, dot_nl, dot_nv) * d_ggx(alpha, dot_nh));
+    var f = f_schlick(m.specular_blended, m.specular_f90, dot_vh);
+    var vis = v_ggx_smith_correlated(alpha, dot_nl, dot_nv);
+    var d = d_ggx(alpha, dot_nh);
+    // @maps
+    if (feat(G_IRIDESCENCE)) {
+        f = mix(f, g_irid_fresnel, g_irid);
+    }
+    if (feat(G_ANISOTROPY)) {
+        let alpha_t = max(g_alpha_t, alpha);
+        let t = g_aniso_t;
+        let b = g_aniso_b;
+        vis = v_ggx_smith_correlated_anisotropic(alpha_t, alpha, dot(t, v), dot(b, v), dot(t, l), dot(b, l), dot_nv, dot_nl);
+        d = d_ggx_anisotropic(alpha_t, alpha, dot_nh, dot(t, h), dot(b, h));
+    }
+    // @end
+    return f * (vis * d);
 }
 
 fn brdf_ggx_multiscatter(l: vec3<f32>, v: vec3<f32>, n: vec3<f32>, m: Material) -> vec3<f32> {
@@ -881,6 +939,13 @@ fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
     if (has(F_MAP)) {
         diffuse = diffuse * texel;
     }
+    // @maps
+    if (feat(G_TRIPLANAR)) {
+        diffuse = diffuse * tri_sample(map_tex, map_sampler, triplanar(0u, in.local_pos, in.local_normal));
+    } else if (feat(G_NOISE)) {
+        diffuse = diffuse * mix(draw.noise_lo, draw.noise_hi, pattern(0u, in.local_pos).x);
+    }
+    // @end
     if (has(F_DASHED)) {
         // linedashed.glsl: mod(vLineDistance, dashSize + gapSize) > dashSize.
         let total = draw.layer1.z + draw.layer1.w;
@@ -909,6 +974,7 @@ fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
     if (has(F_ALPHA_MAP)) {
         diffuse.a = diffuse.a * textureSample(alpha_tex, alpha_sampler, other_uv(5u, in.uv)).g;
     }
+    g_geometry_n = n;
     // @end
     let view_n = (frame.view * vec4<f32>(n, 0.0)).xyz;
     let dxy = max(abs(dpdx(view_n)), abs(dpdy(view_n)));
@@ -926,6 +992,18 @@ fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
     }
     if (has(F_ROUGHNESS_MAP)) {
         base_roughness = base_roughness * textureSample(roughness_tex, roughness_sampler, other_uv(1u, in.uv)).g;
+    }
+    if (feat(G_TRIPLANAR << 2u)) {
+        n = tri_normal(n, in.world_pos, triplanar(2u, in.local_pos, in.local_normal));
+    } else if (feat(G_NOISE << 2u)) {
+        // A bump: the noise's gradient, carried to the screen by the mesh's own position's derivatives.
+        let g = pattern(2u, in.local_pos).yzw * (draw.map0.w * NOISE_BUMP);
+        n = bumped(n, in.world_pos, dot(g, dpdx(in.local_pos)), dot(g, dpdy(in.local_pos)));
+    }
+    if (feat(G_TRIPLANAR << 1u)) {
+        base_roughness = base_roughness * tri_sample(roughness_tex, roughness_sampler, triplanar(1u, in.local_pos, in.local_normal)).g;
+    } else if (feat(G_NOISE << 1u)) {
+        base_roughness = base_roughness * pattern(1u, in.local_pos).x;
     }
     if (has(F_METALNESS_MAP)) {
         base_metalness = base_metalness * textureSample(metalness_tex, metalness_sampler, other_uv(2u, in.uv)).b;
@@ -968,6 +1046,14 @@ fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
         }
         m.specular_blended = mix(m.specular_color, diffuse.rgb, metal);
         m.specular_f90 = 1.0;
+        // @maps
+        if (feat(G_ANISOTROPY)) {
+            setup_anisotropy(in.world_pos, in.local_pos, in.local_normal, in.uv, m.roughness, front);
+        }
+        if (feat(G_IRIDESCENCE)) {
+            setup_iridescence(n, v, m, in.uv);
+        }
+        // @end
 
         var direct_diffuse = vec3<f32>(0.0);
         var direct_specular = vec3<f32>(0.0);
@@ -1017,11 +1103,19 @@ fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
                 color = color * get_shadow(slot, in.world_pos, n, in.clip.xy);
             }
             let dot_nl = saturate(dot(n, l));
-            let irr = dot_nl * color;
+            var irr = dot_nl * color;
             if (kind == 1u) {
                 if (clearcoat > 0.0) {
                     cc_direct = cc_direct + irr * brdf_ggx_clearcoat(l, v, n, cc_roughness);
                 }
+                // @maps
+                if (feat(G_SHEEN)) {
+                    // The light the sheen reflects is not there for the layers under it.
+                    let sr = draw.sheen.w;
+                    g_sheen_light = g_sheen_light + irr * brdf_sheen(l, v, n, draw.sheen.rgb, sr);
+                    irr = irr * (1.0 - max3(draw.sheen.rgb) * max(ibl_sheen(n, v, sr), ibl_sheen(n, l, sr)));
+                }
+                // @end
                 direct_specular = direct_specular + irr * brdf_ggx_multiscatter(l, v, n, m);
                 direct_diffuse = direct_diffuse + irr * RECIPROCAL_PI * m.diffuse_contribution;
             } else if (kind == 6u) {
@@ -1062,25 +1156,47 @@ fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
         // irradiance and radiance lookups are both the constant radiance.
         let ibl_irradiance = PI * env_radiance(n, 1.0);
         let radiance = env_radiance(reflect(-v, n), m.roughness);
-        let d = multiscattering(n, v, m.specular_color, m.specular_f90, m.roughness);
-        let mm = multiscattering(n, v, m.diffuse_color, m.specular_f90, m.roughness);
+        var spec_radiance = radiance;
+        var fr_dielectric = m.specular_color;
+        var fr_metal = m.diffuse_color;
+        // @maps
+        if (feat(G_ANISOTROPY)) {
+            spec_radiance = env_radiance(reflect(-v, bent_normal(v, n, m.roughness)), m.roughness);
+        }
+        if (feat(G_IRIDESCENCE)) {
+            fr_dielectric = mix(fr_dielectric, g_irid_f0_dielectric, g_irid);
+            fr_metal = mix(fr_metal, g_irid_f0_metal, g_irid);
+        }
+        // @end
+        let d = multiscattering(n, v, fr_dielectric, m.specular_f90, m.roughness);
+        let mm = multiscattering(n, v, fr_metal, m.specular_f90, m.roughness);
         let single = mix(d.single, mm.single, metal);
         let multi = mix(d.multi, mm.multi, metal);
         let total_d = d.single + d.multi;
         let cos_w = ibl_irradiance * RECIPROCAL_PI;
-        var indirect_specular = radiance * single + multi * cos_w;
+        var indirect_specular = spec_radiance * single + multi * cos_w;
         var indirect_diffuse = indirect_diffuse_amb + m.diffuse_contribution * (1.0 - total_d) * cos_w;
+        // @maps
+        if (feat(G_SHEEN)) {
+            let albedo = ibl_sheen(n, v, draw.sheen.w);
+            g_sheen_ambient = (irradiance + ibl_irradiance) * draw.sheen.rgb * albedo * RECIPROCAL_PI;
+            let comp = 1.0 - max3(draw.sheen.rgb) * albedo;
+            indirect_diffuse = indirect_diffuse * comp;
+            indirect_specular = indirect_specular * comp;
+        }
+        // @end
         // @maps
         if (has(F_AO_MAP)) {
             // aomap_fragment, with three's computeSpecularOcclusion.
             let dot_nv = saturate(dot(n, v));
             indirect_diffuse = indirect_diffuse * occlusion;
             indirect_specular = indirect_specular * saturate(pow(dot_nv + occlusion, exp2(-16.0 * m.roughness - 1.0)) - 1.0 + occlusion);
+            g_sheen_ambient = g_sheen_ambient * occlusion;
         }
         // @end
         if (REFLECTIONS) {
             let tilt = (frame.view * vec4<f32>(n, 0.0)).xy - view_n.xy;
-            indirect_specular = indirect_specular + (reflected(radiance, in.world_pos, in.clip.xy, n, v, tilt, base_roughness, m.roughness) - radiance) * single;
+            indirect_specular = indirect_specular + (reflected(spec_radiance, in.world_pos, in.clip.xy, n, v, tilt, base_roughness, m.roughness) - spec_radiance) * single;
         }
 
         var total_diffuse = direct_diffuse + indirect_diffuse;
@@ -1113,6 +1229,11 @@ fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
             total_diffuse = mix(total_diffuse, transmitted.rgb, transmission);
         }
         outgoing = total_diffuse + direct_specular + indirect_specular + base_emission;
+        // @maps
+        if (feat(G_SHEEN)) {
+            outgoing = outgoing + g_sheen_light + g_sheen_ambient;
+        }
+        // @end
         if (clearcoat > 0.0) {
             let cc_indirect = radiance * environment_brdf(n, v, vec3<f32>(0.04), 1.0, cc_roughness);
             let fcc = f_schlick(vec3<f32>(0.04), 1.0, saturate(dot(n, v)));
@@ -1151,3 +1272,480 @@ fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
     return finish(outgoing, alpha, in.fog_depth);
 }
 
+
+// @maps
+// ─── Layers beyond three's core set ─────────────────────────────────────────
+// Sheen, anisotropy and iridescence port three's (the dev branch after r185:
+// sheen's energy compensation, iridescence split by metalness); triplanar and
+// noise sources and displacement are the engine's own. Each is behind a G_*
+// bit, so a material without it skips it on a uniform branch.
+
+@group(2) @binding(16) var aniso_tex: texture_2d<f32>;
+@group(2) @binding(17) var aniso_sampler: sampler;
+@group(2) @binding(18) var irid_tex: texture_2d<f32>;
+@group(2) @binding(19) var irid_sampler: sampler;
+@group(2) @binding(20) var disp_tex: texture_2d<f32>;
+@group(2) @binding(21) var disp_sampler: sampler;
+
+// A noise bump's height, in mesh units per unit of normalScale and per feature.
+const NOISE_BUMP: f32 = 0.25;
+
+var<private> g_geometry_n: vec3<f32>;
+var<private> g_sheen_light: vec3<f32>;
+var<private> g_sheen_ambient: vec3<f32>;
+var<private> g_aniso: f32;
+var<private> g_alpha_t: f32;
+var<private> g_aniso_t: vec3<f32>;
+var<private> g_aniso_b: vec3<f32>;
+var<private> g_irid: f32;
+var<private> g_irid_fresnel: vec3<f32>;
+var<private> g_irid_f0_dielectric: vec3<f32>;
+var<private> g_irid_f0_metal: vec3<f32>;
+
+fn feat(bit: u32) -> bool {
+    return (draw.feat.x & bit) != 0u;
+}
+
+fn max3(c: vec3<f32>) -> f32 {
+    return max(c.r, max(c.g, c.b));
+}
+
+// The uv of the anisotropy (0), iridescence thickness (1) and displacement (2) maps.
+fn extra_uv(i: u32, uv: vec2<f32>) -> vec2<f32> {
+    let t = draw.xmaps[i];
+    var o = uv * t.zw + t.xy;
+    if ((draw.feat.y & (1u << i)) != 0u) {
+        o.y = 1.0 - o.y;
+    }
+    return o;
+}
+
+// A source's own uv transform applied to coordinates: map, roughness, normal, displacement.
+fn source_uv(s: u32, uv: vec2<f32>) -> vec2<f32> {
+    switch s {
+        case 0u: {
+            var o = vec2<f32>(dot(draw.map0.xyz, vec3<f32>(uv, 1.0)), dot(draw.map1.xyz, vec3<f32>(uv, 1.0)));
+            if (has(F_MAP_FLIP_Y)) {
+                o.y = 1.0 - o.y;
+            }
+            return o;
+        }
+        case 1u: { return other_uv(1u, uv); }
+        case 2u: { return other_uv(0u, uv); }
+        default: { return extra_uv(2u, uv); }
+    }
+}
+
+// ─── Triplanar ──────────────────────────────────────────────────────────────
+
+struct Triplanar {
+    x: vec2<f32>,
+    y: vec2<f32>,
+    z: vec2<f32>,
+    w: vec3<f32>,
+};
+
+// The mesh's own position seen down each axis (v up, mirrored on the far side so
+// each face reads the right way round), weighted by how squarely it faces it.
+fn triplanar(s: u32, p: vec3<f32>, normal: vec3<f32>) -> Triplanar {
+    let n = normalize(normal);
+    var w = pow(abs(n), vec3<f32>(draw.disp.z));
+    w = w / max(w.x + w.y + w.z, 1e-6);
+    let sg = select(vec3<f32>(-1.0), vec3<f32>(1.0), n >= vec3<f32>(0.0));
+    return Triplanar(source_uv(s, vec2<f32>(-p.z * sg.x, p.y)), source_uv(s, vec2<f32>(p.x, -p.z * sg.y)), source_uv(s, vec2<f32>(p.x * sg.z, p.y)), w);
+}
+
+fn tri_sample(t: texture_2d<f32>, sm: sampler, q: Triplanar) -> vec4<f32> {
+    return textureSample(t, sm, q.x) * q.w.x + textureSample(t, sm, q.y) * q.w.y + textureSample(t, sm, q.z) * q.w.z;
+}
+
+// Each projection's tangent-space normal through its own uv's frame, blended.
+fn tri_normal(n: vec3<f32>, p: vec3<f32>, q: Triplanar) -> vec3<f32> {
+    let k = vec2<f32>(draw.map0.w, draw.map1.w);
+    let mx = textureSample(normal_tex, normal_sampler, q.x).xyz * 2.0 - 1.0;
+    let my = textureSample(normal_tex, normal_sampler, q.y).xyz * 2.0 - 1.0;
+    let mz = textureSample(normal_tex, normal_sampler, q.z).xyz * 2.0 - 1.0;
+    let nx = perturbed(n, p, q.x, vec3<f32>(mx.xy * k, mx.z));
+    let ny = perturbed(n, p, q.y, vec3<f32>(my.xy * k, my.z));
+    let nz = perturbed(n, p, q.z, vec3<f32>(mz.xy * k, mz.z));
+    return normalize(nx * q.w.x + ny * q.w.y + nz * q.w.z);
+}
+
+// ─── Noise ──────────────────────────────────────────────────────────────────
+
+// A lattice point's gradient, each component in [-1, 1] (pcg3d).
+fn lattice(c: vec3<i32>) -> vec3<f32> {
+    var v = bitcast<vec3<u32>>(c) * 1664525u + 1013904223u;
+    v.x = v.x + v.y * v.z;
+    v.y = v.y + v.z * v.x;
+    v.z = v.z + v.x * v.y;
+    v = v ^ (v >> vec3<u32>(16u));
+    v.x = v.x + v.y * v.z;
+    v.y = v.y + v.z * v.x;
+    v.z = v.z + v.x * v.y;
+    return vec3<f32>(v >> vec3<u32>(8u)) * (2.0 / 16777215.0) - 1.0;
+}
+
+// Gradient noise, about -1 to 1, and its derivative: quintic interpolation of
+// the eight corners' ramps, differentiated term by term.
+fn gradient_noise(x: vec3<f32>) -> vec4<f32> {
+    let fl = floor(x);
+    let i = vec3<i32>(fl);
+    let f = x - fl;
+    let u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    let du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
+    let ga = lattice(i);
+    let gb = lattice(i + vec3<i32>(1, 0, 0));
+    let gc = lattice(i + vec3<i32>(0, 1, 0));
+    let gd = lattice(i + vec3<i32>(1, 1, 0));
+    let ge = lattice(i + vec3<i32>(0, 0, 1));
+    let gf = lattice(i + vec3<i32>(1, 0, 1));
+    let gg = lattice(i + vec3<i32>(0, 1, 1));
+    let gh = lattice(i + vec3<i32>(1, 1, 1));
+    let va = dot(ga, f);
+    let vb = dot(gb, f - vec3<f32>(1.0, 0.0, 0.0));
+    let vc = dot(gc, f - vec3<f32>(0.0, 1.0, 0.0));
+    let vd = dot(gd, f - vec3<f32>(1.0, 1.0, 0.0));
+    let ve = dot(ge, f - vec3<f32>(0.0, 0.0, 1.0));
+    let vf = dot(gf, f - vec3<f32>(1.0, 0.0, 1.0));
+    let vg = dot(gg, f - vec3<f32>(0.0, 1.0, 1.0));
+    let vh = dot(gh, f - vec3<f32>(1.0, 1.0, 1.0));
+    let k1 = vb - va;
+    let k2 = vc - va;
+    let k3 = ve - va;
+    let k4 = va - vb - vc + vd;
+    let k5 = va - vc - ve + vg;
+    let k6 = va - vb - ve + vf;
+    let k7 = -va + vb + vc - vd + ve - vf - vg + vh;
+    let value = va + u.x * k1 + u.y * k2 + u.z * k3 + u.x * u.y * k4 + u.y * u.z * k5 + u.z * u.x * k6 + u.x * u.y * u.z * k7;
+    let g = ga + u.x * (gb - ga) + u.y * (gc - ga) + u.z * (ge - ga) + u.x * u.y * (ga - gb - gc + gd) + u.y * u.z * (ga - gc - ge + gg)
+        + u.z * u.x * (ga - gb - ge + gf) + u.x * u.y * u.z * (-ga + gb + gc - gd + ge - gf - gg + gh)
+        + du * vec3<f32>(k1 + u.y * k4 + u.z * k6 + u.y * u.z * k7, k2 + u.z * k5 + u.x * k4 + u.z * u.x * k7, k3 + u.x * k6 + u.y * k5 + u.x * u.y * k7);
+    return vec4<f32>(value, g);
+}
+
+// Distance to the nearest of a point per cell (Worley's F1), and its derivative.
+fn cell_noise(x: vec3<f32>) -> vec4<f32> {
+    let fl = floor(x);
+    let i = vec3<i32>(fl);
+    let f = x - fl;
+    var best = 8.0;
+    var to = vec3<f32>(0.0);
+    for (var z = -1; z <= 1; z = z + 1) {
+        for (var y = -1; y <= 1; y = y + 1) {
+            for (var k = -1; k <= 1; k = k + 1) {
+                let o = vec3<i32>(k, y, z);
+                let r = vec3<f32>(o) + lattice(i + o) * 0.5 + 0.5 - f;
+                let d = dot(r, r);
+                if (d < best) {
+                    best = d;
+                    to = r;
+                }
+            }
+        }
+    }
+    let d = sqrt(best);
+    return vec4<f32>(d, -to / max(d, 1e-5));
+}
+
+// Source s's noise at p (the mesh's own space): a value 0-1, and its gradient per mesh unit.
+fn pattern(s: u32, p: vec3<f32>) -> vec4<f32> {
+    let c = draw.noise[s];
+    let kind = u32(c.w);
+    let octaves = clamp(u32(c.y), 1u, 8u);
+    let q = p * c.x + c.z * vec3<f32>(0.5773, 0.4142, 0.3183);
+    var amp = 0.5;
+    var freq = 1.0;
+    var sum = vec4<f32>(0.0);
+    var norm = 0.0;
+    for (var o = 0u; o < octaves; o = o + 1u) {
+        let at = q * freq + f32(o) * vec3<f32>(1.7, 9.2, 3.1);
+        var n: vec4<f32>;
+        if (kind == 3u) {
+            n = cell_noise(at);
+        } else {
+            n = gradient_noise(at);
+            if (kind == 1u) {
+                n = vec4<f32>(1.0 - abs(n.x), -sign(n.x) * n.yzw);
+            } else if (kind == 2u) {
+                n = vec4<f32>(abs(n.x), sign(n.x) * n.yzw);
+            }
+        }
+        sum = sum + amp * vec4<f32>(n.x, n.yzw * freq);
+        norm = norm + amp;
+        amp = amp * 0.5;
+        freq = freq * 2.0;
+    }
+    var r = sum / norm;
+    r = vec4<f32>(r.x, r.yzw * c.x);
+    if (kind == 0u) {
+        // fbm sits near zero: spread it over 0-1.
+        r = vec4<f32>(0.5 + 1.25 * r.x, 1.25 * r.yzw);
+    } else if (kind == 1u) {
+        r = vec4<f32>(2.0 * r.x - 1.0, 2.0 * r.yzw);
+    } else if (kind == 2u) {
+        r = vec4<f32>(2.0 * r.x, 2.0 * r.yzw);
+    }
+    return vec4<f32>(saturate(r.x), r.yzw);
+}
+
+// A height's slope across the screen (dhx, dhy) bent into n (Mikkelsen's
+// surface gradient, as three's bump map).
+fn bumped(n: vec3<f32>, p: vec3<f32>, dhx: f32, dhy: f32) -> vec3<f32> {
+    let sx = dpdx(p);
+    let sy = dpdy(p);
+    let r1 = cross(sy, n);
+    let r2 = cross(n, sx);
+    let det = dot(sx, r1);
+    let grad = sign(det) * (dhx * r1 + dhy * r2);
+    let out = abs(det) * n - grad;
+    let len = length(out);
+    return select(n, out / len, len > 1e-12);
+}
+
+// ─── Displacement (vertex) ──────────────────────────────────────────────────
+
+struct Displaced {
+    position: vec3<f32>,
+    normal: vec3<f32>,
+};
+
+// A noise height bends the normal by its own gradient too; a map's height leaves it, as three does.
+fn displaced(p: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>) -> Displaced {
+    let len = length(normal);
+    let n = select(vec3<f32>(0.0), normal / len, len > 0.0);
+    var h: f32;
+    var bent = normal;
+    if (feat(G_NOISE << 3u)) {
+        let k = pattern(3u, p);
+        h = k.x;
+        let g = k.yzw * draw.disp.x;
+        bent = select(normal, normalize(n - (g - n * dot(n, g))) * len, len > 0.0);
+    } else if (feat(G_TRIPLANAR << 3u)) {
+        let q = triplanar(3u, p, normal);
+        h = textureSampleLevel(disp_tex, disp_sampler, q.x, 0.0).x * q.w.x + textureSampleLevel(disp_tex, disp_sampler, q.y, 0.0).x * q.w.y
+            + textureSampleLevel(disp_tex, disp_sampler, q.z, 0.0).x * q.w.z;
+    } else {
+        h = textureSampleLevel(disp_tex, disp_sampler, extra_uv(2u, uv), 0.0).x;
+    }
+    return Displaced(p + n * (h * draw.disp.x + draw.disp.y), bent);
+}
+
+struct DisplacedShadowU {
+    view_proj: mat4x4<f32>,
+};
+@group(3) @binding(0) var<uniform> displaced_shadow: DisplacedShadowU;
+
+// The shadow pass of a displaced mesh: the same vertices the main pass draws.
+@vertex
+fn vs_displaced_shadow(v: VsIn) -> @builtin(position) vec4<f32> {
+    let model = mat4x4<f32>(v.m0, v.m1, v.m2, v.m3);
+    return displaced_shadow.view_proj * model * vec4<f32>(displaced(v.position, v.normal, v.uv).position, 1.0);
+}
+
+// ─── Sheen (Charlie distribution, Neubelt visibility) ───────────────────────
+
+fn d_charlie(roughness: f32, dot_nh: f32) -> f32 {
+    let alpha = pow2(roughness);
+    let inv_alpha = 1.0 / alpha;
+    let cos2h = dot_nh * dot_nh;
+    let sin2h = max(1.0 - cos2h, 0.0078125);
+    return (2.0 + inv_alpha) * pow(sin2h, inv_alpha * 0.5) / (2.0 * PI);
+}
+
+fn v_neubelt(dot_nv: f32, dot_nl: f32) -> f32 {
+    return saturate(1.0 / (4.0 * (dot_nl + dot_nv - dot_nl * dot_nv)));
+}
+
+fn brdf_sheen(l: vec3<f32>, v: vec3<f32>, n: vec3<f32>, color: vec3<f32>, roughness: f32) -> vec3<f32> {
+    let h = normalize(l + v);
+    let dot_nl = saturate(dot(n, l));
+    let dot_nv = saturate(dot(n, v));
+    let dot_nh = saturate(dot(n, h));
+    return color * (d_charlie(roughness, dot_nh) * v_neubelt(dot_nv, dot_nl));
+}
+
+// The Charlie sheen's directional albedo, a curve fit (Estevez and Kulla 2017).
+fn ibl_sheen(n: vec3<f32>, v: vec3<f32>, roughness: f32) -> f32 {
+    let dot_nv = saturate(dot(n, v));
+    let r2 = roughness * roughness;
+    let r_inv = 1.0 / (roughness + 0.1);
+    let a = -1.9362 + 1.0678 * roughness + 0.4573 * r2 - 0.8469 * r_inv;
+    let b = -0.6014 + 0.5538 * roughness - 0.4670 * r2 - 0.1255 * r_inv;
+    return saturate(exp(a * dot_nv + b));
+}
+
+// ─── Anisotropy (Filament's anisotropic GGX) ────────────────────────────────
+
+fn v_ggx_smith_correlated_anisotropic(alpha_t: f32, alpha_b: f32, dot_tv: f32, dot_bv: f32, dot_tl: f32, dot_bl: f32, dot_nv: f32, dot_nl: f32) -> f32 {
+    let gv = dot_nl * length(vec3<f32>(alpha_t * dot_tv, alpha_b * dot_bv, dot_nv));
+    let gl = dot_nv * length(vec3<f32>(alpha_t * dot_tl, alpha_b * dot_bl, dot_nl));
+    return 0.5 / max(gv + gl, EPSILON);
+}
+
+fn d_ggx_anisotropic(alpha_t: f32, alpha_b: f32, dot_nh: f32, dot_th: f32, dot_bh: f32) -> f32 {
+    let a2 = alpha_t * alpha_b;
+    let w = vec3<f32>(alpha_b * dot_th, alpha_t * dot_bh, a2 * dot_nh);
+    let w2 = a2 / dot(w, w);
+    return RECIPROCAL_PI * a2 * pow2(w2);
+}
+
+// The direction the highlight stretches along, from the uv's frame on the
+// unperturbed normal (three's getTangentFrame), turned by the rotation or the map.
+fn setup_anisotropy(p: vec3<f32>, lp: vec3<f32>, ln: vec3<f32>, uv: vec2<f32>, roughness: f32, front: bool) {
+    let n = g_geometry_n;
+    let q0 = dpdx(p);
+    let q1 = -dpdy(p);
+    let st0 = dpdx(uv);
+    let st1 = -dpdy(uv);
+    let l0 = dpdx(lp);
+    let l1 = dpdy(lp);
+    let q1perp = cross(q1, n);
+    let q0perp = cross(n, q0);
+    let tu = q1perp * st0.x + q0perp * st1.x;
+    let bu = q1perp * st0.y + q0perp * st1.y;
+    let tn = tu - n * dot(n, tu);
+    let side = select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), abs(n.x) > 0.9);
+    var t = normalize(select(side - n * dot(n, side), tn, dot(tn, tn) > 1e-20));
+    // The uv frame is constant per triangle, so its streaks facet. Every revolved primitive lays u around its own y:
+    // that tangent is smooth, carried to world through the triangle's own derivatives, and taken where it agrees.
+    let c = normalize(ln);
+    let hint = cross(vec3<f32>(0.0, 1.0, 0.0), c);
+    let det = dot(l0, cross(l1, c));
+    let w = (q0 * dot(hint, cross(l1, c)) - q1 * dot(hint, cross(c, l0))) / select(det, 1.0, det == 0.0);
+    let wt = w - n * dot(n, w);
+    if (det != 0.0 && dot(hint, hint) > 0.04 && dot(wt, wt) > 1e-20) {
+        let h = normalize(wt);
+        let agree = dot(h, t);
+        if (abs(agree) > 0.7) {
+            t = h * sign(agree);
+        }
+    }
+    var b = cross(n, t) * select(1.0, -1.0, dot(cross(n, t), bu) < 0.0);
+    if (has(F_DOUBLE_SIDED) && !front) {
+        t = -t;
+        b = -b;
+    }
+    var dir = draw.aniso.xy;
+    if (feat(G_ANISOTROPY_MAP)) {
+        let turn = mat2x2<f32>(dir.x, dir.y, -dir.y, dir.x);
+        let polar = textureSample(aniso_tex, aniso_sampler, extra_uv(0u, uv)).rgb;
+        let d2 = 2.0 * polar.rg - vec2<f32>(1.0);
+        let dl = length(d2);
+        dir = turn * select(vec2<f32>(1.0, 0.0), d2 / dl, dl > 1e-5) * polar.b;
+    }
+    var s = length(dir);
+    if (s == 0.0) {
+        dir = vec2<f32>(1.0, 0.0);
+    } else {
+        dir = dir / s;
+        s = saturate(s);
+    }
+    g_aniso = s;
+    g_alpha_t = mix(pow2(roughness), 1.0, pow2(s));
+    g_aniso_t = t * dir.x + b * dir.y;
+    g_aniso_b = b * dir.x - t * dir.y;
+}
+
+// The normal the environment is read through, bent across the stretch.
+fn bent_normal(v: vec3<f32>, n: vec3<f32>, roughness: f32) -> vec3<f32> {
+    var bent = cross(g_aniso_b, v);
+    bent = normalize(cross(bent, g_aniso_b));
+    return normalize(mix(bent, n, pow2(pow2(1.0 - g_aniso * (1.0 - roughness)))));
+}
+
+// ─── Iridescence (Belcour and Barla 2017, thin film over the base) ──────────
+
+fn fresnel0_to_ior(f0: vec3<f32>) -> vec3<f32> {
+    let r = sqrt(f0);
+    return (vec3<f32>(1.0) + r) / (vec3<f32>(1.0) - r);
+}
+
+fn ior_to_fresnel0_v(transmitted: vec3<f32>, incident: f32) -> vec3<f32> {
+    let r = (transmitted - vec3<f32>(incident)) / (transmitted + vec3<f32>(incident));
+    return r * r;
+}
+
+fn ior_to_fresnel0(transmitted: f32, incident: f32) -> f32 {
+    return pow2((transmitted - incident) / (transmitted + incident));
+}
+
+fn f_schlick_f(f0: f32, f90: f32, dot_vh: f32) -> f32 {
+    let fresnel = exp2((-5.55473 * dot_vh - 6.98316) * dot_vh);
+    return f0 * (1.0 - fresnel) + f90 * fresnel;
+}
+
+// XYZ sensitivity curves in Fourier space, to linear sRGB.
+fn eval_sensitivity(opd: f32, shift: vec3<f32>) -> vec3<f32> {
+    let phase = 2.0 * PI * opd * 1.0e-9;
+    let val = vec3<f32>(5.4856e-13, 4.4201e-13, 5.2481e-13);
+    let pos = vec3<f32>(1.6810e+06, 1.7953e+06, 2.2084e+06);
+    let var_ = vec3<f32>(4.3278e+09, 9.3046e+09, 6.6121e+09);
+    var xyz = val * sqrt(2.0 * PI * var_) * cos(pos * phase + shift) * exp(-pow2(phase) * var_);
+    xyz.x = xyz.x + 9.7470e-14 * sqrt(2.0 * PI * 4.5282e+09) * cos(2.2399e+06 * phase + shift.x) * exp(-4.5282e+09 * pow2(phase));
+    xyz = xyz / 1.0685e-7;
+    let xyz_to_rec709 = mat3x3<f32>(
+        vec3<f32>(3.2404542, -0.9692660, 0.0556434),
+        vec3<f32>(-1.5371385, 1.8760108, -0.2040259),
+        vec3<f32>(-0.4985314, 0.0415560, 1.0572252),
+    );
+    return xyz_to_rec709 * xyz;
+}
+
+fn eval_iridescence(outside_ior: f32, eta2: f32, cos_theta1: f32, thickness: f32, base_f0: vec3<f32>) -> vec3<f32> {
+    // The film fades to the outside medium as it thins to nothing.
+    let film_ior = mix(outside_ior, eta2, smoothstep(0.0, 0.03, thickness));
+    let sin_theta2_sq = pow2(outside_ior / film_ior) * (1.0 - pow2(cos_theta1));
+    let cos_theta2_sq = 1.0 - sin_theta2_sq;
+    if (cos_theta2_sq < 0.0) {
+        return vec3<f32>(1.0);
+    }
+    let cos_theta2 = sqrt(cos_theta2_sq);
+    let r0 = ior_to_fresnel0(film_ior, outside_ior);
+    let r12 = f_schlick_f(r0, 1.0, cos_theta1);
+    let t121 = 1.0 - r12;
+    var phi12 = 0.0;
+    if (film_ior < outside_ior) {
+        phi12 = PI;
+    }
+    let phi21 = PI - phi12;
+    let base_ior = fresnel0_to_ior(clamp(base_f0, vec3<f32>(0.0), vec3<f32>(0.9999)));
+    let r1 = ior_to_fresnel0_v(base_ior, film_ior);
+    let r23 = f_schlick(r1, 1.0, cos_theta2);
+    let phi23 = select(vec3<f32>(0.0), vec3<f32>(PI), base_ior < vec3<f32>(film_ior));
+    let opd = 2.0 * film_ior * thickness * cos_theta2;
+    let phi = vec3<f32>(phi21) + phi23;
+    let r123 = clamp(r12 * r23, vec3<f32>(1e-5), vec3<f32>(0.9999));
+    let rr123 = sqrt(r123);
+    let rs = pow2(t121) * r23 / (vec3<f32>(1.0) - r123);
+    var i = r12 + rs;
+    var cm = rs - t121;
+    for (var m = 1; m <= 2; m = m + 1) {
+        cm = cm * rr123;
+        let sm = 2.0 * eval_sensitivity(f32(m) * opd, f32(m) * phi);
+        i = i + cm * sm;
+    }
+    return max(i, vec3<f32>(0.0));
+}
+
+fn schlick_to_f0(f: vec3<f32>, f90: f32, dot_vh: f32) -> vec3<f32> {
+    let x = clamp(1.0 - dot_vh, 0.0, 1.0);
+    let x2 = x * x;
+    let x5 = clamp(x * x2 * x2, 0.0, 0.9999);
+    return (f - vec3<f32>(f90) * x5) / (1.0 - x5);
+}
+
+fn setup_iridescence(n: vec3<f32>, v: vec3<f32>, m: Material, uv: vec2<f32>) {
+    var thickness = draw.irid.w;
+    if (feat(G_IRIDESCENCE_MAP)) {
+        thickness = (draw.irid.w - draw.irid.z) * textureSample(irid_tex, irid_sampler, extra_uv(1u, uv)).g + draw.irid.z;
+    }
+    g_irid = select(saturate(draw.irid.x), 0.0, thickness == 0.0);
+    let dot_nv = saturate(dot(n, v));
+    let dielectric = eval_iridescence(1.0, draw.irid.y, dot_nv, thickness, m.specular_color);
+    let metal = eval_iridescence(1.0, draw.irid.y, dot_nv, thickness, m.diffuse_color);
+    g_irid_fresnel = mix(dielectric, metal, m.metalness);
+    g_irid_f0_dielectric = schlick_to_f0(dielectric, 1.0, dot_nv);
+    g_irid_f0_metal = schlick_to_f0(metal, 1.0, dot_nv);
+}
+// @end

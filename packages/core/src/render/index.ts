@@ -24,6 +24,7 @@
 /** @internal */ export type { SpaceRect, SpaceRects, NodeRenderState, EffectTarget, RasterizedSurface, TileRect } from './render-context2d';
 export type { SvgExport, SvgExportOptions } from './render-context2d';
 /** @internal */ export { CanvasRenderContext2D } from './canvas-render-context2d';
+export type { RenderSample } from './canvas-render-context2d';
 /** @internal */ export type { MeasureContext2D } from "./measure-context";
 // Public rather than internal: a host drawing its own text caret reads these off
 // `getTextLayout`, so they are part of the editor-facing surface.

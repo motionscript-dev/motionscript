@@ -9,7 +9,7 @@
 // (all evaluate to buffers here).
 
 import {
-    resolveTexture3D, type Texture3D, type ImageTexture3D, type DataTexture3D, type SurfaceTexture3D,
+    isNoiseTexture3D, resolveTexture3D, type NoiseTexture3D, type Texture3D, type ImageTexture3D, type DataTexture3D, type SurfaceTexture3D,
     cylinderRadii, evaluateExtrude, evaluateParametric, evaluateRoundedBox, parseColor,
     resolveCameraPlacement, resolveShadowOptions3D, segmentsOf,
     type BufferGeometry3D, type CameraData3D, type Color, type Geometry3D,
@@ -21,7 +21,7 @@ import { modelGeometry, poseModel } from "./model";
 import { type ProgramHost, type ProgramTable, type ShaderScope3D, ShaderWriter } from "./programs";
 
 export const MAGIC = 0x52334431;
-export const VERSION = 6;
+export const VERSION = 7;
 
 type Vec = { x: number; y: number; z: number };
 type VecIn = Vec | readonly number[] | number | undefined;
@@ -76,8 +76,8 @@ export class TextureTable {
     readonly pending: TextureRequest[] = [];
     readonly all = new Map<number, TextureRequest>();
 
-    id(texture: Texture3D, srgb: boolean): number {
-        const resolved = resolveTexture3D(texture);
+    id(texture: Exclude<Texture3D, NoiseTexture3D>, srgb: boolean): number {
+        const resolved = resolveTexture3D(texture) as ImageTexture3D | DataTexture3D | SurfaceTexture3D;
         const key = "src" in resolved ? resolved.src : resolved;
         let slot = this.byKey.get(key);
         if (!slot) this.byKey.set(key, (slot = new Map()));
@@ -480,12 +480,13 @@ function pair(v: unknown, d: number): [number, number] {
 
 /** The map slot: id, three's `Texture.matrix` (setUvTransform), sampler flags. */
 function writeMap(w: Writer, map: Texture3D | undefined, textures: TextureTable | undefined, report: EncodeReport, srgbDefault = true): void {
-    if (map === undefined || !textures) {
-        if (map !== undefined) report.unsupported.add("texture:map");
+    // Noise has no pixels: the layers block describes it.
+    if (map === undefined || !textures || isNoiseTexture3D(map)) {
+        if (map !== undefined && !isNoiseTexture3D(map)) report.unsupported.add("texture:map");
         w.u(0); w.u(0); w.f(1); w.f(0); w.f(0); w.f(0); w.f(1); w.f(0); w.u(0);
         return;
     }
-    const t = resolveTexture3D(map);
+    const t = resolveTexture3D(map) as ImageTexture3D | DataTexture3D | SurfaceTexture3D;
     const srgb = t.colorSpace === undefined ? srgbDefault : t.colorSpace !== "linear";
     w.u(1);
     w.u(textures.id(map, srgb));
@@ -523,10 +524,16 @@ function writeMaterial(w: Writer, m: Material3D | VolumeMaterial3D, report: Enco
     }
     const lit = ["standard", "physical", "phong", "lambert"].includes(m.type);
     const drawn = new Set<string>(lit ? OTHER_MAPS : m.type === "basic" ? ["alphaMap"] : []);
+    if (DISPLACED.has(m.type)) drawn.add("displacementMap");
+    for (const k of MAP_KEYS) {
+        const t = bag[k];
+        if (t === undefined || typeof t !== "object") continue;
+        if (isNoiseTexture3D(t) && !SOURCES.includes(k)) report.unsupported.add(`texture:${k}-noise`);
+        if ((t as { projection?: string }).projection === "triplanar" && !SOURCES.includes(k)) report.unsupported.add(`texture:${k}-triplanar`);
+    }
     for (const k of MAP_KEYS) if (k !== "map" && k !== "gradientMap" && !drawn.has(k) && bag[k] !== undefined) report.unsupported.add(`texture:${k}`);
     if (bag.gradientMap !== undefined && m.type !== "toon") report.unsupported.add("texture:gradientMap");
-    // Physical draws as standard plus clearcoat and transmission; the other lobes are unsupported.
-    for (const k of ["sheen", "iridescence", "anisotropy", "dispersion"]) {
+    for (const k of ["dispersion"]) {
         if (typeof bag[k] === "number" && (bag[k] as number) > 0) report.unsupported.add(`physical:${k}`);
     }
     w.color(bag.color as Color | undefined);
@@ -581,7 +588,7 @@ function writeMaterial(w: Writer, m: Material3D | VolumeMaterial3D, report: Enco
         const [nx, ny] = pair(bag.normalScale, 1);
         w.f(nx); w.f(ny); w.f(bag.aoMapIntensity as number | undefined);
     }
-    // v6: a lit surface's mirror (a surface shader's is its own flag below).
+    // v7: a lit surface's mirror (a surface shader's is its own flag below).
     w.f(typeof bag.mirror === "number" ? bag.mirror : undefined);
     w.f(bag.mirrorFade as number | undefined);
     if (m.type === "surface" || m.type === "volume") {
@@ -591,6 +598,57 @@ function writeMaterial(w: Writer, m: Material3D | VolumeMaterial3D, report: Enco
         w.f(s.type === "surface" ? s.reach : undefined);
         w.u(s.type === "volume" ? s.steps ?? 64 : 0);
     }
+    writeLayers(w, m, textures, report);
+}
+
+/** Materials whose vertex stage reads `displacementMap`. */
+const DISPLACED: ReadonlySet<string> = new Set(["basic", "standard", "physical", "lambert", "phong", "toon", "normal", "depth"]);
+/** The slots that may read noise or a triplanar projection, in the renderer's order. */
+const SOURCES = ["map", "roughnessMap", "normalMap", "displacementMap"];
+const NOISE_KIND: Record<string, number> = { fbm: 0, ridged: 1, turbulence: 2, cells: 3 };
+
+/** v6: sheen, anisotropy, iridescence, displacement, and where each source reads from; one word when none is set. */
+function writeLayers(w: Writer, m: Material3D | VolumeMaterial3D, textures: TextureTable | undefined, report: EncodeReport): void {
+    const bag = m as unknown as Record<string, unknown>;
+    const sources = SOURCES.map((k) => (k === "displacementMap" && !DISPLACED.has(m.type) ? undefined : bag[k]));
+    const projected = (t: unknown) => typeof t === "object" && t !== null && (t as { projection?: string }).projection === "triplanar";
+    const physical = m.type === "physical"
+        && ["sheen", "sheenColor", "anisotropy", "iridescence"].some((k) => bag[k] !== undefined);
+    if (!physical && sources[3] === undefined && !sources.some((t) => isNoiseTexture3D(t) || projected(t))) {
+        w.u(0);
+        return;
+    }
+    w.u(1);
+    w.color(bag.sheenColor as Color | undefined);
+    w.f(bag.sheen as number | undefined);
+    w.f(bag.sheenRoughness as number | undefined);
+    w.f(bag.anisotropy as number | undefined);
+    w.f(bag.anisotropyRotation as number | undefined);
+    writeMap(w, bag.anisotropyMap as Texture3D | undefined, textures, report, false);
+    w.f(bag.iridescence as number | undefined);
+    w.f(bag.iridescenceIOR as number | undefined);
+    const range = bag.iridescenceThicknessRange as readonly [number, number] | undefined;
+    w.f(range?.[0]);
+    w.f(range?.[1]);
+    writeMap(w, bag.iridescenceThicknessMap as Texture3D | undefined, textures, report, false);
+    writeMap(w, sources[3] as Texture3D | undefined, textures, report, false);
+    w.f(bag.displacementScale as number | undefined);
+    w.f(bag.displacementBias as number | undefined);
+    let sharpness: number | undefined;
+    for (const t of sources) {
+        if (isNoiseTexture3D(t)) {
+            w.u(2);
+            w.f(t.scale ?? 4); w.f(t.octaves ?? 4); w.f(t.seed ?? 0); w.f(NOISE_KIND[t.noise] ?? 0);
+            continue;
+        }
+        if (projected(t)) sharpness ??= (t as { triplanarSharpness?: number }).triplanarSharpness;
+        w.u(projected(t) ? 1 : 0);
+        w.f(0); w.f(0); w.f(0); w.f(0);
+    }
+    w.f(sharpness);
+    const colors = isNoiseTexture3D(sources[0]) ? sources[0].colors : undefined;
+    w.color(colors?.[0]);
+    w.color(colors?.[1]);
 }
 
 function writeLight(w: Writer, l: LightData3D, t: Transform3D | undefined): void {

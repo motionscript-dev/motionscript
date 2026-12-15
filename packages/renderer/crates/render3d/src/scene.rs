@@ -8,7 +8,7 @@ use crate::geometry::Segments;
 use glam::{Mat3, Mat4, Quat, Vec3, Vec4};
 
 pub const MAGIC: u32 = 0x5233_4431; // "R3D1"
-pub const VERSION: u32 = 6;
+pub const VERSION: u32 = 7;
 
 /// No program, or no resource.
 pub const NONE: u32 = u32::MAX;
@@ -319,6 +319,93 @@ pub struct MaterialDesc {
     /// a reflection fades out by (0 never).
     pub mirror: f32,
     pub mirror_fade: f32,
+    /// The layers beyond three's core set (v6).
+    pub layers: Layers,
+}
+
+/// Where a map, roughness, normal or displacement source reads from.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Source {
+    #[default]
+    Uv,
+    /// The texture, projected along the mesh's own axes.
+    Triplanar,
+    /// Procedural: scale, octaves, seed, kind (0 fbm, 1 ridged, 2 turbulence, 3 cells).
+    Noise([f32; 4]),
+}
+
+/// Physical: sheen, anisotropy, iridescence; any lit material: displacement and the sources.
+#[derive(Clone, Debug, Default)]
+pub struct Layers {
+    /// Linear, times its weight; black is none.
+    pub sheen: Vec3,
+    pub sheen_roughness: f32,
+    /// Strength (0 off) and rotation in radians.
+    pub anisotropy: f32,
+    pub anisotropy_rotation: f32,
+    pub anisotropy_map: Option<MapDesc>,
+    /// Strength (0 off), the film's ior, its thickness range in nm.
+    pub iridescence: f32,
+    pub iridescence_ior: f32,
+    pub iridescence_thickness: [f32; 2],
+    pub iridescence_map: Option<MapDesc>,
+    pub displacement_map: Option<MapDesc>,
+    /// Scale, bias.
+    pub displacement: [f32; 2],
+    /// Map, roughness, normal, displacement.
+    pub sources: [Source; 4],
+    pub triplanar_sharpness: f32,
+    /// A noise map's colours at 0 and 1, linear, with alpha.
+    pub noise_colors: [Vec4; 2],
+}
+
+fn read_layers(r: &mut Reader, physical: bool) -> Result<Layers, String> {
+    let sheen_color = r.color()?;
+    let sheen = r.f()?;
+    let sheen_roughness = or(r.f()?, 1.0);
+    let anisotropy = or(r.f()?, 0.0);
+    let anisotropy_rotation = or(r.f()?, 0.0).to_radians();
+    let anisotropy_map = read_map(r)?;
+    let iridescence = or(r.f()?, 0.0);
+    let iridescence_ior = or(r.f()?, 1.3);
+    let iridescence_thickness = [or(r.f()?, 100.0), or(r.f()?, 400.0)];
+    let iridescence_map = read_map(r)?;
+    let displacement_map = read_map(r)?;
+    let displacement = [or(r.f()?, 1.0), or(r.f()?, 0.0)];
+    let mut sources = [Source::Uv; 4];
+    for s in &mut sources {
+        let kind = r.u()?;
+        let v = [r.f()?, r.f()?, r.f()?, r.f()?];
+        *s = match kind {
+            1 => Source::Triplanar,
+            2 => Source::Noise(v),
+            _ => Source::Uv,
+        };
+    }
+    let triplanar_sharpness = or(r.f()?, 4.0);
+    let lo = r.color()?.unwrap_or(Vec4::new(0.0, 0.0, 0.0, 1.0));
+    let hi = r.color()?.unwrap_or(Vec4::ONE);
+    // three's `sheen` weighs `sheenColor`; either alone turns it on.
+    let sheen = match (sheen_color, sheen.is_nan()) {
+        (None, true) => Vec3::ZERO,
+        (c, _) => c.map(linear_rgb).unwrap_or(Vec3::ONE) * or(sheen, 1.0).max(0.0),
+    };
+    Ok(Layers {
+        sheen: if physical { sheen } else { Vec3::ZERO },
+        sheen_roughness: sheen_roughness.clamp(0.0001, 1.0),
+        anisotropy: if physical { anisotropy } else { 0.0 },
+        anisotropy_rotation,
+        anisotropy_map,
+        iridescence: if physical { iridescence.clamp(0.0, 1.0) } else { 0.0 },
+        iridescence_ior,
+        iridescence_thickness,
+        iridescence_map,
+        displacement_map,
+        displacement,
+        sources,
+        triplanar_sharpness: triplanar_sharpness.max(1.0),
+        noise_colors: [lo, hi].map(|c| linear_rgb(c).extend(c.w)),
+    })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -966,6 +1053,8 @@ fn read_material(r: &mut Reader) -> Result<MaterialDesc, String> {
     } else {
         None
     };
+    // v6: sheen, anisotropy, iridescence, displacement, triplanar and noise sources.
+    let layers = if r.u()? != 0 { read_layers(r, ty == 2)? } else { Layers::default() };
 
     let kind = match ty {
         0 => MaterialKind::Basic,
@@ -1053,6 +1142,7 @@ fn read_material(r: &mut Reader) -> Result<MaterialDesc, String> {
         map_scale,
         mirror: if matches!(ty, 1 | 2) { mirror.max(0.0) } else { 0.0 },
         mirror_fade: mirror_fade.max(0.0),
+        layers,
     })
 }
 

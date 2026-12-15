@@ -3,6 +3,11 @@
  *
  *   tsx scripts/shoot.ts                                # every scene
  *   tsx scripts/shoot.ts --scenes rect-basic,text-basic
+ *   tsx scripts/shoot.ts --scenes subframe-motion --samples 16 --shutter 180
+ *
+ * `--samples` averages that many subframes into each frame, and `--shutter`
+ * spreads them across that many degrees of it (motion blur); either writes to
+ * out/wgpu-s<samples>[-<angle>]/ so the lane's out/wgpu/ is left alone.
  *
  * Renders through `@motionscript/server`, in-process on the native renderer
  * with a software adapter (`MS_E2E_GPU=1` draws on the GPU, for macOS, which
@@ -20,7 +25,7 @@ import path from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { createServerEngine } from '@motionscript/server';
 import type { FontSource } from '@motionscript/server';
-import type { AssetManifest, CompositionDocument, FontMeta, ImageMeta, ProjectDocument, VideoMeta } from '@motionscript/core';
+import type { AssetManifest, CompositionDocument, FontMeta, FrameSampling, ImageMeta, ProjectDocument, VideoMeta } from '@motionscript/core';
 import { FRAME_LABELS, resolveFrames } from './lib/frames.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -31,7 +36,7 @@ type Target = { document: ProjectDocument };
 
 /** What the render loop needs from the engine. */
 interface ShootEngine {
-    render(request: { target: Target; at: 'last' | number; scale: number }):
+    render(request: { target: Target; at: 'last' | number; scale: number; sampling?: FrameSampling }):
         Promise<{ bytes: Uint8Array; totalFrames: number }>;
     close(): Promise<void>;
 }
@@ -39,20 +44,28 @@ interface ShootEngine {
 interface Args {
     scenes?: string[];
     scale: number;
+    sampling?: FrameSampling;
 }
 
 function parseArgs(argv: string[]): Args {
     let scenes: string[] | undefined;
     let scale = 1;
+    let samples: number | undefined;
+    let shutterAngle: number | undefined;
     for (let i = 0; i < argv.length; i++) {
         const a = argv[i];
+        if (a === '--samples') samples = Number(argv[++i]);
+        else if (a === '--shutter') shutterAngle = Number(argv[++i]);
         if (a === '--scenes') scenes = splitScenes(argv[++i]);
         else if (a.startsWith('--scenes=')) scenes = splitScenes(a.slice('--scenes='.length));
         else if (a === '--scale') scale = Number(argv[++i]);
         else if (a.startsWith('--scale=')) scale = Number(a.slice('--scale='.length));
     }
     if (!Number.isFinite(scale) || scale <= 0) throw new Error(`Invalid --scale: ${scale}`);
-    return { scenes, scale };
+    const sampling = samples === undefined && shutterAngle === undefined
+        ? undefined
+        : { samples: samples ?? 1, shutter: shutterAngle !== undefined, shutterAngle };
+    return { scenes, scale, sampling };
 }
 
 function splitScenes(raw: string | undefined): string[] | undefined {
@@ -249,12 +262,13 @@ function inProcessEngine(projectRoot: string): ShootEngine {
         softwareRender: process.env.MS_E2E_GPU !== '1',
     });
     return {
-        async render({ target, at, scale }) {
+        async render({ target, at, scale, sampling }) {
             softFailures = [];
             const shot = await engine.renderImage({
                 document: target.document,
                 frame: at,
                 scale,
+                sampling,
                 format: 'png',
             });
             if (softFailures.length > 0) {
@@ -267,7 +281,7 @@ function inProcessEngine(projectRoot: string): ShootEngine {
 }
 
 async function main(): Promise<void> {
-    const { scenes: filter, scale } = parseArgs(process.argv.slice(2));
+    const { scenes: filter, scale, sampling } = parseArgs(process.argv.slice(2));
     const extra = (await import(pathToFileURL(path.join(pkgRoot, 'scripts', 'wgpu', 'scenes.ts')).href) as { wgpuScenes: Array<CatalogEntry & SceneLoaders[number]> }).wgpuScenes;
     const catalog = [...readCatalog(), ...extra];
     const selected = filter
@@ -279,11 +293,13 @@ async function main(): Promise<void> {
     }
 
     const projectRoot = pkgRoot;
-    const outDir = path.join(pkgRoot, 'out', 'wgpu');
+    const outDir = path.join(pkgRoot, 'out', sampling
+        ? `wgpu-s${sampling.samples}${sampling.shutter ? `-${sampling.shutterAngle}` : ''}`
+        : 'wgpu');
     fs.mkdirSync(outDir, { recursive: true });
 
     console.log(
-        `Shooting ${selected.length} scene(s) [scale=${scale}]\n` +
+        `Shooting ${selected.length} scene(s) [scale=${scale}${sampling ? `, samples=${sampling.samples}, shutter=${sampling.shutter ? sampling.shutterAngle : 'off'}` : ''}]\n` +
         `  project: ${projectRoot}\n  output:  ${path.relative(pkgRoot, outDir)}/`,
     );
 
@@ -303,18 +319,19 @@ async function main(): Promise<void> {
                 // indices scene-local, so a scene's own length is all that
                 // resolves first/mid/last. The first capture (last frame) also
                 // tells us the scene's length.
-                const lastShot = await engine.render({ target, at: 'last', scale });
+                const sceneStarted = Date.now();
+                const lastShot = await engine.render({ target, at: 'last', scale, sampling });
                 const frames = resolveFrames(lastShot.totalFrames);
 
                 for (const label of FRAME_LABELS) {
                     const shot = label === 'last'
                         ? lastShot
-                        : await engine.render({ target, at: frames[label], scale });
+                        : await engine.render({ target, at: frames[label], scale, sampling });
                     fs.writeFileSync(path.join(outDir, `${entry.id}.${label}.png`), shot.bytes);
                 }
                 console.log(
                     `  [${done}/${selected.length}] ${entry.id} ✓ ` +
-                    `(${lastShot.totalFrames} frames → 0/${frames.mid}/${frames.last})`,
+                    `(${lastShot.totalFrames} frames → 0/${frames.mid}/${frames.last}, ${Date.now() - sceneStarted} ms)`,
                 );
             } catch (err) {
                 const message = err instanceof Error ? err.message.split('\n').filter(Boolean).slice(0, 3).join(' ') : String(err);

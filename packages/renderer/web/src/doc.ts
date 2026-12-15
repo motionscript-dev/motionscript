@@ -61,6 +61,10 @@ export interface ImageAsset {
     scene3d?: Scene3D;
     /** Device px per logical px a 3D scene renders at (default: the viewport's). */
     scale3d?: number;
+    /** A sampled frame's subframe, for a 3D scene: shift x, y in its texels, lens point x, y, light point x, y. */
+    sample3d?: [number, number, number, number, number, number];
+    /** A 3D scene whose node a subframe's capture replaced: nothing draws it, so it is not encoded. */
+    dropped?: boolean;
     /** What the 3D scene's textures come from: images by their `src`, and
      *  `Tex.surface` textures by descriptor (each a surface asset). */
     links3d?: Links3D;

@@ -42,7 +42,9 @@ Usage: motionscript <command> [options]   (add --json to any command for machine
   filmstrip [file]    Contact sheets of the timeline: every --every 0.5 seconds, each track's first and last frame
                       and each command's settled frame, labelled (--from 2s --to 6s --scale 0.2 --cols 4 --out dir;
                       --json maps each cell to its frame, time, track and reason)
-  render [file]       The video (--out out/name.mp4 --codec avc|hevc|av1|vp9 --quality high|standard --scale)
+  render [file]       The video (--out out/name.mp4 --codec avc|hevc|av1|vp9 --quality high|standard --scale);
+                      --shutter 180 blurs motion across that many degrees of each frame, --samples 16 the
+                      subframes averaged for it (16 by default with --shutter; also on still)
   styles [id]         The style library (--tag calm|punchy|finance|…): palettes, type and motion; with an id, one whole
   fonts               The font faces a render can use; \`fonts add "<Family>"\` downloads a Google Fonts family,
                       every weight and italic, into public/fonts/
