@@ -14,6 +14,7 @@ import type { Command, CommandArgs } from "@/tween/command";
 import { command } from "@/tween/command-decorator";
 import type { EasingFunction } from "@/tween/ease/type";
 import type { TweenStepper } from "@/tween/stepper";
+import type { PropSlot } from "@/props/slot";
 
 export interface Node3DProps extends NodeProps {
     /** Position in the parent's local space. A scalar sets all three axes. */
@@ -64,6 +65,70 @@ export function parentSpaceOf(node: Node3D): ChildSpace3D | null {
     return typeof parent?._spaceOf === "function" ? parent._spaceOf(node) : null;
 }
 
+/** One of a 3D node's own axes. */
+export type Axis3D = "x" | "y" | "z";
+
+/** A length along one axis: a number, or `"fill"` for the parent's inside box on that axis, read live. */
+export type Extent3D = number | "fill";
+
+/** The room a 3D parent keeps for its children, in its own space: what a child's `"fill"` extent spans. */
+export interface InsideBox3D {
+    readonly width: number;
+    readonly height: number;
+    readonly depth: number;
+    /** Where the box's centre is; its origin unless said. */
+    readonly center: Vector3;
+}
+
+/** The inside box of `node`'s parent, or `null` when the parent keeps none. */
+/** @internal */
+export function parentInsideOf(node: Node3D): InsideBox3D | null {
+    const parent = node.parent;
+    return parent instanceof Node3D ? parent._insideBox() : null;
+}
+
+/** Where `node`'s `x`/`y`/`z` put it in its parent's local space: through the parent's own coordinates, then onto the centre of its inside box on each axis the node fills. `null` when that is the point as given. */
+/** @internal */
+export function parentPlacementOf(node: Node3D): ((x: number, y: number, z: number) => Vector3) | null {
+    const space = parentSpaceOf(node);
+    const box = parentInsideOf(node);
+    const center = box && (box.center.x !== 0 || box.center.y !== 0 || box.center.z !== 0) ? box.center : null;
+    const filled = center ? node._filledAxes() : null;
+    if (!space && !filled) return null;
+    return (x, y, z) => {
+        const p = space ? space.toLocal(x, y, z) : { x, y, z };
+        if (!filled || !center) return p;
+        return {
+            x: filled.has("x") ? p.x + center.x : p.x,
+            y: filled.has("y") ? p.y + center.y : p.y,
+            z: filled.has("z") ? p.z + center.z : p.z,
+        };
+    };
+}
+
+/** What a filling extent reads with no inside box above it: one scene unit. */
+const UNFILLED = 1;
+
+const SIZE_AXES: Readonly<Record<string, Axis3D>> = { width: "x", height: "y", depth: "z" };
+const BOX_SIZE: Readonly<Record<Axis3D, "width" | "height" | "depth">> = { x: "width", y: "height", z: "depth" };
+
+/** The axis an extent entry named `key` runs along when it does not say: `width` x, `height` y, `depth` z. */
+/** @internal */
+export function extentAxisOf(key: string): Axis3D | undefined {
+    return SIZE_AXES[key];
+}
+
+/** The binding a `"fill"` extent holds, tagged with its axis so a node can tell which of its axes fill, and with the keyword it was written as. */
+interface FillBinding {
+    (): number;
+    readonly axis: Axis3D;
+    readonly keyword: "fill";
+}
+
+function isFillBinding(fn: unknown): fn is FillBinding {
+    return typeof fn === "function" && typeof (fn as Partial<FillBinding>).axis === "string";
+}
+
 /** The three axis props each vector prop distributes into, in order. */
 const VECTOR_SUGAR: Readonly<Record<string, readonly [string, string, string]>> = {
     position: ["x", "y", "z"],
@@ -73,8 +138,9 @@ const VECTOR_SUGAR: Readonly<Record<string, readonly [string, string, string]>> 
 
 /**
  * A thing in 3D space, the root of the 3D scene graph: the sibling of {@link Node2D}, with the same tree,
- * `to()`/`set()`, refs, context and clock inherited from {@link Node}. Only placement and drawing differ: there is no
- * `width`, `padding`, anchor or flex, since a 3D node's whole placement is its transform.
+ * `to()`/`set()`, refs, context and clock inherited from {@link Node}. Only placement and drawing differ: a 3D node is
+ * placed by its transform, with no padding, anchor or flex. The one link between sizes is the inside box: a parent may
+ * keep one ({@link _insideBox}), and a child's extent entry set to `"fill"` spans it on its axis, live.
  *
  *   Canvas3D({ orbit: 30, children: [Group3D({ ref: rig, children: [Box3D(...)] })] })
  *   rig().to({ data: { rotationY: 360, y: 1 }, duration: 2 });
@@ -164,9 +230,35 @@ export class Node3D<P extends Node3DProps = Node3DProps> extends Node<P> {
         super.set(distributeVectors(props) as typeof props);
     }
 
-    /** The tween half of the same rule: expanded here so `to({ position })` and `to({ x, y, z })` produce identical steppers. */
+    /** The tween half of the same rule: expanded here so `to({ position })` and `to({ x, y, z })` produce identical steppers. An extent going to `"fill"` moves toward what it will fill, live, and binds there at the end. */
     override _prepareStep(to: Partial<P>, duration: number, easing?: EasingFunction): TweenStepper {
-        return super._prepareStep(distributeVectors(to) as Partial<P>, duration, easing);
+        const target = distributeVectors(to) as Record<string, unknown>;
+        const extents = this._extentAxes;
+        if (!extents) return super._prepareStep(target as Partial<P>, duration, easing);
+        let rest = target;
+        const fills: [string, Axis3D][] = [];
+        for (const key in target) {
+            const axis = extents.get(key);
+            if (axis === undefined || target[key] !== "fill") continue;
+            if (rest === target) rest = { ...target };
+            delete rest[key];
+            fills.push([key, axis]);
+        }
+        const stepper = super._prepareStep(rest as Partial<P>, duration, easing);
+        if (fills.length === 0) return stepper;
+        return this._fillStepper(stepper, fills, duration, easing);
+    }
+
+    /** A filling extent becomes a binding to the parent's inside box, so it follows every change to it. */
+    override _writeProp(field: string, value: unknown): void {
+        if (value === "fill") {
+            const axis = this._extentAxes?.get(field);
+            if (axis !== undefined) {
+                super._writeProp(field, this._fillBinding(axis));
+                return;
+            }
+        }
+        super._writeProp(field, value);
     }
 
     /** This node's placement in the renderer's vocabulary, sampled fresh each frame from the prop slots. `quaternion` is emitted only when set away from identity: it wins over `rotation` in a {@link Transform3D}, so always sending it would make `rotation` do nothing. */
@@ -174,9 +266,9 @@ export class Node3D<P extends Node3DProps = Node3DProps> extends Node<P> {
         const quaternion = this.quaternion as unknown as Quaternion;
         const identityQuaternion =
             quaternion.x === 0 && quaternion.y === 0 && quaternion.z === 0 && quaternion.w === 1;
-        const space = parentSpaceOf(this);
+        const place = parentPlacementOf(this);
         return {
-            position: space ? space.toLocal(this.x, this.y, this.z) : this.position,
+            position: place ? place(this.x, this.y, this.z) : this.position,
             rotation: this.rotation,
             quaternion: identityQuaternion ? undefined : quaternion,
             scale: this.scale,
@@ -190,6 +282,12 @@ export class Node3D<P extends Node3DProps = Node3DProps> extends Node<P> {
     /** The coordinates `child`'s `x`/`y`/`z` are in, or `null` for this node's local space. A `null` child is one not here yet. */
     /** @internal */
     _spaceOf(_child: Node3D | null): ChildSpace3D | null {
+        return null;
+    }
+
+    /** The room this node keeps for its children, which their `"fill"` extents span; `null` for none. */
+    /** @internal */
+    _insideBox(): InsideBox3D | null {
         return null;
     }
 
@@ -229,6 +327,65 @@ export class Node3D<P extends Node3DProps = Node3DProps> extends Node<P> {
         const scene = new Scene3D();
         this.renderSelf(scene);
         return scene;
+    }
+
+    /** The extent entries of this node's type, by the axis each runs along; set on the prototype by its factory. */
+    declare _extentAxes: ReadonlyMap<string, Axis3D> | undefined;
+
+    /** The axes an extent of this node fills now, or `null` for none. Read off the slots, so a seek that restores a binding is seen. */
+    /** @internal */
+    _filledAxes(): ReadonlySet<Axis3D> | null {
+        const extents = this._extentAxes;
+        if (!extents) return null;
+        let out: Set<Axis3D> | null = null;
+        for (const key of extents.keys()) {
+            const fn = (this.__cells?.slots.get(key) as PropSlot<unknown> | undefined)?.binding();
+            if (isFillBinding(fn)) (out ??= new Set()).add(fn.axis);
+        }
+        return out;
+    }
+
+    /** @internal */
+    _fillBinding(axis: Axis3D): FillBinding {
+        const read = () => {
+            const box = parentInsideOf(this);
+            return box ? box[BOX_SIZE[axis]] : UNFILLED;
+        };
+        return Object.assign(read, { axis, keyword: "fill" as const });
+    }
+
+    /** `stepper` with each of `fills` moving from where it is toward the live size it fills, bound to it at the end. */
+    private _fillStepper(stepper: TweenStepper, fills: readonly [string, Axis3D][], duration: number, easing?: EasingFunction): TweenStepper {
+        const slots = fills.map(([key, axis]) => {
+            const slot = this.__cells!.slots.get(key) as PropSlot<unknown>;
+            const from = (this as unknown as Record<string, unknown>)[key];
+            return { key, slot, from: typeof from === "number" ? from : undefined, bind: this._fillBinding(axis) };
+        });
+        const apply = (t: number): void => {
+            if (t >= 1) {
+                for (const { key, bind } of slots) super._writeProp(key, bind);
+                return;
+            }
+            const eased = easing ? easing(t) : t;
+            for (const { slot, from, bind } of slots) {
+                const to = bind();
+                slot.set(from === undefined ? to : from + (to - from) * eased);
+            }
+        };
+        let elapsed = 0;
+        return {
+            seek: (e: number) => {
+                elapsed = e;
+                stepper.seek(e);
+                apply(duration > 0 ? Math.min(e / duration, 1) : 1);
+            },
+            advance: (dt: number): boolean => {
+                elapsed += dt;
+                const done = stepper.advance(dt);
+                apply(duration > 0 ? Math.min(elapsed / duration, 1) : 1);
+                return done && elapsed >= duration;
+            },
+        };
     }
 }
 

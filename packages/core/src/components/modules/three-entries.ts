@@ -4,6 +4,7 @@ import type { Vector2 } from "@/attributes/layout/vector2";
 import type { PathData } from "@/render/descriptors/path";
 import { lerpOptionalVector3, resolveOptionalVector3, resolveVector3, type Vector3, type Vector3Input } from "@/render3d/vector3";
 import type { Type } from "@/components/factory/api";
+import type { Extent3D } from "@/components/trees/three/node3d";
 import { Types, type EntryOptions } from "@/components/factory/types";
 
 /** The 3D tree's entries that start unset: the renderer's own default applies until one is given. */
@@ -15,6 +16,11 @@ export function optional<T>(): Type<T | undefined> {
 /** A number, unset until given, with a number's hints. */
 export function optionalNumber<const H extends NumberHints>(hints: H): Type<number | undefined> {
     return Types.custom<number | undefined, number | undefined, H>(undefined, { kind: "number", ...hints }) as Type<number | undefined>;
+}
+
+/** A size along one axis, unset until given, or `"fill"` for the parent's inside box there (`Types.extent`). */
+export function optionalExtent<const H extends NumberHints>(hints: H): Type<Extent3D | undefined, number | undefined> {
+    return Types.custom<Extent3D | undefined, number | undefined, H>(undefined, { kind: "extent", ...hints }) as Type<Extent3D | undefined, number | undefined>;
 }
 
 export interface NumberHints extends EntryOptions {

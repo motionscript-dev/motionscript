@@ -112,6 +112,49 @@ export default {
 
 Four entries, all of them animatable, and no clock in the component: the waves move by `in.time`, the node's own.
 
+## Holding other nodes
+
+A component that is a container (a tank, a shelf, a frame) can say how much room it keeps for what goes inside it. `inside` answers with a box in the component's own space; a child whose size entry is `'fill'` spans that box on its axis, and keeps spanning it as the container is resized.
+
+```ts
+const WALL = 0.07;
+
+export const GlassBox = component3d({
+  key: 'glassBox',
+  state: {
+    width: Types.extent(2),
+    height: Types.extent(1.6),
+    depth: Types.extent(2),
+  },
+  commands: {
+    resizeTo: { args: ['width', 'height', 'depth'] },
+  },
+  // The room inside the walls, its floor a wall's thickness up.
+  inside: (s) => ({ width: s.width, height: s.height - WALL, depth: s.depth, center: [0, WALL / 2, 0] }),
+  render: (ctx, s) => { /* the glass */ },
+});
+
+export const Water = component3d({
+  key: 'water',
+  state: { width: Types.extent(1), height: Types.extent(1), depth: Types.extent(1) },
+  render: (ctx, s) => ctx.draw(new Graphics3D().box({ width: s.width, height: s.height, depth: s.depth })),
+});
+```
+
+```ts
+{ id: 'tank', type: 'glassBox', parentId: 'view', layerOrder: 0, props: { width: 3 } },
+{ id: 'sea', type: 'water', parentId: 'tank', layerOrder: 0, props: { width: 'fill', depth: 'fill', height: 0.8 } },
+```
+
+`Types.extent` is a size along one axis: a key named `width`, `height` or `depth` runs along x, y or z, and any other says `{ axis: 'z' }`. A field always reads a number: what it fills, or what it was set to. So `render` never sees `'fill'`, and `resizeTo` on the tank resizes the water frame by frame.
+
+* **Filling centres.** On an axis it fills, a child sits on the inside box's centre there, and its own `x`, `y` or `z` moves it from that centre. On the others it is placed as usual.
+* **It is one level.** A child fills its parent's box only. A child that is itself a container can keep a box of its own, so filling nests.
+* **Nothing to fill is one unit.** With no inside box above it, `'fill'` reads `1`.
+* **Fill runs along the parent's axes**, unturned: a child rotated a quarter turn still takes `width` from the box's width.
+* **The built-in `Box3D` and `Plane3D`** take `'fill'` for their `width`, `height` and `depth`.
+* **Animating into it.** `to({ width: 'fill' })` moves from the current number to the live size and fills from there on; a number written later stops it filling.
+
 ## Making it yours
 
 * **Give it only the entries someone will set.** A number nobody changes is a constant in the source.

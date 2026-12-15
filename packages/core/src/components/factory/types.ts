@@ -19,6 +19,7 @@ import { textOps } from "@/attributes/text/ops";
 import type { TextStyle } from "@/attributes/text/types";
 import type { TweenFn } from "@/props/host";
 import type { PathData } from "@/render/descriptors/path";
+import type { Axis3D, Extent3D } from "@/components/trees/three/node3d";
 import type { AnyType, InOf, Inputs, NodeView, OutOf, StateSpec, Type, Values } from "@/components/factory/api";
 import { defOf, type Inherit, type TypeDef } from "@/components/factory/type-def";
 import { paletteDef, styleDef, typographyDef, type StyleGroups, type StyleInput, type StyleOptions, type StyleShape, type StyleValues } from "@/components/factory/style";
@@ -39,6 +40,11 @@ export interface NumberOptions extends EntryOptions {
     readonly unit?: string;
     /** Shown multiplied by this: `100` with `unit: "%"` for a 0–1 fraction. */
     readonly scale?: number;
+}
+
+export interface ExtentOptions extends NumberOptions {
+    /** The axis it runs along in the node's own space; read off a key named `width` (x), `height` (y) or `depth` (z). */
+    readonly axis?: Axis3D;
 }
 
 export interface TextOptions extends EntryOptions {
@@ -87,6 +93,13 @@ function defaultsOf(shape: StateSpec): Record<string, unknown> {
 export const Types = {
     number<const O extends NumberOptions = {}>(initial = 0, options?: NumberOptions & O): Type<number, number, PrivateOf<O>> {
         return make({ default: initial, editor: meaning("number", options), private: options?.private === true, inherit: options?.inherit });
+    },
+    /**
+     * A 3D component's size along one axis: a number, or `"fill"` for its parent's inside box on that axis
+     * (`component3d`'s `inside`), followed live. A field reads the number either way.
+     */
+    extent<const O extends ExtentOptions = {}>(initial: Extent3D = 1, options?: ExtentOptions & O): Type<Extent3D, number, PrivateOf<O>> {
+        return make({ default: initial, editor: meaning("extent", options), private: options?.private === true, inherit: options?.inherit });
     },
     text<const O extends TextOptions = {}>(initial = "", options?: TextOptions & O): Type<string, string, PrivateOf<O>> {
         return make({ default: initial, tween: options?.typing ? textOps.lerp : undefined, editor: meaning("text", options), private: options?.private === true, inherit: options?.inherit });

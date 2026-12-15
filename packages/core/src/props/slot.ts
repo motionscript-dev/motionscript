@@ -21,6 +21,12 @@ export function _setObserver(observer: SlotObserver | null): SlotObserver | null
     return previous;
 }
 
+/** The keyword a binding stands for, when its prop was written as one (a 3D extent's `"fill"`): what a document holds, and an editor shows, in place of what it computes. */
+export function bindingKeyword(fn: unknown): string | undefined {
+    const keyword = typeof fn === "function" ? (fn as { keyword?: unknown }).keyword : undefined;
+    return typeof keyword === "string" ? keyword : undefined;
+}
+
 /**
  * The storage behind one `property`: a plain value, or a thunk evaluated on every read. There is no dependency graph and
  * nothing to invalidate: a bound slot recomputes when asked, so a document expression (`"=4[g]+3"`), an author's
@@ -79,6 +85,11 @@ export class PropSlot<T> {
 
     isBound(): boolean {
         return this._fn !== null;
+    }
+
+    /** The thunk the slot is bound to, or `null`. */
+    binding(): (() => T) | null {
+        return this._fn;
     }
 
     snapshot(): PropSnapshot<T> {

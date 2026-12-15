@@ -74,7 +74,7 @@ dependency, or copied into a project from the same source (the files each
   `componentAudio`), exported beside its type: `export const X = component2d({…})`
   and `export type X = NodeOf<typeof X>`. Write the fields in the order
   `key, state, defaults, renamed, deprecated, migrate, allowedChildren,
-  children, provide, load, commands, measure, layout, render`: TypeScript infers in reading order, and a field that
+  children, provide, load, commands, measure, layout, inside, render`: TypeScript infers in reading order, and a field that
   reads the built children before `children` is written types their commands as
   plain `string`.
 - **Spread a module's `commands` with its `state`.** `...Paint.state` without

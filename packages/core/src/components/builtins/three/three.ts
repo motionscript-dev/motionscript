@@ -13,7 +13,7 @@ import { Types } from "@/components/factory/types";
 import * as Material from "@/components/modules/material";
 import type { StageShader3D } from "@/components/modules/shader3d";
 import * as Paint3D from "@/components/modules/paint3d";
-import { optional, optionalBoolean, optionalNumber, optionalNumeric, optionalPath, optionalPoints, stated } from "@/components/modules/three-entries";
+import { optional, optionalBoolean, optionalExtent, optionalNumber, optionalNumeric, optionalPath, optionalPoints, stated } from "@/components/modules/three-entries";
 import type { Vector2 } from "@/attributes/layout/vector2";
 import { resolveVector3 } from "@/render3d/vector3";
 import type { Node3DProps } from "@/components/trees/three/node3d";
@@ -35,6 +35,8 @@ export const Mesh3D = component3d({
 export type Mesh3D = NodeOf<typeof Mesh3D>;
 
 const size = () => optionalNumber({ min: 0, step: 0.1 });
+/** A size along the axis its key names, which may fill the parent's inside box. */
+const extent = () => optionalExtent({ min: 0, step: 0.1 });
 const angle = () => optionalNumber({ step: 1, unit: "°" });
 const segments = () => optionalNumeric<Segments3D>({ min: 1, step: 1 });
 const sweep = { startAngle: angle(), sweep: angle() };
@@ -53,7 +55,7 @@ function shape3d<const K extends string, const S extends Record<string, Type<unk
 }
 
 export const Box3D = shape3d("box3d", "box", {
-    width: size(), height: size(), depth: size(),
+    width: extent(), height: extent(), depth: extent(),
     cornerRadius: optionalNumber({ min: 0, step: 0.01 }), segments: segments(),
 }, ["width", "height", "depth", "cornerRadius", "segments"]);
 export type Box3D = NodeOf<typeof Box3D>;
@@ -65,7 +67,7 @@ export const Sphere3D = shape3d("sphere3d", "sphere", {
 export type Sphere3D = NodeOf<typeof Sphere3D>;
 
 export const Plane3D = shape3d("plane3d", "plane", {
-    width: size(), height: size(), segments: segments(),
+    width: extent(), height: extent(), segments: segments(),
 }, ["width", "height", "segments"]);
 export type Plane3D = NodeOf<typeof Plane3D>;
 

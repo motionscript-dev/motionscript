@@ -2,7 +2,7 @@ import type { AssetScope } from "@/assets/scope";
 import type { Color } from "@/attributes/shape/fill/color/parser";
 import { getNodeDescriptor } from "@/document/node-decorator";
 import type { Node } from "@/components/trees/node/node";
-import { Node3D, type ChildSpace3D } from "@/components/trees/three/node3d";
+import { extentAxisOf, Node3D, type Axis3D, type ChildSpace3D, type InsideBox3D } from "@/components/trees/three/node3d";
 import type { CameraData3D } from "@/render3d/camera";
 import type { Graphics3D } from "@/render3d/graphics3d";
 import type { LightData3D } from "@/render3d/light";
@@ -10,10 +10,12 @@ import type { RenderContext3D as SceneTarget } from "@/render3d/render-context3d
 import type { EnvironmentData3D, FogData3D } from "@/render3d/scene-settings";
 import { declareEnvironment } from "@/render3d/tracking";
 import type { Transform3D } from "@/render3d/transform";
+import { resolveVector3 } from "@/render3d/vector3";
 import type {
     Allowed, BuiltNode, CallProps3D, ChildView, Clock, Component, Element, Merge, RenderContext3D, Spec3D, StateSpec, Transform3DState,
 } from "@/components/factory/api";
 import { componentBase, finishComponent, lowering, type CoreSpec } from "@/components/factory/factory";
+import type { TypeDef } from "@/components/factory/type-def";
 import { childView, setKeyLookup } from "@/components/factory/views";
 
 setKeyLookup((n) => getNodeDescriptor(n.constructor as new () => object)?.key);
@@ -75,6 +77,7 @@ export function component3d<
 >(spec: Spec3D<K, Merge<Transform3DState, S>, S, C, A, B>): Component<K, Merge<Transform3DState, S>, C, A, Node3D, CallProps3D<Merge<Transform3DState, S>, BuiltNode<Merge<Transform3DState, S>, C, Node3D>>> {
     const s = spec as unknown as AnySpec;
     const l = lowering(s as unknown as CoreSpec, Node3D);
+    const extents = extentsOf(l.spec.key, l.entries);
 
     class Generated extends componentBase(Node3D, l) implements Host3D {
         declare _ctx3d: RenderContext3DImpl;
@@ -133,6 +136,19 @@ export function component3d<
         }
     }
 
+    if (extents.size > 0) {
+        Object.defineProperty(Generated.prototype, "_extentAxes", { value: extents, configurable: true });
+    }
+
+    if (s.inside) {
+        const inside = s.inside;
+        (Generated.prototype as unknown as { _insideBox: () => InsideBox3D | null })._insideBox = function (this: Generated) {
+            const box = inside(this._view as never);
+            if (!box) return null;
+            return { width: box.width, height: box.height, depth: box.depth, center: box.center === undefined ? ORIGIN : resolveVector3(box.center) };
+        };
+    }
+
     if (s.space) {
         const space = s.space;
         (Generated.prototype as unknown as { _spaceOf: (child: Node3D | null) => ChildSpace3D | null })._spaceOf = function (this: Generated) {
@@ -141,4 +157,19 @@ export function component3d<
     }
 
     return finishComponent(Generated, l) as never;
+}
+
+const ORIGIN = Object.freeze({ x: 0, y: 0, z: 0 });
+
+/** Each extent entry's axis, said or read off its key, written back so a host sees it too. */
+function extentsOf(key: string, entries: Map<string, TypeDef>): ReadonlyMap<string, Axis3D> {
+    const out = new Map<string, Axis3D>();
+    for (const [name, def] of entries) {
+        if (def.editor.kind !== "extent") continue;
+        const axis = (def.editor.axis as Axis3D | undefined) ?? extentAxisOf(name);
+        if (axis === undefined) throw new TypeError(`${key}.${name}: an extent named neither width, height nor depth says its axis ("x", "y" or "z").`);
+        if (def.editor.axis === undefined) entries.set(name, { ...def, editor: { ...def.editor, axis } });
+        out.set(name, axis);
+    }
+    return out;
 }

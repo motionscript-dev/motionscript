@@ -117,6 +117,7 @@ And the rest:
 | `Types.boolean(d)` | A boolean |
 | `Types.oneOf(values, { default })` | One of a list of strings |
 | `Types.point(d)` | A `Vector2` in the node's own frame, lerped |
+| `Types.extent(d, { axis, min, step })` | A 3D component's size along one axis: a number, or `'fill'` for its parent's inside box on that axis, followed live (see [A custom 3D component](./graphics-3d/custom-component#holding-other-nodes)). A key named `width`, `height` or `depth` gives the axis; any other says `axis: 'x' \| 'y' \| 'z'` |
 | `Types.list(item)` | An array of one item type |
 | `Types.object(shape)` | An object of entries |
 | `Types.image(src)`, `Types.video(src)`, `Types.audio(src)`, `Types.font(family)` | A media source or a font family |

@@ -2,7 +2,7 @@ import { clamp01 } from "@/util/clamp";
 import { applySnapshotLayer, captureLayer, type PropLayer, type ReactiveHost } from "@/components/trees/node/node-reactive";
 import type { Node, NodeDimension } from "@/components/trees/node/node";
 import type { Canvas2D } from "@/components/trees/root/canvas2d-node";
-import { _observer, PropSlot, type PropSnapshot } from "@/props/slot";
+import { _observer, bindingKeyword, PropSlot, type PropSnapshot } from "@/props/slot";
 import { LAYOUT_SLOT, observeSlots, PRESENCE_PREFIX, unobserved, VAR_PREFIX, type SlotObserver } from "@/props/observer";
 import { driveCommand, loopCommand, settles, settling, type Command } from "@/tween/command";
 import { loopRepeats } from "@/tween/loop";
@@ -389,7 +389,7 @@ export class ClipTimeline {
         if (!entry) return undefined;
         const layer = entry.baseline === NO_LAYER ? entry.initial : entry.baseline;
         const props: Record<string, unknown> = {};
-        for (const [key, snap] of layer) props[key] = snap.fn ? snap.fn() : snap.value;
+        for (const [key, snap] of layer) props[key] = snap.fn ? (bindingKeyword(snap.fn) ?? snap.fn()) : snap.value;
         return props;
     }
 

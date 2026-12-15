@@ -1,5 +1,5 @@
 import { Node } from "@/components/trees/node/node";
-import { Node3D, parentSpaceOf } from "@/components/trees/three/node3d";
+import { Node3D, parentPlacementOf } from "@/components/trees/three/node3d";
 import type { Node2D } from "@/components/trees/2d/node2d";
 import type { Vector2 } from "@/attributes/layout/vector2";
 import { applyToPoint, invert, type Matrix2D } from "@/attributes/layout/matrix2d";
@@ -143,9 +143,9 @@ export function projectNode3D(
     const project = (matrix: Matrix4, points: readonly Vector3[]): (Vector2 | null)[] =>
         points.map((point) => projectPoint3(matrix, point, projection, frame));
 
-    // A parent with coordinates of its own places the node by them, so that is the frame its position is in.
-    const space = parentSpaceOf(entry.node);
-    const placed = space ? parentPoints.map((point) => space.toLocal(point.x, point.y, point.z)) : parentPoints;
+    // A parent with coordinates of its own, or an inside box the node fills, places the node by them: the frame its position is in.
+    const place = parentPlacementOf(entry.node);
+    const placed = place ? parentPoints.map((point) => place(point.x, point.y, point.z)) : parentPoints;
 
     return {
         origin: projectPoint3(own, ORIGIN_3D, projection, frame),
