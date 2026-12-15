@@ -7,6 +7,7 @@ import {
     type ProjectDocument,
     type VisualDocument,
     type Size2D,
+    type FrameSampling,
     type StorageAdapter,
     type SvgExport,
     type SvgExportOptions,
@@ -44,6 +45,8 @@ export interface RenderStillOptions {
     time?: number;
     /** Draw this call at this pixel ratio instead of the renderer's. **Resizes the canvas and rebuilds the surface**, and the next call without it rebuilds back: keep it off the per-edit path. */
     scale?: number;
+    /** Average subframes into the image, as a video export does: a still of a moving frame then carries its motion blur. */
+    sampling?: FrameSampling;
     /** What the renderer drew but not as the document says; a lost GPU device throws `RenderBackendError` instead. */
     onIssue?: (issue: RenderIssue) => void;
 }
@@ -154,6 +157,7 @@ export class StillRenderer {
             storageAdapter: this.storageAdapter,
             assetCatalog: this.catalog,
             frame: stillFrameSpec(options, project.fps!),
+            sampling: options?.sampling,
             onIssue: options?.onIssue,
         });
         this.drawn = true;

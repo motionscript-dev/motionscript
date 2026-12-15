@@ -152,6 +152,41 @@ impl Renderer {
         Ok(())
     }
 
+    /// What 3D scene `id` draws as this subframe: a shift in texels, a lens point and a light point; `active` false for none.
+    #[napi]
+    #[allow(clippy::too_many_arguments)]
+    pub fn scene3d_sample(&mut self, id: u32, active: bool, jx: f64, jy: f64, lx: f64, ly: f64, gx: f64, gy: f64) -> Result<()> {
+        let f = |v: f64| v as f32;
+        self.r_mut()?.scene3d_sample(id, active, [f(jx), f(jy)], [f(lx), f(ly)], [f(gx), f(gy)]);
+        Ok(())
+    }
+
+    /// Starts averaging a frame's samples; false when this size's sum does not fit in one GPU buffer.
+    #[napi]
+    pub fn accum_begin(&mut self) -> Result<bool> {
+        Ok(self.r_mut()?.accum_begin())
+    }
+
+    /// Adds the scene as synced to the average.
+    #[napi]
+    pub fn accum_add(&mut self) -> Result<()> {
+        self.r_mut()?.accum_add();
+        Ok(())
+    }
+
+    /// What is drawn (and read back) from now until `accum_begin` or `accum_clear` is the average.
+    #[napi]
+    pub fn accum_end(&mut self) -> Result<()> {
+        self.r_mut()?.accum_end();
+        Ok(())
+    }
+
+    #[napi]
+    pub fn accum_clear(&mut self) -> Result<()> {
+        self.r_mut()?.accum_clear();
+        Ok(())
+    }
+
     #[napi]
     pub fn scene3d_skipped(&self, id: u32) -> Result<Vec<String>> {
         Ok(self.r()?.scene3d_skipped(id))

@@ -1,6 +1,6 @@
 import { EMPTY_MANIFEST, ManifestAssetCatalog, Registry, resolveProjectDocument, DEFAULT_OUTPUT } from "@motionscript/core";
 import { createNativeExportContext, NATIVE_RECORD, type NativeExportContext } from "@motionscript/renderer";
-import { DEFAULT_SUPERSAMPLE, exportGeometry, motionGraphicsBitrate, renderTimeline, type VideoFrameSink } from "@motionscript/runtime";
+import { exportGeometry, exportSupersample, motionGraphicsBitrate, renderTimeline, type VideoFrameSink } from "@motionscript/runtime";
 import type { ExportParams } from "./exporter";
 import { loadRenderer } from "./renderer";
 import { WebAudioMixer } from "./audio/mixer";
@@ -83,8 +83,9 @@ class NativeSink implements VideoFrameSink<AudioBuffer> {
 export async function exportVideoNative(params: NativeExportParams): Promise<Uint8Array | void> {
     const {
         document: source, registry = new Registry(), scale = 1, manifest = EMPTY_MANIFEST, theme,
-        includeAudio = true, video, audio = {}, frames, onProgress, signal, supersample = DEFAULT_SUPERSAMPLE, transport,
+        includeAudio = true, video, audio = {}, frames, onProgress, signal, sampling, transport,
     } = params;
+    const supersample = exportSupersample(params.supersample, sampling);
     const project = resolveProjectDocument(source, params, DEFAULT_OUTPUT);
     if (project.tracks.length === 0) return;
     signal?.throwIfAborted();
@@ -106,7 +107,7 @@ export async function exportVideoNative(params: NativeExportParams): Promise<Uin
     const bitrate = typeof video?.bitrate === "number" ? video.bitrate : undefined;
     try {
         return await renderTimeline<AudioBuffer>({
-            project, registry, theme, scale: renderScale, includeAudio, frames,
+            project, registry, theme, scale: renderScale, includeAudio, frames, sampling, outputScale: scale,
             renderContext: renderContext as never, storageAdapter, assetCatalog,
             sink: new NativeSink(renderContext, transport, output, { codec, bitrate }),
             mixer: new WebAudioMixer(audio.sampleRate, assetCatalog),

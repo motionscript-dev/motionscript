@@ -1,9 +1,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { EMPTY_MANIFEST, ManifestAssetCatalog, placeTracks, totalFramesOf, type AssetManifest, type FrameRange, type ProjectDocument, type Registry, type RenderIssue } from '@motionscript/core';
+import { EMPTY_MANIFEST, ManifestAssetCatalog, placeTracks, totalFramesOf, type AssetManifest, type FrameRange, type FrameSampling, type ProjectDocument, type Registry, type RenderIssue } from '@motionscript/core';
 import {
-    DEFAULT_AUDIO_BITRATE, DEFAULT_SUPERSAMPLE, encodeWav, exportBitrate, exportGeometry, mixAudio, mixTimelineAudio, motionGraphicsBitrate, renderTimeline,
+    DEFAULT_AUDIO_BITRATE, encodeWav, exportBitrate, exportGeometry, exportSupersample, mixAudio, mixTimelineAudio, motionGraphicsBitrate, renderTimeline,
     type AudioPlatform, type ExportQuality,
 } from '@motionscript/runtime';
 import type { HostRenderer } from '@motionscript/renderer';
@@ -25,6 +25,7 @@ export interface VideoRequest {
     manifest?: AssetManifest;
     scale?: number;
     supersample?: number;
+    sampling?: FrameSampling;
     codec?: VideoCodec;
     container?: VideoContainer;
     hardwareAcceleration?: HardwareAcceleration;
@@ -47,7 +48,8 @@ export interface VideoRequest {
  * silent and timestamped from 0: one segment of a split export.
  */
 export async function exportVideoInProcess(video: InProcessVideo, request: VideoRequest): Promise<Uint8Array> {
-    const { project, registry, scale = 1, supersample = DEFAULT_SUPERSAMPLE, includeAudio = true } = request;
+    const { project, registry, scale = 1, sampling, includeAudio = true } = request;
+    const supersample = exportSupersample(request.supersample, sampling);
     const viewport = project.viewport!;
     const fps = project.fps!;
     const { output, oversample, renderScale } = exportGeometry(viewport, scale, supersample);
@@ -76,6 +78,8 @@ export async function exportVideoInProcess(video: InProcessVideo, request: Video
             project,
             registry,
             scale: renderScale,
+            outputScale: scale,
+            sampling,
             includeAudio,
             frames: request.frames,
             renderContext: context,

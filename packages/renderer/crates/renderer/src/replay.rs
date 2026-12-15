@@ -55,6 +55,13 @@ pub mod op {
     pub const CREATE: u32 = 19;
     /// scene, id, w, h, RGBA16F rows
     pub const SCENE3D_ENV: u32 = 20;
+    /// Subframe averaging (accum.rs): begin, add the scene as it stands, end (the next FRAME is the average), clear.
+    pub const ACCUM_BEGIN: u32 = 21;
+    pub const ACCUM_ADD: u32 = 22;
+    pub const ACCUM_END: u32 = 23;
+    pub const ACCUM_CLEAR: u32 = 24;
+    /// scene, active, then f32 bits: jitter x, y (texels), lens x, y, light x, y
+    pub const SCENE3D_SAMPLE: u32 = 25;
 }
 
 pub struct Record {
@@ -270,6 +277,17 @@ impl Replay {
                 r.resize(rec.u32(0), rec.u32(1));
             }
             op::INVALIDATE => r.invalidate(),
+            op::ACCUM_BEGIN => {
+                r.accum_begin();
+            }
+            op::ACCUM_ADD => r.accum_add(),
+            op::ACCUM_END => r.accum_end(),
+            op::ACCUM_CLEAR => r.accum_clear(),
+            op::SCENE3D_SAMPLE => {
+                rec.need(8)?;
+                let f = |i: usize| f32::from_bits(rec.u32(i));
+                r.scene3d_sample(rec.u32(0), rec.u32(1) != 0, [f(2), f(3)], [f(4), f(5)], [f(6), f(7)]);
+            }
             other => return Err(format!("unknown record {other}")),
         }
         Ok(None)
@@ -366,7 +384,8 @@ mod tests {
             ("FREE_IMAGE", op::FREE_IMAGE), ("SHADER_ADD", op::SHADER_ADD), ("SHADER_BUILD", op::SHADER_BUILD),
             ("SHADER_REMOVE", op::SHADER_REMOVE), ("OPTIONS", op::OPTIONS), ("RESIZE", op::RESIZE), ("FRAME", op::FRAME),
             ("AUDIO", op::AUDIO), ("END", op::END), ("INVALIDATE", op::INVALIDATE), ("CREATE", op::CREATE),
-            ("SCENE3D_ENV", op::SCENE3D_ENV),
+            ("SCENE3D_ENV", op::SCENE3D_ENV), ("ACCUM_BEGIN", op::ACCUM_BEGIN), ("ACCUM_ADD", op::ACCUM_ADD),
+            ("ACCUM_END", op::ACCUM_END), ("ACCUM_CLEAR", op::ACCUM_CLEAR), ("SCENE3D_SAMPLE", op::SCENE3D_SAMPLE),
         ];
         let theirs: Vec<(&str, u32)> = table
             .split(|c: char| c == ',' || c == '{')

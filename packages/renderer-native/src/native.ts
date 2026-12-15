@@ -29,6 +29,11 @@ export interface NativeRendererHandle {
     scene3DIssues(): string[];
     shaderFormats(kind: number): string[];
     invalidate(): void;
+    accumBegin(): boolean;
+    accumAdd(): void;
+    accumEnd(): void;
+    accumClear(): void;
+    scene3DSample(id: number, active: boolean, jx: number, jy: number, lx: number, ly: number, gx: number, gy: number): void;
     readPixels(): Uint8Array;
     exportBegin(options: VideoExportOptions): string;
     exportFrame(): void;

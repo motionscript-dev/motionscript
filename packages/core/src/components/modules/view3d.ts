@@ -81,6 +81,8 @@ export const state = {
     tone: choice<ToneMapping3D | undefined>(undefined, ["aces", "agx", "neutral", "reinhard", "cineon", "linear", "none"]),
     exposure: optionalNumber({ min: 0, step: 0.05 }),
     post: postEntry(),
+    /** Motion blur on export, in degrees the shutter stays open per frame (180 is a film camera's), centred on the frame; 0 is none. Needs an export that samples each frame. */
+    shutter: Types.number(0, { min: 0, max: 720, step: 15, unit: "°" }),
 };
 
 export const commands = commandsFor(state, {

@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 
-use crate::{frame, gpu, paths, protocol, scene, user_shader};
+use crate::{accum, frame, gpu, paths, protocol, scene, user_shader};
 
 /// Milliseconds on a monotonic clock, for the stats.
 #[cfg(target_arch = "wasm32")]
@@ -48,6 +48,7 @@ pub(crate) struct CoreRenderer {
     scene3d_maps_ms: f64,
     /// Surfaces redrawn by the last frame.
     surfaces_drawn: u32,
+    accum: accum::Accum,
 }
 
 /// An offscreen frame on its way to the CPU: map `buffer`, then [`Readback::pack`].
@@ -91,6 +92,7 @@ impl CoreRenderer {
             scene3d_draw_ms: 0.0,
             scene3d_maps_ms: 0.0,
             surfaces_drawn: 0,
+            accum: Default::default(),
         }
     }
 
@@ -348,6 +350,12 @@ impl CoreRenderer {
     /// the frame in the same submission (a conversion or copy of the result).
     pub fn encode(&mut self, view: &wgpu::TextureView, rgba8: bool, extra: Option<Box<dyn FnOnce(&mut wgpu::CommandEncoder)>>) {
         let t0 = now();
+        if self.accum.showing {
+            let format = if rgba8 { wgpu::TextureFormat::Rgba8Unorm } else { self.gpu.output_format() };
+            self.resolve_into(view, format, extra);
+            self.last_encode_ms = now() - t0;
+            return;
+        }
         let clear = self.clear_color();
         self.gpu.render(&self.frame, &mut self.geom, view, rgba8, clear, extra);
         self.last_encode_ms = now() - t0;
@@ -398,12 +406,66 @@ impl CoreRenderer {
     /// texture this renderer's size), with `extra` recorded after it in the
     /// same submission: the draw every readback makes.
     pub(crate) fn render_for_readback(&mut self, view: &wgpu::TextureView, extra: Box<dyn FnOnce(&mut wgpu::CommandEncoder)>) {
+        if self.accum.showing {
+            self.resolve_into(view, wgpu::TextureFormat::Rgba8Unorm, Some(extra));
+            return;
+        }
         self.build();
         let clear = self.clear_color();
         let dither = self.gpu.dither;
         self.gpu.dither = false;
         self.gpu.render(&self.frame, &mut self.geom, view, true, clear, Some(extra));
         self.gpu.dither = dither;
+    }
+
+    /// Starts averaging a frame's samples; false when this size's sum does not fit in one GPU buffer.
+    pub fn accum_begin(&mut self) -> bool {
+        let (w, h) = self.gpu.size();
+        let fits = accum::Accum::fits(&self.gpu.device, w, h);
+        self.accum.begin(fits);
+        fits
+    }
+
+    /// Draws the scene as synced (3D scenes included), undithered, and adds it to the average.
+    pub fn accum_add(&mut self) {
+        if !self.accum.enabled {
+            return;
+        }
+        self.prepare();
+        let (w, h) = self.gpu.size();
+        let device = self.gpu.device.clone();
+        let view = self.accum.target(&device, w, h);
+        let add = self.accum.record_add(&device, &self.gpu.queue);
+        let clear = self.clear_color();
+        let dither = self.gpu.dither;
+        self.gpu.dither = false;
+        self.gpu.render(&self.frame, &mut self.geom, &view, true, clear, Some(add));
+        self.gpu.dither = dither;
+    }
+
+    /// From now until the next `accum_begin` or `accum_clear`, what is drawn is the average.
+    pub fn accum_end(&mut self) {
+        self.accum.showing = self.accum.count > 0;
+    }
+
+    /// Draws the scene again rather than an average.
+    pub fn accum_clear(&mut self) {
+        self.accum.begin(false);
+    }
+
+    /// What 3D scene `id` draws as this subframe.
+    pub fn scene3d_sample(&mut self, id: u32, sample: ms_render3d::Sample3D) {
+        self.gpu.scene3d_sample(id, sample);
+    }
+
+    fn resolve_into(&mut self, view: &wgpu::TextureView, format: wgpu::TextureFormat, extra: Option<Box<dyn FnOnce(&mut wgpu::CommandEncoder)>>) {
+        let device = self.gpu.device.clone();
+        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("accum-resolve") });
+        self.accum.record_resolve(&device, &self.gpu.queue, &mut enc, view, format);
+        if let Some(extra) = extra {
+            extra(&mut enc);
+        }
+        self.gpu.queue.submit([enc.finish()]);
     }
 
     /// [build ms, encode+submit ms, apply ms, prims, ops, layers, passes,

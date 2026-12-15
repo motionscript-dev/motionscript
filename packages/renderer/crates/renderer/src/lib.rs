@@ -9,6 +9,8 @@ mod coverage_test;
 #[cfg(test)]
 mod layout_parity_test;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
+mod accum;
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod core_renderer;
 mod field;
 mod frame;
@@ -269,6 +271,32 @@ mod api {
             // The canvas's encode time includes acquiring and presenting its texture.
             self.core.last_encode_ms = core_renderer::now() - t0;
             Ok(())
+        }
+
+        /// Starts averaging a frame's samples (see `accum.rs`); false when it cannot at this size.
+        pub fn accum_begin(&mut self) -> bool {
+            self.core.accum_begin()
+        }
+
+        /// Adds the scene as synced to the average.
+        pub fn accum_add(&mut self) {
+            self.core.accum_add();
+        }
+
+        /// Puts the average on the canvas, and keeps drawing it until `accum_begin` or `accum_clear`.
+        pub fn accum_end(&mut self) -> Result<(), JsValue> {
+            self.core.accum_end();
+            self.render()
+        }
+
+        pub fn accum_clear(&mut self) {
+            self.core.accum_clear();
+        }
+
+        /// What 3D scene `id` draws as this subframe: a shift in texels, a lens point and a light point; `active` false for none.
+        #[allow(clippy::too_many_arguments)]
+        pub fn scene3d_sample(&mut self, id: u32, active: bool, jx: f32, jy: f32, lx: f32, ly: f32, gx: f32, gy: f32) {
+            self.core.scene3d_sample(id, ms_render3d::Sample3D { active, jitter: [jx, jy], lens: [lx, ly], light: [gx, gy] });
         }
 
         /// Renders the scene offscreen and resolves to RGBA8 pixels (row-major,

@@ -8,8 +8,11 @@ a browser and a render on a server match:
   `VideoFrameSink`, then the mixed audio) and `drawFrameAt` (one frame), with
   `NothingToDrawError` for a frame whose every track failed to build.
 - **Export geometry**: `exportGeometry` (the encoded size, rounded to even, and
-  the supersampling that fits), `motionGraphicsBitrate`, the default
-  supersample and audio bitrate.
+  the supersampling that fits), `exportSupersample` (the default for a
+  sampling), `motionGraphicsBitrate`, the default supersample and audio bitrate.
+- **Subframes**: given `sampling`, both draw each frame as that many samples
+  averaged by the render context (`beginSamples` … `endSamples`), re-evaluating
+  only what each shutter moves (core's `docs/subframes.md`).
 - **The audio mixer**: `mixAudio` renders scheduled requests through a Web Audio
   graph (levels, loops, effects, buses), `mixTimelineAudio` mixes a timeline
   without drawing, `encodeWav`, and the graph pieces a live audio device shares

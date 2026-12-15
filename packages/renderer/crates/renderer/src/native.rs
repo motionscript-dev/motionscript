@@ -167,6 +167,29 @@ impl NativeRenderer {
         self.core.invalidate();
     }
 
+    /// Starts averaging a frame's samples (see `accum.rs`); false when it cannot at this size.
+    pub fn accum_begin(&mut self) -> bool {
+        self.core.accum_begin()
+    }
+
+    pub fn accum_add(&mut self) {
+        self.core.accum_add();
+    }
+
+    /// What is drawn from now until `accum_begin` or `accum_clear` is the average.
+    pub fn accum_end(&mut self) {
+        self.core.accum_end();
+    }
+
+    pub fn accum_clear(&mut self) {
+        self.core.accum_clear();
+    }
+
+    /// What 3D scene `id` draws as this subframe: a shift in texels, a lens point and a light point; `active` false for none.
+    pub fn scene3d_sample(&mut self, id: u32, active: bool, jitter: [f32; 2], lens: [f32; 2], light: [f32; 2]) {
+        self.core.scene3d_sample(id, ms_render3d::Sample3D { active, jitter, lens, light });
+    }
+
     /// Draws the current scene into `view`, an `Rgba8Unorm` texture the size
     /// of this renderer, and submits. `extra` records after the frame in the
     /// same submission (a conversion or copy of the result).

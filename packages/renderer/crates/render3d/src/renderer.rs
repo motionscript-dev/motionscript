@@ -399,6 +399,8 @@ pub struct Renderer3D {
     frame_no: u64,
     scene: Scene,
     pub stats: Stats,
+    /// The subframe the next draw is (see `sample.rs`).
+    pub sample: crate::sample::Sample3D,
 }
 
 // On WebGPU a dropped texture or buffer is freed only when the browser collects
@@ -850,6 +852,7 @@ impl Renderer3D {
             frame_no: 0,
             scene: Scene::default(),
             stats: Stats::default(),
+            sample: Default::default(),
         }
     }
 
@@ -1541,6 +1544,12 @@ impl Renderer3D {
             }
         };
         let view = cam_world.inverse();
+        let dof = scene.settings.post.iter().find_map(|p| match p {
+            PostDesc::Dof { focus, aperture, .. } => Some((if focus.is_nan() { cam_world.w_axis.truncate().length() } else { *focus }, *aperture)),
+            _ => None,
+        });
+        let view = dof.map_or(view, |(focus, aperture)| self.sample.lens(view, proj.y_axis.y, focus, aperture));
+        let proj = self.sample.jitter(proj, width, height);
         let view_proj = proj * view;
 
         // Lights and shadow cameras (handlers/light.ts).
@@ -1598,15 +1607,17 @@ impl Renderer3D {
                 let near = (extent * 0.05).max(0.05);
                 let far = (extent * 8.0).max(near + 1.0);
                 let sfar = if l.kind != LightKind::Directional && l.distance > 0.0 { l.distance } else { far };
+                // A sampled frame moves the light across its area instead of filtering one hard shadow.
+                let lp = self.sample.light(l.position, l.target, sh.softness);
                 let layer = shadow_view_projs.len() as f32;
                 let matrix: Mat4;
                 if l.kind == LightKind::Point {
                     // PointLightShadow: six 90-degree faces around the light.
                     let proj = Mat4::perspective_rh(std::f32::consts::FRAC_PI_2, 1.0, near, sfar);
                     // The shader reads the light position from the translation.
-                    matrix = Mat4::from_translation(l.position);
+                    matrix = Mat4::from_translation(lp);
                     for (f, up) in CUBE_FACES {
-                        shadow_view_projs.push(proj * Mat4::look_to_rh(l.position, f, up));
+                        shadow_view_projs.push(proj * Mat4::look_to_rh(lp, f, up));
                     }
                 } else {
                     let sproj = if l.kind == LightKind::Directional {
@@ -1614,7 +1625,7 @@ impl Renderer3D {
                     } else {
                         Mat4::perspective_rh(2.0 * l.angle, 1.0, near, sfar)
                     };
-                    let sworld = Mat4::from_rotation_translation(look_rotation(l.position, l.target, Vec3::Y), l.position);
+                    let sworld = Mat4::from_rotation_translation(look_rotation(lp, l.target, Vec3::Y), lp);
                     let svp = sproj * sworld.inverse();
                     let bias_m = Mat4::from_cols(
                         Vec4::new(0.5, 0.0, 0.0, 0.0),
@@ -1627,7 +1638,7 @@ impl Renderer3D {
                 }
                 shadows[n_shadows] = ShadowU {
                     matrix: mat(matrix),
-                    params: [-(sfar - near) / (map_size as f32 * 512.0), extent * 0.01, 1.0 + sh.softness * 8.0, map_size as f32],
+                    params: [-(sfar - near) / (map_size as f32 * 512.0), extent * 0.01, if self.sample.active { 1.0 } else { 1.0 + sh.softness * 8.0 }, map_size as f32],
                     extra: [if l.kind == LightKind::Point { 1.0 } else { 0.0 }, near, sfar, layer],
                 };
                 slot = n_shadows as f32;

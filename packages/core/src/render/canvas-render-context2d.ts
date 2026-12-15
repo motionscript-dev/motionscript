@@ -14,6 +14,22 @@ import { applyGraphicsTextDefaults } from "./text-defaults";
 import type { NodeRenderState, RasterizedSurface, RenderContext2D, RenderPass2D, SpaceRects, EffectTarget, SvgExport, SvgExportOptions, TileRect } from "./render-context2d";
 import type { NodeEffect } from "@/attributes/shape/effects/union";
 
+/** What one subframe of a sampled frame draws differently (see `runtime/subframes`). */
+export interface RenderSample {
+    /** Which of the frame's {@link count} samples this is. */
+    index: number;
+    count: number;
+    /** Sub-pixel shift of the whole picture, in logical px (the units a frame is laid out in). */
+    jitterX: number;
+    jitterY: number;
+    /** A point on the unit lens disk: where a 3D camera with depth of field looks from. */
+    lensX: number;
+    lensY: number;
+    /** A point across a light's area, −1…1: where a 3D light casting soft shadows shines from. */
+    lightX: number;
+    lightY: number;
+}
+
 /** The base every {@link RenderContext2D} backend extends. Owns what is the same whatever is rasterized (text-default stack, node scope stack, disposal) plus the host-facing half (`execute`, `screenshot`, `unmount`) the interface leaves out. **`draw` is final by convention**: it resolves ambient text defaults onto the op list and hands it to {@link drawGraphics}; owning that step here keeps the real renderer and the precomp asset walk agreeing on which font an under-specified `text` op uses. */
 export abstract class CanvasRenderContext2D implements RenderPass2D {
     abstract measureText(text: string, fontSize: number, fontFamily: string, fontWeight?: number, letterSpacing?: number, fontStyle?: FontStyle): Size2D;
@@ -78,6 +94,29 @@ export abstract class CanvasRenderContext2D implements RenderPass2D {
     takeRenderIssues(): RenderIssue[] {
         return [];
     }
+    /**
+     * Starts averaging what the next {@link execute}s draw, `count` of them, each finished by {@link addSample}; a
+     * sink reads the average once {@link endSamples} puts it on the surface. `false` (the default) when this backend
+     * cannot, and each frame is then drawn once.
+     */
+    beginSamples(count: number): boolean {
+        return false;
+    }
+    /** What the next draws shift by and sample from, or `null` for none. */
+    setSample(sample: RenderSample | null): void { }
+    /** Adds the frame last drawn to the average. */
+    addSample(): void { }
+    /** Puts the average on the surface and stops averaging. */
+    endSamples(): void { }
+    /**
+     * Draws `draw` aside, keeping what it drew for each of `nodeIds`: the next {@link execute} draws that in place of
+     * the node, so a node can be seen at another time than the rest of the frame. A backend that cannot keeps
+     * nothing, and returns `false`.
+     */
+    captureNodes(nodeIds: readonly string[], draw: () => void): boolean {
+        return false;
+    }
+
     /** Capture the current frame as a base-64 PNG data URL, or `undefined` if unsupported. */
     abstract screenshot(): string | undefined;
     /** The frame last drawn as SVG, or `undefined` when this backend can't write one (the default) or no picked node was drawn. */
