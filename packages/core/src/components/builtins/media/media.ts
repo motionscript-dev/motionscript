@@ -2,6 +2,7 @@ import type { Alignment } from "@/attributes/layout/alignment";
 import type { InsetsResolved } from "@/attributes/layout/insets";
 import type { Vector2 } from "@/attributes/layout/vector2";
 import { resolveAudioEffects, type AudioEffectsInput } from "@/attributes/audio/effects/chain";
+import { integrateSpeedToClipTime, isRamp, sampleRamp, sourceTimeAtClipElapsed, type Param, type Ramp } from "@/attributes/audio/ramp";
 import type { AudioEffect } from "@/attributes/audio/effects/union";
 import type { ImageFit, ImageMatrix, ImageCrop } from "@/attributes/shape/fill/implementations/image";
 import { sourceTimeFor, type VideoFillProp, type VideoFillResolved } from "@/attributes/shape/fill/implementations/video";
@@ -62,23 +63,44 @@ function gradeOf(filters: readonly AnyFilter[], preset: GradeResolved | undefine
 
 type VideoState = Values<typeof video> & { readonly crop: InsetsResolved; readonly anchor: Alignment };
 
-/** Source seconds played by `elapsed` clip seconds into the segments, or `null` without any. */
-function playedAt(s: VideoState, elapsed: number): number | null {
-    if (s.segments.length === 0) return null;
-    let played = 0;
-    for (const segment of s.segments) {
-        if (elapsed <= segment.at) break;
-        played += Math.min(elapsed - segment.at, segment.duration) * (segment.speed ?? s.speed ?? 1);
+/**
+ * The source second a schedule shows at `elapsed`: the last segment begun is the one reading, and after it ends
+ * its last frame holds. A segment reads from its own `from`, so Plays may jump; one with neither `to` nor `loop`
+ * keeps the node's trim and loop on top, as a schedule always did.
+ */
+function scheduledTimestamp(s: VideoState, elapsed: number): number | undefined {
+    if (s.segments.length === 0) return undefined;
+    let segment = s.segments[0];
+    let local = 0;
+    for (const next of s.segments) {
+        if (elapsed <= next.at) break;
+        segment = next;
+        local = Math.min(elapsed - next.at, next.duration);
     }
-    return played;
+    const end = segment.to ?? s.trimEnd ?? Infinity;
+    const length = end - segment.from;
+    const speed = segment.speed ?? s.speed ?? 1;
+    if (segment.loop && Number.isFinite(length) && length > 0) {
+        if (!isRamp(speed)) return segment.from + ((local * speed) % length);
+        return segment.from + sourcePlayed(speed, length, local % integrateSpeedToClipTime(speed, length));
+    }
+    const played = sourcePlayed(speed, length, local);
+    if (segment.to !== undefined || segment.loop !== undefined) return Math.min(segment.from + played, end);
+    const start = s.trimStart ?? 0;
+    return sourceTimeFor(segment.from - start + played, start, s.trimEnd ?? Infinity, s.loop, s.duration);
 }
 
-function scheduledTimestamp(s: VideoState, elapsed: number): number | undefined {
-    const played = playedAt(s, elapsed);
-    if (played === null) return undefined;
-    const start = s.trimStart ?? 0;
-    const first = s.segments[0];
-    return sourceTimeFor(played + (first ? first.from - start : 0), start, s.trimEnd ?? Infinity, s.loop, s.duration);
+/** Source seconds `local` seconds of a segment play through at `speed`, a ramp placed on `length` source seconds (or on its own keys' span when that is unbounded), holding its last rate past its end. */
+function sourcePlayed(speed: Param, length: number, local: number): number {
+    if (!isRamp(speed)) return local * speed;
+    const span = Number.isFinite(length) && length > 0 ? length : rampSpan(speed);
+    const pass = integrateSpeedToClipTime(speed, span);
+    if (local <= pass) return sourceTimeAtClipElapsed(speed, span, local);
+    return span + (local - pass) * Math.max(1e-6, sampleRamp(speed, span, span, 1));
+}
+
+function rampSpan(ramp: Ramp): number {
+    return Math.max(1, ...ramp.keys.map((key) => ("at" in key && key.at !== undefined ? key.at : 0)));
 }
 
 const pictures = new WeakMap<object, {
@@ -120,24 +142,26 @@ export const Video = component2d({
     commands: {
         ...Paint.commands,
         ...Flow.commands,
-        /** Its sound: from `from` in the source for a segment, or as it plays. Cut when the command ends. */
+        /** Its sound: from `from` in the source for a segment (to `to`, looping that span with `loop`), or as it plays. Cut when the command ends. `speed` and `volume` take ramps, `speed` over source seconds after `from`, `volume` over the command's own. */
         play: {
             args: {
                 from: Types.custom<number | undefined>(undefined),
-                volume: Types.custom<number | undefined>(undefined),
-                speed: Types.custom<number | undefined>(undefined),
+                to: Types.custom<number | undefined>(undefined),
+                loop: Types.custom<boolean | undefined>(undefined),
+                volume: Types.custom<Param | undefined>(undefined),
+                speed: Types.custom<Param | undefined>(undefined),
             },
             run: (timeline, state) => {
                 const s = state as unknown as VideoState;
                 const segment = timeline.args.from !== undefined;
                 if (!s.src || s.muted || (!segment && !s.playing)) return timeline.together([]);
                 const speed = timeline.args.speed ?? s.speed ?? 1;
-                const loop = !segment && (s.loop ?? "none") !== "none";
+                const loop = segment ? timeline.args.loop === true : (s.loop ?? "none") !== "none";
                 return timeline.sound(s.src, {
                     volume: timeline.args.volume ?? s.volume,
                     loop,
                     trimStart: segment ? timeline.args.from : s.trimStart,
-                    trimEnd: s.trimEnd,
+                    trimEnd: segment ? (timeline.args.to ?? s.trimEnd) : s.trimEnd,
                     speed,
                     effects: s.audioEffects,
                     bus: s.bus,
@@ -225,12 +249,16 @@ export interface VideoProps extends RectProps {
 export interface VideoSegment {
     /** Second on the node's own clock (`NodeTime.elapsed`) this segment begins. */
     at: number;
-    /** Source in-point for it, in seconds. */
+    /** Source in-point for it, in seconds: where the picture reads from as the segment begins, whatever came before. */
     from: number;
     /** How long it runs, in seconds of the node's clock; `Infinity` for a clip left running (the open sentinel `AudioRequest.endAt` uses), resolved against the clip's length. */
     duration: number;
-    /** Playback rate through it. Defaults to the node's own `speed`. */
-    speed?: number;
-    /** Linear gain for its sound. Defaults to the node's own `volume`. */
-    volume?: number;
+    /** Source out-point for it: the picture holds there and the sound stops. Defaults to the node's `trimEnd`; given, the node's `loop` no longer applies to this segment. */
+    to?: number;
+    /** Plays `from`–`to` over and over for the segment's length (a speed ramp restarting each pass). Needs a finite `to` or `trimEnd`. */
+    loop?: boolean;
+    /** Playback rate through it, or a ramp over source seconds after `from` (placed on `from`–`to`). Defaults to the node's own `speed`. */
+    speed?: Param;
+    /** Gain for its sound, or a ramp over the segment's own seconds. Defaults to the node's own `volume`. */
+    volume?: Param;
 }

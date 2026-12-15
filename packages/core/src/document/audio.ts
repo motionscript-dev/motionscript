@@ -71,13 +71,15 @@ export function withPlayedSounds(doc: CompositionDocument): CompositionDocument 
         const { start, end } = nodeSpan(spec);
         const segments = spec.type === "video" ? (spec.props as { segments?: unknown }).segments : undefined;
         if (Array.isArray(segments) && segments.length > 0) {
-            (segments as { at: number; from: number; duration: number; speed?: number; volume?: number }[]).forEach((segment, i) => {
+            (segments as { at: number; from: number; duration: number; to?: number; loop?: boolean; speed?: unknown; volume?: unknown }[]).forEach((segment, i) => {
                 added.push({
                     // An endless segment plays to the source's end: a command has no endless length.
                     id: `@play:${spec.id}:${i}`, type: "play", targetId: spec.id, at: start + segment.at,
                     duration: Number.isFinite(segment.duration) ? segment.duration : 0,
                     args: {
                         from: segment.from,
+                        ...(segment.to !== undefined && { to: segment.to }),
+                        ...(segment.loop !== undefined && { loop: segment.loop }),
                         ...(segment.speed !== undefined && { speed: segment.speed }),
                         ...(segment.volume !== undefined && { volume: segment.volume }),
                     },

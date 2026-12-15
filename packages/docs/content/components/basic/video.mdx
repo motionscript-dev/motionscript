@@ -85,6 +85,33 @@ back to the clock; a `set` only writes the props it names, so leaving
 `timestamp` out won't clear it. A paused clip with no `timestamp` sits on its
 first frame (`trimStart`).
 
+## Playback schedule
+
+`segments` says exactly when the clip runs: a list of stretches of the node's own clock, each reading the source from its own `from`. Between them the picture holds and the sound is silent, so a gap is a pause and a later segment can jump anywhere in the file. One `play` command is scheduled per segment, unless the row has its own.
+
+| Field | Type | Description |
+|---|---|---|
+| `at` | `number` | Second on the node's clock the segment begins |
+| `from` | `number` | Source second it reads from |
+| `duration` | `number` | How long it runs; `Infinity` to run on |
+| `to` | `number` | Source out-point: the picture holds there and the sound stops. Defaults to `trimEnd` |
+| `loop` | `boolean` | Repeat `from` to `to` for the segment's length |
+| `speed` | `Param` | Rate, or a [ramp](/docs/attributes/audio#fades-and-automation) over source seconds after `from` |
+| `volume` | `Param` | Gain, or a ramp over the segment's own seconds |
+
+```ts
+Video({
+  src: './assets/clip.mp4',
+  segments: [
+    { at: 0, from: 0, duration: 2 },                          // play 0-2s
+    { at: 3, from: 5, to: 6, duration: 3, loop: true },       // pause, then loop 5-6s
+    { at: 6, from: 2, duration: Infinity, speed: { keys: [{ at: 0, value: 1 }, { at: 2, value: 3 }] } },
+  ],
+  width: 640,
+  height: 360,
+})
+```
+
 ## Animating
 
 Animate standard node props (`opacity`, `scale`, `cornerRadius`, etc.) with a `to` command. For playback control, stamp `timestamp` and `playing` with a `set` command:
