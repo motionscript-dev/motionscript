@@ -123,7 +123,7 @@ A node type was a class: `@node`, then `extends Node2D | ShapeNode | Rect | ...`
 
 ### Decision
 
-A node type is one object handed to a factory: `component2d`, `component3d` or `componentAudio` (`packages/core/src/components/factory/`). Its fields are a closed set, typed per tree, so an unknown field or one from another tree is a type error: `key`, `state`, `defaults`, `allowedChildren`, `children`, `provide`, `load`, `commands`, then `measure`, `layout`, `render`, `plane`, `handles`, `bounds`, `space` for 2D, and `render`, `space` for 3D.
+A node type is one object handed to a factory: `component2d`, `component3d` or `componentAudio` (`packages/core/src/components/factory/`). Its fields are a closed set, typed per tree, so an unknown field or one from another tree is a type error: `key`, `state`, `defaults`, `allowedChildren`, `children`, `provide`, `load`, `commands`, then `measure`, `layout`, `render`, `plane`, `handles`, `bounds`, `space` for 2D, and `inside`, `render`, `space` for 3D.
 
 - **State** is plain values and `Types` builders, each carrying its resolve/lerp pair; every field reads it resolved and typed, with no cast. `{ private: true }` is state only commands write. `defaults` gives new defaults to built-in and spread entries.
 - **Behaviour comes from modules**, plain ES modules of `state`, `commands` and pure helpers that a component spreads in and calls (`Paint`, `Flow`, `Shapes`, `Aim`, `Typeface`, `TextLayout`, `Material`, `View3D`, a kit's own), not from a base class.

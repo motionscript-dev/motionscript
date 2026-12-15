@@ -555,9 +555,19 @@ export interface Spec3D<K extends string, All, S, C, A, B> {
     readonly commands?: CommandsSpec<C, All, FieldState<All, A>, Kids>;
     readonly load?: (loader: Loader, state: FieldState<All, A>) => void;
     readonly provide?: (state: FieldState<All, A>, inherited: <T>(context: Context<T>) => T) => readonly Provided[];
+    /** The room you keep for your children, in your own space: a child's `"fill"` extent spans it on its axis, and sits on its centre there. Read live, so resizing you resizes them. */
+    readonly inside?: (state: FieldState<All, A>) => Inside3D | null;
     readonly render?: (ctx: RenderContext3D, state: FieldState<All, A>) => void;
     /** The coordinates your 3D children's `x`, `y`, `z` are in (a graph's units): where each lands in yours. */
     readonly space?: (state: FieldState<All, A>) => ChildSpace3D | null;
+}
+
+/** A 3D component's inside box, as its `inside` answers it: a size, centred on the node unless `center` says. */
+export interface Inside3D {
+    readonly width: number;
+    readonly height: number;
+    readonly depth: number;
+    readonly center?: Vector3Input;
 }
 
 export type { Merge, Kids, Allowed, AnyComponent };

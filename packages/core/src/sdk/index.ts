@@ -137,7 +137,7 @@ export * as Material from '../components/modules/material';
 export * as Paint3D from '../components/modules/paint3d';
 // A viewport onto 3D children: the default camera and lights, the grid, the render settings.
 export * as View3D from '../components/modules/view3d';
-export type { Attribute, EntryOptions, NumberOptions, TextOptions } from '../components/factory/types';
+export type { Attribute, EntryOptions, ExtentOptions, NumberOptions, TextOptions } from '../components/factory/types';
 export type { StyleGroups, StyleInput, StyleOptions, StyleShape, StyleValues } from '../components/factory/style';
 export type {
     Box2DState, BoxAudioState, CallProps, ChildView, Children2D, Component, Element, Entry, InOf, Inputs, Loader,
@@ -147,7 +147,7 @@ export type {
     Merge, BuiltNode,
     // What `render` is handed; `RenderContext2D` is the renderer's.
     RenderContext2D as RenderContext,
-    CallProps3D, Placement3DProps, Transform3DState, Handle, LayoutBox, NodeFrame,
+    CallProps3D, Placement3DProps, Transform3DState, Handle, LayoutBox, NodeFrame, Inside3D,
     // What a 3D `render` is handed; `RenderContext3D` is the renderer's.
     RenderContext3D as SceneContext,
 } from '../components/factory/api';
@@ -347,6 +347,8 @@ export type { StageShader3D, StageShaderResolved3D } from '../components/modules
 export type {
     // A 3D parent's own coordinates for its children's position: see `Node3D._spaceOf`.
     ChildSpace3D,
+    // A size along one axis of a 3D component: a number, or `"fill"` for its parent's inside box there.
+    Extent3D, Axis3D,
     Node3DProps,
 } from '../components/trees';
 export type {
