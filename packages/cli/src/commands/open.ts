@@ -1,13 +1,60 @@
 import { numberFlag } from '../args.js';
 import type { Context } from '../context.js';
-import { fetchStatus, isAlive, launchEditor, postOpen, readEditorFiles, readyEditor, waitForReady, type EditorFile, type OpenCandidate, type OpenResult } from '../editors.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fetchStatus, isAlive, launchEditor, postOpen, readEditorFiles, readyEditors, waitForReady, workspaceLabel, type EditorFile, type EditorWorkspace, type OpenCandidate, type OpenResult } from '../editors.js';
 import { readLink, writeLink } from '../links.js';
 import { CliError, type Outcome } from '../output.js';
 import { editorsDir } from '../paths.js';
 import { withEngine } from '../session.js';
 import { checkDocument, formatCheck } from './check.js';
 
-/** The editor that takes a document: a running one that is ready, else an installed one it starts. */
+/** What `--workspace` names: a workspace folder (by the id in its workspace.json), or a workspace's id or name. */
+export interface WantedWorkspace {
+    id: string;
+    /** Absent for a folder, which names exactly one workspace. */
+    name?: string;
+    label: string;
+}
+
+export function wantedWorkspace(value: string, cwd: string): WantedWorkspace {
+    const folder = path.resolve(cwd, value);
+    const file = path.join(folder, 'workspace.json');
+    if (fs.existsSync(file)) {
+        try {
+            const json = JSON.parse(fs.readFileSync(file, 'utf8')) as { id?: unknown; name?: unknown };
+            if (typeof json.id === 'string') {
+                const named = typeof json.name === 'string' ? ` ("${json.name}")` : '';
+                return { id: json.id, label: `the workspace at ${folder}${named}` };
+            }
+        } catch {
+            // Not a workspace folder after all: read as a name.
+        }
+        throw new CliError(`${file} names no workspace id.`, 'Pass the workspace folder Motionscript made, or its id or name.', 'INVALID_OPTION');
+    }
+    return { id: value, name: value, label: `"${value}"` };
+}
+
+export function isWantedWorkspace(workspace: EditorWorkspace | null | undefined, wanted: WantedWorkspace): boolean {
+    if (!workspace) return false;
+    if (wanted.id && workspace.id === wanted.id) return true;
+    return Boolean(wanted.name && workspace.name?.toLowerCase() === wanted.name.toLowerCase());
+}
+
+function wrongWorkspace(editor: EditorFile, open: EditorWorkspace | null | undefined, wanted: WantedWorkspace, command: string): CliError {
+    return new CliError(
+        `${editor.name} has ${workspaceLabel(open)} open, not ${wanted.label}; nothing was imported.`,
+        `Ask the person to open ${wanted.label} in ${editor.name}, then run \`motionscript ${command}\` again.`,
+        'WRONG_WORKSPACE',
+        1,
+        { workspace: open ?? null },
+    );
+}
+
+/**
+ * The editor that takes a document: a running one that is ready (with `--workspace`, the one that has that
+ * workspace open), else an installed one it starts.
+ */
 export async function editorForDocument(ctx: Context, command: string): Promise<{ editor: EditorFile; launched: boolean }> {
     const { flags } = ctx.inv;
     const dir = editorsDir(ctx.env);
@@ -19,11 +66,18 @@ export async function editorForDocument(ctx: Context, command: string): Promise<
             'NO_EDITOR',
         );
     }
-    const ready = await readyEditor(files);
-    if (ready) return { editor: ready, launched: false };
+    const wanted = typeof flags.workspace === 'string' ? wantedWorkspace(flags.workspace, ctx.inv.cwd) : null;
+    const ready = await readyEditors(files);
+    const fit = wanted ? ready.find((r) => isWantedWorkspace(r.status.workspace, wanted)) : ready[0];
+    if (fit) return { editor: fit.editor, launched: false };
+    if (wanted && ready[0]) throw wrongWorkspace(ready[0].editor, ready[0].status.workspace, wanted, command);
     const running = files.find((e) => e.running && isAlive(e.running.pid));
     if (running) {
-        throw new CliError(`${running.name} is running but cannot take a document yet.`, `Sign in or open a workspace in ${running.name}, then run \`motionscript ${command}\` again.`, 'NOT_READY');
+        throw new CliError(
+            `${running.name} is running but has no workspace open, so it cannot take a document yet.`,
+            `Ask the person to sign in and open ${wanted?.label ?? 'the workspace this belongs in'} in ${running.name}, then run \`motionscript ${command}\` again.`,
+            'NOT_READY',
+        );
     }
     const installed = files.find((e) => e.launch);
     if (!installed) throw new CliError('No registered editor can be started from here.', 'Start the editor yourself, then run the command again.', 'NOT_LAUNCHABLE');
@@ -31,14 +85,19 @@ export async function editorForDocument(ctx: Context, command: string): Promise<
     launchEditor(installed);
     const editor = await waitForReady(installed.id, { dir, timeoutMs: (numberFlag(flags.timeout, 'timeout') ?? 60) * 1000 });
     if (!editor) {
-        throw new CliError(`${installed.name} did not become ready.`, `Sign in or open a workspace in ${installed.name}, then run \`motionscript ${command}\` again.`, 'NOT_READY');
+        throw new CliError(`${installed.name} did not become ready.`, `Ask the person to sign in and open ${wanted?.label ?? 'the workspace this belongs in'} in ${installed.name}, then run \`motionscript ${command}\` again.`, 'NOT_READY');
+    }
+    if (wanted) {
+        const open = (await fetchStatus(editor).catch(() => null))?.workspace;
+        if (!isWantedWorkspace(open, wanted)) throw wrongWorkspace(editor, open, wanted, command);
     }
     return { editor, launched: true };
 }
 
 /**
  * Hands the document to an editor. The project it became last time in this editor and workspace
- * (`.motionscript/editor.json`) is updated in place; `--into <projectId>` names another, and `--new` imports a copy.
+ * (`.motionscript/editor.json`) is updated in place; `--into <projectId>` (or a document id) names another, and
+ * `--new` imports a copy. `--workspace` refuses an editor with another workspace open.
  * Never imports a copy on its own: a linked project that is gone, or a same-named one the editor reports for an unlinked
  * document, is an error naming both ways on.
  */
@@ -65,7 +124,7 @@ export async function open(ctx: Context): Promise<Outcome> {
             'NOT_SUPPORTED',
         );
     }
-    const workspace = status?.workspace ?? null;
+    const workspace = status?.workspace?.id ?? null;
     const linked = readLink(documentPath, editor.id, workspace)?.projectId ?? null;
     const into = flags.new ? null : (flags.into ?? linked);
 

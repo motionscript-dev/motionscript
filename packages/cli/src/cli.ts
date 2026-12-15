@@ -49,7 +49,8 @@ Usage: motionscript <command> [options]   (add --json to any command for machine
   editors             Registered editors and whether they are running
   open [file]         Hand the document to an editor (starts an installed one if needed). Updates the project it
                       became last time in that editor and workspace (.motionscript/editor.json); --into <projectId>
-                      names one, --new imports a copy. Never imports a copy on its own: a linked project that is gone
+                      (or its documentId) names one, --new imports a copy. --workspace <folder|id|name> imports only
+                      into an editor with that workspace open (WRONG_WORKSPACE otherwise). Never imports a copy on its own: a linked project that is gone
                       (LINK_GONE) or a same-named one the editor already has (NOT_LINKED, with its candidates) is an
                       error; answer it with --into or --new.
                       A project with components/ needs an editor that imports them

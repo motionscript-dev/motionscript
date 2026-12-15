@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Context } from '../context.js';
-import { listEditors } from '../editors.js';
+import { listEditors, workspaceLabel, type EditorWorkspace } from '../editors.js';
 import type { Outcome } from '../output.js';
 import { cliVersion, editorsDir } from '../paths.js';
 import { DEFAULT_DOCUMENT, resolveProject, type Project } from '../project.js';
@@ -30,8 +30,12 @@ export async function doctor(ctx: Context): Promise<Outcome> {
         : `Project: none here (no ${DEFAULT_DOCUMENT}); \`motionscript init\` starts one.`);
     if (editors.length === 0) lines.push('Editors: none registered.');
     for (const e of editors) {
-        const state = e.running ? (e.status?.ready ? 'running, ready' : e.status ? 'running, not ready (sign in or open a workspace there)' : `running, status unknown (${e.statusError})`) : e.installed ? 'installed, not running' : e.stale ? 'not running (stale entry)' : 'not running';
+        const state = e.running ? (e.status?.ready ? `running, ready, workspace ${workspaceLabel(e.status.workspace)} open` : e.status ? 'running, not ready (no workspace open there yet)' : `running, status unknown (${e.statusError})`) : e.installed ? 'installed, not running' : e.stale ? 'not running (stale entry)' : 'not running';
         lines.push(`Editor: ${e.name}${e.version ? ` ${e.version}` : ''}: ${state}`);
+    }
+
+    if (editors.some((e) => e.running || e.installed)) {
+        lines.push('', 'Making it for the app? Ask the person which workspace it belongs in and have it open there before building, then `motionscript open --workspace <that workspace>` once.');
     }
 
     return {
@@ -52,7 +56,7 @@ export async function doctor(ctx: Context): Promise<Outcome> {
 type Environment = Awaited<ReturnType<typeof import('@motionscript/server/doctor').probeEnvironment>>;
 
 /** `doctor --json` without `--verbose`: what an agent acts on, not the probes' full text. */
-export function doctorSummary(environment: Environment, editors: ReadonlyArray<{ name: string; running: boolean; status?: { ready: boolean } }>) {
+export function doctorSummary(environment: Environment, editors: ReadonlyArray<{ id: string; name: string; installed: boolean; running: boolean; status?: { ready: boolean; workspace?: EditorWorkspace | null } }>) {
     const detail = (id: string) => {
         const check = environment.checks.find((c) => c.id === id);
         return check?.ok ? check.detail.split('\n')[0] : null;
@@ -69,6 +73,13 @@ export function doctorSummary(environment: Environment, editors: ReadonlyArray<{
             const what = `${c.id} (needed for ${c.neededFor}): ${c.detail.split('\n')[0]}`;
             return { what: what.length > 300 ? `${what.slice(0, 299)}…` : what, ...(c.fix && { fix: c.fix }) };
         }),
-        editors: editors.map((e) => ({ name: e.name, running: e.running, ready: Boolean(e.status?.ready) })),
+        editors: editors.map((e) => ({
+            id: e.id,
+            name: e.name,
+            installed: e.installed,
+            running: e.running,
+            ready: Boolean(e.status?.ready),
+            workspace: e.status?.workspace ?? null,
+        })),
     };
 }

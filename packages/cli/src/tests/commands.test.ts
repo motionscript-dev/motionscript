@@ -51,7 +51,7 @@ const readLinksFile = (dir: string) => JSON.parse(fs.readFileSync(path.join(dir,
 async function serveEditors(
     calls: Array<{ url: string; body: Record<string, unknown> }>,
     answer: (id: string, body: Record<string, unknown>) => [number, unknown],
-    workspaces: Record<string, string> = {},
+    workspaces: Record<string, unknown> = {},
 ) {
     const server = http.createServer((req, res) => {
         let raw = '';
@@ -334,6 +334,51 @@ describe('motionscript', () => {
             expect(await open('dev', 'old.json')).toMatchObject({ projectId: 'legacy', updated: true });
             expect(calls.at(-1)).toEqual({ url: '/dev/open', body: { path: old, into: 'legacy' } });
             expect(readLinksFile(cwd).links['old.json']).toEqual([expect.objectContaining({ editor: 'dev', workspace: 'w2', projectId: 'legacy' })]);
+        } finally {
+            await editor.close();
+        }
+    });
+
+    it('links by the workspace id an editor reports as { id, name }, so the next open updates in place', async () => {
+        const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
+        let imports = 0;
+        const editor = await serveEditors(
+            calls,
+            (prefix, body) => (body.into ? [200, { projectId: body.into, updated: true }] : [200, { projectId: `${prefix}-${++imports}` }]),
+            { dev: { id: 'w-channel', name: 'Workspace' } },
+        );
+        const cwd = path.join(root, 'demo');
+        withNodes(cwd, 'shaped.json', []);
+        try {
+            expect((await run(['open', 'shaped.json', '--editor', 'dev', '--cwd', cwd])).json).toMatchObject({ projectId: 'dev-1', updated: false });
+            expect(readLinksFile(cwd).documents['shaped.json']).toMatchObject({ editor: 'dev', workspace: 'w-channel', projectId: 'dev-1' });
+            expect((await run(['open', 'shaped.json', '--editor', 'dev', '--cwd', cwd])).json).toMatchObject({ projectId: 'dev-1', updated: true });
+            expect(calls.at(-1)?.body).toMatchObject({ into: 'dev-1' });
+        } finally {
+            await editor.close();
+        }
+    });
+
+    it('imports only into an editor with the --workspace asked for open, and names what is open otherwise', async () => {
+        const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
+        const workspaces: Record<string, unknown> = { dev: { id: 'w-home', name: 'Home' }, rel: { id: 'w-channel', name: 'Workspace' } };
+        const editor = await serveEditors(calls, (prefix) => [200, { projectId: `${prefix}-p` }], workspaces);
+        const cwd = path.join(root, 'demo');
+        withNodes(cwd, 'placed.json', []);
+        const folder = path.join(root, 'Channel', 'Workspace');
+        writeFiles(folder, { 'workspace.json': JSON.stringify({ $format: 'motionscript/workspace', id: 'w-channel', name: 'Workspace' }) });
+        try {
+            expect((await run(['open', 'placed.json', '--workspace', folder, '--cwd', cwd])).json).toMatchObject({ editor: { id: 'rel' }, projectId: 'rel-p' });
+            expect(calls.at(-1)?.url).toBe('/rel/open');
+
+            workspaces.rel = { id: 'w-other', name: 'Other' };
+            const before = calls.length;
+            const refused = await run(['open', 'placed.json', '--workspace', 'Workspace', '--cwd', cwd]);
+            expect(refused).toMatchObject({ code: 1, json: { error: { code: 'WRONG_WORKSPACE', fix: expect.stringMatching(/open "Workspace"/) } } });
+            expect((refused.json.error as { message: string }).message).toMatch(/has "Home" open, not "Workspace"; nothing was imported/);
+            expect(calls.length).toBe(before);
+
+            expect((await run(['open', 'placed.json', '--workspace', 'home', '--cwd', cwd])).json).toMatchObject({ editor: { id: 'dev' } });
         } finally {
             await editor.close();
         }

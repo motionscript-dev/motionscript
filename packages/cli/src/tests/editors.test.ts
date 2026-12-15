@@ -79,7 +79,7 @@ describe('the editor connection', () => {
         fs.writeFileSync(path.join(dir, 'junk.json'), '{ not json');
         const list = await listEditors({ dir });
         expect(list.map((e) => [e.id, e.running, e.stale])).toEqual([['dead', false, true], ['test.editor', true, false]]);
-        expect(list[1].status).toEqual({ ready: true, workspace: 'w1', project: null, features: ['components'] });
+        expect(list[1].status).toEqual({ ready: true, workspace: { id: 'w1' }, project: null, features: ['components'] });
         expect(JSON.stringify(list)).not.toContain('t0k3n');
     });
 
