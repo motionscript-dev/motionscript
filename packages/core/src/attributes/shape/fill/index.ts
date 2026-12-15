@@ -5,13 +5,13 @@ export { setTheme, parseColor, getTypographyPreset } from './color/parser';
 export type { NormalizedColor, Color } from './color/parser';
 export { lerpColor, colorOps } from './lerp';
 
-export type { FillProp, FillResolved, FillSpace, FillCommon } from './union';
+export type { FillProp, FillResolved, FillSpace, FillCommon, FillType } from './union';
 
 export { Fills, FillChain, resolveChainFill } from './chain';
 export type { Fill, FillOptions, VideoFillOptions, MediaPlacementOptions } from './chain';
 
-export type { FillData } from './registry';
-export { resolveFill, lerpFill, canLerpFill, fillOps } from './registry';
+export type { FillData, FillLimits } from './registry';
+export { resolveFill, lerpFill, canLerpFill, fillOps, limitFill } from './registry';
 
 export type { SolidFillProp, SolidFillResolved } from './implementations/color';
 export type { ConicGradientFillProp, ConicGradientFillResolved } from './implementations/conic-gradient';

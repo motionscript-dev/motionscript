@@ -137,7 +137,7 @@ export * as Material from '../components/modules/material';
 export * as Paint3D from '../components/modules/paint3d';
 // A viewport onto 3D children: the default camera and lights, the grid, the render settings.
 export * as View3D from '../components/modules/view3d';
-export type { Attribute, EntryOptions, NumberOptions, TextOptions } from '../components/factory/types';
+export type { Attribute, EntryOptions, FillEntryOptions, PaintAttribute, NumberOptions, TextOptions } from '../components/factory/types';
 export type { StyleGroups, StyleInput, StyleOptions, StyleShape, StyleValues } from '../components/factory/style';
 export type {
     Box2DState, BoxAudioState, CallProps, ChildView, Children2D, Component, Element, Entry, InOf, Inputs, Loader,
@@ -465,6 +465,8 @@ export type {
     ImageCrop,
     ImageMatrix,
     FillResolved,
+    FillType,
+    FillLimits,
     // A custom WGSL shader as a fill. Uniforms are keyed by their declared
     // name, and a `ShaderTexture` is an image it samples.
     ShaderFillProp,

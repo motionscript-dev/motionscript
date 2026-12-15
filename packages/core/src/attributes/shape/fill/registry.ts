@@ -1,5 +1,5 @@
 import type { AssetScope } from "@/assets/scope";
-import { FillProp, FillResolved, FillSpace } from "./union";
+import { FillProp, FillResolved, FillSpace, FillType } from "./union";
 import { Fill, resolveChainFill } from "./chain";
 import { canCoerce, coercePair } from "./coerce";
 import type { AttributeOps } from "@/attributes/shared/operators";
@@ -99,6 +99,35 @@ function scaleOpacity(fill: FillResolved, factor: number): FillResolved {
 
 export function declareFill(fill: FillResolved, assets: AssetScope): void {
     FILLS.get(fill.type)?.declare?.(fill, assets);
+}
+
+/** What a fill entry draws (`Types.fill`'s options). Absent means drawn. */
+export interface FillLimits {
+    /** The layer types it draws. */
+    readonly types?: readonly FillType[];
+    /** `false`: a layer's `blend` is not drawn. */
+    readonly blend?: boolean;
+    /** `false`: a layer's `opacity` is not drawn. */
+    readonly opacity?: boolean;
+}
+
+/** `fill` as a node with `limits` draws it: layers of another type dropped, `blend` and `opacity` taken off where it draws neither. */
+export function limitFill(fill: FillResolved[], limits: FillLimits): FillResolved[] {
+    const { types, blend, opacity } = limits;
+    if (types === undefined && blend !== false && opacity !== false) return fill;
+    const out: FillResolved[] = [];
+    for (const layer of fill) {
+        if (types !== undefined && !types.includes(layer.type)) continue;
+        if ((blend === false && layer.blend !== undefined) || (opacity === false && layer.opacity !== undefined)) {
+            const next = { ...layer };
+            if (blend === false) delete next.blend;
+            if (opacity === false) delete next.opacity;
+            out.push(next);
+        } else {
+            out.push(layer);
+        }
+    }
+    return out;
 }
 
 export const fillOps: AttributeOps<Fill, FillResolved[]> = {

@@ -20,6 +20,10 @@ An ops value is an `AttributeOps<Input, Resolved>` (`attributes/shared/operators
 
 `@motionscript/core/sdk` (and so `@motionscript/sdk`) re-exports the ops values and resolvers (`resolveFill`, `resolveStroke`, `resolveShadow`, `resolveCorners`, `parseColor`) and the `Fills`, `Effects`, `Adjustments` builders, but not `effectsOps`.
 
+### What a paint entry draws
+
+`Types.fill(d, { types, blend, opacity })` and `Types.stroke` (of its paint) say what the node draws (`FillLimits`, `fill/registry.ts`): the layer `types`, and `blend: false` / `opacity: false` where those are not drawn. The options pass into the descriptor, so a host offers only that, and the entry's mapper runs `limitFill` after `fillOps.resolve`, dropping layers of other types and the fields not drawn.
+
 ### Styles
 
 `Types.style(family, groups, { presets })` (`components/factory/style.ts`) is a component's whole look as one entry: fields written in groups (`{ series: { seriesFills }, text: { legendText } }`), read flat (`state.style.seriesFills`), so field keys are unique across groups. A set lays a partial over the previous value and drops keys no field declares, which lets one preset or one saved style dress every component of the `family` (a pie's `innerRadius` is ignored by a line chart). A tween goes field by field: the field's own lerp, numbers lerp, anything else (a font, an enum, an `animatable: false` field) steps at the midpoint. `describe()` reports the entry as `kind: "style"` with its `family`, `presets` and `properties`, each field's editor plus its `group` and `default`, so a host can draw a style editor and save looks without knowing the component.

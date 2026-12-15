@@ -64,3 +64,6 @@ export type FillResolved =
     | WithCommon<ImageFillResolved>
     | WithCommon<VideoFillResolved>
     | WithCommon<Canvas3DFillResolved>;
+
+/** A fill layer's `type`: `"solid"`, `"linear-gradient"`, `"image"`, … */
+export type FillType = FillResolved["type"];

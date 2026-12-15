@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AssetScope } from '@/assets/scope';
 import type { LoaderFn } from '@/assets/record';
 import { Graphics2D } from '@/render/graphics2d';
+import { declareFill } from '@/attributes/shape/fill/registry';
+import type { FillResolved } from '@/attributes/shape/fill/union';
 import { Rect } from "@/components/builtins/geometry/geometry";
 import { Graphics3D } from '@/render3d/graphics3d';
 import { Scene3D } from '@/render3d/scene3d';
@@ -16,6 +18,7 @@ import {
 /** What a recording scope was asked to declare, in call order. */
 interface Recorded {
     images: string[];
+    videos?: string[];
     subtrees: unknown[];
     loaders: { key: string; load: LoaderFn }[];
 }
@@ -26,6 +29,10 @@ function recordingScope(): { scope: AssetScope; recorded: Recorded } {
         image: (src: string) => { recorded.images.push(src); },
         subtree: (node: unknown) => { recorded.subtrees.push(node); },
         loader: (key: string, load: LoaderFn) => { recorded.loaders.push({ key, load }); },
+        video: (src: string) => { (recorded.videos ??= []).push(src); },
+        fill: (fills: FillResolved | readonly FillResolved[]) => {
+            for (const fill of Array.isArray(fills) ? fills : [fills]) declareFill(fill as FillResolved, scope);
+        },
     } as unknown as AssetScope;
     return { scope, recorded };
 }
@@ -58,13 +65,37 @@ describe('declare3DResources: surface textures', () => {
         expect(recorded.images).toEqual([]);
     });
 
-    it('declares nothing for a Graphics2D surface source', () => {
+    it('declares nothing for a Graphics2D surface source that paints with no asset', () => {
         const { scope, recorded } = recordingScope();
-        const g3 = new Graphics3D().plane({ fill: Tex.surface(new Graphics2D(), { width: 8, height: 8 }) });
+        const source = new Graphics2D().rect({ width: 8, height: 8 }).fill('red');
+        const g3 = new Graphics3D().plane({ fill: Tex.surface(source, { width: 8, height: 8 }) });
 
         declareStatic(g3, scope);
 
         expect(recorded).toEqual({ images: [], subtrees: [], loaders: [] });
+    });
+
+    it("declares the pictures a Graphics2D surface source's fills and strokes paint with", () => {
+        const { scope, recorded } = recordingScope();
+        const source = new Graphics2D()
+            .rect({ width: 8, height: 8 })
+            .fill([{ type: 'image', src: '/wood.png' }, { type: 'video', src: '/clip.mp4' }])
+            .stroke({ weight: 1, fill: { type: 'image', src: '/edge.png' } });
+        const g3 = new Graphics3D().plane({ fill: Tex.surface(source, { width: 8, height: 8 }) });
+
+        declareStatic(g3, scope);
+
+        expect(recorded.images).toEqual(['/wood.png', '/edge.png']);
+        expect(recorded.videos).toEqual(['/clip.mp4']);
+    });
+
+    it("declares a mesh's rasterized image fill", () => {
+        const { scope, recorded } = recordingScope();
+        const g3 = new Graphics3D().box({ width: 1, height: 1, depth: 1, fill: [{ type: 'image', src: '/cat.jpg' }] });
+
+        declareStatic(g3, scope);
+
+        expect(recorded.images).toEqual(['/cat.jpg']);
     });
 
     it('declares both a surface node and an image map on the same mesh', () => {

@@ -12,13 +12,17 @@ import {
     type Canvas3DResourceKind, type Canvas3DResourceLoader,
 } from "./resources";
 import { forEachTexture3D } from "./walk";
+import { fillOps } from "@/attributes/shape/fill/registry";
+import { strokeOps } from "@/attributes/shape/stroke/stroke";
+import type { Graphics2D } from "@/render/graphics2d";
 
-/** Declares every asset a 3D scene or drawable list needs: textures (a shader's and a GPU program's included) as images, models and environment panoramas through the backend's loader, each `Tex.surface` node source as a subtree of the declaring node. A `Graphics2D` surface source declares nothing. */
+/** Declares every asset a 3D scene or drawable list needs: textures (a shader's and a GPU program's included) as images, models and environment panoramas through the backend's loader, each `Tex.surface` node source as a subtree of the declaring node, and what a `Graphics2D` surface source's fills and strokes paint with (a mesh's rasterized fill). */
 export function declare3DResources(g3: Graphics3D | Scene3D, assets: AssetScope): void {
     forEachTexture3D(g3, (value) => {
         if (isSurfaceTexture3D(value)) {
             const source = resolveSurfaceSource(value.source);
             if (source.kind === "node") assets.subtree(source.node);
+            else declarePaints(source.graphics, assets);
             return;
         }
         const src = texture3DSource(value);
@@ -85,4 +89,12 @@ function hdrKind(src: string): Canvas3DResourceKind {
     const lower = src.toLowerCase();
     if (lower.endsWith(".exr")) return "exr";
     return "hdr";
+}
+
+/** The pictures and fonts a recorded `Graphics2D` paints with, declared as a 2D entry's would be. */
+function declarePaints(graphics: Graphics2D, assets: AssetScope): void {
+    for (const op of graphics.ops()) {
+        if (op.kind === "fill") assets.fill(fillOps.resolve(op.fills));
+        else if (op.kind === "stroke") for (const stroke of strokeOps.resolve(op.strokes)) assets.fill(stroke.fill);
+    }
 }

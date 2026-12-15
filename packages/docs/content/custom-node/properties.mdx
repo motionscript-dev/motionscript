@@ -162,6 +162,27 @@ state: {
 },
 ```
 
+### Say what your node can draw
+
+A host offers every kind of fill and a blend mode unless the entry says otherwise. When your node reads only part of a paint, a shader that takes one colour say, declare what it draws: the host then offers nothing else, and a value resolves to what the node draws, other layer types dropped.
+
+```ts
+state: {
+  // The shader reads one colour: no gradients, pictures or blend modes, and no layer opacity.
+  water: Types.fill('#5DB9D4', { types: ['solid'], blend: false, opacity: false }),
+  // Lines take a colour or a gradient.
+  rule: Types.stroke({ weight: 1, fill: 'white' }, { types: ['solid', 'linear-gradient'] }),
+},
+```
+
+| Option | Says |
+| --- | --- |
+| `types` | The layer types drawn: `'solid'`, `'linear-gradient'`, `'radial-gradient'`, `'conic-gradient'`, `'image'`, `'video'`, `'shader'`, `'noise'`, `'fractalNoise'`, `'stripe'`, `'grid'`, `'dotGrid'`, `'canvas3D'`. Absent, every type |
+| `blend: false` | A layer's blend mode is not drawn |
+| `opacity: false` | A layer's opacity is not drawn |
+
+On a `Types.stroke` they say what is drawn of the stroke's paint.
+
 A 3D node does the same through `Paint3D`: `Paint3D.material(state.fill)` paints a surface and `Paint3D.lines(g3, state.stroke, segments)` draws lines (see [3D objects](./graphics-3d/objects)).
 
 `Types.color` stores a normalised `[r, g, b, a]` tuple. Keep it for a colour that is not a paint, such as a light's colour or a value a shader reads, and hand it to a fill where you draw it:
