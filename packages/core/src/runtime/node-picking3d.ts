@@ -6,6 +6,7 @@ import { applyToPoint, invert, type Matrix2D } from "@/attributes/layout/matrix2
 import { resolveCameraPlacement, type CameraData3D } from "@/render3d/camera";
 import type { Scene3D, Scene3DOp } from "@/render3d/scene3d";
 import type { Transform3D } from "@/render3d/transform";
+import type { Material3D } from "@/render3d/material";
 import {
     geometryBounds3D, transformBox3, unionBox3, centeredBox3, corners3, type Box3,
 } from "@/render3d/bounds3d";
@@ -391,6 +392,7 @@ function drawableBox3(op: Scene3DOp, parent: Matrix4, into?: Matrix4): Box3 | nu
     // A model's extent arrives with the file; particles are placed on the GPU.
     if (op.kind === "model" || op.kind === "particles") return null;
     if (!("transform" in op)) return null;
+    if (receivesShadowOnly(op)) return null;
 
     const world = scopeMatrix(parent, op.transform);
     const matrix = into ? multiply4(into, world) : world;
@@ -422,6 +424,16 @@ function drawableBox3(op: Scene3DOp, parent: Matrix4, into?: Matrix4): Box3 | nu
     }
 
     return transformBox3(local, matrix);
+}
+
+/**
+ * A shadow catcher has no pixels of its own, and is usually a floor far wider than what stands on it: counted, it
+ * would turn its node's box into the whole frame, so a click on empty sky selected it.
+ */
+function receivesShadowOnly(op: Scene3DOp): boolean {
+    if (!("material" in op)) return false;
+    const materials = Array.isArray(op.material) ? op.material : [op.material];
+    return materials.length > 0 && materials.every((material: Material3D) => material.type === "shadow");
 }
 
 /**
