@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BufferSource, Input, MP4 } from "mediabunny";
-import { Registry, setTheme, type ProjectDocument, type StillDocument } from "@motionscript/core";
+import { Registry, type ProjectDocument, type StillDocument } from "@motionscript/core";
 import { node, project, still, track } from "./document.fixtures";
 import { createBrowserEngine } from "../src/engine";
 
@@ -23,7 +23,6 @@ const twoFrames = (fill: string): ProjectDocument => project([track("t", solid(f
 
 const cleanup: Array<() => void> = [];
 afterEach(() => {
-    setTheme(undefined);
     vi.restoreAllMocks();
     while (cleanup.length) cleanup.pop()!();
 });

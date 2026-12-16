@@ -2,12 +2,14 @@ import { AssetIndex, type AssetSegment } from "@/assets/asset-index";
 import type { AssetRecord } from "@/assets/record";
 import type { AssetDecl } from "@/assets/scope";
 import type { AudioBusStop, AudioRequest } from "@/attributes/audio/request";
+import { themeScope, withTheme, type ThemeScope } from "@/attributes/shape/fill/color/parser";
 import { isContextProvider } from "@/document/command-traits";
 import { diffClip, jsonEqual } from "@/document/diff";
 import type { ProjectDocument, Track } from "@/document/project";
 import type { TimelinePatch } from "@/document/timeline-patch";
 import type { ClipDocument, NodeSpan } from "@/document/types";
 import type { Node } from "@/components/trees/node/node";
+import type { ThemeTokens } from "@/project/config";
 import type { PropHost } from "@/props/host";
 import type { PropSlot } from "@/props/slot";
 import type { MeasureContext2D } from "@/render/measure-context";
@@ -495,6 +497,11 @@ export class ClipStore {
         entry.steps = this._steps(entry, build, refine);
     }
 
+    /** What the track's clip resolves against: its own theme, else the project's. */
+    private _themeOf(entry: Entry): ThemeScope {
+        return entry.instance?.theme ?? themeScope(themeOf(entry.track.clip) ?? this._project.theme);
+    }
+
     private _drain(entry: Entry): void {
         while (entry.steps && !this._step(entry)) { /* drained */ }
     }
@@ -505,7 +512,8 @@ export class ClipStore {
         entry.running = true;
         let result: IteratorResult<void, void>;
         try {
-            result = steps.next();
+            // A step builds and walks the tree, so it runs in the clip's theme; between steps another may run.
+            result = withTheme(this._themeOf(entry), () => steps.next());
         } finally {
             entry.running = false;
         }
@@ -530,7 +538,7 @@ export class ClipStore {
             profile?.enter("build");
             entry.unready.clear();
             try {
-                const instance = new ClipInstance(entry.track.clip, entry.track.duration, this._scope);
+                const instance = new ClipInstance(entry.track.clip, entry.track.duration, this._scope, this._project.theme);
                 entry.instance = instance;
                 this._compile(entry, (measurer) => instance.build(measurer));
                 entry.issues = issuesOf(entry.track.id, instance);
@@ -640,8 +648,11 @@ export class ClipStore {
                 }
             },
         });
-        let step = sweep.next();
-        while (!step.done) step = sweep.next();
+        const step = instance.run(() => {
+            let next = sweep.next();
+            while (!next.done) next = sweep.next();
+            return next;
+        });
         entry.generation++;
         const refined = step.value;
 
@@ -955,6 +966,6 @@ function sameValue(a: unknown, b: unknown): boolean {
     return true;
 }
 
-function themeOf(clip: ClipDocument): unknown {
+function themeOf(clip: ClipDocument): ThemeTokens | undefined {
     return "theme" in clip ? clip.theme : undefined;
 }

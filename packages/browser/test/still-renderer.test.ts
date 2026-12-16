@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterEach } from "vitest";
 import { comp, node, project, still, track } from "./document.fixtures";
-import { Registry, setTheme, type VisualDocument, type ThemeTokens } from "@motionscript/core";
+import { Registry, type VisualDocument, type ThemeTokens } from "@motionscript/core";
 import { component2d } from "@motionscript/core/sdk";
 import { NothingToDrawError } from "@motionscript/runtime";
 import { createStillRenderer, type StillRenderer } from "../src/still";
@@ -13,9 +13,9 @@ import { snapshotPixels } from "./pixels.fixtures";
  * Two properties matter and neither is visible from the returned bytes, so they
  * are asserted structurally: that repeated renders **reuse one surface**
  * (the whole reason to hold a renderer rather than call `exportScreenshot` in a
- * loop), and that the renderer **applies its own theme** rather than leaving the
- * caller to remember the global `setTheme` — the failure mode there is silent,
- * a token resolving to nothing and the frame rendering with wrong colors.
+ * loop), and that the renderer **resolves against its own theme**, even with
+ * another renderer drawing in another theme at the same time — the failure mode
+ * there is silent, a token resolving to nothing or to the other theme's colour.
  *
  * Private members are reached through `as any`, as the video-window suite does:
  * the surface identity is genuinely internal, and exporting it purely for a test
@@ -146,10 +146,7 @@ describe("StillRenderer", () => {
         expect(centerPixel(r)).toEqual([0, 255, 0, 255]);
     });
 
-    it("resolves theme tokens without the caller touching setTheme", async () => {
-        // Clear the global registry first: if the renderer did not apply its own
-        // theme, "signal" would resolve to nothing and this would not be red.
-        setTheme(undefined);
+    it("resolves theme tokens against its own theme", async () => {
         const r = await make(RED);
 
         await r.render(fullBleed("signal"));
@@ -157,14 +154,16 @@ describe("StillRenderer", () => {
         expect(centerPixel(r)).toEqual([255, 0, 0, 255]);
     });
 
-    it("re-applies its theme after another caller replaced the global one", async () => {
-        const r = await make(RED);
-        await r.render(fullBleed("signal"));
+    it("keeps its own theme while another renderer draws in another, interleaved", async () => {
+        const blue = await make({ colors: { signal: "#0000ff" } });
+        const red = await createStillRenderer({ viewport: VIEWPORT, theme: RED });
 
-        setTheme({ colors: { signal: "#0000ff" } });
-        await r.render(fullBleed("signal"));
+        await Promise.all([red.render(fullBleed("signal")), blue.render(fullBleed("signal"))]);
+        await Promise.all([blue.render(fullBleed("signal")), red.render(fullBleed("var(--signal, #00ff00)"))]);
 
-        expect(centerPixel(r)).toEqual([255, 0, 0, 255]);
+        expect(centerPixel(red)).toEqual([255, 0, 0, 255]);
+        expect(centerPixel(blue)).toEqual([0, 0, 255, 255]);
+        red.dispose();
     });
 
     it("refuses to encode before any frame has been drawn", async () => {

@@ -1,7 +1,6 @@
 import { Size2D } from "@/attributes/layout/size";
 import { AssetManifest } from "@/assets/manifest";
 import { ManifestAssetCatalog } from "@/assets/catalog";
-import { setTheme } from "@/attributes/shape/fill/color/parser";
 import { asProjectDocument, type ProjectDocument } from "@/document/project";
 import type { VisualDocument } from "@/document/types";
 import { assertValidProjectDocument } from "@/document/validate";
@@ -36,9 +35,8 @@ export interface OpenOptions extends SessionSource {
  * Cheap relative to its engine (a surface and a playhead; the caches belong to the engine), so many sessions
  * over one engine is the intended shape: a preview, a filmstrip, an export.
  *
- * The theme is still applied through a process-global registry (`setTheme`), re-applied immediately before
- * anything draws, so concurrent sessions with different themes would contend. Isolating that means threading a
- * context through every colour parse.
+ * Each clip resolves colour names and text variants against its own theme (the project's when it has none),
+ * entered around every piece of work done on its tree, so sessions with different themes can run interleaved.
  */
 export class Session {
     readonly viewport: Size2D;
@@ -71,9 +69,6 @@ export class Session {
         const measurer = engine.platform.createMeasureContext(this._storage);
         const audioDevice = engine.platform.createAudioSink();
         const masterClock = engine.platform.createTicker(this.fps, audioDevice);
-
-        // Before the first measuring pass, which resolves theme tokens.
-        this.applyGlobals();
 
         if (options.target !== undefined) this._renderContext.mount(options.target);
 
@@ -130,7 +125,6 @@ export class Session {
     }
 
     async seekFrame(frame: number): Promise<void> {
-        this.applyGlobals();
         await this._controller.seek(frame);
     }
 
@@ -150,12 +144,10 @@ export class Session {
             );
         }
         this._project = next;
-        this.applyGlobals();
         this._controller.setProject(next);
     }
 
     image(options: Partial<Omit<ExportStillRequest, "project" | "registry">> = {}): Promise<ExportedStill> {
-        this.applyGlobals();
         return this.engine.exporter.exportStill({
             ...options,
             frame: options.frame ?? { kind: "last" },
@@ -166,7 +158,6 @@ export class Session {
     }
 
     export(options: Omit<ExportVideoRequest, "project" | "registry"> = {}): Promise<Uint8Array | void> {
-        this.applyGlobals();
         return this.engine.exporter.exportVideo({
             ...options,
             project: this._project,
@@ -179,11 +170,6 @@ export class Session {
         this._unsubscribe();
         this._controller.dispose();
         this._renderContext.dispose();
-    }
-
-    /** Another session may have written it since. */
-    private applyGlobals(): void {
-        setTheme(this._project.theme);
     }
 
     private readonly _override: { viewport?: Size2D; fps?: number };

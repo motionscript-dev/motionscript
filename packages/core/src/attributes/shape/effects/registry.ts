@@ -41,7 +41,7 @@ import { progressiveBlurEffect, progressiveBlurSpec } from "./implementations/pr
 import { kaleidoscopeEffect, kaleidoscopeSpec } from "./implementations/kaleidoscope";
 import { glassEffect, glassSpec } from "./implementations/glass";
 import { lutEffect, lutSpec } from "./implementations/lut";
-import { EffectData, EffectSurface, EFFECT_OPTION_KEYS } from "./effect-data";
+import { EffectData, EffectSurface, EFFECT_OPTION_KEYS, resolveEffectColor } from "./effect-data";
 import { describeSpec, fillEffectDefaults, type EffectDescriptor, type EffectSpec } from "./spec";
 import type { AssetScope } from "@/assets/scope";
 
@@ -108,6 +108,37 @@ export function resolveEffect(effect: NodeEffect): NodeEffect {
     const filled = spec ? fillEffectDefaults(spec, effect) : effect;
     const data = dataFor(effect.type);
     return data?.resolve ? data.resolve(filled) : filled;
+}
+
+/**
+ * `effects` with every colour parameter parsed to RGBA against the theme in scope, for a renderer that packs them
+ * after the frame is recorded: what it holds then no longer depends on which theme is in scope. Returns `effects`
+ * itself when no colour is a string.
+ */
+export function resolveEffectColors<E extends { readonly type: string }>(effects: readonly E[]): readonly E[] {
+    let out: E[] | null = null;
+    for (let i = 0; i < effects.length; i++) {
+        const resolved = withColorsParsed(effects[i]);
+        if (resolved === effects[i]) continue;
+        (out ??= effects.slice())[i] = resolved;
+    }
+    return out ?? effects;
+}
+
+function withColorsParsed<E extends { readonly type: string }>(effect: E): E {
+    const spec = SPECS.get(effect.type);
+    if (!spec) return effect;
+    const given = effect as unknown as Record<string, unknown>;
+    let out: Record<string, unknown> | null = null;
+    for (const [name, def] of Object.entries(spec.params)) {
+        const value = given[name];
+        if (def.kind === "color" && typeof value === "string") {
+            (out ??= { ...given })[name] = resolveEffectColor(value);
+        } else if (def.kind === "colors" && Array.isArray(value) && value.some((c) => typeof c === "string")) {
+            (out ??= { ...given })[name] = value.map((c) => (typeof c === "string" ? resolveEffectColor(c) : c));
+        }
+    }
+    return (out as E | null) ?? effect;
 }
 
 /** Every registered effect type, in registration order: the roster itself, so a contract test sweeps the whole set rather than a hand-kept list. */

@@ -94,7 +94,7 @@ export type {
 export type { EffectData, EffectMode, EffectSurface, EffectAxis, EffectOptions, ModedEffect } from './effect-data';
 export { EFFECT_OPTION_KEYS, withEffectOptions, resolveEffectAxis, sameEffectAxis } from './effect-data';
 export { resolveEffectColor, sameEffectColor } from './effect-data';
-export { lerpEffect, effectSurface, describeEffect, effectDescriptors } from './registry';
+export { lerpEffect, effectSurface, describeEffect, effectDescriptors, resolveEffectColors } from './registry';
 
 /** The serialisable description of each built-in effect, for a host's UI (see `describeEffect`). */
 export type {

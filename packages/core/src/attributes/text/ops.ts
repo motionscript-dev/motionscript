@@ -24,7 +24,7 @@ export const EMPTY_TEXT_STYLE: TextStyle = Object.freeze({});
 
 
 export interface TextOps {
-    /** A `theme.typography` preset (case-insensitive), or {@link EMPTY_TEXT_STYLE} when none is registered. */
+    /** The `theme.typography` preset of that name (case-insensitive) in the theme in scope, or {@link EMPTY_TEXT_STYLE} when it has none: a missing variant sets nothing. */
     preset(name: string): TextStyle;
     /** The keys `over` sets, laid onto `base`. Returns `base` itself when `over` sets nothing. */
     mergeStyle(base: TextStyle, over: TextStyle | undefined): TextStyle;
@@ -93,7 +93,7 @@ function lerp(from: string, to: string, t: number): string {
     return prefix + to.substring(pre, pre + midLen) + suffix;
 }
 
-// Read per call rather than cached, so a `setTheme` between frames needs no invalidation.
+// Read per call against the theme in scope (`withTheme`), so each clip finds its own.
 function preset(name: string): TextStyle {
     return (getTypographyPreset(name) as TextStyle | undefined) ?? EMPTY_TEXT_STYLE;
 }

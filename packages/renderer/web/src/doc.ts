@@ -1,4 +1,4 @@
-import type { DotGridFillResolved, EnvironmentData3D, FractalNoiseFillResolved, GridFillResolved, NoiseFillResolved, Scene3D, StripeFillResolved } from "@motionscript/core";
+import type { DotGridFillResolved, EnvironmentData3D, FractalNoiseFillResolved, GridFillResolved, NoiseFillResolved, Scene3D, StripeFillResolved, ThemeScope } from "@motionscript/core";
 import type { ModelFile } from "./r3d/gltf";
 // The document both backends draw: a small Figma-like node tree. It stands in
 // for what core's evaluator hands a renderer each frame (transforms, sizes,
@@ -59,6 +59,8 @@ export interface ImageAsset {
     /** A core `Scene3D` drawn into this image at width × height logical px
      *  (× the viewport scale): the shape's device size. */
     scene3d?: Scene3D;
+    /** The theme in scope when the 3D scene was recorded, which its colour strings resolve against when encoded. */
+    theme3d?: ThemeScope;
     /** Device px per logical px a 3D scene renders at (default: the viewport's). */
     scale3d?: number;
     /** A sampled frame's subframe, for a 3D scene: shift x, y in its texels, lens point x, y, light point x, y. */

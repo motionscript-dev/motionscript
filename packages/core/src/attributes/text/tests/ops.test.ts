@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { EMPTY_TEXT_STYLE, textOps } from '../ops';
-import { setTheme } from '@/attributes/shape/fill/color/parser';
+import { withTheme } from '@/attributes/shape/fill/color/parser';
 import { setHostTextFamily } from '@/components/builtins/text/text-defaults';
 
 describe('textOps.lerp', () => {
@@ -68,11 +68,11 @@ describe('textOps.mergeStyle', () => {
 });
 
 describe('textOps.preset', () => {
-    afterEach(() => setTheme());
 
     it('looks a preset up by name, case-insensitively', () => {
-        setTheme({ typography: { header: { fontSize: 96 } } });
-        expect(textOps.preset('HEADER')).toEqual({ fontSize: 96 });
+        withTheme({ typography: { header: { fontSize: 96 } } }, () => {
+            expect(textOps.preset('HEADER')).toEqual({ fontSize: 96 });
+        });
     });
 
     it('gives the empty style for a name nobody registered', () => {

@@ -1,7 +1,8 @@
 export { BlendModes as BLEND_MODES_LIST, NodeBlendModes, getBlendModeHash } from './blend';
 export type { BlendMode, NodeBlendMode } from './blend';
 
-export { setTheme, parseColor, getTypographyPreset } from './color/parser';
+export { parseColor, getTypographyPreset, themeScope, withTheme, activeTheme, NO_THEME } from './color/parser';
+export type { ThemeScope } from './color/parser';
 export type { NormalizedColor, Color } from './color/parser';
 export { lerpColor, colorOps } from './lerp';
 

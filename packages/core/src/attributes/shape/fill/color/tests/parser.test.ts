@@ -1,5 +1,6 @@
-import { describe, it, expect, afterEach, vi } from 'vitest';
-import { parseColor, setTheme, getTypographyPreset } from '@/attributes/shape/fill/color/parser';
+import { describe, it, expect, vi } from 'vitest';
+import { activeTheme, getTypographyPreset, NO_THEME, parseColor, parseColorLiteral, themeScope, withTheme } from '@/attributes/shape/fill/color/parser';
+import type { ThemeTokens } from '@/project/config';
 
 /** Asserts an RGBA tuple matches expected channels within float tolerance. */
 function expectColor(actual: number[], expected: number[], precision = 2) {
@@ -184,25 +185,20 @@ describe('parseColor – opacity suffix', () => {
     });
 
     it('combines a theme color with an opacity suffix', () => {
-        setTheme({ colors: { primary: '#0000ff' } });
-        expectColor(parseColor('primary/90'), [0, 0, 1, 0.9]);
-        setTheme();
+        expectColor(parseColor('primary/90', themeScope({ colors: { primary: '#0000ff' } })), [0, 0, 1, 0.9]);
     });
 });
 
-describe('setTheme – colors', () => {
-    afterEach(() => setTheme()); // clear theme entries between tests
+describe('theme scopes – colors', () => {
+    const scope = (colors: ThemeTokens['colors']) => themeScope({ colors });
 
-    it('registers a named theme color resolvable by name', () => {
-        setTheme({ colors: { signal: '#ff0000' } });
-        expectColor(parseColor('signal'), [1, 0, 0, 1]);
+    it('resolves a named theme color by name', () => {
+        expectColor(parseColor('signal', scope({ signal: '#ff0000' })), [1, 0, 0, 1]);
     });
 
-    it('resolves a name again under a new theme, though it was parsed under the old one', () => {
-        setTheme({ colors: { signal: '#ff0000' } });
-        expectColor(parseColor('signal/50'), [1, 0, 0, 0.5]);
-        setTheme({ colors: { signal: '#00ff00' } });
-        expectColor(parseColor('signal/50'), [0, 1, 0, 0.5]);
+    it('resolves a name against each scope, though it was parsed under another', () => {
+        expectColor(parseColor('signal/50', scope({ signal: '#ff0000' })), [1, 0, 0, 0.5]);
+        expectColor(parseColor('signal/50', scope({ signal: '#00ff00' })), [0, 1, 0, 0.5]);
     });
 
     it('still warns on every unsupported string', () => {
@@ -214,81 +210,132 @@ describe('setTheme – colors', () => {
     });
 
     it('does not corrupt a cached theme color when opacity is applied', () => {
-        setTheme({ colors: { signal: '#ff0000' } });
-        parseColor('signal/20');
-        expectColor(parseColor('signal'), [1, 0, 0, 1]); // still fully opaque
+        const theme = scope({ signal: '#ff0000' });
+        parseColor('signal/20', theme);
+        expectColor(parseColor('signal', theme), [1, 0, 0, 1]); // still fully opaque
     });
 
     it('accepts a pre-normalized tuple', () => {
-        setTheme({ colors: { accent: [0, 0, 1, 1] } });
-        expectColor(parseColor('accent'), [0, 0, 1, 1]);
+        expectColor(parseColor('accent', scope({ accent: [0, 0, 1, 1] })), [0, 0, 1, 1]);
     });
 
     it('takes precedence over a CSS named color', () => {
-        setTheme({ colors: { red: '#0000ff' } });
-        expectColor(parseColor('red'), [0, 0, 1, 1]);
+        expectColor(parseColor('red', scope({ red: '#0000ff' })), [0, 0, 1, 1]);
     });
 
-    it('clears entries when called with no argument', () => {
-        setTheme({ colors: { signal: '#ff0000' } });
-        setTheme();
+    it('lets a colour name one listed before it', () => {
+        expectColor(parseColor('accent', scope({ coral: '#ff0000', accent: 'coral' })), [1, 0, 0, 1]);
+    });
+
+    it('is no theme for null, undefined or an empty theme — a document with no theme reads back as null from storage', () => {
+        expect(themeScope(null)).toBe(NO_THEME);
+        expect(themeScope(undefined)).toBe(NO_THEME);
+        expect(themeScope({})).toBe(NO_THEME);
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-        expect(parseColor('signal')).toEqual([0, 0, 0, 1]);
+        expect(parseColor('signal', themeScope(null))).toEqual([0, 0, 0, 1]);
         warn.mockRestore();
     });
 
-    it('clears entries when called with null — a document with no theme reads back that way from storage', () => {
-        setTheme({ colors: { signal: '#ff0000' } });
-        setTheme(null);
-        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-        expect(parseColor('signal')).toEqual([0, 0, 0, 1]);
-        warn.mockRestore();
+    it('is made once per tokens object', () => {
+        const tokens = { colors: { signal: '#ff0000' } };
+        expect(themeScope(tokens)).toBe(themeScope(tokens));
     });
 
     it('flattens a nested color group to dash-joined names', () => {
-        setTheme({ colors: { signal: { 500: '#0ea5e9' } } });
-        expectColor(parseColor('signal-500'), parseColor('#0ea5e9'));
+        expectColor(parseColor('signal-500', scope({ signal: { 500: '#0ea5e9' } })), parseColor('#0ea5e9'));
     });
 
     it('flattens numeric group keys and supports an opacity suffix on them', () => {
-        setTheme({ colors: { signal: { 100: '#ff0000', 900: '#0000ff' } } });
-        expectColor(parseColor('signal-100'), [1, 0, 0, 1]);
-        expectColor(parseColor('signal-900/50'), [0, 0, 1, 0.5]);
+        const theme = scope({ signal: { 100: '#ff0000', 900: '#0000ff' } });
+        expectColor(parseColor('signal-100', theme), [1, 0, 0, 1]);
+        expectColor(parseColor('signal-900/50', theme), [0, 0, 1, 0.5]);
     });
 
     it('flattens arbitrarily deep nesting', () => {
-        setTheme({ colors: { a: { b: { c: '#00ff00' } } } });
-        expectColor(parseColor('a-b-c'), [0, 1, 0, 1]);
+        expectColor(parseColor('a-b-c', scope({ a: { b: { c: '#00ff00' } } })), [0, 1, 0, 1]);
     });
 
     it('lowercases keys (camelCase resolves only in lowercased form)', () => {
-        setTheme({ colors: { signalPrimary: '#ff0000' } });
-        expectColor(parseColor('signalprimary'), [1, 0, 0, 1]);
+        expectColor(parseColor('signalprimary', scope({ signalPrimary: '#ff0000' })), [1, 0, 0, 1]);
     });
 });
 
-describe('setTheme – typography', () => {
-    afterEach(() => setTheme());
+describe('withTheme', () => {
+    it('resolves names against the scope it entered, and puts the previous one back', () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        withTheme({ colors: { signal: '#ff0000' } }, () => {
+            expectColor(parseColor('signal'), [1, 0, 0, 1]);
+            withTheme({ colors: { signal: '#00ff00' } }, () => expectColor(parseColor('signal'), [0, 1, 0, 1]));
+            expectColor(parseColor('signal'), [1, 0, 0, 1]);
+        });
+        expect(activeTheme()).toBe(NO_THEME);
+        expect(parseColor('signal')).toEqual([0, 0, 0, 1]);
+        warn.mockRestore();
+    });
 
-    it('registers a preset resolvable by variant name', () => {
-        setTheme({ typography: { header: { fontSize: 96, fontWeight: 700 } } });
-        expect(getTypographyPreset('header')).toEqual({ fontSize: 96, fontWeight: 700 });
+    it('puts the previous scope back when the body throws', () => {
+        expect(() => withTheme({ colors: { signal: '#ff0000' } }, () => { throw new Error('boom'); })).toThrow('boom');
+        expect(activeTheme()).toBe(NO_THEME);
+    });
+
+    it('refuses a body that returns a promise, whose continuation would run outside the scope', () => {
+        expect(() => withTheme({ colors: { signal: '#ff0000' } }, async () => {})).toThrow(/synchronous/);
+        expect(activeTheme()).toBe(NO_THEME);
+    });
+});
+
+describe('var(--token, fallback)', () => {
+    const theme = themeScope({ colors: { surface: '#0000ff', ring: { 500: '#00ff00' } } });
+
+    it('is the theme token when the theme has it', () => {
+        expectColor(parseColor('var(--surface, #ff0000)', theme), [0, 0, 1, 1]);
+        expectColor(parseColor('var(--ring-500, #ff0000)', theme), [0, 1, 0, 1]);
+    });
+
+    it('is its fallback with no theme, exactly as the literal parses', () => {
+        expect(parseColor('var(--surface, #15130e)')).toEqual(parseColor('#15130e'));
+        expect(parseColor('var(--rule, white/15)')).toEqual(parseColor('white/15'));
+        expect(parseColor('var(--rule, rgb(10 20 30 / 0.5))')).toEqual(parseColor('rgb(10 20 30 / 0.5)'));
+    });
+
+    it('is its fallback when the theme lacks the token', () => {
+        expectColor(parseColor('var(--accent, #ff0000)', theme), [1, 0, 0, 1]);
+    });
+
+    it('takes another var() as its fallback', () => {
+        expectColor(parseColor('var(--accent, var(--surface, #ff0000))', theme), [0, 0, 1, 1]);
+    });
+
+    it('is unsupported with no token and no fallback', () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        expect(parseColor('var(--accent)')).toEqual([0, 0, 0, 1]);
+        expect(warn).toHaveBeenCalledTimes(1);
+        warn.mockRestore();
+    });
+
+    it('reads as its fallback where no theme exists (colorOps.literal)', () => {
+        expect(parseColorLiteral('var(--surface, #15130e)')).toEqual(parseColor('#15130e'));
+        expect(parseColorLiteral('var(--surface)')).toBeNull();
+    });
+});
+
+describe('theme scopes – typography', () => {
+    it('finds a preset by variant name', () => {
+        const theme = themeScope({ typography: { header: { fontSize: 96, fontWeight: 700 } } });
+        expect(getTypographyPreset('header', theme)).toEqual({ fontSize: 96, fontWeight: 700 });
     });
 
     it('looks up case-insensitively', () => {
-        setTheme({ typography: { Header: { fontSize: 96 } } });
-        expect(getTypographyPreset('HEADER')).toEqual({ fontSize: 96 });
+        expect(getTypographyPreset('HEADER', themeScope({ typography: { Header: { fontSize: 96 } } }))).toEqual({ fontSize: 96 });
     });
 
-    it('returns undefined for an unregistered variant', () => {
-        setTheme({ typography: { header: { fontSize: 96 } } });
-        expect(getTypographyPreset('missing')).toBeUndefined();
-    });
-
-    it('clears presets when called with no argument', () => {
-        setTheme({ typography: { header: { fontSize: 96 } } });
-        setTheme();
+    it('returns undefined for a variant the theme lacks, and in no theme', () => {
+        expect(getTypographyPreset('missing', themeScope({ typography: { header: { fontSize: 96 } } }))).toBeUndefined();
         expect(getTypographyPreset('header')).toBeUndefined();
+    });
+
+    it('reads the scope withTheme entered', () => {
+        withTheme({ typography: { header: { fontSize: 96 } } }, () => expect(getTypographyPreset('header')).toEqual({ fontSize: 96 }));
     });
 });
 

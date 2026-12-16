@@ -3,7 +3,7 @@
 
 import {
     AssetManager, AudioSink, ClipStore, AssetTimeline, ManifestAssetCatalog, type ProjectDocument, type Registry,
-    renderSettled, setTheme, StateEvaluator, StorageAdapter,
+    renderSettled, StateEvaluator, StorageAdapter,
 } from "@motionscript/core";
 import type { RgbaImage } from "../doc";
 import type { WgpuRenderContext } from "./context";
@@ -102,7 +102,6 @@ export interface Media { images: Record<string, string>; videos?: Record<string,
 
 export async function drawFrameAt(project: ProjectDocument, registry: Registry, ctx: WgpuRenderContext, frame: number | "last", media: Media = { images: {} }) {
     const { fps, viewport } = project as Required<ProjectDocument>;
-    setTheme(project.theme as never);
     const image = Object.fromEntries(Object.entries(media.images).map(([key, src]) => [key, { src, width: 0, height: 0, sizeBytes: 0 }]));
     const videos = media.videos ?? {};
     const video = Object.fromEntries(Object.entries(videos).map(([key, v]) => [key, { src: v.url, width: 0, height: 0, duration: v.duration, sizeBytes: 0 }]));

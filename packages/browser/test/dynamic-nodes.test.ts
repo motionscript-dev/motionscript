@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach } from "vitest";
 import compilerWasmUrl from "esbuild-wasm/esbuild.wasm?url";
-import { Node2D, Rect, setTheme, type NodeConstructor } from "@motionscript/core";
+import { Node2D, Rect, type NodeConstructor } from "@motionscript/core";
 import { component2d } from "@motionscript/core/sdk";
 
 import { still, node as specNode } from "./document.fixtures";
@@ -67,7 +67,6 @@ const bare = (key: string, specifier = "@motionscript/sdk", body = "") => `
 
 const cleanup: Array<() => void> = [];
 afterEach(() => {
-    setTheme(undefined);
     while (cleanup.length) cleanup.pop()!();
 });
 

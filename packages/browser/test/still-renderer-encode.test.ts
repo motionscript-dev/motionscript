@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { setTheme, type ThemeTokens } from "@motionscript/core";
+import type { ThemeTokens } from "@motionscript/core";
 import { node, project, still, track } from "./document.fixtures";
 import { createStillRenderer, type StillRenderer } from "../src/still";
 import { snapshotPixels } from "./pixels.fixtures";
@@ -20,7 +20,6 @@ beforeAll(async () => {
 
 const made: StillRenderer[] = [];
 afterEach(() => {
-    setTheme(undefined);
     vi.restoreAllMocks();
     while (made.length) made.pop()!.dispose();
 });
@@ -295,8 +294,7 @@ describe("precedence between the renderer and a document", () => {
         expect((renderer as unknown as { renderContext: { surface: unknown } }).renderContext.surface).toBe(surface);
     });
 
-    it("applies the theme it was given, replaces it, and draws without one when cleared", async () => {
-        setTheme(undefined);
+    it("applies the theme it was given, and replaces it", async () => {
         const renderer = await make({ theme: RED });
 
         await renderer.render(fullBleed("signal"));

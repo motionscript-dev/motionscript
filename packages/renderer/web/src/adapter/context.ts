@@ -4,7 +4,7 @@
 // otherwise a world alpha multiplied into every paint.
 
 import {
-    alignmentOps, AUTOFIT_PROBE_SIZE, forEachTexture3D, isStrokeMarker, isSurfaceTexture3D, resolveSurfaceSource, resolveVideoTimestamp,
+    activeTheme, alignmentOps, AUTOFIT_PROBE_SIZE, resolveEffectColors, forEachTexture3D, isStrokeMarker, isSurfaceTexture3D, resolveSurfaceSource, resolveVideoTimestamp,
     type Alignment, type BooleanOperation, CanvasRenderContext2D, type Clip, type FillResolved, fillOps, type FontStyle, type Graphics2D,
     type MaskOptions, type NodeRenderState, type RenderContext2D, type RenderIssue, type ShadowResolved, shadowOps, type Size2D, type StrokeResolved, strokeOps,
     type TextSegment, type TileRect, type TransformState, type Vector2, type EnvironmentData3D, type RenderSample, motionBlurShutter,
@@ -179,6 +179,7 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
             const images = new Proxy({} as Record<string, ImageAsset>, { get: (_, src) => (typeof src === "string" ? this.image(src) ?? undefined : undefined) });
             const storage = this.storage;
             const a = this.doc.addScene3D(scene as never, w, h, { images, surfaces, panorama: (e) => storage?.panorama?.(e) ?? null, model: (src) => storage?.model?.(src) ?? null });
+            a.theme3d = activeTheme();
             a.scale3d = ratio;
             const sample = this.sampleShift();
             if (sample) {
@@ -371,7 +372,7 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
         const fx = this.motionBlur((state.effects ?? []).filter((e) => e.mode !== "backdrop"));
         for (const e of fx) if (e.type === "shader") this.checkShader("effect", e);
         if (fx.length) {
-            g.effects = fx;
+            g.effects = resolveEffectColors(fx) as typeof fx;
             g.effectBox = [-w / 2, -h / 2, w, h];
             g.effectTime = this.elapsed();
         }
@@ -515,7 +516,7 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
                 painted = true;
             } else if (op.kind === "effects") {
                 const fx = this.motionBlur((op.effects as any[]).filter((e) => e.mode !== "backdrop"));
-                if (fx.length) segments.set(groupStart, fx);
+                if (fx.length) segments.set(groupStart, resolveEffectColors(fx) as any[]);
                 groupStart = i + 1;
                 painted = false;
             }
@@ -992,7 +993,7 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
     private mediaPreset(node: Node, f: unknown, bounds: [number, number, number, number]) {
         const pixel = this.pixelAdjustments(f);
         if (!pixel.length || ((f as any).preset.intensity ?? 1) <= 0) return;
-        node.effects = pixel.map((a: any) => ({ ...a, clip: true }));
+        node.effects = resolveEffectColors(pixel.map((a: any) => ({ ...a, clip: true }))) as object[];
         node.effectBox = [bounds[0], bounds[1], bounds[2] - bounds[0], bounds[3] - bounds[1]];
         node.effectTime = this.elapsed();
     }
@@ -1471,7 +1472,7 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
             const [x, y, w, h] = this.viewportBox();
             silhouette = { path: new PathBuilder().moveTo(x, y).lineTo(x + w, y).lineTo(x + w, y + h).lineTo(x, y + h).close().build() };
         }
-        this.leaf(this.cur, silhouette, { effects, effectBox: [-width / 2, -height / 2, width, height], effectTime: this.elapsed() });
+        this.leaf(this.cur, silhouette, { effects: resolveEffectColors(effects) as any[], effectBox: [-width / 2, -height / 2, width, height], effectTime: this.elapsed() });
     }
     override endEffects(): void {}
 

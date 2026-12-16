@@ -1,3 +1,4 @@
+import { activeTheme, NO_THEME, type ThemeScope, withTheme } from "@/attributes/shape/fill/color/parser";
 import type { SlotObserver } from "./observer";
 
 /** A captured state of a {@link PropSlot} (the thunk it was bound to, or the plain value), from {@link PropSlot.snapshot} to {@link PropSlot.restoreFrom}. */
@@ -37,6 +38,8 @@ export function bindingKeyword(fn: unknown): string | undefined {
 export class PropSlot<T> {
     private _value: T;
     private _fn: (() => T) | null = null;
+    /** The theme in scope when bound, which a binding keeps: a host may read the slot outside any scope, or in another clip's. */
+    private _theme: ThemeScope | null = null;
     private _running = false;
 
     /** `_host` and `_name` only label the slot for an observer — see `slotLabel`. */
@@ -58,7 +61,8 @@ export class PropSlot<T> {
         if (!this._fn || this._running) return this._value;
         this._running = true;
         try {
-            return (this._value = this._fn());
+            const theme = this._theme;
+            return (this._value = theme === null ? this._fn() : withTheme(theme, this._fn));
         } finally {
             this._running = false;
         }
@@ -67,12 +71,16 @@ export class PropSlot<T> {
     set(value: T): void {
         if (_observer !== null) _observer.write(this);
         this._fn = null;
+        this._theme = null;
         this._value = value;
     }
 
+    /** A binding made with no theme in scope follows whichever scope reads it. */
     bind(fn: () => T): void {
         if (_observer !== null) _observer.write(this);
         this._fn = fn;
+        const theme = activeTheme();
+        this._theme = theme === NO_THEME ? null : theme;
     }
 
     /** Freeze a bound slot at what it currently computes. */
@@ -81,6 +89,7 @@ export class PropSlot<T> {
         if (_observer !== null) _observer.write(this);
         this._value = this.get();
         this._fn = null;
+        this._theme = null;
     }
 
     isBound(): boolean {
@@ -104,6 +113,7 @@ export class PropSlot<T> {
     /** Releases the bound closure and the value slot. The slot is inert after this. */
     dispose(): void {
         this._fn = null;
+        this._theme = null;
         this._value = undefined as unknown as T;
     }
 }

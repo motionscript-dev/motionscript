@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { QUALITY_HIGH, QUALITY_LOW, type VideoCodec } from "mediabunny";
-import { Fills, setTheme, type ThemeTokens } from "@motionscript/core";
+import { Fills, type ThemeTokens } from "@motionscript/core";
 import { createStillRenderer } from "../src/still";
 import { motionGraphicsBitrate } from "@motionscript/runtime";
 import { requireAac, requireAvc } from "./encoders.fixtures";
@@ -76,7 +76,6 @@ afterEach(() => {
     seen.mixed.length = 0;
     seen.probes.length = 0;
     seen.probeAnswer = null;
-    setTheme(undefined);
     vi.restoreAllMocks();
 });
 
@@ -322,8 +321,7 @@ describe("what is drawn before it is encoded", () => {
         }
     });
 
-    it("is the same for a themed document, whatever the global theme was", async () => {
-        setTheme({ colors: { signal: "#ff00ff" } });
+    it("is the same for a themed document", async () => {
         const doc = { ...scene("signal"), theme: TEAL };
 
         await render({ document: doc });

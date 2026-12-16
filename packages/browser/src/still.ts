@@ -74,9 +74,8 @@ function mimeOf(format: ScreenshotFormat): string {
  * renderer.dispose();
  * ```
  *
- * **The theme is process-global in core.** {@link render} re-applies its theme before every draw, so renderers with
- * different themes each draw correctly, but anything else calling `setTheme` between a render and a read of the
- * surface is overwritten by the next render.
+ * A document's own theme wins over the renderer's `theme`, which is only for a document that carries none. Each
+ * render resolves against its own, so renderers with different themes can render interleaved.
  *
  * **One surface, one caller at a time.** The next render draws over the surface between a render and the encode of
  * its result, so callers sharing a renderer must be queued (as `session.image()` does).
