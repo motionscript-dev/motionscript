@@ -78,6 +78,11 @@ scene, such as [`@motionscript/browser`](https://github.com/motionscript-dev/mot
 - **`language` and `theme` can be tweened or bound.** The listing is re-coloured
   from the props on the next frame, keeping the token identities a highlight
   already names.
+- **The document's theme reaches only the line numbers**, in its `muted`
+  (else a slate grey). The syntax colours are the highlight theme's, a palette
+  of their own with no conventional names, so they and the row band stay as
+  written; a highlight style may name theme tokens itself
+  (`var(--accent, #5e81ac)`).
 - **`\r\n` and a lone `\r` are line breaks**, in `code` and in the text a command
   brings in; the node's `code` reads back with `\n` after its first command.
 - **Edits are diffed within a budget.** Lines are paired by the same text at the
