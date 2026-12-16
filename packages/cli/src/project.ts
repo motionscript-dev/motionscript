@@ -77,7 +77,7 @@ export interface EngineOptions {
     software?: boolean;
     ffmpegPath?: string;
     onMessage?: (message: { type: string; text: string }) => void;
-    /** Families from the machine's font cache to serve beside the project's own (`still --style`). */
+    /** Families from the machine's font cache to serve beside the project's own (`still --theme`). */
     fontCache?: CachedFamily[];
 }
 

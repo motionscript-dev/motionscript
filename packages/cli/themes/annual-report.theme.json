@@ -1,0 +1,180 @@
+{
+  "format": 1,
+  "id": "annual-report",
+  "name": "Annual Report",
+  "revision": 1,
+  "description": "Ivory, one deep green and sand, a newspaper serif with a few monospaced labels and hairline rules drawn left to right.",
+  "tags": {
+    "mood": [
+      "calm",
+      "serious"
+    ],
+    "energy": "calm",
+    "use": [
+      "report",
+      "finance",
+      "corporate"
+    ]
+  },
+  "colors": [
+    {
+      "id": "background",
+      "name": "Background",
+      "value": "#F6F2E9",
+      "usage": "Scene ground: most of every frame."
+    },
+    {
+      "id": "surface",
+      "name": "Surface",
+      "value": "#FFFFFF",
+      "usage": "Panels, cards and chart plot areas."
+    },
+    {
+      "id": "ink",
+      "name": "Ink",
+      "value": "#1C1F1D",
+      "usage": "Main text and strokes."
+    },
+    {
+      "id": "muted",
+      "name": "Muted",
+      "value": "#6E6A60",
+      "usage": "Secondary text and axis labels."
+    },
+    {
+      "id": "primary",
+      "name": "Primary",
+      "value": "#1F5A44",
+      "usage": "Key shapes and the first data series."
+    },
+    {
+      "id": "secondary",
+      "name": "Secondary",
+      "value": "#D9D0BD",
+      "usage": "Supporting shapes."
+    },
+    {
+      "id": "accent",
+      "name": "Accent",
+      "value": "#B9852A",
+      "usage": "The one thing to look at."
+    },
+    {
+      "id": "rule",
+      "name": "Rule",
+      "value": "#D9D0BD",
+      "usage": "Grid lines, dividers and borders."
+    }
+  ],
+  "fonts": [
+    {
+      "id": "newsreader",
+      "family": "Newsreader",
+      "weights": [
+        400
+      ],
+      "source": "google",
+      "fallback": "Inter"
+    },
+    {
+      "id": "ibm-plex-mono",
+      "family": "IBM Plex Mono",
+      "weights": [
+        400
+      ],
+      "source": "google",
+      "fallback": "JetBrains Mono"
+    }
+  ],
+  "text": [
+    {
+      "id": "title",
+      "name": "Title",
+      "font": "newsreader",
+      "fontSize": 160,
+      "fontWeight": 400,
+      "letterSpacing": -3,
+      "lineHeight": 1.05,
+      "color": "ink",
+      "usage": "One per scene: a few words."
+    },
+    {
+      "id": "heading",
+      "name": "Heading",
+      "font": "newsreader",
+      "fontSize": 92,
+      "fontWeight": 400,
+      "letterSpacing": -1,
+      "lineHeight": 1.1,
+      "color": "ink",
+      "usage": "Section and slide headings."
+    },
+    {
+      "id": "body",
+      "name": "Body",
+      "font": "newsreader",
+      "fontSize": 44,
+      "fontWeight": 400,
+      "lineHeight": 1.35,
+      "color": "ink",
+      "usage": "Running text; every text starts from it."
+    },
+    {
+      "id": "label",
+      "name": "Label",
+      "font": "ibm-plex-mono",
+      "fontSize": 26,
+      "fontWeight": 400,
+      "color": "muted",
+      "usage": "Labels, captions and axis text."
+    },
+    {
+      "id": "figure",
+      "name": "Figure",
+      "font": "newsreader",
+      "fontSize": 460,
+      "fontWeight": 400,
+      "letterSpacing": -10,
+      "lineHeight": 1,
+      "color": "primary",
+      "usage": "A single number the scene is about."
+    }
+  ],
+  "roles": {
+    "background": "background",
+    "foreground": "ink",
+    "text": "body",
+    "accent": "accent",
+    "series": [
+      "primary",
+      "secondary",
+      "accent"
+    ]
+  },
+  "motion": {
+    "entrance": {
+      "kind": "fade",
+      "seconds": 0.5
+    },
+    "stagger": 0.12,
+    "eases": {
+      "enter": {
+        "kind": "out",
+        "args": "cubic"
+      },
+      "exit": {
+        "kind": "in",
+        "args": "cubic"
+      },
+      "move": {
+        "kind": "inOut",
+        "args": "quart"
+      }
+    },
+    "overshoot": 1
+  },
+  "avoid": [
+    "bold weights",
+    "bounce"
+  ]
+}

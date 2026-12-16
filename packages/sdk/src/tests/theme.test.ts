@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -246,5 +246,14 @@ describe("theme.schema.json", () => {
         expect(validate(schema, MOTIONSCRIPT)).toEqual([]);
         expect(validate(schema, { ...MOTIONSCRIPT, colour: [] })).toEqual(["$.colour: not allowed"]);
         expect(validate(schema, { ...MOTIONSCRIPT, rules: [{ kind: "sparkle" }] })).toEqual(["$.rules[0]: matches 0 of oneOf, not 1"]);
+    });
+
+    // The built-in themes the CLI ships are the format's largest corpus.
+    const builtIns = resolve(here, "../../../cli/themes");
+    it.each(readdirSync(builtIns).filter((f) => f.endsWith(".theme.json")))("accepts and compiles the built-in %s", (file) => {
+        const theme = JSON.parse(readFileSync(resolve(builtIns, file), "utf8")) as Theme;
+        expect(validate(schema, theme)).toEqual([]);
+        expect(checkTheme(theme)).toEqual([]);
+        expect(compileTheme(theme).typography?.default).toBeDefined();
     });
 });

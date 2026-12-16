@@ -1,0 +1,186 @@
+{
+  "format": 1,
+  "id": "emerald-ledger",
+  "name": "Emerald Ledger",
+  "revision": 1,
+  "description": "Emerald and coral on warm paper, one sans throughout: figures on white cards.",
+  "tags": {
+    "mood": [
+      "trustworthy",
+      "calm"
+    ],
+    "energy": "steady",
+    "use": [
+      "finance",
+      "report",
+      "data"
+    ]
+  },
+  "colors": [
+    {
+      "id": "background",
+      "name": "Background",
+      "value": "#F6F5F1",
+      "usage": "Scene ground: most of every frame."
+    },
+    {
+      "id": "surface",
+      "name": "Surface",
+      "value": "#FFFFFF",
+      "usage": "Panels, cards and chart plot areas."
+    },
+    {
+      "id": "ink",
+      "name": "Ink",
+      "value": "#14213D",
+      "usage": "Main text and strokes."
+    },
+    {
+      "id": "muted",
+      "name": "Muted",
+      "value": "#6B7280",
+      "usage": "Secondary text and axis labels."
+    },
+    {
+      "id": "primary",
+      "name": "Primary",
+      "value": "#0F8B6C",
+      "usage": "Key shapes and the first data series."
+    },
+    {
+      "id": "secondary",
+      "name": "Secondary",
+      "value": "#7CC8B0",
+      "usage": "Supporting shapes."
+    },
+    {
+      "id": "accent",
+      "name": "Accent",
+      "value": "#E4572E",
+      "usage": "The one thing to look at."
+    },
+    {
+      "id": "rule",
+      "name": "Rule",
+      "value": "#E5E2DA",
+      "usage": "Grid lines, dividers and borders."
+    }
+  ],
+  "fonts": [
+    {
+      "id": "inter",
+      "family": "Inter",
+      "weights": [
+        500,
+        600,
+        700
+      ],
+      "source": "google",
+      "fallback": "Inter"
+    },
+    {
+      "id": "jetbrains-mono",
+      "family": "JetBrains Mono",
+      "weights": [
+        400
+      ],
+      "source": "google",
+      "fallback": "JetBrains Mono"
+    }
+  ],
+  "text": [
+    {
+      "id": "title",
+      "name": "Title",
+      "font": "inter",
+      "fontSize": 120,
+      "fontWeight": 700,
+      "letterSpacing": -3,
+      "lineHeight": 1.05,
+      "color": "ink",
+      "usage": "One per scene: a few words."
+    },
+    {
+      "id": "heading",
+      "name": "Heading",
+      "font": "inter",
+      "fontSize": 64,
+      "fontWeight": 600,
+      "letterSpacing": -1,
+      "lineHeight": 1.1,
+      "color": "ink",
+      "usage": "Section and slide headings."
+    },
+    {
+      "id": "body",
+      "name": "Body",
+      "font": "inter",
+      "fontSize": 40,
+      "fontWeight": 500,
+      "lineHeight": 1.35,
+      "color": "ink",
+      "usage": "Running text; every text starts from it."
+    },
+    {
+      "id": "label",
+      "name": "Label",
+      "font": "inter",
+      "fontSize": 24,
+      "fontWeight": 500,
+      "letterSpacing": 1,
+      "color": "muted",
+      "usage": "Labels, captions and axis text."
+    },
+    {
+      "id": "figure",
+      "name": "Figure",
+      "font": "inter",
+      "fontSize": 240,
+      "fontWeight": 700,
+      "letterSpacing": -6,
+      "lineHeight": 1,
+      "color": "primary",
+      "usage": "A single number the scene is about."
+    }
+  ],
+  "roles": {
+    "background": "background",
+    "foreground": "ink",
+    "text": "body",
+    "accent": "accent",
+    "series": [
+      "primary",
+      "secondary",
+      "accent"
+    ]
+  },
+  "motion": {
+    "entrance": {
+      "kind": "rise",
+      "seconds": 0.4
+    },
+    "stagger": 0.07,
+    "eases": {
+      "enter": {
+        "kind": "out",
+        "args": {
+          "type": "back",
+          "overshoot": 1.1
+        }
+      },
+      "exit": {
+        "kind": "in",
+        "args": "cubic"
+      },
+      "move": {
+        "kind": "inOut",
+        "args": "cubic"
+      }
+    },
+    "overshoot": 1.1
+  },
+  "avoid": [
+    "coral for anything but the one number that fell",
+    "decorative type"
+  ]
+}

@@ -1,0 +1,169 @@
+{
+  "format": 1,
+  "id": "terminal-green",
+  "name": "Terminal Green",
+  "revision": 1,
+  "description": "Phosphor green on near-black, one monospaced family, text that types itself.",
+  "tags": {
+    "mood": [
+      "hacker",
+      "technical"
+    ],
+    "energy": "steady",
+    "use": [
+      "developer",
+      "code",
+      "security"
+    ]
+  },
+  "colors": [
+    {
+      "id": "background",
+      "name": "Background",
+      "value": "#0C0F0A",
+      "usage": "Scene ground: most of every frame."
+    },
+    {
+      "id": "surface",
+      "name": "Surface",
+      "value": "#141A12",
+      "usage": "Panels, cards and chart plot areas."
+    },
+    {
+      "id": "ink",
+      "name": "Ink",
+      "value": "#C6F7C3",
+      "usage": "Main text and strokes."
+    },
+    {
+      "id": "muted",
+      "name": "Muted",
+      "value": "#6B8F67",
+      "usage": "Secondary text and axis labels."
+    },
+    {
+      "id": "primary",
+      "name": "Primary",
+      "value": "#39FF14",
+      "usage": "Key shapes and the first data series."
+    },
+    {
+      "id": "secondary",
+      "name": "Secondary",
+      "value": "#F5C518",
+      "usage": "Supporting shapes."
+    },
+    {
+      "id": "accent",
+      "name": "Accent",
+      "value": "#FF5F56",
+      "usage": "The one thing to look at."
+    },
+    {
+      "id": "rule",
+      "name": "Rule",
+      "value": "#243022",
+      "usage": "Grid lines, dividers and borders."
+    }
+  ],
+  "fonts": [
+    {
+      "id": "ibm-plex-mono",
+      "family": "IBM Plex Mono",
+      "weights": [
+        400,
+        700
+      ],
+      "source": "google",
+      "fallback": "JetBrains Mono"
+    }
+  ],
+  "text": [
+    {
+      "id": "title",
+      "name": "Title",
+      "font": "ibm-plex-mono",
+      "fontSize": 96,
+      "fontWeight": 700,
+      "lineHeight": 1.05,
+      "color": "ink",
+      "usage": "One per scene: a few words."
+    },
+    {
+      "id": "heading",
+      "name": "Heading",
+      "font": "ibm-plex-mono",
+      "fontSize": 56,
+      "fontWeight": 700,
+      "lineHeight": 1.1,
+      "color": "ink",
+      "usage": "Section and slide headings."
+    },
+    {
+      "id": "body",
+      "name": "Body",
+      "font": "ibm-plex-mono",
+      "fontSize": 34,
+      "fontWeight": 400,
+      "lineHeight": 1.35,
+      "color": "ink",
+      "usage": "Running text; every text starts from it."
+    },
+    {
+      "id": "label",
+      "name": "Label",
+      "font": "ibm-plex-mono",
+      "fontSize": 22,
+      "fontWeight": 400,
+      "letterSpacing": 1,
+      "color": "muted",
+      "usage": "Labels, captions and axis text."
+    },
+    {
+      "id": "figure",
+      "name": "Figure",
+      "font": "ibm-plex-mono",
+      "fontSize": 200,
+      "fontWeight": 700,
+      "lineHeight": 1,
+      "color": "primary",
+      "usage": "A single number the scene is about."
+    }
+  ],
+  "roles": {
+    "background": "background",
+    "foreground": "ink",
+    "text": "body",
+    "accent": "accent",
+    "series": [
+      "primary",
+      "secondary",
+      "accent"
+    ]
+  },
+  "motion": {
+    "entrance": {
+      "kind": "type",
+      "seconds": 0.6
+    },
+    "stagger": 0.06,
+    "eases": {
+      "enter": {
+        "kind": "linear"
+      },
+      "exit": {
+        "kind": "in",
+        "args": "cubic"
+      },
+      "move": {
+        "kind": "inOut",
+        "args": "cubic"
+      }
+    },
+    "overshoot": 1
+  },
+  "avoid": [
+    "proportional type",
+    "gradients"
+  ]
+}

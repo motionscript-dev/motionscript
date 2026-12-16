@@ -1,0 +1,188 @@
+{
+  "format": 1,
+  "id": "swiss-night",
+  "name": "Swiss Night",
+  "revision": 1,
+  "description": "Paper ink on a deep blue ground in the International Typographic Style: one huge condensed figure, a sentence under it.",
+  "tags": {
+    "mood": [
+      "bold",
+      "editorial"
+    ],
+    "energy": "steady",
+    "use": [
+      "data",
+      "poster",
+      "stats"
+    ]
+  },
+  "colors": [
+    {
+      "id": "background",
+      "name": "Background",
+      "value": "#0D1F45",
+      "usage": "Scene ground: most of every frame."
+    },
+    {
+      "id": "surface",
+      "name": "Surface",
+      "value": "#2A4170",
+      "usage": "Panels, cards and chart plot areas."
+    },
+    {
+      "id": "ink",
+      "name": "Ink",
+      "value": "#EEECE5",
+      "usage": "Main text and strokes."
+    },
+    {
+      "id": "muted",
+      "name": "Muted",
+      "value": "#8E9AB5",
+      "usage": "Secondary text and axis labels."
+    },
+    {
+      "id": "primary",
+      "name": "Primary",
+      "value": "#EEECE5",
+      "usage": "Key shapes and the first data series."
+    },
+    {
+      "id": "secondary",
+      "name": "Secondary",
+      "value": "#8E9AB5",
+      "usage": "Supporting shapes."
+    },
+    {
+      "id": "accent",
+      "name": "Accent",
+      "value": "#F2C14E",
+      "usage": "The one thing to look at."
+    },
+    {
+      "id": "rule",
+      "name": "Rule",
+      "value": "#2A4170",
+      "usage": "Grid lines, dividers and borders."
+    }
+  ],
+  "fonts": [
+    {
+      "id": "big-shoulders-display",
+      "family": "Big Shoulders Display",
+      "weights": [
+        600,
+        900
+      ],
+      "source": "google",
+      "fallback": "Inter"
+    },
+    {
+      "id": "instrument-sans",
+      "family": "Instrument Sans",
+      "weights": [
+        600
+      ],
+      "source": "google",
+      "fallback": "Inter"
+    },
+    {
+      "id": "geist-mono",
+      "family": "Geist Mono",
+      "weights": [
+        500
+      ],
+      "source": "google",
+      "fallback": "JetBrains Mono"
+    }
+  ],
+  "text": [
+    {
+      "id": "title",
+      "name": "Title",
+      "font": "big-shoulders-display",
+      "fontSize": 160,
+      "fontWeight": 900,
+      "lineHeight": 1.05,
+      "color": "ink",
+      "usage": "One per scene: a few words."
+    },
+    {
+      "id": "heading",
+      "name": "Heading",
+      "font": "big-shoulders-display",
+      "fontSize": 64,
+      "fontWeight": 600,
+      "lineHeight": 1.1,
+      "color": "ink",
+      "usage": "Section and slide headings."
+    },
+    {
+      "id": "body",
+      "name": "Body",
+      "font": "instrument-sans",
+      "fontSize": 46,
+      "fontWeight": 600,
+      "lineHeight": 1.35,
+      "color": "ink",
+      "usage": "Running text; every text starts from it."
+    },
+    {
+      "id": "label",
+      "name": "Label",
+      "font": "geist-mono",
+      "fontSize": 18,
+      "fontWeight": 500,
+      "letterSpacing": 1,
+      "color": "muted",
+      "usage": "Labels, captions and axis text."
+    },
+    {
+      "id": "figure",
+      "name": "Figure",
+      "font": "big-shoulders-display",
+      "fontSize": 300,
+      "fontWeight": 900,
+      "lineHeight": 1,
+      "color": "primary",
+      "usage": "A single number the scene is about."
+    }
+  ],
+  "roles": {
+    "background": "background",
+    "foreground": "ink",
+    "text": "body",
+    "accent": "accent",
+    "series": [
+      "primary",
+      "secondary",
+      "accent"
+    ]
+  },
+  "motion": {
+    "entrance": {
+      "kind": "slide",
+      "seconds": 0.45
+    },
+    "stagger": 0.06,
+    "eases": {
+      "enter": {
+        "kind": "out",
+        "args": "expo"
+      },
+      "exit": {
+        "kind": "in",
+        "args": "cubic"
+      },
+      "move": {
+        "kind": "inOut",
+        "args": "cubic"
+      }
+    },
+    "overshoot": 1
+  },
+  "avoid": [
+    "centred layouts",
+    "more than one figure per frame"
+  ]
+}

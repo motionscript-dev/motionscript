@@ -673,39 +673,74 @@ describe('where things land', () => {
     });
 });
 
-describe('styles', () => {
-    type Started = { style: { id: string; fallbacks: Array<{ family: string; used: string }> } };
+describe('themes', () => {
+    type Started = { theme: { id: string; revision: number; fallbacks: Array<{ family: string; used: string }> }; files: string[] };
 
     it('lists the library, filtered by a tag', async () => {
-        const listed = await run(['styles', '--tag', 'finance']);
+        const listed = await run(['themes', '--tag', 'finance']);
         expect(listed.code).toBe(0);
-        const ids = (listed.json as { styles: Array<{ id: string }> }).styles.map((s) => s.id);
+        const ids = (listed.json as { themes: Array<{ id: string }> }).themes.map((t) => t.id);
         expect(ids).toContain('emerald-ledger');
         expect(ids).toContain('annual-report');
         expect(ids).not.toContain('neon-arcade');
-        const one = await run(['styles', 'neon-arcade']);
-        expect(one.json).toMatchObject({ id: 'neon-arcade', theme: { colors: { background: '#0B0221' } } });
-        expect((await run(['styles', 'nope'])).json).toMatchObject({ error: { code: 'UNKNOWN_STYLE' } });
+        expect((listed.json as { themes: Array<{ id: string; colors: Record<string, string> }> }).themes.find((t) => t.id === 'annual-report')!.colors.background).toBe('#F6F2E9');
+        const one = await run(['themes', 'neon-arcade']);
+        expect(one.json).toMatchObject({ format: 1, id: 'neon-arcade', colors: expect.arrayContaining([expect.objectContaining({ id: 'background', value: '#0B0221' })]) });
+        expect((await run(['themes', 'nope'])).json).toMatchObject({ error: { code: 'UNKNOWN_THEME' } });
+        expect((await run(['styles'])).json).toMatchObject({ error: { code: expect.any(String) } });
     });
 
-    it('starts three projects in three different styles when asked for auto three times', async () => {
-        fs.rmSync(path.join(home, 'styles-recent.json'), { force: true });
+    it('starts three projects in three different themes when asked for auto three times', async () => {
+        fs.rmSync(path.join(home, 'themes-recent.json'), { force: true });
         const ids: string[] = [];
         for (const n of [1, 2, 3]) {
             const dir = path.join(root, `auto-${n}`);
-            const made = await run(['init', dir, '--style', 'auto', '--no-install']);
+            const made = await run(['init', dir, '--theme', 'auto', '--no-install']);
             expect(made.code).toBe(0);
-            const { style } = made.json as Started;
-            ids.push(style.id);
+            const { theme, files } = made.json as Started;
+            ids.push(theme.id);
+            expect(files).toContain('THEME.md');
+            expect(fs.readFileSync(path.join(dir, 'THEME.md'), 'utf8')).toContain(`Theme \`${theme.id}\`, revision 1.`);
             // Offline (--no-install), every family is set in a bundled face, so nothing falls back at render time.
             const doc = JSON.parse(fs.readFileSync(path.join(dir, 'video.json'), 'utf8'));
+            expect(doc.themeSource).toEqual({ id: theme.id, revision: 1 });
             for (const preset of Object.values(doc.theme.typography) as Array<{ fontFamily: string }>) expect(['Inter', 'JetBrains Mono']).toContain(preset.fontFamily);
             const checked = await run(['check', '--cwd', dir, '--no-layout', ...SOFTWARE]);
             expect(checked.json).toMatchObject({ ok: true, errors: 0, warnings: 0 });
         }
         expect(new Set(ids).size).toBe(3);
-        const recent = JSON.parse(fs.readFileSync(path.join(home, 'styles-recent.json'), 'utf8')) as { picks: Array<{ id: string }> };
+        const recent = JSON.parse(fs.readFileSync(path.join(home, 'themes-recent.json'), 'utf8')) as { picks: Array<{ id: string }> };
         expect(recent.picks.slice(0, 3).map((p) => p.id)).toEqual([...ids].reverse());
+    });
+
+    it('starts a project in a theme file, keeps it in themes/, and checks it', async () => {
+        const dir = path.join(root, 'own-theme');
+        const source = path.join(root, 'ours.theme.json');
+        const theme = {
+            format: 1, id: 'ours', name: 'Ours', revision: 4, extends: 'coral-dot',
+            modes: [{ id: 'light', name: 'Light' }, { id: 'dark', name: 'Dark' }],
+            colors: [{ id: 'background', name: 'Background', value: { light: '#FFFFFF', dark: '#101010' } }],
+            text: [],
+        };
+        fs.writeFileSync(source, JSON.stringify(theme));
+        const made = await run(['init', dir, '--theme', source, '--mode', 'dark', '--no-install']);
+        expect(made.code).toBe(0);
+        const doc = JSON.parse(fs.readFileSync(path.join(dir, 'video.json'), 'utf8'));
+        expect(doc.themeSource).toEqual({ id: 'ours', revision: 4, mode: 'dark' });
+        expect(doc.theme.colors).toMatchObject({ background: '#101010', accent: '#E96767' });
+        expect(JSON.parse(fs.readFileSync(path.join(dir, 'themes', 'ours.theme.json'), 'utf8'))).toEqual(theme);
+        expect(fs.readFileSync(path.join(dir, 'THEME.md'), 'utf8')).toContain('mode `dark`');
+        expect((await run(['check', '--cwd', dir, '--no-layout', ...SOFTWARE])).json).toMatchObject({ ok: true, warnings: 0 });
+
+        // The theme file moves on and breaks: check says so, as warnings, and still renders.
+        fs.writeFileSync(path.join(dir, 'themes', 'ours.theme.json'), JSON.stringify({ ...theme, revision: 5, colors: [{ id: 'background', name: 'Background', value: '{nowhere}' }] }));
+        const issues = issuesOf(await run(['check', '--cwd', dir, '--no-layout', ...SOFTWARE]));
+        expect(issues).toEqual([
+            expect.objectContaining({ severity: 'warning', path: 'themes/ours.theme.json#colors[0].value', message: expect.stringMatching(/"\{nowhere\}", which is no colour/) }),
+            expect.objectContaining({ severity: 'warning', path: 'themeSource.revision', message: expect.stringMatching(/revision 5; this document was compiled from revision 4/) }),
+        ]);
+        expect((await run(['init', path.join(root, 'bad'), '--theme', 'ours', '--no-install'])).json).toMatchObject({ error: { code: 'UNKNOWN_THEME' } });
+        expect((await run(['init', path.join(root, 'bad'), '--theme', source, '--mode', 'sepia', '--no-install'])).json).toMatchObject({ error: { code: 'INVALID_THEME', message: expect.stringMatching(/No mode "sepia"/) } });
     });
 
     it('warns on a colour written by value in a themed document', async () => {
@@ -715,21 +750,21 @@ describe('styles', () => {
         expect(issues).toEqual([expect.objectContaining({ severity: 'warning', path: 'tracks[0].clip.nodes[2].props.fill', fix: expect.stringMatching(/"primary"/) })]);
     });
 
-    it('renders the same frame under each style, to pick one', async (context) => {
+    it('renders the same frame under each theme, to pick one', async (context) => {
         if (!canRender) context.skip();
         const dir = path.join(root, 'auto-2');
-        const framed = await run(['still', '--cwd', dir, '--style', 'neon-arcade,annual-report', '--at', 'last', '--scale', '0.25', '--no-install', ...SOFTWARE]);
+        const framed = await run(['still', '--cwd', dir, '--theme', 'neon-arcade,annual-report', '--at', 'last', '--scale', '0.25', '--no-install', ...SOFTWARE]);
         expect(framed.code).toBe(0);
-        const styles = (framed.json as { styles: Array<{ id: string; stills: Array<{ file: string }> }> }).styles;
-        expect(styles.map((s) => s.id)).toEqual(['neon-arcade', 'annual-report']);
-        const [neon, report] = styles.map((s) => s.stills[0].file);
-        expect(path.relative(dir, neon)).toBe(path.join('out', 'style-frames', 'neon-arcade.png'));
-        // Each frame's ground is its style's background token: #0B0221 and #F6F2E9.
+        const themes = (framed.json as { themes: Array<{ id: string; stills: Array<{ file: string }> }> }).themes;
+        expect(themes.map((t) => t.id)).toEqual(['neon-arcade', 'annual-report']);
+        const [neon, report] = themes.map((t) => t.stills[0].file);
+        expect(path.relative(dir, neon)).toBe(path.join('out', 'theme-frames', 'neon-arcade.png'));
+        // Each frame's ground is its theme's background colour: #0B0221 and #F6F2E9.
         expect(pixelOf(neon, 4, 4).slice(0, 3)).toEqual([0x0b, 0x02, 0x21]);
         expect(pixelOf(report, 4, 4).slice(0, 3)).toEqual([0xf6, 0xf2, 0xe9]);
     });
 
-    it('sets a style frame in the style\'s own family from the machine\'s font cache, not in a fallback', async (context) => {
+    it('sets a theme frame in the theme\'s own family from the machine\'s font cache, not in a fallback', async (context) => {
         if (!canRender) context.skip();
         const dir = path.join(root, 'auto-3');
         // A face cached as IBM Plex Mono (terminal-green's only family): Inter's outlines, so it cannot pass for the fallback.
@@ -737,10 +772,10 @@ describe('styles', () => {
         fs.mkdirSync(cache, { recursive: true });
         fs.copyFileSync(path.join(FONTS_DIR, 'inter', 'inter-400.ttf'), path.join(cache, 'IBM Plex Mono-400.ttf'));
         const frame = async () => {
-            const framed = await run(['still', '--cwd', dir, '--style', 'terminal-green', '--at', 'last', '--scale', '0.25', '--no-install', ...SOFTWARE]);
+            const framed = await run(['still', '--cwd', dir, '--theme', 'terminal-green', '--at', 'last', '--scale', '0.25', '--no-install', ...SOFTWARE]);
             expect(framed.code).toBe(0);
-            const [style] = (framed.json as { styles: Array<{ fallbacks: unknown[]; stills: Array<{ file: string }> }>; messages: Array<{ text: string }> }).styles;
-            return { fallbacks: style.fallbacks, bytes: fs.readFileSync(style.stills[0].file), messages: (framed.json as { messages: Array<{ text: string }> }).messages };
+            const [theme] = (framed.json as { themes: Array<{ fallbacks: unknown[]; stills: Array<{ file: string }> }>; messages: Array<{ text: string }> }).themes;
+            return { fallbacks: theme.fallbacks, bytes: fs.readFileSync(theme.stills[0].file), messages: (framed.json as { messages: Array<{ text: string }> }).messages };
         };
         try {
             const cached = await frame();

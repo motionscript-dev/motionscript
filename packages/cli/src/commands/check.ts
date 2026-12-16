@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { alignmentOps } from '@motionscript/core';
+import { checkTheme } from '@motionscript/sdk/theme';
 import type { MotionScriptServerEngine, ServerNodeType } from '@motionscript/server';
 import { componentIssues } from '../components.js';
 import type { Context } from '../context.js';
@@ -7,8 +8,9 @@ import { geoDataDirs } from '../geo-data.js';
 import { layoutIssues } from '../layout-lint.js';
 import { motionIssues } from '../motion.js';
 import { MEDIA_EXTENSIONS, type ScannedAssets } from '../manifest.js';
-import type { Outcome } from '../output.js';
+import { CliError, type Outcome } from '../output.js';
 import { withEngine, type EngineSession } from '../session.js';
+import { sourceTheme } from '../themes.js';
 
 export interface CheckIssue {
     severity: 'error' | 'warning';
@@ -43,6 +45,7 @@ export async function checkDocument(session: EngineSession, options: { layout?: 
         issues.push(...pathIssues(clips));
         issues.push(...await alignmentIssues(clips, engine));
         issues.push(...hexIssues(document, clips));
+        issues.push(...themeIssues(document, session.project.root));
         issues.push(...await componentIssues(opened.components, engine, new Set(clips.flatMap((c) => c.nodes.map((n) => n.type ?? '')))));
     }
     if (options.layout && document !== undefined && issues.every((i) => i.severity !== 'error')) {
@@ -261,7 +264,7 @@ async function alignmentIssues(clips: Clip[], engine: MotionScriptServerEngine):
 
 const HEX = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 
-/** A themed document names its colours, so a style (`still --style`, `init --style`) swaps every one; a literal stays put. */
+/** A themed document names its colours, so another theme (`still --theme`, `init --theme`) swaps every one; a literal stays put. */
 function hexIssues(document: unknown, clips: Clip[]): CheckIssue[] {
     const doc = document as { theme?: { colors?: Record<string, unknown> }; tracks?: Array<{ clip?: { theme?: { colors?: Record<string, unknown> } } }> };
     const tokens = new Set([...Object.keys(doc?.theme?.colors ?? {}), ...(doc?.tracks ?? []).flatMap((t) => Object.keys(t.clip?.theme?.colors ?? {}))]);
@@ -275,12 +278,42 @@ function hexIssues(document: unknown, clips: Clip[]): CheckIssue[] {
         });
         const [first] = literals;
         if (first) {
-            issues.push({ severity: 'warning', path: first.at, message: `${owner} sets the colour ${first.hex} by value, though the document has a theme: a style change leaves it as it is.`, fix });
+            issues.push({ severity: 'warning', path: first.at, message: `${owner} sets the colour ${first.hex} by value, though the document has a theme: a theme change leaves it as it is.`, fix });
         }
     };
     for (const clip of clips) {
         clip.nodes.forEach((node, i) => visit(node.props, prefixed(clip, `nodes[${i}].props`), `The ${node.type ?? 'node'}${node.id ? ` ${node.id}` : ''}`));
         clip.commands.forEach((command, i) => visit(command.args, prefixed(clip, `commands[${i}].args`), `The ${command.type ?? 'command'}${command.id ? ` ${command.id}` : ''}`));
+    }
+    return issues;
+}
+
+/**
+ * The theme `themeSource` names, checked as a file (`checkTheme`), and whether it has moved past the revision the
+ * document was compiled from. Warnings only: the document renders from its own compiled `theme`.
+ */
+function themeIssues(document: unknown, projectRoot: string): CheckIssue[] {
+    const source = (document as { themeSource?: { id?: unknown; revision?: unknown } } | undefined)?.themeSource;
+    if (!source || typeof source.id !== 'string') return [];
+    let found;
+    try {
+        found = sourceTheme(projectRoot, source.id);
+    } catch (err) {
+        if (!(err instanceof CliError)) throw err;
+        return [{ severity: 'warning', path: 'themeSource', message: err.message, fix: err.fix }];
+    }
+    if (!found) {
+        return [{ severity: 'warning', path: 'themeSource', message: `The document was compiled from the theme "${source.id}", which is neither in themes/ nor built in.`, fix: `Put ${source.id}.theme.json in themes/, or start over with \`motionscript init --theme <id|path>\`.` }];
+    }
+    const { theme, base, file } = found;
+    const where = file ? path.relative(projectRoot, file) : `the built-in theme "${theme.id}"`;
+    const issues: CheckIssue[] = checkTheme(theme, { base }).map((issue) => ({
+        severity: 'warning',
+        path: `${file ? path.relative(projectRoot, file) : `theme:${theme.id}`}${issue.path ? `#${issue.path}` : ''}`,
+        message: `In ${where}: ${issue.message}`,
+    }));
+    if (typeof source.revision === 'number' && typeof theme.revision === 'number' && theme.revision > source.revision) {
+        issues.push({ severity: 'warning', path: 'themeSource.revision', message: `The theme "${theme.id}" is at revision ${theme.revision}; this document was compiled from revision ${source.revision}.`, fix: 'Recompile the theme into the document to take its changes.' });
     }
     return issues;
 }

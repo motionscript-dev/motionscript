@@ -1,0 +1,194 @@
+{
+  "format": 1,
+  "id": "cobalt-classroom",
+  "name": "Cobalt Classroom",
+  "revision": 1,
+  "description": "Cobalt and amber on cool paper; a geometric sans over a bookish serif.",
+  "tags": {
+    "mood": [
+      "friendly",
+      "clear"
+    ],
+    "energy": "steady",
+    "use": [
+      "explainer",
+      "education",
+      "tutorial"
+    ]
+  },
+  "colors": [
+    {
+      "id": "background",
+      "name": "Background",
+      "value": "#F5F7FA",
+      "usage": "Scene ground: most of every frame."
+    },
+    {
+      "id": "surface",
+      "name": "Surface",
+      "value": "#E2E8F0",
+      "usage": "Panels, cards and chart plot areas."
+    },
+    {
+      "id": "ink",
+      "name": "Ink",
+      "value": "#0E1A2B",
+      "usage": "Main text and strokes."
+    },
+    {
+      "id": "muted",
+      "name": "Muted",
+      "value": "#5A6B82",
+      "usage": "Secondary text and axis labels."
+    },
+    {
+      "id": "primary",
+      "name": "Primary",
+      "value": "#2D5BFF",
+      "usage": "Key shapes and the first data series."
+    },
+    {
+      "id": "secondary",
+      "name": "Secondary",
+      "value": "#14A38B",
+      "usage": "Supporting shapes."
+    },
+    {
+      "id": "accent",
+      "name": "Accent",
+      "value": "#FFB020",
+      "usage": "The one thing to look at."
+    },
+    {
+      "id": "rule",
+      "name": "Rule",
+      "value": "#A7B4C6",
+      "usage": "Grid lines, dividers and borders."
+    }
+  ],
+  "fonts": [
+    {
+      "id": "dm-sans",
+      "family": "DM Sans",
+      "weights": [
+        500,
+        700
+      ],
+      "source": "google",
+      "fallback": "Inter"
+    },
+    {
+      "id": "merriweather",
+      "family": "Merriweather",
+      "weights": [
+        400
+      ],
+      "source": "google",
+      "fallback": "Inter"
+    },
+    {
+      "id": "jetbrains-mono",
+      "family": "JetBrains Mono",
+      "weights": [
+        400
+      ],
+      "source": "google",
+      "fallback": "JetBrains Mono"
+    }
+  ],
+  "text": [
+    {
+      "id": "title",
+      "name": "Title",
+      "font": "dm-sans",
+      "fontSize": 112,
+      "fontWeight": 700,
+      "letterSpacing": -2,
+      "lineHeight": 1.05,
+      "color": "ink",
+      "usage": "One per scene: a few words."
+    },
+    {
+      "id": "heading",
+      "name": "Heading",
+      "font": "dm-sans",
+      "fontSize": 68,
+      "fontWeight": 500,
+      "letterSpacing": -1,
+      "lineHeight": 1.1,
+      "color": "ink",
+      "usage": "Section and slide headings."
+    },
+    {
+      "id": "body",
+      "name": "Body",
+      "font": "merriweather",
+      "fontSize": 44,
+      "fontWeight": 400,
+      "lineHeight": 1.35,
+      "color": "ink",
+      "usage": "Running text; every text starts from it."
+    },
+    {
+      "id": "label",
+      "name": "Label",
+      "font": "dm-sans",
+      "fontSize": 24,
+      "fontWeight": 500,
+      "letterSpacing": 1,
+      "color": "muted",
+      "usage": "Labels, captions and axis text."
+    },
+    {
+      "id": "figure",
+      "name": "Figure",
+      "font": "dm-sans",
+      "fontSize": 260,
+      "fontWeight": 700,
+      "letterSpacing": -6,
+      "lineHeight": 1,
+      "color": "primary",
+      "usage": "A single number the scene is about."
+    }
+  ],
+  "roles": {
+    "background": "background",
+    "foreground": "ink",
+    "text": "body",
+    "accent": "accent",
+    "series": [
+      "primary",
+      "secondary",
+      "accent"
+    ]
+  },
+  "motion": {
+    "entrance": {
+      "kind": "rise",
+      "seconds": 0.45
+    },
+    "stagger": 0.08,
+    "eases": {
+      "enter": {
+        "kind": "out",
+        "args": {
+          "type": "back",
+          "overshoot": 1.3
+        }
+      },
+      "exit": {
+        "kind": "in",
+        "args": "cubic"
+      },
+      "move": {
+        "kind": "inOut",
+        "args": "cubic"
+      }
+    },
+    "overshoot": 1.3
+  },
+  "avoid": [
+    "dark grounds",
+    "more than two accents in a frame"
+  ]
+}

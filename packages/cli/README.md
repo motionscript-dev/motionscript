@@ -19,14 +19,14 @@ stderr; exit code 1 on failure, with `{ "error": { code, message, fix } }`) and
 
 | Command | Does |
 | --- | --- |
-| `init [dir]` | `video.json` (a one-scene project document), `public/`, `.gitignore`. `--size 1920x1080\|landscape\|short\|square`, `--fps`, `--duration`, `--name`, `--force`. `--code` makes a package whose `src/project.ts` can add node types of its own, and installs it. `init --component "<Name>"` starts `components/<slug>/node.tsx` in a document project. `--style <id\|auto>` starts it in a style (see Styles); `auto` takes the least recently used one, among those `--tag` matches. Its fonts are copied into `public/fonts/` from the machine's font cache (`$MOTIONSCRIPT_HOME/fonts/`), fetched into it first; `--no-install` uses only what is cached, and the bundled faces stand in for the rest. |
+| `init [dir]` | `video.json` (a one-scene project document), `public/`, `.gitignore`. `--size 1920x1080\|landscape\|short\|square`, `--fps`, `--duration`, `--name`, `--force`. `--code` makes a package whose `src/project.ts` can add node types of its own, and installs it. `init --component "<Name>"` starts `components/<slug>/node.tsx` in a document project. `--theme <id\|auto\|path>` starts it in a theme (see Themes): a built-in id, `auto` (the least recently used built-in among those `--tag` matches) or a path to a `.theme.json`; `--mode` picks one of a theme's modes (its first by default). Its fonts are copied into `public/fonts/` from the machine's font cache (`$MOTIONSCRIPT_HOME/fonts/`), fetched into it first; `--no-install` uses only what is cached, and each font's fallback stands in for the rest. |
 | `doctor` | Node, the renderer build, the GPU adapter, ffmpeg and ffprobe, the audio mixer, each with the fix for this OS; the project here; the registered editors. Exit 1 when stills cannot render. `--json` is a summary: `{ version, ok, stills, video, node, gpu, ffmpeg, problems: [{ what, fix }], editors: [{ id, name, installed, running, ready, workspace }] }` (`workspace` is `{ id, name }` or `null`); `--verbose` adds every probe's full report, the project and the editor files. |
 | `nodes [type]` | Every node type a document may name, with its commands (a component's with `origin: "components/<slug>"`); with a type, its props (the starting state) and each command's arguments. Under `--json` a type lists only what it adds to its `base` (`node2d`, `node3d` or `audio`: the position, transform, layout and timing props and commands every node of that kind shares), plus any shared prop it describes differently; a chart style's presets are listed by name. `nodes --json` and `nodes base --json` give each base once. `--all` gives the whole of each type, as the plain output does. |
-| `check [file]` | Node types and commands the engine cannot build, structural errors, files missing from `public/`, undeclared fonts and missing italics, `path` data drawn at pixel scale, map nodes with no map data, `to`/`set` where a named command says it better, alignments that are not one of the nine names, `moveTo` paths in unit-box units, and each component's compile errors (by file and line) and design-rule warnings, including a `render` that never draws. Then where nodes land once each command settles and halfway through each track, as warnings: a node more than 2% off the frame, text outside the 5% title-safe margin, text on top of text or across the edge of a large node, text spilling out of its own box, and a track where nothing moves for more than 2.5 s: no command running (each loop pass counted, an unlimited loop to the clip's end) and no video playing, the last track's final 1.5 s left to its end card (`--no-layout` skips this). `--motion` also renders the timeline at 160 px wide, ten samples a second, and warns where the picture itself holds for more than 2.5 s, which the commands miss when a drift runs under the whole clip: a sample counts as still when some frame 0.7 to 1.3 s before it looks the same (no 8 px tile's mean luma moved by 18 or more), so a slow drift or a pulse reads as still and a 0.4 s entrance does not. It adds a few seconds (about 4.5 s for a 30 s clip on a fast GPU), so it is off by default. Exit 1 on an error. |
-| `still [file]` | PNGs of frames: `--at first,mid,last,90,2.5s` (a whole number is a frame, a decimal or `s` a time), `--scale` (default 0.5), `--out` (default `out/stills`). `--style a,b,c` renders the frame (`--at`, default `mid`) under each style into `out/style-frames/<id>.png`, each set in its own families from the font cache (fetched into it unless `--no-install`, never into `public/`). |
+| `check [file]` | Problems in the theme the document was compiled from (its `themeSource`: the project's `themes/<id>.theme.json`, else the built-in), and a theme revision newer than the one compiled, as warnings. Node types and commands the engine cannot build, structural errors, files missing from `public/`, undeclared fonts and missing italics, `path` data drawn at pixel scale, map nodes with no map data, `to`/`set` where a named command says it better, alignments that are not one of the nine names, `moveTo` paths in unit-box units, and each component's compile errors (by file and line) and design-rule warnings, including a `render` that never draws. Then where nodes land once each command settles and halfway through each track, as warnings: a node more than 2% off the frame, text outside the 5% title-safe margin, text on top of text or across the edge of a large node, text spilling out of its own box, and a track where nothing moves for more than 2.5 s: no command running (each loop pass counted, an unlimited loop to the clip's end) and no video playing, the last track's final 1.5 s left to its end card (`--no-layout` skips this). `--motion` also renders the timeline at 160 px wide, ten samples a second, and warns where the picture itself holds for more than 2.5 s, which the commands miss when a drift runs under the whole clip: a sample counts as still when some frame 0.7 to 1.3 s before it looks the same (no 8 px tile's mean luma moved by 18 or more), so a slow drift or a pulse reads as still and a 0.4 s entrance does not. It adds a few seconds (about 4.5 s for a 30 s clip on a fast GPU), so it is off by default. Exit 1 on an error. |
+| `still [file]` | PNGs of frames: `--at first,mid,last,90,2.5s` (a whole number is a frame, a decimal or `s` a time), `--scale` (default 0.5), `--out` (default `out/stills`). `--theme a,b,c` (ids or paths) renders the frame (`--at`, default `mid`) under each theme into `out/theme-frames/<id>.png`, each set in its own families from the font cache (fetched into it unless `--no-install`, never into `public/`). |
 | `filmstrip [file]` | Contact sheets of the timeline, each frame labelled with its number and time: every `--every` seconds (default 0.5), each track's first and last frame, and the frame each command settles on. `--from`/`--to` (`2.5s` or `90f`), `--scale` (default 0.2), `--cols` (default 4, six rows a sheet), `--out` (default `out/filmstrip`). `--json` gives `{ sheets: [{ file, cells: [{ frame, time, track, reason, x, y, w, h }] }] }`. |
 | `render [file]` | The video: `--out` (`.mp4` or `.webm`), `--codec avc\|hevc\|av1\|vp9`, `--quality high\|standard`, `--scale`. `--shutter <degrees>` adds motion blur: each frame averages `--samples` subframes (16 by default with `--shutter`, each one more draw of the frame) spread across that much of it, 180 being a film camera's; `--samples` alone averages them at the frame's own time, which antialiases. `still` takes both too. |
-| `styles [id]` | The style library, `--tag` filtering by mood, energy or use (`calm`, `punchy`, `finance`, …); with an id, the style whole. |
+| `themes [id]` | The built-in themes, `--tag` filtering by mood, energy or use (`calm`, `punchy`, `finance`, …); with an id, the theme file whole. |
 | `fonts` | The font faces a render can use. `fonts add "<Family>"…` downloads a Google Fonts family, every weight and italic, into `public/fonts/`. |
 | `editors` | Editors registered on this machine, whether they run and can take a document, and the workspace each has open. Check this (or `doctor`) before building something meant for the app. |
 | `open [file]` | Hands the document to an editor, starting an installed one when none runs. The first time it imports a new project and records it in `.motionscript/editor.json` beside the document, one link per editor and workspace; after that it updates that project in place. `--into <projectId>` names the project to update (a document id works too), `--new` imports a copy. `--workspace <folder|id|name>` imports only into an editor that has that workspace open: a workspace folder is matched by the id in its `workspace.json`, anything else by id or name; another open workspace answers `WRONG_WORKSPACE` (with the `workspace` that is open) and imports nothing. It never imports a copy on its own: when the linked project is gone it answers `LINK_GONE` (with its `projectId`), and when the editor already has a project named like an unlinked document it answers `NOT_LINKED` (with the `candidates`); both import nothing, and `--into` or `--new` goes on. A project with `components/` opens only in an editor that imports them; another refuses it (`NOT_SUPPORTED`) and imports nothing. |
@@ -36,19 +36,31 @@ stderr; exit code 1 on failure, with `{ "error": { code, message, fix } }`) and
 `still`, `render` and `open` run `check` first and refuse a document with errors
 (`--force` renders anyway). `[file]` defaults to `./video.json`.
 
-## Styles
+## Themes
 
-A style is a document `theme` and a way of moving: eight colour tokens
-(`background`, `surface`, `ink`, `muted`, `primary`, `secondary`, `accent`,
-`rule`), six type presets (`default`, `title`, `heading`, `body`, `label`,
-`figure`, chosen with a text's `variant`), the Google Fonts families they are
-set in, with a bundled face for each when it cannot be fetched, an entrance,
-stagger, eases and overshoot, and what breaks the look (`avoid`). Every style
-names the same tokens and presets, so a document that writes `"fill":
-"primary"` and `"variant": "title"` takes any of them; `check` warns on a
-colour written as hex in a themed document, since a style leaves it as it is.
-`init --style` records each pick in `$MOTIONSCRIPT_HOME/styles-recent.json`,
-which `auto` reads to stay off the styles used last.
+A theme is one JSON file, `<id>.theme.json`, in the format `@motionscript/sdk/theme`
+defines (its JSON Schema is `@motionscript/sdk/theme/schema.json`): colours and
+text styles, each with a note on its use, the fonts they are set in (with a
+fallback for each when it cannot be fetched), roles, modes, motion (entrance,
+stagger, eases, overshoot), what breaks the look (`avoid`), rules and a guide.
+The built-in themes live in this package's `themes/`, and all of them name the
+same colours (`background`, `surface`, `ink`, `muted`, `primary`,
+`secondary`, `accent`, `rule`, plus `series-1` to `series-3`) and text styles
+(`title`, `heading`, `body`, `label`, `figure`, chosen with a text's
+`variant`; `default` is `body`), so a document that writes `"fill": "primary"`
+and `"variant": "title"` takes any of them.
+
+`init --theme` writes three things: the compiled colours and text styles into
+`video.json`'s `theme`, which is all a render reads; `themeSource` beside it
+(`{ id, revision, mode }`), the theme it came from; and `THEME.md`, the theme as
+a reader needs it (guide, every colour and text style with its use, fonts,
+roles, motion, `avoid`, rules), which an agent reads before writing the
+document. A theme given by path is copied into the project's `themes/`, and one
+that `extends` another finds it beside it or among the built-ins. `check` warns
+on a colour written as hex in a themed document, since another theme leaves it
+as it is. `init --theme` records each built-in pick in
+`$MOTIONSCRIPT_HOME/themes-recent.json`, which `auto` reads to stay off the
+themes used last.
 
 ## Projects
 
