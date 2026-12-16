@@ -140,7 +140,7 @@ export const ChartBars = component2d({
     if (state.values === "none") return []
     return asParts(state.bars.map((_, i) => {
       const caption: Node2D = new Text({
-        ...boundText(() => ({ ...state.valueStyle, ...(state.values === "inside" && { fill: inkOn(state.fill) }) })),
+        ...boundText(() => ({ ...state.valueStyle, ...(state.values === "inside" && { fill: inkOn(state.fill) }) }), "figure"),
         text: () => state.bars[i]?.caption ?? "",
         x: () => (state.horizontal ? captionAlong(state, i, caption.layoutBounds.width) : (state.bars[i]?.center ?? 0)),
         y: () => (state.horizontal ? (state.bars[i]?.center ?? 0) : captionAlong(state, i, caption.layoutBounds.height)),

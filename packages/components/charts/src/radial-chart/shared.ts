@@ -6,6 +6,7 @@ import {
   CHART_LEGEND,
   CHART_MUTED,
   CHART_SERIES,
+  CHART_TRACK,
   legendConfigOf,
   paletteFill,
   placedText,
@@ -79,7 +80,7 @@ export const RADIAL_STYLE_GROUPS = {
     /** Degrees clockwise from 12 o'clock where every ring begins. */
     startAngle: Types.number(0, { min: -360, max: 360, step: 5, unit: "deg" }),
     /** The full ring under each arc; empty draws none. */
-    track: Types.fill("white/10"),
+    track: Types.fill(CHART_TRACK),
     /** Round the ends of the arcs and tracks. */
     roundCaps: Types.boolean(true),
   },

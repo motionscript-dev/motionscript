@@ -73,7 +73,7 @@ flat (`state.style.xLabelText`):
 |---|---|---|
 | series | `seriesFills`: a fill per series (per row on a pie or radial), cycled; each may stack paints | every chart |
 | background | `background` (the whole chart), `gridBackground` (the plot, under the grid) | every chart; `gridBackground` on line, bar, radar |
-| grid | `horizontalGrid` (a 2px `white/15` stroke), `verticalGrid` (none) | line, bar |
+| grid | `horizontalGrid` (a 2px `rule` stroke), `verticalGrid` (none) | line, bar |
 | axes | `axisStroke` (none), `showXAxis`, `xLabelText`, `xTitleText`, `showYAxis`, `yLabelText`, `yTitleText` | line, bar |
 | grid | `gridShape`, `gridLevels`, `gridStroke` (rings), `spokeStroke` (spokes), `spokeLabels`, `spokeText` | radar |
 | marks | the chart's own: `strokeWidth`, `curve`, `dots`, `area`, `barCornerRadius`, `barCornerStyle`, `barStroke`, `innerRadius`, `sweep`, ... | every chart |
@@ -90,6 +90,22 @@ and `spokeStroke` are `Types.stroke` entries (weight, colour, dash and caps; emp
 nothing), and a radial's `track` is a `Types.fill` (empty draws no track). A series' `label`
 is optional; the legend shows `label || field`.
 | legend | `legend` (`bottom`, `top`, `right`, `none`), `swatch` (`square`, `circle`, `line`), `legendText` | every chart |
+
+The defaults follow the document's theme through the SDK's conventional names (`themeColor`), each falling back to
+the literal it had before, so an unthemed chart looks as it always has:
+
+| Default | Theme name | Fallback |
+|---|---|---|
+| `seriesFills` | `series-1` … `series-5` | the `midnight` fills |
+| `gridBackground` | `surface` | clear |
+| `horizontalGrid`, `gridStroke`, `spokeStroke`, `track` | `rule` | `white/15` (`white/10` for `track`) |
+| axis markers and captions, `labelText`, `spokeText` | `muted` | `#a1a1aa` |
+| `valueText`, `legendText`, `centerText` | `ink` | `#f4f4f5` |
+
+Axis, legend and caption text is set in the theme's `label` text style and the figures (values, a pie's percentages,
+centre figures) in `figure`; a field the chart sets itself (size, weight, paint) wins over the theme's. What stays
+literal: an inside label's ink (black or white for contrast on its wedge or bar), a line chart's region (it follows
+`valueText`), and every preset (a preset is a chosen look, so it overrides the theme).
 
 A chart takes only the fields it draws. A style is a partial laid over the chart's
 previous style, and a key the chart does not have is dropped, so one style dresses

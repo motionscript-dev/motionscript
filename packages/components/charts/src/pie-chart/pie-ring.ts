@@ -18,6 +18,7 @@ import {
 } from "@motionscript/sdk"
 
 import { asParts, fresh } from "../kit/entries"
+import { CHART_FOREGROUND, CHART_MUTED } from "../kit/style"
 import { frameEase } from "../kit/motion"
 import { loadPaints } from "../kit/paints"
 import { resolvedFill, ringFills } from "../kit/polar"
@@ -40,14 +41,14 @@ import {
 
 const DEFAULT_RING: RingConfig = { gap: 3, holeRadius: 0, startAngle: 0, selectedGrow: 1.08, cornerRadius: 4 }
 const DEFAULT_LABEL: LabelConfig = {
-  textStyle: { fontSize: 28, fontWeight: 500, textAlign: "center", fill: "#a1a1aa" },
-  percentStyle: { fontSize: 28, fontWeight: 700, textAlign: "center", fill: "#f4f4f5" },
+  textStyle: { fontSize: 28, fontWeight: 500, textAlign: "center", fill: CHART_MUTED },
+  percentStyle: { fontSize: 28, fontWeight: 700, textAlign: "center", fill: CHART_FOREGROUND },
   insideStyle: { fontSize: 52, fontWeight: 700, textAlign: "center", fill: "#111113" },
-  leaderStroke: { weight: 2, fill: "#a1a1aa" },
+  leaderStroke: { weight: 2, fill: CHART_MUTED },
 }
 const DEFAULT_CENTER: CenterConfig = {
-  labelStyle: { fontSize: 50, fontWeight: 800, textAlign: "center", fill: "#f4f4f5" },
-  captionStyle: { fontSize: 22, fontWeight: 500, textAlign: "center", fill: "#a1a1aa" },
+  labelStyle: { fontSize: 50, fontWeight: 800, textAlign: "center", fill: CHART_FOREGROUND },
+  captionStyle: { fontSize: 22, fontWeight: 500, textAlign: "center", fill: CHART_MUTED },
 }
 
 /** Black or white, whichever reads better on a solid `fill`; black for any other paint. */
@@ -434,6 +435,7 @@ function ringLabels(s: RingState & { readonly labelReveal: number; readonly cent
       if (wantsPercent) {
         inside.push(new Text({
           ...textOps.styleProps(s.label.insideStyle),
+          variant: "figure",
           text: () => geometry().percentText(arc.index),
           fill: () => onFill(s.slices[arc.index]?.fill ?? "white"),
           fontSize: () => geometry().insideFont,
@@ -442,6 +444,7 @@ function ringLabels(s: RingState & { readonly labelReveal: number; readonly cent
       if (wantsCategory) {
         inside.push(new Text({
           ...textOps.styleProps(s.label.insideStyle),
+          variant: "label",
           text: () => s.slices[arc.index]?.category ?? "",
           fill: () => onFill(s.slices[arc.index]?.fill ?? "white"),
           fontSize: () => (s.labelMode === "category" ? geometry().insideFont : geometry().insideFont * INSIDE_CAPTION_RATIO),
@@ -465,6 +468,7 @@ function ringLabels(s: RingState & { readonly labelReveal: number; readonly cent
     if (wantsCategory) {
       children.push(new Text({
         ...textOps.styleProps(s.label.textStyle),
+        variant: "label",
         text: () => s.slices[arc.index]?.category ?? "",
         textAlign: side > 0 ? "left" : "right",
       }))
@@ -472,6 +476,7 @@ function ringLabels(s: RingState & { readonly labelReveal: number; readonly cent
     if (wantsPercent) {
       children.push(new Text({
         ...textOps.styleProps(s.label.percentStyle),
+        variant: "figure",
         text: () => geometry().percentText(arc.index),
         textAlign: side > 0 ? "left" : "right",
       }))
@@ -499,6 +504,7 @@ function ringLabels(s: RingState & { readonly labelReveal: number; readonly cent
     if (s.centerLabel !== "") {
       children.push(new Text({
         ...textOps.styleProps(s.centerStyle.labelStyle),
+        variant: "figure",
         text: s.centerLabel,
         fontSize: () => geometry().centerFont,
       }))
@@ -506,6 +512,7 @@ function ringLabels(s: RingState & { readonly labelReveal: number; readonly cent
     if (s.centerCaption !== "") {
       children.push(new Text({
         ...textOps.styleProps(s.centerStyle.captionStyle),
+        variant: "label",
         text: s.centerCaption,
         fontSize: () =>
           geometry().centerFont * (sizeOf(s.centerStyle.captionStyle, 22) / sizeOf(s.centerStyle.labelStyle, 46)),

@@ -453,7 +453,7 @@ export const LineChart = component2d({
         state.data.forEach((_row, k) => {
           const line = lines[i]
           const label: Node2D = new Text({
-            ...boundText(() => valueText(style())),
+            ...boundText(() => valueText(style()), "figure"),
             text: () => {
               const value = pixels(i).values[k]
               return value === undefined ? "" : yLabel(state, value, domains().y.ticks)
