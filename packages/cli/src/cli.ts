@@ -51,7 +51,12 @@ Usage: motionscript <command> [options]   (add --json to any command for machine
                       --shutter 180 blurs motion across that many degrees of each frame, --samples 16 the
                       subframes averaged for it (16 by default with --shutter; also on still)
   themes [id]         The built-in themes (--tag calm|punchy|finance|…): colours, text styles, modes and motion; with
-                      an id, the theme file whole
+                      an id, the theme file whole.
+                      \`themes import <file>\` writes a .theme.json from DTCG tokens, Figma variables or a design-system
+                      tokens.json (--from dtcg|figma|design-system, detected when left out; --name, --out, --force).
+                      \`themes export <id|path> --to dtcg|figma|design-system|sheet|frame\` writes the theme in that
+                      format: sheet is a printable HTML theme sheet, frame a HyperFrames-style frame.md
+                      (--mode, --out <file|dir|->, --force)
   fonts               The font faces a render can use; \`fonts add "<Family>"\` downloads a Google Fonts family,
                       every weight and italic, into public/fonts/
   editors             Registered editors and whether they are running

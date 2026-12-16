@@ -838,6 +838,35 @@ describe('themes', () => {
         expect(rules.find((i) => /contrast/.test(i.message))).toMatchObject({ path: 'tracks[0].clip.nodes[6]', fix: expect.stringMatching(/^Set it in "/) });
     });
 
+    it('exports a theme to DTCG, Figma variables, a design-system tokens.json, a sheet and frame.md, and imports them back', async () => {
+        const dir = path.join(root, 'interchange');
+        fs.mkdirSync(dir, { recursive: true });
+        const exported: Record<string, string> = {};
+        for (const to of ['dtcg', 'figma', 'design-system', 'sheet', 'frame']) {
+            const out = await run(['themes', 'export', 'graphite', '--to', to, '--cwd', dir]);
+            expect(out.code).toBe(0);
+            exported[to] = (out.json as { file: string }).file;
+        }
+        expect(Object.values(exported).map((f) => path.basename(f))).toEqual(['graphite.dtcg.json', 'graphite.figma-variables.json', 'graphite.tokens.json', 'graphite.sheet.html', 'frame.md']);
+        expect(fs.readFileSync(exported.sheet, 'utf8')).toContain('fonts.googleapis.com/css2?family=Inter+Tight');
+        expect((await run(['themes', 'export', 'graphite', '--to', 'dtcg', '--cwd', dir])).json).toMatchObject({ error: { code: 'ALREADY_EXISTS' } });
+        const printed = await run(['themes', 'export', 'graphite', '--to', 'dtcg', '--mode', 'dark', '--out', '-', '--cwd', dir]);
+        expect(JSON.parse((printed.json as { content: string }).content).color.background.$value).toBe('{color.graphite-900}');
+        expect((await run(['themes', 'export', 'graphite', '--to', 'pdf', '--cwd', dir])).json).toMatchObject({ error: { code: 'INVALID_OPTION' } });
+
+        const graphite = (await run(['themes', 'graphite'])).json as { colors: Array<{ id: string; value: unknown }> };
+        for (const [from, file] of [['dtcg', exported.dtcg], ['figma', exported.figma], ['design-system', exported['design-system']]]) {
+            const imported = await run(['themes', 'import', file, '--out', path.join(dir, `back-${from}.theme.json`), '--cwd', dir]);
+            expect(imported.json).toMatchObject({ from, id: 'graphite', modes: ['light', 'dark'], issues: [] });
+            const back = JSON.parse(fs.readFileSync(path.join(dir, `back-${from}.theme.json`), 'utf8')) as { colors: Array<{ id: string; value: unknown }> };
+            expect(back.colors.find((c) => c.id === 'accent')!.value).toBe('{coral-500}');
+            expect(back.colors.map((c) => c.id)).toEqual(graphite.colors.map((c) => c.id));
+        }
+        const started = await run(['init', path.join(dir, 'from-dtcg'), '--theme', path.join(dir, 'back-dtcg.theme.json'), '--mode', 'dark', '--no-install']);
+        expect(started.code).toBe(0);
+        expect((await run(['themes', 'import', path.join(dir, 'back-dtcg.theme.json'), '--cwd', dir])).json).toMatchObject({ error: { code: 'INVALID_OPTION', message: expect.stringMatching(/already a theme/) } });
+    });
+
     it('renders the same frame under each theme, to pick one', async (context) => {
         if (!canRender) context.skip();
         const dir = path.join(root, 'auto-2');
