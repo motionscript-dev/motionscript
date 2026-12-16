@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { checkTheme, compileTheme, mergeTheme, slugId, ThemeError, type Theme } from "../theme";
+import { checkTheme, compileTheme, mergeTheme, seriesColor, slugId, THEME_COLOR_NAMES, THEME_TEXT_NAMES, ThemeError, themeColor, type Theme } from "../theme";
 import { validate } from "./json-schema";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -219,6 +219,19 @@ describe("checkTheme", () => {
     it("reports a format it cannot read and a missing list", () => {
         const issues = checkTheme({ format: 2, id: "x", name: "X", colors: [] } as never);
         expect(issues.map((i) => i.path)).toEqual(["format", "text"]);
+    });
+});
+
+describe("conventional names", () => {
+    it("are what a compiled theme defines when its entries use them", () => {
+        const tokens = compileTheme(MOTIONSCRIPT, { mode: "light" });
+        for (const name of ["ink", "muted", "accent", "primary"]) expect(THEME_COLOR_NAMES).toContain(name);
+        expect(tokens.colors?.[seriesColor(1)]).toBe(tokens.colors?.primary);
+        for (const name of ["title", "body", "label", "figure"]) expect(THEME_TEXT_NAMES).toContain(name);
+    });
+
+    it("writes a kit default as a token with its literal fallback", () => {
+        expect(themeColor("surface", "#15130e")).toBe("var(--surface, #15130e)");
     });
 });
 

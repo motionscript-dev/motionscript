@@ -31,6 +31,9 @@ export type {
     Typography,
     TypographyPreset,
 } from '../project';
+// The conventional token names kits' defaults name, and the `var(--name, fallback)` form they name them in.
+export { THEME_COLOR_NAMES, THEME_TEXT_NAMES, seriesColor, themeColor } from '../project';
+export type { ThemeColorName, ThemeTextName } from '../project';
 export type { NodeTime, AttachScope } from '../components/trees';
 export type { BoxBounds, Extents } from '../layout';
 

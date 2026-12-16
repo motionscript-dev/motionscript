@@ -21,10 +21,11 @@ dependency, or copied into a project from the same source (the files each
   each kit's surface test its `/v1`). A kit's own source keeps the bare
   imports: it ships in the same release as the sdk it imports. `/kit` stays
   unstable and unversioned; there is no `/v1/kit`.
-- **Tests may take exactly seven names from `@motionscript/core`**, no subpath:
+- **Tests may take exactly eight names from `@motionscript/core`**, no subpath:
   `AssetDeclaration`, `CanvasRenderContext2D`, `ManifestAssetCatalog`,
-  `NullRenderContext`, `ClipTimeline`, `sampleTree`, `TextState` (the override
-  for `**/*.test.ts` and `**/tests/**/*.ts`), and only where a test plays the host.
+  `NullRenderContext`, `ClipTimeline`, `sampleTree`, `TextState`, `withTheme`
+  (the override for `**/*.test.ts` and `**/tests/**/*.ts`), and only where a
+  test plays the host.
 - **The lint misses a dynamic `import()` of core and any `.tsx` file** (it
   matches `**/*.ts`). Keep both out; nothing else catches them.
 - **Peers.** The SDK is a `workspace:^` peer plus a `workspace:*` dev dependency;
@@ -116,6 +117,19 @@ dependency, or copied into a project from the same source (the files each
   there either. Keep functions for a value that must follow other entries.
   `{ ...Paint.state, fill: '…' }` is not a new default: it redeclares `fill` as
   a text entry.
+
+- **A colour default that has a conventional theme name names it**, with the
+  literal it had as the fallback: `Types.stroke({ weight: 2, fill:
+  themeColor('rule', 'white/15') })`, never the bare token (an unthemed document
+  would lose it) and never a new name for one kit (those belong to component
+  styles). An unthemed document must render exactly as before, so keep the
+  fallback the old literal. Keep the default a string until it is written:
+  resolving it at module load (`fillOps.resolve(themeColor(…))`) pins the
+  fallback. Text a kit sets gets a `variant` from `THEME_TEXT_NAMES` (`label`
+  for captions and axis text, `figure` for numbers) so a theme's text style
+  fills what the kit leaves unset. Leave literal a contrast ink worked out from
+  the paint under it, and a preset (a chosen look, which overrides the theme).
+  Charts' `README.md` lists its mapping.
 
 - **A list entry's `resolve` keeps every entry as written**, a blank or a repeat
   included, and the drawing skips what is incomplete. A host's panel shows the

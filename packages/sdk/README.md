@@ -99,6 +99,15 @@ all supported. See the
   name. The JSON Schema is `@motionscript/sdk/theme/schema.json`. A document
   records the theme it was compiled from in `themeSource` (`{ id, revision,
   mode }`), which the engine never reads.
+- **Conventional theme names**, from the barrel and from `@motionscript/sdk/theme`:
+  `THEME_COLOR_NAMES` (`background`, `surface`, `ink`, `muted`, `primary`,
+  `secondary`, `accent`, `rule`), `seriesColor(n)` (`series-1`…) and
+  `THEME_TEXT_NAMES` (`title`, `heading`, `body`, `label`, `figure`, the text
+  `variant`s kits set their words in). A kit's default names them with a literal
+  fallback, `themeColor("surface", "#15130e")`, which is the string
+  `"var(--surface, #15130e)"`: the theme's `surface` when the document's theme
+  has one, else `#15130e`, so an unthemed document looks as it did. A text
+  variant a theme lacks sets nothing, so it needs no fallback.
 
 Component kits such as [`@motionscript/code`](https://github.com/motionscript-dev/motionscript/tree/main/packages/components/code) and
 [`@motionscript/math`](https://github.com/motionscript-dev/motionscript/tree/main/packages/components/math) are not bundled here. They are
@@ -122,7 +131,8 @@ lists live in core, in `src/sdk/index.ts` (named exports, no wildcards) and
 `src/component.ts` (eight `export *` lines), so there is one list rather than two
 that drift. `./theme` is the exception: the Theme format is tooling around a
 document, not engine, so its code lives here (`src/theme/`), built on core's
-types and `colorOps`. A name an author would reasonably reach for is added to core's
+types and `colorOps`; the conventional names it re-exports are core's, since
+kits name them from the barrel. A name an author would reasonably reach for is added to core's
 `src/sdk/index.ts`; rebuilding core adds it here with no edit in this package.
 One that only a host or a test needs stays in core. `FillChain` is a class in
 core but exported as a type here: named, never constructed.

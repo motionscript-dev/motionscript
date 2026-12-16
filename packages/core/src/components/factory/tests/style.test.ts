@@ -7,6 +7,7 @@ import { evaluatorFor } from "@/runtime/document.fixtures";
 import { component2d } from "@/components/factory/component2d";
 import type { NodeOf } from "@/components/factory/api";
 import { Types } from "@/components/factory/types";
+import { parseColor, withTheme } from "@/attributes/shape/fill/color/parser";
 
 const Badge = component2d({
     key: "styledBadge",
@@ -119,6 +120,16 @@ describe("a typography entry", () => {
         node.set({ look: { fontFamily: "Inter" } });
         node.set({ look: { fontSize: 40 } });
         expect(node.look).toMatchObject({ fontFamily: "Inter", fontSize: 40, fontWeight: 500 });
+    });
+
+    it("resolves its default's paint against the theme it is written in", () => {
+        const Themed = component2d({ key: "themedCaption", state: { look: Types.typography({ fontSize: 24, fill: "var(--ink, white)" }) } });
+        const make = (look?: Record<string, unknown>) => new Themed.node((look ? { look } : {}) as never) as unknown as { look: { fill: unknown } };
+        const fill = (node: { look: { fill: unknown } }) => (node.look.fill as { color: unknown }[])[0].color;
+        const theme = { colors: { ink: "#ff0000" } };
+        expect(fill(withTheme(theme, () => make()))).toEqual(parseColor("#ff0000"));
+        expect(fill(withTheme(theme, () => make({ fontSize: 30 })))).toEqual(parseColor("#ff0000"));
+        expect(fill(make({ fontSize: 30 }))).toEqual(parseColor("white"));
     });
 
     it("describes itself with its default for a host's text controls", () => {

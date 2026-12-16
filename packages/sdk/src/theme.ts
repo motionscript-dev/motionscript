@@ -4,7 +4,8 @@
  * its use. {@link compileTheme} turns one into the {@link ThemeTokens} a document renders with; the rest is for
  * the people and tools that write documents in it. The JSON Schema is `@motionscript/sdk/theme/schema.json`.
  */
-export type { ThemeTokens } from "@motionscript/core/sdk";
+export type { ThemeTokens, ThemeColorName, ThemeTextName } from "@motionscript/core/sdk";
+export { THEME_COLOR_NAMES, THEME_TEXT_NAMES, seriesColor, themeColor } from "@motionscript/core/sdk";
 export {
     THEME_FORMAT,
     THEME_FONT_SOURCES,
