@@ -1,6 +1,7 @@
 import {
     Paint3D,
     Types,
+    themeColor,
     type Graphics3D,
     type FillResolved,
     type Loader,
@@ -46,7 +47,8 @@ export const globeState = {
     latitude: Types.number(20, { min: -90, max: 90, step: 1, unit: "°" }),
     detail: Types.number(0.45, { min: 0, max: 1, step: 0.01 }),
     highlight: Types.custom<string | readonly string[], string[]>([], { resolve: normalizeIso, lerp: snapValue }),
-    highlightFill: Types.fill("#e4572e"),
+    /** The theme's `accent`, else a vermilion. */
+    highlightFill: Types.fill(themeColor("accent", "#e4572e")),
     /** `lit` shades the ball under a light; `flat` shows every colour exactly as set. */
     shading: geoChoice(["flat", "lit"], "flat"),
     /** `shown` sees through a translucent ocean to the far side, a glass globe. */
