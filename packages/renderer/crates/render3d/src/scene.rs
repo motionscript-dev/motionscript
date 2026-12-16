@@ -334,7 +334,7 @@ pub enum LayerWhere {
     #[default]
     All,
     /// The rim the camera sees edge-on (N·V low).
-    Edges,
+    Rim,
     /// What faces the camera (N·V high).
     Facing,
     /// The lower part of the mesh, by its own bounds.
@@ -381,7 +381,7 @@ fn read_stack(r: &mut Reader) -> Result<Vec<StackLayer>, String> {
             let kinds = r.u()?;
             let place = match kinds & 15 {
                 0 => LayerWhere::All,
-                1 => LayerWhere::Edges,
+                1 => LayerWhere::Rim,
                 2 => LayerWhere::Facing,
                 3 => LayerWhere::Bottom,
                 k => return Err(format!("stack layer region {k}")),

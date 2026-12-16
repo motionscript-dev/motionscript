@@ -55,7 +55,7 @@ describe("a material with layers", () => {
         return { w, f: new Float32Array(w.buffer, w.byteOffset, w.length), textures, report };
     };
     const dirt = { where: "bottom", pattern: "noise", scale: 3, strength: 0.8, changes: [{ slot: "color", color: "#ff0000", amount: 0.5 }, { slot: "roughness", amount: 0.6 }] } as const;
-    const wear = { where: "edges", pattern: "picture", picture: "/scratches.png", changes: [{ slot: "metal" }] } as const;
+    const wear = { where: "rim", pattern: "picture", picture: "/scratches.png", changes: [{ slot: "metal" }] } as const;
 
     it("sets the stack flag and appends the layers, bottom first", () => {
         const plain = encode(MATERIALS.standard).w;
@@ -70,7 +70,7 @@ describe("a material with layers", () => {
         expect([f[start + 2], f[start + 3], f[start + 4], f[start + 5]]).toEqual([Math.fround(0.8), 0.5, 3, 0]);
         // dirt's colour change and amounts
         expect([w[start + 15], f[start + 16], f[start + 20], f[start + 21], f[start + 22]]).toEqual([1, 1, 0.5, Math.fround(0.6), 0]);
-        // wear: edges, a picture (repeating by default, read as data), metal
+        // wear: rim, a picture (repeating by default, read as data), metal
         const second = start + 1 + 22;
         expect(w[second]).toBe(1 | (2 << 4));
         expect([w[second + 5], w[second + 6], w[second + 13] & 15]).toEqual([1, textures.pending[0].id, 1 | (1 << 2)]);
@@ -81,6 +81,8 @@ describe("a material with layers", () => {
     it("says what it leaves out, on lit materials and elsewhere", () => {
         const { report } = encode({ ...MATERIALS.standard, layers: [{ where: "crevices", changes: [{ slot: "roughness" }] }, dirt] } as Material3D);
         expect(report.issues).toEqual([{ kind: "missing", feature: "material:layers", message: 'Layer 1 has where "crevices", which the renderer does not draw yet; it is not drawn.' }]);
+        const edges = encode({ ...MATERIALS.standard, layers: [{ where: "edges", changes: [{ slot: "metal" }] }] } as unknown as Material3D);
+        expect(edges.report.issues?.map((i) => i.message)).toEqual(['Layer 1 has where "edges": geometric edges are not drawn yet; use "rim" for the outline the camera sees edge-on; it is not drawn.']);
         const basic = encode({ ...MATERIALS.basic, layers: [dirt] } as Material3D);
         expect([...basic.report.unsupported]).toEqual(["material:basic-layers"]);
         expect(basic.w).toEqual(encode(MATERIALS.basic).w);

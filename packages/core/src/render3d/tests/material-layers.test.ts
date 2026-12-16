@@ -9,7 +9,7 @@ const dirt: MaterialLayer3D = {
     changes: [{ slot: "color", color: "#3b2a1a", amount: 0.7 }, { slot: "roughness", amount: 0.6 }],
 };
 const wear: MaterialLayer3D = {
-    name: "Wear", where: "edges", pattern: "picture", picture: "/scratches.png",
+    name: "Wear", where: "rim", pattern: "picture", picture: "/scratches.png",
     changes: [{ slot: "color", color: "#c0c0c8" }, { slot: "metal" }],
 };
 
@@ -17,7 +17,7 @@ describe("checkMaterialLayers3D", () => {
     it("resolves defaults and returns the layers bottom first", () => {
         const { layers, issues } = checkMaterialLayers3D([wear, dirt, { changes: [{ slot: "roughness" }] }]);
         expect(issues).toEqual([]);
-        expect(layers.map((l) => l.where)).toEqual(["all", "bottom", "edges"]);
+        expect(layers.map((l) => l.where)).toEqual(["all", "bottom", "rim"]);
         expect(layers[0]).toEqual({ strength: 1, where: "all", spread: 0.5, pattern: "even", scale: 4, seed: 0, roughness: 1, metal: 0 });
         expect(layers[1].color).toEqual({ color: parseColor("#3b2a1a"), amount: 0.7 });
         expect(layers[2]).toMatchObject({ pattern: "picture", picture: "/scratches.png", scale: 1, metal: 1, roughness: 0 });
@@ -65,12 +65,19 @@ describe("checkMaterialLayers3D", () => {
         expect(layers).toEqual([]);
         expect(issues).toEqual([
             'Layer 1 has where "crevices", which the renderer does not draw yet; it is not drawn.',
-            'Layer 2 has where "top", not one of all, edges, facing, bottom; it is not drawn.',
+            'Layer 2 has where "top", not one of all, rim, facing, bottom; it is not drawn.',
             'Layer 3 has pattern "stripes", not one of even, noise, picture; it is not drawn.',
             'Layer 4 has pattern "picture" and no picture; it is not drawn.',
             'Layer 5 has a noise as its picture: use pattern "noise" instead; it is not drawn.',
             'Layer 6, change 1 has slot "relief", not one of color, roughness, metal; it is not drawn.',
             'Layer 7 ("Empty") has no `changes` list; it is not drawn.',
+        ]);
+        expect(checkMaterialLayers3D([
+            { where: "edges", changes: [{ slot: "metal" }] },
+            { where: "constructor", changes: [{ slot: "metal" }] },
+        ] as never).issues).toEqual([
+            'Layer 1 has where "edges": geometric edges are not drawn yet; use "rim" for the outline the camera sees edge-on; it is not drawn.',
+            'Layer 2 has where "constructor", not one of all, rim, facing, bottom; it is not drawn.',
         ]);
     });
 

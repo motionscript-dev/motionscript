@@ -130,7 +130,7 @@ core Scene3D ──encode.ts──▶ u32 word stream ──scene::decode──�
   `DrawU` grew past 256 bytes, so draws step by `DRAW_STRIDE` (512).
 - A material's layer stack (`renderer/stack.rs`, `paint_stack` in `mesh.wgsl`; standard and physical only): after
   the maps and before lighting, each layer bottom first moves the colour toward its colour, roughness and metalness
-  toward 1, by `strength` × region × pattern × the change's amount. Regions: `edges` `reach(1 - N·V)`, `facing`
+  toward 1, by `strength` × region × pattern × the change's amount. Regions: `rim` `reach(1 - N·V)`, `facing`
   `reach(N·V)`, `bottom` `reach(1 - h)` with `h` the mesh's own y across its bounds, where `reach(x)` is
   `smoothstep(1 - spread, 1 - 0.4·spread, x)`. Noise is the fbm above at the layer's scale and seed, contrasted by
   `smoothstep(0.38, 0.62)`. One loop over the draw's layers, not a shader per stack shape: the loop count and every
@@ -229,7 +229,7 @@ material    u type (0 basic 1 standard 2 physical 3 lambert 4 phong 5 normal 6 p
             map displacement, f displacementScale, f displacementBias,
             4 * source (map roughness normal displacement: u 0 uv | 1 triplanar | 2 noise, f scale octaves seed kind
             (0 fbm 1 ridged 2 turbulence 3 cells)), f triplanarSharpness, colour noise low, colour noise high],
-            [flag 4096 only (v8): u n (at most 8), per layer bottom first: u where (0 all 1 edges 2 facing 3 bottom)
+            [flag 4096 only (v8): u n (at most 8), per layer bottom first: u where (0 all 1 rim 2 facing 3 bottom)
             | pattern << 4 (0 even 1 noise 2 picture), f strength, f spread, f scale, f seed, map picture,
             colour change, f its amount, f roughness, f metal]
 shader      u program (0xffffffff: none, draws nothing), f time, u n + u params*n,

@@ -3,7 +3,7 @@ import { lerpColor } from "@/attributes/shape/fill/lerp";
 import { isNoiseTexture3D, type Texture3D } from "./texture";
 
 /** Where on the surface a layer lands: everywhere, the rim the camera sees edge-on, what faces the camera, or the lower part of the mesh. */
-export type MaterialLayerWhere3D = "all" | "edges" | "facing" | "bottom";
+export type MaterialLayerWhere3D = "all" | "rim" | "facing" | "bottom";
 
 /** How a layer breaks up inside its region: evenly, by procedural noise, or by a picture's light and dark. */
 export type MaterialLayerPattern3D = "even" | "noise" | "picture";
@@ -50,7 +50,11 @@ export interface MaterialLayer3D {
 /** The most layers a material takes. */
 export const MAX_MATERIAL_LAYERS = 8;
 
-const WHERE: readonly MaterialLayerWhere3D[] = ["all", "edges", "facing", "bottom"];
+const UNDRAWN = new Map<unknown, string>([
+    ["crevices", 'has where "crevices", which the renderer does not draw yet'],
+    ["edges", 'has where "edges": geometric edges are not drawn yet; use "rim" for the outline the camera sees edge-on'],
+]);
+const WHERE: readonly MaterialLayerWhere3D[] = ["all", "rim", "facing", "bottom"];
 const PATTERN: readonly MaterialLayerPattern3D[] = ["even", "noise", "picture"];
 const SLOTS = ["color", "roughness", "metal"] as const;
 
@@ -115,9 +119,7 @@ function resolveLayer(raw: unknown, index: number, issues: string[]): ResolvedMa
     if (l.hidden === true) return null;
     const where = (l.where ?? "all") as MaterialLayerWhere3D;
     if (!WHERE.includes(where)) {
-        return fail(where === ("crevices" as string)
-            ? 'has where "crevices", which the renderer does not draw yet'
-            : `has where ${JSON.stringify(l.where)}, not one of ${WHERE.join(", ")}`);
+        return fail(UNDRAWN.get(l.where) ?? `has where ${JSON.stringify(l.where)}, not one of ${WHERE.join(", ")}`);
     }
     const pattern = (l.pattern ?? "even") as MaterialLayerPattern3D;
     if (!PATTERN.includes(pattern)) return fail(`has pattern ${JSON.stringify(l.pattern)}, not one of ${PATTERN.join(", ")}`);

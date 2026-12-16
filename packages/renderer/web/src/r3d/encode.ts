@@ -607,7 +607,7 @@ function writeMaterial(w: Writer, m: Material3D | VolumeMaterial3D, report: Enco
 }
 
 const LAYERED: ReadonlySet<string> = new Set(["standard", "physical"]);
-const WHERE: Record<string, number> = { all: 0, edges: 1, facing: 2, bottom: 3 };
+const WHERE: Record<string, number> = { all: 0, rim: 1, facing: 2, bottom: 3 };
 const PATTERN: Record<string, number> = { even: 0, noise: 1, picture: 2 };
 
 /** The layers `m` draws, bottom first; what it can't draw becomes an issue on the node. */

@@ -4,7 +4,7 @@ import { holdTail } from './_lib';
 
 // Masks drawn by scripts/layer-pictures.mjs.
 const wear: MaterialLayer3D = {
-    name: 'Worn edges', where: 'edges', spread: 0.7, pattern: 'picture', picture: 'scratches.png', scale: 1,
+    name: 'Worn rim', where: 'rim', spread: 0.7, pattern: 'picture', picture: 'scratches.png', scale: 1,
     changes: [{ slot: 'color', color: '#d4d7dd' }, { slot: 'metal' }],
 };
 const dirt: MaterialLayer3D = {
@@ -22,7 +22,7 @@ const PAINT = { fill: '#1d3a66', roughness: 0.06 } as const;
 const sphere = createRef();
 const box = createRef();
 
-/** A material's layer stack over a glossy red paint: worn edges, dirt, fingerprints, one a column, then all three, fading in over the base. Spheres above, rounded boxes below. */
+/** A material's layer stack over a glossy blue paint: a worn rim, dirt, fingerprints, one a column, then all three, fading in over the base. Spheres above, rounded boxes below. */
 export default scene((stage) => {
     stage.set({ fill: 'bg' });
     const columns: [number, readonly MaterialLayer3D[]][] = [[-3.45, [wear]], [-1.15, [dirt]], [1.15, [prints]]];

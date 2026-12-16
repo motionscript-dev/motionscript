@@ -319,7 +319,7 @@ fn decodes_a_material_stack() {
     let mesh = |w: &mut W| {
         w.u(5).u(0).f(1.0).f(1.0).f(1.0).u(0).f(f32::NAN).f(f32::NAN).f(f32::NAN);
     };
-    // Bottom first: dirt (bottom, noise, a colour and roughness), then wear (edges, a picture, metal).
+    // Bottom first: dirt (bottom, noise, a colour and roughness), then wear (rim, a picture, metal).
     let stack = |w: &mut W, layers: u32| {
         w.u(layers);
         for i in 0..layers {
@@ -356,7 +356,7 @@ fn decodes_a_material_stack() {
     assert_eq!((dirt.color, dirt.roughness, dirt.metal), (Some((Vec3::ONE, 0.5)), 0.6, 0.0));
     assert_eq!(dirt.picture, None);
     let wear = &layers[1];
-    assert_eq!((wear.place, wear.pattern, wear.strength, wear.spread, wear.scale), (scene::LayerWhere::Edges, scene::LayerPattern::Picture, 1.0, 0.7, 2.0));
+    assert_eq!((wear.place, wear.pattern, wear.strength, wear.spread, wear.scale), (scene::LayerWhere::Rim, scene::LayerPattern::Picture, 1.0, 0.7, 2.0));
     let picture = wear.picture.as_ref().expect("a picture");
     assert_eq!((picture.texture, picture.wrap_s, picture.wrap_t, picture.flip_y), (9, 1, 1, true));
     assert_eq!((wear.color, wear.metal), (None, 1.0));

@@ -1838,11 +1838,11 @@ fn paint_stack(base: Painted, n: vec3<f32>, world_pos: vec3<f32>, local_pos: vec
         let kinds = stack[l + 2u];
         let place = u32(kinds.x);
         var mask = amounts.z;
-        if (place == 1u) {
+        if (place == 1u) { // rim
             mask = mask * reach(1.0 - facing, amounts.w);
-        } else if (place == 2u) {
+        } else if (place == 2u) { // facing
             mask = mask * reach(facing, amounts.w);
-        } else if (place == 3u) {
+        } else if (place == 3u) { // bottom
             mask = mask * reach(1.0 - height, amounts.w);
         }
         let pattern_kind = u32(kinds.y);

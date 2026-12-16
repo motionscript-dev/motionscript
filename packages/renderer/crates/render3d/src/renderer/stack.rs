@@ -232,7 +232,7 @@ pub(super) fn stack_block(stacks: &mut Stacks, textures: &HashMap<u32, wgpu::Tex
             }
             let place = match l.place {
                 LayerWhere::All => 0.0,
-                LayerWhere::Edges => 1.0,
+                LayerWhere::Rim => 1.0,
                 LayerWhere::Facing => 2.0,
                 LayerWhere::Bottom => 3.0,
             };
