@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { BufferSource, Input, MP4, VideoSampleSink } from "mediabunny";
-import { Registry, setTheme, type ProjectDocument, type Theme } from "@motionscript/core";
+import { Registry, setTheme, type ProjectDocument, type ThemeTokens } from "@motionscript/core";
 import { component2d } from "@motionscript/core/sdk";
 import { NothingToDrawError } from "@motionscript/runtime";
 
@@ -17,7 +17,7 @@ import { exportVideo, type ExportParams } from "../src/exporter";
 
 const VIEWPORT = { width: 64, height: 64 };
 const FPS = 10;
-const RED: Theme = { colors: { brand: "#ff0000" } };
+const RED: ThemeTokens = { colors: { signal: "#ff0000" } };
 
 afterEach(() => setTheme(undefined));
 
@@ -64,19 +64,19 @@ describe("exportVideo — theme", () => {
     it("draws a themed document in its own colours with no global theme set", async () => {
         setTheme(undefined);
 
-        expectNear(await centres(await render({ document: twoFrames("brand", { theme: RED }) })), [255, 0, 0]);
+        expectNear(await centres(await render({ document: twoFrames("signal", { theme: RED }) })), [255, 0, 0]);
     });
 
     it("draws a themed document in its own colours whatever the global theme is", async () => {
-        setTheme({ colors: { brand: "#0000ff" } });
+        setTheme({ colors: { signal: "#0000ff" } });
 
-        expectNear(await centres(await render({ document: twoFrames("brand", { theme: RED }) })), [255, 0, 0]);
+        expectNear(await centres(await render({ document: twoFrames("signal", { theme: RED }) })), [255, 0, 0]);
     });
 
     it("takes a `theme` for a document that carries none", async () => {
-        setTheme({ colors: { brand: "#0000ff" } });
+        setTheme({ colors: { signal: "#0000ff" } });
 
-        expectNear(await centres(await render({ document: twoFrames("brand"), theme: RED })), [255, 0, 0]);
+        expectNear(await centres(await render({ document: twoFrames("signal"), theme: RED })), [255, 0, 0]);
     });
 });
 

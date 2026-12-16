@@ -2,7 +2,7 @@ import {
     AssetCatalog, AssetManager, AudioSink, type AudioRequest, type BuildError, type CanvasRenderContext2D, ClipStore, MeasureContext2D,
     AssetTimeline, type AssetTimelineResult, type FrameRange, type ProjectDocument, type Registry,
     isFatalRenderIssue, RenderBackendError, type RenderIssue, renderIssueKey, renderSettled, SETTLE_PASSES, setTheme,
-    type FrameSpec, type Size2D, spansCovering, StateEvaluator, type StorageAdapter, type Theme, yieldToScheduler,
+    type FrameSpec, type Size2D, spansCovering, StateEvaluator, type StorageAdapter, type ThemeTokens, yieldToScheduler,
     type FrameSampling, type ResolvedSampling, resolveSampling, shutterOffset, subframeSamples, type Subframe,
 } from "@motionscript/core";
 
@@ -77,7 +77,7 @@ interface CommonParams extends RenderHarness {
     project: ProjectDocument;
     registry: Registry;
     /** Theme for a project that carries none of its own. */
-    theme?: Theme;
+    theme?: ThemeTokens;
     /** What the backend drew but not as the document says, once per kind, feature and node. A lost device or crashed backend throws a {@link RenderBackendError} instead. */
     onIssue?: (issue: RenderIssue) => void;
     /** Draw each frame several times through the shutter, across a pixel and the lens, and average them (see `FrameSampling`). One sample by default. */

@@ -86,15 +86,15 @@ const PARSED = _g.__msParsedColors as Map<string, NormalizedColor>;
 if (!_g.__msTypographyMap) _g.__msTypographyMap = new Map<string, Record<string, unknown>>();
 const TYPOGRAPHY_MAP = _g.__msTypographyMap as Map<string, Record<string, unknown>>;
 
-// Structural mirror of `Theme` declared locally so this module stays a leaf (`config.ts` imports `Color` from
-// here; importing `Theme` back would be a cycle). Typography presets are stored opaquely, hence the loose `object`.
+// Structural mirror of `ThemeTokens` declared locally so this module stays a leaf (`config.ts` imports `Color` from
+// here; importing `ThemeTokens` back would be a cycle). Typography presets are stored opaquely, hence the loose `object`.
 type ColorTokenInput = Color | { [key: string]: ColorTokenInput };
 interface ThemeInput {
     colors?: Record<string, ColorTokenInput>;
     typography?: Record<string, object>;
 }
 
-/** Flattens nested colour groups into dash-joined lowercase keys (`brand-500`), parsing each leaf. Arrays and strings are leaves. */
+/** Flattens nested colour groups into dash-joined lowercase keys (`blue-500`), parsing each leaf. Arrays and strings are leaves. */
 function flattenColors(
     tokens: Record<string, ColorTokenInput> | undefined,
     prefix: string,
@@ -119,7 +119,7 @@ function flattenColors(
  * style read by {@link applyTextDefaults}.
  *
  * @example
- * setTheme({ colors: { brand: "#ff6b35", accent: { 500: "oklch(70% 0.2 145)" } }, typography: { header: { fontSize: 96 } } });
+ * setTheme({ colors: { coral: "#ff6b35", accent: { 500: "oklch(70% 0.2 145)" } }, typography: { header: { fontSize: 96 } } });
  */
 export function setTheme(input: ThemeInput | null = {}): void {
     const theme = input ?? {};
@@ -140,8 +140,27 @@ export function getTypographyPreset(name: string): Record<string, unknown> | und
     return TYPOGRAPHY_MAP.get(name.toLowerCase());
 }
 
-function parseNamedColor(str: string): NormalizedColor | null {
-    return THEME_COLOR_MAP.get(str) ?? CSS_COLOR_MAP.get(str) ?? null;
+/** A lowercased colour string without its opacity suffix, read without theme names. */
+function parseLiteral(str: string): NormalizedColor | null {
+    return CSS_COLOR_MAP.get(str) ??
+        parseHex(str) ??
+        parseRgb(str) ??
+        parseHsl(str) ??
+        parseLab(str) ??
+        parseLch(str) ??
+        parseOklab(str) ??
+        parseOklch(str);
+}
+
+/**
+ * A colour string read as a literal: a CSS name, hex or colour function, with the `name/N` opacity suffix, and
+ * never a theme name. `null` when it is not one, with no warning, so a caller can report it.
+ */
+export function parseColorLiteral(cssStr: string): NormalizedColor | null {
+    const { color: str, opacity } = splitOpacitySuffix(cssStr.trim().toLowerCase());
+    const parsed = parseLiteral(str);
+    if (!parsed) return null;
+    return opacity !== 1 ? [parsed[0], parsed[1], parsed[2], parsed[3] * opacity] : parsed;
 }
 
 function parseHex(str: string): NormalizedColor | null {
@@ -270,15 +289,7 @@ export function parseColor(cssStr: string): NormalizedColor {
     const known = PARSED.get(cssStr);
     if (known) return known;
     const { color: str, opacity } = splitOpacitySuffix(cssStr.trim().toLowerCase());
-    const parsed =
-        parseNamedColor(str) ??
-        parseHex(str) ??
-        parseRgb(str) ??
-        parseHsl(str) ??
-        parseLab(str) ??
-        parseLch(str) ??
-        parseOklab(str) ??
-        parseOklch(str);
+    const parsed = THEME_COLOR_MAP.get(str) ?? parseLiteral(str);
     if (!parsed) {
         console.warn(`[Motion Engine] Unsupported color format: "${cssStr}". Defaulting to black.`);
         return [0, 0, 0, 1];

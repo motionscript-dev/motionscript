@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterEach } from "vitest";
 import { comp, node, project, still, track } from "./document.fixtures";
-import { Registry, setTheme, type VisualDocument, type Theme } from "@motionscript/core";
+import { Registry, setTheme, type VisualDocument, type ThemeTokens } from "@motionscript/core";
 import { component2d } from "@motionscript/core/sdk";
 import { NothingToDrawError } from "@motionscript/runtime";
 import { createStillRenderer, type StillRenderer } from "../src/still";
@@ -23,7 +23,7 @@ import { snapshotPixels } from "./pixels.fixtures";
  */
 
 const VIEWPORT = { width: 64, height: 64 };
-const RED: Theme = { colors: { brand: "#ff0000" } };
+const RED: ThemeTokens = { colors: { signal: "#ff0000" } };
 
 let renderer: StillRenderer;
 
@@ -37,7 +37,7 @@ afterEach(() => {
     renderer?.dispose();
 });
 
-async function make(theme?: Theme, registry?: Registry): Promise<StillRenderer> {
+async function make(theme?: ThemeTokens, registry?: Registry): Promise<StillRenderer> {
     renderer = await createStillRenderer({ viewport: VIEWPORT, theme, registry });
     return renderer;
 }
@@ -148,21 +148,21 @@ describe("StillRenderer", () => {
 
     it("resolves theme tokens without the caller touching setTheme", async () => {
         // Clear the global registry first: if the renderer did not apply its own
-        // theme, "brand" would resolve to nothing and this would not be red.
+        // theme, "signal" would resolve to nothing and this would not be red.
         setTheme(undefined);
         const r = await make(RED);
 
-        await r.render(fullBleed("brand"));
+        await r.render(fullBleed("signal"));
 
         expect(centerPixel(r)).toEqual([255, 0, 0, 255]);
     });
 
     it("re-applies its theme after another caller replaced the global one", async () => {
         const r = await make(RED);
-        await r.render(fullBleed("brand"));
+        await r.render(fullBleed("signal"));
 
-        setTheme({ colors: { brand: "#0000ff" } });
-        await r.render(fullBleed("brand"));
+        setTheme({ colors: { signal: "#0000ff" } });
+        await r.render(fullBleed("signal"));
 
         expect(centerPixel(r)).toEqual([255, 0, 0, 255]);
     });

@@ -252,7 +252,8 @@ describe("type exports", () => {
             import("../sdk/index").NodeConstructor, import("../sdk/index").CommandFactory,
             import("../sdk/index").CommandTypeEntry, import("../sdk/index").VariableCommandFactory,
             import("../sdk/index").VariableLerp, import("../sdk/index").VariableTarget,
-            import("../sdk/index").Theme, import("../sdk/index").ColorTokens,
+            import("../sdk/index").ThemeTokens, import("../sdk/index").ThemeSource,
+            import("../sdk/index").ColorTokens,
             import("../sdk/index").Typography, import("../sdk/index").TypographyPreset,
         ]>()).toBeUndefined();
     });

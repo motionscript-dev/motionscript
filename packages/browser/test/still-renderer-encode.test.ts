@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { setTheme, type Theme } from "@motionscript/core";
+import { setTheme, type ThemeTokens } from "@motionscript/core";
 import { node, project, still, track } from "./document.fixtures";
 import { createStillRenderer, type StillRenderer } from "../src/still";
 import { snapshotPixels } from "./pixels.fixtures";
@@ -12,7 +12,7 @@ import { snapshotPixels } from "./pixels.fixtures";
  */
 
 const VIEWPORT = { width: 40, height: 30 };
-const RED: Theme = { colors: { brand: "#ff0000" } };
+const RED: ThemeTokens = { colors: { signal: "#ff0000" } };
 
 beforeAll(async () => {
     (await createStillRenderer({ viewport: VIEWPORT })).dispose();
@@ -299,11 +299,11 @@ describe("precedence between the renderer and a document", () => {
         setTheme(undefined);
         const renderer = await make({ theme: RED });
 
-        await renderer.render(fullBleed("brand"));
+        await renderer.render(fullBleed("signal"));
         expect([...(await decode(await renderer.toBytes())).data.slice(0, 3)]).toEqual([255, 0, 0]);
 
-        renderer.setTheme({ colors: { brand: "#00ff00" } });
-        await renderer.render(fullBleed("brand"));
+        renderer.setTheme({ colors: { signal: "#00ff00" } });
+        await renderer.render(fullBleed("signal"));
         expect([...(await decode(await renderer.toBytes())).data.slice(0, 3)]).toEqual([0, 255, 0]);
     });
 });

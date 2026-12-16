@@ -42,11 +42,11 @@ describe("context — through the evaluator", () => {
 
     it("a provider in the document reaches its descendants", () => {
         const doc = still(
-            node("provider", "theme-provider", { theme: { brand: "#abc" } }),
+            node("provider", "theme-provider", { theme: { signal: "#abc" } }),
             node("leaf", "rect", { width: 10, height: 10 }, "provider"),
         );
         const ev = evaluatorFor(project([track("a", doc)]));
         ev.stateAt(0);
-        expect(at(ev, "0.0").useContext(ThemeToken)).toEqual({ brand: "#abc" });
+        expect(at(ev, "0.0").useContext(ThemeToken)).toEqual({ signal: "#abc" });
     });
 });

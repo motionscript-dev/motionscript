@@ -194,15 +194,15 @@ describe('setTheme – colors', () => {
     afterEach(() => setTheme()); // clear theme entries between tests
 
     it('registers a named theme color resolvable by name', () => {
-        setTheme({ colors: { brand: '#ff0000' } });
-        expectColor(parseColor('brand'), [1, 0, 0, 1]);
+        setTheme({ colors: { signal: '#ff0000' } });
+        expectColor(parseColor('signal'), [1, 0, 0, 1]);
     });
 
     it('resolves a name again under a new theme, though it was parsed under the old one', () => {
-        setTheme({ colors: { brand: '#ff0000' } });
-        expectColor(parseColor('brand/50'), [1, 0, 0, 0.5]);
-        setTheme({ colors: { brand: '#00ff00' } });
-        expectColor(parseColor('brand/50'), [0, 1, 0, 0.5]);
+        setTheme({ colors: { signal: '#ff0000' } });
+        expectColor(parseColor('signal/50'), [1, 0, 0, 0.5]);
+        setTheme({ colors: { signal: '#00ff00' } });
+        expectColor(parseColor('signal/50'), [0, 1, 0, 0.5]);
     });
 
     it('still warns on every unsupported string', () => {
@@ -214,9 +214,9 @@ describe('setTheme – colors', () => {
     });
 
     it('does not corrupt a cached theme color when opacity is applied', () => {
-        setTheme({ colors: { brand: '#ff0000' } });
-        parseColor('brand/20');
-        expectColor(parseColor('brand'), [1, 0, 0, 1]); // still fully opaque
+        setTheme({ colors: { signal: '#ff0000' } });
+        parseColor('signal/20');
+        expectColor(parseColor('signal'), [1, 0, 0, 1]); // still fully opaque
     });
 
     it('accepts a pre-normalized tuple', () => {
@@ -230,30 +230,30 @@ describe('setTheme – colors', () => {
     });
 
     it('clears entries when called with no argument', () => {
-        setTheme({ colors: { brand: '#ff0000' } });
+        setTheme({ colors: { signal: '#ff0000' } });
         setTheme();
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-        expect(parseColor('brand')).toEqual([0, 0, 0, 1]);
+        expect(parseColor('signal')).toEqual([0, 0, 0, 1]);
         warn.mockRestore();
     });
 
     it('clears entries when called with null — a document with no theme reads back that way from storage', () => {
-        setTheme({ colors: { brand: '#ff0000' } });
+        setTheme({ colors: { signal: '#ff0000' } });
         setTheme(null);
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-        expect(parseColor('brand')).toEqual([0, 0, 0, 1]);
+        expect(parseColor('signal')).toEqual([0, 0, 0, 1]);
         warn.mockRestore();
     });
 
     it('flattens a nested color group to dash-joined names', () => {
-        setTheme({ colors: { brand: { 500: '#0ea5e9' } } });
-        expectColor(parseColor('brand-500'), parseColor('#0ea5e9'));
+        setTheme({ colors: { signal: { 500: '#0ea5e9' } } });
+        expectColor(parseColor('signal-500'), parseColor('#0ea5e9'));
     });
 
     it('flattens numeric group keys and supports an opacity suffix on them', () => {
-        setTheme({ colors: { brand: { 100: '#ff0000', 900: '#0000ff' } } });
-        expectColor(parseColor('brand-100'), [1, 0, 0, 1]);
-        expectColor(parseColor('brand-900/50'), [0, 0, 1, 0.5]);
+        setTheme({ colors: { signal: { 100: '#ff0000', 900: '#0000ff' } } });
+        expectColor(parseColor('signal-100'), [1, 0, 0, 1]);
+        expectColor(parseColor('signal-900/50'), [0, 0, 1, 0.5]);
     });
 
     it('flattens arbitrarily deep nesting', () => {
@@ -262,8 +262,8 @@ describe('setTheme – colors', () => {
     });
 
     it('lowercases keys (camelCase resolves only in lowercased form)', () => {
-        setTheme({ colors: { brandPrimary: '#ff0000' } });
-        expectColor(parseColor('brandprimary'), [1, 0, 0, 1]);
+        setTheme({ colors: { signalPrimary: '#ff0000' } });
+        expectColor(parseColor('signalprimary'), [1, 0, 0, 1]);
     });
 });
 

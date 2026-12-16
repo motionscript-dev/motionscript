@@ -11,7 +11,7 @@ import {
     type StorageAdapter,
     type SvgExport,
     type SvgExportOptions,
-    type Theme,
+    type ThemeTokens,
 } from "@motionscript/core";
 import { drawFrameAt, stillFrameSpec, type DrawnFrame, type FrameRef, type ScreenshotFormat } from "@motionscript/runtime";
 import type { BrowserRenderContext, BrowserRenderer } from "./engine";
@@ -33,7 +33,7 @@ export interface StillRendererOptions extends RendererWasmOption {
     scale?: number;
     manifest?: AssetManifest;
     /** Theme for a document that carries none of its own. */
-    theme?: Theme;
+    theme?: ThemeTokens;
     /** The vocabulary a document compiles against. Defaults to a fresh one with only what the library ships; a host with custom node types passes the same one it gave its engine. */
     registry?: Registry;
 }
@@ -97,7 +97,7 @@ export class StillRenderer {
     /** What the canvas is sized at now, which a call's own `scale` changes. */
     private surfaceScale: number;
     private manifest: AssetManifest;
-    private theme?: Theme;
+    private theme?: ThemeTokens;
     private readonly registry: Registry;
     private disposed = false;
     /** False until a frame has been drawn onto the current surface; a remount clears it. */
@@ -164,7 +164,7 @@ export class StillRenderer {
         return frame;
     }
 
-    setTheme(theme?: Theme): void { this.theme = theme; }
+    setTheme(theme?: ThemeTokens): void { this.theme = theme; }
 
     setManifest(manifest: AssetManifest): void {
         this.assertLive();

@@ -1,6 +1,6 @@
 import type { EaseSpec } from "@/tween/ease/spec";
 import { loopPasses, type LoopSpec } from "@/tween/loop";
-import type { Theme } from "@/project/config";
+import type { ThemeSource, ThemeTokens } from "@/project/config";
 
 /**
  * A loop is stored on a {@link CommandSpec} like an {@link EaseSpec}, but its arithmetic lives with the tweens
@@ -147,7 +147,9 @@ export interface StillDocument {
      * a theme is part of what a clip looks like; a project's own `theme` is the default for clips that declare
      * none.
      */
-    theme?: Theme;
+    theme?: ThemeTokens;
+    /** Which theme `theme` was compiled from; never read when rendering. */
+    themeSource?: ThemeSource;
 }
 
 /**
@@ -165,7 +167,9 @@ export interface CompositionDocument {
     /** Order is irrelevant; `at` is the placement. */
     commands: CommandSpec[];
     /** Colour tokens and typography presets this clip resolves against; see {@link StillDocument.theme}. */
-    theme?: Theme;
+    theme?: ThemeTokens;
+    /** Which theme `theme` was compiled from; see {@link StillDocument.themeSource}. */
+    themeSource?: ThemeSource;
 
     /**
      * Total seconds. Defaults to the last moment anything happens (a command's end, or a node's start or finite

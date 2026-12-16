@@ -1,4 +1,4 @@
-import type { AssetManifest, FrameSampling, ProjectDocument, RenderIssue, Theme } from "@motionscript/core";
+import type { AssetManifest, FrameSampling, ProjectDocument, RenderIssue, ThemeTokens } from "@motionscript/core";
 import type { ExportChunk } from "./plan";
 
 /** Everything a lane needs to render chunks of one export: plain data (it may cross a `MessagePort`), with the encoding pinned since differently encoded segments cannot be joined. The container and encoding are the platform's. */
@@ -6,7 +6,7 @@ export interface SegmentSpec<TEncoding = unknown, TFormat extends string = strin
     /** Its fps and viewport resolved. */
     project: ProjectDocument;
     manifest: AssetManifest;
-    theme?: Theme;
+    theme?: ThemeTokens;
     scale: number;
     supersample: number;
     sampling?: FrameSampling;

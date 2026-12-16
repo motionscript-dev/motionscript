@@ -25,7 +25,8 @@ export { resolveProjectDocument } from '../runtime/session';
 export { placeTracks } from '../runtime/placement';
 export type { TrackSpan } from '../runtime/placement';
 export type {
-    Theme,
+    ThemeTokens,
+    ThemeSource,
     ColorTokens,
     Typography,
     TypographyPreset,

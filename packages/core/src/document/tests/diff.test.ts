@@ -159,7 +159,7 @@ describe("diffClip", () => {
     it("reports kind, theme and duration changes", () => {
         const still: StillDocument = { kind: "still", nodes: [node("a")] };
         expect(diffClip(still, comp([node("a")])).kindChanged).toBe(true);
-        expect(diffClip(still, { ...still, theme: { colors: { brand: "red" } } as never }).themeChanged).toBe(true);
+        expect(diffClip(still, { ...still, theme: { colors: { signal: "red" } } as never }).themeChanged).toBe(true);
         expect(diffClip(comp([node("a")], [cmd("c", "a", 1)]), comp([node("a")], [cmd("c", "a", 1)], undefined)).duration).toBe(false);
         const longer = { ...comp([node("a")], [cmd("c", "a", 1)]), duration: 5 };
         const diff = diffClip(comp([node("a")], [cmd("c", "a", 1)]), longer);

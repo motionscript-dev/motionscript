@@ -1,6 +1,6 @@
 import {
     DEFAULT_OUTPUT, EMPTY_MANIFEST, ManifestAssetCatalog, Registry, resolveProjectDocument, type AssetManifest,
-    type FrameRange, type FrameSampling, type ProjectDocument, type RenderIssue, type VisualDocument, type Size2D, type StorageAdapter, type Theme,
+    type FrameRange, type FrameSampling, type ProjectDocument, type RenderIssue, type VisualDocument, type Size2D, type StorageAdapter, type ThemeTokens,
 } from "@motionscript/core";
 import {
     DEFAULT_AUDIO_BITRATE, DEFAULT_KEY_FRAME_INTERVAL, exportGeometry, exportSupersample, motionGraphicsBitrate, renderTimeline, type VideoFrameSink,
@@ -75,7 +75,7 @@ export type ExportParams = RendererWasmOption & {
     filename?: string;
     manifest?: AssetManifest;
     /** Theme for a document that carries none of its own. */
-    theme?: Theme;
+    theme?: ThemeTokens;
     /** Set false to produce a silent file: no audio track, mix skipped. Defaults to true. */
     includeAudio?: boolean;
     /** Video encoder settings; see {@link VideoEncoderOptions} for the defaults. */

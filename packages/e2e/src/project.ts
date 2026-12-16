@@ -1,4 +1,4 @@
-import type { CompositionDocument, ProjectDocument, Theme } from '@motionscript/sdk';
+import type { CompositionDocument, ProjectDocument, ThemeTokens } from '@motionscript/sdk';
 
 /**
  * The e2e visual-test project: the node types its scenes name, and the settings
@@ -10,7 +10,7 @@ export { NODES as nodes } from './nodes';
 
 export const FPS = 30;
 export const VIEWPORT = { width: 960, height: 540 };
-export const THEME: Theme = {
+export const THEME: ThemeTokens = {
     colors: {
         bg: '#0d0f15',
         card: '#161a21',
