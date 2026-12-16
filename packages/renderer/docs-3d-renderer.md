@@ -128,6 +128,20 @@ core Scene3D ──encode.ts──▶ u32 word stream ──scene::decode──�
   along the mesh's axes, weights `|n|^sharpness`. Displacement runs in `vs_main` after `deform.wgsl`'s
   skin and morph, so along the posed normal; a displaced caster's shadow pass is `vs_displaced_shadow`.
   `DrawU` grew past 256 bytes, so draws step by `DRAW_STRIDE` (512).
+- A material's layer stack (`renderer/stack.rs`, `paint_stack` in `mesh.wgsl`; standard and physical only): after
+  the maps and before lighting, each layer bottom first moves the colour toward its colour, roughness and metalness
+  toward 1, by `strength` × region × pattern × the change's amount. Regions: `edges` `reach(1 - N·V)`, `facing`
+  `reach(N·V)`, `bottom` `reach(1 - h)` with `h` the mesh's own y across its bounds, where `reach(x)` is
+  `smoothstep(1 - spread, 1 - 0.4·spread, x)`. Noise is the fbm above at the layer's scale and seed, contrasted by
+  `smoothstep(0.38, 0.62)`. One loop over the draw's layers, not a shader per stack shape: the loop count and every
+  branch in it are uniform. The layers are a storage buffer in the draw group (binding 1), `draw.feat.z` the
+  draw's first vec4 and `.w` its count, so a draw without a stack writes nothing there and skips one branch.
+  Pictures: the fragment stage already binds the 16 textures WebGPU guarantees, so a stack's pictures are drawn
+  into one `R8Unorm` atlas (luminance × alpha, 1024² tiles four to a row, a 32-texel gutter of the picture's own
+  wrap, 6 mips) bound in the toon gradient's slot, which a lit material leaves empty; a lookup wraps its uv itself,
+  samples with the unwrapped uv's gradients (no seam), and never coarser than the last mip, whose gutter is one
+  texel. An atlas is keyed by its pictures and wraps, redrawn when one of them is replaced, and freed 120 frames
+  after its last draw. A picture not loaded yet changes nothing.
 - Area lights (`RectAreaLight`) on standard/physical only, as three. The
   engine never calls `RectAreaLightUniformsLib.init()`, so three binds its
   empty texture for `ltc_1`/`ltc_2` and samples zeros: the LTC Fresnel, and
@@ -201,7 +215,7 @@ material    u type (0 basic 1 standard 2 physical 3 lambert 4 phong 5 normal 6 p
             f opacity, f roughness, f metalness, colour emission, f emissionStrength,
             f envMapIntensity, u flags (1 transparent 4 wireframe 8 vertexColors 16 flat
             32 !toneMapped 64 !visible 128 !depthTest 256 depthWrite set 512 its value
-            1024 !sizeAttenuation 2048 polygonOffset), u faces (0 front 1 back 2 both),
+            1024 !sizeAttenuation 2048 polygonOffset 4096 a layer stack follows (v8)), u faces (0 front 1 back 2 both),
             u blend (0 normal 1 additive 2 subtractive 3 multiply 4 none), f alphaTest, f size,
             colour specular, f shininess, map,
             f clearcoat, f clearcoatRoughness, f transmission, f thickness, f ior,
@@ -214,7 +228,10 @@ material    u type (0 basic 1 standard 2 physical 3 lambert 4 phong 5 normal 6 p
             map anisotropy, f iridescence, f iridescenceIOR, f thickness min max, map iridescenceThickness,
             map displacement, f displacementScale, f displacementBias,
             4 * source (map roughness normal displacement: u 0 uv | 1 triplanar | 2 noise, f scale octaves seed kind
-            (0 fbm 1 ridged 2 turbulence 3 cells)), f triplanarSharpness, colour noise low, colour noise high]
+            (0 fbm 1 ridged 2 turbulence 3 cells)), f triplanarSharpness, colour noise low, colour noise high],
+            [flag 4096 only (v8): u n (at most 8), per layer bottom first: u where (0 all 1 edges 2 facing 3 bottom)
+            | pattern << 4 (0 even 1 noise 2 picture), f strength, f spread, f scale, f seed, map picture,
+            colour change, f its amount, f roughness, f metal]
 shader      u program (0xffffffff: none, draws nothing), f time, u n + u params*n,
             u n + texture*n (u kind: 1 map | 2 u program slot, u resource, u sampler),
             u n + buffer*n (u program slot, u resource; 0xffffffff none)
@@ -239,7 +256,8 @@ pass        u kind, u program, (u 0, u resource | u 1, u x y z), u repeat, u n +
 Version 2 added the light's width/height, geometry types 10-15 and the
 material fields after `map`. Version 3 added geometry defs and references;
 version 4 the `polygonOffset` flag and fields; version 6 the material layers;
-version 7 a lit material's `mirror` and `mirrorFade` and the `ssr` pass. Encoder and decoder ship
+version 7 a lit material's `mirror` and `mirrorFade` and the `ssr` pass; version 8 a standard or physical
+material's layer stack, behind a flag bit, so a material without one writes the words 1.11 wrote. Encoder and decoder ship
 together, so the decoder reads only the current version.
 
 ### Retained geometry (v3)

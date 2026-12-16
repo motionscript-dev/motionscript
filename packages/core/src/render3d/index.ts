@@ -70,6 +70,11 @@ export type {
 } from "./geometry";
 
 export { MUTABLE_MATERIAL_KEYS, STRUCTURAL_MATERIAL_KEYS } from "./material";
+export { MAX_MATERIAL_LAYERS, checkMaterialLayers3D, lerpMaterialLayers3D } from "./material-layers";
+export type {
+    MaterialLayer3D, MaterialLayerChange3D, MaterialLayerWhere3D, MaterialLayerPattern3D,
+    ResolvedMaterialLayer3D, CheckedMaterialLayers3D,
+} from "./material-layers";
 export type {
     Material3D, MaterialCommon3D, Uniform3D, Shading3D,
     BasicMaterial3D, StandardMaterial3D, PhysicalMaterial3D, PhongMaterial3D,

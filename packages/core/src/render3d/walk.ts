@@ -79,6 +79,13 @@ function walk(
             for (const key of TEXTURE_KEYS) {
                 if (bag[key] !== undefined) texture(bag[key] as Texture3D);
             }
+            // A layer stack's pictures, hidden layers' too, so showing one draws at once.
+            if (Array.isArray(bag.layers)) {
+                for (const layer of bag.layers as unknown[]) {
+                    const picture = (layer as { picture?: Texture3D } | null)?.picture;
+                    if (picture !== undefined && picture !== null && picture !== "") texture(picture);
+                }
+            }
             inputs(entry as ShaderInputs3D);
         }
     };

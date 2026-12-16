@@ -35,6 +35,12 @@ impl LayersU {
     pub(super) fn displaced(&self) -> bool {
         self.feat[0] & G_DISPLACEMENT != 0
     }
+
+    /// Where the draw's material stack starts in the stack buffer, in vec4s, and how many layers it has.
+    pub(super) fn set_stack(&mut self, at: u32, count: u32) {
+        self.feat[2] = at;
+        self.feat[3] = count;
+    }
 }
 
 impl Renderer3D {

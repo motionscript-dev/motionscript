@@ -4,6 +4,7 @@ import { lerpFill3D, type Fill3D } from "@/render3d/fill3d";
 import type { Bevel3D, Geometry3D, PolyhedronGeometry3D, BoxGeometry3D, CapsuleGeometry3D, CircleGeometry3D, ConeGeometry3D, CylinderGeometry3D, ExtrudeGeometry3D, LatheGeometry3D, PlaneGeometry3D, RingGeometry3D, SphereGeometry3D, TorusGeometry3D, TorusKnotGeometry3D, TubeGeometry3D } from "@/render3d/geometry";
 import { Graphics3D, type LineStroke3D, type ModelAnimation3D } from "@/render3d/graphics3d";
 import type { Material3D, Shading3D } from "@/render3d/material";
+import type { MaterialLayer3D } from "@/render3d/material-layers";
 import type { Segments3D } from "@/render3d/segments";
 import type { Transform3D, Blend3D, Faces3D } from "@/render3d/transform";
 import type { Vector3Input } from "@/render3d/vector3";
@@ -327,6 +328,8 @@ export interface Material3DProps {
     mirror: number;
     /** How high above the plane a `mirror`'s reflection fades out, in world units. */
     mirrorFade: number;
+    /** Partial changes painted over the surface (dirt, wear, smudges), topmost first, at most 8; the rest of these props are the base they change. */
+    layers: readonly MaterialLayer3D[] | undefined;
     wireframe: boolean;
     /** Facet or smooth shading. Default `"smooth"`. */
     shading: Shading3D;

@@ -1,0 +1,288 @@
+//! A material's layer stack: the storage block `mesh.wgsl`'s `paint_stack` reads, and the atlas its pictures are
+//! drawn into. The atlas holds every picture of a stack in one texture, in the toon gradient's slot (a lit material
+//! has no gradient), because the fragment stage already binds the 16 textures WebGPU guarantees.
+
+use super::*;
+
+/// One tile's picture, in texels, with a gutter of its own wrap around it so filtering never reads the next tile.
+const TILE: u32 = 1024;
+const GUTTER: u32 = 32;
+const PITCH: u32 = TILE + 2 * GUTTER;
+const COLUMNS: u32 = 4;
+/// At the last level the gutter is one texel; `mesh.wgsl` never samples past it (`STACK_LOD`).
+const ATLAS_LEVELS: u32 = 6;
+/// Atlas ids, above any the host hands out.
+const ATLAS_IDS: u32 = 0xF000_0000;
+/// Vec4s of one layer in the stack buffer, after the stack's own one (the mesh's height range).
+const LAYER_VEC4S: usize = 6;
+
+/// Per picture: its texture and the sampler key of its wraps.
+type AtlasKey = Vec<(u32, u8)>;
+
+struct Atlas {
+    id: u32,
+    texture: wgpu::Texture,
+    w: u32,
+    h: u32,
+    used: u64,
+}
+
+pub(super) struct Stacks {
+    atlases: HashMap<AtlasKey, Atlas>,
+    next: u32,
+    /// This frame's blocks, uploaded with the draw uniforms.
+    pub(super) staged: Vec<[f32; 4]>,
+    pub(super) buf: wgpu::Buffer,
+    pub(super) cap: u64,
+}
+
+impl Stacks {
+    pub(super) fn new(device: &wgpu::Device) -> Stacks {
+        let cap = 64 * 16;
+        Stacks { atlases: HashMap::new(), next: 0, staged: Vec::new(), buf: storage(device, cap), cap }
+    }
+
+    /// Grows the buffer to this frame's blocks; true when it is a new one (the draw group binds it).
+    pub(super) fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) -> bool {
+        let bytes = (self.staged.len() as u64 * 16).max(16);
+        let grown = bytes > self.cap;
+        if grown {
+            self.cap = bytes.next_power_of_two();
+            std::mem::replace(&mut self.buf, storage(device, self.cap)).destroy();
+        }
+        if !self.staged.is_empty() {
+            queue.write_buffer(&self.buf, 0, bytemuck::cast_slice(&self.staged));
+        }
+        grown
+    }
+
+    /// Frees the atlases no frame has drawn with for a while, and those that read `texture`.
+    pub(super) fn retire(&mut self, frame: u64, texture: Option<u32>, textures: &mut HashMap<u32, wgpu::TextureView>) -> Vec<u32> {
+        let mut gone = Vec::new();
+        self.atlases.retain(|key, a| {
+            let keep = frame.saturating_sub(a.used) < 120 && texture.is_none_or(|t| key.iter().all(|k| k.0 != t));
+            if !keep {
+                a.texture.destroy();
+                textures.remove(&a.id);
+                gone.push(a.id);
+            }
+            keep
+        });
+        gone
+    }
+
+    pub(super) fn destroy(&self) {
+        self.buf.destroy();
+        self.atlases.values().for_each(|a| a.texture.destroy());
+    }
+}
+
+fn storage(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
+    buffer(device, "r3d-stacks", size, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST)
+}
+
+/// The draw group: the draw uniforms at a dynamic offset, and the frame's stack blocks.
+pub(super) fn draw_group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, draws: &wgpu::Buffer, stacks: &wgpu::Buffer) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("r3d-draw"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: draws,
+                    offset: 0,
+                    size: wgpu::BufferSize::new(std::mem::size_of::<DrawU>() as u64),
+                }),
+            },
+            wgpu::BindGroupEntry { binding: 1, resource: stacks.as_entire_binding() },
+        ],
+    })
+}
+
+fn atlas_pass<'a>(encoder: &'a mut wgpu::CommandEncoder, target: &wgpu::TextureView) -> wgpu::RenderPass<'a> {
+    encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("r3d-stack-atlas"),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: target,
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+        })],
+        depth_stencil_attachment: None,
+        timestamp_writes: None,
+        occlusion_query_set: None,
+        multiview_mask: None,
+    })
+}
+
+/// The pictures of `m`'s stack the host has provided, in stack order.
+fn atlas_key(m: &MaterialDesc, textures: &HashMap<u32, wgpu::TextureView>) -> AtlasKey {
+    m.stack
+        .iter()
+        .filter(|l| l.pattern == LayerPattern::Picture)
+        .filter_map(|l| l.picture.as_ref())
+        .filter(|p| textures.contains_key(&p.texture))
+        .map(|p| (p.texture, p.wrap_s | (p.wrap_t << 2)))
+        .collect()
+}
+
+impl Renderer3D {
+    /// Draws the atlas of `m`'s pictures, unless this renderer has it.
+    pub(super) fn stack_atlas(&mut self, encoder: &mut wgpu::CommandEncoder, m: &MaterialDesc) {
+        let key = atlas_key(m, &self.textures);
+        if key.is_empty() {
+            return;
+        }
+        if let Some(a) = self.stacks.atlases.get_mut(&key) {
+            a.used = self.frame_no;
+            return;
+        }
+        let n = key.len() as u32;
+        let (w, h) = (n.min(COLUMNS) * PITCH, n.div_ceil(COLUMNS) * PITCH);
+        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("r3d-stack-atlas"),
+            size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            mip_level_count: ATLAS_LEVELS,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::R8Unorm,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let level = |l: u32| {
+            texture.create_view(&wgpu::TextureViewDescriptor { base_mip_level: l, mip_level_count: Some(1), ..Default::default() })
+        };
+        let (tile_pipe, mip_pipe) = self.shared.atlas_pipelines();
+        let group = |view: &wgpu::TextureView, sampler: &wgpu::Sampler| {
+            self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("r3d-stack-atlas"),
+                layout: &self.shared.mip_layout,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(view) },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(sampler) },
+                ],
+            })
+        };
+        let groups: Vec<wgpu::BindGroup> = key.iter().map(|(t, wrap)| group(&self.textures[t], &self.shared.sampler(*wrap))).collect();
+        let base = level(0);
+        {
+            let mut p = atlas_pass(encoder, &base);
+            p.set_pipeline(tile_pipe);
+            for (i, g) in groups.iter().enumerate() {
+                let (col, row) = (i as u32 % COLUMNS, i as u32 / COLUMNS);
+                p.set_viewport((col * PITCH) as f32, (row * PITCH) as f32, PITCH as f32, PITCH as f32, 0.0, 1.0);
+                p.set_bind_group(0, g, &[]);
+                p.draw(0..3, 0..1);
+            }
+        }
+        let mut above = base;
+        for l in 1..ATLAS_LEVELS {
+            let view = level(l);
+            let g = group(&above, &self.shared.sampler);
+            let mut p = atlas_pass(encoder, &view);
+            p.set_pipeline(mip_pipe);
+            p.set_bind_group(0, &g, &[]);
+            p.draw(0..3, 0..1);
+            drop(p);
+            above = view;
+        }
+        let id = ATLAS_IDS + self.stacks.next;
+        self.stacks.next = self.stacks.next.wrapping_add(1) & 0x0FFF_FFFF;
+        self.textures.insert(id, texture.create_view(&Default::default()));
+        self.stacks.atlases.insert(key, Atlas { id, texture, w, h, used: self.frame_no });
+    }
+
+}
+
+/// Stages `m`'s stack for a lit draw whose mesh spans `bounds`, with its atlas in the gradient slot of `keys`:
+/// (first vec4, layers), or (0, 0) without one.
+pub(super) fn stack_block(stacks: &mut Stacks, textures: &HashMap<u32, wgpu::TextureView>, m: &MaterialDesc, bounds: Option<(Vec3, Vec3)>, keys: &mut MapKey) -> (u32, u32) {
+        if m.stack.is_empty() {
+            return (0, 0);
+        }
+        let key = atlas_key(m, textures);
+        let atlas = stacks.atlases.get(&key).filter(|_| !key.is_empty());
+        if let Some(a) = atlas {
+            keys[1] = (a.id, 0);
+        }
+        let staged = &mut stacks.staged;
+        let at = staged.len() as u32;
+        let (lo, hi) = bounds.unwrap_or((Vec3::splat(-0.5), Vec3::splat(0.5)));
+        staged.push([lo.y, hi.y, 0.0, 0.0]);
+        let mut tile = 0;
+        for l in &m.stack {
+            let (color, amount) = l.color.unwrap_or((Vec3::ZERO, 0.0));
+            let mut strength = l.strength;
+            let mut picture = [[0.0f32; 4]; 3];
+            if l.pattern == LayerPattern::Picture {
+                match (&l.picture, atlas) {
+                    (Some(p), Some(a)) if textures.contains_key(&p.texture) => {
+                        let t = p.transform;
+                        picture[0] = [t[0], t[1], t[2], p.flip_y as u32 as f32];
+                        picture[1] = [t[3], t[4], t[5], (p.wrap_s | (p.wrap_t << 2)) as f32];
+                        let (col, row) = (tile % COLUMNS, tile / COLUMNS);
+                        let (aw, ah) = (a.w as f32, a.h as f32);
+                        picture[2] = [(col * PITCH + GUTTER) as f32 / aw, (row * PITCH + GUTTER) as f32 / ah, TILE as f32 / aw, TILE as f32 / ah];
+                        tile += 1;
+                    }
+                    // A picture not loaded yet changes nothing.
+                    _ => strength = 0.0,
+                }
+            }
+            let place = match l.place {
+                LayerWhere::All => 0.0,
+                LayerWhere::Edges => 1.0,
+                LayerWhere::Facing => 2.0,
+                LayerWhere::Bottom => 3.0,
+            };
+            let pattern = match l.pattern {
+                LayerPattern::Even => 0.0,
+                LayerPattern::Noise => 1.0,
+                LayerPattern::Picture => 2.0,
+            };
+            staged.push(v4(color, amount));
+            staged.push([l.roughness, l.metal, strength, l.spread]);
+            staged.push([place, pattern, l.scale, l.seed]);
+            staged.extend(picture);
+        }
+        debug_assert_eq!(staged.len() as u32 - at, 1 + (m.stack.len() * LAYER_VEC4S) as u32);
+        (at, m.stack.len() as u32)
+}
+
+impl Shared3D {
+    /// The atlas's two pipelines: a picture into its tile, and a level from the one above.
+    fn atlas_pipelines(&self) -> (&wgpu::RenderPipeline, &wgpu::RenderPipeline) {
+        let (tile, mip) = self.atlas.get_or_init(|| {
+            let module = self.device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("r3d-stack-atlas"),
+                source: wgpu::ShaderSource::Wgsl(include_str!("../shaders/stack.wgsl").into()),
+            });
+            let layout = self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("r3d-stack-atlas"),
+                bind_group_layouts: &[Some(&self.mip_layout)],
+                immediate_size: 0,
+            });
+            let pipeline = |vs: &str, fs: &str| {
+                self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some("r3d-stack-atlas"),
+                    layout: Some(&layout),
+                    vertex: wgpu::VertexState { module: &module, entry_point: Some(vs), compilation_options: Default::default(), buffers: &[] },
+                    primitive: Default::default(),
+                    depth_stencil: None,
+                    multisample: Default::default(),
+                    fragment: Some(wgpu::FragmentState {
+                        module: &module,
+                        entry_point: Some(fs),
+                        compilation_options: Default::default(),
+                        targets: &[Some(wgpu::ColorTargetState { format: wgpu::TextureFormat::R8Unorm, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+                    }),
+                    multiview_mask: None,
+                    cache: None,
+                })
+            };
+            (pipeline("vs_tile", "fs_tile"), pipeline("vs_mip", "fs_mip"))
+        });
+        (tile, mip)
+    }
+}

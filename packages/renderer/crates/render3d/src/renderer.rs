@@ -27,9 +27,11 @@ use std::sync::{Arc, Mutex, Weak};
 
 mod deform;
 mod layers;
+mod stack;
 mod user;
 use deform::{DeformSource, Deformed};
 use layers::LayersU;
+use stack::Stacks;
 use user::{EngineU, EnvMap, GpuMesh, HdrTarget, IdTarget, PostFrame, MESH_SHAPE, SkyTarget, UserDraw, UserUniforms, VertexShape, ENGINE_SIZE};
 
 pub const SAMPLE_COUNT: u32 = 4;
@@ -328,6 +330,8 @@ pub struct Shared3D {
     sky_sampler: wgpu::Sampler,
     deform: std::cell::OnceCell<(wgpu::BindGroupLayout, wgpu::ComputePipeline)>,
     displaced_layout: std::cell::OnceCell<wgpu::PipelineLayout>,
+    /// A layer stack's atlas: a picture into its tile, a level from the one above.
+    atlas: std::cell::OnceCell<(wgpu::RenderPipeline, wgpu::RenderPipeline)>,
     displaced_pipelines: RefCell<HashMap<(u8, bool, VertexShape), wgpu::RenderPipeline>>,
     id_module: std::cell::OnceCell<wgpu::ShaderModule>,
     id_pipelines: std::cell::RefCell<HashMap<PipeKey, wgpu::RenderPipeline>>,
@@ -408,6 +412,8 @@ pub struct Renderer3D {
     pub stats: Stats,
     /// The subframe the next draw is (see `sample.rs`).
     pub sample: crate::sample::Sample3D,
+    /// Material layer stacks: this frame's blocks and the pictures' atlases.
+    stacks: Stacks,
 }
 
 // On WebGPU a dropped texture or buffer is freed only when the browser collects
@@ -418,6 +424,7 @@ impl Drop for Renderer3D {
             b.destroy();
         }
         self.gpu.destroy();
+        self.stacks.destroy();
         self.orders.values().for_each(wgpu::Buffer::destroy);
         if let Some(t) = &self.hdr {
             t.textures.iter().for_each(wgpu::Texture::destroy);
@@ -584,7 +591,16 @@ impl Shared3D {
         });
         let draw_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("r3d-draw"),
-            entries: &[uniform(0, vf, true)],
+            entries: &[
+                uniform(0, vf, true),
+                // The frame's material stacks (renderer/stack.rs).
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: fs,
+                    ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: None },
+                    count: None,
+                },
+            ],
         });
         let shadow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("r3d-shadow"),
@@ -696,6 +712,7 @@ impl Shared3D {
             shadow_sampler,
             mip_sampler: linear("r3d-trilinear", true),
             deform: Default::default(),
+            atlas: Default::default(),
             displaced_layout: Default::default(),
             displaced_pipelines: Default::default(),
             id_module: Default::default(),
@@ -811,7 +828,8 @@ impl Renderer3D {
             MAX_SHADOW_LAYERS as u64 * UNIFORM_STRIDE,
             wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         );
-        let draw_group = make_dyn_group(device, &shared.draw_layout, &draw_buf, "r3d-draw", std::mem::size_of::<DrawU>() as u64);
+        let stacks = Stacks::new(device);
+        let draw_group = stack::draw_group(device, &shared.draw_layout, &draw_buf, &stacks.buf);
         let shadow_group = make_dyn_group(device, &shared.shadow_layout, &shadow_pass_buf, "r3d-shadow", 64);
         let mut textures = HashMap::new();
         textures.insert(WHITE.0, shared.white.clone());
@@ -860,6 +878,7 @@ impl Renderer3D {
             scene: Scene::default(),
             stats: Stats::default(),
             sample: Default::default(),
+            stacks,
         }
     }
 
@@ -879,8 +898,9 @@ impl Renderer3D {
     /// minifies with mipmaps.
     pub fn set_texture_view(&mut self, id: u32, view: wgpu::TextureView) {
         self.textures.insert(id, view);
-        self.map_groups.retain(|k, _| k.iter().all(|m| m.0 != id));
-        self.user_map_groups.retain(|k, _| k.iter().all(|m| m.0 != id));
+        let gone = self.stacks.retire(self.frame_no, Some(id), &mut self.textures);
+        self.forget_textures(&gone);
+        self.forget_textures(&[id]);
     }
 
     pub fn remove_texture(&mut self, id: u32) {
@@ -888,8 +908,18 @@ impl Renderer3D {
             return;
         }
         self.textures.remove(&id);
-        self.map_groups.retain(|k, _| k.iter().all(|m| m.0 != id));
-        self.user_map_groups.retain(|k, _| k.iter().all(|m| m.0 != id));
+        let gone = self.stacks.retire(self.frame_no, Some(id), &mut self.textures);
+        self.forget_textures(&gone);
+        self.forget_textures(&[id]);
+    }
+
+    /// Drops the bind groups that bind any of `ids`.
+    fn forget_textures(&mut self, ids: &[u32]) {
+        if ids.is_empty() {
+            return;
+        }
+        self.map_groups.retain(|k, _| k.iter().all(|m| !ids.contains(&m.0)));
+        self.user_map_groups.retain(|k, _| k.iter().all(|m| !ids.contains(&m.0)));
     }
 
     fn map_group(&mut self, key: MapKey, user: bool) {
@@ -1483,6 +1513,9 @@ impl Renderer3D {
         let scene = std::mem::take(&mut self.scene);
         let mut stats = Stats::default();
         self.issues.clear();
+        self.stacks.staged.clear();
+        let gone = self.stacks.retire(self.frame_no, None, &mut self.textures);
+        self.forget_textures(&gone);
         {
             let mut gpu = std::mem::take(&mut self.gpu);
             let (textures, shared) = (&self.textures, &self.shared);
@@ -1835,6 +1868,9 @@ impl Renderer3D {
                 mesh = Some(meshes.len());
                 meshes.push(GpuMesh { vertices, indices: Some(g.ibuf.clone()), indirect: None, colored: true });
             }
+            for m in d.materials.iter().filter(|m| !m.stack.is_empty()) {
+                self.stack_atlas(encoder, m);
+            }
             let g = &self.geoms[&r.geom];
             let mut copies = n_inst;
             let mut indirect = None;
@@ -2000,7 +2036,11 @@ impl Renderer3D {
                     others[i] = [o.transform[2], o.transform[5], o.transform[0], o.transform[4]];
                     keys[2 + i] = (o.texture, sampler_key(o));
                 }
-                let ext = self.layers(m, kind == 1 && user.is_none(), user.is_none() && !lines && d.kind == DrawKind::Mesh, &mut keys, &mut flags);
+                let mut ext = self.layers(m, kind == 1 && user.is_none(), user.is_none() && !lines && d.kind == DrawKind::Mesh, &mut keys, &mut flags);
+                if kind == 1 && user.is_none() && !lines {
+                    let (at, count) = stack::stack_block(&mut self.stacks, &self.textures, m, g.bounds, &mut keys);
+                    ext.set_stack(at, count);
+                }
                 let dash = m.dash.unwrap_or([0.0; 3]);
                 let sides: &[(Side, u32)] = match (m.side, m.transparent && !lines) {
                     (Side::Both, true) => &[(Side::Back, F_DOUBLE_SIDED), (Side::Front, F_DOUBLE_SIDED)],
@@ -2241,7 +2281,7 @@ impl Renderer3D {
             let grown = buffer(&self.device, "r3d-draws", self.draw_cap, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
             std::mem::replace(&mut self.draw_buf, grown).destroy();
             self.draw_group =
-                make_dyn_group(&self.device, &self.shared.draw_layout, &self.draw_buf, "r3d-draw", std::mem::size_of::<DrawU>() as u64);
+                stack::draw_group(&self.device, &self.shared.draw_layout, &self.draw_buf, &self.stacks.buf);
         }
         let mut staged = vec![0u8; draw_bytes as usize];
         for (i, u) in uniforms.iter().enumerate() {
@@ -2249,6 +2289,9 @@ impl Renderer3D {
             staged[o..o + std::mem::size_of::<DrawU>()].copy_from_slice(bytemuck::bytes_of(u));
         }
         self.queue.write_buffer(&self.draw_buf, 0, &staged);
+        if self.stacks.upload(&self.device, &self.queue) {
+            self.draw_group = stack::draw_group(&self.device, &self.shared.draw_layout, &self.draw_buf, &self.stacks.buf);
+        }
         let inst_bytes = (instances.len().max(1) * std::mem::size_of::<InstanceU>()) as u64;
         if inst_bytes > self.inst_cap {
             self.inst_cap = inst_bytes.next_power_of_two();

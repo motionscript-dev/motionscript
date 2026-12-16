@@ -334,6 +334,8 @@ export {
     resolveShadows3D,
     shadowCasts,
     shadowReceives,
+    checkMaterialLayers3D,
+    MAX_MATERIAL_LAYERS,
 } from '../render3d';
 export type { Canvas3DProps } from '../components/builtins/three/canvas3d';
 export type {
@@ -382,6 +384,12 @@ export type {
     GpuGeometry3D,
     Material3D,
     MaterialCommon3D,
+    MaterialLayer3D,
+    MaterialLayerChange3D,
+    MaterialLayerWhere3D,
+    MaterialLayerPattern3D,
+    CheckedMaterialLayers3D,
+    ResolvedMaterialLayer3D,
     SurfaceMaterial3D,
     SurfaceOptions3D,
     VolumeMaterial3D,

@@ -48,6 +48,12 @@ describe("a 3D node's own commands", () => {
         expect([box.rotationX, box.rotationY, box.rotationZ]).toEqual([30, 90, 0]);
     });
 
+    it("tweens a material layer's strength and amounts with materialTo", () => {
+        const dirt = (strength: number, amount: number) => [{ where: "bottom", strength, changes: [{ slot: "roughness", amount }] }];
+        const { box } = after([command("materialTo", "box", { layers: dirt(1, 0.8) })], 0.5, { box: { layers: dirt(0, 0) } });
+        expect(box.layers).toEqual([{ where: "bottom", strength: 0.5, spread: 0.5, scale: 4, seed: 0, changes: [{ slot: "roughness", amount: 0.4 }] }]);
+    });
+
     it("scales every axis by one number, an axis named beside it winning", () => {
         const { box } = after([command("scaleTo", "box", { scale: 3, scaleY: 1 })], 1);
         expect([box.scaleX, box.scaleY, box.scaleZ]).toEqual([3, 1, 3]);

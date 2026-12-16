@@ -1938,6 +1938,12 @@
     "description": "Material layers, one object each: velvet sheen, brushed anisotropy, iridescence, procedural noise, a triplanar image and noise displacement"
   },
   {
+    "id": "view3d-material-stack",
+    "name": "View3dMaterialStack",
+    "section": "3D",
+    "description": "A material's layer stack over glossy paint: worn edges (scratches picture), dirt (noise at the bottom), fingerprints (smudges where it faces you), then all three fading in"
+  },
+  {
     "id": "subframe-3d",
     "name": "Subframe3d",
     "section": "3D",

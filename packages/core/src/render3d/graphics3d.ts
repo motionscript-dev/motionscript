@@ -7,6 +7,7 @@ import type {
 } from "./geometry";
 import type { GpuBufferRef3D } from "./gpu";
 import type { Material3D, Shading3D, VolumeMaterial3D } from "./material";
+import type { MaterialLayer3D } from "./material-layers";
 import { shaderSource3D, type ShaderOptions3D } from "./shader";
 import type { Texture3D } from "./texture";
 import { resolveFill3D, type Fill3D } from "./fill3d";
@@ -115,6 +116,8 @@ export interface MaterialShorthand3D {
     mirror?: number;
     /** How high above the plane a {@link mirror}'s reflection fades out, in world units. */
     mirrorFade?: number;
+    /** Partial changes painted over the surface, topmost first, at most 8: see {@link MaterialLayer3D}. */
+    layers?: readonly MaterialLayer3D[];
     wireframe?: boolean;
     /** Facet or smooth shading. Default `"smooth"`. */
     shading?: Shading3D;
@@ -184,7 +187,7 @@ const MATERIAL_SHORTHAND_KEYS = [
     "metalnessMap", "aoMap", "alphaMap", "envMapIntensity", "wireframe",
     "shading", "faces", "vertexColors", "blend",
     "displacementMap", "displacementScale", "displacementBias",
-    "mirror", "mirrorFade",
+    "mirror", "mirrorFade", "layers",
 ] as const;
 
 /** Every key the shorthand owns, for stripping a geometry bag. */

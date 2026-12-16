@@ -95,7 +95,8 @@ struct DrawU {
     // emission, ao, alpha. map0.w and map1.w are normalScale, flags.w the ao
     // intensity's bits, flags.z which maps are flipped.
     maps: array<vec4<f32>, 6>,
-    // The layers beyond three's core set: x the G_* bits, y which extra maps are flipped.
+    // The layers beyond three's core set: x the G_* bits, y which extra maps are flipped; z where the material's
+    // stack starts in `stack` (vec4s), w its layers.
     feat: vec4<u32>,
     // sheen colour (linear, times its weight), sheen roughness
     sheen: vec4<f32>,
@@ -178,6 +179,8 @@ const G_NOISE: u32 = 4096u;
 @group(2) @binding(13) var ao_sampler: sampler;
 @group(2) @binding(14) var alpha_tex: texture_2d<f32>;
 @group(2) @binding(15) var alpha_sampler: sampler;
+// The frame's material stacks (paint_stack); a stack's pictures are an atlas in the gradient's slot.
+@group(1) @binding(1) var<storage, read> stack: array<vec4<f32>>;
 
 fn other_uv(i: u32, uv: vec2<f32>) -> vec2<f32> {
     let t = draw.maps[i];
@@ -1014,6 +1017,12 @@ fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
     if (has(F_AO_MAP)) {
         occlusion = (textureSample(ao_tex, ao_sampler, other_uv(4u, in.uv)).r - 1.0) * bitcast<f32>(draw.flags.w) + 1.0;
     }
+    if (draw.feat.w > 0u) {
+        let painted = paint_stack(Painted(diffuse.rgb, base_roughness, base_metalness), n, in.world_pos, in.local_pos, in.uv);
+        diffuse = vec4<f32>(painted.color, diffuse.a);
+        base_roughness = painted.roughness;
+        base_metalness = painted.metalness;
+    }
     // @end
     var shadow_mask = 1.0;
     var outgoing = diffuse.rgb;
@@ -1450,7 +1459,11 @@ fn cell_noise(x: vec3<f32>) -> vec4<f32> {
 
 // Source s's noise at p (the mesh's own space): a value 0-1, and its gradient per mesh unit.
 fn pattern(s: u32, p: vec3<f32>) -> vec4<f32> {
-    let c = draw.noise[s];
+    return noise_at(draw.noise[s], p);
+}
+
+// Noise c (scale, octaves, seed, kind) at p.
+fn noise_at(c: vec4<f32>, p: vec3<f32>) -> vec4<f32> {
     let kind = u32(c.w);
     let octaves = clamp(u32(c.y), 1u, 8u);
     let q = p * c.x + c.z * vec3<f32>(0.5773, 0.4142, 0.3183);
@@ -1747,5 +1760,101 @@ fn setup_iridescence(n: vec3<f32>, v: vec3<f32>, m: Material, uv: vec2<f32>) {
     g_irid_fresnel = mix(dielectric, metal, m.metalness);
     g_irid_f0_dielectric = schlick_to_f0(dielectric, 1.0, dot_nv);
     g_irid_f0_metal = schlick_to_f0(metal, 1.0, dot_nv);
+}
+// @end
+
+// ─── Material stack ─────────────────────────────────────────────────────────
+// @maps
+
+struct Painted {
+    color: vec3<f32>,
+    roughness: f32,
+    metalness: f32,
+};
+
+// The coarsest atlas level a picture is read at: its gutter is a texel there (renderer/stack.rs).
+const STACK_LOD: f32 = 5.0;
+
+// 0 to 1 as x runs into the region `spread` (0-1) reaches, softly.
+fn reach(x: f32, spread: f32) -> f32 {
+    let s = max(spread, 0.001);
+    return smoothstep(1.0 - s, 1.0 - 0.4 * s, x);
+}
+
+fn wrap(x: f32, mode: u32) -> f32 {
+    if (mode == 1u) {
+        return fract(x);
+    }
+    if (mode == 2u) {
+        return 1.0 - abs(1.0 - (x - 2.0 * floor(x * 0.5)));
+    }
+    return saturate(x);
+}
+
+// Layer l's picture at uv: its luminance times alpha, from its tile of the atlas. The gradients are the unwrapped
+// uv's, so a wrap's seam keeps its mip; scaled down so no lookup reads past the tile's gutter.
+fn stack_picture(l: u32, uv: vec2<f32>, duv_dx: vec2<f32>, duv_dy: vec2<f32>) -> f32 {
+    let r0 = stack[l + 3u];
+    let r1 = stack[l + 4u];
+    let tile = stack[l + 5u];
+    let scale = stack[l + 2u].z;
+    let m = mat2x2<f32>(r0.x, r1.x, r0.y, r1.y) * scale;
+    var p = vec2<f32>(dot(r0.xyz, vec3<f32>(uv * scale, 1.0)), dot(r1.xyz, vec3<f32>(uv * scale, 1.0)));
+    var flip = 1.0;
+    if (r0.w > 0.5) {
+        p.y = 1.0 - p.y;
+        flip = -1.0;
+    }
+    let modes = u32(r1.w);
+    let q = vec2<f32>(wrap(p.x, modes & 3u), wrap(p.y, (modes >> 2u) & 3u));
+    let size = vec2<f32>(textureDimensions(grad_tex));
+    var dx = m * duv_dx * vec2<f32>(1.0, flip) * tile.zw;
+    var dy = m * duv_dy * vec2<f32>(1.0, flip) * tile.zw;
+    let texels = max(length(dx * size), length(dy * size));
+    let k = min(1.0, exp2(STACK_LOD) / max(texels, 1e-6));
+    return textureSampleGrad(grad_tex, grad_sampler, tile.xy + q * tile.zw, dx * k, dy * k).r;
+}
+
+// The material's stack painted over its base, bottom layer first: each change moves its slot by the layer's
+// strength x region x pattern x the change's amount.
+fn paint_stack(base: Painted, n: vec3<f32>, world_pos: vec3<f32>, local_pos: vec3<f32>, uv: vec2<f32>) -> Painted {
+    var out = base;
+    var v: vec3<f32>;
+    if (frame.camera.w > 0.5) {
+        v = frame.camera_dir.xyz;
+    } else {
+        v = normalize(frame.camera.xyz - world_pos);
+    }
+    let facing = saturate(dot(n, v));
+    let duv_dx = dpdx(uv);
+    let duv_dy = dpdy(uv);
+    let first = draw.feat.z;
+    let span = stack[first];
+    let height = saturate((local_pos.y - span.x) / max(span.y - span.x, 1e-6));
+    for (var i = 0u; i < draw.feat.w; i = i + 1u) {
+        let l = first + 1u + i * 6u;
+        let color = stack[l];
+        let amounts = stack[l + 1u];
+        let kinds = stack[l + 2u];
+        let place = u32(kinds.x);
+        var mask = amounts.z;
+        if (place == 1u) {
+            mask = mask * reach(1.0 - facing, amounts.w);
+        } else if (place == 2u) {
+            mask = mask * reach(facing, amounts.w);
+        } else if (place == 3u) {
+            mask = mask * reach(1.0 - height, amounts.w);
+        }
+        let pattern_kind = u32(kinds.y);
+        if (pattern_kind == 1u) {
+            mask = mask * smoothstep(0.38, 0.62, noise_at(vec4<f32>(kinds.z, 4.0, kinds.w, 0.0), local_pos).x);
+        } else if (pattern_kind == 2u) {
+            mask = mask * stack_picture(l, uv, duv_dx, duv_dy);
+        }
+        out.color = mix(out.color, color.rgb, mask * color.w);
+        out.roughness = mix(out.roughness, 1.0, mask * amounts.x);
+        out.metalness = mix(out.metalness, 1.0, mask * amounts.y);
+    }
+    return out;
 }
 // @end

@@ -197,6 +197,33 @@ It is a field of a standard or physical material, on a mesh node or in `Mat.stan
 
 **Everything else.** The [`ssr` post pass](./scene#post-effects) gives every other glossy standard or physical surface the scene it would see, where that scene is on screen: off-screen and behind the camera, the environment shows instead, and very rough surfaces keep the environment.
 
+## Layers
+
+A material can carry a stack of `layers`: partial changes painted over it, as dirt, wear or smudges are over a surface. The material itself is the base, and a layer never replaces it: each one changes a slot or two, somewhere, by some amount. The list is topmost first, at most 8:
+
+```ts
+Sphere3D({ radius: 1, fill: '#b8322a', roughness: 0.2, layers: [
+  { name: 'Fingerprints', where: 'facing', pattern: 'picture', picture: 'smudges.png', changes: [{ slot: 'roughness', amount: 0.7 }] },
+  { name: 'Worn edges', where: 'edges', pattern: 'picture', picture: 'scratches.png', scale: 2,
+    changes: [{ slot: 'color', color: '#d4d7dd' }, { slot: 'metal' }] },
+  { name: 'Dirt', where: 'bottom', pattern: 'noise', scale: 3,
+    changes: [{ slot: 'color', color: '#3a2a1c', amount: 0.9 }, { slot: 'roughness', amount: 0.8 }] },
+] })
+```
+
+| Field | Meaning |
+|---|---|
+| `changes` | One per slot: `{ slot: 'color', color, amount }` moves the colour toward `color`; `{ slot: 'roughness', amount }` and `{ slot: 'metal', amount }` push it toward fully rough or fully metal. `amount` is `0` to `1`, default `1`. Only a colour change takes a colour |
+| `where` | `'all'` (the default), `'edges'` (the rim the camera sees edge-on), `'facing'` (what faces the camera), `'bottom'` (the lower part of the mesh, by its own size) |
+| `spread` | `0` to `1`: how far that region reaches, with a soft edge. Default `0.5` |
+| `pattern` | `'even'` (the default), `'noise'` (procedural, `scale` features per unit, `seed` picks one), or `'picture'`: the `picture` image's light parts take the change and its dark parts don't. `scale` tiles the picture across the UVs |
+| `strength` | `0` to `1`, default `1`: the whole layer |
+| `name`, `hidden` | For your list; a hidden layer is kept and not drawn |
+
+How much a layer changes a point is its `strength`, times its region, times its pattern, times each change's `amount`, and layers paint from the bottom of the list up. A colour photo you want *as* the colour is the base's `fill`, not a layer: a layer's picture is a mask.
+
+A layer's numbers and colours tween, so `materialTo({ layers })` with the same layers at other strengths fades them; a layer only one side of the tween has fades in or out. Layers belong to `standard` and `physical` materials (any mesh node without `unlit` or `toon`, or `Mat.standard({ layers })`). A layer the renderer can't draw (an unknown `where` or slot, a slot changed twice, a ninth layer) is left out and the scene reports why; `checkMaterialLayers3D(layers)` gives the same reasons without drawing.
+
 ## Physical extras
 
 `Mat.physical` adds the fields that make glass, coated and fabric surfaces:

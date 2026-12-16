@@ -311,6 +311,71 @@ fn decodes_a_models_parts() {
 }
 
 #[test]
+fn decodes_a_material_stack() {
+    let header = |w: &mut W| {
+        w.u(scene::MAGIC).u(scene::VERSION);
+        w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).u(0).f(f32::NAN).u(0).f(f32::NAN).turn().u(0).u(0).u(0);
+    };
+    let mesh = |w: &mut W| {
+        w.u(5).u(0).f(1.0).f(1.0).f(1.0).u(0).f(f32::NAN).f(f32::NAN).f(f32::NAN);
+    };
+    // Bottom first: dirt (bottom, noise, a colour and roughness), then wear (edges, a picture, metal).
+    let stack = |w: &mut W, layers: u32| {
+        w.u(layers);
+        for i in 0..layers {
+            if i % 2 == 0 {
+                w.u(3 | (1 << 4)).f(0.8).f(f32::NAN).f(3.0).f(f32::NAN);
+                w.u(0).u(0).f(1.0).f(0.0).f(0.0).f(0.0).f(1.0).f(0.0).u(0);
+                w.color(Some([1.0, 1.0, 1.0, 1.0])).f(0.5).f(0.6).f(0.0);
+            } else {
+                w.u(1 | (2 << 4)).f(f32::NAN).f(0.7).f(2.0).f(0.0);
+                w.u(1).u(9).f(2.0).f(0.0).f(0.0).f(0.0).f(2.0).f(0.0).u(1 | (1 << 2) | 16);
+                w.color(None).f(0.0).f(0.0).f(1.0);
+            }
+        }
+    };
+    let mut w = W(Vec::new());
+    header(&mut w);
+    w.u(3);
+    // A standard and a basic material with a stack (the basic one drops it), and a standard one without.
+    for ty in [1, 0] {
+        mesh(&mut w);
+        w.u(1).material_core(ty, [1.0; 4], 4096, [f32::NAN; 2], [f32::NAN; 2]).u(0);
+        stack(&mut w, 2);
+        w.u(0);
+    }
+    mesh(&mut w);
+    w.u(1).material(1, [1.0; 4]).u(0);
+    w.u(0).u(0);
+    let s = scene::decode(&w.0).expect("decodes");
+    let layers = &s.draws[0].materials[0].stack;
+    assert_eq!(layers.len(), 2);
+    let dirt = &layers[0];
+    assert_eq!((dirt.place, dirt.pattern), (scene::LayerWhere::Bottom, scene::LayerPattern::Noise));
+    assert_eq!((dirt.strength, dirt.spread, dirt.scale, dirt.seed), (0.8, 0.5, 3.0, 0.0));
+    assert_eq!((dirt.color, dirt.roughness, dirt.metal), (Some((Vec3::ONE, 0.5)), 0.6, 0.0));
+    assert_eq!(dirt.picture, None);
+    let wear = &layers[1];
+    assert_eq!((wear.place, wear.pattern, wear.strength, wear.spread, wear.scale), (scene::LayerWhere::Edges, scene::LayerPattern::Picture, 1.0, 0.7, 2.0));
+    let picture = wear.picture.as_ref().expect("a picture");
+    assert_eq!((picture.texture, picture.wrap_s, picture.wrap_t, picture.flip_y), (9, 1, 1, true));
+    assert_eq!((wear.color, wear.metal), (None, 1.0));
+    assert!(s.draws[1].materials[0].stack.is_empty());
+    assert!(s.draws[2].materials[0].stack.is_empty());
+
+    // Past eight layers the stream is refused.
+    let mut w = W(Vec::new());
+    header(&mut w);
+    w.u(1);
+    mesh(&mut w);
+    w.u(1).material_core(1, [1.0; 4], 4096, [f32::NAN; 2], [f32::NAN; 2]).u(0);
+    stack(&mut w, 9);
+    w.u(0);
+    w.u(0).u(0);
+    assert!(scene::decode(&w.0).is_err_and(|e| e.contains("at most 8")));
+}
+
+#[test]
 fn rejects_other_stream_versions() {
     assert!(scene::decode(&[scene::MAGIC, scene::VERSION - 1]).is_err());
 }

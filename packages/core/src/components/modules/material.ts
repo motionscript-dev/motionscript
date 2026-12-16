@@ -2,6 +2,7 @@ import { lerpFill3D, resolveFill3D, type Fill3D } from "@/render3d/fill3d";
 import type { Geometry3D } from "@/render3d/geometry";
 import { Graphics3D, resolveMaterialShorthand3D, type MaterialShorthand3D } from "@/render3d/graphics3d";
 import type { Material3D, Shading3D } from "@/render3d/material";
+import { lerpMaterialLayers3D, type MaterialLayer3D } from "@/render3d/material-layers";
 import type { Texture3D } from "@/render3d/texture";
 import type { Blend3D, Faces3D } from "@/render3d/transform";
 import type { FillLimits } from "@/attributes/shape/fill/registry";
@@ -31,6 +32,7 @@ export const state = {
     envMapIntensity: optionalNumber({ min: 0, step: 0.05 }),
     mirror: optionalNumber({ min: 0, max: 1, step: 0.01 }),
     mirrorFade: optionalNumber({ min: 0, step: 0.1 }),
+    layers: Types.custom<readonly MaterialLayer3D[] | undefined>(undefined, { lerp: lerpMaterialLayers3D, kind: "materialLayers3d" }),
     wireframe: optionalBoolean(),
     shading: optional<Shading3D>(),
     faces: optional<Faces3D>(),
@@ -72,12 +74,12 @@ function surfaceEntry(): Type<StageShader3D | undefined, StageShaderResolved3D |
 const {
     roughness, metalness, opacity, emission, emissionStrength, envMapIntensity, transmission, transmissionDepth, ior, tint, clearcoat, clearcoatRoughness,
     sheen, sheenRoughness, anisotropy, anisotropyRotation, iridescence, iridescenceIOR, iridescenceThicknessMin, iridescenceThicknessMax,
-    displacementScale, displacementBias, mirror, mirrorFade,
+    displacementScale, displacementBias, mirror, mirrorFade, layers,
 } = state;
 const MATERIAL_ARGS = {
     roughness, metalness, opacity, emission, emissionStrength, envMapIntensity, transmission, transmissionDepth, ior, tint, clearcoat, clearcoatRoughness,
     sheen, sheenRoughness, anisotropy, anisotropyRotation, iridescence, iridescenceIOR, iridescenceThicknessMin, iridescenceThicknessMax,
-    displacementScale, displacementBias, mirror, mirrorFade,
+    displacementScale, displacementBias, mirror, mirrorFade, layers,
 };
 
 /** `materialTo`: the surface's own numbers and colours, only those given. */
@@ -93,7 +95,7 @@ type MaterialState = Values<typeof state>;
 const SHORTHAND_KEYS = [
     "opacity", "roughness", "metalness",
     "emission", "emissionStrength", "normalMap", "roughnessMap",
-    "metalnessMap", "aoMap", "alphaMap", "envMapIntensity", "mirror", "mirrorFade", "wireframe",
+    "metalnessMap", "aoMap", "alphaMap", "envMapIntensity", "mirror", "mirrorFade", "layers", "wireframe",
     "shading", "faces", "vertexColors", "blend",
     "toon", "transmission", "transmissionDepth", "ior", "tint", "clearcoat", "clearcoatRoughness",
     "sheen", "sheenRoughness", "anisotropy", "anisotropyRotation", "anisotropyMap",

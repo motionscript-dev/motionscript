@@ -9,6 +9,7 @@
 // (all evaluate to buffers here).
 
 import {
+    checkMaterialLayers3D, type ResolvedMaterialLayer3D,
     isNoiseTexture3D, resolveTexture3D, type NoiseTexture3D, type Texture3D, type ImageTexture3D, type DataTexture3D, type SurfaceTexture3D,
     cylinderRadii, evaluateExtrude, evaluateParametric, evaluateRoundedBox, parseColor,
     resolveCameraPlacement, resolveShadowOptions3D, segmentsOf,
@@ -21,7 +22,7 @@ import { modelGeometry, poseModel } from "./model";
 import { type ProgramHost, type ProgramTable, type ShaderScope3D, ShaderWriter } from "./programs";
 
 export const MAGIC = 0x52334431;
-export const VERSION = 7;
+export const VERSION = 8;
 
 type Vec = { x: number; y: number; z: number };
 type VecIn = Vec | readonly number[] | number | undefined;
@@ -479,7 +480,7 @@ function pair(v: unknown, d: number): [number, number] {
 }
 
 /** The map slot: id, three's `Texture.matrix` (setUvTransform), sampler flags. */
-function writeMap(w: Writer, map: Texture3D | undefined, textures: TextureTable | undefined, report: EncodeReport, srgbDefault = true): void {
+function writeMap(w: Writer, map: Texture3D | undefined, textures: TextureTable | undefined, report: EncodeReport, srgbDefault = true, wrap = "clamp"): void {
     // Noise has no pixels: the layers block describes it.
     if (map === undefined || !textures || isNoiseTexture3D(map)) {
         if (map !== undefined && !isNoiseTexture3D(map)) report.unsupported.add("texture:map");
@@ -500,7 +501,7 @@ function writeMap(w: Writer, map: Texture3D | undefined, textures: TextureTable 
     // Images and surfaces are DataTextures with flipY (true unless stated);
     // plain data textures keep three's DataTexture default, false.
     const flip = t.flipY ?? !("data" in t);
-    w.u((WRAP[t.wrapS ?? "clamp"] ?? 0) | ((WRAP[t.wrapT ?? "clamp"] ?? 0) << 2) | (flip ? 16 : 0)
+    w.u((WRAP[t.wrapS ?? wrap] ?? 0) | ((WRAP[t.wrapT ?? wrap] ?? 0) << 2) | (flip ? 16 : 0)
         | (t.magFilter === "nearest" ? 32 : 0) | (t.minFilter === "nearest" ? 64 : 0) | (anisotropyLevel(t.anisotropy) << 7));
 }
 
@@ -554,6 +555,8 @@ function writeMaterial(w: Writer, m: Material3D | VolumeMaterial3D, report: Enco
     if (bag.depthWrite !== undefined) flags |= 256 | (bag.depthWrite ? 512 : 0);
     if (bag.sizeAttenuation === false) flags |= 1024;
     if (bag.polygonOffset === true) flags |= 2048;
+    const stack = materialLayers(m, report, ctx);
+    if (stack.length > 0) flags |= 4096;
     w.u(flags);
     w.u(FACES[(bag.faces as string) ?? "front"] ?? 0);
     w.u(BLEND[(bag.blend as string) ?? "normal"] ?? 0);
@@ -599,6 +602,42 @@ function writeMaterial(w: Writer, m: Material3D | VolumeMaterial3D, report: Enco
         w.u(s.type === "volume" ? s.steps ?? 64 : 0);
     }
     writeLayers(w, m, textures, report);
+    // v8: the layer stack, only when the flag says so: a material without one writes what 1.11 did.
+    if (stack.length > 0) writeStack(w, stack, textures, report);
+}
+
+const LAYERED: ReadonlySet<string> = new Set(["standard", "physical"]);
+const WHERE: Record<string, number> = { all: 0, edges: 1, facing: 2, bottom: 3 };
+const PATTERN: Record<string, number> = { even: 0, noise: 1, picture: 2 };
+
+/** The layers `m` draws, bottom first; what it can't draw becomes an issue on the node. */
+function materialLayers(m: Material3D | VolumeMaterial3D, report: EncodeReport, ctx: MaterialContext): ResolvedMaterialLayer3D[] {
+    const given = (m as { layers?: unknown }).layers;
+    if (given === undefined || (Array.isArray(given) && given.length === 0)) return [];
+    if (!LAYERED.has(m.type)) {
+        report.unsupported.add(`material:${m.type}-layers`);
+        return [];
+    }
+    const { layers, issues } = checkMaterialLayers3D(given);
+    for (const message of issues) report.issues?.push({ kind: "missing", feature: "material:layers", message, ...(ctx.at.node && { nodeId: ctx.at.node }) });
+    return layers;
+}
+
+/** Per layer, bottom first: where and pattern, strength, spread, scale, seed, the picture, the colour change, roughness, metal. */
+function writeStack(w: Writer, layers: readonly ResolvedMaterialLayer3D[], textures: TextureTable | undefined, report: EncodeReport): void {
+    w.u(layers.length);
+    for (const l of layers) {
+        w.u(WHERE[l.where] | (PATTERN[l.pattern] << 4));
+        w.f(l.strength);
+        w.f(l.spread);
+        w.f(l.scale);
+        w.f(l.seed);
+        writeMap(w, l.picture, textures, report, false, "repeat");
+        w.color(l.color?.color);
+        w.f(l.color?.amount ?? 0);
+        w.f(l.roughness);
+        w.f(l.metal);
+    }
 }
 
 /** Materials whose vertex stage reads `displacementMap`. */

@@ -8,7 +8,7 @@ use crate::geometry::Segments;
 use glam::{Mat3, Mat4, Quat, Vec3, Vec4};
 
 pub const MAGIC: u32 = 0x5233_4431; // "R3D1"
-pub const VERSION: u32 = 7;
+pub const VERSION: u32 = 8;
 
 /// No program, or no resource.
 pub const NONE: u32 = u32::MAX;
@@ -321,6 +321,98 @@ pub struct MaterialDesc {
     pub mirror_fade: f32,
     /// The layers beyond three's core set (v6).
     pub layers: Layers,
+    /// Standard and physical: partial changes painted over the material, bottom first (v8).
+    pub stack: Vec<StackLayer>,
+}
+
+/// The most layers a material's stack holds.
+pub const MAX_STACK: usize = 8;
+
+/// Where on a surface a stack layer lands.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LayerWhere {
+    #[default]
+    All,
+    /// The rim the camera sees edge-on (N·V low).
+    Edges,
+    /// What faces the camera (N·V high).
+    Facing,
+    /// The lower part of the mesh, by its own bounds.
+    Bottom,
+}
+
+/// How a stack layer breaks up inside its region.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LayerPattern {
+    #[default]
+    Even,
+    Noise,
+    /// The picture's luminance times its alpha.
+    Picture,
+}
+
+/// One partial change over a material: each slot moves by `strength` × region × pattern × its amount.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct StackLayer {
+    pub place: LayerWhere,
+    pub pattern: LayerPattern,
+    pub strength: f32,
+    /// 0–1: how far the region reaches.
+    pub spread: f32,
+    /// Noise: features per unit of the mesh's own space; picture: tiles across the UVs.
+    pub scale: f32,
+    pub seed: f32,
+    pub picture: Option<MapDesc>,
+    /// Linear colour and how far toward it; `None` leaves the colour.
+    pub color: Option<(Vec3, f32)>,
+    /// How far toward fully rough and fully metal, 0 none.
+    pub roughness: f32,
+    pub metal: f32,
+}
+
+fn read_stack(r: &mut Reader) -> Result<Vec<StackLayer>, String> {
+    let n = r.u()? as usize;
+    if n > MAX_STACK {
+        return Err(format!("a material's stack has {n} layers, at most {MAX_STACK}"));
+    }
+    let unit = |v: f32, fallback: f32| or(v, fallback).clamp(0.0, 1.0);
+    (0..n)
+        .map(|_| {
+            let kinds = r.u()?;
+            let place = match kinds & 15 {
+                0 => LayerWhere::All,
+                1 => LayerWhere::Edges,
+                2 => LayerWhere::Facing,
+                3 => LayerWhere::Bottom,
+                k => return Err(format!("stack layer region {k}")),
+            };
+            let pattern = match kinds >> 4 {
+                0 => LayerPattern::Even,
+                1 => LayerPattern::Noise,
+                2 => LayerPattern::Picture,
+                k => return Err(format!("stack layer pattern {k}")),
+            };
+            let strength = unit(r.f()?, 1.0);
+            let spread = unit(r.f()?, 0.5);
+            let scale = or(r.f()?, if pattern == LayerPattern::Picture { 1.0 } else { 4.0 }).max(0.0);
+            let seed = or(r.f()?, 0.0);
+            let picture = read_map(r)?;
+            let color = r.color()?;
+            let amount = unit(r.f()?, 1.0);
+            Ok(StackLayer {
+                place,
+                pattern,
+                strength,
+                spread,
+                scale,
+                seed,
+                picture: if pattern == LayerPattern::Picture { picture } else { None },
+                color: color.map(|c| (linear_rgb(c), amount)),
+                roughness: unit(r.f()?, 0.0),
+                metal: unit(r.f()?, 0.0),
+            })
+        })
+        .collect()
 }
 
 /// Where a map, roughness, normal or displacement source reads from.
@@ -1055,6 +1147,8 @@ fn read_material(r: &mut Reader) -> Result<MaterialDesc, String> {
     };
     // v6: sheen, anisotropy, iridescence, displacement, triplanar and noise sources.
     let layers = if r.u()? != 0 { read_layers(r, ty == 2)? } else { Layers::default() };
+    // v8: the stack, behind its flag.
+    let stack = if flags & 4096 != 0 { read_stack(r)? } else { Vec::new() };
 
     let kind = match ty {
         0 => MaterialKind::Basic,
@@ -1143,6 +1237,7 @@ fn read_material(r: &mut Reader) -> Result<MaterialDesc, String> {
         mirror: if matches!(ty, 1 | 2) { mirror.max(0.0) } else { 0.0 },
         mirror_fade: mirror_fade.max(0.0),
         layers,
+        stack: if matches!(ty, 1 | 2) { stack } else { Vec::new() },
     })
 }
 

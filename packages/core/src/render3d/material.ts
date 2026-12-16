@@ -5,6 +5,7 @@ import type { Passthrough3D } from "./geometry";
 import type { Blend3D, Faces3D } from "./transform";
 import type { ShaderSource3D } from "./shader";
 import type { Texture3D } from "./texture";
+import type { MaterialLayer3D } from "./material-layers";
 
 /** Facet or smooth shading. `"flat"` gives one normal per triangle. */
 export type Shading3D = "smooth" | "flat";
@@ -107,6 +108,8 @@ export interface StandardMaterial3D extends MaterialCommon3D, CommonMaps3D, Emis
     mirror?: number;
     /** With {@link mirror}: how high above the plane a reflection fades out, in world units. Unset never fades. */
     mirrorFade?: number;
+    /** Partial changes painted over this material, **topmost first**, at most 8 (`MAX_MATERIAL_LAYERS`): dirt toward the bottom, wear on the rims, smudges where it faces you. The material is the base each layer changes; none replaces it. Their numbers and colours tween. */
+    layers?: readonly MaterialLayer3D[];
     /** **Structural.** Facet or smooth shading. Default `"smooth"`. */
     shading?: Shading3D;
 }
@@ -305,7 +308,7 @@ export const MUTABLE_MATERIAL_KEYS: readonly string[] = [
     "clearcoat", "clearcoatRoughness", "transmission", "thickness", "ior",
     "sheen", "sheenColor", "sheenRoughness", "iridescence", "iridescenceIOR", "iridescenceThicknessRange",
     "specularIntensity", "specularColor", "anisotropy", "anisotropyRotation",
-    "attenuationColor", "attenuationDistance", "mirror", "mirrorFade",
+    "attenuationColor", "attenuationDistance", "mirror", "mirrorFade", "layers",
     "aoMapIntensity", "lightMapIntensity", "envMapIntensity",
     "normalScale", "displacementScale", "displacementBias",
     "size", "width", "dashSize", "gapSize", "scale", "rotation",
