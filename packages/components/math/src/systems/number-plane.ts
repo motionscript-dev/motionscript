@@ -29,7 +29,7 @@ import {
     type Warp,
 } from "../kit/coords";
 import { fieldParams, parseField } from "../kit/field";
-import { AXIS_COLOR } from "../kit/furniture";
+import { AXIS_COLOR, GRID_COLOR } from "../kit/furniture";
 import { lerpSource, readSource, type PlotSource } from "../kit/source";
 import { BACKDROP, drawSystem, plotArea, systemLayout, systemOpenPlane, systemProvides, systemSize } from "../kit/system";
 import { AXES, AXES_COMMANDS, axesFurniture, axesMap, axesOf, loadAxes, type AxesValues, type AxisLayout } from "./axes2d";
@@ -39,7 +39,7 @@ const state = {
     ...BACKDROP,
     grid: Types.boolean(true, { animatable: false }),
     /** The line at every tick. */
-    gridStroke: Types.stroke({ weight: 1.5, fill: "#3b4658", align: "center" }),
+    gridStroke: Types.stroke({ weight: 1.5, fill: GRID_COLOR, align: "center" }),
     /** The lines between ticks. */
     minorStroke: Types.stroke({ weight: 1, fill: "#232b38", align: "center" }),
     /** How many parts the space between two ticks is cut into; one draws no line between them. */

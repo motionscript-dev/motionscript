@@ -3,6 +3,8 @@ import {
     fillOps,
     Graphics2D,
     Types,
+    seriesColor,
+    themeColor,
     type Fill,
     type FillResolved,
     type NodeOf,
@@ -23,12 +25,12 @@ import {
 } from "@motionscript/sdk";
 import { braceOutline } from "../kit/brace";
 import { omit, PAINT, PAINT_COMMANDS, painted } from "../kit/component";
-import { drawLabels, loadFormulas, type Label } from "../kit/furniture";
+import { drawLabels, INK_COLOR, loadFormulas, type Label } from "../kit/furniture";
 import { lerpFillScale, readFillScale } from "../kit/scale";
 import { formatTick } from "../kit/ticks";
 
 /** The parts' paints until told otherwise, a column each, round again past the last. */
-const PALETTE = ["#58a6ff", "#f59e0b", "#4ade80", "#f472b6", "#a78bfa", "#2dd4bf"];
+const PALETTE = ["#58a6ff", "#f59e0b", "#4ade80", "#f472b6", "#a78bfa", "#2dd4bf"].map((fill, i) => themeColor(seriesColor(i + 1), fill));
 
 /** How strongly the lower part of a split column shows its paint. */
 const LOWER = 0.45;
@@ -58,7 +60,7 @@ const state = {
     /** Write each part's probability in it. */
     values: Types.boolean(false, { animatable: false }),
     labelSize: Types.number(20, { min: 1, unit: "px" }),
-    labelColor: Types.color("#e5e7eb"),
+    labelColor: Types.color(INK_COLOR),
     fontFamily: Types.text("", { animatable: false }),
 };
 
@@ -83,7 +85,8 @@ export interface SamplePart {
 export const SampleSpace = component2d({
     key: "sampleSpace",
     state,
-    defaults: { stroke: { weight: 2, fill: "#0b0d12", align: "center" } },
+    // The scene's ground, so the outline reads as a gap between the parts.
+    defaults: { stroke: { weight: 2, fill: themeColor("background", "#0b0d12"), align: "center" } },
     load: (loader, s) => {
         if (s.fontFamily !== "") loader.font(s.fontFamily);
         loadFormulas(loader, [...s.columnLabels, ...s.rowLabels]);

@@ -23,7 +23,7 @@ import {
 } from "@motionscript/sdk";
 import { createBoundedCache } from "../kit/cache";
 import { listed, PAINT, PAINT_COMMANDS, painted } from "../kit/component";
-import { drawLabels, loadFormulas, type Label } from "../kit/furniture";
+import { ACCENT_COLOR, drawLabels, loadFormulas, type Label } from "../kit/furniture";
 import { lerpPartFills, partPaint, readPartFills, withPartFill, type PartFill, type PartFillResolved } from "../kit/part-fills";
 import { GRAPH_LAYOUTS, layOut, type GraphEdge, type GraphLayout } from "./graph-layout";
 
@@ -115,7 +115,7 @@ export const NetworkGraph = component2d({
         },
         /** Paint one part of the graph: a vertex by its name, or an edge written `a-b`. */
         partFillTo: {
-            args: { part: Types.text(""), fill: Types.custom<Fill>("#facc15", { kind: "fills" }) },
+            args: { part: Types.text(""), fill: Types.custom<Fill>(ACCENT_COLOR, { kind: "fills" }) },
             run: (timeline, s) => {
                 const { part, fill } = timeline.args;
                 if (!part || fill == null) return timeline.tween({});

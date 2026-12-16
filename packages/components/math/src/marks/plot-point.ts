@@ -18,7 +18,7 @@ import {
 } from "@motionscript/sdk";
 import { listed, omit, PAINT, PAINT_COMMANDS, painted } from "../kit/component";
 import { curveValue } from "../kit/curve";
-import { drawLabels, loadFormulas, type Label } from "../kit/furniture";
+import { drawLabels, INK_COLOR, loadFormulas, type Label } from "../kit/furniture";
 import { curveFor, PLANE_ENTRY, PLOT_REF, type GraphPlane } from "../kit/graph";
 import { strokeShape } from "../kit/mark";
 import { anchored } from "../kit/place";
@@ -32,7 +32,7 @@ const state = {
     label: Types.text("", { animatable: false }),
     labelSide: listed(["above", "below", "left", "right"], "above", { animatable: false }),
     labelSize: Types.number(18, { min: 1, unit: "px" }),
-    labelColor: Types.color("#e5e7eb"),
+    labelColor: Types.color(INK_COLOR),
     fontFamily: Types.text("", { animatable: false }),
     graph: PLANE_ENTRY,
     /** The graph height the point is at: the curve's when it rides one. A formula reads it back as `[key.value]`. */
@@ -46,7 +46,7 @@ const state = {
 export const PlotPoint = anchored(component2d({
     key: "plotPoint",
     state,
-    defaults: { fill: "#e5e7eb", width: "hug", height: "hug", value: (s) => heightOf(s.graph, s.on, s.x, s.y) },
+    defaults: { fill: INK_COLOR, width: "hug", height: "hug", value: (s) => heightOf(s.graph, s.on, s.x, s.y) },
     load: (loader, s) => {
         if (s.label !== "" && s.fontFamily !== "") loader.font(s.fontFamily);
         loadFormulas(loader, [s.label]);

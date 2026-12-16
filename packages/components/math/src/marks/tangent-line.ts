@@ -1,6 +1,7 @@
 import {
     component2d,
     Types,
+    themeColor,
     type NodeOf,
     type NodeView,
     type Vector2,
@@ -45,7 +46,7 @@ export const TangentLine = traced(component2d({
     key: "tangentLine",
     state,
     defaults: {
-        stroke: { weight: 3, fill: "#f59e0b", align: "center", cap: "round", join: "round" },
+        stroke: { weight: 3, fill: themeColor("secondary", "#f59e0b"), align: "center", cap: "round", join: "round" },
         width: "hug",
         height: "hug",
         slope: (s) => {

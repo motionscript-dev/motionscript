@@ -9,6 +9,7 @@ import {
     Shapes,
     Types,
     View3D,
+    themeColor,
     type NodeOf,
     type Scene3D,
     type Transform3D,
@@ -82,7 +83,7 @@ const own = {
     /** Lines across the plane the x and y axes lie in, at each of their ticks. */
     grid: Types.boolean(false, { animatable: false }),
     /** (`gridColor` is the viewport's own reference grid.) */
-    gridLineColor: Types.color("#374151"),
+    gridLineColor: Types.color(themeColor("rule", "#374151")),
     /** A number at each tick. */
     labels: Types.boolean(false, { animatable: false }),
     /** The height of a label's text, in scene units. */

@@ -17,7 +17,7 @@ import {
 } from "@motionscript/sdk";
 import { listed, omit, PAINT, PAINT_COMMANDS, painted } from "../kit/component";
 import { outlineBounds, OWN_FRAME } from "../kit/follow";
-import { drawLabels, loadFormulas } from "../kit/furniture";
+import { drawLabels, INK_COLOR, loadFormulas } from "../kit/furniture";
 import { radians } from "../kit/geometry";
 import { strokeShape } from "../kit/mark";
 
@@ -42,7 +42,7 @@ const state = {
     /** Text, a formula between dollar signs, or `°` for the angle's own size. */
     label: Types.text("", { animatable: false }),
     labelSize: Types.number(24, { min: 1, unit: "px" }),
-    labelColor: Types.color("#e5e7eb"),
+    labelColor: Types.color(INK_COLOR),
     fontFamily: Types.text("", { animatable: false }),
     /** The angle marked, in degrees: positive counter-clockwise. A formula reads it back as `[key.value]`. */
     value: Types.number(0, { private: true }),
@@ -64,7 +64,7 @@ interface AngleValues {
 export const AngleMark = component2d({
     key: "angleMark",
     state,
-    defaults: { stroke: { weight: 3, fill: "#e5e7eb", align: "center", cap: "round", join: "round" }, width: "hug", height: "hug", value: (s) => angleOf(s) },
+    defaults: { stroke: { weight: 3, fill: INK_COLOR, align: "center", cap: "round", join: "round" }, width: "hug", height: "hug", value: (s) => angleOf(s) },
     load: (loader, s) => {
         if (s.label !== "" && s.fontFamily !== "") loader.font(s.fontFamily);
         loadFormulas(loader, [s.label]);

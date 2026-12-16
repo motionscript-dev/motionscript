@@ -1,10 +1,16 @@
-import { Fills, Graphics2D, lerpNumber, toPathString, Types, type AssetScope, type Color, type Loader, type StrokeResolved, type Vector2 } from "@motionscript/sdk";
+import { Fills, Graphics2D, lerpNumber, themeColor, toPathString, Types, type AssetScope, type Color, type Loader, type StrokeResolved, type Vector2 } from "@motionscript/sdk";
 import { buildLatexPath, latexLoaderKey, LatexNotLoaded, loadLatex, loadMathJax, MATHJAX_LOADER } from "../tex/geometry";
 import type { Interval } from "./coords";
 
-/** What a system draws its axes and numbers in, and a plot its curve, until told otherwise. */
-export const AXIS_COLOR = "#9ca3af";
-export const PLOT_COLOR = "#58a6ff";
+/** What a system draws its axes and numbers in, and a plot its curve, until told otherwise: the theme's `muted` and `primary`. */
+export const AXIS_COLOR = themeColor("muted", "#9ca3af");
+export const PLOT_COLOR = themeColor("primary", "#58a6ff");
+/** Labels and the strokes of marks and annotations: the theme's `ink`. */
+export const INK_COLOR = themeColor("ink", "#e5e7eb");
+/** What an emphasis or a highlighted part is drawn in: the theme's `accent`. */
+export const ACCENT_COLOR = themeColor("accent", "#facc15");
+/** A plane's major grid: the theme's `rule`. */
+export const GRID_COLOR = themeColor("rule", "#3b4658");
 
 /** A stroke without end markers: an axis wears a tip, its ticks do not. */
 export function withoutTips(stroke: StrokeResolved[]): StrokeResolved[] {
