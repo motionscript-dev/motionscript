@@ -34,3 +34,18 @@ export { checkTheme } from "./theme/check";
 export { mergeTheme } from "./theme/merge";
 export { aliasTarget } from "./theme/colors";
 export { slugId } from "./theme/slug";
+export { describeRule } from "./theme/describe";
+export { themeAssetFiles, themeAssetSrc, isAssetUrl } from "./theme/assets";
+export type { ThemeAssetFile } from "./theme/assets";
+export { paintRef, paintColor, paintsOf, contrastRatio, relativeLuminance, colorDistance, composite } from "./theme/paint";
+export type { PaintRef } from "./theme/paint";
+export { checkThemeRules } from "./theme/rules";
+export type {
+    ThemeRulesInput,
+    ThemeRulesResult,
+    ThemeRuleIssue,
+    ThemeRuleNode,
+    ThemeRuleFrame,
+    ThemeRuleFrameNode,
+    ThemeRuleBounds,
+} from "./theme/rules";

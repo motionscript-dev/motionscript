@@ -4,52 +4,10 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { checkTheme, compileTheme, mergeTheme, seriesColor, slugId, THEME_COLOR_NAMES, THEME_TEXT_NAMES, ThemeError, themeColor, type Theme } from "../theme";
 import { validate } from "./json-schema";
+import { MOTIONSCRIPT } from "./theme-fixture";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const schema = JSON.parse(readFileSync(resolve(here, "../../theme.schema.json"), "utf8")) as Record<string, unknown>;
-
-/** The spec's own example, less `extends` and the parts that only tools read. */
-const MOTIONSCRIPT: Theme = {
-    format: 1,
-    id: "motionscript",
-    name: "Motionscript",
-    revision: 7,
-    description: "Calm neutral greys, one coral dot that carries the film.",
-    tags: { mood: ["confident", "calm"], energy: "punchy", use: ["promo", "product"] },
-    modes: [{ id: "light", name: "Light" }, { id: "dark", name: "Dark" }],
-    colors: [
-        { id: "coral-500", name: "Coral", group: "Base", value: "#E96767", usage: "The logo's dot. Never a background." },
-        { id: "blue-500", name: "Blue", group: "Base", value: { light: "#4673CF", dark: "#5B84D6" } },
-        { id: "paper", name: "Paper", value: { light: "#FBFBFB", dark: "#1B1B1B" } },
-        { id: "ink", name: "Ink", value: { light: "#202020", dark: "#EDEDED" } },
-        { id: "muted", name: "Muted", value: { light: "#6B6B6B", dark: "#A8A8A8" } },
-        { id: "accent", name: "Accent", value: "{coral-500}" },
-        { id: "primary", name: "Primary", value: "{blue-500}" },
-    ],
-    fonts: [
-        { id: "display", family: "DM Serif Display", weights: [400], source: "google", fallback: "Georgia" },
-        { id: "sans", family: "DM Sans", weights: [400, 500, 700], italics: true, source: "google" },
-    ],
-    text: [
-        { id: "title", name: "Title", font: "display", fontSize: 140, fontWeight: 400, letterSpacing: -2, lineHeight: 1.05, color: "ink", usage: "Five words or fewer." },
-        { id: "body", name: "Body", font: "sans", fontSize: 48, lineHeight: 1.35, color: "ink" },
-        { id: "label", name: "Label", font: "sans", fontSize: 24, fontWeight: 500, color: "muted" },
-    ],
-    roles: { background: "paper", foreground: "ink", text: "body", accent: "accent", series: ["primary", "blue-500", "muted"] },
-    motion: { entrance: { kind: "pop", seconds: 0.4 }, stagger: 0.07, eases: { enter: { kind: "out", args: { type: "back", overshoot: 1.7 } } } },
-    assets: [{ id: "logo", name: "Logo", kind: "image", src: "assets/mark.svg", variants: { light: "assets/mark-dark.svg" } }],
-    rules: [
-        { kind: "maxPerFrame", color: "accent", max: 1 },
-        { kind: "onlyFonts" },
-        { kind: "noRawColors" },
-        { kind: "contrast", text: ["body", "label"], min: 4.5 },
-        { kind: "safeArea", inset: 0.05 },
-        { kind: "textLength", style: "title", maxWords: 5 },
-    ],
-    avoid: ["gradients on type"],
-    guide: "## Intent\nQuiet frames, one thing at a time.",
-    components: { "charts.bar": "minimal-bars" },
-};
 
 const minimal = (over: Partial<Theme> = {}): Theme => ({
     format: 1,
@@ -104,6 +62,35 @@ describe("compileTheme", () => {
         ] });
         expect(() => compileTheme(theme)).toThrow(ThemeError);
         expect(() => compileTheme(theme)).toThrow(/cycle: .*a → b → a/);
+    });
+
+    it("aliases per mode: each mode may point somewhere else, and an alias of a per-mode colour follows the mode", () => {
+        const theme = minimal({
+            modes: [{ id: "light", name: "Light" }, { id: "dark", name: "Dark" }],
+            colors: [
+                { id: "coral-500", name: "Coral", value: "#E96767" },
+                { id: "coral-300", name: "Coral 300", value: "#F2A0A0" },
+                { id: "paper", name: "Paper", value: { light: "#FBFBFB", dark: "#1B1B1B" } },
+                { id: "accent", name: "Accent", value: { light: "{coral-500}", dark: "{coral-300}" } },
+                { id: "ground", name: "Ground", value: "{paper}" },
+                { id: "ink", name: "Ink", value: { light: "#111111", dark: "#EEEEEE" } },
+                { id: "hero", name: "Hero", value: "{accent}" },
+            ],
+            roles: { background: "ground", series: ["hero", "ink"] },
+        });
+        expect(compileTheme(theme).colors).toMatchObject({ accent: "#E96767", ground: "#FBFBFB", hero: "#E96767", "series-1": "#E96767", "series-2": "#111111" });
+        expect(compileTheme(theme, { mode: "dark" }).colors).toMatchObject({ accent: "#F2A0A0", ground: "#1B1B1B", hero: "#F2A0A0", "series-1": "#F2A0A0", "series-2": "#EEEEEE" });
+        expect(checkTheme(theme)).toEqual([]);
+    });
+
+    it("refuses a theme whose alias breaks in one mode only, in every mode", () => {
+        const theme = minimal({
+            modes: [{ id: "light", name: "Light" }, { id: "dark", name: "Dark" }],
+            colors: [{ id: "ink", name: "Ink", value: { light: "#111111", dark: "{nowhere}" } }],
+        });
+        expect(() => compileTheme(theme)).toThrow(ThemeError);
+        expect(() => compileTheme(theme, { mode: "dark" })).toThrow(/"\{nowhere\}", which is no colour/);
+        expect(checkTheme(theme)).toEqual([expect.objectContaining({ severity: "error", path: "colors[0].value" })]);
     });
 
     it("throws on an alias to no colour", () => {
@@ -214,6 +201,16 @@ describe("checkTheme", () => {
     it("checks references against the merged theme", () => {
         const child = minimal({ id: "child", extends: "plain", colors: [], text: [{ id: "title", name: "Title", font: "sans", color: "ink" }] });
         expect(checkTheme(child, { base: minimal() })).toEqual([]);
+    });
+
+    it("checks the default styles map: a type key and a saved style id each", () => {
+        expect(checkTheme(minimal({ components: { "charts.bar": "minimal-bars" } }))).toEqual([]);
+        const issues = checkTheme(minimal({ components: { "charts.line": "", "charts.pie": "Pie Style", "": "x" } as Record<string, string> }));
+        expect(issues).toEqual(expect.arrayContaining([
+            expect.objectContaining({ severity: "error", path: "components.charts.line" }),
+            expect.objectContaining({ severity: "warning", path: "components.charts.pie" }),
+            expect.objectContaining({ severity: "error", path: "components" }),
+        ]));
     });
 
     it("reports a format it cannot read and a missing list", () => {

@@ -98,7 +98,26 @@ all supported. See the
   what is wrong with one without throwing; `slugId` makes an entry id from a
   name. The JSON Schema is `@motionscript/sdk/theme/schema.json`. A document
   records the theme it was compiled from in `themeSource` (`{ id, revision,
-  mode }`), which the engine never reads.
+  mode }`), which the engine never reads. A colour's value may be one per mode
+  (`{ "light": "#fff", "dark": "#111" }`) or an alias (`"{coral-500}"`), and
+  an alias follows the mode compiled. `themeAssetFiles` lists the files a
+  theme's `assets` name (each `src` and per-mode variant); `components` maps a
+  component type to the saved style it starts in, which only a host applies.
+- **Theme rules**: `checkThemeRules({ theme, base?, mode?, nodes, frames? })`
+  checks a document against its theme's `rules` (`maxPerFrame`, `onlyFonts`,
+  `noRawColors`, `contrast`, `safeArea`, `textLength`) and answers warnings,
+  each with a `fix`, plus `notes` on what it skipped (a kind this format does
+  not know, a frame rule given no frames). It reads no document format and does
+  no I/O: a host passes each node as written (`ThemeRuleNode`: its document
+  path as `ref`, its words, `variant`, `fontFamily`, `fill` and every paint
+  with its path, which `paintsOf(props)` collects) and, for `maxPerFrame`,
+  `contrast` and `safeArea`, the nodes it drew at the frames it sampled
+  (`ThemeRuleFrame`: the frame size, the scene's ground, and back to front each
+  node's `ref`, pixel bounds, opacity, the fill and paints in effect, and a
+  text's glyph box). `contrast` is WCAG 2's ratio, text over the fills under its
+  centre, checked in every mode; `noRawColors`' `tolerance` is an OKLab
+  distance (0.05 by default). `contrastRatio`, `colorDistance`, `paintColor` and
+  `describeRule` are the helpers it uses.
 - **Conventional theme names**, from the barrel and from `@motionscript/sdk/theme`:
   `THEME_COLOR_NAMES` (`background`, `surface`, `ink`, `muted`, `primary`,
   `secondary`, `accent`, `rule`), `seriesColor(n)` (`series-1`…) and
@@ -208,5 +227,6 @@ pnpm --filter @motionscript/sdk test
 ```
 
 Its tests cover the Theme format (`src/tests/theme.test.ts`, which also
-validates the CLI's built-in themes against the schema) and the `/v1` paths;
+validates the CLI's built-in themes against the schema, and
+`theme-rules.test.ts`) and the `/v1` paths;
 core's parity test guards the rest.

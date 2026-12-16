@@ -175,7 +175,7 @@
           "type": "object",
           "required": ["kind"],
           "additionalProperties": false,
-          "properties": { "kind": { "const": "noRawColors" }, "tolerance": { "type": "number", "minimum": 0 } }
+          "properties": { "kind": { "const": "noRawColors" }, "tolerance": { "type": "number", "minimum": 0, "description": "The OKLab distance within which a literal is reported with the nearest theme colour as the fix: 0.02 is barely visible; 0.05 by default." } }
         },
         {
           "type": "object",

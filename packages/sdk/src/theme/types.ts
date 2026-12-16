@@ -92,7 +92,7 @@ export type ThemeRule =
     | { kind: "maxPerFrame"; color: string; max: number }
     /** Every text is set in a family from `fonts`. */
     | { kind: "onlyFonts" }
-    /** Every paint names a colour; a literal within `tolerance` of a colour is reported with that colour as the fix. */
+    /** Every paint names a colour; a literal within `tolerance` of a colour (an OKLab distance: 0.02 is barely visible; 0.05 by default) is reported with that colour as the fix. */
     | { kind: "noRawColors"; tolerance?: number }
     /** Text in these styles reaches at least `min` (WCAG contrast ratio) against its ground, in every mode. */
     | { kind: "contrast"; text: string[]; min: number }

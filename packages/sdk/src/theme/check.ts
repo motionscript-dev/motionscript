@@ -169,6 +169,12 @@ function referenceIssues(theme: Theme, error: Report, warn: Report): void {
         }
     });
 
+    for (const [type, style] of Object.entries(theme.components ?? {})) {
+        if (type.trim() === "") error("components", "A component type is a non-empty key, such as \"charts.bar\".");
+        if (typeof style !== "string" || style.trim() === "") error(`components.${type}`, `The default style for "${type}" is a saved style's id, a non-empty string.`);
+        else if (!slugPattern.test(style)) warn(`components.${type}`, `"${style}" is not a lowercase slug (such as "minimal-bars").`);
+    }
+
     (theme.rules ?? []).forEach((rule, i) => ruleIssues(rule, `rules[${i}]`, { colorIds, textIds }, error, warn));
 }
 
