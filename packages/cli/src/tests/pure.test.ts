@@ -326,8 +326,13 @@ describe('the built-in themes', () => {
             expect(theme.id).toMatch(/^[a-z0-9-]+$/);
             expect(theme.format).toBe(1);
             expect(theme.extends).toBeUndefined();
-            expect(theme.colors.map((c) => c.id).sort()).toEqual([...COLOR_TOKENS].sort());
-            for (const color of theme.colors) expect(color.value).toMatch(/^#[0-9A-F]{6}$/);
+            expect(theme.colors.map((c) => c.id)).toEqual(expect.arrayContaining([...COLOR_TOKENS]));
+            const extra = theme.colors.filter((c) => !(COLOR_TOKENS as readonly string[]).includes(c.id));
+            for (const color of extra) expect(color.group, `${theme.id}: ${color.id} beyond the conventional colours is a base colour`).toBe('Base');
+            for (const color of theme.colors) {
+                for (const value of typeof color.value === 'string' ? [color.value] : Object.values(color.value)) expect(value).toMatch(/^(#[0-9A-F]{6}|\{[a-z0-9-]+\})$/);
+            }
+            for (const mode of theme.modes ?? []) expect(Object.keys(compileTheme(theme, { mode: mode.id }).colors!)).toEqual(Object.keys(colorsOf(theme)));
             expect(theme.text.map((t) => t.id).sort()).toEqual([...TEXT_STYLES].sort());
             const fonts = new Set((theme.fonts ?? []).map((f) => f.id));
             for (const style of theme.text) {
@@ -360,6 +365,16 @@ describe('the built-in themes', () => {
             }
             expect(stagger, at).toBeGreaterThanOrEqual(0.05);
             expect(stagger, at).toBeLessThanOrEqual(0.12);
+        }
+    });
+
+    it('has at least one theme in a light and a dark mode, its base colours aliased', () => {
+        const moded = library.filter((t) => (t.modes ?? []).length > 1);
+        expect(moded.map((t) => t.id)).toContain('graphite');
+        for (const theme of moded) {
+            const [light, dark] = (theme.modes ?? []).map((m) => compileTheme(theme, { mode: m.id }).colors as Record<string, string>);
+            expect(light.background).not.toBe(dark.background);
+            expect(light.ink).not.toBe(dark.ink);
         }
     });
 

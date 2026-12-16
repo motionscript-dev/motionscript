@@ -1,4 +1,4 @@
-import type { MotionScriptServerEngine, ServerLayoutBox, ServerPixelBounds } from '@motionscript/server';
+import type { MotionScriptServerEngine, ServerLayoutBox, ServerLayoutFrame, ServerPixelBounds, ServerTimeline } from '@motionscript/server';
 import type { CheckIssue } from './commands/check.js';
 import { clipAt, issuePath, secondsLabel, settleFrames, timedClips, type TimedClip } from './frames.js';
 
@@ -73,15 +73,17 @@ export function commandHolds(clips: readonly TimedClip[], fps: number): Hold[] {
     return holds;
 }
 
-/**
- * Where nodes sit once each command has settled, and halfway through each track: a node more than 2% off the
- * frame, text outside the safe area, text on top of text or across the edge of a large node, and text that
- * overflows its own box. Warnings only: a layout can be deliberate.
- */
-export async function layoutIssues(engine: MotionScriptServerEngine, document: unknown): Promise<CheckIssue[]> {
+/** The frames `check` measures, once, for the layout warnings and the theme's rules. */
+export interface LayoutSample {
+    timeline: ServerTimeline;
+    clips: TimedClip[];
+    frames: ServerLayoutFrame[];
+}
+
+/** Where nodes sit once each command has settled, and halfway through each track (at most 120 frames). */
+export async function sampleLayout(engine: MotionScriptServerEngine, document: unknown): Promise<LayoutSample> {
     const timeline = await engine.timeline({ document });
     const clips = timedClips(document, timeline);
-    const dead = deadStretches(clips, timeline.fps);
     const wanted = new Set<number>();
     for (const clip of clips) {
         if (clip.kind === 'audio' || clip.end <= clip.start) continue;
@@ -90,8 +92,17 @@ export async function layoutIssues(engine: MotionScriptServerEngine, document: u
     }
     const frames = [...wanted].sort((a, b) => a - b);
     const sampled = frames.length > MAX_FRAMES ? frames.filter((_, i) => i % Math.ceil(frames.length / MAX_FRAMES) === 0) : frames;
-    const measured = await engine.layout({ document, frames: sampled });
+    return { timeline, clips, frames: await engine.layout({ document, frames: sampled }) };
+}
 
+/**
+ * Over a {@link LayoutSample}: a node more than 2% off the frame, text outside the safe area (unless the theme's
+ * own `safeArea` rule checks it: `safeArea: false`), text on top of text or across the edge of a large node, text
+ * that overflows its own box, and a track where nothing moves. Warnings only: a layout can be deliberate.
+ */
+export function layoutIssues(sample: LayoutSample, options: { safeArea?: boolean } = {}): CheckIssue[] {
+    const { timeline, clips, frames: measured } = sample;
+    const dead = deadStretches(clips, timeline.fps);
     const { width: W, height: H, fps } = timeline;
     const found = new Map<string, CheckIssue>();
     const report = (key: string, issue: CheckIssue) => {
@@ -143,7 +154,7 @@ export async function layoutIssues(engine: MotionScriptServerEngine, document: u
         for (const { text, owner } of texts) {
             const margin = Math.min(W, H) * SAFE_MARGIN;
             const inside = text.x >= 0 && text.y >= 0 && text.x + text.width <= W && text.y + text.height <= H;
-            if (inside && (text.x < margin || text.y < margin || text.x + text.width > W - margin || text.y + text.height > H - margin)) {
+            if (options.safeArea !== false && inside && (text.x < margin || text.y < margin || text.x + text.width > W - margin || text.y + text.height > H - margin)) {
                 report(`safe:${where(owner.at)}`, {
                     severity: 'warning',
                     path: where(owner.at),

@@ -26,8 +26,9 @@ Usage: motionscript <command> [options]   (add --json to any command for machine
                       --duration 5, --name, --code for a package with node types of its own, --force).
                       \`init --component "<Name>"\` starts components/<slug>/node.tsx: a node type of the project's own,
                       compiled by this command, with nothing to install. \`init --theme <id|auto|path>\` (\`--tag\`, \`--mode\`)
-                      starts it in a theme: its colours and text styles compiled into video.json, THEME.md (the
-                      guide, usage notes, fonts, motion, what to avoid, rules) to read first, its fonts from
+                      starts it in a theme (in one of its modes): its colours and text styles compiled into
+                      video.json, THEME.md (the guide, usage notes, fonts, motion, assets, what to avoid, rules) to
+                      read first, its file assets copied into public/themes/<id>/, its fonts from
                       ~/.motionscript/fonts (fetched once; fallbacks stand in offline or with --no-install)
   doctor              What this machine can render (GPU, ffmpeg) and which editors are installed (--json: a summary
                       with each problem's fix; --verbose: every probe in full)
@@ -37,7 +38,9 @@ Usage: motionscript <command> [options]   (add --json to any command for machine
   check [file]        Problems a render would hit: unknown types, missing assets, undeclared fonts; and where nodes
                       land once each command settles: off the frame, outside the safe area, text on text or
                       spilling out of its box; a track where nothing moves for over 2.5 s (--no-layout skips that);
-                      problems in the theme the document was compiled from (themeSource).
+                      problems in the theme the document was compiled from (themeSource), its assets missing
+                      from public/, and its rules (one accent per frame, only its fonts, no literal colours,
+                      contrast in every mode, the safe area, words per text style), each with a fix.
                       --motion renders it small to find holds a drift hides (a few seconds more)
   still [file]        PNGs of frames (--at first,mid,last,2.5s,90 --scale 0.5 --out dir); --theme a,b,c renders the
                       frame under each theme into out/theme-frames/ in its own fonts, to pick a look
@@ -47,8 +50,8 @@ Usage: motionscript <command> [options]   (add --json to any command for machine
   render [file]       The video (--out out/name.mp4 --codec avc|hevc|av1|vp9 --quality high|standard --scale);
                       --shutter 180 blurs motion across that many degrees of each frame, --samples 16 the
                       subframes averaged for it (16 by default with --shutter; also on still)
-  themes [id]         The built-in themes (--tag calm|punchy|finance|…): colours, text styles and motion; with an id,
-                      the theme file whole
+  themes [id]         The built-in themes (--tag calm|punchy|finance|…): colours, text styles, modes and motion; with
+                      an id, the theme file whole
   fonts               The font faces a render can use; \`fonts add "<Family>"\` downloads a Google Fonts family,
                       every weight and italic, into public/fonts/
   editors             Registered editors and whether they are running

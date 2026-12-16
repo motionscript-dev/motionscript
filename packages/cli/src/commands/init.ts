@@ -7,12 +7,12 @@ import type { Context } from '../context.js';
 import { KIT_PACKAGES } from '../kits.js';
 import { scanAssets } from '../manifest.js';
 import { CliError, type Outcome } from '../output.js';
-import { cliVersion } from '../paths.js';
 import { cacheFamilies, copyFamily } from '../font-cache.js';
 import { DEFAULT_DOCUMENT } from '../project.js';
 import type { Theme, ThemeSource, ThemeTokens } from '@motionscript/sdk/theme';
 import { mergeTheme } from '@motionscript/sdk/theme';
-import { baseOf, compile, loadThemes, pickAuto, PROJECT_THEMES, readRecent, recordPick, resolveTheme, sourceOf, themeGuide, tokensFor } from '../themes.js';
+import { baseOf, compile, copyThemeAssets, loadThemes, pickAuto, PROJECT_THEMES, readRecent, recordPick, resolveTheme, sourceOf, themeGuide, tokensFor } from '../themes.js';
+import { cliVersion, THEMES_DIR } from '../paths.js';
 
 /** The starter scene; with a theme, its colours and type are the theme's tokens and presets instead of literals. */
 export function starterDocument(options: { name: string; width: number; height: number; fps: number; duration: number; theme?: ThemeTokens; themeSource?: ThemeSource }) {
@@ -89,6 +89,12 @@ export async function init(ctx: Context): Promise<Outcome> {
         for (const own of themed.files) write(path.join(dir, PROJECT_THEMES, `${own.id}.theme.json`), `${JSON.stringify(own, null, 2)}\n`);
         write(path.join(dir, 'THEME.md'), themeGuide(themed.merged, themed.tokens, themed.source));
     }
+    if (themed) {
+        for (const asset of themed.assets) {
+            if (asset.missing) ctx.io.err(`warning: the theme's asset ${asset.id} names ${asset.src}, which is not beside the theme file; it was not copied.`);
+            else written.push(path.join('public', asset.path));
+        }
+    }
     write(path.join(dir, '.gitignore'), 'out/\nnode_modules/\n.motionscript/\n', true);
 
     let installed: boolean | undefined;
@@ -125,7 +131,7 @@ export async function init(ctx: Context): Promise<Outcome> {
         json: {
             dir, document: documentPath, mode, size: { width, height }, fps, files: written,
             ...(installed !== undefined && { installed }),
-            ...(themed && { theme: { ...themed.source, name: themed.theme.name, fonts: themed.fonts, fallbacks: themed.fallbacks } }),
+            ...(themed && { theme: { ...themed.source, name: themed.theme.name, modes: (themed.merged.modes ?? []).map((m) => m.id), fonts: themed.fonts, fallbacks: themed.fallbacks, assets: themed.assets } }),
         },
         text: [
             `Created a ${width}×${height} ${mode} project in ${dir}`,
@@ -150,6 +156,7 @@ async function themeProject(ctx: Context, publicDir: string): Promise<{
     source: ThemeSource;
     fonts: string[];
     fallbacks: Array<{ family: string; used: string }>;
+    assets: ReturnType<typeof copyThemeAssets>;
 }> {
     const { flags, cwd } = ctx.inv;
     const library = loadThemes();
@@ -167,7 +174,11 @@ async function themeProject(ctx: Context, publicDir: string): Promise<{
     const { tokens, fallbacks } = tokensFor(theme, familiesIn(), { base, mode: flags.mode });
     if (!file) recordPick(ctx.env, theme.id);
     const files = file ? [theme, ...(base && !library.includes(base) ? [base] : [])] : [];
-    return { theme, merged, files, tokens, source: sourceOf(merged, flags.mode), fonts: cached.map((c) => c.family), fallbacks };
+    const themeDir = file ? path.dirname(file) : THEMES_DIR;
+    const baseDir = base && !library.includes(base) ? themeDir : THEMES_DIR;
+    const own = new Set((theme.assets ?? []).map((a) => a.id));
+    const assets = copyThemeAssets(merged, (id) => (own.has(id) ? themeDir : baseDir), publicDir);
+    return { theme, merged, files, tokens, source: sourceOf(merged, flags.mode), fonts: cached.map((c) => c.family), fallbacks, assets };
 }
 
 /** `init --component <name>`: `components/<slug>/node.tsx` in the project at `dir`, which a document names by its key. */

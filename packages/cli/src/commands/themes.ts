@@ -18,6 +18,7 @@ export async function themes(ctx: Context): Promise<Outcome> {
             name: t.name,
             description: t.description ?? '',
             tags: t.tags ?? {},
+            modes: (t.modes ?? []).map((m) => m.id),
             colors: Object.fromEntries(t.colors.map((c) => [c.id, tokens.colors?.[c.id]])),
             fonts: (t.fonts ?? []).map((f) => f.family),
             entrance: t.motion?.entrance?.kind ?? null,
@@ -31,9 +32,9 @@ export async function themes(ctx: Context): Promise<Outcome> {
         text: listed.length === 0
             ? `No theme is tagged "${flags.tag}".`
             : [
-                ...listed.map((t) => `${t.id.padEnd(width)}  ${words(t.tags.energy).join(', ').padEnd(6)}  ${[...words(t.tags.mood), ...words(t.tags.use)].join(', ')}\n${' '.repeat(width + 2)}${t.description}`),
+                ...listed.map((t) => `${t.id.padEnd(width)}  ${words(t.tags.energy).join(', ').padEnd(6)}  ${[...words(t.tags.mood), ...words(t.tags.use)].join(', ')}${t.modes.length ? `  [modes: ${t.modes.join(', ')}]` : ''}\n${' '.repeat(width + 2)}${t.description}`),
                 '',
-                '`motionscript themes <id>` shows one whole; `init --theme <id|auto|path>` starts a project in it; `still --theme a,b,c` renders a frame in each.',
+                '`motionscript themes <id>` shows one whole; `init --theme <id|auto|path>` (`--mode`) starts a project in it; `still --theme a,b,c` renders a frame in each.',
             ].join('\n'),
     };
 }
