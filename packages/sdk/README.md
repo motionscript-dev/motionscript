@@ -90,6 +90,15 @@ all supported. See the
   package needs beyond the barrel: number formatting, text defaults, the named
   shape outlines and the orbit-camera lerps. It is a subpath because a scene
   author never needs it.
+- **Themes**: `@motionscript/sdk/theme`, the Theme format: a whole look in one
+  JSON file (`<id>.theme.json`) with colours, fonts, text styles, roles, modes,
+  aliases, motion, assets, rules and a Markdown guide, each entry with a usage
+  note. `compileTheme(theme, { mode, base })` turns one into the `ThemeTokens`
+  (`colors` and `typography`) a document's `theme` holds; `checkTheme` lists
+  what is wrong with one without throwing; `slugId` makes an entry id from a
+  name. The JSON Schema is `@motionscript/sdk/theme/schema.json`. A document
+  records the theme it was compiled from in `themeSource` (`{ id, revision,
+  mode }`), which the engine never reads.
 
 Component kits such as [`@motionscript/code`](https://github.com/motionscript-dev/motionscript/tree/main/packages/components/code) and
 [`@motionscript/math`](https://github.com/motionscript-dev/motionscript/tree/main/packages/components/math) are not bundled here. They are
@@ -111,7 +120,9 @@ The package names no symbol. `.` is `export * from '@motionscript/core/sdk'` and
 `./component` is `export * from '@motionscript/core/component'`. The curated
 lists live in core, in `src/sdk/index.ts` (named exports, no wildcards) and
 `src/component.ts` (eight `export *` lines), so there is one list rather than two
-that drift. A name an author would reasonably reach for is added to core's
+that drift. `./theme` is the exception: the Theme format is tooling around a
+document, not engine, so its code lives here (`src/theme/`), built on core's
+types and `colorOps`. A name an author would reasonably reach for is added to core's
 `src/sdk/index.ts`; rebuilding core adds it here with no edit in this package.
 One that only a host or a test needs stays in core. `FillChain` is a class in
 core but exported as a type here: named, never constructed.
@@ -186,4 +197,6 @@ pnpm --filter @motionscript/sdk build
 pnpm --filter @motionscript/sdk test
 ```
 
-It has no tests of its own (`passWithNoTests`); core's parity test guards it.
+Its tests cover the Theme format (`src/tests/theme.test.ts`, which also
+validates the CLI's built-in themes against the schema) and the `/v1` paths;
+core's parity test guards the rest.

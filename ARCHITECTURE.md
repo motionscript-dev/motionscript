@@ -44,7 +44,7 @@ Every arrow means "uses":
 | Package | Role |
 |---|---|
 | `core` | The animation engine: documents, registry, expressions, timeline, commands, scene graph (`Node2D`, `Node3D`, `NodeAudio`), layout, runtime and session. No DOM, no rendering. |
-| `sdk` | The authoring surface: a deliberate subset of core (the component factories and their modules, the built-in components, attributes and their ops values, `Graphics2D`, commands, `Registry`). No classes to extend, no decorators, no JSX. Component kits build on it, never on core. |
+| `sdk` | The authoring surface: a deliberate subset of core (the component factories and their modules, the built-in components, attributes and their ops values, `Graphics2D`, commands, `Registry`). No classes to extend, no decorators, no JSX. Component kits build on it, never on core. `@motionscript/sdk/theme` adds the Theme format: its types, JSON Schema, `compileTheme` and `checkTheme`. |
 | `runtime` | What every platform runs the same way: the frame loop (`renderTimeline`, `drawFrameAt`), export geometry and default bitrates, the audio mixer graph (`mixAudio`, `mixTimelineAudio`), the split-export scheduler and the dynamic-node transform. Depends on `core` only; no DOM, GPU or Node globals (lint and a source scan refuse them), so a platform passes in its render context, sink, audio context and byte source. |
 | `browser` | The web platform: `createBrowserEngine`, stills, WebCodecs export, Web Audio playback, the esbuild-wasm compiler; draws with `renderer`, a dependency, over `runtime`'s frame loop. |
 | `react` | `useMotionPlayer` and `MotionStage`: a session, its transport and a canvas. |
@@ -108,5 +108,7 @@ Terms that carry a specific meaning in this repo.
 | **Platform** | The package supplying surface, media decode, encoding and audio around `runtime`'s frame loop: `browser` (the web) or `server` (Node, Bun, Deno). |
 | **Runtime** | `@motionscript/runtime`: the frame loop, export geometry, mixer and scheduler both platforms share, given their platform pieces as parameters. |
 | **Kit** | A published package of components built on `@motionscript/sdk` (`packages/components/*`) and exported as a `NODES` array plus a `kit` barrel. |
+| **Theme** | A whole look in one JSON file (`<id>.theme.json`, `@motionscript/sdk/theme`): colours, fonts, text styles, roles, modes, motion, assets, rules and a guide, each entry with a usage note. `compileTheme` turns one into `ThemeTokens`; the engine never sees the rest. |
+| **ThemeTokens** | What a document's `theme` holds and the engine renders with: named colours for `fill`/`stroke` strings and typography presets for a text's `variant`. A document's `themeSource` names the Theme it was compiled from. |
 | **Declared asset** | An image, font, video or loader a node announces so the runtime loads it before it draws: a component's typed entries (`Types.fill`, `Types.image`, …) declare themselves, and its `load` declares the rest. A sound is scheduled from the command that plays it. |
 | **wgpu lane** | The e2e suite: scenes in `packages/e2e/wgpu-lane.json` drawn through `server` on a software adapter and diffed against `wgpu-baseline/`. |

@@ -1,0 +1,35 @@
+/**
+ * `@motionscript/sdk/theme`: the Theme format. A theme is one JSON file (`<id>.theme.json`) holding a whole
+ * look: colours, fonts, text styles, roles, modes, motion, assets, rules and a guide, each entry with a note on
+ * its use. {@link compileTheme} turns one into the {@link ThemeTokens} a document renders with; the rest is for
+ * the people and tools that write documents in it. The JSON Schema is `@motionscript/sdk/theme/schema.json`.
+ */
+export type { ThemeTokens } from "@motionscript/core/sdk";
+export {
+    THEME_FORMAT,
+    THEME_FONT_SOURCES,
+    THEME_ASSET_KINDS,
+    THEME_RULE_KINDS,
+    ThemeError,
+} from "./theme/types";
+export type {
+    Theme,
+    ThemeColor,
+    ThemeColorValue,
+    ThemeFont,
+    ThemeTextStyle,
+    ThemeRoles,
+    ThemeMotion,
+    ThemeAsset,
+    ThemeRule,
+    ThemeRuleKind,
+    ThemeMode,
+    ThemeSource,
+    ThemeIssue,
+} from "./theme/types";
+export { compileTheme } from "./theme/compile";
+export type { CompileThemeOptions } from "./theme/compile";
+export { checkTheme } from "./theme/check";
+export { mergeTheme } from "./theme/merge";
+export { aliasTarget } from "./theme/colors";
+export { slugId } from "./theme/slug";
