@@ -69,8 +69,32 @@ export class WebTicker extends Ticker {
         this.startLoop();
     }
 
+    /**
+     * Suspends the context, so the playhead and every sound on it stop together, until `ready` settles; then resumes it
+     * unless a pause or another hold came since. The loop is awaiting the tick that called this, so it draws nothing
+     * meanwhile, and on resuming it reads the audio clock again from where it stopped.
+     */
+    override async hold(ready: Promise<void>): Promise<void> {
+        if (!this.isPlaying) return;
+        const token = {};
+        this.holding = token;
+        if (this.context.state === "running") void this.context.suspend();
+        await ready.catch(() => {});
+        if (this.holding !== token) return;
+        this.holding = null;
+        if (this.isPlaying && this.context.state === "suspended") {
+            this.context.resume().catch((error) => {
+                console.error("[WebTicker] The audio context could not resume after a hold:", error);
+                this.pause();
+            });
+        }
+    }
+
+    private holding: object | null = null;
+
     /** Stops the tick loop and silent ticker, then suspends the context — freezing `currentTime` so elapsed-time math stays correct across the pause. */
     pause(): void {
+        this.holding = null;
         this.seekOffset = this.currentTime;
         this.stopLoop();
         this.stopSilentTicker();

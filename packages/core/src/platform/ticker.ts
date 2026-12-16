@@ -69,6 +69,15 @@ export abstract class Ticker {
         for (const cb of this.pauseCallbacks) cb();
     }
 
+    /**
+     * Keeps the playhead where it is, still playing, until `ready` settles: the frame on screen is not complete yet.
+     * Called from a tick, which the clock awaits, so a clock that waits for its ticks before stepping on holds by
+     * waiting; one that runs on its own time (the browser's audio clock) stops that time too.
+     */
+    async hold(ready: Promise<void>): Promise<void> {
+        await ready.catch(() => {});
+    }
+
     /** Moves the playhead to `t` (seconds). Subclasses decide whether this also triggers a tick. */
     abstract seek(t: number): void;
 

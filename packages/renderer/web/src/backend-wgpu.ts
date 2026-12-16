@@ -9,7 +9,8 @@ import { BLEND_MODES, type BrushProgram, D, Doc, type ImageAsset, type Panorama,
 import { DeltaWriter, NONE, OP } from "./protocol";
 import { type AuxTexture, type Packed, PORTS } from "./effects/_port";
 import { isWgslShader, normalizeUniforms, type RenderIssue } from "@motionscript/core";
-import { EFFECT_BLEND, packParams, type UserProgram, UserShaders } from "./user-shaders";
+import { EFFECT_BLEND, packParams, type ShaderScope, type UserProgram, UserShaders } from "./user-shaders";
+import { AwaitedPrograms, docShaders } from "./frame-shaders";
 
 /** An `OP_EFFECTS` index at or above this is a user program (gpu.rs `USER_EFFECT`). */
 const USER_EFFECT = 0x4000_0000;
@@ -167,8 +168,33 @@ export class WgpuBackend {
         return this.shaders.whenReady();
     }
 
+    private readonly awaited = new AwaitedPrograms();
+    /** What 3D scenes look their programs up through, so the frame waits on the ones still compiling. */
+    private readonly namedHost = { program: (scope: ShaderScope, packed: string) => this.awaited.named(this.shaders.program(scope, packed)) };
+
+    /**
+     * Settles once the synced frame is complete: every user shader it names is ready or has failed. Null when it
+     * already is. A frame drawn before then leaves out what those shaders draw (a sky, a material, a fill).
+     */
+    frameReady(): Promise<void> | null {
+        return this.awaited.whenReady();
+    }
+
+    /** Starts compiling the user shaders `doc` names, without syncing or drawing it: a frame ahead. */
+    prepare(doc: Doc): void {
+        for (const { scope, source } of docShaders(doc)) this.shaders.program(scope, source);
+        for (const img of doc.images) {
+            if (img.dropped || !img.scene3d) continue;
+            try {
+                encodeScene3D(img.scene3d, { unsupported: new Set() }, new TextureTable(), new GeometryTable(), { host: this.shaders, table: new ProgramTable() }, { model: img.links3d?.model });
+            } catch {
+                // A scene that cannot encode yet (a model still loading) names its shaders when it is drawn.
+            }
+        }
+    }
+
     private userProgram(scope: "fill" | "effect" | "brush", source: string): UserProgram {
-        const p = this.shaders.program(scope, source);
+        const p = this.awaited.named(this.shaders.program(scope, source));
         const d = p.report.diagnostics[0] ?? p.browser.find((m) => m.message.startsWith("error"));
         if (p.state === "failed" && d) {
             this.shaderIssues.add(`A WGSL shader ${scope} does not compile${d.line ? ` (line ${d.line}:${d.column})` : ""}: ${d.message}`);
@@ -781,7 +807,7 @@ export class WgpuBackend {
                 const panorama = env && (env.src ?? env.faces) !== undefined && !env.shader ? img.links3d?.panorama?.(env) ?? null : null;
                 const fresh = panorama !== null && held?.panorama !== panorama;
                 if (fresh) this.panoramas3d.set(img.id, (held = { panorama, id: (held?.id ?? 0) + 1 }));
-                const words = encodeScene3D(img.scene3d, report, table, geometries, { host: this.shaders, table: programs }, { panorama: panorama ? held!.id : undefined, pixelRatio: pw / img.width, model: img.links3d?.model });
+                const words = encodeScene3D(img.scene3d, report, table, geometries, { host: this.namedHost, table: programs }, { panorama: panorama ? held!.id : undefined, pixelRatio: pw / img.width, model: img.links3d?.model });
                 this.issues3d.set(img.id, report.issues);
                 // A scene handed over again unchanged (every frame, when the
                 // caller rebuilds its document) keeps what is already drawn.
@@ -884,6 +910,7 @@ export class WgpuBackend {
     }
 
     destroy() {
+        this.awaited.clear();
         this.r.free();
     }
 }

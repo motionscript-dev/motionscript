@@ -834,11 +834,20 @@ the wgpu module; then, asynchronously, the browser compiles the same WGSL
 the program) and the pipelines with `createRenderPipelineAsync` from
 descriptors mirroring gpu.rs's, after which `shader_build` creates wgpu's own
 pipelines from the same descriptors — served from the browser's pipeline
-cache — and the program draws from the next frame. A frame never waits:
-until then a fill's prims are skipped and an effect's layer passes through.
-`whenShadersReady()` settles once nothing is compiling; the engine surface
-registers it with the storage adapter's `warmPendingDecodes`, so
-`renderSettled` (export, settled seeks) draws again once compiles finish.
+cache — and the program draws from the next frame. Drawn before then, a
+fill's prims would be skipped, an effect's layer would pass through, and a 3D
+scene would lose its sky, a material or a post pass, so the frame is not shown:
+the backend notes each program a synced frame names while it compiles
+(`AwaitedPrograms`, `frame-shaders.ts`; an unchanged scene or paint is not
+written again, so one stays noted until it is ready), `frameReady()` settles
+once they are, and the surface skips `render()` until it does, the canvas
+keeping the last complete frame. The surface reports it as `framePending()`,
+which playback holds its clock on and `renderSettled` (export, settled seeks)
+waits on through the storage adapter's settlers. `prepare(doc)` starts
+compiling what a doc names without syncing it: the surface's
+`lookaheadContext()` records a track's first frame ahead into one and hands it
+there (`engine/lookahead.ts`), so a cut rarely holds. `whenShadersReady()`
+still settles once nothing at all is compiling.
 
 **Drawing.** A brush program is paint kind 11, laid out as a fill's, named by
 `OP_RIBBON`; it takes the fill's bind group layouts and one pipeline more (the

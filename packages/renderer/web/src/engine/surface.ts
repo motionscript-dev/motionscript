@@ -4,6 +4,7 @@
 
 import { renderIssueKey, type RenderIssue, type Size2D, type SvgExport, type SvgExportOptions, type TextBlockLayout, type TextState } from "@motionscript/core";
 import { WgpuRenderContext } from "../adapter/context";
+import { LookaheadContext } from "./lookahead";
 import { WgpuBackend } from "../backend-wgpu";
 import { Doc, type Node, type Xform } from "../doc";
 import { partsToSvg, type Box } from "../svg/doc-to-svg";
@@ -85,10 +86,7 @@ export class WgpuSurfaceContext extends WgpuRenderContext {
         this.stopFonts = store.onFont((f) => this.backend?.registerFont(f.bytes, f.family));
         // A settled frame (an export's, a seek's) is drawn again once its shaders
         // compile, or once a surface remounting after a lost device can draw.
-        this.stopSettle = store.addSettler(() => {
-            if (this.starting && !this.startFailed) return this.starting.catch(() => {});
-            return this.backend?.shaders.hasPending() ? this.backend.whenShadersReady() : null;
-        });
+        this.stopSettle = store.addSettler(() => this.framePending());
         this.stopFaults = addFaultTarget({
             queueIssue: (issue) => this.faults.push(issue),
             remount: () => this.remount(),
@@ -360,9 +358,26 @@ export class WgpuSurfaceContext extends WgpuRenderContext {
         return this.clipToFrame ? this.doc.group(root, { clip: { ...box, r: 0 } }) : root;
     }
 
-    /** Hands the last recorded frame to the renderer, once it has started. */
+    override framePending(): Promise<void> | null {
+        if (this.starting && !this.startFailed) return this.starting.catch(() => {});
+        return this.halted ? null : this.backend?.frameReady() ?? null;
+    }
+
+    override lookaheadContext(): WgpuRenderContext | null {
+        if (!this.backend || this.halted) return null;
+        this.lookahead ??= new LookaheadContext(this.width, this.height, (...a) => this.measureText(...a), this.store, (doc) => this.backend?.prepare(doc));
+        return this.lookahead;
+    }
+
+    private lookahead: LookaheadContext | null = null;
+
+    /**
+     * Hands the last recorded frame to the renderer, once it has started. One naming a user shader still compiling is
+     * synced but not drawn, so the canvas keeps the last complete frame; this runs again as each shader is ready.
+     */
     private present(): void {
         if (!this.syncDoc()) return;
+        if (this.backend!.frameReady()) return;
         try {
             this.backend!.render();
         } catch (e) {

@@ -332,6 +332,11 @@ export class PlaybackController {
             this.renderAt(frame);
             this.assetManager.prefetch(frame);
             this.trimAround(frame);
+            if (!this.masterClock.isPlaying) return;
+            this.prepareAhead(frame);
+            // A frame the surface could not show complete holds the playhead (and the audio) until it can.
+            const pending = this.renderContext.framePending();
+            if (pending) await this.masterClock.hold(pending);
         });
 
         this.startBackgroundPrecomp();
@@ -407,6 +412,39 @@ export class PlaybackController {
     }
 
     private lastTrimFrame = 0;
+
+    /**
+     * The first frame of a track starting within {@link PREPARE_AHEAD_SECONDS}, recorded into the surface's lookahead
+     * context once, so the user shaders it draws with compile before playback gets there instead of holding it at the
+     * cut. The tree is evaluated back at `frame` after, for whoever reads it before the next tick.
+     */
+    private prepareAhead(frame: number): void {
+        const reach = frame + Math.round(PREPARE_AHEAD_SECONDS * this.fps);
+        const next = this.store.spans.find((span) => span.startFrame > frame && span.startFrame <= reach && !this.prepared.has(span.id));
+        if (!next) return;
+        const ahead = this.renderContext.lookaheadContext();
+        if (!ahead) return;
+        this.prepared.add(next.id);
+        try {
+            this.discoverThrough(next.startFrame);
+            this.stateEvaluator.stateAt(next.startFrame);
+            this.stateEvaluator.layout(this.measurer);
+            ahead.execute(() => this.stateEvaluator.render(ahead));
+            ahead.takeRenderIssues();
+        } catch {
+            // Only a head start: whatever failed here fails, and is reported, when the frame is drawn.
+        }
+        try {
+            this.stateEvaluator.stateAt(frame);
+            this.applyOverrides();
+            this.stateEvaluator.layout(this.measurer);
+        } catch (error) {
+            this.captureRenderError(error, frame);
+        }
+    }
+
+    /** Tracks whose first frame {@link prepareAhead} recorded since the last seek or swap. */
+    private readonly prepared = new Set<string>();
 
     get isPlaying(): boolean {
         return this.masterClock.isPlaying;
@@ -484,6 +522,7 @@ export class PlaybackController {
         this.paintInFlight = gen;
         try {
             const clamped = Math.max(0, Math.min(frame, this.totalFrames));
+            this.prepared.clear();
             this.masterClock.pause();
             this.discoverThrough(clamped);
             this.masterClock.seek(clipFrameToTime(clamped, this.fps));
@@ -517,6 +556,7 @@ export class PlaybackController {
          */
         const gen = ++this.seekGeneration;
 
+        this.prepared.clear();
         this.precomper.setProject(next);
         this.stateEvaluator.setProject(next);
         // Adopts only when the swap changed what is published — an edit no declaration read changes nothing.
@@ -578,6 +618,7 @@ export class PlaybackController {
         // Invalidate any in-flight paused seek so its late render can't paint over
         // the live playback position.
         ++this.seekGeneration;
+        this.prepared.clear();
         const clamped = Math.max(0, Math.min(frame, this.totalFrames));
         this.masterClock.seek(clipFrameToTime(clamped, this.fps));
         // A playing source runs on from where it was, and `syncTo` starts only what is not playing.
@@ -899,6 +940,9 @@ export class PlaybackController {
         this.assetManager.dispose();
     }
 }
+
+/** How far ahead of the playhead a track's first frame is recorded to get its shaders ready, in seconds. */
+const PREPARE_AHEAD_SECONDS = 2;
 
 /** How far from the playhead a built tree is kept, in seconds. */
 const TRIM_HORIZON_SECONDS = 30;

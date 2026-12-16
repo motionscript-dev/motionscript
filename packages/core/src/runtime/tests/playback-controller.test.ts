@@ -267,6 +267,75 @@ describe("PlaybackController – tick loop", () => {
     });
 });
 
+describe("PlaybackController – frames that are not ready", () => {
+    it("holds the clock on a frame the surface cannot show complete, until it can", async () => {
+        const { controller, clock, rc } = makeController();
+        let release!: () => void;
+        const ready = new Promise<void>((r) => (release = r));
+        rc.framePending = () => ready;
+        const hold = vi.spyOn(clock, "hold");
+        controller.play();
+        let done = false;
+        const tick = clock.simulateTick(0.5).then(() => (done = true));
+        await flush();
+
+        expect(hold).toHaveBeenCalledWith(ready);
+        expect(done).toBe(false);
+        release();
+        await tick;
+        expect(done).toBe(true);
+    });
+
+    it("holds nothing while paused: a seek settles instead", async () => {
+        const { controller, clock, rc } = makeController();
+        rc.framePending = () => new Promise<void>(() => {});
+        const hold = vi.spyOn(clock, "hold");
+        await clock.simulateTick(0.5);
+        expect(hold).not.toHaveBeenCalled();
+        expect(controller.isPlaying).toBe(false);
+    });
+
+    it("records the next track's first frame ahead, once, and leaves the tree at the frame on screen", async () => {
+        const { registry, log } = probeRegistry();
+        const { controller, clock, rc } = openController(project([
+            track("a", comp([probe("p")], [1])),
+            track("b", comp([probe("q")], [1]), { startAt: 1.5 }),
+        ]), { registry });
+        await settle(controller);
+        const ahead = new FakeRenderContext();
+        rc.lookaheadContext = () => ahead;
+        controller.play();
+
+        const before = log.renderTimes.length;
+        await clock.simulateTick(0.2);
+        expect(ahead.renderCount).toBe(1);
+        // The frame on screen, track a at 0.2 s, then track b's first frame, ahead.
+        const drawn = log.renderTimes.slice(before);
+        expect(drawn).toHaveLength(2);
+        expect(drawn[0]).toBeCloseTo(0.2);
+        expect(drawn[1]).toBe(0);
+        expect(controller.currentTrackId).toBe("a");
+        expect(controller.getNodeState("p")).not.toBeNull();
+
+        await clock.simulateTick(0.3);
+        expect(ahead.renderCount).toBe(1);
+    });
+
+    it("records nothing ahead for a track further off than the lookahead", async () => {
+        const { registry } = probeRegistry();
+        const { controller, clock, rc } = openController(project([
+            track("a", comp([probe("p")], [1])),
+            track("b", comp([probe("q")], [1]), { startAt: 4 }),
+        ]), { registry });
+        await settle(controller);
+        const ahead = new FakeRenderContext();
+        rc.lookaheadContext = () => ahead;
+        controller.play();
+        await clock.simulateTick(0.2);
+        expect(ahead.renderCount).toBe(0);
+    });
+});
+
 /** Starts a scheduled sound only when it is not already playing, as a Web Audio device does, and logs each start. */
 class StartOnceSink extends FakeAudioSink {
     readonly playing = new Set<string>();

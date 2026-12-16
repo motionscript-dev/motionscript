@@ -136,8 +136,11 @@ iterations per pixel and a compile that takes over 10 s fails
 
 Shader fills, shader effects and shader brushes are WGSL, written against the contract in
 [DESIGN.md §6.3](DESIGN.md#63-user-shaders-wgsl-built-2026-11-02). A session
-validates each new source with naga, compiles its pipelines in the background
-and draws it once they are ready (an export, and any settled frame, waits). A
+validates each new source with naga and compiles its pipelines in the background.
+A frame naming one still compiling is not shown: the canvas keeps the last
+complete frame, playback holds its clock there, and an export or settled frame
+waits. Playback records a track's first frame about 2 s ahead of it, so its
+shaders are usually ready by the cut (`frame-shaders.ts`, `engine/lookahead.ts`). A
 shader whose `language` is anything but `"wgsl"` draws nothing and is reported
 as a `missing` render issue. For a shader editor the package also exports:
 

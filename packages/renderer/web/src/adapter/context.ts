@@ -23,7 +23,7 @@ import { brushReach, drawBrush } from "./brush/draw";
 import { merge } from "./brush/merge";
 import { endBox, endDisc, markerInset, markerPath, type PathEnd, strokePlan, type StrokePlan } from "./stroke-ends";
 
-type Measure = (text: string, size: number, family: string, weight: number, letterSpacing: number, style: FontStyle | undefined) => Size2D;
+export type Measure = (text: string, size: number, family: string, weight: number, letterSpacing: number, style: FontStyle | undefined) => Size2D;
 
 type Bounds = [number, number, number, number];
 

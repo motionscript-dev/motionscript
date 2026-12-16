@@ -116,6 +116,21 @@ export abstract class CanvasRenderContext2D implements RenderPass2D {
     captureNodes(nodeIds: readonly string[], draw: () => void): boolean {
         return false;
     }
+    /**
+     * Settles once the frame last executed can be shown complete, when it names something still getting ready (a
+     * user shader compiling). `null` when it already is, which is the default: a backend that shows every frame at
+     * once. Until it settles the surface keeps showing the last complete frame.
+     */
+    framePending(): Promise<void> | null {
+        return null;
+    }
+    /**
+     * A context that records a frame ahead of the one on screen and never shows it, so what that frame will need starts
+     * getting ready (its user shaders compiling) before playback reaches it. `null` (the default) when nothing does.
+     */
+    lookaheadContext(): CanvasRenderContext2D | null {
+        return null;
+    }
 
     /** Capture the current frame as a base-64 PNG data URL, or `undefined` if unsupported. */
     abstract screenshot(): string | undefined;
