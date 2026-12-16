@@ -3,6 +3,7 @@ import type { Size2D, SizeInput } from "@/attributes/layout/size";
 import type { FillResolved } from "@/attributes/shape/fill/union";
 import { pathOps } from "@/attributes/shape/path/ops";
 import type { StrokeResolved } from "@/attributes/shape/stroke/stroke";
+import type { ShadowResolved } from "@/attributes/shape/shadow/shadow";
 import { letterOps } from "@/attributes/text/letters";
 import { textOps } from "@/attributes/text/ops";
 import type {
@@ -45,6 +46,7 @@ export interface TextValues {
     readonly minFontSize: number;
     readonly fill: unknown;
     readonly stroke: unknown;
+    readonly shadow?: unknown;
     readonly start: number;
     readonly end: number;
     readonly width: SizeInput;
@@ -144,6 +146,7 @@ export function textSegments(s: TextValues, src: TextSource): TextSegment[] | nu
     const nodeFontSize = typeof s.fontSize === "number" ? s.fontSize : AUTOFIT_PROBE_SIZE;
     const fill = s.fill as FillResolved[];
     const stroke = s.stroke as StrokeResolved[];
+    const shadow = (s.shadow ?? []) as ShadowResolved[];
 
     const cuts = new Set<number>([0, text.length]);
     for (const run of runs) { cuts.add(run.start); cuts.add(run.end); }
@@ -172,6 +175,7 @@ export function textSegments(s: TextValues, src: TextSource): TextSegment[] | nu
             opacity: 1,
             fill,
             stroke,
+            shadow,
         };
 
         for (const run of runs) {
@@ -184,6 +188,7 @@ export function textSegments(s: TextValues, src: TextSource): TextSegment[] | nu
             if (run.textDecoration !== undefined) seg.textDecoration = run.textDecoration;
             if (run.fill !== undefined) seg.fill = run.fill;
             if (run.stroke !== undefined) seg.stroke = run.stroke;
+            if (run.shadow !== undefined) seg.shadow = run.shadow;
         }
 
         if (hasReveal && !(start >= revealStart && end <= revealEnd)) seg.opacity = 0;
@@ -225,6 +230,7 @@ export function declareGlyphAssets(s: TextValues, src: TextSource, assets: Pick<
         if (family) assets.font(family, segment.fontWeight);
         assets.fill(segment.fill ?? []);
         for (const stroke of segment.stroke ?? []) assets.fill(stroke.fill);
+        for (const shadow of segment.shadow ?? []) assets.fill(shadow.fill);
     }
 }
 

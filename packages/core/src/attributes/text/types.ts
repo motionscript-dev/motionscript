@@ -2,7 +2,7 @@
 import type { Fill } from "@/attributes/shape/fill/chain";
 import type { FillResolved } from "@/attributes/shape/fill/union";
 import type { Stroke, StrokeResolved } from "@/attributes/shape/stroke/stroke";
-import type { Shadow } from "@/attributes/shape/shadow/shadow";
+import type { Shadow, ShadowResolved } from "@/attributes/shape/shadow/shadow";
 
 export type TextAlign = 'left' | 'right' | 'center' | 'justify' | 'start' | 'end';
 
@@ -28,12 +28,14 @@ export interface TextRun {
     textDecoration?: TextDecoration;
     fill?: Fill;
     stroke?: Stroke;
+    shadow?: Shadow;
 }
 
 /** A {@link TextRun} with its paints resolved. */
-export interface ResolvedTextRun extends Omit<TextRun, "fill" | "stroke"> {
+export interface ResolvedTextRun extends Omit<TextRun, "fill" | "stroke" | "shadow"> {
     fill?: FillResolved[];
     stroke?: StrokeResolved[];
+    shadow?: ShadowResolved[];
 }
 
 /** A text node's style vocabulary: each field is the loose author-facing type of the matching `Text` prop, optional so a descendant inherits exactly the keys a source sets. */
@@ -55,14 +57,22 @@ export type TextShapingKey = Exclude<keyof TextStyle, "fill" | "stroke" | "shado
 
 /**
  * One letter's pose, away from where layout set it: `x`, `y` and `blur` in ems (fractions of the letter's type
- * size, so a pose reads the same at any size), `y` up; `rotation` clockwise in degrees, about the letter's centre
- * like `scale`. A field left out sits at rest.
+ * size, so a pose reads the same at any size), `y` up; `rotation` clockwise and `skewX`/`skewY` in degrees, about
+ * the letter's centre like `scale` and its stretch `scaleX`/`scaleY` (a positive `skewX` leans the letter's top
+ * right, a positive `skewY` lifts its right side). `rotationX`/`rotationY` tilt it in depth, in degrees, as a node's
+own do, seen in perspective from five ems away. None of them moves another letter. A field left out sits at rest.
  */
 export interface LetterPose {
     x?: number;
     y?: number;
     scale?: number;
+    scaleX?: number;
+    scaleY?: number;
     rotation?: number;
+    skewX?: number;
+    skewY?: number;
+    rotationX?: number;
+    rotationY?: number;
     opacity?: number;
     blur?: number;
 }

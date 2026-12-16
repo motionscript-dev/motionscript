@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { letterOps } from "@/attributes/text/letters";
 import { Text } from "@/components/builtins/text/text";
 import { textStateOf } from '@/components/modules/text-layout';
 import type { Node2D } from '@/components/trees/2d/node2d';
@@ -48,6 +49,17 @@ describe('Text runs', () => {
         expect(sizes).toEqual({ ab: 10, cd: 20, ef: 20 });
     });
 
+    it('casts the node shadow from every piece, and a run its own', () => {
+        const t = new Text({
+            text: 'ab',
+            shadow: { fill: '#000000', blur: 4 },
+            runs: [{ start: 1, end: 2, shadow: { fill: '#ff0000', blur: 8, offset: { x: 0, y: -2 } } }],
+        });
+        const [a, b] = buildSegments(t)!;
+        expect(a.shadow).toEqual(t.shadow);
+        expect(b.shadow).toMatchObject([{ blur: 8, offset: { x: 0, y: -2 } }]);
+    });
+
     it('declares every face a run is set in', () => {
         const t = new Text({ text: 'hi there', fontFamily: 'Inter', runs: [{ start: 3, end: 8, fontFamily: 'Georgia', fontWeight: 700 }] });
         const fonts: [string, number][] = [];
@@ -88,7 +100,7 @@ describe('Text letters', () => {
     it('sends the posed letters, by their offsets in the cased string, and nothing at rest', () => {
         const state = drawn(new Text({ text: 'ab', textCase: 'upper', letters: [null, { y: 0.25, blur: 0.1 }] }));
         expect(state.text).toBe('AB');
-        expect(state.letters).toEqual([{ start: 1, end: 2, x: 0, y: 0.25, scale: 1, rotation: 0, opacity: 1, blur: 0.1 }]);
+        expect(state.letters).toEqual([{ ...letterOps.REST, start: 1, end: 2, y: 0.25, blur: 0.1 }]);
         expect(drawn(new Text({ text: 'ab' })).letters).toEqual([]);
     });
 

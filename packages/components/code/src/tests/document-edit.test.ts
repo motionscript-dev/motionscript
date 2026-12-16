@@ -162,3 +162,12 @@ describe('a later edit that lands before an earlier one has ended', () => {
         expect(seek(3).rows).toEqual(['x', 'y']);
     });
 });
+
+describe('change', () => {
+    it('edits the listing into the new code, the shared rows kept in flight', () => {
+        const seek = play('a\nb\nc', [edit('change', 'change', 0, 1, { code: 'a\nx\nc' })]);
+        expect(seek(0).code).toBe('a\nb\nc');
+        expect(seek(0.5).from).toEqual(['a', 'b', 'c']);
+        expect(seek(2).rows).toEqual(['a', 'x', 'c']);
+    });
+});

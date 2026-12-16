@@ -258,6 +258,12 @@
     "description": "`letters`: each letter moved, turned, scaled, faded or blurred on its own; `animateLetters` settles three"
   },
   {
+    "id": "text-letter-style",
+    "name": "TextLetterStyle",
+    "section": "Text",
+    "description": "Letters stretched and slanted, a text's shadow, `animateLetters` into a style with a shadow, and `change` fading a word"
+  },
+  {
     "id": "text-on-path",
     "name": "TextOnPath",
     "section": "Text",

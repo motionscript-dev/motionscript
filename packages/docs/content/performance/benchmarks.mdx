@@ -1,0 +1,110 @@
+---
+sidebar_position: 1
+title: Benchmarks
+description: Export speed of Motionscript against Skia, Canvas 2D, headless Chrome, Remotion, HyperFrames and Manim, with the same scenes on the same machine.
+---
+
+# Benchmarks
+
+Every number on this page is the time to export a finished video: from the command to an MP4 on disk, 1920×1080 at 60 fps, ten seconds, 600 frames. Each tool rendered the same scene on the same machine, and every output was checked for its frame count and compared by eye at frame 300.
+
+<StatGrid>
+  <Stat value="5.5 s" label="to export 10 s of 1080p60 with blur, glow and shadows" detail="Skia: 8.3 s, headless Chrome: 54.6 s" />
+  <Stat value="10×" label="faster than capturing a CSS animation in Chrome" detail="effects scene, best of 3" />
+  <Stat value="4.0×" label="faster than Remotion" detail="motion graphic, 1080p60" />
+  <Stat value="0" label="browsers on the render path" detail="native GPU, hardware encoder" />
+</StatGrid>
+
+## Against the stacks code animations are usually built on
+
+Most code-driven animation is drawn with HTML and CSS in a browser, or with Canvas 2D: Skia (the engine behind Chrome's canvas) or Cairo (node-canvas). To get a video out of them you draw each frame, read it back and pipe it to FFmpeg. We wrote each scene once per stack and exported it that way, with the GPU's hardware encoder for every pipeline.
+
+<BenchChart
+  title="Effects: a photo with animated blur and chromatic aberration, drop shadows, glowing shapes"
+  subtitle="Export time, 1920×1080 at 60 fps, 600 frames"
+  unit="s"
+  better="lower"
+  rows={[
+    { label: 'Motionscript', detail: 'CLI 1.10', value: 5.48, highlight: true },
+    { label: 'Skia', detail: 'skia-canvas 4.0, GPU', value: 8.32 },
+    { label: 'Cairo', detail: 'node-canvas 3.2', value: 44.85 },
+    { label: 'HTML and CSS', detail: 'headless Chrome 159', value: 54.59 },
+  ]}
+  note="Best of 3 runs, wall clock from command to finished file. Canvas and Chrome frames encoded with h264_nvenc. Windows 11, RTX 5070 Ti, Ryzen 7 9700X."
+/>
+
+<BenchChart
+  title="Fills and blending: gradients under screen, multiply and overlay blend modes"
+  subtitle="Export time, 1920×1080 at 60 fps, 600 frames"
+  unit="s"
+  better="lower"
+  rows={[
+    { label: 'Motionscript', detail: 'CLI 1.10', value: 5.66, highlight: true },
+    { label: 'Skia', detail: 'skia-canvas 4.0, GPU', value: 6.61 },
+    { label: 'Cairo', detail: 'node-canvas 3.2', value: 16.21 },
+    { label: 'HTML and CSS', detail: 'headless Chrome 159', value: 144.2 },
+  ]}
+  note="Best of 3 runs (HTML and CSS: one run), wall clock from command to finished file. Windows 11, RTX 5070 Ti, Ryzen 7 9700X."
+/>
+
+Both Motionscript times include about 3 s of starting the CLI through npx; the render itself took 2.2 to 2.7 s. Motionscript draws each effect as a GPU pass and keeps the frame on the GPU until it is converted for the encoder, so only the finished frame crosses to the CPU. The canvas and browser pipelines read back every full frame, and in Chrome every frame is also a page screenshot.
+
+## Against other video-from-code tools
+
+The same two scenes, built in Remotion, HyperFrames and Manim. Scene A is a typical motion graphic, a title and 24 shapes moving with eased, staggered tweens. Scene B is 500 circles each on its own path.
+
+<BenchChart
+  title="Scene A: motion graphic"
+  subtitle="Export time, 1920×1080 at 60 fps, 600 frames"
+  unit="s"
+  better="lower"
+  rows={[
+    { label: 'Motionscript', detail: 'CLI 1.10', value: 8.42, highlight: true },
+    { label: 'Manim', detail: 'CE 0.22.1, Cairo', value: 10.68 },
+    { label: 'Remotion', detail: '4.0.550', value: 33.36 },
+    { label: 'HyperFrames', detail: '0.10.46', value: 37.35 },
+  ]}
+  note="Best of 3 runs (HyperFrames: one run at 60 fps), wall clock, each tool with its default settings and encoder. Windows 11, RTX 5070 Ti, Ryzen 7 9700X."
+/>
+
+<BenchChart
+  title="Scene B: 500 moving circles"
+  subtitle="Export time, 1920×1080 at 60 fps, 600 frames"
+  unit="s"
+  better="lower"
+  rows={[
+    { label: 'Motionscript', detail: 'CLI 1.10', value: 22.23, highlight: true },
+    { label: 'HyperFrames', detail: '0.10.46', value: 33.76 },
+    { label: 'Remotion', detail: '4.0.550', value: 41.62 },
+  ]}
+  note="Best of 3 runs (HyperFrames: one run at 60 fps). Manim was measured against Motionscript in alternating runs instead; see Vs. Manim. Windows 11, RTX 5070 Ti, Ryzen 7 9700X."
+/>
+
+<BenchChart
+  title="One still at frame 300, from a cold command"
+  subtitle="Time to a PNG of the middle of scene A"
+  unit="s"
+  better="lower"
+  rows={[
+    { label: 'Motionscript', detail: 'still --at 300', value: 1.75, highlight: true },
+    { label: 'Manim', detail: 'scene cut at 5 s', value: 2.22 },
+    { label: 'HyperFrames', detail: 'snapshot --at 5', value: 3.57 },
+    { label: 'Remotion', detail: 'still, incl. bundling', value: 5.58 },
+  ]}
+  note="Best of 3 runs. Manim cannot seek, so its scene was cut to end at 5 s and only the last frame saved. Windows 11, RTX 5070 Ti, Ryzen 7 9700X."
+/>
+
+Each comparison has its own page: [Vs. Remotion](/docs/compare/vs-remotion), [Vs. HyperFrames](/docs/compare/vs-hyperframes), [Vs. Manim](/docs/compare/vs-manim).
+
+## Method
+
+- **Machine.** Windows 11, AMD Ryzen 7 9700X, NVIDIA GeForce RTX 5070 Ti, Node 24, Python 3.12, FFmpeg 8.0.
+- **What is timed.** Wall clock from launching the command to the finished file, including startup, bundling and encoding. One warm-up run, then three timed runs; the charts show the fastest.
+- **Same scene.** Each scene was written once per tool from one specification and checked at frame 300 side by side. Every output was probed for 600 frames at 60 fps.
+- **Encoders.** Each video-from-code tool used its own default: Motionscript the GPU's hardware encoder, Remotion and HyperFrames software x264, Manim x264 through PyAV. The Canvas and Chrome pipelines encoded with `h264_nvenc`. File sizes are therefore not compared.
+- **Capture.** The canvas stacks wrote raw frames to FFmpeg's stdin. HTML and CSS was captured by seeking the paused animations in headless Chrome and taking a screenshot per frame.
+- **Versions.** Motionscript CLI 1.10.0, skia-canvas 4.0.2, node-canvas 3.2.5, Chrome 159 with Playwright 1.66, Remotion 4.0.550, HyperFrames 0.10.46 with GSAP 3.15, Manim Community 0.22.1.
+
+## Read on
+
+- [Under the hood](./under-the-hood): what happens to a frame between the scene and the file.

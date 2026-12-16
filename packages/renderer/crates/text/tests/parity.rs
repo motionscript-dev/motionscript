@@ -310,7 +310,7 @@ fn posed_letters_move_their_own_glyphs() {
         width: 0.0,
         height: 0.0,
     };
-    let rest = LetterPose { start: 0, end: 0, x: 0.0, y: 0.0, scale: 1.0, rotation: 0.0, opacity: 1.0, blur: 0.0 };
+    let rest = LetterPose::rest(0, 0);
     let points = |o: &TextOutlines| o.runs.iter().flat_map(|(_, p)| p.points.clone()).collect::<Vec<_>>();
     let flat = points(&e.text_outlines(&state, &[], None, &[]));
     let per = flat.len() / 3;
@@ -331,4 +331,40 @@ fn posed_letters_move_their_own_glyphs() {
     // A letter faded out leaves no outline.
     let gone = points(&e.text_outlines(&state, &[], None, &[LetterPose { start: 2, end: 3, opacity: 0.0, ..rest }]));
     assert_eq!(gone.len(), 2 * per);
+
+    // Stretched twice as wide about its centre: the first H's width doubles, its height and middle hold.
+    let wide = points(&e.text_outlines(&state, &[], None, &[LetterPose { start: 0, end: 1, scale_x: 2.0, ..rest }]));
+    let (w0, w1) = (span(&flat[..per]), span(&wide[..per]));
+    let tall = |pts: &[[f32; 2]]| pts.iter().fold([f32::MAX, f32::MIN], |s, p| [s[0].min(p[1]), s[1].max(p[1])]);
+    assert!(((w1[1] - w1[0]) - 2.0 * (w0[1] - w0[0])).abs() < 0.5, "{w0:?} {w1:?}");
+    assert!(((w0[0] + w0[1]) - (w1[0] + w1[1])).abs() < 0.5, "{w0:?} {w1:?}");
+    let (h0, h1) = (tall(&flat[..per]), tall(&wide[..per]));
+    assert!((h0[0] - h1[0]).abs() < 1e-3 && (h0[1] - h1[1]).abs() < 1e-3);
+
+    // Leaning right: the H's top moves right of its bottom (y down, so the top is the smaller y).
+    let lean = points(&e.text_outlines(&state, &[], None, &[LetterPose { start: 0, end: 1, skew_x: 20.0, ..rest }]));
+    let leftmost_at = |pts: &[[f32; 2]], top: bool| {
+        let [lo, hi] = tall(pts);
+        let edge = if top { lo } else { hi };
+        pts.iter().filter(|p| (p[1] - edge).abs() < 0.5).map(|p| p[0]).fold(f32::MAX, f32::min)
+    };
+    let shift = |pts: &[[f32; 2]]| leftmost_at(pts, true) - leftmost_at(pts, false);
+    assert!(shift(&lean[..per]) > shift(&flat[..per]) + 5.0, "{} vs {}", shift(&lean[..per]), shift(&flat[..per]));
+
+    // Turned 60° about its upright axis: about half as wide, and in perspective
+    // one side nearer the eye, so taller, than the other. Untilted it is still affine.
+    let swung = points(&e.text_outlines(&state, &[], None, &[LetterPose { start: 0, end: 1, rotation_y: 60.0, ..rest }]));
+    let (s0, s1) = (span(&flat[..per]), span(&swung[..per]));
+    let ratio = (s1[1] - s1[0]) / (s0[1] - s0[0]);
+    assert!(ratio > 0.4 && ratio < 0.65, "{ratio}");
+    let side = |pts: &[[f32; 2]], right: bool| {
+        let [lo, hi] = span(pts);
+        let x = if right { hi } else { lo };
+        tall(&pts.iter().copied().filter(|p| (p[0] - x).abs() < 1.0).collect::<Vec<_>>())
+    };
+    let (l, r) = (side(&swung[..per], false), side(&swung[..per], true));
+    assert!(((l[1] - l[0]) - (r[1] - r[0])).abs() > 1.0, "{l:?} {r:?}");
+    let tipped = points(&e.text_outlines(&state, &[], None, &[LetterPose { start: 1, end: 2, rotation_x: 60.0, ..rest }]));
+    let (t0, t1) = (tall(&flat[per..2 * per]), tall(&tipped[per..2 * per]));
+    assert!((t1[1] - t1[0]) < 0.65 * (t0[1] - t0[0]), "{t0:?} {t1:?}");
 }

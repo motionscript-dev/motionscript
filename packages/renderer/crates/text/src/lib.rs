@@ -23,7 +23,7 @@ pub use block::{block_shift, FontSize, TextBlockLayout, TextBlockLine, TextBlock
 pub use on_path::{place_on_path, PlacedGlyph, Polyline};
 pub use outline::GlyphPath;
 pub use outlines::{OutlineLine, TextOutlines};
-pub use letters::{letters_reach, pose_glyphs, LetterPose, PosedGlyph};
+pub use letters::{letters_reach, pose_glyphs, project, shifted, LetterPose, PosedGlyph, LETTER_PERSPECTIVE};
 pub use layout::{Align, Glyph, GlyphRun, Layouter, Line, Paragraph, ParagraphLayout, RunStyle, TextRun};
 
 /// Fonts plus a reusable layouter: the object a host keeps.

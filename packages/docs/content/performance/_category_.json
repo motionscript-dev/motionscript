@@ -1,0 +1,8 @@
+{
+  "label": "Performance",
+  "position": 10,
+  "link": {
+    "type": "generated-index",
+    "description": "How fast Motionscript renders, measured against the tools people compare it with, and the engineering that gets it there."
+  }
+}

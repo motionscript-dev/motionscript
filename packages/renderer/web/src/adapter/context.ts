@@ -736,6 +736,7 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
             const t = shape.text;
             if (!t) continue;
             if (stroke && isBrushed(stroke)) this.missing.add("stroke:brush-on-text");
+            if (!stroke && layers.length) this.castTextShadows(t, t.spec, () => this.shadows, () => 1);
             for (const f of layers) {
                 const paint = fillPaint(f, textBox(t), this.missing, this.assets);
                 if (paint) this.textLayer(t, t.spec, t.spec, paint, this.worldAlpha * ((f as any).opacity ?? 1), stroke);
@@ -760,6 +761,7 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
         const withPaints = (paint: (seg: TextSegment) => Paint): TextSpec => ({ ...spec, runs: spec.runs.map((r, j) => ({ ...r, paint: paint(segments[j]) })) });
         // An aligned stroke's mask: the shown runs only, in the mask's own paint.
         const mask: TextSpec = { ...spec, runs: spec.runs.map((r, j) => (segments[j].opacity > 0 ? r : { ...r, paint: CLEAR })) };
+        this.castTextShadows(t, spec, (j) => segments[j].shadow ?? [], (j) => segments[j].opacity);
         const fills = Math.max(0, ...segments.map((s) => s.fill?.length ?? 0));
         for (let k = 0; k < fills; k++) {
             this.textLayer(t, withPaints((seg) => runPaint(seg, seg.fill?.[k])), mask, CLEAR, this.worldAlpha, null);
@@ -779,6 +781,40 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
                 };
                 this.textLayer(t, withPaints(paint), mask, CLEAR, this.worldAlpha, st);
             }
+        }
+    }
+
+    /**
+     * A text block's drop shadows, under its fill: per distinct shadow an offset, blurred copy of the runs that
+     * cast it, painted with the shadow's own fill and clear elsewhere, so a styled run shadows alone.
+     */
+    private castTextShadows(t: TextOut, spec: TextSpec, shadowsOf: (run: number) => readonly ShadowResolved[], opacityOf: (run: number) => number) {
+        const keyOf = (k: number, sh: ShadowResolved) => `${k}:${JSON.stringify(sh)}`;
+        const casts = new Map<string, { k: number; sh: ShadowResolved }>();
+        spec.runs.forEach((_, j) => shadowsOf(j).forEach((sh, k) => {
+            if (sh.inner) {
+                this.missing.add("shadow:inner-on-text");
+                return;
+            }
+            const key = keyOf(k, sh);
+            if (!casts.has(key)) casts.set(key, { k, sh });
+        }));
+        if (!casts.size) return;
+        const box = textBox(t);
+        for (const [key, { k, sh }] of [...casts].sort((a, b) => a[1].k - b[1].k)) {
+            const g = this.doc.group(this.cur, {
+                transform: [1, 0, 0, 1, sh.offset?.x ?? 0, -(sh.offset?.y ?? 0)],
+                filter: sh.blur > 0 ? { kind: "blur", sigma: sh.blur / 2 } : undefined,
+            });
+            sh.fill.forEach((_, m) => {
+                const runs = spec.runs.map((r, j) => {
+                    const own = shadowsOf(j)[k];
+                    const f = own && keyOf(k, own) === key ? own.fill[m] : undefined;
+                    const p = f && opacityOf(j) > 0 ? fillPaint(f, box, this.missing, this.assets) : null;
+                    return { ...r, paint: p ? this.fadePaint(p, opacityOf(j) * ((f as any).opacity ?? 1)) : CLEAR };
+                });
+                this.doc.textNode(g, { transform: t.transform, text: { ...spec, runs }, opacity: this.worldAlpha, fill: CLEAR });
+            });
         }
     }
 

@@ -1,7 +1,7 @@
 // A text node's glyphs as path data, laid out by the shaper the renderer draws
 // with (ms-text's `text_outlines`), so exported text sits where it is drawn.
 
-import { VERB, type PathData, type TextSpec } from "../doc";
+import { letterWords, VERB, type PathData, type TextSpec } from "../doc";
 
 /** The part of ms-text this needs (the WASM `MsText`). */
 export interface OutlineShaper {
@@ -52,7 +52,7 @@ export function textOutlines(shaper: OutlineShaper, spec: TextSpec): TextOutline
         text, new Float32Array(runs), families.join("\n"), size, spec.minFontSize ?? 0, spec.lineHeight ?? 0,
         ALIGN[spec.align ?? "center"], VALIGN[spec.verticalAlign ?? "center"], !!spec.wrap, spec.width ?? 0, spec.height ?? 0,
         decorations, spec.path ? polyline(spec.path) : new Float32Array(0),
-        Float32Array.from((spec.letters ?? []).flatMap((l) => [l.start, l.end, l.x, l.y, l.scale, l.rotation, l.opacity, l.blur])),
+        Float32Array.from((spec.letters ?? []).flatMap(letterWords)),
     );
     return decode(flat);
 }
