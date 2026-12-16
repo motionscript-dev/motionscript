@@ -118,6 +118,22 @@ all supported. See the
   centre, checked in every mode; `noRawColors`' `tolerance` is an OKLab
   distance (0.05 by default). `contrastRatio`, `colorDistance`, `paintColor` and
   `describeRule` are the helpers it uses.
+- **Theme interchange**, pure functions with no I/O: `toDesignSystem` /
+  `fromDesignSystem` (a design system's `tokens.json`: lists of named colours
+  and type styles with usage notes), `toDtcg` / `fromDtcg` (W3C Design Tokens:
+  `color`, `font` and `text` groups, `{color.id}` references; each `$value` is
+  in one mode, and every mode's value rides in
+  `$extensions["dev.motionscript"].modes`, so one file holds the whole theme),
+  `toFigmaVariables` / `fromFigmaVariables` (the Figma REST API's local
+  variables: one collection with a mode per theme mode, `VARIABLE_ALIAS` for
+  aliases; reading takes the modes of the collection with most of them, so a
+  primitives collection aliased by a light/dark one comes in whole),
+  `detectThemeFormat`, `themeSheet` (a printable, self-contained HTML theme
+  sheet; fonts from Google are linked) and `toFrameMd` (a HyperFrames-style
+  `frame.md`: JSON-valued YAML front matter with the colours per mode and the
+  type scale, then a Markdown body). The readers are tolerant: they mint ids
+  from names, read sizes in `px`, `em` or `%`, and guess roles from
+  conventional ids.
 - **Conventional theme names**, from the barrel and from `@motionscript/sdk/theme`:
   `THEME_COLOR_NAMES` (`background`, `surface`, `ink`, `muted`, `primary`,
   `secondary`, `accent`, `rule`), `seriesColor(n)` (`series-1`…) and
@@ -227,6 +243,6 @@ pnpm --filter @motionscript/sdk test
 ```
 
 Its tests cover the Theme format (`src/tests/theme.test.ts`, which also
-validates the CLI's built-in themes against the schema, and
-`theme-rules.test.ts`) and the `/v1` paths;
+validates the CLI's built-in themes against the schema, `theme-rules.test.ts`
+and `theme-interchange.test.ts`) and the `/v1` paths;
 core's parity test guards the rest.
