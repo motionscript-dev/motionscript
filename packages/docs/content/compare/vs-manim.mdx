@@ -1,0 +1,124 @@
+---
+sidebar_position: 3
+title: Vs. Manim
+description: Manim is the classic way to animate mathematics in Python. Motionscript covers the same ground on the GPU, scrubs to any frame instantly, needs no TeX install, and adds charts, maps, effects, audio and a live player for the web.
+---
+
+# Motionscript vs. Manim
+
+[Manim](https://www.manim.community) is how a generation of math explainers was made: 3Blue1Brown's library, now maintained by the community, where a scene is a Python class whose `construct()` plays animations one after another and Cairo paints every frame on the CPU.
+
+Motionscript covers the same ground (axes, function plots, vector fields, 3D surfaces, LaTeX that writes on and morphs) through [`@motionscript/math`](/docs/components/math/overview), and changes how it is made. Frames are drawn **on the GPU** by Motionscript's own renderer, any frame can be shown without playing the ones before it, and the same scene plays live in a browser, renders on a server, or opens in an editor.
+
+<StatGrid>
+  <Stat value="1.3×" label="faster to render the same 1080p60 scene" detail="10 s, 600 frames, end to end" />
+  <Stat value="1.3×" label="faster to show frame 300" detail="no replaying the animations before it" />
+  <Stat value="0" label="TeX installs needed for LaTeX" detail="MathJax is bundled" />
+  <Stat value="27" label="math node types" detail="plus charts, maps, code and 3D" />
+</StatGrid>
+
+## Rendering speed
+
+The same two scenes, built in both tools and rendered on the same machine at Manim's high quality (1080p, 60 fps): Scene A is a title and 24 shapes on staggered, eased tweens; Scene B is 500 circles each moving on its own path.
+
+<BenchChart
+  title="Scene A: motion graphic, 1920×1080 at 60 fps, 10 s"
+  subtitle="Wall-clock time from command to finished MP4"
+  unit="s"
+  better="lower"
+  rows={[
+    { label: 'Motionscript', detail: 'CLI 1.10', value: 8.42, highlight: true },
+    { label: 'Manim', detail: 'CE 0.22.1, Cairo', value: 10.68 },
+  ]}
+  note="Best of 3 runs, wall clock from command to finished file, each tool with its defaults. Scene B: the two tools run alternately, so both saw the same background load. Windows 11, RTX 5070 Ti, Ryzen 7 9700X."
+/>
+
+<BenchChart
+  title="Scene B: 500 moving circles, 1920×1080 at 60 fps, 10 s"
+  subtitle="Wall-clock time from command to finished MP4"
+  unit="s"
+  better="lower"
+  rows={[
+    { label: 'Motionscript', detail: 'CLI 1.10', value: 25.86, highlight: true },
+    { label: 'Manim', detail: 'CE 0.22.1, Cairo', value: 42.11 },
+  ]}
+  note="Best of 3 runs, wall clock from command to finished file, each tool with its defaults. Scene B: the two tools run alternately, so both saw the same background load. Windows 11, RTX 5070 Ti, Ryzen 7 9700X."
+/>
+
+Cairo rasterises every frame on one CPU core, and Manim encodes partial movies per animation and joins them. Motionscript draws on the GPU, converts each frame for the encoder on the GPU, and encodes in hardware while the next frame draws. The gap widens with every object you add.
+
+## Scrub, don't re-render
+
+In Manim, seeing your change means rendering again: the scene is a program that runs top to bottom, so looking at second 40 means computing the 39 seconds before it. There is no timeline to drag.
+
+A Motionscript scene is a document of nodes and commands placed at times, and the engine works out any frame from its time alone. So:
+
+- `motionscript still --at 40s` renders that one frame, not the forty seconds before it;
+- a preview in the browser scrubs forwards and backwards at full speed, with [`@motionscript/react`](/docs/framework-quickstarts/react);
+- an export can be split into ranges and rendered in parallel, because no range depends on another.
+
+## Same mathematics, more to draw it with
+
+<ShowcaseGrid>
+  <Showcase src="/showcase/components/fourier.mp4" light="/showcase/components/fourier-light.mp4" poster="/showcase/components/fourier.webp" title="Fourier series">
+    A sine wave morphs through the partial sums of a Fourier series into a square wave.
+  </Showcase>
+  <Showcase src="/showcase/components/riemann.mp4" light="/showcase/components/riemann-light.mp4" poster="/showcase/components/riemann.webp" title="Riemann sums">
+    Rectangles under a curve split finer and finer until they fill the area.
+  </Showcase>
+  <Showcase src="/showcase/components/surface.mp4" light="/showcase/components/surface-light.mp4" poster="/showcase/components/surface.webp" title="3D surfaces">
+    A surface that turns in 3D while it morphs from a bump to a wave to a ripple.
+  </Showcase>
+  <Showcase src="/showcase/components/formula.mp4" light="/showcase/components/formula-light.mp4" poster="/showcase/components/formula.webp" title="LaTeX">
+    Euler's identity writes on, recolours its parts and morphs into the Gaussian integral.
+  </Showcase>
+  <Showcase src="/showcase/components/streams.mp4" light="/showcase/components/streams-light.mp4" poster="/showcase/components/streams.webp" title="Vector fields">
+    Stream lines flowing around the vortices of a field.
+  </Showcase>
+  <Showcase src="/showcase/components/graph.mp4" light="/showcase/components/graph-light.mp4" poster="/showcase/components/graph.webp" title="Network graphs">
+    A graph that lights a path, then rearranges into a circle and a spring layout.
+  </Showcase>
+</ShowcaseGrid>
+
+And beyond what Manim draws at all:
+
+<ShowcaseGrid>
+  <Showcase src="/showcase/features/charts.mp4" poster="/showcase/features/charts.webp" title="Data charts">
+    Bar, line, pie, radar and radial charts with real data, not hand-built rectangles.
+  </Showcase>
+  <Showcase src="/showcase/features/globe.mp4" poster="/showcase/features/globe.webp" title="Maps and globes">
+    Geography with borders and data included.
+  </Showcase>
+  <Showcase src="/showcase/loop/glass-button.mp4" title="GPU effects">
+    Glass, bloom, glow, motion blur and forty more, on any node.
+  </Showcase>
+</ShowcaseGrid>
+
+## At a glance
+
+| | Motionscript | Manim Community |
+|---|---|---|
+| How frames are drawn | Own Rust/wgpu renderer on the GPU | Cairo on the CPU (OpenGL renderer optional) |
+| What a scene is | A JSON document: nodes plus timed commands | A Python class whose `construct()` runs in order |
+| Look at any frame | Instantly; a frame is a function of its time | Re-render the animations before it |
+| Live preview | Scrubbable player in any web page | Re-render, or an OpenGL window |
+| LaTeX | Bundled MathJax, no install | Needs a TeX distribution installed |
+| Data charts | Built in: bar, line/area, pie, radar, radial | `BarChart` and plotting on axes |
+| Maps | Borders and globes, data included | No |
+| Post effects | 40+ GPU effects, WGSL shaders | No |
+| Audio | Buses, ramps, filters, echo, mixed into the export | `add_sound` |
+| Runs in a browser | Yes, the same renderer on WebGPU | No |
+| Agent tooling | Official skill, `check`, `still`, `filmstrip` | Community skills |
+| License | Apache-2.0 | MIT |
+
+Manim facts as of December 2026 (Community Edition 0.22.1), from its documentation and releases.
+
+## Where Manim is the better fit
+
+Manim is the standard for math explainers, with a huge library of examples, a look people recognise, and a community that has answered almost every question already. Choose it when your team writes Python and wants that ecosystem, or when you need full TeX (custom packages, TikZ) rather than what MathJax typesets.
+
+Choose Motionscript when you want to see changes without waiting for a render, need the video to also play live on the web, want charts, maps and effects beside the mathematics, or render enough video that GPU speed pays for itself.
+
+## Moving over
+
+[Coming from Manim](/docs/components/math/coming-from-manim) maps Manim's classes and ideas onto Motionscript one by one: `self.play` becomes a command with an `at`, a `ValueTracker` becomes a document variable, and `axes.plot` becomes a plot placed inside an `axes2d`.

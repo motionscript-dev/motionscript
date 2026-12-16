@@ -1,0 +1,173 @@
+---
+sidebar_position: 1
+title: Vs. Remotion
+description: Motionscript and Remotion both turn code into video. Motionscript draws every frame on the GPU with its own renderer instead of screenshotting a browser, ships charts, math, maps and 3D built in, and is Apache-2.0 for teams of any size.
+---
+
+# Motionscript vs. Remotion
+
+[Remotion](https://www.remotion.dev) made "video as code" mainstream: a video is a React component, each frame is rendered in headless Chrome, and FFmpeg stitches the screenshots together. If your team lives in React, it is a natural first step.
+
+Motionscript starts from a different place. It is a **motion design engine with its own GPU renderer**, written in Rust on wgpu. There is no browser on the render path, a scene is plain JSON instead of a component tree, and the things motion designers actually reach for (charts, equations, maps, 3D, glass, shaders, kinetic type) are built in rather than assembled from the npm ecosystem.
+
+<StatGrid>
+  <Stat value="4.0×" label="faster to render the same 1080p60 motion graphic" detail="10 s, 600 frames, end to end" />
+  <Stat value="3.2×" label="faster to a single still frame" detail="frame 300, from a cold command" />
+  <Stat value="$0" label="license cost for a company of any size" detail="Apache-2.0, no seats, no per-render fee" />
+  <Stat value="0" label="browsers to install on a render server" detail="native Metal, Vulkan or DX12" />
+</StatGrid>
+
+## Rendering speed
+
+We built the same two scenes in both tools and rendered them on the same machine. Scene A is a typical motion graphic: a title and 24 shapes moving, rotating and scaling with eased, staggered tweens. Scene B is a stress test: 500 circles each on its own path for ten seconds.
+
+<BenchChart
+  title="Scene A: motion graphic, 1920×1080 at 60 fps, 10 s"
+  subtitle="Wall-clock time from command to finished MP4"
+  unit="s"
+  better="lower"
+  rows={[
+    { label: 'Motionscript', detail: 'CLI 1.10', value: 8.42, highlight: true },
+    { label: 'Remotion', detail: '4.0.550', value: 33.36 },
+  ]}
+  note="Best of 3 runs, wall clock from command to finished file, each tool with its defaults. Windows 11, RTX 5070 Ti, Ryzen 7 9700X."
+/>
+
+<BenchChart
+  title="Scene B: 500 moving circles, 1920×1080 at 60 fps, 10 s"
+  subtitle="Wall-clock time from command to finished MP4"
+  unit="s"
+  better="lower"
+  rows={[
+    { label: 'Motionscript', detail: 'CLI 1.10', value: 22.23, highlight: true },
+    { label: 'Remotion', detail: '4.0.550', value: 41.62 },
+  ]}
+  note="Best of 3 runs, wall clock from command to finished file, each tool with its defaults. Windows 11, RTX 5070 Ti, Ryzen 7 9700X."
+/>
+
+<BenchChart
+  title="One still at frame 300, from a cold command"
+  subtitle="motionscript still vs. remotion still"
+  unit="s"
+  better="lower"
+  rows={[
+    { label: 'Motionscript', detail: 'CLI 1.10', value: 1.75, highlight: true },
+    { label: 'Remotion', detail: '4.0.550, incl. bundling', value: 5.58 },
+  ]}
+  note="Best of 3 runs, wall clock from command to finished file, each tool with its defaults. Windows 11, RTX 5070 Ti, Ryzen 7 9700X."
+/>
+
+Why the gap: Remotion's frames are web pages. Each one is laid out and composited by Chrome, captured, and passed to FFmpeg, and adding speed means adding browser tabs. Motionscript draws each frame directly on the GPU, averages it down and converts it to the encoder's format in one compute pass, and hands it to the hardware encoder while the next frame is already drawing. [Under the hood](/docs/performance/under-the-hood) has the whole pipeline, and [Benchmarks](/docs/performance/benchmarks) has the method and the raw numbers.
+
+## Built in, not bolted on
+
+With Remotion, a chart is a React charting library, a formula is a third-party KaTeX component, a map is MapLibre, 3D is a separate three.js canvas, and getting them to animate together on one timeline is your job. In Motionscript they are node types of the same engine: they share the timeline, the same commands animate them, the same effects apply to them, and the same renderer draws them.
+
+<ShowcaseGrid>
+  <Showcase src="/showcase/features/charts.mp4" poster="/showcase/features/charts.webp" title="Charts">
+    Bars rise, a second series slides in and the headline counts up. Bar, line, area, pie, radar and radial, styled from one `style` entry.
+  </Showcase>
+  <Showcase src="/showcase/components/fourier.mp4" light="/showcase/components/fourier-light.mp4" poster="/showcase/components/fourier.webp" title="Math">
+    A sine wave morphs through a Fourier series into a square wave: plots, axes and LaTeX built in.
+  </Showcase>
+  <Showcase src="/showcase/loop/latex-formula.mp4" title="LaTeX that morphs">
+    MathJax is bundled: no TeX install, and every glyph is a path you can write on and morph.
+  </Showcase>
+  <Showcase src="/showcase/loop/geo-borders.mp4" title="Maps">
+    Country and region borders from bundled data, drawn on, filled and projected.
+  </Showcase>
+  <Showcase src="/showcase/features/globe.mp4" poster="/showcase/features/globe.webp" title="3D globes">
+    A lit 3D globe turns while routes draw on and countries light up, in the same renderer as everything else.
+  </Showcase>
+  <Showcase src="/showcase/features/code.mp4" poster="/showcase/features/code.webp" title="Code">
+    Syntax-highlighted code that types on and transitions between versions.
+  </Showcase>
+  <Showcase src="/showcase/features/letters.mp4" poster="/showcase/features/letters.webp" title="Kinetic type">
+    `staggerIn` and `animateLetters` on any text: letters or words, no splitting into spans by hand.
+  </Showcase>
+  <Showcase src="/showcase/loop/glass-button.mp4" title="Backdrop glass">
+    Effects that read what is painted beneath a node: frosted glass, refraction, dispersion.
+  </Showcase>
+  <Showcase src="/showcase/loop/shader-fill.mp4" title="Shader fills">
+    Any shape filled with a WGSL shader of your own, animated by the timeline.
+  </Showcase>
+</ShowcaseGrid>
+
+## At a glance
+
+| | Motionscript | Remotion |
+|---|---|---|
+| How frames are drawn | Own Rust/wgpu renderer on the GPU | Headless Chrome, one capture per frame |
+| What a scene is | A JSON document: nodes plus timed commands | A React component tree, bundled with webpack |
+| Render on a server | Native addon in Node, Bun or Deno; no browser | Chrome Headless Shell plus FFmpeg |
+| Preview in an app | `@motionscript/react` on WebGPU | `@remotion/player` |
+| Any frame on its own | Yes, a frame is a function of its time | Yes, a frame is a function of its number |
+| Charts | Built in: bar, line/area, pie, radar, radial | Bring a React or D3 charting library |
+| Math and LaTeX | 27 math nodes, MathJax bundled | No official support |
+| Maps | Borders and globes, data included | A guide using MapLibre and Turf |
+| 3D | In the same renderer, on the same timeline | `@remotion/three`, a separate three.js canvas |
+| Per-letter text animation | Built in, with stagger | By hand in React |
+| Audio | Buses, gain and volume ramps, high-pass, low-pass, tremolo, echo | Volume, playback rate, pitch |
+| Layout checks before a render | `check`: off-frame nodes, unsafe text, overlaps, held frames | No |
+| License for a 10-person company | Free, Apache-2.0 | Company license: $25 per seat per month, or $0.01 per render with a $100 monthly minimum |
+
+Remotion facts as of December 2026 (version 4.0.550), from its own documentation and [pricing page](https://www.remotion.dev/docs/license/pricing).
+
+## A scene is data
+
+A Remotion video is a program: to change it, you change code, bundle it and render it. A Motionscript scene is a document, the nodes in it and the commands that animate them, each placed at a time:
+
+```json
+{
+  "nodes": [
+    { "id": "title", "type": "text", "parentId": null, "layerOrder": 0,
+      "props": { "text": "Q3 revenue", "fontSize": 96, "opacity": 0 } },
+    { "id": "chart", "type": "barChart", "parentId": null, "layerOrder": 1,
+      "props": { "data": [{ "q": "Q1", "v": 12 }, { "q": "Q2", "v": 18 }, { "q": "Q3", "v": 27 }],
+                 "categoryField": "q" } }
+  ],
+  "commands": [
+    { "id": "in", "type": "fadeTo", "targetId": "title", "at": 0, "duration": 0.4, "args": { "opacity": 1 } }
+  ]
+}
+```
+
+That changes what you can build around it:
+
+- **Store it, diff it, generate it.** A document is a row in a database, a file in a pull request, or the output of a template filled from a spreadsheet, with no build step between an edit and a render.
+- **Coding agents write it well.** A closed vocabulary of node types and commands is easier to get right than free-form React, and `motionscript check` tells the agent where text runs off the frame, overlaps other text or sits outside the title-safe margin before anything renders. The agent then looks at its own stills. See [Coding agents](/docs/framework-quickstarts/coding-agents).
+- **Code is still there when you need it.** A [custom node](/docs/custom-node/introduction) is TypeScript with 2D and 3D drawing APIs, and documents name it like any built-in type.
+
+## Effects on the GPU
+
+Every node can carry a chain of more than forty GPU effects (bloom, glow, motion blur, chromatic aberration, halftone, ASCII, oil paint, kaleidoscope, backdrop glass and more), plus image filters and a WGSL shader slot for your own. They run in the renderer, so they cost milliseconds, not a browser filter pass per frame.
+
+<ShowcaseGrid columns={2}>
+  <Showcase src="/effects/preset-neon.webp" aspect="auto" title="Neon">Edges, glow and a dark grade, one preset.</Showcase>
+  <Showcase src="/effects/chromatic-aberration.webp" aspect="auto" title="Chromatic aberration">Split channels, animated like any prop.</Showcase>
+</ShowcaseGrid>
+
+## Where Remotion is the better fit
+
+Remotion is mature, has been around since 2020 and has the largest community of any tool here. Choose it when:
+
+- your video **is** a React app, and you want to reuse the components and design system you already have;
+- you need serverless rendering on AWS Lambda or Cloud Run today, with its tooling and templates;
+- you rely on web technology Motionscript does not draw, such as arbitrary HTML, CSS layout or iframes.
+
+Choose Motionscript when render time, server cost and memory matter, when the video is charts, equations, maps or 3D rather than web UI, when scenes are generated by templates or agents, or when a per-seat or per-render license doesn't fit.
+
+## Moving over
+
+| Remotion | Motionscript |
+|---|---|
+| `<Composition width height fps durationInFrames>` | A document's viewport, fps and track length |
+| `useCurrentFrame()` + `interpolate()` | A command with an `at` and a `duration` (`moveTo`, `fadeTo`, `scaleTo`, `to`) |
+| `spring()`, `Easing` | The command's `ease`: back, elastic, bounce, or a custom curve |
+| `<Sequence from>` | A node's `startAt` and `endAt`, or a command's `at` |
+| `<AbsoluteFill>`, flexbox | `row`, `column` and `grid` layout nodes |
+| `<Player>` | `MotionStage` and `useMotionPlayer` from `@motionscript/react` |
+| `npx remotion render` | `npx @motionscript/cli render` |
+| `renderMedia()` on a server | `renderVideo()` from `@motionscript/server` |
+
+Start with the [Introduction](/docs/intro), or render your first video from a terminal with the [command line quickstart](/docs/framework-quickstarts/command-line).
