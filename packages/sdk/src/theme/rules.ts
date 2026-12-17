@@ -60,8 +60,6 @@ export interface ThemeRulesInput {
     theme: Theme;
     /** The theme `theme.extends` names. */
     base?: Theme;
-    /** The mode the document was compiled in, which `noRawColors` and `maxPerFrame` compare in; the first when left out. `contrast` checks every mode. */
-    mode?: string;
     nodes: readonly ThemeRuleNode[];
     /** Sampled frames, for `maxPerFrame`, `contrast` and `safeArea`; those rules are skipped with a note without them. */
     frames?: readonly ThemeRuleFrame[];
@@ -77,8 +75,6 @@ export interface ThemeRuleIssue {
     fix?: string;
     /** The first sampled frame it was seen at, for the rules that sample frames. */
     frame?: number;
-    /** The mode it was seen in, for `contrast`. */
-    mode?: string;
 }
 
 export interface ThemeRulesResult {
@@ -93,9 +89,8 @@ interface Ctx {
     index: number;
     input: ThemeRulesInput;
     nodes: Map<string, ThemeRuleNode>;
-    /** Compiled colours per mode (`""` with no modes), the document's mode first. */
-    colors: Map<string, Record<string, string>>;
-    mode: string;
+    /** The theme's compiled colours. */
+    colors: Record<string, string>;
     report: (key: string, issue: Omit<ThemeRuleIssue, "severity" | "rule" | "ruleIndex">) => void;
 }
 
@@ -115,13 +110,9 @@ export function checkThemeRules(input: ThemeRulesInput): ThemeRulesResult {
     const rules = merged.rules ?? [];
     if (rules.length === 0) return { issues, notes };
 
-    const modes = (merged.modes ?? []).map((m) => m.id);
-    const mode = input.mode ?? modes[0] ?? "";
-    const colors = new Map<string, Record<string, string>>();
+    let colors: Record<string, string>;
     try {
-        for (const m of [mode, ...modes.filter((m) => m !== mode)]) {
-            colors.set(m, compileTheme(theme, m ? { base, mode: m } : { base }).colors as Record<string, string>);
-        }
+        colors = compileTheme(theme, { base }).colors as Record<string, string>;
     } catch (err) {
         return { issues, notes: [`The theme cannot compile, so its rules were not checked: ${(err as Error).message}`] };
     }
@@ -139,7 +130,7 @@ export function checkThemeRules(input: ThemeRulesInput): ThemeRulesResult {
             return;
         }
         const ctx: Ctx = {
-            theme: merged, rule, index, input, nodes, colors, mode,
+            theme: merged, rule, index, input, nodes, colors,
             report: (key, issue) => {
                 const id = `${index}\n${key}`;
                 if (seen.has(id)) return;
@@ -156,7 +147,7 @@ type RuleOf<K extends ThemeRuleKind> = Extract<ThemeRule, { kind: K }>;
 
 const RULES: { [K in ThemeRuleKind]: (ctx: Ctx, rule: RuleOf<K>) => void } = {
     maxPerFrame(ctx, rule) {
-        const colors = ctx.colors.get(ctx.mode)!;
+        const colors = ctx.colors;
         const target = paintColor(rule.color, colors);
         if (!target) return;
         for (const frame of ctx.input.frames!) {
@@ -186,7 +177,7 @@ const RULES: { [K in ThemeRuleKind]: (ctx: Ctx, rule: RuleOf<K>) => void } = {
     },
 
     noRawColors(ctx, rule) {
-        const colors = ctx.colors.get(ctx.mode)!;
+        const colors = ctx.colors;
         const ids = new Set(Object.keys(colors));
         const tolerance = rule.tolerance ?? DEFAULT_TOLERANCE;
         for (const node of ctx.input.nodes) {
@@ -218,33 +209,30 @@ const RULES: { [K in ThemeRuleKind]: (ctx: Ctx, rule: RuleOf<K>) => void } = {
                 if (style === undefined || !styles.has(style)) return;
                 const box = drawn.glyphs ?? drawn.bounds;
                 const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-                for (const [mode, colors] of ctx.colors) {
-                    const ground = groundAt(ctx, frame, i, centre, colors);
-                    const paint = drawn.fill ?? node.fill ?? textColorOf(ctx, style);
-                    const ink = paint === undefined ? null : paintColor(paint, colors);
-                    if (!ground || !ink) continue;
-                    const seen = composite([ink[0], ink[1], ink[2], ink[3] * drawn.opacity], ground);
-                    const ratio = contrastRatio(seen, ground);
-                    if (ratio >= rule.min) continue;
-                    const better = Object.entries(colors)
-                        .map(([id, value]) => ({ id, ratio: contrastRatioOf(value, ground) }))
-                        .filter((c) => c.ratio >= rule.min && !/^series-\d+$/.test(c.id))
-                        .sort((a, b) => b.ratio - a.ratio)[0];
-                    const inMode = mode ? ` in the ${mode} mode` : "";
-                    ctx.report(`${drawn.ref}\n${mode}`, {
-                        path: drawn.ref,
-                        frame: frame.frame,
-                        ...(mode && { mode }),
-                        message: `${when(frame)}${inMode}, ${label(ctx, drawn.ref)} (${style}) reaches ${ratio.toFixed(2)}:1 against its ground; the theme asks for ${rule.min}:1.`,
-                        fix: better ? `Set it in "${better.id}" (${better.ratio.toFixed(1)}:1 on this ground), or put it on another ground.` : "Put it on another ground: no theme colour reaches that contrast on this one.",
-                    });
-                }
+                const colors = ctx.colors;
+                const ground = groundAt(ctx, frame, i, centre, colors);
+                const paint = drawn.fill ?? node.fill ?? textColorOf(ctx, style);
+                const ink = paint === undefined ? null : paintColor(paint, colors);
+                if (!ground || !ink) return;
+                const seen = composite([ink[0], ink[1], ink[2], ink[3] * drawn.opacity], ground);
+                const ratio = contrastRatio(seen, ground);
+                if (ratio >= rule.min) return;
+                const better = Object.entries(colors)
+                    .map(([id, value]) => ({ id, ratio: contrastRatioOf(value, ground) }))
+                    .filter((c) => c.ratio >= rule.min && !/^series-\d+$/.test(c.id))
+                    .sort((a, b) => b.ratio - a.ratio)[0];
+                ctx.report(drawn.ref, {
+                    path: drawn.ref,
+                    frame: frame.frame,
+                    message: `${when(frame)}, ${label(ctx, drawn.ref)} (${style}) reaches ${ratio.toFixed(2)}:1 against its ground; the theme asks for ${rule.min}:1.`,
+                    fix: better ? `Set it in "${better.id}" (${better.ratio.toFixed(1)}:1 on this ground), or put it on another ground.` : "Put it on another ground: no theme colour reaches that contrast on this one.",
+                });
             });
         }
     },
 
     safeArea(ctx, rule) {
-        const colors = ctx.colors.get(ctx.mode)!;
+        const colors = ctx.colors;
         const accent = ctx.theme.roles?.accent;
         const accentColor = accent === undefined ? null : paintColor(accent, colors);
         for (const frame of ctx.input.frames!) {

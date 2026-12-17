@@ -131,7 +131,7 @@ export async function init(ctx: Context): Promise<Outcome> {
         json: {
             dir, document: documentPath, mode, size: { width, height }, fps, files: written,
             ...(installed !== undefined && { installed }),
-            ...(themed && { theme: { ...themed.source, name: themed.theme.name, modes: (themed.merged.modes ?? []).map((m) => m.id), fonts: themed.fonts, fallbacks: themed.fallbacks, assets: themed.assets } }),
+            ...(themed && { theme: { ...themed.source, name: themed.theme.name, fonts: themed.fonts, fallbacks: themed.fallbacks, assets: themed.assets } }),
         },
         text: [
             `Created a ${width}×${height} ${mode} project in ${dir}`,
@@ -144,7 +144,7 @@ export async function init(ctx: Context): Promise<Outcome> {
 }
 
 /**
- * `--theme <id|auto|path>` (`auto` with `--tag`, `--mode` for a theme with modes): the theme compiled, its fonts
+ * `--theme <id|auto|path>` (`auto` with `--tag`): the theme compiled, its fonts
  * copied into public/fonts from the machine's font cache, fetched into it first unless `--no-install`; each one that
  * cannot be had is set in its fallback, and a built-in pick is recorded for the next `auto`.
  */
@@ -164,21 +164,21 @@ async function themeProject(ctx: Context, publicDir: string): Promise<{
     const { theme, file } = requested.toLowerCase() === 'auto' ? { theme: pickAuto(library, readRecent(ctx.env), flags.tag), file: undefined } : resolveTheme(library, requested, cwd);
     const base = baseOf(theme, library, file ? [path.dirname(file)] : []);
     const merged = base ? mergeTheme(base, theme) : theme;
-    compile(theme, { base, mode: flags.mode }); // Refuse a broken theme before fetching its fonts.
+    compile(theme, { base }); // Refuse a broken theme before fetching its fonts.
     const familiesIn = () => new Set(Object.values(scanAssets(publicDir, { ffprobe: null }).manifest.font).map((f) => f.fontFamily));
     const before = familiesIn();
     const wanted = (merged.fonts ?? []).filter((f) => f.source === 'google').map((f) => f.family).filter((family) => !before.has(family));
     const { cached, failed } = await cacheFamilies(ctx.env, wanted, { offline: Boolean(flags['no-install']) });
     for (const family of cached) copyFamily(family, publicDir);
     for (const { family, reason } of failed) if (!flags['no-install']) ctx.io.err(`warning: ${family} could not be fetched (${reason}); its fallback stands in.`);
-    const { tokens, fallbacks } = tokensFor(theme, familiesIn(), { base, mode: flags.mode });
+    const { tokens, fallbacks } = tokensFor(theme, familiesIn(), { base });
     if (!file) recordPick(ctx.env, theme.id);
     const files = file ? [theme, ...(base && !library.includes(base) ? [base] : [])] : [];
     const themeDir = file ? path.dirname(file) : THEMES_DIR;
     const baseDir = base && !library.includes(base) ? themeDir : THEMES_DIR;
     const own = new Set((theme.assets ?? []).map((a) => a.id));
     const assets = copyThemeAssets(merged, (id) => (own.has(id) ? themeDir : baseDir), publicDir);
-    return { theme, merged, files, tokens, source: sourceOf(merged, flags.mode), fonts: cached.map((c) => c.family), fallbacks, assets };
+    return { theme, merged, files, tokens, source: sourceOf(merged), fonts: cached.map((c) => c.family), fallbacks, assets };
 }
 
 /** `init --component <name>`: `components/<slug>/node.tsx` in the project at `dir`, which a document names by its key. */

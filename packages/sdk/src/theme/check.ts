@@ -68,7 +68,7 @@ function shapeIssues(theme: Theme, prefix: string, error: Report, warn: Report):
     if (typeof theme.name !== "string" || theme.name === "") error(at("name"), "A theme needs a `name`.");
     if (theme.revision !== undefined && !(Number.isInteger(theme.revision) && theme.revision >= 0)) error(at("revision"), "`revision` is a whole number.");
 
-    const list = (key: "modes" | "colors" | "fonts" | "text" | "assets", required: boolean) => {
+    const list = (key: "colors" | "fonts" | "text" | "assets", required: boolean) => {
         const value = theme[key] as unknown;
         if (value === undefined) {
             if (required) fatal(at(key), `A theme needs \`${key}\`, a list.`);
@@ -83,7 +83,6 @@ function shapeIssues(theme: Theme, prefix: string, error: Report, warn: Report):
             seen.add(entry.id);
         });
     };
-    list("modes", false);
     list("colors", true);
     list("fonts", false);
     list("text", true);
@@ -99,7 +98,6 @@ function shapeIssues(theme: Theme, prefix: string, error: Report, warn: Report):
 
 /** What the merged theme names that it does not have. */
 function referenceIssues(theme: Theme, error: Report, warn: Report): void {
-    const modes = (theme.modes ?? []).map((m) => m.id);
     const colorIds = new Set(theme.colors.map((c) => c.id));
     const fontIds = new Set((theme.fonts ?? []).map((f) => f.id));
     const textIds = new Set(theme.text.map((t) => t.id));
@@ -107,26 +105,9 @@ function referenceIssues(theme: Theme, error: Report, warn: Report): void {
 
     theme.colors.forEach((color, i) => {
         if (typeof color.name !== "string") error(`colors[${i}].name`, `"${color.id}" needs a \`name\`.`);
-        const { value } = color;
-        if (isObject(value)) {
-            if (modes.length === 0) error(`colors[${i}].value`, `"${color.id}" has a value per mode, and the theme lists no \`modes\`.`);
-            for (const [mode, v] of Object.entries(value)) {
-                if (modes.length > 0 && !modes.includes(mode)) error(`colors[${i}].value.${mode}`, `"${mode}" is not one of the theme's modes (${modes.join(", ")}).`);
-                if (typeof v !== "string") error(`colors[${i}].value.${mode}`, "A colour is a string.");
-            }
-        } else if (typeof value !== "string") {
-            error(`colors[${i}].value`, `"${color.id}" needs a \`value\`: a colour, a colour per mode, or "{other-id}".`);
-        }
     });
-    const seen = new Set<string>();
-    for (const mode of modes.length > 0 ? modes : [undefined]) {
-        for (const issue of resolveColors(theme.colors, mode, modes[0]).issues) {
-            const key = `${issue.path}\n${issue.message}`;
-            if (seen.has(key)) continue;
-            seen.add(key);
-            error(issue.path, issue.message);
-        }
-    }
+    // resolveColors reports a value that is not a string too, at the same path.
+    for (const issue of resolveColors(theme.colors).issues) error(issue.path, issue.message);
 
     (theme.fonts ?? []).forEach((font, i) => {
         if (typeof font.family !== "string" || font.family === "") error(`fonts[${i}].family`, `The font "${font.id}" needs a \`family\`.`);
@@ -164,9 +145,6 @@ function referenceIssues(theme: Theme, error: Report, warn: Report): void {
     (theme.assets ?? []).forEach((asset, i) => {
         if (!(THEME_ASSET_KINDS as readonly string[]).includes(asset.kind)) error(`assets[${i}].kind`, `\`kind\` is one of ${THEME_ASSET_KINDS.join(", ")}.`);
         if (typeof asset.src !== "string" || asset.src === "") error(`assets[${i}].src`, `The asset "${asset.id}" needs a \`src\`.`);
-        for (const mode of Object.keys(asset.variants ?? {})) {
-            if (!modes.includes(mode)) error(`assets[${i}].variants.${mode}`, `"${mode}" is not one of the theme's modes.`);
-        }
     });
 
     for (const [type, style] of Object.entries(theme.components ?? {})) {

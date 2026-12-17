@@ -23,12 +23,11 @@ export interface ThemeTokens {
 }
 
 /**
- * Which theme a document's `theme` was compiled from: its id, the revision compiled and the mode picked. A
+ * Which theme a document's `theme` was compiled from: its id and the revision compiled. A
  * reference for the tools that offer an update when the theme moves on; the engine never reads it, and a document
  * renders from its own `theme` alone.
  */
 export interface ThemeSource {
     id: string;
     revision?: number;
-    mode?: string;
 }

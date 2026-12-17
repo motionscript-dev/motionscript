@@ -98,13 +98,11 @@ function ruleFrames(sample: LayoutSample, statics: Map<string, ThemeRuleNode>): 
  * (none without them, as with `--no-layout`). The evaluation is `checkThemeRules` from `@motionscript/sdk/theme`.
  */
 export function themeRuleIssues(document: unknown, theme: Theme, base: Theme | undefined, sample?: LayoutSample): CheckIssue[] {
-    const mode = (document as { themeSource?: { mode?: unknown } } | undefined)?.themeSource?.mode;
     const nodes = clipsOf(document).flatMap((clip) => clip.nodes.map((node, i) => ruleNode(clip, node, i)));
     const statics = new Map(nodes.map((n) => [n.ref, n]));
     const { issues } = checkThemeRules({
         theme,
         base,
-        ...(typeof mode === 'string' && { mode }),
         nodes,
         ...(sample && { frames: ruleFrames(sample, statics) }),
     });

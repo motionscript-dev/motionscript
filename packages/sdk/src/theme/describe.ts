@@ -4,7 +4,7 @@ const RULE_TEXT: { [K in ThemeRuleKind]: (rule: Extract<ThemeRule, { kind: K }>)
     maxPerFrame: (r) => `At most ${r.max} visible ${r.max === 1 ? "node paints" : "nodes paint"} with \`${r.color}\` in any frame.`,
     onlyFonts: () => "Every text is set in one of the theme's fonts.",
     noRawColors: (r) => `Every paint names a theme colour, never a literal${r.tolerance !== undefined ? ` (a literal within ${r.tolerance} of one is reported with it as the fix)` : ""}.`,
-    contrast: (r) => `Text in ${r.text.map((t) => `\`${t}\``).join(", ")} reaches a contrast of ${r.min}:1 against its ground, in every mode.`,
+    contrast: (r) => `Text in ${r.text.map((t) => `\`${t}\``).join(", ")} reaches a contrast of ${r.min}:1 against its ground.`,
     safeArea: (r) => `Text and the accent stay ${Math.round(r.inset * 100)}% of the frame inside its edges.`,
     textLength: (r) => `A \`${r.style}\` text has at most ${r.maxWords} words.`,
 };

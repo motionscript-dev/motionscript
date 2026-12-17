@@ -718,18 +718,17 @@ describe('themes', () => {
         const source = path.join(root, 'ours.theme.json');
         const theme = {
             format: 1, id: 'ours', name: 'Ours', revision: 4, extends: 'coral-dot',
-            modes: [{ id: 'light', name: 'Light' }, { id: 'dark', name: 'Dark' }],
-            colors: [{ id: 'background', name: 'Background', value: { light: '#FFFFFF', dark: '#101010' } }],
+            colors: [{ id: 'background', name: 'Background', value: '#101010' }],
             text: [],
         };
         fs.writeFileSync(source, JSON.stringify(theme));
-        const made = await run(['init', dir, '--theme', source, '--mode', 'dark', '--no-install']);
+        const made = await run(['init', dir, '--theme', source, '--no-install']);
         expect(made.code).toBe(0);
         const doc = JSON.parse(fs.readFileSync(path.join(dir, 'video.json'), 'utf8'));
-        expect(doc.themeSource).toEqual({ id: 'ours', revision: 4, mode: 'dark' });
+        expect(doc.themeSource).toEqual({ id: 'ours', revision: 4 });
         expect(doc.theme.colors).toMatchObject({ background: '#101010', accent: '#E96767' });
         expect(JSON.parse(fs.readFileSync(path.join(dir, 'themes', 'ours.theme.json'), 'utf8'))).toEqual(theme);
-        expect(fs.readFileSync(path.join(dir, 'THEME.md'), 'utf8')).toContain('mode `dark`');
+        expect(fs.readFileSync(path.join(dir, 'THEME.md'), 'utf8')).toContain('Theme `ours`, revision 4.');
         expect((await run(['check', '--cwd', dir, '--no-layout', ...SOFTWARE])).json).toMatchObject({ ok: true, warnings: 0 });
 
         // The theme file moves on and breaks: check says so, as warnings, and still renders.
@@ -740,7 +739,6 @@ describe('themes', () => {
             expect.objectContaining({ severity: 'warning', path: 'themeSource.revision', message: expect.stringMatching(/revision 5; this document was compiled from revision 4/) }),
         ]);
         expect((await run(['init', path.join(root, 'bad'), '--theme', 'ours', '--no-install'])).json).toMatchObject({ error: { code: 'UNKNOWN_THEME' } });
-        expect((await run(['init', path.join(root, 'bad'), '--theme', source, '--mode', 'sepia', '--no-install'])).json).toMatchObject({ error: { code: 'INVALID_THEME', message: expect.stringMatching(/No mode "sepia"/) } });
     });
 
     it('warns on a colour written by value in a themed document', async () => {
@@ -750,18 +748,16 @@ describe('themes', () => {
         expect(issues).toEqual([expect.objectContaining({ severity: 'warning', path: 'tracks[0].clip.nodes[2].props.fill', fix: expect.stringMatching(/"primary"/) })]);
     });
 
-    it('lists each theme\'s modes, and starts a project in the dark mode of a theme that has one', async () => {
-        const listed = (await run(['themes'])).json as { themes: Array<{ id: string; modes: string[] }> };
-        expect(listed.themes.find((t) => t.id === 'graphite')!.modes).toEqual(['light', 'dark']);
-        expect(listed.themes.find((t) => t.id === 'coral-dot')!.modes).toEqual([]);
-        const dir = path.join(root, 'graphite-dark');
-        const made = await run(['init', dir, '--theme', 'graphite', '--mode', 'dark', '--no-install']);
-        expect(made.json).toMatchObject({ theme: { id: 'graphite', mode: 'dark', modes: ['light', 'dark'] } });
+    it('starts a project in a theme over aliased base colours, the aliases shown in THEME.md', async () => {
+        const dir = path.join(root, 'graphite');
+        const made = await run(['init', dir, '--theme', 'graphite', '--no-install']);
+        expect(made.json).toMatchObject({ theme: { id: 'graphite', revision: 1 } });
+        expect((made.json as { theme: object }).theme).not.toHaveProperty('modes');
         const doc = JSON.parse(fs.readFileSync(path.join(dir, 'video.json'), 'utf8'));
-        expect(doc.themeSource).toEqual({ id: 'graphite', revision: 1, mode: 'dark' });
-        expect(doc.theme.colors).toMatchObject({ background: '#161615', ink: '#F7F7F5', accent: '#E2615B' });
+        expect(doc.themeSource).toEqual({ id: 'graphite', revision: 1 });
+        expect(doc.theme.colors).toMatchObject({ background: '#F7F7F5', ink: '#161615', accent: '#E2615B' });
         const md = fs.readFileSync(path.join(dir, 'THEME.md'), 'utf8');
-        expect(md).toContain('| `background` | {graphite-900} = #161615 |');
+        expect(md).toContain('| `background` | {graphite-50} = #F7F7F5 |');
         expect(md).toContain('## Rules');
         expect((await run(['check', '--cwd', dir, '--no-layout', ...SOFTWARE])).json).toMatchObject({ ok: true, warnings: 0 });
     });
@@ -770,13 +766,11 @@ describe('themes', () => {
         const src = path.join(root, 'kit-theme');
         writeFiles(src, {
             'assets/logo.svg': '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>',
-            'assets/logo-dark.svg': '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="#fff"/></svg>',
             'kit.theme.json': JSON.stringify({
                 format: 1, id: 'kit', name: 'Kit', revision: 2, extends: 'coral-dot',
-                modes: [{ id: 'light', name: 'Light' }, { id: 'dark', name: 'Dark' }],
                 colors: [], text: [],
                 assets: [
-                    { id: 'logo', name: 'Logo', kind: 'image', src: 'assets/logo.svg', variants: { dark: 'assets/logo-dark.svg' }, usage: 'Top left on the end card.' },
+                    { id: 'logo', name: 'Logo', kind: 'image', src: 'assets/logo.svg', usage: 'Top left on the end card.' },
                     { id: 'sting', name: 'Sting', kind: 'audio', src: 'assets/sting.wav' },
                 ],
                 roles: { logo: 'logo' },
@@ -787,17 +781,17 @@ describe('themes', () => {
         const made = await run(['init', dir, '--theme', path.join(src, 'kit.theme.json'), '--no-install']);
         expect(made.code).toBe(0);
         expect(made.err).toMatch(/asset sting names assets\/sting\.wav, which is not beside the theme file/);
-        expect((made.json as { files: string[] }).files).toEqual(expect.arrayContaining([path.join('public', 'themes', 'kit', 'assets', 'logo.svg'), path.join('public', 'themes', 'kit', 'assets', 'logo-dark.svg')]));
-        expect(fs.existsSync(path.join(dir, 'public', 'themes', 'kit', 'assets', 'logo-dark.svg'))).toBe(true);
+        expect((made.json as { files: string[] }).files).toEqual(expect.arrayContaining([path.join('public', 'themes', 'kit', 'assets', 'logo.svg')]));
+        expect(fs.existsSync(path.join(dir, 'public', 'themes', 'kit', 'assets', 'logo.svg'))).toBe(true);
         const md = fs.readFileSync(path.join(dir, 'THEME.md'), 'utf8');
-        expect(md).toContain('| `logo` | image | logo | `themes/kit/assets/logo.svg`<br>`themes/kit/assets/logo-dark.svg` (dark) | Top left on the end card. |');
+        expect(md).toContain('| `logo` | image | logo | `themes/kit/assets/logo.svg` | Top left on the end card. |');
         expect(md).toContain('## Default styles');
         expect(md).toContain('- `charts.bar`: `minimal-bars`');
 
-        fs.rmSync(path.join(dir, 'public', 'themes', 'kit', 'assets', 'logo-dark.svg'));
+        fs.rmSync(path.join(dir, 'public', 'themes', 'kit', 'assets', 'logo.svg'));
         const issues = issuesOf(await run(['check', '--cwd', dir, '--no-layout', ...SOFTWARE]));
         expect(issues).toEqual([
-            expect.objectContaining({ severity: 'warning', path: 'theme:kit#assets.logo.variants.dark', message: 'The theme\'s image "logo" (dark) is not in the project: public/themes/kit/assets/logo-dark.svg is missing.' }),
+            expect.objectContaining({ severity: 'warning', path: 'theme:kit#assets.logo', message: 'The theme\'s image "logo" is not in the project: public/themes/kit/assets/logo.svg is missing.' }),
             expect.objectContaining({ severity: 'warning', path: 'theme:kit#assets.sting', fix: 'Copy assets/sting.wav from beside the theme file to public/themes/kit/assets/sting.wav.' }),
         ]);
     });
@@ -850,19 +844,19 @@ describe('themes', () => {
         expect(Object.values(exported).map((f) => path.basename(f))).toEqual(['graphite.dtcg.json', 'graphite.figma-variables.json', 'graphite.tokens.json', 'graphite.sheet.html', 'frame.md']);
         expect(fs.readFileSync(exported.sheet, 'utf8')).toContain('fonts.googleapis.com/css2?family=Inter+Tight');
         expect((await run(['themes', 'export', 'graphite', '--to', 'dtcg', '--cwd', dir])).json).toMatchObject({ error: { code: 'ALREADY_EXISTS' } });
-        const printed = await run(['themes', 'export', 'graphite', '--to', 'dtcg', '--mode', 'dark', '--out', '-', '--cwd', dir]);
-        expect(JSON.parse((printed.json as { content: string }).content).color.background.$value).toBe('{color.graphite-900}');
+        const printed = await run(['themes', 'export', 'graphite', '--to', 'dtcg', '--out', '-', '--cwd', dir]);
+        expect(JSON.parse((printed.json as { content: string }).content).color.background.$value).toBe('{color.graphite-50}');
         expect((await run(['themes', 'export', 'graphite', '--to', 'pdf', '--cwd', dir])).json).toMatchObject({ error: { code: 'INVALID_OPTION' } });
 
         const graphite = (await run(['themes', 'graphite'])).json as { colors: Array<{ id: string; value: unknown }> };
         for (const [from, file] of [['dtcg', exported.dtcg], ['figma', exported.figma], ['design-system', exported['design-system']]]) {
             const imported = await run(['themes', 'import', file, '--out', path.join(dir, `back-${from}.theme.json`), '--cwd', dir]);
-            expect(imported.json).toMatchObject({ from, id: 'graphite', modes: ['light', 'dark'], issues: [] });
+            expect(imported.json).toMatchObject({ from, id: 'graphite', issues: [] });
             const back = JSON.parse(fs.readFileSync(path.join(dir, `back-${from}.theme.json`), 'utf8')) as { colors: Array<{ id: string; value: unknown }> };
             expect(back.colors.find((c) => c.id === 'accent')!.value).toBe('{coral-500}');
             expect(back.colors.map((c) => c.id)).toEqual(graphite.colors.map((c) => c.id));
         }
-        const started = await run(['init', path.join(dir, 'from-dtcg'), '--theme', path.join(dir, 'back-dtcg.theme.json'), '--mode', 'dark', '--no-install']);
+        const started = await run(['init', path.join(dir, 'from-dtcg'), '--theme', path.join(dir, 'back-dtcg.theme.json'), '--no-install']);
         expect(started.code).toBe(0);
         expect((await run(['themes', 'import', path.join(dir, 'back-dtcg.theme.json'), '--cwd', dir])).json).toMatchObject({ error: { code: 'INVALID_OPTION', message: expect.stringMatching(/already a theme/) } });
     });

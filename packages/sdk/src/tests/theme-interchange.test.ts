@@ -7,26 +7,23 @@ import { MOTIONSCRIPT } from "./theme-fixture";
 
 const lower = (colors: Record<string, unknown> | undefined) => Object.fromEntries(Object.entries(colors ?? {}).map(([k, v]) => [k, String(v).toLowerCase()]));
 
-/** What a round trip must keep: every mode's compiled colours and type, the modes, and which colours are aliases. */
+/** What a round trip must keep: the compiled colours and type, and which colours are aliases. */
 function expectSameLook(back: Theme, theme: Theme, options: { roles?: boolean } = {}) {
     const series = (colors: Record<string, unknown> | undefined) => (options.roles === false ? Object.fromEntries(Object.entries(colors ?? {}).filter(([k]) => !k.startsWith("series-"))) : colors);
     expect(checkTheme(back).filter((i) => i.severity === "error")).toEqual([]);
-    expect(back.modes?.map((m) => m.id)).toEqual(theme.modes?.map((m) => m.id));
-    for (const mode of theme.modes?.map((m) => m.id) ?? [undefined]) {
-        const [a, b] = [compileTheme(back, { mode }), compileTheme(theme, { mode })];
-        expect(lower(series(a.colors))).toEqual(lower(series(b.colors)));
-        expect(a.typography).toEqual(b.typography);
-    }
+    const [a, b] = [compileTheme(back), compileTheme(theme)];
+    expect(lower(series(a.colors))).toEqual(lower(series(b.colors)));
+    expect(a.typography).toEqual(b.typography);
     const aliases = (t: Theme) => t.colors.filter((c) => typeof c.value === "string" && c.value.startsWith("{")).map((c) => [c.id, c.value]);
     expect(aliases(back)).toEqual(aliases(theme));
     expect(back.fonts?.map((f) => f.family)).toEqual(theme.fonts?.map((f) => f.family));
 }
 
 describe("design-system tokens.json", () => {
-    it("round-trips a theme: colours with usage, modes, aliases, text styles, fonts, roles, motion and guide", () => {
+    it("round-trips a theme: colours with usage, aliases, text styles, fonts, roles, motion and guide", () => {
         const tokens = toDesignSystem(MOTIONSCRIPT);
         expect(tokens.colors.find((c) => c.id === "accent")).toEqual({ id: "accent", name: "Accent", value: "#e96767", alias: "coral-500" });
-        expect(tokens.colors.find((c) => c.id === "paper")).toMatchObject({ value: "#fbfbfb", values: { light: "#FBFBFB", dark: "#1B1B1B" } });
+        expect(tokens.colors.find((c) => c.id === "paper")).toEqual({ id: "paper", name: "Paper", value: "#fbfbfb" });
         expect(tokens.typography[0]).toMatchObject({ id: "title", fontFamily: "DM Serif Display", fontSize: 140, color: "ink", usage: "Five words or fewer." });
         const back = fromDesignSystem(JSON.parse(JSON.stringify(tokens)));
         expectSameLook(back, MOTIONSCRIPT);
@@ -55,9 +52,9 @@ describe("design-system tokens.json", () => {
 });
 
 describe("DTCG", () => {
-    it("writes colours as sRGB objects in the chosen mode, aliases as references, every mode in extensions", () => {
-        const tokens = toDtcg(MOTIONSCRIPT, { mode: "dark" }) as Record<string, Record<string, Record<string, unknown>>>;
-        expect(tokens.color.paper.$value).toEqual({ colorSpace: "srgb", components: [0.1059, 0.1059, 0.1059], alpha: 1, hex: "#1b1b1b" });
+    it("writes colours as sRGB objects, aliases as references", () => {
+        const tokens = toDtcg(MOTIONSCRIPT) as Record<string, Record<string, Record<string, unknown>>>;
+        expect(tokens.color.paper.$value).toEqual({ colorSpace: "srgb", components: [0.9843, 0.9843, 0.9843], alpha: 1, hex: "#fbfbfb" });
         expect(tokens.color.accent.$value).toBe("{color.coral-500}");
         expect(tokens.color["coral-500"].$description).toBe("The logo's dot. Never a background.");
         expect(tokens.text.title.$value).toMatchObject({ fontFamily: "{font.display}", fontSize: { value: 140, unit: "px" }, letterSpacing: { value: -2, unit: "px" } });
@@ -65,7 +62,7 @@ describe("DTCG", () => {
         expect(detectThemeFormat(tokens)).toBe("dtcg");
     });
 
-    it("round-trips a theme through one file, modes included", () => {
+    it("round-trips a theme through one file", () => {
         const back = fromDtcg(JSON.parse(JSON.stringify(toDtcg(MOTIONSCRIPT))));
         expectSameLook(back, MOTIONSCRIPT);
         expect(back).toMatchObject({ id: "motionscript", rules: MOTIONSCRIPT.rules, components: MOTIONSCRIPT.components, roles: MOTIONSCRIPT.roles });
@@ -95,26 +92,26 @@ describe("DTCG", () => {
 });
 
 describe("Figma variables", () => {
-    it("writes one collection with a mode per theme mode, colours 0–1, aliases as VARIABLE_ALIAS", () => {
+    it("writes one collection in one mode, colours 0–1, aliases as VARIABLE_ALIAS", () => {
         const { meta } = toFigmaVariables(MOTIONSCRIPT);
         const [collection] = Object.values(meta.variableCollections);
-        expect(collection.modes).toEqual([{ modeId: "1:0", name: "Light" }, { modeId: "1:1", name: "Dark" }]);
+        expect(collection.modes).toEqual([{ modeId: "1:0", name: "Default" }]);
         const named = (name: string) => Object.values(meta.variables).find((v) => v.name === name)!;
-        expect(named("color/paper").valuesByMode["1:1"]).toEqual({ r: 27 / 255, g: 27 / 255, b: 27 / 255, a: 1 });
+        expect(named("color/paper").valuesByMode).toEqual({ "1:0": { r: 251 / 255, g: 251 / 255, b: 251 / 255, a: 1 } });
         expect(named("color/accent").valuesByMode["1:0"]).toEqual({ type: "VARIABLE_ALIAS", id: named("color/coral-500").id });
         expect(named("text/title/fontSize").valuesByMode["1:0"]).toBe(140);
         expect(named("text/title/fontFamily").valuesByMode["1:0"]).toEqual({ type: "VARIABLE_ALIAS", id: named("font/display").id });
         expect(detectThemeFormat({ meta })).toBe("figma");
     });
 
-    it("round-trips colours, modes, aliases, text styles and fonts", () => {
+    it("round-trips colours, aliases, text styles and fonts", () => {
         const back = fromFigmaVariables(JSON.parse(JSON.stringify(toFigmaVariables(MOTIONSCRIPT))));
         // Figma variables have nowhere for roles: the series come back guessed away, the text role from "body".
         expectSameLook(back, MOTIONSCRIPT, { roles: false });
         expect(back.colors[0]).toMatchObject({ id: "coral-500", name: "Coral 500", usage: "The logo's dot. Never a background." });
     });
 
-    it("reads a primitives collection aliased by a light/dark one, as Figma files are often laid out", () => {
+    it("reads a primitives collection aliased by a light/dark one in the latter's default mode", () => {
         const theme = fromFigmaVariables({
             variableCollections: [
                 { id: "c1", name: "Primitives", modes: [{ modeId: "m0", name: "Value" }], defaultModeId: "m0" },
@@ -127,22 +124,20 @@ describe("Figma variables", () => {
                 { id: "v4", name: "Spacing/4", variableCollectionId: "c1", resolvedType: "FLOAT", valuesByMode: { m0: 16 } },
             ],
         });
-        expect(theme.modes).toEqual([{ id: "light", name: "Light" }, { id: "dark", name: "Dark" }]);
         expect(theme.colors.map((c) => [c.id, c.value, c.group])).toEqual([
-            ["gray-900", "#1a1a1a", "Gray"], ["gray-50", "#fafafa", "Gray"], ["background", { light: "{gray-50}", dark: "{gray-900}" }, undefined],
+            ["gray-900", "#1a1a1a", "Gray"], ["gray-50", "#fafafa", "Gray"], ["background", "{gray-50}", undefined],
         ]);
-        expect(compileTheme(theme, { mode: "dark" }).colors).toMatchObject({ background: "#1a1a1a" });
+        expect(compileTheme(theme).colors).toMatchObject({ background: "#fafafa" });
         expect(theme.name).toBe("Semantic");
     });
 });
 
 describe("themeSheet", () => {
     it("is one self-contained HTML page: swatches, specimens in their fonts, roles, motion, rules and the guide", () => {
-        const html = themeSheet(MOTIONSCRIPT, { mode: "dark" });
+        const html = themeSheet(MOTIONSCRIPT);
         expect(html.startsWith("<!DOCTYPE html>")).toBe(true);
         expect(html).toContain('<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:wght@400&amp;family=DM+Sans:ital,wght@0,400;0,500;0,700;1,400;1,500;1,700&amp;display=swap">');
-        expect(html).toContain("#1b1b1b");
-        expect(html).toContain("Dark mode");
+        expect(html).toContain("#fbfbfb");
         expect(html).toContain("&#39;DM Serif Display&#39;, &#39;Georgia&#39;, sans-serif");
         expect(html).toContain("The logo&#39;s dot. Never a background.");
         expect(html).toContain("→ coral-500");
@@ -158,16 +153,16 @@ describe("themeSheet", () => {
 });
 
 describe("toFrameMd", () => {
-    it("writes front matter with colours per mode and the type scale, then a Markdown body", () => {
+    it("writes front matter with the colours and the type scale, then a Markdown body", () => {
         const md = toFrameMd(MOTIONSCRIPT);
         const [, front, body] = md.split(/^---$/m);
         expect(front).toContain('name: "Motionscript"');
-        expect(front).toContain('modes: ["light","dark"]');
-        expect(front).toMatch(/colors:\n {2}light:\n {4}coral-500: "#e96767"/);
-        expect(front).toMatch(/ {2}dark:\n[\s\S]* {4}paper: "#1b1b1b"/);
+        expect(front).not.toContain("modes:");
+        expect(front).toMatch(/colors:\n {2}coral-500: "#e96767"/);
+        expect(front).toMatch(/ {2}paper: "#fbfbfb"/);
         expect(front).toMatch(/typography:\n {2}title:\n {4}fontFamily: "DM Serif Display"\n {4}fontSize: 140/);
         expect(body).toContain("## Color Palette");
-        expect(body).toContain("### Dark Mode");
+        expect(body).not.toContain(" Mode");
         expect(body).toContain("## Rules");
     });
 });

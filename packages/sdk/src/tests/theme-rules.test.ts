@@ -68,7 +68,7 @@ describe("checkThemeRules", () => {
         ]);
     });
 
-    it("contrast: a text in the listed styles against the ground under it, in every mode, naming a colour that reaches it", () => {
+    it("contrast: a text in the listed styles against the ground under it, naming a colour that reaches it", () => {
         const nodes: ThemeRuleNode[] = [
             { ref: "card", fill: "muted" },
             { ref: "on-card", text: "Quarterly", variant: "body" },
@@ -85,8 +85,8 @@ describe("checkThemeRules", () => {
                 { ref: "title", bounds: box(150, 300, 300, 60), opacity: 1 },
             ])],
         });
-        expect(result.issues.map((i) => [i.path, i.mode])).toEqual([["on-card", "light"], ["on-card", "dark"]]);
-        expect(result.issues[0].message).toMatch(/^At 1\.00s \(frame 30\) in the light mode, on-card \(body\) reaches \d\.\d\d:1 against its ground; the theme asks for 4\.5:1\.$/);
+        expect(result.issues.map((i) => i.path)).toEqual(["on-card"]);
+        expect(result.issues[0].message).toMatch(/^At 1\.00s \(frame 30\), on-card \(body\) reaches \d\.\d\d:1 against its ground; the theme asks for 4\.5:1\.$/);
         expect(result.issues[0].fix).toMatch(/^Set it in "paper" \(\d+\.\d:1 on this ground\)/);
     });
 
@@ -96,7 +96,7 @@ describe("checkThemeRules", () => {
             nodes: [{ ref: "t", text: "axis", variant: "label", fill: "#f0f0f0" }],
             frames: [frame([{ ref: "t", bounds: box(10, 10, 100, 20), opacity: 1 }], { background: "#ffffff" })],
         });
-        expect(issues).toHaveLength(2);
+        expect(issues).toHaveLength(1);
         expect(contrastRatio([1, 1, 1, 1], [0, 0, 0, 1])).toBeCloseTo(21);
     });
 

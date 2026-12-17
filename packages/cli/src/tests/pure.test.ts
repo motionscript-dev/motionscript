@@ -330,9 +330,8 @@ describe('the built-in themes', () => {
             const extra = theme.colors.filter((c) => !(COLOR_TOKENS as readonly string[]).includes(c.id));
             for (const color of extra) expect(color.group, `${theme.id}: ${color.id} beyond the conventional colours is a base colour`).toBe('Base');
             for (const color of theme.colors) {
-                for (const value of typeof color.value === 'string' ? [color.value] : Object.values(color.value)) expect(value).toMatch(/^(#[0-9A-F]{6}|\{[a-z0-9-]+\})$/);
+                expect(color.value).toMatch(/^(#[0-9A-F]{6}|\{[a-z0-9-]+\})$/);
             }
-            for (const mode of theme.modes ?? []) expect(Object.keys(compileTheme(theme, { mode: mode.id }).colors!)).toEqual(Object.keys(colorsOf(theme)));
             expect(theme.text.map((t) => t.id).sort()).toEqual([...TEXT_STYLES].sort());
             const fonts = new Set((theme.fonts ?? []).map((f) => f.id));
             for (const style of theme.text) {
@@ -368,14 +367,10 @@ describe('the built-in themes', () => {
         }
     });
 
-    it('has at least one theme in a light and a dark mode, its base colours aliased', () => {
-        const moded = library.filter((t) => (t.modes ?? []).length > 1);
-        expect(moded.map((t) => t.id)).toContain('graphite');
-        for (const theme of moded) {
-            const [light, dark] = (theme.modes ?? []).map((m) => compileTheme(theme, { mode: m.id }).colors as Record<string, string>);
-            expect(light.background).not.toBe(dark.background);
-            expect(light.ink).not.toBe(dark.ink);
-        }
+    it('has at least one theme over aliased base colours', () => {
+        const graphite = library.find((t) => t.id === 'graphite')!;
+        expect(graphite.colors.find((c) => c.id === 'background')!.value).toBe('{graphite-50}');
+        expect(colorsOf(graphite).background).toBe('#F7F7F5');
     });
 
     it('looks different from one theme to the next', () => {
@@ -410,7 +405,7 @@ describe('the built-in themes', () => {
         expect(new Set(Object.values(compiled.typography!).map((p) => p.fontFamily))).toEqual(new Set(['JetBrains Mono']));
         expect(tokensFor(theme, new Set(['IBM Plex Mono'])).fallbacks).toEqual([]);
 
-        const source = sourceOf(theme, undefined);
+        const source = sourceOf(theme);
         expect(source).toEqual({ id: 'terminal-green', revision: 1 });
         const doc = { kind: 'project', tracks: [{ clip: { theme: { colors: {} } } }, { clip: {} }] };
         const themed = withTheme(doc, compiled, source) as { theme: unknown; themeSource: unknown; tracks: Array<{ clip: { theme?: unknown } }> };
@@ -422,7 +417,7 @@ describe('the built-in themes', () => {
 
     it('starts a themed project with tokens and text styles, not literals', () => {
         const { tokens: compiled } = tokensFor(library[0], new Set());
-        const themeSource = sourceOf(library[0], undefined);
+        const themeSource = sourceOf(library[0]);
         const doc = starterDocument({ name: 'Hi', width: 1920, height: 1080, fps: 30, duration: 5, theme: compiled, themeSource });
         expect(doc.theme).toBe(compiled);
         expect(doc.themeSource).toEqual({ id: library[0].id, revision: 1 });
@@ -451,7 +446,7 @@ describe('the built-in themes', () => {
             guide: '## Intent\nChalk, one line at a time.',
             rules: [{ kind: 'maxPerFrame', color: 'accent', max: 1 }, { kind: 'textLength', style: 'title', maxWords: 5 }],
         };
-        const md = themeGuide(theme, compileTheme(theme), sourceOf(theme, undefined));
+        const md = themeGuide(theme, compileTheme(theme), sourceOf(theme));
         expect(md).toMatch(/^# Green Chalkboard\n/);
         expect(md).toContain('Theme `green-chalkboard`, revision 1.');
         expect(md).toContain('## Intent\nChalk, one line at a time.');

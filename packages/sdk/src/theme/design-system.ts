@@ -1,18 +1,16 @@
 import { compileTheme } from "./compile";
 import { aliasTarget, flatten, fontsFor, guessRoles, hexOf, isRecord, minter, numberOf, TEXT_FIELDS, titleOf } from "./convert";
 import { slugId } from "./slug";
-import { THEME_FORMAT, type Theme, type ThemeColor, type ThemeFont, type ThemeMode, type ThemeTextStyle } from "./types";
+import { THEME_FORMAT, type Theme, type ThemeColor, type ThemeFont, type ThemeTextStyle } from "./types";
 
 /** A colour in a design-system `tokens.json`. */
 export interface DesignSystemColor {
     id: string;
     name: string;
-    /** `#rrggbb` in the default mode, aliases followed. */
+    /** `#rrggbb`, aliases followed. */
     value: string;
     /** The colour id this one points at, when it is an alias. */
     alias?: string;
-    /** Its value in every mode (an alias as `{id}`), for a theme with modes. */
-    values?: Record<string, string>;
     group?: string;
     usage?: string;
 }
@@ -51,7 +49,6 @@ export interface DesignSystemTokens {
     name: string;
     id?: string;
     description?: string;
-    modes?: ThemeMode[];
     colors: DesignSystemColor[];
     typography: DesignSystemTextStyle[];
     fonts: DesignSystemFont[];
@@ -64,22 +61,19 @@ export interface DesignSystemTokens {
 /** `theme` (merged with the `base` it extends) as a design-system `tokens.json`. */
 export function toDesignSystem(theme: Theme, options: { base?: Theme } = {}): DesignSystemTokens {
     const merged = flatten(theme, options.base);
-    const modes = merged.modes ?? [];
     const resolved = compileTheme(theme, { base: options.base }).colors as Record<string, string>;
     const families = new Map((merged.fonts ?? []).map((f) => [f.id, f.family]));
     return {
         name: merged.name,
         id: merged.id,
         ...(merged.description && { description: merged.description }),
-        ...(modes.length && { modes }),
         colors: merged.colors.map((color) => {
-            const alias = typeof color.value === "string" ? aliasTarget(color.value) : undefined;
+            const alias = aliasTarget(color.value);
             return {
                 id: color.id,
                 name: color.name,
                 value: hexOf(resolved[color.id]) ?? resolved[color.id],
                 ...(alias && { alias }),
-                ...(typeof color.value !== "string" && { values: { ...color.value } }),
                 ...(color.group && { group: color.group }),
                 ...(color.usage && { usage: color.usage }),
             };
@@ -118,10 +112,6 @@ export function fromDesignSystem(tokens: unknown, options: { id?: string; name?:
     const name = options.name ?? firstString(root.name, root.title) ?? "Imported theme";
     const id = options.id ?? firstString(root.id) ?? minter()(name);
 
-    const modeList: ThemeMode[] = Array.isArray(root.modes)
-        ? root.modes.map((m) => (typeof m === "string" ? { id: minter()(m), name: m } : isRecord(m) ? { id: String(m.id ?? minter()(String(m.name))), name: String(m.name ?? m.id) } : null)).filter((m): m is ThemeMode => m !== null)
-        : [];
-
     const mintColor = minter();
     const rawColors = entries(root.colors ?? root.color ?? root.palette);
     const colorIds = new Map<string, string>();
@@ -141,12 +131,8 @@ export function fromDesignSystem(tokens: unknown, options: { id?: string; name?:
     for (const color of colors as Array<ThemeColor & { entry?: Record<string, unknown> }>) {
         const entry = color.entry!;
         delete color.entry;
-        const values = isRecord(entry.values) ? entry.values : isRecord(entry.modes) ? entry.modes : undefined;
         const alias = firstString(entry.alias);
-        if (values && Object.keys(values).length) {
-            for (const mode of Object.keys(values)) if (!modeList.some((m) => m.id === mode)) modeList.push({ id: mode, name: titleOf(mode) });
-            color.value = Object.fromEntries(Object.entries(values).map(([mode, v]) => [mode, asValue(v) ?? ""]));
-        } else if (alias) {
+        if (alias) {
             color.value = `{${toId(alias)}}`;
         } else {
             color.value = asValue(entry.value ?? entry.hex ?? entry.color ?? entry.$value) ?? "";
@@ -227,7 +213,6 @@ export function fromDesignSystem(tokens: unknown, options: { id?: string; name?:
         name,
         revision: 1,
         ...(description && { description }),
-        ...(modeList.length && { modes: modeList }),
         colors,
         ...(fonts.length && { fonts }),
         text,
