@@ -5,19 +5,11 @@ export type { ThemeSource };
 /** The format a {@link Theme} is written in. */
 export const THEME_FORMAT = 1;
 
-/** One way a theme can render, such as light or dark. The first a theme lists is its default. */
-export interface ThemeMode {
-    id: string;
-    name: string;
-}
-
-/** A colour string, a colour per mode (`{ "light": "#fff", "dark": "#111" }`), or an alias `"{other-id}"`, either way. */
-export type ThemeColorValue = string | Record<string, string>;
-
 export interface ThemeColor {
     id: string;
     name: string;
-    value: ThemeColorValue;
+    /** A colour string, or an alias `"{other-id}"`. */
+    value: string;
     /** Only sorts the colours in a list. */
     group?: string;
     usage?: string;
@@ -81,8 +73,6 @@ export interface ThemeAsset {
     name: string;
     kind: (typeof THEME_ASSET_KINDS)[number];
     src: string;
-    /** A `src` per mode. */
-    variants?: Record<string, string>;
     usage?: string;
 }
 
@@ -94,7 +84,7 @@ export type ThemeRule =
     | { kind: "onlyFonts" }
     /** Every paint names a colour; a literal within `tolerance` of a colour (an OKLab distance: 0.02 is barely visible; 0.05 by default) is reported with that colour as the fix. */
     | { kind: "noRawColors"; tolerance?: number }
-    /** Text in these styles reaches at least `min` (WCAG contrast ratio) against its ground, in every mode. */
+    /** Text in these styles reaches at least `min` (WCAG contrast ratio) against its ground. */
     | { kind: "contrast"; text: string[]; min: number }
     /** Text and accent nodes stay `inset` (a fraction of the frame) inside its edges. */
     | { kind: "safeArea"; inset: number }
@@ -117,7 +107,6 @@ export interface Theme {
     extends?: string;
     description?: string;
     tags?: Record<string, string | string[]>;
-    modes?: ThemeMode[];
     colors: ThemeColor[];
     fonts?: ThemeFont[];
     text: ThemeTextStyle[];

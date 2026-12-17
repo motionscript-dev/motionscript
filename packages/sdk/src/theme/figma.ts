@@ -1,6 +1,6 @@
-import { aliasTarget, flatten, guessRoles, hexOf, isRecord, minter, rgbaOf, titleOf, valueIn } from "./convert";
+import { aliasTarget, flatten, guessRoles, hexOf, isRecord, minter, rgbaOf, titleOf } from "./convert";
 import { slugId } from "./slug";
-import { THEME_FORMAT, type Theme, type ThemeColor, type ThemeFont, type ThemeMode, type ThemeTextStyle } from "./types";
+import { THEME_FORMAT, type Theme, type ThemeColor, type ThemeFont, type ThemeTextStyle } from "./types";
 
 export interface FigmaColor {
     r: number;
@@ -51,8 +51,8 @@ export interface FigmaVariables {
 const TEXT_FLOATS = ["fontSize", "fontWeight", "letterSpacing", "lineHeight"] as const;
 
 /**
- * `theme` (merged with the `base` it extends) as Figma variables: one collection named for the theme, with a Figma
- * mode per theme mode (one `Default` mode without modes). Colours are `COLOR` variables named `color/<id>`, aliases as
+ * `theme` (merged with the `base` it extends) as Figma variables: one collection named for the theme, in one
+ * `Default` mode. Colours are `COLOR` variables named `color/<id>`, aliases as
  * `VARIABLE_ALIAS`; fonts are `STRING` variables `font/<id>`; each text style is
  * `text/<id>/fontFamily` (an alias of its font), `fontSize`, `fontWeight`, `letterSpacing`, `lineHeight` and
  * `color` (an alias of its colour). Usage notes are descriptions. Figma variables have no display name apart from
@@ -60,10 +60,8 @@ const TEXT_FLOATS = ["fontSize", "fontWeight", "letterSpacing", "lineHeight"] as
  */
 export function toFigmaVariables(theme: Theme, options: { base?: Theme } = {}): FigmaVariables {
     const merged = flatten(theme, options.base);
-    const modes: ThemeMode[] = merged.modes?.length ? merged.modes : [{ id: "default", name: "Default" }];
-    const first = merged.modes?.[0]?.id;
     const collectionId = "VariableCollectionId:1:0";
-    const modeIds = new Map(modes.map((m, i) => [m.id, `1:${i}`]));
+    const modeId = "1:0";
     const variables: Record<string, FigmaVariable> = {};
     const byName = new Map<string, string>();
     let next = 1;
@@ -76,44 +74,34 @@ export function toFigmaVariables(theme: Theme, options: { base?: Theme } = {}): 
         byName.set(name, id);
         return variables[id];
     };
-    const everyMode = (variable: FigmaVariable, value: (mode: ThemeMode) => FigmaValue | undefined) => {
-        for (const mode of modes) {
-            const v = value(mode);
-            if (v !== undefined) variable.valuesByMode[modeIds.get(mode.id)!] = v;
-        }
+    const set = (variable: FigmaVariable, value: FigmaValue | undefined) => {
+        if (value !== undefined) variable.valuesByMode[modeId] = value;
     };
 
     const colorName = new Map(merged.colors.map((c) => [c.id, `color/${c.id}`]));
     const colorVars = merged.colors.map((c) => [c, declare(colorName.get(c.id)!, "COLOR", c.usage)] as const);
     for (const [c, variable] of colorVars) {
         variable.codeSyntax = { WEB: `var(--${c.id})` };
-        everyMode(variable, (mode) => {
-            const raw = valueIn(c.value, mode.id, first);
-            if (raw === undefined) return undefined;
-            const target = aliasTarget(raw);
-            if (target !== undefined) return { type: "VARIABLE_ALIAS", id: byName.get(colorName.get(target)!)! };
-            const rgba = rgbaOf(raw);
-            return rgba && { r: rgba[0], g: rgba[1], b: rgba[2], a: rgba[3] };
-        });
+        const target = aliasTarget(c.value);
+        const rgba = target === undefined ? rgbaOf(c.value) : undefined;
+        set(variable, target !== undefined ? { type: "VARIABLE_ALIAS", id: byName.get(colorName.get(target)!)! } : rgba && { r: rgba[0], g: rgba[1], b: rgba[2], a: rgba[3] });
     }
-    for (const f of merged.fonts ?? []) everyMode(declare(`font/${f.id}`, "STRING", f.usage), () => f.family);
+    for (const f of merged.fonts ?? []) set(declare(`font/${f.id}`, "STRING", f.usage), f.family);
     for (const t of merged.text) {
-        everyMode(declare(`text/${t.id}/fontFamily`, "STRING", t.usage), () => {
-            const font = byName.get(`font/${t.font}`);
-            return font ? { type: "VARIABLE_ALIAS", id: font } : t.font;
-        });
+        const font = byName.get(`font/${t.font}`);
+        set(declare(`text/${t.id}/fontFamily`, "STRING", t.usage), font ? { type: "VARIABLE_ALIAS", id: font } : t.font);
         for (const key of TEXT_FLOATS) {
             const value = t[key];
-            if (typeof value === "number") everyMode(declare(`text/${t.id}/${key}`, "FLOAT"), () => value);
+            if (typeof value === "number") set(declare(`text/${t.id}/${key}`, "FLOAT"), value);
         }
-        if (t.color) everyMode(declare(`text/${t.id}/color`, "COLOR"), () => ({ type: "VARIABLE_ALIAS", id: byName.get(colorName.get(t.color!)!)! }));
+        if (t.color) set(declare(`text/${t.id}/color`, "COLOR"), { type: "VARIABLE_ALIAS", id: byName.get(colorName.get(t.color!)!)! });
     }
     return {
         meta: {
             variableCollections: {
                 [collectionId]: {
-                    id: collectionId, name: merged.name, key: merged.id, modes: modes.map((m) => ({ modeId: modeIds.get(m.id)!, name: m.name })),
-                    defaultModeId: "1:0", remote: false, hiddenFromPublishing: false, variableIds: Object.keys(variables),
+                    id: collectionId, name: merged.name, key: merged.id, modes: [{ modeId, name: "Default" }],
+                    defaultModeId: modeId, remote: false, hiddenFromPublishing: false, variableIds: Object.keys(variables),
                 },
             },
             variables,
@@ -132,8 +120,8 @@ function figmaHex(value: unknown): string | undefined {
 
 /**
  * A theme from Figma variables: the REST API's `{ meta: { variableCollections, variables } }`, or the same two
- * fields bare (maps or lists), as plugins export them. The theme's modes are those of the collection with the most
- * modes; a variable in a one-mode collection (a primitives palette) has one value. `COLOR` variables become colours
+ * fields bare (maps or lists), as plugins export them. Each variable is read in its collection's default mode, so
+ * a file with light and dark modes comes in as its default one. `COLOR` variables become colours
  * (the path, a leading `color/` dropped, joined by `-` as the id), `VARIABLE_ALIAS` becomes `{id}`, `font/<id>`
  * strings become fonts, and `text/<id>/<field>` variables become text styles.
  */
@@ -145,27 +133,11 @@ export function fromFigmaVariables(json: unknown, options: { id?: string; name?:
     if (variables.length === 0) throw new TypeError("No Figma variables found.");
 
     const main = [...collections].sort((a, b) => (b.modes?.length ?? 0) - (a.modes?.length ?? 0))[0];
-    const mintMode = minter();
-    const modes: ThemeMode[] = (main?.modes ?? []).length > 1 ? main.modes.map((m) => ({ id: mintMode(m.name), name: m.name })) : [];
     const collectionOf = new Map(collections.map((c) => [c.id, c]));
-    /** A variable's value per theme mode (by mode name), or its one value. */
-    const valuesOf = (v: FigmaVariable): { one?: FigmaValue; byMode?: Record<string, FigmaValue> } => {
+    const valueOf = (v: FigmaVariable): FigmaValue | undefined => {
         const collection = collectionOf.get(v.variableCollectionId);
-        const entries = Object.entries(v.valuesByMode);
-        if (!collection || modes.length === 0 || (collection.modes?.length ?? 0) < 2) {
-            const own = collection?.defaultModeId !== undefined ? v.valuesByMode[collection.defaultModeId] : undefined;
-            return { one: own ?? entries[0]?.[1] };
-        }
-        const byMode: Record<string, FigmaValue> = {};
-        for (const m of collection.modes) {
-            const themeMode = modes.find((tm) => tm.name.toLowerCase() === m.name.toLowerCase());
-            if (themeMode && m.modeId in v.valuesByMode) byMode[themeMode.id] = v.valuesByMode[m.modeId];
-        }
-        const values = Object.values(byMode);
-        if (values.length === 0) return { one: entries[0]?.[1] };
-        // A value the same in every mode is one value, as the theme wrote it.
-        const same = values.length === modes.length && values.every((x) => JSON.stringify(x) === JSON.stringify(values[0]));
-        return same ? { one: values[0] } : { byMode };
+        const own = collection?.defaultModeId !== undefined ? v.valuesByMode[collection.defaultModeId] : undefined;
+        return own ?? Object.values(v.valuesByMode)[0];
     };
 
     const byId = new Map(variables.map((v) => [v.id, v]));
@@ -190,12 +162,11 @@ export function fromFigmaVariables(json: unknown, options: { id?: string; name?:
     const colors: ThemeColor[] = variables.filter((v) => colorId.has(v.id)).map((v) => {
         const path = segments(v);
         const rest = path.length > 1 && /^colou?rs?$/i.test(path[0]) ? path.slice(1) : path;
-        const { one, byMode } = valuesOf(v);
         const group = rest.length > 1 ? rest.slice(0, -1).join("/") : undefined;
         return {
             id: colorId.get(v.id)!,
             name: titleOf(colorId.get(v.id)!),
-            value: byMode ? Object.fromEntries(Object.entries(byMode).map(([m, x]) => [m, colorValue(x)])) : colorValue(one),
+            value: colorValue(valueOf(v)),
             ...(group && { group }),
             ...(v.description && { usage: v.description }),
         };
@@ -206,8 +177,7 @@ export function fromFigmaVariables(json: unknown, options: { id?: string; name?:
     const fonts: ThemeFont[] = [];
     for (const v of variables) {
         if (kindOf(v) !== "font") continue;
-        const { one, byMode } = valuesOf(v);
-        const family = String(one ?? Object.values(byMode ?? {})[0] ?? "");
+        const family = String(valueOf(v) ?? "");
         const id = mintFont(segments(v).slice(1).join("-"));
         fontId.set(v.id, id);
         fonts.push({ id, family, weights: [], source: "google", ...(v.description && { usage: v.description }) });
@@ -221,13 +191,12 @@ export function fromFigmaVariables(json: unknown, options: { id?: string; name?:
         const key = path.slice(1, -1).join("-");
         const style = styles.get(key) ?? { id: slugId(key), name: titleOf(path[path.length - 2]), font: "" };
         styles.set(key, style);
-        const { one, byMode } = valuesOf(v);
-        const value = one ?? Object.values(byMode ?? {})[0];
+        const value = valueOf(v);
         if (field === "fontFamily") {
             if (v.description) style.usage = v.description;
             if (isAlias(value) && fontId.has(value.id)) style.font = fontId.get(value.id)!;
             else {
-                const family = isAlias(value) ? String(valuesOf(byId.get(value.id)!).one ?? "") : String(value ?? "");
+                const family = isAlias(value) ? String(valueOf(byId.get(value.id)!) ?? "") : String(value ?? "");
                 let font = fonts.find((f) => f.family === family);
                 if (!font) fonts.push(font = { id: slugId(family, fonts.map((f) => f.id)), family, weights: [], source: "google" });
                 style.font = font.id;
@@ -255,7 +224,6 @@ export function fromFigmaVariables(json: unknown, options: { id?: string; name?:
         id: options.id ?? (typeof main?.key === "string" && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(main.key) ? main.key : minter()(name)),
         name,
         revision: 1,
-        ...(modes.length && { modes }),
         colors,
         ...(fonts.length && { fonts }),
         text,

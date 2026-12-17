@@ -1,5 +1,5 @@
 import { compileTheme } from "./compile";
-import { aliasTarget, flatten, hexOf, valueIn } from "./convert";
+import { aliasTarget, flatten, hexOf } from "./convert";
 import { describeRule } from "./describe";
 import { contrastRatio } from "./paint";
 import type { Theme, ThemeFont } from "./types";
@@ -50,23 +50,20 @@ function markdown(text: string): string {
 }
 
 /**
- * A printable one-page sheet of `theme` (merged with the `base` it extends) in `mode` (its first by default), as one
+ * A printable one-page sheet of `theme` (merged with the `base` it extends), as one
  * self-contained HTML document: colour swatches with their names, values and usage, each text style set in its own
  * font (Google Fonts linked for fonts from Google) on the theme's ground, fonts, roles, motion, assets, what to
  * avoid, the rules and the guide. It reads nothing and loads only those font stylesheets.
  */
-export function themeSheet(theme: Theme, options: { mode?: string; base?: Theme } = {}): string {
+export function themeSheet(theme: Theme, options: { base?: Theme } = {}): string {
     const merged = flatten(theme, options.base);
-    const modes = merged.modes ?? [];
-    const mode = options.mode ?? modes[0]?.id;
-    const colors = compileTheme(theme, { base: options.base, ...(mode !== undefined && { mode }) }).colors as Record<string, string>;
+    const colors = compileTheme(theme, { base: options.base }).colors as Record<string, string>;
     const hex = (id: string | undefined) => (id === undefined ? undefined : hexOf(colors[id] ?? id));
     const ground = hex(merged.roles?.background) ?? "#ffffff";
     const fonts = merged.fonts ?? [];
     const familyOf = new Map(fonts.map((f) => [f.id, f]));
     const stack = (font: ThemeFont | undefined) => [...(font ? [font.family, font.fallback].filter(Boolean).map((f) => `'${String(f).replace(/'/g, "")}'`) : []), "sans-serif"].join(", ");
     const url = googleFontsUrl(fonts);
-    const first = modes[0]?.id;
     const readable = (bg: string) => {
         const c = colorOps.literal(bg);
         return c && contrastRatio(c, [1, 1, 1, 1]) > contrastRatio(c, [0, 0, 0, 1]) ? "#ffffff" : "#111111";
@@ -74,8 +71,7 @@ export function themeSheet(theme: Theme, options: { mode?: string; base?: Theme 
 
     const swatches = merged.colors.map((c) => {
         const value = hex(c.id) ?? colors[c.id];
-        const raw = valueIn(c.value, mode, first);
-        const alias = raw === undefined ? undefined : aliasTarget(raw);
+        const alias = aliasTarget(c.value);
         return `<figure class="swatch"><div class="chip" style="background:${escape(value)};color:${readable(value)}">${escape(value)}</div>
 <figcaption><b>${escape(c.name)}</b> <code>${escape(c.id)}</code>${alias ? ` <span class="muted">→ ${escape(alias)}</span>` : ""}${c.group ? ` <span class="muted">· ${escape(c.group)}</span>` : ""}${c.usage ? `<br>${escape(c.usage)}` : ""}</figcaption></figure>`;
     }).join("\n");
@@ -112,14 +108,13 @@ export function themeSheet(theme: Theme, options: { mode?: string; base?: Theme 
         if (motion.overshoot !== undefined) items.push(["overshoot", escape(motion.overshoot)]);
         sections.push(`<h2>Motion</h2>${rows(items)}`);
     }
-    if (merged.assets?.length) sections.push(`<h2>Assets</h2>${rows(merged.assets.map((a) => [a.id, `${escape(a.name)} (${escape(a.kind)}) <code>${escape((mode && a.variants?.[mode]) ?? a.src)}</code>${a.usage ? `<br><span class="muted">${escape(a.usage)}</span>` : ""}`]))}`);
+    if (merged.assets?.length) sections.push(`<h2>Assets</h2>${rows(merged.assets.map((a) => [a.id, `${escape(a.name)} (${escape(a.kind)}) <code>${escape(a.src)}</code>${a.usage ? `<br><span class="muted">${escape(a.usage)}</span>` : ""}`]))}`);
     if (merged.components && Object.keys(merged.components).length) sections.push(`<h2>Default styles</h2>${rows(Object.entries(merged.components).map(([type, style]) => [type, `<code>${escape(style)}</code>`]))}`);
     if (merged.avoid?.length) sections.push(`<h2>Avoid</h2><ul>${merged.avoid.map((a) => `<li>${escape(a)}</li>`).join("")}</ul>`);
     const rules = (merged.rules ?? []).map(describeRule).filter((r): r is string => r !== undefined);
     if (rules.length) sections.push(`<h2>Rules</h2><ul>${rules.map((r) => `<li>${markdown(r).replace(/^<p>|<\/p>$/g, "")}</li>`).join("")}</ul>`);
     if (merged.guide) sections.push(`<h2>Guide</h2><div class="guide">${markdown(merged.guide)}</div>`);
 
-    const modeName = modes.find((m) => m.id === mode)?.name;
     return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -156,7 +151,7 @@ dd { margin: 0; }
 </head>
 <body>
 <header><div><h1>${escape(merged.name)}</h1>${merged.description ? `<div>${escape(merged.description)}</div>` : ""}</div>
-<div class="muted"><code>${escape(merged.id)}</code>${merged.revision !== undefined ? ` · revision ${escape(merged.revision)}` : ""}${modeName ? ` · ${escape(modeName)} mode` : ""}${modes.length > 1 ? ` (of ${escape(modes.map((m) => m.name).join(", "))})` : ""}</div></header>
+<div class="muted"><code>${escape(merged.id)}</code>${merged.revision !== undefined ? ` · revision ${escape(merged.revision)}` : ""}</div></header>
 <h2>Colours</h2>
 <div class="swatches">
 ${swatches}

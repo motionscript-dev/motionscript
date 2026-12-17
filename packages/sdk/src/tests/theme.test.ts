@@ -20,7 +20,7 @@ const minimal = (over: Partial<Theme> = {}): Theme => ({
 });
 
 describe("compileTheme", () => {
-    it("projects colours and text styles onto the engine's tokens, in the first mode by default", () => {
+    it("projects colours and text styles onto the engine's tokens", () => {
         const tokens = compileTheme(MOTIONSCRIPT);
         expect(tokens.colors).toEqual({
             "coral-500": "#E96767", "blue-500": "#4673CF", paper: "#FBFBFB", ink: "#202020", muted: "#6B6B6B",
@@ -30,19 +30,6 @@ describe("compileTheme", () => {
         expect(tokens.typography?.title).toEqual({ fontFamily: "DM Serif Display", fontSize: 140, fontWeight: 400, letterSpacing: -2, lineHeight: 1.05, fill: "ink" });
         expect(tokens.typography?.default).toEqual({ fontFamily: "DM Sans", fontSize: 48, lineHeight: 1.35, fill: "ink" });
         expect(tokens.typography?.default).not.toBe(tokens.typography?.body);
-    });
-
-    it("picks another mode, aliases following it", () => {
-        const { colors } = compileTheme(MOTIONSCRIPT, { mode: "dark" });
-        expect(colors).toMatchObject({ paper: "#1B1B1B", ink: "#EDEDED", primary: "#5B84D6", accent: "#E96767", "series-1": "#5B84D6" });
-    });
-
-    it("fills a value that does not name the mode from the first mode", () => {
-        const theme = minimal({
-            modes: [{ id: "light", name: "Light" }, { id: "dark", name: "Dark" }],
-            colors: [{ id: "ink", name: "Ink", value: { light: "#111111" } }],
-        });
-        expect(compileTheme(theme, { mode: "dark" }).colors).toEqual({ ink: "#111111" });
     });
 
     it("follows an alias of an alias", () => {
@@ -64,42 +51,24 @@ describe("compileTheme", () => {
         expect(() => compileTheme(theme)).toThrow(/cycle: .*a → b → a/);
     });
 
-    it("aliases per mode: each mode may point somewhere else, and an alias of a per-mode colour follows the mode", () => {
+    it("follows aliases into roles and series", () => {
         const theme = minimal({
-            modes: [{ id: "light", name: "Light" }, { id: "dark", name: "Dark" }],
             colors: [
                 { id: "coral-500", name: "Coral", value: "#E96767" },
-                { id: "coral-300", name: "Coral 300", value: "#F2A0A0" },
-                { id: "paper", name: "Paper", value: { light: "#FBFBFB", dark: "#1B1B1B" } },
-                { id: "accent", name: "Accent", value: { light: "{coral-500}", dark: "{coral-300}" } },
+                { id: "paper", name: "Paper", value: "#FBFBFB" },
+                { id: "accent", name: "Accent", value: "{coral-500}" },
                 { id: "ground", name: "Ground", value: "{paper}" },
-                { id: "ink", name: "Ink", value: { light: "#111111", dark: "#EEEEEE" } },
+                { id: "ink", name: "Ink", value: "#111111" },
                 { id: "hero", name: "Hero", value: "{accent}" },
             ],
             roles: { background: "ground", series: ["hero", "ink"] },
         });
         expect(compileTheme(theme).colors).toMatchObject({ accent: "#E96767", ground: "#FBFBFB", hero: "#E96767", "series-1": "#E96767", "series-2": "#111111" });
-        expect(compileTheme(theme, { mode: "dark" }).colors).toMatchObject({ accent: "#F2A0A0", ground: "#1B1B1B", hero: "#F2A0A0", "series-1": "#F2A0A0", "series-2": "#EEEEEE" });
         expect(checkTheme(theme)).toEqual([]);
-    });
-
-    it("refuses a theme whose alias breaks in one mode only, in every mode", () => {
-        const theme = minimal({
-            modes: [{ id: "light", name: "Light" }, { id: "dark", name: "Dark" }],
-            colors: [{ id: "ink", name: "Ink", value: { light: "#111111", dark: "{nowhere}" } }],
-        });
-        expect(() => compileTheme(theme)).toThrow(ThemeError);
-        expect(() => compileTheme(theme, { mode: "dark" })).toThrow(/"\{nowhere\}", which is no colour/);
-        expect(checkTheme(theme)).toEqual([expect.objectContaining({ severity: "error", path: "colors[0].value" })]);
     });
 
     it("throws on an alias to no colour", () => {
         expect(() => compileTheme(minimal({ colors: [{ id: "ink", name: "Ink", value: "{nowhere}" }] }))).toThrow(/"\{nowhere\}", which is no colour/);
-    });
-
-    it("throws on a mode the theme lacks", () => {
-        expect(() => compileTheme(MOTIONSCRIPT, { mode: "sepia" })).toThrow(/No mode "sepia"; the modes are light, dark/);
-        expect(() => compileTheme(minimal(), { mode: "dark" })).toThrow(/has no modes/);
     });
 
     it("leaves typography.default out without roles.text", () => {
@@ -186,10 +155,9 @@ describe("checkTheme", () => {
         ]);
     });
 
-    it("reports per-mode values in a theme with no modes, and modes it does not list", () => {
-        expect(checkTheme(minimal({ colors: [{ id: "ink", name: "Ink", value: { dark: "#000000" } }] })).map((i) => i.path)).toContain("colors[0].value");
-        const issues = checkTheme({ ...MOTIONSCRIPT, colors: [...MOTIONSCRIPT.colors, { id: "sepia", name: "Sepia", value: { light: "#704214", sepia: "#704214" } }] });
-        expect(issues.map((i) => i.path)).toEqual([`colors[${MOTIONSCRIPT.colors.length}].value.sepia`]);
+    it("reports a colour value that is not a string, once", () => {
+        const issues = checkTheme(minimal({ colors: [{ id: "ink", name: "Ink", value: { dark: "#000000" } as never }] }));
+        expect(issues).toEqual([expect.objectContaining({ severity: "error", path: "colors[0].value", message: expect.stringMatching(/needs a `value`/) })]);
     });
 
     it("reports an extends chain deeper than one level and a base that does not match", () => {
@@ -221,7 +189,7 @@ describe("checkTheme", () => {
 
 describe("conventional names", () => {
     it("are what a compiled theme defines when its entries use them", () => {
-        const tokens = compileTheme(MOTIONSCRIPT, { mode: "light" });
+        const tokens = compileTheme(MOTIONSCRIPT);
         for (const name of ["ink", "muted", "accent", "primary"]) expect(THEME_COLOR_NAMES).toContain(name);
         expect(tokens.colors?.[seriesColor(1)]).toBe(tokens.colors?.primary);
         for (const name of ["title", "body", "label", "figure"]) expect(THEME_TEXT_NAMES).toContain(name);
@@ -246,7 +214,7 @@ describe("theme.schema.json", () => {
     it("lists every field of a Theme, and no other", () => {
         const fields: Record<keyof Theme, true> = {
             format: true, id: true, name: true, revision: true, extends: true, description: true, tags: true,
-            modes: true, colors: true, fonts: true, text: true, roles: true, motion: true, assets: true,
+            colors: true, fonts: true, text: true, roles: true, motion: true, assets: true,
             rules: true, avoid: true, guide: true, components: true,
         };
         expect(Object.keys(schema.properties as object).sort()).toEqual(Object.keys(fields).sort());

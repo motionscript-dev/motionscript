@@ -2,7 +2,7 @@ import { colorOps } from "@motionscript/core/sdk";
 import { aliasTarget } from "./colors";
 import { mergeTheme } from "./merge";
 import { slugId } from "./slug";
-import type { Theme, ThemeColorValue, ThemeFont, ThemeTextStyle } from "./types";
+import type { Theme, ThemeFont, ThemeTextStyle } from "./types";
 
 /** Shared by the interchange converters: not public. */
 
@@ -52,12 +52,6 @@ export function minter(): (name: string) => string {
 /** `theme` with its base merged in, as an export writes it whole. */
 export function flatten(theme: Theme, base?: Theme): Theme {
     return base ? mergeTheme(base, theme) : theme;
-}
-
-/** A colour's value in `mode` (the first mode's when it has none for it), as written: a colour or an alias. */
-export function valueIn(value: ThemeColorValue, mode: string | undefined, first: string | undefined): string | undefined {
-    if (typeof value === "string") return value;
-    return (mode !== undefined ? value[mode] : undefined) ?? (first !== undefined ? value[first] : undefined);
 }
 
 export { aliasTarget };

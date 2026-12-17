@@ -3,7 +3,7 @@
   "id": "graphite",
   "name": "Graphite",
   "revision": 1,
-  "description": "Neutral graphite greys with one coral accent, in a light and a dark mode: a clean grotesque, quiet and exact.",
+  "description": "Neutral graphite greys with one coral accent: a clean grotesque, quiet and exact.",
   "tags": {
     "mood": [
       "calm",
@@ -17,16 +17,6 @@
       "finance"
     ]
   },
-  "modes": [
-    {
-      "id": "light",
-      "name": "Light"
-    },
-    {
-      "id": "dark",
-      "name": "Dark"
-    }
-  ],
   "colors": [
     {
       "id": "graphite-50",
@@ -85,55 +75,37 @@
     {
       "id": "background",
       "name": "Background",
-      "value": {
-        "light": "{graphite-50}",
-        "dark": "{graphite-900}"
-      },
+      "value": "{graphite-50}",
       "usage": "Scene ground: most of every frame."
     },
     {
       "id": "surface",
       "name": "Surface",
-      "value": {
-        "light": "#FFFFFF",
-        "dark": "{graphite-800}"
-      },
+      "value": "#FFFFFF",
       "usage": "Panels, cards and chart plot areas."
     },
     {
       "id": "ink",
       "name": "Ink",
-      "value": {
-        "light": "{graphite-900}",
-        "dark": "{graphite-50}"
-      },
+      "value": "{graphite-900}",
       "usage": "Main text and strokes."
     },
     {
       "id": "muted",
       "name": "Muted",
-      "value": {
-        "light": "{graphite-500}",
-        "dark": "#A3A39E"
-      },
+      "value": "{graphite-500}",
       "usage": "Secondary text and axis labels."
     },
     {
       "id": "primary",
       "name": "Primary",
-      "value": {
-        "light": "{blue-600}",
-        "dark": "{blue-400}"
-      },
+      "value": "{blue-600}",
       "usage": "Key shapes and the first data series."
     },
     {
       "id": "secondary",
       "name": "Secondary",
-      "value": {
-        "light": "#A5A5A0",
-        "dark": "#6A6A66"
-      },
+      "value": "#A5A5A0",
       "usage": "Supporting shapes."
     },
     {
@@ -145,10 +117,7 @@
     {
       "id": "rule",
       "name": "Rule",
-      "value": {
-        "light": "{graphite-100}",
-        "dark": "{graphite-700}"
-      },
+      "value": "{graphite-100}",
       "usage": "Grid lines, dividers and borders."
     }
   ],
@@ -309,5 +278,5 @@
     "blue-grey greys",
     "drop shadows on type"
   ],
-  "guide": "## Intent\nQuiet, exact frames that read the same in light and dark: graphite does the work, coral points.\n\n## Do\n- Name colours (`ink`, `muted`, `accent`), never hex, so the dark mode follows.\n- One accent object per frame.\n\n## Don't\n- Put body text on `primary` or `secondary`: it fails contrast in one mode or the other."
+  "guide": "## Intent\nQuiet, exact frames on a pale graphite ground: graphite does the work, coral points.\n\n## Do\n- Name colours (`ink`, `muted`, `accent`), never hex, so the frame follows the theme.\n- One accent object per frame.\n\n## Don't\n- Put body text on `primary` or `secondary`: it fails contrast."
 }

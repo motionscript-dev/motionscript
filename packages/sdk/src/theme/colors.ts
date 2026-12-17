@@ -1,5 +1,5 @@
 import { colorOps } from "@motionscript/core/sdk";
-import type { ThemeColor, ThemeColorValue, ThemeIssue } from "./types";
+import type { ThemeColor, ThemeIssue } from "./types";
 
 const ALIAS = /^\{([^{}]+)\}$/;
 
@@ -9,27 +9,16 @@ export function aliasTarget(value: string): string | undefined {
 }
 
 /**
- * Every colour's value in `mode` (else `fallbackMode`, the theme's first), aliases followed to a colour string.
- * A colour that cannot be resolved is left out and reported, at its own entry: a missing mode, an alias to no
- * colour or round a cycle, or a string that is not a colour.
+ * Every colour's value, aliases followed to a colour string. A colour that cannot be resolved is left out and
+ * reported, at its own entry: a missing value, an alias to no colour or round a cycle, or a string that is not a
+ * colour.
  */
-export function resolveColors(
-    colors: readonly ThemeColor[],
-    mode: string | undefined,
-    fallbackMode: string | undefined,
-): { values: Map<string, string>; issues: ThemeIssue[] } {
+export function resolveColors(colors: readonly ThemeColor[]): { values: Map<string, string>; issues: ThemeIssue[] } {
     const index = new Map<string, number>();
     colors.forEach((color, i) => { if (!index.has(color.id)) index.set(color.id, i); });
     const values = new Map<string, string>();
     const failed = new Set<string>();
     const issues: ThemeIssue[] = [];
-    const where = mode ? ` in the mode "${mode}"` : "";
-
-    const pick = (value: ThemeColorValue): string | undefined => {
-        if (typeof value === "string") return value;
-        if (value === null || typeof value !== "object") return undefined;
-        return (mode !== undefined ? value[mode] : undefined) ?? (fallbackMode !== undefined ? value[fallbackMode] : undefined);
-    };
 
     const resolve = (id: string, chain: string[]): string | undefined => {
         if (values.has(id)) return values.get(id);
@@ -41,8 +30,8 @@ export function resolveColors(
             issues.push({ severity: "error", path, message });
             return undefined;
         };
-        const raw = pick(colors[i].value);
-        if (typeof raw !== "string") return fail(`"${id}" has no value${where}.`);
+        const raw = colors[i].value as unknown;
+        if (typeof raw !== "string") return fail(`"${id}" needs a \`value\`: a colour or "{other-id}".`);
         const target = aliasTarget(raw);
         if (target === undefined) {
             if (!colorOps.literal(raw)) return fail(`"${raw}" is not a colour (a CSS name, hex, rgb(), hsl(), oklch()…, or "{other-id}").`);
@@ -55,7 +44,7 @@ export function resolveColors(
         if (resolved === undefined) {
             // The target reports its own problem; this one only says why it has no value.
             failed.add(id);
-            if (!issues.some((issue) => issue.path === path)) issues.push({ severity: "error", path, message: `"${id}" aliases "{${target}}", which has no value${where}.` });
+            if (!issues.some((issue) => issue.path === path)) issues.push({ severity: "error", path, message: `"${id}" aliases "{${target}}", which has no value.` });
             return undefined;
         }
         values.set(id, resolved);

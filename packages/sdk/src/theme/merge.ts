@@ -1,10 +1,10 @@
 import type { Theme } from "./types";
 
 type Keyed = { id: string };
-type ListKey = "modes" | "colors" | "fonts" | "text" | "assets";
+type ListKey = "colors" | "fonts" | "text" | "assets";
 type MapKey = "tags" | "roles" | "motion" | "components";
 
-const LISTS: readonly ListKey[] = ["modes", "colors", "fonts", "text", "assets"];
+const LISTS: readonly ListKey[] = ["colors", "fonts", "text", "assets"];
 const MAPS: readonly MapKey[] = ["tags", "roles", "motion", "components"];
 
 function mergeById<T extends Keyed>(base: readonly T[] | undefined, child: readonly T[] | undefined): T[] | undefined {

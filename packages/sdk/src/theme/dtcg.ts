@@ -1,6 +1,6 @@
-import { aliasTarget, flatten, guessRoles, hexOf, isRecord, minter, numberOf, rgbaOf, titleOf, valueIn } from "./convert";
+import { aliasTarget, flatten, guessRoles, hexOf, isRecord, minter, numberOf, rgbaOf, titleOf } from "./convert";
 import { slugId } from "./slug";
-import { THEME_FORMAT, type Theme, type ThemeColor, type ThemeFont, type ThemeMode, type ThemeTextStyle } from "./types";
+import { THEME_FORMAT, type Theme, type ThemeColor, type ThemeFont, type ThemeTextStyle } from "./types";
 
 /** The `$extensions` key this format's own fields ride under in a DTCG file. */
 export const DTCG_EXTENSION = "dev.motionscript";
@@ -26,25 +26,19 @@ function colorValue(value: string): unknown {
 /**
  * `theme` (merged with the `base` it extends) as DTCG tokens: a `color` group (aliases as `{color.<id>}`), a
  * `font` group of `fontFamily` tokens (family then fallback) and a `text` group of `typography` tokens whose
- * `fontFamily` aliases the font. Each `$value` is in `mode` (the theme's first by default). Modes travel in
- * `$extensions["dev.motionscript"]`: on a colour, `modes` holds its value in every mode, so one file carries the
- * whole theme and a DTCG tool that ignores extensions reads the one mode; at the root, the theme's id, name, modes
+ * `fontFamily` aliases the font. `$extensions["dev.motionscript"]` carries, at the root, the theme's id, name
  * and the fields DTCG has no token for (roles, motion, avoid, guide). A text style's colour is in its extensions too,
  * since a DTCG typography token has none.
  */
-export function toDtcg(theme: Theme, options: { mode?: string; base?: Theme } = {}): DtcgTokens {
+export function toDtcg(theme: Theme, options: { base?: Theme } = {}): DtcgTokens {
     const merged = flatten(theme, options.base);
-    const modes = merged.modes ?? [];
-    const first = modes[0]?.id;
-    const mode = options.mode ?? first;
     const color: Record<string, Token> = {};
     for (const c of merged.colors) {
         const own: Record<string, unknown> = { name: c.name };
         if (c.group) own.group = c.group;
-        if (typeof c.value !== "string") own.modes = Object.fromEntries(modes.map((m) => [m.id, colorValue(valueIn(c.value, m.id, first) ?? "")]));
         color[c.id] = {
             $type: "color",
-            $value: colorValue(valueIn(c.value, mode, first) ?? ""),
+            $value: colorValue(c.value),
             ...(c.usage && { $description: c.usage }),
             $extensions: { [DTCG_EXTENSION]: own },
         };
@@ -73,7 +67,6 @@ export function toDtcg(theme: Theme, options: { mode?: string; base?: Theme } = 
         text[t.id] = { $type: "typography", $value: value, ...(t.usage && { $description: t.usage }), $extensions: { [DTCG_EXTENSION]: own } };
     }
     const root: Record<string, unknown> = { id: merged.id, name: merged.name };
-    if (modes.length) Object.assign(root, { modes, mode });
     for (const key of ["revision", "tags", "roles", "motion", "assets", "rules", "avoid", "guide", "components"] as const) {
         if (merged[key] !== undefined) root[key] = merged[key];
     }
@@ -126,16 +119,14 @@ const own = (token: Token): Record<string, unknown> => (isRecord(token.$extensio
 /**
  * A theme from DTCG tokens. Colour tokens become colours (their path, top group `color` dropped, joined by `-` as
  * the id; the group between as `group`), `{a.b}` references become aliases, `fontFamily` tokens become fonts and
- * `typography` tokens text styles. Modes, names and the theme's other fields come back from
- * `$extensions["dev.motionscript"]` when a file {@link toDtcg} wrote has them; a plain DTCG file gives a theme in
- * one mode, its roles guessed from conventional ids.
+ * `typography` tokens text styles. Names and the theme's other fields come back from
+ * `$extensions["dev.motionscript"]` when a file {@link toDtcg} wrote has them; a plain DTCG file gives a theme whose roles guessed from conventional ids.
  */
 export function fromDtcg(json: unknown, options: { id?: string; name?: string } = {}): Theme {
     if (!isRecord(json)) throw new TypeError("DTCG tokens are a JSON object of groups.");
     const found: Found[] = [];
     walk(json, [], undefined, found);
     const meta = isRecord(json.$extensions?.[DTCG_EXTENSION as never]) ? (json.$extensions as Record<string, Record<string, unknown>>)[DTCG_EXTENSION] : {};
-    const modes = Array.isArray(meta.modes) ? (meta.modes as ThemeMode[]) : [];
 
     const idFor = new Map<string, string>();
     const mint = { color: minter(), font: minter(), text: minter() };
@@ -167,12 +158,11 @@ export function fromDtcg(json: unknown, options: { id?: string; name?: string } 
     const colors: ThemeColor[] = found.filter(isColor).map((f) => {
         const ext = own(f.token);
         const id = idOf("color", f.path);
-        const inModes = isRecord(ext.modes) ? ext.modes : undefined;
         const group = typeof ext.group === "string" ? ext.group : f.path.length > 2 ? f.path.slice(1, -1).join(" ") : undefined;
         return {
             id,
             name: typeof ext.name === "string" ? ext.name : titleOf(f.path[f.path.length - 1]),
-            value: inModes ? Object.fromEntries(Object.entries(inModes).map(([m, v]) => [m, color(v)])) : color(f.token.$value),
+            value: color(f.token.$value),
             ...(group && { group }),
             ...(f.token.$description && { usage: f.token.$description }),
         };
@@ -233,7 +223,6 @@ export function fromDtcg(json: unknown, options: { id?: string; name?: string } 
         name,
         revision: typeof meta.revision === "number" ? meta.revision : 1,
         ...(typeof json.$description === "string" && { description: json.$description }),
-        ...(modes.length && { modes }),
         colors,
         ...(fonts.length && { fonts }),
         text,

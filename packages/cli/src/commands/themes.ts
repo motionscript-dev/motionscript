@@ -26,7 +26,6 @@ export async function themes(ctx: Context): Promise<Outcome> {
             name: t.name,
             description: t.description ?? '',
             tags: t.tags ?? {},
-            modes: (t.modes ?? []).map((m) => m.id),
             colors: Object.fromEntries(t.colors.map((c) => [c.id, tokens.colors?.[c.id]])),
             fonts: (t.fonts ?? []).map((f) => f.family),
             entrance: t.motion?.entrance?.kind ?? null,
@@ -40,9 +39,9 @@ export async function themes(ctx: Context): Promise<Outcome> {
         text: listed.length === 0
             ? `No theme is tagged "${flags.tag}".`
             : [
-                ...listed.map((t) => `${t.id.padEnd(width)}  ${words(t.tags.energy).join(', ').padEnd(6)}  ${[...words(t.tags.mood), ...words(t.tags.use)].join(', ')}${t.modes.length ? `  [modes: ${t.modes.join(', ')}]` : ''}\n${' '.repeat(width + 2)}${t.description}`),
+                ...listed.map((t) => `${t.id.padEnd(width)}  ${words(t.tags.energy).join(', ').padEnd(6)}  ${[...words(t.tags.mood), ...words(t.tags.use)].join(', ')}\n${' '.repeat(width + 2)}${t.description}`),
                 '',
-                '`motionscript themes <id>` shows one whole; `init --theme <id|auto|path>` (`--mode`) starts a project in it; `still --theme a,b,c` renders a frame in each;',
+                '`motionscript themes <id>` shows one whole; `init --theme <id|auto|path>` starts a project in it; `still --theme a,b,c` renders a frame in each;',
                 '`themes import <file>` reads DTCG, Figma variables or a design-system tokens.json; `themes export <id> --to dtcg|figma|design-system|sheet|frame` writes them.',
             ].join('\n'),
     };
@@ -91,9 +90,9 @@ async function importTheme(ctx: Context): Promise<Outcome> {
     const issues = checkTheme(theme);
     const errors = issues.filter((i) => i.severity === 'error').length;
     return {
-        json: { file: out, from: format, id: theme.id, name: theme.name, modes: (theme.modes ?? []).map((m) => m.id), colors: theme.colors.length, text: theme.text.length, fonts: (theme.fonts ?? []).length, issues },
+        json: { file: out, from: format, id: theme.id, name: theme.name, colors: theme.colors.length, text: theme.text.length, fonts: (theme.fonts ?? []).length, issues },
         text: [
-            `Wrote ${path.relative(cwd, out) || out}: the theme ${theme.name} (${theme.id}) from ${format}, ${theme.colors.length} colours, ${theme.text.length} text styles, ${(theme.fonts ?? []).length} fonts${theme.modes?.length ? `, modes ${theme.modes.map((m) => m.id).join(', ')}` : ''}.`,
+            `Wrote ${path.relative(cwd, out) || out}: the theme ${theme.name} (${theme.id}) from ${format}, ${theme.colors.length} colours, ${theme.text.length} text styles, ${(theme.fonts ?? []).length} fonts.`,
             ...issues.map((i) => `${i.severity === 'error' ? '✗' : '!'} ${i.path || '(theme)'}: ${i.message}`),
             '',
             'Add usage notes, roles, motion and a guide by hand; then `motionscript init --theme <path>`.',
@@ -103,15 +102,15 @@ async function importTheme(ctx: Context): Promise<Outcome> {
 }
 
 const EXPORTERS = {
-    dtcg: { file: (id: string) => `${id}.dtcg.json`, write: (t: Theme, base: Theme | undefined, mode: string | undefined) => json(toDtcg(t, { base, mode })) },
+    dtcg: { file: (id: string) => `${id}.dtcg.json`, write: (t: Theme, base: Theme | undefined) => json(toDtcg(t, { base })) },
     figma: { file: (id: string) => `${id}.figma-variables.json`, write: (t: Theme, base: Theme | undefined) => json(toFigmaVariables(t, { base })) },
     'design-system': { file: (id: string) => `${id}.tokens.json`, write: (t: Theme, base: Theme | undefined) => json(toDesignSystem(t, { base })) },
-    sheet: { file: (id: string) => `${id}.sheet.html`, write: (t: Theme, base: Theme | undefined, mode: string | undefined) => themeSheet(t, { base, mode }) },
+    sheet: { file: (id: string) => `${id}.sheet.html`, write: (t: Theme, base: Theme | undefined) => themeSheet(t, { base }) },
     frame: { file: () => 'frame.md', write: (t: Theme, base: Theme | undefined) => toFrameMd(t, { base }) },
 } as const;
 const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 
-/** `themes export <id|path> --to dtcg|figma|design-system|sheet|frame [--mode m] [--out path|-]`. */
+/** `themes export <id|path> --to dtcg|figma|design-system|sheet|frame [--out path|-]`. */
 async function exportTheme(ctx: Context): Promise<Outcome> {
     const { flags, positionals, cwd } = ctx.inv;
     const target = positionals[1];
@@ -121,16 +120,16 @@ async function exportTheme(ctx: Context): Promise<Outcome> {
     const library = loadThemes();
     const { theme, file } = resolveTheme(library, target, cwd);
     const base = baseOf(theme, library, file ? [path.dirname(file)] : []);
-    compile(theme, { base, mode: flags.mode });
-    const content = EXPORTERS[to].write(theme, base, flags.mode);
+    compile(theme, { base });
+    const content = EXPORTERS[to].write(theme, base);
     if (flags.out === '-') return { json: { to, content }, text: content.trimEnd() };
     const out = outPath(flags.out, cwd, EXPORTERS[to].file(theme.id));
     if (fs.existsSync(out) && !flags.force) throw new CliError(`${out} already exists.`, 'Pass --force to replace it, or --out another path (`--out -` prints it).', 'ALREADY_EXISTS');
     fs.mkdirSync(path.dirname(out), { recursive: true });
     fs.writeFileSync(out, content);
     return {
-        json: { file: out, to, id: theme.id, ...(flags.mode && { mode: flags.mode }) },
-        text: `Wrote ${path.relative(cwd, out) || out}: ${theme.name} as ${to}${flags.mode ? ` in the ${flags.mode} mode` : ''}.`,
+        json: { file: out, to, id: theme.id },
+        text: `Wrote ${path.relative(cwd, out) || out}: ${theme.name} as ${to}.`,
     };
 }
 

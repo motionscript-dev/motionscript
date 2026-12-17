@@ -13,7 +13,6 @@ const OPTIONS = {
     code: { type: 'boolean' },
     component: { type: 'string' },
     theme: { type: 'string' },
-    mode: { type: 'string' },
     tag: { type: 'string' },
     force: { type: 'boolean' },
     'no-install': { type: 'boolean' },

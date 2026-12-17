@@ -9,30 +9,22 @@ const cell = (value: unknown) => (value === undefined || value === "" ? "" : Str
 
 /**
  * `theme` (merged with the `base` it extends) as a HyperFrames-style `frame.md`: a DESIGN.md-like file whose YAML
- * front matter is the normative part (name, modes, colours as hex per mode, the type scale with families and
- * colours resolved, fonts, motion) and whose Markdown body is context for an agent (the guide, a colour table per
- * mode with usage notes, the type scale, motion, assets, what to avoid and the rules). Front matter values are
+ * front matter is the normative part (name, colours as hex, the type scale with families and
+ * colours resolved, fonts, motion) and whose Markdown body is context for an agent (the guide, a colour table with
+ * usage notes, the type scale, motion, assets, what to avoid and the rules). Front matter values are
  * JSON, which YAML reads.
  */
 export function toFrameMd(theme: Theme, options: { base?: Theme } = {}): string {
     const merged = flatten(theme, options.base);
-    const modes = merged.modes?.length ? merged.modes : [undefined];
-    const compiled = modes.map((mode) => ({ mode, colors: compileTheme(theme, { base: options.base, ...(mode && { mode: mode.id }) }).colors as Record<string, string> }));
-    const first = compiled[0].colors;
+    const first = compileTheme(theme, { base: options.base }).colors as Record<string, string>;
     const hex = (colors: Record<string, string>, id: string) => hexOf(colors[id] ?? id) ?? colors[id];
     const fonts = merged.fonts ?? [];
     const familyOf = new Map(fonts.map((f) => [f.id, f.family]));
 
     const front: string[] = ["---", `name: ${yaml(merged.name)}`, `id: ${yaml(merged.id)}`];
     if (merged.description) front.push(`description: ${yaml(merged.description)}`);
-    if (merged.modes?.length) front.push(`modes: ${yaml(merged.modes.map((m) => m.id))}`);
     const colorBlock = (colors: Record<string, string>, indent: string) => merged.colors.map((c) => `${indent}${c.id}: ${yaml(hex(colors, c.id))}`);
-    if (merged.modes?.length) {
-        front.push("colors:");
-        for (const { mode, colors } of compiled) front.push(`  ${mode!.id}:`, ...colorBlock(colors, "    "));
-    } else {
-        front.push("colors:", ...colorBlock(first, "  "));
-    }
+    front.push("colors:", ...colorBlock(first, "  "));
     front.push("typography:");
     for (const t of merged.text) {
         front.push(`  ${t.id}:`, `    fontFamily: ${yaml(familyOf.get(t.font) ?? t.font)}`);
@@ -51,12 +43,9 @@ export function toFrameMd(theme: Theme, options: { base?: Theme } = {}): string 
     if (merged.description) body.push(merged.description, "");
     if (merged.guide) body.push("## Intent", "", merged.guide.trim(), "");
     body.push("## Color Palette", "");
-    for (const { mode, colors } of compiled) {
-        if (mode) body.push(`### ${mode.name} Mode`, "");
-        body.push("| Token | Value | Usage |", "| --- | --- | --- |");
-        for (const c of merged.colors) body.push(`| \`${c.id}\` | ${cell(hex(colors, c.id))} | ${cell(c.usage)} |`);
-        body.push("");
-    }
+    body.push("| Token | Value | Usage |", "| --- | --- | --- |");
+    for (const c of merged.colors) body.push(`| \`${c.id}\` | ${cell(hex(first, c.id))} | ${cell(c.usage)} |`);
+    body.push("");
     body.push("## Typography", "");
     if (fonts.length) {
         body.push("### Font Families", "");

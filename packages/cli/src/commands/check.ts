@@ -337,8 +337,8 @@ function themeAssetIssues(theme: Theme, base: Theme | undefined, publicDir: stri
         if (fs.existsSync(path.join(publicDir, where))) return [];
         return [{
             severity: 'warning' as const,
-            path: `theme:${theme.id}#assets.${f.asset.id}${f.mode ? `.variants.${f.mode}` : ''}`,
-            message: `The theme's ${f.asset.kind} "${f.asset.id}"${f.mode ? ` (${f.mode})` : ''} is not in the project: public/${where} is missing.`,
+            path: `theme:${theme.id}#assets.${f.asset.id}`,
+            message: `The theme's ${f.asset.kind} "${f.asset.id}" is not in the project: public/${where} is missing.`,
             fix: `Copy ${f.src} from beside the theme file to public/${where}.`,
         }];
     });
