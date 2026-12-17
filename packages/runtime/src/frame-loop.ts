@@ -1,8 +1,8 @@
 import {
     AssetCatalog, AssetManager, AudioSink, type AudioRequest, type BuildError, type CanvasRenderContext2D, ClipStore, MeasureContext2D,
     AssetTimeline, type AssetTimelineResult, type FrameRange, type ProjectDocument, type Registry,
-    isFatalRenderIssue, RenderBackendError, type RenderIssue, renderIssueKey, renderSettled, SETTLE_PASSES, setTheme,
-    type FrameSpec, type Size2D, spansCovering, StateEvaluator, type StorageAdapter, type Theme, yieldToScheduler,
+    isFatalRenderIssue, RenderBackendError, type RenderIssue, renderIssueKey, renderSettled, SETTLE_PASSES,
+    type FrameSpec, type Size2D, spansCovering, StateEvaluator, type StorageAdapter, type ThemeTokens, yieldToScheduler,
     type FrameSampling, type ResolvedSampling, resolveSampling, shutterOffset, subframeSamples, type Subframe,
 } from "@motionscript/core";
 
@@ -77,7 +77,7 @@ interface CommonParams extends RenderHarness {
     project: ProjectDocument;
     registry: Registry;
     /** Theme for a project that carries none of its own. */
-    theme?: Theme;
+    theme?: ThemeTokens;
     /** What the backend drew but not as the document says, once per kind, feature and node. A lost device or crashed backend throws a {@link RenderBackendError} instead. */
     onIssue?: (issue: RenderIssue) => void;
     /** Draw each frame several times through the shutter, across a pixel and the lens, and average them (see `FrameSampling`). One sample by default. */
@@ -220,12 +220,10 @@ function checkedRange(frames: FrameRange | undefined, totalFrames: number): Fram
 
 /** Build the discovery + evaluator pair both entry points drive, over one store so each track builds once. */
 function prepare(params: CommonParams) {
-    const { project, registry, assetCatalog, renderContext } = params;
+    const { registry, assetCatalog, renderContext } = params;
+    // Each clip resolves against its own theme, else the project's: the fallback becomes the project's.
+    const project = params.project.theme || !params.theme ? params.project : { ...params.project, theme: params.theme };
     const { fps, viewport } = outputOf(project);
-    // The theme is process-global, so anything else drawing in this page may
-    // have replaced it; applied before the first build, which resolves tokens.
-    const applyTheme = () => setTheme(project.theme ?? params.theme);
-    applyTheme();
     // The render context *is* the measurer (it extends `MeasureContext2D`); named rather than cast so the compiler checks it.
     const measurer: MeasureContext2D = renderContext;
     const scope = { registry, viewport, fps, assets: assetCatalog, measurer };
@@ -233,7 +231,7 @@ function prepare(params: CommonParams) {
     const store = new ClipStore(project, scope, { isReady: (key) => loads.manager?.isReady(key) ?? false });
     const precomper = new AssetTimeline(project, scope, { store });
     const stateEvaluator = new StateEvaluator(project, scope, store);
-    return { store, precomper, stateEvaluator, measurer, fps, viewport, loads, applyTheme };
+    return { store, precomper, stateEvaluator, measurer, fps, viewport, loads };
 }
 
 /** Loads the layout gates of `trackIds`, then rebuilds any whose compile measured a face before it was resident (every build runs before an asset has loaded). */
@@ -286,7 +284,7 @@ export async function renderTimeline<TAudio>(
 
     renderContext.pixelRatio = scale;
     const plan = framePlan(params, scale);
-    const { store, precomper, stateEvaluator, measurer, fps, viewport, loads, applyTheme } = prepare(params);
+    const { store, precomper, stateEvaluator, measurer, fps, viewport, loads } = prepare(params);
     const restorePolicy = exactDecodes(storageAdapter);
     const seen = new Set<string>();
     try {
@@ -327,7 +325,6 @@ export async function renderTimeline<TAudio>(
                 signal?.throwIfAborted();
 
                 await assetManager.loadAt(f);
-                applyTheme();
                 await drawFrame(harness, stateEvaluator, measurer, f, plan, seen, params.onIssue);
                 drainIssues(renderContext, seen, params.onIssue);
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseColor, type Command } from '@motionscript/sdk';
+import { withTheme } from '@motionscript/core';
 import { diffCode } from '../diff';
 import { layoutCode, type CodeMetrics } from '../layout';
 import { TokenAdvanceCache } from '../measure-cache';
@@ -126,6 +127,13 @@ describe('drawCode: the gutter', () => {
         const { frame } = drawSettled([['a'], [], ['c']], NUMBERED);
         expect(frame.numbers.map((n) => n.text)).toEqual(['1', '2', '3']);
         for (const n of frame.numbers) expect(n.color).toEqual(LINE_NUMBER_COLOR);
+    });
+
+    it("draws the numbers in the theme's muted, and the code in its own colours", () => {
+        const theme = { colors: { muted: '#ff0000' } };
+        const { frame } = withTheme(theme, () => drawSettled([['a#00ff00'], ['b']], NUMBERED));
+        const colors = frame.texts.map((t) => `${t.text}:${String(t.color)}`);
+        expect(colors).toEqual(expect.arrayContaining([`1:${parseColor('#ff0000')}`, `2:${parseColor('#ff0000')}`, `a:${parseColor('#00ff00')}`]));
     });
 
     it('sets a number in the face and size of the code, without its letter spacing', () => {

@@ -1,0 +1,180 @@
+{
+  "format": 1,
+  "id": "blackboard-math",
+  "name": "Blackboard Math",
+  "revision": 1,
+  "description": "Near-black with sky blue, yellow and green: formulas written on stroke by stroke in a serif.",
+  "tags": {
+    "mood": [
+      "thoughtful",
+      "precise"
+    ],
+    "energy": "calm",
+    "use": [
+      "math",
+      "science",
+      "lecture"
+    ]
+  },
+  "colors": [
+    {
+      "id": "background",
+      "name": "Background",
+      "value": "#1A212B",
+      "usage": "Scene ground: most of every frame."
+    },
+    {
+      "id": "surface",
+      "name": "Surface",
+      "value": "#1C758A",
+      "usage": "Panels, cards and chart plot areas."
+    },
+    {
+      "id": "ink",
+      "name": "Ink",
+      "value": "#FFFFFF",
+      "usage": "Main text and strokes."
+    },
+    {
+      "id": "muted",
+      "name": "Muted",
+      "value": "#888888",
+      "usage": "Secondary text and axis labels."
+    },
+    {
+      "id": "primary",
+      "name": "Primary",
+      "value": "#58C4DD",
+      "usage": "Key shapes and the first data series."
+    },
+    {
+      "id": "secondary",
+      "name": "Secondary",
+      "value": "#83C167",
+      "usage": "Supporting shapes."
+    },
+    {
+      "id": "accent",
+      "name": "Accent",
+      "value": "#F4D345",
+      "usage": "The one thing to look at."
+    },
+    {
+      "id": "rule",
+      "name": "Rule",
+      "value": "#4A5868",
+      "usage": "Grid lines, dividers and borders."
+    }
+  ],
+  "fonts": [
+    {
+      "id": "lora",
+      "family": "Lora",
+      "weights": [
+        400,
+        500
+      ],
+      "source": "google",
+      "fallback": "Inter"
+    },
+    {
+      "id": "jetbrains-mono",
+      "family": "JetBrains Mono",
+      "weights": [
+        400
+      ],
+      "source": "google",
+      "fallback": "JetBrains Mono"
+    }
+  ],
+  "text": [
+    {
+      "id": "title",
+      "name": "Title",
+      "font": "lora",
+      "fontSize": 112,
+      "fontWeight": 500,
+      "letterSpacing": -1,
+      "lineHeight": 1.05,
+      "color": "ink",
+      "usage": "One per scene: a few words."
+    },
+    {
+      "id": "heading",
+      "name": "Heading",
+      "font": "lora",
+      "fontSize": 64,
+      "fontWeight": 500,
+      "lineHeight": 1.1,
+      "color": "ink",
+      "usage": "Section and slide headings."
+    },
+    {
+      "id": "body",
+      "name": "Body",
+      "font": "lora",
+      "fontSize": 40,
+      "fontWeight": 400,
+      "lineHeight": 1.35,
+      "color": "ink",
+      "usage": "Running text; every text starts from it."
+    },
+    {
+      "id": "label",
+      "name": "Label",
+      "font": "lora",
+      "fontSize": 32,
+      "fontWeight": 400,
+      "color": "muted",
+      "usage": "Labels, captions and axis text."
+    },
+    {
+      "id": "figure",
+      "name": "Figure",
+      "font": "lora",
+      "fontSize": 240,
+      "fontWeight": 500,
+      "letterSpacing": -6,
+      "lineHeight": 1,
+      "color": "primary",
+      "usage": "A single number the scene is about."
+    }
+  ],
+  "roles": {
+    "background": "background",
+    "foreground": "ink",
+    "text": "body",
+    "accent": "accent",
+    "series": [
+      "primary",
+      "secondary",
+      "accent"
+    ]
+  },
+  "motion": {
+    "entrance": {
+      "kind": "draw",
+      "seconds": 0.8
+    },
+    "stagger": 0.12,
+    "eases": {
+      "enter": {
+        "kind": "out",
+        "args": "cubic"
+      },
+      "exit": {
+        "kind": "in",
+        "args": "cubic"
+      },
+      "move": {
+        "kind": "inOut",
+        "args": "sine"
+      }
+    },
+    "overshoot": 1
+  },
+  "avoid": [
+    "boxes behind formulas",
+    "more than three colours per idea"
+  ]
+}

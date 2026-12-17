@@ -1,4 +1,5 @@
 import type { AssetCatalog } from "@/assets/catalog";
+import { themeScope, withTheme, type ThemeScope } from "@/attributes/shape/fill/color/parser";
 import type { Size2D } from "@/attributes/layout/size";
 import { clipDocument } from "@/document/audio";
 import type { Registry } from "@/document/registry";
@@ -15,6 +16,7 @@ import {
 import type { Node } from "@/components/trees/node/node";
 import { applyEditorStates, type NodeEditorStates } from "@/components/trees/node/node-editor-state";
 import { primeMotionTree, sampleTree } from "@/components/trees/node/node-walk";
+import type { ThemeTokens } from "@/project/config";
 import { Canvas2D } from "@/components/trees/root/canvas2d-node";
 import { nodePath } from "@/project/tree";
 import type { MeasureContext2D } from "@/render/measure-context";
@@ -34,29 +36,41 @@ export interface RuntimeScope {
  * One track's clip, live: the viewport-sized {@link Canvas2D} it builds into and the timeline compiled over
  * it. Built once, then asked for a time. Nothing resets one (a caller needing a fresh tree builds a new
  * instance), so the measuring pass and the evaluator each hold their own instead of taking turns.
+ *
+ * Its {@link theme} is the clip's own, else the project's it was given, and every method that builds, writes,
+ * measures or draws the tree runs inside it (see `withTheme`), so clips with different themes can be worked on
+ * interleaved in one process. Use {@link run} for anything else that touches the tree.
  */
 export class ClipInstance {
     readonly canvas: Canvas2D;
+    readonly theme: ThemeScope;
 
-    constructor(clip: ClipDocument, duration: number, private readonly _scope: RuntimeScope) {
+    /** `projectTheme` is what the clip resolves against when it carries no `theme` of its own. */
+    constructor(clip: ClipDocument, duration: number, private readonly _scope: RuntimeScope, projectTheme?: ThemeTokens) {
         this._clip = clip;
         this._duration = duration;
         this._doc = lowered(clip);
+        this.theme = themeScope(("theme" in clip ? clip.theme : undefined) ?? projectTheme);
         const { width, height } = _scope.viewport;
         /**
          * Seeded here because this canvas is the document's root row yet the one node no `Registry.instantiate` makes:
          * `ClipTimeline` applies that row's props with `set()`, which writes property fields only, so an unseeded root
          * would report a UUID no document row mentions.
          */
-        this.canvas = new Canvas2D({ id: ROOT_NODE_ID, width, height, flow: "freeform" });
-        this._timeline = new ClipTimeline(this._doc, _scope.registry, this.canvas);
+        this.canvas = this.run(() => new Canvas2D({ id: ROOT_NODE_ID, width, height, flow: "freeform" }));
+        this._timeline = this.run(() => new ClipTimeline(this._doc, _scope.registry, this.canvas));
         this.canvas._spanStart = 0;
         this.canvas._sims = this._sims = new SimPast(this, _scope.fps, () => {
-            const replica = new ClipInstance(this._clip, this._duration, _scope);
+            const replica = new ClipInstance(this._clip, this._duration, _scope, projectTheme);
             replica.build();
             return replica;
         });
         this._indexRows();
+    }
+
+    /** `body` with this clip's theme in scope: colour names and text variants resolve against it. Synchronous only. */
+    run<T>(body: () => T): T {
+        return withTheme(this.theme, body);
     }
 
     get duration(): number {
@@ -69,16 +83,18 @@ export class ClipInstance {
 
     /** See `ClipTimeline.compile`. `measurer` stands in for the scope's during the build only. */
     build(measurer: MeasureContext2D = this._scope.measurer): void {
-        this.attach(0);
-        this._timeline.build();
-        this._placeSpans();
-        this.sample();
-        this.layout(measurer);
-        this._timeline.compile(() => {
+        this.run(() => {
+            this.attach(0);
+            this._timeline.build();
+            this._placeSpans();
             this.sample();
             this.layout(measurer);
+            this._timeline.compile(() => {
+                this.sample();
+                this.layout(measurer);
+            });
+            this.layout(measurer);
         });
-        this.layout(measurer);
     }
 
     /**
@@ -97,7 +113,7 @@ export class ClipInstance {
     }
 
     planUpdate(next: ClipDocument): TimelinePatch | null {
-        return this._timeline.planUpdate(lowered(next));
+        return this.run(() => this._timeline.planUpdate(lowered(next)));
     }
 
     applyUpdate(
@@ -106,13 +122,15 @@ export class ClipInstance {
         duration: number,
         measurer: MeasureContext2D = this._scope.measurer,
     ): void {
-        this.attach(0);
-        const relayout = () => {
-            this.sample();
+        this.run(() => {
+            this.attach(0);
+            const relayout = () => {
+                this.sample();
+                this.layout(measurer);
+            };
+            this._timeline.applyUpdate(patch, relayout, relayout);
             this.layout(measurer);
-        };
-        this._timeline.applyUpdate(patch, relayout, relayout);
-        this.layout(measurer);
+        });
         this._clip = next;
         this._doc = patch.next.doc;
         this._duration = duration;
@@ -135,45 +153,51 @@ export class ClipInstance {
 
     /** The presence is put back after. */
     atPresence<T>(seconds: number, read: () => T): T {
-        const was = this._timeline.presenceTime;
-        this._timeline.syncPresence(seconds);
-        try {
-            return read();
-        } finally {
-            this._timeline.syncPresence(was);
-        }
+        return this.run(() => {
+            const was = this._timeline.presenceTime;
+            this._timeline.syncPresence(seconds);
+            try {
+                return read();
+            } finally {
+                this._timeline.syncPresence(was);
+            }
+        });
     }
 
     /** `presenceAt` decides which nodes exist, apart from the time their props are read at: a frame's subframes all keep the frame's nodes. */
     evaluateAt(seconds: number, onWrite?: (index: number, slot: PropSlot<unknown>) => void, presenceAt = seconds): void {
-        this._timeline.syncPresence(presenceAt);
-        this._timeline.evaluateAt(seconds, onWrite);
+        this.run(() => {
+            this._timeline.syncPresence(presenceAt);
+            this._timeline.evaluateAt(seconds, onWrite);
+        });
     }
 
     attach(seconds: number, editor?: NodeEditorStates): void {
-        this.canvas.attach({ assets: this._scope.assets, context: ContextMap.EMPTY, time: seconds });
-        /**
-         * Before layout, so a node that appeared this frame gets its editor state on that frame, and a hidden one is
-         * out of the flow before it is measured.
-         */
-        applyEditorStates(this.canvas, editor);
+        this.run(() => {
+            this.canvas.attach({ assets: this._scope.assets, context: ContextMap.EMPTY, time: seconds });
+            /**
+             * Before layout, so a node that appeared this frame gets its editor state on that frame, and a hidden one is
+             * out of the flow before it is measured.
+             */
+            applyEditorStates(this.canvas, editor);
+        });
     }
 
     layout(measurer: MeasureContext2D = this._scope.measurer): void {
         const { width, height } = this._scope.viewport;
-        this.canvas.layout({ x: 0, y: 0, width, height }, measurer);
+        this.run(() => this.canvas.layout({ x: 0, y: 0, width, height }, measurer));
     }
 
     render(pass: RenderPass2D): void {
-        this.canvas.render(pass);
+        this.run(() => this.canvas.render(pass));
     }
 
     sample(): void {
-        sampleTree(this.canvas);
+        this.run(() => sampleTree(this.canvas));
     }
 
     primeMotion(at: number): void {
-        primeMotionTree(this.canvas, at);
+        this.run(() => primeMotionTree(this.canvas, at));
     }
 
     node(rowId: string): Node | undefined {
@@ -242,8 +266,10 @@ export class ClipInstance {
 
     dispose(): void {
         this._sims.reset();
-        for (const child of this.canvas.children) child.dispose();
-        this.canvas.dispose();
+        this.run(() => {
+            for (const child of this.canvas.children) child.dispose();
+            this.canvas.dispose();
+        });
     }
 
     private _clip: ClipDocument;

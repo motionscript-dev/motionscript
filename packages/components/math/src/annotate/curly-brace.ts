@@ -22,7 +22,7 @@ import {
     add, between, container, FOLLOW_COMMANDS, FOLLOW_STATE, followedQuad, heading, outlineBounds, OWN_FRAME, resting,
     type FollowValues, type Quad,
 } from "../kit/follow";
-import { drawLabels, loadFormulas } from "../kit/furniture";
+import { drawLabels, INK_COLOR, loadFormulas } from "../kit/furniture";
 import { strokeShape } from "../kit/mark";
 
 export type BraceSide = "below" | "above" | "left" | "right";
@@ -47,7 +47,7 @@ const state = {
     reach: Types.number(18, { min: 2, unit: "px" }),
     label: Types.text("", { animatable: false }),
     labelSize: Types.number(28, { min: 1, unit: "px" }),
-    labelColor: Types.color("#e5e7eb"),
+    labelColor: Types.color(INK_COLOR),
     fontFamily: Types.text("", { animatable: false }),
 };
 
@@ -99,7 +99,7 @@ const end = (which: "tail" | "head") => ({
 export const CurlyBrace = component2d({
     key: "curlyBrace",
     state,
-    defaults: { stroke: { weight: 3, fill: "#e5e7eb", align: "center", cap: "round", join: "round" }, width: "hug", height: "hug" },
+    defaults: { stroke: { weight: 3, fill: INK_COLOR, align: "center", cap: "round", join: "round" }, width: "hug", height: "hug" },
     load: (loader, s) => {
         if (s.label !== "" && s.fontFamily !== "") loader.font(s.fontFamily);
         loadFormulas(loader, [s.label]);

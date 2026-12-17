@@ -11,6 +11,7 @@ import {
     type Stroke as _Stroke,
     type StrokeResolved as _StrokeResolved,
 } from "@motionscript/sdk";
+import { INK_COLOR } from "../kit/furniture";
 import { omit, PAINT, PAINT_COMMANDS } from "../kit/component";
 import { radians } from "../kit/geometry";
 import { PLANE_ENTRY } from "../kit/graph";
@@ -50,7 +51,7 @@ const end = (which: "tail" | "head") => ({
 export const VectorArrow = traced(component2d({
     key: "vectorArrow",
     state,
-    defaults: { stroke: { weight: 4, fill: "#e5e7eb", align: "center", endCap: "triangle" }, width: "hug", height: "hug" },
+    defaults: { stroke: { weight: 4, fill: INK_COLOR, align: "center", endCap: "triangle" }, width: "hug", height: "hug" },
     commands: {
         ...omit(PAINT_COMMANDS, "fillTo"),
         /** Move either end, in graph coordinates. */

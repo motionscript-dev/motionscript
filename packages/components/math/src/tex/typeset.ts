@@ -29,6 +29,7 @@ import {
     type Stroke as _Stroke,
     type Vector2 as _Vector2,
 } from "@motionscript/sdk";
+import { ACCENT_COLOR } from "../kit/furniture";
 // From each module, never the `../engine` barrel: it re-exports this file.
 import { blankLatex, buildLatexPath, findLatexParts, latexLoaderKey, LatexNotLoaded, loadLatex, loadMathJax, MATHJAX_LOADER, type LatexPart, type LatexPathResult, type LatexToken } from "./geometry";
 import { defaultLatexMorph, type AnimatedToken, type LatexMorphStrategy } from "./tween";
@@ -85,7 +86,7 @@ export const TYPESET_COMMANDS = {
         partFillTo: {
             args: {
                 part: Types.text(""),
-                fill: Types.custom<Fill>("#facc15", { kind: "fills" }),
+                fill: Types.custom<Fill>(ACCENT_COLOR, { kind: "fills" }),
                 occurrence: Types.number(0, { min: 0, step: 1 }),
             },
             run: (timeline, s) => {

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { QUALITY_HIGH, QUALITY_LOW, type VideoCodec } from "mediabunny";
-import { Fills, setTheme, type Theme } from "@motionscript/core";
+import { Fills, type ThemeTokens } from "@motionscript/core";
 import { createStillRenderer } from "../src/still";
 import { motionGraphicsBitrate } from "@motionscript/runtime";
 import { requireAac, requireAvc } from "./encoders.fixtures";
@@ -76,7 +76,6 @@ afterEach(() => {
     seen.mixed.length = 0;
     seen.probes.length = 0;
     seen.probeAnswer = null;
-    setTheme(undefined);
     vi.restoreAllMocks();
 });
 
@@ -284,7 +283,7 @@ describe("what is drawn before it is encoded", () => {
         node("b", "ellipse", { width: 20, height: 20, x: 14, y: -10, fill: Fills.linearGradient(["#ff0066", "#3300ff"]) }, null, 2),
     ), { duration: 2 / FPS })], { fps: FPS, viewport: VIEWPORT });
 
-    const BRAND: Theme = { colors: { brand: "#2a9d8f" } };
+    const TEAL: ThemeTokens = { colors: { signal: "#2a9d8f" } };
 
     async function stillPixels(doc: ReturnType<typeof scene>, frame: number): Promise<Uint8ClampedArray> {
         const renderer = await createStillRenderer({ viewport: VIEWPORT, fps: FPS });
@@ -322,9 +321,8 @@ describe("what is drawn before it is encoded", () => {
         }
     });
 
-    it("is the same for a themed document, whatever the global theme was", async () => {
-        setTheme({ colors: { brand: "#ff00ff" } });
-        const doc = { ...scene("brand"), theme: BRAND };
+    it("is the same for a themed document", async () => {
+        const doc = { ...scene("signal"), theme: TEAL };
 
         await render({ document: doc });
 

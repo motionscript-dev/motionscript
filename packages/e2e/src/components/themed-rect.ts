@@ -3,7 +3,7 @@ import { Flow, Paint, Shapes, Types, component2d, type EntryOptions, type NodeOf
 
 /** The color the nearest theme holds under the node's `token`; nothing, for a token that names none. */
 const themed: EntryOptions['inherit'] = (use, given) => {
-    const color = use(ThemeToken)[typeof given.token === 'string' ? given.token : 'brand'];
+    const color = use(ThemeToken)[typeof given.token === 'string' ? given.token : 'signal'];
     return typeof color === 'string' ? color : undefined;
 };
 
@@ -19,7 +19,7 @@ export const ThemedRect = component2d({
     state: {
         ...Paint.state, ...Flow.state, ...Shapes.corners,
         fill: Types.fill(undefined, { inherit: themed }),
-        token: 'brand',
+        token: 'signal',
     },
     commands: { ...Paint.commands },
     measure: (measurer, state, children) => Flow.measure(measurer, state, children, Paint.inset(state)),

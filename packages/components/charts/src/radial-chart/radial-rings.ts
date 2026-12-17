@@ -19,6 +19,7 @@ import {
 } from "@motionscript/sdk"
 
 import { asParts, fresh } from "../kit/entries"
+import { CHART_FOREGROUND, CHART_MUTED, CHART_RULE } from "../kit/style"
 import { frameEase } from "../kit/motion"
 import { loadPaints } from "../kit/paints"
 import { DEG, ringFills, ringPoint, selectionFade, type CenterConfig } from "../kit/polar"
@@ -36,10 +37,10 @@ const GLYPH_RATIO = 0.62
 const EDGE = 4
 
 const DEFAULT_MARKS: RadialMarks = { innerRadius: 0.3, ringGap: 8, sweep: 360, startAngle: 0, track: true, roundCaps: true }
-const DEFAULT_LABEL: TextStyle = { fontSize: 28, fontWeight: 500, textAlign: "center", fill: "#a1a1aa" }
+const DEFAULT_LABEL: TextStyle = { fontSize: 28, fontWeight: 500, textAlign: "center", fill: CHART_MUTED }
 const DEFAULT_CENTER: CenterConfig = {
-  labelStyle: { fontSize: 50, fontWeight: 800, textAlign: "center", fill: "#f4f4f5" },
-  captionStyle: { fontSize: 22, fontWeight: 500, textAlign: "center", fill: "#a1a1aa" },
+  labelStyle: { fontSize: 50, fontWeight: 800, textAlign: "center", fill: CHART_FOREGROUND },
+  captionStyle: { fontSize: 22, fontWeight: 500, textAlign: "center", fill: CHART_MUTED },
 }
 
 interface RingsState {
@@ -211,6 +212,7 @@ function labelBlocks(s: RingsState & { readonly labelReveal: number; readonly ce
         children: [
           new Text({
             ...textOps.styleProps(s.label),
+            variant: "label",
             text: () => s.rows[index]?.category ?? "",
             textAlign: side > 0 ? "left" : "right",
             fontSize: () => geometry().labelFont,
@@ -223,12 +225,13 @@ function labelBlocks(s: RingsState & { readonly labelReveal: number; readonly ce
   if (s.centerLabel !== "" || s.centerCaption !== "") {
     const children: Node2D[] = []
     if (s.centerLabel !== "") {
-      children.push(new Text({ ...textOps.styleProps(s.centerStyle.labelStyle), text: s.centerLabel, fontSize: () => geometry().centerFont }))
+      children.push(new Text({ ...textOps.styleProps(s.centerStyle.labelStyle), variant: "figure", text: s.centerLabel, fontSize: () => geometry().centerFont }))
     }
     if (s.centerCaption !== "") {
       children.push(
         new Text({
           ...textOps.styleProps(s.centerStyle.captionStyle),
+          variant: "label",
           text: s.centerCaption,
           fontSize: () => geometry().centerFont * (sizeOf(s.centerStyle.captionStyle, 22) / sizeOf(s.centerStyle.labelStyle, 50)),
         })
@@ -264,7 +267,7 @@ export const RadialRings = component2d({
     label: Types.custom<TextStyle>(DEFAULT_LABEL),
     centerStyle: Types.custom<CenterConfig>(DEFAULT_CENTER),
     /** The empty-ring colour drawn under each arc. */
-    trackFill: Types.fill("white/15"),
+    trackFill: Types.fill(CHART_RULE),
     ringLabels: Types.boolean(false),
     /** Entrance progress `[0, 1]`: rings sweep in turn. */
     growth: 1,

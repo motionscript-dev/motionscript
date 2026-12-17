@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { setTheme } from '@/attributes/shape/fill/color/parser';
+import { describe, expect, it } from 'vitest';
+import { withTheme } from '@/attributes/shape/fill/color/parser';
 import { textOps } from '@/attributes/text/ops';
 import { Text } from "@/components/builtins/text/text";
 import { attached } from '@/components/trees/node/node.fixtures';
@@ -46,10 +46,10 @@ describe('Text – tweening fontSize across autofit', () => {
 });
 
 describe('Text – an inherited autofit', () => {
-    afterEach(() => setTheme());
 
     it('is free to autofit from the same cascade', () => {
-        setTheme({ typography: { default: { fontSize: 'autofit' } } });
-        expect(attached(new Text({ text: 'hello' })).fontSize).toBe('autofit');
+        withTheme({ typography: { default: { fontSize: 'autofit' } } }, () => {
+            expect(attached(new Text({ text: 'hello' })).fontSize).toBe('autofit');
+        });
     });
 });

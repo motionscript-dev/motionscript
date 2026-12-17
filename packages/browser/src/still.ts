@@ -11,7 +11,7 @@ import {
     type StorageAdapter,
     type SvgExport,
     type SvgExportOptions,
-    type Theme,
+    type ThemeTokens,
 } from "@motionscript/core";
 import { drawFrameAt, stillFrameSpec, type DrawnFrame, type FrameRef, type ScreenshotFormat } from "@motionscript/runtime";
 import type { BrowserRenderContext, BrowserRenderer } from "./engine";
@@ -33,7 +33,7 @@ export interface StillRendererOptions extends RendererWasmOption {
     scale?: number;
     manifest?: AssetManifest;
     /** Theme for a document that carries none of its own. */
-    theme?: Theme;
+    theme?: ThemeTokens;
     /** The vocabulary a document compiles against. Defaults to a fresh one with only what the library ships; a host with custom node types passes the same one it gave its engine. */
     registry?: Registry;
 }
@@ -74,9 +74,8 @@ function mimeOf(format: ScreenshotFormat): string {
  * renderer.dispose();
  * ```
  *
- * **The theme is process-global in core.** {@link render} re-applies its theme before every draw, so renderers with
- * different themes each draw correctly, but anything else calling `setTheme` between a render and a read of the
- * surface is overwritten by the next render.
+ * A document's own theme wins over the renderer's `theme`, which is only for a document that carries none. Each
+ * render resolves against its own, so renderers with different themes can render interleaved.
  *
  * **One surface, one caller at a time.** The next render draws over the surface between a render and the encode of
  * its result, so callers sharing a renderer must be queued (as `session.image()` does).
@@ -97,7 +96,7 @@ export class StillRenderer {
     /** What the canvas is sized at now, which a call's own `scale` changes. */
     private surfaceScale: number;
     private manifest: AssetManifest;
-    private theme?: Theme;
+    private theme?: ThemeTokens;
     private readonly registry: Registry;
     private disposed = false;
     /** False until a frame has been drawn onto the current surface; a remount clears it. */
@@ -164,7 +163,7 @@ export class StillRenderer {
         return frame;
     }
 
-    setTheme(theme?: Theme): void { this.theme = theme; }
+    setTheme(theme?: ThemeTokens): void { this.theme = theme; }
 
     setManifest(manifest: AssetManifest): void {
         this.assertLive();

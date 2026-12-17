@@ -1,7 +1,7 @@
 import { Types, type TextStyle, type DataRecord, type Size2D, type StrokeResolved, type Stroke as _Stroke, type Vector2 } from "@motionscript/sdk"
 
 import { num, text, type ChartSeries } from "../kit/shared"
-import { CHART_MUTED } from "../kit/style"
+import { CHART_MUTED, CHART_RULE } from "../kit/style"
 
 export type GridShape = "polygon" | "circle"
 
@@ -12,9 +12,9 @@ export const RADAR_GRID = {
   /** How many rings, outermost at the scale's maximum. */
   gridLevels: Types.number(4, { min: 1, max: 10, step: 1 }),
   /** The rings; empty draws none. */
-  gridStroke: Types.stroke({ weight: 2, fill: "white/15" }),
+  gridStroke: Types.stroke({ weight: 2, fill: CHART_RULE }),
   /** The line from the centre out to each category; empty draws none. */
-  spokeStroke: Types.stroke({ weight: 2, fill: "white/15" }),
+  spokeStroke: Types.stroke({ weight: 2, fill: CHART_RULE }),
   /** Read as the chart is built: whether the category names stand around the rim. */
   spokeLabels: Types.boolean(true, { animatable: false }),
   /** The category names around the rim. */

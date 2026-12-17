@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { Registry, setTheme, type Theme } from "@motionscript/core";
+import { describe, expect, it } from "vitest";
+import { Registry, type ThemeTokens } from "@motionscript/core";
 import { component2d } from "@motionscript/core/sdk";
 import { NothingToDrawError } from "@motionscript/runtime";
 import { comp, node, project, still, track } from "./document.fixtures";
@@ -13,9 +13,7 @@ import { exportScreenshot } from "../src/screenshot";
 
 const VIEWPORT = { width: 40, height: 30 };
 const FPS = 10;
-const RED: Theme = { colors: { brand: "#ff0000" } };
-
-afterEach(() => setTheme(undefined));
+const RED: ThemeTokens = { colors: { signal: "#ff0000" } };
 
 const fullBleed = (fill: string) => still(node("r", "rect", { width: "fill", height: "fill", fill }));
 /** Red, green, blue: one frame each. */
@@ -122,10 +120,8 @@ describe("exportScreenshot", () => {
     });
 
     it("draws a themed document in its own colours, and a `theme` for one with none", async () => {
-        setTheme({ colors: { brand: "#0000ff" } });
-
-        const own = await shoot({ ...fullBleed("brand"), theme: RED } as never);
-        const given = await shoot(fullBleed("brand"), { theme: RED });
+        const own = await shoot({ ...fullBleed("signal"), theme: RED } as never);
+        const given = await shoot(fullBleed("signal"), { theme: RED });
 
         expect((await decode(own.bytes)).centre).toEqual([255, 0, 0, 255]);
         expect((await decode(given.bytes)).centre).toEqual([255, 0, 0, 255]);

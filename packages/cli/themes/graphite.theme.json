@@ -1,0 +1,313 @@
+{
+  "format": 1,
+  "id": "graphite",
+  "name": "Graphite",
+  "revision": 1,
+  "description": "Neutral graphite greys with one coral accent, in a light and a dark mode: a clean grotesque, quiet and exact.",
+  "tags": {
+    "mood": [
+      "calm",
+      "neutral",
+      "precise"
+    ],
+    "energy": "steady",
+    "use": [
+      "product",
+      "explainer",
+      "finance"
+    ]
+  },
+  "modes": [
+    {
+      "id": "light",
+      "name": "Light"
+    },
+    {
+      "id": "dark",
+      "name": "Dark"
+    }
+  ],
+  "colors": [
+    {
+      "id": "graphite-50",
+      "name": "Graphite 50",
+      "group": "Base",
+      "value": "#F7F7F5"
+    },
+    {
+      "id": "graphite-100",
+      "name": "Graphite 100",
+      "group": "Base",
+      "value": "#E9E9E6"
+    },
+    {
+      "id": "graphite-500",
+      "name": "Graphite 500",
+      "group": "Base",
+      "value": "#6B6B67"
+    },
+    {
+      "id": "graphite-700",
+      "name": "Graphite 700",
+      "group": "Base",
+      "value": "#3A3A37"
+    },
+    {
+      "id": "graphite-800",
+      "name": "Graphite 800",
+      "group": "Base",
+      "value": "#252523"
+    },
+    {
+      "id": "graphite-900",
+      "name": "Graphite 900",
+      "group": "Base",
+      "value": "#161615"
+    },
+    {
+      "id": "blue-400",
+      "name": "Blue 400",
+      "group": "Base",
+      "value": "#7FA2EE"
+    },
+    {
+      "id": "blue-600",
+      "name": "Blue 600",
+      "group": "Base",
+      "value": "#2F5FC4"
+    },
+    {
+      "id": "coral-500",
+      "name": "Coral 500",
+      "group": "Base",
+      "value": "#E2615B"
+    },
+    {
+      "id": "background",
+      "name": "Background",
+      "value": {
+        "light": "{graphite-50}",
+        "dark": "{graphite-900}"
+      },
+      "usage": "Scene ground: most of every frame."
+    },
+    {
+      "id": "surface",
+      "name": "Surface",
+      "value": {
+        "light": "#FFFFFF",
+        "dark": "{graphite-800}"
+      },
+      "usage": "Panels, cards and chart plot areas."
+    },
+    {
+      "id": "ink",
+      "name": "Ink",
+      "value": {
+        "light": "{graphite-900}",
+        "dark": "{graphite-50}"
+      },
+      "usage": "Main text and strokes."
+    },
+    {
+      "id": "muted",
+      "name": "Muted",
+      "value": {
+        "light": "{graphite-500}",
+        "dark": "#A3A39E"
+      },
+      "usage": "Secondary text and axis labels."
+    },
+    {
+      "id": "primary",
+      "name": "Primary",
+      "value": {
+        "light": "{blue-600}",
+        "dark": "{blue-400}"
+      },
+      "usage": "Key shapes and the first data series."
+    },
+    {
+      "id": "secondary",
+      "name": "Secondary",
+      "value": {
+        "light": "#A5A5A0",
+        "dark": "#6A6A66"
+      },
+      "usage": "Supporting shapes."
+    },
+    {
+      "id": "accent",
+      "name": "Accent",
+      "value": "{coral-500}",
+      "usage": "The one thing to look at: one object per frame."
+    },
+    {
+      "id": "rule",
+      "name": "Rule",
+      "value": {
+        "light": "{graphite-100}",
+        "dark": "{graphite-700}"
+      },
+      "usage": "Grid lines, dividers and borders."
+    }
+  ],
+  "fonts": [
+    {
+      "id": "inter-tight",
+      "family": "Inter Tight",
+      "weights": [
+        500,
+        600
+      ],
+      "source": "google",
+      "fallback": "Inter",
+      "usage": "Titles, headings and big figures."
+    },
+    {
+      "id": "inter",
+      "family": "Inter",
+      "weights": [
+        400,
+        500
+      ],
+      "source": "google",
+      "fallback": "Inter",
+      "usage": "Body text and labels."
+    },
+    {
+      "id": "jetbrains-mono",
+      "family": "JetBrains Mono",
+      "weights": [
+        400
+      ],
+      "source": "google",
+      "fallback": "JetBrains Mono",
+      "usage": "Code and timecode."
+    }
+  ],
+  "text": [
+    {
+      "id": "title",
+      "name": "Title",
+      "font": "inter-tight",
+      "fontSize": 128,
+      "fontWeight": 600,
+      "letterSpacing": -3,
+      "lineHeight": 1.05,
+      "color": "ink",
+      "usage": "One per scene: six words or fewer."
+    },
+    {
+      "id": "heading",
+      "name": "Heading",
+      "font": "inter-tight",
+      "fontSize": 72,
+      "fontWeight": 600,
+      "letterSpacing": -1.5,
+      "lineHeight": 1.1,
+      "color": "ink",
+      "usage": "Section and slide headings."
+    },
+    {
+      "id": "body",
+      "name": "Body",
+      "font": "inter",
+      "fontSize": 44,
+      "fontWeight": 400,
+      "lineHeight": 1.4,
+      "color": "ink",
+      "usage": "Running text; every text starts from it."
+    },
+    {
+      "id": "label",
+      "name": "Label",
+      "font": "inter",
+      "fontSize": 24,
+      "fontWeight": 500,
+      "letterSpacing": 0.5,
+      "color": "muted",
+      "usage": "Labels, captions and axis text."
+    },
+    {
+      "id": "figure",
+      "name": "Figure",
+      "font": "inter-tight",
+      "fontSize": 220,
+      "fontWeight": 500,
+      "letterSpacing": -8,
+      "lineHeight": 1,
+      "color": "primary",
+      "usage": "A single number the scene is about."
+    }
+  ],
+  "roles": {
+    "background": "background",
+    "foreground": "ink",
+    "text": "body",
+    "accent": "accent",
+    "series": [
+      "primary",
+      "secondary",
+      "accent"
+    ]
+  },
+  "motion": {
+    "entrance": {
+      "kind": "rise",
+      "seconds": 0.45
+    },
+    "stagger": 0.08,
+    "eases": {
+      "enter": {
+        "kind": "out",
+        "args": "cubic"
+      },
+      "exit": {
+        "kind": "in",
+        "args": "cubic"
+      },
+      "move": {
+        "kind": "inOut",
+        "args": "cubic"
+      }
+    },
+    "overshoot": 1
+  },
+  "rules": [
+    {
+      "kind": "maxPerFrame",
+      "color": "accent",
+      "max": 1
+    },
+    {
+      "kind": "onlyFonts"
+    },
+    {
+      "kind": "noRawColors"
+    },
+    {
+      "kind": "contrast",
+      "text": [
+        "body",
+        "label"
+      ],
+      "min": 4.5
+    },
+    {
+      "kind": "safeArea",
+      "inset": 0.05
+    },
+    {
+      "kind": "textLength",
+      "style": "title",
+      "maxWords": 6
+    }
+  ],
+  "avoid": [
+    "coral on more than one object at a time",
+    "blue-grey greys",
+    "drop shadows on type"
+  ],
+  "guide": "## Intent\nQuiet, exact frames that read the same in light and dark: graphite does the work, coral points.\n\n## Do\n- Name colours (`ink`, `muted`, `accent`), never hex, so the dark mode follows.\n- One accent object per frame.\n\n## Don't\n- Put body text on `primary` or `secondary`: it fails contrast in one mode or the other."
+}

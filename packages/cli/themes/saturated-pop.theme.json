@@ -1,0 +1,187 @@
+{
+  "format": 1,
+  "id": "saturated-pop",
+  "name": "Saturated Pop",
+  "revision": 1,
+  "description": "Primary red, blue and green on a yellow ground, chunky rounded type, everything bounces.",
+  "tags": {
+    "mood": [
+      "joyful",
+      "loud"
+    ],
+    "energy": "punchy",
+    "use": [
+      "social",
+      "ad",
+      "kids"
+    ]
+  },
+  "colors": [
+    {
+      "id": "background",
+      "name": "Background",
+      "value": "#FFD400",
+      "usage": "Scene ground: most of every frame."
+    },
+    {
+      "id": "surface",
+      "name": "Surface",
+      "value": "#FFFFFF",
+      "usage": "Panels, cards and chart plot areas."
+    },
+    {
+      "id": "ink",
+      "name": "Ink",
+      "value": "#141414",
+      "usage": "Main text and strokes."
+    },
+    {
+      "id": "muted",
+      "name": "Muted",
+      "value": "#4D4D4D",
+      "usage": "Secondary text and axis labels."
+    },
+    {
+      "id": "primary",
+      "name": "Primary",
+      "value": "#FF3B30",
+      "usage": "Key shapes and the first data series."
+    },
+    {
+      "id": "secondary",
+      "name": "Secondary",
+      "value": "#0057FF",
+      "usage": "Supporting shapes."
+    },
+    {
+      "id": "accent",
+      "name": "Accent",
+      "value": "#00B86B",
+      "usage": "The one thing to look at."
+    },
+    {
+      "id": "rule",
+      "name": "Rule",
+      "value": "#141414",
+      "usage": "Grid lines, dividers and borders."
+    }
+  ],
+  "fonts": [
+    {
+      "id": "rubik",
+      "family": "Rubik",
+      "weights": [
+        500,
+        700,
+        800,
+        900
+      ],
+      "source": "google",
+      "fallback": "Inter"
+    },
+    {
+      "id": "jetbrains-mono",
+      "family": "JetBrains Mono",
+      "weights": [
+        400
+      ],
+      "source": "google",
+      "fallback": "JetBrains Mono"
+    }
+  ],
+  "text": [
+    {
+      "id": "title",
+      "name": "Title",
+      "font": "rubik",
+      "fontSize": 150,
+      "fontWeight": 900,
+      "letterSpacing": -3,
+      "lineHeight": 1.05,
+      "color": "ink",
+      "usage": "One per scene: a few words."
+    },
+    {
+      "id": "heading",
+      "name": "Heading",
+      "font": "rubik",
+      "fontSize": 80,
+      "fontWeight": 800,
+      "letterSpacing": -1,
+      "lineHeight": 1.1,
+      "color": "ink",
+      "usage": "Section and slide headings."
+    },
+    {
+      "id": "body",
+      "name": "Body",
+      "font": "rubik",
+      "fontSize": 44,
+      "fontWeight": 500,
+      "lineHeight": 1.35,
+      "color": "ink",
+      "usage": "Running text; every text starts from it."
+    },
+    {
+      "id": "label",
+      "name": "Label",
+      "font": "rubik",
+      "fontSize": 28,
+      "fontWeight": 700,
+      "color": "muted",
+      "usage": "Labels, captions and axis text."
+    },
+    {
+      "id": "figure",
+      "name": "Figure",
+      "font": "rubik",
+      "fontSize": 300,
+      "fontWeight": 900,
+      "letterSpacing": -8,
+      "lineHeight": 1,
+      "color": "primary",
+      "usage": "A single number the scene is about."
+    }
+  ],
+  "roles": {
+    "background": "background",
+    "foreground": "ink",
+    "text": "body",
+    "accent": "accent",
+    "series": [
+      "primary",
+      "secondary",
+      "accent"
+    ]
+  },
+  "motion": {
+    "entrance": {
+      "kind": "pop",
+      "seconds": 0.35
+    },
+    "stagger": 0.06,
+    "eases": {
+      "enter": {
+        "kind": "out",
+        "args": {
+          "type": "back",
+          "overshoot": 2
+        }
+      },
+      "exit": {
+        "kind": "in",
+        "args": "cubic"
+      },
+      "move": {
+        "kind": "inOut",
+        "args": "cubic"
+      }
+    },
+    "overshoot": 2
+  },
+  "avoid": [
+    "grey",
+    "thin weights",
+    "slow fades"
+  ]
+}

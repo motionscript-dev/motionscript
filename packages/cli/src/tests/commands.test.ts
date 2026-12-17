@@ -673,39 +673,74 @@ describe('where things land', () => {
     });
 });
 
-describe('styles', () => {
-    type Started = { style: { id: string; fallbacks: Array<{ family: string; used: string }> } };
+describe('themes', () => {
+    type Started = { theme: { id: string; revision: number; fallbacks: Array<{ family: string; used: string }> }; files: string[] };
 
     it('lists the library, filtered by a tag', async () => {
-        const listed = await run(['styles', '--tag', 'finance']);
+        const listed = await run(['themes', '--tag', 'finance']);
         expect(listed.code).toBe(0);
-        const ids = (listed.json as { styles: Array<{ id: string }> }).styles.map((s) => s.id);
+        const ids = (listed.json as { themes: Array<{ id: string }> }).themes.map((t) => t.id);
         expect(ids).toContain('emerald-ledger');
         expect(ids).toContain('annual-report');
         expect(ids).not.toContain('neon-arcade');
-        const one = await run(['styles', 'neon-arcade']);
-        expect(one.json).toMatchObject({ id: 'neon-arcade', theme: { colors: { background: '#0B0221' } } });
-        expect((await run(['styles', 'nope'])).json).toMatchObject({ error: { code: 'UNKNOWN_STYLE' } });
+        expect((listed.json as { themes: Array<{ id: string; colors: Record<string, string> }> }).themes.find((t) => t.id === 'annual-report')!.colors.background).toBe('#F6F2E9');
+        const one = await run(['themes', 'neon-arcade']);
+        expect(one.json).toMatchObject({ format: 1, id: 'neon-arcade', colors: expect.arrayContaining([expect.objectContaining({ id: 'background', value: '#0B0221' })]) });
+        expect((await run(['themes', 'nope'])).json).toMatchObject({ error: { code: 'UNKNOWN_THEME' } });
+        expect((await run(['styles'])).json).toMatchObject({ error: { code: expect.any(String) } });
     });
 
-    it('starts three projects in three different styles when asked for auto three times', async () => {
-        fs.rmSync(path.join(home, 'styles-recent.json'), { force: true });
+    it('starts three projects in three different themes when asked for auto three times', async () => {
+        fs.rmSync(path.join(home, 'themes-recent.json'), { force: true });
         const ids: string[] = [];
         for (const n of [1, 2, 3]) {
             const dir = path.join(root, `auto-${n}`);
-            const made = await run(['init', dir, '--style', 'auto', '--no-install']);
+            const made = await run(['init', dir, '--theme', 'auto', '--no-install']);
             expect(made.code).toBe(0);
-            const { style } = made.json as Started;
-            ids.push(style.id);
+            const { theme, files } = made.json as Started;
+            ids.push(theme.id);
+            expect(files).toContain('THEME.md');
+            expect(fs.readFileSync(path.join(dir, 'THEME.md'), 'utf8')).toMatch(new RegExp(`Theme \`${theme.id}\`, revision 1[.,]`));
             // Offline (--no-install), every family is set in a bundled face, so nothing falls back at render time.
             const doc = JSON.parse(fs.readFileSync(path.join(dir, 'video.json'), 'utf8'));
+            expect(doc.themeSource).toMatchObject({ id: theme.id, revision: 1 });
             for (const preset of Object.values(doc.theme.typography) as Array<{ fontFamily: string }>) expect(['Inter', 'JetBrains Mono']).toContain(preset.fontFamily);
             const checked = await run(['check', '--cwd', dir, '--no-layout', ...SOFTWARE]);
             expect(checked.json).toMatchObject({ ok: true, errors: 0, warnings: 0 });
         }
         expect(new Set(ids).size).toBe(3);
-        const recent = JSON.parse(fs.readFileSync(path.join(home, 'styles-recent.json'), 'utf8')) as { picks: Array<{ id: string }> };
+        const recent = JSON.parse(fs.readFileSync(path.join(home, 'themes-recent.json'), 'utf8')) as { picks: Array<{ id: string }> };
         expect(recent.picks.slice(0, 3).map((p) => p.id)).toEqual([...ids].reverse());
+    });
+
+    it('starts a project in a theme file, keeps it in themes/, and checks it', async () => {
+        const dir = path.join(root, 'own-theme');
+        const source = path.join(root, 'ours.theme.json');
+        const theme = {
+            format: 1, id: 'ours', name: 'Ours', revision: 4, extends: 'coral-dot',
+            modes: [{ id: 'light', name: 'Light' }, { id: 'dark', name: 'Dark' }],
+            colors: [{ id: 'background', name: 'Background', value: { light: '#FFFFFF', dark: '#101010' } }],
+            text: [],
+        };
+        fs.writeFileSync(source, JSON.stringify(theme));
+        const made = await run(['init', dir, '--theme', source, '--mode', 'dark', '--no-install']);
+        expect(made.code).toBe(0);
+        const doc = JSON.parse(fs.readFileSync(path.join(dir, 'video.json'), 'utf8'));
+        expect(doc.themeSource).toEqual({ id: 'ours', revision: 4, mode: 'dark' });
+        expect(doc.theme.colors).toMatchObject({ background: '#101010', accent: '#E96767' });
+        expect(JSON.parse(fs.readFileSync(path.join(dir, 'themes', 'ours.theme.json'), 'utf8'))).toEqual(theme);
+        expect(fs.readFileSync(path.join(dir, 'THEME.md'), 'utf8')).toContain('mode `dark`');
+        expect((await run(['check', '--cwd', dir, '--no-layout', ...SOFTWARE])).json).toMatchObject({ ok: true, warnings: 0 });
+
+        // The theme file moves on and breaks: check says so, as warnings, and still renders.
+        fs.writeFileSync(path.join(dir, 'themes', 'ours.theme.json'), JSON.stringify({ ...theme, revision: 5, colors: [{ id: 'background', name: 'Background', value: '{nowhere}' }] }));
+        const issues = issuesOf(await run(['check', '--cwd', dir, '--no-layout', ...SOFTWARE]));
+        expect(issues).toEqual([
+            expect.objectContaining({ severity: 'warning', path: 'themes/ours.theme.json#colors[0].value', message: expect.stringMatching(/"\{nowhere\}", which is no colour/) }),
+            expect.objectContaining({ severity: 'warning', path: 'themeSource.revision', message: expect.stringMatching(/revision 5; this document was compiled from revision 4/) }),
+        ]);
+        expect((await run(['init', path.join(root, 'bad'), '--theme', 'ours', '--no-install'])).json).toMatchObject({ error: { code: 'UNKNOWN_THEME' } });
+        expect((await run(['init', path.join(root, 'bad'), '--theme', source, '--mode', 'sepia', '--no-install'])).json).toMatchObject({ error: { code: 'INVALID_THEME', message: expect.stringMatching(/No mode "sepia"/) } });
     });
 
     it('warns on a colour written by value in a themed document', async () => {
@@ -715,21 +750,138 @@ describe('styles', () => {
         expect(issues).toEqual([expect.objectContaining({ severity: 'warning', path: 'tracks[0].clip.nodes[2].props.fill', fix: expect.stringMatching(/"primary"/) })]);
     });
 
-    it('renders the same frame under each style, to pick one', async (context) => {
+    it('lists each theme\'s modes, and starts a project in the dark mode of a theme that has one', async () => {
+        const listed = (await run(['themes'])).json as { themes: Array<{ id: string; modes: string[] }> };
+        expect(listed.themes.find((t) => t.id === 'graphite')!.modes).toEqual(['light', 'dark']);
+        expect(listed.themes.find((t) => t.id === 'coral-dot')!.modes).toEqual([]);
+        const dir = path.join(root, 'graphite-dark');
+        const made = await run(['init', dir, '--theme', 'graphite', '--mode', 'dark', '--no-install']);
+        expect(made.json).toMatchObject({ theme: { id: 'graphite', mode: 'dark', modes: ['light', 'dark'] } });
+        const doc = JSON.parse(fs.readFileSync(path.join(dir, 'video.json'), 'utf8'));
+        expect(doc.themeSource).toEqual({ id: 'graphite', revision: 1, mode: 'dark' });
+        expect(doc.theme.colors).toMatchObject({ background: '#161615', ink: '#F7F7F5', accent: '#E2615B' });
+        const md = fs.readFileSync(path.join(dir, 'THEME.md'), 'utf8');
+        expect(md).toContain('| `background` | {graphite-900} = #161615 |');
+        expect(md).toContain('## Rules');
+        expect((await run(['check', '--cwd', dir, '--no-layout', ...SOFTWARE])).json).toMatchObject({ ok: true, warnings: 0 });
+    });
+
+    it('copies a theme\'s file assets into public/, lists them in THEME.md, and warns when one goes missing', async () => {
+        const src = path.join(root, 'kit-theme');
+        writeFiles(src, {
+            'assets/logo.svg': '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>',
+            'assets/logo-dark.svg': '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="#fff"/></svg>',
+            'kit.theme.json': JSON.stringify({
+                format: 1, id: 'kit', name: 'Kit', revision: 2, extends: 'coral-dot',
+                modes: [{ id: 'light', name: 'Light' }, { id: 'dark', name: 'Dark' }],
+                colors: [], text: [],
+                assets: [
+                    { id: 'logo', name: 'Logo', kind: 'image', src: 'assets/logo.svg', variants: { dark: 'assets/logo-dark.svg' }, usage: 'Top left on the end card.' },
+                    { id: 'sting', name: 'Sting', kind: 'audio', src: 'assets/sting.wav' },
+                ],
+                roles: { logo: 'logo' },
+                components: { 'charts.bar': 'minimal-bars' },
+            }),
+        });
+        const dir = path.join(root, 'kit-project');
+        const made = await run(['init', dir, '--theme', path.join(src, 'kit.theme.json'), '--no-install']);
+        expect(made.code).toBe(0);
+        expect(made.err).toMatch(/asset sting names assets\/sting\.wav, which is not beside the theme file/);
+        expect((made.json as { files: string[] }).files).toEqual(expect.arrayContaining([path.join('public', 'themes', 'kit', 'assets', 'logo.svg'), path.join('public', 'themes', 'kit', 'assets', 'logo-dark.svg')]));
+        expect(fs.existsSync(path.join(dir, 'public', 'themes', 'kit', 'assets', 'logo-dark.svg'))).toBe(true);
+        const md = fs.readFileSync(path.join(dir, 'THEME.md'), 'utf8');
+        expect(md).toContain('| `logo` | image | logo | `themes/kit/assets/logo.svg`<br>`themes/kit/assets/logo-dark.svg` (dark) | Top left on the end card. |');
+        expect(md).toContain('## Default styles');
+        expect(md).toContain('- `charts.bar`: `minimal-bars`');
+
+        fs.rmSync(path.join(dir, 'public', 'themes', 'kit', 'assets', 'logo-dark.svg'));
+        const issues = issuesOf(await run(['check', '--cwd', dir, '--no-layout', ...SOFTWARE]));
+        expect(issues).toEqual([
+            expect.objectContaining({ severity: 'warning', path: 'theme:kit#assets.logo.variants.dark', message: 'The theme\'s image "logo" (dark) is not in the project: public/themes/kit/assets/logo-dark.svg is missing.' }),
+            expect.objectContaining({ severity: 'warning', path: 'theme:kit#assets.sting', fix: 'Copy assets/sting.wav from beside the theme file to public/themes/kit/assets/sting.wav.' }),
+        ]);
+    });
+
+    it('warns on the theme\'s rules, each with a fix, without refusing to render', async (context) => {
+        const dir = path.join(root, 'ruled');
+        const source = path.join(root, 'ruled.theme.json');
+        fs.writeFileSync(source, JSON.stringify({
+            format: 1, id: 'ruled', name: 'Ruled', extends: 'coral-dot', colors: [], text: [],
+            rules: [
+                { kind: 'onlyFonts' }, { kind: 'noRawColors', tolerance: 0.03 }, { kind: 'textLength', style: 'title', maxWords: 3 },
+                { kind: 'maxPerFrame', color: 'accent', max: 1 }, { kind: 'safeArea', inset: 0.05 }, { kind: 'contrast', text: ['body'], min: 4.5 },
+                { kind: 'sparkle' },
+            ],
+        }));
+        expect((await run(['init', dir, '--theme', source, '--name', 'One two three four', '--no-install'])).code).toBe(0);
+        const file = withNodes(dir, 'ruled.json', [
+            { id: 'odd', type: 'text', parentId: null, layerOrder: 2, props: { text: 'Hello', fontFamily: 'Comic Sans MS', y: -200 } },
+            { id: 'dot-a', type: 'rect', parentId: null, layerOrder: 3, props: { x: -300, width: 80, height: 80, fill: 'accent' } },
+            { id: 'dot-b', type: 'rect', parentId: null, layerOrder: 4, props: { x: 300, width: 80, height: 80, fill: '#E96868' } },
+            { id: 'card', type: 'rect', parentId: null, layerOrder: 5, props: { y: -300, width: 900, height: 160, fill: 'primary' } },
+            { id: 'on-card', type: 'text', parentId: null, layerOrder: 6, props: { text: 'Low contrast', variant: 'body', y: -300 } },
+            { id: 'dot-c', type: 'rect', parentId: null, layerOrder: 7, props: { x: 600, y: 200, width: 80, height: 80, fill: 'accent' } },
+        ]);
+        const static_ = issuesOf(await run(['check', file, '--cwd', dir, '--no-layout', ...SOFTWARE]));
+        expect(static_).toEqual([
+            expect.objectContaining({ severity: 'warning', path: 'tracks[0].clip.nodes[2].props.fontFamily', message: expect.stringMatching(/"Comic Sans MS" is not declared/) }),
+            expect.objectContaining({ severity: 'warning', path: 'themes/ruled.theme.json#rules[6]', message: expect.stringMatching(/"sparkle" is not a rule kind/) }),
+            expect.objectContaining({ severity: 'warning', path: 'tracks[0].clip.nodes[2].props.fontFamily', message: expect.stringMatching(/^Theme rule onlyFonts: The text odd "Hello" is set in "Comic Sans MS"/) }),
+            expect.objectContaining({ severity: 'warning', path: 'tracks[0].clip.nodes[4].props.fill', message: expect.stringMatching(/^Theme rule noRawColors:/), fix: 'Use "accent", the theme colour it matches.' }),
+            expect.objectContaining({ severity: 'warning', path: 'tracks[0].clip.nodes[1].props.text', message: expect.stringMatching(/^Theme rule textLength: The text title "One two three four" has 4 words/) }),
+        ]);
+        if (!canRender) context.skip();
+        const checked = await run(['check', file, '--cwd', dir, ...SOFTWARE]);
+        expect(checked.json).toMatchObject({ ok: true, errors: 0 });
+        const rules = issuesOf(checked).filter((i) => i.message.startsWith('Theme rule'));
+        expect(rules.find((i) => /maxPerFrame/.test(i.message))).toMatchObject({ path: 'tracks[0].clip.nodes[7]', message: expect.stringMatching(/2 nodes paint with "accent"/) });
+        expect(rules.find((i) => /contrast/.test(i.message))).toMatchObject({ path: 'tracks[0].clip.nodes[6]', fix: expect.stringMatching(/^Set it in "/) });
+    });
+
+    it('exports a theme to DTCG, Figma variables, a design-system tokens.json, a sheet and frame.md, and imports them back', async () => {
+        const dir = path.join(root, 'interchange');
+        fs.mkdirSync(dir, { recursive: true });
+        const exported: Record<string, string> = {};
+        for (const to of ['dtcg', 'figma', 'design-system', 'sheet', 'frame']) {
+            const out = await run(['themes', 'export', 'graphite', '--to', to, '--cwd', dir]);
+            expect(out.code).toBe(0);
+            exported[to] = (out.json as { file: string }).file;
+        }
+        expect(Object.values(exported).map((f) => path.basename(f))).toEqual(['graphite.dtcg.json', 'graphite.figma-variables.json', 'graphite.tokens.json', 'graphite.sheet.html', 'frame.md']);
+        expect(fs.readFileSync(exported.sheet, 'utf8')).toContain('fonts.googleapis.com/css2?family=Inter+Tight');
+        expect((await run(['themes', 'export', 'graphite', '--to', 'dtcg', '--cwd', dir])).json).toMatchObject({ error: { code: 'ALREADY_EXISTS' } });
+        const printed = await run(['themes', 'export', 'graphite', '--to', 'dtcg', '--mode', 'dark', '--out', '-', '--cwd', dir]);
+        expect(JSON.parse((printed.json as { content: string }).content).color.background.$value).toBe('{color.graphite-900}');
+        expect((await run(['themes', 'export', 'graphite', '--to', 'pdf', '--cwd', dir])).json).toMatchObject({ error: { code: 'INVALID_OPTION' } });
+
+        const graphite = (await run(['themes', 'graphite'])).json as { colors: Array<{ id: string; value: unknown }> };
+        for (const [from, file] of [['dtcg', exported.dtcg], ['figma', exported.figma], ['design-system', exported['design-system']]]) {
+            const imported = await run(['themes', 'import', file, '--out', path.join(dir, `back-${from}.theme.json`), '--cwd', dir]);
+            expect(imported.json).toMatchObject({ from, id: 'graphite', modes: ['light', 'dark'], issues: [] });
+            const back = JSON.parse(fs.readFileSync(path.join(dir, `back-${from}.theme.json`), 'utf8')) as { colors: Array<{ id: string; value: unknown }> };
+            expect(back.colors.find((c) => c.id === 'accent')!.value).toBe('{coral-500}');
+            expect(back.colors.map((c) => c.id)).toEqual(graphite.colors.map((c) => c.id));
+        }
+        const started = await run(['init', path.join(dir, 'from-dtcg'), '--theme', path.join(dir, 'back-dtcg.theme.json'), '--mode', 'dark', '--no-install']);
+        expect(started.code).toBe(0);
+        expect((await run(['themes', 'import', path.join(dir, 'back-dtcg.theme.json'), '--cwd', dir])).json).toMatchObject({ error: { code: 'INVALID_OPTION', message: expect.stringMatching(/already a theme/) } });
+    });
+
+    it('renders the same frame under each theme, to pick one', async (context) => {
         if (!canRender) context.skip();
         const dir = path.join(root, 'auto-2');
-        const framed = await run(['still', '--cwd', dir, '--style', 'neon-arcade,annual-report', '--at', 'last', '--scale', '0.25', '--no-install', ...SOFTWARE]);
+        const framed = await run(['still', '--cwd', dir, '--theme', 'neon-arcade,annual-report', '--at', 'last', '--scale', '0.25', '--no-install', ...SOFTWARE]);
         expect(framed.code).toBe(0);
-        const styles = (framed.json as { styles: Array<{ id: string; stills: Array<{ file: string }> }> }).styles;
-        expect(styles.map((s) => s.id)).toEqual(['neon-arcade', 'annual-report']);
-        const [neon, report] = styles.map((s) => s.stills[0].file);
-        expect(path.relative(dir, neon)).toBe(path.join('out', 'style-frames', 'neon-arcade.png'));
-        // Each frame's ground is its style's background token: #0B0221 and #F6F2E9.
+        const themes = (framed.json as { themes: Array<{ id: string; stills: Array<{ file: string }> }> }).themes;
+        expect(themes.map((t) => t.id)).toEqual(['neon-arcade', 'annual-report']);
+        const [neon, report] = themes.map((t) => t.stills[0].file);
+        expect(path.relative(dir, neon)).toBe(path.join('out', 'theme-frames', 'neon-arcade.png'));
+        // Each frame's ground is its theme's background colour: #0B0221 and #F6F2E9.
         expect(pixelOf(neon, 4, 4).slice(0, 3)).toEqual([0x0b, 0x02, 0x21]);
         expect(pixelOf(report, 4, 4).slice(0, 3)).toEqual([0xf6, 0xf2, 0xe9]);
     });
 
-    it('sets a style frame in the style\'s own family from the machine\'s font cache, not in a fallback', async (context) => {
+    it('sets a theme frame in the theme\'s own family from the machine\'s font cache, not in a fallback', async (context) => {
         if (!canRender) context.skip();
         const dir = path.join(root, 'auto-3');
         // A face cached as IBM Plex Mono (terminal-green's only family): Inter's outlines, so it cannot pass for the fallback.
@@ -737,10 +889,10 @@ describe('styles', () => {
         fs.mkdirSync(cache, { recursive: true });
         fs.copyFileSync(path.join(FONTS_DIR, 'inter', 'inter-400.ttf'), path.join(cache, 'IBM Plex Mono-400.ttf'));
         const frame = async () => {
-            const framed = await run(['still', '--cwd', dir, '--style', 'terminal-green', '--at', 'last', '--scale', '0.25', '--no-install', ...SOFTWARE]);
+            const framed = await run(['still', '--cwd', dir, '--theme', 'terminal-green', '--at', 'last', '--scale', '0.25', '--no-install', ...SOFTWARE]);
             expect(framed.code).toBe(0);
-            const [style] = (framed.json as { styles: Array<{ fallbacks: unknown[]; stills: Array<{ file: string }> }>; messages: Array<{ text: string }> }).styles;
-            return { fallbacks: style.fallbacks, bytes: fs.readFileSync(style.stills[0].file), messages: (framed.json as { messages: Array<{ text: string }> }).messages };
+            const [theme] = (framed.json as { themes: Array<{ fallbacks: unknown[]; stills: Array<{ file: string }> }>; messages: Array<{ text: string }> }).themes;
+            return { fallbacks: theme.fallbacks, bytes: fs.readFileSync(theme.stills[0].file), messages: (framed.json as { messages: Array<{ text: string }> }).messages };
         };
         try {
             const cached = await frame();

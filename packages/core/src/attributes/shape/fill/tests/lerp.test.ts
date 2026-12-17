@@ -46,6 +46,21 @@ describe('colorOps.hex', () => {
     });
 });
 
+describe('colorOps.literal', () => {
+    it('reads CSS names, hex and colour functions, with an opacity suffix', () => {
+        expect(colorOps.literal('red')).toEqual([1, 0, 0, 1]);
+        expect(colorOps.literal('#00FF00')).toEqual([0, 1, 0, 1]);
+        expect(colorOps.literal('white/50')).toEqual([1, 1, 1, 0.5]);
+        expect(colorOps.literal('rgb(0 0 255)')).toEqual([0, 0, 1, 1]);
+    });
+
+    it('answers null for anything else, theme names included', () => {
+        expect(colorOps.literal('#12')).toBeNull();
+        expect(colorOps.literal('not-a-colour')).toBeNull();
+        expect(colorOps.literal('{accent}')).toBeNull();
+    });
+});
+
 describe('colorOps.resolve', () => {
     it('passes an already-normalized tuple through by reference', () => {
         const tuple: [number, number, number, number] = [0.2, 0.4, 0.6, 0.8];

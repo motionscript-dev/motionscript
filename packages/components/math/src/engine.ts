@@ -52,7 +52,7 @@ export type { Ticks } from './kit/ticks';
 export { boundsOfRuns, clamp, inflate, radians, runsToPath, stated } from './kit/geometry';
 export { CURVE_KEYS, curveValue, isCurve } from './kit/curve';
 export type { CurveValues } from './kit/curve';
-export { along, AXIS_COLOR, declareFormulas, drawLabels, drawn, intervalEntry, lerpInterval, loadFormulas, PLOT_COLOR, readInterval, withoutTips } from './kit/furniture';
+export { ACCENT_COLOR, along, AXIS_COLOR, declareFormulas, drawLabels, drawn, GRID_COLOR, INK_COLOR, intervalEntry, lerpInterval, loadFormulas, PLOT_COLOR, readInterval, withoutTips } from './kit/furniture';
 export type { Label, LabelStyle } from './kit/furniture';
 export {
     add, between, container, FOLLOW_COMMANDS, FOLLOW_STATE, followedQuad, grown, heading, outlineBounds, OWN_FRAME, resting,

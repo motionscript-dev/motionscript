@@ -31,8 +31,9 @@ export function sameEffectAxis(a: EffectAxis, b: EffectAxis): boolean {
 }
 
 /**
- * Colour options are stored **as authored** (CSS string, theme alias or tuple), not parsed at build time, so a
- * raw effect literal behaves like the builder form and a theme alias resolves against the current `setTheme`.
+ * Colour options are stored **as authored** (CSS string, theme name or tuple), not parsed at build time, so a
+ * raw effect literal behaves like the builder form. A name resolves against the theme in scope (`withTheme`); a
+ * renderer that packs effects after the frame is recorded parses them as it records (`resolveEffectColors`).
  */
 export function resolveEffectColor(color: Color): NormalizedColor {
     return Array.isArray(color) ? color : parseColor(color);

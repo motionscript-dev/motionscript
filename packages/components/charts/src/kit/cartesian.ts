@@ -10,6 +10,7 @@ import {
   type Node2D,
   type Size2D,
   type TextStyle,
+  type ThemeTextName,
 } from "@motionscript/sdk"
 
 import { sizeOf, type CartesianStyle, type LegendPosition } from "./style"
@@ -105,11 +106,11 @@ export function laidOutSize(node: Node2D | undefined): Size2D {
 /**
  * A text style as props bound to `read`, so a style tween reaches text built
  * once. Only the keys set at build are bound: an unset family stays unset, so
- * the host's default face still applies.
+ * the theme's `variant` style, else the host's default face, still applies.
  */
-export function boundText(read: () => TextStyle): Record<string, unknown> {
+export function boundText(read: () => TextStyle, variant: ThemeTextName = "label"): Record<string, unknown> {
   const keys = Object.keys(textOps.styleProps(read())) as (keyof TextStyle)[]
-  const props: Record<string, unknown> = {}
+  const props: Record<string, unknown> = { variant }
   for (const key of keys) props[key] = () => read()[key]
   return props
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { Registry } from "@motionscript/sdk"
+import { fillOps, Registry } from "@motionscript/sdk"
+import { withTheme } from "@motionscript/core"
 
 import { GeoBorder } from "./border"
 import { GeoGlobe, GeoGlobe3d } from "./globe"
@@ -43,5 +44,11 @@ describe("the geo package's node types", () => {
         expect(props).toEqual(expect.arrayContaining([...GLOBE_PROPS, "radius", "x", "rotationX"]))
         expect(props).not.toContain("stroke")
         expect([...(registry.node("geoGlobe3d")?.commands.keys() ?? [])]).toEqual(expect.arrayContaining(GLOBE_COMMANDS))
+    })
+
+    it("highlights in the theme's accent, else its own vermilion", () => {
+        const highlight = () => (new GeoGlobe.node({} as never) as unknown as { highlightFill: unknown }).highlightFill
+        expect(withTheme({ colors: { accent: "#00ff00" } }, highlight)).toEqual(fillOps.resolve("#00ff00"))
+        expect(highlight()).toEqual(fillOps.resolve("#e4572e"))
     })
 })

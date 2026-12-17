@@ -17,7 +17,10 @@ import { FONTS_DIR } from '../paths.js';
 import { CliError } from '../output.js';
 import { resolveProject } from '../project.js';
 import { cacheFamilies, copyFamily, fontCacheDir } from '../font-cache.js';
-import { COLOR_TOKENS, ENERGIES, ENTRANCES, loadStyles, matchesTag, pickAuto, themeFor, TYPE_PRESETS, withTheme } from '../styles.js';
+import { compileTheme, type Theme } from '@motionscript/sdk/theme';
+import {
+    baseOf as themeBase, COLOR_TOKENS, ENERGIES, ENTRANCES, loadThemes, matchesTag, pickAuto, resolveTheme, sourceOf, TEXT_STYLES, themeGuide, tokensFor, withTheme,
+} from '../themes.js';
 
 const scratch: string[] = [];
 function tempDir(): string {
@@ -309,39 +312,55 @@ describe('projects', () => {
     });
 });
 
-describe('the style library', () => {
-    const library = loadStyles();
+describe('the built-in themes', () => {
+    const library = loadThemes();
+    const tokens = new Map(library.map((t) => [t.id, compileTheme(t)]));
+    const colorsOf = (t: Theme) => tokens.get(t.id)!.colors as Record<string, string>;
+    const energy = (t: Theme) => t.tags?.energy as string;
+    const words = (t: Theme, key: string) => (t.tags?.[key] ?? []) as string[];
 
-    it('holds about twenty styles, each a whole theme over the same tokens and presets', () => {
+    it('holds about twenty themes, each over the same colours and text styles', () => {
         expect(library.length).toBeGreaterThanOrEqual(20);
-        expect(new Set(library.map((s) => s.id)).size).toBe(library.length);
-        for (const style of library) {
-            expect(style.id).toMatch(/^[a-z0-9-]+$/);
-            expect(Object.keys(style.theme.colors).sort()).toEqual([...COLOR_TOKENS].sort());
-            for (const hex of Object.values(style.theme.colors)) expect(hex).toMatch(/^#[0-9A-F]{6}$/);
-            expect(Object.keys(style.theme.typography).sort()).toEqual([...TYPE_PRESETS].sort());
-            const families = new Set(style.fonts.map((f) => f.family));
-            for (const preset of Object.values(style.theme.typography)) {
-                expect(families, `${style.id} fetches ${preset.fontFamily}`).toContain(preset.fontFamily);
-                expect(COLOR_TOKENS, `${style.id} fills with a token`).toContain(preset.fill);
+        expect(new Set(library.map((t) => t.id)).size).toBe(library.length);
+        for (const theme of library) {
+            expect(theme.id).toMatch(/^[a-z0-9-]+$/);
+            expect(theme.format).toBe(1);
+            expect(theme.extends).toBeUndefined();
+            expect(theme.colors.map((c) => c.id)).toEqual(expect.arrayContaining([...COLOR_TOKENS]));
+            const extra = theme.colors.filter((c) => !(COLOR_TOKENS as readonly string[]).includes(c.id));
+            for (const color of extra) expect(color.group, `${theme.id}: ${color.id} beyond the conventional colours is a base colour`).toBe('Base');
+            for (const color of theme.colors) {
+                for (const value of typeof color.value === 'string' ? [color.value] : Object.values(color.value)) expect(value).toMatch(/^(#[0-9A-F]{6}|\{[a-z0-9-]+\})$/);
             }
-            for (const font of style.fonts) expect(['Inter', 'JetBrains Mono']).toContain(font.fallback);
-            expect(ENTRANCES).toContain(style.motion.entrance.kind);
-            expect(ENERGIES).toContain(style.tags.energy);
-            expect(style.motion.stagger).toBeGreaterThan(0);
-            expect(style.background.fill).toBe('background');
-            expect(style.tags.mood.length + style.tags.use.length).toBeGreaterThanOrEqual(3);
+            for (const mode of theme.modes ?? []) expect(Object.keys(compileTheme(theme, { mode: mode.id }).colors!)).toEqual(Object.keys(colorsOf(theme)));
+            expect(theme.text.map((t) => t.id).sort()).toEqual([...TEXT_STYLES].sort());
+            const fonts = new Set((theme.fonts ?? []).map((f) => f.id));
+            for (const style of theme.text) {
+                expect(fonts, `${theme.id} fetches ${style.font}`).toContain(style.font);
+                expect(COLOR_TOKENS, `${theme.id} colours text with a token`).toContain(style.color);
+            }
+            for (const font of theme.fonts ?? []) {
+                expect(font.source).toBe('google');
+                expect(['Inter', 'JetBrains Mono']).toContain(font.fallback);
+            }
+            expect(theme.roles).toMatchObject({ background: 'background', text: 'body' });
+            expect(Object.keys(tokens.get(theme.id)!.typography!).sort()).toEqual(['default', ...TEXT_STYLES].sort());
+            expect(colorsOf(theme)['series-1']).toBe(colorsOf(theme).primary);
+            expect(ENTRANCES).toContain(theme.motion?.entrance?.kind);
+            expect(ENERGIES).toContain(energy(theme));
+            expect(theme.motion?.stagger).toBeGreaterThan(0);
+            expect(words(theme, 'mood').length + words(theme, 'use').length).toBeGreaterThanOrEqual(3);
         }
     });
 
-    it('moves snappily: short entrances, tight staggers, slower only for a calm style or a line drawn on', () => {
-        for (const style of library) {
-            const { entrance, stagger } = style.motion;
-            const at = `${style.id}: ${entrance.kind} ${entrance.seconds}s, stagger ${stagger}s`;
+    it('moves snappily: short entrances, tight staggers, slower only for a calm theme or a line drawn on', () => {
+        for (const theme of library) {
+            const { entrance, stagger } = theme.motion as { entrance: { kind: string; seconds: number }; stagger: number };
+            const at = `${theme.id}: ${entrance.kind} ${entrance.seconds}s, stagger ${stagger}s`;
             if (entrance.kind === 'draw' || entrance.kind === 'type') {
                 expect(entrance.seconds, at).toBeLessThanOrEqual(1);
             } else {
-                expect(entrance.seconds, at).toBeGreaterThanOrEqual(style.tags.energy === 'calm' ? 0.45 : 0.25);
+                expect(entrance.seconds, at).toBeGreaterThanOrEqual(energy(theme) === 'calm' ? 0.45 : 0.25);
                 expect(entrance.seconds, at).toBeLessThanOrEqual(0.5);
             }
             expect(stagger, at).toBeGreaterThanOrEqual(0.05);
@@ -349,52 +368,100 @@ describe('the style library', () => {
         }
     });
 
-    it('looks different from one style to the next', () => {
-        const looks = library.map((s) => `${s.theme.colors.background} ${s.theme.colors.primary} ${s.theme.typography.title.fontFamily}`);
-        expect(new Set(looks).size).toBe(library.length);
-        const dark = library.filter((s) => parseInt(s.theme.colors.background.slice(1, 3), 16) < 0x40);
-        expect(dark.length).toBeGreaterThanOrEqual(6);
-        expect(library.length - dark.length).toBeGreaterThanOrEqual(6);
-        for (const energy of ENERGIES) expect(library.filter((s) => s.tags.energy === energy).length).toBeGreaterThanOrEqual(4);
+    it('has at least one theme in a light and a dark mode, its base colours aliased', () => {
+        const moded = library.filter((t) => (t.modes ?? []).length > 1);
+        expect(moded.map((t) => t.id)).toContain('graphite');
+        for (const theme of moded) {
+            const [light, dark] = (theme.modes ?? []).map((m) => compileTheme(theme, { mode: m.id }).colors as Record<string, string>);
+            expect(light.background).not.toBe(dark.background);
+            expect(light.ink).not.toBe(dark.ink);
+        }
     });
 
-    it('picks the least recently used style for auto, never the same twice in a row while others are left', () => {
+    it('looks different from one theme to the next', () => {
+        const looks = library.map((t) => `${colorsOf(t).background} ${colorsOf(t).primary} ${tokens.get(t.id)!.typography!.title.fontFamily}`);
+        expect(new Set(looks).size).toBe(library.length);
+        const dark = library.filter((t) => parseInt(colorsOf(t).background.slice(1, 3), 16) < 0x40);
+        expect(dark.length).toBeGreaterThanOrEqual(6);
+        expect(library.length - dark.length).toBeGreaterThanOrEqual(6);
+        for (const e of ENERGIES) expect(library.filter((t) => energy(t) === e).length).toBeGreaterThanOrEqual(4);
+    });
+
+    it('picks the least recently used theme for auto, never the same twice in a row while others are left', () => {
         const recent: Array<{ id: string; at: string }> = [];
         const picked: string[] = [];
         for (let i = 0; i < library.length; i++) {
-            const style = pickAuto(library, recent, undefined, () => 0.5);
-            picked.push(style.id);
-            recent.unshift({ id: style.id, at: '' });
+            const theme = pickAuto(library, recent, undefined, () => 0.5);
+            picked.push(theme.id);
+            recent.unshift({ id: theme.id, at: '' });
         }
         expect(new Set(picked).size).toBe(library.length);
-        // With every style used, the oldest comes round again.
+        // With every theme used, the oldest comes round again.
         expect(pickAuto(library, recent, undefined, () => 0.5).id).toBe(picked[0]);
         const calm = pickAuto(library, [], 'calm');
         expect(matchesTag(calm, 'calm')).toBe(true);
-        expect(() => pickAuto(library, [], 'nonsense')).toThrow(/No style is tagged/);
+        expect(() => pickAuto(library, [], 'nonsense')).toThrow(/No theme is tagged/);
     });
 
-    it('sets a family the project cannot render in its bundled fallback, and themes every clip that has its own', () => {
-        const style = library.find((s) => s.id === 'terminal-green')!;
-        const { theme, fallbacks } = themeFor(style, new Set(['Inter', 'JetBrains Mono']));
+    it('sets a family the project cannot render in its fallback, and themes every clip that has its own', () => {
+        const theme = library.find((t) => t.id === 'terminal-green')!;
+        const { tokens: compiled, fallbacks } = tokensFor(theme, new Set(['Inter', 'JetBrains Mono']));
         expect(fallbacks).toEqual([{ family: 'IBM Plex Mono', used: 'JetBrains Mono' }]);
-        expect(new Set(Object.values(theme.typography).map((p) => p.fontFamily))).toEqual(new Set(['JetBrains Mono']));
-        expect(themeFor(style, new Set(['IBM Plex Mono'])).fallbacks).toEqual([]);
+        expect(new Set(Object.values(compiled.typography!).map((p) => p.fontFamily))).toEqual(new Set(['JetBrains Mono']));
+        expect(tokensFor(theme, new Set(['IBM Plex Mono'])).fallbacks).toEqual([]);
 
+        const source = sourceOf(theme, undefined);
+        expect(source).toEqual({ id: 'terminal-green', revision: 1 });
         const doc = { kind: 'project', tracks: [{ clip: { theme: { colors: {} } } }, { clip: {} }] };
-        const themed = withTheme(doc, theme) as { theme: unknown; tracks: Array<{ clip: { theme?: unknown } }> };
-        expect(themed.theme).toBe(theme);
-        expect(themed.tracks[0].clip.theme).toBe(theme);
+        const themed = withTheme(doc, compiled, source) as { theme: unknown; themeSource: unknown; tracks: Array<{ clip: { theme?: unknown } }> };
+        expect(themed.theme).toBe(compiled);
+        expect(themed.themeSource).toBe(source);
+        expect(themed.tracks[0].clip.theme).toBe(compiled);
         expect(themed.tracks[1].clip.theme).toBeUndefined();
     });
 
-    it('starts a styled project with tokens and presets, not literals', () => {
-        const { theme } = themeFor(library[0], new Set());
-        const doc = starterDocument({ name: 'Hi', width: 1920, height: 1080, fps: 30, duration: 5, theme });
-        expect(doc.theme).toBe(theme);
+    it('starts a themed project with tokens and text styles, not literals', () => {
+        const { tokens: compiled } = tokensFor(library[0], new Set());
+        const themeSource = sourceOf(library[0], undefined);
+        const doc = starterDocument({ name: 'Hi', width: 1920, height: 1080, fps: 30, duration: 5, theme: compiled, themeSource });
+        expect(doc.theme).toBe(compiled);
+        expect(doc.themeSource).toEqual({ id: library[0].id, revision: 1 });
         const [root, title] = doc.tracks[0].clip.nodes;
         expect(root.props).toEqual({ fill: 'background' });
         expect(title.props).toEqual({ text: 'Hi', variant: 'title', opacity: 0 });
+    });
+
+    it('reads a theme from a path, and finds the theme it extends beside it or built in', () => {
+        const dir = tempDir();
+        const child: Theme = { format: 1, id: 'ours', name: 'Ours', extends: 'coral-dot', colors: [{ id: 'accent', name: 'Accent', value: '#00AAFF' }], text: [] };
+        fs.writeFileSync(path.join(dir, 'ours.theme.json'), JSON.stringify(child));
+        const { theme, file } = resolveTheme(library, 'ours.theme.json', dir);
+        expect(theme.id).toBe('ours');
+        expect(file).toBe(path.join(dir, 'ours.theme.json'));
+        const base = themeBase(theme, library, [dir])!;
+        expect(base.id).toBe('coral-dot');
+        expect(tokensFor(theme, new Set(), { base }).tokens.colors).toMatchObject({ accent: '#00AAFF', ink: '#16161C' });
+        expect(() => themeBase({ ...child, extends: 'nowhere' }, library, [dir])).toThrow(/neither beside it nor built in/);
+        expect(() => resolveTheme(library, 'nope', dir)).toThrow(/No theme "nope"/);
+    });
+
+    it('writes THEME.md with the guide, every colour and text style and their usage, fonts, motion and avoid', () => {
+        const theme: Theme = {
+            ...library.find((t) => t.id === 'green-chalkboard')!,
+            guide: '## Intent\nChalk, one line at a time.',
+            rules: [{ kind: 'maxPerFrame', color: 'accent', max: 1 }, { kind: 'textLength', style: 'title', maxWords: 5 }],
+        };
+        const md = themeGuide(theme, compileTheme(theme), sourceOf(theme, undefined));
+        expect(md).toMatch(/^# Green Chalkboard\n/);
+        expect(md).toContain('Theme `green-chalkboard`, revision 1.');
+        expect(md).toContain('## Intent\nChalk, one line at a time.');
+        expect(md).toContain('| `background` | #2B3B33 | Scene ground, with a fine grain over it. |');
+        expect(md).toMatch(/\| `title` \| Nunito \| \d+ \| \d+ \| `ink` \|/);
+        expect(md).toContain('`series-1` to `series-3` are `primary`, `secondary`, `accent`');
+        expect(md).toContain('## Motion');
+        expect(md).toContain('## Avoid');
+        expect(md).toContain('- At most 1 visible node paints with `accent` in any frame.');
+        expect(md).toContain('- A `title` text has at most 5 words.');
     });
 });
 

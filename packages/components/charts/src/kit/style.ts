@@ -10,7 +10,9 @@
 
 import {
   Types,
+  seriesColor,
   textOps,
+  themeColor,
   type Fill,
   type StrokeResolved,
   type Stroke as _Stroke,
@@ -26,13 +28,25 @@ import type { AxisConfig, ChartSeries, LegendConfig } from "./shared"
 /** The style family every chart shares; the built-in presets are written for it. */
 export const CHART_STYLE_FAMILY = "chart"
 
-/** The out-of-the-box series fills, cycled by series (or row) index. */
-export const CHART_PALETTE_DEFAULT = ["#4f8cff", "#2fbf8f", "#f5a524", "#e5547a", "#9b6cf0"] as const
+/** The `midnight` series fills, which the defaults fall back to with no theme. */
+const MIDNIGHT_SERIES = ["#4f8cff", "#2fbf8f", "#f5a524", "#e5547a", "#9b6cf0"] as const
+const MIDNIGHT_FOREGROUND = "#f4f4f5"
+const MIDNIGHT_MUTED = "#a1a1aa"
 
-/** The default ink of values, legend captions and centre text, on the dark stage. */
-export const CHART_FOREGROUND = "#f4f4f5"
-/** The default ink of axis markers, axis captions and spoke labels. */
-export const CHART_MUTED = "#a1a1aa"
+/**
+ * The out-of-the-box series fills, cycled by series (or row) index: the theme's `series-1`… where it has them, else
+ * the `midnight` fills. Five, so a theme's sixth series colour onwards is not read.
+ */
+export const CHART_PALETTE_DEFAULT = MIDNIGHT_SERIES.map((fill, i) => themeColor(seriesColor(i + 1), fill))
+
+/** The default ink of values, legend captions and centre text: the theme's `ink`, else a light grey for the dark stage. */
+export const CHART_FOREGROUND = themeColor("ink", MIDNIGHT_FOREGROUND)
+/** The default ink of axis markers, axis captions and spoke labels: the theme's `muted`. */
+export const CHART_MUTED = themeColor("muted", MIDNIGHT_MUTED)
+/** The default paint of grid lines, rings and spokes: the theme's `rule`. */
+export const CHART_RULE = themeColor("rule", "white/15")
+/** The default paint of a radial chart's track under each ring: the theme's `rule`. */
+export const CHART_TRACK = themeColor("rule", "white/10")
 
 export const CHART_SERIES = {
   /** A fill per series (a pie's or radial's per row), cycled; each may stack several paints. */
@@ -46,8 +60,8 @@ export const CHART_BACKGROUND = {
 
 export const GRID_BACKGROUND = {
   ...CHART_BACKGROUND,
-  /** Behind the plot only, under the grid lines; none by default. */
-  gridBackground: Types.fill([]),
+  /** Behind the plot only, under the grid lines: the theme's `surface`, else clear. */
+  gridBackground: Types.fill(themeColor("surface", "transparent")),
 }
 
 /** The figures printed by the marks, for a chart's `labels` group. */
@@ -57,7 +71,7 @@ export const VALUE_TEXT = {
 
 export const CARTESIAN_GRID = {
   /** The lines along the value ticks of a column chart (one per tick); empty draws none. */
-  horizontalGrid: Types.stroke({ weight: 2, fill: "white/15" }),
+  horizontalGrid: Types.stroke({ weight: 2, fill: CHART_RULE }),
   /** The lines under the category markers; empty draws none. */
   verticalGrid: Types.stroke([]),
 }
@@ -159,11 +173,11 @@ function rules(fill: string) {
   } satisfies ChartStylePreset
 }
 
-/** Ready-made looks, each stating every colour so applying one replaces the last. */
+/** Ready-made looks, each stating every colour so applying one replaces the last, the document's theme included. */
 export const CHART_STYLE_PRESETS = {
   midnight: {
-    seriesFills: [...CHART_PALETTE_DEFAULT],
-    ...inks(CHART_FOREGROUND, CHART_MUTED),
+    seriesFills: [...MIDNIGHT_SERIES],
+    ...inks(MIDNIGHT_FOREGROUND, MIDNIGHT_MUTED),
     ...rules("white/15"),
     track: "white/10",
     background: [],

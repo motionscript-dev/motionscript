@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { Graphics2D } from '@/render/graphics2d';
 import type { RenderContext2D } from '@/render/render-context2d';
 import type { Size2D } from '@/attributes/layout/size';
@@ -9,7 +9,7 @@ import { ManifestAssetCatalog } from '@/assets/catalog';
 import type { AssetManifest } from '@/assets/manifest';
 import { Node2D } from '@/components/trees/2d/node2d';
 import { DefaultTextStyle, Text } from "@/components/builtins/text/text";
-import { setTheme } from '@/attributes/shape/fill/color/parser';
+import { withTheme } from '@/attributes/shape/fill/color/parser';
 import { attachScope } from '@/components/trees/node/node.fixtures';
 import { FakeMeasureContext } from '@/runtime/runtime.fixtures';
 import type { TextState } from '@/render/descriptors/text';
@@ -60,7 +60,6 @@ function bareText(): Graphics2D {
     return new Graphics2D().text({ text: 'Hi', width: 100, height: 40 }).fill('white');
 }
 
-afterEach(() => setTheme());
 
 describe('text-style defaults on the render context', () => {
     it('fills an inherited family into a text op that names none', () => {
@@ -105,21 +104,23 @@ describe('text-style defaults on the render context', () => {
     });
 
     it("falls back to the theme's default typography preset with no scope open", () => {
-        setTheme({ typography: { default: { fontFamily: 'Inter', fontSize: 48 } } });
-        const ctx = new RecorderContext();
-        ctx.draw(bareText());
-        expect(ctx.textState()).toMatchObject({ fontFamily: 'Inter', fontSize: 48 });
+        withTheme({ typography: { default: { fontFamily: 'Inter', fontSize: 48 } } }, () => {
+            const ctx = new RecorderContext();
+            ctx.draw(bareText());
+            expect(ctx.textState()).toMatchObject({ fontFamily: 'Inter', fontSize: 48 });
+        });
     });
 
     it('pushTextStyle(null) refuses both the enclosing scope and the theme default', () => {
-        setTheme({ typography: { default: { fontFamily: 'Inter' } } });
-        const ctx = new RecorderContext();
-        ctx.pushTextStyle({ fontWeight: 700 });
-        ctx.pushTextStyle(null);
-        ctx.draw(bareText());
-        const state = ctx.textState();
-        expect(state.fontFamily).toBeUndefined();
-        expect(state.fontWeight).toBeUndefined();
+        withTheme({ typography: { default: { fontFamily: 'Inter' } } }, () => {
+            const ctx = new RecorderContext();
+            ctx.pushTextStyle({ fontWeight: 700 });
+            ctx.pushTextStyle(null);
+            ctx.draw(bareText());
+            const state = ctx.textState();
+            expect(state.fontFamily).toBeUndefined();
+            expect(state.fontWeight).toBeUndefined();
+        });
     });
 
     it('hands the very same Graphics2D through when nothing needs filling in', () => {
@@ -257,39 +258,43 @@ describe('asset discovery sees the inherited family', () => {
 
 describe('a variant on a drawn op', () => {
     it('resolves the named preset onto an op that states nothing', () => {
-        setTheme({ typography: { caption: { fontFamily: 'Lora', fontSize: 30 } } });
-        const ctx = new RecorderContext();
-        ctx.draw(new Graphics2D().text({ text: 'Hi', variant: 'caption' }));
-        expect(ctx.textState()).toMatchObject({ fontFamily: 'Lora', fontSize: 30 });
+        withTheme({ typography: { caption: { fontFamily: 'Lora', fontSize: 30 } } }, () => {
+            const ctx = new RecorderContext();
+            ctx.draw(new Graphics2D().text({ text: 'Hi', variant: 'caption' }));
+            expect(ctx.textState()).toMatchObject({ fontFamily: 'Lora', fontSize: 30 });
+        });
     });
 
     it('works with no scope open at all', () => {
         // The whole reason the walk is no longer gated on the ambient style: an
         // op naming a variant has something to inherit in an empty scope.
-        setTheme({ typography: { caption: { fontFamily: 'Lora' } } });
-        const ctx = new RecorderContext();
-        ctx.draw(new Graphics2D().text({ text: 'Hi', variant: 'caption' }));
-        expect(ctx.textState().fontFamily).toBe('Lora');
+        withTheme({ typography: { caption: { fontFamily: 'Lora' } } }, () => {
+            const ctx = new RecorderContext();
+            ctx.draw(new Graphics2D().text({ text: 'Hi', variant: 'caption' }));
+            expect(ctx.textState().fontFamily).toBe('Lora');
+        });
     });
 
     it('beats the enclosing scope but loses to the op itself', () => {
-        setTheme({ typography: { caption: { fontFamily: 'Lora', fontSize: 30 } } });
-        const ctx = new RecorderContext();
-        ctx.pushTextStyle({ fontFamily: 'Inter', fontWeight: 700 });
-        ctx.draw(new Graphics2D().text({ text: 'Hi', variant: 'caption', fontSize: 64 }));
-        const state = ctx.textState();
-        expect(state.fontFamily).toBe('Lora');   // variant over scope
-        expect(state.fontSize).toBe(64);          // op over variant
-        expect(state.fontWeight).toBe(700);       // scope where neither said
+        withTheme({ typography: { caption: { fontFamily: 'Lora', fontSize: 30 } } }, () => {
+            const ctx = new RecorderContext();
+            ctx.pushTextStyle({ fontFamily: 'Inter', fontWeight: 700 });
+            ctx.draw(new Graphics2D().text({ text: 'Hi', variant: 'caption', fontSize: 64 }));
+            const state = ctx.textState();
+            expect(state.fontFamily).toBe('Lora');   // variant over scope
+            expect(state.fontSize).toBe(64);          // op over variant
+            expect(state.fontWeight).toBe(700);       // scope where neither said
+        });
     });
 
     it('ignores a name nothing is registered under', () => {
         // A renamed preset should lose the styling, not fail to draw.
-        setTheme({ typography: { caption: { fontFamily: 'Lora' } } });
-        const ctx = new RecorderContext();
-        ctx.pushTextStyle({ fontFamily: 'Inter' });
-        ctx.draw(new Graphics2D().text({ text: 'Hi', variant: 'gone' }));
-        expect(ctx.textState().fontFamily).toBe('Inter');
+        withTheme({ typography: { caption: { fontFamily: 'Lora' } } }, () => {
+            const ctx = new RecorderContext();
+            ctx.pushTextStyle({ fontFamily: 'Inter' });
+            ctx.draw(new Graphics2D().text({ text: 'Hi', variant: 'gone' }));
+            expect(ctx.textState().fontFamily).toBe('Inter');
+        });
     });
 
     it('keeps the op list identity when the variant resolves to nothing', () => {

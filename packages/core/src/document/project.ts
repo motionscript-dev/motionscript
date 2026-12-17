@@ -1,5 +1,5 @@
 import type { Size2D } from "@/attributes/layout/size";
-import type { Theme } from "@/project/config";
+import type { ThemeSource, ThemeTokens } from "@/project/config";
 
 import type { ClipDocument, VisualDocument } from "./types";
 import { documentDuration } from "./types";
@@ -22,7 +22,9 @@ export interface ProjectDocument {
     fps?: number;
     /** Output canvas dimensions in pixels. Defaults to 1920×1080. */
     viewport?: Size2D;
-    theme?: Theme;
+    theme?: ThemeTokens;
+    /** Which theme `theme` was compiled from; never read when rendering. */
+    themeSource?: ThemeSource;
     /** Array position is paint order; the first entry is at the back. */
     tracks: Track[];
 }
@@ -72,6 +74,7 @@ export function asProjectDocument(
         fps: output.fps,
         viewport: output.viewport,
         theme: doc.theme,
+        ...(doc.themeSource !== undefined && { themeSource: doc.themeSource }),
         tracks: [{ id: "clip", clip: doc, duration: documentDuration(doc) }],
     };
 }

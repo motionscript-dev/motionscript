@@ -1,0 +1,193 @@
+{
+  "format": 1,
+  "id": "coral-dot",
+  "name": "Coral Dot",
+  "revision": 1,
+  "description": "Warm off-white paper, ink black, one coral dot that carries the film; a display serif over a clean sans.",
+  "tags": {
+    "mood": [
+      "confident",
+      "warm"
+    ],
+    "energy": "punchy",
+    "use": [
+      "promo",
+      "product",
+      "launch"
+    ]
+  },
+  "colors": [
+    {
+      "id": "background",
+      "name": "Background",
+      "value": "#FAF8F3",
+      "usage": "Scene ground: most of every frame."
+    },
+    {
+      "id": "surface",
+      "name": "Surface",
+      "value": "#FFFFFF",
+      "usage": "Panels, cards and chart plot areas."
+    },
+    {
+      "id": "ink",
+      "name": "Ink",
+      "value": "#16161C",
+      "usage": "Main text and strokes."
+    },
+    {
+      "id": "muted",
+      "name": "Muted",
+      "value": "#5F5E63",
+      "usage": "Secondary text and axis labels."
+    },
+    {
+      "id": "primary",
+      "name": "Primary",
+      "value": "#4673CF",
+      "usage": "Key shapes and the first data series."
+    },
+    {
+      "id": "secondary",
+      "name": "Secondary",
+      "value": "#8F8E94",
+      "usage": "Supporting shapes."
+    },
+    {
+      "id": "accent",
+      "name": "Accent",
+      "value": "#E96767",
+      "usage": "The one thing to look at."
+    },
+    {
+      "id": "rule",
+      "name": "Rule",
+      "value": "#E3DED3",
+      "usage": "Grid lines, dividers and borders."
+    }
+  ],
+  "fonts": [
+    {
+      "id": "dm-serif-display",
+      "family": "DM Serif Display",
+      "weights": [
+        400
+      ],
+      "source": "google",
+      "fallback": "Inter"
+    },
+    {
+      "id": "dm-sans",
+      "family": "DM Sans",
+      "weights": [
+        400,
+        500
+      ],
+      "source": "google",
+      "fallback": "Inter"
+    },
+    {
+      "id": "jetbrains-mono",
+      "family": "JetBrains Mono",
+      "weights": [
+        400
+      ],
+      "source": "google",
+      "fallback": "JetBrains Mono"
+    }
+  ],
+  "text": [
+    {
+      "id": "title",
+      "name": "Title",
+      "font": "dm-serif-display",
+      "fontSize": 140,
+      "fontWeight": 400,
+      "letterSpacing": -2,
+      "lineHeight": 1.05,
+      "color": "ink",
+      "usage": "One per scene: a few words."
+    },
+    {
+      "id": "heading",
+      "name": "Heading",
+      "font": "dm-serif-display",
+      "fontSize": 72,
+      "fontWeight": 400,
+      "letterSpacing": -1,
+      "lineHeight": 1.1,
+      "color": "ink",
+      "usage": "Section and slide headings."
+    },
+    {
+      "id": "body",
+      "name": "Body",
+      "font": "dm-sans",
+      "fontSize": 48,
+      "fontWeight": 400,
+      "lineHeight": 1.35,
+      "color": "ink",
+      "usage": "Running text; every text starts from it."
+    },
+    {
+      "id": "label",
+      "name": "Label",
+      "font": "dm-sans",
+      "fontSize": 24,
+      "fontWeight": 500,
+      "letterSpacing": 1,
+      "color": "muted",
+      "usage": "Labels, captions and axis text."
+    },
+    {
+      "id": "figure",
+      "name": "Figure",
+      "font": "dm-serif-display",
+      "fontSize": 240,
+      "fontWeight": 400,
+      "letterSpacing": -6,
+      "lineHeight": 1,
+      "color": "primary",
+      "usage": "A single number the scene is about."
+    }
+  ],
+  "roles": {
+    "background": "background",
+    "foreground": "ink",
+    "text": "body",
+    "accent": "accent",
+    "series": [
+      "primary",
+      "secondary",
+      "accent"
+    ]
+  },
+  "motion": {
+    "entrance": {
+      "kind": "pop",
+      "seconds": 0.4
+    },
+    "stagger": 0.07,
+    "eases": {
+      "enter": {
+        "kind": "out",
+        "args": {
+          "type": "back",
+          "overshoot": 1.7
+        }
+      },
+      "exit": {
+        "kind": "in",
+        "args": "cubic"
+      },
+      "move": {
+        "kind": "inOut",
+        "args": "cubic"
+      }
+    },
+    "overshoot": 1.7
+  },
+  "avoid": [
+    "coral for more than one object at a time"
+  ]
+}

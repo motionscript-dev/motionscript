@@ -1,6 +1,6 @@
 import {
     DEFAULT_OUTPUT, resolveProjectDocument,
-    type AssetManifest, type FrameSpec, type ProjectDocument, type Registry, type VisualDocument, type Size2D, type Theme,
+    type AssetManifest, type FrameSpec, type ProjectDocument, type Registry, type VisualDocument, type Size2D, type ThemeTokens,
 } from "@motionscript/core";
 import type { ScreenshotFormat } from "@motionscript/runtime";
 import type { RendererWasmOption } from "./renderer";
@@ -19,7 +19,7 @@ export type ScreenshotParams = RendererWasmOption & {
     scale?: number;
     manifest?: AssetManifest;
     /** Theme for a document that carries none of its own. */
-    theme?: Theme;
+    theme?: ThemeTokens;
     /** Which frame to capture. Defaults to the timeline's first. */
     frame?: FrameRef;
     /** Encoding format (default "png"). */

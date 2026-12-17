@@ -17,6 +17,7 @@ import {
     type Shading3D as _Shading3D,
     type Texture3D as _Texture3D,
 } from "@motionscript/sdk";
+import { INK_COLOR } from "../kit/furniture";
 import { meshEntries } from "./entries";
 import { drawLabel3D } from "./label3d";
 
@@ -33,7 +34,7 @@ export const PlotPoint3d = component3d({
         label: Types.text("", { animatable: false }),
         /** The height of the label's text, in scene units. */
         labelSize: Types.number(0.26, { min: 0.01, step: 0.01 }),
-        labelColor: Types.color("#e5e7eb"),
+        labelColor: Types.color(INK_COLOR),
         fontFamily: Types.text("", { animatable: false }),
     },
     load: (loader, s) => {

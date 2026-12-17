@@ -1,4 +1,4 @@
-import { RenderContext2D, Graphics2D, NormalizedColor, parseColor, lerpNumber } from "@motionscript/sdk";
+import { RenderContext2D, Graphics2D, NormalizedColor, parseColor, lerpNumber, themeColor } from "@motionscript/sdk";
 import type { CodeLayout, CodeMetrics } from "./layout";
 import type { IdLine } from "./tokens";
 import { windowProgress, moveProgress } from "./transitions";
@@ -6,18 +6,12 @@ import type { TokenState, StructuralTransition, RowBand, RowsTransition } from "
 import type { TokenAdvanceCache } from "./measure-cache";
 
 const DEFAULT_TOKEN_COLOR: NormalizedColor = [0.82, 0.84, 0.86, 1];
-const LINE_NUMBER_COLOR: NormalizedColor = [0.45, 0.5, 0.55, 1];
+/** The theme's `muted`, else a slate grey. */
+const LINE_NUMBER_COLOR = themeColor("muted", "rgb(45% 50% 55%)");
 
-// A listing asks for the same few theme colours on every token of every frame.
-const colorCache = new Map<string, NormalizedColor>();
+// `parseColor` caches per theme, so a token colour that names the theme follows the clip it is drawn in.
 function tokenColor(css: string | undefined): NormalizedColor {
-    if (!css) return DEFAULT_TOKEN_COLOR;
-    let hit = colorCache.get(css);
-    if (!hit) {
-        hit = parseColor(css);
-        colorCache.set(css, hit);
-    }
-    return hit;
+    return css ? parseColor(css) : DEFAULT_TOKEN_COLOR;
 }
 
 function lerpColor(from: NormalizedColor, to: NormalizedColor, t: number): NormalizedColor {
@@ -92,7 +86,7 @@ export function drawCode(draw: CodeCanvas, state: DrawCodeState): void {
                 y,
                 textAlign: 'left',
             })
-            .fill([{ type: "solid", color: LINE_NUMBER_COLOR, opacity }]));
+            .fill([{ type: "solid", color: parseColor(LINE_NUMBER_COLOR), opacity }]));
     };
 
     const drawToken = (text: string, x: number, y: number, color: NormalizedColor, opacity: number): void => {

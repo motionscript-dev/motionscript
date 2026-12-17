@@ -1,0 +1,189 @@
+{
+  "format": 1,
+  "id": "dark-lecture",
+  "name": "Dark Lecture",
+  "revision": 1,
+  "description": "One idea at a time on a black stage: warm white serif, one yellow for the word that matters.",
+  "tags": {
+    "mood": [
+      "thoughtful",
+      "quiet"
+    ],
+    "energy": "calm",
+    "use": [
+      "lecture",
+      "essay",
+      "documentary"
+    ]
+  },
+  "colors": [
+    {
+      "id": "background",
+      "name": "Background",
+      "value": "#0A0A0A",
+      "usage": "Scene ground: most of every frame."
+    },
+    {
+      "id": "surface",
+      "name": "Surface",
+      "value": "#161616",
+      "usage": "Panels, cards and chart plot areas."
+    },
+    {
+      "id": "ink",
+      "name": "Ink",
+      "value": "#F5F3EE",
+      "usage": "Main text and strokes."
+    },
+    {
+      "id": "muted",
+      "name": "Muted",
+      "value": "#A9A6A0",
+      "usage": "Secondary text and axis labels."
+    },
+    {
+      "id": "primary",
+      "name": "Primary",
+      "value": "#FFD447",
+      "usage": "Key shapes and the first data series."
+    },
+    {
+      "id": "secondary",
+      "name": "Secondary",
+      "value": "#F5F3EE",
+      "usage": "Supporting shapes."
+    },
+    {
+      "id": "accent",
+      "name": "Accent",
+      "value": "#FFD447",
+      "usage": "The one thing to look at."
+    },
+    {
+      "id": "rule",
+      "name": "Rule",
+      "value": "#3A3A3A",
+      "usage": "Grid lines, dividers and borders."
+    }
+  ],
+  "fonts": [
+    {
+      "id": "instrument-serif",
+      "family": "Instrument Serif",
+      "weights": [
+        400
+      ],
+      "source": "google",
+      "fallback": "Inter"
+    },
+    {
+      "id": "jetbrains-mono",
+      "family": "JetBrains Mono",
+      "weights": [
+        400
+      ],
+      "source": "google",
+      "fallback": "JetBrains Mono"
+    },
+    {
+      "id": "inter-tight",
+      "family": "Inter Tight",
+      "weights": [
+        500
+      ],
+      "source": "google",
+      "fallback": "Inter"
+    }
+  ],
+  "text": [
+    {
+      "id": "title",
+      "name": "Title",
+      "font": "instrument-serif",
+      "fontSize": 200,
+      "fontWeight": 400,
+      "letterSpacing": -4,
+      "lineHeight": 1.05,
+      "color": "ink",
+      "usage": "One per scene: a few words."
+    },
+    {
+      "id": "heading",
+      "name": "Heading",
+      "font": "instrument-serif",
+      "fontSize": 116,
+      "fontWeight": 400,
+      "letterSpacing": -2,
+      "lineHeight": 1.1,
+      "color": "ink",
+      "usage": "Section and slide headings."
+    },
+    {
+      "id": "body",
+      "name": "Body",
+      "font": "instrument-serif",
+      "fontSize": 52,
+      "fontWeight": 400,
+      "lineHeight": 1.35,
+      "color": "ink",
+      "usage": "Running text; every text starts from it."
+    },
+    {
+      "id": "label",
+      "name": "Label",
+      "font": "inter-tight",
+      "fontSize": 28,
+      "fontWeight": 500,
+      "color": "muted",
+      "usage": "Labels, captions and axis text."
+    },
+    {
+      "id": "figure",
+      "name": "Figure",
+      "font": "instrument-serif",
+      "fontSize": 580,
+      "fontWeight": 400,
+      "letterSpacing": -10,
+      "lineHeight": 1,
+      "color": "primary",
+      "usage": "A single number the scene is about."
+    }
+  ],
+  "roles": {
+    "background": "background",
+    "foreground": "ink",
+    "text": "body",
+    "accent": "accent",
+    "series": [
+      "primary",
+      "secondary",
+      "accent"
+    ]
+  },
+  "motion": {
+    "entrance": {
+      "kind": "fade",
+      "seconds": 0.5
+    },
+    "stagger": 0.12,
+    "eases": {
+      "enter": {
+        "kind": "out",
+        "args": "cubic"
+      },
+      "exit": {
+        "kind": "in",
+        "args": "cubic"
+      },
+      "move": {
+        "kind": "inOut",
+        "args": "sine"
+      }
+    },
+    "overshoot": 1
+  },
+  "avoid": [
+    "more than one yellow word per frame",
+    "busy backgrounds"
+  ]
+}

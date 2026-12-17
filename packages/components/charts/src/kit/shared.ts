@@ -12,6 +12,7 @@
 
 import {
   lerpNumber,
+  themeColor,
   type DataRecord,
   type Fill,
   type Insets,
@@ -158,15 +159,11 @@ export function settleAxisDomain(domain: AxisDomainConfig, drawn: (domain: AxisD
   return lerpAxisDomain(settleAxisDomain(blend.from, drawn), settleAxisDomain(blend.to, drawn), blend.t)
 }
 
-/** The colour tokens the default themes are built from: a dark plot panel with warm-grey axis furniture. */
+/** The default axis furniture: the theme's `rule` and `muted`, else warm greys. */
 const CHART_PALETTE = {
-  plotFill: "#15130e",
-  borderColor: "#4a4036",
-  gridColor: "#2c2820",
+  gridColor: themeColor("rule", "#2c2820"),
   /** Axis markers, axis captions and legend labels. */
-  markerColor: "#8a7f70",
-  /** A spotlit region's dashed rules and wash. */
-  regionColor: "#d99a3a",
+  markerColor: themeColor("muted", "#8a7f70"),
 } as const
 
 /** Opacity an un-spotlighted series fades to, mark and legend entry alike. */

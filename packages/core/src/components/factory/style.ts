@@ -140,10 +140,10 @@ export function paletteDef(initial: readonly Fill[]): TypeDef {
  * key, the face and style stepping at the midpoint.
  */
 export function typographyDef(initial: TextStyle): TypeDef {
-    const base = textOps.resolveStyle(initial, {});
     return {
         default: initial,
-        mapper: (value: TextStyle | null | undefined, previous?: TextStyle) => textOps.resolveStyle(value ?? {}, previous ?? base),
+        // `initial` itself, not resolved up front: its colours resolve as it is written, against that node's theme.
+        mapper: (value: TextStyle | null | undefined, previous?: TextStyle) => textOps.resolveStyle(value ?? {}, previous ?? initial),
         tween: (from: TextStyle, to: TextStyle, t: number) => textOps.lerpStyle(from, to, t),
         editor: { kind: "typography" },
         private: false,

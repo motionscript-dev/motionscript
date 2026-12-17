@@ -225,3 +225,25 @@ Ruled out: a separate brush-stroke node (no tween, no brush on a rect's border);
 - Recorded strokes keep their timing (`ms`), so `pace: 'recorded'` replays a drawing as it was made.
 - A stroke with pressure all `1` and no pen profile adds no profile, so a plain sketch draws as a plain stroke.
 
+
+## A theme is a scope a clip enters, not a process setting
+
+Status: accepted
+
+### Context
+
+The theme was one registry on `globalThis` that `setTheme` replaced, and a session re-applied its project's theme before the work it started itself. Work it did not start (a clock tick, a repaint, a binding a host read, a renderer resolving colours after the frame was recorded) ran in whichever theme was set last, so two sessions, an export beside a preview, or two tracks with their own clip themes, resolved each other's colours. Re-applying before every entry point is a symptom fix: any new entry point forgets it.
+
+### Decision
+
+- **A clip owns its theme**: its own `theme`, else the project's, prepared once (`themeScope`). Its `ClipInstance` enters that scope (`withTheme`) around every synchronous piece of work on its tree; the store and the controller go through `ClipInstance.run` for anything else.
+- **The scope is synchronous only.** `withTheme` restores the previous scope in `finally` and refuses a callback that returns a promise, so interleaved async work can never leave a scope behind.
+- **What resolves later takes its scope with it.** A prop binding keeps the scope it was bound in; the renderer parses effect colours as it records them and keeps a 3D scene's scope for its encode.
+
+Ruled out: a theme argument threaded through every resolver (every attribute op and every component that draws would carry it, including kits); a global set before each entry point (the bug above); resolving every colour when a document loads (a bound or commanded colour is only known at its time).
+
+### Consequences
+
+- Sessions with different themes run interleaved in one process, and a track's clip theme is honoured.
+- A colour resolved at module load, outside any scope, is unthemed for good: a default stays a string until it is written (`themeColor`).
+- Code that parses a colour outside a clip's work (a host panel, a test) passes a scope (`parseColor(css, scope)`) or wraps the work in `withTheme`.

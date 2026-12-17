@@ -14,6 +14,7 @@ import {
     type Stroke as _Stroke,
     type StrokeResolved as _StrokeResolved,
 } from "@motionscript/sdk";
+import { ACCENT_COLOR } from "../kit/furniture";
 import { listed, painted } from "../kit/component";
 import {
     add, between, container, FOLLOW_COMMANDS, FOLLOW_STATE, followedQuad, grown, heading, outlineBounds, OWN_FRAME, type FollowValues, type Quad,
@@ -91,7 +92,7 @@ function outline(s: EmphasisValues, parted: NodeView | null): PathCommand[] {
 export const EmphasisMark = component2d({
     key: "emphasisMark",
     state,
-    defaults: { stroke: { weight: 3, fill: "#facc15", align: "center", cap: "round", join: "round" }, width: "hug", height: "hug" },
+    defaults: { stroke: { weight: 3, fill: ACCENT_COLOR, align: "center", cap: "round", join: "round" }, width: "hug", height: "hug" },
     commands: FOLLOW_COMMANDS,
     measure: () => ({ width: 0, height: 0 }),
     bounds: (_size, s) => outlineBounds(outline(s, container(null, s))),

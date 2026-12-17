@@ -7,14 +7,16 @@ import type { Context } from '../context.js';
 import { KIT_PACKAGES } from '../kits.js';
 import { scanAssets } from '../manifest.js';
 import { CliError, type Outcome } from '../output.js';
-import { cliVersion } from '../paths.js';
 import { cacheFamilies, copyFamily } from '../font-cache.js';
 import { DEFAULT_DOCUMENT } from '../project.js';
-import { loadStyles, pickAuto, readRecent, recordPick, styleById, themeFor, type Style } from '../styles.js';
+import type { Theme, ThemeSource, ThemeTokens } from '@motionscript/sdk/theme';
+import { mergeTheme } from '@motionscript/sdk/theme';
+import { baseOf, compile, copyThemeAssets, loadThemes, pickAuto, PROJECT_THEMES, readRecent, recordPick, resolveTheme, sourceOf, themeGuide, tokensFor } from '../themes.js';
+import { cliVersion, THEMES_DIR } from '../paths.js';
 
 /** The starter scene; with a theme, its colours and type are the theme's tokens and presets instead of literals. */
-export function starterDocument(options: { name: string; width: number; height: number; fps: number; duration: number; theme?: Style['theme'] }) {
-    const { name, width, height, fps, duration, theme } = options;
+export function starterDocument(options: { name: string; width: number; height: number; fps: number; duration: number; theme?: ThemeTokens; themeSource?: ThemeSource }) {
+    const { name, width, height, fps, duration, theme, themeSource } = options;
     const title = theme
         ? { text: name, variant: 'title', opacity: 0 }
         : { text: name, fontSize: Math.round(Math.min(width, height) / 10), fill: '#ffffff', opacity: 0 };
@@ -25,6 +27,7 @@ export function starterDocument(options: { name: string; width: number; height: 
         fps,
         viewport: { width, height },
         ...(theme && { theme }),
+        ...(themeSource && { themeSource }),
         tracks: [
             {
                 id: 'scene-1',
@@ -78,8 +81,20 @@ export async function init(ctx: Context): Promise<Outcome> {
         written.push(path.relative(dir, file));
     };
     fs.mkdirSync(path.join(dir, 'public'), { recursive: true });
-    const styled = flags.style !== undefined ? await styleProject(ctx, path.join(dir, 'public')) : undefined;
-    write(documentPath, `${JSON.stringify(starterDocument({ name, width, height, fps, duration, theme: styled?.theme }), null, 2)}\n`);
+    const themed = flags.theme !== undefined ? await themeProject(ctx, path.join(dir, 'public')) : undefined;
+    write(documentPath, `${JSON.stringify(starterDocument({ name, width, height, fps, duration, theme: themed?.tokens, themeSource: themed?.source }), null, 2)}\n`);
+    if (themed) {
+        // A theme from a file travels with the project (with a base from a file), so `check` can still read it; a
+        // built-in is found by id.
+        for (const own of themed.files) write(path.join(dir, PROJECT_THEMES, `${own.id}.theme.json`), `${JSON.stringify(own, null, 2)}\n`);
+        write(path.join(dir, 'THEME.md'), themeGuide(themed.merged, themed.tokens, themed.source));
+    }
+    if (themed) {
+        for (const asset of themed.assets) {
+            if (asset.missing) ctx.io.err(`warning: the theme's asset ${asset.id} names ${asset.src}, which is not beside the theme file; it was not copied.`);
+            else written.push(path.join('public', asset.path));
+        }
+    }
     write(path.join(dir, '.gitignore'), 'out/\nnode_modules/\n.motionscript/\n', true);
 
     let installed: boolean | undefined;
@@ -116,38 +131,54 @@ export async function init(ctx: Context): Promise<Outcome> {
         json: {
             dir, document: documentPath, mode, size: { width, height }, fps, files: written,
             ...(installed !== undefined && { installed }),
-            ...(styled && { style: { id: styled.style.id, name: styled.style.name, fonts: styled.fonts, fallbacks: styled.fallbacks } }),
+            ...(themed && { theme: { ...themed.source, name: themed.theme.name, modes: (themed.merged.modes ?? []).map((m) => m.id), fonts: themed.fonts, fallbacks: themed.fallbacks, assets: themed.assets } }),
         },
         text: [
             `Created a ${width}×${height} ${mode} project in ${dir}`,
-            ...(styled ? [`  in the style ${styled.style.name} (${styled.style.id})${styled.fallbacks.length ? `; ${styled.fallbacks.map((f) => `${f.family} set in ${f.used}`).join(', ')} until \`motionscript fonts add\` can fetch it` : ''}`] : []),
+            ...(themed ? [`  in the theme ${themed.theme.name} (${themed.theme.id})${themed.fallbacks.length ? `; ${themed.fallbacks.map((f) => `${f.family} set in ${f.used}`).join(', ')} until \`motionscript fonts add\` can fetch it` : ''}`] : []),
             ...written.map((f) => `  ${f}`),
             '',
-            'Next: edit video.json, then `motionscript check` and `motionscript still --at 1s`.',
+            themed ? 'Next: read THEME.md, edit video.json, then `motionscript check` and `motionscript still --at 1s`.' : 'Next: edit video.json, then `motionscript check` and `motionscript still --at 1s`.',
         ].join('\n'),
     };
 }
 
 /**
- * `--style <id|auto>` (`auto` with `--tag`): the style's fonts copied into public/fonts from the machine's font
- * cache, fetched into it first unless `--no-install`; each one that cannot be had is set in its bundled fallback,
- * and the pick is recorded for the next `auto`.
+ * `--theme <id|auto|path>` (`auto` with `--tag`, `--mode` for a theme with modes): the theme compiled, its fonts
+ * copied into public/fonts from the machine's font cache, fetched into it first unless `--no-install`; each one that
+ * cannot be had is set in its fallback, and a built-in pick is recorded for the next `auto`.
  */
-async function styleProject(ctx: Context, publicDir: string): Promise<{ style: Style; theme: Style['theme']; fonts: string[]; fallbacks: Array<{ family: string; used: string }> }> {
-    const { flags } = ctx.inv;
-    const library = loadStyles();
-    const requested = flags.style!.trim().toLowerCase();
-    const style = requested === 'auto' ? pickAuto(library, readRecent(ctx.env), flags.tag) : styleById(library, requested);
+async function themeProject(ctx: Context, publicDir: string): Promise<{
+    theme: Theme;
+    merged: Theme;
+    files: Theme[];
+    tokens: ThemeTokens;
+    source: ThemeSource;
+    fonts: string[];
+    fallbacks: Array<{ family: string; used: string }>;
+    assets: ReturnType<typeof copyThemeAssets>;
+}> {
+    const { flags, cwd } = ctx.inv;
+    const library = loadThemes();
+    const requested = flags.theme!.trim();
+    const { theme, file } = requested.toLowerCase() === 'auto' ? { theme: pickAuto(library, readRecent(ctx.env), flags.tag), file: undefined } : resolveTheme(library, requested, cwd);
+    const base = baseOf(theme, library, file ? [path.dirname(file)] : []);
+    const merged = base ? mergeTheme(base, theme) : theme;
+    compile(theme, { base, mode: flags.mode }); // Refuse a broken theme before fetching its fonts.
     const familiesIn = () => new Set(Object.values(scanAssets(publicDir, { ffprobe: null }).manifest.font).map((f) => f.fontFamily));
     const before = familiesIn();
-    const wanted = style.fonts.map((f) => f.family).filter((family) => !before.has(family));
+    const wanted = (merged.fonts ?? []).filter((f) => f.source === 'google').map((f) => f.family).filter((family) => !before.has(family));
     const { cached, failed } = await cacheFamilies(ctx.env, wanted, { offline: Boolean(flags['no-install']) });
     for (const family of cached) copyFamily(family, publicDir);
-    for (const { family, reason } of failed) if (!flags['no-install']) ctx.io.err(`warning: ${family} could not be fetched (${reason}); its bundled fallback stands in.`);
-    const fetched = cached.map((c) => c.family);
-    const { theme, fallbacks } = themeFor(style, familiesIn());
-    recordPick(ctx.env, style.id);
-    return { style, theme, fonts: fetched, fallbacks };
+    for (const { family, reason } of failed) if (!flags['no-install']) ctx.io.err(`warning: ${family} could not be fetched (${reason}); its fallback stands in.`);
+    const { tokens, fallbacks } = tokensFor(theme, familiesIn(), { base, mode: flags.mode });
+    if (!file) recordPick(ctx.env, theme.id);
+    const files = file ? [theme, ...(base && !library.includes(base) ? [base] : [])] : [];
+    const themeDir = file ? path.dirname(file) : THEMES_DIR;
+    const baseDir = base && !library.includes(base) ? themeDir : THEMES_DIR;
+    const own = new Set((theme.assets ?? []).map((a) => a.id));
+    const assets = copyThemeAssets(merged, (id) => (own.has(id) ? themeDir : baseDir), publicDir);
+    return { theme, merged, files, tokens, source: sourceOf(merged, flags.mode), fonts: cached.map((c) => c.family), fallbacks, assets };
 }
 
 /** `init --component <name>`: `components/<slug>/node.tsx` in the project at `dir`, which a document names by its key. */

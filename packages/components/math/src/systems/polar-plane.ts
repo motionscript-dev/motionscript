@@ -21,7 +21,7 @@ import {
 } from "@motionscript/sdk";
 import { listed, PAINT, PAINT_COMMANDS } from "../kit/component";
 import { cartesianMap, type CoordinateMap } from "../kit/coords";
-import { AXIS_COLOR, drawLabels, type Label } from "../kit/furniture";
+import { AXIS_COLOR, drawLabels, GRID_COLOR, type Label } from "../kit/furniture";
 import { radians } from "../kit/geometry";
 import { BACKDROP, drawSystem, systemLayout, systemMap, systemOpenPlane, systemProvides, systemSize } from "../kit/system";
 import { formatTick, ticksFor } from "../kit/ticks";
@@ -40,7 +40,7 @@ const state = {
     spokes: Types.number(12, { min: 0, max: 72, step: 1, animatable: false }),
     angleUnit: listed(["degrees", "radians"], "degrees", { animatable: false }),
     /** The inner rings and the spokes. */
-    gridStroke: Types.stroke({ weight: 1.25, fill: "#3b4658", align: "center" }),
+    gridStroke: Types.stroke({ weight: 1.25, fill: GRID_COLOR, align: "center" }),
     /** A number at each ring, and an angle at each spoke. */
     labels: Types.boolean(true, { animatable: false }),
     labelSize: Types.number(16, { min: 1, unit: "px" }),

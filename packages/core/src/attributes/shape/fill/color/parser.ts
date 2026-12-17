@@ -1,7 +1,7 @@
 /**
- * CSS colour string -> normalized [R, G, B, A] tuple (0-1, for GPU uniforms). Accepts named colours (CSS plus theme
- * aliases via {@link setTheme}), hex, rgb/hsl, lab/lch, oklab/oklch and a Tailwind-style opacity suffix (`"white/10"`).
- * No DOM, no `getComputedStyle`.
+ * CSS colour string -> normalized [R, G, B, A] tuple (0-1, for GPU uniforms). Accepts named colours (CSS plus the
+ * names of the theme in scope, see {@link withTheme}), `var(--token, fallback)`, hex, rgb/hsl, lab/lch, oklab/oklch and
+ * a Tailwind-style opacity suffix (`"white/10"`). No DOM, no `getComputedStyle`.
  */
 
 import { CSS_COLOR_MAP } from './constants';
@@ -71,77 +71,142 @@ function finiteColor(color: NormalizedColor): NormalizedColor | null {
     return color.every(Number.isFinite) ? color : null;
 }
 
-// Use a globalThis key so multiple bundled copies of this module (e.g. the
-// prebuilt player bundle and the Vite-compiled user code) share one map.
+// The active scope sits on `globalThis` so separately bundled copies of this module (a prebuilt player bundle and
+// compiled user code) read the one a session entered.
 const _g = globalThis as Record<string, unknown>;
-if (!_g.__msThemeMap) _g.__msThemeMap = new Map<string, NormalizedColor>();
-const THEME_COLOR_MAP = _g.__msThemeMap as Map<string, NormalizedColor>;
 
-// Colours already parsed, by the string as given: a scene repeats its strings every
-// frame. Shared like the theme, and cleared with it, since a name resolves through it.
-if (!_g.__msParsedColors) _g.__msParsedColors = new Map<string, NormalizedColor>();
-const PARSED = _g.__msParsedColors as Map<string, NormalizedColor>;
-
-// Typography presets share the same global-map pattern so bundled copies read one registry.
-if (!_g.__msTypographyMap) _g.__msTypographyMap = new Map<string, Record<string, unknown>>();
-const TYPOGRAPHY_MAP = _g.__msTypographyMap as Map<string, Record<string, unknown>>;
-
-// Structural mirror of `Theme` declared locally so this module stays a leaf (`config.ts` imports `Color` from
-// here; importing `Theme` back would be a cycle). Typography presets are stored opaquely, hence the loose `object`.
+// Structural mirror of `ThemeTokens` declared locally so this module stays a leaf (`config.ts` imports `Color` from
+// here; importing `ThemeTokens` back would be a cycle). Typography presets are stored opaquely, hence the loose `object`.
 type ColorTokenInput = Color | { [key: string]: ColorTokenInput };
 interface ThemeInput {
     colors?: Record<string, ColorTokenInput>;
     typography?: Record<string, object>;
 }
 
-/** Flattens nested colour groups into dash-joined lowercase keys (`brand-500`), parsing each leaf. Arrays and strings are leaves. */
+/**
+ * A theme ready to resolve against: its colours flattened (`blue-500`) and parsed, its typography presets by
+ * lowercase name. Made by {@link themeScope}; entered with {@link withTheme}.
+ */
+export interface ThemeScope {
+    readonly colors: ReadonlyMap<string, NormalizedColor>;
+    readonly typography: ReadonlyMap<string, Readonly<Record<string, unknown>>>;
+    /** @internal Colours already parsed against this scope, by the string as given: a scene repeats its strings every frame. */
+    readonly _parsed: Map<string, NormalizedColor>;
+}
+
+function emptyScope(): ThemeScope {
+    return { colors: new Map(), typography: new Map(), _parsed: new Map() };
+}
+
+if (!_g.__msNoTheme) _g.__msNoTheme = emptyScope();
+/** The scope with no theme: CSS names, hex and colour functions only, and no typography presets. */
+export const NO_THEME = _g.__msNoTheme as ThemeScope;
+
+if (!_g.__msActiveTheme) _g.__msActiveTheme = { current: NO_THEME };
+const ACTIVE = _g.__msActiveTheme as { current: ThemeScope };
+
+const SCOPES = new WeakMap<object, ThemeScope>();
+
+/**
+ * `tokens` ready to resolve against, made once per tokens object. A colour may name one listed before it
+ * (`accent: "coral"`). `null`, `undefined` and a theme with nothing in it are {@link NO_THEME}.
+ */
+export function themeScope(tokens: ThemeInput | null | undefined): ThemeScope {
+    if (!tokens) return NO_THEME;
+    const known = SCOPES.get(tokens);
+    if (known) return known;
+    const scope = emptyScope();
+    const colors = scope.colors as Map<string, NormalizedColor>;
+    flattenColors(tokens.colors, '', colors, scope);
+    // Strings parsed while the map filled may have missed a name listed later.
+    scope._parsed.clear();
+    const typography = scope.typography as Map<string, Record<string, unknown>>;
+    for (const [name, preset] of Object.entries(tokens.typography ?? {})) {
+        // Stored opaquely; widened to the readable record shape at this boundary only.
+        typography.set(name.toLowerCase(), preset as Record<string, unknown>);
+    }
+    const out = colors.size === 0 && typography.size === 0 ? NO_THEME : scope;
+    SCOPES.set(tokens, out);
+    return out;
+}
+
+/** Flattens nested colour groups into dash-joined lowercase keys (`blue-500`), parsing each leaf. Arrays and strings are leaves. */
 function flattenColors(
     tokens: Record<string, ColorTokenInput> | undefined,
     prefix: string,
     out: Map<string, NormalizedColor>,
+    scope: ThemeScope,
 ): void {
     if (!tokens) return;
     for (const [name, token] of Object.entries(tokens)) {
         const key = prefix ? `${prefix}-${name}` : name;
         if (token != null && !Array.isArray(token) && typeof token === 'object') {
-            flattenColors(token as Record<string, ColorTokenInput>, key, out);
+            flattenColors(token as Record<string, ColorTokenInput>, key, out, scope);
         } else {
             const color = token as Color;
-            out.set(key.toLowerCase(), Array.isArray(color) ? (color as NormalizedColor) : parseColor(color));
+            out.set(key.toLowerCase(), Array.isArray(color) ? (color as NormalizedColor) : parseColor(color, scope));
         }
     }
+}
+
+/** The scope colour names and text variants resolve against right now: the one the innermost {@link withTheme} entered, else {@link NO_THEME}. */
+export function activeTheme(): ThemeScope {
+    return ACTIVE.current;
+}
+
+function isScope(theme: ThemeScope | ThemeInput): theme is ThemeScope {
+    return theme.colors instanceof Map;
 }
 
 /**
- * Registers a project theme: named colours (usable in any colour string; they win over CSS names) and typography
- * presets (selected via `variant`). No argument, `null` or `{}` clears both, since a host reading a document's
- * optional `theme` from storage gets `null`. The `default` typography key is reserved: it is the project-wide base
- * style read by {@link applyTextDefaults}.
+ * Runs `run` with colour names and text variants resolving against `theme`, and puts the previous scope back
+ * after, thrown or not. Synchronous only: a session enters its clip's theme around each synchronous piece of
+ * work (building, evaluating, laying out, drawing), so work for another theme can run at any `await` between them.
+ * A `run` that returns a promise throws, since what it does after its first `await` would run outside the scope.
  *
  * @example
- * setTheme({ colors: { brand: "#ff6b35", accent: { 500: "oklch(70% 0.2 145)" } }, typography: { header: { fontSize: 96 } } });
+ * withTheme({ colors: { accent: "#e96767" } }, () => parseColor("accent"));
  */
-export function setTheme(input: ThemeInput | null = {}): void {
-    const theme = input ?? {};
-    PARSED.clear();
-    THEME_COLOR_MAP.clear();
-    TYPOGRAPHY_MAP.clear();
-    flattenColors(theme.colors, '', THEME_COLOR_MAP);
-    if (theme.typography) {
-        for (const [name, preset] of Object.entries(theme.typography)) {
-            // Stored opaquely; widened to the readable record shape at this boundary only.
-            TYPOGRAPHY_MAP.set(name.toLowerCase(), preset as Record<string, unknown>);
+export function withTheme<T>(theme: ThemeScope | ThemeInput | null | undefined, run: () => T): T {
+    const scope = !theme ? NO_THEME : isScope(theme) ? theme : themeScope(theme);
+    const previous = ACTIVE.current;
+    if (previous === scope) return run();
+    ACTIVE.current = scope;
+    try {
+        const out = run();
+        if (out !== null && typeof out === 'object' && typeof (out as { then?: unknown }).then === 'function') {
+            throw new TypeError('withTheme runs synchronous work only: the scope ends before an awaited continuation runs.');
         }
+        return out;
+    } finally {
+        ACTIVE.current = previous;
     }
 }
 
-/** Case-insensitive; `undefined` if none is registered. */
-export function getTypographyPreset(name: string): Record<string, unknown> | undefined {
-    return TYPOGRAPHY_MAP.get(name.toLowerCase());
+/** A `theme.typography` preset by name, case-insensitive; `undefined` when the theme has none of that name. */
+export function getTypographyPreset(name: string, theme: ThemeScope = ACTIVE.current): Record<string, unknown> | undefined {
+    return theme.typography.get(name.toLowerCase()) as Record<string, unknown> | undefined;
 }
 
-function parseNamedColor(str: string): NormalizedColor | null {
-    return THEME_COLOR_MAP.get(str) ?? CSS_COLOR_MAP.get(str) ?? null;
+/** A lowercased colour string without its opacity suffix, read without theme names. */
+function parseLiteral(str: string): NormalizedColor | null {
+    return CSS_COLOR_MAP.get(str) ??
+        parseHex(str) ??
+        parseRgb(str) ??
+        parseHsl(str) ??
+        parseLab(str) ??
+        parseLch(str) ??
+        parseOklab(str) ??
+        parseOklch(str);
+}
+
+/**
+ * A colour string read as a literal: a CSS name, hex or colour function, with the `name/N` opacity suffix, and
+ * never a theme name (a `var(--token, fallback)` reads as its fallback). `null` when it is not one, with no
+ * warning, so a caller can report it.
+ */
+export function parseColorLiteral(cssStr: string): NormalizedColor | null {
+    return parseNamed(cssStr.trim().toLowerCase(), NO_THEME);
 }
 
 function parseHex(str: string): NormalizedColor | null {
@@ -265,28 +330,53 @@ function splitOpacitySuffix(str: string): { color: string; opacity: number } {
     return { color: m[1].trim(), opacity: Math.max(0, Math.min(1, pct / 100)) };
 }
 
-/** Parses a CSS colour string into normalized `[R, G, B, A]`; warns and returns opaque black for unrecognised input. */
-export function parseColor(cssStr: string): NormalizedColor {
-    const known = PARSED.get(cssStr);
+/**
+ * A theme token with a literal fallback, CSS custom-property style: `var(--surface, #15130e)` is the theme's
+ * `surface` when the theme has one, else `#15130e`. The fallback is any colour string (another `var()` included);
+ * without one, a missing token is an unsupported colour. `var(` is no colour function and a theme name has no
+ * parentheses, so it cannot collide with a name, hex, colour function, `name/N` or a flattened `group-500`.
+ */
+const TOKEN = /^var\(\s*--([\w-]+)\s*(?:,\s*(.+?))?\s*\)$/;
+
+/** A lowercased, trimmed `var()` split into its token name and fallback, or `null` when `str` is not one. */
+function splitToken(str: string): { name: string; fallback: string | undefined } | null {
+    if (!str.startsWith('var(')) return null;
+    const m = str.match(TOKEN);
+    return m ? { name: m[1], fallback: m[2] } : null;
+}
+
+/** A theme token's colour: the theme's own, else its fallback's. */
+function parseToken(token: { name: string; fallback: string | undefined }, theme: ThemeScope): NormalizedColor | null {
+    return theme.colors.get(token.name) ?? (token.fallback === undefined ? null : parseNamed(token.fallback, theme));
+}
+
+/** A lowercased, trimmed colour string against `theme`, or `null` when it is not one. */
+function parseNamed(str: string, theme: ThemeScope): NormalizedColor | null {
+    const token = splitToken(str);
+    if (token) return parseToken(token, theme);
+    const { color, opacity } = splitOpacitySuffix(str);
+    const parsed = theme.colors.get(color) ?? parseLiteral(color);
+    if (!parsed || opacity === 1) return parsed;
+    // A copy: named and theme lookups return shared tuples.
+    return [parsed[0], parsed[1], parsed[2], parsed[3] * opacity];
+}
+
+/**
+ * Parses a colour string into normalized `[R, G, B, A]` against `theme` (by default the one a session entered,
+ * see {@link withTheme}): a theme name, a `var(--token, fallback)`, a CSS name, hex or colour function, with the
+ * `name/N` opacity suffix. Warns and returns opaque black for anything else.
+ */
+export function parseColor(cssStr: string, theme: ThemeScope = ACTIVE.current): NormalizedColor {
+    const cache = theme._parsed;
+    const known = cache.get(cssStr);
     if (known) return known;
-    const { color: str, opacity } = splitOpacitySuffix(cssStr.trim().toLowerCase());
-    const parsed =
-        parseNamedColor(str) ??
-        parseHex(str) ??
-        parseRgb(str) ??
-        parseHsl(str) ??
-        parseLab(str) ??
-        parseLch(str) ??
-        parseOklab(str) ??
-        parseOklch(str);
-    if (!parsed) {
+    const color = parseNamed(cssStr.trim().toLowerCase(), theme);
+    if (!color) {
         console.warn(`[Motion Engine] Unsupported color format: "${cssStr}". Defaulting to black.`);
         return [0, 0, 0, 1];
     }
-    // Clone before applying opacity: named/theme lookups return cached tuples.
-    const color: NormalizedColor = opacity !== 1 ? [parsed[0], parsed[1], parsed[2], parsed[3] * opacity] : parsed;
-    if (PARSED.size >= PARSED_MAX) PARSED.clear();
-    PARSED.set(cssStr, color);
+    if (cache.size >= PARSED_MAX) cache.clear();
+    cache.set(cssStr, color);
     return color;
 }
 

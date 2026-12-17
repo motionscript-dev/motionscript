@@ -1,8 +1,11 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { AssetManifest } from "@/assets/manifest";
 import { Fills } from "@/attributes/shape/fill/chain";
-import { setTheme } from "@/attributes/shape/fill/color/parser";
+import { parseColor, type NormalizedColor } from "@/attributes/shape/fill/color/parser";
+import { textOps } from "@/attributes/text/ops";
+import { component2d } from "@/components/factory/component2d";
+import { Types } from "@/components/factory/types";
 import { node as declareNode } from "@/document/node-decorator";
 import type { ProjectDocument } from "@/document/project";
 import type { StillDocument } from "@/document/types";
@@ -17,7 +20,7 @@ import {
     ExportedStill,
     Exporter,
 } from "@/platform/exporter";
-import { Engine, EngineRenderContext, EnginePlatform } from "../engine";
+import { Engine, EngineRenderContext, EngineOptions, EnginePlatform } from "../engine";
 import { FPS, VIEWPORT, comp, node, project, still, track } from "../document.fixtures";
 import {
     FakeAudioSink,
@@ -78,7 +81,7 @@ interface Harness {
     audios: MutableAudioSink[];
 }
 
-function harness(options: { withClock?: boolean } = {}): Harness {
+function harness(options: { withClock?: boolean; nodes?: EngineOptions["nodes"] } = {}): Harness {
     const exporter = new RecordingExporter();
     const surfaces: FakeSurface[] = [];
     const storages: FakeStorageAdapter[] = [];
@@ -116,7 +119,7 @@ function harness(options: { withClock?: boolean } = {}): Harness {
         },
     };
 
-    return { engine: new Engine(platform), exporter, surfaces, storages, clocks, audios };
+    return { engine: new Engine(platform, { nodes: options.nodes }), exporter, surfaces, storages, clocks, audios };
 }
 
 /** A box held for `seconds`, so a session has frames to seek through. */
@@ -132,8 +135,6 @@ const title = comp([node("title", "text", { text: "hi", variant: "header" })], [
 const titled = (theme: ProjectDocument["theme"]) => project([track("a", title)], { theme });
 
 describe("Session", () => {
-    afterEach(() => setTheme());
-
     it("takes viewport and fps from the project, over the engine's defaults", () => {
         const { engine } = harness();
         const session = engine.open({ document: doc() });
@@ -368,6 +369,75 @@ describe("Session", () => {
         engine.open({ document: doc() }).dispose();
 
         expect(surfaces[0].disposeCount).toBe(1);
+    });
+});
+
+/** What each draw of a probe resolved: a colour by name and a text variant, read while drawing. */
+const drawn: { label: string; signal: NormalizedColor; header: unknown }[] = [];
+
+const ThemeProbe = component2d({
+    key: "themeProbe",
+    state: { label: "", fill: Types.fill([]) },
+    render: (_ctx, s) => {
+        drawn.push({ label: s.label, signal: parseColor("var(--signal, white)"), header: textOps.preset("header").fontSize });
+    },
+});
+
+/** A probe and a header title, under a theme whose `signal` and `header` are its own. */
+function probed(label: string, signal: string, fontSize: number, seconds = 1): ProjectDocument {
+    const nodes = [
+        node("probe", "themeProbe", { label, width: 10, height: 10, fill: "signal" }),
+        node("title", "text", { text: label, variant: "header" }),
+    ];
+    return project([track("a", comp(nodes, [seconds]))], { theme: { colors: { signal }, typography: { header: { fontSize } } } });
+}
+
+describe("Session themes", () => {
+    const RED: NormalizedColor = [1, 0, 0, 1];
+    const BLUE: NormalizedColor = [0, 0, 1, 1];
+
+    it("resolves two sessions with different themes interleaved, each against its own", async () => {
+        const { engine } = harness({ nodes: [ThemeProbe] });
+        drawn.length = 0;
+        const red = engine.open({ document: probed("red", "#ff0000", 96) });
+        const blue = engine.open({ document: probed("blue", "#0000ff", 48) });
+
+        // Started together, so their builds, evaluations and draws interleave at every await.
+        await Promise.all([red.seekFrame(0), blue.seekFrame(0), red.seekFrame(30), blue.seekFrame(45)]);
+        await Promise.all([blue.seekFrame(10), red.seekFrame(20)]);
+
+        for (const [session, color, size] of [[red, RED, 96], [blue, BLUE, 48]] as const) {
+            expect(session.controller.getNodePropsAt("0")).toMatchObject({ fill: [{ type: "solid", color }] });
+            expect(session.controller.getNodePropsAt("1")).toMatchObject({ fontSize: size });
+        }
+        expect(drawn.length).toBeGreaterThan(0);
+        for (const draw of drawn) {
+            expect(draw).toEqual(draw.label === "red" ? { label: "red", signal: RED, header: 96 } : { label: "blue", signal: BLUE, header: 48 });
+        }
+        expect(new Set(drawn.map(d => d.label))).toEqual(new Set(["red", "blue"]));
+        red.dispose();
+        blue.dispose();
+    });
+
+    it("resolves a clip against its own theme over the project's", async () => {
+        const { engine } = harness({ nodes: [ThemeProbe] });
+        const blue = probed("blue", "#0000ff", 48);
+        const clip = { ...blue.tracks[0].clip, theme: { colors: { signal: "#ff0000" }, typography: { header: { fontSize: 96 } } } };
+        const session = engine.open({ document: { ...blue, tracks: [{ ...blue.tracks[0], clip }] } });
+
+        await session.seekFrame(0);
+        expect(session.controller.getNodePropsAt("0")).toMatchObject({ fill: [{ type: "solid", color: RED }] });
+        expect(session.controller.getNodePropsAt("1")).toMatchObject({ fontSize: 96 });
+        session.dispose();
+    });
+
+    it("leaves nothing in scope between calls", async () => {
+        const { engine } = harness({ nodes: [ThemeProbe] });
+        const session = engine.open({ document: probed("red", "#ff0000", 96) });
+        await session.seekFrame(0);
+        expect(parseColor("var(--signal, white)")).toEqual(parseColor("white"));
+        expect(textOps.preset("header")).toEqual({});
+        session.dispose();
     });
 });
 

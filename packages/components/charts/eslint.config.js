@@ -12,8 +12,8 @@ const CORE = { regex: "^@motionscript/core(/.*)?$", message: BUILD_ON_THE_SDK };
 
 // What a test may borrow from core: the host machinery it stands in for to
 // drive a node (an asset catalog and a declaration pass, a measure or render
-// context, the timeline), which the SDK leaves out on purpose. Nothing else,
-// and no subpath.
+// context, the timeline, the theme a clip enters), which the SDK leaves out on
+// purpose. Nothing else, and no subpath.
 const HOST_HARNESS = [
   "AssetDeclaration",
   "CanvasRenderContext2D",
@@ -22,6 +22,7 @@ const HOST_HARNESS = [
   "ClipTimeline",
   "sampleTree",
   "TextState",
+  "withTheme",
 ];
 
 // The engine packages' rules, minus their barrel-import ban: a component

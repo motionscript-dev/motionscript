@@ -81,6 +81,9 @@ units across, facing +z before its own rotation tilts it.
   meridians every `graticuleStep` degrees, cut where they cross land, and
   `highlightFill` the countries in `highlight`. `geoGlobe`'s `stroke` is its rim.
   `start`/`end` draw the coast and the graticule on, each along its own length.
+  `highlightFill` defaults to the document theme's `accent` (else `#e4572e`);
+  the ocean, land and coast keep their map colours under any theme, since no
+  conventional theme name means sea or land.
 - **The land is a picture on the sphere**, painted once (4096 × 2048,
   equirectangular), so a grid or a gradient turns with the countries. Every
   land part fills against one 360° square, so a `grid` has square cells in

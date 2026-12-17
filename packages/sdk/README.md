@@ -90,6 +90,59 @@ all supported. See the
   package needs beyond the barrel: number formatting, text defaults, the named
   shape outlines and the orbit-camera lerps. It is a subpath because a scene
   author never needs it.
+- **Themes**: `@motionscript/sdk/theme`, the Theme format: a whole look in one
+  JSON file (`<id>.theme.json`) with colours, fonts, text styles, roles, modes,
+  aliases, motion, assets, rules and a Markdown guide, each entry with a usage
+  note. `compileTheme(theme, { mode, base })` turns one into the `ThemeTokens`
+  (`colors` and `typography`) a document's `theme` holds; `checkTheme` lists
+  what is wrong with one without throwing; `slugId` makes an entry id from a
+  name. The JSON Schema is `@motionscript/sdk/theme/schema.json`. A document
+  records the theme it was compiled from in `themeSource` (`{ id, revision,
+  mode }`), which the engine never reads. A colour's value may be one per mode
+  (`{ "light": "#fff", "dark": "#111" }`) or an alias (`"{coral-500}"`), and
+  an alias follows the mode compiled. `themeAssetFiles` lists the files a
+  theme's `assets` name (each `src` and per-mode variant); `components` maps a
+  component type to the saved style it starts in, which only a host applies.
+- **Theme rules**: `checkThemeRules({ theme, base?, mode?, nodes, frames? })`
+  checks a document against its theme's `rules` (`maxPerFrame`, `onlyFonts`,
+  `noRawColors`, `contrast`, `safeArea`, `textLength`) and answers warnings,
+  each with a `fix`, plus `notes` on what it skipped (a kind this format does
+  not know, a frame rule given no frames). It reads no document format and does
+  no I/O: a host passes each node as written (`ThemeRuleNode`: its document
+  path as `ref`, its words, `variant`, `fontFamily`, `fill` and every paint
+  with its path, which `paintsOf(props)` collects) and, for `maxPerFrame`,
+  `contrast` and `safeArea`, the nodes it drew at the frames it sampled
+  (`ThemeRuleFrame`: the frame size, the scene's ground, and back to front each
+  node's `ref`, pixel bounds, opacity, the fill and paints in effect, and a
+  text's glyph box). `contrast` is WCAG 2's ratio, text over the fills under its
+  centre, checked in every mode; `noRawColors`' `tolerance` is an OKLab
+  distance (0.05 by default). `contrastRatio`, `colorDistance`, `paintColor` and
+  `describeRule` are the helpers it uses.
+- **Theme interchange**, pure functions with no I/O: `toDesignSystem` /
+  `fromDesignSystem` (a design system's `tokens.json`: lists of named colours
+  and type styles with usage notes), `toDtcg` / `fromDtcg` (W3C Design Tokens:
+  `color`, `font` and `text` groups, `{color.id}` references; each `$value` is
+  in one mode, and every mode's value rides in
+  `$extensions["dev.motionscript"].modes`, so one file holds the whole theme),
+  `toFigmaVariables` / `fromFigmaVariables` (the Figma REST API's local
+  variables: one collection with a mode per theme mode, `VARIABLE_ALIAS` for
+  aliases; reading takes the modes of the collection with most of them, so a
+  primitives collection aliased by a light/dark one comes in whole),
+  `detectThemeFormat`, `themeSheet` (a printable, self-contained HTML theme
+  sheet; fonts from Google are linked) and `toFrameMd` (a HyperFrames-style
+  `frame.md`: JSON-valued YAML front matter with the colours per mode and the
+  type scale, then a Markdown body). The readers are tolerant: they mint ids
+  from names, read sizes in `px`, `em` or `%`, and guess roles from
+  conventional ids.
+- **Conventional theme names**, from the barrel and from `@motionscript/sdk/theme`:
+  `THEME_COLOR_NAMES` (`background`, `surface`, `ink`, `muted`, `primary`,
+  `secondary`, `accent`, `rule`), `seriesColor(n)` (`series-1`…) and
+  `THEME_TEXT_NAMES` (`title`, `heading`, `body`, `label`, `figure`, the text
+  `variant`s kits set their words in). A kit's default names them with a literal
+  fallback, `themeColor("surface", "#15130e")`, which is the string
+  `"var(--surface, #15130e)"`: the theme's `surface` when the document's theme
+  has one, else `#15130e`, so an unthemed document looks as it did. A text
+  variant a theme lacks sets nothing, so it needs no fallback.
 
 Component kits such as [`@motionscript/code`](https://github.com/motionscript-dev/motionscript/tree/main/packages/components/code) and
 [`@motionscript/math`](https://github.com/motionscript-dev/motionscript/tree/main/packages/components/math) are not bundled here. They are
@@ -111,7 +164,10 @@ The package names no symbol. `.` is `export * from '@motionscript/core/sdk'` and
 `./component` is `export * from '@motionscript/core/component'`. The curated
 lists live in core, in `src/sdk/index.ts` (named exports, no wildcards) and
 `src/component.ts` (eight `export *` lines), so there is one list rather than two
-that drift. A name an author would reasonably reach for is added to core's
+that drift. `./theme` is the exception: the Theme format is tooling around a
+document, not engine, so its code lives here (`src/theme/`), built on core's
+types and `colorOps`; the conventional names it re-exports are core's, since
+kits name them from the barrel. A name an author would reasonably reach for is added to core's
 `src/sdk/index.ts`; rebuilding core adds it here with no edit in this package.
 One that only a host or a test needs stays in core. `FillChain` is a class in
 core but exported as a type here: named, never constructed.
@@ -186,4 +242,7 @@ pnpm --filter @motionscript/sdk build
 pnpm --filter @motionscript/sdk test
 ```
 
-It has no tests of its own (`passWithNoTests`); core's parity test guards it.
+Its tests cover the Theme format (`src/tests/theme.test.ts`, which also
+validates the CLI's built-in themes against the schema, `theme-rules.test.ts`
+and `theme-interchange.test.ts`) and the `/v1` paths;
+core's parity test guards the rest.

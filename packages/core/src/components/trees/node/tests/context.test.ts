@@ -90,12 +90,12 @@ describe("Provider / useContext over the tree", () => {
 describe("ThemeProvider built-in tokens", () => {
     it("provides theme / data / seed and merges nested theme nearest-wins", () => {
         const leaf = new Rect({ width: 1, height: 1 });
-        const inner = new ThemeProvider({ theme: { brand: "#0f0" }, children: [leaf] });
+        const inner = new ThemeProvider({ theme: { signal: "#0f0" }, children: [leaf] });
         const outer = new ThemeProvider(
-            { theme: { brand: "#f00", muted: "#888" }, data: { n: 5 }, seed: "abc", children: [inner] },
+            { theme: { signal: "#f00", muted: "#888" }, data: { n: 5 }, seed: "abc", children: [inner] },
         );
         bind(outer);
-        expect(leaf.useContext(ThemeToken)).toEqual({ brand: "#0f0", muted: "#888" }); // brand from inner, muted from outer
+        expect(leaf.useContext(ThemeToken)).toEqual({ signal: "#0f0", muted: "#888" }); // signal from inner, muted from outer
         expect(leaf.useContext(DataToken)).toEqual({ n: 5 });
         expect(leaf.useContext(SeedToken)).toBe("abc");
     });

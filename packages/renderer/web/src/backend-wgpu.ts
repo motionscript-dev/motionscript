@@ -8,7 +8,7 @@ import init, { Renderer } from "../pkg/ms_renderer.js";
 import { BLEND_MODES, type BrushProgram, D, Doc, type ImageAsset, type Panorama, type RgbaImage, imageMatrix, isProjective, KIND_CODE, letterWords, MASK_CODE, MEMBER_OP, memberOp, Node, type Paint, type PathData, pathBounds } from "./doc";
 import { DeltaWriter, NONE, OP } from "./protocol";
 import { type AuxTexture, type Packed, PORTS } from "./effects/_port";
-import { isWgslShader, normalizeUniforms, type RenderIssue } from "@motionscript/core";
+import { isWgslShader, normalizeUniforms, type RenderIssue, withTheme } from "@motionscript/core";
 import { EFFECT_BLEND, packParams, type UserProgram, UserShaders } from "./user-shaders";
 
 /** An `OP_EFFECTS` index at or above this is a user program (gpu.rs `USER_EFFECT`). */
@@ -781,7 +781,8 @@ export class WgpuBackend {
                 const panorama = env && (env.src ?? env.faces) !== undefined && !env.shader ? img.links3d?.panorama?.(env) ?? null : null;
                 const fresh = panorama !== null && held?.panorama !== panorama;
                 if (fresh) this.panoramas3d.set(img.id, (held = { panorama, id: (held?.id ?? 0) + 1 }));
-                const words = encodeScene3D(img.scene3d, report, table, geometries, { host: this.shaders, table: programs }, { panorama: panorama ? held!.id : undefined, pixelRatio: pw / img.width, model: img.links3d?.model });
+                // Encoded at sync, after the frame was recorded: its colour names resolve against the theme it was recorded in.
+                const words = withTheme(img.theme3d, () => encodeScene3D(img.scene3d!, report, table, geometries, { host: this.shaders, table: programs }, { panorama: panorama ? held!.id : undefined, pixelRatio: pw / img.width, model: img.links3d?.model }));
                 this.issues3d.set(img.id, report.issues);
                 // A scene handed over again unchanged (every frame, when the
                 // caller rebuilds its document) keeps what is already drawn.

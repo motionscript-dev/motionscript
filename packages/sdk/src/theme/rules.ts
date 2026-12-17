@@ -1,0 +1,360 @@
+import type { NormalizedColor } from "@motionscript/core/sdk";
+import { compileTheme } from "./compile";
+import { mergeTheme } from "./merge";
+import { colorDistance, composite, contrastRatio, paintColor, paintRef } from "./paint";
+import { THEME_RULE_KINDS, type Theme, type ThemeRule, type ThemeRuleKind } from "./types";
+
+/** A box in output pixels, origin top left, y down. */
+export interface ThemeRuleBounds {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+}
+
+/** A document node as written: what the rules that read the document alone need. */
+export interface ThemeRuleNode {
+    /** Where the node is in the document (`tracks[0].clip.nodes[3]`). Issues point at it or below it (`….props.fontFamily`), and frames name the node by it. */
+    ref: string;
+    /** How a message names it (`the text title "Q3 revenue"`); `ref` when left out. */
+    label?: string;
+    /** A text's words. A node with `text` is a text. */
+    text?: string;
+    /** Its text style (`variant`); none is the style `roles.text` names. */
+    variant?: string;
+    /** A family set on the node itself. */
+    fontFamily?: string;
+    /** Its fill as written (a text's colour); a string colour only. */
+    fill?: string;
+    /** Every paint the node and the commands on it write, as written, each at its own document path. {@link paintsOf} collects them from props. */
+    paints?: Array<{ at: string; value: string }>;
+}
+
+/** A node as drawn at one frame. */
+export interface ThemeRuleFrameNode {
+    ref: string;
+    bounds: ThemeRuleBounds;
+    /** Its opacity as drawn, ancestors included. */
+    opacity: number;
+    /** Its fill at this frame, as written; the {@link ThemeRuleNode}'s when left out. What sits on it reads it as its ground. */
+    fill?: string;
+    /** Every paint in effect at this frame, as written; the {@link ThemeRuleNode}'s when left out. */
+    paints?: string[];
+    /** Where a text's glyphs are set, when tighter than `bounds`. */
+    glyphs?: ThemeRuleBounds;
+}
+
+/** One sampled frame: the nodes drawn, back to front. */
+export interface ThemeRuleFrame {
+    frame: number;
+    /** For messages; `frame` alone when left out. */
+    seconds?: number;
+    width: number;
+    height: number;
+    /** The scene's ground (the root's fill), as written; the colour `roles.background` names when left out. */
+    background?: string;
+    nodes: ThemeRuleFrameNode[];
+}
+
+export interface ThemeRulesInput {
+    theme: Theme;
+    /** The theme `theme.extends` names. */
+    base?: Theme;
+    /** The mode the document was compiled in, which `noRawColors` and `maxPerFrame` compare in; the first when left out. `contrast` checks every mode. */
+    mode?: string;
+    nodes: readonly ThemeRuleNode[];
+    /** Sampled frames, for `maxPerFrame`, `contrast` and `safeArea`; those rules are skipped with a note without them. */
+    frames?: readonly ThemeRuleFrame[];
+}
+
+export interface ThemeRuleIssue {
+    severity: "warning";
+    rule: ThemeRuleKind;
+    /** The rule's index in the merged theme's `rules`. */
+    ruleIndex: number;
+    path: string;
+    message: string;
+    fix?: string;
+    /** The first sampled frame it was seen at, for the rules that sample frames. */
+    frame?: number;
+    /** The mode it was seen in, for `contrast`. */
+    mode?: string;
+}
+
+export interface ThemeRulesResult {
+    issues: ThemeRuleIssue[];
+    /** What was not checked and why: a rule kind this format does not know, a frame rule with no frames, a theme that cannot compile. */
+    notes: string[];
+}
+
+interface Ctx {
+    theme: Theme;
+    rule: ThemeRule;
+    index: number;
+    input: ThemeRulesInput;
+    nodes: Map<string, ThemeRuleNode>;
+    /** Compiled colours per mode (`""` with no modes), the document's mode first. */
+    colors: Map<string, Record<string, string>>;
+    mode: string;
+    report: (key: string, issue: Omit<ThemeRuleIssue, "severity" | "rule" | "ruleIndex">) => void;
+}
+
+const FRAME_RULES = new Set<ThemeRuleKind>(["maxPerFrame", "contrast", "safeArea"]);
+const DEFAULT_TOLERANCE = 0.05;
+
+/**
+ * A theme's `rules` over a document: warnings, never a reason to refuse a render. Pure and host-neutral: the host
+ * passes the document's nodes as written and, for `maxPerFrame`, `contrast` and `safeArea`, the nodes it drew at
+ * the frames it sampled. Each issue carries a `fix`. A rule kind this format does not know is skipped with a note.
+ */
+export function checkThemeRules(input: ThemeRulesInput): ThemeRulesResult {
+    const { theme, base } = input;
+    const merged = base ? mergeTheme(base, theme) : theme;
+    const issues: ThemeRuleIssue[] = [];
+    const notes: string[] = [];
+    const rules = merged.rules ?? [];
+    if (rules.length === 0) return { issues, notes };
+
+    const modes = (merged.modes ?? []).map((m) => m.id);
+    const mode = input.mode ?? modes[0] ?? "";
+    const colors = new Map<string, Record<string, string>>();
+    try {
+        for (const m of [mode, ...modes.filter((m) => m !== mode)]) {
+            colors.set(m, compileTheme(theme, m ? { base, mode: m } : { base }).colors as Record<string, string>);
+        }
+    } catch (err) {
+        return { issues, notes: [`The theme cannot compile, so its rules were not checked: ${(err as Error).message}`] };
+    }
+    const nodes = new Map(input.nodes.map((n) => [n.ref, n]));
+    const seen = new Set<string>();
+
+    rules.forEach((rule, index) => {
+        const kind = (rule as { kind?: unknown })?.kind;
+        if (typeof kind !== "string" || !(THEME_RULE_KINDS as readonly string[]).includes(kind)) {
+            notes.push(`rules[${index}]: ${JSON.stringify(kind)} is not a rule kind this format knows; it was skipped.`);
+            return;
+        }
+        if (FRAME_RULES.has(rule.kind) && !input.frames?.length) {
+            notes.push(`rules[${index}]: ${rule.kind} reads sampled frames, and none were given; it was not checked.`);
+            return;
+        }
+        const ctx: Ctx = {
+            theme: merged, rule, index, input, nodes, colors, mode,
+            report: (key, issue) => {
+                const id = `${index}\n${key}`;
+                if (seen.has(id)) return;
+                seen.add(id);
+                issues.push({ severity: "warning", rule: rule.kind, ruleIndex: index, ...issue });
+            },
+        };
+        (RULES[rule.kind] as (ctx: Ctx, rule: ThemeRule) => void)(ctx, rule);
+    });
+    return { issues, notes };
+}
+
+type RuleOf<K extends ThemeRuleKind> = Extract<ThemeRule, { kind: K }>;
+
+const RULES: { [K in ThemeRuleKind]: (ctx: Ctx, rule: RuleOf<K>) => void } = {
+    maxPerFrame(ctx, rule) {
+        const colors = ctx.colors.get(ctx.mode)!;
+        const target = paintColor(rule.color, colors);
+        if (!target) return;
+        for (const frame of ctx.input.frames!) {
+            const painting = frame.nodes.filter((drawn) => visible(drawn, frame) && paintsOfDrawn(ctx, drawn).some((p) => sameColor(paintColor(p, colors), target)));
+            if (painting.length <= rule.max) continue;
+            const refs = painting.map((d) => d.ref);
+            ctx.report(refs.join("\n"), {
+                path: refs[rule.max],
+                frame: frame.frame,
+                message: `${when(frame)}, ${painting.length} nodes paint with "${rule.color}" (${refs.map((r) => label(ctx, r)).join(", ")}); the theme allows ${rule.max}.`,
+                fix: `Paint all but ${rule.max === 1 ? "one" : rule.max} of them in another theme colour, or show them at different times.`,
+            });
+        }
+    },
+
+    onlyFonts(ctx) {
+        const allowed = new Set((ctx.theme.fonts ?? []).flatMap((f) => [f.family, f.fallback]).filter((f): f is string => !!f).map((f) => f.toLowerCase()));
+        const families = [...new Set((ctx.theme.fonts ?? []).map((f) => f.family))];
+        for (const node of ctx.input.nodes) {
+            if (node.fontFamily === undefined || allowed.has(node.fontFamily.toLowerCase())) continue;
+            ctx.report(node.ref, {
+                path: `${node.ref}.props.fontFamily`,
+                message: `${cap(label(ctx, node.ref))} is set in "${node.fontFamily}", which is not one of the theme's fonts.`,
+                fix: `Drop fontFamily and name a text style ("variant": "${ctx.theme.roles?.text ?? ctx.theme.text[0]?.id ?? "body"}"), or use one of ${families.map((f) => `"${f}"`).join(", ")}.`,
+            });
+        }
+    },
+
+    noRawColors(ctx, rule) {
+        const colors = ctx.colors.get(ctx.mode)!;
+        const ids = new Set(Object.keys(colors));
+        const tolerance = rule.tolerance ?? DEFAULT_TOLERANCE;
+        for (const node of ctx.input.nodes) {
+            for (const paint of node.paints ?? []) {
+                const ref = paintRef(paint.value, ids);
+                if (!ref || ref.token !== undefined) continue;
+                const literal = paintColor(ref.literal!, {});
+                if (!literal || literal[3] === 0) continue;
+                const nearest = nearestColor(literal, colors);
+                const suffix = literal[3] < 1 ? `/${Math.round(literal[3] * 100)}` : "";
+                ctx.report(paint.at, {
+                    path: paint.at,
+                    message: `${cap(label(ctx, node.ref))} paints with the literal ${paint.value.trim()}, not a theme colour.`,
+                    fix: nearest && nearest.distance <= tolerance
+                        ? `Use "${nearest.id}${suffix}", the theme colour it matches.`
+                        : `Name a theme colour (${[...ids].filter((id) => !/^series-\d+$/.test(id)).map((id) => `"${id}"`).join(", ")})${nearest ? `; the nearest, "${nearest.id}", is ${nearest.distance.toFixed(2)} away` : ""}.`,
+                });
+            }
+        }
+    },
+
+    contrast(ctx, rule) {
+        const styles = new Set(rule.text);
+        for (const frame of ctx.input.frames!) {
+            frame.nodes.forEach((drawn, i) => {
+                const node = ctx.nodes.get(drawn.ref);
+                if (node?.text === undefined || !visible(drawn, frame)) return;
+                const style = node.variant ?? ctx.theme.roles?.text;
+                if (style === undefined || !styles.has(style)) return;
+                const box = drawn.glyphs ?? drawn.bounds;
+                const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+                for (const [mode, colors] of ctx.colors) {
+                    const ground = groundAt(ctx, frame, i, centre, colors);
+                    const paint = drawn.fill ?? node.fill ?? textColorOf(ctx, style);
+                    const ink = paint === undefined ? null : paintColor(paint, colors);
+                    if (!ground || !ink) continue;
+                    const seen = composite([ink[0], ink[1], ink[2], ink[3] * drawn.opacity], ground);
+                    const ratio = contrastRatio(seen, ground);
+                    if (ratio >= rule.min) continue;
+                    const better = Object.entries(colors)
+                        .map(([id, value]) => ({ id, ratio: contrastRatioOf(value, ground) }))
+                        .filter((c) => c.ratio >= rule.min && !/^series-\d+$/.test(c.id))
+                        .sort((a, b) => b.ratio - a.ratio)[0];
+                    const inMode = mode ? ` in the ${mode} mode` : "";
+                    ctx.report(`${drawn.ref}\n${mode}`, {
+                        path: drawn.ref,
+                        frame: frame.frame,
+                        ...(mode && { mode }),
+                        message: `${when(frame)}${inMode}, ${label(ctx, drawn.ref)} (${style}) reaches ${ratio.toFixed(2)}:1 against its ground; the theme asks for ${rule.min}:1.`,
+                        fix: better ? `Set it in "${better.id}" (${better.ratio.toFixed(1)}:1 on this ground), or put it on another ground.` : "Put it on another ground: no theme colour reaches that contrast on this one.",
+                    });
+                }
+            });
+        }
+    },
+
+    safeArea(ctx, rule) {
+        const colors = ctx.colors.get(ctx.mode)!;
+        const accent = ctx.theme.roles?.accent;
+        const accentColor = accent === undefined ? null : paintColor(accent, colors);
+        for (const frame of ctx.input.frames!) {
+            const mx = rule.inset * frame.width;
+            const my = rule.inset * frame.height;
+            for (const drawn of frame.nodes) {
+                const node = ctx.nodes.get(drawn.ref);
+                const isText = node?.text !== undefined;
+                const isAccent = !!accentColor && paintsOfDrawn(ctx, drawn).some((p) => sameColor(paintColor(p, colors), accentColor));
+                if ((!isText && !isAccent) || !visible(drawn, frame)) continue;
+                const b = isText ? drawn.glyphs ?? drawn.bounds : drawn.bounds;
+                const bleeds = b.x <= 0 && b.y <= 0 && b.x + b.width >= frame.width && b.y + b.height >= frame.height;
+                if (bleeds) continue;
+                if (b.x >= mx && b.y >= my && b.x + b.width <= frame.width - mx && b.y + b.height <= frame.height - my) continue;
+                ctx.report(drawn.ref, {
+                    path: drawn.ref,
+                    frame: frame.frame,
+                    message: `${when(frame)}, ${label(ctx, drawn.ref)}${isText ? "" : ` (the accent, "${accent}")`} crosses the theme's safe area, ${Math.round(rule.inset * 100)}% in from the frame's edges.`,
+                    fix: `Keep it at least ${Math.round(mx)} px from the left and right and ${Math.round(my)} px from the top and bottom.`,
+                });
+            }
+        }
+    },
+
+    textLength(ctx, rule) {
+        for (const node of ctx.input.nodes) {
+            if (node.text === undefined || (node.variant ?? ctx.theme.roles?.text) !== rule.style) continue;
+            const words = node.text.trim().split(/\s+/).filter(Boolean).length;
+            if (words <= rule.maxWords) continue;
+            ctx.report(node.ref, {
+                path: `${node.ref}.props.text`,
+                message: `${cap(label(ctx, node.ref))} has ${words} words; a "${rule.style}" text has at most ${rule.maxWords}.`,
+                fix: `Cut it to ${rule.maxWords} words or fewer, or set the rest in another style.`,
+            });
+        }
+    },
+};
+
+function label(ctx: Ctx, ref: string): string {
+    return ctx.nodes.get(ref)?.label ?? ref;
+}
+
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+function when(frame: ThemeRuleFrame): string {
+    return frame.seconds === undefined ? `At frame ${frame.frame}` : `At ${frame.seconds.toFixed(2)}s (frame ${frame.frame})`;
+}
+
+function visible(drawn: ThemeRuleFrameNode, frame: ThemeRuleFrame): boolean {
+    const b = drawn.bounds;
+    return drawn.opacity > 0 && b.width > 0 && b.height > 0 && b.x < frame.width && b.y < frame.height && b.x + b.width > 0 && b.y + b.height > 0;
+}
+
+/** What a drawn node paints with at its frame: its paints, and a text's colour. */
+function paintsOfDrawn(ctx: Ctx, drawn: ThemeRuleFrameNode): string[] {
+    const node = ctx.nodes.get(drawn.ref);
+    const paints = drawn.paints ?? (node?.paints ?? []).map((p) => p.value);
+    const own = drawn.fill ?? node?.fill;
+    const out = own !== undefined && !paints.includes(own) ? [...paints, own] : [...paints];
+    if (node?.text !== undefined && own === undefined) {
+        const color = textColorOf(ctx, node.variant ?? ctx.theme.roles?.text);
+        if (color !== undefined) out.push(color);
+    }
+    return out;
+}
+
+function textColorOf(ctx: Ctx, style: string | undefined): string | undefined {
+    const find = (id: string | undefined) => (id === undefined ? undefined : ctx.theme.text.find((t) => t.id === id));
+    return find(style)?.color ?? find(ctx.theme.roles?.text)?.color ?? ctx.theme.roles?.foreground;
+}
+
+function sameColor(a: NormalizedColor | null, b: NormalizedColor): boolean {
+    return !!a && a[3] > 0 && colorDistance(a, b) < 1e-3;
+}
+
+function contrastRatioOf(value: string, ground: NormalizedColor): number {
+    const color = paintColor(value, {});
+    return color ? contrastRatio(composite(color, ground), ground) : 0;
+}
+
+function nearestColor(color: NormalizedColor, colors: Record<string, string>): { id: string; distance: number } | undefined {
+    let best: { id: string; distance: number } | undefined;
+    for (const [id, value] of Object.entries(colors)) {
+        if (/^series-\d+$/.test(id)) continue;
+        const parsed = paintColor(value, {});
+        if (!parsed) continue;
+        const distance = colorDistance(color, parsed);
+        if (!best || distance < best.distance) best = { id, distance };
+    }
+    return best;
+}
+
+/**
+ * The colour under `point` behind the node at `index`: the scene's ground, with each non-text node drawn before it
+ * that covers the point laid over it in paint order. `null` without a ground to start from.
+ */
+function groundAt(ctx: Ctx, frame: ThemeRuleFrame, index: number, point: { x: number; y: number }, colors: Record<string, string>): NormalizedColor | null {
+    const start = frame.background ?? ctx.theme.roles?.background;
+    let ground = start === undefined ? null : paintColor(start, colors);
+    if (!ground) return null;
+    ground = composite(ground, [1, 1, 1, 1]);
+    for (let i = 0; i < index; i++) {
+        const under = frame.nodes[i];
+        const node = ctx.nodes.get(under.ref);
+        const b = under.bounds;
+        if (node?.text !== undefined || under.opacity <= 0) continue;
+        if (point.x < b.x || point.y < b.y || point.x > b.x + b.width || point.y > b.y + b.height) continue;
+        const fill = under.fill ?? node?.fill;
+        const color = fill === undefined ? null : paintColor(fill, colors);
+        if (color) ground = composite([color[0], color[1], color[2], color[3] * under.opacity], ground);
+    }
+    return ground;
+}

@@ -28,6 +28,7 @@
   "files": [
     "NOTICE",
     "dist",
+    "theme.schema.json",
     "CHANGELOG.md",
     "!dist/**/*.tsbuildinfo"
   ],
@@ -40,6 +41,11 @@
       "types": "./dist/component.d.ts",
       "default": "./dist/component.js"
     },
+    "./theme": {
+      "types": "./dist/theme.d.ts",
+      "default": "./dist/theme.js"
+    },
+    "./theme/schema.json": "./theme.schema.json",
     "./v1": {
       "types": "./dist/v1.d.ts",
       "default": "./dist/v1.js"
@@ -50,7 +56,7 @@
     }
   },
   "scripts": {
-    "build": "eslint . && tsc -p tsconfig.build.json && tsc-alias -p tsconfig.build.json && node ../../scripts/build-browser.mjs",
+    "build": "eslint . && tsc -p tsconfig.build.json && tsc-alias -p tsconfig.build.json --resolve-full-paths && node ../../scripts/build-browser.mjs",
     "dev": "concurrently \"tsc -p tsconfig.build.json --watch\" \"tsc-alias -p tsconfig.build.json -w\"",
     "clean": "rimraf --glob dist .turbo *.tsbuildinfo",
     "test": "vitest",

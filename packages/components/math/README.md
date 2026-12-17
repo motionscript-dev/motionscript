@@ -341,6 +341,19 @@ This package is written against [`@motionscript/sdk`](https://github.com/motions
 takes as a peer dependency, and renders through whatever backend draws the
 scene, such as [`@motionscript/browser`](https://github.com/motionscript-dev/motionscript/tree/main/packages/browser).
 
+## Colours and the theme
+
+The defaults follow the document's theme by its conventional names, each
+falling back to the colour it had, so an unthemed scene looks as before:
+axes, ticks and their numbers in `muted`; plots, fields, areas and surfaces in
+`primary`; labels and the strokes of arrows, points, braces and angle marks in
+`ink`; an emphasis and a `partFillTo` highlight in `accent`; a tangent in
+`secondary`; a plane's major grid and a 3D grid in `rule`; a sample space's
+parts in `series-1`… and its gaps in `background`. A plane's minor grid, a
+network's nodes, labels and edges, and a surface's mesh lines keep their
+literals: they are set against each other (a dark label on a light node, a
+minor grid fainter than the major), which one theme colour cannot keep.
+
 ## Morphing, fills and what the host supplies
 
 - **`morphTo({ latex })` is the document command, and every `to` of `latex` is a morph.**

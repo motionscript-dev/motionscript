@@ -1,0 +1,188 @@
+{
+  "format": 1,
+  "id": "acid-sport",
+  "name": "Acid Sport",
+  "revision": 1,
+  "description": "Acid yellow-green and orange on black, tall condensed caps, fast diagonal slides.",
+  "tags": {
+    "mood": [
+      "energetic",
+      "aggressive"
+    ],
+    "energy": "punchy",
+    "use": [
+      "sports",
+      "fitness",
+      "hype"
+    ]
+  },
+  "colors": [
+    {
+      "id": "background",
+      "name": "Background",
+      "value": "#111111",
+      "usage": "Scene ground: most of every frame."
+    },
+    {
+      "id": "surface",
+      "name": "Surface",
+      "value": "#1E1E1E",
+      "usage": "Panels, cards and chart plot areas."
+    },
+    {
+      "id": "ink",
+      "name": "Ink",
+      "value": "#FFFFFF",
+      "usage": "Main text and strokes."
+    },
+    {
+      "id": "muted",
+      "name": "Muted",
+      "value": "#A0A0A0",
+      "usage": "Secondary text and axis labels."
+    },
+    {
+      "id": "primary",
+      "name": "Primary",
+      "value": "#D7FF00",
+      "usage": "Key shapes and the first data series."
+    },
+    {
+      "id": "secondary",
+      "name": "Secondary",
+      "value": "#FF4F00",
+      "usage": "Supporting shapes."
+    },
+    {
+      "id": "accent",
+      "name": "Accent",
+      "value": "#00C2FF",
+      "usage": "The one thing to look at."
+    },
+    {
+      "id": "rule",
+      "name": "Rule",
+      "value": "#333333",
+      "usage": "Grid lines, dividers and borders."
+    }
+  ],
+  "fonts": [
+    {
+      "id": "anton",
+      "family": "Anton",
+      "weights": [
+        400
+      ],
+      "source": "google",
+      "fallback": "Inter"
+    },
+    {
+      "id": "barlow",
+      "family": "Barlow",
+      "weights": [
+        500
+      ],
+      "source": "google",
+      "fallback": "Inter"
+    },
+    {
+      "id": "roboto-mono",
+      "family": "Roboto Mono",
+      "weights": [
+        500
+      ],
+      "source": "google",
+      "fallback": "JetBrains Mono"
+    }
+  ],
+  "text": [
+    {
+      "id": "title",
+      "name": "Title",
+      "font": "anton",
+      "fontSize": 190,
+      "fontWeight": 400,
+      "lineHeight": 1.05,
+      "color": "ink",
+      "usage": "One per scene: a few words."
+    },
+    {
+      "id": "heading",
+      "name": "Heading",
+      "font": "anton",
+      "fontSize": 96,
+      "fontWeight": 400,
+      "lineHeight": 1.1,
+      "color": "ink",
+      "usage": "Section and slide headings."
+    },
+    {
+      "id": "body",
+      "name": "Body",
+      "font": "barlow",
+      "fontSize": 40,
+      "fontWeight": 500,
+      "lineHeight": 1.35,
+      "color": "ink",
+      "usage": "Running text; every text starts from it."
+    },
+    {
+      "id": "label",
+      "name": "Label",
+      "font": "roboto-mono",
+      "fontSize": 22,
+      "fontWeight": 500,
+      "letterSpacing": 2,
+      "color": "muted",
+      "usage": "Labels, captions and axis text."
+    },
+    {
+      "id": "figure",
+      "name": "Figure",
+      "font": "anton",
+      "fontSize": 340,
+      "fontWeight": 400,
+      "lineHeight": 1,
+      "color": "primary",
+      "usage": "A single number the scene is about."
+    }
+  ],
+  "roles": {
+    "background": "background",
+    "foreground": "ink",
+    "text": "body",
+    "accent": "accent",
+    "series": [
+      "primary",
+      "secondary",
+      "accent"
+    ]
+  },
+  "motion": {
+    "entrance": {
+      "kind": "slide",
+      "seconds": 0.28
+    },
+    "stagger": 0.05,
+    "eases": {
+      "enter": {
+        "kind": "out",
+        "args": "expo"
+      },
+      "exit": {
+        "kind": "in",
+        "args": "cubic"
+      },
+      "move": {
+        "kind": "inOut",
+        "args": "cubic"
+      }
+    },
+    "overshoot": 1.2
+  },
+  "avoid": [
+    "slow fades",
+    "serif type",
+    "pastel"
+  ]
+}

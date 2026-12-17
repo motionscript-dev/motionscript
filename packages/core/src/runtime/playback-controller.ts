@@ -4,6 +4,7 @@ import { CanvasRenderContext2D } from "../render/canvas-render-context2d";
 import { asTextBlockSource } from "../render/text-layout";
 import { renderIssueKey, type RenderIssue } from "../render/render-issue";
 import type { SvgExport, SvgExportOptions } from "../render/render-context2d";
+import type { Canvas2D } from "@/components/trees/root/canvas2d-node";
 import { StateEvaluator } from "./state-evaluator";
 import { renderSettled, SETTLE_PASSES, type SettleOutcome } from "./settle";
 import { NodeState, TreeState, WaveformInfo, nodePath } from "@/project/tree";
@@ -666,15 +667,15 @@ export class PlaybackController {
             }
         });
         const waveformsByPath = waveformsByOwner(track?.audioRequests ?? [], pathOfOwner);
-        return nodeToTreeState(instance.canvas, "", bars, waveformsByPath);
+        return instance.run(() => nodeToTreeState(instance.canvas, "", bars, waveformsByPath));
     }
 
     getNodeState(nodeId: string): NodeState | null {
-        const canvas = this.stateEvaluator.currentCanvas;
-        if (!canvas) return null;
-        const node = findNode(canvas, nodeId);
-        if (!node) return null;
-        return { id: node.id, type: node.className, properties: node.properties };
+        return this.onCurrent((canvas) => {
+            const node = findNode(canvas, nodeId);
+            if (!node) return null;
+            return { id: node.id, type: node.className, properties: node.properties };
+        }, null);
     }
 
     /**
@@ -686,27 +687,25 @@ export class PlaybackController {
     }
 
     getNodeBox(path: string): NodeBox | null {
-        const canvas = this.stateEvaluator.currentCanvas;
-        if (!canvas) return null;
         // Through `nodeBoxAt`, so a path naming a mesh inside a `Canvas3D`
         // resolves too — see `node-picking3d.ts`.
-        return nodeBoxAt(canvas, path);
+        return this.onCurrent((canvas) => nodeBoxAt(canvas, path), null);
     }
 
     /** In the node's own coordinate space, the space {@link setNodeOverride} writes into. */
     getNodePropsAt(path: string): NodeState["properties"] | null {
-        const canvas = this.stateEvaluator.currentCanvas;
-        if (!canvas) return null;
-        const node = nodeAt(canvas, path);
-        return node ? node.properties : null;
+        return this.onCurrent((canvas) => {
+            const node = nodeAt(canvas, path);
+            return node ? node.properties : null;
+        }, null);
     }
 
     getNodeBoxes(): NodeBox[] {
-        const canvas = this.stateEvaluator.currentCanvas;
-        if (!canvas) return [];
-        const out: NodeBox[] = [];
-        collectBoxes(canvas, "", out, true);
-        return out;
+        return this.onCurrent((canvas) => {
+            const out: NodeBox[] = [];
+            collectBoxes(canvas, "", out, true);
+            return out;
+        }, []);
     }
 
     projectNode3D(
@@ -714,55 +713,41 @@ export class PlaybackController {
         parentPoints: readonly Vector3[],
         localPoints: readonly Vector3[],
     ): Node3DFrame | null {
-        const canvas = this.stateEvaluator.currentCanvas;
-        if (!canvas) return null;
-        return projectNode3DAt(canvas, path, parentPoints, localPoints);
+        return this.onCurrent((canvas) => projectNode3DAt(canvas, path, parentPoints, localPoints), null);
     }
 
     parentPlanePoint(path: string, point: Vector2): Vector2 | null {
-        const canvas = this.stateEvaluator.currentCanvas;
-        if (!canvas) return null;
-        return parentPlanePointAt(canvas, path, point);
+        return this.onCurrent((canvas) => parentPlanePointAt(canvas, path, point), null);
     }
 
     childPlanePoint(path: string, point: Vector2): Vector2 | null {
-        const canvas = this.stateEvaluator.currentCanvas;
-        if (!canvas) return null;
-        return childPlanePointAt(canvas, path, point);
+        return this.onCurrent((canvas) => childPlanePointAt(canvas, path, point), null);
     }
 
     childFramePoint(path: string, point: Vector2): Vector2 | null {
-        const canvas = this.stateEvaluator.currentCanvas;
-        if (!canvas) return null;
-        return childFramePointAt(canvas, path, point);
+        return this.onCurrent((canvas) => childFramePointAt(canvas, path, point), null);
     }
 
     reparentPlacement(path: string, parentPath: string, offsets: readonly Vector2[]): ReparentPlacement | null {
-        const canvas = this.stateEvaluator.currentCanvas;
-        if (!canvas) return null;
-        return reparentPlacementAt(canvas, path, parentPath, offsets);
+        return this.onCurrent((canvas) => reparentPlacementAt(canvas, path, parentPath, offsets), null);
     }
 
     nodeHandles(path: string): NodeHandle[] | null {
-        const canvas = this.stateEvaluator.currentCanvas;
-        if (!canvas) return null;
-        return nodeHandlesAt(canvas, path);
+        return this.onCurrent((canvas) => nodeHandlesAt(canvas, path), null);
     }
 
     handleValue(path: string, prop: string, point: Vector2): Vector2 | null {
-        const canvas = this.stateEvaluator.currentCanvas;
-        if (!canvas) return null;
-        return handleValueAt(canvas, path, prop, point);
+        return this.onCurrent((canvas) => handleValueAt(canvas, path, prop, point), null);
     }
 
     /** `null` when the path does not resolve, the node is not text, or the measurer has no caret model. */
     getTextLayout(path: string): NodeTextLayout | null {
-        const canvas = this.stateEvaluator.currentCanvas;
-        if (!canvas) return null;
-        const node = findNodeByPath(canvas, path);
-        return node instanceof Node2D
-            ? this.textLayoutOf(node, path)
-            : null;
+        return this.onCurrent((canvas) => {
+            const node = findNodeByPath(canvas, path);
+            return node instanceof Node2D
+                ? this.textLayoutOf(node, path)
+                : null;
+        }, null);
     }
 
     private textLayoutOf(node: Node2D, path: string): NodeTextLayout | null {
@@ -772,9 +757,7 @@ export class PlaybackController {
 
     /** `tolerance` is grab-slop in scene units: the host's pixel slop divided by its preview zoom. */
     pickNode(point: Vector2, tolerance = 0): NodeBox | null {
-        const canvas = this.stateEvaluator.currentCanvas;
-        if (!canvas) return null;
-        return pickNode(canvas, point, tolerance);
+        return this.onCurrent((canvas) => pickNode(canvas, point, tolerance), null);
     }
 
     /**
@@ -867,11 +850,17 @@ export class PlaybackController {
 
     private applyOverrides(): void {
         if (this.overrides.size === 0) return;
-        const canvas = this.stateEvaluator.currentCanvas;
-        if (!canvas) return;
-        for (const [path, props] of this.overrides) {
-            findNodeByPath(canvas, path)?.set(props as never);
-        }
+        this.onCurrent((canvas) => {
+            for (const [path, props] of this.overrides) {
+                findNodeByPath(canvas, path)?.set(props as never);
+            }
+        }, undefined);
+    }
+
+    /** `read` over the current track's tree, in its clip's theme; `none` before any track is built. */
+    private onCurrent<T>(read: (canvas: Canvas2D) => T, none: T): T {
+        const instance = this.stateEvaluator.currentInstance;
+        return instance ? instance.run(() => read(instance.canvas)) : none;
     }
 
     play(speed: number = 1, reverse: boolean = false): void {

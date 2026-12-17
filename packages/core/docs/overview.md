@@ -15,7 +15,7 @@
 | `render/` | Render descriptors and the abstract `RenderContext2D` and `MeasureContext2D` a backend implements; `CanvasRenderContext2D` is the base class every backend extends. |
 | `render3d/` | The 3D counterpart: `Graphics3D`, `Scene3D`, abstract `RenderContext3D`, the descriptor vocabulary. Imports no renderer. |
 | `runtime/` | What plays a project: `Engine`, `Session`, `PlaybackController`, `ClipInstance`, `ClipStore`, `StateEvaluator`, `AssetTimeline`, `placeTracks`. Spans are arithmetic over the document; a `ClipStore` holds one built `ClipInstance` per track, shared by asset discovery, the `StateEvaluator` and the exporter. |
-| `project/` | Theme and typography types a project carries (`config.ts`) and `TreeState` (`tree.ts`). |
+| `project/` | `ThemeTokens` (colour tokens and typography presets) a document carries (`config.ts`) and `TreeState` (`tree.ts`). |
 | `assets/` | Asset manifest, catalog, manager and `AssetIndex`. |
 | `platform/` | Seams a platform fills in: `Ticker`, `StorageAdapter`, `AudioSink`, `Exporter`. |
 | `util/` | Leaf helpers (`clamp01`, `Random`, ...). |
