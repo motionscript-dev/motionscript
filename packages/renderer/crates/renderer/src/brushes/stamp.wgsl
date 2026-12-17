@@ -29,6 +29,9 @@ struct Params {
     grain_size: vec2f,
 }
 
+const TILT_WIDEN: f32 = 1.5;
+const TILT_FADE: f32 = 0.6;
+
 fn tip_at(q: vec2f, id: i32, seed: f32, aa: f32) -> f32 {
     let r = length(q);
     if (u.tip < 0.5) {
@@ -100,7 +103,9 @@ fn brush(in: BrushIn) -> vec4f {
         let t = select(0.0, (d - a.d) / (b.d - a.d), b.d > a.d);
         let side = mix(a.side, b.side, t);
         let pressure = mix(a.pressure, b.pressure, t);
-        let full = mix(u.widest, side.x + side.y, u.size_pressure);
+        // Leant over, a tip lays its side: wider and fainter.
+        let tilt = mix(a.tilt, b.tilt, t);
+        let full = mix(u.widest, side.x + side.y, u.size_pressure) * (1.0 + TILT_WIDEN * tilt);
         let size = full * (1.0 - u.size_jitter * rand(id, 1u, in.seed));
         if (size <= 0.0) {
             continue;
@@ -119,7 +124,7 @@ fn brush(in: BrushIn) -> vec4f {
         let s = sin(angle);
         let q0 = vec2f(dot(p, dir), -dot(p, left));
         let q = vec2f(q0.x * c + q0.y * s, q0.y * c - q0.x * s) / drawn;
-        let strength = mix(1.0, pressure, u.flow_pressure);
+        let strength = mix(1.0, pressure, u.flow_pressure) * (1.0 - TILT_FADE * tilt);
         var mark = tip_at(q, id, in.seed, foot / drawn) * (radius / drawn) * (radius / drawn);
         if (u.grain > 0.5) {
             if (u.grain_tip > 0.5) {

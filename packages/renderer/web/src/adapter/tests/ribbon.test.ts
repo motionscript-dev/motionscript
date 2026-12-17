@@ -36,6 +36,14 @@ describe("packSpine", () => {
         expect([packed.closed, packed.length]).toEqual([false, 20]);
     });
 
+    it("carries a stylus's tilt in steps beside the pressure", () => {
+        const [stroke] = strokeOps.resolve({ weight: 10, fill: "red" });
+        const [spine] = spines(path([0, 0, 10, 0]), { ...stroke, tilt: [{ at: 0, value: 0 }, { at: 1, value: 1 }] }, { weight: 10 });
+        const packed = packSpine(spine);
+        expect(packed.points[7]).toBe(1);
+        expect(packed.points[(spine.points.length - 1) * 8 + 7]).toBe(1 + 2 * 255);
+    });
+
     it("keeps the same points of a path however much of it is drawn", () => {
         const [stroke] = strokeOps.resolve({ weight: 10, fill: "red" });
         const [whole] = spines(WAVE, stroke, { weight: 10 });

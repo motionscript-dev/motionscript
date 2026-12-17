@@ -19,8 +19,10 @@ export interface SpinePoint {
     /** Reach either side of the path, px. */
     left: number;
     right: number;
-    /** 0–1: the profile's width here, over its thickest. */
+    /** 0–1: the profile's width here, over the stroke's weight. */
     pressure: number;
+    /** 0–1: how far the stylus leant here. */
+    tilt: number;
     /** The direction turns sharply here: this point repeats the one before it, facing the new way. */
     corner?: true;
 }
@@ -49,8 +51,6 @@ export interface SpineOptions {
 const TURN = 0.1;
 /** How far a chord may stray from the band's edge, device px. */
 const SAG = 0.04;
-/** Steps a profiled contour is cut into at least. */
-const PROFILE_STEPS = 96;
 
 /** A stretch of one contour the stroke draws, as arc lengths. */
 export interface Stretch {
@@ -142,14 +142,25 @@ export function bucket(scale: number): number {
 
 type Place = (d: number, ahead: boolean) => SpinePoint;
 
-function placer({ length, posTan }: Contour, { profile }: StrokeResolved, weight: number): Place {
-    const widest = profile ? Math.max(1e-6, ...profile.map((s) => s.left + s.right)) : 1;
+// Nothing here is measured against the whole contour but its length, so a stroke being drawn keeps what it has.
+function placer({ length, posTan }: Contour, { profile, tilt }: StrokeResolved, weight: number): Place {
     return (d, ahead) => {
         const [x, y, tx, ty] = posTan(ahead ? Math.min(length, d + 1e-3) : d);
         const along = d / length;
         const { left, right } = profile ? profileOps.at(profile, along) : { left: 0.5, right: 0.5 };
-        return { x, y, tx, ty, d, along, left: left * weight, right: right * weight, pressure: Math.min(1, (left + right) / widest) };
+        return { x, y, tx, ty, d, along, left: left * weight, right: right * weight, pressure: Math.min(1, left + right), tilt: tilt ? tiltAt(tilt, along) : 0 };
     };
+}
+
+function tiltAt(stops: NonNullable<StrokeResolved["tilt"]>, along: number): number {
+    if (along <= stops[0].at) return stops[0].value;
+    for (let i = 1; i < stops.length; i++) {
+        if (along <= stops[i].at) {
+            const a = stops[i - 1], b = stops[i], span = b.at - a.at;
+            return span > 0 ? a.value + (b.value - a.value) * ((along - a.at) / span) : b.value;
+        }
+    }
+    return stops[stops.length - 1].value;
 }
 
 // Whole contours sampled, so an animated trim only cuts them.
@@ -164,7 +175,7 @@ export function profileKey(profile: StrokeResolved["profile"]): string {
 function sampled(contour: Contour, stroke: StrokeResolved, weight: number, scale: number): SpinePoint[] {
     let kept = samples.get(contour);
     if (!kept) samples.set(contour, (kept = new Map()));
-    const key = `${weight}|${scale}|${profileKey(stroke.profile)}`;
+    const key = `${weight}|${scale}|${profileKey(stroke.profile)}|${stroke.tilt?.map((s) => `${s.at},${s.value}`).join(";") ?? ""}`;
     let points = kept.get(key);
     if (points) kept.delete(key);
     else points = sample(contour, stroke, weight, scale);
@@ -176,7 +187,7 @@ function sampled(contour: Contour, stroke: StrokeResolved, weight: number, scale
 function sample(contour: Contour, stroke: StrokeResolved, weight: number, scale: number): SpinePoint[] {
     const { length } = contour;
     const place = placer(contour, stroke, weight);
-    const finest = 0.15 / scale, coarsest = Math.min(12 / scale, stroke.profile ? length / PROFILE_STEPS : Infinity);
+    const finest = 0.15 / scale, coarsest = 12 / scale;
     const points: SpinePoint[] = [];
     const fill = (a: SpinePoint, z: SpinePoint) => {
         const span = z.d - a.d;
@@ -190,7 +201,9 @@ function sample(contour: Contour, stroke: StrokeResolved, weight: number, scale:
         } else points.push(z);
     };
     const corners = contour.corners.map((d) => ({ d, corner: true }));
-    const stops = [...corners, ...contour.joints.map((d) => ({ d, corner: false }))].sort((a, b) => a.d - b.d);
+    // The profile's own stops are sampled, so its width between them is the straight line the band draws.
+    const widths = [...(stroke.profile ?? []), ...(stroke.tilt ?? [])].map((s) => s.at * length).filter((d) => d > 0 && d < length);
+    const stops = [...corners, ...[...contour.joints, ...widths].map((d) => ({ d, corner: false }))].sort((a, b) => a.d - b.d);
     let start = place(0, false);
     points.push(start);
     for (const { d, corner } of [...stops, { d: length, corner: false }]) {

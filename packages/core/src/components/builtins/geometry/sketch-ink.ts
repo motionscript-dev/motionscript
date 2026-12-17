@@ -2,8 +2,8 @@ import { profileOps, type WidthProfileResolved, type WidthStop } from "@/attribu
 import { resolveStroke, strokeOps, type StrokeProp, type StrokeResolved } from "@/attributes/shape/stroke/stroke";
 import type { PathCommand } from "@/render/descriptors/path";
 
-/** A point of a drawn stroke: `[x, y, pressure = 1, ms]` in the node's unit box, as a `path`'s `data`. */
-export type SketchPoint = readonly [x: number, y: number, pressure?: number, ms?: number];
+/** A point of a drawn stroke: `[x, y, pressure = 1, ms, tilt = 0]` in the node's unit box, as a `path`'s `data`; `tilt` is how far a stylus leant, 0 upright to 1 flat. */
+export type SketchPoint = readonly [x: number, y: number, pressure?: number, ms?: number, tilt?: number];
 
 /** A stroke drawn with the pen of that name; `stroke` is laid over the pen's own. */
 export interface SketchInk {
@@ -28,6 +28,8 @@ export interface SketchStroke {
     pen: string;
     weight: number;
     points: readonly (readonly [x: number, y: number, pressure: number, ms?: number])[];
+    /** Per point, where a stylus leant; absent where none did. */
+    tilt?: readonly number[];
     stroke?: StrokeProp;
 }
 
@@ -35,9 +37,15 @@ export type SketchPace = "length" | "recorded";
 
 export const ERASER_WEIGHT = 16;
 /** The most stops a stroke's pressure profile keeps. */
-export const MAX_PROFILE_STOPS = 64;
+export const MAX_PROFILE_STOPS = 256;
+/** How far a dropped pressure stop may sit from the line between the ones kept around it. */
+const PRESSURE_TOLERANCE = 0.02;
 
 const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+
+// By the stroke as written (documents are never changed in place), so a drawing that gains one stroke, one being
+// drawn a frame at a time, reads only that one.
+const readCache = new WeakMap<object, SketchStroke | null>();
 
 /** Reads `strokes`, skipping what is malformed: a stroke with no usable point, a pen that is no name. Never throws. */
 export function resolveSketchStrokes(input: unknown): SketchStroke[] {
@@ -45,25 +53,39 @@ export function resolveSketchStrokes(input: unknown): SketchStroke[] {
     const out: SketchStroke[] = [];
     for (const item of input as unknown[]) {
         if (typeof item !== "object" || item === null) continue;
-        const raw = item as Record<string, unknown>;
-        const erase = raw.erase === true;
-        if (!erase && typeof raw.pen !== "string") continue;
-        if (!Array.isArray(raw.points)) continue;
-        const points: SketchStroke["points"][number][] = [];
-        for (const p of raw.points as unknown[]) {
-            if (!Array.isArray(p) || !finite(p[0]) || !finite(p[1])) continue;
-            const pressure = finite(p[2]) ? Math.min(1, Math.max(0, p[2])) : 1;
-            points.push(finite(p[3]) ? [p[0], p[1], pressure, p[3]] : [p[0], p[1], pressure]);
+        const known = readCache.get(item);
+        if (known !== undefined) {
+            if (known) out.push(known);
+            continue;
         }
-        if (points.length === 0) continue;
-        const stroke = typeof raw.stroke === "object" && raw.stroke !== null && !Array.isArray(raw.stroke) ? raw.stroke as StrokeProp : undefined;
-        out.push({
-            erase, pen: erase ? "" : raw.pen as string, points,
-            weight: erase ? (finite(raw.weight) && raw.weight > 0 ? raw.weight : ERASER_WEIGHT) : 0,
-            ...(!erase && stroke ? { stroke } : {}),
-        });
+        const read = readStroke(item);
+        readCache.set(item, read);
+        if (read) out.push(read);
     }
     return out;
+}
+
+function readStroke(item: object): SketchStroke | null {
+    const raw = item as Record<string, unknown>;
+    const erase = raw.erase === true;
+    if (!erase && typeof raw.pen !== "string") return null;
+    if (!Array.isArray(raw.points)) return null;
+    const points: SketchStroke["points"][number][] = [];
+    const tilt: number[] = [];
+    for (const p of raw.points as unknown[]) {
+        if (!Array.isArray(p) || !finite(p[0]) || !finite(p[1])) continue;
+        const pressure = finite(p[2]) ? Math.min(1, Math.max(0, p[2])) : 1;
+        points.push(finite(p[3]) ? [p[0], p[1], pressure, p[3]] : [p[0], p[1], pressure]);
+        tilt.push(finite(p[4]) ? Math.min(1, Math.max(0, p[4])) : 0);
+    }
+    if (points.length === 0) return null;
+    const stroke = typeof raw.stroke === "object" && raw.stroke !== null && !Array.isArray(raw.stroke) ? raw.stroke as StrokeProp : undefined;
+    return {
+        erase, pen: erase ? "" : raw.pen as string, points,
+        weight: erase ? (finite(raw.weight) && raw.weight > 0 ? raw.weight : ERASER_WEIGHT) : 0,
+        ...(!erase && stroke ? { stroke } : {}),
+        ...(!erase && tilt.some((t) => t > 0) ? { tilt } : {}),
+    };
 }
 
 /** Reads `pens`: each is a stroke, on the centre of its path. */
@@ -129,8 +151,18 @@ export interface InkPath {
     length: number;
 }
 
+const inkCache = new WeakMap<SketchStroke, { width: number; height: number; ink: InkPath }>();
+
 /** The smooth cubic path through `stroke`'s points, and the arc length at each, in a box of `width` by `height`. A single point is a dot: a path a hair long. */
 export function inkPath(stroke: SketchStroke, width: number, height: number): InkPath {
+    const known = inkCache.get(stroke);
+    if (known && known.width === width && known.height === height) return known.ink;
+    const ink = layInk(stroke, width, height);
+    inkCache.set(stroke, { width, height, ink });
+    return ink;
+}
+
+function layInk(stroke: SketchStroke, width: number, height: number): InkPath {
     let pts: Pt[] = stroke.points.map((p) => [p[0], p[1]]);
     const dot = pts.length === 1;
     // A zero-length path has no direction for a cap to follow, so a dot is a hair of one.
@@ -147,27 +179,29 @@ export function inkPath(stroke: SketchStroke, width: number, height: number): In
     return { commands, at: dot ? [0] : at, length: dot ? 0 : length };
 }
 
-/** `stops` thinned to at most `max`, always keeping the ends, by dropping the one that the line between its neighbours misses least. */
+/**
+ * `stops` thinned walking forward: a stop is dropped while the line from the last one kept to the next passes within
+ * the tolerance of it, so what is kept of a stroke never depends on what is drawn after it.
+ */
 function thin(stops: { at: number; value: number }[], max: number): { at: number; value: number }[] {
-    let kept = stops;
-    if (kept.length > 512) {
-        const stride = Math.ceil(kept.length / 512);
-        kept = kept.filter((_, i) => i % stride === 0 || i === kept.length - 1);
-    }
-    kept = [...kept];
-    while (kept.length > Math.max(2, max)) {
-        let best = 1, least = Infinity;
-        for (let i = 1; i < kept.length - 1; i++) {
-            const a = kept[i - 1], b = kept[i], c = kept[i + 1];
-            const area = Math.abs((b.at - a.at) * (c.value - a.value) - (c.at - a.at) * (b.value - a.value));
-            if (area < least) {
-                least = area;
-                best = i;
+    if (stops.length <= 2) return stops;
+    const kept = [stops[0]];
+    let anchor = 0;
+    for (let i = 2; i < stops.length; i++) {
+        const a = stops[anchor], b = stops[i], span = b.at - a.at;
+        for (let j = anchor + 1; j < i; j++) {
+            const line = span > 0 ? a.value + (b.value - a.value) * ((stops[j].at - a.at) / span) : b.value;
+            if (Math.abs(line - stops[j].value) > PRESSURE_TOLERANCE) {
+                kept.push(stops[i - 1]);
+                anchor = i - 1;
+                break;
             }
         }
-        kept.splice(best, 1);
     }
-    return kept;
+    kept.push(stops[stops.length - 1]);
+    if (kept.length <= Math.max(2, max)) return kept;
+    const stride = Math.ceil(kept.length / Math.max(2, max));
+    return kept.filter((_, i) => i % stride === 0 || i === kept.length - 1);
 }
 
 function pressureAt(stops: readonly { at: number; value: number }[], at: number): number {
@@ -179,6 +213,13 @@ function pressureAt(stops: readonly { at: number; value: number }[], at: number)
         }
     }
     return stops[stops.length - 1].value;
+}
+
+/** Where a stroke's stylus leant along it, thinned as its pressure is; `undefined` where it never did. */
+export function tiltStops(tilt: readonly number[] | undefined, ink: InkPath): { at: number; value: number }[] | undefined {
+    if (!tilt) return undefined;
+    const n = tilt.length;
+    return thin(tilt.map((value, i) => ({ at: ink.length > 0 && n > 1 ? Math.min(1, ink.at[i] / ink.length) : 0, value })), MAX_PROFILE_STOPS);
 }
 
 /** The width profile a stroke's pressure draws, times the pen's own: `undefined` when pressure is all `1` and the pen has none, so a plain stroke stays plain. */
@@ -304,6 +345,7 @@ export function inkStroke(shown: Shown, pens: Readonly<Record<string, StrokeReso
     const base = stroke.stroke ? resolveStroke(stroke.stroke, pen) : pen;
     const profile = pressureProfile(stroke.points.map((p) => p[2]), ink, base.profile);
     const lone = stroke.points.length === 1 && base.cap === "butt";
-    if (!profile && !lone) return base;
-    return resolveStroke({ ...(profile ? { profile } : {}), ...(lone ? { cap: "round" as const } : {}) }, base);
+    const tilt = tiltStops(stroke.tilt, ink);
+    const drawn = !profile && !lone ? base : resolveStroke({ ...(profile ? { profile } : {}), ...(lone ? { cap: "round" as const } : {}) }, base);
+    return tilt ? { ...drawn, tilt } : drawn;
 }

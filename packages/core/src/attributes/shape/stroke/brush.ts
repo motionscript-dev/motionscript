@@ -150,7 +150,7 @@ export interface WashBrushProp extends Seeded {
 
 /**
  * A brush written in WGSL. The source defines `fn brush(in: BrushIn) -> vec4f` returning premultiplied rgba; `in`
- * carries the place on the stroke (`along` 0–1, `across` -1–1, `distance` px, `pressure`), the stroke's own `paint` at
+ * carries the place on the stroke (`along` 0–1, `across` -1–1, `distance` px, `pressure`, `tilt`), the stroke's own `paint` at
  * that pixel, and `struct Params` uniforms are `u`. As a shader fill's, `source` is the compile-cache key.
  */
 export interface ShaderBrushProp extends Seeded {

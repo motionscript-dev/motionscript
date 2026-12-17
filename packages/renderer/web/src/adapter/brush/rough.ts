@@ -67,7 +67,7 @@ function resampled(points: readonly SpinePoint[], step: number): SpinePoint[] {
                 const tx = mix(a.tx, z.tx), ty = mix(a.ty, z.ty), n = Math.hypot(tx, ty) || 1;
                 out.push({
                     x: mix(a.x, z.x), y: mix(a.y, z.y), tx: tx / n, ty: ty / n, d: k * step, along: mix(a.along, z.along),
-                    left: mix(a.left, z.left), right: mix(a.right, z.right), pressure: mix(a.pressure, z.pressure),
+                    left: mix(a.left, z.left), right: mix(a.right, z.right), pressure: mix(a.pressure, z.pressure), tilt: mix(a.tilt, z.tilt),
                 });
             }
         }

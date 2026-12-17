@@ -33,6 +33,8 @@ function walk(value: unknown, path: string, onString: StringHandler): CompiledVa
     if (typeof value === "string") return onString(value, path);
 
     if (Array.isArray(value)) {
+        // Numbers hold no expression: a drawing's thousands of points pass through without a path built for each.
+        if (value.every(numeric)) return STATIC(value);
         const parts = value.map((v, i) => walk(v, `${path}[${i}]`, onString));
         if (parts.some((p) => p.dynamic)) {
             return { dynamic: true, read: () => parts.map((p) => (p.dynamic ? p.read() : p.value)) };
@@ -127,6 +129,9 @@ export function renameRefs<T>(value: T, rename: (ref: string) => string | undefi
     });
     return (result as { value: T }).value;
 }
+
+const flat = (v: unknown) => typeof v === "number" || typeof v === "boolean" || v === null;
+const numeric = (v: unknown) => flat(v) || (Array.isArray(v) && v.every(flat));
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
     return typeof v === "object" && v !== null && !Array.isArray(v);

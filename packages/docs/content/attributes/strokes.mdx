@@ -220,6 +220,8 @@ Brushes that sprinkle or wobble (`rough`, `scatter`, `stamp`, `bristle`, `wash`,
 | `grain` | none | `'paper'`, `'canvas'`, an image path, or `{ src, scale = 1, depth = 1, anchor = 'paper' }`; `anchor: 'tip'` fixes the texture to the tip, which drags it into streaks |
 | `pressure` | `{ size: 1, flow: 0 }` | 0–1: how much the width profile drives a print's size and its flow |
 
+Where a drawn stroke recorded a stylus's tilt (a sketch point's fifth value), prints lie wider and fainter as it leans, as the side of a pencil does.
+
 ### Bristle and wash
 
 | Brush | Props (defaults) | |

@@ -5,8 +5,9 @@
 //! end runs on by its cap and by how far the brush reaches past the stroke.
 
 /// One sample of a spine: x y, unit tangent, reach left and right, arc length
-/// from the contour's start, pressure (0–1; `-1 - pressure` where the spine
-/// turns sharply, repeating the point before it facing the new way).
+/// from the contour's start, and pressure (0–1) plus twice the stylus's tilt in
+/// 255ths, `-1 -` that where the spine turns sharply, repeating the point
+/// before it facing the new way.
 pub type Point = [f32; 8];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -44,13 +45,12 @@ pub const END: u32 = 4;
 pub const CAPPED: u32 = 8;
 
 /// The records of one spine: two vec4 per point, `x y tx ty` and
-/// `left right d (flags × 2 + pressure)`.
+/// `left right d packed`, `packed` the bits of a float in [1, 2) (see `pack`).
 pub fn records(s: &Spine, cap: u8, reach: f32, prints: bool) -> Vec<[f32; 4]> {
     let mut out: Vec<[f32; 4]> = Vec::with_capacity(s.points.len() * 2 + 8);
     let mut push = |p: &Point, flags: u32, along: f32| {
-        let pressure = pressure(p).clamp(0.0, 1.0);
         out.push([p[0] + p[2] * along, p[1] + p[3] * along, p[2], p[3]]);
-        out.push([p[4], p[5], p[6] + along, (flags * 2) as f32 + pressure]);
+        out.push([p[4], p[5], p[6] + along, pack(flags, pressure(p), tilt(p))]);
     };
     if prints {
         for (i, p) in s.points.iter().enumerate() {
@@ -122,8 +122,25 @@ fn is_corner(p: &Point) -> bool {
     p[7] < 0.0
 }
 
-fn pressure(p: &Point) -> f32 {
+fn carried(p: &Point) -> f32 {
     if is_corner(p) { -1.0 - p[7] } else { p[7] }
+}
+
+fn pressure(p: &Point) -> f32 {
+    let c = carried(p);
+    (c - 2.0 * (c * 0.5).floor()).clamp(0.0, 1.0)
+}
+
+fn tilt(p: &Point) -> f32 {
+    ((carried(p) * 0.5).floor() / 255.0).clamp(0.0, 1.0)
+}
+
+/// Flags (4 bits), tilt (8) and pressure (11) in the mantissa of a float in [1, 2), which is never a NaN or a
+/// denormal a GPU might flush; the ribbon shader reads them back with `bitcast`.
+pub fn pack(flags: u32, pressure: f32, tilt: f32) -> f32 {
+    let p = (pressure.clamp(0.0, 1.0) * 2047.0).round() as u32;
+    let t = (tilt.clamp(0.0, 1.0) * 255.0).round() as u32;
+    f32::from_bits(0x3F80_0000 | (flags & 15) << 19 | t << 11 | p)
 }
 
 /// Whether `b` carries on where `a` ends, without a corner.
@@ -152,8 +169,23 @@ mod tests {
         [x, y, t[0], t[1], 5.0, 5.0, d, 1.0]
     }
 
+    #[test]
+    fn a_point_carries_its_pressure_and_tilt_through_a_corner() {
+        let carried = 0.25 + 2.0 * 128.0;
+        for p in [[0.0, 0.0, 1.0, 0.0, 5.0, 5.0, 0.0, carried], [0.0, 0.0, 1.0, 0.0, 5.0, 5.0, 0.0, -1.0 - carried]] {
+            assert_eq!(pressure(&p), 0.25);
+            assert!((tilt(&p) - 128.0 / 255.0).abs() < 1e-6);
+        }
+        let packed = pack(END | CAPPED, 0.25, 128.0 / 255.0);
+        assert!((1.0..2.0).contains(&packed));
+        let bits = packed.to_bits();
+        assert_eq!((bits >> 19) & 15, END | CAPPED);
+        assert_eq!((bits >> 11) & 255, 128);
+        assert_eq!(bits & 2047, 512);
+    }
+
     fn flags(r: &[[f32; 4]]) -> Vec<u32> {
-        r.chunks_exact(2).map(|p| (p[1][3] / 2.0).floor() as u32).collect()
+        r.chunks_exact(2).map(|p| (p[1][3].to_bits() >> 19) & 15).collect()
     }
 
     fn line() -> Spine {
@@ -193,7 +225,7 @@ mod tests {
         assert!((r[6][0] - 25.0).abs() < 1e-3, "{:?}", r[6]);
         assert!((r[8][1] + 5.0).abs() < 1e-3, "{:?}", r[8]);
         // The corner keeps its own pressure.
-        assert_eq!(r[9][3], ((BREAK | START) * 2) as f32 + 1.0);
+        assert_eq!(r[9][3], pack(BREAK | START, 1.0, 0.0));
         // Doubled back, no leg runs on further than half its width.
         let mut back = line();
         back.points.push([20.0, 0.0, -1.0, 0.0, 5.0, 5.0, 20.0, -2.0]);

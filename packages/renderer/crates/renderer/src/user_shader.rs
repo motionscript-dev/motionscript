@@ -74,6 +74,7 @@ const BRUSH_HEADER: &str = "struct BrushIn {
     length: f32,
     width: f32,
     pressure: f32,
+    tilt: f32,
     local: vec2f,
     paint: vec4f,
     time: f32,
