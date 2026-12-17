@@ -192,6 +192,65 @@ describe("Video with a playback schedule", () => {
         expect(requests).toHaveLength(1);
         expect(requests[0].trimStart ?? 0).toBeCloseTo(0);
     });
+
+    it("reads each segment from its own in-point, so a later one can jump back", () => {
+        const video = new Video({
+            width: 200, height: 100, src: VIDEO_SRC,
+            segments: [{ at: 0, from: 3, duration: 1 }, { at: 2, from: 0.5, duration: 1 }],
+        });
+
+        expect(frameAt(video, 0.5)).toBeCloseTo(3.5);
+        expect(frameAt(video, 1.5)).toBeCloseTo(4);
+        expect(frameAt(video, 2.5)).toBeCloseTo(1);
+    });
+
+    it("holds at a segment's own out-point", () => {
+        const video = new Video({
+            width: 200, height: 100, src: VIDEO_SRC,
+            segments: [{ at: 0, from: 1, to: 2, duration: 5 }],
+        });
+
+        expect(frameAt(video, 0.5)).toBeCloseTo(1.5);
+        expect(frameAt(video, 4)).toBeCloseTo(2);
+    });
+
+    it("loops a segment over its own span", () => {
+        const video = new Video({
+            width: 200, height: 100, src: VIDEO_SRC,
+            segments: [{ at: 0, from: 1, to: 2, duration: 5, loop: true }],
+        });
+
+        expect(frameAt(video, 0.25)).toBeCloseTo(1.25);
+        expect(frameAt(video, 1.25)).toBeCloseTo(1.25);
+        expect(frameAt(video, 3.5)).toBeCloseTo(1.5);
+    });
+
+    it("follows a speed ramp over the segment's source", () => {
+        // 1x to 3x across source 0-2: the picture runs ahead of a steady 1x.
+        const video = new Video({
+            width: 200, height: 100, src: VIDEO_SRC,
+            segments: [{ at: 0, from: 0, to: 2, duration: 5, speed: { keys: [{ at: 0, value: 1 }, { at: 2, value: 3 }] } }],
+        });
+
+        const half = frameAt(video, 0.5) ?? 0;
+        expect(half).toBeGreaterThan(0.5);
+        expect(half).toBeLessThan(1.5);
+        expect(frameAt(video, 4)).toBeCloseTo(2);
+    });
+
+    it("hands a segment's out-point, loop and ramps to its sound", () => {
+        const volume = { keys: [{ at: 0, value: 0 }, { at: 1, value: 1 }] };
+        const requests = soundOf({
+            width: 200, height: 100, src: VIDEO_SRC,
+            segments: [{ at: 0, from: 1, to: 2, duration: 3, loop: true, volume }],
+        });
+
+        expect(requests).toHaveLength(1);
+        expect(requests[0].trimStart).toBeCloseTo(1);
+        expect(requests[0].trimEnd).toBeCloseTo(2);
+        expect(requests[0].loop).toBe(true);
+        expect(requests[0].volume).toEqual(volume);
+    });
 });
 
 /** The grade the drawn picture carries — read off the recorded video fill. */
