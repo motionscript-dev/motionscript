@@ -10,7 +10,7 @@ import type {
     FontStyle, ResolvedLetterPose, ResolvedTextRun, TextAlign, TextCase, TextDecoration, VerticalAlign,
 } from "@/attributes/text/types";
 import type { SizeConstraints } from "@/layout/constraints";
-import type { PathData } from "@/render/descriptors/path";
+import type { PathCommand, PathData } from "@/render/descriptors/path";
 import type { TextSegment, TextState } from "@/render/descriptors/text";
 import type { MeasureContext2D } from "@/render/measure-context";
 import { AUTOFIT_PROBE_SIZE } from "@/render/descriptors/text";
@@ -71,9 +71,12 @@ export function casedText(s: TextValues, src: TextSource): string {
 
 /** The block's size: hugged to its glyphs, filled across, and its own height even when it fills, so a hugging ancestor sees its content. */
 export function measureGlyphs(s: TextValues, src: TextSource, constraints: SizeConstraints, scope: MeasureContext2D): Size2D {
-    // Text-on-path: the visual extent is the path's bounding box (node-local coords, like Path), not a line box.
+    // Text-on-path: the path's bounding box, padded by the glyphs standing off it; drawn centred (`centredGlyphPath`).
     if (src.glyphPath != null) {
-        const { width, height } = pathOps.size(src.glyphPath);
+        const path = pathOps.size(src.glyphPath);
+        const band = 2 * glyphBand(s);
+        const width = path.width + band;
+        const height = path.height + band;
         const wm = s.width;
         const hm = s.height;
         return {
@@ -216,8 +219,47 @@ export function textState(s: TextValues, src: TextSource, size: Size2D | undefin
         height: size?.height ?? 0,
         segments: textSegments(s, src) ?? undefined,
         letters: letterOps.posed(casedText(s, src), src.letters),
-        path: src.glyphPath,
+        path: src.glyphPath == null ? null : centredGlyphPath(src.glyphPath),
     };
+}
+
+/** How far a glyph reaches off its path, whichever way the path turns: one em covers the ascent. */
+function glyphBand(s: TextValues): number {
+    return typeof s.fontSize === "number" ? s.fontSize : AUTOFIT_PROBE_SIZE;
+}
+
+const centred = new Map<PathData, PathData>();
+const CENTRED_KEPT = 512;
+
+/** `d` moved so its bounding box is centred on the node, where the box `measureGlyphs` gives it is. */
+export function centredGlyphPath(d: PathData): PathData {
+    const hit = centred.get(d);
+    if (hit !== undefined) return hit;
+    const box = pathOps.bounds(d);
+    const dx = box ? -(box.minX + box.maxX) / 2 : 0;
+    const dy = box ? -(box.minY + box.maxY) / 2 : 0;
+    const moved = Math.abs(dx) < 1e-9 && Math.abs(dy) < 1e-9 ? d : shiftCommands(pathOps.commands(d), dx, dy);
+    if (centred.size >= CENTRED_KEPT) centred.delete(centred.keys().next().value!);
+    centred.set(d, moved);
+    return moved;
+}
+
+function shiftCommands(commands: readonly PathCommand[], dx: number, dy: number): PathCommand[] {
+    return commands.map((c, i): PathCommand => {
+        switch (c.type) {
+            case "M": case "L": case "T": case "A":
+                return { ...c, x: c.x + dx, y: c.y + dy };
+            case "m":
+                return i === 0 ? { ...c, x: c.x + dx, y: c.y + dy } : c;
+            case "H": return { ...c, x: c.x + dx };
+            case "V": return { ...c, y: c.y + dy };
+            case "C":
+                return { ...c, x1: c.x1 + dx, y1: c.y1 + dy, x2: c.x2 + dx, y2: c.y2 + dy, x: c.x + dx, y: c.y + dy };
+            case "S": return { ...c, x2: c.x2 + dx, y2: c.y2 + dy, x: c.x + dx, y: c.y + dy };
+            case "Q": return { ...c, x1: c.x1 + dx, y1: c.y1 + dy, x: c.x + dx, y: c.y + dy };
+            default: return c;
+        }
+    });
 }
 
 /** The node's own face plus whatever a piece sets in another, and the pieces' paints; naming a family here lets it load before layout rather than being discovered by measuring against the fallback face. */
