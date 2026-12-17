@@ -52,11 +52,6 @@ const FINEST_SHARE = 0.05, FINEST_PX = 0.75;
 /** A tip drawn thinner than this share of its widest by the profile doesn't bring prints closer still. */
 const THINNEST = 0.25;
 
-/** The thinnest and widest of the whole profile, as shares of the weight. */
-function extremes(stroke: StrokeResolved): [number, number] {
-    const widths = stroke.profile?.map((s) => s.left + s.right) ?? [1];
-    return [Math.min(...widths), Math.max(...widths)];
-}
 
 /** Px between prints, and how many of those the renderer lays between the ones it draws. */
 export function printStep(spacing: number, widest: number, thinnest: number, scale: number): { step: number; stride: number } {
@@ -76,8 +71,8 @@ function loaded(src: string, input: RibbonInput): ImageAsset | null {
 
 const MAKE: { readonly [T in RibbonBrush["type"]]: Make<T> } = {
     stamp: (b, input) => {
-        const [thin, wide] = extremes(input.stroke);
-        const widest = wide * input.weight;
+        // From the weight, never the profile's extremes: a press further on would move every print before it.
+        const widest = input.weight;
         const tip = TIPS.indexOf(b.tip);
         const tipImage = tip < 0 ? loaded(b.tip, input) : null;
         const g: GrainResolved | null = b.grain && b.grain.src ? b.grain : null;
@@ -85,10 +80,12 @@ const MAKE: { readonly [T in RibbonBrush["type"]]: Make<T> } = {
         const grainImage = grain === 3 ? loaded(g!.src, input) : null;
         if ((tip < 0 && !tipImage) || (grain === 3 && !grainImage)) return null;
         const share = 1 - b.pressure.size;
-        const { step, stride } = printStep(b.spacing, widest, (thin * b.pressure.size + wide * share) * input.weight, input.scale);
+        const thinnest = input.stroke.profile ? Math.max(THINNEST, share) : 1;
+        const { step, stride } = printStep(b.spacing, widest, thinnest * widest, input.scale);
         return {
             source: STAMP, textures: [tipImage, grainImage], step, isolate: true,
-            reach: b.scatter * input.weight * 1.12 + (share + (tip < 0 ? 0.42 : 0)) * widest * 0.5,
+            // A leant tip lays prints up to 2.5 times as wide (stamp.wgsl `TILT_WIDEN`).
+            reach: b.scatter * input.weight * 1.12 + (share + (tip < 0 ? 0.42 : 0) + (input.stroke.tilt ? 1.5 : 0)) * widest * 0.5,
             uniforms: {
                 tip: tip < 0 ? 4 : tip, spacing: b.spacing, stride, flow: b.flow, scatter: b.scatter, size_jitter: b.sizeJitter,
                 angle_jitter: (b.angleJitter * Math.PI) / 180, size_pressure: b.pressure.size, flow_pressure: b.pressure.flow, widest,
@@ -129,10 +126,16 @@ const MAKE: { readonly [T in RibbonBrush["type"]]: Make<T> } = {
     },
 };
 
-/** A spine as the renderer takes it. */
+/** Steps of tilt a point carries, beside its pressure. */
+const TILT_STEPS = 255;
+
+/** A spine as the renderer takes it; a point's last value is its pressure plus twice its tilt step, negated less one at a corner (ribbon.rs). */
 export function packSpine(s: Spine): RibbonSpine {
     const points = new Float32Array(s.points.length * 8);
-    s.points.forEach((p, i) => points.set([p.x, p.y, p.tx, p.ty, p.left, p.right, p.d, p.corner ? -1 - p.pressure : p.pressure], i * 8));
+    s.points.forEach((p, i) => {
+        const carried = Math.min(1, Math.max(0, p.pressure)) + 2 * Math.round(Math.min(1, Math.max(0, p.tilt)) * TILT_STEPS);
+        points.set([p.x, p.y, p.tx, p.ty, p.left, p.right, p.d, p.corner ? -1 - carried : carried], i * 8);
+    });
     return { points, closed: s.closed, length: s.length };
 }
 

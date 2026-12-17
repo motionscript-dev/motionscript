@@ -98,7 +98,23 @@ describe('pressure', () => {
         expect(stops[2].at).toBe(1);
     });
 
-    it('is thinned to at most 64 stops, keeping the ends and the swing', () => {
+    it('keeps what was drawn as the stroke goes on', () => {
+        const pressures = Array.from({ length: 200 }, (_, i) => 0.5 + 0.4 * Math.sin(i / 7) + (i % 5) * 0.01);
+        const points = pressures.map((_, i) => [-0.4 + i * 0.004, Math.sin(i / 3) * 0.2]);
+        const absolute = (n: number) => {
+            const path = inkPath(resolveSketchStrokes([{ pen: 'ink', points: points.slice(0, n) as never }])[0], 100, 100);
+            return pressureProfile(pressures.slice(0, n), path, undefined)!.map((s) => ({ at: s.at * path.length, width: s.width }));
+        };
+        const path = (n: number) => absolute(n).at(-1)!.at;
+        const early = absolute(120), later = absolute(200);
+        // All but the last stop, which the stroke had not finished with.
+        for (const stop of early.slice(0, -1)) {
+            const same = later.find((s) => Math.abs(s.at - stop.at) < 1e-9 * path(200));
+            expect(same?.width).toBe(stop.width);
+        }
+    });
+
+    it('is thinned to at most the limit, keeping the ends and the swing', () => {
         const pressures = Array.from({ length: 400 }, (_, i) => 0.5 + 0.5 * Math.sin(i / 20));
         const stops = pressureProfile(pressures, ink(400), undefined)!;
         expect(stops.length).toBeLessThanOrEqual(MAX_PROFILE_STOPS);

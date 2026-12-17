@@ -117,6 +117,8 @@ export interface StrokeResolved {
     profile?: WidthProfileResolved;
     /** Absent means a solid band. */
     brush?: BrushResolved;
+    /** How far a stylus leant along the path (`at` 0–1, `value` 0 upright to 1 flat), as a drawn stroke recorded it; brushes made of prints lay them wider and fainter. */
+    tilt?: readonly { at: number; value: number }[];
 }
 
 /** Accepted shapes for a node's `stroke`: a loose {@link StrokeProp}, an array of them (stacked bottom-to-top), or already-resolved values, which pass through `resolveStroke` idempotently so a read-back `stroke` can be assigned straight back. */
@@ -136,6 +138,8 @@ export function resolveStroke(prop: StrokeProp, previous?: StrokeResolved): Stro
     const cap = resolveStrokeCap(prop.cap, previous?.cap ?? 'butt');
     const profile = prop.profile === undefined ? previous?.profile : prop.profile === null ? undefined : profileOps.resolve(prop.profile as WidthProfile);
     const brush = prop.brush === undefined ? previous?.brush : brushOps.resolve(prop.brush, previous?.brush) ?? undefined;
+    // Only ever recorded on a resolved stroke (a sketch's), which passes back through here.
+    const tilt = (prop as Partial<StrokeResolved>).tilt ?? previous?.tilt;
     return {
         weight: prop.weight ?? previous?.weight ?? 1,
         fill: prop.fill != null ? fillOps.resolve(prop.fill) : (previous?.fill ?? fillOps.resolve('transparent')),
@@ -151,6 +155,7 @@ export function resolveStroke(prop: StrokeProp, previous?: StrokeResolved): Stro
         // Left out where there is none, so a plain stroke resolves to the value it always has.
         ...(profile && { profile }),
         ...(brush && { brush }),
+        ...(tilt && { tilt }),
     };
 }
 

@@ -181,6 +181,8 @@ Screenshots: first, mid, and last frame of each scene.
 - [ ] `brush-trim`: Every kind of brush written on, its marks staying where they are
 - [ ] `brush-tween`: A brush keeps its type and tweens its numbers
 - [ ] `sketch-basic`: A sketch: pens, pressure, an eraser and a dot, drawn on at its recorded pace
+- [ ] `sketch-tilt`: A pencil leaning wider and fainter as it goes, and hatching that builds where it crosses
+- [ ] `sketch-dense`: Three hundred pencil and ink strokes drawn on, then held
 
 ---
 

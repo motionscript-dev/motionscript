@@ -48,7 +48,8 @@ struct BrushIn {
     distance: f32,  // px along the path; runs past 0 and length under a cap
     length: f32,    // the whole path, px
     width: f32,     // the stroke here, px
-    pressure: f32,  // 0-1: the profile here, over its thickest
+    pressure: f32,  // 0-1: the profile's width here, over the stroke's weight
+    tilt: f32,      // 0-1: how far a stylus leant here, as a drawn stroke recorded it
     local: vec2f,   // px in the node's own space
     paint: vec4f,   // the stroke's fill at this pixel, premultiplied
     time: f32,      // the node's elapsed seconds

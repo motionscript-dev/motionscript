@@ -11,14 +11,45 @@ import type { Node2DProps } from "@/components/trees/2d/node2d";
 import { Graphics2D, type GraphicsOp } from "@/render/graphics2d";
 import {
     inkStroke, lerpSketchPens, place, resolveSketchPens, resolveSketchStrokes, reveal,
-    type Shown, type SketchPace, type SketchStroke, type SketchStrokeInput,
+    type InkPath, type Placed, type Shown, type SketchPace, type SketchStroke, type SketchStrokeInput,
 } from "@/components/builtins/geometry/sketch-ink";
 
 const FRACTION = { min: 0, max: 1, step: 0.01, scale: 100, unit: "%" } as const;
 
+// A sketch is laid out, painted and pathed again only when its strokes, pens or size change; a frame of a still
+// drawing reads all three back.
+const laidCache = new WeakMap<readonly SketchStroke[], { width: number; height: number; laid: ReturnType<typeof place> }>();
+const paintCache = new WeakMap<SketchStroke, { pens: Readonly<Record<string, StrokeResolved>>; ink: InkPath; paint: StrokeResolved | undefined }>();
+const pathCache = new WeakMap<InkPath, { width: number; height: number; op: GraphicsOp }>();
+
+function laidOut(strokes: readonly SketchStroke[], width: number, height: number): ReturnType<typeof place> {
+    const known = laidCache.get(strokes);
+    if (known && known.width === width && known.height === height) return known.laid;
+    const laid = place(strokes, width, height);
+    laidCache.set(strokes, { width, height, laid });
+    return laid;
+}
+
+function paintOf(shown: Shown, pens: Readonly<Record<string, StrokeResolved>>): StrokeResolved | undefined {
+    const { stroke, ink } = shown.item;
+    const known = paintCache.get(stroke);
+    if (known && known.pens === pens && known.ink === ink) return known.paint;
+    const paint = inkStroke(shown, pens);
+    paintCache.set(stroke, { pens, ink, paint });
+    return paint;
+}
+
+function pathOf(item: Placed, size: Size2D): GraphicsOp {
+    const known = pathCache.get(item.ink);
+    if (known && known.width === size.width && known.height === size.height) return known.op;
+    const [op] = Shapes.unitPath(size, item.ink.commands).ops();
+    pathCache.set(item.ink, { width: size.width, height: size.height, op });
+    return op;
+}
+
 /** One stroke's ops: its path, trimmed to what is shown, then its paint. */
 function strokeOps(shown: Shown, paint: StrokeResolved, size: Size2D): GraphicsOp[] {
-    const [path] = Shapes.unitPath(size, shown.item.ink.commands).ops();
+    const path = pathOf(shown.item, size);
     const state = (path as { state: object }).state;
     return [
         { ...path, state: { ...state, start: shown.start, end: shown.end } } as GraphicsOp,
@@ -92,9 +123,9 @@ export const Sketch = component2d({
     measure: (measurer, state, children) => Flow.measure(measurer, state, children),
     layout: (box, state, children) => Flow.layout(box, state, children),
     render: (ctx, state) => {
-        const laid = place(state.strokes, ctx.size.width, ctx.size.height);
+        const laid = laidOut(state.strokes, ctx.size.width, ctx.size.height);
         const items = reveal(laid, state.start, state.end, state.pace).flatMap((shown) => {
-            const paint = inkStroke(shown, state.pens);
+            const paint = paintOf(shown, state.pens);
             return paint ? [{ shown, paint }] : [];
         });
         ctx.draw(new Graphics2D()._withOps(layers(items, ctx.size)));
@@ -107,7 +138,7 @@ export type Sketch = NodeOf<typeof Sketch>;
 export interface SketchProps extends Node2DProps, FlowProps {
     /** The pens, by name: each a stroke (`weight`, `fill`, `cap`, `brush`, `profile`, …). */
     pens?: Readonly<Record<string, StrokeProp>>;
-    /** The strokes in order: `{ pen, points }`, or `{ erase: true, weight, points }` to cut what was drawn before it. A point is `[x, y, pressure = 1, ms]` in the node's unit box. */
+    /** The strokes in order: `{ pen, points }`, or `{ erase: true, weight, points }` to cut what was drawn before it. A point is `[x, y, pressure = 1, ms, tilt = 0]` in the node's unit box. */
     strokes?: readonly SketchStrokeInput[];
     /** Where the drawing starts to show, 0–1 of its ink. */
     start?: number;

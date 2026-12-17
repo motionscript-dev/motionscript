@@ -101,7 +101,7 @@ export type Paint =
 export type ProceduralFill =
     | DotGridFillResolved | GridFillResolved | StripeFillResolved | NoiseFillResolved | FractalNoiseFillResolved;
 
-/** One stretch of a stroke's path, as a ribbon is drawn along it: 8 floats a point (x, y, tangent, reach left and right, arc length, pressure, which is −1 − pressure where the path turns sharply). */
+/** One stretch of a stroke's path, as a ribbon is drawn along it: 8 floats a point (x, y, tangent, reach left and right, arc length, and pressure plus twice its tilt step, −1 − that where the path turns sharply). */
 export interface RibbonSpine {
     points: Float32Array;
     closed: boolean;

@@ -39,7 +39,9 @@ export default {
 
 ### Points
 
-A point is `[x, y, pressure = 1, ms]`. `x` and `y` are in the node's unit box, exactly as a [`path`](./path)'s `data` is: they run -0.5 to 0.5 across it. `pressure` is 0–1. `ms` is when the point was drawn, in milliseconds; it is only read with `pace: 'recorded'`.
+A point is `[x, y, pressure = 1, ms, tilt = 0]`. `x` and `y` are in the node's unit box, exactly as a [`path`](./path)'s `data` is: they run -0.5 to 0.5 across it. `pressure` is 0–1. `ms` is when the point was drawn, in milliseconds; it is only read with `pace: 'recorded'`. `tilt` is how far a stylus leant, 0 upright to 1 flat; a stamp brush lays a leaning stroke wider and fainter.
+
+A stroke keeps what was drawn as it grows: points added to its end never move the ink before them. It also never lays darker than its ink where it crosses itself. Its brush's `flow` sets how fast it builds toward that, so a second stroke is the way to go darker.
 
 Each stroke becomes one smooth cubic through its points (a Catmull-Rom spline), so a hand's few samples draw a smooth line. A single point draws a dot, round whatever the pen's `cap`.
 

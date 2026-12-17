@@ -13,6 +13,7 @@ struct RibbonPoint {
     side: vec2f,
     d: f32,
     pressure: f32,
+    tilt: f32,
     flags: u32,
 }
 
@@ -51,8 +52,11 @@ fn ribbon_point(pr: Prim, i: u32) -> RibbonPoint {
     let p = segs[pr.ext.x + i * 2u];
     let q = segs[pr.ext.x + i * 2u + 1u];
     var o: RibbonPoint;
-    o.flags = u32(floor(q.w * 0.5));
-    o.pressure = q.w - 2.0 * f32(o.flags);
+    // ribbon.rs `pack`.
+    let bits = bitcast<u32>(q.w);
+    o.flags = (bits >> 19u) & 15u;
+    o.tilt = f32((bits >> 11u) & 255u) / 255.0;
+    o.pressure = f32(bits & 2047u) / 2047.0;
     o.tangent = p.zw;
     o.side = q.xy;
     // An end runs on by its AA ramp.
@@ -176,6 +180,7 @@ fn fs_ribbon(in: RibbonOut) -> @location(0) vec4f {
     bi.across = -off / half;
     bi.width = side.x + side.y;
     bi.pressure = mix(a.pressure, b.pressure, t);
+    bi.tilt = mix(a.tilt, b.tilt, t);
     bi.local = in.local;
     bi.seed = brush_paint.geom.x;
     bi.time = brush_paint.geom.y;

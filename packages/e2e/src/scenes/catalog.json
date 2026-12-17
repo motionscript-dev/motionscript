@@ -954,6 +954,18 @@
     "description": "A sketch: pens, pressure, an eraser and a dot, drawn on at its recorded pace"
   },
   {
+    "id": "sketch-tilt",
+    "name": "SketchTilt",
+    "section": "Brushes",
+    "description": "A pencil leaning wider and fainter as it goes, and hatching that builds where it crosses"
+  },
+  {
+    "id": "sketch-dense",
+    "name": "SketchDense",
+    "section": "Brushes",
+    "description": "Three hundred pencil and ink strokes drawn on, then held"
+  },
+  {
     "id": "shadow-drop-basic",
     "name": "ShadowDropBasic",
     "section": "Shadows",
