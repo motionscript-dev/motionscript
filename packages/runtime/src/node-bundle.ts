@@ -15,6 +15,15 @@ export const BUNDLED_MARK = "/* motionscript:bundled */\n";
 /** The extensions of a component's source files. */
 export const NODE_SOURCE_EXTENSIONS: readonly string[] = [".tsx", ".ts", ".jsx", ".js", ".json"];
 
+/**
+ * The extensions of media a component may keep beside its source and import (`import logo from "./assets/logo.png"`).
+ * Such an import is the asset's manifest key, a string: a bundle's files hold that key as the media file's text.
+ */
+export const NODE_ASSET_EXTENSIONS: readonly string[] = [
+    ".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg", ".mp4", ".webm", ".mov", ".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac",
+    ".glb", ".hdr", ".exr",
+];
+
 /** What a bundle needs of esbuild's `build`: native esbuild and esbuild-wasm both answer it. */
 export interface NodeBundler {
     build(options: Record<string, unknown>): Promise<{ outputFiles?: ReadonlyArray<{ text: string }> }>;
@@ -159,9 +168,10 @@ export function resolveNodeImport(files: Readonly<Record<string, string>>, impor
     return null;
 }
 
-/** A `.tsx` or `.jsx` file compiles as plain TS or JS: a component has no JSX runtime to compile against. */
+/** A `.tsx` or `.jsx` file compiles as plain TS or JS (a component has no JSX runtime), and media as its key. */
 function loaderOf(path: string): string {
     const ext = path.slice(path.lastIndexOf(".") + 1);
+    if (NODE_ASSET_EXTENSIONS.includes(`.${ext.toLowerCase()}`)) return "text";
     return ({ ts: "ts", tsx: "ts", js: "js", jsx: "js", json: "json" } as Record<string, string>)[ext] ?? "ts";
 }
 

@@ -35,6 +35,6 @@ export type { ExportLane, LaneReport, LaneSession, SegmentSpec } from "./paralle
 
 export { DYNAMIC_NODE_TRANSFORM, dynamicNodeConfig } from "./dynamic-nodes";
 export {
-    BUNDLED_MARK, NODE_ENTRY, NODE_SOURCE_EXTENSIONS, blankComments, bundleNodeFiles, componentKeyOf, nodeExportOf, resolveNodeImport,
+    BUNDLED_MARK, NODE_ASSET_EXTENSIONS, NODE_ENTRY, NODE_SOURCE_EXTENSIONS, blankComments, bundleNodeFiles, componentKeyOf, nodeExportOf, resolveNodeImport,
     type NodeBundler, type NodeExport,
 } from "./node-bundle";

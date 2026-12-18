@@ -20,7 +20,7 @@ export { encodePng } from '@motionscript/renderer-native';
 export { probeEnvironment, type EnvironmentCheck, type EnvironmentCheckId, type EnvironmentReport, type ProbeOptions } from './doctor.js';
 export type { ProjectModule } from './native/entry.js';
 // One script from a component's folder, for `registerNode`: the same bundle a page's host makes.
-export { bundleNodeFiles, componentKeyOf, NODE_ENTRY, NODE_SOURCE_EXTENSIONS, type NodeBundler } from '@motionscript/runtime';
+export { bundleNodeFiles, componentKeyOf, NODE_ASSET_EXTENSIONS, NODE_ENTRY, NODE_SOURCE_EXTENSIONS, type NodeBundler } from '@motionscript/runtime';
 
 export {
     EngineError,

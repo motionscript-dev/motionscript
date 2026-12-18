@@ -28,6 +28,7 @@ describe('the package barrel', () => {
         expect(Object.keys(barrel).sort()).toEqual([
             'EngineError',
             'MotionScriptServerEngine',
+            'NODE_ASSET_EXTENSIONS',
             'NODE_ENTRY',
             'NODE_SOURCE_EXTENSIONS',
             'bundleNodeFiles',

@@ -9,6 +9,7 @@ import { main } from '../cli.js';
 import type { Io } from '../output.js';
 import { FONTS_DIR } from '../paths.js';
 import { pixelOf } from './png.js';
+import { encodePng } from '@motionscript/server';
 
 /** The commands end to end, as an agent runs them: `--json` out, exit codes, files on disk. Renders need a GPU adapter. */
 
@@ -475,6 +476,32 @@ describe('motionscript', () => {
         expect(r).toBeGreaterThan(200);
         expect(Math.max(g, b)).toBeLessThan(60);
         expect(pixelOf(file, 636, 176)[0]).toBeLessThan(60);
+    });
+
+    it('draws a picture a component keeps beside its source', async (context) => {
+        const dir = path.join(root, 'parts');
+        const assets = path.join(dir, 'components', 'badge', 'assets');
+        writeFiles(path.join(dir, 'components', 'badge'), {
+            'node.tsx': [
+                'import { component2d, Rect } from "@motionscript/sdk/v1";',
+                'import logo from "./assets/logo.png";',
+                'export default component2d({',
+                '    key: "badge",',
+                '    children: () => [Rect({ fill: { type: "image", src: logo, fit: "cover" }, width: "fill", height: "fill" })],',
+                '});',
+            ].join('\n'),
+        });
+        fs.mkdirSync(assets, { recursive: true });
+        fs.writeFileSync(path.join(assets, 'logo.png'), encodePng(new Uint8Array(8 * 8 * 4).map((_, i) => (i % 4 === 0 || i % 4 === 3 ? 255 : 0)), 8, 8));
+        const doc = withNodes(dir, 'badge.json', [{ id: 'badge', type: 'badge', parentId: null, layerOrder: 3, props: { width: 400, height: 400, x: 0, y: 0 } }]);
+        expect(await run(['check', doc, '--cwd', dir])).toMatchObject({ code: 0, json: { ok: true } });
+        if (!canRender) context.skip();
+        const stills = await run(['still', doc, '--at', 'last', '--scale', '0.5', '--cwd', dir, ...SOFTWARE]);
+        expect(stills.code).toBe(0);
+        const file = (stills.json as { stills: Array<{ file: string }> }).stills[0].file;
+        const [r, g, b] = pixelOf(file, 480, 270);
+        expect(r).toBeGreaterThan(200);
+        expect(Math.max(g, b)).toBeLessThan(60);
     });
 
     it('reports every component that does not compile, load or link, by file and line, in one check', async () => {

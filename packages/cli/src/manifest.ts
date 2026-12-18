@@ -72,20 +72,7 @@ export function scanAssets(publicDir: string, options: { ffprobe?: string | null
         const src = rel.split(path.sep).join('/');
         const ext = path.extname(rel).toLowerCase();
         const sizeBytes = fs.statSync(file).size;
-        if (IMAGE.has(ext)) {
-            const size = imageSize(file, ext);
-            if (size) manifest.image[src] = { src, ...size, sizeBytes };
-            else skipped.push({ file: src, reason: 'its size could not be read from the file' });
-        } else if (VIDEO.has(ext) || AUDIO.has(ext)) {
-            const probed = options.ffprobe ? probeMedia(options.ffprobe, file) : null;
-            if (!probed) {
-                skipped.push({ file: src, reason: options.ffprobe ? 'ffprobe could not read it' : 'video and audio need ffprobe (run `motionscript doctor`)' });
-            } else if (VIDEO.has(ext) && probed.width && probed.height) {
-                manifest.video[src] = { src, width: probed.width, height: probed.height, duration: probed.duration, sizeBytes };
-            } else {
-                manifest.audio[src] = { src, duration: probed.duration, sizeBytes };
-            }
-        } else if (FONT.has(ext)) {
+        if (FONT.has(ext)) {
             const named = faceOf(path.basename(rel, path.extname(rel)));
             const read = ext === '.ttf' || ext === '.otf' ? readFontFace(file) : null;
             const face = { family: read?.family ?? named.family, weight: read?.weight ?? named.weight, italic: named.italic || Boolean(read?.italic) };
@@ -93,8 +80,9 @@ export function scanAssets(publicDir: string, options: { ffprobe?: string | null
             for (const family of new Set([baseFamily(face.family), named.family])) {
                 if (family && family !== face.family) aliases.push([fontKey({ ...face, family }), { src, fontFamily: family, fontWeight: face.weight, sizeBytes }]);
             }
-        } else if (FILE.has(ext)) {
-            manifest.file[src] = { src, sizeBytes };
+        } else {
+            const reason = declareMedia(manifest, src, src, file, options.ffprobe);
+            if (reason) skipped.push({ file: src, reason });
         }
     }
     for (const [n, cached] of (options.fontCache ?? []).entries()) {
@@ -113,6 +101,28 @@ export function scanAssets(publicDir: string, options: { ffprobe?: string | null
     }
     for (const [key, face] of aliases) manifest.font[key] ??= face;
     return { manifest, serve, skipped };
+}
+
+/** Adds one picture, video, sound or model to `manifest` under `key`; why not, when it could not be read. */
+export function declareMedia(manifest: Manifest, key: string, src: string, file: string, ffprobe?: string | null): string | null {
+    const ext = path.extname(file).toLowerCase();
+    const sizeBytes = fs.statSync(file).size;
+    if (IMAGE.has(ext)) {
+        const size = imageSize(file, ext);
+        if (!size) return 'its size could not be read from the file';
+        manifest.image[key] = { src, ...size, sizeBytes };
+    } else if (VIDEO.has(ext) || AUDIO.has(ext)) {
+        const probed = ffprobe ? probeMedia(ffprobe, file) : null;
+        if (!probed) return ffprobe ? 'ffprobe could not read it' : 'video and audio need ffprobe (run `motionscript doctor`)';
+        if (VIDEO.has(ext) && probed.width && probed.height) {
+            manifest.video[key] = { src, width: probed.width, height: probed.height, duration: probed.duration, sizeBytes };
+        } else {
+            manifest.audio[key] = { src, duration: probed.duration, sizeBytes };
+        }
+    } else if (FILE.has(ext)) {
+        manifest.file[key] = { src, sizeBytes };
+    }
+    return null;
 }
 
 export interface FontFace {

@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { bundleNodeFiles, componentKeyOf, NODE_ENTRY, NODE_SOURCE_EXTENSIONS, type MotionScriptServerEngine, type NodeBundler } from '@motionscript/server';
+import { bundleNodeFiles, componentKeyOf, NODE_ASSET_EXTENSIONS, NODE_ENTRY, NODE_SOURCE_EXTENSIONS, type MotionScriptServerEngine, type NodeBundler } from '@motionscript/server';
 import type { CheckIssue } from './commands/check.js';
+import { declareMedia, type ScannedAssets } from './manifest.js';
 import { cliVersion } from './paths.js';
 
 // A project's own node types: `components/<slug>/node.tsx` and the files beside it, the same folder a host's library
@@ -22,6 +23,8 @@ export interface ScannedComponent {
     dir: string;
     /** Source files by path inside the folder, `/`-separated, `node.tsx` among them. */
     files: Record<string, string>;
+    /** Its own media by path inside the folder: what its source's import of one stands for. */
+    assets: Record<string, string>;
     /** The key `node.tsx` declares, or `null`. */
     key: string | null;
     /** `node.json`, parsed, when there is one. */
@@ -43,7 +46,12 @@ export function scanComponents(root: string): ScannedComponent[] {
         const dir = path.join(base, entry.name);
         if (!fs.existsSync(path.join(dir, NODE_ENTRY))) continue;
         const files: Record<string, string> = {};
-        for (const rel of sourceFiles(dir)) files[rel] = fs.readFileSync(path.join(dir, rel), 'utf8');
+        const assets: Record<string, string> = {};
+        for (const rel of componentFiles(dir)) {
+            const bytes = fs.readFileSync(path.join(dir, rel));
+            if (endsWithOneOf(rel, NODE_SOURCE_EXTENSIONS)) files[rel] = bytes.toString('utf8');
+            else assets[rel] = assetKey(bytes, rel);
+        }
         let config: unknown;
         const configFile = path.join(dir, NODE_CONFIG_FILE);
         if (fs.existsSync(configFile)) {
@@ -53,18 +61,42 @@ export function scanComponents(root: string): ScannedComponent[] {
                 config = undefined;
             }
         }
-        out.push({ slug: entry.name, origin: `${COMPONENTS_DIR}/${entry.name}`, dir, files, key: componentKeyOf(files[NODE_ENTRY]), ...(config !== undefined && { config }) });
+        out.push({ slug: entry.name, origin: `${COMPONENTS_DIR}/${entry.name}`, dir, files, assets, key: componentKeyOf(files[NODE_ENTRY]), ...(config !== undefined && { config }) });
     }
     return out;
 }
 
-function sourceFiles(dir: string, prefix = ''): string[] {
+function endsWithOneOf(file: string, extensions: readonly string[]): boolean {
+    return extensions.some((ext) => file.toLowerCase().endsWith(ext));
+}
+
+/** Named by its bytes, so every copy of a component draws the same entry, in an editor's library as here. */
+function assetKey(bytes: Buffer, file: string): string {
+    return `component-asset/${createHash('sha256').update(bytes).digest('hex').slice(0, 32)}${path.extname(file).toLowerCase()}`;
+}
+
+/** Declares each component's own media to the engine, under the keys their source imports. */
+export function declareComponentAssets(components: readonly ScannedComponent[], assets: ScannedAssets, ffprobe: string | null): CheckIssue[] {
+    const issues: CheckIssue[] = [];
+    for (const component of components) {
+        for (const [rel, key] of Object.entries(component.assets)) {
+            const src = `/_motionscript/${key}`;
+            const file = path.join(component.dir, rel);
+            const reason = declareMedia(assets.manifest, key, src, file, ffprobe);
+            if (reason) issues.push({ severity: 'error', path: `${component.origin}/${rel}`, message: `Cannot be used: ${reason}.` });
+            else assets.serve[src] = file;
+        }
+    }
+    return issues;
+}
+
+function componentFiles(dir: string, prefix = ''): string[] {
     const out: string[] = [];
     for (const entry of fs.readdirSync(path.join(dir, prefix), { withFileTypes: true })) {
         if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
         const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
-        if (entry.isDirectory()) out.push(...sourceFiles(dir, rel));
-        else if (entry.isFile() && !(prefix === '' && NOT_SOURCE.has(entry.name)) && NODE_SOURCE_EXTENSIONS.some((ext) => entry.name.endsWith(ext))) out.push(rel);
+        if (entry.isDirectory()) out.push(...componentFiles(dir, rel));
+        else if (entry.isFile() && !(prefix === '' && NOT_SOURCE.has(entry.name)) && (endsWithOneOf(rel, NODE_SOURCE_EXTENSIONS) || (rel.startsWith('assets/') && endsWithOneOf(rel, NODE_ASSET_EXTENSIONS)))) out.push(rel);
     }
     return out;
 }
@@ -89,14 +121,15 @@ export async function bundleComponents(components: readonly ScannedComponent[], 
             continue;
         }
         esbuild ??= await import('esbuild') as unknown as NodeBundler & { version: string };
-        const hash = createHash('sha256').update(JSON.stringify([cliVersion(), esbuild.version, Object.entries(component.files).sort(([a], [b]) => a.localeCompare(b))])).digest('hex').slice(0, 24);
+        const files = { ...component.files, ...component.assets };
+        const hash = createHash('sha256').update(JSON.stringify([cliVersion(), esbuild.version, Object.entries(files).sort(([a], [b]) => a.localeCompare(b))])).digest('hex').slice(0, 24);
         const cached = path.join(cacheDir, `${hash}.js`);
         if (fs.existsSync(cached)) {
             bundles.push({ component, script: fs.readFileSync(cached, 'utf8') });
             continue;
         }
         try {
-            const script = await bundleNodeFiles(esbuild, component.files);
+            const script = await bundleNodeFiles(esbuild, files);
             fs.mkdirSync(cacheDir, { recursive: true });
             fs.writeFileSync(cached, script);
             bundles.push({ component, script });

@@ -100,6 +100,9 @@ files it imports by relative path, and an optional `node.json` inspector config.
 It is the folder an editor's library keeps, so one copies across unchanged.
 Every command compiles them with esbuild (cached in
 `.motionscript/cache/components/`) and registers them on this package's engine.
+A component keeps its own pictures, video, sound and models in `assets/` beside
+`node.tsx` and imports them (`import logo from "./assets/logo.png"`): the import is
+a string to give a media prop or a fill's `src`, and the file is declared for you.
 A component imports the engine from `@motionscript/sdk/v1` and a kit from its
 `/v1` (`@motionscript/charts/v1`), which link to the very modules the command
 loaded, so a component wrapping a chart draws the kit's own chart. `check`
