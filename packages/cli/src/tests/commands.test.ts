@@ -487,7 +487,7 @@ describe('motionscript', () => {
                 'import logo from "./assets/logo.png";',
                 'export default component2d({',
                 '    key: "badge",',
-                '    children: () => [Rect({ fill: { type: "image", src: logo, fit: "cover" }, width: "fill", height: "fill" })],',
+                '    children: () => [Rect({ fill: { type: "image", src: logo, fit: "fill" }, width: "fill", height: "fill" })],',
                 '});',
             ].join('\n'),
         });
