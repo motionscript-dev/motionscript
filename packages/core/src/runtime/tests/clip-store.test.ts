@@ -1244,3 +1244,40 @@ describe("ClipStore.settleGates", () => {
         store.dispose();
     });
 });
+
+// ─── A node class replaced under a running clip ───────────────────────────────
+
+describe("ClipStore – a replaced node class", () => {
+    class Second extends Pic {}
+    const replace = (scope: RuntimeScope, type: string, ctor: unknown) =>
+        scope.registry.addNode(type, ctor as never, { replace: true });
+
+    it("rebuilds the tracks that name it though no document changed, and keeps the others", () => {
+        const doc = project([
+            track("a", comp([pic("p", "a.png")], [1])),
+            track("b", comp([node("h", "holder", { src: "b.png" })], [1]), { startAt: 1 }),
+        ]);
+        const { store, scope } = discovered(doc);
+        const kept = store.ensureBuilt("b");
+        replace(scope, "pic", Second);
+
+        expect(store.setProject({ ...doc }).rebuilt).toEqual(["a"]);
+        expect(store.ensureBuilt("a")!.node("p")).toBeInstanceOf(Second);
+        expect(store.ensureBuilt("b")).toBe(kept);
+
+        expect(store.setProject({ ...doc }).rebuilt).toEqual([]);
+        store.dispose();
+    });
+
+    it("rebuilds a track that failed for want of it", () => {
+        const scope = runtimeScope({ registry: new Registry({ strict: true }) });
+        const doc = project([track("a", comp([node("p", "pic", { width: 10, height: 10 })], [1]))]);
+        const store = new ClipStore(doc, scope);
+        expect(store.ensureBuilt("a")).toBeNull();
+
+        scope.registry.addNode("pic", Pic as never);
+        store.setProject({ ...doc });
+        expect(store.ensureBuilt("a")!.node("p")).toBeInstanceOf(Pic);
+        store.dispose();
+    });
+});

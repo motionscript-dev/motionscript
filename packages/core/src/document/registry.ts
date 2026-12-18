@@ -236,6 +236,7 @@ export class Registry {
             });
         }
 
+        this._registeredAt.set(key, ++this._revision);
         this._nodes.set(key, {
             key,
             ctor: cls,
@@ -274,6 +275,16 @@ export class Registry {
 
     hasNode(key: string): boolean {
         return this._nodes.has(key);
+    }
+
+    /** Counts every node class registered or replaced, so a built clip can tell whether one of its types moved on. */
+    get revision(): number {
+        return this._revision;
+    }
+
+    /** Whether `key` was registered, or replaced, after `revision`. */
+    registeredSince(key: string, revision: number): boolean {
+        return (this._registeredAt.get(key) ?? 0) > revision;
     }
 
     nodeKeys(): string[] {
@@ -502,6 +513,8 @@ export class Registry {
     }
 
     private readonly _nodes = new Map<string, NodeTypeRecord>();
+    private _revision = 0;
+    private readonly _registeredAt = new Map<string, number>();
     private readonly _commands = new Map<string, CommandTypeEntry>();
     private readonly _lerps = new Map<string, VariableLerp>();
     private readonly _eases = new Map<string, EasingFunction>();

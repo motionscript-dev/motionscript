@@ -90,6 +90,8 @@ interface Entry {
     unready: Set<string>;
     /** Outlives a rebuild of the track; a catalog or theme change starts a new one. */
     memo: DeclarationMemo;
+    /** The registry's revision the entry was made at. */
+    registry: number;
 }
 
 /**
@@ -128,7 +130,7 @@ export class ClipStore {
     }
 
     /**
-     * A track holding the same clip keeps everything; a changed clip whose tree patches in place re-declares only
+     * A track holding the same clip keeps everything, unless a node class it names was replaced; a changed clip whose tree patches in place re-declares only
      * the owners the patch can have changed; anything else starts again. A theme change starts every track again,
      * since colours resolve against it as props are written.
      */
@@ -372,10 +374,19 @@ export class ClipStore {
             writes: new WeakMap(),
             unready: new Set(),
             memo,
+            registry: this._scope.registry.revision,
         };
     }
 
+    /** A node class the clip names was registered or replaced since the entry was made, which no diff of documents shows. */
+    private _outdated(entry: Entry, track: Track): boolean {
+        const { registry } = this._scope;
+        return entry.registry !== registry.revision
+            && track.clip.nodes.some((node) => registry.registeredSince(node.type, entry.registry));
+    }
+
     private _reconcile(entry: Entry, track: Track, update: StoreUpdate): Entry {
+        if (this._outdated(entry, track)) return this._fresh(track);
         const frameCount = trackFrameCount(track.duration, this._scope.fps);
         // A declaration may read the theme outside any slot.
         const memo = jsonEqual(themeOf(entry.track.clip), themeOf(track.clip)) ? entry.memo : undefined;
