@@ -61,6 +61,7 @@ export interface DrawnRect {
     width: number;
     height: number;
     cornerRadius: unknown;
+    cornerStyle: unknown;
     color: number[];
     opacity: number;
     before: number;
@@ -83,13 +84,14 @@ export class Frame extends CanvasRenderContext2D {
         let band: DrawnRect | null = null;
         for (const op of graphics.ops()) {
             if (op.kind === 'rect') {
-                const state = op.state as { x?: number; y?: number; width?: number; height?: number; cornerRadius?: unknown };
+                const state = op.state as { x?: number; y?: number; width?: number; height?: number; cornerRadius?: unknown; cornerStyle?: unknown };
                 band = {
                     x: Number(state.x ?? 0),
                     y: Number(state.y ?? 0),
                     width: Number(state.width ?? 0),
                     height: Number(state.height ?? 0),
                     cornerRadius: state.cornerRadius,
+                    cornerStyle: state.cornerStyle,
                     color: [],
                     opacity: 1,
                     before: this.texts.length,

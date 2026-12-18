@@ -61,6 +61,15 @@ describe('highlight', () => {
         expect(band.cornerRadius).toEqual({ topLeft: 0, topRight: 4, bottomRight: 4, bottomLeft: 0 });
     });
 
+    it('cuts its corners straight when asked, rounded when not', () => {
+        const all = (style: string) => ({ topLeft: style, topRight: style, bottomRight: style, bottomLeft: style });
+        const node = make();
+        at(node.highlight({ data: { lines: [1] }, duration: 1 }), 1);
+        expect(bands(node)[0].cornerStyle).toEqual(all('rounded'));
+        at(node.highlight({ data: { lines: [1], cornerStyle: 'angled' }, duration: 1 }), 1);
+        expect(bands(node)[0].cornerStyle).toEqual(all('angled'));
+    });
+
     it('fades in where it lands when there was none', () => {
         const node = make();
         const command = node.highlight({ data: { lines: [2] }, duration: 1 });

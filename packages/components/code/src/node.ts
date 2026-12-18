@@ -5,8 +5,6 @@ import {
     component2d,
     lerpNumber,
     themeColor,
-    type CornerRadiusResolved,
-    type FillResolved,
     type InsetsResolved,
     type MeasureContext2D,
     type Measurer,
@@ -37,6 +35,7 @@ import {
     resolveTokenStates,
     tokenizeCodeToIdLines,
     type AnimToken,
+    type BandLook,
     type CodeDiffStrategy,
     type CodeLayout,
     type CodeMetrics,
@@ -73,6 +72,13 @@ export type CodeSource = string | CodeBlend;
 
 /** A range argument: one range, several, or a chain that went through JSON as `{ list }`. */
 export type CodeTarget = CodeRange | Iterable<CodeRange> | { readonly list: CodeRange[] };
+
+/** Some text on one line, every time it stands there, or only its `nth` (from 1). */
+export interface CodeLinePart {
+    readonly line: number;
+    readonly text: string;
+    readonly nth?: number;
+}
 
 /** What a structure was tokenized with: the grammar, the theme and whether the grammar had landed. */
 export interface CodeTokenBasis {
@@ -119,6 +125,8 @@ function own<T>(initial: T) {
 const TARGET = Types.custom<CodeTarget | undefined>(undefined, { kind: "selector" });
 /** Line numbers, counted from 1, in any order: `[3, 4, 7]`. */
 const LINES = Types.custom<readonly number[], number[]>([], { resolve: readLines, kind: "lineNumbers" });
+/** Lines, whole (`3`) or in part (`{ line: 6, text: 'user' }`), in any order. */
+const LINE_PARTS = Types.custom<readonly (number | CodeLinePart)[], (number | CodeLinePart)[]>([], { resolve: readLineParts, kind: "lineParts" });
 const TEXT = Types.text("", { multiline: true });
 
 /**
@@ -224,13 +232,13 @@ export function defineCode(strategies: CodeStrategies = {}) {
                 },
             },
             /**
-             * Dim everything but `lines`, or every `text` (only inside `lines`
-             * when both are given), to `dim`. A second spotlight cross-fades
-             * from this one.
+             * Dim everything but `lines`, each whole or in part, or every
+             * `text` (only inside the whole `lines` when there are some), to
+             * `dim`. A second spotlight cross-fades from this one.
              */
             spotlight: {
                 args: {
-                    lines: LINES,
+                    lines: LINE_PARTS,
                     text: Types.text(""),
                     dim: Types.number(0.4, { min: 0, max: 1, step: 0.01, scale: 100, unit: "%" }),
                 },
@@ -248,10 +256,12 @@ export function defineCode(strategies: CodeStrategies = {}) {
                     lines: LINES,
                     fill: Types.fill(BAND_FILL),
                     cornerRadius: Types.cornerRadius(6),
+                    cornerStyle: Types.cornerStyle,
                 },
                 run: (timeline, state) => {
                     const seen = current(state, kit);
-                    const bands = bandsOn(seen.lines, timeline.args.lines, timeline.args.fill, timeline.args.cornerRadius);
+                    const { lines, fill, cornerRadius, cornerStyle } = timeline.args;
+                    const bands = bandsOn(seen.lines, lines, { fill, cornerRadius, cornerStyle });
                     return act(timeline, rowsFrame(seen, state.banding.bands, bands));
                 },
             },
@@ -554,7 +564,7 @@ function eraseFrame(kit: Kit, state: ListingState, target: CodeRange): Frame | n
 }
 
 interface SpotlightArgs {
-    readonly lines: readonly number[];
+    readonly lines: readonly (number | CodeLinePart)[];
     readonly text: string;
     readonly dim: number;
 }
@@ -564,7 +574,7 @@ function spotlightFrame(kit: Kit, state: ListingState & { readonly focus: CodeFo
     const toDim = args.dim ?? 0.4;
     const matchIds = tokenIdsInRanges(seen.lines, spotlightRanges(seen, args));
     if (matchIds.size === 0) {
-        missed(args.text ? `"${args.text}"${args.lines?.length ? ` on ${lineList(args.lines)}` : ""}` : args.lines?.length ? lineList(args.lines) : "nothing");
+        missed(wanted(args));
         return null;
     }
 
@@ -589,17 +599,45 @@ function spotlightFrame(kit: Kit, state: ListingState & { readonly focus: CodeFo
     });
 }
 
-/** The spans a spotlight keeps bright: each `text` inside the lines (all of them when none are given), else the lines whole. */
+/** The spans a spotlight keeps bright: its part lines, beside each `text` inside its whole lines (all of them when it has none), else those lines. */
 function spotlightRanges(seen: CodeListing, args: SpotlightArgs): CodeRange[] {
     const lens = lineLengths(seen.lines);
-    const lines = lineSet(args.lines, lens.length);
-    if (!args.text) return [...lines].map((line) => ({ startLine: line, startCol: 1, endLine: line, endCol: Infinity }));
+    const parts = args.lines ?? [];
+    const whole = lineSet(parts.filter((part) => typeof part === "number"), lens.length);
+    const ranges = parts.flatMap((part) => {
+        if (typeof part === "number") return [];
+        const found = standing(seen, part.text, new Set([part.line]));
+        return part.nth === undefined ? found : found.slice(part.nth - 1, part.nth);
+    });
+    if (args.text) return [...ranges, ...standing(seen, args.text, whole)];
+    return [...ranges, ...[...whole].map((line) => ({ startLine: line, startCol: 1, endLine: line, endCol: Infinity }))];
+}
+
+/**
+ * Every `text` inside `lines` (anywhere when there are none), in order. Standing as whole tokens wins, so `id` leaves
+ * `valid` alone; inside a longer token it counts only when no occurrence stands alone.
+ */
+function standing(seen: CodeListing, text: string, lines: ReadonlySet<number>): CodeRange[] {
+    const lens = lineLengths(seen.lines);
     const ranges: CodeRange[] = [];
-    for (let at = seen.source.indexOf(args.text); at >= 0; at = seen.source.indexOf(args.text, at + args.text.length)) {
-        const range = charOffsetsToRange(at, at + args.text.length, lens);
-        if (lines.size === 0 || (lines.has(range.startLine) && lines.has(range.endLine))) ranges.push(range);
+    const whole: CodeRange[] = [];
+    for (let at = seen.source.indexOf(text); at >= 0; at = seen.source.indexOf(text, at + 1)) {
+        const range = charOffsetsToRange(at, at + text.length, lens);
+        if (lines.size > 0 && !(lines.has(range.startLine) && lines.has(range.endLine))) continue;
+        ranges.push(range);
+        if (isTokenEdge(seen.lines, range.startLine, range.startCol) && isTokenEdge(seen.lines, range.endLine, range.endCol)) whole.push(range);
     }
-    return ranges;
+    return whole.length > 0 ? whole : ranges;
+}
+
+/** Whether a token starts or ends at this column (1-based, a range's end being the column past its last character). */
+function isTokenEdge(lines: IdLine[], line: number, col: number): boolean {
+    let edge = 1;
+    for (const token of lines[line - 1]?.tokens ?? []) {
+        if (edge >= col) break;
+        edge += token.content.length;
+    }
+    return edge === col;
 }
 
 function clearSpotlightFrame(kit: Kit, state: ListingState & { readonly focus: CodeFocus }): Frame | null {
@@ -671,10 +709,10 @@ function tokenIdsInRanges(lines: IdLine[], codeRanges: CodeRange[]): Set<number>
 }
 
 /** One band per run of neighbouring lines; a line past the end of the listing gives none. */
-function bandsOn(lines: IdLine[], wanted: readonly number[], fill: FillResolved[], cornerRadius: CornerRadiusResolved): RowBand[] {
+function bandsOn(lines: IdLine[], wanted: readonly number[], look: BandLook): RowBand[] {
     const picked = [...lineSet(wanted, lines.length)].sort((a, b) => a - b);
     if (picked.length === 0 && wanted?.length) missed(lineList(wanted));
-    return runs(picked).map(([first, last]) => ({ startId: lines[first - 1].id, endId: lines[last - 1].id, fill, cornerRadius }));
+    return runs(picked).map(([first, last]) => ({ startId: lines[first - 1].id, endId: lines[last - 1].id, ...look }));
 }
 
 function runs(sorted: number[]): [number, number][] {
@@ -696,6 +734,19 @@ function lineSet(lines: readonly number[] | undefined, count: number): Set<numbe
 
 function readLines(value: readonly number[] | undefined): number[] {
     return Array.isArray(value) ? value.filter((line): line is number => typeof line === "number") : [];
+}
+
+function readLineParts(value: readonly (number | CodeLinePart)[] | undefined): (number | CodeLinePart)[] {
+    if (!Array.isArray(value)) return [];
+    return value.filter((part) => typeof part === "number" || (typeof part?.line === "number" && typeof part.text === "string" && part.text !== ""));
+}
+
+/** What a spotlight looked for, in words. */
+function wanted({ lines = [], text }: SpotlightArgs): string {
+    const whole = lines.filter((part) => typeof part === "number");
+    if (text) return `"${text}"${whole.length > 0 ? ` on ${lineList(whole)}` : ""}`;
+    const parts = lines.filter((part) => typeof part !== "number").map(({ line, text, nth }) => `"${text}"${nth ? ` number ${nth}` : ""} on line ${line}`);
+    return [...(whole.length > 0 ? [lineList(whole)] : []), ...parts].join(", ") || "nothing";
 }
 
 function lineList(lines: readonly number[]): string {

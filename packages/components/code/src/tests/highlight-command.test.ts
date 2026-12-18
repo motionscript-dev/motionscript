@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Command } from '@motionscript/sdk';
 import { ensureHighlighter } from '../highlight';
-import type { Code } from '../node';
+import type { Code, CodeLinePart } from '../node';
 import { at, make, render } from './harness.fixtures';
 
 /**
@@ -287,6 +287,33 @@ describe('spotlight: text and lines together', () => {
         at(node.spotlight({ data: { text: 'a', lines: [2] }, duration: 1 }), 1);
         const bright = render(node).tokens.filter((t) => t.opacity === 1 && t.text.trim() !== '').map((t) => [t.text, t.y]);
         expect(bright).toHaveLength(1);
+    });
+
+    const lit = (source: string, data: { text?: string; lines?: (number | CodeLinePart)[] }) => {
+        const node = make(source);
+        at(node.spotlight({ data, duration: 1 }), 1);
+        return render(node).tokens.filter((t) => t.opacity === 1 && t.text.trim() !== '').map((t) => t.text);
+    };
+
+    it('leaves a longer word holding the text dim where the text stands on its own', () => {
+        expect(lit('valid(id);', { text: 'id' })).toEqual(['id']);
+        expect(lit('user.name = userName;', { text: 'user.name' })).toEqual(['user', '.', 'name']);
+    });
+
+    it('keeps the longer word bright when the text stands alone nowhere', () => {
+        expect(lit('valid(x);', { text: 'id' })).toEqual(['valid']);
+    });
+
+    it('keeps several words bright, each on its own line, beside whole lines', () => {
+        const source = 'user.name;\nuser.id;\nx;';
+        expect(lit(source, { lines: [{ line: 1, text: 'name' }, { line: 2, text: 'user' }, 3] })).toEqual(['name', 'user', 'x', ';']);
+    });
+
+    it('takes one of several on a line by its number', () => {
+        const node = make('id + id;');
+        at(node.spotlight({ data: { lines: [{ line: 1, text: 'id', nth: 2 }] }, duration: 1 }), 1);
+        const ids = render(node).tokens.filter((t) => t.text === 'id').map((t) => t.opacity);
+        expect(ids).toEqual([0.4, 1]);
     });
 });
 

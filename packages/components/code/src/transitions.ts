@@ -1,4 +1,4 @@
-import type { CornerRadiusResolved, FillResolved } from "@motionscript/sdk";
+import type { CornerRadiusResolved, CornerStyleResolved, FillResolved } from "@motionscript/sdk";
 import type { CodeLayout } from "./layout";
 import { IdLine } from "./tokens";
 
@@ -44,12 +44,17 @@ export interface StructuralTransition {
     toLayout: CodeLayout | null;
 }
 
-/** A filled band behind whole rows: the first and last line it covers, by line id so it follows them through an edit, and its paint. */
-export interface RowBand {
-    startId: number;
-    endId: number;
+/** A band's paint and corners. */
+export interface BandLook {
     fill: FillResolved[];
     cornerRadius: CornerRadiusResolved;
+    cornerStyle: CornerStyleResolved;
+}
+
+/** A filled band behind whole rows: the first and last line it covers, by line id so it follows them through an edit, and its look. */
+export interface RowBand extends BandLook {
+    startId: number;
+    endId: number;
 }
 
 /** Bands at the same position in both lists travel and recolour; one with no counterpart fades. */

@@ -44,9 +44,11 @@ export default {
   `lineNumberGap` and `padding` for layout.
 - **Token-level commands**: `append`/`prepend` (lines at the end or start),
   `insert` (at a `[line, col]` position), `remove`, `replace`,
-  `spotlight`/`clearSpotlight` (dim everything but some `lines`, or every
-  occurrence of some `text`, only inside `lines` when both are given), and
-  `highlight`/`clearHighlight` (a `fill` with a `cornerRadius` behind `lines`,
+  `spotlight`/`clearSpotlight` (dim everything but some `lines`, each whole
+  or in part, `{ line, text, nth? }`, or every occurrence of some `text`, only
+  inside the whole `lines` when there are some), and
+  `highlight`/`clearHighlight` (a `fill` with a `cornerRadius` and a
+  `cornerStyle` behind `lines`,
   one band per run of neighbouring lines, which slides onto the next lines it is
   given and follows its lines through an edit). Lines count from 1 and go in any
   order: `[3, 4, 7]`. One that picks out nothing changes nothing and says so in

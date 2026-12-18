@@ -235,7 +235,7 @@ describe('the commands a listing publishes', () => {
         expect(commands.get('replace')?.args.map((arg) => arg.key)).toEqual(['target', 'replacement']);
         expect(commands.get('spotlight')?.args.map((arg) => arg.key)).toEqual(['lines', 'text', 'dim']);
         expect(commands.get('clearSpotlight')?.args).toEqual([]);
-        expect(commands.get('highlight')?.args.map((arg) => arg.key)).toEqual(['lines', 'fill', 'cornerRadius']);
+        expect(commands.get('highlight')?.args.map((arg) => arg.key)).toEqual(['lines', 'fill', 'cornerRadius', 'cornerStyle']);
         expect(commands.get('clearHighlight')?.args).toEqual([]);
     });
 });

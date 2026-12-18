@@ -1,8 +1,8 @@
-import { RenderContext2D, Graphics2D, NormalizedColor, parseColor, lerpNumber, themeColor, fillOps, cornerRadiusOps, type CornerRadiusResolved, type FillResolved } from "@motionscript/sdk";
+import { RenderContext2D, Graphics2D, NormalizedColor, parseColor, lerpNumber, themeColor, fillOps, cornerRadiusOps, cornerStyleOps } from "@motionscript/sdk";
 import type { CodeLayout, CodeMetrics } from "./layout";
 import type { IdLine } from "./tokens";
 import { windowProgress, moveProgress } from "./transitions";
-import type { TokenState, StructuralTransition, RowBand, RowsTransition } from "./transitions";
+import type { TokenState, StructuralTransition, BandLook, RowBand, RowsTransition } from "./transitions";
 import type { TokenAdvanceCache } from "./measure-cache";
 
 const DEFAULT_TOKEN_COLOR: NormalizedColor = [0.82, 0.84, 0.86, 1];
@@ -199,17 +199,17 @@ function bandEdges(band: RowBand, state: DrawCodeState, pMove: number): { top: n
 /** Bands ride their rows through an edit; between two sets, those paired by position slide and recolour and an unpaired one fades. */
 function drawRowBands(draw: CodeCanvas, state: DrawCodeState, width: number, pMove: number): void {
     const { rowBands = [], rowsEdit = null } = state;
-    const paint = (top: number, bottom: number, fill: FillResolved[], cornerRadius: CornerRadiusResolved, opacity: number): void => {
+    const paint = (top: number, bottom: number, { fill, cornerRadius, cornerStyle }: BandLook, opacity: number): void => {
         if (opacity <= 0 || top <= bottom) return;
         draw.draw(new Graphics2D()
-            .rect({ x: 0, y: (top + bottom) / 2, width, height: top - bottom, cornerRadius })
+            .rect({ x: 0, y: (top + bottom) / 2, width, height: top - bottom, cornerRadius, cornerStyle })
             .fill(opacity >= 1 ? fill : fill.map((layer) => ({ ...layer, opacity: (layer.opacity ?? 1) * opacity }))));
     };
 
     if (!rowsEdit) {
         for (const band of rowBands) {
             const edges = bandEdges(band, state, pMove);
-            if (edges) paint(edges.top, edges.bottom, band.fill, band.cornerRadius, 1);
+            if (edges) paint(edges.top, edges.bottom, band, 1);
         }
         return;
     }
@@ -223,12 +223,16 @@ function drawRowBands(draw: CodeCanvas, state: DrawCodeState, width: number, pMo
         if (a && b) {
             paint(
                 lerpNumber(a.top, b.top, p), lerpNumber(a.bottom, b.bottom, p),
-                fillOps.lerp(was.fill, next.fill, p), cornerRadiusOps.lerp(was.cornerRadius, next.cornerRadius, p), 1,
+                {
+                    fill: fillOps.lerp(was.fill, next.fill, p),
+                    cornerRadius: cornerRadiusOps.lerp(was.cornerRadius, next.cornerRadius, p),
+                    cornerStyle: cornerStyleOps.lerp(was.cornerStyle, next.cornerStyle, p),
+                }, 1,
             );
         } else if (a) {
-            paint(a.top, a.bottom, was.fill, was.cornerRadius, 1 - p);
+            paint(a.top, a.bottom, was, 1 - p);
         } else if (b) {
-            paint(b.top, b.bottom, next.fill, next.cornerRadius, p);
+            paint(b.top, b.bottom, next, p);
         }
     }
 }

@@ -110,13 +110,15 @@ Lines count from 1 and go in any order: `[3, 4, 7]`. A spotlight or highlight th
 
 ### `spotlight`
 
-`args: { lines?, text?, dim? }`. Dims everything but `lines`, or every occurrence of `text`, to `dim` (default `0.4`), and keeps it that way until a `clearSpotlight`, or until another `spotlight` cross-fades to new lines. Given both, `text` counts only inside `lines`. This is the way to point at code: what matters stays bright and the rest steps back.
+`args: { lines?, text?, dim? }`. Dims everything but `lines` to `dim` (default `0.4`), and keeps it that way until a `clearSpotlight`, or until another `spotlight` cross-fades to new lines. Each of `lines` is a whole line (`3`) or part of one (`{ line: 6, text: 'user' }`), so several separate words can stay bright together; `nth` takes one of several on the same line (`{ line: 5, text: 'id', nth: 2 }`), and without it they all count. `text` keeps every occurrence bright instead, only inside the whole `lines` when there are some. Text standing on its own wins: `id` leaves `valid` dim, and counts inside a longer word only when it stands alone nowhere. This is the way to point at code: what matters stays bright and the rest steps back.
 
 ```tsx
 { id: 'focus-line', type: 'spotlight', targetId: 'listing', at: 0, duration: 0.5,
   args: { lines: [2] } },
 { id: 'focus-word', type: 'spotlight', targetId: 'listing', at: 1, duration: 0.4,
-  args: { text: 'user.name', lines: [3] } },
+  args: { text: 'user.name' } },
+{ id: 'focus-words', type: 'spotlight', targetId: 'listing', at: 2, duration: 0.4,
+  args: { lines: [2, { line: 3, text: 'user' }, { line: 4, text: 'name' }] } },
 ```
 
 ### `clearSpotlight`
@@ -129,7 +131,7 @@ Lines count from 1 and go in any order: `[3, 4, 7]`. A spotlight or highlight th
 
 ### `highlight`
 
-`args: { lines, fill?, cornerRadius? }`. Lays a band behind `lines`, across the block and under the text: one band for each run of neighbouring lines. `fill` is any fill, by default the theme's `accent` at 16% (white with no theme), and `cornerRadius` defaults to `6`. It is independent of `spotlight`; reach for it to track one line as it moves, and for `spotlight` to point.
+`args: { lines, fill?, cornerRadius?, cornerStyle? }`. Lays a band behind `lines`, across the block and under the text: one band for each run of neighbouring lines. `fill` is any fill, by default the theme's `accent` at 16% (white with no theme), `cornerRadius` defaults to `6`, and `cornerStyle` is `'rounded'` (the default) or `'angled'`, for all four corners or one each, as on a `Rect`. It is independent of `spotlight`; reach for it to track one line as it moves, and for `spotlight` to point.
 
 ```tsx
 { id: 'mark', type: 'highlight', targetId: 'listing', at: 0, duration: 0.4,
