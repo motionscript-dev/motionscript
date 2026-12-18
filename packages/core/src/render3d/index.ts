@@ -36,6 +36,8 @@ export { segmentsOf } from "./segments";
 export type { Segments3D } from "./segments";
 
 export { evaluateRoundedBox } from "./rounded-box";
+export { evaluateEllipsoid } from "./ellipsoid";
+export type { EllipsoidOptions } from "./ellipsoid";
 export type { RoundedBoxOptions } from "./rounded-box";
 
 export {
@@ -58,7 +60,7 @@ export type { Box3 } from "./bounds3d";
 } from "./matrix4";
 /** @internal */ export type { Matrix4, Vector4 } from "./matrix4";
 
-export { evaluateParametric, cylinderRadii, resolveBevel3D } from "./geometry";
+export { evaluateParametric, cylinderRadii, sphereRadii, resolveBevel3D } from "./geometry";
 export { evaluateExtrude } from "./extrude";
 export type {
     Geometry3D, Passthrough3D, Sweep3D, Bevel3D,

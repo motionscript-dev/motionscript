@@ -11,7 +11,8 @@
 import {
     checkMaterialLayers3D, type ResolvedMaterialLayer3D,
     isNoiseTexture3D, resolveTexture3D, type NoiseTexture3D, type Texture3D, type ImageTexture3D, type DataTexture3D, type SurfaceTexture3D,
-    cylinderRadii, evaluateExtrude, evaluateParametric, evaluateRoundedBox, parseColor,
+    cylinderRadii, evaluateEllipsoid, evaluateExtrude, evaluateParametric, evaluateRoundedBox, parseColor,
+    sphereRadii,
     resolveCameraPlacement, resolveShadowOptions3D, segmentsOf,
     type BufferGeometry3D, type CameraData3D, type Color, type Geometry3D,
     type GpuTextureRef3D, type LightData3D, type Material3D, type RenderIssue, type Scene3D, type SurfaceMaterial3D,
@@ -218,10 +219,21 @@ function writeGeometry(w: Writer, g: Geometry3D, report: EncodeReport): void {
             w.u(GEOMETRY.box); w.f(g.width); w.f(g.height); w.f(g.depth); w.segments(g.segments);
             return;
         }
-        case "sphere":
-            w.u(GEOMETRY.sphere); w.f(g.radius); w.segments(g.segments);
+        case "sphere": {
+            const [rx, ry, rz] = sphereRadii(g.radius);
+            if (rx !== ry || ry !== rz) {
+                const [ws, hs] = segmentsOf(g.segments, [32, 16]);
+                writeBuffer(w, evaluateEllipsoid({
+                    radius: [rx, ry, rz], segments: [ws, hs],
+                    startAngle: g.startAngle ?? 0, sweep: g.sweep ?? 360,
+                    startLatitude: g.startLatitude ?? 0, latitudeSweep: g.latitudeSweep ?? 180,
+                }));
+                return;
+            }
+            w.u(GEOMETRY.sphere); w.f(rx); w.segments(g.segments);
             w.f(g.startAngle); w.f(g.sweep); w.f(g.startLatitude); w.f(g.latitudeSweep);
             return;
+        }
         case "plane":
             w.u(GEOMETRY.plane); w.f(g.width); w.f(g.height); w.segments(g.segments);
             return;

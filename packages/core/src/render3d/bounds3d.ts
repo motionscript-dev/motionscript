@@ -1,6 +1,6 @@
 import { bounds } from "@/attributes/shape/path/walk";
 import { pathDataOf } from "./extrude";
-import { cylinderRadii, resolveBevel3D, type Geometry3D } from "./geometry";
+import { cylinderRadii, resolveBevel3D, sphereRadii, type Geometry3D } from "./geometry";
 import { applyMatrix4, type Matrix4 } from "./matrix4";
 import { resolveVector3, type Vector3 } from "./vector3";
 
@@ -86,7 +86,7 @@ export function geometryBounds3D(geometry: Geometry3D | undefined): Box3 | null 
 
         // Full sphere even for a wedge — see the module note on partial sweeps.
         case "sphere":
-            return centeredBox3(geometry.radius ?? 1, geometry.radius ?? 1, geometry.radius ?? 1);
+            return centeredBox3(...sphereRadii(geometry.radius));
 
         // Flat in XY, facing +Z. Zero depth is correct rather than degenerate:
         // the projected box of a plane seen edge-on genuinely is a line.

@@ -62,7 +62,8 @@ export const Box3D = shape3d("box3d", "box", {
 export type Box3D = NodeOf<typeof Box3D>;
 
 export const Sphere3D = shape3d("sphere3d", "sphere", {
-    radius: size(), segments: segments(), ...sweep,
+    radius: optionalNumeric<number | readonly [number, number, number]>({ min: 0, step: 0.1 }),
+    segments: segments(), ...sweep,
     startLatitude: angle(), latitudeSweep: angle(),
 }, ["radius", "segments", "startLatitude", "latitudeSweep", ...SWEEP_KEYS]);
 export type Sphere3D = NodeOf<typeof Sphere3D>;

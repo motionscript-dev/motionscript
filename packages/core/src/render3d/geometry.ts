@@ -40,7 +40,8 @@ export interface BoxGeometry3D extends Passthrough3D {
 /** A sphere, or a wedge/band of one via {@link Sweep3D} and the latitude pair. */
 export interface SphereGeometry3D extends Passthrough3D, Sweep3D {
     type: "sphere";
-    radius?: number;
+    /** A scalar, or `[x, y, z]` for a sphere stretched along each axis. Default 1. */
+    radius?: number | readonly [number, number, number];
     /** `[longitude, latitude]`. Default `[32, 16]`. */
     segments?: Segments3D;
     /** Vertical band start, in **degrees** from the north pole. Default 0. */
@@ -268,6 +269,15 @@ export function cylinderRadii(
     if (radius === undefined) return [1, 1];
     if (typeof radius === "number") return [radius, radius];
     return [radius[0] ?? 1, radius[1] ?? radius[0] ?? 1];
+}
+
+export function sphereRadii(
+    radius: number | readonly [number, number, number] | undefined,
+): [number, number, number] {
+    if (radius === undefined) return [1, 1, 1];
+    if (typeof radius === "number") return [radius, radius, radius];
+    const x = radius[0] ?? 1;
+    return [x, radius[1] ?? x, radius[2] ?? x];
 }
 
 /** Normalize {@link ExtrudeGeometry3D.bevel} to its full option set, or `null`. */
