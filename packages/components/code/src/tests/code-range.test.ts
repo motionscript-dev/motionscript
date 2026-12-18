@@ -65,15 +65,15 @@ describe('CodeRangeChain', () => {
     });
 });
 
-describe('Code.highlight() with a multi-range selection', () => {
+describe('Code.spotlight() with a multi-range selection', () => {
     it('highlights the union of every range in a CodeRanges chain', () => {
         const singleLine = make();
-        drive(singleLine.highlight({ data: { target: lines(1) }, duration: 1 }), 120, 0.01);
+        drive(singleLine.spotlight({ data: { lines: [1] }, duration: 1 }), 120, 0.01);
         const singleLineCount = highlightedTokenCount(singleLine);
         expect(singleLineCount).toBeGreaterThan(0);
 
         const twoLines = make();
-        drive(twoLines.highlight({ data: { target: CodeRanges.lines(1).lines(3) }, duration: 1 }), 120, 0.01);
+        drive(twoLines.spotlight({ data: { lines: [1, 3] }, duration: 1 }), 120, 0.01);
         const twoLineCount = highlightedTokenCount(twoLines);
 
         // Line 3 ("}") contributes at least one more token, so the union must
@@ -84,7 +84,7 @@ describe('Code.highlight() with a multi-range selection', () => {
 
     it('also accepts a plain array of ranges, not just a CodeRangeChain', () => {
         const node = make();
-        drive(node.highlight({ data: { target: [lines(1), lines(3)] }, duration: 1 }), 120, 0.01);
+        drive(node.spotlight({ data: { lines: [1, 3] }, duration: 1 }), 120, 0.01);
         expect(highlightedTokenCount(node)).toBeGreaterThan(0);
     });
 });

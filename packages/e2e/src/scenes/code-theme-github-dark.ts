@@ -1,6 +1,6 @@
 import { Rect } from '@motionscript/sdk';
 import { createRef, el, scene } from '../doc';
-import { Code, lines } from '@motionscript/code';
+import { Code } from '@motionscript/code';
 import { holdTail } from './_lib';
 
 /** Code node rendered with the github-dark theme; highlights a line mid-scene. */
@@ -25,6 +25,6 @@ return user?.name ?? "guest";`,
     );
 }, [
     0.4,
-    () => code().highlight({ data: { target: lines(2) }, duration: 0.6 }),
+    () => code().spotlight({ data: { lines: [2] }, duration: 0.6 }),
     holdTail(1.0),
 ]);

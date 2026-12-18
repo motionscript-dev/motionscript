@@ -17,7 +17,6 @@ import {
 } from '@motionscript/core';
 import type { Code } from '../node';
 import { NODES } from '../nodes';
-import { lines, word } from '../code-range';
 import { ensureHighlighter } from '../highlight';
 
 const STAGE = { width: 1200, height: 800 };
@@ -110,8 +109,8 @@ const README: CompositionDocument = {
     commands: [
         { id: 'call', type: 'append', targetId: 'listing', at: 0, duration: 0.6,
           args: { code: '\ngreet("world");' } },
-        { id: 'focus', type: 'highlight', targetId: 'listing', at: 0.8, duration: 0.4,
-          args: { target: lines(2) } },
+        { id: 'focus', type: 'spotlight', targetId: 'listing', at: 0.8, duration: 0.4,
+          args: { lines: [2] } },
     ],
 };
 
@@ -143,7 +142,7 @@ describe('a code node before its commands start', () => {
         expect(seek(0.5).opacities.every(o => o === 1)).toBe(true);
     });
 
-    it('is not dimmed before a highlight starts', () => {
+    it('is not dimmed before a spotlight starts', () => {
         const seek = play(README);
         expect(seek(0).opacities.every(o => o === 1 || o === 0)).toBe(true);
         expect(seek(0.7).opacities.every(o => o === 1)).toBe(true);
@@ -151,13 +150,13 @@ describe('a code node before its commands start', () => {
         expect(seek(0.7).opacities.every(o => o === 1)).toBe(true);
     });
 
-    it('keeps the tokens a highlight selected when a later edit comes back to the same source', () => {
+    it('keeps the tokens a spotlight selected when a later edit comes back to the same source', () => {
         const seek = play({
             kind: 'composition',
             nodes: [root, listingRow('let a = 1;')],
             commands: [
-                { id: 'focus', type: 'highlight', targetId: 'listing', at: 0.2, duration: 0.2,
-                  args: { target: word(1, 5, 1) } },
+                { id: 'focus', type: 'spotlight', targetId: 'listing', at: 0.2, duration: 0.2,
+                  args: { text: 'a' } },
                 { id: 'away', type: 'to', targetId: 'listing', at: 1, duration: 0.5, args: { code: 'let b = 2;' } },
                 { id: 'back', type: 'to', targetId: 'listing', at: 2, duration: 0.5, args: { code: 'let a = 1;' } },
             ],

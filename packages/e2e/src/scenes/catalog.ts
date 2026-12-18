@@ -110,7 +110,7 @@ export const catalog: SceneEntry[] = [
     { id: "code-remove", name: "CodeRemove", section: "Component Nodes", description: "Code node using `remove()` on a range of lines", load: () => import('./code-remove') },
     { id: "code-replace", name: "CodeReplace", section: "Component Nodes", description: "Code node using `replace()` swapping one token for another", load: () => import('./code-replace') },
     { id: "code-highlight", name: "CodeHighlight", section: "Component Nodes", description: "Code node using `highlight()` to dim non-highlighted tokens", load: () => import('./code-highlight') },
-    { id: "code-highlight-reset", name: "CodeHighlightReset", section: "Component Nodes", description: "Code node calling `resetHighlight()` to un-dim all tokens", load: () => import('./code-highlight-reset') },
+    { id: "code-highlight-reset", name: "CodeHighlightReset", section: "Component Nodes", description: "Code node calling `clearSpotlight()` to un-dim all tokens", load: () => import('./code-highlight-reset') },
     { id: "latex-basic", name: "LatexBasic", section: "Component Nodes", description: "Latex node rendering a simple formula (e.g. `E = mc^2`)", load: () => import('./latex-basic') },
     { id: "latex-complex", name: "LatexComplex", section: "Component Nodes", description: "Latex node rendering a complex expression (fraction, sum, integral)", load: () => import('./latex-complex') },
     { id: "latex-morph", name: "LatexMorph", section: "Component Nodes", description: "Latex node morphing between two formulas via `to()`", load: () => import('./latex-morph') },

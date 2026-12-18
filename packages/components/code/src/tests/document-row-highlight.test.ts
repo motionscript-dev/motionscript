@@ -10,7 +10,6 @@ import { ClipTimeline, ManifestAssetCatalog, NullRenderContext, sampleTree } fro
 import { listingOf, type Code } from '../node';
 import { NODES } from '../nodes';
 import { ensureHighlighter } from '../highlight';
-import { lines } from '../code-range';
 
 /**
  * Row bands as a document places them: read at any time, in any order, the
@@ -64,9 +63,9 @@ function play(commands: CommandSpec[]) {
 
 describe('row bands in a document', () => {
     const COMMANDS = [
-        band('first', 'highlightRows', 1, { target: lines(1) }),
-        band('second', 'highlightRows', 3, { target: lines(2, 3) }),
-        band('clear', 'resetRowHighlight', 5, {}),
+        band('first', 'highlight', 1, { lines: [1] }),
+        band('second', 'highlight', 3, { lines: [2, 3] }),
+        band('clear', 'clearHighlight', 5, {}),
     ];
 
     it('holds what each command left, at any time', () => {
@@ -85,9 +84,13 @@ describe('row bands in a document', () => {
         expect(at(0.5)).toEqual([]);
     });
 
-    it('accepts a range that went through JSON', () => {
-        const stored = JSON.parse(JSON.stringify(lines(2, 4)));
-        const at = play([band('first', 'highlightRows', 0, { target: stored })]);
+    it('takes the lines in any order, a run as one band', () => {
+        const at = play([band('first', 'highlight', 0, { lines: [4, 2, 3] })]);
         expect(at(2)).toEqual([[2, 4]]);
+    });
+
+    it('lays one band per run, and none past the end', () => {
+        const at = play([band('first', 'highlight', 0, { lines: [1, 3, 9] })]);
+        expect(at(2)).toEqual([[1, 1], [3, 3]]);
     });
 });

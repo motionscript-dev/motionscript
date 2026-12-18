@@ -1,4 +1,4 @@
-import type { NormalizedColor } from "@motionscript/sdk";
+import type { CornerRadiusResolved, FillResolved } from "@motionscript/sdk";
 import type { CodeLayout } from "./layout";
 import { IdLine } from "./tokens";
 
@@ -9,7 +9,7 @@ export interface AnimToken {
     opacityKeys: number[];
 }
 
-/** A highlight cross-fade: opacity only, so several stack and a highlighted listing still hits the static-layout cache. */
+/** A spotlight cross-fade: opacity only, so several stack and a highlighted listing still hits the static-layout cache. */
 export interface DimTransition {
     kind: "dim";
     tokens: AnimToken[];
@@ -48,8 +48,8 @@ export interface StructuralTransition {
 export interface RowBand {
     startId: number;
     endId: number;
-    color: NormalizedColor;
-    radius: number;
+    fill: FillResolved[];
+    cornerRadius: CornerRadiusResolved;
 }
 
 /** Bands at the same position in both lists travel and recolour; one with no counterpart fades. */

@@ -107,7 +107,7 @@ Screenshots: first, mid, and last frame of each scene.
 - [ ] `code-remove`: Code node using `remove()` on a range of lines
 - [ ] `code-replace`: Code node using `replace()` swapping one token for another
 - [ ] `code-highlight`: Code node using `highlight()` to dim non-highlighted tokens
-- [ ] `code-highlight-reset`: Code node calling `resetHighlight()` to un-dim all tokens
+- [ ] `code-highlight-reset`: Code node calling `clearSpotlight()` to un-dim all tokens
 - [ ] `latex-basic`: Latex node rendering a simple formula (e.g. `E = mc^2`)
 - [ ] `latex-complex`: Latex node rendering a complex expression (fraction, sum, integral)
 - [ ] `latex-morph`: Latex node morphing between two formulas via `to()`

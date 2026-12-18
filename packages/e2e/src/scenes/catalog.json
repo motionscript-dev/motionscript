@@ -561,7 +561,7 @@
     "id": "code-highlight-reset",
     "name": "CodeHighlightReset",
     "section": "Component Nodes",
-    "description": "Code node calling `resetHighlight()` to un-dim all tokens"
+    "description": "Code node calling `clearSpotlight()` to un-dim all tokens"
   },
   {
     "id": "latex-basic",

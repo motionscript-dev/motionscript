@@ -4,11 +4,13 @@ import {
     Types,
     component2d,
     lerpNumber,
+    themeColor,
+    type CornerRadiusResolved,
+    type FillResolved,
     type InsetsResolved,
     type MeasureContext2D,
     type Measurer,
     type NodeOf,
-    type NormalizedColor,
     type Piece,
     type RenderContext,
     type Size2D,
@@ -48,9 +50,8 @@ import {
     type StructuralTransition,
 } from "./engine";
 
-/** A row band's paint and corner radius when `highlightRows` is given neither. */
-const ROW_BAND_COLOR = "rgba(255, 255, 255, 0.12)";
-const ROW_BAND_RADIUS = 6;
+/** A band's paint when `highlight` is given none: the theme's accent, faint, else a white wash. */
+const BAND_FILL = [{ type: "solid" as const, color: themeColor("accent", "white"), opacity: 0.16 }];
 
 /** Arguments of {@link defineCode}: a strategy is a function, which a prop would take for a binding, so it belongs to the definition. */
 export interface CodeStrategies {
@@ -116,6 +117,8 @@ function own<T>(initial: T) {
 }
 
 const TARGET = Types.custom<CodeTarget | undefined>(undefined, { kind: "selector" });
+/** Line numbers, counted from 1, in any order: `[3, 4, 7]`. */
+const LINES = Types.custom<readonly number[], number[]>([], { resolve: readLines, kind: "lineNumbers" });
 const TEXT = Types.text("", { multiline: true });
 
 /**
@@ -221,37 +224,39 @@ export function defineCode(strategies: CodeStrategies = {}) {
                 },
             },
             /**
-             * Dim everything outside `target` (one range or several) to `dim`.
-             * Persistent: a second highlight cross-fades from this one.
+             * Dim everything but `lines`, or every `text` (only inside `lines`
+             * when both are given), to `dim`. A second spotlight cross-fades
+             * from this one.
+             */
+            spotlight: {
+                args: {
+                    lines: LINES,
+                    text: Types.text(""),
+                    dim: Types.number(0.4, { min: 0, max: 1, step: 0.01, scale: 100, unit: "%" }),
+                },
+                run: (timeline, state) => act(timeline, spotlightFrame(kit, state, timeline.args)),
+            },
+            /** Bring every dimmed token back to full. */
+            clearSpotlight: (timeline, state) => act(timeline, clearSpotlightFrame(kit, state)),
+            /**
+             * Lay a band behind `lines`, one per run of neighbouring lines. A
+             * second highlight slides the bands onto their new rows, paired in
+             * order; a band keeps to its lines through an edit.
              */
             highlight: {
                 args: {
-                    target: TARGET,
-                    dim: Types.number(0.4, { min: 0, max: 1, step: 0.01, scale: 100, unit: "%" }),
-                },
-                run: (timeline, state) => act(timeline, highlightFrame(kit, state, timeline.args.target, timeline.args.dim)),
-            },
-            /** Fade every dimmed token back to full and clear the highlight. */
-            resetHighlight: (timeline, state) => act(timeline, resetHighlightFrame(kit, state)),
-            /**
-             * Lay a band of `color` behind every line a range touches. A second
-             * call slides the bands onto their new rows, paired in order; a band
-             * keeps to its lines through an edit.
-             */
-            highlightRows: {
-                args: {
-                    target: TARGET,
-                    color: Types.color(ROW_BAND_COLOR),
-                    radius: Types.number(ROW_BAND_RADIUS, { min: 0, step: 1 }),
+                    lines: LINES,
+                    fill: Types.fill(BAND_FILL),
+                    cornerRadius: Types.cornerRadius(6),
                 },
                 run: (timeline, state) => {
                     const seen = current(state, kit);
-                    const bands = rowBandsIn(seen.lines, normalizeCodeRanges(timeline.args.target), timeline.args.color, Math.max(0, timeline.args.radius ?? ROW_BAND_RADIUS));
+                    const bands = bandsOn(seen.lines, timeline.args.lines, timeline.args.fill, timeline.args.cornerRadius);
                     return act(timeline, rowsFrame(seen, state.banding.bands, bands));
                 },
             },
-            /** Fade every row band out and clear them. */
-            resetRowHighlight: (timeline, state) => act(timeline, rowsFrame(current(state, kit), state.banding.bands, [])),
+            /** Fade every band out. */
+            clearHighlight: (timeline, state) => act(timeline, rowsFrame(current(state, kit), state.banding.bands, [])),
         },
         measure: (measurer, state) => measureListing(measurer, state, kit),
         // Refuses the ambient text style: every column is measured against this face, so an
@@ -548,11 +553,20 @@ function eraseFrame(kit: Kit, state: ListingState, target: CodeRange): Frame | n
     return editFrame(kit, seen, source.slice(0, start) + source.slice(end), basisOf(state));
 }
 
-function highlightFrame(kit: Kit, state: ListingState & { readonly focus: CodeFocus }, target: CodeTarget | undefined, dim: number): Frame | null {
+interface SpotlightArgs {
+    readonly lines: readonly number[];
+    readonly text: string;
+    readonly dim: number;
+}
+
+function spotlightFrame(kit: Kit, state: ListingState & { readonly focus: CodeFocus }, args: SpotlightArgs): Frame | null {
     const seen = current(state, kit);
-    const toDim = dim ?? 0.4;
-    const matchIds = tokenIdsInRanges(seen.lines, normalizeCodeRanges(target));
-    if (matchIds.size === 0) return null;
+    const toDim = args.dim ?? 0.4;
+    const matchIds = tokenIdsInRanges(seen.lines, spotlightRanges(seen, args));
+    if (matchIds.size === 0) {
+        missed(args.text ? `"${args.text}"${args.lines?.length ? ` on ${lineList(args.lines)}` : ""}` : args.lines?.length ? lineList(args.lines) : "nothing");
+        return null;
+    }
 
     const previous = state.focus;
     const fromDim = previous.dim ?? 1;
@@ -566,7 +580,7 @@ function highlightFrame(kit: Kit, state: ListingState & { readonly focus: CodeFo
             tokens.push(makeAnim(tok.id, { keys: [0, 1], values: [fromOp, toOp] }));
         }
     }
-    // Which tokens are dimmed is what the next highlight cross-fades from, so it is committed at the end and put back below it.
+    // Which tokens are dimmed is what the next spotlight cross-fades from, so it is committed at the end and put back below it.
     const before: CodeFocus = { dim: hadPrevious ? fromDim : null, ids: previous.ids, fade: null };
     const done: CodeFocus = { dim: toDim, ids: matchIds, fade: null };
     return (t) => ({
@@ -575,7 +589,20 @@ function highlightFrame(kit: Kit, state: ListingState & { readonly focus: CodeFo
     });
 }
 
-function resetHighlightFrame(kit: Kit, state: ListingState & { readonly focus: CodeFocus }): Frame | null {
+/** The spans a spotlight keeps bright: each `text` inside the lines (all of them when none are given), else the lines whole. */
+function spotlightRanges(seen: CodeListing, args: SpotlightArgs): CodeRange[] {
+    const lens = lineLengths(seen.lines);
+    const lines = lineSet(args.lines, lens.length);
+    if (!args.text) return [...lines].map((line) => ({ startLine: line, startCol: 1, endLine: line, endCol: Infinity }));
+    const ranges: CodeRange[] = [];
+    for (let at = seen.source.indexOf(args.text); at >= 0; at = seen.source.indexOf(args.text, at + args.text.length)) {
+        const range = charOffsetsToRange(at, at + args.text.length, lens);
+        if (lines.size === 0 || (lines.has(range.startLine) && lines.has(range.endLine))) ranges.push(range);
+    }
+    return ranges;
+}
+
+function clearSpotlightFrame(kit: Kit, state: ListingState & { readonly focus: CodeFocus }): Frame | null {
     const previous = state.focus;
     if (previous.dim === null) return null;
     const seen = current(state, kit);
@@ -643,28 +670,45 @@ function tokenIdsInRanges(lines: IdLine[], codeRanges: CodeRange[]): Set<number>
     return result;
 }
 
-/** One band per range, over every line it touches; a range past the end of the listing gives none. */
-function rowBandsIn(lines: IdLine[], codeRanges: CodeRange[], color: NormalizedColor, radius: number): RowBand[] {
-    const count = lines.length;
-    const bands: RowBand[] = [];
-    for (const range of codeRanges) {
-        const first = Math.max(1, Math.round(range.startLine ?? 1));
-        const last = Math.min(count, range.endLine == null || range.endLine === Infinity ? count : Math.round(range.endLine));
-        if (first > last) continue;
-        bands.push({ startId: lines[first - 1].id, endId: lines[last - 1].id, color, radius });
-    }
-    return bands;
+/** One band per run of neighbouring lines; a line past the end of the listing gives none. */
+function bandsOn(lines: IdLine[], wanted: readonly number[], fill: FillResolved[], cornerRadius: CornerRadiusResolved): RowBand[] {
+    const picked = [...lineSet(wanted, lines.length)].sort((a, b) => a - b);
+    if (picked.length === 0 && wanted?.length) missed(lineList(wanted));
+    return runs(picked).map(([first, last]) => ({ startId: lines[first - 1].id, endId: lines[last - 1].id, fill, cornerRadius }));
 }
 
-/** One range as a one-element array; a chain or array as itself; the `{ list }` a chain serialises as, as that chain. */
-function normalizeCodeRanges(codeRange: CodeTarget | undefined): CodeRange[] {
-    const maybeIterable = codeRange as Partial<Iterable<CodeRange>>;
-    if (typeof maybeIterable[Symbol.iterator] === "function") {
-        return [...(codeRange as Iterable<CodeRange>)];
+function runs(sorted: number[]): [number, number][] {
+    const out: [number, number][] = [];
+    for (const line of sorted) {
+        const run = out[out.length - 1];
+        if (run && line === run[1] + 1) run[1] = line;
+        else out.push([line, line]);
     }
-    const stored = (codeRange as { list?: unknown }).list;
-    if (Array.isArray(stored)) return [...(stored as CodeRange[])];
-    return [codeRange as CodeRange];
+    return out;
+}
+
+/** The whole numbers in `lines` that name a line of a `count`-line listing. */
+function lineSet(lines: readonly number[] | undefined, count: number): Set<number> {
+    const set = new Set<number>();
+    for (const line of lines ?? []) if (Number.isInteger(line) && line >= 1 && line <= count) set.add(line);
+    return set;
+}
+
+function readLines(value: readonly number[] | undefined): number[] {
+    return Array.isArray(value) ? value.filter((line): line is number => typeof line === "number") : [];
+}
+
+function lineList(lines: readonly number[]): string {
+    return lines.length === 1 ? `line ${lines[0]}` : `lines ${lines.join(", ")}`;
+}
+
+const warned = new Set<string>();
+
+/** A spotlight or band that picks out nothing leaves the listing as it is, and says so once. */
+function missed(what: string): void {
+    if (warned.has(what)) return;
+    warned.add(what);
+    console.warn(`[Code] ${what === "nothing" ? "a spotlight names no lines and no text" : `${what} is not in the listing`}; nothing changes. Lines count from 1.`);
 }
 
 const grammarLoaders = new Map<string, () => Promise<void>>();

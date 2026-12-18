@@ -51,7 +51,7 @@ function step(command: Command<unknown>, at: number): void {
  * a command has applied.
  */
 function started<T extends Code>(node: T): T {
-    step(node.highlight({ data: { target: lines(1) }, duration: 1 }) as Command<unknown>, 1);
+    step(node.spotlight({ data: { lines: [1] }, duration: 1 }) as Command<unknown>, 1);
     return node;
 }
 
@@ -99,7 +99,7 @@ describe('a listing follows the props it was tokenized from', () => {
 
     it('keeps a highlight on the same tokens across a theme change', () => {
         const node = attach(new Code({ code: 'const a = 1;\nconst b = 2;', language: 'typescript', theme: 'github-dark' }));
-        step(node.highlight({ data: { target: lines(2) }, duration: 1 }) as Command<unknown>, 1);
+        step(node.spotlight({ data: { lines: [2] }, duration: 1 }) as Command<unknown>, 1);
         const picked = [...internals(node).highlightedIds];
         expect(picked.length).toBeGreaterThan(0);
 
@@ -153,8 +153,8 @@ describe('a command on a node that is not in the tree', () => {
             node.insert({ data: { position: [1, 1], code: 'z' }, duration: 2 }),
             erase(node, { data: { target: lines(1) }, duration: 2 }),
             node.replace({ data: { target: lines(1), replacement: 'q' }, duration: 2 }),
-            node.highlight({ data: { target: lines(1) }, duration: 2 }),
-            node.resetHighlight({ data: {}, duration: 2 }),
+            node.spotlight({ data: { lines: [1] }, duration: 2 }),
+            node.clearSpotlight({ data: {}, duration: 2 }),
             node.to({ data: { code: 'y = 3;' }, duration: 2 }),
         ] as Command<unknown>[];
         for (const command of commands) {

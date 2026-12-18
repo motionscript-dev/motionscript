@@ -1,6 +1,6 @@
 import { Rect } from '@motionscript/sdk';
 import { createRef, el, scene } from '../doc';
-import { Code, lines } from '@motionscript/code';
+import { Code } from '@motionscript/code';
 import { holdTail } from './_lib';
 
 /** Code node with a TypeScript snippet in the default theme, highlighting a line. */
@@ -25,6 +25,6 @@ export default scene((stage) => {
     );
 }, [
     0.5,
-    () => code().highlight({ data: { target: lines(1) }, duration: 0.6 }),
+    () => code().spotlight({ data: { lines: [1] }, duration: 0.6 }),
     holdTail(1.1),
 ]);

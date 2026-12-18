@@ -139,10 +139,9 @@ describe('a range that was found', () => {
         expect(sourceOf(node)).toBe('function add(a, b) {\n  return ;\n}');
     });
 
-    it('selects exactly the tokens it spells: highlight and find agree', () => {
+    it('selects exactly the tokens a spotlight on the same text does', () => {
         const node = make();
-        const target = findFirstRange(node.code, 'return')!;
-        drive(node.highlight({ data: { target }, duration: 1 }), 120, 0.01);
+        drive(node.spotlight({ data: { text: 'return' }, duration: 1 }), 120, 0.01);
         const ids = node.focus.ids;
         expect(ids.size).toBe(1);
     });

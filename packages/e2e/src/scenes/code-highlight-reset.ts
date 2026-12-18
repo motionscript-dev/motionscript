@@ -1,9 +1,9 @@
 import { Rect } from '@motionscript/sdk';
 import { createRef, el, scene } from '../doc';
-import { Code, lines } from '@motionscript/code';
+import { Code } from '@motionscript/code';
 import { holdTail } from './_lib';
 
-/** {@link Code.resetHighlight}: a dimmed highlight restores to full opacity across every line. */
+/** {@link Code.clearSpotlight}: a spotlight clears to full opacity across every line. */
 const code = createRef<Code>();
 export default scene((stage) => {
     stage.set({ fill: 'bg' });
@@ -25,8 +25,8 @@ export default scene((stage) => {
         ] }),
     );
 }, [
-    () => code().highlight({ data: { target: lines(2) }, duration: 0 }),
+    () => code().spotlight({ data: { lines: [2] }, duration: 0 }),
     0.4,
-    () => code().resetHighlight({ duration: 0.6 }),
+    () => code().clearSpotlight({ duration: 0.6 }),
     holdTail(1.0),
 ]);

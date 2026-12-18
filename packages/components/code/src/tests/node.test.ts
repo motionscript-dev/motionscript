@@ -216,9 +216,9 @@ describe('the outline a listing declares', () => {
 describe('the commands a listing publishes', () => {
     const registry = new Registry({ nodes: NODES });
 
-    it('are the edits and the highlight, besides the commands every node has', () => {
+    it('are the edits, the spotlight and the highlight, besides the commands every node has', () => {
         expect(registry.commandKeys('code')).toEqual(
-            expect.arrayContaining(['append', 'prepend', 'insert', 'remove', 'replace', 'highlight', 'resetHighlight', 'fadeTo', 'moveTo']),
+            expect.arrayContaining(['append', 'prepend', 'insert', 'remove', 'replace', 'spotlight', 'clearSpotlight', 'highlight', 'clearHighlight', 'fadeTo', 'moveTo']),
         );
     });
 
@@ -233,7 +233,9 @@ describe('the commands a listing publishes', () => {
         expect(commands.get('insert')?.args.map((arg) => arg.key)).toEqual(['position', 'code']);
         expect(commands.get('remove')?.args.map((arg) => arg.key)).toEqual(['target']);
         expect(commands.get('replace')?.args.map((arg) => arg.key)).toEqual(['target', 'replacement']);
-        expect(commands.get('highlight')?.args.map((arg) => arg.key)).toEqual(['target', 'dim']);
-        expect(commands.get('resetHighlight')?.args).toEqual([]);
+        expect(commands.get('spotlight')?.args.map((arg) => arg.key)).toEqual(['lines', 'text', 'dim']);
+        expect(commands.get('clearSpotlight')?.args).toEqual([]);
+        expect(commands.get('highlight')?.args.map((arg) => arg.key)).toEqual(['lines', 'fill', 'cornerRadius']);
+        expect(commands.get('clearHighlight')?.args).toEqual([]);
     });
 });

@@ -18,20 +18,19 @@ export const nodes = [Code];
 
 ```ts
 import type { CompositionDocument } from '@motionscript/sdk';
-import { lines } from '@motionscript/code';
 
 export default {
   kind: 'composition',
   nodes: [
     { id: 'listing', type: 'code', parentId: null, layerOrder: 0,
       props: { code: 'function greet(name) {\n  return "hi";\n}', language: 'typescript',
-               theme: 'github-dark', fontSize: 28 } },
+               theme: 'github-dark', fontSize: 28, showLineNumbers: true } },
   ],
   commands: [
     { id: 'call', type: 'append', targetId: 'listing', at: 0, duration: 0.6,
       args: { code: '\ngreet("world");' } },
-    { id: 'focus', type: 'highlight', targetId: 'listing', at: 0.8, duration: 0.4,
-      args: { target: lines(2) } },
+    { id: 'focus', type: 'spotlight', targetId: 'listing', at: 0.8, duration: 0.4,
+      args: { lines: [2] } },
   ],
 } satisfies CompositionDocument;
 ```
@@ -45,14 +44,17 @@ export default {
   `lineNumberGap` and `padding` for layout.
 - **Token-level commands**: `append`/`prepend` (lines at the end or start),
   `insert` (at a `[line, col]` position), `remove`, `replace`,
-  `highlight`/`resetHighlight` (dim everything outside a range, then restore
-  it), and `highlightRows`/`resetRowHighlight` (a coloured band behind whole
-  lines, which slides onto the next rows it is given and follows its lines
-  through an edit). A `to` command on `code` diffs the whole listing the same way;
+  `spotlight`/`clearSpotlight` (dim everything but some `lines`, or every
+  occurrence of some `text`, only inside `lines` when both are given), and
+  `highlight`/`clearHighlight` (a `fill` with a `cornerRadius` behind `lines`,
+  one band per run of neighbouring lines, which slides onto the next lines it is
+  given and follows its lines through an edit). Lines count from 1 and go in any
+  order: `[3, 4, 7]`. One that picks out nothing changes nothing and says so in
+  a console warning. A `to` command on `code` diffs the whole listing the same way;
   while it runs, `code` holds a `CodeBlend` (`{ from, to, t }`) rather than a
   string, and a source again at either end.
 - **Range helpers**: `word(line, col, length)`, `lines(from, to)` and the
-  chainable `CodeRanges` build the ranges those commands take.
+  chainable `CodeRanges` build the ranges `remove` and `replace` take.
 - **Themes**: `github-dark`, `github-light`, `vscode-dark`, `vscode-light`
   and a default, plus `registerCodeTheme` for your own.
   `initSyntaxHighlighter(langs)` preloads grammars so the first frame
@@ -121,8 +123,8 @@ scene, such as [`@motionscript/browser`](https://github.com/motionscript-dev/mot
   using them: hand that to the engine in place of `Code`. A strategy is a
   function, which a prop would read as a binding, so a document cannot set one.
 - **Each listing command writes the listing it acted on**, so the token ids a
-  highlight or a band captured are the ones drawn. Two commands of one kind
-  that overlap (two edits, two highlights) hand over from the later one's first
+  spotlight or a band captured are the ones drawn. Two commands of one kind
+  that overlap (two edits, two spotlights) hand over from the later one's first
   frame: the later command's state replaces the earlier's while both run.
 - **A `Code` is drawn from what its last measure laid out**, which its parent
   asks for before every frame; one that was never measured draws nothing.

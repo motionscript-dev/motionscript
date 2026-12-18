@@ -1,9 +1,9 @@
 import { Rect } from '@motionscript/sdk';
 import { createRef, el, scene } from '../doc';
-import { Code, lines } from '@motionscript/code';
+import { Code } from '@motionscript/code';
 import { holdTail } from './_lib';
 
-/** {@link Code.highlight}: the rest of the snippet dims so a single line stands out. */
+/** {@link Code.spotlight}: the rest of the snippet dims so a single line stands out. */
 const code = createRef<Code>();
 export default scene((stage) => {
     stage.set({ fill: 'bg' });
@@ -26,6 +26,6 @@ export default scene((stage) => {
     );
 }, [
     0.5,
-    () => code().highlight({ data: { target: lines(2) }, duration: 0.6 }),
+    () => code().spotlight({ data: { lines: [2] }, duration: 0.6 }),
     holdTail(1.1),
 ]);

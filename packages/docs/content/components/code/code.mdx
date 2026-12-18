@@ -6,7 +6,7 @@ import { CodeCanvas } from '@site/src/components/docs/node-scenes';
 
 # Code
 
-The `Code` node renders syntax-highlighted code using [Lezer](https://lezer.codemirror.net/). Grammars are loaded lazily per language, and built-in themes are provided. It publishes commands for highlighting spans and rows, replacing, inserting, and erasing code.
+The `Code` node renders syntax-highlighted code using [Lezer](https://lezer.codemirror.net/). Grammars are loaded lazily per language, and built-in themes are provided. It publishes commands for spotlighting lines or text, highlighting lines with a band, replacing, inserting, and erasing code.
 
 Every edit is animated by **diffing** the listing against the source it becomes: tokens that survived the edit keep their identity and travel to their new columns, what is gone fades out first, and only then does what is new arrive.
 
@@ -32,8 +32,6 @@ export const nodes = [...codeNodes];
 ## Basic usage
 
 ```tsx
-import { lines } from '@motionscript/code/v1';
-
 export default {
   kind: 'composition',
   nodes: [
@@ -47,8 +45,8 @@ export default {
       } },
   ],
   commands: [
-    { id: 'focus', type: 'highlight', targetId: 'listing', at: 0, duration: 0.5,
-      args: { target: lines(2) } },
+    { id: 'focus', type: 'spotlight', targetId: 'listing', at: 0, duration: 0.5,
+      args: { lines: [2] } },
   ],
 };
 ```
@@ -108,44 +106,46 @@ The named commands below are the same engine, expressed as an edit rather than a
 
 Each is a command type a document places on the timeline like any other, targeting the `code` node by id. Its `args` are keyed by name, and `duration` and `easing` sit on the command itself. The rows below continue [Basic usage](#basic-usage), whose node is `listing`.
 
+Lines count from 1 and go in any order: `[3, 4, 7]`. A spotlight or highlight that picks out nothing (a line past the end, text that is not there) changes nothing and says so in a console warning.
+
+### `spotlight`
+
+`args: { lines?, text?, dim? }`. Dims everything but `lines`, or every occurrence of `text`, to `dim` (default `0.4`), and keeps it that way until a `clearSpotlight`, or until another `spotlight` cross-fades to new lines. Given both, `text` counts only inside `lines`. This is the way to point at code: what matters stays bright and the rest steps back.
+
+```tsx
+{ id: 'focus-line', type: 'spotlight', targetId: 'listing', at: 0, duration: 0.5,
+  args: { lines: [2] } },
+{ id: 'focus-word', type: 'spotlight', targetId: 'listing', at: 1, duration: 0.4,
+  args: { text: 'user.name', lines: [3] } },
+```
+
+### `clearSpotlight`
+
+`args: {}`. Brings every dimmed token back:
+
+```tsx
+{ id: 'unfocus', type: 'clearSpotlight', targetId: 'listing', at: 2, duration: 0.3, args: {} },
+```
+
 ### `highlight`
 
-`args: { target, dim? }`. Dims everything outside `target` to `dim` (default `0.4`) and keeps it that way until a `resetHighlight`, or until another `highlight` cross-fades to a new range:
+`args: { lines, fill?, cornerRadius? }`. Lays a band behind `lines`, across the block and under the text: one band for each run of neighbouring lines. `fill` is any fill, by default the theme's `accent` at 16% (white with no theme), and `cornerRadius` defaults to `6`. It is independent of `spotlight`; reach for it to track one line as it moves, and for `spotlight` to point.
 
 ```tsx
-{ id: 'focus-line', type: 'highlight', targetId: 'listing', at: 0, duration: 0.5,
-  args: { target: lines(2) } },
-{ id: 'focus-word', type: 'highlight', targetId: 'listing', at: 1, duration: 0.4,
-  args: { target: word(3, 10, 9) } },  // line 3, col 10, length 9
+{ id: 'mark', type: 'highlight', targetId: 'listing', at: 0, duration: 0.4,
+  args: { lines: [2, 3] } },
+{ id: 'move', type: 'highlight', targetId: 'listing', at: 1.5, duration: 0.4,
+  easing: { kind: 'inOut', args: 'cubic' }, args: { lines: [5] } },
 ```
 
-### `resetHighlight`
+A second `highlight` slides and resizes the band onto its new lines rather than cross-fading. Several runs give one band each, paired with the previous bands from the top; a band with no counterpart fades. A band keeps to its lines when an edit moves them.
 
-`args: {}`. Remove all highlights:
+### `clearHighlight`
 
-```tsx
-{ id: 'unfocus', type: 'resetHighlight', targetId: 'listing', at: 2, duration: 0.3, args: {} },
-```
-
-### `highlightRows`
-
-`args: { target, color?, radius? }`. Lays a band behind whole rows: every line a range touches, across the block, under the text. `color` defaults to `rgba(255, 255, 255, 0.12)` and `radius` to `6`. It is independent of `highlight`, so the two are often placed together: one dims the rest, the other marks the rows.
+`args: {}`. Fades every band out:
 
 ```tsx
-{ id: 'mark', type: 'highlightRows', targetId: 'listing', at: 0, duration: 0.4,
-  args: { target: lines(2, 3), color: '#302FF680' } },
-{ id: 'move', type: 'highlightRows', targetId: 'listing', at: 1.5, duration: 0.4,
-  easing: { kind: 'inOut', args: 'cubic' }, args: { target: lines(5), color: '#302FF680' } },
-```
-
-A second `highlightRows` slides and resizes the band onto its new rows rather than cross-fading. Several ranges give one band each, paired with the previous bands in the order given; a band with no counterpart fades. A band keeps to its lines when an edit moves them.
-
-### `resetRowHighlight`
-
-`args: {}`. Fades every row band out:
-
-```tsx
-{ id: 'unmark', type: 'resetRowHighlight', targetId: 'listing', at: 3, duration: 0.3, args: {} },
+{ id: 'unmark', type: 'clearHighlight', targetId: 'listing', at: 3, duration: 0.3, args: {} },
 ```
 
 ### `replace`
@@ -240,16 +240,16 @@ export default {
       } },
   ],
   commands: [
-    // Highlight line 2
-    { id: 'focus-line', type: 'highlight', targetId: 'listing', at: 0.5, duration: 0.5,
-      args: { target: lines(2) } },
+    // Spotlight line 2
+    { id: 'focus-line', type: 'spotlight', targetId: 'listing', at: 0.5, duration: 0.5,
+      args: { lines: [2] } },
 
-    // Highlight a specific word
-    { id: 'focus-word', type: 'highlight', targetId: 'listing', at: 1.6, duration: 0.4,
-      args: { target: word(3, 10, 9) } },
+    // Spotlight a word on line 3
+    { id: 'focus-word', type: 'spotlight', targetId: 'listing', at: 1.6, duration: 0.4,
+      args: { text: 'user.name', lines: [3] } },
 
-    // Clear highlight
-    { id: 'unfocus', type: 'resetHighlight', targetId: 'listing', at: 2.6, duration: 0.4,
+    // Clear the spotlight
+    { id: 'unfocus', type: 'clearSpotlight', targetId: 'listing', at: 2.6, duration: 0.4,
       args: {} },
 
     // Replace a token
