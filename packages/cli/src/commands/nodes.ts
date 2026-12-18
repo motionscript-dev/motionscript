@@ -98,7 +98,7 @@ export async function nodes(ctx: Context): Promise<Outcome> {
             }
             lines.push('', 'Commands:');
             for (const [command, { args }] of Object.entries(type.commands)) {
-                lines.push(`  ${command}(${args.map((a) => a.key).join(', ')})`);
+                lines.push(`  ${command}(${args.map((a) => `${a.key}: ${a.kind}${a.default !== undefined ? ` = ${JSON.stringify(a.default)}` : ''}`).join(', ')})`);
             }
             const origin = origins.get(type.key);
             if (origin) lines.splice(1, 0, `From ${origin}/`);
