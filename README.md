@@ -13,6 +13,10 @@ developers and educators create animations from the browser.
 [API Reference](https://motionscript.dev/api) ·
 [Contributing](CONTRIBUTING.md)
 
+<img src=".github/editor.webp" alt="The Motionscript editor playing a 3D scene: a jet engine slides apart into its fan, compressor, combustor and turbine as the playhead crosses its commands on the timeline" width="880" />
+
+A 3D scene drawn by the engine, playing in the [Motionscript editor](https://motionscript.dev).
+
 </div>
 
 ## What is Motion Script?
