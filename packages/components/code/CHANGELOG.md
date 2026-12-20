@@ -1,5 +1,17 @@
 # @motionscript/code
 
+## 1.12.0
+
+### Minor Changes
+
+- 8db8673: **Breaking:** Code's focus commands take lines and text instead of ranges. `highlight`/`resetHighlight` are now `spotlight`/`clearSpotlight`: `spotlight` keeps `lines` (counted from 1, in any order) bright and dims the rest to `dim`; each is whole (`3`) or a part of one (`{ line: 6, text: 'user' }`, with `nth` for one of several on that line). `text` keeps every occurrence bright (only inside the whole `lines` when there are some). Text standing as whole tokens wins: `id` leaves `valid` dim, and counts inside a longer word only when it stands alone nowhere. `highlightRows`/`resetRowHighlight` are now `highlight`/`clearHighlight`: `highlight` lays one band per run of neighbouring `lines`, painted with a `fill` (by default the theme's `accent` at 16%, white with no theme), a `cornerRadius` and a `cornerStyle`. A spotlight or highlight that picks out nothing changes nothing and says so in a console warning, where a range of the wrong shape used to select every line. `remove` and `replace` still take a `target` range. New type: `CodeLinePart`.
+
+  Migration: in stored commands, first rename `highlight`/`resetHighlight` to `spotlight`/`clearSpotlight`, then `highlightRows`/`resetRowHighlight` to `highlight`/`clearHighlight`, and rewrite their ranges as `lines` and `text`.
+
+- 262f6de: Conventional theme names, and kit defaults that follow them. A colour string may name a theme token with a literal fallback, `var(--surface, #15130e)`: the theme's `surface`, else the fallback. The SDK (its barrel and `@motionscript/sdk/theme`) exports the names kits use, `THEME_COLOR_NAMES` (`background`, `surface`, `ink`, `muted`, `primary`, `secondary`, `accent`, `rule`), `seriesColor(n)` (`series-1`…) and `THEME_TEXT_NAMES` (`title`, `heading`, `body`, `label`, `figure`), and `themeColor(name, fallback)`, which writes the `var()` form. A `Types.typography` default now resolves its colours when it is written, against that node's theme, not once at declaration.
+
+  The kits' defaults name these tokens with their old literal as the fallback, so an unthemed document renders as before and a themed one follows its theme with no per-component setup. Charts: series fills from `series-1`…`series-5`, the plot from `surface`, grid lines, rings, spokes and tracks from `rule`, axis and label text from `muted`, values, legend and centre text from `ink`; axis, legend and caption text is set in the theme's `label` style and figures in `figure`. Presets stay literal.
+
 ## 1.11.0
 
 ## 1.10.0

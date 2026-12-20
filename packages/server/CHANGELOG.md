@@ -1,5 +1,22 @@
 # @motionscript/headless
 
+## 1.12.0
+
+### Minor Changes
+
+- 74db401: A component can keep its own pictures, video, sound and models: files under `components/<slug>/assets/`, imported by relative path (`import logo from "./assets/logo.png"`). The import is a string naming the asset, for an image or video fill's `src`, a sound or a model; the CLI declares the files to the engine. New export: `NODE_ASSET_EXTENSIONS`, and `bundleNodeFiles` takes a media file's manifest key as its text.
+
+### Patch Changes
+
+- Updated dependencies [74db401]
+- Updated dependencies [dd026f5]
+- Updated dependencies [5b87bb2]
+- Updated dependencies [03973a6]
+- Updated dependencies [44c8c44]
+  - @motionscript/runtime@1.12.0
+  - @motionscript/renderer@1.12.0
+  - @motionscript/renderer-native@1.12.0
+
 ## 1.11.0
 
 ### Minor Changes

@@ -1,5 +1,7 @@
 # @motionscript/renderer-native-win32-x64-msvc
 
+## 1.12.0
+
 ## 1.11.0
 
 ### Patch Changes

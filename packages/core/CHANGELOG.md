@@ -1,5 +1,37 @@
 # @motionscript/core
 
+## 1.12.0
+
+### Minor Changes
+
+- dd026f5: 3D material layers. A standard or physical material takes `layers`, an ordered stack (index 0 on top, at most 8) painted over the base material: each layer changes the colour, roughness or metalness by an amount, where a region (`all`, `rim`, `facing`, `bottom`) and a pattern (`even`, `noise`, a `picture` whose luminance is the mask) agree, times its `strength`. Strength, amounts and colours tween with `materialTo`. A material without layers renders as it did. Scene stream v8.
+- 5b87bb2: Sketch strokes keep what was drawn as they grow: a stroke's pressure is thinned walking forward, a brushed stroke is sampled at its profile's own stops and a fixed step rather than a share of its length, its pressure reads against its weight rather than its widest, and stamp prints are spaced and sized from the weight, so points added to the end never move the ink before them. A sketch point takes a fifth value, `tilt` (0 upright to 1 flat), which `BrushIn.tilt` carries and stamp brushes lay wider and fainter. A still sketch is laid out, painted and pathed once rather than every frame, and an expression walk passes arrays of numbers through untouched.
+- 03973a6: A sphere's `radius` may be `[x, y, z]`, one radius per axis, which makes an ellipsoid; a number still gives a round sphere. Its normals and bounds follow the three radii (`evaluateEllipsoid`, `sphereRadii`).
+- 91de256: **Breaking:** the Theme format. `@motionscript/sdk/theme` defines a theme as one JSON file (`<id>.theme.json`): colours, fonts, text styles, roles, aliases, motion, assets, rules and a Markdown guide, each entry with a usage note, with a JSON Schema at `@motionscript/sdk/theme/schema.json`. `compileTheme(theme, { base })` turns one into the tokens a document renders with (merging the theme it `extends`, following `{alias}` colours, writing `typography.default` from `roles.text` and `series-1`… from `roles.series`) and throws a `ThemeError` naming every problem; `checkTheme` lists them without throwing; `slugId` makes an entry id from a name.
+
+  The engine's `Theme` type is renamed `ThemeTokens`, with no alias; document fields named `theme` are unchanged. Documents may carry `themeSource` (`{ id, revision }`), the theme their `theme` was compiled from, which rendering never reads. `colorOps.literal` reads a colour string without theme names, answering `null` for anything else.
+
+  The CLI's styles are themes now: `themes [id]` replaces `styles`, `init --theme <id|auto|path>` replaces `--style` and also writes `themeSource` and a `THEME.md` for agents to read first, `still --theme a,b,c` replaces `still --style` (into `out/theme-frames/`), picks are recorded in `themes-recent.json`, and the error code is `UNKNOWN_THEME`. `check` warns on problems in the theme a document names and on a theme revision newer than the one compiled. The 22 built-in themes compile to the same colours and type the styles held, plus `series-1` to `series-3`.
+
+  Migration: stored documents need no change. Code that names the engine's `Theme` type imports `ThemeTokens`; scripts use `themes` and `--theme` where they used `styles` and `--style`, and handle `UNKNOWN_THEME`.
+
+- 262f6de: Conventional theme names, and kit defaults that follow them. A colour string may name a theme token with a literal fallback, `var(--surface, #15130e)`: the theme's `surface`, else the fallback. The SDK (its barrel and `@motionscript/sdk/theme`) exports the names kits use, `THEME_COLOR_NAMES` (`background`, `surface`, `ink`, `muted`, `primary`, `secondary`, `accent`, `rule`), `seriesColor(n)` (`series-1`…) and `THEME_TEXT_NAMES` (`title`, `heading`, `body`, `label`, `figure`), and `themeColor(name, fallback)`, which writes the `var()` form. A `Types.typography` default now resolves its colours when it is written, against that node's theme, not once at declaration.
+
+  The kits' defaults name these tokens with their old literal as the fallback, so an unthemed document renders as before and a themed one follows its theme with no per-component setup. Charts: series fills from `series-1`…`series-5`, the plot from `surface`, grid lines, rings, spokes and tracks from `rule`, axis and label text from `muted`, values, legend and centre text from `ink`; axis, legend and caption text is set in the theme's `label` style and figures in `figure`. Presets stay literal.
+
+- 44c8c44: **Breaking:** the theme belongs to the clip, not the process. `setTheme` is removed: each clip resolves colour names and text variants against its own `theme`, else its project's, so sessions, exports and stills with different themes can run interleaved in one process and each gets its own colours. Clip themes are honoured on every track of a project (before, only the project's theme was applied).
+
+  `withTheme(theme, run)` runs synchronous work with a theme in scope (it throws for a `run` that returns a promise), `themeScope(tokens)` prepares `ThemeTokens` once, `activeTheme()` reads the scope in force (`NO_THEME` outside any), and `parseColor` and `getTypographyPreset` take a scope as an optional last argument. `ClipInstance` takes the project theme as a fourth argument and exposes its `theme` and `run(body)`. `resolveEffectColors` parses an effect list's colours for a renderer that packs them after the frame is recorded.
+
+  Migration: stored documents need no change. A host that called `setTheme` puts the theme on the project or clip, or wraps synchronous work in `withTheme`.
+
+- 0bd8d11: Video schedules read each segment from its own `from`, so a later segment can jump anywhere in the file. A segment also takes `to` (its out-point), `loop` (repeat `from` to `to`) and ramped `speed` and `volume`; the Video's `play` command takes the same `to`, `loop` and ramps for its sound. A segment with neither `to` nor `loop` keeps the node's trim and loop, so existing schedules play as before.
+
+### Patch Changes
+
+- b00c749: A project handed back to a running player rebuilds the clips whose node class was registered or replaced since they were built, even when the document is the same. Before, a component recompiled with `registerNode(source, { replace: true })` kept drawing its old code until something else in the document changed.
+- 2b74009: Text on a path is measured by the glyphs it draws and centred on its node, padded by the font size. Before, its box was that of the path alone, and the text sat where the path's own coordinates put it, so a path not centred on the origin now draws shifted by the offset of its centre.
+
 ## 1.11.0
 
 ### Minor Changes

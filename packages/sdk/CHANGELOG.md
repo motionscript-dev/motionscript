@@ -1,5 +1,25 @@
 # @motionscript/sdk
 
+## 1.12.0
+
+### Minor Changes
+
+- e232b8d: Theme assets and default styles. A theme has one set of colours: a video mixes light and dark grounds scene by scene, so there are no theme modes. `checkTheme` checks a theme's `components` map (a component type to a saved style id), and `themeAssetFiles` lists the files a theme's assets name. The CLI gains `graphite`, a built-in theme over aliased base colours. `init --theme` copies a theme's file assets into `public/themes/<id>/` and lists them in `THEME.md` with their kind, role and usage, beside the theme's default component styles; `check` warns when one is missing.
+- 91de256: **Breaking:** the Theme format. `@motionscript/sdk/theme` defines a theme as one JSON file (`<id>.theme.json`): colours, fonts, text styles, roles, aliases, motion, assets, rules and a Markdown guide, each entry with a usage note, with a JSON Schema at `@motionscript/sdk/theme/schema.json`. `compileTheme(theme, { base })` turns one into the tokens a document renders with (merging the theme it `extends`, following `{alias}` colours, writing `typography.default` from `roles.text` and `series-1`… from `roles.series`) and throws a `ThemeError` naming every problem; `checkTheme` lists them without throwing; `slugId` makes an entry id from a name.
+
+  The engine's `Theme` type is renamed `ThemeTokens`, with no alias; document fields named `theme` are unchanged. Documents may carry `themeSource` (`{ id, revision }`), the theme their `theme` was compiled from, which rendering never reads. `colorOps.literal` reads a colour string without theme names, answering `null` for anything else.
+
+  The CLI's styles are themes now: `themes [id]` replaces `styles`, `init --theme <id|auto|path>` replaces `--style` and also writes `themeSource` and a `THEME.md` for agents to read first, `still --theme a,b,c` replaces `still --style` (into `out/theme-frames/`), picks are recorded in `themes-recent.json`, and the error code is `UNKNOWN_THEME`. `check` warns on problems in the theme a document names and on a theme revision newer than the one compiled. The 22 built-in themes compile to the same colours and type the styles held, plus `series-1` to `series-3`.
+
+  Migration: stored documents need no change. Code that names the engine's `Theme` type imports `ThemeTokens`; scripts use `themes` and `--theme` where they used `styles` and `--style`, and handle `UNKNOWN_THEME`.
+
+- 209ee2d: Theme interchange. `@motionscript/sdk/theme` converts a theme to and from W3C DTCG tokens (`toDtcg` / `fromDtcg`, the theme's other fields carried in `$extensions["dev.motionscript"]`), Figma variables (`toFigmaVariables` / `fromFigmaVariables`, a multi-mode file read in its default mode) and a design-system `tokens.json` (`toDesignSystem` / `fromDesignSystem`), detects which one a file is (`detectThemeFormat`), and writes a printable HTML theme sheet (`themeSheet`) and a HyperFrames-style `frame.md` (`toFrameMd`). The CLI adds `themes import <file> [--from dtcg|figma|design-system]` and `themes export <id|path> --to dtcg|figma|design-system|sheet|frame`.
+- 262f6de: Conventional theme names, and kit defaults that follow them. A colour string may name a theme token with a literal fallback, `var(--surface, #15130e)`: the theme's `surface`, else the fallback. The SDK (its barrel and `@motionscript/sdk/theme`) exports the names kits use, `THEME_COLOR_NAMES` (`background`, `surface`, `ink`, `muted`, `primary`, `secondary`, `accent`, `rule`), `seriesColor(n)` (`series-1`…) and `THEME_TEXT_NAMES` (`title`, `heading`, `body`, `label`, `figure`), and `themeColor(name, fallback)`, which writes the `var()` form. A `Types.typography` default now resolves its colours when it is written, against that node's theme, not once at declaration.
+
+  The kits' defaults name these tokens with their old literal as the fallback, so an unthemed document renders as before and a themed one follows its theme with no per-component setup. Charts: series fills from `series-1`…`series-5`, the plot from `surface`, grid lines, rings, spokes and tracks from `rule`, axis and label text from `muted`, values, legend and centre text from `ink`; axis, legend and caption text is set in the theme's `label` style and figures in `figure`. Presets stay literal.
+
+- 3d923f3: Theme rules. `checkThemeRules({ theme, base, nodes, frames })` in `@motionscript/sdk/theme` checks a document against its theme's `rules` (`maxPerFrame`, `onlyFonts`, `noRawColors`, `contrast`, `safeArea`, `textLength`) and answers warnings, each with a fix, plus notes on what it skipped. It is pure and host-neutral: a host passes nodes as written and, for the frame rules, what it drew at the frames it sampled. `paintsOf`, `paintColor`, `contrastRatio`, `colorDistance` and `describeRule` come with it. `motionscript check` reports a theme's rules as warnings, its frame rules over the frames it already measures for layout; a theme's own `noRawColors` and `safeArea` replace the generic hex and title-safe warnings.
+
 ## 1.11.0
 
 ### Minor Changes
