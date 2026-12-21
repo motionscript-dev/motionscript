@@ -111,13 +111,13 @@ props: {
 | `start`, `end` | The stretch, as offsets into `text` |
 | `fontFamily`, `fontSize`, `fontWeight`, `fontStyle`, `letterSpacing` | Its face |
 | `textDecoration` | Its underline or line-through |
-| `fill`, `stroke` | Its paint |
+| `fill`, `stroke`, `shadow` | Its paint, and a shadow its letters alone cast |
 
 Runs wrap with the rest of the text, and a text on a path ignores them. There used to be a separate `RichText` node built from nested spans; it is gone, and a document that used one opens with each turned into a `Text` with runs.
 
 ## Animating
 
-All text props animate with a `to` command. The `append` and `prepend` commands animate characters being typed in:
+All text props animate with a `to` command. `change` retypes the text into a new string: what the old and new text share at the start and end stays, the rest is backspaced and the new part typed; with `mode: 'fade'` the part that differs fades out and the new part fades in. `append` and `prepend` type text onto either end:
 
 ```tsx
 export default {
@@ -142,6 +142,7 @@ export default {
 
 | Command | `args` | Description |
 |---|---|---|
+| `change` | `{ text, mode }` | Retype the text into `text`, or with `mode: 'fade'` fade between them |
 | `append` | `{ text }` | Animate adding text to the end |
 | `prepend` | `{ text }` | Animate adding text to the start |
 
@@ -180,7 +181,10 @@ commands: [
 | `spread` | `0.3` | How far apart the letters start: `0` all at once, `1` each only once the one before has finished |
 | `x`, `y` | `0`, `-0.45` in, `0.45` out | Where the letters come from or go, in ems of the type size (`0.5` is half the font size), y up |
 | `scale` | `1` | Their size there |
+| `scaleX`, `scaleY` | `1` | Their stretch there, on top of `scale`: `scaleX: 1.4, scaleY: 0.7` squashes them |
 | `rotation` | `0` | Their turn there, in degrees clockwise, about each letter's own centre |
+| `skewX`, `skewY` | `0` | Their lean there, in degrees: `skewX` tips the top right, `skewY` lifts the right side |
+| `rotationX`, `rotationY` | `0` | Their tilt there, in degrees, as a node's own: `rotationY: 90` turns each letter edge-on about its upright, `rotationX` about its middle line. Seen in perspective, from five ems away |
 | `opacity` | `0` | Their opacity there |
 | `blur` | `0.2` | Their blur there, in ems |
 
@@ -188,7 +192,7 @@ commands: [
 
 ### By hand
 
-`letters` holds a pose per letter, in reading order: `{ x, y, scale, rotation, opacity, blur }`, every field optional, with `null` for a letter at rest. A letter is what a reader sees as one, so an accented letter or an emoji is one entry. Spaces and line breaks count too, so the fourth entry of `'Hi there'` is the `t`.
+`letters` holds a pose per letter, in reading order: `{ x, y, scale, scaleX, scaleY, rotation, skewX, skewY, rotationX, rotationY, opacity, blur }`, every field optional, with `null` for a letter at rest. A letter is what a reader sees as one, so an accented letter or an emoji is one entry. Spaces and line breaks count too, so the fourth entry of `'Hi there'` is the `t`.
 
 ```tsx
 props: {
@@ -203,6 +207,15 @@ props: {
 { id: 'settle', type: 'animateLetters', targetId: 'word', at: 1, duration: 0.6,
   args: { ranges: [{ start: 0, end: 3 }] } },   // no pose given: back to rest
 ```
+
+`animateLetters` also takes a `style`: any of a run's fields (`fontFamily`, `fontSize`, `fontWeight`, `fontStyle`, `letterSpacing`, `textDecoration`, `fill`, `stroke`, `shadow`). The letters it picks tween into that style as one more of the text's `runs`, fields it leaves out keeping what the letters had:
+
+```tsx
+{ id: 'mark', type: 'animateLetters', targetId: 'word', at: 1, duration: 0.5,
+  args: { ranges: [{ start: 4, end: 9 }], y: 0.1, style: { fontWeight: 900, fill: '#3E63DD' } } },
+```
+
+A style is the text itself: a bigger size or weight sets the line again, so the other letters make room, as styling letters by hand does.
 
 Letter poses are drawn, never laid out: the line keeps its shape whatever the letters do, so a pose never reflows the text. They index letters, so editing the text shifts which letter a pose lands on. Text on a path ignores them.
 

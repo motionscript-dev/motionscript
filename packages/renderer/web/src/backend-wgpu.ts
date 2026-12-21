@@ -5,7 +5,7 @@
 import { encodeScene3D, GeometryTable, TextureTable } from "./r3d/encode";
 import { ProgramTable } from "./r3d/programs";
 import init, { Renderer } from "../pkg/ms_renderer.js";
-import { BLEND_MODES, type BrushProgram, D, Doc, type ImageAsset, type Panorama, type RgbaImage, imageMatrix, isProjective, KIND_CODE, MASK_CODE, MEMBER_OP, memberOp, Node, type Paint, type PathData, pathBounds } from "./doc";
+import { BLEND_MODES, type BrushProgram, D, Doc, type ImageAsset, type Panorama, type RgbaImage, imageMatrix, isProjective, KIND_CODE, letterWords, MASK_CODE, MEMBER_OP, memberOp, Node, type Paint, type PathData, pathBounds } from "./doc";
 import { DeltaWriter, NONE, OP } from "./protocol";
 import { type AuxTexture, type Packed, PORTS } from "./effects/_port";
 import { isWgslShader, normalizeUniforms, type RenderIssue } from "@motionscript/core";
@@ -531,7 +531,7 @@ export class WgpuBackend {
             const pathId = t.path ? this.pathId(t.path) : NONE;
             const runPaints = t.runs.map((r) => this.paint(r.paint));
             const letters = t.letters ?? [];
-            w.begin(13 + words + 8 * letters.length);
+            w.begin(13 + words + 14 * letters.length);
             w.u(OP.TEXT); w.u(id);
             w.u(ALIGN[t.align ?? "center"]); w.u(VALIGN[t.verticalAlign ?? "center"]); w.u(t.wrap ? 1 : 0);
             w.f(t.fontSize === "autofit" ? 0 : t.runs.length === 1 ? t.runs[0].size : 0); w.f(t.minFontSize ?? 0);
@@ -551,7 +551,9 @@ export class WgpuBackend {
             w.u(pathId);
             w.u(letters.length);
             for (const l of letters) {
-                w.u(l.start); w.u(l.end); w.f(l.x); w.f(l.y); w.f(l.scale); w.f(l.rotation); w.f(l.opacity); w.f(l.blur);
+                const [start, end, ...rest] = letterWords(l);
+                w.u(start); w.u(end);
+                for (const v of rest) w.f(v);
             }
         }
         if (bits & D.RIBBON && n.ribbon) {

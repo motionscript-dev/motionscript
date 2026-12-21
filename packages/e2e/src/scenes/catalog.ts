@@ -60,6 +60,7 @@ export const catalog: SceneEntry[] = [
     { id: "text-write-on", name: "TextWriteOn", section: "Text", description: "Write On: `end` animated 0 to 1 reveals the text character by character", load: () => import('./text-write-on') },
     { id: "text-stagger-in", name: "TextStaggerIn", section: "Text", description: "`staggerIn` Blur rise: letters rise, fade in and sharpen one after another", load: () => import('./text-stagger-in') },
     { id: "text-letter-poses", name: "TextLetterPoses", section: "Text", description: "`letters`: each letter moved, turned, scaled, faded or blurred on its own; `animateLetters` settles three", load: () => import('./text-letter-poses') },
+    { id: "text-letter-style", name: "TextLetterStyle", section: "Text", description: "Letters stretched and slanted, a text's shadow, `animateLetters` into a style with a shadow, and `change` fading a word", load: () => import('./text-letter-style') },
     { id: "text-on-path", name: "TextOnPath", section: "Text", description: "Text laid along a circular/curved SVG path", load: () => import('./text-on-path') },
     { id: "text-fill-gradient", name: "TextFillGradient", section: "Text", description: "Text with a gradient fill instead of solid color", load: () => import('./text-fill-gradient') },
     { id: "text-stroke-align-inside", name: "TextStrokeAlignInside", section: "Text", description: "Text stroke aligned inside the glyph silhouette", load: () => import('./text-stroke-align-inside') },

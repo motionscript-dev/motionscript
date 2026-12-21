@@ -1,0 +1,71 @@
+---
+sidebar_position: 2
+title: Under the hood
+description: Why Motionscript renders video in seconds: a GPU renderer of its own, frames computed from time alone, and an export pipeline that never leaves the graphics card until the last moment.
+---
+
+# Under the hood
+
+Most tools that turn code into video borrow a renderer that was built for something else. Remotion and HyperFrames open a web page in headless Chrome and take a screenshot of every frame. Manim rasterises each frame on the CPU with Cairo. Those are sensible ways to get started, and they put a ceiling on speed that no amount of tuning removes: a browser compositing a page, a PNG crossing a process boundary, a single core painting pixels.
+
+Motionscript was built the other way round. It has **its own renderer, written in Rust on [wgpu](https://wgpu.rs)**, and everything else is arranged so that the GPU does the work and nothing waits for anything it doesn't need.
+
+<StatGrid>
+  <Stat value="0.12 s" label="from process start to ready to render" detail="native renderer, Apple M4" />
+  <Stat value="0.23 GB" label="peak memory to render a still" detail="whole process tree, ffmpeg included" />
+  <Stat value="3 MB" label="per 1080p frame leaves the GPU" detail="instead of 33 MB of RGBA" />
+  <Stat value="0 MB" label="of browser to install on a server" detail="no Chromium, no Puppeteer" />
+</StatGrid>
+
+## One renderer, everywhere
+
+The same Rust renderer runs in two places:
+
+- **In the browser** it is compiled to WebAssembly and draws through WebGPU. That is what a `<Player>` in a React app, a preview, and an in-page export all use.
+- **On a server, a laptop or in CI** it is a native Node-API addon drawing through Metal, Vulkan or DirectX 12. That is what [`@motionscript/server`](/docs/framework-quickstarts/nodejs) and the [`motionscript` command](/docs/framework-quickstarts/command-line) use, in Node, Bun and Deno.
+
+There is no browser on the render path. A render server needs a GPU driver and ffmpeg, nothing else: 85 MB of packages, no 192 MB Chromium download, ready to draw 0.12 s after the process starts and rendering a still in 0.23 GB of memory, ffmpeg included.
+
+## A frame is a function of its time
+
+A Motionscript scene is a document: the things in it (nodes) and what happens to them (commands, each placed at a time). The engine works out any frame **from its time alone**. There is no "play everything up to here" step and no state carried from one frame to the next.
+
+That is why the numbers above don't depend on where in the video you look. Rendering frame 9,000 of a five-minute video costs the same as rendering frame 0, scrubbing backwards costs the same as scrubbing forwards, and an export can be cut into independent ranges and drawn in parallel because no range needs another's history.
+
+The evaluator is careful about the work it does per frame:
+
+- **Finished commands are held, not replayed.** A tween that ended two seconds ago is pinned at its end value instead of being run again every frame, so a frame costs what is moving in it, not everything that ever moved.
+- **Properties are fast to read.** Every animatable property's accessor lives on its node type's prototype and reads a slot by index, so a hot frame loop stays monomorphic in the JavaScript engine.
+- **Shapes skip the string round trip.** Rectangles and ellipses build their outlines directly instead of going through SVG path text, arcs convert without allocating, and a colour already parsed is never parsed again.
+
+## An export pipeline that stays on the GPU
+
+A naive exporter draws a frame, reads every pixel back as RGBA, hands it to a CPU scaler and then to an encoder, one frame at a time. At 1080p that is 33 MB per frame crossing the bus, and a GPU idling while the CPU catches up.
+
+Motionscript's export does this instead:
+
+1. **Draw supersampled.** Each frame is drawn at twice the output size (four samples per pixel), so edges, thin strokes and text stay clean in the encoded file.
+2. **Average down and convert on the GPU, in one pass.** One compute pass resolves the supersampled frame to the output size and converts it to the encoder's NV12 format: 3 MB a frame at 1080p instead of 33 MB.
+3. **Overlap everything.** Converted frames land in a ring of readback slots, and a thread of the addon's own feeds them to ffmpeg, so the next frame is being drawn while the last one encodes.
+4. **Use the hardware encoder.** NVENC on NVIDIA, AMF on AMD, Quick Sync on Intel, VideoToolbox on a Mac, picked automatically when ffmpeg can open it, with libx264, libx265 or SVT-AV1 as the fallback.
+5. **On NVIDIA, skip the readback entirely.** Under Vulkan, the NV12 frame lands in memory that CUDA imports, NVENC encodes it in place, and two encoder sessions take groups of pictures in turn. Only the compressed bitstream ever reaches the CPU.
+
+None of this trades away the picture: frames are supersampled, and the GPU downsample measures 60 dB PSNR or more against the same frame scaled on the CPU, which is to say identical to the eye.
+
+## Video inside video
+
+A video placed in a scene is read off **one forward decode stream**. Consecutive frames cost one decode each; only a jump backwards or past a key frame opens a new stream, so no frame is ever decoded twice from the previous key frame. While a preview plays, a few frames ahead of the playhead are already decoded.
+
+## Fast to first frame
+
+GPU pipelines are compiled ahead of time while the host is still starting up, off a 1×1 offscreen surface, and every surface on a page shares one device. On a warm GPU process the first frame is on screen in about **100 ms**. Fonts, images and video frames being loaded by two parts of a page at once are fetched once.
+
+## In the browser, too
+
+An in-page export can be spread across several workers with `exportVideoParallel`. Lanes are admitted by **measured throughput**, never by count: on a light scene a single lane already saturates the GPU's encoder and extra lanes would only slow it down, while on a scene with heavy per-frame code three lanes took one export from 18.0 s to 11.9 s.
+
+## Read on
+
+- [Benchmarks](./benchmarks): export times against Skia, Canvas, headless Chrome, Remotion, HyperFrames and Manim.
+- [Command line](/docs/framework-quickstarts/command-line): render a video from a terminal in one command.
+- [Node.js](/docs/framework-quickstarts/nodejs): `@motionscript/server` in your own service.

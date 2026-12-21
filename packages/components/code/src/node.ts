@@ -160,6 +160,14 @@ export function defineCode(strategies: CodeStrategies = {}) {
             loader.task(`shiki:lang:${state.language}`, grammarLoader(state.language), { before: "layout" });
         },
         commands: {
+            /** Edit the listing into `code`: tokens both share travel to their new places, the rest fade out or in. */
+            change: {
+                args: { code: TEXT },
+                run: (timeline, state) => {
+                    const seen = current(state, kit);
+                    return act(timeline, editFrame(kit, seen, timeline.args.code, basisOf(state)));
+                },
+            },
             /** Append `code` to the end of the listing. */
             append: {
                 args: { code: TEXT },

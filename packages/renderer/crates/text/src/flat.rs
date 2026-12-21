@@ -159,8 +159,8 @@ impl FlatText {
 
     /// Arguments as [`Self::text_block`], plus each run's decoration and, for
     /// text on a path, its polyline (`[x, y, …]`, contours split by a NaN
-    /// pair), and the posed letters (8 numbers each: start, end, x, y, scale,
-    /// rotation, opacity, blur; see `LetterPose`). Result: `[size, lineCount, per line: start, end, left, baseline,
+    /// pair), and the posed letters (`LetterPose::WIRE_LEN` numbers each, as
+    /// `LetterPose::from_wire` reads them). Result: `[size, lineCount, per line: start, end, left, baseline,
     /// width, runCount, per run: runIndex, verbCount, pointCount, verbs…,
     /// x0, y0, …]`, block-local, y down.
     #[allow(clippy::too_many_arguments)]
@@ -205,10 +205,7 @@ impl FlatText {
             }
             contours.last_mut().unwrap().push([p[0], p[1]]);
         }
-        let letters: Vec<LetterPose> = letters
-            .chunks_exact(8)
-            .map(|l| LetterPose { start: l[0] as u32, end: l[1] as u32, x: l[2], y: l[3], scale: l[4], rotation: l[5], opacity: l[6], blur: l[7] })
-            .collect();
+        let letters: Vec<LetterPose> = letters.chunks_exact(LetterPose::WIRE_LEN).map(LetterPose::from_wire).collect();
         let o = self.engine.text_outlines(&state, decorations, (!contours.is_empty()).then_some(contours.as_slice()), &letters);
         let mut v = vec![o.size, o.lines.len() as f32];
         for l in &o.lines {

@@ -1,0 +1,8 @@
+{
+  "label": "Compare",
+  "position": 11,
+  "link": {
+    "type": "generated-index",
+    "description": "Motionscript beside Remotion, HyperFrames and Manim: what each is built for, what Motionscript adds, and how fast each one renders the same scene."
+  }
+}

@@ -1,6 +1,8 @@
 import { fillOps } from "@/attributes/shape/fill/registry";
 import { strokeOps } from "@/attributes/shape/stroke/stroke";
+import { shadowOps } from "@/attributes/shape/shadow/shadow";
 import { letterOps } from "@/attributes/text/letters";
+import { textOps } from "@/attributes/text/ops";
 import type { LetterPose, ResolvedLetterPose, ResolvedTextRun, TextRun, FontStyle, TextAlign, TextCase, TextDecoration, VerticalAlign } from "@/attributes/text/types";
 import { formatNumber } from "@/components/builtins/text/number-format";
 import { numberNodePattern } from "@/components/builtins/text/number-pattern";
@@ -41,11 +43,38 @@ function resolvePath(value: PathData | PathBuilder | null | undefined): PathData
 
 function resolveRuns(value: TextRun[] | null | undefined): ResolvedTextRun[] {
     if (!Array.isArray(value)) return [];
-    return value.map(({ fill, stroke, ...run }) => ({
+    return value.map(({ fill, stroke, shadow, ...run }) => ({
         ...run,
         ...(fill === undefined ? {} : { fill: fillOps.resolve(fill) }),
         ...(stroke === undefined ? {} : { stroke: strokeOps.resolve(stroke) }),
+        ...(shadow === undefined ? {} : { shadow: shadowOps.resolve(shadow) }),
     }));
+}
+
+/** The letters of `text` (as cased) inside `[start, end)` faded to `k` over their own poses. */
+function fadedLetters(text: string, poses: readonly (ResolvedLetterPose | null)[], start: number, end: number, k: number): (ResolvedLetterPose | null)[] {
+    return letterOps.letters(text).map((r, i) => {
+        const own = poses[i] ?? null;
+        if (r.start < start || r.end > end) return own;
+        const p = own ?? letterOps.REST;
+        return { ...p, opacity: p.opacity * k };
+    });
+}
+
+/** `change`'s fade: the part that differs fades out over the first half, the text swaps, the new part fades in. */
+function fadeChange(state: { readonly text: string; readonly textCase: TextCase; readonly letters: (ResolvedLetterPose | null)[] }, next: string) {
+    const from = textOps.applyCase(state.text, state.textCase);
+    const to = textOps.applyCase(next, state.textCase);
+    let head = 0;
+    while (head < from.length && head < to.length && from[head] === to[head]) head++;
+    let tail = 0;
+    while (tail < from.length - head && tail < to.length - head && from[from.length - 1 - tail] === to[to.length - 1 - tail]) tail++;
+    const was = state.letters;
+    return (t: number) => {
+        if (t >= 1) return { text: next, letters: was };
+        if (t < 0.5) return { text: state.text, letters: fadedLetters(from, was, head, from.length - tail, 1 - 2 * t) };
+        return { text: next, letters: fadedLetters(to, was, head, to.length - tail, 2 * t - 1) };
+    };
 }
 
 const textState = {
@@ -80,6 +109,17 @@ export const Text = component2d({
     },
     commands: {
         ...glyphCommands,
+        /**
+         * The text becomes `text`; what the two share at the start and end stays. `retype` backspaces the rest
+         * and types the new part; `fade` fades the old part out, then the new part in.
+         */
+        change: {
+            args: { text: Types.text("", { multiline: true }), mode: Types.oneOf(["retype", "fade"] as const) },
+            run: (timeline, state) => {
+                if (timeline.args.mode !== "fade") return timeline.tween({ text: timeline.args.text });
+                return timeline.animate(fadeChange(state, timeline.args.text));
+            },
+        },
         append: {
             args: { text: Types.text("", { multiline: true }) },
             run: (timeline, state) => timeline.tween({ text: state.text + timeline.args.text }),
