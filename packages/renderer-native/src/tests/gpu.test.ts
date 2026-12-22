@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { Graphics2D } from "@motionscript/core";
+import { Effects, Graphics2D } from "@motionscript/core";
 import { decodeImage, encodePng, NativeRenderer } from "../index.js";
 
 /**
@@ -76,6 +76,34 @@ describe.skipIf(!adapter)("NativeRenderer under the page's WgpuBackend", () => {
         const px = await frame((g) => g.ellipse({ width: 20, height: 20 }).fill("#0000ff"));
         expect(at(px, W / 2, H / 2)).toEqual([0, 0, 255, 255]);
         expect(at(px, 0, 0)).not.toEqual([0, 0, 255, 255]);
+    });
+
+    it("draws grain from an integer hash, so every GPU makes the same noise", async () => {
+        const seed = 7.25;
+        const px = await frame((g) => g.rect({ width: W * 2, height: H * 2 }).fill("#808080").effects(Effects.grain({ amount: 0.8, seed, colored: true })));
+        // pcg3d as grain.wgsl has it, over the cell and the seed's bits.
+        const seedBits = new Uint32Array(new Float32Array([seed]).buffer)[0];
+        const noise = (x: number, y: number) => {
+            const v = Uint32Array.of(x, y, seedBits).map((n) => Math.imul(n, 1664525) + 1013904223);
+            const mix = () => {
+                v[0] += Math.imul(v[1], v[2]);
+                v[1] += Math.imul(v[2], v[0]);
+                v[2] += Math.imul(v[0], v[1]);
+            };
+            mix();
+            v.forEach((n, i) => (v[i] = n ^ (n >>> 16)));
+            mix();
+            return [...v].map((n) => (n >>> 8) / 2 ** 24 - 0.5);
+        };
+        let worst = 0;
+        for (let y = 0; y < H; y++) {
+            for (let x = 0; x < W; x++) {
+                const got = at(px, x, y);
+                noise(x, y).forEach((n, i) => (worst = Math.max(worst, Math.abs(got[i] - (128 + n * 0.8 * 255)))));
+            }
+        }
+        // Rounding to 8 bits only; another hash is off by up to 200.
+        expect(worst).toBeLessThanOrEqual(1);
     });
 
     it("exports a supersampled scene averaged down on the GPU, as a box filter over the full frame would", { timeout: 60_000 }, async () => {
