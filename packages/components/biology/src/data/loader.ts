@@ -1,4 +1,4 @@
-import type { LoaderFn } from "@motionscript/sdk"
+import type { LoadTask } from "@motionscript/sdk"
 
 import type { Compound, Structure } from "./format"
 import { readMolecule, type Molecule } from "./parse"
@@ -6,7 +6,7 @@ import { bioRegistry, compoundKey, structureKey } from "./registry"
 
 const entries = new Map<string, Molecule>()
 const inflight = new Map<string, Promise<void>>()
-const loaders = new Map<string, LoaderFn>()
+const loaders = new Map<string, LoadTask>()
 const warned = new Set<string>()
 
 function held(key: string): Molecule | null {
@@ -58,7 +58,7 @@ export function loadBioFile(key: string): Promise<void> {
 }
 
 /** The loader a node declares for a file: one function per key, so every node that needs the file declares the same one. */
-export function bioLoader(key: string): LoaderFn {
+export function bioLoader(key: string): LoadTask {
     let load = loaders.get(key)
     if (!load) loaders.set(key, (load = async () => loadBioFile(key)))
     return load
