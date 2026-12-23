@@ -89,9 +89,9 @@ interface CommonParams extends RenderHarness {
     outputScale?: number;
 }
 
-/** Hands the context's issues since the last call to `onIssue`, once per key in `seen`; throws on one that makes the drawn frames untrustworthy. */
-function drainIssues(renderContext: CanvasRenderContext2D, seen: Set<string>, onIssue?: (issue: RenderIssue) => void): void {
-    for (const issue of renderContext.takeRenderIssues()) {
+/** Hands the context's issues since the last call, and what the frame's loaders could not load, to `onIssue`, once per key in `seen`; throws on one that makes the drawn frames untrustworthy. */
+function drainIssues(renderContext: CanvasRenderContext2D, seen: Set<string>, onIssue?: (issue: RenderIssue) => void, unloaded: readonly RenderIssue[] = []): void {
+    for (const issue of [...renderContext.takeRenderIssues(), ...unloaded]) {
         if (isFatalRenderIssue(issue)) throw new RenderBackendError(issue);
         const key = renderIssueKey(issue);
         if (seen.has(key)) continue;
@@ -324,9 +324,9 @@ export async function renderTimeline<TAudio>(
             for (let f = start; f < end; f++) {
                 signal?.throwIfAborted();
 
-                await assetManager.loadAt(f);
+                await assetManager.loadAt(f, { ahead: "start" });
                 await drawFrame(harness, stateEvaluator, measurer, f, plan, seen, params.onIssue);
-                drainIssues(renderContext, seen, params.onIssue);
+                drainIssues(renderContext, seen, params.onIssue, assetManager.loadIssues(f));
 
                 await sink.addFrame(globalTime, frameDuration);
                 globalTime += frameDuration;
@@ -410,7 +410,7 @@ export async function drawFrameAt(params: DrawFrameParams): Promise<DrawnFrame> 
         renderContext.takeRenderIssues();
         const seen = new Set<string>();
         await drawFrame(harness, stateEvaluator, measurer, targetFrame, plan, seen, params.onIssue);
-        drainIssues(renderContext, seen, params.onIssue);
+        drainIssues(renderContext, seen, params.onIssue, assetManager.loadIssues(targetFrame));
 
         return { frame: targetFrame, totalFrames };
     } finally {

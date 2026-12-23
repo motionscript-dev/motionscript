@@ -1,4 +1,4 @@
-import type { Disposer } from "@/assets/record";
+import type { Disposer, LoaderFn } from "@/assets/record";
 import type { AssetScope } from "@/assets/scope";
 import { getPropertyMeta, property, type PropertyMeta } from "@/attributes/properties/decorator";
 import type { FillResolved } from "@/attributes/shape/fill/union";
@@ -11,7 +11,7 @@ import { settling, type Command, type CommandArgs } from "@/tween/command";
 import { command, type CommandArg } from "@/tween/command-decorator";
 import type { EasingFunction } from "@/tween/ease/type";
 import type { ContextMap } from "@/util/context";
-import type { ChildView, Loader, Provided, StateSpec } from "@/components/factory/api";
+import type { ChildView, Loader, LoadTask, Provided, StateSpec } from "@/components/factory/api";
 import { commandOf, makeTimeline } from "@/components/factory/timeline";
 import { defOf, isTypeLike, type TypeDef } from "@/components/factory/type-def";
 import { nodeOfView, nodeView, snapshot, stateView, stateViewPrototype, type ViewShape } from "@/components/factory/views";
@@ -373,13 +373,13 @@ function declareEntry(assets: AssetScope, kind: string, value: unknown): void {
 }
 
 /** One wrapper per load function: the scope warns when a key's second declaration hands it a different one. */
-const tasks = new WeakMap<() => Promise<unknown>, () => Promise<void | Disposer>>();
+const tasks = new WeakMap<LoadTask, LoaderFn>();
 
-function taskOf(load: () => Promise<unknown>): () => Promise<void | Disposer> {
+function taskOf(load: LoadTask): LoaderFn {
     let task = tasks.get(load);
     if (!task) {
-        task = async () => {
-            const loaded = await load();
+        task = async (_storage, report = () => {}) => {
+            const loaded = await load(report);
             return typeof loaded === "function" ? (loaded as Disposer) : undefined;
         };
         tasks.set(load, task);
@@ -392,7 +392,7 @@ function loaderOf(assets: AssetScope): Loader {
         font: (family, weight) => assets.font(family, weight),
         image: (src) => assets.image(src),
         video: (src, trim) => assets.video(src, trim),
-        task: (key, load, options) => assets.loader(key, taskOf(load), { gate: options?.before === "layout" ? "layout" : "render" }),
+        task: (key, load, options) => assets.loader(key, taskOf(load), { gate: options?.before ?? "render" }),
         fill: (fills) => assets.fill(fills),
         stroke: (strokes) => { for (const stroke of strokes) declareStroke(stroke, assets); },
     };

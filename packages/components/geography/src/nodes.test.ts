@@ -4,10 +4,13 @@ import { withTheme } from "@motionscript/core"
 
 import { GeoBorder } from "./border"
 import { GeoGlobe, GeoGlobe3d } from "./globe"
+import { GeoMap, GeoMap3d } from "./map"
 import { NODES } from "./nodes"
 
 const GLOBE_PROPS = ["fill", "land", "coast", "graticule", "longitude", "latitude", "highlight", "highlightFill", "shading", "farSide", "start", "end"]
 const GLOBE_COMMANDS = ["turnTo", "spin", "fillTo", "progressTo", "landTo", "coastTo", "graticuleTo", "highlightFillTo"]
+const MAP_PROPS = ["fill", "longitude", "latitude", "water", "park", "road", "highway", "building", "rise", "relief", "highlight", "highlightFill", "route", "routeStroke", "start", "end"]
+const MAP_COMMANDS = ["fillTo", "waterTo", "parkTo", "roadTo", "highwayTo", "buildingTo", "highlightFillTo", "routeStrokeTo", "riseTo", "reliefTo", "progressTo"]
 
 describe("the geo package's node types", () => {
     const registry = new Registry({ nodes: NODES })
@@ -16,6 +19,8 @@ describe("the geo package's node types", () => {
         expect(registry.node("geoBorder")?.ctor).toBe(GeoBorder.node)
         expect(registry.node("geoGlobe")?.ctor).toBe(GeoGlobe.node)
         expect(registry.node("geoGlobe3d")?.ctor).toBe(GeoGlobe3d.node)
+        expect(registry.node("geoMap")?.ctor).toBe(GeoMap.node)
+        expect(registry.node("geoMap3d")?.ctor).toBe(GeoMap3d.node)
         expect(registry.hasNode("globe")).toBe(false)
     })
 
@@ -44,6 +49,25 @@ describe("the geo package's node types", () => {
         expect(props).toEqual(expect.arrayContaining([...GLOBE_PROPS, "radius", "x", "rotationX"]))
         expect(props).not.toContain("stroke")
         expect([...(registry.node("geoGlobe3d")?.commands.keys() ?? [])]).toEqual(expect.arrayContaining(GLOBE_COMMANDS))
+    })
+
+    it("describes GeoMap's paints, camera and commands, and a flight's stops as an editor offers them", () => {
+        const described = registry.describe("geoMap")
+        expect(described?.dimension).toBe("2d")
+        expect(Object.keys(described?.properties ?? {})).toEqual(expect.arrayContaining([...MAP_PROPS, "border", "zoom", "bearing", "tilt", "stroke", "cornerRadius"]))
+        expect(Object.keys(described?.properties ?? {})).not.toContain("trees")
+        expect([...(registry.node("geoMap")?.commands.keys() ?? [])]).toEqual(expect.arrayContaining([...MAP_COMMANDS, "borderTo", "flyTo"]))
+        const flight = registry.node("geoMap")?.commands.get("flyTo") as unknown as { args: readonly { key: string }[] }
+        expect(flight.args.map(({ key }) => key)).toEqual(["longitude", "latitude", "zoom", "bearing", "tilt"])
+    })
+
+    it("describes GeoMap3d as a 3D node with the same map, a size, and no camera of its own", () => {
+        const described = registry.describe("geoMap3d")
+        expect(described?.dimension).toBe("3d")
+        const props = Object.keys(described?.properties ?? {})
+        expect(props).toEqual(expect.arrayContaining([...MAP_PROPS, "span", "width", "shape", "trees", "base", "x", "rotationY"]))
+        for (const absent of ["zoom", "tilt", "bearing", "border", "stroke"]) expect(props, absent).not.toContain(absent)
+        expect([...(registry.node("geoMap3d")?.commands.keys() ?? [])]).toEqual(expect.arrayContaining([...MAP_COMMANDS, "treesTo", "baseTo"]))
     })
 
     it("highlights in the theme's accent, else its own vermilion", () => {

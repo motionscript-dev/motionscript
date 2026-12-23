@@ -1,4 +1,4 @@
-import type { LoaderFn } from "@motionscript/sdk"
+import type { LoadTask } from "@motionscript/sdk"
 
 import { decodeGeoFile, type DecodedGeoFile, type GeoFileData } from "./format"
 import { GEO_DATA_VERSION, geoRegistry } from "./registry"
@@ -10,7 +10,7 @@ export type GeoFileEntry =
 
 const entries = new Map<string, GeoFileEntry>()
 const inflight = new Map<string, Promise<GeoFileEntry>>()
-const loaders = new Map<string, LoaderFn>()
+const loaders = new Map<string, LoadTask>()
 const warned = new Set<string>()
 let version = 0
 
@@ -77,7 +77,7 @@ export function loadGeoFile(key: string): Promise<GeoFileEntry> {
  * every node that needs the file declares the same one. Nothing is disposed —
  * decoded data is shared by every engine in the process.
  */
-export function geoLoader(key: string): LoaderFn {
+export function geoLoader(key: string): LoadTask {
     let load = loaders.get(key)
     if (!load) {
         load = async () => {

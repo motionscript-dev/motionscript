@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AssetDeclaration } from "@/assets/scope";
 import { ManifestAssetCatalog } from "@/assets/catalog";
+import type { LoaderFn } from "@/assets/record";
 import type { Node2D } from "@/components/trees/2d/node2d";
 import { component2d } from "@/components/factory/component2d";
 
@@ -33,6 +34,17 @@ describe("a component's load task", () => {
         expect(declared.gate).toBe("layout");
         expect(await declared.load()).toBeUndefined();
         expect(loads).toBe(1);
+    });
+
+    it("hands the load a way to say what it could not load", async () => {
+        const Lost = component2d({ key: "loadTaskLost", load: (loader) => loader.task("lost", async (report) => report({ message: "offline" })) });
+        const scope = new AssetDeclaration(catalog);
+        (new Lost({}) as Node2D).declareAssets(scope);
+        const { load } = scope.declarations.get("lost") as { load: LoaderFn };
+        const report = vi.fn();
+        await load(undefined, report);
+        expect(report).toHaveBeenCalledWith({ message: "offline" });
+        await expect(load()).resolves.toBeUndefined();
     });
 
     it("hands the scope the function a load resolves to, to free what it loaded", async () => {

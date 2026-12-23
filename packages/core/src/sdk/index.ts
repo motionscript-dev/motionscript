@@ -144,7 +144,7 @@ export * as View3D from '../components/modules/view3d';
 export type { Attribute, EntryOptions, ExtentOptions, FillEntryOptions, PaintAttribute, NumberOptions, TextOptions } from '../components/factory/types';
 export type { StyleGroups, StyleInput, StyleOptions, StyleShape, StyleValues } from '../components/factory/style';
 export type {
-    Box2DState, BoxAudioState, CallProps, ChildView, Children2D, Component, Element, Entry, InOf, Inputs, Loader,
+    Box2DState, BoxAudioState, CallProps, ChildView, Children2D, Component, Element, Entry, InOf, Inputs, LoadTask, Loader,
     Measurer, MergePaint, RepeatCopy, TileAxis, NodeOf, NodeView, OutOf, Piece, Placement2D, Provided, SoundOptions, StateSpec,
     Timeline, Type, Values, Writes,
     // Named in every component's type, so a package exporting one can declare it.
@@ -458,7 +458,7 @@ export type {
     EllipseArc,
 } from '../render';
 // What a node's `declareAssets` declares into, and the async load a `loader` takes.
-export type { AssetScope, LoaderFn } from '../assets';
+export type { AssetScope, LoadIssue, LoaderFn } from '../assets';
 
 export {
     Fills,

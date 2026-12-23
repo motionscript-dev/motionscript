@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { AssetManager } from '@/assets/manager';
 import type { AudioRequest } from '@/attributes/audio/request';
+import type { LoaderFn } from '@/assets/record';
 import {
     FakeStorageAdapter,
     FakeAudioSink,
@@ -45,6 +46,87 @@ describe('AssetManager.loadAt', () => {
         const { mgr, storage } = setup(makeAssetTimelineResult({ assets, tracks: [] }));
         await mgr.loadAt(15); // a out (10<15), b not yet (20>15), c out
         expect(storage.loadAssetCalls).toHaveLength(0);
+    });
+});
+
+describe('AssetManager.loadAt ahead of a loader', () => {
+    function opening(load: () => Promise<void>) {
+        const record = { ...makeLoaderRecord({ src: 'tile', load, endFrame: 60 }), startFrame: 40 };
+        return setup(makeAssetTimelineResult({ assets: new Map([['tile', makeAssetTrack({ cacheAt: 0, record })]]), tracks: [] })).mgr;
+    }
+
+    it('starts it and waits only once a frame needs it', async () => {
+        let land = () => {};
+        const load = vi.fn(() => new Promise<void>((resolve) => { land = resolve; }));
+        const mgr = opening(load);
+        await mgr.loadAt(5, { ahead: 'start' });
+        expect(load).toHaveBeenCalledTimes(1);
+        expect(mgr.isReady('tile')).toBe(false);
+
+        const needed = mgr.loadAt(40, { ahead: 'start' });
+        land();
+        await needed;
+        expect(load).toHaveBeenCalledTimes(1);
+        expect(mgr.isReady('tile')).toBe(true);
+    });
+
+    it('waits for it by default, as a seek does', async () => {
+        const mgr = opening(() => Promise.resolve());
+        await mgr.loadAt(5);
+        expect(mgr.isReady('tile')).toBe(true);
+    });
+
+    it('keeps an early failure quiet, and tries again at the frame that needs it', async () => {
+        const load = vi.fn(() => Promise.reject(new Error('offline')));
+        const mgr = opening(load);
+        await mgr.loadAt(5, { ahead: 'start' });
+        await flush();
+        await expect(mgr.loadAt(40, { ahead: 'start' })).rejects.toThrow('offline');
+        expect(load).toHaveBeenCalledTimes(2);
+    });
+});
+
+describe('AssetManager.loadIssues', () => {
+    const lost = { kind: 'data', feature: 'geo:tiles', message: 'offline' };
+    function reporting(load: LoaderFn) {
+        const record = { ...makeLoaderRecord({ src: 'tile', load, endFrame: 60 }), startFrame: 40 };
+        return makeAssetTimelineResult({ assets: new Map([['tile', makeAssetTrack({ cacheAt: 0, discardAt: 80, record })]]), tracks: [] });
+    }
+
+    it('names what a loader reported on the frames that draw from it, and keeps the loader resident', async () => {
+        const { mgr } = setup(reporting(async (_storage, report) => report?.({ feature: 'geo:tiles', message: 'offline' })));
+        await mgr.loadAt(5);
+        expect(mgr.isReady('tile')).toBe(true);
+        expect(mgr.loadIssues(5)).toEqual([]);
+        expect(mgr.loadIssues(40)).toEqual([lost]);
+        expect(mgr.loadIssues(61)).toEqual([]);
+    });
+
+    it('forgets it once the window closes', async () => {
+        const { mgr } = setup(reporting(async (_storage, report) => report?.({ message: 'offline' })));
+        await mgr.loadAt(40);
+        await mgr.loadAt(90);
+        expect(mgr.loadIssues(40)).toEqual([]);
+    });
+
+    it('tries the loader again when a new result arrives, and only one that reported', async () => {
+        let online = false;
+        const free = vi.fn();
+        const load = vi.fn<LoaderFn>(async (_storage, report) => {
+            if (!online) report?.({ message: 'offline' });
+            return free;
+        });
+        const { mgr } = setup(reporting(load));
+        await mgr.loadAt(40);
+        online = true;
+        mgr.setPrecomp(reporting(load));
+        await mgr.loadAt(40);
+        expect(load).toHaveBeenCalledTimes(2);
+        expect(free).toHaveBeenCalledTimes(1);
+        expect(mgr.loadIssues(40)).toEqual([]);
+        mgr.setPrecomp(reporting(load));
+        await mgr.loadAt(40);
+        expect(load).toHaveBeenCalledTimes(2);
     });
 });
 

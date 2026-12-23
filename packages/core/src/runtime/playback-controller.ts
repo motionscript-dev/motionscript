@@ -13,7 +13,7 @@ import { StorageAdapter } from "../platform/storage-adapter";
 import { BuildError, AssetTimeline, AssetTimelineResult, type AssetTimelineProfile } from "./asset-timeline";
 import { ClipStore, DEFAULT_PRECOMP_BUDGET_MS } from "./clip-store";
 import type { AssetDecl } from "@/assets/scope";
-import { yieldToScheduler } from "@/util/scheduler";
+import { now, yieldToScheduler } from "@/util/scheduler";
 import { Ticker, TimeCallback } from "@/platform/ticker";
 import { AudioSink } from "@/platform/audio-sink";
 import { AssetCatalog } from "@/assets/catalog";
@@ -54,6 +54,9 @@ export type ControllerParams = {
     /** Passed at construction so a fast first track cannot publish before the caller attaches. */
     onPrecompProgress?: (result: AssetTimelineResult) => void;
 };
+
+/** How long a preview is held for a load it could be drawn without. */
+const LATE_GRACE_MS = 60;
 
 /**
  * Plays a project document: discovers what frame 0 needs, then streams the rest of the asset timeline in
@@ -385,20 +388,73 @@ export class PlaybackController {
 
     /**
      * Also the layout gates of every track covering it: a face must be resident before text measures, whatever its
-     * window says.
+     * window says. A `preview` is not held by what it can be drawn without; see {@link paintBehind}.
      */
-    private async loadFrame(frame: number): Promise<void> {
+    private async loadFrame(frame: number, preview = false): Promise<void> {
         const gates: AssetRecord[] = [];
         for (const span of spansCovering(this.store.spans, Math.floor(frame))) {
             for (const record of this.store.layoutGates(span.id)) {
                 if (!this.assetManager.isReady(record.src)) gates.push(record);
             }
         }
-        if (gates.length === 0) {
-            await this.assetManager.loadAt(frame);
-            return;
+        const behind: Promise<void>[] = [];
+        await Promise.all([
+            this.assetManager.loadAt(frame, preview ? { behind: (job) => behind.push(job) } : {}),
+            ...(gates.length > 0 ? [this.assetManager.loadRecords(gates)] : []),
+        ]);
+        if (behind.length > 0) await this.paintBehind(behind);
+    }
+
+    /** Loads the last paint went ahead of, each of which paints once more as it lands. */
+    private readonly late = new Set<Promise<void>>();
+    /** Set while a paint is being held for such loads: when the first frame it kept back was asked for. */
+    private heldSince: number | null = null;
+    private lateRepaint = false;
+
+    /**
+     * Holds a paint for a moment, so what comes from memory or a near disk never shows a hole, then lets it go. The
+     * moment is one for a whole run of swaps, and is not given again until everything late is in: a drag into
+     * ground that has to be fetched moves with the pointer.
+     */
+    private async paintBehind(jobs: readonly Promise<void>[]): Promise<void> {
+        const patient = this.late.size === 0;
+        const landed = Promise.allSettled(jobs);
+        for (const job of jobs) {
+            if (this.late.has(job)) continue;
+            this.late.add(job);
+            job.catch((error) => {
+                console.error("[PlaybackController] load behind the paint failed:", error);
+            }).finally(() => {
+                this.late.delete(job);
+                this.repaintLate();
+            });
         }
-        await Promise.all([this.assetManager.loadAt(frame), this.assetManager.loadRecords(gates)]);
+        this.heldSince ??= patient ? now() : -Infinity;
+        const left = this.heldSince + LATE_GRACE_MS - now();
+        if (left <= 0) return;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([landed, new Promise<void>((resolve) => { timer = setTimeout(resolve, left); })]);
+        clearTimeout(timer);
+    }
+
+    /** One paint for all that land together. */
+    private repaintLate(): void {
+        if (this.lateRepaint) return;
+        this.lateRepaint = true;
+        const seen = this.renders;
+        void yieldToScheduler().then(() => {
+            this.lateRepaint = false;
+            if (this.disposed || this.isPlaying || !this.hasPainted) return;
+            if (this.paintInFlight !== 0) {
+                this.repaintOwedSince = this.renders;
+                return;
+            }
+            // A paint since they landed has drawn them.
+            if (this.renders !== seen) return;
+            this.stateEvaluator.invalidate();
+            this.renderAt(this.stateEvaluator.currentFrame);
+            this.settleTrailing();
+        });
     }
 
     private trimAround(frame: number): void {
@@ -444,6 +500,7 @@ export class PlaybackController {
          */
         if (this.disposed) return;
         this.hasPainted = true;
+        this.heldSince = null;
         this.renders++;
         try {
             /** A track whose compile measured a face before it loaded builds again now that it has. */
@@ -460,7 +517,7 @@ export class PlaybackController {
             this.renderContext.execute(() => {
                 this.stateEvaluator.render(this.renderContext);
             });
-            for (const issue of this.renderContext.takeRenderIssues()) {
+            for (const issue of [...this.renderContext.takeRenderIssues(), ...this.assetManager.loadIssues(Math.floor(frame))]) {
                 this.captureRenderError(new Error(issue.message), undefined, issue);
             }
         } catch (error) {
@@ -488,7 +545,7 @@ export class PlaybackController {
             this.masterClock.pause();
             this.discoverThrough(clamped);
             this.masterClock.seek(clipFrameToTime(clamped, this.fps));
-            await this.loadFrame(clamped);
+            await this.loadFrame(clamped, true);
             if (!this.isCurrent(gen)) return;
             /**
              * A cold seek can land on a video frame or image no draw has asked for yet: the render asks, the adapter
@@ -522,6 +579,8 @@ export class PlaybackController {
         this.stateEvaluator.setProject(next);
         // Adopts only when the swap changed what is published — an edit no declaration read changes nothing.
         this.discoverThrough(this.currentFrame);
+        // An equal document publishes nothing, and is how a host asks again for what a lost connection left out.
+        this.assetManager.retryLoaders();
         this.clearRenderErrors();
         this.masterClock.setDuration(this.totalDuration);
 
@@ -561,7 +620,7 @@ export class PlaybackController {
     private async loadAndRepaint(frame: number, gen: number): Promise<void> {
         try {
             try {
-                await this.loadFrame(frame);
+                await this.loadFrame(frame, true);
             } catch (err) {
                 console.error("[PlaybackController] swap asset load failed:", err);
                 return;
@@ -850,15 +909,28 @@ export class PlaybackController {
 
     private applyOverrides(): void {
         if (this.overrides.size === 0) return;
-        this.onCurrent((canvas) => {
+        this.readCurrent((canvas) => {
             for (const [path, props] of this.overrides) {
                 findNodeByPath(canvas, path)?.set(props as never);
             }
         }, undefined);
     }
 
-    /** `read` over the current track's tree, in its clip's theme; `none` before any track is built. */
+    /** {@link readCurrent} of the frame showing, also between a swap and its paint. */
     private onCurrent<T>(read: (canvas: Canvas2D) => T, none: T): T {
+        try {
+            if (this.hasPainted && this.stateEvaluator.restore()) {
+                this.applyOverrides();
+                this.stateEvaluator.layout(this.measurer);
+            }
+        } catch {
+            // The paint that is on its way hits the same error, and reports it.
+        }
+        return this.readCurrent(read, none);
+    }
+
+    /** `read` over the current track's tree, in its clip's theme; `none` before any track is built. */
+    private readCurrent<T>(read: (canvas: Canvas2D) => T, none: T): T {
         const instance = this.stateEvaluator.currentInstance;
         return instance ? instance.run(() => read(instance.canvas)) : none;
     }

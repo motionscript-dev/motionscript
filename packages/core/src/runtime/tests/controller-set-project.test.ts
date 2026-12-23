@@ -155,6 +155,145 @@ describe("PlaybackController.setProject", () => {
         expect(rc.renderCount).toBe(renders + 1);
     });
 
+    it("answers for the frame showing while a swap waits on its loads, though what the node loads moves with it", async () => {
+        const { registry } = probeRegistry((assets, _call, probed) => {
+            assets.loader(`tile:${Math.round(probed.x)}`, async () => { });
+        });
+        const from = (x: number) => project([track("a", comp(
+            [probe({ x })],
+            [0.5, { target: "p", duration: 0.4, args: { x: 90 } }],
+        ))]);
+        const { controller } = openController(from(0), { registry });
+        await settle(controller);
+        await controller.seek(2);
+
+        controller.setProject(from(10));
+        expect(controller.getNodePropsAt("0")!.x).toBe(10);
+        expect(controller.getNodeBoxes().map((box) => box.id)).toEqual(["p"]);
+        controller.setNodeOverride("0", { y: 7 });
+        controller.setProject(from(20));
+        expect(controller.getNodePropsAt("0")).toMatchObject({ x: 20, y: 7 });
+        await controller.whenReplaced();
+        expect(controller.getNodePropsAt("0")).toMatchObject({ x: 20, y: 7 });
+        controller.dispose();
+    });
+
+    describe("a load the frame can be drawn before", () => {
+        const LATE = 90; // past the moment a paint is held for one
+        const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+        /** A probe that loads a tile for where it is, landed by hand. */
+        async function sliding(gate: "export" | "render") {
+            const landings = new Map<string, () => void>();
+            const { registry } = probeRegistry((assets, _call, probed) => {
+                const key = `tile:${Math.round(probed.x)}`;
+                assets.loader(key, () => new Promise<void>((resolve) => { landings.set(key, resolve); }), { gate });
+            });
+            const at = (x: number) => project([track("a", comp([probe({ x })], [1]))]);
+            const opened = openController(at(0), { registry });
+            await settle(opened.controller);
+            const first = opened.controller.seek(2);
+            await flush();
+            landings.get("tile:0")!();
+            await first;
+            return { ...opened, at, land: (x: number) => landings.get(`tile:${x}`)!() };
+        }
+
+        it("holds the paint a moment, paints without it, and again once it is in", async () => {
+            const { controller, rc, at, land } = await sliding("export");
+            const before = rc.renderCount;
+            controller.setProject(at(10));
+            await flush();
+            expect(rc.renderCount).toBe(before);
+            await controller.whenReplaced();
+            expect(rc.renderCount).toBe(before + 1);
+            expect(controller.getNodePropsAt("0")!.x).toBe(10);
+
+            land(10);
+            await wait(5);
+            expect(rc.renderCount).toBe(before + 2);
+            controller.dispose();
+        });
+
+        it("paints once where it lands within the moment", async () => {
+            const { controller, rc, at, land } = await sliding("export");
+            const before = rc.renderCount;
+            controller.setProject(at(10));
+            await flush();
+            land(10);
+            await controller.whenReplaced();
+            await wait(5);
+            expect(rc.renderCount).toBe(before + 1);
+            controller.dispose();
+        });
+
+        it("keeps up with a run of swaps, held for the first alone", async () => {
+            const { controller, rc, at } = await sliding("export");
+            controller.setProject(at(10));
+            await controller.whenReplaced();
+            const before = rc.renderCount;
+            for (const x of [20, 30, 40]) {
+                controller.setProject(at(x));
+                await flush();
+            }
+            expect(rc.renderCount).toBe(before + 3);
+            controller.dispose();
+        });
+
+        it("is waited for by a screenshot", async () => {
+            const { controller, at, land } = await sliding("export");
+            controller.setProject(at(10));
+            await controller.whenReplaced();
+            let taken = false;
+            const shot = controller.screenshot().then(() => { taken = true; });
+            await wait(LATE);
+            expect(taken).toBe(false);
+            land(10);
+            await shot;
+            controller.dispose();
+        });
+
+        it("still holds the paint for one that did not say so", async () => {
+            const { controller, rc, at, land } = await sliding("render");
+            const before = rc.renderCount;
+            controller.setProject(at(10));
+            await wait(LATE);
+            expect(rc.renderCount).toBe(before);
+            land(10);
+            await controller.whenReplaced();
+            expect(rc.renderCount).toBe(before + 1);
+            controller.dispose();
+        });
+    });
+
+    it("asks again for what could not be loaded when an equal document is swapped in, and for nothing else", async () => {
+        let online = false;
+        const runs = { tile: 0, whole: 0 };
+        const { registry, log } = probeRegistry((assets) => {
+            assets.loader("tile", async (_storage, report) => {
+                runs.tile++;
+                if (!online) report?.({ message: "offline" });
+            });
+            assets.loader("whole", async () => { runs.whole++; });
+        });
+        const { controller } = openController(project([track("a", clip())]), { registry });
+        await settle(controller);
+        await controller.seek(5);
+        expect(runs).toEqual({ tile: 1, whole: 1 });
+        const built = [...log.constructed];
+
+        online = true;
+        controller.setProject(project([track("a", clip())]));
+        await controller.whenReplaced();
+        expect(runs).toEqual({ tile: 2, whole: 1 });
+        expect(log.constructed).toEqual(built);
+
+        controller.setProject(project([track("a", clip())]));
+        await controller.whenReplaced();
+        expect(runs).toEqual({ tile: 2, whole: 1 });
+        controller.dispose();
+    });
+
     it("loads what a patched clip adds before painting, rebuilding only the node it changed", async () => {
         const { registry, log } = probeRegistry();
         const trio = (fill?: string) => comp([

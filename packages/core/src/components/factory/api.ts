@@ -1,4 +1,5 @@
 /** The types of the component factories. */
+import type { LoadIssue } from "@/assets/record";
 import type { Alignment } from "@/attributes/layout/alignment";
 import type { InsetsProps, InsetsResolved } from "@/attributes/layout/insets";
 import type { Size2D, SizeInput } from "@/attributes/layout/size";
@@ -234,16 +235,21 @@ export interface Clock {
     readonly elapsed: number;
 }
 
-/** What `load` declares: everything that must be in before the node is measured or drawn. */
+/** A `loader.task`'s own load. One that can be drawn without what it could not load says so to `report` and resolves, where one that rejects fails an export outright. */
+export type LoadTask = (report: (issue: LoadIssue) => void) => Promise<unknown>;
+
+/** What `load` declares: what must be in before the node is measured, drawn or exported. */
 export interface Loader {
     font(family: string, weight?: number | string): void;
     image(src: string): void;
     video(src: string, trim?: { readonly start?: number; readonly end?: number }): void;
     /**
      * Async setup. `before: "layout"` holds measuring too (a font engine, MathJax); the default holds only the frame.
+     * `before: "export"` is for what the component can be drawn without: a preview shows the frame and then again once
+     * it is in, while an export, a still and a screenshot wait for it.
      * A function `load` resolves to frees what it loaded when the asset's window is evicted.
      */
-    task(key: string, load: () => Promise<unknown>, options?: { readonly before?: "layout" | "render" }): void;
+    task(key: string, load: LoadTask, options?: { readonly before?: "layout" | "render" | "export" }): void;
     /** A paint the component works out itself (a run's fill); paint entries load themselves. */
     fill(fills: FillResolved | readonly FillResolved[]): void;
     /** Strokes the component works out itself: their fills and their brushes' images. */

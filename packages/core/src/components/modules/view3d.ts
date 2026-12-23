@@ -1,4 +1,3 @@
-import type { LoaderFn } from "@/assets/record";
 import { cameraOrbit, lerpColor3D, resolveColor3D } from "@/attributes/render3d/orbit";
 import type { Color, NormalizedColor } from "@/attributes/shape/fill/color/parser";
 import { Fills } from "@/attributes/shape/fill/chain";
@@ -12,7 +11,7 @@ import { Scene3D } from "@/render3d/scene3d";
 import type { Canvas3DFillResolved } from "@/attributes/shape/fill/implementations/canvas3d";
 import { isSurfaceTexture3D, resolveSurfaceSource } from "@/render3d/texture";
 import { forEachTexture3D } from "@/render3d/walk";
-import type { Loader, RenderContext2D, Type, Values } from "@/components/factory/api";
+import type { Loader, LoadTask, RenderContext2D, Type, Values } from "@/components/factory/api";
 import { commandsFor } from "@/components/factory/commands-for";
 import { Types } from "@/components/factory/types";
 import { internalsOf } from "@/components/factory/views";
@@ -130,7 +129,7 @@ export const commands = commandsFor(state, {
 
 type ViewState = Values<typeof state> & { readonly fill: FillResolved[] };
 
-const loadThreeRuntime: LoaderFn = async () => {
+const loadThreeRuntime: LoadTask = async () => {
     await warmCanvas3D();
 };
 

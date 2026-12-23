@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import type { MotionScriptServerEngine, ServerNodeType } from '@motionscript/server';
 import { componentIssues } from '../components.js';
 import type { Context } from '../context.js';
-import { geoDataDirs } from '../geo-data.js';
+import { geoDataDirs, tileSets } from '../geo-data.js';
 import { layoutIssues, sampleLayout, type LayoutSample } from '../layout-lint.js';
 import { motionIssues } from '../motion.js';
 import { MEDIA_EXTENSIONS, type ScannedAssets } from '../manifest.js';
@@ -344,15 +344,27 @@ function themeAssetIssues(theme: Theme, base: Theme | undefined, publicDir: stri
     });
 }
 
+/** The nodes drawn from map tiles; every other `geo…` node draws the outlines the kit ships. */
+const TILED = /^geoMap(3d)?$/;
+
 function geoIssues(clips: Clip[], publicDir: string): CheckIssue[] {
-    if (geoDataDirs(publicDir).length > 0) return [];
-    for (const clip of clips) {
-        const i = clip.nodes.findIndex((node) => typeof node.type === 'string' && /^geo[A-Z]/.test(node.type));
-        if (i >= 0) {
-            return [{ severity: 'warning', path: prefixed(clip, `nodes[${i}]`), message: `No map data was found, so every ${clip.nodes[i].type} draws nothing.`, fix: 'Reinstall @motionscript/cli (its @motionscript/geography ships the outlines), or put the data files in public/geo/v1/.' }];
+    const first = (matches: (type: string) => boolean): { path: string; type: string } | null => {
+        for (const clip of clips) {
+            const i = clip.nodes.findIndex((node) => typeof node.type === 'string' && matches(node.type));
+            if (i >= 0) return { path: prefixed(clip, `nodes[${i}]`), type: String(clip.nodes[i].type) };
         }
+        return null;
+    };
+    const issues: CheckIssue[] = [];
+    const outlined = first((type) => /^geo[A-Z]/.test(type) && !TILED.test(type));
+    if (outlined && geoDataDirs(publicDir).length === 0) {
+        issues.push({ severity: 'warning', path: outlined.path, message: `No map data was found, so every ${outlined.type} draws nothing.`, fix: 'Reinstall @motionscript/cli (its @motionscript/geography ships the outlines), or put the data files in public/geo/v1/.' });
     }
-    return [];
+    const tiled = first((type) => TILED.test(type));
+    if (tiled && tileSets(publicDir).length === 0) {
+        issues.push({ severity: 'warning', path: tiled.path, message: `No map tiles are set, so every ${tiled.type} draws bare land.`, fix: 'Name them in public/geo/maps.json: { "map": "https://…/map.pmtiles", "terrain": "https://…/terrain.pmtiles" }. https://motionscript.dev/docs/components/geography/map-tiles says how to host them.' });
+    }
+    return issues;
 }
 
 async function fontIssues(clips: Clip[], assets: ScannedAssets, engine: MotionScriptServerEngine): Promise<CheckIssue[]> {

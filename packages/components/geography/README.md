@@ -1,9 +1,10 @@
 # @motionscript/geography
 
-Geography for [Motion Script](https://motionscript.dev): `GeoBorder`, country and
-state outlines by ISO 3166 code, and `GeoGlobe`/`GeoGlobe3d`, the world on a
+Geography for [Motion Script](https://motionscript.dev): `GeoMap`/`GeoMap3d`, a
+map of anywhere with its streets, terrain and buildings; `GeoBorder`, country and
+state outlines by ISO 3166 code; and `GeoGlobe`/`GeoGlobe3d`, the world on a
 sphere. Hand `NODES` to the engine through your project entry, and a document
-can name `geoBorder`, `geoGlobe` and `geoGlobe3d`:
+can name `geoMap`, `geoMap3d`, `geoBorder`, `geoGlobe` and `geoGlobe3d`:
 
 ```ts
 // src/project.ts
@@ -14,6 +15,8 @@ export const nodes = NODES;
 
 `GeoBorder` draws nothing until a data source is registered; see
 [its docs page](https://motionscript.dev/docs/components/geography/geo-border).
+The maps draw bare land until they are told where their tiles are; see
+[Map tiles](https://motionscript.dev/docs/components/geography/map-tiles).
 
 This package is written against [`@motionscript/sdk`](https://github.com/motionscript-dev/motionscript/tree/main/packages/sdk), which it
 takes as a peer dependency.
@@ -26,10 +29,44 @@ npm install @motionscript/geography @motionscript/sdk
 
 | Entry | What |
 | --- | --- |
-| `@motionscript/geography` | The public surface: the three nodes, `NODES`, and the data-source setup (`geoRegistry`, `geoUrlSource`, `geoLoaderSource`, `GeoSource`, `GeoDefinition`, `GeoShape`). A name leaves it only after a deprecation, in the next major (the next minor while on 0.x). |
+| `@motionscript/geography` | The public surface: the five nodes, `NODES`, the tile setup (`geoTiles`, `geoPmtilesSource`, `GeoTiles`, `GeoTileSet`, `GeoTileSource`, `GeoRoute`) and the outlines' data-source setup (`geoRegistry`, `geoUrlSource`, `geoLoaderSource`, `GeoSource`, `GeoDefinition`, `GeoShape`). A name leaves it only after a deprecation, in the next major (the next minor while on 0.x). |
 | `@motionscript/geography/v1` | The v1 public surface, the same names as the root today. A custom component imports this path, so a later major keeps it linking; the bare path follows the latest API. |
-| `@motionscript/geography/kit` | Everything (`src/unstable.ts`): the border and globe modules, the file cache, the geometry and the globe's scene, which a copied node imports. **Unstable**: any release may change it. |
+| `@motionscript/geography/kit` | Everything (`src/unstable.ts`): the border, globe and map modules, the file and tile caches, the geometry and the globe's scene, which a copied node imports. **Unstable**: any release may change it. |
 | `@motionscript/geography/data/*` | The data files (see [The data](#the-data)). |
+
+## GeoMap and GeoMap3d
+
+Both draw the same tiles, registered once with `geoTiles.use(…)`. `geoMap` is a
+2D node with a camera of its own (`longitude`, `latitude`, `zoom`, `bearing`,
+`tilt`) and `flyTo`; `geoMap3d` is a model `span` kilometres across standing in a
+`canvas3d`, seen by the scene's camera.
+
+- **The kit reads the formats itself**: PMTiles v3, vector tiles (OpenMapTiles
+  and Protomaps schemas) and Terrarium PNG, with no map library. `geoTiles` takes
+  an archive's URL, a `{z}/{x}/{y}` template, a TileJSON, or an object with a
+  `tile(z, x, y)` of its own. Sets are asked in the order they were added; `null`
+  means "not here", and a place no set has is cut from the zoom above, so an area
+  cut out of the world sits in a coarser one.
+- **A tile's ground is a distance field**, baked once: every texel holds how far
+  it is from the nearest water, park, road and highway. A shader colours it, so
+  a paint tween costs nothing and an edge stays sharp at any zoom.
+- **A road's width is chosen for the map** in `geoMap`, as a printed map does,
+  and is the road's own in `geoMap3d`.
+- **Buildings are one mesh a tile**, from zoom 14. Parts of one tower share a
+  centre, so they rise, take a highlight and take a gradient together. The wave
+  `rise` makes starts in the middle of the map.
+- **A gradient `building` runs over height**, from the lowest roof to the tallest.
+- **Children are placed on the ground**: `x`/`y` are longitude and latitude on a
+  `geoMap`; `x`/`z` and metres up on a `geoMap3d`.
+- **Drawing never throws.** A node declares each tile as an asset (gate
+  `render`), an export waits for the ones a frame shows, and a tile that cannot
+  be read warns once and is asked for again. With no tiles registered a map is
+  bare land.
+- **A bounded cache** holds the decoded tiles (`clearGeoTiles` empties it), and
+  at most 32 requests are out at once.
+
+`scripts/maps.mjs` cuts an area out of the public sets into the two archives a
+map reads. `src/map/tests/archive.test.ts` reads back what it writes.
 
 ## GeoBorder
 

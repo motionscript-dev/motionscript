@@ -27,6 +27,22 @@
       "files": [
         "geo-globe3d.ts"
       ]
+    },
+    {
+      "name": "geo-map",
+      "description": "A map of anywhere from your own tiles: streets, water, parks and terrain in your colours, buildings that stand up as it tilts, routes, and a camera that flies from place to place.",
+      "root": "src/map",
+      "files": [
+        "geo-map.ts"
+      ]
+    },
+    {
+      "name": "geo-map3d",
+      "description": "A model of a real place in a 3D scene: its terrain, water, streets, trees and every building at its height, lit and shadowed with the rest of it.",
+      "root": "src/map",
+      "files": [
+        "geo-map3d.ts"
+      ]
     }
   ]
 }
