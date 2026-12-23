@@ -1,6 +1,6 @@
 # CLAUDE.md — `packages/components`
 
-Four published kits (`charts`, `code`, `geography`, `math`): components plus
+Five published kits (`biology`, `charts`, `code`, `geography`, `math`): components plus
 helpers, installed as a
 dependency, or copied into a project from the same source (the files each
 `registry.json` item lists).
@@ -8,7 +8,7 @@ dependency, or copied into a project from the same source (the files each
 ## Imports
 
 - **A kit imports `@motionscript/sdk` and `@motionscript/sdk/component`, never
-  `@motionscript/core`.** Each `eslint.config.js` (four identical files) bans
+  `@motionscript/core`.** Each `eslint.config.js` (five identical files) bans
   `^@motionscript/core(/.*)?$` with `no-restricted-imports`. When the SDK lacks a
   name, add it to `packages/core/src/sdk/index.ts` if an author would reach for
   it and rebuild core; otherwise the kit is wrong. Do not import core to get round it.
@@ -41,7 +41,7 @@ dependency, or copied into a project from the same source (the files each
 - **The root barrel is the public surface, named one by one** (`export { X } from`,
   never `export *`): the components, `NODES`, and only the helpers and types a
   host's setup or an author's code needs (code's `lines`, geography's
-  `geoRegistry`, math's `loadMathJax`). Everything else goes to **`./kit`**
+  `geoRegistry`, biology's `bioRegistry`, math's `loadMathJax`). Everything else goes to **`./kit`**
   (`src/unstable.ts`, every kit), which is all of the package and may change in
   any release. A new export goes to `./kit` unless an author needs it. Each
   kit's `tests/surface.test.ts` (code's `tests/barrel.test.ts`) pins the root.

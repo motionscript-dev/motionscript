@@ -10,6 +10,7 @@ packages:
   - "packages/runtime"
   - "packages/e2e"
   - "packages/components/charts"
+  - "packages/components/biology"
   - "packages/components/geography"
   - "packages/components/code"
   - "packages/components/math"

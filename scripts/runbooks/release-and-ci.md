@@ -266,6 +266,8 @@ The steps:
 - **`geography` generates its data on pack.** Its `prepack` generates `data/`
   when absent, from the sources pinned (tag and sha256) in
   `sources.lock.json`, then verifies it.
+- **`biology` commits its data**, since the Protein Data Bank corrects files in
+  place and an old one cannot be fetched again. Its `prepack` only verifies it.
 
 ## Releasing, step by step
 

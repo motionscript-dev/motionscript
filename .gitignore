@@ -58,5 +58,9 @@ dist-ssr
 packages/components/geography/data/
 packages/components/geography/.cache/
 
+# The Protein Data Bank files packages/components/biology/scripts/generate.mjs reads. What it writes, `data/`, is
+# committed: the archive corrects its files in place, so they cannot be fetched again as they were.
+packages/components/biology/.cache/
+
 # The commit a CI build artifact was built from (release.mjs --prebuilt).
 build-sha.txt

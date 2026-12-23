@@ -1,0 +1,52 @@
+---
+sidebar_position: 20
+---
+
+# SmallMolecule
+
+`SmallMolecule` draws a small molecule, its atoms and the bonds between them:
+oxygen, glucose, ATP, caffeine, a drug. It is a node of a 3D scene, one scene
+unit to the nanometre as for [`MacroMolecule`](./macro-molecule), and reads its
+molecules [from the same place](./macro-molecule#registering-the-data).
+
+## Basic usage
+
+```tsx
+export default {
+  kind: 'composition',
+  nodes: [
+    { id: 'view', type: 'canvas3d', parentId: null, layerOrder: 0,
+      props: { width: 1920, height: 1080, fill: '#f4ead6', fov: 32, orbit: 90, elevation: 0, zoom: 3.2, tone: 'none',
+               lights: [{ type: 'sun', intensity: 3, orbit: 128, elevation: 42 }] } },
+    { id: 'atp', type: 'smallMolecule', parentId: 'view', layerOrder: 0, props: { molecule: 'atp' } },
+  ],
+  commands: [
+    { id: 'spend', type: 'morphTo', targetId: 'atp', at: 1, duration: 1, args: { molecule: 'adp' } },
+  ],
+};
+```
+
+## Props
+
+| Prop | Type | Default | Description |
+|---|---|---|---|
+| `molecule` | `string` | `'CFF'` | A Protein Data Bank compound code, a shipped name (`caffeine`, `glucose`, `aspirin`, `dopamine`, `heme`, `penicillin`…), or a name you defined from an `.sdf` file. |
+| `atoms` | `number` | `0` | `0` is balls and sticks, `1` every atom at its true size. |
+| `fill` | `Fill` | `'#33406b'` | The carbon atoms. |
+| `hydrogenFill` | `Fill` | `'#fff4e2'` | The hydrogen atoms. Empty leaves them out. |
+| `stroke` | `Stroke` | `{ weight: 2, fill: '#16255c' }` | The outline, in pixels of a 1080-line picture. |
+| `shading` | `'print' \| 'soft' \| 'flat'` | `'print'` | As on `MacroMolecule`. |
+| `start`, `end` | `number` | `0`, `1` | The part that is drawn, out along the bonds from its left end. |
+
+The other elements keep the colours chemists read them by: oxygen red, nitrogen
+blue, sulphur yellow, phosphorus orange, the halogens green and metals violet. A
+double or triple bond is drawn as two or three rods.
+
+## Commands
+
+| Command | Args | Animates |
+|---|---|---|
+| `morphTo` | `molecule` | Changes into another molecule. Atoms of the same name in both slide across, and the rest shrink or grow. |
+| `atomsTo` | `atoms` | `atoms` |
+| `fillTo` | `fill` | `fill` |
+| `progressTo` | `start`, `end` | Grows it along its bonds. |

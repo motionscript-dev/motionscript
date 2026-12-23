@@ -10,6 +10,32 @@ pub use ms_render3d::programs::*;
 const API: &str = include_str!("shaders/surface_api.part.txt");
 const LIB: &str = include_str!("shaders/lib.wgsl");
 
+/// Joined the contract after 1.0, so each gives way to an author's function of its name.
+const SPACES: [(&str, &str); 3] = [
+    ("to_camera", "// The direction from a world point to the camera, the same everywhere for an orthographic one.
+fn to_camera(world: vec3f) -> vec3f {
+    if (ms_frame.camera.w > 0.5) {
+        return ms_frame.camera_dir.xyz;
+    }
+    return normalize(ms_frame.camera.xyz - world);
+}
+"),
+    ("to_world", "// A point of the mesh's space in the world. An instance's own transform is not in it.
+fn to_world(local: vec3f) -> vec3f {
+    return (ms_engine.model * vec4f(local, 1.0)).xyz;
+}
+"),
+    ("to_local", "fn to_local(world: vec3f) -> vec3f {
+    return (ms_engine.inv_model * vec4f(world, 1.0)).xyz;
+}
+"),
+];
+
+fn spaces(source: &str) -> String {
+    let own = declared_names(source);
+    SPACES.iter().filter(|(n, _)| mentions(source, n) && !own.iter().any(|o| o == n)).map(|(_, body)| *body).collect()
+}
+
 /// One declared input, in binding order.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Input {
@@ -415,6 +441,7 @@ pub fn assemble(kind: u32, packed: &Packed, source: &str) -> Result<Assembly, St
             let plain = kind == KIND_SURFACE && !has("surface") && !has("shade");
             flag(fragment == Fragment::Surface, IS_LIT);
             out.push_str(API);
+            out.push_str(&spaces(source));
             out.push_str("@group(3) @binding(0) var<uniform> u: Params;\n");
             inputs(3, 2, &mut out)?;
             out.push_str(&prefixed(&hooks::hooked(fragment), &hooks::HOOK_NAMES));
@@ -607,6 +634,14 @@ fn shade(in: SurfaceIn) -> vec4f { return vec4f(noise(in.uv), fbm(in.uv), 0.0, 1
         ok(KIND_SURFACE, own);
         ok(crate::user_shader::KIND_FILL, "fn hash(p: vec2f) -> f32 { return p.x; }\nfn fill(in: FillIn) -> vec4f { return vec4f(hash(in.uv), noise(in.uv), curl(vec3f(in.uv, 1.0)).x, 1.0); }");
         assert_eq!(library("fn fill(in: FillIn) -> vec4f { return vec4f(0.0); }"), "");
+    }
+
+    #[test]
+    fn the_spaces_give_way_to_the_authors_own() {
+        let shade = "fn shade(in: SurfaceIn) -> vec4f { return vec4f(to_local(to_world(in.local)) + to_camera(in.world), 1.0); }";
+        ok(KIND_SURFACE, shade);
+        ok(KIND_SURFACE, &format!("fn to_local(p: vec3f) -> vec3f {{ return p * 2.0; }}\n{shade}"));
+        assert_eq!(spaces("fn shade(in: SurfaceIn) -> vec4f { return vec4f(1.0); }"), "");
     }
 
     #[test]

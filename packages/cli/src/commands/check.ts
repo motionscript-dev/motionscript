@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import type { MotionScriptServerEngine, ServerNodeType } from '@motionscript/server';
 import { componentIssues } from '../components.js';
 import type { Context } from '../context.js';
+import { findBioFile } from '../bio-data.js';
 import { geoDataDirs, tileSets } from '../geo-data.js';
 import { layoutIssues, sampleLayout, type LayoutSample } from '../layout-lint.js';
 import { motionIssues } from '../motion.js';
@@ -46,6 +47,7 @@ export async function checkDocument(session: EngineSession, options: { layout?: 
         issues.push(...assetIssues(clips, opened.assets));
         issues.push(...await fontIssues(clips, opened.assets, engine));
         issues.push(...geoIssues(clips, session.project.publicDir));
+        issues.push(...(await bioIssues(clips, session.project.publicDir)));
         issues.push(...pathIssues(clips));
         issues.push(...await alignmentIssues(clips, engine));
         // A theme with a noRawColors rule reports literals itself, naming the colour each one matches.
@@ -363,6 +365,24 @@ function geoIssues(clips: Clip[], publicDir: string): CheckIssue[] {
     const tiled = first((type) => TILED.test(type));
     if (tiled && tileSets(publicDir).length === 0) {
         issues.push({ severity: 'warning', path: tiled.path, message: `No map tiles are set, so every ${tiled.type} draws bare land.`, fix: 'Name them in public/geo/maps.json: { "map": "https://…/map.pmtiles", "terrain": "https://…/terrain.pmtiles" }. https://motionscript.dev/docs/components/geography/map-tiles says how to host them.' });
+    }
+    return issues;
+}
+
+/** Each molecule a node asks for that neither the project nor the biology package has: it would draw nothing. */
+async function bioIssues(clips: Clip[], publicDir: string): Promise<CheckIssue[]> {
+    const { structureKey, compoundKey } = await import('@motionscript/biology/kit');
+    const issues: CheckIssue[] = [];
+    for (const clip of clips) for (const [i, node] of clip.nodes.entries()) {
+        const [prop, keyOf] = node.type === 'macroMolecule' ? ['structure', structureKey] as const : node.type === 'smallMolecule' ? ['molecule', compoundKey] as const : [null, null];
+        const name = prop === null ? undefined : node.props?.[prop];
+        if (keyOf === null || typeof name !== 'string' || (await findBioFile(publicDir, keyOf(name))) !== null) continue;
+        issues.push({
+            severity: 'warning',
+            path: prefixed(clip, `nodes[${i}].props.${prop}`),
+            message: `No molecule "${name}" was found, so this ${node.type} draws nothing.`,
+            fix: `Use one the biology kit ships, or put its file in public/bio/ (${name}.cif, .pdb or .sdf; the Protein Data Bank has them at rcsb.org).`,
+        });
     }
     return issues;
 }

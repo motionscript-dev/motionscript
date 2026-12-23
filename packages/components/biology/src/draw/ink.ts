@@ -1,0 +1,102 @@
+import {
+    Mat, seriesColor, Types, themeColor, type FillResolved, type Material3D, type ShaderOptions3D, type StrokeResolved,
+    // Named so the emitted type reaches it through the sdk, not core.
+    type Stroke as _Stroke,
+} from "@motionscript/sdk"
+
+/** The ink every component outlines and shades with. Never the theme's `ink`, which is light on a dark theme: shade is dark on any. */
+export const INK = "#16255c"
+
+/** A fill a molecule can wear: one flat colour. */
+export const FLAT = { types: ["solid"], blend: false, opacity: false } as const
+
+/** What every molecule shares: its outline and how it takes the light. */
+export const inkEntries = {
+    /** The outline, its weight in pixels of a 1080-line picture; empty draws none. */
+    stroke: Types.stroke({ weight: 2, fill: INK }, FLAT),
+    /** `print` shades in dots of ink like a printed page, `soft` like clay, `flat` not at all. */
+    shading: Types.oneOf(["print", "soft", "flat"], { default: "print" }),
+}
+
+export type Shading = "print" | "soft" | "flat"
+
+const SHADING: Readonly<Record<Shading, number>> = { print: 0, soft: 1, flat: 2 }
+
+export type Rgba = [number, number, number, number]
+
+/** A fill's flat colour with its alpha; clear for an empty one. */
+export function flatColor(fill: readonly FillResolved[] | undefined): Rgba {
+    const layer = fill?.find((l) => l.type === "solid")
+    if (layer?.type !== "solid") return [0, 0, 0, 0]
+    return [layer.color[0], layer.color[1], layer.color[2], (layer.color[3] ?? 1) * (layer.opacity ?? 1)]
+}
+
+/** The colour to draw dots in with no outline to take it from: alpha 0 has the shader darken each colour itself. */
+export function inkUniforms(stroke: readonly StrokeResolved[], shading: Shading): { ink: Rgba; shading: number; line: number } {
+    const layer = stroke[0]
+    const color = layer ? flatColor(layer.fill as readonly FillResolved[]) : ([0, 0, 0, 0] as Rgba)
+    return { ink: color, shading: SHADING[shading], line: 0 }
+}
+
+/** How thick an outline is drawn, `0` for none. */
+export function outlineWeight(stroke: readonly StrokeResolved[]): number {
+    const layer = stroke[0]
+    return layer && flatColor(layer.fill as readonly FillResolved[])[3] > 0 ? Math.max(0, layer.weight) : 0
+}
+
+/**
+ * The passes of one shape: itself, then its outline, which is the shape again, a little larger, seen from behind. The
+ * shader reads `u.line`, the outline's weight, and adds `edge(…)` to what it draws.
+ */
+export function inkPasses(
+    source: string, options: Omit<ShaderOptions3D, "uniforms"> & { readonly uniforms: Readonly<Record<string, unknown>>; readonly reach: number }, weight: number,
+): Material3D[] {
+    const paint = (line: number, more: object) => Mat.shader(source, { ...options, uniforms: { ...options.uniforms, line }, toneMapped: false, ...more } as never) as Material3D
+    return weight > 0 ? [paint(0, {}), paint(weight, { faces: "back", castShadow: false })] : [paint(0, {})]
+}
+
+/** WGSL for a `Params` holding `ink: vec4f, shading: f32, line: f32`. */
+export const INK_WGSL = `
+fn unit_scale() -> f32 { return length(to_world(vec3f(1.0, 0.0, 0.0)) - to_world(vec3f(0.0))); }
+
+/** One pixel of a 1080-line picture at a world point, in the mesh's own units. */
+fn pixel_at(world: vec3f) -> f32 {
+  let right = billboard(vec3f(1.0, 0.0, 0.0), vec3f(0.0), 1.0);
+  let step = 0.01 * max(distance(camera_position(), world), 0.01);
+  let shown = abs(to_screen(world + right * step).x - to_screen(world).x) * viewport().x;
+  return step / max(shown, 1e-4) * min(viewport().x, viewport().y) / 1080.0 / max(unit_scale(), 1e-6);
+}
+
+/** How far out an outline is pushed at a point of a part \`size\` thick: never so far that a small part is all ink. */
+fn edge(at: vec3f, size: f32) -> f32 {
+  if (u.line <= 0.0) { return 0.0; }
+  return min(u.line * pixel_at(to_world(at)), size * 0.4);
+}
+
+/** A colour under the scene's main light; \`buried\` is how little of any light reaches it, 0 to 1. */
+fn inked(color: vec3f, normal: vec3f, buried: f32, in: SurfaceIn) -> vec4f {
+  if (u.line > 0.0) { return vec4f(to_linear(u.ink.rgb), 1.0); }
+  if (u.shading > 1.5) { return vec4f(color, 1.0); }
+  let light = main_light(in);
+  let n = normalize(normal);
+  let facing = dot(n, light.direction) * mix(0.25, 1.0, light.shadow);
+  if (u.shading > 0.5) {
+    let wrapped = clamp(facing * 0.5 + 0.5, 0.0, 1.0);
+    let lit = color * (0.34 + 0.76 * wrapped * wrapped) * (1.0 - 0.5 * buried);
+    return vec4f(lit + vec3f(0.05) * pow(1.0 - max(dot(n, normalize(in.view)), 0.0), 3.0), 1.0);
+  }
+  let shade = facing - buried * 0.55;
+  let grid = in.pixel * 1080.0 / min(viewport().x, viewport().y) / 7.0;
+  let cell = fract(rotate(grid, 0.7)) - 0.5;
+  let dark = smoothstep(0.34, -0.38, shade);
+  let dots = 1.0 - smoothstep(-0.07, 0.07, length(cell) - dark * 0.74);
+  let ink = mix(color * 0.42, mix(color, to_linear(u.ink.rgb), 0.62), step(0.001, u.ink.a));
+  let printed = mix(color, ink, dots * step(0.001, dark));
+  return vec4f(mix(printed, mix(color, sqrt(color), 0.5), smoothstep(0.8, 0.84, shade)), 1.0);
+}
+`
+
+/** The colours a structure's chains take in turn: the theme's series, else ones apart in lightness as well as hue. */
+export const CHAIN_FILLS = ["#2f4fa8", "#6d93e6", "#f3b73f", "#1f8f86", "#8e6fb0", "#eba0b6"].map((fill, i) => themeColor(seriesColor(i + 1), fill))
+/** The theme's `accent`, else a vermilion: whatever the eye should go to. */
+export const ACCENT = themeColor("accent", "#f2553d")
