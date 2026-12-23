@@ -36,6 +36,8 @@ Pseudo-slot names (`props/observer.ts`): `PRESENCE_PREFIX` `presence:`, `STRUCTU
 | font | 0 | `null`: never discarded |
 | loader | start − 120 | end + 30 |
 
+`loadAt(frame)` waits for every asset whose window is open, so a seek lands with its look-ahead loaded. An export passes `ahead: "start"`: a loader no frame has needed yet is started and left running beside the frames, and only a frame that needs it waits.
+
 An asset several tracks use is one entry over the union window, the first holder's content speaking.
 
 **Gates.** `AssetGate` is `"layout"` (resident before the track measures) or `"render"` (before the frame draws, the default). A font is always a layout gate; `loader(..., { gate: "layout" })` opts a loader in. `AssetIndex.layoutGates()` lists them, `TrackAssets.layoutGates` publishes their keys, and `PlaybackController.loadFrame` loads every unready gate of the tracks covering the frame together with the frame's assets.

@@ -2,7 +2,7 @@
   "name": "@motionscript/geography",
   "version": "1.12.0",
   "type": "module",
-  "description": "Geography for Motion Script: GeoBorder, GeoGlobe and GeoGlobe3d, and the country and state outlines they draw by ISO 3166 code, derived from Natural Earth (public domain).",
+  "description": "Geography for Motion Script: GeoMap and GeoMap3d, maps of anywhere with streets, terrain and buildings from tiles you host; GeoBorder, GeoGlobe and GeoGlobe3d, and the country and state outlines they draw by ISO 3166 code, derived from Natural Earth (public domain).",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/motionscript-dev/motionscript.git",
@@ -23,6 +23,9 @@
     "CHANGELOG.md",
     "data",
     "CREDITS.md",
+    "scripts/maps.mjs",
+    "scripts/lib/area.mjs",
+    "scripts/lib/pmtiles.mjs",
     "!dist/**/*.tsbuildinfo",
     "!src/**/tests/**",
     "!src/**/*.test.ts",
@@ -90,6 +93,7 @@
     "vitest": "catalog:"
   },
   "dependencies": {
-    "d3-geo": "^3.1.1"
+    "d3-geo": "^3.1.1",
+    "earcut": "^3.2.5"
   }
 }

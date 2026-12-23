@@ -1,0 +1,76 @@
+---
+sidebar_position: 19
+---
+
+# GeoMap3d
+
+`GeoMap3d` is a model of a real place in a 3D scene: its terrain, water, parks
+and streets, and every building at its height, lit and shadowed with everything
+else in the `canvas3d`. It reads the same tiles as [`GeoMap`](./geo-map); see
+[Map tiles](./map-tiles).
+
+## Basic usage
+
+```tsx
+export default {
+  kind: 'composition',
+  nodes: [
+    { id: 'view', type: 'canvas3d', parentId: null, layerOrder: 0,
+      props: { width: 1920, height: 1080, orbit: 60, elevation: 30, zoom: 7, tone: 'neutral', shadows: 'high',
+               lights: [
+                 { type: 'sky', sky: '#cfdcfa', ground: '#f0d8c4', intensity: 0.9 },
+                 { type: 'sun', color: '#ffe9d0', intensity: 3.4, orbit: 130, elevation: 38, shadow: { extent: 6 } },
+               ] } },
+    { id: 'boston', type: 'geoMap3d', parentId: 'view', layerOrder: 0,
+      props: { longitude: -71.064, latitude: 42.3555, span: 6, width: 10, rise: 0, trees: '#a5bd86' } },
+  ],
+  commands: [
+    { id: 'rise', type: 'riseTo', targetId: 'boston', at: 0.5, duration: 3, args: { rise: 1 } },
+    { id: 'orbit', type: 'orbitTo', targetId: 'view', at: 0, duration: 8, args: { orbit: 110, elevation: 22 } },
+  ],
+};
+```
+
+The model stands on y = 0 at its lowest ground, north toward -z and east toward
++x. The camera is the scene's own, so a flight over the city is the
+`canvas3d`'s commands.
+
+## Props
+
+`fill`, `water`, `park`, `road`, `highway`, `building`, `rise`, `highlight`,
+`highlightFill`, `route`, `routeStroke`, `start` and `end` are as on
+[`GeoMap`](./geo-map#props). A `routeStroke`'s weight is in thousandths of a
+scene unit, as for every 3D line. Its own:
+
+| Prop | Type | Default | Description |
+|---|---|---|---|
+| `longitude`, `latitude` | `number` | `-71.064`, `42.3555` | The middle of the model. |
+| `span` | `number` | `8` | How many kilometres it holds, side to side. |
+| `width` | `number` | `10` | How wide that is, in scene units. |
+| `shape` | `'square' \| 'circle'` | `'square'` | The model's outline. |
+| `relief` | `number` | `1` | How tall the ground stands: `0` flat, `1` as it is, up to `4` for drama. Needs `terrain` tiles. |
+| `trees` | `Fill` | none | Trees over the parks and woods. |
+| `base` | `Fill` | none | The model's cut sides, for a slab on a table. |
+
+`longitude`, `latitude`, `span`, `width` and `shape` decide what is built, so
+they do not animate. `fill` may be a picture: a satellite image of the same
+square is laid over the ground.
+
+A child's `x` is its longitude, its `z` its latitude and its `y` metres over the
+ground there, so a pin at `y: 0` stands on the mountain.
+
+## Commands
+
+| Command | Args | Animates |
+|---|---|---|
+| `riseTo` | `rise` | Raises the buildings in a wave from the middle |
+| `reliefTo` | `relief` | Raises the ground, or lays it flat |
+| `progressTo` | `start`, `end` | Draws the route on, over the ground |
+| `fillTo`, `waterTo`, `parkTo`, `roadTo`, `highwayTo`, `buildingTo`, `treesTo`, `baseTo`, `highlightFillTo`, `routeStrokeTo` | the paint | That paint |
+
+## How much to model
+
+A `span` of 5 to 20 km suits a city: Boston at 18 km is about 180,000 buildings,
+and is built in under a second once its tiles are read. Past 40 km the buildings
+are left out, as they would be too small to see. A mountain reads well at 10 to
+40 km with `relief` a little over `1`.

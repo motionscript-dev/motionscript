@@ -2,3 +2,4 @@
 // Any release may change it; the root barrel is what stays.
 export * from "./border"
 export * from "./globe"
+export * from "./map"

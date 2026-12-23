@@ -1,0 +1,82 @@
+---
+sidebar_position: 18
+---
+
+# GeoMap
+
+`GeoMap` draws a map of anywhere: water, parks, streets, borders and mountains
+in the colours you choose, buildings that stand up as it tilts, and a camera
+that flies from one place to the next in one move. It is drawn from map tiles
+you host, so there is no map service in the picture and an export never waits on
+one. [`GeoMap3d`](./geo-map3d) models a place from the same tiles, for a 3D
+scene.
+
+It ships in `@motionscript/geography`, and draws bare land until it is told
+where its tiles are: see [Map tiles](./map-tiles).
+
+## Basic usage
+
+```tsx
+export default {
+  kind: 'composition',
+  nodes: [
+    { id: 'map', type: 'geoMap', parentId: null, layerOrder: 0,
+      props: { width: 1920, height: 1080, longitude: -40, latitude: 35, zoom: 2.4 } },
+    { id: 'label', type: 'text', parentId: 'map', layerOrder: 0,
+      props: { x: -71.0655, y: 42.355, text: 'Boston Common', fontSize: 32, fill: '#2b2b2b' } },
+  ],
+  commands: [
+    { id: 'fly', type: 'flyTo', targetId: 'map', at: 1, duration: 6,
+      args: { longitude: -71.0655, latitude: 42.355, zoom: 15.4, tilt: 55, bearing: 30 } },
+  ],
+};
+```
+
+Give the map a width and a height in pixels where you can. Only the tiles it
+shows are loaded, and the ones it is about to show are fetched ahead.
+
+## Props
+
+| Prop | Type | Default | Description |
+|---|---|---|---|
+| `longitude`, `latitude` | `number` | `-71.064`, `42.3555` | The place in the middle, in degrees. |
+| `zoom` | `number` | `12` | Doublings of a world 512 px wide: `4` is a country, `10` a city, `15` a neighbourhood. Up to `22`. |
+| `bearing` | `number` | `0` | The direction that is up, in degrees clockwise from north. |
+| `tilt` | `number` | `0` | How far the camera leans from straight above, up to `60`. |
+| `fill` | `Fill` | `'#f1e7db'` | The land. |
+| `water`, `park`, `road`, `highway` | `Fill` | map colours | One colour each. `highway` is motorways and trunk roads. |
+| `border` | `Fill` | `'#a89aa8'` | Lines between countries and, from zoom 4, between states. |
+| `building` | `Fill` | `'#f3ebe1'` | From about zoom 14. A linear gradient runs from the lowest roof to the tallest. |
+| `rise` | `number` | `1` | How far the buildings stand: `0` is a flat map, and between they rise in a wave from the middle. |
+| `relief` | `number` | `0.5` | Light and shade over mountains, where there are `terrain` tiles. |
+| `highlight` | `[longitude, latitude][]` | `[]` | Up to eight places whose buildings take `highlightFill`. |
+| `highlightFill` | `Fill` | `'#e4572e'` | The theme's `accent` in a themed document. |
+| `route` | `[longitude, latitude][]` or a GeoJSON `LineString` | `[]` | Places a line runs through, in order. A long leg bends with the Earth. |
+| `routeStroke` | `Stroke` | 6 px, round, `'#e4572e'` | The route's line. |
+| `start`, `end` | `number` | `0`, `1` | The stretch of the route that is drawn. |
+
+An empty fill leaves that part of the map out. `stroke`, `shadow` and
+`cornerRadius` style the map's own box.
+
+## Placing things on it
+
+A child's `x` is its longitude and its `y` its latitude, so a label, a pin or a
+picture stays on its place through every move. It keeps its own size and faces
+the viewer; the map does not scale it.
+
+## Commands
+
+Beside `fillTo`, `strokeTo` and the rest every shape has:
+
+| Command | Args | Animates |
+|---|---|---|
+| `flyTo` | `longitude`, `latitude`, `zoom`, `bearing`, `tilt` | The camera, as one move: out until both places are near, across the shorter way round the world, and in. A value left out stays as it is |
+| `progressTo` | `start`, `end` | Draws the route on |
+| `riseTo` | `rise` | Raises the buildings, or lays them flat |
+| `reliefTo` | `relief` | `relief` |
+| `waterTo`, `parkTo`, `roadTo`, `highwayTo`, `borderTo`, `buildingTo`, `highlightFillTo`, `routeStrokeTo` | the paint | That paint |
+
+A `flyTo` crossing half the world shows hundreds of tiles for a moment each. The
+export fetches them ahead of the frames that need them, so its speed depends on
+your connection to the tiles; a set [cut for the area](./map-tiles#cut-an-area-out)
+and read from disk is the fastest.

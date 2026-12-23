@@ -436,6 +436,9 @@ importers:
       d3-geo:
         specifier: ^3.1.1
         version: 3.1.1
+      earcut:
+        specifier: ^3.2.5
+        version: 3.2.5
     devDependencies:
       '@motionscript/core':
         specifier: workspace:*
@@ -1993,6 +1996,9 @@ packages:
 
   draco3d@1.5.9:
     resolution: {integrity: sha512-MqC0eAfW5gPATGY3GABIyFWpHwdDGAyewTdek5R/e+mhI9ZDUMKb2mTDkTMUW0+Vm7an+ThEMUop3+svS72Uug==}
+
+  earcut@3.2.5:
+    resolution: {integrity: sha512-JCdBMrEv2uwB6KF3cX8SHsJNuMEY5KGrDxwYhTnLijK0TFLg6MfigJQSHAyrOMYaQk+T7FTSvlqWvW3OQZXCcA==}
 
   electron-to-chromium@1.5.376:
     resolution: {integrity: sha512-cUVA7/RvbFTEuw/i3obUwDTRIXojaxkResf+ibByPFxjc6XK3VNtcQXV0NSbAlJ0FMjcJGgftVVB4Qo184EXvA==}
@@ -4283,6 +4289,8 @@ snapshots:
       path-type: 4.0.0
 
   draco3d@1.5.9: {}
+
+  earcut@3.2.5: {}
 
   electron-to-chromium@1.5.376: {}
 

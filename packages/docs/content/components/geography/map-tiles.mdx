@@ -1,0 +1,126 @@
+---
+sidebar_position: 20
+---
+
+# Map tiles
+
+[`GeoMap`](./geo-map) and [`GeoMap3d`](./geo-map3d) draw from tiles you host:
+small squares of map data, one set for each zoom. There are three kinds.
+
+| Kind | What it holds | Formats |
+|---|---|---|
+| `map` | Water, parks, streets, borders and buildings | Vector tiles in the Protomaps or OpenMapTiles schema |
+| `buildings` | Buildings alone, where they come from another set | The same |
+| `terrain` | Elevation | Terrarium PNG |
+
+Each is given as one of:
+
+- a **PMTiles** archive (`https://tiles.example.com/map.pmtiles`): a whole set in
+  one file, read by byte range. Any static host that answers ranges will do, and
+  this is the one to use on Cloudflare R2;
+- a **template** (`https://tiles.example.com/{z}/{x}/{y}.pbf`), as
+  `{ url, maxZoom }` when the set ends somewhere other than zoom 14;
+- a **TileJSON** URL.
+
+## Tell the maps where they are
+
+In a project the CLI renders, put them in `public/geo/maps.json`:
+
+```json
+{
+  "map": "https://tiles.example.com/boston-map.pmtiles",
+  "terrain": "https://tiles.example.com/boston-terrain.pmtiles"
+}
+```
+
+A name with no `https://` is a `.pmtiles` file beside `maps.json`, so a project
+can carry its own maps and render offline. A list of sets is asked in order, and
+the first that has a tile answers: a detailed city first, the whole world after.
+
+An app that mounts the engine registers them once, before rendering:
+
+```ts
+import { geoTiles } from '@motionscript/geography';
+
+geoTiles.use({
+  map: 'https://tiles.example.com/boston-map.pmtiles',
+  terrain: 'https://tiles.example.com/boston-terrain.pmtiles',
+});
+```
+
+`use` returns a function that removes the set. With a `buildings` set left out,
+buildings come from `map`.
+
+## Cut an area out
+
+The package has a script that cuts one area out of the public sets: streets and
+buildings from the newest [Protomaps](https://protomaps.com) build of
+OpenStreetMap, elevation from
+[AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/).
+
+```bash
+node node_modules/@motionscript/geography/scripts/maps.mjs --center "-71.064,42.3555" --span 18 --out boston
+```
+
+It writes `map.pmtiles`, `terrain.pmtiles` and the `maps.json` that names them.
+Boston at 18 km across is 115 MB and takes about a minute. The low zooms of the
+whole world are always in it, and `--around` keeps a margin past the area at
+every zoom, so a `flyTo` from far away has something to fly over. `--dry-run`
+counts the tiles first.
+
+## Host them on Cloudflare R2
+
+With the [`cf` CLI](https://developers.cloudflare.com/cf/), signed in:
+
+```bash
+cf r2 buckets create --name maps
+cf r2 buckets objects upload boston-map.pmtiles --bucket-name maps --file boston/map.pmtiles
+cf r2 buckets objects upload boston-terrain.pmtiles --bucket-name maps --file boston/terrain.pmtiles
+```
+
+A browser also needs the bucket to allow other origins and byte ranges. Save
+this as `cors.json`:
+
+```json
+[
+  {
+    "id": "maps",
+    "allowed": { "origins": ["*"], "methods": ["GET", "HEAD"], "headers": ["range", "if-match"] },
+    "exposeHeaders": ["etag", "content-range", "content-length"],
+    "maxAgeSeconds": 86400
+  }
+]
+```
+
+```bash
+cf r2 buckets cors update maps --rules @cors.json
+cf r2 buckets domains custom create maps --domain tiles.example.com --zone-id <zone id> --enabled
+```
+
+`cf` uploads files of up to 300 MB. Send a larger one with a tool that speaks
+R2's S3 API, such as [rclone](https://developers.cloudflare.com/r2/examples/rclone/):
+
+```bash
+rclone copyto planet.pmtiles r2:maps/planet.pmtiles
+```
+
+### The whole world
+
+One archive holds every street and building on Earth, about 140 GB. Copy a build
+from [maps.protomaps.com/builds](https://maps.protomaps.com/builds) straight into
+the bucket and every map you make can use it:
+
+```bash
+rclone copyurl https://build.protomaps.com/20261221.pmtiles r2:maps/planet.pmtiles
+```
+
+Host your own copy: Protomaps asks that its builds are downloaded, not read from
+directly, and most are deleted after a while. The same goes for `terrain`, where a cut area
+or your own copy is kinder and faster than the public bucket.
+
+## Credit
+
+The data is free to use with credit. A film that shows a map says
+**© OpenStreetMap contributors**, on screen or in its credits
+([the licence](https://www.openstreetmap.org/copyright)). Elevation has
+[credits of its own](https://github.com/tilezen/joerd/blob/master/docs/attribution.md).

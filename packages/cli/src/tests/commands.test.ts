@@ -120,6 +120,16 @@ describe('motionscript', () => {
         expect(issues.find((i) => /sparkle/.test(i.message))?.fix).toMatch(/motionscript nodes/);
     });
 
+    it('warns that a map has no tiles until the project names some', async () => {
+        const dir = path.join(root, 'demo');
+        const file = withNodes(dir, 'mapped.json', [{ id: 'map', type: 'geoMap', parentId: '', layerOrder: 9, props: { width: 400, height: 300 } }]);
+        const messages = async () => ((await run(['check', file, '--cwd', dir])).json as { issues: Array<{ message: string; fix?: string }> }).issues.filter((i) => /map tiles/.test(i.message));
+        expect(await messages()).toEqual([expect.objectContaining({ severity: 'warning', fix: expect.stringMatching(/public\/geo\/maps\.json/) })]);
+        writeFiles(dir, { 'public/geo/maps.json': JSON.stringify({ map: { url: 'https://tiles.invalid/{z}/{x}/{y}.pbf', maxZoom: 14 } }) });
+        expect(await messages()).toEqual([]);
+        fs.rmSync(path.join(dir, 'public', 'geo'), { recursive: true });
+    });
+
     it('fails check on an alignment that is not one of the nine names, and names the right one', async () => {
         const file = path.join(root, 'demo', 'video.json');
         const doc = JSON.parse(fs.readFileSync(file, 'utf8'));

@@ -54,14 +54,16 @@ export class AssetManager {
         this.lastAudioSrcs = null;
     }
 
-    /** Blocking load for seek and initial render: waits for every asset whose `cacheAt <= frame <= endFrame`, then schedules audio. */
-    async loadAt(frame: number): Promise<void> {
+    /** Blocking load for seek and initial render: waits for every asset whose `cacheAt <= frame <= endFrame`, then schedules audio. With `ahead: "start"` a loader no frame has needed yet is started but not waited for: an export walks every frame, so holding each one for what a later one draws would load a stream of remote files one at a time. */
+    async loadAt(frame: number, { ahead = "wait" }: { readonly ahead?: "wait" | "start" } = {}): Promise<void> {
         const jobs: Promise<void>[] = [];
 
         for (const [key, track] of this.precomp.assets) {
             if (track.record.type === 'loader') {
                 const job = this.syncLoader(key, track, frame);
-                if (job) jobs.push(job);
+                // One that fails early is tried again, and reported, by the frame that needs it.
+                if (ahead === "start" && track.record.startFrame > frame) job?.catch(() => undefined);
+                else if (job) jobs.push(job);
                 continue;
             }
             if (track.cacheAt <= frame && track.record.endFrame >= frame) {

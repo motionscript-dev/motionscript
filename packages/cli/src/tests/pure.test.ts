@@ -12,11 +12,13 @@ import type { TimedClip } from '../frames.js';
 import { deadStretches } from '../layout-lint.js';
 import { stillStretches, tileMeans } from '../motion.js';
 import { baseOf, baseSets, ownPart } from '../commands/nodes.js';
+import { tileSets, useGeoData } from '../geo-data.js';
 import { baseFamily, faceOf, imageSize, readFontFace, scanAssets } from '../manifest.js';
 import { FONTS_DIR } from '../paths.js';
 import { CliError } from '../output.js';
 import { resolveProject } from '../project.js';
 import { cacheFamilies, copyFamily, fontCacheDir } from '../font-cache.js';
+import { geoTiles } from '@motionscript/geography';
 import { compileTheme, type Theme } from '@motionscript/sdk/theme';
 import {
     baseOf as themeBase, COLOR_TOKENS, ENERGIES, ENTRANCES, loadThemes, matchesTag, pickAuto, resolveTheme, sourceOf, TEXT_STYLES, themeGuide, tokensFor, withTheme,
@@ -286,6 +288,49 @@ describe('the asset manifest', () => {
         expect(manifest.font['Inter@400'].src).toMatch(/^\/_motionscript\/fonts\//);
         expect(fs.existsSync(serve[manifest.font['Inter@400'].src])).toBe(true);
         expect(skipped).toEqual([{ file: 'clip.mp4', reason: expect.stringMatching(/ffprobe/) }]);
+    });
+});
+
+/** A PMTiles archive holding one tile, 0/0/0, with nothing in it packed. */
+function oneTile(bytes: number[]): Buffer {
+    const directory = [1, 0, 1, bytes.length, 1];
+    const head = Buffer.alloc(127);
+    head.write('PMTiles', 0, 'latin1');
+    head[7] = 3;
+    [127, directory.length, 127 + directory.length, 0, 127 + directory.length, 0, 127 + directory.length, bytes.length, 1, 1, 1].forEach((value, i) => head.writeBigUInt64LE(BigInt(value), 8 + i * 8));
+    head.set([1, 1, 1, 1, 0, 0], 96);
+    return Buffer.concat([head, Buffer.from(directory), Buffer.from(bytes)]);
+}
+
+describe('map tiles', () => {
+    const project = (maps: unknown) => {
+        const dir = tempDir();
+        fs.mkdirSync(path.join(dir, 'geo'));
+        fs.writeFileSync(path.join(dir, 'geo', 'maps.json'), typeof maps === 'string' ? maps : JSON.stringify(maps));
+        return dir;
+    };
+
+    it('reads one set or a list, and none where the project names none', () => {
+        const map = 'https://tiles.example.com/map.pmtiles';
+        expect(tileSets(tempDir())).toEqual([]);
+        expect(tileSets(project({ map }))).toEqual([{ map }]);
+        expect(tileSets(project([{ map }, { terrain: { url: 'https://t.example/{z}/{x}/{y}.png', maxZoom: 13 } }]))).toHaveLength(2);
+    });
+
+    it('says what is wrong with the file', () => {
+        expect(() => tileSets(project('{'))).toThrow(/is not JSON/);
+        expect(() => tileSets(project({ maps: 'https://t.example/m.pmtiles' }))).toThrow(/names "maps"; a set has map, buildings, terrain/);
+        expect(() => tileSets(project({ map: 4 }))).toThrow(/gives no URL for "map"/);
+        expect(() => tileSets(project({ map: 'boston.pmtiles' }))).toThrow(expect.objectContaining({ code: 'INVALID_DOCUMENT', message: expect.stringMatching(/boston\.pmtiles/) }));
+    });
+
+    it('draws from an archive beside the file, and lets go of it for the next project', async () => {
+        const dir = project({ map: 'boston.pmtiles' });
+        fs.writeFileSync(path.join(dir, 'geo', 'boston.pmtiles'), oneTile([7, 8, 9]));
+        await useGeoData(dir);
+        expect([...(await geoTiles.resolve('map', 0, 0, 0))!.bytes]).toEqual([7, 8, 9]);
+        await useGeoData(tempDir());
+        expect(geoTiles.has('map')).toBe(false);
     });
 });
 

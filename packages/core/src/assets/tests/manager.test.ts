@@ -48,6 +48,43 @@ describe('AssetManager.loadAt', () => {
     });
 });
 
+describe('AssetManager.loadAt ahead of a loader', () => {
+    function opening(load: () => Promise<void>) {
+        const record = { ...makeLoaderRecord({ src: 'tile', load, endFrame: 60 }), startFrame: 40 };
+        return setup(makeAssetTimelineResult({ assets: new Map([['tile', makeAssetTrack({ cacheAt: 0, record })]]), tracks: [] })).mgr;
+    }
+
+    it('starts it and waits only once a frame needs it', async () => {
+        let land = () => {};
+        const load = vi.fn(() => new Promise<void>((resolve) => { land = resolve; }));
+        const mgr = opening(load);
+        await mgr.loadAt(5, { ahead: 'start' });
+        expect(load).toHaveBeenCalledTimes(1);
+        expect(mgr.isReady('tile')).toBe(false);
+
+        const needed = mgr.loadAt(40, { ahead: 'start' });
+        land();
+        await needed;
+        expect(load).toHaveBeenCalledTimes(1);
+        expect(mgr.isReady('tile')).toBe(true);
+    });
+
+    it('waits for it by default, as a seek does', async () => {
+        const mgr = opening(() => Promise.resolve());
+        await mgr.loadAt(5);
+        expect(mgr.isReady('tile')).toBe(true);
+    });
+
+    it('keeps an early failure quiet, and tries again at the frame that needs it', async () => {
+        const load = vi.fn(() => Promise.reject(new Error('offline')));
+        const mgr = opening(load);
+        await mgr.loadAt(5, { ahead: 'start' });
+        await flush();
+        await expect(mgr.loadAt(40, { ahead: 'start' })).rejects.toThrow('offline');
+        expect(load).toHaveBeenCalledTimes(2);
+    });
+});
+
 describe('AssetManager.prefetch', () => {
     it('fires loads for in-window assets without awaiting', () => {
         const assets = new Map([
