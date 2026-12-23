@@ -32,7 +32,7 @@ import {
 
 import { hinted } from "../globe/scene"
 import type { BuildingMesh } from "./buildings"
-import { BUILDING_ZOOM, LEVEL, buildings, mapGround, relief, type GroundTile } from "./cache"
+import { BEHIND, BUILDING_ZOOM, LEVEL, buildings, mapGround, relief, type GroundTile } from "./cache"
 import { flight, tileKey, type TileAddress, type WorldPoint } from "./mercator"
 import { buildingColors } from "./model"
 import { rampOf, solidOf } from "./paint"
@@ -98,8 +98,8 @@ function loadMap(loader: Loader, s: MapValues & { readonly width: unknown; reado
     const c = mapCamera(s, width, height)
     const shaded = s.relief > 0 && geoTiles.has("terrain")
     const declare = (key: string) => {
-        loader.task(`geo:ground:${key}`, mapGround.loader(key))
-        if (shaded) loader.task(`geo:relief:${key}`, relief.loader(key))
+        loader.task(`geo:ground:${key}`, mapGround.loader(key), BEHIND)
+        if (shaded) loader.task(`geo:relief:${key}`, relief.loader(key), BEHIND)
     }
     for (const t of groundCover(c)) {
         declare(tileKey(t.z, t.x, t.y))
@@ -108,7 +108,7 @@ function loadMap(loader: Loader, s: MapValues & { readonly width: unknown; reado
     if (s.building.length > 0) {
         for (const t of buildingCover(c, BUILDING_ZOOM)) {
             const key = tileKey(t.z, t.x, t.y)
-            loader.task(`geo:buildings:${key}`, buildings.loader(key))
+            loader.task(`geo:buildings:${key}`, buildings.loader(key), BEHIND)
         }
     }
 }

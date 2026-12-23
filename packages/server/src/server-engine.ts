@@ -155,6 +155,8 @@ export interface ServerVideoOptions {
     onProgress?: (progress: number) => void;
     /** Aborting rejects with `ABORTED` and stops ffmpeg. */
     signal?: AbortSignal;
+    /** What was drawn but not as the document says, as it is found, once per kind, feature and node; a console warning by default. A `data` issue is a picture missing something that would not load: abort `signal` to refuse such a film. */
+    onIssue?: (issue: RenderIssue) => void;
 }
 
 export interface ServerVideoEncoder {
@@ -494,13 +496,13 @@ export class MotionScriptServerEngine {
     }
 
     private videoRequest(engine: Running['engine'], project: ProjectModule, options: ServerVideoOptions) {
-        const { document, scale, supersample, sampling, container, codec, quality, hardwareAcceleration, bitrate, includeAudio, frames, onProgress, signal } = options;
+        const { document, scale, supersample, sampling, container, codec, quality, hardwareAcceleration, bitrate, includeAudio, frames, onProgress, signal, onIssue = warnIssue } = options;
         return {
             project: resolveProjectDocument(documentOf(document, project) as never, {}, engine),
             registry: engine.registry,
             manifest: (options.manifest as AssetManifest | undefined) ?? engine.manifest,
             scale, supersample, sampling, container, codec, quality, hardwareAcceleration, bitrate, includeAudio, frames, onProgress, signal,
-            onIssue: warnIssue,
+            onIssue,
         };
     }
 

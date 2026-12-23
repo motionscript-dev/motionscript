@@ -26,7 +26,7 @@ import {
 import { geoChoice } from "../border/drawing"
 import { globeBars } from "../globe/lines"
 import type { BuildingMesh } from "./buildings"
-import { BUILDING_ZOOM, LEVEL, NOTHING, buildings, heights, modelGround, seaAt } from "./cache"
+import { BEHIND, BUILDING_ZOOM, LEVEL, NOTHING, buildings, heights, modelGround, seaAt } from "./cache"
 import { tileKey, toWorld, worldMeters, type TileAddress, type WorldPoint } from "./mercator"
 import {
     MOST_TREES,
@@ -139,14 +139,14 @@ function loadModel(loader: Loader, s: ModelValues): void {
     if (geoTiles.has("map")) {
         for (const t of f.tiles) {
             const key = tileKey(t.z, t.x, t.y)
-            loader.task(`geo:model:${key}`, modelGround.loader(key))
+            loader.task(`geo:model:${key}`, modelGround.loader(key), BEHIND)
         }
     }
     for (const t of blockTiles(s, f)) {
         const key = tileKey(t.z, t.x, t.y)
-        loader.task(`geo:buildings:${key}`, buildings.loader(key))
+        loader.task(`geo:buildings:${key}`, buildings.loader(key), BEHIND)
     }
-    if (geoTiles.has("terrain")) for (const key of heightTiles(f)) loader.task(`geo:terrain:${key}`, heights.loader(key))
+    if (geoTiles.has("terrain")) for (const key of heightTiles(f)) loader.task(`geo:terrain:${key}`, heights.loader(key), BEHIND)
 }
 
 const FLAT = new WeakMap<ModelFrame, Terrain>()

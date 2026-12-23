@@ -1,4 +1,4 @@
-import { Tex, type LoaderFn } from "@motionscript/sdk"
+import { Tex, type LoadTask } from "@motionscript/sdk"
 
 import { buildingMesh, type BuildingMesh } from "./buildings"
 import { decodeHeights, heightSampler, hillshade, type HeightTile } from "./elevation"
@@ -9,12 +9,21 @@ import { geoTiles, type GeoTileKind } from "./tiles"
 
 type DataTexture = ReturnType<typeof Tex.data>
 
+/** The `feature` of the issue a map reports when tiles it draws could not be loaded: one, however many tiles. */
+export const TILES_FEATURE = "geo:tiles"
+
+/** How a map asks for its tiles: one not in yet is drawn from the one above it, or left out. */
+export const BEHIND = { before: "export" } as const
+
 interface Entry<T> {
     value: T | null | undefined
-    /** It could not be read, and stands as empty until it is asked for again. */
-    failed: boolean
+    /** Why it, or a tile it is made from, could not be read. It stands as it is until it is asked for again. */
+    failure: string | null
     holds: number
 }
+
+/** Reads a tile that another is made from, which is then as failed as it is. */
+type Need = <U>(shelf: Shelf<U>, key: string) => Promise<U | null>
 
 /**
  * Decoded tiles, shared by every map in the process. A tile is held while some frame near the playhead needs it (its
@@ -23,10 +32,10 @@ interface Entry<T> {
 class Shelf<T> {
     private readonly entries = new Map<string, Entry<T>>()
     private readonly jobs = new Map<string, Promise<T | null>>()
-    private readonly loaders = new Map<string, LoaderFn>()
+    private readonly loaders = new Map<string, LoadTask>()
     private generation = -1
 
-    constructor(private readonly name: string, private readonly spare: number, private readonly make: (z: number, x: number, y: number) => Promise<T | null>) {}
+    constructor(private readonly name: string, private readonly spare: number, private readonly make: (z: number, x: number, y: number, need: Need) => Promise<T | null>) {}
 
     /** The tile, `null` where there is none, `undefined` while it is not here. */
     peek(key: string): T | null | undefined {
@@ -34,11 +43,16 @@ class Shelf<T> {
         return this.entries.get(key)?.value
     }
 
-    /** Loads the tile. Never rejects: a rejected loader fails an export outright, where a tile that failed leaves its place empty and is asked for again by the next call. */
+    /** Why the tile is not here, or not whole; `null` when nothing failed. */
+    failure(key: string): string | null {
+        return this.entries.get(key)?.failure ?? null
+    }
+
+    /** Loads the tile. Never rejects: a rejected loader fails an export outright, where a tile that failed leaves its place empty, is reported (see {@link loader}) and is asked for again by the next call. */
     get(key: string): Promise<T | null> {
         this.renew()
         const kept = this.entries.get(key)
-        if (kept && kept.value !== undefined && !kept.failed) {
+        if (kept && kept.value !== undefined && kept.failure === null) {
             // The latest used is the last to go.
             this.entries.delete(key)
             this.entries.set(key, kept)
@@ -48,14 +62,20 @@ class Shelf<T> {
         if (!job) {
             const generation = geoTiles.generation
             const [z, x, y] = key.split("/").map(Number)
-            job = this.make(z, x, y)
+            let failure: string | null = null
+            const need: Need = async (shelf, of) => {
+                const value = await shelf.get(of)
+                failure ??= shelf.failure(of)
+                return value
+            }
+            job = this.make(z, x, y, need)
                 .then((value) => {
-                    if (generation === geoTiles.generation) this.put(key, value, false)
+                    if (generation === geoTiles.generation) this.put(key, value, failure)
                     return value
                 })
                 .catch((error: unknown) => {
                     warnOnce(`[geoMap] could not load the ${this.name} tile ${key}:`, error)
-                    if (generation === geoTiles.generation) this.put(key, null, true)
+                    if (generation === geoTiles.generation) this.put(key, null, error instanceof Error ? error.message : String(error))
                     return null
                 })
                 .finally(() => this.jobs.delete(key))
@@ -65,14 +85,16 @@ class Shelf<T> {
     }
 
     /** One function per tile, so every map that needs it declares the same loader. */
-    loader(key: string): LoaderFn {
+    loader(key: string): LoadTask {
         let load = this.loaders.get(key)
         if (!load) {
-            load = async () => {
-                const entry = this.entries.get(key) ?? { value: undefined, failed: false, holds: 0 }
+            load = async (report) => {
+                const entry = this.entries.get(key) ?? { value: undefined, failure: null, holds: 0 }
                 entry.holds++
                 this.entries.set(key, entry)
                 await this.get(key)
+                const failure = this.failure(key)
+                if (failure !== null) report({ feature: TILES_FEATURE, message: `Some map tiles could not be loaded, so part of a map is missing: ${failure}` })
                 return () => {
                     entry.holds--
                     this.trim()
@@ -95,10 +117,10 @@ class Shelf<T> {
         this.clear()
     }
 
-    private put(key: string, value: T | null, failed: boolean): void {
-        const entry = this.entries.get(key) ?? { value, failed, holds: 0 }
+    private put(key: string, value: T | null, failure: string | null): void {
+        const entry = this.entries.get(key) ?? { value, failure, holds: 0 }
         entry.value = value
-        entry.failed = failed
+        entry.failure = failure
         this.entries.delete(key)
         this.entries.set(key, entry)
         this.trim()
@@ -150,11 +172,11 @@ const mapData = new Shelf<{ features: MapFeatures; z: number }>("map", 48, async
 })
 
 /** The deepest tile that answers for `z/x/y`, and the part of it that one covers. */
-async function covering(z: number, x: number, y: number): Promise<{ features: MapFeatures; window: TileWindow } | null> {
+async function covering(z: number, x: number, y: number, need: Need): Promise<{ features: MapFeatures; window: TileWindow } | null> {
     // Below the data's own zooms a tile is cut from the one above it, which its neighbours share; so is one the data leaves out.
     for (let at = Math.min(z, await deepest("map")); at >= 0; at--) {
         const step = 2 ** (z - at)
-        const data = await mapData.get(`${at}/${Math.floor(x / step)}/${Math.floor(y / step)}`)
+        const data = await need(mapData, `${at}/${Math.floor(x / step)}/${Math.floor(y / step)}`)
         if (!data) continue
         const up = 2 ** (z - data.z)
         return { features: data.features, window: { x: (x % up) / up, y: (y % up) / up, size: 1 / up } }
@@ -189,8 +211,8 @@ export const NOTHING: DataTexture = Tex.data([0, 0, 0, 0], 1, 1, { colorSpace: "
 export const LEVEL: DataTexture = Tex.data([128, 128, 128, 128], 1, 1, { colorSpace: "linear" })
 
 function groundShelf(name: string, spare: number, widthsAt: (z: number, meters: number) => ReturnType<typeof trueWidths>, borders: number) {
-    return new Shelf<GroundTile>(name, spare, async (z, x, y) => {
-        const data = await covering(z, x, y)
+    return new Shelf<GroundTile>(name, spare, async (z, x, y, need) => {
+        const data = await covering(z, x, y, need)
         if (!data) return null
         const meters = worldMeters(toLatitude((y + 0.5) / 2 ** z)) / 2 ** z
         return inTurn(() => {
@@ -224,14 +246,14 @@ export const mapGround = groundShelf("map", 96, mapWidths, 1.6)
 /** Ground drawn as a model: roads as wide as they are. */
 export const modelGround = groundShelf("map", 100, (_z, meters) => trueWidths(meters), 0)
 
-export const heights: Shelf<HeightTile> = new Shelf<HeightTile>("terrain", 64, async (z, x, y) => {
+export const heights: Shelf<HeightTile> = new Shelf<HeightTile>("terrain", 64, async (z, x, y, need) => {
     const found = await geoTiles.resolve("terrain", z, x, y)
     if (found) {
         const tile = await decodeHeights(found.bytes)
         return found.z === z ? tile : enlarged(tile, z - found.z, x, y)
     }
     // Past the edge of a set cut for one area the ground goes on from the zooms above, not down to the sea.
-    const above = z > 0 ? await heights.get(tileKey(z - 1, Math.floor(x / 2), Math.floor(y / 2))) : null
+    const above = z > 0 ? await need(heights, tileKey(z - 1, Math.floor(x / 2), Math.floor(y / 2))) : null
     return above && enlarged(above, 1, x, y)
 })
 
@@ -257,7 +279,7 @@ function enlarged(tile: HeightTile, levels: number, x: number, y: number): Heigh
 }
 
 /** Light and shade of the terrain under a tile. */
-export const relief: Shelf<DataTexture> = new Shelf<DataTexture>("terrain", 96, async (z, x, y) => {
+export const relief: Shelf<DataTexture> = new Shelf<DataTexture>("terrain", 96, async (z, x, y, need) => {
     // Deeper than the data goes, the ground is read across its own tiles: enlarged one by one, their edges would show.
     const at = Math.min(z, await deepest("terrain"))
     const n = 2 ** at
@@ -267,7 +289,7 @@ export const relief: Shelf<DataTexture> = new Shelf<DataTexture>("terrain", 96, 
     const [[left, right], [top, bottom]] = [span(x), span(y)]
     const keys: string[] = []
     for (let j = Math.max(0, top); j <= Math.min(n - 1, bottom); j++) for (let i = left; i <= right; i++) keys.push(tileKey(at, i, j))
-    await Promise.all(keys.map(async (key) => tiles.set(key, await heights.get(key))))
+    await Promise.all(keys.map(async (key) => tiles.set(key, await need(heights, key))))
     if (!tiles.get(tileKey(at, Math.floor(x / up), Math.floor(y / up)))) return null
     return inTurn(() => {
         const side = 256

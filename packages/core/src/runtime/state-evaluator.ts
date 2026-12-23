@@ -92,6 +92,18 @@ export class StateEvaluator {
     }
 
     /**
+     * Puts the current track's tree back at the current frame if anything else has moved it: discovery walks the
+     * same tree to its end, and leaves it there until the next paint. True when it had to.
+     */
+    restore(): boolean {
+        const slot = this._slotOf(this._currentTrackId);
+        if (this._disposed || !this.currentInstance || !slot || !this._active.includes(slot)) return false;
+        if (!this._stale && this._settled(slot)) return false;
+        this.stateAt(this._currentFrame);
+        return true;
+    }
+
+    /**
      * Puts the tracks covering `frame` into the state `offset` frames from it (a fraction, either side): one subframe
      * of an export that samples the shutter. The nodes are the frame's own; only their props, clocks and motion move.
      * Call {@link stateAt} for the frame first, which seeds what a node remembers of the first frame it was on.

@@ -64,6 +64,33 @@ describe("geoTiles", () => {
         expect(calls).toBe(3)
     })
 
+    it("asks a source that has stopped answering once a tile, and is patient with it again after", async () => {
+        vi.useFakeTimers()
+        let online = false
+        let calls = 0
+        vi.stubGlobal("fetch", async () => {
+            calls++
+            if (!online) throw new TypeError("Failed to fetch")
+            return answer(Uint8Array.from([5]))
+        })
+        geoTiles.use({ map: "https://t.example/{z}/{x}/{y}.pbf" })
+        const lost = expect(geoTiles.resolve("map", 2, 0, 0)).rejects.toThrow("Failed to fetch")
+        await vi.runAllTimersAsync()
+        await lost
+        expect(calls).toBe(3)
+
+        await expect(geoTiles.resolve("map", 2, 1, 0)).rejects.toThrow("Failed to fetch")
+        expect(calls).toBe(4)
+
+        online = true
+        expect((await geoTiles.resolve("map", 2, 1, 0))!.bytes[0]).toBe(5)
+        online = false
+        const dropped = expect(geoTiles.resolve("map", 2, 2, 0)).rejects.toThrow("Failed to fetch")
+        await vi.runAllTimersAsync()
+        await dropped
+        expect(calls).toBe(8)
+    })
+
     it("keeps to a few dozen requests at once", async () => {
         let [live, peak] = [0, 0]
         vi.stubGlobal("fetch", async () => {

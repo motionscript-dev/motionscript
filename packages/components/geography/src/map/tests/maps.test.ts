@@ -3,7 +3,7 @@ import { Canvas2D, ContextMap, Registry, type CommandSpec, type CompositionDocum
 import { AssetDeclaration, ClipTimeline, ManifestAssetCatalog, NullRenderContext, sampleTree } from "@motionscript/core"
 
 import { NODES } from "../../nodes"
-import { clearGeoTiles } from "../cache"
+import { clearGeoTiles, mapGround } from "../cache"
 import { GeoMap } from "../geo-map"
 import { GeoMap3d } from "../geo-map3d"
 import { geoTiles } from "../tiles"
@@ -56,12 +56,50 @@ describe("what a map loads", () => {
         expect(kinds(loaders(GeoMap3d, { ...PLACE, span: 400 }))).toEqual(["model", "terrain"])
     })
 
-    it("holds the draw and never the layout, and is one loader however many maps need it", () => {
+    it("is waited for by what is kept and never by a preview, and is one loader however many maps need it", () => {
         useTiles()
         const [a] = loaders(GeoMap, { ...PLACE, width: 800, height: 600 })
         const [b] = loaders(GeoMap, { ...PLACE, width: 800, height: 600, water: "#ff0000" })
-        expect(a.gate).toBe("render")
+        expect(a.gate).toBe("export")
         expect(a.load).toBe(b.load)
+    })
+})
+
+describe("a tile that cannot be loaded", () => {
+    const offline = () => { throw Object.assign(new Error("no connection"), { retryable: false }) }
+    const load = async (list: ReturnType<typeof loaders>) => {
+        const said: { message: string; feature?: string }[] = []
+        await Promise.all(list.map((d) => d.load(undefined, (issue) => said.push(issue))))
+        return said
+    }
+
+    it.each(["map", "buildings", "terrain"] as const)("is reported when it is of %s, under one feature, and never rejects", async (kind) => {
+        geoTiles.use({
+            map: { maxZoom: 14, tile: async () => ground },
+            terrain: { maxZoom: 12, tile: async () => null },
+            buildings: { maxZoom: 14, tile: async () => ground },
+            [kind]: { maxZoom: 14, tile: async () => offline() },
+        })
+        const said = await load(loaders(GeoMap, { ...PLACE, width: 400, height: 300, zoom: 15 }))
+        expect(new Set(said.map((issue) => issue.feature))).toEqual(new Set(["geo:tiles"]))
+        expect(said[0].message).toContain("no connection")
+    })
+
+    it("stands as the wider map where that is here, and is whole once it loads", async () => {
+        let online = false
+        const tile = async (z: number) => (z <= 5 || online ? ground : offline())
+        geoTiles.use({ map: { maxZoom: 14, tile } })
+        const list = loaders(GeoMap, { ...PLACE, width: 400, height: 300, zoom: 12, relief: 0 })
+        expect((await load(list)).length).toBe(list.length)
+        const key = list[0].key.split(":")[2]
+        expect(mapGround.peek(key)).toBeTruthy()
+        online = true
+        expect(await load(list)).toEqual([])
+    })
+
+    it("is not one the set leaves out", async () => {
+        geoTiles.use({ map: { maxZoom: 14, tile: async () => null } })
+        expect(await load(loaders(GeoMap, { ...PLACE, width: 400, height: 300, zoom: 12 }))).toEqual([])
     })
 })
 

@@ -1,12 +1,16 @@
 import type { StorageAdapter } from "@/platform/storage-adapter";
+import type { RenderIssue } from "@/render/render-issue";
 
 export type AssetType = 'image' | 'font' | 'video' | 'audio' | 'loader';
 
 /** Frees whatever a {@link LoaderFn} loaded. Called when its window is evicted. */
 export type Disposer = () => void;
 
-/** An opaque async load owned by the declaring package (a code component's Shiki highlighter loads its own resources without core depending on it). Resolving nothing means "keep it resident": grammars and 3D runtimes are cheap to hold and expensive to refetch; resolving a {@link Disposer} opts into eviction when the frame window closes. It is handed the adapter whose frames need it. */
-export type LoaderFn = (storage?: StorageAdapter) => Promise<void | Disposer>;
+/** An opaque async load owned by the declaring package (a code component's Shiki highlighter loads its own resources without core depending on it). Resolving nothing means "keep it resident": grammars and 3D runtimes are cheap to hold and expensive to refetch; resolving a {@link Disposer} opts into eviction when the frame window closes. It is handed the adapter whose frames need it, and `report`: a loader that can be drawn without what it could not load says so there and resolves, where one that rejects fails an export outright. */
+export type LoaderFn = (storage?: StorageAdapter, report?: (issue: LoadIssue) => void) => Promise<void | Disposer>;
+
+/** What a loader could not load. A `feature` makes it one issue however many loaders say it. */
+export type LoadIssue = Pick<RenderIssue, "message" | "feature">;
 
 /** The frame window one asset is needed over. */
 interface BaseAssetRecord {
@@ -44,6 +48,8 @@ export interface AudioRecord extends BaseAssetRecord {
 export interface LoaderRecord extends BaseAssetRecord {
     type: 'loader';
     load: LoaderFn;
+    /** Every node that asks for it can be drawn before it is in (the `"export"` gate). */
+    behind?: boolean;
 }
 
 export type AssetRecord = ImageRecord | FontRecord | VideoRecord | AudioRecord | LoaderRecord;

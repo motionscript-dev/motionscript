@@ -4,11 +4,12 @@
  * - `missing`: a feature the backend does not draw (`feature` names it).
  * - `shader`: a user shader that does not compile.
  * - `params`: a shader's uniforms and its `struct Params` disagree (a value with no member, a member with no value).
+ * - `data`: something the frame draws from could not be loaded, and is left out (a map tile the network did not give).
  * - `gpu`: a WebGPU validation or out-of-memory error.
  * - `device-lost`: the GPU device was lost; the backend is drawing on a new one.
  * - `crashed`: the backend itself failed and draws nothing more on this page.
  */
-export type RenderIssueKind = "missing" | "shader" | "params" | "gpu" | "device-lost" | "crashed";
+export type RenderIssueKind = "missing" | "shader" | "params" | "data" | "gpu" | "device-lost" | "crashed";
 
 /** Something a frame drew without throwing but not as the document says. */
 export interface RenderIssue {

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { AssetManager } from '@/assets/manager';
 import type { AudioRequest } from '@/attributes/audio/request';
+import type { LoaderFn } from '@/assets/record';
 import {
     FakeStorageAdapter,
     FakeAudioSink,
@@ -81,6 +82,50 @@ describe('AssetManager.loadAt ahead of a loader', () => {
         await mgr.loadAt(5, { ahead: 'start' });
         await flush();
         await expect(mgr.loadAt(40, { ahead: 'start' })).rejects.toThrow('offline');
+        expect(load).toHaveBeenCalledTimes(2);
+    });
+});
+
+describe('AssetManager.loadIssues', () => {
+    const lost = { kind: 'data', feature: 'geo:tiles', message: 'offline' };
+    function reporting(load: LoaderFn) {
+        const record = { ...makeLoaderRecord({ src: 'tile', load, endFrame: 60 }), startFrame: 40 };
+        return makeAssetTimelineResult({ assets: new Map([['tile', makeAssetTrack({ cacheAt: 0, discardAt: 80, record })]]), tracks: [] });
+    }
+
+    it('names what a loader reported on the frames that draw from it, and keeps the loader resident', async () => {
+        const { mgr } = setup(reporting(async (_storage, report) => report?.({ feature: 'geo:tiles', message: 'offline' })));
+        await mgr.loadAt(5);
+        expect(mgr.isReady('tile')).toBe(true);
+        expect(mgr.loadIssues(5)).toEqual([]);
+        expect(mgr.loadIssues(40)).toEqual([lost]);
+        expect(mgr.loadIssues(61)).toEqual([]);
+    });
+
+    it('forgets it once the window closes', async () => {
+        const { mgr } = setup(reporting(async (_storage, report) => report?.({ message: 'offline' })));
+        await mgr.loadAt(40);
+        await mgr.loadAt(90);
+        expect(mgr.loadIssues(40)).toEqual([]);
+    });
+
+    it('tries the loader again when a new result arrives, and only one that reported', async () => {
+        let online = false;
+        const free = vi.fn();
+        const load = vi.fn<LoaderFn>(async (_storage, report) => {
+            if (!online) report?.({ message: 'offline' });
+            return free;
+        });
+        const { mgr } = setup(reporting(load));
+        await mgr.loadAt(40);
+        online = true;
+        mgr.setPrecomp(reporting(load));
+        await mgr.loadAt(40);
+        expect(load).toHaveBeenCalledTimes(2);
+        expect(free).toHaveBeenCalledTimes(1);
+        expect(mgr.loadIssues(40)).toEqual([]);
+        mgr.setPrecomp(reporting(load));
+        await mgr.loadAt(40);
         expect(load).toHaveBeenCalledTimes(2);
     });
 });

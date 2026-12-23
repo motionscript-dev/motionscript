@@ -126,6 +126,22 @@ Three rules keep tasks cheap:
 * **Hoist the function.** Declaring the same key with a different function keeps the first one and warns, and a fresh arrow function on every call looks like a new declaration each time the node re-declares. A module-level map, as above, gives each key exactly one function.
 * **Never capture `state`.** A load outlives the node that declared it, and `state` is a live view of that node, so `() => loadLut(state.lut)` keeps a discarded node alive. Build the function from the same values the key is built from, as `lutLoader(name)` does.
 
+### When something would not load
+
+A task that rejects fails an export. When your node can still draw without what is missing, say so instead: the task is handed a `report` function.
+
+```ts
+load = async (report) => {
+  try {
+    await loadLut(name);
+  } catch (error) {
+    report({ feature: 'lut', message: `The ${name} look could not be loaded: ${(error as Error).message}` });
+  }
+};
+```
+
+The frames that needed it then carry an issue of kind `data`, which an export hands to `onIssue` and a preview lists with its errors. Give a `feature` when many tasks can fail for one reason, so it is said once. The task runs again after the next edit.
+
 ### Gating layout
 
 By default a task only has to finish before the frame **draws**. If your node *measures* with what it loads, for instance a syntax grammar that decides how text is split into tokens before it is laid out, pass `before: 'layout'`:
@@ -135,6 +151,8 @@ loader.task(`grammar:${state.language}`, grammarLoader(state.language), { before
 ```
 
 `loader.font(...)` always gates layout, because text is measured against its face. A layout gate is loaded before the node's track is measured, so a heading is never laid out in a fallback font and then drawn in the real one.
+
+If your node has something to draw while it waits, for instance a coarser tile of a map, pass `before: 'export'`. A preview then shows the frame right away and again once the load is in, while an export, a still and a screenshot wait for it.
 
 ## Sound
 

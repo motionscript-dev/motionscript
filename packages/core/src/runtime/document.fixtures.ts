@@ -120,7 +120,7 @@ export interface ProbeLog {
  * are collected.
  */
 export function probeRegistry(
-    onDeclare?: (assets: AssetScope, call: number) => void,
+    onDeclare?: (assets: AssetScope, call: number, node: Node2D) => void,
 ): { registry: Registry; log: ProbeLog } {
     const log: ProbeLog = { renders: 0, declares: 0, renderTimes: [], constructed: [] };
     /**
@@ -140,7 +140,7 @@ export function probeRegistry(
 
         override declareAssets(assets: AssetScope): void {
             super.declareAssets(assets);
-            onDeclare?.(assets, log.declares);
+            onDeclare?.(assets, log.declares, this);
             log.declares++;
         }
     }

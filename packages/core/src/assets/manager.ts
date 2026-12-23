@@ -5,6 +5,7 @@ import { transitionKey } from "@/attributes/audio/transition";
 import { AssetRecord, Disposer, LoaderFn } from "@/assets/record";
 import { AudioSink } from "@/platform/audio-sink";
 import { StorageAdapter } from "@/platform/storage-adapter";
+import type { RenderIssue } from "@/render/render-issue";
 import { AssetTrack, AssetTimelineResult } from "@/runtime/asset-timeline";
 
 /** Coordinates asset loading and audio synchronization during playback over an {@link AssetTimelineResult}, delegating storage/audio work to platform adapters. */
@@ -30,6 +31,8 @@ export class AssetManager {
     private loaderDisposers = new Map<string, Disposer>();
     /** In-flight loader runs, keyed by loader key, to dedupe concurrent calls. */
     private loaderInFlight = new Map<string, Promise<void>>();
+    /** What resident loaders reported they could not load, by loader key. */
+    private loaderIssues = new Map<string, RenderIssue>();
 
     /** @param onError Told once per source when audio a request asked for cannot be fetched or decoded. Defaults to `console.error`. */
     constructor(
@@ -50,12 +53,21 @@ export class AssetManager {
         this.layoutGateKeys = layoutGatesOf(precomp);
         for (const src of this.audioReported) this.audioFailed.delete(src);
         this.audioReported.clear();
+        this.retryLoaders();
         this.lastAudioRequestKey = null;
         this.lastAudioSrcs = null;
     }
 
-    /** Blocking load for seek and initial render: waits for every asset whose `cacheAt <= frame <= endFrame`, then schedules audio. With `ahead: "start"` a loader no frame has needed yet is started but not waited for: an export walks every frame, so holding each one for what a later one draws would load a stream of remote files one at a time. */
-    async loadAt(frame: number, { ahead = "wait" }: { readonly ahead?: "wait" | "start" } = {}): Promise<void> {
+    /** Has every loader that came back without its data run afresh when a frame next wants it, as failed audio does. */
+    retryLoaders(): void {
+        for (const key of [...this.loaderIssues.keys()]) this.evictLoader(key);
+    }
+
+    /** Blocking load for seek and initial render: waits for every asset whose `cacheAt <= frame <= endFrame`, then schedules audio. With `ahead: "start"` a loader no frame has needed yet is started but not waited for: an export walks every frame, so holding each one for what a later one draws would load a stream of remote files one at a time. `behind` is handed the loads the frame can be drawn before, in place of waiting for them. */
+    async loadAt(
+        frame: number,
+        { ahead = "wait", behind }: { readonly ahead?: "wait" | "start"; readonly behind?: (job: Promise<void>) => void } = {},
+    ): Promise<void> {
         const jobs: Promise<void>[] = [];
 
         for (const [key, track] of this.precomp.assets) {
@@ -63,6 +75,7 @@ export class AssetManager {
                 const job = this.syncLoader(key, track, frame);
                 // One that fails early is tried again, and reported, by the frame that needs it.
                 if (ahead === "start" && track.record.startFrame > frame) job?.catch(() => undefined);
+                else if (job && behind && track.record.behind) behind(job);
                 else if (job) jobs.push(job);
                 continue;
             }
@@ -113,11 +126,7 @@ export class AssetManager {
         if (!inWindow) {
             // A layout gate is loaded by `loadRecords` whatever frame is drawn; disposing it here made `isReady` false and the next frame load it again.
             if (this.layoutGateKeys.has(key)) return undefined;
-            const dispose = this.loaderDisposers.get(key);
-            if (dispose) {
-                this.loaderDisposers.delete(key);
-                dispose();
-            }
+            this.evictLoader(key);
             return undefined;
         }
 
@@ -129,8 +138,10 @@ export class AssetManager {
         const existing = this.loaderInFlight.get(key);
         if (existing) return existing;
 
-        const job = load(this.storageAdapter)
+        let issue: RenderIssue | undefined;
+        const job = load(this.storageAdapter, (reported) => { issue = { kind: "data", ...reported }; })
             .then(disposer => {
+                if (issue) this.loaderIssues.set(key, issue);
                 // A loader resolving nothing keeps its result resident on purpose (see `LoaderFn`); a no-op disposer keeps `loaderDisposers.has(key)` the single "already loaded" test.
                 this.loaderDisposers.set(key, disposer ?? NO_DISPOSE);
             })
@@ -141,9 +152,27 @@ export class AssetManager {
         return job;
     }
 
+    private evictLoader(key: string): void {
+        const dispose = this.loaderDisposers.get(key);
+        this.loaderDisposers.delete(key);
+        this.loaderIssues.delete(key);
+        dispose?.();
+    }
+
+    /** What the loaders `frame` draws from could not load. One loaded ahead is not reported until a frame needs it. */
+    loadIssues(frame: number): RenderIssue[] {
+        const issues: RenderIssue[] = [];
+        for (const [key, issue] of this.loaderIssues) {
+            const record = this.precomp.assets.get(key)?.record;
+            if (record && record.startFrame <= frame && frame <= record.endFrame) issues.push(issue);
+        }
+        return issues;
+    }
+
     dispose(): void {
         for (const dispose of this.loaderDisposers.values()) dispose();
         this.loaderDisposers.clear();
+        this.loaderIssues.clear();
         this.loaderInFlight.clear();
         this.disposed = true;
     }

@@ -1,7 +1,7 @@
 import { ArchiveChanged, PmtilesArchive, type RangeReader } from "./pmtiles"
 import { gunzipIfNeeded } from "./inflate"
 
-/** Answers one tile's bytes, or `null` where there is none. A throw means "could not tell" and is asked again. */
+/** Answers one tile's bytes, or `null` where there is none. A throw means "could not tell" and is asked again at once, unless the error's `retryable` is `false`. */
 export interface GeoTileSource {
     tile(z: number, x: number, y: number): Promise<Uint8Array | null>
     /** The deepest zoom it holds; a map zoomed in further enlarges that one. */
@@ -136,7 +136,12 @@ export function geoTileSource(tiles: GeoTiles): GeoTileSource {
 interface Registered {
     readonly source: GeoTileSource
     maxZoom: Promise<number> | null
+    /** When it last failed every try, in ms; `0` once it answers. */
+    lostAt: number
 }
+
+/** How long after that a source is tried once a tile instead of waited on. */
+const LOST_MS = 10_000
 
 class GeoTileRegistry {
     private sets: Partial<Record<GeoTileKind, Registered>>[] = []
@@ -157,7 +162,7 @@ class GeoTileRegistry {
         const set: Partial<Record<GeoTileKind, Registered>> = {}
         for (const kind of ["map", "buildings", "terrain"] as const) {
             const given = tiles[kind]
-            if (given !== undefined) set[kind] = { source: geoTileSource(given), maxZoom: null }
+            if (given !== undefined) set[kind] = { source: geoTileSource(given), maxZoom: null, lostAt: 0 }
         }
         this.sets.push(set)
         this._generation++
@@ -189,7 +194,7 @@ class GeoTileRegistry {
                 const at = Math.min(z, await this.reach(from))
                 const up = 2 ** (z - at)
                 const [tx, ty] = [Math.floor(x / up), Math.floor(y / up)]
-                const bytes = await patient(() => from.source.tile(at, tx, ty))
+                const bytes = await patient(from, () => from.source.tile(at, tx, ty))
                 if (bytes && bytes.length > 0) return { z: at, x: tx, y: ty, bytes }
             } catch (error) {
                 failure ??= error
@@ -199,20 +204,25 @@ class GeoTileRegistry {
         return null
     }
 
-    /** The deepest zoom any set holds of `kind`. */
+    /** The deepest zoom any set holds of `kind`. Throws when none could say. */
     async deepest(kind: GeoTileKind): Promise<number> {
         let deepest = 0
+        let failure: unknown = null
         for (const set of this.sets) {
             const from = set[kind] ?? (kind === "buildings" ? set.map : undefined)
-            if (from) deepest = Math.max(deepest, await this.reach(from).catch(() => 0))
+            if (from) deepest = Math.max(deepest, await this.reach(from).catch((error: unknown) => {
+                failure ??= error
+                return 0
+            }))
         }
+        if (deepest === 0 && failure) throw failure
         return deepest > 0 ? deepest : 14
     }
 
     private reach(from: Registered): Promise<number> {
         const { maxZoom } = from.source
         if (typeof maxZoom === "number") return Promise.resolve(maxZoom)
-        from.maxZoom ??= patient(maxZoom).catch((error: unknown) => {
+        from.maxZoom ??= patient(from, maxZoom).catch((error: unknown) => {
             from.maxZoom = null
             throw error
         })
@@ -220,13 +230,23 @@ class GeoTileRegistry {
     }
 }
 
-/** Runs `job`, and again twice after a failure: one dropped request must not leave a hole in an exported film. */
-async function patient<T>(job: () => Promise<T>): Promise<T> {
+/**
+ * Runs `job`, and again twice after a failure that may pass: one dropped request must not leave a hole in an exported
+ * film. A source that has just failed that long is asked only once, or with no connection every frame of a map being
+ * moved would wait out the pauses.
+ */
+async function patient<T>(from: Registered, job: () => Promise<T>): Promise<T> {
     for (let pause = 250; ; pause *= 4) {
         try {
-            return await job()
+            const answer = await job()
+            from.lostAt = 0
+            return answer
         } catch (error) {
-            if (pause > 1000) throw error
+            if ((error as { retryable?: unknown } | null)?.retryable === false) throw error
+            if (pause > 1000 || Date.now() - from.lostAt < LOST_MS) {
+                from.lostAt = Date.now()
+                throw error
+            }
             await new Promise((resolve) => setTimeout(resolve, pause))
         }
     }

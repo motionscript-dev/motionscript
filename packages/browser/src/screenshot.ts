@@ -1,6 +1,6 @@
 import {
     DEFAULT_OUTPUT, resolveProjectDocument,
-    type AssetManifest, type FrameSpec, type ProjectDocument, type Registry, type VisualDocument, type Size2D, type ThemeTokens,
+    type AssetManifest, type FrameSpec, type ProjectDocument, type Registry, type RenderIssue, type VisualDocument, type Size2D, type ThemeTokens,
 } from "@motionscript/core";
 import type { ScreenshotFormat } from "@motionscript/runtime";
 import type { RendererWasmOption } from "./renderer";
@@ -26,6 +26,8 @@ export type ScreenshotParams = RendererWasmOption & {
     format?: ScreenshotFormat;
     /** JPEG quality in [0,1] (ignored for png; default 0.92). */
     quality?: number;
+    /** What was drawn but not as the document says, as it is found. */
+    onIssue?: (issue: RenderIssue) => void;
 };
 
 export type ScreenshotResult = {
@@ -40,7 +42,7 @@ export type ScreenshotResult = {
 export async function exportScreenshot(params: ScreenshotParams): Promise<ScreenshotResult> {
     const {
         registry, scale, manifest, theme, rendererWasmUrl,
-        frame, format = "png", quality = 0.92,
+        frame, format = "png", quality = 0.92, onIssue,
     } = params;
 
     const project = resolveProjectDocument(params.document, params, DEFAULT_OUTPUT);
@@ -51,7 +53,7 @@ export async function exportScreenshot(params: ScreenshotParams): Promise<Screen
     });
 
     try {
-        const drawn = await renderer.render(project, { frame });
+        const drawn = await renderer.render(project, { frame, onIssue });
         return { ...drawn, bytes: await renderer.toBytes({ format, quality }) };
     } finally {
         renderer.dispose();
