@@ -1,0 +1,32 @@
+{
+  "kit": {
+    "barrel": "src/unstable.ts",
+    "specifier": "@motionscript/biology/kit"
+  },
+  "items": [
+    {
+      "name": "macro-molecule",
+      "description": "A protein, RNA, a complex or a whole virus from its measured atoms: ribbon or atoms, coming apart, cut open, changing shape.",
+      "root": "src/macro",
+      "files": [
+        "macro-molecule.ts"
+      ]
+    },
+    {
+      "name": "dna-helix",
+      "description": "A double helix built from a typed sequence, that twists, unzips, is cut and grows.",
+      "root": "src/helix",
+      "files": [
+        "dna-helix.ts"
+      ]
+    },
+    {
+      "name": "small-molecule",
+      "description": "A small molecule by name, as balls and sticks or full-size atoms, that changes into another.",
+      "root": "src/small",
+      "files": [
+        "small-molecule.ts"
+      ]
+    }
+  ]
+}

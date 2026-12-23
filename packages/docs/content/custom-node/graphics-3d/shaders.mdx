@@ -69,6 +69,8 @@ These functions are there to call:
 | `sky_light(dir, roughness)` | The environment's light from a direction |
 | `world_normal(n)`, `view_normal(n)` | A direction from the mesh's space to the world's; from the world's to the camera's |
 | `camera_position()`, `to_screen(world)`, `viewport()` | Where the camera is; where a point lands; the size in pixels |
+| `to_camera(world)` | The direction from a point to the camera |
+| `to_world(local)`, `to_local(world)` | A point of the mesh's space in the world, and back. An instance's own transform is not in them |
 | `scene_color(uv)`, `scene_depth(uv)` | The opaque scene behind, and how far away it is |
 | `reflection(uv)` | What a mirror sees, with `mirror: true`. Alpha is how much is covered |
 | `to_linear(c)`, `to_srgb(c)` | Colour conversion. Colour entries arrive in sRGB; shade in linear |

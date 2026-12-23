@@ -48,6 +48,7 @@
     "test": "vitest"
   },
   "dependencies": {
+    "@motionscript/biology": "workspace:^",
     "@motionscript/charts": "workspace:^",
     "@motionscript/code": "workspace:^",
     "@motionscript/core": "workspace:^",

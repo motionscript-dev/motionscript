@@ -56,7 +56,7 @@ A scene is a JSON document (Still, Composition, Audio clip, Project) validated b
 - **Stack.** TypeScript 6 and pnpm 11 catalogs, vitest 4. Turbo builds use `tsc -p tsconfig.build.json` + `tsc-alias`; `tsc -b` is banned in builds. The renderer is Rust/wgpu compiled to WASM (WebGPU) with WGSL shaders, the only backend: there is no fallback, and a browser without WebGPU cannot draw. Server rendering uses the native renderer addon (Node, Bun, Deno), the user's ffmpeg and esbuild; there is no Chromium. MP4 encoding uses mediabunny/WebCodecs.
 - **Style.** Kebab-case files. Core class member order: `declare`d property fields → constructor → command methods → hooks → `_` internal state → `_` helpers, then one `declareMembers` call registering the properties and commands. No decorator syntax and no JSX. A node type is a component spec, not a class; its fields go in the order `packages/components/CLAUDE.md` gives.
 - **Versioning.** Every publishable package is in one Changesets fixed group and versions in lockstep. Renamed APIs keep `@deprecated` shims until the next major, then they're removed. Publishing uses npm trusted publishing (OIDC), with provenance once the repository is public.
-- **Generated content is never edited:** `browser/dist/browser`, `components/geography/data`.
+- **Generated content is never edited:** `browser/dist/browser`, `components/geography/data`, `components/biology/data`.
 
 ## Development Workflow
 

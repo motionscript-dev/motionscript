@@ -18,6 +18,7 @@
       "@motionscript/cli",
       "@motionscript/charts",
       "@motionscript/code",
+      "@motionscript/biology",
       "@motionscript/geography",
       "@motionscript/math",
       "@motionscript/sdk",

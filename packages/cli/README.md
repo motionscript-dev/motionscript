@@ -85,7 +85,7 @@ themes used last.
 
 - **A document project** (what `init` makes) is a folder with a document and a
   `public/` folder. It renders on this package's own engine with every kit
-  (`charts`, `code`, `geography`, `math`). Nothing is installed in the folder.
+  (`biology`, `charts`, `code`, `geography`, `math`). Nothing is installed in the folder.
 - **A code project** (`init --code`) is a package depending on
   `@motionscript/server`; its `src/project.ts` exports the node types its
   documents name, kits and its own. It renders on the project's engine, never
@@ -126,6 +126,12 @@ without an error, which is why `check` names both.
 **Maps**: the geography kit's nodes read their outlines from the data
 `@motionscript/geography` ships, or from `public/geo/v1/` when a project has its
 own. Without either they draw nothing, and `check` says so.
+
+**Molecules**: the biology kit's `macroMolecule` and `smallMolecule` name one by
+its Protein Data Bank code or a common name (`2DN2`, `hemoglobin`, `caffeine`),
+from the ones `@motionscript/biology` ships. For any other, put its file in
+`public/bio/` (`.cif`, `.pdb`, `.sdf`) and name it by the file's name; it wins
+over a shipped one of that name. `check` names each one it cannot find.
 
 **Text** with no `fontFamily` is set in Inter; Inter (400, 500, 700) and
 JetBrains Mono (400, 700) ship with this package under the SIL Open Font

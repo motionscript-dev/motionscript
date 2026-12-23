@@ -1,0 +1,60 @@
+---
+sidebar_position: 19
+---
+
+# DnaHelix
+
+`DnaHelix` builds a double helix from a typed sequence. It is a node of a 3D
+scene and lies along x, one scene unit to the nanometre: 2 across, with 10.5
+pairs to a turn. It needs no data.
+
+It ships in `@motionscript/biology`. For a measured helix, atoms and all, give
+[`MacroMolecule`](./macro-molecule) the structure `1BNA`.
+
+## Basic usage
+
+```tsx
+export default {
+  kind: 'composition',
+  nodes: [
+    { id: 'view', type: 'canvas3d', parentId: null, layerOrder: 0,
+      props: { width: 1920, height: 1080, fill: '#f4ead6', fov: 32, orbit: 90, elevation: 0, zoom: 15, tone: 'none',
+               lights: [{ type: 'sun', intensity: 3, orbit: 128, elevation: 42 }] } },
+    { id: 'gene', type: 'dnaHelix', parentId: 'view', layerOrder: 0,
+      props: { sequence: 'ATGGTGCATCTGACTCCTGAGGAG', end: 0 } },
+  ],
+  commands: [
+    { id: 'grow', type: 'progressTo', targetId: 'gene', at: 0, duration: 1.5, args: { end: 1 } },
+    { id: 'unzip', type: 'openTo', targetId: 'gene', at: 2, duration: 2, args: { openEnd: 0.6 } },
+  ],
+};
+```
+
+## Props
+
+| Prop | Type | Default | Description |
+|---|---|---|---|
+| `sequence` | `string` | 24 bases | One strand, 5' to 3': `A`, `T`, `G`, `C`, and `U` for RNA. The other strand is worked out. Up to 600. |
+| `fill` | `Fill` | theme `series-1` | The strand typed. |
+| `pairFill` | `Fill` | theme `series-2` | The other strand. Empty leaves a single strand, as RNA is. |
+| `baseFills` | `Fill[]` | four colours | A, T (or U), G and C, in that order. |
+| `twist` | `number` | `1` | `0` is a flat ladder, `1` the helix. |
+| `openStart`, `openEnd` | `number` | `0`, `0` | The stretch where the strands stand apart. From `0` it unzips from its end; two values inside make a bubble. |
+| `cut` | `number` | `0.5` | Where both strands are cut, along the helix. |
+| `gap` | `number` | `0` | How far the cut ends have moved apart, in nanometres. At `0` nothing is cut. |
+| `stroke` | `Stroke` | `{ weight: 2, fill: '#16255c' }` | The outline, in pixels of a 1080-line picture. |
+| `shading` | `'print' \| 'soft' \| 'flat'` | `'print'` | As on `MacroMolecule`. |
+| `start`, `end` | `number` | `0`, `1` | The part of its length that is drawn. |
+
+The helix turns about its axis as it unzips, so the fork always opens up and down
+the picture.
+
+## Commands
+
+| Command | Args | Animates |
+|---|---|---|
+| `twistTo` | `twist` | Winds the ladder up, or flat. |
+| `openTo` | `openStart`, `openEnd` | Unzips or closes a stretch. |
+| `cutTo` | `gap` | Cuts both strands at `cut`, or brings the ends together with `0`. |
+| `fillTo` | `fill` | `fill` |
+| `progressTo` | `start`, `end` | Grows it from one end. |

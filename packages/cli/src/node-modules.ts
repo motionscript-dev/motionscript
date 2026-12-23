@@ -1,3 +1,5 @@
+import * as biology from '@motionscript/biology';
+import * as biologyKit from '@motionscript/biology/kit';
 import * as charts from '@motionscript/charts';
 import * as chartsKit from '@motionscript/charts/kit';
 import * as code from '@motionscript/code';
@@ -18,6 +20,9 @@ import * as mathTex from '@motionscript/math/tex';
  * the engine's own (`@motionscript/sdk`, `@motionscript/sdk/v1`).
  */
 export const NODE_MODULES: Readonly<Record<string, unknown>> = {
+    '@motionscript/biology': biology,
+    '@motionscript/biology/v1': biology,
+    '@motionscript/biology/kit': biologyKit,
     '@motionscript/charts': charts,
     '@motionscript/charts/v1': charts,
     '@motionscript/charts/kit': chartsKit,
@@ -39,4 +44,4 @@ export const NODE_MODULES: Readonly<Record<string, unknown>> = {
 };
 
 /** The import paths a component should use: the versioned ones, which keep linking when the API moves on. */
-export const STABLE_IMPORTS = ['@motionscript/sdk/v1', '@motionscript/sdk/v1/component', '@motionscript/charts/v1', '@motionscript/code/v1', '@motionscript/geography/v1', '@motionscript/math/v1'] as const;
+export const STABLE_IMPORTS = ['@motionscript/sdk/v1', '@motionscript/sdk/v1/component', '@motionscript/biology/v1', '@motionscript/charts/v1', '@motionscript/code/v1', '@motionscript/geography/v1', '@motionscript/math/v1'] as const;

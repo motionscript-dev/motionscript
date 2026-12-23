@@ -5,6 +5,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { MotionScriptServerEngine, ServerEngineOptions } from '@motionscript/server';
 import { declareComponentAssets, registerComponents, scanComponents, type RegisteredComponents } from './components.js';
+import { useBioData } from './bio-data.js';
 import { useGeoData } from './geo-data.js';
 import { DEFAULT_FAMILY, scanAssets, type ScannedAssets } from './manifest.js';
 import type { CachedFamily } from './font-cache.js';
@@ -110,7 +111,7 @@ export async function openEngine(project: Project, options: EngineOptions = {}):
             import('./kits.js'),
         ]);
         setHostTextFamily(DEFAULT_FAMILY);
-        await useGeoData(project.publicDir);
+        await Promise.all([useBioData(project.publicDir), useGeoData(project.publicDir)]);
         const found = scanComponents(project.root);
         const unusable = declareComponentAssets(found, assets, ffprobe);
         const dynamicNodes = found.length > 0 ? { modules: (await import('./node-modules.js')).NODE_MODULES } : undefined;

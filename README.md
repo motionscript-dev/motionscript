@@ -109,7 +109,7 @@ This is a pnpm + Turborepo monorepo. The published pieces:
 | [`@motionscript/react`](packages/react) | React bindings: a hook that owns a session and a component that draws it. |
 | [`@motionscript/server`](packages/server) | Renders projects to stills and video from Node, Bun or Deno, in-process on the native renderer. No browser. |
 | [`@motionscript/cli`](packages/cli) | The `motionscript` command: start, check and render a video from a terminal or a coding agent, and hand it to an editor. |
-| [`packages/components/*`](packages/components) | Component kits: `charts`, `code`, `geography` and `math`. |
+| [`packages/components/*`](packages/components) | Component kits: `biology`, `charts`, `code`, `geography` and `math`. |
 | [`packages/docs`](packages/docs) | The documentation pages behind motionscript.dev/docs; edit a page here. |
 
 Plus internal workspaces: [`e2e`](packages/e2e) (visual regression tests), and the example apps under

@@ -1,0 +1,96 @@
+---
+sidebar_position: 18
+---
+
+# MacroMolecule
+
+`MacroMolecule` draws a large molecule from its measured atoms: a protein, a
+strand of RNA, both together, or a whole virus. It is a node of a 3D scene, so
+it sits under a `canvas3d`. A structure is named by its Protein Data Bank code
+or a common name, and shown as a ribbon along each chain, as every atom, or
+anywhere between.
+
+It ships in `@motionscript/biology`, with [`DnaHelix`](./dna-helix) and
+[`SmallMolecule`](./small-molecule).
+
+## Basic usage
+
+```tsx
+export default {
+  kind: 'composition',
+  nodes: [
+    { id: 'view', type: 'canvas3d', parentId: null, layerOrder: 0,
+      props: { width: 1920, height: 1080, fill: '#f4ead6', fov: 32, orbit: 90, elevation: 0, zoom: 14, tone: 'none',
+               lights: [{ type: 'sun', intensity: 3, orbit: 128, elevation: 42 }] } },
+    { id: 'hemoglobin', type: 'macroMolecule', parentId: 'view', layerOrder: 0,
+      props: { structure: 'hemoglobin' } },
+  ],
+  commands: [
+    { id: 'fill', type: 'atomsTo', targetId: 'hemoglobin', at: 1, duration: 1.5, args: { atoms: 1 } },
+    { id: 'part', type: 'apartTo', targetId: 'hemoglobin', at: 3, duration: 1.5, args: { apart: 0.5 } },
+  ],
+};
+```
+
+One scene unit is one nanometre. Hemoglobin is 7 across and a rhinovirus 32, so
+move the camera (`zoom`) or `scale` the node to fit.
+
+## Registering the data
+
+With the command line there is nothing to set up: it reads the molecules the
+package ships, and any file you put in `public/bio/`. In your own host, register
+where they come from before rendering; until then the node draws nothing.
+
+```ts
+import { bioRegistry, bioUrlSource } from '@motionscript/biology';
+
+// Serves the contents of @motionscript/biology/data
+bioRegistry.use(bioUrlSource('https://data.example.com/bio'));
+```
+
+A node fetches only the file it needs. A `.cif`, `.pdb` or `.sdf` file works as
+it is: `bioRegistry.define({ spike: text })`, then `structure: 'spike'`.
+`bioRegistry.use(rcsbSource())` reads any entry of the Protein Data Bank from its
+own servers.
+
+Shipped: `hemoglobin`, `myoglobin`, `lysozyme`, `insulin`, `collagen`,
+`antibody`, the coronavirus `spike`, `atp synthase`, `trna`, `nucleosome`,
+`crispr`, the `ribosome`, `rhinovirus`, `poliovirus`, `zika virus` and more;
+`bioRegistry.index()` lists them all.
+
+## Props
+
+| Prop | Type | Default | Description |
+|---|---|---|---|
+| `structure` | `string` | `'2DN2'` | A Protein Data Bank code, a shipped name, or a name you defined. |
+| `atoms` | `number` | `0` | `0` is a ribbon along each chain, `1` every atom at its true size. |
+| `apart` | `number` | `0` | How far the chains have moved out from the middle. |
+| `open` | `number` | `0` | How much of the side facing the camera is cut away, up to half at `1`. What the chains carry stays. |
+| `highlight` | `string \| string[]` | `[]` | Parts to pick out: a chain (`B`), part of one (`A:50-60`), one residue (`B:6`, whose atoms then show on the ribbon) or every residue of a name (`HEM`). |
+| `highlightFill` | `Fill` | theme `accent` | Laid over the parts picked out. Its opacity is how much of it shows, so tween it from clear. |
+| `chainFills` | `Fill[]` | theme series | A colour for each different chain in turn. Copies of one chain share it. |
+| `ligandFill` | `Fill` | `'#ff9d7e'` | What the chains carry: a heme, a drug, sugars. |
+| `stroke` | `Stroke` | `{ weight: 2, fill: '#16255c' }` | The outline, in pixels of a 1080-line picture. Empty for none. |
+| `shading` | `'print' \| 'soft' \| 'flat'` | `'print'` | Shade in printed dots, like matte clay, or none. |
+| `start`, `end` | `number` | `0`, `1` | The part that is drawn: along every chain, or, for twenty pieces or more, piece by piece from the bottom. |
+
+Give the scene a light: shade falls away from it, and shadows with it.
+
+A structure too large to draw atom by atom (a ribosome, a virus) shows one bead
+for each residue at `atoms: 1`.
+
+## Commands
+
+| Command | Args | Animates |
+|---|---|---|
+| `morphTo` | `structure` | Changes into another structure. |
+| `atomsTo` | `atoms` | `atoms` |
+| `apartTo` | `apart` | `apart` |
+| `openTo` | `open` | `open` |
+| `highlightFillTo` | `highlightFill` | `highlightFill` |
+| `progressTo` | `start`, `end` | Builds it: a virus assembles from its pieces. |
+
+`morphTo` lays the second structure over the first and moves each atom to its
+own place in it, so hemoglobin closing on oxygen is
+`morphTo({ structure: '2DN1' })`. Two structures with no chains in common have
+no such places: one shrinks as the other grows.
