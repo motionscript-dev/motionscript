@@ -555,24 +555,48 @@ pub fn lathe(given: &[D2], segments: u32, turn: Turn, capped: bool) -> Result<So
         }
     }
     let mut m = Source::default();
-    m.face(face::SIDE);
+    // By length, so that a picture isn't squeezed where points are close.
+    let mut along = vec![0.0; n];
+    (1..n).for_each(|j| along[j] = along[j - 1] + dist2(points[j - 1], points[j]));
     for i in 0..=segments {
         let u = i as f64 / segments as f64;
         let a = start + u * sweep;
         for &(j, n0) in &rows {
-            m.push(place(points[j], a), place([n0[0], n0[1]], a), [u, j as f64 / (n - 1) as f64]);
+            m.push(place(points[j], a), place([n0[0], n0[1]], a), [u, along[j] / along[n - 1]]);
         }
     }
     let per = rows.len() as u32;
-    for i in 0..segments {
-        for j in 0..per - 1 {
-            if rows[j as usize].0 == rows[j as usize + 1].0 {
-                continue;
+    // A flat end that goes on to the axis, up to a sharp corner, is a face of its own as one that is closed later is.
+    let (low, high) = points.iter().fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p[1]), b.max(p[1])));
+    let eps = 1e-9 * points.iter().fold(0.0, |m: f64, p| m.max(p[0].abs()).max(p[1].abs()));
+    let end = |run: &mut dyn Iterator<Item = u32>| {
+        let at = |j: u32| points[rows[j as usize].0];
+        let mut run = run.peekable();
+        let first = at(*run.peek()?);
+        let face = if first[1] <= low + eps { face::BOTTOM } else { face::TOP };
+        if is_loop || first[0] > eps || face == face::TOP && first[1] < high - eps {
+            return None;
+        }
+        let level: Vec<u32> = run.take_while(|j| (at(*j)[1] - first[1]).abs() <= eps).collect();
+        let last = *level.last()?;
+        let sharp = level.len() > 2 && rows[last as usize].0 == rows[level[level.len() - 2] as usize].0;
+        sharp.then_some((face, last))
+    };
+    let (start_face, end_face) = (end(&mut (0..per)), end(&mut (0..per).rev()));
+    let (from, to) = (start_face.map_or(0, |f| f.1), end_face.map_or(per - 1, |f| f.1));
+    for (face, rs) in [(Some(face::SIDE), from..to), (start_face.map(|f| f.0), 0..from), (end_face.map(|f| f.0), to..per - 1)] {
+        let Some(face) = face.filter(|_| !rs.is_empty()) else { continue };
+        m.face(face);
+        for i in 0..segments {
+            for j in rs.clone() {
+                if rows[j as usize].0 == rows[j as usize + 1].0 {
+                    continue;
+                }
+                let a = j + i * per;
+                let b = a + per;
+                m.tri(a, b, a + 1);
+                m.tri(b + 1, a + 1, b);
             }
-            let a = j + i * per;
-            let b = a + per;
-            m.tri(a, b, a + 1);
-            m.tri(b + 1, a + 1, b);
         }
     }
     if inside_out {

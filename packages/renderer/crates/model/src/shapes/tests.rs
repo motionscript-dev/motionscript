@@ -157,6 +157,9 @@ fn rounded(points: &[[f32; 2]]) {
     let shape = Shape::Lathe { points: points.iter().map(|p| p.map(|v| v as f64)).collect(), smooth: false, steps: 1, segments: 9, turn: Turn::FULL, capped: false };
     let mut t = before::lathe(points, 9.0, 0.0, std::f32::consts::TAU);
     t.normals.iter_mut().for_each(|n| *n = glam::Vec3::from(*n).normalize().to_array());
+    // It counted points for v, and not how far apart they are.
+    let far = |j: usize| points[..=j].windows(2).map(|p| glam::Vec2::from(p[0]).distance(p[1].into())).sum::<f32>();
+    t.uvs.iter_mut().enumerate().for_each(|(i, uv)| uv[1] = far(i % points.len()) / far(points.len() - 1));
     same("lathe", &shape, &t);
 }
 

@@ -251,12 +251,14 @@ export function facesOf(s: PlainShape3D): readonly string[] {
     const has = (top: boolean, bottom: boolean) => all.filter((f) => f === "side" || (f === "top" ? top : f === "bottom" ? bottom : ends));
     if (s.op === "tube") return s.capped && !s.closed ? all : ["side"];
     if (s.op !== "sphere" && s.op !== "cylinder" && s.op !== "torus" && s.op !== "lathe") return all;
-    if (!s.capped) return ["side"];
+    const drawn = s.op === "lathe" ? flatEnds(s.points) : [];
+    if (!s.capped) return all.filter((f) => f === "side" || drawn.includes(f));
     if (s.op === "sphere") return has(s.latitude[0] > 1e-7, s.latitude[0] + s.latitude[1] < 180 - 1e-7);
     if (s.op !== "lathe") return s.op === "torus" ? has(false, false) : has(s.top > 0, s.bottom > 0);
     const first = s.points[0], last = s.points[s.points.length - 1];
     const eps = Math.max(...s.points.map((p) => Math.abs(p[0]) + Math.abs(p[1]))) * 1e-9;
     if (Math.hypot(first[0] - last[0], first[1] - last[1]) <= eps) return has(false, false);
+    const top = drawn.includes("top"), bottom = drawn.includes("bottom");
     // Which end is up is which way the profile runs, joined along the axis.
     let area = 0, before: D2 = [0, first[1]];
     for (const p of [...s.points, [0, last[1]] as const]) {
@@ -265,6 +267,36 @@ export function facesOf(s: PlainShape3D): readonly string[] {
     }
     area += before[0] * first[1];
     const [up, down] = area > 0 ? [last, first] : [first, last];
-    return has(up[0] > eps, down[0] > eps);
+    const faces = has(top || up[0] > eps, bottom || down[0] > eps);
+    // Of flat discs, a part of a turn has no cut to show.
+    const flat = s.points.every((p, i) => i === 0 || Math.max(p[0], s.points[i - 1][0]) <= eps || Math.abs(p[1] - s.points[i - 1][1]) <= eps);
+    return flat ? faces.filter((f) => f !== "start" && f !== "end") : faces;
+}
+
+/** The ends of a lathe's profile that go flat to the axis from a sharp corner, which are faces as those closed for it are. As `lathe` in the modeler's `primitives.rs` has it. */
+function flatEnds(given: readonly D2[]): string[] {
+    const apart = (a: D2, b: D2) => Math.hypot(a[0] - b[0], a[1] - b[1]) >= 1e-12;
+    const points: D2[] = [], twice: boolean[] = [];
+    for (const p of given) {
+        if (points.length > 0 && !apart(points[points.length - 1], p)) twice[twice.length - 1] = true;
+        else {
+            points.push(p);
+            twice.push(false);
+        }
+    }
+    const n = points.length, eps = 1e-9 * Math.max(...points.flat().map(Math.abs));
+    if (n < 3 || !apart(points[0], points[n - 1])) return [];
+    const heights = points.map((p) => p[1]), low = Math.min(...heights), high = Math.max(...heights);
+    const sharp = (j: number) => {
+        const [a, b] = [j - 1, j].map((i) => [points[i + 1][0] - points[i][0], points[i + 1][1] - points[i][1]]);
+        return twice[j] || a[0] * b[0] + a[1] * b[1] < Math.cos((75 * Math.PI) / 180) * Math.hypot(...a) * Math.hypot(...b);
+    };
+    return [[0, 1], [n - 1, -1]].flatMap(([from, step]) => {
+        const [r, y] = points[from], face = y <= low + eps ? "bottom" : "top";
+        if (r > eps || (face === "top" && y < high - eps)) return [];
+        let last = from;
+        while (points[last + step] && Math.abs(points[last + step][1] - y) <= eps) last += step;
+        return last > 0 && last < n - 1 && last !== from && sharp(last) ? [face] : [];
+    });
 }
 

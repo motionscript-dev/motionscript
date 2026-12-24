@@ -62,6 +62,32 @@ describe("solids", () => {
         }
     });
 
+    it("have the faces core says a lathe has", async () => {
+        const { plainNames, Solid } = await import("@motionscript/core");
+        let seed = 7;
+        const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+        const seen = new Set<string>();
+        for (let i = 0; i < 400; i++) {
+            // On a coarse grid, for flat ends, points on the axis and points given twice.
+            const inner = Array.from({ length: 1 + Math.floor(random() * 5) }, (): [number, number] => [Math.floor(random() * 4) / 3, Math.floor(random() * 4) / 3]);
+            const points = [[random() < 0.7 ? 0 : 0.5, 0], ...inner, [random() < 0.7 ? 0 : 0.5, 1]].flatMap((p) => (random() < 0.2 ? [p, p] : [p])) as [number, number][];
+            const smooth = random() < 0.3;
+            const solid = Solid.lathe({ points, smooth, capped: random() < 0.7, sweep: random() < 0.3 ? 200 : 360, segments: 5 });
+            const plain = solid.plain();
+            if (!plain) continue;
+            const { told } = buildSolid(JSON.stringify(solid.faced().recipe));
+            const { parts, issues = [] } = JSON.parse(told) as { parts?: string[]; issues?: { message: string }[] };
+            // Profiles that cross themselves are refused for that.
+            expect(issues.filter((issue) => issue.message.includes("face")), JSON.stringify(points)).toEqual([]);
+            // The modeler goes by the straight line, and a smooth one can swing out of what is flat.
+            if (!parts || issues.length > 0 || smooth) continue;
+            const names = plainNames(plain);
+            expect(parts.filter((part) => !names.includes(part)), JSON.stringify(points)).toEqual([]);
+            seen.add([...names].sort().join());
+        }
+        expect(seen.size).toBeGreaterThan(5);
+    });
+
     it("say what is wrong with a recipe", () => {
         const { told, positions } = buildSolid('{"v":1,"root":"a","nodes":{"a":{"op":"boks"}}}');
         expect(positions).toHaveLength(0);

@@ -174,6 +174,10 @@ describe("the faces of a plain shape", () => {
         expect(names(Solid.torus())).toEqual(["side"]);
         expect(names(Solid.lathe({ points: [[1, 0], [0, 1]] }))).toEqual(["side", "bottom"]);
         expect(names(Solid.lathe({ points: [[0, 1], [1, 0]] }))).toEqual(["side", "bottom"]);
+        const bottle = (points: [number, number][], capped = true) => names(Solid.lathe({ points, capped }));
+        expect(bottle([[0, 0], [1, 0], [1, 2], [0, 2]])).toEqual(["side", "top", "bottom"]);
+        expect(bottle([[0, 0], [1, 0], [1, 2], [0, 2]], false)).toEqual(["side", "top", "bottom"]);
+        expect(bottle([[0, 0], [1, 0], [1, 1], [0, 2]])).toEqual(["side", "bottom"]);
         expect(plainNames(Solid.cylinder().plain()!, true)).toEqual(["side", "top", "bottom", "start", "end"]);
         expect(Solid.sphere().faced().recipe.nodes.sphere.faces).toEqual({ side: "side" });
     });
