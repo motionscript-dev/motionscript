@@ -1,6 +1,8 @@
 // Per-frame cost of a 3D scene, drawn by the native renderer on this machine's GPU.
 //
 //     tsx scripts/bench-3d.ts [scene ...] [--samples 40] [--rounds 3] [--json out/bench-3d.json]
+//         [--shadows off|low|medium|high]   # in place of the scene's own
+//         [--sizes 1080,2160]
 //
 // GPU: the 3D scene's own passes, by the timestamps the GPU writes around each (this script turns them on with
 // `MS_GPU_TIMERS=1`; an adapter without timestamp queries reports none). A tile-based GPU runs one pass's vertices
@@ -38,7 +40,6 @@ interface Renderer {
 }
 
 const WARMUP = 10;
-const SIZES = [{ label: '1920×1080', scale: 2 }, { label: '3840×2160', scale: 4 }];
 const FRAME = 29;
 const HEAVY = { id: 'real-product', scale: 4 };
 
@@ -50,6 +51,8 @@ const option = (name: string, fallback: string) => {
 const samples = Number(option('--samples', '40'));
 const rounds = Number(option('--rounds', '3'));
 const json = option('--json', '');
+const shadows = option('--shadows', '');
+const SIZES = option('--sizes', '1080,2160').split(',').map((lines) => ({ label: `${(Number(lines) * 16) / 9}×${lines}`, scale: Number(lines) / 540 }));
 const scenes = argv.length > 0 ? argv : ['view3d-basic', 'real-product', 'real-room', 'real-outdoor', 'real-organic'];
 
 const set = NativeRenderer.prototype.set_scene3d;
@@ -130,7 +133,10 @@ const holder = newEngine();
 /** A canvas caps its 3D buffer at twice its layout size, which would draw 4K at 1080p and scale it up. */
 function uncapped(clip: CompositionDocument): CompositionDocument {
     const copy = structuredClone(clip) as unknown as { nodes: Array<{ type: string; props: Record<string, unknown> }> };
-    for (const node of copy.nodes) if (node.type === 'canvas3d') node.props.maxPixelRatio = 4;
+    for (const node of copy.nodes) if (node.type === 'canvas3d') {
+        node.props.maxPixelRatio = 4;
+        if (shadows) node.props.shadows = shadows === 'off' ? false : shadows;
+    }
     return copy as unknown as CompositionDocument;
 }
 

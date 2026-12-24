@@ -1,5 +1,5 @@
 //! A material as a draw reads it: its uniform block, the pictures it binds, and what its pipeline must have compiled in;
-//! and the shadow pass of a mesh whose heights move it.
+//! and the shadow pass of a mesh whose heights move it, or that is cut out.
 
 use super::*;
 
@@ -158,38 +158,26 @@ impl Renderer3D {
 }
 
 impl Shared3D {
-    /// A displaced mesh's shadow pass: `mesh/vertex.wgsl`'s `vs_displaced_shadow`, over the main pass's groups and the shadow
-    /// layer's projection in group 3.
-    pub(super) fn displaced_shadow_pipeline(&self, cull: u8, cw: bool, shape: VertexShape) -> wgpu::RenderPipeline {
-        self.displaced_pipelines
-            .borrow_mut()
-            .entry((cull, cw, shape))
-            .or_insert_with(|| self.make_displaced_shadow(cull, cw, shape))
-            .clone()
+    /// The shadow pass of a mesh its heights move, or of one that is cut out: `vs_dressed_shadow` of `mesh/vertex.wgsl`, over the main
+    /// pass's groups and the shadow layer's projection in group 3.
+    pub(super) fn dressed_shadow_pipeline(&self, cut: bool, shape: VertexShape) -> wgpu::RenderPipeline {
+        self.dressed_shadow_pipelines.borrow_mut().entry((cut, shape)).or_insert_with(|| self.make_dressed_shadow(cut, shape)).clone()
     }
 
-    pub(super) fn make_displaced_shadow(&self, cull: u8, cw: bool, shape: VertexShape) -> wgpu::RenderPipeline {
-        let layout = self.displaced_layout.get_or_init(|| {
+    pub(super) fn make_dressed_shadow(&self, cut: bool, shape: VertexShape) -> wgpu::RenderPipeline {
+        let layout = self.dressed_shadow_layout.get_or_init(|| {
             self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("r3d-displaced-shadow"),
+                label: Some("r3d-dressed-shadow"),
                 bind_group_layouts: &[Some(&self.frame_layout), Some(&self.draw_layout), Some(&self.maps_layout), Some(&self.shadow_layout)],
                 immediate_size: 0,
             })
         });
         let layouts = user::vertex_layouts(shape);
         self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("r3d-displaced-shadow"),
+            label: Some("r3d-dressed-shadow"),
             layout: Some(layout),
-            vertex: wgpu::VertexState { module: &self.module, entry_point: Some("vs_displaced_shadow"), compilation_options: Default::default(), buffers: &layouts },
-            primitive: wgpu::PrimitiveState {
-                front_face: if cw { wgpu::FrontFace::Cw } else { wgpu::FrontFace::Ccw },
-                cull_mode: match cull {
-                    1 => Some(wgpu::Face::Back),
-                    2 => Some(wgpu::Face::Front),
-                    _ => None,
-                },
-                ..Default::default()
-            },
+            vertex: wgpu::VertexState { module: &self.module, entry_point: Some("vs_dressed_shadow"), compilation_options: Default::default(), buffers: &layouts },
+            primitive: Default::default(),
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: DEPTH_FORMAT,
                 depth_write_enabled: Some(true),
@@ -198,7 +186,7 @@ impl Shared3D {
                 bias: Default::default(),
             }),
             multisample: Default::default(),
-            fragment: None,
+            fragment: cut.then(|| wgpu::FragmentState { module: &self.module, entry_point: Some("fs_cut_shadow"), compilation_options: Default::default(), targets: &[] }),
             multiview_mask: None,
             cache: None,
         })

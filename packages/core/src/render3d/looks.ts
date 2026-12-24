@@ -13,7 +13,7 @@ export type Look3D =
     /** A model's own materials, with what is different in them. */
     | { readonly kind: "model"; readonly src: string; readonly parts?: MaterialParts3D }
     /** What a scene does with all it draws. */
-    | { readonly kind: "frame"; readonly fog?: boolean; readonly occlusion?: boolean; readonly reflections?: boolean; readonly background?: boolean };
+    | { readonly kind: "frame"; readonly fog?: boolean; readonly occlusion?: boolean; readonly reflections?: boolean; readonly background?: boolean; readonly shadows?: boolean };
 
 const PICTURE = "picture";
 
@@ -56,6 +56,7 @@ export function looksOf3D(g3: Graphics3D | Scene3D): Look3D[] {
             ...(post.has("ssao") && { occlusion: true }),
             ...(post.has("ssr") && { reflections: true }),
             ...(g3.environmentDescriptor()?.background && { background: true }),
+            ...(g3.shadowSettings()?.enabled && { shadows: true }),
         };
         if (Object.keys(frame).length > 0) add({ kind: "frame", ...frame });
     }

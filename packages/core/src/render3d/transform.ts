@@ -1,41 +1,18 @@
 import type { Euler3, Quaternion, Vector3Input } from "./vector3";
 
-/** Shadow tuning for a light. `mapSize`, `near`, `far`, `bias` and `normalBias` are derived by the renderer (the right bias depends on scene scale); {@link params} is applied straight onto the light's `shadow` object for the rare scene that overrides one. */
-export interface ShadowOptions3D {
-    /** 0 hard-edged → 1 very soft. Default 0.5. */
-    softness?: number;
-    /** Half-extent of a directional light's orthographic shadow frustum, world units. Sized to the scene bounds when omitted; too large is blocky, too small clips. */
-    extent?: number;
-    /** Escape hatch, assigned onto the renderer's shadow object. */
-    params?: Record<string, unknown>;
-}
-
-/**
- * A node's relationship to shadows. Objects default to `true` (cast and receive) with the viewport's own `shadows`
- * switch deciding, so enabling shadows is enough without tagging every mesh. For a light it says whether it casts a
- * shadow map, and the object form tunes that map.
- *
- * Every light casting by default is a real cost once shadows are on (a point light needs a six-face cube map):
- * turn fill lights off with `shadow={false}` and leave the key light casting.
- */
-export type Shadow3D = boolean | "cast" | "receive" | ShadowOptions3D;
+/** An object's relationship to shadows. The default is `true` (cast and receive), with the viewport's own `shadows` switch deciding, so enabling shadows is enough without tagging every mesh. */
+export type Shadow3D = boolean | "cast" | "receive";
 
 export function shadowCasts(mode: Shadow3D | undefined): boolean {
     if (mode === undefined || mode === true) return true;
     if (mode === false) return false;
-    return mode === "cast" || typeof mode === "object";
+    return mode === "cast";
 }
 
 export function shadowReceives(mode: Shadow3D | undefined): boolean {
     if (mode === undefined || mode === true) return true;
     if (mode === false) return false;
-    return mode === "receive" || typeof mode === "object";
-}
-
-/** A light's shadow tuning, or `null` when it casts none. */
-export function resolveShadowOptions3D(mode: Shadow3D | undefined): ShadowOptions3D | null {
-    if (!shadowCasts(mode)) return null;
-    return typeof mode === "object" ? mode : {};
+    return mode === "receive";
 }
 
 /**

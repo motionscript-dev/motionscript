@@ -103,8 +103,8 @@ fn billboard(corner: vec3f, center: vec3f, size: f32) -> vec3f {
     return center + (right * corner.x + up * corner.y) * size;
 }
 
-// One light at a point: the direction to it, its colour there and what reaches it.
-fn ms_light(i: u32, world: vec3f, normal: vec3f, pixel: vec2f) -> Light {
+// One light at a point: the direction to it, its colour there and what reaches it; `in_air`: a point of no surface.
+fn ms_light(i: u32, world: vec3f, normal: vec3f, pixel: vec2f, in_air: bool) -> Light {
     let light = ms_frame.lights[i];
     let kind = u32(light.info.x);
     var out = Light(vec3f(0.0, 1.0, 0.0), vec3f(0.0), 1.0);
@@ -115,8 +115,12 @@ fn ms_light(i: u32, world: vec3f, normal: vec3f, pixel: vec2f) -> Light {
     out.direction = incident.direction;
     out.color = incident.color;
     let slot = i32(light.info.y);
-    if (ms_frame.tone.z > 0.5 && slot >= 0) {
-        out.shadow = ms_get_shadow(slot, world, normal, pixel);
+    if (ms_SHADOWS && ms_frame.tone.z > 0.5 && slot >= 0) {
+        if (in_air) {
+            out.shadow = ms_air_shadow(slot, world);
+        } else {
+            out.shadow = ms_get_shadow(slot, world, normal, pixel, false);
+        }
     }
     return out;
 }
@@ -125,23 +129,12 @@ fn ms_light_count() -> u32 {
     return u32(ms_frame.tone.w);
 }
 
-// The scene's main light here: its first sun, else its first other light.
+// The scene's main light here: its strongest sun, else its strongest lamp or spot.
 fn main_light(in: SurfaceIn) -> Light {
-    var pick = ms_light_count();
-    for (var i = 0u; i < ms_light_count(); i++) {
-        let kind = u32(ms_frame.lights[i].info.x);
-        if (kind == 2u) {
-            pick = i;
-            break;
-        }
-        if ((kind == 3u || kind == 4u) && pick == ms_light_count()) {
-            pick = i;
-        }
-    }
-    if (pick == ms_light_count()) {
+    if (ms_frame.ambient.w < 0.0) {
         return Light(vec3f(0.0, 1.0, 0.0), vec3f(0.0), 1.0);
     }
-    return ms_light(pick, in.world, in.normal, in.pixel);
+    return ms_light(u32(ms_frame.ambient.w), in.world, in.normal, in.pixel, false);
 }
 
 // All the light arriving at a point in space, shadows included: what fog and smoke scatter.
@@ -153,7 +146,7 @@ fn light_at(world: vec3f) -> vec3f {
             sum += mix(light.ground.rgb, light.color.rgb, 0.5) * 0.31830988;
             continue;
         }
-        let l = ms_light(i, world, vec3f(0.0), vec2f(0.0));
+        let l = ms_light(i, world, vec3f(0.0), vec2f(0.0), true);
         sum += l.color * l.shadow * 0.31830988;
     }
     return sum;
@@ -161,12 +154,10 @@ fn light_at(world: vec3f) -> vec3f {
 
 // How much of the main light reaches a point in space, 0 to 1.
 fn shadow_at(world: vec3f) -> f32 {
-    for (var i = 0u; i < ms_light_count(); i++) {
-        if (u32(ms_frame.lights[i].info.x) == 2u) {
-            return ms_light(i, world, vec3f(0.0), vec2f(0.0)).shadow;
-        }
+    if (ms_frame.ambient.w < 0.0) {
+        return 1.0;
     }
-    return 1.0;
+    return ms_light(u32(ms_frame.ambient.w), world, vec3f(0.0), vec2f(0.0), true).shadow;
 }
 
 // The light from the scene's environment in a direction.

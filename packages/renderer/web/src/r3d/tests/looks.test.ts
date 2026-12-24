@@ -9,6 +9,7 @@ const words = (look: Look3D) => [...encodeLook3D(look)];
 describe("a look", () => {
     it("is what a frame does, or a drawable's kind and its material", () => {
         expect(words({ kind: "frame", fog: true, reflections: true })).toEqual([5, 0]);
+        expect(words({ kind: "frame", shadows: true })).toEqual([16, 0]);
         expect(words({ kind: "sprite", material: Mat.lit({}) }).slice(0, 3)).toEqual([0, 1, 3]);
     });
 

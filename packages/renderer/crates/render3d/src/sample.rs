@@ -59,24 +59,43 @@ impl Sample3D {
         shear * view
     }
 
-    /// Where a light at `position` aimed at `target` casts its shadow from in this sample: moved across a disk
-    /// facing the target whose radius subtends an angle growing with `softness` (0…1), so the averaged shadow has a
-    /// penumbra as wide as the occluder is far from what it shades.
-    pub fn light(&self, position: Vec3, target: Vec3, softness: f32) -> Vec3 {
-        if !self.active || !(softness > 0.0) {
+    /// The way to the part of a sun this sample's shadow is cast from: `to_light` is the way to its middle, `spread` half
+    /// the angle it is wide.
+    pub fn sun(&self, to_light: Vec3, spread: f32) -> Vec3 {
+        if !self.active || !(spread > 0.0) {
+            return to_light;
+        }
+        (to_light + self.across(to_light) * spread.tan()).normalize_or_zero()
+    }
+
+    /// The part of a lamp at `position` this sample's shadow is cast from. A spot, `facing` the light's way back, is a disk; a bare
+    /// lamp looks like one from every side.
+    pub fn lamp(&self, position: Vec3, radius: f32, facing: Option<Vec3>) -> Vec3 {
+        if !self.active || !(radius > 0.0) {
             return position;
         }
-        let axis = position - target;
-        let distance = axis.length();
-        if !(distance > 0.0) {
-            return position;
-        }
-        let dir = axis / distance;
-        let side = if dir.y.abs() < 0.99 { dir.cross(Vec3::Y) } else { dir.cross(Vec3::X) }.normalize();
-        let up = side.cross(dir);
+        position + radius * facing.map_or_else(|| self.ball(), |way| self.across(way))
+    }
+
+    /// A point on the unit disk that faces `way`.
+    fn across(&self, way: Vec3) -> Vec3 {
+        let (side, up) = way.any_orthonormal_pair();
         let (u, v) = disk(self.light[0], self.light[1]);
-        let radius = distance * (0.01 + 0.09 * softness.min(1.0)).tan();
-        position + (side * u + up * v) * radius
+        side * u + up * v
+    }
+
+    /// A point in the unit ball, thicker towards its skin (1/√(1−r²)), so that it lies evenly over a disk from every side. The lens's
+    /// point is a third number: how much of the lens is nearer to its middle.
+    fn ball(&self) -> Vec3 {
+        let share = (self.lens[0] * self.lens[0] + self.lens[1] * self.lens[1]).min(1.0);
+        let mut turn = share.sqrt() * std::f32::consts::FRAC_PI_2;
+        for _ in 0..6 {
+            let off = turn - turn.sin() * turn.cos() - share * std::f32::consts::FRAC_PI_2;
+            turn = (turn - off / (2.0 * turn.sin().powi(2)).max(1e-3)).clamp(0.0, std::f32::consts::FRAC_PI_2);
+        }
+        let (z, around) = (self.light[0], self.light[1] * std::f32::consts::PI);
+        let flat = (1.0 - z * z).max(0.0).sqrt();
+        Vec3::new(flat * around.cos(), z, flat * around.sin()) * turn.sin()
     }
 }
 
@@ -90,7 +109,8 @@ mod tests {
         let m = Mat4::from_translation(Vec3::new(1.0, 2.0, 3.0));
         assert_eq!(s.jitter(m, 100, 100), m);
         assert_eq!(s.lens(m, 1.0, 5.0, 0.02), m);
-        assert_eq!(s.light(Vec3::ONE, Vec3::ZERO, 1.0), Vec3::ONE);
+        assert_eq!(s.sun(Vec3::Y, 0.1), Vec3::Y);
+        assert_eq!(s.lamp(Vec3::ONE, 0.5, None), Vec3::ONE);
     }
 
     #[test]
@@ -101,6 +121,25 @@ mod tests {
         assert!((on - Vec3::new(0.3, 0.1, -4.0)).length() < 1e-5);
         let near = view.transform_point3(Vec3::new(0.0, 0.0, -2.0));
         assert!(near.x.abs() > 1e-3);
+    }
+
+    #[test]
+    fn a_lamp_is_as_wide_from_every_side() {
+        // The share of a disk within half its radius is a quarter.
+        let mut within = [0.0f32; 3];
+        const N: usize = 4096;
+        for i in 0..N {
+            let at = |step: f64| (0.5 + (i + 1) as f64 * step).fract() as f32;
+            let lens = at(0.8191725134).sqrt();
+            let s = Sample3D { active: true, light: [2.0 * at(0.6710436067) - 1.0, 2.0 * at(0.5497004779) - 1.0], lens: [lens, 0.0], ..Default::default() };
+            let p = s.lamp(Vec3::ZERO, 1.0, None).to_array();
+            assert!(Vec3::from_array(p).length() <= 1.0001);
+            for (axis, count) in within.iter_mut().enumerate() {
+                let (a, b) = (p[(axis + 1) % 3], p[(axis + 2) % 3]);
+                *count += (a * a + b * b < 0.25) as u32 as f32 / N as f32;
+            }
+        }
+        assert!(within.iter().all(|w| (w - 0.25).abs() < 0.02), "{within:?}");
     }
 
     #[test]

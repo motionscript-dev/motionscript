@@ -140,7 +140,7 @@ describe('Canvas3D scene composition', () => {
         expect(ambient.light).toEqual({ type: 'ambient', intensity: 0.45, color: parseColor('#ffffff') });
         expect(ambient.transform).toBeUndefined();
 
-        expect(key.light).toEqual({ type: 'directional', intensity: 2.4, color: parseColor('#ffffff') });
+        expect(key.light).toEqual({ type: 'directional', intensity: 2.4, color: parseColor('#ffffff'), size: 2, shadow: false });
         expect(rim.light).toMatchObject({ type: 'directional', intensity: 0.84 });
         // The key and rim keep the directions of the rig's old positions.
         const along = (at: unknown, to: [number, number, number]) => {
@@ -166,7 +166,7 @@ describe('Canvas3D scene composition', () => {
         const recorded = lights(scene);
         expect(recorded.map((l) => l.light.type)).toEqual(['hemisphere', 'point', 'spot', 'area']);
         expect(recorded[1].transform).toEqual({ position: { x: 1, y: 2, z: 3 } });
-        expect(recorded[2].light).toMatchObject({ angle: 20, penumbra: 0.3, shadow: {} });
+        expect(recorded[2].light).toMatchObject({ angle: 20, penumbra: 0.3, size: 0.1, shadow: true });
         expect(recorded[3].transform).toMatchObject({ lookAt: { x: 0, y: 0, z: 0 } });
     });
 

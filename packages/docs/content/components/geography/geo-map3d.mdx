@@ -19,7 +19,7 @@ export default {
       props: { width: 1920, height: 1080, orbit: 60, elevation: 30, zoom: 7, tone: 'neutral', shadows: 'high',
                lights: [
                  { type: 'sky', sky: '#cfdcfa', ground: '#f0d8c4', intensity: 0.9 },
-                 { type: 'sun', color: '#ffe9d0', intensity: 3.4, orbit: 130, elevation: 38, shadow: { extent: 6 } },
+                 { type: 'sun', color: '#ffe9d0', intensity: 3.4, orbit: 130, elevation: 38, shadow: true },
                ] } },
     { id: 'boston', type: 'geoMap3d', parentId: 'view', layerOrder: 0,
       props: { longitude: -71.064, latitude: 42.3555, span: 6, width: 10, rise: 0, trees: '#a5bd86' } },

@@ -1,5 +1,4 @@
-// Depth-only pass for directional and spot shadow maps (three renders the
-// same with MeshDepthMaterial; only depth is kept).
+// What is nearest to a light: the depth-only pass of a shadow map.
 
 struct ShadowPassU {
     view_proj: mat4x4<f32>,
@@ -17,5 +16,8 @@ struct ShadowIn {
 @vertex
 fn vs_shadow(v: ShadowIn) -> @builtin(position) vec4<f32> {
     let model = mat4x4<f32>(v.m0, v.m1, v.m2, v.m3);
-    return shadow_pass.view_proj * model * vec4<f32>(v.position, 1.0);
+    var at = shadow_pass.view_proj * model * vec4<f32>(v.position, 1.0);
+    // Nearer to the light than its map begins still blocks it.
+    at.z = max(at.z, 0.0);
+    return at;
 }

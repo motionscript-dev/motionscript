@@ -170,9 +170,9 @@ impl Renderer3D {
             .clone()
     }
 
-    pub(super) fn user_shadow_pipeline(&self, program: &Program3D, cull: u8, cw: bool, shape: VertexShape) -> wgpu::RenderPipeline {
+    pub(super) fn user_shadow_pipeline(&self, program: &Program3D, shape: VertexShape) -> wgpu::RenderPipeline {
         let mut h = std::collections::hash_map::DefaultHasher::new();
-        ("shadow", cull, cw, shape).hash(&mut h);
+        ("shadow", shape).hash(&mut h);
         program
             .pipelines
             .borrow_mut()
@@ -184,15 +184,7 @@ impl Renderer3D {
                     label: Some("user-shadow"),
                     layout: Some(&layout),
                     vertex: wgpu::VertexState { module: &program.module, entry_point: Some("ms_vs_shadow"), compilation_options: Default::default(), buffers: &layouts },
-                    primitive: wgpu::PrimitiveState {
-                        front_face: if cw { wgpu::FrontFace::Cw } else { wgpu::FrontFace::Ccw },
-                        cull_mode: match cull {
-                            1 => Some(wgpu::Face::Back),
-                            2 => Some(wgpu::Face::Front),
-                            _ => None,
-                        },
-                        ..Default::default()
-                    },
+                    primitive: Default::default(),
                     depth_stencil: Some(wgpu::DepthStencilState {
                         format: DEPTH_FORMAT,
                         depth_write_enabled: Some(true),

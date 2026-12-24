@@ -10,8 +10,9 @@
  *   tsx scripts/wgpu-lane.ts --shard 1/2      # every other scene, for CI's parallel jobs
  *
  * A frame fails when the share of pixels pixelmatch marks as changed exceeds
- * the scene's `threshold` (percent; the file's default otherwise), or when it
- * or its baseline is missing, or when the frame is fully transparent: every
+ * the scene's `threshold` (percent; the file's default otherwise), when its
+ * light changed broadly but too softly for that (`soft`, see
+ * lib/soft-difference.ts), when it or its baseline is missing, or when the frame is fully transparent: every
  * scene fills its stage, and a renderer that silently draws nothing must
  * neither pass nor be recorded by `--update`. Needs `pnpm build:lib`.
  */
@@ -22,6 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { PNG } from 'pngjs';
 import pixelmatch from 'pixelmatch';
 import { FRAME_LABELS } from './lib/frames.ts';
+import { softDifference, type SoftDifference } from './lib/soft-difference.ts';
 
 const pkgRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const outDir = path.join(pkgRoot, 'out', 'wgpu');
@@ -33,6 +35,8 @@ interface Lane {
     threshold: number;
     /** pixelmatch's per-pixel colour distance (0 strict … 1 loose). */
     pixelThreshold: number;
+    /** The most a 32×32 block, and the whole picture, may change on average, in levels of 255. */
+    soft: SoftDifference;
     scenes: Record<string, { threshold?: number }>;
 }
 
@@ -78,7 +82,7 @@ if (update) {
 
 fs.rmSync(diffDir, { recursive: true, force: true });
 fs.mkdirSync(diffDir, { recursive: true });
-const results: Array<{ id: string; frame: string; mismatch: number | null; threshold: number; error?: string }> = [];
+const results: Array<{ id: string; frame: string; mismatch: number | null; threshold: number; soft?: SoftDifference; error?: string }> = [];
 for (const id of ids) {
     const threshold = lane.scenes[id].threshold ?? lane.threshold;
     for (const label of FRAME_LABELS) {
@@ -102,15 +106,20 @@ for (const id of ids) {
         const diff = new PNG({ width: a.width, height: a.height });
         const changed = pixelmatch(a.data, b.data, diff.data, a.width, a.height, { threshold: lane.pixelThreshold });
         const mismatch = (changed / (a.width * a.height)) * 100;
-        if (mismatch > threshold) fs.writeFileSync(path.join(diffDir, file), PNG.sync.write(diff));
-        results.push({ id, frame: label, mismatch, threshold });
+        const soft = softDifference(a.data, b.data, a.width, a.height);
+        const error = soft.block > lane.soft.block || soft.mean > lane.soft.mean
+            ? `the light changed by up to ${soft.block.toFixed(2)} levels in a 32×32 block (max ${lane.soft.block}), ${soft.mean.toFixed(2)} on average (max ${lane.soft.mean})`
+            : undefined;
+        if (mismatch > threshold || error) fs.writeFileSync(path.join(diffDir, file), PNG.sync.write(diff));
+        results.push({ id, frame: label, mismatch, threshold, soft, error });
     }
 }
 
-const failed = results.filter(r => r.mismatch === null || r.mismatch > r.threshold);
+const failed = results.filter(r => r.mismatch === null || r.mismatch > r.threshold || r.error);
 fs.writeFileSync(path.join(pkgRoot, 'out', 'wgpu-summary.json'), JSON.stringify({ failed: failed.length, results }, null, 2));
 for (const r of failed) {
-    console.log(`  ✗ ${r.id}.${r.frame}: ${r.error ?? `${r.mismatch!.toFixed(3)}% changed (max ${r.threshold}%)`}`);
+    const pixels = r.mismatch !== null && r.mismatch > r.threshold && `${r.mismatch.toFixed(3)}% changed (max ${r.threshold}%)`;
+    console.log(`  ✗ ${r.id}.${r.frame}: ${[pixels, r.error].filter(Boolean).join('; ')}`);
 }
 console.log(`\nwgpu lane: ${results.length - failed.length}/${results.length} frames match the baseline.`);
 process.exit(failed.length > 0 || shot.status !== 0 ? 1 : 0);

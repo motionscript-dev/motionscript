@@ -64,7 +64,7 @@ These functions are there to call:
 
 | Function | Gives |
 |---|---|
-| `main_light(in)` | The scene's main light at this point: `direction`, `color`, `shadow` |
+| `main_light(in)` | The scene's main light at this point, its strongest sun or, without one, its strongest lamp or spot: `direction`, `color`, `shadow` |
 | `light_at(world)`, `shadow_at(world)` | All the light arriving at a point, and how much of the main light reaches it |
 | `sky_light(dir, roughness)` | The environment's light from a direction |
 | `world_normal(n)`, `view_normal(n)` | A direction from the mesh's space to the world's; from the world's to the camera's |

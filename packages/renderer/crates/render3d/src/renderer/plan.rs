@@ -16,6 +16,7 @@ pub(super) struct Plan<'a> {
     pub(super) late_depth: bool,
     /// The opaque scene's depth and normals come first.
     pub(super) prepass: bool,
+    pub(super) shadows: bool,
     /// Some of the colour is a display colour already, and there is a tone curve to keep off it.
     pub(super) marks: bool,
     /// Where the layers array holds each picture. A pass draws into a later layer than any it reads.
@@ -72,6 +73,7 @@ impl<'a> Plan<'a> {
             effects,
             late_depth,
             prepass: occlusion.is_some() || ssr.is_some() || draws.uses & user_programs::USES_DEPTH != 0,
+            shadows: settings.shadows,
             marks: settings.tone as u32 != 0 && draws.marked(settings.fog > 0),
             indirect,
             mirrored,
@@ -88,6 +90,8 @@ impl<'a> Plan<'a> {
             (self.occlusion.is_some() || self.prepass && self.ssr.is_none(), does::OCCLUSION),
             (self.ssr.is_some(), does::REFLECTIONS),
             (background, does::BACKGROUND),
+            (self.shadows, does::SHADOWS),
+            (!self.shadows, does::UNSHADOWED),
         ]
         .iter()
         .fold(0, |all, (on, bit)| if *on { all | bit } else { all })

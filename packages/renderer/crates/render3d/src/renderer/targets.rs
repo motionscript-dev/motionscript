@@ -179,42 +179,73 @@ impl Renderer3D {
         }
     }
 
-    pub(super) fn ensure_shadow_maps(&mut self, layers: u32, size: u32) {
+    /// `reduced`: with each map's reductions (`shaders/reduce.wgsl`), for finding what blocks a light.
+    pub(super) fn ensure_shadow_maps(&mut self, layers: u32, size: u32, reduced: bool) {
         let layers = layers.max(1);
         let size = size.max(1);
-        if matches!(&self.shadow_tex, Some((_, _, l, s, _)) if *l == layers && *s == size) {
+        if matches!(&self.shadow_maps, Some(m) if m.key == (layers, size, reduced)) {
             return;
         }
-        if let Some((t, ..)) = self.shadow_tex.take() {
-            t.destroy();
+        if let Some(m) = self.shadow_maps.take() {
+            m.texture.destroy();
         }
-        let tex = self.device.create_texture(&wgpu::TextureDescriptor {
+        let levels = if reduced { mip_levels(size, size) - 1 } else { 1 };
+        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("r3d-shadow-maps"),
             size: wgpu::Extent3d { width: size, height: size, depth_or_array_layers: layers },
-            mip_level_count: 1,
+            mip_level_count: levels,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: DEPTH_FORMAT,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
-        let view = tex.create_view(&wgpu::TextureViewDescriptor {
+        let view = texture.create_view(&wgpu::TextureViewDescriptor {
             dimension: Some(wgpu::TextureViewDimension::D2Array),
             ..Default::default()
         });
-        let layer_views = (0..layers)
-            .map(|k| {
-                tex.create_view(&wgpu::TextureViewDescriptor {
-                    dimension: Some(wgpu::TextureViewDimension::D2),
-                    base_array_layer: k,
-                    array_layer_count: Some(1),
-                    ..Default::default()
-                })
+        let one = |layer: u32, level: u32| {
+            texture.create_view(&wgpu::TextureViewDescriptor {
+                dimension: Some(wgpu::TextureViewDimension::D2),
+                base_array_layer: layer,
+                array_layer_count: Some(1),
+                base_mip_level: level,
+                mip_level_count: Some(1),
+                ..Default::default()
             })
-            .collect();
-        self.shadow_tex = Some((tex, view, layers, size, layer_views));
+        };
+        let reductions = |layer: u32| {
+            let level = |level: u32| {
+                let from = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("r3d-reduce"),
+                    layout: &self.shared.reduce_layout,
+                    entries: &[
+                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&one(layer, level - 1)) },
+                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.shared.reduce_sampler) },
+                    ],
+                });
+                (from, one(layer, level))
+            };
+            (1..levels).map(level).collect()
+        };
+        let key = (layers, size, reduced);
+        let layers = (0..layers).map(|layer| (one(layer, 0), reductions(layer))).collect();
+        self.shadow_maps = Some(ShadowMaps { key, texture, view, layers });
     }
 }
+
+/// The shadow maps, one layer of a texture each.
+pub(super) struct ShadowMaps {
+    /// How many, how wide, and whether each has its reductions.
+    key: (u32, u32, bool),
+    pub(super) texture: wgpu::Texture,
+    /// All of them, as the meshes read them.
+    pub(super) view: wgpu::TextureView,
+    pub(super) layers: Vec<ShadowLayer>,
+}
+
+/// What a map is drawn into, and its reductions: what each is made from, and into.
+pub(super) type ShadowLayer = (wgpu::TextureView, Vec<(wgpu::BindGroup, wgpu::TextureView)>);
 
 pub(super) fn mip_levels(w: u32, h: u32) -> u32 {
     32 - w.max(h).leading_zeros()
