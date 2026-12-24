@@ -144,6 +144,8 @@ pub struct Source {
 }
 
 impl Source {
+    // Not inlined: there are a hundred calls.
+    #[inline(never)]
     fn push(&mut self, p: D3, n: D3, uv: D2) -> u32 {
         self.positions.push(p);
         self.normals.push(n);
@@ -151,10 +153,12 @@ impl Source {
         self.positions.len() as u32 - 1
     }
 
+    #[inline(never)]
     fn tri(&mut self, a: u32, b: u32, c: u32) {
         self.indices.extend_from_slice(&[a, b, c]);
     }
 
+    #[inline(never)]
     fn face(&mut self, f: u8) {
         let at = self.indices.len() as u32 / 3;
         if self.faces.last().is_none_or(|l| l.1 != f) {
@@ -163,6 +167,7 @@ impl Source {
     }
 
     /// A flat piece in one normal, wound to face `towards`.
+    #[inline(never)]
     fn flat(&mut self, face: u8, points: &[D3], uvs: &[D2], tris: &[[u32; 3]], towards: D3) {
         self.face(face);
         let mut sum = [0.0; 3];

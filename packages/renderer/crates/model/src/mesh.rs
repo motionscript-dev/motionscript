@@ -104,7 +104,7 @@ fn small<const N: usize>(v: [f64; N]) -> [f32; N] {
 
 impl Writer<'_> {
     fn part_of(&self, leaf: &Leaf, face: u8) -> usize {
-        let named = self.model.faces.get(&leaf.step).and_then(|f| f.iter().find(|f| f.0 == face)).map(|f| f.1);
+        let named = self.model.faces.get(&leaf.step).filter(|_| !leaf.look.all).and_then(|f| f.iter().find(|f| f.0 == face)).map(|f| f.1);
         named.or(leaf.look.part).map_or(self.tris.len() - 1, |p| p as usize)
     }
 

@@ -24,3 +24,31 @@ libm = "0.2"
 
 [dev-dependencies]
 glam = { version = "0.30", default-features = false, features = ["std"] }
+
+[[example]]
+name = "hashes"
+required-features = ["cases"]
+
+[[test]]
+name = "basics"
+required-features = ["cases"]
+
+[[test]]
+name = "bevel"
+required-features = ["cases"]
+
+[[test]]
+name = "fuzz"
+required-features = ["cases"]
+
+[[test]]
+name = "random"
+required-features = ["cases"]
+
+[[test]]
+name = "recipes"
+required-features = ["cases"]
+
+[[test]]
+name = "same"
+required-features = ["cases"]

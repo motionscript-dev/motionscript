@@ -7,7 +7,7 @@
 //! One grid serves the whole recipe. Its step is 1, 2 or 5 times a power of ten, so the numbers people write are on it
 //! exactly, and faces they mean to be flush are.
 
-use crate::fast::FastMap;
+use crate::fast::{FastMap, sort_ids};
 use crate::fields::Issue;
 use crate::math::*;
 use crate::recipe::{Copy, Look, Op, Recipe, Uv};
@@ -52,11 +52,13 @@ pub struct Seen {
     /// With the space it is laid out in.
     pub uv: Option<(Uv, Affine)>,
     pub crease: Option<f64>,
+    /// `part` holds for faces that have names of their own as well.
+    pub all: bool,
 }
 
 impl Seen {
     fn or(self, o: &Seen) -> Seen {
-        Seen { part: self.part.or(o.part), uv: self.uv.or(o.uv), crease: self.crease.or(o.crease) }
+        Seen { part: self.part.or(o.part), uv: self.uv.or(o.uv), crease: self.crease.or(o.crease), all: if self.part.is_some() { self.all } else { o.all } }
     }
 }
 
@@ -243,7 +245,7 @@ impl Maker<'_> {
     }
 
     fn seen(&mut self, look: &Look, place: &Affine) -> Seen {
-        Seen { part: look.part.as_ref().map(|p| self.part(p)), uv: look.uv.map(|u| (u, *place)), crease: look.crease }
+        Seen { part: look.part.as_ref().map(|p| self.part(p)), uv: look.uv.map(|u| (u, *place)), crease: look.crease, all: false }
     }
 
     fn space(&mut self, step: usize) -> Result<usize, Issue> {
@@ -264,7 +266,8 @@ impl Maker<'_> {
         let recipe = self.recipe;
         let s = &recipe.steps[step];
         let place = around.after(&s.place);
-        let look = self.seen(&s.look, &place).or(&outer);
+        let own = self.seen(&s.look, &place);
+        let look = own.or(&outer);
         let around = |items: &[Item]| {
             items.iter().fold(Bounds::EMPTY, |mut b, i| {
                 b.join(&i.bounds);
@@ -294,7 +297,7 @@ impl Maker<'_> {
                     items.push(self.lay_out(*c, &place, look, leaves, surfaces)?);
                 }
                 // Steel that is cut shows steel, unless the cutter says what it shows.
-                let cut = Seen { crease: None, ..leaves[first].look };
+                let cut = Seen { crease: None, all: false, ..leaves[first].look };
                 leaves[cutters..].iter_mut().for_each(|l| l.look = l.look.or(&cut));
                 let of = items;
                 Item { bounds: of[0].bounds, what: What::Op { kind: Kind::Subtract, step, of } }
@@ -307,12 +310,13 @@ impl Maker<'_> {
                 let of = self.lay_out_all(of, &place, look, leaves, surfaces)?;
                 Item { bounds: around(&of), what: What::Apart(of) }
             }
-            Op::Copies { of, at, join } => {
+            Op::Copies { of, at, join, restyle } => {
                 let space = self.space(*of)?;
                 let inner = &self.spaces[space];
                 let mut items = Vec::with_capacity(at.len() * inner.pieces.len());
+                let own = restyle.then_some(Seen { all: own.part.is_some(), ..own });
                 for c in at {
-                    copy(space, inner, c, &place, &look, leaves, surfaces, &mut items);
+                    copy(space, inner, c, &place, (&look, own.as_ref()), leaves, surfaces, &mut items);
                 }
                 let solid = inner.joins && inner.leaves.iter().all(|l| self.shapes[l.shape].open.is_none());
                 let bounds = around(&items);
@@ -337,13 +341,13 @@ impl Maker<'_> {
 
 /// One copy of a space's pieces and leaves.
 #[allow(clippy::too_many_arguments)]
-fn copy(space: usize, inner: &Space, c: &Copy, around: &Affine, look: &Seen, leaves: &mut Vec<Leaf>, surfaces: &mut u32, items: &mut Vec<Item>) {
+fn copy(space: usize, inner: &Space, c: &Copy, around: &Affine, (look, over): (&Seen, Option<&Seen>), leaves: &mut Vec<Leaf>, surfaces: &mut u32, items: &mut Vec<Item>) {
     let place = around.after(&c.place);
     let from = leaves.len();
     leaves.extend(inner.leaves.iter().map(|l| Leaf {
         place: place.after(&l.place),
         base: l.base + *surfaces,
-        look: Seen { uv: l.look.uv.map(|(u, a)| (u, place.after(&a))), ..l.look }.or(look),
+        look: over.copied().unwrap_or_default().or(&Seen { uv: l.look.uv.map(|(u, a)| (u, place.after(&a))), ..l.look }).or(look),
         ..l.clone()
     }));
     let hop = (c.hop.0 != 0.0).then(|| (c.hop.0, around.dir(c.hop.1)));
@@ -440,10 +444,10 @@ fn clusters(items: Vec<Item>, slack: f64) -> Vec<Vec<Item>> {
     items.iter().for_each(|i| all.join(&i.bounds));
     let wide = |k: usize| all.hi[k] - all.lo[k];
     let k = (0..3).fold(0, |a, b| if wide(b) > wide(a) { b } else { a });
-    let mut order: Vec<usize> = (0..n).collect();
-    order.sort_by(|a, b| items[*a].bounds.lo[k].total_cmp(&items[*b].bounds.lo[k]).then(a.cmp(b)));
+    let mut order: Vec<u32> = (0..n as u32).collect();
+    sort_ids(&mut order, &mut |a, b| items[a as usize].bounds.lo[k].total_cmp(&items[b as usize].bounds.lo[k]));
     let mut open: Vec<usize> = Vec::new();
-    for i in order {
+    for i in order.into_iter().map(|i| i as usize) {
         let b = &items[i].bounds;
         open.retain(|o| items[*o].bounds.hi[k] + slack >= b.lo[k]);
         for o in &open {

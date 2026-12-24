@@ -1,4 +1,5 @@
-//! A static box tree: items in Morton order, boxes over runs of four, over runs of four of those.
+//! A static box tree: items in an order that keeps near ones together, boxes over runs of four, over runs of four of
+//! those.
 
 use crate::exact::V3;
 
@@ -32,7 +33,8 @@ impl Aabb {
     /// Touching counts.
     #[inline]
     pub fn meets(&self, o: &Aabb) -> bool {
-        (0..3).all(|i| self.lo[i] <= o.hi[i] && o.lo[i] <= self.hi[i])
+        let on = |i: usize| (self.lo[i] <= o.hi[i]) & (o.lo[i] <= self.hi[i]);
+        on(0) & on(1) & on(2)
     }
 }
 
@@ -42,31 +44,33 @@ pub struct Bvh {
     levels: Vec<Vec<Aabb>>,
 }
 
-fn spread(v: u64) -> u64 {
-    let mut x = v & 0x1f_ffff;
-    x = (x | x << 32) & 0x1f00000000ffff;
-    x = (x | x << 16) & 0x1f0000ff0000ff;
-    x = (x | x << 8) & 0x100f00f00f00f00f;
-    x = (x | x << 4) & 0x10c30c30c30c30c3;
-    (x | x << 2) & 0x1249249249249249
+/// Orders the items so that every run of four, sixteen and so on lies together: halved where they spread most, at a
+/// whole number of runs.
+fn halve(items: &mut [([i64; 3], u32)]) {
+    if items.len() <= 4 {
+        return;
+    }
+    let (mut lo, mut hi) = ([i64::MAX; 3], [i64::MIN; 3]);
+    for (c, _) in items.iter() {
+        (0..3).for_each(|k| (lo[k], hi[k]) = (lo[k].min(c[k]), hi[k].max(c[k])));
+    }
+    let k = (0..3).max_by_key(|&k| hi[k] - lo[k]).unwrap();
+    let mut run = 4;
+    while run * 4 < items.len() {
+        run *= 4;
+    }
+    let at = items.len().div_ceil(run).div_ceil(2) * run;
+    items.select_nth_unstable_by_key(at, |i| (i.0[k], i.1));
+    let (a, b) = items.split_at_mut(at);
+    halve(a);
+    halve(b);
 }
 
 impl Bvh {
     pub fn new(boxes: &[Aabb]) -> Bvh {
-        let mut all = Aabb::EMPTY;
-        for b in boxes {
-            all.join(b);
-        }
-        let mut keyed: Vec<(u64, u32)> = boxes
-            .iter()
-            .enumerate()
-            .map(|(i, b)| {
-                // Sums of two 27-bit corners, brought to 21 bits per axis.
-                let c = |k: usize| ((b.lo[k] as i64 + b.hi[k] as i64 - 2 * all.lo[k] as i64) >> 8) as u64;
-                (spread(c(0)) | spread(c(1)) << 1 | spread(c(2)) << 2, i as u32)
-            })
-            .collect();
-        keyed.sort_unstable();
+        let mut keyed: Vec<([i64; 3], u32)> =
+            boxes.iter().enumerate().map(|(i, b)| (std::array::from_fn(|k| b.lo[k] as i64 + b.hi[k] as i64), i as u32)).collect();
+        halve(&mut keyed);
         let items: Vec<u32> = keyed.iter().map(|k| k.1).collect();
         let mut levels = vec![items.iter().map(|&i| boxes[i as usize]).collect::<Vec<_>>()];
         while levels[levels.len() - 1].len() > 4 {
@@ -85,22 +89,22 @@ impl Bvh {
 
     pub fn query(&self, q: &Aabb, stack: &mut Vec<(u32, u32)>, mut hit: impl FnMut(u32)) {
         stack.clear();
-        let top = self.levels.len() - 1;
-        for i in 0..self.levels[top].len() {
-            stack.push((top as u32, i as u32));
-        }
-        while let Some((level, i)) = stack.pop() {
-            if !self.levels[level as usize][i as usize].meets(q) {
-                continue;
-            }
-            if level == 0 {
-                hit(self.items[i as usize]);
-            } else {
-                let below = self.levels[level as usize - 1].len() as u32;
-                for c in i * 4..(i * 4 + 4).min(below) {
-                    stack.push((level - 1, c));
+        let mut look = |level: usize, from: usize, to: usize, stack: &mut Vec<(u32, u32)>| {
+            let boxes = &self.levels[level];
+            for (i, b) in boxes[from..to.min(boxes.len())].iter().enumerate() {
+                if !b.meets(q) {
+                    continue;
+                }
+                if level == 0 {
+                    hit(self.items[from + i]);
+                } else {
+                    stack.push((level as u32 - 1, (from + i) as u32));
                 }
             }
+        };
+        look(self.levels.len() - 1, 0, 4, stack);
+        while let Some((level, i)) = stack.pop() {
+            look(level as usize, i as usize * 4, i as usize * 4 + 4, stack);
         }
     }
 }

@@ -4,6 +4,7 @@
 //! edges meet only at corners.
 
 use crate::exact::{Plane, Point, turn};
+use crate::fast::sort_ids;
 use std::cmp::Ordering;
 use std::collections::VecDeque;
 
@@ -33,18 +34,16 @@ pub fn triangulate(points: &[Point], edges: &[Edge], i: usize, j: usize, rank: &
     let at = |v: u32| &points[v as usize];
     order.sort_unstable();
     order.dedup();
-    order.sort_by(|&a, &b| match at(a).cmp_axis(at(b), i) {
+    sort_ids(&mut order, &mut |a, b| match at(a).cmp_axis(at(b), i) {
         Ordering::Equal => at(a).cmp_axis(at(b), j),
         o => o,
     });
     for (r, &v) in order.iter().enumerate() {
         rank[v as usize] = r as u32;
     }
-    let mut starts: Vec<(u32, usize)> = Vec::with_capacity(edges.len());
-    for (n, e) in edges.iter().enumerate() {
-        starts.push((rank[e.from as usize].min(rank[e.to as usize]), n));
-    }
-    starts.sort_unstable();
+    let start = |e: u32| rank[edges[e as usize].from as usize].min(rank[edges[e as usize].to as usize]);
+    let mut starts: Vec<u32> = (0..edges.len() as u32).collect();
+    sort_ids(&mut starts, &mut |a, b| start(a).cmp(&start(b)));
 
     let turn = |a: u32, b: u32, c: u32| turn(at(a), at(b), at(c), i, j);
     let above = |s: &Span, v: u32| edges[s.edge].line.side(at(v)) * s.up;
@@ -104,21 +103,17 @@ pub fn triangulate(points: &[Point], edges: &[Edge], i: usize, j: usize, rank: &
         }
 
         let mut fresh: Vec<Span> = Vec::new();
-        while next < starts.len() && starts[next].0 == r as u32 {
-            let n = starts[next].1;
+        while next < starts.len() && start(starts[next]) == r as u32 {
+            let n = starts[next] as usize;
             let e = &edges[n];
             let rightward = e.from == v;
-            fresh.push(Span {
-                left: v,
-                right: if rightward { e.to } else { e.from },
-                edge: n,
-                up: if rightward != e.neg { 1 } else { -1 },
-                inside: rightward,
-                chain: VecDeque::new(),
-            });
+            let right = if rightward { e.to } else { e.from };
+            let span = Span { left: v, right, edge: n, up: if rightward != e.neg { 1 } else { -1 }, inside: rightward, chain: VecDeque::new() };
+            // From bottom to top. There are rarely more than two.
+            let below = fresh.iter().rposition(|s| above(&span, s.right) <= 0).map_or(0, |i| i + 1);
+            fresh.insert(below, span);
             next += 1;
         }
-        fresh.sort_by(|a, b| above(b, a.right).cmp(&0));
         if fresh.windows(2).any(|w| above(&w[0], w[1].right) <= 0 || w[0].inside == w[1].inside) {
             return Err("edges overlap");
         }

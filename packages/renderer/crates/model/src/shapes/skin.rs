@@ -1,6 +1,7 @@
 //! Outlines carried through space: extrude, sweep and loft are all rows of the same outline with walls between them.
 
-use super::curve::{Curve, carry, up_beside};
+use crate::fast::sort_ids;
+use super::curve::{Curve, carry, up_beside, ups_beside};
 use super::outline::{Outline, area, fill, regions};
 use super::{Shape, Source, face};
 use crate::math::*;
@@ -223,7 +224,7 @@ pub fn sweep(shape: &Shape) -> Result<Source, String> {
     if ways.iter().any(|w| len(*w) < 0.5) {
         return Err("`path` stops along the way; remove points that lie on each other".into());
     }
-    let ups = if *upright { ways.iter().map(|w| up_beside(*w)).collect() } else { carry(&ways, up_beside(ways[0]), *closed) };
+    let ups = if *upright { ups_beside(&ways) } else { carry(&ways, up_beside(ways[0]), *closed) };
     let mut length = vec![0.0];
     (1..at.len()).for_each(|i| length.push(length[i - 1] + len(sub(at[i], at[i - 1]))));
     let total = length[length.len() - 1];
@@ -273,7 +274,9 @@ pub fn loft(sections: &[Section], smooth: bool, segments: u32, capped: bool) -> 
     let rings = sections.iter().map(|s| s.outline.ring().map(|r| unrolled(&r))).collect::<Result<Vec<_>, _>>()?;
     // Every section gets a corner wherever any of them has one.
     let mut shares: Vec<f64> = rings.iter().flat_map(|r| r.1.iter().copied()).collect();
-    shares.sort_by(f64::total_cmp);
+    let mut order: Vec<u32> = (0..shares.len() as u32).collect();
+    sort_ids(&mut order, &mut |a, b| shares[a as usize].total_cmp(&shares[b as usize]));
+    shares = order.iter().map(|i| shares[*i as usize]).collect();
     shares.dedup_by(|a, b| *a - *b < 1e-6);
     while shares.len() > 1 && shares[shares.len() - 1] > 1.0 - 1e-6 {
         shares.pop();

@@ -1,5 +1,6 @@
 //! A small hasher for integer keys. Nothing may depend on a map's order.
 
+use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 
@@ -38,6 +39,12 @@ impl Hasher for Mix {
 }
 
 pub type FastMap<K, V> = HashMap<K, V, BuildHasherDefault<Mix>>;
+
+/// Sorts numbers of things, equal ones staying as they are. One function for all, as each kind of sort is 5 KB.
+#[inline(never)]
+pub fn sort_ids(ids: &mut [u32], order: &mut dyn FnMut(u32, u32) -> Ordering) {
+    ids.sort_by(|a, b| order(*a, *b));
+}
 
 /// FNV-1a, in 128 bits: a hash names a recipe or a mesh, so two must never share one.
 #[derive(Clone)]

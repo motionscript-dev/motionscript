@@ -34,6 +34,7 @@ pub struct Reading<'a> {
 }
 
 impl Reading<'_> {
+    #[inline(never)]
     pub fn fail(&mut self, message: String) {
         if self.issues.len() < MOST_ISSUES {
             self.issues.push(Issue { step: self.step.map(|s| s.into()), message });
@@ -88,20 +89,26 @@ impl<'a, 'r, 's> Fields<'a, 'r, 's> {
         Fields { r, what: what.into(), within: within.into(), map, asked: Vec::new() }
     }
 
+    #[inline(never)]
     pub fn fail(&mut self, message: String) {
         self.r.fail(format!("{}{message}", self.within));
     }
 
+    #[inline(never)]
     pub fn has(&self, key: &str) -> bool {
         self.map.iter().any(|(k, _)| k == key)
     }
 
+    #[inline(never)]
     pub fn get(&mut self, key: &'static str) -> Option<&'a Json> {
-        self.asked.push(key);
+        if !self.asked.contains(&key) {
+            self.asked.push(key);
+        }
         self.r.hash.text(key);
         self.map.iter().find(|(k, _)| k == key).map(|(_, v)| v)
     }
 
+    #[inline(never)]
     fn missing(&mut self, key: &str, like: &str) {
         let what = self.what.clone();
         self.fail(format!("{what} needs `{key}`, {like}"));
@@ -123,6 +130,7 @@ impl<'a, 'r, 's> Fields<'a, 'r, 's> {
         }
     }
 
+    #[inline(never)]
     pub fn number(&mut self, key: &'static str, default: Option<f64>, is: Is) -> f64 {
         let v = match (self.get(key), default) {
             (Some(Json::Number(v)), _) if is.takes(*v) => *v,
@@ -140,6 +148,7 @@ impl<'a, 'r, 's> Fields<'a, 'r, 's> {
         v
     }
 
+    #[inline(never)]
     pub fn count(&mut self, key: &'static str, default: Option<u32>, least: u32, most: u32) -> u32 {
         let v = match (self.get(key), default) {
             (Some(Json::Number(v)), _) if v.fract() == 0.0 && (least as f64..=most as f64).contains(v) => *v as u32,
@@ -157,6 +166,7 @@ impl<'a, 'r, 's> Fields<'a, 'r, 's> {
         v
     }
 
+    #[inline(never)]
     pub fn flag(&mut self, key: &'static str, default: bool) -> bool {
         let v = match self.get(key) {
             Some(Json::Bool(b)) => *b,
@@ -171,6 +181,7 @@ impl<'a, 'r, 's> Fields<'a, 'r, 's> {
     }
 
     /// The number of the word it is, among `words`.
+    #[inline(never)]
     pub fn choice(&mut self, key: &'static str, words: &[&'static str], default: Option<usize>) -> usize {
         let v = match (self.get(key), default) {
             (Some(Json::Text(t)), _) if words.contains(&t.as_str()) => words.iter().position(|w| w == t).unwrap(),
@@ -188,6 +199,7 @@ impl<'a, 'r, 's> Fields<'a, 'r, 's> {
         v
     }
 
+    #[inline(never)]
     pub fn name(&mut self, key: &'static str) -> Option<String> {
         let v = match self.get(key) {
             Some(v) => self.as_name(key, v),
@@ -207,6 +219,7 @@ impl<'a, 'r, 's> Fields<'a, 'r, 's> {
         }
     }
 
+    #[inline(never)]
     fn as_numbers<const N: usize>(&mut self, name: &str, v: &Json, is: Is) -> Option<[f64; N]> {
         if let Json::List(l) = v
             && l.len() == N
@@ -223,6 +236,7 @@ impl<'a, 'r, 's> Fields<'a, 'r, 's> {
         None
     }
 
+    #[inline(never)]
     pub fn vector<const N: usize>(&mut self, key: &'static str, default: Option<[f64; N]>, is: Is) -> [f64; N] {
         let v = match (self.get(key), default) {
             (Some(v), _) => self.as_numbers(&format!("`{key}`"), v, is).or(default).unwrap_or([1.0; N]),
@@ -248,6 +262,7 @@ impl<'a, 'r, 's> Fields<'a, 'r, 's> {
     }
 
     /// One number for every direction, or a list with up to N of them, as the engine's `segments`.
+    #[inline(never)]
     pub fn segments<const N: usize>(&mut self, default: [u32; N], least: [u32; N]) -> [u32; N] {
         const MOST: u32 = 1024;
         let given: Vec<Option<f64>> = match self.get("segments") {
@@ -271,16 +286,17 @@ impl<'a, 'r, 's> Fields<'a, 'r, 's> {
         out
     }
 
-    /// Around and along something straight. Rows along it add nothing to the shape, so one number means around only.
-    pub fn segments_around(&mut self) -> [u32; 2] {
+    /// Around something, and along it: one number means around only, as rows along a straight side add nothing.
+    pub fn segments_around(&mut self, along: u32) -> [u32; 2] {
         if self.has("segments") && !matches!(self.map.iter().find(|(k, _)| k == "segments"), Some((_, Json::Number(_)))) {
-            return self.segments([32, 1], [3, 1]);
+            return self.segments([32, along], [3, 1]);
         }
         let [around] = self.segments([32], [3]);
-        self.r.hash.word(1);
-        [around, 1]
+        self.r.hash.word(along);
+        [around, along]
     }
 
+    #[inline(never)]
     pub fn points<const N: usize>(&mut self, key: &'static str, least: usize) -> Vec<[f64; N]> {
         const MOST: usize = 20_000;
         let mut out = Vec::new();
@@ -320,9 +336,9 @@ fn list_of(mut words: Vec<String>, and: &str) -> String {
 
 /// The word a typo was probably meant to be.
 pub fn nearest<'w>(word: &str, words: impl Iterator<Item = &'w str>) -> Option<&'w str> {
-    let w: Vec<char> = word.to_lowercase().chars().take(40).collect();
+    let w: Vec<char> = word.to_ascii_lowercase().chars().take(40).collect();
     let far = |o: &str| {
-        let o: Vec<char> = o.to_lowercase().chars().take(40).collect();
+        let o: Vec<char> = o.to_ascii_lowercase().chars().take(40).collect();
         let mut row: Vec<usize> = (0..=o.len()).collect();
         for (i, a) in w.iter().enumerate() {
             let mut diagonal = row[0];

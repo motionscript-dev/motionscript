@@ -32,6 +32,13 @@ pub struct Plane {
     pub d: i128,
     nf: [f64; 3],
     df: f64,
+    /// Everything about it at a grid point fits 64 bits.
+    small: bool,
+}
+
+/// The nearest number, quickly for the ones that fit 64 bits.
+fn float(v: i128) -> f64 {
+    if let Ok(v) = i64::try_from(v) { v as f64 } else { v as f64 }
 }
 
 fn gcd(mut a: u64, mut b: u64) -> u64 {
@@ -52,9 +59,10 @@ fn gcd(mut a: u64, mut b: u64) -> u64 {
 
 impl Plane {
     fn new(n: [i64; 3], p: V3) -> Plane {
-        let d = -(0..3).map(|i| n[i] as i128 * p[i] as i128).sum::<i128>();
-        let df = if let Ok(d) = i64::try_from(d) { d as f64 } else { d as f64 };
-        Plane { n, d, nf: n.map(|v| v as f64), df }
+        // Below 2^34 times 2^26, four times.
+        let small = n.iter().all(|v| v.unsigned_abs() < 1 << 34);
+        let d = if small { -(0..3).map(|i| n[i] * p[i] as i64).sum::<i64>() as i128 } else { -(0..3).map(|i| n[i] as i128 * p[i] as i128).sum::<i128>() };
+        Plane { n, d, nf: n.map(|v| v as f64), df: float(d), small }
     }
 
     /// The plane of a counter-clockwise triangle, in lowest terms, or `None` for one without area.
@@ -100,6 +108,9 @@ impl Plane {
         let t = [self.nf[0] * p[0] as f64, self.nf[1] * p[1] as f64, self.nf[2] * p[2] as f64, self.df];
         if let Some(s) = certain(&t) {
             return s;
+        }
+        if self.small {
+            return (self.d as i64 + (0..3).map(|i| self.n[i] * p[i] as i64).sum::<i64>()).signum() as i32;
         }
         let s = self.d + (0..3).map(|i| self.n[i] as i128 * p[i] as i128).sum::<i128>();
         s.signum() as i32
@@ -154,7 +165,7 @@ impl Dir {
     pub fn cross(a: &Plane, b: &Plane, sign: i128) -> Dir {
         let c = |i: usize, j: usize| sign * (a.n[i] as i128 * b.n[j] as i128 - a.n[j] as i128 * b.n[i] as i128);
         let v = [c(1, 2), c(2, 0), c(0, 1)];
-        Dir { v, f: v.map(|v| v as f64) }
+        Dir { v, f: v.map(float) }
     }
 }
 
@@ -181,6 +192,12 @@ impl Point {
 
     /// Where three planes meet. The caller knows that they do.
     pub fn meet(a: &Plane, b: &Plane, c: &Plane) -> Point {
+        // Architecture mostly cuts at grid points: guess one, and see whether it is on all three.
+        if let Some(v) = Self::guess(a, b, c)
+            && [a, b, c].iter().all(|p| p.side_v(v) == 0)
+        {
+            return Point::grid(v);
+        }
         let cross = |p: &Plane, q: &Plane| {
             let c = |i: usize, j: usize| p.n[i] as i128 * q.n[j] as i128 - p.n[j] as i128 * q.n[i] as i128;
             [c(1, 2), c(2, 0), c(0, 1)]
@@ -204,7 +221,7 @@ impl Point {
         }
         let f = h.map(|v| v.to_f64());
         let c = [f[0] / f[3], f[1] / f[3], f[2] / f[3]];
-        // Architecture mostly cuts at grid points: spot them, and stay in small numbers.
+        // The guess may have been too rough.
         let r = c.map(|v| (v + 0.5).floor());
         if (0..3).all(|i| (c[i] - r[i]).abs() < APPROX) {
             let on = (0..3).all(|i| h[3].mul(I256::from_i128(r[i] as i128)) == h[i]);
@@ -213,6 +230,15 @@ impl Point {
             }
         }
         Point { exact: Exact::Ratio(Box::new(h)), f, c }
+    }
+
+    fn guess(a: &Plane, b: &Plane, c: &Plane) -> Option<V3> {
+        let cross = |p: &[f64; 3], q: &[f64; 3]| [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]];
+        let (bc, ca, ab) = (cross(&b.nf, &c.nf), cross(&c.nf, &a.nf), cross(&a.nf, &b.nf));
+        let w = a.nf[0] * bc[0] + a.nf[1] * bc[1] + a.nf[2] * bc[2];
+        let at = [0, 1, 2].map(|i| -(a.df * bc[i] + b.df * ca[i] + c.df * ab[i]) / w);
+        let on = at.map(|v| (v + 0.5).floor());
+        (0..3).all(|i| (at[i] - on[i]).abs() < 1e-3 && on[i].abs() < LIMIT as f64).then(|| on.map(|v| v as i32))
     }
 
     pub fn round(&self) -> V3 {

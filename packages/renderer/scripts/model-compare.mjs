@@ -1,39 +1,80 @@
-// Runs the ms-model test build (`--features wasm,cases,libm`) and prints what `examples/hashes.rs` prints natively:
-//   node scripts/model-compare.mjs <file.wasm> cases|round <count>
-// or times the measured recipes:
-//   node scripts/model-compare.mjs <file.wasm> times
-import { readFileSync } from "node:fs";
+// Whether the modeler makes the same models as WASM and on this machine, bit for bit:
+//   node scripts/model-compare.mjs [cases per family, 40 by default]
+// or how long recipes take as WASM, and how large the module is:
+//   node scripts/model-compare.mjs --times [recipe.json...]
+// Both build what they need, so they need cargo.
+import { execFileSync } from "node:child_process";
+import { readFileSync, readdirSync } from "node:fs";
+import path from "node:path";
+import { gzipSync } from "node:zlib";
 
-const [file, what, count] = process.argv.slice(2);
-const { instance } = await WebAssembly.instantiate(readFileSync(file), {});
-const m = instance.exports;
-const hex = (v) => BigInt.asUintN(64, v).toString(16).padStart(16, "0");
-const lines = [];
+const root = path.resolve(import.meta.dirname, "..");
+const cargo = (...args) => execFileSync("cargo", args, { cwd: root, encoding: "utf8", maxBuffer: 1 << 30, stdio: ["ignore", "pipe", "inherit"] });
 
-if (what === "round") {
-    for (let s = 0; s < Number(count); s++) lines.push(`${s} ${hex(m.round_hash(s, 0))} ${hex(m.round_hash(s, 1))}`);
-} else if (what === "cases") {
-    for (let f = 0; f < 14; f++) for (let s = 0; s < Number(count); s++) lines.push(`${f} ${s} ${hex(m.case_hash(f, s))}`);
-} else {
-    const best = (n, f) => {
-        let ms = Infinity, v;
-        for (let i = 0; i < n; i++) {
-            const t = performance.now();
-            v = f();
-            ms = Math.min(ms, performance.now() - t);
-        }
-        return [ms, v];
-    };
-    for (const [name, n, f] of [
-        ["small", 300, () => m.small()],
-        ["medium", 40, () => m.medium(0)],
-        ["building, windows repeated", 3, () => m.building(34, 20, 0)],
-        ["building, one boolean", 2, () => m.building(34, 20, 1)],
-    ]) {
-        const [ms, v] = best(n, f);
-        lines.push(`${name}: ${ms.toFixed(2)} ms with its mesh, ${m.tris()} tris, hash ${hex(v)}`);
-    }
-    const [ms] = best(5, () => m.boxes(20000));
-    lines.push(`box with its mesh: ${(ms * 50).toFixed(0)} ns`);
+// With LLVM's own limit on inlining the module is 24 KB larger gzipped, and only a tenth faster.
+const FLAGS = ["-C", "strip=symbols", "-C", "llvm-args=-inline-threshold=50"];
+
+function compile(features) {
+    cargo("rustc", "--locked", "--release", "-p", "ms-model", "--lib", "--crate-type", "cdylib", "--target", "wasm32-unknown-unknown", "--no-default-features", "--features", features, "--", ...FLAGS);
+    return readFileSync(path.join(root, "target/wasm32-unknown-unknown/release/ms_model.wasm"));
 }
-console.log(lines.join("\n"));
+
+async function start(bytes) {
+    const { instance } = await WebAssembly.instantiate(bytes, {});
+    return instance.exports;
+}
+
+async function compare(count) {
+    const native = cargo("run", "--locked", "--release", "-q", "-p", "ms-model", "--example", "hashes", "--", String(count)).trim().split("\n");
+    const m = await start(compile("wasm,cases"));
+    const wasm = [];
+    for (let f = 0; f < m.families(); f++) {
+        for (let s = 0; s < count; s++) wasm.push(`${f} ${s} ${BigInt.asUintN(64, m.case_hash(f, s)).toString(16).padStart(16, "0")}`);
+    }
+    const other = native.flatMap((line, i) => (line === wasm[i] ? [] : [`native ${line}, WASM ${wasm[i]}`]));
+    if (native.length !== wasm.length || other.length > 0) {
+        console.error(`${other.length} of ${wasm.length} models differ (family, seed, hash):\n${other.slice(0, 20).join("\n")}`);
+        process.exit(1);
+    }
+    console.log(`${wasm.length} models are the same as WASM and natively`);
+}
+
+function build(m, text) {
+    const bytes = new TextEncoder().encode(text);
+    const at = m.reserve(bytes.length);
+    new Uint8Array(m.memory.buffer, at, bytes.length).set(bytes);
+    return m.build(at, bytes.length);
+}
+
+function read(m, built) {
+    const room = m.reserve(48);
+    m.buffers(built, room);
+    const words = new Uint32Array(m.memory.buffer, room, 12);
+    const text = JSON.parse(new TextDecoder().decode(new Uint8Array(m.memory.buffer, words[10], words[11])));
+    return { triangles: words[7] / 3, ...text };
+}
+
+async function times(files) {
+    const folder = path.join(root, "crates/model/examples/recipes");
+    const bytes = compile("wasm");
+    console.log(`the module: ${(bytes.length / 1024).toFixed(0)} KB, ${(gzipSync(bytes, { level: 9 }).length / 1024).toFixed(1)} KB gzipped`);
+    const plain = `{"v":1,"root":"a","nodes":{"a":{"op":"box","size":[1,2,3]}}}`;
+    const named = files.length > 0 ? files : readdirSync(folder).filter((f) => f.endsWith(".json")).map((f) => path.join(folder, f));
+    for (const [name, text] of [["a plain box", plain], ...named.map((f) => [path.basename(f), readFileSync(f, "utf8")])]) {
+        const m = await start(bytes);
+        let [best, runs, built] = [Infinity, 0, undefined];
+        for (const from = performance.now(); runs === 0 || (performance.now() - from < 2500 && runs < 20000); runs++) {
+            const t = performance.now();
+            const b = build(m, text);
+            best = Math.min(best, performance.now() - t);
+            built = read(m, b);
+            m.release(b);
+        }
+        const issues = built.issues.map((i) => i.message).join("; ");
+        console.log(`${name}: ${best < 0.1 ? `${(best * 1000).toFixed(1)} µs` : `${best.toFixed(1)} ms`}, ${built.triangles} triangles${issues && `, not built: ${issues}`}`);
+    }
+}
+
+const [first, ...rest] = process.argv.slice(2);
+if (first === "--times") await times(rest);
+else await compare(Number(first ?? 40));

@@ -1,6 +1,8 @@
 //! A small strict JSON reader. It refuses what a person or a model tends to get wrong, a key given twice included,
 //! and says at which line.
 
+use crate::fast::FastMap;
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Json {
     Null,
@@ -97,10 +99,9 @@ impl Reader<'_> {
                     }
                 }
                 if out.len() > 32 {
-                    let mut keys: Vec<&str> = out.iter().map(|(k, _)| k.as_str()).collect();
-                    keys.sort_unstable();
-                    if let Some(w) = keys.windows(2).find(|w| w[0] == w[1]) {
-                        return Err(self.error(&format!("\"{}\" is given twice in one object", w[0])));
+                    let mut seen: FastMap<&str, usize> = FastMap::default();
+                    if let Some((k, _)) = out.iter().find(|(k, _)| seen.insert(k, 0).is_some()) {
+                        return Err(self.error(&format!("\"{k}\" is given twice in one object")));
                     }
                 }
                 Ok(Json::Map(out))

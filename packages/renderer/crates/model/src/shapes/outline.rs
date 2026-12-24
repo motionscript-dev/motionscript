@@ -1,6 +1,6 @@
 //! Flat outlines: what extrude, sweep and loft are drawn from.
 
-use super::curve::Curve;
+use super::curve::through;
 use crate::exact::{Plane, Point, V3};
 use crate::fast::FastMap;
 use crate::math::*;
@@ -27,11 +27,7 @@ impl Outline {
     pub fn ring(&self) -> Result<Vec<D2>, String> {
         let mut ring = match self {
             Outline::Points { points, smooth: false, .. } => points.clone(),
-            Outline::Points { points, segments, .. } => {
-                let curve = Curve::new(points.iter().map(|p| [p[0], p[1], 0.0]).collect(), true);
-                let n = points.len() as u32 * segments;
-                (0..n).map(|i| curve.point(i as f64 / n as f64)).map(|p| [p[0], p[1]]).collect()
-            }
+            Outline::Points { points, segments, .. } => through(points, true, *segments),
             Outline::Circle { radius, segments } => {
                 (0..*segments).map(|i| sin_cos(i as f64 / *segments as f64 * TAU)).map(|(s, c)| [radius[0] * c, radius[1] * s]).collect()
             }
@@ -57,7 +53,7 @@ impl Outline {
         }
         let area = area(&ring);
         if ring.len() < 3 || area.abs() <= eps * size {
-            return Err("an outline needs at least three points that are not on one line".into());
+            return Err("it encloses nothing: its points are on one line, or it crosses itself; give at least three points in order around it".into());
         }
         if area < 0.0 {
             ring.reverse();

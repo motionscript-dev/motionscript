@@ -5,7 +5,7 @@ use crate::fast::{FastMap, Fnv};
 use crate::fields::{Fields, Is, Issue, MOST_ISSUES, Reading, list, nearest};
 use crate::json::{Json, parse};
 use crate::math::*;
-use crate::shapes::curve::{Curve, up_beside};
+use crate::shapes::curve::{Curve, through, ups_beside};
 use crate::shapes::{Bevel, FACES, Outline, Section, Shape, Turn};
 
 /// Part of every hash. Raise it when the same recipe gives another mesh.
@@ -79,8 +79,8 @@ pub enum Op {
     Intersect(Vec<usize>),
     /// Side by side, never joined.
     Group(Vec<usize>),
-    /// Joined where they touch, if `join`.
-    Copies { of: usize, at: Vec<Copy>, join: bool },
+    /// Joined where they touch, if `join`. With `restyle` this step's look replaces what the steps inside say.
+    Copies { of: usize, at: Vec<Copy>, join: bool, restyle: bool },
 }
 
 impl Op {
@@ -290,7 +290,7 @@ fn step(name: &str, json: &Json, all: &[(String, Json)], names: &FastMap<&str, u
     let part = f.name("part");
     let faces = if let Op::Shape(s) = &op { faces(&mut f, s) } else { vec![] };
     let uv = uv(&mut f);
-    let crease = f.has("crease").then(|| f.number("crease", None, Is::Within(0.0, 180.0)));
+    let crease = f.get("crease").is_some().then(|| f.number("crease", None, Is::Within(0.0, 180.0)));
     f.done();
     Some(Step { name: name.into(), op, place, look: Look { part, faces, uv, crease }, hash: 0 })
 }
@@ -304,7 +304,7 @@ fn placing(f: &mut Fields) -> Affine {
         f.fail("`scale` must be at least 0.001 along every axis; use a thinner shape instead of flattening one".into());
         scale = [1.0; 3];
     }
-    if f.has("mirror") {
+    if f.get("mirror").is_some() {
         scale[f.choice("mirror", &AXES, None)] *= -1.0;
     }
     Affine::at(at).after(&Affine::turned(turn)).after(&Affine::scaled(scale))
@@ -319,21 +319,27 @@ fn faces(f: &mut Fields, shape: &Shape) -> Vec<(u8, String)> {
             return vec![];
         }
     };
+    // A shape with mistakes in it can't be asked.
+    if !f.r.issues.is_empty() {
+        return vec![];
+    }
     let has: Vec<u8> = match shape.triangles() {
         n if n <= MOST_IN_SHAPE => shape.source().map(|s| s.faces.iter().map(|f| f.1).collect()).unwrap_or_default(),
         _ => vec![],
     };
     let mut names: Vec<&str> = has.iter().map(|i| FACES[*i as usize]).collect();
     names.dedup();
-    let mut out = Vec::new();
+    let mut out: Vec<(u8, String)> = Vec::new();
     for (face, part) in map {
         match (FACES.iter().position(|n| n == face).filter(|n| has.contains(&(*n as u8))), part) {
             (None, _) => f.fail(format!("this shape has no face \"{face}\"; it has {}", list(&names))),
-            (Some(n), Json::Text(t)) if !t.is_empty() && t.len() <= 100 => out.push((n as u8, t.clone())),
+            (Some(n), Json::Text(t)) if !t.is_empty() && t.len() <= 100 => {
+                let at = out.iter().take_while(|o| o.0 < n as u8).count();
+                out.insert(at, (n as u8, t.clone()));
+            }
             (Some(_), other) => f.fail(format!("the part of face \"{face}\" must be a name in double quotes, but it is {}", other.kind())),
         }
     }
-    out.sort();
     out.iter().for_each(|(n, p)| {
         f.r.hash.word(*n as u32);
         f.r.hash.text(p);
@@ -418,7 +424,7 @@ fn combine(op: &str, f: &mut Fields, steps: &Steps) -> Op {
             all.extend(steps.many(f, "cut", 1));
             Op::Subtract(all)
         }
-        "copy" => Op::Copies { of: steps.one(f, "of"), at: vec![Copy::at(Affine::HOME)], join: false },
+        "copy" => Op::Copies { of: steps.one(f, "of"), at: vec![Copy::at(Affine::HOME)], join: false, restyle: true },
         "mirror" => {
             let of = steps.one(f, "of");
             let axis = f.choice("axis", &AXES, None);
@@ -427,7 +433,7 @@ fn combine(op: &str, f: &mut Fields, steps: &Steps) -> Op {
             let (mut scale, mut at) = ([1.0; 3], [0.0; 3]);
             scale[axis] = -1.0;
             at[axis] = 2.0 * offset;
-            Op::Copies { of, at: vec![Copy::at(Affine::HOME), Copy::at(Affine { at, ..Affine::scaled(scale) })], join }
+            Op::Copies { of, at: vec![Copy::at(Affine::HOME), Copy::at(Affine { at, ..Affine::scaled(scale) })], join, restyle: false }
         }
         "array" => {
             let of = steps.one(f, "of");
@@ -435,7 +441,7 @@ fn combine(op: &str, f: &mut Fields, steps: &Steps) -> Op {
             let step: D3 = f.vector("step", None, Is::Any);
             let join = f.flag("join", true);
             let at = (0..count).map(|i| Copy { place: Affine::at(mul(step, i as f64)), hop: (i as f64, step) }).collect();
-            Op::Copies { of, at, join }
+            Op::Copies { of, at, join, restyle: false }
         }
         "radial" => {
             let of = steps.one(f, "of");
@@ -455,7 +461,7 @@ fn combine(op: &str, f: &mut Fields, steps: &Steps) -> Op {
                     Copy::at(Affine::at(move_).after(&Affine::turned(turn)))
                 })
                 .collect();
-            Op::Copies { of, at, join }
+            Op::Copies { of, at, join, restyle: false }
         }
         _ => {
             let of = steps.one(f, "of");
@@ -465,7 +471,7 @@ fn combine(op: &str, f: &mut Fields, steps: &Steps) -> Op {
             let closed = f.flag("closed", false);
             let align = f.choice("align", &["upright", "path", "none"], Some(0));
             let join = f.flag("join", true);
-            Op::Copies { of, at: along(&path, count, smooth, closed, align), join }
+            Op::Copies { of, at: along(&path, count, smooth, closed, align), join, restyle: false }
         }
     }
 }
@@ -498,16 +504,21 @@ fn along(path: &[D3], count: u32, smooth: bool, closed: bool, align: usize) -> V
             })
             .collect()
     };
-    places
-        .into_iter()
-        .map(|(at, way)| {
-            let level = unit([way[0], 0.0, way[2]]);
-            let way = if align == 0 && level != [0.0; 3] { level } else { way };
-            if align == 2 || way == [0.0; 3] {
-                return Copy::at(Affine::at(at));
-            }
-            let up = up_beside(way);
-            Copy::at(Affine::columns(cross(up, way), up, way, at))
+    let mut ways: Vec<D3> = places.iter().map(|p| p.1).collect();
+    if align == 0 {
+        // Where the path runs straight up, the way it went before.
+        let level = |w: D3| Some(unit([w[0], 0.0, w[2]])).filter(|_| w[0].abs() + w[2].abs() > 1e-6);
+        let mut last = ways.iter().find_map(|w| level(*w)).unwrap_or([0.0, 0.0, 1.0]);
+        ways.iter_mut().for_each(|w| {
+            last = level(*w).unwrap_or(last);
+            *w = last;
+        });
+    }
+    let ups = ups_beside(&ways);
+    (0..places.len())
+        .map(|i| {
+            let at = places[i].0;
+            Copy::at(if align == 2 { Affine::at(at) } else { Affine::columns(cross(ups[i], ways[i]), ups[i], ways[i], at) })
         })
         .collect()
 }
@@ -536,13 +547,13 @@ fn shape(op: &str, f: &mut Fields) -> Shape {
                 f.fail("`radius` must be above 0 at one end at least".into());
             }
             let height = f.number("height", None, Is::Length);
-            let segments = f.segments_around();
+            let segments = f.segments_around(1);
             Shape::Cylinder { top, bottom, height, segments, turn: turn(f), capped: f.flag("capped", true) }
         }
         "cone" => {
             let bottom = f.number("radius", None, Is::Length);
             let height = f.number("height", None, Is::Length);
-            let segments = f.segments_around();
+            let segments = f.segments_around(1);
             Shape::Cylinder { top: 0.0, bottom, height, segments, turn: turn(f), capped: f.flag("capped", true) }
         }
         "torus" => {
@@ -584,11 +595,11 @@ fn shape(op: &str, f: &mut Fields) -> Shape {
             if inner >= radius {
                 f.fail(format!("`innerRadius` must be below `radius`, but it is {inner} against {radius}"));
             }
-            let segments = f.segments_around();
+            let segments = f.segments_around(1);
             Shape::Ring { radius, inner, segments, turn: turn(f) }
         }
         "lathe" => {
-            let points: Vec<D2> = f.points("points", 2);
+            let mut points: Vec<D2> = f.points("points", 2);
             if points.iter().any(|p| p[0] < 0.0) {
                 f.fail("`points` are [distance from the axis, height], so the first number of each can't be below 0".into());
             }
@@ -599,7 +610,14 @@ fn shape(op: &str, f: &mut Fields) -> Shape {
             if !points.is_empty() && !distinct {
                 f.fail("`points` all lie in one place".into());
             }
-            let [segments] = f.segments([32], [3]);
+            let smooth = f.flag("smooth", false);
+            let [segments, steps] = f.segments_around(8);
+            if points.len() as u64 * steps as u64 > MOST_ON_LINE {
+                f.fail(format!("`points` and `segments` make a line of more than {MOST_ON_LINE} points; use fewer"));
+            } else if smooth && distinct {
+                points = through(&points, false, steps);
+                points.iter_mut().for_each(|p| p[0] = p[0].max(0.0));
+            }
             Shape::Lathe { points, segments, turn: turn(f), capped: f.flag("capped", true) }
         }
         "tube" => {
@@ -645,6 +663,8 @@ fn shape(op: &str, f: &mut Fields) -> Shape {
 }
 
 const LEAST_TURNED: f64 = 1e-9;
+/// Corners of an outline, or points of a lathe's profile, once made smooth.
+const MOST_ON_LINE: u64 = 100_000;
 
 fn bevel(f: &mut Fields) -> Option<Bevel> {
     let given = f.get("bevel")?;
@@ -719,10 +739,12 @@ fn outline(f: &mut Fields, v: &Json, within: &str) -> Option<Outline> {
         Outline::Points { points: g.points("points", 3), smooth: g.flag("smooth", false), segments: g.segments([8], [1])[0] }
     };
     g.done();
-    if f.r.issues.len() == before
-        && let Err(e) = out.ring()
-    {
-        f.fail(format!("{within}{e}"));
+    if f.r.issues.len() == before {
+        if out.corners() > MOST_ON_LINE {
+            f.fail(format!("{within}it has more than {MOST_ON_LINE} corners; use fewer points or `segments`"));
+        } else if let Err(e) = out.ring() {
+            f.fail(format!("{within}{e}"));
+        }
     }
     Some(out)
 }

@@ -195,6 +195,13 @@ against the recorded reference numbers in `crates/text/tests/oracle.json`
 (needs the e2e fonts, `../e2e/fonts` or `MS_FONTS_DIR`). See
 [DESIGN.md §5](DESIGN.md#5-phase-2--text-images-video).
 
+## Models from recipes
+
+`ms-model` (`crates/model`) turns a JSON recipe of shapes, cuts and repeats into a
+closed mesh, the same bit for bit natively and as WASM. Nothing uses it yet. See
+[the recipe](crates/model/docs/recipe.md) and [how it works](crates/model/docs/design.md).
+`pnpm test:model` compares the two builds; it needs the `wasm32-unknown-unknown` target.
+
 ## Layout
 
 See the repo map at the end of [DESIGN.md](DESIGN.md#9-repo-map).
