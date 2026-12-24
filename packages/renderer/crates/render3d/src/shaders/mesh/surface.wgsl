@@ -1,25 +1,21 @@
 // ─── What a surface is before light ─────────────────────────────────────────
 
-// Its colour and coverage. Samples in uniform control flow; a draw without a map binds a white texel.
+// Its colour and coverage.
 fn base_color(in: VsOut) -> vec4<f32> {
     var c = vec4<f32>(draw.color.rgb * in.color, draw.color.a);
-    // map_fragment: diffuseColor *= texture(map, mapTransform * uv).
-    var map_uv = vec2<f32>(dot(draw.map0.xyz, vec3<f32>(in.uv, 1.0)), dot(draw.map1.xyz, vec3<f32>(in.uv, 1.0)));
-    if (has(F_MAP_FLIP_Y)) {
-        map_uv.y = 1.0 - map_uv.y;
-    }
-    let texel = textureSample(map_tex, map_sampler, map_uv);
-    if (has(F_MAP)) {
-        c = c * texel;
-    }
     // @maps
-    if (feat(G_TRIPLANAR)) {
-        c = c * tri_sample(map_tex, map_sampler, triplanar(0u, in.local_pos, in.local_normal));
-    } else if (feat(G_NOISE)) {
-        c = c * mix(draw.noise_lo, draw.noise_hi, pattern(0u, in.local_pos).x);
+    let world = has(F_WORLD);
+    spot = spot_at(in.uv, select(in.local_pos, in.world_pos, world), select(in.local_normal, in.world_normal, world));
+    if (has(F_MAP)) {
+        c = c * look(map_tex, map_sampler, S_COLOR);
     }
-    if (has(F_ALPHA_MAP)) {
-        c.a = c.a * textureSample(alpha_tex, alpha_sampler, other_uv(5u, in.uv)).g;
+    if (MAPPED) {
+        if (feat(G_NOISE)) {
+            c = c * mix(draw.noise_lo, draw.noise_hi, pattern(0u, in.local_pos).x);
+        }
+        if (has(F_OPACITY)) {
+            c.a = c.a * look(orm_tex, orm_sampler, S_ORM).a;
+        }
     }
     // @end
     if (has(F_DASHED)) {

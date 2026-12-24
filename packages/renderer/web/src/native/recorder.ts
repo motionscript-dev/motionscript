@@ -187,12 +187,12 @@ export class RecordingRenderer {
         this.out.record(REC.SURFACE, [id, root, width, height]);
     }
 
-    scene3d_bind(scene: number, tex: number, image: number, srgb: boolean) {
-        this.out.record(REC.SCENE3D_BIND, [scene, tex, image, +srgb]);
+    scene3d_bind(scene: number, tex: number, image: number, kind: number) {
+        this.out.record(REC.SCENE3D_BIND, [scene, tex, image, kind]);
     }
 
-    scene3d_pixels(scene: number, tex: number, rgba: Uint8Array, width: number, height: number, srgb: boolean) {
-        this.out.record(REC.SCENE3D_PIXELS, [scene, tex, width, height, +srgb], rgba);
+    scene3d_pixels(scene: number, tex: number, rgba: Uint8Array, width: number, height: number, kind: number) {
+        this.out.record(REC.SCENE3D_PIXELS, [scene, tex, width, height, kind], rgba);
     }
 
     scene3d_env(scene: number, id: number, half: Uint8Array, width: number, height: number) {

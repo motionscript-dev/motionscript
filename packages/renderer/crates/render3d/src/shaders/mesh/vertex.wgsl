@@ -24,7 +24,7 @@ struct VsOut {
     @location(4) fog_depth: f32,
     // scale * lineDistance (dashed lines)
     @location(5) line_distance: f32,
-    // the vertex and its normal in the mesh's own space (triplanar and noise sources)
+    // the vertex and its normal in the mesh's own space (projections and noise)
     @location(12) local_pos: vec3<f32>,
     @location(13) local_normal: vec3<f32>,
     // the model matrix's axis lengths (transmission thickness)
@@ -40,8 +40,8 @@ fn vs_main(v: VsIn) -> VsOut {
     var position = v.position;
     var normal = v.normal;
     // @maps
-    if (feat(G_DISPLACEMENT)) {
-        let d = displaced(v.position, v.normal, v.uv);
+    if (feat(G_HEIGHT)) {
+        let d = displaced(v.position, v.normal, v.uv, model);
         position = d.position;
         normal = d.normal;
     }
@@ -119,8 +119,8 @@ struct Displaced {
     normal: vec3<f32>,
 };
 
-// A noise height bends the normal by its own gradient too; a map's height leaves it, as three does.
-fn displaced(p: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>) -> Displaced {
+// A noise bends the normal by its own gradient too; a picture leaves it to the normal map.
+fn displaced(p: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>, model: mat4x4<f32>) -> Displaced {
     let len = length(normal);
     let n = select(vec3<f32>(0.0), normal / len, len > 0.0);
     var h: f32;
@@ -130,14 +130,20 @@ fn displaced(p: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>) -> Displaced {
         h = k.x;
         let g = k.yzw * draw.disp.x;
         bent = select(normal, normalize(n - (g - n * dot(n, g))) * len, len > 0.0);
-    } else if (feat(G_TRIPLANAR << 3u)) {
-        let q = triplanar(3u, p, normal);
-        h = textureSampleLevel(disp_tex, disp_sampler, q.x, 0.0).x * q.w.x + textureSampleLevel(disp_tex, disp_sampler, q.y, 0.0).x * q.w.y
-            + textureSampleLevel(disp_tex, disp_sampler, q.z, 0.0).x * q.w.z;
     } else {
-        h = textureSampleLevel(disp_tex, disp_sampler, extra_uv(2u, uv), 0.0).x;
+        let world = has(F_WORLD);
+        let q = spot_at(uv, select(p, (model * vec4<f32>(p, 1.0)).xyz, world), select(normal, (model * vec4<f32>(normal, 0.0)).xyz, world));
+        if (has(F_PROJECTED)) {
+            h = height_at(q.x) * q.w.x + height_at(q.y) * q.w.y + height_at(q.z) * q.w.z;
+        } else {
+            h = height_at(q.uv);
+        }
     }
     return Displaced(p + n * (h * draw.disp.x + draw.disp.y), bent);
+}
+
+fn height_at(uv: vec2<f32>) -> f32 {
+    return textureSampleLevel(height_tex, height_sampler, flipped(S_HEIGHT, uv), 0.0).x;
 }
 
 struct DisplacedShadowU {
@@ -149,6 +155,6 @@ struct DisplacedShadowU {
 @vertex
 fn vs_displaced_shadow(v: VsIn) -> @builtin(position) vec4<f32> {
     let model = mat4x4<f32>(v.m0, v.m1, v.m2, v.m3);
-    return displaced_shadow.view_proj * model * vec4<f32>(displaced(v.position, v.normal, v.uv).position, 1.0);
+    return displaced_shadow.view_proj * model * vec4<f32>(displaced(v.position, v.normal, v.uv, model).position, 1.0);
 }
 // @end

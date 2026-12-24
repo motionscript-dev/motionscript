@@ -217,13 +217,13 @@ mod api {
 
         /// Scene `scene`'s texture `tex` (an encoder texture id) is image
         /// `image`: an uploaded image or a surface.
-        pub fn scene3d_bind(&mut self, scene: u32, tex: u32, image: u32, srgb: bool) {
-            self.core.scene3d_bind(scene, tex, image, srgb);
+        pub fn scene3d_bind(&mut self, scene: u32, tex: u32, image: u32, kind: u32) {
+            self.core.scene3d_bind(scene, tex, image, kind);
         }
 
         /// Scene `scene`'s texture `tex` from straight RGBA8 rows (a data texture).
-        pub fn scene3d_pixels(&mut self, scene: u32, tex: u32, rgba: &[u8], width: u32, height: u32, srgb: bool) {
-            self.core.scene3d_pixels(scene, tex, rgba, width, height, srgb);
+        pub fn scene3d_pixels(&mut self, scene: u32, tex: u32, rgba: &[u8], width: u32, height: u32, kind: u32) {
+            self.core.scene3d_pixels(scene, tex, rgba, width, height, kind);
         }
 
         /// Panorama `id` of scene `scene`: rows of linear RGBA half floats, top first.

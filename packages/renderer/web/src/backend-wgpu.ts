@@ -2,7 +2,8 @@
 // deltas. Paints, paths and dash patterns are interned so each distinct value
 // crosses into WASM once.
 
-import { encodeScene3D, GeometryTable, TextureTable } from "./r3d/encode";
+import { encodeScene3D, GeometryTable } from "./r3d/encode";
+import { TextureTable } from "./r3d/textures";
 import { ProgramTable } from "./r3d/programs";
 import init, { Renderer } from "../pkg/ms_renderer.js";
 import { BLEND_MODES, type BrushProgram, D, Doc, type ImageAsset, type Panorama, type RgbaImage, imageMatrix, isProjective, KIND_CODE, letterWords, MASK_CODE, MEMBER_OP, memberOp, Node, type Paint, type PathData, pathBounds } from "./doc";
@@ -615,13 +616,13 @@ export class WgpuBackend {
         const fresh = new Set(table.pending.splice(0));
         for (const req of fresh) {
             const t = req.texture;
-            if ("data" in t) this.r.scene3d_pixels(img.id, req.id, Uint8Array.from(t.data as ArrayLike<number>), t.width, t.height, req.srgb);
+            if ("data" in t) this.r.scene3d_pixels(img.id, req.id, Uint8Array.from(t.data as ArrayLike<number>), t.width, t.height, req.kind);
         }
         for (const req of table.all.values()) {
             const t = req.texture;
             if ("data" in t) continue;
             const source = "src" in t ? img.links3d?.images?.[t.src] : img.links3d?.surfaces?.get(t);
-            if (source) this.r.scene3d_bind(img.id, req.id, source.id, req.srgb);
+            if (source) this.r.scene3d_bind(img.id, req.id, source.id, req.kind);
             else if (fresh.has(req)) this.missing3d.add("src" in t ? `image:${t.src}` : "surface");
         }
     }

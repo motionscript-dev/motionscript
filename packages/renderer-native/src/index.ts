@@ -86,12 +86,12 @@ export class NativeRenderer {
         this.r.setSurface(id, root, width, height);
     }
 
-    scene3d_bind(scene: number, tex: number, image: number, srgb: boolean): void {
-        this.r.scene3DBind(scene, tex, image, srgb);
+    scene3d_bind(scene: number, tex: number, image: number, kind: number): void {
+        this.r.scene3DBind(scene, tex, image, kind);
     }
 
-    scene3d_pixels(scene: number, tex: number, rgba: Uint8Array, width: number, height: number, srgb: boolean): void {
-        this.r.scene3DPixels(scene, tex, rgba, width, height, srgb);
+    scene3d_pixels(scene: number, tex: number, rgba: Uint8Array, width: number, height: number, kind: number): void {
+        this.r.scene3DPixels(scene, tex, rgba, width, height, kind);
     }
 
     scene3d_env(scene: number, id: number, half: Uint8Array, width: number, height: number): void {

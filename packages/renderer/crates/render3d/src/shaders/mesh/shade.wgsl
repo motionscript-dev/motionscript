@@ -21,6 +21,9 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
     fog_here = fog_at(in.fog_depth);
     var diffuse = base_color(in);
     var n = geometry_normal(in, front);
+    // Lacquer lies smooth over the grain under it.
+    let coat_n = n;
+    let environment = draw.emissive.w;
     var base_roughness = draw.pbr.x;
     var base_metalness = draw.pbr.y;
     var base_emission = draw.emissive.rgb;
@@ -36,41 +39,44 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
     }
 
     // @maps
-    if (has(F_NORMAL_MAP)) {
-        let uv = other_uv(0u, in.uv);
-        var m = textureSample(normal_tex, normal_sampler, uv).xyz * 2.0 - 1.0;
-        m = vec3<f32>(m.xy * vec2<f32>(draw.map0.w, draw.map1.w), m.z);
-        n = perturbed(n, in.world_pos, uv, m);
+    var unseen = 0.0;
+    if (MAPPED) {
+        if (has(F_NORMAL_MAP)) {
+            let mapped = mapped_normal(n, in.world_pos);
+            n = mapped.xyz;
+            unseen = mapped.w;
+        } else if (feat(G_NOISE << 2u)) {
+            // A bump: the noise's gradient, carried to the screen by the mesh's own position's derivatives.
+            let g = pattern(2u, in.local_pos).yzw * (draw.map0.w * NOISE_BUMP);
+            n = bumped(n, in.world_pos, dot(g, dpdx(in.local_pos)), dot(g, dpdy(in.local_pos)));
+        }
+        if (has(F_OCCLUSION | F_ROUGHNESS | F_METALNESS)) {
+            let orm = look(orm_tex, orm_sampler, S_ORM);
+            if (has(F_OCCLUSION)) {
+                occlusion = (orm.r - 1.0) * draw.map1.w + 1.0;
+            }
+            if (has(F_ROUGHNESS)) {
+                base_roughness = base_roughness * orm.g;
+            }
+            if (has(F_METALNESS)) {
+                base_metalness = base_metalness * orm.b;
+            }
+        }
+        if (feat(G_NOISE << 1u)) {
+            base_roughness = base_roughness * pattern(1u, in.local_pos).x;
+        }
+        if (has(F_EMISSION_MAP)) {
+            base_emission = base_emission * look(emission_tex, emission_sampler, S_EMISSION).rgb;
+        }
     }
-    if (has(F_ROUGHNESS_MAP)) {
-        base_roughness = base_roughness * textureSample(roughness_tex, roughness_sampler, other_uv(1u, in.uv)).g;
-    }
-    if (feat(G_TRIPLANAR << 2u)) {
-        n = tri_normal(n, in.world_pos, triplanar(2u, in.local_pos, in.local_normal));
-    } else if (feat(G_NOISE << 2u)) {
-        // A bump: the noise's gradient, carried to the screen by the mesh's own position's derivatives.
-        let g = pattern(2u, in.local_pos).yzw * (draw.map0.w * NOISE_BUMP);
-        n = bumped(n, in.world_pos, dot(g, dpdx(in.local_pos)), dot(g, dpdy(in.local_pos)));
-    }
-    if (feat(G_TRIPLANAR << 1u)) {
-        base_roughness = base_roughness * tri_sample(roughness_tex, roughness_sampler, triplanar(1u, in.local_pos, in.local_normal)).g;
-    } else if (feat(G_NOISE << 1u)) {
-        base_roughness = base_roughness * pattern(1u, in.local_pos).x;
-    }
-    if (has(F_METALNESS_MAP)) {
-        base_metalness = base_metalness * textureSample(metalness_tex, metalness_sampler, other_uv(2u, in.uv)).b;
-    }
-    if (has(F_EMISSION_MAP)) {
-        base_emission = base_emission * textureSample(emission_tex, emission_sampler, other_uv(3u, in.uv)).rgb;
-    }
-    if (has(F_AO_MAP)) {
-        occlusion = (textureSample(ao_tex, ao_sampler, other_uv(4u, in.uv)).r - 1.0) * bitcast<f32>(draw.flags.w) + 1.0;
-    }
-    if (draw.feat.w > 0u) {
+    if (LAYERED && draw.feat.w > 0u) {
         let painted = paint_stack(Painted(diffuse.rgb, base_roughness, base_metalness), n, in.world_pos, in.local_pos, in.uv);
         diffuse = vec4<f32>(painted.color, diffuse.a);
         base_roughness = painted.roughness;
         base_metalness = painted.metalness;
+    }
+    if (unseen > 0.0) {
+        base_roughness = widened(base_roughness, unseen);
     }
     // @end
     var shadow_mask = 1.0;
@@ -79,13 +85,12 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
     let light_count = u32(frame.tone.w);
     let shadows_on = frame.tone.z > 0.5 && has(F_RECEIVE_SHADOW);
 
-    if (kind == 7u) {
-        // meshdepth.glsl (BasicDepthPacking): 1 - gl_FragCoord.z, raw; our
-        // depth is reversed, so that is the fragment's own z.
+    if (kind == 6u) {
+        // Nearer is whiter: our depth is reversed, so it is the fragment's own z.
         return finish_raw(vec3<f32>(in.clip.z), diffuse.a);
     }
 
-    if (kind == 1u || kind == 5u || kind == 6u) {
+    if (kind == 1u || kind == 5u) {
         var v: vec3<f32>;
         if (frame.camera.w > 0.5) {
             v = frame.camera_dir.xyz;
@@ -106,20 +111,20 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         m.specular_blended = mix(m.specular_color, diffuse.rgb, metal);
         m.specular_f90 = 1.0;
         // @maps
-        if (feat(G_ANISOTROPY)) {
-            setup_anisotropy(in.world_pos, in.local_pos, in.local_normal, in.uv, m.roughness, front);
+        if (LAYERED && feat(G_BRUSHED)) {
+            setup_brushed(in.world_pos, in.local_pos, in.local_normal, in.uv, m.roughness, front);
         }
-        if (feat(G_IRIDESCENCE)) {
-            setup_iridescence(n, v, m, in.uv);
+        if (LAYERED && feat(G_FILM)) {
+            setup_film(n, v, m);
         }
         // @end
 
         var direct_diffuse = vec3<f32>(0.0);
         var direct_specular = vec3<f32>(0.0);
         var irradiance = frame.ambient.rgb;
-        let clearcoat = draw.layer0.x;
-        let cc_roughness = min(max(draw.layer0.y, 0.0525) + geometry_roughness, 1.0);
-        var cc_direct = vec3<f32>(0.0);
+        let coat = draw.layer0.x;
+        let coat_roughness = min(max(draw.layer0.y, 0.0525) + geometry_roughness, 1.0);
+        var coat_direct = vec3<f32>(0.0);
 
         for (var i = 0u; i < MAX_LIGHTS; i = i + 1u) {
             if (i >= light_count) {
@@ -133,7 +138,6 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
                 continue;
             }
             if (lk == 5u) {
-                // RE_Direct_RectArea_Physical: standard/physical only.
                 if (kind == 1u) {
                     let a = area_light(light, n, v, in.world_pos, m);
                     direct_diffuse = direct_diffuse + light.color.rgb * m.diffuse_contribution * a.diffuse;
@@ -151,11 +155,11 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             let dot_nl = saturate(dot(n, l));
             var irr = dot_nl * color;
             if (kind == 1u) {
-                if (clearcoat > 0.0) {
-                    cc_direct = cc_direct + irr * brdf_ggx_clearcoat(l, v, n, cc_roughness);
+                if (LAYERED && coat > 0.0) {
+                    coat_direct = coat_direct + saturate(dot(coat_n, l)) * color * brdf_coat(l, v, coat_n, coat_roughness);
                 }
                 // @maps
-                if (feat(G_SHEEN)) {
+                if (LAYERED && feat(G_SHEEN)) {
                     // The light the sheen reflects is not there for the layers under it.
                     let sr = draw.sheen.w;
                     g_sheen_light = g_sheen_light + irr * brdf_sheen(l, v, n, draw.sheen.rgb, sr);
@@ -164,54 +168,43 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
                 // @end
                 direct_specular = direct_specular + irr * brdf_ggx_multiscatter(l, v, n, m);
                 direct_diffuse = direct_diffuse + irr * RECIPROCAL_PI * m.diffuse_contribution;
-            } else if (kind == 6u) {
-                // getGradientIrradiance: the gradient map's red at
-                // (dotNL * 0.5 + 0.5, 0), or a 0.7 / 1.0 step anti-aliased by fwidth.
+            } else {
+                // The ramp's red from dark to bright, or two bands, their edge anti-aliased by fwidth.
                 let coord = dot(n, l) * 0.5 + 0.5;
                 let fw = fwidth(coord) * 0.5;
                 var gy = 0.0;
-                if (has(F_GRADIENT_FLIP_Y)) {
+                if ((draw.flags.z & (1u << S_RAMP)) != 0u) {
                     gy = 1.0;
                 }
-                let g = textureSampleLevel(grad_tex, grad_sampler, vec2<f32>(coord, gy), 0.0).r;
+                let g = textureSampleLevel(ramp_tex, ramp_sampler, vec2<f32>(coord, gy), 0.0).r;
                 var step = mix(0.7, 1.0, smoothstep(0.7 - fw, 0.7 + fw, coord));
-                if (has(F_GRADIENT)) {
+                if (has(F_RAMP)) {
                     step = g;
                 }
                 direct_diffuse = direct_diffuse + step * color * RECIPROCAL_PI * diffuse.rgb;
-            } else {
-                if (draw.spec.w > 0.0) {
-                    direct_specular = direct_specular + irr * brdf_blinn_phong(l, v, n, draw.spec.rgb, draw.spec.w);
-                }
-                direct_diffuse = direct_diffuse + irr * RECIPROCAL_PI * diffuse.rgb;
             }
         }
         let indirect = indirect_light(in.clip.xy);
         let visibility = occlusion * indirect.visibility;
-        if (kind == 5u || kind == 6u) {
-            // r185 gives Phong and Lambert the scene environment as diffuse
-            // irradiance (lights_fragment_end: irradiance += iblIrradiance);
-            // toon takes none.
-            if (kind == 5u) {
-                irradiance = irradiance + PI * env_diffuse(n);
-            }
+        if (kind == 5u) {
+            // The environment has no direction to make bands of: toon takes none of it.
             outgoing = direct_diffuse + (irradiance * RECIPROCAL_PI * visibility + indirect.bounce) * diffuse.rgb + direct_specular + base_emission;
             return finish(outgoing, select(diffuse.a, 1.0, has(F_OPAQUE)), 1.0);
         }
 
         let indirect_diffuse_amb = irradiance * RECIPROCAL_PI * m.diffuse_contribution;
-        let ibl_irradiance = PI * env_diffuse(n);
-        let radiance = env_radiance(reflect(-v, n), m.roughness);
+        let ibl_irradiance = PI * env_diffuse(n) * environment;
+        let radiance = env_radiance(reflect(-v, n), m.roughness) * environment;
         var spec_radiance = radiance;
         var fr_dielectric = m.specular_color;
         var fr_metal = m.diffuse_color;
         // @maps
-        if (feat(G_ANISOTROPY)) {
-            spec_radiance = env_radiance(reflect(-v, bent_normal(v, n, m.roughness)), m.roughness);
+        if (LAYERED && feat(G_BRUSHED)) {
+            spec_radiance = env_radiance(reflect(-v, bent_normal(v, n, m.roughness)), m.roughness) * environment;
         }
-        if (feat(G_IRIDESCENCE)) {
-            fr_dielectric = mix(fr_dielectric, g_irid_f0_dielectric, g_irid);
-            fr_metal = mix(fr_metal, g_irid_f0_metal, g_irid);
+        if (LAYERED && feat(G_FILM)) {
+            fr_dielectric = mix(fr_dielectric, g_film_f0_dielectric, g_film);
+            fr_metal = mix(fr_metal, g_film_f0_metal, g_film);
         }
         // @end
         let d = multiscattering(n, v, fr_dielectric, m.specular_f90, m.roughness);
@@ -232,7 +225,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         var indirect_specular = specular_surroundings(spec_radiance, reflection, specular_seen) * single + multi * cos_w * specular_seen;
         var indirect_diffuse = indirect_diffuse_amb + m.diffuse_contribution * (1.0 - total_d) * cos_w;
         // @maps
-        if (feat(G_SHEEN)) {
+        if (LAYERED && feat(G_SHEEN)) {
             let albedo = ibl_sheen(n, v, draw.sheen.w);
             g_sheen_ambient = (irradiance + ibl_irradiance) * draw.sheen.rgb * albedo * RECIPROCAL_PI;
             let comp = 1.0 - max3(draw.sheen.rgb) * albedo;
@@ -248,9 +241,8 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         var total_diffuse = direct_diffuse + indirect_diffuse;
         var alpha_t = 1.0;
         let transmission = draw.layer0.z;
-        if (transmission > 0.0) {
-            // transmission_fragment: refract through the thickness, sample the
-            // opaque scene at the exit point with roughness-based lods.
+        if (LAYERED && transmission > 0.0) {
+            // Refracted through the thickness: the opaque scene where the ray comes out, blurred by roughness.
             let tv = normalize(frame.camera.xyz - in.world_pos);
             let ray = normalize(refract(-tv, n, 1.0 / ior)) * draw.layer0.w * in.model_scale;
             let ndc = frame.proj * frame.view * vec4<f32>(in.world_pos + ray, 1.0);
@@ -260,7 +252,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             var ts: vec4<f32>;
             if (frame.places.z < 0.0) {
                 // No scene behind (a mirror pass): what is refracted is the environment.
-                ts = vec4<f32>(env_radiance(refract(-tv, n, 1.0 / ior), m.roughness), 1.0);
+                ts = vec4<f32>(env_radiance(refract(-tv, n, 1.0 / ior), m.roughness) * environment, 1.0);
             } else {
                 let lod = log2(frame.viewport.x) * m.roughness * clamp(ior * 2.0 - 2.0, 0.0, 1.0);
                 ts = behind(layer_bicubic(frame.places.z, uv, lod));
@@ -278,22 +270,21 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         }
         outgoing = total_diffuse + direct_specular + indirect_specular + base_emission;
         // @maps
-        if (feat(G_SHEEN)) {
+        if (LAYERED && feat(G_SHEEN)) {
             outgoing = outgoing + g_sheen_light + g_sheen_ambient;
         }
         // @end
-        if (clearcoat > 0.0) {
-            let cc_indirect = env_radiance(reflect(-v, n), cc_roughness) * environment_brdf(n, v, vec3<f32>(0.04), 1.0, cc_roughness);
-            let fcc = f_schlick(vec3<f32>(0.04), 1.0, saturate(dot(n, v)));
-            outgoing = outgoing * (1.0 - clearcoat * fcc) + (cc_direct + cc_indirect) * clearcoat;
+        if (LAYERED && coat > 0.0) {
+            // What the coat sends back is not there for what lies under it.
+            let sent = coat * environment_brdf(coat_n, v, vec3<f32>(0.04), 1.0, coat_roughness);
+            outgoing = outgoing * (1.0 - sent) + env_radiance(reflect(-v, coat_n), coat_roughness) * environment * sent + coat_direct * coat;
         }
         if (alpha_t < 1.0) {
             // With nothing behind, a reflection is light of its own: it covers as much as it is bright.
             through = max(alpha_t, saturate(max(outgoing.r, max(outgoing.g, outgoing.b))));
         }
     } else if (kind == 2u) {
-        // meshnormal.glsl writes the packed normal raw: no tone mapping,
-        // colour space conversion or fog.
+        // As it is: no tone mapping, colour space conversion or fog.
         var a = diffuse.a;
         if (has(F_OPAQUE)) {
             a = 1.0;

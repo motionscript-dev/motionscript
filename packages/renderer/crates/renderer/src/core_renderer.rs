@@ -156,12 +156,12 @@ impl CoreRenderer {
         }
     }
 
-    pub fn scene3d_bind(&mut self, scene: u32, tex: u32, image: u32, srgb: bool) {
-        self.gpu.scene3d_bind(scene, tex, image, srgb);
+    pub fn scene3d_bind(&mut self, scene: u32, tex: u32, image: u32, kind: u32) {
+        self.gpu.scene3d_bind(scene, tex, image, kind);
     }
 
-    pub fn scene3d_pixels(&mut self, scene: u32, tex: u32, rgba: &[u8], width: u32, height: u32, srgb: bool) {
-        self.gpu.scene3d_pixels(scene, tex, rgba, width, height, srgb);
+    pub fn scene3d_pixels(&mut self, scene: u32, tex: u32, rgba: &[u8], width: u32, height: u32, kind: u32) {
+        self.gpu.scene3d_pixels(scene, tex, rgba, width, height, kind);
     }
 
     pub fn scene3d_env(&mut self, scene: u32, id: u32, half: &[u8], width: u32, height: u32) {

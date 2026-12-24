@@ -1,0 +1,552 @@
+//! What a drawable is made of: the one lit material, unlit and toon as ways of shading it, lines, points, sprites,
+//! shadows, two debug views and user shaders, decoded from the block `web/src/r3d/materials.ts` writes.
+
+use crate::scene::{Reader, SurfaceDesc, linear_rgb, or, read_shader};
+use glam::{Vec3, Vec4};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum MaterialKind {
+    #[default]
+    Lit,
+    /// Its own colour, whatever the light.
+    Unlit,
+    /// Flat bands of light, from a ramp or two of them.
+    Toon,
+    Normal,
+    /// Nearer is whiter.
+    Depth,
+    Points,
+    Line,
+    Sprite,
+    /// Only the shadows that fall on it.
+    Shadow,
+    /// A user shader's surface or volume (`MaterialDesc::surface`).
+    User,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Side {
+    #[default]
+    Front,
+    Back,
+    Both,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Blend {
+    #[default]
+    Normal,
+    Additive,
+    Subtractive,
+    Multiply,
+    None,
+}
+
+/// A picture: which texture (an id the host binds with `Renderer3D::upload_texture` or `set_texture_view`) and how it
+/// is sampled.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct MapDesc {
+    pub texture: u32,
+    /// 0 clamp, 1 repeat, 2 mirror.
+    pub wrap_s: u8,
+    pub wrap_t: u8,
+    /// Its first row is the top: sampled at `1 - v`.
+    pub flip_y: bool,
+    pub mag_nearest: bool,
+    pub min_nearest: bool,
+    /// Anisotropic filtering: 0 off, then 4x, 8x, 16x.
+    pub anisotropy: u8,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Projection {
+    #[default]
+    Uv,
+    /// From three sides, along the mesh's own axes.
+    Object,
+    /// The same along the world's, so neighbouring meshes run on from one another.
+    World,
+}
+
+/// Where all of a material's pictures lie.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Placement {
+    pub projection: Projection,
+    /// Rows of a 3x2, from uvs (or metres, where [`metres`](Self::metres) says so) to tiles.
+    pub rows: [f32; 6],
+    /// The uvs are wanted in metres on the mesh's surface.
+    pub metres: bool,
+    /// How sharply a projection's sides hand over.
+    pub sharpness: f32,
+}
+
+impl Default for Placement {
+    fn default() -> Self {
+        Placement { projection: Projection::Uv, rows: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0], metres: false, sharpness: 4.0 }
+    }
+}
+
+/// The pictures of a lit material, by what they hold.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Maps {
+    pub color: Option<MapDesc>,
+    pub normal: Option<MapDesc>,
+    pub emission: Option<MapDesc>,
+    /// Red.
+    pub height: Option<MapDesc>,
+    /// Red, green, blue as glTF packs them: one texture may be all three.
+    pub occlusion: Option<MapDesc>,
+    pub roughness: Option<MapDesc>,
+    pub metalness: Option<MapDesc>,
+    /// Green.
+    pub opacity: Option<MapDesc>,
+    /// Red and green a direction, blue how much.
+    pub brushed: Option<MapDesc>,
+    /// Green.
+    pub film: Option<MapDesc>,
+}
+
+/// Procedural: scale, octaves, seed, kind (0 fbm, 1 ridged, 2 turbulence, 3 cells).
+pub type Noise = [f32; 4];
+
+/// What noise takes a picture's place: colour, roughness, normal, height.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Noises {
+    pub of: [Option<Noise>; 4],
+    /// A noise colour's ends, linear, with alpha.
+    pub colors: [Vec4; 2],
+}
+
+impl Default for Noises {
+    fn default() -> Self {
+        Noises { of: [None; 4], colors: [Vec4::new(0.0, 0.0, 0.0, 1.0), Vec4::ONE] }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Relief {
+    /// How strongly the normal map tilts the surface, and the occlusion darkens it.
+    pub normal: f32,
+    pub occlusion: f32,
+    /// How much higher the height picture's white stands than its black, and the brightness that stays.
+    pub height: f32,
+    pub level: f32,
+}
+
+impl Default for Relief {
+    fn default() -> Self {
+        Relief { normal: 1.0, occlusion: 1.0, height: 0.0, level: 0.5 }
+    }
+}
+
+/// A layer that covers `amount` of the surface.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Coat {
+    pub amount: f32,
+    pub roughness: f32,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Sheen {
+    /// Linear, times its amount; black is none.
+    pub color: Vec3,
+    pub roughness: f32,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Glass {
+    pub amount: f32,
+    pub thickness: f32,
+    /// What white light is (linear) after `depth` of it.
+    pub tint: Vec3,
+    pub depth: f32,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Brushed {
+    pub amount: f32,
+    /// Radians.
+    pub angle: f32,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Film {
+    pub amount: f32,
+    pub ior: f32,
+    /// Nanometres, where its picture is black and white.
+    pub thickness: [f32; 2],
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Reflect {
+    /// How much of the scene it mirrors in its plane, and the height over the plane a reflection fades out by (0 never).
+    pub amount: f32,
+    pub fade: f32,
+}
+
+#[derive(Clone, Debug)]
+pub struct MaterialDesc {
+    pub kind: MaterialKind,
+    /// Linear.
+    pub color: Vec3,
+    pub opacity: f32,
+    /// Blended, and sorted back to front.
+    pub transparent: bool,
+    pub depth_write: bool,
+    /// Whether the author said so.
+    pub depth_write_set: bool,
+    pub depth_test: bool,
+    pub side: Side,
+    pub blend: Blend,
+    pub wireframe: bool,
+    pub vertex_colors: bool,
+    pub flat: bool,
+    pub tone_mapped: bool,
+    pub visible: bool,
+    pub alpha_test: f32,
+    /// Factor, units; positive pushes away.
+    pub polygon_offset: Option<(f32, f32)>,
+    /// Points.
+    pub size: f32,
+    pub size_attenuation: bool,
+    /// Lines: dash, gap, scale.
+    pub dash: Option<[f32; 3]>,
+    pub surface: Option<SurfaceDesc>,
+
+    pub roughness: f32,
+    pub metalness: f32,
+    /// Linear, times its strength.
+    pub emission: Vec3,
+    /// How much of the environment's light it takes.
+    pub environment: f32,
+    pub ior: f32,
+    pub maps: Maps,
+    pub place: Placement,
+    pub noise: Noises,
+    pub relief: Relief,
+    pub coat: Coat,
+    pub sheen: Sheen,
+    pub glass: Glass,
+    pub brushed: Brushed,
+    pub film: Film,
+    pub mirror: Reflect,
+    /// Partial changes painted over the material, bottom first.
+    pub layers: Vec<StackLayer>,
+    /// Toon: its light from dark to bright, in red.
+    pub ramp: Option<MapDesc>,
+}
+
+impl Default for MaterialDesc {
+    fn default() -> Self {
+        MaterialDesc {
+            kind: MaterialKind::Lit,
+            color: Vec3::ONE,
+            opacity: 1.0,
+            transparent: false,
+            depth_write: true,
+            depth_write_set: false,
+            depth_test: true,
+            side: Side::Front,
+            blend: Blend::Normal,
+            wireframe: false,
+            vertex_colors: false,
+            flat: false,
+            tone_mapped: true,
+            visible: true,
+            alpha_test: 0.0,
+            polygon_offset: None,
+            size: 1.0,
+            size_attenuation: true,
+            dash: None,
+            surface: None,
+            roughness: 1.0,
+            metalness: 0.0,
+            emission: Vec3::ZERO,
+            environment: 1.0,
+            ior: 1.5,
+            maps: Maps::default(),
+            place: Placement::default(),
+            noise: Noises::default(),
+            relief: Relief::default(),
+            coat: Coat::default(),
+            sheen: Sheen::default(),
+            glass: Glass::default(),
+            brushed: Brushed::default(),
+            film: Film::default(),
+            mirror: Reflect::default(),
+            layers: Vec::new(),
+            ramp: None,
+        }
+    }
+}
+
+impl MaterialDesc {
+    /// How far its height may move a vertex, for bounds.
+    pub fn reach(&self) -> f32 {
+        let moved = if self.maps.height.is_some() || self.noise.of[3].is_some() { self.relief.height.abs() * self.relief.level.max(1.0 - self.relief.level) } else { 0.0 };
+        self.surface.as_ref().map_or(moved, |s| s.reach)
+    }
+}
+
+/// The most layers a material's stack holds.
+pub const MAX_STACK: usize = 8;
+
+/// Where on a surface a stack layer lands.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LayerWhere {
+    #[default]
+    All,
+    /// The rim the camera sees edge-on (N·V low).
+    Rim,
+    /// What faces the camera (N·V high).
+    Facing,
+    /// The lower part of the mesh, by its own bounds.
+    Bottom,
+}
+
+/// How a stack layer breaks up inside its region.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LayerPattern {
+    #[default]
+    Even,
+    Noise,
+    /// The picture's luminance times its alpha.
+    Picture,
+}
+
+/// One partial change over a material: each slot moves by `strength` × region × pattern × its amount.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct StackLayer {
+    pub place: LayerWhere,
+    pub pattern: LayerPattern,
+    pub strength: f32,
+    /// 0–1: how far the region reaches.
+    pub spread: f32,
+    /// Noise: features per unit of the mesh's own space; picture: tiles across the UVs.
+    pub scale: f32,
+    pub seed: f32,
+    /// A picture, and rows of the 3x2 that place it.
+    pub picture: Option<(MapDesc, [f32; 6])>,
+    /// Linear colour and how far toward it; `None` leaves the colour.
+    pub color: Option<(Vec3, f32)>,
+    /// How far toward fully rough and fully metal, 0 none.
+    pub roughness: f32,
+    pub metal: f32,
+}
+
+/// A picture: its texture, and its sampler's bits.
+pub(crate) fn read_picture(r: &mut Reader) -> Result<MapDesc, String> {
+    let texture = r.u()?;
+    let bits = r.u()?;
+    Ok(MapDesc {
+        texture,
+        wrap_s: (bits & 3) as u8,
+        wrap_t: ((bits >> 2) & 3) as u8,
+        flip_y: bits & 16 != 0,
+        mag_nearest: bits & 32 != 0,
+        min_nearest: bits & 64 != 0,
+        anisotropy: ((bits >> 7) & 3) as u8,
+    })
+}
+
+fn read_rows(r: &mut Reader) -> Result<[f32; 6], String> {
+    Ok([r.f()?, r.f()?, r.f()?, r.f()?, r.f()?, r.f()?])
+}
+
+fn read_layer(r: &mut Reader) -> Result<StackLayer, String> {
+    let kinds = r.u()?;
+    let place = match kinds & 15 {
+        0 => LayerWhere::All,
+        1 => LayerWhere::Rim,
+        2 => LayerWhere::Facing,
+        3 => LayerWhere::Bottom,
+        k => return Err(format!("material layer region {k}")),
+    };
+    let pattern = match kinds >> 4 {
+        0 => LayerPattern::Even,
+        1 => LayerPattern::Noise,
+        2 => LayerPattern::Picture,
+        k => return Err(format!("material layer pattern {k}")),
+    };
+    let (strength, spread, scale, seed) = (r.f()?, r.f()?, r.f()?.max(0.0), r.f()?);
+    let picture = if r.u()? != 0 { Some((read_picture(r)?, read_rows(r)?)) } else { None };
+    let color = r.color()?;
+    let amount = r.f()?;
+    Ok(StackLayer { place, pattern, strength, spread, scale, seed, picture, color: color.map(|c| (linear_rgb(c), amount)), roughness: r.f()?, metal: r.f()? })
+}
+
+/// What a lit material has beyond its first values, each behind its bit.
+fn read_lit(r: &mut Reader, m: &mut MaterialDesc) -> Result<(), String> {
+    m.roughness = r.f()?;
+    m.metalness = r.f()?;
+    let emission = r.color()?;
+    m.emission = emission.map(linear_rgb).unwrap_or(Vec3::ZERO) * r.f()?;
+    m.environment = r.f()?;
+    m.ior = r.f()?;
+    let groups = r.u()?;
+    let has = |bit: u32| groups & 1 << bit != 0;
+    if has(0) {
+        read_maps(r, m)?;
+    }
+    if has(1) {
+        m.relief = Relief { normal: r.f()?, occlusion: r.f()?, height: r.f()?, level: r.f()? };
+    }
+    if has(2) {
+        m.coat = Coat { amount: r.f()?, roughness: r.f()? };
+    }
+    if has(3) {
+        let color = r.color()?.map(linear_rgb).unwrap_or(Vec3::ONE);
+        m.sheen = Sheen { color: color * r.f()?, roughness: r.f()?.clamp(0.0001, 1.0) };
+    }
+    if has(4) {
+        m.glass = Glass { amount: r.f()?, thickness: r.f()?, tint: r.color()?.map(linear_rgb).unwrap_or(Vec3::ONE), depth: r.f()? };
+    }
+    if has(5) {
+        m.brushed = Brushed { amount: r.f()?, angle: r.f()?.to_radians() };
+    }
+    if has(6) {
+        m.film = Film { amount: r.f()?, ior: r.f()?, thickness: [r.f()?, r.f()?] };
+    }
+    if has(7) {
+        m.mirror = Reflect { amount: r.f()?, fade: r.f()? };
+    }
+    if has(8) {
+        let n = r.u()? as usize;
+        if n > MAX_STACK {
+            return Err(format!("a material has {n} layers, at most {MAX_STACK}"));
+        }
+        m.layers = (0..n).map(|_| read_layer(r)).collect::<Result<_, _>>()?;
+    }
+    if has(9) {
+        m.ramp = Some(read_picture(r)?);
+    }
+    Ok(())
+}
+
+/// Where the pictures lie, which there are, and what is noise.
+fn read_maps(r: &mut Reader, m: &mut MaterialDesc) -> Result<(), String> {
+    let how = r.u()?;
+    m.place = Placement {
+        projection: match how & 15 {
+            0 => Projection::Uv,
+            1 => Projection::Object,
+            2 => Projection::World,
+            k => return Err(format!("material projection {k}")),
+        },
+        metres: how & 16 != 0,
+        rows: read_rows(r)?,
+        sharpness: r.f()?.max(1.0),
+    };
+    let pictures = r.u()?;
+    let maps = &mut m.maps;
+    let slots = [
+        &mut maps.color,
+        &mut maps.normal,
+        &mut maps.emission,
+        &mut maps.height,
+        &mut maps.occlusion,
+        &mut maps.roughness,
+        &mut maps.metalness,
+        &mut maps.opacity,
+        &mut maps.brushed,
+        &mut maps.film,
+    ];
+    for (i, slot) in slots.into_iter().enumerate() {
+        if pictures & 1 << i != 0 {
+            *slot = Some(read_picture(r)?);
+        }
+    }
+    let noises = r.u()?;
+    for (i, of) in m.noise.of.iter_mut().enumerate() {
+        if noises & 1 << i != 0 {
+            *of = Some([r.f()?, r.f()?, r.f()?, r.f()?]);
+        }
+    }
+    if noises & 1 != 0 {
+        for end in &mut m.noise.colors {
+            *end = r.color()?.map_or(*end, |c| linear_rgb(c).extend(c.w));
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn read_material(r: &mut Reader) -> Result<MaterialDesc, String> {
+    let ty = r.u()?;
+    let flags = r.u()?;
+    let has = |bit: u32| flags & 1 << bit != 0;
+    let mut m = MaterialDesc {
+        kind: match ty {
+            0 => MaterialKind::Lit,
+            1 => MaterialKind::Unlit,
+            2 => MaterialKind::Toon,
+            3 => MaterialKind::Normal,
+            4 => MaterialKind::Depth,
+            5 => MaterialKind::Points,
+            6 => MaterialKind::Line,
+            7 => MaterialKind::Sprite,
+            8 => MaterialKind::Shadow,
+            9 | 10 => MaterialKind::User,
+            _ => return Err(format!("unknown material {ty}")),
+        },
+        ..Default::default()
+    };
+    let volume = ty == 10;
+    let color = r.color()?;
+    let opacity = r.f()?;
+    let style = r.u()?;
+    m.alpha_test = or(r.f()?, 0.0);
+    if has(9) {
+        m.polygon_offset = Some((or(r.f()?, 0.0), or(r.f()?, 0.0)));
+    }
+    m.color = color.map(linear_rgb).unwrap_or(if m.kind == MaterialKind::Shadow { Vec3::ZERO } else { Vec3::ONE });
+    // A colour's alpha stands in for `opacity` when that is unset.
+    let color_alpha = color.map_or(1.0, |c| c.w);
+    m.opacity = or(opacity, color_alpha);
+    m.wireframe = has(1);
+    m.vertex_colors = has(2);
+    m.flat = has(3);
+    m.tone_mapped = !has(4);
+    m.visible = !has(5);
+    m.depth_test = !has(6);
+    m.size_attenuation = !has(10);
+    m.side = match style & 15 {
+        // A volume draws its far side, so a camera inside it still sees it.
+        _ if volume => Side::Back,
+        1 => Side::Back,
+        2 => Side::Both,
+        _ => Side::Front,
+    };
+    m.blend = match style >> 4 {
+        1 => Blend::Additive,
+        2 => Blend::Subtractive,
+        3 => Blend::Multiply,
+        4 => Blend::None,
+        _ => Blend::Normal,
+    };
+    match m.kind {
+        MaterialKind::Lit | MaterialKind::Unlit | MaterialKind::Toon => read_lit(r, &mut m)?,
+        MaterialKind::Line if has(11) => m.dash = Some([or(r.f()?, 3.0), or(r.f()?, 1.0), or(r.f()?, 1.0)]),
+        MaterialKind::Points | MaterialKind::Sprite => {
+            if m.kind == MaterialKind::Points {
+                m.size = or(r.f()?, 1.0);
+            }
+            if r.u()? != 0 {
+                read_maps(r, &mut m)?;
+            }
+        }
+        MaterialKind::User => m.surface = Some(SurfaceDesc { shader: read_shader(r)?, mirror: r.u()? != 0, reach: or(r.f()?, 0.0), steps: r.u()?, volume }),
+        _ => {}
+    }
+    let blends = has(0)
+        || volume
+        || (m.kind == MaterialKind::User && m.blend != Blend::Normal)
+        || m.maps.opacity.is_some()
+        || (!opacity.is_nan() && opacity < 1.0)
+        || color_alpha < 1.0
+        || m.glass.amount > 0.0;
+    // A shadow is always blended over what it falls on.
+    m.transparent = blends || m.kind == MaterialKind::Shadow;
+    m.depth_write_set = has(7);
+    m.depth_write = if has(7) { has(8) } else { !blends };
+    Ok(m)
+}

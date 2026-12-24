@@ -125,7 +125,7 @@ export class Renderer {
      * Scene `scene`'s texture `tex` (an encoder texture id) is image
      * `image`: an uploaded image or a surface.
      */
-    scene3d_bind(scene: number, tex: number, image: number, srgb: boolean): void;
+    scene3d_bind(scene: number, tex: number, image: number, kind: number): void;
     /**
      * Panorama `id` of scene `scene`: rows of linear RGBA half floats, top first.
      */
@@ -137,7 +137,7 @@ export class Renderer {
     /**
      * Scene `scene`'s texture `tex` from straight RGBA8 rows (a data texture).
      */
-    scene3d_pixels(scene: number, tex: number, rgba: Uint8Array | number[], width: number, height: number, srgb: boolean): void;
+    scene3d_pixels(scene: number, tex: number, rgba: Uint8Array | number[], width: number, height: number, kind: number): void;
     /**
      * What 3D scene `id` draws as this subframe: a shift in texels, a lens point and a light point; `active` false for none.
      */

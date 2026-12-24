@@ -3,7 +3,7 @@
 //! The scene renders into an offscreen RGBA8 texture that is copied to the
 //! canvas (and read back by `read_pixels`).
 
-use crate::{Renderer3D, scene};
+use crate::{Renderer3D, TextureKind, scene};
 use std::cell::RefCell;
 use std::rc::Rc;
 use wasm_bindgen::prelude::*;
@@ -99,8 +99,8 @@ impl R3d {
 
     /// Uploads straight-alpha RGBA8 pixels (first row at v = 0) as texture
     /// `id`, mipmapped; `srgb` for colour maps.
-    pub fn upload_texture(&mut self, id: u32, rgba: &[u8], width: u32, height: u32, srgb: bool) {
-        self.renderer.upload_texture(id, rgba, width, height, srgb);
+    pub fn upload_texture(&mut self, id: u32, rgba: &[u8], width: u32, height: u32, kind: u32) {
+        self.renderer.upload_texture(id, rgba, width, height, TextureKind::of(kind));
     }
 
     pub fn resize(&mut self, width: u32, height: u32) {

@@ -17,6 +17,7 @@ core Scene3D ──encode.ts──▶ u32 word stream ──scene::decode──�
 | Piece | File | Owns |
 |---|---|---|
 | Encoder | `web/src/r3d/encode.ts` | `encodeScene3D(scene, report, textures?, geometries?)`: descriptor values into words, NaN for unset numbers. Calls core where core owns the answer: `parseColor`, `resolveCameraPlacement`, `evaluateParametric` (parametric surfaces become buffers). A solid that is one plain shape goes as its numbers (`solids.ts`), one of more steps as the mesh the host had the modeler make (`SceneHost.solid`). `GeometryTable`: the geometry the renderer keeps across frames (see Retained geometry) |
+| Materials | `web/src/r3d/materials.ts`, `web/src/r3d/textures.ts` → `crates/render3d/src/material.rs` → `renderer/materials.rs` | a material into words, and out of them; its pictures, and which the scene has stopped drawing; what a draw binds for it |
 | Decoder | `crates/render3d/src/scene.rs` | the stream into a flat `Scene`: draws with world matrices, lights in world space, camera, settings. Resolves the hierarchy with these rules (three's `Object3D`): `lookAt` > `quaternion` > `rotation` (Euler orders), objects aim +Z and cameras/lights -Z, inherited `visible`, three's defaults for every unset field, colour linearization (`setRGB(.., SRGBColorSpace)`), point/spot ×4π |
 | Geometry | `src/geometry.rs` | plain shapes, made by the modeler's own generators (`ms-model` without its `boolean` feature, so that a shape is the same mesh alone and as a step of a solid), placed and with their faces named; `EdgesGeometry`, `WireframeGeometry`, `computeVertexNormals`, `computeLineDistances`, bounds and bounding sphere |
 | Renderer | `src/renderer.rs`, `src/renderer/` | `Shared3D` (per device: shader modules, layouts, pipelines, DFG LUT, samplers) and `Renderer3D`, whose `record` is the frame's sequence. Its parts: `plan` (which passes a frame needs), `camera`, `lights` (and shadow cameras), `draws` (items and their order), `mirror`, `indirect`, `scene_passes`, `effects`, `environment`, `targets` (every texture a frame draws into, with its owner), `meshes`, `deform`, `layers`, `stack`, `textures`, `uniforms`, `user` |
@@ -51,8 +52,7 @@ core Scene3D ──encode.ts──▶ u32 word stream ──scene::decode──�
    material (back faces first). Opaque sorted by `renderOrder`, then NDC z of
    the bounding-sphere centre front to back; transparent by `renderOrder`, then
    back to front; then recording order.
-   Materials with `transmission > 0` go to a third list (three's
-   `transmissive`), sorted back to front and drawn between the two.
+   Materials with `glass` go to a third list, sorted back to front and drawn between the two.
 
 Every scene then goes through the same passes, in linear light until the last.
 `Plan` leaves out each one the frame has no use for, with its textures:
@@ -105,12 +105,12 @@ Every scene then goes through the same passes, in linear light until the last.
   itself (`behind` in `mesh/capture.wgsl`).
 - **Glass over an empty canvas** lets the page through: its alpha is what it
   reflects and absorbs, and it takes fog by that share too.
-- With a mirror plane (a standard or physical material's `mirror`, on a flat
+- With a mirror plane (a lit material's `mirror`, on a flat
   single mesh: the thinnest axis of its local bounds, a tenth of the next or
   less, gives the plane, facing the eye; or a `surface` material's `mirror`),
   the whole scene is drawn mirrored about it, clipped to the near side. Glass
   in it refracts the environment. One plane a frame: surfaces in another plane
-  reflect the environment, with an issue. `mirrorFade` fades the reflected
+  reflect the environment, with an issue. `mirror.fade` fades the reflected
   scene by height above the plane (`mirror_keep`, so it fades to the
   environment).
 - A material's `polygonOffset` is the pipeline's depth bias (`constant =
@@ -128,31 +128,26 @@ Every scene then goes through the same passes, in linear light until the last.
 
 ### Shading
 
-- Standard/physical: GGX with three's `BRDF_GGX_Multiscatter` for direct light
+- **One lit material** (`kind` 1), GGX with three's `BRDF_GGX_Multiscatter` for direct light
   and `computeMultiscattering` for indirect, `geometryRoughness` from view-space
-  normal derivatives, roughness clamp 0.0525, F0 0.04.
+  normal derivatives, roughness clamp 0.0525, F0 `((ior-1)/(ior+1))²`. `toon` (5) and `unlit` (0) are ways of shading it:
+  toon is diffuse light in bands (the ramp's red at `(dotNL·0.5+0.5, 0)`, or 0.7 and 1 smoothed by `fwidth`) and takes
+  no environment, which has no direction to make bands of. Lines, points and sprites are unlit.
 - Ambient and hemisphere into indirect diffuse; the environment as a map blurred
   for each roughness (specular) and nine spherical-harmonic colours (diffuse), see
-  [Environments](#environments); `scene.environmentIntensity` replaces the material's `envMapIntensity` as in
-  three; standard, physical, Lambert and Phong take it (r185). `background: true` draws it first.
-- Basic, lines, points, sprites unlit; Phong (Blinn-Phong, three's `D`/`G`) and
-  Lambert (no specular lobe), both with the environment as diffuse
-  irradiance (`irradiance += iblIrradiance`, new in r185); toon (Lambert with
-  `getGradientIrradiance`: the gradient map's red at `(dotNL·0.5+0.5, 0)`, or
-  the 0.7/1.0 step smoothed by `fwidth`; no environment); `Mat.normal()` and
+  [Environments](#environments), both times the material's `environment`. `background: true` draws it first.
+- `Mat.normal()` and
   `Mat.depth()` raw (no tone mapping, encoding or fog; depth is `1 -
   gl_FragCoord.z`, basic packing); `Mat.shadow()` as `opacity·(1 -
   shadowMask)`; `lineDashed` discards where `mod(scale·lineDistance, dash +
   gap) > dash`, distances from `computeLineDistances` (non-indexed only, as in
   three; kept in the vertex normal's x, since lines are unlit).
-- Physical: `ior` sets F0 `((ior-1)/(ior+1))²` (1.5 is standard's 0.04);
-  clearcoat (`BRDF_GGX_Clearcoat` per light, `EnvironmentBRDF` on the
-  environment radiance, `outgoing·(1 - cc·Fcc) + cc·(direct + indirect)`, its
-  roughness clamped and widened like the base); transmission
-  (`getIBLVolumeRefraction`: refract through `thickness · modelScale`,
-  project the exit point, three's bicubic sample at lod
-  `log2(width)·roughness·clamp(2·ior - 2)`, Beer attenuation, `(1 - F)` by
-  `EnvironmentBRDF`, then `transmissionAlpha` into the output alpha).
+- Coat: a second GGX lobe (F0 0.04) on the mesh's own normal, because lacquer lies smooth over the grain under it. What
+  it sends back (`environment_brdf` at its roughness) is taken from what lies under it, so a white coat on a white
+  surface gives back all the light it gets at any roughness.
+- Glass: three's `getIBLVolumeRefraction` (refract through `thickness · modelScale`, project the exit point, a
+  bicubic sample at lod `log2(width)·roughness·clamp(2·ior - 2)`, Beer's law toward `tint` at `tintDepth`, `(1 - F)` by
+  the DFG table, then into the output alpha).
 - Reflections (not in three) take the place of the environment radiance in
   the indirect specular term, through the same DFG `single` term, so Fresnel
   applies as for the sky. `specular_surroundings` (`mesh/indirect.wgsl`) is
@@ -162,8 +157,8 @@ Every scene then goes through the same passes, in linear light until the last.
   `mirror` surface samples the mirror pass bicubically at lod
   `log2(max(w, h))·roughness`, offset by the normal map's tilt, with the
   environment where the pass is empty (premultiplied alpha), mixed in by the
-  strength (kept in the draw's `layer1.z`, a dash size only lines read). With
-  `ssr`, any other standard or physical surface marches its reflected ray
+  strength (kept in the draw's `layer1.z`, a dash only lines read). With
+  `ssr`, any other lit surface marches its reflected ray
   through the opaque capture's view distance: linear in screen space, a step
   every two pixels (12 to 64), perspective-correct depth, a hit within `max(thickness, the step's
   own depth span)`, five bisections, jittered per pixel; the capture's mip by
@@ -173,18 +168,19 @@ Every scene then goes through the same passes, in linear light until the last.
   with its own normal and roughness while shading. A pipeline whose frame
   reflects nothing sets the `REFLECTIONS` override off, which compiles both
   out: unrun, a software adapter still paid about 5% for them.
-- Layers (`renderer/layers.rs`, `draw.feat`, each behind its own bit so a material without it pays a skipped
-  branch): sheen as three's (Charlie D, Neubelt V, `IBLSheenBRDF`, the layers under it scaled by `1 - max3(sheen) ·
-  albedo`); anisotropy as three's (Filament's anisotropic GGX, `alphaT = mix(α², 1, s²)`, a bent normal for the
+- Sheen, brushed and film, each behind its bit in `draw.feat`: sheen as three's (Charlie D, Neubelt V, `IBLSheenBRDF`, the
+  layers under it scaled by `1 - max3(sheen) · albedo`); brushed as three's anisotropy (Filament's anisotropic GGX,
+  `alphaT = mix(α², 1, s²)`, a bent normal for the
   environment), its tangent from the uv's derivatives, replaced by the smooth tangent around the mesh's own y
   (how every revolved primitive lays u out) where they agree, since the derivative frame facets per triangle;
-  iridescence as three's (`evalIridescence`, Fresnel and F0 mixed by strength). Noise is gradient noise
+  film as three's iridescence (`evalIridescence`, Fresnel and F0 mixed by its amount). Noise is gradient noise
   (pcg3d hash, quintic, analytic gradient) or Worley F1 in the mesh's own space; as a normal it is a bump
-  (Mikkelsen's surface gradient), as displacement it also bends the vertex normal. Triplanar projects
-  along the mesh's axes, weights `|n|^sharpness`. Displacement runs in `vs_main` after `deform.wgsl`'s
-  skin and morph, so along the posed normal; a displaced caster's shadow pass is `vs_displaced_shadow`.
-  `DrawU` grew past 256 bytes, so draws step by `DRAW_STRIDE` (512).
-- A material's layer stack (`renderer/stack.rs`, `paint_stack` in `mesh/stack.wgsl`; standard and physical only): after
+  (Mikkelsen's surface gradient), as a height it also bends the vertex normal. Heights run in `vs_main` after
+  `deform.wgsl`'s skin and morph, so along the posed normal; such a caster's shadow pass is `vs_displaced_shadow`.
+- **Two switches** beside `REFLECTIONS` compile out what no material of a pipeline has: `MAPPED` (pictures beyond the
+  colour's own, and noise) and `LAYERED` (coat, sheen, glass, brushed, film, layers). `renderer/materials.rs` sets them
+  per draw, so a plain surface pays for neither, and a scene has at most four of its other variants each.
+- A material's layer stack (`renderer/stack.rs`, `paint_stack` in `mesh/stack.wgsl`; lit surfaces only): after
   the maps and before lighting, each layer bottom first moves the colour toward its colour, roughness and metalness
   toward 1, by `strength` × region × pattern × the change's amount. Regions: `rim` `reach(1 - N·V)`, `facing`
   `reach(N·V)`, `bottom` `reach(1 - h)` with `h` the mesh's own y across its bounds, where `reach(x)` is
@@ -192,13 +188,13 @@ Every scene then goes through the same passes, in linear light until the last.
   `smoothstep(0.38, 0.62)`. One loop over the draw's layers, not a shader per stack shape: the loop count and every
   branch in it are uniform. The layers are a storage buffer in the draw group (binding 1), `draw.feat.z` the
   draw's first vec4 and `.w` its count, so a draw without a stack writes nothing there and skips one branch.
-  Pictures: the fragment stage already binds 15 of the 16 textures WebGPU guarantees, so a stack's pictures are drawn
+  Pictures: a stage may bind 16 textures, so a stack's are drawn
   into one `R8Unorm` atlas (luminance × alpha, 1024² tiles four to a row, a 32-texel gutter of the picture's own
-  wrap, 6 mips) bound in the toon gradient's slot, which a lit material leaves empty; a lookup wraps its uv itself,
+  wrap, 6 mips) bound in the toon ramp's slot, which a lit material leaves empty; a lookup wraps its uv itself,
   samples with the unwrapped uv's gradients (no seam), and never coarser than the last mip, whose gutter is one
   texel. An atlas is keyed by its pictures and wraps, redrawn when one of them is replaced, and freed 120 frames
   after its last draw. A picture not loaded yet changes nothing.
-- Area lights (`RectAreaLight`) on standard/physical only, as three. The
+- Area lights (`RectAreaLight`) on lit surfaces only. The
   engine never calls `RectAreaLightUniformsLib.init()`, so three binds its
   empty texture for `ltc_1`/`ltc_2` and samples zeros: the LTC Fresnel, and
   so the specular lobe, is zero, and what shows is the table-free diffuse
@@ -214,6 +210,30 @@ Every scene then goes through the same passes, in linear light until the last.
   sRGB-encoded colour, premultiplied by coverage. `NormalBlending` only when
   `transparent`; `depthWrite = !blends` unless stated.
 
+### A material's pictures
+
+Seven slots, one sampler each, in bind group 2: 0 colour, 1 the toon ramp or a layer stack's atlas, 2 normal, 3 occlusion,
+roughness and metalness in red, green and blue with opacity in alpha (`orm_tex`), 4 emission, 5 the finish (brushed
+direction and strength in rgb, film in alpha), 6 height, which only the vertex stage reads. With the frame's five a
+fragment reads eleven textures of the sixteen a stage may: **five are free**. (The vertex stage reads six.)
+
+- **Packing** (`renderer/packs.rs`). A picture that already holds what the shader reads, as glTF's `orm` does, is bound
+  as it is. Pictures given apart are drawn into one `Rgba8Unorm` texture, as large as the largest of them, with white
+  for one that isn't there and its own smaller levels; at the same size a texel is copied as it is. A pack is keyed by
+  its pictures, drawn again when one of them changes, and destroyed 120 frames after its last use, with one of its
+  pictures, or with the renderer.
+- **One place** for all of them (`draw.map0`, `map1`, `spot_at` and `look` in `mesh/pattern.wgsl`): the mesh's uvs, or its
+  own position or the world's projected along three axes, weighted `|n|^sharpness`.
+- **What a texel is** (`TextureKind`, `TEXELS` in `textures.ts`) says how a picture's smaller levels are made: a measurement
+  is averaged as it is, a colour in linear light, a normal as a direction. A normal map's level keeps in alpha the root of
+  how much the normals under a texel differ (`1 - |mean|²`, twice the variance of their slope, added up from level to
+  level), and `widened` adds it to the roughness's fourth power: what a mip smooths away in the shape comes back as a
+  duller surface, so a scan does not turn glossy as it recedes.
+- **Green is up** in a normal map, whichever way its rows run: `tilted` takes the tangent frame from the coordinates the
+  picture is read at.
+- **What a scene stops drawing** goes: `TextureTable` names a texture no frame has read for 120 frames in the stream's
+  tail, the renderer drops it, and the 2D graph frees the map it had made of the image (`sweep_maps3d`).
+
 ## The encoding
 
 All little-endian 32-bit words, `u` unsigned, `f` f32 (NaN = unset). A colour
@@ -221,7 +241,7 @@ slot is `u has, f r, g, b, a` with core's gamma-encoded values. A segments slot
 is `u kind (0 unset, 1 scalar, 2 tuple), f, f, f`.
 
 ```
-header      u MAGIC 0x52334431 ("R3D1"), u VERSION 9
+header      u MAGIC 0x52334431 ("R3D1"), u VERSION 11
 settings    u tone (0 none 1 linear 2 reinhard 3 cineon 4 aces 5 agx 6 neutral), f exposure
             u shadows on, u quality (0 low 1 medium 2 high)
             u fog (0 none 1 linear 2 exp2), colour fog, f near, f far, f density
@@ -272,34 +292,29 @@ geometry    a plain shape (v10): u type, u flags (1 placed 2 a part 4 faces name
             14 edges f threshold, geometry | 15 wireframe geometry | 16 ref u def id |
             17 gpu buffer vertices, buffer indices, u count (and buffer indirect after its material) | 255 unsupported
 outline     u kind: 0 points u smooth segments, u n + f (x y)*n | 1 circle f rx ry, u segments | 2 rect f w h cornerRadius, u segments
-material    u type (0 basic 1 standard 2 physical 3 lambert 4 phong 5 normal 6 points 7 lineBasic
-            8 lineDashed 9 sprite 10 shadow 11 toon 12 matcap 13 depth (14 unused)
-            15 surface 16 volume), colour,
-            f opacity, f roughness, f metalness, colour emission, f emissionStrength,
-            f envMapIntensity, u flags (1 transparent 4 wireframe 8 vertexColors 16 flat
-            32 !toneMapped 64 !visible 128 !depthTest 256 depthWrite set 512 its value
-            1024 !sizeAttenuation 2048 polygonOffset 4096 a layer stack follows (v8)), u faces (0 front 1 back 2 both),
-            u blend (0 normal 1 additive 2 subtractive 3 multiply 4 none), f alphaTest, f size,
-            colour specular, f shininess, map,
-            f clearcoat, f clearcoatRoughness, f transmission, f thickness, f ior,
-            f attenuationDistance, colour attenuationColor, f dashSize, f gapSize, f scale,
-            map gradientMap (toon only), f polygonOffsetFactor, f polygonOffsetUnits,
-            u hasMaps, [map normal roughness metalness emission ao alpha, f normalScale x y, f aoIntensity],
-            f mirror, f mirrorFade (v7; read on standard and physical only),
-            (15, 16 only) shader, u mirror, f reach, u steps,
-            u hasLayers (v6), [colour sheenColor, f sheen, f sheenRoughness, f anisotropy, f anisotropyRotation (deg),
-            map anisotropy, f iridescence, f iridescenceIOR, f thickness min max, map iridescenceThickness,
-            map displacement, f displacementScale, f displacementBias,
-            4 * source (map roughness normal displacement: u 0 uv | 1 triplanar | 2 noise, f scale octaves seed kind
-            (0 fbm 1 ridged 2 turbulence 3 cells)), f triplanarSharpness, colour noise low, colour noise high],
-            [flag 4096 only (v8): u n (at most 8), per layer bottom first: u where (0 all 1 rim 2 facing 3 bottom)
-            | pattern << 4 (0 even 1 noise 2 picture), f strength, f spread, f scale, f seed, map picture,
-            colour change, f its amount, f roughness, f metal]
+material    (v11) u kind (0 lit 1 unlit 2 toon 3 normal 4 depth 5 points 6 line 7 sprite 8 shadow 9 surface 10 volume),
+            u flags (bits: 0 transparent 1 wireframe 2 vertexColors 3 flat 4 !toneMapped 5 !visible 6 !depthTest
+            7 depthWrite set 8 its value 9 polygonOffset 10 !sizeAttenuation 11 dashed), colour, f opacity,
+            u faces (0 front 1 back 2 both) | blend << 4 (0 normal 1 additive 2 subtractive 3 multiply 4 none),
+            f alphaTest, [bit 9: f polygonOffsetFactor, f polygonOffsetUnits], then by kind
+            0-2 lit | 5 f size, u has, [maps] | 6 [bit 11: f dash, f gap, f scale] | 7 u has, [maps] |
+            9, 10 shader, u mirror, f reach, u steps
+lit         f roughness, f metalness, colour emission, f its strength, f environment, f ior, u groups, then each there is:
+            0 maps | 1 f normal, f occlusion, f height, f level | 2 coat f amount, f roughness |
+            3 sheen colour, f amount, f roughness | 4 glass f amount, f thickness, colour tint, f tintDepth |
+            5 brushed f amount, f angle (deg) | 6 film f amount, f ior, f thickness*2 | 7 mirror f amount, f fade |
+            8 layers | 9 ramp picture
+maps        u projection (0 uv 1 object 2 world) | 16 where uvs are wanted in metres, f rows (a b c, d e f), f sharpness,
+            u which pictures (bits: color normal emission height occlusion roughness metalness opacity brushed film),
+            picture each, u which noises (bits: color roughness normal height), (f scale octaves seed kind
+            (0 fbm 1 ridged 2 turbulence 3 cells)) each, [a noise colour: colour low, colour high]
+layers      u n (at most 8), per layer bottom first: u where (0 all 1 rim 2 facing 3 bottom)
+            | pattern << 4 (0 even 1 noise 2 picture), f strength, f spread, f scale, f seed, u has, [picture, f rows*6],
+            colour change, f its amount, f roughness, f metal
 shader      u program (0xffffffff: none, draws nothing), f time, u n + u params*n,
-            u n + texture*n (u kind: 1 map | 2 u program slot, u resource, u sampler),
+            u n + texture*n (u kind: 0 none | 1 picture | 2 u program slot, u resource, u sampler),
             u n + buffer*n (u program slot, u resource; 0xffffffff none)
-map         u has, u texture id, f uv matrix rows (a b c, d e f), u flags (wrap s 0-1, wrap t 2-3,
-            16 flipY, 32 mag nearest, 64 min nearest)
+picture     u texture id, u sampler (wrap s 0-1, wrap t 2-3, 16 flipY, 32 mag nearest, 64 min nearest, anisotropy 7-8)
 ```
 
 then, after the ops (and, v5, after the settings' environments: u has + shader air, u steps, f reach; u n + post*n (0 shader | 1 bloom f threshold
@@ -313,6 +328,7 @@ programs    u count, then per program (v5): u slot, f time, f step, u checkpoint
 pass        u kind, u program, (u 0, u resource | u 1, u x y z), u repeat, u n + (u n + u params*n)*n,
             u n + (u 0 own | 1 texture | 2 buffer, u at)*n,
             u isDraw, [u count, u instances, u blend, u topology, u clear, u n + u target*n, u indirect, u depth]
+dropped     u n + u texture id*n: what the scene draws with no more (v11)
 ```
 
 Version 2 added the light's width/height, geometry types 10-15 and the
@@ -320,7 +336,7 @@ material fields after `map`. Version 3 added geometry defs and references;
 version 4 the `polygonOffset` flag and fields; version 6 the material layers;
 version 7 a lit material's `mirror` and `mirrorFade` and the `ssr` pass; version 8 a standard or physical
 material's layer stack, behind a flag bit, so a material without one writes the words 1.11 wrote; version 9 the photo studio, two environments
-that give way to one another and a sky's sun; version 10 plain shapes as the modeler takes them and materials by the name of a part. Encoder and decoder ship
+that give way to one another and a sky's sun; version 10 plain shapes as the modeler takes them and materials by the name of a part; version 11 the one lit material, whose groups are written only where there are any, and dropped textures. Encoder and decoder ship
 together, so the decoder reads only the current version.
 
 ### Retained geometry (v3)
@@ -378,29 +394,26 @@ torus, torus knot, circle, ring, capsule, the four polyhedra, lathe, tube,
 edges, wireframe, buffer, parametric, extrude (evaluated to a buffer by core's
 `evaluateExtrude`); groups and every transform
 field; perspective/orthographic/default camera with bounds-derived clip planes;
-basic, standard, physical (ior, clearcoat, transmission through
-the captured scene), Lambert, Phong, toon (gradient map or two-tone), normal, depth,
-shadow, points, lines (strip/segments/loop, 1 px like WebGL; dashed),
+the lit material with all its groups, toon and unlit, normal, depth,
+shadow, points (with a picture each), lines (strip/segments/loop, 1 px like WebGL; dashed),
 sprites; vertex and
 instance colours, flat shading, wireframe, faces, blend modes, depth flags,
 alpha test, `visible`, `toneMapped`; ambient, hemisphere, directional, point,
 spot, area (as the engine sets three up: diffuse only, see Shading); directional, spot and point (cube) shadow maps with three's PCF;
-colour `map` from images, data textures and `Tex.surface` rasters, with
-three's uv transform (offset, repeat, rotation, center), `flipY`, wrap, filters,
-colour space and sRGB-correct mips; linear and exp2 fog;
+pictures from images, data textures and `Tex.surface` rasters, with
+one uv transform (size or repeat, offset, rotation), `flipY`, wrap, filters,
+and mips made as their texels ask; linear and exp2 fog;
 all seven tone mappings and exposure; studio environment (lighting and
 background); MSAA 4x; three's transparency sorting; instancing.
 
 **Deferred** (the encoder reports each in `report.unsupported`, the page shows
 them):
-- light and env maps; rotation on the maps beside `map`; a map on points (`gl_PointCoord`);
+- light and env maps;
 - of a glTF file: extensions beyond those `web/src/r3d/gltf.ts` lists (KTX2 textures among them), a second set of
   texture coordinates, more than four joints a vertex; its cameras and lights are not used;
-- physical extras: dispersion, sheen colour/roughness and iridescence strength textures, specular
-  colour/intensity, clearcoat and transmission maps; transmission's extra
-  back-face render of a double-sided transmissive mesh into the target
-  (three does it when `WEBGL_multisampled_render_to_texture` is missing);
-  matcap (drawn as standard);
+- dispersion, sheen colour/roughness and iridescence strength textures, specular
+  colour/intensity, clearcoat and transmission maps; the
+  back-face render of a double-sided glass mesh into the capture;
 - the area light's specular lobe (LTC tables; zero in three as the engine
   sets it up), `params` passthrough.
 
@@ -476,10 +489,10 @@ programs and simulations. The author writes functions; the renderer owns every b
 
 **Bind groups.** 0 the frame (and what passes read of it: 5 `layers`, 6 its sampler, 7 the view distance, 8 the sky's map,
 9 its sampler), 1 the draw, 2 maps, 3 the author's `Params` (0), the engine block (1), their inputs (2…) and sorted order
-(30). Built-in materials bind eleven maps in group 2 (the last, displacement, read in the vertex stage, so ten in the
-fragment: with group 0's five, fifteen of a stage's sixteen); user modules leave the nine extra ones out (`// @maps` in
+(30). Built-in materials bind seven pictures in group 2 (see
+[A material's pictures](#a-materials-pictures)); user modules leave the last five out (`// @maps` in
 the mesh module), so an author's eight textures fit. `VsOut` uses locations 0-13 (12-13 the mesh-space position and
-normal noise and triplanar read), user modules 7-11 too. A generated texture, buffer or kernel has one group.
+normal noise and projections read), user modules 7-11 too. A generated texture, buffer or kernel has one group.
 
 **What a scene's shaders ask for.** GPU programs run first, in their own submissions, then the sky's map and its
 prefiltered levels, the particle sort, and shadows (a user vertex function through its own pipeline). `scene_color`,

@@ -2,38 +2,65 @@
 
 use super::*;
 
+/// What a picture's texels are, which decides how they are read and how its smaller levels are made.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TextureKind {
+    /// Measurements, averaged as they are.
+    Data,
+    /// sRGB, averaged in linear light.
+    Color,
+    /// A tangent-space normal: averaged as directions, with how much those a texel stands for differ in alpha.
+    Normal,
+}
+
+impl TextureKind {
+    /// As the hosts number them (`web/src/r3d/textures.ts`).
+    pub fn of(n: u32) -> TextureKind {
+        match n {
+            1 => TextureKind::Color,
+            2 => TextureKind::Normal,
+            _ => TextureKind::Data,
+        }
+    }
+}
+
 pub(crate) fn sampler_key(m: &MapDesc) -> u8 {
     m.wrap_s | (m.wrap_t << 2) | ((m.mag_nearest as u8) << 4) | ((m.min_nearest as u8) << 5) | (m.anisotropy << 6)
 }
 
-/// A material's textures: (id, sampler key) of the `map` and of the toon
-/// `gradientMap`, then of the other maps; `WHITE` stands in for any.
+/// A material's textures by slot: (id, sampler key), `WHITE` where there is none.
 pub(super) type MapKey = [(u32, u8); MAP_SLOTS];
 
 pub(super) const NO_MAPS: MapKey = [WHITE; MAP_SLOTS];
 
-/// `map`, `gradientMap`, the six other maps, then the anisotropy, iridescence thickness and displacement maps.
-pub(super) const MAP_SLOTS: usize = 11;
+/// As `mesh/frame.wgsl` numbers them. The last is read by the vertex stage.
+pub(super) const S_COLOR: usize = 0;
+/// A toon surface's ramp, or the atlas of a lit one's layers.
+pub(super) const S_RAMP: usize = 1;
+pub(super) const S_NORMAL: usize = 2;
+pub(super) const S_ORM: usize = 3;
+pub(super) const S_EMISSION: usize = 4;
+pub(super) const S_FINISH: usize = 5;
+pub(super) const S_HEIGHT: usize = 6;
+pub(super) const MAP_SLOTS: usize = 7;
 
 pub(super) const WHITE: (u32, u8) = (u32::MAX, 0);
 
 impl Renderer3D {
-    /// Uploads straight-alpha RGBA8 rows (first row at v = 0) as texture `id`,
-    /// with a full mip chain filtered as WebGL's `generateMipmap` does (in
-    /// linear light for sRGB). `srgb` decodes on sampling, as three's
-    /// `SRGBColorSpace` textures do. The test entry's path; the 2D graph uses
-    /// [`set_texture_view`](Self::set_texture_view).
-    pub fn upload_texture(&mut self, id: u32, rgba: &[u8], width: u32, height: u32, srgb: bool) {
-        let view = upload_rgba(&self.device, &self.queue, rgba, width, height, srgb, true);
+    /// Uploads straight-alpha RGBA8 rows (first row at v = 0) as texture `id`, with its smaller levels. The 2D graph's
+    /// images and surfaces come by [`set_texture_view`](Self::set_texture_view).
+    pub fn upload_texture(&mut self, id: u32, rgba: &[u8], width: u32, height: u32, kind: TextureKind) {
+        let view = upload_rgba(&self.device, &self.queue, rgba, width, height, kind, true);
         self.set_texture_view(id, view);
+        self.uploaded.insert(id);
     }
 
-    /// Binds a caller-owned view (an image, or a 2D layer region for
-    /// `Tex.surface`) as texture `id`: the zero-copy seam. An sRGB map wants
-    /// an `*Srgb` view so sampling decodes, and a mip chain if its sampler
-    /// minifies with mipmaps.
+    /// Binds a caller-owned view (an image, or a 2D layer region for `Tex.surface`) as texture `id`: the zero-copy seam.
+    /// Its format, levels and texels are what [`TextureKind`] says.
     pub fn set_texture_view(&mut self, id: u32, view: wgpu::TextureView) {
+        self.let_go(id);
         self.textures.insert(id, view);
+        self.packs.changed(id);
         let gone = self.stacks.retire(self.frame_no, Some(id), &mut self.textures);
         self.forget_textures(&gone);
         self.forget_textures(&[id]);
@@ -43,10 +70,23 @@ impl Renderer3D {
         if id == WHITE.0 {
             return;
         }
-        self.textures.remove(&id);
-        let gone = self.stacks.retire(self.frame_no, Some(id), &mut self.textures);
-        self.forget_textures(&gone);
+        self.let_go(id);
+        for gone in [self.stacks.retire(self.frame_no, Some(id), &mut self.textures), self.packs.retire(self.frame_no, Some(id), &mut self.textures)] {
+            self.forget_textures(&gone);
+        }
         self.forget_textures(&[id]);
+    }
+
+    fn let_go(&mut self, id: u32) {
+        let old = self.textures.remove(&id);
+        if self.uploaded.remove(&id) {
+            old.iter().for_each(|v| v.texture().destroy());
+        }
+    }
+
+    /// How many textures this renderer holds: the host's, and those it packed from them.
+    pub fn texture_count(&self) -> usize {
+        self.textures.len() - 1
     }
 
     /// Drops the bind groups that bind any of `ids`.

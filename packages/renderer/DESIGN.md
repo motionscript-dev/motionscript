@@ -888,10 +888,11 @@ box's device size, as the canvas3d fill does). No copies, no second context.
 **Textures and `Tex.surface`.** The encoder's texture requests are answered
 by the adapter: a data texture as pixels (`scene3d_pixels`), an image or a
 surface as a binding to an image-store id (`scene3d_bind`). A bound image
-becomes a 3D map on the GPU — unpremultiplied (three's maps are straight
-alpha), mip chain box-filtered through an sRGB view for colour maps (linear
-light, as WebGL's generateMipmap and render3d's uploads) — handed over with
-`set_texture_view`, and rebuilt only when the image's generation changes.
+becomes a 3D map on the GPU — unpremultiplied (3D maps are straight
+alpha), with a mip chain averaged as its texels ask (a colour in linear light
+through an sRGB view, a normal map as directions; docs-3d-renderer.md) — handed
+over with `set_texture_view`, rebuilt only when the image's generation changes,
+and freed when no scene binds it.
 A **surface** is an image asset whose content is a detached 2D subtree
 (`set_surface(id, root, w, h)`, pixel ratio 1 as the engine's default): the
 frame builder builds that subtree as its own frame (`build_subtree`) and the

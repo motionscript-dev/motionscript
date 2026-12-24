@@ -6,7 +6,6 @@ use super::*;
 const SSR_ROUGHEST: f32 = 0.7;
 
 pub(super) struct Item {
-    /// The map and gradient map ((texture id, sampler key), WHITE when absent).
     pub(super) maps: MapKey,
     pub(super) geom: u64,
     pub(super) pipe: PipeKey,
@@ -184,9 +183,9 @@ impl Renderer3D {
             let geom = self.ensure_geometry(&d.geometry, mode);
             let instances: Vec<Mat4> =
                 if d.instances.is_empty() { vec![d.world] } else { d.instances.iter().map(|l| d.world * *l).collect() };
-            let reach = d.materials.iter().map(|m| m.surface.as_ref().map_or(0.0, |s| s.reach).max(layers::displacement_reach(m))).fold(0.0, f32::max);
+            let reach = d.materials.iter().map(|m| m.reach()).fold(0.0, f32::max);
             certain &= matches!(d.kind, DrawKind::Mesh | DrawKind::Line(_)) && d.deform.is_none() && d.indirect.is_none() && self.geoms[&geom].bounds.is_some()
-                && d.materials.iter().all(|m| m.surface.is_none() && layers::displacement_reach(m) == 0.0);
+                && d.materials.iter().all(|m| m.surface.is_none() && m.reach() == 0.0);
             let moved = d.deform.as_ref().and_then(|p| p.bounds);
             if let Some((lo, hi)) = moved.or(self.geoms[&geom].bounds).map(|(lo, hi)| (lo - Vec3::splat(reach), hi + Vec3::splat(reach))) {
                 for m in &instances {
@@ -224,20 +223,7 @@ impl Renderer3D {
         let mut uses = 0u32;
 
         if background {
-            uniforms.push(DrawU {
-                color: [0.0; 4],
-                emissive: [0.0; 4],
-                pbr: [0.0; 4],
-                flags: [4, F_TONE_MAPPED | F_OPAQUE, 0, 0],
-                spec: [0.0; 4],
-                map0: [0.0; 4],
-                map1: [0.0; 4],
-                layer0: [0.0; 4],
-                layer1: [0.0; 4],
-                layer2: [0.0; 4],
-                maps: [[0.0; 4]; 6],
-                layers: LayersU::zeroed(),
-            });
+            uniforms.push(DrawU { flags: [4, F_TONE_MAPPED | F_OPAQUE, 0, 0], ..DrawU::zeroed() });
             opaque.push(Item {
                 maps: NO_MAPS,
                 geom: 0,
@@ -253,6 +239,8 @@ impl Renderer3D {
                     bias: (0, 0),
                     shape: MESH_SHAPE,
                     reflections: false,
+                    mapped: false,
+                    layered: false,
                 },
                 uniform: 0,
                 first_instance: 0,
@@ -320,8 +308,11 @@ impl Renderer3D {
                 mesh = Some(meshes.len());
                 meshes.push(GpuMesh { vertices, indices: Some(g.ibuf.clone()), indirect: None, colored: true });
             }
-            for m in d.materials.iter().filter(|m| !m.stack.is_empty()) {
-                self.stack_atlas(encoder, m);
+            for m in &d.materials {
+                self.pack(encoder, m);
+                if !m.layers.is_empty() {
+                    self.stack_atlas(encoder, m);
+                }
             }
             let g = &self.geoms[&r.geom];
             let mut copies = n_inst;
@@ -361,16 +352,7 @@ impl Renderer3D {
                 if !m.visible || range.1 == 0 {
                     continue;
                 }
-                let kind = match m.kind {
-                    MaterialKind::Standard => 1,
-                    MaterialKind::Normal => 2,
-                    MaterialKind::Shadow => 3,
-                    MaterialKind::Phong => 5,
-                    MaterialKind::Toon => 6,
-                    MaterialKind::Depth => 7,
-                    MaterialKind::User => 1,
-                    _ => 0,
-                };
+                let kind = shader_kind(m.kind);
                 let mut item_uses = 0;
                 let mut user = None;
                 let mut mirror = None;
@@ -409,11 +391,11 @@ impl Renderer3D {
                 }
                 // A lit surface that mirrors the scene, in the plane its flat mesh lies in.
                 let mut mirror_strength = 0.0;
-                if m.surface.is_none() && m.mirror > 0.0 && kind == 1 && !lines && d.kind == DrawKind::Mesh && r.instances.len() == 1 {
+                if m.surface.is_none() && m.mirror.amount > 0.0 && kind == 1 && !lines && d.kind == DrawKind::Mesh && r.instances.len() == 1 {
                     match flat_plane(r.instances[0], g.bounds, eye.position()) {
                         Some(plane) => {
                             mirror = Some(plane);
-                            mirror_strength = m.mirror.min(1.0);
+                            mirror_strength = m.mirror.amount.min(1.0);
                         }
                         None => self.issues.push("`mirror` needs a flat mesh (a plane, a disc, a thin box): this one reflects the environment".into()),
                     }
@@ -439,7 +421,7 @@ impl Renderer3D {
                 if d.receive_shadow {
                     flags |= F_RECEIVE_SHADOW;
                 }
-                if m.fog && m.kind != MaterialKind::Normal {
+                if m.kind != MaterialKind::Normal {
                     flags |= F_FOG;
                 }
                 if colored {
@@ -454,36 +436,14 @@ impl Renderer3D {
                 if d.kind == DrawKind::Points {
                     flags |= F_POINTS;
                 }
-                // A map whose texture the host hasn't provided draws untextured
-                // (three draws nothing until the image decodes; ours keeps the colour).
-                let map = match &m.map {
-                    Some(md) if d.kind != DrawKind::Points && self.textures.contains_key(&md.texture) => {
-                        flags |= F_MAP;
-                        if md.flip_y {
-                            flags |= F_MAP_FLIP_Y;
-                        }
-                        Some((md.texture, sampler_key(md), md.transform))
-                    }
-                    _ => None,
-                };
                 if m.size_attenuation {
                     flags |= F_SIZE_ATTENUATION;
                 }
                 if m.dash.is_some() && lines {
                     flags |= F_DASHED;
                 }
-                let grad = match &m.gradient_map {
-                    Some(gm) if self.textures.contains_key(&gm.texture) => {
-                        flags |= F_GRADIENT;
-                        if gm.flip_y {
-                            flags |= F_GRADIENT_FLIP_Y;
-                        }
-                        (gm.texture, sampler_key(gm))
-                    }
-                    _ => WHITE,
-                };
                 // What reads the scene is drawn after it, and over it.
-                let reads = m.transmission > 0.0 || (!m.transparent && item_uses & (user_programs::USES_COLOR | user_programs::USES_DEPTH) != 0);
+                let reads = m.glass.amount > 0.0 || (!m.transparent && item_uses & (user_programs::USES_COLOR | user_programs::USES_DEPTH) != 0);
                 let prepass = !reads && !m.transparent && blend == 0 && !lines && m.depth_write && m.depth_test;
                 if prepass {
                     flags |= F_INDIRECT;
@@ -491,29 +451,14 @@ impl Renderer3D {
                 if blend > 2 {
                     flags |= F_STRAIGHT;
                 }
-                let mut keys = NO_MAPS;
-                keys[0] = map.map(|(t, k, _)| (t, k)).unwrap_or(WHITE);
-                keys[1] = grad;
-                // The other maps: what is loaded, as a flag, a uv offset and scale, and a flip.
-                let mut others = [[0.0f32; 4]; 6];
-                let mut flips = 0u32;
-                for (i, o) in m.maps.iter().enumerate() {
-                    let Some(o) = o.as_ref().filter(|o| user.is_none() && self.textures.contains_key(&o.texture)) else { continue };
-                    flags |= F_NORMAL_MAP << i;
-                    flips |= (o.flip_y as u32) << i;
-                    others[i] = [o.transform[2], o.transform[5], o.transform[0], o.transform[4]];
-                    keys[2 + i] = (o.texture, sampler_key(o));
-                }
-                let mut ext = self.layers(m, kind == 1 && user.is_none(), user.is_none() && !lines && d.kind == DrawKind::Mesh, &mut keys, &mut flags);
+                let mut dressed = self.dress(m, d.kind, lines);
                 if kind == 1 && user.is_none() && !lines {
-                    let (at, count) = stack::stack_block(&mut self.stacks, &self.textures, m, g.bounds, &mut keys);
-                    ext.set_stack(at, count);
+                    let (at, count) = stack::stack_block(&mut self.stacks, &self.textures, m, g.bounds, &mut dressed.keys);
+                    dressed.uniform.feat[2] = at;
+                    dressed.uniform.feat[3] = count;
                 }
-                // Maps, layers and noise only make a surface smoother than its own roughness says.
-                let varies = m.maps[1].is_some() || !m.stack.is_empty() || ext.varies_roughness();
                 // A ray is looked for from the depth and normals pass, which an opaque item without depth isn't in.
-                let glossy = kind == 1 && !lines && (prepass || reads || m.transparent) && user.map_or(varies || m.roughness < SSR_ROUGHEST, |u| pending[u].program.uses(user_programs::IS_LIT));
-                let dash = m.dash.unwrap_or([0.0; 3]);
+                let glossy = kind == 1 && !lines && (prepass || reads || m.transparent) && user.map_or(dressed.varies || m.roughness < SSR_ROUGHEST, |u| pending[u].program.uses(user_programs::IS_LIT));
                 let sides: &[(Side, u32)] = match (m.side, m.transparent && !lines) {
                     (Side::Both, true) => &[(Side::Back, F_DOUBLE_SIDED), (Side::Front, F_DOUBLE_SIDED)],
                     (Side::Both, false) => &[(Side::Both, F_DOUBLE_SIDED)],
@@ -522,25 +467,13 @@ impl Renderer3D {
                 };
                 for (side, side_flag) in sides {
                     let uniform = uniforms.len() as u32;
-                    uniforms.push(DrawU {
-                        color: v4(m.color, m.opacity),
-                        emissive: v4(m.emissive, m.env_intensity),
-                        pbr: [m.roughness, m.metalness, m.alpha_test, m.size],
-                        flags: [kind, flags | side_flag, flips | object << 8, m.map_scale[2].to_bits()],
-                        spec: v4(m.specular, m.shininess),
-                        map0: map.map(|(_, _, t)| [t[0], t[1], t[2], m.map_scale[0]]).unwrap_or([1.0, 0.0, 0.0, m.map_scale[0]]),
-                        map1: map.map(|(_, _, t)| [t[3], t[4], t[5], m.map_scale[1]]).unwrap_or([0.0, 1.0, 0.0, m.map_scale[1]]),
-                        layer0: [m.clearcoat, m.clearcoat_roughness, m.transmission, m.thickness],
-                        layer1: [
-                            m.ior,
-                            if m.attenuation_distance.is_finite() { m.attenuation_distance } else { -1.0 },
-                            if mirror_strength > 0.0 { mirror_strength } else { dash[0] },
-                            dash[1],
-                        ],
-                        layer2: v4(m.attenuation_color, dash[2]),
-                        maps: others,
-                        layers: ext,
-                    });
+                    let mut u = dressed.uniform;
+                    u.flags[1] |= flags | side_flag;
+                    u.flags[2] |= object << 8;
+                    if mirror_strength > 0.0 {
+                        u.layer1[2] = mirror_strength;
+                    }
+                    uniforms.push(u);
                     let cull = if lines {
                         0
                     } else {
@@ -551,7 +484,7 @@ impl Renderer3D {
                         }
                     };
                     let item = Item {
-                        maps: keys,
+                        maps: dressed.keys,
                         geom: r.geom,
                         pipe: PipeKey {
                             lines,
@@ -570,6 +503,8 @@ impl Renderer3D {
                             },
                             shape,
                             reflections: false,
+                            mapped: dressed.mapped,
+                            layered: dressed.layered,
                         },
                         uniform,
                         first_instance: first,
@@ -583,10 +518,10 @@ impl Renderer3D {
                         indirect: indirect.clone(),
                         uses: item_uses,
                         mirror,
-                        mirrored: (mirror_strength > 0.0).then_some((uniform, m.mirror_fade)),
+                        mirrored: (mirror_strength > 0.0).then_some((uniform, m.mirror.fade)),
                         stand: stand.clone(),
                         glossy,
-                        marked: blend < 3 && (!m.tone_mapped || matches!(kind, 2 | 7)),
+                        marked: blend < 3 && (!m.tone_mapped || matches!(kind, 2 | 6)),
                         prepass,
                         solid: !lines && matches!(d.kind, DrawKind::Mesh | DrawKind::Sprite),
                     };
@@ -618,7 +553,7 @@ impl Renderer3D {
                         instances: copies,
                         range,
                         user: moves.map(|u| (u, pending[u].engine + UNIFORM_STRIDE as u32)),
-                        displaced: (ext.displaced() && moves.is_none()).then(|| (uniforms.len() as u32 - 1, keys)),
+                        displaced: (dressed.moves() && moves.is_none()).then(|| (uniforms.len() as u32 - 1, dressed.keys)),
                         shape,
                         indirect: indirect.clone(),
                         mesh,

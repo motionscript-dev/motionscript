@@ -1,15 +1,56 @@
 // @maps
-fn other_uv(i: u32, uv: vec2<f32>) -> vec2<f32> {
-    let t = draw.maps[i];
-    var o = uv * t.zw + t.xy;
-    if ((draw.flags.z & (1u << i)) != 0u) {
-        o.y = 1.0 - o.y;
-    }
-    return o;
+// ─── Where the pictures lie ─────────────────────────────────────────────────
+
+// Where every picture of the material is read: at `uv`, or projected from three sides, each weighted by how squarely the
+// surface faces it.
+struct Spot {
+    uv: vec2<f32>,
+    x: vec2<f32>,
+    y: vec2<f32>,
+    z: vec2<f32>,
+    w: vec3<f32>,
+};
+
+// This fragment's, set by `base_color`.
+var<private> spot: Spot;
+
+fn tiled(p: vec2<f32>) -> vec2<f32> {
+    return vec2<f32>(dot(draw.map0.xyz, vec3<f32>(p, 1.0)), dot(draw.map1.xyz, vec3<f32>(p, 1.0)));
 }
 
-// three's perturbNormal2Arb: a tangent frame from the uv's own derivatives.
-fn perturbed(n: vec3<f32>, p: vec3<f32>, uv: vec2<f32>, map_n: vec3<f32>) -> vec3<f32> {
+fn spot_at(uv: vec2<f32>, p: vec3<f32>, normal: vec3<f32>) -> Spot {
+    var s: Spot;
+    if (!has(F_PROJECTED)) {
+        s.uv = tiled(uv);
+        return s;
+    }
+    let n = normalize(normal);
+    let w = pow(abs(n), vec3<f32>(draw.disp.z));
+    s.w = w / max(w.x + w.y + w.z, 1e-6);
+    // Seen down each axis with v up, mirrored on the far side so each face reads the right way round.
+    let sg = select(vec3<f32>(-1.0), vec3<f32>(1.0), n >= vec3<f32>(0.0));
+    s.x = tiled(vec2<f32>(-p.z * sg.x, p.y));
+    s.y = tiled(vec2<f32>(p.x, -p.z * sg.y));
+    s.z = tiled(vec2<f32>(p.x * sg.z, p.y));
+    return s;
+}
+
+// Where the picture in a slot has `uv`: its rows run down.
+fn flipped(slot: u32, uv: vec2<f32>) -> vec2<f32> {
+    return select(uv, vec2<f32>(uv.x, 1.0 - uv.y), (draw.flags.z & (1u << slot)) != 0u);
+}
+
+// A picture of the material at this fragment.
+fn look(t: texture_2d<f32>, sm: sampler, slot: u32) -> vec4<f32> {
+    if (has(F_PROJECTED)) {
+        return textureSample(t, sm, flipped(slot, spot.x)) * spot.w.x + textureSample(t, sm, flipped(slot, spot.y)) * spot.w.y
+            + textureSample(t, sm, flipped(slot, spot.z)) * spot.w.z;
+    }
+    return textureSample(t, sm, flipped(slot, spot.uv));
+}
+
+// `n` tilted as a picture says at `uv`, whose rows run down: a tangent frame from the coordinates' own derivatives.
+fn tilted(n: vec3<f32>, p: vec3<f32>, uv: vec2<f32>, tilt: vec3<f32>) -> vec3<f32> {
     let q0 = dpdx(p);
     let q1 = -dpdy(p);
     let st0 = dpdx(uv);
@@ -17,71 +58,35 @@ fn perturbed(n: vec3<f32>, p: vec3<f32>, uv: vec2<f32>, map_n: vec3<f32>) -> vec
     let q1perp = cross(q1, n);
     let q0perp = cross(n, q0);
     let t = q1perp * st0.x + q0perp * st1.x;
-    let b = q1perp * st0.y + q0perp * st1.y;
-    let det = max(dot(t, t), dot(b, b));
+    let down = q1perp * st0.y + q0perp * st1.y;
+    let det = max(dot(t, t), dot(down, down));
     let k = select(inverseSqrt(max(det, 1e-20)), 0.0, det == 0.0);
-    return normalize(t * (map_n.x * k) + b * (map_n.y * k) + n * map_n.z);
+    return normalize(t * (tilt.x * k) - down * (tilt.y * k) + n * tilt.z);
 }
 
-// The uv of the anisotropy (0), iridescence thickness (1) and displacement (2) maps.
-fn extra_uv(i: u32, uv: vec2<f32>) -> vec2<f32> {
-    let t = draw.xmaps[i];
-    var o = uv * t.zw + t.xy;
-    if ((draw.feat.y & (1u << i)) != 0u) {
-        o.y = 1.0 - o.y;
+// `n` with the normal map in it, and how much rougher the detail this pixel can't show makes the surface.
+fn mapped_normal(n: vec3<f32>, p: vec3<f32>) -> vec4<f32> {
+    let k = draw.map0.w;
+    let strength = vec3<f32>(k, k, 1.0);
+    if (has(F_PROJECTED)) {
+        let ux = flipped(S_NORMAL, spot.x);
+        let uy = flipped(S_NORMAL, spot.y);
+        let uz = flipped(S_NORMAL, spot.z);
+        let x = textureSample(normal_tex, normal_sampler, ux);
+        let y = textureSample(normal_tex, normal_sampler, uy);
+        let z = textureSample(normal_tex, normal_sampler, uz);
+        let out = tilted(n, p, ux, (x.xyz * 2.0 - 1.0) * strength) * spot.w.x + tilted(n, p, uy, (y.xyz * 2.0 - 1.0) * strength) * spot.w.y
+            + tilted(n, p, uz, (z.xyz * 2.0 - 1.0) * strength) * spot.w.z;
+        return vec4<f32>(normalize(out), pow2(k * dot(vec3<f32>(x.a, y.a, z.a), spot.w)));
     }
-    return o;
+    let uv = flipped(S_NORMAL, spot.uv);
+    let t = textureSample(normal_tex, normal_sampler, uv);
+    return vec4<f32>(tilted(n, p, uv, (t.xyz * 2.0 - 1.0) * strength), pow2(k * t.a));
 }
 
-// A source's own uv transform applied to coordinates: map, roughness, normal, displacement.
-fn source_uv(s: u32, uv: vec2<f32>) -> vec2<f32> {
-    switch s {
-        case 0u: {
-            var o = vec2<f32>(dot(draw.map0.xyz, vec3<f32>(uv, 1.0)), dot(draw.map1.xyz, vec3<f32>(uv, 1.0)));
-            if (has(F_MAP_FLIP_Y)) {
-                o.y = 1.0 - o.y;
-            }
-            return o;
-        }
-        case 1u: { return other_uv(1u, uv); }
-        case 2u: { return other_uv(0u, uv); }
-        default: { return extra_uv(2u, uv); }
-    }
-}
-
-// ─── Triplanar ──────────────────────────────────────────────────────────────
-
-struct Triplanar {
-    x: vec2<f32>,
-    y: vec2<f32>,
-    z: vec2<f32>,
-    w: vec3<f32>,
-};
-
-// The mesh's own position seen down each axis (v up, mirrored on the far side so
-// each face reads the right way round), weighted by how squarely it faces it.
-fn triplanar(s: u32, p: vec3<f32>, normal: vec3<f32>) -> Triplanar {
-    let n = normalize(normal);
-    var w = pow(abs(n), vec3<f32>(draw.disp.z));
-    w = w / max(w.x + w.y + w.z, 1e-6);
-    let sg = select(vec3<f32>(-1.0), vec3<f32>(1.0), n >= vec3<f32>(0.0));
-    return Triplanar(source_uv(s, vec2<f32>(-p.z * sg.x, p.y)), source_uv(s, vec2<f32>(p.x, -p.z * sg.y)), source_uv(s, vec2<f32>(p.x * sg.z, p.y)), w);
-}
-
-fn tri_sample(t: texture_2d<f32>, sm: sampler, q: Triplanar) -> vec4<f32> {
-    return textureSample(t, sm, q.x) * q.w.x + textureSample(t, sm, q.y) * q.w.y + textureSample(t, sm, q.z) * q.w.z;
-}
-
-// Each projection's tangent-space normal through its own uv's frame, blended.
-fn tri_normal(n: vec3<f32>, p: vec3<f32>, q: Triplanar) -> vec3<f32> {
-    let k = vec2<f32>(draw.map0.w, draw.map1.w);
-    let mx = textureSample(normal_tex, normal_sampler, q.x).xyz * 2.0 - 1.0;
-    let my = textureSample(normal_tex, normal_sampler, q.y).xyz * 2.0 - 1.0;
-    let mz = textureSample(normal_tex, normal_sampler, q.z).xyz * 2.0 - 1.0;
-    let nx = perturbed(n, p, q.x, vec3<f32>(mx.xy * k, mx.z));
-    let ny = perturbed(n, p, q.y, vec3<f32>(my.xy * k, my.z));
-    let nz = perturbed(n, p, q.z, vec3<f32>(mz.xy * k, mz.z));
-    return normalize(nx * q.w.x + ny * q.w.y + nz * q.w.z);
+// A surface of `roughness` whose normals also differ by `variance` within the pixel.
+fn widened(roughness: f32, variance: f32) -> f32 {
+    return sqrt(sqrt(min(pow2(pow2(roughness)) + variance, 1.0)));
 }
 
 // ─── Noise ──────────────────────────────────────────────────────────────────
@@ -206,8 +211,7 @@ fn noise_at(c: vec4<f32>, p: vec3<f32>) -> vec4<f32> {
     return vec4<f32>(saturate(r.x), r.yzw);
 }
 
-// A height's slope across the screen (dhx, dhy) bent into n (Mikkelsen's
-// surface gradient, as three's bump map).
+// A height's slope across the screen (dhx, dhy) bent into n (Mikkelsen's surface gradient).
 fn bumped(n: vec3<f32>, p: vec3<f32>, dhx: f32, dhy: f32) -> vec3<f32> {
     let sx = dpdx(p);
     let sy = dpdy(p);
