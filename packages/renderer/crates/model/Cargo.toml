@@ -1,0 +1,20 @@
+[package]
+name = "ms-model"
+version = "0.0.1"
+edition = "2024"
+publish = false
+description = "Prototype modeler: exact booleans over closed triangle solids on an integer grid (no GPU)."
+license = "Apache-2.0"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = ["libm"]
+# Trigonometry through the `libm` crate, so a curve has the same vertices in WASM and native.
+libm = ["dep:libm"]
+# A plain C entry for the size and determinism measurements.
+wasm = []
+
+[dependencies]
+libm = { version = "0.2", optional = true }
