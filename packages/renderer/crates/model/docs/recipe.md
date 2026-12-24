@@ -159,7 +159,7 @@ What grows or wears has no edges to cut: animals, people, statues, bones, fruit,
 ] } } }
 ```
 
-On the step: `edits`; `symmetry` (`"x"`, `"y"` or `"z"`), which makes every edit on the other side too, blended where the two meet; `blend`, how softly forms join where an edit doesn't say; `detail`, how long the side of a triangle is. Without `detail` it goes by the figure's size, for some 50,000 to 200,000 triangles, and small forms, tight seams and narrow or steep work on the surface get finer ones by themselves; a note says where even the finest, an eighth as long, are too large. Where that would take much more than a second, all of them get larger, and a note says how large and which edits took most of the work. Leave it out while you work; for the last picture of a figure that fills the frame, say about two thirds of what it took by itself. On a single edit, such as an eyelid, it makes the triangles finer only there.
+On the step: `edits`; `symmetry` (`"x"`, `"y"` or `"z"`), which makes every edit on the other side too, blended where the two meet (only `noise` over everything isn't mirrored, as stone and skin aren't); `blend`, how softly forms join where an edit doesn't say; `detail`, how long the side of a triangle is. Without `detail` it goes by the figure's size, for some 50,000 to 200,000 triangles, and small forms, tight seams and narrow or steep work on the surface get finer ones by themselves; a note says where even the finest, an eighth as long, are too large. Where that would take much more than a second, all of them get larger, and a note says how large and which edits took most of the work. Where a model has several sculptures or copies of one, they share some 600,000 triangles, so small ones among them get larger triangles than alone. Leave `detail` out while you work; for the last picture of a figure that fills the frame, say about two thirds of what it took by itself. On a single edit, such as an eyelid, it makes the triangles finer only there.
 
 ### On every edit
 
@@ -169,7 +169,8 @@ On the step: `edits`; `symmetry` (`"x"`, `"y"` or `"z"`), which makes every edit
 | `name` | what it is, such as `"left_ear"`. Errors and notes say it, and it is how to find the edit again |
 | `position`, `rotation`, `scale`, `mirror` | as on a step. `points` are moved by them too |
 | `part` | the material group its surface gets. Where forms blend, the stronger one names the place. Work on the surface that names a part gives it to what it touches |
-| `onto` | `"front"`, `"back"`, `"left"`, `"right"`, `"top"` or `"bottom"`: laid on the surface as it is by then, seen from that side. Two of its three numbers are read off a picture; the third is how far it stands out of the surface. Seen from the front that is z, from the left x, and so on; it counts outwards on every side, and -0.01 lies a little inside. Each of a line's `points` is laid on by itself. Or `"nearest"`: to the nearest place on it, for what runs around a form, such as the piping of a cushion, a belt or a collar |
+| `onto` | `"front"`, `"back"`, `"left"`, `"right"`, `"top"` or `"bottom"`: laid on the surface as it is by then, seen from that side. Two of its three numbers are read off a picture; the third is how far it stands out of the surface. Seen from the front that is z, from the left x, and so on; it counts outwards on every side, and -0.01 lies a little inside. Each of a line's `points` is laid on by itself. Or `"nearest"`: to the nearest place on it, for what runs around a form, such as the piping of a cushion, a belt or a collar. It also answers where the surface is: lay eyeballs, lids, buttons and nails on instead of guessing |
+| `of` | with `onto`: the `name` of the form it is laid on, whatever stands in front of that by then: the folds of a robe on the `"belly"` behind the hands. Without it a line that crosses from one form to another leaps, and a note says so |
 | `align` | with `onto`: turns its z out of the surface. A `stamp` does so by itself |
 | `once` | only here, not on the other side of `symmetry` |
 | `detail` | how long triangles are around it, in place of what it would choose for itself |
@@ -194,16 +195,16 @@ Each takes:
 
 ### Work on the surface
 
-Its place is a ball or an egg, `position` and `radius` (a number or three), or it runs along `points` with a `radius` for all or one per point. Where a line gets narrower, its `amount` or `depth` gets less with it, so a fold, a tendon or a crack that ends in a `radius` near 0 runs out by itself. It is strongest in the middle and ends at the radius; `soft` (1) is how much of the radius it fades over, so 0.2 is a flat top with a short slope.
+Its place is a ball or an egg, `position` and `radius` (a number or three), or it runs along `points` with a `radius` for all or one per point, `closed` if it goes around. Where a line gets narrower, its `amount` or `depth` gets less with it, so a fold, a tendon or a crack that ends in a `radius` near 0 runs out by itself. It is strongest in the middle and ends at the radius; `soft` (1) is how much of the radius it fades over, so 0.2 is a flat top with a short slope.
 
 | `op` | What it does |
 | --- | --- |
 | `inflate` | `amount` outwards, or inwards below 0. The most useful one: muscles, knuckles, tendons, cheeks, hollows. It comes to the whole `amount` where that is small beside the radius, and to two thirds where it is half of it. Without a place it is the whole surface |
-| `pull` | moves what is there `by` `[x, y, z]`: a snout longer, a corner of the mouth up |
+| `pull` | moves what is there `by` `[x, y, z]`: a snout longer, a corner of the mouth up. For small ways: what is to be longer than its radius is a `tube` |
 | `pinch` | draws it together towards the middle or the line, `amount` 0 to 0.9; below 0 spreads it |
 | `flatten` | shaves off all that stands out of the plane through `position`, facing `facing`, with `blend` as the rounding of the edge: unset, it is the step's, up to 0.3 of the radius. It makes the planes of a face, a cheek or a back: where two of them meet the form turns. For a face right across a rock give it a `radius` that reaches past the rock, or the round end of the region shows, and `blend` 0 for a fresh break |
 | `groove` | a round furrow along `points`, `depth` deep, or a ridge below 0 |
-| `crease` | the same with a sharp bottom: a mouth, a fold of skin, a crack |
+| `crease` | the same with a sharp bottom: a mouth, a fold of skin, a crack. Steep ones of either kind get less deep than `depth`: two thirds of it where that is 0.4 of the radius |
 | `smooth` | evens out what is smaller than `amount`: lumps, creases, seams, edges. For what looks rough, or a seam that shows. Without a place it is the whole surface. It looks at all that is before it a dozen times, so keep it to a place where that is enough, and out of a list that is long already |
 | `noise` | `noise`: `"value"` (soft lumps), `"ridged"` (skin, bark, stone) or `"cellular"` (pebbles, chips); `size` of a lump, `amount`: how far it moves at most, `seed`, `octaves` (4). Without a place it is the whole surface. It can follow a direction: along `points` the `size` may be `[across, along]` the line, so `[0.05, 0.6]` is hair, bark, muscle or wood, and `[0.6, 0.05]` the rings of a trunk or the folds around a wrist; elsewhere it may be `[x, y, z]`, turned by `rotation` |
 | `stamp` | presses a height picture on: `picture`, rows from the top down, each a text of digits (`"0259520"`) or a list of numbers from 0 to 1; `width`, `height`, and `depth`: how far 1 stands out, or is pressed in below 0; `soft` (0.2) fades its rim. It faces z, or out of the surface with `onto` |
@@ -217,11 +218,12 @@ Its place is a ball or an egg, `position` and `radius` (a number or three), or i
 4. Flesh with `inflate`, not with more spheres: a sphere with little blend looks like a ball stuck on. Where a form still looks stuck on, raise its `blend` or let it sink in deeper.
 5. Hollows are as important as what stands out: eye sockets, under the cheekbone, behind the ear, between tendons.
 6. Folds and lines with `crease` and `groove`, `onto` the side they are seen from. Soft folds, as in cloth, are `inflate` along `points`; what hangs down in folds is an `extrude` of its hem as seen from above.
-7. `noise` over all of it, small. Skin and stone need two or three sizes, the large ones first, and seldom the same in every direction. Hair is a cap with `noise` along lines from the crown, a few beside each other that overlap. After it come eyes, nails, teeth and tusks, which should stay smooth.
+7. `noise` over all of it, small. Skin and stone need two or three sizes, the large ones first, and seldom the same in every direction. Fur and hair cut short are `noise` along lines from the crown, a few beside each other that overlap. Locks are tubes laid on in rows, from the rim up to the crown, so that each row covers the roots of the one below: 4 points down the head, `onto` `"nearest"`, `radius` `[0.03, 0.045, 0.04, 0.012]` on a head 0.8 high, `thickness` two thirds of that, `blend` 0.01. Some 50 make a head, or half as many with `symmetry`; work their points out in a loop, as they need only be near the head. A mane and feathers go the same way. After it come eyes, nails, teeth and tusks, which should stay smooth.
 8. To correct one thing, find its edit by `name` and change that one. Only what it touches is made again.
 
 - A tube through few points is a smooth line, and only its radius changes from one to the next. A bend that looks like a hose needs another point, or one that isn't as thick.
 - A form that is thinner than a triangle can't be made. It is made finer there, and where even that isn't enough a note names the edit; say a smaller `detail` on it.
+- Notes also say where work doesn't reach the surface, where a `blend` is far wider than the form, and where crumbs hang loose and which edit they come from.
 - An edit that finds nothing where it is laid `onto` is an error with its name.
 - `symmetry` mirrors words and all: a figure with its head turned keeps the body in a `group` with `symmetry` and turns the `group` with the head, or gives single edits `once`.
 - `simplify` after it, if the figure is one of many. `bevel` and `shell` are for shapes with faces and don't suit it.

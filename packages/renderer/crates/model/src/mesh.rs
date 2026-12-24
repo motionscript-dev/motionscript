@@ -64,10 +64,11 @@ impl Mesh {
 /// What the recipe wants to know about the finished mesh, and what there is to say about that.
 #[cfg(feature = "boolean")]
 pub fn finish(m: &mut Mesh, recipe: &Recipe, limits: &mut crate::boolean::Limits) -> Result<Option<Issue>, Issue> {
-    use crate::detail::wear::{levels, wear};
+    use crate::detail::wear::{OWN, levels, wear};
     let tris = m.indices.len() as u64 / 3;
     let too_much =
-        |field: &str| Issue { step: None, message: format!("`{field}` is too much for {tris} triangles, counting the steps before it; use fewer `segments` or a larger `detail`") };
+        |field: &str| Issue { step: None, message: recipe.advise(None, format!("`{field}` is too much for {tris} triangles, counting the steps before it; use fewer `segments` or a larger `detail`")) };
+    limits.work = if recipe.wear.is_some() { limits.work.max(OWN) } else { limits.work };
     let mut take = |field: &str, asked: bool, work: u64, room: u64| {
         if !asked || limits.take(tris, work, room) {
             return Ok(());
@@ -77,13 +78,13 @@ pub fn finish(m: &mut Mesh, recipe: &Recipe, limits: &mut crate::boolean::Limits
     take("wear", recipe.wear.is_some(), 110, 500)?;
     take("levels", !recipe.levels.is_empty(), 650, 930)?;
     let full = match recipe.wear {
-        Some(r) if !m.indices.is_empty() => wear(m, r, limits).ok_or_else(|| too_much("wear"))?,
+        Some(r) if !m.indices.is_empty() => wear(m, r, limits),
         _ => true,
     };
     if !recipe.levels.is_empty() && !m.indices.is_empty() {
         levels(m, &recipe.levels);
     }
-    Ok((!full).then(|| Issue { step: None, message: "`wear` is coarser than it could be, as this has many edges for so small a radius; a larger one is finer".into() }))
+    Ok((!full).then(|| Issue { step: None, message: "`wear` is coarser than it could be, as this has many edges or triangles for so small a radius; a larger one is finer".into() }))
 }
 
 struct Writer<'a> {

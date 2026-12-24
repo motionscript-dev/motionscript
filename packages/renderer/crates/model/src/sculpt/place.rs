@@ -7,6 +7,7 @@ use ms_solid::sculpt::form::{Form, Line};
 use ms_solid::sculpt::stitch::{Kept, LOOK, Laid, Placed, costliest, on, weight};
 use crate::decimal::{decimal, short, triple};
 use crate::fast::Fnv;
+use crate::fields::{list, nearest};
 use crate::math::*;
 use super::What as Said;
 use std::rc::Rc;
@@ -14,21 +15,41 @@ use std::rc::Rc;
 /// Triangles that are aimed for where nobody says how fine it is, before those that small forms and narrow seams add,
 /// which are often more again.
 const AIM: f64 = 40_000.0;
+/// So many times that for all sculptures of a model with their copies, where there are more than that; none gets triangles
+/// more than `MOST_LARGER` times as long as by itself.
+const IN_ALL: f64 = 3.0;
+const MOST_LARGER: f64 = 4.0;
 /// Edges come in these times a power of ten, so that a small edit doesn't change all triangles.
 const LADDER: [u64; 7] = [10, 15, 20, 30, 40, 60, 80];
 const FINEST: u8 = 3;
 
 /// How fine it is where nobody says.
 pub fn usual(s: &Sculpt) -> f64 {
+    under((2.0 * area(s) / AIM).sqrt())
+}
+
+/// How long triangles are in a model with so much surface in all.
+pub fn shared(area: f64) -> f64 {
+    (2.0 * area / (IN_ALL * AIM)).sqrt()
+}
+
+/// The usual ones, or longer ones up to `least`.
+pub fn among(usual: f64, least: f64) -> f64 {
+    if least <= usual { usual } else { under(least.min(MOST_LARGER * usual)).max(usual) }
+}
+
+fn under(most: f64) -> f64 {
+    ladder().take_while(|s| *s <= most).last().unwrap_or(1e-9)
+}
+
+pub fn area(s: &Sculpt) -> f64 {
     let mut b = extent(&s.edits, s.symmetry, false);
     if b.is_empty() {
         b = extent(&s.edits, s.symmetry, true);
     }
     let d = if b.is_empty() { [1.0; 3] } else { sub(b.hi, b.lo) };
     // Two triangles for a cell that the surface goes through, and most figures have less of it than their box.
-    let area = 2.0 * (d[0] * d[1] + d[1] * d[2] + d[2] * d[0]) * 0.8;
-    let most = (2.0 * area / AIM).sqrt();
-    ladder().take_while(|s| *s <= most).last().unwrap_or(1e-9)
+    2.0 * (d[0] * d[1] + d[1] * d[2] + d[2] * d[0]) * 0.8
 }
 
 pub fn coarser(cell: f64) -> f64 {
@@ -60,9 +81,9 @@ impl Laying {
 }
 
 pub fn place(s: &Sculpt, cell: f64, laying: &mut Laying, kept: &mut Kept) -> Result<Placed, String> {
-    let mut p = Placer { kept, parts: vec![None], notes: Vec::new(), coarse: Vec::new(), thin: Vec::new(), lumps: Vec::new(), said: Vec::new(), now: 0, cost: laying.cost(), next: 0, laying, cell };
+    let mut p = Placer { kept, parts: vec![None], notes: Vec::new(), coarse: Vec::new(), thin: Vec::new(), asked: Vec::new(), lumps: Vec::new(), said: Vec::new(), now: 0, under: None, cost: laying.cost(), next: 0, laying, cell };
     let (acts, bounds) = p.list(&s.edits, s.symmetry)?;
-    let Placer { parts, mut notes, coarse, thin, lumps, cost, said, laying, .. } = p;
+    let Placer { parts, mut notes, coarse, thin, lumps, asked, cost, said, laying, .. } = p;
     // One note for all that are alike.
     let worst = |all: &[(usize, f64)]| {
         let least = all.iter().min_by(|a, b| a.1.total_cmp(&b.1))?;
@@ -79,7 +100,11 @@ pub fn place(s: &Sculpt, cell: f64, laying: &mut Laying, kept: &mut Kept) -> Res
     notes.extend(worst(&lumps).map(|(name, wide, more)| {
         format!("{name}: its lumps are {} wide{more}, and the triangles there are too large to show much of it; give it a larger `size`, or a `detail` of {}", short(wide), short(wide / 3.0))
     }));
-    let lost = lumps.len() + thin.len() + coarse.len();
+    notes.extend(worst(&asked).map(|(name, wants, more)| {
+        let whole = short((1u32 << FINEST) as f64 * wants);
+        format!("{name}: its `detail` is {}{more}, but the finest triangles here are {finest}; give the sculpture a `detail` of {whole} too, where it now has {}", short(wants), short(cell))
+    }));
+    let lost = asked.len() + lumps.len() + thin.len() + coarse.len();
     Ok(Placed { acts, parts, cell, bounds, notes, cost, lost, said: said.into_iter().zip(laying.costs.iter().copied()).collect() })
 }
 
@@ -119,12 +144,16 @@ struct Placer<'a> {
     /// thin.
     coarse: Vec<(usize, f64)>,
     thin: Vec<(usize, f64)>,
+    /// Edits with a `detail` that is finer than there is, and which.
+    asked: Vec<(usize, f64)>,
     /// Noises with lumps that are too small to be seen, and how small.
     lumps: Vec<(usize, f64)>,
     /// How the edits so far are called, and which one it is at.
     said: Vec<String>,
     now: usize,
     laying: &'a mut Laying,
+    /// What the edit at hand is laid on, if it names that.
+    under: Option<Rc<Base>>,
     /// How many places it has asked for.
     next: usize,
     cost: u64,
@@ -139,6 +168,8 @@ struct Base {
     hash: u128,
     /// How far one of them matters at most, outside of where it is.
     beyond: f64,
+    /// By act, of forms that add something.
+    names: Vec<Option<String>>,
 }
 
 /// A group and its mirror image as two, each of which is then only looked at near itself. To keep what is in either it
@@ -213,7 +244,7 @@ enum Where {
 
 impl Placer<'_> {
     fn list(&mut self, edits: &[Edit], symmetry: Option<usize>) -> Result<(Vec<Act>, Bounds), String> {
-        let mut base = Base { acts: Vec::with_capacity(edits.len()), bounds: Bounds::EMPTY, hash: 0, beyond: 0.0 };
+        let mut base = Base { acts: Vec::with_capacity(edits.len()), bounds: Bounds::EMPTY, hash: 0, beyond: 0.0, names: Vec::new() };
         for e in edits {
             let outer = self.now;
             self.now = self.said.len();
@@ -228,6 +259,8 @@ impl Placer<'_> {
                 base.hash = on(base.hash, act.hash);
                 let is_form = matches!(act.what, What::Form { .. } | What::Group { .. });
                 base.beyond = if is_form { base.beyond.max(act.beyond()) } else { base.beyond + act.beyond() };
+                let adds = matches!(act.what, What::Form { mode: Mode::Add, .. } | What::Group { mode: Mode::Add, .. });
+                base.names.push(e.name.clone().filter(|_| adds));
                 base.acts.push(act);
             }
         }
@@ -276,10 +309,14 @@ impl Placer<'_> {
         let m = symmetry.filter(|_| !e.once).map(mirror);
         let mut level = match e.detail {
             Some(d) => self.level(d).unwrap_or_else(|| {
-                self.notes.push(format!("{}: its `detail` is {d}, but here it can't be below {}, an eighth of the sculpture's; give that a smaller `detail` too", e.said, self.cell / 8.0));
+                self.asked.push((self.now, d));
                 FINEST
             }),
             None => 0,
+        };
+        self.under = match &e.of {
+            Some(name) => Some(Rc::new(self.only(base, name)?)),
+            None => None,
         };
         let mut h = Fnv(e.hash);
         h.word(part as u32);
@@ -294,13 +331,19 @@ impl Placer<'_> {
                     let near = self.reach_of(solid, &place);
                     self.lay_whole(e, base, &mut place, near)?;
                 }
+                // Wider than this it would swell all that there is, and nobody means that.
+                let widest = 8.0 * self.reach_of(solid, &place);
+                if let Some(b) = blend.map(|b| b[0].max(b[1])).filter(|b| *b > widest) {
+                    self.notes.push(format!("{}: its `blend` of {} is taken as {}, as it is only {} wide itself; most forms want less than half of that", e.said, short(b), short(widest), short(widest / 4.0)));
+                }
                 let cell = self.cell;
-                let blend_for = |thin: f64| {
+                let blend_for = |thin: f64, level: u8| {
+                    let cell = cell / (1u32 << level) as f64;
                     let own = if *most == f64::MAX { if *mode == Mode::Add { 0.4 * thin } else { 0.0 } } else { most.min(0.6 * thin) };
                     // Edges of a cut are crisper than where forms grow together.
                     let blend = blend.unwrap_or([if *mode == Mode::Add { own } else { own / 4.0 }; 2]);
                     // What the triangles can't show round is a clean edge, not a ragged one.
-                    blend.map(|b| if b < 0.4 * cell { 0.0 } else { b })
+                    blend.map(|b| if b < 0.4 * cell { 0.0 } else { b.min(widest) })
                 };
                 let what = match solid {
                     Solid::Group { edits, symmetry: own } => {
@@ -308,6 +351,10 @@ impl Placer<'_> {
                         let inside = symmetry.filter(|k| m.is_some() && own.is_none_or(|o| o == *k) && commutes(&place, *k));
                         let (acts, b) = self.list(edits, inside.or(*own))?;
                         if acts.is_empty() || b.is_empty() {
+                            // Unless a slider brought what it holds to 0.
+                            if !edits.iter().any(|e| matches!(e.what, Said::Inflate { amount: 0.0, .. })) {
+                                self.notes.push(format!("{}: it holds nothing that adds a form, so it is left out", e.said));
+                            }
                             return Ok(None);
                         }
                         let mut g = Fnv::default();
@@ -316,7 +363,7 @@ impl Placer<'_> {
                         acts.iter().for_each(|a| h.0 = on(h.0, a.hash));
                         let d = sub(b.hi, b.lo);
                         let p = Place::of(&place);
-                        let blend = blend_for(d[0].min(d[1]).min(d[2]) / 4.0 * p.scale[0])[0];
+                        let blend = blend_for(d[0].min(d[1]).min(d[2]) / 4.0 * p.scale[0], level)[0];
                         reach = b.through(&place);
                         let mut places = vec![p];
                         if let Some(m) = m.filter(|_| inside.is_none()) {
@@ -336,8 +383,8 @@ impl Placer<'_> {
                     Solid::Form(form) => {
                         let p = Place::of(&place);
                         let thin = form.thin() * p.scale[0];
-                        let blend = blend_for(thin);
                         level = level.max(self.hold(thin)).max(self.level(form.smooth(self.cell / p.scale[0]) * p.scale[0]).unwrap_or(2).min(2));
+                        let blend = blend_for(thin, level);
                         let (c, r) = form.around();
                         let (c, r) = (place.point(c), r * p.scale[1]);
                         let mut places = vec![p];
@@ -364,8 +411,8 @@ impl Placer<'_> {
                         let facing = l.flat.then(|| facing.unwrap_or_else(|| unit(place.dir([0.0, 0.0, 1.0]))));
                         let shape = lined(&points, l.closed, facing, m.as_ref());
                         let thin = shape.form.thin();
-                        let blend = blend_for(thin);
                         level = level.max(self.hold(thin)).max(self.level(shape.form.smooth(self.cell)).unwrap_or(2).min(2));
+                        let blend = blend_for(thin, level);
                         let (c, r) = shape.form.around();
                         around = Some((c, r + blend[0].max(blend[1])));
                         reach = shape.form.bounds();
@@ -539,10 +586,90 @@ impl Placer<'_> {
 
     /// A place as `onto` says, and the way out of the surface there. Seen from a side it keeps its height.
     fn laid(&mut self, e: &Edit, onto: Onto, base: &Base, at: D3, near: f64) -> Result<Laid, String> {
+        let under = self.under.clone();
+        let base = under.as_deref().unwrap_or(base);
         let Onto::Side(axis, sign) = onto else { return self.nearest(base, at, e) };
         let (mut p, n) = self.lay(base, at, axis, sign, near)?;
         p[axis] += sign * at[axis];
         Ok((p, n))
+    }
+
+    /// The forms of that name, with the work done on them since.
+    fn only(&self, base: &Base, name: &str) -> Result<Base, String> {
+        let mut out = Base { acts: Vec::new(), bounds: Bounds::EMPTY, hash: 0, beyond: base.beyond, names: Vec::new() };
+        for (act, own) in base.acts.iter().zip(&base.names) {
+            let is_form = matches!(act.what, What::Form { .. } | What::Group { .. });
+            if if is_form { own.as_deref() == Some(name) } else { !out.acts.is_empty() } {
+                if let Some((c, r)) = act.around.filter(|_| is_form) {
+                    out.bounds.join(&Bounds { lo: c.map(|v| v - r), hi: c.map(|v| v + r) });
+                }
+                out.hash = on(out.hash, act.hash);
+                out.acts.push(act.clone());
+            }
+        }
+        if out.acts.is_empty() {
+            let mut names: Vec<&str> = base.names.iter().flatten().map(String::as_str).collect();
+            names.dedup();
+            let close = nearest(name, names.iter().copied()).map(|n| format!("; did you mean \"{n}\"?"));
+            let all = || if names.is_empty() { "; no form before it in this list has a `name`".into() } else { format!("; before it in this list there {} {}", if names.len() > 1 { "are" } else { "is" }, list(&names[..names.len().min(30)])) };
+            return Err(format!("`of` is \"{name}\", but no form is called that{}", close.unwrap_or_else(all)));
+        }
+        // What was raised on it since stands out of that.
+        let room = (0..3).map(|k| base.bounds.hi[k] - base.bounds.lo[k]).fold(0.0, f64::max);
+        out.bounds.grow(room);
+        out.bounds = out.bounds.meet(&base.bounds);
+        // A ray starts at the bounds, which are others than of these forms alone.
+        let mut h = Fnv(out.hash);
+        out.bounds.lo.iter().chain(&out.bounds.hi).chain([&out.beyond]).for_each(|v| h.number(*v));
+        out.hash = h.0;
+        Ok(out)
+    }
+
+    /// Says so if work in balls around these points, so wide, doesn't get to the surface or only just does.
+    fn reaches(&mut self, e: &Edit, base: &Base, points: &[(D3, f64)]) -> Result<(), String> {
+        let mut best = f64::MAX;
+        let mut at = (0.0, 0.0);
+        for (p, wide) in points.iter().filter(|p| p.1 > 0.0) {
+            let far = match e.onto {
+                Some(Onto::Side(axis, _)) => p[axis].abs(),
+                Some(Onto::Nearest) => 0.0,
+                None => {
+                    let mut h = Fnv(base.hash);
+                    h.word(7);
+                    p.iter().for_each(|v| h.number(*v));
+                    self.keep(h.0, |s| Ok(([s.far(base, *p), 0.0, 0.0], [0.0; 3])))?.0[0].abs()
+                }
+            };
+            if far / wide < best {
+                (best, at) = (far / wide, (far, *wide));
+            }
+            if best < 0.5 {
+                return Ok(());
+            }
+        }
+        let how = if e.onto.is_some() { "with `onto` that number says how far it stands out of the surface, and is mostly near 0" } else { "move it, or lay it on with `onto`" };
+        if best >= 1.0 && best < f64::MAX {
+            self.notes.push(format!("{}: it does nothing, as the surface is {} from its middle and its `radius` {}; {how}", e.said, short(at.0), short(at.1)));
+        } else if best > 0.8 && best < 1.0 && matches!(e.what, Said::Inflate { .. } | Said::Groove { .. } | Said::Pinch { .. }) {
+            self.notes.push(format!("{}: only its edge touches the surface, which is {} from its middle where its `radius` is {}, and that leaves a ragged mark; {how}", e.said, short(at.0), short(at.1)));
+        }
+        Ok(())
+    }
+
+    /// How far a point is from the surface.
+    fn far(&mut self, base: &Base, p: D3) -> f64 {
+        let (acts, mut stages) = (Acts(&base.acts), Stages::default());
+        let mut r = 4.0 * self.laying.cell;
+        for _ in 0..12 {
+            let (list, _) = acts.near(None, p, 1e-3 * r, [r; 2], &mut self.cost);
+            self.cost += LOOK * look(&acts, &list);
+            let d = acts.at(&list, p, &mut stages).d;
+            if d.abs() <= r {
+                return d;
+            }
+            r *= 4.0;
+        }
+        f64::MAX
     }
 
     /// Puts something as a whole on the surface, if it asks for that.
@@ -571,6 +698,9 @@ impl Placer<'_> {
         let mut out: Vec<[f64; 5]> = Vec::new();
         let mut seen = Vec::new();
         let mut missed = None;
+        // Where it leaps: after which of its points, by how much.
+        let mut leap: Option<(usize, f64)> = None;
+        let mut before: Option<([f64; 5], D3)> = None;
         for (i, piece) in line.pieces.iter().enumerate() {
             let [a, b] = piece.ends();
             let count = (len(sub(b, a)) / (0.8 * wide).max(2.0 * self.laying.cell)).ceil().clamp(1.0, 24.0) as usize;
@@ -591,9 +721,23 @@ impl Placer<'_> {
                     None if solid => (place_of(&p), self.nearest(base, place_of(&p), e)?.1),
                     None => self.nearest(base, place_of(&p), e)?,
                 };
+                if let Some(Onto::Side(axis, _)) = e.onto {
+                    if let Some((from, laid)) = before
+                        && leap.is_none()
+                    {
+                        leap = self.leaps(e, base, axis, (from, laid), (p, q), wide)?.map(|by| (i - (k == 0) as usize, by));
+                    }
+                    before = Some((p, q));
+                }
                 seen.push(n);
                 out.push([q[0], q[1], q[2], p[3].max(0.0), p[4].max(0.0)]);
             }
+        }
+        if let Some((i, by)) = leap {
+            let how = if e.of.is_some() { "draw it as two lines" } else { "name the form it lies on with `of` and its `name`, or draw it as two lines" };
+            let gaps = points.len() - !closed as usize;
+            let from = i * gaps / line.pieces.len();
+            self.notes.push(format!("{}: between its points {} and {} it leaps by {} from one form to another that stands in front of it; {how}", e.said, from + 1, (from + 1) % points.len() + 1, rough(by)));
         }
         out.dedup_by(|a, b| len(sub(place_of(a), place_of(b))) < 1e-9);
         if out.len() < 2 {
@@ -601,6 +745,28 @@ impl Placer<'_> {
         }
         *normal = unit_or(seen.iter().fold([0.0; 3], |s, n| add(s, *n)), [0.0, 0.0, 1.0]);
         Ok(out)
+    }
+
+    /// Whether the surface under a line breaks off between two places on it, and by how much. A steep one gets less steep the
+    /// closer one looks.
+    fn leaps(&mut self, e: &Edit, base: &Base, axis: usize, (mut p, mut at): ([f64; 5], D3), (mut q, mut to): ([f64; 5], D3), wide: f64) -> Result<Option<f64>, String> {
+        let drop = |p: &[f64; 5], a: &D3, q: &[f64; 5], b: &D3| ((a[axis] - b[axis]).abs() - (p[axis] - q[axis]).abs()).max(0.0);
+        let least = (3.0 * wide).max(0.08 * base.bounds.size());
+        let across = |p: &[f64; 5], q: &[f64; 5]| len(std::array::from_fn(|k| if k == axis { 0.0 } else { p[k] - q[k] }));
+        if drop(&p, &at, &q, &to) < least.max(3.0 * across(&p, &q)) {
+            return Ok(None);
+        }
+        for _ in 0..6 {
+            let m: [f64; 5] = std::array::from_fn(|k| (p[k] + q[k]) / 2.0);
+            let Ok((middle, _)) = self.laid(e, e.onto.unwrap(), base, place_of(&m), wide.max(4.0 * self.laying.cell)) else { return Ok(None) };
+            if drop(&p, &at, &m, &middle) > drop(&m, &middle, &q, &to) {
+                (q, to) = (m, middle);
+            } else {
+                (p, at) = (m, middle);
+            }
+        }
+        let by = drop(&p, &at, &q, &to);
+        Ok((by > least.max(20.0 * across(&p, &q))).then_some(by))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -613,6 +779,8 @@ impl Placer<'_> {
                 // By the middle one of its three, as one flat to the surface is as wide as the others.
                 let middle = long[0].max(long[1]).min(long[0].min(long[1]).max(long[2]));
                 *level = (*level).max(self.work(e, at, middle));
+                let places: Vec<(D3, f64)> = if e.onto.is_some() { vec![(e.place.at, middle)] } else { vec![(a.at, long[0].max(long[1]).max(long[2]))] };
+                self.reaches(e, base, &places)?;
                 let ball = Form::Ball([1.0; 3]);
                 let own = is_own_mirror(&Form::Ball([1.0, 1.0 + 1e-6, 1.0]), &a, m.unwrap_or(&Affine::HOME)) || m.is_some_and(|m| commutes_any(&a, m));
                 let mut places = vec![Place::of(&a)];
@@ -647,6 +815,10 @@ impl Placer<'_> {
             }
             Some(Err(l)) => {
                 let mut points = fold(l, &e.place)?;
+                if e.onto.is_some() || !snaps {
+                    let places: Vec<(D3, f64)> = points.iter().map(|p| (place_of(p), p[3])).collect();
+                    self.reaches(e, base, &places)?;
+                }
                 if e.onto.is_some() || snaps {
                     points = self.lay_line(e, base, &points, l.closed, false, &mut [0.0; 3])?;
                 }
@@ -760,30 +932,46 @@ impl Placer<'_> {
 
     fn settle(&mut self, acts: &Acts, p: D3, far: f64) -> Result<Laid, ()> {
         let mut stages = Stages::default();
-        let mut q = p;
         let mut r = 4.0 * self.laying.cell;
-        for n in 0..32 {
-            // In a ball large enough for what it is asked.
-            let v = loop {
-                let (list, _) = acts.near(None, q, 1e-3 * r, [r; 2], &mut self.cost);
-                self.cost += LOOK * look(acts, &list);
-                let v = acts.at(&list, q, &mut stages);
-                if v.d.abs() <= r {
-                    break v;
-                }
-                r *= 4.0;
-                if r > 16.0 * far {
-                    return Err(());
-                }
-            };
-            let n = if n < 16 { 1.0 } else { 0.5 };
-            let way = unit_or(v.g, [0.0, 1.0, 0.0]);
-            q = sub(q, mul(way, v.d * n));
-            if v.d.abs() < 1e-3 * self.laying.cell {
+        // In a ball large enough for what it is asked.
+        let mut at = |q: D3| loop {
+            let (list, _) = acts.near(None, q, 1e-3 * r, [r; 2], &mut self.cost);
+            self.cost += LOOK * look(acts, &list);
+            let v = acts.at(&list, q, &mut stages);
+            if v.d.abs() <= r {
+                break Some((v.d, unit_or(v.g, [0.0, 1.0, 0.0])));
+            }
+            r *= 4.0;
+            if r > 16.0 * far {
+                break None;
+            }
+        };
+        let enough = 1e-3 * self.laying.cell;
+        let mut q = p;
+        let mut ways = [[0.0; 3]; 2];
+        for n in 0..24 {
+            let (d, way) = at(q).ok_or(())?;
+            ways = [ways[1], way];
+            q = sub(q, mul(way, d * if n < 16 { 1.0 } else { 0.5 }));
+            if d.abs() < enough {
                 return if len(sub(q, p)) <= far { Ok((q, way)) } else { Err(()) };
             }
         }
-        Err(())
+        // Inside, where forms overlap, it goes from under one to under the other and back. Between the two is the way out.
+        let out = unit_or(add(ways[0], ways[1]), ways[1]);
+        let (mut a, mut step) = (0.0, 0.1 * self.laying.cell);
+        while at(add(q, mul(out, a + step))).ok_or(())?.0 < 0.0 {
+            (a, step) = (a + step, 1.5 * step);
+            if a > far {
+                return Err(());
+            }
+        }
+        while step > enough {
+            step /= 2.0;
+            a += if at(add(q, mul(out, a + step))).ok_or(())?.0 < 0.0 { step } else { 0.0 };
+        }
+        let end = add(q, mul(out, a));
+        Ok((end, at(end).ok_or(())?.1))
     }
 }
 

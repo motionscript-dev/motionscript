@@ -275,7 +275,7 @@ export const Duck = component3d({
 });
 ```
 
-On the sculpture: `symmetry` makes every edit on the other side too, `blend` is how softly forms join where an edit doesn't say, and `detail` is how long the side of a triangle is. Leave `detail` out: it goes by the size of the whole, and small forms and narrow folds get finer triangles by themselves.
+On the sculpture: `symmetry` makes every edit on the other side too (but for `noise` over everything), `blend` is how softly forms join where an edit doesn't say, and `detail` is how long the side of a triangle is. Leave `detail` out: it goes by the size of the whole, and small forms and narrow folds get finer triangles by themselves.
 
 | Forms | |
 |---|---|
@@ -289,16 +289,44 @@ Every form takes `blend`, the radius of the ball that would roll along the seam 
 | Work on the surface | |
 |---|---|
 | `inflate` | `amount` outwards, or inwards below 0: muscles, cheeks, hollows. The most useful one |
-| `pull` `pinch` | Moves what is there `by` a vector; draws it together |
+| `pull` `pinch` | Moves what is there `by` a vector, for small ways (a long snout is a `tube`); draws it together |
 | `flatten` `smooth` | Shaves it off along a plane; evens out lumps, creases and seams smaller than `amount` |
 | `crease` `groove` | A furrow of a `depth` along `points`, with a sharp or a round bottom |
 | `noise` | Skin, bark, stone: `size` of a lump and `amount`, over all of it or in one place. Along `points` a `size` of `[across, along]` follows the line: `[0.05, 0.6]` is hair, `[0.6, 0.05]` the rings of a trunk |
 | `stamp` | Presses a height picture on |
 | `paint` | Only gives a place another `part` |
 
-It works in a ball (`position` and `radius`) or along a line (`points` and `radius`), strongest in the middle; `soft` is how much of the radius it fades over. A line that gets narrower does less there, so a fold with a last radius near 0 runs out by itself.
+It works in a ball (`position` and `radius`) or along a line (`points` and `radius`, `closed` if it goes around), strongest in the middle; `soft` is how much of the radius it fades over. A line that gets narrower does less there, so a fold with a last radius near 0 runs out by itself.
 
-**`onto` saves guessing depths.** With `onto: 'front'` an edit is laid on the surface as seen from the front: x and y are read off a picture, and z is how far it stands out. The other sides work alike, and `'nearest'` is for what runs around a form, such as a belt.
+**`onto` saves guessing depths.** With `onto: 'front'` an edit is laid on the surface as seen from the front: x and y are read off a picture, and z is how far it stands out. The other sides work alike, and `'nearest'` is for what runs around a form, such as a belt. Eyes, lids and buttons sit right that way too. Where something else stands in front, `of` names the form that is meant: `onto: 'front', of: 'belly'` keeps the folds of a robe behind the hands.
+
+**Hair is locks in rows.** Each is a flat tube that runs out to a point, laid on the head and the rows before it, from the rim up to the crown. The points need only be near the head. What repeats like that is a line of code, not fifty edits:
+
+```ts
+const rad = Math.PI / 180;
+// A place on the skull, in degrees around it from the forehead and down from the crown.
+const place = (around: number, down: number): [number, number, number] => [
+  0.36 * Math.sin(down * rad) * Math.sin(around * rad),
+  0.14 + 0.38 * Math.cos(down * rad),
+  -0.06 + 0.42 * Math.sin(down * rad) * Math.cos(around * rad),
+];
+const hair = [[60, 20], [40, 18], [20, 14], [5, 8]].flatMap(([down, count]) =>
+  Array.from({ length: count }, (_, i) => (i * 360) / count)
+    .filter((around) => down < 40 || Math.cos(around * rad) < 0.4) // not over the face
+    .map((around) => ({
+      op: 'tube' as const, name: 'lock', part: 'hair', onto: 'nearest' as const, blend: 0.01,
+      points: [0, 18, 36, 54].map((along) => place(around + along * 0.4, down + along)),
+      radius: [0.03, 0.045, 0.04, 0.012], thickness: [0.025, 0.03, 0.028, 0.012],
+    })));
+
+const head = Solid.sculpt({ edits: [
+  { op: 'sphere', name: 'skull', radius: [0.33, 0.36, 0.39], position: [0, 0.13, -0.06] },
+  { op: 'sphere', name: 'face', radius: [0.25, 0.36, 0.26], position: [0, -0.12, 0.1], blend: 0.12 },
+  ...hair,
+] });
+```
+
+Short fur is `noise` along lines instead, and curls are small spheres.
 
 **Work from the large to the small.** First the masses with wide blends, and look from the front, the side and the top: detail can't save a wrong outline. Then hollows and muscles with `inflate`, not with more spheres. Then lines, then `noise`, and last what stays smooth: eyes, nails, teeth. Give each edit a `name`. To correct one thing, change that one; only what it touches is made again.
 
@@ -346,7 +374,7 @@ const nodes = [
 
 ## What it costs
 
-* **Plain shapes are free.** The renderer has them built in. The first solid that is cut, joined, repeated or worked on loads the modeler, a file of 376 KB, before its frame is drawn.
+* **Plain shapes are free.** The renderer has them built in. The first solid that is cut, joined, repeated or worked on loads the modeler, a file of 396 KB, before its frame is drawn.
 * **Each step is made once** and kept. Moving a door makes the wall again and not the windows, and a scene seen before is instant.
 * **A tween that changes the solid makes it again each frame.** That is fine for a wall. When it is too slow to play, one warning names the step that takes longest. Animate the node, a material, or a count that changes a few times.
 * **Every frame has its model.** Seeking, exporting and `motionscript still` never show a half made one. In a player, an edit to a solid that takes long is made beside the page, and the one before stays in view until then.

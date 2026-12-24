@@ -164,7 +164,7 @@ pub enum Warp {
     Pinch(f64),
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum What {
     /// `blend` from a line's start to its end, or the same.
     Form { shape: Shape, mode: Mode, blend: D2 },
@@ -181,7 +181,7 @@ pub enum What {
     Warp { at: Region, warp: Warp },
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Act {
     pub what: What,
     /// One more than its place in the list of parts, or 0.

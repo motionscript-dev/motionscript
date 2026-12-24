@@ -785,6 +785,7 @@ const KINDS: [Kind; 36] = [
             r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"pinch","points":[[0.5,0.4,-0.4],[0.5,0.4,0.4]],"radius":0.2,"soft":0.7,"closed":false,"amount":-0.5}]"#,
             r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"groove","points":[[-0.4,0.4,0],[0.4,0.4,0]],"radius":0.1,"depth":0.05}]"#,
             r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"groove","points":[[-0.4,0,-0.3],[0.4,0,-0.3],[0,0,0.3]],"radius":0.1,"depth":-0.05,"closed":true,"onto":"top"}]"#,
+            r#""edits":[{"op":"sphere","name":"belly","radius":0.5},{"op":"box","width":0.4,"height":0.2,"depth":0.2,"position":[0.1,0,0.7]},{"op":"groove","points":[[-0.3,0,0],[0.3,0,0]],"radius":0.05,"depth":-0.03,"onto":"front","of":"belly"}]"#,
             r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"crease","points":[[-0.4,0.4,0],[0.4,0.4,0]],"radius":0.1,"depth":0.05}]"#,
             r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"crease","points":[[-0.3,0.4,-0.3],[0.3,0.4,-0.3],[0,0.4,0.3]],"radius":0.1,"depth":0.05,"closed":true}]"#,
             r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"box","width":0.6,"height":0.6,"depth":0.5,"position":[0.5,0.4,0]},{"op":"smooth","amount":0.2,"position":[0.5,0.3,0.1],"radius":0.4}]"#,
@@ -931,6 +932,7 @@ fn random_edit(r: &mut Rng, kind: usize, i: u32, detail: f64, deep: u32) -> Stri
         .unwrap();
         if kind == 6 && r.below(2) == 0 {
             write!(o, r#","onto":"{}""#, ["front", "left", "top", "nearest"][r.below(4) as usize]).unwrap();
+            o += if r.below(3) == 0 { r#","of":"first""# } else { "" };
         }
     } else {
         match r.below(if grid { 3 } else { 8 }) {
@@ -970,10 +972,14 @@ fn random_edit(r: &mut Rng, kind: usize, i: u32, detail: f64, deep: u32) -> Stri
         }
         if kind == 6 && !first && r.below(2) == 0 {
             write!(o, r#","onto":"{}""#, ["front", "left", "top", "nearest"][r.below(4) as usize]).unwrap();
+            o += if r.below(3) == 0 { r#","of":"first""# } else { "" };
         }
         if r.below(4) == 0 {
             write!(o, r#","part":"p{}""#, r.below(3)).unwrap();
         }
+    }
+    if kind == 6 && first {
+        o += r#","name":"first""#;
     }
     if r.below(6) == 0 {
         o += r#","once":true"#;

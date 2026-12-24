@@ -688,3 +688,133 @@ fn a_tube_through_few_points_is_one_piece() {
         [0.02, 0.05, 0.1].iter().for_each(|r| check(&[[-1.0, 0.0, 0.0], [0.0; 3], [a.cos(), a.sin(), 0.0]], false, *r));
     }
 }
+
+fn notes(edits: &str) -> Vec<String> {
+    made(&figure(0.05, edits)).unwrap_or_else(|e| panic!("{e}\n{edits}")).notes
+}
+
+/// A box floats in front of a ball: a fold across both leaps to it, or lies on the ball behind.
+#[test]
+fn a_line_lies_on_the_form_it_names() {
+    let of = |more: &str| {
+        let fold = format!(r#"{{"op":"groove","name":"fold","points":[[-0.8,0,0],[0.8,0,0]],"radius":0.06,"depth":-0.04,"part":"fold","onto":"front"{more}}}"#);
+        made(&figure(0.05, &format!(r#"{{"op":"sphere","name":"belly","radius":1}},{{"op":"box","name":"hands","width":1,"height":0.5,"depth":0.3,"position":[0,0,1.6],"blend":0}},{fold}"#)))
+    };
+    // How far the box and the ball come to the front.
+    let tops = |s: &Sculpted| {
+        let top = |from: f64, to: f64| s.source.positions.iter().filter(|p| p[0].abs() < 0.03 && p[1].abs() < 0.03 && p[2] > from && p[2] < to).fold(0.0, |m, p| p[2].max(m));
+        (top(1.5, 9.0), top(0.5, 1.3))
+    };
+
+    let leaps = of("").unwrap();
+    let (hands, belly) = tops(&leaps);
+    assert!(hands > 1.765 && belly < 1.005, "on the box, and the ball is as it was: {hands} {belly}");
+    assert!(leaps.notes.len() == 1 && leaps.notes[0].contains("`fold`: between its points 1 and 2 it leaps by") && leaps.notes[0].contains("`of`"), "{:?}", leaps.notes);
+
+    let lies = of(r#","of":"belly""#).unwrap();
+    let (hands, belly) = tops(&lies);
+    assert!(hands < 1.755 && belly > 1.01, "on the ball, and the box is as it was: {hands} {belly}");
+    assert!(lies.notes.is_empty(), "{:?}", lies.notes);
+
+    assert!(of(r#","of":"bely""#).err().unwrap().contains("did you mean \"belly\"?"));
+    assert!(of(r#","of":"head""#).err().unwrap().contains("belly"));
+    let alone = r#"{"v":1,"root":"s","nodes":{"s":{"op":"sculpt","edits":[{"op":"sphere","name":"a","radius":1},{"op":"inflate","radius":0.2,"position":[0,0,1],"amount":0.1,"of":"a"}]}}}"#;
+    assert!(format!("{:?}", Recipe::read(alone).err().unwrap()).contains("`onto`"));
+    // A steep side is none.
+    assert!(notes(r#"{"op":"sphere","radius":1},{"op":"groove","points":[[-0.97,0,0],[0.97,0,0]],"radius":0.05,"depth":0.03,"onto":"front"}"#).is_empty());
+}
+
+#[test]
+fn what_an_edit_does_not_do_is_told() {
+    let ball = r#"{"op":"sphere","radius":1}"#;
+    let work = |z: f64, more: &str| notes(&format!(r#"{ball},{{"op":"inflate","name":"cheek","position":[0,0,{z}],"radius":0.3,"amount":0.1{more}}}"#));
+    assert!(work(1.0, "").is_empty() && work(1.15, "").is_empty() && work(0.02, r#","onto":"front""#).is_empty());
+    for (z, more, said) in [(1.5, "", "does nothing"), (1.27, "", "only its edge"), (0.5, r#","onto":"front""#, "does nothing")] {
+        let n = work(z, more);
+        assert!(n.len() == 1 && n[0].contains("`cheek`") && n[0].contains(said), "{n:?}");
+    }
+    // One that a slider brought to 0 is meant.
+    assert!(notes(&format!(r#"{ball},{{"op":"group","scale":0,"edits":[{ball}]}},{{"op":"group","edits":[{{"op":"sphere","radius":0}}]}}"#)).is_empty());
+    for group in [r#""edits":[{"op":"sphere","radius":1,"mode":"carve"}]"#, r#""edits":[]"#] {
+        let n = notes(&format!(r#"{ball},{{"op":"group","name":"head",{group}}}"#));
+        assert!(n.len() == 1 && n[0].contains("`head`") && n[0].contains("left out"), "{n:?}");
+    }
+    let n = made(&figure(0.2, &format!(r#"{ball},{{"op":"sphere","name":"belly","radius":1,"position":[1.5,0,0],"blend":1000}}"#))).unwrap().notes;
+    assert!(n.len() == 1 && n[0].contains("`belly`: its `blend` of 1000"), "{n:?}");
+}
+
+#[test]
+fn crumbs_are_told() {
+    let body = r#"{"op":"box","width":2,"height":1,"depth":1}"#;
+    let hair = |x: f64| format!(r#"{{"op":"sphere","name":"hair","radius":0.04,"position":[{x},0.6,0],"blend":0}}"#);
+    let n = notes(&format!("{body},{},{},{}", hair(-0.5), hair(0.1), hair(0.6)));
+    assert!(n.len() == 1 && n[0].contains("in 4 pieces, 3 of them crumbs") && n[0].contains("`hair`"), "{n:?}");
+    assert!(notes(&format!(r#"{body},{{"op":"sphere","radius":0.4,"position":[2,0,0]}}"#)).is_empty(), "two that stand side by side are meant");
+    assert!(notes(&format!(r#"{body},{{"op":"sphere","radius":0.04,"mode":"carve"}}"#)).is_empty(), "nobody sees a hollow inside");
+}
+
+/// Many small sculptures share what one large one gets.
+#[test]
+fn small_ones_among_many_have_fewer_triangles() {
+    let petal = r#""petal":{"op":"sculpt","edits":[{"op":"sphere","radius":[0.12,0.05,0.2],"position":[0.5,0,0]}]}"#;
+    let count = |root: &str, more: &str| ms_model::build(&format!(r#"{{"v":1,"root":"{root}","nodes":{{{petal}{more}}}}}"#)).unwrap().mesh.indices.len() / 3;
+    let one = count("petal", "");
+    let ring = r#","ring":{"op":"radial","of":"petal","count":20,"axis":"y"}"#;
+    let twenty = count("ring", ring);
+    assert!(one > 30_000, "{one}");
+    assert!(twenty < 200_000 && twenty > 20 * 1000, "{twenty}");
+    let two = count("two", r#","two":{"op":"array","of":"petal","count":2,"step":[2,0,0]}"#);
+    assert_eq!(two, 2 * one, "few keep theirs");
+    // A figure stays as it is beside something small.
+    let figure = r#","body":{"op":"sculpt","edits":[{"op":"sphere","radius":2}]}"#;
+    assert_eq!(count("both", &format!(r#"{figure},"both":{{"op":"group","of":["body","petal"]}}"#)) > count("body", figure), true);
+}
+
+#[test]
+fn wear_and_advice_suit_a_sculpture() {
+    let of = |last: &str| format!(r#"{{"v":1,"root":"r",{last}"s":{{"op":"sculpt","detail":0.012,"symmetry":"x","edits":[{{"op":"box","width":1,"height":0.8,"depth":0.9,"cornerRadius":0.02}},{{"op":"noise","noise":"ridged","size":0.15,"amount":0.03}}]}}}}}}"#);
+    let worn = ms_model::build(&of(r#""wear":0.01,"nodes":{"r":{"op":"group","of":["s"]},"#)).unwrap_or_else(|e| panic!("{e:?}"));
+    assert_eq!(worn.mesh.wear.len(), worn.mesh.positions.len());
+    let near = worn.mesh.wear.iter().filter(|w| w[0].max(w[1]) > 0.1).count();
+    assert!(near * 50 > worn.mesh.wear.len(), "{near} of {}", worn.mesh.wear.len());
+    let said = format!("{:?}", ms_model::build(&of(r#""nodes":{"r":{"op":"shell","of":"s","thickness":0.02},"#)).err());
+    assert!(!said.contains("segments"), "{said}");
+}
+
+/// Locks of hair in rows, each laid on those before it. Between two that lie side by side there is no nearest place to
+/// be found by going straight to it.
+#[test]
+fn hair_can_be_laid_on_in_rows() {
+    let mut locks = Vec::new();
+    for row in 0..5 {
+        for i in 0..14 {
+            let around = (i as f64 + 0.5 * (row % 2) as f64) / 14.0 * 360.0;
+            let points: Vec<String> = (0..4)
+                .map(|k| {
+                    let (a, down) = ((around + 6.0 * k as f64).to_radians(), (100.0 - 20.0 * row as f64 + 12.0 * k as f64 - 20.0).to_radians());
+                    let (across, up) = (turned(down), turned(down + std::f64::consts::FRAC_PI_2));
+                    format!("[{},{},{}]", across * turned(a), up, across * turned(a + std::f64::consts::FRAC_PI_2))
+                })
+                .collect();
+            locks.push(format!(r#"{{"op":"tube","name":"lock","points":[{}],"radius":[0.05,0.1,0.08,0.02],"thickness":[0.03,0.06,0.05,0.02],"onto":"nearest","blend":0.02}}"#, points.join(",")));
+        }
+    }
+    for detail in ["", r#""detail":0.05,"#, r#""detail":0.08,"#] {
+        let m = made(&format!(r#"{{"v":1,"root":"s","nodes":{{"s":{{"op":"sculpt",{detail}"edits":[{{"op":"sphere","radius":1}},{}]}}}}}}"#, locks.join(","))).unwrap_or_else(|e| panic!("{detail} {e}"));
+        let w = weld(&m);
+        assert!(edges(&w).0 == 0 && pieces(&w).len() < 3, "{detail} {:?}", m.notes);
+        let far = w.points.iter().map(|p| dot(*p, *p).sqrt()).fold(0.0, f64::max);
+        assert!(far < 1.35, "each lies on the ones below, and none flies off: {far}");
+    }
+}
+
+/// A sine, as the standard library's isn't the same everywhere.
+fn turned(a: f64) -> f64 {
+    let a = a - (a / std::f64::consts::TAU).round() * std::f64::consts::TAU;
+    let (mut sum, mut term) = (a, a);
+    for k in 1..12 {
+        term *= -a * a / ((2 * k) * (2 * k + 1)) as f64;
+        sum += term;
+    }
+    sum
+}

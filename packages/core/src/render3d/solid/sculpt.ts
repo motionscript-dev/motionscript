@@ -20,6 +20,8 @@ export interface SculptEditOptions {
     /** Laid on the surface as it is by then, seen from that side: two numbers of a place are read off a picture, and the third is how far it stands out.
      *  `"nearest"` lays it on the nearest place, for what runs around a form. Each of a line's points is laid on by itself. */
     onto?: "front" | "back" | "left" | "right" | "top" | "bottom" | "nearest";
+    /** With `onto`: the name of the form it is laid on, whatever stands in front of that by then. */
+    of?: string;
     /** With `onto`: turns its z out of the surface. A stamp does so by itself. */
     align?: boolean;
     /** Only here, and not on the other side of `symmetry`. */
@@ -80,7 +82,7 @@ export interface SculptTube extends Omit<SculptFormOptions, "blend">, SculptLine
 export type SculptWork =
     /** Outwards, or inwards below 0. Without a place it is the whole surface. */
     | (SculptEditOptions & Soft & { op: "inflate"; amount: number } & (SculptPlace | { radius?: undefined; points?: undefined }))
-    /** Moves what is there. */
+    /** Moves what is there, for ways not much longer than its radius. */
     | (SculptEditOptions & Soft & SculptPlace & { op: "pull"; by: Vector3Input })
     /** Draws it together, up to 0.9; below 0 spreads it. */
     | (SculptEditOptions & Soft & SculptPlace & { op: "pinch"; amount: number })
@@ -104,7 +106,7 @@ export type SculptArg = SculptEdit | null | undefined | false;
 /** What grows or wears: animals, people, bones, rocks. One closed solid out of an ordered list of edits, each done to what the ones before it made. */
 export interface SculptShape3D extends SolidStepOptions {
     edits: readonly SculptArg[];
-    /** Makes every edit on the other side of this axis too. */
+    /** Makes every edit on the other side of this axis too, but for noise over everything. */
     symmetry?: SolidAxis;
     /** How softly forms flow into each other where an edit doesn't say. */
     blend?: number;
