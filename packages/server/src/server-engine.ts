@@ -121,6 +121,8 @@ export interface ServerLayoutFrame {
     /** In paint order. Hidden and fully transparent nodes are left out. */
     nodes: ServerLayoutBox[];
     texts: ServerLayoutText[];
+    /** What this frame drew not as the document says and no frame asked for before it did: a shader or a solid that is wrong, a file that would not load. */
+    issues: RenderIssue[];
 }
 
 export interface ServerImage {
@@ -190,6 +192,9 @@ export interface ServerNodeType {
 }
 
 type Running = NativeEngine & { project: ProjectModule };
+
+/** The engines on this process's one GPU device, which goes with the last of them. */
+const onGpu = new Set<object>();
 
 /**
  * Renders a project from Node, in this process: the project entry is bundled
@@ -307,6 +312,7 @@ export class MotionScriptServerEngine {
             try {
                 const { width, height } = session.viewport;
                 const out: ServerLayoutFrame[] = [];
+                let told = 0;
                 for (const frame of options.frames) {
                     await session.seekFrame(frame);
                     const controller = session.controller;
@@ -321,7 +327,9 @@ export class MotionScriptServerEngine {
                             texts.push({ path: box.path, text: text.text, lines: text.lines.length, ...boundsOf(ink) });
                         }
                     }
-                    out.push({ frame, trackId: controller.currentTrackId, nodes, texts });
+                    const found = controller.buildErrors.flatMap(({ issue }) => issue ?? []);
+                    out.push({ frame, trackId: controller.currentTrackId, nodes, texts, issues: found.slice(told) });
+                    told = found.length;
                 }
                 return out;
             } finally {
@@ -497,7 +505,8 @@ export class MotionScriptServerEngine {
         this.ready = null;
         if (running) {
             await running.then(({ engine }) => engine.dispose(), () => undefined);
-            releaseGpu();
+            onGpu.delete(this);
+            if (onGpu.size === 0) releaseGpu();
         }
     }
 
@@ -509,6 +518,7 @@ export class MotionScriptServerEngine {
         }
         this.running ??= this.boot().catch((err: unknown) => {
             this.running = null;
+            onGpu.delete(this);
             throw err;
         });
         return this.running;
@@ -520,6 +530,7 @@ export class MotionScriptServerEngine {
         const project = this.options.project ?? await loadProject({ entry, projectRoot, cacheDir: this.options.cacheDir });
         this.assertOpen();
         if (this.options.softwareRender) process.env.WGPU_FORCE_FALLBACK_ADAPTER = '1';
+        onGpu.add(this);
         const node = await createNativeEngine({
             project,
             manifest: this.options.manifest as never,

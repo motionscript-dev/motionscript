@@ -52,6 +52,7 @@ const OPTIONS = {
     camera: { type: 'string' },
     fov: { type: 'string' },
     level: { type: 'boolean' },
+    glb: { type: 'string' },
 } as const;
 
 export type Flags = {

@@ -6,11 +6,12 @@ import { encodeScene3D, GeometryTable } from "./r3d/encode";
 import { texelBytes, TextureTable } from "./r3d/textures";
 import { Pipelines3D } from "./r3d/looks";
 import { ProgramTable } from "./r3d/programs";
+import { stepIssue } from "./r3d/solid-store";
 import init, { Renderer } from "../pkg/ms_renderer.js";
 import { BLEND_MODES, type BrushProgram, D, Doc, type ImageAsset, type Panorama, type RgbaImage, imageMatrix, isProjective, KIND_CODE, letterWords, MASK_CODE, MEMBER_OP, memberOp, Node, type Paint, type PathData, pathBounds } from "./doc";
 import { DeltaWriter, NONE, OP } from "./protocol";
 import { type AuxTexture, type Packed, PORTS } from "./effects/_port";
-import { type EnvironmentData3D, isWgslShader, normalizeUniforms, type RenderIssue, withTheme } from "@motionscript/core";
+import { type EnvironmentData3D, isWgslShader, normalizeUniforms, type RenderIssue, type Solid, withTheme } from "@motionscript/core";
 import { EFFECT_BLEND, packParams, type UserProgram, UserShaders } from "./user-shaders";
 
 /** An `OP_EFFECTS` index at or above this is a user program (gpu.rs `USER_EFFECT`). */
@@ -639,9 +640,15 @@ export class WgpuBackend {
             // `draw_scenes3d`: the scene, the geometry, and what is wrong with it.
             const [, scene, def, flaw] = /^geometry (\d+) (\d+): (.*)$/s.exec(message) ?? [];
             if (flaw === undefined) return { kind: "shader", feature: "3d:program", message: `In 3D, ${message}.` };
-            const nodeId = this.geometries3d.get(Number(scene))?.nodeOf(Number(def));
+            const table = this.geometries3d.get(Number(scene));
+            const nodeId = table?.nodeOf(Number(def));
             const at = nodeId && { nodeId };
             if (flaw.startsWith("`maps.size`")) return { kind: "missing", feature: "material:maps.size", message: `${flaw}.`, ...at };
+            const solid = table?.solids.get(Number(def));
+            if (solid) {
+                const flat = solid.flattened();
+                return { ...stepIssue({ step: flat.recipe.root, message: flaw }, flat, "wrong"), ...at };
+            }
             return { kind: "missing", feature: "mesh:geometry", message: `Something is wrong with this mesh's geometry: ${flaw}.`, ...at };
         });
         // A geometry that is sent anew each frame is another to the renderer, and the same to who reads this.
@@ -804,8 +811,10 @@ export class WgpuBackend {
                     panoramas.held.set(picture, id);
                     return { id, sun: picture.sun };
                 };
+                const solids = img.links3d?.solids;
+                const solid = solids && ((s: Solid, node: string) => solids.mesh(s, node, report.issues));
                 // Encoded at sync, after the frame was recorded: its colour names resolve against the theme it was recorded in.
-                const words = withTheme(img.theme3d, () => encodeScene3D(img.scene3d!, report, table, geometries, { host: this.shaders, table: programs }, { panorama, pixelRatio: pw / img.width, model: img.links3d?.model }));
+                const words = withTheme(img.theme3d, () => encodeScene3D(img.scene3d!, report, table, geometries, { host: this.shaders, table: programs }, { panorama, pixelRatio: pw / img.width, model: img.links3d?.model, solid }));
                 this.issues3d.set(img.id, report.issues);
                 // A scene handed over again unchanged (every frame, when the
                 // caller rebuilds its document) keeps what is already drawn.

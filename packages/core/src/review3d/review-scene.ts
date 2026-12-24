@@ -67,7 +67,7 @@ export function reviewScene3D(source: Scene3D, options: ReviewSceneOptions3D): S
     if (camera) out.camera(camera);
     if (look === "clay") for (const light of clayLights(camera)) out.light(light.light, light.transform);
 
-    const kept = new Map(sceneParts3D(source, models).map((part) => [part.op, part]));
+    const kept = new Map(sceneParts3D(source, { models }).map((part) => [part.op, part]));
     let count = 0;
     source.ops().forEach((op, index) => {
         if (op.kind === "push") return out.begin({ id: op.transform?.key ?? "", transform: op.transform, time: op.transform?.time } as Parameters<Scene3D["begin"]>[0]);

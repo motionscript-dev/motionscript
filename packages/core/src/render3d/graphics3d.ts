@@ -1,6 +1,6 @@
 import type { Color } from "@/attributes/shape/fill/color/parser";
 import type { BufferGeometry3D, Geometry3D } from "./geometry";
-import { Solid } from "./solid/solid";
+import { shape, Solid } from "./solid/solid";
 import type {
     BoxShape3D, CapsuleShape3D, CircleShape3D, ConeShape3D, CylinderShape3D, ExtrudeShape3D, LatheShape3D, PlaneShape3D, PolyhedronShape3D,
     RingShape3D, SphereShape3D, TorusKnotShape3D, TorusShape3D, TubeShape3D,
@@ -33,8 +33,8 @@ export type MaterialParts3D = Readonly<Record<string, Material3D>>;
 
 /** One recorded operation in a {@link Graphics3D} command list: what one node paints, like a `Graphics2D`. Hierarchy, lights and the camera are scene concerns recorded into a `Scene3D`. Geometry and material are inline sub-descriptors, not ops, since in a 3D graph they are properties of an object rather than children. */
 export type Graphics3DOp =
-    /** `parts`: what is different where the geometry has a name for its triangles, by that name (`partMaterial3D`). */
-    | { kind: "mesh"; geometry: Geometry3D; material: Material3D; parts?: MaterialParts3D; transform?: Transform3D }
+    /** `parts`: what is different where the geometry has a name for its triangles, by that name (`partMaterial3D`). `about`: a part of what the node around draws, which this is only there for. */
+    | { kind: "mesh"; geometry: Geometry3D; material: Material3D; parts?: MaterialParts3D; about?: string; transform?: Transform3D }
     | {
         kind: "instances";
         geometry: Geometry3D;
@@ -124,11 +124,21 @@ const TRANSFORM_KEYS = [
 /** @internal */
 export const BASIC_KEYS = ["fill", "roughness", "metalness", "opacity", "emission", "emissionStrength"] as const;
 
-/** Every key the shorthand owns, for stripping a geometry bag. */
-const SHORTHAND_KEYS: ReadonlySet<string> = new Set([...BASIC_KEYS, "material", "parts", "surface"]);
+/** Every key that is not a shape's own. */
+const SHORTHAND_KEYS: ReadonlySet<string> = new Set([...TRANSFORM_KEYS, ...BASIC_KEYS, "material", "parts", "surface"]);
 
 /** What a WGSL surface keeps of the shorthand: everything else is the program's. */
 const SURFACE_KEYS = ["wireframe", "faces", "blend", "vertexColors"] as const;
+
+/** An option a mesh had before is a mistake in code, which would only draw wrong. A box's own `faces` are names. */
+function refuseMoved(options: object): void {
+    for (const key in options) {
+        if (!Object.hasOwn(MOVED_FROM_MESH, key)) continue;
+        const value = (options as Record<string, unknown>)[key];
+        if (value === undefined || (key === "faces" && typeof value === "object")) continue;
+        throw new TypeError(`Graphics3D: a mesh has no \`${key}\`: ${MOVED_FROM_MESH[key]}`);
+    }
+}
 
 /** Pulls the {@link Transform3D} fields out of a shorthand bag; `undefined` rather than `{}` when none, so the renderer can skip the matrix write. */
 function pickTransform(source: object): Transform3D | undefined {
@@ -163,17 +173,6 @@ export function resolveMaterialShorthand3D(source: MaterialShorthand3D): Materia
     const out: Record<string, unknown> = { type: "lit" };
     for (const key of BASIC_KEYS) if (source[key] !== undefined) out[key] = source[key];
     return layMaterial3D(out as LitMaterial3D, material ?? {});
-}
-
-/** Drops the shorthand and transform keys, leaving a shape's own. */
-function pickShape(source: object): object {
-    const out: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(source)) {
-        if (value === undefined || SHORTHAND_KEYS.has(key) || (TRANSFORM_KEYS as readonly string[]).includes(key)) continue;
-        if (Object.hasOwn(MOVED_FROM_MESH, key)) throw new TypeError(`Graphics3D: a mesh has no \`${key}\`: ${MOVED_FROM_MESH[key]}`);
-        out[key] = value;
-    }
-    return out;
 }
 
 /**
@@ -226,50 +225,58 @@ export class Graphics3D {
 
     /** Records a mesh of any geometry from one flat bag: `.shape(solid, { fill: "red", parts: { lid: { fill: "white" } } })`. */
     shape(geometry: Geometry3D, options: MeshShorthand3D = {}): this {
+        refuseMoved(options);
         return this.mesh(geometry, resolveMaterialShorthand3D(options), pickTransform(options), options.parts);
     }
 
     box(options: BoxShape3D & MeshShorthand3D = {}): this {
-        return this.shape(Solid.box(pickShape(options)), options);
+        return this.shape(shape("box", options, SHORTHAND_KEYS), options);
     }
     sphere(options: SphereShape3D & MeshShorthand3D = {}): this {
-        return this.shape(Solid.sphere(pickShape(options)), options);
+        return this.shape(shape("sphere", options, SHORTHAND_KEYS), options);
     }
     plane(options: PlaneShape3D & MeshShorthand3D = {}): this {
-        return this.shape(Solid.plane(pickShape(options)), options);
+        return this.shape(shape("plane", options, SHORTHAND_KEYS), options);
     }
     cylinder(options: CylinderShape3D & MeshShorthand3D = {}): this {
-        return this.shape(Solid.cylinder(pickShape(options)), options);
+        return this.shape(shape("cylinder", options, SHORTHAND_KEYS), options);
     }
     cone(options: ConeShape3D & MeshShorthand3D = {}): this {
-        return this.shape(Solid.cone(pickShape(options)), options);
+        return this.shape(shape("cone", options, SHORTHAND_KEYS), options);
     }
     torus(options: TorusShape3D & MeshShorthand3D = {}): this {
-        return this.shape(Solid.torus(pickShape(options)), options);
+        return this.shape(shape("torus", options, SHORTHAND_KEYS), options);
     }
     torusKnot(options: TorusKnotShape3D & MeshShorthand3D = {}): this {
-        return this.shape(Solid.torusKnot(pickShape(options)), options);
+        return this.shape(shape("torusKnot", options, SHORTHAND_KEYS), options);
     }
     circle(options: CircleShape3D & MeshShorthand3D = {}): this {
-        return this.shape(Solid.circle(pickShape(options)), options);
+        return this.shape(shape("circle", options, SHORTHAND_KEYS), options);
     }
     ring(options: RingShape3D & MeshShorthand3D = {}): this {
-        return this.shape(Solid.ring(pickShape(options)), options);
+        return this.shape(shape("ring", options, SHORTHAND_KEYS), options);
     }
     capsule(options: CapsuleShape3D & MeshShorthand3D = {}): this {
-        return this.shape(Solid.capsule(pickShape(options)), options);
+        return this.shape(shape("capsule", options, SHORTHAND_KEYS), options);
     }
     polyhedron(options: PolyhedronShape3D & MeshShorthand3D = {}): this {
-        return this.shape(Solid.polyhedron(pickShape(options)), options);
+        return this.shape(shape("polyhedron", options, SHORTHAND_KEYS), options);
     }
     extrude(options: ExtrudeShape3D & MeshShorthand3D): this {
-        return this.shape(Solid.extrude(pickShape(options) as ExtrudeShape3D), options);
+        return this.shape(shape("extrude", options, SHORTHAND_KEYS), options);
     }
     lathe(options: LatheShape3D & MeshShorthand3D): this {
-        return this.shape(Solid.lathe(pickShape(options) as LatheShape3D), options);
+        return this.shape(shape("lathe", options, SHORTHAND_KEYS), options);
     }
     tube(options: TubeShape3D & MeshShorthand3D): this {
-        return this.shape(Solid.tube(pickShape(options) as TubeShape3D), options);
+        return this.shape(shape("tube", options, SHORTHAND_KEYS), options);
+    }
+
+    /** @internal Says that the mesh recorded last is there for a part of what the node around it draws, so that a part nothing has is told of. */
+    about(part: string): this {
+        const last = this._ops[this._ops.length - 1];
+        if (part !== "" && last?.kind === "mesh") last.about = part;
+        return this;
     }
 
     /** Records many copies of one geometry in a single draw call, for thousands of objects where a `mesh` per copy wouldn't keep up. */

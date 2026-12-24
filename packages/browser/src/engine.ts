@@ -19,7 +19,7 @@ import {
 } from "@motionscript/core";
 
 import type { WgpuStorageAdapter } from "@motionscript/renderer";
-import { loadRenderer, type RendererWasmOption } from "./renderer";
+import { loadRenderer, wasmOf, type RendererWasmOption } from "./renderer";
 import { resolveDynamicNodes } from "./dynamic-nodes";
 import { WebAudioSink } from "./audio/player";
 import { WebTicker } from "./ticker";
@@ -92,7 +92,7 @@ class WebExporter implements Exporter {
                 returnBytes: encode.download !== true,
                 onProgress: request.onProgress,
                 signal: request.signal,
-                rendererWasmUrl: this.defaults.rendererWasmUrl,
+                ...wasmOf(this.defaults),
             });
         }
         return exportVideoFile({
@@ -114,7 +114,7 @@ class WebExporter implements Exporter {
             onProgress: request.onProgress,
             onIssue: request.onIssue,
             signal: request.signal,
-            rendererWasmUrl: this.defaults.rendererWasmUrl,
+            ...wasmOf(this.defaults),
         });
     }
 
@@ -199,7 +199,7 @@ export async function createBrowserEngine(
     const dynamicNodes = resolveDynamicNodes(options.dynamicNodes, options.compilerWasmUrl);
 
     const renderer: BrowserRenderer<WgpuStorageAdapter> = await loadRenderer(options);
-    const exporter = new WebExporter(renderer, { video: options.video, audio: options.audio, rendererWasmUrl: options.rendererWasmUrl });
+    const exporter = new WebExporter(renderer, { video: options.video, audio: options.audio, ...wasmOf(options) });
 
     const platform: EnginePlatform<WgpuStorageAdapter> = {
         createStorageAdapter: (deps) => renderer.createStorageAdapter(deps),

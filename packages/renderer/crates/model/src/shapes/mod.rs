@@ -8,6 +8,7 @@ pub mod curve;
 pub mod outline;
 mod primitives;
 mod skin;
+mod tangle;
 
 use crate::fast::FastMap;
 use crate::math::*;

@@ -4,6 +4,7 @@ import { evaluateParametric, type Geometry3D } from "@/render3d/geometry";
 import type { Material3D } from "@/render3d/material";
 import { applyMatrix4, identity4, multiply4, transformMatrix4, type Matrix4 } from "@/render3d/matrix4";
 import type { Scene3D, Scene3DOp } from "@/render3d/scene3d";
+import { solidOf, type Solid } from "@/render3d/solid/solid";
 import type { Vector3 } from "@/render3d/vector3";
 
 /** What a host knows of a model file that its descriptor does not say. */
@@ -15,6 +16,13 @@ export interface ModelInfo3D {
 }
 
 export type ModelLookup3D = (src: string) => ModelInfo3D | null | undefined;
+/** The vertices of a solid as it was built; without them it is measured by its steps, where what is cut away still counts. */
+export type SolidLookup3D = (solid: Solid) => ArrayLike<number> | null | undefined;
+
+export interface SceneLookups3D {
+    models?: ModelLookup3D;
+    solids?: SolidLookup3D;
+}
 
 /** One visible drawable of a recorded scene. */
 export interface ScenePart3D {
@@ -28,7 +36,7 @@ export interface ScenePart3D {
 }
 
 /** Every drawable that would show, with its world bounds. Lights, shadow catchers and hidden scopes are left out. */
-export function sceneParts3D(scene: Scene3D, models?: ModelLookup3D): ScenePart3D[] {
+export function sceneParts3D(scene: Scene3D, lookups: SceneLookups3D = {}): ScenePart3D[] {
     const parts: ScenePart3D[] = [];
     const scopes: { matrix: Matrix4; visible: boolean; id: string | undefined }[] = [{ matrix: identity4(), visible: true, id: undefined }];
     scene.ops().forEach((op, index) => {
@@ -44,7 +52,7 @@ export function sceneParts3D(scene: Scene3D, models?: ModelLookup3D): ScenePart3
         } else if (op.kind !== "light" && op.kind !== "camera") {
             if (!scope.visible || op.transform?.visible === false || !shows(op)) return;
             const nodes = scopes.flatMap((s) => s.id ?? []);
-            parts.push({ op: index, kind: op.kind, nodes, bounds: boundsOf(op, multiply4(scope.matrix, transformMatrix4(op.transform, scope.matrix)), models) });
+            parts.push({ op: index, kind: op.kind, nodes, bounds: boundsOf(op, multiply4(scope.matrix, transformMatrix4(op.transform, scope.matrix)), lookups) });
         }
     });
     return parts;
@@ -56,7 +64,7 @@ function shows(op: Scene3DOp): boolean {
     return materials.some((m) => m.type !== "shadow" && m.visible !== false);
 }
 
-function boundsOf(op: Scene3DOp, world: Matrix4, models?: ModelLookup3D): Box3 | null {
+function boundsOf(op: Scene3DOp, world: Matrix4, { models, solids }: SceneLookups3D): Box3 | null {
     if (op.kind === "model") {
         const box = models?.(op.src)?.bounds;
         return box ? transformBox3(box, world) : null;
@@ -66,17 +74,19 @@ function boundsOf(op: Scene3DOp, world: Matrix4, models?: ModelLookup3D): Box3 |
     if (op.kind === "particles" || !("geometry" in op)) return null;
     if (op.kind === "instances") {
         let box: Box3 | null = null;
-        for (const instance of op.instances) box = unionBox3(box, geometryBox(op.geometry, multiply4(world, transformMatrix4(instance, null))));
+        for (const instance of op.instances) box = unionBox3(box, geometryBox(op.geometry, multiply4(world, transformMatrix4(instance, null)), solids));
         return box;
     }
-    return geometryBox(op.geometry, world);
+    return geometryBox(op.geometry, world, solids);
 }
 
 /** Around the vertices where there are some: the box of a turned box is too big to frame by. */
-function geometryBox(geometry: Geometry3D, world: Matrix4): Box3 | null {
-    if (geometry.type === "edges" || geometry.type === "wireframe") return geometryBox(geometry.source, world);
-    const position = geometry.type === "buffer" ? geometry.position : geometry.type === "parametric" ? evaluateParametric(geometry).position : null;
-    if (!position) {
+function geometryBox(geometry: Geometry3D, world: Matrix4, solids?: SolidLookup3D): Box3 | null {
+    if (geometry.type === "edges" || geometry.type === "wireframe") return geometryBox(geometry.source, world, solids);
+    const position = geometry.type === "buffer" ? geometry.position
+        : geometry.type === "parametric" ? evaluateParametric(geometry).position
+            : geometry.type === "solid" ? solids?.(solidOf(geometry)) : null;
+    if (!position || position.length === 0) {
         const local = geometryBounds3D(geometry);
         return local && transformBox3(local, world);
     }

@@ -302,6 +302,7 @@ export type {
 // child of `Canvas3D` whose 2D content is rasterized offscreen and bound to a material by `Tex.surface(name)`.
 export { Canvas3D } from '../components/builtins/three/canvas3d';
 export type { Node3D } from '../components/trees';
+export { Callout3D, type Callout3DProps } from '../components/builtins/three/callout3d';
 // The 3D scene graph: components, each placed by its transform.
 export {
     Group3D,

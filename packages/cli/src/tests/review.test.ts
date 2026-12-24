@@ -68,6 +68,15 @@ describe('review', () => {
         expect(up(back, 1)[0]).toBe(255);
     });
 
+    it('writes the model\'s meshes as a GLB', async (context) => {
+        if (!canRender) context.skip();
+        const { json } = await run('review', '--glb', 'out/model.glb', ...SOFTWARE);
+        expect(json.glb).toBe(path.join(dir, 'out/model.glb'));
+        const bytes = fs.readFileSync(json.glb);
+        const scene = JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)).toString()) as { nodes: { name: string }[] };
+        expect(scene.nodes.map((n) => n.name)).toEqual(['block', 'tower']);
+    });
+
     it('keeps to a node, and names the nodes there are when it is not one', async (context) => {
         if (!canRender) context.skip();
         const { json } = await run('review', '--node', 'tower', '--real', '--out', 'tower.png', ...SOFTWARE);

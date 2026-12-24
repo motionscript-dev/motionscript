@@ -77,12 +77,12 @@ export function decode(flat: Float32Array): TextOutlines | null {
     return { size, lines, runs };
 }
 
-/** A path as polylines, contours split by a NaN pair: what text on a path is placed along. */
-export function polyline(d: PathData): Float32Array {
+/** A path as polylines, contours split by a NaN pair: what text on a path is placed along. Curves take steps of about 2 units, or `curve` steps each. */
+export function polyline(d: PathData, curve?: number): Float32Array {
     const out: number[] = [];
     const p = d.points;
     let k = 0, x = 0, y = 0, sx = 0, sy = 0;
-    const steps = (len: number) => Math.max(2, Math.min(64, Math.ceil(len / 2)));
+    const steps = (len: number) => curve ?? Math.max(2, Math.min(64, Math.ceil(len / 2)));
     for (const v of d.verbs) {
         if (v === VERB.move) {
             if (out.length) out.push(NaN, NaN);

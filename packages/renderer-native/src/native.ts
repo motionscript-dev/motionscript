@@ -100,7 +100,23 @@ export interface NativeText {
     layout(text: string, runs: Float32Array, families: string, lineHeight: number, align: number, maxWidth: number, boxWidth: number): number[];
     textBlock(text: string, runs: Float32Array, families: string, fontSize: number, minFontSize: number, lineHeight: number, align: number, valign: number, wrap: boolean, width: number, height: number): number[];
     glyphPath(font: number, glyph: number, size: number, weight: number): number[];
+    textOutlines(
+        text: string, runs: Float32Array, families: string, fontSize: number, minFontSize: number, lineHeight: number, align: number, valign: number,
+        wrap: boolean, width: number, height: number, decorations: Uint8Array, path: Float32Array, letters: Float32Array,
+    ): number[];
     textOnPath(text: string, runs: Float32Array, families: string, lineHeight: number, align: number, points: Float32Array): number[];
+}
+
+/** What the solid modeler makes of a recipe: no buffers where `told` has issues. */
+export interface BuiltSolid {
+    positions: Float32Array;
+    normals: Float32Array;
+    uvs: Float32Array;
+    indices: Uint32Array;
+    /** Start, count and part of each run of indices. */
+    groups: Uint32Array;
+    /** JSON: `{ parts, notes, issues, hash }`. */
+    told: string;
 }
 
 export interface NativeModule {
@@ -110,6 +126,9 @@ export interface NativeModule {
         releaseDevice(): void;
     };
     MsText: new () => NativeText;
+    buildSolid(recipe: string): BuiltSolid;
+    measureUvs(positions: Float32Array, normals: Float32Array, uvs: Float32Array, indices: Uint32Array, unit: number[]): Float32Array;
+    mergeRings(points: Float32Array, counts: Uint32Array): number[];
     validateShader(kind: number, source: string): string;
     decodeImage(bytes: Uint8Array): Pixels;
     rasterizeSvg(bytes: Uint8Array, width?: number, height?: number): Pixels;

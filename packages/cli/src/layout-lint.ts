@@ -98,7 +98,7 @@ export async function sampleLayout(engine: MotionScriptServerEngine, document: u
 /**
  * Over a {@link LayoutSample}: a node more than 2% off the frame, text outside the safe area (unless the theme's
  * own `safeArea` rule checks it: `safeArea: false`), text on top of text or across the edge of a large node, text
- * that overflows its own box, and a track where nothing moves. Warnings only: a layout can be deliberate.
+ * that overflows its own box, a track where nothing moves, and whatever a frame says it could not draw as written. Warnings only: a layout can be deliberate.
  */
 export function layoutIssues(sample: LayoutSample, options: { safeArea?: boolean } = {}): CheckIssue[] {
     const { timeline, clips, frames: measured } = sample;
@@ -125,6 +125,15 @@ export function layoutIssues(sample: LayoutSample, options: { safeArea?: boolean
         };
         const where = (at: number) => issuePath(clip, `nodes[${at}]`);
         const named = (at: number) => describe(clip, at);
+        for (const { kind, feature, nodeId, message } of frame.issues ?? []) {
+            const at = nodeId === undefined ? undefined : index.get(nodeId);
+            report(`${kind}|${feature ?? message}|${nodeId ?? clip.id}`, {
+                severity: 'warning',
+                path: at === undefined ? clip.at : where(at),
+                message: `${when}: ${message}`,
+            });
+        }
+
         const fullBleed = (b: ServerPixelBounds) => b.x <= 1 && b.y <= 1 && b.x + b.width >= W - 1 && b.y + b.height >= H - 1;
 
         for (const box of frame.nodes) {

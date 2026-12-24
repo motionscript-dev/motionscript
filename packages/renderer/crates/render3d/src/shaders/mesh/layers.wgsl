@@ -100,7 +100,7 @@ fn setup_brushed(in: VsOut, roughness: f32, front: bool) {
     if (feat(G_BRUSHED_MAP)) {
         let turn = mat2x2<f32>(dir.x, dir.y, -dir.y, dir.x);
         let polar = look(finish_tex, finish_sampler, S_FINISH).rgb;
-        let d2 = 2.0 * polar.rg - vec2<f32>(1.0);
+        let d2 = (2.0 * polar.rg - vec2<f32>(1.0)) * vec2<f32>(1.0, draw.brushed.z);
         let dl = length(d2);
         dir = turn * select(vec2<f32>(1.0, 0.0), d2 / dl, dl > 1e-5) * polar.b;
     }
