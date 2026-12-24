@@ -4,7 +4,7 @@
 // host's `loadBytes` (a plain fetch by default), so a local store is honoured;
 // images through its `ImageDecoder` (the browser's by default).
 
-import { type AssetCatalog, type Canvas3DResourceKind, type Disposer, type EnvironmentData3D, type Look3D, type Size2D, type Solid, StorageAdapter } from "@motionscript/core";
+import { type AssetCatalog, type Canvas3DResourceKind, type DecodePolicy, type Disposer, type EnvironmentData3D, type Look3D, type Size2D, type Solid, StorageAdapter } from "@motionscript/core";
 import type { VideoFrames } from "../adapter/context";
 import { assetKey, type Decoded } from "../adapter/driver";
 import type { Panorama } from "../doc";
@@ -125,6 +125,7 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
     private pending = new Map<string, Map<string, number>>();
     private pass = 0;
     private playing = false;
+    private exact = false;
     /** SVGs by asset key, kept to rasterize again at the edge a draw needs. */
     private vectors = new Map<string, { vector: VectorImage; edge: number }>();
     /** Vector keys a draw wants sharper, and the long edge (px) it wants. */
@@ -156,7 +157,7 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
         this.decoder = options.images ?? browserImages;
         this.opener = options.videos;
         this.createShaper = options.createShaper;
-        this.solids = new SolidStore({ letters: () => this.letters, playing: () => this.playing, build: options.buildSolid });
+        this.solids = new SolidStore({ letters: () => this.letters, playing: () => this.playing, live: () => !this.exact, build: options.buildSolid });
     }
 
     /** The session's viewport, in scene units. */
@@ -357,6 +358,10 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
         this.pending.clear();
     }
 
+    override setDecodePolicy(policy: DecodePolicy): void {
+        this.exact = policy === "exact";
+    }
+
     override setPlaying(playing: boolean): void {
         this.playing = playing;
         for (const video of this.videos.values()) video.reader.setPlaying(playing);
@@ -400,11 +405,11 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
     }
 
     override hasPendingDecodes(): boolean {
-        return this.pending.size > 0;
+        return this.pending.size > 0 || this.solids.pending() !== null;
     }
 
     override async warmPendingDecodes(): Promise<boolean> {
-        const other = [...this.settlers].map((s) => s()).filter((p) => p !== null);
+        const other = [...[...this.settlers].map((s) => s()), this.solids.pending()].filter((p) => p !== null);
         if (this.pending.size === 0 && other.length === 0) return false;
         const jobs = [...this.pending];
         this.pending.clear();
