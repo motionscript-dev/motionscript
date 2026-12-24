@@ -41,7 +41,7 @@ const can = component3d({
 });
 
 function project(nodes: object[], commands: object[]): ProjectDocument {
-    const view = { id: 'view', type: 'canvas3d', parentId: null, layerOrder: 0, props: { width: 160, height: 60, zoom: 6 } };
+    const view = { id: 'view', type: 'canvas3d', parentId: null, layerOrder: 0, props: { width: 160, height: 60, distance: 6 } };
     const clip = { kind: 'composition', duration: 1, nodes: [view, ...nodes.map((n, i) => ({ parentId: 'view', layerOrder: i, ...n }))], commands };
     return { kind: 'project', name: 'p', fps: 30, viewport: { width: 160, height: 60 }, theme: { colors: {} }, tracks: [{ id: 't', clip, duration: 1 }] } as unknown as ProjectDocument;
 }
@@ -128,7 +128,7 @@ describe.skipIf(!adapter)('what a clip will draw in 3D', () => {
         // A second stage, the first without it.
         const document = project([{ id: 'a', type: 'box3d', props: box }], []);
         const nodes = (document.tracks[0].clip as unknown as { nodes: object[] }).nodes;
-        nodes.push({ id: 'w', type: 'canvas3d', parentId: null, layerOrder: 1, startAt: 0.5, props: { width: 160, height: 60, zoom: 6, post: [{ type: 'ssr', strength: 1 }] } }, { id: 'b', type: 'box3d', parentId: 'w', layerOrder: 0, props: { ...box, roughness: 0.1 } });
+        nodes.push({ id: 'w', type: 'canvas3d', parentId: null, layerOrder: 1, startAt: 0.5, props: { width: 160, height: 60, distance: 6, post: [{ type: 'ssr', strength: 1 }] } }, { id: 'b', type: 'box3d', parentId: 'w', layerOrder: 0, props: { ...box, roughness: 0.1 } });
         const after = await played(document);
         expect(after.at(-1)).toBe(after[1]);
     }, 60_000);

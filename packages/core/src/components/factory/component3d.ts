@@ -44,8 +44,8 @@ class RenderContext3DImpl implements RenderContext3D {
         if (graphics) this.target?.draw(graphics);
     }
 
-    light(light: LightData3D, transform?: Transform3D): void {
-        this.target?.light(light, transform);
+    light(light: LightData3D): void {
+        this.target?.light(light);
     }
 
     camera(camera: CameraData3D): void {

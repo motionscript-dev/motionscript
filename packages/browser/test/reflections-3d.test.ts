@@ -25,8 +25,8 @@ const room = (floor: Floor) => component3d({
     key: "room",
     render: (ctx) => {
         ctx.environment(Env.shader(SKY));
-        ctx.light({ type: "directional", intensity: 2.5 }, { position: [3, 6, 4] });
-        ctx.light({ type: "ambient", intensity: 0.3 });
+        ctx.light({ type: "sun", intensity: 0.8, orbit: 53, elevation: 50 });
+        ctx.light({ type: "ambient", intensity: 0.1 });
         const g3 = new Graphics3D();
         g3.plane({ width: 14, height: 14, rotation: [-90, 0, 0], fill: "#151515", roughness: floor.roughness ?? 0.05, material: floor.mirror === undefined ? {} : { mirror: { amount: floor.mirror, fade: floor.mirrorFade } } });
         g3.sphere({ radius: 0.7, position: [-1.4, 0.7, 0], fill: "#e02020", roughness: 0.4 });
@@ -42,7 +42,7 @@ async function open(floor: Floor, stage: Record<string, unknown> = {}) {
     const document_: CompositionDocument = comp(
         [
             node("bg", "rect", { width: "fill", height: "fill", fill: "#000000" }),
-            node("view", "canvas3d", { width: "fill", height: "fill", fill: [], orbit: 20, elevation: 14, zoom: 7, ...stage }, null, 1),
+            node("view", "canvas3d", { shadows: "off", width: "fill", height: "fill", fill: [], orbit: 20, elevation: 14, distance: 7, fov: 45, ...stage }, null, 1),
             node("it", "room", {}, "view"),
         ] as never,
         [{ target: "view", args: { orbit: 70, elevation: 28 }, duration: 2 }],
@@ -153,7 +153,7 @@ describe("3D reflections", () => {
 
     it("reports a mirror on a surface that is not flat", async () => {
         const ball = component3d({ key: "room", render: (ctx) => ctx.draw(new Graphics3D().sphere({ radius: 1, material: { mirror: {} } })) });
-        const document_: CompositionDocument = comp([node("view", "canvas3d", { width: "fill", height: "fill" }), node("it", "room", {}, "view")] as never, [], 1);
+        const document_: CompositionDocument = comp([node("view", "canvas3d", { shadows: "off", width: "fill", height: "fill" }), node("it", "room", {}, "view")] as never, [], 1);
         const engine = await createBrowserEngine({ viewport: VIEWPORT, fps: FPS, manifest: MANIFEST, nodes: { room: ball as NodeConstructor } });
         const session = engine.open({ document: document_, viewport: VIEWPORT, fps: FPS });
         cleanup.push(() => { session.dispose(); engine.dispose(); });

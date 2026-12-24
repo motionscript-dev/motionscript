@@ -10,9 +10,9 @@ export default scene((stage) => {
     stage.variable('cut', 1);
     const ink = { fill: '#15181c', fontFamily: 'Inter' };
     stage.add(el(Canvas3D, {
-        width: 960, height: 540, orbit: 90, elevation: 16, zoom: 9, fov: 35, target: [0, 0.1, 0], fill: [],
-        shadows: 'medium', environment: { type: 'studio' },
-        lights: [{ type: 'sun', intensity: 2, orbit: 60, elevation: 45, shadow: true }],
+        width: 960, height: 540, orbit: 90, elevation: 16, distance: 9, fov: 35, target: [0, 0.1, 0], fill: [],
+        environment: { type: 'studio' },
+        lights: [{ type: 'sun', intensity: 0.64, orbit: 60, elevation: 45 }],
         children: [
             el(SolidPhone, {
                 position: [-2, 0, 0], rotation: [0, '=[turn]', 0] as never,

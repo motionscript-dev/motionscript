@@ -105,7 +105,7 @@ describe.skipIf(!adapter)("a brushed surface", () => {
 
 describe.skipIf(!adapter)("pictures", () => {
     const draw = (one: ReturnType<typeof lab>, maps: MaterialOptions3D["maps"]) =>
-        one.draw(one.front(new Graphics3D().sphere({ radius: 1, segments: 96, material: Mat.lit({ fill: "#d0a060", maps: { repeat: 3, ...maps } }) }), grey(0.4)).light({ type: "point", intensity: 90 }, { position: [3, 4, 6] }));
+        one.draw(one.front(new Graphics3D().sphere({ radius: 1, segments: 96, material: Mat.lit({ fill: "#d0a060", maps: { repeat: 3, ...maps } }) }), grey(0.4)).light({ type: "lamp", intensity: 28, position: [3, 4, 6] }));
 
     it("are the same packed in one and given apart", { timeout: 60_000 }, async () => {
         const one = lab();
@@ -139,7 +139,7 @@ describe.skipIf(!adapter)("pictures", () => {
         const lean = (green: number, flipY?: boolean) => picture(8, () => [128, green, 218], { flipY });
         const seen = async (normal: DataTexture3D, rotation = 0) => {
             const g = new Graphics3D().plane({ width: 2, height: 2, material: Mat.lit({ fill: "#ffffff", maps: { normal, rotation } }) });
-            return (await one.draw(one.front(g).light({ type: "directional", intensity: 2 }, { position: [0, 10, 0] })))[(48 * 96 + 48) * 4]!;
+            return (await one.draw(one.front(g).light({ type: "sun", intensity: 0.64, elevation: 90 })))[(48 * 96 + 48) * 4]!;
         };
         expect(await seen(lean(218))).toBeGreaterThan(80);
         expect(await seen(lean(38))).toBeLessThan(10);
@@ -155,7 +155,7 @@ describe.skipIf(!adapter)("pictures", () => {
         const waves = picture(64, (x) => [x % 2 ? 205 : 51, 128, 233]);
         const shine = async (maps: MaterialOptions3D["maps"]) => {
             const g = new Graphics3D().sphere({ radius: 1, segments: 128, material: Mat.lit({ fill: "#000000", roughness: 0.15, maps }) });
-            const px = await one.draw(one.front(g).light({ type: "point", intensity: 40 }, { position: [0, 0, 8] }));
+            const px = await one.draw(one.front(g).light({ type: "lamp", intensity: 12.7, position: [0, 0, 8] }));
             return Math.max(...Array.from({ length: 400 }, (_, i) => px[((38 + Math.floor(i / 20)) * 96 + 38 + (i % 20)) * 4]!));
         };
         expect(await shine({})).toBeGreaterThan(240);
@@ -167,7 +167,7 @@ describe.skipIf(!adapter)("pictures", () => {
         const one = lab();
         const half = picture(64, (x) => [0, 0, x < 32 ? 0 : 255]);
         const edges = async (maps: MaterialOptions3D["maps"]) => {
-            const px = await one.draw(one.front(new Graphics3D().plane({ width: 2, height: 2, material: Mat.lit({ fill: "#ffffff", maps: { repeat: 4, ...maps } }) })).light({ type: "ambient", intensity: 2 }));
+            const px = await one.draw(one.front(new Graphics3D().plane({ width: 2, height: 2, material: Mat.lit({ fill: "#ffffff", maps: { repeat: 4, ...maps } }) })).light({ type: "ambient", intensity: 0.64 }));
             let count = 0;
             for (let x = 1; x < 96; x++) if (Math.abs(px[(80 * 96 + x) * 4]! - px[(80 * 96 + x - 1) * 4]!) > 60) count++;
             return count;

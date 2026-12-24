@@ -68,8 +68,8 @@ impl W {
     }
     fn ball(&mut self, r: f32) -> &mut Self { self.u(1).u(0).f(r).f(r).f(r).u(32).u(16).f(0.0).f(360.0).f(0.0).f(180.0).u(1) }
     fn cube(&mut self) -> &mut Self { self.u(0).u(0).f(1.0).f(1.0).f(1.0).f(0.0).u(1).u(1).u(1) }
-    /// v9: nothing around the scene, and neither air nor effects.
-    fn bare(&mut self) -> &mut Self { self.u(0).f(f32::NAN).u(0).u(0).u(0) }
+    /// v14: nothing around the scene, no ground, and neither air nor effects.
+    fn bare(&mut self) -> &mut Self { self.u(0).f(f32::NAN).u(0).u(0).u(0).u(0) }
     /// A lit (0), unlit (1) or toon (2) material with nothing but a colour and roughness.
     fn material(&mut self, ty: u32, color: [f32; 4]) -> &mut Self {
         self.common(ty, color, 0).lit(0)
@@ -92,13 +92,13 @@ fn decodes_a_scene_stream() {
     // one environment, not a background: a studio at 0.5 with a white floor and one panel; neither air nor effects
     w.u(0).f(f32::NAN).u(1).u(0).f(0.5).f(f32::NAN).f(0.0).f(0.0).f(0.0).color(Some([1.0; 4])).color(None);
     w.u(1).f(0.0).f(3.0).f(1.0).f(2.0).f(1.0).f(f32::NAN).color(Some([1.0, 0.0, 0.0, 1.0])).f(12.0);
-    w.u(0).u(0);
-    w.u(4); // ops
+    w.u(1).f(f32::NAN).u(0).u(0); // a ground under all there is
+    w.u(5); // ops
     // push: position (0, 2, 0), hidden=false
     w.u(1).u(1).f(0.0).f(2.0).f(0.0);
-    // directional light with shadow at (3, 4, 0)
-    w.u(3).u(2).color(None).f(2.0).color(None).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).f(f32::NAN)
-        .u(0).f(0.0).f(0.0).f(0.0).u(1).f(f32::NAN).f(f32::NAN).f(f32::NAN).u(1).f(3.0).f(4.0).f(0.0);
+    // a sun from (3, 4, 0), 2 strong, casting; a lamp a metre up
+    w.u(3).u(2).f(2.0).f(2.0).f(2.0).f(0.0).f(0.0).f(0.0).f(3.0).f(4.0).f(0.0).f(0.0).f(0.0).f(0.0).f(0.0).f(0.0).f(0.0).u(1).f(2.0).f(0.0).f(0.0);
+    w.u(3).u(3).f(1.0).f(0.0).f(0.0).f(0.0).f(0.0).f(0.0).f(0.0).f(1.0).f(0.0).f(0.0).f(0.0).f(0.0).f(0.0).f(0.0).f(0.0).u(0).f(0.1).f(0.0).f(0.0);
     // mesh: box 2x1x1, plain, one part, lit translucent red, at x=1
     w.u(5).u(0).u(0).f(2.0).f(1.0).f(1.0).f(0.0).u(1).u(1).u(1);
     w.material(0, [1.0, 0.0, 0.0, 0.5]).u(0);
@@ -112,11 +112,12 @@ fn decodes_a_scene_stream() {
     let panel = scene::PanelDesc { position: Vec3::new(0.0, 3.0, 1.0), width: 2.0, height: 1.0, softness: 0.0, color: Vec3::X * 12.0 };
     let studio = scene::StudioDesc { floor: Vec3::ONE, backdrop: Vec3::ZERO, panels: vec![panel] };
     assert_eq!(s.settings.environments, [scene::EnvDesc { source: scene::EnvSource::Studio(studio), intensity: 0.5, weight: 1.0, rotation: glam::Mat3::IDENTITY }]);
-    assert_eq!(s.lights.len(), 1);
-    let l = &s.lights[0];
-    assert_eq!(l.kind, LightKind::Directional);
-    assert!(l.position.abs_diff_eq(Vec3::new(3.0, 6.0, 0.0), 1e-6));
-    assert_eq!((l.shadow, l.size), (scene::Casts::Asked, 2.0));
+    assert!(s.settings.ground.is_some_and(f32::is_nan));
+    let [sun, lamp] = &s.lights[..] else { panic!("{} lights", s.lights.len()) };
+    assert_eq!((sun.kind, lamp.kind), (LightKind::Directional, LightKind::Point));
+    assert!(sun.position.abs_diff_eq(Vec3::new(0.6, 0.8, 0.0), 1e-6) && lamp.position.abs_diff_eq(Vec3::new(0.0, 3.0, 0.0), 1e-6));
+    assert!((sun.color / std::f32::consts::PI).abs_diff_eq(Vec3::splat(2.0), 1e-5) && (lamp.color / std::f32::consts::PI).abs_diff_eq(Vec3::X, 1e-5));
+    assert_eq!((sun.shadow, sun.size, lamp.shadow), (scene::Casts::Asked, 2.0, scene::Casts::No));
     assert_eq!(s.draws.len(), 1);
     let d = &s.draws[0];
     assert_eq!(d.kind, DrawKind::Mesh);
@@ -239,10 +240,9 @@ fn decodes_a_panorama_and_the_built_in_post_passes() {
     w.u(1).u(1).f(1.5).f(f32::NAN).f(0.0).f(90.0).f(0.0).u(7);
     // its sun, along +X of the picture
     w.u(1).f(1.0).f(0.0).f(0.0).f(2.0).f(1.0).f(0.0);
-    w.u(0);
-    w.u(4);
+    w.u(0).u(0);
+    w.u(3);
     w.u(2).f(0.8).f(f32::NAN);
-    w.u(3).f(f32::NAN).f(0.1).f(f32::NAN);
     w.u(4).color(Some([1.0, 0.0, 0.0, 0.5])).f(3.0);
     w.u(5).f(f32::NAN).f(6.0).f(f32::NAN);
     w.u(0).u(0).u(0).u(0);
@@ -255,9 +255,8 @@ fn decodes_a_panorama_and_the_built_in_post_passes() {
     assert!(lights[0].shadow == scene::Casts::Default && lights[0].kind == LightKind::Directional);
     assert!(lights[0].position.abs_diff_eq(-Vec3::Z, 1e-6) && lights[0].color.abs_diff_eq(Vec3::new(3.0, 1.5, 0.0), 1e-6));
     assert_eq!(s.post[0], PostDesc::Ssao { radius: 0.8, intensity: 1.0 });
-    assert!(matches!(s.post[1], PostDesc::Dof { focus, aperture, max_blur } if focus.is_nan() && aperture == 0.1 && max_blur == 0.02));
-    assert_eq!(s.post[2], PostDesc::Outline { color: Vec4::new(1.0, 0.0, 0.0, 0.5), thickness: 3.0 });
-    assert!(matches!(s.post[3], PostDesc::Ssr { strength, reach, thickness } if strength == 1.0 && reach == 6.0 && thickness.is_nan()));
+    assert_eq!(s.post[1], PostDesc::Outline { color: Vec4::new(1.0, 0.0, 0.0, 0.5), thickness: 3.0 });
+    assert!(matches!(s.post[2], PostDesc::Ssr { strength, reach, thickness } if strength == 1.0 && reach == 6.0 && thickness.is_nan()));
 }
 
 #[test]
@@ -404,4 +403,24 @@ fn lines_over_a_box() {
     let b = MeshData::of_shape(&plain(cuboid())).unwrap();
     assert_eq!(geometry::edges(&b, 1.0).vertex_count(), 24);
     assert_eq!(geometry::wireframe(&b).vertex_count(), 36);
+}
+
+#[test]
+fn a_lens_sees_and_blurs_as_a_thin_one() {
+    let mut w = W(Vec::new());
+    w.u(scene::MAGIC).u(scene::VERSION);
+    w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).bare();
+    w.u(1);
+    // 50 mm at f/2.8 on a full frame, 2 m to what is sharp
+    w.u(4).f(0.0).u(0).u(0).f(f32::NAN).f(50.0).f(36.0).f(2.8).u(0).f(2.0).f(0.0).f(0.0).f(10.0).f(f32::NAN).f(f32::NAN).f(2.0);
+    w.u(0).u(0).u(0);
+    let camera = scene::decode(&w.0).expect("decodes").camera.expect("a camera");
+    assert_eq!((camera.focus, camera.f_stop, camera.distance), (scene::Focus::At(2.0), 2.8, 2.0));
+    let wide = 16.0 / 9.0;
+    assert!((camera.sensor_height(wide) - 20.25).abs() < 1e-4 && (camera.fov(wide).to_degrees() - 22.895).abs() < 1e-2);
+    // Upright it is on the side: a 36 mm high picture, or as much of it as is that narrow.
+    assert!((camera.sensor_height(2.0 / 3.0) - 36.0).abs() < 1e-4 && (camera.sensor_height(1.0) - 24.0).abs() < 1e-4);
+    // 50 / 2.8 × 50 / 1950 mm across at infinity.
+    let across = camera.blur(wide, 2.0).unwrap() * 2.0 * 20.25;
+    assert!((across - 0.457_875).abs() < 1e-4, "{across}");
 }

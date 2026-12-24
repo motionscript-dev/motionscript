@@ -5,7 +5,6 @@ import { curvedProfile, profile, rod } from './realism-parts';
 export const RealProduct = component3d({
     key: 'realProduct',
     render: (ctx) => {
-        ctx.environment(Env.studio());
         const g3 = new Graphics3D();
 
         g3.box({ width: 18, height: 0.4, depth: 9, cornerRadius: 0.06, position: [0, -0.2, 0], fill: '#4a3628', roughness: 0.3, material: { maps: { roughness: { noise: 'fbm', scale: 2 } } } });

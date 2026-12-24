@@ -36,9 +36,9 @@ function scene(on: boolean): CompositionDocument {
     return comp(
         [
             node("bg", "rect", { width: "fill", height: "fill", fill: "#101418" }),
-            node("view", "canvas3d", {
-                width: "fill", height: "fill", fill: [], orbit: 90, elevation: 0, zoom: 10, fov: 40,
-                lights: [{ type: "sun", intensity: 2, orbit: 120, elevation: 40 }], environment: { type: "studio" },
+            node("view", "canvas3d", { shadows: "off",
+                width: "fill", height: "fill", fill: [], orbit: 90, elevation: 0, distance: 10, fov: 40,
+                lights: [{ type: "sun", intensity: 0.64, orbit: 120, elevation: 40 }], environment: { type: "studio" },
             }, null, 1),
             ...objects(on).map(({ type, ...props }, i) =>
                 node(`o${i}`, type as string, { radius: 1, ...props, position: [(i % 3 - 1) * 2.7, i < 3 ? 1.2 : -1.2, 0] }, "view")),

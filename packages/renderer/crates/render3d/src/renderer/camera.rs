@@ -21,11 +21,23 @@ pub fn orthographic_reversed(left: f32, right: f32, bottom: f32, top: f32, near:
     Mat4::orthographic_rh(left, right, bottom, top, far, near)
 }
 
+/// A scene's that sets no camera, in degrees.
+const DEFAULT_FOV: f32 = 50.0;
+
+/// What is out of focus: the distance that is sharp, and how far a blur reaches for each `|d - focus| / d`, as a share of
+/// the picture's height.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Blur {
+    pub(super) focus: f32,
+    pub(super) reach: f32,
+}
+
 pub(super) struct Eye {
     pub(super) world: Mat4,
     pub(super) view: Mat4,
     pub(super) proj: Mat4,
     pub(super) ortho: bool,
+    pub(super) blur: Option<Blur>,
 }
 
 impl Eye {
@@ -39,49 +51,54 @@ impl Eye {
             None => {
                 let eye = Vec3::new(0.0, 0.0, 5.0);
                 let world = Mat4::from_rotation_translation(look_rotation(eye, Vec3::ZERO, Vec3::Y), eye);
-                (world, perspective_reversed(50f32.to_radians(), aspect, 0.1, 1000.0), false)
+                (world, perspective_reversed(DEFAULT_FOV.to_radians(), aspect, 0.01, f32::INFINITY), false)
             }
             Some(c) => {
                 let (near, far) = if !c.near.is_nan() && !c.far.is_nan() {
                     (c.near, c.far)
                 } else {
-                    let span = span.unwrap_or(10.0);
-                    let distance = if c.distance.is_nan() { span.max(1.0) * 2.0 } else { c.distance };
-                    let reach = span.max(distance).max(1.0);
+                    // Followed from the scene alone, so that one a hundredth the size is drawn the same.
+                    let span = span.filter(|s| *s > 0.0);
+                    let distance = if c.distance > 0.0 { c.distance } else { span.unwrap_or(5.0) * 2.0 };
+                    let reach = span.unwrap_or(0.0).max(distance);
                     (
-                        if c.near.is_nan() { (reach / 1000.0).max(0.01) } else { c.near },
+                        // Depth is as fine from nearer on: only its far end takes from it.
+                        if c.near.is_nan() { reach.min(distance * 10.0) / 1000.0 } else { c.near },
                         if c.far.is_nan() { reach * 10.0 } else { c.far },
                     )
                 };
                 match c.kind {
                     CameraKind::Perspective => {
-                        let fov = 2.0 * ((c.fov.to_radians() * 0.5).tan() / c.zoom).atan();
                         // A derived far plane only guards against clipping, and
                         // any finite one costs depth precision (~10x at reach·10).
                         let far = if c.far.is_nan() { f32::INFINITY } else { far };
-                        (c.world, perspective_reversed(fov, aspect, near, far), false)
+                        (c.world, perspective_reversed(c.fov(aspect), aspect, near, far), false)
                     }
                     CameraKind::Orthographic => {
-                        let hh = c.frustum_height / 2.0 / c.zoom;
-                        let hw = c.frustum_height / 2.0 * aspect / c.zoom;
+                        let hh = c.frustum_height / 2.0;
+                        let hw = hh * aspect;
                         (c.world, orthographic_reversed(-hw, hw, -hh, hh, near, far), true)
                     }
                 }
             }
         };
-        Eye { world, view: world.inverse(), proj, ortho }
+        let view = world.inverse();
+        let blur = camera.and_then(|c| {
+            let focus = match c.focus {
+                Focus::At(distance) => distance,
+                Focus::On(point) => -view.transform_point3(point).z,
+            };
+            c.blur(aspect, focus).map(|reach| Blur { focus, reach })
+        });
+        Eye { world, view, proj, ortho, blur }
     }
 
     /// The scene's camera as this sample sees through it, over a `width`x`height` picture.
     pub(super) fn new(scene: &Scene, sample: &crate::sample::Sample3D, span: Option<f32>, width: u32, height: u32) -> Eye {
-        let Eye { world, view, proj, ortho } = Eye::of(scene.camera.as_ref(), span, width as f32 / height as f32);
-        let dof = scene.settings.post.iter().find_map(|p| match p {
-            PostDesc::Dof { focus, aperture, .. } => Some((if focus.is_nan() { world.w_axis.truncate().length() } else { *focus }, *aperture)),
-            _ => None,
-        });
-        let view = dof.map_or(view, |(focus, aperture)| sample.lens(view, proj.y_axis.y, focus, aperture));
+        let Eye { view, proj, ortho, blur, .. } = Eye::of(scene.camera.as_ref(), span, width as f32 / height as f32);
+        let view = blur.map_or(view, |b| sample.lens(view, proj.y_axis.y, b.focus, b.reach));
         let proj = sample.jitter(proj, width, height);
-        Eye { world: view.inverse(), view, proj, ortho }
+        Eye { world: view.inverse(), view, proj, ortho, blur }
     }
 
     /// The pixels a box can show in (x, y, width, height); `None` when it reaches behind the eye.
@@ -120,11 +137,10 @@ mod tests {
 
     fn eye(kind: CameraKind, sample: &Sample3D) -> Eye {
         let from = Vec3::new(4.0, 2.5, -6.0);
-        let mut scene = Scene { camera: Some(CameraDesc {
+        let scene = Scene { camera: Some(CameraDesc {
             kind, world: Mat4::from_rotation_translation(look_rotation(from, Vec3::new(0.5, 0.2, 0.0), Vec3::Y), from),
-            near: f32::NAN, far: f32::NAN, zoom: 1.3, fov: 40.0, frustum_height: 6.0, distance: 7.0,
+            near: f32::NAN, far: f32::NAN, fov: 31.0, lens: 50.0, sensor: 36.0, f_stop: 0.1, focus: Focus::At(5.0), frustum_height: 4.6, distance: 7.0,
         }), ..Default::default() };
-        scene.settings.post.push(PostDesc::Dof { focus: 5.0, aperture: 0.05, max_blur: 0.02 });
         Eye::new(&scene, sample, Some(4.0), W, H)
     }
 

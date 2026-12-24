@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// How far a point out of focus spreads at most, as a share of the picture's height.
+const WIDEST_BLUR: f32 = 0.06;
+
 /// Which object each pixel shows.
 pub(super) struct IdTarget {
     pub w: u32,
@@ -15,7 +18,7 @@ impl Renderer3D {
     /// The lit scene on its canvas: through air and the effects in document order where it has any, then the tone curve.
     /// `area`: all the scene drew into, where that is known.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn finish(&self, enc: &mut Recorder, target: &wgpu::TextureView, scene: &Scene, plan: &Plan, frame: &FrameU, eye: &Eye, area: Option<[u32; 4]>, shadow: &wgpu::TextureView, sky: &wgpu::TextureView, programs: &Programs3D) {
+    pub(super) fn finish(&self, enc: &mut Recorder, target: &wgpu::TextureView, scene: &Scene, plan: &Plan, frame: &FrameU, eye: &Eye, area: Option<[u32; 4]>, shadow: &wgpu::TextureView, sky: &wgpu::TextureView, reach: f32, programs: &Programs3D) {
         let t = self.target.as_ref().unwrap();
         let passes = &self.shared.passes;
         let marks = t.marks.as_ref().filter(|_| plan.marks);
@@ -61,22 +64,21 @@ impl Renderer3D {
             *cur = 1 - *cur;
         };
         if let Some(air) = plan.air {
-            full(enc, "r3d-air", &air.shader, air.steps, air.reach, &mut cur);
+            full(enc, "r3d-air", &air.shader, air.steps, if air.reach.is_nan() { reach } else { air.reach }, &mut cur);
         }
         let [width, height, ..] = frame.viewport;
+        if let Some(blur) = plan.blur {
+            let u = [[width, height, 0.0, 0.0], [blur.focus, blur.reach, WIDEST_BLUR * height, 0.0], [0.0; 4]];
+            for entry in ["fs_dof", "fs_dof_fill"] {
+                passes.post(&self.scratch, enc, entry, &p.views[1 - cur], HDR_FORMAT, None, &p.views[cur], distance, u);
+                cur = 1 - cur;
+            }
+        }
         for post in &scene.settings.post {
             match post {
                 PostDesc::Shader(shader) => full(enc, "r3d-post", shader, 0, 0.0, &mut cur),
                 PostDesc::Bloom { threshold, strength, radius } => {
                     self.bloom(enc, &p.views[cur], &p.views[1 - cur], width as u32, height as u32, *threshold, *strength, *radius);
-                    cur = 1 - cur;
-                }
-                // A sampled frame draws its depth of field through the lens (`sample.rs`).
-                PostDesc::Dof { .. } if self.sample.active => {}
-                PostDesc::Dof { focus, aperture, max_blur } => {
-                    let focus = if focus.is_nan() { eye.position().length() } else { *focus };
-                    let u = [[width, height, 0.0, 0.0], [focus, *aperture, max_blur.max(0.0) * height, 0.0], [0.0; 4]];
-                    passes.post(&self.scratch, enc, "fs_dof", &p.views[1 - cur], HDR_FORMAT, None, &p.views[cur], distance, u);
                     cur = 1 - cur;
                 }
                 // Shaded with the surfaces, or drawn over the finished picture.

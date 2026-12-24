@@ -35,8 +35,9 @@ import type { CameraData3D } from "@/render3d/camera";
 import type { Graphics3D } from "@/render3d/graphics3d";
 import type { Scene3D } from "@/render3d/scene3d";
 import type { LightData3D } from "@/render3d/light";
+import type { Removed } from "@/document/prop-evolution";
 import type { EnvironmentData3D, FogData3D } from "@/render3d/scene-settings";
-import type { Shadow3D, Transform3D } from "@/render3d/transform";
+import type { Shadow3D } from "@/render3d/transform";
 import type { Euler3, EulerOrder, Quaternion, Vector3, Vector3Input } from "@/render3d/vector3";
 
 declare const typeBrand: unique symbol;
@@ -457,8 +458,8 @@ export interface Spec2D<K extends string, All, S, C, A, B> {
     readonly renamed?: Readonly<Record<string, string>>;
     /** Entries that still work but should no longer be set: why, and what to use instead. */
     readonly deprecated?: Readonly<Record<string, string>>;
-    /** Entries that are gone, or that one might take for this component's: what to write instead. Code setting one throws; in a document it is left out and `timeline.issues()` says so. */
-    readonly removed?: Readonly<Record<string, string>>;
+    /** Entries that are gone, or that one might take for this component's: what to write instead. Code setting one throws; in a document it is left out and `timeline.issues()` says so. A function is for an entry that stays, and answers for a value it no longer takes. */
+    readonly removed?: Readonly<Record<string, Removed>>;
     /** Value hooks by entry, or by an old key in `renamed` to convert only what was stored under it (`migrateNodeProps`). */
     readonly migrate?: Readonly<Record<string, (value: unknown, row: Readonly<Record<string, unknown>>) => unknown>>;
     readonly allowedChildren?: A;
@@ -491,8 +492,8 @@ export interface SpecAudio<K extends string, All, S, C, A, B> {
     readonly renamed?: Readonly<Record<string, string>>;
     /** Entries that still work but should no longer be set: why, and what to use instead. */
     readonly deprecated?: Readonly<Record<string, string>>;
-    /** Entries that are gone, or that one might take for this component's: what to write instead. Code setting one throws; in a document it is left out and `timeline.issues()` says so. */
-    readonly removed?: Readonly<Record<string, string>>;
+    /** Entries that are gone, or that one might take for this component's: what to write instead. Code setting one throws; in a document it is left out and `timeline.issues()` says so. A function is for an entry that stays, and answers for a value it no longer takes. */
+    readonly removed?: Readonly<Record<string, Removed>>;
     /** Value hooks by entry, or by an old key in `renamed` to convert only what was stored under it (`migrateNodeProps`). */
     readonly migrate?: Readonly<Record<string, (value: unknown, row: Readonly<Record<string, unknown>>) => unknown>>;
     readonly allowedChildren?: A;
@@ -541,7 +542,8 @@ export interface RenderContext3D {
      */
     readonly declaring: boolean;
     draw(graphics: Graphics3D | null | undefined): void;
-    light(light: LightData3D, transform?: Transform3D): void;
+    /** A light in this node's space: its `position`, `target` and direction move with the node. */
+    light(light: LightData3D): void;
     /** The scene's camera, placed by this node's transform. A node that stands one is no group: its children stay in its parent's space. */
     camera(camera: CameraData3D): void;
     fog(fog: FogData3D | Color | null): void;
@@ -556,8 +558,8 @@ export interface Spec3D<K extends string, All, S, C, A, B> {
     readonly renamed?: Readonly<Record<string, string>>;
     /** Entries that still work but should no longer be set: why, and what to use instead. */
     readonly deprecated?: Readonly<Record<string, string>>;
-    /** Entries that are gone, or that one might take for this component's: what to write instead. Code setting one throws; in a document it is left out and `timeline.issues()` says so. */
-    readonly removed?: Readonly<Record<string, string>>;
+    /** Entries that are gone, or that one might take for this component's: what to write instead. Code setting one throws; in a document it is left out and `timeline.issues()` says so. A function is for an entry that stays, and answers for a value it no longer takes. */
+    readonly removed?: Readonly<Record<string, Removed>>;
     /** Value hooks by entry, or by an old key in `renamed` to convert only what was stored under it (`migrateNodeProps`). */
     readonly migrate?: Readonly<Record<string, (value: unknown, row: Readonly<Record<string, unknown>>) => unknown>>;
     readonly allowedChildren?: A;

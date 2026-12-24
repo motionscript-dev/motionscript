@@ -77,11 +77,12 @@ export type { Box3 } from "./bounds3d";
 
 export { evaluateParametric } from "./geometry";
 export type {
-    Geometry3D, Passthrough3D, BufferGeometry3D, ParametricGeometry3D,
+    Geometry3D, BufferGeometry3D, ParametricGeometry3D,
     ParametricVertex3D, EdgesGeometry3D, WireframeGeometry3D, ModelGeometry3D, GpuGeometry3D,
 } from "./geometry";
 
 export { isLitMaterial3D, partMaterial3D, resolveLitMaterial3D } from "./material-lit";
+/** @internal */ export { toneMapped3D } from "./material-lit";
 export type { MaterialIssue3D, MaterialPlacement3D, ResolvedLitMaterial3D } from "./material-lit";
 /** @internal */ export { changeMaterial3D, lerpMaterial3D, lerpParts3D, materialKindIssue3D } from "./material-lit";
 /** @internal */ export { BASIC_FIELDS, GROUP_NAMES, MATERIAL_GROUPS, MOVED_FROM_MESH, MOVED_KINDS, OWN_FIELDS, materialProperties } from "./material-table";
@@ -105,14 +106,18 @@ export type {
 } from "./texture";
 
 export type {
-    LightData3D,
-    AmbientLightData3D, HemisphereLightData3D, DirectionalLightData3D,
-    PointLightData3D, SpotLightData3D, AreaLightData3D,
+    LightData3D, LightType3D,
+    AmbientLight3D, SunLight3D, SkyLight3D, LampLight3D, SpotLight3D, SoftBoxLight3D,
 } from "./light";
+export { kelvin3D } from "./light";
+/** @internal */ export { LIGHT_DEFAULTS, lightColor3D, lightIssues3D, sunPlace3D } from "./light";
 
-export { isOrbitCamera3D, resolveCameraPlacement } from "./camera";
+export { fieldOfView3D, isOrbitCamera3D, lensOf3D, resolveCameraPlacement } from "./camera";
+/** @internal */ export { LENS_DEFAULTS, sensorHeight3D } from "./camera";
+/** @internal */ export { NO_DOF, TWO_LENSES } from "./leftovers3d";
+/** @internal */ export { fogLengths3D } from "./scene-settings";
 export type {
-    CameraData3D, CameraCommon3D, PerspectiveCameraData3D, OrthographicCameraData3D,
+    CameraData3D, CameraCommon3D, Lens3D, PerspectiveCameraData3D, OrthographicCameraData3D,
 } from "./camera";
 
 export { resolveShadows3D } from "./scene-settings";
@@ -126,7 +131,5 @@ export type { Look3D } from "./looks";
 
 /** @internal */ export { forEachProgram3D, forEachTexture3D, isTextureLike } from "./walk";
 
-export { registerCanvas3DWarmup, registerCanvas3DResourceLoader } from "./resources";
-export { canvas3DResourceKey, parseCanvas3DResourceKey } from "./resources";
-export type { Canvas3DWarmup, Canvas3DResourceLoader, Canvas3DResourceKind } from "./resources";
-/** @internal */ export { warmCanvas3D, canvas3DResourceLoader, hasCanvas3DBackend } from "./resources";
+export { canvas3DResourceKey } from "./resources";
+export type { Canvas3DResourceKind } from "./resources";

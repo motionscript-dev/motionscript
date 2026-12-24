@@ -34,7 +34,7 @@ export type Vec3 = readonly [number, number, number];
 /** A line segment from one point to another. */
 export type Segment3D = readonly [Vec3, Vec3];
 
-/** A stroke `weight`, `dash` or `dashOffset` of 1 is this many scene units: weights are thousandths of a unit. */
+/** A stroke `weight`, `dash` or `dashOffset` of 1 is this many metres: weights are in millimetres. */
 export const STROKE_UNIT = 0.001;
 
 /** What {@link material} takes beside the fill. */
@@ -113,7 +113,7 @@ export function bar(p: Vec3, q: Vec3, w: number, extend = 0): Transform3D {
     };
 }
 
-/** The pattern a `dash` repeats, in scene units: an odd list runs twice, as in SVG; `null` for a solid line. */
+/** The pattern a `dash` repeats, in metres: an odd list runs twice, as in SVG; `null` for a solid line. */
 function dashPattern(dash: readonly number[] | undefined): number[] | null {
     if (dash === undefined || dash.length === 0) return null;
     const units = dash.map((d) => Math.max(0, d) * STROKE_UNIT);
@@ -188,7 +188,7 @@ function strokeMaterial(stroke: StrokeResolved, through: boolean): Material3D | 
 /**
  * Draws `segments` with each layer of `stroke`, one `g3.instances` call of unit boxes per layer, bottom to top.
  *
- * - **`weight`, `dash` and `dashOffset` are thousandths of a scene unit**: weight 5.5 is a 0.0055-wide bar, a CAD
+ * - **`weight`, `dash` and `dashOffset` are in millimetres**: weight 5.5 is a 0.0055-wide bar, a CAD
  *   hairline on a model a few units across.
  * - **Caps**: `square` runs each bar (and each dash) half the weight past its ends, so outline corners close; `butt`
  *   ends flush. `round` ends flush too, as `butt` does: a box has no round end.

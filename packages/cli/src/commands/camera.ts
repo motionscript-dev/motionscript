@@ -38,7 +38,7 @@ export async function camera(ctx: Context): Promise<Outcome> {
             `position ${xyz(match.position)}`,
             `target   ${xyz(match.target)}`,
             `roll ${round(match.roll, 2)}°, fov ${round(match.fov, 2)}°`,
-            `As a 3D stage's props (which have no roll): orbit ${round(stage.orbit, 2)}, elevation ${round(stage.elevation, 2)}, zoom ${round(stage.zoom)}, target [${xyz(stage.target)}], fov ${round(stage.fov, 2)}`,
+            `As a 3D stage's props (which have no roll): orbit ${round(stage.orbit, 2)}, elevation ${round(stage.elevation, 2)}, distance ${round(stage.distance)}, target [${xyz(stage.target)}], fov ${round(stage.fov, 2)}`,
             `Error ${round(match.error.mean, 1)} px on average, ${round(match.error.max, 1)} px at worst:`,
             ...match.points.map((p, i) => `  ${p.name ?? `point ${i + 1}`}: ${p.error === null ? 'behind the camera' : `${round(p.error, 1)} px`}${p.suspect ? '  <- does not fit' : ''}`),
             ...match.warnings.map((w) => `warning: ${w}`),

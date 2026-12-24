@@ -242,7 +242,7 @@ Line3D({ geometry: Geo.edges(box), segments: true, stroke: { fill: 'white' }, op
 | `geometry` | `Geometry3D` | – | A geometry to draw as lines. Wins over `points` |
 | `closed` | `boolean` | `false` | Join the last point back to the first, the same prop the 2D `Line` has |
 | `segments` | `boolean` | `false` | Treat the points as disjoint start/end pairs, the form `Geo.edges` produces |
-| `stroke` | `{ fill, weight, dash }` | – | The line's paint, named after the 2D `Stroke`. `dash` is `[dash, gap]` in world units |
+| `stroke` | `{ fill, weight, dash }` | – | The line's paint, named after the 2D `Stroke`. `dash` is `[dash, gap]` in metres |
 | `opacity` | `number` | – | Alpha |
 | `material` | `Material3D` | – | A full line material. Wins over `stroke` and `opacity` |
 
@@ -277,7 +277,7 @@ export const Crate3D = component3d({
 
 `Paint3D.lines(g3, stroke, segments)` draws each `[from, to]` segment as a thin square bar, one batch per stroke layer:
 
-* **`weight` and `dash` are in thousandths of a scene unit.** A weight of 5 is a bar 0.005 across, a fine line on a model a unit or two in size.
+* **`weight` and `dash` are in millimetres.** A weight of 5 is a bar 5 mm across, a fine line on a model a unit or two in size.
 * **`cap: 'square'`** runs each bar half its weight past both ends, so outline corners close. `'butt'` and `'round'` end flush.
 * **The colour is the stroke's first solid fill**, and its alpha fades the line. An empty stroke draws nothing. `Paint3D`'s `stroke` declares `types: ['solid']` and `blend: false`, so a host offers only a colour.
 * **`through: true`** draws the line through solids, for hidden lines.
@@ -318,7 +318,7 @@ Load a glTF or GLB file:
 Model3D({ src: 'robot.glb', position: [0, 0, 0], scale: 0.5 })
 ```
 
-Only glTF 2.0 loads, as `.glb` or as `.gltf` with its files beside it. Any other format, OBJ included, draws nothing. A `.obj` source logs a warning in development, and a file that fails to load (a wrong path, bytes that are not glTF) logs an error naming it and is reported with the frame.
+Only glTF 2.0 loads, as `.glb` or as `.gltf` with its files beside it. Any other format is an issue that names the file and draws nothing: convert an OBJ or an FBX to `.glb` first. A file that fails to load (a wrong path, bytes that are not glTF) logs an error naming it and is reported with the frame.
 
 What is read:
 

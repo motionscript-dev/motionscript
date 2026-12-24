@@ -4,7 +4,7 @@ import type { Segments3D } from "../segments";
 import type { Vector3Input } from "../vector3";
 import type { Solid } from "./solid";
 
-/** What each step of a {@link Solid} takes, in the words of the recipe the modeler reads. Lengths are scene units and angles degrees. */
+/** What each step of a {@link Solid} takes, in the words of the recipe the modeler reads. Lengths are metres and angles degrees. */
 
 export type SolidAxis = "x" | "y" | "z";
 type Pair = readonly [number, number];
@@ -224,7 +224,7 @@ export interface LoftShape3D extends Capped {
 /** Letters as an outline, centred on the origin, as the `Text` node shapes them. */
 export interface SolidText {
     text: string;
-    /** In scene units. Default 1. */
+    /** In metres. Default 1. */
     fontSize?: number;
     fontFamily?: string;
     fontWeight?: number;

@@ -102,7 +102,8 @@ type AxesValues = Values<typeof own>;
 export const Axes3d = component2d({
     key: "axes3d",
     state: { ...Paint.state, ...Flow.state, ...Shapes.corners, ...View3D.state, ...own },
-    defaults: { width: "fill", height: "fill" },
+    // A graph fills the picture, stands on nothing, and its colours mean something: none is bent to look like a photograph.
+    defaults: { width: "fill", height: "fill", distance: 20, ground: false, tone: "none" },
     commands: {
         ...Paint.commands,
         ...View3D.commands,

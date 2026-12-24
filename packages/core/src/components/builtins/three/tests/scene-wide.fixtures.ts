@@ -15,21 +15,19 @@ export const SceneCamera = component3d({
         type: Types.oneOf(["perspective", "orthographic"] as const),
         fov: optionalNumber({}),
         frustumHeight: optionalNumber({}),
-        zoom: optionalNumber({}),
         target: optionalVector3("origin"),
     },
-    render: (ctx, s) => ctx.camera({ type: s.type, ...defined<object>(s, ["fov", "frustumHeight", "zoom", "target"]) } as CameraData3D),
+    render: (ctx, s) => ctx.camera({ type: s.type, ...defined<object>(s, ["fov", "frustumHeight", "target"]) } as CameraData3D),
 });
 export type SceneCamera = NodeOf<typeof SceneCamera>;
 
 export const SceneLight = component3d({
     key: "sceneLight",
     state: {
-        type: Types.oneOf(["ambient", "directional", "point"] as const),
+        type: Types.oneOf(["ambient", "sun", "lamp"] as const),
         intensity: optionalNumber({}),
-        target: optionalVector3("origin"),
     },
-    render: (ctx, s) => ctx.light({ type: s.type, ...defined<object>(s, ["intensity", "target"]) } as LightData3D),
+    render: (ctx, s) => ctx.light({ type: s.type, ...defined<object>(s, ["intensity"]) } as LightData3D),
 });
 
 export const SceneFog = component3d({

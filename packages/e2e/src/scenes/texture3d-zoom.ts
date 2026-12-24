@@ -14,8 +14,8 @@ export default scene((stage) => {
     stage.add(
         el(Canvas3D, {
             width: 480, height: 320, cornerRadius: 16,
-            orbit: 90, elevation: 0, zoom: 5, fov: '=[fov]' as never,
-            lights: [{ type: 'ambient', intensity: 1.2 }, { type: 'sun', intensity: 0.8, orbit: 75.9638, elevation: 25.8767 }],
+            orbit: 90, elevation: 0, distance: 5, fov: '=[fov]' as never,
+            lights: [{ type: 'ambient', intensity: 0.38 }, { type: 'sun', intensity: 0.25, orbit: 75.9638, elevation: 25.8767 }],
             children: [
                 el(Box3D, { width: 3, height: 2, depth: 0.05, fill: 'kingfisher.jpg', roughness: 1 }),
             ],

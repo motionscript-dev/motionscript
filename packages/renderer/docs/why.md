@@ -276,3 +276,23 @@ A plain scene was tone mapped and encoded in each material's shader, blended and
 - Half-transparent things over dark ones look lighter than they did, fog reads stronger on dark objects, and clear glass over an empty canvas is clear.
 - Occlusion no longer dirties sunlit surfaces.
 - The smallest scenes pay for storing and presenting HDR samples: about 0.1 ms at 1080p and 0.3 ms at 4K on an M4.
+
+## A sampled export averages finished pictures
+
+Status: accepted (2026-12-24).
+
+### Context
+
+A preview works out how much of a wide light reaches a point and tone maps that. A sampled export casts a hard shadow from one part of the light per subframe, tone maps, and averages. In a half shadow on an overexposed surface the curve has flattened the lit samples, so the export is a little darker there than the preview. The same holds for a blurred highlight: averaged before the curve it would keep its strength over a wider disc.
+
+### Decision
+
+The average stays after the tone curve.
+
+- Subframes average the whole canvas, with the 2D nodes, effects and masks over and under a viewport, each at the sample's own time. Averaging a viewport's light first means every sample has to be drawn in 3D before the first can be composited in 2D: a second walk through the shutter, and an HDR sum per viewport kept across it.
+- It would give jagged edges back. An edge between a bright and a dark thing, averaged before the curve, comes out as bright as the bright one until nearly all samples are off it. That is why present maps each of the four samples of a pixel before averaging them, and an export's samples smooth the same edges.
+
+### Consequences
+
+- Half shadows on surfaces brighter than page white differ between preview and export by up to the curve's flattening; at the strengths a stage starts with it can't be seen.
+- Bright points out of focus are dimmer discs in an export than in a preview. A bloom before the curve, or an emission that is stronger, makes up for it.

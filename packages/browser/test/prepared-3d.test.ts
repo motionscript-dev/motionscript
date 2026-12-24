@@ -26,7 +26,7 @@ describe("a clip's 3D looks", () => {
         const changes = [{ coat: { amount: 1 } }, { glass: { amount: 1 } }, { opacity: 0.4 }];
         const document = project([track("t", {
             ...comp([
-                node("view", "canvas3d", { width: "fill", height: "fill", zoom: 5 }),
+                node("view", "canvas3d", { width: "fill", height: "fill", distance: 5, fov: 45 }),
                 ...changes.map((_, i) => node(`ball${i}`, "sphere3d", { radius: 0.4, x: i - 1 }, "view", i)),
             ] as never, [], 1.5),
             commands: changes.map((args, i) => ({ id: `c${i}`, type: "materialTo", targetId: `ball${i}`, at: 0.5 + i * 0.2, duration: 0.2, args })),

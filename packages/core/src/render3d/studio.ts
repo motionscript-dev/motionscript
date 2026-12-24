@@ -52,14 +52,14 @@ export function studioPanel3D({ position, width, height, color, intensity, softn
 /** Chosen by eye on metal, glass, plastic, skin tones and clay. */
 export const STUDIO_LAYOUTS: Readonly<Record<StudioLayout3D, StudioData3D>> = {
     // The upright panels reach below the horizon: that is what upright surfaces mirror to a camera above them.
-    // A soft key, a tall strip opposite, a broad light overhead and a cool edge behind.
+    // A soft key, a tall strip opposite, a broad light over the key's shoulder, which throws the shadow, and a cool edge behind.
     product: {
         floor: "#5c5955",
         backdrop: "#3c3e42",
         panels: [
             { position: [-3.4, 1.0, 2.6], width: 2.6, height: 5, color: "#fff6ec", intensity: 6, softness: 0.35 },
             { position: [4, 0.8, 1.2], width: 1.1, height: 6, intensity: 8, softness: 0.25 },
-            { position: [0, 5, 0.4], width: 5, height: 3, intensity: 5, softness: 0.4 },
+            { position: [-2.1, 4.5, 1.3], width: 5, height: 3, intensity: 5.5, softness: 0.4 },
             { position: [-3.6, 1.2, -2.6], width: 0.7, height: 5, color: "#e8f1ff", intensity: 7, softness: 0.3 },
         ],
     },

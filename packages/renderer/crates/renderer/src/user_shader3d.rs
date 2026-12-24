@@ -269,7 +269,7 @@ fn ms_phase(cos_theta: f32, g: f32) -> f32 {
     return (1.0 - k * k) / (d * sqrt(d));
 }
 fn ms_scatter(world: vec3f, toward: vec3f, g: f32) -> vec3f {
-    var sum = ms_frame.ambient.rgb * 0.31830988;
+    var sum = ms_around();
     for (var i = 0u; i < ms_light_count(); i++) {
         let light = ms_frame.lights[i];
         if (u32(light.info.x) == 1u) {
@@ -277,7 +277,7 @@ fn ms_scatter(world: vec3f, toward: vec3f, g: f32) -> vec3f {
             continue;
         }
         let l = ms_light(i, world, vec3f(0.0), vec2f(0.0), true);
-        sum += l.color * l.shadow * 0.31830988 * ms_phase(dot(-l.direction, toward), g);
+        sum += l.color * l.shadow * ms_phase(dot(-l.direction, toward), g);
     }
     return sum;
 }

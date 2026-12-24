@@ -27,9 +27,9 @@ const BALLS: typeof BOXES = [
 export default scene((stage) => {
     stage.set({ fill: 'bg' });
     stage.add(el(Canvas3D, {
-        width: 960, height: 540, orbit: 90, elevation: 8, zoom: 11.5, fov: 36, target: [0, 0, 0], shadows: 'high',
-        lights: [{ type: 'sun', intensity: 2.2, orbit: 60, elevation: 45, shadow: true }],
-        environment: { type: 'studio', background: true, blur: 0.5 },
+        width: 960, height: 540, orbit: 90, elevation: 8, distance: 11.5, fov: 36, target: [0, 0, 0], shadows: 'high',
+        lights: [{ type: 'sun', intensity: 0.7, orbit: 60, elevation: 45 }],
+        environment: { type: 'studio', intensity: 1, background: true, blur: 0.5 },
         children: [
             el(Plane3D, { width: 16, height: 8, position: [0, 0, -2], fill: '#6d737d', roughness: 0.9 }),
             ...BOXES.map((look, i) => el(Box3D, { width: 1.2, height: 1.2, depth: 1.2, cornerRadius: i === 3 ? 0.12 : 0, position: [(i - 2.5) * 1.7, 1, 0], rotation: [18, -30, 0], ...look })),

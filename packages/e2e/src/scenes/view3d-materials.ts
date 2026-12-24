@@ -7,8 +7,8 @@ export default scene((stage) => {
     stage.set({ fill: 'bg' });
     stage.variable('seed', 0);
     stage.add(el(Canvas3D, {
-        width: 960, height: 540, orbit: 90, elevation: 6, zoom: 10, fov: 40, target: [0, 0.1, 0], shadows: 'medium',
-        lights: [{ type: 'sun', intensity: 2, orbit: 120, elevation: 40, shadow: true }],
+        width: 960, height: 540, orbit: 90, elevation: 6, distance: 10, fov: 40, target: [0, 0.1, 0],
+        lights: [{ type: 'sun', intensity: 0.64, orbit: 120, elevation: 40 }],
         environment: { type: 'image', src: 'room.hdr', background: true, blur: 0.3 },
         children: [
             el(Plane3D, { width: 30, height: 12, position: [0, 0, -2.2], fill: '#8a8f96' }),

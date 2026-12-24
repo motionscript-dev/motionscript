@@ -63,7 +63,7 @@ export default {
   nodes: [
     { id: 'viewport', type: 'canvas3d', parentId: null, layerOrder: 0,
       props: { lights: [
-        { type: 'ambient', intensity: 0.2 },
+        { type: 'sun', intensity: 0.3 },
         { type: 'lamp', intensity: 0, color: 'white', position: [0, 3, 3] },
       ] } },
     { id: 'ball', type: 'sphere3d', parentId: 'viewport', layerOrder: 0, props: {} },
@@ -71,7 +71,7 @@ export default {
   commands: [
     // `light` is the item's place in the list, counting from 0
     { id: 'fade-in', type: 'lightTo', targetId: 'viewport', at: 0, duration: 1,
-      args: { light: 1, intensity: 4, color: 'tomato' } },
+      args: { light: 1, intensity: 8, color: 'tomato' } },
   ],
 };
 ```
@@ -179,14 +179,14 @@ A single node that draws several things through one `Graphics3D` is covered too.
 
 ## Cameras animate with commands
 
-The camera is the stage's, so orbiting is a command on the viewport. `orbit` is the camera's angle around its `target` (the origin unless you set one), in degrees, and `orbitTo` moves it with `elevation` and `zoom`:
+The camera is the stage's, so orbiting is a command on the viewport. `orbit` is the camera's angle around its `target` (the origin unless you set one), in degrees, and `orbitTo` moves it with `elevation` and `distance`:
 
 ```tsx
 export default {
   kind: 'composition',
   nodes: [
     { id: 'viewport', type: 'canvas3d', parentId: null, layerOrder: 0,
-      props: { orbit: 90, elevation: 23, zoom: 13, fov: 45 } },
+      props: { orbit: 90, elevation: 23 } },
     { id: 'box', type: 'box3d', parentId: 'viewport', layerOrder: 0,
       props: { width: 2, fill: 'tomato' } },
   ],
@@ -209,7 +209,7 @@ export default {
   ],
   nodes: [
     { id: 'viewport', type: 'canvas3d', parentId: null, layerOrder: 0,
-      props: { target: '=[lift]', orbit: 90, elevation: 23, zoom: 6.5, fov: 45 } },
+      props: { target: '=[lift]', orbit: 90, elevation: 23 } },
     { id: 'ball', type: 'sphere3d', parentId: 'viewport', layerOrder: 0,
       props: { radius: 0.8, position: '=[lift]' } },
   ],
@@ -233,12 +233,11 @@ export const Turntable = component2d({
   defaults: { width: 'fill', height: 'fill' },
   commands: { ...Paint.commands, ...View3D.commands },
   allowedChildren: ['2d', '3d'],
-  load: (loader) => View3D.load(loader),
+  load: (loader, state) => View3D.load(loader, undefined, state),
   render: (ctx, state) => View3D.draw(ctx, state, (scene) => {
     const a = (state.angle * Math.PI) / 180;
     scene
       .perspective({ position: [Math.cos(a) * state.reach, 2, Math.sin(a) * state.reach], lookAt: 0 })
-      .light({ type: 'directional', intensity: 2 }, { position: [4, 6, 3] })
       .draw(new Graphics3D().torus({ radius: 1.5, thickness: 0.4, fill: 'tomato' }));
   }),
 });
@@ -259,6 +258,6 @@ export default {
 };
 ```
 
-An entry a module spreads in takes a new default in `defaults`: `View3D` brings its own `orbit` and `zoom`, and `defaults: { orbit: 0, zoom: 8 }` starts the default camera elsewhere. Pick a new name for a prop that means something else.
+An entry a module spreads in takes a new default in `defaults`: `View3D` brings its own `orbit` and `distance`, and `defaults: { orbit: 0, distance: 5 }` starts the default camera elsewhere. Pick a new name for a prop that means something else.
 
 Non-numeric entries need a lerp, including booleans, since `.to()` only drives keys that are numeric or carry one. See [State](../properties).

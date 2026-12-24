@@ -16,6 +16,8 @@ import { indexDocument, type DocIndex } from "./doc-index";
 import { expressionOps } from "./expression/ops";
 import { MISSING_TYPE, missingNode, missingNodeOf, placeholderProps } from "./missing-node";
 import { migrateNodeProps, type PropMigration } from "./prop-evolution";
+import { checkStageProps } from "./stage-issues";
+import type { ValidationIssue } from "./validate";
 import type { VariableResolver } from "./expression/types";
 import type { Registry, VariableTarget } from "./registry";
 import { SettledIndex } from "./settled-index";
@@ -314,6 +316,10 @@ export class ClipTimeline {
             });
         }
         if (command !== undefined && !PROP_DIFF_COMMANDS.has(command)) return;
+        const known = this._registry.describe(type)?.properties ?? {};
+        const stage: ValidationIssue[] = [];
+        checkStageProps(current.props, Object.fromEntries(Object.keys(current.props).filter((key) => Object.hasOwn(known, key)).map((key) => [key, known[key]!.kind])), "", stage);
+        for (const { path, message } of stage) out.push({ code: "unknown-prop", ...at, type, message: `${who}, \`${path.slice(1)}\`: ${message}` });
         for (const { at: prop, message } of this._unknownInMaterials(type, current.props)) {
             out.push({ code: "unknown-prop", ...at, type, message: `${who}, \`${prop}\`: ${message} It is left out.` });
         }

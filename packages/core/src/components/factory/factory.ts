@@ -5,7 +5,7 @@ import type { FillResolved } from "@/attributes/shape/fill/union";
 import type { ShadowResolved } from "@/attributes/shape/shadow/shadow";
 import { declareStroke, type StrokeResolved } from "@/attributes/shape/stroke/stroke";
 import { node } from "@/document/node-decorator";
-import { declarePropEvolution } from "@/document/prop-evolution";
+import { declarePropEvolution, whyRemoved, type Removed } from "@/document/prop-evolution";
 import type { Node } from "@/components/trees/node/node";
 import { settling, type Command, type CommandArgs } from "@/tween/command";
 import { command, type CommandArg } from "@/tween/command-decorator";
@@ -30,7 +30,7 @@ export interface CoreSpec {
     readonly defaults?: Record<string, unknown>;
     readonly renamed?: Readonly<Record<string, string>>;
     readonly deprecated?: Readonly<Record<string, string>>;
-    readonly removed?: Readonly<Record<string, string>>;
+    readonly removed?: Readonly<Record<string, Removed>>;
     readonly migrate?: Readonly<Record<string, (value: unknown, row: Readonly<Record<string, unknown>>) => unknown>>;
     readonly commands?: Record<string, unknown>;
     readonly children?: (state: never) => unknown;
@@ -230,7 +230,7 @@ export function finishComponent(Generated: abstract new (...args: any[]) => Node
     }
 
     // An entry of that name is this component's own: a module's table names what its state had.
-    const removed = Object.fromEntries(Object.entries(s.removed ?? {}).filter(([k]) => !entries.has(k) && !builtIn.has(k)));
+    const removed = Object.fromEntries(Object.entries(s.removed ?? {}).filter(([k, why]) => typeof why === "function" || (!entries.has(k) && !builtIn.has(k))));
     const base = Object.getPrototypeOf(Object.getPrototypeOf(proto)) as object;
     for (const [key, entry] of Object.entries(s.commands ?? {})) {
         // Commands have their own namespace: a key a node already uses (`remove`, `to`) publishes through another method name.
@@ -269,7 +269,8 @@ export function finishComponent(Generated: abstract new (...args: any[]) => Node
                     const duration = cmd.duration ?? 0;
                     const easing = cmd.easing ?? ownEasing;
                     for (const name in cmd.data as object | undefined) {
-                        if (Object.hasOwn(removed, name) && !(name in own)) throw new TypeError(`${pascal(s.key)}.${key} has no \`${name}\`: ${removed[name]}`);
+                        const why = name in own ? undefined : whyRemoved(removed, name, (cmd.data as Record<string, unknown>)[name]);
+                        if (why !== undefined) throw new TypeError(`${pascal(s.key)}.${key} has no \`${name}\`: ${why}`);
                     }
                     const timeline = makeTimeline(resolveArgs(own, cmd.data), duration, easing, nodeView(this, this));
                     const piece = run!(timeline, snapshot(this._view), this._commandChildren());
@@ -289,10 +290,11 @@ export function finishComponent(Generated: abstract new (...args: any[]) => Node
 }
 
 /** Code that still sets a removed entry stops there, naming what to write: ignored, it would only draw wrong. */
-function refuseRemoved(proto: Record<string, unknown>, name: string, removed: Readonly<Record<string, string>>): void {
+function refuseRemoved(proto: Record<string, unknown>, name: string, removed: Readonly<Record<string, Removed>>): void {
     const refuse = (props: object | undefined) => {
         for (const key in props) {
-            if (Object.hasOwn(removed, key) && (props as Record<string, unknown>)[key] !== undefined) throw new TypeError(`${name} has no \`${key}\`: ${removed[key]}`);
+            const why = whyRemoved(removed, key, (props as Record<string, unknown>)[key]);
+            if (why !== undefined) throw new TypeError(typeof removed[key] === "string" ? `${name} has no \`${key}\`: ${why}` : `${name}'s \`${key}\`: ${why}`);
         }
     };
     const { set, to, initProps } = proto as Record<string, (this: Node, props: never) => unknown>;

@@ -10,19 +10,15 @@ MotionScript draws 3D with the same split it uses for everything else. You descr
 import { Canvas3D, Box3D } from '@motionscript/sdk/v1';
 
 Canvas3D({
-  width: 1600, height: 900, fill: '#0b0d12',
-  orbit: 65, elevation: 18, zoom: 7, fov: 45,
-  lights: [
-    { type: 'ambient', intensity: 0.4 },
-    { type: 'sun', intensity: 2.4, orbit: 37, elevation: 50 },
-  ],
+  width: 1600, height: 900, fill: '#e9ebee',
+  orbit: 65, elevation: 18, target: [0, 1, 0],
   children: [
-    Box3D({ width: 2, fill: 'tomato', roughness: 0.3 }),
+    Box3D({ width: 2, y: 1, fill: 'tomato', roughness: 0.3 }),
   ],
 })
 ```
 
-That is a complete 3D scene: a camera, two lights and a lit box on a dark background. The camera and lights are props of the viewport, the stage; each call builds a node, the same nodes a document's rows build.
+That is a complete 3D scene: a camera, and a box on its shadow in the light of a photo studio, which is what a new stage has. The camera, lights and surroundings are props of the viewport, the stage; each call builds a node, the same nodes a document's rows build.
 
 ## A 3D scene is a tree
 
@@ -33,8 +29,7 @@ export default {
   kind: 'composition',
   nodes: [
     { id: 'viewport', type: 'canvas3d', parentId: null, layerOrder: 0,
-      props: { fill: '#0b0d12', orbit: 65, elevation: 18, zoom: 7,
-        lights: [{ type: 'ambient', intensity: 0.4 }] } },
+      props: { fill: '#0b0d12', orbit: 65, elevation: 18, distance: 9 } },
     { id: 'rig', type: 'group3d', parentId: 'viewport', layerOrder: 0, props: {} },
     { id: 'box', type: 'box3d', parentId: 'rig', layerOrder: 0,
       props: { width: 2, fill: 'tomato' } },
@@ -78,7 +73,7 @@ The two never mix. Putting a `Box3D` inside a `Rect` throws, with a message poin
 
 ```ts
 Canvas3D({ width: 'fill', height: 'fill', cornerRadius: 24,
-  orbit: 65, elevation: 18, zoom: 7, lights: [{ type: 'ambient', intensity: 0.4 }], children: [
+  orbit: 65, elevation: 18, children: [
   Box3D({ width: 2, fill: 'tomato' }),
 
   Text({ text: 'FPS 60', fontSize: 32 }),
@@ -96,7 +91,7 @@ That is what lets 3D clip to shapes a rect cannot describe. Build the scene by h
 ```ts
 const scene = new Scene3D()
   .perspective({ position: [0, 2, 6], lookAt: 0, fov: 45 })
-  .light({ type: 'ambient', intensity: 0.4 })
+  .environment(Env.studio())
   .draw(new Graphics3D().box({ width: 2, fill: 'tomato' }));
 
 Ellipse({ width: 420, height: 420, fill: scene })
@@ -106,14 +101,15 @@ Rect({ fill: ['#0b0d12', scene] })
 
 A bare `Scene3D` coerces to a 3D fill the same way a bare CSS string coerces to a solid colour. Because it is one layer in the fill array, paint order, `opacity` and `blend` work as usual.
 
-A scene you build by hand has only what you put in it: the stage's camera and light rig on [`Canvas3D`](./canvas3d#the-stage) belong to that node, not to `Scene3D`.
+A scene you build by hand has only what you put in it: the stage's camera, studio and ground on [`Canvas3D`](./canvas3d#the-stage) belong to that node, not to `Scene3D`.
 
-## Six rules the vocabulary follows
+## Seven rules the vocabulary follows
 
 Each of these replaced a pair of fields that could disagree, and they are the quickest way to read a 3D scene you did not write.
 
 * **`fill` is what a surface is made of.** It takes the whole 2D fill chain: a colour, a gradient, an image, a 2D subtree, or a stack of blended layers. There is no `color` prop on a mesh node; writing one is an error that says so.
 * **Subdivision is always `segments`** (a number, or a per-axis tuple the shape documents), and a partial revolution is always **`startAngle` plus `sweep`**, in degrees, the pair `Ellipse` uses.
+* **A unit is a metre, and `1` is a well lit subject.** Lengths, the camera's distance and the width of a light are in metres; `intensity` is on [one scale](./scene#lights) for every kind of light.
 * **Axes are real props.** `x`/`y`/`z`, `rotationX/Y/Z` and `scaleX/Y/Z` are the props; `position`, `rotation` and `scale` distribute into them. That is why `to({ y: 3 })` moves one axis and leaves the others alone.
 * **`transparent` and `depthWrite` are derived** from `opacity`, the fill's alpha, an `opacity` picture or `glass`. `opacity: 0.5` on its own is enough.
 * **There is no `key`.** Identity is the node's id plus a content signature, so a builder that emits things conditionally reuses the right cache entry with nothing written by hand.
@@ -150,16 +146,9 @@ By convention `g` is a `Graphics2D` and `g3` is a `Graphics3D`. A scene routinel
 
 ## Angles are degrees
 
-Every angle in the 3D API (Euler rotations, camera orbit and field of view, spot cone angles, sweep arcs, texture rotation) is in degrees, matching 2D `rotation`. You never write `Math.PI`.
+Every angle in the 3D API (Euler rotations, camera orbit and field of view, a sun's place and width, spot cone angles, sweep arcs, texture rotation) is in degrees, matching 2D `rotation`. You never write `Math.PI`.
 
-## What renders today
-
-Some of what the types accept does nothing yet. Each is accepted and recorded without an error, renders exactly as if it were left out, and logs a warning once in development:
-
-* **`params` on a geometry or an environment** is not applied. It works on materials, lights and cameras. See [Escape hatches](./materials#escape-hatches-in-order).
-* **OBJ models** do not load. Only glTF and GLB do. See [Models](./objects#models).
-
-A line `weight` above `1` is also ignored by most WebGL implementations, with nothing substituted for it; draw a `Tube3D`.
+A line `weight` above `1` is ignored by most WebGL implementations, with nothing substituted for it; draw a `Tube3D`.
 
 ## What is cheap to animate
 

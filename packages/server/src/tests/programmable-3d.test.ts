@@ -29,7 +29,7 @@ function project(fill: unknown[] = []): ProjectDocument {
     const clip = {
         kind: 'composition', duration: 1,
         nodes: [
-            { id: 'view', type: 'canvas3d', parentId: null, layerOrder: 0, props: { width: 96, height: 64, fill, orbit: 90, elevation: 0, zoom: 4, tone: 'none' } },
+            { id: 'view', type: 'canvas3d', parentId: null, layerOrder: 0, props: { width: 96, height: 64, fill, orbit: 90, elevation: 0, distance: 4, fov: 45, tone: 'none' } },
             { id: 'puff', type: 'puff', parentId: 'view', layerOrder: 0, props: {} },
         ],
         commands: [{ id: 'b', type: 'blow', targetId: 'puff', at: 0, duration: 0.6, args: { wind: 1 } }],

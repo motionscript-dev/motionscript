@@ -5,13 +5,14 @@ import type { FillResolved } from "@/attributes/shape/fill/union";
 import { gridGeometry3D, type Grid3DOptions } from "@/components/builtins/three/grid-geometry3d";
 import type { BufferGeometry3D } from "@/render3d/geometry";
 import { Graphics3D } from "@/render3d/graphics3d";
-import { warmCanvas3D } from "@/render3d/resources";
+import { LENS_DEFAULTS, resolveCameraPlacement, type CameraData3D } from "@/render3d/camera";
 import { resolveShadows3D, type Shadows3D, type ToneMapping3D } from "@/render3d/scene-settings";
 import { Scene3D } from "@/render3d/scene3d";
 import type { Canvas3DFillResolved } from "@/attributes/shape/fill/implementations/canvas3d";
 import { isSurfaceTexture3D, resolveSurfaceSource } from "@/render3d/texture";
 import { forEachTexture3D } from "@/render3d/walk";
-import type { Loader, LoadTask, RenderContext2D, Type, Values } from "@/components/factory/api";
+import type { Loader, RenderContext2D, Type, Values } from "@/components/factory/api";
+import { focusDistance3D, focusEntry, fStopEntry } from "@/components/modules/lens3d";
 import { commandsFor } from "@/components/factory/commands-for";
 import { Types } from "@/components/factory/types";
 import { internalsOf } from "@/components/factory/views";
@@ -19,20 +20,26 @@ import * as Corners from "@/components/modules/corners";
 import * as Paint from "@/components/modules/paint";
 import { environmentData, environmentEntry, environmentTo, environmentToFrame } from "@/components/modules/environment3d";
 import { fogData, fogEntry, fogTo, fogToFrame } from "@/components/modules/fog3d";
-import { lightsEntry, lightStage, lightTo, lightToFrame } from "@/components/modules/lights3d";
+import { howLit, lightsEntry, lightStage, lightTo, lightToFrame } from "@/components/modules/lights3d";
 import { postData, postEntry, postTo, postToFrame } from "@/components/modules/post3d";
 
 export { STAGE_ENVIRONMENT_DEFAULTS, STAGE_ENVIRONMENT_TYPES } from "@/components/modules/environment3d";
 export { STAGE_FOG_DEFAULTS, STAGE_FOG_TYPES } from "@/components/modules/fog3d";
-export { STAGE_LIGHT_DEFAULTS, STAGE_LIGHT_TYPES, stageRig } from "@/components/modules/lights3d";
+export { stageRig } from "@/components/modules/lights3d";
+export { LIGHT_DEFAULTS as STAGE_LIGHT_DEFAULTS, LIGHT_TYPES as STAGE_LIGHT_TYPES } from "@/render3d/light";
 export { STAGE_POST_DEFAULTS, STAGE_POST_TYPES } from "@/components/modules/post3d";
+export { STAGE_REMOVED as removed } from "@/components/modules/stage-kinds3d";
 import { choice, optionalNumber, optionalVector3 } from "@/components/modules/three-entries";
 
 /**
  * A viewport onto its 3D children, and everything scene-wide about them: the
- * camera, the lights, the air (fog) and the sky (environment), the floor grid
- * and the render settings. A child camera, light, fog or environment node still
- * takes over its part, as it always has; those nodes are deprecated.
+ * camera and its lens, the lights, the air (fog) and what is all around
+ * (environment), what the scene stands on, the floor grid and the render
+ * settings. A child that sets a camera, lights, fog or an environment takes
+ * over that part.
+ *
+ * With nothing set a scene is in a photo studio, on a ground that shows only its
+ * shadow, seen through a 50 mm lens. Lengths are metres.
  */
 
 function color3D(initial: Color): Type<Color, NormalizedColor> {
@@ -49,20 +56,28 @@ function namedShadows(value: Shadows3D): Shadows3D {
 export const state = {
     orbit: Types.number(35, { step: 1, unit: "°" }),
     elevation: Types.number(20, { min: -89, max: 89, step: 1, unit: "°" }),
-    zoom: Types.number(12, { min: 0.01, step: 0.1 }),
-    fov: Types.custom(45),
+    /** How far the camera is from what it looks at. */
+    distance: Types.number(8, { min: 0.001, step: 0.1 }),
+    /** The focal length, in millimetres on a sensor `sensor` wide, or how many degrees it sees from top to bottom, which wins. */
+    lens: Types.number(LENS_DEFAULTS.lens, { min: 8, max: 800, step: 1, unit: "mm" }),
+    sensor: Types.number(LENS_DEFAULTS.sensor, { min: 4, max: 70, step: 1, unit: "mm" }),
+    fov: optionalNumber({ min: 1, max: 160, step: 1, unit: "°" }),
+    /** What is out of focus blurs from `fStop` on: 1.4 a lot, 16 hardly. Unset, everything is sharp. */
+    fStop: fStopEntry(),
+    /** What is sharp: a distance, a point or a node's id; what the camera looks at while unset. */
+    focus: focusEntry(),
     /** Perspective, or orthographic: parallel rays, `frustumHeight` units tall. */
     projection: Types.oneOf(["perspective", "orthographic"] as const),
     frustumHeight: Types.number(10, { min: 0.01, step: 0.1 }),
     /** The point the camera looks at and orbits; the origin while unset. */
     target: optionalVector3("origin"),
     lights: lightsEntry(),
-    /** The air. A fill list is its first solid colour, thickening from `fogNear` to `fogFar` away from the camera; empty is clear air. */
+    /** The air. */
     fog: fogEntry(),
-    fogNear: Types.number(8, { min: 0, step: 0.5 }),
-    fogFar: Types.number(30, { min: 0, step: 0.5 }),
-    /** The surroundings that light the scene and may show behind it. A fill list is an image fill's picture (a 360° panorama); empty is none. */
+    /** The surroundings that light the scene and may show behind it: a product studio while unset, dimmed to a fill beside lights of the stage's own. */
     environment: environmentEntry(),
+    /** What the scene stands on, which shows only the shadows on it: at a height, or (`true`) at 0 or under what reaches lower. */
+    ground: Types.custom<boolean | number>(true, { kind: "ground3d", lerp: (from, to, t) => (typeof from === "number" && typeof to === "number" ? from + (to - from) * t : t < 1 ? from : to) }),
     showGrid: Types.custom(false),
     gridSize: Types.custom(40),
     gridDivisions: Types.custom(40),
@@ -76,9 +91,10 @@ export const state = {
     gridFadeColor: color3D("#0b0d12"),
     maxPixelRatio: Types.custom(2),
     antialias: Types.custom(true),
-    shadows: choice<Shadows3D>(false, ["off", "low", "medium", "high"], namedShadows),
-    tone: choice<ToneMapping3D | undefined>(undefined, ["aces", "agx", "neutral", "reinhard", "cineon", "linear", "none"]),
-    exposure: optionalNumber({ min: 0, step: 0.05 }),
+    shadows: choice<Shadows3D>("medium", ["off", "low", "medium", "high"], namedShadows),
+    tone: choice<ToneMapping3D | undefined>(undefined, ["agx", "aces", "neutral", "reinhard", "cineon", "linear", "none"]),
+    /** In stops: +1 is twice as bright. */
+    exposure: Types.number(0, { min: -10, max: 10, step: 0.25 }),
     post: postEntry(),
     /** Motion blur on export, in degrees the shutter stays open per frame (180 is a film camera's), centred on the frame; 0 is none. Needs an export that samples each frame. */
     shutter: Types.number(0, { min: 0, max: 720, step: 15, unit: "°" }),
@@ -86,8 +102,12 @@ export const state = {
 
 export const commands = commandsFor(state, {
     /** Swing the default camera: only the angles given move. */
-    orbitTo: { args: ["orbit", "elevation", "zoom"] },
+    orbitTo: { args: ["orbit", "elevation", "distance"] },
     lookTo: { args: ["target"] },
+    /** Zoom, or open and close the aperture. */
+    lensTo: { args: ["lens", "fov", "fStop"] },
+    /** Pull the focus to a distance, a point or a node. */
+    focusTo: { args: ["focus"] },
     /** Move one of the lights, by its place in the list: only the fields given move, each from where it stands. */
     lightTo: {
         args: lightTo.args,
@@ -129,29 +149,37 @@ export const commands = commandsFor(state, {
 
 type ViewState = Values<typeof state> & { readonly fill: FillResolved[] };
 
-const loadThreeRuntime: LoadTask = async () => {
-    await warmCanvas3D();
-};
-
 /**
- * The 3D runtime, warmed before the first frame, what `extend` draws and what
- * the state's `post` passes, `environment` and `fog` read: pass the `extend` your render hands
- * {@link draw}, so its textures, models and surfaces load before a frame needs
- * them, as a 3D child's own drawing does.
+ * What a view loads before a frame needs it: how it shades (shadows, the ground,
+ * post passes), what its `environment` and `fog` read, and what `extend` draws.
+ * Pass the `extend` your render hands {@link draw}.
  */
-export function load(loader: Loader, extend?: (scene: Scene3D) => void, s?: Pick<ViewState, "post"> & Partial<Pick<ViewState, "environment" | "fog">>): void {
-    loader.task("three:runtime", loadThreeRuntime);
-    const post = postData(s?.post);
-    const sky = environmentData(s?.environment);
-    const air = s?.fog && fogData(s.fog, 0, 0);
-    if (!extend && post.length === 0 && !sky && !air) return;
+export function load(loader: Loader, extend?: (scene: Scene3D) => void, s: Partial<Pick<ViewState, "post" | "environment" | "fog" | "shadows" | "ground">> = {}): void {
+    const sky = environmentData(s.environment);
+    const air = s.fog && fogData(s.fog, 1);
     const scene = new Scene3D();
-    if (post.length > 0) scene.post(post);
+    standOn(scene, s);
     extend?.(scene);
     if (sky && scene.environmentDescriptor() === null) scene.environment(sky);
     if (air && scene.fogDescriptor() === null) scene.fog(air);
     const fill: Canvas3DFillResolved = { type: "canvas3D", scene };
     loader.fill(fill);
+}
+
+/** What a scene stands on and is shaded with, which its look says before a frame needs it. */
+function standOn(scene: Scene3D, s: Partial<Pick<ViewState, "post" | "shadows" | "ground">>): void {
+    const post = postData(s.post);
+    if (post.length > 0) scene.post(post);
+    const shadows = resolveShadows3D(s.shadows ?? "medium");
+    if (shadows) scene.shadows(shadows);
+    scene.ground(s.ground ?? true);
+}
+
+/** How far off what `camera` looks at is. */
+function looksAt(camera: CameraData3D | null): number | undefined {
+    if (!camera) return undefined;
+    const { position, lookAt } = resolveCameraPlacement(camera);
+    return lookAt && Math.hypot(position.x - lookAt.x, position.y - lookAt.y, position.z - lookAt.z);
 }
 
 const grids = new WeakMap<object, { readonly key: string; readonly geometry: BufferGeometry3D }>();
@@ -164,15 +192,12 @@ const grids = new WeakMap<object, { readonly key: string; readonly geometry: Buf
 export function scene(ctx: RenderContext2D, s: ViewState, extend?: (scene: Scene3D) => void): Scene3D | null {
     const scene = ctx.scene3D();
     const hasChildren = scene.ops().length > 0;
-    const shadows = resolveShadows3D(s.shadows);
-    if (shadows) scene.shadows(shadows);
-    if (s.tone !== undefined || s.exposure !== undefined) scene.tone({ mapping: s.tone, exposure: s.exposure });
-    const post = postData(s.post);
-    if (post.length > 0) scene.post(post);
-    const air = fogData(s.fog, s.fogNear, s.fogFar);
-    if (air && scene.fogDescriptor() === null) scene.fog(air);
-    const sky = environmentData(s.environment);
-    if (sky && scene.environmentDescriptor() === null) scene.environment(sky);
+    standOn(scene, s);
+    if (s.tone !== undefined || s.exposure !== 0) scene.tone({ mapping: s.tone, exposure: s.exposure });
+    if (!scene.ops().some((op) => op.kind === "light")) lightStage(scene, s.lights);
+    const own = scene.environmentDescriptor();
+    if (own === null) scene.environment(environmentData(s.environment, howLit(scene)) ?? null);
+    if (scene.fogDescriptor() === null) scene.fog(fogData(s.fog, looksAt(scene.cameraDescriptor()) ?? s.distance) ?? null);
     const fog = scene.fogDescriptor();
     if (fog && fog.color === undefined && fog.shader === undefined) {
         const base = firstSolid(s.fill);
@@ -185,14 +210,15 @@ export function scene(ctx: RenderContext2D, s: ViewState, extend?: (scene: Scene
             material: { type: "lineBasic", vertexColors: true, toneMapped: false },
         }));
     }
-    // A sky shown behind the scene is something to see with nothing in it.
-    if (!extend && scene.isEmpty() && !hasChildren && !scene.environmentDescriptor()?.background) return null;
+    if (!extend && scene.isEmpty() && !hasChildren) return null;
     if (scene.cameraDescriptor() === null) {
-        const place = { orbit: cameraOrbit(s.orbit), elevation: s.elevation, distance: s.zoom, ...(s.target ? { target: s.target } : {}) };
+        const place = { orbit: cameraOrbit(s.orbit), elevation: s.elevation, distance: s.distance, ...(s.target ? { target: s.target } : {}) };
         if (s.projection === "orthographic") scene.orthographic({ ...place, frustumHeight: s.frustumHeight });
-        else scene.perspective({ ...place, fov: s.fov });
+        else {
+            const camera = { ...place, type: "perspective" as const, sensor: s.sensor, ...(s.fov === undefined ? { lens: s.lens } : { fov: s.fov }) };
+            scene.camera(s.fStop === undefined ? camera : { ...camera, fStop: s.fStop, focus: focusDistance3D(scene, camera, s.focus) });
+        }
     }
-    if (!scene.ops().some((op) => op.kind === "light")) lightStage(scene, s.lights);
     extend?.(scene);
     return scene.isEmpty() ? null : scene;
 }

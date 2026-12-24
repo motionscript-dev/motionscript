@@ -31,7 +31,7 @@ function stage(tower = 3) {
         tracks: [{
             id: 't', duration: 1, clip: {
                 kind: 'composition', duration: 1, commands: [], nodes: [
-                    { id: 'stage', type: 'canvas3d', parentId: null, layerOrder: 0, props: { width: 400, height: 300, orbit: 90, elevation: 0, zoom: 12, fov: 30, target: [0, 1.5, 0] } },
+                    { id: 'stage', type: 'canvas3d', parentId: null, layerOrder: 0, props: { width: 400, height: 300, orbit: 90, elevation: 0, distance: 12, fov: 30, target: [0, 1.5, 0] } },
                     block('ground', [30, 0.1, 30], [0, -0.05, 0], 0), block('block', [2, 1, 1], [-1, 0.5, 0], 1), block('tower', [1, tower, 1], [0.5, tower / 2, 0], 2),
                 ],
             },
@@ -174,7 +174,7 @@ describe('compare', () => {
 
     it('takes a camera by a stage\'s props, and shows no score without a mask', async (context) => {
         if (!canRender) context.skip();
-        write('front.json', { orbit: 60, elevation: 10, zoom: 14, target: [0, 1, 0], fov: 30 });
+        write('front.json', { orbit: 60, elevation: 10, distance: 14, target: [0, 1, 0], fov: 30 });
         const { json } = await run('compare', '--reference', mask(3), '--camera', 'front.json', '--node', 'tower', ...SOFTWARE);
         expect(json.comparison).toBeNull();
         expect(json.camera).toMatchObject({ type: 'perspective', distance: 14 });

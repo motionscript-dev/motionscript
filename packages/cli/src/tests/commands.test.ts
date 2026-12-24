@@ -549,7 +549,7 @@ describe('motionscript', () => {
         ].join('\n');
         writeFiles(path.join(dir, 'components'), { 'tower/node.tsx': tower('tower', ''), 'wrong/node.tsx': tower('wrong', '.bevel({ size: -1 })') });
         const stage = (type: string) => [
-            { id: 'stage', type: 'canvas3d', parentId: null, layerOrder: 3, props: { width: 1920, height: 1080, fill: '#000000', orbit: 90, elevation: 0, zoom: 12, target: [0, 1.5, 0] } },
+            { id: 'stage', type: 'canvas3d', parentId: null, layerOrder: 3, props: { width: 1920, height: 1080, fill: '#000000', orbit: 90, elevation: 0, distance: 12, fov: 45, target: [0, 1.5, 0] } },
             { id: 'it', type, parentId: 'stage', layerOrder: 0, props: { floors: 3 } },
         ];
         const good = withNodes(dir, 'tower.json', stage('tower'));

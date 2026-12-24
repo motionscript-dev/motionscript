@@ -20,7 +20,7 @@ async function open(draw: (ctx: { environment(e: unknown): void; light(l: unknow
     const document_: CompositionDocument = comp(
         [
             node("bg", "rect", { width: "fill", height: "fill", fill: "#101418" }),
-            node("view", "canvas3d", { width: "fill", height: "fill", fill: [], orbit: 90, elevation: 0, zoom: 4, tone: "none", lights: [], ...stage }, null, 1),
+            node("view", "canvas3d", { width: "fill", height: "fill", fill: [], orbit: 90, elevation: 0, distance: 4, fov: 45, tone: "none", environment: { type: "none" }, shadows: "off", ...stage }, null, 1),
             node("it", "probe", {}, "view"),
         ] as never,
         [],
@@ -147,9 +147,9 @@ describe("the built-in post passes", () => {
         .box({ width: 2, height: 2, depth: 2, position: [0, 1, 0], material });
     const open_ = (post: unknown, material: Material3D = Mat.lit({ shading: "unlit", fill: "#ffffff" })) => open((ctx) => {
         // A matte white surface under it is white.
-        ctx.light({ type: "ambient", intensity: Math.PI });
+        ctx.light({ type: "ambient", intensity: 1 });
         ctx.draw(walls(material));
-    }, { post, elevation: 30, zoom: 6 });
+    }, { post, elevation: 30, distance: 6, fov: 45 });
     const darkest = (at: (x: number, y: number) => number[]) => {
         let low = 255;
         for (let y = 20; y < 60; y++) for (let x = 20; x < 76; x++) low = Math.min(low, at(x, y)[0]);
@@ -179,14 +179,14 @@ describe("the built-in post passes", () => {
     });
 
     it("blur what is out of focus", async () => {
-        const edge = async (post: unknown) => {
-            const scene = await open((ctx) => ctx.draw(new Graphics3D().box({ width: 2, height: 8, depth: 0.1, material: Mat.lit({ shading: "unlit", fill: "#ffffff" }) })), { post });
+        const edge = async (focus: number) => {
+            const scene = await open((ctx) => ctx.draw(new Graphics3D().box({ width: 2, height: 8, depth: 0.1, material: Mat.lit({ shading: "unlit", fill: "#ffffff" }) })), { fStop: 1, focus });
             const at = await scene.frame(0);
             let soft = 0;
             for (let x = 0; x < 96; x++) if (at(x, 32)[0] > 30 && at(x, 32)[0] < 240) soft++;
             return soft;
         };
-        const sharp = await edge(Post.dof({ focus: 4, aperture: 0.5, maxBlur: 0.1 }));
-        expect(await edge(Post.dof({ focus: 1, aperture: 0.5, maxBlur: 0.1 }))).toBeGreaterThan(sharp + 4);
+        const sharp = await edge(4);
+        expect(await edge(0.3)).toBeGreaterThan(sharp + 4);
     });
 });

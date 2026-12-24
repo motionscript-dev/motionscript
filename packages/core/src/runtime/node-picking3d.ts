@@ -3,7 +3,7 @@ import { Node3D, parentPlacementOf } from "@/components/trees/three/node3d";
 import type { Node2D } from "@/components/trees/2d/node2d";
 import type { Vector2 } from "@/attributes/layout/vector2";
 import { applyToPoint, invert, type Matrix2D } from "@/attributes/layout/matrix2d";
-import { resolveCameraPlacement, type CameraData3D } from "@/render3d/camera";
+import { fieldOfView3D, resolveCameraPlacement, type CameraData3D } from "@/render3d/camera";
 import type { Scene3D, Scene3DOp } from "@/render3d/scene3d";
 import type { Transform3D } from "@/render3d/transform";
 import {
@@ -470,11 +470,11 @@ const DEFAULT_FAR = 1000;
 
 function projectionMatrix(descriptor: CameraData3D | null, aspect: number): Matrix4 {
     if (descriptor === null) {
-        return perspective4(DEFAULT_FOV, aspect, DEFAULT_NEAR, DEFAULT_FAR, 1);
+        return perspective4(DEFAULT_FOV, aspect, DEFAULT_NEAR, DEFAULT_FAR);
     }
     if (descriptor.type === "perspective") {
         return perspective4(
-            descriptor.fov ?? DEFAULT_FOV,
+            fieldOfView3D(descriptor, aspect),
             /**
              * Always the node's own aspect: overriding it stretched the render, so a gizmo could only be wrong by
              * agreeing with one.
@@ -482,7 +482,6 @@ function projectionMatrix(descriptor: CameraData3D | null, aspect: number): Matr
             aspect,
             descriptor.near ?? DEFAULT_NEAR,
             descriptor.far ?? DEFAULT_FAR,
-            descriptor.zoom ?? 1,
         );
     }
     /**
@@ -497,7 +496,6 @@ function projectionMatrix(descriptor: CameraData3D | null, aspect: number): Matr
         -halfHeight,
         descriptor.near ?? DEFAULT_NEAR,
         descriptor.far ?? DEFAULT_FAR,
-        descriptor.zoom ?? 1,
     );
 }
 

@@ -92,6 +92,8 @@ pub(super) struct Extent {
     pub(super) inside: Option<(Vec3, Vec3)>,
     /// What casts shadows or has them fall on it.
     pub(super) bodies: Vec<shadows::Body>,
+    /// The lowest point of what is drawn, but for a picture painted all around.
+    pub(super) lowest: Option<f32>,
 }
 
 /// One draw's geometry and where its copies stand.
@@ -176,6 +178,7 @@ impl Renderer3D {
     pub(super) fn place(&mut self, scene: &Scene) -> (Vec<Placed>, Extent) {
         let mut placed = Vec::with_capacity(scene.draws.len());
         let mut bounds: Option<(Vec3, Vec3)> = None;
+        let mut lowest: Option<f32> = None;
         let mut certain = true;
         let mut bodies = Vec::new();
         // Bodies nothing says the place of: they may be anywhere among the rest.
@@ -226,6 +229,9 @@ impl Renderer3D {
             }
             if let Some((lo, hi)) = within {
                 bounds = Some(bounds.map_or((lo, hi), |(a, b)| (a.min(lo), b.max(hi))));
+                if !d.materials.iter().all(backdrop) {
+                    lowest = Some(lowest.map_or(lo.y, |y| y.min(lo.y)));
+                }
             }
             let casts = casts_shadow(d);
             // Only what is lit can be in a shadow.
@@ -248,7 +254,18 @@ impl Renderer3D {
             let room = Vec3::splat((hi - lo).max_element() * 0.25);
             bodies.extend(lost.into_iter().map(|(casts, receives)| shadows::Body { lo: lo - room, hi: hi + room, casts, receives }));
         }
-        (placed, Extent { span: bounds.map(|(a, b)| (b - a).max_element()), inside: bounds.filter(|_| certain), bodies })
+        (placed, Extent { span: bounds.map(|(a, b)| (b - a).max_element()), inside: bounds.filter(|_| certain), bodies, lowest })
+    }
+
+    /// The scene's last draw is its ground, which came after all else was placed.
+    pub(super) fn place_ground(&mut self, scene: &Scene, placed: &mut Vec<Placed>, extent: &mut Extent) {
+        let d = scene.draws.last().unwrap();
+        let (geom, laid) = self.ensure_geometry(&d.geometry, Mode::Tri, None);
+        let (a, b) = (d.world.transform_point3(Vec3::new(-0.5, -0.5, 0.0)), d.world.transform_point3(Vec3::new(0.5, 0.5, 0.0)));
+        let (lo, hi) = (a.min(b), a.max(b));
+        extent.bodies.push(shadows::Body { lo, hi, casts: false, receives: true });
+        extent.inside = extent.inside.map(|(x, y)| (x.min(lo), y.max(hi)));
+        placed.push(Placed { draw: scene.draws.len() - 1, geom, laid, instances: vec![d.world], within: Some((lo, hi)) });
     }
 
     #[allow(clippy::too_many_arguments)]

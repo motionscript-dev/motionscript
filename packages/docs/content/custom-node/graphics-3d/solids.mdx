@@ -27,7 +27,7 @@ export const Shelf = component3d({
 });
 ```
 
-A solid is a value. Every call gives a new one and leaves the old one as it was, so keep a part in a `const` and use it as often as you like. Lengths are scene units, angles are degrees, y is up.
+A solid is a value. Every call gives a new one and leaves the old one as it was, so keep a part in a `const` and use it as often as you like. Lengths are metres, angles are degrees, y is up.
 
 `shape(solid, options)` takes the same flat options as `box` and `sphere`: a placement, a `fill` and the other [material fields](./objects#material-shorthand). `Mesh3D({ geometry: solid })`, `Instances3D` and `Geo.edges(solid)` take a solid too.
 

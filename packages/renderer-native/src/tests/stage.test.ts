@@ -1,0 +1,183 @@
+import { describe, expect, it } from "vitest";
+import { Env, fieldOfView3D, Graphics3D, kelvin3D, Mat, Post, Scene3D, subframeSamples, type CameraData3D, type LightData3D, type PerspectiveCameraData3D, type Subframe } from "@motionscript/core";
+import { Box3D, Canvas3D, collectBoxes, type NodeBox } from "@motionscript/core/sdk";
+import { adapter, lab, linear, most } from "./lab.js";
+
+/** The lights' one scale, and the camera's lens, against what they promise. */
+
+const white = Mat.lit({ fill: "#ffffff", roughness: 1 });
+type Lab = ReturnType<typeof lab>;
+
+describe.skipIf(!adapter)("a light", { timeout: 60_000 }, () => {
+    /** What a white card at the origin that faces the light sends back, linear. */
+    const card = async (one: Lab, light: LightData3D, scale = 1): Promise<[number, number, number]> => {
+        const size = 0.02 * scale;
+        const scene = new Scene3D()
+            .orthographic({ position: [0, 0, 50 * scale], target: [0, 0, 0], frustumHeight: size })
+            .tone({ mapping: "none" });
+        scene.begin({ id: "scaled", transform: { scale } });
+        scene.light(light).draw(new Graphics3D().plane({ width: 1, height: 1, material: white }));
+        scene.end();
+        const px = await one.draw(scene), at = (48 * 96 + 48) * 4;
+        return [linear(px[at]!), linear(px[at + 1]!), linear(px[at + 2]!)];
+    };
+    /** Each kind where its strength is measured: in front of the card, which faces +z. */
+    const KINDS: Record<string, (intensity: number, more?: object) => LightData3D> = {
+        ambient: (intensity, more) => ({ type: "ambient", intensity, ...more }),
+        sun: (intensity, more) => ({ type: "sun", orbit: 90, elevation: 0, intensity, ...more }),
+        sky: (intensity) => ({ type: "sky", sky: "#ffffff", ground: "#ffffff", intensity }),
+        lamp: (intensity, more) => ({ type: "lamp", position: [0, 0, 1], intensity, ...more }),
+        spot: (intensity, more) => ({ type: "spot", position: [0, 0, 7], target: [0, 0, 0], intensity, ...more }),
+        softBox: (intensity, more) => ({ type: "softBox", position: [0, 0, 3], target: [0, 0, 0], intensity, ...more }),
+    };
+
+    it("of any kind lights a white card to its strength, in a scene of any scale", async () => {
+        const one = lab();
+        for (const [kind, of] of Object.entries(KINDS)) for (const strength of [0.1, 0.5, 0.9]) for (const scale of [1, 0.01, 100]) {
+            for (const v of await card(one, of(strength), scale)) expect(v / strength, `${kind} ${strength} x ${scale}`).toBeCloseTo(1, 1.5);
+        }
+        one.free();
+    });
+
+    it("at a target is as strong however far off and however large", async () => {
+        const one = lab();
+        for (const away of [1, 4, 40]) {
+            expect((await card(one, KINDS.spot!(0.5, { position: [0, 0, away] })))[0], `spot ${away}`).toBeCloseTo(0.5, 1.7);
+            for (const width of [0.2, 2, 4]) expect((await card(one, KINDS.softBox!(0.5, { position: [0, 0, away], width, height: width / 2 })))[0], `soft box ${width} at ${away}`).toBeCloseTo(0.5, 1.7);
+        }
+        // From there it falls off with the square of the distance.
+        expect((await card(one, KINDS.lamp!(0.9, { position: [0, 0, 2] })))[0]).toBeCloseTo(0.225, 1.9);
+        expect((await card(one, KINDS.lamp!(0.9, { position: [0, 0, 3] })))[0]).toBeCloseTo(0.1, 1.9);
+        one.free();
+    });
+
+    it("of another colour temperature is as bright", async () => {
+        const one = lab();
+        for (const kelvin of [2700, 5600, 9000]) {
+            const seen = await card(one, KINDS.sun!(0.3, { temperature: kelvin }));
+            seen.forEach((v, i) => expect(v, `${kelvin}`).toBeCloseTo(0.3 * kelvin3D(kelvin)[i]!, 1.9));
+        }
+        one.free();
+    });
+});
+
+describe.skipIf(!adapter)("a camera's lens", { timeout: 180_000 }, () => {
+    const N = 480;
+    /** A card half black and half white, `far` metres away, which fills the picture. */
+    const edge = (camera: Partial<PerspectiveCameraData3D>, far: number) => new Scene3D()
+        .perspective({ position: [0, 0, 0], target: [0, 0, -1], ...camera })
+        .draw(new Graphics3D()
+            .plane({ width: far * 4, height: far * 4, position: [-far * 2, 0, -far], material: Mat.lit({ fill: "#000000", shading: "unlit" }) })
+            .plane({ width: far * 4, height: far * 4, position: [far * 2, 0, -far], material: Mat.lit({ fill: "#ffffff", shading: "unlit" }) }));
+
+    /** How wide the edge in the middle of a picture is blurred, in pixels: the disk whose blur has its variance. */
+    const wide = (light: (i: number) => number) => {
+        const row = Array.from({ length: N }, (_, x) => light(N * (N / 2) + x));
+        let sum = 0, first = 0, second = 0;
+        for (let x = 1; x < N; x++) {
+            const step = row[x]! - row[x - 1]!;
+            sum += step; first += step * x; second += step * x * x;
+        }
+        return 4 * Math.sqrt(Math.max(second / sum - (first / sum) ** 2 - 1 / 12, 0));
+    };
+    const preview = async (one: Lab, scene: Scene3D) => {
+        const px = await one.draw(scene);
+        return wide((i) => linear(px[i * 4]!));
+    };
+    const exported = async (one: Lab, scene: () => Scene3D) => {
+        const sum = new Float32Array(N * N), samples = subframeSamples(64) as Subframe[];
+        for (const s of samples) {
+            const px = await one.draw(scene(), {}, undefined, s);
+            for (let i = 0; i < sum.length; i++) sum[i] += linear(px[i * 4]!) / samples.length;
+        }
+        return wide((i) => sum[i]!);
+    };
+    /** The thin lens: a point `far` away, in millimetres on the sensor, with `focus` sharp. */
+    const circle = (lens: number, fStop: number, focus: number, far: number) => (lens / fStop) * (Math.abs(far - focus) / far) * (lens / (focus * 1000 - lens));
+
+    it("blurs what is out of focus as a real one does, in a preview and in a sampled export", async () => {
+        const one = lab(N);
+        for (const [lens, fStop, focus, far] of [[50, 2.8, 1.5, 3], [50, 1.4, 1.5, 3], [50, 2.8, 1.5, 0.9], [85, 2, 3, 8]] as const) {
+            const scene = () => edge({ lens, fStop, focus }, far);
+            // A square picture is on 24 mm of the sensor's height.
+            const real = (circle(lens, fStop, focus, far) / 24) * N;
+            const name = `${lens} mm f/${fStop} at ${focus} m, ${far} m away: ${real} px`;
+            expect((await preview(one, scene())) / real, `preview, ${name}`).toBeCloseTo(1, 1);
+            expect((await exported(one, scene)) / real, `export, ${name}`).toBeCloseTo(1, 1);
+        }
+        one.free();
+    });
+
+    it("leaves all of it sharp in focus, and with no stop", async () => {
+        const one = lab(N);
+        expect(await preview(one, edge({ lens: 50, fStop: 1.4, focus: 3 }, 3))).toBeLessThan(1);
+        expect(await preview(one, edge({ lens: 50 }, 3))).toBeLessThan(1);
+        one.free();
+    });
+
+    it("is one, said as a focal length or as a field of view", async () => {
+        const one = lab(N);
+        const things = new Graphics3D().box({ position: [0.5, 0.2, -4], fill: "#c04030" }).sphere({ radius: 0.6, position: [-0.7, -0.1, -7], fill: "#3060c0" });
+        const seen = (camera: Partial<PerspectiveCameraData3D>) => one.draw(new Scene3D().perspective({ position: [0, 0, 0], target: [0, 0, -1], fStop: 2, focus: 4, ...camera }).environment(Env.studio()).draw(things));
+        for (const lens of [24, 50, 135]) expect(most(await seen({ lens }), await seen({ fov: fieldOfView3D({ lens }, 1) })), `${lens}`).toBeLessThanOrEqual(1);
+        one.free();
+    });
+});
+
+describe.skipIf(!adapter)("a scene with nothing said of its size", { timeout: 60_000 }, () => {
+    it("looks the same a tenth as large, a hundred times, or in miniature", async () => {
+        const one = lab(240);
+        const scene = (k: number, camera: Partial<CameraData3D> = {}) => new Scene3D()
+            .camera({ type: "perspective", orbit: 30, elevation: 20, distance: 6 * k, target: [0, 0.6 * k, 0], ...camera } as CameraData3D)
+            .environment(Env.studio()).shadows("medium").ground(true).post([Post.ssao()]).fog({ color: "#ffffff" })
+            .draw(new Graphics3D()
+                .sphere({ radius: 0.6 * k, position: [0, 0.6 * k, 0], fill: "#c04030" })
+                .box({ width: k, height: 0.4 * k, depth: k, position: [1.1 * k, 0.2 * k, 0], fill: "#ffffff" })
+                .box({ width: 0.3 * k, height: 1.5 * k, depth: 0.3 * k, position: [-1 * k, 0.75 * k, 0], fill: "#808080" }));
+        const at1 = await one.draw(scene(1));
+        for (const k of [0.01, 0.1, 100]) {
+            const other = await one.draw(scene(k));
+            const apart = at1.reduce((sum, v, i) => sum + Math.abs(v - other[i]!), 0) / at1.length;
+            expect(apart, `x ${k}`).toBeLessThan(0.05);
+        }
+        expect(one.issues()).toEqual([]);
+        one.free();
+    });
+});
+
+describe.skipIf(!adapter)("a stage", { timeout: 60_000 }, () => {
+    const N = 240;
+    it("is drawn where its nodes are picked, through any lens and in any unit", async () => {
+        const one = lab(N);
+        const [aside, ahead] = [{ x: 0.8, y: 0.3, z: -0.4 }, { x: -0.6, y: 0.2, z: 0.9 }];
+        for (const [name, k, props] of [
+            ["as it starts", 1, {}],
+            ["through a long lens", 1, { lens: 135, distance: 24, target: [0.1, 0.2, 0] }],
+            ["on another sensor", 1, { lens: 24, sensor: 24, distance: 6 }],
+            ["by its field of view", 1, { fov: 60, distance: 4 }],
+            ["with an open aperture", 1, { fStop: 16, focus: "aside" }],
+            ["orthographic", 1, { projection: "orthographic", frustumHeight: 4 }],
+            ["in miniature", 0.01, { distance: 0.08 }],
+            ["a hundred times as large", 100, { distance: 800 }],
+        ] as const) {
+            const box = (id: string, at: typeof aside, fill: string) => Box3D({ id, width: 0.6 * k, height: 0.4 * k, depth: 0.5 * k, x: at.x * k, y: at.y * k, z: at.z * k, material: { shading: "unlit" }, fill });
+            const stage = Canvas3D({ width: N, height: N, ...props, children: [box("aside", aside, "#ff0000"), box("ahead", ahead, "#00ff00")] } as never);
+            (stage as unknown as { layout(box: object, scope: object): void }).layout({ x: 0, y: 0, width: N, height: N }, {});
+            const boxes: NodeBox[] = [];
+            collectBoxes(stage as never, "", boxes, true);
+            const px = await one.draw((stage as unknown as { _scene3D(): Scene3D })._scene3D());
+            for (const channel of [0, 1]) {
+                let [left, right, top, bottom] = [N, 0, N, 0];
+                for (let i = 0; i < N * N; i++) {
+                    if (px[i * 4 + channel]! < 200 || px[i * 4 + 1 - channel]! > 60) continue;
+                    left = Math.min(left, i % N); right = Math.max(right, (i % N) + 1);
+                    top = Math.min(top, Math.floor(i / N)); bottom = Math.max(bottom, Math.floor(i / N) + 1);
+                }
+                const { center, width, height } = boxes.find((b) => b.path === String(channel))!, picked = { ...center, width, height };
+                const drawn = { x: (left + right) / 2 - N / 2, y: N / 2 - (top + bottom) / 2, width: right - left, height: bottom - top };
+                for (const key of ["x", "y", "width", "height"] as const) expect(Math.abs(drawn[key] - picked[key]), `${name}, ${key} of ${channel}: ${drawn[key]} for ${picked[key]}`).toBeLessThan(2.5);
+            }
+        }
+        one.free();
+    });
+});

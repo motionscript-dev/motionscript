@@ -56,7 +56,7 @@ describe('the Solids page', () => {
             kind: 'project' as const, name: 'p', fps: 30, viewport: { width: 640, height: 400 },
             tracks: [{ id: 't', duration: 1, clip: { kind: 'composition', duration: 1, commands: [], nodes: [
                 { id: 'view', type: 'canvas3d', parentId: null, layerOrder: 0, props: {
-                    width: 640, height: 400, fill: '#20242b', orbit: 60, elevation: 20, zoom: name === 'Shapes' || name === 'Wall' ? 11 : 5, fov: 35, target: [0, name === 'Shelf' ? 0.8 : 0, 0],
+                    width: 640, height: 400, fill: '#20242b', orbit: 60, elevation: 20, distance: name === 'Shapes' || name === 'Wall' ? 11 : 5, fov: 35, target: [0, name === 'Shelf' ? 0.8 : 0, 0],
                     environment: { type: 'studio' }, lights: [{ type: 'sun', intensity: 2, orbit: 30, elevation: 45 }],
                 } },
                 ...rows,

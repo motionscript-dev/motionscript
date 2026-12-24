@@ -13,6 +13,11 @@ export function isLitMaterial3D(material: Material3D): material is LitMaterial3D
     return material.type === undefined || material.type === "lit";
 }
 
+/** Whether the scene's tone mapping and exposure change `material`'s colour: what takes no light is the very colour it says. */
+export function toneMapped3D(material: { readonly type?: string; readonly shading?: string; readonly toneMapped?: boolean }): boolean {
+    return material.toneMapped ?? !(material.shading === "unlit" || ["lineBasic", "lineDashed", "points", "sprite"].includes(material.type ?? "lit"));
+}
+
 // ─── Over one another ────────────────────────────────────────────────────────
 
 const stated = (from: object): Bag => Object.fromEntries(Object.entries(from).filter(([, value]) => value !== undefined));

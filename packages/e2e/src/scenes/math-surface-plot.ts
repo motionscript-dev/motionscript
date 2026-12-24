@@ -17,7 +17,7 @@ export default scene((stage) => {
             ref: view,
             width: 640,
             height: 460,
-            zoom: 11,
+            distance: 19,
             fill: [],
             fontFamily: 'Inter',
             labels: true,

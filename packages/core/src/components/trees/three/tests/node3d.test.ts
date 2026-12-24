@@ -172,18 +172,15 @@ describe('Node3D animation', () => {
 
     // `lookAt`, a camera's `target` and a light's `target` carried no tween, so a
     // `to` on them left the prop where it started with no error.
-    it('interpolates lookAt, a camera target and a light target', () => {
+    it('interpolates lookAt and a camera target', () => {
         const box = attached(new Box3D({ lookAt: [0, 0, 0] }));
         const camera = attached(new SceneCamera({ target: [0, 0, 0] }));
-        const light = attached(new SceneLight({ type: 'directional', target: [0, 0, 0] }));
 
         box._prepareStep({ lookAt: [0, 10, 0] } as never, 1).seek(0.5);
         camera._prepareStep({ target: [4, 0, 0] } as never, 1).seek(0.5);
-        light._prepareStep({ target: [0, 0, 6] } as never, 1).seek(0.5);
 
         expect(box.lookAt).toMatchObject({ x: 0, y: 5, z: 0 });
         expect(camera.target).toMatchObject({ x: 2, y: 0, z: 0 });
-        expect(light.target).toMatchObject({ x: 0, y: 0, z: 3 });
     });
 
     it('tweens an unset target from the origin, and holds an unset lookAt until the end', () => {
@@ -359,11 +356,12 @@ describe('mixing the two trees', () => {
         expect(scene.cameraDescriptor()).toBeNull();
     });
 
-    it('a Canvas3D with a 3D child still gets the default camera and rig', () => {
+    it('a Canvas3D with a 3D child still gets the default camera and studio', () => {
         const scene = new Canvas3D({ children: [new Box3D()] })._scene3D();
         expect(scene.isEmpty()).toBe(false);
         expect(scene.cameraDescriptor()).not.toBeNull();
-        expect(scene.ops().filter((o) => o.kind === 'light')).toHaveLength(3);
+        expect(scene.ops().filter((o) => o.kind === 'light')).toEqual([]);
+        expect(scene.environmentDescriptor()?.studio).toBeDefined();
     });
 
     it('a Canvas3D with no 3D children still draws its grid when asked to', () => {

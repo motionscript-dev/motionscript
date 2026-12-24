@@ -344,9 +344,9 @@ export {
 } from '../render3d';
 export type { Canvas3DProps } from '../components/builtins/three/canvas3d';
 export type {
-    StageLight3D, StageLightType3D, AmbientStageLight3D, SunStageLight3D, SkyStageLight3D,
-    LampStageLight3D, SpotStageLight3D, SoftBoxStageLight3D, StageLightResolved3D,
+    StageLight3D, StageLightType3D, StageLightResolved3D,
 } from '../components/modules/lights3d';
+export type { FocusValue3D, StageFocus3D } from '../components/modules/lens3d';
 export type { EnvironmentEntryValue3D, StageEnvironment3D, StageEnvironmentType3D } from '../components/modules/environment3d';
 export type { FogEntryValue3D, StageFog3D, StageFogType3D } from '../components/modules/fog3d';
 export type { PostEntryValue3D } from '../components/modules/post3d';
@@ -427,6 +427,13 @@ export type {
     SurfaceSource3D,
     ResolvedSurfaceSource,
     LightData3D,
+    AmbientLight3D,
+    SunLight3D,
+    SkyLight3D,
+    LampLight3D,
+    SpotLight3D,
+    SoftBoxLight3D,
+    Lens3D,
     CameraData3D,
     FogData3D,
     EnvironmentData3D,

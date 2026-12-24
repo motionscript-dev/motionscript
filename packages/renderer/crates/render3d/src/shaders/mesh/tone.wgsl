@@ -24,10 +24,21 @@ fn aces_filmic(c0: vec3<f32>, exposure: f32) -> vec3<f32> {
     return saturate(c);
 }
 
-fn agx_contrast(x: vec3<f32>) -> vec3<f32> {
-    let x2 = x * x;
-    let x4 = x2 * x2;
-    return 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232;
+// AgX's curve, on stops from middle grey: that comes out as it is, half of a white card's light three quarters of the
+// page's white and the card itself nine tenths, so paper is white with room for a highlight over it. Three stops over the
+// card is all white, ten under it black.
+const AGX_GREY: f32 = 0.465;
+const AGX_SLOPE: f32 = 0.19;
+// What each end bends towards, so that it lands on 1 and 0 there.
+const AGX_SHOULDER: f32 = 0.5401;
+const AGX_TOE: f32 = 0.5965;
+
+fn agx_contrast(stops: vec3<f32>) -> vec3<f32> {
+    let up = AGX_SLOPE * max(stops, vec3<f32>(0.0)) / AGX_SHOULDER;
+    let down = AGX_SLOPE * max(-stops, vec3<f32>(0.0)) / AGX_TOE;
+    let light = up / pow(1.0 + pow(up, vec3<f32>(5.0)), vec3<f32>(0.2));
+    let dark = down / pow(1.0 + pow(down, vec3<f32>(1.2)), vec3<f32>(1.0 / 1.2));
+    return AGX_GREY + AGX_SHOULDER * light - AGX_TOE * dark;
 }
 
 fn agx(c0: vec3<f32>, exposure: f32) -> vec3<f32> {
@@ -51,16 +62,11 @@ fn agx(c0: vec3<f32>, exposure: f32) -> vec3<f32> {
         vec3<f32>(-0.11060664309660323, 1.157823702216272, -0.11060664309660294),
         vec3<f32>(-0.016493938717834573, -0.016493938717834257, 1.2519364065950405),
     );
-    let min_ev = -12.47393;
-    let max_ev = 4.026069;
     var c = c0 * exposure;
     c = srgb_to_rec2020 * c;
     c = inset * c;
     c = max(c, vec3<f32>(1e-10));
-    c = log2(c);
-    c = (c - min_ev) / (max_ev - min_ev);
-    c = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
-    c = agx_contrast(c);
+    c = agx_contrast(clamp(log2(c / 0.18), vec3<f32>(-7.526), vec3<f32>(5.474)));
     c = outset * c;
     c = pow(max(vec3<f32>(0.0), c), vec3<f32>(2.2));
     c = rec2020_to_srgb * c;

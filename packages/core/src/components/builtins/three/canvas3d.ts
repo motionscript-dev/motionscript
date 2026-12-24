@@ -7,9 +7,9 @@ import * as View3D from "@/components/modules/view3d";
 import type { PostEffect3D, Shadows3D, ToneMapping3D } from "@/render3d/scene-settings";
 import type { RectProps } from "@/components/builtins/geometry/geometry";
 import type { Color } from "@/attributes/shape/fill/color/parser";
-import type { Fill } from "@/attributes/shape/fill/chain";
 import type { StageEnvironment3D } from "@/components/modules/environment3d";
 import type { StageFog3D } from "@/components/modules/fog3d";
+import type { StageFocus3D } from "@/components/modules/lens3d";
 import type { StageLight3D } from "@/components/modules/lights3d";
 import type { Vector3Input } from "@/render3d/vector3";
 
@@ -22,6 +22,7 @@ export const Canvas3D = component2d({
     state: { ...Paint.state, ...Flow.state, ...Corners.state, ...View3D.state },
     defaults: { width: "fill", height: "fill" },
     commands: { ...Paint.commands, ...Flow.commands, ...View3D.commands },
+    removed: View3D.removed,
     allowedChildren: ["2d", "3d"],
     load: (loader, state) => View3D.load(loader, undefined, state),
     measure: (measurer, state, children) => Flow.measure(measurer, state, children, Paint.inset(state)),
@@ -38,13 +39,13 @@ export interface Canvas3DProps extends RectProps {
     maxPixelRatio: number;
     /** Multisample the 3D pass. Default true. */
     antialias: boolean;
-    /** Turns shadow casting on for the scene: a switch, or `{ quality }`. A render setting, so a prop rather than a `<Shadows3D>` node (it has no position, and two of them meant one silently did nothing). */
+    /** Soft shadows from every light that casts them, at a quality: `"medium"` by default, `"off"` or `false` for none. */
     shadows: Shadows3D;
-    /** How HDR colour is compressed to what the screen can show. Default `"aces"`. */
+    /** How light brighter than a screen is brought onto one. Default `"agx"`; `"none"` shows colours as they are written and lit. */
     tone: ToneMapping3D;
-    /** Stops of exposure applied before tone mapping. Default 1. */
+    /** In stops: +1 is twice as bright, −1 half. Default 0. */
     exposure: number;
-    /** Passes over the 3D frame in linear HDR, before tone mapping: `Post.bloom`, `Post.ssao`, `Post.dof`, `Post.shader`, `Post.ssr` (reflections, shaded with the surfaces), and `Post.outline` over the finished picture. Short by design: the 2D `effects` chain already runs over the composited result. */
+    /** Passes over the 3D frame in linear HDR, before tone mapping: `Post.bloom`, `Post.ssao`, `Post.shader`, `Post.ssr` (reflections, shaded with the surfaces), and `Post.outline` over the finished picture. Short by design: the 2D `effects` chain already runs over the composited result. */
     post: PostEffect3D | readonly PostEffect3D[];
     /** Motion blur of everything in the scene, the camera's moves included, on an export that samples each frame (`sampling.samples` > 1): degrees the shutter stays open per frame, centred on it. 180 is a film camera's; 0 (the default) is none. */
     shutter: number;
@@ -54,28 +55,36 @@ export interface Canvas3DProps extends RectProps {
   orbit: number;
   /** Camera elevation above the ground plane, in **degrees**. */
   elevation: number;
-  /** Camera distance from the origin, in scene units. */
-  zoom: number;
-  /** Vertical field of view, in **degrees**. */
+  /** How far the camera is from what it looks at, in metres. Default 8. */
+  distance: number;
+  /** The lens's focal length, in millimetres: 24 is wide, 50 (the default) as an eye sees, 85 for a face, 135 flat and close. */
+  lens: number;
+  /** The width of the sensor behind the lens, in millimetres. Default 36, a full frame camera's. */
+  sensor: number;
+  /** Vertical field of view in **degrees**, instead of a {@link lens}: set one of them. */
   fov: number;
-  /** Perspective (default), or orthographic: parallel rays, {@link frustumHeight} units tall. */
+  /** The aperture: 1.4 blurs all but what is in focus, 16 hardly anything. Unset, everything is sharp. */
+  fStop: number;
+  /** What is sharp: a distance in metres, a point, or the id of a node on the stage. Default what the camera looks at. */
+  focus: StageFocus3D;
+  /** Perspective (default), or orthographic: parallel rays, {@link frustumHeight} metres tall. */
   projection: "perspective" | "orthographic";
-  /** Orthographic only: the visible height, in scene units. */
+  /** Orthographic only: the visible height, in metres. */
   frustumHeight: number;
   /** The point the camera looks at and orbits. Default the origin. */
   target: Vector3Input;
-  /** The lights, as a list of differently shaped items (ambient, sun, sky, lamp, spot, soft box). Default an ambient fill, a key and a rim. A child that adds a light (`ctx.light`) replaces them all. */
+  /** The lights, as a list of differently shaped items (ambient, sun, sky, lamp, spot, soft box). Default none, since the {@link environment} lights the scene. A child that adds a light (`ctx.light`) replaces them all. */
   lights: StageLight3D[];
-  /** The air: distance or thick fog, or a volume written in WGSL. A fill list is its first solid colour, thickening from {@link fogNear} to {@link fogFar}; empty is clear air. */
-  fog: Fill | StageFog3D;
-  fogNear: number;
-  fogFar: number;
-  /** The surroundings that light the scene and may show behind it: the studio, a panorama, or a sky written in WGSL. A fill list is an image fill's picture; empty is none. */
-  environment: Fill | StageEnvironment3D;
+  /** The air: distance or thick fog, or a volume written in WGSL. Default clear. */
+  fog: StageFog3D;
+  /** The surroundings that light the scene and may show behind it: a photo studio, a panorama, a sky written in WGSL, or `{ type: "none" }`. Default the product studio, dimmed to a third where the scene has lights of its own. */
+  environment: StageEnvironment3D;
+  /** What the scene stands on: invisible but for the shadows on it. `true` (the default) is at height 0, or under what reaches lower; a number is its height; `false` is none. */
+  ground: boolean | number;
 
-  /** Whether the ground plane is drawn. **Off by default**: it is an authoring reference, not part of the picture. */
+  /** Whether a grid is drawn on the ground. **Off by default**: it is an authoring reference, not part of the picture. */
   showGrid: boolean;
-  /** Total extent of the grid, in scene units. */
+  /** Total extent of the grid, in metres. */
   gridSize: number;
   /** How many cells across it. */
   gridDivisions: number;

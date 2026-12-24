@@ -32,8 +32,8 @@ export default scene((stage) => {
     stage.add(
         el(Canvas3D, {
             width: 480, height: 320, fill: '#1a1a1a',
-            orbit: 90, elevation: 0, zoom: 7, fov: 45,
-            lights: [{ type: 'ambient', intensity: 1 }],
+            orbit: 90, elevation: 0, distance: 7, fov: 45,
+            lights: [{ type: 'ambient', intensity: 0.32 }],
             children: [
 
                 // Unlit, so the composite is the only thing under test.

@@ -15,7 +15,7 @@ const panel = new Graphics2D()
   .rect({ y: 96, width: 384, height: 160 })
   .fill('#4f8ef7');
 
-Canvas3D({ orbit: 90, elevation: 0, zoom: 4.2, fov: 45, lights: [{ type: 'ambient', intensity: 0.8 }], children: [
+Canvas3D({ orbit: 90, elevation: 0, ground: false, children: [
   Plane3D({ width: 3, height: 3, material: { shading: 'unlit' }, fill: Tex.surface(panel, { width: 512, height: 512 }) }),
 ] })
 ```
@@ -149,11 +149,10 @@ function monitorWall(screens: Screen[], spacing = 6) {
 
   return Canvas3D({
     width: 'fill', height: 'fill', fill: '#080a10',
-    target: [0, 0.2, 0], orbit: 90, elevation: 4, zoom: 13, fov: 42,
+    target: [0, 0.2, 0], orbit: 90, elevation: 4, distance: 20,
     lights: [
-      { type: 'ambient', intensity: 0.5 },
-      { type: 'sun', intensity: 1.8, orbit: 50, elevation: 46 },
-      { type: 'lamp', intensity: 3, position: [0, 1, 5], color: '#5f7fd0' },
+      { type: 'sun', intensity: 0.7, orbit: 50, elevation: 46 },
+      { type: 'lamp', intensity: 8, position: [0, 1, 5], color: '#5f7fd0' },
     ],
     children: screens.map((screen, i) => monitor(screen, i * spacing - half)),
   });

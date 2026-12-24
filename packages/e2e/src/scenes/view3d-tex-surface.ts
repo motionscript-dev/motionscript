@@ -22,8 +22,8 @@ export default scene((stage) => {
     stage.add(
         el(Canvas3D, {
             width: 480, height: 320,
-            orbit: 90, elevation: 0, zoom: 4.2, fov: 45,
-            lights: [{ type: 'ambient', intensity: 0.8 }, { type: 'sun', intensity: 1.6, orbit: 63.4349, elevation: 33.8545 }],
+            orbit: 90, elevation: 0, distance: 4.2, fov: 45,
+            lights: [{ type: 'ambient', intensity: 0.25 }, { type: 'sun', intensity: 0.51, orbit: 63.4349, elevation: 33.8545 }],
             children: [
                 el(PanelPlane3D, { width: 3, height: 3, rotation: [0, '=[spin]', 0] as never }),
             ],

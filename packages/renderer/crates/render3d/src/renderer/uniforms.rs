@@ -48,7 +48,8 @@ pub(super) struct FrameU {
     pub(super) fog_params: [f32; 4],
     pub(super) tone: [f32; 4],
     pub(super) viewport: [f32; 4],
-    /// Where the layers array holds the indirect light, the mirror's picture and the opaque scene; -1 for none.
+    /// Where the layers array holds the indirect light, the mirror's picture and the opaque scene, -1 for none; how many
+    /// of a studio's panels follow the lights.
     pub(super) places: [f32; 4],
     /// A mirror pass cuts what is under this plane (normal, offset).
     pub(super) clip_plane: [f32; 4],
@@ -77,10 +78,10 @@ impl FrameU {
             ambient: v4(lighting.ambient, lighting.main.map_or(-1.0, |i| i as f32)),
             env: around.map_or([0.0; 4], |a| v4(Vec3::splat(a.intensity), 1.0)),
             fog: v4(fog, settings.fog as f32),
-            fog_params: [settings.fog_near, settings.fog_far, settings.fog_density, 0.0],
+            fog_params: [settings.fog_near, settings.fog_far, settings.fog_density, if settings.env_background && around.is_some() { 1.0 } else { 1.0 / 2.2 }],
             tone: [settings.tone as u32 as f32, settings.exposure, if settings.shadows { 1.0 } else { 0.0 }, lighting.count as f32],
             viewport: [width as f32, height as f32, 1.0 / width as f32, 1.0 / height as f32],
-            places: [-1.0; 4],
+            places: [-1.0, -1.0, -1.0, lighting.studio as f32],
             clip_plane: [0.0; 4],
             reflections: [0.0; 4],
             under: settings.under.map_or([0.0; 4], |c| v4(Vec3::from_array(c.truncate().to_array().map(srgb_to_linear)) / exposed, c.w)),

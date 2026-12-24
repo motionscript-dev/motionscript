@@ -140,8 +140,8 @@ describe('orbitPosition', () => {
 describe('orbitProps', () => {
     it('keeps only the axes the target names', () => {
         expect(orbitProps({ orbit: 120 })).toEqual({ orbit: 120 });
-        expect(orbitProps({ elevation: 10, zoom: 3 })).toEqual({ elevation: 10, zoom: 3 });
-        expect(orbitProps({ orbit: 1, elevation: 2, zoom: 3 })).toEqual({ orbit: 1, elevation: 2, zoom: 3 });
+        expect(orbitProps({ elevation: 10, distance: 3 })).toEqual({ elevation: 10, distance: 3 });
+        expect(orbitProps({ orbit: 1, elevation: 2, distance: 3 })).toEqual({ orbit: 1, elevation: 2, distance: 3 });
     });
 
     it('leaves an undefined axis out entirely instead of writing undefined', () => {
@@ -151,6 +151,6 @@ describe('orbitProps', () => {
     });
 
     it('keeps an axis stated as zero', () => {
-        expect(orbitProps({ orbit: 0, zoom: 0 })).toEqual({ orbit: 0, zoom: 0 });
+        expect(orbitProps({ orbit: 0, distance: 0 })).toEqual({ orbit: 0, distance: 0 });
     });
 });

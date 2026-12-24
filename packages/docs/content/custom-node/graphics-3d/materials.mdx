@@ -282,12 +282,12 @@ As a `roughness` the noise multiplies `roughness`; as a `normal` it is a bump wh
 
 ## Metals need something to reflect
 
-A surface with high `metalness` renders black unless the scene has an environment to reflect. The fastest fix needs no asset: the [photo studio](./scene#the-studio):
+A surface with high `metalness` shows what is around it, and without an environment it is black. A stage has the [photo studio](./scene#the-studio) unless you give it something else; a dim one, beside `lights` of your own, takes an `intensity`:
 
 ```ts
 import { Canvas3D, Sphere3D } from '@motionscript/sdk/v1';
 
-Canvas3D({ environment: { type: 'studio' }, children: [
+Canvas3D({ environment: { type: 'studio', intensity: 1 }, lights: [{ type: 'sun', intensity: 0.6 }], children: [
   Sphere3D({ radius: 1, fill: '#c9ccd4', metalness: 1, roughness: 0.15 }),
 ] })
 ```
@@ -298,7 +298,7 @@ See [Environment](./scene#environment).
 
 The environment is all a glossy surface reflects until you ask for more. Two ways to ask, for two kinds of surface:
 
-**A mirror plane.** Give a flat surface (a plane, a disc, a thin box) a `mirror`, and it reflects the scene itself. The surface's `roughness` blurs the reflection, Fresnel fades it head-on as for any reflection, and the mirror's `fade` fades it out over that many units above the surface, as reflections on a polished floor do:
+**A mirror plane.** Give a flat surface (a plane, a disc, a thin box) a `mirror`, and it reflects the scene itself. The surface's `roughness` blurs the reflection, Fresnel fades it head-on as for any reflection, and the mirror's `fade` fades it out over that many metres above the surface, as reflections on a polished floor do:
 
 ```ts
 Plane3D({ width: 20, height: 20, rotation: [-90, 0, 0], fill: '#111', roughness: 0.2, material: { mirror: { fade: 3 } } })

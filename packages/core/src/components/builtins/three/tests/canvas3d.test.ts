@@ -11,7 +11,6 @@ import * as View3D from "@/components/modules/view3d";
 import { lightToFrame } from "@/components/modules/lights3d";
 import { Graphics3D } from '@/render3d/graphics3d';
 import { Scene3D, type Scene3DOp } from '@/render3d/scene3d';
-import { resetInertWarnings3D } from '@/render3d/inert';
 import type { AssetScope } from '@/assets/scope';
 import { Fog, Post, Tex } from '@/render3d/builders';
 import { Fills } from '@/attributes/shape/fill/chain';
@@ -62,7 +61,6 @@ const cameras = (scene: Scene3D) => scene.ops().filter((op) => op.kind === 'came
 
 let warn: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
-    resetInertWarnings3D();
     warn = vi.spyOn(console, 'warn').mockImplementation(() => { });
 });
 afterEach(() => warn.mockRestore());
@@ -72,16 +70,16 @@ describe('Canvas3D defaults', () => {
         const canvas = new Canvas3D();
         expect(canvas.maxPixelRatio).toBe(2);
         expect(canvas.antialias).toBe(true);
-        expect(canvas.shadows).toBe(false);
+        expect(canvas.shadows).toBe('medium');
         expect(canvas.tone).toBeUndefined();
-        expect(canvas.exposure).toBeUndefined();
+        expect(canvas.exposure).toBe(0);
         expect(canvas.post).toBeUndefined();
 
-        expect([canvas.orbit, canvas.elevation, canvas.zoom, canvas.fov]).toEqual([35, 20, 12, 45]);
-        expect(canvas.lights.map((l) => [l.type, l.intensity])).toEqual([['ambient', 0.45], ['sun', 2.4], ['sun', 0.84]]);
-        expect(canvas.lights[0]).toMatchObject({ color: parseColor('#ffffff') });
+        expect([canvas.orbit, canvas.elevation, canvas.distance]).toEqual([35, 20, 8]);
+        expect([canvas.lens, canvas.sensor, canvas.fov, canvas.fStop, canvas.focus]).toEqual([50, 36, undefined, undefined, undefined]);
+        expect([canvas.lights, canvas.ground]).toEqual([[], true]);
         expect([canvas.projection, canvas.frustumHeight, canvas.target]).toEqual(['perspective', 10, undefined]);
-        expect([canvas.fog, canvas.environment]).toEqual([[], []]);
+        expect([canvas.fog, canvas.environment]).toEqual([{ type: 'none' }, undefined]);
 
         expect([canvas.showGrid, canvas.gridSize, canvas.gridDivisions, canvas.gridMajorEvery]).toEqual([false, 40, 40, 5]);
         expect([canvas.showAxes, canvas.gridFade]).toEqual([false, 0.55]);
@@ -103,26 +101,42 @@ describe('Canvas3D defaults', () => {
 });
 
 describe('Canvas3D scene composition', () => {
-    it('records children first, then the default camera, then the default light rig', () => {
+    it('records children first, then the default camera; the studio lights it', () => {
         const scene = new Canvas3D({ children: [new Box3D()] })._scene3D();
-        expect(kinds(scene.ops())).toEqual(['push', 'mesh', 'pop', 'camera', 'light', 'light', 'light']);
+        expect(kinds(scene.ops())).toEqual(['push', 'mesh', 'pop', 'camera']);
+        expect(scene.environmentDescriptor()).toMatchObject({ intensity: 1, studio: { floor: expect.anything() } });
+        expect(scene.groundLevel()).toBe('auto');
     });
 
-    it('records the grid after the children and before the camera and rig', () => {
-        const scene = new Canvas3D({ showGrid: true, children: [new Box3D()] })._scene3D();
-        expect(kinds(scene.ops())).toEqual(['push', 'mesh', 'pop', 'line', 'camera', 'light', 'light', 'light']);
+    it('records its lights and the grid after the children and before the camera', () => {
+        const scene = new Canvas3D({ showGrid: true, lights: [{ type: 'sun' }], children: [new Box3D()] })._scene3D();
+        expect(kinds(scene.ops())).toEqual(['push', 'mesh', 'pop', 'light', 'line', 'camera']);
     });
 
-    it('builds the default camera from orbit, elevation, zoom and fov, with the stored orbit turned a quarter', () => {
+    it('builds the default camera from orbit, elevation, distance and lens, with the stored orbit turned a quarter', () => {
         const scene = new Canvas3D({ children: [new Box3D()] })._scene3D();
         expect(scene.cameraDescriptor()).toEqual({
-            type: 'perspective', fov: 45, orbit: 90 - 35, elevation: 20, distance: 12,
+            type: 'perspective', lens: 50, sensor: 36, orbit: 90 - 35, elevation: 20, distance: 8,
         });
 
-        const custom = new Canvas3D({ orbit: 0, elevation: -10, zoom: 3, fov: 70, children: [new Box3D()] })._scene3D();
+        const custom = new Canvas3D({ orbit: 0, elevation: -10, distance: 3, fov: 70, children: [new Box3D()] })._scene3D();
         expect(custom.cameraDescriptor()).toEqual({
-            type: 'perspective', fov: 70, orbit: 90, elevation: -10, distance: 3,
+            type: 'perspective', fov: 70, sensor: 36, orbit: 90, elevation: -10, distance: 3,
         });
+    });
+
+    it('focuses on what it looks at, a distance, a point or a node', () => {
+        const focus = (props: object) => {
+            const camera = new Canvas3D({ orbit: 90, elevation: 0, fStop: 2, ...props, children: [new Box3D({ id: 'near', position: [1, 0, 3] } as never)] } as never)._scene3D().cameraDescriptor();
+            return camera?.type === 'perspective' ? [camera.fStop, camera.focus] : undefined;
+        };
+        expect(focus({})).toEqual([2, undefined]);
+        expect(focus({ focus: 4 })).toEqual([2, 4]);
+        // How far in front of the camera, not how far away.
+        expect(focus({ focus: [5, 0, 2] })).toEqual([2, expect.closeTo(6, 9)]);
+        expect(focus({ focus: 'near' })).toEqual([2, expect.closeTo(5, 9)]);
+        expect(focus({ focus: 'nobody' })).toEqual([2, undefined]);
+        expect(focus({ fStop: undefined, focus: 4 })).toEqual([undefined, undefined]);
     });
 
     it('does not add a default camera when a child states one', () => {
@@ -131,25 +145,6 @@ describe('Canvas3D scene composition', () => {
         })._scene3D();
         expect(cameras(scene)).toHaveLength(1);
         expect(scene.cameraDescriptor()).toMatchObject({ type: 'perspective', fov: 30 });
-    });
-
-    it('builds the default rig: an ambient fill, a key from the front-right and a weaker rim from behind', () => {
-        const rig = lights(new Canvas3D({ children: [new Box3D()] })._scene3D());
-        expect(rig).toHaveLength(3);
-        const [ambient, key, rim] = rig;
-        expect(ambient.light).toEqual({ type: 'ambient', intensity: 0.45, color: parseColor('#ffffff') });
-        expect(ambient.transform).toBeUndefined();
-
-        expect(key.light).toEqual({ type: 'directional', intensity: 2.4, color: parseColor('#ffffff'), size: 2, shadow: false });
-        expect(rim.light).toMatchObject({ type: 'directional', intensity: 0.84 });
-        // The key and rim keep the directions of the rig's old positions.
-        const along = (at: unknown, to: [number, number, number]) => {
-            const p = at as { x: number; y: number; z: number };
-            const n = Math.hypot(...to) / Math.hypot(p.x, p.y, p.z);
-            return [p.x * n, p.y * n, p.z * n].map((v, i) => Math.abs(v - to[i]) < 0.01);
-        };
-        expect(along(key.transform?.position, [4, 6, 3])).toEqual([true, true, true]);
-        expect(along(rim.transform?.position, [-5, -2, -4])).toEqual([true, true, true]);
     });
 
     it('lights the scene with each kind of stage light', () => {
@@ -163,22 +158,21 @@ describe('Canvas3D scene composition', () => {
             ],
             children: [new Box3D()],
         })._scene3D();
-        const recorded = lights(scene);
-        expect(recorded.map((l) => l.light.type)).toEqual(['hemisphere', 'point', 'spot', 'area']);
-        expect(recorded[1].transform).toEqual({ position: { x: 1, y: 2, z: 3 } });
-        expect(recorded[2].light).toMatchObject({ angle: 20, penumbra: 0.3, size: 0.1, shadow: true });
-        expect(recorded[3].transform).toMatchObject({ lookAt: { x: 0, y: 0, z: 0 } });
+        const recorded = lights(scene).map((l) => l.light);
+        // One of no known type is recorded as it is, for the renderer to report.
+        expect(recorded.map((l) => l.type)).toEqual(['sky', 'lamp', 'spot', 'softBox', 'nope']);
+        expect(recorded[1]).toMatchObject({ position: { x: 1, y: 2, z: 3 }, intensity: 10, shadow: true });
+        expect(recorded[2]).toMatchObject({ angle: 20, target: { x: 0, y: 0, z: 0 }, shadow: true });
+        expect(recorded[3]).toMatchObject({ position: { x: 0, y: 3, z: 3 }, target: { x: 0, y: 0, z: 0 } });
     });
 
-    it('draws fog from its first solid colour, and an orthographic camera when asked', () => {
-        const scene = new Canvas3D({ fog: '#112233', fogNear: 2, fogFar: 9, projection: 'orthographic', frustumHeight: 6, children: [new Box3D()] })._scene3D();
-        expect(scene.fogDescriptor()).toEqual({ color: parseColor('#112233'), near: 2, far: 9 });
+    it('draws an orthographic camera when asked', () => {
+        const scene = new Canvas3D({ projection: 'orthographic', frustumHeight: 6, children: [new Box3D()] })._scene3D();
         expect(scene.cameraDescriptor()).toMatchObject({ type: 'orthographic', frustumHeight: 6 });
-        expect(new Canvas3D({ children: [new Box3D()] })._scene3D().fogDescriptor()).toBeNull();
     });
 
     it('moves one light with lightTo, from where it stands', () => {
-        const from = new Canvas3D().lights;
+        const from = new Canvas3D({ lights: [{ type: 'ambient' }, { type: 'sun', orbit: 36.87, intensity: 2.4 }] }).lights;
         const mid = View3D.commands.lightTo;
         expect(mid.args.light).toBeDefined();
         const half = lightToFrame(from, 1, { orbit: 36.87 + 90, intensity: 0 }, 0.5);
@@ -186,27 +180,22 @@ describe('Canvas3D scene composition', () => {
         expect(half[0]).toBe(from[0]);
     });
 
-    it('leaves the rig out as soon as any child records a light', () => {
-        const withAmbient = new Canvas3D({ children: [new Box3D(), new SceneLight({ type: 'ambient', intensity: 1 })] })._scene3D();
-        expect(lights(withAmbient)).toHaveLength(1);
-        expect(lights(withAmbient)[0].light).toMatchObject({ type: 'ambient', intensity: 1 });
-
-        const withPoint = new Canvas3D({ children: [new SceneLight({ type: 'point', intensity: 3 })] })._scene3D();
-        expect(lights(withPoint).map((l) => l.light.type)).toEqual(['point']);
-        // The camera default still applies: only the slot a child filled is skipped.
-        expect(cameras(withPoint)).toHaveLength(1);
+    it('leaves its own lights out as soon as any child records one', () => {
+        const lightsOf = (child: Box3D) => lights(new Canvas3D({ lights: [{ type: 'sun' }], children: [new Box3D(), child] })._scene3D()).map((l) => l.light);
+        expect(lightsOf(new Box3D())).toMatchObject([{ type: 'sun' }]);
+        expect(lightsOf(new SceneLight({ type: 'lamp', intensity: 3 }) as unknown as Box3D)).toEqual([{ type: 'lamp', intensity: 3 }]);
     });
 
-    it('a view that adds to its scene still gets the default camera and rig', () => {
+    it('a view that adds to its scene still gets the default camera and studio', () => {
         const Custom = viewExtending('customView', (scene) => scene.draw(new Graphics3D().box()));
         const scene = new Custom()._scene3D();
         expect(scene.isEmpty()).toBe(false);
         expect(cameras(scene)).toHaveLength(1);
-        expect(lights(scene)).toHaveLength(3);
+        expect(scene.environmentDescriptor()?.studio).toBeDefined();
         expect(kinds(scene.ops()).at(-1)).toBe('mesh');
     });
 
-    it('an HUD-only viewport has nothing to frame or light: no camera, no rig', () => {
+    it('an HUD-only viewport has nothing to frame or light: no camera', () => {
         const scene = new Canvas3D({ children: [new Text({ text: 'hud' })] })._scene3D();
         expect(scene.ops()).toEqual([]);
         expect(scene.cameraDescriptor()).toBeNull();
@@ -217,27 +206,23 @@ describe('Canvas3D render settings', () => {
     const scene = (props: Record<string, unknown>) =>
         new Canvas3D({ ...props, children: [new Box3D()] } as never)._scene3D();
 
-    it('records no shadow, tone or post settings by default', () => {
+    it('has soft shadows, and leaves tone and post to the renderer, by default', () => {
         const built = scene({});
-        expect(built.shadowSettings()).toBeNull();
+        expect(built.shadowSettings()).toEqual({ enabled: true, quality: 'medium' });
         expect(built.toneSettings()).toBeNull();
         expect(built.postEffects()).toEqual([]);
     });
 
-    it('turns shadows on with a switch or a quality', () => {
+    it('takes shadows as a switch or a quality', () => {
         expect(scene({ shadows: true }).shadowSettings()).toEqual({ enabled: true, quality: 'medium' });
-        expect(scene({ shadows: { quality: 'high' } }).shadowSettings()).toEqual({ enabled: true, quality: 'high' });
+        expect(scene({ shadows: 'high' }).shadowSettings()).toEqual({ enabled: true, quality: 'high' });
         expect(scene({ shadows: false }).shadowSettings()).toBeNull();
     });
 
-    it('records tone mapping and exposure when either is set', () => {
-        expect(scene({ tone: 'aces' }).toneSettings()).toEqual({ mapping: 'aces', exposure: undefined });
-        expect(scene({ exposure: 1.4 }).toneSettings()).toEqual({ mapping: undefined, exposure: 1.4 });
-        expect(scene({ tone: 'none', exposure: 0.5 }).toneSettings()).toEqual({ mapping: 'none', exposure: 0.5 });
-    });
-
-    it('keeps a stated exposure of zero rather than treating it as unset', () => {
-        expect(scene({ exposure: 0 }).toneSettings()).toEqual({ mapping: undefined, exposure: 0 });
+    it('records tone mapping and exposure, in stops, when either is set', () => {
+        expect(scene({ tone: 'aces' }).toneSettings()).toEqual({ mapping: 'aces', exposure: 0 });
+        expect(scene({ exposure: 1 }).toneSettings()).toEqual({ mapping: undefined, exposure: 1 });
+        expect(scene({ tone: 'none', exposure: -0.5 }).toneSettings()).toEqual({ mapping: 'none', exposure: -0.5 });
     });
 
     it('records a single post pass or a chain, in order', () => {

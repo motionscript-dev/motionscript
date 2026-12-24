@@ -52,8 +52,8 @@ export type SpinBoxEllipse = NodeOf<typeof SpinBoxEllipse>;
 function boxScene(spin: number): Scene3D {
     return new Scene3D()
         .perspective({ position: [0, 0, 2.6], target: 0, fov: 55 })
-        .light({ type: 'ambient', intensity: 0.4 })
-        .light({ type: 'directional', intensity: 2.4 }, { position: [2, 4, 3] })
+        .light({ type: 'ambient', intensity: 0.15 })
+        .light({ type: 'sun', intensity: 0.75, orbit: 56, elevation: 48 })
         .draw(new Graphics3D().box({
             width: 2.4, height: 2.4, depth: 2.4,
             fill: '#4f8ef7',
@@ -105,7 +105,7 @@ function bandScene(spin: number): Scene3D {
     }
     return new Scene3D()
         .perspective({ position: [0, 0, 4.4], target: 0, fov: 55 })
-        .light({ type: 'ambient', intensity: 0.45 })
-        .light({ type: 'directional', intensity: 2.2 }, { position: [2, 4, 3] })
+        .light({ type: 'ambient', intensity: 0.15 })
+        .light({ type: 'sun', intensity: 0.75, orbit: 56, elevation: 48 })
         .draw(g3);
 }

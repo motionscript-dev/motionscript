@@ -114,7 +114,7 @@ describe("framing a 3D scene", () => {
         const { view } = after([command("orbitTo", "view", { orbit: 135 })], 0.5);
         expect(view.orbit).toBe(85);
         expect(view.elevation).toBe(20);
-        expect(view.zoom).toBe(12);
+        expect(view.distance).toBe(8);
     });
 
     it("turns the viewport's camera toward another point", () => {

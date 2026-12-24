@@ -1,3 +1,4 @@
+import { NO_DOF } from "./leftovers3d";
 import { studioData3D, type StudioOptions3D } from "./studio";
 import type {
     BufferGeometry3D, EdgesGeometry3D, Geometry3D, GpuGeometry3D, ModelGeometry3D, ParametricGeometry3D, WireframeGeometry3D,
@@ -126,18 +127,18 @@ export const Fog = {
 export const Post = {
     /** Light bleeding from what is brighter than `threshold`. */
     bloom: (o?: { threshold?: number; strength?: number; radius?: number }): Extract<PostEffect3D, { type: "bloom" }> => ({ type: "bloom", ...o }),
-    /** Contact shadows in creases, `radius` world units deep. */
+    /** Contact shadows in creases, `radius` metres deep. */
     ssao: (o?: { radius?: number; intensity?: number }): Extract<PostEffect3D, { type: "ssao" }> => ({ type: "ssao", ...o }),
-    /** Depth of field around `focus`, a distance from the camera. */
-    dof: (o?: { focus?: number; aperture?: number; maxBlur?: number }): Extract<PostEffect3D, { type: "dof" }> => ({ type: "dof", ...o }),
     /** A line around each object. */
     outline: (o?: { color?: Color; thickness?: number }): Extract<PostEffect3D, { type: "outline" }> => ({ type: "outline", ...o }),
-    /** Screen-space reflections on glossy surfaces, `reach` world units long. */
+    /** Screen-space reflections on glossy surfaces, `reach` metres long. */
     ssr: (o?: { strength?: number; reach?: number; thickness?: number }): Extract<PostEffect3D, { type: "ssr" }> => ({ type: "ssr", ...o }),
     /** A pass of your own, `fn post(in: PostIn) -> vec4f`. */
     shader: (source: string, o?: ShaderOptions3D): Extract<PostEffect3D, { type: "shader" }> =>
         ({ type: "shader", ...shaderSource3D("Post.shader", source, o) }),
 } as const;
+
+Object.defineProperty(Post, "dof", { value: () => { throw new TypeError(NO_DOF); } });
 
 /** Texture descriptors. {@link Tex.image} takes a manifest path loaded through the ordinary image pipeline (pixels resident before the frame draws); a bare string works anywhere a texture is expected, so it is only needed for sampler options. */
 export const Tex = {

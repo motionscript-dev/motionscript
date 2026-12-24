@@ -2,7 +2,7 @@
 // (crates/render3d/src/scene.rs; format in docs-3d-renderer.md).
 //
 // The encoder stays thin: it writes the descriptors' own values (NaN for an
-// unset number, so the renderer applies three's defaults), parses colours
+// unset number, so the renderer applies its defaults), parses colours
 // with core's parseColor (gamma-encoded sRGB; the renderer linearizes), and
 // calls core's own helpers where core already owns the answer: camera
 // placement, solids (a plain shape goes as its numbers, see solids.ts) and
@@ -10,8 +10,8 @@
 
 import {
     partMaterial3D, evaluateParametric, parseColor, solidOf,
-    resolveCameraPlacement,
-    type BufferGeometry3D, type CameraData3D, type Color, type EnvironmentData3D, type Geometry3D,
+    fogLengths3D, LENS_DEFAULTS, LIGHT_DEFAULTS, lightColor3D, lightIssues3D, NO_DOF, resolveCameraPlacement, sunPlace3D, TWO_LENSES,
+    type Lens3D, type LightType3D, type BufferGeometry3D, type CameraData3D, type Color, type EnvironmentData3D, type Geometry3D,
     type LightData3D, type Material3D, type MaterialParts3D, type RenderIssue, type Scene3D, type Solid,
     studioData3D, studioPanel3D, type StudioData3D, type Transform3D,
 } from "@motionscript/core";
@@ -24,7 +24,7 @@ import type { SkySun } from "./sun";
 import { colorTexels, gpuSampler, isPicture3D, writePicture, type TextureTable } from "./textures";
 
 export const MAGIC = 0x52334431;
-export const VERSION = 13;
+export const VERSION = 14;
 
 type Vec = { x: number; y: number; z: number };
 type VecIn = Vec | readonly number[] | number | undefined;
@@ -40,8 +40,8 @@ function vec(v: VecIn): Vec {
 const EULER: Record<string, number> = { XYZ: 0, YXZ: 1, ZXY: 2, ZYX: 3, YZX: 4, XZY: 5 };
 const TONE: Record<string, number> = { none: 0, linear: 1, reinhard: 2, cineon: 3, aces: 4, agx: 5, neutral: 6 };
 const BUFFER = 9, EDGES = 14, WIREFRAME = 15, REF = 16, GPU = 17;
-const POST_TYPES: ReadonlySet<string> = new Set(["shader", "bloom", "ssao", "dof", "outline", "ssr"]);
-const LIGHT: Record<string, number> = { ambient: 0, hemisphere: 1, directional: 2, point: 3, spot: 4, area: 5 };
+const POST_TYPES: ReadonlySet<string> = new Set(["shader", "bloom", "ssao", "outline", "ssr"]);
+const LIGHT: Record<LightType3D, number> = { ambient: 0, sky: 1, sun: 2, lamp: 3, spot: 4, softBox: 5 };
 
 /** What a scene recorded that this encoder or the renderer does not draw yet. */
 export interface EncodeReport {
@@ -372,40 +372,62 @@ export class GeometryTable {
     }
 }
 
-function writeLight(w: Writer, l: LightData3D, t: Transform3D | undefined, report: EncodeReport): void {
-    const bag = l as unknown as Record<string, unknown>;
-    w.u(LIGHT[l.type] ?? 0);
-    w.color(bag.color as Color | undefined);
-    w.f(l.intensity);
-    w.color(bag.sky as Color | undefined);
-    w.color(bag.ground as Color | undefined);
-    w.f(bag.distance as number | undefined);
-    w.f(bag.decay as number | undefined);
-    w.f(bag.angle as number | undefined);
-    w.f(bag.penumbra as number | undefined);
-    const target = bag.target as VecIn;
-    w.u(target === undefined ? 0 : 1);
-    w.v3(vec(target));
-    if (typeof bag.shadow === "object" && bag.shadow !== null) {
-        report.issues?.push({ kind: "params", feature: "light:shadow", message: `A light's \`shadow\` is true or false, not options: \`size\` says how soft it is (degrees for a sun, the scene's units for a lamp or a spot), and the rest is worked out.` });
-    }
-    w.u(bag.shadow ? 1 : 0);
-    w.f(bag.size as number | undefined);
-    w.f(bag.width as number | undefined);
-    w.f(bag.height as number | undefined);
-    writeTransform(w, t);
+/** Whether there is a light to write; one that is written wrong is said, and what of it makes sense is drawn. */
+function lit(l: LightData3D, node: string, report: EncodeReport): boolean {
+    for (const message of lightIssues3D(l)) report.issues?.push({ kind: "data", feature: `3d:light:${String((l as { type?: unknown } | null)?.type)}`, message, ...(node && { nodeId: node }) });
+    return Object.hasOwn(LIGHT, (l as { type?: string } | null)?.type ?? "");
 }
 
-function writeCamera(w: Writer, c: CameraData3D): void {
-    w.u(c.type === "orthographic" ? 1 : 0);
+function writeLight(w: Writer, l: LightData3D): void {
+    const all = { ...LIGHT_DEFAULTS[l.type], ...Object.fromEntries(Object.entries(l).filter(([, value]) => value !== undefined)) } as Record<string, unknown>;
+    const num = (key: string) => Number(all[key] ?? 0);
+    const strength = Math.max(num("intensity"), 0);
+    const colour = (key: string) => {
+        const value = all[key] as Color | undefined;
+        const kelvin = l.type === "sky" ? undefined : (all.temperature as number | undefined);
+        const rgb = value === undefined ? [0, 0, 0] : lightColor3D(typeof value === "string" ? parseColor(value) : value, kelvin);
+        for (const v of rgb) w.f(v * strength);
+    };
+    w.u(LIGHT[l.type]);
+    colour(l.type === "sky" ? "sky" : "color");
+    colour("ground");
+    w.v3(l.type === "sun" ? sunPlace3D(num("orbit"), num("elevation")) : vec(all.position as VecIn));
+    w.v3(vec(all.target as VecIn));
+    w.f(num("distance"));
+    w.f(num("angle"));
+    w.f(num("penumbra"));
+    w.u(all.shadow === true ? 1 : 0);
+    w.f(num("size"));
+    w.f(num("width"));
+    w.f(num("height"));
+}
+
+function writeCamera(w: Writer, c: CameraData3D, node: string, report: EncodeReport): void {
     const placement = resolveCameraPlacement(c);
+    const lens: Lens3D = c.type === "orthographic" ? {} : c;
+    if (lens.lens !== undefined && lens.fov !== undefined) report.issues?.push({ kind: "data", feature: "3d:camera:lens", message: TWO_LENSES, ...(node && { nodeId: node }) });
+    w.u(c.type === "orthographic" ? 1 : 0);
     writeTransform(w, { ...c, position: placement.position, lookAt: placement.lookAt });
-    w.f(c.type === "perspective" ? c.fov : undefined);
-    w.f(c.zoom);
+    w.f(lens.fov);
+    w.f(lens.lens ?? LENS_DEFAULTS.lens);
+    w.f(lens.sensor ?? LENS_DEFAULTS.sensor);
+    w.f(lens.fStop ?? 0);
+    const looks = looksAt(c), focus = lens.focus ?? looks ?? Infinity;
+    w.u(typeof focus === "number" ? 0 : 1);
+    w.v3(typeof focus === "number" ? { x: focus, y: 0, z: 0 } : vec(focus as VecIn));
     w.f(c.type === "orthographic" ? c.frustumHeight : undefined);
     w.f(c.near);
     w.f(c.far);
-    w.f(c.distance);
+    w.f(looks);
+}
+
+/** How far a camera is from what it looks at, where it says. */
+function looksAt(c: CameraData3D | null): number | undefined {
+    if (!c) return undefined;
+    const { position, lookAt } = resolveCameraPlacement(c);
+    if (lookAt === undefined) return c.distance;
+    const p = vec(position as VecIn), t = vec(lookAt as VecIn);
+    return Math.hypot(p.x - t.x, p.y - t.y, p.z - t.z);
 }
 
 /** What of a scene's surroundings the host knows. */
@@ -501,14 +523,6 @@ function unknownGeometry(type: string, node: string): RenderIssue {
         ? `Write \`Solid.${type}(…)\` in code, or \`{ "type": "solid", "v": 1, "root": "a", "nodes": { "a": { "op": "${type}", … } } }\` in a document.`
         : "It can be a `Solid`, or one of those `Geo` makes.";
     return { kind: "data", feature: `3d:geometry:${type}`, message: `Nothing is drawn for a geometry of type "${type}", as there is none. ${instead}`, ...(node && { nodeId: node }) };
-}
-
-/** How far a camera is from what it looks at. */
-function focusOf(c: CameraData3D | null): number | undefined {
-    if (!c) return undefined;
-    const placement = resolveCameraPlacement(c);
-    const p = vec(placement.position as VecIn), t = vec(placement.lookAt as VecIn);
-    return Math.hypot(p.x - t.x, p.y - t.y, p.z - t.z);
 }
 
 /**
@@ -623,16 +637,17 @@ export function encodeScene3D(
     w.u(VERSION);
 
     const tone = scene.toneSettings();
-    w.u(TONE[tone?.mapping ?? "aces"] ?? 4);
-    w.f(tone?.exposure);
+    w.u(TONE[tone?.mapping ?? "agx"] ?? TONE.agx);
+    w.f(2 ** (tone?.exposure ?? 0));
     const shadows = scene.shadowSettings();
     w.u(shadows?.enabled === true ? 1 : 0);
     w.u(shadows?.quality === "low" ? 0 : shadows?.quality === "high" ? 2 : 1);
     const fog = scene.fogDescriptor();
     w.u(!fog ? 0 : fog.density !== undefined ? 2 : 1);
     w.color(fog?.color);
-    w.f(fog?.near);
-    w.f(fog?.far);
+    const haze = fogLengths3D(looksAt(scene.cameraDescriptor()) ?? 5);
+    w.f(fog?.near ?? haze.near);
+    w.f(fog?.far ?? haze.far);
     w.f(fog?.density);
     const env = scene.environmentDescriptor();
     w.u(env?.background ? 1 : 0);
@@ -652,17 +667,22 @@ export function encodeScene3D(
             if (picture.sun) for (const v of [...picture.sun.direction, ...picture.sun.color]) w.f(v);
         } else writeStudio(w, studioData3D(of.studio));
     }
+    // v14: something to stand on.
+    const ground = scene.groundLevel();
+    w.u(ground === null ? 0 : 1);
+    if (ground !== null) w.f(ground === "auto" ? undefined : ground);
     // v5: volumetric fog, post.
     w.u(fog?.shader ? 1 : 0);
     if (fog?.shader) {
         shaders.shader("air", fog.shader, root);
         w.u(fog.steps ?? 48);
-        w.f(fog.reach ?? 200);
+        w.f(fog.reach);
     }
     // A stored pass of a type this renderer has no code for would otherwise leave the count and the words disagreeing.
     const post = scene.postEffects().filter((p) => {
         if (POST_TYPES.has(p.type)) return true;
-        report.unsupported.add(`post:${p.type}`);
+        if ((p as { type?: string }).type === "dof") report.issues?.push({ kind: "data", feature: "3d:post:dof", message: NO_DOF });
+        else report.unsupported.add(`post:${p.type}`);
         return false;
     });
     w.u(post.length);
@@ -670,12 +690,16 @@ export function encodeScene3D(
         if (p.type === "shader") { w.u(0); shaders.shader("post", p, root); }
         else if (p.type === "bloom") { w.u(1); w.f(p.threshold); w.f(p.strength); w.f(p.radius); }
         else if (p.type === "ssao") { w.u(2); w.f(p.radius); w.f(p.intensity); }
-        else if (p.type === "dof") { w.u(3); w.f(p.focus ?? focusOf(scene.cameraDescriptor())); w.f(p.aperture); w.f(p.maxBlur); }
         else if (p.type === "outline") { w.u(4); w.color(p.color); w.f((p.thickness ?? 2) * (host?.pixelRatio ?? 1)); }
         else if (p.type === "ssr") { w.u(5); w.f(p.strength); w.f(p.reach); w.f(p.thickness); }
     }
 
-    const ops = scene.ops();
+    const keys: string[] = [];
+    const ops = scene.ops().filter((op) => {
+        if (op.kind === "push") keys.push(op.transform?.key ?? keys.at(-1) ?? "");
+        else if (op.kind === "pop") keys.pop();
+        return op.kind !== "light" || lit(op.light, keys.at(-1) ?? "", report);
+    });
     w.u(ops.length);
     for (const op of ops) {
         switch (op.kind) {
@@ -693,9 +717,9 @@ export function encodeScene3D(
                 w.u(2);
                 break;
             case "light":
-                w.u(3); writeLight(w, op.light, op.transform, report);
+                w.u(3); writeLight(w, op.light);
                 break;
-            case "camera": w.u(4); w.f(op.shot ?? 0); writeCamera(w, op.camera); break;
+            case "camera": w.u(4); w.f(op.shot ?? 0); writeCamera(w, op.camera, ctx().at.node, report); break;
             case "mesh": {
                 w.u(5);
                 const g = geometry(op.geometry, op.kind);
@@ -760,6 +784,7 @@ export function encodeScene3D(
                 w.u(10); writeTransform(w, op.transform);
                 misfit(op.misfits);
                 const file = loaded(op.src);
+                if (!file && /\.obj(?:$|[?#])/i.test(op.src)) report.issues?.push({ kind: "data", feature: "3d:model:obj", message: `"${op.src}" is an OBJ file, and only glTF models load, as .glb or .gltf: convert it.`, ...(ctx().at.node && { nodeId: ctx().at.node }) });
                 const parts = file ? poseModel(file, op.animation, op.parts) : [];
                 w.u(parts.length);
                 for (const p of parts) {

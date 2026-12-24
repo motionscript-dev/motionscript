@@ -7,10 +7,7 @@ import { Scene3D } from "./scene3d";
 import type { Geometry3D } from "./geometry";
 import type { EnvironmentData3D } from "./scene-settings";
 import { isSurfaceTexture3D, resolveSurfaceSource, texture3DSource } from "./texture";
-import {
-    canvas3DResourceKey, canvas3DResourceLoader,
-    type Canvas3DResourceKind, type Canvas3DResourceLoader,
-} from "./resources";
+import { canvas3DResourceKey, type Canvas3DResourceKind } from "./resources";
 import { looksOf3D, type Look3D } from "./looks";
 import { forEachTexture3D } from "./walk";
 import { fillOps } from "@/attributes/shape/fill/registry";
@@ -73,26 +70,17 @@ export function declareEnvironment(
     if (environment.blend) declareEnvironment(environment.blend.from, assets);
 }
 
-// Stable per backend loader and key, so declaring a resource again hands the scope
-// the same function rather than tripping its conflicting-loader check.
-const resourceLoads = new WeakMap<Canvas3DResourceLoader, Map<string, LoaderFn>>();
-const adapterLoads = new Map<string, LoaderFn>();
+// By key, so that a file declared again hands the scope the same function.
+const fileLoads = new Map<string, LoaderFn>();
 
-/** A resource a registered loader loads, else the storage adapter whose frames need it. */
 function declareLoader(kind: Canvas3DResourceKind, src: string, assets: AssetScope): void {
-    const load = canvas3DResourceLoader();
     const key = canvas3DResourceKey(kind, src);
-    let byKey = adapterLoads;
-    if (load) {
-        byKey = resourceLoads.get(load) ?? new Map();
-        resourceLoads.set(load, byKey);
-    }
-    let fn = byKey.get(key);
-    if (!fn) byKey.set(key, (fn = load ? () => load(kind, src) : async (storage) => storage?.loadResource3D(kind, src)));
+    let fn = fileLoads.get(key);
+    if (!fn) fileLoads.set(key, (fn = async (storage) => storage?.loadResource3D(kind, src)));
     assets.loader(key, fn);
 }
 
-const MODELER = "three:modeler";
+const MODELER = "3d:modeler";
 /** The frame waits for the modeler, never for a mesh: what is not made ahead is made where it is drawn. */
 const loadModeler: LoaderFn = async (storage, report) => {
     try {
@@ -109,7 +97,7 @@ function declareSolid(solid: Solid, assets: AssetScope, slot: string): void {
     if (solid.plain()) return;
     assets.loader(MODELER, loadModeler);
     for (const text of solid.texts) assets.font(text.fontFamily, text.fontWeight);
-    const key = `three:solid:${slot}:${solid.key}`;
+    const key = `3d:solid:${slot}:${solid.key}`;
     let prepare = preparations.get(key);
     if (!prepare) {
         if (preparations.size >= MOST_PREPARATIONS) preparations.clear();
@@ -122,8 +110,6 @@ const lookLoads = new Map<string, LoaderFn>();
 
 /** A frame can be drawn before it is in, at the cost of compiling while it does. */
 function declareLook(look: Look3D, assets: AssetScope): void {
-    // A registered loader keeps the file to itself.
-    if (look.kind === "model" && canvas3DResourceLoader()) return;
     const key = `look3d:${JSON.stringify(look)}`;
     let fn = lookLoads.get(key);
     if (!fn) lookLoads.set(key, (fn = async (storage) => storage?.prepare3D(look)));

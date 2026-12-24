@@ -70,4 +70,4 @@ A node with a shutter of its own keeps it when `shutter` is on too, so a slow, h
 - **The same frame always comes out the same.** The subframes follow one fixed sequence, never a random one.
 - **Nothing else changes.** Audio, a node's entrance frame, simulations and expressions reading `velocity` behave as in an unsampled export.
 - **A renderer that cannot average subframes** draws each frame once and reports a `missing` render issue for `export:samples`.
-- **3D**: with samples, a `dof` post effect becomes real lens blur with the same focus and aperture, but its `maxBlur` cap no longer applies, so far-off parts blur more than in the preview; a wide aperture needs more samples to read as a blur rather than copies. A `rect` light casts no shadow, so it is not softened.
+- **3D**: with samples, the camera's `fStop` blurs through the lens itself: as wide as in the preview, without its limit of 6% of the height, and right at edges and in reflections. A wide aperture needs more samples to read as a blur rather than copies.

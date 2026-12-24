@@ -8,8 +8,8 @@ export default scene((stage) => {
     stage.set({ fill: 'bg' });
     stage.add(
         el(Canvas3D, {
-            width: 960, height: 540, orbit: 90, elevation: 18, zoom: 7, fov: 40, shadows: true,
-            lights: [{ type: 'sky', intensity: 0.7, sky: '#dfe8ee', ground: '#3c7a8a' }, { type: 'sun', intensity: 2.4, orbit: 120, elevation: 45, shadow: true }],
+            width: 960, height: 540, orbit: 90, elevation: 18, distance: 7, fov: 40,
+            lights: [{ type: 'sky', intensity: 0.22, sky: '#dfe8ee', ground: '#3c7a8a' }, { type: 'sun', intensity: 0.76, orbit: 120, elevation: 45 }],
             children: [el(GpuPieces, {})],
         }),
     );

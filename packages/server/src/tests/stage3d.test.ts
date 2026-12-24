@@ -41,7 +41,7 @@ function document(stages = ['view'], child: { type: string; props: object } = { 
             id: 't', duration: 1, clip: {
                 kind: 'composition', duration: 1, commands: [],
                 nodes: stages.flatMap((id, i) => [
-                    { id, type: 'canvas3d', parentId: null, layerOrder: i, props: { width: 200, height: 100, orbit: 90, elevation: 0, zoom: 6, target: [0, 1, 0] } },
+                    { id, type: 'canvas3d', parentId: null, layerOrder: i, props: { width: 200, height: 100, orbit: 90, elevation: 0, distance: 6, fov: 45, target: [0, 1, 0] } },
                     { id: `${id}-model`, type: child.type, parentId: id, layerOrder: 0, props: child.props },
                 ]),
             },
@@ -228,7 +228,7 @@ describe('withStage3D', () => {
         // Clear glass changes nothing, and the exposure is the scene's.
         expect((await at({}, { fill: '#d9d6d0' })).colour).toEqual([217, 214, 208, 255]);
         const plain = (await at({ tint: '#e0a050' }, { fill: '#d9d6d0', tone: 'linear' })).colour;
-        const exposed = (await at({ tint: '#e0a050' }, { fill: '#d9d6d0', tone: 'linear', exposure: 2 })).colour;
+        const exposed = (await at({ tint: '#e0a050' }, { fill: '#d9d6d0', tone: 'linear', exposure: 1 })).colour;
         expect(Math.max(...plain.map((v, i) => Math.abs(v - exposed[i]!)))).toBeLessThan(3);
 
         const gradient = { type: 'linear-gradient', colors: ['#d9d6d0', '#808080'] };

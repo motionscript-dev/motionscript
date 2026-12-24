@@ -6,6 +6,8 @@ use shadows::{Filter, Layer, Stage};
 pub(super) struct Lighting {
     pub(super) lights: [LightU; MAX_LIGHTS],
     pub(super) count: usize,
+    /// How many of a studio's panels follow them.
+    pub(super) studio: usize,
     pub(super) shadows: [ShadowU; MAX_SHADOWS],
     /// The shadow maps, in the order of the texture's layers.
     pub(super) layers: Vec<Layer>,
@@ -16,14 +18,71 @@ pub(super) struct Lighting {
     pub(super) issues: Vec<String>,
 }
 
-/// How bright a light is on what faces it, from one unit away.
+fn luminance(c: Vec3) -> f32 {
+    c.dot(Vec3::new(0.2126, 0.7152, 0.0722))
+}
+
+/// How bright a light is on what faces it, where its strength is measured.
 fn strength(l: &Light) -> f32 {
-    let lamp = matches!(l.kind, LightKind::Point | LightKind::Spot);
-    l.color.dot(Vec3::new(0.2126, 0.7152, 0.0722)) * if lamp { std::f32::consts::FRAC_1_PI / 4.0 } else { 1.0 }
+    luminance(l.color) / l.measured
+}
+
+fn casts(l: &Light) -> bool {
+    l.shadow != Casts::No && strength(l) > 0.0 && matches!(l.kind, LightKind::Directional | LightKind::Spot | LightKind::Point | LightKind::Studio)
+}
+
+/// How many of a studio's panels cast a shadow.
+const STUDIO_SHADOWS: usize = 2;
+/// How far to each side one is taken to reach, in degrees: wider, a shadow would hardly show.
+const WIDEST_PANEL: f32 = 18.0;
+
+/// The panels of the scene's studio that light it most, where nothing else casts a shadow.
+pub(super) fn studio(scene: &Scene) -> Vec<Light> {
+    if scene.lights.iter().any(casts) {
+        return Vec::new();
+    }
+    let mut out: Vec<Light> = Vec::new();
+    for e in &scene.settings.environments {
+        let EnvSource::Studio(s) = &e.source else { continue };
+        for p in &s.panels {
+            let away = p.position.length();
+            let to = (e.rotation * p.position).normalize_or_zero();
+            // One from below lights no ground, and one level with it throws no shadow that ends.
+            if away <= 0.0 || to.y < 0.2 {
+                continue;
+            }
+            // A soft edge takes a third of what it fades over.
+            let share = rectangle_share(p.width, p.height, away) * (1.0 - p.softness * 0.6);
+            let half = (p.width * p.height * std::f32::consts::FRAC_1_PI).sqrt() / away;
+            out.push(Light {
+                kind: LightKind::Studio,
+                color: p.color * share * e.intensity * e.weight,
+                measured: 1.0,
+                ground: Vec3::ZERO,
+                position: to,
+                target: Vec3::ZERO,
+                distance: 0.0,
+                angle: 0.0,
+                penumbra: 0.0,
+                shadow: Casts::Default,
+                size: 2.0 * half.atan().to_degrees().min(WIDEST_PANEL),
+                half_width: Vec3::ZERO,
+                half_height: Vec3::ZERO,
+            });
+        }
+    }
+    out.sort_by(|a, b| (strength(b) * b.position.y).total_cmp(&(strength(a) * a.position.y)));
+    out.truncate(STUDIO_SHADOWS);
+    out
+}
+
+/// Every light that casts a shadow where there is one to see.
+pub(super) fn casting<'a>(scene: &'a Scene, studio: &'a [Light]) -> Vec<&'a Light> {
+    scene.lights.iter().chain(studio).filter(|l| casts(l)).collect()
 }
 
 impl Lighting {
-    pub(super) fn new(scene: &Scene, sample: &crate::sample::Sample3D, stage: &Stage) -> Lighting {
+    pub(super) fn new(scene: &Scene, studio: &[Light], sample: &crate::sample::Sample3D, stage: &Stage) -> Lighting {
         let mut lights = [LightU::default(); MAX_LIGHTS];
         let ambient = scene.lights.iter().filter(|l| l.kind == LightKind::Ambient).map(|l| l.color).sum();
         let lit: Vec<&Light> = scene.lights.iter().filter(|l| l.kind != LightKind::Ambient).collect();
@@ -31,7 +90,8 @@ impl Lighting {
         if lit.len() > MAX_LIGHTS {
             issues.push(format!("A scene takes {MAX_LIGHTS} lights beside its ambient ones, and this one has {}: the last {} are left out.", lit.len(), lit.len() - MAX_LIGHTS));
         }
-        let lit = &lit[..lit.len().min(MAX_LIGHTS)];
+        let count = lit.len().min(MAX_LIGHTS);
+        let lit: Vec<&Light> = lit.into_iter().take(count).chain(studio).take(MAX_LIGHTS).collect();
         let strongest = |mut of: Vec<usize>| {
             of.sort_by(|a, b| strength(lit[*b]).total_cmp(&strength(lit[*a])));
             of
@@ -40,8 +100,7 @@ impl Lighting {
         let main = strongest(all(&[LightKind::Directional])).first().or(strongest(all(&[LightKind::Point, LightKind::Spot])).first()).copied();
 
         // Who asked for a shadow comes before who has one by default, and the stronger before the weaker.
-        let casts = |i: &usize| scene.settings.shadows && strength(lit[*i]) > 0.0 && matches!(lit[*i].kind, LightKind::Directional | LightKind::Spot | LightKind::Point);
-        let mut casting = strongest((0..lit.len()).filter(|i| casts(i) && lit[*i].shadow != Casts::No).collect());
+        let mut casting = strongest((0..lit.len()).filter(|i| scene.settings.shadows && casts(lit[*i])).collect());
         casting.sort_by_key(|i| lit[*i].shadow != Casts::Asked);
         let without = casting.iter().skip(MAX_SHADOWS).filter(|i| lit[**i].shadow == Casts::Asked).count();
         if without > 0 {
@@ -56,7 +115,7 @@ impl Lighting {
             let to_light = (l.position - l.target).normalize_or_zero();
             // A sampled frame moves the light across itself instead of blurring one sharp shadow.
             let soft = stage.filter == Filter::Soft;
-            let (kind, from, maps) = if l.kind == LightKind::Directional {
+            let (kind, from, maps) = if matches!(l.kind, LightKind::Directional | LightKind::Studio) {
                 let spread = (l.size * 0.5).to_radians().clamp(0.0, 0.7);
                 let to_light = sample.sun(to_light, spread);
                 (0.0, to_light, if to_light == Vec3::ZERO { Vec::new() } else { shadows::sun(stage, to_light, if soft { spread } else { 0.0 }) })
@@ -84,15 +143,16 @@ impl Lighting {
                     u.position = v4(l.position.normalize_or_zero(), 0.0);
                     u.ground = v4(l.ground, 0.0);
                 }
-                LightKind::Directional => {
-                    u.info[0] = 2.0;
+                LightKind::Directional | LightKind::Studio => {
+                    u.info[0] = if l.kind == LightKind::Studio { 6.0 } else { 2.0 };
                     u.position = v4(to_light, 0.0);
                 }
                 LightKind::Point | LightKind::Spot => {
                     u.info[0] = if l.kind == LightKind::Point { 3.0 } else { 4.0 };
                     u.position = v4(l.position, 1.0);
                     u.direction = v4(to_light, 0.0);
-                    u.params = [l.distance, l.decay, l.angle.cos(), (l.angle * (1.0 - l.penumbra)).cos()];
+                    // Nearer than its own size a lamp gets no brighter.
+                    u.params = [l.distance, (l.size * l.size * 0.25).max(l.measured * 1e-6), l.angle.cos(), (l.angle * (1.0 - l.penumbra)).cos()];
                 }
                 LightKind::Area => {
                     // RectAreaLight: centre and half extents (world space).
@@ -106,6 +166,6 @@ impl Lighting {
             u.info[1] = slots[i].map_or(-1.0, |s| s as f32);
             lights[i] = u;
         }
-        Lighting { lights, count: lit.len(), shadows, layers, ambient, main, issues }
+        Lighting { lights, count, studio: lit.len() - count, shadows, layers, ambient, main, issues }
     }
 }

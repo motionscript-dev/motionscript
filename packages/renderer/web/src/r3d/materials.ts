@@ -2,7 +2,7 @@
 // material has, then what its kind has, and of a lit one's groups only those that are there.
 
 import {
-    depthNudge3D, isLitMaterial3D, isNoiseTexture3D, materialKindIssue3D, parseColor, resolveLitMaterial3D,
+    depthNudge3D, isLitMaterial3D, isNoiseTexture3D, materialKindIssue3D, parseColor, resolveLitMaterial3D, toneMapped3D,
     type Color, type LitMaterial3D, type Material3D, type MaterialCommon3D, type MaterialPlacement3D, type NoiseTexture3D, type RenderIssue,
     type ResolvedLitMaterial3D, type ResolvedMaterialLayer3D, type SurfaceMaterial3D, type Texture3D, type VolumeMaterial3D,
 } from "@motionscript/core";
@@ -85,7 +85,7 @@ export function materialIssue({ issues }: MaterialContext["report"], node: strin
 function writeCommon(w: MaterialWriter, kind: number, m: MaterialCommon3D, color: Color | undefined, opacity: number | undefined, own: { flat?: boolean; steady?: boolean; dashed?: boolean }): void {
     w.u(kind);
     w.u(bits(
-        m.transparent === true, m.wireframe === true, m.vertexColors === true, own.flat, m.toneMapped === false, m.visible === false, m.depthTest === false,
+        m.transparent === true, m.wireframe === true, m.vertexColors === true, own.flat, !toneMapped3D(m), m.visible === false, m.depthTest === false,
         m.depthWrite !== undefined, m.depthWrite === true, m.polygonOffset === true, own.steady, own.dashed,
     ));
     w.color(color);

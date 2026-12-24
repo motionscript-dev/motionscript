@@ -21,8 +21,8 @@ export default scene((stage) => {
     stage.add(
         el(Canvas3D, {
             width: 900, height: 500, cornerRadius: 16,
-            orbit: 90, elevation: 32.1868, zoom: 20.0871, fov: 22, target: [0, 0.3, 0],
-            lights: [{ type: 'ambient', intensity: 0.6 }, { type: 'sun', intensity: 2, orbit: 51.3402, elevation: 54.5697 }],
+            orbit: 90, elevation: 32.1868, distance: 20.0871, fov: 22, target: [0, 0.3, 0],
+            lights: [{ type: 'ambient', intensity: 0.19 }, { type: 'sun', intensity: 0.64, orbit: 51.3402, elevation: 54.5697 }],
             children: [
                 el(Group3D, { rotation: [0, '=[spin]', 0] as never, children: [
                     el(Box3D, { width: 8, height: TOP * 2, depth: 6, fill: '#d9d4c7' }),

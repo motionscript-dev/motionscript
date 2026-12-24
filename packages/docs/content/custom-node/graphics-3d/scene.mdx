@@ -6,16 +6,28 @@ sidebar_position: 3
 
 Camera, lights and the scene-wide settings. These decide how a scene reads before you add a single object.
 
-None of them is a node. They are props of the [`Canvas3D`](./canvas3d) itself, the stage the objects stand on: its camera (`orbit`, `elevation`, `zoom`, `fov`, `projection`, `frustumHeight`, `target`), its `lights`, its air (`fog`) and its surroundings (`environment`). Commands move them by the viewport's id: `orbitTo`, `lookTo`, `lightTo`, `fogTo`, `environmentTo`, `exposureTo` and `postTo`. (Before 0.5.0 these were the `Camera3D`, light, `Fog3D` and `Environment3D` nodes.)
+None of them is a node. They are props of the [`Canvas3D`](./canvas3d) itself, the stage the objects stand on: its camera (`orbit`, `elevation`, `distance`, `target`) and lens (`lens`, `fStop`, `focus`), its `lights`, its surroundings (`environment`), what it stands on (`ground`) and its air (`fog`). Commands move them by the viewport's id: `orbitTo`, `lookTo`, `lensTo`, `focusTo`, `lightTo`, `fogTo`, `environmentTo`, `exposureTo` and `postTo`. (Before 0.5.0 these were the `Camera3D`, light, `Fog3D` and `Environment3D` nodes.)
 
 Everything else a scene needs is a prop on the viewport too: the background (its own `fill`), shadows, tone mapping, exposure and post-processing. There are no `Background3D`, `Shadows3D`, `ToneMapping3D` or `PostEffects3D` nodes.
+
+## A new stage
+
+With nothing set, a scene already looks lit: it is in a photo studio, stands on a ground that shows only its shadow, and is seen through a 50 mm lens from 8 metres away.
+
+```ts
+Canvas3D({ fill: '#e9ebee', children: [Sphere3D({ y: 1, fill: '#c8452d' })] })
+```
+
+**One unit is one metre.** The lens, the softness of shadows and the reach of a lamp are true to life at that size: a bottle is `0.3` high and a room `2.5`. A scene in units of its own still works, since the clip planes, shadows, fog and occlusion follow its size. What stays in metres is `fStop` (at ten metres a face blurs as a ten metre face would) and a lamp's `intensity`.
+
+The parts are independent. Lights of your own dim the studio to a soft fill, so a shadow stays readable and metal still has something to reflect; an `environment` of your own takes the studio's place; `environment: { type: 'none' }` leaves only your lights.
 
 ## Camera
 
 The stage has one camera, placed in polar coordinates around the point it looks at:
 
 ```ts
-Canvas3D({ target: [0, 0.2, 0], orbit: 108, elevation: 12, zoom: 13, fov: 42, children: [/* … */] })
+Canvas3D({ target: [0, 0.2, 0], orbit: 108, elevation: 12, distance: 4, lens: 85, fStop: 2.8, children: [/* … */] })
 ```
 
 | Prop | Type | Default | Description |
@@ -23,9 +35,13 @@ Canvas3D({ target: [0, 0.2, 0], orbit: 108, elevation: 12, zoom: 13, fov: 42, ch
 | `target` | `Vector3Input` | origin | The point the camera looks at and orbits around |
 | `orbit` | `number` | `35` | Angle around the vertical axis through `target`, in degrees, measured from **+X**: `0` puts the camera on +X and `90` is head-on from +Z |
 | `elevation` | `number` | `20` | Angle above the ground plane, in degrees, `-89` to `89` |
-| `zoom` | `number` | `12` | The camera's **distance** from `target`, in scene units. Not a lens factor |
+| `distance` | `number` | `8` | How far the camera is from `target`, in metres |
+| `lens` | `number` | `50` | The focal length, in millimetres. See [The lens](#the-lens) |
+| `fov` | `number` | none | The other way to set the lens: the angle it sees from top to bottom, in degrees |
+| `sensor` | `number` | `36` | The width of the sensor, in millimetres: `36` is a full frame camera, `24` film |
+| `fStop` | `number` | none | The aperture. Unset, everything is sharp. See [Depth of field](#depth-of-field) |
+| `focus` | `number \| Vector3Input \| string` | `target` | What is sharp: a distance in metres, a point, or a node's id |
 | `projection` | `'perspective' \| 'orthographic'` | `'perspective'` | The projection |
-| `fov` | `number` | `45` | Perspective only: vertical field of view, in degrees |
 | `frustumHeight` | `number` | `10` | Orthographic only: the visible world height. Width follows the viewport's aspect |
 
 A camera move is almost always a move around the thing it looks at, which is why these are the props: each number tweens on its own, where the same move written through a position is a sine and cosine pair recomputed every frame. The clip planes come from the scene's own extent, so there is nothing to set for them.
@@ -36,75 +52,117 @@ Canvas3D({ projection: 'orthographic', frustumHeight: 8, orbit: 45, elevation: 3
 
 The aspect ratio always tracks the viewport's layout box; there is no prop for it.
 
-Two commands move the camera, each moving only what it is given: `orbitTo` (`orbit`, `elevation`, `zoom`) and `lookTo` (`target`):
+### The lens
+
+A longer lens sees less, so it is used from farther away, which flattens what it sees:
+
+| `lens` | Sees, in a 16:9 picture | For |
+|---|---|---|
+| `24` | 46° from top to bottom | Rooms, buildings close by. Stretches what is near |
+| `35` | 32° | A scene with its surroundings |
+| `50` | 23° | Everything. The default |
+| `85` | 14° | Faces and products |
+| `135` | 9° | Details, and a far background pulled close |
+
+`fov` says the same as an angle, and wins. State one: both together are an issue. A picture that is taller than wide turns the camera on its side, as a photographer would, so the same `lens` frames a subject alike in both.
+
+### Depth of field
+
+`fStop` opens the aperture as on a real lens, and what is not at `focus` blurs:
+
+```ts
+Canvas3D({ lens: 85, distance: 2, fStop: 2, focus: 'bottle' })
+```
+
+`1.4` leaves little but the subject sharp, `2.8` softens the background, and from `11` on hardly anything blurs. As with a camera, a long lens and a near subject blur more, and a scene tens of metres across shows almost none. `focus` can name a node, which stays sharp as it moves. An orthographic camera has no lens, so nothing blurs.
+
+A preview blurs the finished picture, up to 6% of its height. An export with [samples](/docs/getting-started/motion-blur) looks through each part of the lens in turn, which has no such limit and gets edges and reflections right.
+
+### Camera moves
+
+Four commands move the camera, each moving only what it is given: `orbitTo` (`orbit`, `elevation`, `distance`), `lookTo` (`target`), `lensTo` (`lens`, `fov`, `fStop`) and `focusTo` (`focus`):
 
 ```tsx
 export default {
   kind: 'composition',
   nodes: [
     { id: 'viewport', type: 'canvas3d', parentId: null, layerOrder: 0,
-      props: { orbit: 90, elevation: 15, zoom: 7, lights: [{ type: 'ambient', intensity: 0.6 }] } },
-    { id: 'box', type: 'box3d', parentId: 'viewport', layerOrder: 0,
-      props: { width: 2, fill: 'tomato' } },
+      props: { orbit: 90, elevation: 15, distance: 6, fStop: 1.4, focus: 'near' } },
+    { id: 'near', type: 'box3d', parentId: 'viewport', layerOrder: 0,
+      props: { width: 1, x: -0.8, z: 1, fill: 'tomato' } },
+    { id: 'far', type: 'box3d', parentId: 'viewport', layerOrder: 1,
+      props: { width: 1, x: 0.8, z: -2, fill: 'teal' } },
   ],
   commands: [
-    { id: 'orbit', type: 'orbitTo', targetId: 'viewport', at: 0, duration: 4, args: { orbit: 450 } },
-    { id: 'rise', type: 'lookTo', targetId: 'viewport', at: 4, duration: 1, args: { target: [0, 1, 0] } },
+    { id: 'pull', type: 'focusTo', targetId: 'viewport', at: 0.5, duration: 1, args: { focus: 'far' } },
+    { id: 'orbit', type: 'orbitTo', targetId: 'viewport', at: 2, duration: 4, args: { orbit: 450 } },
+    { id: 'zoom', type: 'lensTo', targetId: 'viewport', at: 6, duration: 1, args: { lens: 85 } },
   ],
 };
 ```
 
 Every point accepts three forms: `[x, y, z]`, `{ x, y, z }`, or a single number for all three axes, so `target: 0` is the origin.
 
-A hand-built `Scene3D` has no stage, so with no camera of its own it falls back to a fixed framing: a 50 degree lens at `(0, 0, 5)` looking at the origin.
+A hand-built `Scene3D` has no stage, so with no camera of its own it falls back to a fixed framing: a 50 degree view from `(0, 0, 5)` to the origin.
 
 ## Lights
 
 `lights` is a list, as a fill list is: each item has a `type` and that type's own fields, and an item states only the fields it changes from its type's defaults.
 
 ```ts
-Canvas3D({ shadows: true, lights: [
-  { type: 'ambient', intensity: 0.4 },
-  { type: 'sun', intensity: 2.4, orbit: 37, elevation: 50, shadow: true },
-  { type: 'lamp', intensity: 4, position: [0, 1, 5], color: '#5f7fd0' },
-  { type: 'spot', intensity: 3, position: [0, 6, 0], target: [0, 0, 0], angle: 25, penumbra: 0.4 },
-  { type: 'sky', sky: '#8ec5ff', ground: '#2b2118', intensity: 0.8 },
-  { type: 'softBox', intensity: 6, width: 4, height: 2, position: [0, 3, 2] },
+Canvas3D({ lights: [
+  { type: 'softBox', intensity: 0.9, width: 1.5, height: 1.5, position: [-2, 2, 2], target: [0, 0.8, 0] },
+  { type: 'softBox', intensity: 0.3, width: 1, height: 2, position: [2.5, 1.2, 1], target: [0, 0.8, 0] },
+  { type: 'spot', intensity: 1.2, position: [1, 2.5, -2], target: [0, 1.2, 0], angle: 20, temperature: 4500 },
 ] })
 ```
 
-| `type` | Fields (defaults) | Use for |
-|---|---|---|
-| `'ambient'` | `color` (white), `intensity` (`0.45`) | A flat floor of light so nothing is pure black. Casts no shadow |
-| `'sun'` | `color` (white), `intensity` (`2.4`), `orbit` (`36.87`), `elevation` (`50.19`), `size` (`2`), `shadow` (`false`) | Parallel rays from far away, aimed by two angles measured as the camera's are |
-| `'sky'` | `sky` (white), `ground` (`#807a70`), `intensity` (`1`) | Outdoor bounce, sky colour above and ground colour below |
-| `'lamp'` | `color` (white), `intensity` (`8`), `position` (`[2, 3, 2]`), `distance` (`0`), `size` (`0.1`), `shadow` (`false`) | A bare bulb radiating in all directions. `distance` is where its light stops; `0` is never |
-| `'spot'` | `color` (white), `intensity` (`12`), `position` (`[3, 5, 3]`), `target` (origin), `angle` (`30`), `penumbra` (`0.3`), `distance` (`0`), `size` (`0.1`), `shadow` (`false`) | A cone from `position` toward `target`. `angle` is the half-angle in degrees, and `penumbra` (`0` to `1`) softens the edge |
-| `'softBox'` | `color` (white), `intensity` (`4`), `position` (`[0, 4, 3]`), `target` (origin), `width` (`3`), `height` (`2`) | A glowing rectangle facing `target`, like a studio softbox. It lights `lit` surfaces only, and casts no shadow |
+**`intensity` is on one scale: `1` lights a white card that faces the light to the white of the page.** So the numbers of different lights compare. A key light near `1` with `0.3` opposite is a well lit subject, `0.1` opposite is a dramatic one, and a rim that should shine is over `1`. Light adds up: two lights of `0.5` on one spot are `1`.
 
-Positions are points in the stage's space. A sun has no position, only a direction: a sun with `orbit` and `elevation` shines from where the camera would stand at those angles, so the default sun comes from the direction of `[4, 6, 3]`. `size` is how wide a light is, and softens [its shadow](#shadows).
+| `type` | Fields (defaults) | `intensity` is measured | Use for |
+|---|---|---|---|
+| `'sun'` | `intensity` (`1`), `orbit` (`36.87`), `elevation` (`50.19`), `size` (`2`), `shadow` (`true`) | anywhere | Parallel rays from far away, aimed by two angles measured as the camera's are |
+| `'softBox'` | `intensity` (`1`), `position` (`[0, 4, 3]`), `target` (origin), `width` (`3`), `height` (`2`) | at `target` | A glowing rectangle facing `target`. The soft light of a photo studio. It casts no shadow yet |
+| `'spot'` | `intensity` (`1`), `position` (`[3, 5, 3]`), `target` (origin), `angle` (`30`), `penumbra` (`0.3`), `distance` (`0`), `size` (`0.1`), `shadow` (`true`) | at `target` | A cone from `position` toward `target`. `angle` is the half-angle in degrees, and `penumbra` (`0` to `1`) softens the edge |
+| `'lamp'` | `intensity` (`10`), `position` (`[2, 3, 2]`), `distance` (`0`), `size` (`0.1`), `shadow` (`true`) | one metre away | A bare bulb, lighting all round. A quarter of its light is left at two metres and a ninth at three |
+| `'sky'` | `sky` (white), `ground` (`#807a70`), `intensity` (`0.4`) | anywhere | Outdoor light: one colour from above and one from below |
+| `'ambient'` | `intensity` (`0.3`) | anywhere | An even floor of light, so nothing is pure black. Flat, and casts no shadow |
 
-**Unset, `lights` is a three-light rig**: an ambient fill at `0.45`, a key sun from the direction of `[4, 6, 3]` at `2.4`, and a rim sun from below behind at 35% of the key. Together they are enough for an untextured box to read as three distinct faces. Writing `lights` replaces the whole rig, so a list without an ambient item has no fill, and `lights: []` is a scene with no light at all, where lit materials render black.
+All but the sky also take `color` (white) and `temperature`, the white of a lamp in **kelvin** as its box says it: `2700` is a warm bulb, `3200` a studio lamp, `5600` daylight and `9000` shade. It changes the colour and not the brightness.
 
-A reliable starting point is one ambient item at low intensity plus one sun for shape. Add a lamp or a spot after that for accents.
+* **A spot and a soft box are as strong as they say at their `target`**, however far away they stand and however large they are. A soft box twice as large is as bright there and softer. Nearer than the target they are brighter, farther away darker, by the square of the distance.
+* **A lamp is measured a metre away**, since it has no target: one that hangs two metres above a table needs `4` to light it to `1`.
+* **Positions are points in the stage's space.** A sun has only a direction: it shines from where the camera would stand at its `orbit` and `elevation`, so the default sun comes from the direction of `[4, 6, 3]`.
+* **`size`** is how wide a light is, and softens [its shadow](#shadows). `distance` ends a lamp's or a spot's light; `0` is never.
 
-`lightTo` moves one light, by its place in the list (counting from `0`): only the `color`, `intensity`, `orbit`, `elevation` or `position` it is given move, each from where the light stands.
+**Unset, `lights` is empty** and the [studio](#environment) lights the scene. With lights of your own the studio drops to about a third and becomes the fill, so one key light is already enough. State an `intensity` on the environment to have it at that strength beside them, or `{ type: 'none' }` for none, where what no light reaches is black.
+
+| Scene | A place to start |
+|---|---|
+| A product | Nothing: the studio is made for it. Or the three lights above |
+| A face | `environment: { type: 'studio', layout: 'portrait' }` |
+| A room | A `sun` of `2` through the window, a `lamp` of `3` at `2700` where one hangs |
+| Outdoors | `{ type: 'sun', intensity: 0.9, temperature: 5000 }` with `{ type: 'sky', sky: '#bcd6f5', ground: '#8a8072', intensity: 0.35 }`, and `environment: { type: 'none' }` or a picture of a sky |
+| Night | A `sun` of `0.1` at `9000` for the moon, and lamps |
+
+`lightTo` moves one light, by its place in the list (counting from `0`): only the `color`, `temperature`, `intensity`, `orbit`, `elevation`, `position`, `target` or `size` it is given move, each from where the light stands.
 
 ```tsx
 { id: 'dim-key', type: 'lightTo', targetId: 'viewport', at: 0, duration: 2,
-  args: { light: 1, intensity: 0.8, orbit: 120 } },
+  args: { light: 0, intensity: 0.3, orbit: 120 } },
 ```
 
 ## Environment
 
 Image-based lighting: light the scene with an environment rather than with discrete lights. This is what makes metals read as metal. Without something to reflect, a surface with high `metalness` renders black.
 
-The stage's `environment` is one of three kinds:
+The stage's `environment` is the product studio until you say otherwise, and one of these kinds:
 
 ```ts
 Canvas3D({ environment: { type: 'studio', layout: 'portrait' } })
 Canvas3D({ environment: { type: 'image', src: '/sky.hdr', rotation: 40, background: true, sun: true } })
 Canvas3D({ environment: { type: 'shader', source: SKY, uniforms: { haze: [0.8, 0.8, 0.78] }, background: true } })
+Canvas3D({ environment: { type: 'none' } })
 ```
 
 | `type` | What it is |
@@ -113,7 +171,7 @@ Canvas3D({ environment: { type: 'shader', source: SKY, uniforms: { haze: [0.8, 0
 | `'image'` | `src`, a 360 degree panorama. An `.hdr` or `.exr` file holds real light, so a window in it can be a hundred times brighter than its walls; an ordinary image works too, and lights more flatly. `sun` takes its sun out to cast shadows. See [A sky's sun](#a-skys-sun) |
 | `'shader'` | A sky written in WGSL: `source`, and its `uniforms` and `textures`. See [Shaders](./shaders#skies) |
 
-Each takes `intensity` (`1`), `rotation` about the vertical axis in degrees (`0`), `background` (`false`) and `blur` (`0`), as the table below says. Empty, the default, is no environment. A fill list is the older form, read as its image layer's picture.
+Each takes `intensity` (`1`), `rotation` about the vertical axis in degrees (`0`), `background` (`false`) and `blur` (`0`), as the table below says.
 
 `environmentTo` moves `intensity`, `rotation` and `blur`, only those it is given. Setting the whole `environment` on the way to another one crosses them over: two studios with the same number of panels move their panels, colours and brightness, and any other two give way to one another, light and reflections alike.
 
@@ -156,7 +214,6 @@ ctx.environment(Env.shader(SKY, { background: true }))
 
 ```ts
 Canvas3D({
-  lights: [],
   environment: {
     type: 'studio', floor: '#222222', backdrop: '#111111',
     panels: [
@@ -175,7 +232,7 @@ Canvas3D({
 | `intensity` | `number` | `10` | How bright it is, where `1` is the white of a page. `0` is a black flag, which draws a dark edge on glass and metal |
 | `softness` | `number` | `0.2` | How much of the panel fades out toward its edge, `0` to `1` |
 
-An upright surface seen from above mirrors what is below the horizon, so a panel meant to show on a bottle or a can reaches down there. The studio is infinitely far away, like any environment, and casts no shadow: add a `softBox` or a `sun` to `lights` for one. `lights` left unset keeps the stage's own lights on beside it.
+An upright surface seen from above mirrors what is below the horizon, so a panel meant to show on a bottle or a can reaches down there. The studio is infinitely far away, like any environment. While no light in `lights` casts, its two brightest panels do, so things stand on shadows of their own.
 
 ### A sky's sun
 
@@ -189,7 +246,7 @@ The environment is also the one thing that does not belong in a 2D `fill`. The v
 
 ## Fog
 
-Fades distant geometry toward a colour. The stage's `fog` is one of three kinds:
+Fades distant geometry toward a colour. The stage's `fog` is one of these kinds:
 
 ```ts
 Canvas3D({ fill: '#0b0d12', fog: { type: 'distance', near: 15, far: 36 } })
@@ -199,13 +256,14 @@ Canvas3D({ fog: { type: 'volume', source: MIST, uniforms: { density: 0.3 } } })
 
 | `type` | Fields (defaults) | What it is |
 |---|---|---|
-| `'distance'` | `color`, `near` (`8`), `far` (`30`) | Begins at `near` and is total at `far`, away from the camera |
-| `'thick'` | `color`, `density` (`0.05`) | Thickens with the square of the distance |
-| `'volume'` | `source`, `uniforms`, `textures`, `steps` (`48`), `reach` (`200`) | Air written in WGSL, lit and shadowed. See [Shaders](./shaders#volumes-and-air) |
+| `'none'` | | Clear air, the default |
+| `'distance'` | `color`, `near`, `far` | Begins at `near` metres from the camera and is total at `far`. Unset, it begins at what the camera looks at and is total four times as far |
+| `'thick'` | `color`, `density` | Thickens with the square of the distance. Unset, a third of what the camera looks at is lost in it |
+| `'volume'` | `source`, `uniforms`, `textures`, `steps` (`48`), `reach` | Air written in WGSL, lit and shadowed. See [Shaders](./shaders#volumes-and-air) |
 
 With no `color` the fog takes the viewport's first opaque solid fill. Fog that does not match what is behind it reads as a grey wall rather than as distance.
 
-`fogTo` moves `color`, `near`, `far` and `density`, only those it is given and its kind has. Empty, the default, is clear air. A fill list is the older form: its first solid colour, from the stage's `fogNear` (`8`) to its `fogFar` (`30`).
+`fogTo` moves `color`, `near`, `far` and `density`, only those it is given and its kind has. A length you leave out follows the scene, so the same fog suits a table top and a town.
 
 A node's `render` sets fog with `ctx.fog`; `Fog.linear`, `Fog.exp` and `Fog.volume` build the three.
 
@@ -214,7 +272,7 @@ A node's `render` sets fog with `ctx.fog`; `Fog.linear`, `Fog.exp` and `Fog.volu
 A custom 3D node whose `render` calls `ctx.camera`, `ctx.light`, `ctx.fog` or `ctx.environment` takes over that part of the stage while it is in the tree:
 
 * **A camera** it sets replaces the stage's. It is placed by the node, so a camera node inside a moving `Group3D` is carried by it, and it can be pinned with `position` and `lookAt` where the stage camera is always polar. A scene keeps its last camera, and a hidden node records none, so the stage's applies again.
-* **One light** recorded anywhere in the scene replaces the whole `lights` list, rig included.
+* **One light** recorded anywhere in the scene replaces the whole `lights` list. It is the same light with the same fields: `ctx.light({ type: 'lamp', intensity: 3, position: [0, 1, 0] })`, placed in the node's space.
 * **Fog and an environment** have no position: the last one set wins, and `ctx.fog(null)` or `ctx.environment(null)` clears it.
 
 ```ts
@@ -228,11 +286,11 @@ export const Studio = component3d({
 
 ## Shadows
 
-Shadows are off by default. Turning them on compiles another version of every material, so treat it as setup rather than something to animate.
+Shadows are on, at medium quality. Turning them on or off compiles another version of every material, so treat it as setup rather than something to animate.
 
 ```ts
-Canvas3D({ shadows: true })                   // medium quality
-Canvas3D({ shadows: 'high' })                 // or { quality: 'high' }; 'off' is false
+Canvas3D({ shadows: 'high' })                 // or { quality: 'high' }
+Canvas3D({ shadows: 'off' })
 ```
 
 | `quality` | Shadow map | Edges | Memory per map |
@@ -241,22 +299,28 @@ Canvas3D({ shadows: 'high' })                 // or { quality: 'high' }; 'off' i
 | `'medium'` (the default) | 2048 | As soft as the light's `size` makes them | 21 MB |
 | `'high'` | 4096 | The same, with finer detail | 85 MB |
 
-Turning shadows on is only half of it. A light opts in with its own `shadow`:
+A `sun`, a `lamp` and a `spot` cast unless they say `shadow: false`. Where none does, the studio's two brightest panels cast.
 
-```ts
-Canvas3D({ shadows: true, lights: [
-  { type: 'sun', intensity: 2.4, orbit: 37, elevation: 50, shadow: true },
-  { type: 'lamp', intensity: 6, position: [2, 3, 0], size: 0.4, shadow: true },
-] })
-```
-
-**`size` is how soft a shadow is.** A shadow is sharp where a thing touches the ground and softer the farther it falls, and a wider light softens it sooner. A sun's `size` is how wide it looks, in degrees: `0.53` is the real sun, `2` the default, and `10` a sun behind thin cloud. A lamp's or a spot's is the width of the bulb in the scene's units (`0.1`), so it scales with the scene. `0` keeps every edge sharp.
+**`size` is how soft a shadow is.** A shadow is sharp where a thing touches the ground and softer the farther it falls, and a wider light softens it sooner. A sun's `size` is how wide it looks, in degrees: `0.53` is the real sun, `2` the default, and `10` a sun behind thin cloud. A lamp's or a spot's is the width of the bulb in metres (`0.1`). `0` keeps every edge sharp.
 
 There is nothing else to tune. A sun's map is fitted to what the shot's camera sees and everything that can cast into it, however far away, and a large scene gets up to three maps, finer near the camera. A lamp uses six maps and a spot one, or six when its `angle` is over 60.
 
-**Four lights can cast at once.** A light that states `shadow: true` comes before a [sky's sun](#a-skys-sun), which casts by default, and then the brightest come first, a lamp or a spot measured one unit away. When more than four ask, the weakest cast none and the scene reports an issue.
+**Four lights can cast at once.** A light that states `shadow: true` comes before a [sky's sun](#a-skys-sun), which casts by default, and then the strongest come first, by their `intensity`. When more than four ask, the weakest cast none and the scene reports an issue.
 
-Every 3D node also has a `shadow` prop, and on an object it means *participation*: `true` (the default), `false`, `'cast'` or `'receive'`. It applies to what the node itself draws, so a `Box3D` with `shadow: 'receive'` receives and does not cast, and the default of `true` means turning `shadows` on is enough for every mesh to cast and receive. It does not cascade to a node's children: each child has its own.
+### The ground
+
+A stage has a ground that cannot be seen: it shows the shadows that fall on it, so things stand somewhere instead of hanging in front of the background. It lies at height `0`, or under whatever reaches lower.
+
+```ts
+Canvas3D({ ground: -1.2 })    // at a height of your own
+Canvas3D({ ground: false })   // none: things float
+```
+
+It lets the viewport's `fill` through everywhere else. A floor with a colour, a pattern or reflections is an object of yours, a wide `Plane3D`; the ground then lies under it and shows nothing.
+
+### Which objects take part
+
+Every 3D node also has a `shadow` prop, and on an object it means *participation*: `true` (the default), `false`, `'cast'` or `'receive'`. It applies to what the node itself draws, so a `Box3D` with `shadow: 'receive'` receives and does not cast, and by default every mesh does both. It does not cascade to a node's children: each child has its own.
 
 What a material leaves out leaves its shadow too: a cut-out (`alphaTest`) casts its holes. Glass and anything `transparent` cast a whole shadow, and see-through particles cast none unless they say `shadow: 'cast'`. Give a water surface or a window pane `shadow: 'receive'` to let the light through.
 
@@ -277,20 +341,34 @@ export const Crate = component3d({
 How bright colour is mapped into displayable range. Set it on the viewport:
 
 ```ts
-Canvas3D({ tone: 'agx', exposure: 1.1 })
+Canvas3D({ tone: 'neutral', exposure: 0.5 })
 ```
 
 | Mode | Notes |
 |---|---|
-| `'none'` | Clips highlights |
-| `'linear'` | Straight scale |
+| `'agx'` | The default. White paper stays white with detail in it, skin keeps its colour, and bright saturated things fade toward white as film does |
+| `'aces'` | More contrast, and stronger colour in the highlights |
+| `'neutral'` | Close to the source colours, with a soft top |
 | `'reinhard'` | Gentle rolloff |
 | `'cineon'` | Film-style curve |
-| `'aces'` | The filmic default |
-| `'agx'` | Modern filmic, holds saturation in highlights |
-| `'neutral'` | Conservative, close to the source colours |
+| `'linear'` | Straight scale |
+| `'none'` | The colours as they are; what is brighter than white is cut off |
 
-Leave `tone` out and you get `'aces'`. `exposure` (default `1`) is applied before the mapping. A material can opt out with `toneMapped: false`, which is useful for overlays that must keep an exact colour, whatever `post` does around it. Fog keeps its exact colour too. It goes in a mesh's [`material`](./materials).
+`exposure` brightens or darkens the whole picture before the mapping, in **stops** as on a camera: `1` is twice as bright, `-1` half, `0` the default. Fog keeps its exact colour whatever the exposure is.
+
+### Exact colours
+
+A chart, a map or a diagram in 3D needs the colours it was given, the same as in 2D. Two ways:
+
+* **`shading: 'unlit'`** on a [material](./materials#drawn-surfaces) draws its own colour whatever the light, the exposure and the tone mapping are. Mix it with lit things in one scene.
+* **`tone: 'none'`** on the stage leaves the lit colours alone too, so light only shades them. Add an even light to keep that shading slight:
+
+```ts
+Canvas3D({ tone: 'none', environment: { type: 'none' },
+  lights: [{ type: 'ambient', intensity: 0.7 }, { type: 'sun', intensity: 0.5 }] })
+```
+
+A single material opts out of the mapping with `toneMapped: false`.
 
 ## Post effects
 
@@ -306,8 +384,7 @@ A pass is plain data, so a document can hold one: `post: [{ type: 'bloom', stren
 | Effect | Parameters | What it does |
 |---|---|---|
 | `bloom` | `strength`, `radius`, `threshold` | Bleeds light from bright pixels. What makes `emission` glow |
-| `ssao` | `radius` (`0.5`), `intensity` (`1`) | Contact shadows in creases and where things meet. They darken the light that comes from all around (ambient, sky, environment), not a lamp's or the sun's, and leave unlit materials alone. `radius` is how far a crease reaches, in the scene's units |
-| `dof` | `focus`, `aperture` (`0.02`), `maxBlur` (`0.02`) | Depth of field. `focus` is the sharp distance from the camera, by default the point it looks at; `aperture` how fast things blur away from it; `maxBlur` the widest blur, as a share of the viewport's height |
+| `ssao` | `radius` (follows the view), `intensity` (`1`) | Contact shadows in creases and where things meet. They darken the light that comes from all around (ambient, sky, environment), not a lamp's or the sun's, and leave unlit materials alone. `radius` is how far a crease reaches, in metres |
 | `outline` | `color` (black), `thickness` (`2`) | A line around each object, in pixels of the viewport. Each mesh and each instance is an object, and a model is one |
 | `ssr` | `strength` (`1`), `reach` (the scene's size), `thickness` (2% of `reach`) | Screen-space reflections on glossy surfaces. `reach` is how far a reflection looks, `thickness` how deep a surface is taken to be behind what the camera sees of it |
 | `shader` | `source`, `uniforms`, `textures`, `buffers` | A pass of your own, in WGSL. See [Shaders](./shaders#post-passes) |
@@ -320,12 +397,11 @@ The chain is short on purpose. What belongs in it is what needs the depth buffer
 
 ```ts
 Canvas3D({
-  width: 'fill', height: 'fill', fill: '#080a10', shadows: true, tone: 'aces',
-  target: [0, 1, 0], orbit: 90, elevation: 20, zoom: 9, fov: 42,
-  fog: '#080a10', fogNear: 12, fogFar: 30,
+  width: 'fill', height: 'fill', fill: '#080a10',
+  target: [0, 1, 0], orbit: 90, elevation: 12, distance: 6, lens: 50, fStop: 2.8,
+  fog: { type: 'distance' },
   lights: [
-    { type: 'ambient', intensity: 0.35 },
-    { type: 'sun', intensity: 2.2, orbit: 50, elevation: 46, shadow: true },
+    { type: 'sun', intensity: 0.8, orbit: 50, elevation: 46, temperature: 4500 },
   ],
   children: [
     Studio({}),

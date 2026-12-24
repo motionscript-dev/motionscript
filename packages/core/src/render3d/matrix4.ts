@@ -214,10 +214,10 @@ export function rotationOf4(m: Matrix4): Matrix4 {
     ];
 }
 
-/** A perspective projection matching `PerspectiveCamera.updateProjectionMatrix`, including `zoom`, which three applies by narrowing the frustum rather than scaling the result. */
+/** A perspective projection matching `PerspectiveCamera.updateProjectionMatrix`. */
 /** @internal */
-export function perspective4(fov: number, aspect: number, near: number, far: number, zoom: number): Matrix4 {
-    const top = near * Math.tan((fov * Math.PI) / 360) / zoom;
+export function perspective4(fov: number, aspect: number, near: number, far: number): Matrix4 {
+    const top = near * Math.tan((fov * Math.PI) / 360);
     const height = 2 * top;
     const width = aspect * height;
     const left = -0.5 * width;
@@ -235,15 +235,10 @@ function frustum4(left: number, right: number, top: number, bottom: number, near
     return [x, 0, 0, 0, 0, y, 0, 0, a, b, c, -1, 0, 0, d, 0];
 }
 
-/** An orthographic projection matching `OrthographicCamera.updateProjectionMatrix`: `zoom` widens the frustum about its centre rather than scaling the result. */
+/** An orthographic projection matching `OrthographicCamera.updateProjectionMatrix`. */
 /** @internal */
-export function orthographic4(left: number, right: number, top: number, bottom: number, near: number, far: number, zoom: number): Matrix4 {
-    const dx = (right - left) / (2 * zoom);
-    const dy = (top - bottom) / (2 * zoom);
-    const cx = (right + left) / 2;
-    const cy = (top + bottom) / 2;
-
-    const l = cx - dx, r = cx + dx, t = cy + dy, b = cy - dy;
+export function orthographic4(left: number, right: number, top: number, bottom: number, near: number, far: number): Matrix4 {
+    const l = left, r = right, t = top, b = bottom;
     const w = 1 / (r - l);
     const h = 1 / (t - b);
     const p = 1 / (far - near);
