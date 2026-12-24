@@ -16,7 +16,7 @@ use std::time::Instant;
 use crate::native::NativeRenderer;
 
 pub const MAGIC: u32 = 0x3158_534d; // "MSX1"
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 pub mod op {
     /// out w, out h, fps × 1000, total frames, bits per second, codec (0 avc, 1 hevc, 2 av1), flags

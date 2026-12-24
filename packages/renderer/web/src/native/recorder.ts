@@ -6,7 +6,7 @@
 import { validate_shader } from "../../pkg/ms_renderer.js";
 
 export const STREAM_MAGIC = 0x3158_534d; // "MSX1"
-export const STREAM_VERSION = 1;
+export const STREAM_VERSION = 2;
 
 export const REC = {
     BEGIN: 1, APPLY: 2, FONT: 3, IMAGE: 4, SURFACE: 5, SCENE3D: 6, SCENE3D_BIND: 7, SCENE3D_PIXELS: 8,
