@@ -46,11 +46,17 @@ A few lines of JSON can ask for a thousand solids in one place, so what is spent
 
 A recipe's hash stands for its mesh, so WASM and native must agree on every bit. Trigonometry goes through `libm`, in `math.rs` only (a test looks for the rest), nothing depends on the order of a map, and `scripts/model-compare.mjs` compares the two builds.
 
+## Kept from one model to the next
+
+`build_with` takes a `Cache` (`cache.rs`): every piece that is cut and everything a detail step makes stays, under the hash of its step and the grid it was made on, up to a number of bytes, and what was used longest ago goes first. So a slider that moves the last cutter makes only that cut again. Cutters of one `subtract` are one pass, and all of it is made again when one of them moves.
+
+A kept piece still takes from `Limits` what it took when it was made, with all it is made of. Otherwise a recipe could pass or fail by what was built before it.
+
 ## Builds
 
 | Features | For |
 | --- | --- |
-| none | the renderer: plain shapes, side by side. It refuses to cut (`Recipe::needs_modeler` tells beforehand) |
+| none | the renderer: plain shapes, side by side. It refuses to cut (`Recipe::needs_modeler` tells beforehand), and has no `sweep` and no `loft`, which would be 11 KB of it |
 | `boolean` | all of it |
 | `wasm` | the separate module, with the plain C entry in `wasm.rs` |
 | `cases` (default) | the seeded recipes, for tests |

@@ -15,6 +15,7 @@ import { forEachTexture3D } from "./walk";
 import { fillOps } from "@/attributes/shape/fill/registry";
 import { strokeOps } from "@/attributes/shape/stroke/stroke";
 import type { Graphics2D } from "@/render/graphics2d";
+import { solidOf, type Solid } from "./solid/solid";
 
 /** Declares every asset a 3D scene or drawable list needs: textures (a shader's and a GPU program's included) as images, models and environment panoramas through the backend's loader, each `Tex.surface` node source as a subtree of the declaring node, and what a `Graphics2D` surface source's fills and strokes paint with (a mesh's rasterized fill). */
 export function declare3DResources(g3: Graphics3D | Scene3D, assets: AssetScope): void {
@@ -31,7 +32,9 @@ export function declare3DResources(g3: Graphics3D | Scene3D, assets: AssetScope)
 
     const geometry = (value: Geometry3D | undefined): void => {
         if (value === undefined) return;
-        if (value.type === "modelGeometry") {
+        if (value.type === "solid") {
+            declareSolid(solidOf(value), assets);
+        } else if (value.type === "modelGeometry") {
             declareLoader("gltf", value.src, assets);
         } else if (value.type === "edges" || value.type === "wireframe") {
             geometry(value.source);
@@ -84,6 +87,31 @@ function declareLoader(kind: Canvas3DResourceKind, src: string, assets: AssetSco
     let fn = byKey.get(key);
     if (!fn) byKey.set(key, (fn = load ? () => load(kind, src) : async (storage) => storage?.loadResource3D(kind, src)));
     assets.loader(key, fn);
+}
+
+const MODELER = "three:modeler";
+/** The frame waits for the modeler, never for a mesh: what is not made ahead is made where it is drawn. */
+const loadModeler: LoaderFn = async (storage, report) => {
+    try {
+        await storage?.loadModeler?.();
+    } catch (cause) {
+        report?.({ feature: "3d:modeler", message: `Solids that are more than a plain shape are left out: the modeler did not load (${cause instanceof Error ? cause.message : String(cause)}).` });
+    }
+};
+// By recipe, so that equal solids of one frame hand the scope the same function.
+const preparations = new Map<string, LoaderFn>();
+const MOST_PREPARATIONS = 512;
+
+function declareSolid(solid: Solid, assets: AssetScope): void {
+    if (solid.plain()) return;
+    assets.loader(MODELER, loadModeler);
+    for (const text of solid.texts) assets.font(text.fontFamily, text.fontWeight);
+    let prepare = preparations.get(solid.key);
+    if (!prepare) {
+        if (preparations.size >= MOST_PREPARATIONS) preparations.clear();
+        preparations.set(solid.key, (prepare = async (storage) => storage?.prepareSolid?.(solid)));
+    }
+    assets.loader(`three:solid:${solid.key}`, prepare);
 }
 
 function hdrKind(src: string): Canvas3DResourceKind {

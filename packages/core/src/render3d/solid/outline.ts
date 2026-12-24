@@ -1,5 +1,6 @@
 import { contours, segmentPointAt } from "@/attributes/shape/path/walk";
 import type { PathCommand, PathData } from "@/render/descriptors/path";
+import { hostTextFamily } from "@/components/builtins/text/text-defaults";
 import type { SolidPath, SolidText } from "./steps";
 
 type D2 = readonly [number, number];
@@ -82,6 +83,11 @@ function area(ring: readonly D2[]): number {
 
 export function isSolidText(path: unknown): path is SolidText {
     return typeof path === "object" && path !== null && typeof (path as SolidText).text === "string";
+}
+
+/** @internal Letters of a recipe's `path`, with their size and face; null for any other outline. */
+export function solidTextOf(path: unknown): SolidText & { fontSize: number; fontFamily: string } | null {
+    return isSolidText(path) ? { ...path, fontSize: path.fontSize ?? 1, fontFamily: path.fontFamily || hostTextFamily() } : null;
 }
 
 /** @internal A recipe's `path` as a list. */

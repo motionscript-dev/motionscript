@@ -2206,5 +2206,17 @@
     "name": "ChartRadial",
     "section": "Charts",
     "description": "Radial bar chart with tracks"
+  },
+  {
+    "id": "solid-building",
+    "name": "SolidBuilding",
+    "section": "3D",
+    "description": "A building made of cut and repeated solids, whose `floors` grow while the camera goes round"
+  },
+  {
+    "id": "solid-things",
+    "name": "SolidThings",
+    "section": "3D",
+    "description": "A bottle, a chair, a phone, a gear and a name plate, each one solid with named parts, seen from two sides"
   }
 ]

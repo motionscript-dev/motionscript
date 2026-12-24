@@ -1,7 +1,7 @@
 import type { Vector3Input } from "../vector3";
 import { stepBounds } from "./bounds";
 import type { Box3 } from "../bounds3d";
-import { isSolidText, pathField, pathList } from "./outline";
+import { pathField, pathList, solidTextOf } from "./outline";
 import { flatten, type FlatSolid } from "./flatten";
 import { plainShape, segmentsField, bevelField, SHAPES, vectorField, type PlainShape3D } from "./shapes";
 import type {
@@ -132,7 +132,11 @@ export class Solid {
     /** It and its reflection. To only flip it, use the `mirror` option of a step. */
     mirror(o: SolidAxis | SolidMirrorOptions): Solid { return this.then("mirror", typeof o === "string" ? { axis: o } : o); }
     /** Copies in a row. */
-    array(o: SolidArrayOptions): Solid { return this.then("array", o); }
+    array({ centered, ...o }: SolidArrayOptions): Solid {
+        const row = this.then("array", o);
+        const n = Math.max(0, Math.floor(o.count + 1e-9) - 1) / 2;
+        return centered ? row.move(vectorField(o.step).map((v) => 0 - v * n) as [number, number, number]) : row;
+    }
     /** Copies around an axis. Move it away from the axis first. */
     radial(o: number | SolidRadialOptions): Solid { return this.then("radial", typeof o === "number" ? { count: o } : o); }
     /** Copies along a line. */
@@ -245,11 +249,11 @@ export class Solid {
     }
 
     /** @internal Whether it has letters, which only a host with fonts can turn into outlines. */
-    get texts(): readonly SolidText[] {
-        const out: SolidText[] = [];
+    get texts(): readonly (SolidText & { fontFamily: string })[] {
+        const out: (SolidText & { fontFamily: string })[] = [];
         for (const node of Object.values(this.recipe.nodes)) {
             for (const path of [node.path, ...((node.sections ?? []) as SolidSection[]).map((s) => s.path)]) {
-                if (path !== undefined) for (const p of pathList(path)) if (isSolidText(p)) out.push(p);
+                if (path !== undefined) for (const p of pathList(path)) out.push(...[solidTextOf(p) ?? []].flat());
             }
         }
         return out;

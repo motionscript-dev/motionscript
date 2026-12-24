@@ -17,7 +17,7 @@ import {
 } from '@motionscript/core';
 import { DYNAMIC_NODE_TRANSFORM, drawFrameAt, dynamicNodeConfig, NoopAudioSink } from '@motionscript/runtime';
 import { createHostRenderer, type HostRenderContext, type HostRenderer, type WgpuStorageAdapter } from '@motionscript/renderer';
-import { encodeJpeg, encodePng, MsText, NativeRenderer, unpremultiply } from '@motionscript/renderer-native';
+import { buildSolid, encodeJpeg, encodePng, MsText, NativeRenderer, unpremultiply } from '@motionscript/renderer-native';
 import { EngineError } from '../errors.js';
 import { nativeImages } from './assets.js';
 import { loadWebAudio, nativeAudio } from './audio.js';
@@ -175,6 +175,7 @@ export async function createNativeEngine(options: NativeEngineOptions): Promise<
             return { renderer, memory: renderer.memory };
         },
         createShaper: () => new MsText(),
+        buildSolid,
         images: nativeImages,
         // Opened lazily, so a project without video clips never needs ffmpeg.
         videos: { open: (src, access) => ffmpegVideos(locateFfmpeg(options.ffmpegPath)).open(src, access) },

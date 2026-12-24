@@ -284,6 +284,8 @@ export class GeometryTable {
     /** What is drawn of buffers that never change: themselves, and the lines over them. */
     private kept = new Map<BufferGeometry3D, Map<string, number>>();
     private live = new Set<number>();
+    /** Where each plain solid is from, for what the renderer says of it later. */
+    readonly solids = new Map<number, { solid: Solid; node: string }>();
     private nth = new Map<string, number>();
     private defs = new Writer();
     private count = 0;
@@ -306,10 +308,11 @@ export class GeometryTable {
             for (const [as, id] of ids) if (!this.live.has(id)) ids.delete(as);
             if (ids.size === 0) this.kept.delete(k);
         }
+        for (const id of this.solids.keys()) if (!this.live.has(id)) this.solids.delete(id);
     }
 
     /** The def id for `g`, drawn by an op of `kind` in node scope `scope`. */
-    ref(g: Geometry3D, scope: string, kind: string, report: EncodeReport): number {
+    ref(g: Geometry3D, scope: string, kind: string, report: EncodeReport, node = ""): number {
         const d = this.defs;
         if ("solid" in g) return this.model(g as SolidMesh);
         if ((g.type === "edges" || g.type === "wireframe") && "solid" in g.source) {
@@ -327,6 +330,7 @@ export class GeometryTable {
             }
             const id = this.add(start);
             this.byKey.set(key, id);
+            if (g.type === "solid") this.solids.set(id, { solid: solidOf(g), node });
             return id;
         }
         const base = `${scope}|${kind}|${signature(g)}`;
@@ -780,7 +784,7 @@ export function encodeScene3D(
             w.u(g.count ?? 0);
         } else if (geometries) {
             w.u(REF);
-            w.u(geometries.ref(g, scopes[scopes.length - 1], kind, report));
+            w.u(geometries.ref(g, scopes[scopes.length - 1], kind, report, ctx().at.node));
         } else writeGeometry(w, g, report);
         return g;
     };
@@ -869,7 +873,7 @@ export function encodeScene3D(
                     writeText(w, name);
                     writeMaterial(w, m, report, textures, ctx());
                 }
-                if (op.parts) unknownParts(g, op.parts, ctx().at.node, report);
+                if (op.parts && g !== NOTHING) unknownParts(g, op.parts, ctx().at.node, report);
                 gpuArguments(op.geometry);
                 writeTransform(w, op.transform);
                 break;

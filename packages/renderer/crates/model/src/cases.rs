@@ -596,6 +596,8 @@ const KINDS: [Kind; 35] = [
             r#""path":{"rect":[2,1],"cornerRadius":0.2}"#,
             r#""path":{"rect":[2,1],"cornerRadius":0.2,"segments":2}"#,
             r#""path":[{"rect":[3,2]},{"circle":0.5}]"#,
+            r#""bevel":{"size":0.1,"thickness":0.05}"#,
+            r#""bevel":{"size":0.1,"thickness":0.2,"offset":-0.1,"segments":2}"#,
         ],
     ),
     (

@@ -676,6 +676,7 @@ dependencies = [
  "bytemuck",
  "image",
  "libloading 0.8.9",
+ "ms-model",
  "ms-renderer",
  "ms-text",
  "napi",

@@ -256,6 +256,8 @@ export interface SolidArrayOptions extends SolidJoinOptions {
     count: number;
     /** From one copy to the next. */
     step: Vector3Input;
+    /** The middle of the row, and not the first copy, stands where the solid did. */
+    centered?: boolean;
 }
 
 export interface SolidRadialOptions extends SolidJoinOptions, Sweep3D {

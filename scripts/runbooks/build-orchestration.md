@@ -106,7 +106,7 @@ package-relative file), `peers`, `assets` and `thirdParty` (each non-`@motionscr
 package esbuild bundled in, as `name`, `version`, `license`). Their licence and
 NOTICE files go to `dist/browser/THIRD_PARTY_LICENSES.txt`, written only when the
 list is not empty, since a copy that bundles them must carry them. A binary listed under the package's
-`motionscriptBrowser.assets` (`ms_renderer_bg.wasm`, `esbuild.wasm`) is recorded in
+`motionscriptBrowser.assets` (`ms_renderer_bg.wasm`, `ms_model.wasm`, `esbuild.wasm`) is recorded in
 place when it sits inside the package, otherwise copied into `dist/browser/`. The
 repo ships no import-map generator: a host composes its map from the manifests.
 

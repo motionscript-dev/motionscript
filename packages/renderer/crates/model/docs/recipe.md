@@ -57,7 +57,7 @@ Shapes also take `faces`, which names parts by face: `{ "op": "box", "width": 1,
 | `polyhedron` | `shape`: `"tetrahedron"`, `"octahedron"`, `"icosahedron"` or `"dodecahedron"`, `radius`, `segments`: how often each face is divided (0) |
 | `lathe` | `points` `[[distance from the axis, height], …]`, turned about y; `smooth`, `segments` `[around, to the next point]`, `startAngle`, `sweep` |
 | `tube` | `points` in space, a smooth line through them; `radius`, `closed`, `segments` `[to the next point, around]` |
-| `extrude` | `path`, `depth` (from z = 0 towards +z) |
+| `extrude` | `path`, `depth` (from z = 0 towards +z), `bevel`: a rounded rim that stands out from it, `{ size, thickness, offset, segments }` (`size` to the side, `thickness` past each end). To ease edges without growing, use the `bevel` step |
 | `sweep` | `path`, moved along `points` in space; `smooth`, `closed`, `segments`, `twist` in degrees, `endScale` (0 ends in a point), `upright` (the path's y stays as near to up as the line allows) |
 | `loft` | `sections`: two or more of `{ path, position, rotation, scale }`, each facing along z; `smooth`, `segments`. A path of size 0 is a point |
 | `plane` | `width`, `height`, `segments` |

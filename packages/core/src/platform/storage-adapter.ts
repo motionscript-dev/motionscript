@@ -2,6 +2,7 @@ import { AssetCatalog } from "@/assets/catalog";
 import { AssetNotLoadedError } from "@/assets/errors";
 import { AssetRecord, type Disposer } from "@/assets/record";
 import type { Canvas3DResourceKind } from "@/render3d/resources";
+import type { Solid } from "@/render3d/solid/solid";
 import { Size2D } from "@/attributes/layout/size";
 
 /** How an adapter picks the decode resolution and how strict it is about what it cannot load. `"exact"` (export, stills): the level follows the current draw alone, so a frame is the same whatever was drawn before on a reused adapter, and an undescribed font family is refused. `"interactive"` (preview): reuse any resident level that is good enough, upgrade in the background, and draw an undescribed family in the fallback face. */
@@ -92,6 +93,12 @@ export abstract class StorageAdapter {
 
     /** Loads a 3D scene's panorama or model, resolving what frees it. A backend without 3D keeps the default, which loads nothing. */
     async loadResource3D(_kind: Canvas3DResourceKind, _src: string): Promise<Disposer | void> { }
+
+    /** Has what makes solids that are more than a plain shape here; rejects with why not. A backend that draws none keeps the default. */
+    async loadModeler(): Promise<void> { }
+
+    /** A solid some frame soon draws, which may be made ahead of it. Never waited for. */
+    prepareSolid(_solid: Solid): void { }
 
     /** Decode resolution follows the draw, so a load names only the source. */
     abstract loadImage(src: string): Promise<void>;

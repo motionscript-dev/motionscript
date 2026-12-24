@@ -2,7 +2,8 @@
 // the same shaper the renderer draws with, on the main thread.
 
 import { type FontStyle, type MeasureContext2D, type Size2D, type TextBlockLayout, type TextState, withTextDescriptor } from "@motionscript/core";
-import { MsText } from "../../pkg/ms_renderer.js";
+import { merge_rings, MsText } from "../../pkg/ms_renderer.js";
+import { type OutlineShaper, textOutlines } from "../svg/text-outlines";
 import type { Shaper, WgpuStorageAdapter } from "./storage";
 
 const SLANT: Record<string, number> = { normal: 0, italic: 1, oblique: 2 };
@@ -15,10 +16,17 @@ const shapers = new WeakMap<WgpuStorageAdapter, Shaper>();
 export function shaperFor(storage: WgpuStorageAdapter): Shaper {
     let ms = shapers.get(storage);
     if (!ms) {
-        const shaper = (ms = storage.createShaper?.() ?? new MsText());
+        const shaper: Shaper = (ms = storage.createShaper?.() ?? new MsText());
         for (const f of storage.fonts) shaper.register_font(f.bytes, f.family);
         storage.onFont((f) => shaper.register_font(f.bytes, f.family));
         shapers.set(storage, shaper);
+        if (shaper.text_outlines) {
+            storage.letters = {
+                textOutlines: (spec) => textOutlines(shaper as OutlineShaper, spec),
+                mergeRings: (points, counts) => (shaper.merge_rings ?? merge_rings)(points, counts),
+                fonts: () => storage.fonts.length,
+            };
+        }
     }
     return ms;
 }

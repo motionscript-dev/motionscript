@@ -10,8 +10,11 @@ import { base64 } from "./base64";
 
 const external = /^@motionscript\/core(\/.*)?$/;
 const WASM = "ms_renderer_bg.wasm";
+const MODELER = "ms_model.wasm";
 const DEFAULT_URL = `new URL('${WASM}', import.meta.url)`;
 const HIDDEN_URL = `new URL('ms_renderer_bg' + '.wasm', import.meta.url)`;
+
+const MODELER_URL = `new URL("../../pkg/ms_model.wasm", import.meta.url)`;
 
 /**
  * Library mode inlines every `new URL(…, import.meta.url)` asset as base64,
@@ -24,9 +27,13 @@ function wasmBeside(): Plugin {
         name: "renderer-wasm-beside",
         transform(code, id) {
             if (id.endsWith("ms_renderer.js")) return code.replace(DEFAULT_URL, HIDDEN_URL);
+            if (id.endsWith("r3d/modeler.ts")) {
+                if (!code.includes(MODELER_URL)) throw new Error("modeler.ts names its WASM differently: see wasmBeside");
+                return code.replace(MODELER_URL, `new URL('ms_model' + '.wasm', import.meta.url)`);
+            }
         },
         generateBundle() {
-            this.emitFile({ type: "asset", fileName: WASM, source: readFileSync(fileURLToPath(new URL(`pkg/${WASM}`, import.meta.url))) });
+            for (const file of [WASM, MODELER]) this.emitFile({ type: "asset", fileName: file, source: readFileSync(fileURLToPath(new URL(`pkg/${file}`, import.meta.url))) });
             this.emitFile({ type: "asset", fileName: "index.d.ts", source: readFileSync(fileURLToPath(new URL("src/engine/public.d.ts", import.meta.url))) });
         },
     };

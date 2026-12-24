@@ -7,7 +7,7 @@ use crate::fields::{Fields, Is, Issue, LEAST, MOST_ISSUES, Reading, list, neares
 use crate::json::{Json, parse};
 use crate::math::*;
 use crate::shapes::curve::{Curve, ups_beside};
-use crate::shapes::{FACES, Outline, Section, Shape, Turn};
+use crate::shapes::{Bevel, FACES, Outline, Section, Shape, Turn};
 
 /// Part of every hash. Raise it when the same recipe gives another mesh.
 pub const VERSION: u32 = 1;
@@ -713,7 +713,7 @@ fn shape(op: &str, f: &mut Fields) -> Shape {
         "extrude" => {
             let outline = outlines(f);
             let depth = f.number("depth", None, Is::Size);
-            Shape::Extrude { outline, depth, bevel: None }
+            Shape::Extrude { outline, depth, bevel: rim(f) }
         }
         "sweep" => {
             let outline = outlines(f);
@@ -744,6 +744,24 @@ const STEPS: u32 = 8;
 const LEAST_TURNED: f64 = 1e-9;
 /// Corners of an outline, or points of a lathe's profile, once made smooth.
 const MOST_ON_LINE: u64 = 100_000;
+
+/// An extrusion's own rim, which stands out from its path. The `bevel` step cuts into what is there.
+fn rim(f: &mut Fields) -> Option<Bevel> {
+    let map = match f.get("bevel") {
+        None => return None,
+        Some(Json::Map(map)) => map,
+        Some(other) => {
+            f.fail(format!("`bevel` must be an object such as {{\"size\": 0.1, \"thickness\": 0.1}}, but it is {}", other.kind()));
+            return None;
+        }
+    };
+    let within = format!("{}`bevel`: ", f.within);
+    let mut g = Fields::new(f.r, "a bevel", &within, map);
+    let (size, thickness) = (g.number("size", None, Is::Size), g.number("thickness", None, Is::Size));
+    let out = Bevel { size, thickness, offset: g.number("offset", Some(0.0), Is::Any), segments: g.count("segments", Some(3), 1, 16) };
+    g.done();
+    (size > 0.0 || thickness > 0.0).then_some(out)
+}
 
 fn outlines(f: &mut Fields) -> Vec<Outline> {
     const MOST: usize = 1000;

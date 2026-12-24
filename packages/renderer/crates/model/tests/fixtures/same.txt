@@ -1,5 +1,5 @@
 version 1
-facade 618bd4243107c735f4ad2cb99a42c229 008f2b67cac7c5cb6eb35b4199eadf9b
+facade 25ba5b16faa7ad66687dd1144a026d11 008f2b67cac7c5cb6eb35b4199eadf9b
 flange 0da5202dc55e429f167fa452fc471a9b 55704e55c2d21fa9eb33fb4ff4675403
 vase 77b81d828386edd075ccfcfbbb86b9ff 3f0e08284f10e084444c9e71eaa5d058
 bottle 0b8e311c8f7ca01a422408e5e6aef758 13ad07c40f5f7374533895973745266b
@@ -18,18 +18,18 @@ coaxial and tangent: 9b8990aa4445a82f 2fb08cd21b713ff5 62b821756295c58d
 tiny solids: 3eb886666f196656 8f0631ef1e2c1308 62f3ae424a687f30
 edge of the grid: d0668644e5aacbc7 a49f76d284769f27 6e1ba35cca27bec9
 curved chain, rounded each step: 359ad4b715c5b8d9 8a3e1f841be58413 0c1d836c7c232713
-every shape, any scale: e863b0ea22b3c244 70fda48f065e6981 504565d563088cff
+every shape, any scale: d8c1448e823f0095 70fda48f065e6981 504565d563088cff
 flush arrays: 11e9b1e39160ba27 c2203374f383e982 0c988e09d8308704
 touching rings: 342d7df273dba879 838ff4163accbd6d 9ca84d27d473405f
-mirrored halves: 61b2198e6790cb79 6f7346d5264edbc5 0c04b199e4902962
-copies along a curve: 478f6925af7ff419 607531242b61822a da31af25855597cc
-steps used twice: 84ac05dbf33f8882 43c49e864e309cde 9352894547247ee6
+mirrored halves: 4c563a250bf77373 6f7346d5264edbc5 0c04b199e4902962
+copies along a curve: 1ddffe015acd5dc1 607531242b61822a da31af25855597cc
+steps used twice: 30b991e1d1a6770f 43c49e864e309cde 9352894547247ee6
 looks: deb8ffd27bce1795 ccf7dd25ed069eb5 e2832c4e8835bff3
 details one after another: 979a557b289bc20b 5d0d66471723517c 6e4312ef1d71a7e9
 details inside of cuts: 59e44e70fdeddd43 a4c90df58d8c2cab fbbd9f723a3f513b
-facade-bevel 50143097bd05b8074e5d45b36335782d 01f3a0726bc3b8af03459e6296e5721c
+facade-bevel edd8a23b8b002371aedf9c1871c6f85e 01f3a0726bc3b8af03459e6296e5721c
 window d148c460c662635ab62c02bee697d556 82048634dab95b112226f1c51ba852df
-machine-part 5a3d3c6ea697d562c96309002db87fc3 ff6fb7b3917841ce843a6b6e416d64e9
+machine-part 9c0fa895c16855076990db35d07433bd ff6fb7b3917841ce843a6b6e416d64e9
 box: 7e17c5895a691d5d9b5a5a96eb369fea 94f934d9256b8b813bda342ccc615d89
 box "cornerRadius":0.2: 08cff5507cfd020a46469be5d0d6666a a2eebfc53340030b537855a189968559
 box "cornerRadius":0.2,"segments":3: 68e6ad9d3f3985c0151d663d982b98aa 5ee81469ebccfeddbeaab0b8d9516164
@@ -107,15 +107,17 @@ tube: 913e7120c67aa33d28810597e263c6d6 1966191b4a25e052ad8885dfc0d0b45f
 tube "closed":true: 87cea34b1748f3d6bb66f86d5beb4af4 c6a7696b0031e6ae360f05bdfc6f5b7a
 tube "segments":[4,5]: 2254d70cdd5b51c914fdc136566d6e5e 308628d51a0b3d8dc0eae1b35e11b034
 tube "capped":false: 6898b27ecf65299766562313d3c0cb5f 43795f900d57b02aa3422f4a0197742f
-extrude: 6ed1bfd01f7aaa50d6e3917c7e89fbb5 25362173c2a1d5e84f69f0e7c6d52426
-extrude "path":{"points":[[0,0],[2,0],[1,1.5]],"smooth":true}: defa7696e817120c4716da64b08e02c9 aede596468e56bd5988e923856e9df86
-extrude "path":{"points":[[0,0],[2,0],[1,1.5]],"smooth":true,"segments":3}: 259de562b89439f6fd2afe141acaa4d2 1950561f356215944632ed602d6449ac
-extrude "path":{"circle":1}: 1748ae0fbd3505fc1d87dd4e7b828952 23c68581fe570738c739df0073b2a4f2
-extrude "path":{"circle":[1,0.5],"segments":9}: 5ca72ffd977bec5f708fa2a6a6b250ed 2d037992caf37e4f1bc6fcffed8e9558
-extrude "path":{"rect":[2,1]}: eda282efd6d9feb8f3ddc4733f6cc2af 052077947faa98a21e62c4b790b55749
-extrude "path":{"rect":[2,1],"cornerRadius":0.2}: e546078f5450f140bd1637572d83806c eb8fbc2adc3124d8760235493b64f3b6
-extrude "path":{"rect":[2,1],"cornerRadius":0.2,"segments":2}: 8606995ec2a8b92a31b6281ff763f885 44624493dfe43315259813541dd14a09
-extrude "path":[{"rect":[3,2]},{"circle":0.5}]: 1039926375241ec1004add18b90831d4 b32088aee28c85fcf560033bef3fd58e
+extrude: de81edcd44477604caa68d40a37f9101 25362173c2a1d5e84f69f0e7c6d52426
+extrude "path":{"points":[[0,0],[2,0],[1,1.5]],"smooth":true}: c62522de2ddc48ad2618c31039b1ce8e aede596468e56bd5988e923856e9df86
+extrude "path":{"points":[[0,0],[2,0],[1,1.5]],"smooth":true,"segments":3}: 53a7aa767cf75597279ac76f75f698bd 1950561f356215944632ed602d6449ac
+extrude "path":{"circle":1}: 129eb87c43354e06f3706409d740c819 23c68581fe570738c739df0073b2a4f2
+extrude "path":{"circle":[1,0.5],"segments":9}: 79f13deedbed3d724de6ac34be29c657 2d037992caf37e4f1bc6fcffed8e9558
+extrude "path":{"rect":[2,1]}: 6158a055c356357e7601d79d54b0fe98 052077947faa98a21e62c4b790b55749
+extrude "path":{"rect":[2,1],"cornerRadius":0.2}: 10cc902d011218c036b514f227c5f10c eb8fbc2adc3124d8760235493b64f3b6
+extrude "path":{"rect":[2,1],"cornerRadius":0.2,"segments":2}: fa410acbeb335085cab40607667620cf 44624493dfe43315259813541dd14a09
+extrude "path":[{"rect":[3,2]},{"circle":0.5}]: 023312c85726d7e713c918af1b3fd132 b32088aee28c85fcf560033bef3fd58e
+extrude "bevel":{"size":0.1,"thickness":0.05}: 94eb921ecc55fbd1e35f3012614fdc83 91b9caa9dd56f7927e418c3ed3407d2f
+extrude "bevel":{"size":0.1,"thickness":0.2,"offset":-0.1,"segments":2}: bd383864cdaa3d3c9b57604b0e4f5bd5 273a102daa13067cefbb948f22073380
 sweep: 907a5baa4848bf1af1fd907a90a0c029 83fc04389ac51a4845e2ad941721c28a
 sweep "smooth":true: f499396244a3bba4ea2abc915dd02a7c 0ed46cfd2ad306d9216e8320cf35f2ad
 sweep "smooth":true,"segments":3: 2054beffdfd37c991ec196d67688db20 4ce3f8be8d9e9f0b442772ee247fccb8

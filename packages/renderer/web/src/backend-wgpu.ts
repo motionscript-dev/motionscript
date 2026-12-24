@@ -4,11 +4,12 @@
 
 import { encodeScene3D, GeometryTable, TextureTable } from "./r3d/encode";
 import { ProgramTable } from "./r3d/programs";
+import { stepIssue } from "./r3d/solid-store";
 import init, { Renderer } from "../pkg/ms_renderer.js";
 import { BLEND_MODES, type BrushProgram, D, Doc, type ImageAsset, type Panorama, type RgbaImage, imageMatrix, isProjective, KIND_CODE, letterWords, MASK_CODE, MEMBER_OP, memberOp, Node, type Paint, type PathData, pathBounds } from "./doc";
 import { DeltaWriter, NONE, OP } from "./protocol";
 import { type AuxTexture, type Packed, PORTS } from "./effects/_port";
-import { type EnvironmentData3D, isWgslShader, normalizeUniforms, type RenderIssue, withTheme } from "@motionscript/core";
+import { type EnvironmentData3D, isWgslShader, normalizeUniforms, type RenderIssue, type Solid, withTheme } from "@motionscript/core";
 import { EFFECT_BLEND, packParams, type UserProgram, UserShaders } from "./user-shaders";
 
 /** An `OP_EFFECTS` index at or above this is a user program (gpu.rs `USER_EFFECT`). */
@@ -627,7 +628,14 @@ export class WgpuBackend {
     }
     /** What the last frame's 3D user shaders got wrong, and what the GPU could not do for them. */
     shaderIssues3d(): RenderIssue[] {
-        const gpu = this.r.scene3d_issues().map((message): RenderIssue => ({ kind: "shader", feature: "3d:program", message: `In 3D, ${message}.` }));
+        const gpu = this.r.scene3d_issues().map((message): RenderIssue => {
+            // A plain shape the renderer could not make: which, by its asset and the id the encoder gave it.
+            const shape = /^geometry (\d+) (\d+): (.*)$/s.exec(message);
+            const from = shape && this.geometries3d.get(Number(shape[1]))?.solids.get(Number(shape[2]));
+            if (!shape || !from) return { kind: "shader", feature: "3d:program", message: `In 3D, ${message}.` };
+            const flat = from.solid.flattened();
+            return { ...stepIssue({ step: flat.recipe.root, message: shape[3] }, flat, "wrong"), ...(from.node && { nodeId: from.node }) };
+        });
         return [...[...this.issues3d.values()].flat(), ...gpu];
     }
     /** Per 3D scene asset, the ids of the panoramas its renderer holds: those its last frame named, as the renderer keeps them. */
@@ -786,8 +794,10 @@ export class WgpuBackend {
                     panoramas.held.set(picture, id);
                     return { id, sun: picture.sun };
                 };
+                const solids = img.links3d?.solids;
+                const solid = solids && ((s: Solid, node: string) => solids.mesh(s, node, report.issues));
                 // Encoded at sync, after the frame was recorded: its colour names resolve against the theme it was recorded in.
-                const words = withTheme(img.theme3d, () => encodeScene3D(img.scene3d!, report, table, geometries, { host: this.shaders, table: programs }, { panorama, pixelRatio: pw / img.width, model: img.links3d?.model }));
+                const words = withTheme(img.theme3d, () => encodeScene3D(img.scene3d!, report, table, geometries, { host: this.shaders, table: programs }, { panorama, pixelRatio: pw / img.width, model: img.links3d?.model, solid }));
                 this.issues3d.set(img.id, report.issues);
                 // A scene handed over again unchanged (every frame, when the
                 // caller rebuilds its document) keeps what is already drawn.

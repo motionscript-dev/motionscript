@@ -19,6 +19,7 @@ doctest = false
 
 [dependencies]
 ms-renderer = { path = "../../renderer/crates/renderer", features = ["native"] }
+ms-model = { path = "../../renderer/crates/model", default-features = false, features = ["boolean"] }
 ms-text = { path = "../../renderer/crates/text" }
 wgpu = { version = "30", default-features = false, features = ["std", "wgsl"] }
 bytemuck = "1"

@@ -448,8 +448,66 @@ impl Text {
     }
 
     #[napi]
+    #[allow(clippy::too_many_arguments)]
+    pub fn text_outlines(
+        &mut self,
+        text: String,
+        runs: &[f32],
+        families: String,
+        font_size: f64,
+        min_font_size: f64,
+        line_height: f64,
+        align: u32,
+        valign: u32,
+        wrap: bool,
+        width: f64,
+        height: f64,
+        decorations: &[u8],
+        path: &[f32],
+        letters: &[f32],
+    ) -> Vec<f64> {
+        to_f64(self.inner.text_outlines(
+            &text, runs, &families, font_size as f32, min_font_size as f32, line_height as f32, align, valign, wrap, width as f32, height as f32, decorations, path, letters,
+        ))
+    }
+
+    #[napi]
     pub fn text_on_path(&mut self, text: String, runs: &[f32], families: String, line_height: f64, align: u32, points: &[f32]) -> Vec<f64> {
         to_f64(self.inner.text_on_path(&text, runs, &families, line_height as f32, align, points))
+    }
+}
+
+/// The WASM `merge_rings`.
+#[napi]
+pub fn merge_rings(points: &[f32], counts: &[u32]) -> Vec<f64> {
+    to_f64(ms_renderer::merged_rings(points, counts))
+}
+
+/// What the modeler made of a recipe: no buffers where `told` has issues.
+#[napi(object)]
+pub struct Solid {
+    pub positions: Float32Array,
+    pub normals: Float32Array,
+    pub uvs: Float32Array,
+    pub indices: Uint32Array,
+    /// Start, count and part of each run of indices.
+    pub groups: Uint32Array,
+    /// JSON, as the modeler's WASM file says it.
+    pub told: String,
+}
+
+#[napi]
+pub fn build_solid(recipe: String) -> Solid {
+    let built = ms_model::build_kept(&recipe);
+    let told = ms_model::told(&built);
+    let mesh = built.map(|b| b.mesh).unwrap_or_default();
+    Solid {
+        positions: Float32Array::new(mesh.positions.into_flattened()),
+        normals: Float32Array::new(mesh.normals.into_flattened()),
+        uvs: Float32Array::new(mesh.uvs.into_flattened()),
+        indices: Uint32Array::new(mesh.indices),
+        groups: Uint32Array::new(mesh.groups.iter().flat_map(|g| [g.start, g.count, g.part]).collect()),
+        told,
     }
 }
 

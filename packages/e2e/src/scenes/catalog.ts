@@ -385,4 +385,6 @@ export const catalog: SceneEntry[] = [
     { id: "chart-pie", name: "ChartPie", section: "Charts", description: "Donut chart with labels and a centre summary", load: () => import('./chart-pie') },
     { id: "chart-radar", name: "ChartRadar", section: "Charts", description: "Radar chart, two series over six spokes", load: () => import('./chart-radar') },
     { id: "chart-radial", name: "ChartRadial", section: "Charts", description: "Radial bar chart with tracks", load: () => import('./chart-radial') },
+    { id: "solid-building", name: "SolidBuilding", section: "3D", description: "A building made of cut and repeated solids, whose `floors` grow while the camera goes round", load: () => import('./solid-building') },
+    { id: "solid-things", name: "SolidThings", section: "3D", description: "A bottle, a chair, a phone, a gear and a name plate, each one solid with named parts, seen from two sides", load: () => import('./solid-things') },
 ];

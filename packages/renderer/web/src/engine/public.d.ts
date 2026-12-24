@@ -4,6 +4,8 @@ import type { EngineRenderContext, MeasureContext2D, PlatformDeps, StorageAdapte
 export interface WgpuRendererOptions {
     /** Where `ms_renderer_bg.wasm` is served; defaults to beside this module. */
     wasmUrl?: string | URL;
+    /** Where `ms_model.wasm` is served, which is loaded for the first solid that is more than a plain shape; defaults to beside this module. */
+    modelerUrl?: string | URL;
     /** Fetches an asset's bytes (images, video, audio, fonts); defaults to `fetch`, rejecting on a failed response. */
     loadBytes?: (src: string) => Promise<Blob>;
     /** The bytes the host already holds for a source, or `null`; a video it holds none of is streamed from its URL. */
@@ -261,6 +263,25 @@ export interface Shaper {
     register_font(bytes: Uint8Array, family: string): number;
     measure_text(text: string, size: number, family: string, weight: number, letterSpacing: number, slant: number): Float32Array;
     text_block(text: string, runs: Float32Array, families: string, fontSize: number, minFontSize: number, lineHeight: number, align: number, valign: number, wrap: boolean, width: number, height: number): Float32Array;
+    /** Letters as paths; without it a solid has no letters. */
+    text_outlines?(
+        text: string, runs: Float32Array, families: string, fontSize: number, minFontSize: number, lineHeight: number, align: number, valign: number,
+        wrap: boolean, width: number, height: number, decorations: Uint8Array, path: Float32Array, letters: Float32Array,
+    ): Float32Array;
+    /** Closed lines as what they fill together: per line its count, then its points. */
+    merge_rings?(points: Float32Array, counts: Uint32Array): ArrayLike<number>;
+}
+
+/** What the solid modeler makes of a recipe: no buffers where `told` has issues. */
+export interface BuiltSolid {
+    positions: Float32Array;
+    normals: Float32Array;
+    uvs: Float32Array;
+    indices: Uint32Array;
+    /** Start, count and part of each run of indices. */
+    groups: Uint32Array;
+    /** JSON: `{ parts, notes, issues, hash }`. */
+    told: string;
 }
 
 /** Where a {@link HostRenderContext} draws: an object with the WASM `Renderer`'s methods, and the memory `delta_buffer` points into. */
@@ -286,6 +307,8 @@ export interface HostRendererOptions {
     createSurface(width: number, height: number): HostSurface;
     /** Text shaping for core's measurement (`@motionscript/renderer-native`'s `MsText`). */
     createShaper(): Shaper;
+    /** The solid modeler (`@motionscript/renderer-native`'s `buildSolid`). */
+    buildSolid(recipe: string): BuiltSolid;
     /** Image decoders returning premultiplied pixels. */
     images: ImageDecoder;
     /** Opens video clips for frame reads, yielding pixels. */

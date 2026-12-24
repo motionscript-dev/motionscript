@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
-import { decodeImage, encodeJpeg, encodePng, MsText, rasterizeSvg, validate_shader } from "../index.js";
+import { buildSolid, decodeImage, encodeJpeg, encodePng, MsText, rasterizeSvg, validate_shader } from "../index.js";
 
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 const INTER = readFileSync(here("../../../e2e/fonts/inter/inter-regular.ttf"));
@@ -39,6 +39,47 @@ describe("MsText", () => {
         expect(flat[2]).toBeGreaterThan(1);
         expect(flat).toEqual(page.text_block(...args));
         expect(node.layout(text, runs, "Inter", 1.2, 0, 160, 160)).toEqual(page.layout(text, runs, "Inter", 1.2, 0, 160, 160));
+    });
+});
+
+describe("solids", () => {
+    const RECIPES = here("../../../renderer/crates/model/examples/recipes/");
+
+    it("are the same to the bit as the page's modeler makes them", async () => {
+        const { connect } = await import("../../../renderer/web/src/r3d/modeler.js" as string) as { connect(m: unknown): typeof buildSolid };
+        // Node has it, but its types do not.
+        const { WebAssembly } = globalThis as unknown as { WebAssembly: { instantiate(bytes: Uint8Array, imports: object): Promise<{ instance: { exports: unknown } }> } };
+        const { instance } = await WebAssembly.instantiate(readFileSync(here("../../../renderer/web/pkg/ms_model.wasm")), {});
+        const page = connect(instance.exports);
+        for (const name of ["facade", "flange", "vase", "bottle", "bays", "window", "machine-part"]) {
+            const recipe = readFileSync(`${RECIPES}${name}.json`, "utf8");
+            const [a, b] = [buildSolid(recipe), page(recipe)];
+            expect(a.indices.length, name).toBeGreaterThan(100);
+            expect(a.told, name).toBe(b.told);
+            for (const key of ["positions", "normals", "uvs", "indices", "groups"] as const) {
+                expect(Buffer.from(a[key].buffer, a[key].byteOffset, a[key].byteLength).equals(Buffer.from(b[key].buffer)), `${name} ${key}`).toBe(true);
+            }
+        }
+    });
+
+    it("say what is wrong with a recipe", () => {
+        const { told, positions } = buildSolid('{"v":1,"root":"a","nodes":{"a":{"op":"boks"}}}');
+        expect(positions).toHaveLength(0);
+        expect((JSON.parse(told) as { issues: unknown[] }).issues).toEqual([{ step: "a", message: expect.stringContaining('"box"') }]);
+    });
+
+    it("get the same letters", () => {
+        const page = new wasm.MsText(), node = new MsText();
+        page.register_font(INTER, "Inter");
+        node.register_font(INTER, "Inter");
+        const args = ["A8", new Float32Array([2, 100, 700, 0, 0, 0]), "Inter", 100, 0, 0, 2, 1, false, 0, 0, new Uint8Array(1), new Float32Array(0), new Float32Array(0)] as const;
+        expect(node.text_outlines(...args)).toEqual(page.text_outlines(...args));
+        // Two squares over each other are one line around both.
+        const [points, counts] = [Float32Array.of(0, 0, 2, 0, 2, 2, 0, 2, 1, 1, 3, 1, 3, 3, 1, 3), Uint32Array.of(4, 4)];
+        const merged = node.merge_rings(points, counts);
+        expect(merged[0]).toBe(8);
+        expect(merged).toHaveLength(17);
+        expect(merged).toEqual([...wasm.merge_rings(points, counts)]);
     });
 });
 

@@ -15,7 +15,8 @@ Traps for editing the browser platform. Overview and commands are in `README.md`
 
 - **The renderer's WASM resolves beside its module by default; `rendererWasmUrl` overrides it** on every entry that draws. `compilerWasmUrl` is memoised in `src/dynamic-nodes.ts`: the first call wins and a failed init is permanent.
 - **Compute a default URL lazily, inside the function.** `import.meta.url` is empty in an IIFE bundle, and `new URL(...)` at import throws before a caller can pass the explicit one.
-- **In the CDN build both default URLs 404.** A host passes `rendererWasmUrl` and `compilerWasmUrl`.
+- **`modelerWasmUrl` overrides where the solid modeler is**, which nothing loads until a scene draws a solid that needs it (`test/solids-3d.test.ts`). It is one per page, set by the last entry that names it before the file is loaded.
+- **In the CDN build every default URL 404s.** A host passes `rendererWasmUrl`, `modelerWasmUrl` and `compilerWasmUrl`.
 
 ## Ticker and sessions
 

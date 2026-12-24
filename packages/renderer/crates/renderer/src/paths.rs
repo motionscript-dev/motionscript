@@ -236,6 +236,20 @@ fn contours(path: &BezPath, tolerance: f64) -> Contours {
     out
 }
 
+/// Closed lines (`counts` points of `[x, y]` each) as what they fill together, under the non-zero rule: none crosses
+/// another, and one inside another is a hole. As numbers: per line its count, then its points.
+pub fn merged_rings(points: &[f32], counts: &[u32]) -> Vec<f32> {
+    let mut at = points.chunks_exact(2);
+    let raw: Contours = counts.iter().map(|n| at.by_ref().take(*n as usize).map(|p| [p[0] as f64, p[1] as f64]).collect()).collect();
+    let empty: Contours = Vec::new();
+    let mut out = Vec::new();
+    for ring in raw.overlay(&empty, OverlayRule::Subject, FillRule::NonZero).into_iter().flatten().filter(|r| r.len() >= 3) {
+        out.push(ring.len() as f32);
+        out.extend(ring.iter().flatten().map(|v| *v as f32));
+    }
+    out
+}
+
 /// The exact outline of a compound shape: members applied in order, each
 /// unioned with the result so far or cut out of it. Each member is first
 /// normalised under its own fill rule, then everything combines non-zero.

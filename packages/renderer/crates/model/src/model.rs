@@ -10,6 +10,8 @@
 use crate::detail::surface::{Corner, Corners, Looks, Style};
 #[cfg(feature = "boolean")]
 use crate::detail::surface::Surface;
+#[cfg(feature = "boolean")]
+use crate::cache::{Cache, Cost, Costs, Key, Made};
 use crate::fast::{FastMap, Fnv, sort_ids};
 use crate::fields::Issue;
 use crate::math::*;
@@ -44,7 +46,7 @@ impl Shaped {
 
     /// Bytes it holds, roughly, once it is drawn too.
     #[cfg(feature = "boolean")]
-    fn room(&self) -> usize {
+    pub(crate) fn room(&self) -> usize {
         let (corner, body) = (size_of::<D3>() * 2 + size_of::<D2>(), self.body());
         2 * self.source.positions.len() * corner + body.tris.len() * 28 + body.points.len() * size_of::<D3>() + body.normals.len() * 31
     }
@@ -52,6 +54,13 @@ impl Shaped {
     /// Its vertices as they are drawn. A detail step's facets only say how their triangles look.
     pub fn drawn(&self) -> &Source {
         if self.styles.is_empty() { &self.source } else { self.drawn.get_or_init(|| draw(&self.source, self.body(), self.styles.len())) }
+    }
+
+    /// The same with its styles' parts under other numbers.
+    #[cfg(feature = "boolean")]
+    fn with_parts(&self, parts: &[Option<u32>]) -> Shaped {
+        let styles = self.styles.iter().zip(parts).map(|(s, p)| Style { part: *p, ..*s }).collect();
+        Shaped { source: self.source.clone(), bounds: self.bounds, open: self.open, styles, body: self.body.clone(), drawn: self.drawn.clone() }
     }
 
     /// Whether its steps have said all there is to say about how it looks.
@@ -153,7 +162,7 @@ pub struct Report {
 pub struct Model {
     pub pieces: Vec<Piece>,
     pub leaves: Vec<Leaf>,
-    pub shapes: Vec<Shaped>,
+    pub shapes: Vec<Rc<Shaped>>,
     pub parts: Vec<String>,
     /// Names for a shape's faces, by step.
     pub faces: FastMap<usize, Vec<(u8, u32)>>,
@@ -234,6 +243,8 @@ fn bounds_of(items: &[Rc<Item>]) -> Bounds {
 
 /// The inside of a step that is copied, or of the root.
 struct Space {
+    #[cfg_attr(not(feature = "boolean"), expect(dead_code))]
+    step: usize,
     pieces: Vec<Rc<Item>>,
     leaves: Vec<Leaf>,
     surfaces: u32,
@@ -262,7 +273,7 @@ struct Cut {
 
 struct Maker<'a> {
     recipe: &'a Recipe,
-    shapes: Vec<Shaped>,
+    shapes: Vec<Rc<Shaped>>,
     shape_of: FastMap<usize, usize>,
     parts: Vec<String>,
     part_of: FastMap<&'a str, u32>,
@@ -286,9 +297,25 @@ struct Maker<'a> {
     /// Triangles that finished pieces may still have.
     #[cfg(feature = "boolean")]
     left: usize,
+    #[cfg(feature = "boolean")]
+    cache: Option<&'a mut Cache>,
+    /// The pieces whose costs were taken off the limits.
+    #[cfg(feature = "boolean")]
+    counted: FastMap<Key, Rc<Costs>>,
+    /// Per piece that is being made, what those it is made of took.
+    #[cfg(feature = "boolean")]
+    making: Vec<Costs>,
 }
 
 pub fn make(recipe: &Recipe) -> Result<Model, Issue> {
+    make_with(
+        recipe,
+        #[cfg(feature = "boolean")]
+        None,
+    )
+}
+
+pub fn make_with<'a>(recipe: &'a Recipe, #[cfg(feature = "boolean")] cache: Option<&'a mut Cache>) -> Result<Model, Issue> {
     let mut m = Maker {
         recipe,
         shapes: Vec::new(),
@@ -311,6 +338,12 @@ pub fn make(recipe: &Recipe) -> Result<Model, Issue> {
         limits: Default::default(),
         #[cfg(feature = "boolean")]
         left: MOST_MADE,
+        #[cfg(feature = "boolean")]
+        cache,
+        #[cfg(feature = "boolean")]
+        counted: FastMap::default(),
+        #[cfg(feature = "boolean")]
+        making: Vec::new(),
     };
     let root = m.space(recipe.steps.len() - 1)?;
     m.unit = grid_step(m.spaces.iter().flat_map(|s| s.pieces.iter().map(|p| m.reach(s, p))).fold(0.0, f64::max));
@@ -434,7 +467,7 @@ impl<'a> Maker<'a> {
         let Op::Shape(shape) = &self.recipe.steps[step].op else { unreachable!() };
         let source = shape.source().map_err(|e| self.issue(step, e))?;
         let bounds = Bounds::of(&source.positions);
-        self.shapes.push(Shaped { source, bounds, open: shape.open(), styles: Vec::new(), body: OnceCell::new(), drawn: OnceCell::new() });
+        self.shapes.push(Rc::new(Shaped { source, bounds, open: shape.open(), styles: Vec::new(), body: OnceCell::new(), drawn: OnceCell::new() }));
         self.shape_of.insert(step, self.shapes.len() - 1);
         Ok(self.shapes.len() - 1)
     }
@@ -476,7 +509,7 @@ impl<'a> Maker<'a> {
         for (c, cut) in cuts.iter().enumerate() {
             cut.cutters.iter().enumerate().for_each(|(n, l)| asking.entry(*l).or_default().push((c, n)));
         }
-        self.spaces.push(Space { pieces, leaves, surfaces, joins, cuts, asking });
+        self.spaces.push(Space { step, pieces, leaves, surfaces, joins, cuts, asking });
         self.space_of.insert(step, self.spaces.len() - 1);
         Ok(self.spaces.len() - 1)
     }
@@ -822,7 +855,7 @@ mod cutting {
     /// A space's leaves and what they are made of.
     struct Inside<'a> {
         space: &'a Space,
-        shapes: &'a [Shaped],
+        shapes: &'a [Rc<Shaped>],
     }
 
     impl Inside<'_> {
@@ -865,10 +898,21 @@ mod cutting {
         /// A piece of a space, in that space.
         pub(super) fn shell(&mut self, space: usize, piece: usize) -> Result<Rc<Shell>, Issue> {
             let key = (space, piece, self.unit.to_bits());
-            if let Some(s) = self.made.get(&key) {
-                return Ok(s.clone());
+            if let Some(s) = self.made.get(&key).cloned() {
+                self.uses_made((self.recipe.steps[self.spaces[space].step].hash, 0, piece, self.unit.to_bits()));
+                return Ok(s);
             }
             let item = self.spaces[space].pieces[piece].clone();
+            let kept = (self.recipe.steps[self.spaces[space].step].hash, 0, piece, self.unit.to_bits());
+            // A copy costs little to make again.
+            let cut = matches!(item.what, What::Op { .. });
+            if cut && let Some(Made::Shell(s)) = self.kept(kept) {
+                self.made.insert(key, s.clone());
+                return Ok(s);
+            }
+            self.making.push(Costs::default());
+            let mut before = self.taken();
+            let mut notes = Vec::new();
             let shell = Rc::new(match &item.what {
                 What::Copied { space: from, piece, place, surfaces, .. } => {
                     let s = self.shell(*from, *piece)?;
@@ -885,13 +929,14 @@ mod cutting {
                     let expr = self.expr(space, &item, &frame.inverse(), (*step, &mut room))?;
                     let inside = Inside { space: &self.spaces[space], shapes: &self.shapes };
                     let cutters = (!inside.space.cuts.is_empty()).then_some(&inside as &dyn Cutters);
+                    before = self.taken();
                     let (solid, stats) = evaluate_for(&expr, cutters, &mut self.limits).map_err(|e| self.issue(*step, e))?;
                     self.report.booleans += 1;
                     self.report.fallbacks += stats.resolved.is_some() as usize;
                     self.report.because = stats.resolved.or(self.report.because);
                     self.report.cut += stats.pieces;
                     if solid.tris.is_empty() {
-                        self.notes.push(self.issue(*step, "nothing is left here; check where its parts are"));
+                        notes.push((*step, "nothing is left here; check where its parts are".to_string()));
                     }
                     Shell { solid, place: frame }
                 }
@@ -903,6 +948,7 @@ mod cutting {
             }
             self.left -= shell.solid.tris.len();
             self.made.insert(key, shell.clone());
+            self.keep(kept, before, notes, cut.then(|| Made::Shell(shell.clone())));
             Ok(shell)
         }
 
@@ -1014,8 +1060,10 @@ mod cutting {
         }
 
         fn worked(&mut self, step: usize, how: &Detail, faces: &[(u8, u32)], bounds: Bounds, space: usize, piece: usize) -> Result<(usize, Affine), Issue> {
-            if let Some(w) = self.worked.get(&(step, space, piece)) {
-                return Ok(*w);
+            let kept = (self.recipe.steps[self.spaces[space].step].hash, self.recipe.steps[step].hash, piece, self.unit.to_bits());
+            if let Some(w) = self.worked.get(&(step, space, piece)).copied() {
+                self.uses_made(kept);
+                return Ok(w);
             }
             if how.is_local()
                 && let What::Copied { space: from, piece: p, place, surfaces, .. } = self.spaces[space].pieces[piece].what.clone()
@@ -1025,27 +1073,100 @@ mod cutting {
                 let (shape, a) = self.worked(step, how, faces, bounds, from, p)?;
                 return Ok((shape, place.after(&a)));
             }
+            if let Some(Made::Worked(shaped, parts, frame)) = self.kept(kept) {
+                let now: Vec<Option<u32>> = parts.iter().map(|p| p.as_ref().and_then(|p| self.parts.iter().position(|q| q == p)).map(|p| p as u32)).collect();
+                let same = shaped.styles.iter().map(|s| s.part).eq(now.iter().copied());
+                self.shapes.push(if same { shaped } else { Rc::new(shaped.with_parts(&now)) });
+                let out = (self.shapes.len() - 1, frame);
+                self.worked.insert((step, space, piece), out);
+                return Ok(out);
+            }
+            self.making.push(Costs::default());
             let (surface, frame) = self.surface(step, how, space, piece)?;
+            let before = self.taken();
             let scope = Scope { parts: &self.parts, bounds, frame, unit: self.unit, faces };
             let mut job = Job { scope, report: &mut self.report, limits: &mut self.limits, notes: Vec::new() };
             let done = apply(how, surface, &mut job);
-            let notes = std::mem::take(&mut job.notes);
-            for n in notes {
-                let note = self.issue(step, n);
-                if !self.notes.contains(&note) {
-                    self.notes.push(note);
-                }
-            }
+            let notes = std::mem::take(&mut job.notes).into_iter().map(|n| (step, n)).collect();
             let shaped = Shaped::of(done.map_err(|e| self.issue(step, e))?);
             if shaped.body().tris.len() as u64 > MOST_WORKED {
                 return Err(self.issue(step, format!("this makes {} triangles, and the most is {MOST_WORKED}", shaped.body().tris.len())));
             }
             self.left = self.left.checked_sub(shaped.body().tris.len()).ok_or_else(|| self.too_many(step))?;
             self.limits.room = self.limits.room.saturating_sub(shaped.room());
+            let shaped = Rc::new(shaped);
+            let parts = Rc::new(shaped.styles.iter().map(|s| s.part.map(|p| self.parts[p as usize].clone())).collect::<Vec<_>>());
+            self.keep(kept, before, notes, Some(Made::Worked(shaped.clone(), parts, frame)));
             self.shapes.push(shaped);
             let out = (self.shapes.len() - 1, frame);
             self.worked.insert((step, space, piece), out);
             Ok(out)
+        }
+
+        /// What the limits and the report are at, to see what one piece takes.
+        fn taken(&self) -> Cost {
+            Cost { work: self.limits.work, room: self.limits.room, tris: self.left, report: self.report, notes: Vec::new() }
+        }
+
+        /// What an earlier model left, if there is still room for all it took.
+        fn kept(&mut self, key: Key) -> Option<Made> {
+            let (made, costs) = self.cache.as_mut()?.get(&key)?;
+            let mut new: Vec<(&Key, &Rc<Cost>)> = costs.iter().filter(|c| !self.counted.contains_key(c.0)).collect();
+            // One after the other, as if they were made now. Their order is by chance, so what they say is sorted.
+            new.sort_by_key(|c| c.0);
+            let mut all = Cost::default();
+            for (_, c) in &new {
+                (all.work, all.room, all.tris) = (all.work + c.work, all.room + c.room, all.tris + c.tris);
+            }
+            if !all.fits(&self.limits, self.left) {
+                return None;
+            }
+            for (k, c) in new {
+                c.take(&mut self.limits, &mut self.left, &mut self.report, &mut self.notes, self.recipe);
+                self.counted.insert(*k, costs.clone());
+            }
+            self.counted.insert(key, costs.clone());
+            if let Some(outer) = self.making.last_mut() {
+                outer.extend(costs.iter().map(|(k, c)| (*k, c.clone())));
+            }
+            Some(made)
+        }
+
+        /// A piece that was made before in this model is made of the same as then.
+        fn uses_made(&mut self, key: Key) {
+            if let (Some(costs), Some(outer)) = (self.counted.get(&key), self.making.last_mut()) {
+                outer.extend(costs.iter().map(|(k, c)| (*k, c.clone())));
+            }
+        }
+
+        /// Ends what `making` began: says what there is to say and leaves the piece to later models.
+        fn keep(&mut self, key: Key, before: Cost, notes: Vec<(usize, String)>, made: Option<Made>) {
+            for (step, n) in &notes {
+                let note = self.issue(*step, n.clone());
+                if !self.notes.contains(&note) {
+                    self.notes.push(note);
+                }
+            }
+            let mut costs = self.making.pop().unwrap_or_default();
+            let (now, was) = (self.report, before.report);
+            let report = Report {
+                booleans: now.booleans - was.booleans,
+                fallbacks: now.fallbacks - was.fallbacks,
+                because: if now.fallbacks > was.fallbacks { now.because } else { None },
+                cut: now.cut - was.cut,
+                fins: now.fins - was.fins,
+            };
+            let notes = notes.into_iter().map(|(s, n)| (self.recipe.steps[s].hash, n)).collect();
+            let own = Cost { work: before.work - self.limits.work, room: before.room - self.limits.room, tris: before.tris - self.left, report, notes };
+            costs.insert(key, Rc::new(own));
+            let costs = Rc::new(costs);
+            self.counted.insert(key, costs.clone());
+            if let (Some(cache), Some(made)) = (&mut self.cache, made) {
+                cache.put(key, made, costs.clone());
+            }
+            if let Some(outer) = self.making.last_mut() {
+                outer.extend(costs.iter().map(|(k, c)| (*k, c.clone())));
+            }
         }
 
         /// Whether the copy whose surfaces start there looks as what it is a copy of.

@@ -20,6 +20,7 @@ mod gpu;
 #[cfg(feature = "native")]
 pub mod native;
 mod paths;
+pub use paths::merged_rings;
 mod protocol;
 pub mod ribbon;
 #[cfg(feature = "native")]
@@ -110,6 +111,12 @@ mod api {
     #[wasm_bindgen]
     pub fn set_panic_listener(listener: Option<js_sys::Function>) {
         PANIC_LISTENER.with(|l| *l.borrow_mut() = listener);
+    }
+
+    /// See `paths::merged_rings`.
+    #[wasm_bindgen]
+    pub fn merge_rings(points: &[f32], counts: &[u32]) -> Vec<f32> {
+        paths::merged_rings(points, counts)
     }
 
     #[wasm_bindgen]

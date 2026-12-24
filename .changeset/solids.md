@@ -3,6 +3,8 @@
 "@motionscript/sdk": minor
 "@motionscript/renderer": minor
 "@motionscript/renderer-native": minor
+"@motionscript/browser": minor
+"@motionscript/server": minor
 "@motionscript/math": patch
 "@motionscript/geography": patch
 ---
@@ -20,3 +22,5 @@ What looks different:
 - A partial `sweep` of a sphere, torus or lathe is closed at its ends; `capped: false` leaves it open.
 - The first of `Tube3D`'s `segments` counts from one point to the next, not along the whole tube.
 - A size below 0 draws nothing.
+
+Solids that are cut, joined, repeated or bent are made by the modeler, a WebAssembly file of its own (`ms_model.wasm`, 300 KB gzipped) that a page loads when a frame first needs it. It resolves beside `@motionscript/renderer`'s module, as the renderer's own does; `modelerWasmUrl` on every entry of `@motionscript/browser` that draws says where else it is. Node has it in the addon.

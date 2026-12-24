@@ -432,6 +432,31 @@ the ring around it, and its light is what the whole picture lost by that, clampi
 gained or lost. The renderer adds it as a directional light that casts a shadow (`Light::sky_sun`), turned and dimmed
 with its environment.
 
+## Solids
+
+Core hands a `Solid` over as steps; nothing in core makes a mesh of them.
+
+- **One plain shape** (`Solid.plain()`) goes in the stream as its numbers, and `ms-model`, linked into the renderer
+  without its `boolean` feature, makes it there. No scene of plain shapes loads anything more.
+- **Anything else** needs the modeler: `crates/model` as a WASM file of its own (`ms_model.wasm`), or in the Node addon
+  (`buildSolid`). `declare3DResources` declares it as a loader, so a frame waits for the *file* as it does for a font.
+  It never waits for a mesh: the encoder asks `SolidStore` (`web/src/r3d/solid-store.ts`), which makes one there and
+  then if it has none. So a seek, a still and an export always show the finished solid.
+- **Letters** in an outline are shaped by the host's `MsText` at 100 px, flattened, joined (`merge_rings`: the outlines
+  of a font may overlap, those of a recipe may not) and put in the recipe as points.
+
+Meshes are kept for the page by their recipe, 256 MB of them (`SolidCache`), and the renderer keeps its buffers for as
+long as a scene draws the same mesh object (`GeometryTable`). Inside the modeler every cut and every detail step is
+kept too, 64 MB of them (`crates/model/docs/design.md`).
+
+In a page, a solid whose turn comes soon is made ahead in a worker (`AheadOfTime`), which gets the compiled module.
+It is a head start and nothing more: it leaves tweens alone (more than three recipes that differ in their numbers), a
+page that forbids such workers loses nothing but time, and Node has none.
+
+What the modeler says of a step becomes a render issue with the step's path as its author built it
+(`subtract > cut 2: window (box), height: …`), on the node that draws it. While playing, a slot that is built anew five
+frames in a row, at more than 16 ms each, is told once what changes and what to animate instead.
+
 ## Environments
 
 `renderer/environment.rs` turns each environment into an `EnvMap`: six levels, sharp and then GGX at roughness

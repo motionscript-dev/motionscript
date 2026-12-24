@@ -1,0 +1,221 @@
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { Solid, solidTextOf, type RenderIssue } from "@motionscript/core";
+
+import { type BuildSolid, connect, type ModelerExports, type RawSolid } from "../modeler";
+import { SolidCache, SolidStore } from "../solid-store";
+import { AheadOfTime } from "../solid-worker";
+
+// The web tsconfig has no Node types: read the files through an untyped import.
+const { readFileSync } = await import("node:fs" as string);
+let build: BuildSolid;
+beforeAll(async () => {
+    const { instance } = await WebAssembly.instantiate(readFileSync(new URL("../../../pkg/ms_model.wasm", import.meta.url)), {});
+    build = connect(instance.exports as unknown as ModelerExports);
+});
+
+const wall = (door: number) => Solid.box({ width: 8, height: 3, depth: 0.3, part: "brick" })
+    .subtract(Solid.box({ width: 1, height: 1.2, depth: 1 }).array({ count: 3, step: [2, 0, 0], centered: true }))
+    .bevel(0.02)
+    .subtract(Solid.box({ width: 1, height: 2, depth: 1, position: [door, -0.5, 0] }).named("door"));
+
+describe("SolidStore", () => {
+    let calls = 0, playing = false, clock = 0, took = 0;
+    const store = (more: object = {}) => new SolidStore({
+        letters: () => null,
+        playing: () => playing,
+        now: () => clock,
+        build: (recipe) => {
+            calls++;
+            clock += took;
+            return build(recipe);
+        },
+        ...more,
+    });
+    beforeEach(() => ([calls, playing, clock, took] = [0, false, 0, 0]));
+
+    it("makes a mesh once, for every solid with that recipe", () => {
+        const s = store(), issues: RenderIssue[] = [];
+        const mesh = s.mesh(wall(0.1), "a", issues)!;
+        expect(mesh.parts!.map((p) => p.name)).toEqual(["brick"]);
+        expect(mesh.index!.length % 3).toBe(0);
+        expect(s.mesh(wall(0.1), "b", issues)).toBe(mesh);
+        expect(store().mesh(wall(0.1), "a", issues)).toBe(mesh);
+        expect(calls).toBe(1);
+        expect(issues).toEqual([]);
+    });
+
+    it("says which step is wrong, and which field, in the words it was built with", () => {
+        const issues: RenderIssue[] = [];
+        const wrong = Solid.box({ width: 4 }).subtract(Solid.torus({ radius: 1, thickness: 2 }).named("ring"));
+        expect(store().mesh(wrong, "node", issues)).toBeNull();
+        expect(issues).toHaveLength(1);
+        expect(issues[0]).toMatchObject({ kind: "data", nodeId: "node", feature: "3d:solid:subtract > cut 1: ring (torus), thickness" });
+        expect(issues[0].message).toMatch(/^A solid is left out: subtract > cut 1: ring \(torus\), thickness: `thickness` is/);
+        // Known now, and told in every frame that draws it.
+        const again: RenderIssue[] = [];
+        store().mesh(wrong, "node", again);
+        expect(again).toEqual(issues);
+        expect(calls).toBe(1);
+    });
+
+    it("says what it noticed and draws the rest", () => {
+        const issues: RenderIssue[] = [];
+        const nothing = Solid.box().subtract(Solid.box({ width: 3, height: 3, depth: 3 }));
+        expect(store().mesh(nothing, "", issues)?.index).toHaveLength(0);
+        expect(issues[0].message).toMatch(/nothing is left here/);
+    });
+
+    it("names what makes playback slow, once, and what to do instead", () => {
+        const s = store(), told: RenderIssue[][] = [];
+        [playing, took] = [true, 40];
+        for (let i = 0; i < 12; i++) {
+            const issues: RenderIssue[] = [];
+            s.begin();
+            s.mesh(wall(0.2 + i / 100), "tower", issues);
+            told.push(issues);
+        }
+        expect(told[2]).toEqual([]);
+        expect(told[11]).toHaveLength(1);
+        expect(told[11][0].message).toBe("A solid is built anew for every frame, 40 ms each, because `position` of subtract > cut 1: door (box) changes, so playback can't keep up. Animate the node's own `position`, `rotation` or `scale` instead, which cost nothing, or draw the part that moves as a node of its own.");
+        const still: RenderIssue[] = [];
+        for (let i = 0; i < 70; i++) {
+            still.length = 0;
+            s.begin();
+            s.mesh(wall(0.31), "tower", still);
+        }
+        expect(still).toEqual([]);
+    });
+
+    it("takes no notice of quick builds, of many solids in one frame, or of an export", () => {
+        const issues: RenderIssue[] = [];
+        const run = (frames: number, per: number, at: number) => {
+            const s = store();
+            for (let f = 0; f < frames; f++) {
+                s.begin();
+                for (let i = 0; i < per; i++) s.mesh(Solid.box({ width: at + f / 100 + i / 1000 }).shell(0.1), "n", issues);
+            }
+        };
+        [playing, took] = [true, 5];
+        run(10, 1, 1);
+        took = 100;
+        run(1, 20, 2);
+        playing = false;
+        run(10, 1, 3);
+        expect(issues).toEqual([]);
+    });
+
+    it("leaves out a solid whose modeler is not there, with an issue", async () => {
+        const issues: RenderIssue[] = [];
+        const fetched = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 404 }));
+        const s = new SolidStore({ letters: () => null, playing: () => false });
+        expect(s.mesh(wall(5), "n", issues)).toBeNull();
+        expect(issues[0]).toMatchObject({ kind: "missing", feature: "3d:modeler", nodeId: "n" });
+        await expect(s.load()).rejects.toThrow(/HTTP 404/);
+        // Now its loader has said so.
+        issues.length = 0;
+        s.mesh(wall(5), "n", issues);
+        expect(issues).toEqual([]);
+        fetched.mockImplementation(async () => new Response(readFileSync(new URL("../../../pkg/ms_model.wasm", import.meta.url)), { headers: { "content-type": "application/wasm" } }));
+        await s.load();
+        expect(s.mesh(wall(5), "n", issues)).not.toBeNull();
+        fetched.mockRestore();
+    });
+
+    it("asks the host for letters, and again when a font arrives", () => {
+        let fonts = 0, asked = 0;
+        const square = Float32Array.from([4, 0, 0, 60, 0, 60, 80, 0, 80]);
+        const s = store({
+            letters: () => ({
+                fonts: () => fonts,
+                textOutlines: (spec: { runs: { family: string; size: number }[] }) => {
+                    asked++;
+                    expect(spec.runs[0]).toMatchObject({ family: "Inter", size: 100 });
+                    return { size: 100, lines: [], runs: [] };
+                },
+                mergeRings: () => square,
+            }),
+        });
+        const plate = Solid.extrude({ path: { text: "I", fontSize: 0.5, fontFamily: "Inter" }, depth: 0.1 });
+        const issues: RenderIssue[] = [];
+        const mesh = s.mesh(plate, "", issues)!;
+        const ys = Array.from(mesh.position as Float32Array).filter((_, i) => i % 3 === 1);
+        // Down where it is shaped is up here, and 100 is 0.5.
+        expect([Math.min(...ys), Math.max(...ys)]).toEqual([expect.closeTo(-0.4), 0]);
+        s.mesh(plate, "", issues);
+        expect(asked).toBe(1);
+        fonts = 1;
+        s.mesh(plate, "", issues);
+        expect(asked).toBe(2);
+        expect(solidTextOf({ text: "I", fontFamily: "Inter" })).toEqual({ text: "I", fontFamily: "Inter", fontSize: 1 });
+    });
+});
+
+describe("SolidCache", () => {
+    const made = (key: string, n: number) => ({ mesh: { type: "buffer" as const, solid: key, position: new Float32Array(n) }, issues: [], notes: [] });
+
+    it("stays within its size while a slider goes through 500 values", () => {
+        const most = 200_000, cache = new SolidCache(most);
+        for (let i = 0; i < 500; i++) {
+            cache.put(`k${i}`, made(`k${i}`, 2500));
+            expect(cache.bytes).toBeLessThanOrEqual(most);
+        }
+        expect(cache.size).toBeGreaterThan(10);
+        expect(cache.has("k499")).toBe(true);
+        expect(cache.has("k0")).toBe(false);
+    });
+
+    it("keeps what is drawn, and finds again what is still drawn elsewhere", () => {
+        const cache = new SolidCache(50_000), a = made("a", 2500);
+        cache.put("a", a);
+        cache.put("b", made("b", 2500));
+        for (let i = 0; i < 20; i++) {
+            expect(cache.get("a")!.mesh).toBe(a.mesh);
+            cache.put(`k${i}`, made(`k${i}`, 2500));
+        }
+        expect(cache.has("b")).toBe(false);
+        for (let i = 0; i < 20; i++) cache.put(`l${i}`, made(`l${i}`, 2500));
+        expect(cache.has("a")).toBe(false);
+        expect(cache.get("a")!.mesh).toBe(a.mesh);
+    });
+});
+
+describe("AheadOfTime", () => {
+    const asked: string[] = [];
+    class FakeWorker {
+        onmessage: ((e: { data: unknown }) => void) | null = null;
+        postMessage(m: { recipe?: string }) {
+            if (!m.recipe) return;
+            asked.push(m.recipe);
+            setTimeout(() => this.onmessage?.({ data: { told: m.recipe } }), 0);
+        }
+        terminate() {}
+    }
+    const settle = () => new Promise((r) => setTimeout(r, 60));
+    const ahead = (done: (key: string, raw: RawSolid) => void) => new AheadOfTime(async () => ({}) as WebAssembly.Module, () => false, done);
+    beforeEach(() => {
+        asked.length = 0;
+        vi.stubGlobal("Worker", FakeWorker);
+    });
+
+    it("builds one after the other, and leaves a tween to its frames", async () => {
+        const done: string[] = [];
+        const a = ahead((key) => done.push(key));
+        a.ask('{"op":"box","width":1}');
+        a.ask('{"op":"box","width":2}');
+        for (let i = 0; i < 50; i++) a.ask(`{"op":"shell","thickness":${i / 100}}`);
+        await settle();
+        expect(done).toEqual(['{"op":"box","width":1}', '{"op":"box","width":2}']);
+        a.stop();
+        vi.unstubAllGlobals();
+    });
+
+    it("gives up where a page allows no such worker", async () => {
+        vi.stubGlobal("Worker", class { constructor() { throw new Error("refused by the page"); } });
+        const a = ahead(() => {});
+        a.ask("1");
+        await settle();
+        a.ask("x");
+        expect(asked).toEqual([]);
+        vi.unstubAllGlobals();
+    });
+});
