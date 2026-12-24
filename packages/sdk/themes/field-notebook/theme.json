@@ -1,0 +1,571 @@
+{
+  "format": 1,
+  "id": "field-notebook",
+  "name": "Field Notebook",
+  "revision": 1,
+  "description": "A naturalist's page: a loose pen line over watercolour that pools and dries, named like a specimen.",
+  "tags": {
+    "mood": [
+      "curious",
+      "gentle"
+    ],
+    "energy": "calm",
+    "use": [
+      "nature",
+      "science",
+      "story",
+      "explainer"
+    ]
+  },
+  "colors": [
+    {
+      "id": "background",
+      "name": "Page",
+      "value": "#FBF7EC",
+      "usage": "The page. Every scene sits on it."
+    },
+    {
+      "id": "surface",
+      "name": "Clean page",
+      "value": "#FFFDF6",
+      "usage": "Panels that hold text, and the plot of a chart."
+    },
+    {
+      "id": "ink",
+      "name": "Sepia pen",
+      "value": "#3B332C",
+      "usage": "Text and every drawn line."
+    },
+    {
+      "id": "muted",
+      "name": "Pale sepia",
+      "value": "#6E6257",
+      "usage": "Secondary text, axis labels."
+    },
+    {
+      "id": "primary",
+      "name": "Sea green",
+      "value": "#7FA6A0",
+      "usage": "The first wash."
+    },
+    {
+      "id": "secondary",
+      "name": "Deep green",
+      "value": "#4F7F80",
+      "usage": "Its shade, and water."
+    },
+    {
+      "id": "accent",
+      "name": "Burnt orange",
+      "value": "#D9703F",
+      "usage": "The part being studied."
+    },
+    {
+      "id": "sand",
+      "name": "Ochre",
+      "value": "#E8B04A",
+      "usage": "A warm second wash."
+    },
+    {
+      "id": "rule",
+      "name": "Pencil",
+      "value": "#DCD3C0",
+      "usage": "Grid lines and dividers."
+    }
+  ],
+  "fonts": [
+    {
+      "id": "eb-garamond",
+      "family": "EB Garamond",
+      "weights": [
+        400,
+        500
+      ],
+      "source": "google",
+      "fallback": "Lora",
+      "italics": true
+    }
+  ],
+  "text": [
+    {
+      "id": "title",
+      "name": "Title",
+      "font": "eb-garamond",
+      "fontSize": 132,
+      "fontWeight": 500,
+      "lineHeight": 1.05,
+      "color": "ink",
+      "usage": "One per scene: a few words, set in empty ground.",
+      "fontStyle": "italic"
+    },
+    {
+      "id": "heading",
+      "name": "Heading",
+      "font": "eb-garamond",
+      "fontSize": 72,
+      "fontWeight": 500,
+      "lineHeight": 1.1,
+      "color": "ink",
+      "usage": "A panel or a section.",
+      "fontStyle": "italic"
+    },
+    {
+      "id": "body",
+      "name": "Body",
+      "font": "eb-garamond",
+      "fontSize": 42,
+      "fontWeight": 400,
+      "lineHeight": 1.4,
+      "color": "ink",
+      "usage": "One or two sentences; every text starts from it."
+    },
+    {
+      "id": "label",
+      "name": "Label",
+      "font": "eb-garamond",
+      "fontSize": 36,
+      "fontWeight": 400,
+      "lineHeight": 1.25,
+      "color": "ink",
+      "usage": "Names on a drawing, axis text, captions.",
+      "fontStyle": "italic"
+    },
+    {
+      "id": "figure",
+      "name": "Figure",
+      "font": "eb-garamond",
+      "fontSize": 260,
+      "fontWeight": 500,
+      "lineHeight": 1,
+      "color": "ink",
+      "usage": "The one number a scene is about.",
+      "fontStyle": "italic"
+    }
+  ],
+  "finishes": [
+    {
+      "id": "wash",
+      "name": "Wash",
+      "source": "",
+      "usage": "Every shape and solid: watercolour with a second glaze in the shade and a few pen strokes.",
+      "ink": "ink",
+      "paper": "background",
+      "outline": 2.5
+    }
+  ],
+  "styles": [
+    {
+      "id": "shape",
+      "name": "Shape",
+      "usage": "Every filled shape and every chart: a bar, a disc, a region, a step in a diagram.",
+      "props": {
+        "fill": "primary",
+        "cornerRadius": 0,
+        "finish": "wash",
+        "stroke": {
+          "weight": 3,
+          "fill": "ink",
+          "align": "center",
+          "cap": "round",
+          "join": "round",
+          "brush": {
+            "type": "rough",
+            "amplitude": 2.2,
+            "wavelength": 46
+          }
+        },
+        "shadow": [],
+        "style": {
+          "xLabelText": {
+            "fontFamily": "EB Garamond",
+            "fontStyle": "italic",
+            "fontSize": 28,
+            "fill": "muted"
+          },
+          "yLabelText": {
+            "fontFamily": "EB Garamond",
+            "fontStyle": "italic",
+            "fontSize": 28,
+            "fill": "muted"
+          },
+          "xTitleText": {
+            "fontFamily": "EB Garamond",
+            "fontStyle": "italic",
+            "fontSize": 28,
+            "fill": "muted"
+          },
+          "yTitleText": {
+            "fontFamily": "EB Garamond",
+            "fontStyle": "italic",
+            "fontSize": 28,
+            "fill": "muted"
+          },
+          "labelText": {
+            "fontFamily": "EB Garamond",
+            "fontStyle": "italic",
+            "fontSize": 28,
+            "fill": "muted"
+          },
+          "spokeText": {
+            "fontFamily": "EB Garamond",
+            "fontStyle": "italic",
+            "fontSize": 28,
+            "fill": "muted"
+          },
+          "valueText": {
+            "fontFamily": "EB Garamond",
+            "fontStyle": "italic",
+            "fontSize": 30,
+            "fill": "ink"
+          },
+          "centerText": {
+            "fontFamily": "EB Garamond",
+            "fontStyle": "italic",
+            "fontSize": 30,
+            "fill": "ink"
+          },
+          "legendText": {
+            "fontFamily": "EB Garamond",
+            "fontStyle": "italic",
+            "fontSize": 30,
+            "fill": "ink"
+          },
+          "axisStroke": {
+            "weight": 2.0999999999999996,
+            "fill": "ink"
+          },
+          "gridBackground": "transparent",
+          "horizontalGrid": [],
+          "barCornerRadius": 0,
+          "barStroke": {
+            "weight": 3,
+            "fill": "ink",
+            "align": "center",
+            "cap": "round",
+            "join": "round",
+            "brush": {
+              "type": "rough",
+              "amplitude": 2.2,
+              "wavelength": 46
+            }
+          },
+          "barWidth": 0.62,
+          "values": "end",
+          "strokeWidth": 4,
+          "curve": "linear",
+          "dots": true,
+          "dotSize": 16,
+          "area": "none",
+          "swatch": "square"
+        }
+      },
+      "types": {
+        "geoBorder": {
+          "fill": "sand",
+          "stroke": {
+            "weight": 2,
+            "fill": "ink",
+            "join": "round"
+          }
+        }
+      }
+    },
+    {
+      "id": "panel",
+      "name": "Panel",
+      "usage": "A ground for text, when text cannot sit on the page.",
+      "props": {
+        "fill": "surface",
+        "cornerRadius": 0,
+        "stroke": {
+          "weight": 2,
+          "fill": "rule"
+        },
+        "shadow": []
+      }
+    },
+    {
+      "id": "line",
+      "name": "Line",
+      "usage": "Arrows, plots, rules and leaders.",
+      "props": {
+        "stroke": {
+          "weight": 3,
+          "fill": "ink",
+          "align": "center",
+          "cap": "round",
+          "join": "round",
+          "brush": {
+            "type": "rough",
+            "amplitude": 2.2,
+            "wavelength": 46
+          }
+        },
+        "shadow": []
+      },
+      "types": {
+        "vectorArrow": {
+          "stroke": {
+            "weight": 3,
+            "fill": "ink",
+            "align": "center",
+            "cap": "round",
+            "join": "round",
+            "endCap": "triangle"
+          }
+        }
+      }
+    },
+    {
+      "id": "highlight",
+      "name": "Highlight",
+      "usage": "The one shape a scene is about. A shape in the accent.",
+      "props": {
+        "fill": "accent",
+        "cornerRadius": 0,
+        "finish": "wash",
+        "stroke": {
+          "weight": 3,
+          "fill": "ink",
+          "align": "center",
+          "cap": "round",
+          "join": "round",
+          "brush": {
+            "type": "rough",
+            "amplitude": 2.2,
+            "wavelength": 46
+          }
+        },
+        "shadow": []
+      },
+      "types": {
+        "geoBorder": {
+          "stroke": {
+            "weight": 2,
+            "fill": "ink",
+            "join": "round"
+          }
+        }
+      }
+    },
+    {
+      "id": "stage",
+      "name": "Stage",
+      "usage": "Every 3D stage: its lens, light and shadow.",
+      "props": {
+        "fov": 32,
+        "tone": "none",
+        "shadows": "high",
+        "lights": [
+          {
+            "type": "ambient",
+            "intensity": 0.55
+          },
+          {
+            "type": "sun",
+            "orbit": 128,
+            "elevation": 48,
+            "intensity": 3,
+            "shadow": true
+          }
+        ],
+        "environment": [],
+        "fog": [],
+        "post": []
+      }
+    },
+    {
+      "id": "solid",
+      "name": "Solid",
+      "usage": "Every 3D object: meshes, molecules, globes.",
+      "props": {
+        "finish": "wash"
+      },
+      "types": {
+        "smallMolecule": {
+          "fill": "primary",
+          "hydrogenFill": "surface",
+          "stroke": {
+            "weight": 2.5,
+            "fill": "ink"
+          }
+        },
+        "macroMolecule": {
+          "stroke": {
+            "weight": 2.5,
+            "fill": "ink"
+          }
+        },
+        "dnaHelix": {
+          "stroke": {
+            "weight": 2.5,
+            "fill": "ink"
+          },
+          "fill": "primary",
+          "pairFill": "secondary"
+        },
+        "geoGlobe3d": {
+          "fill": "secondary",
+          "land": "sand",
+          "coast": {
+            "weight": 2,
+            "fill": "ink"
+          },
+          "shading": "lit",
+          "highlightFill": "accent"
+        },
+        "geoMap3d": {
+          "fill": "sand",
+          "water": "secondary",
+          "building": "surface",
+          "highlightFill": "accent"
+        }
+      }
+    }
+  ],
+  "plates": [
+    {
+      "id": "object",
+      "name": "Object",
+      "usage": "A specimen with its parts named."
+    },
+    {
+      "id": "place",
+      "name": "Place",
+      "usage": "A coast, washed and labelled."
+    },
+    {
+      "id": "data",
+      "name": "Data",
+      "usage": "Painted bars on a pen line."
+    },
+    {
+      "id": "diagram",
+      "name": "Diagram",
+      "usage": "A life cycle, sketched."
+    },
+    {
+      "id": "motion",
+      "name": "Motion",
+      "usage": "The pen draws, the wash fills, the names come last."
+    }
+  ],
+  "roles": {
+    "background": "background",
+    "foreground": "ink",
+    "text": "body",
+    "caption": "label",
+    "accent": "accent",
+    "series": [
+      "primary",
+      "sand",
+      "secondary"
+    ]
+  },
+  "motion": {
+    "entrance": {
+      "kind": "settle",
+      "seconds": 1
+    },
+    "stagger": 0.16,
+    "eases": {
+      "enter": {
+        "kind": "out",
+        "args": "sine"
+      },
+      "exit": {
+        "kind": "in",
+        "args": "sine"
+      },
+      "move": {
+        "kind": "inOut",
+        "args": "sine"
+      }
+    },
+    "overshoot": 1
+  },
+  "rules": [
+    {
+      "kind": "namedStyles"
+    },
+    {
+      "kind": "noRawColors",
+      "tolerance": 0.05
+    },
+    {
+      "kind": "onlyFonts"
+    },
+    {
+      "kind": "maxPerFrame",
+      "color": "accent",
+      "max": 1
+    },
+    {
+      "kind": "contrast",
+      "text": [
+        "title",
+        "heading",
+        "body",
+        "label"
+      ],
+      "min": 4.5
+    },
+    {
+      "kind": "safeArea",
+      "inset": 0.04
+    },
+    {
+      "kind": "textLength",
+      "style": "title",
+      "maxWords": 7
+    }
+  ],
+  "avoid": [
+    "solid fills",
+    "straight machine lines",
+    "shadows",
+    "gradients",
+    "bounce",
+    "sans type"
+  ],
+  "components": {
+    "rect": "shape",
+    "ellipse": "shape",
+    "polygon": "shape",
+    "star": "shape",
+    "hexagon": "shape",
+    "triangle": "shape",
+    "geoBorder": "shape",
+    "geoMap": "shape",
+    "barChart": "shape",
+    "lineChart": "shape",
+    "pieChart": "shape",
+    "radialChart": "shape",
+    "radarChart": "shape",
+    "riemannSum": "shape",
+    "curveArea": "shape",
+    "vectorArrow": "line",
+    "functionPlot": "line",
+    "line3d": "line",
+    "tangentLine": "line",
+    "canvas3d": "stage",
+    "axes3d": "stage",
+    "box3d": "solid",
+    "sphere3d": "solid",
+    "cylinder3d": "solid",
+    "cone3d": "solid",
+    "torus3d": "solid",
+    "lathe3d": "solid",
+    "extrude3d": "solid",
+    "capsule3d": "solid",
+    "polyhedron3d": "solid",
+    "tube3d": "solid",
+    "mesh3d": "solid",
+    "smallMolecule": "solid",
+    "macroMolecule": "solid",
+    "dnaHelix": "solid",
+    "geoGlobe3d": "solid",
+    "geoMap3d": "solid",
+    "surfacePlot3d": "solid"
+  }
+}

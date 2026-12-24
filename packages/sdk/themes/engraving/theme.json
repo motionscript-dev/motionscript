@@ -1,0 +1,513 @@
+{
+  "format": 1,
+  "id": "engraving",
+  "name": "Engraving",
+  "revision": 1,
+  "description": "A banknote plate: tone built from fine cut lines that swell in the shade, a ruled frame, a second ink.",
+  "tags": {
+    "mood": [
+      "formal",
+      "trustworthy"
+    ],
+    "energy": "calm",
+    "use": [
+      "finance",
+      "history",
+      "explainer"
+    ]
+  },
+  "colors": [
+    {
+      "id": "background",
+      "name": "Banknote paper",
+      "value": "#EFF1E4",
+      "usage": "The page. Every scene sits on it."
+    },
+    {
+      "id": "surface",
+      "name": "Clear paper",
+      "value": "#F7F8EF",
+      "usage": "Panels that hold text, and the plot of a chart."
+    },
+    {
+      "id": "ink",
+      "name": "Green ink",
+      "value": "#1D4A3C",
+      "usage": "Text and every drawn line."
+    },
+    {
+      "id": "muted",
+      "name": "Grey green",
+      "value": "#4F6F62",
+      "usage": "Secondary text, axis labels."
+    },
+    {
+      "id": "primary",
+      "name": "Green ink",
+      "value": "#1D4A3C",
+      "usage": "Everything cut on the first plate."
+    },
+    {
+      "id": "secondary",
+      "name": "Pale green",
+      "value": "#8FB09B",
+      "usage": "Ornament and what lies behind."
+    },
+    {
+      "id": "accent",
+      "name": "Red ink",
+      "value": "#B4472A",
+      "usage": "The second plate: one subject a frame."
+    },
+    {
+      "id": "rule",
+      "name": "Hairline",
+      "value": "#C3CFBD",
+      "usage": "Grid lines and dividers."
+    }
+  ],
+  "fonts": [
+    {
+      "id": "bodoni-moda",
+      "family": "Bodoni Moda",
+      "weights": [
+        500,
+        600
+      ],
+      "source": "google",
+      "fallback": "Playfair Display"
+    },
+    {
+      "id": "libre-caslon-text",
+      "family": "Libre Caslon Text",
+      "weights": [
+        400
+      ],
+      "source": "google",
+      "fallback": "Lora"
+    }
+  ],
+  "text": [
+    {
+      "id": "title",
+      "name": "Title",
+      "font": "bodoni-moda",
+      "fontSize": 128,
+      "fontWeight": 600,
+      "lineHeight": 1.05,
+      "color": "ink",
+      "usage": "One per scene: a few words, set in empty ground."
+    },
+    {
+      "id": "heading",
+      "name": "Heading",
+      "font": "bodoni-moda",
+      "fontSize": 68,
+      "fontWeight": 600,
+      "lineHeight": 1.1,
+      "color": "ink",
+      "usage": "A panel or a section."
+    },
+    {
+      "id": "body",
+      "name": "Body",
+      "font": "libre-caslon-text",
+      "fontSize": 36,
+      "fontWeight": 400,
+      "lineHeight": 1.4,
+      "color": "ink",
+      "usage": "One or two sentences; every text starts from it."
+    },
+    {
+      "id": "label",
+      "name": "Label",
+      "font": "libre-caslon-text",
+      "fontSize": 26,
+      "fontWeight": 400,
+      "lineHeight": 1.3,
+      "color": "muted",
+      "usage": "Names on a drawing, axis text, captions.",
+      "letterSpacing": 0.5
+    },
+    {
+      "id": "figure",
+      "name": "Figure",
+      "font": "bodoni-moda",
+      "fontSize": 260,
+      "fontWeight": 600,
+      "lineHeight": 1,
+      "color": "ink",
+      "usage": "The one number a scene is about."
+    }
+  ],
+  "finishes": [
+    {
+      "id": "engrave",
+      "name": "Engrave",
+      "source": "",
+      "usage": "Every shape and solid: lines follow the form and swell in the shade.",
+      "ink": "ink",
+      "paper": "background",
+      "outline": 2
+    }
+  ],
+  "styles": [
+    {
+      "id": "shape",
+      "name": "Shape",
+      "usage": "Every filled shape and every chart: a bar, a disc, a region, a step in a diagram.",
+      "props": {
+        "fill": "primary",
+        "cornerRadius": 0,
+        "finish": "engrave",
+        "stroke": {
+          "weight": 2.4,
+          "fill": "ink"
+        },
+        "shadow": [],
+        "style": {
+          "xLabelText": {
+            "fontFamily": "Libre Caslon Text",
+            "fontSize": 28,
+            "fill": "muted"
+          },
+          "yLabelText": {
+            "fontFamily": "Libre Caslon Text",
+            "fontSize": 28,
+            "fill": "muted"
+          },
+          "xTitleText": {
+            "fontFamily": "Libre Caslon Text",
+            "fontSize": 28,
+            "fill": "muted"
+          },
+          "yTitleText": {
+            "fontFamily": "Libre Caslon Text",
+            "fontSize": 28,
+            "fill": "muted"
+          },
+          "labelText": {
+            "fontFamily": "Libre Caslon Text",
+            "fontSize": 28,
+            "fill": "muted"
+          },
+          "spokeText": {
+            "fontFamily": "Libre Caslon Text",
+            "fontSize": 28,
+            "fill": "muted"
+          },
+          "valueText": {
+            "fontFamily": "Libre Caslon Text",
+            "fontSize": 30,
+            "fill": "ink"
+          },
+          "centerText": {
+            "fontFamily": "Libre Caslon Text",
+            "fontSize": 30,
+            "fill": "ink"
+          },
+          "legendText": {
+            "fontFamily": "Libre Caslon Text",
+            "fontSize": 30,
+            "fill": "ink"
+          },
+          "axisStroke": {
+            "weight": 2,
+            "fill": "ink"
+          },
+          "gridBackground": "transparent",
+          "horizontalGrid": [],
+          "barCornerRadius": 0,
+          "barStroke": {
+            "weight": 2.4,
+            "fill": "ink"
+          },
+          "barWidth": 0.7,
+          "values": "end",
+          "strokeWidth": 3.6,
+          "curve": "linear",
+          "dots": true,
+          "dotSize": 16,
+          "area": "none",
+          "swatch": "square"
+        }
+      }
+    },
+    {
+      "id": "panel",
+      "name": "Panel",
+      "usage": "A ground for text, when text cannot sit on the page.",
+      "props": {
+        "fill": "background",
+        "cornerRadius": 0,
+        "stroke": {
+          "weight": 2,
+          "fill": "ink"
+        },
+        "shadow": []
+      }
+    },
+    {
+      "id": "line",
+      "name": "Line",
+      "usage": "Arrows, plots, rules and leaders.",
+      "props": {
+        "stroke": {
+          "weight": 2.6,
+          "fill": "ink",
+          "align": "center",
+          "cap": "round",
+          "join": "round"
+        },
+        "shadow": []
+      },
+      "types": {
+        "vectorArrow": {
+          "stroke": {
+            "weight": 2.6,
+            "fill": "ink",
+            "align": "center",
+            "cap": "round",
+            "join": "round",
+            "endCap": "triangle"
+          }
+        }
+      }
+    },
+    {
+      "id": "highlight",
+      "name": "Highlight",
+      "usage": "The one shape a scene is about. A shape in the accent.",
+      "props": {
+        "fill": "accent",
+        "cornerRadius": 0,
+        "finish": "engrave",
+        "stroke": {
+          "weight": 2.4,
+          "fill": "accent"
+        },
+        "shadow": []
+      }
+    },
+    {
+      "id": "stage",
+      "name": "Stage",
+      "usage": "Every 3D stage: its lens, light and shadow.",
+      "props": {
+        "fov": 32,
+        "tone": "none",
+        "shadows": "high",
+        "lights": [
+          {
+            "type": "ambient",
+            "intensity": 0.45
+          },
+          {
+            "type": "sun",
+            "orbit": 132,
+            "elevation": 50,
+            "intensity": 3,
+            "shadow": true
+          }
+        ],
+        "environment": [],
+        "fog": [],
+        "post": []
+      }
+    },
+    {
+      "id": "solid",
+      "name": "Solid",
+      "usage": "Every 3D object: meshes, molecules, globes.",
+      "props": {
+        "finish": "engrave",
+        "fill": "primary"
+      },
+      "types": {
+        "smallMolecule": {
+          "fill": "primary",
+          "hydrogenFill": "secondary",
+          "stroke": {
+            "weight": 2,
+            "fill": "ink"
+          }
+        },
+        "macroMolecule": {
+          "stroke": {
+            "weight": 2,
+            "fill": "ink"
+          }
+        },
+        "dnaHelix": {
+          "stroke": {
+            "weight": 2,
+            "fill": "ink"
+          },
+          "fill": "primary",
+          "pairFill": "secondary"
+        },
+        "geoGlobe3d": {
+          "fill": "secondary",
+          "land": "ink",
+          "coast": {
+            "weight": 1.6,
+            "fill": "ink"
+          },
+          "shading": "lit",
+          "highlightFill": "accent"
+        },
+        "geoMap3d": {
+          "fill": "ink",
+          "water": "secondary",
+          "building": "surface",
+          "highlightFill": "accent"
+        }
+      }
+    }
+  ],
+  "plates": [
+    {
+      "id": "object",
+      "name": "Object",
+      "usage": "A turned form before a rosette, inside a ruled frame."
+    },
+    {
+      "id": "place",
+      "name": "Place",
+      "usage": "A globe, engraved."
+    },
+    {
+      "id": "data",
+      "name": "Data",
+      "usage": "Bars cut in lines, one in red."
+    },
+    {
+      "id": "diagram",
+      "name": "Diagram",
+      "usage": "Medallions joined by a rule."
+    },
+    {
+      "id": "motion",
+      "name": "Motion",
+      "usage": "The frame rules itself, the subject wipes on, the camera drifts."
+    }
+  ],
+  "roles": {
+    "background": "background",
+    "foreground": "ink",
+    "text": "body",
+    "caption": "label",
+    "accent": "accent",
+    "series": [
+      "primary",
+      "secondary",
+      "accent"
+    ]
+  },
+  "motion": {
+    "entrance": {
+      "kind": "wipe",
+      "seconds": 1
+    },
+    "stagger": 0.12,
+    "eases": {
+      "enter": {
+        "kind": "out",
+        "args": "sine"
+      },
+      "exit": {
+        "kind": "in",
+        "args": "sine"
+      },
+      "move": {
+        "kind": "inOut",
+        "args": "sine"
+      }
+    },
+    "overshoot": 1
+  },
+  "rules": [
+    {
+      "kind": "namedStyles"
+    },
+    {
+      "kind": "noRawColors",
+      "tolerance": 0.05
+    },
+    {
+      "kind": "onlyFonts"
+    },
+    {
+      "kind": "maxPerFrame",
+      "color": "accent",
+      "max": 2
+    },
+    {
+      "kind": "contrast",
+      "text": [
+        "title",
+        "heading",
+        "body",
+        "label"
+      ],
+      "min": 4.5
+    },
+    {
+      "kind": "safeArea",
+      "inset": 0.04
+    },
+    {
+      "kind": "textLength",
+      "style": "title",
+      "maxWords": 7
+    }
+  ],
+  "avoid": [
+    "solid fills",
+    "rounded corners",
+    "shadows",
+    "gradients",
+    "bounce",
+    "handwriting"
+  ],
+  "components": {
+    "rect": "shape",
+    "ellipse": "shape",
+    "polygon": "shape",
+    "star": "shape",
+    "hexagon": "shape",
+    "triangle": "shape",
+    "geoBorder": "shape",
+    "geoMap": "shape",
+    "barChart": "shape",
+    "lineChart": "shape",
+    "pieChart": "shape",
+    "radialChart": "shape",
+    "radarChart": "shape",
+    "riemannSum": "shape",
+    "curveArea": "shape",
+    "vectorArrow": "line",
+    "functionPlot": "line",
+    "line3d": "line",
+    "tangentLine": "line",
+    "canvas3d": "stage",
+    "axes3d": "stage",
+    "box3d": "solid",
+    "sphere3d": "solid",
+    "cylinder3d": "solid",
+    "cone3d": "solid",
+    "torus3d": "solid",
+    "lathe3d": "solid",
+    "extrude3d": "solid",
+    "capsule3d": "solid",
+    "polyhedron3d": "solid",
+    "tube3d": "solid",
+    "mesh3d": "solid",
+    "smallMolecule": "solid",
+    "macroMolecule": "solid",
+    "dnaHelix": "solid",
+    "geoGlobe3d": "solid",
+    "geoMap3d": "solid",
+    "surfacePlot3d": "solid"
+  }
+}

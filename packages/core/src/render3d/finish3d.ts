@@ -79,16 +79,16 @@ export function finishUniforms(finish: FinishResolved): Record<string, number | 
 const PARAMS = `struct Params { color: vec4f, half: vec3f, form: f32, line: f32, ${FINISH_PARAMS} }\n`;
 
 const SURFACE = `
-/** Pixels to the nearest edge of the face this is on: a box's sides, a cylinder's rim. */
+/** Pixels to the nearest edge of the face this is on: a box's sides, a cylinder's rims, a cone's foot. */
 fn face_edge(in: SurfaceIn) -> f32 {
-    if (u.form < 0.5 || u.form > 2.5) { return 1e4; }
+    if (u.form < 0.5 || (u.form > 2.5 && u.form < 3.5)) { return 1e4; }
     let px = finish_px(in.world);
     let tilt = max(dot(normalize(in.normal), normalize(in.view)), 0.35);
     if (u.form < 1.5) {
         let d = (u.half - abs(in.local)) / px;
         return (d.x + d.y + d.z - min(d.x, min(d.y, d.z)) - max(d.x, max(d.y, d.z))) * tilt;
     }
-    let side = (u.half.y - abs(in.local.y)) / px;
+    let side = (u.half.y + select(-abs(in.local.y), in.local.y, u.form > 3.5)) / px;
     let rim = (u.half.x - length(in.local.xz)) / px;
     return max(side, rim) * tilt;
 }
@@ -125,7 +125,7 @@ function programs(finish: FinishResolved): { readonly face: string; readonly out
     return made;
 }
 
-/** What a finish is told of a geometry's flat faces: 1 a box, 2 a cylinder, 3 any other form with hard edges round its middle, 0 a smooth one. */
+/** What a finish is told of a geometry's flat faces: 1 a box, 2 a cylinder, 3 any other form with hard edges round its middle, 4 a cone, 0 a smooth one. */
 function formOf(geometry: Geometry3D | undefined): { form: number; half: [number, number, number] } {
     if (geometry?.type === "box" && !geometry.cornerRadius) {
         return { form: 1, half: [(geometry.width ?? 1) / 2, (geometry.height ?? 1) / 2, (geometry.depth ?? 1) / 2] };
@@ -134,7 +134,11 @@ function formOf(geometry: Geometry3D | undefined): { form: number; half: [number
         const r = geometry.radius ?? 1;
         return { form: 2, half: [r, (geometry.height ?? 1) / 2, r] };
     }
-    if (geometry?.type === "polyhedron" || geometry?.type === "cone" || geometry?.type === "cylinder") return { form: 3, half: [1, 1, 1] };
+    if (geometry?.type === "cone") {
+        const r = geometry.radius ?? 1;
+        return { form: 4, half: [r, (geometry.height ?? 1) / 2, r] };
+    }
+    if (geometry?.type === "polyhedron" || geometry?.type === "cylinder") return { form: 3, half: [1, 1, 1] };
     return { form: 0, half: [1, 1, 1] };
 }
 

@@ -1,0 +1,546 @@
+{
+  "format": 1,
+  "id": "woodblock",
+  "name": "Woodblock",
+  "revision": 1,
+  "description": "A Japanese landscape print: a thin key line, inks wiped so they fade, the grain of the block over all.",
+  "tags": {
+    "mood": [
+      "serene",
+      "natural"
+    ],
+    "energy": "calm",
+    "use": [
+      "nature",
+      "story",
+      "explainer"
+    ]
+  },
+  "colors": [
+    {
+      "id": "background",
+      "name": "Washi",
+      "value": "#EFE2C8",
+      "usage": "The page. Every scene sits on it."
+    },
+    {
+      "id": "surface",
+      "name": "Pale paper",
+      "value": "#F7EFDD",
+      "usage": "Panels that hold text, and the plot of a chart."
+    },
+    {
+      "id": "ink",
+      "name": "Indigo key",
+      "value": "#1F3557",
+      "usage": "Text and every drawn line."
+    },
+    {
+      "id": "muted",
+      "name": "Faded indigo",
+      "value": "#54657D",
+      "usage": "Secondary text, axis labels."
+    },
+    {
+      "id": "primary",
+      "name": "Prussian blue",
+      "value": "#2C4C7A",
+      "usage": "Water, sky and the first series."
+    },
+    {
+      "id": "secondary",
+      "name": "Pale blue",
+      "value": "#8FB0B8",
+      "usage": "Distance and waves."
+    },
+    {
+      "id": "accent",
+      "name": "Vermilion sun",
+      "value": "#C9432B",
+      "usage": "One warm thing a frame."
+    },
+    {
+      "id": "moss",
+      "name": "Moss",
+      "value": "#6F8157",
+      "usage": "Land and leaves."
+    },
+    {
+      "id": "clay",
+      "name": "Clay",
+      "value": "#C89A66",
+      "usage": "Earth and wood."
+    },
+    {
+      "id": "rule",
+      "name": "Rule",
+      "value": "#D5C4A1",
+      "usage": "Grid lines and dividers."
+    }
+  ],
+  "fonts": [
+    {
+      "id": "shippori-mincho",
+      "family": "Shippori Mincho",
+      "weights": [
+        500,
+        800
+      ],
+      "source": "google",
+      "fallback": "Noto Serif JP"
+    }
+  ],
+  "text": [
+    {
+      "id": "title",
+      "name": "Title",
+      "font": "shippori-mincho",
+      "fontSize": 120,
+      "fontWeight": 800,
+      "lineHeight": 1.12,
+      "color": "ink",
+      "usage": "One per scene: a few words, set in empty ground."
+    },
+    {
+      "id": "heading",
+      "name": "Heading",
+      "font": "shippori-mincho",
+      "fontSize": 68,
+      "fontWeight": 800,
+      "lineHeight": 1.2,
+      "color": "ink",
+      "usage": "A panel or a section."
+    },
+    {
+      "id": "body",
+      "name": "Body",
+      "font": "shippori-mincho",
+      "fontSize": 38,
+      "fontWeight": 500,
+      "lineHeight": 1.5,
+      "color": "ink",
+      "usage": "One or two sentences; every text starts from it."
+    },
+    {
+      "id": "label",
+      "name": "Label",
+      "font": "shippori-mincho",
+      "fontSize": 28,
+      "fontWeight": 500,
+      "lineHeight": 1.3,
+      "color": "muted",
+      "usage": "Names on a drawing, axis text, captions."
+    },
+    {
+      "id": "figure",
+      "name": "Figure",
+      "font": "shippori-mincho",
+      "fontSize": 250,
+      "fontWeight": 800,
+      "lineHeight": 1,
+      "color": "ink",
+      "usage": "The one number a scene is about."
+    }
+  ],
+  "finishes": [
+    {
+      "id": "block",
+      "name": "Block",
+      "source": "",
+      "usage": "Every shape and solid: ink that fades towards the light, under wood grain.",
+      "ink": "ink",
+      "paper": "background",
+      "outline": 3
+    }
+  ],
+  "styles": [
+    {
+      "id": "shape",
+      "name": "Shape",
+      "usage": "Every filled shape and every chart: a bar, a disc, a region, a step in a diagram.",
+      "props": {
+        "fill": "primary",
+        "cornerRadius": 0,
+        "finish": "block",
+        "stroke": {
+          "weight": 3.5,
+          "fill": "ink",
+          "join": "round"
+        },
+        "shadow": [],
+        "style": {
+          "xLabelText": {
+            "fontFamily": "Shippori Mincho",
+            "fontWeight": 500,
+            "fontSize": 28,
+            "fill": "muted"
+          },
+          "yLabelText": {
+            "fontFamily": "Shippori Mincho",
+            "fontWeight": 500,
+            "fontSize": 28,
+            "fill": "muted"
+          },
+          "xTitleText": {
+            "fontFamily": "Shippori Mincho",
+            "fontWeight": 500,
+            "fontSize": 28,
+            "fill": "muted"
+          },
+          "yTitleText": {
+            "fontFamily": "Shippori Mincho",
+            "fontWeight": 500,
+            "fontSize": 28,
+            "fill": "muted"
+          },
+          "labelText": {
+            "fontFamily": "Shippori Mincho",
+            "fontWeight": 500,
+            "fontSize": 28,
+            "fill": "muted"
+          },
+          "spokeText": {
+            "fontFamily": "Shippori Mincho",
+            "fontWeight": 500,
+            "fontSize": 28,
+            "fill": "muted"
+          },
+          "valueText": {
+            "fontFamily": "Shippori Mincho",
+            "fontWeight": 500,
+            "fontSize": 30,
+            "fill": "ink"
+          },
+          "centerText": {
+            "fontFamily": "Shippori Mincho",
+            "fontWeight": 500,
+            "fontSize": 30,
+            "fill": "ink"
+          },
+          "legendText": {
+            "fontFamily": "Shippori Mincho",
+            "fontWeight": 500,
+            "fontSize": 30,
+            "fill": "ink"
+          },
+          "axisStroke": {
+            "weight": 2.8,
+            "fill": "ink"
+          },
+          "gridBackground": "transparent",
+          "horizontalGrid": [],
+          "barCornerRadius": 0,
+          "barStroke": {
+            "weight": 3.5,
+            "fill": "ink",
+            "join": "round"
+          },
+          "barWidth": 0.72,
+          "values": "end",
+          "strokeWidth": 5,
+          "curve": "linear",
+          "dots": true,
+          "dotSize": 16,
+          "area": "none",
+          "swatch": "square"
+        }
+      },
+      "types": {
+        "geoBorder": {
+          "fill": "moss",
+          "stroke": {
+            "weight": 2.5,
+            "fill": "ink",
+            "join": "round"
+          }
+        }
+      }
+    },
+    {
+      "id": "panel",
+      "name": "Panel",
+      "usage": "A ground for text, when text cannot sit on the page.",
+      "props": {
+        "fill": "surface",
+        "cornerRadius": 0,
+        "stroke": {
+          "weight": 3.5,
+          "fill": "ink"
+        },
+        "shadow": []
+      }
+    },
+    {
+      "id": "line",
+      "name": "Line",
+      "usage": "Arrows, plots, rules and leaders.",
+      "props": {
+        "stroke": {
+          "weight": 4,
+          "fill": "ink",
+          "align": "center",
+          "cap": "round",
+          "join": "round"
+        },
+        "shadow": []
+      },
+      "types": {
+        "vectorArrow": {
+          "stroke": {
+            "weight": 4,
+            "fill": "ink",
+            "align": "center",
+            "cap": "round",
+            "join": "round",
+            "endCap": "triangle"
+          }
+        }
+      }
+    },
+    {
+      "id": "highlight",
+      "name": "Highlight",
+      "usage": "The one shape a scene is about. A shape in the accent.",
+      "props": {
+        "fill": "accent",
+        "cornerRadius": 0,
+        "finish": "block",
+        "stroke": {
+          "weight": 3.5,
+          "fill": "ink",
+          "join": "round"
+        },
+        "shadow": []
+      },
+      "types": {
+        "geoBorder": {
+          "stroke": {
+            "weight": 2.5,
+            "fill": "ink",
+            "join": "round"
+          }
+        }
+      }
+    },
+    {
+      "id": "stage",
+      "name": "Stage",
+      "usage": "Every 3D stage: its lens, light and shadow.",
+      "props": {
+        "fov": 32,
+        "tone": "none",
+        "shadows": "high",
+        "lights": [
+          {
+            "type": "ambient",
+            "intensity": 0.6
+          },
+          {
+            "type": "sun",
+            "orbit": 126,
+            "elevation": 48,
+            "intensity": 3,
+            "shadow": true
+          }
+        ],
+        "environment": [],
+        "fog": [],
+        "post": []
+      }
+    },
+    {
+      "id": "solid",
+      "name": "Solid",
+      "usage": "Every 3D object: meshes, molecules, globes.",
+      "props": {
+        "finish": "block"
+      },
+      "types": {
+        "smallMolecule": {
+          "fill": "primary",
+          "hydrogenFill": "surface",
+          "stroke": {
+            "weight": 3,
+            "fill": "ink"
+          }
+        },
+        "macroMolecule": {
+          "stroke": {
+            "weight": 3,
+            "fill": "ink"
+          }
+        },
+        "dnaHelix": {
+          "stroke": {
+            "weight": 3,
+            "fill": "ink"
+          },
+          "fill": "primary",
+          "pairFill": "secondary"
+        },
+        "geoGlobe3d": {
+          "fill": "primary",
+          "land": "moss",
+          "coast": {
+            "weight": 2.4,
+            "fill": "ink"
+          },
+          "shading": "lit",
+          "highlightFill": "accent"
+        },
+        "geoMap3d": {
+          "fill": "moss",
+          "water": "primary",
+          "building": "surface",
+          "highlightFill": "accent"
+        }
+      }
+    }
+  ],
+  "plates": [
+    {
+      "id": "object",
+      "name": "Object",
+      "usage": "A bowl under a red sun."
+    },
+    {
+      "id": "place",
+      "name": "Place",
+      "usage": "Islands on a patterned sea."
+    },
+    {
+      "id": "data",
+      "name": "Data",
+      "usage": "Four seasons as bars, one warm."
+    },
+    {
+      "id": "diagram",
+      "name": "Diagram",
+      "usage": "A cycle on paper slips."
+    },
+    {
+      "id": "motion",
+      "name": "Motion",
+      "usage": "Layers drift past each other; nothing snaps."
+    }
+  ],
+  "roles": {
+    "background": "background",
+    "foreground": "ink",
+    "text": "body",
+    "caption": "label",
+    "accent": "accent",
+    "series": [
+      "primary",
+      "moss",
+      "clay",
+      "secondary"
+    ]
+  },
+  "motion": {
+    "entrance": {
+      "kind": "drift",
+      "seconds": 1.1
+    },
+    "stagger": 0.14,
+    "eases": {
+      "enter": {
+        "kind": "out",
+        "args": "sine"
+      },
+      "exit": {
+        "kind": "in",
+        "args": "sine"
+      },
+      "move": {
+        "kind": "inOut",
+        "args": "sine"
+      }
+    },
+    "overshoot": 1
+  },
+  "rules": [
+    {
+      "kind": "namedStyles"
+    },
+    {
+      "kind": "noRawColors",
+      "tolerance": 0.05
+    },
+    {
+      "kind": "onlyFonts"
+    },
+    {
+      "kind": "maxPerFrame",
+      "color": "accent",
+      "max": 1
+    },
+    {
+      "kind": "contrast",
+      "text": [
+        "title",
+        "heading",
+        "body",
+        "label"
+      ],
+      "min": 4.5
+    },
+    {
+      "kind": "safeArea",
+      "inset": 0.04
+    },
+    {
+      "kind": "textLength",
+      "style": "title",
+      "maxWords": 7
+    }
+  ],
+  "avoid": [
+    "hard shadows",
+    "dots",
+    "gradients across a whole frame",
+    "bounce",
+    "sans type",
+    "neon"
+  ],
+  "components": {
+    "rect": "shape",
+    "ellipse": "shape",
+    "polygon": "shape",
+    "star": "shape",
+    "hexagon": "shape",
+    "triangle": "shape",
+    "geoBorder": "shape",
+    "geoMap": "shape",
+    "barChart": "shape",
+    "lineChart": "shape",
+    "pieChart": "shape",
+    "radialChart": "shape",
+    "radarChart": "shape",
+    "riemannSum": "shape",
+    "curveArea": "shape",
+    "vectorArrow": "line",
+    "functionPlot": "line",
+    "line3d": "line",
+    "tangentLine": "line",
+    "canvas3d": "stage",
+    "axes3d": "stage",
+    "box3d": "solid",
+    "sphere3d": "solid",
+    "cylinder3d": "solid",
+    "cone3d": "solid",
+    "torus3d": "solid",
+    "lathe3d": "solid",
+    "extrude3d": "solid",
+    "capsule3d": "solid",
+    "polyhedron3d": "solid",
+    "tube3d": "solid",
+    "mesh3d": "solid",
+    "smallMolecule": "solid",
+    "macroMolecule": "solid",
+    "dnaHelix": "solid",
+    "geoGlobe3d": "solid",
+    "geoMap3d": "solid",
+    "surfacePlot3d": "solid"
+  }
+}

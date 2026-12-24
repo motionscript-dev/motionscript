@@ -1,0 +1,509 @@
+{
+  "format": 1,
+  "id": "drafting-table",
+  "name": "Drafting Table",
+  "revision": 1,
+  "description": "A measured drawing: hairlines, ruled hatching for shade, nothing filled, one red for what is measured.",
+  "tags": {
+    "mood": [
+      "technical",
+      "precise"
+    ],
+    "energy": "steady",
+    "use": [
+      "engineering",
+      "architecture",
+      "product",
+      "explainer"
+    ]
+  },
+  "colors": [
+    {
+      "id": "background",
+      "name": "Paper",
+      "value": "#F5F5F1",
+      "usage": "The page. Every scene sits on it."
+    },
+    {
+      "id": "surface",
+      "name": "Sheet",
+      "value": "#FBFBF8",
+      "usage": "Panels that hold text, and the plot of a chart."
+    },
+    {
+      "id": "ink",
+      "name": "Graphite",
+      "value": "#26313A",
+      "usage": "Text and every drawn line."
+    },
+    {
+      "id": "muted",
+      "name": "Pencil",
+      "value": "#5E6972",
+      "usage": "Secondary text, axis labels."
+    },
+    {
+      "id": "primary",
+      "name": "Line",
+      "value": "#26313A",
+      "usage": "Lines and hatching of the part drawn."
+    },
+    {
+      "id": "secondary",
+      "name": "Second line",
+      "value": "#5F7480",
+      "usage": "A part behind, or a second material."
+    },
+    {
+      "id": "accent",
+      "name": "Red pencil",
+      "value": "#C23A23",
+      "usage": "Centre lines, dimensions and the part in question."
+    },
+    {
+      "id": "rule",
+      "name": "Grid",
+      "value": "#DADCD6",
+      "usage": "Grid lines and dividers."
+    }
+  ],
+  "fonts": [
+    {
+      "id": "jetbrains-mono",
+      "family": "JetBrains Mono",
+      "weights": [
+        400,
+        500
+      ],
+      "source": "google",
+      "fallback": "JetBrains Mono"
+    }
+  ],
+  "text": [
+    {
+      "id": "title",
+      "name": "Title",
+      "font": "jetbrains-mono",
+      "fontSize": 76,
+      "fontWeight": 500,
+      "lineHeight": 1.15,
+      "color": "ink",
+      "usage": "One per scene: a few words, set in empty ground.",
+      "letterSpacing": -1
+    },
+    {
+      "id": "heading",
+      "name": "Heading",
+      "font": "jetbrains-mono",
+      "fontSize": 48,
+      "fontWeight": 500,
+      "lineHeight": 1.2,
+      "color": "ink",
+      "usage": "A panel or a section."
+    },
+    {
+      "id": "body",
+      "name": "Body",
+      "font": "jetbrains-mono",
+      "fontSize": 32,
+      "fontWeight": 400,
+      "lineHeight": 1.5,
+      "color": "ink",
+      "usage": "One or two sentences; every text starts from it."
+    },
+    {
+      "id": "label",
+      "name": "Label",
+      "font": "jetbrains-mono",
+      "fontSize": 24,
+      "fontWeight": 400,
+      "lineHeight": 1.3,
+      "color": "muted",
+      "usage": "Names on a drawing, axis text, captions."
+    },
+    {
+      "id": "figure",
+      "name": "Figure",
+      "font": "jetbrains-mono",
+      "fontSize": 200,
+      "fontWeight": 400,
+      "lineHeight": 1,
+      "color": "ink",
+      "usage": "The one number a scene is about.",
+      "letterSpacing": -6
+    }
+  ],
+  "finishes": [
+    {
+      "id": "hatch",
+      "name": "Hatch",
+      "source": "",
+      "usage": "Every shape and solid: ruled lines carry the shade and nothing is filled.",
+      "ink": "ink",
+      "paper": "background",
+      "outline": 2
+    }
+  ],
+  "styles": [
+    {
+      "id": "shape",
+      "name": "Shape",
+      "usage": "Every filled shape and every chart: a bar, a disc, a region, a step in a diagram.",
+      "props": {
+        "fill": "primary",
+        "cornerRadius": 0,
+        "finish": "hatch",
+        "stroke": {
+          "weight": 2.5,
+          "fill": "ink"
+        },
+        "shadow": [],
+        "style": {
+          "xLabelText": {
+            "fontFamily": "JetBrains Mono",
+            "fontSize": 28,
+            "fill": "muted"
+          },
+          "yLabelText": {
+            "fontFamily": "JetBrains Mono",
+            "fontSize": 28,
+            "fill": "muted"
+          },
+          "xTitleText": {
+            "fontFamily": "JetBrains Mono",
+            "fontSize": 28,
+            "fill": "muted"
+          },
+          "yTitleText": {
+            "fontFamily": "JetBrains Mono",
+            "fontSize": 28,
+            "fill": "muted"
+          },
+          "labelText": {
+            "fontFamily": "JetBrains Mono",
+            "fontSize": 28,
+            "fill": "muted"
+          },
+          "spokeText": {
+            "fontFamily": "JetBrains Mono",
+            "fontSize": 28,
+            "fill": "muted"
+          },
+          "valueText": {
+            "fontFamily": "JetBrains Mono",
+            "fontSize": 30,
+            "fill": "ink"
+          },
+          "centerText": {
+            "fontFamily": "JetBrains Mono",
+            "fontSize": 30,
+            "fill": "ink"
+          },
+          "legendText": {
+            "fontFamily": "JetBrains Mono",
+            "fontSize": 30,
+            "fill": "ink"
+          },
+          "axisStroke": {
+            "weight": 2,
+            "fill": "ink"
+          },
+          "gridBackground": "transparent",
+          "horizontalGrid": {
+            "weight": 1.5,
+            "fill": "rule"
+          },
+          "barCornerRadius": 0,
+          "barStroke": {
+            "weight": 2.5,
+            "fill": "ink"
+          },
+          "barWidth": 0.55,
+          "values": "end",
+          "strokeWidth": 3.5,
+          "curve": "linear",
+          "dots": true,
+          "dotSize": 16,
+          "area": "none",
+          "swatch": "square"
+        }
+      }
+    },
+    {
+      "id": "panel",
+      "name": "Panel",
+      "usage": "A ground for text, when text cannot sit on the page.",
+      "props": {
+        "fill": "background",
+        "cornerRadius": 0,
+        "stroke": {
+          "weight": 2,
+          "fill": "ink"
+        },
+        "shadow": []
+      }
+    },
+    {
+      "id": "line",
+      "name": "Line",
+      "usage": "Arrows, plots, rules and leaders.",
+      "props": {
+        "stroke": {
+          "weight": 2.5,
+          "fill": "ink",
+          "align": "center",
+          "cap": "butt",
+          "join": "miter"
+        },
+        "shadow": []
+      },
+      "types": {
+        "vectorArrow": {
+          "stroke": {
+            "weight": 2.5,
+            "fill": "ink",
+            "align": "center",
+            "cap": "butt",
+            "join": "miter",
+            "endCap": "triangle"
+          }
+        }
+      }
+    },
+    {
+      "id": "highlight",
+      "name": "Highlight",
+      "usage": "The one shape a scene is about. A shape in the accent.",
+      "props": {
+        "fill": "accent",
+        "cornerRadius": 0,
+        "finish": "hatch",
+        "stroke": {
+          "weight": 2.5,
+          "fill": "accent"
+        },
+        "shadow": []
+      }
+    },
+    {
+      "id": "stage",
+      "name": "Stage",
+      "usage": "Every 3D stage: its lens, light and shadow.",
+      "props": {
+        "fov": 32,
+        "tone": "none",
+        "shadows": "high",
+        "lights": [
+          {
+            "type": "ambient",
+            "intensity": 0.5
+          },
+          {
+            "type": "sun",
+            "orbit": 130,
+            "elevation": 48,
+            "intensity": 3,
+            "shadow": true
+          }
+        ],
+        "environment": [],
+        "fog": [],
+        "post": []
+      }
+    },
+    {
+      "id": "solid",
+      "name": "Solid",
+      "usage": "Every 3D object: meshes, molecules, globes.",
+      "props": {
+        "finish": "hatch",
+        "fill": "primary"
+      },
+      "types": {
+        "smallMolecule": {
+          "fill": "primary",
+          "hydrogenFill": "secondary",
+          "stroke": {
+            "weight": 2,
+            "fill": "ink"
+          }
+        },
+        "macroMolecule": {
+          "stroke": {
+            "weight": 2,
+            "fill": "ink"
+          }
+        },
+        "dnaHelix": {
+          "stroke": {
+            "weight": 2,
+            "fill": "ink"
+          },
+          "fill": "primary",
+          "pairFill": "secondary"
+        },
+        "geoGlobe3d": {
+          "fill": "ink",
+          "land": "ink",
+          "coast": {
+            "weight": 1.6,
+            "fill": "ink"
+          },
+          "shading": "lit",
+          "highlightFill": "accent"
+        },
+        "geoMap3d": {
+          "fill": "ink",
+          "water": "ink",
+          "building": "surface",
+          "highlightFill": "accent"
+        }
+      }
+    }
+  ],
+  "plates": [
+    {
+      "id": "object",
+      "name": "Object",
+      "usage": "One part, its centre lines and one dimension."
+    },
+    {
+      "id": "place",
+      "name": "Place",
+      "usage": "A coast on a measured grid."
+    },
+    {
+      "id": "data",
+      "name": "Data",
+      "usage": "Hatched bars on a ruled plot."
+    },
+    {
+      "id": "diagram",
+      "name": "Diagram",
+      "usage": "Parts joined at right angles."
+    },
+    {
+      "id": "motion",
+      "name": "Motion",
+      "usage": "Lines draw on, hatching follows, dimensions last."
+    }
+  ],
+  "roles": {
+    "background": "background",
+    "foreground": "ink",
+    "text": "body",
+    "caption": "label",
+    "accent": "accent",
+    "series": [
+      "primary",
+      "secondary",
+      "accent"
+    ]
+  },
+  "motion": {
+    "entrance": {
+      "kind": "draw",
+      "seconds": 0.8
+    },
+    "stagger": 0.12,
+    "eases": {
+      "enter": {
+        "kind": "inOut",
+        "args": "cubic"
+      },
+      "exit": {
+        "kind": "in",
+        "args": "quad"
+      },
+      "move": {
+        "kind": "inOut",
+        "args": "cubic"
+      }
+    },
+    "overshoot": 1
+  },
+  "rules": [
+    {
+      "kind": "namedStyles"
+    },
+    {
+      "kind": "noRawColors",
+      "tolerance": 0.05
+    },
+    {
+      "kind": "onlyFonts"
+    },
+    {
+      "kind": "maxPerFrame",
+      "color": "accent",
+      "max": 4
+    },
+    {
+      "kind": "contrast",
+      "text": [
+        "title",
+        "heading",
+        "body",
+        "label"
+      ],
+      "min": 4.5
+    },
+    {
+      "kind": "safeArea",
+      "inset": 0.04
+    },
+    {
+      "kind": "textLength",
+      "style": "title",
+      "maxWords": 7
+    }
+  ],
+  "avoid": [
+    "solid fills",
+    "rounded corners",
+    "shadows",
+    "gradients",
+    "bounce",
+    "serif type"
+  ],
+  "components": {
+    "rect": "shape",
+    "ellipse": "shape",
+    "polygon": "shape",
+    "star": "shape",
+    "hexagon": "shape",
+    "triangle": "shape",
+    "geoBorder": "shape",
+    "geoMap": "shape",
+    "barChart": "shape",
+    "lineChart": "shape",
+    "pieChart": "shape",
+    "radialChart": "shape",
+    "radarChart": "shape",
+    "riemannSum": "shape",
+    "curveArea": "shape",
+    "vectorArrow": "line",
+    "functionPlot": "line",
+    "line3d": "line",
+    "tangentLine": "line",
+    "canvas3d": "stage",
+    "axes3d": "stage",
+    "box3d": "solid",
+    "sphere3d": "solid",
+    "cylinder3d": "solid",
+    "cone3d": "solid",
+    "torus3d": "solid",
+    "lathe3d": "solid",
+    "extrude3d": "solid",
+    "capsule3d": "solid",
+    "polyhedron3d": "solid",
+    "tube3d": "solid",
+    "mesh3d": "solid",
+    "smallMolecule": "solid",
+    "macroMolecule": "solid",
+    "dnaHelix": "solid",
+    "geoGlobe3d": "solid",
+    "geoMap3d": "solid",
+    "surfacePlot3d": "solid"
+  }
+}

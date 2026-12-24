@@ -2,7 +2,7 @@
 fn finish(f: Finish) -> vec4f {
     let w = grain(f, 120.0);
     let slow = lumps(f.at / max(f.px * 150.0, 1e-6) * mix(1.0, 0.0, f.solid) + f.at * 2.6 * f.solid + 40.0);
-    let dry = f.edge - max(slow - 0.52, 0.0) * 40.0;
+    let dry = f.edge - max(slow - 0.62, 0.0) * mix(26.0, 34.0, f.solid);
     let body = smoothstep(0.0, 2.5, dry);
     let pool = exp(-max(dry, 0.0) / 5.0);
     var c = glaze(f.paper, f.color, body * (0.46 + 0.7 * w + 0.35 * pool));

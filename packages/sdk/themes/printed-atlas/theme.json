@@ -1,0 +1,574 @@
+{
+  "format": 1,
+  "id": "printed-atlas",
+  "name": "Printed Atlas",
+  "revision": 1,
+  "description": "A colour plate from an old atlas: navy ink round every solid, shade in printed dots, one vermilion.",
+  "tags": {
+    "mood": [
+      "confident",
+      "editorial"
+    ],
+    "energy": "steady",
+    "use": [
+      "explainer",
+      "science",
+      "geography"
+    ]
+  },
+  "colors": [
+    {
+      "id": "background",
+      "name": "Paper",
+      "value": "#F4EAD6",
+      "usage": "The page. Every scene sits on it."
+    },
+    {
+      "id": "surface",
+      "name": "Card",
+      "value": "#FBF5E8",
+      "usage": "Panels that hold text, and the plot of a chart."
+    },
+    {
+      "id": "ink",
+      "name": "Navy",
+      "value": "#23397C",
+      "usage": "Text and every drawn line."
+    },
+    {
+      "id": "muted",
+      "name": "Slate",
+      "value": "#5A648C",
+      "usage": "Secondary text, axis labels."
+    },
+    {
+      "id": "primary",
+      "name": "Blue",
+      "value": "#2F4FA8",
+      "usage": "What the scene is made of."
+    },
+    {
+      "id": "secondary",
+      "name": "Sky",
+      "value": "#6D93E6",
+      "usage": "Its second part, and water."
+    },
+    {
+      "id": "accent",
+      "name": "Vermilion",
+      "value": "#F2553D",
+      "usage": "The one part that changed or matters. Once a frame."
+    },
+    {
+      "id": "sun",
+      "name": "Yellow",
+      "value": "#F3B73F",
+      "usage": "A third material."
+    },
+    {
+      "id": "blush",
+      "name": "Blush",
+      "value": "#F9B9A2",
+      "usage": "A quiet fourth, near the vermilion."
+    },
+    {
+      "id": "land",
+      "name": "Land",
+      "value": "#8CAB77",
+      "usage": "Land on maps and globes."
+    },
+    {
+      "id": "rule",
+      "name": "Rule",
+      "value": "#D9CBAA",
+      "usage": "Grid lines and dividers."
+    }
+  ],
+  "fonts": [
+    {
+      "id": "dm-serif-display",
+      "family": "DM Serif Display",
+      "weights": [
+        400
+      ],
+      "source": "google",
+      "fallback": "Playfair Display"
+    },
+    {
+      "id": "dm-sans",
+      "family": "DM Sans",
+      "weights": [
+        500
+      ],
+      "source": "google",
+      "fallback": "Inter"
+    }
+  ],
+  "text": [
+    {
+      "id": "title",
+      "name": "Title",
+      "font": "dm-serif-display",
+      "fontSize": 136,
+      "fontWeight": 400,
+      "lineHeight": 1.05,
+      "color": "ink",
+      "usage": "One per scene: a few words, set in empty ground."
+    },
+    {
+      "id": "heading",
+      "name": "Heading",
+      "font": "dm-serif-display",
+      "fontSize": 72,
+      "fontWeight": 400,
+      "lineHeight": 1.1,
+      "color": "ink",
+      "usage": "A panel or a section."
+    },
+    {
+      "id": "body",
+      "name": "Body",
+      "font": "dm-sans",
+      "fontSize": 38,
+      "fontWeight": 500,
+      "lineHeight": 1.4,
+      "color": "ink",
+      "usage": "One or two sentences; every text starts from it."
+    },
+    {
+      "id": "label",
+      "name": "Label",
+      "font": "dm-sans",
+      "fontSize": 28,
+      "fontWeight": 500,
+      "lineHeight": 1.3,
+      "color": "muted",
+      "usage": "Names on a drawing, axis text, captions."
+    },
+    {
+      "id": "figure",
+      "name": "Figure",
+      "font": "dm-serif-display",
+      "fontSize": 280,
+      "fontWeight": 400,
+      "lineHeight": 1,
+      "color": "ink",
+      "usage": "The one number a scene is about."
+    }
+  ],
+  "finishes": [
+    {
+      "id": "print",
+      "name": "Print",
+      "source": "",
+      "usage": "Made things: shapes, solids, molecules. Dots of ink in the shade.",
+      "ink": "ink",
+      "paper": "background",
+      "outline": 3
+    },
+    {
+      "id": "relief",
+      "name": "Relief",
+      "source": "",
+      "usage": "Land: cut card in three flat tones, no dots.",
+      "ink": "ink",
+      "paper": "background"
+    }
+  ],
+  "styles": [
+    {
+      "id": "shape",
+      "name": "Shape",
+      "usage": "Every filled shape and every chart: a bar, a disc, a region, a step in a diagram.",
+      "props": {
+        "fill": "primary",
+        "cornerRadius": 0,
+        "finish": "print",
+        "stroke": {
+          "weight": 4,
+          "fill": "ink",
+          "join": "round"
+        },
+        "shadow": [],
+        "style": {
+          "xLabelText": {
+            "fontFamily": "DM Sans",
+            "fontWeight": 500,
+            "fontSize": 28,
+            "fill": "muted"
+          },
+          "yLabelText": {
+            "fontFamily": "DM Sans",
+            "fontWeight": 500,
+            "fontSize": 28,
+            "fill": "muted"
+          },
+          "xTitleText": {
+            "fontFamily": "DM Sans",
+            "fontWeight": 500,
+            "fontSize": 28,
+            "fill": "muted"
+          },
+          "yTitleText": {
+            "fontFamily": "DM Sans",
+            "fontWeight": 500,
+            "fontSize": 28,
+            "fill": "muted"
+          },
+          "labelText": {
+            "fontFamily": "DM Sans",
+            "fontWeight": 500,
+            "fontSize": 28,
+            "fill": "muted"
+          },
+          "spokeText": {
+            "fontFamily": "DM Sans",
+            "fontWeight": 500,
+            "fontSize": 28,
+            "fill": "muted"
+          },
+          "valueText": {
+            "fontFamily": "DM Sans",
+            "fontWeight": 500,
+            "fontSize": 30,
+            "fill": "ink"
+          },
+          "centerText": {
+            "fontFamily": "DM Sans",
+            "fontWeight": 500,
+            "fontSize": 30,
+            "fill": "ink"
+          },
+          "legendText": {
+            "fontFamily": "DM Sans",
+            "fontWeight": 500,
+            "fontSize": 30,
+            "fill": "ink"
+          },
+          "axisStroke": {
+            "weight": 3.5,
+            "fill": "ink"
+          },
+          "gridBackground": "transparent",
+          "horizontalGrid": [],
+          "barCornerRadius": 0,
+          "barStroke": {
+            "weight": 4,
+            "fill": "ink",
+            "join": "round"
+          },
+          "barWidth": 1,
+          "values": "end",
+          "strokeWidth": 6,
+          "curve": "linear",
+          "dots": true,
+          "dotSize": 16,
+          "area": "none",
+          "swatch": "square"
+        }
+      },
+      "types": {
+        "geoBorder": {
+          "finish": "relief",
+          "fill": "land",
+          "stroke": {
+            "weight": 2.5,
+            "fill": "ink",
+            "join": "round"
+          }
+        }
+      }
+    },
+    {
+      "id": "panel",
+      "name": "Panel",
+      "usage": "A ground for text, when text cannot sit on the page.",
+      "props": {
+        "fill": "surface",
+        "cornerRadius": 0,
+        "stroke": {
+          "weight": 4,
+          "fill": "ink"
+        },
+        "shadow": []
+      }
+    },
+    {
+      "id": "line",
+      "name": "Line",
+      "usage": "Arrows, plots, rules and leaders.",
+      "props": {
+        "stroke": {
+          "weight": 5,
+          "fill": "ink",
+          "align": "center",
+          "cap": "round",
+          "join": "round"
+        },
+        "shadow": []
+      },
+      "types": {
+        "vectorArrow": {
+          "stroke": {
+            "weight": 5,
+            "fill": "ink",
+            "align": "center",
+            "cap": "round",
+            "join": "round",
+            "endCap": "triangle"
+          }
+        }
+      }
+    },
+    {
+      "id": "highlight",
+      "name": "Highlight",
+      "usage": "The one shape a scene is about. A shape in the accent.",
+      "props": {
+        "fill": "accent",
+        "cornerRadius": 0,
+        "finish": "print",
+        "stroke": {
+          "weight": 4,
+          "fill": "ink",
+          "join": "round"
+        },
+        "shadow": []
+      },
+      "types": {
+        "geoBorder": {
+          "finish": "relief",
+          "stroke": {
+            "weight": 2.5,
+            "fill": "ink",
+            "join": "round"
+          }
+        }
+      }
+    },
+    {
+      "id": "stage",
+      "name": "Stage",
+      "usage": "Every 3D stage: its lens, light and shadow.",
+      "props": {
+        "fov": 32,
+        "tone": "none",
+        "shadows": "high",
+        "lights": [
+          {
+            "type": "ambient",
+            "intensity": 0.6
+          },
+          {
+            "type": "sun",
+            "orbit": 128,
+            "elevation": 46,
+            "intensity": 3,
+            "shadow": true
+          }
+        ],
+        "environment": [],
+        "fog": [],
+        "post": []
+      }
+    },
+    {
+      "id": "solid",
+      "name": "Solid",
+      "usage": "Every 3D object: meshes, molecules, globes.",
+      "props": {
+        "finish": "print"
+      },
+      "types": {
+        "smallMolecule": {
+          "fill": "primary",
+          "hydrogenFill": "blush",
+          "stroke": {
+            "weight": 3,
+            "fill": "ink"
+          }
+        },
+        "macroMolecule": {
+          "stroke": {
+            "weight": 3,
+            "fill": "ink"
+          }
+        },
+        "dnaHelix": {
+          "stroke": {
+            "weight": 3,
+            "fill": "ink"
+          },
+          "fill": "primary",
+          "pairFill": "secondary"
+        },
+        "geoGlobe3d": {
+          "finish": "relief",
+          "fill": "secondary",
+          "land": "land",
+          "coast": {
+            "weight": 2,
+            "fill": "ink"
+          },
+          "shading": "lit",
+          "highlightFill": "accent"
+        },
+        "geoMap3d": {
+          "finish": "relief",
+          "fill": "land",
+          "water": "secondary",
+          "building": "surface",
+          "highlightFill": "accent"
+        }
+      }
+    }
+  ],
+  "plates": [
+    {
+      "id": "object",
+      "name": "Object",
+      "usage": "A solid thing running off the frame, and one sentence."
+    },
+    {
+      "id": "place",
+      "name": "Place",
+      "usage": "A globe with one country marked."
+    },
+    {
+      "id": "data",
+      "name": "Data",
+      "usage": "Bars that touch, one in vermilion."
+    },
+    {
+      "id": "diagram",
+      "name": "Diagram",
+      "usage": "Three steps joined by arrows."
+    },
+    {
+      "id": "motion",
+      "name": "Motion",
+      "usage": "How things arrive and how the camera moves."
+    }
+  ],
+  "roles": {
+    "background": "background",
+    "foreground": "ink",
+    "text": "body",
+    "caption": "label",
+    "accent": "accent",
+    "series": [
+      "secondary",
+      "primary",
+      "sun",
+      "blush",
+      "land"
+    ]
+  },
+  "motion": {
+    "entrance": {
+      "kind": "rise",
+      "seconds": 0.7
+    },
+    "stagger": 0.09,
+    "eases": {
+      "enter": {
+        "kind": "out",
+        "args": "cubic"
+      },
+      "exit": {
+        "kind": "in",
+        "args": "cubic"
+      },
+      "move": {
+        "kind": "inOut",
+        "args": "cubic"
+      }
+    },
+    "overshoot": 1
+  },
+  "rules": [
+    {
+      "kind": "namedStyles"
+    },
+    {
+      "kind": "noRawColors",
+      "tolerance": 0.05
+    },
+    {
+      "kind": "onlyFonts"
+    },
+    {
+      "kind": "maxPerFrame",
+      "color": "accent",
+      "max": 1
+    },
+    {
+      "kind": "contrast",
+      "text": [
+        "title",
+        "heading",
+        "body",
+        "label"
+      ],
+      "min": 4.5
+    },
+    {
+      "kind": "safeArea",
+      "inset": 0.04
+    },
+    {
+      "kind": "textLength",
+      "style": "title",
+      "maxWords": 7
+    }
+  ],
+  "avoid": [
+    "rounded corners",
+    "soft shadows",
+    "gradients",
+    "drop shadows",
+    "glow",
+    "cards behind titles",
+    "a second vermilion"
+  ],
+  "components": {
+    "rect": "shape",
+    "ellipse": "shape",
+    "polygon": "shape",
+    "star": "shape",
+    "hexagon": "shape",
+    "triangle": "shape",
+    "geoBorder": "shape",
+    "geoMap": "shape",
+    "barChart": "shape",
+    "lineChart": "shape",
+    "pieChart": "shape",
+    "radialChart": "shape",
+    "radarChart": "shape",
+    "riemannSum": "shape",
+    "curveArea": "shape",
+    "vectorArrow": "line",
+    "functionPlot": "line",
+    "line3d": "line",
+    "tangentLine": "line",
+    "canvas3d": "stage",
+    "axes3d": "stage",
+    "box3d": "solid",
+    "sphere3d": "solid",
+    "cylinder3d": "solid",
+    "cone3d": "solid",
+    "torus3d": "solid",
+    "lathe3d": "solid",
+    "extrude3d": "solid",
+    "capsule3d": "solid",
+    "polyhedron3d": "solid",
+    "tube3d": "solid",
+    "mesh3d": "solid",
+    "smallMolecule": "solid",
+    "macroMolecule": "solid",
+    "dnaHelix": "solid",
+    "geoGlobe3d": "solid",
+    "geoMap3d": "solid",
+    "surfacePlot3d": "solid"
+  }
+}

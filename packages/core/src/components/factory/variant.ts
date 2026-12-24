@@ -34,14 +34,14 @@ export function withVariant<T extends Record<string, unknown> | undefined>(type:
     for (const key in props) {
         const value = props[key];
         if (value === undefined) continue;
-        // A look's groups are laid over each other, as a partial look is over a component's own.
-        if (key === "style" && isObject(value) && isObject(out.style)) out.style = overGroups(out.style, value);
+        // A look is laid over field by field, and a text or stroke in it likewise.
+        if (key === "style" && isObject(value) && isObject(out.style)) out.style = overFields(out.style, value);
         else out[key] = value;
     }
     return out as T;
 }
 
-function overGroups(under: Record<string, unknown>, over: Record<string, unknown>): Record<string, unknown> {
+function overFields(under: Record<string, unknown>, over: Record<string, unknown>): Record<string, unknown> {
     const out = { ...under };
     for (const [key, value] of Object.entries(over)) {
         out[key] = isObject(value) && isObject(under[key]) ? { ...under[key], ...value } : value;
