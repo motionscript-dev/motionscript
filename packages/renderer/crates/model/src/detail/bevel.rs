@@ -9,7 +9,7 @@
 use super::net::{NONE, Net, before, next};
 use super::surface::{Corner, Style, Surface};
 use super::{Detail, Job, Turns};
-use crate::boolean::{Expr, evaluate};
+use crate::boolean::{Expr, evaluate_for};
 use crate::exact::V3;
 use crate::fast::FastMap;
 use crate::math::*;
@@ -44,7 +44,8 @@ pub fn bevel(how: &Detail, mut s: Surface, job: &mut Job) -> Result<Surface, Str
     let segments = if *profile == 0.0 { 1 } else { *segments as usize };
     let asked = Asked { width: *width, segments, round: *profile, angle: *angle, on: &on, between, part: job.face(face::BEVEL) };
     if *width < 40.0 * job.scope.unit {
-        return Err(format!("`width` is too small for a model of this size; use at least {}", 40.0 * job.scope.unit));
+        job.note(format!("`width` is too small to show in a model of this size, so nothing is beveled; use at least {}", 40.0 * job.scope.unit));
+        return Ok(s);
     }
     let mut found = false;
     for hollow in [true, false] {
@@ -180,7 +181,7 @@ fn pass(s: &Surface, asked: &Asked, hollow: bool, job: &mut Job) -> Result<Optio
                 of.push(Expr::Solid(solid));
             }
         }
-        let (solid, stats) = evaluate(&if hollow { Expr::Union(of) } else { Expr::Subtract(of) })?;
+        let (solid, stats) = evaluate_for(&if hollow { Expr::Union(of) } else { Expr::Subtract(of) }, None, job.limits)?;
         job.report.booleans += 1;
         job.report.fallbacks += stats.resolved.is_some() as usize;
         job.report.because = stats.resolved.or(job.report.because);

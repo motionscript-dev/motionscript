@@ -5,7 +5,7 @@ use super::bevel::meet;
 use super::near::Near;
 use super::net::{NONE, pair};
 use super::surface::{Corner, Corners, Style, Surface};
-use crate::boolean::{Expr, Mode, Stats, TOO_MANY, evaluate, evaluate_in};
+use crate::boolean::{Expr, Mode, Stats, TOO_MANY, arrange, evaluate_for};
 use crate::fast::{FastMap, sort_by_number};
 use crate::math::*;
 use crate::shapes::face;
@@ -62,10 +62,7 @@ fn finish(s: &Surface, solid: Solid, unit: f64) -> Surface {
 }
 
 pub fn shell(s: Surface, thickness: f64, open: &[String], job: &mut Job) -> Result<Surface, String> {
-    let least = 8.0 * job.scope.unit;
-    if thickness < least {
-        return Err(format!("`thickness` is too small for a model of this size; use at least {least}"));
-    }
+    let thickness = thickness.max(8.0 * job.scope.unit);
     // Now and then faces that turned inside out land on others so closely that they can't be told apart. A hair more or
     // less of a wall and they can.
     let first = hollow(s.clone(), thickness, open, job);
@@ -96,7 +93,7 @@ fn hollow(mut s: Surface, thickness: f64, open: &[String], job: &mut Job) -> Res
     let mut inner = on_grid(&points, s.body.tris.clone(), surface, unit_);
     if folds(&s, &points) {
         // Thin places turned inside out, and what is so twice over must go too.
-        let (solid, stats) = evaluate_in(&Expr::Solid(inner), Mode::Resolve)?;
+        let (solid, stats) = arrange(&Expr::Solid(inner), Mode::Resolve, None, job.limits)?;
         count(job, &stats);
         inner = with_room(solid, &s, &opens, thickness, unit_);
     }
@@ -122,7 +119,7 @@ fn hollow(mut s: Surface, thickness: f64, open: &[String], job: &mut Job) -> Res
     if thin < f64::MAX {
         job.note(format!("the wall is thinner than `thickness` in places, down to {thin:.3}: there is no room for more, or it is too coarse there"));
     }
-    let (solid, stats) = evaluate(&Expr::Subtract(vec![Expr::Solid(whole), Expr::Solid(inner)]))?;
+    let (solid, stats) = evaluate_for(&Expr::Subtract(vec![Expr::Solid(whole), Expr::Solid(inner)]), None, job.limits)?;
     count(job, &stats);
     Ok(finish(&s, solid, unit_))
 }
@@ -235,7 +232,7 @@ pub fn solidify(s: Surface, thickness: f64, side: f64, job: &mut Job) -> Result<
     }
     // Where it is thicker than its bends are wide it runs into itself.
     let unit_ = job.scope.unit;
-    let (solid, stats) = evaluate_in(&Expr::Solid(Solid::of(&out.body, &Affine::HOME, unit_, 0)), Mode::Resolve)?;
+    let (solid, stats) = arrange(&Expr::Solid(Solid::of(&out.body, &Affine::HOME, unit_, 0)), Mode::Resolve, None, job.limits)?;
     count(job, &stats);
     Ok(finish(&out, solid, unit_))
 }
@@ -243,9 +240,10 @@ pub fn solidify(s: Surface, thickness: f64, side: f64, job: &mut Job) -> Result<
 pub fn inset(mut s: Surface, width: f64, depth: f64, on: &[String], facing: Option<D3>, job: &mut Job) -> Result<Surface, String> {
     let unit_ = job.scope.unit;
     let least = 16.0 * unit_;
-    if width < least || depth.abs() < least {
-        return Err(format!("`width` and `depth` are too small for a model of this size; use at least {least}"));
+    if depth.abs() < least {
+        return Ok(s);
     }
+    let width = width.max(least);
     let on = job.parts(on);
     let facing = facing.map(|d| unit(job.scope.frame.inverse().dir(d)));
     let planes: Vec<D3> = (0..s.body.tris.len()).map(|t| s.plane(t)).collect();
@@ -344,7 +342,7 @@ pub fn inset(mut s: Surface, width: f64, depth: f64, on: &[String], facing: Opti
     if tools.len() > 4000 {
         return Err(format!("it would work on {} faces, and 4000 is the most; name fewer with `on` or `facing`", tools.len() - 1));
     }
-    let (solid, stats) = evaluate(&if depth > 0.0 { Expr::Subtract(tools) } else { Expr::Union(tools) })?;
+    let (solid, stats) = evaluate_for(&if depth > 0.0 { Expr::Subtract(tools) } else { Expr::Union(tools) }, None, job.limits)?;
     count(job, &stats);
     Ok(finish(&s, solid, unit_))
 }

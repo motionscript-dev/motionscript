@@ -566,10 +566,10 @@ pub fn lathe(points: &[D2], segments: u32, turn: Turn, capped: bool) -> Result<S
     Ok(m)
 }
 
-pub fn tube(points: &[D3], closed: bool, radius: f64, [segs, radial]: [u32; 2], capped: bool) -> Source {
+pub fn tube(points: &[D3], closed: bool, radius: f64, [segs, radial]: [u32; 2], even: bool, capped: bool) -> Source {
     let curve = Curve::new(points.to_vec(), closed);
     let at = |i: u32| i as f64 / segs as f64;
-    let tangents: Vec<D3> = (0..=segs).map(|i| curve.tangent(at(i))).collect();
+    let tangents: Vec<D3> = (0..=segs).map(|i| if even { curve.tangent(at(i)) } else { curve.way(at(i)) }).collect();
     let t0 = tangents[0];
     let a = t0.map(f64::abs);
     let least = if a[2] <= a[0] && a[2] <= a[1] { 2 } else if a[1] <= a[0] { 1 } else { 0 };
@@ -580,7 +580,7 @@ pub fn tube(points: &[D3], closed: bool, radius: f64, [segs, radial]: [u32; 2], 
     m.face(face::SIDE);
     for i in 0..=segs {
         let k = if closed && i == segs { 0 } else { i };
-        let (p, n, t) = (curve.at(at(k)), normals[k as usize], tangents[k as usize]);
+        let (p, n, t) = (if even { curve.at(at(k)) } else { curve.point(at(k)) }, normals[k as usize], tangents[k as usize]);
         let b = cross(t, n);
         for j in 0..=radial {
             let v = j as f64 / radial as f64;

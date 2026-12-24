@@ -305,7 +305,7 @@ fn inside_of_cuts() {
 
 /// Along a line over a box's top, how much each corner near it wears.
 fn worn(segments: u32, radius: f64) -> Vec<(f64, [f32; 2])> {
-    let text = format!(r#"{{"v":1,"root":"a","wear":{radius},"nodes":{{"a":{{"op":"box","size":[2,1,2],"segments":{segments}}}}}}}"#);
+    let text = format!(r#"{{"v":1,"root":"a","wear":{radius},"nodes":{{"a":{{"op":"box","width":2,"height":1,"depth":2,"segments":{segments}}}}}}}"#);
     let m = made(&text).unwrap().mesh;
     sound(&m).unwrap();
     assert_eq!(m.wear.len(), m.positions.len());
@@ -331,7 +331,7 @@ fn wear_is_the_same_however_fine_the_triangles_are() {
 
 #[test]
 fn wear_tells_edges_from_creases() {
-    let l = r#"{"v":1,"root":"a","wear":0.1,"nodes":{"a":{"op":"union","of":["b","c"]},"b":{"op":"box","size":[2,1,1]},"c":{"op":"box","size":[1,2,1],"at":[-0.5,0.5,0]}}}"#;
+    let l = r#"{"v":1,"root":"a","wear":0.1,"nodes":{"a":{"op":"union","of":["b","c"]},"b":{"op":"box","width":2,"height":1,"depth":1},"c":{"op":"box","width":1,"height":2,"depth":1,"position":[-0.5,0.5,0]}}}"#;
     let m = made(l).unwrap().mesh;
     let near = |x: f32, y: f32| m.positions.iter().zip(&m.wear).filter(|(p, _)| (p[0] - x).abs() < 1e-3 && (p[1] - y).abs() < 1e-3 && p[2].abs() < 0.3).map(|w| *w.1).collect::<Vec<_>>();
     let (edge, crease) = (near(1.0, 0.5), near(0.0, 0.5));
@@ -391,7 +391,7 @@ fn distance_changes_nothing() {
         r#""op":"displace","size":0.4,"amount":0.02"#,
     ] {
         let at = |y: f64| {
-            let text = format!(r#"{{"v":1,"root":"last","nodes":{{"root":{{"op":"box","size":[1.6,2,0.2],"at":[0,{y},0]}},"last":{{{how},"of":"root"}}}}}}"#);
+            let text = format!(r#"{{"v":1,"root":"last","nodes":{{"root":{{"op":"box","width":1.6,"height":2,"depth":0.2,"position":[0,{y},0]}},"last":{{{how},"of":"root"}}}}}}"#);
             let b = made(&text).unwrap();
             assert!(b.notes.is_empty(), "{how}: {:?}", b.notes);
             sound(&b.mesh).unwrap();

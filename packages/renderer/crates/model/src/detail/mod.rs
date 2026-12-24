@@ -22,7 +22,7 @@ pub mod surface;
 #[cfg(feature = "boolean")]
 pub mod wear;
 
-use crate::fields::{Fields, Is};
+use crate::fields::{Fields, Is, LEAST};
 use crate::math::*;
 
 /// Which edges, by the way they turn.
@@ -92,7 +92,7 @@ pub fn read(op: &str, f: &mut Fields) -> Detail {
     };
     match op {
         "bevel" => {
-            let width = f.number("width", None, Is::Length);
+            let width = f.number("width", None, Is::Size);
             let segments = f.count("segments", Some(3), 1, 16);
             let profile = f.number("profile", Some(1.0), Is::Within(0.0, 1.0));
             let angle = f.number("angle", Some(30.0), Is::Within(1.0, 170.0));
@@ -105,11 +105,8 @@ pub fn read(op: &str, f: &mut Fields) -> Detail {
             Detail::Bevel { width, segments, profile, angle, turns, on, between: between.try_into().ok() }
         }
         "inset" => {
-            let width = f.number("width", None, Is::Length);
+            let width = f.number("width", None, Is::Size);
             let depth = f.number("depth", None, Is::Any);
-            if depth.abs() < crate::fields::LEAST {
-                f.fail("`depth` can't be 0: above it goes in, below it stands out".into());
-            }
             let on = f.names("on");
             let facing = f.get("facing").is_some().then(|| f.vector("facing", None, Is::Any));
             if facing.is_some_and(|d| len(d) < 1e-6) {
@@ -117,14 +114,14 @@ pub fn read(op: &str, f: &mut Fields) -> Detail {
             }
             Detail::Inset { width, depth, on, facing }
         }
-        "shell" => Detail::Shell { thickness: f.number("thickness", None, Is::Length), open: f.names("open") },
+        "shell" => Detail::Shell { thickness: f.number("thickness", None, Is::Size), open: f.names("open") },
         "solidify" => {
-            let thickness = f.number("thickness", None, Is::Length);
+            let thickness = f.number("thickness", None, Is::Size);
             let side = [0.5, 0.0, 1.0][f.choice("side", &["middle", "front", "back"], Some(0))];
             Detail::Solidify { thickness, side }
         }
         "subdivide" => {
-            let levels = f.count("levels", Some(1), 1, 6);
+            let levels = f.count("levels", Some(1), 0, 6);
             let smooth = f.flag("smooth", true);
             Detail::Subdivide { levels, smooth, sharp: f.number("sharp", Some(180.0), Is::Within(0.0, 180.0)) }
         }
@@ -139,7 +136,9 @@ pub fn read(op: &str, f: &mut Fields) -> Detail {
         "twist" => Detail::Twist { axis: f.choice("axis", &AXES, Some(1)), angle: f.number("angle", None, Is::Within(-36000.0, 36000.0)), span: span(f) },
         "taper" => {
             let axis = f.choice("axis", &AXES, Some(1));
-            Detail::Taper { axis, factor: f.spread("factor", None, Is::Within(0.001, 1000.0)), span: span(f) }
+            // A point would leave triangles without an area.
+            let factor: D2 = f.spread("factor", None, Is::Within(0.0, 1000.0));
+            Detail::Taper { axis, factor: factor.map(|v| v.max(0.001)), span: span(f) }
         }
         "displace" => {
             let noise = [Noise::Value, Noise::Ridged, Noise::Cellular][f.choice("noise", &["value", "ridged", "cellular"], Some(0))];
@@ -154,7 +153,7 @@ pub fn read(op: &str, f: &mut Fields) -> Detail {
             if slope.is_some_and(|s| s[0] >= s[1]) {
                 f.fail("`slope` is from and to in degrees, where 0 faces up and 90 is a wall; the second must be larger".into());
             }
-            let fade = f.number("fade", Some(size / 2.0), Is::Reach);
+            let fade = f.number("fade", Some(size / 2.0), Is::Size);
             Detail::Displace(Displace { noise, size, amount, seed, octaves, detail, on, above, below, slope, fade })
         }
         _ => {
@@ -168,6 +167,20 @@ pub fn read(op: &str, f: &mut Fields) -> Detail {
 }
 
 impl Detail {
+    /// Whether an amount of 0 leaves the thing as it is, so that a slider can reach its end.
+    pub fn changes_nothing(&self) -> bool {
+        match self {
+            Detail::Bevel { width: v, .. } | Detail::Inset { depth: v, .. } | Detail::Bend { angle: v, .. } | Detail::Twist { angle: v, .. } | Detail::Displace(Displace { amount: v, .. }) => v.abs() < LEAST,
+            Detail::Subdivide { levels, .. } => *levels == 0,
+            _ => false,
+        }
+    }
+
+    /// Whether walls of 0 leave nothing of it.
+    pub fn leaves_nothing(&self) -> bool {
+        matches!(self, Detail::Shell { thickness, .. } | Detail::Solidify { thickness, .. } if *thickness == 0.0)
+    }
+
     /// Names of parts that something inside must have, and the fields they are in.
     pub fn parts(&self) -> impl Iterator<Item = (&'static str, &String)> {
         let (field, names): (_, &[String]) = match self {
@@ -225,6 +238,7 @@ pub use apply::{Job, Scope, apply};
 mod apply {
     use super::surface::Surface;
     use super::*;
+    use crate::boolean::Limits;
     use crate::model::Report;
 
     /// What a detail step knows about where it works.
@@ -244,6 +258,8 @@ mod apply {
     pub struct Job<'a> {
         pub scope: Scope<'a>,
         pub report: &'a mut Report,
+        /// Shared with the rest of the model.
+        pub limits: &'a mut Limits,
         pub notes: Vec<String>,
     }
 

@@ -11,8 +11,8 @@ import { gzipSync } from "node:zlib";
 const root = path.resolve(import.meta.dirname, "..");
 const cargo = (...args) => execFileSync("cargo", args, { cwd: root, encoding: "utf8", maxBuffer: 1 << 30, stdio: ["ignore", "pipe", "inherit"] });
 
-// 20 KB smaller gzipped than the workspace's own `opt-level = 3`, and as fast.
-const FLAGS = ["-C", "strip=symbols", "-C", "opt-level=2", "-C", "llvm-args=-inline-threshold=8"];
+// 289 KB gzipped and not 373, as with the workspace's own `opt-level = 3`, and a third slower. Whatever has WebGPU has SIMD.
+const FLAGS = ["-C", "strip=symbols", "-C", "opt-level=s", "-C", "llvm-args=-inline-threshold=25", "-C", "target-feature=+simd128"];
 
 function compile(features) {
     cargo("rustc", "--locked", "--release", "-p", "ms-model", "--lib", "--crate-type", "cdylib", "--target", "wasm32-unknown-unknown", "--no-default-features", "--features", features, "--", ...FLAGS);
@@ -29,7 +29,7 @@ async function compare(count) {
     const m = await start(compile("wasm,cases"));
     const wasm = [];
     for (let f = 0; f < m.families(); f++) {
-        for (let s = 0; s < count; s++) wasm.push(`${f} ${s} ${BigInt.asUintN(64, m.case_hash(f, s)).toString(16).padStart(16, "0")}`);
+        for (let s = 0; s < m.case_count(f, count); s++) wasm.push(`${f} ${s} ${BigInt.asUintN(64, m.case_hash(f, s)).toString(16).padStart(16, "0")}`);
     }
     const other = native.flatMap((line, i) => (line === wasm[i] ? [] : [`native ${line}, WASM ${wasm[i]}`]));
     if (native.length !== wasm.length || other.length > 0) {
@@ -58,7 +58,7 @@ async function times(files) {
     const folder = path.join(root, "crates/model/examples/recipes");
     const bytes = compile("wasm");
     console.log(`the module: ${(bytes.length / 1024).toFixed(0)} KB, ${(gzipSync(bytes, { level: 9 }).length / 1024).toFixed(1)} KB gzipped`);
-    const plain = `{"v":1,"root":"a","nodes":{"a":{"op":"box","size":[1,2,3]}}}`;
+    const plain = `{"v":1,"root":"a","nodes":{"a":{"op":"box","width":1,"height":2,"depth":3}}}`;
     const named = files.length > 0 ? files : readdirSync(folder).filter((f) => f.endsWith(".json")).map((f) => path.join(folder, f));
     for (const [name, text] of [["a plain box", plain], ...named.map((f) => [path.basename(f), readFileSync(f, "utf8")])]) {
         const m = await start(bytes);

@@ -46,6 +46,10 @@ pub fn sort_ids(ids: &mut [u32], order: &mut dyn FnMut(u32, u32) -> Ordering) {
     ids.sort_by(|a, b| order(*a, *b));
 }
 
+pub fn sort_numbers(numbers: &mut [u32]) {
+    sort_ids(numbers, &mut |a, b| a.cmp(&b));
+}
+
 /// Puts things in order by a number of each, those with the same number staying as they are.
 #[cfg(feature = "boolean")]
 pub fn sort_by_number<T: Copy>(things: &mut Vec<T>, number: impl Fn(&T) -> f64) {

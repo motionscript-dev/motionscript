@@ -26,6 +26,19 @@ pub const MOST_ISSUES: usize = 20;
 pub const LEAST: f64 = 1e-6;
 pub const MOST: f64 = 1e6;
 
+/// Words from elsewhere for what has another name here.
+const OTHER_WORDS: [(&str, &[&str]); 9] = [
+    ("at", &["position"]),
+    ("translate", &["position"]),
+    ("turn", &["rotation"]),
+    ("rotate", &["rotation"]),
+    ("size", &["width", "height", "depth"]),
+    ("size", &["width", "height"]),
+    ("outline", &["path"]),
+    ("path", &["points"]),
+    ("detail", &["segments"]),
+];
+
 /// What a step's reading leaves behind.
 pub struct Reading<'a> {
     pub step: Option<&'a str>,
@@ -46,10 +59,10 @@ impl Reading<'_> {
 #[derive(Clone, Copy, PartialEq)]
 pub enum Is {
     Any,
+    /// Zero or more. What is smaller than the least length counts as zero.
+    Size,
     /// Above zero.
     Length,
-    /// Zero or more.
-    Reach,
     /// From, to.
     Within(f64, f64),
 }
@@ -58,17 +71,21 @@ impl Is {
     fn takes(self, v: f64) -> bool {
         match self {
             Is::Any => v.abs() <= MOST,
+            Is::Size => (0.0..=MOST).contains(&v),
             Is::Length => (LEAST..=MOST).contains(&v),
-            Is::Reach => v == 0.0 || (LEAST..=MOST).contains(&v),
             Is::Within(a, b) => (a..=b).contains(&v),
         }
+    }
+
+    fn settle(self, v: f64) -> f64 {
+        if self == Is::Size && v < LEAST { 0.0 } else { v }
     }
 
     fn say(self) -> String {
         match self {
             Is::Any => format!("between -{MOST} and {MOST}"),
+            Is::Size => format!("from 0 to {MOST}"),
             Is::Length => format!("between {LEAST} and {MOST}"),
-            Is::Reach => format!("0, or between {LEAST} and {MOST}"),
             Is::Within(a, b) => format!("between {a} and {b}"),
         }
     }
@@ -78,7 +95,7 @@ pub struct Fields<'a, 'r, 's> {
     pub r: &'r mut Reading<'s>,
     /// "a box".
     what: String,
-    /// Where in the step the object is, such as "`outline`: ". Empty for the step itself.
+    /// Where in the step the object is, such as "`path`: ". Empty for the step itself.
     pub within: String,
     map: &'a [(String, Json)],
     asked: Vec<&'static str>,
@@ -123,9 +140,11 @@ impl<'a, 'r, 's> Fields<'a, 'r, 's> {
             }
             let near = nearest(k, known.iter().copied());
             let what = self.what.clone();
-            self.fail(match near {
-                Some(n) => format!("{what} has no `{k}`; did you mean `{n}`?"),
-                None => format!("{what} has no `{k}`; it takes {}", list(&known)),
+            let here = OTHER_WORDS.iter().find(|(w, right)| w == k && right.iter().all(|r| known.contains(r)));
+            self.fail(match (here, near) {
+                (Some((_, right)), _) => format!("{what} has no `{k}`; use {}", list(right)),
+                (_, Some(n)) => format!("{what} has no `{k}`; did you mean `{n}`?"),
+                _ => format!("{what} has no `{k}`; it takes {}", list(&known)),
             });
         }
     }
@@ -133,7 +152,7 @@ impl<'a, 'r, 's> Fields<'a, 'r, 's> {
     #[inline(never)]
     pub fn number(&mut self, key: &'static str, default: Option<f64>, is: Is) -> f64 {
         let v = match (self.get(key), default) {
-            (Some(Json::Number(v)), _) if is.takes(*v) => *v,
+            (Some(Json::Number(v)), _) if is.takes(*v) => is.settle(*v),
             (Some(other), _) => {
                 self.fail(format!("`{key}` must be a number {}, but it is {}", is.say(), other.kind()));
                 default.unwrap_or(1.0)
@@ -247,7 +266,7 @@ impl<'a, 'r, 's> Fields<'a, 'r, 's> {
                 self.fail(format!("{name} must hold numbers {}, but it has {bad}", is.say()));
                 return None;
             }
-            return Some(out);
+            return Some(out.map(|v| is.settle(v)));
         }
         self.fail(format!("{name} must be a list of {N} numbers, but it is {}", v.kind()));
         None

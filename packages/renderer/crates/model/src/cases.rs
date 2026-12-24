@@ -331,8 +331,8 @@ fn any_shape(r: &mut Rng, s: f64) -> String {
     let (a, b, c) = (v(0.4, 1.4), v(0.4, 1.4), v(0.4, 1.4));
     let seg = 3 + r.below(18);
     match r.below(16) {
-        0 | 1 => format!(r#""op":"box","size":[{a},{b},{c}]"#),
-        2 => format!(r#""op":"box","size":[{a},{b},{c}],"cornerRadius":{}"#, n(s * 0.1)),
+        0 | 1 => format!(r#""op":"box","width":{a},"height":{b},"depth":{c}"#),
+        2 => format!(r#""op":"box","width":{a},"height":{b},"depth":{c},"cornerRadius":{}"#, n(s * 0.1)),
         3 => format!(r#""op":"sphere","radius":{a},"segments":[{seg},{}]"#, 3 + r.below(8)),
         4 => format!(r#""op":"sphere","radius":[{a},{b},{c}],"segments":[12,6],"startAngle":20,"sweep":{},"latitudeSweep":{}"#, 90 + r.below(200), 60 + r.below(100)),
         5 => format!(r#""op":"cylinder","radius":{a},"height":{b},"segments":{seg}"#),
@@ -342,17 +342,17 @@ fn any_shape(r: &mut Rng, s: f64) -> String {
         9 => format!(r#""op":"capsule","radius":{},"height":{b},"segments":[8,3]"#, n(a * 0.5)),
         10 => format!(r#""op":"polyhedron","shape":"{}","radius":{a}"#, ["tetrahedron", "octahedron", "icosahedron", "dodecahedron"][r.below(4) as usize]),
         11 => format!(r#""op":"lathe","points":[[0,-{b}],[{a},-{b}],[{0},0],[{c},{b}],[0,{b}]],"segments":{seg}"#, n(a * 0.4)),
-        12 => format!(r#""op":"extrude","outline":{},"depth":{b}"#, outline(r, a, true)),
-        13 => format!(r#""op":"extrude","outline":{},"depth":{b},"bevel":{}"#, outline(r, a, true), n(s * 0.05)),
+        12 => format!(r#""op":"extrude","path":{},"depth":{b}"#, outline(r, a, true)),
+        13 => format!(r#""op":"tube","points":[[0,0,0],[{a},0,{b}],[{a},{b},0]],"radius":{},"closed":{},"segments":[4,{seg}]"#, n(s * 0.15), r.below(2) == 0),
         14 => format!(
-            r#""op":"sweep","outline":{},"path":[[0,0,0],[{a},0,{b}],[{a},{b},{}]],"smooth":{},"segments":6,"twist":{}"#,
+            r#""op":"sweep","path":{},"points":[[0,0,0],[{a},0,{b}],[{a},{b},{}]],"smooth":{},"segments":6,"twist":{}"#,
             [r#"{"circle":0.15,"segments":6}"#, r#"{"rect":[0.2,0.3]}"#][r.below(2) as usize],
             n(b + c),
             r.below(2) == 0,
             r.below(90)
         ),
         _ => format!(
-            r#""op":"loft","sections":[{{"outline":{}}},{{"outline":{{"circle":{b},"segments":9}},"at":[0,0,{a}]}},{{"outline":{{"rect":[{c},{b}]}},"at":[0.1,0,{}],"turn":[10,0,20]}}],"smooth":{},"segments":3"#,
+            r#""op":"loft","sections":[{{"path":{}}},{{"path":{{"circle":{b},"segments":9}},"position":[0,0,{a}]}},{{"path":{{"rect":[{c},{b}]}},"position":[0.1,0,{}],"rotation":[10,0,20]}}],"smooth":{},"segments":3"#,
             outline(r, a, false),
             n(a * 2.2),
             r.below(2) == 0
@@ -361,10 +361,10 @@ fn any_shape(r: &mut Rng, s: f64) -> String {
 }
 
 fn placed(r: &mut Rng, spread: f64) -> String {
-    let mut out = format!(r#","at":{}"#, point(r, spread));
+    let mut out = format!(r#","position":{}"#, point(r, spread));
     if r.below(2) == 0 {
         let turn = if r.below(2) == 0 { [r.below(4) * 90, r.below(4) * 90, r.below(4) * 90] } else { [r.below(360), r.below(360), r.below(360)] };
-        write!(out, r#","turn":{turn:?}"#).unwrap();
+        write!(out, r#","rotation":{turn:?}"#).unwrap();
     }
     match r.below(5) {
         0 => write!(out, r#","scale":[{},{},{}]"#, n(r.range(0.3, 2.0)), n(r.range(0.3, 2.0)), -n(r.range(0.3, 2.0))).unwrap(),
@@ -431,21 +431,21 @@ pub fn recipe(family: u32, seed: u64) -> String {
         1 => {
             // Bays as wide as their step, which is often a number the grid doesn't have.
             let (w, h) = (r.range(1.0, 3.0) / [1.0, 3.0, 7.0][r.below(3) as usize], n(r.range(0.5, 2.0)));
-            put("wall", format!(r#""op":"box","size":[{w},{h},0.3]"#));
-            put("hole", any_shape(r, w * 0.5) + &format!(r#","at":[{},0,0]"#, if r.below(3) == 0 { w / 2.0 } else { 0.0 }));
+            put("wall", format!(r#""op":"box","width":{w},"height":{h},"depth":0.3"#));
+            put("hole", any_shape(r, w * 0.5) + &format!(r#","position":[{},0,0]"#, if r.below(3) == 0 { w / 2.0 } else { 0.0 }));
             put("bay", joined("subtract", &["wall".into(), "hole".into()]));
             put("row", format!(r#""op":"array","of":"bay","count":{},"step":[{w},0,0]"#, 2 + r.below(4)));
-            let turn = if r.below(2) == 0 { r#","turn":[0,37,11]"# } else { "" };
+            let turn = if r.below(2) == 0 { r#","rotation":[0,37,11]"# } else { "" };
             put("floors", format!(r#""op":"array","of":"row","count":{},"step":[0,{h},0]{turn}"#, 1 + r.below(3)));
             put("extra", any_shape(r, 0.7) + &placed(r, 1.0));
             put("root", joined(["union", "subtract"][r.below(2) as usize], &["floors".into(), "extra".into()]));
         }
         2 => {
             let count = 3 + r.below(8);
-            put("tooth", any_shape(r, 0.5) + &format!(r#","at":[{},0,0]"#, n(r.range(0.2, 1.5))));
-            put("cut", any_shape(r, 0.3) + &format!(r#","at":[{},0.1,0]"#, n(r.range(0.2, 1.5))));
+            put("tooth", any_shape(r, 0.5) + &format!(r#","position":[{},0,0]"#, n(r.range(0.2, 1.5))));
+            put("cut", any_shape(r, 0.3) + &format!(r#","position":[{},0.1,0]"#, n(r.range(0.2, 1.5))));
             put("one", joined("subtract", &["tooth".into(), "cut".into()]));
-            let part = [r#""#, r#","sweep":200"#, r#","rise":0.2,"sweep":540"#][r.below(3) as usize];
+            let part = [r#""#, r#","sweep":200"#, r#","sweep":200,"ends":true"#, r#","rise":0.2,"sweep":540"#][r.below(4) as usize];
             put("ring", format!(r#""op":"radial","of":"one","count":{count}{part}"#));
             put("hub", format!(r#""op":"cylinder","radius":{},"height":0.6,"segments":{count}"#, n(r.range(0.3, 1.0))));
             put("root", joined(OPS[r.below(4) as usize], &["hub".into(), "ring".into()]));
@@ -466,7 +466,7 @@ pub fn recipe(family: u32, seed: u64) -> String {
             let path: Vec<String> = (0..3 + r.below(3)).map(|_| point(r, 1.5)).collect();
             let (smooth, closed) = (r.below(2) == 0, r.below(2) == 0);
             let align = ["upright", "path", "none"][r.below(3) as usize];
-            put("chain", format!(r#""op":"along","of":"cut","path":[{}],"count":{},"smooth":{smooth},"closed":{closed},"align":"{align}""#, path.join(","), 2 + r.below(8)));
+            put("chain", format!(r#""op":"along","of":"cut","points":[{}],"count":{},"smooth":{smooth},"closed":{closed},"align":"{align}""#, path.join(","), 2 + r.below(8)));
             put("extra", any_shape(r, 1.0));
             put("root", joined(OPS[r.below(4) as usize], &["extra".into(), "chain".into()]));
         }
@@ -518,11 +518,283 @@ pub fn recipe(family: u32, seed: u64) -> String {
     format!(r#"{{"v":1,"root":"root",{extra}"nodes":{{{}}}}}"#, body.join(","))
 }
 
-/// Of what a case makes: the hand-made families first, then the recipes.
+/// A step of each kind with only what it needs, and then once more with each field it may have: what stands behind
+/// `VERSION`. `tests/same.rs` asks for a field that is missing here.
+type Kind = (&'static str, &'static str, &'static [&'static str]);
+const KINDS: [Kind; 35] = [
+    (
+        "box",
+        r#""width":1,"height":2,"depth":0.7"#,
+        &[
+            r#""cornerRadius":0.2"#,
+            r#""cornerRadius":0.2,"segments":3"#,
+            r#""segments":[2,3,1]"#,
+            r#""faces":{"top":"lid","left":"side"}"#,
+            r#""position":[0.1,0.2,0.3]"#,
+            r#""rotation":[10,20,30]"#,
+            r#""scale":[1,0.5,-2]"#,
+            r#""mirror":"x","position":[1,0,0]"#,
+            r#""part":"p""#,
+            r#""uv":"box""#,
+            r#""uv":{"map":"plane","axis":"y","size":[2,0.5]}"#,
+            r#""uv":"plane""#,
+            r#""uv":"cylinder""#,
+            r#""uv":{"map":"cylinder","axis":"x","size":2}"#,
+            r#""crease":100"#,
+        ],
+    ),
+    (
+        "sphere",
+        r#""radius":1"#,
+        &[
+            r#""radius":[1,2,0.5]"#,
+            r#""segments":12"#,
+            r#""segments":[9,5]"#,
+            r#""startAngle":20,"sweep":200"#,
+            r#""startLatitude":40"#,
+            r#""latitudeSweep":100"#,
+            r#""latitudeSweep":100,"capped":false"#,
+            r#""crease":0"#,
+        ],
+    ),
+    (
+        "cylinder",
+        r#""radius":0.5,"height":2"#,
+        &[
+            r#""radius":[0.2,1]"#,
+            r#""segments":7"#,
+            r#""segments":[7,3]"#,
+            r#""startAngle":20"#,
+            r#""sweep":200"#,
+            r#""capped":false"#,
+            r#""faces":{"top":"lid","bottom":"foot"}"#,
+        ],
+    ),
+    ("cone", r#""radius":0.5,"height":2"#, &[r#""segments":7"#, r#""startAngle":20"#, r#""sweep":200"#, r#""capped":false"#]),
+    ("torus", r#""radius":1,"thickness":0.3"#, &[r#""segments":9"#, r#""segments":[5,11]"#, r#""startAngle":20"#, r#""sweep":200"#, r#""sweep":200,"capped":false"#]),
+    ("torusKnot", r#""radius":1,"thickness":0.2"#, &[r#""windings":[3,4]"#, r#""segments":[30,5]"#]),
+    ("capsule", r#""radius":0.5,"height":1"#, &[r#""segments":7"#, r#""segments":[7,3]"#]),
+    ("polyhedron", r#""shape":"icosahedron","radius":1"#, &[r#""shape":"tetrahedron""#, r#""shape":"octahedron""#, r#""shape":"dodecahedron""#, r#""segments":2"#]),
+    ("plane", r#""width":2,"height":1"#, &[r#""segments":[3,2]"#]),
+    ("circle", r#""radius":1"#, &[r#""segments":9"#, r#""startAngle":20"#, r#""sweep":200"#]),
+    ("ring", r#""radius":1,"innerRadius":0.4"#, &[r#""segments":9"#, r#""segments":[9,2]"#, r#""startAngle":20"#, r#""sweep":200"#]),
+    (
+        "lathe",
+        r#""points":[[0,0],[1,0],[0.6,1],[0.9,2]]"#,
+        &[r#""smooth":true"#, r#""smooth":true,"segments":[9,3]"#, r#""segments":[9,2]"#, r#""startAngle":20"#, r#""sweep":200"#, r#""capped":false"#],
+    ),
+    ("tube", r#""points":[[0,0,0],[1,0,0],[1,1,0.5]],"radius":0.1"#, &[r#""closed":true"#, r#""segments":[4,5]"#, r#""capped":false"#]),
+    (
+        "extrude",
+        r#""path":[[0,0],[2,0],[1,1.5]],"depth":0.5"#,
+        &[
+            r#""path":{"points":[[0,0],[2,0],[1,1.5]],"smooth":true}"#,
+            r#""path":{"points":[[0,0],[2,0],[1,1.5]],"smooth":true,"segments":3}"#,
+            r#""path":{"circle":1}"#,
+            r#""path":{"circle":[1,0.5],"segments":9}"#,
+            r#""path":{"rect":[2,1]}"#,
+            r#""path":{"rect":[2,1],"cornerRadius":0.2}"#,
+            r#""path":{"rect":[2,1],"cornerRadius":0.2,"segments":2}"#,
+            r#""path":[{"rect":[3,2]},{"circle":0.5}]"#,
+        ],
+    ),
+    (
+        "sweep",
+        r#""path":{"rect":[0.3,0.1]},"points":[[0,0,0],[1,0,0],[1,1,0.5]]"#,
+        &[
+            r#""smooth":true"#,
+            r#""smooth":true,"segments":3"#,
+            r#""closed":true"#,
+            r#""segments":4"#,
+            r#""twist":90"#,
+            r#""endScale":0.3"#,
+            r#""endScale":0"#,
+            r#""upright":true"#,
+            r#""capped":false"#,
+        ],
+    ),
+    (
+        "loft",
+        r#""sections":[{"path":{"rect":[2,1]}},{"path":{"circle":0.4},"position":[0,0,1]},{"path":{"circle":0.6},"position":[0.5,0,2]}]"#,
+        &[
+            r#""sections":[{"path":{"rect":[2,1]}},{"path":{"rect":[1,1]},"position":[0,0,1],"rotation":[0,30,10],"scale":0.7}]"#,
+            r#""smooth":true"#,
+            r#""smooth":true,"segments":3"#,
+            r#""capped":false"#,
+        ],
+    ),
+    ("union", r#""of":["a","b"]"#, &[r#""part":"p""#]),
+    ("subtract", r#""from":"a","cut":["b"]"#, &[r#""from":"b","cut":["bar"],"part":"p""#, r#""uv":"box""#, r#""crease":180"#, r#""from":"ab","cut":["bar"]"#]),
+    ("intersect", r#""of":["a","b"]"#, &[]),
+    ("group", r#""of":["a","b"]"#, &[]),
+    ("copy", r#""of":"ab","position":[1,0,0]"#, &[r#""part":"p","uv":"box","crease":180"#]),
+    ("mirror", r#""of":"ab","axis":"x""#, &[r#""offset":0.7"#, r#""join":false"#]),
+    ("array", r#""of":"ab","count":3,"step":[1.2,0.1,0]"#, &[r#""join":false"#]),
+    (
+        "radial",
+        r#""of":"ab","count":5"#,
+        &[r#""axis":"z""#, r#""startAngle":20"#, r#""sweep":200"#, r#""sweep":200,"ends":true"#, r#""rise":0.3"#, r#""join":false"#],
+    ),
+    (
+        "along",
+        r#""of":"ab","points":[[0,0,0],[4,0,0],[4,3,1]],"count":7"#,
+        &[r#""smooth":true"#, r#""closed":true"#, r#""align":"path""#, r#""align":"none""#, r#""join":false"#],
+    ),
+    (
+        "bevel",
+        r#""of":"two","width":0.05"#,
+        &[
+            r#""segments":1"#,
+            r#""profile":0"#,
+            r#""angle":60"#,
+            r#""edges":"concave""#,
+            r#""edges":"convex""#,
+            r#""on":["ball"],"angle":100"#,
+            r#""between":["wall","ball"],"width":0.04"#,
+            r#""faces":{"bevel":"edge"}"#,
+        ],
+    ),
+    (
+        "inset",
+        r#""of":"a","width":0.1,"depth":0.05"#,
+        &[
+            r#""depth":-0.05"#,
+            r#""of":"two","on":["wall"]"#,
+            r#""facing":[0,1,0]"#,
+            r#""faces":{"inset":"panel","rim":"side"}"#,
+        ],
+    ),
+    (
+        "shell",
+        r#""of":"two","thickness":0.05"#,
+        &[
+            r#""open":["ball"]"#,
+            r#""faces":{"inside":"lining"}"#,
+        ],
+    ),
+    (
+        "solidify",
+        r#""of":"flat","thickness":0.1"#,
+        &[
+            r#""side":"front""#,
+            r#""side":"back""#,
+            r#""faces":{"back":"lining","rim":"edge"}"#,
+        ],
+    ),
+    (
+        "subdivide",
+        r#""of":"a""#,
+        &[
+            r#""levels":2"#,
+            r#""smooth":false"#,
+            r#""sharp":40"#,
+        ],
+    ),
+    (
+        "bend",
+        r#""of":"bar","axis":"x","angle":60"#,
+        &[
+            r#""towards":"z""#,
+            r#""from":0"#,
+            r#""to":1"#,
+        ],
+    ),
+    (
+        "twist",
+        r#""of":"bar","axis":"x","angle":90"#,
+        &[
+            r#""from":0"#,
+            r#""to":1"#,
+        ],
+    ),
+    (
+        "taper",
+        r#""of":"bar","axis":"x","factor":0.5"#,
+        &[
+            r#""factor":[0.5,2]"#,
+            r#""from":0"#,
+            r#""to":1"#,
+        ],
+    ),
+    (
+        "displace",
+        r#""of":"two","size":0.5,"amount":0.05"#,
+        &[
+            r#""noise":"ridged""#,
+            r#""noise":"cellular""#,
+            r#""seed":3"#,
+            r#""octaves":1"#,
+            r#""detail":0.2"#,
+            r#""on":["ball"]"#,
+            r#""above":0.3"#,
+            r#""below":0.3"#,
+            r#""below":0.3,"fade":0"#,
+            r#""slope":[0,40]"#,
+        ],
+    ),
+    (
+        "simplify",
+        r#""of":"b","triangles":60"#,
+        &[
+            r#""error":0.01"#,
+        ],
+    ),
+];
+
+/// Splits what stands between an object's braces.
+fn fields(text: &str) -> Vec<&str> {
+    let mut deep = 0;
+    text.split(|c: char| {
+        deep += "[{".contains(c) as i32 - "]}".contains(c) as i32;
+        c == ',' && deep == 0
+    })
+    .filter(|f| !f.is_empty())
+    .collect()
+}
+
+/// Each with its step `root`, and a name to find it by.
+pub fn each() -> Vec<(String, String)> {
+    let a = r#""op":"box","width":1,"height":1,"depth":1,"part":"wall""#;
+    let b = r#""op":"sphere","radius":0.6,"segments":[12,8],"position":[0.5,0.4,0.3]"#;
+    let bar = r#""op":"box","width":4,"height":0.2,"depth":0.3"#;
+    let more = format!(r#""ball":{{{b},"part":"ball"}},"two":{{"op":"union","of":["a","ball"]}},"flat":{{"op":"plane","width":1,"height":2}}"#);
+    let recipe = |whole: &str, root: &str| {
+        format!(r#"{{"v":1,"root":"root",{whole}"nodes":{{"a":{{{a}}},"b":{{{b}}},"bar":{{{bar}}},"ab":{{"op":"union","of":["a","b"]}},{more},"root":{{{root}}}}}}}"#)
+    };
+    let mut out = Vec::new();
+    for (op, needs, more) in KINDS {
+        for m in std::iter::once(&"").chain(more) {
+            let more = fields(m);
+            let given = |f: &str| more.iter().any(|m| m.split(':').next() == f.split(':').next());
+            let body: Vec<&str> = fields(needs).into_iter().filter(|f| !given(f)).chain(more.iter().copied()).collect();
+            let body = body.join(",");
+            out.push((format!("{op} {m}").trim_end().to_string(), recipe("", &format!(r#""op":"{op}",{body}"#))));
+        }
+    }
+    for whole in [r#""wear":0.1"#, r#""levels":[0.5,0.2]"#] {
+        out.push((whole.into(), recipe(&format!("{whole},"), r#""op":"union","of":["a","b"]"#)));
+    }
+    out
+}
+
+/// How many cases `hash` has of a family when asked for so many of each: the last one always goes through `each`.
+pub fn count(family: u32, asked: u64) -> u64 {
+    if family + 1 == families() { each().len() as u64 } else { asked }
+}
+
+pub fn families() -> u32 {
+    (FAMILIES.len() + RECIPES.len()) as u32 + 1
+}
+
+/// Of what a case makes: the hand-made families first, then the recipes, then `each`.
 pub fn hash(family: u32, seed: u64) -> u64 {
     let made = match family as usize {
         f if f < FAMILIES.len() => run(case(family, seed)).ok().map(|r| r.0.hash()),
-        f => crate::build(&recipe((f - FAMILIES.len()) as u32, seed)).ok().map(|b| b.mesh.hash() ^ b.hash),
+        f => {
+            let n = f - FAMILIES.len();
+            let text = if n < RECIPES.len() { recipe(n as u32, seed) } else { each().swap_remove(seed as usize).1 };
+            crate::build(&text).ok().map(|b| b.mesh.hash() ^ b.hash)
+        }
     };
     made.unwrap_or(0) as u64
 }

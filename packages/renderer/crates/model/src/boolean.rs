@@ -20,7 +20,7 @@
 
 use crate::bvh::{Aabb, Bvh};
 use crate::exact::{APPROX, Dir, Plane, Point, V3};
-use crate::fast::{FastMap, sort_ids};
+use crate::fast::{FastMap, sort_ids, sort_numbers};
 use crate::solid::{FLIPPED, Solid};
 use crate::triangulate::{Edge, triangulate};
 use std::borrow::Cow;
@@ -40,6 +40,16 @@ pub enum Mode {
     Resolve,
 }
 
+/// For surfaces of a cutter that look like what they cut into.
+pub trait Cutters {
+    fn asks(&self, surface: u32) -> bool;
+    /// The surface it becomes, given one of the solid it cuts into there: for the innermost subtraction first, then for
+    /// those around that.
+    fn settle(&self, surface: u32, into: &[u32]) -> u32;
+    /// A number for what the surface looks like.
+    fn look(&self, surface: u32) -> usize;
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Stats {
     /// Why `Carry` could not finish and `Resolve` had to.
@@ -57,10 +67,26 @@ pub struct Stats {
     pub work: u64,
 }
 
-/// `Stats::work` one boolean may take, so that a thousand solids in one place end in an error and not in a hang: some
-/// three seconds natively. A building of 185,000 triangles takes a sixth of it.
-const MOST_WORK: u64 = 500_000_000;
-pub const TOO_MANY: &str = "too many surfaces overlap here; use fewer segments, or combine fewer parts in one step";
+/// What the booleans of one model may take together, so that a thousand solids in one place end in an error and not in a
+/// hang.
+pub struct Limits {
+    /// Of `Stats::work`: some three seconds natively. A building of 185,000 triangles takes a sixth of it.
+    pub work: u64,
+    /// Bytes one boolean may fill, roughly.
+    pub room: usize,
+}
+
+/// Bytes a triangle that goes in takes, and a point, whose numerators may be elsewhere.
+pub const PER_TRIANGLE: usize = 400;
+const PER_POINT: usize = 320;
+
+impl Default for Limits {
+    fn default() -> Limits {
+        Limits { work: 500_000_000, room: 500_000_000 }
+    }
+}
+
+pub const TOO_MANY: &str = "too many surfaces meet, counting the steps cut before this one; use fewer `segments`, combine fewer parts in one step, or leave what needn't be one solid side by side in a `group`";
 
 #[derive(Clone, Copy, PartialEq)]
 enum Op {
@@ -237,6 +263,51 @@ impl Logic {
     }
 }
 
+impl Logic {
+    /// For a point outside cutter `i` and inside just the operands in `inside`: the operand it is in of the solid `i` is
+    /// taken from, the first if there are several, and so on for every subtraction around that.
+    fn cut_into(&self, i: u32, inside: &[u32]) -> Vec<u32> {
+        // Per node, how many of its children are true, whether its first is, and the first operand in those.
+        let mut counts: Vec<(u32, u32, bool, u32)> = Vec::new();
+        let mut firsts: Vec<(u32, u32)> = Vec::new();
+        let mut todo: Vec<(u32, u32)> = inside.iter().map(|&o| (o, o)).collect();
+        while let Some(at) = (0..todo.len()).min_by_key(|&n| todo[n].0) {
+            let (id, mut operand) = todo.swap_remove(at);
+            if id as usize >= self.operands {
+                let (op, children) = self.ops[id as usize - self.operands];
+                let &(_, count, first, least) = counts.iter().find(|c| c.0 == id).unwrap();
+                operand = least;
+                if (op == Op::Subtract && !(first && count == 1)) || (op == Op::Intersect && count < children) {
+                    continue;
+                }
+            }
+            let (parent, first) = self.parent[id as usize];
+            if parent == NONE {
+                continue;
+            }
+            if first {
+                firsts.push((parent, operand));
+            }
+            match counts.iter_mut().find(|c| c.0 == parent) {
+                Some(c) => *c = (parent, c.1 + 1, c.2 | first, c.3.min(operand)),
+                None => {
+                    counts.push((parent, 1, first, operand));
+                    todo.push((parent, 0));
+                }
+            }
+        }
+        let mut out = Vec::new();
+        let mut at = self.parent[i as usize];
+        while at.0 != NONE {
+            if !at.1 && self.ops[at.0 as usize - self.operands].0 == Op::Subtract {
+                out.extend(firsts.iter().find(|f| f.0 == at.0).map(|f| f.1));
+            }
+            at = self.parent[at.0 as usize];
+        }
+        out
+    }
+}
+
 struct Tri {
     v: [V3; 3],
     /// Across all operands.
@@ -384,6 +455,11 @@ impl Pieces {
     fn new(t: &Tri, edges: [Plane; 3]) -> Pieces {
         let whole = Poly { corners: vec![0, 1, 2], edges: vec![(0, false), (1, false), (2, false)] };
         Pieces { points: t.v.map(Point::grid).to_vec(), planes: edges.to_vec(), nodes: vec![Node::Leaf(whole)] }
+    }
+
+    /// Bytes it takes, roughly.
+    fn room(&self) -> usize {
+        self.points.len() * PER_POINT + self.planes.len() * size_of::<Plane>() + self.nodes.len() * 200
     }
 
     /// Returns how many nodes it looked at.
@@ -618,6 +694,16 @@ struct Arrangement<'a> {
     logic: Logic,
     mode: Mode,
     stats: &'a mut Stats,
+    cutters: Option<&'a dyn Cutters>,
+    /// Per operand, whether a surface of it asks.
+    asking: Vec<bool>,
+    /// Lists for `Cutters::settle`; `Keep::into` counts from 1.
+    into: Vec<Vec<u32>>,
+    into_of: FastMap<Vec<u32>, u32>,
+    /// Per cutter and operand it cuts into, a surface of that.
+    met: FastMap<(u32, u32), u32>,
+    /// Per operand cut into, its first surface, and whether all look the same.
+    first: FastMap<u32, (u32, bool)>,
 }
 
 /// How often a piece is in the result's boundary: as it is, or facing the other way.
@@ -627,6 +713,8 @@ struct Keep {
     times: u32,
     /// Sets apart pieces that may lie on each other; 0 where they can't.
     layer: u32,
+    /// Into `Arrangement::into`, or 0.
+    into: u32,
 }
 
 impl Arrangement<'_> {
@@ -697,18 +785,87 @@ impl Arrangement<'_> {
         });
         self.stats.work += 50 + asked * 3 + (hits.len() * hits.len()) as u64;
         if carry {
-            return self.carried(t, &hits, below_twins);
+            let mut inside = Vec::new();
+            let keep = self.carried(t, &hits, below_twins, &mut inside)?;
+            return Some(Keep { into: self.list(t, &inside), ..keep });
         }
         if !first {
             return None; // A twin in the same place speaks for both.
         }
         let mut over: Vec<u32> = hits.iter().filter(|h| h.1 > 0).map(|h| h.0).collect();
         let mut under: Vec<u32> = hits.iter().filter(|h| h.1 + h.2 > 0).map(|h| h.0).collect();
+        let both = (over.clone(), under.clone());
         let (over, under) = (self.logic.holds(&mut over), self.logic.holds(&mut under));
-        if over == under { None } else { Some(Keep { flip: over == (up > 0), times: 1, layer: 0 }) }
+        if over == under {
+            return None;
+        }
+        let into = self.list(t, if over { &both.0 } else { &both.1 });
+        Some(Keep { flip: over == (up > 0), times: 1, layer: 0, into })
     }
 
-    fn carried(&self, t: usize, hits: &[(u32, i32, i32)], below_twins: u32) -> Option<Keep> {
+    /// What the piece of `t` cuts into, being inside just the operands in `inside`.
+    fn list(&mut self, t: usize, inside: &[u32]) -> u32 {
+        let i = self.tris[t].operand;
+        if !self.asking[i as usize] {
+            return 0;
+        }
+        let list: Vec<u32> = self.logic.cut_into(i, inside).into_iter().map(|j| self.met(i, j)).collect();
+        self.stats.work += (10 * list.len() + inside.len() * inside.len()) as u64;
+        let next = self.into.len() as u32 + 1;
+        let at = *self.into_of.entry(list.clone()).or_insert(next);
+        if at == next {
+            self.into.push(list);
+        }
+        at
+    }
+
+    /// The first surface of `j` that `i` touches. One solid may have several looks when it was joined before.
+    fn met(&mut self, i: u32, j: u32) -> u32 {
+        if let Some(s) = self.met.get(&(i, j)) {
+            return *s;
+        }
+        let surfaces = |o: u32| {
+            let from = self.forest.trees[o as usize].1 as usize;
+            self.tris[from..].iter().take_while(move |t| t.operand == o)
+        };
+        let (first, same) = self.first.get(&j).copied().unwrap_or_else(|| {
+            let look = |s: u32| self.cutters.map(|c| c.look(s & !FLIPPED));
+            let first = surfaces(j).map(|t| t.surface & !FLIPPED).min().unwrap_or(0);
+            (first, surfaces(j).all(|t| look(t.surface) == look(first)))
+        });
+        let mut met = NONE;
+        let mut asked = 0;
+        if !same {
+            let mut stack = Vec::new();
+            for t in surfaces(i) {
+                let edges = [t.edge(0), t.edge(1), t.edge(2)];
+                asked += 1;
+                self.forest.query(&Aabb::of(&t.v), &[j], &mut stack, |_| false, |c| {
+                    asked += 1;
+                    let c = &self.tris[c as usize];
+                    if c.surface & !FLIPPED < met && matches!(contact(t, &edges, c, &mut Vec::new()), Contact::Touch) {
+                        met = c.surface & !FLIPPED;
+                    }
+                });
+            }
+        }
+        self.stats.work += 10 * asked;
+        self.first.insert(j, (first, same));
+        let s = if met == NONE { first } else { met };
+        self.met.insert((i, j), s);
+        s
+    }
+
+    /// The surface of `t` in a piece of it.
+    fn surface(&self, t: &Tri, into: u32) -> u32 {
+        match self.cutters {
+            Some(c) if into > 0 => c.settle(t.surface & !FLIPPED, &self.into[into as usize - 1]) | t.surface & FLIPPED,
+            _ => t.surface,
+        }
+    }
+
+    /// Lists in `inside` the other operands the piece is in.
+    fn carried(&self, t: usize, hits: &[(u32, i32, i32)], below_twins: u32, inside: &mut Vec<u32>) -> Option<Keep> {
         let i = self.tris[t].operand;
         let own = hits.iter().find(|h| h.0 == i).map_or(1, |h| h.2);
         // Operands with a surface right here. Should their pairwise order run in a circle, go by number.
@@ -733,7 +890,8 @@ impl Arrangement<'_> {
         }
         let times = share.unsigned_abs() as u32;
         plain &= times == 1;
-        Some(Keep { flip: share < 0, times, layer: if plain { 0 } else { 1 + i * 256 + below_twins * 16 } })
+        inside.extend(others.iter().filter(|o| o.1 > 0).map(|o| o.0));
+        Some(Keep { flip: share < 0, times, into: 0, layer: if plain { 0 } else { 1 + i * 256 + below_twins * 16 } })
     }
 }
 
@@ -818,19 +976,33 @@ pub fn without_flats(s: &Solid) -> Cow<'_, Solid> {
 }
 
 pub fn evaluate(expr: &Expr) -> Result<(Solid, Stats), &'static str> {
-    let carried = evaluate_in(expr, Mode::Carry).and_then(|r| if r.0.closed() { Ok(r) } else { Err("open edges") });
+    evaluate_for(expr, None, &mut Limits::default())
+}
+
+pub fn evaluate_for(expr: &Expr, cutters: Option<&dyn Cutters>, limits: &mut Limits) -> Result<(Solid, Stats), &'static str> {
+    let carried = arrange(expr, Mode::Carry, cutters, limits).and_then(|r| if r.0.closed() { Ok(r) } else { Err("open edges") });
     carried.or_else(|why| {
         if why == TOO_MANY {
             return Err(why);
         }
-        let (s, stats) = evaluate_in(expr, Mode::Resolve)?;
+        let (s, stats) = arrange(expr, Mode::Resolve, cutters, limits)?;
         Ok((s, Stats { resolved: Some(why), ..stats }))
     })
 }
 
 pub fn evaluate_in(expr: &Expr, mode: Mode) -> Result<(Solid, Stats), &'static str> {
-    let carry = mode == Mode::Carry;
+    arrange(expr, mode, None, &mut Limits::default())
+}
+
+pub fn arrange(expr: &Expr, mode: Mode, cutters: Option<&dyn Cutters>, limits: &mut Limits) -> Result<(Solid, Stats), &'static str> {
     let mut stats = Stats::default();
+    let solid = arrange_in(expr, mode, cutters, limits, &mut stats);
+    limits.work = limits.work.saturating_sub(stats.work);
+    Ok((solid?, stats))
+}
+
+fn arrange_in(expr: &Expr, mode: Mode, cutters: Option<&dyn Cutters>, limits: &Limits, stats: &mut Stats) -> Result<Solid, &'static str> {
+    let carry = mode == Mode::Carry;
     let mut solids = Vec::new();
     let logic = Logic::new(expr, &mut solids);
     let mut tris: Vec<Tri> = Vec::new();
@@ -857,23 +1029,29 @@ pub fn evaluate_in(expr: &Expr, mode: Mode) -> Result<(Solid, Stats), &'static s
         base += s.verts.len() as u32;
     }
     stats.tris_in = tris.len();
+    stats.work += 50 * tris.len() as u64;
     if tris.is_empty() {
-        return Ok((Solid::default(), stats));
+        return Ok(Solid::default());
     }
+    let held = tris.len() * PER_TRIANGLE;
     let boxes: Vec<Aabb> = tris.iter().map(|t| Aabb::of(&t.v)).collect();
     let forest = Forest::new(&tris, &boxes, solids.len());
-    let mut arr = Arrangement { tris, forest, logic, mode, stats: &mut stats };
+    let mut asking = vec![false; solids.len()];
+    if let Some(c) = cutters {
+        tris.iter().for_each(|t| asking[t.operand as usize] |= c.asks(t.surface & !FLIPPED));
+    }
+    let mut arr = Arrangement { tris, forest, logic, mode, stats, cutters, asking, into: Vec::new(), into_of: FastMap::default(), met: FastMap::default(), first: FastMap::default() };
 
     let mut pool = Pool::default();
     let mut lines: Vec<Plane> = Vec::new();
     let mut rims: Vec<Rim> = Vec::new();
     let mut groups: Vec<Group> = Vec::new();
     let mut group_of: FastMap<([i64; 3], [i64; 2], bool, u32, u32), u32> = FastMap::default();
-    let key = |t: &Tri, flip: bool, layer: u32| {
+    let key = |t: &Tri, surface: u32, flip: bool, layer: u32| {
         // Signs are settled so that both faces of a plane name it alike.
         let lead = t.plane.n.iter().find(|n| **n != 0).unwrap().signum();
         let d = t.plane.d * lead as i128;
-        (t.plane.n.map(|n| n * lead), [d as i64, (d >> 64) as i64], (lead < 0) != flip, t.surface, layer)
+        (t.plane.n.map(|n| n * lead), [d as i64, (d >> 64) as i64], (lead < 0) != flip, surface, layer)
     };
 
     // Cut and keep, triangle by triangle.
@@ -882,12 +1060,17 @@ pub fn evaluate_in(expr: &Expr, mode: Mode) -> Result<(Solid, Stats), &'static s
     let mut clean: Vec<u32> = Vec::new();
     let mut folded = vec![false; arr.tris.len()];
     for t in 0..arr.tris.len() {
+        // What comes after holds rims several times over.
+        let room = held + pool.points.len() * PER_POINT + lines.len() * size_of::<Plane>() + rims.len() * 4 * size_of::<Rim>();
+        if room > limits.room {
+            return Err(TOO_MANY);
+        }
         near.clear();
         let own = arr.tris[t].operand;
         arr.forest.beside(&boxes[t], &mut stack, &mut beside);
         arr.forest.query(&boxes[t], &beside, &mut stack, |o| carry && o == own, |c| near.push(c));
-        arr.stats.work += 10 * near.len() as u64;
-        if arr.stats.work > MOST_WORK {
+        arr.stats.work += 10 * (near.len() + beside.len()) as u64;
+        if arr.stats.work > limits.work {
             return Err(TOO_MANY);
         }
         if near.is_empty() {
@@ -929,7 +1112,7 @@ pub fn evaluate_in(expr: &Expr, mode: Mode) -> Result<(Solid, Stats), &'static s
         let mut pieces = Pieces::new(tri, edges);
         for &i in &order {
             arr.stats.work += 5 * pieces.cut(&tri.plane, &cuts[i as usize].1, &mut stack2);
-            if arr.stats.work > MOST_WORK {
+            if arr.stats.work > limits.work || room + cuts.len() * size_of::<(u32, Cut)>() + pieces.room() > limits.room {
                 return Err(TOO_MANY);
             }
         }
@@ -937,7 +1120,7 @@ pub fn evaluate_in(expr: &Expr, mode: Mode) -> Result<(Solid, Stats), &'static s
         for node in &pieces.nodes {
             let Node::Leaf(poly) = node else { continue };
             arr.stats.pieces += 1;
-            if arr.stats.work > MOST_WORK {
+            if arr.stats.work > limits.work {
                 return Err(TOO_MANY);
             }
             let n = poly.corners.len();
@@ -947,6 +1130,7 @@ pub fn evaluate_in(expr: &Expr, mode: Mode) -> Result<(Solid, Stats), &'static s
             let Some(keep) = arr.bounds(t, &pieces.points[poly.corners[0] as usize], &a, &b, &beside, &mut stack) else { continue };
             let tri = &arr.tris[t];
             let flip = keep.flip;
+            let surface = arr.surface(tri, keep.into);
             let ids: Vec<u32> = poly.corners.iter().map(|&c| pool.add(&pieces.points[c as usize])).collect();
             for i in 0..n {
                 let line = poly.edges[i].0;
@@ -956,8 +1140,8 @@ pub fn evaluate_in(expr: &Expr, mode: Mode) -> Result<(Solid, Stats), &'static s
                 }
             }
             for time in 0..keep.times {
-                let group = *group_of.entry(key(tri, flip, keep.layer + time)).or_insert_with(|| {
-                    groups.push(Group { tri: t as u32, flip, surface: tri.surface });
+                let group = *group_of.entry(key(tri, surface, flip, keep.layer + time)).or_insert_with(|| {
+                    groups.push(Group { tri: t as u32, flip, surface });
                     groups.len() as u32 - 1
                 });
                 for i in 0..n {
@@ -971,7 +1155,7 @@ pub fn evaluate_in(expr: &Expr, mode: Mode) -> Result<(Solid, Stats), &'static s
     }
 
     // Triangles nothing touches stand or fall with their neighbours, so one ray settles each patch.
-    let mut whole: Vec<([u32; 3], u32, bool)> = Vec::new();
+    let mut whole: Vec<([u32; 3], u32)> = Vec::new();
     {
         let mut sides: FastMap<(u32, u32), (u32, u32)> = FastMap::default();
         for (i, t) in arr.tris.iter().enumerate() {
@@ -993,6 +1177,9 @@ pub fn evaluate_in(expr: &Expr, mode: Mode) -> Result<(Solid, Stats), &'static s
             let v = Point::grid(tri.v[0]);
             arr.forest.beside(&boxes[seed as usize], &mut stack, &mut beside);
             let keep = arr.bounds(seed as usize, &v, &a, &b, &beside, &mut stack);
+            if arr.stats.work > limits.work {
+                return Err(TOO_MANY);
+            }
             state[seed as usize] = 2;
             todo.push(seed);
             while let Some(t) = todo.pop() {
@@ -1043,10 +1230,11 @@ pub fn evaluate_in(expr: &Expr, mode: Mode) -> Result<(Solid, Stats), &'static s
             healed.insert((r.own, r.group), ()).is_none()
         });
         for &t in &clean {
-            let Some(Keep { flip, times, .. }) = kept[t as usize] else { continue };
+            let Some(Keep { flip, times, into, .. }) = kept[t as usize] else { continue };
             let tri = &arr.tris[t as usize];
+            let surface = arr.surface(tri, into);
             let mut ids = tri.v.map(|v| pool.grid(v));
-            let mut group = group_of.get(&key(tri, flip, 0)).copied().filter(|_| !folded[t as usize] && times == 1);
+            let mut group = group_of.get(&key(tri, surface, flip, 0)).copied().filter(|_| !folded[t as usize] && times == 1);
             if carry && group.is_some() {
                 // Another clean one may lie on it, and the two can't share a region.
                 near.clear();
@@ -1059,7 +1247,7 @@ pub fn evaluate_in(expr: &Expr, mode: Mode) -> Result<(Solid, Stats), &'static s
                 group = group.filter(|_| !near.iter().any(|&c| lies_on(c)));
             }
             if group.is_none() && !rimmed.is_empty() && times == 1 && ends(tri).iter().any(|e| rimmed.contains_key(e)) {
-                groups.push(Group { tri: t, flip, surface: tri.surface });
+                groups.push(Group { tri: t, flip, surface });
                 group = Some(groups.len() as u32 - 1);
             }
             if let Some(group) = group {
@@ -1072,7 +1260,7 @@ pub fn evaluate_in(expr: &Expr, mode: Mode) -> Result<(Solid, Stats), &'static s
                 if flip {
                     ids.swap(1, 2);
                 }
-                (0..times).for_each(|_| whole.push((ids, t, flip)));
+                (0..times).for_each(|_| whole.push((ids, surface ^ if flip { FLIPPED } else { 0 })));
             }
         }
     }
@@ -1089,7 +1277,7 @@ pub fn evaluate_in(expr: &Expr, mode: Mode) -> Result<(Solid, Stats), &'static s
     cancel(&mut rims);
     let plane_of = |g: u32| &arr.tris[groups[g as usize].tri as usize].plane;
     let mut on_rim: Vec<u32> = rims.iter().map(|r| r.from).collect();
-    on_rim.sort_unstable();
+    sort_numbers(&mut on_rim);
     on_rim.dedup();
     if !rims.is_empty() {
         let around = |p: &Point| Aabb { lo: p.c.map(|c| (c - 0.01).floor() as i32), hi: p.c.map(|c| (c + 0.01).ceil() as i32) };
@@ -1110,7 +1298,9 @@ pub fn evaluate_in(expr: &Expr, mode: Mode) -> Result<(Solid, Stats), &'static s
             let k = if run[0] >= run[1] && run[0] >= run[2] { 0 } else if run[1] >= run[2] { 1 } else { 2 };
             let way = a.cmp_axis(b, k);
             found.clear();
+            let mut asked = 0;
             corners.query(&q, &mut stack, |c| {
+                asked += 1;
                 let id = on_rim[c as usize];
                 let p = &pool.points[id as usize];
                 if id != r.from
@@ -1123,6 +1313,10 @@ pub fn evaluate_in(expr: &Expr, mode: Mode) -> Result<(Solid, Stats), &'static s
                     found.push(id);
                 }
             });
+            arr.stats.work += 10 + 3 * asked;
+            if arr.stats.work > limits.work {
+                return Err(TOO_MANY);
+            }
             sort_ids(&mut found, &mut |x, y| {
                 let o = pool.points[x as usize].cmp_axis(&pool.points[y as usize], k);
                 if way == std::cmp::Ordering::Less { o } else { o.reverse() }
@@ -1226,15 +1420,15 @@ pub fn evaluate_in(expr: &Expr, mode: Mode) -> Result<(Solid, Stats), &'static s
         out.tris.push(t);
         out.surface.push(surface);
     };
-    for (t, i, flip) in whole {
-        emit(t, arr.tris[i as usize].surface ^ if flip { FLIPPED } else { 0 }, None);
+    for (t, surface) in whole {
+        emit(t, surface, None);
     }
     for (t, g) in filled {
         let g = &groups[g as usize];
         emit(t, g.surface ^ if g.flip { FLIPPED } else { 0 }, Some((&arr.tris[g.tri as usize].plane, g.flip)));
     }
     remove_flat(&mut out);
-    stats.welded = welded;
-    stats.turned = turned;
-    Ok((out, stats))
+    arr.stats.welded = welded;
+    arr.stats.turned = turned;
+    Ok(out)
 }

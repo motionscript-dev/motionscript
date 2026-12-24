@@ -34,11 +34,13 @@ pub fn balanced(tris: &[[u32; 3]]) -> bool {
 
 /// The nearest point of the grid.
 pub fn snap(p: D3, unit: f64) -> V3 {
-    p.map(|v| round(v / unit))
+    p.map(|v| round(v / unit) as i32)
 }
 
-pub(crate) fn round(v: f64) -> i32 {
-    (v + 0.5).floor() as i32
+/// What is written with few digits often lies halfway, where two ways to compute it could end up on two sides. So the
+/// limit is a little beside that.
+pub(crate) fn round(v: f64) -> f64 {
+    (v + 0.50037).floor()
 }
 
 #[derive(Clone, Copy, Debug, Default)]

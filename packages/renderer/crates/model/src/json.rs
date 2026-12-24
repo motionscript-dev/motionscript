@@ -1,5 +1,5 @@
 //! A small strict JSON reader. It refuses what a person or a model tends to get wrong, a key given twice included,
-//! and says at which line.
+//! and says where.
 
 use crate::fast::FastMap;
 
@@ -33,19 +33,26 @@ const DEEPEST: usize = 32;
 struct Reader<'a> {
     text: &'a [u8],
     at: usize,
+    /// The step last opened, or none while outside `nodes`.
+    step: Option<String>,
 }
 
 pub fn parse(text: &str) -> Result<Json, String> {
-    let mut r = Reader { text: text.as_bytes(), at: 0 };
-    let v = r.value(0)?;
+    let mut r = Reader { text: text.as_bytes(), at: 0, step: None };
+    let v = r.value(0, false)?;
     r.space();
     if r.at < r.text.len() { Err(r.error("there is more text after the recipe's closing brace")) } else { Ok(v) }
 }
 
 impl Reader<'_> {
     fn error(&self, what: &str) -> String {
-        let line = 1 + self.text[..self.at.min(self.text.len())].iter().filter(|b| **b == b'\n').count();
-        format!("the recipe is not valid JSON: {what} (line {line})")
+        let at = self.at.min(self.text.len());
+        let line = 1 + self.text[..at].iter().filter(|b| **b == b'\n').count();
+        let step = self.step.as_ref().map_or(String::new(), |s| format!(", in step `{s}`"));
+        let around = String::from_utf8_lossy(&self.text[at.saturating_sub(24)..(at + 12).min(self.text.len())]);
+        let around: Vec<&str> = around.split(|c: char| c.is_whitespace() || c.is_control() || c == '\u{FFFD}').filter(|w| !w.is_empty()).collect();
+        let near = if around.is_empty() { String::new() } else { format!(", near `{}`", around.join(" ")) };
+        format!("the recipe is not valid JSON: {what} (line {line}{step}{near})")
     }
 
     fn space(&mut self) {
@@ -65,7 +72,8 @@ impl Reader<'_> {
         yes
     }
 
-    fn value(&mut self, depth: usize) -> Result<Json, String> {
+    /// `steps`: whether it is the map that holds them.
+    fn value(&mut self, depth: usize, steps: bool) -> Result<Json, String> {
         if depth > DEEPEST {
             return Err(self.error("it is nested too deeply"));
         }
@@ -85,13 +93,19 @@ impl Reader<'_> {
                     if !self.takes(b':') {
                         return Err(self.error(&format!("a colon is missing after \"{key}\"")));
                     }
-                    let v = self.value(depth + 1)?;
+                    if steps {
+                        self.step = Some(key.chars().take(40).collect());
+                    }
+                    let v = self.value(depth + 1, depth == 0 && key == "nodes")?;
                     // A big map is sorted out below, once.
                     if out.len() < 32 && out.iter().any(|(k, _)| *k == key) {
                         return Err(self.error(&format!("\"{key}\" is given twice in one object")));
                     }
                     out.push((key, v));
                     if self.takes(b'}') {
+                        if steps {
+                            self.step = None;
+                        }
                         break;
                     }
                     if !self.takes(b',') {
@@ -113,7 +127,7 @@ impl Reader<'_> {
                     return Ok(Json::List(out));
                 }
                 loop {
-                    out.push(self.value(depth + 1)?);
+                    out.push(self.value(depth + 1, false)?);
                     if self.takes(b']') {
                         return Ok(Json::List(out));
                     }
@@ -208,7 +222,7 @@ mod tests {
     #[test]
     fn says_what_is_wrong() {
         for (text, want) in [
-            ("{\n\"a\": 1,\n}", "a key in double quotes should come here (line 3)"),
+            ("{\n\"a\": 1,\n}", "a key in double quotes should come here (line 3, near `{ \"a\": 1, }`)"),
             ("{\"a\": 1 \"b\": 2}", "a comma or a closing brace is missing"),
             ("{\"a\": 1, \"a\": 2}", "\"a\" is given twice"),
             ("{\"a\": 3 / 2}", "a comma or a closing brace"),
@@ -218,6 +232,8 @@ mod tests {
             ("{\"a\": \"x", "a text is not closed"),
             ("[[", "ends too early"),
             ("{} {}", "more text"),
+            (r#"{"nodes":{"a":{"op":"box"},"c":{"op":"box","depth":1,}}}"#, "(line 1, in step `c`, near `\":{\"op\":\"box\",\"depth\":1,}}}`)"),
+            (r#"{"nodes":{"a":{"op":"box"}}, "root"}"#, "(line 1, near"),
         ] {
             let e = parse(text).unwrap_err();
             assert!(e.contains(want), "{text}: {e}");

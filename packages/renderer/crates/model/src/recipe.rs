@@ -3,11 +3,11 @@
 
 use crate::detail::{self, DETAILS, Detail};
 use crate::fast::{FastMap, Fnv};
-use crate::fields::{Fields, Is, Issue, MOST_ISSUES, Reading, list, nearest};
+use crate::fields::{Fields, Is, Issue, LEAST, MOST_ISSUES, Reading, list, nearest};
 use crate::json::{Json, parse};
 use crate::math::*;
-use crate::shapes::curve::{Curve, through, ups_beside};
-use crate::shapes::{Bevel, FACES, Outline, Section, Shape, Turn};
+use crate::shapes::curve::{Curve, ups_beside};
+use crate::shapes::{FACES, Outline, Section, Shape, Turn};
 
 /// Part of every hash. Raise it when the same recipe gives another mesh.
 pub const VERSION: u32 = 1;
@@ -41,6 +41,8 @@ pub struct Step {
     pub op: Op,
     /// From the step's own space to the space of the step that uses it.
     pub place: Affine,
+    /// Whether a size or scale of 0 leaves nothing of it.
+    pub nothing: bool,
     pub look: Look,
     /// Of this step and all it uses: the key to cache its result by.
     pub hash: u128,
@@ -85,7 +87,7 @@ pub enum Op {
     /// Side by side, never joined.
     Group(Vec<usize>),
     /// Joined where they touch, if `join`. With `restyle` this step's look replaces what the steps inside say.
-    Copies { of: usize, at: Vec<Copy>, join: bool, restyle: bool },
+    Copies { of: usize, at: Copies, join: bool, restyle: bool },
     /// Works on the finished surface.
     Detail { of: usize, how: Detail },
 }
@@ -110,6 +112,40 @@ pub struct Copy {
 impl Copy {
     fn at(place: Affine) -> Copy {
         Copy { place, hop: (0.0, [0.0; 3]) }
+    }
+}
+
+/// How many copies, and the rule for where: a list would take 160 bytes each, in steps nothing uses as well.
+#[derive(Clone, Debug)]
+pub struct Copies {
+    pub count: u32,
+    rule: Rule,
+}
+
+#[derive(Clone, Debug)]
+enum Rule {
+    /// The second one, if there is one, goes there.
+    Beside(Affine),
+    Array(D3),
+    /// Angles from one to the next.
+    Radial { axis: usize, start: f64, gap: f64, rise: f64 },
+    Along { points: Vec<D3>, smooth: bool, closed: bool, align: usize },
+}
+
+impl Copies {
+    pub fn list(&self) -> Vec<Copy> {
+        let each = |f: &dyn Fn(f64) -> Copy| (0..self.count).map(|i| f(i as f64)).collect();
+        match &self.rule {
+            Rule::Beside(a) => each(&|i| Copy::at(if i == 0.0 { Affine::HOME } else { *a })),
+            Rule::Array(step) => each(&|i| Copy { place: Affine::at(mul(*step, i)), hop: (i, *step) }),
+            Rule::Radial { axis, start, gap, rise } => each(&|i| {
+                let (mut turn, mut move_) = ([0.0; 3], [0.0; 3]);
+                turn[*axis] = start + gap * i;
+                move_[*axis] = rise * i;
+                Copy::at(Affine::at(move_).after(&Affine::turned(turn)))
+            }),
+            Rule::Along { points, smooth, closed, align } => along(points, self.count, *smooth, *closed, *align),
+        }
     }
 }
 
@@ -142,7 +178,7 @@ impl Recipe {
                 &[]
             }
             _ => {
-                f.fail("a recipe needs `nodes`, an object of named steps such as {\"wall\": {\"op\": \"box\", \"size\": [8, 3, 0.3]}}".into());
+                f.fail("a recipe needs `nodes`, an object of named steps such as {\"wall\": {\"op\": \"box\", \"width\": 8, \"height\": 3, \"depth\": 0.3}}".into());
                 &[]
             }
         };
@@ -198,7 +234,7 @@ impl Recipe {
     pub fn needs_modeler(&self) -> bool {
         self.wear.is_some() || !self.levels.is_empty() || self.steps.iter().any(|s| match &s.op {
             Op::Union(_) | Op::Subtract(_) | Op::Intersect(_) | Op::Detail { .. } => true,
-            Op::Copies { join, at, .. } => *join && at.len() > 1,
+            Op::Copies { join, at, .. } => *join && at.count > 1,
             Op::Shape(_) | Op::Group(_) => false,
         })
     }
@@ -259,6 +295,7 @@ fn arrange(steps: Vec<Step>, root: usize) -> Result<Recipe, Vec<Issue>> {
             Op::Copies { of, .. } | Op::Detail { of, .. } => *of = place[*of],
         }
         let mut hash = Fnv(s.hash);
+        hash.word(VERSION);
         s.op.uses().iter().for_each(|c| hash.bytes(&out[*c].hash.to_le_bytes()));
         s.hash = hash.0;
         let mut count = match &s.op {
@@ -266,7 +303,10 @@ fn arrange(steps: Vec<Step>, root: usize) -> Result<Recipe, Vec<Issue>> {
             op => op.uses().iter().fold([0u64; 2], |n, c| [0, 1].map(|k| n[k].saturating_add(counts[*c][k]))),
         };
         if let Op::Copies { at, .. } = &s.op {
-            count = count.map(|c| c.saturating_mul(at.len() as u64));
+            count = count.map(|c| c.saturating_mul(at.count as u64));
+        }
+        if s.nothing {
+            count = [0; 2];
         }
         if let Op::Detail { how, .. } = &s.op {
             count[1] = how.triangles(count[1]);
@@ -288,7 +328,7 @@ fn arrange(steps: Vec<Step>, root: usize) -> Result<Recipe, Vec<Issue>> {
 
 fn step(name: &str, json: &Json, all: &[(String, Json)], names: &FastMap<&str, usize>, r: &mut Reading) -> Option<Step> {
     let Json::Map(map) = json else {
-        r.fail(format!("a step must be an object such as {{\"op\": \"box\", \"size\": [1, 1, 1]}}, but it is {}", json.kind()));
+        r.fail(format!("a step must be an object such as {{\"op\": \"sphere\", \"radius\": 1}}, but it is {}", json.kind()));
         return None;
     };
     let mut f = Fields::new(r, "a step", "", map);
@@ -320,34 +360,42 @@ fn step(name: &str, json: &Json, all: &[(String, Json)], names: &FastMap<&str, u
         combine(op, &mut f, &steps)
     };
     let place = placing(&mut f);
+    let nothing = place.is_none() || match &op {
+        Op::Shape(s) => s.is_nothing(),
+        Op::Detail { how, .. } => how.leaves_nothing(),
+        _ => false,
+    };
     let part = f.name("part");
     let faces = match &op {
-        Op::Shape(s) => faces(&mut f, || match s.triangles() {
-            n if n <= MOST_IN_SHAPE => s.source().map(|s| s.faces.iter().map(|f| f.1 as u8).collect()).unwrap_or_default(),
-            _ => vec![],
-        }),
+        Op::Shape(_) if nothing => {
+            f.get("faces");
+            vec![]
+        }
+        Op::Shape(s) => faces(&mut f, || s.faces()),
         Op::Detail { how, .. } if !how.faces().is_empty() => faces(&mut f, || FACES.iter().enumerate().filter(|n| how.faces().contains(n.1)).map(|n| n.0 as u8).collect()),
         _ => vec![],
+    };
+    let op = match op {
+        Op::Detail { of, how } if how.changes_nothing() => Op::Copies { of, at: Copies { count: 1, rule: Rule::Beside(Affine::HOME) }, join: true, restyle: false },
+        op => op,
     };
     let uv = uv(&mut f);
     let crease = f.get("crease").is_some().then(|| f.number("crease", None, Is::Within(0.0, 180.0)));
     f.done();
-    Some(Step { name: name.into(), op, place, look: Look { part, faces, uv, crease }, hash: 0 })
+    Some(Step { name: name.into(), op, place: place.unwrap_or(Affine::HOME), nothing, look: Look { part, faces, uv, crease }, hash: 0 })
 }
 
-/// `at`, `turn`, `scale` and `mirror`: first scaled and mirrored, then turned, then moved.
-fn placing(f: &mut Fields) -> Affine {
-    let at = f.vector("at", Some([0.0; 3]), Is::Any);
-    let turn = f.vector("turn", Some([0.0; 3]), Is::Within(-36000.0, 36000.0));
+/// `position`, `rotation`, `scale` and `mirror`: first scaled and mirrored, then turned, then moved. None if a scale of
+/// 0 leaves nothing.
+fn placing(f: &mut Fields) -> Option<Affine> {
+    let at = f.vector("position", Some([0.0; 3]), Is::Any);
+    let turn = f.vector("rotation", Some([0.0; 3]), Is::Within(-36000.0, 36000.0));
     let mut scale: D3 = f.spread("scale", Some(1.0), Is::Within(-1000.0, 1000.0));
-    if scale.iter().any(|s| s.abs() < 0.001) {
-        f.fail("`scale` must be at least 0.001 along every axis; use a thinner shape instead of flattening one".into());
-        scale = [1.0; 3];
-    }
     if f.get("mirror").is_some() {
         scale[f.choice("mirror", &AXES, None)] *= -1.0;
     }
-    Affine::at(at).after(&Affine::turned(turn)).after(&Affine::scaled(scale))
+    let flat = scale.iter().any(|s| s.abs() < LEAST);
+    (!flat).then(|| Affine::at(at).after(&Affine::turned(turn)).after(&Affine::scaled(scale)))
 }
 
 fn faces(f: &mut Fields, has: impl FnOnce() -> Vec<u8>) -> Vec<(u8, String)> {
@@ -364,8 +412,7 @@ fn faces(f: &mut Fields, has: impl FnOnce() -> Vec<u8>) -> Vec<(u8, String)> {
         return vec![];
     }
     let has = has();
-    let mut names: Vec<&str> = has.iter().map(|i| FACES[*i as usize]).collect();
-    names.dedup();
+    let names: Vec<&str> = has.iter().map(|i| FACES[*i as usize]).collect();
     let mut out: Vec<(u8, String)> = Vec::new();
     for (face, part) in map {
         match (FACES.iter().position(|n| n == face).filter(|n| has.contains(&(*n as u8))), part) {
@@ -420,6 +467,10 @@ impl Steps<'_> {
             return 0;
         };
         self.names.get(t.as_str()).copied().unwrap_or_else(|| {
+            // Looking for the nearest of thousands of names takes a while, and this one wouldn't be told.
+            if f.r.issues.len() >= MOST_ISSUES {
+                return 0;
+            }
             let near = nearest(t, names_in_order(self.all)).map_or(String::new(), |n| format!("; did you mean `{n}`?"));
             f.fail(format!("`{key}` is \"{t}\", but there is no such step{near}"));
             0
@@ -461,7 +512,7 @@ fn combine(op: &str, f: &mut Fields, steps: &Steps) -> Op {
             all.extend(steps.many(f, "cut", 1));
             Op::Subtract(all)
         }
-        "copy" => Op::Copies { of: steps.one(f, "of"), at: vec![Copy::at(Affine::HOME)], join: false, restyle: true },
+        "copy" => Op::Copies { of: steps.one(f, "of"), at: Copies { count: 1, rule: Rule::Beside(Affine::HOME) }, join: false, restyle: true },
         "mirror" => {
             let of = steps.one(f, "of");
             let axis = f.choice("axis", &AXES, None);
@@ -470,45 +521,37 @@ fn combine(op: &str, f: &mut Fields, steps: &Steps) -> Op {
             let (mut scale, mut at) = ([1.0; 3], [0.0; 3]);
             scale[axis] = -1.0;
             at[axis] = 2.0 * offset;
-            Op::Copies { of, at: vec![Copy::at(Affine::HOME), Copy::at(Affine { at, ..Affine::scaled(scale) })], join, restyle: false }
+            Op::Copies { of, at: Copies { count: 2, rule: Rule::Beside(Affine { at, ..Affine::scaled(scale) }) }, join, restyle: false }
         }
         "array" => {
             let of = steps.one(f, "of");
-            let count = f.count("count", None, 1, MOST_COPIES);
+            let count = f.count("count", None, 0, MOST_COPIES);
             let step: D3 = f.vector("step", None, Is::Any);
             let join = f.flag("join", true);
-            let at = (0..count).map(|i| Copy { place: Affine::at(mul(step, i as f64)), hop: (i as f64, step) }).collect();
-            Op::Copies { of, at, join, restyle: false }
+            Op::Copies { of, at: Copies { count, rule: Rule::Array(step) }, join, restyle: false }
         }
         "radial" => {
             let of = steps.one(f, "of");
-            let count = f.count("count", None, 1, MOST_COPIES);
+            let count = f.count("count", None, 0, MOST_COPIES);
             let axis = f.choice("axis", &AXES, Some(1));
             let start = f.number("startAngle", Some(0.0), Is::Within(-36000.0, 36000.0));
             let sweep = f.number("sweep", Some(360.0), Is::Within(-36000.0, 36000.0));
             let rise = f.number("rise", Some(0.0), Is::Any);
             let join = f.flag("join", true);
-            // Whole turns end where they began, so the last copy stands one gap before the end.
-            let gaps = if sweep % 360.0 == 0.0 { count } else { (count - 1).max(1) };
-            let at = (0..count)
-                .map(|i| {
-                    let (mut turn, mut move_) = ([0.0; 3], [0.0; 3]);
-                    turn[axis] = start + sweep * i as f64 / gaps as f64;
-                    move_[axis] = rise * i as f64;
-                    Copy::at(Affine::at(move_).after(&Affine::turned(turn)))
-                })
-                .collect();
-            Op::Copies { of, at, join, restyle: false }
+            let ends = f.flag("ends", false);
+            let gaps = if ends { count.saturating_sub(1).max(1) } else { count };
+            let rule = Rule::Radial { axis, start, gap: sweep / gaps.max(1) as f64, rise };
+            Op::Copies { of, at: Copies { count, rule }, join, restyle: false }
         }
         _ => {
             let of = steps.one(f, "of");
-            let path = f.points("path", 2);
-            let count = f.count("count", None, 1, MOST_COPIES);
+            let points = f.points("points", 2);
+            let count = f.count("count", None, 0, MOST_COPIES);
             let smooth = f.flag("smooth", false);
             let closed = f.flag("closed", false);
             let align = f.choice("align", &["upright", "path", "none"], Some(0));
             let join = f.flag("join", true);
-            Op::Copies { of, at: along(&path, count, smooth, closed, align), join, restyle: false }
+            Op::Copies { of, at: Copies { count, rule: Rule::Along { points, smooth, closed, align } }, join, restyle: false }
         }
     }
 }
@@ -517,8 +560,8 @@ fn combine(op: &str, f: &mut Fields, steps: &Steps) -> Op {
 fn along(path: &[D3], count: u32, smooth: bool, closed: bool, align: usize) -> Vec<Copy> {
     let mut path = path.to_vec();
     path.dedup_by(|a, b| len(sub(*a, *b)) < 1e-12);
-    if path.len() < 2 {
-        return vec![Copy::at(Affine::at(path.first().copied().unwrap_or([0.0; 3])))];
+    if path.len() < 2 || count == 0 {
+        return vec![Copy::at(Affine::at(path.first().copied().unwrap_or([0.0; 3]))); count.min(1) as usize];
     }
     let gaps = if closed { count } else { (count - 1).max(1) };
     let share = |i: u32| i as f64 / gaps as f64;
@@ -563,48 +606,45 @@ fn along(path: &[D3], count: u32, smooth: bool, closed: bool, align: usize) -> V
 fn shape(op: &str, f: &mut Fields) -> Shape {
     let turn = |f: &mut Fields| {
         let start = f.number("startAngle", Some(0.0), Is::Within(-36000.0, 36000.0));
-        Turn { start, sweep: f.number("sweep", Some(360.0), Is::Within(0.1, 360.0)) }
+        Turn { start, sweep: f.number("sweep", Some(360.0), Is::Within(0.0, 360.0)) }
     };
     match op {
         "box" => {
-            let size = f.vector("size", None, Is::Length);
-            Shape::Box { size, corner_radius: f.number("cornerRadius", Some(0.0), Is::Reach), segments: f.segments([1; 3], [1; 3]) }
+            let size = ["width", "height", "depth"].map(|k| f.number(k, None, Is::Size));
+            Shape::Box { size, corner_radius: f.number("cornerRadius", Some(0.0), Is::Size), segments: f.segments([1; 3], [1; 3]) }
         }
         "sphere" => {
-            let radius = f.spread("radius", None, Is::Length);
+            let radius = f.spread("radius", None, Is::Size);
             let segments = f.segments([32, 16], [3, 2]);
             let turn = turn(f);
-            let start = f.number("startLatitude", Some(0.0), Is::Within(0.0, 179.9));
-            let latitude = Turn { start, sweep: f.number("latitudeSweep", Some(180.0), Is::Within(0.1, 180.0)) };
+            let start = f.number("startLatitude", Some(0.0), Is::Within(0.0, 180.0));
+            let latitude = Turn { start, sweep: f.number("latitudeSweep", Some(180.0), Is::Within(0.0, 180.0)) };
             Shape::Sphere { radius, segments, turn, latitude, capped: f.flag("capped", true) }
         }
         "cylinder" => {
-            let [top, bottom] = f.spread("radius", None, Is::Reach);
-            if top + bottom == 0.0 {
-                f.fail("`radius` must be above 0 at one end at least".into());
-            }
-            let height = f.number("height", None, Is::Length);
+            let [top, bottom] = f.spread("radius", None, Is::Size);
+            let height = f.number("height", None, Is::Size);
             let segments = f.segments_around(1);
             Shape::Cylinder { top, bottom, height, segments, turn: turn(f), capped: f.flag("capped", true) }
         }
         "cone" => {
-            let bottom = f.number("radius", None, Is::Length);
-            let height = f.number("height", None, Is::Length);
+            let bottom = f.number("radius", None, Is::Size);
+            let height = f.number("height", None, Is::Size);
             let segments = f.segments_around(1);
             Shape::Cylinder { top: 0.0, bottom, height, segments, turn: turn(f), capped: f.flag("capped", true) }
         }
         "torus" => {
-            let radius = f.number("radius", None, Is::Length);
-            let thickness = f.number("thickness", None, Is::Length);
-            if thickness >= radius {
+            let radius = f.number("radius", None, Is::Size);
+            let thickness = f.number("thickness", None, Is::Size);
+            if thickness >= radius && radius > 0.0 {
                 f.fail(format!("`thickness` is the radius of the ring itself and must be below `radius`, but it is {thickness} against {radius}"));
             }
             let segments = f.segments([16, 48], [3, 3]);
             Shape::Torus { radius, thickness, segments, turn: turn(f), capped: f.flag("capped", true) }
         }
         "torusKnot" => {
-            let radius = f.number("radius", None, Is::Length);
-            let thickness = f.number("thickness", None, Is::Length);
+            let radius = f.number("radius", None, Is::Size);
+            let thickness = f.number("thickness", None, Is::Size);
             let segments = f.segments([64, 8], [3, 3]);
             let windings: D2 = f.vector("windings", Some([2.0, 3.0]), Is::Within(1.0, 100.0));
             if windings.iter().any(|w| w.fract() != 0.0) {
@@ -613,30 +653,30 @@ fn shape(op: &str, f: &mut Fields) -> Shape {
             Shape::TorusKnot { radius, thickness, segments, windings }
         }
         "capsule" => {
-            let radius = f.number("radius", None, Is::Length);
-            Shape::Capsule { radius, height: f.number("height", None, Is::Length), segments: f.segments([16, 8], [3, 1]) }
+            let radius = f.number("radius", None, Is::Size);
+            Shape::Capsule { radius, height: f.number("height", None, Is::Size), segments: f.segments([16, 8], [3, 1]) }
         }
         "polyhedron" => {
             let shape = f.choice("shape", &["tetrahedron", "octahedron", "icosahedron", "dodecahedron"], None) as u32;
-            Shape::Polyhedron { shape, radius: f.number("radius", None, Is::Length), detail: f.count("detail", Some(0), 0, 64) }
+            Shape::Polyhedron { shape, radius: f.number("radius", None, Is::Size), detail: f.count("segments", Some(0), 0, 64) }
         }
-        "plane" => Shape::Plane { size: f.vector("size", None, Is::Length), segments: f.segments([1; 2], [1; 2]) },
+        "plane" => Shape::Plane { size: ["width", "height"].map(|k| f.number(k, None, Is::Size)), segments: f.segments([1; 2], [1; 2]) },
         "circle" => {
-            let radius = f.number("radius", None, Is::Length);
+            let radius = f.number("radius", None, Is::Size);
             let [segments] = f.segments([32], [3]);
             Shape::Circle { radius, segments, turn: turn(f) }
         }
         "ring" => {
-            let radius = f.number("radius", None, Is::Length);
-            let inner = f.number("innerRadius", None, Is::Length);
-            if inner >= radius {
-                f.fail(format!("`innerRadius` must be below `radius`, but it is {inner} against {radius}"));
+            let radius = f.number("radius", None, Is::Size);
+            let inner = f.number("innerRadius", None, Is::Size);
+            if inner > radius && radius > 0.0 {
+                f.fail(format!("`innerRadius` must not be above `radius`, but it is {inner} against {radius}"));
             }
             let segments = f.segments_around(1);
             Shape::Ring { radius, inner, segments, turn: turn(f) }
         }
         "lathe" => {
-            let mut points: Vec<D2> = f.points("points", 2);
+            let points: Vec<D2> = f.points("points", 2);
             if points.iter().any(|p| p[0] < 0.0) {
                 f.fail("`points` are [distance from the axis, height], so the first number of each can't be below 0".into());
             }
@@ -648,20 +688,18 @@ fn shape(op: &str, f: &mut Fields) -> Shape {
                 f.fail("`points` all lie in one place".into());
             }
             let smooth = f.flag("smooth", false);
-            let [segments, steps] = f.segments_around(8);
+            let [segments, steps] = f.segments_around(if smooth { STEPS } else { 1 });
             if points.len() as u64 * steps as u64 > MOST_ON_LINE {
                 f.fail(format!("`points` and `segments` make a line of more than {MOST_ON_LINE} points; use fewer"));
-            } else if smooth && distinct {
-                points = through(&points, false, steps);
-                points.iter_mut().for_each(|p| p[0] = p[0].max(0.0));
             }
-            Shape::Lathe { points, segments, turn: turn(f), capped: f.flag("capped", true) }
+            Shape::Lathe { points, smooth, steps, segments, turn: turn(f), capped: f.flag("capped", true) }
         }
         "tube" => {
             let points = f.points("points", 2);
-            let radius = f.number("radius", None, Is::Length);
-            let segments = f.segments([64, 8], [2, 3]);
+            let radius = f.number("radius", None, Is::Size);
+            let [steps, around] = f.segments([STEPS, 8], [1, 3]);
             let closed = f.flag("closed", false);
+            let stretches = points.len().max(2) as u32 - !closed as u32;
             let distinct = points.windows(2).filter(|w| len(sub(w[0], w[1])) > 1e-9).count();
             if !points.is_empty() && distinct + 1 < points.len() {
                 f.fail("`points` has two points in one place after each other; remove one".into());
@@ -669,21 +707,22 @@ fn shape(op: &str, f: &mut Fields) -> Shape {
             if closed && points.len() < 3 || closed && len(sub(points[0], points[points.len() - 1])) < 1e-9 {
                 f.fail("a closed tube needs 3 points or more, and joins the last to the first by itself; don't repeat the first".into());
             }
-            Shape::Tube { points, closed, radius, segments, capped: f.flag("capped", true) }
+            Shape::Tube { points, closed, radius, segments: [stretches * steps, around], even: false, capped: f.flag("capped", true) }
         }
         "extrude" => {
             let outline = outlines(f);
-            let depth = f.number("depth", None, Is::Length);
-            Shape::Extrude { outline, depth, bevel: bevel(f) }
+            let depth = f.number("depth", None, Is::Size);
+            Shape::Extrude { outline, depth, bevel: None }
         }
         "sweep" => {
             let outline = outlines(f);
-            let path = f.points("path", 2);
+            let path = f.points("points", 2);
             let smooth = f.flag("smooth", false);
             let closed = f.flag("closed", false);
-            let [segments] = f.segments([64], [2]);
             let twist = f.number("twist", Some(0.0), Is::Within(-36000.0, 36000.0));
-            let end_scale = f.number("endScale", Some(1.0), Is::Within(0.001, 1000.0));
+            let end_scale = f.number("endScale", Some(1.0), Is::Within(0.0, 1000.0));
+            let end_scale = if end_scale < LEAST { 0.0 } else { end_scale };
+            let [segments] = f.segments([if smooth || twist != 0.0 { STEPS } else { 1 }], [1]);
             if closed && (twist % 360.0 != 0.0 || end_scale != 1.0) {
                 f.fail("a closed sweep must end as it began: `twist` has to be whole turns of 360, and `endScale` has to be 1".into());
             }
@@ -693,56 +732,35 @@ fn shape(op: &str, f: &mut Fields) -> Shape {
         _ => {
             let sections = sections(f);
             let smooth = f.flag("smooth", false);
-            let [segments] = f.segments([8], [1]);
+            let [segments] = f.segments([if smooth { STEPS } else { 1 }], [1]);
             Shape::Loft { sections, smooth, segments, capped: f.flag("capped", true) }
         }
     }
 }
 
+/// Rows between two points of anything smooth, unless `segments` says.
+const STEPS: u32 = 8;
 const LEAST_TURNED: f64 = 1e-9;
 /// Corners of an outline, or points of a lathe's profile, once made smooth.
 const MOST_ON_LINE: u64 = 100_000;
 
-fn bevel(f: &mut Fields) -> Option<Bevel> {
-    let given = f.get("bevel")?;
-    let one;
-    let map = match given {
-        Json::Number(_) => {
-            one = vec![("size".to_string(), given.clone())];
-            &one
-        }
-        Json::Map(m) => m,
-        other => {
-            f.fail(format!("`bevel` must be a size, or an object with `size`, `thickness`, `offset` and `segments`, but it is {}", other.kind()));
-            return None;
-        }
-    };
-    let mut g = Fields::new(f.r, "a bevel", "`bevel`: ", map);
-    let size = g.number("size", None, Is::Reach);
-    let thickness = g.number("thickness", Some(size * 2.0), Is::Reach);
-    let offset = g.number("offset", Some(0.0), Is::Any);
-    let [segments] = g.segments([3], [1]);
-    g.done();
-    (size > 0.0 && thickness > 0.0).then_some(Bevel { size, thickness, offset, segments })
-}
-
 fn outlines(f: &mut Fields) -> Vec<Outline> {
     const MOST: usize = 1000;
-    match f.get("outline") {
+    match f.get("path") {
         Some(Json::List(l)) if l.first().is_some_and(|v| !is_point(v)) => {
             if l.len() > MOST {
-                f.fail(format!("`outline` takes up to {MOST} outlines, but it has {}", l.len()));
+                f.fail(format!("`path` takes up to {MOST} paths, but it has {}", l.len()));
                 return vec![];
             }
             f.r.hash.word(l.len() as u32);
-            l.iter().enumerate().filter_map(|(i, v)| outline(f, v, &format!("`outline` {}: ", i + 1))).collect()
+            l.iter().enumerate().filter_map(|(i, v)| outline(f, v, &format!("`path` {}: ", i + 1))).collect()
         }
         Some(v) => {
             f.r.hash.word(1);
-            outline(f, v, "`outline`: ").into_iter().collect()
+            outline(f, v, "`path`: ").into_iter().collect()
         }
         None => {
-            f.fail("it needs `outline`: a list of [x, y] points, {\"circle\": 1} or {\"rect\": [2, 1]}, or a list of those, where one inside another is a hole".into());
+            f.fail("it needs `path`: a list of [x, y] points, {\"circle\": 1} or {\"rect\": [2, 1]}, or a list of those, where one inside another is a hole".into());
             vec![]
         }
     }
@@ -767,16 +785,19 @@ fn outline(f: &mut Fields, v: &Json, within: &str) -> Option<Outline> {
     };
     let before = f.r.issues.len();
     let whole = format!("{}{within}", f.within);
-    let mut g = Fields::new(f.r, "an outline", &whole, map);
+    let mut g = Fields::new(f.r, "a path", &whole, map);
     let out = if g.has("circle") {
-        Outline::Circle { radius: g.spread("circle", None, Is::Length), segments: g.segments([32], [3])[0] }
+        Outline::Circle { radius: g.spread("circle", None, Is::Size), segments: g.segments([32], [3])[0] }
     } else if g.has("rect") {
-        Outline::Rect { size: g.vector("rect", None, Is::Length), corner_radius: g.number("cornerRadius", Some(0.0), Is::Reach), segments: g.segments([8], [1])[0] }
+        Outline::Rect { size: g.vector("rect", None, Is::Size), corner_radius: g.number("cornerRadius", Some(0.0), Is::Size), segments: g.segments([8], [1])[0] }
     } else {
-        Outline::Points { points: g.points("points", 3), smooth: g.flag("smooth", false), segments: g.segments([8], [1])[0] }
+        let points = g.points("points", 3);
+        let smooth = g.flag("smooth", false);
+        // Straight stretches have no use for it.
+        Outline::Points { points, smooth, segments: if smooth { g.segments([STEPS], [1])[0] } else { 1 } }
     };
     g.done();
-    if f.r.issues.len() == before {
+    if f.r.issues.len() == before && !out.is_nothing() {
         if out.corners() > MOST_ON_LINE {
             f.fail(format!("{within}it has more than {MOST_ON_LINE} corners; use fewer points or `segments`"));
         } else if let Err(e) = out.ring() {
@@ -790,7 +811,7 @@ fn sections(f: &mut Fields) -> Vec<Section> {
     let list = match f.get("sections") {
         Some(Json::List(l)) if (2..=1000).contains(&l.len()) => l,
         _ => {
-            f.fail("it needs `sections`, a list of 2 to 1000 such as {\"outline\": {\"circle\": 1}, \"at\": [0, 0, 2]}; without `turn` a section faces along z".into());
+            f.fail("it needs `sections`, a list of 2 to 1000 such as {\"path\": {\"circle\": 1}, \"position\": [0, 0, 2]}; without `rotation` a section faces along z".into());
             return vec![];
         }
     };
@@ -799,25 +820,28 @@ fn sections(f: &mut Fields) -> Vec<Section> {
     for (i, v) in list.iter().enumerate() {
         let within = format!("section {}: ", i + 1);
         let Json::Map(map) = v else {
-            f.fail(format!("{within}it must be an object with `outline` and `at`, but it is {}", v.kind()));
+            f.fail(format!("{within}it must be an object with `path` and `position`, but it is {}", v.kind()));
             continue;
         };
         let mut g = Fields::new(f.r, "a section", &within, map);
-        let given = g.get("outline");
+        let given = g.get("path");
         let outline = match given {
             Some(Json::List(l)) if l.first().is_some_and(|v| !is_point(v)) => {
-                g.fail("a section takes one `outline`, without holes; make a second loft for the hole and `subtract` it".into());
+                g.fail("a section takes one `path`, without holes; make a second loft for the hole and `subtract` it".into());
                 None
             }
-            Some(v) => outline(&mut g, v, "`outline`: "),
+            Some(v) => outline(&mut g, v, "`path`: "),
             None => {
-                g.fail("it needs `outline`".into());
+                g.fail("it needs `path`".into());
                 None
             }
         };
-        let place = placing(&mut g);
+        let place = placing(&mut g).unwrap_or_else(|| {
+            g.fail("a section's `scale` can't be 0; for a pointed end give its `path` a size of 0".into());
+            Affine::HOME
+        });
         if out.last().is_some_and(|o| len(sub(o.place.at, place.at)) < 1e-9) {
-            g.fail("it lies where the section before it does; move one of them with `at`".into());
+            g.fail("it lies where the section before it does; move one of them with `position`".into());
         }
         g.done();
         out.extend(outline.map(|outline| Section { outline, place }));

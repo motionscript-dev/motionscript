@@ -57,6 +57,14 @@ pub fn unit(a: D3) -> D3 {
     let l = len(a);
     if l > 0.0 { mul(a, 1.0 / l) } else { [0.0; 3] }
 }
+/// To about three digits, for people.
+pub fn rough(v: f64) -> f64 {
+    let mut by = 1.0;
+    while v * by < 100.0 && by < 1e12 {
+        by *= 10.0;
+    }
+    (v * by).round() / by
+}
 /// `a` with a length of one, or `or`, or up, if it has no direction: a normal has to point somewhere.
 pub fn unit_or(a: D3, or: D3) -> D3 {
     [unit(a), unit(or), [0.0, 1.0, 0.0]].into_iter().find(|n| *n != [0.0; 3]).unwrap()
@@ -224,6 +232,12 @@ impl Bounds {
 
     pub fn touches(&self, o: &Bounds, slack: f64) -> bool {
         (0..3).all(|i| self.lo[i] <= o.hi[i] + slack && o.lo[i] <= self.hi[i] + slack)
+    }
+
+    /// The axis it is widest along.
+    pub fn widest(&self) -> usize {
+        let wide = |k: usize| self.hi[k] - self.lo[k];
+        (0..3).fold(0, |a, b| if wide(b) > wide(a) { b } else { a })
     }
 
     pub fn size(&self) -> f64 {

@@ -5,7 +5,7 @@
 use super::Job;
 use super::offset::from_triangle;
 use super::surface::{Corner, Corners, Surface};
-use crate::fast::FastMap;
+use crate::fast::{FastMap, sort_numbers};
 use crate::math::*;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
@@ -169,10 +169,10 @@ impl<'a> Web<'a> {
             }
         }
         // Around the two there may be no corner next to both but those of the triangles that go.
-        near_from.sort_unstable();
+        sort_numbers(&mut near_from);
         near_from.dedup();
         let mut near_to: Vec<u32> = self.around[to as usize].iter().flat_map(|t| self.tri(*t as usize)).collect();
-        near_to.sort_unstable();
+        sort_numbers(&mut near_to);
         near_to.dedup();
         if gone == 0 || near_from.iter().filter(|v| near_to.binary_search(v).is_ok()).count() != gone + 1 {
             return None;
@@ -262,7 +262,7 @@ impl<'a> Web<'a> {
             for t in &self.around[to as usize] {
                 near.extend(self.tri(*t as usize).into_iter().filter(|v| *v != to));
             }
-            near.sort_unstable();
+            sort_numbers(&mut near);
             near.dedup();
             for v in near {
                 queue.push(self.ask(v, to));
@@ -326,7 +326,7 @@ pub fn simplify(s: Surface, most: Option<u32>, error: Option<f64>, job: &mut Job
         let why = if error.is_some() { "fewer would move it by more than `error`" } else { "its edges, parts and seams need them" };
         job.note(format!("{} triangles are left, and not {most}: {why}", tris.len()));
     }
-    job.note(format!("from {before} triangles to {}, which moves the surface by up to {:.2e}", tris.len(), web.moved()));
+    job.note(format!("from {before} triangles to {}, which moves the surface by up to {}", tris.len(), rough(web.moved())));
     let mut out = Surface::of_corners(points, tris, looks, own, &style, s.styles.clone());
     out.open = s.open;
     Ok(out)
