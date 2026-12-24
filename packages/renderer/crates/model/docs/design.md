@@ -13,6 +13,8 @@ A shape that nothing cuts skips 3 and is drawn with the vertices the renderer al
 
 One step for the whole recipe: 1, 2 or 5 times a power of ten, the finest that keeps the model below 2^26 steps. A power of two would be a little finer, but then 0.1 is off the grid, and walls meant to be flush miss each other by a step.
 
+A cut piece that is repeated isn't cut again, only moved, and copy n goes to n times the step, rounded once. So a long row ends where it should. Where a face of one copy meets one of the next, both are put in the same place, whatever their widths rounded to.
+
 ## When a cut goes wrong
 
 A rounded solid can fold over itself by about a step. A solid is cut only by the others, never by itself, and that keeps the sum closed whatever its folds do. If the result still can't be filled, everything is cut by everything once more, which is slower and always works; `Report::fallbacks` counts it, and the tests allow one in 500. If too much overlaps in one place the recipe is refused with a reason.

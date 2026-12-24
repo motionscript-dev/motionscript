@@ -170,7 +170,7 @@ pub fn make(recipe: &Recipe) -> Result<Model, Issue> {
         made: FastMap::default(),
     };
     let root = m.space(recipe.steps.len() - 1)?;
-    m.unit = grid_step(m.spaces.iter().flat_map(|s| s.pieces.iter().map(|p| reach(p, &s.leaves))).fold(0.0, f64::max));
+    m.unit = grid_step(m.spaces.iter().flat_map(|s| s.pieces.iter().map(|p| m.reach(s, p))).fold(0.0, f64::max));
     let mut pieces = Vec::new();
     for i in 0..m.spaces[root].pieces.len() {
         pieces.push(match &m.spaces[root].pieces[i].what {
@@ -195,31 +195,36 @@ fn grid_step(size: f64) -> f64 {
         .unwrap_or(1e10)
 }
 
-/// How far a corner can lie from the first shape's middle, in any direction, while this is being cut.
-fn reach(item: &Item, leaves: &[Leaf]) -> f64 {
-    fn first(item: &Item, leaves: &[Leaf]) -> D3 {
-        match &item.what {
-            What::Leaf(l) => leaves[*l].place.at,
-            What::Copied { place, .. } => place.at,
-            What::Op { of, .. } | What::Apart(of) => first(&of[0], leaves),
-        }
-    }
-    fn all(item: &Item, b: &mut Bounds) {
-        b.join(&item.bounds);
-        if let What::Op { of, .. } | What::Apart(of) = &item.what {
-            of.iter().for_each(|i| all(i, b));
-        }
-    }
-    if !matches!(item.what, What::Op { .. }) {
-        return 0.0;
-    }
-    let mut b = Bounds::EMPTY;
-    all(item, &mut b);
-    b.add(first(item, leaves));
-    b.size()
-}
-
 impl Maker<'_> {
+    /// Where the frame it is cut in has its origin: that of the first shape in it.
+    fn origin(&self, space: &Space, item: &Item) -> D3 {
+        match &item.what {
+            What::Leaf(l) => space.leaves[*l].place.at,
+            What::Copied { space: from, piece, place, .. } => {
+                let from = &self.spaces[*from];
+                place.point(self.origin(from, &from.pieces[*piece]))
+            }
+            What::Op { of, .. } | What::Apart(of) => self.origin(space, &of[0]),
+        }
+    }
+
+    /// How far a corner can lie from that origin, in any direction, while this is being cut.
+    fn reach(&self, space: &Space, item: &Item) -> f64 {
+        fn all(item: &Item, b: &mut Bounds) {
+            b.join(&item.bounds);
+            if let What::Op { of, .. } | What::Apart(of) = &item.what {
+                of.iter().for_each(|i| all(i, b));
+            }
+        }
+        if !matches!(item.what, What::Op { .. }) {
+            return 0.0;
+        }
+        let mut b = Bounds::EMPTY;
+        all(item, &mut b);
+        b.add(self.origin(space, item));
+        b.size()
+    }
+
     fn issue(&self, step: usize, message: impl Into<String>) -> Issue {
         Issue { step: Some(self.recipe.steps[step].name.clone()), message: message.into() }
     }
@@ -355,7 +360,7 @@ fn copy(space: usize, inner: &Space, c: &Copy, around: &Affine, (look, over): (&
         look: over.copied().unwrap_or_default().or(&Seen { uv: l.look.uv.map(|(u, a)| (u, place.after(&a))), ..l.look }).or(look),
         ..l.clone()
     }));
-    let hop = (c.hop.0 != 0.0).then(|| (c.hop.0, around.dir(c.hop.1)));
+    let hop = (c.hop.1 != [0.0; 3]).then(|| (c.hop.0, around.dir(c.hop.1)));
     items.extend(inner.pieces.iter().enumerate().map(|(piece, p)| Item {
         bounds: p.bounds.through(&place),
         what: match &p.what {
@@ -480,7 +485,6 @@ fn clusters(items: Vec<Item>, slack: f64) -> Vec<Vec<Item>> {
 mod cutting {
     use super::*;
     use crate::boolean::{Expr, evaluate};
-    use crate::exact::V3;
     use crate::solid::{round, snap};
 
     impl Maker<'_> {
@@ -578,21 +582,44 @@ mod cutting {
         };
         out.verts.iter_mut().for_each(|v| *v = m.map(|r| r[0] * v[0] + r[1] * v[1] + r[2] * v[2]));
         let hops: Vec<(f64, D3)> = hops.iter().map(|(n, d)| (*n, mul(to.dir(*d), 1.0 / unit))).collect();
-        let by: V3 = std::array::from_fn(|k| {
-            let (lo, hi) = out.verts.iter().fold((i32::MAX, i32::MIN), |(lo, hi), v| (lo.min(v[k]), hi.max(v[k])));
-            let wide = (hi - lo) as f64;
-            let mut rest = all.at[k] / unit;
-            let mut sum = 0;
-            for (n, d) in &hops {
-                rest -= n * d[k];
-                // Copies meant to stand side by side do, whichever way their width was rounded.
-                let step = if (d[k].abs() - wide).abs() < 1.5 { wide as i32 * d[k].signum() as i32 } else { round(d[k]) };
-                sum += *n as i32 * step;
-            }
+        for k in 0..3 {
+            let hopped: f64 = hops.iter().map(|(n, d)| n * d[k]).sum();
+            let rest = all.at[k] / unit - hopped;
             // Mirrored about a plane, which must itself be on the grid for the halves to meet.
-            sum + if m[k].contains(&-1) { 2 * round(rest / 2.0) } else { round(rest) }
-        });
-        out.verts.iter_mut().for_each(|v| (0..3).for_each(|k| v[k] += by[k]));
+            let rest = if m[k].contains(&-1) { 2.0 * round(rest / 2.0) } else { round(rest) };
+            let Some((n, step)) = hops.iter().map(|(n, d)| (*n, d[k])).find(|h| h.1.abs() > 3.0) else {
+                out.verts.iter_mut().for_each(|v| v[k] = (v[k] as f64 + rest + round(hopped)) as i32);
+                continue;
+            };
+            let others = hopped - n * step;
+            let to = flush(out.verts.iter().map(|v| v[k]).collect(), step);
+            for v in &mut out.verts {
+                let (level, copies) = to[&v[k]];
+                v[k] = (level as f64 + rest + round(others + (n + copies as f64) * step)) as i32;
+            }
+        }
+        out
+    }
+
+    /// Which of the levels meet one of the next copy, a step on: that level, and how many copies on it is that none
+    /// follows from there. Both copies put it where the last one of those has it, so they meet however it is rounded.
+    fn flush(mut levels: Vec<i32>, step: f64) -> FastMap<i32, (i32, u32)> {
+        levels.sort_unstable();
+        levels.dedup();
+        if step < 0.0 {
+            levels.reverse();
+        }
+        let mut out: FastMap<i32, (i32, u32)> = FastMap::default();
+        let mut from = 0;
+        for &c in &levels {
+            let off = |a: i32| (c as f64 - a as f64 - step) * step.signum();
+            while off(levels[from]) >= 1.5 {
+                from += 1;
+            }
+            let near = levels[from..].iter().take_while(|a| off(**a) > -1.5).min_by(|a, b| off(**a).abs().total_cmp(&off(**b).abs()));
+            let on = near.map_or((c, 0), |a| (out[a].0, out[a].1 + 1));
+            out.insert(c, on);
+        }
         out
     }
 
@@ -605,6 +632,18 @@ mod cutting {
             assert_eq!(grid_step(8.0), 2e-7);
             assert_eq!(grid_step(60.0), 1e-6);
             assert!(grid_step(0.0) > 0.0);
+        }
+
+        #[test]
+        fn levels_that_meet_the_next_copy() {
+            let of = |levels: &[i32], step: f64| {
+                let to = flush(levels.to_vec(), step);
+                levels.iter().map(|l| to[l]).collect::<Vec<_>>()
+            };
+            assert_eq!(of(&[0, 20, 100], 99.4), [(0, 0), (20, 0), (0, 1)]);
+            assert_eq!(of(&[0, 20, 100], -100.6), [(100, 1), (20, 0), (100, 0)]);
+            assert_eq!(of(&[0, 50, 101], 50.4), [(0, 0), (0, 1), (0, 2)]);
+            assert_eq!(of(&[0, 100], 90.0), [(0, 0), (100, 0)]);
         }
     }
 }
