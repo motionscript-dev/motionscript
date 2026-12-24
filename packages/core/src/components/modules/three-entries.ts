@@ -6,6 +6,7 @@ import { lerpOptionalVector3, resolveOptionalVector3, resolveVector3, type Vecto
 import type { Type } from "@/components/factory/api";
 import type { Extent3D } from "@/components/trees/three/node3d";
 import { Types, type EntryOptions } from "@/components/factory/types";
+import type { TweenFn } from "@/props/host";
 import { lerpNumber } from "@/tween/lerp";
 
 /** The 3D tree's entries that start unset: the renderer's own default applies until one is given. */
@@ -14,7 +15,7 @@ export function optional<T>(): Type<T | undefined> {
     return Types.custom<T | undefined>(undefined);
 }
 
-type Lerp<T> = (from: T | undefined, to: T | undefined, t: number) => T | undefined;
+type Lerp<T> = TweenFn<T | undefined>;
 
 /** `lerp` between two values that are set. Nothing says where to start from an unset one, so it holds and changes at the end. */
 const held = <T>(lerp: (from: T, to: T, t: number) => T): Lerp<T> => (from, to, t) => (from === undefined || to === undefined ? (t < 1 ? from : to) : lerp(from, to, t));

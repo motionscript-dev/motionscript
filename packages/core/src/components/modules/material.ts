@@ -11,6 +11,8 @@ import { Types } from "@/components/factory/types";
 import { lerpStageShader, resolveStageShader, type StageShader3D, type StageShaderResolved3D } from "@/components/modules/shader3d";
 import { defined, optionalColor, optionalNumber } from "@/components/modules/three-entries";
 
+const SHORTHAND_KEYS = [...BASIC_KEYS, "material", "surface"] as const;
+
 // A layer's opacity is not drawn: the surface's own `opacity` is. A hint for a host only: `resolveFill3D` drops nothing.
 const SURFACE_LIMITS: FillLimits = { opacity: false };
 
@@ -22,10 +24,14 @@ export const state = {
     metalness: optionalNumber({ min: 0, max: 1, step: 0.01, lerp: lerpBasic3D("metalness") }),
     emission: optionalColor(lerpBasic3D("emission")),
     emissionStrength: optionalNumber({ min: 0, step: 0.1, lerp: lerpBasic3D("emissionStrength") }),
-    material: Types.custom<Material3D | undefined>(undefined, { lerp: lerpMaterial3D, kind: "material3d", properties: materialProperties() }),
-    parts: Types.custom<MaterialParts3D | undefined>(undefined, { lerp: lerpParts3D, kind: "materialParts3d" }),
+    material: Types.custom<Material3D | undefined>(undefined, { lerp: (from, to, t, mesh) => lerpMaterial3D(from, to, t, mesh ? defined(mesh, BASIC_KEYS) : undefined), kind: "material3d", properties: materialProperties() }),
+    parts: Types.custom<MaterialParts3D | undefined>(undefined, { lerp: (from, to, t, mesh) => lerpParts3D(from, to, t, mesh ? meshMaterial(mesh) : undefined), kind: "materialParts3d" }),
     surface: surfaceEntry(),
 };
+
+function meshMaterial(mesh: object): Material3D {
+    return resolveMaterialShorthand3D(defined<MaterialShorthand3D>(mesh, SHORTHAND_KEYS));
+}
 
 /** What a component with this `state` had before engine 2: put it in the spec's `removed`. */
 export const removed = MOVED_FROM_MESH;
@@ -68,7 +74,8 @@ export const commands = commandsFor(state, {
             if (part) {
                 const from = { ...s.parts, [part]: beneath(s, part, { ...basics, ...options }) };
                 const to = { ...from, [part]: changeMaterial3D(from[part] as LitMaterial3D, { ...basics, ...options }) };
-                return timeline.animate((t) => ({ parts: lerpParts3D(from, to, t) }));
+                const mesh = whole(s);
+                return timeline.animate((t) => ({ parts: lerpParts3D(from, to, t, mesh) }));
             }
             const own = s.material as LitMaterial3D | undefined;
             const flat: Record<string, unknown> = {};
@@ -83,19 +90,17 @@ export const commands = commandsFor(state, {
     },
 });
 
-/** What `part` is made of now, with each value `changes` names filled in from the mesh: where a tween of them starts. */
+/** What `part` is made of now, with each value `changes` names filled in from the mesh, so that a change inside a group starts from the mesh's. */
 function beneath(s: MaterialState, part: string, changes: LitMaterial3D): Material3D {
     const own = s.parts?.[part] ?? {};
     if (own.type !== undefined) return own;
-    const mesh = resolveMaterialShorthand3D(shorthand(s)) as LitMaterial3D;
+    const mesh = whole(s) as LitMaterial3D;
     const out: Record<string, unknown> = { ...own };
     for (const key of Object.keys(changes)) out[key] ??= mesh[key as keyof LitMaterial3D];
     return out as LitMaterial3D;
 }
 
 type MaterialState = Values<typeof state>;
-
-const SHORTHAND_KEYS = [...BASIC_KEYS, "material", "surface"] as const;
 
 /** The entries that are set, as a material shorthand. */
 export function shorthand(s: MaterialState): MaterialShorthand3D {
@@ -111,7 +116,7 @@ export function mesh(s: MaterialState, geometry: Geometry3D | undefined): Graphi
 
 /** The mesh's own material, without its parts'. */
 export function whole(s: MaterialState): Material3D {
-    return resolveMaterialShorthand3D(shorthand(s));
+    return meshMaterial(s);
 }
 
 /** A points material: the given one, or the fill's colour and picture with what a point cloud reads. */

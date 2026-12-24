@@ -79,6 +79,25 @@ describe("a 3D node's own commands", () => {
         expect(halfway({ segments: 3 }).segments).toBeUndefined();
     });
 
+    it("starts metalness at all a picture of it shows, and one more of it changes nothing", () => {
+        const material = { maps: { orm: "orm.png" } };
+        const metalness = (type: string, args: Record<string, unknown>, at: number) => after([command(type, "box", args)], at, { box: { material } }).box.metalness;
+        for (const [type, args] of [["to", { metalness: 1 }], ["materialTo", { metalness: 1 }]] as const) {
+            for (const at of [0.001, 0.5, 1]) expect(metalness(type, args, at), `${type} at ${at}`).toBe(1);
+        }
+        expect(metalness("to", { metalness: 0 }, 0.25)).toBe(0.75);
+        const { box } = after([command("materialTo", "box", { part: "top", metalness: 1 })], 0.5, { box: { material } });
+        expect((box.parts!.top as LitMaterial3D).metalness).toBe(1);
+    });
+
+    it("starts a value `material` or a part doesn't state at the mesh's own", () => {
+        const props = { fill: "#0000ff", roughness: 0.5 };
+        const { box } = after([command("to", "box", { material: { fill: "#ff0000", roughness: 1 } })], 0.5, { box: { ...props, material: {} } });
+        expect(box.material).toEqual({ fill: [0.5, 0, 0.5, 1], roughness: 0.75 });
+        const { box: other } = after([command("to", "box", { parts: { top: { roughness: 1 } } })], 0.5, { box: props });
+        expect(other.parts).toEqual({ top: { roughness: 0.75 } });
+    });
+
     it("changes a value where it is written: in `material`, when that states it", () => {
         const { box } = after([command("materialTo", "box", { roughness: 1 })], 0.5, { box: { material: { roughness: 0 } } });
         expect([box.roughness, (box.material as LitMaterial3D).roughness]).toEqual([undefined, 0.5]);

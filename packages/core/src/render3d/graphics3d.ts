@@ -196,7 +196,7 @@ function pickShape(source: object): object {
  *
  * Transforms and most material values are cheap in-place writes. Geometry parameters are not (three geometries are
  * immutable, so tweening `.box({ width })` reallocates every frame): scale the object instead. Fields marked
- * "structural" on `MaterialCommon3D` recompile the shader and should be set once.
+ * "structural" on `MaterialCommon3D` switch the shader rather than tween.
  */
 export class Graphics3D {
     private _ops: Graphics3DOp[] = [];

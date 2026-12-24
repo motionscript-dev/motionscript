@@ -21,6 +21,7 @@ interface Recorded {
     images: string[];
     videos?: string[];
     subtrees: unknown[];
+    /** Without what there is to compile (`looks.test.ts`). */
     loaders: { key: string; load: LoaderFn }[];
 }
 
@@ -29,7 +30,7 @@ function recordingScope(): { scope: AssetScope; recorded: Recorded } {
     const scope = {
         image: (src: string) => { recorded.images.push(src); },
         subtree: (node: unknown) => { recorded.subtrees.push(node); },
-        loader: (key: string, load: LoaderFn) => { recorded.loaders.push({ key, load }); },
+        loader: (key: string, load: LoaderFn) => { if (!key.startsWith('look3d:')) recorded.loaders.push({ key, load }); },
         video: (src: string) => { (recorded.videos ??= []).push(src); },
         fill: (fills: FillResolved | readonly FillResolved[]) => {
             for (const fill of Array.isArray(fills) ? fills : [fills]) declareFill(fill as FillResolved, scope);

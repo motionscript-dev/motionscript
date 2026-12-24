@@ -147,6 +147,13 @@ describe("a value a 3D node doesn't have", () => {
         ]);
     });
 
+    it("is found inside a material and a part's too", () => {
+        const material = { type: "standard", color: "red", coat: { amout: 1, amount: undefined } };
+        const parts = { Tyre: { film: { thick: 300 } }, Glass: { glass: {} } };
+        const issues = built(comp([row("view", "canvas3d"), row("ball", "sphere3d", { material, parts }, "view")], [])).timeline.issues();
+        expect(issues.map((issue) => /`(.+?)`/.exec(issue.message)![1])).toEqual(["material.type", "material.color", "material.coat.amout", "parts.Tyre.film.thick"]);
+    });
+
     it("leaves the rest of the row and the command to draw", () => {
         const clip = built(scene);
         clip.seek(2);

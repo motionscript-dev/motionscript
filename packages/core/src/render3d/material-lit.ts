@@ -1,4 +1,4 @@
-import type { Color } from "@/attributes/shape/fill/color/parser";
+import { isColorString, type Color } from "@/attributes/shape/fill/color/parser";
 import { colorOps } from "@/attributes/shape/fill/lerp";
 import { lerpFill3D, resolveFill3D, type Fill3D, type ResolvedFill3D } from "./fill3d";
 import type { LitMaterial3D, Material3D, MaterialOptions3D } from "./material";
@@ -84,9 +84,15 @@ function lerpFields(fields: Readonly<Record<string, MaterialField>>, from: Bag, 
     return out;
 }
 
-/** The tween of one of a mesh's own six values: from unset it starts at what an unset one is drawn as. */
+/** How much metal there is where nobody says: all a picture of it shows. */
+const unsaidMetalness = (maps: unknown): number => (isObject(maps) && (maps.metalness ?? maps.orm) !== undefined ? 1 : 0);
+
+/** The tween of one of a mesh's own six values: from unset it starts at what an unset one is drawn as on `mesh`. */
 export function lerpBasic3D<K extends keyof typeof BASIC_FIELDS>(name: K) {
-    return <T>(from: T, to: T, t: number): T => lerpField(BASIC_FIELDS[name], from, to, t) as T;
+    return <T>(from: T, to: T, t: number, mesh?: unknown): T => {
+        const unset = name === "metalness" ? unsaidMetalness((mesh as { material?: LitMaterial3D } | undefined)?.material?.maps) : undefined;
+        return lerpField(BASIC_FIELDS[name], from ?? unset, to ?? unset, t) as T;
+    };
 }
 
 /** A group that isn't there, beside one that is: the same, and none of it. */
@@ -95,29 +101,56 @@ function lerpGroup(name: MaterialGroup, from: unknown, to: unknown, t: number): 
     if (!isObject(there) || (from !== undefined && !isObject(from)) || (to !== undefined && !isObject(to))) return t < 1 ? from : to;
     const fields: Readonly<Record<string, MaterialField>> = MATERIAL_GROUPS[name];
     const none = (like: Bag): Bag => ("amount" in fields ? { ...like, amount: 0 } : {});
-    return lerpFields(fields, (from as Bag | undefined) ?? none(to as Bag), (to as Bag | undefined) ?? none(from as Bag), t);
+    let a = (from as Bag | undefined) ?? none(to as Bag), b = (to as Bag | undefined) ?? none(from as Bag);
+    if (name === "glass" && (a.tintDepth ?? b.tintDepth) !== undefined) {
+        const said = (glass: Bag): Bag => ({ ...glass, tintDepth: glass.tintDepth ?? glass.thickness ?? 0 });
+        a = said(a);
+        b = said(b);
+    }
+    const out = lerpFields(fields, a, b, t);
+    if (name === "maps" && (a.size === undefined) !== (b.size === undefined)) {
+        // How big a tile is that is told by the uvs is only known to who draws the mesh, so it changes at the end.
+        const held = t < 1 ? a : b;
+        out.size = held.size;
+        out.repeat = held.repeat;
+    }
+    return out;
 }
 
-/** One material on its way to another, value by value: numbers and colours move, a group comes up from nothing, a picture or a switch changes at the end. */
-export function lerpMaterial3D<T extends Material3D | undefined>(from: T, to: T, t: number): T {
+/** One material on its way to another, value by value: numbers and colours move, a group comes up from nothing, a picture or a switch changes at the end. What neither says is `under` both: the mesh's own values. */
+export function lerpMaterial3D<T extends Material3D | undefined>(from: T, to: T, t: number, under?: LitMaterial3D): T {
     if (from === to || t >= 1) return to;
     if (t <= 0) return from;
     if ((from && !isLitMaterial3D(from)) || (to && !isLitMaterial3D(to))) return from;
-    const a = (from ?? {}) as Bag, b = (to ?? {}) as Bag;
+    const drawn = (side: T): Bag => layMaterial3D(under ?? {}, (side ?? {}) as LitMaterial3D) as Bag;
+    const a = drawn(from), b = drawn(to);
     const out: Bag = {};
-    for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    for (const key of new Set([...Object.keys(from ?? {}), ...Object.keys(to ?? {})])) {
         if (isGroup(key)) out[key] = lerpGroup(key, a[key], b[key], t);
         else if (key === "layers") out[key] = lerpMaterialLayers3D(a[key] as never, b[key] as never, t);
-        else if (key === "fill") out[key] = lerpFill3D((a[key] ?? b[key]) as Fill3D, (b[key] ?? a[key]) as Fill3D, t);
+        else if (key === "fill") out[key] = lerpFill3D((a[key] ?? "#ffffff") as Fill3D, (b[key] ?? "#ffffff") as Fill3D, t);
+        else if (key === "metalness") out[key] = lerpField(FIELDS[key], a[key] ?? unsaidMetalness(a.maps), b[key] ?? unsaidMetalness(b.maps), t);
         else out[key] = lerpFields(FIELDS, { [key]: a[key] }, { [key]: b[key] }, t)[key];
     }
     return out as T;
 }
 
-/** The materials of a mesh's parts, part by part; one that is new or goes changes at the end. */
-export function lerpParts3D(from: Readonly<Record<string, Material3D>> | undefined, to: Readonly<Record<string, Material3D>> | undefined, t: number): Readonly<Record<string, Material3D>> | undefined {
-    if (!from || !to || t >= 1) return t < 1 ? from : to;
-    return Object.fromEntries(Object.entries(from).map(([part, material]) => [part, Object.hasOwn(to, part) ? lerpMaterial3D(material, to[part], t) : material]));
+type Parts = Readonly<Record<string, Material3D>>;
+
+/** The materials of a mesh's parts, part by part. One that is new or goes changes from or to what `mesh` is made of; without it, at the end. */
+export function lerpParts3D(from: Parts | undefined, to: Parts | undefined, t: number, mesh?: Material3D): Parts | undefined {
+    if (t >= 1 || from === to) return to;
+    if (t <= 0) return from;
+    if (!mesh) {
+        if (!from || !to) return from;
+        return Object.fromEntries(Object.entries(from).map(([part, material]) => [part, Object.hasOwn(to, part) ? lerpMaterial3D(material, to[part], t) : material]));
+    }
+    const between = (a: Material3D, b: Material3D): Material3D => {
+        // What neither says stays unsaid, so that it follows the mesh while they move.
+        if (a.type === undefined && b.type === undefined && isLitMaterial3D(mesh)) return lerpMaterial3D(a, b, t, mesh);
+        return lerpMaterial3D(partMaterial3D(mesh, a), partMaterial3D(mesh, b), t);
+    };
+    return Object.fromEntries([...new Set([...Object.keys(from ?? {}), ...Object.keys(to ?? {})])].map((part) => [part, between(from?.[part] ?? {}, to?.[part] ?? {})]));
 }
 
 const FIELDS: Readonly<Record<string, MaterialField>> = { ...COMMON_FIELDS, ...OWN_FIELDS, ...BASIC_FIELDS };
@@ -187,6 +220,10 @@ const resolved = new WeakMap<LitMaterial3D, ResolvedLitMaterial3D>();
 
 /** `material` as a backend draws it. The same object gives the same answer: a material is a value, never changed in place. */
 export function resolveLitMaterial3D(material: LitMaterial3D): ResolvedLitMaterial3D {
+    if (!isObject(material)) {
+        const issues = [{ at: "material", message: `A material is a group of values, not ${JSON.stringify(material)}: write \`material: { … }\`, or leave it out.` }];
+        return { ...resolve({}), issues };
+    }
     let out = resolved.get(material);
     if (!out) resolved.set(material, (out = resolve(material)));
     return out;
@@ -196,7 +233,12 @@ export function resolveLitMaterial3D(material: LitMaterial3D): ResolvedLitMateri
 const OWN_PLACE = ["repeat", "offset", "rotation", "center"] as const;
 const SHARED_PLACE = ["size", "repeat", "offset", "rotation", "projection", "sharpness"] as const;
 /** What only a lit surface has. */
-const LIT_ONLY = ["coat", "sheen", "glass", "brushed", "film", "mirror", "layers"] as const;
+const LIT_ONLY = ["coat", "sheen", "glass", "brushed", "film", "mirror", "layers", "roughness", "metalness", "environment", "ior", "maps.roughness", "maps.metalness"] as const;
+/** What a surface that isn't lit doesn't draw. */
+const UNDRAWN = {
+    toon: LIT_ONLY,
+    unlit: [...LIT_ONLY, "emission", "emissionStrength", "maps.orm", "maps.occlusion", "maps.normal", "maps.emission", "relief.normal", "relief.occlusion"],
+} as const;
 const NONE: Bag = {};
 
 function resolve(material: LitMaterial3D): ResolvedLitMaterial3D {
@@ -204,6 +246,7 @@ function resolve(material: LitMaterial3D): ResolvedLitMaterial3D {
     const issue = (at: string, message: string) => void issues.push({ at, message });
     const m = material as Bag;
     unknownKeys(m, issue);
+    for (const [key, field] of Object.entries(COMMON_FIELDS)) if (key !== "opacity") checked(key, field, m[key], issue);
 
     const group = (name: MaterialGroup): Bag | undefined => {
         const given = m[name];
@@ -213,10 +256,7 @@ function resolve(material: LitMaterial3D): ResolvedLitMaterial3D {
             issue(name, `\`${name}\` is a group of values, not ${JSON.stringify(given)}: write \`${name}: { ${first}: … }\`.`);
             return undefined;
         }
-        for (const key in given) {
-            if (given[key] === undefined || Object.hasOwn(MATERIAL_GROUPS[name], key)) continue;
-            issue(`${name}.${key}`, `\`${name}\` has no \`${key}\`; it has ${list(Object.keys(MATERIAL_GROUPS[name]))}.`);
-        }
+        unknownGroupKeys(name, given, issue);
         return given;
     };
     const read = (at: string, field: MaterialField, value: unknown) => checked(at, field, value, issue);
@@ -227,7 +267,8 @@ function resolve(material: LitMaterial3D): ResolvedLitMaterial3D {
     const picture = (at: string, value: unknown, holds: "color" | "data"): Texture3D | undefined => textureOf(at, value, holds, issue);
     const map = (key: keyof typeof MATERIAL_GROUPS.maps, holds: "color" | "data" = "data") => picture(`maps.${key}`, maps[key], holds);
 
-    const fill = fillOf(m.fill as Fill3D | undefined);
+    const fill = fillOf(m.fill, issue);
+    const color3 = (at: string, value: unknown): Color | undefined => colorOf(at, value, issue);
     let color = map("color", "color");
     if (fill.map !== undefined) {
         if (color !== undefined) issue("fill", "`fill` and `maps.color` are both pictures: only `fill` is drawn. Keep one, and tint `maps.color` with a colour in `fill`.");
@@ -248,21 +289,35 @@ function resolve(material: LitMaterial3D): ResolvedLitMaterial3D {
     if (relief.height !== 0 && !height) issue("relief.height", "`relief.height` moves the surface by a picture of heights, and there is none: give `maps: { height: … }`, a picture or a noise.");
 
     const coats = group("coat"), sheens = group("sheen"), glasses = group("glass"), brushes = group("brushed"), films = group("film"), mirrors = group("mirror");
-    if (glasses && glasses.thickness === undefined) {
-        issue("glass.thickness", "Glass needs to know how much of it light crosses: add `glass: { thickness: … }` in the mesh's units (the wall of a bottle, the whole of a marble), or `thickness: 0` for a thin pane. It is drawn as a thin pane.");
-    }
     if (glasses && typeof m.metalness === "number" && m.metalness > 0.5) issue("glass", `No light goes through metal, and \`metalness\` is ${m.metalness}: leave \`metalness\` out of glass.`);
     const thickness = glasses ? number("glass", glasses, "thickness") : 0;
-    const tintDepth = glasses?.tintDepth === undefined ? thickness || 1 : number("glass", glasses, "tintDepth");
+    const tintDepth = glasses?.tintDepth === undefined ? thickness : number("glass", glasses, "tintDepth");
+    if (glasses?.tint !== undefined && glasses.tintDepth !== undefined) {
+        if (tintDepth <= 0) issue("glass.tintDepth", "`glass.tintDepth` is how deep light goes before it has the `tint`, and more than 0: leave it out for one `thickness`. It is drawn so.");
+        else if (thickness === 0) issue("glass.thickness", "`glass.tint` is what is left of the light `tintDepth` deep in the glass, and light crosses none of it: add `thickness`, in the mesh's units, or leave `tintDepth` out to tint a thin pane.");
+    }
     const filmed = pairOf(films && read("film.thickness", MATERIAL_GROUPS.film.thickness, films.thickness), 400);
+    const thickest = Math.max(...filmed);
+    if (thickest > 0 && thickest < 10) issue("film.thickness", `\`film.thickness\` is ${JSON.stringify(films!.thickness)}, and counts in nanometres: a soap film is some 400, so for ${thickest} micrometres write ${+(thickest * 1000).toFixed(3)}.`);
 
     const { layers, issues: painted } = checkMaterialLayers3D(m.layers);
     painted.forEach((message) => issue("layers", message));
     const shading = own("shading") as ResolvedLitMaterial3D["shading"];
+    const mapped = (key: string) => maps[key] !== undefined && maps[key] !== null && maps[key] !== "";
     if (shading !== "lit") {
-        const unused = LIT_ONLY.filter((key) => m[key] !== undefined);
+        const unused = UNDRAWN[shading].filter((path) => {
+            const [key, inside] = path.split(".");
+            return inside === undefined ? m[key] !== undefined : isObject(m[key]) && m[key][inside] !== undefined;
+        });
         if (unused.length) issue("shading", `A surface with \`shading: "${shading}"\` draws no ${list(unused, "or")}: leave ${unused.length > 1 ? "them" : "it"} out, or leave \`shading\` out for real light.`);
     }
+    if (shading !== "unlit") {
+        if (mapped("emission") && !isNoiseTexture3D(maps.emission as Texture3D) && m.emission === undefined) issue("maps.emission", "`maps.emission` is multiplied by `emission`, which is black unless you say so, so it gives no light: add `emission: \"#ffffff\"`.");
+        if (m.emissionStrength !== undefined && m.emission === undefined && !mapped("emission")) issue("emissionStrength", "`emissionStrength` multiplies `emission`, and there is none: add `emission`, the colour of the light.");
+        if (reliefs?.normal !== undefined && !mapped("normal")) issue("relief.normal", "`relief.normal` is how strongly `maps.normal` tilts the surface, and there is none: add `maps: { normal: … }`, or leave it out.");
+        if (reliefs?.occlusion !== undefined && !mapped("occlusion") && !mapped("orm")) issue("relief.occlusion", "`relief.occlusion` is how strongly `maps.occlusion` darkens, and there is none: add `maps: { occlusion: … }` or `orm`, or leave it out.");
+    }
+    if (mapped("height") && reliefs?.height === undefined) issue("maps.height", "`maps.height` moves nothing until `relief` says how far: add `relief: { height: … }` in the mesh's units, or leave the picture out.");
     const ramp = picture("ramp", m.ramp, "data");
     if (ramp && shading !== "toon") issue("ramp", "`ramp` is the light of a toon surface: add `shading: \"toon\"`.");
 
@@ -270,9 +325,9 @@ function resolve(material: LitMaterial3D): ResolvedLitMaterial3D {
         shading,
         color: fill.color,
         roughness: own("roughness") as number,
-        metalness: m.metalness === undefined && packed.metalness !== undefined ? 1 : own("metalness") as number,
+        metalness: m.metalness === undefined ? unsaidMetalness(maps) : own("metalness") as number,
         opacity: m.opacity === undefined ? undefined : own("opacity") as number,
-        emission: m.emission as Color | undefined,
+        emission: color3("emission", m.emission),
         emissionStrength: own("emissionStrength") as number,
         ior: own("ior") as number,
         environment: own("environment") as number,
@@ -281,8 +336,8 @@ function resolve(material: LitMaterial3D): ResolvedLitMaterial3D {
         wrap: fill.map !== undefined && !SHARED_PLACE.some((key) => maps[key] !== undefined) ? "clamp" : "repeat",
         relief,
         coat: { amount: coats ? number("coat", coats, "amount") : 0, roughness: coats ? number("coat", coats, "roughness") : 0 },
-        sheen: { amount: sheens ? number("sheen", sheens, "amount") : 0, color: (sheens?.color as Color | undefined) ?? "#ffffff", roughness: sheens ? number("sheen", sheens, "roughness") : 1 },
-        glass: { amount: glasses ? number("glass", glasses, "amount") : 0, thickness, tint: glasses?.tint as Color | undefined, tintDepth },
+        sheen: { amount: sheens ? number("sheen", sheens, "amount") : 0, color: color3("sheen.color", sheens?.color) ?? "#ffffff", roughness: sheens ? number("sheen", sheens, "roughness") : 1 },
+        glass: { amount: glasses ? number("glass", glasses, "amount") : 0, thickness, tint: color3("glass.tint", glasses?.tint), tintDepth },
         brushed: { amount: brushes ? number("brushed", brushes, "amount") : 0, angle: brushes ? number("brushed", brushes, "angle") : 0, map: brushes && picture("brushed.map", brushes.map, "data") },
         film: {
             amount: films ? number("film", films, "amount") : 0,
@@ -293,7 +348,7 @@ function resolve(material: LitMaterial3D): ResolvedLitMaterial3D {
         mirror: { amount: mirrors ? number("mirror", mirrors, "amount") : 0, fade: mirrors ? number("mirror", mirrors, "fade") : 0 },
         layers,
         ramp,
-        flat: m.flat === true,
+        flat: own("flat") === true,
         issues,
     };
 }
@@ -302,12 +357,27 @@ const NO_FILL: ResolvedFill3D = {};
 const fills = new WeakMap<object, ResolvedFill3D>();
 
 /** A rich fill makes a new surface each time it is resolved, and a mesh's textures are looked for before they are drawn. */
-function fillOf(fill: Fill3D | undefined): ResolvedFill3D {
+function fillOf(fill: unknown, issue: (at: string, message: string) => void): ResolvedFill3D {
     if (fill === undefined || fill === null) return NO_FILL;
-    if (typeof fill !== "object") return resolveFill3D(fill);
+    if (typeof fill === "string") {
+        const { color, map } = resolveFill3D(fill);
+        return map !== undefined ? { map } : { color: colorOf("fill", color, issue, ", or a picture's path") };
+    }
+    if (typeof fill !== "object") {
+        issue("fill", `\`fill\` is ${JSON.stringify(fill)}: write a colour like "#e0533d", a picture, a gradient, or anything else a 2D shape is filled with.`);
+        return NO_FILL;
+    }
     let out = fills.get(fill);
-    if (!out) fills.set(fill, (out = resolveFill3D(fill)));
+    if (!out) fills.set(fill, (out = resolveFill3D(fill as Fill3D)));
     return out;
+}
+
+/** `value` if it is a colour. */
+function colorOf(at: string, value: unknown, issue: (at: string, message: string) => void, orElse = ""): Color | undefined {
+    if (value === undefined || value === null) return undefined;
+    if (typeof value === "string" ? isColorString(value) : Array.isArray(value) && value.length >= 3 && value.every((c) => typeof c === "number" && Number.isFinite(c))) return value as Color;
+    issue(at, `\`${at}\` is ${JSON.stringify(value)}, which is no colour: write one like "#e0533d", "tomato" or a name of the theme${orElse}. It is left out.`);
+    return undefined;
 }
 
 function placementOf(maps: Bag, fill: Texture3D | undefined, read: (at: string, field: MaterialField, value: unknown) => unknown, issue: (at: string, message: string) => void): MaterialPlacement3D {
@@ -323,6 +393,8 @@ function placementOf(maps: Bag, fill: Texture3D | undefined, read: (at: string, 
         size = null;
     }
     if (maps.size !== undefined && maps.repeat !== undefined) issue("maps.repeat", "`maps.size` already says how often the pictures repeat: leave `repeat` out.");
+    const repeat = pairOf(read("maps.repeat", fields.repeat, maps.repeat), 1);
+    if (repeat[0] === 0 || repeat[1] === 0) issue("maps.repeat", `\`maps.repeat\` is ${JSON.stringify(maps.repeat)}: it is how many tiles go across the mesh, and 0 draws one texel all over. Write 1 or more, or \`size\` in metres.`);
     if (projection !== "uv" && !size) {
         issue("maps.size", `\`maps.projection: "${projection}"\` needs to know how big the pictures are: add \`size\`, what one tile covers in metres. It is drawn 1 metre wide.`);
         size = [1, 1];
@@ -330,7 +402,7 @@ function placementOf(maps: Bag, fill: Texture3D | undefined, read: (at: string, 
     return {
         projection,
         size,
-        repeat: pairOf(read("maps.repeat", fields.repeat, maps.repeat), 1),
+        repeat,
         offset: pairOf(read("maps.offset", fields.offset, maps.offset), 0),
         rotation: read("maps.rotation", fields.rotation, maps.rotation) as number,
         center: [0, 0],
@@ -380,13 +452,19 @@ function checked(at: string, field: MaterialField, value: unknown, issue: (at: s
     }
     if (field.kind === "pair") {
         const pair = pairOf(value, NaN);
-        if (pair.every(Number.isFinite)) return pair;
-        issue(at, `\`${at}\` is ${JSON.stringify(value)}: write a number, or two as \`[1, 2]\`.`);
+        const { min = -Infinity } = field;
+        if (!(Array.isArray(value) && value.length !== 2) && pair.every((v) => Number.isFinite(v) && v >= min)) return pair;
+        issue(at, `\`${at}\` is ${JSON.stringify(value)}: write a number, or two as \`[1, 2]\`${min === 0 ? ", 0 or more" : ""}.`);
+        return fallback;
+    }
+    if (field.kind === "boolean" && typeof value !== "boolean") {
+        issue(at, `\`${at}\` is ${JSON.stringify(value)}: write \`true\` or \`false\`.`);
         return fallback;
     }
     if (field.kind === "enum" && !field.options.includes(value as string)) {
         const facets = at === "shading" && (value === "flat" || value === "smooth") ? " Facets are `flat: true`." : "";
-        issue(at, `\`${at}\` is ${JSON.stringify(value)}, not ${list(field.options.map((o) => `"${o}"`), "or", "")}.${facets}`);
+        const drawn = field.default ? ` It is drawn as "${field.default}".` : "";
+        issue(at, `\`${at}\` is ${JSON.stringify(value)}, not ${list(field.options.map((o) => `"${o}"`), "or", "")}: write one of those.${drawn}${facets}`);
         return fallback;
     }
     return value;
@@ -397,6 +475,26 @@ function unknownKeys(m: Bag, issue: (at: string, message: string) => void): void
         if (m[key] === undefined || key === "type" || Object.hasOwn(FIELDS, key) || isGroup(key)) continue;
         issue(key, `A material has no \`${key}\`: ${movedOption(key) ?? `it has ${list([...GROUP_NAMES, ...Object.keys(OWN_FIELDS)])}, and what a mesh has itself.`}`);
     }
+}
+
+function unknownGroupKeys(name: MaterialGroup, given: Bag, issue: (at: string, message: string) => void): void {
+    for (const key in given) {
+        if (given[key] === undefined || Object.hasOwn(MATERIAL_GROUPS[name], key)) continue;
+        issue(`${name}.${key}`, `\`${name}\` has no \`${key}\`; it has ${list(Object.keys(MATERIAL_GROUPS[name]))}.`);
+    }
+}
+
+/** What `material` names that no material has, without drawing it. */
+export function unknownInMaterial3D(material: Material3D): MaterialIssue3D[] {
+    const issues: MaterialIssue3D[] = [];
+    const issue = (at: string, message: string) => void issues.push({ at, message });
+    const kind = materialKindIssue3D(material.type);
+    if (kind !== undefined) issue("type", kind);
+    else if (!isLitMaterial3D(material)) return issues;
+    const m = material as Bag;
+    unknownKeys(m, issue);
+    for (const name of GROUP_NAMES) if (isObject(m[name])) unknownGroupKeys(name, m[name], issue);
+    return issues;
 }
 
 /** What to write in place of a kind of material that is gone, or that there never was; `undefined` for one there is. */

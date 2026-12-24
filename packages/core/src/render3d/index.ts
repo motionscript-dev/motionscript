@@ -119,6 +119,9 @@ export type {
     ToneSettings3D, ToneMapping3D, PostEffect3D,
 } from "./scene-settings";
 
+export type { Look3D } from "./looks";
+/** @internal */ export { bareMaterial3D, depthNudge3D } from "./looks";
+
 /** @internal */ export { forEachProgram3D, forEachTexture3D, isTextureLike } from "./walk";
 
 export { registerCanvas3DWarmup, registerCanvas3DResourceLoader } from "./resources";

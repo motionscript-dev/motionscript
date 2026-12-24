@@ -7,7 +7,7 @@ import type { ShaderSource3D } from "./shader";
 import type { Texture3D, TextureProjection3D } from "./texture";
 import type { MaterialLayer3D } from "./material-layers";
 
-/** State every material shares. **Structural** fields change the compiled shader, so changing one mid-timeline forces a recompile: set them once. */
+/** State every material shares. **Structural** fields change the compiled shader: they switch rather than tween. */
 export interface MaterialCommon3D {
     /** 0–1. Free to animate; blending is turned on for you below 1. */
     opacity?: number;
@@ -37,7 +37,7 @@ export interface MaterialCommon3D {
     depthWrite?: boolean;
     /** Test against the depth buffer. Turn off to force draw-on-top. */
     depthTest?: boolean;
-    /** Nudge depth to break z-fighting between coplanar surfaces. */
+    /** Nudge depth to break z-fighting between coplanar surfaces. The two values are drawn in steps, within an eighth of what is asked. */
     polygonOffset?: boolean;
     polygonOffsetFactor?: number;
     polygonOffsetUnits?: number;
@@ -68,11 +68,11 @@ export interface Sheen3D {
 export interface Glass3D {
     /** 0–1, how much of the light that isn't reflected goes through. Default 1. */
     amount?: number;
-    /** How much material the light crosses, in the mesh's units: the wall of a bottle, the whole of a marble. `0` is a thin pane that doesn't bend it. */
+    /** How much material the light crosses, in the mesh's units: the wall of a bottle, the whole of a marble. Default `0`, a thin pane that doesn't bend it. */
     thickness?: number;
     /** What white light has become after {@link tintDepth} of the material. Default clear. */
     tint?: Color;
-    /** How deep light goes before it has the {@link tint}. Default: one {@link thickness}. */
+    /** How deep light goes before it has the {@link tint}. Default, and at `0`: one {@link thickness}, or the whole of a thin pane. */
     tintDepth?: number;
 }
 
@@ -147,7 +147,7 @@ export interface MaterialMaps3D {
     /** Used by {@link Relief3D.height}, in red. */
     height?: Texture3D;
 
-    /** What one tile covers in the mesh's own units, which are metres: a number, or its width and height. It comes out right whatever the mesh's UVs are. */
+    /** What one tile covers in the mesh's own units, which are metres: a number, or its width and height. It comes out right whatever the mesh's UVs are; a model file's own node scales count, the scene's don't. On a shape that closes on itself a whole number of tiles goes around, so animating it jumps by a tile: use `projection: "object"` there. */
     size?: number | readonly [number, number];
     /** Without a {@link size}: tiles across the mesh's UVs, from 0 to 1. */
     repeat?: number | readonly [number, number];

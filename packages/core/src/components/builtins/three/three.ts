@@ -259,7 +259,7 @@ export const Model3D = component3d({
     state: {
         src: optional<string>(),
         animation: optional<readonly ModelAnimation3D[] | ModelAnimation3D>(),
-        parts: Types.custom<MaterialParts3D | undefined>(undefined, { lerp: lerpParts3D, kind: "materialParts3d" }),
+        parts: Types.custom<MaterialParts3D | undefined>(undefined, { lerp: (from, to, t) => lerpParts3D(from, to, t), kind: "materialParts3d" }),
         /** One clip as two flat entries, read where `animation` says nothing: its name, or its index as a string (the first while a time is given), and the moment in it, in seconds. */
         clip: "",
         clipTime: Types.number(0, { step: 0.1, unit: "s" }),
@@ -287,7 +287,7 @@ export const ModelView3D = component3d({
     state: {
         src: optional<string>(),
         animation: optional<readonly ModelAnimation3D[] | ModelAnimation3D>(),
-        parts: Types.custom<MaterialParts3D | undefined>(undefined, { lerp: lerpParts3D, kind: "materialParts3d" }),
+        parts: Types.custom<MaterialParts3D | undefined>(undefined, { lerp: (from, to, t) => lerpParts3D(from, to, t), kind: "materialParts3d" }),
         clip: "",
         clipTime: 0,
     },

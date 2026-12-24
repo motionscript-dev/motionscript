@@ -1,4 +1,6 @@
 import { clamp01 } from "@/util/clamp";
+import { unknownInMaterial3D } from "@/render3d/material-lit";
+import type { Material3D } from "@/render3d/material";
 import { applySnapshotLayer, captureLayer, type PropLayer, type ReactiveHost } from "@/components/trees/node/node-reactive";
 import type { Node, NodeDimension } from "@/components/trees/node/node";
 import type { Canvas2D } from "@/components/trees/root/canvas2d-node";
@@ -302,13 +304,18 @@ export class ClipTimeline {
     private _noteRemoved(out: TimelineIssue[], type: string, props: Record<string, unknown>, at: Pick<TimelineIssue, "nodeId" | "commandId">, command?: string): void {
         const current = this._current(type, props, command);
         const unknown = command === undefined || PROP_DIFF_COMMANDS.has(command) ? this._unknown3D(type, current.props) : [];
+        const who = `"${command ?? type}" (${at.commandId ? `command ${at.commandId}` : `node ${at.nodeId}`})`;
         for (const { prop, message } of [...current.removed, ...unknown]) {
             out.push({
                 code: "unknown-prop",
                 ...at,
                 type,
-                message: `"${command ?? type}" (${at.commandId ? `command ${at.commandId}` : `node ${at.nodeId}`}) has no \`${prop}\`: ${message} It is left out.`,
+                message: `${who} has no \`${prop}\`: ${message} It is left out.`,
             });
+        }
+        if (command !== undefined && !PROP_DIFF_COMMANDS.has(command)) return;
+        for (const { at: prop, message } of this._unknownInMaterials(type, current.props)) {
+            out.push({ code: "unknown-prop", ...at, type, message: `${who}, \`${prop}\`: ${message} It is left out.` });
         }
     }
 
@@ -319,6 +326,16 @@ export class ClipTimeline {
         return Object.keys(props)
             .filter((key) => props[key] !== undefined && !Object.hasOwn(known.properties ?? {}, key) && !SUGAR_3D.has(key))
             .map((prop) => ({ prop, message: "check its spelling." }));
+    }
+
+    private _unknownInMaterials(type: string, props: Record<string, unknown>): Array<{ at: string; message: string }> {
+        const known = this._registry.describe(type)?.properties ?? {};
+        return Object.entries(props).flatMap(([key, value]) => {
+            if (value === null || typeof value !== "object" || !Object.hasOwn(known, key)) return [];
+            const kind = known[key]!.kind;
+            const held = kind === "material3d" ? [[key, value]] : kind === "materialParts3d" ? Object.entries(value).map(([part, own]) => [`${key}.${part}`, own]) : [];
+            return held.flatMap(([at, material]) => (material !== null && typeof material === "object" ? unknownInMaterial3D(material as Material3D).map((issue) => ({ at: `${at as string}.${issue.at}`, message: issue.message })) : []));
+        });
     }
 
     /** `props` of a node of `type`, or the args of its `command`, as today's engine names them. */

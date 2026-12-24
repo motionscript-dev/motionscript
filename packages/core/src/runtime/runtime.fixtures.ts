@@ -63,6 +63,7 @@ export function asRenderContext(c: FakeRenderContext): CanvasRenderContext2D {
 }
 
 export class FakeStorageAdapter {
+    prepare3DCalls: unknown[] = [];
     loadAssetCalls: { key: string; record: AssetRecord }[] = [];
     fetchAudioCalls: string[] = [];
     /** Exercises prefetch's catch. */
@@ -86,6 +87,10 @@ export class FakeStorageAdapter {
     isLoaded(key: string): boolean {
         return this.loaded.has(key);
     }
+    async prepare3D(look: unknown): Promise<void> {
+        this.prepare3DCalls.push(look);
+    }
+
     fetchAudioData(src: string): Promise<ArrayBuffer> {
         this.fetchAudioCalls.push(src);
         return Promise.resolve(new ArrayBuffer(8));
