@@ -37,6 +37,23 @@ A finish applies to flat colours. A gradient, an image or a shader keeps its own
 
 `finish` can be animated: `node.to({ finish: { name: 'engrave', strength: 0 } }, 1)` fades the texture out. Between two different finishes it changes over halfway.
 
+## In a component of your own
+
+A component takes a finish through its state, and a theme's style fills it in like any other prop. In 2D, `Paint.state` holds it and `Paint.draw` draws it. In 3D, declare it and hand it to each mesh with the fill:
+
+```ts
+component3d({
+    key: 'pawn',
+    state: { fill: Types.fill('primary'), finish: Types.finish() },
+    children: (state) => [
+        Sphere3D({ radius: 0.5, y: 1, fill: () => state.fill, finish: () => state.finish }),
+        Cylinder3D({ radius: 0.7, height: 1.2, fill: () => state.fill, finish: () => state.finish }),
+    ],
+})
+```
+
+A mesh with a `material` of its own takes no finish.
+
 ## Write one
 
 A finish is a WGSL function that returns the colour to draw:

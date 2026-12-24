@@ -99,6 +99,7 @@ An attribute builder is used bare (`Types.stroke`, its own default) or called wi
 | `Types.stroke` | `Stroke` | `[]` | Everything `stroke` takes, including layered strokes |
 | `Types.shadow` | `Shadow` | `[]` | Everything `shadow` takes |
 | `Types.effects` | `Effect` | `[]` | One effect, an array, or an `Effects` chain |
+| `Types.finish` | `Finish` | `null` | A finish by name, with settings of its own, or `'none'` (see [Finishes](../attributes/finishes)). A theme's style fills it in |
 | `Types.color` | `Color` | `'black'` | CSS strings, `oklch()`, theme tokens, `'white/10'`. Lerps per channel |
 | `Types.cornerRadius` | `RectCornerRadius` | `0` | Uniform, per corner or per axis. Lerps per corner |
 | `Types.cornerStyle` | `RectCornerStyle` | `'rounded'` | `'rounded'` or `'angled'`, per corner |
