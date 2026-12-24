@@ -55,14 +55,12 @@ describe("a recipe behind the model gate", () => {
 
     it("builds every frame of a tweened recipe before the first frame draws", async () => {
         const { keys, built } = await buildsBeforeFrameZero(3, true);
-        console.log({ keys, built });
         expect(keys).toBeGreaterThanOrEqual(30);
         expect(built).toBe(keys);
     });
 
     it("opens at most 120 frames ahead", async () => {
         const { keys, built } = await buildsBeforeFrameZero(20, true);
-        console.log({ keys, built });
         expect(built).toBe(121);
         expect(keys).toBeGreaterThan(built);
     });
