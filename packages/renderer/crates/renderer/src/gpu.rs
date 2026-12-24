@@ -363,6 +363,37 @@ struct SharedDevice {
     device: wgpu::Device,
     queue: wgpu::Queue,
     fault: Fault,
+    kept: std::rc::Rc<Kept>,
+}
+
+/// What surfaces on one device share, kept with that device: one made after it was lost or released gets its own, also
+/// while surfaces still hold the old one.
+#[derive(Default)]
+struct Kept {
+    /// By the format a surface draws in.
+    cores: std::cell::RefCell<Vec<(wgpu::TextureFormat, Core)>>,
+    three: std::cell::RefCell<std::sync::Weak<ms_render3d::Shared3D>>,
+}
+
+impl Kept {
+    fn core(&self, device: &wgpu::Device, format: wgpu::TextureFormat) -> Core {
+        let known = self.cores.borrow().iter().find(|e| e.0 == format).map(|e| e.1.clone());
+        known.unwrap_or_else(|| {
+            let core = build_core(device, format);
+            self.cores.borrow_mut().push((format, core.clone()));
+            core
+        })
+    }
+
+    #[allow(clippy::arc_with_non_send_sync)]
+    fn three(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> std::sync::Arc<ms_render3d::Shared3D> {
+        let live = self.three.borrow().upgrade();
+        live.unwrap_or_else(|| {
+            let three = std::sync::Arc::new(ms_render3d::Shared3D::new(device, queue));
+            *self.three.borrow_mut() = std::sync::Arc::downgrade(&three);
+            three
+        })
+    }
 }
 
 /// The first GPU error no scope caught, until a frame's caller takes it (native: in a browser the page's
@@ -390,7 +421,6 @@ struct Core {
 
 thread_local! {
     static SHARED: std::cell::RefCell<Option<SharedDevice>> = const { std::cell::RefCell::new(None) };
-    static CORES: std::cell::RefCell<Vec<(wgpu::TextureFormat, Core)>> = const { std::cell::RefCell::new(Vec::new()) };
     /// Numbers each device made, so a lost callback forgets only its own.
     static DEVICE_IDS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
@@ -404,7 +434,7 @@ pub async fn prewarm() -> Result<(), String> {
     // Best effort: a surface that finds no core builds its own.
     if let Ok(canvas) = web_sys::OffscreenCanvas::new(1, 1) {
         if let Ok(surface) = d.instance.create_surface(wgpu::SurfaceTarget::OffscreenCanvas(canvas)) {
-            core_for(&d.device, surface_format(&surface.get_capabilities(&d.adapter)));
+            d.kept.core(&d.device, surface_format(&surface.get_capabilities(&d.adapter)));
         }
     }
     Ok(())
@@ -501,7 +531,7 @@ async fn shared_device() -> Result<SharedDevice, String> {
             }
         })
     });
-    let d = SharedDevice { id, instance, adapter, device, queue, fault };
+    let d = SharedDevice { id, instance, adapter, device, queue, fault, kept: Default::default() };
     Ok(SHARED.with(|s| s.borrow_mut().get_or_insert(d).clone()))
 }
 
@@ -526,19 +556,11 @@ pub(crate) fn scoped<T>(device: &wgpu::Device, make: impl FnOnce() -> T) -> Resu
     }
 }
 
-/// Forgets the shared device and every format's pipelines.
+/// Forgets the shared device and what is kept with it.
 pub fn forget_shared_device() {
-    SHARED.with(|s| *s.borrow_mut() = None);
-    CORES.with(|c| c.borrow_mut().clear());
-}
-
-fn core_for(device: &wgpu::Device, format: wgpu::TextureFormat) -> Core {
-    if let Some(c) = CORES.with(|c| c.borrow().iter().find(|e| e.0 == format).map(|e| e.1.clone())) {
-        return c;
-    }
-    let c = build_core(device, format);
-    CORES.with(|cs| cs.borrow_mut().push((format, c.clone())));
-    c
+    // Dropped after the borrow ends: a device that goes may call its lost callback.
+    let gone = SHARED.with(|s| s.borrow_mut().take());
+    drop(gone);
 }
 
 fn build_core(device: &wgpu::Device, format: wgpu::TextureFormat) -> Core {
@@ -915,6 +937,7 @@ pub struct Gpu {
     programs3d: ms_render3d::Programs3D,
     /// Held once a scene is known to come, for what is compiled before it does.
     shared3d: Option<std::sync::Arc<ms_render3d::Shared3D>>,
+    kept: std::rc::Rc<Kept>,
     /// What scenes' user shaders could not do, until the host takes it.
     pub issues3d: Vec<String>,
     /// Declared last so it drops last: the browser loses every device of an instance that goes.
@@ -976,7 +999,7 @@ impl Gpu {
     }
 
     async fn create(target: Option<wgpu::SurfaceTarget<'static>>, width: u32, height: u32) -> Result<Gpu, String> {
-        let SharedDevice { instance, adapter, device, queue, fault, .. } = shared_device().await?;
+        let SharedDevice { instance, adapter, device, queue, fault, kept, .. } = shared_device().await?;
         let surface = target.map(|t| instance.create_surface(t).map_err(|e| format!("surface: {e}"))).transpose()?;
         let info = adapter.get_info();
 
@@ -999,7 +1022,7 @@ impl Gpu {
             s.configure(&device, &config);
         }
 
-        let Core { globals_layout, comp_layout, image_layout, effect_layout, mip_layout, user_layout, more_layout, user_fill_pl, user_effect_pl, sampler, sampler_nearest, image_sampler, pipes, direct_formats } = core_for(&device, format);
+        let Core { globals_layout, comp_layout, image_layout, effect_layout, mip_layout, user_layout, more_layout, user_fill_pl, user_effect_pl, sampler, sampler_nearest, image_sampler, pipes, direct_formats } = kept.core(&device, format);
         let dummy = device
             .create_texture_with_data(
                 &queue,
@@ -1117,6 +1140,7 @@ impl Gpu {
             pending3d: Default::default(),
             programs3d: Default::default(),
             shared3d: None,
+            kept,
             issues3d: Vec::new(),
             _instance: instance,
         })
@@ -1454,7 +1478,7 @@ impl Gpu {
     pub fn set_scene3d(&mut self, id: u32, w: u32, h: u32, scene: ms_render3d::Scene) {
         self.ensure_image(id, w, h, 1);
         self.unbind3d(id, &scene.dropped_textures);
-        let shared = self.shared3d.get_or_insert_with(|| ms_render3d::Shared3D::get(&self.device, &self.queue));
+        let shared = self.shared3d.get_or_insert_with(|| self.kept.three(&self.device, &self.queue));
         let renderer = self.scenes3d.entry(id).or_insert_with(|| ms_render3d::Renderer3D::with_shared(shared, IMAGE_FORMAT));
         renderer.set_scene(scene);
         if !self.dirty3d.contains(&id) {
@@ -1464,7 +1488,7 @@ impl Gpu {
 
     /// What the scenes on this device share: their pipelines, and what is known to be drawn before it is.
     pub fn shared3d(&mut self) -> &ms_render3d::Shared3D {
-        self.shared3d.get_or_insert_with(|| ms_render3d::Shared3D::get(&self.device, &self.queue))
+        self.shared3d.get_or_insert_with(|| self.kept.three(&self.device, &self.queue))
     }
 
     /// The same, if there has been any 3D.
@@ -1657,6 +1681,11 @@ impl Gpu {
             step(&level(&tex, l - 1, format), &level(&tex, l, format), pipe);
         }
         tex
+    }
+
+    /// Whether a 3D scene has changed since it was drawn.
+    pub fn waiting3d(&self) -> bool {
+        !self.dirty3d.is_empty()
     }
 
     /// Draws the 3D scenes (and maps) that changed into their images.

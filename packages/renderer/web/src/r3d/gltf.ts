@@ -369,7 +369,8 @@ async function readMaterial(m: Json, texture: Picture, unread: string[]): Promis
     // The textures of a coat's, glass's, sheen's and film's amounts are not read: their factors are.
     if ((sheen?.sheenColorFactor as number[] | undefined)?.some((v) => v > 0)) out.sheen = { color: linear(sheen.sheenColorFactor), roughness: sheen.sheenRoughnessFactor ?? 0 };
     if (brushed?.anisotropyStrength) {
-        out.brushed = { amount: brushed.anisotropyStrength, angle: ((brushed.anisotropyRotation ?? 0) * 180) / Math.PI, map: await picture(brushed.anisotropyTexture, "linear") };
+        // Counted towards the top of a picture, which is where a file's v is 0.
+        out.brushed = { amount: brushed.anisotropyStrength, angle: 0 - ((brushed.anisotropyRotation ?? 0) * 180) / Math.PI, map: await picture(brushed.anisotropyTexture, "linear") };
     }
     if (film?.iridescenceFactor) {
         out.film = {

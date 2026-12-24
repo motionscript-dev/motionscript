@@ -72,6 +72,26 @@ impl<'a> Net<'a> {
         self.start(next(h))
     }
 
+    /// Per triangle, the first one its UVs run on from without a seam.
+    pub fn charts(&self) -> Vec<u32> {
+        let mut root: Vec<u32> = (0..self.tris.len() as u32).collect();
+        fn find(root: &mut [u32], mut i: u32) -> u32 {
+            while root[i as usize] != i {
+                root[i as usize] = root[root[i as usize] as usize];
+                i = root[i as usize];
+            }
+            i
+        }
+        for (h, o) in self.twin.iter().enumerate().filter(|(h, o)| *h < **o as usize) {
+            let [a, b] = [h / 3, *o as usize / 3].map(|t| [self.start(h), self.end(h)].map(|p| self.s.look(self.of[t] as usize, p).uv));
+            if dist2(a[0], b[0]).max(dist2(a[1], b[1])) <= 1e-3 * dist2(a[0], a[1]) {
+                let (a, b) = (find(&mut root, h as u32 / 3), find(&mut root, o / 3));
+                root[a.max(b) as usize] = a.min(b);
+            }
+        }
+        (0..root.len() as u32).map(|i| find(&mut root, i)).collect()
+    }
+
     /// As it is shaded.
     pub fn normal(&self, t: usize, p: D3) -> D3 {
         self.s.look(self.of[t] as usize, p).normal
@@ -99,8 +119,10 @@ impl<'a> Net<'a> {
         !flat(self.normal(h / 3, self.end(h))) || [next(h), before(h)].iter().any(|k| self.turn[*k] == 0 && !flat(self.normal(self.twin[*k] as usize / 3, self.start(*k))))
     }
 
-    /// Puts a new corner on side `h`, a share of the way along it. The first piece keeps its number.
-    pub fn split(&mut self, h: usize, share: f64) {
+    /// Puts a new corner on side `h`, a share of the way along it. The first piece keeps its number. Two others don't:
+    /// their old numbers and the new ones.
+    pub fn split(&mut self, h: usize, share: f64) -> [(usize, usize); 2] {
+        let mut renamed = [(0, 0); 2];
         let o = self.twin[h] as usize;
         let m = self.points.len() as u32;
         self.points.push(lerp(self.start(h), self.start(o), share));
@@ -116,6 +138,7 @@ impl<'a> Net<'a> {
             self.of.push(self.of[t]);
             let to = 3 * (n + i);
             let far = to + moved % 3;
+            renamed[i] = (moved, far);
             let cut = to + if keeps_start { before(s) } else { next(s) } % 3;
             self.twin.extend([NONE; 3]);
             self.turn.extend([0; 3]);
@@ -128,6 +151,7 @@ impl<'a> Net<'a> {
         }
         let (a, b) = (3 * n + h % 3, 3 * (n + 1) + o % 3);
         (self.twin[a], self.twin[b]) = (b as u32, a as u32);
+        renamed
     }
 
     /// The sides that leave a corner, counter-clockwise from `h`.
@@ -241,7 +265,7 @@ fn flip_slivers(points: &[D3], tris: &mut Vec<[u32; 3]>, of: &mut Vec<u32>, eps:
 /// A side with none keeps `NONE`.
 pub fn pair(points: &[D3], tris: &[[u32; 3]], planes: &[D3]) -> Vec<u32> {
     let sides = tris.len() * 3;
-    let mut first: FastMap<(u32, u32), u32> = FastMap::with_capacity_and_hasher(sides / 2, Default::default());
+    let mut first: FastMap<(u32, u32), u32> = FastMap::with_room(sides / 2);
     // The sides on one edge, as a list.
     let mut more = vec![NONE; sides];
     let mut crowded = Vec::new();

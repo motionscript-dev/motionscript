@@ -11,7 +11,7 @@ use super::surface::{Corner, Style, Surface};
 use super::{Detail, Job, Turns};
 use crate::boolean::{Expr, TOO_MANY, evaluate_for};
 use crate::exact::V3;
-use crate::fast::FastMap;
+use crate::fast::{FastMap, sort_by_number};
 use crate::math::*;
 use crate::shapes::face;
 use crate::solid::{FLIPPED, Solid, snap};
@@ -24,6 +24,8 @@ const PAST: f64 = 0.5;
 /// little between two corners of the strip.
 const SKIRT: f64 = 0.06;
 const OFF: f64 = 0.01;
+/// How many widths from where it is narrow a bevel is as wide as it can be.
+const RAMP: f64 = 2.2;
 /// How much a side may turn under a bevel, in degrees.
 const BENT: f64 = 40.0;
 
@@ -32,6 +34,7 @@ struct Asked<'a> {
     segments: usize,
     round: f64,
     angle: f64,
+    turns: Turns,
     on: &'a [u32],
     between: Option<[u32; 2]>,
     part: Option<u32>,
@@ -42,7 +45,7 @@ pub fn bevel(how: &Detail, mut s: Surface, job: &mut Job) -> Result<Surface, Str
     let on = job.parts(on);
     let between = between.as_ref().map(|b| job.parts(b)).map(|b| [b[0], b[1]]);
     let segments = if *profile == 0.0 { 1 } else { *segments as usize };
-    let asked = Asked { width: *width, segments, round: *profile, angle: *angle, on: &on, between, part: job.face(face::BEVEL) };
+    let asked = Asked { width: *width, segments, round: *profile, angle: *angle, turns: *turns, on: &on, between, part: job.face(face::BEVEL) };
     if *width < 40.0 * job.scope.unit {
         job.note(format!("`width` is too small to show in a model of this size, so nothing is beveled; use at least {}", 40.0 * job.scope.unit));
         return Ok(s);
@@ -95,6 +98,7 @@ struct Ring {
     width: f64,
     /// The bevel runs out here.
     ends: bool,
+    mark: Option<Mark>,
     touches: Vec<Touch>,
 }
 
@@ -136,47 +140,61 @@ struct Pass<'a, 'b> {
     out: f64,
     /// Per ring, the first one it hangs together with.
     net_of: Vec<usize>,
+    /// Per triangle of the net, the piece of the unwrapped surface it is on.
+    charts: Vec<u32>,
+    /// By point of the net.
+    marks: FastMap<u32, Mark>,
+    holds: &'b [Hold],
+}
+
+/// Where the bevel is made narrower than there seems to be room for, as something of it showed there.
+struct Hold {
+    at: D3,
+    reach: f64,
+    by: f64,
+}
+
+/// What a corner put on an edge is for.
+#[derive(Clone, Copy)]
+struct Mark {
+    /// The bevel is no wider here.
+    most: f64,
+}
+
+fn bits(p: D3) -> [u64; 3] {
+    p.map(|v| (v + 0.0).to_bits())
 }
 
 fn pass(s: &Surface, asked: &Asked, hollow: bool, job: &mut Job) -> Result<Option<Surface>, String> {
     let unit_ = job.scope.unit;
-    let net = Net::new(s, (asked.width * OFF).max(4.0 * unit_), asked.angle);
-    let mut p = Pass { net, asked, hollow, rings: Vec::new(), out: if hollow { -1.0 } else { 1.0 }, net_of: Vec::new() };
-    p.split_long();
-    p.find_rings();
-    p.follow_chains(false);
-    if !p.rings.iter().any(|r| r.kept) {
-        return Ok(None);
-    }
-    p.settle_widths();
-    p.net_of = p.networks();
     let mut whole = Solid::of(&s.body, &Affine::HOME, unit_, 0);
     whole = std::borrow::Cow::into_owned(crate::boolean::without_flats(&whole));
     let base = s.body.refs.len() as u32;
     let thin = (asked.width * 0.004).max(4.0 * unit_);
-    let mut best: Option<(usize, Strips, Solid)> = None;
-    let mut bad: Vec<(u32, D3)> = Vec::new();
-    // Networks that can't be cut out of what is there, and why not.
-    let (mut broken, mut why) = (Vec::<u32>::new(), "");
-    for attempt in 0..6 {
-        // What shows a fin gets narrower there, then nothing there, and at last its whole network goes.
-        for (i, r) in p.rings.iter_mut().enumerate().filter(|r| r.1.kept) {
-            let near = |f: &(u32, D3)| f.0 as usize == p.net_of[i] && (attempt > 2 || len(sub(f.1, r.v)) < 3.0 * asked.width);
-            if bad.iter().any(near) {
-                r.width *= if attempt == 1 { 0.5 } else { 0.0 };
-            }
+    let mut best: Option<(usize, Strips, Solid, Vec<String>)> = None;
+    let mut holds: Vec<Hold> = Vec::new();
+    // Corners of networks that get nothing.
+    let mut gone: FastMap<[u64; 3], ()> = FastMap::default();
+    // Why the last one couldn't be cut.
+    let mut why = "";
+    for attempt in 0..8 {
+        let net = Net::new(s, (asked.width * OFF).max(4.0 * unit_), asked.angle);
+        let mut p = Pass { net, asked, hollow, rings: Vec::new(), out: if hollow { -1.0 } else { 1.0 }, net_of: Vec::new(), charts: Vec::new(), marks: FastMap::default(), holds: &holds };
+        p.split_long();
+        p.find_rings();
+        p.follow_chains(false);
+        if !p.rings.iter().any(|r| r.kept) {
+            return Ok(None);
         }
-        for (i, r) in p.rings.iter_mut().enumerate() {
-            r.width *= if broken.contains(&(p.net_of[i] as u32)) { 0.0 } else { 1.0 };
-        }
-        if attempt > 0 {
-            p.smooth_widths();
-            p.even_out();
-        }
+        p.settle_widths();
+        p.net_of = p.networks();
+        p.leave_out(&gone);
         p.touch_down();
+        p.charts = p.net.charts();
         let strips = p.strips(base);
         if strips.solids.is_empty() {
-            p.tell(job);
+            let notes = p.tell(job, &[]);
+            notes.into_iter().for_each(|n| job.note(n));
             return Ok(Some(s.clone()));
         }
         let of: Vec<(u32, Solid)> = strips.solids.iter().map(|(net, tris)| (*net, strips.solid(*net, tris, base, unit_, !hollow))).filter(|s| !s.1.tris.is_empty()).collect();
@@ -188,8 +206,9 @@ fn pass(s: &Surface, asked: &Asked, hollow: bool, job: &mut Job) -> Result<Optio
             Ok(done) => done,
             Err(e) if e == TOO_MANY => return Err(e.into()),
             Err(e) => {
+                // Networks that can't be cut out of what is there go.
                 why = e;
-                let before = broken.len();
+                let mut broken = Vec::new();
                 for one in &of {
                     match cut(std::slice::from_ref(one)) {
                         Err(e) if e == TOO_MANY => return Err(e.into()),
@@ -197,10 +216,10 @@ fn pass(s: &Surface, asked: &Asked, hollow: bool, job: &mut Job) -> Result<Optio
                         Ok(_) => {}
                     }
                 }
-                if broken.len() == before {
+                if broken.is_empty() {
                     broken.extend(of.iter().map(|s| s.0));
                 }
-                bad.clear();
+                p.drop_networks(&broken, &mut gone);
                 continue;
             }
         };
@@ -209,28 +228,46 @@ fn pass(s: &Surface, asked: &Asked, hollow: bool, job: &mut Job) -> Result<Optio
         job.report.because = stats.resolved.or(job.report.because);
         job.report.cut += stats.pieces;
 
-        bad = strips.fins(&solid, base, unit_, thin, !hollow);
+        let bad = strips.fins(&solid, base, unit_, thin, !hollow);
         let n = bad.len();
         if best.as_ref().is_none_or(|b| n < b.0) {
-            best = Some((n, strips, solid));
+            best = Some((n, strips, solid, p.tell(job, &bad)));
         }
         if n == 0 {
             break;
         }
+        // Where something shows it gets narrower, then nothing, and at last the whole network goes.
+        if attempt < 6 {
+            let (reach, by) = [(3.0, 0.5), (3.0, 0.0), (6.0, 0.0), (12.0, 0.0), (24.0, 0.0), (48.0, 0.0)][attempt];
+            for (_, at) in &bad {
+                if !holds.iter().any(|h| h.by == by && h.reach == reach * asked.width && len(sub(h.at, *at)) < asked.width) {
+                    holds.push(Hold { at: *at, reach: reach * asked.width, by });
+                }
+            }
+        } else {
+            let nets: Vec<u32> = bad.iter().map(|b| b.0).collect();
+            p.drop_networks(&nets, &mut gone);
+        }
     }
-    if best.is_none() {
-        return Err(why.into());
-    }
-    p.tell(job);
-    Ok(best.map(|(fins, strips, solid)| {
-        job.report.fins += fins;
-        strips.finish(s, solid, base, unit_)
-    }))
+    let Some((fins, strips, solid, notes)) = best else { return Err(why.into()) };
+    notes.into_iter().for_each(|n| job.note(n));
+    job.report.fins += fins;
+    Ok(Some(strips.finish(s, solid, base, unit_)))
 }
 
 impl Pass<'_, '_> {
     fn picks(&self, h: usize) -> bool {
-        if self.net.turn[h] != if self.hollow { -1 } else { 1 } {
+        self.net.turn[h] == if self.hollow { -1 } else { 1 } && self.wants(h)
+    }
+
+    /// Whether an edge gets a bevel or a fillet, now or in the other pass.
+    fn wants(&self, h: usize) -> bool {
+        let skipped = match self.asked.turns {
+            Turns::All => 0,
+            Turns::Convex => -1,
+            Turns::Concave => 1,
+        };
+        if self.net.turn[h] == 0 || self.net.turn[h] == skipped {
             return false;
         }
         let part = |h: usize| self.net.s.style_of(self.net.facet(h / 3)).part;
@@ -241,19 +278,208 @@ impl Pass<'_, '_> {
         self.asked.on.is_empty() || [a, b].iter().flatten().any(|p| self.asked.on.contains(p))
     }
 
-    /// On a curved side what touches it may bow more than the edge does, so an edge there gets more corners.
+    /// A straight edge has corners at its ends only, and widths are known at corners. So one gets more where something
+    /// stands near it, on a curved side, as what touches that may bow more than the edge does, and some way from its
+    /// ends, so that what is narrow at one is as wide as it can be soon after.
     fn split_long(&mut self) {
-        for h in 0..self.net.twin.len() {
-            let o = self.net.twin[h] as usize;
-            if h > o || !self.picks(h) {
-                continue;
-            }
-            let l = len(sub(self.net.start(h), self.net.start(o)));
-            if l > 2.0 * self.asked.width && (self.net.curved(h) || self.net.curved(o)) {
-                let n = (l / self.asked.width / 2.0).ceil().min(16.0) as usize;
-                (1..n).rev().for_each(|i| self.net.split(h, i as f64 / (i + 1) as f64));
+        // By the edges as they are, before any gets a corner.
+        let found: Vec<(usize, Vec<(f64, Option<f64>)>)> = (0..self.net.twin.len())
+            .filter(|h| *h < self.net.twin[*h] as usize && self.picks(*h))
+            .map(|h| (h, self.stops_on(h)))
+            .collect();
+        // Cutting one edge gives others new numbers.
+        let mut now: FastMap<usize, usize> = FastMap::default();
+        let mut was: FastMap<usize, usize> = FastMap::default();
+        for (h, stops) in found {
+            let h = now.get(&h).copied().unwrap_or(h);
+            let l = len(sub(self.net.end(h), self.net.start(h)));
+            let mut end = l;
+            for (x, most) in stops.into_iter().rev() {
+                let v = if x <= 0.0 || x >= l {
+                    self.net.tris[h / 3][if x <= 0.0 { h % 3 } else { (h + 1) % 3 }]
+                } else {
+                    for (old, new) in self.net.split(h, x / end) {
+                        // The old number goes on as another edge, which nothing asks for.
+                        let first = was.insert(old, usize::MAX).unwrap_or(old);
+                        now.insert(first, new);
+                        was.insert(new, first);
+                    }
+                    end = x;
+                    self.net.points.len() as u32 - 1
+                };
+                if let Some(most) = most {
+                    let m = self.marks.entry(v).or_insert(Mark { most });
+                    m.most = m.most.min(most);
+                }
             }
         }
+    }
+
+    /// Where along an edge it needs a corner, in order, and how wide the bevel can be there if that must be kept. At its
+    /// ends only if there is something to keep.
+    fn stops_on(&self, h: usize) -> Vec<(f64, Option<f64>)> {
+        let w = self.asked.width;
+        let o = self.net.twin[h] as usize;
+        let (start, end) = (self.net.start(h), self.net.end(h));
+        let l = len(sub(end, start));
+        let way = unit(sub(end, start));
+        if l < 0.5 * w {
+            return vec![];
+        }
+        let mut stops: Vec<(f64, Option<f64>)> = Vec::new();
+        let near = self.beside(h, start, way, l);
+        // How wide it can be at `x`, by all that comes near enough there: what stands beside it gets a bevel too, and that
+        // reaches as far out.
+        let most = |x: f64| {
+            let (from, to) = (x - w, x + w);
+            near.iter()
+                .filter(|n| n.0[0] <= to && n.1[0] >= from)
+                .map(|(a, b, share)| {
+                    let at = |x: f64| if b[0] - a[0] < 1e-12 { a[1].min(b[1]) } else { a[1] + (b[1] - a[1]) * ((x - a[0]) / (b[0] - a[0])).clamp(0.0, 1.0) };
+                    at(from.max(a[0])).min(at(to.min(b[0]))) * share
+                })
+                .fold(w, f64::min)
+        };
+        let mut wanted: Vec<f64> = Vec::new();
+        for (a, b, share) in &near {
+            wanted.extend([a[0] - w, b[0] + w]);
+            // Beside what runs askew the width changes evenly, but not past where there is room for all of it.
+            let (low, high) = (a[1].min(b[1]) * share, a[1].max(b[1]) * share);
+            if high - low > 0.05 * w {
+                wanted.extend([a[0] + w, b[0] - w].into_iter().filter(|x| *x > a[0] - w && *x < b[0] + w));
+            }
+        }
+        for hold in self.holds {
+            let x = dot(sub(hold.at, start), way);
+            let off = len(sub(hold.at, add(start, mul(way, x))));
+            if off < hold.reach && x > -hold.reach && x < l + hold.reach {
+                let half = (hold.reach * hold.reach - off * off).sqrt() * 0.99;
+                wanted.extend([x - half, x + half]);
+            }
+        }
+        for x in wanted {
+            stops.push((x.clamp(0.0, l), Some(most(x.clamp(0.0, l)))));
+        }
+        // To full width again.
+        let ramps: Vec<f64> = stops.iter().flat_map(|s| [s.0 - RAMP * w, s.0 + RAMP * w]).chain([RAMP * w, l - RAMP * w]).collect();
+        if l > 2.5 * RAMP * w {
+            stops.extend(ramps.into_iter().filter(|x| *x > 0.0 && *x < l).map(|x| (x, Some(most(x)))));
+        }
+        if l > 2.0 * w && (self.net.curved(h) || self.net.curved(o)) {
+            let n = (l / w / 2.0).ceil().min(16.0) as usize;
+            stops.extend((1..n).map(|i| (i as f64 / n as f64 * l, None)));
+        }
+        sort_by_number(&mut stops, |s| s.0);
+        // Of those that lie close together one stays, with what holds for all of them.
+        let mut out: Vec<(f64, Option<f64>)> = Vec::new();
+        for (mut x, m) in stops {
+            x = if x < 0.15 * w { 0.0 } else if x > l - 0.15 * w { l } else { x };
+            match out.last_mut() {
+                Some(last) if x - last.0 < 0.25 * w || m.is_none() && x - last.0 < w => {
+                    last.1 = match (last.1, m) {
+                        (Some(a), Some(b)) => Some(a.min(b)),
+                        (a, b) => a.or(b),
+                    };
+                    if x == l {
+                        last.0 = l;
+                    }
+                }
+                _ => out.push((x, m)),
+            }
+        }
+        out.retain(|s| s.0 > 0.0 && s.0 < l || s.1.is_some_and(|m| m < w));
+        out
+    }
+
+    /// Sharp edges near one, on the faces beside it: from where to where along it and how far off, the left end first,
+    /// and what share of that a bevel can take. Without those that hang together with its ends, which are known there.
+    fn beside(&self, h: usize, start: D3, way: D3, l: f64) -> Vec<(D2, D2, f64)> {
+        let w = self.asked.width;
+        let (far, past, bent) = (w / 0.47, 2.0 * w, cos_deg(BENT));
+        let mut own: Vec<u32> = Vec::new();
+        let mut out: Vec<(D2, D2, f64)> = Vec::new();
+        for (first, side) in [(h, 1.0), (self.net.twin[h] as usize, -1.0)] {
+            let up = self.net.normal(first / 3, lerp(start, add(start, mul(way, l)), 0.5));
+            let into = mul(unit(cross(up, way)), side);
+            let flat = |p: D3| [dot(sub(p, start), way), dot(sub(p, start), into)];
+            // The part of a side that lies in the strip where a bevel could meet it.
+            let clip = |k: usize| {
+                let (mut a, mut b) = (flat(self.net.start(k)), flat(self.net.end(k)));
+                for (i, lo, hi) in [(0, -past, l + past), (1, -0.02 * w, far)] {
+                    for (at, below) in [(lo, true), (hi, false)] {
+                        let out = |p: D2| if below { p[i] < at } else { p[i] > at };
+                        if out(a) && out(b) {
+                            return None;
+                        }
+                        let t = (at - a[i]) / (b[i] - a[i]);
+                        let cut = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+                        if out(a) {
+                            a = cut;
+                        } else if out(b) {
+                            b = cut;
+                        }
+                    }
+                }
+                Some(if a[0] <= b[0] { (a, b) } else { (b, a) })
+            };
+            let mut seen = vec![first / 3];
+            let mut i = 0;
+            while i < seen.len() && seen.len() < 600 {
+                let t = seen[i];
+                i += 1;
+                for k in 3 * t..3 * t + 3 {
+                    if k == first {
+                        continue;
+                    }
+                    let Some((a, b)) = clip(k) else { continue };
+                    let o = self.net.twin[k] as usize / 3;
+                    if self.net.turn[k] == 0 {
+                        // As far as it doesn't bend too much, as `over` has it.
+                        if dot(self.net.plane(o), up) > bent {
+                            if !seen.contains(&o) {
+                                seen.push(o);
+                            }
+                        } else if a[1].min(b[1]) > 0.02 * w && a[1].min(b[1]) < w && b[0] > 0.0 && a[0] < l {
+                            out.push((a, b, 1.0));
+                        }
+                        continue;
+                    }
+                    let share = if self.wants(k) { 0.47 } else { 0.95 };
+                    let near = a[1].min(b[1]);
+                    if near < 0.02 * w || near * share >= w {
+                        continue;
+                    }
+                    if own.is_empty() {
+                        own = self.at_ends(h);
+                    }
+                    if !own.contains(&(k as u32)) {
+                        out.push((a, b, share));
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// Sharp sides one gets to from the ends of `h` in a few steps.
+    fn at_ends(&self, h: usize) -> Vec<u32> {
+        let o = self.net.twin[h];
+        let mut out = vec![h as u32, o];
+        let mut todo = vec![(h, 0.0), (o as usize, 0.0)];
+        while let Some((s, d)) = todo.pop() {
+            for k in self.net.around(s) {
+                if self.net.turn[k as usize] == 0 || out.contains(&k) || out.len() > 400 {
+                    continue;
+                }
+                let twin = self.net.twin[k as usize];
+                out.extend([k, twin]);
+                let d = d + len(sub(self.net.end(k as usize), self.net.start(k as usize)));
+                if d < 2.0 * self.asked.width {
+                    todo.push((twin as usize, d));
+                }
+            }
+        }
+        out
     }
 
     fn find_rings(&mut self) {
@@ -270,7 +496,8 @@ impl Pass<'_, '_> {
             // With one other sharp side, or none, the edge goes on without a bevel, so the bevel must run out.
             let ends = mine.len() == 1 && sharp.len() <= 2;
             let to = vec![(0, 0, [0.0; 3]); mine.len()];
-            self.rings.push(Ring { v: self.net.start(h), sides, picked: mine, sharp, to, kept: false, width: 0.0, ends, touches: Vec::new() });
+            let mark = self.marks.get(&self.net.tris[h / 3][h % 3]).copied();
+            self.rings.push(Ring { v: self.net.start(h), sides, picked: mine, sharp, to, kept: false, width: 0.0, ends, mark, touches: Vec::new() });
         }
         for r in 0..self.rings.len() {
             for i in 0..self.rings[r].picked.len() {
@@ -410,12 +637,13 @@ impl Pass<'_, '_> {
                 dot(x, y) < 0.95 || (from + 1..=i).any(|m| dot(sides[m][k], unit(lerp(x, y, len(sub(v(m), a)) / len(sub(b, a))))) < same)
             });
             let ring = closed && i + 1 - from > n / 3;
-            if off > if near { 0.05 } else { OFF } * w || (bent || ring) && !near {
+            if self.rings[chain[i].0].mark.is_some() || off > if near { 0.05 } else { OFF } * w || (bent || ring) && !near {
                 keep.push(i);
                 from = i;
             }
         }
-        while keep.len() > if closed { 3 } else { 1 } && len(sub(v(keep[keep.len() - 1]), v(n - 1))) < 0.1 * w {
+        let marked = |i: usize| self.rings[chain[i].0].mark.is_some();
+        while keep.len() > if closed { 3 } else { 1 } && len(sub(v(keep[keep.len() - 1]), v(n - 1))) < 0.1 * w && !marked(keep[keep.len() - 1]) {
             keep.pop();
         }
         keep.push(n - 1);
@@ -430,10 +658,10 @@ impl Pass<'_, '_> {
             let off = |a: usize, b: usize| (a + 1..b).map(|m| len(cross(sub(v(m), v(a)), unit(sub(v(b), v(a)))))).fold(0.0, f64::max);
             let (first, last) = (taken((chain[0].0, chain[0].1)), taken((chain[n - 1].0, chain[n - 1].2)));
             let least = if closed { 4 } else { 2 };
-            while keep.len() > least && len(sub(v(keep[1]), v(0))) < first && off(0, keep[2]) < 0.1 * w {
+            while keep.len() > least && !marked(keep[1]) && len(sub(v(keep[1]), v(0))) < first && off(0, keep[2]) < 0.1 * w {
                 keep.remove(1);
             }
-            while keep.len() > least && len(sub(v(keep[keep.len() - 2]), v(n - 1))) < last && off(keep[keep.len() - 3], n - 1) < 0.1 * w {
+            while keep.len() > least && !marked(keep[keep.len() - 2]) && len(sub(v(keep[keep.len() - 2]), v(n - 1))) < last && off(keep[keep.len() - 3], n - 1) < 0.1 * w {
                 keep.remove(keep.len() - 2);
             }
         }
@@ -451,11 +679,66 @@ impl Pass<'_, '_> {
             let touches = self.touches(&self.rings[r], self.asked.width);
             let ring = &mut self.rings[r];
             ring.width = if ring.ends { 0.0 } else { touches.iter().map(|t| t.free / t.reach.max(1e-9)).fold(self.asked.width, f64::min) };
+            ring.width = ring.mark.map_or(ring.width, |m| ring.width.min(m.most));
             ring.touches = touches;
         }
         self.follow_chains(true);
         self.smooth_widths();
+        for r in self.rings.iter_mut().filter(|r| r.kept) {
+            r.width = r.mark.map_or(r.width, |m| r.width.min(m.most));
+            let by = self.holds.iter().filter(|h| len(sub(h.at, r.v)) < h.reach).map(|h| h.by).fold(1.0, f64::min);
+            r.width *= by;
+        }
         self.even_out();
+        self.drop_marked();
+    }
+
+    /// Corners that were put on an edge go again where the width doesn't change.
+    fn drop_marked(&mut self) {
+        for r in 0..self.rings.len() {
+            let ring = &self.rings[r];
+            if !ring.kept || ring.mark.is_none() || !ring.through() {
+                continue;
+            }
+            let [(a, i, _), (b, j, _)] = [ring.to[0], ring.to[1]];
+            if a == b || a == r || b == r {
+                continue;
+            }
+            let (x, y) = (&self.rings[a], &self.rings[b]);
+            let (d, all) = (sub(ring.v, x.v), sub(y.v, x.v));
+            let share = len(d) / len(all).max(1e-300);
+            let even = (x.width + (y.width - x.width) * share - ring.width).abs() < 0.01 * self.asked.width;
+            let straight = len(cross(d, unit(all))) < 0.002 * self.asked.width;
+            // The faces beside it must be flat, too.
+            let flat = [(a, i), (b, j)].iter().all(|(o, i)| {
+                let o = &self.rings[*o];
+                let sides = o.touching(*i).map(|(t, k)| o.touches[t].normals[k]);
+                sides.iter().all(|n| ring.touches.iter().any(|t| t.normals.iter().any(|m| dot(*n, *m) > 0.99999)))
+            });
+            if even && straight && flat {
+                self.rings[r].kept = false;
+                (self.rings[a].to[i].0, self.rings[a].to[i].1) = (b, j);
+                (self.rings[b].to[j].0, self.rings[b].to[j].1) = (a, i);
+            }
+        }
+    }
+
+    fn drop_networks(&self, nets: &[u32], gone: &mut FastMap<[u64; 3], ()>) {
+        for (r, ring) in self.rings.iter().enumerate().filter(|r| r.1.kept) {
+            if nets.contains(&(self.net_of[r] as u32)) {
+                gone.insert(bits(ring.v), ());
+            }
+        }
+    }
+
+    fn leave_out(&mut self, gone: &FastMap<[u64; 3], ()>) {
+        if gone.is_empty() {
+            return;
+        }
+        let nets: Vec<usize> = (0..self.rings.len()).filter(|r| self.rings[*r].kept && gone.contains_key(&bits(self.rings[*r].v))).map(|r| self.net_of[r]).collect();
+        for r in (0..self.rings.len()).filter(|r| nets.contains(&self.net_of[*r])) {
+            self.rings[r].width = 0.0;
+        }
     }
 
     /// What a facet or two leave free must not make a bevel's sides ragged: along an edge, each width is a mean of the
@@ -653,7 +936,7 @@ impl Pass<'_, '_> {
             match (on.next(), on.next()) {
                 (Some(o), None) if dot(self.net.along(*o as usize), way) > 0.8 => h = *o as usize,
                 _ => {
-                    let mine = ring.iter().any(|o| self.picks(*o as usize)) ;
+                    let mine = ring.iter().any(|o| self.wants(*o as usize));
                     return Walk { stops, free: d * if mine { 0.47 } else { 0.95 }, last: d };
                 }
             }
@@ -700,7 +983,7 @@ impl Pass<'_, '_> {
             // What bends away from the strip's back can be left there. What bends into it must be followed on.
             let away = net.turn[h] == if self.hollow { -1 } else { 1 };
             if net.turn[h] != 0 {
-                free = free.min(d * if self.picks(h) { 0.47 } else { 0.95 });
+                free = free.min(d * if self.wants(h) { 0.47 } else { 0.95 });
             } else if dot(net.normal(o / 3, p), start) < bent {
                 free = free.min(d);
             }
@@ -714,14 +997,34 @@ impl Pass<'_, '_> {
         straight(first / 3)
     }
 
-    fn tell(&self, job: &mut Job) {
-        let kept = self.rings.iter().filter(|r| r.kept && !r.ends);
-        let least = kept.clone().map(|r| r.width).fold(self.asked.width, f64::min);
-        let narrow = kept.filter(|r| r.width < 0.9 * self.asked.width).count();
-        if narrow > 0 {
-            let to = if least == 0.0 { "nothing".into() } else { format!("{:.2}", least / self.asked.width * 100.0).trim_end_matches('0').trim_end_matches('.').to_string() + "% of it" };
-            job.note(format!("the {} is narrower than `width` at {narrow} corners, down to {to}: the faces beside it are too small or too curved there", if self.hollow { "fillet" } else { "bevel" }));
+    /// What there is to say about it, with `bad` as what still shows.
+    fn tell(&self, job: &Job, bad: &[(u32, D3)]) -> Vec<String> {
+        let name = if self.hollow { "fillet" } else { "bevel" };
+        let w = self.asked.width;
+        let spot = |r: &Ring| job.place(r.v, self.net.s.style_of(self.net.facet(r.sides[r.picked[0]] as usize / 3)).part);
+        let mut out = Vec::new();
+        let kept = || self.rings.iter().enumerate().filter(|r| r.1.kept);
+        // Networks without any of it.
+        let mut wide = vec![(0.0f64, usize::MAX); self.rings.len()];
+        for (r, ring) in kept() {
+            let e = &mut wide[self.net_of[r]];
+            *e = (e.0.max(ring.width), e.1.min(r));
         }
+        let bare = |r: usize| wide[self.net_of[r]].0 == 0.0;
+        let none: Vec<&Ring> = kept().filter(|(r, _)| self.net_of[*r] == *r || wide[self.net_of[*r]].1 == *r).filter(|(r, _)| bare(*r)).map(|r| r.1).collect();
+        if let Some(r) = none.first() {
+            let runs = if none.len() == 1 { "a run of edges gets".into() } else { format!("{} runs of edges get", none.len()) };
+            out.push(format!("{runs} no {name} at all, {}: there is no room for one of this `width`", spot(r)));
+        }
+        let narrow: Vec<&Ring> = kept().filter(|(r, ring)| !ring.ends && !bare(*r) && ring.width < 0.9 * w).map(|r| r.1).collect();
+        if let Some(r) = narrow.iter().min_by(|a, b| a.width.total_cmp(&b.width)) {
+            let to = if r.width == 0.0 { "nothing".into() } else { format!("{} of {}", rough(r.width), rough(w)) };
+            out.push(format!("the {name} is narrower than `width` at {} corners, down to {to} {}: the faces beside it are too small or too curved there", narrow.len(), spot(r)));
+        }
+        if let Some((_, at)) = bad.first() {
+            out.push(format!("{} small flaws of the {name} are left, {}; try another `width`", bad.len(), job.place(*at, None)));
+        }
+        out
     }
 }
 
@@ -759,7 +1062,8 @@ fn curve(a: D3, ta: D3, b: D3, tb: D3, half_turn: f64, round: f64, steps: usize)
     (0..=steps)
         .map(|i| {
             let t = i as f64 / steps as f64;
-            let w = half_turn;
+            // Nothing of it is left where the faces turn all the way back, and the ends would be 0 / 0.
+            let w = half_turn.max(1e-4);
             let (d0, d1) = (1.0 - t + t * w, (1.0 - t) * w + t);
             let q0 = mul(add(mul(a, 1.0 - t), mul(top, t * w)), 1.0 / d0);
             let q1 = mul(add(mul(top, (1.0 - t) * w), mul(b, t)), 1.0 / d1);
@@ -957,9 +1261,18 @@ impl Pass<'_, '_> {
         let (ra, rb) = (&self.rings[r], &self.rings[o]);
         let (ta, tb) = (ra.touching(i).map(|t| (&ra.touches[t.0], t.1)), rb.touching(j).map(|t| (&rb.touches[t.0], t.1)));
         let side = self.side(ta);
+        // A touch can lie on a facet beyond the edge's own, with UVs that have nothing to do with it.
+        let edges = ta.map(|(t, k)| {
+            let h = ra.sides[ra.picked[i]] as usize;
+            let facing = |tri: usize| dot(self.net.normal(tri, ra.v), t.normals[k]);
+            let [tri, o] = [h / 3, self.net.twin[h] as usize / 3];
+            if facing(tri) >= facing(o) { tri } else { o }
+        });
+        let own = |(t, k): (&Touch, usize), side: usize| if self.charts[t.tris[k]] == self.charts[edges[side]] { t.tris[k] } else { edges[side] };
         // UVs along each end, as if the bevel were unrolled onto the plane of that side.
-        let laid = |spots: &[Spot], touch: (&Touch, usize), from_start: bool| -> (Vec<D2>, Style) {
-            let (t, k) = touch;
+        let laid = |spots: &[Spot], ring: &Ring, touch: (&Touch, usize), from_start: bool| -> (Vec<D2>, Style) {
+            let t = touch.0;
+            let tri = own(touch, side);
             let mut d = 0.0;
             let mut uvs = Vec::with_capacity(steps + 1);
             let mut style = Style::default();
@@ -968,7 +1281,9 @@ impl Pass<'_, '_> {
                 if n > 0 {
                     d += len(sub(at(n), at(n - 1)));
                 }
-                let (uv, s) = self.look(t.tris[k], add(t.at, mul(t.back, d)));
+                // Where strips meet, as the patch between them is laid; along an edge, so that the next strip runs on.
+                let p = if ring.picked.len() > 2 { unrolled(t, touch.1, &spots[if from_start { n } else { steps - n }]) } else { add(t.at, mul(t.back, d)) };
+                let (uv, s) = self.look(tri, p);
                 uvs.push(uv);
                 style = s;
             }
@@ -977,8 +1292,8 @@ impl Pass<'_, '_> {
             }
             (uvs, style)
         };
-        let (ua, style) = laid(&a.0, ta[side], side == 0);
-        let (mut ub, _) = laid(&b.0, tb[1 - side], side == 1);
+        let (ua, style) = laid(&a.0, ra, ta[side], side == 0);
+        let (mut ub, _) = laid(&b.0, rb, tb[1 - side], side == 1);
         ub.reverse();
         let corner = |s: &Spot, uv: D2| Corner { at: s.at, normal: s.normal, uv };
         for n in 0..steps {
@@ -1001,11 +1316,11 @@ impl Pass<'_, '_> {
                 let mut surface = NONE;
                 if n == 0 || n == last {
                     // The skirt, on the left and on the right.
-                    let (p, q) = if n == 0 { (ta[1], tb[0]) } else { (ta[0], tb[1]) };
+                    let (p, q, side) = if n == 0 { (ta[1], tb[0], 1) } else { (ta[0], tb[1], 0) };
                     let c = t.map(|v| {
                         let t = if v == x[n] || v == x[n + 1] { p } else { q };
                         let at = out.points[v as usize];
-                        Corner { at, normal: t.0.normals[t.1], uv: self.look(t.0.tris[t.1], at).0 }
+                        Corner { at, normal: t.0.normals[t.1], uv: self.look(own(t, side), at).0 }
                     });
                     let t = if n == 0 { ta[1] } else { ta[0] };
                     let style = self.net.s.style_of(self.net.facet(t.0.tris[t.1]));
@@ -1048,9 +1363,10 @@ impl Pass<'_, '_> {
     }
 
     /// A triangle of a corner, with its looks from triangle `look` of the net.
-    fn patch(&self, out: &mut Strips, tris: &mut Vec<([u32; 3], u32)>, (net, base): (u32, u32), look: usize, s: [Spot; 3], flat: bool) {
+    fn patch(&self, out: &mut Strips, tris: &mut Vec<([u32; 3], u32)>, (net, base): (u32, u32), touch: &Touch, s: [Spot; 3], flat: bool) {
+        let look = touch.tris[0];
         let plane = unit(cross(sub(s[1].at, s[0].at), sub(s[2].at, s[0].at)));
-        let c = s.map(|s| Corner { at: s.at, normal: if flat { plane } else { s.normal }, uv: self.look(look, s.at).0 });
+        let c = s.map(|s| Corner { at: s.at, normal: if flat { plane } else { s.normal }, uv: self.look(look, unrolled(touch, 0, &s)).0 });
         tris.push((s.map(|s| s.id), out.add(net, base, c, self.look(look, s[0].at).1)));
     }
 
@@ -1068,7 +1384,7 @@ impl Pass<'_, '_> {
         }
         let n = rim.len();
         let first = (0..k).min_by_key(|i| self.net.facet(ring.touches[*i].tris[0])).unwrap();
-        let look = ring.touches[first].tris[0];
+        let look = &ring.touches[first];
         if round == 0.0 && k == 3 {
             return self.patch(out, tris, (net, base), look, [rim[0], rim[1], rim[2]], true);
         }
@@ -1110,6 +1426,15 @@ impl Pass<'_, '_> {
         all.extend((0..n).map(|i| [inner[i], inner[(i + 1) % n], c]));
         all.into_iter().for_each(|s| self.patch(out, tris, (net, base), look, s, round == 0.0));
     }
+}
+
+/// Where a spot of the bevel lies on the plane of a side: as far from the touch as it is along the surface. Seen flat it
+/// would run together towards the far side.
+fn unrolled(t: &Touch, side: usize, s: &Spot) -> D3 {
+    let (d, n) = (sub(s.at, t.at), t.normals[side]);
+    let half = ((1.0 - dot(s.normal, n)) / 2.0).clamp(0.0, 1.0).sqrt();
+    let arc = if half > 1e-6 { atan2(half, (1.0 - half * half).max(0.0).sqrt()) / half } else { 1.0 };
+    add(t.at, mul(unit(sub(d, mul(n, dot(d, n)))), len(d) * arc))
 }
 
 impl Strips {

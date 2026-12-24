@@ -95,7 +95,7 @@ export interface ConeShape3D extends Sweep3D, Capped {
 export interface TorusShape3D extends Sweep3D, Capped {
     /** From the middle to the centre of the ring itself. */
     radius?: number;
-    /** The radius of the ring itself, less than `radius`. Default 0.4. */
+    /** The radius of the ring itself; past `radius` it stays just below it. Default 0.4. */
     thickness?: number;
     /** `[across, around]`. Default `[16, 48]`. */
     segments?: Segments3D;
@@ -107,7 +107,7 @@ export interface TorusKnotShape3D {
     thickness?: number;
     /** `[along, across]`. Default `[64, 8]`. */
     segments?: Segments3D;
-    /** How often it goes around the axis, and around the ring. Default `[2, 3]`. */
+    /** How often it goes around the axis, and around the ring, in whole turns. Default `[2, 3]`. */
     windings?: Pair;
 }
 
@@ -153,9 +153,10 @@ export interface RingShape3D extends Sweep3D {
 
 /** A profile turned about y. */
 export interface LatheShape3D extends Sweep3D, Capped {
-    /** `[distance from the axis, height]` each, from one end to the other. A profile that starts and ends on the axis is solid. */
+    /** `[distance from the axis, height]` each, from one end to the other. A profile that starts and ends on the axis is solid.
+     *  It looks round where it turns by less than 75 degrees, and has an edge where it turns by more or a point is given twice. */
     points: readonly (Pair | { readonly x: number; readonly y: number })[];
-    /** A curve through the points. A point given twice stays a corner. */
+    /** A curve through the points; a point given twice is still a corner. */
     smooth?: boolean;
     /** `[around, from one point to the next]`; one number counts around. Default 32 around, and 8 between where it is smooth. */
     segments?: Segments3D;
@@ -256,6 +257,8 @@ export interface SolidArrayOptions extends SolidJoinOptions {
     count: number;
     /** From one copy to the next. */
     step: Vector3Input;
+    /** The middle of the row, and not the first copy, stands where the solid did. */
+    centered?: boolean;
 }
 
 export interface SolidRadialOptions extends SolidJoinOptions, Sweep3D {

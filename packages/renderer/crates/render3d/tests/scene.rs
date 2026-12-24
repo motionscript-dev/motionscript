@@ -198,7 +198,7 @@ fn decodes_every_group_of_a_lit_material() {
     w.f(1.0).f(0.1);
     w.color(Some([1.0; 4])).f(0.5).f(0.3);
     w.f(0.9).f(2.0).color(Some([0.0, 1.0, 0.0, 1.0])).f(3.0);
-    w.f(0.8).f(90.0);
+    w.f(0.8).f(90.0).f(-1.0);
     w.f(1.0).f(1.6).f(100.0).f(400.0);
     w.f(0.6).f(2.5);
     // no layers, a ramp
@@ -222,7 +222,7 @@ fn decodes_every_group_of_a_lit_material() {
     assert_eq!(m.sheen, scene::Sheen { color: Vec3::splat(0.5), roughness: 0.3 });
     assert_eq!(m.glass, scene::Glass { amount: 0.9, thickness: 2.0, tint: Vec3::Y, depth: 3.0 });
     assert!(m.transparent && !m.depth_write);
-    assert!((m.brushed.angle - std::f32::consts::FRAC_PI_2).abs() < 1e-6 && m.brushed.amount == 0.8);
+    assert!((m.brushed.angle - std::f32::consts::FRAC_PI_2).abs() < 1e-6 && m.brushed.amount == 0.8 && m.brushed.up == -1.0);
     assert_eq!(m.film, scene::Film { amount: 1.0, ior: 1.6, thickness: [100.0, 400.0] });
     assert_eq!(m.mirror, scene::Reflect { amount: 0.6, fade: 2.5 });
     assert_eq!(m.ramp.map(|r| r.texture), Some(9));

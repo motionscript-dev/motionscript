@@ -66,6 +66,8 @@ struct FrameU {
     clip_plane: vec4<f32>,
     // screen-space reflections: reach (0 off), thickness, strength; w: a mirror pass's fade height (0 none)
     reflections: vec4<f32>,
+    // what is painted under the scene (linear, over the exposure); w = how much of it there is
+    under: vec4<f32>,
     // world to panorama directions, columns
     env_turn: array<vec4<f32>, 3>,
     // its light on matt surfaces (`environment.wgsl`'s `basis`)
@@ -99,7 +101,7 @@ struct DrawU {
     feat: vec4<u32>,
     // sheen colour (linear, times its amount), sheen roughness
     sheen: vec4<f32>,
-    // brushed: its amount times (cos, sin) of its angle
+    // brushed: its amount times (cos, sin) of its angle, and which way v runs up its map
     brushed: vec4<f32>,
     // film: its amount, ior, thickness where its picture is black and white (nm)
     film: vec4<f32>,

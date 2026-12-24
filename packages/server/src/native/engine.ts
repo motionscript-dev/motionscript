@@ -17,7 +17,7 @@ import {
 } from '@motionscript/core';
 import { DYNAMIC_NODE_TRANSFORM, drawFrameAt, dynamicNodeConfig, NoopAudioSink } from '@motionscript/runtime';
 import { createHostRenderer, type HostRenderContext, type HostRenderer, type WgpuStorageAdapter } from '@motionscript/renderer';
-import { encodeJpeg, encodePng, MsText, NativeRenderer, unpremultiply } from '@motionscript/renderer-native';
+import { buildSolid, encodeJpeg, encodePng, MsText, NativeRenderer, unpremultiply } from '@motionscript/renderer-native';
 import { EngineError } from '../errors.js';
 import { nativeImages } from './assets.js';
 import { loadWebAudio, nativeAudio } from './audio.js';
@@ -27,6 +27,9 @@ import type { HardwareAcceleration, VideoCodec } from './sink.js';
 import { ffmpegVideos } from './video-clips.js';
 import type { ProjectModule } from './entry.js';
 import { openStage, type ServerStage3D } from './stage3d.js';
+
+/** Lets the event loop turn once. What the addon handed over (a still's pixels, a solid's mesh) is freed only then, and a caller that awaits one still after another never gets there by itself. */
+const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 /** One storage adapter and render context kept across stills, as the page's still renderer keeps its surface and decode cache. */
 interface StillTarget {
@@ -47,6 +50,7 @@ interface StillTarget {
 class NativeExporter implements Exporter {
     private target: StillTarget | null = null;
     private queue: Promise<unknown> = Promise.resolve();
+    private stopped = false;
 
     constructor(private readonly host: HostRenderer, private readonly video: () => Promise<InProcessVideo>) { }
 
@@ -83,15 +87,24 @@ class NativeExporter implements Exporter {
         });
     }
 
+    /** What waits for its turn is refused, and nothing is drawn anew. */
+    stop(): void {
+        this.stopped = true;
+    }
+
     dispose(): void {
+        this.stop();
         this.target?.context.dispose();
         this.target = null;
     }
 
     private queued<T>(work: () => Promise<T>): Promise<T> {
-        const run = this.queue.then(work);
-        this.queue = run.catch(() => undefined);
-        return run;
+        const run = this.queue.then(() => {
+            if (this.stopped) throw new EngineError('CLOSED', 'The engine was closed.');
+            return work();
+        });
+        this.queue = run.catch(() => undefined).then(turn);
+        return this.queue.then(() => run);
     }
 
     private async drawStill(request: ExportStillRequest): Promise<ExportedStill> {
@@ -156,6 +169,8 @@ export interface NativeEngine {
     video(): Promise<InProcessVideo>;
     /** A frame's 3D stage, live while `work` runs. */
     withStage3D: NativeExporter['withStage3D'];
+    /** Refuses the stills that wait for their turn, for an engine about to be disposed. */
+    stop(): void;
 }
 
 /**
@@ -175,6 +190,7 @@ export async function createNativeEngine(options: NativeEngineOptions): Promise<
             return { renderer, memory: renderer.memory };
         },
         createShaper: () => new MsText(),
+        buildSolid,
         images: nativeImages,
         // Opened lazily, so a project without video clips never needs ffmpeg.
         videos: { open: (src, access) => ffmpegVideos(locateFfmpeg(options.ffmpegPath)).open(src, access) },
@@ -210,7 +226,7 @@ export async function createNativeEngine(options: NativeEngineOptions): Promise<
             throw new EngineError('START_FAILED', `The project entry failed to load: a source node did not compile: ${(cause as Error).message}`, { cause });
         }
     }
-    return { engine, video, withStage3D: (request, work) => exporter.withStage3D(request, work) };
+    return { engine, video, withStage3D: (request, work) => exporter.withStage3D(request, work), stop: () => exporter.stop() };
 }
 
 /** Native esbuild, loaded on the first source node: a host passing its own compiler (or none) never loads it. */

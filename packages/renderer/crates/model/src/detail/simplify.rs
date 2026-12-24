@@ -3,10 +3,12 @@
 //! them. Edges of parts, sharp edges and seams of the texture only lose corners along themselves.
 
 use super::Job;
+use super::near::Near;
 use super::offset::from_triangle;
 use super::surface::{Corner, Corners, Surface};
 use crate::fast::{FastMap, sort_numbers};
 use crate::math::*;
+use std::cell::RefCell;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
@@ -49,6 +51,9 @@ pub struct Web<'a> {
     kept: Vec<Vec<u32>>,
     alive: usize,
     turns: Vec<u32>,
+    /// The surface there was: how far this one is off is asked of that, or many small steps would add up.
+    first: Vec<[D3; 3]>,
+    near: RefCell<Near>,
 }
 
 type Ask = Reverse<(u64, u32, u32, u32, u32)>;
@@ -67,8 +72,12 @@ impl<'a> Web<'a> {
             around: vec![Vec::new(); n],
             kept: vec![Vec::new(); n],
             turns: vec![0; n],
+            near: RefCell::new(Near::new(Vec::new())),
+            first: Vec::new(),
             ids,
         };
+        w.first = (0..w.ids.len()).map(|t| w.corners(t)).collect();
+        w.near = RefCell::new(Near::new(w.first.clone()));
         let mut sides: FastMap<(u32, u32), Vec<(u32, u32, u32)>> = FastMap::default();
         for t in 0..w.ids.len() {
             let v = w.tri(t);
@@ -120,6 +129,10 @@ impl<'a> Web<'a> {
         self.ids[t].map(|c| self.point[c as usize])
     }
 
+    fn corners(&self, t: usize) -> [D3; 3] {
+        self.tri(t).map(|v| self.points[v as usize])
+    }
+
     fn cross(&self, v: [u32; 3]) -> D3 {
         let [a, b, c] = v.map(|v| self.points[v as usize]);
         cross(sub(b, a), sub(c, a))
@@ -146,7 +159,7 @@ impl<'a> Web<'a> {
     }
 
     /// Whether `from` may go to `to`, and then the corners that take the place of its own.
-    fn may(&self, from: u32, to: u32, error: f64) -> Option<FastMap<u32, u32>> {
+    fn may(&self, from: u32, to: u32, error: f64) -> Option<Vec<(u32, u32)>> {
         let kept = &self.kept[from as usize];
         if !(kept.is_empty() || kept.len() == 2 && kept.contains(&to)) {
             return None;
@@ -155,7 +168,8 @@ impl<'a> Web<'a> {
         if self.around[from as usize].len() + self.around[to as usize].len() > 48 && self.around[from as usize].len() > 4 {
             return None;
         }
-        let mut new: FastMap<u32, u32> = FastMap::default();
+        // Two at most, more or less.
+        let mut new: Vec<(u32, u32)> = Vec::new();
         let (mut gone, mut near_from) = (0, Vec::new());
         for &t in &self.around[from as usize] {
             let v = self.tri(t as usize);
@@ -163,8 +177,11 @@ impl<'a> Web<'a> {
             if let Some(k) = v.iter().position(|v| *v == to) {
                 gone += 1;
                 let own = v.iter().position(|v| *v == from).unwrap();
-                if *new.entry(self.ids[t as usize][own]).or_insert(self.ids[t as usize][k]) != self.ids[t as usize][k] {
-                    return None;
+                let (old, id) = (self.ids[t as usize][own], self.ids[t as usize][k]);
+                match new.iter().find(|n| n.0 == old) {
+                    Some(n) if n.1 != id => return None,
+                    Some(_) => {}
+                    None => new.push((old, id)),
                 }
             }
         }
@@ -184,7 +201,7 @@ impl<'a> Web<'a> {
                 continue;
             }
             let own = v.iter().position(|v| *v == from).unwrap();
-            new.get(&self.ids[t as usize][own])?;
+            new.iter().find(|n| n.0 == self.ids[t as usize][own])?;
             let after = v.map(|v| if v == from { to } else { v });
             let (a, b) = (self.cross(v), self.cross(after));
             let p = after.map(|v| self.points[v as usize]);
@@ -200,9 +217,10 @@ impl<'a> Web<'a> {
             if !near(&from) || !self.around[from as usize].iter().flat_map(|t| &self.held[*t as usize]).all(near) {
                 return None;
             }
-            // And the middles of the new triangles from the old ones.
-            let old = |p: D3| self.around[from as usize].iter().map(|t| self.tri(*t as usize).map(|v| self.points[v as usize])).any(|t| from_triangle(p, t) <= error);
-            if !fan.iter().all(|t| old(mul(add(add(t[0], t[1]), t[2]), 1.0 / 3.0))) {
+            // And the new triangles from the surface there was.
+            let mut first = self.near.borrow_mut();
+            let mut on = |p: D3| first.any(&[p], error, |o| from_triangle(p, self.first[o as usize]) <= error);
+            if !fan.iter().all(|t| over(t, 3, &mut on)) {
                 return None;
             }
         }
@@ -240,7 +258,7 @@ impl<'a> Web<'a> {
                     continue;
                 }
                 let own = v.iter().position(|v| *v == from).unwrap();
-                self.ids[t as usize][own] = new[&self.ids[t as usize][own]];
+                self.ids[t as usize][own] = new.iter().find(|n| n.0 == self.ids[t as usize][own]).unwrap().1;
                 self.around[to as usize].push(t);
                 fan.push((t, self.tri(t as usize).map(|v| self.points[v as usize])));
             }
@@ -276,10 +294,90 @@ impl<'a> Web<'a> {
         (0..self.ids.len()).filter(|t| self.ids[*t][0] != u32::MAX)
     }
 
-    /// How far a corner that is gone lies from the surface that is left, at most.
+    /// How far the surface that is left and the one there was are apart, at most.
     pub fn moved(&self) -> f64 {
-        self.left().flat_map(|t| self.held[t].iter().map(move |h| from_triangle(self.points[*h as usize], self.tri(t).map(|v| self.points[v as usize])))).fold(0.0, f64::max)
+        let now: Vec<[D3; 3]> = self.left().map(|t| self.corners(t)).collect();
+        let far = off(&self.first, &now, &mut Near::new(now.clone()), 0.0);
+        off(&now, &self.first, &mut self.near.borrow_mut(), far)
     }
+
+    /// The work since this was last asked, as `Limits` counts it.
+    pub fn work(&self) -> u64 {
+        self.near.borrow_mut().work()
+    }
+}
+
+/// Whether `is` holds for all points spread over a triangle, its corners left out: `n` to a side, at least the middles.
+fn over(t: &[D3; 3], n: usize, is: &mut dyn FnMut(D3) -> bool) -> bool {
+    let [a, b, c] = *t;
+    let all = (n + 1) as f64;
+    for i in 0..=n + 1 {
+        for j in 0..=n + 1 - i {
+            let p = add(a, add(mul(sub(b, a), i as f64 / all), mul(sub(c, a), j as f64 / all)));
+            if ![(0, 0), (n + 1, 0), (0, n + 1)].contains(&(i, j)) && !is(p) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// How far some of `from` is from all of `to` at most, if more than `most`.
+fn off(from: &[[D3; 3]], to: &[[D3; 3]], near: &mut Near, mut most: f64) -> f64 {
+    let size = Bounds::of(to.iter().chain(from).flatten()).size();
+    // How far a point is, if more than `least`.
+    let mut far = |p: D3, least: f64| {
+        let mut r = least.max(1e-6 * size);
+        if near.any(&[p], r, |o| from_triangle(p, to[o as usize]) <= r) {
+            return 0.0;
+        }
+        let mut best = f64::MAX;
+        while best > r && r < 4.0 * size {
+            r *= 4.0;
+            near.any(&[p], r, |o| {
+                best = best.min(from_triangle(p, to[o as usize]));
+                false
+            });
+        }
+        if best < f64::MAX { best } else { 0.0 }
+    };
+    let mut seen: FastMap<[u32; 3], u32> = FastMap::default();
+    for t in from {
+        // Large ones may lie over much, and small ones are off as much as their corners.
+        let long = (0..3).map(|k| len(sub(t[(k + 1) % 3], t[k]))).fold(0.0, f64::max);
+        let n = ((long / size * 80.0) as usize).min(12);
+        let middle = mul(add(add(t[0], t[1]), t[2]), 1.0 / 3.0);
+        let mut best = (0.75 * most, None);
+        let mut look = |p: D3| {
+            let d = far(p, best.0);
+            best = if d > best.0 { (d, Some(p)) } else { best };
+            true
+        };
+        for p in t {
+            if seen.insert(p.map(|v| (v as f32).to_bits()), 0).is_none() {
+                look(*p);
+            }
+        }
+        look(middle);
+        if n > 0 {
+            over(t, n, &mut look);
+        }
+        // From the farthest on to where it is farther still.
+        let (mut top, Some(mut p)) = best else { continue };
+        let mut step = 0.5 / (n + 1) as f64;
+        for _ in 0..5 {
+            for (a, b) in [(0, 1), (1, 2), (2, 0), (1, 0), (2, 1), (0, 2)] {
+                let q = add(p, mul(sub(t[b], t[a]), step));
+                if from_triangle(q, *t) < 1e-9 * size {
+                    let d = far(q, top);
+                    (top, p) = if d > top { (d, q) } else { (top, p) };
+                }
+            }
+            step *= 0.5;
+        }
+        most = most.max(top);
+    }
+    most
 }
 
 pub fn simplify(s: Surface, most: Option<u32>, error: Option<f64>, job: &mut Job) -> Result<Surface, String> {
@@ -298,9 +396,20 @@ pub fn simplify(s: Surface, most: Option<u32>, error: Option<f64>, job: &mut Job
     let part: Vec<u32> = s.body.facets.iter().map(|f| s.body.faces[*f as usize] as u32).collect();
     let normals: Vec<D3> = corners.list.iter().map(|c| c.normal).collect();
     let before = ids.len();
-    let mut web = Web::new(&s.body.points, &point, &normals, ids, &part);
     let most = most.map_or(0, |m| m as usize);
-    web.reduce(most, error.unwrap_or(f64::MAX));
+    // What lies between the points that are asked along the way may be off a little more.
+    let mut limit = error.map_or(f64::MAX, |e| 0.85 * e);
+    let (web, moved) = loop {
+        let mut web = Web::new(&s.body.points, &point, &normals, ids.clone(), &part);
+        web.reduce(most, limit);
+        let moved = web.moved();
+        job.spend(web.work())?;
+        if error.is_none_or(|e| moved <= e) {
+            break (web, moved);
+        }
+        limit *= 0.7;
+        job.take(before as u64, 650, 930)?;
+    };
     let (mut points, mut number) = (Vec::new(), vec![u32::MAX; s.body.points.len()]);
     let (mut tris, mut own, mut style) = (Vec::new(), Vec::new(), Vec::new());
     let mut looks = Vec::<Corner>::new();
@@ -326,7 +435,7 @@ pub fn simplify(s: Surface, most: Option<u32>, error: Option<f64>, job: &mut Job
         let why = if error.is_some() { "fewer would move it by more than `error`" } else { "its edges, parts and seams need them" };
         job.note(format!("{} triangles are left, and not {most}: {why}", tris.len()));
     }
-    job.note(format!("from {before} triangles to {}, which moves the surface by up to {}", tris.len(), rough(web.moved())));
+    job.note(format!("from {before} triangles to {}, which moves the surface by up to {}", tris.len(), rough(moved)));
     let mut out = Surface::of_corners(points, tris, looks, own, &style, s.styles.clone());
     out.open = s.open;
     Ok(out)

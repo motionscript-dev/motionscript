@@ -1,5 +1,6 @@
 import type { DotGridFillResolved, EnvironmentData3D, FractalNoiseFillResolved, GridFillResolved, NoiseFillResolved, Scene3D, StripeFillResolved, ThemeScope } from "@motionscript/core";
 import type { ModelFile } from "./r3d/gltf";
+import type { SolidStore } from "./r3d/solid-store";
 import type { SkySun } from "./r3d/sun";
 // The document both backends draw: a small Figma-like node tree. It stands in
 // for what core's evaluator hands a renderer each frame (transforms, sizes,
@@ -50,6 +51,7 @@ export interface Links3D {
     panorama?(environment: EnvironmentData3D): Panorama | null;
     /** A model file, once it is loaded. */
     model?(src: string): ModelFile | null;
+    solids?: SolidStore;
 }
 
 /** An image or video frame the backend samples; `version` bumps when a video frame changes. */

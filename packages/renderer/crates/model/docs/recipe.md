@@ -19,7 +19,7 @@ y is up, angles are degrees, and lengths are in the scene's units. Shapes are ce
 
 The reader is strict: an unknown field, a wrong type or a number out of range is an error. It reports all of them, up to 20, each with its step's name and what to change. A step the root doesn't reach is left out, with a note.
 
-A size, `scale`, `sweep` or `count` of 0 is no error: the step then makes nothing, so a slider can reach its end. A `bevel`, `displace` or other change of 0 leaves the thing as it is. A model that comes out empty has a note that says so.
+A size, `scale`, `sweep` or `count` of 0 is no error: the step then makes nothing, so a slider can reach its end. A `bevel`, `displace` or other change of 0 leaves the thing as it is. A later step may still name a part that is gone this way: it finds nothing there, and a note says so. A model that comes out empty has a note that says so.
 
 ## On every step
 
@@ -57,7 +57,7 @@ Shapes also take `faces`, which names parts by face: `{ "op": "box", "width": 1,
 | `polyhedron` | `shape`: `"tetrahedron"`, `"octahedron"`, `"icosahedron"` or `"dodecahedron"`, `radius`, `segments`: how often each face is divided (0) |
 | `lathe` | `points` `[[distance from the axis, height], …]`, turned about y; `smooth`, `segments` `[around, to the next point]`, `startAngle`, `sweep` |
 | `tube` | `points` in space, a smooth line through them; `radius`, `closed`, `segments` `[to the next point, around]` |
-| `extrude` | `path`, `depth` (from z = 0 towards +z) |
+| `extrude` | `path`, `depth` (from z = 0 towards +z), `bevel`: a rounded rim that stands out from it, `{ size, thickness, offset, segments }` (`size` to the side, `thickness` past each end). To ease edges without growing, use the `bevel` step |
 | `sweep` | `path`, moved along `points` in space; `smooth`, `closed`, `segments`, `twist` in degrees, `endScale` (0 ends in a point), `upright` (the path's y stays as near to up as the line allows) |
 | `loft` | `sections`: two or more of `{ path, position, rotation, scale }`, each facing along z; `smooth`, `segments`. A path of size 0 is a point |
 | `plane` | `width`, `height`, `segments` |
@@ -76,9 +76,9 @@ Each round shape stands around an axis, and its `startAngle` counts from one sid
 | `sphere`, `capsule` | y; `startLatitude` 0 is the top | -x | +z |
 | `torus`, `torusKnot`, `circle`, `ring` | z | +x | +y |
 
-A `path` has y up: `[[x, y], …]`, `{ "points": […], "smooth": true }`, `{ "circle": 1 }` (or `[rx, ry]`), `{ "rect": [2, 1], "cornerRadius": 0.1 }`, or a list of those, where one inside another is a hole. A loft's section takes one, without holes.
+A `path` has y up: `[[x, y], …]`, `{ "points": […], "smooth": true }`, `{ "circle": 1 }` (or `[rx, ry]`), `{ "rect": [2, 1], "cornerRadius": 0.1 }`, or a list of those, where one inside another is a hole. Outlines that cross are filled by the non-zero rule. A loft's section takes one, without holes, that doesn't cross itself.
 
-On a smooth `lathe` or path, a point given twice is a sharp corner:
+A `lathe` looks round at a point where its profile turns by less than 75°, so a few points are enough for a bottle, and has an edge where it turns by more. On any `lathe`, and on a smooth path, a point given twice is a sharp corner. A flat end of it, from a sharp corner straight to the axis, is its `top` or `bottom`; the rest is its `side`, on which v goes up by the length of the profile:
 
 ```json
 {
@@ -129,21 +129,21 @@ Nothing real has perfectly sharp edges. A small `bevel` on everything that is se
 | --- | --- |
 | `bevel` | `width`: how far from the edge it begins. `segments` (3), and `profile` from 0, flat, to 1, round (the default). It takes every edge that turns by more than `angle` (30, at least 3) degrees; `edges`: `"convex"` or `"concave"` keeps it to one kind, `on` to edges at these parts, `between` to those with one part on each side. `faces`: `bevel` |
 | `inset` | `width`, and `depth`: every flat face steps in by that much, or stands out below 0, leaving a rim of `width`. `on` or `facing` `[x, y, z]` picks the faces. `faces`: `inset`, `rim` |
-| `shell` | `thickness`: hollows it out. A hollow it has already gets a wall of its own. `open`: parts whose faces are left out, so one can look in. `faces`: `inside` |
+| `shell` | `thickness`: hollows it out. The outside stays as it is. A hollow it has already gets a wall of its own. `open`: parts whose faces are left out, so one can look in. `faces`: `inside` |
 | `solidify` | `thickness`: makes a flat or open surface solid. `side`: `"middle"`, `"front"` or `"back"`, where the surface lies in it. `faces`: `back`, `rim` |
 | `subdivide` | `levels` (1, up to 6): rounds a coarse form, like a cushion out of a box. `smooth: false` only makes more triangles. Edges that turn by more than `sharp` (180) degrees stay |
 | `bend` | `angle`: from straight along `axis` (`"y"`) to an arc `towards` (`"x"`) |
 | `twist` | `angle` from one end of `axis` to the other |
 | `taper` | `factor`: how wide the far end of `axis` (`"y"`) becomes, as a number or as one for each of the other two axes; 0 is as good as a point |
-| `displace` | `noise`: `"value"` (soft), `"ridged"` (rock, bark) or `"cellular"` (pebbles, hammered metal), `size` of a lump, `amount`: how far it moves at most, `seed`, `octaves` (4), `detail`: how small the triangles get (a sixth of `size`). A mask: `on` parts, `above` and `below` a height, `slope` `[from, to]` in degrees, where 0 faces up; `fade` is over what length it ends |
-| `simplify` | `triangles`: how many to keep at most, `error`: how far the surface may move, or both |
+| `displace` | `noise`: `"value"` (soft), `"ridged"` (rock, bark) or `"cellular"` (pebbles, hammered metal), `size` of a lump, `amount`: how far it moves at most, `seed`, `octaves` (4), `detail`: how small the triangles get (a sixth of `size`). A mask: `on` parts, `above` and `below` a height, `slope` `[from, to]` in degrees, where 0 faces up, and an edge to a face that is left out moves in the plane of that one; `fade` is over what length it ends |
+| `simplify` | `triangles`: how many to keep at most, `error`: how far the surface may move from where it was, or both. A note says how far it did |
 
 - **A fillet** is a bevel on a concave edge: `"edges": "concave"`, or `between` two parts, such as a mug and its handle.
-- Where a bevel has no room it gets narrower there, and a note says so and by how much. Give outer edges their bevel first and inner ones their fillet after, and the fillet runs around the bevels it meets.
+- Where a bevel has no room it gets narrower there and is full elsewhere, and a note says where, on which part, and by how much. A run of edges that gets none is named too. Give outer edges their bevel first and inner ones their fillet after, and the fillet runs around the bevels it meets.
 - Bevel before you cut and the cut stays sharp; bevel after and it is eased too. Bevel one bay and repeat it: that is hundreds of times quicker than bevelling the building.
 - `subdivide` likes an even grid, such as a box or a `loft` with a few `segments`: long thin triangles, as on the flat end of an odd outline, can fold.
 - `bend`, `twist` and `taper` work about the axis through the origin, between `from` and `to` along it (all of it, without). What is past them goes along rigidly. They, `displace` and `subdivide` add triangles where they need them.
-- `displace` smaller than about twice `detail` can't show, and is left out; ridges are as round as a triangle is long. Fine grain belongs in a material, not here.
+- `displace` smaller than about twice `detail` can't show, and is left out; ridges are as round as a triangle is long. An `amount` of more than a third of `size`, or than the radius of a rounded edge, folds the surface over itself, and a note says where. Fine grain belongs in a material, not here.
 
 ## For the whole model
 

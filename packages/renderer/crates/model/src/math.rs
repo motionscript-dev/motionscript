@@ -60,10 +60,10 @@ pub fn unit(a: D3) -> D3 {
 /// To about three digits, for people.
 pub fn rough(v: f64) -> f64 {
     let mut by = 1.0;
-    while v * by < 100.0 && by < 1e12 {
+    while v.abs() * by < 100.0 && by < 1e12 {
         by *= 10.0;
     }
-    (v * by).round() / by
+    (v * by).round() / by + 0.0
 }
 /// `a` with a length of one, or `or`, or up, if it has no direction: a normal has to point somewhere.
 pub fn unit_or(a: D3, or: D3) -> D3 {

@@ -37,8 +37,9 @@ build. `prepack` refuses to pack a package without its `dist/`.
 (the host's import map names it), the rest is bundled. Its `manifest.json`
 lists the WASM under `assets["ms_renderer_bg.wasm"]` (from
 `motionscriptBrowser.assets` in `package.json`): `dist/ms_renderer_bg.wasm`.
-The module's default `wasmUrl` (beside itself) does not hold there, so a host
-loading the CDN build passes that asset's URL as `wasmUrl`.
+`ms_model.wasm`, the solid modeler, is listed the same way. The module's default
+`wasmUrl` and `modelerUrl` (beside itself) do not hold there, so a host loading
+the CDN build passes those assets' URLs.
 
 The root `pnpm lint` and `pnpm typecheck` include it without Rust: the
 `.d.ts` files wasm-bindgen generates (`web/pkg/ms_renderer.d.ts`,
@@ -68,7 +69,9 @@ crate under any other fails it); run it whenever `Cargo.lock` changes.
 page; there is no other backend to fall back to.
 
 `wasmUrl` is where `@motionscript/renderer/ms_renderer_bg.wasm` is served. It
-defaults to beside the module.
+defaults to beside the module. `modelerUrl` is the same for `ms_model.wasm`
+(`crates/model`), which a page loads when a frame first draws a solid that is more
+than a plain shape: see [docs-3d-renderer.md](docs-3d-renderer.md#solids).
 
 - `WgpuStorageAdapter` decodes images to `ImageBitmap`s, opens video clips
   through the `VideoOpener` the platform hands in (`createWgpuRenderer`'s

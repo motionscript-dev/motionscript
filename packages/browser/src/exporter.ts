@@ -15,7 +15,7 @@ import {
     type VideoCodec,
 } from 'mediabunny';
 import type { BrowserRenderContext } from "./engine";
-import { loadRenderer, type RendererWasmOption } from "./renderer";
+import { loadRenderer, wasmOf, type RendererWasmOption } from "./renderer";
 import { WebAudioMixer } from "./audio/mixer";
 import { deliver } from "./deliver";
 import {
@@ -319,7 +319,6 @@ export async function exportVideo(params: ExportParams): Promise<Uint8Array | vo
         frames,
         onProgress,
         signal,
-        rendererWasmUrl,
         sampling,
         returnBytes = false,
     } = params;
@@ -337,7 +336,7 @@ export async function exportVideo(params: ExportParams): Promise<Uint8Array | vo
     const { output, oversample, renderScale } = exportGeometry(viewport, scale, supersample);
     const surface = await openExportSurface({
         canvasSize: { width: output.width * oversample, height: output.height * oversample },
-        viewport, fps, manifest, rendererWasmUrl,
+        viewport, fps, manifest, ...wasmOf(params),
     });
 
     let bytes: Uint8Array | undefined;

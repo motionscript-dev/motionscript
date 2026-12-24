@@ -74,7 +74,7 @@ describe("package.json", () => {
         expect(pkg.dependencies["@motionscript/renderer"]).toBe("workspace:^");
         expect(pkg.dependencies["@motionscript/runtime"]).toBe("workspace:^");
         expect(pkg.motionscriptBrowser).toEqual({
-            assets: { "esbuild.wasm": "esbuild-wasm/esbuild.wasm", "ms_renderer_bg.wasm": "@motionscript/renderer/ms_renderer_bg.wasm" },
+            assets: { "esbuild.wasm": "esbuild-wasm/esbuild.wasm", "ms_renderer_bg.wasm": "@motionscript/renderer/ms_renderer_bg.wasm", "ms_model.wasm": "@motionscript/renderer/ms_model.wasm" },
         });
     });
 
@@ -99,7 +99,7 @@ describe("the audio subpath", () => {
 
 describe("dist/browser", () => {
     it("exists, so the build ran", () => {
-        for (const file of ["index.js", "audio.js", "manifest.json", "esbuild.wasm", "ms_renderer_bg.wasm"]) {
+        for (const file of ["index.js", "audio.js", "manifest.json", "esbuild.wasm", "ms_renderer_bg.wasm", "ms_model.wasm"]) {
             expect(existsSync(`${CDN}${file}`), `${CDN}${file} — run \`pnpm build:lib\``).toBe(true);
         }
     });
@@ -152,7 +152,7 @@ describe("dist/browser/manifest.json", () => {
 
     it("lists each declared asset at a file that exists", () => {
         expect(Object.keys(manifest.assets)).toEqual(Object.keys(pkg.motionscriptBrowser.assets));
-        expect(manifest.assets).toEqual({ "esbuild.wasm": "dist/browser/esbuild.wasm", "ms_renderer_bg.wasm": "dist/browser/ms_renderer_bg.wasm" });
+        expect(manifest.assets).toEqual({ "esbuild.wasm": "dist/browser/esbuild.wasm", "ms_renderer_bg.wasm": "dist/browser/ms_renderer_bg.wasm", "ms_model.wasm": "dist/browser/ms_model.wasm" });
         for (const file of Object.values(manifest.assets) as string[]) {
             expect(existsSync(`${PACKAGE}${file}`), file).toBe(true);
         }

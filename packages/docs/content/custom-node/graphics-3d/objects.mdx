@@ -28,8 +28,8 @@ Box3D({ width: 2, height: 2, depth: 2, fill: 'tomato', roughness: 0.3, position:
 | `Capsule3D` | `radius`, `height` (the straight mid-section), `segments` (`[radial, cap]`) |
 | `Polyhedron3D` | `shape`, `radius`, `segments` (subdivision toward a sphere) |
 | `Extrude3D` | `path`, `depth`, `segments`, `bevel` |
-| `Lathe3D` | `points`, `segments`, `startAngle`, `sweep` |
-| `Tube3D` | `points`, `radius`, `segments` (`[along, around]`), `closed` |
+| `Lathe3D` | `points`, `segments` (`[around, between points]`), `startAngle`, `sweep` |
+| `Tube3D` | `points`, `radius`, `segments` (`[between points, around]`), `closed` |
 
 Every parameter is optional, and an unset one leaves the renderer's own default in place: a `Box3D` is a unit cube, a `Sphere3D` has radius `1`.
 
@@ -44,7 +44,7 @@ Sphere3D({ radius: 1, startAngle: 0, sweep: 180 })           // a half sphere
 Torus3D({ radius: 1.4, thickness: 0.1, sweep: 270 })
 ```
 
-`Extrude3D` takes path data, the same value a 2D [`Path`](/docs/components/basic/path) takes, so an existing outline becomes a solid. Two differences from 2D: the extruder reads only the commands `M`, `L`, `C`, `Q` and `Z`, always with absolute coordinates (a lowercase letter is read as its uppercase twin, and arcs and the `H`, `V`, `S` and `T` shorthands are not read), and **`y` points up**, as it does everywhere else in 3D, where a 2D path's `y` points down. An outline copied from a 2D `Path` arrives upside down unless you negate its `y` values.
+`Extrude3D` takes path data, the same value a 2D [`Path`](/docs/components/basic/path) takes, so an existing outline becomes a solid. One thing differs from 2D: **`y` points up**, as it does everywhere else in 3D, where a 2D path's `y` points down. An outline copied from a 2D `Path` arrives upside down unless you negate its `y` values.
 
 ```ts
 Extrude3D({ path: 'M 0 60 L 52 -40 L -52 -40 Z', depth: 20, bevel: 2 })   // a triangle, point up
@@ -56,6 +56,10 @@ Extrude3D({ path: outline, depth: 0.4, bevel: { size: 0.05, thickness: 0.1, segm
 ```ts
 Lathe3D({ points: [[0.4, -1, 0], [1, -0.6, 0], [0.7, 0.2, 0], [0.3, 1, 0]], segments: 48, fill: '#c9ccd4' })
 ```
+
+It looks round where the profile turns by less than 75 degrees and has an edge where it turns by more, or where a point is given twice. An end away from the axis is closed; `capped: false` leaves it open.
+
+For anything these shapes are not (a wall with windows, a mug, letters cut in a plate), build a [`Solid`](./solids).
 
 ## Placement
 
@@ -149,10 +153,10 @@ Only the axes named in `args` move, so `y: 2` lifts the rig without restating `x
 
 ## Explicit geometry and material
 
-`Mesh3D` takes a geometry and a material as separate values, built with `Geo` and `Mat`. Hoist them and share them across meshes, since the renderer uploads a shared geometry to the GPU once no matter how many meshes reference it:
+`Mesh3D` takes a geometry and a material as separate values, built with [`Solid`](./solids) (or `Geo`) and `Mat`. Hoist them and share them across meshes, since the renderer uploads a shared geometry to the GPU once no matter how many meshes reference it:
 
 ```ts
-import { Mesh3D, Geo, Mat } from '@motionscript/sdk/v1';
+import { Mesh3D, Mat, Solid } from '@motionscript/sdk/v1';
 
 const brick = Solid.box({ width: 1, height: 0.5, depth: 0.5 });
 const red = Mat.lit({ fill: 'tomato', roughness: 0.4 });
@@ -161,7 +165,7 @@ Mesh3D({ geometry: brick, material: red, position: [0, 0, 0] })
 Mesh3D({ geometry: brick, material: red, position: [1, 0, 0] })   // same GPU buffer, same shader
 ```
 
-`Geo` also has entries the mesh nodes do not: `tetrahedron`, `octahedron`, `icosahedron`, `dodecahedron`, `buffer`, `parametric`, `edges`, `wireframe` and `model`. Reach them through `Mesh3D` (or `Line3D`, for the derived line geometries).
+Every shape of the mesh nodes is a `Solid`, which can also be cut, joined and repeated. `Geo` has what is not built of shapes: `buffer`, `parametric`, `edges`, `wireframe`, `model` and `gpu`. Reach them through `Mesh3D` (or `Line3D`, for the derived line geometries).
 
 ### `Geo.buffer`
 
@@ -222,7 +226,7 @@ Instances3D({
 })
 ```
 
-`Instances3D` is a mesh, so it takes the same material shorthand. The instance array's length is the instance count, and changing the *length* rebuilds the object while moving the entries within it does not. Each entry is a full placement (`position`, `rotation`, `scale`, …). `colors` tints per instance.
+`Instances3D` is a mesh, so it takes the same material shorthand. The instance array's length is the instance count, and changing the *length* rebuilds the object while moving the entries within it does not. Each entry is a full placement (`position`, `rotation`, `scale`, …). `colors` tints per instance, and `parts` gives a named part of the geometry a material of its own in every copy.
 
 ## Lines
 

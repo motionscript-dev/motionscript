@@ -39,6 +39,8 @@ export type Scene3DOp =
 export class Scene3D extends RenderContext3D {
     /** The viewport's seconds into its span: the clock of a sky, an air, a post pass and anything drawn outside a node. @internal */
     elapsed?: number;
+    /** What the viewport paints under the scene, for glass to look through to: a plain colour and how much of it there is, or no colour where it paints anything else. @internal */
+    under?: { readonly color?: Color; readonly opacity: number };
     /** The viewport that recorded it and its clip's simulations. Private to the language: a scene compares as what it records, and these reach the whole clip. */
     #origin: { readonly viewport: Node; readonly past: SimPast3D } | null = null;
 

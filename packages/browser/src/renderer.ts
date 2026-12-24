@@ -6,6 +6,13 @@ import { browserVideos } from "./videos";
 export interface RendererWasmOption {
     /** URL of `ms_renderer_bg.wasm`; defaults to beside `@motionscript/renderer`'s module, which a bundler resolves. */
     rendererWasmUrl?: string | URL;
+    /** URL of `ms_model.wasm`, loaded for the first `Solid` that is more than a plain shape; defaults to beside the same module. */
+    modelerWasmUrl?: string | URL;
+}
+
+/** Those of `options`, for an entry that hands them on to another. */
+export function wasmOf({ rendererWasmUrl, modelerWasmUrl }: RendererWasmOption): RendererWasmOption {
+    return { rendererWasmUrl, modelerWasmUrl };
 }
 
 /**
@@ -26,5 +33,5 @@ export class WebGpuUnavailableError extends Error {
  */
 export async function loadRenderer(options: RendererWasmOption = {}, { gpu = true } = {}): Promise<WgpuRenderer> {
     if (gpu && !(await isWgpuSupported())) throw new WebGpuUnavailableError();
-    return createWgpuRenderer({ wasmUrl: options.rendererWasmUrl, loadBytes: loadAssetBytes, localBytes: localAssetBytes, videos: browserVideos });
+    return createWgpuRenderer({ wasmUrl: options.rendererWasmUrl, modelerUrl: options.modelerWasmUrl, loadBytes: loadAssetBytes, localBytes: localAssetBytes, videos: browserVideos });
 }

@@ -19,7 +19,7 @@ import type { ModelFile, ModelGeometry } from "./gltf";
 import { materialIssue, uvsOf, writeMaterial, type MaterialContext } from "./materials";
 import { modelGeometry, poseModel } from "./model";
 import { type ProgramHost, type ProgramTable, type ShaderScope3D, ShaderWriter } from "./programs";
-import { partNames, writeParts, writePlain, writeText, type SolidMesh } from "./solids";
+import { namesHave, partNames, writeParts, writePlain, writeText, type SolidMesh } from "./solids";
 import type { SkySun } from "./sun";
 import { colorTexels, gpuSampler, isPicture3D, writePicture, type TextureTable } from "./textures";
 
@@ -69,9 +69,9 @@ export class Writer {
     u(v: number): void { this.room(1); this.u32[this.n++] = v >>> 0; }
     f(v: number | undefined): void { this.room(1); this.f32[this.n++] = v === undefined ? NaN : v; }
     v3(v: Vec): void { this.f(v.x); this.f(v.y); this.f(v.z); }
-    floats(a: ArrayLike<number>): void {
-        this.room(a.length);
-        for (let i = 0; i < a.length; i++) this.f32[this.n++] = a[i];
+    floats(a: ArrayLike<number>, n = a.length): void {
+        this.room(n);
+        for (let i = 0; i < n; i++) this.f32[this.n++] = a[i];
     }
     words(a: ArrayLike<number>): void {
         this.room(a.length);
@@ -127,6 +127,15 @@ function writeTransform(w: Writer, t: Transform3D | undefined): void {
     if (flags & 128) w.f(t.renderOrder);
 }
 
+/** How many numbers of each array there are for a vertex. */
+const EACH = { normal: 3, uv: 2, color: 3 } as const;
+
+/** The arrays of `b` that don't reach its last vertex. */
+function shortOf(b: BufferGeometry3D): (keyof typeof EACH)[] {
+    const n = Math.floor(b.position.length / 3);
+    return (Object.keys(EACH) as (keyof typeof EACH)[]).filter((k) => b[k] && b[k].length < n * EACH[k]);
+}
+
 function writeBuffer(w: Writer, b: BufferGeometry3D): void {
     const n = Math.floor(b.position.length / 3);
     const { skin, morphs } = b as ModelGeometry;
@@ -136,10 +145,10 @@ function writeBuffer(w: Writer, b: BufferGeometry3D): void {
     w.u(flags);
     w.u(n);
     w.u(b.index?.length ?? 0);
-    w.floats(b.position);
-    if (b.normal) w.floats(b.normal);
-    if (b.uv) w.floats(b.uv);
-    if (b.color) w.floats(b.color);
+    w.floats(b.position, n * 3);
+    if (b.normal) w.floats(b.normal, n * EACH.normal);
+    if (b.uv) w.floats(b.uv, n * EACH.uv);
+    if (b.color) w.floats(b.color, n * EACH.color);
     if (b.index) w.words(b.index);
     if (skin) {
         for (let i = 0; i < n * 4; i += 2) w.u(skin.joints[i] | (skin.joints[i + 1] << 16));
@@ -242,6 +251,8 @@ export class GeometryTable {
     /** What is drawn of buffers that never change: themselves, and the lines over them. */
     private kept = new Map<BufferGeometry3D, Map<string, number>>();
     private live = new Set<number>();
+    /** The plain solids among them, for what the renderer says of one later. */
+    readonly solids = new Map<number, Solid>();
     /** The node each def was first drawn by this frame. */
     private nodes = new Map<number, string>();
     private nth = new Map<string, number>();
@@ -278,6 +289,7 @@ export class GeometryTable {
             for (const [as, id] of ids) if (!this.live.has(id)) ids.delete(as);
             if (ids.size === 0) this.kept.delete(k);
         }
+        for (const id of this.solids.keys()) if (!this.live.has(id)) this.solids.delete(id);
     }
 
     /** The def id for `g`, drawn by an op of `kind` in node scope `scope`. */
@@ -299,6 +311,7 @@ export class GeometryTable {
             }
             const id = this.add(start);
             this.byKey.set(key, id);
+            if (g.type === "solid") this.solids.set(id, solidOf(g));
             return id;
         }
         const base = `${scope}|${kind}|${signature(g)}`;
@@ -464,10 +477,30 @@ function unknownParts(g: Geometry3D, parts: object, node: string, report: Encode
     const names = partNames(g);
     if (!names) return;
     for (const name of Object.keys(parts)) {
-        if (names.includes(name)) continue;
-        const has = names.length === 0 ? "It has no named parts." : `It has ${names.map((n) => `"${n}"`).join(", ")}.`;
-        report.issues?.push({ kind: "missing", feature: `mesh:part:${name}`, message: `\`parts\` names "${name}", but nothing on this mesh is called that. ${has}`, ...(node && { nodeId: node }) });
+        if (names.includes(name) || partNames(g, true)!.includes(name)) continue;
+        report.issues?.push({ kind: "missing", feature: `mesh:part:${name}`, message: `\`parts\` names "${name}", but nothing on this mesh is called that. ${namesHave(name, names, "solid" in g)}`, ...(node && { nodeId: node }) });
     }
+}
+
+/** What a node's own drawing calls its parts, for what is drawn inside it and belongs to one. */
+interface NodeScope {
+    node: string;
+    above: NodeScope | null;
+    names: Set<string>;
+    solid: boolean;
+    /** Something of it is not there to ask yet. */
+    unknown: boolean;
+}
+
+/** Geometry before solids were values, which a stored document may still hold. */
+const SHAPES = new Set(["box", "sphere", "cylinder", "cone", "torus", "torusKnot", "capsule", "polyhedron", "plane", "circle", "ring", "lathe", "tube", "extrude"]);
+const GEOMETRIES = new Set(["solid", "buffer", "parametric", "edges", "wireframe", "modelGeometry", "gpu"]);
+
+function unknownGeometry(type: string, node: string): RenderIssue {
+    const instead = SHAPES.has(type)
+        ? `Write \`Solid.${type}(…)\` in code, or \`{ "type": "solid", "v": 1, "root": "a", "nodes": { "a": { "op": "${type}", … } } }\` in a document.`
+        : "It can be a `Solid`, or one of those `Geo` makes.";
+    return { kind: "data", feature: `3d:geometry:${type}`, message: `Nothing is drawn for a geometry of type "${type}", as there is none. ${instead}`, ...(node && { nodeId: node }) };
 }
 
 /** How far a camera is from what it looks at. */
@@ -501,11 +534,21 @@ export function encodeScene3D(
         w.u(bound ? 1 : 0);
         if (bound) writePicture(w, t, colorTexels(t), textures);
     }, gpuSampler, report);
+    const glass: NonNullable<MaterialContext["glass"]> = { any: false };
     const root: ShaderScope3D = { node: "", time: scene.elapsed ?? 0 };
     const at: ShaderScope3D[] = [root];
-    const ctx = (): MaterialContext => ({ shaders, at: at[at.length - 1], textures, report });
+    const ctx = (): MaterialContext => ({ shaders, at: at[at.length - 1], textures, report, glass });
     // The node scopes the ops sit in (core puts the node id on a push's `key`).
     const scopes: string[] = [""];
+    let within: NodeScope = { node: "", above: null, names: new Set(), solid: false, unknown: false };
+    const opened: NodeScope[] = [within];
+    const abouts: { name: string; node: string; of: NodeScope | null }[] = [];
+    const named = (g: Geometry3D, parts: object | undefined) => {
+        if (parts && g !== NOTHING) unknownParts(g, parts, ctx().at.node, report);
+        if (g === NOTHING) within.unknown = true;
+        if ("solid" in g) within.solid = true;
+        for (const name of partNames(g) ?? []) within.names.add(name);
+    };
     const gpuArguments = (g: Geometry3D) => {
         if (g.type === "gpu") shaders.ref(g.indirect, ctx().at);
     };
@@ -527,6 +570,21 @@ export function encodeScene3D(
             if (!host?.solid) report.unsupported.add("solid");
             return host?.solid?.(solid, ctx().at.node) ?? NOTHING;
         }
+        if (!GEOMETRIES.has(g.type)) {
+            (report.issues ??= []).push(unknownGeometry(String((g as { type: unknown }).type), ctx().at.node));
+            return NOTHING;
+        }
+        if (g.type === "buffer") {
+            const short = shortOf(g);
+            if (short.length === 0) return g;
+            const n = Math.floor(g.position.length / 3), { node } = ctx().at;
+            for (const k of short) {
+                const feature = `3d:buffer:${k}`;
+                if (report.issues?.some((said) => said.feature === feature && (said.nodeId ?? "") === node)) continue;
+                (report.issues ??= []).push({ kind: "data", feature, message: `This mesh is drawn without its \`${k}\`: it has ${n} vertices and \`${k}\` ${g[k]!.length} numbers, not ${EACH[k]} for each.`, ...(node && { nodeId: node }) });
+            }
+            return { ...g, ...Object.fromEntries(short.map((k) => [k, undefined])), ...(short.includes("normal") && { computeNormals: true }) };
+        }
         if (g.type !== "modelGeometry") return g;
         const file = loaded(g.src);
         return (file && modelGeometry(file, g.node)) ?? NOTHING;
@@ -547,14 +605,19 @@ export function encodeScene3D(
     /** What a mesh of `g` is made of, and each part of it that is something else. */
     const surface = (g: Geometry3D, material: Material3D, parts: MaterialParts3D = {}) => {
         writeMaterial(w, material, ctx());
-        const named = Object.entries(parts);
-        missingUvs(g, [material, ...named.map(([, part]) => partMaterial3D(material, part))], ctx().at.node, report);
-        w.u(named.length);
-        for (const [name, part] of named) {
+        const list = Object.entries(parts);
+        missingUvs(g, [material, ...list.map(([, part]) => partMaterial3D(material, part))], ctx().at.node, report);
+        w.u(list.length);
+        for (const [name, part] of list) {
             writeText(w, name);
             writeMaterial(w, partMaterial3D(material, part), ctx());
         }
-        if (named.length > 0) unknownParts(g, parts, ctx().at.node, report);
+    };
+    const misfit = (parts: Readonly<Record<string, unknown>> = {}) => {
+        for (const [name, given] of Object.entries(parts)) {
+            const instead = typeof given === "string" ? ` Write \`{ fill: ${JSON.stringify(given)} }\` for a colour.` : given === false ? " Leave it `undefined` where there is none." : "";
+            materialIssue(report, ctx().at.node, `parts.${name}`, `\`parts.${name}\` is ${JSON.stringify(given)}, which is no material, and is left out.${instead}`);
+        }
     };
     w.u(MAGIC);
     w.u(VERSION);
@@ -620,11 +683,13 @@ export function encodeScene3D(
                 const key = (op.transform as { key?: unknown } | undefined)?.key;
                 scopes.push(key === undefined ? `${scopes[scopes.length - 1]}/${scopes.length}` : String(key));
                 at.push({ node: key === undefined ? "" : String(key), time: (op.transform as { time?: number } | undefined)?.time ?? at[at.length - 1].time });
+                if (key !== undefined) within = { node: String(key), above: within, names: new Set(), solid: false, unknown: false };
+                opened.push(within);
                 w.u(1); writeTransform(w, op.transform);
                 break;
             }
             case "pop":
-                if (scopes.length > 1) { scopes.pop(); at.pop(); }
+                if (scopes.length > 1) { scopes.pop(); at.pop(); opened.pop(); within = opened[opened.length - 1]; }
                 w.u(2);
                 break;
             case "light":
@@ -633,14 +698,21 @@ export function encodeScene3D(
             case "camera": w.u(4); w.f(op.shot ?? 0); writeCamera(w, op.camera); break;
             case "mesh": {
                 w.u(5);
-                surface(geometry(op.geometry, op.kind), op.material, op.parts);
+                const g = geometry(op.geometry, op.kind);
+                surface(g, op.material, op.parts);
+                misfit(op.misfits);
+                if (op.about === undefined) named(g, op.parts);
+                else abouts.push({ name: op.about, node: ctx().at.node, of: within.above });
                 gpuArguments(op.geometry);
                 writeTransform(w, op.transform);
                 break;
             }
             case "instances": {
                 w.u(6);
-                surface(geometry(op.geometry, op.kind), op.material, op.parts);
+                const g = geometry(op.geometry, op.kind);
+                surface(g, op.material, op.parts);
+                misfit(op.misfits);
+                named(g, op.parts);
                 gpuArguments(op.geometry);
                 writeTransform(w, op.transform);
                 w.u(op.instances.length);
@@ -686,6 +758,7 @@ export function encodeScene3D(
                 break;
             case "model": {
                 w.u(10); writeTransform(w, op.transform);
+                misfit(op.misfits);
                 const file = loaded(op.src);
                 const parts = file ? poseModel(file, op.animation, op.parts) : [];
                 w.u(parts.length);
@@ -708,11 +781,26 @@ export function encodeScene3D(
             }
         }
     }
+    for (const { name, node, of } of abouts) {
+        if (of?.unknown || of?.names.has(name)) continue;
+        const message = `\`part\` is "${name}", but nothing the node around it draws is called that. ${namesHave(name, [...(of?.names ?? [])], of?.solid ?? false)}`;
+        report.issues?.push({ kind: "missing", feature: `part:${name}`, message, ...(node && { nodeId: node }) });
+    }
     if (geometries) geometries.end(w);
     else w.u(0);
     shaders.programs(programs ? scene.sims() : []);
     const gone = textures?.end() ?? [];
     w.u(gone.length);
     w.words(gone);
+    const { under } = scene;
+    if (glass.any && under) {
+        if (under.color !== undefined) {
+            const [r, g, b, a = 1] = typeof under.color === "string" ? parseColor(under.color) : under.color;
+            w.color([r, g, b, a * under.opacity]);
+        }
+        else if (glass.tinted !== undefined && !env?.background) {
+            materialIssue(report, glass.tinted, "glass.tint", "Glass colours what the scene has behind it, and a canvas's `fill` where that is a plain colour. This `fill` is a picture or a pattern: where only that is behind, it shows darker and without the glass's colour. Put it into the scene, on a wide `plane3d` far back, or as the environment's background.");
+        }
+    }
     return w.result();
 }

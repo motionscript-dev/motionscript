@@ -11,6 +11,7 @@ import { FakeMeasureContext } from '@/runtime/runtime.fixtures';
 import { collectBoxes, nodeBoxAt, pickNode, projectNode3DAt, NodeBox } from '@/runtime/node-picking';
 import { geometryBounds3D } from '@/render3d/bounds3d';
 import { component3d } from "@/components/factory/component3d";
+import { Types } from "@/components/factory/types";
 import { Graphics3D } from "@/render3d/graphics3d";
 import { Solid } from "@/render3d/solid/solid";
 import { Mat } from "@/render3d/builders";
@@ -271,6 +272,30 @@ describe('pickNode – 3D', () => {
         // Both are on the axis, so both boxes contain the centre; the one nearer
         // the camera is what you can see.
         expect(pickNode(canvas, { x: 0, y: 0 })?.path).toBe('2');
+    });
+
+    it('picks solids by where their steps leave them', () => {
+        const Built = component3d({ key: 'built', state: { solid: Types.custom<Solid | undefined>(undefined) }, render: (ctx, s) => { if (s.solid) ctx.draw(new Graphics3D().shape(s.solid)); } });
+        const canvas = viewport([
+            new SceneCamera({ position: [0, 0, 12], lookAt: 0 }),
+            new Built({ solid: Solid.box().subtract(Solid.sphere({ radius: 0.6 })).move([-3, 0, 0]) } as never),
+            new Built({ solid: Solid.box().bevel(0.1).array({ count: 3, step: [0.5, 0, 0] }).move([2, 0, 0]) } as never),
+        ]);
+        expect(pickNode(canvas, centreOf(canvas, '1'))?.path).toBe('1');
+        expect(pickNode(canvas, centreOf(canvas, '2'))?.path).toBe('2');
+        closeTo(centreOf(canvas, '2').x, projectNode3DAt(canvas, '2', [], [{ x: 2.5, y: 0, z: 0 }])!.localPoints[0]!.x, 3);
+    });
+
+    it('goes on past a solid that nobody can read', () => {
+        const Built = component3d({ key: 'odd', state: { geometry: Types.custom<unknown>(undefined) }, render: (ctx, s) => ctx.draw(new Graphics3D().shape(s.geometry as never)) });
+        for (const geometry of [{ type: 'solid', v: 2, root: 'a', nodes: {} }, { type: 'solid', v: 1, root: 'a', nodes: { a: { op: 'box', width: 'wide' } } }, { type: 'box', width: 2 }]) {
+            const canvas = viewport([
+                new SceneCamera({ position: [0, 0, 12], lookAt: 0 }),
+                new Built({ geometry } as never),
+                new Box3D({ width: 2 }),
+            ]);
+            expect(pickNode(canvas, { x: 0, y: 0 })?.path).toBe('2');
+        }
     });
 
     it('falls through to the viewport where no mesh is', () => {

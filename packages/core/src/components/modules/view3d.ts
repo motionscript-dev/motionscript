@@ -203,6 +203,7 @@ export function draw(ctx: RenderContext2D, s: ViewState & Parameters<typeof Pain
     const internals = internalsOf(ctx);
     if (built && !internals.probing) {
         built.assertBalanced();
+        built.under = topFill(s.fill);
         // A surface texture draws a detached 2D node: it renders in this node's scope.
         const host = internals.host as unknown as { attachDetached(node: object): void };
         forEachTexture3D(built, (texture) => {
@@ -243,6 +244,16 @@ function fadeColor(s: ViewState): Color {
         if (Array.isArray(color) && (color[3] ?? 1) > 0) return color as Color;
     }
     return s.gridFadeColor;
+}
+
+/** What shows of the fill under the scene: its last layer that covers anything. */
+function topFill(fill: readonly FillResolved[]): Scene3D["under"] {
+    for (const layer of [...fill].reverse()) {
+        const { type, color, opacity = 1, blend = "normal" } = (layer ?? {}) as { type?: string; color?: Color; opacity?: number; blend?: string };
+        if (type === undefined || opacity <= 0 || (Array.isArray(color) && color[3] === 0)) continue;
+        return type === "solid" && blend === "normal" ? { color, opacity } : { opacity };
+    }
+    return undefined;
 }
 
 function firstSolid(fill: readonly FillResolved[]): Color | undefined {

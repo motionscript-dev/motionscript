@@ -23,6 +23,7 @@ interface Recorded {
     subtrees: unknown[];
     /** Without what there is to compile (`looks.test.ts`). */
     loaders: { key: string; load: LoaderFn }[];
+    fonts?: string[];
 }
 
 function recordingScope(): { scope: AssetScope; recorded: Recorded } {
@@ -31,6 +32,7 @@ function recordingScope(): { scope: AssetScope; recorded: Recorded } {
         image: (src: string) => { recorded.images.push(src); },
         subtree: (node: unknown) => { recorded.subtrees.push(node); },
         loader: (key: string, load: LoaderFn) => { if (!key.startsWith('look3d:')) recorded.loaders.push({ key, load }); },
+        font: (family: string) => { (recorded.fonts ??= []).push(family); },
         video: (src: string) => { (recorded.videos ??= []).push(src); },
         fill: (fills: FillResolved | readonly FillResolved[]) => {
             for (const fill of Array.isArray(fills) ? fills : [fills]) declareFill(fill as FillResolved, scope);
@@ -335,5 +337,43 @@ describe('canvas3DResourceKey / parseCanvas3DResourceKey', () => {
         expect(parseCanvas3DResourceKey('three::/a.glb')).toBeNull();
         expect(parseCanvas3DResourceKey('image:/a.png')).toBeNull();
         expect(parseCanvas3DResourceKey('')).toBeNull();
+    });
+});
+
+describe('solids', () => {
+    const declared = (...solids: Solid[]) => {
+        const { scope, recorded } = recordingScope();
+        const g3 = new Graphics3D();
+        for (const s of solids) g3.shape(s);
+        declareStatic(g3, scope);
+        return recorded;
+    };
+
+    it('asks for no modeler where every solid is a plain shape', () => {
+        expect(declared(Solid.box(), Solid.sphere({ part: 'ball' }).move([1, 0, 0])).loaders).toEqual([]);
+    });
+
+    it('waits for the modeler, and hands the solid over to be made ahead without waiting', async () => {
+        const cut = Solid.box().subtract(Solid.sphere());
+        const loaders = [...declared(cut, cut.move([1, 0, 0])).loaders, ...declared(Solid.box().subtract(Solid.sphere())).loaders];
+        expect(loaders.map((l) => l.key)).toEqual(['three:modeler', `three:solid:|0:${cut.key}`, 'three:modeler', `three:solid:|1:${cut.move([1, 0, 0]).key}`, 'three:modeler', `three:solid:|0:${cut.key}`]);
+        // The same functions, or the scope refuses the second.
+        expect(loaders[2].load).toBe(loaders[0].load);
+        expect(loaders[5].load).toBe(loaders[1].load);
+        const storage = { loadModeler: vi.fn(async () => { }), prepareSolid: vi.fn() };
+        for (const l of loaders) await l.load(storage as never);
+        expect(storage.loadModeler).toHaveBeenCalled();
+        expect(storage.prepareSolid).toHaveBeenCalledWith(cut, '|0');
+    });
+
+    it('draws on without a modeler that does not load, and says so', async () => {
+        const { loaders } = declared(Solid.box().shell(0.1));
+        const report = vi.fn();
+        await loaders[0].load({ loadModeler: async () => { throw new Error('aborted'); } } as never, report);
+        expect(report).toHaveBeenCalledWith({ feature: '3d:modeler', message: expect.stringMatching(/left out.*aborted/) });
+    });
+
+    it('loads the fonts its letters are cut from', () => {
+        expect(declared(Solid.extrude({ path: { text: 'A', fontFamily: 'Inter' } })).fonts).toEqual(['Inter']);
     });
 });

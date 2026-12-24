@@ -418,6 +418,8 @@ pub struct Settings {
     /// Volumetric fog (v5).
     pub air: Option<AirDesc>,
     pub post: Vec<PostDesc>,
+    /// The plain colour the host paints under the scene, sent when there is glass to look through to it.
+    pub under: Option<Vec4>,
 }
 
 impl Default for Settings {
@@ -437,6 +439,7 @@ impl Default for Settings {
             env_blur: 0.0,
             air: None,
             post: Vec::new(),
+            under: None,
         }
     }
 }
@@ -1309,6 +1312,9 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
     }
     scene.programs = r.list(read_program)?;
     scene.dropped_textures = r.list(|r| r.u())?;
+    if r.i < words.len() {
+        scene.settings.under = r.color()?;
+    }
     scene.geometry_refs = r.refs;
     Ok(scene)
 }

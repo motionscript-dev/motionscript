@@ -20,7 +20,24 @@ describe("what a renderer compiles for a scene", () => {
     it("is one look for every value of a material that has the same parts", () => {
         const at = (t: number) => lit({ fill: [t, 0, 0, 1], roughness: t, metalness: t, emission: "red", emissionStrength: t, coat: { amount: 0.1 + t }, maps: { normal: `n${t}.png`, size: 1 + t } });
         expect(at(0.5)).toBe(at(0));
-        expect(at(1)).toBe(at(0));
+        expect(at(1)).toBe(at(0.7));
+    });
+
+    it("tells what is smooth enough to mirror, which `ssr` draws in its own way", () => {
+        for (const more of [{}, { coat: {} }, { opacity: 0.5 }] as LitMaterial3D[]) {
+            expect(lit({ ...more, roughness: 0.69 })).toBe(lit({ ...more, roughness: 0.1 }));
+            expect(lit({ ...more, roughness: 0.7 })).toBe(lit(more));
+            expect(lit({ ...more, roughness: 0.1 })).not.toBe(lit(more));
+        }
+        const parts = (roughness?: number) => looksOf3D(new Graphics3D().model({ src: "a.glb", parts: { lid: { fill: "red", roughness } } }));
+        expect(parts(0.9)).toEqual([{ kind: "model", src: "a.glb", parts: { lid: { roughness: 1 } } }]);
+        expect(parts()).toEqual([{ kind: "model", src: "a.glb", parts: { lid: {} } }]);
+    });
+
+    it("has the picture of a film and of a brushing, and how they are laid", () => {
+        expect(lookOf({ film: { map: "f.png" }, maps: { size: 0.3 } })).toEqual([{ kind: "mesh", material: { film: { map: "picture" }, maps: { projection: "uv", size: 1 } } }]);
+        expect(lookOf({ brushed: { map: "b.png" } })).toEqual([{ kind: "mesh", material: { brushed: { map: "picture" }, maps: { projection: "uv" } } }]);
+        expect(lookOf({ film: { amount: 0, map: "f.png" }, maps: { size: 0.3 } })).toEqual([{ kind: "mesh", material: {} }]);
     });
 
     it("is another where a group, a picture, a blend or a side first appears", () => {
@@ -31,7 +48,15 @@ describe("what a renderer compiles for a scene", () => {
         ];
         expect(new Set(all.map(lit)).size).toBe(all.length);
         expect(lit({ ...base, coat: { amount: 0 } })).toBe(lit(base));
+        // The renderer draws none.
+        expect(lit({ ...base, sheen: { color: "black" } })).toBe(lit(base));
         expect(lit({ fill: "#ff000080" })).toBe(lit({ ...base, opacity: 0.5 }));
+    });
+
+    it("is the same for basics alone and for basics beside a group that is off", () => {
+        for (const basics of [{}, { fill: "red" }, { fill: "#ff000080" }, { fill: [1, 0, 0, 0.5] }, { fill: "red", opacity: 0.2, metalness: 1 }, { opacity: 2 }, { fill: "wood.png" }, { fill: "not a colour" }, { fill: { src: "wood.png" } }, { emission: "red", emissionStrength: 3 }] as LitMaterial3D[]) {
+            expect(lit(basics), JSON.stringify(basics)).toBe(lit({ ...basics, coat: { amount: 0 } }));
+        }
     });
 
     it("covers a mesh's parts, and leaves out what is hidden or written in WGSL", () => {

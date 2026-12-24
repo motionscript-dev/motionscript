@@ -173,6 +173,8 @@ pub struct Brushed {
     pub amount: f32,
     /// Radians.
     pub angle: f32,
+    /// 1 where green in its map points the way v runs, -1 where it points against it.
+    pub up: f32,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -456,7 +458,7 @@ fn read_lit(r: &mut Reader, m: &mut MaterialDesc) -> Result<(), String> {
         m.glass = Glass { amount: r.f()?, thickness: r.f()?, tint: r.color()?.map(linear_rgb).unwrap_or(Vec3::ONE), depth: r.f()? };
     }
     if has(5) {
-        m.brushed = Brushed { amount: r.f()?, angle: r.f()?.to_radians() };
+        m.brushed = Brushed { amount: r.f()?, angle: r.f()?.to_radians(), up: r.f()? };
     }
     if has(6) {
         m.film = Film { amount: r.f()?, ior: r.f()?, thickness: [r.f()?, r.f()?] };

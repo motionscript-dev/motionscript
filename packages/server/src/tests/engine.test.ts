@@ -131,15 +131,14 @@ describe('an engine', () => {
             expect(subject.started).toBe(false);
         });
 
-        it('leaves an engine that refuses every call with CLOSED, start() synchronously', async () => {
+        it('leaves an engine that refuses every call with CLOSED', async () => {
             project.writeEntry(BARE_ENTRY);
             const subject = engineFor();
             await subject.start();
             await subject.close();
 
             expect(subject.started).toBe(false);
-            expect(() => subject.start()).toThrow(expect.objectContaining({ code: 'CLOSED' }));
-            for (const call of [subject.renderImage({}), subject.renderVideo({}), subject.listTracks(), subject.fps()]) {
+            for (const call of [subject.start(), subject.renderImage({}), subject.renderVideo({}), subject.listTracks(), subject.fps()]) {
                 expect(await failureOf(call)).toMatchObject({ code: 'CLOSED' });
             }
         });

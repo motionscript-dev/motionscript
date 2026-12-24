@@ -55,6 +55,64 @@ describe("a solid", () => {
         expect([...into.unsupported]).toEqual(["solid"]);
     });
 
+    it("takes parts for copies too, and says which are not there", () => {
+        const draw = (parts?: object) => new Scene3D().draw(new Graphics3D().instances(Solid.box(), { type: "lit" }, [{}, {}], { parts: parts as never }));
+        const into = { unsupported: new Set<string>(), issues: [] as RenderIssue[] };
+        const plain = encodeScene3D(draw(), into), lime = encodeScene3D(draw({ top: { fill: "lime" } }), into);
+        expect(lime.length).toBeGreaterThan(plain.length + 20);
+        expect(into.issues).toEqual([]);
+        encodeScene3D(draw({ lid: { fill: "lime" } }), into);
+        expect(into.issues.map((i) => i.feature)).toEqual(["mesh:part:lid"]);
+    });
+
+    it("says how a shape keeps the name of a face, and prints no empty one", () => {
+        const into = { unsupported: new Set<string>(), issues: [] as RenderIssue[] };
+        const host = { solid: () => ({ type: "buffer" as const, solid: "k", position: new Float32Array(9), parts: [{ name: "", start: 0, count: 3 }] }) } as unknown as SceneHost;
+        encodeScene3D(new Scene3D().draw(new Graphics3D().shape(Solid.box().bevel(0.1), { parts: { top: { fill: "red" } } })), into, undefined, undefined, undefined, host);
+        expect(into.issues[0].message).toBe('`parts` names "top", but nothing on this mesh is called that. It has no named parts. A shape\'s faces lose their own names at the first step after it: name the face where the shape is made, as in `Solid.box({ faces: { top: "top" } })`.');
+    });
+
+    it("says nothing of a face that a shape lacks for a moment", () => {
+        const into = { unsupported: new Set<string>(), issues: [] as RenderIssue[] };
+        for (const sweep of [90, 359, 360]) encodeScene3D(new Scene3D().draw(new Graphics3D().shape(Solid.cylinder({ sweep }), { parts: { start: { fill: "red" } } })), into);
+        expect(into.issues).toEqual([]);
+    });
+
+    it("says that a part its node was to have is gone", () => {
+        const label = (name: string) => {
+            const into = { unsupported: new Set<string>(), issues: [] as RenderIssue[] };
+            const scene = new Scene3D();
+            scene.begin({ id: "house" } as never);
+            scene.draw(new Graphics3D().shape(Solid.box()));
+            scene.begin({ id: "note" } as never);
+            scene.draw(new Graphics3D().plane().about(name));
+            scene.end();
+            scene.end();
+            encodeScene3D(scene, into);
+            return into.issues;
+        };
+        expect(label("top")).toEqual([]);
+        expect(label("chimney")).toEqual([{
+            kind: "missing", feature: "part:chimney", nodeId: "note",
+            message: '`part` is "chimney", but nothing the node around it draws is called that. It has "right", "left", "top", "bottom", "front", "back".',
+        }]);
+    });
+
+    it("names the node of a geometry there is none of, and what to write instead", () => {
+        const into = { unsupported: new Set<string>(), issues: [] as RenderIssue[] };
+        const old = { type: "box", width: 2 } as never;
+        const scene = new Scene3D();
+        scene.begin({ id: "crate" } as never);
+        scene.draw(new Graphics3D().shape(old));
+        scene.end();
+        encodeScene3D(scene, into);
+        expect([...into.unsupported]).toEqual([]);
+        expect(into.issues).toEqual([{
+            kind: "data", feature: "3d:geometry:box", nodeId: "crate",
+            message: 'Nothing is drawn for a geometry of type "box", as there is none. Write `Solid.box(…)` in code, or `{ "type": "solid", "v": 1, "root": "a", "nodes": { "a": { "op": "box", … } } }` in a document.',
+        }]);
+    });
+
     it("knows the names of its parts, and says which there are for one it doesn't", () => {
         expect(partNames(Solid.box({ part: "wall", faces: { top: "roof" } }))).toEqual(["wall", "roof"]);
         const into = report();
@@ -94,5 +152,46 @@ describe("environments", () => {
         const first = words.indexOf(bits(3));
         expect(words.slice(first - 2, first + 2)).toEqual([2, 1, bits(3), bits(0.75)]);
         expect(words).toContain(bits(0.25));
+    });
+});
+
+describe("what a mesh was given that it can't use", () => {
+    const told = (g3: Graphics3D) => {
+        const into = { unsupported: new Set<string>(), issues: [] as RenderIssue[] };
+        const words = encodeScene3D(new Scene3D().draw(g3), into, new TextureTable(), new GeometryTable());
+        return { words, said: into.issues.map((i) => i.message) };
+    };
+    const triangle = { type: "buffer" as const, position: [0, 0, 0, 1, 0, 0, 0, 1, 0], normal: [0, 0, 1, 0, 0, 1, 0, 0, 1], uv: [0, 0, 1, 0, 0, 1], color: [1, 0, 0, 0, 1, 0, 0, 0, 1] };
+
+    it("is told where it is a part that is no material, and not where a part is unset", () => {
+        const box = (part: unknown) => told(new Graphics3D().box({ parts: { top: part } as never })).said;
+        expect([box(undefined), box(null)]).toEqual([[], []]);
+        expect(box(false)).toEqual(["`parts.top` is false, which is no material, and is left out. Leave it `undefined` where there is none."]);
+        expect(box("lime")).toEqual(['`parts.top` is "lime", which is no material, and is left out. Write `{ fill: "lime" }` for a colour.']);
+    });
+
+    it("has what is painted under the scene only where there is glass to see it through", () => {
+        const words = (material: object, under?: Scene3D["under"]) => {
+            const scene = new Scene3D().draw(new Graphics3D().box({ material }));
+            scene.under = under;
+            return encodeScene3D(scene, { unsupported: new Set() }, new TextureTable(), new GeometryTable());
+        };
+        const grey = { color: "#808080", opacity: 0.5 };
+        expect(words({ coat: {} }, grey)).toEqual(words({ coat: {} }));
+        const [without, seen] = [words({ glass: {} }), words({ glass: {} }, grey)];
+        expect(seen.length).toBe(without.length + 5);
+        expect([...seen.slice(-2)]).toEqual([bits(128 / 255), bits(0.5)]);
+    });
+
+    it("is told where an array is too short, and the mesh is drawn without it", () => {
+        const whole = told(new Graphics3D().shape(triangle));
+        expect(whole.said).toEqual([]);
+        for (const k of ["uv", "color", "normal"] as const) {
+            const { words, said } = told(new Graphics3D().shape({ ...triangle, [k]: triangle[k].slice(2) }));
+            expect(said).toEqual([`This mesh is drawn without its \`${k}\`: it has 3 vertices and \`${k}\` ${triangle[k].length - 2} numbers, not ${triangle[k].length / 3} for each.`]);
+            expect(words).toEqual(told(new Graphics3D().shape({ ...triangle, [k]: undefined, ...(k === "normal" && { computeNormals: true }) })).words);
+        }
+        // Too long does no harm.
+        expect(told(new Graphics3D().shape({ ...triangle, position: [...triangle.position, 5], uv: [...triangle.uv, 5] })).words).toEqual(whole.words);
     });
 });

@@ -1,0 +1,322 @@
+---
+sidebar_position: 5
+---
+
+# Solids
+
+`Solid` builds a 3D object the way a workshop does: start from shapes, join them, cut holes, repeat parts, ease the edges. You write the steps and the renderer makes the mesh, so a building with a `floors` entry is a building at any number of floors.
+
+```ts
+import { Graphics3D, Solid, Types, component3d } from '@motionscript/sdk/v1';
+
+export const Shelf = component3d({
+  key: 'shelf',
+  state: { boards: Types.number(4, { min: 2, max: 12 }) },
+  render: (ctx, { boards }) => {
+    const count = Math.round(boards), gap = 0.5, height = (count - 1) * gap;
+    const board = Solid.box({ width: 1.6, height: 0.05, depth: 0.4 });
+    const side = Solid.box({ width: 0.05, height: height + 0.05, depth: 0.4 });
+
+    const shelf = Solid.union(
+      board.array({ count, step: [0, gap, 0] }),
+      side.move([0.8, height / 2, 0]).mirror('x'),
+    ).bevel(0.008);
+
+    ctx.draw(new Graphics3D().shape(shelf, { fill: '#b07a48', roughness: 0.6 }));
+  },
+});
+```
+
+A solid is a value. Every call gives a new one and leaves the old one as it was, so keep a part in a `const` and use it as often as you like. Lengths are scene units, angles are degrees, y is up.
+
+`shape(solid, options)` takes the same flat options as `box` and `sphere`: a placement, a `fill` and the other [material fields](./objects#material-shorthand). `Mesh3D({ geometry: solid })`, `Instances3D` and `Geo.edges(solid)` take a solid too.
+
+## Cutting, and naming what you cut
+
+`subtract` takes shapes away. The new faces belong to the cutter, so give the cutter a `part` and that is the inside of the hole. `parts` then has a material for each name; what a part leaves out comes from the mesh.
+
+```ts
+export const Wall = component3d({
+  key: 'wall',
+  render: (ctx) => {
+    const window = Solid.box({ width: 1.2, height: 1.4, depth: 1, part: 'reveal' });
+    const wall = Solid.box({ width: 7, height: 3, depth: 0.3, part: 'brick' })
+      .subtract(
+        window.array({ count: 2, step: [2.2, 0, 0] }).move([0.4, 0.2, 0]),
+        Solid.box({ width: 1.1, height: 2.2, depth: 1, position: [-2, -0.5, 0], part: 'reveal' }),
+      )
+      .bevel(0.02);
+
+    ctx.draw(new Graphics3D().shape(wall, {
+      roughness: 0.9,
+      parts: { brick: { fill: '#9c4a33' }, reveal: { fill: '#e8e0d0', roughness: 0.6 } },
+    }));
+  },
+});
+```
+
+* **Let a cutter reach past the surface it cuts.** The window is `1` deep in a wall of `0.3`. Two faces in the same plane leave nothing to cut cleanly.
+* **The innermost name wins.** `.part('wood')` names only what has no name yet.
+* **A plain shape's faces have names already**: `right left top bottom front back` on a box; `side top bottom` on a cylinder, a cone or a lathe with flat ends; `front back side` on an extrusion. `faces: { top: 'lid' }` gives one another name. The next step loses the names a face had by itself, so before a `.bevel()` or a `.subtract()`, give those you want for `parts` or `open` with `faces`.
+* **A name `parts` doesn't find is told**, with the names there are.
+
+## What it is made of
+
+`shape` takes the whole [material](./materials): its groups under `material`, and in `parts` side by side with the plain values. Lacquer on wood, brushed metal, glass in a frame:
+
+```ts
+export const Lamp = component3d({
+  key: 'lamp',
+  render: (ctx) => {
+    const foot = Solid.cylinder({ radius: 0.5, height: 0.08, segments: 64, part: 'brass' })
+      .union(Solid.cylinder({ radius: 0.04, height: 1.1, position: [0, 0.55, 0], part: 'brass' }))
+      .bevel(0.015);
+    const shade = Solid.sphere({ radius: 0.42, segments: 64 }).shell(0.02).move([0, 1.4, 0]).part('glass');
+    const bulb = Solid.sphere({ radius: 0.1, position: [0, 1.2, 0], part: 'bulb' });
+
+    ctx.draw(new Graphics3D().shape(Solid.group(foot, shade, bulb).move([0, -0.8, 0]), {
+      parts: {
+        brass: { fill: '#d2a84f', metalness: 1, roughness: 0.35, brushed: { amount: 0.7 } },
+        glass: { fill: '#ffffff', roughness: 0.15, glass: { thickness: 0.02, tint: '#f3d9b0' } },
+        bulb: { fill: 'black', emission: '#ffd9a0', emissionStrength: 6 },
+      },
+    }));
+  },
+});
+```
+
+A part starts from the mesh's own material, groups too. `coat: { amount: 0 }` turns one off for a part, `maps: { color: undefined }` takes a picture away.
+
+A scanned material needs only its [`size`](./materials#scanned-materials), what one tile covers in metres. It then has its real scale on every flat face, in the holes and over the bevels, however large the wall is:
+
+```ts
+const brick = { color: 'brick/color.jpg', normal: 'brick/normal.jpg', orm: 'brick/orm.jpg', size: 1.2 };
+
+export const BrickWall = component3d({
+  key: 'brickWall',
+  state: { width: Types.number(5, { min: 2, max: 20 }) },
+  render: (ctx, { width }) => {
+    const wall = Solid.box({ width, height: 2.6, depth: 0.3, part: 'brick' })
+      .subtract(Solid.box({ width: 1.2, height: 1.4, depth: 1, part: 'reveal' }))
+      .bevel(0.02);
+
+    ctx.draw(new Graphics3D().shape(wall, { parts: { brick: { maps: brick }, reveal: { fill: '#e8e0d0', roughness: 0.7 } } }));
+  },
+});
+```
+
+Tiles start again at a sharp edge, as real bricks and boards do, and run on over a bevel from the face beside it. Say `uv: { map: 'box', size: 2 }` on a shape for one plan over all its sides. Bending, tapering or subdividing stretches what is on it, and a lathe or a cylinder has one scale all over, so the tiles are squeezed where its radius gets smaller; `projection: 'object'` lays the pictures afterwards.
+
+## Join, group, or cut
+
+| | |
+|---|---|
+| `a.union(b, …)` | One solid. A `bevel` after it also eases the seam |
+| `a.group(b, …)` | Side by side, not joined. The cheapest, and right for things that only stand next to each other |
+| `a.subtract(b, …)` | `a` without the others |
+| `a.intersect(b, …)` | Only where all of them are |
+
+`Solid.union(a, b)`, `Solid.group` and `Solid.intersect` say the same without a first one. All of them skip `false` and `null`, so `hasDoor && door` can stand in the list.
+
+## Shapes
+
+```ts
+export const Shapes = component3d({
+  key: 'shapes',
+  render: (ctx) => {
+    const row = [
+      Solid.box({ width: 1, height: 1, depth: 1, cornerRadius: 0.12 }),
+      Solid.cylinder({ radius: [0.3, 0.6], height: 1.2 }),
+      Solid.torus({ radius: 0.45, thickness: 0.15 }),
+      // Turned about y: [distance from the axis, height]. A point given twice is a sharp corner.
+      Solid.lathe({ points: [[0, -0.6], [0.4, -0.6], [0.4, -0.6], [0.6, 0], [0.25, 0.5], [0.35, 0.7], [0, 0.7]], smooth: true }),
+      // A flat outline, pulled out from z 0 to `depth`. The second ring is a hole.
+      Solid.extrude({ path: [{ rect: [1.1, 1.1], cornerRadius: 0.2 }, { circle: 0.3 }], depth: 0.3 }),
+      // An outline moved along a line.
+      Solid.sweep({ path: { rect: [0.3, 0.1] }, points: [[-0.5, -0.5, 0], [0, 0.5, 0], [0.5, -0.5, 0]], smooth: true, twist: 180 }),
+      // A skin over outlines.
+      Solid.loft({ sections: [{ path: { rect: [1, 1] } }, { path: { circle: 0.3 }, position: [0, 0, 1] }] }).rotate([-90, 0, 0]).move([0, -0.5, 0]),
+    ];
+    const g3 = new Graphics3D();
+    row.forEach((solid, i) => g3.shape(solid.move([(i - 3) * 1.5, 0, 0]), { fill: '#7aa5d8', roughness: 0.5 }));
+    ctx.draw(g3);
+  },
+});
+```
+
+| Makes | Shapes |
+|---|---|
+| Round and square things | `box` `sphere` `cylinder` `cone` `torus` `torusKnot` `capsule` `polyhedron` |
+| Something out of a drawing | `extrude` (pulled straight), `lathe` (turned), `sweep` (along a line), `loft` (over several outlines), `tube` (a round line) |
+| Flat things | `plane` `circle` `ring`. Make them solid with `.solidify(0.05)` before you cut them |
+
+They take what the nodes of the [same names](./objects#meshes) take. Every shape also takes `position`, `rotation`, `scale`, `mirror`, `part` and `uv`.
+
+An outline (`path`) is any of these, or a list of them, where one inside another is a hole:
+
+* points, `[[x, y], …]`, or `{ points, smooth: true }`
+* `{ circle: radius }` and `{ rect: [width, height], cornerRadius }`
+* a 2D [`Path`](/docs/components/basic/path)'s data, with y up
+* letters: `{ text, fontSize, fontFamily, fontWeight }`, centred
+
+An outline that crosses itself or another is filled wherever it goes around, as a star drawn in one line is.
+
+## Letters
+
+Letters are an outline like any other, so they can stand out of a plate or be cut into it. The font loads by itself.
+
+```ts
+export const NamePlate = component3d({
+  key: 'namePlate',
+  state: { text: Types.text('ADA') },
+  render: (ctx, { text }) => {
+    const letters = Solid.extrude({ path: { text, fontSize: 0.6, fontFamily: 'Inter', fontWeight: 700 }, depth: 0.2, part: 'paint' });
+    const plate = Solid.box({ width: 2.4, height: 0.9, depth: 0.12 }).bevel(0.03).subtract(letters.move([0, 0, 0.03]));
+
+    ctx.draw(new Graphics3D().shape(plate, {
+      fill: '#d2a84f', metalness: 1, roughness: 0.3,
+      parts: { paint: { fill: '#1b1b1e', metalness: 0 } },
+    }));
+  },
+});
+```
+
+## Repeating
+
+```ts
+export const Wheel = component3d({
+  key: 'wheel',
+  state: { spokes: Types.number(8, { min: 3, max: 24 }) },
+  render: (ctx, { spokes }) => {
+    const spoke = Solid.cylinder({ radius: 0.03, height: 0.9 }).move([0, 0.5, 0]);
+    const wheel = Solid.group(
+      Solid.torus({ radius: 1, thickness: 0.08, part: 'tyre' }),
+      Solid.cylinder({ radius: 0.12, height: 0.3 }).bevel(0.02).rotate([90, 0, 0]),
+      spoke.radial({ count: spokes, axis: 'z' }),
+    );
+    ctx.draw(new Graphics3D().shape(wheel, { fill: '#c8ccd2', metalness: 1, roughness: 0.3, parts: { tyre: { fill: '#222', metalness: 0, roughness: 0.9 } } }));
+  },
+});
+```
+
+| | |
+|---|---|
+| `.mirror('x')` | It and its reflection. Build one side, then mirror it |
+| `.array({ count, step })` | A row. `centered: true` puts the middle of the row where the solid was. Call it twice for a grid |
+| `.radial({ count, axis })` | Around an axis. Move it away from the axis first |
+| `.along({ points, count })` | Along a line |
+
+Copies that touch become one solid. `join: false` skips that work, and is right for copies that don't touch.
+
+Cut first and repeat after: `window.array(…)` with a frame in it is one window made once. One hundred holes in one wall are one hundred cuts.
+
+## Placing
+
+`.move([x, y, z])`, `.rotate([x, y, z])` and `.scale(n)` work from the origin and in the order you write them, so `.move().rotate()` swings something around the origin. Shapes are centred there. Placing costs nothing.
+
+To animate a whole object, tween the node's `position` and `rotation`, not the solid's.
+
+## Edges and form
+
+```ts
+export const Mug = component3d({
+  key: 'mug',
+  render: (ctx) => {
+    const handle = Solid.tube({ points: [[0.4, 0.25, 0], [0.8, 0.3, 0], [0.8, -0.25, 0], [0.4, -0.25, 0]], radius: 0.06, segments: [1, 16] });
+    const mug = Solid.cylinder({ radius: 0.5, height: 1.1, segments: 64 })
+      .union(handle)
+      .subtract(Solid.cylinder({ radius: 0.44, height: 1.1, position: [0, 0.08, 0], segments: 64, part: 'glaze' }))
+      .bevel({ width: 0.02, segments: 3 });
+
+    ctx.draw(new Graphics3D().shape(mug, { fill: '#efe9dd', roughness: 0.5, parts: { glaze: { fill: '#2f6f8f', roughness: 0.15 } } }));
+  },
+});
+```
+
+| | |
+|---|---|
+| `.bevel(0.02)` | Eases sharp edges. Real things all have one, and it is what catches the light. `edges: 'concave'` fills inner corners, `on: 'lid'` takes one part's edges |
+| `.shell(0.05)` | Hollows it. `open: 'lid'` leaves that part's faces out |
+| `.inset({ width, depth })` | Steps flat faces in and leaves a rim: panels, keys, tiles. `facing: [0, 0, 1]` takes only the front |
+| `.subdivide(2)` | Rounds a coarse form: a cushion out of a box |
+| `.bend({ angle })` `.twist(90)` `.taper(0.5)` | Along y unless `axis` says otherwise: `.twist({ angle: 90, axis: 'x' })`, `.taper({ factor: 0.5, axis: 'x' })`. `factor` is how wide the far end is |
+| `.displace({ noise, size, amount })` | Moves the surface: `'value'` is soft, `'ridged'` is rock, `'cellular'` pebbles |
+| `.solidify(0.05)` `.simplify({ triangles })` | Gives a flat thing thickness; drops triangles |
+| `.crease(40)` | Shades smoothly over edges that turn by less. A cylinder of six `segments` still looks round; with `crease: 30` it is a nut |
+
+A rounded corner of 0.01 seen from ten metres is work nobody sees. Fine grain belongs in a [material](./materials).
+
+## Looking inside
+
+`.cutaway({ axis, at })` cuts the front of it away along a plane. The faces it opens are filled, and are the part `'cut'`.
+
+```ts
+export const OpenFlask = component3d({
+  key: 'openFlask',
+  state: { cut: Types.number(0, { min: -1, max: 1 }) },
+  render: (ctx, { cut }) => {
+    const flask = Solid.lathe({ points: [[0, -1], [0.7, -1], [0.7, 0.4], [0.3, 0.8], [0.3, 1.2], [0, 1.2]], segments: 48 })
+      .shell(0.08)
+      .cutaway({ axis: 'z', at: cut });
+
+    ctx.draw(new Graphics3D().shape(flask, { fill: '#7b8f9c', metalness: 0.8, roughness: 0.3, parts: { cut: { fill: '#e8792b', metalness: 0 } } }));
+  },
+});
+```
+
+## Pointing at a part
+
+`Callout3D` is a dot, a line and a few words that stay the same size wherever the camera is. Make it a child of the node it is about and name a `part`; it follows that part, and dims while something stands in front of the dot.
+
+```ts
+const nodes = [
+  { id: 'mug', type: 'mug', parentId: 'view', layerOrder: 0, props: {} },
+  { id: 'glaze', type: 'callout3d', parentId: 'mug', layerOrder: 0,
+    props: { text: 'Blue glaze', part: 'glaze', at: [0, 1, 0], offset: { x: 120, y: 60 }, fontFamily: 'Inter' } },
+];
+```
+
+| Prop | Default | |
+|---|---|---|
+| `text` | `'Label'` | `\n` starts a new line |
+| `part` | `''` | A part of what its parent draws. Empty is all of it |
+| `at` | the parent's origin | Where on the box around that part, `-1` to `1` on each axis: `[0, 1, 0]` is the middle of its top. With a `part`, unset is the middle |
+| `offset` | `{ x: 90, y: 60 }` | From the dot to the words. This and the next two are pixels of a picture 1080 high |
+| `fontSize`, `lineWidth` | `32`, `2.5` | |
+| `fontFamily`, `fill` | the theme's, `'white'` | One colour for words, line and dot |
+| `behind` | `0.15` | What is left of it while the dot is hidden. `0` hides it |
+
+`position` moves it on from there. In code, `solid.boundsOf('glaze')` is the box it goes by.
+
+## What it costs
+
+* **Plain shapes are free.** The renderer has them built in. The first solid that is cut, joined, repeated or worked on loads the modeler, a file of 330 KB, before its frame is drawn.
+* **Each step is made once** and kept. Moving a door makes the wall again and not the windows, and a scene seen before is instant.
+* **A tween that changes the solid makes it again each frame.** That is fine for a wall. When it is too slow to play, one warning names the step that takes longest. Animate the node, a material, or a count that changes a few times.
+* **Every frame has its model.** Seeking, exporting and `motionscript still` never show a half made one.
+
+## When something is wrong
+
+A step that can't be done is told with where it is, in your words: `subtract > cut 2: window (box), height: …`. The object is left out and the rest of the scene is drawn. `.named('window')` gives a step the name to use there. `motionscript check` lists these too, and `motionscript review` draws the model from several sides.
+
+Usual causes: an open or flat shape in a cut (`capped: false`, a `plane`), a part that `open` or `parts` names but the solid doesn't have, letters without a `fontFamily`, and a word where a number belongs.
+
+What an ease overshoots is no mistake. A size, a `sweep` or a `thickness` past its end stays at the end, and one that comes to 0 draws nothing for that moment.
+
+## As data
+
+A solid is plain JSON underneath. `solid.recipe` is its steps, `Solid.from(recipe)` makes the solid again, and a document may hold one as a geometry:
+
+```ts
+const nodes = [
+  { id: 'nut', type: 'mesh3d', parentId: 'view', layerOrder: 0, props: {
+    fill: '#b8bec6', metalness: 1, roughness: 0.35,
+    geometry: { type: 'solid', v: 1, root: 'nut', nodes: {
+      body: { op: 'cylinder', radius: 1, height: 0.7, segments: 6, crease: 30 },
+      hole: { op: 'cylinder', radius: 0.55, height: 1, segments: 48 },
+      cut: { op: 'subtract', from: 'body', cut: ['hole'] },
+      nut: { op: 'bevel', of: 'cut', width: 0.05 },
+    } },
+  } },
+];
+```

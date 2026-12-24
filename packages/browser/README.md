@@ -87,7 +87,9 @@ const mp4 = await session.export();
 
 The renderer's `ms_renderer_bg.wasm` resolves beside its module, which a bundler
 handles; elsewhere serve it and pass its URL as `rendererWasmUrl` (every entry
-that draws takes it). `session.export()` resolves to the MP4 bytes unless
+that draws takes it). So does `ms_model.wasm`, with `modelerWasmUrl`: it makes
+solids that are cut, joined or bent, and is only loaded by a scene with one.
+`session.export()` resolves to the MP4 bytes unless
 `encode: { download: true }` asks for a browser download; `encode: { format }`
 picks another format (`'webm'`, or `'wav'`, `'mp3'` or `'m4a'` for audio alone).
 
@@ -107,7 +109,7 @@ as a `missing` issue (`fill:shader:<language>`, `effect:shader:<language>`).
 ## CDN build
 
 `pnpm build` ends by writing `dist/browser/` (generated, never edited): one minified
-ES module per `exports` entry (`index.js`, `audio.js`), shared and lazy chunks, `esbuild.wasm`, `ms_renderer_bg.wasm`, and a
+ES module per `exports` entry (`index.js`, `audio.js`), shared and lazy chunks, `esbuild.wasm`, `ms_renderer_bg.wasm`, `ms_model.wasm`, and a
 `manifest.json` mapping each export and binary asset to a package-relative path.
 The renderer is bundled in; the peers stay imports, so a host's import map names each
 of these bare specifiers once, to one copy:
@@ -117,9 +119,9 @@ of these bare specifiers once, to one copy:
 @motionscript/core/sdk
 ```
 
-Against a CDN module URL the default `ms_renderer_bg.wasm` and `esbuild.wasm` URLs do
-not resolve, so a host passes `rendererWasmUrl` and, if it compiles source-string nodes,
-`compilerWasmUrl`. Both binaries are listed in the packages' manifests.
+Against a CDN module URL the default URLs of these binaries do not resolve, so a host
+passes `rendererWasmUrl`, `modelerWasmUrl` and, if it compiles source-string nodes,
+`compilerWasmUrl`. All are listed in the packages' manifests.
 
 See the [docs](https://motionscript.dev/docs) for the full feature set and API
 reference.

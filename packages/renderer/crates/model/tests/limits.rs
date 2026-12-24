@@ -85,7 +85,8 @@ fn a_small_recipe_never_takes_much() {
     };
     let balls = |n: usize| each(n, |i| ball(i, 24)) + &format!(r#","r":{{"op":"group","of":[{}]}}"#, each(n, |i| format!(r#""u{i}""#)));
     assert!(told("r", &balls(1)).0.ends_with(" triangles"));
-    assert!(told("r", &balls(9)).0.starts_with("`u8`: too many surfaces meet"));
+    let said = told("r", &balls(12)).0;
+    assert!(said.contains("`: too many surfaces meet") && !said.starts_with("`u0`"), "{said}");
 
     // Bars that cross have more triangles once joined, and so do their copies.
     let lattice = r#""x":{"op":"box","width":100,"height":1,"depth":1},"z":{"op":"box","width":1,"height":0.8,"depth":100},
@@ -104,7 +105,7 @@ fn a_small_recipe_never_takes_much() {
     let cases: [(&str, String); 6] = [
         (much, many(&|i| format!(r#""op":"simplify","of":"s","error":0.01{i}"#))),
         (much, many(&|i| format!(r#""op":"shell","of":"s","thickness":0.1{i}"#))),
-        (much, many(&|i| format!(r#""op":"inset","of":"s","width":0.001,"depth":0.001{i}"#))),
+        ("counting the steps", many(&|i| format!(r#""op":"inset","of":"s","width":0.001,"depth":0.001{i}"#))),
         (much, many(&|i| format!(r#""op":"taper","of":"s","factor":0.5{i}"#))),
         (room, many(&|i| noise(i, 0.007))),
         (much, r#""s":{"op":"sphere","radius":1,"segments":[600,400]},"r":{"op":"shell","of":"s","thickness":0.1}"#.into()),

@@ -1,11 +1,37 @@
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { component3d, Graphics3D } from '@motionscript/core/sdk';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { component3d, Graphics3D, Solid } from '@motionscript/core/sdk';
 import { createServerEngine, type MotionScriptServerEngine } from '../index.js';
-import { BOOT_TIMEOUT_MS } from './server.fixtures.js';
+import { BOOT_TIMEOUT_MS, decodePng } from './server.fixtures.js';
 
 const post = component3d({ key: 'post', render: (ctx) => { ctx.draw(new Graphics3D().box({ width: 1, height: 2, depth: 0.5, position: [0, 1, 0], fill: '#ff0000' })); } });
+const arch = component3d({
+    key: 'arch',
+    render: (ctx) => {
+        const door = Solid.box({ width: 1, height: 3, depth: 2, part: 'reveal' }).named('door');
+        const wall = Solid.box({ width: 3, height: 2, depth: 0.5, part: 'wall' }).subtract(Solid.box({ width: 9, height: 1, depth: 9, position: [0, 1, 0] }), door);
+        ctx.draw(new Graphics3D().shape(wall, { fill: '#ff0000', parts: { reveal: { fill: '#0000ff', shading: 'unlit' } } }));
+        ctx.draw(new Graphics3D().shape(wall.subtract(Solid.torus({ radius: 1, segments: 'many' as never }).named('knob')), { parts: { handle: { fill: 'red' } } }));
+    },
+});
+/** 32 x 32 pixels, `of` where on it from its first row. */
+const picture = (of: (x: number, y: number) => number[], more = {}) => ({ width: 32, height: 32, data: Array.from({ length: 1024 }, (_, i) => [...of((i % 32) / 32, Math.floor(i / 32) / 32), 255]).flat(), ...more });
+const way = (x: number, y: number) => [Math.round(127 + 127 * Math.cos(x + 0.3)), Math.round(127 + 127 * Math.sin(y + 0.3)), 220];
+const pictured = component3d({
+    key: 'pictured',
+    render: (ctx) => {
+        const block = Solid.box({ width: 1.8, height: 1.8, depth: 1, position: [0, 1, 0], part: 'block' }).subtract(Solid.cylinder({ radius: 0.5, height: 3, position: [0, 1, 0], rotation: [90, 0, 0], part: 'hole' })).bevel(0.08);
+        ctx.draw(new Graphics3D().shape(block, {
+            roughness: 0.6,
+            material: { maps: { color: picture((x, y) => (x < 0.5 && y < 0.3 ? [200, 30, 20] : [230, 220, 190]), { colorSpace: 'srgb' }), normal: picture((x, y) => [Math.round(127 + 60 * Math.sin(x * 6.28)), y < 0.4 ? 190 : 110, 220]), roughness: picture((x) => [0, x < 0.5 ? 90 : 255, 0]), size: [0.5, 0.4], rotation: 25 } },
+            parts: { hole: { metalness: 1, roughness: 0.35, maps: { color: undefined, normal: undefined, roughness: undefined }, brushed: { amount: 0.9, angle: 30, map: picture(way) } } },
+        }));
+        ctx.draw(new Graphics3D().box({ width: 0.4, height: 0.4, depth: 0.4, position: [0, 1, 0], metalness: 1, roughness: 0.35, material: { brushed: { amount: 0.9, angle: 30 } } }));
+    },
+});
 const KIT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../e2e/public');
 
 function document(stages = ['view'], child: { type: string; props: object } = { type: 'post', props: {} }) {
@@ -23,11 +49,16 @@ function document(stages = ['view'], child: { type: string; props: object } = { 
     };
 }
 
+function pixels(bytes: Uint8Array): [number, number, number, number][] {
+    const { width, height, pixel } = decodePng(bytes);
+    return Array.from({ length: width * height }, (_, i) => pixel(i % width, Math.floor(i / width)));
+}
+
 describe('withStage3D', () => {
     let engine: MotionScriptServerEngine;
 
     beforeAll(async () => {
-        engine = createServerEngine({ project: { nodes: [post as never] }, assetsDir: KIT, manifest: { image: {}, video: {}, audio: {}, font: {}, file: { 'kit.glb': { src: 'kit.glb' } } } as never, softwareRender: process.platform !== 'darwin' });
+        engine = createServerEngine({ project: { nodes: [post as never, arch as never, pictured as never] }, assetsDir: KIT, manifest: { image: {}, video: {}, audio: {}, font: {}, file: { 'kit.glb': { src: 'kit.glb' } } } as never, softwareRender: process.platform !== 'darwin' });
         await engine.start();
     }, BOOT_TIMEOUT_MS);
 
@@ -86,6 +117,133 @@ describe('withStage3D', () => {
             const drawn = [...colours.values()];
             expect(Math.max(...drawn) / drawn.reduce((a, b) => a + b)).toBeGreaterThan(0.8);
         });
+    });
+
+    it('measures a solid as it was cut, draws it in clay, and gives its parts to another program', async () => {
+        await engine.withStage3D({ component: 'arch' }, async (stage) => {
+            expect(stage.parts[0].bounds).toEqual({ min: { x: -1.5, y: -1, z: -0.25 }, max: { x: 1.5, y: 0.5, z: 0.25 } });
+            const { data } = await stage.render({ look: 'clay', width: 200, height: 100 });
+            for (let i = 0; i < data.length; i += 4) expect(data[i + 2] - data[i]).toBeLessThan(40);
+            const { bytes, left } = stage.glb();
+            const json = JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + new DataView(bytes.buffer).getUint32(12, true)))) as { nodes: object[]; materials: object[]; meshes: { primitives: object[] }[] };
+            expect(left).toEqual(['a solid that could not be built']);
+            expect(json.nodes).toMatchObject([{ name: 'arch', mesh: 0 }]);
+            expect(json.meshes[0].primitives).toHaveLength(2);
+            expect(json.materials).toMatchObject([{ name: 'wall', pbrMetallicRoughness: { baseColorFactor: [1, 0, 0, 1] } }, { name: 'reveal', extensions: { KHR_materials_unlit: {} } }]);
+        });
+    });
+
+    it('goes on drawing when another engine is closed', async () => {
+        const other = createServerEngine({ project: { nodes: [post as never] }, softwareRender: process.platform !== 'darwin' });
+        await other.renderImage({ document: document() });
+        await other.close();
+        const [frame] = await engine.layout({ document: document(), frames: [0] });
+        expect(frame.issues).toEqual([]);
+    }, BOOT_TIMEOUT_MS);
+
+    it('gives another program the pictures too, laid as they are here', async () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ms-glb-'));
+        const size = { width: 200, height: 200 };
+        const camera = { type: 'perspective', target: [0, 1, 0], orbit: 40, elevation: 25, distance: 5, fov: 35 } as const;
+        const reader = createServerEngine({ project: { nodes: [] }, assetsDir: dir, manifest: { image: {}, video: {}, audio: {}, font: {}, file: { 'it.glb': { src: 'it.glb' } } } as never, softwareRender: process.platform !== 'darwin' });
+        try {
+            const here = await engine.withStage3D({ document: document(['view'], { type: 'pictured', props: {} }) }, async (stage) => {
+                const { bytes, left } = stage.glb();
+                expect(left).toEqual([]);
+                fs.writeFileSync(path.join(dir, 'it.glb'), bytes);
+                return stage.render({ look: 'real', camera, ...size });
+            });
+            await reader.start();
+            const there = await reader.withStage3D({ document: document(['view'], { type: 'model3d', props: { src: 'it.glb' } }) }, (stage) => stage.render({ look: 'real', camera, ...size }));
+            const off = here.data.map((v, i) => Math.abs(v - there.data[i]!));
+            expect(new Set(here.data).size).toBeGreaterThan(100);
+            expect(off.reduce((a, b) => a + b, 0) / off.length).toBeLessThan(0.3);
+        } finally {
+            await reader.close();
+            fs.rmSync(dir, { recursive: true });
+        }
+    }, BOOT_TIMEOUT_MS);
+
+    it('says what is wrong with a solid where a frame is measured, once', async () => {
+        const [first, second] = await engine.layout({ document: document(['view'], { type: 'arch', props: {} }), frames: [0, 1] });
+        expect(first.issues).toHaveLength(1);
+        expect(first.issues[0]).toMatchObject({ kind: 'data', nodeId: 'view-model', message: expect.stringMatching(/^A solid is left out: subtract > cut 3: knob \(torus\), segments: `segments`/) });
+        expect(second.issues).toEqual([]);
+    });
+
+    it('has what only shows once the GPU draws in a layout and in a still', async () => {
+        const mirror = document(['view'], { type: 'sphere3d', props: { material: { mirror: {} } } });
+        const [first, again] = await engine.layout({ document: mirror, frames: [0, 1] });
+        expect(first.issues.map((i) => i.message)).toEqual([expect.stringContaining('`mirror` needs a flat mesh')]);
+        expect(again.issues).toEqual([]);
+        const said = vi.spyOn(console, 'warn').mockImplementation(() => { });
+        await engine.renderImage({ document: mirror });
+        expect(said.mock.calls.flat().join()).toContain('`mirror` needs a flat mesh');
+        said.mockRestore();
+    });
+
+    it('fills an outline that crosses itself, and a stored shape that leaves out its sizes', async () => {
+        const nodes = (step: object) => ({ type: 'mesh3d', props: { material: { shading: 'unlit' }, fill: '#ffffff', position: [0, 1, 0], geometry: { type: 'solid', v: 1, root: 'a', nodes: { a: step } } } });
+        const white = async (step: object) => {
+            const doc = document(['view'], nodes(step));
+            expect((await engine.layout({ document: doc, frames: [0] }))[0].issues).toEqual([]);
+            return pixels((await engine.renderImage({ document: doc })).bytes).filter(([r]) => r > 200).length;
+        };
+        const star = Array.from({ length: 5 }, (_, i) => [Math.cos((i * 4 * Math.PI) / 5), Math.sin((i * 4 * Math.PI) / 5)]);
+        expect(await white({ op: 'extrude', path: star, depth: 0.2 })).toBeGreaterThan(300);
+        expect(await white({ op: 'box', width: 2 })).toBe(await white({ op: 'box', width: 2, height: 1, depth: 1 }));
+        expect(await white({ op: 'sphere' })).toBeGreaterThan(300);
+    });
+
+    it('paints what no part covers, and the parts of copies', async () => {
+        const square = { type: 'buffer', position: [-1, 0, 0, 1, 0, 0, 1, 2, 0, -1, 2, 0], index: [0, 1, 2, 0, 2, 3], parts: [{ name: 'half', start: 0, count: 3 }] };
+        const colours = async (type: string, props: object) => {
+            const seen = pixels((await engine.renderImage({ document: document(['view'], { type, props: { material: { shading: 'unlit' }, fill: '#ff0000', geometry: square, parts: { half: { fill: '#0000ff' } }, ...props } }) })).bytes);
+            return { red: seen.filter(([r, , b]) => r > 80 && r > 2 * b).length, blue: seen.filter(([r, , b]) => b > 80 && b > 2 * r).length };
+        };
+        const one = await colours('mesh3d', {});
+        expect(one.red).toBeGreaterThan(200);
+        expect(Math.abs(one.red - one.blue)).toBeLessThan(60);
+        expect(await colours('instances3d', { instances: [{}] })).toEqual(one);
+    });
+
+    it('shows the plain fill of a canvas through coloured glass as it shows a wall', async () => {
+        const at = async (glass: object, view: object, ...behind: object[]) => {
+            const drawn = document(['view'], { type: 'box3d', props: { width: 2, height: 2, depth: 0.4, position: [0, 1, 0], roughness: 0, material: { ior: 1.01, glass } } });
+            const { nodes } = drawn.tracks[0].clip as { nodes: { props: object }[] };
+            Object.assign(nodes[0].props, { lights: [], ...view });
+            nodes.push(...behind as never[]);
+            const issues = (await engine.layout({ document: drawn as never, frames: [0] }))[0]!.issues;
+            return { colour: decodePng((await engine.renderImage({ document: drawn })).bytes).pixel(100, 50), issues: issues.map((i) => i.message) };
+        };
+        const wall = { id: 'wall', type: 'plane3d', parentId: 'view', layerOrder: 1, props: { width: 40, height: 40, position: [0, 0, -3], fill: '#d9d6d0', material: { shading: 'unlit', toneMapped: false } } };
+        for (const tone of [undefined, 'neutral', 'none']) {
+            for (const glass of [{ tint: '#e0a050' }, { tint: '#e0a050', thickness: 0.4 }, { tint: '#808080' }]) {
+                const { colour, issues } = await at(glass, { tone, fill: ['#000000', '#d9d6d0'] });
+                const beside = (await at(glass, { tone }, wall)).colour;
+                expect(issues).toEqual([]);
+                expect(Math.max(...colour.map((v, i) => Math.abs(v - beside[i]!))), JSON.stringify([tone, glass, colour, beside])).toBeLessThan(10);
+            }
+        }
+        // Clear glass changes nothing, and the exposure is the scene's.
+        expect((await at({}, { fill: '#d9d6d0' })).colour).toEqual([217, 214, 208, 255]);
+        const plain = (await at({ tint: '#e0a050' }, { fill: '#d9d6d0', tone: 'linear' })).colour;
+        const exposed = (await at({ tint: '#e0a050' }, { fill: '#d9d6d0', tone: 'linear', exposure: 2 })).colour;
+        expect(Math.max(...plain.map((v, i) => Math.abs(v - exposed[i]!)))).toBeLessThan(3);
+
+        const gradient = { type: 'linear-gradient', colors: ['#d9d6d0', '#808080'] };
+        expect((await at({ tint: '#e0a050' }, { fill: gradient })).issues).toEqual([expect.stringMatching(/^Glass colours what the scene has behind it/)]);
+        expect((await at({}, { fill: gradient })).issues).toEqual([]);
+        expect((await at({ tint: '#e0a050' }, {})).issues).toEqual([]);
+    });
+
+    it('lets the event loop turn between stills, which is when their memory is freed', async () => {
+        let turns = 0;
+        const timer = setInterval(() => turns++, 0);
+        // As a caller that awaits nothing else.
+        for (let i = 0; i < 20; i++) await engine.renderImage({ document: document() });
+        clearInterval(timer);
+        expect(turns).toBeGreaterThan(10);
     });
 
     it('asks which stage when there are several, and says when there is none', async () => {

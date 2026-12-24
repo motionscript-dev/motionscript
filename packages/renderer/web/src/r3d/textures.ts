@@ -95,6 +95,13 @@ export class TextureTable {
  */
 const turned = (t: TextureRequest["texture"], kind: number) => kind === TEXELS.normal && isDataTexture3D(t);
 
+/** Whether green, in a picture of directions, points the way v runs: not where its rows are turned from what such a picture has. */
+export function greenIsUp(texture: Texture3D | undefined): boolean {
+    if (!isPicture3D(texture)) return true;
+    const t = resolveTexture3D(texture) as TextureRequest["texture"];
+    return t.flipY === undefined || t.flipY === !isDataTexture3D(t);
+}
+
 /** The pixels of a data texture as the renderer takes them for `kind`. */
 export function texelBytes(t: DataTexture3D, kind: number): Uint8Array {
     const bytes = Uint8Array.from(t.data as ArrayLike<number>);

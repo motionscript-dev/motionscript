@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import path from 'node:path';
 import {
     isProjectDocument,
@@ -121,6 +122,8 @@ export interface ServerLayoutFrame {
     /** In paint order. Hidden and fully transparent nodes are left out. */
     nodes: ServerLayoutBox[];
     texts: ServerLayoutText[];
+    /** What this frame drew not as the document says and no frame asked for before it did: a shader or a solid that is wrong, a file that would not load. */
+    issues: RenderIssue[];
 }
 
 export interface ServerImage {
@@ -191,6 +194,11 @@ export interface ServerNodeType {
 
 type Running = NativeEngine & { project: ProjectModule };
 
+/** The engines on this process's one GPU device, which goes with the last of them. */
+const onGpu = new Set<object>();
+/** The engine whose render the running code is part of. */
+const within = new AsyncLocalStorage<object>();
+
 /**
  * Renders a project from Node, in this process: the project entry is bundled
  * and imported, frames are drawn by the native renderer
@@ -201,6 +209,9 @@ export class MotionScriptServerEngine {
     private running: Promise<Running> | null = null;
     private ready: Running | null = null;
     private closed = false;
+    private readonly stopping = new AbortController();
+    private readonly renders = new Set<Promise<unknown>>();
+    private ending: Promise<void> | null = null;
 
     constructor(private readonly options: ServerEngineOptions = {}) { }
 
@@ -209,9 +220,8 @@ export class MotionScriptServerEngine {
     }
 
     /** Bundle and load the project entry and set up the renderer. Idempotent; every render starts the engine itself. */
-    start(): Promise<void> {
-        this.assertOpen();
-        return this.engine().then(() => undefined);
+    async start(): Promise<void> {
+        await this.engine();
     }
 
     async listTracks(): Promise<string[]> {
@@ -257,6 +267,7 @@ export class MotionScriptServerEngine {
             try {
                 const images: ServerImage[] = [];
                 for (const frame of options.frames) {
+                    this.assertOpen();
                     const still = await session.image({ frame: { kind: 'frame', frame }, scale: options.scale, format: options.format, sampling: options.sampling, onIssue: warnIssue });
                     images.push({ bytes: asBuffer(still.bytes), frame: still.frame, totalFrames: still.totalFrames });
                 }
@@ -307,7 +318,9 @@ export class MotionScriptServerEngine {
             try {
                 const { width, height } = session.viewport;
                 const out: ServerLayoutFrame[] = [];
+                let told = 0;
                 for (const frame of options.frames) {
+                    this.assertOpen();
                     await session.seekFrame(frame);
                     const controller = session.controller;
                     const nodes: ServerLayoutBox[] = [];
@@ -321,7 +334,9 @@ export class MotionScriptServerEngine {
                             texts.push({ path: box.path, text: text.text, lines: text.lines.length, ...boundsOf(ink) });
                         }
                     }
-                    out.push({ frame, trackId: controller.currentTrackId, nodes, texts });
+                    const found = controller.buildErrors.flatMap(({ issue }) => issue ?? []);
+                    out.push({ frame, trackId: controller.currentTrackId, nodes, texts, issues: found.slice(told) });
+                    told = found.length;
                 }
                 return out;
             } finally {
@@ -490,14 +505,29 @@ export class MotionScriptServerEngine {
         await this.reporting(async () => { await engine.registerNode(source, options); });
     }
 
+    /**
+     * Ends the engine and, with the last one, the process's GPU device. A render still under way stops after the frame
+     * it is drawing and rejects with `CLOSED`, as do those waiting for their turn; `close()` resolves when they have.
+     * Called from inside a render of its own (`withStage3D`), it resolves at once and the rest follows that render.
+     */
     async close(): Promise<void> {
         this.closed = true;
+        this.ending ??= this.end();
+        if (within.getStore() !== this) await this.ending;
+    }
+
+    private async end(): Promise<void> {
         const running = this.running;
+        this.ready?.stop();
+        this.stopping.abort();
         this.running = null;
         this.ready = null;
         if (running) {
-            await running.then(({ engine }) => engine.dispose(), () => undefined);
-            releaseGpu();
+            const booted = await running.catch(() => null);
+            await Promise.allSettled(this.renders);
+            booted?.engine.dispose();
+            onGpu.delete(this);
+            if (onGpu.size === 0) releaseGpu();
         }
     }
 
@@ -509,6 +539,7 @@ export class MotionScriptServerEngine {
         }
         this.running ??= this.boot().catch((err: unknown) => {
             this.running = null;
+            onGpu.delete(this);
             throw err;
         });
         return this.running;
@@ -520,6 +551,7 @@ export class MotionScriptServerEngine {
         const project = this.options.project ?? await loadProject({ entry, projectRoot, cacheDir: this.options.cacheDir });
         this.assertOpen();
         if (this.options.softwareRender) process.env.WGPU_FORCE_FALLBACK_ADAPTER = '1';
+        onGpu.add(this);
         const node = await createNativeEngine({
             project,
             manifest: this.options.manifest as never,
@@ -528,6 +560,7 @@ export class MotionScriptServerEngine {
             loadBytes: assetLoader({ assetsDir: this.options.assetsDir ?? path.join(projectRoot, 'public'), serve: this.options.serve, loadBytes: this.options.loadBytes }),
         });
         if (this.closed) {
+            node.stop();
             node.engine.dispose();
             throw new EngineError('CLOSED', 'The engine was closed.');
         }
@@ -536,7 +569,8 @@ export class MotionScriptServerEngine {
     }
 
     private videoRequest(engine: Running['engine'], project: ProjectModule, options: ServerVideoOptions) {
-        const { document, scale, supersample, sampling, container, codec, quality, hardwareAcceleration, bitrate, includeAudio, frames, onProgress, signal, onIssue = warnIssue } = options;
+        const { document, scale, supersample, sampling, container, codec, quality, hardwareAcceleration, bitrate, includeAudio, frames, onProgress, onIssue = warnIssue } = options;
+        const signal = options.signal ? AbortSignal.any([options.signal, this.stopping.signal]) : this.stopping.signal;
         return {
             project: resolveProjectDocument(documentOf(document, project) as never, {}, engine),
             registry: engine.registry,
@@ -550,9 +584,11 @@ export class MotionScriptServerEngine {
     private reporting<T>(work: () => Promise<T>, signal?: AbortSignal): Promise<T> {
         const coded = async () => {
             try {
-                return await work();
+                this.assertOpen();
+                return await within.run(this, work);
             } catch (err) {
                 if (isEngineError(err)) throw err;
+                if (this.closed) throw new EngineError('CLOSED', 'The engine was closed.', { cause: err });
                 if (signal?.aborted) throw new EngineError('ABORTED', 'The render was aborted.', { cause: signal.reason });
                 throw new EngineError('RENDER_FAILED', (err as Error)?.message ?? String(err), { cause: err });
             }
@@ -562,7 +598,12 @@ export class MotionScriptServerEngine {
         // by the addon, the audio mix on node-web-audio-api's thread. One handle per render keeps the process waiting.
         const alive = setInterval(() => {}, 1 << 30);
         const running = listener ? capturingConsole(listener, coded) : coded();
-        return running.finally(() => clearInterval(alive));
+        const render = running.finally(() => {
+            clearInterval(alive);
+            this.renders.delete(render);
+        });
+        this.renders.add(render);
+        return render;
     }
 
     private assertOpen(): void {

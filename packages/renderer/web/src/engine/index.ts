@@ -5,12 +5,15 @@ import type { MeasureContext2D, PlatformDeps, Size2D } from "@motionscript/core"
 import { HostRenderContext, type HostSurface, NativeExportContext } from "../native/context";
 import { StreamWriter } from "../native/recorder";
 import { loadRendererWasm, prewarmDevice } from "../backend-wgpu";
+import { type BuildSolid, setModelerUrl } from "../r3d/modeler";
 import { type LocalBytes, type Shaper, WgpuStorageAdapter } from "./storage";
 import type { ImageDecoder } from "./images";
 import type { VideoOpener } from "./videos";
 import { WgpuSurfaceContext } from "./surface";
 import { measureContextFor } from "./text";
 
+export { sceneGlb, solidMesh } from "./scene";
+export type { GlbFile } from "../r3d/glb";
 export { onWgpuEvent } from "./faults";
 export type { WgpuEvent } from "./faults";
 export { ShaderPreview, validateShader, WGSL_PRELUDE } from "./shader-preview";
@@ -24,6 +27,8 @@ export type { RgbaImage } from "../doc";
 export interface WgpuRendererOptions {
     /** Where `ms_renderer_bg.wasm` is served; defaults to beside this module. */
     wasmUrl?: string | URL;
+    /** Where `ms_model.wasm` is served, which is loaded for the first solid that is more than a plain shape; defaults to beside this module. */
+    modelerUrl?: string | URL;
     /** Fetches an asset's bytes (images, video, audio, fonts); defaults to `fetch`, rejecting on a failed response. */
     loadBytes?: (src: string) => Promise<Blob>;
     /** The bytes the host already holds for a source, or `null`; a video it holds none of is streamed from its URL. */
@@ -61,6 +66,7 @@ export function isWgpuSupported(): Promise<boolean> {
  * surface mounts; check {@link isWgpuSupported} first.
  */
 export async function createWgpuRenderer(options: WgpuRendererOptions): Promise<WgpuRenderer> {
+    if (options.modelerUrl) setModelerUrl(options.modelerUrl);
     await loadRendererWasm(options.wasmUrl);
     // Started, not awaited: the device comes up while the host loads fonts and
     // builds its document, and the first mount waits for what is left.
@@ -96,6 +102,8 @@ export interface HostRendererOptions {
     createSurface(width: number, height: number): HostSurface;
     /** Text shaping for core's measurement (`@motionscript/renderer-native`'s `MsText`). */
     createShaper(): Shaper;
+    /** The solid modeler (`@motionscript/renderer-native`'s `buildSolid`). */
+    buildSolid: BuildSolid;
     /** Image decoders returning premultiplied pixels. */
     images: ImageDecoder;
     /** Opens video clips for frame reads, yielding pixels. */
@@ -116,10 +124,10 @@ export interface HostRenderer extends Omit<WgpuRenderer, "createRenderContext"> 
  * host supplies. Loads no WASM.
  */
 export function createHostRenderer(options: HostRendererOptions): HostRenderer {
-    const { createSurface, createShaper, images, videos, loadBytes } = options;
+    const { createSurface, createShaper, buildSolid, images, videos, loadBytes } = options;
     return {
         createStorageAdapter({ catalog, viewport, fps }: PlatformDeps): WgpuStorageAdapter {
-            return new WgpuStorageAdapter(catalog, viewport, fps, { loadBytes, images, videos, createShaper });
+            return new WgpuStorageAdapter(catalog, viewport, fps, { loadBytes, images, videos, createShaper, buildSolid });
         },
         createRenderContext(storage: WgpuStorageAdapter, size = storage.size): HostRenderContext {
             return new HostRenderContext(storage, storage.size, createSurface(size.width, size.height), size);

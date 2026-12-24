@@ -54,6 +54,8 @@ pub(super) struct FrameU {
     pub(super) clip_plane: [f32; 4],
     /// Screen-space reflections: reach (0 off), thickness, strength; w a mirror pass's fade height (0 none).
     pub(super) reflections: [f32; 4],
+    /// What is painted under the scene, linear, over the exposure (it takes none); w how much of it there is.
+    pub(super) under: [f32; 4],
     pub(super) env_turn: [[f32; 4]; 3],
     /// Filled on the GPU (`Surroundings::light`).
     pub(super) env_light: [[f32; 4]; 9],
@@ -65,6 +67,7 @@ pub(super) struct FrameU {
 impl FrameU {
     pub(super) fn new(settings: &Settings, eye: &Eye, lighting: &Lighting, around: Option<&environment::Surroundings>, width: u32, height: u32) -> FrameU {
         let fog = if settings.fog > 0 { Vec3::from_array(settings.fog_color.to_array().map(srgb_to_linear)) } else { Vec3::ZERO };
+        let exposed = if settings.tone == ToneMapping::None || settings.exposure <= 0.0 { 1.0 } else { settings.exposure };
         FrameU {
             view: mat(eye.view),
             proj: mat(eye.proj),
@@ -80,6 +83,7 @@ impl FrameU {
             places: [-1.0; 4],
             clip_plane: [0.0; 4],
             reflections: [0.0; 4],
+            under: settings.under.map_or([0.0; 4], |c| v4(Vec3::from_array(c.truncate().to_array().map(srgb_to_linear)) / exposed, c.w)),
             env_turn: turned(around.map_or(Mat3::IDENTITY, |a| a.rotation), 0.0),
             env_light: [[0.0; 4]; 9],
             lights: lighting.lights,

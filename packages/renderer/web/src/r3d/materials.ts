@@ -2,12 +2,12 @@
 // material has, then what its kind has, and of a lit one's groups only those that are there.
 
 import {
-    depthNudge3D, isLitMaterial3D, isNoiseTexture3D, materialKindIssue3D, resolveLitMaterial3D,
+    depthNudge3D, isLitMaterial3D, isNoiseTexture3D, materialKindIssue3D, parseColor, resolveLitMaterial3D,
     type Color, type LitMaterial3D, type Material3D, type MaterialCommon3D, type MaterialPlacement3D, type NoiseTexture3D, type RenderIssue,
     type ResolvedLitMaterial3D, type ResolvedMaterialLayer3D, type SurfaceMaterial3D, type Texture3D, type VolumeMaterial3D,
 } from "@motionscript/core";
 import type { ShaderScope3D, ShaderWriter, WordWriter } from "./programs";
-import { colorTexels, isPicture3D, writePicture, type Texels, type TextureTable } from "./textures";
+import { colorTexels, greenIsUp, isPicture3D, writePicture, type Texels, type TextureTable } from "./textures";
 
 type AnyMaterial = Material3D | VolumeMaterial3D;
 type Kind = NonNullable<AnyMaterial["type"]>;
@@ -22,6 +22,8 @@ export interface MaterialContext {
     readonly at: ShaderScope3D;
     readonly textures: TextureTable | undefined;
     readonly report: { unsupported: Set<string>; issues?: RenderIssue[] };
+    /** What of the scene is glass, noted as it is written. */
+    readonly glass?: { any: boolean; /** The node of the first that colours what is seen through it. */ tinted?: string };
 }
 
 const SHADING: Record<ResolvedLitMaterial3D["shading"], number> = { lit: 0, unlit: 1, toon: 2 };
@@ -35,6 +37,10 @@ const PATTERN: Record<string, number> = { even: 0, noise: 1, picture: 2 };
 
 const bits = (...on: (boolean | undefined)[]) => on.reduce<number>((all, bit, i) => all | (bit ? 1 << i : 0), 0);
 
+function isWhite(color: Color | undefined): boolean {
+    return color === undefined || (typeof color === "string" ? parseColor(color) : color).slice(0, 3).every((c) => c >= 1);
+}
+
 export function writeMaterial(w: MaterialWriter, material: AnyMaterial, ctx: MaterialContext): void {
     const issue = (at: string, message: string) => materialIssue(ctx.report, ctx.at.node, at, message);
     const unknown = materialKindIssue3D(material.type);
@@ -44,6 +50,10 @@ export function writeMaterial(w: MaterialWriter, material: AnyMaterial, ctx: Mat
         for (const { at, message } of lit.issues) issue(at, message);
         writeCommon(w, SHADING[lit.shading], material as LitMaterial3D, lit.color, lit.opacity, { flat: lit.flat });
         writeLit(w, lit, ctx);
+        if (ctx.glass && lit.shading === "lit" && lit.glass.amount > 0) {
+            ctx.glass.any = true;
+            if (lit.glass.tint !== undefined || lit.maps.color || !isWhite(lit.color)) ctx.glass.tinted ??= ctx.at.node;
+        }
         return;
     }
     const m = material as Exclude<AnyMaterial, LitMaterial3D>;
@@ -115,7 +125,7 @@ function writeLit(w: MaterialWriter, m: ResolvedLitMaterial3D, ctx: MaterialCont
     if (groups.coat) { w.f(coat.amount); w.f(coat.roughness); }
     if (groups.sheen) { w.color(sheen.color); w.f(sheen.amount); w.f(sheen.roughness); }
     if (groups.glass) { w.f(glass.amount); w.f(glass.thickness); w.color(glass.tint); w.f(glass.tint === undefined ? 0 : glass.tintDepth); }
-    if (groups.brushed) { w.f(brushed.amount); w.f(brushed.angle); }
+    if (groups.brushed) { w.f(brushed.amount); w.f(brushed.angle); w.f(greenIsUp(maps.brushed) ? 1 : -1); }
     if (groups.film) { w.f(film.amount); w.f(film.ior); w.f(film.thickness[0]); w.f(film.thickness[1]); }
     if (groups.mirror) { w.f(mirror.amount); w.f(mirror.fade); }
     if (groups.layers) writeLayers(w, layers, ctx);
@@ -144,7 +154,7 @@ function texelsOf(key: (typeof PICTURES)[number], texture: Exclude<Texture3D, No
 /** Where the pictures lie, those there are, and what is noise. */
 function writeMaps(w: MaterialWriter, maps: Pictures, place: MaterialPlacement3D, wrap: "clamp" | "repeat", { textures, report }: MaterialContext): void {
     w.u(PROJECTION[place.projection] | (place.size && place.projection === "uv" ? 16 : 0));
-    writeRows(w, place);
+    placementRows(place).forEach((v) => w.f(v));
     w.f(place.sharpness);
     const given = PICTURES.map((key) => (isPicture3D(maps[key]) ? { key, texture: maps[key] } : undefined));
     if (!textures && given.some(Boolean)) report.unsupported.add("texture:map");
@@ -157,12 +167,11 @@ function writeMaps(w: MaterialWriter, maps: Pictures, place: MaterialPlacement3D
 }
 
 /** From uvs, or a projection's metres, to tiles: rows of a 3x2, as three's `Texture.matrix` has them. */
-function writeRows(w: MaterialWriter, { size, repeat, offset: [tx, ty], rotation, center: [cx, cy] }: Omit<MaterialPlacement3D, "projection" | "sharpness">): void {
+export function placementRows({ size, repeat, offset: [tx, ty], rotation, center: [cx, cy] }: Omit<MaterialPlacement3D, "projection" | "sharpness">): [number, number, number, number, number, number] {
     const [sx, sy] = size ? [1 / size[0], 1 / size[1]] : repeat;
     const r = (rotation * Math.PI) / 180;
     const c = Math.cos(r), s = Math.sin(r);
-    w.f(sx * c); w.f(sx * s); w.f(-sx * (c * cx + s * cy) + cx + tx);
-    w.f(-sy * s); w.f(sy * c); w.f(-sy * (-s * cx + c * cy) + cy + ty);
+    return [sx * c, sx * s, -sx * (c * cx + s * cy) + cx + tx, -sy * s, sy * c, -sy * (-s * cx + c * cy) + cy + ty];
 }
 
 const pair = (v: unknown, d: number): [number, number] => {
@@ -198,7 +207,7 @@ function writeLayers(w: MaterialWriter, layers: readonly ResolvedMaterialLayer3D
         w.u(picture && textures ? 1 : 0);
         if (picture && textures) {
             writePicture(w, picture, "data", textures, "repeat");
-            writeRows(w, placeOf(picture));
+            placementRows(placeOf(picture)).forEach((v) => w.f(v));
         }
         w.color(l.color?.color);
         w.f(l.color?.amount ?? 0);

@@ -5,6 +5,7 @@ use crate::fast::FastMap;
 use crate::math::*;
 use crate::mesh::{Around, lay};
 use crate::model::{Leaf, Shaped};
+use std::rc::Rc;
 use crate::recipe::{Map, Uv};
 use crate::shapes::{Body, Source};
 use crate::solid::FLIPPED;
@@ -40,7 +41,7 @@ pub struct Corner {
 #[derive(Clone, Copy)]
 pub struct Looks<'a> {
     pub leaves: &'a [Leaf],
-    pub shapes: &'a [Shaped],
+    pub shapes: &'a [Rc<Shaped>],
     pub faces: &'a FastMap<usize, Vec<(u8, u32)>>,
 }
 
