@@ -321,7 +321,7 @@ material    (v11) u kind (0 lit 1 unlit 2 toon 3 normal 4 depth 5 points 6 line 
 lit         f roughness, f metalness, colour emission, f its strength, f environment, f ior, u groups, then each there is:
             0 maps | 1 f normal, f occlusion, f height, f level | 2 coat f amount, f roughness |
             3 sheen colour, f amount, f roughness | 4 glass f amount, f thickness, colour tint, f tintDepth |
-            5 brushed f amount, f angle (deg) | 6 film f amount, f ior, f thickness*2 | 7 mirror f amount, f fade |
+            5 brushed f amount, f angle (deg), f 1 where its map's green points the way v runs, else -1 | 6 film f amount, f ior, f thickness*2 | 7 mirror f amount, f fade |
             8 layers | 9 ramp picture
 maps        u projection (0 uv 1 object 2 world) | 16 where uvs are wanted in metres, f rows (a b c, d e f), f sharpness,
             u which pictures (bits: color normal emission height occlusion roughness metalness opacity brushed film),
