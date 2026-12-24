@@ -1614,7 +1614,8 @@ impl Gpu {
             return;
         }
         let mut enc = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("scenes3d") });
-        for id in std::mem::take(&mut self.dirty3d) {
+        let drawn = std::mem::take(&mut self.dirty3d);
+        for &id in &drawn {
             let (Some(Some(img)), Some(renderer)) = (self.images.get(id as usize), self.scenes3d.get_mut(&id)) else {
                 continue;
             };
@@ -1628,6 +1629,11 @@ impl Gpu {
             self.touch_image(id);
         }
         self.queue.submit([enc.finish()]);
+        for id in drawn {
+            if let Some(renderer) = self.scenes3d.get_mut(&id) {
+                renderer.submitted();
+            }
+        }
     }
 
     /// Image `id`'s pixels changed.

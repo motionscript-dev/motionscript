@@ -19,9 +19,9 @@ core Scene3D ──encode.ts──▶ u32 word stream ──scene::decode──�
 | Encoder | `web/src/r3d/encode.ts` | `encodeScene3D(scene, report, textures?, geometries?)`: descriptor values into words, NaN for unset numbers. Calls core where core owns the answer: `parseColor`, `resolveCameraPlacement`, `cylinderRadii`, `segmentsOf`, `evaluateRoundedBox`, `evaluateParametric` (rounded boxes and parametric surfaces become buffers, as skia-render's geometry handler does). `GeometryTable`: the geometry the renderer keeps across frames (see Retained geometry) |
 | Decoder | `crates/render3d/src/scene.rs` | the stream into a flat `Scene`: draws with world matrices, lights in world space, camera, settings. Resolves the hierarchy with these rules (three's `Object3D`): `lookAt` > `quaternion` > `rotation` (Euler orders), objects aim +Z and cameras/lights -Z, inherited `visible`, three's defaults for every unset field, colour linearization (`setRGB(.., SRGBColorSpace)`), point/spot ×4π |
 | Geometry | `src/geometry.rs` | three r185's `Box/Sphere/Plane/Cylinder(Cone)/Torus/TorusKnot/Circle/Ring/Capsule/Tetra-Octa-Icosa-Dodecahedron/Lathe/Tube` generators ported vertex for vertex (order, UVs, winding, material groups; the later ones in f64 as three computes them, Tube over a centripetal `CatmullRomCurve3` with three's arc-length table and Frenet frames), `EdgesGeometry`, `WireframeGeometry`, `computeVertexNormals`, `computeLineDistances`, bounds and bounding sphere |
-| Renderer | `src/renderer.rs`, `src/renderer/` | `Shared3D` (per device: shader modules, layouts, pipelines, DFG LUT, samplers) and `Renderer3D`, whose `record` is the frame's sequence. Its parts: `plan` (which passes a frame needs), `camera`, `lights` (and shadow cameras), `draws` (items and their order), `mirror`, `indirect`, `scene_passes`, `effects`, `sky`, `targets` (every texture a frame draws into, with its owner), `meshes`, `deform`, `layers`, `stack`, `textures`, `uniforms`, `user` |
-| Small passes | `src/passes.rs`, `src/scratch.rs` | fullscreen passes (present, resolve, blur, prefilter) and the one buffer their uniforms go through |
-| Shaders | `src/shaders/mesh/*.wgsl` (one module, joined in `hooks.rs`), `present.part.txt` (joined after `mesh/tone.wgsl`), `indirect.wgsl`, `post.wgsl`, `shadow.wgsl`, `mip.wgsl` | every material in one module, a file per question: `light` (what each light sends), `shadow`, `area`, `environment`, `reflection`, `indirect` (what the indirect layer says), `capture`, `surface`, `shade`, `output` (fog and what leaves the shader), `tone`. The DFG LUT is a 16x16 table (`src/dfg.rs`) |
+| Renderer | `src/renderer.rs`, `src/renderer/` | `Shared3D` (per device: shader modules, layouts, pipelines, DFG LUT, samplers) and `Renderer3D`, whose `record` is the frame's sequence. Its parts: `plan` (which passes a frame needs), `camera`, `lights` (and shadow cameras), `draws` (items and their order), `mirror`, `indirect`, `scene_passes`, `effects`, `environment`, `targets` (every texture a frame draws into, with its owner), `meshes`, `deform`, `layers`, `stack`, `textures`, `uniforms`, `user` |
+| Small passes | `src/passes.rs`, `src/scratch.rs` | fullscreen passes (present, resolve, blur) and the one buffer their uniforms go through |
+| Shaders | `src/shaders/mesh/*.wgsl` (one module, joined in `hooks.rs`), `present.part.txt` (joined after `mesh/tone.wgsl`), `environment.wgsl`, `indirect.wgsl`, `post.wgsl`, `shadow.wgsl`, `mip.wgsl` | every material in one module, a file per question: `light` (what each light sends), `shadow`, `area`, `environment`, `reflection`, `indirect` (what the indirect layer says), `capture`, `surface`, `shade`, `output` (fog and what leaves the shader), `tone`. The DFG LUT is a 16x16 table (`src/dfg.rs`) |
 | Test entry | `src/wasm.rs` (feature `wasm`) | `R3d.create(canvas, w, h)`, `set_scene(Uint32Array)`, `resize`, `render`, `read_pixels`, `wait_gpu`, `stats`, `skipped`. Owns the device and the canvas; the renderer never does |
 | Build | `scripts/build-wasm-r3d.sh` | `web/pkg-r3d` (only its `.d.ts` is committed). 300 KB raw, 109 KB gzip |
 
@@ -131,10 +131,9 @@ Every scene then goes through the same passes, in linear light until the last.
 - Standard/physical: GGX with three's `BRDF_GGX_Multiscatter` for direct light
   and `computeMultiscattering` for indirect, `geometryRoughness` from view-space
   normal derivatives, roughness clamp 0.0525, F0 0.04.
-- Ambient and hemisphere into indirect diffuse; `preset: "studio"` environment
-  as the uniform radiance three's PMREM of a `0xbbbbbb` room produces
-  (`srgbToLinear(0xbb)·intensity`), which is exact because that room is uniform;
-  `scene.environmentIntensity` replaces the material's `envMapIntensity` as in
+- Ambient and hemisphere into indirect diffuse; the environment as a map blurred
+  for each roughness (specular) and nine spherical-harmonic colours (diffuse), see
+  [Environments](#environments); `scene.environmentIntensity` replaces the material's `envMapIntensity` as in
   three; standard, physical, Lambert and Phong take it (r185). `background: true` draws it first.
 - Basic, lines, points, sprites unlit; Phong (Blinn-Phong, three's `D`/`G`) and
   Lambert (no specular lobe), both with the environment as diffuse
@@ -222,11 +221,15 @@ slot is `u has, f r, g, b, a` with core's gamma-encoded values. A segments slot
 is `u kind (0 unset, 1 scalar, 2 tuple), f, f, f`.
 
 ```
-header      u MAGIC 0x52334431 ("R3D1"), u VERSION 7
+header      u MAGIC 0x52334431 ("R3D1"), u VERSION 9
 settings    u tone (0 none 1 linear 2 reinhard 3 cineon 4 aces 5 agx 6 neutral), f exposure
             u shadows on, u quality (0 low 1 medium 2 high)
             u fog (0 none 1 linear 2 exp2), colour fog, f near, f far, f density
-            u env (0 none 1 studio), f intensity, u background, f blur
+            u background, f blur, u n (at most 2) + environment*n (v9)
+environment u kind (0 studio 1 image 2 shader), f intensity, f weight, f rotation xyz in degrees, then
+            0: colour floor, colour backdrop, u n + (f position xyz, f width, f height, f softness, colour, f intensity)*n
+            1: u panorama id, u has + (f direction xyz, f irradiance rgb) of the sun taken out of it
+            2: shader sky
 ops         u count, then per op:
   1 push    transform
   2 pop
@@ -293,8 +296,7 @@ map         u has, u texture id, f uv matrix rows (a b c, d e f), u flags (wrap 
             16 flipY, 32 mag nearest, 64 min nearest)
 ```
 
-then, after the ops (and, v5, after the settings' `f blur`: [u panorama id, when the environment's kind is 2], f rotation
-xyz in degrees; u has + shader sky; u has + shader air, u steps, f reach; u n + post*n (0 shader | 1 bloom f threshold
+then, after the ops (and, v5, after the settings' environments: u has + shader air, u steps, f reach; u n + post*n (0 shader | 1 bloom f threshold
 strength radius | 2 ssao f radius intensity | 3 dof f focus aperture maxBlur | 4 outline colour, f thickness in px | 5 ssr f strength reach thickness (v7))):
 
 ```
@@ -311,7 +313,8 @@ Version 2 added the light's width/height, geometry types 10-15 and the
 material fields after `map`. Version 3 added geometry defs and references;
 version 4 the `polygonOffset` flag and fields; version 6 the material layers;
 version 7 a lit material's `mirror` and `mirrorFade` and the `ssr` pass; version 8 a standard or physical
-material's layer stack, behind a flag bit, so a material without one writes the words 1.11 wrote. Encoder and decoder ship
+material's layer stack, behind a flag bit, so a material without one writes the words 1.11 wrote; version 9 the photo studio, two environments
+that give way to one another and a sky's sun. Encoder and decoder ship
 together, so the decoder reads only the current version.
 
 ### Retained geometry (v3)
@@ -406,14 +409,42 @@ that doesn't load is logged, and reported as missing where it would be drawn.
 | glTF 2.0 into descriptors (`.glb`, `.gltf`; sparse, quantized, strips, copies) | `web/src/r3d/gltf.ts` |
 | Posing it: clips by explicit time, blending, joints, morph weights | `web/src/r3d/model.ts` |
 | meshoptimizer and Draco, each a chunk loaded the first time a file needs it | `web/src/r3d/decoders.ts`, `draco.ts` |
-| A panorama's map: mips, then one blurred level a roughness | `crates/render3d/src/renderer/user.rs` (`env_map`), `passes.wgsl` (`fs_prefilter`) |
+| The sun in a panorama, and the panorama without it | `web/src/r3d/sun.ts` |
+| Every environment's map and its nine colours | `crates/render3d/src/renderer/environment.rs`, `environment.wgsl` |
 | Skins and morphs: a compute pass into the draw's own vertices | `crates/render3d/src/renderer/deform.rs`, `deform.wgsl` |
 
 **Panoramas.** Decoded to linear half floats, at most 4096 wide, uploaded once (`scene3d_env`, `SCENE3D_ENV` in an export
-stream) and filtered by the first frame that draws them: level 0 as it came, then GGX at five roughnesses, each sample
-read from the mip whose texels cover it, so a bright sun doesn't speckle. A sky shader's map is the same thing drawn
-every frame. `rotation` turns the lookup, so a turning environment filters nothing again; `blur` picks the level the
-background reads. Cube faces are laid out as three shows them (its lookup turns x around).
+stream) and kept while each frame draws them; the page's list of what is uploaded (`backend-wgpu.ts`) and the renderer's
+drop the same ones. Cube faces are laid out as three shows them (its lookup turns x around).
+
+**The sun.** `Sky` (`sun.ts`) looks for it in the float picture: the brightest texel, moved to the middle of what is
+bright around it, then rings of a quarter degree out to where they are no more than three times the sky at 8-12°. It is a
+sun when that is within 6°, above the horizon and at least 8% of all the picture's light. A lone bulb in a dark room is
+all that too, and as small as a low sun, so it counts as one. `lightOnly` has made infinite and NaN texels light by then. Its texels take the colour of
+the ring around it, and its light is what the whole picture lost by that, measured before the upload clamps it to half floats: a brighter sun than 65504 lights more this way than left in. The renderer adds it as a directional light that casts a shadow (`Light::sky_sun`), turned and dimmed
+with its environment.
+
+## Environments
+
+`renderer/environment.rs` turns each environment into an `EnvMap`: six levels, sharp and then GGX at roughness
+`(level/5)^1.4`, each sample read from the mip whose texels cover it so a small bright light neither speckles nor
+shows blocks, and nine spherical-harmonic colours for diffuse light.
+
+| Source | Painted | Again when |
+|---|---|---|
+| Panorama | as it was uploaded | never |
+| Photo studio | `fs_studio`, 1024x512 | its panels, floor or backdrop change |
+| Sky shader | the user's `fn sky`, 512x256 and half the samples | every frame |
+| Two that give way to one another | `fs_mix`, level by level, turned and dimmed first | every frame of the change |
+
+`cs_light` reduces the nine colours in one compute pass into a buffer copied into the frame's uniforms. Opposite a strong
+light they add up to less than zero; `env_diffuse` rounds that off to nothing where it reads them. Damping the colours
+themselves until none does flattens the light, and by an amount that jumps as a light moves. One small light in a black
+room leaves a faint glow opposite it, about 6% of its own light. Two environments on the way from one to the other have
+their colours turned and added (`cs_add`), never measured again from the mixed map. What only one frame reads (a picture as
+uploaded, a studio as painted) is destroyed by `Renderer3D::submitted`, which whoever submits the frame calls. `rotation` and `intensity` are applied where the map is
+read, so moving them paints and blurs nothing; `blur` picks the level the background reads. A scene without an
+environment runs none of this and builds none of its pipelines.
 
 **Models.** A part's geometry is a def sent once. Each frame carries the parts' matrices, joint rows and morph weights,
 so a pose is a function of the time asked for and nothing is kept between frames. A skinned part's bounds are its

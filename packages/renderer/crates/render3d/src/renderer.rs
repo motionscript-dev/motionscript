@@ -31,6 +31,7 @@ mod camera;
 mod deform;
 mod draws;
 mod effects;
+mod environment;
 mod indirect;
 mod layers;
 mod lights;
@@ -40,7 +41,6 @@ mod pipelines;
 mod plan;
 mod scene_passes;
 mod shared;
-mod sky;
 mod stack;
 mod targets;
 mod textures;
@@ -51,6 +51,7 @@ pub use camera::{orthographic_reversed, perspective_reversed};
 use deform::{DeformSource, Deformed};
 use draws::{Draws, Extent, Item, Redrawn};
 use effects::IdTarget;
+use environment::{EnvPasses, Environments, turned};
 use indirect::{IndirectPasses, Occlusion};
 use layers::LayersU;
 use lights::Lighting;
@@ -62,7 +63,6 @@ use plan::{Plan, SceneGroups};
 use scene_passes::Frame;
 pub use shared::Shared3D;
 use shared::upload_rgba;
-use sky::{EnvMap, SkyTarget};
 use stack::Stacks;
 use targets::{Layers, Pictures, Prepass, SceneTarget, mip_levels};
 pub(crate) use textures::sampler_key;
@@ -146,9 +146,7 @@ pub struct Renderer3D {
     user_cap: u64,
     no_order: wgpu::Buffer,
     orders: HashMap<u32, wgpu::Buffer>,
-    sky: Option<SkyTarget>,
-    /// The panoramas the host uploaded, by id: as they came until a frame filters them.
-    env_maps: HashMap<u32, EnvMap>,
+    environments: Environments,
     ids: Option<IdTarget>,
     /// Skinned and morphed draws' vertices, by the draw's order.
     deformed: HashMap<u32, Deformed>,
@@ -188,10 +186,7 @@ impl Drop for Renderer3D {
         self.layers.iter().for_each(Layers::destroy);
         self.prepass.iter().for_each(Prepass::destroy);
         self.pictures.iter().for_each(Pictures::destroy);
-        if let Some(s) = &self.sky {
-            s.texture.destroy();
-        }
-        self.env_maps.values().for_each(EnvMap::destroy);
+        self.environments.destroy();
         self.deformed.values().for_each(|d| d.vertices.destroy());
         if let Some(t) = &self.ids {
             t.textures.iter().for_each(wgpu::Texture::destroy);
@@ -277,8 +272,7 @@ impl Renderer3D {
             user_cap,
             no_order,
             orders: HashMap::new(),
-            sky: None,
-            env_maps: HashMap::new(),
+            environments: Environments::default(),
             ids: None,
             deformed: HashMap::new(),
             bloom: None,
@@ -310,7 +304,8 @@ impl Renderer3D {
 
     /// Records the scene into `encoder`, ending in `target` (a `width` x `height`
     /// view of the format given to [`new`](Self::new)). Buffer uploads go through
-    /// the queue now, so submit `encoder` before the next `render`.
+    /// the queue now, so submit `encoder` before the next `render`, and
+    /// say so with [`submitted`](Self::submitted).
     /// `programs` are the host's compiled user shaders, by id; a draw whose program isn't there yet is skipped. The
     /// scene's GPU programs run first, in submissions of their own.
     pub fn render(&mut self, encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, width: u32, height: u32, programs: &Programs3D) {
@@ -318,6 +313,11 @@ impl Renderer3D {
         let mut recorder = Recorder::new(encoder, timers.as_mut());
         self.record(&mut recorder, target, width.max(1), height.max(1), programs);
         self.timers = timers;
+    }
+
+    /// `render`'s encoder is submitted: what only that frame read is destroyed, though none may follow.
+    pub fn submitted(&mut self) {
+        self.environments.submitted();
     }
 
     /// Where the last frame's GPU time went, once its encoder is submitted; empty on a device without timestamp queries.
@@ -339,16 +339,13 @@ impl Renderer3D {
         self.run_programs(&scene, programs);
 
         // Geometry first: its bounds frame the camera and the shadow frustums.
-        let (placed, Extent { span, inside }) = self.place(&scene);
+        let (placed, Extent { span, center, inside }) = self.place(&scene);
         let eye = Eye::new(&scene, &self.sample, span, width, height);
-        let lighting = Lighting::new(&scene, &self.sample, span);
+        let lighting = Lighting::new(&scene, &self.sample, span, center);
         let maps = lighting.view_projs.len();
         self.ensure_shadow_maps(maps as u32, if maps == 0 { 1 } else { settings.shadow_map_size });
-        let sky = match &settings.sky {
-            Some(sky) => self.draw_sky(encoder, sky, programs),
-            None => settings.env_map.and_then(|id| self.env_map(encoder, id)),
-        };
-        let background = settings.env_background && (sky.is_some() || settings.environment.is_some());
+        let around = self.surroundings(encoder, &settings.environments, programs);
+        let background = settings.env_background && around.is_some();
         let mut draws = self.collect(encoder, &scene, programs, &placed, &eye, &lighting, background, &mut stats);
         self.sort_particles(encoder, &scene, programs, eye.world);
         let area = inside.filter(|_| !background).and_then(|b| eye.area(b, width, height));
@@ -373,13 +370,16 @@ impl Renderer3D {
             self.map_group(it.maps, it.user.is_some());
         }
 
-        let mut frame = FrameU::new(settings, &eye, &lighting, sky.is_some(), width, height);
+        let mut frame = FrameU::new(settings, &eye, &lighting, around.as_ref(), width, height);
         frame.places = plan.places();
         if let Some([reach, thickness, strength]) = plan.ssr {
             frame.reflections = [reach, thickness, strength, 0.0];
         }
         self.queue.write_buffer(&self.frame_buf, 0, bytemuck::bytes_of(&frame));
-        let sky = sky.unwrap_or_else(|| self.shared.white.clone());
+        for buf in [&self.frame_buf, &self.mirror_frame_buf, &self.post_frame_buf] {
+            around.iter().for_each(|a| a.light(encoder, buf));
+        }
+        let sky = around.map_or_else(|| self.shared.white.clone(), |a| a.view);
         let shadow = self.shadow_tex.as_ref().unwrap().1.clone();
         let sh = self.shared.clone();
         let standins = self.frame_group_for(&self.frame_buf, &sh.no_shadow, &sh.no_layers, &sh.far, &sky);

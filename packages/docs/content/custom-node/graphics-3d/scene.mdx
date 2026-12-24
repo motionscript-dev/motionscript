@@ -102,27 +102,27 @@ Image-based lighting: light the scene with an environment rather than with discr
 The stage's `environment` is one of three kinds:
 
 ```ts
-Canvas3D({ environment: { type: 'studio', intensity: 0.8 } })
-Canvas3D({ environment: { type: 'image', src: '/sky.hdr', rotation: 40, background: true } })
+Canvas3D({ environment: { type: 'studio', layout: 'portrait' } })
+Canvas3D({ environment: { type: 'image', src: '/sky.hdr', rotation: 40, background: true, sun: true } })
 Canvas3D({ environment: { type: 'shader', source: SKY, uniforms: { haze: [0.8, 0.8, 0.78] }, background: true } })
 ```
 
 | `type` | What it is |
 |---|---|
-| `'studio'` | A generated grey interior: enough to give metal something to reflect, with no tint and no asset |
-| `'image'` | `src`, a 360 degree panorama. An `.hdr` or `.exr` file holds real light, so a window in it can be a hundred times brighter than its walls; an ordinary image works too, and lights more flatly |
+| `'studio'` | A photo studio made in code: panels of light around the scene, with no asset. See [The studio](#the-studio) |
+| `'image'` | `src`, a 360 degree panorama. An `.hdr` or `.exr` file holds real light, so a window in it can be a hundred times brighter than its walls; an ordinary image works too, and lights more flatly. `sun` takes its sun out to cast shadows. See [A sky's sun](#a-skys-sun) |
 | `'shader'` | A sky written in WGSL: `source`, and its `uniforms` and `textures`. See [Shaders](./shaders#skies) |
 
 Each takes `intensity` (`1`), `rotation` about the vertical axis in degrees (`0`), `background` (`false`) and `blur` (`0`), as the table below says. Empty, the default, is no environment. A fill list is the older form, read as its image layer's picture.
 
-`environmentTo` moves `intensity`, `rotation` and `blur`, only those it is given.
+`environmentTo` moves `intensity`, `rotation` and `blur`, only those it is given. Setting the whole `environment` on the way to another one crosses them over: two studios with the same number of panels move their panels, colours and brightness, and any other two give way to one another, light and reflections alike.
 
 A node of your own sets one from its `render`, with more to say about it (see [Taking over from a node](#taking-over-from-a-node)). `Env` builds each kind:
 
 ```ts
 ctx.environment(Env.image('sky.hdr', { background: true, rotation: [0, 40, 0] }))
 ctx.environment(Env.cube(['px.png', 'nx.png', 'py.png', 'ny.png', 'pz.png', 'nz.png']))
-ctx.environment(Env.studio())
+ctx.environment(Env.studio({ layout: 'rim', intensity: 1.5 }))
 ctx.environment(Env.shader(SKY, { background: true }))
 ```
 
@@ -130,7 +130,7 @@ ctx.environment(Env.shader(SKY, { background: true }))
 |---|---|
 | `Env.image(src)` | A 360 degree panorama, twice as wide as it is tall: `.hdr`, `.exr` or an image |
 | `Env.cube(faces)` | Six square faces, in three's order: +X, -X, +Y, -Y, +Z, -Z |
-| `Env.studio()` | A generated grey interior: enough to give metal something to reflect, with no tint and no asset |
+| `Env.studio()` | A photo studio made in code: panels of light around the scene, with no asset. See [The studio](#the-studio) |
 | `Env.shader(source)` | A sky written in WGSL. See [Shaders](./shaders#skies) |
 
 | Option | Type | Default | Description |
@@ -139,6 +139,49 @@ ctx.environment(Env.shader(SKY, { background: true }))
 | `rotation` | `Vector3Input` | none | Turns the environment, in degrees. Free to animate |
 | `background` | `boolean` | `false` | Also draw it behind the scene, as an infinitely distant sky that turns with the camera |
 | `blur` | `number` | `0` | Blurs the background only, `0` to `1`. The light stays as it is |
+| `sun` | `boolean` | `false` | `Env.image` and `Env.cube` only: takes the sun out of the picture and lights with it |
+
+### The studio
+
+`layout` is the arrangement to start from:
+
+| `layout` | What it is for |
+|---|---|
+| `'product'` | The default. A soft key light, a tall strip opposite, a broad light overhead and a cool edge behind: metal, glass, plastic, skin and clay all look like themselves |
+| `'portrait'` | One big warm light close by, a dim cool one opposite and a light on the hair |
+| `'rim'` | Dark, with two tall strips behind that draw only the outline |
+| `'bright'` | Light all round, with black flags at the sides so that glass and metal keep an edge |
+
+`panels` replaces the layout's lights with your own, and `floor` and `backdrop` are the light from below and from everywhere else:
+
+```ts
+Canvas3D({
+  lights: [],
+  environment: {
+    type: 'studio', floor: '#222222', backdrop: '#111111',
+    panels: [
+      { position: [-3, 2, 3], width: 3, height: 3, color: '#fff4e6', intensity: 8, softness: 0.4 },
+      { position: [4, 1, 0], width: 0.6, height: 5, intensity: 14 },
+    ],
+  },
+})
+```
+
+| Panel field | Type | Default | Description |
+|---|---|---|---|
+| `position` | `Vector3Input` | required | Its centre. It faces the origin, and +Z is the front |
+| `width`, `height` | `number` | required | Its size. Only how large it looks from the origin counts: twice as far and twice as large is the same panel |
+| `color` | `Color` | white | |
+| `intensity` | `number` | `10` | How bright it is, where `1` is the white of a page. `0` is a black flag, which draws a dark edge on glass and metal |
+| `softness` | `number` | `0.2` | How much of the panel fades out toward its edge, `0` to `1` |
+
+An upright surface seen from above mirrors what is below the horizon, so a panel meant to show on a bottle or a can reaches down there. The studio is infinitely far away, like any environment, and casts no shadow: add a `softBox` or a `sun` to `lights` for one. `lights` left unset keeps the stage's own lights on beside it.
+
+### A sky's sun
+
+A picture of a clear sky holds a sun thousands of times brighter than the sky around it, but an environment casts no shadow. With `sun: true` the sun is found, filled in with the sky around it, and put back as a light of its own that casts one. Its direction, colour and strength are the picture's: all the light the file holds, also where a sun is too bright for the renderer's own copy of the sky, which holds values up to 65504. Such a sky lights a scene more with `sun: true` than without, and that is the right amount. `rotation` and `intensity` move and dim it with the sky.
+
+A sky without a clear sun (overcast, or a night) lights the scene as it is, and the scene reports a `missing` issue, `environment:sun:<src>`. Add a `sun` to `lights` then. `sun` is for skies: in a picture of a room, one small bright bulb passes for a sun.
 
 EXR files are read as scanlines, uncompressed or compressed with RLE, ZIP, PIZ or PXR24; tiled files and the B44 and DWA compressions are not. A panorama wider than 4096 pixels is halved until it fits.
 
@@ -179,7 +222,7 @@ import { component3d } from '@motionscript/sdk/v1';
 
 export const Studio = component3d({
   key: 'studio',
-  render: (ctx) => ctx.environment({ preset: 'studio', intensity: 0.8 }),
+  render: (ctx) => ctx.environment(Env.studio({ intensity: 0.8 })),
 });
 ```
 

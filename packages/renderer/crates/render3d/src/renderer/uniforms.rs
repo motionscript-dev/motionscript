@@ -43,14 +43,14 @@ pub(super) struct FrameU {
     /// Screen-space reflections: reach (0 off), thickness, strength; w a mirror pass's fade height (0 none).
     pub(super) reflections: [f32; 4],
     pub(super) env_turn: [[f32; 4]; 3],
+    /// Filled on the GPU (`Surroundings::light`).
+    pub(super) env_light: [[f32; 4]; 9],
     pub(super) lights: [LightU; MAX_LIGHTS],
     pub(super) shadows: [ShadowU; MAX_SHADOWS],
 }
 
 impl FrameU {
-    pub(super) fn new(settings: &Settings, eye: &Eye, lighting: &Lighting, sky: bool, width: u32, height: u32) -> FrameU {
-        let turn = settings.env_rotation.transpose();
-        let env = if sky { Vec3::splat(settings.env_intensity) } else { settings.environment.unwrap_or(Vec3::ZERO) };
+    pub(super) fn new(settings: &Settings, eye: &Eye, lighting: &Lighting, around: Option<&environment::Surroundings>, width: u32, height: u32) -> FrameU {
         let fog = if settings.fog > 0 { Vec3::from_array(settings.fog_color.to_array().map(srgb_to_linear)) } else { Vec3::ZERO };
         FrameU {
             view: mat(eye.view),
@@ -59,15 +59,16 @@ impl FrameU {
             camera: v4(eye.position(), if eye.ortho { 1.0 } else { 0.0 }),
             camera_dir: v4(eye.world.z_axis.truncate().normalize_or_zero(), settings.env_blur),
             ambient: v4(lighting.ambient, 0.0),
-            env: v4(env, if sky { 2.0 } else if settings.environment.is_some() { 1.0 } else { 0.0 }),
+            env: around.map_or([0.0; 4], |a| v4(Vec3::splat(a.intensity), 1.0)),
             fog: v4(fog, settings.fog as f32),
-            fog_params: [settings.fog_near, settings.fog_far, settings.fog_density, sky::SKY_LEVELS as f32],
+            fog_params: [settings.fog_near, settings.fog_far, settings.fog_density, 0.0],
             tone: [settings.tone as u32 as f32, settings.exposure, if settings.shadows { 1.0 } else { 0.0 }, lighting.count as f32],
             viewport: [width as f32, height as f32, 1.0 / width as f32, 1.0 / height as f32],
             places: [-1.0; 4],
             clip_plane: [0.0; 4],
             reflections: [0.0; 4],
-            env_turn: [v4(turn.x_axis, 0.0), v4(turn.y_axis, 0.0), v4(turn.z_axis, 0.0)],
+            env_turn: turned(around.map_or(Mat3::IDENTITY, |a| a.rotation), 0.0),
+            env_light: [[0.0; 4]; 9],
             lights: lighting.lights,
             shadows: lighting.shadows,
         }

@@ -12,8 +12,8 @@ pub(super) struct Lighting {
 }
 
 impl Lighting {
-    /// `span` is the scene's widest side, which a shadow that names no extent covers.
-    pub(super) fn new(scene: &Scene, sample: &crate::sample::Sample3D, span: Option<f32>) -> Lighting {
+    /// `span` is the scene's widest side, which a shadow that names no extent covers, and `center` its middle.
+    pub(super) fn new(scene: &Scene, sample: &crate::sample::Sample3D, span: Option<f32>, center: Vec3) -> Lighting {
         let settings = &scene.settings;
         let mut lights = [LightU::default(); MAX_LIGHTS];
         let mut shadows = [ShadowU::default(); MAX_SHADOWS];
@@ -68,8 +68,9 @@ impl Lighting {
                 let near = (extent * 0.05).max(0.05);
                 let far = (extent * 8.0).max(near + 1.0);
                 let sfar = if l.kind != LightKind::Directional && l.distance > 0.0 { l.distance } else { far };
+                let (position, target) = if l.distant { (center + to_light * extent * 2.0, center) } else { (l.position, l.target) };
                 // A sampled frame moves the light across its area instead of filtering one hard shadow.
-                let lp = sample.light(l.position, l.target, sh.softness);
+                let lp = sample.light(position, target, sh.softness);
                 let layer = view_projs.len() as f32;
                 let matrix: Mat4;
                 if l.kind == LightKind::Point {
@@ -86,7 +87,7 @@ impl Lighting {
                     } else {
                         Mat4::perspective_rh(2.0 * l.angle, 1.0, near, sfar)
                     };
-                    let sworld = Mat4::from_rotation_translation(look_rotation(lp, l.target, Vec3::Y), lp);
+                    let sworld = Mat4::from_rotation_translation(look_rotation(lp, target, Vec3::Y), lp);
                     let svp = sproj * sworld.inverse();
                     let bias_m = Mat4::from_cols(
                         Vec4::new(0.5, 0.0, 0.0, 0.0),

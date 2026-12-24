@@ -16,7 +16,7 @@ afterEach(() => {
     while (cleanup.length) cleanup.pop()!();
 });
 
-async function open(draw: (ctx: { environment(e: unknown): void; light(l: unknown): void; draw(g: Graphics3D): void; time: { elapsed: number } }) => void, stage: Record<string, unknown> = {}) {
+async function open(draw: (ctx: { environment(e: unknown): void; light(l: unknown): void; draw(g: Graphics3D): void; declaring?: boolean; time: { elapsed: number } }) => void, stage: Record<string, unknown> = {}, seconds = 1) {
     const document_: CompositionDocument = comp(
         [
             node("bg", "rect", { width: "fill", height: "fill", fill: "#101418" }),
@@ -24,7 +24,7 @@ async function open(draw: (ctx: { environment(e: unknown): void; light(l: unknow
             node("it", "probe", {}, "view"),
         ] as never,
         [],
-        1,
+        seconds,
     );
     const engine = await createBrowserEngine({ viewport: VIEWPORT, fps: FPS, manifest: MANIFEST, nodes: { probe: component3d({ key: "probe", render: draw as never }) as unknown as NodeConstructor } });
     const canvas = document.createElement("canvas");
@@ -66,6 +66,26 @@ describe("a model", () => {
     });
 });
 
+/** The textures environments made, less those destroyed since. */
+function count(): Set<GPUTexture> {
+    const live = new Set<GPUTexture>();
+    const { createTexture } = GPUDevice.prototype, { destroy } = GPUTexture.prototype;
+    GPUDevice.prototype.createTexture = function (...args) {
+        const texture = createTexture.apply(this, args);
+        if (args[0].label?.startsWith("r3d-environment") || args[0].label === "r3d-panorama") live.add(texture);
+        return texture;
+    };
+    GPUTexture.prototype.destroy = function () {
+        live.delete(this);
+        return destroy.call(this);
+    };
+    cleanup.push(() => {
+        GPUDevice.prototype.createTexture = createTexture;
+        GPUTexture.prototype.destroy = destroy;
+    });
+    return live;
+}
+
 describe("a panorama", () => {
     it("lights what it surrounds and is drawn behind it", async () => {
         const scene = await open((ctx) => {
@@ -77,6 +97,47 @@ describe("a panorama", () => {
         near(at(4, 4), [188, 137, 0]);
         near(at(48, 32), [188, 137, 0], 12);
         expect(scene.issues).toEqual([]);
+    });
+
+    it("leaves no texture behind when it changes", async () => {
+        const live = count();
+        const sky = Env.shader("fn sky(dir: vec3f) -> vec3f { return vec3f(0.5); }"), picture = Env.image(AMBER_HDR), studio = Env.studio();
+        const turns = [studio, picture, sky, { ...picture, blend: { from: studio, amount: 0.5 } }, { ...Env.studio({ layout: "rim" }), blend: { from: studio, amount: 0.5 } }, null];
+        const scene = await open((ctx) => {
+            const frame = Math.round(ctx.time.elapsed * FPS);
+            ctx.environment(ctx.declaring ? picture : turns[Math.floor(frame / 3)] ?? null);
+            ctx.draw(new Graphics3D().sphere({ radius: 1.2, position: [frame / 50, 0, 0], fill: "#ffffff" }));
+        }, {}, 3);
+        const after = async (turn: number) => {
+            for (let i = 0; i < 3; i++) await scene.frame(turn * 3 + i);
+            return live.size;
+        };
+        expect(await after(0)).toBe(1);
+        expect(await after(1)).toBe(1);
+        expect(await after(3)).toBeGreaterThan(1);
+        expect(await after(4)).toBeGreaterThan(1);
+        expect(await after(0)).toBe(1);
+        expect(await after(5)).toBe(0);
+    });
+
+    it("lets go of a picture as uploaded once a frame has read it, and of a change's map when its size does", async () => {
+        const live = count();
+        const labelled = (label: string) => [...live].filter((t) => t.label === label).length;
+        const picture = Env.image(AMBER_HDR);
+        // The map between two is as large as the larger: a studio's is larger than a small picture's.
+        const large = { ...picture, blend: { from: Env.studio(), amount: 0.5 } }, small = { ...picture, blend: { from: { ...picture, rotation: [0, 90, 0] as [number, number, number] }, amount: 0.5 } };
+        const scene = await open((ctx) => {
+            const frame = Math.round(ctx.time.elapsed * FPS);
+            ctx.environment(ctx.declaring || frame === 0 ? picture : frame % 2 ? large : small);
+            ctx.draw(new Graphics3D().sphere({ radius: 1.2, position: [frame / 50, 0, 0], fill: "#ffffff" }));
+        }, {}, 3);
+        await scene.frame(0);
+        expect(labelled("r3d-environment")).toBe(1);
+        // No frame has to follow.
+        expect(labelled("r3d-panorama")).toBe(0);
+        for (let frame = 1; frame <= 12; frame++) await scene.frame(frame);
+        // The picture's and the change's own.
+        expect(labelled("r3d-environment")).toBe(2);
     });
 });
 

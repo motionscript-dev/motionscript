@@ -1,3 +1,4 @@
+import { studioData3D, type StudioOptions3D } from "./studio";
 import type {
     BoxGeometry3D, BufferGeometry3D, CapsuleGeometry3D, CircleGeometry3D,
     ConeGeometry3D, CylinderGeometry3D, EdgesGeometry3D, ExtrudeGeometry3D,
@@ -113,17 +114,27 @@ export const Mat = {
         ({ type: "volume", ...withoutInputs(o), ...shaderSource3D("Mat.volume", source, o) }),
 } as const;
 
-/** The sky that lights a scene, for `ctx.environment`. */
+/** How any environment is seen. */
+type EnvLook3D = Pick<EnvironmentData3D, "intensity" | "rotation" | "background" | "blur">;
+
+/** What lights a scene from all around, for `ctx.environment`. */
 export const Env = {
     /** A sky written in WGSL, `fn sky(dir: vec3f) -> vec3f` in linear HDR. Lit materials reflect it; `background: true` draws it behind the scene too. */
     shader: (source: string, o?: ShaderOptions3D & Pick<EnvironmentData3D, "intensity" | "background">): EnvironmentData3D =>
         ({ ...withoutInputs(o), shader: shaderSource3D("Env.shader", source, o) }),
-    /** A 360° panorama: `.hdr` or `.exr` for real light, or a plain image. */
-    image: (src: string, o?: Omit<EnvironmentData3D, "preset" | "shader" | "src" | "faces">): EnvironmentData3D => ({ src, ...o }),
+    /** A 360° panorama: `.hdr` or `.exr` for real light, or a plain image. `sun: true` makes an outdoor sky's sun a light that casts shadows. */
+    image: (src: string, o?: EnvLook3D & Pick<EnvironmentData3D, "sun">): EnvironmentData3D => ({ src, ...o }),
     /** Six cube faces, in three's order: +X, −X, +Y, −Y, +Z, −Z. */
-    cube: (faces: readonly string[], o?: Omit<EnvironmentData3D, "preset" | "shader" | "src" | "faces">): EnvironmentData3D => ({ faces, ...o }),
-    /** The generated studio interior. */
-    studio: (o?: Omit<EnvironmentData3D, "preset" | "shader" | "src" | "faces">): EnvironmentData3D => ({ preset: "studio", ...o }),
+    cube: (faces: readonly string[], o?: EnvLook3D & Pick<EnvironmentData3D, "sun">): EnvironmentData3D => ({ faces, ...o }),
+    /**
+     * A photo studio, painted from panels of light: a `layout` (`"product"`, `"portrait"`, `"rim"` or `"bright"`), or
+     * `panels`, `floor` and `backdrop` of your own.
+     *
+     *   Env.studio({ layout: "rim", rotation: [0, 30, 0] })
+     *   Env.studio({ panels: [{ position: [s.x, 3, 2], width: 2, height: 1, intensity: 12 }] })
+     */
+    studio: ({ layout, panels, floor, backdrop, ...look }: StudioOptions3D & EnvLook3D = {}): EnvironmentData3D =>
+        ({ studio: studioData3D({ layout, panels, floor, backdrop }), ...look }),
 } as const;
 
 /** The air, for `ctx.fog`. */

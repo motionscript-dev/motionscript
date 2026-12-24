@@ -56,14 +56,15 @@ export function declare3DResources(g3: Graphics3D | Scene3D, assets: AssetScope)
     if (g3 instanceof Scene3D) declareEnvironment(g3.environmentDescriptor(), assets);
 }
 
-/** An environment's panoramas. A `preset` is generated and needs nothing. */
+/** An environment's panoramas, and those of the one it takes over from. A studio is painted and needs nothing. */
 export function declareEnvironment(
-    environment: Pick<EnvironmentData3D, "src" | "faces"> | null,
+    environment: Pick<EnvironmentData3D, "src" | "faces" | "blend"> | null,
     assets: AssetScope,
 ): void {
     if (environment === null) return;
     if (environment.src !== undefined) declareLoader(hdrKind(environment.src), environment.src, assets);
     for (const face of environment.faces ?? []) declareLoader(hdrKind(face), face, assets);
+    if (environment.blend) declareEnvironment(environment.blend.from, assets);
 }
 
 // Stable per backend loader and key, so declaring a resource again hands the scope

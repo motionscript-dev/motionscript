@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { Canvas3D as Canvas3DComponent } from "@/components/builtins/three/canvas3d";
 import { Box3D, Model3D } from "@/components/builtins/three/three";
-import { environmentToFrame, type EnvironmentEntryValue3D } from "@/components/modules/environment3d";
+import { environmentData, environmentToFrame, lerpEnvironment, resolveEnvironment, type EnvironmentEntryValue3D } from "@/components/modules/environment3d";
+import { STUDIO_LAYOUTS } from "@/render3d/studio";
 import { fogToFrame, type FogEntryValue3D } from "@/components/modules/fog3d";
 import { postToFrame } from "@/components/modules/post3d";
 import { parseColor } from '@/attributes/shape/fill/color/parser';
@@ -53,7 +54,7 @@ describe('environment', () => {
     });
 
     it('is the studio, a picture or a sky, with its light, turn and background', () => {
-        expect(scene({ environment: { type: 'studio', intensity: 0.5 } }).environmentDescriptor()).toEqual({ preset: 'studio', intensity: 0.5, background: false, blur: 0 });
+        expect(scene({ environment: { type: 'studio', intensity: 0.5 } }).environmentDescriptor()).toEqual({ studio: STUDIO_LAYOUTS.product, intensity: 0.5, background: false, blur: 0 });
         expect(scene({ environment: { type: 'image', src: 'sky.hdr', rotation: 90, background: true, blur: 0.2 } }).environmentDescriptor())
             .toEqual({ src: 'sky.hdr', intensity: 1, rotation: [0, 90, 0], background: true, blur: 0.2 });
         expect(scene({ environment: { type: 'shader', source: SKY, uniforms: { haze: [1, 0, 0] } } }).environmentDescriptor())
@@ -64,6 +65,35 @@ describe('environment', () => {
     it('is drawn behind a stage with nothing in it', () => {
         expect(scene({ environment: { type: 'studio', background: true } }, []).isEmpty()).toBe(false);
         expect(scene({ environment: { type: 'studio' } }, []).isEmpty()).toBe(true);
+    });
+
+    it('names a studio layout, changes parts of it, and takes the sun out of a picture', () => {
+        const panels = [{ position: [0, 4, 0] as const, width: 2, height: 1 }];
+        expect(scene({ environment: { type: 'studio', layout: 'rim', floor: '#ffffff' } }).environmentDescriptor()?.studio).toEqual({ ...STUDIO_LAYOUTS.rim, floor: '#ffffff' });
+        expect(scene({ environment: { type: 'studio', panels } }).environmentDescriptor()?.studio).toEqual({ ...STUDIO_LAYOUTS.product, panels });
+        expect(scene({ environment: { type: 'image', src: 'sky.hdr', sun: true } }).environmentDescriptor()).toMatchObject({ src: 'sky.hdr', sun: true });
+    });
+
+    describe('on its way to another', () => {
+        const at = (from: object, to: object, t: number) => lerpEnvironment(resolveEnvironment(from as never), resolveEnvironment(to as never), t);
+        const panel = (x: number) => ({ type: 'studio', panels: [{ position: [x, 2, 0], width: 1, height: 1, intensity: x }] });
+
+        it('moves the panels of one studio', () => {
+            expect(at(panel(0), panel(4), 0.5)).toMatchObject({ type: 'studio', panels: [{ position: { x: 2, y: 2, z: 0 }, intensity: 2 }] });
+        });
+
+        it('crosses two sources over, each with its own light and turn, and ends on the second', () => {
+            const sky = { type: 'image', src: 'sky.hdr', intensity: 2, rotation: 40 };
+            const half = at({ type: 'studio' }, sky, 0.25);
+            expect(environmentData(half)).toMatchObject({ src: 'sky.hdr', intensity: 2, rotation: [0, 40, 0], blend: { amount: 0.25, from: { studio: STUDIO_LAYOUTS.product, intensity: 1 } } });
+            expect(environmentData(at({ type: 'studio' }, { type: 'studio', layout: 'rim' }, 0.5))?.blend?.from.studio).toEqual(STUDIO_LAYOUTS.product);
+            expect(environmentData(at({ type: 'studio' }, sky, 1))).not.toHaveProperty('blend');
+            expect(environmentData(environmentToFrame(half, { intensity: 4 }, 1))).toMatchObject({ intensity: 4, blend: { from: { intensity: 4 } } });
+        });
+
+        it('fades out what has nothing to give way to', () => {
+            expect(environmentData(at({ type: 'studio' }, { type: 'image' }, 0.25))).toMatchObject({ studio: STUDIO_LAYOUTS.product, intensity: 0.75 });
+        });
     });
 
     it('moves its light, turn and blur', () => {

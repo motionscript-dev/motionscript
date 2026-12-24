@@ -44,6 +44,9 @@ describe("validateDocument", () => {
         });
         expect(paths(stage({ environment: { type: "studio", intensity: 1.2 }, post: [{ type: "bloom", strength: 0.8 }, { type: "dof", focus: 4 }] }))).toEqual([]);
         expect(paths(stage({ environment: [{ type: "image", src: "sky.hdr" }], post: { type: "outline", color: "#000" } }))).toEqual([]);
+        expect(paths(stage({ environment: { type: "studio", layout: "rim", panels: [{ position: [0, 3, 1], width: 2, height: 1, intensity: 8 }], floor: "#222" } }))).toEqual([]);
+        expect(paths(stage({ environment: { type: "studio", layout: "disco", panels: [{ width: 2, size: 1 }] } })))
+            .toEqual(["layout", "panels[0].position", "panels[0].size", "panels[0].height"].map((p) => `nodes[0].props.environment.${p}`));
         expect(paths(stage({ environment: { type: "hdri" } }))).toEqual(["nodes[0].props.environment.type"]);
         expect(paths(stage({ environment: { type: "image", src: "sky.hdr", exposure: 2 } }))).toEqual(["nodes[0].props.environment.exposure"]);
         expect(paths(stage({ post: [{ type: "bloom", intensity: 2 }, { type: "vignette" }, "glow", { type: "ssao", radius: "big" }] }))).toEqual([
@@ -52,6 +55,34 @@ describe("validateDocument", () => {
             "nodes[0].props.post[2]",
             "nodes[0].props.post[3].radius",
         ]);
+    });
+
+    it("names each bad value of a stage's environment, and what it takes", () => {
+        const issues = (environment: unknown) => validateDocument({
+            kind: "still",
+            nodes: [{ id: "s", type: "canvas3d", parentId: null, layerOrder: 0, props: { environment } }],
+        }).issues.map((i) => [i.path.replace("nodes[0].props.environment.", ""), i.message] as const);
+        const panel = { position: [0, 3, 1], width: 1, height: 1 };
+        const bad: Array<[unknown, string, RegExp]> = [
+            [{ type: "studio", floor: 5 }, "floor", /CSS string.*got 5/],
+            [{ type: "studio", backdrop: { a: 1 } }, "backdrop", /CSS string/],
+            [{ type: "studio", layout: "nope" }, "layout", /product, portrait, rim, bright/],
+            [{ type: "image", src: "a.hdr", sun: "no" }, "sun", /true or false/],
+            [{ type: "studio", background: 1 }, "background", /true or false/],
+            [{ type: "studio", panels: [{ ...panel, position: "up" }] }, "panels[0].position", /\[x, y, z\]/],
+            [{ type: "studio", panels: [{ ...panel, position: [0, 1] }] }, "panels[0].position", /\[x, y, z\]/],
+            [{ type: "studio", panels: [panel, { ...panel, color: 7 }] }, "panels[1].color", /CSS string/],
+            [{ type: "studio", panels: [{ ...panel, width: -2 }] }, "panels[0].width", /0 or more/],
+            [{ type: "studio", panels: [{ ...panel, intensity: -4 }] }, "panels[0].intensity", /0 or more/],
+            [{ type: "studio", panels: [{ ...panel, softness: 3 }] }, "panels[0].softness", /0 to 1/],
+            [{ preset: "studio" }, "preset", /type: "studio"/],
+            [{ type: "image", preset: "studio" }, "preset", /type: "studio"/],
+        ];
+        for (const [environment, path, message] of bad) expect(issues(environment), JSON.stringify(environment)).toEqual([[path, expect.stringMatching(message)]]);
+        const good = { ...panel, position: { x: 0, y: 3, z: 1 }, color: [1, 0.5, 0, 1], width: 0, intensity: 0, softness: 1 };
+        expect(issues({ type: "studio", floor: "surface", backdrop: undefined, background: true, panels: [good, { ...panel, color: undefined }] })).toEqual([]);
+        const bound = { position: [0, "=1+2", 1], width: "=2", height: 1, softness: "=0.5" };
+        expect(issues({ type: "studio", intensity: "=2", background: "=1", panels: [bound] })).toEqual([]);
     });
 
     it("takes a shader pass and a shader sky as the 3D builders write them", () => {

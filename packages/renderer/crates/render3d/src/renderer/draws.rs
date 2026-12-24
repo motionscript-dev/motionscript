@@ -88,6 +88,7 @@ pub(super) struct Pending<'a> {
 pub(super) struct Extent {
     /// Its widest side.
     pub(super) span: Option<f32>,
+    pub(super) center: Vec3,
     /// The box everything drawn is inside. `None` where that isn't certain: a size in pixels, a sprite that turns to
     /// the camera, or vertices a shader, a pose or a program places.
     pub(super) inside: Option<(Vec3, Vec3)>,
@@ -205,7 +206,7 @@ impl Renderer3D {
             }
             placed.push(Placed { draw: i, geom, instances });
         }
-        (placed, Extent { span: bounds.map(|(a, b)| (b - a).max_element()), inside: bounds.filter(|_| certain) })
+        (placed, Extent { span: bounds.map(|(a, b)| (b - a).max_element()), center: bounds.map_or(Vec3::ZERO, |(a, b)| (a + b) * 0.5), inside: bounds.filter(|_| certain) })
     }
 
     #[allow(clippy::too_many_arguments)]
