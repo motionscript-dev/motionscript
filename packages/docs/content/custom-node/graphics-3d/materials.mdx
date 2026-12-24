@@ -65,7 +65,7 @@ ball().materialTo({ roughness: 0.1, sheen: { color: 'gold' } }, 1)
 box().materialTo({ part: 'top', fill: 'red' }, 1)
 ```
 
-A picture or a switch changes at the end of the tween.
+A value nobody set starts at what the surface is drawn as without it: `roughness` 1, `metalness` 0, `opacity` 1, no `emission`. A picture or a switch changes at the end of the tween.
 
 ## A material for each part
 
@@ -220,7 +220,7 @@ Every material takes these; on a mesh they go in `material`:
 | `polygonOffset` | `boolean` | Push this surface's depth back, with `polygonOffsetFactor` and `polygonOffsetUnits` (`1` and `1`), so a decal coplanar with it wins. A decal that is not exactly coplanar is lifted instead ([Thin and touching geometry](./objects#thin-and-touching-geometry)) |
 | `visible` | `boolean` | Draw at all |
 
-**Blending is derived.** The renderer turns it on for an `opacity` below 1, a colour that carries alpha, an `opacity` picture, or glass. You never write `transparent: true` to make `opacity` work, and an explicit `transparent: false` cannot switch off blending that a lower alpha requires.
+**Blending is derived.** The renderer turns it on for an `opacity` below 1, a colour that carries alpha, an `opacity` picture, glass, or a `blend` that adds, subtracts or multiplies. You never write `transparent: true` to make `opacity` work, and an explicit `transparent: false` cannot switch off blending that a lower alpha requires.
 
 `faces: 'back'` with `depthWrite: false` is the usual recipe for a translucent shell that should not occlude what is inside it.
 
