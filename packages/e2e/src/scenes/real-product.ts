@@ -14,7 +14,7 @@ export default scene((stage) => {
         lights: [
             { type: 'softBox', intensity: 5, position: [-5, 5, 4], target: [0, 0.5, 0], width: 4, height: 3 },
             { type: 'softBox', intensity: 6, position: [6, 2.5, 1], target: [0, 1, 0], width: 1, height: 4 },
-            { type: 'softBox', intensity: 5, position: [1, 4.5, -4.8], target: [0, 0.8, 0], width: 6, height: 1.5 },
+            { type: 'softBox', intensity: 5, position: [1, 4.5, -5.6], target: [0, 0.8, 0], width: 6, height: 1.5 },
         ],
         children: [el(RealProduct, {})],
     }));
