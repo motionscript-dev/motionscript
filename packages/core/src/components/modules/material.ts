@@ -2,7 +2,7 @@ import { lerpFill3D, resolveFill3D, type Fill3D } from "@/render3d/fill3d";
 import type { Geometry3D } from "@/render3d/geometry";
 import { BASIC_KEYS, Graphics3D, resolveMaterialShorthand3D, type MaterialParts3D, type MaterialShorthand3D } from "@/render3d/graphics3d";
 import type { LitMaterial3D, Material3D } from "@/render3d/material";
-import { changeMaterial3D, isLitMaterial3D, lerpMaterial3D, lerpParts3D } from "@/render3d/material-lit";
+import { changeMaterial3D, isLitMaterial3D, lerpBasic3D, lerpMaterial3D, lerpParts3D } from "@/render3d/material-lit";
 import { GROUP_NAMES, materialProperties, MOVED_FROM_MESH, OWN_FIELDS, type MaterialGroup } from "@/render3d/material-table";
 import type { FillLimits } from "@/attributes/shape/fill/registry";
 import type { Type, Values } from "@/components/factory/api";
@@ -17,11 +17,11 @@ const SURFACE_LIMITS: FillLimits = { opacity: false };
 /** `Mesh3D`'s surface: the six everyday values, and everything else in `material`. */
 export const state = {
     fill: Types.custom<Fill3D>("white", { lerp: lerpFill3D, ...SURFACE_LIMITS }),
-    opacity: optionalNumber({ min: 0, max: 1, step: 0.01 }),
-    roughness: optionalNumber({ min: 0, max: 1, step: 0.01 }),
-    metalness: optionalNumber({ min: 0, max: 1, step: 0.01 }),
-    emission: optionalColor(),
-    emissionStrength: optionalNumber({ min: 0, step: 0.1 }),
+    opacity: optionalNumber({ min: 0, max: 1, step: 0.01, lerp: lerpBasic3D("opacity") }),
+    roughness: optionalNumber({ min: 0, max: 1, step: 0.01, lerp: lerpBasic3D("roughness") }),
+    metalness: optionalNumber({ min: 0, max: 1, step: 0.01, lerp: lerpBasic3D("metalness") }),
+    emission: optionalColor(lerpBasic3D("emission")),
+    emissionStrength: optionalNumber({ min: 0, step: 0.1, lerp: lerpBasic3D("emissionStrength") }),
     material: Types.custom<Material3D | undefined>(undefined, { lerp: lerpMaterial3D, kind: "material3d", properties: materialProperties() }),
     parts: Types.custom<MaterialParts3D | undefined>(undefined, { lerp: lerpParts3D, kind: "materialParts3d" }),
     surface: surfaceEntry(),

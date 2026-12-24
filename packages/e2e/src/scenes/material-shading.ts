@@ -54,6 +54,8 @@ export default scene((stage) => {
             el(Line3D, { points: [[-0.5, -0.5, 0], [0, 0.5, 0], [0.5, -0.5, 0]], closed: true, material: Mat.lineDashed({ color: '#ffd24a', dashSize: 0.14, gapSize: 0.08 }), position: at(4, 2) }),
             el(Sprite3D, { material: Mat.sprite({ map: LETTER, rotation: 15 }), position: at(5, 2) }),
             el(Plane3D, { width: 1.2, height: 1.2, position: at(6, 2, -1.2), rotation: [0, 0, 0], fill: '#e9e4d8', material: { shading: 'unlit' } }),
+            // Hidden, or it would cover the last knot.
+            el(Box3D, { width: 1.4, height: 1.4, depth: 0.1, position: at(7, 2, 1), fill: '#ffffff', material: { visible: false } }),
             el(Mesh3D, { geometry: Solid.plane({ width: 1.2, height: 1.2 }), material: Mat.shadow({ color: '#3a1f6b', opacity: 0.8 }), position: at(6, 2, -1.15) }),
             el(Sphere3D, { radius: 0.28, position: at(6, 2, -0.4), fill: '#e2574c' }),
             el(TorusKnot3D, { ref: knot, radius: 0.38, thickness: 0.26, segments: [128, 24], position: at(7, 2), fill: '#e2574c', roughness: 0.3 }),

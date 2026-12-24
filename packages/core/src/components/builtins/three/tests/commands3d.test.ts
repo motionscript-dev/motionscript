@@ -68,6 +68,17 @@ describe("a 3D node's own commands", () => {
         expect(box.roughness).toBe(0.8);
     });
 
+    it("starts a value the mesh doesn't state at what it is drawn as", () => {
+        const halfway = (args: Record<string, unknown>) => after([command("to", "box", args)], 0.5, { box: {} }).box;
+        expect(halfway({ opacity: 0 }).opacity).toBe(0.5);
+        expect(halfway({ roughness: 0 }).roughness).toBe(0.5);
+        expect(halfway({ metalness: 1 }).metalness).toBe(0.5);
+        expect(halfway({ emissionStrength: 3 }).emissionStrength).toBe(2);
+        expect(halfway({ emission: "#ffffff" }).emission).toEqual([0.5, 0.5, 0.5, 1]);
+        // Nothing says what an unset one of these is: it changes at the end.
+        expect(halfway({ segments: 3 }).segments).toBeUndefined();
+    });
+
     it("changes a value where it is written: in `material`, when that states it", () => {
         const { box } = after([command("materialTo", "box", { roughness: 1 })], 0.5, { box: { material: { roughness: 0 } } });
         expect([box.roughness, (box.material as LitMaterial3D).roughness]).toEqual([undefined, 0.5]);

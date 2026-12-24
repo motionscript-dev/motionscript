@@ -16,3 +16,5 @@ The renderer packs separate occlusion, roughness, metalness and opacity pictures
 A box with a `cornerRadius` has the texture coordinates of one without, so a picture lies the same way on both: before, those of four sides were turned and mirrored.
 
 A material with `blend: 'additive'`, `'subtractive'` or `'multiply'` is drawn over what is behind it, where before it could hide it, a sprite's `rotation` turns it, and a normal map given as data has green up like one from a file. `MaterialOptions3D` and `DataTexture3D` are exported from the SDK.
+
+Tweening `opacity`, `roughness`, `metalness`, `emission` or `emissionStrength` of a mesh that doesn't state it starts at what the mesh is drawn as, where before the value was lost, or with `emission` the frame. Any other 3D number or colour nobody set holds, and changes at the end of the tween.

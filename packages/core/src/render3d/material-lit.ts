@@ -68,8 +68,9 @@ function lerpField(field: MaterialField, a: unknown, b: unknown, t: number): unk
         return [x + (u - x) * t, y + (v - y) * t];
     }
     if (field.kind === "color") {
-        const from = colorOps.resolve((a ?? field.default ?? b) as Color);
-        return colorOps.lerp(from, colorOps.resolve((b ?? field.default ?? a) as Color), t);
+        const unset = field.default ?? field.unset;
+        const from = colorOps.resolve((a ?? unset ?? b) as Color);
+        return colorOps.lerp(from, colorOps.resolve((b ?? unset ?? a) as Color), t);
     }
     return t < 1 ? a : b;
 }
@@ -81,6 +82,11 @@ function lerpFields(fields: Readonly<Record<string, MaterialField>>, from: Bag, 
         out[key] = field ? lerpField(field, from[key], to[key], t) : t < 1 ? from[key] : to[key];
     }
     return out;
+}
+
+/** The tween of one of a mesh's own six values: from unset it starts at what an unset one is drawn as. */
+export function lerpBasic3D<K extends keyof typeof BASIC_FIELDS>(name: K) {
+    return <T>(from: T, to: T, t: number): T => lerpField(BASIC_FIELDS[name], from, to, t) as T;
 }
 
 /** A group that isn't there, beside one that is: the same, and none of it. */

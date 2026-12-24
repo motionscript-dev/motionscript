@@ -7,7 +7,7 @@ const FINISHES: Array<Record<string, unknown> & { material?: MaterialOptions3D }
     { fill: '#b3202a', roughness: 0.6, material: { coat: { roughness: 0.05 } } },
     { fill: '#b3202a', roughness: 0.6, material: { coat: { amount: 0.6, roughness: 0.45 } } },
     { fill: '#28408c', material: { sheen: { amount: 0.9, color: '#cfd8ff', roughness: 0.4 } } },
-    { fill: '#ffffff', roughness: 0.02, material: { glass: {}, ior: 1.5 } },
+    { fill: '#ffffff', roughness: 0.02, material: { glass: { thickness: 0 }, ior: 1.5 } },
     { fill: '#ffffff', roughness: 0.05, material: { glass: { amount: 0.95, thickness: 1.2, tint: '#4fc08a', tintDepth: 0.8 }, ior: 1.45 } },
     { fill: '#ffffff', roughness: 0.35, material: { glass: { thickness: 0.6, tint: '#ffb45e' } } },
     { fill: '#c9ced4', metalness: 1, roughness: 0.35, material: { brushed: { amount: 0.95, angle: 90 } } },

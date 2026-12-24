@@ -6,7 +6,8 @@ export type MaterialField =
     | { readonly kind: "number"; readonly default?: number; readonly min?: number; readonly max?: number; readonly step: number; readonly unit?: string }
     /** Two numbers, or one for both. */
     | { readonly kind: "pair"; readonly default?: number; readonly min?: number; readonly step: number; readonly unit?: string }
-    | { readonly kind: "color"; readonly default?: string }
+    /** `unset` is what one that isn't given looks like, where a tween starts. */
+    | { readonly kind: "color"; readonly default?: string; readonly unset?: string }
     | { readonly kind: "texture"; readonly holds: "color" | "data" }
     | { readonly kind: "enum"; readonly options: readonly string[]; readonly default?: string }
     | { readonly kind: "boolean" }
@@ -23,7 +24,7 @@ export const BASIC_FIELDS: Fields<MaterialBasics3D> = {
     roughness: share(1),
     metalness: share(0),
     opacity: share(1),
-    emission: { kind: "color" },
+    emission: { kind: "color", unset: "#000000" },
     emissionStrength: { kind: "number", default: 1, min: 0, step: 0.1 },
 };
 

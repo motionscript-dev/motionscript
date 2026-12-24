@@ -6,6 +6,7 @@ import { lerpOptionalVector3, resolveOptionalVector3, resolveVector3, type Vecto
 import type { Type } from "@/components/factory/api";
 import type { Extent3D } from "@/components/trees/three/node3d";
 import { Types, type EntryOptions } from "@/components/factory/types";
+import { lerpNumber } from "@/tween/lerp";
 
 /** The 3D tree's entries that start unset: the renderer's own default applies until one is given. */
 
@@ -13,9 +14,14 @@ export function optional<T>(): Type<T | undefined> {
     return Types.custom<T | undefined>(undefined);
 }
 
-/** A number, unset until given, with a number's hints. */
-export function optionalNumber<const H extends NumberHints>(hints: H): Type<number | undefined> {
-    return Types.custom<number | undefined, number | undefined, H>(undefined, { kind: "number", ...hints }) as Type<number | undefined>;
+type Lerp<T> = (from: T | undefined, to: T | undefined, t: number) => T | undefined;
+
+/** `lerp` between two values that are set. Nothing says where to start from an unset one, so it holds and changes at the end. */
+const held = <T>(lerp: (from: T, to: T, t: number) => T): Lerp<T> => (from, to, t) => (from === undefined || to === undefined ? (t < 1 ? from : to) : lerp(from, to, t));
+
+/** A number, unset until given, with a number's hints; `lerp` says how it tweens from unset. */
+export function optionalNumber<const H extends NumberHints>({ lerp = held(lerpNumber), ...hints }: H & { lerp?: Lerp<number> }): Type<number | undefined> {
+    return Types.custom<number | undefined, number | undefined, NumberHints>(undefined, { kind: "number", lerp, ...hints }) as Type<number | undefined>;
 }
 
 /** A size along one axis, unset until given, or `"fill"` for the parent's inside box there (`Types.extent`). */
@@ -42,7 +48,8 @@ export function choice<T>(initial: T, options: readonly string[], resolve?: (val
 
 /** A value a number editor edits (a count pair or a tuple as its parts), unset until given. */
 export function optionalNumeric<T>(hints: NumberHints): Type<T | undefined> {
-    return optionalNumber(hints) as unknown as Type<T | undefined>;
+    const lerp = (from: unknown, to: unknown, t: number) => (typeof from === "number" && typeof to === "number" ? lerpNumber(from, to, t) : t < 1 ? from : to);
+    return optionalNumber({ ...hints, lerp: lerp as never }) as unknown as Type<T | undefined>;
 }
 
 /** A path, unset until given. */
@@ -67,10 +74,10 @@ function lerpPoints(from: readonly unknown[] | undefined, to: readonly unknown[]
     });
 }
 
-export function optionalColor(): Type<Color | undefined, NormalizedColor | undefined> {
+export function optionalColor(lerp: Lerp<NormalizedColor> = held(colorOps.lerp)): Type<Color | undefined, NormalizedColor | undefined> {
     return Types.custom<Color | undefined, NormalizedColor | undefined>(undefined, {
         resolve: (v) => (v === undefined ? undefined : colorOps.resolve(v)),
-        lerp: colorOps.lerp as (from: NormalizedColor | undefined, to: NormalizedColor | undefined, t: number) => NormalizedColor | undefined,
+        lerp,
         kind: "color",
     });
 }
