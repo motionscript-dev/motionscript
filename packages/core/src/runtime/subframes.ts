@@ -88,8 +88,9 @@ function concentricDisk(u: number, v: number): [number, number] {
 
 /**
  * The `count` samples every frame uses. Time is stratified (one sample per equal slice of the shutter, at its
- * middle) so a motion trail is evenly spaced; the other dimensions are Halton in bases 2, 3 (pixel), 5, 7 (lens) and
- * 11, 13 (light), skipping index 0, which sits on every axis' corner. A single sample is the frame as drawn without
+ * middle) so a motion trail is evenly spaced; the pixel is Halton in bases 2 and 3 and the lens in 5 and 7, skipping
+ * index 0, which sits on every axis' corner; the light steps by the plastic number, which lies evenly for any count (Halton's
+ * next bases still run along diagonals at 16). A single sample is the frame as drawn without
  * sampling: no offset anywhere.
  */
 export function subframeSamples(count: number): Subframe[] {
@@ -103,8 +104,8 @@ export function subframeSamples(count: number): Subframe[] {
             jitterX: halton(k, 2) - 0.5,
             jitterY: halton(k, 3) - 0.5,
             lensX, lensY,
-            lightX: 2 * halton(k, 11) - 1,
-            lightY: 2 * halton(k, 13) - 1,
+            lightX: 2 * ((0.5 + k * 0.7548776662466927) % 1) - 1,
+            lightY: 2 * ((0.5 + k * 0.5698402909980532) % 1) - 1,
         });
     }
     return out;

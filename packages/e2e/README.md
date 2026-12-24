@@ -62,6 +62,19 @@ scene's `threshold` (percent of pixels, pixelmatch at `pixelThreshold`), is
 missing on either side, or is fully transparent (every scene fills its stage, so a
 renderer that drew nothing must neither pass nor be recorded by `--update`).
 
+That count misses a broad, soft change of light: a scene can get 30 levels darker in
+a quarter of its pixels and none of them is far enough from what it was. So a frame
+also fails when any 32×32 block, or the whole picture, changes on average by more
+than `soft` allows ([`scripts/lib/soft-difference.ts`](scripts/lib/soft-difference.ts)).
+The limits come from measured noise, over every scene in the lane, in levels of 255:
+
+| | Worst block | Worst mean |
+|---|---|---|
+| Two runs of one build | 0 | 0 |
+| Native against WASM, both on Metal | 0.28 | 0.01 |
+| Native on Metal against WASM on SwiftShader | 1.9 | 0.10 |
+| **Limit** | **2.5** | **0.3** |
+
 - **No browser, no GPU.** Stills draw in-process (`@motionscript/renderer-native`)
   on a software adapter (server's `softwareRender`: lavapipe on Linux, which
   needs `mesa-vulkan-drivers`; WARP on Windows), so frames match across machines,

@@ -11,7 +11,7 @@ export default scene((stage) => {
     stage.add(el(Canvas3D, {
         width: 960, height: 540, orbit: 90, elevation: 14, zoom: 11, fov: 35, target: [0, 1.3, 0],
         shadows: 'high', environment: { type: 'studio' },
-        lights: [{ type: 'sun', intensity: 2, orbit: 60, elevation: 45, shadow: { softness: 2 } }],
+        lights: [{ type: 'sun', intensity: 2, orbit: 60, elevation: 45, shadow: true }],
         children: [
             el(SolidBottle, { position: [-4.2, 0, 0], rotation: turn() }),
             el(SolidChair, { position: [-2.2, 0, 0], rotation: turn(), scale: 1.2 }),

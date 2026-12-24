@@ -1,4 +1,4 @@
-import { Env, Graphics2D, Graphics3D, Scene3D, type DataTexture3D, type EnvironmentData3D, type Material3D, type RenderIssue } from "@motionscript/core";
+import { Env, Graphics2D, Graphics3D, Scene3D, type DataTexture3D, type EnvironmentData3D, type Material3D, type RenderIssue, type Subframe } from "@motionscript/core";
 import { NativeRenderer } from "../index.js";
 
 /** One 3D scene drawn by this renderer from the page's side of it, to measure light on. */
@@ -25,7 +25,7 @@ export type Rgb = [number, number, number];
 export interface Panorama { width: number; height: number; data: Uint16Array; sun?: { direction: Rgb; color: Rgb } }
 
 export const SIZE = 96;
-const linear = (v: number) => (v <= 0.04045 * 255 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
+export const linear = (v: number) => (v <= 0.04045 * 255 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
 const HALF: Record<number, number> = { 0: 0, 0.25: 0x3400, 0.5: 0x3800, 1: 0x3c00 };
 
 /** A panorama of one colour, in values a half float has a short name for. */
@@ -71,15 +71,17 @@ export function boards(...all: { name: string; stored?: number; uv?: boolean; mo
     return readGltf(new TextEncoder().encode(JSON.stringify(file)), {});
 }
 
-export function lab() {
-    const renderer = NativeRenderer.create(SIZE, SIZE);
+/** `size`: how many pixels its square canvas is on a side. */
+export function lab(size = SIZE) {
+    const renderer = NativeRenderer.create(size, size);
     const backend = new WgpuBackend();
-    backend.attach(renderer, renderer.memory, SIZE, SIZE);
-    const ctx = new WgpuRenderContext(SIZE, SIZE, () => ({ width: 0, height: 0 }));
-    /** `scene`'s pixels, first row at the top, and what the renderer holds after. */
-    const draw = async (scene: Scene3D, pictures: Record<string, Panorama> = {}, model?: unknown): Promise<Uint8Array> => {
-        ctx.execute(() => ctx.draw(new Graphics2D().rect({ width: SIZE, height: SIZE }).fill(scene)));
-        for (const image of (ctx.doc as { images: Array<{ scene3d?: unknown; links3d?: unknown }> }).images) {
+    backend.attach(renderer, renderer.memory, size, size);
+    const ctx = new WgpuRenderContext(size, size, () => ({ width: 0, height: 0 }));
+    /** `scene`'s pixels, first row at the top, and what the renderer holds after. `sample`: as one subframe of a sampled frame draws it. */
+    const draw = async (scene: Scene3D, pictures: Record<string, Panorama> = {}, model?: unknown, sample?: Subframe): Promise<Uint8Array> => {
+        ctx.execute(() => ctx.draw(new Graphics2D().rect({ width: size, height: size }).fill(scene)));
+        for (const image of (ctx.doc as { images: Array<{ scene3d?: unknown; links3d?: unknown; sample3d?: number[] }> }).images) {
+            if (image.scene3d && sample) image.sample3d = [sample.jitterX, sample.jitterY, sample.lensX, sample.lensY, sample.lightX, sample.lightY];
             if (image.scene3d) image.links3d = { ...(image.links3d as object), panorama: (e: EnvironmentData3D) => pictures[String(e.src)] ?? null, model: () => model ?? null };
         }
         backend.sync(ctx.doc);

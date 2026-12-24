@@ -67,8 +67,8 @@ describe("what a renderer compiles for a scene", () => {
     });
 
     it("says what a scene does with all of it", () => {
-        const scene = new Scene3D().fog(Fog.linear({ color: "red", near: 1, far: 9 })).post([Post.ssr(), Post.bloom()]).environment({ ...Env.studio(), background: true });
-        expect(looksOf3D(scene)).toEqual([{ kind: "frame", fog: true, reflections: true, background: true }]);
+        const scene = new Scene3D().fog(Fog.linear({ color: "red", near: 1, far: 9 })).post([Post.ssr(), Post.bloom()]).environment({ ...Env.studio(), background: true }).shadows();
+        expect(looksOf3D(scene)).toEqual([{ kind: "frame", fog: true, reflections: true, background: true, shadows: true }]);
         expect(looksOf3D(new Scene3D())).toEqual([]);
     });
 

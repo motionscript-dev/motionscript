@@ -43,6 +43,10 @@ struct VsOut {
 
 @vertex
 fn vs_main(v: VsIn) -> VsOut {
+    return seen_vertex(v);
+}
+
+fn seen_vertex(v: VsIn) -> VsOut {
     let model = mat4x4<f32>(v.m0, v.m1, v.m2, v.m3);
     var out: VsOut;
     var world: vec4<f32>;
@@ -190,15 +194,23 @@ fn height_at(uv: vec2<f32>) -> f32 {
     return textureSampleLevel(height_tex, height_sampler, flipped(S_HEIGHT, uv), 0.0).x;
 }
 
-struct DisplacedShadowU {
+struct DressedShadowU {
     view_proj: mat4x4<f32>,
 };
-@group(3) @binding(0) var<uniform> displaced_shadow: DisplacedShadowU;
+@group(3) @binding(0) var<uniform> dressed_shadow: DressedShadowU;
 
-// The shadow pass of a displaced mesh: the same vertices the main pass draws.
+// The shadow pass of a mesh its heights move, or that is cut out: the same vertices the main pass draws.
 @vertex
-fn vs_displaced_shadow(v: VsIn) -> @builtin(position) vec4<f32> {
-    let model = mat4x4<f32>(v.m0, v.m1, v.m2, v.m3);
-    return displaced_shadow.view_proj * model * vec4<f32>(displaced(v.position, v.normal, laid_uv(v.uv, v.lay), model).position, 1.0);
+fn vs_dressed_shadow(v: VsIn) -> VsOut {
+    var out = seen_vertex(v);
+    out.clip = onto_map(dressed_shadow.view_proj * vec4<f32>(out.world_pos, 1.0));
+    return out;
+}
+
+@fragment
+fn fs_cut_shadow(in: VsOut) {
+    if (base_color(in).a < draw.pbr.z) {
+        discard;
+    }
 }
 // @end

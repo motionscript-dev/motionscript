@@ -19,7 +19,7 @@ export default scene((stage) => {
             shadows: 'high', shutter: 180,
             lights: [
                 { type: 'sky', intensity: 0.7, sky: '#dfe8ee', ground: '#3c7a8a' },
-                { type: 'sun', intensity: 2.4, orbit: 130, elevation: 50, shadow: { softness: 0.6 } },
+                { type: 'sun', intensity: 2.4, orbit: 130, elevation: 50, size: 7, shadow: true },
             ],
             children: [
                 el(Plane3D, { width: 14, height: 14, rotation: [-90, 0, 0], fill: '#c9ced8', roughness: 0.9 }),

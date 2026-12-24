@@ -5,14 +5,13 @@ import { Types } from "@/components/factory/types";
 import { optionalColor, optionalNumber, optionalVector3 } from "@/components/modules/three-entries";
 import type { LightData3D } from "@/render3d/light";
 import type { Scene3D } from "@/render3d/scene3d";
-import type { ShadowOptions3D } from "@/render3d/transform";
 import { resolveVector3, type Vector3, type Vector3Input } from "@/render3d/vector3";
 
 /**
  * A 3D stage's lights as one entry: a list of differently shaped items, as a fill list is. Each item has a `type`, a
  * colour, a strength and that type's own fields. Directions are angles (a sun's `orbit` and `elevation`, measured as
  * the stage camera's are), positions are points in the stage's space, and a light that casts a shadow says so with
- * `shadow` (shadows also need the stage's `shadows` switch).
+ * `shadow` (shadows also need the stage's `shadows` switch), as soft as its `size` makes it.
  */
 
 /** Uniform light from every direction: a cheap fill that casts no shadow. */
@@ -29,7 +28,9 @@ export interface SunStageLight3D {
     intensity?: number;
     orbit?: number;
     elevation?: number;
-    shadow?: StageShadow3D;
+    /** How wide it looks, in **degrees**: what makes its shadows soft. The real sun is 0.53. */
+    size?: number;
+    shadow?: boolean;
 }
 
 /** One colour from above and another from below: a sky and the ground it lights. */
@@ -47,7 +48,9 @@ export interface LampStageLight3D {
     intensity?: number;
     position?: Vector3Input;
     distance?: number;
-    shadow?: StageShadow3D;
+    /** How wide the lamp itself is, in the stage's units: what makes its shadows soft. */
+    size?: number;
+    shadow?: boolean;
 }
 
 /** A cone of light from `position` toward `target`; `angle` is the cone's half-angle in **degrees**, `penumbra` its soft edge (0 to 1). */
@@ -60,7 +63,9 @@ export interface SpotStageLight3D {
     angle?: number;
     penumbra?: number;
     distance?: number;
-    shadow?: StageShadow3D;
+    /** How wide the lamp itself is, in the stage's units: what makes its shadows soft. */
+    size?: number;
+    shadow?: boolean;
 }
 
 /** A glowing rectangle at `position` facing `target`: soft light on standard materials. It casts no shadow. */
@@ -73,9 +78,6 @@ export interface SoftBoxStageLight3D {
     width?: number;
     height?: number;
 }
-
-/** Whether a light casts a shadow: a switch, or how soft and how far it reaches. */
-export type StageShadow3D = boolean | ShadowOptions3D;
 
 /** One light on a 3D stage, as written. */
 export type StageLight3D =
@@ -95,7 +97,6 @@ type Resolved<L> = {
     readonly [K in keyof L]-?: K extends "type" ? L[K]
         : K extends "color" | "sky" | "ground" ? NormalizedColor
         : K extends "position" | "target" ? Vector3
-        : K extends "shadow" ? StageShadow3D
         : Exclude<L[K], undefined>;
 };
 
@@ -111,15 +112,12 @@ export type StageLightResolved3D =
 /** What each type of light starts as: the fields a fresh one of it holds. */
 export const STAGE_LIGHT_DEFAULTS: { readonly [T in StageLightType3D]: Required<Extract<StageLight3D, { type: T }>> } = {
     ambient: { type: "ambient", color: "#ffffff", intensity: 0.45 },
-    sun: { type: "sun", color: "#ffffff", intensity: 2.4, orbit: 36.87, elevation: 50.19, shadow: false },
+    sun: { type: "sun", color: "#ffffff", intensity: 2.4, orbit: 36.87, elevation: 50.19, size: 2, shadow: false },
     sky: { type: "sky", sky: "#ffffff", ground: "#807a70", intensity: 1 },
-    lamp: { type: "lamp", color: "#ffffff", intensity: 8, position: [2, 3, 2], distance: 0, shadow: false },
-    spot: { type: "spot", color: "#ffffff", intensity: 12, position: [3, 5, 3], target: [0, 0, 0], angle: 30, penumbra: 0.3, distance: 0, shadow: false },
+    lamp: { type: "lamp", color: "#ffffff", intensity: 8, position: [2, 3, 2], distance: 0, size: 0.1, shadow: false },
+    spot: { type: "spot", color: "#ffffff", intensity: 12, position: [3, 5, 3], target: [0, 0, 0], angle: 30, penumbra: 0.3, distance: 0, size: 0.1, shadow: false },
     softBox: { type: "softBox", color: "#ffffff", intensity: 4, position: [0, 4, 3], target: [0, 0, 0], width: 3, height: 2 },
 };
-
-/** How far from the stage's centre a sun sits: only its direction lights, but a shadow is cast from there. */
-const SUN_DISTANCE = 10;
 
 /**
  * The rig a stage has until told otherwise: an ambient fill, a key light above and to the right, and a rim light
@@ -248,26 +246,26 @@ export function lightToFrame(
 export function lightStage(scene: Scene3D, lights: readonly StageLightResolved3D[]): void {
     for (const light of lights) {
         if (!isObject(light) || !isType(light.type)) continue;
-        const shadow = "shadow" in light && light.shadow !== false ? { shadow: light.shadow === true ? {} : light.shadow } : {};
+        const cast = "shadow" in light ? { size: light.size, shadow: light.shadow } : {};
         switch (light.type) {
             case "ambient":
                 scene.light({ type: "ambient", color: light.color as Color, intensity: light.intensity });
                 break;
             case "sun": {
-                const at = orbitPosition({ orbit: light.orbit, elevation: light.elevation, distance: SUN_DISTANCE });
-                scene.light({ type: "directional", color: light.color as Color, intensity: light.intensity, ...shadow } as LightData3D, { position: at });
+                const at = orbitPosition({ orbit: light.orbit, elevation: light.elevation, distance: 1 });
+                scene.light({ type: "directional", color: light.color as Color, intensity: light.intensity, ...cast } as LightData3D, { position: at });
                 break;
             }
             case "sky":
                 scene.light({ type: "hemisphere", sky: light.sky as Color, ground: light.ground as Color, intensity: light.intensity }, { position: [0, 1, 0] });
                 break;
             case "lamp":
-                scene.light({ type: "point", color: light.color as Color, intensity: light.intensity, distance: light.distance, ...shadow } as LightData3D, { position: light.position });
+                scene.light({ type: "point", color: light.color as Color, intensity: light.intensity, distance: light.distance, ...cast } as LightData3D, { position: light.position });
                 break;
             case "spot":
                 scene.light({
                     type: "spot", color: light.color as Color, intensity: light.intensity, target: light.target,
-                    angle: light.angle, penumbra: light.penumbra, distance: light.distance, ...shadow,
+                    angle: light.angle, penumbra: light.penumbra, distance: light.distance, ...cast,
                 } as LightData3D, { position: light.position });
                 break;
             case "softBox":

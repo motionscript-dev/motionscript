@@ -21,7 +21,8 @@ export type Scene3DOp =
     | { kind: "push"; transform?: Transform3D }
     | { kind: "pop" }
     | { kind: "light"; light: LightData3D; transform?: Transform3D }
-    | { kind: "camera"; camera: CameraData3D }
+    /** `shot`: the picture's width over its height, on the shot's own camera where a host's view of the scene has another beside it. Shadows are made for the shot, and never change with the view. */
+    | { kind: "camera"; camera: CameraData3D; shot?: number }
     | Graphics3DOp;
 
 /**

@@ -11,7 +11,7 @@ use ms_model::math::Affine;
 use ms_model::shapes::{Bevel, Outline, Shape, Turn};
 
 pub const MAGIC: u32 = 0x5233_4431; // "R3D1"
-pub const VERSION: u32 = 12;
+pub const VERSION: u32 = 13;
 
 /// No program, or no resource.
 pub const NONE: u32 = u32::MAX;
@@ -330,17 +330,17 @@ pub struct Light {
     pub decay: f32,
     pub angle: f32,
     pub penumbra: f32,
-    pub shadow: Option<ShadowDesc>,
+    pub shadow: Casts,
+    /// How wide it is: a sun's angle in degrees, a lamp's or a spot's in the scene's units.
+    pub size: f32,
     /// Area light: half extents along the light's world X and Y (three's
     /// `halfWidth`/`halfHeight`, rotation only).
     pub half_width: Vec3,
     pub half_height: Vec3,
-    /// A sky's sun: infinitely far, so its shadow is placed around the scene; `position` is only the way to it.
-    pub distant: bool,
 }
 
 impl Light {
-    /// The sun of a sky, `color` its light on a surface that faces it. A real one is half a degree wide: a sharp shadow.
+    /// The sun of a sky, `color` its light on a surface that faces it.
     fn sky_sun(direction: Vec3, color: Vec3) -> Light {
         Light {
             kind: LightKind::Directional,
@@ -352,19 +352,21 @@ impl Light {
             decay: 2.0,
             angle: 0.0,
             penumbra: 0.0,
-            shadow: Some(ShadowDesc { softness: 0.1, extent: f32::NAN }),
+            shadow: Casts::Default,
+            size: 0.53,
             half_width: Vec3::ZERO,
             half_height: Vec3::ZERO,
-            distant: true,
         }
     }
 }
 
-#[derive(Clone, Copy, Debug)]
-pub struct ShadowDesc {
-    pub softness: f32,
-    /// NaN when unset (derived from the scene bounds).
-    pub extent: f32,
+/// Whether a light casts a shadow, and who says so.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Casts {
+    No,
+    /// Nobody asked: a sky's sun.
+    Default,
+    Asked,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -447,6 +449,9 @@ pub struct Scene {
     pub draws: Vec<Draw>,
     pub lights: Vec<Light>,
     pub camera: Option<CameraDesc>,
+    /// The shot's own camera, and its picture's width over its height, where `camera` is another view of it: shadows are
+    /// made for the shot.
+    pub shot: Option<(CameraDesc, f32)>,
     pub settings: Settings,
     /// Op kinds recorded but not drawn (models, unsupported geometry), for
     /// the page's coverage readout.
@@ -1051,8 +1056,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                 let has_target = r.u()? != 0;
                 let target = r.v3()?;
                 let casts = r.u()? != 0;
-                let softness = or(r.f()?, 0.5);
-                let extent = r.f()?;
+                let size = r.f()?;
                 let width = or(r.f()?, 10.0);
                 let height = or(r.f()?, 10.0);
                 let t = Transform::read(&mut r)?;
@@ -1084,17 +1088,19 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     decay,
                     angle: if angle.is_nan() { std::f32::consts::PI / 3.0 } else { angle.to_radians() },
                     penumbra,
-                    shadow: casts.then_some(ShadowDesc { softness, extent }),
+                    shadow: if casts { Casts::Asked } else { Casts::No },
+                    size: or(size, if kind == LightKind::Directional { 2.0 } else { 0.1 }).max(0.0),
                     half_width: rotation_of(&world) * Vec3::new(width * 0.5, 0.0, 0.0),
                     half_height: rotation_of(&world) * Vec3::new(0.0, height * 0.5, 0.0),
-                    distant: false,
                 });
             }
             4 => {
+                // The picture's shape where it is the shot's camera, and not the one to draw from.
+                let shot = r.f()?;
                 let kind = if r.u()? == 1 { CameraKind::Orthographic } else { CameraKind::Perspective };
                 let t = Transform::read(&mut r)?;
                 let (fov, zoom, fh, near, far, distance) = (r.f()?, r.f()?, r.f()?, r.f()?, r.f()?, r.f()?);
-                scene.camera = Some(CameraDesc {
+                let camera = CameraDesc {
                     kind,
                     world: top.0 * t.local(&top.0, true),
                     fov: or(fov, 50.0),
@@ -1103,7 +1109,12 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     near,
                     far,
                     distance,
-                });
+                };
+                if shot > 0.0 {
+                    scene.shot = Some((camera, shot));
+                } else {
+                    scene.camera = Some(camera);
+                }
             }
             5..=9 => {
                 let geometry = if op == 9 { GeometryDesc::SpriteQuad } else { read_geometry(&mut r)? };
@@ -1182,6 +1193,8 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     continue;
                 }
                 let (cast, receive) = t.shadow.unwrap_or((true, true));
+                // A map holds whole squares, which smoke and sparks have no use for unless their author says `cast`.
+                let cast = cast && !(material.transparent && receive);
                 scene.draws.push(Draw {
                     kind: DrawKind::Particles,
                     geometry,

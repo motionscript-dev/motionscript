@@ -1,6 +1,7 @@
 //! The passes that draw the scene's own geometry: shadow maps, the mirror, depth and normals, then the scene itself, once
 //! where nothing reads it and in two where something does.
 
+use super::targets::ShadowMaps;
 use super::*;
 
 /// What a frame's geometry passes share.
@@ -9,6 +10,7 @@ pub(super) struct Frame<'a> {
     pub(super) users: &'a [Option<UserDraw>],
     /// The frame's uniforms with nothing a pass could be drawing into.
     pub(super) standins: wgpu::BindGroup,
+    pub(super) shadows: bool,
 }
 
 /// How a pass draws an item, beside what the item says itself.
@@ -32,9 +34,9 @@ struct Begin<'a> {
 }
 
 impl Renderer3D {
-    pub(super) fn draw_shadow_maps(&self, encoder: &mut Recorder, f: &Frame, count: usize, stats: &mut Stats) {
-        let Some((.., layer_views)) = &self.shadow_tex else { return };
-        for (k, view) in layer_views.iter().enumerate().take(count) {
+    pub(super) fn draw_shadow_maps(&self, encoder: &mut Recorder, f: &Frame, maps: &[shadows::Layer], stats: &mut Stats) {
+        let Some(ShadowMaps { layers, .. }) = &self.shadow_maps else { return };
+        for (k, ((view, reductions), map)) in layers.iter().zip(maps).enumerate() {
             let mut pass = encoder.render(
                 "r3d-shadow",
                 &[],
@@ -44,7 +46,7 @@ impl Renderer3D {
                     stencil_ops: None,
                 }),
             );
-            for c in &f.draws.casters {
+            for c in f.draws.casters.iter().filter(|c| !c.within.is_some_and(|b| map.misses(b))) {
                 let g = &self.geoms[&c.geom];
                 let mesh = c.mesh.map(|m| &f.draws.meshes[m]);
                 let vbuf = mesh.map_or(&g.vbuf, |m| &m.vertices);
@@ -52,7 +54,7 @@ impl Renderer3D {
                 match c.user {
                     Some((u, engine)) => {
                         let Some(d) = &f.users[u] else { continue };
-                        pass.set_pipeline(&self.user_shadow_pipeline(&d.program, c.cull, c.cw, c.shape));
+                        pass.set_pipeline(&self.user_shadow_pipeline(&d.program, c.shape));
                         pass.set_bind_group(0, &f.standins, &[]);
                         pass.set_bind_group(1, &self.draw_group, &[0]);
                         pass.set_bind_group(2, &self.user_map_groups[&NO_MAPS], &[]);
@@ -62,9 +64,9 @@ impl Renderer3D {
                         pass.set_vertex_buffer(2, self.inst_buf.slice(inst..));
                         pass.set_vertex_buffer(3, c.laid.as_ref().unwrap_or(&self.shared.no_lay).slice(..));
                     }
-                    None if c.displaced.is_some() => {
-                        let (uniform, maps) = c.displaced.unwrap();
-                        pass.set_pipeline(&self.shared.displaced_shadow_pipeline(c.cull, c.cw, c.shape));
+                    None if c.dressed.is_some() => {
+                        let (uniform, maps, cut) = c.dressed.unwrap();
+                        pass.set_pipeline(&self.shared.dressed_shadow_pipeline(cut, c.shape));
                         pass.set_bind_group(0, &f.standins, &[]);
                         pass.set_bind_group(1, &self.draw_group, &[(uniform as u64 * DRAW_STRIDE) as u32]);
                         pass.set_bind_group(2, &self.map_groups[&maps], &[]);
@@ -75,13 +77,28 @@ impl Renderer3D {
                         pass.set_vertex_buffer(3, c.laid.as_ref().unwrap_or(&self.shared.no_lay).slice(..));
                     }
                     None => {
-                        pass.set_pipeline(&self.shared.shadow_pipeline((c.cull, c.cw, c.shape)));
+                        pass.set_pipeline(&self.shared.shadow_pipeline(c.shape));
                         pass.set_bind_group(0, &self.shadow_group, &[(k as u64 * UNIFORM_STRIDE) as u32]);
                         pass.set_vertex_buffer(0, vbuf.slice(..));
                         pass.set_vertex_buffer(1, self.inst_buf.slice(inst..));
                     }
                 }
                 draw_geometry(&mut pass, g, mesh, c.range, if c.shape.shared_instance { 0 } else { c.first_instance }, c.instances, c.indirect.as_ref());
+            }
+            drop(pass);
+            for (i, (from, into)) in reductions.iter().take(map.reductions()).enumerate() {
+                let mut pass = encoder.render(
+                    "r3d-reduce",
+                    &[],
+                    Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: into,
+                        depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                        stencil_ops: None,
+                    }),
+                );
+                pass.set_pipeline(&self.shared.reduce_pipelines[i.min(1)]);
+                pass.set_bind_group(0, from, &[]);
+                pass.draw(0..3, 0..1);
             }
             stats.shadow_maps += 1;
         }
@@ -156,7 +173,7 @@ impl Renderer3D {
     }
 
     fn draw_item(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item, how: How, reflections: bool) {
-        let key = PipeKey { into: how.into, cw: it.pipe.cw != how.flip, reflections, ..it.pipe };
+        let key = PipeKey { into: how.into, cw: it.pipe.cw != how.flip, reflections, shadows: f.shadows && it.pipe.shadows && how.into != Into::Prepass, ..it.pipe };
         match it.user {
             Some(u) => {
                 let Some(d) = &f.users[u] else { return };

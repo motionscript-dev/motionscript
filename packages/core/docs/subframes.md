@@ -19,7 +19,8 @@ their own), `runtime/frame-loop.ts`'s `drawFrame` in `@motionscript/runtime`
 
 `subframeSamples(count)` is the only source of offsets: Halton, bases 2 and 3
 for the pixel, 5 and 7 for the lens (through Shirley–Chiu's concentric map to
-the disk), 11 and 13 for the light, index from 1. Time is stratified instead,
+the disk), index from 1. The light steps by the plastic number, which lies evenly
+for any count, where Halton's next bases run along diagonals at 16. Time is stratified instead,
 `(i + 0.5) / count`, **ascending**, so the samples walk forward through the
 frame: a video decoder and a simulation's replay only ever step forward. One
 sample is the frame itself, unshifted. Nothing is random, so the same frame
@@ -74,6 +75,7 @@ copies. A preview, and an export of one sample, still draws the velocity smear.
 `Sample3D` (`render3d/src/sample.rs`) carries the pixel, lens and light points
 into the 3D renderer for one draw. While it is active the `dof` post pass is
 skipped (the lens points blur instead, with the same focus and aperture), the
-shadow filter is tightened (the light points soften the edge instead), and the
+shadows are as sharp as their map (the light points move the light across its own
+`size`, so nothing is blurred twice), and the
 viewport's quad is counter-shifted so its texels stay on the pixel grid while
 the projection jitters. A `rect` area light casts no shadow and is not sampled.

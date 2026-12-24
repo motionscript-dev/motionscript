@@ -98,7 +98,7 @@ fn decodes_a_scene_stream() {
     w.u(1).u(1).f(0.0).f(2.0).f(0.0);
     // directional light with shadow at (3, 4, 0)
     w.u(3).u(2).color(None).f(2.0).color(None).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).f(f32::NAN)
-        .u(0).f(0.0).f(0.0).f(0.0).u(1).f(f32::NAN).f(f32::NAN).f(f32::NAN).f(f32::NAN).u(1).f(3.0).f(4.0).f(0.0);
+        .u(0).f(0.0).f(0.0).f(0.0).u(1).f(f32::NAN).f(f32::NAN).f(f32::NAN).u(1).f(3.0).f(4.0).f(0.0);
     // mesh: box 2x1x1, plain, one part, lit translucent red, at x=1
     w.u(5).u(0).u(0).f(2.0).f(1.0).f(1.0).f(0.0).u(1).u(1).u(1);
     w.material(0, [1.0, 0.0, 0.0, 0.5]).u(0);
@@ -116,7 +116,7 @@ fn decodes_a_scene_stream() {
     let l = &s.lights[0];
     assert_eq!(l.kind, LightKind::Directional);
     assert!(l.position.abs_diff_eq(Vec3::new(3.0, 6.0, 0.0), 1e-6));
-    assert!(l.shadow.is_some());
+    assert_eq!((l.shadow, l.size), (scene::Casts::Asked, 2.0));
     assert_eq!(s.draws.len(), 1);
     let d = &s.draws[0];
     assert_eq!(d.kind, DrawKind::Mesh);
@@ -252,7 +252,7 @@ fn decodes_a_panorama_and_the_built_in_post_passes() {
     assert!(s.env_background && s.env_blur == 0.25);
     assert!((env.rotation * Vec3::X).abs_diff_eq(-Vec3::Z, 1e-6));
     // The sun turns and brightens with its sky, and casts a shadow.
-    assert!(lights[0].distant && lights[0].shadow.is_some() && lights[0].kind == LightKind::Directional);
+    assert!(lights[0].shadow == scene::Casts::Default && lights[0].kind == LightKind::Directional);
     assert!(lights[0].position.abs_diff_eq(-Vec3::Z, 1e-6) && lights[0].color.abs_diff_eq(Vec3::new(3.0, 1.5, 0.0), 1e-6));
     assert_eq!(s.post[0], PostDesc::Ssao { radius: 0.8, intensity: 1.0 });
     assert!(matches!(s.post[1], PostDesc::Dof { focus, aperture, max_blur } if focus.is_nan() && aperture == 0.1 && max_blur == 0.02));

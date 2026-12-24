@@ -137,6 +137,32 @@ impl MeshData {
         (c, r2.sqrt())
     }
 
+    /// How far its flat triangles lie under the round shape its normals say they stand for, at most; 0 where they stand for
+    /// themselves. An edge a radius long from normal to normal bulges by an eighth of what they part along it.
+    pub fn bulge(&self) -> f32 {
+        let normal = |i: usize| self.normals.get(i).map_or(Vec3::ZERO, |n| Vec3::from(*n).normalize_or_zero());
+        let point = |i: usize| Vec3::from(self.positions[i]);
+        let mut most = 0.0f32;
+        let mut triangle = |t: [usize; 3]| {
+            let p = t.map(point);
+            let n = t.map(normal);
+            let face = (p[1] - p[0]).cross(p[2] - p[0]).normalize_or_zero();
+            // Normals smoothed over a hard edge stand for no round shape.
+            if n.iter().any(|n| n.dot(face).abs() < 0.8) {
+                return;
+            }
+            for (a, b) in [(0, 1), (1, 2), (2, 0)] {
+                most = most.max((n[b] - n[a]).dot(p[b] - p[a]));
+            }
+        };
+        match &self.indices {
+            Some(ix) => ix.chunks_exact(3).for_each(|t| triangle([t[0] as usize, t[1] as usize, t[2] as usize])),
+            None => (0..self.positions.len() / 3).for_each(|t| triangle([t * 3, t * 3 + 1, t * 3 + 2])),
+        }
+        // A third more in the middle of a triangle than on its edges.
+        (most / 6.0).min(self.bounding_sphere().1 * 0.03)
+    }
+
     /// three's `computeVertexNormals`: area-weighted face normals summed per
     /// vertex (indexed), or flat per triangle (non-indexed).
     pub fn compute_normals(&mut self) {

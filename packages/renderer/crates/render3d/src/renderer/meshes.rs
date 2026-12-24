@@ -30,6 +30,8 @@ pub(super) struct GpuGeom {
     pub(super) has_color: bool,
     pub(super) bounds: Option<(Vec3, Vec3)>,
     pub(super) sphere: (Vec3, f32),
+    /// How far its flat faces lie under the round shape its normals say they stand for.
+    pub(super) bulge: f32,
     pub(super) used: u64,
     /// Why there is nothing in it, or not all of it.
     pub(super) flaw: Option<String>,
@@ -348,6 +350,7 @@ impl Renderer3D {
             has_color: m.colors.is_some(),
             bounds: m.bounds(),
             sphere: m.bounding_sphere(),
+            bulge: if mode == Mode::Tri { m.bulge() } else { 0.0 },
             used: self.frame_no,
             flaw: built.flaw.clone(),
             // Points are copied into quads, so their vertices are no longer the geometry's.

@@ -83,8 +83,8 @@ fn hooked_in(mesh: &str, fragment: Fragment) -> String {
         "fn vs_main(raw: VsIn, @builtin(instance_index) ii: u32, @builtin(vertex_index) vi: u32) -> VsOut {\n    let v = user_vertex(raw, ii, vi);\n",
     );
     edit(
-        "    out.model_scale = vec3<f32>(length(v.m0.xyz), length(v.m1.xyz), length(v.m2.xyz));\n    return out;",
-        "    out.model_scale = vec3<f32>(length(v.m0.xyz), length(v.m1.xyz), length(v.m2.xyz));\n    out.user_local = raw.position;\n    \
+        "    return seen_vertex(v);",
+        "    var out = seen_vertex(v);\n    out.user_local = raw.position;\n    \
          out.user_instance = user_instance_of(ii);\n    out.user_n0 = v.n0.xyz;\n    out.user_n1 = v.n1.xyz;\n    out.user_n2 = v.n2.xyz;\n    return out;",
     );
     let view_n = "    let view_n = (frame.view * vec4<f32>(n, 0.0)).xyz;";
@@ -111,7 +111,7 @@ fn hooked_in(mesh: &str, fragment: Fragment) -> String {
     // The shadow pass draws through the same vertex stage, so a displaced surface casts its own shadow.
     s.push_str(
         "\n@vertex\nfn vs_shadow(raw: VsIn, @builtin(instance_index) ii: u32, @builtin(vertex_index) vi: u32) -> @builtin(position) vec4<f32> {\n    \
-         let v = user_vertex(raw, ii, vi);\n    let model = mat4x4<f32>(v.m0, v.m1, v.m2, v.m3);\n    return engine.shadow_vp * model * vec4<f32>(v.position, 1.0);\n}\n",
+         let v = user_vertex(raw, ii, vi);\n    let model = mat4x4<f32>(v.m0, v.m1, v.m2, v.m3);\n    return onto_map(engine.shadow_vp * model * vec4<f32>(v.position, 1.0));\n}\n",
     );
     s
 }
@@ -130,8 +130,8 @@ fn identified_in(mesh: &str) -> String {
     edit("    @location(6) model_scale: vec3<f32>,\n};", "    @location(6) model_scale: vec3<f32>,\n    @location(7) @interpolate(flat) object: u32,\n};");
     edit("fn vs_main(v: VsIn) -> VsOut {\n", "fn vs_main(v: VsIn, @builtin(instance_index) ii: u32) -> VsOut {\n");
     edit(
-        "length(v.m2.xyz));\n    return out;",
-        "length(v.m2.xyz));\n    out.object = select(draw.flags.z >> 8u, ii + 1u, draw.flags.z < 256u);\n    return out;",
+        "    return seen_vertex(v);",
+        "    var out = seen_vertex(v);\n    out.object = select(draw.flags.z >> 8u, ii + 1u, draw.flags.z < 256u);\n    return out;",
     );
     s.push_str(
         "\n@fragment\nfn fs_id(in: VsOut) -> @location(0) vec4<f32> {\n    if (base_color(in).a < draw.pbr.z) {\n        discard;\n    }\n    \
