@@ -22,7 +22,7 @@ import { drawMark, inkSize, reading, traced, type MarkReading } from "../kit/mar
 const SLOPE_STEP = 1e-4;
 
 const state = {
-    ...omit(PAINT, "fill"),
+    ...omit(PAINT, "fill", "finish"),
     on: PLOT_REF,
     length: Types.number(260, { min: 0, unit: "px" }),
     /** The second point's distance along x; zero is the tangent itself. */

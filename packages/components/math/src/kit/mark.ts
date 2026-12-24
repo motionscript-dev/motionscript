@@ -3,6 +3,7 @@ import {
     type ChildView,
     type Extents,
     type Fill,
+    type FinishResolved,
     type RenderContext,
     type Shadow,
     type Size2D,
@@ -10,7 +11,7 @@ import {
     type StrokeResolved,
     type Vector2,
 } from "@motionscript/sdk";
-import { painted } from "./component";
+import { filled, painted } from "./component";
 import { PIXEL_MAP, type CoordinateMap } from "./coords";
 import { boundsOfRuns, runsToPath } from "./geometry";
 import type { GraphPlane } from "./graph";
@@ -90,6 +91,7 @@ export function graphPoint(read: MarkReading, runs: readonly (readonly Vector2[]
 /** What a mark paints with. */
 export interface MarkPaint {
     readonly fill?: Fill;
+    readonly finish?: FinishResolved | null;
     readonly stroke?: Stroke;
     readonly shadow: Shadow;
     readonly start?: number;
@@ -124,7 +126,7 @@ export function drawMark(ctx: RenderContext, s: MarkPaint, runs: readonly (reado
     const shape = markShape(runs, s, options.closed);
     const fill = s.fill ?? NONE;
     painted(ctx, () => {
-        if (shape && options.fills !== false) ctx.draw(shape().shadow(s.shadow).fill(fill));
+        if (shape && options.fills !== false) ctx.draw(filled(shape().shadow(s.shadow), fill, s.finish));
         const ink = options.ink ? boundsOfRuns(runs) : null;
         if (ink && options.ink) options.ink(ctx, ink);
         else if (shape) strokeShape(ctx, shape, s);

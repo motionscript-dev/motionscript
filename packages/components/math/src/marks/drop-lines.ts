@@ -21,7 +21,7 @@ import { drawMark, inkSize, reading, traced, type MarkReading } from "../kit/mar
 export type DropAxis = "x" | "y" | "both";
 
 const state = {
-    ...omit(PAINT, "fill"),
+    ...omit(PAINT, "fill", "finish"),
     /** A plot to take the point's height from, by id. */
     on: PLOT_REF,
     /** Which axis to drop to: `x` draws the vertical line, `y` the horizontal one. */

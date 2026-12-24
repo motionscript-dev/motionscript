@@ -1,14 +1,19 @@
 import {
     Material,
+    type Graphics3D,
     Types,
     type EntryOptions,
     type Geometry3D,
+    type Transform3D,
+    type Values,
     type Type,
     // Named so the emitted declaration reaches these through the sdk, not core.
     type Blend3D as _Blend3D,
     type Color as _Color,
     type Faces3D as _Faces3D,
     type Fill3D as _Fill3D,
+    type Finish as _Finish,
+    type FinishResolved as _FinishResolved,
     type Material3D as _Material3D,
     type NormalizedColor as _NormalizedColor,
     type Shading3D as _Shading3D,
@@ -30,6 +35,11 @@ export const meshEntries: Restated<MeshState> = {
     geometry: Types.custom<Geometry3D | undefined>(undefined),
     ...Material.state,
 };
+
+/** One solid part of a mark, at `transform`, in the mark's surface or its finish. */
+export function drawPart(g3: Graphics3D, s: Values<typeof meshEntries>, geometry: Geometry3D, transform: Transform3D): void {
+    for (const op of Material.mesh(s, geometry).ops()) if (op.kind === "mesh") g3.mesh(op.geometry, op.material, transform);
+}
 
 interface RangeHints extends EntryOptions {
     readonly defaultMin: number;

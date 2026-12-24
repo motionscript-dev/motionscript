@@ -366,3 +366,31 @@ describe("a 3D plot as a host builds it", () => {
         }
     });
 });
+
+describe("a finish", () => {
+    const finish = { source: "fn finish(f: Finish) -> vec4f { return vec4f(f.color, 1.0); }" };
+    const meshes = (type: string, props: object) => {
+        const { own } = drawnBy(recorded([{ id: "m", type, parentId: "axes", props: { ...props } }]).ops, "m");
+        return own.filter((op) => op.kind === "mesh").map((op) => op.material as unknown as Record<string, unknown>);
+    };
+
+    it.each([
+        ["surfacePlot3d", { expression: "x + y" }, 1],
+        ["curvePlot3d", { expression: "(cos(t), sin(t), t)" }, 1],
+        ["plotPoint3d", {}, 1],
+        ["vectorArrow3d", {}, 2],
+    ])("is laid on every solid of %s", (type, props, solids) => {
+        const has = (made: Record<string, unknown>[]) => made.filter((m) => JSON.stringify(m).includes("fn finish("));
+        const plain = meshes(type, props);
+        expect(plain).toHaveLength(solids);
+        expect(has(plain)).toHaveLength(0);
+        expect(has(meshes(type, { ...props, finish }))).toHaveLength(solids);
+        // An outline is a pass of its own.
+        expect(meshes(type, { ...props, finish: { ...finish, outline: 2 } })).toHaveLength(solids * 2);
+    });
+
+    it("keeps a surface's colours by height", () => {
+        const [made] = meshes("surfacePlot3d", { expression: "x + y", colorScale: ["#000000", "#ffffff"], finish });
+        expect(made.vertexColors).toBe(true);
+    });
+});

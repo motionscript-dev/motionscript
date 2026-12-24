@@ -72,6 +72,9 @@ or line; a formula and a traced path reveal themselves (`writeTo`, `traceTo`)
 rather than by trimming; a dot, a sample space and a Riemann sum have nothing a
 trim would draw on. `shadow` stays on all of them.
 
+A node with a fill, and every 3D solid, takes a `finish`: a theme's hatching, wash or print dots in place of flat
+colour. Lines, ticks and labels stay as they are.
+
 ## Coordinate systems
 
 ```ts

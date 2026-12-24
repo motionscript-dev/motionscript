@@ -46,7 +46,7 @@ const SHADES = 12;
 
 /** A field mark's entries. It is only strokes, revealed its own way: it has no fill and trims no outline. */
 export const FIELD_STATE = {
-    ...omit(PAINT, "fill", "start", "end"),
+    ...omit(PAINT, "fill", "finish", "start", "end"),
     expression: Types.custom<string | PlotSource, PlotSource>("", { resolve: readSource, lerp: lerpSource, kind: "fieldEquation" }),
     /** The equation's named values: any name in it that is not `x`, `y`, a function or a constant. */
     params: Types.custom<ExpressionScope>({}, { lerp: lerpParams }),

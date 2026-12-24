@@ -33,7 +33,7 @@ const point = (radius: number, degrees: number) => {
 
 const state = {
     // It is only an outline.
-    ...omit(PAINT, "fill"),
+    ...omit(PAINT, "fill", "finish"),
     fromAngle: Types.number(0, { unit: "°" }),
     toAngle: Types.number(60, { unit: "°" }),
     radius: Types.number(48, { min: 0, unit: "px" }),

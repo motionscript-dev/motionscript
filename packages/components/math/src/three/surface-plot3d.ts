@@ -24,6 +24,10 @@ import {
     type NormalizedColor as _NormalizedColor,
     type Shading3D as _Shading3D,
     type Texture3D as _Texture3D,
+    type Finish as _Finish,
+    type FinishResolved as _FinishResolved,
+    type MaterialLayer3D as _MaterialLayer3D,
+    type StageShader3D as _StageShader3D,
 } from "@motionscript/sdk";
 import { parseSurface, surfaceParams, type SurfaceEquation } from "../kit/equation3d";
 import type { ExpressionScope } from "../kit/expression";
@@ -130,6 +134,7 @@ function drawSurface(s: SurfaceValues): Graphics3D {
         if (op.kind !== "mesh") continue;
         g3.mesh(op.geometry, mapMaterials(op.material, (material) => ({
             ...material,
+            ...(scaled ? { vertexColors: true } : {}),
             // Pushed back a hair so the lines drawn on it are not fought for, and blended rather than a hole when faded.
             ...(lines.length > 0 ? { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 } : {}),
             ...((s.opacity ?? 1) < 1 ? { depthWrite: false } : {}),

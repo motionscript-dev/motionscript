@@ -13,6 +13,8 @@ import {
     type ShadowResolved as _ShadowResolved,
     type Stroke as _Stroke,
     type StrokeResolved as _StrokeResolved,
+    type Finish as _Finish,
+    type FinishResolved as _FinishResolved,
 } from "@motionscript/sdk";
 import { listed, omit, PAINT, PAINT_COMMANDS } from "../kit/component";
 import type { Interval } from "../kit/coords";

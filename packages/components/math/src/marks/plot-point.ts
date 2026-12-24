@@ -15,8 +15,10 @@ import {
     type ShadowResolved as _ShadowResolved,
     type Stroke as _Stroke,
     type StrokeResolved as _StrokeResolved,
+    type Finish as _Finish,
+    type FinishResolved as _FinishResolved,
 } from "@motionscript/sdk";
-import { listed, omit, PAINT, PAINT_COMMANDS, painted } from "../kit/component";
+import { filled, listed, omit, PAINT, PAINT_COMMANDS, painted } from "../kit/component";
 import { curveValue } from "../kit/curve";
 import { drawLabels, INK_COLOR, loadFormulas, type Label } from "../kit/furniture";
 import { curveFor, PLANE_ENTRY, PLOT_REF, type GraphPlane } from "../kit/graph";
@@ -59,7 +61,7 @@ export const PlotPoint = anchored(component2d({
         painted(
             ctx,
             () => {
-                if (shape) ctx.draw(shape().shadow(s.shadow).fill(s.fill));
+                if (shape) ctx.draw(filled(shape().shadow(s.shadow), s.fill, s.finish));
                 if (s.label === "") return;
                 const gap = s.radius + s.labelSize * 0.45;
                 const side = s.labelSide;

@@ -18,6 +18,8 @@ import {
     type Node2DProps as _Node2DProps,
     type Shadow as _Shadow,
     type ShadowResolved as _ShadowResolved,
+    type Finish as _Finish,
+    type FinishResolved as _FinishResolved,
 } from "@motionscript/sdk";
 import { listed, PAINT, PAINT_COMMANDS } from "../kit/component";
 import { cartesianMap, type CoordinateMap } from "../kit/coords";

@@ -21,7 +21,7 @@ export type { FormulaFrame, Morphing, TypesetValues } from './tex/typeset';
 export { lerpPartFills, partPaint, readPartFills, withPartFill } from './kit/part-fills';
 export type { PartFill, PartFillResolved } from './kit/part-fills';
 export { createBoundedCache } from './kit/cache';
-export { listed, omit, PAINT, PAINT_COMMANDS, painted } from './kit/component';
+export { filled, listed, omit, PAINT, PAINT_COMMANDS, painted } from './kit/component';
 export type { BoundedCache } from './kit/cache';
 
 export { BACKDROP, drawSystem, plotArea, systemLayout, systemMap, systemOpenPlane, systemProvides, systemSize } from './kit/system';
@@ -64,7 +64,7 @@ export {
 export type { EquationLanguage, SpaceCurveEquation, SurfaceEquation } from './kit/equation3d';
 export { aim, graphEntry, graphOf, graphSpace, GRAPH_3D } from './three/space';
 export type { Graph3D, GraphSpace } from './three/space';
-export { domainEntry, meshEntries } from './three/entries';
+export { domainEntry, drawPart, meshEntries } from './three/entries';
 export { drawLabel3D } from './three/label3d';
 export type { LabelStyle3D } from './three/label3d';
 // A traced path is a plot whose span follows a value, so a copied one builds on these rather than a copy of them.

@@ -16,6 +16,10 @@ import {
     type NormalizedColor as _NormalizedColor,
     type Shading3D as _Shading3D,
     type Texture3D as _Texture3D,
+    type Finish as _Finish,
+    type FinishResolved as _FinishResolved,
+    type MaterialLayer3D as _MaterialLayer3D,
+    type StageShader3D as _StageShader3D,
 } from "@motionscript/sdk";
 import { INK_COLOR } from "../kit/furniture";
 import { meshEntries } from "./entries";

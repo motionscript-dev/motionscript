@@ -21,7 +21,7 @@ import { drawMark, graphPoint, inkSize, ownPoint, reading, traced, type MarkRead
 const BEND_STEP = 4;
 
 const state = {
-    ...omit(PAINT, "fill"),
+    ...omit(PAINT, "fill", "finish"),
     tail: Types.vector2(),
     head: Types.vector2({ x: 1, y: 1 }),
     /** The arc the arrow sweeps, in degrees: zero is straight, positive bows to its left. */

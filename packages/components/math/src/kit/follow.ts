@@ -76,7 +76,7 @@ const HELD_REF = Types.custom<string, NodeView | null, { readonly private: true 
  */
 export const FOLLOW_STATE = {
     // It is only an outline.
-    ...omit(PAINT, "fill"),
+    ...omit(PAINT, "fill", "finish"),
     /** The node this mark is drawn on, by id. Left empty, it is the formula the mark sits inside. */
     on: REF,
     /** One part of that node, by its source, where it has parts: `x^2` of a formula. */

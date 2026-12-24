@@ -112,6 +112,8 @@ describe("the math kit's node types", () => {
             expect(paints.includes(paint) ? offers(props, names) : none(props, names), paint).toBe(true);
         check("fill", ["fill"], ["fillTo"]);
         check("stroke", ["stroke"], ["strokeTo"]);
+        // Only a node that fills something has what a finish is laid on.
+        expect("finish" in properties, "finish").toBe(paints.includes("fill") || key === "sampleSpace");
         check("trim", ["start", "end"], ["progressTo"]);
         expect(properties).toHaveProperty("shadow");
     });

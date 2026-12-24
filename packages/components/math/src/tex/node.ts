@@ -19,6 +19,8 @@ import {
     type Stroke as _Stroke,
     type StrokeResolved as _StrokeResolved,
     type Vector2 as _Vector2,
+    type Finish as _Finish,
+    type FinishResolved as _FinishResolved,
 } from "@motionscript/sdk";
 // From each module, never the `../engine` barrel: it re-exports this file, so a
 // load that enters through the barrel would build this component before the

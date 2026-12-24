@@ -16,6 +16,8 @@ import {
     type NormalizedColor as _NormalizedColor,
     type Shadow as _Shadow,
     type ShadowResolved as _ShadowResolved,
+    type Finish as _Finish,
+    type FinishResolved as _FinishResolved,
 } from "@motionscript/sdk";
 import {
     isIdentityMatrix,

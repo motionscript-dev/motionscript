@@ -204,3 +204,21 @@ describe("a tangent and drop lines", () => {
         expect(inkOf(played.node("mark"))).toEqual({ x: 200, y: 50, width: 0, height: 100 });
     });
 });
+
+describe("a finish", () => {
+    const finish = { source: "fn finish(f: Finish) -> vec4f { return vec4f(f.color, 1.0); }" };
+    const fills = (rows: Row[]) => JSON.stringify(play(scene(rows)).at(0).ops()).split("fn finish(").length - 1;
+
+    it.each<[string, Row[]]>([
+        ["curveArea", [AXES, plot("x"), mark("curveArea", { on: "plot", domain: [0, 1] })]],
+        ["riemannSum", [AXES, plot("x"), mark("riemannSum", { on: "plot", domain: [0, 1] })]],
+        ["plotPoint", [AXES, mark("plotPoint", {})]],
+        ["pointsPlot", [AXES, mark("pointsPlot", { closed: true, fill: "red", points: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }] })]],
+        ["sampleSpace", [{ id: "mark", type: "sampleSpace", props: { width: 100, height: 100 } }]],
+        ["networkGraph", [{ id: "mark", type: "networkGraph", props: { width: 100, height: 100, vertices: ["a"] } }]],
+        ["axes2d", [{ id: "mark", type: "axes2d", props: { width: 100, height: 100, fill: "red" } }]],
+    ])("is laid on what %s fills, and on nothing without one", (_, rows) => {
+        expect(fills(rows)).toBe(0);
+        expect(fills(rows.map((row) => (row.id === "mark" ? { ...row, props: { ...row.props, finish } } : row)))).toBe(1);
+    });
+});

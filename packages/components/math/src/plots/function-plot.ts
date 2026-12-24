@@ -37,7 +37,7 @@ const TAU = Math.PI * 2;
 
 /** A plot's entries: what a traced path is built on too. It is only a line, so it has no fill. */
 export const PLOT_STATE = {
-    ...omit(PAINT, "fill"),
+    ...omit(PAINT, "fill", "finish"),
     expression: Types.custom<string | PlotSource, PlotSource>("", { resolve: readSource, lerp: lerpSource, kind: "equation" }),
     /**
      * The span of the free variable that is drawn. Left out, a function runs the
