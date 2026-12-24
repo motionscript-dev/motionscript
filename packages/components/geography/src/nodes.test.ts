@@ -70,6 +70,10 @@ describe("the geo package's node types", () => {
         expect([...(registry.node("geoMap3d")?.commands.keys() ?? [])]).toEqual(expect.arrayContaining([...MAP_COMMANDS, "treesTo", "baseTo"]))
     })
 
+    it("gives every node a finish", () => {
+        for (const type of ["geoBorder", "geoGlobe", "geoGlobe3d", "geoMap", "geoMap3d"]) expect(registry.describe(type)?.properties, type).toHaveProperty("finish")
+    })
+
     it("highlights in the theme's accent, else its own vermilion", () => {
         const highlight = () => (new GeoGlobe.node({} as never) as unknown as { highlightFill: unknown }).highlightFill
         expect(withTheme({ colors: { accent: "#00ff00" } }, highlight)).toEqual(fillOps.resolve("#00ff00"))

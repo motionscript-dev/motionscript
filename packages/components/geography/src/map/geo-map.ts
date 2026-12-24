@@ -9,6 +9,8 @@ import {
     Shapes,
     Types,
     component2d,
+    finishUniforms,
+    type FinishResolved,
     type Loader,
     type NodeOf,
     type Size2D,
@@ -19,6 +21,7 @@ import {
     type CornerStyleResolved as _CornerStyleResolved,
     type Fill as _Fill,
     type FillResolved as _FillResolved,
+    type Finish as _Finish,
     type Node2D as _Node2D,
     type Node2DProps as _Node2DProps,
     type RectCornerRadius as _RectCornerRadius,
@@ -37,7 +40,7 @@ import { flight, tileKey, type TileAddress, type WorldPoint } from "./mercator"
 import { buildingColors } from "./model"
 import { rampOf, solidOf } from "./paint"
 import { normalizeRoute, routeLine, trimLine, type GeoRoute } from "./route"
-import { MAP_BUILDINGS, MAP_GROUND } from "./shaders"
+import { mapPrograms } from "./shaders"
 import { FRACTION, mapCommands, mapPaints, marksOf } from "./state"
 import { geoTiles } from "./tiles"
 import {
@@ -78,7 +81,7 @@ const mapState = {
     end: Types.number(1, FRACTION),
 }
 
-type MapValues = Values<typeof mapState>
+type MapValues = Values<typeof mapState> & { readonly fill: readonly _FillResolved[]; readonly finish?: FinishResolved | null }
 
 // Loading is worked out before the box is laid out: a side that fills its parent is taken to be this long.
 const FILLED = 1920
@@ -156,6 +159,28 @@ function raisedOf(mesh: BuildingMesh): ReturnType<typeof Geo.buffer> {
 
 const CLEAR = [0, 0, 0, 0]
 
+/** What a finish is told, where the map's own height is the picture's. */
+function finishOf(s: MapValues, c: MapCamera): Record<string, number | number[]> {
+    return s.finish ? { ...finishUniforms(s.finish), fxStage: c.height } : {}
+}
+
+/**
+ * Where a tile lies among the rest, in tiles, for a finish's texture to run across them. Over a town it is counted from
+ * the nearest eighth of the world: from the world's own edge, the texture would be finer than the numbers hold.
+ */
+function placeAmong(t: TileAddress): number[] {
+    const n = 2 ** t.z
+    const every = t.z > 12 ? n / 8 : n
+    const fold = (v: number) => (((v - every * 0.3125) % every) + every) % every
+    return [fold(t.x), fold(t.y), 0, 0]
+}
+
+/** The land as a finish lays it on with the rest; left to the node's own fill when it is more than a colour. */
+function landOf(fill: readonly _FillResolved[]): number[] {
+    const land = solidOf(fill)
+    return land[3] >= 1 && fill.every((layer) => layer.type === "solid" && layer.blend === undefined) ? land : CLEAR
+}
+
 function drawGround(g3: Graphics3D, s: MapValues, c: MapCamera): void {
     const shaded = s.relief > 0 && geoTiles.has("terrain")
     const colors = {
@@ -165,7 +190,9 @@ function drawGround(g3: Graphics3D, s: MapValues, c: MapCamera): void {
         highway: solidOf(s.highway),
         border: solidOf(s.border),
         relief: s.relief,
+        ...(s.finish && { land: landOf(s.fill), ...finishOf(s, c) }),
     }
+    const { mapGround: program } = mapPrograms(s.finish)
     for (const t of groundCover(c)) {
         const own = pictureOf(t, shaded)
         if (!own) continue
@@ -175,9 +202,10 @@ function drawGround(g3: Graphics3D, s: MapValues, c: MapCamera): void {
         const { x: left, z: top, size: side } = tilePlace(c, t)
         g3.mesh(
             QUAD,
-            Mat.shader(MAP_GROUND, {
+            Mat.shader(program, {
                 uniforms: {
                     ...colors,
+                    ...(s.finish && { tile: placeAmong(t) }),
                     a: own.window,
                     b: under ? [x + (t.x - Math.floor(t.x / 2) * 2) * half, y + (t.y - Math.floor(t.y / 2) * 2) * half, half, 0] : own.window,
                     fade: under ? t.fade : 1,
@@ -211,12 +239,15 @@ function drawBuildings(g3: Graphics3D, s: MapValues, c: MapCamera): void {
     const highlight = solidOf(s.highlightFill)
     const ramp = rampOf(s.building)
     const reach = Math.hypot(c.width, c.height) / 2
+    const { mapBuildings: program } = mapPrograms(s.finish)
+    const fx = finishOf(s, c)
     for (const { t, mesh } of cover) {
         const { x, z, size } = tilePlace(c, t)
         g3.mesh(
             raisedOf(mesh),
-            Mat.shader(MAP_BUILDINGS, {
+            Mat.shader(program, {
                 uniforms: {
+                    ...fx,
                     wave: [-x / size, -z / size, size / reach, 0],
                     highlight,
                     marks: marksOf(s.highlight, t),
@@ -286,7 +317,7 @@ function planeOf(c: MapCamera): ChildPlane {
  *
  *   <GeoMap longitude={-71.064} latitude={42.3555} zoom={14.5} tilt={50} bearing={20} fill="#f1e7db" />
  *
- * `fill` is the land. `water`, `park`, `road`, `highway`, `border` and `building` paint the rest, and an empty one is
+ * `fill` is the land. `finish` lays the land, water, parks and buildings on; streets, borders and the route stay lines. `water`, `park`, `road`, `highway`, `border` and `building` paint the rest, and an empty one is
  * left out. A child's `x` is its longitude and its `y` its latitude, so a label or a pin stays on its place through
  * every move. `route` runs a line through places and `progressTo` draws it on.
  *

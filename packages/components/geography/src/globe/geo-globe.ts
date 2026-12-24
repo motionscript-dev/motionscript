@@ -24,9 +24,11 @@ import {
     type Stroke as _Stroke,
     type StrokeResolved as _StrokeResolved,
     type Vector2 as _Vector2,
+    type Finish as _Finish,
+    type FinishResolved as _FinishResolved,
 } from "@motionscript/sdk"
 
-import { drawGlobe, globeCommands, globeState, hinted, loadGlobe, wrapDegrees, type GlobeValues } from "./scene"
+import { drawGlobe, globeCommands, globeFinish, globeState, hinted, loadGlobe, wrapDegrees, type GlobeValues } from "./scene"
 
 const { overlay: _overlay, ...paintState } = Paint.state
 const { overlayTo: _overlayTo, ...paintCommands } = Paint.commands
@@ -39,13 +41,17 @@ const GAP = 0.002
 function sceneOf(s: GlobeValues, diameter: number): Scene3D | null {
     const g3 = new Graphics3D()
     // A px of a stroke or a fill is a px on screen at the middle of the globe.
-    drawGlobe(g3, s, { radius: 1, unit: 2 / diameter, gap: GAP })
+    drawGlobe(g3, s, { radius: 1, unit: 2 / diameter, gap: GAP, stage: diameter })
     if (g3.ops().length === 0) return null
     const scene = new Scene3D().orthographic({ frustumHeight: 2, position: [0, 0, CAMERA_DISTANCE], lookAt: [0, 0, 0] })
+    const finish = globeFinish(s)
     if (s.shading === "lit") {
         scene
             .light({ type: "ambient", intensity: 0.55, color: "#ffffff" })
             .light({ type: "directional", intensity: 2.2, color: "#ffffff" }, { position: [-3, 4, 5] })
+    } else if (finish) {
+        const angle = (finish.light * Math.PI) / 180
+        scene.light({ type: "directional", intensity: 1, color: "#ffffff" }, { position: [5 * Math.cos(angle), 5 * Math.sin(angle), 5] })
     }
     return scene.draw(g3)
 }

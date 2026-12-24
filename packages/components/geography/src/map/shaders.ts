@@ -1,3 +1,5 @@
+import { FINISH_PARAMS, finishWgsl, type FinishResolved } from "@motionscript/sdk"
+
 import { FIELD_REACH, TILE_BORDER, TILE_SIDE, TILE_TEXELS } from "./raster"
 
 /**
@@ -40,7 +42,7 @@ fn over(under: vec4f, paint: vec4f, cover: f32) -> vec4f {
 }`
 
 /** A tile of the flat map. `a` is its own picture and `b` the one it fades in over; each is a window of a tile. */
-export const MAP_GROUND = `
+const MAP_GROUND = `
 struct Params {
   water: vec4f, park: vec4f, road: vec4f, highway: vec4f, border: vec4f,
   a: vec4f, b: vec4f,
@@ -100,11 +102,10 @@ fn tint(high: f32, seed: f32, lit: f32) -> vec4f {
   return mix(vec4f(c.rgb * (1.0 + (seed - 0.5) * 0.07), c.a), u.highlight, lit * u.highlight.a);
 }`
 
-/** A tile's buildings on the flat map, lit from the north-west and faded in as the map nears. */
-export const MAP_BUILDINGS = `
+const mapBuildings = (fields: string) => `
 struct Params {
   wave: vec4f, highlight: vec4f, marks: array<vec4f, 8>,
-  rise: f32, lift: f32, tallest: f32, meters: f32, zoom: f32, lens: f32, first: f32, whole: f32,
+  rise: f32, lift: f32, tallest: f32, meters: f32, zoom: f32, lens: f32, first: f32, whole: f32, ${fields}
 }` + RISE + TINTED + `
 fn vertex(in: VertexIn) -> Vertex {
   var v = new_vertex(in);
@@ -112,6 +113,12 @@ fn vertex(in: VertexIn) -> Vertex {
   v.color = vec3f(marked(in.uv), in.color.y, in.color.z);
   return v;
 }
+fn neared(depth: f32) -> f32 {
+  return smoothstep(u.first, u.whole, u.zoom + log2(u.lens / max(depth, 1e-3)));
+}`
+
+/** A tile's buildings on the flat map, lit from the north-west and faded in as the map nears. */
+const MAP_BUILDINGS = mapBuildings("") + `
 fn shade(in: SurfaceIn) -> vec4f {
   let n = normalize(in.normal);
   let c = tint(in.color.y, in.color.z, in.color.x);
@@ -120,8 +127,7 @@ fn shade(in: SurfaceIn) -> vec4f {
   let foot = mix(0.88, 1.0, smoothstep(0.0, 25.0, in.local.y * u.meters));
   // A wall is a deeper shade of its roof, not a greyer one.
   let hue = pow(max(c.rgb, vec3f(1e-3)) / max(max(c.r, max(c.g, c.b)), 1e-3), vec3f(0.4));
-  let near = u.zoom + log2(u.lens / max(in.depth, 1e-3));
-  return vec4f(to_linear(c.rgb * mix(hue * side * foot, vec3f(1.0), roof)), c.a * smoothstep(u.first, u.whole, near));
+  return vec4f(to_linear(c.rgb * mix(hue * side * foot, vec3f(1.0), roof)), c.a * neared(in.depth));
 }`
 
 /**
@@ -129,7 +135,7 @@ fn shade(in: SurfaceIn) -> vec4f {
  * off the surface, which across a city is taller than most of its buildings, so theirs would vanish.
  */
 const SHADOWS = `
-fn shaded(in: SurfaceIn, n: vec3f) -> vec3f {
+fn sunlit(in: SurfaceIn, n: vec3f) -> f32 {
   let sun = main_light(in).direction;
   let facing = smoothstep(0.0, 0.12, dot(n, sun));
   let at = in.world + (n * 3.5 + sun * 2.0) * u.meter;
@@ -142,14 +148,17 @@ fn shaded(in: SurfaceIn, n: vec3f) -> vec3f {
     let o = sqrt((f32(i) + 0.5) / 8.0) * 7.0 * u.meter;
     lit += shadow_at(at + (a * cos(q) + b * sin(q)) * o) / 8.0;
   }
-  return mix(vec3f(1.0), mix(vec3f(0.50, 0.50, 0.68), vec3f(1.0), lit), facing);
+  return mix(1.0, lit, facing);
+}
+fn shaded(in: SurfaceIn, n: vec3f) -> vec3f {
+  return mix(vec3f(0.50, 0.50, 0.68), vec3f(1.0), sunlit(in, n));
 }`
 
-/** A tile of the model's ground, over its terrain. `meter` is scene units to a metre and `span` the model's width. */
-export const MODEL_GROUND = `
+/** `meter` is scene units to a metre and `span` the model's width. */
+const modelGround = (fields: string) => `
 struct Params {
   land: vec4f, water: vec4f, park: vec4f, road: vec4f, highway: vec4f,
-  relief: f32, meter: f32, span: f32, painted: f32,
+  relief: f32, meter: f32, span: f32, painted: f32, ${fields}
 }` + COVERAGE + reader("paint") + OVER + SHADOWS + `
 fn vertex(in: VertexIn) -> Vertex {
   var v = new_vertex(in);
@@ -157,6 +166,15 @@ fn vertex(in: VertexIn) -> Vertex {
   v.normal = normalize(vec3f(in.normal.x * u.relief, max(in.normal.y, 1e-3), in.normal.z * u.relief));
   return v;
 }
+/** The way the ground faces, from its heights rather than from the mesh. */
+fn lie(across: vec2f, base: f32) -> vec3f {
+  let facing = (sample_slopes_level(across, log2(max(base * f32(size_slopes().x) / 2048.0, 1.0))).xy * 255.0 - 128.0) / 127.0;
+  let lean = facing * abs(facing);
+  return normalize(vec3f(lean.x * u.relief, sqrt(max(1.0 - dot(lean, lean), 1e-4)), lean.y * u.relief));
+}`
+
+/** A tile of the model's ground, over its terrain. */
+const MODEL_GROUND = modelGround("") + `
 fn surface(in: SurfaceIn) -> Surface {
   var s = new_surface(in);
   let f = footprint(in.uv);
@@ -176,10 +194,7 @@ fn surface(in: SurfaceIn) -> Surface {
   let h = fbm(p + vec2f(t, t * 0.6));
   let dx = fbm(p + vec2f(0.1 + t, t * 0.6)) - h;
   let dz = fbm(p + vec2f(t, 0.1 + t * 0.6)) - h;
-  let facing = (sample_slopes_level(across, log2(max(base * f32(size_slopes().x) / 2048.0, 1.0))).xy * 255.0 - 128.0) / 127.0;
-  let lean = facing * abs(facing);
-  let ground = normalize(vec3f(lean.x * u.relief, sqrt(max(1.0 - dot(lean, lean), 1e-4)), lean.y * u.relief));
-  let up = normalize(mix(ground, normalize(in.normal), wet));
+  let up = normalize(mix(lie(across, base), normalize(in.normal), wet));
   s.color = c.rgb * shaded(in, up);
   s.alpha = 1.0;
   s.normal = normalize(mix(up, normalize(up + vec3f(-dx, 0.0, -dz) * 0.9 * calm), wet));
@@ -188,18 +203,20 @@ fn surface(in: SurfaceIn) -> Surface {
   return s;
 }`
 
-/** A tile's buildings standing on the model's ground: storeys and bays show up close. */
-export const MODEL_BUILDINGS = `
+const modelBuildings = (fields: string) => `
 struct Params {
   wave: vec4f, highlight: vec4f, marks: array<vec4f, 8>,
-  rise: f32, relief: f32, tallest: f32, meters: f32, meter: f32,
+  rise: f32, relief: f32, tallest: f32, meters: f32, meter: f32, ${fields}
 }` + RISE + TINTED + SHADOWS + `
 fn vertex(in: VertexIn) -> Vertex {
   var v = new_vertex(in);
   v.position.y = in.position.y * risen(in.uv) + in.color.x * u.relief;
   v.color = vec3f(marked(in.uv), in.color.y, in.color.z);
   return v;
-}
+}`
+
+/** A tile's buildings standing on the model's ground: storeys and bays show up close. */
+const MODEL_BUILDINGS = modelBuildings("") + `
 fn surface(in: SurfaceIn) -> Surface {
   var s = new_surface(in);
   let n = normalize(in.normal);
@@ -224,20 +241,27 @@ fn surface(in: SurfaceIn) -> Surface {
   return s;
 }`
 
-/** Trees of the model's parks, rising with the buildings around them. */
-export const MODEL_TREES = `
-struct Params { wave: vec4f, tree: vec4f, rise: f32, relief: f32, meter: f32 }` + RISE + SHADOWS + `
+const modelTrees = (fields: string) => `
+struct Params { wave: vec4f, tree: vec4f, rise: f32, relief: f32, meter: f32, ${fields} }` + RISE + SHADOWS + `
 fn vertex(in: VertexIn) -> Vertex {
   var v = new_vertex(in);
   v.position.y = in.position.y * risen(in.uv) + in.color.x * u.relief;
   return v;
 }
+fn leaf(in: SurfaceIn) -> vec3f {
+  let n = normalize(cross(dpdy(in.world), dpdx(in.world)));
+  return select(n, -n, dot(n, in.view) < 0.0);
+}
+fn green(seed: f32) -> vec3f {
+  return u.tree.rgb * mix(vec3f(0.93, 0.98, 0.95), vec3f(1.10, 1.06, 1.0), seed);
+}`
+
+/** Trees of the model's parks, rising with the buildings around them. */
+const MODEL_TREES = modelTrees("") + `
 fn surface(in: SurfaceIn) -> Surface {
   var s = new_surface(in);
-  var n = normalize(cross(dpdy(in.world), dpdx(in.world)));
-  n = select(n, -n, dot(n, in.view) < 0.0);
-  let c = u.tree.rgb * mix(vec3f(0.93, 0.98, 0.95), vec3f(1.10, 1.06, 1.0), in.color.z);
-  s.color = to_linear(c * mix(0.72, 1.06, in.color.y)) * shaded(in, vec3f(0.0, 1.0, 0.0));
+  let n = leaf(in);
+  s.color = to_linear(green(in.color.z) * mix(0.72, 1.06, in.color.y)) * shaded(in, vec3f(0.0, 1.0, 0.0));
   s.alpha = u.tree.a;
   s.normal = normalize(mix(n, vec3f(0.0, 1.0, 0.0), 0.35));
   s.roughness = 0.95;
@@ -245,14 +269,17 @@ fn surface(in: SurfaceIn) -> Surface {
   return s;
 }`
 
-/** The model's cut sides: earth from the ground's edge down to a flat foot. `color.r` is 1 along the edge. */
-export const MODEL_BASE = `
-struct Params { base: vec4f, relief: f32 }
+/** `color.r` is 1 along the ground's edge. */
+const modelBase = (fields: string) => `
+struct Params { base: vec4f, relief: f32, ${fields} }
 fn vertex(in: VertexIn) -> Vertex {
   var v = new_vertex(in);
   v.position.y *= mix(1.0, u.relief, in.color.x);
   return v;
-}
+}`
+
+/** The model's cut sides: earth from the ground's edge down to a flat foot. */
+const MODEL_BASE = modelBase("") + `
 fn surface(in: SurfaceIn) -> Surface {
   var s = new_surface(in);
   s.color = to_linear(u.base.rgb);
@@ -262,3 +289,147 @@ fn surface(in: SurfaceIn) -> Surface {
   s.metalness = 0.0;
   return s;
 }`
+
+/** The programs both maps are drawn with. */
+export interface MapPrograms {
+  readonly mapGround: string
+  readonly mapBuildings: string
+  readonly modelGround: string
+  readonly modelBuildings: string
+  readonly modelTrees: string
+  readonly modelBase: string
+}
+
+const PLAIN: MapPrograms = {
+  mapGround: MAP_GROUND,
+  mapBuildings: MAP_BUILDINGS,
+  modelGround: MODEL_GROUND,
+  modelBuildings: MODEL_BUILDINGS,
+  modelTrees: MODEL_TREES,
+  modelBase: MODEL_BASE,
+}
+
+const SPREAD = `
+/** What one picture pixel covers of ground lying flat, along the way it runs off: a finish's lines stay apart to the horizon. */
+fn spread(at: vec2f) -> f32 {
+  return max(length(dpdx(at)), length(dpdy(at))) * viewport().y / u.fxStage;
+}`
+
+/**
+ * A map lies flat, so one light would leave all of it one tone: each paint is given its own instead, as an engraver
+ * leaves the land bare and rules the water. Lines and streets are laid over the finish, not in it.
+ */
+const TONES = `
+fn toned(paint: vec4f) -> f32 {
+  return mix(mix(0.68, 0.45, paint.g * u.park.a), 0.2, paint.r * u.water.a);
+}`
+
+const finishedMapGround = (chunk: string) => `
+struct Params {
+  land: vec4f, water: vec4f, park: vec4f, road: vec4f, highway: vec4f, border: vec4f,
+  a: vec4f, b: vec4f, tile: vec4f,
+  fade: f32, relief: f32, ${FINISH_PARAMS}
+}` + COVERAGE + reader("paintA") + reader("paintB") + reader("bordersA") + reader("bordersB") + OVER + chunk + SPREAD + TONES + `
+struct Ground { fill: vec4f, light: f32, lines: vec4f }
+fn ground(paint: vec4f, border: f32, hill: f32) -> Ground {
+  var g: Ground;
+  g.fill = over(over(over(vec4f(0.0), u.land, 1.0), u.park, paint.g), u.water, paint.r);
+  // Held under a highlight, which would break sunny slopes into patches.
+  g.light = min(toned(paint) + (hill * 255.0 - 128.0) / 127.0 * u.relief * 2.2 * (1.0 - paint.r), 0.84);
+  g.lines = over(over(over(vec4f(0.0), u.border, border), u.road, paint.b), u.highway, paint.a);
+  return g;
+}
+fn shade(in: SurfaceIn) -> vec4f {
+  let atA = u.a.xy + in.uv * u.a.z;
+  let f = footprint(atA);
+  var g = ground(cover_paintA(atA, f), cover_bordersA(atA, f).r, sample_hillA(atA).r);
+  if (u.fade < 1.0) {
+    let atB = u.b.xy + in.uv * u.b.z;
+    var far = f;
+    let scale = u.b.z / u.a.z;
+    far.along *= scale;
+    far.width *= scale;
+    far.level = log2(max(far.width, 1.0));
+    let behind = ground(cover_paintB(atB, far), cover_bordersB(atB, far).r, sample_hillB(atB).r);
+    g = Ground(mix(behind.fill, g.fill, u.fade), mix(behind.light, g.light, u.fade), mix(behind.lines, g.lines, u.fade));
+  }
+  // Measured across the tiles, so the texture runs on from one to the next.
+  var on = in;
+  on.local += vec3f(u.tile.x, 0.0, u.tile.y);
+  // The flat map's scene has no light, which reads as one straight above: \`buried\` takes it down to the tone wanted.
+  let c = finished_spread(g.fill.rgb / max(g.fill.a, 1e-4), vec3f(0.0, 1.0, 0.0), (1.0 - g.light) / 0.55, 1e4, spread(in.local.xz), on);
+  let base = c.a * g.fill.a;
+  let a = base * (1.0 - g.lines.a) + g.lines.a;
+  return vec4f((c.rgb * base * (1.0 - g.lines.a) + g.lines.rgb) / max(a, 1e-4), a);
+}`
+
+const finishedMapBuildings = (chunk: string) => mapBuildings(FINISH_PARAMS) + chunk + `
+fn shade(in: SurfaceIn) -> vec4f {
+  let n = normalize(in.normal);
+  let c = tint(in.color.y, in.color.z, in.color.x);
+  let roof = smoothstep(0.4, 0.6, n.y);
+  let foot = 1.0 - smoothstep(0.0, 25.0, in.local.y * u.meters);
+  let light = mix(dot(n.xz, vec2f(-0.6, -0.8)) * 0.42 - 0.08 - foot * 0.12, 0.34, roof);
+  let o = finished(to_linear(c.rgb), n, (n.y - light) / 0.55, in);
+  return vec4f(o.rgb, o.a * c.a * neared(in.depth));
+}`
+
+const finishedModelGround = (chunk: string) => modelGround(FINISH_PARAMS) + chunk + SPREAD + `
+fn shade(in: SurfaceIn) -> vec4f {
+  let paint = cover_paint(in.uv, footprint(in.uv));
+  let across = in.local.xz / u.span + 0.5;
+  let base = 2048.0 / u.span * max(length(dpdx(in.local.xz)), length(dpdy(in.local.xz)));
+  let wet = paint.r * u.water.a;
+  let up = normalize(mix(lie(across, base), normalize(in.normal), wet));
+  let c = over(over(vec4f(to_linear(u.land.rgb), 1.0), u.park, paint.g), u.water, paint.r);
+  let buried = (1.0 - sunlit(in, up)) * 1.5 + mix(paint.g * u.park.a * 0.25, 0.75, wet);
+  let o = finished_spread(c.rgb, up, buried, 1e4, spread(in.local.xz), in);
+  let lines = over(over(vec4f(0.0), u.road, paint.b), u.highway, paint.a);
+  return vec4f(o.rgb * (1.0 - lines.a) + lines.rgb * mix(0.55, 1.0, sunlit(in, up)), 1.0);
+}`
+
+const finishedModelBuildings = (chunk: string) => modelBuildings(FINISH_PARAMS) + chunk + `
+fn shade(in: SurfaceIn) -> vec4f {
+  let n = normalize(in.normal);
+  let c = tint(in.color.y, in.color.z, in.color.x);
+  // Two walls and a roof under one sun can come out in one tone, so each wall stands in a shade of its own, deeper at the street.
+  let wall = 1.0 - step(0.5, n.y);
+  let street = 1.0 - smoothstep(0.0, 35.0, in.local.y * u.meters);
+  let buried = (1.0 - sunlit(in, n)) * 1.5 + wall * (0.6 + 0.4 * dot(n.xz, vec2f(0.6, 0.8)) + street * 0.3);
+  let o = finished(to_linear(c.rgb), n, buried, in);
+  return vec4f(o.rgb, o.a * c.a);
+}`
+
+const finishedModelTrees = (chunk: string) => modelTrees(FINISH_PARAMS) + chunk + `
+fn shade(in: SurfaceIn) -> vec4f {
+  let buried = (1.0 - sunlit(in, vec3f(0.0, 1.0, 0.0))) * 1.5 + (1.0 - in.color.y) * 0.6;
+  let o = finished(to_linear(green(in.color.z)), normalize(mix(leaf(in), vec3f(0.0, 1.0, 0.0), 0.35)), buried, in);
+  return vec4f(o.rgb, o.a * u.tree.a);
+}`
+
+const finishedModelBase = (chunk: string) => modelBase(FINISH_PARAMS) + chunk + `
+fn shade(in: SurfaceIn) -> vec4f {
+  let o = finished(to_linear(u.base.rgb), normalize(in.normal), 0.0, in);
+  return vec4f(o.rgb, o.a * u.base.a);
+}`
+
+const laid = new Map<string, MapPrograms>()
+
+/** The maps' programs with their surfaces laid on in `finish`, written once for each: a source is its program's identity. */
+export function mapPrograms(finish: Pick<FinishResolved, "source"> | null | undefined): MapPrograms {
+  if (!finish) return PLAIN
+  let made = laid.get(finish.source)
+  if (!made) {
+    const chunk = finishWgsl(finish)
+    made = {
+      mapGround: finishedMapGround(chunk),
+      mapBuildings: finishedMapBuildings(chunk),
+      modelGround: finishedModelGround(chunk),
+      modelBuildings: finishedModelBuildings(chunk),
+      modelTrees: finishedModelTrees(chunk),
+      modelBase: finishedModelBase(chunk),
+    }
+    laid.set(finish.source, made)
+  }
+  return made
+}

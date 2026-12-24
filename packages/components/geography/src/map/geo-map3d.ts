@@ -7,6 +7,7 @@ import {
     Tex,
     Types,
     component3d,
+    finishUniforms,
     themeColor,
     type ChildSpace3D,
     type FillType,
@@ -17,6 +18,8 @@ import {
     // Named so this component's emitted type reaches the 3D node surface it builds on through the sdk, not core.
     type Fill as _Fill,
     type FillResolved,
+    type Finish as _Finish,
+    type FinishResolved as _FinishResolved,
     type Node3D as _Node3D,
     type Node3DProps as _Node3DProps,
     type Stroke as _Stroke,
@@ -44,7 +47,7 @@ import {
 } from "./model"
 import { rampOf, solidOf } from "./paint"
 import { normalizeRoute, routeLine, trimLine, type GeoRoute } from "./route"
-import { MODEL_BASE, MODEL_BUILDINGS, MODEL_GROUND, MODEL_TREES } from "./shaders"
+import { mapPrograms } from "./shaders"
 import { FRACTION, mapCommands, mapPaints, marksOf } from "./state"
 import { geoTiles } from "./tiles"
 
@@ -65,6 +68,8 @@ const modelState = {
     trees: Types.fill([], SOLID),
     /** The model's cut sides, for a slab on a table; empty for a map that fills the picture. */
     base: Types.fill([], SOLID),
+    /** What the ground, buildings, trees and cut sides are laid on in, in place of soft light. A land that is a picture keeps it. */
+    finish: Types.finish,
     start: Types.number(0, FRACTION),
     end: Types.number(1, FRACTION),
 }
@@ -286,11 +291,15 @@ function drawModel(g3: Graphics3D, s: ModelValues): void {
         span: f.width,
         painted: land ? 1 : 0,
     }
+    const programs = mapPrograms(s.finish)
+    const surface = s.finish ? { toneMapped: false } : {}
+    const fx = s.finish ? finishUniforms(s.finish) : {}
+    const drawn = s.finish && !land ? { program: programs.modelGround, uniforms: { ...ground, ...fx }, surface } : { program: mapPrograms(null).modelGround, uniforms: ground, surface: {} }
     const { list: pieces, slopes } = piecesOf(f, terrain, depth, own)
     for (const { tile, piece } of pieces) {
         const paint = modelGround.peek(tileKey(tile.z, tile.x, tile.y))?.paint ?? NOTHING
-        g3.mesh(piece.ground, Mat.shader(MODEL_GROUND, { uniforms: ground, textures: { paint, slopes, land: land ?? NOTHING }, reach: lift * f.width * 0.2 }))
-        if (piece.wall) g3.mesh(piece.wall, Mat.shader(MODEL_BASE, { uniforms: { base, relief }, reach: lift * f.width * 0.2 }))
+        g3.mesh(piece.ground, Mat.shader(drawn.program, { ...drawn.surface, uniforms: drawn.uniforms, textures: { paint, slopes, land: land ?? NOTHING }, reach: lift * f.width * 0.2 }))
+        if (piece.wall) g3.mesh(piece.wall, Mat.shader(programs.modelBase, { ...surface, uniforms: { base, relief, ...fx }, reach: lift * f.width * 0.2 }))
     }
 
     const { list, tallest } = blocksOf(s, f, terrain, own)
@@ -301,8 +310,9 @@ function drawModel(g3: Graphics3D, s: ModelValues): void {
         const meters = f.meters / (f.world * 2 ** tile.z)
         g3.mesh(
             geometry,
-            Mat.shader(MODEL_BUILDINGS, {
-                uniforms: { wave: [-x / size, -z / size, size / far, 0], highlight, marks: marksOf(s.highlight, tile), rise, relief, tallest: Math.max(tallest, 30), meters, meter },
+            Mat.shader(programs.modelBuildings, {
+                ...surface,
+                uniforms: { ...fx, wave: [-x / size, -z / size, size / far, 0], highlight, marks: marksOf(s.highlight, tile), rise, relief, tallest: Math.max(tallest, 30), meters, meter },
                 textures: { ramp },
                 reach: climb * Math.max(1, relief) + (mesh.tallest / meters) * 0.2,
             }),
@@ -313,7 +323,7 @@ function drawModel(g3: Graphics3D, s: ModelValues): void {
     const tree = solidOf(s.trees)
     const trees = tree[3] > 0 ? treesOf(f, terrain, own) : null
     if (trees) {
-        g3.mesh(trees, Mat.shader(MODEL_TREES, { uniforms: { wave: [0, 0, 1 / far, 0], tree, rise, relief, meter }, reach: f.width * 0.2 * Math.max(1, relief), faces: "both" }))
+        g3.mesh(trees, Mat.shader(programs.modelTrees, { ...surface, uniforms: { wave: [0, 0, 1 / far, 0], tree, rise, relief, meter, ...fx }, reach: f.width * 0.2 * Math.max(1, relief), faces: "both" }))
     }
     drawRoute(g3, s, f, terrain, own)
 }

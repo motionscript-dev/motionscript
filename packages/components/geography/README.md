@@ -56,6 +56,10 @@ Both draw the same tiles, registered once with `geoTiles.use(…)`. `geoMap` is 
   centre, so they rise, take a highlight and take a gradient together. The wave
   `rise` makes starts in the middle of the map.
 - **A gradient `building` runs over height**, from the lowest roof to the tallest.
+- **A `finish` lays on the land, water, parks and buildings.** A flat map has no
+  light of its own, so water stands darker than parks and parks darker than land;
+  a model takes the scene's sun and shadows. Streets, borders, routes and a
+  land that is a picture or a gradient stay as they are.
 - **Children are placed on the ground**: `x`/`y` are longitude and latitude on a
   `geoMap`; `x`/`z` and metres up on a `geoMap3d`.
 - **Drawing never throws.** A node declares each tile as an asset (gate
@@ -131,7 +135,8 @@ units across, facing +z before its own rotation tilts it.
 - **Looks:** `shading: "flat"` shows every colour exactly as set; `"lit"`
   shades the ball under a light. `farSide: "shown"` sees through a translucent
   ocean to the far side, a glass globe; `"hidden"` keeps it out of sight even
-  with no ocean at all.
+  with no ocean at all. A `finish` lays the sea and the land on instead, the sea
+  in more shade; a globe painted with a picture keeps it.
 - **Commands:** `landTo`, `coastTo`, `graticuleTo` and `highlightFillTo` tween
   its own paints, as `fillTo` does the ocean. `turnTo` takes the shorter way
   round to a longitude and latitude, either of which may be left out; `spin`
