@@ -304,7 +304,8 @@ impl Renderer3D {
 
     /// Records the scene into `encoder`, ending in `target` (a `width` x `height`
     /// view of the format given to [`new`](Self::new)). Buffer uploads go through
-    /// the queue now, so submit `encoder` before the next `render`.
+    /// the queue now, so submit `encoder` before the next `render`, and
+    /// say so with [`submitted`](Self::submitted).
     /// `programs` are the host's compiled user shaders, by id; a draw whose program isn't there yet is skipped. The
     /// scene's GPU programs run first, in submissions of their own.
     pub fn render(&mut self, encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, width: u32, height: u32, programs: &Programs3D) {
@@ -312,6 +313,11 @@ impl Renderer3D {
         let mut recorder = Recorder::new(encoder, timers.as_mut());
         self.record(&mut recorder, target, width.max(1), height.max(1), programs);
         self.timers = timers;
+    }
+
+    /// `render`'s encoder is submitted: what only that frame read is destroyed, though none may follow.
+    pub fn submitted(&mut self) {
+        self.environments.submitted();
     }
 
     /// Where the last frame's GPU time went, once its encoder is submitted; empty on a device without timestamp queries.

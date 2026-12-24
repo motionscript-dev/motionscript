@@ -36,7 +36,9 @@ fn env_diffuse(n: vec3<f32>) -> vec3<f32> {
         + frame.env_light[4].rgb * (d.x * d.y) + frame.env_light[5].rgb * (d.y * d.z)
         + frame.env_light[6].rgb * (3.0 * d.z * d.z - 1.0) + frame.env_light[7].rgb * (d.x * d.z)
         + frame.env_light[8].rgb * (d.x * d.x - d.y * d.y);
-    return max(c, vec3<f32>(0.0)) * frame.env.rgb;
+    // Nine colours go below zero opposite a strong light. Rounded off, for a plain clamp draws an edge there.
+    let least = 0.05 * frame.env_light[0].rgb;
+    return 0.5 * (c + sqrt(c * c + least * least)) * frame.env.rgb;
 }
 
 // The world direction through a pixel.
