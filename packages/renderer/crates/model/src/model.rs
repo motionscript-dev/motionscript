@@ -1049,6 +1049,7 @@ mod cutting {
             for (field, name) in how.parts() {
                 if !has.contains(&name.as_str()) {
                     let hint = match (nearest(name, has.iter().copied()), has.is_empty()) {
+                        _ if crate::shapes::FACES.contains(&name.as_str()) => format!("a face has a name here only if the shape gives it one, such as `\"faces\": {{\"{name}\": \"{name}\"}}`"),
                         (Some(n), _) => format!("did you mean \"{n}\"?"),
                         (_, true) => "no step inside names a `part`".into(),
                         _ => format!("there {} {}", if has.len() > 1 { "are" } else { "is" }, list(&has)),

@@ -1,6 +1,6 @@
 //! Rows of the same outline with walls between them, which extrusions, sweeps and lofts all are.
 
-use super::outline::{Outline, fill, regions};
+use super::outline::{Outline, regions};
 use super::{Source, face};
 use crate::math::*;
 
@@ -104,11 +104,6 @@ pub(super) fn walls(m: &mut Source, ring: &Ring, rows: &[Vec<D3>], v: &[f64], sh
     }
 }
 
-pub(super) fn caps_of(region: &[Vec<D2>]) -> Result<Vec<[u32; 3]>, String> {
-    let rings: Vec<&[D2]> = region.iter().map(|r| r.as_slice()).collect();
-    fill(&rings).map_err(|at| format!("its outline crosses or touches itself near [{:.4}, {:.4}]; move those points apart", at[0], at[1]))
-}
-
 /// Along z from 0 to `depth`, as core's extrusion.
 pub fn extrude(outline: &[Outline], depth: f64, bevel: Option<Bevel>) -> Result<Source, String> {
     // How far each row is pushed out, and its z.
@@ -129,7 +124,7 @@ pub fn extrude(outline: &[Outline], depth: f64, bevel: Option<Bevel>) -> Result<
     let v: Vec<f64> = layers.iter().map(|l| l[1]).collect();
     let sharp = vec![false; layers.len()];
     let mut m = Source::default();
-    for region in regions(outline)? {
+    for (region, tris) in regions(outline)? {
         let miters: Vec<Vec<D2>> = region
             .iter()
             .map(|ring| {
@@ -147,7 +142,6 @@ pub fn extrude(outline: &[Outline], depth: f64, bevel: Option<Bevel>) -> Result<
             })
             .collect();
         let at = |r: usize, i: usize, l: D2| [region[r][i][0] + miters[r][i][0] * l[0], region[r][i][1] + miters[r][i][1] * l[0], l[1]];
-        let tris = caps_of(&region)?;
         for (l, f, z) in [(layers[0], face::BACK, -1.0), (layers[layers.len() - 1], face::FRONT, 1.0)] {
             let points: Vec<D3> = (0..region.len()).flat_map(|r| (0..region[r].len()).map(move |i| (r, i))).map(|(r, i)| at(r, i, l)).collect();
             let uvs: Vec<D2> = points.iter().map(|p| [p[0], p[1]]).collect();

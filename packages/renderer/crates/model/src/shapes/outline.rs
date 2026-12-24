@@ -1,6 +1,7 @@
 //! Flat outlines: what extrude, sweep and loft are drawn from.
 
 use super::curve::through;
+use super::tangle::untangled;
 use crate::exact::{Plane, Point, V3};
 use crate::fast::FastMap;
 use crate::math::*;
@@ -56,11 +57,13 @@ impl Outline {
         while ring.len() > 1 && dist2(ring[0], ring[ring.len() - 1]) <= eps {
             ring.pop();
         }
-        let area = area(&ring);
-        if ring.len() < 3 || area.abs() <= eps * size {
-            return Err("it encloses nothing: its points are on one line, or it crosses itself; give at least three points in order around it".into());
+        let first = ring.first().copied().unwrap_or_default();
+        let off = |p: &D2| [p[0] - first[0], p[1] - first[1]];
+        let far = ring.iter().map(off).fold([0.0; 2], |a, b| if dist2(b, [0.0; 2]) > dist2(a, [0.0; 2]) { b } else { a });
+        if ring.len() < 3 || ring.iter().map(off).all(|p| (p[0] * far[1] - p[1] * far[0]).abs() <= 2.0 * eps * size) {
+            return Err("it encloses nothing: its points are on one line; give at least three points in order around it".into());
         }
-        if area < 0.0 {
+        if area(&ring) < 0.0 {
             ring.reverse();
         }
         Ok(ring)
@@ -72,23 +75,87 @@ pub fn area(ring: &[D2]) -> f64 {
     (0..n).map(|i| (ring[i], ring[(i + 1) % n])).map(|(a, b)| a[0] * b[1] - a[1] * b[0]).sum::<f64>() / 2.0
 }
 
-fn inside(p: D2, ring: &[D2]) -> bool {
+/// Whether the ring goes around it, as the non-zero rule has it.
+pub(super) fn inside(p: D2, ring: &[D2]) -> bool {
     let n = ring.len();
-    let mut hit = false;
+    let mut around = 0;
     for i in 0..n {
         let (a, b) = (ring[i], ring[(i + n - 1) % n]);
         if (a[1] > p[1]) != (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0] {
-            hit = !hit;
+            around += if a[1] > p[1] { 1 } else { -1 };
         }
     }
-    hit
+    around != 0
 }
 
-/// Outlines as solid regions: each a counter-clockwise ring, then its holes, clockwise. One inside an odd number of
-/// others is a hole.
-pub fn regions(outlines: &[Outline]) -> Result<Vec<Vec<Vec<D2>>>, String> {
+/// A counter-clockwise ring, then its holes, clockwise, and the triangles over them.
+pub type Region = (Vec<Vec<D2>>, Vec<[u32; 3]>);
+
+/// Outlines as solid regions. One inside an odd number of others is a hole. What crosses is filled by the non-zero rule.
+pub fn regions(outlines: &[Outline]) -> Result<Vec<Region>, String> {
     let rings = outlines.iter().filter(|o| !o.is_nothing()).map(|o| o.ring()).collect::<Result<Vec<_>, _>>()?;
-    let holds = |j: usize, i: usize| j != i && inside(rings[i][0], &rings[j]);
+    let nested = nested(&rings, &|j, i| inside(rings[i][0], &rings[j]));
+    if rings.is_empty() || !nested.is_empty() && apart(&nested) {
+        if let Ok(done) = filled(nested) {
+            return Ok(done);
+        }
+    }
+    // Each by itself first, so that one that crosses itself is a hole, or none, as a whole.
+    let holds = |j: usize, i: usize| rings[i].iter().all(|p| inside(*p, &rings[j]));
+    let mut all: Vec<Vec<D2>> = Vec::new();
+    for i in 0..rings.len() {
+        let hole = (0..rings.len()).filter(|&j| j != i && holds(j, i) && !holds(i, j)).count() % 2 == 1;
+        for mut ring in untangled(&rings[i..=i], false).ok_or(TANGLE)?.into_iter().flatten() {
+            if hole {
+                ring.reverse();
+            }
+            all.push(ring);
+        }
+    }
+    filled(untangled(&all, true).ok_or(TANGLE)?).map_err(crosses)
+}
+
+/// What one counter-clockwise ring encloses, by the non-zero rule where it crosses itself.
+pub(super) fn enclosed(ring: Vec<D2>) -> Result<Vec<Region>, String> {
+    match fill(&[&ring]) {
+        Ok(tris) => Ok(vec![(vec![ring], tris)]),
+        Err(_) => filled(untangled(&[ring], false).ok_or(TANGLE)?).map_err(crosses),
+    }
+}
+
+const TANGLE: &str = "its outline crosses itself too often to be followed; use fewer points";
+pub(super) fn crosses(at: D2) -> String {
+    format!("its outline crosses or touches itself near [{:.4}, {:.4}]; move those points apart", at[0], at[1])
+}
+
+#[inline(never)]
+pub(super) fn around(rings: &[Vec<D2>]) -> Bounds {
+    let mut all: Vec<D3> = Vec::new();
+    for r in rings {
+        all.extend(r.iter().map(|p| [p[0], p[1], 0.0]));
+    }
+    Bounds::of(&all)
+}
+
+/// Whether no region reaches into another.
+fn apart(regions: &[Vec<Vec<D2>>]) -> bool {
+    let boxes: Vec<Bounds> = regions.iter().map(|r| around(&r[..1])).collect();
+    let near = (0..boxes.len()).any(|i| (0..i).any(|j| (0..2).all(|k| boxes[i].lo[k] <= boxes[j].hi[k] && boxes[j].lo[k] <= boxes[i].hi[k])));
+    !near || fill(&regions.iter().flatten().map(|r| r.as_slice()).collect::<Vec<_>>()).is_ok()
+}
+
+fn filled(regions: Vec<Vec<Vec<D2>>>) -> Result<Vec<Region>, D2> {
+    let mut out = Vec::with_capacity(regions.len());
+    for r in regions {
+        let tris = fill(&r.iter().map(|r| r.as_slice()).collect::<Vec<_>>())?;
+        out.push((r, tris));
+    }
+    Ok(out)
+}
+
+fn nested(rings: &[Vec<D2>], inside: &dyn Fn(usize, usize) -> bool) -> Vec<Vec<Vec<D2>>> {
+    // Two that cross can each hold a point of the other.
+    let holds = |j: usize, i: usize| j != i && inside(j, i) && !inside(i, j);
     let depth: Vec<usize> = (0..rings.len()).map(|i| (0..rings.len()).filter(|&j| holds(j, i)).count()).collect();
     let mut out: Vec<(usize, Vec<Vec<D2>>)> = Vec::new();
     for i in (0..rings.len()).filter(|&i| depth[i] % 2 == 0) {
@@ -99,7 +166,7 @@ pub fn regions(outlines: &[Outline]) -> Result<Vec<Vec<Vec<D2>>>, String> {
             o.1.push(rings[i].iter().rev().copied().collect());
         }
     }
-    Ok(out.into_iter().map(|o| o.1).collect())
+    out.into_iter().map(|o| o.1).collect()
 }
 
 /// Triangles over a region's rings, numbered through all of them. The error is where it crosses or touches itself.

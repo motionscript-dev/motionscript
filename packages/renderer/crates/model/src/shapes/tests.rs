@@ -196,9 +196,75 @@ fn extrusions_and_rounded_boxes_are_cores() {
     }
 }
 
+/// The area an extrusion's front covers, and whether its walls and ends close.
+fn front(outline: Vec<Outline>) -> (f64, bool) {
+    let s = Shape::Extrude { outline, depth: 1.0, bevel: None }.source().unwrap();
+    let at = |i: u32| s.positions[i as usize];
+    let mut open = std::collections::HashMap::new();
+    let mut area = 0.0;
+    for t in s.indices.chunks(3) {
+        let [a, b, c] = [at(t[0]), at(t[1]), at(t[2])];
+        if a[2] == 1.0 && b[2] == 1.0 && c[2] == 1.0 {
+            area += ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / 2.0;
+        }
+        for (p, q) in [(a, b), (b, c), (c, a)].map(|(p, q)| (p.map(f64::to_bits), q.map(f64::to_bits))) {
+            *open.entry((p, q)).or_insert(0) += 1;
+            *open.entry((q, p)).or_insert(0) -= 1;
+        }
+    }
+    (area, open.values().all(|n| *n == 0))
+}
+
+fn line(points: &[D2]) -> Outline {
+    Outline::Points { points: points.to_vec(), smooth: false, segments: 1 }
+}
+
 #[test]
-fn a_crossing_outline_says_where() {
-    let bow = Outline::Points { points: vec![[0.0, 0.0], [2.0, 2.0], [2.0, 0.0], [0.0, 1.0]], smooth: false, segments: 1 };
-    let e = Shape::Extrude { outline: vec![bow], depth: 1.0, bevel: None }.source().unwrap_err();
-    assert!(e.contains("near [0.6667, 0.6667]"), "{e}");
+fn what_crosses_is_filled_by_the_non_zero_rule() {
+    let square = |x: f64, y: f64, r: f64| line(&[[x - r, y - r], [x + r, y - r], [x + r, y + r], [x - r, y + r]]);
+    let star: Vec<D2> = (0..5).map(|i| sin_cos(i as f64 * 2.0 * TAU / 5.0)).map(|(s, c)| [s, c]).collect();
+    // The five points and the middle: 10 triangles from the centre to a tip and a notch.
+    let notch = sin_cos(PI / 10.0).0 / sin_cos(3.0 * PI / 10.0).0;
+    let whole = 5.0 * notch * sin_cos(PI / 5.0).0;
+    for (what, outline, want) in [
+        ("a star in one line", vec![line(&star)], whole),
+        ("the same the other way", vec![line(&star.iter().rev().copied().collect::<Vec<_>>())], whole),
+        ("a bow of two equal halves", vec![line(&[[0.0, 0.0], [2.0, 2.0], [2.0, 0.0], [0.0, 2.0]])], 2.0),
+        ("a bow of two unequal ones", vec![line(&[[0.0, 0.0], [2.0, 2.0], [2.0, 0.0], [0.0, 1.0]])], 1.0 / 3.0 + 4.0 / 3.0),
+        ("two squares that overlap", vec![square(0.0, 0.0, 1.0), square(1.0, 1.0, 1.0)], 7.0),
+        ("the same the other way around", vec![square(1.0, 1.0, 1.0), square(0.0, 0.0, 1.0)], 7.0),
+        ("one corner in, given last", vec![square(0.0, 0.0, 1.0), square(-1.0, -1.0, 1.0)], 7.0),
+        ("a square in a hole", vec![square(0.0, 0.0, 3.0), square(0.0, 0.0, 2.0), square(0.0, 0.0, 1.0)], 24.0),
+        ("two squares side by side", vec![square(0.0, 0.0, 1.0), square(2.0, 1.0, 1.0)], 8.0),
+        ("a hole that crosses itself", vec![square(0.0, 0.0, 2.0), line(&star)], 16.0 - whole),
+        ("a hole that crosses the edge joins it", vec![square(0.0, 0.0, 1.0), square(1.0, 0.0, 0.5)], 4.5),
+        ("a line gone twice", vec![line(&[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0], [0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]])], 1.0),
+        ("a spike there and back", vec![line(&[[0.0, 0.0], [1.0, 0.0], [3.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]])], 1.0),
+    ] {
+        let (area, closed) = front(outline);
+        assert!((area - want).abs() < 1e-6, "{what}: {area}, not {want}");
+        assert!(closed, "{what} is open");
+    }
+}
+
+#[test]
+fn any_scribble_can_be_filled() {
+    let mut seed = 7u32;
+    let mut next = || {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        (seed >> 8) as f64 / (1 << 24) as f64
+    };
+    for n in 0..300 {
+        let of = |next: &mut dyn FnMut() -> f64| line(&(0..3 + n % 20).map(|_| [next(), next()]).collect::<Vec<_>>());
+        let (area, closed) = front((0..1 + n % 3).map(|_| of(&mut next)).collect());
+        assert!(area > 0.0 && area <= 3.0, "{n}: {area}");
+        assert!(closed, "{n} is open");
+    }
+}
+
+#[test]
+fn a_turned_profile_may_cross_itself() {
+    let points = vec![[0.5, 0.0], [1.5, 1.0], [0.5, 1.0], [1.5, 0.0]];
+    let shape = |sweep| Shape::Lathe { points: points.clone(), smooth: false, steps: 1, segments: 12, turn: Turn { start: 0.0, sweep }, capped: true };
+    assert!(shape(90.0).source().is_ok() && shape(360.0).source().is_ok());
 }

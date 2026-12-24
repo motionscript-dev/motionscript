@@ -170,6 +170,8 @@ fn a_step_that_uses_others() {
 fn a_detail() {
     let of = |rest: &str| step(&format!(r#""of":"b",{rest}"#));
     assert_eq!(of(r#""op":"bevel","width":0.1,"on":["lid"]"#), "`a`: `on` names the part \"lid\", but nothing inside has it; no step inside names a `part`");
+    let face = "`a`: `open` names the part \"top\", but nothing inside has it; a face has a name here only if the shape gives it one, such as `\"faces\": {\"top\": \"top\"}`";
+    assert_eq!(of(r#""op":"shell","thickness":0.1,"open":["top"]"#), face);
     assert!(of(r#""op":"bevel","radius":0.1"#).contains("a bevel needs `width`"));
     assert_eq!(of(r#""op":"bevel","width":0.1,"between":["x"]"#), "`a`: `between` takes the names of two parts, and doesn't go with `on`");
     assert_eq!(of(r#""op":"bend","angle":90,"axis":"x","towards":"x""#), "`a`: `towards` must be another axis than `axis`, the one it runs along");
@@ -187,8 +189,10 @@ fn a_detail() {
 #[test]
 fn an_outline() {
     let of = |outline: &str| step(&format!(r#""op":"extrude","depth":1,"path":{outline}"#));
-    assert!(of("[[0,0],[2,2],[2,0],[0,2]]").starts_with("`a`: `path`: it encloses nothing"));
-    assert!(of("[[0,0],[4,0],[4,4],[1,-1],[0,4]]").contains("crosses or touches itself near ["), "{}", of("[[0,0],[4,0],[4,4],[1,-1],[0,4]]"));
+    assert!(of("[[0,0],[2,2],[1,1],[4,4]]").starts_with("`a`: `path`: it encloses nothing"));
+    // One path of a loft is a single line, which can't be filled as an extrusion's is.
+    let loft = |path: &str| step(&format!(r#""op":"loft","sections":[{{"path":{path}}},{{"path":{path},"position":[0,0,1]}}]"#));
+    assert!(loft("[[0,0],[4,0],[4,4],[1,-1],[0,4]]").contains("crosses or touches itself near ["));
     let many = format!(r#"{{"points":[{}],"smooth":true,"segments":1024}}"#, (0..200).map(|i| format!("[{i},{}]", i % 7)).collect::<Vec<_>>().join(","));
     assert!(of(&many).contains("use fewer points or `segments`"));
 }

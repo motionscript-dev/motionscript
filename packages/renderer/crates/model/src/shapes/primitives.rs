@@ -164,12 +164,15 @@ fn close_turned(m: &mut Source, profile: &[D2], (start, sweep): (f64, f64), colu
         if !counter {
             loop_.reverse();
         }
-        let tris = outline::fill(&[&loop_]).map_err(|at| format!("its profile crosses or touches itself near [{:.4}, {:.4}]; move those points apart", at[0], at[1]))?;
+        let sides = outline::enclosed(loop_.clone())?;
         let out = loop_.iter().copied().fold([0.0, 0.0], |a, b| if b[0] > a[0] { b } else { a });
         for (f, angle, way) in [(face::START, start, -1.0), (face::END, start + sweep, 1.0)] {
-            let points: Vec<D3> = loop_.iter().map(|p| place(*p, angle)).collect();
             let ahead = sub(place(out, angle + 1e-3 * sweep.signum()), place(out, angle));
-            m.flat(f, &points, &loop_, &tris, mul(ahead, way));
+            for (rings, tris) in &sides {
+                let flat: Vec<D2> = rings.iter().flatten().copied().collect();
+                let points: Vec<D3> = flat.iter().map(|p| place(*p, angle)).collect();
+                m.flat(f, &points, &flat, tris, mul(ahead, way));
+            }
         }
     }
     Ok(())
