@@ -262,7 +262,7 @@ export function drawGlobe(g3: Graphics3D, s: GlobeValues, view: GlobeView): void
     // A globe that is its own picture has a rim, its stroke.
     const finish = view.stage ? null : globeFinish(s)
     if (finish && finish.outline > 0 && solid) {
-        g3.mesh(sphere, finishMaterial({ color: [0, 0, 0, 1], finish, geometry: sphere }).slice(1), { renderOrder: 0 })
+        g3.mesh(sphere, finishMaterial({ color: [0, 0, 0, 1], finish, geometry: sphere }).slice(1), { renderOrder: 0, shadow: false })
     }
     if (blended && !glass) {
         // Depth only: hides the far side's lines behind an ocean that shows the background.

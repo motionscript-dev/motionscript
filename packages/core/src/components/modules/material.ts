@@ -137,7 +137,8 @@ export function mesh(s: MaterialState, geometry: Geometry3D | undefined): Graphi
     if (!geometry) return g3;
     const passes = finished(s, geometry);
     // Each pass is a mesh of its own: a list given to one mesh is a material per face group.
-    if (passes) for (const pass of passes) g3.mesh(geometry, pass);
+    // The outline stands outside the form: its shadow would fall on it.
+    if (passes) passes.forEach((pass, i) => g3.mesh(geometry, pass, i > 0 ? { shadow: false } : undefined));
     else g3.mesh(geometry, resolveMaterialShorthand3D(shorthand(s)));
     return g3;
 }

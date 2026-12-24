@@ -27,4 +27,10 @@ describe("a mesh in a finish", () => {
         expect(passes({ fill: [layer] })[0]).toMatchObject({ type: "surface", opacity: 0.5 });
         expect(passes({ fill: [layer, layer] })[0].type).not.toBe("surface");
     });
+
+    it("casts a shadow from its faces only, since the outline's would fall on them", () => {
+        const [face, outline] = mesh({ finish, fill: "#ff0000" } as never, { type: "sphere" } as never).ops() as unknown as { transform?: { shadow?: unknown } }[];
+        expect(JSON.stringify(face)).not.toContain('"shadow":false');
+        expect(JSON.stringify(outline)).toContain('"shadow":false');
+    });
 });
