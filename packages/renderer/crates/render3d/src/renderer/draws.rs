@@ -28,6 +28,8 @@ pub(super) struct Item {
     pub(super) mirror: Option<[f32; 4]>,
     /// A standard surface's mirror: its strength's place in the uniforms, and how high its reflections reach.
     pub(super) mirrored: Option<(u32, f32)>,
+    /// Where it stands, for a mesh drawn once.
+    pub(super) stand: Option<Rc<Stand>>,
     /// Smooth enough for screen-space reflections to show in.
     pub(super) glossy: bool,
     /// Some of its colour is a display colour already, which the tone curve must leave alone.
@@ -52,6 +54,24 @@ pub(super) struct ShadowCaster {
     pub(super) shape: VertexShape,
     pub(super) indirect: Option<wgpu::Buffer>,
     pub(super) mesh: Option<usize>,
+}
+
+impl Item {
+    /// Depth alone keeps it in front of what it was drawn over, and what covers it in front of it.
+    fn held_by_depth(&self) -> bool {
+        self.pipe.depth_test && self.pipe.depth_write
+    }
+
+    fn blends(&self) -> bool {
+        self.pipe.blend != 0
+    }
+}
+
+/// The opaque items to draw again once the scene is captured, in order.
+pub(super) struct Redrawn<'a> {
+    pub(super) items: Vec<&'a Item>,
+    /// They are all of them, over nothing: one blends, and would add itself twice.
+    pub(super) afresh: bool,
 }
 
 /// A user shader a frame uses: its program, what it is given, and where its uniforms lie.
@@ -100,6 +120,29 @@ pub(super) struct Draws<'a> {
 impl Draws<'_> {
     pub(super) fn items(&self) -> impl Iterator<Item = &Item> {
         self.opaque.iter().chain(&self.readers).chain(&self.transparent)
+    }
+
+    /// The opaque items that leave the picture as it was with each `reflector` drawn again over itself: the reflectors,
+    /// and what was drawn after one that depth doesn't keep from being painted over.
+    pub(super) fn redrawn(&self, reflector: impl Fn(&Item) -> bool) -> Redrawn<'_> {
+        let mut items: Vec<&Item> = Vec::new();
+        let mut loose = false;
+        for it in &self.opaque {
+            // At the same depth the later one is in front.
+            let flush = || it.stand.as_ref().is_some_and(|a| items.iter().any(|o| o.stand.as_ref().is_some_and(|b| a.flush(b))));
+            // A line runs along the edges of what it outlines, at their depth.
+            let again = reflector(it) || (!items.is_empty() && (loose || it.pipe.lines || !it.held_by_depth() || flush()));
+            if !again {
+                continue;
+            }
+            if it.blends() {
+                return Redrawn { items: self.opaque.iter().collect(), afresh: true };
+            }
+            // Nothing in the depth buffer says what later covered this one.
+            loose |= !it.held_by_depth();
+            items.push(it);
+        }
+        Redrawn { items, afresh: false }
     }
 
     fn has_flag(&self, item: &Item, flag: u32) -> bool {
@@ -223,6 +266,7 @@ impl Renderer3D {
                 uses: 0,
                 mirror: None,
                 mirrored: None,
+                stand: None,
                 glossy: false,
                 marked: false,
                 prepass: false,
@@ -304,6 +348,10 @@ impl Renderer3D {
                 parts.push((0, (0, if mesh.is_some() { mesh_count } else { g.count })));
             }
 
+            let stand = match (&r.instances[..], g.bounds) {
+                ([world], Some(b)) if !lines && d.kind == DrawKind::Mesh => Some(Rc::new(Stand::new(*world, b, eye.position()))),
+                _ => None,
+            };
             for (mi, range) in parts {
                 let m = &d.materials[mi];
                 if !m.visible || range.1 == 0 {
@@ -459,7 +507,8 @@ impl Renderer3D {
                 }
                 // Maps, layers and noise only make a surface smoother than its own roughness says.
                 let varies = m.maps[1].is_some() || !m.stack.is_empty() || ext.varies_roughness();
-                let glossy = kind == 1 && !lines && user.map_or(varies || m.roughness < SSR_ROUGHEST, |u| pending[u].program.uses(user_programs::IS_LIT));
+                // A ray is looked for from the depth and normals pass, which an opaque item without depth isn't in.
+                let glossy = kind == 1 && !lines && (prepass || reads || m.transparent) && user.map_or(varies || m.roughness < SSR_ROUGHEST, |u| pending[u].program.uses(user_programs::IS_LIT));
                 let dash = m.dash.unwrap_or([0.0; 3]);
                 let sides: &[(Side, u32)] = match (m.side, m.transparent && !lines) {
                     (Side::Both, true) => &[(Side::Back, F_DOUBLE_SIDED), (Side::Front, F_DOUBLE_SIDED)],
@@ -531,6 +580,7 @@ impl Renderer3D {
                         uses: item_uses,
                         mirror,
                         mirrored: (mirror_strength > 0.0).then_some((uniform, m.mirror_fade)),
+                        stand: stand.clone(),
                         glossy,
                         marked: blend < 3 && (!m.tone_mapped || matches!(kind, 2 | 7)),
                         prepass,

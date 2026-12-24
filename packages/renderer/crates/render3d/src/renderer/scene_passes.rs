@@ -127,9 +127,9 @@ impl Renderer3D {
         self.draw_mips(encoder, layer);
         // A reflector is in the picture it reads, so it is drawn again over itself.
         let traces = |it: &Item| plan.ssr.is_some() && it.glossy && !mirrors(it);
-        let again = f.draws.opaque.iter().filter(|it| it.prepass && traces(it));
-        let items: Vec<&Item> = again.chain(&f.draws.readers).chain(&f.draws.transparent).collect();
-        let begin = Begin { label: "r3d-readers", onto: true, resolve: None, store: wgpu::StoreOp::Store, store_depth };
+        let Redrawn { mut items, afresh } = f.draws.redrawn(traces);
+        items.extend(f.draws.readers.iter().chain(&f.draws.transparent));
+        let begin = Begin { label: "r3d-readers", onto: !afresh, resolve: None, store: wgpu::StoreOp::Store, store_depth };
         self.scene_pass(encoder, f, begin, &groups.all, &items, how, |it| mirrors(it) || traces(it));
     }
 
