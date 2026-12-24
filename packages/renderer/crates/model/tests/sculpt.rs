@@ -370,6 +370,25 @@ fn a_line_that_gets_narrower_runs_out() {
 }
 
 #[test]
+fn noise_follows_its_line_and_both_sides_are_alike() {
+    let of = |points: &str| {
+        let text = r#"{"v":1,"root":"s","nodes":{"s":{"op":"sculpt","symmetry":"x","detail":0.02,"edits":[{"op":"box","width":2,"height":0.4,"depth":2},{"op":"noise","points":POINTS,"radius":[0.9,0.9],"size":[0.12,3],"amount":0.06,"octaves":1}]}}}"#;
+        made(&text.replace("POINTS", points)).unwrap().source.positions
+    };
+    let height = |m: &Vec<D3>, x: f64, z: f64| m.iter().filter(|p| (p[0] - x).abs() < 0.015 && (p[2] - z).abs() < 0.015).map(|p| p[1]).fold(0.0, f64::max);
+    let rough = |m: &Vec<D3>, at: &dyn Fn(f64) -> (f64, f64)| {
+        let h: Vec<f64> = (0..12).map(|i| at(i as f64 * 0.04)).map(|(x, z)| height(m, x, z)).collect();
+        h.iter().fold(0.0, |a, b| b.max(a)) - h.iter().fold(9.0, |a, b| b.min(a))
+    };
+    let m = of("[[0.5,0.2,-1],[0.5,0.2,1]]");
+    let (along, across) = (rough(&m, &|v| (0.5, v - 0.2)), rough(&m, &|v| (0.3 + v, 0.0)));
+    assert!(across > 0.03 && along < 0.3 * across, "{along} along, {across} across");
+    for (x, z) in [(0.3, 0.1), (0.5, -0.2), (0.62, 0.3)] {
+        assert!((height(&m, x, z) - height(&m, -x, z)).abs() < 0.004, "at {x} {z}");
+    }
+}
+
+#[test]
 fn parts_meet_in_a_line_without_teeth() {
     let m = made(&figure(0.03, r#"{"op":"sphere","radius":0.5,"part":"a"},{"op":"sphere","radius":0.3,"position":[0.5,0,0],"blend":0,"part":"b"}"#)).unwrap();
     // The seam is a circle at the x where both spheres are.

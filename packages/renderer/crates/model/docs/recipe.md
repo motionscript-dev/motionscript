@@ -159,7 +159,7 @@ What grows or wears has no edges to cut: animals, people, statues, bones, fruit,
 ] }
 ```
 
-On the step: `edits`; `symmetry` (`"x"`, `"y"` or `"z"`), which makes every edit on the other side too, blended where the two meet; `blend`, how softly forms join where an edit doesn't say; `detail`, how long the side of a triangle is. Without `detail` it goes by the figure's size, for some 50,000 to 200,000 triangles, and small forms and tight seams get finer ones by themselves. Where that is more than the budget below allows, all of them get larger.
+On the step: `edits`; `symmetry` (`"x"`, `"y"` or `"z"`), which makes every edit on the other side too, blended where the two meet; `blend`, how softly forms join where an edit doesn't say; `detail`, how long the side of a triangle is. Without `detail` it goes by the figure's size, for some 50,000 to 200,000 triangles, and small forms and tight seams get finer ones by themselves. Where that would take much more than a second, all of them get larger. Leave it out while you work; for the last picture of a figure that fills the frame, say about two thirds of what it took by itself. On a single edit, such as an eyelid, it makes the triangles finer only there.
 
 ### On every edit
 
@@ -201,11 +201,11 @@ Its place is a ball or an egg, `position` and `radius` (a number or three), or i
 | `inflate` | `amount` outwards, or inwards below 0. The most useful one: muscles, knuckles, tendons, cheeks, hollows. It comes to the whole `amount` where that is small beside the radius, and to two thirds where it is half of it. Without a place it is the whole surface |
 | `pull` | moves what is there `by` `[x, y, z]`: a snout longer, a corner of the mouth up |
 | `pinch` | draws it together towards the middle or the line, `amount` 0 to 0.9; below 0 spreads it |
-| `flatten` | shaves off all that stands out of the plane through `position`, facing `facing`, with `blend` as the rounding of the edge. For a face right across a rock give it a `radius` that reaches past the rock, or the round end of the region shows |
+| `flatten` | shaves off all that stands out of the plane through `position`, facing `facing`, with `blend` as the rounding of the edge: unset, it is the step's, up to 0.3 of the radius. It makes the planes of a face, a cheek or a back: where two of them meet the form turns. For a face right across a rock give it a `radius` that reaches past the rock, or the round end of the region shows, and `blend` 0 for a fresh break |
 | `groove` | a round furrow along `points`, `depth` deep, or a ridge below 0 |
 | `crease` | the same with a sharp bottom: a mouth, a fold of skin, a crack |
 | `smooth` | rounds off what is smaller than `amount` |
-| `noise` | `noise`: `"value"` (soft lumps), `"ridged"` (skin, bark, stone) or `"cellular"` (pebbles, chips); `size` of a lump, `amount`: how far it moves at most, `seed`, `octaves` (4). Without a place it is the whole surface |
+| `noise` | `noise`: `"value"` (soft lumps), `"ridged"` (skin, bark, stone) or `"cellular"` (pebbles, chips); `size` of a lump, `amount`: how far it moves at most, `seed`, `octaves` (4). Without a place it is the whole surface. It can follow a direction: along `points` the `size` may be `[across, along]` the line, so `[0.05, 0.6]` is hair, bark, muscle or wood, and `[0.6, 0.05]` the rings of a trunk or the folds around a wrist; elsewhere it may be `[x, y, z]`, turned by `rotation` |
 | `stamp` | presses a height picture on: `picture`, rows from the top down, each a text of digits (`"0259520"`) or a list of numbers from 0 to 1; `width`, `height`, and `depth`: how far 1 stands out, or is pressed in below 0; `soft` (0.2) fades its rim. It faces z, or out of the surface with `onto` |
 | `paint` | changes only the `part` |
 
@@ -217,7 +217,7 @@ Its place is a ball or an egg, `position` and `radius` (a number or three), or i
 4. Flesh with `inflate`, not with more spheres: a sphere with little blend looks like a ball stuck on. Where a form still looks stuck on, raise its `blend` or let it sink in deeper.
 5. Hollows are as important as what stands out: eye sockets, under the cheekbone, behind the ear, between tendons.
 6. Folds and lines with `crease` and `groove`, `onto` the side they are seen from. Soft folds, as in cloth, are `inflate` along `points`; what hangs down in folds is an `extrude` of its hem as seen from above.
-7. `noise` over all of it, small. After it come eyes, nails, teeth and tusks, which should stay smooth.
+7. `noise` over all of it, small. Skin and stone need two or three sizes, the large ones first, and seldom the same in every direction. Hair is a cap with `noise` along lines from the crown, a few beside each other that overlap. After it come eyes, nails, teeth and tusks, which should stay smooth.
 8. To correct one thing, find its edit by `name` and change that one. Only what it touches is made again.
 
 - A tube through few points is a smooth line, and only its radius changes from one to the next. A bend that looks like a hose needs another point, or one that isn't as thick.

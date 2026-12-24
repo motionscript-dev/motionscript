@@ -332,7 +332,25 @@ impl Placer<'_> {
             Said::Noise { at, noise, size, amount, seed, octaves } => {
                 let at = self.region(e, at, base, m.as_ref(), false, &mut around, &mut h)?;
                 base.bounds.grow(amount.abs());
-                What::Noise { at, noise: *noise, size: *size, amount: *amount, seed: *seed, octaves: *octaves, edge: self.cell / (1u32 << level) as f64 }
+                let least = size[0].min(size[1]).min(size[2]);
+                if at.shape.is_some() {
+                    level = level.max(self.level(least / 2.1).unwrap_or(FINEST).min(2));
+                }
+                let edge = self.cell / (1u32 << level) as f64;
+                if least < 2.0 * edge {
+                    self.notes.push(format!("{}: its lumps are {} wide and the triangles there {}, so little of it can be seen; give it a larger `size`, or a `detail` of {}", e.said, short(least), short(edge), short(least / 3.0)));
+                }
+                let by = size.map(|s| least / s);
+                let grain = if by == [1.0; 3] {
+                    Grain::Even
+                } else if let Some(Shape { form: Form::Line(l), places, .. }) = &at.shape {
+                    Grain::Along([by[0], by[2]], Rc::new(l.grain(places.len())))
+                } else {
+                    let flip = symmetry.filter(|_| !e.once);
+                    h.word(flip.map_or(0, |k| k as u32 + 1));
+                    Grain::Turned(std::array::from_fn(|k| mul(unit(e.place.column(k)), by[k])), flip)
+                };
+                What::Noise { at, noise: *noise, grain, size: least, amount: *amount, seed: *seed, octaves: *octaves, edge }
             }
             Said::Inflate { at, amount } => {
                 let at = self.region(e, at, base, m.as_ref(), false, &mut around, &mut h)?;
@@ -387,7 +405,7 @@ impl Placer<'_> {
                 }
                 What::Warp { at, warp: Warp::Pull { by: sides, steps: steps as u32 } }
             }
-            Said::Flatten { at, facing, blend } => {
+            Said::Flatten { at, facing, blend, most } => {
                 let at = self.region(e, at, base, m.as_ref(), false, &mut around, &mut h)?;
                 let shape = at.shape.as_ref().unwrap();
                 let c = shape.middle(0);
@@ -398,7 +416,9 @@ impl Placer<'_> {
                 n.iter().for_each(|v| h.number(*v));
                 let sides = [Some((c, n)), m.map(|m| (m.point(c), m.dir(n)))];
                 let planes = sides.into_iter().flatten().take(shape.places.len()).map(|(c, n)| (n, dot(c, n))).collect();
-                What::Flatten { at, planes, blend: *blend }
+                let blend = blend.unwrap_or_else(|| most.min(0.3 * shape.narrow()));
+                h.number(blend);
+                What::Flatten { at, planes, blend }
             }
         };
         h.word(level as u32);

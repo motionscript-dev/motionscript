@@ -130,10 +130,25 @@ pub struct Near {
     pub thickness: f64,
     pub along: D3,
     /// The piece it is on, and how far along it.
-    pub at: f64,
+    pub at: (usize, f64),
+}
+
+/// The part of `v` that is square to `n`, one long.
+fn square(v: D3, n: D3) -> D3 {
+    unit_or(sub(v, mul(n, dot(v, n))), [1.0, 0.0, 0.0])
 }
 
 impl Piece {
+    fn along(&self, t: f64) -> D3 {
+        std::array::from_fn(|k| self.b[k] + 2.0 * t * self.c[k])
+    }
+
+    /// How long it is up to there, about.
+    fn long(&self, t: f64) -> f64 {
+        let (from, to) = (len(self.along(0.0)), len(self.along(1.0)));
+        t * (from + (to - from) * t / 2.0)
+    }
+
     #[inline(always)]
     fn at(&self, t: f64) -> D3 {
         let (a, b, c) = (&self.a, &self.b, &self.c);
@@ -263,6 +278,46 @@ impl Line {
         self.pieces[from as usize..to as usize].iter().all(|q| q.least(p).0 > far)
     }
 
+    /// Whether it is surely outside, or outside one that is twice as wide.
+    pub fn is_past(&self, p: D3, (from, to): (u16, u16), twice: bool) -> bool {
+        self.pieces[from as usize..to as usize].iter().all(|q| q.least(p).0 > 1e-9 + if twice { q.most } else { 0.0 })
+    }
+
+    /// For what runs along it: at the start of each piece a way across that turns no more than the line does, how long
+    /// the line is up to there, and which way round its third axis goes. `sides` is how many images of it there are.
+    pub fn grain(&self, sides: usize) -> Vec<(D3, f64, f64)> {
+        let n = self.pieces.len() / sides;
+        let mut out: Vec<(D3, f64, f64)> = Vec::with_capacity(self.pieces.len());
+        let (mut across, mut long) = ([0.0; 3], 0.0);
+        for piece in &self.pieces[..n] {
+            let along = unit_or(piece.along(0.0), [0.0, 1.0, 0.0]);
+            let least = if along[1].abs() < 0.9 { [0.0, 1.0, 0.0] } else { [1.0, 0.0, 0.0] };
+            across = square(if long == 0.0 { least } else { across }, along);
+            out.push((across, long, 1.0));
+            across = square(across, unit_or(piece.along(1.0), along));
+            long += piece.long(1.0);
+        }
+        // An image has the image of all that, so that both sides look alike.
+        for (i, piece) in self.pieces[n..].iter().enumerate() {
+            let own = &self.pieces[i];
+            let k = (0..3).fold(0, |k, a| if (own.a[a] - piece.a[a]).abs() + (own.b[a] - piece.b[a]).abs() > (own.a[k] - piece.a[k]).abs() + (own.b[k] - piece.b[k]).abs() { a } else { k });
+            let mut o = out[i];
+            o.0[k] = -o.0[k];
+            out.push((o.0, o.1, -1.0));
+        }
+        out
+    }
+
+    /// Where a point is as seen from the line: across it on two axes, and along it. With those axes.
+    pub fn within_grain(&self, near: &Near, grain: &[(D3, f64, f64)]) -> (D3, [D3; 3]) {
+        let (i, t) = near.at;
+        let (across, long, round) = grain[i];
+        let along = unit_or(near.along, [0.0, 1.0, 0.0]);
+        let u = square(across, along);
+        let v = mul(cross(along, u), round);
+        ([dot(near.away, u), dot(near.away, v), long + self.pieces[i].long(t)], [u, v, along])
+    }
+
     /// Among some of the pieces.
     pub fn nearest(&self, p: D3, (from, to): (u16, u16)) -> Near {
         let mut best = (f64::MAX, 0, 0.0);
@@ -276,10 +331,10 @@ impl Line {
         let piece = &self.pieces[from as usize + best.1];
         let t = best.2;
         let away = sub(p, piece.at(t));
-        let along: D3 = std::array::from_fn(|k| piece.b[k] + 2.0 * t * piece.c[k]);
+        let along = piece.along(t);
         // Past an end it stays as wide as it is there.
         let widens = if t > 0.0 && t < 1.0 { mul(along, (piece.b[3] + 2.0 * t * piece.c[3]) / dot(along, along).max(1e-300)) } else { [0.0; 3] };
-        Near { away, long: len(away), radius: piece.wide(t, 3), widens, thickness: piece.wide(t, 4), along, at: (from as usize + best.1) as f64 + t }
+        Near { away, long: len(away), radius: piece.wide(t, 3), widens, thickness: piece.wide(t, 4), along, at: (from as usize + best.1, t) }
     }
 
     /// `side` 1 is the mirror image.

@@ -21,7 +21,7 @@ use ms_solid::noise::Noise;
 use ms_solid::sculpt::field::{Mode, Picture};
 use ms_solid::sculpt::form::Form;
 #[cfg(feature = "boolean")]
-use ms_solid::sculpt::stitch::{Made, mesh};
+use ms_solid::sculpt::stitch::{Made, USUAL, mesh};
 
 #[derive(Clone, Debug)]
 pub struct Sculpt {
@@ -88,11 +88,12 @@ enum What {
     Pull { at: Spot, by: D3 },
     Pinch { at: Spot, amount: f64 },
     Inflate { at: Spot, amount: f64 },
-    Flatten { at: Spot, facing: Option<D3>, blend: f64 },
+    /// Unset, `blend` is what the sculpture says, up to what suits the place.
+    Flatten { at: Spot, facing: Option<D3>, blend: Option<f64>, most: f64 },
     Groove { at: Spot, depth: f64, sharp: bool },
     Smooth { at: Spot, amount: f64 },
     Paint { at: Spot },
-    Noise { at: Spot, noise: Noise, size: f64, amount: f64, seed: u32, octaves: u32 },
+    Noise { at: Spot, noise: Noise, size: D3, amount: f64, seed: u32, octaves: u32 },
     Stamp { size: D2, depth: f64, picture: Picture },
 }
 
@@ -227,7 +228,7 @@ fn edit(f: &mut Fields, said: String, around: Option<f64>, deep: usize, left: &m
             "inflate" => What::Inflate { at, amount: amount(f, Is::Any) },
             "flatten" => {
                 let facing = facing(f);
-                What::Flatten { at, facing, blend: f.number("blend", Some(0.0), Is::Size) }
+                What::Flatten { at, facing, blend: f.maybe("blend", Is::Size), most: around.unwrap_or(0.0) }
             }
             "groove" | "crease" => What::Groove { at, depth: f.number("depth", None, Is::Any), sharp: *op == "crease" },
             "smooth" => What::Smooth { at, amount: amount(f, Is::Size) },
@@ -239,7 +240,13 @@ fn edit(f: &mut Fields, said: String, around: Option<f64>, deep: usize, left: &m
             }
             _ => {
                 let noise = [Noise::Value, Noise::Ridged, Noise::Cellular][f.choice("noise", &["value", "ridged", "cellular"], Some(0))];
-                let size = f.number("size", None, Is::Length);
+                // Along a line, across it and along it.
+                let size = if matches!(&at.at, Some(Err(_))) {
+                    let [across, along]: D2 = f.spread("size", None, Is::Length);
+                    [across, across, along]
+                } else {
+                    f.spread("size", None, Is::Length)
+                };
                 What::Noise { at, noise, size, amount: amount(f, Is::Any), seed: f.count("seed", Some(0), 0, 1_000_000), octaves: f.count("octaves", Some(4), 1, 8) }
             }
         };
@@ -474,7 +481,7 @@ pub fn sculpt(s: &Sculpt, kept: &mut Kept, limits: &mut Limits) -> Result<Sculpt
     let mut cell = s.detail.unwrap_or_else(|| place::usual(s));
     let mut left = if s.detail.is_some() { 0 } else { 12 };
     let Made { mesh: m, parts, notes, short } = loop {
-        match mesh(place::place(s, cell, kept)?, kept, limits) {
+        match mesh(place::place(s, cell, kept)?, kept, limits, if left > 0 { USUAL } else { u64::MAX }) {
             // Nobody asked for it to be so fine.
             Err(_) if left > 0 => (cell, left) = (place::coarser(cell), left - 1),
             made => break made?,

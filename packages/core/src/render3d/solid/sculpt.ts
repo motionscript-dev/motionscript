@@ -84,14 +84,14 @@ export type SculptWork =
     | (SculptEditOptions & Soft & SculptPlace & { op: "pull"; by: Vector3Input })
     /** Draws it together, up to 0.9; below 0 spreads it. */
     | (SculptEditOptions & Soft & SculptPlace & { op: "pinch"; amount: number })
-    /** Shaves off all that stands out of the plane through `position`. */
+    /** Shaves off all that stands out of the plane through `position`. Without a `blend` it takes the sculpture's. */
     | (SculptEditOptions & Soft & SculptPlace & { op: "flatten"; facing?: Vector3Input; blend?: number })
     /** A furrow with a round bottom, or with `crease` a sharp one; a ridge below 0. */
     | (SculptEditOptions & SculptLine & { op: "groove" | "crease"; depth: number })
     /** Rounds off what is smaller than `amount`. */
     | (SculptEditOptions & Soft & SculptPlace & { op: "smooth"; amount: number })
     /** Without a place it is the whole surface. */
-    | (SculptEditOptions & Soft & { op: "noise"; noise?: "value" | "ridged" | "cellular"; /** Of one lump. */ size: number; amount: number; seed?: number; octaves?: number } & (SculptPlace | { radius?: undefined; points?: undefined }))
+    | (SculptEditOptions & Soft & { op: "noise"; noise?: "value" | "ridged" | "cellular"; /** Of one lump. Along `points` also `[across, along]` them, for hair or bark; elsewhere `[x, y, z]`, turned by `rotation`. */ size: number | Pair | Triple; amount: number; seed?: number; octaves?: number } & (SculptPlace | { radius?: undefined; points?: undefined }))
     /** Presses a height picture on. */
     | (SculptEditOptions & Soft & { op: "stamp"; /** Rows from the top down, each a text of digits or a list of numbers from 0 to 1. */ picture: readonly (string | readonly number[])[]; width: number; height: number; /** How far 1 stands out. */ depth: number })
     /** Changes only the part. */

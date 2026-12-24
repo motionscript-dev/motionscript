@@ -31,6 +31,8 @@ pub struct Picture {
 #[derive(Clone, Debug)]
 pub struct Place {
     pub to: Affine,
+    /// Where its middle is out here.
+    middle: D3,
     /// The least and the most that one of its lengths is out here.
     pub scale: D2,
 }
@@ -38,7 +40,7 @@ pub struct Place {
 impl Place {
     pub fn of(from: &Affine) -> Place {
         let long = [0, 1, 2].map(|i| len(from.column(i)));
-        Place { to: from.inverse(), scale: [long[0].min(long[1]).min(long[2]), long[0].max(long[1]).max(long[2])] }
+        Place { to: from.inverse(), middle: from.at, scale: [long[0].min(long[1]).min(long[2]), long[0].max(long[1]).max(long[2])] }
     }
 
     fn is_even(&self) -> bool {
@@ -76,7 +78,7 @@ impl Shape {
                 let n = l.pieces.len() / self.places.len();
                 l.pieces[side * n + n / 2].ends()[0]
             }
-            _ => self.places[side].to.inverse().at,
+            _ => self.places[side].middle,
         }
     }
 
@@ -118,6 +120,39 @@ pub struct Region {
     pub soft: f64,
 }
 
+/// Which way the lumps of a noise are long. All that is the smallest size over their own.
+#[derive(Clone, Debug)]
+pub enum Grain {
+    Even,
+    /// Along these axes, each as long as that share. A figure with two sides has them mirrored across an axis.
+    Turned([D3; 3], Option<usize>),
+    /// Across and along the line it is on.
+    Along(D2, Rc<Vec<(D3, f64, f64)>>),
+}
+
+impl Grain {
+    /// Where to look for the noise, and the axes to turn its slope back with.
+    fn at(&self, p: D3, region: &Region, range: (u16, u16)) -> (D3, [D3; 3]) {
+        match self {
+            Grain::Even => (p, [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]),
+            Grain::Turned(axes, flip) => {
+                let other = flip.filter(|k| p[*k] < 0.0);
+                let mut axes = *axes;
+                if let Some(k) = other {
+                    axes.iter_mut().for_each(|a| a[k] = -a[k]);
+                }
+                (axes.map(|a| dot(a, p)), axes)
+            }
+            Grain::Along([across, along], starts) => {
+                let Some(Shape { form: Form::Line(l), .. }) = &region.shape else { unreachable!() };
+                let (q, axes) = l.within_grain(&l.nearest(p, range), starts);
+                let by = [*across, *across, *along];
+                (std::array::from_fn(|k| q[k] * by[k]), std::array::from_fn(|k| mul(axes[k], by[k])))
+            }
+        }
+    }
+}
+
 /// A small step of the space, which carries what is in it.
 #[derive(Clone, Debug)]
 pub enum Warp {
@@ -138,7 +173,7 @@ pub enum What {
     Flatten { at: Region, planes: Vec<(D3, f64)>, blend: f64 },
     Smooth { at: Region, amount: f64 },
     Paint { at: Region },
-    Noise { at: Region, noise: Noise, size: f64, amount: f64, seed: u32, octaves: u32, edge: f64 },
+    Noise { at: Region, noise: Noise, grain: Grain, size: f64, amount: f64, seed: u32, octaves: u32, edge: f64 },
     Stamp { places: Vec<Place>, picture: Picture, depth: f64, reach: f64 },
     Warp { at: Region, warp: Warp },
 }
@@ -240,18 +275,28 @@ fn join(a: Val, b: Val, r: f64) -> Val {
 }
 
 /// How far apart two surfaces are where a ball of radius 1 touches both, by the angle between them: from 0 to `WIDE`. Those
-/// that face each other, such as two legs side by side, have nothing to fill between them.
+/// that face each other, such as two legs side by side, have nothing to fill between them. Where they meet at a flat
+/// angle the ball would be there over so little of them that the seam stayed a line; there it is a larger one, that
+/// touches them about as far from it.
 fn rolled(a: D3, b: D3) -> f64 {
     let l = (dot(a, a) * dot(b, b)).sqrt();
     let c = if l > 1e-12 { (dot(a, b) / l).clamp(-1.0, 1.0) } else { 0.0 };
     let half = (1.0 - c) / 2.0;
-    let t = (4.0 * (1.0 - half)).min(1.0);
-    (1.0 - c) / (1.0 - half + half * half).sqrt() * t * (2.0 - t)
+    let t = (2.0 * (1.0 - half)).min(1.0);
+    let flat = (1.0 - half) * (1.0 - half);
+    (1.0 - c) / (1.0 - half + half * half).sqrt() * t * t * (3.0 - 2.0 * t) + 0.9 * (half * (1.0 - half)).sqrt() * flat * flat
 }
 
 fn ease(v: f64) -> (f64, f64) {
     let v = v.clamp(0.0, 1.0);
     (v * v * (3.0 - 2.0 * v), 6.0 * v * (1.0 - v))
+}
+
+/// From 0 at the edge to 1 in the middle, with no edge to be seen: how much it bends begins with nothing too.
+fn bell(v: f64) -> (f64, f64) {
+    let v = v.clamp(0.0, 1.0);
+    let w = v * (2.0 - v);
+    (w * w * w, 6.0 * w * w * (1.0 - v))
 }
 
 /// How far out a point is: 0 in the middle, 1 at the edge, with the slope of that and the way from the middle.
@@ -270,7 +315,9 @@ impl Region {
         let shape = self.shape.as_ref().unwrap();
         match &shape.form {
             Form::Line(l) => {
-                let Some(range) = line_range(l, i, shape.places.len(), range) else {
+                let sides = shape.places.len();
+                // Two sides reach for each other, up to twice as far out.
+                let Some(range) = line_range(l, i, sides, range).filter(|r| !l.is_past(p, *r, sides > 1)) else {
                     return Spot { out: 3.0, slope: [0.0; 3], away: [0.0; 3], along: None, full: (0.0, [0.0; 3]) };
                 };
                 let Near { away, long, radius, widens, along, .. } = l.nearest(p, range);
@@ -285,7 +332,7 @@ impl Region {
                 let out = len(q);
                 let m = &place.to.m;
                 let slope = if out > 0.0 { std::array::from_fn(|k| (m[0][k] * q[0] + m[1][k] * q[1] + m[2][k] * q[2]) / out) } else { [0.0; 3] };
-                Spot { out, slope, away: sub(p, place.to.inverse().at), along: None, full: (1.0, [0.0; 3]) }
+                Spot { out, slope, away: sub(p, place.middle), along: None, full: (1.0, [0.0; 3]) }
             }
         }
     }
@@ -297,7 +344,7 @@ impl Region {
     }
 
     fn fall(&self, out: f64, slope: D3) -> (f64, D3) {
-        let (w, dw) = ease((1.0 - out) / self.soft);
+        let (w, dw) = bell((1.0 - out) / self.soft);
         (w, mul(slope, -dw / self.soft))
     }
 
@@ -395,7 +442,7 @@ impl Shape {
                     Some(r) => {
                         let near = l.nearest(p, r);
                         let one = l.pieces.len() as f64 / self.places.len() as f64;
-                        let along = ((near.at - i as f64 * one) / one).clamp(0.0, 1.0);
+                        let along = (((near.at.0 as f64 + near.at.1) - i as f64 * one) / one).clamp(0.0, 1.0);
                         (l.far(&near, i), blend[0] + (blend[1] - blend[0]) * along)
                     }
                 },
@@ -514,7 +561,7 @@ impl Warp {
 
     /// How far it carries anything at most, and how much longer it makes a step.
     pub fn most(&self, at: &Region) -> D2 {
-        const STEEPEST: f64 = 1.5;
+        const STEEPEST: f64 = 1.72;
         let shape = at.shape.as_ref().unwrap();
         let narrow = shape.narrow();
         let wide = match &shape.form {
@@ -618,7 +665,7 @@ impl Acts<'_> {
                 }
                 What::Groove { at, depth, sharp } => {
                     let (out, slope, (full, more)) = at.tapered(p, l.range);
-                    let (w, dw) = if *sharp { groove(out) } else { let e = ease(1.0 - out); (e.0, -e.1) };
+                    let (w, dw) = if *sharp { groove(out) } else { let e = bell(1.0 - out); (e.0, -e.1) };
                     raise(&mut v, -depth * w * full, add(mul(slope, -depth * dw * full), mul(more, -depth * w)));
                 }
                 What::Flatten { at, planes, blend } => {
@@ -640,11 +687,13 @@ impl Acts<'_> {
                         v = combined(v, cut.turned(), Mode::Carve, *blend);
                     }
                 }
-                What::Noise { at, noise, size, amount, seed, octaves, edge } => {
+                What::Noise { at, noise, grain, size, amount, seed, octaves, edge } => {
                     // Far from the surface it is work for nothing.
-                    let (w, dw) = if v.d.abs() < amount.abs() + 4.0 * edge { at.share(p, l.range) } else { (0.0, [0.0; 3]) };
+                    let (w, dw) = if v.d.abs() < amount.abs() + 2.0 * edge { at.share(p, l.range) } else { (0.0, [0.0; 3]) };
                     if w > 0.0 {
-                        let (n, dn) = noise_and_slope(*noise, p, *size, *seed, *octaves, *edge);
+                        let (q, axes) = grain.at(p, at, l.range);
+                        let (n, dn) = noise_and_slope(*noise, q, *size, *seed, *octaves, *edge);
+                        let dn = std::array::from_fn(|k| axes[0][k] * dn[0] + axes[1][k] * dn[1] + axes[2][k] * dn[2]);
                         raise(&mut v, amount * n * w, add(mul(dn, amount * w), mul(dw, amount * n)));
                     }
                 }

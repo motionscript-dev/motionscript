@@ -122,6 +122,9 @@ struct Search<'a> {
     seams: u8,
 }
 
+/// What one costs that takes about a second, which is for how fine one gets by itself.
+pub const USUAL: u64 = 750_000_000;
+
 /// More blocks than this are not made for the sake of narrow seams.
 const SEAMED: usize = 4000;
 
@@ -356,14 +359,14 @@ impl Blocks {
     }
 }
 
-/// Makes the mesh. All that can be wrong with it would be right with larger cells.
-pub fn mesh(placed: Placed, kept: &mut Kept, limits: &mut Limits) -> Result<Made, String> {
+/// Makes the mesh, for a cost of at most `most`. All that can be wrong with it would be right with larger cells.
+pub fn mesh(placed: Placed, kept: &mut Kept, limits: &mut Limits, most: u64) -> Result<Made, String> {
     let Placed { acts, parts, cell, bounds, mut notes, cost } = placed;
     if bounds.is_empty() || acts.is_empty() {
         return Ok(Made { mesh: Corners::default(), parts, notes, short: false });
     }
     let grid = Grid { cell };
-    let most = limits.work * 6 / STEP;
+    let most = most.min(limits.work * 6 / STEP);
     if cost > most {
         return Err(TOO_MUCH.into());
     }

@@ -792,6 +792,9 @@ const KINDS: [Kind; 36] = [
             r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"noise","size":0.3,"amount":0.05}]"#,
             r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"noise","noise":"ridged","size":0.3,"amount":0.05,"seed":3,"octaves":2,"position":[0,0.4,0],"radius":0.4,"soft":0.5}]"#,
             r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"noise","noise":"cellular","size":0.3,"amount":0.05,"points":[[-0.4,0.4,0],[0.4,0.4,0]],"radius":0.3,"closed":false}]"#,
+            r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"noise","size":[0.1,0.6,0.2],"amount":0.05,"rotation":[0,20,30]}]"#,
+            r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"noise","noise":"ridged","size":[0.1,0.8],"amount":0.05,"points":[[-0.4,0.4,0],[0,0.4,0.2],[0.4,0.4,0]],"radius":0.3}]"#,
+            r#""symmetry":"x","edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"noise","size":[0.1,0.8],"amount":0.05,"points":[[0,0.4,-0.3],[0.2,0.4,0],[0.4,0.4,0.3]],"radius":0.3}]"#,
             r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"stamp","position":[0.1,0.1,0.45],"width":0.6,"height":0.5,"depth":0.1,"picture":["0290","9999","0590"]}]"#,
             r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"stamp","position":[0.1,0.1,0.45],"width":0.6,"height":0.5,"depth":-0.1,"soft":0.6,"align":false,"picture":[[0,0.5],[1,0.2]]}]"#,
             r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"paint","part":"spot","position":[0,0.4,0],"radius":0.3}]"#,
@@ -913,7 +916,13 @@ fn random_edit(r: &mut Rng, kind: usize, i: u32, detail: f64, deep: u32) -> Stri
             3 => write!(o, r#"{{"op":"pinch",{at},"soft":{soft},"amount":{}"#, r.range(-0.4, 0.5)),
             4 => write!(o, r#"{{"op":"crease",{},"depth":{}"#, spot(r, true), r.range(-0.05, 0.06)),
             5 => write!(o, r#"{{"op":"groove",{},"depth":{}"#, spot(r, true), r.range(-0.05, 0.06)),
-            6 => write!(o, r#"{{"op":"noise","noise":"{}","size":{},"amount":{},"seed":{i}"#, ["value", "ridged", "cellular"][r.below(3) as usize], r.range(0.06, 0.4), r.range(-0.04, 0.05)),
+            6 => {
+                let whole = r.below(3) == 0;
+                let size: Vec<String> = (0..if line && !whole { 2 } else { 3 }).map(|_| r.range(0.06, 0.4).to_string()).collect();
+                let size = if r.below(2) == 0 { size[0].clone() } else { format!("[{}]", size.join(",")) };
+                let at = if whole { format!(r#""rotation":{}"#, v3(r, 180.0)) } else { format!(r#"{at},"soft":{soft}"#) };
+                write!(o, r#"{{"op":"noise",{at},"noise":"{}","size":{size},"amount":{},"seed":{i}"#, ["value", "ridged", "cellular"][r.below(3) as usize], r.range(-0.04, 0.05))
+            }
             7 => write!(o, r#"{{"op":"stamp","position":{},"width":0.3,"height":0.25,"depth":{},"align":{},"picture":["0290","9999","0590"]"#, v3(r, 0.4), r.range(-0.05, 0.06), r.below(2) == 0),
             _ => write!(o, r#"{{"op":"paint",{at},"part":"p{}""#, r.below(3)),
         }
