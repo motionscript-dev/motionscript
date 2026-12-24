@@ -8,7 +8,7 @@ use crate::geometry::Segments;
 use glam::{Mat3, Mat4, Quat, Vec3, Vec4};
 
 pub const MAGIC: u32 = 0x5233_4431; // "R3D1"
-pub const VERSION: u32 = 8;
+pub const VERSION: u32 = 9;
 
 /// No program, or no resource.
 pub const NONE: u32 = u32::MAX;
@@ -105,6 +105,44 @@ pub struct ShaderUse {
     pub params: Vec<u32>,
     pub textures: Vec<TextureUse>,
     pub buffers: Vec<Option<ResourceRef>>,
+}
+
+/// An environment, and how it is seen.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EnvDesc {
+    pub source: EnvSource,
+    pub intensity: f32,
+    /// Its share of the light, less than one only beside another.
+    pub weight: f32,
+    pub rotation: Mat3,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum EnvSource {
+    /// The photo studio, painted from its panels.
+    Studio(StudioDesc),
+    /// The id of a panorama the host uploads.
+    Image(u32),
+    Shader(ShaderUse),
+}
+
+/// Rectangles of light around a subject at the origin, in linear radiance; a later one hides those before it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StudioDesc {
+    pub floor: Vec3,
+    pub backdrop: Vec3,
+    pub panels: Vec<PanelDesc>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PanelDesc {
+    /// Its centre. It faces the origin.
+    pub position: Vec3,
+    pub width: f32,
+    pub height: f32,
+    /// How much of it fades out toward its edge, 0..1.
+    pub softness: f32,
+    pub color: Vec3,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -580,6 +618,29 @@ pub struct Light {
     /// `halfWidth`/`halfHeight`, rotation only).
     pub half_width: Vec3,
     pub half_height: Vec3,
+    /// A sky's sun: infinitely far, so its shadow is placed around the scene; `position` is only the way to it.
+    pub distant: bool,
+}
+
+impl Light {
+    /// The sun of a sky, `color` its light on a surface that faces it. A real one is half a degree wide: a sharp shadow.
+    fn sky_sun(direction: Vec3, color: Vec3) -> Light {
+        Light {
+            kind: LightKind::Directional,
+            color,
+            ground: Vec3::ZERO,
+            position: direction,
+            target: Vec3::ZERO,
+            distance: 0.0,
+            decay: 2.0,
+            angle: 0.0,
+            penumbra: 0.0,
+            shadow: Some(ShadowDesc { softness: 0.1, extent: f32::NAN }),
+            half_width: Vec3::ZERO,
+            half_height: Vec3::ZERO,
+            distant: true,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -630,15 +691,9 @@ pub struct Settings {
     pub fog_near: f32,
     pub fog_far: f32,
     pub fog_density: f32,
-    /// Uniform environment radiance (linear), the `preset: "studio"` room
-    /// three generates (a 0xbbbbbb background through PMREM).
-    pub environment: Option<Vec3>,
+    /// What lights the scene from all around (v9): two while one gives way to another.
+    pub environments: Vec<EnvDesc>,
     pub env_background: bool,
-    /// A sky shader (v5), or the id of a panorama the host uploads, and what multiplies and turns it.
-    pub sky: Option<ShaderUse>,
-    pub env_map: Option<u32>,
-    pub env_intensity: f32,
-    pub env_rotation: Mat3,
     /// Blurs the background only, 0..1.
     pub env_blur: f32,
     /// Volumetric fog (v5).
@@ -658,12 +713,8 @@ impl Default for Settings {
             fog_near: 1.0,
             fog_far: 1000.0,
             fog_density: 0.0,
-            environment: None,
+            environments: Vec::new(),
             env_background: false,
-            sky: None,
-            env_map: None,
-            env_intensity: 1.0,
-            env_rotation: Mat3::IDENTITY,
             env_blur: 0.0,
             air: None,
             post: Vec::new(),
@@ -1018,6 +1069,38 @@ fn read_texture_use(r: &mut Reader) -> Result<TextureUse, String> {
 }
 
 /// A user shader and what it is given (v5).
+/// An environment, and the sun taken out of its picture as the light it is.
+fn read_environment(r: &mut Reader) -> Result<(EnvDesc, Option<Light>), String> {
+    let kind = r.u()?;
+    let intensity = or(r.f()?, 1.0).max(0.0);
+    let weight = or(r.f()?, 1.0);
+    let turn = Vec3::from_array(r.v3()?.to_array().map(|v| or(v, 0.0).to_radians()));
+    let rotation = Mat3::from_euler(glam::EulerRot::XYZ, turn.x, turn.y, turn.z);
+    let mut sun = None;
+    let source = match kind {
+        0 => {
+            fn light(r: &mut Reader) -> Result<Vec3, String> {
+                Ok(r.color()?.map(linear_rgb).unwrap_or(Vec3::ZERO))
+            }
+            let (floor, backdrop) = (light(r)?, light(r)?);
+            let panels = r.list(|r| {
+                Ok(PanelDesc { position: r.v3()?, width: r.f()?, height: r.f()?, softness: or(r.f()?, 0.0).clamp(0.0, 1.0), color: light(r)? * or(r.f()?, 1.0).max(0.0) })
+            })?;
+            EnvSource::Studio(StudioDesc { floor, backdrop, panels })
+        }
+        1 => {
+            let id = r.u()?;
+            if r.u()? != 0 {
+                let (direction, color) = (r.v3()?, r.v3()?);
+                sun = Some(Light::sky_sun(rotation * direction, color * intensity * weight));
+            }
+            EnvSource::Image(id)
+        }
+        _ => EnvSource::Shader(read_shader(r)?),
+    };
+    Ok((EnvDesc { source, intensity, weight, rotation }, sun))
+}
+
 fn read_shader(r: &mut Reader) -> Result<ShaderUse, String> {
     Ok(ShaderUse {
         program: r.u()?,
@@ -1281,24 +1364,14 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
     s.fog_near = or(r.f()?, 1.0);
     s.fog_far = or(r.f()?, 1000.0);
     s.fog_density = or(r.f()?, 0.0);
-    let env = r.u()?;
-    let env_intensity = or(r.f()?, 1.0);
     s.env_background = r.u()? != 0;
     s.env_blur = or(r.f()?, 0.0).clamp(0.0, 1.0);
-    if env == 1 {
-        s.environment = Some(Vec3::splat(srgb_to_linear(0xbb as f32 / 255.0) * env_intensity));
+    for _ in 0..r.u()? {
+        let (env, sun) = read_environment(&mut r)?;
+        s.environments.push(env);
+        scene.lights.extend(sun);
     }
-    // v5: a panorama, and how the environment is turned.
-    if env == 2 {
-        s.env_map = Some(r.u()?);
-    }
-    let [x, y, z] = [0; 3].map(|_| r.f().map(|v| or(v, 0.0).to_radians()));
-    s.env_rotation = Mat3::from_euler(glam::EulerRot::XYZ, x?, y?, z?);
-    s.env_intensity = env_intensity;
-    // v5: sky, volumetric fog, post.
-    if r.u()? != 0 {
-        s.sky = Some(read_shader(&mut r)?);
-    }
+    // v5: volumetric fog, post.
     if r.u()? != 0 {
         s.air = Some(AirDesc { shader: read_shader(&mut r)?, steps: r.u()?, reach: r.f()? });
     }
@@ -1381,6 +1454,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     shadow: casts.then_some(ShadowDesc { softness, extent }),
                     half_width: rotation_of(&world) * Vec3::new(width * 0.5, 0.0, 0.0),
                     half_height: rotation_of(&world) * Vec3::new(0.0, height * 0.5, 0.0),
+                    distant: false,
                 });
             }
             4 => {

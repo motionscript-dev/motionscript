@@ -43,7 +43,7 @@ describe('inert 3D inputs', () => {
     });
 
     it('stays quiet for an environment, whatever it is made of', () => {
-        new Scene3D().environment({ preset: 'studio', background: true });
+        new Scene3D().environment(Env.studio({ background: true }));
         new Scene3D().environment(Env.image('/sky.hdr', { background: true }));
         new Scene3D().environment(Env.cube(['a', 'b', 'c', 'd', 'e', 'f']));
         expect(messages()).toEqual([]);
@@ -54,7 +54,7 @@ describe('inert 3D inputs', () => {
     });
 
     it('warns for params on an environment', () => {
-        new Scene3D().environment({ preset: 'studio', params: { x: 1 } });
+        new Scene3D().environment({ ...Env.studio(), params: { x: 1 } });
         expect(messages()).toHaveLength(1);
         expect(messages()[0]).toContain('`params` on an environment');
     });

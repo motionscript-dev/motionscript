@@ -1,5 +1,6 @@
 import type { DotGridFillResolved, EnvironmentData3D, FractalNoiseFillResolved, GridFillResolved, NoiseFillResolved, Scene3D, StripeFillResolved, ThemeScope } from "@motionscript/core";
 import type { ModelFile } from "./r3d/gltf";
+import type { SkySun } from "./r3d/sun";
 // The document both backends draw: a small Figma-like node tree. It stands in
 // for what core's evaluator hands a renderer each frame (transforms, sizes,
 // paints, the Graphics2D op lists of component renders).
@@ -37,6 +38,8 @@ export interface Panorama {
     width: number;
     height: number;
     data: Uint16Array;
+    /** The sun taken out of it, where the environment asked for that and it had one. */
+    sun?: SkySun;
 }
 
 /** What a 3D scene's descriptors name, as the backend asks for it. */

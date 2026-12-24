@@ -222,7 +222,8 @@ HDR and EXR panoramas, glTF models, and the `ssao`, `dof` and `outline` passes w
 
 - The parser is our own. A glTF file is a small format; what is large is turning it into this renderer's stream, its materials and its poses, and a loader written for another scene graph brings that graph with it. What is hard to write, unpacking compressed meshes, is meshoptimizer's and Draco's own decoders, bundled in chunks a page loads only when a file needs them. Not taken: KTX2 textures. The decoders that read them everywhere are a transcoder of 450 KB and more behind a second engine's package; a file that requires them is refused by name.
 - Clips are sampled in TypeScript at the time a scene gives, and the stream carries matrices and weights. Vertices move on the GPU, in a compute pass, so the draws and their shadows read ordinary vertices and a user's `fn vertex` still runs after them.
-- A panorama is filtered once, on the GPU, into the map a sky shader already drew into.
+- A panorama is filtered once, on the GPU, into the map a sky shader already drew into. The photo studio is painted there too, rather than on the CPU: a panel moves every frame at the cost of a few small passes, and one shader paints it for every platform.
+- What an environment lights matt surfaces with is nine colours reduced from that map on the GPU, since a sky shader's has no other copy. The sun is taken out in TypeScript instead, from the picture as it was read: a half float holds no more than 65504, and suns are brighter.
 - An outline is found in object ids, not in depth or normals: it goes around what an author drew, wherever the surface bends.
 
 ### Consequences

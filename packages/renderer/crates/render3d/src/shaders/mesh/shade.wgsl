@@ -193,16 +193,14 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             // irradiance (lights_fragment_end: irradiance += iblIrradiance);
             // toon takes none.
             if (kind == 5u) {
-                irradiance = irradiance + PI * env_radiance(n, 1.0);
+                irradiance = irradiance + PI * env_diffuse(n);
             }
             outgoing = direct_diffuse + (irradiance * RECIPROCAL_PI * visibility + indirect.bounce) * diffuse.rgb + direct_specular + base_emission;
             return finish(outgoing, select(diffuse.a, 1.0, has(F_OPAQUE)), 1.0);
         }
 
         let indirect_diffuse_amb = irradiance * RECIPROCAL_PI * m.diffuse_contribution;
-        // Environment: three's PMREM of a uniform room is uniform, so the
-        // irradiance and radiance lookups are both the constant radiance.
-        let ibl_irradiance = PI * env_radiance(n, 1.0);
+        let ibl_irradiance = PI * env_diffuse(n);
         let radiance = env_radiance(reflect(-v, n), m.roughness);
         var spec_radiance = radiance;
         var fr_dielectric = m.specular_color;
@@ -284,7 +282,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         }
         // @end
         if (clearcoat > 0.0) {
-            let cc_indirect = radiance * environment_brdf(n, v, vec3<f32>(0.04), 1.0, cc_roughness);
+            let cc_indirect = env_radiance(reflect(-v, n), cc_roughness) * environment_brdf(n, v, vec3<f32>(0.04), 1.0, cc_roughness);
             let fcc = f_schlick(vec3<f32>(0.04), 1.0, saturate(dot(n, v)));
             outgoing = outgoing * (1.0 - clearcoat * fcc) + (cc_direct + cc_indirect) * clearcoat;
         }

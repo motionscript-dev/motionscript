@@ -44,6 +44,9 @@ describe("validateDocument", () => {
         });
         expect(paths(stage({ environment: { type: "studio", intensity: 1.2 }, post: [{ type: "bloom", strength: 0.8 }, { type: "dof", focus: 4 }] }))).toEqual([]);
         expect(paths(stage({ environment: [{ type: "image", src: "sky.hdr" }], post: { type: "outline", color: "#000" } }))).toEqual([]);
+        expect(paths(stage({ environment: { type: "studio", layout: "rim", panels: [{ position: [0, 3, 1], width: 2, height: 1, intensity: 8 }], floor: "#222" } }))).toEqual([]);
+        expect(paths(stage({ environment: { type: "studio", layout: "disco", panels: [{ width: 2, size: 1 }] } })))
+            .toEqual(["layout", "panels[0].position", "panels[0].size", "panels[0].height"].map((p) => `nodes[0].props.environment.${p}`));
         expect(paths(stage({ environment: { type: "hdri" } }))).toEqual(["nodes[0].props.environment.type"]);
         expect(paths(stage({ environment: { type: "image", src: "sky.hdr", exposure: 2 } }))).toEqual(["nodes[0].props.environment.exposure"]);
         expect(paths(stage({ post: [{ type: "bloom", intensity: 2 }, { type: "vignette" }, "glow", { type: "ssao", radius: "big" }] }))).toEqual([

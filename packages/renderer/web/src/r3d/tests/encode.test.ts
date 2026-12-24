@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { Graphics3D, Mat, Post, Scene3D, type Material3D } from "@motionscript/core";
+import { Env, Graphics3D, Mat, Post, Scene3D, type EnvironmentData3D, type Material3D, type RenderIssue } from "@motionscript/core";
 
-import { encodeScene3D, GeometryTable, TextureTable, VERSION } from "../encode";
+import { encodeScene3D, GeometryTable, type SceneHost, TextureTable, VERSION } from "../encode";
 
 const encode = (material: Material3D) =>
     encodeScene3D(new Scene3D().draw(new Graphics3D().box({ width: 1, material })));
@@ -96,5 +96,39 @@ describe("an extrusion", () => {
         const deeper = encodeScene3D(scene(0.8), undefined, undefined, table);
         expect(again.length).toBeLessThan(first.length / 4);
         expect(deeper.length).toBeGreaterThan(first.length / 2);
+    });
+});
+
+describe("environments", () => {
+    const report = () => ({ unsupported: new Set<string>(), issues: [] as RenderIssue[] });
+    const encoded = (environment: EnvironmentData3D, host?: SceneHost, into = report()) =>
+        [...encodeScene3D(new Scene3D().environment(environment), into, new TextureTable(), new GeometryTable(), undefined, host)];
+    const sky = { id: 7 }, sun = { direction: [0, 1, 0], color: [3, 2, 1] } as const;
+
+    it("write a panorama's id, and the sun taken out of it", () => {
+        const plain = encoded(Env.image("/sky.hdr"), { panorama: () => sky }), sunny = encoded(Env.image("/sky.hdr", { sun: true }), { panorama: () => ({ ...sky, sun }) });
+        const at = plain.findIndex((v, i) => v !== sunny[i]);
+        expect(plain.slice(at - 1, at + 1)).toEqual([7, 0]);
+        expect(sunny.slice(at - 1, at + 7)).toEqual([7, 1, ...[0, 1, 0, 3, 2, 1].map(bits)]);
+        expect(sunny.slice(at + 7)).toEqual(plain.slice(at + 1));
+    });
+
+    it("say a sky has no sun, and light with it as it is", () => {
+        const into = report();
+        expect(encoded(Env.image("/grey.hdr", { sun: true }), { panorama: () => sky }, into)).toEqual(encoded(Env.image("/grey.hdr"), { panorama: () => sky }));
+        expect(into.issues).toMatchObject([{ kind: "missing", feature: "environment:sun:/grey.hdr", message: expect.stringContaining("no clear sun") }]);
+    });
+
+    it("leave out a picture that isn't there, and say so", () => {
+        const into = report();
+        expect(encoded(Env.image("/sky.hdr"), undefined, into)).toEqual(encoded({}));
+        expect([...into.unsupported]).toEqual(["environment:/sky.hdr"]);
+    });
+
+    it("write both of two that give way to one another, each with its share", () => {
+        const words = encoded({ ...Env.studio(), blend: { from: Env.image("/sky.hdr", { intensity: 3 }), amount: 0.25 } }, { panorama: () => sky });
+        const first = words.indexOf(bits(3));
+        expect(words.slice(first - 2, first + 2)).toEqual([2, 1, bits(3), bits(0.75)]);
+        expect(words).toContain(bits(0.25));
     });
 });

@@ -12,8 +12,8 @@ const SHADER_FIELDS = ["source", "language", "contract", "uniforms", "textures",
 
 /** Every environment kind's fields besides `type`; a shader sky also takes the shader's. */
 export const STAGE_ENVIRONMENT_FIELDS: Readonly<Record<(typeof STAGE_ENVIRONMENT_TYPES)[number], readonly string[]>> = {
-    studio: ["intensity", "rotation", "background", "blur"],
-    image: ["intensity", "rotation", "background", "blur", "src"],
+    studio: ["intensity", "rotation", "background", "blur", "layout", "panels", "floor", "backdrop"],
+    image: ["intensity", "rotation", "background", "blur", "src", "sun"],
     shader: ["intensity", "rotation", "background", "blur", ...SHADER_FIELDS],
 };
 

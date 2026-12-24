@@ -267,12 +267,12 @@ describe('declare3DResources: loaders', () => {
         }
     });
 
-    it('declares nothing for a preset environment or a scene without one', async () => {
+    it('declares nothing for a studio or a scene without one', async () => {
         const { declare3DResources, registerCanvas3DResourceLoader, Scene3D } = await fresh();
         registerCanvas3DResourceLoader(async () => () => { });
         const { scope, recorded } = recordingScope();
 
-        declare3DResources(new Scene3D().environment({ preset: 'studio' }), scope);
+        declare3DResources(new Scene3D().environment(Env.studio()), scope);
         declare3DResources(new Scene3D(), scope);
 
         expect(recorded.loaders).toEqual([]);

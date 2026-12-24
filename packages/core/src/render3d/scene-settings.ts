@@ -1,6 +1,7 @@
 import type { Color } from "@/attributes/shape/fill/color/parser";
 import type { Passthrough3D } from "./geometry";
 import type { ShaderSource3D } from "./shader";
+import type { StudioData3D } from "./studio";
 import type { Vector3Input } from "./vector3";
 
 /** Depth haze fading distant geometry toward a colour, or air written in WGSL. {@link shader} is a volume marched through the scene, {@link density} exponential fog, {@link near}/{@link far} linear; `Fog` builds each. `color` is derived from the viewport's own fill when omitted; fog that doesn't match what is behind it reads as a grey wall, not distance. */
@@ -25,7 +26,7 @@ export interface FogData3D {
  * panorama seen behind it. A solid colour, gradient or flat image behind the scene is a **2D fill** on the
  * `Canvas3D`; only a sky that *reprojects* as the camera turns needs the 3D pass.
  *
- * One source: {@link shader}, {@link src}, {@link faces} or {@link preset}, the first of them set. {@link params} is not
+ * One source: {@link shader}, {@link src}, {@link faces} or {@link studio}, the first of them set. {@link params} is not
  * applied; in development the first warns.
  */
 export interface EnvironmentData3D extends Passthrough3D {
@@ -33,9 +34,15 @@ export interface EnvironmentData3D extends Passthrough3D {
     src?: string;
     /** Six square faces (any of the kinds `src` takes) in three's order: +X, −X, +Y, −Y, +Z, −Z. */
     faces?: readonly string[];
-    /** A built-in studio interior. Needs no asset — the fastest way to good metal. */
-    preset?: "studio";
-    /** A sky written in WGSL, `fn sky(dir: vec3f) -> vec3f`: what lit materials reflect, and the background when {@link background}. Wins over {@link preset}. */
+    /** A photo studio painted from panels of light. Needs no asset: the fastest way to good metal and glass. */
+    studio?: StudioData3D;
+    /**
+     * With {@link src} or {@link faces}: takes the sun out of the picture and lights the scene with it as a light of its
+     * own, as bright as what was removed, which casts a shadow where the scene has shadows. A sky without a clear sun
+     * (overcast, night, a studio) is left as it is, with a render issue that says so.
+     */
+    sun?: boolean;
+    /** A sky written in WGSL, `fn sky(dir: vec3f) -> vec3f`: what lit materials reflect, and the background when {@link background}. Wins over the rest. */
     shader?: ShaderSource3D;
     /** Multiplies the light received. Default 1. */
     intensity?: number;
@@ -45,6 +52,8 @@ export interface EnvironmentData3D extends Passthrough3D {
     background?: boolean;
     /** Blur applied to the background only, 0–1. Leaves the lighting sharp. */
     blur?: number;
+    /** The environment this one is taking over from; `amount`, 0–1, is how much of the light is already this one's. */
+    blend?: { from: Omit<EnvironmentData3D, "blend">; amount: number };
 }
 
 /** Scene-wide shadow settings. `quality` stands in for the map resolution and filter three exposes separately (`pcf`, `pcfSoft`, `vsm`, `mapSize`), which are chosen together and aren't design decisions. Lights soften their own shadow; objects opt out with `shadow={false}`. Enabling shadows recompiles every receiving material, so treat it as setup, not something to animate. */

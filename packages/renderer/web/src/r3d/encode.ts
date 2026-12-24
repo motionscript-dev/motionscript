@@ -14,16 +14,17 @@ import {
     cylinderRadii, evaluateEllipsoid, evaluateExtrude, evaluateParametric, evaluateRoundedBox, parseColor,
     sphereRadii,
     resolveCameraPlacement, resolveShadowOptions3D, segmentsOf,
-    type BufferGeometry3D, type CameraData3D, type Color, type Geometry3D,
+    type BufferGeometry3D, type CameraData3D, type Color, type EnvironmentData3D, type Geometry3D,
     type GpuTextureRef3D, type LightData3D, type Material3D, type RenderIssue, type Scene3D, type SurfaceMaterial3D,
-    type Transform3D, type VolumeMaterial3D,
+    STUDIO_PANEL_DEFAULTS, type StudioData3D, type Transform3D, type VolumeMaterial3D,
 } from "@motionscript/core";
 import type { ModelFile, ModelGeometry } from "./gltf";
 import { modelGeometry, poseModel } from "./model";
 import { type ProgramHost, type ProgramTable, type ShaderScope3D, ShaderWriter } from "./programs";
+import type { SkySun } from "./sun";
 
 export const MAGIC = 0x52334431;
-export const VERSION = 8;
+export const VERSION = 9;
 
 type Vec = { x: number; y: number; z: number };
 type VecIn = Vec | readonly number[] | number | undefined;
@@ -740,12 +741,51 @@ function writeCamera(w: Writer, c: CameraData3D): void {
 
 /** What of a scene's surroundings the host knows. */
 export interface SceneHost {
-    /** The id the environment's image was uploaded under. */
-    panorama?: number;
+    /** The id an environment's picture is uploaded under, and the sun taken out of it. */
+    panorama?(environment: EnvironmentData3D): { id: number; sun?: SkySun } | null;
     /** Drawn pixels in one of the viewport's. */
     pixelRatio?: number;
     /** A model file, once it is loaded. */
     model?(src: string): ModelFile | null;
+}
+
+interface Surroundings {
+    of: EnvironmentData3D;
+    weight: number;
+    picture?: { id: number; sun?: SkySun };
+}
+
+/** An environment the renderer can draw, or nothing and why. */
+function writable(of: EnvironmentData3D, weight: number, host: SceneHost | undefined, report: EncodeReport): Surroundings[] {
+    // The renderer drops a picture no share is drawn of, and the host must not count it as uploaded.
+    if (weight <= 0) return [];
+    if (of.shader) return [{ of, weight }];
+    const files = of.src ?? of.faces;
+    if (files === undefined) return of.studio ? [{ of, weight }] : [];
+    const picture = host?.panorama?.(of);
+    if (!picture) {
+        report.unsupported.add(`environment:${files}`);
+        return [];
+    }
+    if (of.sun && !picture.sun) {
+        report.issues?.push({ kind: "missing", feature: `environment:sun:${files}`, message: `The sky "${files}" has no clear sun to make a light of (it is overcast, a night or an interior): it lights the scene as it is, and casts no shadow. Add a sun light, or leave out \`sun\`.` });
+    }
+    return [{ of, weight, picture }];
+}
+
+function writeStudio(w: Writer, { floor, backdrop, panels }: StudioData3D): void {
+    w.color(floor);
+    w.color(backdrop);
+    w.u(panels.length);
+    for (const given of panels) {
+        const p = { ...STUDIO_PANEL_DEFAULTS, ...given };
+        w.v3(vec(p.position as VecIn));
+        w.f(p.width);
+        w.f(p.height);
+        w.f(p.softness);
+        w.color(p.color);
+        w.f(p.intensity);
+    }
 }
 
 /** How far a camera is from what it looks at. */
@@ -769,7 +809,6 @@ export function encodeScene3D(
     programs?: { host: ProgramHost; table: ProgramTable },
     host?: SceneHost,
 ): Uint32Array {
-    const panorama = host?.panorama;
     const w = new Writer();
     geometries?.begin();
     programs?.table.begin();
@@ -827,17 +866,24 @@ export function encodeScene3D(
     w.f(fog?.far);
     w.f(fog?.density);
     const env = scene.environmentDescriptor();
-    const image = env !== null && !env.shader && (env.src ?? env.faces) !== undefined;
-    if (image && panorama === undefined) report.unsupported.add(`environment:${env.src ?? env.faces}`);
-    w.u(image ? (panorama === undefined ? 0 : 2) : env?.preset === "studio" ? 1 : 0);
-    w.f(env?.intensity);
     w.u(env?.background ? 1 : 0);
     w.f(env?.blur);
-    if (image && panorama !== undefined) w.u(panorama);
-    w.v3(vec(env?.rotation as VecIn));
-    // v5: sky, volumetric fog, post.
-    w.u(env?.shader ? 1 : 0);
-    if (env?.shader) shaders.shader("sky", env.shader, root);
+    const surroundings = (env?.blend ? [[env.blend.from, 1 - env.blend.amount], [env, env.blend.amount]] as const : env ? [[env, 1]] as const : [])
+        .flatMap(([e, weight]) => writable(e, weight, host, report));
+    w.u(surroundings.length);
+    for (const { of, weight, picture } of surroundings) {
+        w.u(of.shader ? 2 : picture ? 1 : 0);
+        w.f(of.intensity);
+        w.f(weight);
+        w.v3(vec(of.rotation as VecIn));
+        if (of.shader) shaders.shader("sky", of.shader, root);
+        else if (picture) {
+            w.u(picture.id);
+            w.u(picture.sun ? 1 : 0);
+            if (picture.sun) for (const v of [...picture.sun.direction, ...picture.sun.color]) w.f(v);
+        } else writeStudio(w, of.studio!);
+    }
+    // v5: volumetric fog, post.
     w.u(fog?.shader ? 1 : 0);
     if (fog?.shader) {
         shaders.shader("air", fog.shader, root);

@@ -1,4 +1,4 @@
-//! The passes around a scene: its sky's map, the depth shaders read, the effects, the end of the frame, and sorting.
+//! The passes around a scene: the depth shaders read, the effects, the end of the frame, and sorting.
 
 use crate::hooks::PRESENT_WGSL;
 use crate::record::Recorder;
@@ -103,7 +103,7 @@ pub struct Present<'a> {
 
 pub struct Passes {
     device: wgpu::Device,
-    /// `passes.wgsl`: the sky's levels and bloom.
+    /// `passes.wgsl`: bloom.
     layout: wgpu::BindGroupLayout,
     module: wgpu::ShaderModule,
     pipelines: RefCell<HashMap<&'static str, wgpu::RenderPipeline>>,

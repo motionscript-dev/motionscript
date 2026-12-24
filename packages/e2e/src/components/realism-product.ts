@@ -20,8 +20,8 @@ export const RealProduct = component3d({
         g3.sphere({ radius: 0.62, segments: 96, position: [-2.5, 0.62, 1.4], material: chrome });
         g3.torus({ radius: 0.42, thickness: 0.16, segments: [32, 96], position: [-4.2, 0.08, 1.7], rotation: [90, 0, 0], fill: '#e8b866', metalness: 1, roughness: 0.15 });
 
-        // Brushed metal: a canister with a knurled lid, and a flat plate leaning on it.
-        const brushed = Mat.physical({ color: '#b9bec4', metalness: 1, roughness: 0.38, anisotropy: 0.9 });
+        // Brushed metal: a canister with a knurled lid, and a flat plate; the grain runs around, so the light stands up in stripes.
+        const brushed = Mat.physical({ color: '#b9bec4', metalness: 1, roughness: 0.38, anisotropy: 0.9, anisotropyRotation: 90 });
         g3.cylinder({ radius: 0.72, height: 1.7, segments: [96, 1], position: [-1.2, 0.85, -0.7], material: brushed });
         g3.cylinder({ radius: 0.75, height: 0.28, segments: [96, 1], position: [-1.2, 1.84, -0.7], material: brushed });
         g3.sphere({ radius: 0.14, position: [-1.2, 2.04, -0.7], material: chrome });
