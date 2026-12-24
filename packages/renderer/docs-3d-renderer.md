@@ -1,10 +1,11 @@
-# ms-render3d: Scene3D through wgpu (Phase 4 foundation)
+# ms-render3d: Scene3D through wgpu
 
 `crates/render3d` (`ms-render3d`) draws core's recorded 3D scene data, the
 `Scene3D` that `Canvas3D` and `Fills.canvas3D` produce, with wgpu on the
-WebGPU backend. It replaced the engine's three.js r185 backend, which replayed
-a `Scene3D` into three and painted it as a fill, and keeps that look
-(`docs-3d-coverage.md`).
+WebGPU backend. Its geometry generators, transform rules and most material
+formulas began as ports of three.js r185, and "three" below names that source;
+how a frame is put together is its own. The record of the former parity is
+[`docs/history/3d-threejs-parity.md`](docs/history/3d-threejs-parity.md).
 
 ## Architecture
 
@@ -16,10 +17,11 @@ core Scene3D ──encode.ts──▶ u32 word stream ──scene::decode──�
 | Piece | File | Owns |
 |---|---|---|
 | Encoder | `web/src/r3d/encode.ts` | `encodeScene3D(scene, report, textures?, geometries?)`: descriptor values into words, NaN for unset numbers. Calls core where core owns the answer: `parseColor`, `resolveCameraPlacement`, `cylinderRadii`, `segmentsOf`, `evaluateRoundedBox`, `evaluateParametric` (rounded boxes and parametric surfaces become buffers, as skia-render's geometry handler does). `GeometryTable`: the geometry the renderer keeps across frames (see Retained geometry) |
-| Decoder | `crates/render3d/src/scene.rs` | the stream into a flat `Scene`: draws with world matrices, lights in world space, camera, settings. Resolves the hierarchy with three's `Object3D` rules: `lookAt` > `quaternion` > `rotation` (Euler orders), objects aim +Z and cameras/lights -Z, inherited `visible`, three's defaults for every unset field, colour linearization (`setRGB(.., SRGBColorSpace)`), point/spot ×4π |
+| Decoder | `crates/render3d/src/scene.rs` | the stream into a flat `Scene`: draws with world matrices, lights in world space, camera, settings. Resolves the hierarchy with these rules (three's `Object3D`): `lookAt` > `quaternion` > `rotation` (Euler orders), objects aim +Z and cameras/lights -Z, inherited `visible`, three's defaults for every unset field, colour linearization (`setRGB(.., SRGBColorSpace)`), point/spot ×4π |
 | Geometry | `src/geometry.rs` | three r185's `Box/Sphere/Plane/Cylinder(Cone)/Torus/TorusKnot/Circle/Ring/Capsule/Tetra-Octa-Icosa-Dodecahedron/Lathe/Tube` generators ported vertex for vertex (order, UVs, winding, material groups; the later ones in f64 as three computes them, Tube over a centripetal `CatmullRomCurve3` with three's arc-length table and Frenet frames), `EdgesGeometry`, `WireframeGeometry`, `computeVertexNormals`, `computeLineDistances`, bounds and bounding sphere |
-| Renderer | `src/renderer.rs` | `Shared3D` (per device: shader modules, layouts, pipelines per target format, DFG LUT, samplers) and `Renderer3D` (geometry defs by id; GPU geometry keyed by def id, or descriptor hash for inline geometry, and draw mode, swept when unused for a frame, its buffers kept spare for one frame for a geometry of the same sizes; MSAA 4x colour and depth targets; a shadow-map array; the transmission target; per-frame uniforms and instance data) |
-| Shaders | `src/shaders/mesh/*.wgsl` (one module, joined in `hooks.rs`), `shadow.wgsl`, `mip.wgsl` | three's meshbasic / meshstandard(physical) / meshphong / meshlambert / meshtoon / meshnormal / meshdepth / linedashed / shadow / sprite / points programs in one module; DFG LUT is three's own 16x16 table (`src/dfg.rs`); `mip.wgsl` builds the transmission target's mips |
+| Renderer | `src/renderer.rs`, `src/renderer/` | `Shared3D` (per device: shader modules, layouts, pipelines, DFG LUT, samplers) and `Renderer3D`, whose `record` is the frame's sequence. Its parts: `plan` (which passes a frame needs), `camera`, `lights` (and shadow cameras), `draws` (items and their order), `mirror`, `indirect`, `scene_passes`, `effects`, `sky`, `targets` (every texture a frame draws into, with its owner), `meshes`, `deform`, `layers`, `stack`, `textures`, `uniforms`, `user` |
+| Small passes | `src/passes.rs`, `src/scratch.rs` | fullscreen passes (present, resolve, blur, prefilter) and the one buffer their uniforms go through |
+| Shaders | `src/shaders/mesh/*.wgsl` (one module, joined in `hooks.rs`), `present.part.txt` (joined after `mesh/tone.wgsl`), `indirect.wgsl`, `post.wgsl`, `shadow.wgsl`, `mip.wgsl` | every material in one module, a file per question: `light` (what each light sends), `shadow`, `area`, `environment`, `reflection`, `indirect` (what the indirect layer says), `capture`, `surface`, `shade`, `output` (fog and what leaves the shader), `tone`. The DFG LUT is a 16x16 table (`src/dfg.rs`) |
 | Test entry | `src/wasm.rs` (feature `wasm`) | `R3d.create(canvas, w, h)`, `set_scene(Uint32Array)`, `resize`, `render`, `read_pixels`, `wait_gpu`, `stats`, `skipped`. Owns the device and the canvas; the renderer never does |
 | Build | `scripts/build-wasm-r3d.sh` | `web/pkg-r3d` (only its `.d.ts` is committed). 300 KB raw, 109 KB gzip |
 
@@ -51,28 +53,71 @@ core Scene3D ──encode.ts──▶ u32 word stream ──scene::decode──�
    back to front; then recording order.
    Materials with `transmission > 0` go to a third list (three's
    `transmissive`), sorted back to front and drawn between the two.
-5. Shadow passes (depth only; the material's opposite side, as three does).
-6. With a transmissive item, three's `renderTransmissionPass`: the opaque
-   list into a 4x MSAA `Rgba16Float` target at the viewport size, cleared to
-   (0.5, 0.5, 0.5, 0.5) (three's white at half alpha, premultiplied), with no
-   tone mapping and no sRGB encode (the target is in the working space),
-   resolved, then a mip chain (bilinear 2x2, as `generateMipmap`). The `ssr`
-   pass needs the same capture and its depth as view distance, so it runs
-   with or without a transmissive item.
-7. With a mirror plane (a standard or physical material's `mirror`, on a flat
-   single mesh: the thinnest axis of its local bounds, a tenth of the next or
-   less, gives the plane, facing the eye; or a `surface` material's `mirror`),
-   the whole scene drawn mirrored about it, clipped to the near side, into an
-   MSAA target resolved into a mip chain. Glass in it refracts the environment,
-   not the capture. One plane a frame: surfaces in another plane reflect the
-   environment, with an issue. `mirrorFade` fades the reflected scene by
-   height above the plane (in `finish`, so it fades to the environment).
-8. One MSAA pass cleared to transparent (depth to 0) and resolved into the
-   target. A material's `polygonOffset` is the pipeline's depth bias
-   (`constant = -units`, `slopeScale = -factor`, negated for reversed Z), on
-   triangles only: WebGPU allows none on lines and points.
 
-### Shading, matched to three r185
+Every scene then goes through the same passes, in linear light until the last.
+`Plan` leaves out each one the frame has no use for, with its textures:
+
+| Pass | When | Writes |
+|---|---|---|
+| Shadow maps | a light casts | a `Depth32Float` array, a layer per map or cube face |
+| Mirror | a surface mirrors | layer `mirror` and its mips |
+| Depth and normals | occlusion, `ssr`, `scene_depth`, soft particles | view normal, view distance; one sample |
+| Indirect light | occlusion | layer `indirect`: level 1 at half size, level 0 brought up along depth edges |
+| Opaque scene | always | `Rgba16Float` and depth, 4 samples |
+| Capture | glass, `ssr`, `scene_color` | layer `capture`, the resolve of the pass before, and its mips |
+| What reads the capture, glass, transparent | always; the same pass as the opaque scene when nothing reads the capture | the same targets |
+| Resolve, air, effects in order | asked for | `Rgba16Float`, one sample |
+| Present | always | the target: tone mapped, sRGB, premultiplied |
+| Outlines | asked for | over the target |
+
+- **`layers`** is one `Rgba16Float` array with mips holding, in this order,
+  the indirect light, the mirror's picture and the opaque capture, whichever a
+  frame has; `frame.places` says where each is, or -1. A pass writes a later
+  layer than those it reads, so it can bind the earlier ones. One binding for
+  three pictures leaves a fragment stage 15 of WebGPU's 16 textures.
+- **Opaque objects are shaded once.** Glass reads the scene pass's own
+  resolve. Only a surface `ssr` can show in (roughness under 0.7) is drawn
+  again, over itself, since it reads a picture it is in.
+- **Occlusion darkens indirect light only** (`mesh/indirect.wgsl`): what a
+  lamp or the sun sends is the shadow map's business.
+- **Edges are mapped before they are averaged.** Present reads the four
+  samples, tone maps and encodes each, then averages: averaged first, an edge
+  between a bright thing and a dark one is only bright. With effects, the
+  resolve weighs each sample by `1 / (1 + brightest channel)` instead.
+- **Colours that are already display colours** (`toneMapped: false`, normal and
+  depth materials, fog, whose colour is matched to the page behind) skip the
+  curve, with or without effects. Present needs to know how much of a pixel
+  they are, so a frame with a curve and such a colour has a second target,
+  `Rg8Unorm`: the share that is fog, the share that is exact.
+- **Blending is in linear light**, premultiplied. Additive adds coverage too,
+  so a glow over an empty canvas shows.
+- **Fog mixes in linear light** and arrives at exactly its colour. The capture
+  is the picture, fog included; what reads it takes out the fog it will add
+  itself (`behind` in `mesh/capture.wgsl`).
+- **Glass over an empty canvas** lets the page through: its alpha is what it
+  reflects and absorbs.
+- With a mirror plane (a standard or physical material's `mirror`, on a flat
+  single mesh: the thinnest axis of its local bounds, a tenth of the next or
+  less, gives the plane, facing the eye; or a `surface` material's `mirror`),
+  the whole scene is drawn mirrored about it, clipped to the near side. Glass
+  in it refracts the environment. One plane a frame: surfaces in another plane
+  reflect the environment, with an issue. `mirrorFade` fades the reflected
+  scene by height above the plane (`mirror_keep`, so it fades to the
+  environment).
+- A material's `polygonOffset` is the pipeline's depth bias (`constant =
+  -units`, `slopeScale = -factor`, negated for reversed Z), on triangles only:
+  WebGPU allows none on lines and points.
+- Every texture has one owner that destroys it when it is replaced and when
+  the renderer is dropped: left to the garbage collector, a page loses its
+  device.
+- A pass that goes back from a pixel to the scene uses `proj`, its offset from
+  the centre and `unview`, never the transpose of `view`: a sampled frame
+  shifts the projection and shears the view (`sample.rs`).
+
+`MS_GPU_TIMERS=1` times each pass (`record.rs`, `scene3d_times`), and
+`packages/e2e/scripts/bench-3d.ts` prints them per scene.
+
+### Shading
 
 - Standard/physical: GGX with three's `BRDF_GGX_Multiscatter` for direct light
   and `computeMultiscattering` for indirect, `geometryRoughness` from view-space
@@ -153,13 +198,10 @@ core Scene3D ──encode.ts──▶ u32 word stream ──scene::decode──�
 - PCF shadows: three's 5-tap Vogel disk rotated by interleaved gradient noise,
   hardware compare (`LessEqual`) with linear filtering, normal-offset in world
   space.
-- Output order as three: tone mapping (none, linear, Reinhard, Cineon, ACES
-  filmic, AgX, neutral; ACES when unset) → sRGB OETF → fog. Fog mixes after
-  encoding with the gamma-encoded colour, since three uploads `fogColor` in the
-  output space. The target holds what three's canvas holds: sRGB-encoded,
-  premultiplied by coverage and blending (blend factors are three's for
-  normal / additive / subtractive / multiply / none; `NormalBlending` only when
-  `transparent`; `depthWrite = !blends` unless stated).
+- Tone curves: none, linear, Reinhard, Cineon, ACES filmic (unset), AgX,
+  neutral (`mesh/tone.wgsl`, which present shares). The target holds
+  sRGB-encoded colour, premultiplied by coverage. `NormalBlending` only when
+  `transparent`; `depthWrite = !blends` unless stated.
 
 ## The encoding
 
@@ -298,100 +340,15 @@ encoder spends writing the words it would compare.
 
 ## Status
 
-Parity against the engine's former three.js path, as measured before that
-backend was removed: the same scenes through three's reconciler at the same
-size, compared with the lab's SSIM and the e2e changed-pixel share
-(tolerance 8). 480x300, frame 0:
+The pictures this renderer is held to are its own: the 3D scenes of the e2e
+lane (`packages/e2e/wgpu-baseline`), and in `renderer-native`'s GPU tests a
+scene of every pass seen by a second camera and through an off-center
+projection.
 
-| Case | What it covers | SSIM | changed % |
-|---|---|---|---|
-| e2e-view3d-basic | `view3d-basic` scene | 0.9995 | 0.16 |
-| e2e-view3d-fill-shape | `SpinBoxEllipse` scene | 0.9993 | 0.18 |
-| e2e-view3d-band | `SpinBoxStrokeRect` band scene | 0.9963 | 0.79 |
-| e2e-view3d-translucent | `view3d-translucent` | 1.0000 | 0.01 |
-| primitives | 10 geometry types, rounded box | 0.9983 | 0.49 |
-| materials | metal/rough ramp, studio env, unlit, emissive, opacity, colour alpha, normal | 0.9964 | 0.70 |
-| lights | hemisphere, point (distance), spot (penumbra) | 0.9986 | 0.31 |
-| shadows | directional PCF shadow | 0.9972 | 0.60 |
-| groups | nested groups, YXZ order, non-uniform scale, `lookAt`, mirrored scale | 0.9992 | 0.22 |
-| ortho-fog | orthographic, linear fog, AgX | 0.9965 | 0.87 |
-| instances | 400 instances, per-instance oklch colours, neutral | 0.9935 | 3.09 |
-| buffers-lines | parametric with vertex colours, line strip, wireframe | 0.9942 | 0.96 |
-| points-phong | points with vertex colours, Phong, Lambert | 0.9931 | 0.88 |
-| stress-meshes | 1000 separate meshes | 0.9862 | 7.74 |
-
-The three.js oracle's 16 scenes, at their sizes:
-
-| Scene | SSIM | changed % | Not drawn |
-|---|---|---|---|
-| view3d-basic | 0.9994 | 0.15 | |
-| view3d-fill-shape | 0.9996 | 0.09 | |
-| view3d-fill-stroke-shadow | 0.9943 | 1.38 | |
-| view3d-tex-surface | 1.0000 | 0.00 | |
-| view3d-translucent | 1.0000 | 0.01 | |
-| texture3d-zoom | 0.9986 | 0.34 | |
-| unit-fog-linear / exp2 | 0.9994 / 0.9995 | 0.16 / 0.15 | |
-| unit-lights-directional | 0.9971 | 0.60 | |
-| unit-lights-point-spot | 0.9992 | 0.29 | |
-| unit-tone-env | 0.9994 | 0.19 | |
-| unit-transparency | 0.9991 | 0.20 | |
-| unit-materials | 0.9974 | 0.44 | |
-| unit-primitives | 0.9978 | 0.62 | |
-| unit-draw-kinds | 0.9948 | 1.12 | |
-| unit-lights-hemi-area | 0.9993 | 0.16 | |
-| unit-gap-variants | 0.9984 | 0.41 | |
-
-Every scene draws everything it records. Before the gap work (3d-gaps)
-transparency, materials, primitives, draw-kinds and hemi-area stood at
-0.9840 / 0.9756 / 0.9405 / 0.9396 / 0.9356, missing transmission, toon /
-depth / clearcoat, capsule / polyhedron / lathe / tube, dashed lines and
-edges / wireframe geometry, and the area light. Materials also gained from
-r185's environment on Lambert and Phong (0.9909 to 0.9974). `unit-gap-variants`
-covers the variants the unit scenes take once (gradient-map toon, ior 2,
-metal clearcoat, rough attenuated and partial transmission, polyhedra with
-detail, closed tube, dashed segments with scale, area light over Phong).
-
-Ad-hoc checks (`r3d.compareScene`) also match: sprites, box and cylinder
-material arrays, default camera, back-side material, negative scale, spot
-shadows, environment background, `renderOrder` with transparency. What remains
-is MSAA edge coverage: the changed share halves each time resolution doubles,
-and a quad's signed edge alpha difference is symmetric (top = bottom,
-left = right), so there is no geometric offset. The cause is the mirrored
-sample grid (GL is y-up) plus resolve rounding. Interiors match to within
-1 LSB.
-
-Frame cost (Apple GPU via Metal, Chrome 152, 640x400, ms per frame, 120 frames; CPU =
-from `scene.build()` to submitted work, core's recording included for both;
-wall = with the GPU drained at the end):
-
-| Case | ours CPU | three CPU | ours wall | three wall |
-|---|---|---|---|---|
-| e2e-view3d-basic | 0.03 | 0.02 | 0.26 | 0.05 |
-| instances (400) | 0.37 | 0.32 | 0.44 | 0.35 |
-| shadows | 0.05 | 0.12 | 0.40 | 0.28 |
-| stress-meshes (1000) | 2.5 | 5.7 | 2.5 | 6.9 |
-
-Small scenes cost about the same on both and are dominated by fixed
-per-frame work. Separate meshes scale better here (one instance and uniform
-upload per frame, cached pipelines). Of the stress case's 2.5 ms, core's
-recording is 0.6 ms and the TS encoder about 1.2 ms (45k words), so the
-encoder is the first thing to optimize, or to replace with a retained form.
-
-Where an animated 3D frame went before (`engine-lab.mjs --profile`, 960×540,
-math-surface-plot): 3.0 ms of CPU. The encoder took 0.8 ms (the surface
-re-evaluated every frame although its `revision` held: 43k words). The
-renderer's frame took 1.3 ms: it redrew the axes' nine label surfaces and
-rebuilt their mipmapped maps every frame (the adapter hands over a new
-document, so every surface looked changed), and the 3D draw hashed the 43k
-words with SipHash to find its cached geometry. Core's recording took 0.8 ms.
-After: 1.2 ms. The encoder takes 0.4 (it evaluates only on the morph's frames,
-which three does too), the renderer 0.2 (3D draw 0.1, surfaces 0) and the
-recording 0.5. The GPU side did not show: the scenes cast no shadows, MSAA 4x
-runs at the scene's own (2x-capped) resolution, and in a steady frame nothing
-is created on the GPU but the target image's view (the shadow layers' views
-are now kept). On small scenes at 4K, what is left between the renderers is
-the 2D path's per-frame cost at 3840×2160, not 3D: `rect-basic` has it with no
-3D at all.
+Where an animated 3D frame's CPU goes (960×540, math-surface-plot): 1.2 ms, of
+which the encoder 0.4 (it evaluates only on the morph's frames), the renderer
+0.2 and core's recording 0.5. 1000 separate meshes take 2.5 ms, half of it the
+encoder, so the encoder is the first thing to make faster.
 
 **Done:** box (incl. rounded via core), sphere, plane, cylinder, cone,
 torus, torus knot, circle, ring, capsule, the four polyhedra, lathe, tube,
@@ -450,7 +407,7 @@ background reads. Cube faces are laid out as three shows them (its lookup turns 
 so a pose is a function of the time asked for and nothing is kept between frames. A skinned part's bounds are its
 joints' own boxes, moved, since the vertices where the mesh was bound say nothing of where it is now.
 
-**Post passes of the renderer's own** (`post.wgsl`). `ssao` darkens before the air is laid over the scene; `dof`
+**Post passes of the renderer's own** (`post.wgsl`). `ssao` is not one of them: it is the indirect layer; `dof`
 gathers over a disc in HDR; `outline` draws the opaque and blended meshes again into object ids at twice the size (the
 same vertex stage, `hooks::identified`, so what a shader displaces is outlined where it is) and lays a line over the
 tone-mapped picture. An object is a draw, an instance of one, or a whole model.
@@ -470,19 +427,18 @@ programs and simulations. The author writes functions; the renderer owns every b
 | The frame: groups, pipelines, sky map, mirror, capture, post | `crates/render3d/src/renderer.rs`, `renderer/user.rs`, `passes.rs` |
 | Encoding: packed sources, program identity, issues with their node | `web/src/r3d/programs.ts` |
 
-**Bind groups.** 0 the frame (and what passes read of it: 5 the opaque scene, 7 its view distance, 8 the mirror, 9 the
-sky's map, 10 its sampler), 1 the draw, 2 maps, 3 the author's `Params` (0), the engine block (1), their inputs (2…) and sorted order
+**Bind groups.** 0 the frame (and what passes read of it: 5 `layers`, 6 its sampler, 7 the view distance, 8 the sky's map,
+9 its sampler), 1 the draw, 2 maps, 3 the author's `Params` (0), the engine block (1), their inputs (2…) and sorted order
 (30). Built-in materials bind eleven maps in group 2 (the last, displacement, read in the vertex stage, so ten in the
-fragment: with group 0's six, a stage's sixteen, none left); user modules leave the nine extra ones out (`// @maps` in
+fragment: with group 0's five, fifteen of a stage's sixteen); user modules leave the nine extra ones out (`// @maps` in
 the mesh module), so an author's eight textures fit. `VsOut` uses locations 0-13 (12-13 the mesh-space position and
 normal noise and triplanar read), user modules 7-11 too. A generated texture, buffer or kernel has one group.
 
-**Frame, when a scene asks for more than the direct path.** GPU programs (own submissions); sky map and its prefiltered
-levels; particle sort; shadows (a user vertex function through its own pipeline); the mirror pass; the opaque scene
-captured linear and unfogged, its depth copied to view distance, its mips; the main pass; then, only with `post` or
-volumetric fog, into HDR with fog and blending in linear light, air, post passes, tone map. `scene_color`,
-`scene_depth`, `reflection` and the rest are read off the source, so a scene pays for what it names. With post on,
-`toneMapped: false` has no effect: the whole image is tone mapped.
+**What a scene's shaders ask for.** GPU programs run first, in their own submissions, then the sky's map and its
+prefiltered levels, the particle sort, and shadows (a user vertex function through its own pipeline). `scene_color`,
+`scene_depth`, `reflection` and the rest are read off the source and become passes in the `Plan`, so a scene pays for
+what it names. A `surface` and a `shade` draw into the same passes as built-in materials, the depth and normal pass
+included (`fs_prepass`'s hook takes the normal and the holes from the author's function).
 
 **A kernel runs over its resource, no further.** A dispatch is whole workgroups, and WGSL puts an index past an array's
 end on its last element, where the extra invocations would race: 60 000 agents over workgroups of 64 is 60 032, and the

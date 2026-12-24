@@ -2,55 +2,181 @@
 
 use super::*;
 
-/// The opaque scene three renders for transmissive materials: an MSAA
-/// half-float target, resolved into a mipmapped texture (three's
-/// `transmissionRenderTarget`, sampled with roughness-based lods).
-pub(super) struct TransmissionTarget {
-    pub(super) w: u32,
-    pub(super) h: u32,
-    pub(super) msaa: wgpu::TextureView,
-    pub(super) view: wgpu::TextureView,
-    pub(super) mips: Vec<wgpu::TextureView>,
-    /// Bind groups sampling level `i` (to draw level `i + 1`).
-    pub(super) blits: Vec<wgpu::BindGroup>,
-    /// The MSAA and resolved textures, destroyed with the target.
-    pub(super) textures: [wgpu::Texture; 2],
+/// The multisampled scene: linear, premultiplied colour, reversed depth, and what of the colour the tone curve leaves
+/// alone (`Shaded.marks`, in a frame that has any).
+pub(super) struct SceneTarget {
+    w: u32,
+    h: u32,
+    pub(super) color: wgpu::TextureView,
+    pub(super) depth: wgpu::TextureView,
+    pub(super) marks: Option<wgpu::TextureView>,
+    textures: Vec<wgpu::Texture>,
 }
 
-/// HDR images a frame passes through: an optional MSAA target and single-sample textures.
-pub(super) struct HdrTarget {
-    pub w: u32,
-    pub h: u32,
-    pub msaa: wgpu::TextureView,
-    pub views: Vec<wgpu::TextureView>,
-    pub textures: Vec<wgpu::Texture>,
+/// What passes of a frame draw for later ones to read: full-size half-float layers with mips, in one array.
+pub(super) struct Layers {
+    w: u32,
+    h: u32,
+    count: u32,
+    texture: wgpu::Texture,
+    /// Each layer's levels.
+    pub(super) levels: Vec<Vec<wgpu::TextureView>>,
+    /// Bind groups sampling level `i` of a layer (to draw level `i + 1`).
+    blits: Vec<Vec<wgpu::BindGroup>>,
 }
+
+/// The opaque scene's view distance, and its view normal where occlusion reads it.
+pub(super) struct Prepass {
+    w: u32,
+    h: u32,
+    pub(super) normal: wgpu::TextureView,
+    pub(super) distance: wgpu::TextureView,
+    pub(super) depth: wgpu::TextureView,
+    textures: [wgpu::Texture; 3],
+}
+
+/// The two pictures effects draw from and into in turn.
+pub(super) struct Pictures {
+    w: u32,
+    h: u32,
+    pub(super) views: [wgpu::TextureView; 2],
+    /// The same as arrays of one, which is how a shader's frame group reads them.
+    pub(super) arrays: [wgpu::TextureView; 2],
+    textures: [wgpu::Texture; 2],
+}
+
+impl SceneTarget {
+    pub(super) fn destroy(&self) {
+        self.textures.iter().for_each(wgpu::Texture::destroy);
+    }
+}
+
+impl Layers {
+    /// The first `count` layers, for a pass that draws into a later one.
+    pub(super) fn first(&self, count: u32) -> wgpu::TextureView {
+        self.texture.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), array_layer_count: Some(count), ..Default::default() })
+    }
+
+    pub(super) fn destroy(&self) {
+        self.texture.destroy();
+    }
+}
+
+impl Prepass {
+    pub(super) fn destroy(&self) {
+        self.textures.iter().for_each(wgpu::Texture::destroy);
+    }
+}
+
+impl Pictures {
+    pub(super) fn destroy(&self) {
+        self.textures.iter().for_each(wgpu::Texture::destroy);
+    }
+}
+
+const DRAWN: wgpu::TextureUsages = wgpu::TextureUsages::RENDER_ATTACHMENT;
+const READ: wgpu::TextureUsages = wgpu::TextureUsages::RENDER_ATTACHMENT.union(wgpu::TextureUsages::TEXTURE_BINDING);
 
 impl Renderer3D {
-    /// `read_depth`: a pass reads the depth buffer after it is drawn (`scene_depth`).
-    pub(super) fn ensure_targets(&mut self, w: u32, h: u32, read_depth: bool) {
-        if matches!(&self.targets, Some((tw, th, .., readable)) if *tw == w && *th == h && (*readable || !read_depth)) {
+    fn image(&self, label: &str, (w, h): (u32, u32), samples: u32, format: wgpu::TextureFormat, usage: wgpu::TextureUsages) -> wgpu::Texture {
+        self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some(label),
+            size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: samples,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage,
+            view_formats: &[],
+        })
+    }
+
+    pub(super) fn ensure_scene_target(&mut self, w: u32, h: u32, marks: bool) {
+        if self.target.as_ref().is_some_and(|t| t.w == w && t.h == h && (t.marks.is_some() || !marks)) {
             return;
         }
-        if let Some((.., old, _)) = self.targets.take() {
-            old.iter().for_each(wgpu::Texture::destroy);
+        self.target.take().iter().for_each(SceneTarget::destroy);
+        let color = self.image("r3d-scene", (w, h), SAMPLE_COUNT, HDR_FORMAT, READ);
+        let depth = self.image("r3d-depth", (w, h), SAMPLE_COUNT, DEPTH_FORMAT, READ);
+        let marked = marks.then(|| self.image("r3d-marks", (w, h), SAMPLE_COUNT, MARKS_FORMAT, READ));
+        let view = |t: &wgpu::Texture| t.create_view(&Default::default());
+        self.target = Some(SceneTarget { w, h, color: view(&color), depth: view(&depth), marks: marked.as_ref().map(view), textures: [color, depth].into_iter().chain(marked).collect() });
+    }
+
+    pub(super) fn ensure_prepass(&mut self, w: u32, h: u32) {
+        if self.prepass.as_ref().is_some_and(|t| t.w == w && t.h == h) {
+            return;
         }
-        let make = |format, label, usage| {
-            self.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some(label),
-                size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
-                mip_level_count: 1,
-                sample_count: SAMPLE_COUNT,
-                dimension: wgpu::TextureDimension::D2,
-                format,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | usage,
-                view_formats: &[],
+        self.prepass.take().iter().for_each(Prepass::destroy);
+        let normal = self.image("r3d-normal", (w, h), 1, NORMAL_FORMAT, READ);
+        let distance = self.image("r3d-distance", (w, h), 1, DISTANCE_FORMAT, READ);
+        let depth = self.image("r3d-prepass-depth", (w, h), 1, DEPTH_FORMAT, DRAWN);
+        let view = |t: &wgpu::Texture| t.create_view(&Default::default());
+        self.prepass = Some(Prepass { w, h, normal: view(&normal), distance: view(&distance), depth: view(&depth), textures: [normal, distance, depth] });
+    }
+
+    pub(super) fn ensure_pictures(&mut self, w: u32, h: u32) {
+        if self.pictures.as_ref().is_some_and(|t| t.w == w && t.h == h) {
+            return;
+        }
+        self.pictures.take().iter().for_each(Pictures::destroy);
+        let textures = [0, 1].map(|_| self.image("r3d-picture", (w, h), 1, HDR_FORMAT, READ));
+        let array = wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() };
+        self.pictures = Some(Pictures { w, h, views: [0, 1].map(|i| textures[i].create_view(&Default::default())), arrays: [0, 1].map(|i| textures[i].create_view(&array)), textures });
+    }
+
+    pub(super) fn ensure_layers(&mut self, w: u32, h: u32, count: u32) {
+        if count == 0 || self.layers.as_ref().is_some_and(|t| t.w == w && t.h == h && t.count >= count) {
+            return;
+        }
+        self.layers.take().iter().for_each(Layers::destroy);
+        let mips = mip_levels(w, h);
+        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("r3d-layers"),
+            size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: count },
+            mip_level_count: mips,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: HDR_FORMAT,
+            usage: READ,
+            view_formats: &[],
+        });
+        let level = |layer, mip| {
+            texture.create_view(&wgpu::TextureViewDescriptor {
+                dimension: Some(wgpu::TextureViewDimension::D2),
+                base_array_layer: layer,
+                array_layer_count: Some(1),
+                base_mip_level: mip,
+                mip_level_count: Some(1),
+                ..Default::default()
             })
         };
-        let none = wgpu::TextureUsages::empty();
-        let color = make(self.format, "r3d-msaa", none);
-        let depth = make(DEPTH_FORMAT, "r3d-depth", if read_depth { wgpu::TextureUsages::TEXTURE_BINDING } else { none });
-        self.targets = Some((w, h, color.create_view(&Default::default()), depth.create_view(&Default::default()), [color, depth], read_depth));
+        let levels: Vec<Vec<_>> = (0..count).map(|l| (0..mips).map(|m| level(l, m)).collect()).collect();
+        let sh = &self.shared;
+        let blit = |src: &wgpu::TextureView| {
+            self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("r3d-mip"),
+                layout: &sh.mip_layout,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(src) },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sh.sampler) },
+                ],
+            })
+        };
+        let blits = levels.iter().map(|l| l[..l.len() - 1].iter().map(blit).collect()).collect();
+        self.layers = Some(Layers { w, h, count, texture, levels, blits });
+    }
+
+    /// Fills a layer's mips, each level from the one above.
+    pub(super) fn draw_mips(&self, encoder: &mut Recorder, layer: u32) {
+        let t = self.layers.as_ref().unwrap();
+        let levels = &t.levels[layer as usize];
+        for (level, src) in t.blits[layer as usize].iter().enumerate() {
+            let mut pass = encoder.over("r3d-mip", &levels[level + 1], false);
+            pass.set_pipeline(&self.shared.mip_pipeline);
+            pass.set_bind_group(0, src, &[]);
+            pass.draw(0..3, 0..1);
+        }
     }
 
     pub(super) fn ensure_shadow_maps(&mut self, layers: u32, size: u32) {
@@ -88,128 +214,8 @@ impl Renderer3D {
             .collect();
         self.shadow_tex = Some((tex, view, layers, size, layer_views));
     }
+}
 
-    /// three's transmission render target at the viewport size: 4x MSAA,
-    /// half float, resolved into a full mip chain.
-    pub(super) fn ensure_transmission(&mut self, w: u32, h: u32) {
-        if matches!(&self.transmission, Some(t) if t.w == w && t.h == h) {
-            return;
-        }
-        if let Some(old) = self.transmission.take() {
-            old.textures.iter().for_each(wgpu::Texture::destroy);
-        }
-        self.transmission = Some(self.mip_target("r3d-transmission", w, h));
-    }
-
-    /// The mirror's picture: the same kind of target as the transmission's.
-    pub(super) fn ensure_mirror(&mut self, w: u32, h: u32) {
-        if matches!(&self.mirror, Some(t) if t.w == w && t.h == h) {
-            return;
-        }
-        if let Some(old) = self.mirror.take() {
-            old.textures.iter().for_each(wgpu::Texture::destroy);
-        }
-        self.mirror = Some(self.mip_target("r3d-mirror", w, h));
-    }
-
-    pub(super) fn mip_target(&self, label: &str, w: u32, h: u32) -> TransmissionTarget {
-        let levels = 32 - w.max(h).leading_zeros();
-        let tex = |samples, levels, usage| {
-            self.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some(label),
-                size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
-                mip_level_count: levels,
-                sample_count: samples,
-                dimension: wgpu::TextureDimension::D2,
-                format: HDR_FORMAT,
-                usage,
-                view_formats: &[],
-            })
-        };
-        let msaa_tex = tex(SAMPLE_COUNT, 1, wgpu::TextureUsages::RENDER_ATTACHMENT);
-        let msaa = msaa_tex.create_view(&Default::default());
-        let resolved = tex(1, levels, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
-        let mips: Vec<wgpu::TextureView> = (0..levels)
-            .map(|l| {
-                resolved.create_view(&wgpu::TextureViewDescriptor {
-                    base_mip_level: l,
-                    mip_level_count: Some(1),
-                    ..Default::default()
-                })
-            })
-            .collect();
-        let sh = &self.shared;
-        let blits = mips[..mips.len() - 1]
-            .iter()
-            .map(|src| {
-                self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("r3d-mip"),
-                    layout: &sh.mip_layout,
-                    entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(src) },
-                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sh.sampler) },
-                    ],
-                })
-            })
-            .collect();
-        let view = resolved.create_view(&Default::default());
-        TransmissionTarget { w, h, msaa, view, mips, blits, textures: [msaa_tex, resolved] }
-    }
-
-    /// Fills a resolved target's mips, each level from the one above.
-    pub(super) fn draw_mips(&self, encoder: &mut Recorder, t: &TransmissionTarget) {
-        for (level, src) in t.blits.iter().enumerate() {
-            let mut pass = encoder.over("r3d-mip", &t.mips[level + 1], false);
-            pass.set_pipeline(&self.shared.mip_pipeline);
-            pass.set_bind_group(0, src, &[]);
-            pass.draw(0..3, 0..1);
-        }
-    }
-
-    pub(super) fn ensure_hdr(target: &mut Option<HdrTarget>, device: &wgpu::Device, w: u32, h: u32, count: usize) {
-        if matches!(target, Some(t) if t.w == w && t.h == h && t.views.len() == count) {
-            return;
-        }
-        if let Some(old) = target.take() {
-            old.textures.iter().for_each(wgpu::Texture::destroy);
-        }
-        let tex = |samples, usage| {
-            device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("r3d-hdr"),
-                size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
-                mip_level_count: 1,
-                sample_count: samples,
-                dimension: wgpu::TextureDimension::D2,
-                format: HDR_FORMAT,
-                usage,
-                view_formats: &[],
-            })
-        };
-        let msaa = tex(SAMPLE_COUNT, wgpu::TextureUsages::RENDER_ATTACHMENT);
-        let mut textures: Vec<wgpu::Texture> = (0..count).map(|_| tex(1, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING)).collect();
-        let views = textures.iter().map(|t| t.create_view(&Default::default())).collect();
-        let msaa_view = msaa.create_view(&Default::default());
-        textures.push(msaa);
-        *target = Some(HdrTarget { w, h, msaa: msaa_view, views, textures });
-    }
-
-    pub(super) fn ensure_depth_copy(&mut self, w: u32, h: u32) {
-        if matches!(&self.depth_copy, Some((dw, dh, ..)) if *dw == w && *dh == h) {
-            return;
-        }
-        if let Some((.., t)) = self.depth_copy.take() {
-            t.destroy();
-        }
-        let t = self.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("r3d-depth-copy"),
-            size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::R32Float,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-        });
-        self.depth_copy = Some((w, h, t.create_view(&Default::default()), t));
-    }
+pub(super) fn mip_levels(w: u32, h: u32) -> u32 {
+    32 - w.max(h).leading_zeros()
 }

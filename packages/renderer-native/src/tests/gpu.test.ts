@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { Graphics2D } from "@motionscript/core";
+import { Env, Fog, Graphics2D, Graphics3D, Post, Scene3D, type CameraData3D } from "@motionscript/core";
 import { decodeImage, encodePng, NativeRenderer } from "../index.js";
 
 /**
@@ -176,5 +176,78 @@ describe.skipIf(!adapter)("NativeRenderer under the page's WgpuBackend", () => {
         expect(() => r.upload_image(0, {}, false)).toThrow(/pixels/);
         r.upload_image(0, { width: 1, height: 1, data: new Uint8Array([255, 0, 0, 255]) }, false);
         r.free();
+    });
+});
+
+describe.skipIf(!adapter)("a 3D scene through a camera that is not its document's shot", () => {
+    afterAll(() => NativeRenderer.releaseDevice());
+
+    const SW = 256;
+    const SH = 160;
+    const SHOT: CameraData3D = { type: "perspective", position: [0, 1.4, 7], target: [0, 0.3, 0], fov: 40 };
+    const FREE: CameraData3D = { type: "perspective", position: [-5, 3.2, 3.5], target: [0.4, 0, 0], fov: 55 };
+
+    /** A sky, air, contact shadows, a shadow map, glass and a glossy floor: a pass of every kind that goes back from a pixel to the scene. */
+    const stage = (camera: CameraData3D) => new Scene3D()
+        .camera(camera)
+        .environment(Env.shader("fn sky(dir: vec3f) -> vec3f { return mix(vec3f(0.5, 0.35, 0.2), vec3f(0.1, 0.3, 0.8), smoothstep(-0.4, 0.8, dir.y)) + 0.15 * dir.x; }", { background: true }))
+        .fog(Fog.volume("fn medium(in: VolumeIn) -> Medium { var m = new_medium(in); m.density = 0.05 * exp(-max(in.world.y, 0.0)); m.albedo = vec3f(0.9); return m; }", { reach: 20 }))
+        .shadows(true)
+        .post([Post.ssao({ radius: 0.6 }), Post.ssr()])
+        .light({ type: "directional", intensity: 2 }, { position: [3, 5, 2], shadow: true })
+        .draw(new Graphics3D()
+            .plane({ width: 12, height: 12, rotation: [-90, 0, 0], position: [0, -0.7, 0], fill: "#8a8f96", roughness: 0.3 })
+            .box({ width: 1.2, height: 1.2, depth: 1.2, position: [-1.4, 0, 0], rotation: [0, 30, 0], fill: "#c9432f", roughness: 0.8 })
+            .sphere({ radius: 0.8, position: [1.3, 0.1, 0.4], fill: "#ffffff", roughness: 0.1, transmission: 1, thickness: 0.4 } as never));
+
+    function canvas() {
+        const renderer = NativeRenderer.create(SW, SH);
+        const backend = new WgpuBackend();
+        backend.attach(renderer, renderer.memory, SW, SH);
+        const ctx = new WgpuRenderContext(SW, SH, () => ({ width: 0, height: 0 }));
+        /** `shift`: the projection moved by that many texels, as an averaged frame's subframes move it by parts of one. */
+        const shoot = (camera: CameraData3D, shift?: [number, number]) => {
+            ctx.execute(() => ctx.draw(new Graphics2D().rect({ width: SW, height: SH }).fill(stage(camera))));
+            for (const image of (ctx.doc as { images: Array<{ scene3d?: unknown; sample3d?: number[] }> }).images) {
+                if (image.scene3d) image.sample3d = shift && [...shift, 0, 0, 0, 0];
+            }
+            backend.sync(ctx.doc);
+            return backend.readPixels();
+        };
+        return { shoot, free: () => renderer.free() };
+    }
+
+    const difference = (a: Uint8Array, b: Uint8Array, [dx, dy]: [number, number] = [0, 0]) => {
+        let sum = 0;
+        let n = 0;
+        for (let y = 24; y < SH - 24; y++) for (let x = 24; x < SW - 24; x++) for (let c = 0; c < 4; c++) {
+            sum += Math.abs(a[(y * SW + x) * 4 + c] - b[((y + dy) * SW + x + dx) * 4 + c]);
+            n++;
+        }
+        return sum / n;
+    };
+
+    it("draws what a new canvas would, and leaves nothing behind for the shot", { timeout: 60_000 }, async () => {
+        const one = canvas();
+        const shot = await one.shoot(SHOT);
+        const free = await one.shoot(FREE);
+        const again = await one.shoot(SHOT);
+        one.free();
+        const other = canvas();
+        const fresh = await other.shoot(FREE);
+        other.free();
+        expect(difference(shot, free)).toBeGreaterThan(5);
+        expect(difference(free, fresh)).toBe(0);
+        expect(difference(shot, again)).toBe(0);
+    });
+
+    it("draws the same picture, moved, through an off-center projection", { timeout: 60_000 }, async () => {
+        const one = canvas();
+        const centered = await one.shoot(FREE);
+        const moved = await one.shoot(FREE, [12, 8]);
+        one.free();
+        const d = difference(centered, moved, [12, 8]);
+        expect(difference(centered, moved)).toBeGreaterThan(3);
+        expect(d).toBeLessThan(0.5);
     });
 });

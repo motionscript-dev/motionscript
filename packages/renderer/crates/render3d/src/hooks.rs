@@ -9,6 +9,8 @@ pub const MESH_WGSL: &str = concat!(
     include_str!("shaders/mesh/brdf.wgsl"),
     include_str!("shaders/mesh/area.wgsl"),
     include_str!("shaders/mesh/environment.wgsl"),
+    include_str!("shaders/mesh/capture.wgsl"),
+    include_str!("shaders/mesh/indirect.wgsl"),
     include_str!("shaders/mesh/reflection.wgsl"),
     include_str!("shaders/mesh/shadow.wgsl"),
     include_str!("shaders/mesh/light.wgsl"),
@@ -16,8 +18,14 @@ pub const MESH_WGSL: &str = concat!(
     include_str!("shaders/mesh/layers.wgsl"),
     include_str!("shaders/mesh/pattern.wgsl"),
     include_str!("shaders/mesh/stack.wgsl"),
+    include_str!("shaders/mesh/surface.wgsl"),
+    include_str!("shaders/mesh/output.wgsl"),
     include_str!("shaders/mesh/shade.wgsl"),
+    include_str!("shaders/mesh/prepass.wgsl"),
 );
+
+/// The tone curves the mesh module has, and what puts a frame on its canvas with them.
+pub const PRESENT_WGSL: &str = concat!(include_str!("shaders/mesh/tone.wgsl"), include_str!("shaders/present.part.txt"));
 
 /// `include_str!` takes the file as checked out, and the edits below match across lines: with `\r\n` line ends (git on
 /// Windows) none would land.
@@ -80,10 +88,19 @@ fn hooked_in(mesh: &str, fragment: Fragment) -> String {
          out.user_instance = user_instance_of(ii);\n    out.user_n0 = v.n0.xyz;\n    out.user_n1 = v.n1.xyz;\n    out.user_n2 = v.n2.xyz;\n    return out;",
     );
     let view_n = "    let view_n = (frame.view * vec4<f32>(n, 0.0)).xyz;";
+    // The depth and normal pass sees the surface the author made, with what it cuts away.
+    let facing = "    var facing = geometry_normal(in, front);\n";
+    edit(
+        facing,
+        &match fragment {
+            Fragment::Shade => format!("{facing}    _ = user_shade(in, facing, diffuse, front);\n    diffuse.a = 1.0;\n"),
+            Fragment::Surface => format!("{facing}    let us = user_surface(in, facing, diffuse, front);\n    diffuse = vec4<f32>(us.color, us.alpha);\n    facing = us.normal;\n"),
+        },
+    );
     match fragment {
         Fragment::Shade => edit(
             view_n,
-            &format!("    if (true) {{\n        let c = user_shade(in, n, diffuse, front);\n        return finish(c.rgb, select(c.a, 1.0, has(F_OPAQUE)), in.fog_depth);\n    }}\n{view_n}"),
+            &format!("    if (true) {{\n        let c = user_shade(in, n, diffuse, front);\n        return finish(c.rgb, select(c.a, 1.0, has(F_OPAQUE)), 1.0);\n    }}\n{view_n}"),
         ),
         Fragment::Surface => {
             edit(view_n, &format!("    let us = user_surface(in, n, diffuse, front);\n    diffuse = vec4<f32>(us.color, us.alpha);\n    n = us.normal;\n    \

@@ -78,17 +78,17 @@ impl Renderer3D {
         out.used = frame_no;
         let mut floats: Vec<f32> = pose.joints[..joints as usize * 12].to_vec();
         floats.extend_from_slice(&pose.weights[..targets as usize]);
-        let pose_buf = init_buffer(&self.device, &self.queue, "r3d-pose", bytemuck::cast_slice(&floats), wgpu::BufferUsages::STORAGE);
-        let u = init_buffer(&self.device, &self.queue, "r3d-deform", bytemuck::cast_slice(&[source.vertices, joints, targets, source.deltas]), wgpu::BufferUsages::UNIFORM);
+        let pose_buf = self.scratch.push(bytemuck::cast_slice(&floats));
+        let u = self.scratch.push(bytemuck::cast_slice(&[source.vertices, joints, targets, source.deltas]));
         let (layout, pipeline) = self.shared.deform();
         let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("r3d-deform"),
             layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: u.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 0, resource: u.binding() },
                 wgpu::BindGroupEntry { binding: 1, resource: g.vbuf.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 2, resource: source.buffer.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 3, resource: pose_buf.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 3, resource: pose_buf.binding() },
                 wgpu::BindGroupEntry { binding: 4, resource: out.vertices.as_entire_binding() },
             ],
         });

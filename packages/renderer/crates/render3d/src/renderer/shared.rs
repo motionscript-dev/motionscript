@@ -25,10 +25,11 @@ pub struct Shared3D {
     pub(super) dfg_view: wgpu::TextureView,
     pub(super) sampler: wgpu::Sampler,
     pub(super) shadow_sampler: wgpu::Sampler,
-    /// Trilinear, clamped: the transmission target's sampler.
+    /// Trilinear, clamped: the layers' sampler.
     pub(super) mip_sampler: wgpu::Sampler,
     pub(super) sky_sampler: wgpu::Sampler,
     pub(super) deform: std::cell::OnceCell<(wgpu::BindGroupLayout, wgpu::ComputePipeline)>,
+    pub(super) indirect: std::cell::OnceCell<IndirectPasses>,
     pub(super) displaced_layout: std::cell::OnceCell<wgpu::PipelineLayout>,
     /// A layer stack's atlas: a picture into its tile, a level from the one above.
     pub(super) atlas: std::cell::OnceCell<(wgpu::RenderPipeline, wgpu::RenderPipeline)>,
@@ -36,16 +37,25 @@ pub struct Shared3D {
     pub(super) id_module: std::cell::OnceCell<wgpu::ShaderModule>,
     pub(super) id_pipelines: std::cell::RefCell<HashMap<PipeKey, wgpu::RenderPipeline>>,
     pub(super) white: wgpu::TextureView,
-    /// Transparent black, and a depth nothing is nearer than.
-    pub(super) clear: wgpu::TextureView,
+    /// Layers with nothing in them, and a depth nothing is nearer than.
+    pub(super) no_layers: wgpu::TextureView,
     pub(super) far: wgpu::TextureView,
     /// A shadow map with nothing in it, for passes that draw into the real ones.
     pub(super) no_shadow: wgpu::TextureView,
     pub(super) white_color: wgpu::Buffer,
     pub(super) passes: Passes,
-    pub(super) pipelines: Mutex<HashMap<(PipeKey, wgpu::TextureFormat), wgpu::RenderPipeline>>,
+    pub(super) pipelines: Mutex<HashMap<PipeKey, wgpu::RenderPipeline>>,
     pub(super) shadow_pipelines: Mutex<HashMap<(u8, bool, VertexShape), wgpu::RenderPipeline>>,
     pub(super) samplers: Mutex<HashMap<u8, wgpu::Sampler>>,
+}
+
+impl Drop for Shared3D {
+    fn drop(&mut self) {
+        for v in [&self.dfg_view, &self.white, &self.no_layers, &self.far, &self.no_shadow] {
+            v.texture().destroy();
+        }
+        self.white_color.destroy();
+    }
 }
 
 thread_local! {
@@ -113,12 +123,11 @@ impl Shared3D {
                 sampler_entry(2, vf, wgpu::SamplerBindingType::Filtering),
                 texture_entry(3, vf, wgpu::TextureSampleType::Depth, wgpu::TextureViewDimension::D2Array),
                 sampler_entry(4, vf, wgpu::SamplerBindingType::Comparison),
-                texture_entry(5, vf, float, d2),
+                texture_entry(5, vf, float, wgpu::TextureViewDimension::D2Array),
                 sampler_entry(6, vf, wgpu::SamplerBindingType::Filtering),
                 texture_entry(7, vf, wgpu::TextureSampleType::Float { filterable: false }, d2),
                 texture_entry(8, vf, float, d2),
-                texture_entry(9, vf, float, d2),
-                sampler_entry(10, vf, wgpu::SamplerBindingType::Filtering),
+                sampler_entry(9, vf, wgpu::SamplerBindingType::Filtering),
             ],
         });
         let draw_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -245,6 +254,7 @@ impl Shared3D {
             mip_sampler: linear("r3d-trilinear", true),
             deform: Default::default(),
             atlas: Default::default(),
+            indirect: Default::default(),
             displaced_layout: Default::default(),
             displaced_pipelines: Default::default(),
             id_module: Default::default(),
@@ -259,7 +269,9 @@ impl Shared3D {
                 ..Default::default()
             }),
             white: upload_rgba(device, queue, &[255; 4], 1, 1, false, false),
-            clear: upload_rgba(device, queue, &[0; 4], 1, 1, false, false),
+            no_layers: upload_rgba(device, queue, &[0; 4], 1, 1, false, false)
+                .texture()
+                .create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() }),
             far: {
                 let t = device.create_texture(&wgpu::TextureDescriptor {
                     label: Some("r3d-far"),

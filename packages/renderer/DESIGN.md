@@ -23,7 +23,7 @@ renderer data. Rust is the renderer, not the engine.
 | **1 2D core** | SDF primitives, paths, paints, strokes/dashes, clips, opacity layers, blend modes, render graph, pooled atlas offscreens, Rgba16Float, dithering | `ms-renderer` draws every non-text `Graphics2D` op | Path anti-aliasing quality on thin strokes |
 | **2 Text, images, video** | Shaping and measurement, glyph outlines, variable `wght`, rich runs, text on path, caret/selection, images, WebCodecs video | `measureText`/`layoutTextBlock` served from Rust; text, image and video nodes draw | Measurement, which core's layout depends on |
 | **3 Effects and fills** | Port ~45 effects and ~15 fills by priority; WGSL contract for custom shaders; async pipeline compile; in-editor validation | Effect/fill registry in WGSL; a host's shader editor compiles WGSL | User shaders are WGSL only, with no translator (by decision) |
-| **4 3D** | Small PBR forward renderer over `core/src/render3d` descriptors, same device | Canvas3D and `Tex.surface` zero-copy | Tone mapping, shadows and env maps (render3d follows three's conventions) |
+| **4 3D** | Small PBR forward renderer over `core/src/render3d` descriptors, same device | Canvas3D and `Tex.surface` zero-copy | Tone mapping, shadows and env maps |
 | **5 Integration** | Worker + OffscreenCanvas, state-keyed render cache, frame-range export, legacy sRGB mode | The engine's only renderer | Size and frame-time budgets |
 
 Out of scope (later): native/server targets, moving the tree, layout or the
@@ -869,7 +869,7 @@ isolation, reflection and diagnostic positions.
 A small forward renderer over `core/src/render3d` descriptors, in the same
 `wgpu::Device`: metallic-roughness PBR, one shadowed directional light plus
 punctual lights, image-based lighting from a prefiltered environment, ACES or
-AgX tone mapping by three's formulas, MSAA. Canvas3D renders to a texture
+AgX tone mapping, MSAA. Canvas3D renders to a texture
 that the 2D graph composites directly. `Tex.surface` (2D content as a 3D
 texture) is a 2D layer region bound as a material input. Both are zero-copy.
 

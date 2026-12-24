@@ -49,6 +49,7 @@ pub(super) struct VertexShape {
 pub(super) const MESH_SHAPE: VertexShape = VertexShape { shared_instance: false, gpu: None };
 
 /// A frame's uniforms for user shaders, staged.
+#[derive(Default)]
 pub(super) struct UserUniforms {
     pub data: Vec<u8>,
 }
@@ -131,7 +132,7 @@ impl Renderer3D {
     }
 
     /// A frame group: its uniforms, and the images its passes read.
-    pub(super) fn frame_group_for(&self, buf: &wgpu::Buffer, shadow: &wgpu::TextureView, trans: &wgpu::TextureView, depth: &wgpu::TextureView, mirror: &wgpu::TextureView, sky: &wgpu::TextureView) -> wgpu::BindGroup {
+    pub(super) fn frame_group_for(&self, buf: &wgpu::Buffer, shadow: &wgpu::TextureView, layers: &wgpu::TextureView, depth: &wgpu::TextureView, sky: &wgpu::TextureView) -> wgpu::BindGroup {
         let sh = &self.shared;
         let view = |binding, v| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(v) };
         self.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -143,27 +144,26 @@ impl Renderer3D {
                 wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&sh.sampler) },
                 view(3, shadow),
                 wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(&sh.shadow_sampler) },
-                view(5, trans),
+                view(5, layers),
                 wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::Sampler(&sh.mip_sampler) },
                 view(7, depth),
-                view(8, mirror),
-                view(9, sky),
-                wgpu::BindGroupEntry { binding: 10, resource: wgpu::BindingResource::Sampler(&sh.sky_sampler) },
+                view(8, sky),
+                wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::Sampler(&sh.sky_sampler) },
             ],
         })
     }
 
-    /// The pipeline drawing `key` with `program`, into `format`.
-    pub(super) fn user_pipeline(&self, program: &Program3D, key: PipeKey, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
+    /// The pipeline drawing `key` with `program`.
+    pub(super) fn user_pipeline(&self, program: &Program3D, key: PipeKey) -> wgpu::RenderPipeline {
         let mut h = std::collections::hash_map::DefaultHasher::new();
-        (key, format).hash(&mut h);
+        key.hash(&mut h);
         program
             .pipelines
             .borrow_mut()
             .entry(h.finish())
             .or_insert_with(|| {
                 let layout = self.user_pipe_layout(program);
-                self.shared.make_pipeline_with(key, format, &layout, &program.module, "ms_vs_main", "ms_fs_main", "ms_REFLECTIONS")
+                self.shared.make_pipeline(key, &layout, &program.module, "ms_")
             })
             .clone()
     }
@@ -250,12 +250,40 @@ impl Renderer3D {
             .clone()
     }
 
-    pub(super) fn small_uniforms(&self, parts: &[(&[u8], u64)]) -> (wgpu::Buffer, Vec<u32>) {
-        let mut u = UserUniforms { data: Vec::new() };
-        let offsets = parts.iter().map(|(b, size)| u.push(b, *size)).collect();
-        let buf = buffer(&self.device, "user-full", u.data.len() as u64, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
-        self.queue.write_buffer(&buf, 0, &u.data);
-        (buf, offsets)
+    /// Uploads the frame's user uniforms and makes each use's bind group, then drops the draws of any shader whose inputs
+    /// aren't there.
+    pub(super) fn user_draws(&mut self, draws: &mut Draws) -> Vec<Option<UserDraw>> {
+        let bytes = (draws.staged.data.len() as u64).max(UNIFORM_STRIDE);
+        if bytes > self.user_cap {
+            self.user_cap = bytes.next_power_of_two();
+            let grown = buffer(&self.device, "r3d-user", self.user_cap, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
+            std::mem::replace(&mut self.user_buf, grown).destroy();
+        }
+        if !draws.staged.data.is_empty() {
+            self.queue.write_buffer(&self.user_buf, 0, &draws.staged.data);
+        }
+        let users: Vec<Option<UserDraw>> = draws
+            .pending
+            .iter()
+            .map(|p| {
+                let order = p.sorted.and_then(|o| self.orders.get(&o)).unwrap_or(&self.no_order);
+                let group = self.user_group(&p.program, p.shader, &self.user_buf, ENGINE_SIZE, order)?;
+                Some(UserDraw { program: p.program.clone(), group, params: p.params, engine: p.engine })
+            })
+            .collect();
+        for list in [&mut draws.opaque, &mut draws.readers, &mut draws.transparent] {
+            list.retain(|it| it.user.is_none_or(|u| users[u].is_some()));
+        }
+        users
+    }
+
+    /// The uniforms of a shader that runs over a whole target: the buffer, and where its parameters and `engine` lie.
+    pub(super) fn full_uniforms(&self, program: &Program3D, shader: &ShaderUse, engine: &[u8]) -> (wgpu::Buffer, [u32; 2]) {
+        let mut u = UserUniforms::default();
+        let params = u.push(bytemuck::cast_slice(&shader.params), program.source.params_size.max(16) as u64);
+        let at = u.push(engine, engine.len() as u64);
+        let slice = self.scratch.push(&u.data);
+        (slice.buffer, [slice.offset + params, slice.offset + at])
     }
 
     /// Orders what the scene's sorted particles draw, back to front, into each one's own buffer.
@@ -282,7 +310,7 @@ impl Renderer3D {
             let forward = -cam_world.z_axis.truncate().normalize_or_zero();
             let n = Mat3::from_mat4(d.world).transpose() * forward;
             let w = forward.dot(d.world.w_axis.truncate() - cam_world.w_axis.truncate());
-            self.shared.passes.sort(&self.queue, enc, &elements, &self.orders[&d.order], count, stride, position, [n.x, n.y, n.z, w]);
+            self.shared.passes.sort(&self.scratch, enc, &elements, &self.orders[&d.order], count, stride, position, [n.x, n.y, n.z, w]);
         }
         self.orders.retain(|k, b| {
             let keep = live.contains(k);

@@ -91,12 +91,12 @@ export interface ToneSettings3D {
  * so any pass costs more than none.
  *
  * They run in the order given, except `outline`, which is drawn over the tone-mapped picture so its colour is exact,
- * and `ssr`, which is shaded with the surfaces themselves. `Post` builds each. `params` is not applied.
+ * and `ssao` and `ssr`, which are shaded with the surfaces themselves. `Post` builds each. `params` is not applied.
  */
 export type PostEffect3D =
     /** Bleeds light from bright pixels, in HDR. What makes `emission` actually glow. */
     | ({ type: "bloom"; strength?: number; radius?: number; threshold?: number } & Passthrough3D)
-    /** Contact shadows in creases, from the depth of what is drawn. `radius` is how far a crease reaches, in world units (default 0.5); `intensity` how dark (default 1). */
+    /** Contact shadows in creases, from the depth of what is drawn: they darken ambient, sky and environment light, not a lamp's or the sun's. `radius` is how far a crease reaches, in world units (default 0.5); `intensity` how dark (default 1). */
     | ({ type: "ssao"; radius?: number; intensity?: number } & Passthrough3D)
     /** A line around each object, where one ends and another (or nothing) begins. `thickness` in pixels of the viewport (default 2), black by default. */
     | ({ type: "outline"; color?: Color; thickness?: number } & Passthrough3D)

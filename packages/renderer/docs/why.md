@@ -135,7 +135,7 @@ The wgpu renderer (`packages/renderer`) became the primary backend with CanvasKi
 
 ### Decision
 
-- `@motionscript/canvaskit` and `@motionscript/skia-render` are deleted, and with them the three.js 3D backend and every benchmark against CanvasKit or other frameworks. `@motionscript/renderer` draws 2D and 3D (`crates/render3d` keeps three r185's conventions, `packages/renderer/docs-3d-coverage.md`).
+- `@motionscript/canvaskit` and `@motionscript/skia-render` are deleted, and with them the three.js 3D backend and every benchmark against CanvasKit or other frameworks. `@motionscript/renderer` draws 2D and 3D (`crates/render3d` kept three r185's conventions, `packages/renderer/docs/history/3d-threejs-parity.md`, until [3D has one path to the canvas](#3d-has-one-path-to-the-canvas-in-linear-light)).
 - `@motionscript/browser` depends on the renderer and builds it in: no `renderer` option, no fallback. Where there is no WebGPU adapter every entry that draws rejects with `WebGpuUnavailableError`. The renderer imports nothing from `browser` (that would be a cycle); what it needs from the platform is handed to `createWgpuRenderer`. The export frame loop that lived in `skia-render` is `browser`'s (`src/frame-loop.ts`).
 - SkSL is gone from core: `ShaderLanguage` is `"wgsl"`. (Format 2 once stamped `language: "sksl"` on a stored SkSL shader so it kept loading; 1.0 reads no 0.x format, and that path was removed before launch.)
 - `server` renders in-process on the native renderer, on a software adapter with `softwareRender`; e2e is the wgpu lane alone.
@@ -200,7 +200,7 @@ A surface, a sky, a particle system or a fluid could not be written as a compone
 ### Decision
 
 - An author writes WGSL functions with fixed names (`surface`, `shade`, `vertex`, `sky`, `post`, `medium`, `texel`, `element`) or a kernel, and names what they read. The renderer writes every binding and refuses the author's own, which nothing would bind (a native pipeline using one ended the host process).
-- What a shader reads of the frame (the scene behind, its depth, a mirror, the sky) is read off its source, and a scene pays for what it names. A scene with no user shader takes the direct path it always did (within a rounding of one level: six scenes of every built-in material differed from 1.1.0 in 4 pixels of 3.1 million).
+- What a shader reads of the frame (the scene behind, its depth, a mirror, the sky) is read off its source, and a scene pays for what it names. A scene with no user shader was left as it was (within a rounding of one level: six scenes of every built-in material differed from 1.1.0 in 4 pixels of 3.1 million).
 - A simulation's state at a step is the replay of every step before it, with the parameters each had, from its seed. Checkpoints bound the replay. Not taken: keeping state between frames (a scrub or an export lane would show another picture) and baking every step ahead of time (a million particles over six seconds is 11 GB).
 - A kernel over a resource stops at its end by itself, and a dispatch is bounded.
 
@@ -208,7 +208,7 @@ A surface, a sky, a particle system or a fluid could not be written as a compone
 
 - Seeking into a simulation costs the steps since the nearest checkpoint, and each parallel export lane pays its own way to its first frame.
 - Two GPUs may round a chaotic simulation apart; on one, a frame is the same however it is reached.
-- HDR post moves fog and blending to linear light in the scenes that use it.
+- HDR post moved fog and blending to linear light in the scenes that used it; since [3D has one path to the canvas](#3d-has-one-path-to-the-canvas-in-linear-light), every scene is there.
 
 ## Panoramas and models are read in TypeScript, and posed on the CPU
 
@@ -253,3 +253,25 @@ Noise and random copies are functions of (seed, contour, arc length or copy inde
 - An animated trim rebuilds the outline each frame, and the renderer unions it again; the sampling is kept, so a 2,000-segment path costs about 2 ms more than a plain stroke.
 - Text and boolean results have no contour in the adapter, so their strokes draw plain and say so.
 - Artwork is bent as polygons: straight chords between the spine's points, finer as the device scale passes each power of two.
+
+## 3D has one path to the canvas, in linear light
+
+Status: accepted (2026-12-24). Amends [WebGPU is the only renderer; CanvasKit, SkSL and three.js are removed](#webgpu-is-the-only-renderer-canvaskit-sksl-and-threejs-are-removed).
+
+### Context
+
+A plain scene was tone mapped and encoded in each material's shader, blended and fogged in encoded colour, and resolved straight onto its canvas, as three.js does. A scene with an effect went another way, in HDR, where fog and blending were linear and `toneMapped: false` was ignored. So adding a bloom changed colours it had nothing to do with. Glass and reflections drew everything opaque a second time, occlusion multiplied the finished picture, sunlight included, and realism work (area shadows, bounced light) had two paths to land on.
+
+### Decision
+
+- One path: shadow maps, mirror, depth and normals, indirect light, the opaque scene in HDR, its capture, what reads it, air, effects, and one present pass that tone maps. A frame records only the passes it needs. The former direct path is gone, not kept behind a switch.
+- Fog and blending are linear everywhere. Matching three.js is no longer a goal; its formulas stay where they are right.
+- The indirect light, the mirror's picture and the opaque capture are layers of one texture, so they take one of a stage's 16 texture bindings.
+- Present maps each of the four samples before averaging. Not taken: a hardware resolve before the curve. It is cheaper and leaves jagged edges around everything bright.
+- Exact colours are marked in a second target rather than run through the curve's inverse: the inverse of white is a radiance of about 25, which bloom would light up.
+
+### Consequences
+
+- Half-transparent things over dark ones look lighter than they did, fog reads stronger on dark objects, and clear glass over an empty canvas is clear.
+- Occlusion no longer dirties sunlit surfaces.
+- The smallest scenes pay for storing and presenting HDR samples: about a third of a millisecond at 4K on an M4.

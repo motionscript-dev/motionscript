@@ -1,20 +1,6 @@
 //! What is drawn over a lit scene: air, the effects in document order, the tone map, outlines.
 
 use super::*;
-use crate::scene::AirDesc;
-
-/// What the post chain knows of the frame it runs over.
-pub(super) struct PostFrame<'a> {
-    pub width: u32,
-    pub height: u32,
-    pub proj: Mat4,
-    pub ortho: bool,
-    /// The distance a depth of field that names none keeps sharp.
-    pub focus: f32,
-    pub air: Option<&'a AirDesc>,
-    pub shadow: &'a wgpu::TextureView,
-    pub sky: &'a wgpu::TextureView,
-}
 
 /// Which object each pixel shows.
 pub(super) struct IdTarget {
@@ -26,16 +12,30 @@ pub(super) struct IdTarget {
 }
 
 impl Renderer3D {
-    /// Runs the post chain and volumetric fog over `hdr`'s first image, then tone maps into `target`.
-    pub(super) fn run_post(&mut self, enc: &mut Recorder, target: &wgpu::TextureView, f: &PostFrame, post: &[PostDesc], programs: &Programs3D) {
-        let PostFrame { width, height, air, shadow, sky, .. } = *f;
-        let lens = [f.proj.x_axis.x, f.proj.y_axis.y, if f.ortho { 1.0 } else { 0.0 }, FAR];
-        let size = [width as f32, height as f32, 0.0, 0.0];
-        let hdr = self.hdr.take().unwrap();
-        let depth = self.depth_copy.as_ref().map(|d| d.2.clone()).unwrap_or_else(|| self.shared.far.clone());
+    /// The lit scene on its canvas: through air and the effects in document order where it has any, then the tone curve.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn finish(&self, enc: &mut Recorder, target: &wgpu::TextureView, scene: &Scene, plan: &Plan, frame: &FrameU, eye: &Eye, shadow: &wgpu::TextureView, sky: &wgpu::TextureView, programs: &Programs3D) {
+        let t = self.target.as_ref().unwrap();
+        let passes = &self.shared.passes;
+        let marks = t.marks.as_ref().filter(|_| plan.marks);
+        let present = Present { samples: &t.color, marks, picture: None, uniforms: [frame.tone, frame.fog] };
+        let Some(p) = self.pictures.as_ref().filter(|_| plan.effects) else {
+            return passes.present(&self.scratch, enc, target, self.format, &present);
+        };
+        passes.resolve(&self.scratch, enc, &p.views[0], &present);
+        let distance = match &self.prepass {
+            Some(d) if plan.late_depth => {
+                let terms = [eye.proj.z_axis.z, eye.proj.w_axis.z, if eye.ortho { 1.0 } else { 0.0 }, FAR];
+                passes.copy_depth(&self.scratch, enc, &t.depth, &d.distance, terms);
+                &d.distance
+            }
+            _ => &self.shared.far,
+        };
+        // A shader over the picture reads it where the opaque scene would be.
+        self.queue.write_buffer(&self.post_frame_buf, 0, bytemuck::bytes_of(&FrameU { places: [-1.0, -1.0, 0.0, -1.0], ..*frame }));
         let mut cur = 0;
-        let full = |this: &Self, enc: &mut Recorder, shader: &ShaderUse, steps: u32, reach: f32, cur: &mut usize| {
-            let Some(program) = programs.get(&shader.program).cloned() else { return };
+        let full = |enc: &mut Recorder, label: &str, shader: &ShaderUse, steps: u32, reach: f32, cur: &mut usize| {
+            let Some(program) = programs.get(&shader.program) else { return };
             let engine = EngineU {
                 shadow_vp: mat(Mat4::IDENTITY),
                 model: mat(Mat4::IDENTITY),
@@ -46,64 +46,48 @@ impl Renderer3D {
                 steps,
                 size: [reach, 0.0, 0.0, 0.0],
             };
-            let (buf, at) = this.small_uniforms(&[(bytemuck::cast_slice(&shader.params), program.source.params_size.max(16) as u64), (engine_bytes(&engine), ENGINE_SIZE)]);
-            let Some(group) = this.user_group(&program, shader, &buf, ENGINE_SIZE, &this.no_order) else { return };
-            let frame = this.frame_group_for(&this.frame_buf, shadow, &hdr.views[*cur], &depth, &this.shared.clear, sky);
-            let pipeline = this.full_pipeline(&program, "ms_fs_post", false);
-            let mut pass = enc.over("r3d-post", &hdr.views[1 - *cur], false);
-            pass.set_pipeline(&pipeline);
-            pass.set_bind_group(0, &frame, &[]);
-            pass.set_bind_group(1, &this.draw_group, &[0]);
-            pass.set_bind_group(2, &this.user_map_groups[&NO_MAPS], &[]);
-            pass.set_bind_group(3, &group, &[at[0], at[1]]);
+            let (buf, at) = self.full_uniforms(program, shader, engine_bytes(&engine));
+            let Some(group) = self.user_group(program, shader, &buf, ENGINE_SIZE, &self.no_order) else { return };
+            let read = self.frame_group_for(&self.post_frame_buf, shadow, &p.arrays[*cur], distance, sky);
+            let mut pass = enc.over(label, &p.views[1 - *cur], false);
+            pass.set_pipeline(&self.full_pipeline(program, "ms_fs_post", false));
+            pass.set_bind_group(0, &read, &[]);
+            pass.set_bind_group(1, &self.draw_group, &[0]);
+            pass.set_bind_group(2, &self.user_map_groups[&NO_MAPS], &[]);
+            pass.set_bind_group(3, &group, &at);
             pass.draw(0..3, 0..1);
             drop(pass);
             *cur = 1 - *cur;
         };
-        // Creases belong to the surfaces, so they darken before the air is laid over them.
-        for p in post {
-            let PostDesc::Ssao { radius, intensity } = p else { continue };
-            let u = [lens, size, [*radius, *intensity, 0.0, 0.0], [0.0; 4]];
-            let passes = &self.shared.passes;
-            passes.post(&self.queue, enc, "fs_ssao", &hdr.views[2], HDR_FORMAT, None, &self.shared.white, &depth, u);
-            passes.post(&self.queue, enc, "fs_ssao_blur", &hdr.views[cur], HDR_FORMAT, Self::blend_state(4), &hdr.views[2], &depth, u);
+        if let Some(air) = plan.air {
+            full(enc, "r3d-air", &air.shader, air.steps, air.reach, &mut cur);
         }
-        if let Some(air) = air {
-            full(self, enc, &air.shader, air.steps, air.reach, &mut cur);
-        }
-        for p in post {
-            match p {
-                PostDesc::Shader(shader) => full(self, enc, shader, 0, 0.0, &mut cur),
+        let [width, height, ..] = frame.viewport;
+        for post in &scene.settings.post {
+            match post {
+                PostDesc::Shader(shader) => full(enc, "r3d-post", shader, 0, 0.0, &mut cur),
                 PostDesc::Bloom { threshold, strength, radius } => {
-                    let (a, b) = (hdr.views[cur].clone(), hdr.views[1 - cur].clone());
-                    self.bloom(enc, &a, &b, width, height, *threshold, *strength, *radius);
+                    self.bloom(enc, &p.views[cur], &p.views[1 - cur], width as u32, height as u32, *threshold, *strength, *radius);
                     cur = 1 - cur;
                 }
                 // A sampled frame draws its depth of field through the lens (`sample.rs`).
                 PostDesc::Dof { .. } if self.sample.active => {}
                 PostDesc::Dof { focus, aperture, max_blur } => {
-                    let u = [lens, size, [if focus.is_nan() { f.focus } else { *focus }, *aperture, max_blur.max(0.0) * height as f32, 0.0], [0.0; 4]];
-                    self.shared.passes.post(&self.queue, enc, "fs_dof", &hdr.views[1 - cur], HDR_FORMAT, None, &hdr.views[cur], &depth, u);
+                    let focus = if focus.is_nan() { eye.position().length() } else { *focus };
+                    let u = [[width, height, 0.0, 0.0], [focus, *aperture, max_blur.max(0.0) * height, 0.0], [0.0; 4]];
+                    passes.post(&self.scratch, enc, "fs_dof", &p.views[1 - cur], HDR_FORMAT, None, &p.views[cur], distance, u);
                     cur = 1 - cur;
                 }
-                // Already drawn, drawn over the finished picture, or shaded with the surfaces.
+                // Shaded with the surfaces, or drawn over the finished picture.
                 PostDesc::Ssao { .. } | PostDesc::Outline { .. } | PostDesc::Ssr { .. } => {}
             }
         }
-        let frame = self.frame_group_for(&self.post_frame_buf, shadow, &hdr.views[cur], &depth, &self.shared.clear, &sky);
-        let pipeline = self.shared.passes.tonemap_pipeline(&self.shared.frame_layout, self.format);
-        {
-            let mut pass = enc.over("r3d-tonemap", target, false);
-            pass.set_pipeline(&pipeline);
-            pass.set_bind_group(0, &frame, &[]);
-            pass.draw(0..3, 0..1);
-        }
-        self.hdr = Some(hdr);
+        passes.present(&self.scratch, enc, target, self.format, &Present { picture: Some(&p.views[cur]), ..present });
     }
 
     /// Draws which object each pixel shows, then a line where they change.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn draw_outline(&mut self, enc: &mut Recorder, target: &wgpu::TextureView, width: u32, height: u32, frame: &wgpu::BindGroup, items: &[&Item], meshes: &[GpuMesh], users: &[Option<UserDraw>], color: Vec4, thickness: f32) {
+    pub(super) fn draw_outline(&mut self, enc: &mut Recorder, target: &wgpu::TextureView, width: u32, height: u32, f: &Frame, color: Vec4, thickness: f32) {
         if thickness <= 0.0 || color.w <= 0.0 {
             return;
         }
@@ -146,11 +130,11 @@ impl Renderer3D {
                     stencil_ops: None,
                 }),
             );
-            pass.set_bind_group(0, frame, &[]);
-            for it in items {
+            pass.set_bind_group(0, &f.standins, &[]);
+            for it in f.draws.items().filter(|it| it.solid) {
                 match it.user {
                     Some(u) => {
-                        let Some(d) = &users[u] else { continue };
+                        let Some(d) = &f.users[u] else { continue };
                         let pipeline = {
                             let mut hash = std::collections::hash_map::DefaultHasher::new();
                             ("ids", it.pipe).hash(&mut hash);
@@ -170,22 +154,15 @@ impl Renderer3D {
                         pass.set_bind_group(2, &self.map_groups[&it.maps], &[]);
                     }
                 }
-                pass.set_bind_group(1, &self.draw_group, &[(it.uniform as u64 * DRAW_STRIDE) as u32]);
-                let g = &self.geoms[&it.geom];
-                let mesh = it.mesh.map(|m| &meshes[m]);
-                pass.set_vertex_buffer(0, mesh.map_or(&g.vbuf, |m| &m.vertices).slice(..));
-                pass.set_vertex_buffer(1, if mesh.is_some_and(|m| !m.colored) { self.shared.white_color.slice(..) } else { g.cbuf.slice(..) });
-                pass.set_vertex_buffer(2, self.inst_buf.slice(..));
-                draw_geometry(&mut pass, g, mesh, it.range, it.first_instance, it.instances, it.indirect.as_ref());
+                self.draw_mesh(&mut pass, f, it);
             }
         }
-        let u = [[0.0; 4], [width as f32, height as f32, 0.0, 0.0], [thickness * 0.5 * k as f32, k as f32, 0.0, 0.0], color.to_array()];
+        let u = [[width as f32, height as f32, 0.0, 0.0], [thickness * 0.5 * k as f32, k as f32, 0.0, 0.0], color.to_array()];
         let over = wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING;
-        self.shared.passes.post(&self.queue, enc, "fs_outline", target, self.format, Some(over), &self.shared.white, &ids.view, u);
+        self.shared.passes.post(&self.scratch, enc, "fs_outline", target, self.format, Some(over), &self.shared.white, &ids.view, u);
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn bloom(&mut self, enc: &mut Recorder, src: &wgpu::TextureView, out: &wgpu::TextureView, width: u32, height: u32, threshold: f32, strength: f32, radius: f32) {
+    pub(super) fn ensure_bloom(&mut self, width: u32, height: u32) {
         // Six halvings, as far as the image allows.
         let mut sizes = Vec::new();
         let (mut w, mut h) = (width, height);
@@ -228,23 +205,28 @@ impl Renderer3D {
                     .collect(),
             );
         }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn bloom(&self, enc: &mut Recorder, src: &wgpu::TextureView, out: &wgpu::TextureView, width: u32, height: u32, threshold: f32, strength: f32, radius: f32) {
         let levels = self.bloom.as_ref().unwrap();
+        let size = |i: usize| (levels[i].0.width(), levels[i].0.height());
         let p = &self.shared.passes;
         let texel = |w: u32, h: u32| [1.0 / w as f32, 1.0 / h as f32, 0.0, 0.0];
         let a = [threshold.max(0.0), strength.max(0.0), radius.clamp(0.0, 1.0), 0.0];
-        p.draw(&self.queue, enc, "fs_bloom_bright", &levels[0].1, src, &self.shared.white, &p.linear, a, texel(width, height));
+        p.draw(&self.scratch, enc, "fs_bloom_bright", &levels[0].1, src, &self.shared.white, &p.linear, a, texel(width, height));
         for i in 1..levels.len() {
-            let (w, h) = sizes[i - 1];
-            p.draw(&self.queue, enc, "fs_bloom_down", &levels[i].1, &levels[i - 1].1, &self.shared.white, &p.linear, a, texel(w, h));
+            let (w, h) = size(i - 1);
+            p.draw(&self.scratch, enc, "fs_bloom_down", &levels[i].1, &levels[i - 1].1, &self.shared.white, &p.linear, a, texel(w, h));
         }
         // Up again: each level blended with the one under it, into its second texture.
         let last = levels.len() - 1;
         for i in (0..last).rev() {
             let below = if i + 1 == last { &levels[last].1 } else { &levels[i + 1].3 };
-            let (w, h) = sizes[i + 1];
-            p.draw(&self.queue, enc, "fs_bloom_up", &levels[i].3, below, &levels[i].1, &p.linear, a, texel(w, h));
+            let (w, h) = size(i + 1);
+            p.draw(&self.scratch, enc, "fs_bloom_up", &levels[i].3, below, &levels[i].1, &p.linear, a, texel(w, h));
         }
         let glow = if last == 0 { &levels[0].1 } else { &levels[0].3 };
-        p.draw(&self.queue, enc, "fs_bloom_add", out, glow, src, &p.linear, a, texel(width, height));
+        p.draw(&self.scratch, enc, "fs_bloom_add", out, glow, src, &p.linear, a, texel(width, height));
     }
 }

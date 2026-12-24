@@ -27,6 +27,7 @@ pub(super) struct ShadowU {
 pub(super) struct FrameU {
     pub(super) view: [[f32; 4]; 4],
     pub(super) proj: [[f32; 4]; 4],
+    pub(super) unview: [[f32; 4]; 4],
     pub(super) camera: [f32; 4],
     pub(super) camera_dir: [f32; 4],
     pub(super) ambient: [f32; 4],
@@ -35,11 +36,8 @@ pub(super) struct FrameU {
     pub(super) fog_params: [f32; 4],
     pub(super) tone: [f32; 4],
     pub(super) viewport: [f32; 4],
-    /// Transmission target width, height, present; w = 1 for linear output
-    /// (the transmission pre-pass: no tone mapping, no sRGB encode).
-    pub(super) trans: [f32; 4],
-    /// Linear rgb behind everything; w: levels of the sky's map.
-    pub(super) backdrop: [f32; 4],
+    /// Where the layers array holds the indirect light, the mirror's picture and the opaque scene; -1 for none.
+    pub(super) places: [f32; 4],
     /// A mirror pass cuts what is under this plane (normal, offset).
     pub(super) clip_plane: [f32; 4],
     /// Screen-space reflections: reach (0 off), thickness, strength; w a mirror pass's fade height (0 none).
@@ -47,6 +45,33 @@ pub(super) struct FrameU {
     pub(super) env_turn: [[f32; 4]; 3],
     pub(super) lights: [LightU; MAX_LIGHTS],
     pub(super) shadows: [ShadowU; MAX_SHADOWS],
+}
+
+impl FrameU {
+    pub(super) fn new(settings: &Settings, eye: &Eye, lighting: &Lighting, sky: bool, width: u32, height: u32) -> FrameU {
+        let turn = settings.env_rotation.transpose();
+        let env = if sky { Vec3::splat(settings.env_intensity) } else { settings.environment.unwrap_or(Vec3::ZERO) };
+        let fog = if settings.fog > 0 { Vec3::from_array(settings.fog_color.to_array().map(srgb_to_linear)) } else { Vec3::ZERO };
+        FrameU {
+            view: mat(eye.view),
+            proj: mat(eye.proj),
+            unview: mat(eye.world),
+            camera: v4(eye.position(), if eye.ortho { 1.0 } else { 0.0 }),
+            camera_dir: v4(eye.world.z_axis.truncate().normalize_or_zero(), settings.env_blur),
+            ambient: v4(lighting.ambient, 0.0),
+            env: v4(env, if sky { 2.0 } else if settings.environment.is_some() { 1.0 } else { 0.0 }),
+            fog: v4(fog, settings.fog as f32),
+            fog_params: [settings.fog_near, settings.fog_far, settings.fog_density, sky::SKY_LEVELS as f32],
+            tone: [settings.tone as u32 as f32, settings.exposure, if settings.shadows { 1.0 } else { 0.0 }, lighting.count as f32],
+            viewport: [width as f32, height as f32, 1.0 / width as f32, 1.0 / height as f32],
+            places: [-1.0; 4],
+            clip_plane: [0.0; 4],
+            reflections: [0.0; 4],
+            env_turn: [v4(turn.x_axis, 0.0), v4(turn.y_axis, 0.0), v4(turn.z_axis, 0.0)],
+            lights: lighting.lights,
+            shadows: lighting.shadows,
+        }
+    }
 }
 
 #[repr(C)]
@@ -100,6 +125,11 @@ pub(super) const F_GRADIENT: u32 = 32768;
 pub(super) const F_GRADIENT_FLIP_Y: u32 = 65536;
 /// The other maps' flags, from this bit on, in `MaterialDesc::maps`'s order.
 pub(super) const F_NORMAL_MAP: u32 = 131072;
+
+/// In the depth and normal pass, so the indirect layer is about this surface.
+pub(super) const F_INDIRECT: u32 = 1 << 23;
+/// Blended by its colour alone: not premultiplied.
+pub(super) const F_STRAIGHT: u32 = 1 << 24;
 
 pub(super) fn mat(m: Mat4) -> [[f32; 4]; 4] {
     m.to_cols_array_2d()

@@ -32,6 +32,11 @@ pub(super) struct LayersU {
 }
 
 impl LayersU {
+    /// Noise or a triplanar map changes the roughness from place to place.
+    pub(super) fn varies_roughness(&self) -> bool {
+        self.feat[0] & ((G_TRIPLANAR | G_NOISE) << 1) != 0
+    }
+
     pub(super) fn displaced(&self) -> bool {
         self.feat[0] & G_DISPLACEMENT != 0
     }

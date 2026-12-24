@@ -84,12 +84,12 @@ impl Renderer3D {
             let w = source.width().clamp(512, 4096);
             let target = self.sky_target(w, w / 2);
             let sh = &self.shared;
-            sh.passes.draw(&self.queue, enc, "fs_copy", &target.levels[0], &view, &sh.white, &sh.sky_sampler, [0.0; 4], [0.0; 4]);
+            sh.passes.draw(&self.scratch, enc, "fs_copy", &target.levels[0], &view, &sh.white, &sh.sky_sampler, [0.0; 4], [0.0; 4]);
             let texels = (source.width() * source.height()) as f32;
             for l in 1..SKY_LEVELS as usize {
                 // A sharper level is larger and its lobe narrower: fewer samples do.
                 let samples = [16.0, 32.0, 64.0, 128.0, 256.0][(l - 1).min(4)];
-                sh.passes.draw(&self.queue, enc, "fs_prefilter", &target.levels[l], &view, &sh.white, &sh.sky_sampler, [Self::level_roughness(l), samples, texels, 0.0], [0.0; 4]);
+                sh.passes.draw(&self.scratch, enc, "fs_prefilter", &target.levels[l], &view, &sh.white, &sh.sky_sampler, [Self::level_roughness(l), samples, texels, 0.0], [0.0; 4]);
             }
             self.env_maps.insert(id, EnvMap::Filtered(target));
         }
@@ -110,24 +110,19 @@ impl Renderer3D {
             self.sky = Some(self.sky_target(SKY_SIZE.0, SKY_SIZE.1));
         }
         let engine: [f32; 8] = [shader.time, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
-        let params: &[u8] = bytemuck::cast_slice(&shader.params);
-        let (buf, at) = self.small_uniforms(&[(params, program.source.params_size.max(16) as u64), (bytemuck::cast_slice(&engine), 32)]);
+        let (buf, at) = self.full_uniforms(&program, shader, bytemuck::cast_slice(&engine));
         let group = self.user_group(&program, shader, &buf, 32, &self.no_order)?;
         let pipeline = self.full_pipeline(&program, "ms_fs_sky", true);
         let sky = self.sky.as_ref().unwrap();
         {
             let mut pass = enc.over("r3d-sky", &sky.levels[0], false);
             pass.set_pipeline(&pipeline);
-            pass.set_bind_group(0, &group, &[at[0], at[1]]);
+            pass.set_bind_group(0, &group, &at);
             pass.draw(0..3, 0..1);
         }
         for l in 1..SKY_LEVELS as usize {
-            self.shared.passes.draw(&self.queue, enc, "fs_prefilter", &sky.levels[l], &sky.levels[0], &self.shared.white, &self.shared.sky_sampler, [Self::level_roughness(l), 96.0, 0.0, 0.0], [0.0; 4]);
+            self.shared.passes.draw(&self.scratch, enc, "fs_prefilter", &sky.levels[l], &sky.levels[0], &self.shared.white, &self.shared.sky_sampler, [Self::level_roughness(l), 96.0, 0.0, 0.0], [0.0; 4]);
         }
         Some(sky.view.clone())
-    }
-
-    pub(super) fn sky_levels() -> f32 {
-        SKY_LEVELS as f32
     }
 }

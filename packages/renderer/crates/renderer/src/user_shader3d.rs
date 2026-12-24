@@ -357,16 +357,17 @@ const POST_BRIDGE: &str = "struct PostIn {
 @fragment
 fn ms_fs_post(in: ms_FullOut) -> @location(0) vec4f {
     let size = ms_frame.viewport.xy;
-    return clamp(post(PostIn(in.uv, in.pos.xy, size, ms_engine.time, textureSampleLevel(ms_trans_tex, ms_trans_sampler, in.uv, 0.0))), vec4f(0.0), vec4f(60000.0));
+    return clamp(post(PostIn(in.uv, in.pos.xy, size, ms_engine.time, ms_layer_at(ms_frame.places.z, in.uv, 0.0))), vec4f(0.0), vec4f(60000.0));
 }
 ";
 
 const AIR_BRIDGE: &str = "@fragment
 fn ms_fs_post(in: ms_FullOut) -> @location(0) vec4f {
-    let behind = textureSampleLevel(ms_trans_tex, ms_trans_sampler, in.uv, 0.0);
-    let dir_view = vec3f((in.uv.x * 2.0 - 1.0) / ms_frame.proj[0][0], (1.0 - in.uv.y * 2.0) / ms_frame.proj[1][1], -1.0);
-    let toward = normalize((transpose(ms_frame.view) * vec4f(dir_view, 0.0)).xyz);
-    let far = min(scene_depth(in.uv) * length(dir_view), ms_engine.size.x);
+    let behind = ms_layer_at(ms_frame.places.z, in.uv, 0.0);
+    let dir_view = vec3f((in.uv.x * 2.0 - 1.0 + ms_frame.proj[2][0]) / ms_frame.proj[0][0], (1.0 - in.uv.y * 2.0 + ms_frame.proj[2][1]) / ms_frame.proj[1][1], -1.0);
+    let ray = (ms_frame.unview * vec4f(dir_view, 0.0)).xyz;
+    let toward = normalize(ray);
+    let far = min(scene_depth(in.uv) * length(ray), ms_engine.size.x);
     let steps = clamp(ms_engine.steps, 1u, 512u);
     let jitter = ms_interleaved_gradient_noise(in.pos.xy);
     var seen = vec3f(0.0);

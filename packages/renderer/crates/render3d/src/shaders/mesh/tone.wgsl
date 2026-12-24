@@ -108,6 +108,10 @@ fn tone_map(c: vec3<f32>) -> vec3<f32> {
     }
 }
 
+fn srgb_eotf(c: vec3<f32>) -> vec3<f32> {
+    return select(pow((c + 0.055) / 1.055, vec3<f32>(2.4)), c / 12.92, c <= vec3<f32>(0.04045));
+}
+
 fn srgb_oetf(c: vec3<f32>) -> vec3<f32> {
     let hi = pow(c, vec3<f32>(0.41666)) * 1.055 - vec3<f32>(0.055);
     let lo = c * 12.92;

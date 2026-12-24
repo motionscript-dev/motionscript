@@ -156,6 +156,7 @@ fn the_mesh_module_is_every_part_and_validates() {
     for path in sources().iter().filter(|p| is_mesh_part(p)) {
         assert!(module.contains(&fs::read_to_string(path).unwrap()), "{} is not in the module", path.display());
     }
+    validate("present", ms_render3d::hooks::PRESENT_WGSL).unwrap();
 }
 
 #[test]

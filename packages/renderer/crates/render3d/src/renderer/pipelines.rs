@@ -13,8 +13,7 @@ pub(super) struct PipeKey {
     pub(super) depth_write: bool,
     pub(super) depth_test: bool,
     pub(super) background: bool,
-    /// Drawn into the transmission target (half float) instead of the output format.
-    pub(super) hdr: bool,
+    pub(super) into: Into,
     /// `polygonOffset` as depth bias: (constant, slope scale's bits), signs
     /// flipped for reversed Z; (0, 0) when unset.
     pub(super) bias: (i32, u32),
@@ -23,33 +22,47 @@ pub(super) struct PipeKey {
     pub(super) reflections: bool,
 }
 
-impl Renderer3D {
-    pub(super) fn pipeline(&mut self, key: PipeKey) {
-        if !self.pipelines.contains_key(&key) {
-            let format = if key.hdr { HDR_FORMAT } else { self.format };
-            let p = self.shared.pipeline(key, format);
-            self.pipelines.insert(key, p);
-        }
-    }
+/// The pass a pipeline draws in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum Into {
+    /// Linear light, multisampled.
+    Scene,
+    /// The same, with what of it the tone curve leaves alone in a second target.
+    Marked,
+    /// View normal and distance, one sample.
+    Prepass,
+}
 
-    pub(super) fn blend_state(blend: u8) -> Option<wgpu::BlendState> {
-        use wgpu::{BlendComponent as C, BlendFactor as F, BlendOperation as Op};
-        let c = |s, d| C { src_factor: s, dst_factor: d, operation: Op::Add };
-        match blend {
-            // three: blendFuncSeparate(SRC_ALPHA, ONE_MINUS_SRC_ALPHA, ONE, ONE_MINUS_SRC_ALPHA)
-            1 => Some(wgpu::BlendState { color: c(F::SrcAlpha, F::OneMinusSrcAlpha), alpha: c(F::One, F::OneMinusSrcAlpha) }),
-            2 => Some(wgpu::BlendState { color: c(F::SrcAlpha, F::One), alpha: c(F::SrcAlpha, F::One) }),
-            3 => Some(wgpu::BlendState { color: c(F::Zero, F::OneMinusSrc), alpha: c(F::Zero, F::One) }),
-            4 => Some(wgpu::BlendState { color: c(F::Zero, F::Src), alpha: c(F::Zero, F::SrcAlpha) }),
-            _ => None,
-        }
+/// What a source is laid over in linear light: premultiplied, except a blend by colour alone.
+fn blend_state(blend: u8) -> Option<wgpu::BlendState> {
+    use wgpu::{BlendComponent as C, BlendFactor as F, BlendOperation as Op};
+    let c = |s, d| C { src_factor: s, dst_factor: d, operation: Op::Add };
+    let both = |c: C| Some(wgpu::BlendState { color: c, alpha: c });
+    match blend {
+        1 => both(c(F::One, F::OneMinusSrcAlpha)),
+        2 => both(c(F::One, F::One)),
+        3 => Some(wgpu::BlendState { color: c(F::Zero, F::OneMinusSrc), alpha: c(F::Zero, F::One) }),
+        4 => Some(wgpu::BlendState { color: c(F::Zero, F::Src), alpha: c(F::Zero, F::SrcAlpha) }),
+        _ => None,
+    }
+}
+
+fn marks_blend(blend: u8) -> Option<wgpu::BlendState> {
+    use wgpu::{BlendComponent as C, BlendFactor as F, BlendOperation as Op};
+    let keep = C { src_factor: F::Zero, dst_factor: F::One, operation: Op::Add };
+    if blend > 2 { Some(wgpu::BlendState { color: keep, alpha: keep }) } else { blend_state(blend) }
+}
+
+impl Renderer3D {
+    pub(super) fn pipeline(&self, key: PipeKey) -> wgpu::RenderPipeline {
+        self.pipelines.borrow_mut().entry(key).or_insert_with(|| self.shared.pipeline(key)).clone()
     }
 }
 
 impl Shared3D {
-    pub(super) fn pipeline(&self, key: PipeKey, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
+    pub(super) fn pipeline(&self, key: PipeKey) -> wgpu::RenderPipeline {
         let mut cache = self.pipelines.lock().unwrap();
-        cache.entry((key, format)).or_insert_with(|| self.make_pipeline(key, format)).clone()
+        cache.entry(key).or_insert_with(|| self.make_pipeline(key, &self.pipe_layout, &self.module, "")).clone()
     }
 
     pub(super) fn shadow_pipeline(&self, key: (u8, bool, VertexShape)) -> wgpu::RenderPipeline {
@@ -57,20 +70,25 @@ impl Shared3D {
         cache.entry(key).or_insert_with(|| self.make_shadow_pipeline(key.0, key.1, key.2)).clone()
     }
 
-    pub(super) fn make_pipeline(&self, key: PipeKey, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
-        self.make_pipeline_with(key, format, &self.pipe_layout, &self.module, if key.background { "vs_background" } else { "vs_main" }, "fs_main", "REFLECTIONS")
-    }
-
-    /// `reflections`: the module's name for `REFLECTIONS`, set from the key.
-    pub(super) fn make_pipeline_with(&self, key: PipeKey, format: wgpu::TextureFormat, layout: &wgpu::PipelineLayout, module: &wgpu::ShaderModule, vs: &str, fs: &str, reflections: &str) -> wgpu::RenderPipeline {
+    /// `prefix`: what the module's names begin with (`ms_` in a user shader's).
+    pub(super) fn make_pipeline(&self, key: PipeKey, layout: &wgpu::PipelineLayout, module: &wgpu::ShaderModule, prefix: &str) -> wgpu::RenderPipeline {
         let layouts = user::vertex_layouts(key.shape);
         let buffers: &[Option<wgpu::VertexBufferLayout>] = if key.background { &[] } else { &layouts };
+        let target = |format, blend| Some(wgpu::ColorTargetState { format, blend, write_mask: wgpu::ColorWrites::ALL });
+        let color = target(HDR_FORMAT, blend_state(key.blend));
+        let (entry, targets) = match key.into {
+            Into::Scene => ("fs_main", vec![color]),
+            Into::Marked => ("fs_marked", vec![color, target(MARKS_FORMAT, marks_blend(key.blend))]),
+            Into::Prepass => ("fs_prepass", vec![target(NORMAL_FORMAT, None), target(DISTANCE_FORMAT, None)]),
+        };
+        let reflections = format!("{prefix}REFLECTIONS");
+        let constants = [(reflections.as_str(), if key.reflections { 1.0 } else { 0.0 })];
         self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("r3d-mesh"),
             layout: Some(layout),
             vertex: wgpu::VertexState {
                 module,
-                entry_point: Some(vs),
+                entry_point: Some(&format!("{prefix}{}", if key.background { "vs_background" } else { "vs_main" })),
                 compilation_options: Default::default(),
                 buffers,
             },
@@ -93,19 +111,12 @@ impl Shared3D {
                 stencil: Default::default(),
                 bias: wgpu::DepthBiasState { constant: key.bias.0, slope_scale: f32::from_bits(key.bias.1), clamp: 0.0 },
             }),
-            multisample: wgpu::MultisampleState { count: SAMPLE_COUNT, mask: !0, alpha_to_coverage_enabled: false },
+            multisample: wgpu::MultisampleState { count: if key.into == Into::Prepass { 1 } else { SAMPLE_COUNT }, mask: !0, alpha_to_coverage_enabled: false },
             fragment: Some(wgpu::FragmentState {
                 module,
-                entry_point: Some(fs),
-                compilation_options: wgpu::PipelineCompilationOptions {
-                    constants: &[(reflections, if key.reflections { 1.0 } else { 0.0 })],
-                    ..Default::default()
-                },
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: Renderer3D::blend_state(key.blend),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
+                entry_point: Some(&format!("{prefix}{entry}")),
+                compilation_options: wgpu::PipelineCompilationOptions { constants: &constants, ..Default::default() },
+                targets: &targets,
             }),
             multiview_mask: None,
             cache: None,
@@ -153,7 +164,7 @@ impl Shared3D {
         });
         self.id_pipelines
             .borrow_mut()
-            .entry(PipeKey { blend: 0, depth_write: true, depth_test: true, hdr: false, ..key })
+            .entry(PipeKey { blend: 0, depth_write: true, depth_test: true, into: Into::Scene, reflections: false, ..key })
             .or_insert_with(|| self.make_id_pipeline(key, &self.pipe_layout, module, "vs_main", "fs_id"))
             .clone()
     }
@@ -203,5 +214,4 @@ impl Shared3D {
             })
         }
     }
-
 }

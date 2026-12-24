@@ -1,12 +1,6 @@
-// Forward shading for every Scene3D drawable, ported from three.js r185's
-// meshbasic / meshphysical / meshnormal / shadow / sprite programs: the same
-// BRDF (GGX + DFG multiscatter), the same light loops, PCF shadows with the
-// same Vogel/IGN kernel, then tone mapping -> sRGB encode -> fog, in three's
-// order (fog mixes after encoding, as three does).
-//
-// Lighting runs in world space; three works in view space, which only
-// changes rounding. geometryRoughness uses view-space normal derivatives as
-// three does, since its per-component max isn't rotation invariant.
+// Forward shading for every Scene3D drawable, in world space and linear light. The BRDF (GGX + DFG multiscatter)
+// and the punctual lights are three.js r185's. geometryRoughness uses view-space normal derivatives, since its
+// per-component max isn't rotation invariant.
 
 const PI: f32 = 3.141592653589793;
 const RECIPROCAL_PI: f32 = 0.3183098861837907;
@@ -39,6 +33,8 @@ struct ShadowU {
 struct FrameU {
     view: mat4x4<f32>,
     proj: mat4x4<f32>,
+    // view to world. A sampled lens shears the view, so its transpose is not its inverse.
+    unview: mat4x4<f32>,
     // world position; w = 1 for an orthographic camera
     camera: vec4<f32>,
     // world-space +Z of the camera (the view direction three uses when orthographic); w = the background's blur
@@ -46,20 +42,16 @@ struct FrameU {
     ambient: vec4<f32>,
     // uniform environment radiance; w = 1 when present, 2 when a sky's map is (rgb its intensity)
     env: vec4<f32>,
-    // rgb, w = kind (0 none, 1 linear, 2 exp2)
+    // linear rgb (what lies behind everything; black without fog), w = kind (0 none, 1 linear, 2 exp2)
     fog: vec4<f32>,
-    // near, far, density
+    // near, far, density, levels of the sky's map
     fog_params: vec4<f32>,
     // mapping, exposure, shadows on, light count
     tone: vec4<f32>,
     // width, height, 1/width, 1/height
     viewport: vec4<f32>,
-    // transmission target width, height, present; w = 1: linear output
-    // (the transmission pre-pass), no sRGB encode; w = 2: linear output for post,
-    // fog mixed in linear light; w = 3: linear without fog
-    trans: vec4<f32>,
-    // linear rgb behind everything (the fog's colour); w = levels of the sky map
-    backdrop: vec4<f32>,
+    // where `layers` holds the indirect light, the mirror's picture and the opaque scene; -1 when this frame has none
+    places: vec4<f32>,
     // a mirror pass's plane (normal, offset): what is under it is cut
     clip_plane: vec4<f32>,
     // screen-space reflections: reach (0 off), thickness, strength; w: a mirror pass's fade height (0 none)
@@ -138,6 +130,10 @@ const F_METALNESS_MAP: u32 = 524288u;
 const F_EMISSION_MAP: u32 = 1048576u;
 const F_AO_MAP: u32 = 2097152u;
 const F_ALPHA_MAP: u32 = 4194304u;
+// In the depth and normal pass, so the indirect layer is about this surface.
+const F_INDIRECT: u32 = 8388608u;
+// Blended by its colour alone (subtractive, multiply): not premultiplied.
+const F_STRAIGHT: u32 = 16777216u;
 
 // draw.feat.x
 const G_SHEEN: u32 = 1u;
@@ -155,12 +151,13 @@ const G_NOISE: u32 = 4096u;
 @group(0) @binding(2) var lin_sampler: sampler;
 @group(0) @binding(3) var shadow_tex: texture_depth_2d_array;
 @group(0) @binding(4) var shadow_sampler: sampler_comparison;
-@group(0) @binding(5) var trans_tex: texture_2d<f32>;
-@group(0) @binding(6) var trans_sampler: sampler;
+// What the frame's earlier passes drew, by `frame.places`: linear, premultiplied, with mips.
+@group(0) @binding(5) var layers: texture_2d_array<f32>;
+@group(0) @binding(6) var mip_sampler: sampler;
+// The opaque scene's view distance.
 @group(0) @binding(7) var depth_tex: texture_2d<f32>;
-@group(0) @binding(8) var mirror_tex: texture_2d<f32>;
-@group(0) @binding(9) var sky_tex: texture_2d<f32>;
-@group(0) @binding(10) var sky_sampler: sampler;
+@group(0) @binding(8) var sky_tex: texture_2d<f32>;
+@group(0) @binding(9) var sky_sampler: sampler;
 @group(1) @binding(0) var<uniform> draw: DrawU;
 @group(2) @binding(0) var map_tex: texture_2d<f32>;
 @group(2) @binding(1) var map_sampler: sampler;

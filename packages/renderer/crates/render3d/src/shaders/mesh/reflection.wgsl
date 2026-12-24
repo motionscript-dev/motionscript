@@ -1,59 +1,14 @@
-// ─── Transmission (transmission_pars_fragment) ──────────────────────────────
-
-fn w0(a: f32) -> f32 { return (1.0 / 6.0) * (a * (a * (-a + 3.0) - 3.0) + 1.0); }
-fn w1(a: f32) -> f32 { return (1.0 / 6.0) * (a * a * (3.0 * a - 6.0) + 4.0); }
-fn w2(a: f32) -> f32 { return (1.0 / 6.0) * (a * (a * (-3.0 * a + 3.0) + 3.0) + 1.0); }
-fn w3(a: f32) -> f32 { return (1.0 / 6.0) * (a * a * a); }
-fn g0(a: f32) -> f32 { return w0(a) + w1(a); }
-fn g1(a: f32) -> f32 { return w2(a) + w3(a); }
-fn h0(a: f32) -> f32 { return -1.0 + w1(a) / (w0(a) + w1(a)); }
-fn h1(a: f32) -> f32 { return 1.0 + w3(a) / (w2(a) + w3(a)); }
-
-fn bicubic(t: texture_2d<f32>, uv0: vec2<f32>, size: vec2<f32>, lod: f32) -> vec4<f32> {
-    let texel = 1.0 / size;
-    let uv = uv0 * size + 0.5;
-    let iuv = floor(uv);
-    let fuv = fract(uv);
-    let g0x = g0(fuv.x);
-    let g1x = g1(fuv.x);
-    let h0x = h0(fuv.x);
-    let h1x = h1(fuv.x);
-    let h0y = h0(fuv.y);
-    let h1y = h1(fuv.y);
-    let p0 = (vec2<f32>(iuv.x + h0x, iuv.y + h0y) - 0.5) * texel;
-    let p1 = (vec2<f32>(iuv.x + h1x, iuv.y + h0y) - 0.5) * texel;
-    let p2 = (vec2<f32>(iuv.x + h0x, iuv.y + h1y) - 0.5) * texel;
-    let p3 = (vec2<f32>(iuv.x + h1x, iuv.y + h1y) - 0.5) * texel;
-    return g0(fuv.y) * (g0x * textureSampleLevel(t, trans_sampler, p0, lod) + g1x * textureSampleLevel(t, trans_sampler, p1, lod))
-        + g1(fuv.y) * (g0x * textureSampleLevel(t, trans_sampler, p2, lod) + g1x * textureSampleLevel(t, trans_sampler, p3, lod));
-}
-
-// A mipmapped image (the opaque scene, or the mirror's) at a fractional level, smoothed between texels.
-fn texture_bicubic(t: texture_2d<f32>, uv: vec2<f32>, lod: f32) -> vec4<f32> {
-    let levels = i32(textureNumLevels(t)) - 1;
-    let lf = min(i32(floor(lod)), levels);
-    let lc = min(i32(ceil(lod)), levels);
-    let f_size = vec2<f32>(textureDimensions(t, lf));
-    let c_size = vec2<f32>(textureDimensions(t, lc));
-    let fs = bicubic(t, uv, f_size, f32(lf));
-    let cs = bicubic(t, uv, c_size, f32(lc));
-    return mix(fs, cs, fract(lod));
-}
-
 // ─── Reflections ────────────────────────────────────────────────────────────
 
 // Off in a pipeline whose frame reflects nothing, which compiles their code out: a software adapter pays for it unrun.
 override REFLECTIONS: bool = true;
-
-// In a mirror pass that fades (`frame.reflections.w`), how much of this fragment is kept, by its height off the mirror.
-var<private> mirror_keep: f32 = 1.0;
 
 // The mirror's picture at this pixel (a point on the plane is its own reflection, so it lies under the same pixel),
 // blurred by roughness through its mips. Premultiplied: alpha is how much is covered, the rest is the environment.
 // `bend` shifts it as a normal map tilts the surface.
 fn mirror_at(frag: vec2<f32>, bend: vec2<f32>, roughness: f32) -> vec4<f32> {
     let uv = clamp(frag * frame.viewport.zw + bend, vec2<f32>(0.0), vec2<f32>(1.0));
-    return texture_bicubic(mirror_tex, uv, log2(max(frame.viewport.x, frame.viewport.y)) * saturate(roughness));
+    return layer_bicubic(frame.places.y, uv, log2(max(frame.viewport.x, frame.viewport.y)) * saturate(roughness));
 }
 
 // What the environment's `env` along `reflect(-v, n)` gives way to: this surface's mirror, or the traced scene. `tilt`
@@ -86,7 +41,7 @@ fn scene_distance(s: vec2<f32>) -> f32 {
 }
 
 // Screen-space reflection: the reflected ray `r` from `p` marched over the opaque scene's view distance (`depth_tex`,
-// reversed-Z already undone) and read from its picture (`trans_tex`), blurred by roughness and how far the ray went.
+// reversed-Z already undone) and read from its picture (the capture layer), blurred by roughness and how far the ray went.
 // Alpha is how far to trust it: none where the ray misses, leaves the picture, turns back toward the camera or the
 // surface is too rough for one ray to stand for its lobe.
 fn trace_reflection(p: vec3<f32>, r: vec3<f32>, v: vec3<f32>, roughness: f32, frag: vec2<f32>) -> vec4<f32> {
@@ -158,7 +113,7 @@ fn trace_reflection(p: vec3<f32>, r: vec3<f32>, v: vec3<f32>, roughness: f32, fr
     // The lobe's width where the ray lands, in pixels: how far the picture is blurred.
     let spread = reach * landed.x * roughness * roughness * 1.5;
     let px = spread * frame.proj[1][1] * 0.5 * size.y / select(max(landed.y, 1e-4), 1.0, frame.camera.w > 0.5);
-    let c = texture_bicubic(trans_tex, uv, log2(max(px, 1.0)));
+    let c = layer_bicubic(frame.places.z, uv, log2(max(px, 1.0)));
     let edge = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
     let trust = smoothstep(0.0, 0.08, edge) * (1.0 - smoothstep(0.8, 1.0, landed.x)) * rough * toward * saturate(c.a * 2.0);
     return vec4<f32>(c.rgb / max(c.a, 1e-3), trust);
