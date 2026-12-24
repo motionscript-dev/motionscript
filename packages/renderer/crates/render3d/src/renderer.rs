@@ -43,6 +43,7 @@ mod packs;
 mod pipelines;
 mod plan;
 mod scene_passes;
+mod shadows;
 mod shared;
 mod stack;
 mod targets;
@@ -57,7 +58,7 @@ use effects::IdTarget;
 use environment::{EnvPasses, Environments, turned};
 use indirect::{IndirectPasses, Occlusion};
 use lights::Lighting;
-use looks::{BACKGROUND, Look, does, shadow_cull};
+use looks::{BACKGROUND, Look, does};
 use materials::*;
 use meshes::{GpuGeom, GpuLaid, Mode, draw_geometry};
 use mirror::{Mirror, Stand};
@@ -88,7 +89,7 @@ const NORMAL_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgb10a2Unorm;
 const DISTANCE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
 const MAX_LIGHTS: usize = 16;
 const MAX_SHADOWS: usize = 4;
-/// Shadow-map array layers: a point light takes six (its cube faces).
+/// Shadow-map array layers: a lamp takes six (its cube faces), a sun up to four.
 const MAX_SHADOW_LAYERS: usize = MAX_SHADOWS * 6;
 
 /// Cube faces of a point shadow (+X -X +Y -Y +Z -Z): forward and up. The
@@ -102,6 +103,8 @@ const CUBE_FACES: [(Vec3, Vec3); 6] = [
     (Vec3::Z, Vec3::Y),
     (Vec3::NEG_Z, Vec3::Y),
 ];
+/// The map size (`low` quality) that blurs with five samples of one width.
+const FEW_SAMPLES: u32 = 512;
 const UNIFORM_STRIDE: u64 = 256;
 /// A draw's uniform block's place in the buffer of them (`DrawU` outgrew one 256-byte step).
 const DRAW_STRIDE: u64 = (std::mem::size_of::<DrawU>() as u64).div_ceil(UNIFORM_STRIDE) * UNIFORM_STRIDE;
@@ -141,8 +144,7 @@ pub struct Renderer3D {
     inst_buf: wgpu::Buffer,
     inst_cap: u64,
     shadow_pass_buf: wgpu::Buffer,
-    /// The shadow-map array: its texture, array view, layers, size and per-layer views.
-    shadow_tex: Option<(wgpu::Texture, wgpu::TextureView, u32, u32, Vec<wgpu::TextureView>)>,
+    shadow_maps: Option<targets::ShadowMaps>,
     draw_group: wgpu::BindGroup,
     shadow_group: wgpu::BindGroup,
     target: Option<SceneTarget>,
@@ -221,8 +223,8 @@ impl Drop for Renderer3D {
             g.ibuf.destroy();
             g.deform.iter().for_each(DeformSource::destroy);
         }
-        if let Some((t, ..)) = &self.shadow_tex {
-            t.destroy();
+        if let Some(m) = &self.shadow_maps {
+            m.texture.destroy();
         }
     }
 }
@@ -281,7 +283,7 @@ impl Renderer3D {
             inst_buf,
             inst_cap,
             shadow_pass_buf,
-            shadow_tex: None,
+            shadow_maps: None,
             draw_group,
             shadow_group,
             target: None,
@@ -375,11 +377,25 @@ impl Renderer3D {
         self.run_programs(&scene, programs);
 
         // Geometry first: its bounds frame the camera and the shadow frustums.
-        let (placed, Extent { span, center, inside }) = self.place(&scene);
+        let (placed, Extent { span, inside, bodies }) = self.place(&scene);
         let eye = Eye::new(&scene, &self.sample, span, width, height);
-        let lighting = Lighting::new(&scene, &self.sample, span, center);
-        let maps = lighting.view_projs.len();
-        self.ensure_shadow_maps(maps as u32, if maps == 0 { 1 } else { settings.shadow_map_size });
+        let (lens, shape) = scene.shot.as_ref().map_or((scene.camera.as_ref(), width as f32 / height as f32), |(camera, shape)| (Some(camera), *shape));
+        let mirrors = scene.draws.iter().any(|d| d.materials.iter().any(|m| m.mirror.amount > 0.0 || m.surface.as_ref().is_some_and(|s| s.mirror)));
+        let filter = match () {
+            _ if self.sample.active => shadows::Filter::Sharp,
+            _ if settings.shadow_map_size <= FEW_SAMPLES => shadows::Filter::Few,
+            _ => shadows::Filter::Soft,
+        };
+        let mut lighting = Lighting::new(&scene, &self.sample, &shadows::Stage {
+            bodies: &bodies,
+            shot: &Eye::of(lens, span, shape),
+            all: scene.shot.is_some() || mirrors,
+            size: settings.shadow_map_size,
+            filter,
+        });
+        self.issues.append(&mut lighting.issues);
+        let maps = lighting.layers.len();
+        self.ensure_shadow_maps(maps as u32, if maps == 0 { 1 } else { settings.shadow_map_size }, maps > 0 && filter == shadows::Filter::Soft);
         let around = self.surroundings(encoder, &settings.environments, programs);
         let background = settings.env_background && around.is_some();
         let mut draws = self.collect(encoder, &scene, programs, &placed, &eye, &lighting, background, &mut stats);
@@ -402,7 +418,7 @@ impl Renderer3D {
         if settings.post.iter().any(|p| matches!(p, PostDesc::Bloom { .. })) {
             self.ensure_bloom(width, height);
         }
-        self.upload(&draws, &lighting.view_projs);
+        self.upload(&draws, &lighting.layers);
         self.map_group(NO_MAPS, true);
         for it in draws.items() {
             self.map_group(it.maps, it.user.is_some());
@@ -418,12 +434,12 @@ impl Renderer3D {
             around.iter().for_each(|a| a.light(encoder, buf));
         }
         let sky = around.map_or_else(|| self.shared.white.clone(), |a| a.view);
-        let shadow = self.shadow_tex.as_ref().unwrap().1.clone();
+        let shadow = self.shadow_maps.as_ref().unwrap().view.clone();
         let sh = self.shared.clone();
         let standins = self.frame_group_for(&self.frame_buf, &sh.no_shadow, &sh.no_layers, &sh.far, &sky);
-        let f = Frame { draws: &draws, users: &users, standins };
+        let f = Frame { draws: &draws, users: &users, standins, shadows: plan.shadows };
 
-        self.draw_shadow_maps(encoder, &f, maps, &mut stats);
+        self.draw_shadow_maps(encoder, &f, &lighting.layers, &mut stats);
         if let (Some(m), Some(layer)) = (&plan.mirror, plan.mirrored) {
             self.queue.write_buffer(&self.mirror_frame_buf, 0, bytemuck::bytes_of(&m.frame(&frame, &eye)));
             let group = self.frame_group_for(&self.mirror_frame_buf, &shadow, &sh.no_layers, &sh.far, &sky);
@@ -476,7 +492,7 @@ impl Renderer3D {
     }
 
     /// Writes what the draws read: their uniforms, layer stacks, instances and the shadow passes' projections.
-    fn upload(&mut self, draws: &Draws, view_projs: &[Mat4]) {
+    fn upload(&mut self, draws: &Draws, maps: &[shadows::Layer]) {
         let draw_bytes = draws.uniforms.len().max(1) as u64 * DRAW_STRIDE;
         if draw_bytes > self.draw_cap {
             self.draw_cap = draw_bytes.next_power_of_two();
@@ -504,9 +520,9 @@ impl Renderer3D {
             self.queue.write_buffer(&self.inst_buf, 0, bytemuck::cast_slice(&draws.instances));
         }
         let mut svp_bytes = vec![0u8; MAX_SHADOW_LAYERS * UNIFORM_STRIDE as usize];
-        for (i, m) in view_projs.iter().enumerate() {
+        for (i, m) in maps.iter().enumerate() {
             let o = i * UNIFORM_STRIDE as usize;
-            svp_bytes[o..o + 64].copy_from_slice(bytemuck::cast_slice(&m.to_cols_array()));
+            svp_bytes[o..o + 64].copy_from_slice(bytemuck::cast_slice(&m.view_proj.to_cols_array()));
         }
         self.queue.write_buffer(&self.shadow_pass_buf, 0, &svp_bytes);
     }

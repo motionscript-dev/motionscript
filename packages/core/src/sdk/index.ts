@@ -343,7 +343,7 @@ export {
 } from '../render3d';
 export type { Canvas3DProps } from '../components/builtins/three/canvas3d';
 export type {
-    StageLight3D, StageLightType3D, StageShadow3D, AmbientStageLight3D, SunStageLight3D, SkyStageLight3D,
+    StageLight3D, StageLightType3D, AmbientStageLight3D, SunStageLight3D, SkyStageLight3D,
     LampStageLight3D, SpotStageLight3D, SoftBoxStageLight3D, StageLightResolved3D,
 } from '../components/modules/lights3d';
 export type { EnvironmentEntryValue3D, StageEnvironment3D, StageEnvironmentType3D } from '../components/modules/environment3d';
@@ -375,7 +375,6 @@ export type {
     Quaternion,
     Transform3D,
     Shadow3D,
-    ShadowOptions3D,
     Faces3D,
     Blend3D,
     Shading3D,

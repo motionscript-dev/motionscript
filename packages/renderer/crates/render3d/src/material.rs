@@ -330,6 +330,11 @@ impl MaterialDesc {
         !lines && self.surface.is_none() && self.relief.height != 0.0 && (self.maps.height.is_some() || self.noise.of[3].is_some())
     }
 
+    /// Whether what it has cut away is missing from its shadow too.
+    pub fn cut_out(&self) -> bool {
+        self.alpha_test > 0.0 && self.surface.is_none()
+    }
+
     /// How far its height may move a vertex, for bounds.
     pub fn reach(&self) -> f32 {
         let moved = if self.maps.height.is_some() || self.noise.of[3].is_some() { self.relief.height.abs() * self.relief.level.max(1.0 - self.relief.level) } else { 0.0 };

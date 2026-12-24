@@ -276,7 +276,7 @@ fn ms_scatter(world: vec3f, toward: vec3f, g: f32) -> vec3f {
             sum += mix(light.ground.rgb, light.color.rgb, 0.5) * 0.31830988;
             continue;
         }
-        let l = ms_light(i, world, vec3f(0.0), vec2f(0.0));
+        let l = ms_light(i, world, vec3f(0.0), vec2f(0.0), true);
         sum += l.color * l.shadow * 0.31830988 * ms_phase(dot(-l.direction, toward), g);
     }
     return sum;

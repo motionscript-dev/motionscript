@@ -13,7 +13,7 @@ export default scene((stage) => {
         post: [Post.ssao({ radius: 0.35, intensity: 1 })],
         lights: [
             // The studio lights it but casts no shadow: a little light from its key's side does.
-            { type: 'sun', color: '#fff6ec', intensity: 1.8, orbit: 142, elevation: 48, shadow: { softness: 3 } },
+            { type: 'sun', color: '#fff6ec', intensity: 1.8, orbit: 142, elevation: 48, size: 6, shadow: true },
         ],
         children: [el(RealProduct, {})],
     }));

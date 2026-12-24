@@ -22,6 +22,10 @@ pub struct Shared3D {
     pub(super) pipe_layout: wgpu::PipelineLayout,
     pub(super) shadow_pipe_layout: wgpu::PipelineLayout,
     pub(super) mip_pipeline: wgpu::RenderPipeline,
+    pub(super) reduce_layout: wgpu::BindGroupLayout,
+    /// A shadow map's reductions: see `shaders/reduce.wgsl`.
+    pub(super) reduce_pipelines: [wgpu::RenderPipeline; 2],
+    pub(super) reduce_sampler: wgpu::Sampler,
     pub(super) dfg_view: wgpu::TextureView,
     pub(super) sampler: wgpu::Sampler,
     pub(super) shadow_sampler: wgpu::Sampler,
@@ -31,11 +35,11 @@ pub struct Shared3D {
     pub(super) deform: std::cell::OnceCell<(wgpu::BindGroupLayout, wgpu::ComputePipeline)>,
     pub(super) indirect: std::cell::OnceCell<IndirectPasses>,
     pub(super) environment: EnvPasses,
-    pub(super) displaced_layout: std::cell::OnceCell<wgpu::PipelineLayout>,
+    pub(super) dressed_shadow_layout: std::cell::OnceCell<wgpu::PipelineLayout>,
     /// A layer stack's atlas: a picture into its tile, a level from the one above.
     pub(super) atlas: std::cell::OnceCell<(wgpu::RenderPipeline, wgpu::RenderPipeline)>,
     pub(super) packs: std::cell::OnceCell<packs::PackPasses>,
-    pub(super) displaced_pipelines: RefCell<HashMap<(u8, bool, VertexShape), wgpu::RenderPipeline>>,
+    pub(super) dressed_shadow_pipelines: RefCell<HashMap<(bool, VertexShape), wgpu::RenderPipeline>>,
     pub(super) id_module: std::cell::OnceCell<wgpu::ShaderModule>,
     pub(super) id_pipelines: std::cell::RefCell<HashMap<PipeKey, wgpu::RenderPipeline>>,
     pub(super) white: wgpu::TextureView,
@@ -49,7 +53,7 @@ pub struct Shared3D {
     pub(super) no_lay: wgpu::Buffer,
     pub(super) passes: Passes,
     pub(super) pipelines: Mutex<HashMap<PipeKey, wgpu::RenderPipeline>>,
-    pub(super) shadow_pipelines: Mutex<HashMap<(u8, bool, VertexShape), wgpu::RenderPipeline>>,
+    pub(super) shadow_pipelines: Mutex<HashMap<VertexShape, wgpu::RenderPipeline>>,
     pub(super) ahead: RefCell<looks::Ahead>,
     pub(super) samplers: Mutex<HashMap<u8, wgpu::Sampler>>,
 }
@@ -208,6 +212,38 @@ impl Shared3D {
             cache: None,
         });
 
+        let reduce_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("r3d-reduce"),
+            entries: &[texture_entry(0, fs, wgpu::TextureSampleType::Depth, d2), sampler_entry(1, fs, wgpu::SamplerBindingType::NonFiltering)],
+        });
+        let reduce_sampler = device.create_sampler(&wgpu::SamplerDescriptor { label: Some("r3d-reduce"), ..Default::default() });
+        let reduce_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("r3d-reduce"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("../shaders/reduce.wgsl").into()),
+        });
+        let reduce_pipe_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("r3d-reduce"),
+            bind_group_layouts: &[Some(&reduce_layout)],
+            immediate_size: 0,
+        });
+        let reduce_pipelines = ["fs_first", "fs_next"].map(|entry| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("r3d-reduce"),
+            layout: Some(&reduce_pipe_layout),
+            vertex: wgpu::VertexState { module: &reduce_module, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
+            primitive: Default::default(),
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Always),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState { module: &reduce_module, entry_point: Some(entry), compilation_options: Default::default(), targets: &[] }),
+            multiview_mask: None,
+            cache: None,
+        }));
+
         let dfg = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("r3d-dfg"),
             size: wgpu::Extent3d { width: 16, height: 16, depth_or_array_layers: 1 },
@@ -235,6 +271,8 @@ impl Shared3D {
         };
         let shadow_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("r3d-shadow-cmp"),
+            // Never a reduction: naga's Metal takes the level a compare names as none named.
+            lod_max_clamp: 0.0,
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
             compare: Some(wgpu::CompareFunction::LessEqual),
@@ -254,6 +292,9 @@ impl Shared3D {
             pipe_layout,
             shadow_pipe_layout,
             mip_pipeline,
+            reduce_layout,
+            reduce_pipelines,
+            reduce_sampler,
             dfg_view: dfg.create_view(&Default::default()),
             sampler: linear("r3d-linear", false),
             shadow_sampler,
@@ -263,8 +304,8 @@ impl Shared3D {
             packs: Default::default(),
             indirect: Default::default(),
             environment: Default::default(),
-            displaced_layout: Default::default(),
-            displaced_pipelines: Default::default(),
+            dressed_shadow_layout: Default::default(),
+            dressed_shadow_pipelines: Default::default(),
             id_module: Default::default(),
             id_pipelines: Default::default(),
             // A panorama's left edge meets its right one.

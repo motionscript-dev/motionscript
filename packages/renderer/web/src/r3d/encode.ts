@@ -10,7 +10,7 @@
 
 import {
     partMaterial3D, evaluateParametric, parseColor, solidOf,
-    resolveCameraPlacement, resolveShadowOptions3D,
+    resolveCameraPlacement,
     type BufferGeometry3D, type CameraData3D, type Color, type EnvironmentData3D, type Geometry3D,
     type LightData3D, type Material3D, type MaterialParts3D, type RenderIssue, type Scene3D, type Solid,
     studioData3D, studioPanel3D, type StudioData3D, type Transform3D,
@@ -24,7 +24,7 @@ import type { SkySun } from "./sun";
 import { colorTexels, gpuSampler, isPicture3D, writePicture, type TextureTable } from "./textures";
 
 export const MAGIC = 0x52334431;
-export const VERSION = 12;
+export const VERSION = 13;
 
 type Vec = { x: number; y: number; z: number };
 type VecIn = Vec | readonly number[] | number | undefined;
@@ -122,7 +122,7 @@ function writeTransform(w: Writer, t: Transform3D | undefined): void {
     if (flags & 16) w.v3(vec(t.lookAt as VecIn));
     if (flags & 64) {
         const s = t.shadow;
-        w.u(s === false ? 0 : s === true ? 1 : s === "cast" ? 2 : s === "receive" ? 3 : 4);
+        w.u(s === false ? 0 : s === true ? 1 : s === "cast" ? 2 : 3);
     }
     if (flags & 128) w.f(t.renderOrder);
 }
@@ -359,7 +359,7 @@ export class GeometryTable {
     }
 }
 
-function writeLight(w: Writer, l: LightData3D, t: Transform3D | undefined): void {
+function writeLight(w: Writer, l: LightData3D, t: Transform3D | undefined, report: EncodeReport): void {
     const bag = l as unknown as Record<string, unknown>;
     w.u(LIGHT[l.type] ?? 0);
     w.color(bag.color as Color | undefined);
@@ -373,11 +373,11 @@ function writeLight(w: Writer, l: LightData3D, t: Transform3D | undefined): void
     const target = bag.target as VecIn;
     w.u(target === undefined ? 0 : 1);
     w.v3(vec(target));
-    const declared = bag.shadow as Parameters<typeof resolveShadowOptions3D>[0];
-    const options = declared === undefined ? null : resolveShadowOptions3D(declared);
-    w.u(options ? 1 : 0);
-    w.f(options?.softness);
-    w.f(options?.extent);
+    if (typeof bag.shadow === "object" && bag.shadow !== null) {
+        report.issues?.push({ kind: "params", feature: "light:shadow", message: `A light's \`shadow\` is true or false, not options: \`size\` says how soft it is (degrees for a sun, the scene's units for a lamp or a spot), and the rest is worked out.` });
+    }
+    w.u(bag.shadow ? 1 : 0);
+    w.f(bag.size as number | undefined);
     w.f(bag.width as number | undefined);
     w.f(bag.height as number | undefined);
     writeTransform(w, t);
@@ -628,9 +628,9 @@ export function encodeScene3D(
                 w.u(2);
                 break;
             case "light":
-                w.u(3); writeLight(w, op.light, op.transform);
+                w.u(3); writeLight(w, op.light, op.transform, report);
                 break;
-            case "camera": w.u(4); writeCamera(w, op.camera); break;
+            case "camera": w.u(4); w.f(op.shot ?? 0); writeCamera(w, op.camera); break;
             case "mesh": {
                 w.u(5);
                 surface(geometry(op.geometry, op.kind), op.material, op.parts);

@@ -33,10 +33,9 @@ impl Eye {
         self.world.w_axis.truncate()
     }
 
-    /// The scene's camera over a `width`x`height` picture, or the default one. `span` is the scene's widest side.
-    pub(super) fn new(scene: &Scene, sample: &crate::sample::Sample3D, span: Option<f32>, width: u32, height: u32) -> Eye {
-        let aspect = width as f32 / height as f32;
-        let (world, proj, ortho) = match &scene.camera {
+    /// `camera` over a picture of that shape, or the default one. `span` is the scene's widest side.
+    pub(super) fn of(camera: Option<&CameraDesc>, span: Option<f32>, aspect: f32) -> Eye {
+        let (world, proj, ortho) = match camera {
             None => {
                 let eye = Vec3::new(0.0, 0.0, 5.0);
                 let world = Mat4::from_rotation_translation(look_rotation(eye, Vec3::ZERO, Vec3::Y), eye);
@@ -70,7 +69,12 @@ impl Eye {
                 }
             }
         };
-        let view = world.inverse();
+        Eye { world, view: world.inverse(), proj, ortho }
+    }
+
+    /// The scene's camera as this sample sees through it, over a `width`x`height` picture.
+    pub(super) fn new(scene: &Scene, sample: &crate::sample::Sample3D, span: Option<f32>, width: u32, height: u32) -> Eye {
+        let Eye { world, view, proj, ortho } = Eye::of(scene.camera.as_ref(), span, width as f32 / height as f32);
         let dof = scene.settings.post.iter().find_map(|p| match p {
             PostDesc::Dof { focus, aperture, .. } => Some((if focus.is_nan() { world.w_axis.truncate().length() } else { *focus }, *aperture)),
             _ => None,

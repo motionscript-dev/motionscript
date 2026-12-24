@@ -23,11 +23,20 @@ struct LightU {
 };
 
 struct ShadowU {
+    // kind (0 a sun, 1 a cone, 2 all round), first layer, how many (a sun's: the finest first), filter (0 soft, 1 sharp, 2 few samples)
+    info: vec4<f32>,
+    // the way to the sun, or where the lamp is
+    at: vec4<f32>,
+};
+
+struct ShadowLayerU {
+    // world to texels and depth
     matrix: mat4x4<f32>,
-    // bias, normalBias, radius, mapSize
-    params: vec4<f32>,
-    // kind (0 2D map, 1 point cube), near, far, first array layer
-    extra: vec4<f32>,
+    // texels of blur for the whole depth between what blocks the light and what it falls on; the sharpest filter's width
+    // and the most a blur reaches, in texels; a texel's own width, for a lamp at a distance of one
+    reach: vec4<f32>,
+    // how far from its middle a wider map begins to take over, and has; how much of this one there is; how deep a texel is wide
+    blend: vec4<f32>,
 };
 
 struct FrameU {
@@ -39,6 +48,7 @@ struct FrameU {
     camera: vec4<f32>,
     // world-space +Z of the camera (the view direction three uses when orthographic); w = the background's blur
     camera_dir: vec4<f32>,
+    // w: the main light's place, or -1
     ambient: vec4<f32>,
     // what the environment is multiplied by; w = 1 when there is one
     env: vec4<f32>,
@@ -62,6 +72,7 @@ struct FrameU {
     env_light: array<vec4<f32>, 9>,
     lights: array<LightU, 16>,
     shadows: array<ShadowU, 4>,
+    shadow_layers: array<ShadowLayerU, 24>,
 };
 
 struct DrawU {
@@ -99,7 +110,8 @@ struct DrawU {
     // a noise colour's ends (linear)
     noise_lo: vec4<f32>,
     noise_hi: vec4<f32>,
-    // how many metres a unit of the mesh's own space is, along each axis
+    // how many metres a unit of the mesh's own space is, along each axis; how far its flat faces lie under the round
+    // shape they stand for, in the world
     unit: vec4<f32>,
 };
 

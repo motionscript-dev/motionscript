@@ -74,6 +74,7 @@ copies. A preview, and an export of one sample, still draws the velocity smear.
 `Sample3D` (`render3d/src/sample.rs`) carries the pixel, lens and light points
 into the 3D renderer for one draw. While it is active the `dof` post pass is
 skipped (the lens points blur instead, with the same focus and aperture), the
-shadow filter is tightened (the light points soften the edge instead), and the
+shadows are as sharp as their map (the light points move the light across its own
+`size`, so nothing is blurred twice), and the
 viewport's quad is counter-shifted so its texels stay on the pixel grid while
 the projection jitters. A `rect` area light casts no shadow and is not sampled.

@@ -16,10 +16,22 @@ pub(super) struct LightU {
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable, Default)]
 pub(super) struct ShadowU {
+    /// Kind (0 a sun, 1 a cone, 2 all round), first layer, how many, the filter (`shadows::Filter`).
+    pub(super) info: [f32; 4],
+    /// The way to the sun, or where the lamp is.
+    pub(super) from: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable, Default, Debug)]
+pub(super) struct ShadowLayerU {
+    /// World to texels and depth.
     pub(super) matrix: [[f32; 4]; 4],
-    pub(super) params: [f32; 4],
-    /// kind (0 2D map, 1 point cube), near, far, first array layer.
-    pub(super) extra: [f32; 4],
+    /// Texels of blur for the whole depth between what blocks the light and what it falls on; the sharpest filter's width and the
+    /// most a blur reaches, in texels; a texel's own width, for a lamp at a distance of one.
+    pub(super) reach: [f32; 4],
+    /// How far from its middle a wider map begins to take over, and has; how much of it there is; how deep a texel is wide.
+    pub(super) blend: [f32; 4],
 }
 
 #[repr(C)]
@@ -47,6 +59,7 @@ pub(super) struct FrameU {
     pub(super) env_light: [[f32; 4]; 9],
     pub(super) lights: [LightU; MAX_LIGHTS],
     pub(super) shadows: [ShadowU; MAX_SHADOWS],
+    pub(super) shadow_layers: [ShadowLayerU; MAX_SHADOW_LAYERS],
 }
 
 impl FrameU {
@@ -58,7 +71,7 @@ impl FrameU {
             unview: mat(eye.world),
             camera: v4(eye.position(), if eye.ortho { 1.0 } else { 0.0 }),
             camera_dir: v4(eye.world.z_axis.truncate().normalize_or_zero(), settings.env_blur),
-            ambient: v4(lighting.ambient, 0.0),
+            ambient: v4(lighting.ambient, lighting.main.map_or(-1.0, |i| i as f32)),
             env: around.map_or([0.0; 4], |a| v4(Vec3::splat(a.intensity), 1.0)),
             fog: v4(fog, settings.fog as f32),
             fog_params: [settings.fog_near, settings.fog_far, settings.fog_density, 0.0],
@@ -71,6 +84,7 @@ impl FrameU {
             env_light: [[0.0; 4]; 9],
             lights: lighting.lights,
             shadows: lighting.shadows,
+            shadow_layers: std::array::from_fn(|i| lighting.layers.get(i).map_or(ShadowLayerU::default(), |l| l.uniform)),
         }
     }
 }
@@ -100,7 +114,8 @@ pub(super) struct DrawU {
     pub(super) noise: [[f32; 4]; 4],
     pub(super) noise_lo: [f32; 4],
     pub(super) noise_hi: [f32; 4],
-    /// How long a unit of the mesh's own space is along each axis (`DrawDesc::unit`).
+    /// How long a unit of the mesh's own space is along each axis (`DrawDesc::unit`); how far its flat faces lie under the
+    /// round shape they stand for, in the world.
     pub(super) unit: [f32; 4],
 }
 

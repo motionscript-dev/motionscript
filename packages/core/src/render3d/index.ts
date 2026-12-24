@@ -60,8 +60,8 @@ export {
 } from "./vector3";
 export type { Vector3, Vector3Input, Euler3, EulerOrder, Quaternion } from "./vector3";
 
-export { shadowCasts, shadowReceives, resolveShadowOptions3D } from "./transform";
-export type { Transform3D, Shadow3D, ShadowOptions3D, Faces3D, Blend3D } from "./transform";
+export { shadowCasts, shadowReceives } from "./transform";
+export type { Transform3D, Shadow3D, Faces3D, Blend3D } from "./transform";
 
 export { geometryBounds3D } from "./bounds3d";
 export type { Box3 } from "./bounds3d";

@@ -67,6 +67,8 @@ impl Look {
                 },
                 shape,
                 reflections: false,
+                // A normal, a depth or a colour of its own takes no light.
+                shadows: matches!(shading, 1 | 3 | 5),
                 mapped: m.mapped(lines),
                 layered: m.layered(lines),
             },
@@ -85,15 +87,6 @@ impl Look {
     }
 }
 
-/// The faces a shadow map holds of a surface: three renders the opposite side into it.
-pub(super) fn shadow_cull(side: Side) -> u8 {
-    match side {
-        Side::Front => 2,
-        Side::Back => 1,
-        Side::Both => 0,
-    }
-}
-
 pub(super) const BACKGROUND: PipeKey = PipeKey {
     lines: false,
     cull: 0,
@@ -106,6 +99,7 @@ pub(super) const BACKGROUND: PipeKey = PipeKey {
     bias: (0, 0),
     shape: MESH_SHAPE,
     reflections: false,
+    shadows: false,
     mapped: false,
     layered: false,
 };
@@ -117,16 +111,19 @@ pub(super) mod does {
     pub const OCCLUSION: u32 = 2;
     pub const REFLECTIONS: u32 = 4;
     pub const BACKGROUND: u32 = 8;
+    pub const SHADOWS: u32 = 16;
     /// Learned from the frames themselves.
-    pub const PLAIN: u32 = 16;
-    pub const MARKS: u32 = 32;
+    pub const PLAIN: u32 = 32;
+    pub const MARKS: u32 = 64;
+    pub const UNSHADOWED: u32 = 128;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Program {
     Draw(PipeKey),
-    Shadow(u8, bool, VertexShape),
-    Displaced(u8, bool, VertexShape),
+    Shadow(VertexShape),
+    /// Of a mesh its heights move, or one that is cut out (true).
+    DressedShadow(bool, VertexShape),
 }
 
 /// What is known to be drawn before it is.
@@ -151,6 +148,12 @@ impl Ahead {
             })
             .collect();
         let on = |what: u32| self.does & what != 0;
+        // Each way of a look that takes light: with shadows, without, or both.
+        let with = |pipe: PipeKey| {
+            let lit = on(does::SHADOWS) && pipe.shadows;
+            let plain = !lit || on(does::UNSHADOWED);
+            [(lit, true), (plain, false)].into_iter().filter(|(drawn, _)| *drawn).map(move |(_, shadows)| PipeKey { shadows, ..pipe })
+        };
         let marks = on(does::MARKS | does::FOG) || looks.iter().any(|(.., l)| l.marked);
         let mut passes = Vec::new();
         if marks {
@@ -171,24 +174,26 @@ impl Ahead {
                 let pipe = look.pipe(*side, false);
                 let traces = on(does::REFLECTIONS) && look.glossy && !own;
                 for into in &passes {
-                    if own || traces {
-                        out.push(Program::Draw(PipeKey { into: *into, reflections: true, ..pipe }));
-                    }
-                    // What is traced is in the picture it reads first, unless it is drawn only over it.
-                    if !own && !(traces && (look.reads || m.transparent)) {
-                        out.push(Program::Draw(PipeKey { into: *into, ..pipe }));
+                    for pipe in with(pipe) {
+                        if own || traces {
+                            out.push(Program::Draw(PipeKey { into: *into, reflections: true, ..pipe }));
+                        }
+                        // What is traced is in the picture it reads first, unless it is drawn only over it.
+                        if !own && !(traces && (look.reads || m.transparent)) {
+                            out.push(Program::Draw(PipeKey { into: *into, ..pipe }));
+                        }
                     }
                 }
                 if look.prepass && on(does::REFLECTIONS | does::OCCLUSION) {
-                    out.push(Program::Draw(PipeKey { into: Into::Prepass, ..pipe }));
+                    out.push(Program::Draw(PipeKey { into: Into::Prepass, shadows: false, ..pipe }));
                 }
                 if let Some(fades) = mirror.filter(|_| !own) {
-                    out.push(Program::Draw(PipeKey { cw: true, reflections: fades, ..pipe }));
+                    out.extend(with(pipe).map(|pipe| Program::Draw(PipeKey { cw: true, reflections: fades, ..pipe })));
                 }
             }
-            if matches!(kind, DrawKind::Mesh | DrawKind::Particles) && !look.pipe.lines {
-                let (cull, shape) = (shadow_cull(m.side), look.pipe.shape);
-                out.push(if *kind == DrawKind::Mesh && m.moves(false) { Program::Displaced(cull, false, shape) } else { Program::Shadow(cull, false, shape) });
+            if on(does::SHADOWS) && matches!(kind, DrawKind::Mesh | DrawKind::Particles) && !look.pipe.lines {
+                let shape = look.pipe.shape;
+                out.push(if m.cut_out() || *kind == DrawKind::Mesh && m.moves(false) { Program::DressedShadow(m.cut_out(), shape) } else { Program::Shadow(shape) });
             }
         }
         out
@@ -216,7 +221,7 @@ impl Shared3D {
 
     /// How many pipelines there are for drawing scenes with, but for user shaders' own.
     pub fn compiled(&self) -> usize {
-        self.pipelines.lock().unwrap().len() + self.shadow_pipelines.lock().unwrap().len() + self.displaced_pipelines.borrow().len()
+        self.pipelines.lock().unwrap().len() + self.shadow_pipelines.lock().unwrap().len() + self.dressed_shadow_pipelines.borrow().len()
     }
 
     /// Works out what is missing for all that is known to be drawn, and how many pipelines that is; [`make`](Self::make) compiles them.
@@ -228,8 +233,8 @@ impl Shared3D {
             seen.insert(*p)
                 && !match p {
                     Program::Draw(key) => self.pipelines.lock().unwrap().contains_key(key),
-                    Program::Shadow(cull, cw, shape) => self.shadow_pipelines.lock().unwrap().contains_key(&(*cull, *cw, *shape)),
-                    Program::Displaced(cull, cw, shape) => self.displaced_pipelines.borrow().contains_key(&(*cull, *cw, *shape)),
+                    Program::Shadow(shape) => self.shadow_pipelines.lock().unwrap().contains_key(shape),
+                    Program::DressedShadow(cut, shape) => self.dressed_shadow_pipelines.borrow().contains_key(&(*cut, *shape)),
                 }
         });
         let making: Vec<Program> = programs.collect();
@@ -249,16 +254,16 @@ impl Shared3D {
                         self.pipelines.lock().unwrap().entry(key).or_insert(made);
                     }
                 }
-                Program::Shadow(cull, cw, shape) => {
-                    let made = self.make_shadow_pipeline(cull, cw, shape);
+                Program::Shadow(shape) => {
+                    let made = self.make_shadow_pipeline(shape);
                     if keep {
-                        self.shadow_pipelines.lock().unwrap().entry((cull, cw, shape)).or_insert(made);
+                        self.shadow_pipelines.lock().unwrap().entry(shape).or_insert(made);
                     }
                 }
-                Program::Displaced(cull, cw, shape) => {
-                    let made = self.make_displaced_shadow(cull, cw, shape);
+                Program::DressedShadow(cut, shape) => {
+                    let made = self.make_dressed_shadow(cut, shape);
                     if keep {
-                        self.displaced_pipelines.borrow_mut().entry((cull, cw, shape)).or_insert(made);
+                        self.dressed_shadow_pipelines.borrow_mut().entry((cut, shape)).or_insert(made);
                     }
                 }
             }

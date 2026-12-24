@@ -76,13 +76,13 @@ Canvas3D({ shadows: true, lights: [
 | `type` | Fields (defaults) | Use for |
 |---|---|---|
 | `'ambient'` | `color` (white), `intensity` (`0.45`) | A flat floor of light so nothing is pure black. Casts no shadow |
-| `'sun'` | `color` (white), `intensity` (`2.4`), `orbit` (`36.87`), `elevation` (`50.19`), `shadow` (`false`) | Parallel rays from far away, aimed by two angles measured as the camera's are |
+| `'sun'` | `color` (white), `intensity` (`2.4`), `orbit` (`36.87`), `elevation` (`50.19`), `size` (`2`), `shadow` (`false`) | Parallel rays from far away, aimed by two angles measured as the camera's are |
 | `'sky'` | `sky` (white), `ground` (`#807a70`), `intensity` (`1`) | Outdoor bounce, sky colour above and ground colour below |
-| `'lamp'` | `color` (white), `intensity` (`8`), `position` (`[2, 3, 2]`), `distance` (`0`), `shadow` (`false`) | A bare bulb radiating in all directions. `distance` is where its light stops; `0` is never |
-| `'spot'` | `color` (white), `intensity` (`12`), `position` (`[3, 5, 3]`), `target` (origin), `angle` (`30`), `penumbra` (`0.3`), `distance` (`0`), `shadow` (`false`) | A cone from `position` toward `target`. `angle` is the half-angle in degrees, and `penumbra` (`0` to `1`) softens the edge |
+| `'lamp'` | `color` (white), `intensity` (`8`), `position` (`[2, 3, 2]`), `distance` (`0`), `size` (`0.1`), `shadow` (`false`) | A bare bulb radiating in all directions. `distance` is where its light stops; `0` is never |
+| `'spot'` | `color` (white), `intensity` (`12`), `position` (`[3, 5, 3]`), `target` (origin), `angle` (`30`), `penumbra` (`0.3`), `distance` (`0`), `size` (`0.1`), `shadow` (`false`) | A cone from `position` toward `target`. `angle` is the half-angle in degrees, and `penumbra` (`0` to `1`) softens the edge |
 | `'softBox'` | `color` (white), `intensity` (`4`), `position` (`[0, 4, 3]`), `target` (origin), `width` (`3`), `height` (`2`) | A glowing rectangle facing `target`, like a studio softbox. It lights `lit` surfaces only, and casts no shadow |
 
-Positions are points in the stage's space. A sun has no position, only a direction: a sun with `orbit` and `elevation` shines from where the camera would stand at those angles, so the default sun comes from the direction of `[4, 6, 3]`.
+Positions are points in the stage's space. A sun has no position, only a direction: a sun with `orbit` and `elevation` shines from where the camera would stand at those angles, so the default sun comes from the direction of `[4, 6, 3]`. `size` is how wide a light is, and softens [its shadow](#shadows).
 
 **Unset, `lights` is a three-light rig**: an ambient fill at `0.45`, a key sun from the direction of `[4, 6, 3]` at `2.4`, and a rim sun from below behind at 35% of the key. Together they are enough for an untextured box to read as three distinct faces. Writing `lights` replaces the whole rig, so a list without an ambient item has no fill, and `lights: []` is a scene with no light at all, where lit materials render black.
 
@@ -228,31 +228,37 @@ export const Studio = component3d({
 
 ## Shadows
 
-Shadows are off by default, because enabling them recompiles every material that receives one. Treat it as setup rather than something to animate.
+Shadows are off by default. Turning them on compiles another version of every material, so treat it as setup rather than something to animate.
 
 ```ts
 Canvas3D({ shadows: true })                   // medium quality
 Canvas3D({ shadows: 'high' })                 // or { quality: 'high' }; 'off' is false
 ```
 
-| `quality` | Shadow map | Filtering |
-|---|---|---|
-| `'low'` | 512 | PCF |
-| `'medium'` (the default) | 2048 | PCF, soft |
-| `'high'` | 4096 | PCF, soft |
+| `quality` | Shadow map | Edges | Memory per map |
+|---|---|---|---|
+| `'low'` | 512 | Five samples, the same softness everywhere | 1 MB |
+| `'medium'` (the default) | 2048 | As soft as the light's `size` makes them | 21 MB |
+| `'high'` | 4096 | The same, with finer detail | 85 MB |
 
 Turning shadows on is only half of it. A light opts in with its own `shadow`:
 
 ```ts
 Canvas3D({ shadows: true, lights: [
   { type: 'sun', intensity: 2.4, orbit: 37, elevation: 50, shadow: true },
-  { type: 'sun', intensity: 1, orbit: -143, elevation: 50, shadow: { softness: 0.8, extent: 8 } },
+  { type: 'lamp', intensity: 6, position: [2, 3, 0], size: 0.4, shadow: true },
 ] })
 ```
 
-A light does **not** cast by default, because every casting light is another shadow map, and a lamp's is six faces. Give a sun, a lamp or a spot `shadow: true`, or `shadow: { softness, extent }`: `softness` widens the penumbra (default `0.5`) and `extent` sets the half-size of a sun's shadow frustum, which is otherwise sized from the scene's own bounds. The bias is derived, so there is nothing to tune when you rescale a scene.
+**`size` is how soft a shadow is.** A shadow is sharp where a thing touches the ground and softer the farther it falls, and a wider light softens it sooner. A sun's `size` is how wide it looks, in degrees: `0.53` is the real sun, `2` the default, and `10` a sun behind thin cloud. A lamp's or a spot's is the width of the bulb in the scene's units (`0.1`), so it scales with the scene. `0` keeps every edge sharp.
+
+There is nothing else to tune. A sun's map is fitted to what the shot's camera sees and everything that can cast into it, however far away, and a large scene gets up to three maps, finer near the camera. A lamp uses six maps and a spot one, or six when its `angle` is over 60.
+
+**Four lights can cast at once.** A light that states `shadow: true` comes before a [sky's sun](#a-skys-sun), which casts by default, and then the brightest come first, a lamp or a spot measured one unit away. When more than four ask, the weakest cast none and the scene reports an issue.
 
 Every 3D node also has a `shadow` prop, and on an object it means *participation*: `true` (the default), `false`, `'cast'` or `'receive'`. It applies to what the node itself draws, so a `Box3D` with `shadow: 'receive'` receives and does not cast, and the default of `true` means turning `shadows` on is enough for every mesh to cast and receive. It does not cascade to a node's children: each child has its own.
+
+What a material leaves out leaves its shadow too: a cut-out (`alphaTest`) casts its holes. Glass and anything `transparent` cast a whole shadow, and see-through particles cast none unless they say `shadow: 'cast'`. Give a water surface or a window pane `shadow: 'receive'` to let the light through.
 
 A custom node gets the same behaviour. Whatever its `render` draws takes the node's `shadow`, unless the drawable states its own:
 

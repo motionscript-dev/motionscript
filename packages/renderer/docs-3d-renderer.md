@@ -20,9 +20,9 @@ core Scene3D ──encode.ts──▶ u32 word stream ──scene::decode──�
 | Materials | `web/src/r3d/materials.ts`, `web/src/r3d/textures.ts` → `crates/render3d/src/material.rs` → `renderer/materials.rs` | a material into words, and out of them; its pictures, and which the scene has stopped drawing; what a draw binds for it |
 | Decoder | `crates/render3d/src/scene.rs` | the stream into a flat `Scene`: draws with world matrices, lights in world space, camera, settings. Resolves the hierarchy with these rules (three's `Object3D`): `lookAt` > `quaternion` > `rotation` (Euler orders), objects aim +Z and cameras/lights -Z, inherited `visible`, three's defaults for every unset field, colour linearization (`setRGB(.., SRGBColorSpace)`), point/spot ×4π |
 | Geometry | `src/geometry.rs` | plain shapes, made by the modeler's own generators (`ms-model` without its `boolean` feature, so that a shape is the same mesh alone and as a step of a solid), placed and with their faces named; `EdgesGeometry`, `WireframeGeometry`, `computeVertexNormals`, `computeLineDistances`, bounds and bounding sphere |
-| Renderer | `src/renderer.rs`, `src/renderer/` | `Shared3D` (per device: shader modules, layouts, pipelines, DFG LUT, samplers) and `Renderer3D`, whose `record` is the frame's sequence. Its parts: `plan` (which passes a frame needs), `camera`, `lights` (and shadow cameras), `draws` (items and their order), `mirror`, `indirect`, `scene_passes`, `effects`, `environment`, `targets` (every texture a frame draws into, with its owner), `meshes`, `deform`, `layers`, `stack`, `textures`, `uniforms`, `user` |
+| Renderer | `src/renderer.rs`, `src/renderer/` | `Shared3D` (per device: shader modules, layouts, pipelines, DFG LUT, samplers) and `Renderer3D`, whose `record` is the frame's sequence. Its parts: `plan` (which passes a frame needs), `camera`, `lights` (and which cast), `shadows` (where their maps lie), `draws` (items and their order), `mirror`, `indirect`, `scene_passes`, `effects`, `environment`, `targets` (every texture a frame draws into, with its owner), `meshes`, `deform`, `layers`, `stack`, `textures`, `uniforms`, `user` |
 | Small passes | `src/passes.rs`, `src/scratch.rs` | fullscreen passes (present, resolve, blur) and the one buffer their uniforms go through |
-| Shaders | `src/shaders/mesh/*.wgsl` (one module, joined in `hooks.rs`), `present.part.txt` (joined after `mesh/tone.wgsl`), `environment.wgsl`, `indirect.wgsl`, `post.wgsl`, `shadow.wgsl`, `mip.wgsl` | every material in one module, a file per question: `light` (what each light sends), `shadow`, `area`, `environment`, `reflection`, `indirect` (what the indirect layer says), `capture`, `surface`, `shade`, `output` (fog and what leaves the shader), `tone`. The DFG LUT is a 16x16 table (`src/dfg.rs`) |
+| Shaders | `src/shaders/mesh/*.wgsl` (one module, joined in `hooks.rs`), `present.part.txt` (joined after `mesh/tone.wgsl`), `environment.wgsl`, `indirect.wgsl`, `post.wgsl`, `shadow.wgsl`, `reduce.wgsl`, `mip.wgsl` | every material in one module, a file per question: `light` (what each light sends), `shadow`, `area`, `environment`, `reflection`, `indirect` (what the indirect layer says), `capture`, `surface`, `shade`, `output` (fog and what leaves the shader), `tone`. The DFG LUT is a 16x16 table (`src/dfg.rs`) |
 | Test entry | `src/wasm.rs` (feature `wasm`) | `R3d.create(canvas, w, h)`, `set_scene(Uint32Array)`, `resize`, `render`, `read_pixels`, `wait_gpu`, `stats`, `skipped`. Owns the device and the canvas; the renderer never does |
 | Build | `scripts/build-wasm-r3d.sh` | `web/pkg-r3d` (only its `.d.ts` is committed). 300 KB raw, 109 KB gzip |
 
@@ -40,13 +40,10 @@ core Scene3D ──encode.ts──▶ u32 word stream ──scene::decode──�
    derived gets an infinite far plane: float depth is densest near 0, so thin
    parts a few thousandths apart stay apart at 20 units, where standard Z
    (clip planes as above) fought below about a hundredth. Shadow maps keep
-   standard Z.
-3. Lights from `handlers/light.ts`: shadow frustum `extent = shadow.extent ??
-   max(1, span·0.75)` (10 without bounds), `near = max(0.05, extent·0.05)`,
-   `far = max(near+1, extent·8)`, `bias = -(far-near)/(mapSize·512)`,
-   `normalBias = extent·0.01`, `radius = 1 + softness·8`, map size by quality
-   (512 / 2048 / 4096). Directional (ortho) and spot (perspective, `2·angle`)
-   cast; up to 4 shadowed lights, 16 lights total.
+   standard Z, each fitted to what is in it.
+3. Lights (`lights`): 16 beside the ambient ones, of which 4 cast: those whose
+   author asked before a sky's sun, then the strongest (`strength`: a lamp's
+   from one unit away). `shadows` fits their maps, see [Shadows](#shadows).
 4. Items: one per draw, per material group for a material array (nothing for a
    geometry without groups, like three), two for a double-sided transparent
    material (back faces first). Opaque sorted by `renderOrder`, then NDC z of
@@ -59,7 +56,7 @@ Every scene then goes through the same passes, in linear light until the last.
 
 | Pass | When | Writes |
 |---|---|---|
-| Shadow maps | a light casts | a `Depth32Float` array, a layer per map or cube face |
+| Shadow maps | a light casts | a `Depth32Float` array, a layer per map or cube face, and in its mips the nearest depth of each square of texels |
 | Mirror | a surface mirrors | layer `mirror` and its mips |
 | Depth and normals | occlusion, `ssr`, `scene_depth`, soft particles | view normal, view distance; one sample |
 | Indirect light | occlusion | layer `indirect`: level 1 at half size, level 0 brought up along depth edges |
@@ -202,13 +199,45 @@ Every scene then goes through the same passes, in linear light until the last.
   factor). That is what is ported; the LTC tables are not needed until the
   engine inits them (then: the 64x64 `LTC_FLOAT_1/2` data and the specular
   term).
-- PCF shadows: three's 5-tap Vogel disk rotated by interleaved gradient noise,
-  hardware compare (`LessEqual`) with linear filtering, normal-offset in world
-  space.
 - Tone curves: none, linear, Reinhard, Cineon, ACES filmic (unset), AgX,
   neutral (`mesh/tone.wgsl`, which present shares). The target holds
   sRGB-encoded colour, premultiplied by coverage. `NormalBlending` only when
   `transparent`; `depthWrite = !blends` unless stated.
+
+### Shadows
+
+`renderer/shadows.rs` fits the maps, `mesh/shadow.wgsl` reads them.
+
+- **A sun's maps** cover what the shot's camera sees of what takes a shadow, plus
+  the widest blur, and reach toward the light as far as anything that casts into
+  them. A host's own view never changes them. Where a texel would be wider than
+  three pixels, a map 0.2 to 0.4 as wide is added inside for what is near, up to
+  three, and fades in with that width, so none appears at once. A mirror or a
+  host's view adds one over the whole scene.
+- **They hold still.** A map's axes come from the light's direction alone, its width from a
+  list four steps to a doubling, and its place snaps to whole texels.
+- **Contact hardening.** The blocker search reads the nearest depths out of the
+  map's own mips (`reduce.wgsl`), narrows to where something may block, and the
+  blur is as wide as the light's `size` and that distance make it. Depths are
+  read with `textureLoad`: no sampler, no texture slot. `low` takes five samples
+  of one width, a sampled frame (`Sample3D`) one hard edge from a moved light.
+- **Bias** is the surface's own plane carried to each texel, plus half a texel
+  along the normal. It is in texels, so a scene at any scale looks the same.
+- **The pattern is hidden in space, never in time**: each pixel turns its samples
+  by a fixed noise, and a 2x2 square of pixels shares its result. A frame stays a
+  function of its time.
+- **What casts**: opaque and cut-out materials as they look, glass and
+  `transparent` ones whole. A WGSL surface that discards casts whole. See-through
+  particles cast only with `shadow: 'cast'`, and an unlit backdrop seen from
+  inside never does. Fog and volumes take one filtered sample.
+- **Memory**: 4 bytes a texel, a third more with the mips. `medium` is 21 MB a map
+  (three cascades 64, a lamp 128), `high` four times that, `low` 1 MB. The array is
+  remade, and the old one destroyed, when the number of layers or their size changes.
+- A scene without shadows compiles its materials with `SHADOWS` off and pays
+  nothing. `looks` says which it is, so both are made ahead.
+- **Limits.** A map holds one surface along each ray, so behind a thick thing
+  close to the ground the inner penumbra is slightly wide, and at a lit inner
+  corner the last texel can be dark.
 
 ### A material's pictures
 
@@ -260,7 +289,7 @@ slot is `u has, f r, g, b, a` with core's gamma-encoded values. A segments slot
 is `u kind (0 unset, 1 scalar, 2 tuple), f, f, f`.
 
 ```
-header      u MAGIC 0x52334431 ("R3D1"), u VERSION 11
+header      u MAGIC 0x52334431 ("R3D1"), u VERSION 13
 settings    u tone (0 none 1 linear 2 reinhard 3 cineon 4 aces 5 agx 6 neutral), f exposure
             u shadows on, u quality (0 low 1 medium 2 high)
             u fog (0 none 1 linear 2 exp2), colour fog, f near, f far, f density
@@ -274,9 +303,9 @@ ops         u count, then per op:
   2 pop
   3 light   u type (0 ambient 1 hemisphere 2 directional 3 point 4 spot 5 area), colour,
             f intensity, colour sky, colour ground, f distance, f decay, f angle(deg),
-            f penumbra, u hasTarget, f x y z, u casts, f softness, f extent, f width, f height,
+            f penumbra, u hasTarget, f x y z, u casts, f size, f width, f height,
             transform
-  4 camera  u type (0 perspective 1 orthographic), transform (placement resolved by core),
+  4 camera  f shot (v13: the shot's aspect ratio where a host looks from elsewhere, else 0), u type (0 perspective 1 orthographic), transform (placement resolved by core),
             f fov, f zoom, f frustumHeight, f near, f far, f distance
   5 mesh    geometry, material, u n + (text part, material)*n (v10), transform
   6 instances geometry, material, transform, u n, transform*n, u nColors, (f r g b a)*nColors
@@ -291,7 +320,7 @@ ops         u count, then per op:
 transform   u flags (1 position, 2 rotation, 4 quaternion, 8 scale, 16 lookAt, 32 hidden,
             64 shadow, 128 renderOrder), then present fields in that order:
             f xyz | f xyz deg + u order (XYZ YXZ ZXY ZYX YZX XZY) | f xyzw | f xyz | f xyz |
-            - | u mode (0 off 1 on 2 cast 3 receive 4 options) | f
+            - | u mode (0 off 1 on 2 cast 3 receive) | f
 text        u length in bytes, UTF-8 four to a word
 geometry    a plain shape (v10): u type, u flags (1 placed 2 a part 4 faces named), its numbers, all resolved,
               [f affine: 4 columns of 3], [text part], [u n + (u face, text)*n]:
@@ -355,7 +384,7 @@ material fields after `map`. Version 3 added geometry defs and references;
 version 4 the `polygonOffset` flag and fields; version 6 the material layers;
 version 7 a lit material's `mirror` and `mirrorFade` and the `ssr` pass; version 8 a standard or physical
 material's layer stack, behind a flag bit, so a material without one writes the words 1.11 wrote; version 9 the photo studio, two environments
-that give way to one another and a sky's sun; version 10 plain shapes as the modeler takes them and materials by the name of a part; version 11 the one lit material, whose groups are written only where there are any, and dropped textures; version 12 the scale a file gives a model's part. Encoder and decoder ship
+that give way to one another and a sky's sun; version 10 plain shapes as the modeler takes them and materials by the name of a part; version 11 the one lit material, whose groups are written only where there are any, and dropped textures; version 12 the scale a file gives a model's part; version 13 a light's `size` for its shadow's softness and extent, and the shot's aspect ratio. Encoder and decoder ship
 together, so the decoder reads only the current version.
 
 ### Retained geometry (v3)
@@ -418,7 +447,7 @@ shadow, points (with a picture each), lines (strip/segments/loop, 1 px like WebG
 sprites; vertex and
 instance colours, flat shading, wireframe, faces, blend modes, depth flags,
 alpha test, `visible`, `toneMapped`; ambient, hemisphere, directional, point,
-spot, area (as the engine sets three up: diffuse only, see Shading); directional, spot and point (cube) shadow maps with three's PCF;
+spot, area (as the engine sets three up: diffuse only, see Shading); directional, spot and point (cube) shadow maps (see Shadows);
 pictures from images, data textures and `Tex.surface` rasters, with
 one uv transform (size or repeat, offset, rotation), `flipY`, wrap, filters,
 and mips made as their texels ask; linear and exp2 fog;

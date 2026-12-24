@@ -20,6 +20,8 @@ pub(super) struct PipeKey {
     pub(super) shape: VertexShape,
     /// The frame reflects something here (mirror or `ssr`): off, `REFLECTIONS` compiles that shading out.
     pub(super) reflections: bool,
+    /// The scene has shadows; off, `SHADOWS` compiles them out.
+    pub(super) shadows: bool,
     /// What its materials have, compiled out where they don't: `MAPPED` and `LAYERED` in `mesh/frame.wgsl`.
     pub(super) mapped: bool,
     pub(super) layered: bool,
@@ -68,9 +70,9 @@ impl Shared3D {
         cache.entry(key).or_insert_with(|| self.make_pipeline(key, &self.pipe_layout, &self.module, "")).clone()
     }
 
-    pub(super) fn shadow_pipeline(&self, key: (u8, bool, VertexShape)) -> wgpu::RenderPipeline {
+    pub(super) fn shadow_pipeline(&self, shape: VertexShape) -> wgpu::RenderPipeline {
         let mut cache = self.shadow_pipelines.lock().unwrap();
-        cache.entry(key).or_insert_with(|| self.make_shadow_pipeline(key.0, key.1, key.2)).clone()
+        cache.entry(shape).or_insert_with(|| self.make_shadow_pipeline(shape)).clone()
     }
 
     /// `prefix`: what the module's names begin with (`ms_` in a user shader's).
@@ -84,7 +86,7 @@ impl Shared3D {
             Into::Marked => ("fs_marked", vec![color, target(MARKS_FORMAT, marks_blend(key.blend))]),
             Into::Prepass => ("fs_prepass", vec![target(NORMAL_FORMAT, None), target(DISTANCE_FORMAT, None)]),
         };
-        let switches = [("REFLECTIONS", key.reflections), ("MAPPED", key.mapped), ("LAYERED", key.layered)].map(|(name, on)| (format!("{prefix}{name}"), on as u32 as f64));
+        let switches = [("REFLECTIONS", key.reflections), ("SHADOWS", key.shadows), ("MAPPED", key.mapped), ("LAYERED", key.layered)].map(|(name, on)| (format!("{prefix}{name}"), on as u32 as f64));
         let constants = switches.each_ref().map(|(name, on)| (name.as_str(), *on));
         self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("r3d-mesh"),
@@ -167,12 +169,12 @@ impl Shared3D {
         });
         self.id_pipelines
             .borrow_mut()
-            .entry(PipeKey { blend: 0, depth_write: true, depth_test: true, into: Into::Scene, reflections: false, mapped: false, layered: false, ..key })
+            .entry(PipeKey { blend: 0, depth_write: true, depth_test: true, into: Into::Scene, reflections: false, shadows: false, mapped: false, layered: false, ..key })
             .or_insert_with(|| self.make_id_pipeline(key, &self.pipe_layout, module, "vs_main", "fs_id"))
             .clone()
     }
 
-    pub(super) fn make_shadow_pipeline(&self, cull: u8, cw: bool, shape: VertexShape) -> wgpu::RenderPipeline {
+    pub(super) fn make_shadow_pipeline(&self, shape: VertexShape) -> wgpu::RenderPipeline {
         {
             let (stride, position) = shape.gpu.map_or((32, 0), |g| (g.0 as u64, g.1 as u64));
             let geom = [wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: position, shader_location: 0 }];
@@ -194,15 +196,8 @@ impl Shared3D {
                         }),
                     ],
                 },
-                primitive: wgpu::PrimitiveState {
-                    front_face: if cw { wgpu::FrontFace::Cw } else { wgpu::FrontFace::Ccw },
-                    cull_mode: match cull {
-                        1 => Some(wgpu::Face::Back),
-                        2 => Some(wgpu::Face::Front),
-                        _ => None,
-                    },
-                    ..Default::default()
-                },
+                // Both sides: what is nearest to the light blocks it, whichever way it faces.
+                primitive: Default::default(),
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: DEPTH_FORMAT,
                     depth_write_enabled: Some(true),

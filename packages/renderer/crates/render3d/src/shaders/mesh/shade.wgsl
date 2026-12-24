@@ -23,6 +23,9 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
     var n = geometry_normal(in, front);
     // Lacquer lies smooth over the grain under it.
     let coat_n = n;
+    if (SHADOWS && frame.tone.z > 0.5) {
+        face_light(in.world_pos, n);
+    }
     let environment = draw.emissive.w;
     var base_roughness = draw.pbr.x;
     var base_metalness = draw.pbr.y;
@@ -149,8 +152,12 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             let l = incident.direction;
             var color = incident.color;
             let slot = i32(light.info.y);
-            if (shadows_on && slot >= 0 && any(color != vec3<f32>(0.0))) {
-                color = color * get_shadow(slot, in.world_pos, n, in.clip.xy);
+            if (SHADOWS && shadows_on && slot >= 0) {
+                var shadow = 1.0;
+                if (any(color != vec3<f32>(0.0))) {
+                    shadow = get_shadow(slot, in.world_pos, n, in.clip.xy, kind == 5u);
+                }
+                color = color * settled(shadow, in.clip.xy);
             }
             let dot_nl = saturate(dot(n, l));
             var irr = dot_nl * color;
@@ -300,8 +307,8 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
                     break;
                 }
                 let slot = i32(frame.lights[i].info.y);
-                if (slot >= 0) {
-                    shadow_mask = shadow_mask * get_shadow(slot, in.world_pos, n, in.clip.xy);
+                if (SHADOWS && slot >= 0) {
+                    shadow_mask = shadow_mask * settled(get_shadow(slot, in.world_pos, n, in.clip.xy, false), in.clip.xy);
                 }
             }
         }

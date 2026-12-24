@@ -14,7 +14,7 @@ export * from './components/builtins/media/media';
 export * from './components/builtins/three/three';
 export * from './components/builtins/three/canvas3d';
 export { STAGE_LIGHT_DEFAULTS, STAGE_LIGHT_TYPES, stageRig } from './components/modules/lights3d';
-export type { StageLight3D, StageLightResolved3D, StageLightType3D, StageShadow3D } from './components/modules/lights3d';
+export type { StageLight3D, StageLightResolved3D, StageLightType3D } from './components/modules/lights3d';
 export { isStageEnvironment, STAGE_ENVIRONMENT_DEFAULTS, STAGE_ENVIRONMENT_TYPES } from './components/modules/environment3d';
 export type { StageEnvironment3D, StageEnvironmentResolved3D, StageEnvironmentType3D } from './components/modules/environment3d';
 export { isStageFog, STAGE_FOG_DEFAULTS, STAGE_FOG_TYPES } from './components/modules/fog3d';
