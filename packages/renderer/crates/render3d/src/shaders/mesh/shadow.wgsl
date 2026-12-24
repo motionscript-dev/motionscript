@@ -44,13 +44,15 @@ fn onto_map(m: mat4x4<f32>, world: vec4<f32>) -> vec4<f32> {
 // Off when the scene has no shadows: all of this is compiled out.
 override SHADOWS: bool = true;
 
-// What the light falls on here: the plane of the triangle itself, the normal it is shaded with but for its pictures', and
-// half of what the pixel covers.
+// What the light falls on here: the plane of the triangle itself, the normal it is shaded with but for its pictures', how
+// far it lies under the round shape it stands for, and half of what the pixel covers.
 var<private> lit_face: vec3<f32>;
 var<private> lit_normal: vec3<f32>;
+var<private> lit_bulge: f32;
 var<private> lit_pixel: f32;
 
-fn face_light(p: vec3<f32>, n: vec3<f32>) {
+fn face_light(p: vec3<f32>, n: vec3<f32>, bulge: f32) {
+    lit_bulge = bulge;
     let dx = dpdx(p);
     let dy = dpdy(p);
     let face = cross(dx, dy);
@@ -147,7 +149,7 @@ fn seek(layer: i32, size: f32, filtering: f32, sun: bool, on_map: vec4<f32>, l: 
     if (dot(lit_face, l) > 0.05) {
         n = lit_face;
     }
-    let c = on_map + matrix * vec4<f32>(lit_normal * draw.unit.w + n * (texel * 0.5), 0.0);
+    let c = on_map + matrix * vec4<f32>(lit_normal * lit_bulge + n * (texel * 0.5), 0.0);
     let at = c.xyz / c.w;
 
     // How the face's plane falls away over the map: by its tilt against the two ways across, for how it faces the light.

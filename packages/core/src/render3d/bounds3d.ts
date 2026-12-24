@@ -85,11 +85,14 @@ export function geometryBounds3D(geometry: Geometry3D | undefined): Box3 | null 
         case "wireframe":
             return geometryBounds3D(geometry.source);
 
-        // Three that need what this package hasn't got: a callback that may read
-        // the clock, a file off the network, and a buffer on the GPU.
+        // Written by a program, so it is the author's to say.
+        case "gpu":
+            return geometry.bounds ?? null;
+
+        // Two that need what this package hasn't got: a callback that may read
+        // the clock, and a file off the network.
         case "parametric":
         case "modelGeometry":
-        case "gpu":
         default:
             return null;
     }

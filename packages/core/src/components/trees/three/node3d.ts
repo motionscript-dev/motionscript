@@ -41,8 +41,8 @@ export interface Node3DProps extends NodeProps {
     lookAt: Vector3Input | undefined;
     /** Hide without removing: the cached renderer object stays alive. */
     visible: boolean;
-    /** Shadow participation, default `true` so enabling shadows for the scene is enough. `false` opts out; `"cast"`/`"receive"` for one half. */
-    shadow: Shadow3D;
+    /** Shadow participation. Unset, a mesh casts and receives, but for what light comes from (see {@link Shadow3D}); `true` casts whatever it is, `false` opts out, `"cast"`/`"receive"` are one half. */
+    shadow: Shadow3D | undefined;
     /** Draw-order override, for tuning transparent sorting. */
     renderOrder: number;
 }
@@ -172,7 +172,7 @@ export class Node3D<P extends Node3DProps = Node3DProps> extends Node<P> {
 
     declare lookAt: Vector3Input | undefined;
     declare visible: boolean;
-    declare shadow: Shadow3D;
+    declare shadow: Shadow3D | undefined;
     declare renderOrder: number;
 
     constructor(props?: NodeConfig<any, P>) {
@@ -403,7 +403,7 @@ declareMembers(Node3D, {
     scaleZ: property({ default: 1 }),
     lookAt: optionalVector3Property("snap"),
     visible: property({ default: true }),
-    shadow: property({ default: true }),
+    shadow: property(),
     renderOrder: property({ default: 0 }),
 
     moveTo: command({ args: ["x", "y", "z"] }),

@@ -353,7 +353,7 @@ impl Renderer3D {
 
 pub(super) fn vertex_layouts(shape: VertexShape) -> [Option<wgpu::VertexBufferLayout<'static>>; 4] {
     const GEOM: [wgpu::VertexAttribute; 3] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2];
-    const COLOR: [wgpu::VertexAttribute; 1] = wgpu::vertex_attr_array![3 => Float32x3];
+    const COLOR: [wgpu::VertexAttribute; 1] = wgpu::vertex_attr_array![3 => Float32x4];
     const INST: [wgpu::VertexAttribute; 8] = wgpu::vertex_attr_array![
         4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4,
         8 => Float32x4, 9 => Float32x4, 10 => Float32x4, 11 => Float32x4
@@ -373,7 +373,7 @@ pub(super) fn vertex_layouts(shape: VertexShape) -> [Option<wgpu::VertexBufferLa
     };
     [
         Some(vertices),
-        Some(wgpu::VertexBufferLayout { array_stride: if shape.gpu.is_some() { 0 } else { 12 }, step_mode: wgpu::VertexStepMode::Vertex, attributes: &COLOR }),
+        Some(wgpu::VertexBufferLayout { array_stride: if shape.gpu.is_some() { 0 } else { 16 }, step_mode: wgpu::VertexStepMode::Vertex, attributes: &COLOR }),
         Some(wgpu::VertexBufferLayout {
             array_stride: if shape.shared_instance { 0 } else { std::mem::size_of::<InstanceU>() as u64 },
             step_mode: wgpu::VertexStepMode::Instance,

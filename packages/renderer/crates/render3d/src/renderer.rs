@@ -29,6 +29,7 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
 mod camera;
+mod casters;
 mod deform;
 mod draws;
 mod effects;
@@ -52,6 +53,7 @@ mod uniforms;
 mod user;
 use camera::Eye;
 pub use camera::{orthographic_reversed, perspective_reversed};
+use casters::{Stops, boxed};
 use deform::{DeformSource, Deformed};
 use draws::{Draws, Extent, Item, Redrawn};
 use effects::IdTarget;
@@ -378,9 +380,11 @@ impl Renderer3D {
         self.run_programs(&scene, programs);
 
         // Geometry first: its bounds frame the camera and the shadow frustums.
-        let (placed, Extent { span, inside, bodies }) = self.place(&scene);
+        let (mut placed, Extent { span, inside }) = self.place(&scene);
         let eye = Eye::new(&scene, &self.sample, span, width, height);
         let (lens, shape) = scene.shot.as_ref().map_or((scene.camera.as_ref(), width as f32 / height as f32), |(camera, shape)| (Some(camera), *shape));
+        let shot = Eye::of(lens, span, shape);
+        let bodies = self.bodies(&scene, programs, &mut placed, &shot);
         let mirrors = scene.draws.iter().any(|d| d.materials.iter().any(|m| m.mirror.amount > 0.0 || m.surface.as_ref().is_some_and(|s| s.mirror)));
         let filter = match () {
             _ if self.sample.active => shadows::Filter::Sharp,
@@ -389,7 +393,7 @@ impl Renderer3D {
         };
         let mut lighting = Lighting::new(&scene, &self.sample, &shadows::Stage {
             bodies: &bodies,
-            shot: &Eye::of(lens, span, shape),
+            shot: &shot,
             all: scene.shot.is_some() || mirrors,
             size: settings.shadow_map_size,
             filter,

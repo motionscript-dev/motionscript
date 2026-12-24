@@ -30,8 +30,8 @@ pub(super) struct GpuGeom {
     pub(super) has_color: bool,
     pub(super) bounds: Option<(Vec3, Vec3)>,
     pub(super) sphere: (Vec3, f32),
-    /// How far its flat faces lie under the round shape its normals say they stand for.
-    pub(super) bulge: f32,
+    /// Whether its vertices say how far its flat faces lie under the round shape they stand for, which only shadows ask.
+    pub(super) bulges: bool,
     pub(super) used: u64,
     /// Why there is nothing in it, or not all of it.
     pub(super) flaw: Option<String>,
@@ -85,7 +85,7 @@ impl Renderer3D {
                 17u8.hash(h);
                 id.hash(h);
             }
-            GeometryDesc::Gpu { vertices, indices, count } => {
+            GeometryDesc::Gpu { vertices, indices, count, .. } => {
                 18u8.hash(h);
                 (vertices, indices, count).hash(h);
             }
@@ -233,15 +233,15 @@ impl Renderer3D {
         out
     }
 
-    /// `desc` on the GPU, and where `unit` says how long its units are, how its uvs lie on it.
-    pub(super) fn ensure_geometry(&mut self, desc: &GeometryDesc, mode: Mode, unit: Option<Vec3>) -> (u64, Option<u64>) {
+    /// `desc` on the GPU, and where `unit` says how long its units are, how its uvs lie on it. `shadows`: some may fall on it.
+    pub(super) fn ensure_geometry(&mut self, desc: &GeometryDesc, mode: Mode, unit: Option<Vec3>, shadows: bool) -> (u64, Option<u64>) {
         let defs = std::mem::take(&mut self.defs);
-        let keys = self.ensure_geometry_of(&defs, desc, mode, unit);
+        let keys = self.ensure_geometry_of(&defs, desc, mode, unit, shadows && mode == Mode::Tri);
         self.defs = defs;
         keys
     }
 
-    fn ensure_geometry_of(&mut self, defs: &HashMap<u32, GeometryDesc>, desc: &GeometryDesc, mode: Mode, unit: Option<Vec3>) -> (u64, Option<u64>) {
+    fn ensure_geometry_of(&mut self, defs: &HashMap<u32, GeometryDesc>, desc: &GeometryDesc, mode: Mode, unit: Option<Vec3>, bulges: bool) -> (u64, Option<u64>) {
         // A def is keyed by its id alone (its content never changes); one
         // that never arrived draws nothing under a key of its own.
         let id = match desc {
@@ -257,9 +257,15 @@ impl Renderer3D {
         let mut built = None;
         if let Some(g) = self.geoms.get_mut(&key) {
             g.used = self.frame_no;
+            if bulges && !g.bulges {
+                g.bulges = true;
+                let m = build();
+                fill_buffer(&self.queue, &g.cbuf, bytemuck::cast_slice(&colors(&m, true)));
+                built = Some(m);
+            }
         } else {
             let m = build();
-            let g = self.new_geometry(def.unwrap_or(desc), &m, mode);
+            let g = self.new_geometry(def.unwrap_or(desc), &m, mode, bulges);
             self.geoms.insert(key, g);
             built = Some(m);
         }
@@ -291,7 +297,7 @@ impl Renderer3D {
         (key, Some(laid))
     }
 
-    fn new_geometry(&mut self, desc: &GeometryDesc, built: &MeshData, mode: Mode) -> GpuGeom {
+    fn new_geometry(&mut self, desc: &GeometryDesc, built: &MeshData, mode: Mode, bulges: bool) -> GpuGeom {
         let lines;
         let m = match mode {
             Mode::Points => {
@@ -312,10 +318,7 @@ impl Renderer3D {
             verts.extend_from_slice(m.normals.get(i).unwrap_or(&[0.0; 3]));
             verts.extend_from_slice(m.uvs.get(i).unwrap_or(&[0.0; 2]));
         }
-        let colors: Vec<f32> = match &m.colors {
-            Some(c) => c.iter().flatten().copied().collect(),
-            None => vec![1.0; m.positions.len() * 3],
-        };
+        let colors = colors(m, bulges);
         let (indices, groups) = if mode.lines() {
             (Self::line_indices(m, mode), Vec::new())
         } else {
@@ -350,7 +353,7 @@ impl Renderer3D {
             has_color: m.colors.is_some(),
             bounds: m.bounds(),
             sphere: m.bounding_sphere(),
-            bulge: if mode == Mode::Tri { m.bulge() } else { 0.0 },
+            bulges,
             used: self.frame_no,
             flaw: built.flaw.clone(),
             // Points are copied into quads, so their vertices are no longer the geometry's.
@@ -360,6 +363,18 @@ impl Renderer3D {
             },
         }
     }
+}
+
+/// Each vertex's colour and how far its faces bulge, 0 without `bulges`.
+fn colors(m: &MeshData, bulges: bool) -> Vec<f32> {
+    let mut out = [1.0, 1.0, 1.0, 0.0].repeat(m.positions.len());
+    if let Some(colors) = &m.colors {
+        out.chunks_exact_mut(4).zip(colors).for_each(|(v, c)| v[..3].copy_from_slice(c));
+    }
+    if bulges {
+        out.chunks_exact_mut(4).zip(m.bulges()).for_each(|(v, b)| v[3] = b);
+    }
+    out
 }
 
 /// Draws a geometry's range, or the mesh a GPU program filled in its place.

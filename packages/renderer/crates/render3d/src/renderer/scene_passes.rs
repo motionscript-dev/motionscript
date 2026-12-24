@@ -83,7 +83,9 @@ impl Renderer3D {
                         pass.set_vertex_buffer(1, self.inst_buf.slice(inst..));
                     }
                 }
-                draw_geometry(&mut pass, g, mesh, c.range, if c.shape.shared_instance { 0 } else { c.first_instance }, c.instances, c.indirect.as_ref());
+                for (first, copies) in c.copies(map.light) {
+                    draw_geometry(&mut pass, g, mesh, c.range, first + if c.shape.shared_instance { 0 } else { c.first_instance }, copies, c.indirect.as_ref());
+                }
             }
             drop(pass);
             for (i, (from, into)) in reductions.iter().take(map.reductions()).enumerate() {
