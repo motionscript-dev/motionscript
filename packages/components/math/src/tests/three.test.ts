@@ -109,7 +109,7 @@ describe("a 3D graph's coordinates", () => {
 describe("3D axes", () => {
     it("place any child in graph units, by its position only", () => {
         const { ops, node } = recorded([{ id: "ball", type: "sphere3d", parentId: "axes", props: { x: 1, y: 2, z: 0.5, scaleX: 3 } }]);
-        expect(drawnBy(ops, "ball").position).toEqual([2, 0.5, 2]);
+        expect(drawnBy(ops, "ball").position).toEqual({ x: 2, y: 0.5, z: 2 });
         expect((node("ball") as unknown as { scaleX: number }).scaleX).toBe(3);
     });
 

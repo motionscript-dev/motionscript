@@ -1,6 +1,6 @@
 import type { Color } from "@/attributes/shape/fill/color/parser";
 import type { BufferGeometry3D, Geometry3D } from "./geometry";
-import { Solid } from "./solid/solid";
+import { shape, Solid } from "./solid/solid";
 import type {
     BoxShape3D, CapsuleShape3D, CircleShape3D, ConeShape3D, CylinderShape3D, ExtrudeShape3D, LatheShape3D, PlaneShape3D, PolyhedronShape3D,
     RingShape3D, SphereShape3D, TorusKnotShape3D, TorusShape3D, TubeShape3D,
@@ -196,13 +196,14 @@ const MATERIAL_SHORTHAND_KEYS = [
     "mirror", "mirrorFade", "layers",
 ] as const;
 
-/** Every key the shorthand owns, for stripping a geometry bag. */
-const SHORTHAND_KEYS: readonly string[] = [
+/** Every key that is not a shape's own. */
+const SHORTHAND_KEYS: ReadonlySet<string> = new Set([
+    ...TRANSFORM_KEYS,
     ...MATERIAL_SHORTHAND_KEYS, "fill", "material", "parts", "unlit", "toon", "surface",
     "transmission", "transmissionDepth", "ior", "tint", "clearcoat", "clearcoatRoughness",
     "sheen", "sheenRoughness", "anisotropy", "anisotropyRotation", "anisotropyMap",
     "iridescence", "iridescenceIOR", "iridescenceThicknessMin", "iridescenceThicknessMax", "iridescenceThicknessMap",
-];
+]);
 
 /** What only a `physical` material has. */
 const PHYSICAL_KEYS = [
@@ -270,16 +271,6 @@ export function resolveMaterialShorthand3D(source: MaterialShorthand3D): Materia
     return material as unknown as Material3D;
 }
 
-/** Drops the shorthand and transform keys, leaving a shape's own. */
-function pickShape(source: object): object {
-    const out: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(source)) {
-        if (value === undefined || SHORTHAND_KEYS.includes(key) || (TRANSFORM_KEYS as readonly string[]).includes(key)) continue;
-        out[key] = value;
-    }
-    return out;
-}
-
 /**
  * What one 3D node draws: the `Graphics2D` of 3D. Records an ordered list of drawables (meshes, instanced meshes,
  * points, lines, sprites, models, particles, volumes), each with its own geometry, material and local transform; camera, lights and
@@ -334,46 +325,46 @@ export class Graphics3D {
     }
 
     box(options: BoxShape3D & MeshShorthand3D = {}): this {
-        return this.shape(Solid.box(pickShape(options)), options);
+        return this.shape(shape("box", options, SHORTHAND_KEYS), options);
     }
     sphere(options: SphereShape3D & MeshShorthand3D = {}): this {
-        return this.shape(Solid.sphere(pickShape(options)), options);
+        return this.shape(shape("sphere", options, SHORTHAND_KEYS), options);
     }
     plane(options: PlaneShape3D & MeshShorthand3D = {}): this {
-        return this.shape(Solid.plane(pickShape(options)), options);
+        return this.shape(shape("plane", options, SHORTHAND_KEYS), options);
     }
     cylinder(options: CylinderShape3D & MeshShorthand3D = {}): this {
-        return this.shape(Solid.cylinder(pickShape(options)), options);
+        return this.shape(shape("cylinder", options, SHORTHAND_KEYS), options);
     }
     cone(options: ConeShape3D & MeshShorthand3D = {}): this {
-        return this.shape(Solid.cone(pickShape(options)), options);
+        return this.shape(shape("cone", options, SHORTHAND_KEYS), options);
     }
     torus(options: TorusShape3D & MeshShorthand3D = {}): this {
-        return this.shape(Solid.torus(pickShape(options)), options);
+        return this.shape(shape("torus", options, SHORTHAND_KEYS), options);
     }
     torusKnot(options: TorusKnotShape3D & MeshShorthand3D = {}): this {
-        return this.shape(Solid.torusKnot(pickShape(options)), options);
+        return this.shape(shape("torusKnot", options, SHORTHAND_KEYS), options);
     }
     circle(options: CircleShape3D & MeshShorthand3D = {}): this {
-        return this.shape(Solid.circle(pickShape(options)), options);
+        return this.shape(shape("circle", options, SHORTHAND_KEYS), options);
     }
     ring(options: RingShape3D & MeshShorthand3D = {}): this {
-        return this.shape(Solid.ring(pickShape(options)), options);
+        return this.shape(shape("ring", options, SHORTHAND_KEYS), options);
     }
     capsule(options: CapsuleShape3D & MeshShorthand3D = {}): this {
-        return this.shape(Solid.capsule(pickShape(options)), options);
+        return this.shape(shape("capsule", options, SHORTHAND_KEYS), options);
     }
     polyhedron(options: PolyhedronShape3D & MeshShorthand3D = {}): this {
-        return this.shape(Solid.polyhedron(pickShape(options)), options);
+        return this.shape(shape("polyhedron", options, SHORTHAND_KEYS), options);
     }
     extrude(options: ExtrudeShape3D & MeshShorthand3D): this {
-        return this.shape(Solid.extrude(pickShape(options) as ExtrudeShape3D), options);
+        return this.shape(shape("extrude", options, SHORTHAND_KEYS), options);
     }
     lathe(options: LatheShape3D & MeshShorthand3D): this {
-        return this.shape(Solid.lathe(pickShape(options) as LatheShape3D), options);
+        return this.shape(shape("lathe", options, SHORTHAND_KEYS), options);
     }
     tube(options: TubeShape3D & MeshShorthand3D): this {
-        return this.shape(Solid.tube(pickShape(options) as TubeShape3D), options);
+        return this.shape(shape("tube", options, SHORTHAND_KEYS), options);
     }
 
     /** Records many copies of one geometry in a single draw call, for thousands of objects where a `mesh` per copy wouldn't keep up. */

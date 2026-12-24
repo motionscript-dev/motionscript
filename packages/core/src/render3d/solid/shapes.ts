@@ -163,19 +163,23 @@ export function segmentsField(rule: Segments, given: Segments3D): number | numbe
     return given.slice(0, rule.unset.length).map((v, i) => cut(v, rule.least[i]));
 }
 
+const NONE: readonly number[] = [];
 /** @internal The shape a step's fields describe, or null where only the modeler can make it or say what is wrong. */
 export function plainShape(op: string, f: Fields): PlainShape3D | null {
     const rule = SHAPES[op];
     if (!rule?.plain || !finite(f)) return null;
     const given = f.segments as number | readonly number[] | undefined;
-    const segments = (rule.segments?.unset ?? []).map((n, i) => (typeof given === "number" ? (i === 0 ? given : n) : given?.[i] ?? n));
+    const unset = rule.segments?.unset ?? NONE;
+    const segments = given === undefined ? unset : unset.map((n, i) => (typeof given === "number" ? (i === 0 ? given : n) : given[i] ?? n));
     return rule.plain(f, segments);
 }
 
 function finite(v: unknown): boolean {
     if (typeof v === "number") return Number.isFinite(v) && Math.abs(v) <= 1e6;
     if (Array.isArray(v)) return v.every(finite);
-    return typeof v !== "object" || v === null || Object.values(v).every(finite);
+    if (typeof v !== "object") return true;
+    for (const key in v) if (!finite((v as Fields)[key])) return false;
+    return true;
 }
 
 /** @internal */

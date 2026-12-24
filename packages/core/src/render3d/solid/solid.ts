@@ -23,7 +23,7 @@ const VECTORS: ReadonlySet<string> = new Set(["position", "rotation", "step", "f
 const COUNTS: ReadonlySet<string> = new Set(["count", "octaves", "triangles"]);
 /** Where a step names others. */
 const USES = ["of", "from", "cut"] as const;
-const PLACE = ["position", "rotation", "scale", "mirror"] as const;
+const UNNAMED: Readonly<Record<string, string>> = {};
 
 /**
  * Something solid, said as the steps that make it: shapes, joined, cut, repeated and worked on. A value: every call
@@ -43,6 +43,7 @@ export class Solid {
     readonly type = "solid";
     /** @internal */
     private flat?: FlatSolid;
+    private simple?: PlainSolid3D | null;
     private box?: Box3 | null;
 
     /** @internal Use the makers, such as {@link Solid.box}. */
@@ -233,7 +234,8 @@ export class Solid {
     get partNames(): readonly string[] { return partsOf(this); }
 
     /** @internal The shape it is, where it is only one and nothing was done to it but placing and naming; else null. */
-    plain(): PlainSolid3D | null {
+    plain(): PlainSolid3D | null { return this.simple !== undefined ? this.simple : (this.simple = this.asPlain()); }
+    private asPlain(): PlainSolid3D | null {
         if (this.whole.wear !== undefined || this.whole.levels?.length) return null;
         const places: Fields[] = [];
         let part: string | undefined, s: Solid = this;
@@ -241,15 +243,15 @@ export class Solid {
             const { fields } = s;
             if ((fields.uv !== undefined && fields.uv !== "shape") || fields.crease !== undefined) return null;
             if (fields.part !== undefined) part = fields.part as string;
-            if (PLACE.some((k) => fields[k] !== undefined)) places.push(fields);
+            if (fields.position !== undefined || fields.rotation !== undefined || fields.scale !== undefined || fields.mirror !== undefined) places.push(fields);
             if (s.op !== "copy") break;
             s = fields.of as Solid;
         }
         const shape = plainShape(s.op, s.fields);
         if (!shape) return null;
-        const faces = (s.fields.faces ?? {}) as Readonly<Record<string, string>>;
-        if (Object.keys(faces).some((f) => !SHAPES[s.op].faces.includes(f))) return null;
-        return { shape, places, part, faces, names: [...new Set(SHAPES[s.op].faces.map((f) => faces[f] ?? part ?? f))] };
+        const own = SHAPES[s.op].faces, faces = (s.fields.faces ?? UNNAMED) as Readonly<Record<string, string>>;
+        if (faces !== UNNAMED && Object.keys(faces).some((f) => !own.includes(f))) return null;
+        return { shape, places, part, faces, names: part === undefined && faces === UNNAMED ? own : [...new Set(own.map((f) => faces[f] ?? part ?? f))] };
     }
 
     /** @internal A plain shape with each face named outright, so that the modeler keeps them apart as the renderer does. */
@@ -307,50 +309,47 @@ export interface PlainSolid3D {
 }
 
 function step(op: string, given: object, whole?: Whole): Solid {
-    const { name, ...rest } = given as Record<string, unknown>;
-    const fields: Record<string, unknown> = {};
-    for (const [key, v] of Object.entries(rest)) {
-        if (v === undefined) continue;
-        if (VECTORS.has(key)) fields[key] = vectorField(v as Vector3Input);
-        else if (key === "scale") fields[key] = typeof v === "number" ? v : vectorField(v as Vector3Input);
-        else if (COUNTS.has(key) && typeof v === "number") fields[key] = Math.max(0, Math.floor(v + 1e-9));
-        else if (SIZES.has(key)) fields[key] = typeof v === "number" ? Math.max(0, v) : Array.isArray(v) ? v.map((n: number) => Math.max(0, n)) : v;
-        else fields[key] = v;
-    }
-    return new Solid(op, fields, name as string | undefined, whole);
+    const bag = given as Fields, fields: Record<string, unknown> = {};
+    for (const key in bag) if (key !== "name" && bag[key] !== undefined) fields[key] = stepField(key, bag[key]);
+    return new Solid(op, fields, bag.name as string | undefined, whole);
 }
 
-function shape(op: string, given: object): Solid {
-    const rule = SHAPES[op];
-    const { segments, path, points, sections, bevel, depth, ...rest } = given as Record<string, unknown>;
-    const own: Record<string, unknown> = { ...rule.unset, ...defined(rest) };
-    const size = depth ?? rule.unset.depth;
-    if (size !== undefined) own.depth = Math.max(0, size as number);
-    if (segments !== undefined && rule.segments) own.segments = segmentsField(rule.segments, segments as number);
-    if (path !== undefined) own.path = pathField(path as SolidPath, typeof segments === "number" ? segments : (segments as number[] | undefined)?.[0]);
-    if (points !== undefined) own.points = op === "lathe" ? (points as unknown[]).map(flatPoint) : (points as Vector3Input[]).map(vectorField);
-    if (sections !== undefined) {
-        own.sections = (sections as SolidSection[]).map((s) => ({
-            path: pathField(s.path),
-            ...(s.position !== undefined && { position: vectorField(s.position) }),
-            ...(s.rotation !== undefined && { rotation: vectorField(s.rotation) }),
-            ...(s.scale !== undefined && { scale: vectorField(s.scale) }),
-        }));
+function stepField(key: string, v: unknown): unknown {
+    if (typeof v === "number") return SIZES.has(key) ? Math.max(0, v) : COUNTS.has(key) ? Math.max(0, Math.floor(v + 1e-9)) : VECTORS.has(key) ? vectorField(v) : v;
+    if (VECTORS.has(key) || key === "scale") return vectorField(v as Vector3Input);
+    return SIZES.has(key) && Array.isArray(v) ? v.map((n: number) => Math.max(0, n)) : v;
+}
+
+/** @internal A shape by its name. `given` may hold more, whose keys are in `not`. In one pass, as a component makes all of its shapes each frame. */
+export function shape(op: string, given: object, not?: ReadonlySet<string>): Solid {
+    const rule = SHAPES[op], bag = given as Fields;
+    const own: Record<string, unknown> = { ...rule.unset };
+    for (const key in bag) {
+        const v = bag[key];
+        if (v === undefined || key === "name" || not?.has(key)) continue;
+        if (key === "segments") {
+            if (rule.segments) own.segments = segmentsField(rule.segments, v as number);
+        } else if (key === "depth") own.depth = Math.max(0, v as number);
+        else if (key === "path") own.path = pathField(v as SolidPath, typeof bag.segments === "number" ? bag.segments : (bag.segments as number[] | undefined)?.[0]);
+        else if (key === "points") own.points = op === "lathe" ? (v as unknown[]).map(flatPoint) : (v as Vector3Input[]).map(vectorField);
+        else if (key === "sections") {
+            own.sections = (v as SolidSection[]).map((s) => ({
+                path: pathField(s.path),
+                ...(s.position !== undefined && { position: vectorField(s.position) }),
+                ...(s.rotation !== undefined && { rotation: vectorField(s.rotation) }),
+                ...(s.scale !== undefined && { scale: vectorField(s.scale) }),
+            }));
+        } else if (key === "bevel") {
+            const b = bevelField(v as number | Bevel3D);
+            if (b.size > 0 || b.thickness > 0) own.bevel = b;
+        } else own[key] = stepField(key, v);
     }
-    if (bevel !== undefined) {
-        const b = bevelField(bevel as number | Bevel3D);
-        if (b.size > 0 || b.thickness > 0) own.bevel = b;
-    }
-    return step(op, own);
+    return new Solid(op, own, bag.name as string | undefined);
 }
 
 function flatPoint(p: unknown): [number, number] {
     const o = p as { x?: number; y?: number } & readonly number[];
     return Array.isArray(p) ? [o[0], o[1]] : [o.x ?? 0, o.y ?? 0];
-}
-
-function defined(o: Fields): Fields {
-    return Object.fromEntries(Object.entries(o).filter((e) => e[1] !== undefined));
 }
 
 function listed(solids: readonly SolidArg[]): Solid[] {
