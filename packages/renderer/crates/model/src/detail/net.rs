@@ -245,7 +245,7 @@ fn flip_slivers(points: &[D3], tris: &mut Vec<[u32; 3]>, of: &mut Vec<u32>, eps:
 /// A side with none keeps `NONE`.
 pub fn pair(points: &[D3], tris: &[[u32; 3]], planes: &[D3]) -> Vec<u32> {
     let sides = tris.len() * 3;
-    let mut first: FastMap<(u32, u32), u32> = FastMap::with_capacity_and_hasher(sides / 2, Default::default());
+    let mut first: FastMap<(u32, u32), u32> = FastMap::with_room(sides / 2);
     // The sides on one edge, as a list.
     let mut more = vec![NONE; sides];
     let mut crowded = Vec::new();
