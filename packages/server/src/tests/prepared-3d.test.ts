@@ -102,6 +102,11 @@ describe.skipIf(!adapter)('what a clip will draw in 3D', () => {
             { id: 'b', type: 'finishTo', targetId: 'can', at: 0.7, duration: 0, args: { finish: true } },
         ]));
         expect(after.at(-1)).toBe(after[1]);
+        // With shadows every one of them is another, and so is what casts.
+        const shaded = project(nodes, [{ id: 'a', type: 'openTo', targetId: 'can', at: 0.3, duration: 0.2, args: { open: 1 } }, { id: 'b', type: 'finishTo', targetId: 'can', at: 0.7, duration: 0, args: { finish: true } }]);
+        Object.assign((shaded.tracks[0].clip as unknown as { nodes: { props: object }[] }).nodes[0].props, { shadows: 'medium', lights: [{ type: 'sun', intensity: 2, orbit: 30, elevation: 45, shadow: true }] });
+        const cast = await played(shaded);
+        expect(cast.at(-1)).toBe(cast[1]);
     }, 60_000);
 
     it('is compiled for `ssr` too, whatever gets smooth or comes later', async () => {
