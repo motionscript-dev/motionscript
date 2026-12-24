@@ -5,6 +5,7 @@ import { documentDuration, type CommandSpec, type CompositionDocument } from "@/
 import { ClipInstance } from "@/runtime/clip-instance";
 import { runtimeScope } from "@/runtime/document.fixtures";
 import { Scene3D } from "@/render3d/scene3d";
+import { fieldOfView3D, type PerspectiveCameraData3D } from "@/render3d/camera";
 import { Box3D, Group3D } from "@/components/builtins/three/three";
 import type { Canvas3D } from "@/components/builtins/three/canvas3d";
 import { Node3D, type ChildSpace3D } from "@/components/trees/three/node3d";
@@ -115,6 +116,25 @@ describe("framing a 3D scene", () => {
         expect(view.orbit).toBe(85);
         expect(view.elevation).toBe(20);
         expect(view.distance).toBe(8);
+    });
+
+    it("goes evenly from a focal length to a field of view and back, whichever the view had", () => {
+        const seen = (view: Canvas3D) => {
+            const camera = view._scene3D()!.cameraDescriptor() as PerspectiveCameraData3D;
+            return fieldOfView3D({ ...camera, fov: camera.fov ?? undefined }, 4 / 3);
+        };
+        for (const [name, props, args] of [
+            ["lens to lens", { lens: 135 }, { lens: 35 }], ["lens to fov", { lens: 135 }, { fov: 40 }], ["default to fov", {}, { fov: 40 }],
+            ["fov to lens", { fov: 12 }, { lens: 35 }], ["fov to fov", { fov: 12 }, { fov: 40 }],
+        ] as const) {
+            const wide = [0, 0.02, 0.25, 0.5, 0.75, 0.98, 1].map((at) => seen(after([command("lensTo", "view", args)], at, { view: props }).view));
+            const whole = Math.abs(wide.at(-1)! - wide[0]!);
+            expect(whole, name).toBeGreaterThan(8);
+            // From where it was, to where it goes, with no step at either end.
+            expect(Math.abs(wide[1]! - wide[0]!) / whole, name).toBeLessThan(0.1);
+            expect(Math.abs(wide[6]! - wide[5]!) / whole, name).toBeLessThan(0.1);
+            for (let i = 1; i < wide.length; i++) expect(Math.sign(wide[i]! - wide[i - 1]!), name).toBe(Math.sign(wide.at(-1)! - wide[0]!));
+        }
     });
 
     it("turns the viewport's camera toward another point", () => {

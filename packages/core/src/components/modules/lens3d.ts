@@ -1,7 +1,7 @@
 import type { Type } from "@/components/factory/api";
 import { Types } from "@/components/factory/types";
 import { optionalNumber } from "@/components/modules/three-entries";
-import { resolveCameraPlacement, type CameraData3D } from "@/render3d/camera";
+import { fieldOfView3D, lensOf3D, resolveCameraPlacement, type CameraData3D } from "@/render3d/camera";
 import { nodePlace3D } from "@/render3d/place3d";
 import type { Scene3D } from "@/render3d/scene3d";
 import { resolveVector3, type Vector3, type Vector3Input } from "@/render3d/vector3";
@@ -47,18 +47,33 @@ export function focusEntry(): Type<StageFocus3D | undefined, FocusValue3D> {
 
 /** The `fStop` entry: sharp everywhere while unset. It opens and closes as light sees it, by one over the number. */
 export function fStopEntry(): Type<number | undefined> {
-    const open = (n: number | undefined) => (n === undefined || !(n > 0) ? 0 : 1 / n);
-    return optionalNumber({
-        min: 0.5,
-        max: 32,
-        step: 0.1,
-        lerp: (from, to, t) => {
-            if (t <= 0) return from;
-            if (t >= 1) return to;
-            const wide = mix(open(from), open(to), t);
-            return wide > 0 ? 1 / wide : undefined;
-        },
-    });
+    return optionalNumber({ min: 0.5, max: 32, step: 0.1, lerp: openedBy });
+}
+
+const wide = (n: number | undefined) => (n === undefined || !(n > 0) ? 0 : 1 / n);
+
+function openedBy(from: number | undefined, to: number | undefined, t: number): number | undefined {
+    if (t <= 0) return from;
+    if (t >= 1) return to;
+    const open = mix(wide(from), wide(to), t);
+    return open > 0 ? 1 / open : undefined;
+}
+
+type Lens = { readonly lens?: number; readonly fov?: number; readonly fStop?: number };
+type LensFrame = { lens?: number; fov?: number; fStop?: number };
+
+/** The lens on its way from what it is to `to`. How much is seen is said by one of `lens` and `fov`, so a move to the other starts from what that one would have said. */
+export function lensToFrame(from: Lens & { readonly lens: number; readonly sensor: number }, to: Lens, aspect: number, t: number): LensFrame {
+    const out: LensFrame = {};
+    const fov = from.fov ?? undefined;
+    if (to.fov !== undefined) out.fov = mix(fieldOfView3D({ ...from, fov }, aspect), to.fov, t);
+    else if (to.lens !== undefined) {
+        out.lens = mix(fov === undefined ? from.lens : lensOf3D(fov, from.sensor, aspect), to.lens, t);
+        // As a document unsets a prop: a frame skips one it says nothing of.
+        if (fov !== undefined) out.fov = null as never;
+    }
+    if (to.fStop !== undefined) out.fStop = openedBy(from.fStop, to.fStop, t);
+    return out;
 }
 
 /** How far in front of `camera` what `focus` names is; undefined is what the camera looks at. */

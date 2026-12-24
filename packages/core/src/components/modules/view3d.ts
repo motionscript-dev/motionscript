@@ -12,7 +12,7 @@ import type { Canvas3DFillResolved } from "@/attributes/shape/fill/implementatio
 import { isSurfaceTexture3D, resolveSurfaceSource } from "@/render3d/texture";
 import { forEachTexture3D } from "@/render3d/walk";
 import type { Loader, RenderContext2D, Type, Values } from "@/components/factory/api";
-import { focusDistance3D, focusEntry, fStopEntry } from "@/components/modules/lens3d";
+import { focusDistance3D, focusEntry, fStopEntry, lensToFrame } from "@/components/modules/lens3d";
 import { commandsFor } from "@/components/factory/commands-for";
 import { Types } from "@/components/factory/types";
 import { internalsOf } from "@/components/factory/views";
@@ -105,7 +105,15 @@ export const commands = commandsFor(state, {
     orbitTo: { args: ["orbit", "elevation", "distance"] },
     lookTo: { args: ["target"] },
     /** Zoom, or open and close the aperture. */
-    lensTo: { args: ["lens", "fov", "fStop"] },
+    lensTo: {
+        args: { lens: optionalNumber({ min: 8, max: 800, step: 1, unit: "mm" }), fov: optionalNumber({ min: 1, max: 160, step: 1, unit: "°" }), fStop: fStopEntry() },
+        run: (timeline, s) => {
+            const { width, height } = timeline.node.size;
+            const from = { lens: s.lens, sensor: s.sensor, fov: s.fov, fStop: s.fStop };
+            const to = { ...timeline.args };
+            return timeline.animate((t) => lensToFrame(from, to, height > 0 ? width / height : 1, t));
+        },
+    },
     /** Pull the focus to a distance, a point or a node. */
     focusTo: { args: ["focus"] },
     /** Move one of the lights, by its place in the list: only the fields given move, each from where it stands. */
@@ -221,7 +229,7 @@ export function scene(ctx: RenderContext2D, s: ViewState, extend?: (scene: Scene
         const place = { orbit: cameraOrbit(s.orbit), elevation: s.elevation, distance: s.distance, ...(s.target ? { target: s.target } : {}) };
         if (s.projection === "orthographic") scene.orthographic({ ...place, frustumHeight: s.frustumHeight });
         else {
-            const camera = { ...place, type: "perspective" as const, sensor: s.sensor, ...(s.fov === undefined ? { lens: s.lens } : { fov: s.fov }) };
+            const camera = { ...place, type: "perspective" as const, sensor: s.sensor, ...(s.fov === undefined || s.fov === null ? { lens: s.lens } : { fov: s.fov }) };
             scene.camera(s.fStop === undefined ? camera : { ...camera, fStop: s.fStop, focus: focusDistance3D(scene, camera, s.focus) });
         }
     }
