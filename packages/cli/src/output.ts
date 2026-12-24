@@ -34,8 +34,8 @@ export const processIo: Io = {
 
 export function errorJson(error: unknown): { error: { code: string; message: string; fix?: string; [field: string]: unknown } } {
     if (error instanceof CliError) return { error: { code: error.code, message: error.message, ...(error.fix && { fix: error.fix }), ...error.details } };
-    const coded = error as { code?: unknown; message?: unknown };
-    return { error: { code: typeof coded?.code === 'string' ? coded.code : 'FAILED', message: String(coded?.message ?? error) } };
+    const coded = error as { code?: unknown; message?: unknown; fix?: unknown };
+    return { error: { code: typeof coded?.code === 'string' ? coded.code : 'FAILED', message: String(coded?.message ?? error), ...(typeof coded?.fix === 'string' && { fix: coded.fix }) } };
 }
 
 export function errorText(error: unknown): string {

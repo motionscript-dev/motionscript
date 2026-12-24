@@ -254,3 +254,24 @@ export function maskFromPixels(width: number, height: number, rgba: Uint8Array):
     }
     return { width, height, data };
 }
+
+/** The inside of closed lines, each a list of `[x, y]` pixels: a subject's outline traced by eye. A line inside another cuts a hole. */
+export function maskFromOutline(width: number, height: number, rings: readonly (readonly (readonly [number, number])[])[]): SubjectMask {
+    const data = new Uint8Array(width * height);
+    for (let y = 0; y < height; y++) {
+        const at = y + 0.5;
+        const crossings: number[] = [];
+        for (const ring of rings) {
+            ring.forEach(([bx, by], i) => {
+                const [ax, ay] = ring[(i || ring.length) - 1];
+                if (ay <= at !== by <= at) crossings.push(ax + ((at - ay) / (by - ay)) * (bx - ax));
+            });
+        }
+        crossings.sort((a, b) => a - b);
+        for (let i = 0; i + 1 < crossings.length; i += 2) {
+            const from = Math.max(0, Math.round(crossings[i])), to = Math.min(width, Math.round(crossings[i + 1]));
+            if (to > from) data.fill(1, y * width + from, y * width + to);
+        }
+    }
+    return { width, height, data };
+}

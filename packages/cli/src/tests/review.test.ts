@@ -5,7 +5,6 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { applyMatrix4, invert4, transformMatrix4 } from '@motionscript/core';
 import { encodePng } from '@motionscript/server';
 import { probeEnvironment } from '@motionscript/server/doctor';
-import { eachDot } from '../bitmap-font.js';
 import { main } from '../cli.js';
 import { pixelOf } from './png.js';
 
@@ -181,25 +180,21 @@ describe('compare', () => {
         expect(json.panels).toHaveLength(3);
     });
 
+    it('takes the subject traced as an outline', async (context) => {
+        if (!canRender) context.skip();
+        const unit = 150 / (11.5 * Math.tan(Math.PI / 12)), at = (x: number, y: number) => [200 + x * unit, 150 - (y - 1.5) * unit];
+        write('outline.json', { outline: [[at(-2, 0), at(1, 0), at(1, 3), at(0, 3), at(0, 1), at(-2, 1)]] });
+        const { json } = await run('compare', '--reference', mask(3), '--mask', 'outline.json', ...SOFTWARE);
+        expect(json.comparison.overlap).toBeGreaterThan(0.97);
+        write('open.json', { outline: [[1, 2], [3, 4]] });
+        expect((await run('compare', '--reference', mask(3), '--mask', 'open.json')).json.error.code).toBe('INVALID_MASK');
+    });
+
     it('refuses a camera matched to a picture of another shape', async () => {
         write('wide.camera.json', { size: { width: 1600, height: 900 }, camera: { type: 'perspective', position: { x: 0, y: 0, z: 5 }, fov: 40 } });
         const { json } = await run('compare', '--reference', mask(3), '--camera', 'wide.camera.json');
         expect(json.error.code).toBe('WRONG_SHAPE');
         expect((await run('compare')).json.error.code).toBe('INVALID_OPTION');
         expect((await run('compare', '--reference', 'gone.png')).json.error.code).toBe('NO_FILE');
-    });
-});
-
-describe('the label face', () => {
-    it('has every glyph a label uses, five dots wide and seven high', () => {
-        const drawn = (char: string) => {
-            const dots: string[] = [];
-            eachDot(char, (x, y) => { expect(x).toBeLessThan(5); expect(y).toBeLessThan(7); dots.push(`${x},${y}`); });
-            return dots.join();
-        };
-        const glyphs = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,:-+_/()%?'].map(drawn);
-        expect(new Set(glyphs).size).toBe(glyphs.length);
-        expect(drawn('~')).toBe(drawn('?'));
-        expect(drawn(' ')).toBe('');
     });
 });

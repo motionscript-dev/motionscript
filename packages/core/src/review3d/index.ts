@@ -9,5 +9,5 @@ export type { ModelInfo3D, ModelLookup3D, ReviewAngle3D, SceneLookups3D, ScenePa
 export { reviewScene3D, stageCamera3D, unshapedKinds3D } from "./review-scene";
 export type { ReviewSceneOptions3D, SceneLook3D } from "./review-scene";
 
-export { compareMasks, maskBox, maskFromPixels, outlineOf } from "./outline";
+export { compareMasks, maskBox, maskFromOutline, maskFromPixels, outlineOf } from "./outline";
 export type { MaskBox, MaskComparison, OutlineDifference, OutlinePictures, SubjectMask } from "./outline";

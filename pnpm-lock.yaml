@@ -293,6 +293,9 @@ importers:
       '@motionscript/math':
         specifier: workspace:^
         version: link:../components/math
+      '@motionscript/runtime':
+        specifier: workspace:^
+        version: link:../runtime
       '@motionscript/sdk':
         specifier: workspace:^
         version: link:../sdk

@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { composeSheet } from '@motionscript/runtime';
 import { encodePng } from '@motionscript/server';
 import { numberFlag } from '../args.js';
 import type { Context } from '../context.js';
@@ -7,7 +8,6 @@ import { clipAt, issuePath, secondsLabel, settleFrames, timedClips } from '../fr
 import { CliError, type Outcome } from '../output.js';
 import { decodePng } from '../png.js';
 import { withEngine } from '../session.js';
-import { composeSheet } from '../sheet.js';
 import { checkDocument, formatCheck } from './check.js';
 
 /** Frames per sheet: a picture an agent or a person can take in at once. */

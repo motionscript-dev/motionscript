@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareMasks, maskFromPixels, outlineOf, type SubjectMask } from "@/review3d/outline";
+import { compareMasks, maskFromOutline, maskFromPixels, outlineOf, type SubjectMask } from "@/review3d/outline";
 
 const W = 200, H = 150;
 
@@ -81,5 +81,11 @@ describe("outlineOf and maskFromPixels", () => {
         const painted = maskFromPixels(6, 6, paint((x) => (left(x) ? [255, 255, 255, 255] : [0, 0, 0, 255])));
         expect(cut.data).toEqual(painted.data);
         expect([...cut.data.slice(0, 6)]).toEqual([1, 1, 1, 0, 0, 0]);
+    });
+
+    it("fills a traced outline, and leaves out a hole traced inside it", () => {
+        const { data } = maskFromOutline(8, 6, [[[1, 1], [7, 1], [7, 5], [1, 5]], [[3, 2], [5, 2], [5, 4], [3, 4]]]);
+        const rows = Array.from({ length: 6 }, (_, y) => [...data.slice(y * 8, y * 8 + 8)].join(""));
+        expect(rows).toEqual(["00000000", "01111110", "01100110", "01100110", "01111110", "00000000"]);
     });
 });

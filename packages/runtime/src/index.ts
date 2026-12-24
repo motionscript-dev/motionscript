@@ -38,3 +38,12 @@ export {
     BUNDLED_MARK, NODE_ASSET_EXTENSIONS, NODE_ENTRY, NODE_SOURCE_EXTENSIONS, blankComments, bundleNodeFiles, componentKeyOf, nodeExportOf, resolveNodeImport,
     type NodeBundler, type NodeExport,
 } from "./node-bundle";
+
+// A 3D stage of a live frame drawn again from any side, and the pictures a model is judged by: a review sheet, and a comparison with a photo.
+export { componentStageDocument, openStage3D, type OpenStage3D, type Stage3D, type StageHost3D, type StagePicture3D, type StageRender3D } from "./stage3d/stage";
+export { Stage3DError } from "./stage3d/error";
+export { reviewStage3D, type StageReview3D, type StageReviewOptions3D } from "./stage3d/review";
+export { checkCompareOptions3D, compareStage3D, type StageCompareOptions3D, type StageComparison3D, type StageMask3D } from "./stage3d/compare";
+export { describeCameraMatch3D, givenCamera3D, matchStageCamera3D, type GivenCamera3D, type PictureSize3D, type StageCameraMatch3D } from "./stage3d/camera";
+export type { StageSubjectOptions3D } from "./stage3d/subject";
+export { composeSheet, resizePicture, type SheetCell } from "./stage3d/sheet";

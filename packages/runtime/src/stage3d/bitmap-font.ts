@@ -49,8 +49,8 @@ _ ..... ..... ..... ..... ..... ..... #####
 ? .###. #...# ....# ...#. ..#.. ..... ..#..
 `;
 
-const GLYPHS = new Map(ROWS.trim().split('\n').map((line): [string, string[]] => {
-    const [char, ...rows] = line.split(' ');
+const GLYPHS = new Map(ROWS.trim().split("\n").map((line): [string, string[]] => {
+    const [char, ...rows] = line.split(" ");
     return [char, rows];
 }));
 
@@ -61,9 +61,9 @@ export const GLYPH_ADVANCE = 6;
 /** Every dot of `text`, in dots from its top left. What the face lacks is a `?`. */
 export function eachDot(text: string, dot: (x: number, y: number) => void): void {
     [...text.toUpperCase()].forEach((char, i) => {
-        if (char === ' ') return;
-        (GLYPHS.get(char) ?? GLYPHS.get('?')!).forEach((row, y) => {
-            for (let x = 0; x < row.length; x++) if (row[x] === '#') dot(i * GLYPH_ADVANCE + x, y);
+        if (char === " ") return;
+        (GLYPHS.get(char) ?? GLYPHS.get("?")!).forEach((row, y) => {
+            for (let x = 0; x < row.length; x++) if (row[x] === "#") dot(i * GLYPH_ADVANCE + x, y);
         });
     });
 }

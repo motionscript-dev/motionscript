@@ -80,7 +80,7 @@ class NativeExporter implements Exporter {
                 frame: request.frame,
                 onIssue: request.onIssue,
                 inspect: async (live) => {
-                    result = { value: await work(openStage(live, target.context, target.storage, stage, live)) };
+                    result = { value: await work(openStage(live, target.context, target.storage, stage)) };
                 },
             });
             return result!.value;
