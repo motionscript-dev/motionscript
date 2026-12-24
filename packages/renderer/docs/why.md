@@ -274,4 +274,4 @@ A plain scene was tone mapped and encoded in each material's shader, blended and
 
 - Half-transparent things over dark ones look lighter than they did, fog reads stronger on dark objects, and clear glass over an empty canvas is clear.
 - Occlusion no longer dirties sunlit surfaces.
-- The smallest scenes pay for storing and presenting HDR samples: about a third of a millisecond at 4K on an M4.
+- The smallest scenes pay for storing and presenting HDR samples: about 0.1 ms at 1080p and 0.3 ms at 4K on an M4.

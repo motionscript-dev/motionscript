@@ -82,7 +82,9 @@ Every scene then goes through the same passes, in linear light until the last.
   lamp or the sun sends is the shadow map's business.
 - **Edges are mapped before they are averaged.** Present reads the four
   samples, tone maps and encodes each, then averages: averaged first, an edge
-  between a bright thing and a dark one is only bright. With effects, the
+  between a bright thing and a dark one is only bright. It covers only the
+  pixels the scene's box can show in, when every draw is a plain mesh or line
+  (`Extent::inside`): reading four samples is what a small scene pays for. With effects, the
   resolve weighs each sample by `1 / (1 + brightest channel)` instead.
 - **Colours that are already display colours** (`toneMapped: false`, normal and
   depth materials, fog, whose colour is matched to the page behind) skip the

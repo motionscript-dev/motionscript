@@ -11,6 +11,9 @@
 // records and submits the 3D pass and the 2D composite, waits for the GPU and copies the frame back. `2D + readback`
 // is the same call with the 3D picture already drawn; the difference is roughly what the 3D costs. Not included:
 // building the frame from the document, decoding the scene, PNG or video encoding.
+//
+// A GPU clocks down under a light load, so the faster of two builds can read the slower. Before each sample a second
+// renderer therefore draws a heavy scene, untimed, which holds the clock up.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -37,6 +40,7 @@ interface Renderer {
 const WARMUP = 10;
 const SIZES = [{ label: '1920×1080', scale: 2 }, { label: '3840×2160', scale: 4 }];
 const FRAME = 29;
+const HEAVY = { id: 'real-product', scale: 4 };
 
 const argv = process.argv.slice(2);
 const option = (name: string, fallback: string) => {
@@ -53,6 +57,8 @@ const read = NativeRenderer.prototype.read_pixels;
 const drawn = new Map<number, Parameters<Renderer['set_scene3d']>>();
 /** Each sample's milliseconds by pass, and how many passes went by that name. */
 type Passes = Array<Map<string, { ms: number; count: number }>>;
+/** What holds the clock up. */
+let heavy: { renderer: Renderer; scenes: Array<Parameters<Renderer['set_scene3d']>> } | undefined;
 let timed: { full: number[]; cached: number[]; passes: Passes; buffers: string; adapter: string } | undefined;
 
 NativeRenderer.prototype.set_scene3d = function (this: Renderer, id, width, height, words) {
@@ -61,13 +67,20 @@ NativeRenderer.prototype.set_scene3d = function (this: Renderer, id, width, heig
     set.call(this, id, width, height, copy);
 };
 NativeRenderer.prototype.read_pixels = async function (this: Renderer) {
-    if (!timed) return read.call(this);
+    if (!timed) {
+        heavy ??= { renderer: this, scenes: [...drawn.values()] };
+        return read.call(this);
+    }
     if (drawn.size === 0) throw new Error('no 3D scene was set: nothing to time');
     timed.adapter = this.adapter_info();
     timed.buffers = [...drawn.values()].map(([, w, h]) => `${w}×${h}`).join(', ');
     let pixels!: Uint8Array;
-    // Alternated, so both kinds of sample run at the same GPU clock.
+    const hold = async () => {
+        for (const scene of heavy!.scenes) set.apply(heavy!.renderer, scene);
+        await read.call(heavy!.renderer);
+    };
     for (let i = 0; i < WARMUP + samples; i++) {
+        await hold();
         for (const scene of drawn.values()) set.apply(this, scene);
         const full = performance.now();
         pixels = await read.call(this);
@@ -104,13 +117,15 @@ const { catalog } = await import(pathToFileURL(path.join(pkgRoot, 'src', 'scenes
 const { projectOf } = await import(pathToFileURL(path.join(pkgRoot, 'src', 'project.ts')).href) as {
     projectOf: (id: string, clip: CompositionDocument) => ProjectDocument;
 };
-const engine = createServerEngine({
+const newEngine = () => createServerEngine({
     projectRoot: pkgRoot,
     assetsDir: path.join(pkgRoot, 'public'),
     manifest: { image: {}, video: {}, audio: {}, font: {} },
     softwareRender: process.env.MS_E2E_GPU !== '1',
     onMessage: ({ type, text }) => { if (type === 'error') throw new Error(text); },
 });
+const engine = newEngine();
+const holder = newEngine();
 
 /** A canvas caps its 3D buffer at twice its layout size, which would draw 4K at 1080p and scale it up. */
 function uncapped(clip: CompositionDocument): CompositionDocument {
@@ -119,14 +134,19 @@ function uncapped(clip: CompositionDocument): CompositionDocument {
     return copy as unknown as CompositionDocument;
 }
 
+async function documentOf(id: string): Promise<ProjectDocument> {
+    const entry = catalog.find((c) => c.id === id);
+    if (!entry) throw new Error(`${id} is not in the catalog`);
+    return projectOf(id, uncapped((await entry.load()).default));
+}
+
 const results = new Map<string, { full: number[][]; cached: number[][]; passes: Passes[]; buffers: string; adapter: string }>();
 try {
+    await holder.renderImage({ document: await documentOf(HEAVY.id), frame: FRAME, scale: HEAVY.scale, format: 'png' });
     // Rounds go through every scene in turn, so heat and background load fall on all of them alike.
     for (let round = 0; round < rounds; round++) {
         for (const id of scenes) {
-            const entry = catalog.find((c) => c.id === id);
-            if (!entry) throw new Error(`${id} is not in the catalog`);
-            const document = projectOf(id, uncapped((await entry.load()).default));
+            const document = await documentOf(id);
             for (const size of SIZES) {
                 drawn.clear();
                 timed = { full: [], cached: [], passes: [], buffers: '', adapter: '' };
@@ -144,6 +164,7 @@ try {
     }
 } finally {
     await engine.close();
+    await holder.close();
 }
 
 function quantile(values: number[], q: number): number {

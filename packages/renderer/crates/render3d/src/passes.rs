@@ -72,11 +72,20 @@ pub fn module(device: &wgpu::Device, label: &str, source: &str) -> wgpu::ShaderM
 
 /// Draws `pipeline` over `target` with `bindings`.
 pub fn cover(device: &wgpu::Device, enc: &mut Recorder, label: &str, target: &wgpu::TextureView, keep: bool, layout: &wgpu::BindGroupLayout, pipeline: &wgpu::RenderPipeline, bindings: &[(u32, wgpu::BindingResource)]) {
+    cover_area(device, enc, label, target, keep, layout, pipeline, bindings, None);
+}
+
+/// [`cover`], over a part of the target (x, y, width, height).
+#[allow(clippy::too_many_arguments)]
+fn cover_area(device: &wgpu::Device, enc: &mut Recorder, label: &str, target: &wgpu::TextureView, keep: bool, layout: &wgpu::BindGroupLayout, pipeline: &wgpu::RenderPipeline, bindings: &[(u32, wgpu::BindingResource)], area: Option<[u32; 4]>) {
     let entries: Vec<_> = bindings.iter().map(|(binding, resource)| wgpu::BindGroupEntry { binding: *binding, resource: resource.clone() }).collect();
     let group = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(label), layout, entries: &entries });
     let mut pass = enc.over(label, target, keep);
     pass.set_pipeline(pipeline);
     pass.set_bind_group(0, &group, &[]);
+    if let Some([x, y, w, h]) = area {
+        pass.set_scissor_rect(x, y, w, h);
+    }
     pass.draw(0..3, 0..1);
 }
 
@@ -88,6 +97,8 @@ pub struct Present<'a> {
     pub picture: Option<&'a wgpu::TextureView>,
     /// The tone curve and its exposure, then the fog's colour (`PresentU`).
     pub uniforms: [[f32; 4]; 2],
+    /// All that was drawn into, where that is known: the rest is empty.
+    pub area: Option<[u32; 4]>,
 }
 
 pub struct Passes {
@@ -204,7 +215,7 @@ impl Passes {
             None => bindings.push((1, wgpu::BindingResource::TextureView(from.samples))),
         }
         bindings.extend(marks.map(|m| (2, wgpu::BindingResource::TextureView(m))));
-        cover(&self.device, enc, if entry == "fs_resolve" { "r3d-resolve" } else { "r3d-present" }, target, false, layout, pipeline, &bindings);
+        cover_area(&self.device, enc, if entry == "fs_resolve" { "r3d-resolve" } else { "r3d-present" }, target, false, layout, pipeline, &bindings, from.area);
     }
 
     fn sorter(&self) -> &Sorter {

@@ -64,6 +64,15 @@ pub(super) struct Pending<'a> {
     pub(super) sorted: Option<u32>,
 }
 
+/// How far a scene reaches.
+pub(super) struct Extent {
+    /// Its widest side.
+    pub(super) span: Option<f32>,
+    /// The box everything drawn is inside. `None` where that isn't certain: a size in pixels, a sprite that turns to
+    /// the camera, or vertices a shader, a pose or a program places.
+    pub(super) inside: Option<(Vec3, Vec3)>,
+}
+
 /// One draw's geometry and where its copies stand.
 pub(super) struct Placed {
     draw: usize,
@@ -108,10 +117,11 @@ impl Draws<'_> {
 }
 
 impl Renderer3D {
-    /// Every draw's geometry, built if it is new, and the widest side of all of it.
-    pub(super) fn place(&mut self, scene: &Scene) -> (Vec<Placed>, Option<f32>) {
+    /// Every draw's geometry, built if it is new, and how far all of it reaches.
+    pub(super) fn place(&mut self, scene: &Scene) -> (Vec<Placed>, Extent) {
         let mut placed = Vec::with_capacity(scene.draws.len());
         let mut bounds: Option<(Vec3, Vec3)> = None;
+        let mut certain = true;
         for (i, d) in scene.draws.iter().enumerate() {
             let mode = match d.kind {
                 DrawKind::Points => Mode::Points,
@@ -131,6 +141,8 @@ impl Renderer3D {
             let instances: Vec<Mat4> =
                 if d.instances.is_empty() { vec![d.world] } else { d.instances.iter().map(|l| d.world * *l).collect() };
             let reach = d.materials.iter().map(|m| m.surface.as_ref().map_or(0.0, |s| s.reach).max(layers::displacement_reach(m))).fold(0.0, f32::max);
+            certain &= matches!(d.kind, DrawKind::Mesh | DrawKind::Line(_)) && d.deform.is_none() && d.indirect.is_none() && self.geoms[&geom].bounds.is_some()
+                && d.materials.iter().all(|m| m.surface.is_none() && layers::displacement_reach(m) == 0.0);
             let moved = d.deform.as_ref().and_then(|p| p.bounds);
             if let Some((lo, hi)) = moved.or(self.geoms[&geom].bounds).map(|(lo, hi)| (lo - Vec3::splat(reach), hi + Vec3::splat(reach))) {
                 for m in &instances {
@@ -150,8 +162,7 @@ impl Renderer3D {
             }
             placed.push(Placed { draw: i, geom, instances });
         }
-        let span = bounds.map(|(a, b)| (b - a).max_element());
-        (placed, span)
+        (placed, Extent { span: bounds.map(|(a, b)| (b - a).max_element()), inside: bounds.filter(|_| certain) })
     }
 
     #[allow(clippy::too_many_arguments)]

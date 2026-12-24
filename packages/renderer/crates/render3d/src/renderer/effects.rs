@@ -13,12 +13,13 @@ pub(super) struct IdTarget {
 
 impl Renderer3D {
     /// The lit scene on its canvas: through air and the effects in document order where it has any, then the tone curve.
+    /// `area`: all the scene drew into, where that is known.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn finish(&self, enc: &mut Recorder, target: &wgpu::TextureView, scene: &Scene, plan: &Plan, frame: &FrameU, eye: &Eye, shadow: &wgpu::TextureView, sky: &wgpu::TextureView, programs: &Programs3D) {
+    pub(super) fn finish(&self, enc: &mut Recorder, target: &wgpu::TextureView, scene: &Scene, plan: &Plan, frame: &FrameU, eye: &Eye, area: Option<[u32; 4]>, shadow: &wgpu::TextureView, sky: &wgpu::TextureView, programs: &Programs3D) {
         let t = self.target.as_ref().unwrap();
         let passes = &self.shared.passes;
         let marks = t.marks.as_ref().filter(|_| plan.marks);
-        let present = Present { samples: &t.color, marks, picture: None, uniforms: [frame.tone, frame.fog] };
+        let present = Present { samples: &t.color, marks, picture: None, uniforms: [frame.tone, frame.fog], area };
         let Some(p) = self.pictures.as_ref().filter(|_| plan.effects) else {
             return passes.present(&self.scratch, enc, target, self.format, &present);
         };
@@ -82,7 +83,7 @@ impl Renderer3D {
                 PostDesc::Ssao { .. } | PostDesc::Outline { .. } | PostDesc::Ssr { .. } => {}
             }
         }
-        passes.present(&self.scratch, enc, target, self.format, &Present { picture: Some(&p.views[cur]), ..present });
+        passes.present(&self.scratch, enc, target, self.format, &Present { picture: Some(&p.views[cur]), area: None, ..present });
     }
 
     /// Draws which object each pixel shows, then a line where they change.

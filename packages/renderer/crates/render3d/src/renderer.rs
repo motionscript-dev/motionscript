@@ -20,7 +20,7 @@ use crate::programs::{self as user_programs, GpuPrograms, Programs3D};
 use crate::scene::*;
 use crate::scratch::Scratch;
 use bytemuck::{Pod, Zeroable};
-use glam::{Mat3, Mat4, Vec3, Vec4};
+use glam::{BVec3, Mat3, Mat4, Vec2, Vec3, Vec4};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
@@ -49,7 +49,7 @@ mod user;
 use camera::Eye;
 pub use camera::{orthographic_reversed, perspective_reversed};
 use deform::{DeformSource, Deformed};
-use draws::{Draws, Item};
+use draws::{Draws, Extent, Item};
 use effects::IdTarget;
 use indirect::{IndirectPasses, Occlusion};
 use layers::LayersU;
@@ -339,7 +339,7 @@ impl Renderer3D {
         self.run_programs(&scene, programs);
 
         // Geometry first: its bounds frame the camera and the shadow frustums.
-        let (placed, span) = self.place(&scene);
+        let (placed, Extent { span, inside }) = self.place(&scene);
         let eye = Eye::new(&scene, &self.sample, span, width, height);
         let lighting = Lighting::new(&scene, &self.sample, span);
         let maps = lighting.view_projs.len();
@@ -351,6 +351,7 @@ impl Renderer3D {
         let background = settings.env_background && (sky.is_some() || settings.environment.is_some());
         let mut draws = self.collect(encoder, &scene, programs, &placed, &eye, &lighting, background, &mut stats);
         self.sort_particles(encoder, &scene, programs, eye.world);
+        let area = inside.filter(|_| !background).and_then(|b| eye.area(b, width, height));
         let users = self.user_draws(&mut draws);
         let mirror = Mirror::choose(&mut draws, &mut self.issues);
         let plan = Plan::new(settings, &draws, mirror, programs, self.sample.active, span, (width, height));
@@ -405,7 +406,7 @@ impl Renderer3D {
             SceneGroups { before_capture: group(plan.capture.unwrap_or(plan.layers)), all: group(plan.layers) }
         };
         self.draw_scene(encoder, &f, &plan, &groups);
-        self.finish(encoder, target, &scene, &plan, &frame, &eye, &shadow, &sky, programs);
+        self.finish(encoder, target, &scene, &plan, &frame, &eye, area, &shadow, &sky, programs);
         for p in &settings.post {
             let PostDesc::Outline { color, thickness } = p else { continue };
             self.draw_outline(encoder, target, width, height, &f, *color, *thickness);
