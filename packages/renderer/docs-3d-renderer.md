@@ -214,8 +214,10 @@ Every scene then goes through the same passes, in linear light until the last.
   between them); a sampled frame is drawn through points of the lens instead
   (`sample.rs`), from the same number, with no most.
 - Tone curves: none, linear, Reinhard, Cineon, ACES filmic, AgX, neutral (unset; `mesh/tone.wgsl`, which present
-  shares). Neutral is this renderer's own, after Khronos' PBR Neutral: colours stay as they are up to 0.8 of white, less
-  the sheen matt surfaces have (0.02), and roll off above, paling faster the more they are over. White lit to 1 is 0.95
+  shares). Neutral is this renderer's own, after Khronos' PBR Neutral: colours stay as they are up to 0.8 of white and
+  roll off above, paling faster the more they are over. Nothing is taken off for the sheen every matt surface has: that
+  is a share of the light, so off a dim pixel a fixed amount would be most of the colour. It comes off the base colour
+  instead (`under_sheen_of`, 0.02, but not off a picture's), for the lights that are mirrored. White lit to 1 is 0.95
   on screen. AgX's curve is fitted so that a middle grey stays one (0.18 is 0.47 on
   screen) and white paper lit to 1 is 0.90, with room above it: 2 is 0.97. The target holds
   sRGB-encoded colour, premultiplied by coverage. `NormalBlending` only when

@@ -55,7 +55,7 @@ describe.skipIf(!adapter)("a light", { timeout: 60_000 }, () => {
         const one = lab();
         for (const kelvin of [2700, 5600, 9000]) {
             const seen = await card(one, KINDS.sun!(0.3, { temperature: kelvin }));
-            seen.forEach((v, i) => expect(v, `${kelvin}`).toBeCloseTo(0.3 * kelvin3D(kelvin)[i]!, 1.9));
+            seen.forEach((v, i) => expect(v / (0.3 * kelvin3D(kelvin)[i]!), `${kelvin}`).toBeCloseTo(1, 1.3));
         }
         one.free();
     });
@@ -217,6 +217,23 @@ describe.skipIf(!adapter)("a stage", { timeout: 60_000 }, () => {
                 let [left, right, top, bottom] = [N, 0, N, 0];
                 for (let i = 0; i < N * N; i++) {
                     if (px[i * 4 + channel]! < 200 || px[i * 4 + 1 - channel]! > 60) continue;
+
+    it("keeps its hue and its strength in little light", async () => {
+        const one = lab();
+        const at = (48 * 96 + 48) * 4;
+        const shown = async (fill: string, intensity: number, mapping?: "linear") => {
+            const scene = new Scene3D().orthographic({ position: [0, 0, 10], target: [0, 0, 0], frustumHeight: 1 }).light({ type: "ambient", intensity })
+                .draw(new Graphics3D().plane({ width: 4, height: 4, material: Mat.lit({ fill, roughness: 1 }) }));
+            return [...(await one.draw(mapping ? scene.tone({ mapping }) : scene)).slice(at, at + 3)];
+        };
+        for (const fill of [...COLOURS, "#333333", "#56633f", "#7a4a33", "#808080"]) for (const intensity of [0.25, 0.1, 0.04]) {
+            const [seen, plain] = [await shown(fill, intensity), await shown(fill, intensity, "linear")];
+            const [a, b] = [lab100(seen), lab100(plain)];
+            expect(Math.hypot(...a.map((v, i) => v - b[i]!)), `${fill} at ${intensity}: ${seen} for ${plain}`).toBeLessThan(1);
+        }
+        expect((await shown("#333333", 0.25))[0]).toBeGreaterThan(15);
+        one.free();
+    });
                     left = Math.min(left, i % N); right = Math.max(right, (i % N) + 1);
                     top = Math.min(top, Math.floor(i / N)); bottom = Math.max(bottom, Math.floor(i / N) + 1);
                 }
