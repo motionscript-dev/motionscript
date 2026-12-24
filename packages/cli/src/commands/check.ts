@@ -56,6 +56,7 @@ export async function checkDocument(session: EngineSession, options: { layout?: 
         if (themed.found) issues.push(...themeAssetIssues(themed.found.theme, themed.found.base, session.project.publicDir));
         issues.push(...await componentIssues(opened.components, engine, new Set(clips.flatMap((c) => c.nodes.map((n) => n.type ?? '')))));
     }
+    if (document !== undefined && issues.every((i) => i.severity !== 'error')) issues.push(...await leftOutIssues(engine, document));
     let sample: LayoutSample | undefined;
     if (options.layout && document !== undefined && issues.every((i) => i.severity !== 'error')) {
         try {
@@ -132,6 +133,19 @@ function clipsOf(document: unknown): Clip[] {
 }
 
 const prefixed = (clip: Clip, rest: string) => (clip.at ? `${clip.at}.${rest}` : rest);
+
+/** What the engine leaves out of the document to draw the rest: an old or misspelled value, mostly. */
+async function leftOutIssues(engine: MotionScriptServerEngine, document: unknown): Promise<CheckIssue[]> {
+    const clips = clipsOf(document);
+    const tracks = (document as { tracks?: Array<{ id?: string }> }).tracks;
+    const { issues } = await engine.timeline({ document });
+    return issues.map(({ trackId, message, nodeId, commandId }) => {
+        const clip = tracks === undefined ? clips[0] : clips.find((c) => c.at === `tracks[${tracks.findIndex((t) => t.id === trackId)}].clip`);
+        const row = commandId !== undefined ? clip?.commands.findIndex((c) => c.id === commandId) : clip?.nodes.findIndex((n) => n.id === nodeId);
+        const found = clip !== undefined && row !== undefined && row >= 0;
+        return { severity: 'warning', path: found ? prefixed(clip, `${commandId !== undefined ? 'commands' : 'nodes'}[${row}]`) : '', message };
+    });
+}
 
 /** `to` and `set` are the editor user's: an authored scene says what changes with the command that names it. */
 function commandWarnings(clips: Clip[]): CheckIssue[] {
