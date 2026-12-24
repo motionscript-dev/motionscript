@@ -15,6 +15,8 @@ fn get(k: &str, or: u64) -> u64 {
 
 struct Tris {
     at: Vec<[D3; 3]>,
+    /// How each corner is lit.
+    lit: Vec<[D3; 3]>,
     bounds: Bounds,
 }
 
@@ -23,7 +25,8 @@ impl Tris {
         let p = |i: u32| m.positions[i as usize].map(|v| v as f64);
         let at: Vec<[D3; 3]> = m.indices.chunks_exact(3).map(|t| [p(t[0]), p(t[1]), p(t[2])]).collect();
         let bounds = Bounds::of(at.iter().flatten());
-        Tris { at, bounds }
+        let lit = m.indices.chunks_exact(3).map(|t| [t[0], t[1], t[2]].map(|i| m.normals[i as usize].map(|v| v as f64))).collect();
+        Tris { at, lit, bounds }
     }
 
     fn volume(&self) -> f64 {
@@ -88,6 +91,60 @@ fn made(text: &str) -> Result<Built, String> {
     build(text).map_err(|e| format!("refused: {}", e[0]))
 }
 
+/// Points on sharp edges with nothing but the two flat faces beside them within `room`, and how far a round bevel of one
+/// unit takes the surface from there. Edges that turn out, or in below 0.
+fn plain_edges(before: &Tris, room: f64, r: &mut Rng) -> Vec<(D3, f64)> {
+    let key = |p: D3| p.map(|v| (v as f32 + 0.0).to_bits());
+    let mut sides: HashMap<_, usize> = HashMap::new();
+    let ways: Vec<D3> = before.at.iter().map(|t| unit(normal(t))).collect();
+    for (t, c) in before.at.iter().enumerate() {
+        for k in 0..3 {
+            sides.insert((key(c[k]), key(c[(k + 1) % 3])), t);
+        }
+    }
+    let mut out = Vec::new();
+    for (t, c) in before.at.iter().enumerate() {
+        for k in 0..3 {
+            let (a, b) = (c[k], c[(k + 1) % 3]);
+            let Some(o) = sides.get(&(key(b), key(a))).copied().filter(|o| *o > t) else { continue };
+            let (n, m) = (ways[t], ways[o]);
+            let turn = dot(n, m);
+            if !(-0.8..0.7).contains(&turn) || len(sub(b, a)) < room {
+                continue;
+            }
+            // Lit as flat, or it is a coarse curve and no edge.
+            if before.lit[t].iter().any(|l| dot(*l, n) < 0.999) || before.lit[o].iter().any(|l| dot(*l, m) < 0.999) {
+                continue;
+            }
+            let p = add(a, mul(sub(b, a), r.range(0.0, 1.0)));
+            let ball = [p.map(|v| v - room), p.map(|v| v + room)];
+            let plain = before.at.iter().zip(&ways).all(|(t, w)| {
+                let q = Bounds::of(t);
+                (0..3).any(|i| q.lo[i] > ball[1][i] || q.hi[i] < ball[0][i]) || [n, m].iter().any(|n| dot(*w, *n) > 0.9999 && dot(sub(t[0], p), *n).abs() < 0.01 * room) || distance(std::slice::from_ref(t), p) > room
+            });
+            if plain {
+                let half = ((1.0 - turn) / (1.0 + turn)).sqrt();
+                let deep = ((1.0 + half * half).sqrt() - 1.0) / half;
+                let convex = dot(sub(before.at[o].iter().fold(a, |x, q| if len(sub(*q, a)).min(len(sub(*q, b))) > len(sub(x, a)).min(len(sub(x, b))) { *q } else { x }), a), n) < 0.0;
+                out.push((p, if convex { deep } else { -deep }));
+            }
+        }
+    }
+    out
+}
+
+/// Where a bevel of `width` did nothing though there is nothing else within `room`.
+fn unbeveled(before: &Tris, after: &Tris, room: f64, width: f64, turns: &str, r: &mut Rng) -> Vec<D3> {
+    let asked = |deep: f64| turns == "all" || (turns == "convex") == (deep > 0.0);
+    let edges = plain_edges(before, room, r);
+    edges.into_iter().filter(|(p, deep)| asked(*deep) && distance(&after.at, *p) < 0.6 * deep.abs() * width).map(|e| e.0).collect()
+}
+
+thread_local! {
+    /// Edges with all the room that got no bevel, and all of them.
+    static BARE: std::cell::Cell<[usize; 2]> = const { std::cell::Cell::new([0; 2]) };
+}
+
 /// How a bevel turned out: its fins, and what else is wrong.
 fn bevel(text: &str, before: &Tris, width: f64, seed: u64, how: &str, turns: &str) -> Result<usize, String> {
     let b = made(&then(text, &format!(r#""op":"bevel","width":{width}{how},"edges":"{turns}""#)))?;
@@ -137,6 +194,14 @@ fn bevel(text: &str, before: &Tris, width: f64, seed: u64, how: &str, turns: &st
     if wrong > 0 {
         return Err(format!("{wrong} samples far from any edge changed"));
     }
+    // What it can't do it must say.
+    let bare = unbeveled(before, &after, 6.0 * width, width, turns, &mut r);
+    if let Some(p) = bare.first()
+        && !b.notes.iter().any(|n| n.message.contains("at all") || n.message.contains("to nothing"))
+    {
+        return Err(format!("{} edges with all the room have no bevel, the first at {p:?}", bare.len()));
+    }
+    BARE.with(|b| b.set([b.get()[0] + bare.len(), b.get()[1] + plain_edges(before, 6.0 * width, &mut r).len()]));
     Ok(b.report.fins)
 }
 
@@ -167,9 +232,10 @@ fn bevels(f: u32) {
             Err(e) => failed.push(format!("{} #{seed}: {e}\n  width {width}{how} {turns}", RECIPES[f as usize])),
         }
     }
-    println!("{} | {per} | {} failed | {fins} fins in {finned}", RECIPES[f as usize], failed.len());
+    let [bare, plain] = BARE.with(|b| b.get());
+    println!("{} | {per} | {} failed | {fins} fins in {finned} | {bare} of {plain} plain edges bare", RECIPES[f as usize], failed.len());
     failed.iter().take(12).for_each(|f| println!("  {f}"));
-    assert!(failed.is_empty() && fins == 0);
+    assert!(failed.is_empty() && fins == 0 && bare * 50 <= plain + 50);
 }
 
 macro_rules! families {
@@ -183,6 +249,40 @@ families! {
     copies_along_a_curve 4
     steps_used_twice 5
     looks 6
+}
+
+/// Something small beside a long straight edge, by the recipes a person would write.
+#[test]
+fn a_part_near_an_edge_narrows_the_bevel_only_there() {
+    let block = |w: f64, h: f64, d: f64, at: D3| format!(r#"{{"op":"box","width":{w},"height":{h},"depth":{d},"position":{at:?}}}"#);
+    let post = |r: f64, at: D3| format!(r#"{{"op":"cylinder","radius":{r},"height":1,"segments":48,"position":{at:?}}}"#);
+    let mut cases = vec![
+        ("drawer front", block(0.6, 0.2, 0.02, [0.0; 3]), "union", block(0.2, 0.015, 0.03, [0.0, 0.085, 0.02]), 0.006),
+        ("block", block(1.0, 0.1, 1.0, [0.0; 3]), "union", block(0.1, 0.1, 0.3, [0.438, 0.1, 0.0]), 0.01),
+        ("post", block(1.0, 0.2, 1.0, [0.0; 3]), "union", post(0.1, [0.39, 0.5, 0.0]), 0.01),
+        ("askew", block(1.0, 0.1, 1.0, [0.0; 3]), "union", format!(r#"{{"op":"box","width":0.1,"height":0.1,"depth":0.3,"position":[0.4,0.1,0.1],"rotation":[0,14,0]}}"#), 0.01),
+        ("hole", block(1.0, 0.1, 1.0, [0.0; 3]), "subtract", post(0.03, [0.46, 0.2, 0.17]), 0.01),
+        ("slot", block(1.0, 0.1, 1.0, [0.0; 3]), "subtract", block(0.02, 0.2, 0.4, [0.483, 0.0, 0.0]), 0.01),
+    ];
+    // At each distance, from touching to out of the way.
+    for off in [0.0, 0.002, 0.005, 0.011, 0.014, 0.019, 0.022] {
+        cases.push(("near", block(1.0, 0.1, 1.0, [0.0; 3]), "union", block(0.1, 0.1, 0.3, [0.45 - off, 0.1, 0.05]), 0.01));
+    }
+    for (name, a, op, b, width) in cases {
+        for how in [r#","segments":3"#, r#","segments":1,"profile":0"#] {
+            let of = if op == "union" { r#""of":["a","b"]"# } else { r#""from":"a","cut":["b"]"# };
+            let text = format!(r#"{{"v":1,"root":"root","nodes":{{"root":{{"op":"{op}",{of}}},"a":{a},"b":{b}}}}}"#);
+            let before = Tris::of(&made(&text).unwrap().mesh);
+            let edges = plain_edges(&before, 3.0 * width, &mut Rng::new(1));
+            assert!(edges.len() > 4, "{name}: {} edges to look at", edges.len());
+            let fins = bevel(&text, &before, width, 1, how, "all");
+            assert_eq!(fins, Ok(0), "{name} {b} {how}");
+            let after = Tris::of(&made(&then(&text, &format!(r#""op":"bevel","width":{width}{how}"#))).unwrap().mesh);
+            for seed in 0..5 {
+                assert_eq!(unbeveled(&before, &after, 3.0 * width, width, "all", &mut Rng::new(seed)), Vec::<D3>::new(), "{name} {b} {how}");
+            }
+        }
+    }
 }
 
 /// A detail step on its own, on a random model, held against what it says it does.

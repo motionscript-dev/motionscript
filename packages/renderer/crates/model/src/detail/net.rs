@@ -99,8 +99,10 @@ impl<'a> Net<'a> {
         !flat(self.normal(h / 3, self.end(h))) || [next(h), before(h)].iter().any(|k| self.turn[*k] == 0 && !flat(self.normal(self.twin[*k] as usize / 3, self.start(*k))))
     }
 
-    /// Puts a new corner on side `h`, a share of the way along it. The first piece keeps its number.
-    pub fn split(&mut self, h: usize, share: f64) {
+    /// Puts a new corner on side `h`, a share of the way along it. The first piece keeps its number. Two others don't:
+    /// their old numbers and the new ones.
+    pub fn split(&mut self, h: usize, share: f64) -> [(usize, usize); 2] {
+        let mut renamed = [(0, 0); 2];
         let o = self.twin[h] as usize;
         let m = self.points.len() as u32;
         self.points.push(lerp(self.start(h), self.start(o), share));
@@ -116,6 +118,7 @@ impl<'a> Net<'a> {
             self.of.push(self.of[t]);
             let to = 3 * (n + i);
             let far = to + moved % 3;
+            renamed[i] = (moved, far);
             let cut = to + if keeps_start { before(s) } else { next(s) } % 3;
             self.twin.extend([NONE; 3]);
             self.turn.extend([0; 3]);
@@ -128,6 +131,7 @@ impl<'a> Net<'a> {
         }
         let (a, b) = (3 * n + h % 3, 3 * (n + 1) + o % 3);
         (self.twin[a], self.twin[b]) = (b as u32, a as u32);
+        renamed
     }
 
     /// The sides that leave a corner, counter-clockwise from `h`.

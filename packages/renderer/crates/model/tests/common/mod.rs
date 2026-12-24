@@ -23,7 +23,8 @@ pub fn distance(tris: &[[D3; 3]], p: D3) -> f64 {
     tris.iter()
         .map(|&[a, b, c]| {
             let n = unit(cross(sub(b, a), sub(c, a)));
-            let over = [(a, b), (b, c), (c, a)].iter().all(|&(x, y)| dot(cross(sub(y, x), sub(p, x)), n) >= 0.0);
+            // A triangle without area is over nothing.
+            let over = n != [0.0; 3] && [(a, b), (b, c), (c, a)].iter().all(|&(x, y)| dot(cross(sub(y, x), sub(p, x)), n) >= 0.0);
             if over { dot(sub(p, a), n).abs() } else { to_edge(a, b).min(to_edge(b, c)).min(to_edge(c, a)) }
         })
         .fold(f64::MAX, f64::min)

@@ -279,6 +279,15 @@ mod apply {
             fits.then_some(()).ok_or_else(|| format!("it is too much for {tris} triangles, counting the steps before this one; use fewer `segments` or a larger `detail`"))
         }
 
+        /// Where something is, for a note: its part, if it has one, and the point.
+        pub fn place(&self, p: D3, part: Option<u32>) -> String {
+            let on = part.and_then(|p| self.scope.parts.get(p as usize)).map_or(String::new(), |p| format!("on `{p}` "));
+            // Next to the size of the thing a tiny number is 0.
+            let least = 1e-4 * self.scope.bounds.size();
+            let [x, y, z] = self.scope.frame.point(p).map(|v| if v.abs() < least { 0.0 } else { rough(v) });
+            format!("{on}near [{x}, {y}, {z}]")
+        }
+
         pub fn note(&mut self, text: String) {
             if !self.notes.contains(&text) {
                 self.notes.push(text);
