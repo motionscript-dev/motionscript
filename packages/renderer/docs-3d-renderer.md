@@ -210,7 +210,8 @@ Every scene then goes through the same passes, in linear light until the last.
   two while one studio becomes another. A second one of the same studio cost 6 ms at 1080p in `real-product`.
 - **Depth of field** (`fs_dof`) is the camera's. `CameraDesc::blur` is the thin lens: half its circle of confusion over
   the sensor's height, `f/N · f/(s − f) / 2h`, for each `|d − s|/d`. A preview blurs the lit frame by that before the
-  other effects, to 6% of the picture's height at most; a sampled frame is drawn through points of the lens instead
+  other effects, to 6% of the picture's height at most (up to 64 samples a pixel, then `fs_dof_fill` over the gaps
+  between them); a sampled frame is drawn through points of the lens instead
   (`sample.rs`), from the same number, with no most.
 - Tone curves: none, linear, Reinhard, Cineon, ACES filmic, AgX (unset),
   neutral (`mesh/tone.wgsl`, which present shares). AgX's curve is fitted so that a middle grey stays one (0.18 is 0.47 on

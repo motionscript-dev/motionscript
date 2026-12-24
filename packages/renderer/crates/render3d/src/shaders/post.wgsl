@@ -43,8 +43,8 @@ fn blur_of(d: f32) -> f32 {
 // samples that a nearer one would have made denser.
 fn widest_near(p: vec2<f32>, own: f32) -> f32 {
     var widest = own;
-    for (var i = 1.0; i <= 40.0; i = i + 1.0) {
-        let r = sqrt(i / 40.0) * u.a.z;
+    for (var i = 1.0; i <= 24.0; i = i + 1.0) {
+        let r = sqrt(i / 24.0) * u.a.z;
         let size = blur_of(at(vec2<i32>(p + vec2<f32>(cos(i * GOLDEN), sin(i * GOLDEN)) * r)));
         if (size * 1.5 + 2.0 >= r) {
             widest = max(widest, size);
@@ -55,7 +55,7 @@ fn widest_near(p: vec2<f32>, own: f32) -> f32 {
 
 // Gathers over a disc (Gustafsson): a point counts where its own blur reaches here, and one behind never spreads over
 // something sharper in front of it.
-fn gathered(o: Out, share: f32, count: f32) -> vec4<f32> {
+fn gathered(o: Out, share: f32, most: f32) -> vec4<f32> {
     let d = at(vec2<i32>(o.pos.xy));
     let own = blur_of(d);
     var color = textureSampleLevel(src, src_sampler, o.uv, 0.0);
@@ -63,6 +63,8 @@ fn gathered(o: Out, share: f32, count: f32) -> vec4<f32> {
     if (widest < 0.5) {
         return color;
     }
+    // One for each pixel of a small blur, and no more than `most` of a large one.
+    let count = ceil(min(widest * widest * 3.0 + 4.0, most));
     var total = 1.0;
     for (var i = 1.0; i <= count; i = i + 1.0) {
         let r = sqrt(i / count) * widest;
@@ -82,13 +84,13 @@ fn gathered(o: Out, share: f32, count: f32) -> vec4<f32> {
 
 @fragment
 fn fs_dof(o: Out) -> @location(0) vec4<f32> {
-    return gathered(o, 1.0, 144.0);
+    return gathered(o, 1.0, 64.0);
 }
 
 // Once more over what lies between two samples of the first, or a small bright thing shows as a disc of dots.
 @fragment
 fn fs_dof_fill(o: Out) -> @location(0) vec4<f32> {
-    return gathered(o, 0.11, 12.0);
+    return gathered(o, 0.15, 16.0);
 }
 
 // A line where two objects' ids meet, over the finished picture.
