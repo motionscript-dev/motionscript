@@ -34,6 +34,12 @@ describe("what a renderer compiles for a scene", () => {
         expect(lit({ fill: "#ff000080" })).toBe(lit({ ...base, opacity: 0.5 }));
     });
 
+    it("is the same for basics alone and for basics beside a group that is off", () => {
+        for (const basics of [{}, { fill: "red" }, { fill: "#ff000080" }, { fill: [1, 0, 0, 0.5] }, { fill: "red", opacity: 0.2, metalness: 1 }, { opacity: 2 }, { fill: "wood.png" }, { fill: "not a colour" }, { fill: { src: "wood.png" } }, { emission: "red", emissionStrength: 3 }] as LitMaterial3D[]) {
+            expect(lit(basics), JSON.stringify(basics)).toBe(lit({ ...basics, coat: { amount: 0 } }));
+        }
+    });
+
     it("covers a mesh's parts, and leaves out what is hidden or written in WGSL", () => {
         const g3 = new Graphics3D().box({ fill: "red", parts: { top: { glass: {} }, left: { fill: "blue" } } });
         expect(looksOf3D(g3).map((l) => l.kind === "mesh" && l.material)).toEqual([{}, { glass: {} }]);
