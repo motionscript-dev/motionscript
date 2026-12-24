@@ -26,7 +26,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex};
 
 mod camera;
 mod deform;
@@ -231,9 +231,10 @@ impl Renderer3D {
     /// `format` is the target views' format; output is a canvas's content:
     /// sRGB-encoded, premultiplied by coverage, so use a UNORM (not `*Srgb`)
     /// format.
-    /// Builds its own [`Shared3D`] (or reuses the device's live one).
+    /// Builds its own [`Shared3D`].
+    #[allow(clippy::arc_with_non_send_sync)]
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Renderer3D {
-        Renderer3D::with_shared(&Shared3D::get(device, queue), format)
+        Renderer3D::with_shared(&Arc::new(Shared3D::new(device, queue)), format)
     }
 
     /// A renderer on `shared`'s device that compiles nothing it already has:

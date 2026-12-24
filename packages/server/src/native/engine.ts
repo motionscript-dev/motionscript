@@ -50,6 +50,7 @@ interface StillTarget {
 class NativeExporter implements Exporter {
     private target: StillTarget | null = null;
     private queue: Promise<unknown> = Promise.resolve();
+    private stopped = false;
 
     constructor(private readonly host: HostRenderer, private readonly video: () => Promise<InProcessVideo>) { }
 
@@ -86,13 +87,22 @@ class NativeExporter implements Exporter {
         });
     }
 
+    /** What waits for its turn is refused, and nothing is drawn anew. */
+    stop(): void {
+        this.stopped = true;
+    }
+
     dispose(): void {
+        this.stop();
         this.target?.context.dispose();
         this.target = null;
     }
 
     private queued<T>(work: () => Promise<T>): Promise<T> {
-        const run = this.queue.then(work);
+        const run = this.queue.then(() => {
+            if (this.stopped) throw new EngineError('CLOSED', 'The engine was closed.');
+            return work();
+        });
         this.queue = run.catch(() => undefined).then(turn);
         return this.queue.then(() => run);
     }
@@ -159,6 +169,8 @@ export interface NativeEngine {
     video(): Promise<InProcessVideo>;
     /** A frame's 3D stage, live while `work` runs. */
     withStage3D: NativeExporter['withStage3D'];
+    /** Refuses the stills that wait for their turn, for an engine about to be disposed. */
+    stop(): void;
 }
 
 /**
@@ -214,7 +226,7 @@ export async function createNativeEngine(options: NativeEngineOptions): Promise<
             throw new EngineError('START_FAILED', `The project entry failed to load: a source node did not compile: ${(cause as Error).message}`, { cause });
         }
     }
-    return { engine, video, withStage3D: (request, work) => exporter.withStage3D(request, work) };
+    return { engine, video, withStage3D: (request, work) => exporter.withStage3D(request, work), stop: () => exporter.stop() };
 }
 
 /** Native esbuild, loaded on the first source node: a host passing its own compiler (or none) never loads it. */
