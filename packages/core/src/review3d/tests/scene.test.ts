@@ -140,6 +140,6 @@ describe("reviewScene3D", () => {
         expect(same.fogDescriptor()).toEqual(scene().fogDescriptor());
         const plain = reviewScene3D(scene(), { look: "real", plain: true });
         expect(plain.fogDescriptor()).toBeNull();
-        expect(plain.environmentDescriptor()).toMatchObject({ preset: "studio", background: false });
+        expect(plain.environmentDescriptor()).toMatchObject({ ...Env.studio(), background: false });
     });
 });
