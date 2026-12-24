@@ -44,6 +44,8 @@ export interface MaskComparison {
 const MAX_DIFFERENCES = 6;
 /** Outlines closer than this fraction of the subject agree. */
 const CLOSE = 0.01;
+/** Differences closer together than this fraction of the subject are one. */
+const SAME_PLACE = 0.08;
 
 /**
  * How well a model's outline covers the reference's, and where it does not. Both masks are of one size; every pixel
@@ -103,6 +105,7 @@ function farthest(of: SubjectMask, other: SubjectMask, kind: "extra" | "missing"
                 : `${capital(where)} (pixel ${x}, ${y}): the reference reaches ${share}, past the model. Extend the model or add what is missing.`,
         });
         clearBump(distances, width, best);
+        clearNear(distances, width, best, (size / scale) * SAME_PLACE);
     }
     return out;
 }
@@ -126,6 +129,17 @@ function clearBump(distances: Float64Array, width: number, peak: number): void {
         }
     }
     for (const i of lowest.keys()) distances[i] = 0;
+}
+
+/** Drops what lies within `radius` of a peak: a long even gap is one place to change, not one per wobble of its edge. */
+function clearNear(distances: Float64Array, width: number, peak: number, radius: number): void {
+    const px = peak % width, py = Math.floor(peak / width);
+    const reach = Math.floor(radius);
+    for (let y = Math.max(0, py - reach); y <= Math.min(distances.length / width - 1, py + reach); y++) {
+        for (let x = Math.max(0, px - reach); x <= Math.min(width - 1, px + reach); x++) {
+            if ((x - px) ** 2 + (y - py) ** 2 <= radius * radius) distances[y * width + x] = 0;
+        }
+    }
 }
 
 /** A model that is only out of place or out of scale is told so before its details. */

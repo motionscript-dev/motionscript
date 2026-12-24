@@ -117,6 +117,17 @@ describe("reviewScene3D", () => {
         expect(colours).not.toContain("#000000");
     });
 
+    it("tells the named parts of one mesh apart, which outlines a window flush with its wall", () => {
+        const s = new Scene3D();
+        const box = (parts?: Record<string, object>) => s.draw(new Graphics3D().box({ width: 1, height: 1, depth: 1, parts }));
+        s.begin({ id: "house" });
+        box({ wall: { fill: "#ffffff" }, glass: { fill: "#ffffff" } });
+        box();
+        s.end();
+        const [first, second] = drawn(reviewScene3D(s, { look: "parts" })) as unknown as { material: { fill: string }; parts: Record<string, { fill: string }> }[];
+        expect(new Set([first.material.fill, first.parts.wall.fill, first.parts.glass.fill, second.material.fill]).size).toBe(4);
+    });
+
     it("repaints a model by every name the host gives, each keeping its own shape", () => {
         const s = new Scene3D();
         s.begin({ id: "m" });

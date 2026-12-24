@@ -44,6 +44,11 @@ describe("compareMasks", () => {
         expect(differences[1].distance).toBeCloseTo(20, 0);
     });
 
+    it("names a long uneven edge a few times, not once for every bump", () => {
+        const { differences } = compareMasks(mask(box(40, 60, 120, 60)), mask((x, y) => x >= 40 && x < 160 && y < 120 && y >= 54 - (x % 4 < 2 ? 3 : 0)));
+        for (const a of differences) for (const b of differences) if (a !== b) expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(10);
+    });
+
     it("speaks in the pixels of the picture the masks were made smaller than", () => {
         const { differences, reference, advice } = compareMasks(mask(box(40, 40, 60, 60)), mask(box(70, 40, 60, 60)), { scale: 10 });
         expect(reference).toEqual({ x: 400, y: 400, width: 600, height: 600 });
