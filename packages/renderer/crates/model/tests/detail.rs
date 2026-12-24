@@ -398,9 +398,19 @@ fn step(kind: u32, f: u32, seed: u64) -> Result<(), String> {
             let long = before.bounds.hi[along] - before.bounds.lo[along];
             let turn = field("angle").to_radians() / long;
             let by = -turn * before.middle()[towards] * volume;
-            // A side with corners between two slices is off by the height of the arc there, at most.
-            let arc = (long / (field("angle").abs() / 5.0).ceil().max(1.0)).powi(2) * turn.abs() / 8.0;
-            let off = 0.01 * (volume + by.abs()) + arc * area;
+            // Between its corners a flat triangle is off from the curve, by how far it runs along the bend and across it.
+            let slice = long / (field("angle").abs() / 5.0).ceil().max(1.0);
+            let chords: f64 = before
+                .at
+                .iter()
+                .map(|t| {
+                    let b = Bounds::of(t);
+                    let (h, w) = ((b.hi[along] - b.lo[along]).min(slice), b.hi[towards] - b.lo[towards]);
+                    let far = 1.0 + turn.abs() * b.lo[towards].abs().max(b.hi[towards].abs());
+                    len(normal(t)) / 2.0 * far * turn.abs() * (far * h * h / 6.0 + h * w / 3.0)
+                })
+                .sum();
+            let off = chords + 1e-3 * (volume + by.abs());
             (by - off, by + off)
         }
         // A flat side is turned in slices of 5 degrees, each two triangles. Per side that is off by a twelfth of its area
