@@ -17,7 +17,16 @@ A cut piece that is repeated isn't cut again, only moved, and copy n goes to n t
 
 ## When a cut goes wrong
 
-A rounded solid can fold over itself by about a step. A solid is cut only by the others, never by itself, and that keeps the sum closed whatever its folds do. If the result still can't be filled, everything is cut by everything once more, which is slower and always works; `Report::fallbacks` counts it, and the tests allow one in 500. If too much overlaps in one place the recipe is refused with a reason.
+A rounded solid can fold over itself by about a step. A solid is cut only by the others, never by itself, and that keeps the sum closed whatever its folds do. If the result still can't be filled, everything is cut by everything once more, which is slower and always works; `Report::fallbacks` counts it, and the tests allow one in 500.
+
+## What a recipe may take
+
+A few lines of JSON can ask for a thousand solids in one place, so what is spent is counted and going over it is an error that names the step. Nothing here is measured in seconds or real bytes, or the same recipe would fail on one machine and not on another.
+
+- Reading counts shapes and triangles, and builds none: copies stay a rule until they are laid out, and which faces a shape has is found on a coarse one.
+- `Room` in `model.rs` counts what laying out makes and compares, over all steps.
+- `Limits` in `boolean.rs`: `work` is shared by all booleans of the model, and `room` is an estimate of the bytes that one of them holds.
+- The finished pieces have 8 million triangles at most.
 
 ## The same everywhere
 
@@ -32,7 +41,7 @@ A recipe's hash stands for its mesh, so WASM and native must agree on every bit.
 | `wasm` | the separate module, with the plain C entry in `wasm.rs` |
 | `cases` (default) | the seeded recipes and the bevel trial, for tests |
 
-The module is built with a low limit on inlining (`scripts/model-compare.mjs` has the flags): 188 KB gzipped and not 212, for a tenth of the speed. Sorting goes through `fast::sort_ids`, since each new kind of sort adds some 5 KB.
+The module is built with a low limit on inlining (`scripts/model-compare.mjs` has the flags): 205 KB gzipped, a tenth less than without, for a tenth of the speed. Sorting goes through `fast::sort_ids`, since each new kind of sort adds some 5 KB.
 
 ## Tests
 

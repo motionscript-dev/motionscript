@@ -200,10 +200,10 @@ fn scales_within_scales_stay_within_reach() {
         let steps: Vec<String> = (1..20).map(|i| format!(r#""s{i}":{{"op":"group","of":["s{}"],"scale":{scale}}}"#, i - 1)).collect();
         format!(r#"{{"v":1,"root":"s19","nodes":{{"s0":{{"op":"box","width":1,"height":1,"depth":1}},{}}}}}"#, steps.join(","))
     };
-    assert_eq!(told(&nested(1000.0)), "`s16`: its `scale` and those of the steps it is in come to 1e12; together they must stay between 1e-9 and 1e9");
-    assert_eq!(told(&nested(0.001)), "`s16`: its `scale` and those of the steps it is in come to 1e-12; together they must stay between 1e-9 and 1e9");
+    assert_eq!(told(&nested(1000.0)), "`s16`: its `scale` and those of the steps it is in come to 1000000000000; together they must stay between 0.000000001 and 1000000000");
+    assert_eq!(told(&nested(0.001)), "`s16`: its `scale` and those of the steps it is in come to 0.000000000001; together they must stay between 0.000000001 and 1000000000");
     let far = r#"{"v":1,"root":"r","nodes":{"r":{"op":"array","of":"b","count":3000,"step":[1000000,0,0]},"b":{"op":"box","width":1,"height":1,"depth":1}}}"#;
-    assert_eq!(told(far), "`r`: it reaches 2.9990000005e9 from the origin, and the most is 1e9");
+    assert_eq!(told(far), "`r`: it reaches 2999000000 from the origin, and the most is 1000000000");
 }
 
 #[test]

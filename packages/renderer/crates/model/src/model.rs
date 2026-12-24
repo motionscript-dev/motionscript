@@ -344,7 +344,7 @@ impl<'a> Maker<'a> {
             let long = len(place.column(i));
             if !(1.0 / FARTHEST..=FARTHEST).contains(&long) {
                 let least = 1.0 / FARTHEST;
-                return Err(self.issue(step, format!("its `scale` and those of the steps it is in come to {long:.0e}; together they must stay between {least:e} and {FARTHEST:e}")));
+                return Err(self.issue(step, format!("its `scale` and those of the steps it is in come to {}; together they must stay between {least} and {FARTHEST}", long as f32)));
             }
         }
         Ok(())
@@ -386,7 +386,7 @@ impl<'a> Maker<'a> {
         }
         let far = item.bounds.lo.iter().chain(&item.bounds.hi).fold(0.0, |m: f64, v| m.max(v.abs()));
         if !item.bounds.is_empty() && !(far <= FARTHEST) {
-            return Err(self.issue(step, format!("it reaches {far:e} from the origin, and the most is {FARTHEST:e}")));
+            return Err(self.issue(step, format!("it reaches {} from the origin, and the most is {FARTHEST}", far as f32)));
         }
         Ok(item)
     }
