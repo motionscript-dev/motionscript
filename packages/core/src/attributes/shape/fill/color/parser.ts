@@ -380,4 +380,10 @@ export function parseColor(cssStr: string, theme: ThemeScope = ACTIVE.current): 
     return color;
 }
 
+/** Whether `cssStr` is a colour against the theme a session entered, as {@link parseColor} reads it; says nothing. */
+export function isColorString(cssStr: string): boolean {
+    const theme = ACTIVE.current;
+    return theme._parsed.has(cssStr) || parseNamed(cssStr.trim().toLowerCase(), theme) !== null;
+}
+
 const PARSED_MAX = 16384;

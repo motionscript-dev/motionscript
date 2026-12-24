@@ -164,7 +164,7 @@ export const Types = {
     },
     custom<In, Out = In, const O extends EntryOptions = {}>(initial: In, options?: EntryOptions & O & {
         readonly resolve?: (value: In) => Out;
-        readonly lerp?: (from: Out, to: Out, t: number) => Out;
+        readonly lerp?: TweenFn<Out>;
         /** What the value is, when a host can't tell from the default (`"vector2"`), and its parts. */
         readonly kind?: string;
         readonly properties?: PropertyEditor["properties"];

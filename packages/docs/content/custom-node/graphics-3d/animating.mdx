@@ -142,7 +142,8 @@ Not every field costs the same per frame.
 | Material and light values | Free | Colours, intensities, `roughness`, `opacity` |
 | Shader uniform values | Free | The program is not recompiled |
 | Geometry parameters | Expensive | Geometries are immutable, so the mesh is reallocated every frame |
-| Structural material fields | Expensive | Recompiles the shader program |
+| A material's groups and pictures | Free | Compiled before they are drawn |
+| Structural material fields | Free to tween, but they switch | One frame looks one way and the next another |
 
 The trap is geometry. A bound `width` on a `Box3D` rebuilds the geometry every frame. Scale the object instead:
 
@@ -156,7 +157,7 @@ Box3D({ width: 1, scaleX: () => size() })
 
 The same applies to sphere `radius`, torus `thickness` and every other geometry parameter. Model the change as a transform where you can.
 
-Structural material fields are the ones that change how the shader is built rather than what it is fed: `transparent`, `alphaTest`, `faces`, `wireframe`, `blend`, `vertexColors`, `toneMapped`, `shading`, `dithering` and `polygonOffset`. Turning shadows on is structural too. Set them once rather than tweening them. (`opacity` is not on that list. Blending is derived from it and then latched: the first time a material's `opacity` drops below 1 it recompiles once and stays blended, so a fade costs one recompile per material rather than one per frame.)
+Structural material fields are the ones that change how the shader is built rather than what it is fed: `transparent`, `faces`, `wireframe`, `blend`, `toneMapped` and `polygonOffset`. So does the first use of a group (`coat`, `glass`, …), of a picture beside the colour's, and an `opacity` below 1. The engine reads ahead in the clip and compiles all of these before the frame that needs them, as it loads pictures, so none stops playback. Only what it can't see coming is compiled when it is drawn: a material that depends on something outside the document. `polygonOffsetFactor` and `polygonOffsetUnits` each compile a shader of their own, so a tween of one passes through a few steps.
 
 ## Identity
 

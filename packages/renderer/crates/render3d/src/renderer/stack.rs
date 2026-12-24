@@ -1,6 +1,6 @@
 //! A material's layer stack: the storage block `mesh/stack.wgsl`'s `paint_stack` reads, and the atlas its pictures are
-//! drawn into. The atlas holds every picture of a stack in one texture, in the toon gradient's slot (a lit material
-//! has no gradient), because the fragment stage already binds 15 of the 16 textures WebGPU guarantees.
+//! drawn into. The atlas holds every picture of a stack in one texture, in the toon ramp's slot, which a lit
+//! material has no other use for: the fragment stage may bind 16 textures in all.
 
 use super::*;
 
@@ -102,10 +102,10 @@ pub(super) fn draw_group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, 
 
 /// The pictures of `m`'s stack the host has provided, in stack order.
 fn atlas_key(m: &MaterialDesc, textures: &HashMap<u32, wgpu::TextureView>) -> AtlasKey {
-    m.stack
+    m.layers
         .iter()
         .filter(|l| l.pattern == LayerPattern::Picture)
-        .filter_map(|l| l.picture.as_ref())
+        .filter_map(|l| l.picture.map(|p| p.0))
         .filter(|p| textures.contains_key(&p.texture))
         .map(|p| (p.texture, p.wrap_s | (p.wrap_t << 2)))
         .collect()
@@ -179,30 +179,29 @@ impl Renderer3D {
 
 }
 
-/// Stages `m`'s stack for a lit draw whose mesh spans `bounds`, with its atlas in the gradient slot of `keys`:
+/// Stages `m`'s stack for a lit draw whose mesh spans `bounds`, with its atlas in the ramp's slot of `keys`:
 /// (first vec4, layers), or (0, 0) without one.
 pub(super) fn stack_block(stacks: &mut Stacks, textures: &HashMap<u32, wgpu::TextureView>, m: &MaterialDesc, bounds: Option<(Vec3, Vec3)>, keys: &mut MapKey) -> (u32, u32) {
-        if m.stack.is_empty() {
+        if m.layers.is_empty() {
             return (0, 0);
         }
         let key = atlas_key(m, textures);
         let atlas = stacks.atlases.get(&key).filter(|_| !key.is_empty());
         if let Some(a) = atlas {
-            keys[1] = (a.id, 0);
+            keys[S_RAMP] = (a.id, 0);
         }
         let staged = &mut stacks.staged;
         let at = staged.len() as u32;
         let (lo, hi) = bounds.unwrap_or((Vec3::splat(-0.5), Vec3::splat(0.5)));
         staged.push([lo.y, hi.y, 0.0, 0.0]);
         let mut tile = 0;
-        for l in &m.stack {
+        for l in &m.layers {
             let (color, amount) = l.color.unwrap_or((Vec3::ZERO, 0.0));
             let mut strength = l.strength;
             let mut picture = [[0.0f32; 4]; 3];
             if l.pattern == LayerPattern::Picture {
                 match (&l.picture, atlas) {
-                    (Some(p), Some(a)) if textures.contains_key(&p.texture) => {
-                        let t = p.transform;
+                    (Some((p, t)), Some(a)) if textures.contains_key(&p.texture) => {
                         picture[0] = [t[0], t[1], t[2], p.flip_y as u32 as f32];
                         picture[1] = [t[3], t[4], t[5], (p.wrap_s | (p.wrap_t << 2)) as f32];
                         let (col, row) = (tile % COLUMNS, tile / COLUMNS);
@@ -230,8 +229,8 @@ pub(super) fn stack_block(stacks: &mut Stacks, textures: &HashMap<u32, wgpu::Tex
             staged.push([place, pattern, l.scale, l.seed]);
             staged.extend(picture);
         }
-        debug_assert_eq!(staged.len() as u32 - at, 1 + (m.stack.len() * LAYER_VEC4S) as u32);
-        (at, m.stack.len() as u32)
+        debug_assert_eq!(staged.len() as u32 - at, 1 + (m.layers.len() * LAYER_VEC4S) as u32);
+        (at, m.layers.len() as u32)
 }
 
 impl Shared3D {

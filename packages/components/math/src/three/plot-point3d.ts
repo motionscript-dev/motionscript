@@ -1,6 +1,6 @@
 import {
     component3d,
-    Geo,
+    Solid,
     Material,
     Types,
     type NodeOf,
@@ -41,7 +41,7 @@ export const PlotPoint3d = component3d({
         if (s.fontFamily !== "") loader.font(s.fontFamily);
     },
     render: (ctx, s) => {
-        const g3 = Material.mesh(s, s.radius > 0 ? Geo.sphere({ radius: s.radius, segments: [24, 16] }) : undefined);
+        const g3 = Material.mesh(s, s.radius > 0 ? Solid.sphere({ radius: s.radius, segments: [24, 16] }) : undefined);
         drawLabel3D(g3, s.label, { x: 0, y: s.radius + s.labelSize * 0.85, z: 0 }, {
             size: s.labelSize,
             color: s.labelColor,

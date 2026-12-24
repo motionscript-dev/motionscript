@@ -1,6 +1,6 @@
 import type { Graphics3DOp } from "./graphics3d";
 
-/** Development warnings for 3D inputs that are accepted, typed and recorded but acted on by no renderer: HDR/EXR/cubemap environments, `params` on a geometry or environment, OBJ models. Each renders exactly like a scene without it, silently, which costs an afternoon; these say so once per session, in development, naming the input and what to do instead. Nothing here changes what is recorded. */
+/** Development warnings for 3D inputs that are accepted, typed and recorded but acted on by no renderer: HDR/EXR/cubemap environments, `params` on an environment, OBJ models. Each renders exactly like a scene without it, silently, which costs an afternoon; these say so once per session, in development, naming the input and what to do instead. Nothing here changes what is recorded. */
 
 const warned = new Set<string>();
 let development: boolean | undefined;
@@ -31,17 +31,6 @@ export function resetInertWarnings3D(): void {
  */
 export function inspectDrawable3D(op: Graphics3DOp): void {
     if (!isDevelopment()) return;
-
-    if ("geometry" in op) {
-        const params = op.geometry.params;
-        if (params && Object.keys(params).length > 0) {
-            warnInert3D(
-                `geometry-params:${op.geometry.type}`,
-                `\`params\` on a "${op.geometry.type}" geometry is not applied: three builds a geometry from its named fields and nothing assigns \`params\` onto it. `
-                + "Set the geometry's own fields instead. (`params` is applied on materials, lights and cameras.)",
-            );
-        }
-    }
 
     if (op.kind === "model" && /\.obj(?:$|[?#])/i.test(op.src)) {
         warnInert3D(

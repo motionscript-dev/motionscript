@@ -53,12 +53,22 @@ impl DeformSource {
 /// A draw's moved vertices, kept from frame to frame.
 pub(super) struct Deformed {
     pub vertices: wgpu::Buffer,
+    /// How their uvs lie, with the tangents turned as the vertices are; a word or two for the shader to name where no
+    /// one reads that. The scratch won't do: what is written may be nothing else in the same pass.
+    laid: wgpu::Buffer,
     used: u64,
 }
 
+impl Deformed {
+    pub(super) fn destroy(&self) {
+        self.vertices.destroy();
+        self.laid.destroy();
+    }
+}
+
 impl Renderer3D {
-    /// Moves `geom`'s vertices as `pose` says, for draw `order`; `None` where nothing moves them.
-    pub(super) fn deform(&mut self, enc: &mut Recorder, geom: u64, order: u32, pose: &DeformDesc) -> Option<wgpu::Buffer> {
+    /// Moves `geom`'s vertices as `pose` says, for draw `order`, with how their uvs lie; `None` where nothing moves them.
+    pub(super) fn deform(&mut self, enc: &mut Recorder, geom: u64, laid: Option<&wgpu::Buffer>, order: u32, pose: &DeformDesc) -> Option<(wgpu::Buffer, Option<wgpu::Buffer>)> {
         let g = &self.geoms[&geom];
         let source = g.deform.as_ref()?;
         let joints = if source.skinned { (pose.joints.len() / 12) as u32 } else { 0 };
@@ -68,10 +78,12 @@ impl Renderer3D {
         }
         let size = source.vertices as u64 * 32;
         let frame_no = self.frame_no;
-        if !matches!(self.deformed.get(&order), Some(d) if d.vertices.size() == size) {
-            let vertices = buffer(&self.device, "r3d-deformed", size, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::VERTEX);
-            if let Some(old) = self.deformed.insert(order, Deformed { vertices, used: frame_no }) {
-                old.vertices.destroy();
+        let laid_size = laid.map_or(16, wgpu::Buffer::size);
+        if !matches!(self.deformed.get(&order), Some(d) if d.vertices.size() == size && d.laid.size() == laid_size) {
+            let made = |label, size| buffer(&self.device, label, size, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::VERTEX);
+            let new = Deformed { vertices: made("r3d-deformed", size), laid: made("r3d-deformed-laid", laid_size), used: frame_no };
+            if let Some(old) = self.deformed.insert(order, new) {
+                old.destroy();
             }
         }
         let out = self.deformed.get_mut(&order).unwrap();
@@ -79,7 +91,8 @@ impl Renderer3D {
         let mut floats: Vec<f32> = pose.joints[..joints as usize * 12].to_vec();
         floats.extend_from_slice(&pose.weights[..targets as usize]);
         let pose_buf = self.scratch.push(bytemuck::cast_slice(&floats));
-        let u = self.scratch.push(bytemuck::cast_slice(&[source.vertices, joints, targets, source.deltas]));
+        let u = self.scratch.push(bytemuck::cast_slice(&[source.vertices, joints, targets, source.deltas, laid.is_some() as u32, 0, 0, 0]));
+        let blank = self.scratch.push(&[0; 16]);
         let (layout, pipeline) = self.shared.deform();
         let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("r3d-deform"),
@@ -90,13 +103,15 @@ impl Renderer3D {
                 wgpu::BindGroupEntry { binding: 2, resource: source.buffer.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 3, resource: pose_buf.binding() },
                 wgpu::BindGroupEntry { binding: 4, resource: out.vertices.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 5, resource: laid.map_or_else(|| blank.binding(), wgpu::Buffer::as_entire_binding) },
+                wgpu::BindGroupEntry { binding: 6, resource: out.laid.as_entire_binding() },
             ],
         });
         let mut pass = enc.compute("r3d-deform");
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &group, &[]);
         pass.dispatch_workgroups(source.vertices.div_ceil(64), 1, 1);
-        Some(out.vertices.clone())
+        Some((out.vertices.clone(), laid.map(|_| out.laid.clone())))
     }
 
     /// Drops the moved vertices no draw of this frame read.
@@ -104,7 +119,7 @@ impl Renderer3D {
         let frame_no = self.frame_no;
         self.deformed.retain(|_, d| {
             if d.used != frame_no {
-                d.vertices.destroy();
+                d.destroy();
             }
             d.used == frame_no
         });
@@ -124,7 +139,7 @@ impl Shared3D {
             let storage = |read_only| wgpu::BufferBindingType::Storage { read_only };
             let layout = self.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("r3d-deform"),
-                entries: &[entry(0, wgpu::BufferBindingType::Uniform), entry(1, storage(true)), entry(2, storage(true)), entry(3, storage(true)), entry(4, storage(false))],
+                entries: &[entry(0, wgpu::BufferBindingType::Uniform), entry(1, storage(true)), entry(2, storage(true)), entry(3, storage(true)), entry(4, storage(false)), entry(5, storage(true)), entry(6, storage(false))],
             });
             let pl = self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("r3d-deform"), bind_group_layouts: &[Some(&layout)], immediate_size: 0 });
             let pipeline = self.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {

@@ -1,6 +1,6 @@
 // A glTF file posed at a time: what a `model` op draws, part by part.
 
-import type { BufferGeometry3D, Material3D, ModelAnimation3D } from "@motionscript/core";
+import { partMaterial3D, type BufferGeometry3D, type Material3D, type MaterialParts3D, type ModelAnimation3D } from "@motionscript/core";
 import { compose, type ModelChannel, type ModelFile, type ModelPrimitive } from "./gltf";
 
 export interface ModelPart {
@@ -8,6 +8,8 @@ export interface ModelPart {
     material: Material3D;
     /** Where it is in the model, one column-major matrix a copy. */
     matrices: Float32Array;
+    /** How many metres a unit of its vertices is along each axis, as the file at rest places it: what its pictures' size is measured by. */
+    unit: readonly [number, number, number];
     /** A skinned part: 12 floats (three rows) a joint, and the box it fills now. */
     joints?: Float32Array;
     bounds?: Float32Array;
@@ -15,32 +17,23 @@ export interface ModelPart {
     weights?: number[];
 }
 
-type Overrides = Readonly<Record<string, Material3D>>;
-
 const IDENTITY = Float32Array.from([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 
 /** What `file` shows with `animations` blended over its rest pose. */
-export function poseModel(file: ModelFile, animations: readonly ModelAnimation3D[] = [], override: Overrides = {}): ModelPart[] {
+export function poseModel(file: ModelFile, animations: readonly ModelAnimation3D[] = [], own: MaterialParts3D = {}): ModelPart[] {
     const pose = file.nodes.map((n) => ({ translation: n.position, rotation: n.rotation, scale: n.scale, weights: n.weights ?? (n.mesh === undefined ? undefined : file.meshes[n.mesh].weights) }));
     blend(file, animations, pose);
 
-    const world = new Float32Array(file.nodes.length * 16);
-    const local = new Float32Array(16);
-    for (const i of file.order) {
-        compose(pose[i].translation, pose[i].rotation, pose[i].scale, local);
-        const parent = file.nodes[i].parent;
-        multiply(parent < 0 ? IDENTITY : world.subarray(parent * 16, parent * 16 + 16), local, world.subarray(i * 16, i * 16 + 16));
-    }
-
+    const world = worldOf(file, pose);
+    const units = unitsOf(file);
     const skins = new Map<number, Float32Array>();
     const jointsOf = (index: number): Float32Array => {
         let out = skins.get(index);
         if (!out) {
             const { joints, inverse } = file.skins[index];
             skins.set(index, (out = new Float32Array(joints.length * 12)));
-            const m = new Float32Array(16);
             joints.forEach((node, j) => {
-                multiply(world.subarray(node * 16, node * 16 + 16), inverse.subarray(j * 16, j * 16 + 16), m);
+                const m = jointAt(world, node, inverse, j);
                 for (let row = 0; row < 3; row++) for (let col = 0; col < 4; col++) out![j * 12 + row * 4 + col] = m[col * 4 + row];
             });
         }
@@ -54,7 +47,7 @@ export function poseModel(file: ModelFile, animations: readonly ModelAnimation3D
         const mesh = file.meshes[node.mesh];
         for (const primitive of mesh.primitives) {
             const { name, material } = file.materials[primitive.material];
-            const named = own(override, node.name) ?? own(override, mesh.name) ?? own(override, name);
+            const named = ownMaterial(own, node.name, mesh.name, name);
             const skinned = node.skin !== undefined && primitive.geometry.skin !== undefined;
             const joints = skinned ? jointsOf(node.skin!) : undefined;
             const placed = world.subarray(i * 16, i * 16 + 16);
@@ -67,8 +60,9 @@ export function poseModel(file: ModelFile, animations: readonly ModelAnimation3D
             const given = pose[i].weights ?? [];
             parts.push({
                 primitive,
-                material: named ?? material,
+                material: named ? partMaterial3D(material, named) : material,
                 matrices,
+                unit: skinned ? units.skins[node.skin!] : units.nodes[i],
                 joints,
                 bounds: joints && primitive.jointBounds ? boxOf(joints, primitive.jointBounds) : undefined,
                 weights: count ? Array.from({ length: count }, (_, k) => given[k] ?? 0) : undefined,
@@ -78,8 +72,56 @@ export function poseModel(file: ModelFile, animations: readonly ModelAnimation3D
     return parts;
 }
 
-function own(override: Overrides, name: string | undefined): Material3D | undefined {
-    return name !== undefined && Object.hasOwn(override, name) ? override[name] : undefined;
+/** Where every node is, in the model. */
+function worldOf(file: ModelFile, pose: readonly Pick<Pose, "translation" | "rotation" | "scale">[]): Float32Array {
+    const world = new Float32Array(file.nodes.length * 16);
+    const local = new Float32Array(16);
+    for (const i of file.order) {
+        compose(pose[i].translation, pose[i].rotation, pose[i].scale, local);
+        const parent = file.nodes[i].parent;
+        multiply(parent < 0 ? IDENTITY : world.subarray(parent * 16, parent * 16 + 16), local, world.subarray(i * 16, i * 16 + 16));
+    }
+    return world;
+}
+
+const scratch = new Float32Array(16);
+
+function jointAt(world: Float32Array, node: number, inverse: Float32Array, j: number): Float32Array {
+    multiply(world.subarray(node * 16, node * 16 + 16), inverse.subarray(j * 16, j * 16 + 16), scratch);
+    return scratch;
+}
+
+type Unit = readonly [number, number, number];
+const fileUnits = new WeakMap<ModelFile, { nodes: Unit[]; skins: Unit[] }>();
+
+/** The scale of every node of a file at rest, and of every skin: what its joints do to a vertex, taken together. */
+function unitsOf(file: ModelFile): { nodes: Unit[]; skins: Unit[] } {
+    let units = fileUnits.get(file);
+    if (!units) {
+        const world = worldOf(file, file.nodes.map((n) => ({ translation: n.position, rotation: n.rotation, scale: n.scale })));
+        const usable = (v: number) => (Number.isFinite(v) && v > 0 ? v : 1);
+        const nodes = file.nodes.map((_, i): Unit => {
+            const along = (c: number) => usable(Math.hypot(world[i * 16 + c * 4], world[i * 16 + c * 4 + 1], world[i * 16 + c * 4 + 2]));
+            return [along(0), along(1), along(2)];
+        });
+        const skins = file.skins.map(({ joints, inverse }): Unit => {
+            const sum = joints.reduce((all, node, j) => all + Math.cbrt(Math.abs(determinant(jointAt(world, node, inverse, j)))), 0);
+            const k = usable(sum / joints.length);
+            return [k, k, k];
+        });
+        fileUnits.set(file, (units = { nodes, skins }));
+    }
+    return units;
+}
+
+function determinant(m: ArrayLike<number>): number {
+    return m[0] * (m[5] * m[10] - m[6] * m[9]) - m[4] * (m[1] * m[10] - m[2] * m[9]) + m[8] * (m[1] * m[6] - m[2] * m[5]);
+}
+
+/** What `parts` say of a primitive, by its node's name, its mesh's or its material's. */
+export function ownMaterial(parts: MaterialParts3D, ...names: (string | undefined)[]): Material3D | undefined {
+    const name = names.find((n) => n !== undefined && Object.hasOwn(parts, n));
+    return name === undefined ? undefined : parts[name];
 }
 
 const geometries = new WeakMap<ModelFile, Map<string, BufferGeometry3D | null>>();

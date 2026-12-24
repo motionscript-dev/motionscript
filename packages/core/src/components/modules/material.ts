@@ -1,66 +1,40 @@
 import { lerpFill3D, resolveFill3D, type Fill3D } from "@/render3d/fill3d";
 import type { Geometry3D } from "@/render3d/geometry";
-import { Graphics3D, resolveMaterialShorthand3D, type MaterialShorthand3D } from "@/render3d/graphics3d";
-import type { Material3D, Shading3D } from "@/render3d/material";
-import { lerpMaterialLayers3D, type MaterialLayer3D } from "@/render3d/material-layers";
-import type { Texture3D } from "@/render3d/texture";
-import type { Blend3D, Faces3D } from "@/render3d/transform";
+import { BASIC_KEYS, Graphics3D, resolveMaterialShorthand3D, type MaterialParts3D, type MaterialShorthand3D } from "@/render3d/graphics3d";
+import type { LitMaterial3D, Material3D } from "@/render3d/material";
+import { changeMaterial3D, isLitMaterial3D, lerpBasic3D, lerpMaterial3D, lerpParts3D } from "@/render3d/material-lit";
+import { GROUP_NAMES, materialProperties, MOVED_FROM_MESH, OWN_FIELDS, type MaterialGroup } from "@/render3d/material-table";
 import type { FillLimits } from "@/attributes/shape/fill/registry";
 import type { Type, Values } from "@/components/factory/api";
 import { commandsFor } from "@/components/factory/commands-for";
 import { Types } from "@/components/factory/types";
 import { lerpStageShader, resolveStageShader, type StageShader3D, type StageShaderResolved3D } from "@/components/modules/shader3d";
-import { defined, optional, optionalBoolean, optionalColor, optionalNumber } from "@/components/modules/three-entries";
+import { defined, optionalColor, optionalNumber } from "@/components/modules/three-entries";
+
+const SHORTHAND_KEYS = [...BASIC_KEYS, "material", "surface"] as const;
 
 // A layer's opacity is not drawn: the surface's own `opacity` is. A hint for a host only: `resolveFill3D` drops nothing.
 const SURFACE_LIMITS: FillLimits = { opacity: false };
 
-/** `Mesh3D`'s surface: a material, or the shorthand entries one is built from. */
+/** `Mesh3D`'s surface: the six everyday values, and everything else in `material`. */
 export const state = {
-    material: optional<Material3D | readonly Material3D[]>(),
     fill: Types.custom<Fill3D>("white", { lerp: lerpFill3D, ...SURFACE_LIMITS }),
-    opacity: optionalNumber({ min: 0, max: 1, step: 0.01 }),
-    roughness: optionalNumber({ min: 0, max: 1, step: 0.01 }),
-    metalness: optionalNumber({ min: 0, max: 1, step: 0.01 }),
-    emission: optionalColor(),
-    emissionStrength: optionalNumber({ min: 0, step: 0.1 }),
-    normalMap: optional<Texture3D>(),
-    roughnessMap: optional<Texture3D>(),
-    metalnessMap: optional<Texture3D>(),
-    aoMap: optional<Texture3D>(),
-    alphaMap: optional<Texture3D>(),
-    envMapIntensity: optionalNumber({ min: 0, step: 0.05 }),
-    mirror: optionalNumber({ min: 0, max: 1, step: 0.01 }),
-    mirrorFade: optionalNumber({ min: 0, step: 0.1 }),
-    layers: Types.custom<readonly MaterialLayer3D[] | undefined>(undefined, { lerp: lerpMaterialLayers3D, kind: "materialLayers3d" }),
-    wireframe: optionalBoolean(),
-    shading: optional<Shading3D>(),
-    faces: optional<Faces3D>(),
-    vertexColors: optionalBoolean(),
-    blend: optional<Blend3D>(),
-    unlit: Types.custom(false),
-    toon: optionalBoolean(),
-    transmission: optionalNumber({ min: 0, max: 1, step: 0.01 }),
-    transmissionDepth: optionalNumber({ min: 0, step: 0.05 }),
-    ior: optionalNumber({ min: 1, max: 2.5, step: 0.01 }),
-    tint: optionalColor(),
-    clearcoat: optionalNumber({ min: 0, max: 1, step: 0.01 }),
-    clearcoatRoughness: optionalNumber({ min: 0, max: 1, step: 0.01 }),
-    sheen: optionalColor(),
-    sheenRoughness: optionalNumber({ min: 0, max: 1, step: 0.01 }),
-    anisotropy: optionalNumber({ min: 0, max: 1, step: 0.01 }),
-    anisotropyRotation: optionalNumber({ step: 1 }),
-    anisotropyMap: optional<Texture3D>(),
-    iridescence: optionalNumber({ min: 0, max: 1, step: 0.01 }),
-    iridescenceIOR: optionalNumber({ min: 1, max: 2.5, step: 0.01 }),
-    iridescenceThicknessMin: optionalNumber({ min: 0, step: 10 }),
-    iridescenceThicknessMax: optionalNumber({ min: 0, step: 10 }),
-    iridescenceThicknessMap: optional<Texture3D>(),
-    displacementMap: optional<Texture3D>(),
-    displacementScale: optionalNumber({ step: 0.01 }),
-    displacementBias: optionalNumber({ step: 0.01 }),
+    opacity: optionalNumber({ min: 0, max: 1, step: 0.01, lerp: lerpBasic3D("opacity") }),
+    roughness: optionalNumber({ min: 0, max: 1, step: 0.01, lerp: lerpBasic3D("roughness") }),
+    metalness: optionalNumber({ min: 0, max: 1, step: 0.01, lerp: lerpBasic3D("metalness") }),
+    emission: optionalColor(lerpBasic3D("emission")),
+    emissionStrength: optionalNumber({ min: 0, step: 0.1, lerp: lerpBasic3D("emissionStrength") }),
+    material: Types.custom<Material3D | undefined>(undefined, { lerp: (from, to, t, mesh) => lerpMaterial3D(from, to, t, mesh ? defined(mesh, BASIC_KEYS) : undefined), kind: "material3d", properties: materialProperties() }),
+    parts: Types.custom<MaterialParts3D | undefined>(undefined, { lerp: (from, to, t, mesh) => lerpParts3D(from, to, t, mesh ? meshMaterial(mesh) : undefined), kind: "materialParts3d" }),
     surface: surfaceEntry(),
 };
+
+function meshMaterial(mesh: object): Material3D {
+    return resolveMaterialShorthand3D(defined<MaterialShorthand3D>(mesh, SHORTHAND_KEYS));
+}
+
+/** What a component with this `state` had before engine 2: put it in the spec's `removed`. */
+export const removed = MOVED_FROM_MESH;
 
 /** A WGSL surface, `fn surface(in: SurfaceIn) -> Surface` or `fn shade(in: SurfaceIn) -> vec4f`, unset until given; its uniforms tween. */
 function surfaceEntry(): Type<StageShader3D | undefined, StageShaderResolved3D | undefined> {
@@ -71,70 +45,89 @@ function surfaceEntry(): Type<StageShader3D | undefined, StageShaderResolved3D |
     });
 }
 
-const {
-    roughness, metalness, opacity, emission, emissionStrength, envMapIntensity, transmission, transmissionDepth, ior, tint, clearcoat, clearcoatRoughness,
-    sheen, sheenRoughness, anisotropy, anisotropyRotation, iridescence, iridescenceIOR, iridescenceThicknessMin, iridescenceThicknessMax,
-    displacementScale, displacementBias, mirror, mirrorFade, layers,
-} = state;
-const MATERIAL_ARGS = {
-    roughness, metalness, opacity, emission, emissionStrength, envMapIntensity, transmission, transmissionDepth, ior, tint, clearcoat, clearcoatRoughness,
-    sheen, sheenRoughness, anisotropy, anisotropyRotation, iridescence, iridescenceIOR, iridescenceThicknessMin, iridescenceThicknessMax,
-    displacementScale, displacementBias, mirror, mirrorFade, layers,
-};
+type Groups = { [K in MaterialGroup]: Type<LitMaterial3D[K]> };
 
-/** `materialTo`: the surface's own numbers and colours, only those given. */
+const { roughness, metalness, opacity, emission, emissionStrength } = state;
+const OPTION_ARGS = {
+    ...Object.fromEntries(GROUP_NAMES.map((name) => [name, Types.custom<unknown>(undefined, { kind: "object", properties: materialProperties()[name].properties })])) as Groups,
+    layers: Types.custom<LitMaterial3D["layers"]>(undefined, { kind: "materialLayers3d" }),
+    ior: optionalNumber(OWN_FIELDS.ior as { min: number }),
+    environment: optionalNumber(OWN_FIELDS.environment as { min: number }),
+};
+const MATERIAL_ARGS = {
+    fill: Types.custom<Fill3D | undefined>(undefined, { kind: "fills", ...SURFACE_LIMITS }),
+    roughness, metalness, opacity, emission, emissionStrength,
+    ...OPTION_ARGS,
+    /** Which of the mesh's named parts changes; unset is the mesh itself. */
+    part: Types.custom<string | undefined>(undefined, { kind: "string" }),
+};
+const OPTION_NAMES = Object.keys(OPTION_ARGS);
+
+/** `materialTo`: only what is given changes, inside a group too, on the mesh or on one named part of it. */
 export const commands = commandsFor(state, {
     materialTo: {
         args: MATERIAL_ARGS,
-        run: (timeline) => timeline.tween(defined<object>(timeline.args, Object.keys(MATERIAL_ARGS))),
+        run: (timeline, s: MaterialState) => {
+            const { part, ...args } = timeline.args;
+            const basics = defined<LitMaterial3D>(args, BASIC_KEYS);
+            const options = defined<LitMaterial3D>(args, OPTION_NAMES);
+            if (part) {
+                const from = { ...s.parts, [part]: beneath(s, part, { ...basics, ...options }) };
+                const to = { ...from, [part]: changeMaterial3D(from[part] as LitMaterial3D, { ...basics, ...options }) };
+                const mesh = whole(s);
+                return timeline.animate((t) => ({ parts: lerpParts3D(from, to, t, mesh) }));
+            }
+            const own = s.material as LitMaterial3D | undefined;
+            const flat: Record<string, unknown> = {};
+            // What `material` states wins over the mesh's, so that is where it changes.
+            for (const [key, value] of Object.entries(basics)) {
+                if (own?.[key as keyof LitMaterial3D] !== undefined) (options as Record<string, unknown>)[key] = value;
+                else flat[key] = value;
+            }
+            const changed = Object.keys(options).length > 0 ? { material: changeMaterial3D(own, options) } : {};
+            return timeline.tween({ ...flat, ...changed } as object);
+        },
     },
 });
 
-type MaterialState = Values<typeof state>;
+/** What `part` is made of now, with each value `changes` names filled in from the mesh, so that a change inside a group starts from the mesh's. */
+function beneath(s: MaterialState, part: string, changes: LitMaterial3D): Material3D {
+    const own = s.parts?.[part] ?? {};
+    if (own.type !== undefined) return own;
+    const mesh = whole(s) as LitMaterial3D;
+    const out: Record<string, unknown> = { ...own };
+    for (const key of Object.keys(changes)) out[key] ??= mesh[key as keyof LitMaterial3D];
+    return out as LitMaterial3D;
+}
 
-const SHORTHAND_KEYS = [
-    "opacity", "roughness", "metalness",
-    "emission", "emissionStrength", "normalMap", "roughnessMap",
-    "metalnessMap", "aoMap", "alphaMap", "envMapIntensity", "mirror", "mirrorFade", "layers", "wireframe",
-    "shading", "faces", "vertexColors", "blend",
-    "toon", "transmission", "transmissionDepth", "ior", "tint", "clearcoat", "clearcoatRoughness",
-    "sheen", "sheenRoughness", "anisotropy", "anisotropyRotation", "anisotropyMap",
-    "iridescence", "iridescenceIOR", "iridescenceThicknessMin", "iridescenceThicknessMax", "iridescenceThicknessMap",
-    "displacementMap", "displacementScale", "displacementBias", "surface",
-] as const;
+type MaterialState = Values<typeof state>;
 
 /** The entries that are set, as a material shorthand. */
 export function shorthand(s: MaterialState): MaterialShorthand3D {
-    const out: Record<string, unknown> = {};
-    if (s.material !== undefined) out.material = s.material;
-    if (s.fill !== undefined) out.fill = s.fill;
-    for (const key of SHORTHAND_KEYS) if (s[key] !== undefined) out[key] = s[key];
-    if (s.unlit) out.unlit = true;
-    return out as MaterialShorthand3D;
+    return defined<MaterialShorthand3D>(s, SHORTHAND_KEYS);
 }
 
 /** `geometry` with this surface; nothing without one. */
 export function mesh(s: MaterialState, geometry: Geometry3D | undefined): Graphics3D {
     const g3 = new Graphics3D();
-    if (geometry) g3.mesh(geometry, resolveMaterialShorthand3D(shorthand(s)));
+    if (geometry) g3.mesh(geometry, whole(s), undefined, s.parts);
     return g3;
 }
 
-/** The one material instanced copies share: the first, when the shorthand resolves to several. */
-export function single(s: MaterialState): Material3D {
-    const resolved = resolveMaterialShorthand3D(shorthand(s));
-    return (Array.isArray(resolved) ? resolved[0] : resolved) as Material3D;
+/** The mesh's own material, without its parts'. */
+export function whole(s: MaterialState): Material3D {
+    return meshMaterial(s);
 }
 
-const POINTS_KEYS = ["opacity", "alphaMap", "blend", "vertexColors"] as const;
-
-/** A points material: the given one, or the fill's colour and map with what a point cloud reads. */
+/** A points material: the given one, or the fill's colour and picture with what a point cloud reads. */
 export function points(s: MaterialState): Material3D {
-    if (s.material !== undefined) return (Array.isArray(s.material) ? s.material[0] : s.material) as Material3D;
+    if (s.material !== undefined && !isLitMaterial3D(s.material)) return s.material;
     const material: Record<string, unknown> = { type: "points" };
     const fill = resolveFill3D(s.fill);
     if (fill.color !== undefined) material.color = fill.color;
     if (fill.map !== undefined) material.map = fill.map;
-    for (const key of POINTS_KEYS) if (s[key] !== undefined) material[key] = s[key];
+    if (s.opacity !== undefined) material.opacity = s.opacity;
+    if (s.material?.blend !== undefined) material.blend = s.material.blend;
+    if (s.material?.vertexColors !== undefined) material.vertexColors = s.material.vertexColors;
     return material as unknown as Material3D;
 }

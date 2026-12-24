@@ -88,23 +88,35 @@ impl Bvh {
     }
 
     pub fn query(&self, q: &Aabb, stack: &mut Vec<(u32, u32)>, mut hit: impl FnMut(u32)) {
+        self.any(|b| b.meets(q), stack, |t| {
+            hit(t);
+            false
+        });
+    }
+
+    /// Whether `is` holds for one whose box, and all those around it, `meets` lets through. It stops at the first.
+    pub fn any(&self, meets: impl Fn(&Aabb) -> bool, stack: &mut Vec<(u32, u32)>, mut is: impl FnMut(u32) -> bool) -> bool {
         stack.clear();
         let mut look = |level: usize, from: usize, to: usize, stack: &mut Vec<(u32, u32)>| {
             let boxes = &self.levels[level];
             for (i, b) in boxes[from..to.min(boxes.len())].iter().enumerate() {
-                if !b.meets(q) {
+                if !meets(b) {
                     continue;
                 }
                 if level == 0 {
-                    hit(self.items[from + i]);
+                    if is(self.items[from + i]) {
+                        return true;
+                    }
                 } else {
                     stack.push((level as u32 - 1, (from + i) as u32));
                 }
             }
+            false
         };
-        look(self.levels.len() - 1, 0, 4, stack);
-        while let Some((level, i)) = stack.pop() {
-            look(level as usize, i as usize * 4, i as usize * 4 + 4, stack);
+        let mut found = look(self.levels.len() - 1, 0, 4, stack);
+        while !found && let Some((level, i)) = stack.pop() {
+            found = look(level as usize, i as usize * 4, i as usize * 4 + 4, stack);
         }
+        found
     }
 }

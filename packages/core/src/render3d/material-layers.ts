@@ -18,7 +18,7 @@ export type MaterialLayerChange3D =
     | { slot: "metal"; amount?: number };
 
 /**
- * A partial change painted over a `standard` or `physical` material: the material itself is the base and stays as
+ * A partial change painted over a lit material: the material itself is the base and stays as
  * it is; a layer changes some of its slots where it lands. How much it changes a point is `strength` times its
  * region (`where`) times its pattern, times each change's `amount`.
  *

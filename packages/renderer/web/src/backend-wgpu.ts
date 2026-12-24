@@ -2,7 +2,9 @@
 // deltas. Paints, paths and dash patterns are interned so each distinct value
 // crosses into WASM once.
 
-import { encodeScene3D, GeometryTable, TextureTable } from "./r3d/encode";
+import { encodeScene3D, GeometryTable } from "./r3d/encode";
+import { texelBytes, TextureTable } from "./r3d/textures";
+import { Pipelines3D } from "./r3d/looks";
 import { ProgramTable } from "./r3d/programs";
 import init, { Renderer } from "../pkg/ms_renderer.js";
 import { BLEND_MODES, type BrushProgram, D, Doc, type ImageAsset, type Panorama, type RgbaImage, imageMatrix, isProjective, KIND_CODE, letterWords, MASK_CODE, MEMBER_OP, memberOp, Node, type Paint, type PathData, pathBounds } from "./doc";
@@ -153,10 +155,16 @@ export class WgpuBackend {
         this.effectIndex = new Map(this.r.effect_names().map((n, i) => [n, i]));
         this.viewport = { w: width, h: height };
         this.shaders = new UserShaders(this.r, () => this.onShaderReady?.());
+        this.pipelines3d = new Pipelines3D(this.r);
     }
 
     /** User WGSL programs on this device. */
     shaders!: UserShaders;
+    private pipelines3d!: Pipelines3D;
+    /** Compiles what is going to be drawn in 3D (`encodeLook3D`), settling once it can be. */
+    prepare3d(words: Uint32Array): Promise<void> {
+        return this.pipelines3d.prepare(words);
+    }
     /** Called when a user shader finishes compiling, so the host can draw again. */
     onShaderReady?: () => void;
     /** User shader problems seen while syncing, by message; drained by the host. */
@@ -615,20 +623,30 @@ export class WgpuBackend {
         const fresh = new Set(table.pending.splice(0));
         for (const req of fresh) {
             const t = req.texture;
-            if ("data" in t) this.r.scene3d_pixels(img.id, req.id, Uint8Array.from(t.data as ArrayLike<number>), t.width, t.height, req.srgb);
+            if ("data" in t) this.r.scene3d_pixels(img.id, req.id, texelBytes(t, req.kind), t.width, t.height, req.kind);
         }
         for (const req of table.all.values()) {
             const t = req.texture;
             if ("data" in t) continue;
             const source = "src" in t ? img.links3d?.images?.[t.src] : img.links3d?.surfaces?.get(t);
-            if (source) this.r.scene3d_bind(img.id, req.id, source.id, req.srgb);
+            if (source) this.r.scene3d_bind(img.id, req.id, source.id, req.kind);
             else if (fresh.has(req)) this.missing3d.add("src" in t ? `image:${t.src}` : "surface");
         }
     }
-    /** What the last frame's 3D user shaders got wrong, and what the GPU could not do for them. */
+    /** What the last frame's 3D scenes got wrong, and what the GPU could not do for them. */
     shaderIssues3d(): RenderIssue[] {
-        const gpu = this.r.scene3d_issues().map((message): RenderIssue => ({ kind: "shader", feature: "3d:program", message: `In 3D, ${message}.` }));
-        return [...[...this.issues3d.values()].flat(), ...gpu];
+        const gpu = this.r.scene3d_issues().map((message): RenderIssue => {
+            // `draw_scenes3d`: the scene, the geometry, and what is wrong with it.
+            const [, scene, def, flaw] = /^geometry (\d+) (\d+): (.*)$/s.exec(message) ?? [];
+            if (flaw === undefined) return { kind: "shader", feature: "3d:program", message: `In 3D, ${message}.` };
+            const nodeId = this.geometries3d.get(Number(scene))?.nodeOf(Number(def));
+            const at = nodeId && { nodeId };
+            if (flaw.startsWith("`maps.size`")) return { kind: "missing", feature: "material:maps.size", message: `${flaw}.`, ...at };
+            return { kind: "missing", feature: "mesh:geometry", message: `Something is wrong with this mesh's geometry: ${flaw}.`, ...at };
+        });
+        // A geometry that is sent anew each frame is another to the renderer, and the same to who reads this.
+        const once = new Map(gpu.map((issue) => [JSON.stringify(issue), issue]));
+        return [...[...this.issues3d.values()].flat(), ...once.values()];
     }
     /** Per 3D scene asset, the ids of the panoramas its renderer holds: those its last frame named, as the renderer keeps them. */
     private panoramas3d = new Map<number, { held: Map<Panorama, number>; next: number }>();
@@ -844,6 +862,7 @@ export class WgpuBackend {
 
     render() {
         this.r.render();
+        void this.pipelines3d.compile();
     }
 
     invalidate() {
@@ -874,7 +893,9 @@ export class WgpuBackend {
     }
 
     async readPixels(): Promise<Uint8Array> {
-        return (await this.r.read_pixels()) as Uint8Array;
+        const pixels = (await this.r.read_pixels()) as Uint8Array;
+        void this.pipelines3d.compile();
+        return pixels;
     }
 
     stats(): Record<string, number> {
@@ -883,7 +904,7 @@ export class WgpuBackend {
             buildMs: s[0], encodeMs: s[1], applyMs: s[2], prims: s[3], ops: s[4], layers: s[5],
             passes: s[6], draws: s[7], culled: s[8], tessellated: s[9], poolTextures: s[10],
             poolMiB: s[11], geomVertices: s[12], reusedPrims: s[13], cleanPrims: s[14], deltaWords: this.lastDeltaWords,
-            scene3dEncodeMs: this.encode3dMs, scene3dWords: this.words3d, scene3dSetMs: s[15], scene3dDrawMs: s[16], scene3dMapsMs: s[17], surfacesDrawn: s[18], surfaces: s[19], banded: s[20],
+            scene3dEncodeMs: this.encode3dMs, scene3dWords: this.words3d, scene3dSetMs: s[15], scene3dDrawMs: s[16], scene3dMapsMs: s[17], surfacesDrawn: s[18], surfaces: s[19], banded: s[20], pipelines3d: s[21], pictures3d: s[22], packed3dMiB: s[23],
         };
     }
 

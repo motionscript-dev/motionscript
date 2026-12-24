@@ -6,6 +6,7 @@ import { ManifestAssetCatalog } from "@/assets/catalog";
 import { evaluatorFor, precompFor } from "@/runtime/document.fixtures";
 
 import { DOCUMENT_FORMAT_VERSION, migrateDocument } from "../migrate";
+import { migrateNodeProps } from "../prop-evolution";
 import type { ProjectDocument } from "../project";
 import { Registry } from "../registry";
 import { validateProjectDocument } from "../validate";
@@ -72,12 +73,18 @@ describe("the saved-document corpus", () => {
     }, 30_000);
 
     // A sparse row leaves most props at their default, so a changed default changes saved
-    // documents as surely as a removed prop does. Each must be named by a pending breaking changeset.
+    // documents as surely as a removed prop does. Each must be named by a pending breaking changeset, or, a prop, by
+    // the type itself: a document that still sets one is told what to write.
     it("takes nothing away from the newest set's vocabulary that no breaking changeset names", () => {
         const newest = JSON.parse(readFileSync(join(root, releases.at(-1)!, "vocabulary.json"), "utf8")) as RegistryVocabulary;
         const notes = `${pendingBreakingNotes()}\n${unsnapshottedBreakingNotes()}`;
-        const unannounced = vocabularyBreaks(newest, registryVocabulary(new Registry()))
-            .filter(({ name }) => !notes.includes(`\`${name}\``))
+        const current = new Registry();
+        const said = (name: string) => {
+            const [type, prop] = name.split(".");
+            return migrateNodeProps(current, type, { [prop]: true }).removed.length > 0;
+        };
+        const unannounced = vocabularyBreaks(newest, registryVocabulary(current))
+            .filter(({ name }) => !notes.includes(`\`${name}\``) && !said(name))
             .map(({ name, what }) => `${name}: ${what}`);
         expect(unannounced).toEqual([]);
     });
@@ -94,7 +101,8 @@ describe("the saved-document corpus", () => {
                     const assets = new ManifestAssetCatalog(manifestFor(document));
                     const scope = { registry, assets, fps: document.fps!, viewport: document.viewport! };
                     const result = precompFor(document, scope).run();
-                    expect(result.buildErrors).toEqual([]);
+                    // What 3D had before engine 2 is left out, and said.
+                    expect(result.buildErrors.filter((error) => error.code !== "unknown-prop")).toEqual([]);
 
                     const evaluator = evaluatorFor(document, scope);
                     for (const frame of new Set([0, Math.floor(result.totalFrames / 2), Math.max(0, result.totalFrames - 1)])) {

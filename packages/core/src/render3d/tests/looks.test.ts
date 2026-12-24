@@ -1,0 +1,89 @@
+import { describe, expect, it } from "vitest";
+
+import { ManifestAssetCatalog } from "@/assets/catalog";
+import { AssetManager } from "@/assets/manager";
+import { Env, Fog, Mat, Post } from "@/render3d/builders";
+import { Graphics3D } from "@/render3d/graphics3d";
+import { depthNudge3D, looksOf3D } from "@/render3d/looks";
+import type { LitMaterial3D, Material3D } from "@/render3d/material";
+import { Scene3D } from "@/render3d/scene3d";
+import { Solid } from "@/render3d/solid/solid";
+import { ClipStore } from "@/runtime/clip-store";
+import { comp, node, project, runtimeScope, track } from "@/runtime/document.fixtures";
+import { ProjectAssets } from "@/runtime/project-assets";
+import { asStorage, FakeAudioSink, FakeStorageAdapter, makeAssetTimelineResult } from "@/runtime/runtime.fixtures";
+
+const lookOf = (material: Material3D) => looksOf3D(new Graphics3D().mesh(Solid.box({}), material));
+const lit = (m: LitMaterial3D) => JSON.stringify(lookOf(m));
+
+describe("what a renderer compiles for a scene", () => {
+    it("is one look for every value of a material that has the same parts", () => {
+        const at = (t: number) => lit({ fill: [t, 0, 0, 1], roughness: t, metalness: t, emission: "red", emissionStrength: t, coat: { amount: 0.1 + t }, maps: { normal: `n${t}.png`, size: 1 + t } });
+        expect(at(0.5)).toBe(at(0));
+        expect(at(1)).toBe(at(0));
+    });
+
+    it("is another where a group, a picture, a blend or a side first appears", () => {
+        const base: LitMaterial3D = { fill: "red" };
+        const all: LitMaterial3D[] = [
+            base, { ...base, coat: {} }, { ...base, maps: { normal: "n.png" } }, { ...base, maps: { normal: "n.png", size: 1 } }, { ...base, opacity: 0.5 },
+            { ...base, faces: "both" }, { ...base, glass: {} }, { ...base, shading: "toon" }, { ...base, blend: "additive" }, { ...base, toneMapped: false }, { ...base, maps: { height: "h.png" }, relief: { height: 0.1 } },
+        ];
+        expect(new Set(all.map(lit)).size).toBe(all.length);
+        expect(lit({ ...base, coat: { amount: 0 } })).toBe(lit(base));
+        expect(lit({ fill: "#ff000080" })).toBe(lit({ ...base, opacity: 0.5 }));
+    });
+
+    it("covers a mesh's parts, and leaves out what is hidden or written in WGSL", () => {
+        const g3 = new Graphics3D().box({ fill: "red", parts: { top: { glass: {} }, left: { fill: "blue" } } });
+        expect(looksOf3D(g3).map((l) => l.kind === "mesh" && l.material)).toEqual([{}, { glass: {} }]);
+        expect(lookOf({ visible: false })).toEqual([]);
+        expect(lookOf(Mat.shader("fn surface(in: SurfaceIn) -> Surface { return surface_default(in); }"))).toEqual([]);
+    });
+
+    it("says what a scene does with all of it", () => {
+        const scene = new Scene3D().fog(Fog.linear({ color: "red", near: 1, far: 9 })).post([Post.ssr(), Post.bloom()]).environment({ ...Env.studio(), background: true });
+        expect(looksOf3D(scene)).toEqual([{ kind: "frame", fog: true, reflections: true, background: true }]);
+        expect(looksOf3D(new Scene3D())).toEqual([]);
+    });
+
+    it("keeps `polygonOffset` to a few steps, whole numbers up to 8 among them", () => {
+        for (const v of [0, 1, -1, 2, 3, 4, 5, 6, 7, 8, 0.25, -0.5]) expect(depthNudge3D(v)).toBe(v);
+        const steps = new Set(Array.from({ length: 1000 }, (_, i) => depthNudge3D(i / 100)));
+        expect(steps.size).toBeLessThan(40);
+        for (let v = 0.0625; v < 500; v *= 1.01) expect(Math.abs(depthNudge3D(v) - v) / v).toBeLessThanOrEqual(0.125);
+    });
+});
+
+/** What is asked for before the frame at `frame` draws, in a clip where a box gets a coat and fades from its third second. */
+async function preparedAt(frame: number): Promise<unknown[]> {
+    const catalog = new ManifestAssetCatalog({ image: {}, video: {}, audio: {}, font: {} });
+    const doc = project([track("a", comp(
+        [node("view", "canvas3d", { width: 100, height: 50 }), node("box", "box3d", { fill: "red" }, "view")],
+        [3, [
+            { target: "box", type: "materialTo", args: { coat: { amount: 1 } }, duration: 2 },
+            { target: "box", type: "to", args: { opacity: 0 }, duration: 2 },
+        ]],
+        8,
+    ))]);
+    const store = new ClipStore(doc, runtimeScope({ assets: catalog }));
+    store.discover("a");
+    const assets = new ProjectAssets(10, catalog).update([{ id: "a", startFrame: 0, records: store.trackAssets("a")!.assetRecords }]);
+    const storage = new FakeStorageAdapter();
+    const behind: Promise<void>[] = [];
+    const manager = new AssetManager(makeAssetTimelineResult({ assets, tracks: [] }), asStorage(storage), new FakeAudioSink());
+    await manager.loadAt(frame, { behind: (job) => behind.push(job) });
+    // None of them holds a preview's paint.
+    expect(behind).toHaveLength(storage.prepare3DCalls.length);
+    store.dispose();
+    return storage.prepare3DCalls;
+}
+
+describe("a clip's looks", () => {
+    it("are asked for ahead of the frame that shows them, once each through a tween", async () => {
+        expect(await preparedAt(0)).toEqual([
+            { kind: "mesh", material: {} },
+            { kind: "mesh", material: { opacity: 0.5, coat: {} } },
+        ]);
+    });
+});

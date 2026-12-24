@@ -10,9 +10,11 @@
 //! - [`geometry`]: three.js r185's primitive generators, ported.
 //! - `wasm` (feature): a standalone wasm-bindgen entry for the crate on its own.
 
+mod charts;
 mod dfg;
 pub mod geometry;
 pub mod hooks;
+mod material;
 mod passes;
 pub mod programs;
 mod record;
@@ -25,6 +27,6 @@ mod wasm;
 
 pub use programs::{Program3D, ProgramSource, Programs3D};
 pub use record::PassTime;
-pub use renderer::{Renderer3D, Shared3D, Stats};
+pub use renderer::{Renderer3D, Shared3D, Stats, TextureKind};
 pub use sample::Sample3D;
 pub use scene::{Scene, decode};

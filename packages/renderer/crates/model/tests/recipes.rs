@@ -1,6 +1,9 @@
 //! Whole recipes against an evaluation that shares only the shapes with the modeler: point by point, by winding
 //! numbers. `CASES` sets how many per family and `SEED` the first.
 
+mod common;
+
+use common::{distance, open_edges, winding};
 use ms_model::cases::{RECIPES, Rng, recipe};
 use ms_model::math::*;
 use ms_model::model::{Piece, make};
@@ -16,7 +19,7 @@ struct Surface {
 impl Surface {
     fn of(shape: &Shape) -> Surface {
         let s = shape.source().unwrap();
-        assert!(s.faces.iter().all(|f| shape.faces().contains(&f.1)) && shape.faces().iter().all(|f| s.faces.iter().any(|g| g.1 == *f)));
+        assert!(s.faces.iter().all(|f| shape.faces().contains(&(f.1 as u8))) && shape.faces().iter().all(|f| s.faces.iter().any(|g| g.1 == *f as u16)));
         let corners = s.indices.chunks_exact(3).map(|t| [t[0], t[1], t[2]].map(|i| s.positions[i as usize])).collect();
         Surface { corners, bounds: Bounds::of(&s.positions) }
     }
@@ -24,31 +27,6 @@ impl Surface {
     fn holds(&self, p: D3) -> bool {
         (0..3).all(|k| p[k] >= self.bounds.lo[k] && p[k] <= self.bounds.hi[k]) && winding(&self.corners, p) > 0.5
     }
-}
-
-fn winding(tris: &[[D3; 3]], p: D3) -> f64 {
-    let mut sum = 0.0;
-    for t in tris {
-        let [a, b, c] = t.map(|c| sub(c, p));
-        let l = [len(a), len(b), len(c)];
-        sum += 2.0 * dot(a, cross(b, c)).atan2(l[0] * l[1] * l[2] + dot(a, b) * l[2] + dot(b, c) * l[0] + dot(c, a) * l[1]);
-    }
-    sum / (4.0 * PI)
-}
-
-fn distance(tris: &[[D3; 3]], p: D3) -> f64 {
-    let to_edge = |a: D3, b: D3| {
-        let ab = sub(b, a);
-        let t = (dot(sub(p, a), ab) / dot(ab, ab).max(1e-300)).clamp(0.0, 1.0);
-        len(sub(p, add(a, mul(ab, t))))
-    };
-    tris.iter()
-        .map(|&[a, b, c]| {
-            let n = unit(cross(sub(b, a), sub(c, a)));
-            let over = [(a, b), (b, c), (c, a)].iter().all(|&(x, y)| dot(cross(sub(y, x), sub(p, x)), n) >= 0.0);
-            if over { dot(sub(p, a), n).abs() } else { to_edge(a, b).min(to_edge(b, c)).min(to_edge(c, a)) }
-        })
-        .fold(f64::MAX, f64::min)
 }
 
 struct Oracle<'a> {
@@ -65,31 +43,10 @@ impl Oracle<'_> {
             Op::Union(of) | Op::Group(of) => of.iter().any(|c| self.holds(*c, p)),
             Op::Subtract(of) => self.holds(of[0], p) && !of[1..].iter().any(|c| self.holds(*c, p)),
             Op::Intersect(of) => of.iter().all(|c| self.holds(*c, p)),
+            Op::Detail { .. } => unreachable!("no family has one"),
             Op::Copies { of, at, .. } => at.list().iter().any(|c| self.holds(*of, c.place.inverse().point(p))),
         }
     }
-}
-
-/// Edges of the drawn mesh without a partner, corners in one place taken as one.
-fn open_edges(positions: &[[f32; 3]], indices: &[u32]) -> usize {
-    let mut ids: HashMap<[u32; 3], u32> = HashMap::new();
-    let id: Vec<u32> = positions
-        .iter()
-        .map(|p| {
-            let next = ids.len() as u32;
-            *ids.entry(p.map(|v| (v + 0.0).to_bits())).or_insert(next)
-        })
-        .collect();
-    let mut edges: HashMap<(u32, u32), i32> = HashMap::new();
-    for t in indices.chunks_exact(3) {
-        for k in 0..3 {
-            let (a, b) = (id[t[k] as usize], id[t[(k + 1) % 3] as usize]);
-            if a != b {
-                *edges.entry((a.min(b), a.max(b))).or_default() += if a < b { 1 } else { -1 };
-            }
-        }
-    }
-    edges.values().map(|n| n.unsigned_abs() as usize).sum()
 }
 
 fn family(f: u32) {
@@ -131,7 +88,7 @@ fn family(f: u32) {
         if open > 0 {
             fail(format!("{open} open edges in the mesh\n{text}"));
         }
-        if mesh.normals.iter().any(|n| (n.iter().map(|v| v * v).sum::<f32>() - 1.0).abs() > 1e-3) || mesh.uvs.iter().flatten().any(|v| !v.is_finite()) {
+        if mesh.normals.iter().any(|n| !((n.iter().map(|v| v * v).sum::<f32>() - 1.0).abs() <= 1e-3)) || mesh.uvs.iter().flatten().any(|v| !v.is_finite()) {
             fail("a bad normal or uv".into());
         }
         if mesh.indices.is_empty() {

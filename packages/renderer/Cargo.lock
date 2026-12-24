@@ -417,6 +417,7 @@ dependencies = [
  "console_error_panic_hook",
  "glam",
  "js-sys",
+ "ms-model",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",

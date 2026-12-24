@@ -1,0 +1,82 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterAll, describe, expect, it } from 'vitest';
+import { component3d, Graphics3D, Types } from '@motionscript/core/sdk';
+import type { ProjectDocument } from '@motionscript/core';
+import { NativeRenderer } from '@motionscript/renderer-native';
+import { createServerEngine } from '../index.js';
+
+/** How many 3D pipelines there were after each frame drawn. */
+const counts: number[] = [];
+const PIPELINES_3D = 21;
+const read = NativeRenderer.prototype.read_pixels;
+NativeRenderer.prototype.read_pixels = async function (this: NativeRenderer) {
+    const pixels = await read.call(this);
+    counts.push(this.stats()[PIPELINES_3D]!);
+    return pixels;
+};
+
+const PUBLIC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../e2e/public');
+
+const decal = component3d({
+    key: 'decal',
+    state: { nudge: Types.number(0) },
+    commands: { nudgeTo: { args: ['nudge'] } },
+    render: (ctx, s) => { ctx.draw(new Graphics3D().box({ fill: 'red', material: { polygonOffset: true, polygonOffsetFactor: s.nudge, polygonOffsetUnits: 1 } })); },
+});
+
+function project(nodes: object[], commands: object[]): ProjectDocument {
+    const view = { id: 'view', type: 'canvas3d', parentId: null, layerOrder: 0, props: { width: 160, height: 60, zoom: 6 } };
+    const clip = { kind: 'composition', duration: 1, nodes: [view, ...nodes.map((n, i) => ({ parentId: 'view', layerOrder: i, ...n }))], commands };
+    return { kind: 'project', name: 'p', fps: 30, viewport: { width: 160, height: 60 }, theme: { colors: {} }, tracks: [{ id: 't', clip, duration: 1 }] } as unknown as ProjectDocument;
+}
+
+const engine = () => createServerEngine({
+    project: { nodes: [decal as never], shaders: {} } as never,
+    assetsDir: PUBLIC,
+    manifest: { image: { 'scratches.png': { src: 'scratches.png' } }, video: {}, audio: {}, font: {} } as never,
+    softwareRender: process.platform === 'linux',
+});
+
+/** A machine with no GPU adapter skips these, saying so. */
+const adapter = await (async () => {
+    const e = engine();
+    try {
+        await e.renderImage({ document: project([], []), frame: 0 });
+        return true;
+    } catch (cause) {
+        console.warn(`prepared 3D tests skipped: ${(cause as Error).message}`);
+        return false;
+    } finally {
+        await e.close();
+    }
+})();
+
+describe.skipIf(!adapter)('what a clip will draw in 3D', () => {
+    const open: ReturnType<typeof createServerEngine>[] = [];
+    afterAll(async () => { for (const e of open) await e.close(); });
+    /** How many pipelines there are after each of the clip's 30 frames. */
+    const played = async (document: ProjectDocument) => {
+        const e = engine();
+        open.push(e);
+        counts.length = 0;
+        for (let frame = 0; frame < 30; frame++) await e.renderImage({ document, frame });
+        return [...counts];
+    };
+
+    it('is compiled before the frame that first draws it', async () => {
+        const changes = [{ coat: { amount: 1 } }, { maps: { color: 'scratches.png' } }, { glass: { amount: 1 } }, { opacity: 0.4 }, { layers: [{ changes: [{ slot: 'color', color: 'red' }] }] }];
+        const after = await played(project(
+            changes.map((_, i) => ({ id: `ball${i}`, type: 'sphere3d', props: { radius: 0.4, x: i - 2 } })),
+            changes.map((args, i) => ({ id: `c${i}`, type: 'materialTo', targetId: `ball${i}`, at: 0.3 + i * 0.1, duration: 0.1, args })),
+        ));
+        expect(after[0]).toBeGreaterThan(3);
+        expect(after.at(-1)).toBe(after[1]);
+    }, 60_000);
+
+    it('takes a few steps through a tween of polygonOffset', async () => {
+        const after = await played(project([{ id: 'd', type: 'decal', props: {} }], [{ id: 'c', type: 'nudgeTo', targetId: 'd', at: 0, duration: 1, args: { nudge: 1.3 } }]));
+        expect(after.at(-1)! - after[0]!).toBeLessThan(5);
+        expect(after.at(-1)).toBeLessThan(28);
+    }, 60_000);
+});

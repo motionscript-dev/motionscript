@@ -209,7 +209,7 @@ new Graphics3D().particles({
 ```ts
 new Graphics3D().mesh(
   Geo.gpu({ vertices: surf.buffers.verts, indices: surf.buffers.tris, indirect: surf.buffers.args }),
-  Mat.standard({ color: '#8fb3a5' }),
+  Mat.lit({ fill: '#8fb3a5' }),
 );
 ```
 

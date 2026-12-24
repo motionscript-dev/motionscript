@@ -1,4 +1,4 @@
-import { Geo, Mat, type FillResolved, type Geometry3D, type Graphics3D, type Material3D, type StrokeResolved, type Transform3D } from "@motionscript/sdk"
+import { Geo, Solid, Mat, type FillResolved, type Geometry3D, type Graphics3D, type Material3D, type StrokeResolved, type Transform3D } from "@motionscript/sdk"
 
 // --- The drafting kit ------------------------------------------------------------
 // Shared by the architecture template's nodes: solids shaded in four quiet tones of
@@ -212,15 +212,15 @@ export function shaded(faces: readonly Face[], color: Rgba): Geometry3D {
   })
 }
 
-export const PAINTED = Mat.basic({ color: "white", vertexColors: true })
+export const PAINTED = Mat.lit({ shading: "unlit", fill: "white", vertexColors: true })
 
 export function flat(color: Rgba, extra: Partial<{ depthTest: boolean; depthWrite: boolean }> = {}): Material3D {
   const opacity = color[3]
-  return Mat.basic({ color: [color[0], color[1], color[2], 1], ...(opacity < 1 ? { opacity, transparent: true, depthWrite: false } : {}), ...extra })
+  return Mat.lit({ shading: "unlit", fill: [color[0], color[1], color[2], 1], ...(opacity < 1 ? { opacity, transparent: true, depthWrite: false } : {}), ...extra })
 }
 
 /** An invisible copy that only writes depth, drawn first, so a fading solid fades as one piece. */
-const HIDE = Mat.basic({ color: [0, 0, 0, 1], opacity: 0, transparent: true, depthWrite: true })
+const HIDE = Mat.lit({ shading: "unlit", fill: [0, 0, 0, 1], opacity: 0, transparent: true, depthWrite: true })
 
 export function solid(g: Graphics3D, geometry: Geometry3D, material: Material3D, opacity: number, transform: Transform3D = {}): void {
   if (opacity <= 0.002) return
@@ -237,7 +237,7 @@ export function body(g: Graphics3D, faces: readonly Face[], fill: readonly FillR
 
 // --- Lines -----------------------------------------------------------------------
 
-export const BAR = Geo.box({ width: 1, height: 1, depth: 1 })
+export const BAR = Solid.box({ width: 1, height: 1, depth: 1 })
 
 /** A bar from `p` to `q`, `w` thick, running `extend` past each end. */
 export function bar(p: Vec, q: Vec, w: number, extend = 0): Transform3D {

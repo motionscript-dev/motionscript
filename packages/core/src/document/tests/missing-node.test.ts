@@ -126,3 +126,38 @@ describe("a row of a type the registry lacks", () => {
         expect(ghost).toBeInstanceOf(Rect);
     });
 });
+
+describe("a value a 3D node doesn't have", () => {
+    const scene = comp(
+        [row("view", "canvas3d"), row("ball", "sphere3d", { roughness: 0.2, clearcoat: 1, roughnes: 0.4, position: [1, 0, 0] }, "view")],
+        [[
+            { target: "ball", type: "to", args: { sheen: "red", x: 3 }, duration: 1 },
+            { target: "ball", type: "materialTo", args: { clearcoat: 0, coat: { amount: 1 } }, duration: 1 },
+        ]],
+    );
+
+    it("is left out, and the clip says what to write", () => {
+        const issues = built(scene).timeline.issues();
+        expect(issues.map((issue) => [issue.code, issue.nodeId, issue.type])).toEqual(Array(4).fill(["unknown-prop", "ball", "sphere3d"]));
+        expect(issues.map((issue) => issue.message.replace(/command [^)]+/, "command"))).toEqual([
+            '"sphere3d" (node ball) has no `clearcoat`: it is now `material: { coat: { amount } }`. It is left out.',
+            '"sphere3d" (node ball) has no `roughnes`: check its spelling. It is left out.',
+            '"to" (command) has no `sheen`: it is now `material: { sheen: { color } }`. It is left out.',
+            '"materialTo" (command) has no `clearcoat`: it is now `material: { coat: { amount } }`. It is left out.',
+        ]);
+    });
+
+    it("is found inside a material and a part's too", () => {
+        const material = { type: "standard", color: "red", coat: { amout: 1, amount: undefined } };
+        const parts = { Tyre: { film: { thick: 300 } }, Glass: { glass: {} } };
+        const issues = built(comp([row("view", "canvas3d"), row("ball", "sphere3d", { material, parts }, "view")], [])).timeline.issues();
+        expect(issues.map((issue) => /`(.+?)`/.exec(issue.message)![1])).toEqual(["material.type", "material.color", "material.coat.amout", "parts.Tyre.film.thick"]);
+    });
+
+    it("leaves the rest of the row and the command to draw", () => {
+        const clip = built(scene);
+        clip.seek(2);
+        const ball = clip.timeline.liveNode("ball") as unknown as { x: number; roughness: number; material: object };
+        expect([ball.x, ball.roughness, ball.material]).toEqual([3, 0.2, { coat: { amount: 1 } }]);
+    });
+});

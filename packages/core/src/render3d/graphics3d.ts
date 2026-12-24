@@ -1,18 +1,18 @@
 import type { Color } from "@/attributes/shape/fill/color/parser";
+import type { BufferGeometry3D, Geometry3D } from "./geometry";
+import { Solid } from "./solid/solid";
 import type {
-    BoxGeometry3D, BufferGeometry3D, CapsuleGeometry3D, CircleGeometry3D, ConeGeometry3D,
-    CylinderGeometry3D, ExtrudeGeometry3D, Geometry3D, LatheGeometry3D,
-    PlaneGeometry3D, PolyhedronGeometry3D, RingGeometry3D, SphereGeometry3D,
-    TorusGeometry3D, TorusKnotGeometry3D, TubeGeometry3D,
-} from "./geometry";
+    BoxShape3D, CapsuleShape3D, CircleShape3D, ConeShape3D, CylinderShape3D, ExtrudeShape3D, LatheShape3D, PlaneShape3D, PolyhedronShape3D,
+    RingShape3D, SphereShape3D, TorusKnotShape3D, TorusShape3D, TubeShape3D,
+} from "./solid/steps";
 import type { GpuBufferRef3D } from "./gpu";
-import type { Material3D, Shading3D, VolumeMaterial3D } from "./material";
-import type { MaterialLayer3D } from "./material-layers";
+import type { LitMaterial3D, Material3D, MaterialBasics3D, VolumeMaterial3D } from "./material";
+import { isLitMaterial3D, layMaterial3D } from "./material-lit";
+import { MOVED_FROM_MESH } from "./material-table";
 import { shaderSource3D, type ShaderOptions3D } from "./shader";
-import type { Texture3D } from "./texture";
 import { resolveFill3D, type Fill3D } from "./fill3d";
 import { inspectDrawable3D } from "./inert";
-import { type Transform3D, type Blend3D, type Faces3D } from "./transform";
+import type { Transform3D } from "./transform";
 import type { Vector3Input } from "./vector3";
 
 /** One clip of a model's baked animation, sampled at an explicit time. */
@@ -28,13 +28,18 @@ export interface ModelAnimation3D {
 /** How a `line` op connects its points: in order, as disjoint start/end pairs, or in order and closed back to the start. */
 export type LineMode3D = "strip" | "segments" | "loop";
 
+/** A material for each named part of a mesh. What one leaves out comes from the mesh's, and a group it states takes the place of the mesh's whole; one with a `type`, a `Mat.lit(…)`, takes nothing from it. */
+export type MaterialParts3D = Readonly<Record<string, Material3D>>;
+
 /** One recorded operation in a {@link Graphics3D} command list: what one node paints, like a `Graphics2D`. Hierarchy, lights and the camera are scene concerns recorded into a `Scene3D`. Geometry and material are inline sub-descriptors, not ops, since in a 3D graph they are properties of an object rather than children. */
 export type Graphics3DOp =
-    | { kind: "mesh"; geometry: Geometry3D; material: Material3D | readonly Material3D[]; transform?: Transform3D }
+    /** `parts`: what is different where the geometry has a name for its triangles, by that name (`partMaterial3D`). */
+    | { kind: "mesh"; geometry: Geometry3D; material: Material3D; parts?: MaterialParts3D; transform?: Transform3D }
     | {
         kind: "instances";
         geometry: Geometry3D;
         material: Material3D;
+        parts?: MaterialParts3D;
         /** Per-instance placement. Length drives the instance count. */
         instances: readonly Transform3D[];
         /** Per-instance tint. Needs a material that reads instance colour. */
@@ -54,8 +59,8 @@ export type Graphics3DOp =
         kind: "model";
         src: string;
         animation?: readonly ModelAnimation3D[];
-        /** Replace materials on the loaded graph, keyed by mesh or material name. */
-        override?: Readonly<Record<string, Material3D>>;
+        /** What is different in the file's own materials, by mesh or material name. */
+        parts?: MaterialParts3D;
         transform?: Transform3D;
     }
     | {
@@ -89,80 +94,16 @@ export const DRAWABLE_KINDS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Material fields promoted onto the geometry sugar methods so the common case is one flat call:
- * `.box({ width: 2, fill: "red", roughness: 0.3 })`. `fill` is the whole 2D fill vocabulary ({@link Fill3D}); the
- * rest is surface response rather than colour. These desugar at record time into a full {@link Material3D}
- * (`standard`, or `basic` when {@link unlit}), keeping the op list canonical. {@link material} bypasses the
- * shorthand; renderer-level knobs (`depthWrite`, `alphaTest`, `toneMapped`, `polygonOffset`, ...) live only there.
+ * What a mesh is made of: the six everyday values beside its shape, and everything else in {@link material}.
+ *
+ *   g3.box({ width: 2, fill: "red", roughness: 0.3, material: { coat: { roughness: 0.05 } } })
  */
-export interface MaterialShorthand3D {
-    /** A full descriptor (or an array, for multi-material). Wins over the rest. */
-    material?: Material3D | readonly Material3D[];
-    /** What the surface is made of: a colour, a texture, a gradient, 2D content. */
-    fill?: Fill3D;
-    opacity?: number;
-    roughness?: number;
-    metalness?: number;
-    /** Self-illumination. Bloom in the post chain is what makes it glow. */
-    emission?: Color;
-    emissionStrength?: number;
-    normalMap?: Texture3D;
-    roughnessMap?: Texture3D;
-    metalnessMap?: Texture3D;
-    aoMap?: Texture3D;
-    alphaMap?: Texture3D;
-    envMapIntensity?: number;
-    /** Reflect the scene in this flat surface's plane, 0–1: a glossy floor. Blurred by `roughness`. */
-    mirror?: number;
-    /** How high above the plane a {@link mirror}'s reflection fades out, in world units. */
-    mirrorFade?: number;
-    /** Partial changes painted over the surface, topmost first, at most 8: see {@link MaterialLayer3D}. */
-    layers?: readonly MaterialLayer3D[];
-    wireframe?: boolean;
-    /** Facet or smooth shading. Default `"smooth"`. */
-    shading?: Shading3D;
-    /** Which faces to rasterize. Default `"front"`. */
-    faces?: Faces3D;
-    vertexColors?: boolean;
-    blend?: Blend3D;
-    /** Shade with an unlit `basic` material instead of `standard`. */
-    unlit?: boolean;
-    /** Banded cel shading instead of `standard`. */
-    toon?: boolean;
-    /** Light through the surface (0 to 1), as glass: {@link transmissionDepth} deep, bent by {@link ior}, coloured by {@link tint}. Any of these makes a `physical` material. */
-    transmission?: number;
-    /** A `physical` material's `thickness`, which on a torus is the shape's own. */
-    transmissionDepth?: number;
-    /** Index of refraction: 1.33 water, 1.5 glass, 2.42 diamond. */
-    ior?: number;
-    /** What light through one `transmissionDepth` of the surface is coloured. */
-    tint?: Color;
-    /** A second, glossy layer over the surface, as lacquer. Makes a `physical` material. */
-    clearcoat?: number;
-    clearcoatRoughness?: number;
-    /** A soft sheen at grazing angles, in this colour: cloth, velvet. Makes a `physical` material. */
-    sheen?: Color;
-    /** 0 a tight rim → 1 a soft haze. Default 1. */
-    sheenRoughness?: number;
-    /** Highlights stretched along the surface's u direction (0 to 1), as brushed metal. Makes a `physical` material. */
-    anisotropy?: number;
-    /** Degrees. */
-    anisotropyRotation?: number;
-    anisotropyMap?: Texture3D;
-    /** Thin-film colours (0 to 1), as a soap bubble or oil slick. Makes a `physical` material. */
-    iridescence?: number;
-    /** Default 1.3. */
-    iridescenceIOR?: number;
-    /** The film's thickness in nanometres where the map is black. Default 100. */
-    iridescenceThicknessMin?: number;
-    /** The film's thickness in nanometres where the map is white, and everywhere without one. Default 400. */
-    iridescenceThicknessMax?: number;
-    iridescenceThicknessMap?: Texture3D;
-    /** Moves vertices along their normals by the map's value: needs a subdivided geometry. */
-    displacementMap?: Texture3D;
-    displacementScale?: number;
-    displacementBias?: number;
-    /** A surface written in WGSL. Wins over every other entry but {@link material}. */
+export interface MaterialShorthand3D extends MaterialBasics3D {
+    /** Everything else about the surface: pictures, a coat, glass. What it states wins over the six beside it; a material of another kind (`Mat.shader(…)`, `Mat.normal()`) over them all. */
+    material?: Material3D;
+    /** What is different on a named part of the mesh: a box has `right`, `left`, `top`, `bottom`, `front` and `back`. */
+    parts?: MaterialParts3D;
+    /** A surface written in WGSL. Wins over the six; a {@link material} of another kind wins over it. */
     surface?: MaterialSurface3D;
 }
 
@@ -180,32 +121,14 @@ const TRANSFORM_KEYS = [
     "visible", "shadow", "renderOrder",
 ] as const;
 
-/** Shorthand keys copied straight onto the built descriptor. `fill` is absent: it resolves into `color` and `map`, handled in {@link resolveMaterialShorthand3D}. */
-const MATERIAL_SHORTHAND_KEYS = [
-    "opacity", "roughness", "metalness",
-    "emission", "emissionStrength", "normalMap", "roughnessMap",
-    "metalnessMap", "aoMap", "alphaMap", "envMapIntensity", "wireframe",
-    "shading", "faces", "vertexColors", "blend",
-    "displacementMap", "displacementScale", "displacementBias",
-    "mirror", "mirrorFade", "layers",
-] as const;
+/** @internal */
+export const BASIC_KEYS = ["fill", "roughness", "metalness", "opacity", "emission", "emissionStrength"] as const;
 
 /** Every key the shorthand owns, for stripping a geometry bag. */
-const SHORTHAND_KEYS: readonly string[] = [
-    ...MATERIAL_SHORTHAND_KEYS, "fill", "material", "unlit", "toon", "surface",
-    "transmission", "transmissionDepth", "ior", "tint", "clearcoat", "clearcoatRoughness",
-    "sheen", "sheenRoughness", "anisotropy", "anisotropyRotation", "anisotropyMap",
-    "iridescence", "iridescenceIOR", "iridescenceThicknessMin", "iridescenceThicknessMax", "iridescenceThicknessMap",
-];
-
-/** What only a `physical` material has. */
-const PHYSICAL_KEYS = [
-    "transmission", "ior", "clearcoat", "clearcoatRoughness", "sheenRoughness",
-    "anisotropy", "anisotropyRotation", "anisotropyMap", "iridescence", "iridescenceIOR", "iridescenceThicknessMap",
-] as const;
+const SHORTHAND_KEYS: ReadonlySet<string> = new Set([...BASIC_KEYS, "material", "parts", "surface"]);
 
 /** What a WGSL surface keeps of the shorthand: everything else is the program's. */
-const SURFACE_KEYS = ["opacity", "wireframe", "faces", "blend", "vertexColors"] as const;
+const SURFACE_KEYS = ["wireframe", "faces", "blend", "vertexColors"] as const;
 
 /** Pulls the {@link Transform3D} fields out of a shorthand bag; `undefined` rather than `{}` when none, so the renderer can skip the matrix write. */
 function pickTransform(source: object): Transform3D | undefined {
@@ -218,66 +141,40 @@ function pickTransform(source: object): Transform3D | undefined {
 }
 
 /**
- * Builds the material a shorthand bag describes; always one, so a drawable op never needs "...or the default"
- * handling. Exported because `Mesh3D` desugars the same bag from its props: one place decides how `fill` becomes
- * `color`-or-`map`, so a node and a builder call paint alike.
+ * Builds the material a shorthand bag describes. Exported because `Mesh3D` desugars the same bag from its props, so a
+ * node and a builder call paint alike.
  *
  * @internal
  */
-export function resolveMaterialShorthand3D(source: MaterialShorthand3D): Material3D | readonly Material3D[] {
-    if (source.material !== undefined) return source.material;
+export function resolveMaterialShorthand3D(source: MaterialShorthand3D): Material3D {
+    const { material, surface } = source;
+    if (material && !isLitMaterial3D(material)) return material;
 
-    const surface = source.surface;
     if (surface !== undefined && surface !== null && surface.source?.trim()) {
         const own: Record<string, unknown> = {};
-        for (const key of SURFACE_KEYS) if (source[key] !== undefined) own[key] = source[key];
+        if (source.opacity !== undefined) own.opacity = source.opacity;
+        for (const key of SURFACE_KEYS) if (material?.[key] !== undefined) own[key] = material[key];
         const textures = Array.isArray(surface.textures)
             ? Object.fromEntries(surface.textures.filter((t) => t.name && t.src).map((t) => [t.name, t.src]))
             : (surface.textures as ShaderOptions3D["textures"]);
         return { type: "surface", ...own, ...shaderSource3D("surface", surface.source, { uniforms: surface.uniforms, textures, buffers: surface.buffers }) } as Material3D;
     }
 
-    const physical = PHYSICAL_KEYS.some((key) => source[key] !== undefined) || source.transmissionDepth !== undefined || source.tint !== undefined
-        || source.sheen !== undefined || source.iridescenceThicknessMin !== undefined || source.iridescenceThicknessMax !== undefined;
-    const material: Record<string, unknown> = { type: source.unlit ? "basic" : source.toon ? "toon" : physical ? "physical" : "standard" };
-    if (material.type === "physical") {
-        for (const key of PHYSICAL_KEYS) if (source[key] !== undefined) material[key] = source[key];
-        if (source.transmissionDepth !== undefined) material.thickness = source.transmissionDepth;
-        if (source.tint !== undefined) {
-            material.attenuationColor = source.tint;
-            material.attenuationDistance = source.transmissionDepth || 1;
-        }
-        if (source.sheen !== undefined) material.sheenColor = source.sheen;
-        if (source.iridescenceThicknessMin !== undefined || source.iridescenceThicknessMax !== undefined) {
-            material.iridescenceThicknessRange = [source.iridescenceThicknessMin ?? 100, source.iridescenceThicknessMax ?? 400];
-        }
-    }
-
-    const fill = resolveFill3D(source.fill);
-    if (fill.color !== undefined) material.color = fill.color;
-    if (fill.map !== undefined) material.map = fill.map;
-
-    for (const key of MATERIAL_SHORTHAND_KEYS) {
-        const value = (source as Record<string, unknown>)[key];
-        if (value !== undefined) material[key] = value;
-    }
-    return material as unknown as Material3D;
+    const out: Record<string, unknown> = { type: "lit" };
+    for (const key of BASIC_KEYS) if (source[key] !== undefined) out[key] = source[key];
+    return layMaterial3D(out as LitMaterial3D, material ?? {});
 }
 
-/** Drop the shorthand/transform keys, leaving only a geometry's own params. */
-function pickGeometry<T>(source: object, type: string): T {
-    const bag = source as Record<string, unknown>;
-    const out: Record<string, unknown> = { type };
-    for (const key in bag) {
-        if (SHORTHAND_KEYS.includes(key)) continue;
-        if ((TRANSFORM_KEYS as readonly string[]).includes(key)) continue;
-        if (bag[key] !== undefined) out[key] = bag[key];
+/** Drops the shorthand and transform keys, leaving a shape's own. */
+function pickShape(source: object): object {
+    const out: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(source)) {
+        if (value === undefined || SHORTHAND_KEYS.has(key) || (TRANSFORM_KEYS as readonly string[]).includes(key)) continue;
+        if (Object.hasOwn(MOVED_FROM_MESH, key)) throw new TypeError(`Graphics3D: a mesh has no \`${key}\`: ${MOVED_FROM_MESH[key]}`);
+        out[key] = value;
     }
-    return out as T;
+    return out;
 }
-
-/** Geometry params only, with `type` and the inherited passthrough removed. */
-type ParamsOf<G> = Omit<G, "type">;
 
 /**
  * What one 3D node draws: the `Graphics2D` of 3D. Records an ordered list of drawables (meshes, instanced meshes,
@@ -299,7 +196,7 @@ type ParamsOf<G> = Omit<G, "type">;
  *
  * Transforms and most material values are cheap in-place writes. Geometry parameters are not (three geometries are
  * immutable, so tweening `.box({ width })` reallocates every frame): scale the object instead. Fields marked
- * "structural" on `MaterialCommon3D` recompile the shader and should be set once.
+ * "structural" on `MaterialCommon3D` switch the shader rather than tween.
  */
 export class Graphics3D {
     private _ops: Graphics3DOp[] = [];
@@ -313,69 +210,66 @@ export class Graphics3D {
     /** Records a mesh from an explicit geometry and material; the sugar methods below funnel here. */
     mesh(
         geometry: Geometry3D,
-        material?: Material3D | readonly Material3D[],
+        material?: Material3D,
         transform?: Transform3D,
+        parts?: MaterialParts3D,
     ): this {
         this.record({
             kind: "mesh",
             geometry,
-            material: material ?? { type: "standard" },
+            material: material ?? { type: "lit" },
+            ...(parts !== undefined && { parts }),
             transform,
         });
         return this;
     }
 
-    /** Record a mesh from a geometry `type` plus a flat shorthand bag. */
-    private sugar(type: Geometry3D["type"], options?: MeshShorthand3D): this {
-        const source: MeshShorthand3D = options ?? {};
-        return this.mesh(
-            pickGeometry<Geometry3D>(source, type),
-            resolveMaterialShorthand3D(source),
-            pickTransform(source),
-        );
+    /** Records a mesh of any geometry from one flat bag: `.shape(solid, { fill: "red", parts: { lid: { fill: "white" } } })`. */
+    shape(geometry: Geometry3D, options: MeshShorthand3D = {}): this {
+        return this.mesh(geometry, resolveMaterialShorthand3D(options), pickTransform(options), options.parts);
     }
 
-    box(options?: ParamsOf<BoxGeometry3D> & MeshShorthand3D): this {
-        return this.sugar("box", options);
+    box(options: BoxShape3D & MeshShorthand3D = {}): this {
+        return this.shape(Solid.box(pickShape(options)), options);
     }
-    sphere(options?: ParamsOf<SphereGeometry3D> & MeshShorthand3D): this {
-        return this.sugar("sphere", options);
+    sphere(options: SphereShape3D & MeshShorthand3D = {}): this {
+        return this.shape(Solid.sphere(pickShape(options)), options);
     }
-    plane(options?: ParamsOf<PlaneGeometry3D> & MeshShorthand3D): this {
-        return this.sugar("plane", options);
+    plane(options: PlaneShape3D & MeshShorthand3D = {}): this {
+        return this.shape(Solid.plane(pickShape(options)), options);
     }
-    cylinder(options?: ParamsOf<CylinderGeometry3D> & MeshShorthand3D): this {
-        return this.sugar("cylinder", options);
+    cylinder(options: CylinderShape3D & MeshShorthand3D = {}): this {
+        return this.shape(Solid.cylinder(pickShape(options)), options);
     }
-    cone(options?: ParamsOf<ConeGeometry3D> & MeshShorthand3D): this {
-        return this.sugar("cone", options);
+    cone(options: ConeShape3D & MeshShorthand3D = {}): this {
+        return this.shape(Solid.cone(pickShape(options)), options);
     }
-    torus(options?: ParamsOf<TorusGeometry3D> & MeshShorthand3D): this {
-        return this.sugar("torus", options);
+    torus(options: TorusShape3D & MeshShorthand3D = {}): this {
+        return this.shape(Solid.torus(pickShape(options)), options);
     }
-    torusKnot(options?: ParamsOf<TorusKnotGeometry3D> & MeshShorthand3D): this {
-        return this.sugar("torusKnot", options);
+    torusKnot(options: TorusKnotShape3D & MeshShorthand3D = {}): this {
+        return this.shape(Solid.torusKnot(pickShape(options)), options);
     }
-    circle(options?: ParamsOf<CircleGeometry3D> & MeshShorthand3D): this {
-        return this.sugar("circle", options);
+    circle(options: CircleShape3D & MeshShorthand3D = {}): this {
+        return this.shape(Solid.circle(pickShape(options)), options);
     }
-    ring(options?: ParamsOf<RingGeometry3D> & MeshShorthand3D): this {
-        return this.sugar("ring", options);
+    ring(options: RingShape3D & MeshShorthand3D = {}): this {
+        return this.shape(Solid.ring(pickShape(options)), options);
     }
-    capsule(options?: ParamsOf<CapsuleGeometry3D> & MeshShorthand3D): this {
-        return this.sugar("capsule", options);
+    capsule(options: CapsuleShape3D & MeshShorthand3D = {}): this {
+        return this.shape(Solid.capsule(pickShape(options)), options);
     }
-    polyhedron(options: ParamsOf<PolyhedronGeometry3D> & MeshShorthand3D): this {
-        return this.sugar("polyhedron", options);
+    polyhedron(options: PolyhedronShape3D & MeshShorthand3D = {}): this {
+        return this.shape(Solid.polyhedron(pickShape(options)), options);
     }
-    extrude(options: ParamsOf<ExtrudeGeometry3D> & MeshShorthand3D): this {
-        return this.sugar("extrude", options);
+    extrude(options: ExtrudeShape3D & MeshShorthand3D): this {
+        return this.shape(Solid.extrude(pickShape(options) as ExtrudeShape3D), options);
     }
-    lathe(options: ParamsOf<LatheGeometry3D> & MeshShorthand3D): this {
-        return this.sugar("lathe", options);
+    lathe(options: LatheShape3D & MeshShorthand3D): this {
+        return this.shape(Solid.lathe(pickShape(options) as LatheShape3D), options);
     }
-    tube(options: ParamsOf<TubeGeometry3D> & MeshShorthand3D): this {
-        return this.sugar("tube", options);
+    tube(options: TubeShape3D & MeshShorthand3D): this {
+        return this.shape(Solid.tube(pickShape(options) as TubeShape3D), options);
     }
 
     /** Records many copies of one geometry in a single draw call, for thousands of objects where a `mesh` per copy wouldn't keep up. */
@@ -383,12 +277,13 @@ export class Graphics3D {
         geometry: Geometry3D,
         material: Material3D,
         instances: readonly Transform3D[],
-        options?: { colors?: readonly Color[]; transform?: Transform3D },
+        options?: { colors?: readonly Color[]; transform?: Transform3D; parts?: MaterialParts3D },
     ): this {
         this.record({
             kind: "instances",
             geometry,
             material,
+            ...(options?.parts !== undefined && { parts: options.parts }),
             instances,
             colors: options?.colors,
             transform: options?.transform,
@@ -471,16 +366,17 @@ export class Graphics3D {
     model(options: {
         src: string;
         animation?: ModelAnimation3D | readonly ModelAnimation3D[];
-        override?: Readonly<Record<string, Material3D>>;
+        /** What is different in the file's own materials, by mesh or material name. */
+        parts?: MaterialParts3D;
     } & Transform3D): this {
-        const { src, animation, override } = options;
+        const { src, animation, parts } = options;
         this.record({
             kind: "model",
             src,
             animation: animation === undefined
                 ? undefined
                 : Array.isArray(animation) ? animation : [animation as ModelAnimation3D],
-            override,
+            ...(parts !== undefined && { parts }),
             transform: pickTransform(options),
         });
         return this;
@@ -538,7 +434,7 @@ export class Graphics3D {
     }
 }
 
-const UNIT_QUAD: Geometry3D = { type: "plane", width: 1, height: 1 };
+const UNIT_QUAD: Geometry3D = Solid.plane();
 
 /** A 3D line's paint, mirroring the 2D `Stroke`. `cap`/`join` are absent (a GL line has no outline to cap); `weight` above 1 is ignored by most WebGL implementations, so draw a `tube` for a thick line. */
 export interface LineStroke3D {

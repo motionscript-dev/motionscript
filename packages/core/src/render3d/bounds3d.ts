@@ -1,18 +1,13 @@
-import { bounds } from "@/attributes/shape/path/walk";
-import { pathDataOf } from "./extrude";
-import { cylinderRadii, resolveBevel3D, sphereRadii, type Geometry3D } from "./geometry";
+import type { Geometry3D } from "./geometry";
 import { applyMatrix4, type Matrix4 } from "./matrix4";
-import { resolveVector3, type Vector3 } from "./vector3";
+import { solidOf } from "./solid/solid";
+import type { Vector3 } from "./vector3";
 
 /**
  * Axis-aligned bounds for the 3D descriptors, for an editor to box a mesh it did not build.
  *
- * **Analytic, not sampled**: each primitive's extent falls out of its parameters, so it is a table of formulas that
- * costs nothing per pointer move. Defaults are *three's*, since a descriptor omitting `radius` renders at three's 1
- * and a box round a different number would sit in the wrong place.
- *
- * **Conservative where not exact**: a partial sweep is bounded by the full figure, since the exact answer is an
- * arc-endpoint problem per shape per axis and a box that cuts through the mesh is worse than one a little loose.
+ * **Worked out, not sampled**: a solid's box comes from its steps' numbers, so nothing has to be built to ask for it.
+ * It is never too small, but may be loose: a partial sweep counts as the full figure, and what is cut away still counts.
  *
  * **`null` means "no answer", not "empty"**: a loaded model file, a rasterized path, or a user callback that may read
  * the frame clock can't be measured here. The caller draws no box; a wrong box is worse than none.
@@ -76,100 +71,8 @@ export function geometryBounds3D(geometry: Geometry3D | undefined): Box3 | null 
     if (!geometry) return null;
 
     switch (geometry.type) {
-        // three centres a box on its origin; the defaults are 1 on every axis.
-        case "box":
-            return centeredBox3(
-                (geometry.width ?? 1) / 2,
-                (geometry.height ?? 1) / 2,
-                (geometry.depth ?? 1) / 2,
-            );
-
-        // Full sphere even for a wedge — see the module note on partial sweeps.
-        case "sphere":
-            return centeredBox3(...sphereRadii(geometry.radius));
-
-        // Flat in XY, facing +Z. Zero depth is correct rather than degenerate:
-        // the projected box of a plane seen edge-on genuinely is a line.
-        case "plane":
-            return centeredBox3((geometry.width ?? 1) / 2, (geometry.height ?? 1) / 2, 0);
-
-        // A cone is a cylinder with one radius zeroed, and three models it as its
-        // own type — so the two share nothing here but the shape of the answer.
-        case "cylinder": {
-            const [top, bottom] = cylinderRadii(geometry.radius);
-            const radius = Math.max(top, bottom);
-            return centeredBox3(radius, (geometry.height ?? 1) / 2, radius);
-        }
-        case "cone": {
-            const radius = geometry.radius ?? 1;
-            return centeredBox3(radius, (geometry.height ?? 1) / 2, radius);
-        }
-
-        // The ring lies in XY and the tube swells it in Z by its own radius.
-        case "torus": {
-            const radius = geometry.radius ?? 1;
-            const tube = geometry.thickness ?? 0.4;
-            return centeredBox3(radius + tube, radius + tube, tube);
-        }
-
-        // three's knot curve is `radius * (2 + cos(qu/p)) / 2` in XY and
-        // `radius * sin(qu/p) / 2` in Z, so it reaches 1.5·radius across and
-        // 0.5·radius deep before the tube is added.
-        case "torusKnot": {
-            const radius = geometry.radius ?? 1;
-            const tube = geometry.thickness ?? 0.4;
-            return centeredBox3(radius * 1.5 + tube, radius * 1.5 + tube, radius * 0.5 + tube);
-        }
-
-        case "circle":
-            return centeredBox3(geometry.radius ?? 1, geometry.radius ?? 1, 0);
-
-        case "ring": {
-            const outer = geometry.radius ?? 1;
-            return centeredBox3(outer, outer, 0);
-        }
-
-        // `height` is the straight mid-section only, so the caps add a radius at
-        // each end — the one place three's naming would mislead a reader here. Its
-        // default radius is 0.5, not three's 1: the renderer builds core's default,
-        // so a box drawn round three's would be twice too wide.
-        case "capsule": {
-            const radius = geometry.radius ?? 0.5;
-            return centeredBox3(radius, (geometry.height ?? 1) / 2 + radius, radius);
-        }
-
-        // Every platonic solid is inscribed in its radius, so the sphere bounds
-        // it — loosely for a tetrahedron, exactly for a subdivided icosahedron.
-        case "polyhedron": {
-            const radius = geometry.radius ?? 1;
-            return centeredBox3(radius, radius, radius);
-        }
-
-        // A profile revolved about Y: the widest |x| becomes the radius in both
-        // ground axes, and the profile's own y range carries straight over.
-        case "lathe": {
-            let radius = 0;
-            let minY = Infinity;
-            let maxY = -Infinity;
-            for (const point of geometry.points) {
-                const p = resolveVector3(point);
-                radius = Math.max(radius, Math.abs(p.x));
-                minY = Math.min(minY, p.y);
-                maxY = Math.max(maxY, p.y);
-            }
-            if (!Number.isFinite(minY)) return null;
-            return { min: { x: -radius, y: minY, z: -radius }, max: { x: radius, y: maxY, z: radius } };
-        }
-
-        // The path's own extent, swollen by the tube radius on every axis. The
-        // curve bulges outside its control points, so this is a lower bound made
-        // safe by the radius rather than an exact one.
-        case "tube": {
-            const points = geometry.points.map((point) => resolveVector3(point));
-            const box = pointsBounds3(points);
-            if (!box) return null;
-            return expandBox3(box, geometry.radius ?? 1);
-        }
+        case "solid":
+            return solidOf(geometry).bounds;
 
         // Raw vertex data — the one case that is a walk, because there is nothing
         // else to read it off.
@@ -182,19 +85,6 @@ export function geometryBounds3D(geometry: Geometry3D | undefined): Box3 | null 
         case "wireframe":
             return geometryBounds3D(geometry.source);
 
-        // The outline's own box, pushed out by a bevel, from the front bevel to the back one.
-        case "extrude": {
-            const box = bounds(pathDataOf(geometry.path));
-            if (!box) return null;
-            const bevel = resolveBevel3D(geometry.bevel);
-            const out = bevel ? Math.max(0, bevel.size + bevel.offset) : 0;
-            const depth = geometry.depth ?? 1;
-            return {
-                min: { x: box.minX - out, y: box.minY - out, z: bevel ? -bevel.thickness : 0 },
-                max: { x: box.maxX + out, y: box.maxY + out, z: depth + (bevel?.thickness ?? 0) },
-            };
-        }
-
         // Three that need what this package hasn't got: a callback that may read
         // the clock, a file off the network, and a buffer on the GPU.
         case "parametric":
@@ -203,22 +93,6 @@ export function geometryBounds3D(geometry: Geometry3D | undefined): Box3 | null 
         default:
             return null;
     }
-}
-
-/** Bounds of a point list, or `null` when it is empty. */
-function pointsBounds3(points: readonly Vector3[]): Box3 | null {
-    if (points.length === 0) return null;
-    let minX = Infinity, minY = Infinity, minZ = Infinity;
-    let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
-    for (const p of points) {
-        if (p.x < minX) minX = p.x;
-        if (p.y < minY) minY = p.y;
-        if (p.z < minZ) minZ = p.z;
-        if (p.x > maxX) maxX = p.x;
-        if (p.y > maxY) maxY = p.y;
-        if (p.z > maxZ) maxZ = p.z;
-    }
-    return { min: { x: minX, y: minY, z: minZ }, max: { x: maxX, y: maxY, z: maxZ } };
 }
 
 /** Bounds of a flat `[x, y, z, …]` position buffer. */
@@ -236,12 +110,4 @@ function positionBounds3(position: ArrayLike<number>): Box3 | null {
         if (z > maxZ) maxZ = z;
     }
     return { min: { x: minX, y: minY, z: minZ }, max: { x: maxX, y: maxY, z: maxZ } };
-}
-
-/** `box` grown by `by` on every axis. */
-function expandBox3(box: Box3, by: number): Box3 {
-    return {
-        min: { x: box.min.x - by, y: box.min.y - by, z: box.min.z - by },
-        max: { x: box.max.x + by, y: box.max.y + by, z: box.max.z + by },
-    };
 }

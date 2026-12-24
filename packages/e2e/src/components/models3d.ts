@@ -22,8 +22,8 @@ export const ModelKit = component3d({
         ctx.environment(Env.studio());
         ctx.draw(new Graphics3D()
             .plane({ width: 30, height: 30, rotation: [-90, 0, 0], fill: '#d8d2c8', roughness: 1 })
-            .model({ src: 'kit.glb', animation: [{ clip: 'Bend', time: s.time }, { clip: 'Twist', time: s.time, weight: 0.5 }], override: { wedge: Mat.physical({ color: '#8a5bc9', clearcoat: 1, roughness: 0.4 }) } })
-            .mesh(Geo.model('kit.glb', { node: 'letterbox' }), Mat.standard({ color: '#4da58a', roughness: 0.5 }), { position: [5.2, 0.5, 0], rotation: [0, 30, 0] }));
+            .model({ src: 'kit.glb', animation: [{ clip: 'Bend', time: s.time }, { clip: 'Twist', time: s.time, weight: 0.5 }], parts: { wedge: Mat.lit({ fill: '#8a5bc9', coat: {}, roughness: 0.4 }) } })
+            .mesh(Geo.model('kit.glb', { node: 'letterbox' }), Mat.lit({ fill: '#4da58a', roughness: 0.5 }), { position: [5.2, 0.5, 0], rotation: [0, 30, 0] }));
     },
 });
 

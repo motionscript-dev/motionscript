@@ -11,12 +11,13 @@ import {
     canvas3DResourceKey, canvas3DResourceLoader,
     type Canvas3DResourceKind, type Canvas3DResourceLoader,
 } from "./resources";
+import { looksOf3D, type Look3D } from "./looks";
 import { forEachTexture3D } from "./walk";
 import { fillOps } from "@/attributes/shape/fill/registry";
 import { strokeOps } from "@/attributes/shape/stroke/stroke";
 import type { Graphics2D } from "@/render/graphics2d";
 
-/** Declares every asset a 3D scene or drawable list needs: textures (a shader's and a GPU program's included) as images, models and environment panoramas through the backend's loader, each `Tex.surface` node source as a subtree of the declaring node, and what a `Graphics2D` surface source's fills and strokes paint with (a mesh's rasterized fill). */
+/** Declares every asset a 3D scene or drawable list needs: textures (a shader's and a GPU program's included) as images, models and environment panoramas through the backend's loader, each `Tex.surface` node source as a subtree of the declaring node, and what a `Graphics2D` surface source's fills and strokes paint with (a mesh's rasterized fill); and what the renderer has to compile for it. */
 export function declare3DResources(g3: Graphics3D | Scene3D, assets: AssetScope): void {
     forEachTexture3D(g3, (value) => {
         if (isSurfaceTexture3D(value)) {
@@ -54,6 +55,7 @@ export function declare3DResources(g3: Graphics3D | Scene3D, assets: AssetScope)
     }
 
     if (g3 instanceof Scene3D) declareEnvironment(g3.environmentDescriptor(), assets);
+    for (const look of looksOf3D(g3)) declareLook(look, assets);
 }
 
 /** An environment's panoramas, and those of the one it takes over from. A studio is painted and needs nothing. */
@@ -84,6 +86,18 @@ function declareLoader(kind: Canvas3DResourceKind, src: string, assets: AssetSco
     let fn = byKey.get(key);
     if (!fn) byKey.set(key, (fn = load ? () => load(kind, src) : async (storage) => storage?.loadResource3D(kind, src)));
     assets.loader(key, fn);
+}
+
+const lookLoads = new Map<string, LoaderFn>();
+
+/** A frame can be drawn before it is in, at the cost of compiling while it does. */
+function declareLook(look: Look3D, assets: AssetScope): void {
+    // A registered loader keeps the file to itself.
+    if (look.kind === "model" && canvas3DResourceLoader()) return;
+    const key = `look3d:${JSON.stringify(look)}`;
+    let fn = lookLoads.get(key);
+    if (!fn) lookLoads.set(key, (fn = async (storage) => storage?.prepare3D(look)));
+    assets.loader(key, fn, { gate: "export" });
 }
 
 function hdrKind(src: string): Canvas3DResourceKind {

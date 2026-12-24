@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Scene3D, type Scene3DOp } from '@/render3d/scene3d';
 import { Instances3D, Line3D, Model3D, ModelView3D, Points3D, Sprite3D } from "@/components/builtins/three/three";
 import { Mat, Geo } from '@/render3d/builders';
+import { Solid } from '@/render3d/solid/solid';
 import type { Node3D } from '@/components/trees/three/node3d';
 
 /** Every op a node records, group scope included. */
@@ -18,34 +19,32 @@ describe('Instances3D', () => {
     const placements = [{ position: [0, 0, 0] }, { position: [1, 0, 0] }, { position: [2, 0, 0] }] as const;
 
     it('draws one instances op whose length is the instance count', () => {
-        const [op] = drawn(new Instances3D({ geometry: Geo.box(), instances: placements, fill: 'red' }));
-        expect(op).toMatchObject({ kind: 'instances', geometry: { type: 'box' } });
+        const [op] = drawn(new Instances3D({ geometry: Solid.box(), instances: placements, fill: 'red' }));
+        expect(op).toMatchObject({ kind: 'instances', geometry: Solid.box() });
         expect(op.kind === 'instances' && op.instances).toHaveLength(3);
-        expect(op.kind === 'instances' && op.material).toMatchObject({ type: 'standard', color: 'red' });
+        expect(op.kind === 'instances' && op.material).toMatchObject({ type: 'lit', fill: 'red' });
     });
 
     it('carries the per-instance colours when given, and none when not', () => {
         const [tinted] = drawn(new Instances3D({
-            geometry: Geo.box(), instances: placements, colors: ['red', 'green', 'blue'],
+            geometry: Solid.box(), instances: placements, colors: ['red', 'green', 'blue'],
         }));
         expect(tinted.kind === 'instances' && tinted.colors).toEqual(['red', 'green', 'blue']);
 
-        const [plain] = drawn(new Instances3D({ geometry: Geo.box(), instances: placements }));
+        const [plain] = drawn(new Instances3D({ geometry: Solid.box(), instances: placements }));
         expect(plain.kind === 'instances' && plain.colors).toBeUndefined();
     });
 
-    it('takes the first material when the shorthand resolves to several', () => {
-        const first = Mat.standard({ color: 'red' });
-        const [op] = drawn(new Instances3D({
-            geometry: Geo.box(), instances: placements, material: [first, Mat.basic()],
-        }));
-        expect(op.kind === 'instances' && op.material).toBe(first);
+    it('gives every copy the same parts', () => {
+        const parts = { top: Mat.lit({ fill: 'red' }) };
+        const [op] = drawn(new Instances3D({ geometry: Solid.box(), instances: placements, parts }));
+        expect(op.kind === 'instances' && op.parts).toEqual(parts);
     });
 
     it('draws nothing without a geometry or without instances', () => {
         expect(drawn(new Instances3D({ instances: placements }))).toEqual([]);
-        expect(drawn(new Instances3D({ geometry: Geo.box() }))).toEqual([]);
-        expect(drawn(new Instances3D({ geometry: Geo.box(), instances: [] }))).toEqual([]);
+        expect(drawn(new Instances3D({ geometry: Solid.box() }))).toEqual([]);
+        expect(drawn(new Instances3D({ geometry: Solid.box(), instances: [] }))).toEqual([]);
     });
 });
 
@@ -56,23 +55,24 @@ describe('Points3D', () => {
     };
 
     it('draws a points op over its geometry with a bare points material', () => {
-        const [op] = drawn(new Points3D({ geometry: Geo.sphere() }));
-        expect(op).toMatchObject({ kind: 'points', geometry: { type: 'sphere' } });
+        const [op] = drawn(new Points3D({ geometry: Solid.sphere() }));
+        expect(op).toMatchObject({ kind: 'points', geometry: Solid.sphere() });
         // `fill` defaults to white, which is a colour.
-        expect(material(new Points3D({ geometry: Geo.sphere() }))).toEqual({ type: 'points', color: 'white' });
+        expect(material(new Points3D({ geometry: Solid.sphere() }))).toEqual({ type: 'points', color: 'white' });
     });
 
-    it('builds the material from fill, opacity, alphaMap, blend and vertexColors', () => {
+    it('builds the material from the fill, the opacity and what of a material a point has', () => {
         expect(material(new Points3D({
-            geometry: Geo.sphere(), fill: 'red', opacity: 0.4, alphaMap: '/a.png', blend: 'additive', vertexColors: true,
+            geometry: Solid.sphere(), fill: 'red', opacity: 0.4,
+            material: { blend: 'additive', vertexColors: true },
         }))).toEqual({
-            type: 'points', color: 'red', opacity: 0.4, alphaMap: '/a.png', blend: 'additive', vertexColors: true,
+            type: 'points', color: 'red', opacity: 0.4, blend: 'additive', vertexColors: true,
         });
     });
 
-    it('takes the first material of an explicit array', () => {
-        const first = Mat.points({ size: 3 });
-        expect(material(new Points3D({ geometry: Geo.sphere(), material: [first, Mat.points()] }))).toBe(first);
+    it('takes a points material as it is', () => {
+        const dots = Mat.points({ size: 3 });
+        expect(material(new Points3D({ geometry: Solid.sphere(), material: dots }))).toBe(dots);
     });
 
     it('draws nothing without a geometry', () => {
@@ -104,7 +104,7 @@ describe('Line3D', () => {
     });
 
     it('prefers a geometry over points, drawn as a GPU line in the stroke\'s colour', () => {
-        const geometry = Geo.edges(Geo.box());
+        const geometry = Geo.edges(Solid.box());
         const [op] = drawn(new Line3D({ geometry, points: [[0, 0, 0], [1, 1, 1]] }));
         expect(op.kind === 'line' && op.geometry).toBe(geometry);
     });
@@ -147,15 +147,15 @@ describe('Model3D', () => {
         expect(drawn(new Model3D({ src: '' }))).toEqual([]);
     });
 
-    it('draws a model op from src, animation and override', () => {
-        const override = { body: Mat.standard({ color: 'red' }) };
+    it('draws a model op from src, animation and parts', () => {
+        const parts = { body: Mat.lit({ fill: 'red' }) };
         const [op] = drawn(new Model3D({
-            src: '/robot.glb', animation: { clip: 'walk', time: 1.5 }, override,
+            src: '/robot.glb', animation: { clip: 'walk', time: 1.5 }, parts,
         }));
         expect(op).toMatchObject({
             kind: 'model', src: '/robot.glb', animation: [{ clip: 'walk', time: 1.5 }],
         });
-        expect(op.kind === 'model' && op.override).toBe(override);
+        expect(op.kind === 'model' && op.parts).toBe(parts);
     });
 
     it('records no animation key when none is set', () => {
@@ -172,7 +172,7 @@ describe('ModelView3D', () => {
 
     it('takes the entries of a Model3D, beside its own', () => {
         const view = new ModelView3D({ src: '/a.glb' });
-        expect([view.src, view.animation, view.override]).toEqual(['/a.glb', undefined, undefined]);
+        expect([view.src, view.animation, view.parts]).toEqual(['/a.glb', undefined, undefined]);
     });
 
     it('defaults clip to empty and clipTime to 0', () => {
@@ -213,18 +213,18 @@ describe('ModelView3D', () => {
         expect(op.kind === 'model' && op.animation).toEqual([{ clip: undefined, time: 1 }]);
     });
 
-    it('passes the override through', () => {
-        const override = { body: Mat.basic() };
-        const op = model({ src: '/a.glb', override });
-        expect(op.kind === 'model' && op.override).toBe(override);
+    it('passes the parts through', () => {
+        const parts = { body: Mat.lit({ shading: 'unlit' }) };
+        const op = model({ src: '/a.glb', parts });
+        expect(op.kind === 'model' && op.parts).toBe(parts);
     });
 
     it('draws a wireframe unit box while it has no src, so the node can still be found', () => {
         const op = model({});
         expect(op).toMatchObject({
             kind: 'mesh',
-            geometry: { type: 'box', width: 1, height: 1, depth: 1 },
-            material: { type: 'basic', wireframe: true, transparent: true, opacity: 0.7 },
+            geometry: Solid.box({ width: 1, height: 1, depth: 1 }),
+            material: { type: 'lit', shading: 'unlit', wireframe: true, opacity: 0.7 },
         });
     });
 

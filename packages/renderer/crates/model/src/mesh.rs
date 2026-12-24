@@ -3,8 +3,11 @@
 
 use crate::fast::{FastMap, Fnv};
 use crate::math::*;
-use crate::model::{Leaf, Model, Piece};
+use crate::detail::surface::Looks;
+use crate::model::{Leaf, Model, Piece, Shaped};
 use crate::recipe::{Map, Uv};
+#[cfg(feature = "boolean")]
+use crate::{Issue, Recipe};
 use crate::solid::FLIPPED;
 
 /// A run of indices in one part.
@@ -27,6 +30,19 @@ pub struct Mesh {
     pub groups: Vec<Group>,
     /// Surfaces no step gives a part come last, under an empty name.
     pub parts: Vec<String>,
+    /// Per vertex how sharply the surface bends out and in there, each from 0 to 1. Empty unless the recipe asks.
+    pub wear: Vec<[f32; 2]>,
+    /// The same vertices with ever fewer triangles, if the recipe asks.
+    pub levels: Vec<Level>,
+}
+
+#[derive(Clone, Default, Debug)]
+pub struct Level {
+    pub indices: Vec<u32>,
+    /// As the mesh's own, but a part may have nothing left.
+    pub groups: Vec<Group>,
+    /// How far the surface has moved, at most.
+    pub error: f32,
 }
 
 impl Mesh {
@@ -35,7 +51,9 @@ impl Mesh {
         // Zero has one sign.
         let mut put = |v: &f32| h.word((v + 0.0).to_bits());
         self.positions.iter().chain(&self.normals).flatten().for_each(&mut put);
-        self.uvs.iter().flatten().for_each(&mut put);
+        self.uvs.iter().chain(&self.wear).flatten().for_each(&mut put);
+        self.levels.iter().for_each(|l| put(&l.error));
+        self.levels.iter().flat_map(|l| &l.indices).for_each(|v| h.word(*v));
         self.indices.iter().for_each(|v| h.word(*v));
         self.groups.iter().for_each(|g| [g.start, g.count, g.part].iter().for_each(|v| h.word(*v)));
         self.parts.iter().for_each(|p| h.text(p));
@@ -43,8 +61,28 @@ impl Mesh {
     }
 }
 
+/// What the recipe wants to know about the finished mesh, and what there is to say about that.
+#[cfg(feature = "boolean")]
+pub fn finish(m: &mut Mesh, recipe: &Recipe, limits: &mut crate::boolean::Limits) -> Result<Option<Issue>, Issue> {
+    use crate::detail::wear::{levels, wear};
+    let tris = m.indices.len() as u64 / 3;
+    let mut take = |field: &str, asked: bool, work: u64, room: u64| {
+        if !asked || limits.take(tris, work, room) {
+            return Ok(());
+        }
+        Err(Issue { step: None, message: format!("`{field}` is too much for {tris} triangles, counting the steps before it; use fewer `segments` or a larger `detail`") })
+    };
+    take("wear", recipe.wear.is_some(), 110, 500)?;
+    take("levels", !recipe.levels.is_empty(), 650, 930)?;
+    let full = recipe.wear.is_none_or(|r| m.indices.is_empty() || wear(m, r));
+    if !recipe.levels.is_empty() && !m.indices.is_empty() {
+        levels(m, &recipe.levels);
+    }
+    Ok((!full).then(|| Issue { step: None, message: "`wear` is coarser than it could be, as this has many edges for so small a radius; a larger one is finer".into() }))
+}
+
 struct Writer<'a> {
-    model: &'a Model,
+    looks: Looks<'a>,
     out: Mesh,
     /// Per part, its triangles. The last is for surfaces without one.
     tris: Vec<Vec<u32>>,
@@ -66,14 +104,17 @@ impl<'a> Place<'a> {
 }
 
 pub fn mesh(model: &Model) -> Mesh {
-    let mut w = Writer { model, out: Mesh::default(), tris: vec![Vec::new(); model.parts.len() + 1] };
+    let mut w = Writer { looks: model.looks(), out: Mesh::default(), tris: vec![Vec::new(); model.parts.len() + 1] };
     let mut places: FastMap<usize, Place> = FastMap::default();
     for p in &model.pieces {
         match p {
             Piece::Whole(l) => {
                 let leaf = &model.leaves[*l];
-                if leaf.look.crease.is_some() || leaf.look.uv.is_some_and(|u| u.0.map != Map::Shape) {
-                    let body = model.shapes[leaf.shape].body();
+                let shape = &model.shapes[leaf.shape];
+                let look = &leaf.look;
+                let asked = look.crease.is_some() || look.uv.is_some_and(|u| u.0.map != Map::Shape);
+                if asked && (!shape.settled() || look.all[1] || look.all[2]) {
+                    let body = shape.body();
                     let points: Vec<D3> = body.points.iter().map(|p| leaf.place.point(*p)).collect();
                     let turned = leaf.place.det() < 0.0;
                     let tris: Vec<[u32; 3]> = body.tris.iter().map(|&[a, b, c]| if turned { [a, c, b] } else { [a, b, c] }).collect();
@@ -102,15 +143,15 @@ fn small<const N: usize>(v: [f64; N]) -> [f32; N] {
     v.map(|v| v as f32)
 }
 
-impl Writer<'_> {
-    fn part_of(&self, leaf: &Leaf, face: u8) -> usize {
-        let named = self.model.faces.get(&leaf.step).filter(|_| !leaf.look.all).and_then(|f| f.iter().find(|f| f.0 == face)).map(|f| f.1);
-        named.or(leaf.look.part).map_or(self.tris.len() - 1, |p| p as usize)
+impl<'a> Writer<'a> {
+    fn part_of(&self, leaf: &Leaf, face: u16) -> usize {
+        self.looks.part(leaf, face).map_or(self.tris.len() - 1, |p| p as usize)
     }
 
     /// A shape as it is.
     fn whole(&mut self, leaf: &Leaf) {
-        let s = &self.model.shapes[leaf.shape].source;
+        let shape: &Shaped = &self.looks.shapes[leaf.shape];
+        let s = shape.drawn();
         let base = self.out.positions.len() as u32;
         if leaf.place == Affine::HOME {
             self.out.positions.extend(s.positions.iter().map(|p| small(*p)));
@@ -131,37 +172,35 @@ impl Writer<'_> {
     }
 
     /// Triangles that name their facets.
-    fn cut<'m>(&mut self, points: &[D3], tris: &[[u32; 3]], surface: &[u32], places: &mut FastMap<usize, Place<'m>>)
-    where
-        Self: Holds<'m>,
-    {
-        let model = self.model();
+    fn cut(&mut self, points: &[D3], tris: &[[u32; 3]], surface: &[u32], places: &mut FastMap<usize, Place<'a>>) {
+        let looks = self.looks;
         const NONE: u32 = u32::MAX;
         // Per point, the last corner made for it, and per corner the one before.
         let mut last = vec![NONE; points.len()];
         let first = self.out.positions.len() as u32;
         let mut before: Vec<u32> = Vec::new();
-        let creased = surface.iter().any(|s| model.leaves[model.leaf_of(s & !FLIPPED).0].look.crease.is_some());
-        let around = creased.then(|| Around::of(model, points, tris, surface));
+        let creased = surface.iter().any(|s| looks.leaves[looks.leaf_of(s & !FLIPPED).0].look.crease.is_some());
+        let around = creased.then(|| Around::of(&looks, points, tris, surface));
         let mut at = (0, 1, 0);
         for (t, tri) in tris.iter().enumerate() {
             let s = surface[t] & !FLIPPED;
             if s < at.0 || s >= at.1 {
-                let l = model.leaf_of(s).0;
-                at = (model.leaves[l].base, model.leaves.get(l + 1).map_or(NONE, |n| n.base), l);
+                let l = looks.leaf_of(s).0;
+                at = (looks.leaves[l].base, looks.leaves.get(l + 1).map_or(NONE, |n| n.base), l);
             }
             let (leaf, facet) = (at.2, (s - at.0) as usize);
-            let place = places.entry(leaf).or_insert_with(|| Place::of(&model.leaves[leaf]));
-            let shape = &model.shapes[place.leaf.shape];
+            let place = places.entry(leaf).or_insert_with(|| Place::of(&looks.leaves[leaf]));
+            let shape = &looks.shapes[place.leaf.shape];
             let body = shape.body();
             let out_way = if surface[t] & FLIPPED != 0 { -1.0 } else { 1.0 };
             let part = self.part_of(place.leaf, body.faces[facet]);
-            let laid = place.uv.as_ref().map(|u| lay(u, tri.map(|v| points[v as usize]), mul(place.normals.dir(body.normals[facet]), out_way)));
+            let laid = place.uv.as_ref().filter(|_| looks.uv(place.leaf, body.faces[facet]).is_some()).map(|u| lay(u, tri.map(|v| points[v as usize]), mul(place.normals.dir(body.normals[facet]), out_way)));
+            let crease = around.as_ref().and_then(|a| Some((a, looks.crease(place.leaf, body.faces[facet])?)));
             for (k, &v) in tri.iter().enumerate() {
                 let p = points[v as usize];
                 let (mut n, uv) = shape.source.normal_and_uv(body, facet, place.back.point(p));
-                n = mul(unit(place.normals.dir(n)), out_way);
-                if let (Some(a), Some(c)) = (&around, place.leaf.look.crease) {
+                n = mul(unit_or(place.normals.dir(n), unit(place.normals.dir(body.normals[facet]))), out_way);
+                if let Some((a, c)) = crease {
                     n = a.normal(v, t, cos_deg(c)).unwrap_or(n);
                 }
                 let (n, uv) = (small(n), small(laid.map_or(uv, |l| l[k])));
@@ -187,18 +226,8 @@ impl Writer<'_> {
     }
 }
 
-/// Lets the leaves' places outlive one piece.
-trait Holds<'m> {
-    fn model(&self) -> &'m Model;
-}
-impl<'m> Holds<'m> for Writer<'m> {
-    fn model(&self) -> &'m Model {
-        self.model
-    }
-}
-
 /// A triangle's UVs by projection. The normal picks the side, so one flat face is laid out in one way.
-fn lay((uv, back, normals): &(Uv, Affine, Affine), p: [D3; 3], n: D3) -> [D2; 3] {
+pub fn lay((uv, back, normals): &(Uv, Affine, Affine), p: [D3; 3], n: D3) -> [D2; 3] {
     let p = p.map(|p| back.point(p));
     let n = unit(normals.dir(n));
     // Seen from outside, upright, and not mirrored.
@@ -236,7 +265,7 @@ fn lay((uv, back, normals): &(Uv, Affine, Affine), p: [D3; 3], n: D3) -> [D2; 3]
 
 /// The triangles around each corner, for normals by angle. Their planes come from the uncut shapes: a triangle a cut
 /// left behind can be too small to have a trustworthy one.
-struct Around {
+pub struct Around {
     normals: Vec<D3>,
     areas: Vec<f64>,
     start: Vec<u32>,
@@ -244,14 +273,14 @@ struct Around {
 }
 
 impl Around {
-    fn of(model: &Model, points: &[D3], tris: &[[u32; 3]], surface: &[u32]) -> Around {
+    pub fn of(looks: &Looks, points: &[D3], tris: &[[u32; 3]], surface: &[u32]) -> Around {
         let mut turned: FastMap<usize, Affine> = FastMap::default();
         let normals = surface
             .iter()
             .map(|s| {
-                let (l, f) = model.leaf_of(s & !FLIPPED);
-                let leaf = &model.leaves[l];
-                let n = turned.entry(l).or_insert_with(|| leaf.place.normals()).dir(model.shapes[leaf.shape].body().normals[f as usize]);
+                let (l, f) = looks.leaf_of(s & !FLIPPED);
+                let leaf = &looks.leaves[l];
+                let n = turned.entry(l).or_insert_with(|| leaf.place.normals()).dir(looks.shapes[leaf.shape].body().normals[f as usize]);
                 mul(unit(n), if s & FLIPPED != 0 { -1.0 } else { 1.0 })
             })
             .collect();
@@ -274,7 +303,7 @@ impl Around {
         Around { normals, areas, start, tris: around }
     }
 
-    fn normal(&self, v: u32, t: usize, crease: f64) -> Option<D3> {
+    pub fn normal(&self, v: u32, t: usize, crease: f64) -> Option<D3> {
         let own = self.normals[t];
         let mut sum = [0.0; 3];
         for &o in &self.tris[self.start[v as usize] as usize..self.start[v as usize + 1] as usize] {

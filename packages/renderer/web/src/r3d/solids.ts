@@ -1,0 +1,128 @@
+// Solids on their way to the renderer: a plain shape as its numbers, which the renderer makes itself, anything more
+// as the mesh the modeler made of it. Also which names the parts of a mesh have.
+
+import {
+    placedMatrix, solidOf, SOLID_FACES,
+    type BufferGeometry3D, type Geometry3D, type PlainShape3D, type PlainSolid3D, type SolidOutlineData,
+} from "@motionscript/core";
+
+/** The writer's words, as far as shapes need them. */
+interface Words {
+    u(v: number): void;
+    f(v: number | undefined): void;
+}
+
+const bytes = new TextEncoder();
+
+/** Its length in bytes, then UTF-8 packed four to a word. */
+export function writeText(w: Words, text: string): void {
+    const b = bytes.encode(text);
+    w.u(b.length);
+    for (let i = 0; i < b.length; i += 4) w.u(b[i] | ((b[i + 1] ?? 0) << 8) | ((b[i + 2] ?? 0) << 16) | ((b[i + 3] ?? 0) << 24));
+}
+
+export function writeParts(w: Words, parts: NonNullable<BufferGeometry3D["parts"]>): void {
+    w.u(parts.length);
+    for (const p of parts) {
+        w.u(p.start);
+        w.u(p.count);
+        writeText(w, p.name);
+    }
+}
+
+/** What the modeler made of a solid. Its arrays never change, and equal solids share one. */
+export interface SolidMesh extends BufferGeometry3D {
+    readonly solid: string;
+}
+
+type ShapeOf<K extends PlainShape3D["op"]> = Extract<PlainShape3D, { op: K }>;
+const KIND: Record<PlainShape3D["op"], number> = {
+    box: 0, sphere: 1, plane: 2, cylinder: 3, torus: 5, torusKnot: 6, circle: 7, ring: 8, capsule: 10, polyhedron: 11, lathe: 12, tube: 13, extrude: 18,
+};
+const each = (w: Words, of: readonly number[]) => of.forEach((v) => w.f(v));
+const counts = (w: Words, of: readonly number[]) => of.forEach((v) => w.u(v));
+const flag = (w: Words, on: boolean) => w.u(on ? 1 : 0);
+
+/** The numbers of each shape, as `read_shape` (crates/render3d/src/scene.rs) reads them. */
+const WRITE: { [K in PlainShape3D["op"]]: (w: Words, s: ShapeOf<K>) => void } = {
+    box: (w, s) => { each(w, s.size); w.f(s.cornerRadius); counts(w, s.segments); },
+    sphere: (w, s) => { each(w, s.radius); counts(w, s.segments); each(w, s.turn); each(w, s.latitude); flag(w, s.capped); },
+    plane: (w, s) => { each(w, s.size); counts(w, s.segments); },
+    cylinder: (w, s) => { each(w, [s.top, s.bottom, s.height]); counts(w, s.segments); each(w, s.turn); flag(w, s.capped); },
+    torus: (w, s) => { each(w, [s.radius, s.thickness]); counts(w, s.segments); each(w, s.turn); flag(w, s.capped); },
+    torusKnot: (w, s) => { each(w, [s.radius, s.thickness]); counts(w, s.segments); each(w, s.windings); },
+    circle: (w, s) => { w.f(s.radius); w.u(s.segments); each(w, s.turn); },
+    ring: (w, s) => { each(w, [s.radius, s.inner]); counts(w, s.segments); each(w, s.turn); },
+    capsule: (w, s) => { each(w, [s.radius, s.height]); counts(w, s.segments); },
+    polyhedron: (w, s) => { counts(w, [s.shape, s.detail]); w.f(s.radius); },
+    lathe: (w, s) => {
+        flag(w, s.smooth);
+        counts(w, [s.steps, s.segments]);
+        each(w, s.turn);
+        flag(w, s.capped);
+        w.u(s.points.length);
+        s.points.forEach((p) => each(w, p));
+    },
+    tube: (w, s) => {
+        flag(w, s.closed);
+        w.u(0);
+        flag(w, s.capped);
+        counts(w, s.segments);
+        w.f(s.radius);
+        w.u(s.points.length);
+        s.points.forEach((p) => each(w, p));
+    },
+    extrude: (w, s) => {
+        w.f(s.depth);
+        flag(w, s.bevel !== null);
+        if (s.bevel) {
+            each(w, [s.bevel.size, s.bevel.thickness, s.bevel.offset]);
+            w.u(s.bevel.segments);
+        }
+        w.u(s.outline.length);
+        s.outline.forEach((o) => writeOutline(w, o));
+    },
+};
+
+function writeOutline(w: Words, o: SolidOutlineData): void {
+    if ("points" in o) {
+        w.u(0);
+        flag(w, o.smooth);
+        w.u(o.segments);
+        w.u(o.points.length);
+        o.points.forEach((p) => each(w, p));
+    } else if ("circle" in o) {
+        w.u(1);
+        each(w, o.circle);
+        w.u(o.segments);
+    } else {
+        w.u(2);
+        each(w, o.rect);
+        w.f(o.cornerRadius);
+        w.u(o.segments);
+    }
+}
+
+export function writePlain(w: Words, { shape, places, part, faces }: PlainSolid3D): void {
+    const at = placedMatrix(places);
+    const renamed = Object.entries(faces);
+    w.u(KIND[shape.op]);
+    w.u((at ? 1 : 0) | (part !== undefined ? 2 : 0) | (renamed.length > 0 ? 4 : 0));
+    (WRITE[shape.op] as (w: Words, s: PlainShape3D) => void)(w, shape);
+    if (at) for (let c = 0; c < 4; c++) each(w, [at[c * 4], at[c * 4 + 1], at[c * 4 + 2]]);
+    if (part !== undefined) writeText(w, part);
+    if (renamed.length > 0) {
+        w.u(renamed.length);
+        for (const [face, name] of renamed) {
+            w.u((SOLID_FACES as readonly string[]).indexOf(face));
+            writeText(w, name);
+        }
+    }
+}
+
+/** The names `parts` of a mesh of `g` may use; null where a geometry can't have any. */
+export function partNames(g: Geometry3D): readonly string[] | null {
+    if (g.type === "buffer") return [...new Set((g.parts ?? []).map((p) => p.name))];
+    if (g.type !== "solid") return null;
+    return solidOf(g).plain()?.names ?? null;
+}

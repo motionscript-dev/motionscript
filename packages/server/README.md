@@ -139,7 +139,9 @@ extension.
 - `engine.renderImages({ document?, frames, scale?, format?, sampling? })` returns one
   image per frame index, in order, drawn from one session.
 - `engine.timeline({ document? })` returns `{ fps, width, height, totalFrames,
-  tracks }`, each track `{ id, kind, start, end }` in frames (`end` excluded).
+  tracks, issues }`, each track `{ id, kind, start, end }` in frames (`end`
+  excluded) and each issue `{ trackId, message, nodeId?, commandId? }` a value or
+  command the engine leaves out to draw the rest, such as a prop that was renamed.
 - `engine.layout({ document?, frames })` returns, per frame, where every drawn
   node sits (`{ id, path, opacity, x, y, width, height }` in output pixels,
   origin top left, y down, around a rotated node's corners) and the extent of

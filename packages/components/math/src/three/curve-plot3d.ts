@@ -1,6 +1,6 @@
 import {
     component3d,
-    Geo,
+    Solid,
     Graphics3D,
     Material,
     Types,
@@ -76,7 +76,7 @@ function curveGeometry(s: CurveValues): Geometry3D | undefined {
     if (!space) return undefined;
     const points = pointsOf(s, space);
     if (points.length < 2) return undefined;
-    return Geo.tube({ points, radius: s.thickness, segments: [points.length - 1, 8] });
+    return Solid.tube({ points, radius: s.thickness, segments: [1, 8] });
 }
 
 /** The last run drawn for each curve, kept while what it is drawn from is unchanged. */

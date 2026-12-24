@@ -1,8 +1,8 @@
 import { PropLayout } from "./layout";
 import { PropSlot } from "./slot";
 
-/** @internal */
-export type TweenFn<T> = (from: T, to: T, t: number) => T;
+/** `owner` is what the prop is on, for a value whose start depends on the others: an unset one is drawn as they say. @internal */
+export type TweenFn<T> = (from: T, to: T, t: number, owner?: unknown) => T;
 
 /** The slots behind an object's `property`-declared fields plus the per-field metadata `set()` and `to()` route through. One object rather than three loose maps because every public field on the host (a `Node`) is published API. @internal */
 export interface PropCells {

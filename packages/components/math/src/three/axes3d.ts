@@ -1,7 +1,7 @@
 import {
     component2d,
     Flow,
-    Geo,
+    Solid,
     Graphics3D,
     Mat,
     Paint,
@@ -179,7 +179,7 @@ function furniture(s: AxesValues): Graphics3D {
     };
 
     const { thickness, tickSize } = s;
-    const paint = Mat.basic({ color: s.color });
+    const paint = Mat.lit({ fill: s.color, shading: "unlit" });
     const style: LabelStyle3D = { size: s.labelSize, color: s.labelColor, fontFamily: s.fontFamily };
     const tipLength = s.tips ? thickness * 9 : 0;
     const marks: Transform3D[] = [];
@@ -193,12 +193,12 @@ function furniture(s: AxesValues): Graphics3D {
         if (thickness > 0) {
             const from = at(axis, min);
             const to = at(axis, max);
-            g3.mesh(Geo.cylinder({ radius: thickness, height: length, segments: [12, 1] }), paint, {
+            g3.mesh(Solid.cylinder({ radius: thickness, height: length, segments: [12, 1] }), paint, {
                 position: { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2, z: (from.z + to.z) / 2 },
                 rotation: ALONG[axis],
             });
             if (s.tips) {
-                g3.mesh(Geo.cone({ radius: thickness * 3.2, height: tipLength, segments: [16, 1] }), paint, {
+                g3.mesh(Solid.cone({ radius: thickness * 3.2, height: tipLength, segments: [16, 1] }), paint, {
                     position: at(axis, max, { [axis]: tipLength / 2 }),
                     rotation: ALONG[axis],
                 });
@@ -228,7 +228,7 @@ function furniture(s: AxesValues): Graphics3D {
     }
 
     if (marks.length > 0) {
-        g3.instances(Geo.cylinder({ radius: Math.max(thickness * 0.7, 0.008), height: tickSize, segments: [8, 1] }), paint, marks);
+        g3.instances(Solid.cylinder({ radius: Math.max(thickness * 0.7, 0.008), height: tickSize, segments: [8, 1] }), paint, marks);
     }
     if (plane.length > 0) g3.line({ points: plane, segments: true, stroke: { fill: s.gridLineColor } });
     return g3;

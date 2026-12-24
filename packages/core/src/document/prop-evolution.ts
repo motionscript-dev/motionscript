@@ -2,7 +2,7 @@ import { expressionOps } from "./expression/ops";
 import type { Registry } from "./registry";
 
 /**
- * Declared by a component spec's `renamed`, `deprecated` and `migrate`, applied to a row's props whenever one
+ * Declared by a component spec's `renamed`, `deprecated`, `removed` and `migrate`, applied to a row's props whenever one
  * is built, and callable by a host rewriting stored rows. Unlike a document migration there is no version to
  * go by: a row stored a year ago and one stored today pass through the same rules, so every rule must leave a
  * current value alone.
@@ -12,6 +12,8 @@ export interface PropEvolution {
     readonly renamed: Readonly<Record<string, string>>;
     /** Entry → why it is deprecated and what to use instead. It still works. */
     readonly deprecated: Readonly<Record<string, string>>;
+    /** A key that is no entry → what to write instead. A row setting one loses it. */
+    readonly removed: Readonly<Record<string, string>>;
     /**
      * Keyed by an old key from {@link renamed}, it converts only what was stored under that key (a unit change
      * rides on a rename); keyed by an entry, it runs on every stored value and must hand a current one back
@@ -32,6 +34,8 @@ export interface PropMigration {
     props: Record<string, unknown>;
     changes: PropNote[];
     deprecated: PropNote[];
+    /** What was left out, with what to write instead. */
+    removed: PropNote[];
 }
 
 const PROP_EVOLUTION = Symbol("propEvolution");
@@ -56,7 +60,7 @@ export function propEvolutionOf(ctor: abstract new (...args: never[]) => object)
 export function migrateNodeProps(registry: Registry, type: string, props: Record<string, unknown>): PropMigration {
     const ctor = registry.node(type)?.ctor;
     const evolution = ctor ? propEvolutionOf(ctor) : undefined;
-    return evolution ? applyPropEvolution(evolution, props) : { props, changes: [], deprecated: [] };
+    return evolution ? applyPropEvolution(evolution, props) : { props, changes: [], deprecated: [], removed: [] };
 }
 
 /** @internal {@link migrateNodeProps} once the type's rules are in hand. */
@@ -103,8 +107,15 @@ export function applyPropEvolution(evolution: PropEvolution, props: Record<strin
         changes.push({ prop: key, message: next === undefined ? `"${key}" was dropped back to its default.` : `"${key}" was migrated.` });
     }
 
+    const removed: PropNote[] = [];
+    for (const key in props) {
+        if (props[key] === undefined || !Object.hasOwn(evolution.removed, key)) continue;
+        delete write()[key];
+        removed.push({ prop: key, message: evolution.removed[key] });
+    }
+
     for (const [key, message] of Object.entries(evolution.deprecated)) {
         if ((out ?? props)[key] !== undefined) deprecated.push({ prop: key, message });
     }
-    return { props: out ?? props, changes, deprecated };
+    return { props: out ?? props, changes, deprecated, removed };
 }

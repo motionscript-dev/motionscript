@@ -90,7 +90,7 @@ describe("a panorama", () => {
     it("lights what it surrounds and is drawn behind it", async () => {
         const scene = await open((ctx) => {
             ctx.environment(Env.image(AMBER_HDR, { background: true }));
-            ctx.draw(new Graphics3D().sphere({ radius: 1.2, material: Mat.standard({ color: "#ffffff", metalness: 1, roughness: 0.3 }) }));
+            ctx.draw(new Graphics3D().sphere({ radius: 1.2, material: Mat.lit({ fill: "#ffffff", metalness: 1, roughness: 0.3 }) }));
         });
         const at = await scene.frame(0);
         // Linear 0.5 and 0.25, as a screen shows them.
@@ -145,7 +145,7 @@ describe("the built-in post passes", () => {
     const walls = (material: Material3D) => new Graphics3D()
         .plane({ width: 20, height: 20, rotation: [-90, 0, 0], material })
         .box({ width: 2, height: 2, depth: 2, position: [0, 1, 0], material });
-    const open_ = (post: unknown, material: Material3D = Mat.basic({ color: "#ffffff" })) => open((ctx) => {
+    const open_ = (post: unknown, material: Material3D = Mat.lit({ shading: "unlit", fill: "#ffffff" })) => open((ctx) => {
         // A matte white surface under it is white.
         ctx.light({ type: "ambient", intensity: Math.PI });
         ctx.draw(walls(material));
@@ -157,7 +157,7 @@ describe("the built-in post passes", () => {
     };
 
     it("darken creases, and leave what is open or unlit alone", async () => {
-        const matte = Mat.lambert({ color: "#ffffff" });
+        const matte = Mat.lit({ fill: "#ffffff" });
         const ssao = Post.ssao({ radius: 1, intensity: 1.5 });
         expect(darkest(await (await open_([], matte)).frame(0))).toBeGreaterThan(250);
         const at = await (await open_(ssao, matte)).frame(0);
@@ -180,7 +180,7 @@ describe("the built-in post passes", () => {
 
     it("blur what is out of focus", async () => {
         const edge = async (post: unknown) => {
-            const scene = await open((ctx) => ctx.draw(new Graphics3D().box({ width: 2, height: 8, depth: 0.1, material: Mat.basic({ color: "#ffffff" }) })), { post });
+            const scene = await open((ctx) => ctx.draw(new Graphics3D().box({ width: 2, height: 8, depth: 0.1, material: Mat.lit({ shading: "unlit", fill: "#ffffff" }) })), { post });
             const at = await scene.frame(0);
             let soft = 0;
             for (let x = 0; x < 96; x++) if (at(x, 32)[0] > 30 && at(x, 32)[0] < 240) soft++;

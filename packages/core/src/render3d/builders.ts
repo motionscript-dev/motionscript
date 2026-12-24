@@ -1,19 +1,15 @@
 import { studioData3D, type StudioOptions3D } from "./studio";
 import type {
-    BoxGeometry3D, BufferGeometry3D, CapsuleGeometry3D, CircleGeometry3D,
-    ConeGeometry3D, CylinderGeometry3D, EdgesGeometry3D, ExtrudeGeometry3D,
-    Geometry3D, GpuGeometry3D, LatheGeometry3D, ModelGeometry3D, ParametricGeometry3D,
-    PlaneGeometry3D, PolyhedronGeometry3D, RingGeometry3D, SphereGeometry3D,
-    TorusGeometry3D, TorusKnotGeometry3D, TubeGeometry3D, WireframeGeometry3D,
+    BufferGeometry3D, EdgesGeometry3D, Geometry3D, GpuGeometry3D, ModelGeometry3D, ParametricGeometry3D, WireframeGeometry3D,
 } from "./geometry";
 import type { Color } from "@/attributes/shape/fill/color/parser";
 import { shaderTexture3D, type GpuTextureRef3D } from "./gpu";
 import type {
-    BasicMaterial3D, DepthMaterial3D, LambertMaterial3D, LineBasicMaterial3D,
-    LineDashedMaterial3D, MatcapMaterial3D, NormalMaterial3D, PhongMaterial3D,
-    MaterialCommon3D, PhysicalMaterial3D, PointsMaterial3D, ShadowMaterial3D,
-    SpriteMaterial3D, StandardMaterial3D, SurfaceMaterial3D, ToonMaterial3D, VolumeMaterial3D,
+    DepthMaterial3D, LineBasicMaterial3D, LineDashedMaterial3D, LitMaterial3D, MaterialCommon3D, NormalMaterial3D,
+    PointsMaterial3D, ShadowMaterial3D, SpriteMaterial3D, SurfaceMaterial3D, VolumeMaterial3D,
 } from "./material";
+import { materialKindIssue3D } from "./material-lit";
+import { MOVED_KINDS } from "./material-table";
 import type { EnvironmentData3D, FogData3D, PostEffect3D } from "./scene-settings";
 import { shaderSource3D, type ShaderOptions3D } from "./shader";
 import type { DataTexture3D, ImageTexture3D, SurfaceSource3D, SurfaceTexture3D, TextureOptions3D } from "./texture";
@@ -21,39 +17,8 @@ import type { DataTexture3D, ImageTexture3D, SurfaceSource3D, SurfaceTexture3D, 
 /** A descriptor's own params, with the `type` discriminant removed. */
 type ParamsOf<T> = Omit<T, "type">;
 
-/**
- * Geometry descriptors: plain values, so hoist one and share it across meshes; the renderer dedupes by identity,
- * uploading a shared geometry to the GPU once.
- *
- *   const brick = Geo.box({ width: 1, height: 0.5, depth: 0.5 });
- *   g.mesh(brick, red, { position: [0, 0, 0] })
- *    .mesh(brick, red, { position: [1, 0, 0] });   // same GPU buffer
- */
+/** Geometry that is given and not made: raw vertices, a loaded model's, a GPU program's, and the lines over any other. For shapes and whatever is built of them, see {@link Solid}. */
 export const Geo = {
-    box: (o?: ParamsOf<BoxGeometry3D>): BoxGeometry3D => ({ type: "box", ...o }),
-    sphere: (o?: ParamsOf<SphereGeometry3D>): SphereGeometry3D => ({ type: "sphere", ...o }),
-    plane: (o?: ParamsOf<PlaneGeometry3D>): PlaneGeometry3D => ({ type: "plane", ...o }),
-    cylinder: (o?: ParamsOf<CylinderGeometry3D>): CylinderGeometry3D => ({ type: "cylinder", ...o }),
-    cone: (o?: ParamsOf<ConeGeometry3D>): ConeGeometry3D => ({ type: "cone", ...o }),
-    torus: (o?: ParamsOf<TorusGeometry3D>): TorusGeometry3D => ({ type: "torus", ...o }),
-    torusKnot: (o?: ParamsOf<TorusKnotGeometry3D>): TorusKnotGeometry3D => ({ type: "torusKnot", ...o }),
-    circle: (o?: ParamsOf<CircleGeometry3D>): CircleGeometry3D => ({ type: "circle", ...o }),
-    ring: (o?: ParamsOf<RingGeometry3D>): RingGeometry3D => ({ type: "ring", ...o }),
-    capsule: (o?: ParamsOf<CapsuleGeometry3D>): CapsuleGeometry3D => ({ type: "capsule", ...o }),
-
-    tetrahedron: (o?: Omit<ParamsOf<PolyhedronGeometry3D>, "shape">): PolyhedronGeometry3D =>
-        ({ type: "polyhedron", shape: "tetrahedron", ...o }),
-    octahedron: (o?: Omit<ParamsOf<PolyhedronGeometry3D>, "shape">): PolyhedronGeometry3D =>
-        ({ type: "polyhedron", shape: "octahedron", ...o }),
-    icosahedron: (o?: Omit<ParamsOf<PolyhedronGeometry3D>, "shape">): PolyhedronGeometry3D =>
-        ({ type: "polyhedron", shape: "icosahedron", ...o }),
-    dodecahedron: (o?: Omit<ParamsOf<PolyhedronGeometry3D>, "shape">): PolyhedronGeometry3D =>
-        ({ type: "polyhedron", shape: "dodecahedron", ...o }),
-
-    extrude: (o: ParamsOf<ExtrudeGeometry3D>): ExtrudeGeometry3D => ({ type: "extrude", ...o }),
-    lathe: (o: ParamsOf<LatheGeometry3D>): LatheGeometry3D => ({ type: "lathe", ...o }),
-    tube: (o: ParamsOf<TubeGeometry3D>): TubeGeometry3D => ({ type: "tube", ...o }),
-
     /** Raw vertex buffers — any mesh you can compute. */
     buffer: (o: ParamsOf<BufferGeometry3D>): BufferGeometry3D => ({ type: "buffer", ...o }),
     /** A surface sampled over a `[0,1]²` grid. Sugar over {@link Geo.buffer}. */
@@ -85,17 +50,23 @@ function shaderMaterial(source: string, options?: SurfaceOptions3D): SurfaceMate
     return { type: "surface", ...withoutInputs(options), ...shaderSource3D("Mat.shader", source, options) };
 }
 
-/** Material descriptors, shareable values: one hoisted material across many meshes compiles one shader program instead of N. Prefer {@link Mat.standard}; {@link Mat.physical} only for clearcoat, transmission, sheen or iridescence (costlier per pixel); {@link Mat.shader} is a surface of your own, in WGSL. */
+function gone(kind: string): () => never {
+    return () => { throw new TypeError(materialKindIssue3D(kind)); };
+}
+
+/**
+ * Material descriptors, shareable values: one hoisted material across many meshes compiles one shader program instead
+ * of N. {@link Mat.lit} is every surface there is, {@link Mat.shader} one of your own, in WGSL.
+ */
 export const Mat = {
-    basic: (o?: ParamsOf<BasicMaterial3D>): BasicMaterial3D => ({ type: "basic", ...o }),
-    standard: (o?: ParamsOf<StandardMaterial3D>): StandardMaterial3D => ({ type: "standard", ...o }),
-    physical: (o?: ParamsOf<PhysicalMaterial3D>): PhysicalMaterial3D => ({ type: "physical", ...o }),
-    phong: (o?: ParamsOf<PhongMaterial3D>): PhongMaterial3D => ({ type: "phong", ...o }),
-    lambert: (o?: ParamsOf<LambertMaterial3D>): LambertMaterial3D => ({ type: "lambert", ...o }),
-    toon: (o?: ParamsOf<ToonMaterial3D>): ToonMaterial3D => ({ type: "toon", ...o }),
+    /**
+     * A surface: what it is made of, and a group for each idea beyond that.
+     *
+     *   Mat.lit({ fill: "#7a1f12", roughness: 0.4, coat: { roughness: 0.05 } })
+     */
+    lit: (o?: ParamsOf<LitMaterial3D>): LitMaterial3D => ({ type: "lit", ...o }),
     normal: (o?: ParamsOf<NormalMaterial3D>): NormalMaterial3D => ({ type: "normal", ...o }),
     depth: (o?: ParamsOf<DepthMaterial3D>): DepthMaterial3D => ({ type: "depth", ...o }),
-    matcap: (o?: ParamsOf<MatcapMaterial3D>): MatcapMaterial3D => ({ type: "matcap", ...o }),
     points: (o?: ParamsOf<PointsMaterial3D>): PointsMaterial3D => ({ type: "points", ...o }),
     lineBasic: (o?: ParamsOf<LineBasicMaterial3D>): LineBasicMaterial3D => ({ type: "lineBasic", ...o }),
     lineDashed: (o?: ParamsOf<LineDashedMaterial3D>): LineDashedMaterial3D => ({ type: "lineDashed", ...o }),
@@ -113,6 +84,9 @@ export const Mat = {
     volume: (source: string, o?: ShaderOptions3D & Pick<VolumeMaterial3D, "steps">): VolumeMaterial3D =>
         ({ type: "volume", ...withoutInputs(o), ...shaderSource3D("Mat.volume", source, o) }),
 } as const;
+
+// Code written for engine 1 stops with what to write instead, not with "is not a function".
+for (const kind in MOVED_KINDS) Object.defineProperty(Mat, kind, { value: gone(kind) });
 
 /** How any environment is seen. */
 type EnvLook3D = Pick<EnvironmentData3D, "intensity" | "rotation" | "background" | "blur">;

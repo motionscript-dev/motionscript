@@ -44,11 +44,11 @@ function mount<T extends Node>(node: T): T {
     return node;
 }
 
-/** key → asset type. */
+/** key → asset type, without what there is to compile (`looks.test.ts`). */
 function declarations(root: Node): Record<string, string> {
     const scope = new AssetDeclaration(catalog, { bindSubtree: (node) => bindDetached(root, node) });
     declareTree(root, scope);
-    return Object.fromEntries([...scope.declarations].map(([key, decl]) => [key, decl.type]));
+    return Object.fromEntries([...scope.declarations].filter(([key]) => !key.startsWith("look3d:")).map(([key, decl]) => [key, decl.type]));
 }
 
 /** A viewport that builds a model into its scene, beside the children it is given. */
@@ -110,7 +110,7 @@ const fixtures: Record<string, { build: () => Node; expected: Record<string, str
                 new SceneEnvironment({ src: "sky.hdr", faces: ["px.exr"] }),
                 new Group3D({
                     children: [
-                        new Box3D({ fill: "wood.png", normalMap: "normal.png" }),
+                        new Box3D({ fill: "wood.png", material: { maps: { normal: "normal.png" } } }),
                         new Model3D({ src: "robot.glb" }),
                     ],
                 }),

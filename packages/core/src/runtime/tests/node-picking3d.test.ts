@@ -12,6 +12,7 @@ import { collectBoxes, nodeBoxAt, pickNode, projectNode3DAt, NodeBox } from '@/r
 import { geometryBounds3D } from '@/render3d/bounds3d';
 import { component3d } from "@/components/factory/component3d";
 import { Graphics3D } from "@/render3d/graphics3d";
+import { Solid } from "@/render3d/solid/solid";
 import { Mat } from "@/render3d/builders";
 
 const scope = new FakeMeasureContext();
@@ -36,11 +37,11 @@ function closeTo(actual: number, expected: number, eps = 1e-6): void {
 
 describe('geometryBounds3D', () => {
     it('takes three\'s own defaults for an unparameterised primitive', () => {
-        expect(geometryBounds3D({ type: 'box' })).toEqual({
+        expect(geometryBounds3D(Solid.box())).toEqual({
             min: { x: -0.5, y: -0.5, z: -0.5 },
             max: { x: 0.5, y: 0.5, z: 0.5 },
         });
-        expect(geometryBounds3D({ type: 'sphere' })).toEqual({
+        expect(geometryBounds3D(Solid.sphere())).toEqual({
             min: { x: -1, y: -1, z: -1 },
             max: { x: 1, y: 1, z: 1 },
         });
@@ -48,7 +49,7 @@ describe('geometryBounds3D', () => {
 
     it('adds the caps to a capsule\'s straight mid-section', () => {
         // `height` is the mid-section alone, so a radius lands at each end.
-        const bounds = geometryBounds3D({ type: 'capsule', radius: 0.5, height: 2 });
+        const bounds = geometryBounds3D(Solid.capsule({ radius: 0.5, height: 2 }));
         expect(bounds).toEqual({
             min: { x: -0.5, y: -1.5, z: -0.5 },
             max: { x: 0.5, y: 1.5, z: 0.5 },
@@ -56,7 +57,7 @@ describe('geometryBounds3D', () => {
     });
 
     it('takes the wider of a cylinder\'s two radii', () => {
-        const bounds = geometryBounds3D({ type: 'cylinder', radius: [0.2, 2], height: 4 });
+        const bounds = geometryBounds3D(Solid.cylinder({ radius: [0.2, 2], height: 4 }));
         expect(bounds).toEqual({
             min: { x: -2, y: -2, z: -2 },
             max: { x: 2, y: 2, z: 2 },
@@ -64,7 +65,7 @@ describe('geometryBounds3D', () => {
     });
 
     it('is flat where the geometry is flat', () => {
-        const bounds = geometryBounds3D({ type: 'plane', width: 4, height: 2 });
+        const bounds = geometryBounds3D(Solid.plane({ width: 4, height: 2 }));
         closeTo(bounds?.min.z ?? NaN, 0);
         closeTo(bounds?.max.z ?? NaN, 0);
         closeTo(bounds?.max.x ?? NaN, 2);
@@ -88,8 +89,8 @@ describe('geometryBounds3D', () => {
     });
 
     it('boxes an extrusion by its outline and depth, and nothing for an empty outline', () => {
-        expect(geometryBounds3D({ type: 'extrude', path: 'M0 0 L1 1 L0 1 Z', depth: 0.5 })).toEqual({ min: { x: 0, y: 0, z: 0 }, max: { x: 1, y: 1, z: 0.5 } });
-        expect(geometryBounds3D({ type: 'extrude', path: '' })).toBeNull();
+        expect(geometryBounds3D(Solid.extrude({ path: 'M0 0 L1 1 L0 1 Z', depth: 0.5 }))).toEqual({ min: { x: 0, y: 0, z: 0 }, max: { x: 1, y: 1, z: 0.5 } });
+        expect(geometryBounds3D(Solid.extrude({ path: '' }))).toBeNull();
     });
 });
 
@@ -508,7 +509,7 @@ describe('collectBoxes – 3D: the other camera and drawable cases', () => {
             const canvas = viewport([
                 new SceneCamera(ORTHO),
                 new Instances3D({
-                    geometry: { type: 'box' },
+                    geometry: Solid.box(),
                     instances: [{ position: [-3, 0, 0] }, { position: [3, 0, 0] }],
                 } as any),
             ]);
@@ -523,7 +524,7 @@ describe('collectBoxes – 3D: the other camera and drawable cases', () => {
             const canvas = viewport([
                 new SceneCamera(ORTHO),
                 new Instances3D({
-                    geometry: { type: 'box' },
+                    geometry: Solid.box(),
                     position: [0, 2, 0],
                     instances: [{ position: [0, 0, 0] }],
                 } as any),
@@ -534,7 +535,7 @@ describe('collectBoxes – 3D: the other camera and drawable cases', () => {
         it('give no box when there are no instances to measure', () => {
             const canvas = viewport([
                 new SceneCamera(ORTHO),
-                new Instances3D({ geometry: { type: 'box' }, instances: [] } as any),
+                new Instances3D({ geometry: Solid.box(), instances: [] } as any),
             ]);
             expect(boxesOf(canvas).some((box) => box.path === '1')).toBe(false);
         });
@@ -719,13 +720,14 @@ describe('a shadow floor', () => {
         expect(bounds?.max.z).toBeCloseTo(0.5, 6);
     });
 
-    it('still counts a mesh with any material that draws', () => {
+    it('still counts a mesh with any part that draws', () => {
         const Mixed = component3d({
             key: 'testShadowMixed',
             render: (ctx) => ctx.draw(new Graphics3D().plane({
                 width: 160,
                 height: 160,
-                material: [Mat.shadow(), Mat.standard()],
+                material: Mat.shadow(),
+                parts: { edge: Mat.lit() },
             })),
         });
 

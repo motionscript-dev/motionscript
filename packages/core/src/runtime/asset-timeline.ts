@@ -2,6 +2,7 @@ import { AudioRequest } from "@/attributes/audio/request";
 import { AssetRecord } from "@/assets/record";
 import type { AssetDecl } from "@/assets/scope";
 import type { ProjectDocument } from "@/document/project";
+import type { TimelineIssue } from "@/document/timeline";
 import type { RenderIssue } from "@/render/render-issue";
 import { now } from "@/util/scheduler";
 import type { RuntimeScope } from "./clip-instance";
@@ -20,10 +21,10 @@ export interface BuildError {
     prop?: string;
     /**
      * Present when the build stepped around the problem instead of failing: a row of an unregistered type built as
-     * an empty placeholder (`nodeId`), or a command no node publishes, skipped (`commandId`). The rest of the clip
+     * an empty placeholder (`nodeId`), or a command no node publishes, skipped (`commandId`), or a value a type doesn't have, left out. The rest of the clip
      * draws.
      */
-    code?: "unknown-node-type" | "unknown-command";
+    code?: TimelineIssue["code"];
     commandId?: string;
     issue?: RenderIssue;
 }

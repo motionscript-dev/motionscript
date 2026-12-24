@@ -1,6 +1,7 @@
 import { AssetCatalog } from "@/assets/catalog";
 import { AssetNotLoadedError } from "@/assets/errors";
 import { AssetRecord, type Disposer } from "@/assets/record";
+import type { Look3D } from "@/render3d/looks";
 import type { Canvas3DResourceKind } from "@/render3d/resources";
 import { Size2D } from "@/attributes/layout/size";
 
@@ -92,6 +93,9 @@ export abstract class StorageAdapter {
 
     /** Loads a 3D scene's panorama or model, resolving what frees it. A backend without 3D keeps the default, which loads nothing. */
     async loadResource3D(_kind: Canvas3DResourceKind, _src: string): Promise<Disposer | void> { }
+
+    /** Compiles what drawing `look` takes, so the frame that first shows it isn't held up. A backend that compiles as it draws keeps the default. */
+    async prepare3D(_look: Look3D): Promise<void> { }
 
     /** Decode resolution follows the draw, so a load names only the source. */
     abstract loadImage(src: string): Promise<void>;

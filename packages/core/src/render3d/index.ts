@@ -3,7 +3,7 @@
 export { Graphics3D } from "./graphics3d";
 export type {
     Graphics3DOp, LineMode3D, LineStroke3D, ModelAnimation3D,
-    MaterialShorthand3D, MeshShorthand3D,
+    MaterialParts3D, MaterialShorthand3D, MeshShorthand3D,
 } from "./graphics3d";
 /** @internal */ export { DRAWABLE_KINDS, resolveMaterialShorthand3D } from "./graphics3d";
 
@@ -35,13 +35,23 @@ export type { ShaderInputs3D, ShaderOptions3D, ShaderSource3D, ShaderUniforms3D 
 export { resolveFill3D, looksLikeAssetPath } from "./fill3d";
 export type { Fill3D, Fill3DOptions, ResolvedFill3D } from "./fill3d";
 
-export { segmentsOf } from "./segments";
 export type { Segments3D } from "./segments";
 
-export { evaluateRoundedBox } from "./rounded-box";
-export { evaluateEllipsoid } from "./ellipsoid";
-export type { EllipsoidOptions } from "./ellipsoid";
-export type { RoundedBoxOptions } from "./rounded-box";
+export { Solid, solidOf } from "./solid/solid";
+/** @internal */ export { SOLID_FACES } from "./solid/shapes";
+/** @internal */ export { placedMatrix } from "./solid/bounds";
+/** @internal */ export type { PlainSolid3D } from "./solid/solid";
+/** @internal */ export type { PlainShape3D } from "./solid/shapes";
+/** @internal */ export type { SolidOutlineData } from "./solid/outline";
+export type {
+    BoxShape3D, SphereShape3D, CylinderShape3D, ConeShape3D, TorusShape3D, TorusKnotShape3D, CapsuleShape3D, PolyhedronShape3D,
+    PlaneShape3D, CircleShape3D, RingShape3D, LatheShape3D, TubeShape3D, ExtrudeShape3D, SweepShape3D, LoftShape3D, Bevel3D, Sweep3D,
+    SolidArg, SolidAxis, SolidUv, SolidFaces, SolidStepOptions, SolidShapeOptions, SolidOutline, SolidPath, SolidSection, SolidText,
+    SolidJoinOptions, SolidMirrorOptions, SolidArrayOptions, SolidRadialOptions, SolidAlongOptions,
+    SolidBevelOptions, SolidInsetOptions, SolidShellOptions, SolidifyOptions, SolidSubdivideOptions, SolidBendOptions, SolidTwistOptions,
+    SolidTaperOptions, SolidDisplaceOptions, SolidSimplifyOptions, SolidCutawayOptions,
+    SolidStepData, SolidRecipe, SolidData3D,
+} from "./solid/steps";
 
 export {
     lerpVector3, lerpEuler3, slerpQuaternion, normalizeQuaternion,
@@ -63,28 +73,25 @@ export type { Box3 } from "./bounds3d";
 } from "./matrix4";
 /** @internal */ export type { Matrix4, Vector4 } from "./matrix4";
 
-export { evaluateParametric, cylinderRadii, sphereRadii, resolveBevel3D } from "./geometry";
-export { evaluateExtrude } from "./extrude";
+export { evaluateParametric } from "./geometry";
 export type {
-    Geometry3D, Passthrough3D, Sweep3D, Bevel3D,
-    BoxGeometry3D, SphereGeometry3D, PlaneGeometry3D, CylinderGeometry3D,
-    ConeGeometry3D, TorusGeometry3D, TorusKnotGeometry3D, CircleGeometry3D,
-    RingGeometry3D, CapsuleGeometry3D, PolyhedronGeometry3D, ExtrudeGeometry3D,
-    LatheGeometry3D, TubeGeometry3D, BufferGeometry3D, ParametricGeometry3D,
+    Geometry3D, Passthrough3D, BufferGeometry3D, ParametricGeometry3D,
     ParametricVertex3D, EdgesGeometry3D, WireframeGeometry3D, ModelGeometry3D, GpuGeometry3D,
 } from "./geometry";
 
-export { MUTABLE_MATERIAL_KEYS, STRUCTURAL_MATERIAL_KEYS } from "./material";
+export { isLitMaterial3D, partMaterial3D, resolveLitMaterial3D } from "./material-lit";
+export type { MaterialIssue3D, MaterialPlacement3D, ResolvedLitMaterial3D } from "./material-lit";
+/** @internal */ export { changeMaterial3D, lerpMaterial3D, lerpParts3D, materialKindIssue3D } from "./material-lit";
+/** @internal */ export { BASIC_FIELDS, GROUP_NAMES, MATERIAL_GROUPS, MOVED_FROM_MESH, MOVED_KINDS, OWN_FIELDS, materialProperties } from "./material-table";
 export { MAX_MATERIAL_LAYERS, checkMaterialLayers3D, lerpMaterialLayers3D } from "./material-layers";
 export type {
     MaterialLayer3D, MaterialLayerChange3D, MaterialLayerWhere3D, MaterialLayerPattern3D,
     ResolvedMaterialLayer3D, CheckedMaterialLayers3D,
 } from "./material-layers";
 export type {
-    Material3D, MaterialCommon3D, Uniform3D, Shading3D,
-    BasicMaterial3D, StandardMaterial3D, PhysicalMaterial3D, PhongMaterial3D,
-    LambertMaterial3D, ToonMaterial3D, NormalMaterial3D, DepthMaterial3D,
-    MatcapMaterial3D, PointsMaterial3D, LineBasicMaterial3D, LineDashedMaterial3D,
+    Material3D, MaterialCommon3D, MaterialBasics3D, MaterialOptions3D, LitMaterial3D, Uniform3D, Shading3D,
+    MaterialMaps3D, Relief3D, Coat3D, Sheen3D, Glass3D, Brushed3D, Film3D, Mirror3D,
+    NormalMaterial3D, DepthMaterial3D, PointsMaterial3D, LineBasicMaterial3D, LineDashedMaterial3D,
     SpriteMaterial3D, ShadowMaterial3D, SurfaceMaterial3D, VolumeMaterial3D,
 } from "./material";
 
@@ -112,7 +119,10 @@ export type {
     ToneSettings3D, ToneMapping3D, PostEffect3D,
 } from "./scene-settings";
 
-/** @internal */ export { forEachProgram3D, forEachTexture3D, isTextureLike, TEXTURE_KEYS } from "./walk";
+export type { Look3D } from "./looks";
+/** @internal */ export { bareMaterial3D, depthNudge3D } from "./looks";
+
+/** @internal */ export { forEachProgram3D, forEachTexture3D, isTextureLike } from "./walk";
 
 export { registerCanvas3DWarmup, registerCanvas3DResourceLoader } from "./resources";
 export { canvas3DResourceKey, parseCanvas3DResourceKey } from "./resources";

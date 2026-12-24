@@ -1,0 +1,23 @@
+{
+  "v": 1,
+  "root": "part",
+  "nodes": {
+    "base": { "op": "extrude", "path": {"rect": [3.2, 1.6], "cornerRadius": 0.3}, "depth": 0.35, "rotation": [-90, 0, 0] },
+    "boss": { "op": "cylinder", "radius": 0.62, "height": 1.5, "segments": 96, "position": [0, 0.75, 0] },
+    "rib": { "op": "box", "width": 2.4, "height": 1, "depth": 0.22, "position": [0, 0.75, 0] },
+    "slope": { "op": "box", "width": 1.2, "height": 0.8, "depth": 1, "position": [1.15, 1.12, 0], "rotation": [0, 0, -32] },
+    "slopes": { "op": "mirror", "of": "slope", "axis": "x", "join": false },
+    "ribs": { "op": "subtract", "from": "rib", "cut": ["slopes"] },
+    "body": { "op": "union", "of": ["base", "boss", "ribs"], "part": "steel" },
+    "bore": { "op": "cylinder", "radius": 0.36, "height": 4, "segments": 64 },
+    "seat": { "op": "cylinder", "radius": 0.46, "height": 0.5, "segments": 64, "position": [0, 1.5, 0] },
+    "bolt": { "op": "cylinder", "radius": 0.13, "height": 2, "segments": 40, "position": [1.28, 0, 0.5] },
+    "sink": { "op": "cylinder", "radius": 0.22, "height": 0.3, "segments": 40, "position": [1.28, 0.38, 0.5] },
+    "screw": { "op": "union", "of": ["bolt", "sink"] },
+    "screws": { "op": "mirror", "of": "screw", "axis": "x", "join": false },
+    "allScrews": { "op": "mirror", "of": "screws", "axis": "z", "join": false },
+    "cut": { "op": "subtract", "from": "body", "cut": ["bore", "seat", "allScrews"] },
+    "chamfered": { "op": "bevel", "of": "cut", "edges": "convex", "width": 0.025, "segments": 1, "profile": 0 },
+    "part": { "op": "bevel", "of": "chamfered", "edges": "concave", "width": 0.06, "segments": 5 }
+  }
+}

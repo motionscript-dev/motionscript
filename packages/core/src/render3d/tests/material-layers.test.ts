@@ -106,15 +106,14 @@ describe("lerpMaterialLayers3D", () => {
 
 describe("the material shorthand", () => {
     it("carries layers onto the material it builds", () => {
-        expect(resolveMaterialShorthand3D({ fill: "#808080", roughness: 0.3, layers: [dirt] })).toMatchObject({ type: "standard", layers: [dirt] });
-        expect(resolveMaterialShorthand3D({ sheen: "#fff", layers: [wear] })).toMatchObject({ type: "physical", layers: [wear] });
+        expect(resolveMaterialShorthand3D({ fill: "#808080", roughness: 0.3, material: { layers: [dirt] } })).toMatchObject({ type: "lit", roughness: 0.3, layers: [dirt] });
     });
 });
 
 describe("asset discovery", () => {
     it("loads a layer's picture, hidden or not", () => {
         const seen: unknown[] = [];
-        const g3 = new Graphics3D().sphere({ radius: 1, layers: [wear, { ...wear, hidden: true, picture: "/smudges.png" }, dirt] });
+        const g3 = new Graphics3D().sphere({ radius: 1, material: { layers: [wear, { ...wear, hidden: true, picture: "/smudges.png" }, dirt] } });
         forEachTexture3D(g3, (t) => seen.push(t));
         expect(seen).toEqual(["/scratches.png", "/smudges.png"]);
     });

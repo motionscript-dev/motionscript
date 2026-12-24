@@ -4,36 +4,40 @@
 //! three.js's `Object3D` rules (`applyTransform`, `lookAt`, Euler orders,
 //! inherited visibility), so the GPU side never sees a tree.
 
-use crate::geometry::Segments;
+use crate::geometry::Group;
+pub use crate::material::*;
 use glam::{Mat3, Mat4, Quat, Vec3, Vec4};
+use ms_model::math::Affine;
+use ms_model::shapes::{Bevel, Outline, Shape, Turn};
 
 pub const MAGIC: u32 = 0x5233_4431; // "R3D1"
-pub const VERSION: u32 = 9;
+pub const VERSION: u32 = 12;
 
 /// No program, or no resource.
 pub const NONE: u32 = u32::MAX;
 
 // ─── Descriptors ─────────────────────────────────────────────────────────────
 
+/// A plain shape, which the renderer makes itself. Anything cut, joined or worked on comes as a buffer.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShapeDesc {
+    pub shape: Shape,
+    /// Where it lies in the geometry's own space.
+    pub place: Option<Affine>,
+    /// The part its surface belongs to, and those of single faces, by number in `ms_model::shapes::FACES`. A face
+    /// neither names goes by its own name.
+    pub part: String,
+    pub faces: Vec<(u32, String)>,
+    /// As it came in the stream: what it is known by.
+    pub words: Vec<u32>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum GeometryDesc {
-    Box { w: f32, h: f32, d: f32, seg: Segments },
-    Sphere { radius: f32, seg: Segments, start: f32, sweep: f32, lat_start: f32, lat_sweep: f32 },
-    Plane { w: f32, h: f32, seg: Segments },
-    Cylinder { top: f32, bottom: f32, height: f32, seg: Segments, capped: bool, start: f32, sweep: f32 },
-    Torus { radius: f32, tube: f32, seg: Segments, start: f32, sweep: f32 },
-    TorusKnot { radius: f32, tube: f32, seg: Segments, p: f32, q: f32 },
-    Circle { radius: f32, seg: Segments, start: f32, sweep: f32 },
-    Ring { outer: f32, inner: f32, seg: Segments, start: f32, sweep: f32 },
+    Shape(Box<ShapeDesc>),
+    /// The box a volume is marched in, by its whole size.
+    Volume(Vec3),
     Buffer(BufferDesc),
-    Capsule { radius: f32, height: f32, seg: Segments },
-    /// 0 tetrahedron, 1 octahedron, 2 icosahedron, 3 dodecahedron; `detail`
-    /// as the engine resolves it (0 unless segments are given).
-    Polyhedron { shape: u32, radius: f32, detail: f32 },
-    /// Profile points (x, y).
-    Lathe { points: Vec<[f32; 2]>, seg: Segments, start: f32, sweep: f32 },
-    /// A centripetal Catmull-Rom curve through `points`, swept by a circle.
-    Tube { points: Vec<[f32; 3]>, closed: bool, radius: f32, seg: Segments },
     /// `EdgesGeometry(source, threshold degrees)`.
     Edges { source: Box<GeometryDesc>, threshold: f32 },
     /// `WireframeGeometry(source)`.
@@ -55,6 +59,8 @@ pub struct BufferDesc {
     pub uvs: Option<Vec<f32>>,
     pub colors: Option<Vec<f32>>,
     pub indices: Option<Vec<u32>>,
+    /// Which indices are which named part.
+    pub parts: Vec<Group>,
     pub compute_normals: bool,
     /// A skinned geometry's: four joints a vertex, as two words, and their weights.
     pub joints: Vec<u32>,
@@ -246,298 +252,6 @@ pub struct GpuProgramDesc {
     pub seed: f32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum MaterialKind {
-    Basic,
-    Standard,
-    /// Blinn-Phong (`phong`), and `lambert` as Phong without specular.
-    Phong,
-    Normal,
-    Points,
-    Line,
-    Sprite,
-    Shadow,
-    /// `MeshToonMaterial`: Lambert with a stepped (gradient map or two-tone) cosine.
-    Toon,
-    /// `MeshDepthMaterial` (basic packing): `1 - gl_FragCoord.z`, raw.
-    Depth,
-    /// A user shader's surface or volume (`MaterialDesc::surface`).
-    User,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Side {
-    Front,
-    Back,
-    Both,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Blend {
-    Normal,
-    Additive,
-    Subtractive,
-    Multiply,
-    None,
-}
-
-/// A colour `map`: which texture (an id the host binds with
-/// `Renderer3D::upload_texture` or `set_texture_view`) and how it is sampled.
-#[derive(Clone, Debug, PartialEq)]
-pub struct MapDesc {
-    pub texture: u32,
-    /// three's `Texture.matrix` (offset, repeat, rotation, center), rows of a 3x2.
-    pub transform: [f32; 6],
-    /// 0 clamp, 1 repeat, 2 mirror.
-    pub wrap_s: u8,
-    pub wrap_t: u8,
-    /// three's `flipY` (images and surfaces): sample at `1 - v`.
-    pub flip_y: bool,
-    pub mag_nearest: bool,
-    pub min_nearest: bool,
-    /// Anisotropic filtering: 0 off, then 4x, 8x, 16x.
-    pub anisotropy: u8,
-}
-
-#[derive(Clone, Debug)]
-pub struct MaterialDesc {
-    pub kind: MaterialKind,
-    /// Linear RGB (decoded from core's gamma-encoded colour, as three's
-    /// `setRGB(.., SRGBColorSpace)` does).
-    pub color: Vec3,
-    pub opacity: f32,
-    pub roughness: f32,
-    pub metalness: f32,
-    pub emissive: Vec3,
-    pub env_intensity: f32,
-    /// Phong specular colour (linear) and shininess.
-    pub specular: Vec3,
-    pub shininess: f32,
-    pub map: Option<MapDesc>,
-    /// three's latched `transparent`: blended and sorted back to front.
-    pub transparent: bool,
-    pub depth_write: bool,
-    /// Whether the author said so.
-    pub depth_write_set: bool,
-    pub depth_test: bool,
-    pub side: Side,
-    pub blend: Blend,
-    pub wireframe: bool,
-    pub vertex_colors: bool,
-    pub flat: bool,
-    pub tone_mapped: bool,
-    pub visible: bool,
-    pub alpha_test: f32,
-    pub size: f32,
-    pub size_attenuation: bool,
-    pub fog: bool,
-    /// Physical: clearcoat layer (0 off) and its roughness.
-    pub clearcoat: f32,
-    pub clearcoat_roughness: f32,
-    /// Physical: transmission (0 off), thickness, ior, attenuation distance
-    /// (infinite when unset) and colour (linear).
-    pub transmission: f32,
-    pub thickness: f32,
-    pub ior: f32,
-    pub attenuation_distance: f32,
-    pub attenuation_color: Vec3,
-    /// `lineDashed`: (dashSize, gapSize, scale).
-    pub dash: Option<[f32; 3]>,
-    /// Toon: `gradientMap` (sampled at `(dotNL * 0.5 + 0.5, 0)`, red channel).
-    pub gradient_map: Option<MapDesc>,
-    /// `polygonOffset`: (factor, units), GL's sense (positive pushes away).
-    pub polygon_offset: Option<(f32, f32)>,
-    /// A user shader (v5).
-    pub surface: Option<SurfaceDesc>,
-    /// The maps beside `map` (v5): normal, roughness, metalness, emission, ao, alpha.
-    pub maps: [Option<MapDesc>; 6],
-    /// `normalScale` (x, y), ao intensity.
-    pub map_scale: [f32; 3],
-    /// Standard and physical: how much of the scene it mirrors in its plane (0 none), and the height over the plane
-    /// a reflection fades out by (0 never).
-    pub mirror: f32,
-    pub mirror_fade: f32,
-    /// The layers beyond three's core set (v6).
-    pub layers: Layers,
-    /// Standard and physical: partial changes painted over the material, bottom first (v8).
-    pub stack: Vec<StackLayer>,
-}
-
-/// The most layers a material's stack holds.
-pub const MAX_STACK: usize = 8;
-
-/// Where on a surface a stack layer lands.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum LayerWhere {
-    #[default]
-    All,
-    /// The rim the camera sees edge-on (N·V low).
-    Rim,
-    /// What faces the camera (N·V high).
-    Facing,
-    /// The lower part of the mesh, by its own bounds.
-    Bottom,
-}
-
-/// How a stack layer breaks up inside its region.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum LayerPattern {
-    #[default]
-    Even,
-    Noise,
-    /// The picture's luminance times its alpha.
-    Picture,
-}
-
-/// One partial change over a material: each slot moves by `strength` × region × pattern × its amount.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct StackLayer {
-    pub place: LayerWhere,
-    pub pattern: LayerPattern,
-    pub strength: f32,
-    /// 0–1: how far the region reaches.
-    pub spread: f32,
-    /// Noise: features per unit of the mesh's own space; picture: tiles across the UVs.
-    pub scale: f32,
-    pub seed: f32,
-    pub picture: Option<MapDesc>,
-    /// Linear colour and how far toward it; `None` leaves the colour.
-    pub color: Option<(Vec3, f32)>,
-    /// How far toward fully rough and fully metal, 0 none.
-    pub roughness: f32,
-    pub metal: f32,
-}
-
-fn read_stack(r: &mut Reader) -> Result<Vec<StackLayer>, String> {
-    let n = r.u()? as usize;
-    if n > MAX_STACK {
-        return Err(format!("a material's stack has {n} layers, at most {MAX_STACK}"));
-    }
-    let unit = |v: f32, fallback: f32| or(v, fallback).clamp(0.0, 1.0);
-    (0..n)
-        .map(|_| {
-            let kinds = r.u()?;
-            let place = match kinds & 15 {
-                0 => LayerWhere::All,
-                1 => LayerWhere::Rim,
-                2 => LayerWhere::Facing,
-                3 => LayerWhere::Bottom,
-                k => return Err(format!("stack layer region {k}")),
-            };
-            let pattern = match kinds >> 4 {
-                0 => LayerPattern::Even,
-                1 => LayerPattern::Noise,
-                2 => LayerPattern::Picture,
-                k => return Err(format!("stack layer pattern {k}")),
-            };
-            let strength = unit(r.f()?, 1.0);
-            let spread = unit(r.f()?, 0.5);
-            let scale = or(r.f()?, if pattern == LayerPattern::Picture { 1.0 } else { 4.0 }).max(0.0);
-            let seed = or(r.f()?, 0.0);
-            let picture = read_map(r)?;
-            let color = r.color()?;
-            let amount = unit(r.f()?, 1.0);
-            Ok(StackLayer {
-                place,
-                pattern,
-                strength,
-                spread,
-                scale,
-                seed,
-                picture: if pattern == LayerPattern::Picture { picture } else { None },
-                color: color.map(|c| (linear_rgb(c), amount)),
-                roughness: unit(r.f()?, 0.0),
-                metal: unit(r.f()?, 0.0),
-            })
-        })
-        .collect()
-}
-
-/// Where a map, roughness, normal or displacement source reads from.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub enum Source {
-    #[default]
-    Uv,
-    /// The texture, projected along the mesh's own axes.
-    Triplanar,
-    /// Procedural: scale, octaves, seed, kind (0 fbm, 1 ridged, 2 turbulence, 3 cells).
-    Noise([f32; 4]),
-}
-
-/// Physical: sheen, anisotropy, iridescence; any lit material: displacement and the sources.
-#[derive(Clone, Debug, Default)]
-pub struct Layers {
-    /// Linear, times its weight; black is none.
-    pub sheen: Vec3,
-    pub sheen_roughness: f32,
-    /// Strength (0 off) and rotation in radians.
-    pub anisotropy: f32,
-    pub anisotropy_rotation: f32,
-    pub anisotropy_map: Option<MapDesc>,
-    /// Strength (0 off), the film's ior, its thickness range in nm.
-    pub iridescence: f32,
-    pub iridescence_ior: f32,
-    pub iridescence_thickness: [f32; 2],
-    pub iridescence_map: Option<MapDesc>,
-    pub displacement_map: Option<MapDesc>,
-    /// Scale, bias.
-    pub displacement: [f32; 2],
-    /// Map, roughness, normal, displacement.
-    pub sources: [Source; 4],
-    pub triplanar_sharpness: f32,
-    /// A noise map's colours at 0 and 1, linear, with alpha.
-    pub noise_colors: [Vec4; 2],
-}
-
-fn read_layers(r: &mut Reader, physical: bool) -> Result<Layers, String> {
-    let sheen_color = r.color()?;
-    let sheen = r.f()?;
-    let sheen_roughness = or(r.f()?, 1.0);
-    let anisotropy = or(r.f()?, 0.0);
-    let anisotropy_rotation = or(r.f()?, 0.0).to_radians();
-    let anisotropy_map = read_map(r)?;
-    let iridescence = or(r.f()?, 0.0);
-    let iridescence_ior = or(r.f()?, 1.3);
-    let iridescence_thickness = [or(r.f()?, 100.0), or(r.f()?, 400.0)];
-    let iridescence_map = read_map(r)?;
-    let displacement_map = read_map(r)?;
-    let displacement = [or(r.f()?, 1.0), or(r.f()?, 0.0)];
-    let mut sources = [Source::Uv; 4];
-    for s in &mut sources {
-        let kind = r.u()?;
-        let v = [r.f()?, r.f()?, r.f()?, r.f()?];
-        *s = match kind {
-            1 => Source::Triplanar,
-            2 => Source::Noise(v),
-            _ => Source::Uv,
-        };
-    }
-    let triplanar_sharpness = or(r.f()?, 4.0);
-    let lo = r.color()?.unwrap_or(Vec4::new(0.0, 0.0, 0.0, 1.0));
-    let hi = r.color()?.unwrap_or(Vec4::ONE);
-    // three's `sheen` weighs `sheenColor`; either alone turns it on.
-    let sheen = match (sheen_color, sheen.is_nan()) {
-        (None, true) => Vec3::ZERO,
-        (c, _) => c.map(linear_rgb).unwrap_or(Vec3::ONE) * or(sheen, 1.0).max(0.0),
-    };
-    Ok(Layers {
-        sheen: if physical { sheen } else { Vec3::ZERO },
-        sheen_roughness: sheen_roughness.clamp(0.0001, 1.0),
-        anisotropy: if physical { anisotropy } else { 0.0 },
-        anisotropy_rotation,
-        anisotropy_map,
-        iridescence: if physical { iridescence.clamp(0.0, 1.0) } else { 0.0 },
-        iridescence_ior,
-        iridescence_thickness,
-        iridescence_map,
-        displacement_map,
-        displacement,
-        sources,
-        triplanar_sharpness: triplanar_sharpness.max(1.0),
-        noise_colors: [lo, hi].map(|c| linear_rgb(c).extend(c.w)),
-    })
-}
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum DrawKind {
     Mesh,
@@ -567,11 +281,14 @@ pub struct ParticlesDesc {
 pub struct Draw {
     pub kind: DrawKind,
     pub geometry: GeometryDesc,
+    /// The mesh's own, then one for each of `parts`.
     pub materials: Vec<MaterialDesc>,
-    /// Whether the descriptor was a material array (three then draws by the
-    /// geometry's groups, and nothing for a geometry without groups).
-    pub material_array: bool,
+    /// The named parts of the geometry with a material of their own.
+    pub parts: Vec<String>,
     pub world: Mat4,
+    /// How many metres a unit of the geometry's own space is along each axis, by the file it came from: a scene's scale
+    /// is its author's, and isn't in it.
+    pub unit: Vec3,
     /// Per-instance local matrices (an `InstancedMesh`), or empty.
     pub instances: Vec<Mat4>,
     /// Per-instance linear colours.
@@ -735,6 +452,8 @@ pub struct Scene {
     /// stream refers to (hidden draws included): what the renderer keeps.
     pub geometry_defs: Vec<(u32, GeometryDesc)>,
     pub geometry_refs: Vec<u32>,
+    /// Textures the host will not draw with again.
+    pub dropped_textures: Vec<u32>,
     /// What the scene's GPU programs keep (v5).
     pub programs: Vec<GpuProgramDesc>,
 }
@@ -745,7 +464,7 @@ pub fn srgb_to_linear(c: f32) -> f32 {
     if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
 }
 
-fn linear_rgb(c: Vec4) -> Vec3 {
+pub(crate) fn linear_rgb(c: Vec4) -> Vec3 {
     Vec3::new(srgb_to_linear(c.x), srgb_to_linear(c.y), srgb_to_linear(c.z))
 }
 
@@ -796,19 +515,19 @@ fn rotation_of(m: &Mat4) -> Quat {
 
 // ─── Decoder ─────────────────────────────────────────────────────────────────
 
-struct Reader<'a> {
+pub(crate) struct Reader<'a> {
     refs: Vec<u32>,
     w: &'a [u32],
     i: usize,
 }
 
 impl Reader<'_> {
-    fn u(&mut self) -> Result<u32, String> {
+    pub(crate) fn u(&mut self) -> Result<u32, String> {
         let v = *self.w.get(self.i).ok_or("scene stream truncated")?;
         self.i += 1;
         Ok(v)
     }
-    fn f(&mut self) -> Result<f32, String> {
+    pub(crate) fn f(&mut self) -> Result<f32, String> {
         Ok(f32::from_bits(self.u()?))
     }
     fn v3(&mut self) -> Result<Vec3, String> {
@@ -828,7 +547,7 @@ impl Reader<'_> {
         Ok(s.to_vec())
     }
     /// A colour slot: flag, then gamma-encoded RGBA.
-    fn color(&mut self) -> Result<Option<Vec4>, String> {
+    pub(crate) fn color(&mut self) -> Result<Option<Vec4>, String> {
         let has = self.u()? != 0;
         let c = self.v4()?;
         Ok(has.then_some(c))
@@ -845,18 +564,40 @@ impl Reader<'_> {
         }
         (0..n).map(|_| read(self)).collect()
     }
-    fn segments(&mut self) -> Result<Segments, String> {
-        let kind = self.u()?;
-        let v = [self.f()?, self.f()?, self.f()?];
-        Ok(match kind {
-            1 => Segments::Scalar(v[0]),
-            2 => Segments::Tuple(v),
-            _ => Segments::Unset,
-        })
+    fn text(&mut self) -> Result<String, String> {
+        let n = self.u()? as usize;
+        let words = self.words(n.div_ceil(4))?;
+        let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).take(n).collect();
+        String::from_utf8(bytes).map_err(|_| "scene stream: a name is no text".into())
+    }
+    fn n<const N: usize>(&mut self) -> Result<[f64; N], String> {
+        let mut out = [0.0; N];
+        for v in &mut out {
+            *v = self.f()? as f64;
+        }
+        Ok(out)
+    }
+    fn counts<const N: usize>(&mut self) -> Result<[u32; N], String> {
+        let mut out = [0; N];
+        for v in &mut out {
+            *v = self.u()?;
+        }
+        Ok(out)
+    }
+    fn flag(&mut self) -> Result<bool, String> {
+        Ok(self.u()? != 0)
+    }
+    fn turn(&mut self) -> Result<Turn, String> {
+        let [start, sweep] = self.n()?;
+        Ok(Turn { start, sweep })
+    }
+    fn affine(&mut self) -> Result<Affine, String> {
+        let columns = [self.n()?, self.n()?, self.n()?, self.n()?];
+        Ok(Affine::columns(columns[0], columns[1], columns[2], columns[3]))
     }
 }
 
-fn or(v: f32, d: f32) -> f32 {
+pub(crate) fn or(v: f32, d: f32) -> f32 {
     if v.is_nan() { d } else { v }
 }
 
@@ -936,58 +677,93 @@ impl Transform {
     }
 }
 
+fn read_outline(r: &mut Reader) -> Result<Outline, String> {
+    Ok(match r.u()? {
+        0 => {
+            let [smooth, segments] = r.counts()?;
+            Outline::Points { points: r.list(|r| r.n())?, smooth: smooth != 0, segments }
+        }
+        1 => Outline::Circle { radius: r.n()?, segments: r.u()? },
+        _ => {
+            let [w, h, corner_radius] = r.n()?;
+            Outline::Rect { size: [w, h], corner_radius, segments: r.u()? }
+        }
+    })
+}
+
+/// All filled in: what a shape has unset is the encoder's to say.
+fn read_shape(r: &mut Reader, kind: u32) -> Result<Shape, String> {
+    Ok(match kind {
+        0 => {
+            let [w, h, d, corner_radius] = r.n()?;
+            Shape::Box { size: [w, h, d], corner_radius, segments: r.counts()? }
+        }
+        1 => Shape::Sphere { radius: r.n()?, segments: r.counts()?, turn: r.turn()?, latitude: r.turn()?, capped: r.flag()? },
+        2 => Shape::Plane { size: r.n()?, segments: r.counts()? },
+        3 => {
+            let [top, bottom, height] = r.n()?;
+            Shape::Cylinder { top, bottom, height, segments: r.counts()?, turn: r.turn()?, capped: r.flag()? }
+        }
+        5 => {
+            let [radius, thickness] = r.n()?;
+            Shape::Torus { radius, thickness, segments: r.counts()?, turn: r.turn()?, capped: r.flag()? }
+        }
+        6 => {
+            let [radius, thickness] = r.n()?;
+            Shape::TorusKnot { radius, thickness, segments: r.counts()?, windings: r.n()? }
+        }
+        7 => {
+            let [radius] = r.n()?;
+            Shape::Circle { radius, segments: r.u()?, turn: r.turn()? }
+        }
+        8 => {
+            let [radius, inner] = r.n()?;
+            Shape::Ring { radius, inner, segments: r.counts()?, turn: r.turn()? }
+        }
+        10 => {
+            let [radius, height] = r.n()?;
+            Shape::Capsule { radius, height, segments: r.counts()? }
+        }
+        11 => {
+            let [shape, detail] = r.counts()?;
+            let [radius] = r.n()?;
+            Shape::Polyhedron { shape, radius, detail }
+        }
+        12 => {
+            let [smooth, steps, segments] = r.counts()?;
+            Shape::Lathe { smooth: smooth != 0, steps, segments, turn: r.turn()?, capped: r.flag()?, points: r.list(|r| r.n())? }
+        }
+        13 => {
+            let [closed, even, capped, along, around] = r.counts()?;
+            let [radius] = r.n()?;
+            Shape::Tube { points: r.list(|r| r.n())?, closed: closed != 0, radius, segments: [along, around], even: even != 0, capped: capped != 0 }
+        }
+        _ => {
+            let [depth] = r.n()?;
+            let bevel = match r.flag()? {
+                true => {
+                    let [size, thickness, offset] = r.n()?;
+                    Some(Bevel { size, thickness, offset, segments: r.u()? })
+                }
+                false => None,
+            };
+            Shape::Extrude { depth, bevel, outline: r.list(read_outline)? }
+        }
+    })
+}
+
 fn read_geometry(r: &mut Reader) -> Result<GeometryDesc, String> {
+    let from = r.i;
     let ty = r.u()?;
     Ok(match ty {
-        0 => GeometryDesc::Box { w: or(r.f()?, 1.0), h: or(r.f()?, 1.0), d: or(r.f()?, 1.0), seg: r.segments()? },
-        1 => GeometryDesc::Sphere {
-            radius: or(r.f()?, 1.0),
-            seg: r.segments()?,
-            start: or(r.f()?, 0.0),
-            sweep: or(r.f()?, 360.0),
-            lat_start: or(r.f()?, 0.0),
-            lat_sweep: or(r.f()?, 180.0),
-        },
-        2 => GeometryDesc::Plane { w: or(r.f()?, 1.0), h: or(r.f()?, 1.0), seg: r.segments()? },
-        3 | 4 => {
-            // Cylinder: [top, bottom] radii (core's `cylinderRadii`); cone: one radius.
-            let (top, bottom) = if ty == 3 {
-                (or(r.f()?, 1.0), or(r.f()?, 1.0))
-            } else {
-                (0.0, or(r.f()?, 1.0))
-            };
-            GeometryDesc::Cylinder {
-                top,
-                bottom,
-                height: or(r.f()?, 1.0),
-                seg: r.segments()?,
-                capped: r.u()? != 0,
-                start: or(r.f()?, 0.0),
-                sweep: or(r.f()?, 360.0),
-            }
+        0..=3 | 5..=8 | 10..=13 | 18 => {
+            let flags = r.u()?;
+            let shape = read_shape(r, ty)?;
+            let place = if flags & 1 != 0 { Some(r.affine()?) } else { None };
+            let part = if flags & 2 != 0 { r.text()? } else { String::new() };
+            let faces = if flags & 4 != 0 { r.list(|r| Ok((r.u()?, r.text()?)))? } else { Vec::new() };
+            GeometryDesc::Shape(Box::new(ShapeDesc { shape, place, part, faces, words: r.w[from..r.i].to_vec() }))
         }
-        5 => GeometryDesc::Torus {
-            radius: or(r.f()?, 1.0),
-            tube: or(r.f()?, 0.4),
-            seg: r.segments()?,
-            start: or(r.f()?, 0.0),
-            sweep: or(r.f()?, 360.0),
-        },
-        6 => GeometryDesc::TorusKnot {
-            radius: or(r.f()?, 1.0),
-            tube: or(r.f()?, 0.4),
-            seg: r.segments()?,
-            p: or(r.f()?, 2.0),
-            q: or(r.f()?, 3.0),
-        },
-        7 => GeometryDesc::Circle { radius: or(r.f()?, 1.0), seg: r.segments()?, start: or(r.f()?, 0.0), sweep: or(r.f()?, 360.0) },
-        8 => GeometryDesc::Ring {
-            outer: or(r.f()?, 1.0),
-            inner: or(r.f()?, 0.5),
-            seg: r.segments()?,
-            start: or(r.f()?, 0.0),
-            sweep: or(r.f()?, 360.0),
-        },
         9 => {
             let flags = r.u()?;
             let n = r.u()? as usize;
@@ -1019,19 +795,10 @@ fn read_geometry(r: &mut Reader) -> Result<GeometryDesc, String> {
                     });
                 }
             }
+            if flags & 128 != 0 {
+                b.parts = r.list(|r| Ok(Group { start: r.u()?, count: r.u()?, part: r.text()? }))?;
+            }
             GeometryDesc::Buffer(b)
-        }
-        10 => GeometryDesc::Capsule { radius: or(r.f()?, 0.5), height: or(r.f()?, 1.0), seg: r.segments()? },
-        11 => GeometryDesc::Polyhedron { shape: r.u()?, radius: or(r.f()?, 1.0), detail: or(r.f()?, 0.0) },
-        12 => {
-            let n = r.u()? as usize;
-            let points = r.floats(n * 2)?.chunks_exact(2).map(|c| [c[0], c[1]]).collect();
-            GeometryDesc::Lathe { points, seg: r.segments()?, start: or(r.f()?, 0.0), sweep: or(r.f()?, 360.0) }
-        }
-        13 => {
-            let n = r.u()? as usize;
-            let points = r.floats(n * 3)?.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
-            GeometryDesc::Tube { points, closed: r.u()? != 0, radius: or(r.f()?, 1.0), seg: r.segments()? }
         }
         14 => {
             let threshold = or(r.f()?, 1.0);
@@ -1058,7 +825,7 @@ fn read_geometry(r: &mut Reader) -> Result<GeometryDesc, String> {
 
 fn read_texture_use(r: &mut Reader) -> Result<TextureUse, String> {
     Ok(match r.u()? {
-        1 => read_map(r)?.map_or(TextureUse::None, TextureUse::Map),
+        1 => TextureUse::Map(read_picture(r)?),
         2 => {
             let at = r.resource()?;
             let sampler = r.u()? as u8;
@@ -1101,7 +868,7 @@ fn read_environment(r: &mut Reader) -> Result<(EnvDesc, Option<Light>), String> 
     Ok((EnvDesc { source, intensity, weight, rotation }, sun))
 }
 
-fn read_shader(r: &mut Reader) -> Result<ShaderUse, String> {
+pub(crate) fn read_shader(r: &mut Reader) -> Result<ShaderUse, String> {
     Ok(ShaderUse {
         program: r.u()?,
         time: r.f()?,
@@ -1167,169 +934,32 @@ fn read_program(r: &mut Reader) -> Result<GpuProgramDesc, String> {
     })
 }
 
-/// A texture slot: flag, id, three's uv matrix (2 rows), sampler flags.
-fn read_map(r: &mut Reader) -> Result<Option<MapDesc>, String> {
-    let has_map = r.u()? != 0;
-    let texture = r.u()?;
-    let transform = [r.f()?, r.f()?, r.f()?, r.f()?, r.f()?, r.f()?];
-    let map_flags = r.u()?;
-    Ok(has_map.then_some(MapDesc {
-        texture,
-        transform,
-        wrap_s: (map_flags & 3) as u8,
-        wrap_t: ((map_flags >> 2) & 3) as u8,
-        flip_y: map_flags & 16 != 0,
-        mag_nearest: map_flags & 32 != 0,
-        min_nearest: map_flags & 64 != 0,
-        anisotropy: ((map_flags >> 7) & 3) as u8,
-    }))
-}
-
-fn read_material(r: &mut Reader) -> Result<MaterialDesc, String> {
-    let ty = r.u()?;
-    let color = r.color()?;
-    let opacity = r.f()?;
-    let roughness = r.f()?;
-    let metalness = r.f()?;
-    let emission = r.color()?;
-    let emission_strength = or(r.f()?, 1.0);
-    let env_intensity = or(r.f()?, 1.0);
-    let flags = r.u()?;
-    let faces = r.u()?;
-    let blend = r.u()?;
-    let alpha_test = or(r.f()?, 0.0);
-    let size = r.f()?;
-    let specular = r.color()?;
-    let shininess = or(r.f()?, 30.0);
-    let map = read_map(r)?;
-    let clearcoat = or(r.f()?, 0.0);
-    let clearcoat_roughness = or(r.f()?, 0.0);
-    let transmission = or(r.f()?, 0.0);
-    let thickness = or(r.f()?, 0.0);
-    let ior = or(r.f()?, 1.5);
-    let attenuation_distance = or(r.f()?, f32::INFINITY);
-    let attenuation_color = r.color()?.map(linear_rgb).unwrap_or(Vec3::ONE);
-    let dash = [or(r.f()?, 3.0), or(r.f()?, 1.0), or(r.f()?, 1.0)];
-    let gradient_map = read_map(r)?;
-    let polygon_offset = (or(r.f()?, 0.0), or(r.f()?, 0.0));
-    // v5: the other maps, and a user shader.
-    let mut maps: [Option<MapDesc>; 6] = Default::default();
-    let mut map_scale = [1.0; 3];
-    if r.u()? != 0 {
-        for m in &mut maps {
-            *m = read_map(r)?;
-        }
-        map_scale = [or(r.f()?, 1.0), or(r.f()?, 1.0), or(r.f()?, 1.0)];
-    }
-    let mirror = or(r.f()?, 0.0);
-    let mirror_fade = or(r.f()?, 0.0);
-    let surface = if matches!(ty, 15 | 16) {
-        Some(SurfaceDesc { shader: read_shader(r)?, mirror: r.u()? != 0, reach: or(r.f()?, 0.0), steps: r.u()?, volume: ty == 16 })
-    } else {
-        None
-    };
-    // v6: sheen, anisotropy, iridescence, displacement, triplanar and noise sources.
-    let layers = if r.u()? != 0 { read_layers(r, ty == 2)? } else { Layers::default() };
-    // v8: the stack, behind its flag.
-    let stack = if flags & 4096 != 0 { read_stack(r)? } else { Vec::new() };
-
-    let kind = match ty {
-        0 => MaterialKind::Basic,
-        3 | 4 => MaterialKind::Phong,
-        5 => MaterialKind::Normal,
-        6 => MaterialKind::Points,
-        7 | 8 => MaterialKind::Line,
-        9 => MaterialKind::Sprite,
-        10 => MaterialKind::Shadow,
-        11 => MaterialKind::Toon,
-        13 => MaterialKind::Depth,
-        15 | 16 => MaterialKind::User,
-        _ => MaterialKind::Standard,
-    };
-    // A colour's alpha stands in for `opacity` when that is unset.
-    let color_alpha = color.map(|c| c.w).unwrap_or(1.0);
-    let opacity_v = if opacity.is_nan() { color_alpha } else { opacity };
-    // three's `needsBlending`: explicit flag, opacity < 1, a translucent colour.
-    let explicit_transparent = flags & 1 != 0;
-    let physical = ty == 2;
-    let transmission = if physical { transmission } else { 0.0 };
-    let blends =
-        explicit_transparent || ty == 16 || (ty == 15 && blend != 0) || maps[5].is_some() || (!opacity.is_nan() && opacity < 1.0) || color_alpha < 1.0 || transmission > 0.0;
-    let default_color = match kind {
-        MaterialKind::Shadow => Vec3::ZERO,
-        _ => Vec3::ONE,
-    };
-    Ok(MaterialDesc {
-        kind,
-        color: color.map(linear_rgb).unwrap_or(default_color),
-        opacity: opacity_v,
-        roughness: or(roughness, 1.0),
-        metalness: or(metalness, 0.0),
-        emissive: emission.map(linear_rgb).unwrap_or(Vec3::ZERO) * emission_strength,
-        env_intensity,
-        specular: match ty {
-            3 => Vec3::ZERO,
-            _ => specular.map(linear_rgb).unwrap_or(Vec3::splat(srgb_to_linear(0x11 as f32 / 255.0))),
-        },
-        // Lambert has no specular lobe at all (not even Phong's Fresnel
-        // with a black specular colour); -1 marks it.
-        shininess: if ty == 3 { -1.0 } else { shininess.max(1e-4) },
-        map,
-        // A shadow material is always transparent in three.
-        transparent: blends || kind == MaterialKind::Shadow,
-        depth_write: if flags & 256 != 0 { flags & 512 != 0 } else { !blends },
-        depth_write_set: flags & 256 != 0,
-        depth_test: flags & 128 == 0,
-        // A volume draws its far side, so a camera inside it still sees it.
-        side: match faces {
-            _ if ty == 16 => Side::Back,
-            1 => Side::Back,
-            2 => Side::Both,
-            _ => Side::Front,
-        },
-        blend: match blend {
-            1 => Blend::Additive,
-            2 => Blend::Subtractive,
-            3 => Blend::Multiply,
-            4 => Blend::None,
-            _ => Blend::Normal,
-        },
-        wireframe: flags & 4 != 0,
-        vertex_colors: flags & 8 != 0,
-        flat: flags & 16 != 0,
-        tone_mapped: flags & 32 == 0,
-        visible: flags & 64 == 0,
-        alpha_test,
-        size: or(size, 1.0),
-        size_attenuation: flags & 1024 == 0,
-        fog: true,
-        clearcoat: if physical { clearcoat.clamp(0.0, 1.0) } else { 0.0 },
-        clearcoat_roughness,
-        transmission,
-        thickness,
-        // Standard's fixed F0 of 0.04 is ior 1.5.
-        ior: if physical { ior } else { 1.5 },
-        attenuation_distance,
-        attenuation_color,
-        dash: (ty == 8).then_some(dash),
-        gradient_map: if ty == 11 { gradient_map } else { None },
-        polygon_offset: (flags & 2048 != 0).then_some(polygon_offset),
-        surface,
-        maps,
-        map_scale,
-        mirror: if matches!(ty, 1 | 2) { mirror.max(0.0) } else { 0.0 },
-        mirror_fade: mirror_fade.max(0.0),
-        layers,
-        stack: if matches!(ty, 1 | 2) { stack } else { Vec::new() },
-    })
-}
-
 struct Frame {
     world: Mat4,
     visible: bool,
 }
 
 /// Decodes a scene stream (see `docs-3d-renderer.md`).
+/// What is going to be drawn (`Shared3D::prepare`): each kind of drawable with a material, and what the frame does with them all.
+pub(crate) fn read_looks(words: &[u32], each: &mut dyn FnMut(&[u32], DrawKind, MaterialDesc)) -> Result<u32, String> {
+    let mut r = Reader { refs: Vec::new(), w: words, i: 0 };
+    let does = r.u()?;
+    for _ in 0..r.u()? {
+        let from = r.i;
+        let kind = match r.u()? {
+            0 => DrawKind::Mesh,
+            1 => DrawKind::Points,
+            2 => DrawKind::Line(0),
+            3 => DrawKind::Sprite,
+            4 => DrawKind::Particles,
+            k => return Err(format!("look {k}")),
+        };
+        let material = read_material(&mut r)?;
+        each(&words[from..r.i], kind, material);
+    }
+    Ok(does)
+}
+
 pub fn decode(words: &[u32]) -> Result<Scene, String> {
     let mut r = Reader { refs: Vec::new(), w: words, i: 0 };
     if r.u()? != MAGIC {
@@ -1474,16 +1104,13 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
             }
             5..=9 => {
                 let geometry = if op == 9 { GeometryDesc::SpriteQuad } else { read_geometry(&mut r)? };
-                let mut materials = Vec::new();
-                let mut material_array = false;
-                if op == 5 {
-                    let n = r.u()?;
-                    material_array = n != 1;
-                    for _ in 0..n {
+                let mut materials = vec![read_material(&mut r)?];
+                let mut parts = Vec::new();
+                if matches!(op, 5 | 6) {
+                    for _ in 0..r.u()? {
+                        parts.push(r.text()?);
                         materials.push(read_material(&mut r)?);
                     }
-                } else {
-                    materials.push(read_material(&mut r)?);
                 }
                 let mode = if op == 8 { r.u()? } else { 0 };
                 // A GPU geometry's own draw arguments (v5).
@@ -1521,8 +1148,9 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     },
                     geometry,
                     materials,
-                    material_array,
+                    parts,
                     world,
+                    unit: Vec3::ONE,
                     instances,
                     instance_colors,
                     cast_shadow: cast,
@@ -1555,8 +1183,9 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     kind: DrawKind::Particles,
                     geometry,
                     materials: vec![material],
-                    material_array: false,
+                    parts: Vec::new(),
                     world: top.0 * t.local(&top.0, false),
+                    unit: Vec3::ONE,
                     instances: Vec::new(),
                     instance_colors: Vec::new(),
                     cast_shadow: cast,
@@ -1580,10 +1209,11 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                 }
                 scene.draws.push(Draw {
                     kind: DrawKind::Volume,
-                    geometry: GeometryDesc::Box { w: size.x, h: size.y, d: size.z, seg: Segments::Unset },
+                    geometry: GeometryDesc::Volume(size),
                     materials: vec![material],
-                    material_array: false,
+                    parts: Vec::new(),
                     world: top.0 * t.local(&top.0, false),
+                    unit: Vec3::ONE,
                     instances: Vec::new(),
                     instance_colors: Vec::new(),
                     cast_shadow: false,
@@ -1612,6 +1242,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     };
                     let geometry = read_geometry(&mut r)?;
                     let material = read_material(&mut r)?;
+                    let unit = r.v3()?;
                     let mut places = Vec::new();
                     for _ in 0..r.u()? {
                         let m: [f32; 16] = r.floats(16)?.try_into().unwrap();
@@ -1637,8 +1268,9 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                         kind,
                         geometry,
                         materials: vec![material],
-                        material_array: false,
+                        parts: Vec::new(),
                         world: if places.len() == 1 { world * places[0] } else { world },
+                        unit: if unit.is_finite() && unit.min_element() > 0.0 { unit } else { Vec3::ONE },
                         instances: if places.len() == 1 { Vec::new() } else { places },
                         instance_colors: Vec::new(),
                         cast_shadow: cast,
@@ -1663,6 +1295,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
         scene.geometry_defs.push((id, read_geometry(&mut r)?));
     }
     scene.programs = r.list(read_program)?;
+    scene.dropped_textures = r.list(|r| r.u())?;
     scene.geometry_refs = r.refs;
     Ok(scene)
 }

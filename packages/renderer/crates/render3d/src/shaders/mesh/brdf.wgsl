@@ -46,13 +46,13 @@ fn brdf_ggx(l: vec3<f32>, v: vec3<f32>, n: vec3<f32>, m: Material) -> vec3<f32> 
     var vis = v_ggx_smith_correlated(alpha, dot_nl, dot_nv);
     var d = d_ggx(alpha, dot_nh);
     // @maps
-    if (feat(G_IRIDESCENCE)) {
-        f = mix(f, g_irid_fresnel, g_irid);
+    if (LAYERED && feat(G_FILM)) {
+        f = mix(f, g_film_fresnel, g_film);
     }
-    if (feat(G_ANISOTROPY)) {
+    if (LAYERED && feat(G_BRUSHED)) {
         let alpha_t = max(g_alpha_t, alpha);
-        let t = g_aniso_t;
-        let b = g_aniso_b;
+        let t = g_brushed_t;
+        let b = g_brushed_b;
         vis = v_ggx_smith_correlated_anisotropic(alpha_t, alpha, dot(t, v), dot(b, v), dot(t, l), dot(b, l), dot_nv, dot_nl);
         d = d_ggx_anisotropic(alpha_t, alpha, dot_nh, dot(t, h), dot(b, h));
     }
@@ -80,16 +80,6 @@ struct Scatter {
     multi: vec3<f32>,
 };
 
-// bsdfs.glsl: Blinn-Phong as three's MeshPhongMaterial evaluates it.
-fn brdf_blinn_phong(l: vec3<f32>, v: vec3<f32>, n: vec3<f32>, spec: vec3<f32>, shininess: f32) -> vec3<f32> {
-    let h = normalize(l + v);
-    let dot_nh = saturate(dot(n, h));
-    let dot_vh = saturate(dot(v, h));
-    let f = f_schlick(spec, 1.0, dot_vh);
-    let d = RECIPROCAL_PI * (shininess * 0.5 + 1.0) * pow(dot_nh, shininess);
-    return f * (0.25 * d);
-}
-
 fn multiscattering(n: vec3<f32>, v: vec3<f32>, spec: vec3<f32>, f90: f32, roughness: f32) -> Scatter {
     let dot_nv = saturate(dot(n, v));
     let fab = dfg(roughness, dot_nv);
@@ -106,8 +96,8 @@ fn environment_brdf(n: vec3<f32>, v: vec3<f32>, spec: vec3<f32>, f90: f32, rough
     return spec * fab.x + f90 * fab.y;
 }
 
-// BRDF_GGX_Clearcoat: F0 0.04, F90 1.
-fn brdf_ggx_clearcoat(l: vec3<f32>, v: vec3<f32>, n: vec3<f32>, roughness: f32) -> vec3<f32> {
+// A coat's highlight: F0 0.04, F90 1.
+fn brdf_coat(l: vec3<f32>, v: vec3<f32>, n: vec3<f32>, roughness: f32) -> vec3<f32> {
     let alpha = pow2(roughness);
     let h = normalize(l + v);
     let dot_nl = saturate(dot(n, l));

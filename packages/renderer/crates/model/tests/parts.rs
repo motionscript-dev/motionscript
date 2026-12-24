@@ -44,6 +44,21 @@ fn a_cutter_takes_the_part_it_cuts_and_not_the_first() {
 }
 
 #[test]
+fn a_cutter_takes_the_part_it_cuts_after_a_detail_step_as_well() {
+    let more = r#""worn":{"op":"bevel","of":"both","width":0.02,"faces":{"bevel":"edge"}},
+        "slot":{"op":"box","width":0.2,"height":0.2,"depth":4,"position":[1.5,0.5,0]},
+        "low":{"op":"box","width":0.2,"height":0.2,"depth":4,"position":[0.5,0.5,0]},
+        "cut":{"op":"subtract","from":"worn","cut":["slot"]},"left":{"op":"subtract","from":"worn","cut":["low"]}"#;
+    // The floor of a slot across the top.
+    let (right, left) = (made("cut", more), made("left", more));
+    assert_eq!(part(&right, [1.53, 0.4, 0.02]), part(&left, [0.53, 0.4, 0.02]), "one body gives the whole hole one name");
+    let own = |of: &str| made("cut", &format!(r#""worn":{{"op":"bevel","of":"{of}","width":0.02}},"cut":{{"op":"subtract","from":"worn","cut":["bar","pin"]}}"#));
+    assert_eq!(part(&own("wall"), [0.5, 0.1, 0.03]), "wall");
+    let two = made("cut", r#""w":{"op":"bevel","of":"wall","width":0.02},"r":{"op":"bevel","of":"roof","width":0.02},"near":{"op":"union","of":["w","r"]},"cut":{"op":"subtract","from":"near","cut":["bar"]}"#);
+    assert_eq!((part(&two, [0.5, 0.1, 0.03]), part(&two, [1.5, 0.1, 0.03])), ("wall", "roof"));
+}
+
+#[test]
 fn a_cutter_through_two_parts_is_split_where_they_meet() {
     let m = made("cut", r#""cut":{"op":"subtract","from":"both","cut":["bar"]}"#);
     for x in [0.02, 0.5, 0.98] {

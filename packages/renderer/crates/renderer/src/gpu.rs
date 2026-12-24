@@ -3,6 +3,7 @@
 //! filters). Everything is single-sample: shapes, paths and clips all carry
 //! analytic coverage, so there is no MSAA and no stencil.
 
+use ms_render3d::TextureKind;
 use wgpu::util::DeviceExt;
 
 #[cfg(feature = "native")]
@@ -24,6 +25,11 @@ const CLIP_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
 const SLOT: u64 = 512;
 /// Images and video frames: 8-bit, premultiplied, sRGB-encoded values.
 const IMAGE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+
+/// How a 3D map of `kind` is sampled, and its levels drawn.
+fn map_format(kind: TextureKind) -> wgpu::TextureFormat {
+    if kind == TextureKind::Color { wgpu::TextureFormat::Rgba8UnormSrgb } else { IMAGE_FORMAT }
+}
 
 /// Box-filters one mip level into the next (bilinear sample at the centre of
 /// each 2×2 block).
@@ -47,6 +53,31 @@ struct V { @builtin(position) pos: vec4f, @location(0) uv: vec2f }
     let c = textureLoad(src, vec2i(in.pos.xy), 0);
     return select(vec4f(0.0), vec4f(c.rgb / c.a, c.a), c.a > 0.0);
 }
+// A normal map: directions of length one, with the root of how much those a texel stands for differ in alpha
+// (`mean_normal` in ms-render3d's shared.rs, for a data texture).
+fn direction(rgb: vec3f) -> vec3f {
+    let n = rgb * 2.0 - 1.0;
+    let l = length(n);
+    return select(vec3f(0.0, 0.0, 1.0), n / l, l > 1e-4);
+}
+@fragment fn fs_normal(in: V) -> @location(0) vec4f {
+    let c = textureLoad(src, vec2i(in.pos.xy), 0);
+    return vec4f(direction(c.rgb / max(c.a, 1e-4)) * 0.5 + 0.5, 0.0);
+}
+@fragment fn fs_normal_mip(in: V) -> @location(0) vec4f {
+    // The four texels under this one, each at its centre.
+    let q = 0.25 * fwidth(in.uv);
+    var mean = vec3f(0.0);
+    var spread = 0.0;
+    for (var i = 0u; i < 4u; i++) {
+        let side = vec2f(f32(i & 1u), f32(i >> 1u)) * 2.0 - 1.0;
+        let t = textureSampleLevel(src, samp, in.uv + q * side, 0.0);
+        mean += direction(t.rgb) * 0.25;
+        spread += t.a * t.a * 0.25;
+    }
+    spread += max(1.0 - dot(mean, mean), 0.0);
+    return vec4f(direction(mean * 0.5 + 0.5) * 0.5 + 0.5, sqrt(spread));
+}
 "#;
 
 /// An uploaded image or video frame.
@@ -61,9 +92,9 @@ struct GpuImage {
     generation: u64,
 }
 
-/// An image as a 3D map: straight alpha, a mip chain filtered in linear light
-/// for sRGB maps (as `ms-render3d`'s own uploads and WebGL's generateMipmap),
-/// built on the GPU from the image store and rebuilt when the image changes.
+/// An image as a 3D map: straight alpha, with smaller levels averaged as its
+/// kind is (as `ms-render3d`'s own uploads), built on the GPU from the image
+/// store and rebuilt when the image changes.
 struct Map3d {
     tex: wgpu::Texture,
     generation: u64,
@@ -74,7 +105,7 @@ struct Map3d {
 struct Binding3d {
     tex: u32,
     image: u32,
-    srgb: bool,
+    kind: TextureKind,
     seen: u64,
 }
 
@@ -284,6 +315,8 @@ struct Pipelines {
     mip: wgpu::RenderPipeline,
     mip_srgb: wgpu::RenderPipeline,
     unpremul: wgpu::RenderPipeline,
+    normal: wgpu::RenderPipeline,
+    normal_mip: wgpu::RenderPipeline,
     comp: [wgpu::RenderPipeline; 3],
     comp_advanced: wgpu::RenderPipeline,
     blur: wgpu::RenderPipeline,
@@ -713,6 +746,8 @@ fn build_core(device: &wgpu::Device, format: wgpu::TextureFormat) -> Core {
     let mip = make("mip", &mip_pl, &mip_mod, "vs", "fs", &[], out_target(IMAGE_FORMAT), None, ms1);
     let mip_srgb = make("mip-srgb", &mip_pl, &mip_mod, "vs", "fs", &[], out_target(wgpu::TextureFormat::Rgba8UnormSrgb), None, ms1);
     let unpremul = make("unpremul", &mip_pl, &mip_mod, "vs", "fs_unpremul", &[], out_target(IMAGE_FORMAT), None, ms1);
+    let normal = make("map3d-normal", &mip_pl, &mip_mod, "vs", "fs_normal", &[], out_target(IMAGE_FORMAT), None, ms1);
+    let normal_mip = make("map3d-normal-mip", &mip_pl, &mip_mod, "vs", "fs_normal_mip", &[], out_target(IMAGE_FORMAT), None, ms1);
     let effect_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("effect"),
         entries: &[
@@ -797,7 +832,7 @@ fn build_core(device: &wgpu::Device, format: wgpu::TextureFormat) -> Core {
         sampler,
         sampler_nearest,
         image_sampler,
-        pipes: Pipelines { effects, prim, clip_mask, mip, mip_srgb, unpremul, comp, comp_advanced, blur, blit_surface, blit_rgba8, direct },
+        pipes: Pipelines { effects, prim, clip_mask, mip, mip_srgb, unpremul, normal, normal_mip, comp, comp_advanced, blur, blit_surface, blit_rgba8, direct },
         direct_formats,
     }
 }
@@ -852,7 +887,7 @@ pub struct Gpu {
     /// Per scene, the textures it takes from images (and surfaces).
     bindings3d: std::collections::HashMap<u32, Vec<Binding3d>>,
     /// 3D maps by (image, sRGB).
-    maps3d: std::collections::HashMap<(u32, bool), Map3d>,
+    maps3d: std::collections::HashMap<(u32, TextureKind), Map3d>,
     /// Bound when a draw run samples no image.
     no_image: wgpu::BindGroup,
     pub adapter_info: String,
@@ -878,6 +913,8 @@ pub struct Gpu {
     /// 3D user programs by id: added, and built.
     pending3d: std::collections::HashMap<u32, ms_render3d::ProgramSource>,
     programs3d: ms_render3d::Programs3D,
+    /// Held once a scene is known to come, for what is compiled before it does.
+    shared3d: Option<std::sync::Arc<ms_render3d::Shared3D>>,
     /// What scenes' user shaders could not do, until the host takes it.
     pub issues3d: Vec<String>,
     /// Declared last so it drops last: the browser loses every device of an instance that goes.
@@ -1079,6 +1116,7 @@ impl Gpu {
             fault,
             pending3d: Default::default(),
             programs3d: Default::default(),
+            shared3d: None,
             issues3d: Vec::new(),
             _instance: instance,
         })
@@ -1415,14 +1453,23 @@ impl Gpu {
     /// passes, and only again when the scene changes.
     pub fn set_scene3d(&mut self, id: u32, w: u32, h: u32, scene: ms_render3d::Scene) {
         self.ensure_image(id, w, h, 1);
-        let renderer = self
-            .scenes3d
-            .entry(id)
-            .or_insert_with(|| ms_render3d::Renderer3D::with_shared(&ms_render3d::Shared3D::get(&self.device, &self.queue), IMAGE_FORMAT));
+        self.unbind3d(id, &scene.dropped_textures);
+        let shared = self.shared3d.get_or_insert_with(|| ms_render3d::Shared3D::get(&self.device, &self.queue));
+        let renderer = self.scenes3d.entry(id).or_insert_with(|| ms_render3d::Renderer3D::with_shared(shared, IMAGE_FORMAT));
         renderer.set_scene(scene);
         if !self.dirty3d.contains(&id) {
             self.dirty3d.push(id);
         }
+    }
+
+    /// What the scenes on this device share: their pipelines, and what is known to be drawn before it is.
+    pub fn shared3d(&mut self) -> &ms_render3d::Shared3D {
+        self.shared3d.get_or_insert_with(|| ms_render3d::Shared3D::get(&self.device, &self.queue))
+    }
+
+    /// The same, if there has been any 3D.
+    pub fn known3d(&self) -> Option<&ms_render3d::Shared3D> {
+        self.shared3d.as_deref()
     }
 
     /// What scene `id` draws as this subframe; a change redraws it.
@@ -1442,6 +1489,10 @@ impl Gpu {
         self.config.format
     }
 
+    pub fn scenes3d(&self) -> impl Iterator<Item = &ms_render3d::Renderer3D> {
+        self.scenes3d.values()
+    }
+
     /// How many times image `id`'s content has changed (0 when it has none).
     pub fn image_generation(&self, id: u32) -> u64 {
         self.images.get(id as usize).and_then(|i| i.as_ref()).map_or(0, |i| i.generation)
@@ -1453,20 +1504,21 @@ impl Gpu {
 
     /// Scene `scene`'s texture `tex` is image `image` (an uploaded image or a
     /// surface), converted to a 3D map on the GPU.
-    pub fn scene3d_bind(&mut self, scene: u32, tex: u32, image: u32, srgb: bool) {
+    pub fn scene3d_bind(&mut self, scene: u32, tex: u32, image: u32, kind: u32) {
+        let kind = TextureKind::of(kind);
         let list = self.bindings3d.entry(scene).or_default();
         // The host binds again every frame; the same binding keeps its map and draws nothing new.
-        if list.iter().any(|b| b.tex == tex && b.image == image && b.srgb == srgb) {
+        if list.iter().any(|b| b.tex == tex && b.image == image && b.kind == kind) {
             return;
         }
         list.retain(|b| b.tex != tex);
-        list.push(Binding3d { tex, image, srgb, seen: 0 });
+        list.push(Binding3d { tex, image, kind, seen: 0 });
     }
 
     /// Scene `scene`'s texture `tex` from straight RGBA8 rows (a data texture).
-    pub fn scene3d_pixels(&mut self, scene: u32, tex: u32, rgba: &[u8], w: u32, h: u32, srgb: bool) {
+    pub fn scene3d_pixels(&mut self, scene: u32, tex: u32, rgba: &[u8], w: u32, h: u32, kind: u32) {
         if let Some(r) = self.scenes3d.get_mut(&scene) {
-            r.upload_texture(tex, rgba, w, h, srgb);
+            r.upload_texture(tex, rgba, w, h, TextureKind::of(kind));
             if !self.dirty3d.contains(&scene) {
                 self.dirty3d.push(scene);
             }
@@ -1495,25 +1547,25 @@ impl Gpu {
         for scene in scenes {
             let n = self.bindings3d[&scene].len();
             for k in 0..n {
-                let (image, srgb, tex, seen) = {
+                let (image, kind, tex, seen) = {
                     let b = &self.bindings3d[&scene][k];
-                    (b.image, b.srgb, b.tex, b.seen)
+                    (b.image, b.kind, b.tex, b.seen)
                 };
                 let Some(Some(img)) = self.images.get(image as usize) else { continue };
                 let generation = img.generation;
                 if generation == 0 {
                     continue;
                 }
-                let fresh = matches!(self.maps3d.get(&(image, srgb)), Some(m) if m.generation == generation);
+                let fresh = matches!(self.maps3d.get(&(image, kind)), Some(m) if m.generation == generation);
                 if !fresh {
-                    let old = self.maps3d.remove(&(image, srgb)).map(|m| m.tex);
-                    let tex = self.build_map3d(&mut enc, image, srgb, old);
-                    self.maps3d.insert((image, srgb), Map3d { tex, generation });
+                    let old = self.maps3d.remove(&(image, kind)).map(|m| m.tex);
+                    let tex = self.build_map3d(&mut enc, image, kind, old);
+                    self.maps3d.insert((image, kind), Map3d { tex, generation });
                     built = true;
                 }
                 if seen != generation {
-                    let format = if srgb { wgpu::TextureFormat::Rgba8UnormSrgb } else { IMAGE_FORMAT };
-                    let view = self.maps3d[&(image, srgb)].tex.create_view(&wgpu::TextureViewDescriptor {
+                    let format = map_format(kind);
+                    let view = self.maps3d[&(image, kind)].tex.create_view(&wgpu::TextureViewDescriptor {
                         format: Some(format),
                         ..Default::default()
                     });
@@ -1533,11 +1585,11 @@ impl Gpu {
     }
 
     /// Image `image` as a straight-alpha map with a full mip chain, each level
-    /// box-filtered from the one above (through an sRGB view for sRGB maps, so
-    /// the average is taken in linear light).
+    /// from the one above: a colour's through an sRGB view, so the average is
+    /// taken in linear light, a normal map's with what the average loses.
     /// `old` is the map this replaces: a surface redrawn every frame rebuilds
     /// its map every frame, into the same texture while the size holds.
-    fn build_map3d(&self, enc: &mut wgpu::CommandEncoder, image: u32, srgb: bool, old: Option<wgpu::Texture>) -> wgpu::Texture {
+    fn build_map3d(&self, enc: &mut wgpu::CommandEncoder, image: u32, kind: TextureKind, old: Option<wgpu::Texture>) -> wgpu::Texture {
         let img = self.images[image as usize].as_ref().unwrap();
         let (w, h) = (img.w.max(1), img.h.max(1));
         let mips = 32 - w.max(h).leading_zeros();
@@ -1559,7 +1611,7 @@ impl Gpu {
                 })
             }
         };
-        let format = if srgb { wgpu::TextureFormat::Rgba8UnormSrgb } else { IMAGE_FORMAT };
+        let format = map_format(kind);
         let level = |t: &wgpu::Texture, l: u32, f: wgpu::TextureFormat| {
             t.create_view(&wgpu::TextureViewDescriptor {
                 format: Some(f),
@@ -1595,8 +1647,12 @@ impl Gpu {
             pass.set_bind_group(0, &group, &[]);
             pass.draw(0..3, 0..1);
         };
-        step(&src0, &level(&tex, 0, IMAGE_FORMAT), &self.pipes.unpremul);
-        let pipe = if srgb { &self.pipes.mip_srgb } else { &self.pipes.mip };
+        let (first, pipe) = match kind {
+            TextureKind::Data => (&self.pipes.unpremul, &self.pipes.mip),
+            TextureKind::Color => (&self.pipes.unpremul, &self.pipes.mip_srgb),
+            TextureKind::Normal => (&self.pipes.normal, &self.pipes.normal_mip),
+        };
+        step(&src0, &level(&tex, 0, IMAGE_FORMAT), first);
         for l in 1..mips {
             step(&level(&tex, l - 1, format), &level(&tex, l, format), pipe);
         }
@@ -1621,7 +1677,8 @@ impl Gpu {
             };
             let view = img.tex.create_view(&Default::default());
             renderer.render(&mut enc, &view, img.w, img.h, &self.programs3d);
-            for issue in renderer.issues.drain(..) {
+            let shapes = renderer.shape_errors.drain(..).map(|(def, e)| format!("geometry {id} {def}: {e}"));
+            for issue in renderer.issues.drain(..).chain(shapes) {
                 if !self.issues3d.contains(&issue) {
                     self.issues3d.push(issue);
                 }
@@ -1752,7 +1809,32 @@ impl Gpu {
     pub fn drop_scene3d(&mut self, id: u32) {
         self.scenes3d.remove(&id);
         self.dirty3d.retain(|&d| d != id);
-        self.bindings3d.remove(&id);
+        if self.bindings3d.remove(&id).is_some() {
+            self.sweep_maps3d();
+        }
+    }
+
+    /// Scene `scene` will not draw with `textures` again.
+    fn unbind3d(&mut self, scene: u32, textures: &[u32]) {
+        if textures.is_empty() {
+            return;
+        }
+        if let Some(list) = self.bindings3d.get_mut(&scene) {
+            list.retain(|b| !textures.contains(&b.tex));
+        }
+        self.sweep_maps3d();
+    }
+
+    /// Lets go of the maps no scene binds.
+    fn sweep_maps3d(&mut self) {
+        let bindings = &self.bindings3d;
+        self.maps3d.retain(|&(image, kind), m| {
+            let bound = bindings.values().flatten().any(|b| b.image == image && b.kind == kind);
+            if !bound {
+                m.tex.destroy();
+            }
+            bound
+        });
     }
 
     pub fn free_image(&mut self, id: u32) {

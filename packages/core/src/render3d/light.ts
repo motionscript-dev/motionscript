@@ -61,7 +61,7 @@ export interface SpotLightData3D extends LightCommon3D {
     shadow?: Shadow3D;
 }
 
-/** A glowing rectangle (softbox, strip light, window): the nicest soft light physically, but only with `standard`/`physical` materials and it casts no shadows. Named for what it is, not three's internal "rectArea", and `Rect` already means something else here. */
+/** A glowing rectangle (softbox, strip light, window): the nicest soft light, but it lights only lit materials and casts no shadows. Named for what it is, not three's internal "rectArea", and `Rect` already means something else here. */
 export interface AreaLightData3D extends LightCommon3D {
     type: "area";
     width?: number;

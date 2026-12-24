@@ -68,7 +68,7 @@ fn mesh(@builtin(global_invocation_id) id: vec3u) {
         });
         ctx.draw(new Graphics3D()
             .box({ width: 1.2, height: 1.2, depth: 1.2, position: [-2.4, 0, 0], rotation: [0, 30, 0], material: Mat.shader('fn surface(in: SurfaceIn) -> Surface { var s = new_surface(in); s.color = sample_weave(in.uv).rgb; return s; }', { textures: { weave } }) })
-            .mesh(Geo.gpu({ vertices: hills.buffers.verts }), Mat.standard({ color: '#6f8f55', roughness: 0.9 }), { position: [2.4, -0.2, 0] })
+            .mesh(Geo.gpu({ vertices: hills.buffers.verts }), Mat.lit({ fill: '#6f8f55', roughness: 0.9 }), { position: [2.4, -0.2, 0] })
             .particles({
                 count: 60, from: ring.buffers.dots, sort: 'depth',
                 material: Mat.shader('fn vertex(in: VertexIn) -> Vertex { var v = new_vertex(in); let d = dots[in.instance]; v.position = billboard(in.position, d.position, 0.3); v.color = palette(d.hue, vec3f(0.5), vec3f(0.5), vec3f(1.0), vec3f(0.0, 0.33, 0.67)); return v; }\nfn shade(in: SurfaceIn) -> vec4f { return vec4f(in.color, smoothstep(0.5, 0.45, length(in.uv - 0.5)) * 0.8); }', { buffers: { dots: ring.buffers.dots }, transparent: true, depthWrite: false, reach: 2 }),

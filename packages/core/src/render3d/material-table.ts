@@ -1,0 +1,209 @@
+import type { PropertyEditor } from "@/attributes/properties/decorator";
+import type { Brushed3D, Coat3D, Film3D, Glass3D, MaterialBasics3D, MaterialCommon3D, MaterialMaps3D, MaterialOptions3D, Mirror3D, Relief3D, Sheen3D } from "./material";
+
+/** What one value of a material is: what it may be, what it is unless said, and what a host edits it with. The checks, the tween and the editor all read this table. */
+export type MaterialField =
+    | { readonly kind: "number"; readonly default?: number; readonly min?: number; readonly max?: number; readonly step: number; readonly unit?: string }
+    /** Two numbers, or one for both. */
+    | { readonly kind: "pair"; readonly default?: number; readonly min?: number; readonly step: number; readonly unit?: string }
+    /** `unset` is what one that isn't given looks like, where a tween starts. */
+    | { readonly kind: "color"; readonly default?: string; readonly unset?: string }
+    | { readonly kind: "texture"; readonly holds: "color" | "data" }
+    | { readonly kind: "enum"; readonly options: readonly string[]; readonly default?: string }
+    | { readonly kind: "boolean" }
+    /** Checked where it is used. */
+    | { readonly kind: "other"; readonly editor?: string };
+
+type Fields<T> = { readonly [K in keyof Required<T>]: MaterialField };
+
+const share = (value: number): MaterialField => ({ kind: "number", default: value, min: 0, max: 1, step: 0.01 });
+const picture = (holds: "color" | "data" = "data"): MaterialField => ({ kind: "texture", holds });
+
+export const BASIC_FIELDS: Fields<MaterialBasics3D> = {
+    fill: { kind: "other", editor: "fills" },
+    roughness: share(1),
+    metalness: share(0),
+    opacity: share(1),
+    emission: { kind: "color", unset: "#000000" },
+    emissionStrength: { kind: "number", default: 1, min: 0, step: 0.1 },
+};
+
+export const COMMON_FIELDS: Fields<MaterialCommon3D> = {
+    opacity: share(1),
+    visible: { kind: "boolean" },
+    transparent: { kind: "boolean" },
+    alphaTest: share(0),
+    faces: { kind: "enum", options: ["front", "back", "both"], default: "front" },
+    wireframe: { kind: "boolean" },
+    blend: { kind: "enum", options: ["normal", "additive", "subtractive", "multiply", "none"], default: "normal" },
+    vertexColors: { kind: "boolean" },
+    toneMapped: { kind: "boolean" },
+    depthWrite: { kind: "boolean" },
+    depthTest: { kind: "boolean" },
+    polygonOffset: { kind: "boolean" },
+    polygonOffsetFactor: { kind: "number", step: 1 },
+    polygonOffsetUnits: { kind: "number", step: 1 },
+};
+
+const coat: Fields<Coat3D> = { amount: share(1), roughness: share(0) };
+const sheen: Fields<Sheen3D> = { amount: share(1), color: { kind: "color", default: "#ffffff" }, roughness: share(1) };
+const glass: Fields<Glass3D> = {
+    amount: share(1),
+    thickness: { kind: "number", default: 0, min: 0, step: 0.01, unit: "m" },
+    tint: { kind: "color", default: "#ffffff" },
+    tintDepth: { kind: "number", min: 0, step: 0.01, unit: "m" },
+};
+const brushed: Fields<Brushed3D> = { amount: share(1), angle: { kind: "number", default: 0, step: 1, unit: "°" }, map: picture() };
+const film: Fields<Film3D> = {
+    amount: share(1),
+    thickness: { kind: "pair", default: 400, min: 0, step: 10, unit: "nm" },
+    ior: { kind: "number", default: 1.3, min: 1, max: 3, step: 0.01 },
+    map: picture(),
+};
+const mirror: Fields<Mirror3D> = { amount: share(1), fade: { kind: "number", default: 0, min: 0, step: 0.1, unit: "m" } };
+const relief: Fields<Relief3D> = {
+    normal: { kind: "number", default: 1, step: 0.05 },
+    occlusion: share(1),
+    height: { kind: "number", default: 0, step: 0.01, unit: "m" },
+    level: share(0.5),
+};
+const maps: Fields<MaterialMaps3D> = {
+    color: picture("color"),
+    normal: picture(),
+    orm: picture(),
+    occlusion: picture(),
+    roughness: picture(),
+    metalness: picture(),
+    opacity: picture(),
+    emission: picture("color"),
+    height: picture(),
+    size: { kind: "pair", step: 0.05, unit: "m" },
+    repeat: { kind: "pair", default: 1, step: 0.1, unit: "×" },
+    offset: { kind: "pair", default: 0, step: 0.05 },
+    rotation: { kind: "number", default: 0, step: 1, unit: "°" },
+    projection: { kind: "enum", options: ["uv", "object", "world"], default: "uv" },
+    sharpness: { kind: "number", default: 4, min: 1, step: 0.5 },
+};
+
+export const MATERIAL_GROUPS = { maps, relief, coat, sheen, glass, brushed, film, mirror } as const satisfies { readonly [group: string]: Readonly<Record<string, MaterialField>> };
+export type MaterialGroup = keyof typeof MATERIAL_GROUPS;
+export const GROUP_NAMES = Object.keys(MATERIAL_GROUPS) as MaterialGroup[];
+
+export const OWN_FIELDS: { readonly [K in Exclude<keyof MaterialOptions3D, MaterialGroup | keyof MaterialCommon3D>]-?: MaterialField } = {
+    layers: { kind: "other", editor: "materialLayers3d" },
+    ior: { kind: "number", default: 1.5, min: 1, max: 3, step: 0.01 },
+    environment: { kind: "number", default: 1, min: 0, step: 0.05 },
+    shading: { kind: "enum", options: ["lit", "toon", "unlit"], default: "lit" },
+    ramp: picture(),
+    flat: { kind: "boolean" },
+};
+
+/** What a host edits a mesh's `material` with, group by group. */
+export function materialProperties(): Record<string, PropertyEditor> {
+    const out: Record<string, PropertyEditor> = {};
+    const editor = (field: MaterialField): PropertyEditor => {
+        if (field.kind === "other") return { kind: field.editor };
+        if (field.kind === "pair") return { ...field, kind: "number" };
+        return { ...field };
+    };
+    const all = (fields: Readonly<Record<string, MaterialField>>) => Object.fromEntries(Object.entries(fields).map(([key, field]) => [key, editor(field)]));
+    for (const group of GROUP_NAMES) out[group] = { kind: "object", properties: all(MATERIAL_GROUPS[group]) };
+    const { opacity: _own, ...common } = COMMON_FIELDS;
+    return { ...out, ...all(OWN_FIELDS), ...all(common) };
+}
+
+/** Where a value of the materials before engine 2 is said now; `null` where nothing drew it. */
+const MOVED: Readonly<Record<string, string | null>> = {
+    map: "maps.color",
+    alphaMap: "maps.opacity",
+    aoMap: "maps.occlusion",
+    aoMapIntensity: "relief.occlusion",
+    normalMap: "maps.normal",
+    normalScale: "relief.normal",
+    roughnessMap: "maps.roughness",
+    metalnessMap: "maps.metalness",
+    emissionMap: "maps.emission",
+    displacementMap: "maps.height",
+    displacementScale: "relief.height",
+    displacementBias: "relief.level",
+    envMapIntensity: "environment",
+    mirrorFade: "mirror.fade",
+    clearcoat: "coat.amount",
+    clearcoatRoughness: "coat.roughness",
+    transmission: "glass.amount",
+    transmissionDepth: "glass.thickness",
+    thickness: "glass.thickness",
+    tint: "glass.tint",
+    attenuationColor: "glass.tint",
+    attenuationDistance: "glass.tintDepth",
+    sheenColor: "sheen.color",
+    sheenRoughness: "sheen.roughness",
+    anisotropy: "brushed.amount",
+    anisotropyRotation: "brushed.angle",
+    anisotropyMap: "brushed.map",
+    iridescence: "film.amount",
+    iridescenceIOR: "film.ior",
+    iridescenceThicknessMin: "film.thickness",
+    iridescenceThicknessMax: "film.thickness",
+    iridescenceThicknessRange: "film.thickness",
+    iridescenceThicknessMap: "film.map",
+    gradientMap: "ramp",
+    envMap: null,
+    lightMap: null,
+    lightMapIntensity: null,
+    clearcoatMap: null,
+    clearcoatNormalMap: null,
+    clearcoatRoughnessMap: null,
+    transmissionMap: null,
+    thicknessMap: null,
+    specularMap: null,
+    matcap: null,
+    dithering: null,
+    params: null,
+};
+
+const SAID_DIFFERENTLY: Readonly<Record<string, string>> = {
+    color: "a surface's colour is `fill`",
+    unlit: "write `shading: \"unlit\"`",
+    toon: "write `shading: \"toon\"`",
+    shininess: "a tight highlight is a low `roughness`",
+    specular: "how much a surface reflects is its `ior`, and the colour of a metal's reflections its `fill`",
+    specularIntensity: "how much a surface reflects is its `ior`",
+    specularColor: "the colour of a metal's reflections is its `fill`",
+};
+
+/** `a.b` as an author writes it. */
+const written = (path: string) => path.split(".").reduceRight((inside, key) => (inside ? `${key}: { ${inside} }` : key), "");
+
+/** What to write in a material in place of `key`, which it had before engine 2; `undefined` for a key it never had. */
+export function movedOption(key: string): string | undefined {
+    if (key === "material") return "it is one already, so write what is in there beside its `fill`.";
+    if (Object.hasOwn(SAID_DIFFERENTLY, key)) return `${SAID_DIFFERENTLY[key]}.`;
+    const path = Object.hasOwn(MOVED, key) ? MOVED[key] : undefined;
+    if (path === undefined) return undefined;
+    return path === null ? "it drew nothing, so leave it out." : `it is now \`${written(path)}\`.`;
+}
+
+/** The entries a mesh had before engine 2, and what one might take for them, with what to write instead. A torus has a `thickness`. */
+export const MOVED_FROM_MESH: Readonly<Record<string, string>> = {
+    ...Object.fromEntries(Object.entries(MOVED).filter(([key, path]) => path !== null && key !== "thickness").map(([key, path]) => [key, `it is now \`material: { ${written(path!)} }\`.`])),
+    ...Object.fromEntries(["wireframe", "faces", "vertexColors", "blend", "ior", "layers"].map((key) => [key, `it is now \`material: { ${key} }\`.`])),
+    color: "a mesh's colour is its `fill`.",
+    override: "it is now `parts`, by the same names.",
+    mirror: "it is now `material: { mirror: { amount } }`.",
+    sheen: "it is now `material: { sheen: { color } }`.",
+    shading: "it is now `material: { flat: true }`.",
+    unlit: "write `material: { shading: \"unlit\" }`.",
+    toon: "write `material: { shading: \"toon\" }`.",
+};
+
+/** The kinds of material there were before engine 2, with what to write instead. */
+export const MOVED_KINDS: Readonly<Record<string, string>> = {
+    basic: "write `Mat.lit({ shading: \"unlit\", … })`",
+    standard: "write `Mat.lit({ … })`",
+    physical: "write `Mat.lit({ … })`, whose `coat`, `sheen`, `glass`, `brushed` and `film` are what it had",
+    phong: "write `Mat.lit({ … })`; a tight highlight is a low `roughness`",
+    lambert: "write `Mat.lit({ roughness: 1, … })`",
+    toon: "write `Mat.lit({ shading: \"toon\", … })`",
+    matcap: "write `Mat.shader(…)`, whose `fn shade` returns the picture's colour for `in.normal`",
+};

@@ -1,3 +1,4 @@
+import { Solid } from '@/render3d/solid/solid';
 import { describe, expect, it } from 'vitest';
 import { Canvas3D as Canvas3DComponent } from "@/components/builtins/three/canvas3d";
 import { Box3D, Model3D } from "@/components/builtins/three/three";
@@ -133,37 +134,27 @@ describe('post', () => {
 describe('a mesh’s material entries', () => {
     const material = (props: object) => resolveMaterialShorthand3D(props);
 
-    it('stays standard until one asks for more', () => {
-        expect(material({ fill: 'red', roughness: 0.2 })).toEqual({ type: 'standard', color: 'red', roughness: 0.2 });
-        expect(material({ clearcoat: 1 })).toEqual({ type: 'physical', clearcoat: 1 });
-        expect(material({ transmission: 0.9, ior: 1.5, transmissionDepth: 2, tint: 'blue' }))
-            .toEqual({ type: 'physical', transmission: 0.9, ior: 1.5, thickness: 2, attenuationColor: 'blue', attenuationDistance: 2 });
-        expect(material({ toon: true, fill: 'red' })).toEqual({ type: 'toon', color: 'red' });
-    });
-
-    it('mirrors the scene where asked, on a standard or physical surface', () => {
-        expect(material({ fill: 'black', roughness: 0.1, mirror: 0.8, mirrorFade: 3 })).toEqual({ type: 'standard', color: 'black', roughness: 0.1, mirror: 0.8, mirrorFade: 3 });
-        expect(material({ clearcoat: 1, mirror: 1 })).toEqual({ type: 'physical', clearcoat: 1, mirror: 1 });
-        const [op] = new Graphics3D().plane({ width: 8, height: 8, mirror: 1 }).ops();
-        expect((op as { geometry: object }).geometry).toEqual({ type: 'plane', width: 8, height: 8 });
+    it('is the six values and what `material` says', () => {
+        expect(material({ fill: 'red', roughness: 0.2 })).toEqual({ type: 'lit', fill: 'red', roughness: 0.2 });
+        expect(material({ roughness: 0.1, material: { mirror: { amount: 0.8, fade: 3 } } })).toEqual({ type: 'lit', roughness: 0.1, mirror: { amount: 0.8, fade: 3 } });
     });
 
     it('is a WGSL surface where one is given, over the rest', () => {
         const source = 'fn surface(in: SurfaceIn) -> Surface { return new_surface(in); }';
         expect(material({ fill: 'red', opacity: 0.5, surface: { source, uniforms: { k: 1 }, textures: [{ name: 'map', src: 'a.png' }] } }))
             .toEqual({ type: 'surface', opacity: 0.5, source, language: 'wgsl', contract: 1, uniforms: { k: 1 }, textures: { map: 'a.png' } });
-        expect(material({ surface: { source: '' } })).toEqual({ type: 'standard' });
+        expect(material({ surface: { source: '' } })).toEqual({ type: 'lit' });
     });
 
     it('keeps the entries out of the geometry', () => {
-        const [op] = new Graphics3D().box({ width: 2, clearcoat: 1, toon: false } as never).ops();
-        expect((op as { geometry: object }).geometry).toEqual({ type: 'box', width: 2 });
+        const [op] = new Graphics3D().box({ width: 2, material: { coat: {} }, parts: { top: {} } }).ops();
+        expect((op as { geometry: object }).geometry).toEqual(Solid.box({ width: 2 }));
     });
 
     it('leaves a shape the entries that are its own', () => {
         const [op] = new Graphics3D().torus({ radius: 1, thickness: 0.2 }).ops();
-        expect((op as { geometry: object }).geometry).toEqual({ type: 'torus', radius: 1, thickness: 0.2 });
-        expect((op as { material: object }).material).toEqual({ type: 'standard' });
+        expect((op as { geometry: object }).geometry).toEqual(Solid.torus({ radius: 1, thickness: 0.2 }));
+        expect((op as { material: object }).material).toEqual({ type: 'lit' });
     });
 });
 

@@ -20,6 +20,9 @@ pub(super) struct PipeKey {
     pub(super) shape: VertexShape,
     /// The frame reflects something here (mirror or `ssr`): off, `REFLECTIONS` compiles that shading out.
     pub(super) reflections: bool,
+    /// What its materials have, compiled out where they don't: `MAPPED` and `LAYERED` in `mesh/frame.wgsl`.
+    pub(super) mapped: bool,
+    pub(super) layered: bool,
 }
 
 /// The pass a pipeline draws in.
@@ -81,8 +84,8 @@ impl Shared3D {
             Into::Marked => ("fs_marked", vec![color, target(MARKS_FORMAT, marks_blend(key.blend))]),
             Into::Prepass => ("fs_prepass", vec![target(NORMAL_FORMAT, None), target(DISTANCE_FORMAT, None)]),
         };
-        let reflections = format!("{prefix}REFLECTIONS");
-        let constants = [(reflections.as_str(), if key.reflections { 1.0 } else { 0.0 })];
+        let switches = [("REFLECTIONS", key.reflections), ("MAPPED", key.mapped), ("LAYERED", key.layered)].map(|(name, on)| (format!("{prefix}{name}"), on as u32 as f64));
+        let constants = switches.each_ref().map(|(name, on)| (name.as_str(), *on));
         self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("r3d-mesh"),
             layout: Some(layout),
@@ -164,7 +167,7 @@ impl Shared3D {
         });
         self.id_pipelines
             .borrow_mut()
-            .entry(PipeKey { blend: 0, depth_write: true, depth_test: true, into: Into::Scene, reflections: false, ..key })
+            .entry(PipeKey { blend: 0, depth_write: true, depth_test: true, into: Into::Scene, reflections: false, mapped: false, layered: false, ..key })
             .or_insert_with(|| self.make_id_pipeline(key, &self.pipe_layout, module, "vs_main", "fs_id"))
             .clone()
     }

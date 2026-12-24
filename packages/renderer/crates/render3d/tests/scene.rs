@@ -2,24 +2,40 @@
 //! hand-written scene stream through the decoder.
 
 use glam::{Mat4, Quat, Vec3, Vec4};
-use ms_render3d::geometry::{self, Segments};
+use ms_model::shapes::{Shape, Turn};
+use ms_render3d::geometry::{self, MeshData};
 use ms_render3d::renderer;
-use ms_render3d::scene::{self, DrawKind, GeometryDesc, LightKind, MaterialKind, PostDesc};
+use ms_render3d::scene::{self, DrawKind, GeometryDesc, ShapeDesc, LightKind, MaterialKind, PostDesc};
+
+fn plain(shape: Shape) -> ShapeDesc {
+    ShapeDesc { shape, place: None, part: String::new(), faces: Vec::new(), words: Vec::new() }
+}
+
+fn cuboid() -> Shape {
+    Shape::Box { size: [1.0; 3], corner_radius: 0.0, segments: [1; 3] }
+}
 
 #[test]
-fn primitive_counts_match_three() {
-    let b = geometry::box_geometry(1.0, 1.0, 1.0, 1.0, 1.0, 1.0);
-    assert_eq!((b.vertex_count(), b.element_count(), b.groups.len()), (24, 36, 6));
-    // SphereGeometry(1, 32, 16): (32+1)*(16+1) vertices, poles single triangles.
-    let s = geometry::sphere(1.0, 32.0, 16.0, 0.0, std::f32::consts::TAU, 0.0, std::f32::consts::PI);
-    assert_eq!(s.vertex_count(), 33 * 17);
-    assert_eq!(s.element_count(), (32 * 16 * 2 - 2 * 32) * 3);
-    let c = geometry::cylinder(1.0, 1.0, 1.0, 32.0, 1.0, false, 0.0, std::f32::consts::TAU);
-    assert_eq!((c.vertex_count(), c.groups.len()), (33 * 2 + 2 * (32 + 33), 3));
-    let t = geometry::torus(1.0, 0.4, 16.0, 48.0, std::f32::consts::TAU, 0.0, std::f32::consts::TAU);
-    assert_eq!((t.vertex_count(), t.element_count()), (17 * 49, 16 * 48 * 6));
-    assert_eq!(Segments::Scalar(2.7).of(&[1.0, 1.0]), vec![2.0, 2.0]);
-    assert_eq!(Segments::Tuple([4.0, f32::NAN, f32::NAN]).of(&[32.0, 16.0]), vec![4.0, 16.0]);
+fn a_shape_answers_to_its_faces_and_parts() {
+    let names = |d: &ShapeDesc| MeshData::of_shape(d).unwrap().groups.iter().map(|g| (g.part.clone(), g.count)).collect::<Vec<_>>();
+    let pipe = Shape::Cylinder { top: 1.0, bottom: 1.0, height: 1.0, segments: [32, 1], turn: Turn::FULL, capped: true };
+    let count = |n: u32| n * 3;
+    assert_eq!(names(&plain(pipe.clone())), [("side".into(), count(64)), ("top".into(), count(32)), ("bottom".into(), count(32))]);
+    let top = ms_model::shapes::FACES.iter().position(|f| *f == "top").unwrap() as u32;
+    let named = ShapeDesc { part: "can".into(), faces: vec![(top, "lid".into())], ..plain(pipe) };
+    assert_eq!(names(&named), [("can".into(), count(64)), ("lid".into(), count(32)), ("can".into(), count(32))]);
+}
+
+#[test]
+fn a_mirrored_shape_still_faces_out() {
+    use ms_model::math::Affine;
+    let place = Affine::columns([-2.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [3.0, 0.0, 0.0]);
+    let m = MeshData::of_shape(&ShapeDesc { place: Some(place), ..plain(cuboid()) }).unwrap();
+    assert_eq!(m.bounds().unwrap(), (Vec3::new(2.0, -0.5, -0.5), Vec3::new(4.0, 0.5, 0.5)));
+    for t in m.indices.as_ref().unwrap().chunks_exact(3) {
+        let [a, b, c] = [t[0], t[1], t[2]].map(|i| Vec3::from(m.positions[i as usize]));
+        assert!((b - a).cross(c - a).dot(Vec3::from(m.normals[t[0] as usize])) > 0.0);
+    }
 }
 
 #[test]
@@ -50,33 +66,20 @@ impl W {
         }
         self
     }
+    fn ball(&mut self, r: f32) -> &mut Self { self.u(1).u(0).f(r).f(r).f(r).u(32).u(16).f(0.0).f(360.0).f(0.0).f(180.0).u(1) }
+    fn cube(&mut self) -> &mut Self { self.u(0).u(0).f(1.0).f(1.0).f(1.0).f(0.0).u(1).u(1).u(1) }
     /// v9: nothing around the scene, and neither air nor effects.
     fn bare(&mut self) -> &mut Self { self.u(0).f(f32::NAN).u(0).u(0).u(0) }
+    /// A lit (0), unlit (1) or toon (2) material with nothing but a colour and roughness.
     fn material(&mut self, ty: u32, color: [f32; 4]) -> &mut Self {
-        self.material_with(ty, color, 0, [f32::NAN; 2])
+        self.common(ty, color, 0).lit(0)
     }
-    fn material_with(&mut self, ty: u32, color: [f32; 4], flags: u32, offset: [f32; 2]) -> &mut Self {
-        self.material_mirror(ty, color, flags, offset, [f32::NAN; 2])
+    fn common(&mut self, ty: u32, color: [f32; 4], flags: u32) -> &mut Self {
+        self.u(ty).u(flags).color(Some(color)).f(f32::NAN).u(0).f(f32::NAN)
     }
-    fn material_mirror(&mut self, ty: u32, color: [f32; 4], flags: u32, offset: [f32; 2], mirror: [f32; 2]) -> &mut Self {
-        // v6: no layers
-        self.material_core(ty, color, flags, offset, mirror).u(0)
-    }
-    fn material_core(&mut self, ty: u32, color: [f32; 4], flags: u32, offset: [f32; 2], mirror: [f32; 2]) -> &mut Self {
-        self.u(ty).color(Some(color)).f(f32::NAN).f(0.4).f(f32::NAN).color(None).f(f32::NAN).f(f32::NAN)
-            .u(flags).u(0).u(0).f(f32::NAN).f(f32::NAN).color(None).f(f32::NAN)
-            .u(0).u(0).f(1.0).f(0.0).f(0.0).f(0.0).f(1.0).f(0.0).u(0)
-            // v2: clearcoat, roughness, transmission, thickness, ior, attenuation distance + colour,
-            // dash, gap, scale, gradient map slot
-            .f(f32::NAN).f(f32::NAN).f(f32::NAN).f(f32::NAN).f(f32::NAN).f(f32::NAN).color(None)
-            .f(f32::NAN).f(f32::NAN).f(f32::NAN)
-            .u(0).u(0).f(1.0).f(0.0).f(0.0).f(0.0).f(1.0).f(0.0).u(0)
-            // v4: polygonOffset factor, units
-            .f(offset[0]).f(offset[1])
-            // v5: no other maps
-            .u(0)
-            // v7: mirror strength, fade
-            .f(mirror[0]).f(mirror[1])
+    /// Roughness, metalness, emission and its strength, environment, ior, which groups follow.
+    fn lit(&mut self, groups: u32) -> &mut Self {
+        self.f(0.4).f(0.0).color(None).f(1.0).f(1.0).f(1.5).u(groups)
     }
 }
 
@@ -96,13 +99,15 @@ fn decodes_a_scene_stream() {
     // directional light with shadow at (3, 4, 0)
     w.u(3).u(2).color(None).f(2.0).color(None).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).f(f32::NAN)
         .u(0).f(0.0).f(0.0).f(0.0).u(1).f(f32::NAN).f(f32::NAN).f(f32::NAN).f(f32::NAN).u(1).f(3.0).f(4.0).f(0.0);
-    // mesh: box 2x1x1, unset segments, standard translucent red, at x=1
-    w.u(5).u(0).f(2.0).f(f32::NAN).f(f32::NAN).u(0).f(f32::NAN).f(f32::NAN).f(f32::NAN);
-    w.u(1).material(1, [1.0, 0.0, 0.0, 0.5]);
+    // mesh: box 2x1x1, plain, one part, lit translucent red, at x=1
+    w.u(5).u(0).u(0).f(2.0).f(1.0).f(1.0).f(0.0).u(1).u(1).u(1);
+    w.material(0, [1.0, 0.0, 0.0, 0.5]).u(0);
     w.u(1).f(1.0).f(0.0).f(0.0);
     w.u(2);
     w.u(0).u(0); // no geometry defs, no GPU programs
+    w.u(2).u(6).u(8); // textures to let go of
     let s = scene::decode(&w.0).expect("decodes");
+    assert_eq!(s.dropped_textures, [6, 8]);
     assert!(s.settings.shadows);
     let panel = scene::PanelDesc { position: Vec3::new(0.0, 3.0, 1.0), width: 2.0, height: 1.0, softness: 0.0, color: Vec3::X * 12.0 };
     let studio = scene::StudioDesc { floor: Vec3::ONE, backdrop: Vec3::ZERO, panels: vec![panel] };
@@ -117,7 +122,7 @@ fn decodes_a_scene_stream() {
     assert_eq!(d.kind, DrawKind::Mesh);
     assert!(d.world.w_axis.truncate().abs_diff_eq(Vec3::new(1.0, 2.0, 0.0), 1e-6));
     let m = &d.materials[0];
-    assert_eq!(m.kind, MaterialKind::Standard);
+    assert_eq!(m.kind, MaterialKind::Lit);
     assert!(m.transparent && !m.depth_write && (m.opacity - 0.5).abs() < 1e-6);
     assert!((m.roughness - 0.4).abs() < 1e-6);
 }
@@ -129,16 +134,16 @@ fn geometry_defs_and_refs() {
     w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).bare();
     w.u(2);
     // a mesh drawing def 7, and a hidden one drawing def 9 (still kept)
-    w.u(5).u(16).u(7).u(1).material(0, [1.0; 4]).u(0);
-    w.u(5).u(16).u(9).u(1).material(0, [1.0; 4]).u(32);
+    w.u(5).u(16).u(7).material(0, [1.0; 4]).u(0).u(0);
+    w.u(5).u(16).u(9).material(0, [1.0; 4]).u(0).u(32);
     // def 7 is new this frame: a sphere of radius 2
-    w.u(1).u(7).u(1).f(2.0).u(0).f(f32::NAN).f(f32::NAN).f(f32::NAN).f(f32::NAN).f(f32::NAN).f(f32::NAN).f(f32::NAN).u(0);
+    w.u(1).u(7).ball(2.0).u(0).u(0);
     let s = scene::decode(&w.0).expect("decodes");
     assert_eq!(s.draws.len(), 1);
     assert_eq!(s.draws[0].geometry, GeometryDesc::Ref(7));
     assert_eq!(s.geometry_refs, vec![7, 9]);
     assert_eq!(s.geometry_defs.len(), 1);
-    assert!(matches!(s.geometry_defs[0], (7, GeometryDesc::Sphere { radius, .. }) if radius == 2.0));
+    assert!(matches!(&s.geometry_defs[0], (7, GeometryDesc::Shape(d)) if matches!(d.shape, Shape::Sphere { radius: [2.0, ..], .. })));
 }
 
 #[test]
@@ -147,30 +152,14 @@ fn decodes_polygon_offset() {
     w.u(scene::MAGIC).u(scene::VERSION);
     w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).bare();
     w.u(2);
-    w.u(5).u(0).f(1.0).f(1.0).f(1.0).u(0).f(f32::NAN).f(f32::NAN).f(f32::NAN);
-    w.u(1).material_with(0, [1.0; 4], 2048, [1.0, 2.0]).u(0);
-    w.u(5).u(0).f(1.0).f(1.0).f(1.0).u(0).f(f32::NAN).f(f32::NAN).f(f32::NAN);
-    w.u(1).material_with(0, [1.0; 4], 0, [1.0, 2.0]).u(0);
-    w.u(0).u(0);
+    w.u(5).cube();
+    w.common(1, [1.0; 4], 512).f(1.0).f(2.0).lit(0).u(0).u(0);
+    w.u(5).cube();
+    w.material(1, [1.0; 4]).u(0).u(0);
+    w.u(0).u(0).u(0);
     let s = scene::decode(&w.0).expect("decodes");
     assert_eq!(s.draws[0].materials[0].polygon_offset, Some((1.0, 2.0)));
     assert_eq!(s.draws[1].materials[0].polygon_offset, None);
-}
-
-#[test]
-fn decodes_a_mirror_on_lit_materials_only() {
-    let mut w = W(Vec::new());
-    w.u(scene::MAGIC).u(scene::VERSION);
-    w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).bare();
-    w.u(3);
-    for ty in [1, 2, 0] {
-        w.u(5).u(2).f(4.0).f(4.0).u(0).f(f32::NAN).f(f32::NAN).f(f32::NAN);
-        w.u(1).material_mirror(ty, [1.0; 4], 0, [f32::NAN; 2], [0.6, 2.5]).u(0);
-    }
-    w.u(0).u(0);
-    let s = scene::decode(&w.0).expect("decodes");
-    let mirror = |i: usize| (s.draws[i].materials[0].mirror, s.draws[i].materials[0].mirror_fade);
-    assert_eq!((mirror(0), mirror(1), mirror(2).0), ((0.6, 2.5), (0.6, 2.5), 0.0));
 }
 
 #[test]
@@ -192,56 +181,53 @@ fn finds_the_plane_a_flat_mesh_lies_in() {
 }
 
 #[test]
-fn decodes_material_layers() {
-    let no_map = |w: &mut W| { w.u(0).u(0).f(1.0).f(0.0).f(0.0).f(0.0).f(1.0).f(0.0).u(0); };
-    let layers = |w: &mut W, ty: u32| {
-        w.u(1).material_core(ty, [1.0; 4], 0, [f32::NAN; 2], [f32::NAN; 2]).u(1);
-        // sheen colour (white, gamma-encoded), weight, roughness
-        w.color(Some([1.0; 4])).f(0.5).f(0.3);
-        // anisotropy 0.8 at 90 degrees, no map
-        w.f(0.8).f(90.0);
-        no_map(w);
-        // iridescence 1, ior, thickness range unset, no map
-        w.f(1.0).f(1.6).f(f32::NAN).f(f32::NAN);
-        no_map(w);
-        // displacement map slot, scale, bias
-        no_map(w);
-        w.f(0.2).f(f32::NAN);
-        // sources: map triplanar, roughness uv, normal noise, displacement noise
-        w.u(1).f(0.0).f(0.0).f(0.0).f(0.0);
-        w.u(0).f(0.0).f(0.0).f(0.0).f(0.0);
-        w.u(2).f(3.0).f(4.0).f(0.0).f(1.0);
-        w.u(2).f(2.0).f(1.0).f(0.5).f(3.0);
-        w.f(f32::NAN).color(None).color(Some([1.0, 0.0, 0.0, 1.0]));
-        w.u(0);
-    };
+fn decodes_every_group_of_a_lit_material() {
     let mut w = W(Vec::new());
     w.u(scene::MAGIC).u(scene::VERSION);
     w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).bare();
     w.u(2);
-    for ty in [2, 1] {
-        w.u(5).u(0).f(1.0).f(1.0).f(1.0).u(0).f(f32::NAN).f(f32::NAN).f(f32::NAN);
-        layers(&mut w, ty);
-    }
+    w.u(5).cube();
+    w.common(0, [1.0; 4], 0).lit(0x3FF);
+    // maps: along the mesh's axes; rows, sharpness; a normal and a roughness picture; colour, bump and height noise
+    w.u(1).f(2.0).f(0.0).f(0.1).f(0.0).f(3.0).f(0.2).f(6.0);
+    w.u(1 << 1 | 1 << 5).u(4).u(1 | 1 << 2 | 16).u(5).u(2 << 7);
+    w.u(1 | 1 << 2 | 1 << 3).f(3.0).f(4.0).f(0.0).f(1.0).f(1.0).f(1.0).f(0.0).f(0.0).f(2.0).f(1.0).f(0.5).f(3.0);
+    w.color(None).color(Some([1.0, 0.0, 0.0, 1.0]));
+    // relief, coat, sheen, glass, brushed, film, mirror
+    w.f(0.5).f(0.8).f(0.2).f(0.25);
+    w.f(1.0).f(0.1);
+    w.color(Some([1.0; 4])).f(0.5).f(0.3);
+    w.f(0.9).f(2.0).color(Some([0.0, 1.0, 0.0, 1.0])).f(3.0);
+    w.f(0.8).f(90.0);
+    w.f(1.0).f(1.6).f(100.0).f(400.0);
+    w.f(0.6).f(2.5);
+    // no layers, a ramp
+    w.u(0).u(9).u(0);
     w.u(0).u(0);
+    w.u(5).cube().material(0, [1.0; 4]).u(0).u(0);
+    w.u(0).u(0).u(0);
     let s = scene::decode(&w.0).expect("decodes");
-    let physical = &s.draws[0].materials[0].layers;
-    assert!(physical.sheen.abs_diff_eq(Vec3::splat(0.5), 1e-6));
-    assert_eq!(physical.sheen_roughness, 0.3);
-    assert_eq!(physical.anisotropy, 0.8);
-    assert!((physical.anisotropy_rotation - std::f32::consts::FRAC_PI_2).abs() < 1e-6);
-    assert_eq!((physical.iridescence, physical.iridescence_ior, physical.iridescence_thickness), (1.0, 1.6, [100.0, 400.0]));
-    assert_eq!(physical.displacement, [0.2, 0.0]);
-    assert_eq!(physical.sources[0], scene::Source::Triplanar);
-    assert_eq!(physical.sources[1], scene::Source::Uv);
-    assert_eq!(physical.sources[2], scene::Source::Noise([3.0, 4.0, 0.0, 1.0]));
-    assert_eq!(physical.triplanar_sharpness, 4.0);
-    assert!(physical.noise_colors[0].abs_diff_eq(Vec4::new(0.0, 0.0, 0.0, 1.0), 1e-6));
-    assert!(physical.noise_colors[1].abs_diff_eq(Vec4::new(1.0, 0.0, 0.0, 1.0), 1e-6));
-    // Sheen, anisotropy and iridescence are physical's; a standard material keeps the sources and displacement.
-    let standard = &s.draws[1].materials[0].layers;
-    assert_eq!((standard.sheen, standard.anisotropy, standard.iridescence), (Vec3::ZERO, 0.0, 0.0));
-    assert_eq!(standard.sources[3], scene::Source::Noise([2.0, 1.0, 0.5, 3.0]));
+    let m = &s.draws[0].materials[0];
+    assert_eq!((m.place.projection, m.place.metres, m.place.rows, m.place.sharpness), (scene::Projection::Object, false, [2.0, 0.0, 0.1, 0.0, 3.0, 0.2], 6.0));
+    let normal = m.maps.normal.unwrap();
+    assert_eq!((normal.texture, normal.wrap_s, normal.wrap_t, normal.flip_y), (4, 1, 1, true));
+    let roughness = m.maps.roughness.unwrap();
+    assert_eq!((roughness.texture, roughness.flip_y, roughness.anisotropy), (5, false, 2));
+    assert_eq!((m.maps.color, m.maps.opacity), (None, None));
+    assert_eq!(m.noise.of, [Some([3.0, 4.0, 0.0, 1.0]), None, Some([1.0, 1.0, 0.0, 0.0]), Some([2.0, 1.0, 0.5, 3.0])]);
+    assert_eq!(m.noise.colors, [Vec4::new(0.0, 0.0, 0.0, 1.0), Vec4::new(1.0, 0.0, 0.0, 1.0)]);
+    assert_eq!(m.relief, scene::Relief { normal: 0.5, occlusion: 0.8, height: 0.2, level: 0.25 });
+    assert!((m.reach() - 0.15).abs() < 1e-6);
+    assert_eq!(m.coat, scene::Coat { amount: 1.0, roughness: 0.1 });
+    assert_eq!(m.sheen, scene::Sheen { color: Vec3::splat(0.5), roughness: 0.3 });
+    assert_eq!(m.glass, scene::Glass { amount: 0.9, thickness: 2.0, tint: Vec3::Y, depth: 3.0 });
+    assert!(m.transparent && !m.depth_write);
+    assert!((m.brushed.angle - std::f32::consts::FRAC_PI_2).abs() < 1e-6 && m.brushed.amount == 0.8);
+    assert_eq!(m.film, scene::Film { amount: 1.0, ior: 1.6, thickness: [100.0, 400.0] });
+    assert_eq!(m.mirror, scene::Reflect { amount: 0.6, fade: 2.5 });
+    assert_eq!(m.ramp.map(|r| r.texture), Some(9));
+    let plain = &s.draws[1].materials[0];
+    assert!(!plain.transparent && plain.reach() == 0.0 && plain.maps == Default::default());
 }
 
 #[test]
@@ -259,7 +245,7 @@ fn decodes_a_panorama_and_the_built_in_post_passes() {
     w.u(3).f(f32::NAN).f(0.1).f(f32::NAN);
     w.u(4).color(Some([1.0, 0.0, 0.0, 0.5])).f(3.0);
     w.u(5).f(f32::NAN).f(6.0).f(f32::NAN);
-    w.u(0).u(0).u(0);
+    w.u(0).u(0).u(0).u(0);
     let scene::Scene { settings: s, lights, .. } = scene::decode(&w.0).expect("decodes");
     let env = &s.environments[0];
     assert_eq!((&env.source, env.intensity, env.weight), (&scene::EnvSource::Image(7), 1.5, 1.0));
@@ -297,20 +283,20 @@ fn decodes_a_models_parts() {
     w.0.extend(weights);
     w.u(1).u(1);
     (0..9).for_each(|_| { w.f(0.5); });
-    w.material(1, [1.0; 4]).u(1);
+    w.material(0, [1.0; 4]).f(0.01).f(0.01).f(0.02).u(1);
     place(&mut w, 0.0);
     w.u(7).u(2);
     (0..24).for_each(|k| { w.f(k as f32); });
     w.u(1).f(0.5);
     (0..6).for_each(|k| { w.f(k as f32); });
-    w.u(0).u(1).f(2.0).u(0).f(f32::NAN).f(f32::NAN).f(f32::NAN).f(f32::NAN).f(f32::NAN).f(f32::NAN).f(f32::NAN);
-    w.material(1, [1.0; 4]).u(2);
+    w.u(0).ball(2.0);
+    w.material(0, [1.0; 4]).f(0.0).f(f32::NAN).f(1.0).u(2);
     place(&mut w, 1.0);
     place(&mut w, 3.0);
     w.u(0);
     // a hidden model is read past
     w.u(10).u(32).u(0);
-    w.u(0).u(0);
+    w.u(0).u(0).u(0);
     let s = scene::decode(&w.0).expect("decodes");
     assert_eq!(s.draws.len(), 2);
     let pose = s.draws[0].deform.as_ref().unwrap();
@@ -322,6 +308,8 @@ fn decodes_a_models_parts() {
     assert!(s.draws[1].deform.is_none());
     assert_eq!(s.draws[1].instances.len(), 2);
     assert_eq!((s.draws[0].model, s.draws[1].model), (Some(0), Some(0)));
+    // A scale no file means is none.
+    assert_eq!((s.draws[0].unit, s.draws[1].unit), (Vec3::new(0.01, 0.01, 0.02), Vec3::ONE));
 }
 
 #[test]
@@ -331,38 +319,33 @@ fn decodes_a_material_stack() {
         w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).bare();
     };
     let mesh = |w: &mut W| {
-        w.u(5).u(0).f(1.0).f(1.0).f(1.0).u(0).f(f32::NAN).f(f32::NAN).f(f32::NAN);
+        w.u(5).cube();
     };
     // Bottom first: dirt (bottom, noise, a colour and roughness), then wear (rim, a picture, metal).
     let stack = |w: &mut W, layers: u32| {
         w.u(layers);
         for i in 0..layers {
             if i % 2 == 0 {
-                w.u(3 | (1 << 4)).f(0.8).f(f32::NAN).f(3.0).f(f32::NAN);
-                w.u(0).u(0).f(1.0).f(0.0).f(0.0).f(0.0).f(1.0).f(0.0).u(0);
+                w.u(3 | (1 << 4)).f(0.8).f(0.5).f(3.0).f(0.0);
+                w.u(0);
                 w.color(Some([1.0, 1.0, 1.0, 1.0])).f(0.5).f(0.6).f(0.0);
             } else {
-                w.u(1 | (2 << 4)).f(f32::NAN).f(0.7).f(2.0).f(0.0);
-                w.u(1).u(9).f(2.0).f(0.0).f(0.0).f(0.0).f(2.0).f(0.0).u(1 | (1 << 2) | 16);
+                w.u(1 | (2 << 4)).f(1.0).f(0.7).f(2.0).f(0.0);
+                w.u(1).u(9).u(1 | (1 << 2) | 16).f(2.0).f(0.0).f(0.0).f(0.0).f(2.0).f(0.0);
                 w.color(None).f(0.0).f(0.0).f(1.0);
             }
         }
     };
     let mut w = W(Vec::new());
     header(&mut w);
-    w.u(3);
-    // A standard and a basic material with a stack (the basic one drops it), and a standard one without.
-    for ty in [1, 0] {
-        mesh(&mut w);
-        w.u(1).material_core(ty, [1.0; 4], 4096, [f32::NAN; 2], [f32::NAN; 2]).u(0);
-        stack(&mut w, 2);
-        w.u(0);
-    }
+    w.u(1);
     mesh(&mut w);
-    w.u(1).material(1, [1.0; 4]).u(0);
+    w.common(0, [1.0; 4], 0).lit(256);
+    stack(&mut w, 2);
     w.u(0).u(0);
+    w.u(0).u(0).u(0);
     let s = scene::decode(&w.0).expect("decodes");
-    let layers = &s.draws[0].materials[0].stack;
+    let layers = &s.draws[0].materials[0].layers;
     assert_eq!(layers.len(), 2);
     let dirt = &layers[0];
     assert_eq!((dirt.place, dirt.pattern), (scene::LayerWhere::Bottom, scene::LayerPattern::Noise));
@@ -371,21 +354,18 @@ fn decodes_a_material_stack() {
     assert_eq!(dirt.picture, None);
     let wear = &layers[1];
     assert_eq!((wear.place, wear.pattern, wear.strength, wear.spread, wear.scale), (scene::LayerWhere::Rim, scene::LayerPattern::Picture, 1.0, 0.7, 2.0));
-    let picture = wear.picture.as_ref().expect("a picture");
+    let (picture, rows) = wear.picture.expect("a picture");
+    assert_eq!(rows, [2.0, 0.0, 0.0, 0.0, 2.0, 0.0]);
     assert_eq!((picture.texture, picture.wrap_s, picture.wrap_t, picture.flip_y), (9, 1, 1, true));
     assert_eq!((wear.color, wear.metal), (None, 1.0));
-    assert!(s.draws[1].materials[0].stack.is_empty());
-    assert!(s.draws[2].materials[0].stack.is_empty());
 
     // Past eight layers the stream is refused.
     let mut w = W(Vec::new());
     header(&mut w);
     w.u(1);
     mesh(&mut w);
-    w.u(1).material_core(1, [1.0; 4], 4096, [f32::NAN; 2], [f32::NAN; 2]).u(0);
+    w.common(0, [1.0; 4], 0).lit(256);
     stack(&mut w, 9);
-    w.u(0);
-    w.u(0).u(0);
     assert!(scene::decode(&w.0).is_err_and(|e| e.contains("at most 8")));
 }
 
@@ -420,26 +400,8 @@ fn reversed_depth_separates_thin_gaps() {
 }
 
 #[test]
-fn ported_generators_match_three_counts() {
-    // CapsuleGeometry(0.5, 1, 8, 16): (2·8 + 1 + 1) rows of 17.
-    let c = geometry::capsule(0.5, 1.0, 8.0, 16.0);
-    assert_eq!((c.vertex_count(), c.element_count()), (18 * 17, 17 * 16 * 6));
-    // Non-indexed polyhedra: faces · 4^detail triangles.
-    assert_eq!(geometry::polyhedron(2, 1.0, 0.0).vertex_count(), 20 * 3);
-    assert_eq!(geometry::polyhedron(0, 1.0, 1.0).vertex_count(), 4 * 4 * 3);
-    assert_eq!(geometry::polyhedron(3, 1.0, 0.0).vertex_count(), 36 * 3);
-    let ico = geometry::polyhedron(2, 2.0, 1.0);
-    assert!(ico.positions.iter().all(|p| (glam::Vec3::from(*p).length() - 2.0).abs() < 1e-5));
-    // LatheGeometry(3 points, 12): 13 columns of 3.
-    let l = geometry::lathe(&[[0.5, 0.0], [1.0, 1.0], [0.5, 2.0]], 12.0, 0.0, std::f32::consts::TAU);
-    assert_eq!((l.vertex_count(), l.element_count()), (39, 12 * 2 * 6));
-    // TubeGeometry(curve, 64, r, 8): 65 rings of 9; the ring centres follow the curve.
-    let t = geometry::tube(&[[0.0, 0.0, 0.0], [1.0, 1.0, 0.0], [2.0, 0.0, 0.0]], false, 64.0, 0.25, 8.0);
-    assert_eq!((t.vertex_count(), t.element_count()), (65 * 9, 64 * 8 * 6));
-    let ring0: glam::Vec3 = t.positions[..8].iter().map(|p| glam::Vec3::from(*p)).sum::<glam::Vec3>() / 8.0;
-    assert!(ring0.length() < 1e-3);
-    // EdgesGeometry(box): 12 edges; WireframeGeometry(box): 18 unique edges.
-    let b = geometry::box_geometry(1.0, 1.0, 1.0, 1.0, 1.0, 1.0);
+fn lines_over_a_box() {
+    let b = MeshData::of_shape(&plain(cuboid())).unwrap();
     assert_eq!(geometry::edges(&b, 1.0).vertex_count(), 24);
     assert_eq!(geometry::wireframe(&b).vertex_count(), 36);
 }

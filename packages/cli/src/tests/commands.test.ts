@@ -120,6 +120,23 @@ describe('motionscript', () => {
         expect(issues.find((i) => /sparkle/.test(i.message))?.fix).toMatch(/motionscript nodes/);
     });
 
+    it('warns of every value a document from an older version states that no longer draws, and where', async () => {
+        const dir = path.join(root, 'demo');
+        const view = { id: 'view', type: 'canvas3d', parentId: '', layerOrder: 9, props: { width: 400, height: 300 } };
+        const ball = { id: 'ball', type: 'sphere3d', parentId: 'view', layerOrder: 0, props: { clearcoat: 1, material: { color: '#ff0000', coat: { amout: 1 } } } };
+        const file = withNodes(dir, 'old3d.json', [view, ball], [{ id: 'dull', type: 'materialTo', targetId: 'ball', at: 0, duration: 1, args: { clearcoat: 0 } }]);
+        const checked = await run(['check', file, '--cwd', dir, '--no-layout']);
+        const doc = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'));
+        const at = `tracks[0].clip.nodes[${doc.tracks[0].clip.nodes.length - 1}]`;
+        const issues = (checked.json as { issues: Array<{ severity: string; path: string; message: string }> }).issues.filter((i) => /It is left out/.test(i.message));
+        expect(issues.map((i) => [i.severity, i.path, i.message.replace(/command [^)]+/, 'command')])).toEqual([
+            ['warning', at, '"sphere3d" (node ball) has no `clearcoat`: it is now `material: { coat: { amount } }`. It is left out.'],
+            ['warning', at, '"sphere3d" (node ball), `material.color`: A material has no `color`: a surface\'s colour is `fill`. It is left out.'],
+            ['warning', at, '"sphere3d" (node ball), `material.coat.amout`: `coat` has no `amout`; it has `amount` and `roughness`. It is left out.'],
+            ['warning', expect.stringMatching(/commands\[\d+\]$/), '"materialTo" (command) has no `clearcoat`: it is now `material: { coat: { amount } }`. It is left out.'],
+        ]);
+    });
+
     it('warns that a map has no tiles until the project names some', async () => {
         const dir = path.join(root, 'demo');
         const file = withNodes(dir, 'mapped.json', [{ id: 'map', type: 'geoMap', parentId: '', layerOrder: 9, props: { width: 400, height: 300 } }]);

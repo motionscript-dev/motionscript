@@ -4,135 +4,251 @@ sidebar_position: 5
 
 # Materials and textures
 
-A material decides how a surface responds to light. The [shorthand props](./objects#material-shorthand) on a mesh node cover most cases. `Mat` builds a full descriptor when you need one.
-
-```tsx
-import { Geo, Graphics3D, Mat, Tex } from '@motionscript/sdk/v1';
-
-const brushed = Mat.standard({
-  color: '#c9ccd4',
-  roughness: 0.35,
-  metalness: 0.9,
-  normalMap: Tex.image('brushed-normal.png', { repeat: [4, 4] }),
-});
-
-const g3 = new Graphics3D().mesh(Geo.cylinder({ radius: 1, height: 0.2 }), brushed);
-```
-
-Or on a node, through the `material` prop:
+There is one material for surfaces. It answers light the way real things do, and a mesh node carries its six everyday values itself:
 
 ```ts
-Cylinder3D({ radius: 1, height: 0.2, material: brushed })
+Box3D({ width: 1, height: 1, depth: 1, fill: '#7a1f12', roughness: 0.4 })
 ```
 
-Hoist and share materials. One material across many meshes compiles one shader program instead of one per mesh.
-
-## Two vocabularies, one rule
-
-The shorthand on a node and a `Mat` descriptor are two spellings of the same thing, and they differ in two places on purpose:
-
-| | node shorthand | `Mat` descriptor |
+| Value | Default | Description |
 |---|---|---|
-| surface | `fill` | `color`, plus a `map` slot for an image |
-| self-illumination | `emission`, `emissionStrength` | `emission`, `emissionStrength`, `emissionMap` |
-| faces | `faces` | `faces` |
-| blending | `blend` | `blend` |
+| `fill` | white | What the surface is made of: a colour, a picture, a gradient, 2D content |
+| `roughness` | `1` | `0` mirror-smooth to `1` fully matt |
+| `metalness` | `0` | `1` is bare metal, which tints what it reflects by `fill` |
+| `opacity` | `1` | Fades the whole surface. Blending turns on by itself |
+| `emission`, `emissionStrength` | none, `1` | Light of its own. The [`bloom` pass](./scene#post-effects) makes it glow; it does not light other things |
 
-The shorthand is what a designer writes; the descriptor is the renderer's vocabulary, with every slot. A `fill` resolves into `color` and `map` when the material is built, which is the only place the two meet. When you pass a `material`, it wins and the shorthand beside it is ignored.
+Everything else goes in `material`, a group for each idea. A group that is there is on, and its `amount` is how much of it there is:
 
-## Choosing a material
+```ts
+Sphere3D({ radius: 1, fill: '#b3202a', roughness: 0.6, material: { coat: { roughness: 0.05 } } })
+Sphere3D({ radius: 1, fill: '#3a0a18', roughness: 0.9, material: { sheen: { color: '#ff9ab8' } } })
+```
 
-| Builder | Lit | Use for |
+| Group | For | Values |
 |---|---|---|
-| `Mat.standard` | yes | The default. Physically based, `roughness` and `metalness` |
-| `Mat.physical` | yes | Clearcoat, transmission, sheen, iridescence. Costs more per pixel |
-| `Mat.basic` | no | Flat colour. Screens, overlays, anything that is its own light source |
-| `Mat.lambert` | yes | Cheap diffuse, no specular highlight |
-| `Mat.phong` | yes | Classic specular highlight via `shininess` and `specular` |
-| `Mat.toon` | yes | Banded cel shading, through a `gradientMap` |
-| `Mat.normal` | no | Colours surfaces by their normal. A debugging view |
-| `Mat.depth` | no | Colours by distance from the camera |
-| `Mat.matcap` | no | Lighting baked into a lookup texture. Cheap and stylised |
-| `Mat.points` | no | Point clouds |
-| `Mat.lineBasic` / `Mat.lineDashed` | no | Lines |
-| `Mat.sprite` | no | Camera-facing quads |
-| `Mat.shadow` | – | Catches shadows on an otherwise invisible surface |
-| `Mat.shader` | your choice | A surface of your own, in WGSL. See [Shaders](./shaders) |
+| [`maps`](#scanned-materials) | The pictures a surface is made of, and how they lie on it | `color`, `normal`, `orm`, `height`, …, `size` |
+| [`relief`](#relief) | How strongly those pictures shape it | `normal`, `occlusion`, `height`, `level` |
+| [`coat`](#coat) | Lacquer, car paint, varnish, a wet surface | `amount`, `roughness` |
+| [`sheen`](#sheen) | Velvet, felt, brushed cotton, dust | `amount`, `color`, `roughness` |
+| [`glass`](#glass) | Light passes through: a window, a bottle, water | `amount`, `thickness`, `tint`, `tintDepth` |
+| [`brushed`](#brushed) | Brushed steel, a turned knob, hair, satin | `amount`, `angle`, `map` |
+| [`film`](#film) | A soap bubble, oil on water, a beetle's shell | `amount`, `thickness`, `ior`, `map` |
+| [`mirror`](#reflections) | A polished floor that reflects the scene | `amount`, `fade` |
+| [`layers`](#layers) | Dirt, wear and smudges painted over it | a list |
 
-Reach for `Mat.standard` by default. Use `Mat.physical` only when a surface genuinely needs glass, car paint or fabric. `unlit` on a mesh node picks `Mat.basic` for you.
+Beside the groups it takes `ior` (how much the surface reflects head on: `1.33` water, `1.5` glass and most of what isn't metal, `2.42` diamond), `environment` (multiplies the light it takes from the [environment](./scene#environment)), and [`shading`](#drawn-surfaces).
+
+A value that is out of range, a group that needs something it wasn't given, or a name the material doesn't have is reported as an issue on the frame, with what to write instead.
+
+## In a drawing
+
+In a `Graphics3D`, a mesh takes the same values, or a whole material from `Mat.lit`:
+
+```tsx
+import { Graphics3D, Mat, Solid } from '@motionscript/sdk/v1';
+
+const steel = Mat.lit({ fill: '#c9ccd4', roughness: 0.35, metalness: 1, brushed: { amount: 0.9 } });
+
+const g3 = new Graphics3D().mesh(Solid.cylinder({ radius: 1, height: 0.2 }), steel);
+```
+
+Hoist and share materials. When a node has a `material` too, what the `material` states wins over the node's own values.
+
+## Animating
+
+Numbers and colours tween, inside a group too, and a group that wasn't there comes up from nothing. `materialTo` changes only what it names:
+
+```ts
+ball().materialTo({ coat: { amount: 1 } }, 1)
+ball().materialTo({ roughness: 0.1, sheen: { color: 'gold' } }, 1)
+box().materialTo({ part: 'top', fill: 'red' }, 1)
+```
+
+A value nobody set starts at what the surface is drawn as without it: `roughness` 1, `metalness` 0 (1 under a `metalness` picture), `opacity` 1, no `emission`. A picture or a switch changes at the end of the tween.
+
+Pictures with a `size` keep it as a mesh grows, so more of them fit: on a shape that closes on itself, a tween of `size`, or of a radius, moves on by a whole tile at a time and jumps where it does. Give the pictures `projection: 'object'` where either is animated.
+
+## A material for each part
+
+`parts` dresses the named parts of a shape: a box has `right`, `left`, `top`, `bottom`, `front` and `back`, and a cylinder and a cone `side`, `top` and `bottom`. A model file's parts are its nodes, meshes and materials, by name.
+
+```ts
+Box3D({ width: 1, height: 0.4, depth: 1, fill: '#ddd', roughness: 0.5, parts: { top: { fill: 'gold', metalness: 1 } } })
+Model3D({ src: 'chair.glb', parts: { seat: { fill: 'crimson' } } })
+```
+
+A part takes everything it doesn't mention from the mesh. A group it does mention replaces the mesh's whole group: beside a mesh with `coat: { roughness: 0.4 }`, a part's `coat: { amount: 0.5 }` is a coat with a `roughness` of `0`, so say again what should stay. `materialTo` is the other way round, and changes only the values it names. A part written as `Mat.lit({ … })`, or any other material with a `type`, stands on its own.
+
+## Scanned materials
+
+A scanned material is a set of pictures of one real surface. Put them in `maps`, with the `size` that one tile covers in metres:
+
+```ts
+const oak = {
+  color: 'oak/color.jpg',
+  normal: 'oak/normal.jpg',
+  orm: 'oak/orm.jpg',
+  size: 1.2,
+};
+
+Box3D({ width: 2, height: 0.05, depth: 1, material: { maps: oak } })
+Sphere3D({ radius: 0.4, material: { maps: oak } })
+```
+
+The set is a value: hoist it and share it. With `size` it comes out at its real scale on any mesh, whatever the mesh's texture coordinates are. The scale a model file gives its own parts counts, so a file made in centimetres comes out right; a `scale` you give the node doesn't, and enlarges the pictures with it. Where a surface closes on itself, around a cylinder or a vase, the tiles are stretched a little along that way so that a whole number goes around and no seam shows (turned by anything but quarter turns, tiles do meet in a seam there); `projection: 'object'` never stretches them.
+
+| Picture | What it holds |
+|---|---|
+| `color` | The surface's own colour, multiplied by `fill` |
+| `normal` | Which way the surface faces, with green up (OpenGL) |
+| `orm` | Occlusion, roughness and metalness in one picture's red, green and blue, as glTF packs them |
+| `occlusion`, `roughness`, `metalness` | The same, one by one: red of the first, green of the second, blue of the third. A grey picture has them all. They are packed for you, each with its own `wrapS` and `wrapT` |
+| `opacity` | What shows, in green: black is a hole |
+| `emission` | Multiplied by the surface's `emission` |
+| `height` | White stands higher than black. Used by [`relief.height`](#relief) |
+
+`roughness` and `metalness` multiply their pictures, and are `1` where you leave them out.
+
+One placement moves them all:
+
+| Placement | Default | |
+|---|---|---|
+| `size` | | What one tile covers in metres, a number or `[width, height]` |
+| `repeat` | `1` | Without a `size`: tiles across the mesh's texture coordinates |
+| `offset` | `0` | In tiles |
+| `rotation` | `0` | Degrees |
+| `projection` | `'uv'` | `'object'` and `'world'` project the pictures from three sides |
+| `sharpness` | `4` | How sharply the three sides hand over |
+
+**A shape without good texture coordinates** (a scan, a boolean, a soft body) takes `projection: 'object'`: the pictures are projected along the mesh's three axes and blended by which way the surface faces. `'world'` pins them to the world instead, so neighbouring pieces of a wall or a floor run on from one another; a mesh that moves then slides through its pictures. Both need a `size`.
+
+From far off, where a normal picture's detail is finer than a pixel, the surface gets rougher by as much, so bumps keep their dull shine instead of sparkling.
+
+### Relief
+
+| Value | Default | |
+|---|---|---|
+| `normal` | `1` | How strongly the `normal` picture tilts the surface |
+| `occlusion` | `1` | How strongly the `occlusion` picture darkens crevices |
+| `height` | `0` | How much higher the `height` picture's white stands than its black, in metres |
+| `level` | `0.5` | The brightness that stays where the mesh is |
+
+`height` moves vertices, not pixels, so the geometry needs the subdivisions to show it (`segments` on a primitive). It runs after skinning and morphs, along the posed normal, and the mesh's shadow moves with it. A [noise](#procedural-noise) height also bends the shading by its own slope; a picture leaves that to a `normal` picture. A surface written in WGSL is not moved.
+
+## Coat
+
+A clear layer on top: lacquer, car paint, varnish, water. `roughness` is the coat's own, `0` unless you say so, so a matt paint can have a mirror-smooth lacquer.
+
+```ts
+Sphere3D({ radius: 1, fill: '#1d3a66', roughness: 0.6, material: { coat: { roughness: 0.05 } } })
+```
+
+## Sheen
+
+Fibres that catch light at grazing angles. `roughness` runs from a tight rim at `0` to a soft haze at `1`, the default.
+
+```ts
+Sphere3D({ radius: 1, fill: '#3a0a18', roughness: 0.9, material: { sheen: { color: '#ff9ab8', roughness: 0.35 } } })
+```
+
+## Glass
+
+Light goes through, bent by `ior` and blurred by the surface's `roughness`. `glass: {}` is a thin clear pane, which bends nothing. `thickness` is how much of it light crosses, in the mesh's units: the wall of a bottle, the whole of a marble.
+
+```ts
+Sphere3D({ radius: 0.5, roughness: 0.02, material: { glass: { thickness: 1, tint: '#8fd0c0' } } })
+```
+
+`tint` is what white light has become after `tintDepth` of the material, one `thickness` unless you say so. A thin pane has the whole `tint`. A mesh behind glass is seen through it; other glass is not.
+
+## Brushed
+
+Fine parallel scratches that stretch a highlight across them. They run along the surface's texture `u` direction, which on a built-in round shape goes around it, turned by `angle` degrees, so it needs texture coordinates. `map` gives a direction per pixel, as glTF does: red and green the direction, blue the strength.
+
+```ts
+Cylinder3D({ radius: 0.7, height: 1.7, fill: '#b9bec4', metalness: 1, roughness: 0.38, material: { brushed: { angle: 90 } } })
+```
+
+## Film
+
+A film thin enough to split light into colours. `thickness` is in nanometres, `400` unless you say so. A pair is the film where the `map`'s green is black and where it is white.
+
+```ts
+Sphere3D({ radius: 1, fill: '#15161a', roughness: 0.12, material: { film: { thickness: 450, ior: 1.35 } } })
+```
+
+## Drawn surfaces
+
+`shading` says how a surface answers light:
+
+| `shading` | |
+|---|---|
+| `'lit'` | As the real thing. The default |
+| `'toon'` | In flat bands: two, or the ones in `ramp`, a picture from dark on the left to bright on the right |
+| `'unlit'` | Its own colour, whatever the light. Screens, overlays, anything that is its own light source |
+
+```ts
+Plane3D({ width: 1.6, height: 0.9, fill: 'screen.png', material: { shading: 'unlit' } })
+```
+
+`flat: true` shades each triangle by itself, as facets.
+
+## Other materials
+
+| Builder | Use for |
+|---|---|
+| `Mat.shader` | A surface of your own, in WGSL. See [Shaders](./shaders) |
+| `Mat.points` | Point clouds |
+| `Mat.lineBasic` / `Mat.lineDashed` | Lines |
+| `Mat.sprite` | Camera-facing quads |
+| `Mat.shadow` | Catches shadows on an otherwise invisible surface |
+| `Mat.normal`, `Mat.depth` | Debugging views |
 
 ## Common fields
 
-Every material takes these:
+Every material takes these; on a mesh they go in `material`:
 
 | Field | Type | Description |
 |---|---|---|
-| `opacity` | `number` | Alpha. Blending turns on by itself when it is below 1 |
-| `transparent` | `boolean` | Force alpha blending on, for a draw-order reason. Rarely needed |
-| `alphaTest` | `number` | Discard fragments below this alpha |
 | `faces` | `'front' \| 'back' \| 'both'` | Which faces are drawn |
+| `blend` | `'normal' \| 'additive' \| 'subtractive' \| 'multiply' \| 'none'` | How the colour combines with what is behind it |
+| `alphaTest` | `number` | Leave out what is fainter than this |
 | `wireframe` | `boolean` | Draw edges only |
-| `blend` | `'normal' \| 'additive' \| 'subtractive' \| 'multiply' \| 'none'` | How the colour combines with the framebuffer |
 | `vertexColors` | `boolean` | Read per-vertex colour from the geometry |
 | `toneMapped` | `boolean` | Include this material in tone mapping |
+| `transparent` | `boolean` | Force blending on, for a draw-order reason. Rarely needed |
 | `depthWrite` / `depthTest` | `boolean` | Depth buffer behaviour |
-| `polygonOffset` | `boolean` | Push this surface's depth back, with `polygonOffsetFactor` and `polygonOffsetUnits` (`1` and `1`), so a decal coplanar with it wins (from 0.1.1-alpha.1; earlier renderers ignore it). A decal that is not exactly coplanar is lifted instead ([Thin and touching geometry](./objects#thin-and-touching-geometry)) |
-| `dithering` | `boolean` | Dither the output to hide banding |
+| `polygonOffset` | `boolean` | Push this surface's depth back, with `polygonOffsetFactor` and `polygonOffsetUnits` (`1` and `1`), so a decal coplanar with it wins. In between whole numbers they are drawn in steps, within an eighth. A decal that is not exactly coplanar is lifted instead ([Thin and touching geometry](./objects#thin-and-touching-geometry)) |
 | `visible` | `boolean` | Draw at all |
 
-**Blending is derived.** The renderer turns it on for an `opacity` below 1, a colour that carries alpha, a per-pixel `alphaMap`, or `transmission`. You never write `transparent: true` to make `opacity` work, and an explicit `transparent: false` cannot switch off blending that a lower alpha requires.
+**Blending is derived.** The renderer turns it on for an `opacity` below 1, a colour that carries alpha, an `opacity` picture, glass, or a `blend` that adds, subtracts or multiplies. You never write `transparent: true` to make `opacity` work, and an explicit `transparent: false` cannot switch off blending that a lower alpha requires.
 
 `faces: 'back'` with `depthWrite: false` is the usual recipe for a translucent shell that should not occlude what is inside it.
 
-## Maps
-
-Most lit materials accept the same texture slots:
-
-| Slot | What it does |
-|---|---|
-| `map` | Base colour |
-| `normalMap` | Surface detail, with `normalScale` |
-| `roughnessMap` / `metalnessMap` | Per-pixel roughness and metalness |
-| `aoMap` | Baked ambient occlusion, with `aoMapIntensity` |
-| `alphaMap` | Per-pixel alpha |
-| `emissionMap` | Where the surface emits, with `emission` and `emissionStrength` |
-| `displacementMap` | Moves vertices, with `displacementScale` and `displacementBias` |
-| `envMap` | Reflections, with `envMapIntensity` |
-| `lightMap` | Baked lighting, with `lightMapIntensity` |
-
-A mesh node's shorthand exposes `normalMap`, `roughnessMap`, `metalnessMap`, `aoMap`, `alphaMap`, `displacementMap` and `envMapIntensity`. The base colour is its `fill`, and the rest of the slots go through a `Mat` descriptor.
-
-### Displacement
-
-`displacementMap` moves each vertex along its normal by the map's height times `displacementScale` (default 1), plus `displacementBias`. It moves vertices, not pixels, so the geometry needs the subdivisions to show it (`segments` on a primitive). It runs after skinning and morphs, along the posed normal, and the mesh's shadow moves with it. A [noise](#procedural-noise-and-triplanar) height also bends the shading normal by its own slope; an image height leaves it to a `normalMap`, as three.js does. A surface written in WGSL is not displaced.
-
 ## Textures
 
-A bare string works anywhere a texture is expected, so `Tex.image` is only needed when you want sampler options. On a node, an image is simply a `fill`:
+A bare string works anywhere a texture is expected, so `Tex.image` is only needed when you want sampler options. A picture that covers a surface once is simply its `fill`; one that repeats is a `maps.color`:
 
 ```ts
-Plane3D({ width: 4, height: 4, fill: 'floor.jpg' })
-Plane3D({ width: 4, height: 4, fill: Tex.image('floor.jpg', { repeat: [4, 4], wrapS: 'repeat', wrapT: 'repeat' }) })
-Plane3D({ width: 4, height: 4, normalMap: 'floor-normal.png' })
+Plane3D({ width: 4, height: 4, fill: 'poster.jpg' })
+Plane3D({ width: 4, height: 4, material: { maps: { color: 'tiles.jpg', size: 0.6 } } })
 ```
 
 A string `fill` is an image path when it begins with `/` or `.` or ends in a known image extension, and a colour otherwise.
 
 | Option | Type | Description |
 |---|---|---|
-| `wrapS` / `wrapT` | `'clamp' \| 'repeat' \| 'mirror'` | Behaviour past the edge |
-| `repeat` | `Vector2` | Tiling |
-| `offset` | `Vector2` | Pan |
-| `rotation` | `number` | Rotation in degrees |
-| `center` | `Vector2` | Pivot for the rotation |
+| `wrapS` / `wrapT` | `'clamp' \| 'repeat' \| 'mirror'` | Behaviour past the edge. A `fill` clamps and a material's `maps` repeat, unless you say |
+| `repeat`, `offset`, `rotation`, `center` | | The placement of a `fill` picture. A material's `maps` are placed together |
 | `magFilter` / `minFilter` | `'nearest' \| 'linear'` | Sampling. `'nearest'` for pixel art |
 | `anisotropy` | `number` | Sharpness at grazing angles |
 | `flipY` | `boolean` | Flip vertically |
-| `colorSpace` | `'srgb' \| 'linear'` | Use `'linear'` for data maps like normals |
+| `colorSpace` | `'srgb' \| 'linear'` | Never needed in `maps`: each picture is read as what it holds |
 
 Images go through the ordinary asset pipeline, so the pixels are resident before the frame that needs them draws. A node declares the textures it draws, so there is nothing to register by hand.
 
-`Tex.data` builds a texture from raw RGBA bytes, which is how you make gradient ramps, noise and lookup tables:
+`Tex.data` builds a texture from raw RGBA bytes, which is how you make ramps and lookup tables:
 
 ```tsx
 Tex.data(bytes, 256, 1, { magFilter: 'linear' })
@@ -140,16 +256,15 @@ Tex.data(bytes, 256, 1, { magFilter: 'linear' })
 
 `Tex.surface` renders 2D MotionScript content into a texture. See [2D on 3D](./surfaces).
 
-## Procedural noise and triplanar
+## Procedural noise
 
-Base colour (`fill` or `map`), `roughnessMap`, `normalMap` and `displacementMap` also take a texture that needs no image and no UVs:
+`fill` and `maps`' `color`, `roughness`, `normal` and `height` also take a noise, which needs no picture and no texture coordinates:
 
 ```ts
-Sphere3D({ radius: 1, fill: { noise: 'fbm', scale: 3, colors: ['#1d3b2a', '#c9b37a'] }, normalMap: { noise: 'cells', scale: 4 } })
-Box3D({ width: 2, height: 2, depth: 2, fill: { src: 'rock.jpg', projection: 'triplanar', repeat: [0.5, 0.5], wrapS: 'repeat', wrapT: 'repeat' } })
+Sphere3D({ radius: 1, fill: { noise: 'fbm', scale: 3, colors: ['#1d3b2a', '#c9b37a'] }, material: { maps: { normal: { noise: 'cells', scale: 4 } } } })
 ```
 
-A **noise** texture is computed on the GPU in the mesh's own space, so it stays on the surface as the mesh moves and has no seams.
+It is computed on the GPU in the mesh's own space, so it stays on the surface as the mesh moves and has no seams. A placement doesn't move it: its `scale` does.
 
 | Field | Description |
 |---|---|
@@ -157,15 +272,13 @@ A **noise** texture is computed on the GPU in the mesh's own space, so it stays 
 | `scale` | Features per mesh unit. Default 4 |
 | `octaves` | Layers of detail, 1 to 8. Default 4 |
 | `seed` | Shifts the pattern. Continuous, so it animates |
-| `colors` | The two colours a base-colour noise runs between. Default black to white |
+| `colors` | The two colours a colour noise runs between. Default black to white |
 
-As a `roughnessMap` the noise multiplies `roughness`; as a `normalMap` it is a bump whose depth is `normalScale`; as a `displacementMap` it is the height.
-
-**Triplanar** (`projection: 'triplanar'` on an image texture) ignores the mesh's UVs: the image is projected along the mesh's three axes and blended by the normal, so a scan, a boolean or an extrusion textures cleanly. `repeat` is then tiles per mesh unit, and `triplanarSharpness` (default 4) narrows the blend between projections.
+As a `roughness` the noise multiplies `roughness`; as a `normal` it is a bump whose depth is `relief.normal`; as a `height` it is the height.
 
 ## Metals need something to reflect
 
-A `standard` or `physical` material with high `metalness` renders black unless the scene has an environment to reflect. The fastest fix needs no asset: the [photo studio](./scene#the-studio):
+A surface with high `metalness` renders black unless the scene has an environment to reflect. The fastest fix needs no asset: the [photo studio](./scene#the-studio):
 
 ```ts
 import { Canvas3D, Sphere3D } from '@motionscript/sdk/v1';
@@ -181,28 +294,28 @@ See [Environment](./scene#environment).
 
 The environment is all a glossy surface reflects until you ask for more. Two ways to ask, for two kinds of surface:
 
-**A mirror plane.** Give a flat surface (a plane, a disc, a thin box) `mirror`, from `0` to `1`, and it reflects the scene itself. `roughness` blurs the reflection, Fresnel fades it head-on as for any reflection, and `mirrorFade` fades it out over that many units above the surface, as reflections on a polished floor do:
+**A mirror plane.** Give a flat surface (a plane, a disc, a thin box) a `mirror`, and it reflects the scene itself. The surface's `roughness` blurs the reflection, Fresnel fades it head-on as for any reflection, and the mirror's `fade` fades it out over that many units above the surface, as reflections on a polished floor do:
 
 ```ts
-Plane3D({ width: 20, height: 20, rotation: [-90, 0, 0], fill: '#111', roughness: 0.2, mirror: 1, mirrorFade: 3 })
+Plane3D({ width: 20, height: 20, rotation: [-90, 0, 0], fill: '#111', roughness: 0.2, material: { mirror: { fade: 3 } } })
 ```
 
-It is a field of a standard or physical material, on a mesh node or in `Mat.standard({ mirror: 1 })`. The scene is drawn a second time, mirrored, for it, so a scene has one mirror plane: surfaces in another plane reflect the environment, and the scene reports it. A surface that is not flat reflects the environment too.
+The scene is drawn a second time, mirrored, for it, so a scene has one mirror plane: surfaces in another plane reflect the environment, and the scene reports it. A surface that is not flat reflects the environment too.
 
-**Everything else.** The [`ssr` post pass](./scene#post-effects) gives every other glossy standard or physical surface the scene it would see, where that scene is on screen: off-screen and behind the camera, the environment shows instead, and very rough surfaces keep the environment.
+**Everything else.** The [`ssr` post pass](./scene#post-effects) gives every other glossy surface the scene it would see, where that scene is on screen: off-screen and behind the camera, the environment shows instead, and very rough surfaces keep the environment.
 
 ## Layers
 
-A material can carry a stack of `layers`: partial changes painted over it, as dirt, wear or smudges are over a surface. The material itself is the base, and a layer never replaces it: each one changes a slot or two, somewhere, by some amount. The list is topmost first, at most 8:
+A lit material can carry a stack of `layers`: partial changes painted over it, as dirt, wear or smudges are over a surface. The material itself is the base, and a layer never replaces it: each one changes a slot or two, somewhere, by some amount. The list is topmost first, at most 8:
 
 ```ts
-Sphere3D({ radius: 1, fill: '#b8322a', roughness: 0.2, layers: [
+Sphere3D({ radius: 1, fill: '#b8322a', roughness: 0.2, material: { layers: [
   { name: 'Fingerprints', where: 'facing', pattern: 'picture', picture: 'smudges.png', changes: [{ slot: 'roughness', amount: 0.7 }] },
   { name: 'Worn rim', where: 'rim', pattern: 'picture', picture: 'scratches.png', scale: 2,
     changes: [{ slot: 'color', color: '#d4d7dd' }, { slot: 'metal' }] },
   { name: 'Dirt', where: 'bottom', pattern: 'noise', scale: 3,
     changes: [{ slot: 'color', color: '#3a2a1c', amount: 0.9 }, { slot: 'roughness', amount: 0.8 }] },
-] })
+] } })
 ```
 
 | Field | Meaning |
@@ -216,21 +329,7 @@ Sphere3D({ radius: 1, fill: '#b8322a', roughness: 0.2, layers: [
 
 How much a layer changes a point is its `strength`, times its region, times its pattern, times each change's `amount`, and layers paint from the bottom of the list up. A colour photo you want *as* the colour is the base's `fill`, not a layer: a layer's picture is a mask.
 
-A layer's numbers and colours tween, so `materialTo({ layers })` with the same layers at other strengths fades them; a layer only one side of the tween has fades in or out. Layers belong to `standard` and `physical` materials (any mesh node without `unlit` or `toon`, or `Mat.standard({ layers })`). A layer the renderer can't draw (an unknown `where` or slot, a slot changed twice, a ninth layer) is left out and the scene reports why; `checkMaterialLayers3D(layers)` gives the same reasons without drawing.
-
-## Physical extras
-
-`Mat.physical` adds the fields that make glass, coated and fabric surfaces:
-
-| Field | For |
-|---|---|
-| `clearcoat`, `clearcoatRoughness` | Car paint, lacquer |
-| `transmission`, `thickness`, `ior` | Glass and liquids |
-| `attenuationColor`, `attenuationDistance` | Tinting through a volume |
-| `sheen`, `sheenColor`, `sheenRoughness` | Cloth: a Charlie sheen whose light the layers under it lose |
-| `iridescence`, `iridescenceIOR`, `iridescenceThicknessRange`, `iridescenceThicknessMap` | Soap film, oil slick: a thin film between `[min, max]` nanometres, the map's green picking between them |
-| `specularIntensity`, `specularColor` | Non-metal specular tint |
-| `anisotropy`, `anisotropyRotation`, `anisotropyMap` | Brushed metal, hair: highlights stretched along `u`. The map is glTF's (red-green direction, blue strength) |
+A layer's numbers and colours tween, so `materialTo({ layers })` with the same layers at other strengths fades them; a layer only one side of the tween has fades in or out. A `toon` or `unlit` surface has none. A layer the renderer can't draw (an unknown `where` or slot, a slot changed twice, a ninth layer) is left out and the scene reports why; `checkMaterialLayers3D(layers)` gives the same reasons without drawing.
 
 ## Shaders
 
@@ -256,11 +355,7 @@ Uniform values are free to animate. A change to the source recompiles, so keep i
 
 ## Escape hatches, in order
 
-When a descriptor does not expose what you need, work down this list:
+When a material does not have what you need, work down this list:
 
-1. The full parameter surface on the named descriptor.
-2. Arbitrary vertex data with `Geo.buffer` or `Geo.parametric`.
-3. WGSL of your own, with `Mat.shader` and the rest of [Shaders](./shaders).
-4. A `params` object, passed straight through to the underlying renderer object.
-
-`params` is read on materials, lights and cameras. It is the last resort, since what it accepts is renderer-specific. It is **not applied** on geometries, the environment or post effects, so setting it there does nothing; in development the first one logs a warning. Set a geometry's own fields instead.
+1. Arbitrary vertex data with `Geo.buffer` or `Geo.parametric`.
+2. WGSL of your own, with `Mat.shader` and the rest of [Shaders](./shaders).

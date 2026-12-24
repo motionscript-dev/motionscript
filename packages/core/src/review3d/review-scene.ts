@@ -1,7 +1,8 @@
 import { cameraOrbit } from "@/attributes/render3d/orbit";
 import { resolveCameraPlacement, type CameraData3D } from "@/render3d/camera";
 import { Graphics3D, type Graphics3DOp } from "@/render3d/graphics3d";
-import type { Material3D, StandardMaterial3D } from "@/render3d/material";
+import type { LitMaterial3D, Material3D, MaterialCommon3D } from "@/render3d/material";
+import { isLitMaterial3D, partMaterial3D, resolveLitMaterial3D } from "@/render3d/material-lit";
 import { applyMatrix4, transformMatrix4 } from "@/render3d/matrix4";
 import { Scene3D, type Scene3DOp } from "@/render3d/scene3d";
 import type { Vector3 } from "@/render3d/vector3";
@@ -97,16 +98,16 @@ function inLook(op: Exclude<Scene3DOp, { kind: "push" | "pop" | "light" | "camer
     switch (op.kind) {
         case "mesh":
         case "instances": {
-            const list = (Array.isArray(op.material) ? op.material : [op.material]) as readonly Material3D[];
-            return lookMaterials(look, index).map((make) => {
-                const materials = list.map(make);
-                if (op.kind === "instances") return { ...op, material: materials[0], colors: undefined };
-                return { ...op, material: Array.isArray(op.material) ? materials : materials[0] };
-            });
+            return lookMaterials(look, index).map((make) => ({
+                ...op,
+                material: make(op.material),
+                parts: op.parts && Object.fromEntries(Object.entries(op.parts).map(([name, part]) => [name, make(partMaterial3D(op.material, part))])),
+                ...(op.kind === "instances" && { colors: undefined }),
+            }));
         }
         case "model": {
             const materials = Object.entries(models?.(op.src)?.materials ?? {});
-            return lookMaterials(look, index).map((make) => ({ ...op, override: Object.fromEntries(materials.map(([name, material]) => [name, make(material)])) }));
+            return lookMaterials(look, index).map((make) => ({ ...op, parts: Object.fromEntries(materials.map(([name, material]) => [name, make(material)])) }));
         }
         case "line":
         case "points":
@@ -117,24 +118,28 @@ function inLook(op: Exclude<Scene3DOp, { kind: "push" | "pop" | "light" | "camer
 }
 
 function lookMaterials(look: Exclude<SceneLook3D, "real">, index: number): ((source: Material3D) => Material3D)[] {
-    if (look === "clay") return [(source) => ({ type: "standard", color: CLAY, roughness: 0.85, metalness: 0, ...shapeOf(source) }) as Material3D];
+    if (look === "clay") return [(source) => ({ type: "lit", fill: CLAY, roughness: 0.85, metalness: 0, ...shapeOf(source) }) as Material3D];
     if (look === "normals") return [(source) => ({ type: "normal", ...shapeOf(source), toneMapped: false }) as Material3D];
-    if (look === "parts") return [(source) => ({ type: "basic", color: partColor(index), ...shapeOf(source), toneMapped: false }) as Material3D];
+    if (look === "parts") return [(source) => ({ type: "lit", shading: "unlit", fill: partColor(index), ...shapeOf(source), toneMapped: false }) as Material3D];
     return [
-        (source) => ({ type: "basic", color: WIRE_BODY, ...shapeOf(source), toneMapped: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }) as Material3D,
-        (source) => ({ type: "basic", color: WIRE, ...shapeOf(source), toneMapped: false, wireframe: true, opacity: 0.55, depthWrite: false }) as Material3D,
+        (source) => ({ type: "lit", shading: "unlit", fill: WIRE_BODY, ...shapeOf(source), toneMapped: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }) as Material3D,
+        (source) => ({ type: "lit", shading: "unlit", fill: WIRE, ...shapeOf(source), toneMapped: false, wireframe: true, opacity: 0.55, depthWrite: false }) as Material3D,
     ];
 }
 
 /** What of a material changes the outline, not the colour: its cut-outs, displacement, faces and facets. */
-function shapeOf(source: Material3D): Partial<StandardMaterial3D> {
-    const m = source as StandardMaterial3D;
-    const out: Record<string, unknown> = {};
-    for (const key of ["faces", "shading", "visible", "alphaMap", "alphaTest", "displacementMap", "displacementScale", "displacementBias"] as const) {
-        if (m[key] !== undefined) out[key] = m[key];
-    }
+function shapeOf(source: Material3D): Partial<LitMaterial3D> {
+    if (!isLitMaterial3D(source)) return pick(source as MaterialCommon3D, ["faces", "visible", "alphaTest"]);
+    const maps = pick(source.maps ?? {}, ["opacity", "height", "size", "repeat", "offset", "rotation", "projection", "sharpness"]);
+    const out: LitMaterial3D = pick(source, ["faces", "flat", "visible", "alphaTest", "relief"]);
     // A cut-out is in its picture's alpha, so its colours come along and tint the look.
-    if (m.alphaTest !== undefined && m.map !== undefined) out.map = m.map;
+    if (source.alphaTest !== undefined) maps.color = resolveLitMaterial3D(source).maps.color;
+    return { ...out, maps };
+}
+
+function pick<T extends object>(from: T, keys: readonly (keyof T)[]): Partial<T> {
+    const out: Partial<T> = {};
+    for (const key of keys) if (from[key] !== undefined) out[key] = from[key];
     return out;
 }
 
