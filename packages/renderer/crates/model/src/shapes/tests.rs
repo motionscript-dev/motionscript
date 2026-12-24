@@ -34,10 +34,10 @@ fn every_solid() -> Vec<(&'static str, Shape)> {
         ("octahedron", Shape::Polyhedron { shape: 1, radius: 1.0, detail: 2 }),
         ("icosahedron", Shape::Polyhedron { shape: 2, radius: 1.0, detail: 3 }),
         ("dodecahedron", Shape::Polyhedron { shape: 3, radius: 1.0, detail: 0 }),
-        ("vase", Shape::Lathe { points: vec![[0.0, 0.0], [1.0, 0.0], [1.4, 1.0], [0.8, 2.0], [0.7, 2.0], [1.2, 1.0], [0.8, 0.2], [0.0, 0.2]], segments: 40, turn: Turn::FULL, capped: true }),
-        ("vase drawn from the top", Shape::Lathe { points: vec![[0.8, 2.0], [1.4, 1.0], [1.0, 0.0]], segments: 12, turn: Turn::FULL, capped: true }),
-        ("half a vase", Shape::Lathe { points: vec![[1.0, 0.0], [1.4, 1.0], [0.8, 2.0]], segments: 12, turn: half, capped: true }),
-        ("turned square", Shape::Lathe { points: vec![[1.0, 0.0], [2.0, 0.0], [2.0, 1.0], [1.0, 1.0], [1.0, 0.0]], segments: 12, turn: half, capped: true }),
+        ("vase", Shape::Lathe { points: vec![[0.0, 0.0], [1.0, 0.0], [1.4, 1.0], [0.8, 2.0], [0.7, 2.0], [1.2, 1.0], [0.8, 0.2], [0.0, 0.2]], smooth: false, steps: 1, segments: 40, turn: Turn::FULL, capped: true }),
+        ("vase drawn from the top", Shape::Lathe { points: vec![[0.8, 2.0], [1.4, 1.0], [1.0, 0.0]], smooth: false, steps: 1, segments: 12, turn: Turn::FULL, capped: true }),
+        ("half a vase", Shape::Lathe { points: vec![[1.0, 0.0], [1.4, 1.0], [0.8, 2.0]], smooth: false, steps: 1, segments: 12, turn: half, capped: true }),
+        ("turned square", Shape::Lathe { points: vec![[1.0, 0.0], [2.0, 0.0], [2.0, 1.0], [1.0, 1.0], [1.0, 0.0]], smooth: false, steps: 1, segments: 12, turn: half, capped: true }),
         ("tube", Shape::Tube { points: bend.clone(), closed: false, radius: 0.2, segments: [64, 8], even: true, capped: true }),
         ("loop of tube", Shape::Tube { points: bend.clone(), closed: true, radius: 0.2, segments: [64, 8], even: true, capped: true }),
         ("extrusion with holes", Shape::Extrude { outline: vec![rect(4.0, 2.0, 0.3), circle(0.5), points(vec![[1.0, 0.0], [1.5, 0.4], [1.5, -0.4]])], depth: 1.0, bevel: None }),
@@ -56,6 +56,7 @@ fn every_shape_is_closed_and_faces_out() {
     for (name, shape) in every_solid() {
         let s = shape.source().unwrap();
         let b = s.body();
+        assert_eq!(shape.faces(), s.faces.iter().map(|f| f.1).collect::<Vec<_>>(), "{name}");
         assert!(b.is_closed(), "{name} is open");
         assert!(b.volume() > 0.0, "{name} faces in: {}", b.volume());
         // The normals a shape gives must agree with the way its triangles face.
@@ -129,7 +130,7 @@ fn vertices_are_todays() {
 #[test]
 fn a_gentle_lathe_is_todays() {
     let points = [[0.5f32, 0.0], [0.6, 0.5], [0.65, 1.0], [0.6, 1.5]];
-    let shape = Shape::Lathe { points: points.iter().map(|p| p.map(|v| v as f64)).collect(), segments: 9, turn: Turn::FULL, capped: false };
+    let shape = Shape::Lathe { points: points.iter().map(|p| p.map(|v| v as f64)).collect(), smooth: false, steps: 1, segments: 9, turn: Turn::FULL, capped: false };
     let mut t = today::lathe(&points, 9.0, 0.0, std::f32::consts::TAU);
     t.normals.iter_mut().for_each(|n| *n = glam::Vec3::from(*n).normalize().to_array());
     same("lathe", &shape, &t);

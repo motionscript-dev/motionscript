@@ -16,6 +16,7 @@ struct Surface {
 impl Surface {
     fn of(shape: &Shape) -> Surface {
         let s = shape.source().unwrap();
+        assert!(s.faces.iter().all(|f| shape.faces().contains(&f.1)) && shape.faces().iter().all(|f| s.faces.iter().any(|g| g.1 == *f)));
         let corners = s.indices.chunks_exact(3).map(|t| [t[0], t[1], t[2]].map(|i| s.positions[i as usize])).collect();
         Surface { corners, bounds: Bounds::of(&s.positions) }
     }
@@ -64,7 +65,7 @@ impl Oracle<'_> {
             Op::Union(of) | Op::Group(of) => of.iter().any(|c| self.holds(*c, p)),
             Op::Subtract(of) => self.holds(of[0], p) && !of[1..].iter().any(|c| self.holds(*c, p)),
             Op::Intersect(of) => of.iter().all(|c| self.holds(*c, p)),
-            Op::Copies { of, at, .. } => at.iter().any(|c| self.holds(*of, c.place.inverse().point(p))),
+            Op::Copies { of, at, .. } => at.list().iter().any(|c| self.holds(*of, c.place.inverse().point(p))),
         }
     }
 }

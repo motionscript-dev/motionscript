@@ -382,20 +382,22 @@ impl Maker<'_> {
                 let of = self.lay_out_all(of, &place, look, leaves, surfaces)?;
                 Item { bounds: around(&of), what: What::Apart(of) }
             }
+            Op::Copies { at, .. } if at.count == 0 => Item { bounds: Bounds::EMPTY, what: What::Apart(vec![]) },
             Op::Copies { of, at, join, restyle } => {
+                let at = at.list();
                 let space = self.space(*of)?;
                 let inner = &self.spaces[space];
                 let mut items = Vec::with_capacity(at.len() * inner.pieces.len());
                 let own = restyle.then_some(Seen { all: own.part.is_some(), ..own });
                 let from = leaves.len();
-                for c in at {
+                for c in &at {
                     copy(space, inner, c, &place, (&look, own.as_ref()), leaves, surfaces, &mut items);
                 }
                 leaves[from..].iter().try_for_each(|l| self.check_scale(step, &l.place))?;
                 let open = inner.leaves.iter().any(|l| self.shapes[l.shape].open.is_some());
                 let solid = inner.joins && !open;
                 let bounds = around(&items);
-                if *join && !solid && inner.pieces.len() * at.len() > 0 && copies_touch(&items, inner.pieces.len(), bounds.size() * 1e-6) {
+                if *join && !solid && !inner.pieces.is_empty() && copies_touch(&items, inner.pieces.len(), bounds.size() * 1e-6) {
                     let name = &recipe.steps[*of].name;
                     let (why, instead) = if open { ("has no inside", "") } else { ("is things side by side and not one solid", "make that a `union`, or ") };
                     self.notes.push(self.issue(step, format!("its copies touch but aren't joined, as `{name}` {why}; {instead}say `\"join\": false` here")));

@@ -9,6 +9,7 @@ mod skin;
 
 use crate::fast::FastMap;
 use crate::math::*;
+use curve::{divided, through};
 pub use outline::Outline;
 pub use skin::{Bevel, Section};
 
@@ -62,7 +63,8 @@ pub enum Shape {
     Circle { radius: f64, segments: u32, turn: Turn },
     Ring { radius: f64, inner: f64, segments: [u32; 2], turn: Turn },
     /// `points` are radius and height.
-    Lathe { points: Vec<D2>, segments: u32, turn: Turn, capped: bool },
+    /// `steps` are for every stretch between two points, `segments` go around.
+    Lathe { points: Vec<D2>, smooth: bool, steps: u32, segments: u32, turn: Turn, capped: bool },
     /// `segments` along all of it and around, `even` in length as today's tube, or else from point to point.
     Tube { points: Vec<D3>, closed: bool, radius: f64, segments: [u32; 2], even: bool, capped: bool },
     Extrude { outline: Vec<Outline>, depth: f64, bevel: Option<Bevel> },
@@ -87,7 +89,10 @@ impl Shape {
             Shape::Plane { size, segments } => p::plane(*size, *segments),
             Shape::Circle { radius, segments, turn } => p::circle(*radius, *segments, *turn),
             Shape::Ring { radius, inner, segments, turn } => p::ring(*inner, *radius, *segments, *turn),
-            Shape::Lathe { points, segments, turn, capped } => p::lathe(points, *segments, *turn, *capped)?,
+            Shape::Lathe { points, smooth, steps, segments, turn, capped } => {
+                let points = if *smooth { through(points, false, *steps).into_iter().map(|p| [p[0].max(0.0), p[1]]).collect() } else { divided(points, *steps) };
+                p::lathe(&points, *segments, *turn, *capped)?
+            }
             Shape::Tube { points, closed, radius, segments, even, capped } => p::tube(points, *closed, *radius, *segments, *even, *capped),
             Shape::Extrude { outline, depth, bevel } => skin::extrude(outline, *depth, *bevel)?,
             Shape::Sweep { .. } => skin::sweep(self)?,
@@ -109,7 +114,7 @@ impl Shape {
             Shape::Capsule { segments: [a, b], .. } => grid(*a, 2 * *b + 1),
             Shape::Polyhedron { detail, .. } => 36 * (*detail as u64 + 1) * (*detail as u64 + 1),
             Shape::Circle { segments, .. } => *segments as u64,
-            Shape::Lathe { points, segments, .. } => (*segments as u64 + 1) * 2 * (points.len() as u64 + 2),
+            Shape::Lathe { points, steps, segments, .. } => (*segments as u64 + 1) * 2 * (points.len() as u64 * *steps as u64 + 2),
             Shape::Extrude { outline, bevel, .. } => corners(outline) * (4 + 4 * bevel.map_or(0, |b| b.segments as u64)),
             Shape::Sweep { outline, path, segments, .. } => corners(outline) * 2 * (2 + path.len() as u64 * *segments as u64),
             Shape::Loft { sections, segments, .. } => {
@@ -117,6 +122,33 @@ impl Shape {
                 sections.iter().map(|s| s.outline.corners() + 1).sum::<u64>() * 2 * (rows + 1)
             }
         }
+    }
+
+    /// Which of `FACES` it has, found on a coarse one.
+    pub fn faces(&self) -> Vec<u8> {
+        let mut s = self.clone();
+        let circle = |o: &Outline| Outline::Circle { radius: if o.is_nothing() { [0.0; 2] } else { [1.0; 2] }, segments: 3 };
+        match &mut s {
+            Shape::Box { segments, .. } => *segments = [1; 3],
+            Shape::Sphere { segments, .. } => *segments = [3, 2],
+            Shape::Cylinder { segments, .. } | Shape::Ring { segments, .. } => *segments = [3, 1],
+            Shape::Torus { segments, .. } | Shape::TorusKnot { segments, .. } | Shape::Tube { segments, .. } => *segments = [3, 3],
+            Shape::Capsule { segments, .. } => *segments = [3, 1],
+            Shape::Polyhedron { detail, .. } => *detail = 0,
+            Shape::Plane { segments, .. } => *segments = [1; 2],
+            Shape::Circle { segments, .. } => *segments = 3,
+            Shape::Lathe { steps, segments, .. } => (*steps, *segments) = (1, 3),
+            Shape::Extrude { outline, .. } => *outline = vec![circle(&outline[0])],
+            Shape::Sweep { outline, segments, .. } => (*outline, *segments) = (vec![circle(&outline[0])], 1),
+            Shape::Loft { sections, segments, .. } => {
+                sections.iter_mut().for_each(|s| s.outline = circle(&s.outline));
+                *segments = 1;
+            }
+        }
+        // One that can't be made says why when it is.
+        let mut has = s.source().map_or((0..FACES.len() as u8).collect(), |s| s.faces.iter().map(|f| f.1).collect::<Vec<_>>());
+        has.dedup();
+        has
     }
 
     /// Whether one of its sizes is 0, so that there is nothing to make.

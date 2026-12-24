@@ -5,7 +5,7 @@ use crate::fast::{FastMap, Fnv};
 use crate::fields::{Fields, Is, Issue, LEAST, MOST_ISSUES, Reading, list, nearest};
 use crate::json::{Json, parse};
 use crate::math::*;
-use crate::shapes::curve::{Curve, divided, through, ups_beside};
+use crate::shapes::curve::{Curve, ups_beside};
 use crate::shapes::{FACES, Outline, Section, Shape, Turn};
 
 /// Part of every hash. Raise it when the same recipe gives another mesh.
@@ -82,7 +82,7 @@ pub enum Op {
     /// Side by side, never joined.
     Group(Vec<usize>),
     /// Joined where they touch, if `join`. With `restyle` this step's look replaces what the steps inside say.
-    Copies { of: usize, at: Vec<Copy>, join: bool, restyle: bool },
+    Copies { of: usize, at: Copies, join: bool, restyle: bool },
 }
 
 impl Op {
@@ -105,6 +105,40 @@ pub struct Copy {
 impl Copy {
     fn at(place: Affine) -> Copy {
         Copy { place, hop: (0.0, [0.0; 3]) }
+    }
+}
+
+/// How many copies, and the rule for where: a list would take 160 bytes each, in steps nothing uses as well.
+#[derive(Clone, Debug)]
+pub struct Copies {
+    pub count: u32,
+    rule: Rule,
+}
+
+#[derive(Clone, Debug)]
+enum Rule {
+    /// The second one, if there is one, goes there.
+    Beside(Affine),
+    Array(D3),
+    /// Angles from one to the next.
+    Radial { axis: usize, start: f64, gap: f64, rise: f64 },
+    Along { points: Vec<D3>, smooth: bool, closed: bool, align: usize },
+}
+
+impl Copies {
+    pub fn list(&self) -> Vec<Copy> {
+        let each = |f: &dyn Fn(f64) -> Copy| (0..self.count).map(|i| f(i as f64)).collect();
+        match &self.rule {
+            Rule::Beside(a) => each(&|i| Copy::at(if i == 0.0 { Affine::HOME } else { *a })),
+            Rule::Array(step) => each(&|i| Copy { place: Affine::at(mul(*step, i)), hop: (i, *step) }),
+            Rule::Radial { axis, start, gap, rise } => each(&|i| {
+                let (mut turn, mut move_) = ([0.0; 3], [0.0; 3]);
+                turn[*axis] = start + gap * i;
+                move_[*axis] = rise * i;
+                Copy::at(Affine::at(move_).after(&Affine::turned(turn)))
+            }),
+            Rule::Along { points, smooth, closed, align } => along(points, self.count, *smooth, *closed, *align),
+        }
     }
 }
 
@@ -176,7 +210,7 @@ impl Recipe {
     pub fn needs_modeler(&self) -> bool {
         self.steps.iter().any(|s| match &s.op {
             Op::Union(_) | Op::Subtract(_) | Op::Intersect(_) => true,
-            Op::Copies { join, at, .. } => *join && at.len() > 1,
+            Op::Copies { join, at, .. } => *join && at.count > 1,
             Op::Shape(_) | Op::Group(_) => false,
         })
     }
@@ -245,7 +279,7 @@ fn arrange(steps: Vec<Step>, root: usize) -> Result<Recipe, Vec<Issue>> {
             op => op.uses().iter().fold([0u64; 2], |n, c| [0, 1].map(|k| n[k].saturating_add(counts[*c][k]))),
         };
         if let Op::Copies { at, .. } = &s.op {
-            count = count.map(|c| c.saturating_mul(at.len() as u64));
+            count = count.map(|c| c.saturating_mul(at.count as u64));
         }
         if s.nothing {
             count = [0; 2];
@@ -335,12 +369,8 @@ fn faces(f: &mut Fields, shape: &Shape) -> Vec<(u8, String)> {
     if !f.r.issues.is_empty() {
         return vec![];
     }
-    let has: Vec<u8> = match shape.triangles() {
-        n if n <= MOST_IN_SHAPE => shape.source().map(|s| s.faces.iter().map(|f| f.1).collect()).unwrap_or_default(),
-        _ => vec![],
-    };
-    let mut names: Vec<&str> = has.iter().map(|i| FACES[*i as usize]).collect();
-    names.dedup();
+    let has = shape.faces();
+    let names: Vec<&str> = has.iter().map(|i| FACES[*i as usize]).collect();
     let mut out: Vec<(u8, String)> = Vec::new();
     for (face, part) in map {
         match (FACES.iter().position(|n| n == face).filter(|n| has.contains(&(*n as u8))), part) {
@@ -436,7 +466,7 @@ fn combine(op: &str, f: &mut Fields, steps: &Steps) -> Op {
             all.extend(steps.many(f, "cut", 1));
             Op::Subtract(all)
         }
-        "copy" => Op::Copies { of: steps.one(f, "of"), at: vec![Copy::at(Affine::HOME)], join: false, restyle: true },
+        "copy" => Op::Copies { of: steps.one(f, "of"), at: Copies { count: 1, rule: Rule::Beside(Affine::HOME) }, join: false, restyle: true },
         "mirror" => {
             let of = steps.one(f, "of");
             let axis = f.choice("axis", &AXES, None);
@@ -445,15 +475,14 @@ fn combine(op: &str, f: &mut Fields, steps: &Steps) -> Op {
             let (mut scale, mut at) = ([1.0; 3], [0.0; 3]);
             scale[axis] = -1.0;
             at[axis] = 2.0 * offset;
-            Op::Copies { of, at: vec![Copy::at(Affine::HOME), Copy::at(Affine { at, ..Affine::scaled(scale) })], join, restyle: false }
+            Op::Copies { of, at: Copies { count: 2, rule: Rule::Beside(Affine { at, ..Affine::scaled(scale) }) }, join, restyle: false }
         }
         "array" => {
             let of = steps.one(f, "of");
             let count = f.count("count", None, 0, MOST_COPIES);
             let step: D3 = f.vector("step", None, Is::Any);
             let join = f.flag("join", true);
-            let at = (0..count).map(|i| Copy { place: Affine::at(mul(step, i as f64)), hop: (i as f64, step) }).collect();
-            Op::Copies { of, at, join, restyle: false }
+            Op::Copies { of, at: Copies { count, rule: Rule::Array(step) }, join, restyle: false }
         }
         "radial" => {
             let of = steps.one(f, "of");
@@ -465,25 +494,18 @@ fn combine(op: &str, f: &mut Fields, steps: &Steps) -> Op {
             let join = f.flag("join", true);
             let ends = f.flag("ends", false);
             let gaps = if ends { count.saturating_sub(1).max(1) } else { count };
-            let at = (0..count)
-                .map(|i| {
-                    let (mut turn, mut move_) = ([0.0; 3], [0.0; 3]);
-                    turn[axis] = start + sweep * i as f64 / gaps as f64;
-                    move_[axis] = rise * i as f64;
-                    Copy::at(Affine::at(move_).after(&Affine::turned(turn)))
-                })
-                .collect();
-            Op::Copies { of, at, join, restyle: false }
+            let rule = Rule::Radial { axis, start, gap: sweep / gaps.max(1) as f64, rise };
+            Op::Copies { of, at: Copies { count, rule }, join, restyle: false }
         }
         _ => {
             let of = steps.one(f, "of");
-            let path = f.points("points", 2);
+            let points = f.points("points", 2);
             let count = f.count("count", None, 0, MOST_COPIES);
             let smooth = f.flag("smooth", false);
             let closed = f.flag("closed", false);
             let align = f.choice("align", &["upright", "path", "none"], Some(0));
             let join = f.flag("join", true);
-            Op::Copies { of, at: along(&path, count, smooth, closed, align), join, restyle: false }
+            Op::Copies { of, at: Copies { count, rule: Rule::Along { points, smooth, closed, align } }, join, restyle: false }
         }
     }
 }
@@ -608,7 +630,7 @@ fn shape(op: &str, f: &mut Fields) -> Shape {
             Shape::Ring { radius, inner, segments, turn: turn(f) }
         }
         "lathe" => {
-            let mut points: Vec<D2> = f.points("points", 2);
+            let points: Vec<D2> = f.points("points", 2);
             if points.iter().any(|p| p[0] < 0.0) {
                 f.fail("`points` are [distance from the axis, height], so the first number of each can't be below 0".into());
             }
@@ -623,13 +645,8 @@ fn shape(op: &str, f: &mut Fields) -> Shape {
             let [segments, steps] = f.segments_around(if smooth { STEPS } else { 1 });
             if points.len() as u64 * steps as u64 > MOST_ON_LINE {
                 f.fail(format!("`points` and `segments` make a line of more than {MOST_ON_LINE} points; use fewer"));
-            } else if smooth && distinct {
-                points = through(&points, false, steps);
-                points.iter_mut().for_each(|p| p[0] = p[0].max(0.0));
-            } else if distinct {
-                points = divided(&points, steps);
             }
-            Shape::Lathe { points, segments, turn: turn(f), capped: f.flag("capped", true) }
+            Shape::Lathe { points, smooth, steps, segments, turn: turn(f), capped: f.flag("capped", true) }
         }
         "tube" => {
             let points = f.points("points", 2);
