@@ -396,6 +396,16 @@ fn raised_limits(adapter: &wgpu::Adapter) -> wgpu::Limits {
     l
 }
 
+/// What the device is asked for, where the adapter has it: what a user shader may turn on, and natively with
+/// `MS_GPU_TIMERS=1` the timestamps 3D passes are timed with.
+fn wanted_features() -> wgpu::Features {
+    let shaders = wgpu::Features::SHADER_F16 | wgpu::Features::SUBGROUP;
+    if !cfg!(target_arch = "wasm32") && std::env::var("MS_GPU_TIMERS").is_ok_and(|v| v == "1") {
+        return shaders | wgpu::Features::TIMESTAMP_QUERY;
+    }
+    shaders
+}
+
 async fn shared_device() -> Result<SharedDevice, String> {
     if let Some(d) = SHARED.with(|s| s.borrow().clone()) {
         return Ok(d);
@@ -428,8 +438,7 @@ async fn shared_device() -> Result<SharedDevice, String> {
     let (device, queue) = adapter
         .request_device(&wgpu::DeviceDescriptor {
             label: Some("ms-renderer"),
-            // What a user shader may turn on, where the adapter has it.
-            required_features: adapter.features() & (wgpu::Features::SHADER_F16 | wgpu::Features::SUBGROUP),
+            required_features: adapter.features() & wanted_features(),
             required_limits: raised_limits(&adapter),
             ..Default::default()
         })

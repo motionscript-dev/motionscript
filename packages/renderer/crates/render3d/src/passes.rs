@@ -1,6 +1,7 @@
 //! The passes around a scene: its sky's map, the depth shaders read, bloom, the tone map after post, and sorting.
 
 use crate::hooks::without_maps;
+use crate::record::Recorder;
 use crate::renderer::HDR_FORMAT;
 use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
@@ -104,7 +105,7 @@ impl Passes {
     }
 
     /// Draws `entry` into `target`, reading `src` and `base`.
-    pub fn draw(&self, queue: &wgpu::Queue, enc: &mut wgpu::CommandEncoder, entry: &'static str, target: &wgpu::TextureView, src: &wgpu::TextureView, base: &wgpu::TextureView, sampler: &wgpu::Sampler, a: [f32; 4], texel: [f32; 4]) {
+    pub fn draw(&self, queue: &wgpu::Queue, enc: &mut Recorder, entry: &'static str, target: &wgpu::TextureView, src: &wgpu::TextureView, base: &wgpu::TextureView, sampler: &wgpu::Sampler, a: [f32; 4], texel: [f32; 4]) {
         let u = self.device.create_buffer(&wgpu::BufferDescriptor { label: Some("r3d-pass"), size: 32, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         queue.write_buffer(&u, 0, bytemuck::cast_slice(&[a, texel]));
         let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -117,7 +118,7 @@ impl Passes {
                 wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(base) },
             ],
         });
-        let mut pass = begin(enc, entry, target);
+        let mut pass = enc.over(entry, target, false);
         pass.set_pipeline(&self.pipeline(entry));
         pass.set_bind_group(0, &group, &[]);
         pass.draw(0..3, 0..1);
@@ -126,7 +127,7 @@ impl Passes {
     /// Draws `entry` of `post.wgsl` over `target`, reading `src` and `data` (view distance, or object ids). `blend`
     /// puts it onto what is there instead of in its place.
     #[allow(clippy::too_many_arguments)]
-    pub fn post(&self, queue: &wgpu::Queue, enc: &mut wgpu::CommandEncoder, entry: &'static str, target: &wgpu::TextureView, format: wgpu::TextureFormat, blend: Option<wgpu::BlendState>, src: &wgpu::TextureView, data: &wgpu::TextureView, uniforms: [[f32; 4]; 4]) {
+    pub fn post(&self, queue: &wgpu::Queue, enc: &mut Recorder, entry: &'static str, target: &wgpu::TextureView, format: wgpu::TextureFormat, blend: Option<wgpu::BlendState>, src: &wgpu::TextureView, data: &wgpu::TextureView, uniforms: [[f32; 4]; 4]) {
         let (layout, pipe_layout, module) = self.post.get_or_init(|| {
             let module = self.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("r3d-post"), source: wgpu::ShaderSource::Wgsl(include_str!("shaders/post.wgsl").into()) });
             let texture = |binding, filterable| wgpu::BindGroupLayoutEntry {
@@ -187,15 +188,14 @@ impl Passes {
                 wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(data) },
             ],
         });
-        let load = if blend.is_some() { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT) };
-        let mut pass = begin_with(enc, entry, target, load);
+        let mut pass = enc.over(entry, target, blend.is_some());
         pass.set_pipeline(&pipeline);
         pass.set_bind_group(0, &group, &[]);
         pass.draw(0..3, 0..1);
     }
 
     /// Copies a multisampled depth buffer's first sample into `target` (R32Float) as view distance.
-    pub fn copy_depth(&self, queue: &wgpu::Queue, enc: &mut wgpu::CommandEncoder, depth: &wgpu::TextureView, target: &wgpu::TextureView, a: [f32; 4]) {
+    pub fn copy_depth(&self, queue: &wgpu::Queue, enc: &mut Recorder, depth: &wgpu::TextureView, target: &wgpu::TextureView, a: [f32; 4]) {
         let (layout, pipeline) = self.depth.get_or_init(|| {
             let module = self.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("r3d-depth"), source: wgpu::ShaderSource::Wgsl(include_str!("shaders/depth.wgsl").into()) });
             let layout = self.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -244,7 +244,7 @@ impl Passes {
                 wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(depth) },
             ],
         });
-        let mut pass = begin(enc, "r3d-depth", target);
+        let mut pass = enc.over("r3d-depth", target, false);
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &group, &[]);
         pass.draw(0..3, 0..1);
@@ -310,7 +310,7 @@ impl Passes {
 
     /// Orders `count` elements of `elements` back to front into `order` (pairs; the index is second).
     #[allow(clippy::too_many_arguments)]
-    pub fn sort(&self, queue: &wgpu::Queue, enc: &mut wgpu::CommandEncoder, elements: &wgpu::Buffer, order: &wgpu::Buffer, count: u32, stride: u32, position: u32, plane: [f32; 4]) {
+    pub fn sort(&self, queue: &wgpu::Queue, enc: &mut Recorder, elements: &wgpu::Buffer, order: &wgpu::Buffer, count: u32, stride: u32, position: u32, plane: [f32; 4]) {
         let s = self.sorter();
         let n = count.max(2).next_power_of_two();
         let mut steps: Vec<[u32; 2]> = vec![[0, 0]];
@@ -340,30 +340,10 @@ impl Passes {
             ],
         });
         for (i, _) in steps.iter().enumerate() {
-            let mut cp = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("r3d-sort"), timestamp_writes: None });
+            let mut cp = enc.compute("r3d-sort");
             cp.set_pipeline(if i == 0 { &s.keys } else { &s.swap });
             cp.set_bind_group(0, &group, &[(i * 256) as u32]);
             cp.dispatch_workgroups(if i == 0 { n.div_ceil(256) } else { (n / 2).div_ceil(256) }, 1, 1);
         }
     }
-}
-
-pub fn begin<'e>(enc: &'e mut wgpu::CommandEncoder, label: &str, target: &wgpu::TextureView) -> wgpu::RenderPass<'e> {
-    begin_with(enc, label, target, wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT))
-}
-
-fn begin_with<'e>(enc: &'e mut wgpu::CommandEncoder, label: &str, target: &wgpu::TextureView, load: wgpu::LoadOp<wgpu::Color>) -> wgpu::RenderPass<'e> {
-    enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-        label: Some(label),
-        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-            view: target,
-            depth_slice: None,
-            resolve_target: None,
-            ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
-        })],
-        depth_stencil_attachment: None,
-        timestamp_writes: None,
-        occlusion_query_set: None,
-        multiview_mask: None,
-    })
 }

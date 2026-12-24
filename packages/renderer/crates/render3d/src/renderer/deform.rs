@@ -58,7 +58,7 @@ pub(super) struct Deformed {
 
 impl Renderer3D {
     /// Moves `geom`'s vertices as `pose` says, for draw `order`; `None` where nothing moves them.
-    pub(super) fn deform(&mut self, enc: &mut wgpu::CommandEncoder, geom: u64, order: u32, pose: &DeformDesc) -> Option<wgpu::Buffer> {
+    pub(super) fn deform(&mut self, enc: &mut Recorder, geom: u64, order: u32, pose: &DeformDesc) -> Option<wgpu::Buffer> {
         let g = &self.geoms[&geom];
         let source = g.deform.as_ref()?;
         let joints = if source.skinned { (pose.joints.len() / 12) as u32 } else { 0 };
@@ -92,7 +92,7 @@ impl Renderer3D {
                 wgpu::BindGroupEntry { binding: 4, resource: out.vertices.as_entire_binding() },
             ],
         });
-        let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("r3d-deform"), timestamp_writes: None });
+        let mut pass = enc.compute("r3d-deform");
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &group, &[]);
         pass.dispatch_workgroups(source.vertices.div_ceil(64), 1, 1);

@@ -14,6 +14,7 @@ pub mod geometry;
 pub mod hooks;
 mod passes;
 pub mod programs;
+mod record;
 pub mod renderer;
 pub mod sample;
 pub mod scene;
@@ -21,6 +22,7 @@ pub mod scene;
 mod wasm;
 
 pub use programs::{Program3D, ProgramSource, Programs3D};
+pub use record::PassTime;
 pub use renderer::{Renderer3D, Shared3D, Stats};
 pub use sample::Sample3D;
 pub use scene::{Scene, decode};

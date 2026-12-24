@@ -15,6 +15,7 @@
 use crate::dfg::DFG_LUT;
 use crate::geometry::{self, Group, MeshData};
 use crate::passes::Passes;
+use crate::record::{PassTime, Recorder, Timers};
 use crate::programs::{self as user_programs, GpuPrograms, Programs3D};
 use crate::scene::*;
 use bytemuck::{Pod, Zeroable};
@@ -414,6 +415,7 @@ pub struct Renderer3D {
     pub sample: crate::sample::Sample3D,
     /// Material layer stacks: this frame's blocks and the pictures' atlases.
     stacks: Stacks,
+    timers: Option<Timers>,
 }
 
 // On WebGPU a dropped texture or buffer is freed only when the browser collects
@@ -423,6 +425,7 @@ impl Drop for Renderer3D {
         for b in [&self.frame_buf, &self.trans_frame_buf, &self.mirror_frame_buf, &self.post_frame_buf, &self.draw_buf, &self.inst_buf, &self.shadow_pass_buf, &self.user_buf, &self.no_order] {
             b.destroy();
         }
+        self.timers.iter().for_each(Timers::destroy);
         self.gpu.destroy();
         self.stacks.destroy();
         self.orders.values().for_each(wgpu::Buffer::destroy);
@@ -879,6 +882,7 @@ impl Renderer3D {
             stats: Stats::default(),
             sample: Default::default(),
             stacks,
+            timers: Timers::new(device),
         }
     }
 
@@ -1478,21 +1482,9 @@ impl Renderer3D {
     }
 
     /// Fills a resolved target's mips, each level from the one above.
-    fn draw_mips(&self, encoder: &mut wgpu::CommandEncoder, t: &TransmissionTarget) {
+    fn draw_mips(&self, encoder: &mut Recorder, t: &TransmissionTarget) {
         for (level, src) in t.blits.iter().enumerate() {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("r3d-mip"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &t.mips[level + 1],
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
+            let mut pass = encoder.over("r3d-mip", &t.mips[level + 1], false);
             pass.set_pipeline(&self.shared.mip_pipeline);
             pass.set_bind_group(0, src, &[]);
             pass.draw(0..3, 0..1);
@@ -1508,7 +1500,18 @@ impl Renderer3D {
     /// `programs` are the host's compiled user shaders, by id; a draw whose program isn't there yet is skipped. The
     /// scene's GPU programs run first, in submissions of their own.
     pub fn render(&mut self, encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, width: u32, height: u32, programs: &Programs3D) {
-        let (width, height) = (width.max(1), height.max(1));
+        let mut timers = self.timers.take();
+        let mut recorder = Recorder::new(encoder, timers.as_mut());
+        self.record(&mut recorder, target, width.max(1), height.max(1), programs);
+        self.timers = timers;
+    }
+
+    /// Where the last frame's GPU time went, once its encoder is submitted; empty on a device without timestamp queries.
+    pub fn pass_times(&self) -> Result<Vec<PassTime>, String> {
+        self.timers.as_ref().map_or(Ok(Vec::new()), |t| t.read(&self.device, &self.queue))
+    }
+
+    fn record(&mut self, encoder: &mut Recorder, target: &wgpu::TextureView, width: u32, height: u32, programs: &Programs3D) {
         self.frame_no += 1;
         let scene = std::mem::take(&mut self.scene);
         let mut stats = Stats::default();
@@ -1527,7 +1530,7 @@ impl Renderer3D {
                 &|id| textures.get(&id).cloned(),
                 &|key| shared.sampler(key),
                 &shared.white,
-                &|t, e| Renderer3D::fill_mips(shared, t, e),
+                &|t, e| Renderer3D::fill_mips(shared, t, &mut Recorder::new(e, None)),
             );
             self.issues.append(&mut gpu.issues);
             self.gpu = gpu;
@@ -2351,18 +2354,15 @@ impl Renderer3D {
         if let Some((_, _, _, _, layer_views)) = &self.shadow_tex {
             let user_frame = casters.iter().any(|c| c.user.is_some() || c.displaced.is_some()).then(|| self.frame_group_for(&self.frame_buf, &self.shared.no_shadow, &self.shared.white, &self.shared.far, &self.shared.clear, &sky_view));
             for (k, view) in layer_views.iter().enumerate().take(shadow_view_projs.len()) {
-                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("r3d-shadow"),
-                    color_attachments: &[],
-                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                let mut pass = encoder.render(
+                    "r3d-shadow",
+                    &[],
+                    Some(wgpu::RenderPassDepthStencilAttachment {
                         view,
                         depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
                         stencil_ops: None,
                     }),
-                    timestamp_writes: None,
-                    occlusion_query_set: None,
-                    multiview_mask: None,
-                });
+                );
                 for c in &casters {
                     let g = &self.geoms[&c.geom];
                     let mesh = c.mesh.map(|m| &meshes[m]);
@@ -2431,24 +2431,21 @@ impl Renderer3D {
                 draw_geometry(pass, g, mesh, it.range, if shared { 0 } else { it.first_instance }, it.instances, it.indirect.as_ref());
             }
         };
-        let scene_pass = |encoder: &mut wgpu::CommandEncoder, label: &str, view: &wgpu::TextureView, resolve: &wgpu::TextureView, clear: wgpu::Color, depth_store: wgpu::StoreOp, group: &wgpu::BindGroup, items: &[&Item], hdr: bool, flip: bool| {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some(label),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+        let scene_pass = |encoder: &mut Recorder, label: &str, view: &wgpu::TextureView, resolve: &wgpu::TextureView, clear: wgpu::Color, depth_store: wgpu::StoreOp, group: &wgpu::BindGroup, items: &[&Item], hdr: bool, flip: bool| {
+            let mut pass = encoder.render(
+                label,
+                &[Some(wgpu::RenderPassColorAttachment {
                     view,
                     depth_slice: None,
                     resolve_target: Some(resolve),
                     ops: wgpu::Operations { load: wgpu::LoadOp::Clear(clear), store: wgpu::StoreOp::Discard },
                 })],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                Some(wgpu::RenderPassDepthStencilAttachment {
                     view: depth,
                     depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0.0), store: depth_store }),
                     stencil_ops: None,
                 }),
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
+            );
             pass.set_bind_group(0, group, &[]);
             draw_items(&mut pass, items, hdr, flip);
         };

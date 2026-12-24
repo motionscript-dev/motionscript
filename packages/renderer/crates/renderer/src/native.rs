@@ -159,6 +159,12 @@ impl NativeRenderer {
         self.core.scene3d_issues()
     }
 
+    /// Where the GPU time of 3D scene `id`'s last draw went, pass by pass; empty unless the process runs with
+    /// `MS_GPU_TIMERS=1` on an adapter that has timestamp queries.
+    pub fn scene3d_times(&self, id: u32) -> Result<Vec<ms_render3d::PassTime>, String> {
+        self.core.gpu.scene3d_times(id)
+    }
+
     pub fn shader_formats(&self, kind: u32) -> Vec<String> {
         self.core.shader_formats(kind)
     }

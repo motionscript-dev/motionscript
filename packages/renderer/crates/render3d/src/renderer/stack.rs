@@ -100,22 +100,6 @@ pub(super) fn draw_group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, 
     })
 }
 
-fn atlas_pass<'a>(encoder: &'a mut wgpu::CommandEncoder, target: &wgpu::TextureView) -> wgpu::RenderPass<'a> {
-    encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-        label: Some("r3d-stack-atlas"),
-        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-            view: target,
-            depth_slice: None,
-            resolve_target: None,
-            ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
-        })],
-        depth_stencil_attachment: None,
-        timestamp_writes: None,
-        occlusion_query_set: None,
-        multiview_mask: None,
-    })
-}
-
 /// The pictures of `m`'s stack the host has provided, in stack order.
 fn atlas_key(m: &MaterialDesc, textures: &HashMap<u32, wgpu::TextureView>) -> AtlasKey {
     m.stack
@@ -129,7 +113,7 @@ fn atlas_key(m: &MaterialDesc, textures: &HashMap<u32, wgpu::TextureView>) -> At
 
 impl Renderer3D {
     /// Draws the atlas of `m`'s pictures, unless this renderer has it.
-    pub(super) fn stack_atlas(&mut self, encoder: &mut wgpu::CommandEncoder, m: &MaterialDesc) {
+    pub(super) fn stack_atlas(&mut self, encoder: &mut Recorder, m: &MaterialDesc) {
         let key = atlas_key(m, &self.textures);
         if key.is_empty() {
             return;
@@ -167,7 +151,7 @@ impl Renderer3D {
         let groups: Vec<wgpu::BindGroup> = key.iter().map(|(t, wrap)| group(&self.textures[t], &self.shared.sampler(*wrap))).collect();
         let base = level(0);
         {
-            let mut p = atlas_pass(encoder, &base);
+            let mut p = encoder.over("r3d-stack-atlas", &base, false);
             p.set_pipeline(tile_pipe);
             for (i, g) in groups.iter().enumerate() {
                 let (col, row) = (i as u32 % COLUMNS, i as u32 / COLUMNS);
@@ -180,7 +164,7 @@ impl Renderer3D {
         for l in 1..ATLAS_LEVELS {
             let view = level(l);
             let g = group(&above, &self.shared.sampler);
-            let mut p = atlas_pass(encoder, &view);
+            let mut p = encoder.over("r3d-stack-atlas", &view, false);
             p.set_pipeline(mip_pipe);
             p.set_bind_group(0, &g, &[]);
             p.draw(0..3, 0..1);

@@ -1,6 +1,6 @@
-import { native, type NativeRendererHandle, type NativeText, type Pixels, type VideoEncoderChoice, type VideoExportAudio, type VideoExportOptions } from "./native.js";
+import { native, type NativeRendererHandle, type NativeText, type PassTime, type Pixels, type VideoEncoderChoice, type VideoExportAudio, type VideoExportOptions } from "./native.js";
 
-export type { Pixels, VideoEncoderChoice, VideoExportAudio, VideoExportOptions } from "./native.js";
+export type { PassTime, Pixels, VideoEncoderChoice, VideoExportAudio, VideoExportOptions } from "./native.js";
 
 const INITIAL_DELTA_WORDS = 1 << 16;
 
@@ -128,6 +128,11 @@ export class NativeRenderer {
 
     scene3d_issues(): string[] {
         return this.r.scene3DIssues();
+    }
+
+    /** Where the GPU time of 3D scene `id`'s last draw went, pass by pass: a measuring hook, empty unless the process runs with `MS_GPU_TIMERS=1`. */
+    scene3d_times(id: number): PassTime[] {
+        return this.r.scene3DTimes(id);
     }
 
     shader_formats(kind: number): string[] {

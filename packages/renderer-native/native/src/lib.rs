@@ -59,6 +59,14 @@ pub struct VideoExportAudio {
     pub bitrate: u32,
 }
 
+/// One GPU pass of a 3D scene, in milliseconds from the scene's first. Passes may overlap.
+#[napi(object)]
+pub struct PassTime {
+    pub pass: String,
+    pub start_ms: f64,
+    pub end_ms: f64,
+}
+
 #[napi(object)]
 pub struct VideoEncoderChoice {
     /// The encoder an export would use, or `None` when none opens.
@@ -234,6 +242,13 @@ impl Renderer {
     #[napi]
     pub fn scene3d_issues(&mut self) -> Result<Vec<String>> {
         Ok(self.r_mut()?.scene3d_issues())
+    }
+
+    /// Where the GPU time of 3D scene `id`'s last draw went (`MS_GPU_TIMERS=1`); empty where it can't be timed.
+    #[napi(js_name = "scene3DTimes")]
+    pub fn scene3d_times(&self, id: u32) -> Result<Vec<PassTime>> {
+        let times = self.r()?.scene3d_times(id).map_err(err)?;
+        Ok(times.into_iter().map(|t| PassTime { pass: t.label, start_ms: t.start, end_ms: t.end }).collect())
     }
 
     #[napi]

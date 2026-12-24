@@ -23,6 +23,10 @@ impl Gpu {
 }
 
 impl Gpu {
+    pub fn scene3d_times(&self, id: u32) -> Result<Vec<ms_render3d::PassTime>, String> {
+        self.scenes3d.get(&id).map_or(Ok(Vec::new()), |r| r.pass_times())
+    }
+
     /// The shared device's adapter (its PCI vendor picks the export's encoder).
     pub fn adapter(&self) -> Option<wgpu::AdapterInfo> {
         super::SHARED.with(|s| s.borrow().as_ref().map(|d| d.adapter.get_info()))

@@ -35,7 +35,7 @@ NativeRenderer.releaseDevice();
 
 `NativeRenderer` has the WASM `Renderer`'s method names and arguments
 (`web/pkg/ms_renderer.d.ts` in `renderer`), so the renderer's `WgpuBackend`
-attaches to it as it does to the WASM build. It differs in three places:
+attaches to it as it does to the WASM build. It differs in these places:
 
 - **Delta memory.** `memory` is `{ buffer: ArrayBuffer }`, not WASM memory.
   `delta_buffer` replaces `buffer` when it grows, and `DeltaWriter` already
@@ -46,6 +46,10 @@ attaches to it as it does to the WASM build. It differs in three places:
 - **Blocking readback.** `read_pixels` and `wait_gpu` block the thread on the
   GPU before their promise resolves. `render` does nothing: a native frame is
   drawn when it is read.
+- **GPU timings.** `scene3d_times(id)` lists the GPU passes of a 3D scene's
+  last draw with their start and end, when the process runs with
+  `MS_GPU_TIMERS=1` and the adapter has timestamp queries; else it is empty and
+  the frame records nothing extra. `packages/e2e/scripts/bench-3d.ts` reads it.
 - **Video export.** `exportBegin(options)` starts encoding this renderer's
   frames: each `exportFrame()` draws the current scene into a target at the
   renderer's size, averages it down to the output size and converts it to NV12

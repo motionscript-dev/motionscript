@@ -1,7 +1,6 @@
 //! The renderer's side of user shaders: their bind groups and pipelines, the sky's map, the targets they read, post.
 
 use super::*;
-use crate::passes::begin;
 use crate::programs::*;
 use crate::scene::{AirDesc, PostDesc, ResourceRef, ShaderUse, TextureUse};
 
@@ -362,7 +361,7 @@ impl Renderer3D {
     }
 
     /// Panorama `id` as a sky's map, filtered the first time a frame asks for it.
-    pub(super) fn env_map(&mut self, enc: &mut wgpu::CommandEncoder, id: u32) -> Option<wgpu::TextureView> {
+    pub(super) fn env_map(&mut self, enc: &mut Recorder, id: u32) -> Option<wgpu::TextureView> {
         if let Some(EnvMap::Source(source)) = self.env_maps.get(&id) {
             let source = source.clone();
             Self::fill_mips(&self.shared, &source, enc);
@@ -390,7 +389,7 @@ impl Renderer3D {
     }
 
     /// Draws the sky shader into its map and filters its levels. `None` while it can't be drawn.
-    pub(super) fn draw_sky(&mut self, enc: &mut wgpu::CommandEncoder, shader: &ShaderUse, programs: &Programs3D) -> Option<wgpu::TextureView> {
+    pub(super) fn draw_sky(&mut self, enc: &mut Recorder, shader: &ShaderUse, programs: &Programs3D) -> Option<wgpu::TextureView> {
         let program = programs.get(&shader.program).cloned()?;
         if self.sky.is_none() {
             self.sky = Some(self.sky_target(SKY_SIZE.0, SKY_SIZE.1));
@@ -402,7 +401,7 @@ impl Renderer3D {
         let pipeline = self.full_pipeline(&program, "ms_fs_sky", true);
         let sky = self.sky.as_ref().unwrap();
         {
-            let mut pass = begin(enc, "r3d-sky", &sky.levels[0]);
+            let mut pass = enc.over("r3d-sky", &sky.levels[0], false);
             pass.set_pipeline(&pipeline);
             pass.set_bind_group(0, &group, &[at[0], at[1]]);
             pass.draw(0..3, 0..1);
@@ -465,14 +464,14 @@ impl Renderer3D {
     }
 
     /// Runs the post chain and volumetric fog over `hdr`'s first image, then tone maps into `target`.
-    pub(super) fn run_post(&mut self, enc: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, f: &PostFrame, post: &[PostDesc], programs: &Programs3D) {
+    pub(super) fn run_post(&mut self, enc: &mut Recorder, target: &wgpu::TextureView, f: &PostFrame, post: &[PostDesc], programs: &Programs3D) {
         let PostFrame { width, height, air, shadow, sky, .. } = *f;
         let lens = [f.proj.x_axis.x, f.proj.y_axis.y, if f.ortho { 1.0 } else { 0.0 }, FAR];
         let size = [width as f32, height as f32, 0.0, 0.0];
         let hdr = self.hdr.take().unwrap();
         let depth = self.depth_copy.as_ref().map(|d| d.2.clone()).unwrap_or_else(|| self.shared.far.clone());
         let mut cur = 0;
-        let full = |this: &Self, enc: &mut wgpu::CommandEncoder, shader: &ShaderUse, steps: u32, reach: f32, cur: &mut usize| {
+        let full = |this: &Self, enc: &mut Recorder, shader: &ShaderUse, steps: u32, reach: f32, cur: &mut usize| {
             let Some(program) = programs.get(&shader.program).cloned() else { return };
             let engine = EngineU {
                 shadow_vp: mat(Mat4::IDENTITY),
@@ -488,7 +487,7 @@ impl Renderer3D {
             let Some(group) = this.user_group(&program, shader, &buf, ENGINE_SIZE, &this.no_order) else { return };
             let frame = this.frame_group_for(&this.frame_buf, shadow, &hdr.views[*cur], &depth, &this.shared.clear, sky);
             let pipeline = this.full_pipeline(&program, "ms_fs_post", false);
-            let mut pass = begin(enc, "r3d-post", &hdr.views[1 - *cur]);
+            let mut pass = enc.over("r3d-post", &hdr.views[1 - *cur], false);
             pass.set_pipeline(&pipeline);
             pass.set_bind_group(0, &frame, &[]);
             pass.set_bind_group(1, &this.draw_group, &[0]);
@@ -531,7 +530,7 @@ impl Renderer3D {
         let frame = self.frame_group_for(&self.post_frame_buf, shadow, &hdr.views[cur], &depth, &self.shared.clear, &sky);
         let pipeline = self.shared.passes.tonemap_pipeline(&self.shared.frame_layout, self.format);
         {
-            let mut pass = begin(enc, "r3d-tonemap", target);
+            let mut pass = enc.over("r3d-tonemap", target, false);
             pass.set_pipeline(&pipeline);
             pass.set_bind_group(0, &frame, &[]);
             pass.draw(0..3, 0..1);
@@ -541,7 +540,7 @@ impl Renderer3D {
 
     /// Draws which object each pixel shows, then a line where they change.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn draw_outline(&mut self, enc: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, width: u32, height: u32, frame: &wgpu::BindGroup, items: &[&Item], meshes: &[GpuMesh], users: &[Option<UserDraw>], color: Vec4, thickness: f32) {
+    pub(super) fn draw_outline(&mut self, enc: &mut Recorder, target: &wgpu::TextureView, width: u32, height: u32, frame: &wgpu::BindGroup, items: &[&Item], meshes: &[GpuMesh], users: &[Option<UserDraw>], color: Vec4, thickness: f32) {
         if thickness <= 0.0 || color.w <= 0.0 {
             return;
         }
@@ -570,23 +569,20 @@ impl Renderer3D {
         }
         let ids = self.ids.as_ref().unwrap();
         {
-            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("r3d-ids"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            let mut pass = enc.render(
+                "r3d-ids",
+                &[Some(wgpu::RenderPassColorAttachment {
                     view: &ids.view,
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
                 })],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                Some(wgpu::RenderPassDepthStencilAttachment {
                     view: &ids.depth,
                     depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0.0), store: wgpu::StoreOp::Discard }),
                     stencil_ops: None,
                 }),
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
+            );
             pass.set_bind_group(0, frame, &[]);
             for it in items {
                 match it.user {
@@ -626,7 +622,7 @@ impl Renderer3D {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn bloom(&mut self, enc: &mut wgpu::CommandEncoder, src: &wgpu::TextureView, out: &wgpu::TextureView, width: u32, height: u32, threshold: f32, strength: f32, radius: f32) {
+    fn bloom(&mut self, enc: &mut Recorder, src: &wgpu::TextureView, out: &wgpu::TextureView, width: u32, height: u32, threshold: f32, strength: f32, radius: f32) {
         // Six halvings, as far as the image allows.
         let mut sizes = Vec::new();
         let (mut w, mut h) = (width, height);
@@ -690,7 +686,7 @@ impl Renderer3D {
     }
 
     /// Orders what the scene's sorted particles draw, back to front, into each one's own buffer.
-    pub(super) fn sort_particles(&mut self, enc: &mut wgpu::CommandEncoder, scene: &Scene, programs: &Programs3D, cam_world: Mat4) {
+    pub(super) fn sort_particles(&mut self, enc: &mut Recorder, scene: &Scene, programs: &Programs3D, cam_world: Mat4) {
         let mut live = Vec::new();
         for d in &scene.draws {
             let Some(p) = &d.particles else { continue };
@@ -725,7 +721,7 @@ impl Renderer3D {
     }
 
     /// A filled mip chain for a generated texture.
-    pub(super) fn fill_mips(shared: &Shared3D, texture: &wgpu::Texture, enc: &mut wgpu::CommandEncoder) {
+    pub(super) fn fill_mips(shared: &Shared3D, texture: &wgpu::Texture, enc: &mut Recorder) {
         let view = |l: u32| texture.create_view(&wgpu::TextureViewDescriptor { base_mip_level: l, mip_level_count: Some(1), ..Default::default() });
         for l in 1..texture.mip_level_count() {
             let group = shared.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -737,7 +733,7 @@ impl Renderer3D {
                 ],
             });
             let target = view(l);
-            let mut pass = begin(enc, "r3d-mip", &target);
+            let mut pass = enc.over("r3d-mip", &target, false);
             pass.set_pipeline(&shared.mip_pipeline);
             pass.set_bind_group(0, &group, &[]);
             pass.draw(0..3, 0..1);
