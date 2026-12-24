@@ -29,7 +29,7 @@ async function compare(count) {
     const m = await start(compile("wasm,cases"));
     const wasm = [];
     for (let f = 0; f < m.families(); f++) {
-        for (let s = 0; s < count; s++) wasm.push(`${f} ${s} ${BigInt.asUintN(64, m.case_hash(f, s)).toString(16).padStart(16, "0")}`);
+        for (let s = 0; s < m.case_count(f, count); s++) wasm.push(`${f} ${s} ${BigInt.asUintN(64, m.case_hash(f, s)).toString(16).padStart(16, "0")}`);
     }
     const other = native.flatMap((line, i) => (line === wasm[i] ? [] : [`native ${line}, WASM ${wasm[i]}`]));
     if (native.length !== wasm.length || other.length > 0) {

@@ -101,7 +101,12 @@ mod compared {
     }
 
     #[unsafe(no_mangle)]
+    pub extern "C" fn case_count(family: u32, asked: u32) -> u32 {
+        cases::count(family, asked as u64) as u32
+    }
+
+    #[unsafe(no_mangle)]
     pub extern "C" fn families() -> u32 {
-        (cases::FAMILIES.len() + cases::RECIPES.len()) as u32
+        cases::families()
     }
 }
