@@ -93,7 +93,7 @@ describe.skipIf(!adapter)("what casts a shadow", { timeout: 180_000 }, () => {
             const asked = await one.draw(scene((g) => g.sphere({ radius: 100, material, shadow: true })));
             expect(asked[(Math.round(N * 0.75) * N + 20) * 4], `${name}, told to cast`).toBeLessThan(5);
         }
-        // Lit walls all around, with an opening the sun comes through: one box seen from inside, open on the right.
+        // Lit walls all around keep the sun out, seen from inside or from both sides.
         for (const faces of ["back", "both"] as const) {
             const walls = Mat.lit({ fill: "#ffffff", roughness: 1, faces });
             const px = await one.draw(from([0, 1.5, 4.5], [0, 1, 0]).shadows().light(sun, { position: [3, 1.2, 0] }).draw(new Graphics3D()
