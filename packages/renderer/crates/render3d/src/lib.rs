@@ -1,5 +1,6 @@
 //! `ms-render3d`: a wgpu forward renderer for Motion Script's 3D scene data
-//! (core's `Scene3D`), following three.js's conventions and formulas.
+//! (core's `Scene3D`): one HDR path from the shadow maps to the tone curve
+//! (docs-3d-renderer.md).
 //!
 //! - [`scene`]: the decoded scene and the decoder for the word stream that
 //!   `web/src/r3d/encode.ts` writes from a `Scene3D`.
@@ -14,13 +15,16 @@ pub mod geometry;
 pub mod hooks;
 mod passes;
 pub mod programs;
+mod record;
 pub mod renderer;
 pub mod sample;
 pub mod scene;
+mod scratch;
 #[cfg(feature = "wasm")]
 mod wasm;
 
 pub use programs::{Program3D, ProgramSource, Programs3D};
+pub use record::PassTime;
 pub use renderer::{Renderer3D, Shared3D, Stats};
 pub use sample::Sample3D;
 pub use scene::{Scene, decode};

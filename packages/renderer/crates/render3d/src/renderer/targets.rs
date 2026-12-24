@@ -1,0 +1,221 @@
+//! The images a frame is drawn into, kept while its size holds.
+
+use super::*;
+
+/// The multisampled scene: linear, premultiplied colour, reversed depth, and what of the colour the tone curve leaves
+/// alone (`Shaded.marks`, in a frame that has any).
+pub(super) struct SceneTarget {
+    w: u32,
+    h: u32,
+    pub(super) color: wgpu::TextureView,
+    pub(super) depth: wgpu::TextureView,
+    pub(super) marks: Option<wgpu::TextureView>,
+    textures: Vec<wgpu::Texture>,
+}
+
+/// What passes of a frame draw for later ones to read: full-size half-float layers with mips, in one array.
+pub(super) struct Layers {
+    w: u32,
+    h: u32,
+    count: u32,
+    texture: wgpu::Texture,
+    /// Each layer's levels.
+    pub(super) levels: Vec<Vec<wgpu::TextureView>>,
+    /// Bind groups sampling level `i` of a layer (to draw level `i + 1`).
+    blits: Vec<Vec<wgpu::BindGroup>>,
+}
+
+/// The opaque scene's view distance, and its view normal where occlusion reads it.
+pub(super) struct Prepass {
+    w: u32,
+    h: u32,
+    pub(super) normal: wgpu::TextureView,
+    pub(super) distance: wgpu::TextureView,
+    pub(super) depth: wgpu::TextureView,
+    textures: [wgpu::Texture; 3],
+}
+
+/// The two pictures effects draw from and into in turn.
+pub(super) struct Pictures {
+    w: u32,
+    h: u32,
+    pub(super) views: [wgpu::TextureView; 2],
+    /// The same as arrays of one, which is how a shader's frame group reads them.
+    pub(super) arrays: [wgpu::TextureView; 2],
+    textures: [wgpu::Texture; 2],
+}
+
+impl SceneTarget {
+    pub(super) fn destroy(&self) {
+        self.textures.iter().for_each(wgpu::Texture::destroy);
+    }
+}
+
+impl Layers {
+    /// The first `count` layers, for a pass that draws into a later one.
+    pub(super) fn first(&self, count: u32) -> wgpu::TextureView {
+        self.texture.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), array_layer_count: Some(count), ..Default::default() })
+    }
+
+    pub(super) fn destroy(&self) {
+        self.texture.destroy();
+    }
+}
+
+impl Prepass {
+    pub(super) fn destroy(&self) {
+        self.textures.iter().for_each(wgpu::Texture::destroy);
+    }
+}
+
+impl Pictures {
+    pub(super) fn destroy(&self) {
+        self.textures.iter().for_each(wgpu::Texture::destroy);
+    }
+}
+
+const DRAWN: wgpu::TextureUsages = wgpu::TextureUsages::RENDER_ATTACHMENT;
+const READ: wgpu::TextureUsages = wgpu::TextureUsages::RENDER_ATTACHMENT.union(wgpu::TextureUsages::TEXTURE_BINDING);
+
+impl Renderer3D {
+    fn image(&self, label: &str, (w, h): (u32, u32), samples: u32, format: wgpu::TextureFormat, usage: wgpu::TextureUsages) -> wgpu::Texture {
+        self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some(label),
+            size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: samples,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage,
+            view_formats: &[],
+        })
+    }
+
+    pub(super) fn ensure_scene_target(&mut self, w: u32, h: u32, marks: bool) {
+        if self.target.as_ref().is_some_and(|t| t.w == w && t.h == h && (t.marks.is_some() || !marks)) {
+            return;
+        }
+        self.target.take().iter().for_each(SceneTarget::destroy);
+        let color = self.image("r3d-scene", (w, h), SAMPLE_COUNT, HDR_FORMAT, READ);
+        let depth = self.image("r3d-depth", (w, h), SAMPLE_COUNT, DEPTH_FORMAT, READ);
+        let marked = marks.then(|| self.image("r3d-marks", (w, h), SAMPLE_COUNT, MARKS_FORMAT, READ));
+        let view = |t: &wgpu::Texture| t.create_view(&Default::default());
+        self.target = Some(SceneTarget { w, h, color: view(&color), depth: view(&depth), marks: marked.as_ref().map(view), textures: [color, depth].into_iter().chain(marked).collect() });
+    }
+
+    pub(super) fn ensure_prepass(&mut self, w: u32, h: u32) {
+        if self.prepass.as_ref().is_some_and(|t| t.w == w && t.h == h) {
+            return;
+        }
+        self.prepass.take().iter().for_each(Prepass::destroy);
+        let normal = self.image("r3d-normal", (w, h), 1, NORMAL_FORMAT, READ);
+        let distance = self.image("r3d-distance", (w, h), 1, DISTANCE_FORMAT, READ);
+        let depth = self.image("r3d-prepass-depth", (w, h), 1, DEPTH_FORMAT, DRAWN);
+        let view = |t: &wgpu::Texture| t.create_view(&Default::default());
+        self.prepass = Some(Prepass { w, h, normal: view(&normal), distance: view(&distance), depth: view(&depth), textures: [normal, distance, depth] });
+    }
+
+    pub(super) fn ensure_pictures(&mut self, w: u32, h: u32) {
+        if self.pictures.as_ref().is_some_and(|t| t.w == w && t.h == h) {
+            return;
+        }
+        self.pictures.take().iter().for_each(Pictures::destroy);
+        let textures = [0, 1].map(|_| self.image("r3d-picture", (w, h), 1, HDR_FORMAT, READ));
+        let array = wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() };
+        self.pictures = Some(Pictures { w, h, views: [0, 1].map(|i| textures[i].create_view(&Default::default())), arrays: [0, 1].map(|i| textures[i].create_view(&array)), textures });
+    }
+
+    pub(super) fn ensure_layers(&mut self, w: u32, h: u32, count: u32) {
+        if count == 0 || self.layers.as_ref().is_some_and(|t| t.w == w && t.h == h && t.count >= count) {
+            return;
+        }
+        self.layers.take().iter().for_each(Layers::destroy);
+        let mips = mip_levels(w, h);
+        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("r3d-layers"),
+            size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: count },
+            mip_level_count: mips,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: HDR_FORMAT,
+            usage: READ,
+            view_formats: &[],
+        });
+        let level = |layer, mip| {
+            texture.create_view(&wgpu::TextureViewDescriptor {
+                dimension: Some(wgpu::TextureViewDimension::D2),
+                base_array_layer: layer,
+                array_layer_count: Some(1),
+                base_mip_level: mip,
+                mip_level_count: Some(1),
+                ..Default::default()
+            })
+        };
+        let levels: Vec<Vec<_>> = (0..count).map(|l| (0..mips).map(|m| level(l, m)).collect()).collect();
+        let sh = &self.shared;
+        let blit = |src: &wgpu::TextureView| {
+            self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("r3d-mip"),
+                layout: &sh.mip_layout,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(src) },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sh.sampler) },
+                ],
+            })
+        };
+        let blits = levels.iter().map(|l| l[..l.len() - 1].iter().map(blit).collect()).collect();
+        self.layers = Some(Layers { w, h, count, texture, levels, blits });
+    }
+
+    /// Fills a layer's mips, each level from the one above.
+    pub(super) fn draw_mips(&self, encoder: &mut Recorder, layer: u32) {
+        let t = self.layers.as_ref().unwrap();
+        let levels = &t.levels[layer as usize];
+        for (level, src) in t.blits[layer as usize].iter().enumerate() {
+            let mut pass = encoder.over("r3d-mip", &levels[level + 1], false);
+            pass.set_pipeline(&self.shared.mip_pipeline);
+            pass.set_bind_group(0, src, &[]);
+            pass.draw(0..3, 0..1);
+        }
+    }
+
+    pub(super) fn ensure_shadow_maps(&mut self, layers: u32, size: u32) {
+        let layers = layers.max(1);
+        let size = size.max(1);
+        if matches!(&self.shadow_tex, Some((_, _, l, s, _)) if *l == layers && *s == size) {
+            return;
+        }
+        if let Some((t, ..)) = self.shadow_tex.take() {
+            t.destroy();
+        }
+        let tex = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("r3d-shadow-maps"),
+            size: wgpu::Extent3d { width: size, height: size, depth_or_array_layers: layers },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: DEPTH_FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let view = tex.create_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(wgpu::TextureViewDimension::D2Array),
+            ..Default::default()
+        });
+        let layer_views = (0..layers)
+            .map(|k| {
+                tex.create_view(&wgpu::TextureViewDescriptor {
+                    dimension: Some(wgpu::TextureViewDimension::D2),
+                    base_array_layer: k,
+                    array_layer_count: Some(1),
+                    ..Default::default()
+                })
+            })
+            .collect();
+        self.shadow_tex = Some((tex, view, layers, size, layer_views));
+    }
+}
+
+pub(super) fn mip_levels(w: u32, h: u32) -> u32 {
+    32 - w.max(h).leading_zeros()
+}

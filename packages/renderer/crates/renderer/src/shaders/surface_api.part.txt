@@ -111,18 +111,9 @@ fn ms_light(i: u32, world: vec3f, normal: vec3f, pixel: vec2f) -> Light {
     if (kind == 1u || kind == 5u) {
         return out;
     }
-    out.color = light.color.rgb;
-    if (kind == 2u) {
-        out.direction = light.position.xyz;
-    } else {
-        let to = light.position.xyz - world;
-        let d = length(to);
-        out.direction = to / max(d, 1e-5);
-        if (kind == 4u) {
-            out.color *= smoothstep(light.params.z, light.params.w, dot(out.direction, light.direction.xyz));
-        }
-        out.color *= ms_distance_attenuation(d, light.params.x, light.params.y);
-    }
+    let incident = ms_incident_light(light, world);
+    out.direction = incident.direction;
+    out.color = incident.color;
     let slot = i32(light.info.y);
     if (ms_frame.tone.z > 0.5 && slot >= 0) {
         out.shadow = ms_get_shadow(slot, world, normal, pixel);
@@ -183,16 +174,15 @@ fn sky_light(dir: vec3f, roughness: f32) -> vec3f {
     return ms_env_radiance(dir, roughness);
 }
 
-// The opaque scene behind, before fog, in linear light.
+// The opaque scene behind, in linear light, with only the fog beyond this surface: the surface adds its own.
 fn scene_color(uv: vec2f) -> vec3f {
-    let c = textureSampleLevel(ms_trans_tex, ms_trans_sampler, uv, 0.0);
-    return c.rgb + (1.0 - c.a) * ms_frame.backdrop.rgb;
+    return scene_color_level(uv, 0.0);
 }
 
 // The same, blurred by roughness.
 fn scene_color_level(uv: vec2f, level: f32) -> vec3f {
-    let c = textureSampleLevel(ms_trans_tex, ms_trans_sampler, uv, level);
-    return c.rgb + (1.0 - c.a) * ms_frame.backdrop.rgb;
+    let c = ms_layer_at(ms_frame.places.z, uv, level);
+    return max(ms_behind(vec4f(c.rgb + (1.0 - c.a) * ms_frame.fog.rgb, 1.0)).rgb, vec3f(0.0));
 }
 
 // How far the opaque scene is from the camera, in scene units along its view axis.
@@ -204,5 +194,5 @@ fn scene_depth(uv: vec2f) -> f32 {
 
 // What a mirror sees; alpha is how much of it is covered.
 fn reflection(uv: vec2f) -> vec4f {
-    return textureSampleLevel(ms_mirror_tex, ms_lin_sampler, uv, 0.0);
+    return ms_layer_at(ms_frame.places.y, uv, 0.0);
 }

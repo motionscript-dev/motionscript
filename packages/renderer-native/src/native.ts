@@ -7,6 +7,13 @@ export interface Pixels {
     data: Uint8Array;
 }
 
+/** One GPU pass of a 3D scene, in milliseconds from the scene's first. A tile-based GPU overlaps passes, so they do not add up. */
+export interface PassTime {
+    pass: string;
+    startMs: number;
+    endMs: number;
+}
+
 export interface NativeRendererHandle {
     adapterInfo(): string;
     apply(words: Uint32Array): void;
@@ -27,6 +34,7 @@ export interface NativeRendererHandle {
     shaderBuild(id: number): void;
     shaderRemove(id: number): void;
     scene3DIssues(): string[];
+    scene3DTimes(id: number): PassTime[];
     shaderFormats(kind: number): string[];
     invalidate(): void;
     accumBegin(): boolean;

@@ -1,11 +1,14 @@
-# 3D conventions: what ms-render3d reproduces
+# History: what the 3D renderer reproduced of three.js
 
 Before the WebGPU renderer, the engine drew `Scene3D` by replaying it into
-three.js r185. That backend is gone; ms-render3d (`crates/render3d`) draws the
-same scenes and keeps three's conventions, so a scene authored then looks the
-same now. This is the record of those conventions, and of what parity rested on.
+three.js r185. The first ms-render3d (`crates/render3d`) drew the same scenes
+and kept three's conventions, so a scene authored then looked the same. This is
+the record of those conventions, and of what parity rested on. It ended on
+2026-12-24, when 3D got one path in linear light of its own
+([why](../why.md#3d-has-one-path-to-the-canvas-in-linear-light));
+[`docs-3d-renderer.md`](../../docs-3d-renderer.md) says how a frame is drawn now.
 
-## How the engine set three up (what ms-render3d reproduces)
+## How the engine set three up (what ms-render3d reproduced)
 
 - **Renderer**: `WebGLRenderer({ antialias: scene.antialias (default true), alpha: true, premultipliedAlpha: true, preserveDrawingBuffer: true })`, `setClearColor(0x000000, 0)`, pixel ratio 1. **No `outputColorSpace` / `colorManagement` change: three's defaults** (sRGB output, linear working space, `ColorManagement.enabled`). **No scene background**: the 3D buffer is transparent where nothing is drawn; the viewport's 2D fill (and `Fills`) sit underneath.
 - **Tone mapping is ACES Filmic, exposure 1, unless the scene says otherwise.** `toneMapping(undefined)` falls through to `ACESFilmicToneMapping` (`handlers/constants.ts`) and the reconciler always calls `applySettings`, so every scene without `tone` is ACES-mapped. `tone: "none"` is the only way to turn it off. `toneMapped: false` on a material opts out (the viewport grid does). *This is the single most surprising default.*

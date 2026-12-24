@@ -1,8 +1,31 @@
-//! `mesh.wgsl` with an author's functions hooked into it. The shipped module is left as it is (a scene without user
+//! The mesh module with an author's functions hooked into it. The shipped module is left as it is (a scene without user
 //! shaders compiles the same code); a user material's module is this text, renamed and followed by the author's source
 //! (`ms-renderer`'s `user_shader3d.rs`). Every edit must land: [`hooked`] panics otherwise, and its test runs each.
 
-pub const MESH_WGSL: &str = include_str!("shaders/mesh.wgsl");
+/// The mesh module, from its parts; a declaration may use any other wherever it stands.
+pub const MESH_WGSL: &str = concat!(
+    include_str!("shaders/mesh/frame.wgsl"),
+    include_str!("shaders/mesh/vertex.wgsl"),
+    include_str!("shaders/mesh/brdf.wgsl"),
+    include_str!("shaders/mesh/area.wgsl"),
+    include_str!("shaders/mesh/environment.wgsl"),
+    include_str!("shaders/mesh/capture.wgsl"),
+    include_str!("shaders/mesh/indirect.wgsl"),
+    include_str!("shaders/mesh/reflection.wgsl"),
+    include_str!("shaders/mesh/shadow.wgsl"),
+    include_str!("shaders/mesh/light.wgsl"),
+    include_str!("shaders/mesh/tone.wgsl"),
+    include_str!("shaders/mesh/layers.wgsl"),
+    include_str!("shaders/mesh/pattern.wgsl"),
+    include_str!("shaders/mesh/stack.wgsl"),
+    include_str!("shaders/mesh/surface.wgsl"),
+    include_str!("shaders/mesh/output.wgsl"),
+    include_str!("shaders/mesh/shade.wgsl"),
+    include_str!("shaders/mesh/prepass.wgsl"),
+);
+
+/// The tone curves the mesh module has, and what puts a frame on its canvas with them.
+pub const PRESENT_WGSL: &str = concat!(include_str!("shaders/mesh/tone.wgsl"), include_str!("shaders/present.part.txt"));
 
 /// `include_str!` takes the file as checked out, and the edits below match across lines: with `\r\n` line ends (git on
 /// Windows) none would land.
@@ -22,7 +45,7 @@ pub enum Fragment {
 /// Functions the hooks call, for the module that declares them (`user_*`, all renamed like the rest).
 pub const HOOK_NAMES: [&str; 5] = ["user_vertex", "user_surface", "user_shade", "user_instance_of", "engine"];
 
-/// `mesh.wgsl` without what only built-in materials bind (between `// @maps` and `// @end`), which leaves the bindings
+/// The mesh module without what only built-in materials bind (between `// @maps` and `// @end`), which leaves the bindings
 /// to an author's own textures.
 pub fn without_maps() -> String {
     without_maps_in(MESH_WGSL)
@@ -34,7 +57,7 @@ fn without_maps_in(mesh: &str) -> String {
     let mut rest = mesh.as_str();
     while let Some((before, after)) = rest.split_once("// @maps\n") {
         out.push_str(before);
-        rest = after.split_once("// @end\n").expect("mesh.wgsl: @maps without @end").1;
+        rest = after.split_once("// @end\n").expect("mesh shaders: @maps without @end").1;
     }
     out.push_str(rest);
     out
@@ -47,7 +70,7 @@ pub fn hooked(fragment: Fragment) -> String {
 fn hooked_in(mesh: &str, fragment: Fragment) -> String {
     let mut s = without_maps_in(mesh);
     let mut edit = |from: &str, to: &str| {
-        assert_eq!(s.matches(from).count(), 1, "mesh.wgsl changed under a hook: {from}");
+        assert_eq!(s.matches(from).count(), 1, "the mesh shaders changed under a hook: {from}");
         s = s.replace(from, to);
     };
     edit(
@@ -65,10 +88,19 @@ fn hooked_in(mesh: &str, fragment: Fragment) -> String {
          out.user_instance = user_instance_of(ii);\n    out.user_n0 = v.n0.xyz;\n    out.user_n1 = v.n1.xyz;\n    out.user_n2 = v.n2.xyz;\n    return out;",
     );
     let view_n = "    let view_n = (frame.view * vec4<f32>(n, 0.0)).xyz;";
+    // The depth and normal pass sees the surface the author made, with what it cuts away.
+    let facing = "    var facing = geometry_normal(in, front);\n";
+    edit(
+        facing,
+        &match fragment {
+            Fragment::Shade => format!("{facing}    _ = user_shade(in, facing, diffuse, front);\n    diffuse.a = 1.0;\n"),
+            Fragment::Surface => format!("{facing}    let us = user_surface(in, facing, diffuse, front);\n    diffuse = vec4<f32>(us.color, us.alpha);\n    facing = us.normal;\n"),
+        },
+    );
     match fragment {
         Fragment::Shade => edit(
             view_n,
-            &format!("    if (true) {{\n        let c = user_shade(in, n, diffuse, front);\n        return finish(c.rgb, select(c.a, 1.0, has(F_OPAQUE)), in.fog_depth);\n    }}\n{view_n}"),
+            &format!("    if (true) {{\n        let c = user_shade(in, n, diffuse, front);\n        return finish(c.rgb, select(c.a, 1.0, has(F_OPAQUE)), 1.0);\n    }}\n{view_n}"),
         ),
         Fragment::Surface => {
             edit(view_n, &format!("    let us = user_surface(in, n, diffuse, front);\n    diffuse = vec4<f32>(us.color, us.alpha);\n    n = us.normal;\n    \
@@ -84,7 +116,7 @@ fn hooked_in(mesh: &str, fragment: Fragment) -> String {
     s
 }
 
-/// `mesh.wgsl` whose fragments write which object they are, for outlines: `draw.flags.z`'s high bits, else the instance's place in the frame, from 1.
+/// The mesh module whose fragments write which object they are, for outlines: `draw.flags.z`'s high bits, else the instance's place in the frame, from 1.
 pub fn identified() -> String {
     identified_in(MESH_WGSL)
 }
@@ -92,7 +124,7 @@ pub fn identified() -> String {
 fn identified_in(mesh: &str) -> String {
     let mut s = lf(mesh);
     let mut edit = |from: &str, to: &str| {
-        assert_eq!(s.matches(from).count(), 1, "mesh.wgsl changed under a hook: {from}");
+        assert_eq!(s.matches(from).count(), 1, "the mesh shaders changed under a hook: {from}");
         s = s.replace(from, to);
     };
     edit("    @location(6) model_scale: vec3<f32>,\n};", "    @location(6) model_scale: vec3<f32>,\n    @location(7) @interpolate(flat) object: u32,\n};");

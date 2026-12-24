@@ -1,0 +1,122 @@
+
+// The end of a frame, on the mesh module's own tone curves (mesh/tone.wgsl goes before this): linear and premultiplied
+// in, the canvas's encoded and premultiplied colours out.
+
+struct PresentU {
+    // mapping, exposure
+    tone: vec4<f32>,
+    // linear rgb
+    fog: vec4<f32>,
+};
+@group(0) @binding(0) var<uniform> frame: PresentU;
+@group(0) @binding(1) var samples: texture_multisampled_2d<f32>;
+@group(0) @binding(2) var marks: texture_multisampled_2d<f32>;
+@group(0) @binding(3) var picture: texture_2d<f32>;
+
+const SAMPLES: i32 = 4;
+
+@vertex
+fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+    let uv = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
+    return vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0);
+}
+
+fn encoded(rgb: vec3<f32>, a: f32) -> vec4<f32> {
+    return vec4<f32>(srgb_oetf(saturate(rgb)) * a, a);
+}
+
+fn present(c: vec4<f32>) -> vec4<f32> {
+    if (c.a <= 0.0) {
+        return vec4<f32>(0.0);
+    }
+    let a = min(c.a, 1.0);
+    return encoded(tone_map(max(c.rgb / a, vec3<f32>(0.0))), a);
+}
+
+// `m`: how much of the colour is fog, and how much was a display colour already (mesh/output.wgsl).
+fn present_marked(c: vec4<f32>, m: vec2<f32>) -> vec4<f32> {
+    if (m.x + m.y <= 0.0) {
+        return present(c);
+    }
+    let a = min(c.a, 1.0);
+    let lit = max(a - m.x, 0.0);
+    var rgb = frame.fog.rgb * m.x;
+    if (lit > 1e-3) {
+        let own = max((c.rgb - rgb) / lit, vec3<f32>(0.0));
+        rgb = rgb + mix(tone_map(own), own, saturate(m.y / lit)) * lit;
+    }
+    return encoded(rgb / max(a, 1e-4), a);
+}
+
+// Each sample is mapped before they are averaged: averaged first, an edge between bright and dark is only bright.
+@fragment
+fn fs_samples(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+    let p = vec2<i32>(pos.xy);
+    let first = textureLoad(samples, p, 0);
+    var sum = present(first);
+    var same = true;
+    var rest: array<vec4<f32>, 3>;
+    for (var i = 1; i < SAMPLES; i = i + 1) {
+        rest[i - 1] = textureLoad(samples, p, i);
+        same = same && all(rest[i - 1] == first);
+    }
+    if (same) {
+        return sum;
+    }
+    for (var i = 1; i < SAMPLES; i = i + 1) {
+        sum = sum + present(rest[i - 1]);
+    }
+    return sum / f32(SAMPLES);
+}
+
+@fragment
+fn fs_samples_marked(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+    let p = vec2<i32>(pos.xy);
+    var sum = vec4<f32>(0.0);
+    for (var i = 0; i < SAMPLES; i = i + 1) {
+        sum = sum + present_marked(textureLoad(samples, p, i), textureLoad(marks, p, i).rg);
+    }
+    return sum / f32(SAMPLES);
+}
+
+@fragment
+fn fs_picture(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+    return present(textureLoad(picture, vec2<i32>(pos.xy), 0));
+}
+
+// After effects that may have moved the colours, a mark only says how much of the curve to leave out.
+@fragment
+fn fs_picture_marked(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+    let p = vec2<i32>(pos.xy);
+    let c = textureLoad(picture, p, 0);
+    if (c.a <= 0.0) {
+        return vec4<f32>(0.0);
+    }
+    var m = 0.0;
+    for (var i = 0; i < SAMPLES; i = i + 1) {
+        let s = textureLoad(marks, p, i);
+        m = m + s.r + s.g;
+    }
+    let a = min(c.a, 1.0);
+    let rgb = max(c.rgb / a, vec3<f32>(0.0));
+    return encoded(mix(tone_map(rgb), rgb, saturate(m / (f32(SAMPLES) * a))), a);
+}
+
+// One linear picture for the effects, each sample weighed by what the tone curve will leave of it.
+@fragment
+fn fs_resolve(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+    let p = vec2<i32>(pos.xy);
+    var rgb = vec3<f32>(0.0);
+    var weight = 0.0;
+    var a = 0.0;
+    for (var i = 0; i < SAMPLES; i = i + 1) {
+        let s = textureLoad(samples, p, i);
+        let c = vec4<f32>(s.rgb, min(s.a, 1.0));
+        let k = 1.0 / (1.0 + max(max(c.r, max(c.g, c.b)) / max(c.a, 1e-4), 0.0) * frame.tone.y);
+        rgb = rgb + c.rgb * k;
+        weight = weight + c.a * k;
+        a = a + c.a;
+    }
+    a = a / f32(SAMPLES);
+    return vec4<f32>(rgb / max(weight, 1e-4) * a, a);
+}

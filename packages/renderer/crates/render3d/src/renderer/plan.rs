@@ -1,0 +1,94 @@
+//! Which passes a frame needs, worked out from its settings and what it draws. A pass nothing asks for isn't recorded.
+
+use super::*;
+use crate::scene::AirDesc;
+
+pub(super) struct Plan<'a> {
+    /// What the opaque scene's occlusion darkens.
+    pub(super) occlusion: Option<Occlusion>,
+    /// Screen-space reflections: reach, thickness, strength.
+    pub(super) ssr: Option<[f32; 3]>,
+    pub(super) mirror: Option<Mirror>,
+    pub(super) air: Option<&'a AirDesc>,
+    /// Something runs over the lit scene as one picture.
+    pub(super) effects: bool,
+    /// Something reads the depth the finished scene leaves.
+    pub(super) late_depth: bool,
+    /// The opaque scene's depth and normals come first.
+    pub(super) prepass: bool,
+    /// Some of the colour is a display colour already, and there is a tone curve to keep off it.
+    pub(super) marks: bool,
+    /// Where the layers array holds each picture. A pass draws into a later layer than any it reads.
+    pub(super) indirect: Option<u32>,
+    pub(super) mirrored: Option<u32>,
+    pub(super) capture: Option<u32>,
+    pub(super) layers: u32,
+}
+
+impl<'a> Plan<'a> {
+    pub(super) fn new(settings: &'a Settings, draws: &Draws, mirror: Option<Mirror>, programs: &Programs3D, sampled: bool, span: Option<f32>, (w, h): (u32, u32)) -> Plan<'a> {
+        let occlusion = settings.post.iter().find_map(|p| match p {
+            PostDesc::Ssao { radius, intensity } if *radius > 0.0 && *intensity > 0.0 && mip_levels(w, h) > 1 => Some(Occlusion { radius: *radius, intensity: *intensity }),
+            _ => None,
+        });
+        let ssr = settings.post.iter().find_map(|p| match p {
+            PostDesc::Ssr { strength, reach, thickness } if *strength > 0.0 => {
+                let reach = if reach.is_nan() { span.unwrap_or(10.0).max(1.0) } else { *reach };
+                let thickness = if thickness.is_nan() { (reach * 0.02).max(0.01) } else { *thickness };
+                Some([reach.max(0.0), thickness.max(1e-4), strength.min(1.0)])
+            }
+            _ => None,
+        });
+        let air = settings.air.as_ref().filter(|a| programs.contains_key(&a.shader.program));
+        let mut effects = air.is_some();
+        let mut late_depth = air.is_some();
+        for p in &settings.post {
+            match p {
+                PostDesc::Shader(s) => {
+                    let program = programs.get(&s.program);
+                    effects |= program.is_some();
+                    late_depth |= program.is_some_and(|p| p.uses(user_programs::USES_DEPTH));
+                }
+                PostDesc::Bloom { .. } => effects = true,
+                // A sampled frame draws its depth of field through the lens (`sample.rs`).
+                PostDesc::Dof { .. } if !sampled => (effects, late_depth) = (true, true),
+                PostDesc::Dof { .. } | PostDesc::Ssao { .. } | PostDesc::Ssr { .. } | PostDesc::Outline { .. } => {}
+            }
+        }
+        let captures = ssr.is_some() || draws.uses & user_programs::USES_COLOR != 0 || draws.refracts();
+        let mut layers = 0;
+        let mut layer = |on: bool| {
+            on.then(|| {
+                layers += 1;
+                layers - 1
+            })
+        };
+        let (indirect, mirrored, capture) = (layer(occlusion.is_some()), layer(mirror.is_some()), layer(captures));
+        Plan {
+            occlusion,
+            ssr,
+            mirror,
+            air,
+            effects,
+            late_depth,
+            prepass: occlusion.is_some() || ssr.is_some() || draws.uses & user_programs::USES_DEPTH != 0,
+            marks: settings.tone as u32 != 0 && draws.marked(settings.fog > 0),
+            indirect,
+            mirrored,
+            capture,
+            layers,
+        }
+    }
+
+    /// `FrameU.places`.
+    pub(super) fn places(&self) -> [f32; 4] {
+        let at = |l: Option<u32>| l.map_or(-1.0, |l| l as f32);
+        [at(self.indirect), at(self.mirrored), at(self.capture), -1.0]
+    }
+}
+
+/// The frame's bind groups for drawing the scene: what a pass draws into isn't among what it reads.
+pub(super) struct SceneGroups {
+    pub(super) before_capture: wgpu::BindGroup,
+    pub(super) all: wgpu::BindGroup,
+}

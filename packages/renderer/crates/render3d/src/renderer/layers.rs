@@ -1,5 +1,5 @@
 //! The material layers beyond three's core set (sheen, anisotropy, iridescence, triplanar and noise sources,
-//! displacement): the uniform block `mesh.wgsl` reads them from, and the shadow pass of a displaced mesh.
+//! displacement): the uniform block the mesh module reads them from, and the shadow pass of a displaced mesh.
 
 use super::*;
 
@@ -16,7 +16,7 @@ pub(super) const G_NOISE: u32 = 4096;
 /// Where the extra maps sit in a [`MapKey`]: anisotropy, iridescence thickness, displacement.
 const EXTRA_KEYS: usize = 8;
 
-/// `DrawU`'s tail, field for field as `mesh.wgsl` declares it after `maps`.
+/// `DrawU`'s tail, field for field as `mesh/frame.wgsl` declares it after `maps`.
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 pub(super) struct LayersU {
@@ -32,6 +32,11 @@ pub(super) struct LayersU {
 }
 
 impl LayersU {
+    /// Noise or a triplanar map changes the roughness from place to place.
+    pub(super) fn varies_roughness(&self) -> bool {
+        self.feat[0] & ((G_TRIPLANAR | G_NOISE) << 1) != 0
+    }
+
     pub(super) fn displaced(&self) -> bool {
         self.feat[0] & G_DISPLACEMENT != 0
     }
@@ -123,7 +128,7 @@ pub(super) fn displacement_reach(m: &MaterialDesc) -> f32 {
 }
 
 impl Shared3D {
-    /// A displaced mesh's shadow pass: `mesh.wgsl`'s `vs_displaced_shadow`, over the main pass's groups and the shadow
+    /// A displaced mesh's shadow pass: `mesh/vertex.wgsl`'s `vs_displaced_shadow`, over the main pass's groups and the shadow
     /// layer's projection in group 3.
     pub(super) fn displaced_shadow_pipeline(&self, cull: u8, cw: bool, shape: VertexShape) -> wgpu::RenderPipeline {
         let layout = self.displaced_layout.get_or_init(|| {

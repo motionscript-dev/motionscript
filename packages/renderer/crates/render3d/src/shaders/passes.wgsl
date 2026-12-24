@@ -1,4 +1,4 @@
-// The fullscreen passes around a scene: the sky's prefiltered levels, the depth copy shaders read, bloom.
+// The fullscreen passes around a scene: the sky's prefiltered levels, bloom.
 
 struct Out {
     @builtin(position) pos: vec4<f32>,

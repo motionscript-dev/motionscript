@@ -1,0 +1,188 @@
+//! The passes that draw the scene's own geometry: shadow maps, the mirror, depth and normals, then the scene itself, once
+//! where nothing reads it and in two where something does.
+
+use super::*;
+
+/// What a frame's geometry passes share.
+pub(super) struct Frame<'a> {
+    pub(super) draws: &'a Draws<'a>,
+    pub(super) users: &'a [Option<UserDraw>],
+    /// The frame's uniforms with nothing a pass could be drawing into.
+    pub(super) standins: wgpu::BindGroup,
+}
+
+/// How a pass draws an item, beside what the item says itself.
+#[derive(Clone, Copy)]
+struct How {
+    into: Into,
+    /// Seen in a mirror, where triangles wind the other way.
+    flip: bool,
+}
+
+/// How a pass takes over the scene's targets.
+struct Begin<'a> {
+    label: &'static str,
+    /// Draws onto what the pass before left.
+    onto: bool,
+    /// Where the samples are averaged into when it ends.
+    resolve: Option<&'a wgpu::TextureView>,
+    /// What later passes read.
+    store: wgpu::StoreOp,
+    store_depth: wgpu::StoreOp,
+}
+
+impl Renderer3D {
+    pub(super) fn draw_shadow_maps(&self, encoder: &mut Recorder, f: &Frame, count: usize, stats: &mut Stats) {
+        let Some((.., layer_views)) = &self.shadow_tex else { return };
+        for (k, view) in layer_views.iter().enumerate().take(count) {
+            let mut pass = encoder.render(
+                "r3d-shadow",
+                &[],
+                Some(wgpu::RenderPassDepthStencilAttachment {
+                    view,
+                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                    stencil_ops: None,
+                }),
+            );
+            for c in &f.draws.casters {
+                let g = &self.geoms[&c.geom];
+                let mesh = c.mesh.map(|m| &f.draws.meshes[m]);
+                let vbuf = mesh.map_or(&g.vbuf, |m| &m.vertices);
+                let inst = if c.shape.shared_instance { c.first_instance as u64 * std::mem::size_of::<InstanceU>() as u64 } else { 0 };
+                match c.user {
+                    Some((u, engine)) => {
+                        let Some(d) = &f.users[u] else { continue };
+                        pass.set_pipeline(&self.user_shadow_pipeline(&d.program, c.cull, c.cw, c.shape));
+                        pass.set_bind_group(0, &f.standins, &[]);
+                        pass.set_bind_group(1, &self.draw_group, &[0]);
+                        pass.set_bind_group(2, &self.user_map_groups[&NO_MAPS], &[]);
+                        pass.set_bind_group(3, &d.group, &[d.params, engine + k as u32 * UNIFORM_STRIDE as u32]);
+                        pass.set_vertex_buffer(0, vbuf.slice(..));
+                        pass.set_vertex_buffer(1, if mesh.is_some_and(|m| !m.colored) { self.shared.white_color.slice(..) } else { g.cbuf.slice(..) });
+                        pass.set_vertex_buffer(2, self.inst_buf.slice(inst..));
+                    }
+                    None if c.displaced.is_some() => {
+                        let (uniform, maps) = c.displaced.unwrap();
+                        pass.set_pipeline(&self.shared.displaced_shadow_pipeline(c.cull, c.cw, c.shape));
+                        pass.set_bind_group(0, &f.standins, &[]);
+                        pass.set_bind_group(1, &self.draw_group, &[(uniform as u64 * DRAW_STRIDE) as u32]);
+                        pass.set_bind_group(2, &self.map_groups[&maps], &[]);
+                        pass.set_bind_group(3, &self.shadow_group, &[(k as u64 * UNIFORM_STRIDE) as u32]);
+                        pass.set_vertex_buffer(0, vbuf.slice(..));
+                        pass.set_vertex_buffer(1, if mesh.is_some_and(|m| !m.colored) { self.shared.white_color.slice(..) } else { g.cbuf.slice(..) });
+                        pass.set_vertex_buffer(2, self.inst_buf.slice(inst..));
+                    }
+                    None => {
+                        pass.set_pipeline(&self.shared.shadow_pipeline((c.cull, c.cw, c.shape)));
+                        pass.set_bind_group(0, &self.shadow_group, &[(k as u64 * UNIFORM_STRIDE) as u32]);
+                        pass.set_vertex_buffer(0, vbuf.slice(..));
+                        pass.set_vertex_buffer(1, self.inst_buf.slice(inst..));
+                    }
+                }
+                draw_geometry(&mut pass, g, mesh, c.range, if c.shape.shared_instance { 0 } else { c.first_instance }, c.instances, c.indirect.as_ref());
+            }
+            stats.shadow_maps += 1;
+        }
+    }
+
+    /// What the mirror sees, into its layer: everything from the eye's reflection, glass refracting the environment there.
+    pub(super) fn draw_mirror(&self, encoder: &mut Recorder, f: &Frame, group: &wgpu::BindGroup, mirror: &Mirror, layer: u32) {
+        let items: Vec<&Item> = f.draws.items().filter(|it| mirror.sees(it)).collect();
+        let resolve = Some(&self.layers.as_ref().unwrap().levels[layer as usize][0]);
+        let begin = Begin { label: "r3d-mirror", onto: false, resolve, store: wgpu::StoreOp::Discard, store_depth: wgpu::StoreOp::Discard };
+        self.scene_pass(encoder, f, begin, group, &items, How { into: Into::Scene, flip: true }, |_| mirror.fade > 0.0);
+        self.draw_mips(encoder, layer);
+    }
+
+    /// The opaque scene's depth and normals, for what is worked out before it is lit or reads it later.
+    pub(super) fn draw_prepass(&self, encoder: &mut Recorder, f: &Frame) {
+        let t = self.prepass.as_ref().unwrap();
+        let into = |view, clear| Some(wgpu::RenderPassColorAttachment { view, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(clear), store: wgpu::StoreOp::Store } });
+        let far = wgpu::Color { r: FAR as f64, g: 0.0, b: 0.0, a: 1.0 };
+        let depth = wgpu::RenderPassDepthStencilAttachment {
+            view: &t.depth,
+            depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0.0), store: wgpu::StoreOp::Discard }),
+            stencil_ops: None,
+        };
+        let mut pass = encoder.render("r3d-prepass", &[into(&t.normal, wgpu::Color::TRANSPARENT), into(&t.distance, far)], Some(depth));
+        pass.set_bind_group(0, &f.standins, &[]);
+        for it in f.draws.opaque.iter().filter(|it| it.prepass) {
+            self.draw_item(&mut pass, f, it, How { into: Into::Prepass, flip: false }, false);
+        }
+    }
+
+    /// The scene in linear light. What reads its opaque part (glass, screen-space reflections, a shader's `scene_color`) is
+    /// drawn in a second pass on the same targets, after that part is captured into its layer.
+    pub(super) fn draw_scene(&self, encoder: &mut Recorder, f: &Frame, plan: &Plan, groups: &SceneGroups) {
+        let how = How { into: if plan.marks { Into::Marked } else { Into::Scene }, flip: false };
+        let mirrors = |it: &Item| plan.mirror.is_some_and(|m| m.shows_in(it));
+        let store_depth = if plan.late_depth { wgpu::StoreOp::Store } else { wgpu::StoreOp::Discard };
+        let Some(layer) = plan.capture else {
+            let begin = Begin { label: "r3d-scene", onto: false, resolve: None, store: wgpu::StoreOp::Store, store_depth };
+            return self.scene_pass(encoder, f, begin, &groups.all, &f.draws.items().collect::<Vec<_>>(), how, mirrors);
+        };
+        let resolve = Some(&self.layers.as_ref().unwrap().levels[layer as usize][0]);
+        let begin = Begin { label: "r3d-scene", onto: false, resolve, store: wgpu::StoreOp::Store, store_depth: wgpu::StoreOp::Store };
+        self.scene_pass(encoder, f, begin, &groups.before_capture, &f.draws.opaque.iter().collect::<Vec<_>>(), how, mirrors);
+        self.draw_mips(encoder, layer);
+        // A reflector is in the picture it reads, so it is drawn again over itself.
+        let traces = |it: &Item| plan.ssr.is_some() && it.glossy && !mirrors(it);
+        let Redrawn { mut items, afresh } = f.draws.redrawn(traces);
+        items.extend(f.draws.readers.iter().chain(&f.draws.transparent));
+        let begin = Begin { label: "r3d-readers", onto: !afresh, resolve: None, store: wgpu::StoreOp::Store, store_depth };
+        self.scene_pass(encoder, f, begin, &groups.all, &items, how, |it| mirrors(it) || traces(it));
+    }
+
+    fn scene_pass(&self, encoder: &mut Recorder, f: &Frame, begin: Begin, group: &wgpu::BindGroup, items: &[&Item], how: How, reflects: impl Fn(&Item) -> bool) {
+        let t = self.target.as_ref().unwrap();
+        let load = if begin.onto { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT) };
+        let into = |view, resolve_target| Some(wgpu::RenderPassColorAttachment { view, depth_slice: None, resolve_target, ops: wgpu::Operations { load, store: begin.store } });
+        let mut color = vec![into(&t.color, begin.resolve)];
+        if how.into == Into::Marked {
+            color.push(into(t.marks.as_ref().unwrap(), None));
+        }
+        let depth = wgpu::RenderPassDepthStencilAttachment {
+            view: &t.depth,
+            depth_ops: Some(wgpu::Operations { load: if begin.onto { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(0.0) }, store: begin.store_depth }),
+            stencil_ops: None,
+        };
+        let mut pass = encoder.render(begin.label, &color, Some(depth));
+        pass.set_bind_group(0, group, &[]);
+        for it in items {
+            self.draw_item(&mut pass, f, it, how, reflects(it));
+        }
+    }
+
+    fn draw_item(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item, how: How, reflections: bool) {
+        let key = PipeKey { into: how.into, cw: it.pipe.cw != how.flip, reflections, ..it.pipe };
+        match it.user {
+            Some(u) => {
+                let Some(d) = &f.users[u] else { return };
+                pass.set_pipeline(&self.user_pipeline(&d.program, key));
+                pass.set_bind_group(3, &d.group, &[d.params, d.engine]);
+                pass.set_bind_group(2, &self.user_map_groups[&it.maps], &[]);
+            }
+            None => {
+                pass.set_pipeline(&self.pipeline(key));
+                pass.set_bind_group(2, &self.map_groups[&it.maps], &[]);
+            }
+        }
+        self.draw_mesh(pass, f, it);
+    }
+
+    /// Draws `it` with the pipeline that is set.
+    pub(super) fn draw_mesh(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item) {
+        pass.set_bind_group(1, &self.draw_group, &[(it.uniform as u64 * DRAW_STRIDE) as u32]);
+        if it.pipe.background {
+            pass.draw(0..3, 0..1);
+            return;
+        }
+        let g = &self.geoms[&it.geom];
+        let mesh = it.mesh.map(|m| &f.draws.meshes[m]);
+        pass.set_vertex_buffer(0, mesh.map_or(&g.vbuf, |m| &m.vertices).slice(..));
+        pass.set_vertex_buffer(1, if mesh.is_some_and(|m| !m.colored) { self.shared.white_color.slice(..) } else { g.cbuf.slice(..) });
+        let shared = it.pipe.shape.shared_instance;
+        pass.set_vertex_buffer(2, self.inst_buf.slice(if shared { it.first_instance as u64 * std::mem::size_of::<InstanceU>() as u64 } else { 0 }..));
+        draw_geometry(pass, g, mesh, it.range, if shared { 0 } else { it.first_instance }, it.instances, it.indirect.as_ref());
+    }
+}
