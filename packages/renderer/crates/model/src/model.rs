@@ -181,7 +181,7 @@ pub fn make(recipe: &Recipe) -> Result<Model, Issue> {
     let leaves = std::mem::take(&mut m.spaces[root].leaves);
     pieces.retain(|p| !matches!(p, Piece::Cut(s) if s.solid.tris.is_empty()));
     if pieces.is_empty() {
-        m.notes.push(Issue { step: Some(recipe.root().name.clone()), message: "nothing is left of the model; check where its parts are".into() });
+        m.notes.push(Issue { step: Some(recipe.root().name.clone()), message: "nothing is left of the model; check where its parts are, and for a size, scale or count of 0".into() });
     }
     Ok(Model { pieces, leaves, shapes: m.shapes, parts: m.parts, faces: m.faces, unit: m.unit, report: m.report, notes: m.notes })
 }
@@ -265,6 +265,9 @@ impl Maker<'_> {
     fn lay_out(&mut self, step: usize, around: &Affine, outer: Seen, leaves: &mut Vec<Leaf>, surfaces: &mut u32) -> Result<Item, Issue> {
         let recipe = self.recipe;
         let s = &recipe.steps[step];
+        if s.nothing {
+            return Ok(Item { bounds: Bounds::EMPTY, what: What::Apart(vec![]) });
+        }
         let place = around.after(&s.place);
         let own = self.seen(&s.look, &place);
         let look = own.or(&outer);
@@ -297,8 +300,10 @@ impl Maker<'_> {
                     items.push(self.lay_out(*c, &place, look, leaves, surfaces)?);
                 }
                 // Steel that is cut shows steel, unless the cutter says what it shows.
-                let cut = Seen { crease: None, all: false, ..leaves[first].look };
-                leaves[cutters..].iter_mut().for_each(|l| l.look = l.look.or(&cut));
+                if first < cutters {
+                    let cut = Seen { crease: None, all: false, ..leaves[first].look };
+                    leaves[cutters..].iter_mut().for_each(|l| l.look = l.look.or(&cut));
+                }
                 let of = items;
                 Item { bounds: of[0].bounds, what: What::Op { kind: Kind::Subtract, step, of } }
             }

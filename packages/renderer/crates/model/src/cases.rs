@@ -322,8 +322,8 @@ fn any_shape(r: &mut Rng, s: f64) -> String {
     let (a, b, c) = (v(0.4, 1.4), v(0.4, 1.4), v(0.4, 1.4));
     let seg = 3 + r.below(18);
     match r.below(16) {
-        0 | 1 => format!(r#""op":"box","size":[{a},{b},{c}]"#),
-        2 => format!(r#""op":"box","size":[{a},{b},{c}],"cornerRadius":{}"#, n(s * 0.1)),
+        0 | 1 => format!(r#""op":"box","width":{a},"height":{b},"depth":{c}"#),
+        2 => format!(r#""op":"box","width":{a},"height":{b},"depth":{c},"cornerRadius":{}"#, n(s * 0.1)),
         3 => format!(r#""op":"sphere","radius":{a},"segments":[{seg},{}]"#, 3 + r.below(8)),
         4 => format!(r#""op":"sphere","radius":[{a},{b},{c}],"segments":[12,6],"startAngle":20,"sweep":{},"latitudeSweep":{}"#, 90 + r.below(200), 60 + r.below(100)),
         5 => format!(r#""op":"cylinder","radius":{a},"height":{b},"segments":{seg}"#),
@@ -333,17 +333,17 @@ fn any_shape(r: &mut Rng, s: f64) -> String {
         9 => format!(r#""op":"capsule","radius":{},"height":{b},"segments":[8,3]"#, n(a * 0.5)),
         10 => format!(r#""op":"polyhedron","shape":"{}","radius":{a}"#, ["tetrahedron", "octahedron", "icosahedron", "dodecahedron"][r.below(4) as usize]),
         11 => format!(r#""op":"lathe","points":[[0,-{b}],[{a},-{b}],[{0},0],[{c},{b}],[0,{b}]],"segments":{seg}"#, n(a * 0.4)),
-        12 => format!(r#""op":"extrude","outline":{},"depth":{b}"#, outline(r, a, true)),
-        13 => format!(r#""op":"extrude","outline":{},"depth":{b},"bevel":{}"#, outline(r, a, true), n(s * 0.05)),
+        12 => format!(r#""op":"extrude","path":{},"depth":{b}"#, outline(r, a, true)),
+        13 => format!(r#""op":"tube","points":[[0,0,0],[{a},0,{b}],[{a},{b},0]],"radius":{},"closed":{},"segments":[4,{seg}]"#, n(s * 0.15), r.below(2) == 0),
         14 => format!(
-            r#""op":"sweep","outline":{},"path":[[0,0,0],[{a},0,{b}],[{a},{b},{}]],"smooth":{},"segments":6,"twist":{}"#,
+            r#""op":"sweep","path":{},"points":[[0,0,0],[{a},0,{b}],[{a},{b},{}]],"smooth":{},"segments":6,"twist":{}"#,
             [r#"{"circle":0.15,"segments":6}"#, r#"{"rect":[0.2,0.3]}"#][r.below(2) as usize],
             n(b + c),
             r.below(2) == 0,
             r.below(90)
         ),
         _ => format!(
-            r#""op":"loft","sections":[{{"outline":{}}},{{"outline":{{"circle":{b},"segments":9}},"at":[0,0,{a}]}},{{"outline":{{"rect":[{c},{b}]}},"at":[0.1,0,{}],"turn":[10,0,20]}}],"smooth":{},"segments":3"#,
+            r#""op":"loft","sections":[{{"path":{}}},{{"path":{{"circle":{b},"segments":9}},"position":[0,0,{a}]}},{{"path":{{"rect":[{c},{b}]}},"position":[0.1,0,{}],"rotation":[10,0,20]}}],"smooth":{},"segments":3"#,
             outline(r, a, false),
             n(a * 2.2),
             r.below(2) == 0
@@ -352,10 +352,10 @@ fn any_shape(r: &mut Rng, s: f64) -> String {
 }
 
 fn placed(r: &mut Rng, spread: f64) -> String {
-    let mut out = format!(r#","at":{}"#, point(r, spread));
+    let mut out = format!(r#","position":{}"#, point(r, spread));
     if r.below(2) == 0 {
         let turn = if r.below(2) == 0 { [r.below(4) * 90, r.below(4) * 90, r.below(4) * 90] } else { [r.below(360), r.below(360), r.below(360)] };
-        write!(out, r#","turn":{turn:?}"#).unwrap();
+        write!(out, r#","rotation":{turn:?}"#).unwrap();
     }
     match r.below(5) {
         0 => write!(out, r#","scale":[{},{},{}]"#, n(r.range(0.3, 2.0)), n(r.range(0.3, 2.0)), -n(r.range(0.3, 2.0))).unwrap(),
@@ -395,21 +395,21 @@ pub fn recipe(family: u32, seed: u64) -> String {
         1 => {
             // Bays as wide as their step, which is often a number the grid doesn't have.
             let (w, h) = (r.range(1.0, 3.0) / [1.0, 3.0, 7.0][r.below(3) as usize], n(r.range(0.5, 2.0)));
-            put("wall", format!(r#""op":"box","size":[{w},{h},0.3]"#));
-            put("hole", any_shape(r, w * 0.5) + &format!(r#","at":[{},0,0]"#, if r.below(3) == 0 { w / 2.0 } else { 0.0 }));
+            put("wall", format!(r#""op":"box","width":{w},"height":{h},"depth":0.3"#));
+            put("hole", any_shape(r, w * 0.5) + &format!(r#","position":[{},0,0]"#, if r.below(3) == 0 { w / 2.0 } else { 0.0 }));
             put("bay", joined("subtract", &["wall".into(), "hole".into()]));
             put("row", format!(r#""op":"array","of":"bay","count":{},"step":[{w},0,0]"#, 2 + r.below(4)));
-            let turn = if r.below(2) == 0 { r#","turn":[0,37,11]"# } else { "" };
+            let turn = if r.below(2) == 0 { r#","rotation":[0,37,11]"# } else { "" };
             put("floors", format!(r#""op":"array","of":"row","count":{},"step":[0,{h},0]{turn}"#, 1 + r.below(3)));
             put("extra", any_shape(r, 0.7) + &placed(r, 1.0));
             put("root", joined(["union", "subtract"][r.below(2) as usize], &["floors".into(), "extra".into()]));
         }
         2 => {
             let count = 3 + r.below(8);
-            put("tooth", any_shape(r, 0.5) + &format!(r#","at":[{},0,0]"#, n(r.range(0.2, 1.5))));
-            put("cut", any_shape(r, 0.3) + &format!(r#","at":[{},0.1,0]"#, n(r.range(0.2, 1.5))));
+            put("tooth", any_shape(r, 0.5) + &format!(r#","position":[{},0,0]"#, n(r.range(0.2, 1.5))));
+            put("cut", any_shape(r, 0.3) + &format!(r#","position":[{},0.1,0]"#, n(r.range(0.2, 1.5))));
             put("one", joined("subtract", &["tooth".into(), "cut".into()]));
-            let part = [r#""#, r#","sweep":200"#, r#","rise":0.2,"sweep":540"#][r.below(3) as usize];
+            let part = [r#""#, r#","sweep":200"#, r#","sweep":200,"ends":true"#, r#","rise":0.2,"sweep":540"#][r.below(4) as usize];
             put("ring", format!(r#""op":"radial","of":"one","count":{count}{part}"#));
             put("hub", format!(r#""op":"cylinder","radius":{},"height":0.6,"segments":{count}"#, n(r.range(0.3, 1.0))));
             put("root", joined(OPS[r.below(4) as usize], &["hub".into(), "ring".into()]));
@@ -430,7 +430,7 @@ pub fn recipe(family: u32, seed: u64) -> String {
             let path: Vec<String> = (0..3 + r.below(3)).map(|_| point(r, 1.5)).collect();
             let (smooth, closed) = (r.below(2) == 0, r.below(2) == 0);
             let align = ["upright", "path", "none"][r.below(3) as usize];
-            put("chain", format!(r#""op":"along","of":"cut","path":[{}],"count":{},"smooth":{smooth},"closed":{closed},"align":"{align}""#, path.join(","), 2 + r.below(8)));
+            put("chain", format!(r#""op":"along","of":"cut","points":[{}],"count":{},"smooth":{smooth},"closed":{closed},"align":"{align}""#, path.join(","), 2 + r.below(8)));
             put("extra", any_shape(r, 1.0));
             put("root", joined(OPS[r.below(4) as usize], &["extra".into(), "chain".into()]));
         }

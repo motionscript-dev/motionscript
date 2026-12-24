@@ -58,7 +58,7 @@ async function times(files) {
     const folder = path.join(root, "crates/model/examples/recipes");
     const bytes = compile("wasm");
     console.log(`the module: ${(bytes.length / 1024).toFixed(0)} KB, ${(gzipSync(bytes, { level: 9 }).length / 1024).toFixed(1)} KB gzipped`);
-    const plain = `{"v":1,"root":"a","nodes":{"a":{"op":"box","size":[1,2,3]}}}`;
+    const plain = `{"v":1,"root":"a","nodes":{"a":{"op":"box","width":1,"height":2,"depth":3}}}`;
     const named = files.length > 0 ? files : readdirSync(folder).filter((f) => f.endsWith(".json")).map((f) => path.join(folder, f));
     for (const [name, text] of [["a plain box", plain], ...named.map((f) => [path.basename(f), readFileSync(f, "utf8")])]) {
         const m = await start(bytes);

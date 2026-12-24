@@ -1,6 +1,6 @@
 //! Meshes that must not change on their own: a recipe's hash stands for its mesh, in caches too.
 //!
-//! If one changed on purpose, raise `VERSION` in `src/recipe.rs` and print the new list with
+//! If one changed on purpose, raise `VERSION` in `src/recipe.rs` (once a release has 1 in it) and print the new list with
 //! `PRINT=1 cargo test -p ms-model --test same -- --nocapture`.
 
 use ms_model::cases::{FAMILIES, RECIPES, hash};

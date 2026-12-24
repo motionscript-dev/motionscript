@@ -100,7 +100,9 @@ fn walls(m: &mut Source, ring: &Ring, rows: &[Vec<D3>], v: &[f64], sharp: &[bool
         }
     }
     for (i, g) in group.iter().enumerate() {
-        m.normals[first + i] = unit(sums[*g]);
+        // Where the walls run into a point, some corners have no area of their own.
+        let sum = [sums[*g], sums[*g ^ 1]].into_iter().find(|s| *s != [0.0; 3]).unwrap_or([0.0, 1.0, 0.0]);
+        m.normals[first + i] = unit(sum);
     }
 }
 
@@ -173,6 +175,9 @@ fn skin(m: &mut Source, region: &[Vec<D2>], rows: &[Affine], sharp: &[bool], cap
     if capped {
         let tris = caps_of(region)?;
         for (f, a, way) in [(face::START, &rows[0], -1.0), (face::END, &rows[rows.len() - 1], 1.0)] {
+            if a.column(0) == [0.0; 3] {
+                continue; // Drawn out to a point.
+            }
             let flat: Vec<D2> = region.iter().flatten().copied().collect();
             let points: Vec<D3> = flat.iter().map(|p| put(a, p)).collect();
             m.flat(f, &points, &flat, &tris, mul(cross(a.column(0), a.column(1)), way));
@@ -190,39 +195,53 @@ pub fn sweep(shape: &Shape) -> Result<Source, String> {
         path.pop();
     }
     if path.len() < 2 + *closed as usize {
-        return Err(format!("`path` needs at least {} different points", 2 + *closed as usize));
+        return Err(format!("`points` needs at least {} different points", 2 + *closed as usize));
     }
-    // Places, the way on from each, and for a corner the plane its miter lies in.
-    let (mut at, mut ways, mut miters, mut sharp) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    // Places, the way on from each, how far each leans on along it to meet a corner's miter, and which are corners.
+    let (mut at, mut ways, mut leans, mut sharp) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     if *smooth {
+        let count = (path.len() as u32 - !*closed as u32) * segments;
         let curve = Curve::new(path, *closed);
-        for i in 0..=*segments {
-            let u = i as f64 / *segments as f64;
-            at.push(curve.at(if *closed && i == *segments { 0.0 } else { u }));
-            ways.push(curve.tangent(if *closed && i == *segments { 0.0 } else { u }));
-            miters.push(ways[i as usize]);
+        for i in 0..=count {
+            let t = if *closed && i == count { 0.0 } else { i as f64 / count as f64 };
+            at.push(curve.point(t));
+            ways.push(curve.way(t));
+            leans.push([0.0; 3]);
             sharp.push(false);
         }
     } else {
         let n = path.len();
         let last = if *closed { n } else { n - 1 };
         let way = |i: usize| unit(sub(path[(i + 1) % n], path[i % n]));
-        for i in 0..=last {
+        let miter = |i: usize| {
             let before = if i > 0 { way(i - 1) } else if *closed { way(n - 1) } else { way(0) };
             let after = if i < last || *closed { way(i % n) } else { before };
+            (before, after, unit(add(before, after)))
+        };
+        for i in 0..=last {
+            let (before, after, plane) = miter(i);
             let between = add(before, after);
             if len(between) < 0.1 {
                 let p = path[i % n];
-                return Err(format!("`path` turns back on itself at [{}, {}, {}]; add a point so that it turns in two steps", p[0], p[1], p[2]));
+                return Err(format!("`points` turns back on itself at [{}, {}, {}]; add a point so that it turns in two steps", p[0], p[1], p[2]));
             }
             at.push(path[i % n]);
             ways.push(after);
-            miters.push(unit(between));
+            let lean = |plane: D3| mul(plane, 1.0 / dot(after, plane));
+            leans.push(lean(plane));
             sharp.push(dot(before, after) < SMOOTH);
+            for k in 1..if i < last { *segments } else { 1 } {
+                // From one miter's lean to the next one's, so that no row reaches past another inside a corner.
+                let t = k as f64 / *segments as f64;
+                at.push(lerp(path[i % n], path[(i + 1) % n], t));
+                ways.push(after);
+                leans.push(lerp(lean(plane), lean(miter(i + 1).2), t));
+                sharp.push(false);
+            }
         }
     }
     if ways.iter().any(|w| len(*w) < 0.5) {
-        return Err("`path` stops along the way; remove points that lie on each other".into());
+        return Err("`points` stops along the way; remove points that lie on each other".into());
     }
     let ups = if *upright { ups_beside(&ways) } else { carry(&ways, up_beside(ways[0]), *closed) };
     let mut length = vec![0.0];
@@ -233,9 +252,9 @@ pub fn sweep(shape: &Shape) -> Result<Source, String> {
             let share = length[i] / total;
             let up = turn_about(ups[i], ways[i], twist * (PI / 180.0) * share);
             let k = 1.0 + (end_scale - 1.0) * share;
-            // Slid along the way on until it lies in the miter's plane, so both sides of a corner keep their width.
-            let slide = |a: D3| mul(sub(a, mul(ways[i], dot(a, miters[i]) / dot(ways[i], miters[i]))), k);
-            Affine::columns(slide(cross(up, ways[i])), slide(up), miters[i], at[i])
+            // Slid along the way on, so both sides of a corner keep their width.
+            let slide = |a: D3| mul(sub(a, mul(ways[i], dot(a, leans[i]))), k);
+            Affine::columns(slide(cross(up, ways[i])), slide(up), ways[i], at[i])
         })
         .collect();
     let mut m = Source::default();
@@ -271,7 +290,7 @@ fn unrolled(ring: &[D2]) -> (Vec<D2>, Vec<f64>) {
 }
 
 pub fn loft(sections: &[Section], smooth: bool, segments: u32, capped: bool) -> Result<Source, String> {
-    let rings = sections.iter().map(|s| s.outline.ring().map(|r| unrolled(&r))).collect::<Result<Vec<_>, _>>()?;
+    let rings = sections.iter().map(|s| if s.outline.is_nothing() { Ok((vec![[0.0; 2]], vec![0.0])) } else { s.outline.ring().map(|r| unrolled(&r)) }).collect::<Result<Vec<_>, _>>()?;
     // Every section gets a corner wherever any of them has one.
     let mut shares: Vec<f64> = rings.iter().flat_map(|r| r.1.iter().copied()).collect();
     let mut order: Vec<u32> = (0..shares.len() as u32).collect();
@@ -306,14 +325,20 @@ pub fn loft(sections: &[Section], smooth: bool, segments: u32, capped: bool) -> 
     if capped {
         let ends = [(0, face::START, if backwards { 1.0 } else { -1.0 }), (sections.len() - 1, face::END, if backwards { -1.0 } else { 1.0 })];
         for (i, f, way) in ends {
+            if sections[i].outline.is_nothing() {
+                continue;
+            }
             let tris = caps_of(std::slice::from_ref(&flat[i]))?;
             m.flat(f, &rows[i], &flat[i], &tris, mul(facing(i), way));
         }
     }
+    let n = (rows.len() as u32 - 1) * segments;
     if smooth && rows.len() > 2 {
-        let n = (rows.len() as u32 - 1) * segments;
         let columns: Vec<Curve> = (0..shares.len()).map(|k| Curve::new(rows.iter().map(|r| r[k]).collect(), false)).collect();
         rows = (0..=n).map(|i| columns.iter().enumerate().map(|(k, c)| if i % segments == 0 { rows[(i / segments) as usize][k] } else { c.point(i as f64 / n as f64) }).collect()).collect();
+    } else if segments > 1 {
+        let between = |i: u32| (&rows[(i / segments) as usize], &rows[(i.div_ceil(segments)) as usize], (i % segments) as f64 / segments as f64);
+        rows = (0..=n).map(between).map(|(a, b, t)| a.iter().zip(b).map(|(a, b)| lerp(*a, *b, t)).collect()).collect();
     }
     let sharp: Vec<bool> = (0..rows.len())
         .map(|l| {
@@ -325,7 +350,7 @@ pub fn loft(sections: &[Section], smooth: bool, segments: u32, capped: bool) -> 
     let widest = (0..flat.len()).fold(0, |a, b| if area(&flat[b]) > area(&flat[a]) { b } else { a });
     let mut ring = Ring::of(&flat[widest]);
     // An edge anywhere along a corner's line is an edge all along it.
-    for f in &flat {
+    for (f, _) in flat.iter().zip(sections).filter(|f| !f.1.outline.is_nothing()) {
         ring.smooth.iter_mut().zip(Ring::of(f).smooth).for_each(|(a, b)| *a &= b);
     }
     walls(&mut m, &ring, &rows, &v, &sharp);

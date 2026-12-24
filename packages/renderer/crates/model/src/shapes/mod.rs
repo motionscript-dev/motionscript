@@ -63,8 +63,10 @@ pub enum Shape {
     Ring { radius: f64, inner: f64, segments: [u32; 2], turn: Turn },
     /// `points` are radius and height.
     Lathe { points: Vec<D2>, segments: u32, turn: Turn, capped: bool },
-    Tube { points: Vec<D3>, closed: bool, radius: f64, segments: [u32; 2], capped: bool },
+    /// `segments` along all of it and around, `even` in length as today's tube, or else from point to point.
+    Tube { points: Vec<D3>, closed: bool, radius: f64, segments: [u32; 2], even: bool, capped: bool },
     Extrude { outline: Vec<Outline>, depth: f64, bevel: Option<Bevel> },
+    /// Here and in a loft `segments` are for every stretch between two points.
     Sweep { outline: Vec<Outline>, path: Vec<D3>, smooth: bool, closed: bool, segments: u32, twist: f64, end_scale: f64, upright: bool, capped: bool },
     Loft { sections: Vec<Section>, smooth: bool, segments: u32, capped: bool },
 }
@@ -86,7 +88,7 @@ impl Shape {
             Shape::Circle { radius, segments, turn } => p::circle(*radius, *segments, *turn),
             Shape::Ring { radius, inner, segments, turn } => p::ring(*inner, *radius, *segments, *turn),
             Shape::Lathe { points, segments, turn, capped } => p::lathe(points, *segments, *turn, *capped)?,
-            Shape::Tube { points, closed, radius, segments, capped } => p::tube(points, *closed, *radius, *segments, *capped),
+            Shape::Tube { points, closed, radius, segments, even, capped } => p::tube(points, *closed, *radius, *segments, *even, *capped),
             Shape::Extrude { outline, depth, bevel } => skin::extrude(outline, *depth, *bevel)?,
             Shape::Sweep { .. } => skin::sweep(self)?,
             Shape::Loft { sections, smooth, segments, capped } => skin::loft(sections, *smooth, *segments, *capped)?,
@@ -109,11 +111,31 @@ impl Shape {
             Shape::Circle { segments, .. } => *segments as u64,
             Shape::Lathe { points, segments, .. } => (*segments as u64 + 1) * 2 * (points.len() as u64 + 2),
             Shape::Extrude { outline, bevel, .. } => corners(outline) * (4 + 4 * bevel.map_or(0, |b| b.segments as u64)),
-            Shape::Sweep { outline, path, smooth, segments, .. } => corners(outline) * 2 * (2 + if *smooth { *segments as u64 } else { path.len() as u64 }),
-            Shape::Loft { sections, smooth, segments, .. } => {
-                let rows = sections.len() as u64 * if *smooth { *segments as u64 } else { 1 };
+            Shape::Sweep { outline, path, segments, .. } => corners(outline) * 2 * (2 + path.len() as u64 * *segments as u64),
+            Shape::Loft { sections, segments, .. } => {
+                let rows = sections.len() as u64 * *segments as u64;
                 sections.iter().map(|s| s.outline.corners() + 1).sum::<u64>() * 2 * (rows + 1)
             }
+        }
+    }
+
+    /// Whether one of its sizes is 0, so that there is nothing to make.
+    pub fn is_nothing(&self) -> bool {
+        let none = |sizes: &[f64]| sizes.contains(&0.0);
+        match self {
+            Shape::Box { size, .. } => none(size),
+            Shape::Sphere { radius, turn, latitude, .. } => none(radius) || none(&[turn.sweep, latitude.sweep]) || latitude.start >= 180.0,
+            Shape::Cylinder { top, bottom, height, turn, .. } => none(&[top + bottom, *height, turn.sweep]),
+            Shape::Torus { radius, thickness, turn, .. } => none(&[*radius, *thickness, turn.sweep]),
+            Shape::TorusKnot { radius, thickness, .. } => none(&[*radius, *thickness]),
+            Shape::Capsule { radius, .. } | Shape::Polyhedron { radius, .. } | Shape::Tube { radius, .. } => none(&[*radius]),
+            Shape::Plane { size, .. } => none(size),
+            Shape::Circle { radius, turn, .. } => none(&[*radius, turn.sweep]),
+            Shape::Ring { radius, inner, turn, .. } => none(&[*radius, turn.sweep]) || inner >= radius,
+            Shape::Lathe { turn, .. } => none(&[turn.sweep]),
+            Shape::Extrude { outline, depth, .. } => none(&[*depth]) || outline.iter().all(|o| o.is_nothing()),
+            Shape::Sweep { outline, .. } => outline.iter().all(|o| o.is_nothing()),
+            Shape::Loft { sections, .. } => sections.iter().all(|s| s.outline.is_nothing()),
         }
     }
 

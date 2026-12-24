@@ -79,7 +79,11 @@ impl Curve {
     }
 
     pub fn tangent(&self, u: f64) -> D3 {
-        let t = self.even(u);
+        self.way(self.even(u))
+    }
+
+    /// The way on at `point`'s argument.
+    pub fn way(&self, t: f64) -> D3 {
         let (a, b) = ((t - 1e-4).max(0.0), (t + 1e-4).min(1.0));
         unit(sub(self.point(b), self.point(a)))
     }
@@ -167,6 +171,19 @@ pub fn through(points: &[D2], closed: bool, steps: u32) -> Vec<D2> {
             }
         }
     }
+    out
+}
+
+/// The same line with `steps` for every stretch.
+pub fn divided(points: &[D2], steps: u32) -> Vec<D2> {
+    let mut out = Vec::with_capacity((points.len() - 1) * steps as usize + 1);
+    for w in points.windows(2) {
+        out.push(w[0]);
+        if w[0] != w[1] {
+            out.extend((1..steps).map(|i| i as f64 / steps as f64).map(|t| [0, 1].map(|k| w[0][k] + (w[1][k] - w[0][k]) * t)));
+        }
+    }
+    out.push(points[points.len() - 1]);
     out
 }
 

@@ -3,7 +3,7 @@
 
 use ms_model::{Recipe, build};
 
-const NODES: &str = r#""box":{"op":"box","size":[1,2,3]},"ball":{"op":"sphere","radius":1,"at":[1.2,0,0]}"#;
+const NODES: &str = r#""box":{"op":"box","width":1,"height":2,"depth":3},"ball":{"op":"sphere","radius":1,"position":[1.2,0,0]}"#;
 
 fn recipe(body: &str) -> String {
     format!(r#"{{"v":1,"root":"a","nodes":{{"a":{{{body}}},{NODES}}}}}"#)

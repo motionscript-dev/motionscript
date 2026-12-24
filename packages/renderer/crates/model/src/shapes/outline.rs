@@ -23,6 +23,11 @@ impl Outline {
         }
     }
 
+    /// Whether one of its sizes is 0.
+    pub fn is_nothing(&self) -> bool {
+        matches!(self, Outline::Circle { radius: size, .. } | Outline::Rect { size, .. } if size.contains(&0.0))
+    }
+
     /// Counter-clockwise, without repeats.
     pub fn ring(&self) -> Result<Vec<D2>, String> {
         let mut ring = match self {
@@ -82,7 +87,7 @@ fn inside(p: D2, ring: &[D2]) -> bool {
 /// Outlines as solid regions: each a counter-clockwise ring, then its holes, clockwise. One inside an odd number of
 /// others is a hole.
 pub fn regions(outlines: &[Outline]) -> Result<Vec<Vec<Vec<D2>>>, String> {
-    let rings = outlines.iter().map(|o| o.ring()).collect::<Result<Vec<_>, _>>()?;
+    let rings = outlines.iter().filter(|o| !o.is_nothing()).map(|o| o.ring()).collect::<Result<Vec<_>, _>>()?;
     let holds = |j: usize, i: usize| j != i && inside(rings[i][0], &rings[j]);
     let depth: Vec<usize> = (0..rings.len()).map(|i| (0..rings.len()).filter(|&j| holds(j, i)).count()).collect();
     let mut out: Vec<(usize, Vec<Vec<D2>>)> = Vec::new();

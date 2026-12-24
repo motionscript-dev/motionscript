@@ -22,10 +22,10 @@ const NUMBERS: [&str; 26] = [
     "359.999999", "100", "1.0000001", "0.333333333333", "null",
 ];
 
-const WORDS: [&str; 44] = [
+const WORDS: [&str; 46] = [
     "box", "sphere", "cylinder", "cone", "torus", "torusKnot", "capsule", "polyhedron", "plane", "circle", "ring", "lathe", "tube", "extrude", "sweep", "loft",
-    "union", "intersect", "subtract", "group", "copy", "array", "radial", "along", "mirror", "x", "y", "z", "of", "from", "cut", "at", "turn", "scale", "segments",
-    "smooth", "closed", "count", "path", "outline", "points", "part", "", "é\\u0000",
+    "union", "intersect", "subtract", "group", "copy", "array", "radial", "along", "mirror", "x", "y", "z", "of", "from", "cut", "position", "rotation", "width", "depth", "scale", "segments",
+    "smooth", "closed", "count", "ends", "path", "points", "part", "", "é\\u0000",
 ];
 
 const VALUES: [&str; 14] = [
@@ -217,7 +217,7 @@ fn deep_and_long() {
     }
     let chain = |n: usize| {
         let steps: Vec<String> = (1..n).map(|i| format!(r#""s{i}":{{"op":"group","of":["s{}","s{}"]}}"#, i - 1, i - 1)).collect();
-        format!(r#"{{"v":1,"root":"s{}","nodes":{{"s0":{{"op":"box","size":[1,1,1]}},{}}}}}"#, n - 1, steps.join(","))
+        format!(r#"{{"v":1,"root":"s{}","nodes":{{"s0":{{"op":"box","width":1,"height":1,"depth":1}},{}}}}}"#, n - 1, steps.join(","))
     };
     // Every step doubles the one before it.
     let told: Vec<Issue> = build(&chain(60)).err().unwrap();
