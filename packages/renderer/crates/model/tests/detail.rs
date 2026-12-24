@@ -216,7 +216,12 @@ fn step(kind: u32, f: u32, seed: u64) -> Result<(), String> {
         3 => (-volume, 0.5 * volume),
         4 => (-1e-4 * volume, 1e-4 * volume),
         // Of what is far from the axis more changes.
-        5 => (-volume, 1.5 * volume),
+        5 => {
+            let (lo, hi) = (before.bounds.lo, before.bounds.hi);
+            let far = (0..3).map(|k| lo[k].abs().max(hi[k].abs())).fold(0.0, f64::max);
+            let short = (0..3).map(|k| hi[k] - lo[k]).fold(f64::MAX, f64::min);
+            (-volume, volume * f64::max(1.5, field("angle").abs().to_radians() * far / short))
+        }
         6 => (-0.04 * volume, 0.04 * volume),
         7 => (-0.9 * volume, 1.3 * volume),
         8 => (-1.7 * area * field("amount"), 1.7 * area * field("amount")),
@@ -234,6 +239,8 @@ fn step(kind: u32, f: u32, seed: u64) -> Result<(), String> {
     // A wall much thinner than asked is said to be, and how thin.
     let thin = b.notes.iter().find_map(|n| n.message.split("down to ").nth(1)?.split(':').next()?.parse::<f64>().ok());
     let wall = thin.map_or(0.9 * field("thickness"), |t| t - 1e-3).min(0.9 * field("thickness")) - size * 1e-5;
+    // Things side by side may lie in each other, and then `far` can be from the wrong one.
+    let loose = text.contains(r#""root":{"op":"group""#);
     let inside = |t: &Tris, p: D3| winding(&t.at, p) > 0.5;
     for _ in 0..80 {
         let p = std::array::from_fn(|k| r.range(before.bounds.lo[k], before.bounds.hi[k]));
@@ -242,7 +249,7 @@ fn step(kind: u32, f: u32, seed: u64) -> Result<(), String> {
         let wrong = match kind {
             1 => is != was && (far > field("depth").abs() * 1.01 + tiny || is == (field("depth") > 0.0) && far > tiny),
             // Within the wall and nowhere else.
-            2 => far > tiny && (is && !was || was && !is && far < wall),
+            2 => far > tiny && (is && !was || was && !is && far < wall && !loose),
             4 => is != was && far > tiny,
             8 => is != was && far > 1.8 * field("amount"),
             9 => is != was && far > 1.1 * field("error") + tiny,
@@ -367,6 +374,34 @@ fn levels_get_simpler_and_say_how_far_they_are_off() {
 
 /// Highlights run on over the seams: next to no edge that is nearly flat has normals that differ much on its two sides.
 /// What is left is where flat cuts really meet at an angle.
+#[test]
+fn a_chip_too_small_to_be_hollow_stays_whole() {
+    for size in [0.3, 0.19, 0.05] {
+        let of = |how: &str| made(&format!(r#"{{"v":1,"root":"a","nodes":{{"b":{{"op":"box","width":{size},"height":{size},"depth":{size}}},"a":{{{how},"of":"b"}}}}}}"#)).unwrap();
+        let b = of(r#""op":"shell","thickness":0.1"#);
+        let hollow = (size - 0.2f64).max(0.0).powi(3);
+        let volume = Tris::of(&b.mesh).volume();
+        assert!((volume - size.powi(3) + hollow).abs() < 1e-6, "{size}: {volume}");
+        assert_eq!(b.notes.iter().any(|n| n.message.contains("thick enough")), hollow == 0.0);
+    }
+}
+
+#[test]
+fn a_new_hollow_that_meets_an_old_one() {
+    let of = |thickness: f64| {
+        let b = made(&format!(
+            r#"{{"v":1,"root":"a","nodes":{{"b":{{"op":"box","width":2,"height":2,"depth":0.3}},"c":{{"op":"box","width":0.2,"height":0.2,"depth":0.1}},
+            "d":{{"op":"subtract","from":"b","cut":["c"]}},"a":{{"op":"shell","of":"d","thickness":{thickness}}}}}}}"#
+        ));
+        Tris::of(&b.unwrap().mesh).volume()
+    };
+    // The plate, its hollow, and the block of wall around the old one, which stands in the new one.
+    let right = |t: f64| 1.2 - (2.0 - 2.0 * t).powi(2) * (0.3 - 2.0 * t) + (0.2 + 2.0 * t).powi(2) * (0.3 - 2.0 * t) - 0.004;
+    for t in [0.06, 0.1, 0.14] {
+        assert!((of(t) - right(t)).abs() < 1e-5, "{t}: {} and not {}", of(t), right(t));
+    }
+}
+
 #[test]
 fn light_runs_on() {
     for (name, most) in [("mug", 0.01), ("window", 0.01), ("column", 0.01), ("facade-bevel", 0.01), ("flange-bevel", 0.1), ("machine-part", 0.5)] {

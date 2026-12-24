@@ -36,12 +36,44 @@ fn moves(s: &Surface, by: &dyn Fn(usize) -> f64) -> Vec<D3> {
         .collect()
 }
 
-/// Whether some triangle of `s` faces another way at these points.
+/// Whether some triangle of `s` has turned over at these points, or half around: what is thin in every direction goes
+/// through itself with its faces still facing the same way.
 fn folds(s: &Surface, points: &[D3]) -> bool {
     s.body.tris.iter().enumerate().any(|(t, tri)| {
         let [a, b, c] = tri.map(|v| points[v as usize]);
-        dot(cross(sub(b, a), sub(c, a)), s.plane(t)) < 0.0
+        let was = tri.map(|v| s.body.points[v as usize]);
+        let back = |(p, q): (D3, D3), k: usize| dot(sub(q, p), sub(was[(k + 1) % 3], was[k])) < 0.0;
+        dot(cross(sub(b, a), sub(c, a)), s.plane(t)) < 0.0 || back((a, b), 0) && back((b, c), 1) && back((c, a), 2)
     })
+}
+
+/// Per triangle a number for the body it is on: what hangs together by its corners.
+fn bodies_of(points: usize, tris: &[[u32; 3]]) -> Vec<u32> {
+    let mut root: Vec<u32> = (0..points as u32).collect();
+    fn find(root: &mut [u32], mut i: u32) -> u32 {
+        while root[i as usize] != i {
+            root[i as usize] = root[root[i as usize] as usize];
+            i = root[i as usize];
+        }
+        i
+    }
+    for t in tris {
+        for k in 1..3 {
+            let (a, b) = (find(&mut root, t[0]), find(&mut root, t[k]));
+            root[a.max(b) as usize] = a.min(b);
+        }
+    }
+    tris.iter().map(|t| find(&mut root, t[0])).collect()
+}
+
+/// Whether there is a hollow inside already. Two surfaces that nothing connects can meet without a triangle turning over.
+fn is_hollow(s: &Surface) -> bool {
+    let mut volumes: FastMap<u32, f64> = FastMap::default();
+    for (t, b) in bodies_of(s.body.points.len(), &s.body.tris).into_iter().enumerate() {
+        let [a, b_, c] = s.corners(t);
+        *volumes.entry(b).or_default() += dot(a, cross(b_, c));
+    }
+    volumes.values().any(|v| *v < 0.0)
 }
 
 fn on_grid(points: &[D3], tris: Vec<[u32; 3]>, surface: Vec<u32>, unit: f64) -> Solid {
@@ -91,7 +123,7 @@ fn hollow(mut s: Surface, thickness: f64, open: &[String], job: &mut Job) -> Res
         surface.push(s.facet(corners, plane, style, true));
     }
     let mut inner = on_grid(&points, s.body.tris.clone(), surface, unit_);
-    if folds(&s, &points) {
+    if folds(&s, &points) || is_hollow(&s) {
         // Thin places turned inside out, and what is so twice over must go too.
         let (solid, stats) = arrange(&Expr::Solid(inner), Mode::Resolve, None, job.limits)?;
         count(job, &stats);
@@ -107,12 +139,11 @@ fn hollow(mut s: Surface, thickness: f64, open: &[String], job: &mut Job) -> Res
         let [a, b, c] = inner.corners(t).map(|v| v.map(|v| v as f64 * unit_));
         for p in [a, b, c, mul(add(add(a, b), c), 1.0 / 3.0)] {
             let reach = 0.9 * thickness;
-            near.any(&[p], reach, |o| {
+            near.around(p, reach, |o| {
                 if !opens[o as usize] {
                     let far = from_triangle(p, s.corners(o as usize));
                     thin = if far < reach { thin.min(far) } else { thin };
                 }
-                false
             });
         }
     }
@@ -126,22 +157,8 @@ fn hollow(mut s: Surface, thickness: f64, open: &[String], job: &mut Job) -> Res
 
 /// The bodies of `solid` that lie inside `s` with the walls between them.
 fn with_room(mut solid: Solid, s: &Surface, opens: &[bool], thickness: f64, unit_: f64) -> Solid {
-    let mut root: Vec<u32> = (0..solid.verts.len() as u32).collect();
-    fn find(root: &mut [u32], mut i: u32) -> u32 {
-        while root[i as usize] != i {
-            root[i as usize] = root[root[i as usize] as usize];
-            i = root[i as usize];
-        }
-        i
-    }
-    for t in &solid.tris {
-        for k in 1..3 {
-            let (a, b) = (find(&mut root, t[0]), find(&mut root, t[k]));
-            root[a.max(b) as usize] = a.min(b);
-        }
-    }
     let mut bodies: FastMap<u32, Vec<u32>> = FastMap::default();
-    let of: Vec<u32> = solid.tris.iter().map(|t| find(&mut root, t[0])).collect();
+    let of = bodies_of(solid.verts.len(), &solid.tris);
     for (t, b) in of.iter().enumerate() {
         bodies.entry(*b).or_default().push(t as u32);
     }

@@ -127,9 +127,9 @@ Nothing real has perfectly sharp edges. A small `bevel` on everything that is se
 
 | `op` | Fields |
 | --- | --- |
-| `bevel` | `width`: how far from the edge it begins. `segments` (3), and `profile` from 0, flat, to 1, round (the default). It takes every edge that turns by more than `angle` (30) degrees; `edges`: `"convex"` or `"concave"` keeps it to one kind, `on` to edges at these parts, `between` to those with one part on each side. `faces`: `bevel` |
+| `bevel` | `width`: how far from the edge it begins. `segments` (3), and `profile` from 0, flat, to 1, round (the default). It takes every edge that turns by more than `angle` (30, at least 3) degrees; `edges`: `"convex"` or `"concave"` keeps it to one kind, `on` to edges at these parts, `between` to those with one part on each side. `faces`: `bevel` |
 | `inset` | `width`, and `depth`: every flat face steps in by that much, or stands out below 0, leaving a rim of `width`. `on` or `facing` `[x, y, z]` picks the faces. `faces`: `inset`, `rim` |
-| `shell` | `thickness`: hollows it out. `open`: parts whose faces are left out, so one can look in. `faces`: `inside` |
+| `shell` | `thickness`: hollows it out. A hollow it has already gets a wall of its own. `open`: parts whose faces are left out, so one can look in. `faces`: `inside` |
 | `solidify` | `thickness`: makes a flat or open surface solid. `side`: `"middle"`, `"front"` or `"back"`, where the surface lies in it. `faces`: `back`, `rim` |
 | `subdivide` | `levels` (1, up to 6): rounds a coarse form, like a cushion out of a box. `smooth: false` only makes more triangles. Edges that turn by more than `sharp` (180) degrees stay |
 | `bend` | `angle`: from straight along `axis` (`"y"`) to an arc `towards` (`"x"`) |

@@ -95,7 +95,7 @@ pub fn read(op: &str, f: &mut Fields) -> Detail {
             let width = f.number("width", None, Is::Size);
             let segments = f.count("segments", Some(3), 1, 16);
             let profile = f.number("profile", Some(1.0), Is::Within(0.0, 1.0));
-            let angle = f.number("angle", Some(30.0), Is::Within(1.0, 170.0));
+            let angle = f.number("angle", Some(30.0), Is::Within(3.0, 170.0));
             let turns = [Turns::All, Turns::Convex, Turns::Concave][f.choice("edges", &["all", "convex", "concave"], Some(0))];
             let on = f.names("on");
             let between = f.names("between");
