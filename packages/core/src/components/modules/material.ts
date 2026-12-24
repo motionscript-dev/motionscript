@@ -1,3 +1,6 @@
+import { colorOps } from "@/attributes/shape/fill/lerp";
+import type { FinishResolved } from "@/attributes/shape/finish/finish";
+import { finishMaterial } from "@/render3d/finish3d";
 import { lerpFill3D, resolveFill3D, type Fill3D } from "@/render3d/fill3d";
 import type { Geometry3D } from "@/render3d/geometry";
 import { Graphics3D, resolveMaterialShorthand3D, type MaterialShorthand3D } from "@/render3d/graphics3d";
@@ -60,6 +63,8 @@ export const state = {
     displacementScale: optionalNumber({ step: 0.01 }),
     displacementBias: optionalNumber({ step: 0.01 }),
     surface: surfaceEntry(),
+    /** How the flat `fill` is laid on under the scene's light, in place of a lit material: the theme's print, wash, hatching… A `material`, a `surface` and a picture stay as they are. */
+    finish: Types.finish,
 };
 
 /** A WGSL surface, `fn surface(in: SurfaceIn) -> Surface` or `fn shade(in: SurfaceIn) -> vec4f`, unset until given; its uniforms tween. */
@@ -90,7 +95,7 @@ export const commands = commandsFor(state, {
     },
 });
 
-type MaterialState = Values<typeof state>;
+type MaterialState = Omit<Values<typeof state>, "finish"> & { readonly finish?: FinishResolved | null; readonly geometry?: Geometry3D };
 
 const SHORTHAND_KEYS = [
     "opacity", "roughness", "metalness",
@@ -113,16 +118,30 @@ export function shorthand(s: MaterialState): MaterialShorthand3D {
     return out as MaterialShorthand3D;
 }
 
+/** The passes a flat fill is drawn in under `finish`; `undefined` where something else decides the surface. */
+function finished(s: MaterialState, geometry: Geometry3D | undefined): readonly Material3D[] | undefined {
+    if (!s.finish || s.material !== undefined || s.surface !== undefined) return undefined;
+    const fill = resolveFill3D(s.fill);
+    if (fill.map !== undefined) return undefined;
+    const material: Record<string, unknown> = {};
+    for (const key of ["opacity", "faces", "blend", "wireframe"] as const) if (s[key] !== undefined) material[key] = s[key];
+    return finishMaterial({ color: colorOps.resolve(fill.color ?? "white"), finish: s.finish, geometry, material });
+}
+
 /** `geometry` with this surface; nothing without one. */
 export function mesh(s: MaterialState, geometry: Geometry3D | undefined): Graphics3D {
     const g3 = new Graphics3D();
-    if (geometry) g3.mesh(geometry, resolveMaterialShorthand3D(shorthand(s)));
+    if (!geometry) return g3;
+    const passes = finished(s, geometry);
+    // Each pass is a mesh of its own: a list given to one mesh is a material per face group.
+    if (passes) for (const pass of passes) g3.mesh(geometry, pass);
+    else g3.mesh(geometry, resolveMaterialShorthand3D(shorthand(s)));
     return g3;
 }
 
 /** The one material instanced copies share: the first, when the shorthand resolves to several. */
 export function single(s: MaterialState): Material3D {
-    const resolved = resolveMaterialShorthand3D(shorthand(s));
+    const resolved = finished(s, s.geometry) ?? resolveMaterialShorthand3D(shorthand(s));
     return (Array.isArray(resolved) ? resolved[0] : resolved) as Material3D;
 }
 

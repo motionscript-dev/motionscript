@@ -1,6 +1,8 @@
 import type { InsetsResolved } from "@/attributes/layout/insets";
 import type { Fill } from "@/attributes/shape/fill/chain";
 import type { FillResolved } from "@/attributes/shape/fill/union";
+import { finishFill } from "@/attributes/shape/finish/finish-fill";
+import type { FinishResolved } from "@/attributes/shape/finish/finish";
 import type { ShadowResolved } from "@/attributes/shape/shadow/shadow";
 import type { StrokeResolved } from "@/attributes/shape/stroke/stroke";
 import { profileOps } from "@/attributes/shape/stroke/profile";
@@ -19,6 +21,8 @@ export const state = {
     stroke: Types.stroke,
     shadow: Types.shadow,
     overlay: Types.fill,
+    /** How the flat colours of `fill` are laid on: the theme's print, wash, hatching… */
+    finish: Types.finish,
     start: Types.number(0, FRACTION),
     end: Types.number(1, FRACTION),
 };
@@ -32,7 +36,7 @@ export const commands = commandsFor(state, {
 });
 
 /** What `draw` reads; a component that spreads `Paint.state` without `overlay` passes as it is. */
-export type PaintState = Omit<Values<typeof state>, "overlay"> & { readonly overlay?: readonly FillResolved[]; readonly clip: boolean };
+export type PaintState = Omit<Values<typeof state>, "overlay" | "finish"> & { readonly overlay?: readonly FillResolved[]; readonly finish?: FinishResolved | null; readonly clip: boolean };
 
 export interface DrawOptions {
     /** Paint with this instead of `state.fill` (a video frame under it, a 3D scene over it). */
@@ -85,7 +89,9 @@ export function draw(ctx: RenderContext2D, s: PaintState, shape: Graphics2D | nu
     const base = shape ? trimmed(shape, s.start, s.end) : null;
 
     c.inFront(() => {
-        if (base) out.draw(copy(base).shadow(s.shadow).fill(options.fill ?? s.fill));
+        if (!base) return;
+        const fill = options.fill ?? s.fill;
+        out.draw(copy(base).shadow(s.shadow).fill(s.finish && Array.isArray(fill) ? finishFill(fill as FillResolved[], s.finish, base.ops()) as FillResolved[] : fill));
     });
 
     const outline = s.clip && confining ? clipOf(confining) : null;

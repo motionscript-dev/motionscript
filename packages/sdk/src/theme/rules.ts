@@ -22,6 +22,12 @@ export interface ThemeRuleNode {
     text?: string;
     /** Its text style (`variant`); none is the style `roles.text` names. */
     variant?: string;
+    /** Its node type, for `namedStyles`. */
+    type?: string;
+    /** Whether the theme's styles are for it: a shape, a stage, a solid or a component; not a text, a group or a sound. */
+    styled?: boolean;
+    /** Its props as written, for `namedStyles`. */
+    props?: Readonly<Record<string, unknown>>;
     /** A family set on the node itself. */
     fontFamily?: string;
     /** Its fill as written (a text's colour); a string colour only. */
@@ -93,6 +99,12 @@ interface Ctx {
     colors: Record<string, string>;
     report: (key: string, issue: Omit<ThemeRuleIssue, "severity" | "rule" | "ruleIndex">) => void;
 }
+
+/** Props that are the theme's to decide: a node setting one by hand has left the look. */
+const LOOK_KEYS = [
+    "cornerRadius", "cornerStyle", "shadow", "effects", "finish", "shading", "roughness", "metalness", "material", "surface", "toon", "unlit",
+    "clearcoat", "transmission", "sheen", "iridescence", "lights", "environment", "tone", "post",
+] as const;
 
 const FRAME_RULES = new Set<ThemeRuleKind>(["maxPerFrame", "contrast", "safeArea"]);
 const DEFAULT_TOLERANCE = 0.05;
@@ -254,6 +266,33 @@ const RULES: { [K in ThemeRuleKind]: (ctx: Ctx, rule: RuleOf<K>) => void } = {
                     fix: `Keep it at least ${Math.round(mx)} px from the left and right and ${Math.round(my)} px from the top and bottom.`,
                 });
             }
+        }
+    },
+
+    namedStyles(ctx) {
+        const styles = new Map((ctx.theme.styles ?? []).map((s) => [s.id, s]));
+        if (styles.size === 0) return;
+        const names = [...styles.keys()].map((id) => `"${id}"`).join(", ");
+        for (const node of ctx.input.nodes) {
+            if (!node.styled) continue;
+            const style = node.variant === undefined ? undefined : styles.get(node.variant);
+            if (!style) {
+                const start = node.type === undefined ? undefined : ctx.theme.components?.[node.type];
+                ctx.report(node.ref, {
+                    path: `${node.ref}.props.variant`,
+                    message: node.variant === undefined ? `${cap(label(ctx, node.ref))} names none of the theme's styles.` : `${cap(label(ctx, node.ref))} names the style "${node.variant}", which the theme has not.`,
+                    fix: start && styles.has(start) ? `Set "variant": "${start}".` : `Set "variant" to one of ${names}.`,
+                });
+                continue;
+            }
+            const own = { ...style.props, ...(node.type === undefined ? undefined : style.types?.[node.type]) };
+            const raw = LOOK_KEYS.filter((key) => node.props?.[key] !== undefined && JSON.stringify(node.props[key]) !== JSON.stringify(own[key]));
+            if (raw.length === 0) continue;
+            ctx.report(`${node.ref}\nraw`, {
+                path: `${node.ref}.props.${raw[0]}`,
+                message: `${cap(label(ctx, node.ref))} sets its own ${raw.join(", ")} over the style "${style.id}".`,
+                fix: `Drop ${raw.length === 1 ? "it" : "them"} and let "${style.id}" decide, or name another style (${names}).`,
+            });
         }
     },
 

@@ -1,193 +1,603 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://motionscript.dev/schema/theme/1.json",
-  "title": "Motion Script theme",
-  "description": "A whole look in one file (<id>.theme.json): colours, fonts, text styles, roles, motion, assets, rules and a guide. The types are @motionscript/sdk/theme's Theme.",
-  "type": "object",
-  "required": ["format", "id", "name", "colors", "text"],
-  "additionalProperties": false,
-  "properties": {
-    "format": { "const": 1 },
-    "id": { "$ref": "#/$defs/id" },
-    "name": { "type": "string", "minLength": 1 },
-    "revision": { "type": "integer", "minimum": 0 },
-    "extends": { "$ref": "#/$defs/id" },
-    "description": { "type": "string" },
-    "tags": {
-      "type": "object",
-      "additionalProperties": {
-        "anyOf": [{ "type": "string" }, { "type": "array", "items": { "type": "string" } }]
-      }
-    },
-    "colors": { "type": "array", "items": { "$ref": "#/$defs/color" } },
-    "fonts": { "type": "array", "items": { "$ref": "#/$defs/font" } },
-    "text": { "type": "array", "items": { "$ref": "#/$defs/textStyle" } },
-    "roles": { "$ref": "#/$defs/roles" },
-    "motion": { "$ref": "#/$defs/motion" },
-    "assets": { "type": "array", "items": { "$ref": "#/$defs/asset" } },
-    "rules": { "type": "array", "items": { "$ref": "#/$defs/rule" } },
-    "avoid": { "type": "array", "items": { "type": "string" } },
-    "guide": { "type": "string", "description": "The style guide, in Markdown." },
-    "components": {
-      "type": "object",
-      "description": "A saved style id per component type, applied when a component is inserted.",
-      "additionalProperties": { "type": "string" }
-    }
-  },
-  "$defs": {
-    "id": {
-      "type": "string",
-      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
-      "description": "A lowercase slug. Never changes once made."
-    },
-    "colorValue": {
-      "description": "A colour string (CSS name, hex, rgb(), hsl(), lab(), lch(), oklab(), oklch()), or an alias \"{other-id}\".",
-      "type": "string",
-      "minLength": 1
-    },
-    "color": {
-      "type": "object",
-      "required": ["id", "name", "value"],
-      "additionalProperties": false,
-      "properties": {
-        "id": { "$ref": "#/$defs/id" },
-        "name": { "type": "string" },
-        "value": { "$ref": "#/$defs/colorValue" },
-        "group": { "type": "string" },
-        "usage": { "type": "string" }
-      }
-    },
-    "font": {
-      "type": "object",
-      "required": ["id", "family", "weights", "source"],
-      "additionalProperties": false,
-      "properties": {
-        "id": { "$ref": "#/$defs/id" },
-        "family": { "type": "string", "minLength": 1 },
-        "weights": { "type": "array", "items": { "type": "number" } },
-        "italics": { "type": "boolean" },
-        "source": { "enum": ["google", "bundled", "file"] },
-        "file": { "type": "string" },
-        "fallback": { "type": "string" },
-        "usage": { "type": "string" }
-      }
-    },
-    "textStyle": {
-      "type": "object",
-      "required": ["id", "name", "font"],
-      "additionalProperties": false,
-      "properties": {
-        "id": { "$ref": "#/$defs/id" },
-        "name": { "type": "string" },
-        "font": { "$ref": "#/$defs/id" },
-        "color": { "$ref": "#/$defs/id" },
-        "usage": { "type": "string" },
-        "fontSize": { "anyOf": [{ "type": "number" }, { "const": "autofit" }] },
-        "fontWeight": { "type": "number" },
-        "fontStyle": { "type": "string" },
-        "letterSpacing": { "type": "number" },
-        "lineHeight": { "type": "number" },
-        "textAlign": { "type": "string" },
-        "stroke": { "description": "The engine's Stroke." },
-        "shadow": { "description": "The engine's Shadow." }
-      }
-    },
-    "roles": {
-      "type": "object",
-      "description": "Which entry plays which part: background, foreground and accent (colours), series (colours in order), text and caption (text styles), or any other role.",
-      "properties": {
-        "series": { "type": "array", "items": { "$ref": "#/$defs/id" } }
-      },
-      "additionalProperties": {
-        "anyOf": [{ "$ref": "#/$defs/id" }, { "type": "array", "items": { "$ref": "#/$defs/id" } }]
-      }
-    },
-    "ease": {
-      "type": "object",
-      "required": ["kind"],
-      "additionalProperties": false,
-      "properties": {
-        "kind": { "enum": ["linear", "in", "out", "inOut", "custom"] },
-        "args": {}
-      }
-    },
-    "motion": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "entrance": {
-          "type": "object",
-          "required": ["kind", "seconds"],
-          "additionalProperties": false,
-          "properties": {
-            "kind": { "type": "string" },
-            "seconds": { "type": "number", "minimum": 0 }
-          }
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://motionscript.dev/schema/theme/1.json",
+    "title": "Motion Script theme",
+    "description": "A whole look in one file (<id>.theme.json): colours, fonts, text styles, roles, motion, assets, rules and a guide. The types are @motionscript/sdk/theme's Theme.",
+    "type": "object",
+    "required": [
+        "format",
+        "id",
+        "name",
+        "colors",
+        "text"
+    ],
+    "additionalProperties": false,
+    "properties": {
+        "format": {
+            "const": 1
         },
-        "stagger": { "type": "number", "minimum": 0 },
-        "eases": { "type": "object", "additionalProperties": { "$ref": "#/$defs/ease" } },
-        "overshoot": { "type": "number", "minimum": 0 }
-      }
-    },
-    "asset": {
-      "type": "object",
-      "required": ["id", "name", "kind", "src"],
-      "additionalProperties": false,
-      "properties": {
-        "id": { "$ref": "#/$defs/id" },
-        "name": { "type": "string" },
-        "kind": { "enum": ["image", "video", "audio", "model"] },
-        "src": { "type": "string", "minLength": 1 },
-        "usage": { "type": "string" }
-      }
-    },
-    "rule": {
-      "oneOf": [
-        {
-          "type": "object",
-          "required": ["kind", "color", "max"],
-          "additionalProperties": false,
-          "properties": { "kind": { "const": "maxPerFrame" }, "color": { "$ref": "#/$defs/id" }, "max": { "type": "integer", "minimum": 0 } }
+        "id": {
+            "$ref": "#/$defs/id"
         },
-        {
-          "type": "object",
-          "required": ["kind"],
-          "additionalProperties": false,
-          "properties": { "kind": { "const": "onlyFonts" } }
+        "name": {
+            "type": "string",
+            "minLength": 1
         },
-        {
-          "type": "object",
-          "required": ["kind"],
-          "additionalProperties": false,
-          "properties": { "kind": { "const": "noRawColors" }, "tolerance": { "type": "number", "minimum": 0, "description": "The OKLab distance within which a literal is reported with the nearest theme colour as the fix: 0.02 is barely visible; 0.05 by default." } }
+        "revision": {
+            "type": "integer",
+            "minimum": 0
         },
-        {
-          "type": "object",
-          "required": ["kind", "text", "min"],
-          "additionalProperties": false,
-          "properties": {
-            "kind": { "const": "contrast" },
-            "text": { "type": "array", "items": { "$ref": "#/$defs/id" } },
-            "min": { "type": "number", "minimum": 1 }
-          }
+        "extends": {
+            "$ref": "#/$defs/id"
         },
-        {
-          "type": "object",
-          "required": ["kind", "inset"],
-          "additionalProperties": false,
-          "properties": { "kind": { "const": "safeArea" }, "inset": { "type": "number", "minimum": 0, "maximum": 0.5 } }
+        "description": {
+            "type": "string"
         },
-        {
-          "type": "object",
-          "required": ["kind", "style", "maxWords"],
-          "additionalProperties": false,
-          "properties": {
-            "kind": { "const": "textLength" },
-            "style": { "$ref": "#/$defs/id" },
-            "maxWords": { "type": "integer", "minimum": 1 }
-          }
+        "tags": {
+            "type": "object",
+            "additionalProperties": {
+                "anyOf": [
+                    {
+                        "type": "string"
+                    },
+                    {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    }
+                ]
+            }
+        },
+        "colors": {
+            "type": "array",
+            "items": {
+                "$ref": "#/$defs/color"
+            }
+        },
+        "fonts": {
+            "type": "array",
+            "items": {
+                "$ref": "#/$defs/font"
+            }
+        },
+        "text": {
+            "type": "array",
+            "items": {
+                "$ref": "#/$defs/textStyle"
+            }
+        },
+        "finishes": {
+            "type": "array",
+            "items": {
+                "$ref": "#/$defs/finish"
+            }
+        },
+        "styles": {
+            "type": "array",
+            "items": {
+                "$ref": "#/$defs/nodeStyle"
+            }
+        },
+        "plates": {
+            "type": "array",
+            "items": {
+                "$ref": "#/$defs/plate"
+            }
+        },
+        "roles": {
+            "$ref": "#/$defs/roles"
+        },
+        "motion": {
+            "$ref": "#/$defs/motion"
+        },
+        "assets": {
+            "type": "array",
+            "items": {
+                "$ref": "#/$defs/asset"
+            }
+        },
+        "rules": {
+            "type": "array",
+            "items": {
+                "$ref": "#/$defs/rule"
+            }
+        },
+        "avoid": {
+            "type": "array",
+            "items": {
+                "type": "string"
+            }
+        },
+        "guide": {
+            "type": "string",
+            "description": "The style guide, in Markdown."
+        },
+        "components": {
+            "type": "object",
+            "description": "The style each node type starts in: one of styles, else the id of a style saved elsewhere.",
+            "additionalProperties": {
+                "type": "string"
+            }
         }
-      ]
+    },
+    "$defs": {
+        "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+            "description": "A lowercase slug. Never changes once made."
+        },
+        "colorValue": {
+            "description": "A colour string (CSS name, hex, rgb(), hsl(), lab(), lch(), oklab(), oklch()), or an alias \"{other-id}\".",
+            "type": "string",
+            "minLength": 1
+        },
+        "color": {
+            "type": "object",
+            "required": [
+                "id",
+                "name",
+                "value"
+            ],
+            "additionalProperties": false,
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/id"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "value": {
+                    "$ref": "#/$defs/colorValue"
+                },
+                "group": {
+                    "type": "string"
+                },
+                "usage": {
+                    "type": "string"
+                }
+            }
+        },
+        "font": {
+            "type": "object",
+            "required": [
+                "id",
+                "family",
+                "weights",
+                "source"
+            ],
+            "additionalProperties": false,
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/id"
+                },
+                "family": {
+                    "type": "string",
+                    "minLength": 1
+                },
+                "weights": {
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    }
+                },
+                "italics": {
+                    "type": "boolean"
+                },
+                "source": {
+                    "enum": [
+                        "google",
+                        "bundled",
+                        "file"
+                    ]
+                },
+                "file": {
+                    "type": "string"
+                },
+                "fallback": {
+                    "type": "string"
+                },
+                "usage": {
+                    "type": "string"
+                }
+            }
+        },
+        "textStyle": {
+            "type": "object",
+            "required": [
+                "id",
+                "name",
+                "font"
+            ],
+            "additionalProperties": false,
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/id"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "font": {
+                    "$ref": "#/$defs/id"
+                },
+                "color": {
+                    "$ref": "#/$defs/id"
+                },
+                "usage": {
+                    "type": "string"
+                },
+                "fontSize": {
+                    "anyOf": [
+                        {
+                            "type": "number"
+                        },
+                        {
+                            "const": "autofit"
+                        }
+                    ]
+                },
+                "fontWeight": {
+                    "type": "number"
+                },
+                "fontStyle": {
+                    "type": "string"
+                },
+                "letterSpacing": {
+                    "type": "number"
+                },
+                "lineHeight": {
+                    "type": "number"
+                },
+                "textAlign": {
+                    "type": "string"
+                },
+                "stroke": {
+                    "description": "The engine's Stroke."
+                },
+                "shadow": {
+                    "description": "The engine's Shadow."
+                }
+            }
+        },
+        "roles": {
+            "type": "object",
+            "description": "Which entry plays which part: background, foreground and accent (colours), series (colours in order), text and caption (text styles), or any other role.",
+            "properties": {
+                "series": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/id"
+                    }
+                }
+            },
+            "additionalProperties": {
+                "anyOf": [
+                    {
+                        "$ref": "#/$defs/id"
+                    },
+                    {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/$defs/id"
+                        }
+                    }
+                ]
+            }
+        },
+        "ease": {
+            "type": "object",
+            "required": [
+                "kind"
+            ],
+            "additionalProperties": false,
+            "properties": {
+                "kind": {
+                    "enum": [
+                        "linear",
+                        "in",
+                        "out",
+                        "inOut",
+                        "custom"
+                    ]
+                },
+                "args": {}
+            }
+        },
+        "motion": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "entrance": {
+                    "type": "object",
+                    "required": [
+                        "kind",
+                        "seconds"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                        "kind": {
+                            "type": "string"
+                        },
+                        "seconds": {
+                            "type": "number",
+                            "minimum": 0
+                        }
+                    }
+                },
+                "stagger": {
+                    "type": "number",
+                    "minimum": 0
+                },
+                "eases": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/$defs/ease"
+                    }
+                },
+                "overshoot": {
+                    "type": "number",
+                    "minimum": 0
+                }
+            }
+        },
+        "asset": {
+            "type": "object",
+            "required": [
+                "id",
+                "name",
+                "kind",
+                "src"
+            ],
+            "additionalProperties": false,
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/id"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "kind": {
+                    "enum": [
+                        "image",
+                        "video",
+                        "audio",
+                        "model"
+                    ]
+                },
+                "src": {
+                    "type": "string",
+                    "minLength": 1
+                },
+                "usage": {
+                    "type": "string"
+                }
+            }
+        },
+        "rule": {
+            "oneOf": [
+                {
+                    "type": "object",
+                    "required": [
+                        "kind",
+                        "color",
+                        "max"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                        "kind": {
+                            "const": "maxPerFrame"
+                        },
+                        "color": {
+                            "$ref": "#/$defs/id"
+                        },
+                        "max": {
+                            "type": "integer",
+                            "minimum": 0
+                        }
+                    }
+                },
+                {
+                    "type": "object",
+                    "required": [
+                        "kind"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                        "kind": {
+                            "const": "onlyFonts"
+                        }
+                    }
+                },
+                {
+                    "type": "object",
+                    "required": [
+                        "kind"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                        "kind": {
+                            "const": "noRawColors"
+                        },
+                        "tolerance": {
+                            "type": "number",
+                            "minimum": 0,
+                            "description": "The OKLab distance within which a literal is reported with the nearest theme colour as the fix: 0.02 is barely visible; 0.05 by default."
+                        }
+                    }
+                },
+                {
+                    "type": "object",
+                    "required": [
+                        "kind",
+                        "text",
+                        "min"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                        "kind": {
+                            "const": "contrast"
+                        },
+                        "text": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/$defs/id"
+                            }
+                        },
+                        "min": {
+                            "type": "number",
+                            "minimum": 1
+                        }
+                    }
+                },
+                {
+                    "type": "object",
+                    "required": [
+                        "kind",
+                        "inset"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                        "kind": {
+                            "const": "safeArea"
+                        },
+                        "inset": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 0.5
+                        }
+                    }
+                },
+                {
+                    "type": "object",
+                    "required": [
+                        "kind",
+                        "style",
+                        "maxWords"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                        "kind": {
+                            "const": "textLength"
+                        },
+                        "style": {
+                            "$ref": "#/$defs/id"
+                        },
+                        "maxWords": {
+                            "type": "integer",
+                            "minimum": 1
+                        }
+                    }
+                },
+                {
+                    "type": "object",
+                    "required": [
+                        "kind"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                        "kind": {
+                            "const": "namedStyles"
+                        }
+                    }
+                }
+            ]
+        },
+        "finish": {
+            "type": "object",
+            "required": [
+                "id",
+                "name",
+                "source"
+            ],
+            "additionalProperties": false,
+            "description": "How a colour becomes a surface, in 2D and 3D alike.",
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/id"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "source": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "WGSL defining fn finish(f: Finish) -> vec4f."
+                },
+                "ink": {
+                    "type": "string",
+                    "description": "A colour, or a colour id."
+                },
+                "paper": {
+                    "type": "string",
+                    "description": "A colour, or a colour id."
+                },
+                "size": {
+                    "type": "number"
+                },
+                "strength": {
+                    "type": "number"
+                },
+                "light": {
+                    "type": "number"
+                },
+                "outline": {
+                    "type": "number",
+                    "minimum": 0
+                },
+                "usage": {
+                    "type": "string"
+                }
+            }
+        },
+        "nodeStyle": {
+            "type": "object",
+            "required": [
+                "id",
+                "name",
+                "props"
+            ],
+            "additionalProperties": false,
+            "description": "Props a node takes by naming this style in its variant.",
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/id"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "props": {
+                    "type": "object"
+                },
+                "types": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "object"
+                    }
+                },
+                "usage": {
+                    "type": "string"
+                }
+            }
+        },
+        "plate": {
+            "type": "object",
+            "required": [
+                "id",
+                "name"
+            ],
+            "additionalProperties": false,
+            "description": "A finished scene in this theme, kept beside it.",
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/id"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "usage": {
+                    "type": "string"
+                }
+            }
+        }
     }
-  }
 }

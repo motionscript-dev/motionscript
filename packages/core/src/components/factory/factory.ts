@@ -1,3 +1,4 @@
+import { withVariant } from "@/components/factory/variant";
 import type { Disposer, LoaderFn } from "@/assets/record";
 import type { AssetScope } from "@/assets/scope";
 import { getPropertyMeta, property, type PropertyMeta } from "@/attributes/properties/decorator";
@@ -313,7 +314,7 @@ function deleteUpTo(proto: Record<string, unknown>, name: string): void {
  */
 export function componentValue(key: string, Generated: new (props?: Record<string, unknown>) => object): object {
     const make = function (props?: object) {
-        return new Generated(props as Record<string, unknown>);
+        return new Generated(withVariant(key, Generated.prototype, props as Record<string, unknown> | undefined));
     };
     make.prototype = Generated.prototype;
     Object.defineProperty(make, "name", { value: Generated.name });

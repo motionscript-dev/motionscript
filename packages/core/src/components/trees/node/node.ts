@@ -63,6 +63,8 @@ export interface NodeProps {
     id?: string;
     /** The handle a node is referenced by (`"=[card.x]"` reads `x` of the node keyed `card`), as against {@link NodeProps.id}, which addresses it. Never generated, and unique per document (`document/validate.ts`). */
     key?: string;
+    /** A style of the theme by name (`"panel"`, `"solid"`): what it sets and this node leaves unset is taken from it as the node is built. A text's names a typography preset. */
+    variant?: string;
 }
 
 /**

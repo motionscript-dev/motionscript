@@ -1,3 +1,4 @@
+import { checkThemeRules } from "../theme/rules";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -214,7 +215,7 @@ describe("theme.schema.json", () => {
     it("lists every field of a Theme, and no other", () => {
         const fields: Record<keyof Theme, true> = {
             format: true, id: true, name: true, revision: true, extends: true, description: true, tags: true,
-            colors: true, fonts: true, text: true, roles: true, motion: true, assets: true,
+            colors: true, fonts: true, text: true, finishes: true, styles: true, plates: true, roles: true, motion: true, assets: true,
             rules: true, avoid: true, guide: true, components: true,
         };
         expect(Object.keys(schema.properties as object).sort()).toEqual(Object.keys(fields).sort());
@@ -233,5 +234,34 @@ describe("theme.schema.json", () => {
         expect(validate(schema, theme)).toEqual([]);
         expect(checkTheme(theme)).toEqual([]);
         expect(compileTheme(theme).typography?.default).toBeDefined();
+    });
+});
+
+describe("finishes and node styles", () => {
+    const finish = { id: "print", name: "Print", source: "fn finish(f: Finish) -> vec4f { return vec4f(f.color, 1.0); }", ink: "ink" };
+    const looks: Theme = {
+        format: 1, id: "looks", name: "Looks", colors: [{ id: "ink", name: "Ink", value: "#111111" }], text: [],
+        finishes: [finish], styles: [{ id: "panel", name: "Panel", props: { finish: "print", cornerRadius: 0 }, types: { rect: { opacity: 0.9 } } }],
+        components: { rect: "panel" }, rules: [{ kind: "namedStyles" }],
+    };
+
+    it("compile into the tokens, without their notes", () => {
+        expect(checkTheme(looks)).toEqual([]);
+        const tokens = compileTheme(looks);
+        expect(tokens.finishes).toEqual({ print: { source: finish.source, ink: "ink" } });
+        expect(tokens.styles).toEqual({ panel: { props: { finish: "print", cornerRadius: 0 }, types: { rect: { opacity: 0.9 } } } });
+    });
+
+    it("report a finish with no function, a colour it lacks and a style naming a finish it lacks", () => {
+        const broken: Theme = { ...looks, finishes: [{ ...finish, source: "fn shade() {}", ink: "nope-colour" }], styles: [{ id: "panel", name: "Panel", props: { finish: "wash" } }] };
+        expect(checkTheme(broken).map((i) => i.path)).toEqual(expect.arrayContaining(["finishes[0].source", "finishes[0].ink", "styles[0].props.finish"]));
+    });
+
+    it("hold a document to its styles", () => {
+        const node = (over: object) => ({ ref: "nodes[0]", type: "rect", styled: true, ...over });
+        const issues = (over: object) => checkThemeRules({ theme: looks, nodes: [node(over)] }).issues;
+        expect(issues({ props: {} })[0]).toMatchObject({ path: "nodes[0].props.variant", fix: 'Set "variant": "panel".' });
+        expect(issues({ variant: "panel", props: { variant: "panel", cornerRadius: 12 } })[0].path).toBe("nodes[0].props.cornerRadius");
+        expect(issues({ variant: "panel", props: { variant: "panel", cornerRadius: 0, width: 5 } })).toEqual([]);
     });
 });

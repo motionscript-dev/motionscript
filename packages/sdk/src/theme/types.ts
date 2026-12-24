@@ -1,4 +1,4 @@
-import type { EaseSpec, TextStyle, ThemeSource } from "@motionscript/core/sdk";
+import type { EaseSpec, FinishDefinition, NodeStyle, TextStyle, ThemeSource } from "@motionscript/core/sdk";
 
 export type { ThemeSource };
 
@@ -76,6 +76,31 @@ export interface ThemeAsset {
     usage?: string;
 }
 
+/** How a colour becomes a surface in this theme, in 2D and 3D alike: the engine's {@link FinishDefinition}, whose `ink` and `paper` may name a {@link ThemeColor}. A node takes it by `finish: "<id>"`. */
+export interface ThemeFinish extends FinishDefinition {
+    id: string;
+    name: string;
+    usage?: string;
+}
+
+/**
+ * A named look for a node: the props it takes by `variant: "<id>"`, under its own. A type takes only the props it has,
+ * so one style serves shapes, stages and meshes; `types` adds what one node type alone gets. Every built-in theme
+ * has the conventional ones (`THEME_STYLE_NAMES`), so a document written on them takes any theme.
+ */
+export interface ThemeStyle extends NodeStyle {
+    id: string;
+    name: string;
+    usage?: string;
+}
+
+/** A finished scene in this theme, to look at and to copy from. The document itself is kept beside the theme, not in it. */
+export interface ThemePlate {
+    id: string;
+    name: string;
+    usage?: string;
+}
+
 /** A check a tool can run over a document in this theme. A warning, never a refusal to render. */
 export type ThemeRule =
     /** No more than `max` visible nodes paint with `color` in any sampled frame. */
@@ -89,13 +114,15 @@ export type ThemeRule =
     /** Text and accent nodes stay `inset` (a fraction of the frame) inside its edges. */
     | { kind: "safeArea"; inset: number }
     /** A text in `style` has no more than `maxWords` words. */
-    | { kind: "textLength"; style: string; maxWords: number };
+    | { kind: "textLength"; style: string; maxWords: number }
+    /** Every shape, stage and solid names one of the theme's styles in `variant`, and leaves its corners, shadows, finish, lights and materials to it. */
+    | { kind: "namedStyles" };
 
 export type ThemeRuleKind = ThemeRule["kind"];
 
-export const THEME_RULE_KINDS: readonly ThemeRuleKind[] = ["maxPerFrame", "onlyFonts", "noRawColors", "contrast", "safeArea", "textLength"];
+export const THEME_RULE_KINDS: readonly ThemeRuleKind[] = ["maxPerFrame", "onlyFonts", "noRawColors", "contrast", "safeArea", "textLength", "namedStyles"];
 
-/** A whole look in one JSON file (`<id>.theme.json`): colours, fonts, text styles, motion and the notes that explain them. */
+/** A whole look in one JSON file (`<id>.theme.json`): colours, fonts, text styles, finishes, node styles, motion and the notes that explain them. */
 export interface Theme {
     format: typeof THEME_FORMAT;
     /** A lowercase slug, unique where the theme lives. Never changes. */
@@ -110,6 +137,9 @@ export interface Theme {
     colors: ThemeColor[];
     fonts?: ThemeFont[];
     text: ThemeTextStyle[];
+    finishes?: ThemeFinish[];
+    styles?: ThemeStyle[];
+    plates?: ThemePlate[];
     roles?: ThemeRoles;
     motion?: ThemeMotion;
     assets?: ThemeAsset[];
@@ -118,7 +148,7 @@ export interface Theme {
     avoid?: string[];
     /** The style guide, in Markdown. */
     guide?: string;
-    /** A saved style id per component type (`"charts.bar": "minimal-bars"`), applied when a component is inserted. */
+    /** The style each node type starts in (`"barChart": "panel"`): one of `styles`, else the id of a style saved elsewhere. Applied when a node is inserted. */
     components?: Record<string, string>;
 }
 

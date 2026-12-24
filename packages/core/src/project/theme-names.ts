@@ -11,6 +11,10 @@ export type ThemeColorName = (typeof THEME_COLOR_NAMES)[number];
 export const THEME_TEXT_NAMES = ["title", "heading", "body", "label", "figure"] as const;
 export type ThemeTextName = (typeof THEME_TEXT_NAMES)[number];
 
+/** Styles a theme gives any node that names one in its `variant`: a plain shape, a card or callout, a line or connector, the one thing to look at, a 3D stage, and a solid thing on it. */
+export const THEME_STYLE_NAMES = ["shape", "panel", "line", "highlight", "stage", "solid"] as const;
+export type ThemeStyleName = (typeof THEME_STYLE_NAMES)[number];
+
 /** The colour token of data series `n`, counted from 1: `series-1`, `series-2`… */
 export function seriesColor(n: number): `series-${number}` {
     if (!Number.isInteger(n) || n < 1) throw new RangeError(`A series is counted from 1, not ${n}.`);
