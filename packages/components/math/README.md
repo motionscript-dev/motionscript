@@ -171,7 +171,7 @@ commands: [
 - **Lines are tubes and labels are cards.** A `curvePlot3d`'s and an axis's
   `thickness`, a point's `radius` and a label's `labelSize` are scene units, so
   they keep their size when a range changes. A label always faces the camera.
-- **Moving the camera** is the canvas's `orbitTo({ orbit, elevation, zoom })` and
+- **Moving the camera** is the canvas's `orbitTo({ orbit, elevation, distance })` and
   `lookTo`.
 
 | Written as | Is | Variables |

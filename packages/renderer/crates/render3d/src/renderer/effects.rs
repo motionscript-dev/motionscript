@@ -18,7 +18,7 @@ impl Renderer3D {
     /// The lit scene on its canvas: through air and the effects in document order where it has any, then the tone curve.
     /// `area`: all the scene drew into, where that is known.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn finish(&self, enc: &mut Recorder, target: &wgpu::TextureView, scene: &Scene, plan: &Plan, frame: &FrameU, eye: &Eye, area: Option<[u32; 4]>, shadow: &wgpu::TextureView, sky: &wgpu::TextureView, reach: f32, programs: &Programs3D) {
+    pub(super) fn finish(&self, enc: &mut Recorder, target: &wgpu::TextureView, scene: &Scene, f: &Frame, plan: &Plan, frame: &FrameU, eye: &Eye, area: Option<[u32; 4]>, shadow: &wgpu::TextureView, sky: &wgpu::TextureView, reach: f32, programs: &Programs3D) {
         let t = self.target.as_ref().unwrap();
         let passes = &self.shared.passes;
         let marks = t.marks.as_ref().filter(|_| plan.marks);
@@ -27,16 +27,16 @@ impl Renderer3D {
             return passes.present(&self.scratch, enc, target, self.format, &present);
         };
         passes.resolve(&self.scratch, enc, &p.views[0], &present);
+        let terms = [eye.proj.z_axis.z, eye.proj.w_axis.z, if eye.ortho { 1.0 } else { 0.0 }, FAR];
         let distance = match &self.prepass {
             Some(d) if plan.late_depth => {
-                let terms = [eye.proj.z_axis.z, eye.proj.w_axis.z, if eye.ortho { 1.0 } else { 0.0 }, FAR];
-                passes.copy_depth(&self.scratch, enc, &t.depth, &d.distance, terms);
+                passes.copy_depth(&self.scratch, enc, &t.depth, &d.distance, terms, plan.blur.is_some());
                 &d.distance
             }
             _ => &self.shared.far,
         };
         // A shader over the picture reads it where the opaque scene would be.
-        self.queue.write_buffer(&self.post_frame_buf, 0, bytemuck::bytes_of(&FrameU { places: [-1.0, -1.0, 0.0, -1.0], ..*frame }));
+        self.queue.write_buffer(&self.post_frame_buf, 0, bytemuck::bytes_of(&FrameU { places: [-1.0, -1.0, 0.0, -1.0], reflections: [plan.blur.map_or(0.0, |b| b.focus), 0.0, 0.0, 0.0], ..*frame }));
         let mut cur = 0;
         let full = |enc: &mut Recorder, label: &str, shader: &ShaderUse, steps: u32, reach: f32, cur: &mut usize| {
             let Some(program) = programs.get(&shader.program) else { return };
@@ -68,9 +68,17 @@ impl Renderer3D {
         }
         let [width, height, ..] = frame.viewport;
         if let Some(blur) = plan.blur {
+            let distance = match &self.seen {
+                Some(seen) if plan.through => {
+                    self.draw_through(enc, f, &self.frame_group_for(&self.post_frame_buf, &self.shared.no_shadow, &self.shared.no_layers, distance, sky));
+                    passes.copy_depth(&self.scratch, enc, &t.depth, &seen.distance, terms, true);
+                    &seen.distance
+                }
+                _ => distance,
+            };
             let u = [[width, height, 0.0, 0.0], [blur.focus, blur.reach, WIDEST_BLUR * height, 0.0], [0.0; 4]];
             for entry in ["fs_dof", "fs_dof_fill"] {
-                passes.post(&self.scratch, enc, entry, &p.views[1 - cur], HDR_FORMAT, None, &p.views[cur], distance, u);
+                passes.post(&self.scratch, enc, entry, &p.views[1 - cur], HDR_FORMAT, &p.views[cur], distance, u);
                 cur = 1 - cur;
             }
         }
@@ -161,8 +169,7 @@ impl Renderer3D {
             }
         }
         let u = [[width as f32, height as f32, 0.0, 0.0], [thickness * 0.5 * k as f32, k as f32, 0.0, 0.0], color.to_array()];
-        let over = wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING;
-        self.shared.passes.post(&self.scratch, enc, "fs_outline", target, self.format, Some(over), &self.shared.white, &ids.view, u);
+        self.shared.passes.post(&self.scratch, enc, "fs_outline", target, self.format, &self.shared.white, &ids.view, u);
     }
 
     pub(super) fn ensure_bloom(&mut self, width: u32, height: u32) {

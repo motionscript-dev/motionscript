@@ -7,6 +7,8 @@ import type { ShaderUniforms3D } from "@/render3d/shader";
 import {
     lerpSimUniforms3D, recordedSims3D, sameSimUniforms3D, simSteps3D, type RecordedSim3D, type SimPast3D,
 } from "@/render3d/sims";
+import type { ClipDocument } from "@/document/types";
+import type { Scene3D } from "@/render3d/scene3d";
 import type { ClipInstance } from "./clip-instance";
 import { clipFrameToTime, clipTimeToFrame } from "./frame-time";
 import { isViewport3D, type Viewport3D } from "./node-picking3d";
@@ -26,13 +28,40 @@ interface Track {
  *
  * Between two frames a step takes the blend of theirs, so a step's uniforms depend on the document and the frame
  * rate, never on which frame asked first.
+ *
+ * What its 3D scenes are like at rest is read the same way, from an instance of the clip without its commands, and where a
+ * node that is gone last was from the same one.
  */
 export class SimPast implements SimPast3D {
     constructor(
         private readonly _live: ClipInstance,
         private readonly _fps: number,
         private readonly _replicate: () => ClipInstance,
+        private readonly _stillClip: () => ClipDocument,
+        private readonly _build: (clip: ClipDocument) => ClipInstance,
     ) { }
+
+    atRest(viewport: Node): Scene3D | null {
+        const key = isViewport3D(viewport) ? this._live.ownerKeyOf(viewport) : undefined;
+        if (key === undefined) return null;
+        let scene = this._rests.get(key);
+        if (scene === undefined) {
+            this._rests.set(key, null);
+            scene = this._isDriven(viewport as Viewport3D, viewport) ? this._readAtRest(key) : null;
+            this._rests.set(key, scene);
+        }
+        return scene;
+    }
+
+    lastWith(viewport: Node, id: string): Scene3D | null {
+        const span = this._live.rowSpan(id), key = this._live.ownerKeyOf(viewport), now = this._live.presentAt;
+        if (!span || key === undefined || (now >= span.start && now < span.end)) return null;
+        const at = now < span.start ? span.start : Math.max(span.start, clipFrameToTime(Math.ceil(clipTimeToFrame(span.end, this._fps)) - 1, this._fps));
+        const known = `${key}\n${id}\n${at}`;
+        let scene = this._lasts.get(known);
+        if (scene === undefined) this._lasts.set(known, scene = viewportOf(this._replicaAt(at), key)?._scene3D() ?? null);
+        return scene;
+    }
 
     valuesOf(viewport: Node, sim: RecordedSim3D): readonly ShaderUniforms3D[] {
         const now = [sim.uniforms];
@@ -77,6 +106,32 @@ export class SimPast implements SimPast3D {
         this._replica?.dispose();
         this._replica = null;
         this._replicaTime = -1;
+        this._rests.clear();
+        this._lasts.clear();
+    }
+
+    dispose(): void {
+        this.reset();
+        this._still?.dispose();
+        this._still = null;
+    }
+
+    private readonly _rests = new Map<string, Scene3D | null>();
+    private readonly _lasts = new Map<string, Scene3D | null>();
+    /** Kept over a change to the clip, which most often leaves it as it is or is a small one to it. */
+    private _still: ClipInstance | null = null;
+
+    private _readAtRest(viewportKey: string): Scene3D | null {
+        const clip = this._stillClip();
+        if (this._still && !this._still.update(clip, this._still.duration)) {
+            this._still.dispose();
+            this._still = null;
+        }
+        const still = (this._still ??= this._build(clip));
+        still.attach(0);
+        still.evaluateAt(0);
+        still.layout();
+        return viewportOf(still, viewportKey)?._scene3D() ?? null;
     }
 
     private readonly _tracks = new Map<string, Track>();
@@ -129,8 +184,7 @@ export class SimPast implements SimPast3D {
         return sample;
     }
 
-    private _read(viewportKey: string, seconds: number): ReadonlyMap<string, ShaderUniforms3D> {
-        const out = new Map<string, ShaderUniforms3D>();
+    private _replicaAt(seconds: number): ClipInstance {
         const replica = (this._replica ??= this._replicate());
         if (this._replicaTime !== seconds) {
             this._replicaTime = seconds;
@@ -138,11 +192,15 @@ export class SimPast implements SimPast3D {
             replica.evaluateAt(seconds);
             replica.layout();
         }
-        let viewport: Node | undefined;
-        replica.forEachOwner((node, key) => { if (key === viewportKey) viewport = node; });
-        if (!isViewport3D(viewport)) return out;
-        const scene = viewport._scene3D();
-        if (!scene) return out;
+        return replica;
+    }
+
+    private _read(viewportKey: string, seconds: number): ReadonlyMap<string, ShaderUniforms3D> {
+        const out = new Map<string, ShaderUniforms3D>();
+        const replica = this._replicaAt(seconds);
+        const viewport = viewportOf(replica, viewportKey);
+        const scene = viewport?._scene3D();
+        if (!viewport || !scene) return out;
         for (const sim of recordedSims3D(scene)) {
             const owner = sim.node === "" ? viewport : nodeUnder(viewport, sim.node);
             const ownerKey = owner && replica.ownerKeyOf(owner);
@@ -155,6 +213,12 @@ export class SimPast implements SimPast3D {
 /** A sim by what stays put between two builds of one clip: its node's owner key, where an id a composite made does not. */
 function simId(ownerKey: string, sim: RecordedSim3D): string {
     return `${ownerKey}|${programKey3D(sim.program)}`;
+}
+
+function viewportOf(clip: ClipInstance, viewportKey: string): Viewport3D | undefined {
+    let viewport: Node | undefined;
+    clip.forEachOwner((node, key) => { if (key === viewportKey) viewport = node; });
+    return isViewport3D(viewport) ? viewport : undefined;
 }
 
 function nodeUnder(at: Node, id: string): Node | undefined {

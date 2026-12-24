@@ -157,11 +157,12 @@ const PLACEMENT_2D = new Set(["x", "y", "rotation", "scale", "scaleX", "scaleY",
 
 const PLACEMENT_3D = new Set(["x", "y", "z", "rotationX", "rotationY", "rotationZ", "scaleX", "scaleY", "scaleZ"]);
 
-const PLACEMENT_SUGAR_2D = new Set([
+/** What places a 2D node beside its `x` and `y`. */
+export const PLACEMENT_SUGAR_2D: ReadonlySet<string> = new Set([
     "center", "topLeft", "topRight", "bottomLeft", "bottomRight", "topCenter", "bottomCenter", "centerLeft", "centerRight",
 ]);
 
-const PLACEMENT_SUGAR_3D = new Set(["position", "rotation", "scale"]);
+export const PLACEMENT_SUGAR_3D: ReadonlySet<string> = new Set(["position", "rotation", "scale"]);
 
 const DEFAULT_ROOT: NodeSpec = { id: ROOT_NODE_ID, type: "canvas2d", parentId: null, layerOrder: 0, props: {} };
 

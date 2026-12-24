@@ -172,7 +172,7 @@ describe('motionscript', () => {
         expect(issues.some((i) => i.path === 'tracks[0].clip.commands[2].args.path')).toBe(false);
     });
 
-    it('fails check on a 3D stage environment or post pass the renderer does not draw', async () => {
+    it('warns of what a 3D stage leaves out, and says what it takes', async () => {
         const doc = {
             formatVersion: 1, kind: 'project', name: 'Stage', fps: 30, viewport: { width: 640, height: 360 },
             tracks: [{ id: 's', duration: 1, clip: { kind: 'composition', commands: [], nodes: [
@@ -182,13 +182,12 @@ describe('motionscript', () => {
         };
         fs.writeFileSync(path.join(root, 'demo', 'stage.json'), JSON.stringify(doc));
         const checked = await run(['check', 'stage.json', '--cwd', path.join(root, 'demo')]);
-        expect(checked.code).toBe(1);
-        const paths = (checked.json as { issues: Array<{ path: string }> }).issues.map((i) => i.path);
-        expect(paths).toEqual(expect.arrayContaining([
-            'tracks[0].clip.nodes[1].props.environment.type',
-            'tracks[0].clip.nodes[1].props.post[0].intensity',
-            'tracks[0].clip.nodes[1].props.post[1].type',
-        ]));
+        expect(checked.code).toBe(0);
+        const said = (checked.json as { issues: Array<{ severity: string; path: string; message: string }> }).issues.filter((i) => i.path === 'tracks[0].clip.nodes[1]');
+        expect(said.map((i) => i.severity)).toEqual(said.map(() => 'warning'));
+        for (const about of [/`environment`: its `type` is one of studio, image, shader, none, not "hdri"/, /`post\[0\]\.intensity`/, /`post\[1\]/]) {
+            expect(said.map((i) => i.message)).toContainEqual(expect.stringMatching(about));
+        }
     });
 
     it('describes a node type by what it adds to the base every 2D node shares', async () => {

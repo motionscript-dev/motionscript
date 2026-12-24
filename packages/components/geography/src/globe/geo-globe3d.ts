@@ -38,7 +38,8 @@ export const GeoGlobe3d = component3d({
         start: Types.number(0, FRACTION),
         end: Types.number(1, FRACTION),
     },
-    defaults: { fill: "#1f4e79" },
+    // A flat globe is a picture of the Earth, so it leaves no shadow.
+    defaults: { fill: "#1f4e79", shadow: (s) => s.shading === "lit" },
     load: (loader, state) => loadGlobe(loader, state),
     commands: {
         fillTo: Paint3D.commands.fillTo,

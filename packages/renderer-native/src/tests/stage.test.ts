@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Env, fieldOfView3D, Graphics3D, kelvin3D, Mat, Post, Scene3D, subframeSamples, type CameraData3D, type LightData3D, type PerspectiveCameraData3D, type Subframe } from "@motionscript/core";
-import { Box3D, Canvas3D, collectBoxes, type NodeBox } from "@motionscript/core/sdk";
+import { Box3D, Canvas3D, collectBoxes, Sphere3D, type NodeBox } from "@motionscript/core/sdk";
 import { adapter, lab, linear, most } from "./lab.js";
 
 /** The lights' one scale, and the camera's lens, against what they promise. */
@@ -55,7 +55,7 @@ describe.skipIf(!adapter)("a light", { timeout: 60_000 }, () => {
         const one = lab();
         for (const kelvin of [2700, 5600, 9000]) {
             const seen = await card(one, KINDS.sun!(0.3, { temperature: kelvin }));
-            seen.forEach((v, i) => expect(v, `${kelvin}`).toBeCloseTo(0.3 * kelvin3D(kelvin)[i]!, 1.9));
+            seen.forEach((v, i) => expect(v / (0.3 * kelvin3D(kelvin)[i]!), `${kelvin}`).toBeCloseTo(1, 1.3));
         }
         one.free();
     });
@@ -104,6 +104,50 @@ describe.skipIf(!adapter)("a camera's lens", { timeout: 180_000 }, () => {
             const name = `${lens} mm f/${fStop} at ${focus} m, ${far} m away: ${real} px`;
             expect((await preview(one, scene())) / real, `preview, ${name}`).toBeCloseTo(1, 1);
             expect((await exported(one, scene)) / real, `export, ${name}`).toBeCloseTo(1, 1);
+        }
+        one.free();
+    });
+
+    it("goes by what is seen, also where that leaves no depth", async () => {
+        const one = lab(N);
+        const things: Record<string, (g: Graphics3D, z: number) => Graphics3D> = {
+            glass: (g, z) => g.sphere({ radius: 0.35, position: [0, 0, z], material: Mat.lit({ fill: "#ffffff", roughness: 0.05, glass: { thickness: 0.4, tint: "#804020" } }) }),
+            "a see-through ball": (g, z) => g.sphere({ radius: 0.35, position: [0, 0, z], material: Mat.lit({ fill: "#c02020", opacity: 0.7 }) }),
+            "a sprite": (g, z) => g.sprite({ position: [0, 0, z], scale: 0.6, material: { type: "sprite", color: "#c02020", opacity: 0.9 } }),
+            "a line": (g, z) => g.line({ points: [[-0.35, -0.3, z], [0.15, 0.3, z]], material: { type: "lineBasic", color: "#c02020" } }),
+        };
+        /** The largest step from one pixel to the next along the row through its left side. */
+        const edgeOf = (px: Uint8Array) => {
+            let most = 0;
+            for (let x = 1; x < N * 0.45; x++) most = Math.max(most, Math.abs(px[(N * (N / 2) + x) * 4 + 1]! - px[(N * (N / 2) + x - 1) * 4 + 1]!));
+            return most;
+        };
+        const drawn = async (of: (g: Graphics3D, z: number) => Graphics3D, z: number, focus: number, fStop?: number) => one.draw(new Scene3D()
+            .perspective({ position: [0, 0, 0], target: [0, 0, -1], lens: 50, focus, ...(fStop && { fStop }) }).environment(Env.studio())
+            .draw(of(new Graphics3D().plane({ width: 90, height: 90, position: [0, 0, -30], material: Mat.lit({ fill: "#e8e8e8", shading: "unlit" }) }), z)));
+        for (const [name, of] of Object.entries(things)) {
+            const sharp = edgeOf(await drawn(of, -2, 2));
+            expect(sharp, name).toBeGreaterThan(20);
+            expect(edgeOf(await drawn(of, -2, 2, 1.4)) / sharp, `${name} in focus`).toBeGreaterThan(0.6);
+            if (name !== "glass") expect(edgeOf(await drawn(of, -2, 30, 1.4)) / sharp, `${name} out of it`).toBeLessThan(0.5);
+        }
+        // A pane before what is in focus doesn't blur it.
+        const pane = (g: Graphics3D, z: number) => things["a sprite"]!(g, z).box({ width: 2, height: 2, depth: 0.02, position: [0, 0, -0.8], material: Mat.lit({ roughness: 0, glass: { thickness: 0.02 } }) });
+        expect(edgeOf(await drawn(pane, -2, 2, 1.4)) / edgeOf(await drawn(pane, -2, 2))).toBeGreaterThan(0.8);
+        one.free();
+    });
+
+    it("draws nothing more for one with no stop", async () => {
+        const one = lab(N);
+        const glass = new Graphics3D().sphere({ radius: 0.5, position: [0, 0, -3], material: Mat.lit({ glass: {} }) });
+        const passes = async (camera: object) => {
+            await one.draw(new Scene3D().perspective({ position: [0, 0, 0], target: [0, 0, -1], ...camera }).environment(Env.studio()).draw(glass));
+            return one.passes();
+        };
+        const [plain, open] = [await passes({}), await passes({ fStop: 2, focus: 3 })];
+        for (const pass of ["r3d-through", "r3d-depth", "fs_dof", "fs_dof_fill"]) {
+            expect(plain).not.toContain(pass);
+            if (open.length > 0) expect(open).toContain(pass);
         }
         one.free();
     });
@@ -173,9 +217,28 @@ describe.skipIf(!adapter)("a colour", { timeout: 60_000 }, () => {
         expect(paper).toBeLessThan(bright - 5);
         one.free();
     });
+
+    it("keeps its hue and its strength in little light", async () => {
+        const one = lab();
+        const at = (48 * 96 + 48) * 4;
+        const shown = async (fill: string, intensity: number, mapping?: "linear") => {
+            const scene = new Scene3D().orthographic({ position: [0, 0, 10], target: [0, 0, 0], frustumHeight: 1 }).light({ type: "ambient", intensity })
+                .draw(new Graphics3D().plane({ width: 4, height: 4, material: Mat.lit({ fill, roughness: 1 }) }));
+            return [...(await one.draw(mapping ? scene.tone({ mapping }) : scene)).slice(at, at + 3)];
+        };
+        for (const fill of [...COLOURS, "#333333", "#56633f", "#7a4a33", "#808080"]) for (const intensity of [0.25, 0.1, 0.04]) {
+            const [seen, plain] = [await shown(fill, intensity), await shown(fill, intensity, "linear")];
+            const [a, b] = [lab100(seen), lab100(plain)];
+            expect(Math.hypot(...a.map((v, i) => v - b[i]!)), `${fill} at ${intensity}: ${seen} for ${plain}`).toBeLessThan(1);
+        }
+        expect((await shown("#333333", 0.25))[0]).toBeGreaterThan(15);
+        one.free();
+    });
 });
 
 describe.skipIf(!adapter)("a stage", { timeout: 60_000 }, () => {
+    const N = 240;
+
     it("has its ground under the things on it, whatever sky is painted around them", async () => {
         const one = lab();
         const shown = async (sky: object, ground = true) => {
@@ -193,7 +256,70 @@ describe.skipIf(!adapter)("a stage", { timeout: 60_000 }, () => {
         one.free();
     });
 
-    const N = 240;
+    it("draws no line around the ground, which is not seen", async () => {
+        const one = lab(200);
+        const px = await one.draw(new Scene3D().perspective({ position: [0, 3, 8], target: [0, 0.5, 0], fov: 60 }).environment(Env.studio()).shadows("medium").ground(true)
+            .post([Post.outline({ color: "#ff0000", thickness: 3 })]).draw(new Graphics3D().box({ width: 1, height: 1, depth: 1, position: [0, 0.5, 0], fill: "#ffffff" })));
+        let around = 0, elsewhere = 0;
+        for (let i = 0; i < px.length; i += 4) {
+            if (px[i]! < 150 || px[i + 1]! > 60 || px[i + 3]! < 100) continue;
+            const x = (i / 4) % 200, y = Math.floor(i / 4 / 200);
+            if (x > 70 && x < 130 && y > 70 && y < 130) around++; else elsewhere++;
+        }
+        expect([around > 60, elsewhere]).toEqual([true, 0]);
+        one.free();
+    });
+
+    it("gets lighter in even steps as a light comes in beside its studio", async () => {
+        const one = lab(N);
+        const at = async (light: object) => {
+            const stage = Canvas3D({ width: N, height: N, distance: 5, target: [0, 0.6, 0], lights: [light], children: [Sphere3D({ radius: 0.6, y: 0.6, fill: "#c0a080" })] } as never);
+            (stage as unknown as { layout(box: object, scope: object): void }).layout({ x: 0, y: 0, width: N, height: N }, {});
+            return one.draw((stage as unknown as { _scene3D(): Scene3D })._scene3D());
+        };
+        // Each from the camera's side, where what is seen is what it lights.
+        for (const light of [
+            { type: "ambient" }, { type: "sky" }, { type: "sun", orbit: 60, elevation: 40 }, { type: "spot", position: [2, 3, 4], target: [0, 0.6, 0] },
+            { type: "softBox", position: [2, 3, 4], target: [0, 0.6, 0] }, { type: "lamp", position: [0.4, 1, 1.6] },
+        ]) {
+            const steps: Uint8Array[] = [];
+            for (let i = 0; i <= 10; i++) steps.push(Uint8Array.from(await at({ ...light, intensity: i / 10 })));
+            const lit = steps.map((px) => {
+                let sum = 0, n = 0;
+                for (let i = 0; i < px.length; i += 4) if (px[i + 3] === 255) { sum += px[i]!; n++; }
+                return sum / n;
+            });
+            for (let i = 1; i < steps.length; i++) {
+                expect(lit[i]! - lit[i - 1]!, `${light.type} at ${i / 10}: ${lit}`).toBeGreaterThan(-0.5);
+                // Alpha, too: the ground's shadow doesn't come or go at once.
+                expect(most(steps[i]!, steps[i - 1]!), `${light.type} at ${i / 10}`).toBeLessThan(60);
+            }
+        }
+        one.free();
+    });
+
+    it("shows a ground's whole shadow, as a floor would", async () => {
+        const one = lab(200);
+        const shown = async (floor: boolean, sun: object, things: Graphics3D) => {
+            const scene = new Scene3D().perspective({ position: [4, 6, 8], target: [0, 0, 0], fov: 40 }).tone({ mapping: "none" }).environment(null)
+                .light({ type: "ambient", intensity: 0.4 }).light({ type: "sun", intensity: 0.6, ...sun }).shadows("medium").ground(!floor).draw(things)
+                .draw(new Graphics3D().sphere({ radius: 60, material: Mat.lit({ fill: "#ffffff", shading: "unlit", faces: "back" }) }));
+            if (floor) scene.draw(new Graphics3D().plane({ width: 60, height: 60, rotation: [-90, 0, 0], position: [0, -2e-3, 0], material: white }));
+            const px = await one.draw(scene);
+            let dark = 0;
+            for (let i = 0; i < px.length; i += 4) if (px[i]! < (floor ? 225 : 245) && px[i]! === px[i + 1]) dark++;
+            return dark;
+        };
+        const slab = new Graphics3D().box({ width: 4, height: 0.4, depth: 4, position: [0, 0.2, 0], fill: "#ff0000" });
+        const ball = new Graphics3D().sphere({ radius: 0.7, position: [0, 1.6, 0], fill: "#ff0000" });
+        for (const [name, sun, things] of [["a slab", { elevation: 55, orbit: 150 }, slab], ["a ball under a high sun", { elevation: 88, orbit: 90 }, ball]] as const) {
+            const [ground, floor] = [await shown(false, sun, things), await shown(true, sun, things)];
+            expect(floor, name).toBeGreaterThan(100);
+            expect(ground / floor, `${name}: ${ground} for ${floor}`).toBeGreaterThan(0.85);
+        }
+        one.free();
+    });
+
     it("is drawn where its nodes are picked, through any lens and in any unit", async () => {
         const one = lab(N);
         const [aside, ahead] = [{ x: 0.8, y: 0.3, z: -0.4 }, { x: -0.6, y: 0.2, z: 0.9 }];

@@ -3,6 +3,8 @@
 struct DepthU {
     // proj[2][2], proj[3][2], 1 when orthographic, the distance nothing is past
     a: vec4<f32>,
+    // above 0: the nearest of a pixel's samples, not its first
+    b: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> depth_u: DepthU;
 @group(0) @binding(1) var depth: texture_depth_multisampled_2d;
@@ -15,7 +17,12 @@ fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
 
 @fragment
 fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
-    let z = textureLoad(depth, vec2<i32>(pos.xy), 0);
+    var z = textureLoad(depth, vec2<i32>(pos.xy), 0);
+    if (depth_u.b.x > 0.0) {
+        for (var i = 1; i < 4; i = i + 1) {
+            z = max(z, textureLoad(depth, vec2<i32>(pos.xy), i));
+        }
+    }
     var d: f32;
     if (depth_u.a.z > 0.5) {
         d = (depth_u.a.y - z) / depth_u.a.x;

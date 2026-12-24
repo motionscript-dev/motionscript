@@ -1,5 +1,10 @@
 // ─── Fragment ───────────────────────────────────────────────────────────────
 
+// How much of the light on a surface that is no metal comes back as its sheen, where it is seen from the front.
+const SHEEN: f32 = 0.02;
+// The part of the ground to each side over which it fades out: `ground.rs`' `FADE`.
+const GROUND_FADE: f32 = 0.1;
+
 @fragment
 fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     return shade_fragment(in, front).color;
@@ -103,7 +108,12 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         let metal = base_metalness;
         var m: Material;
         m.diffuse_color = diffuse.rgb;
-        m.diffuse_contribution = diffuse.rgb * (1.0 - metal);
+        // Even light and a soft box's are not mirrored, so they light the colour as it is.
+        let sheenless = diffuse.rgb * (1.0 - metal);
+        m.diffuse_contribution = sheenless;
+        if (kind == 1u && !has(F_MAP) && draw.layer0.z == 0.0) {
+            m.diffuse_contribution = under_sheen_of(diffuse.rgb) * (1.0 - metal);
+        }
         m.metalness = metal;
         m.roughness = min(max(base_roughness, 0.0525) + geometry_roughness, 1.0);
         let ior = draw.layer1.x;
@@ -143,7 +153,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             if (lk == 5u) {
                 if (kind == 1u) {
                     let a = area_light(light, n, v, in.world_pos, m);
-                    direct_diffuse = direct_diffuse + light.color.rgb * m.diffuse_contribution * a.diffuse;
+                    direct_diffuse = direct_diffuse + light.color.rgb * sheenless * a.diffuse;
                     direct_specular = direct_specular + light.color.rgb * a.specular;
                 }
                 continue;
@@ -195,7 +205,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             return finish(outgoing, select(diffuse.a, 1.0, has(F_OPAQUE)), 1.0);
         }
 
-        let indirect_diffuse_amb = irradiance * RECIPROCAL_PI * m.diffuse_contribution;
+        let indirect_diffuse_amb = irradiance * RECIPROCAL_PI * sheenless;
         var around = env_diffuse(n);
         var dimmed = 1.0;
         if (frame.places.w > 0.0) {
@@ -312,7 +322,8 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
     } else if (kind == 3u) {
         if (SHADOWS && draw.pbr.y > 0.5) {
             // The ground's: over what is painted under the scene, in the page's own colours.
-            let edge = smoothstep(vec2<f32>(0.0), vec2<f32>(0.2), min(in.uv, 1.0 - in.uv));
+            // Past all the shadows it is made for (`ground.rs`), so that one cut off there has no edge.
+            let edge = smoothstep(vec2<f32>(0.0), vec2<f32>(GROUND_FADE), min(in.uv, 1.0 - in.uv));
             shadow_mask = mix(1.0, pow(ground_light(in.world_pos, n, in.clip.xy), frame.fog_params.w), edge.x * edge.y);
         } else if (frame.tone.z > 0.5 && has(F_RECEIVE_SHADOW)) {
             for (var i = 0u; i < MAX_LIGHTS; i = i + 1u) {
@@ -335,6 +346,13 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         alpha = 1.0;
     }
     return finish(outgoing, alpha, through);
+}
+
+// What a surface scatters so that, with the white sheen it has besides, it is the colour written for it. A picture's
+// colours are measured without a sheen.
+fn under_sheen_of(color: vec3<f32>) -> vec3<f32> {
+    let least = min(color.r, min(color.g, color.b));
+    return color - select(SHEEN, least - least * least / (4.0 * SHEEN), least < 2.0 * SHEEN) * (1.0 - color);
 }
 
 // A studio's light on a toon surface: its strongest panel in two bands, and the rest from everywhere alike.

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { Graphics3D } from '@/render3d/graphics3d';
+import { Graphics3D, resolveMaterialShorthand3D } from '@/render3d/graphics3d';
 import { Graphics2D } from '@/render/graphics2d';
 import { Geo, Mat, Tex } from '@/render3d/builders';
 import { Solid } from '@/render3d/solid/solid';
@@ -79,6 +79,9 @@ describe('Graphics3D', () => {
         expect(() => new Graphics3D().box({ width: 1, normalMap: 'n.png' } as never)).toThrow('material: { maps: { normal } }');
         expect(() => (Mat as unknown as { physical(): void }).physical()).toThrow('Mat.lit(');
         expect(Object.keys(Mat)).not.toContain('physical');
+        expect(() => new Graphics3D().box({ shading: 'unlit' } as never)).toThrow("write `material: { shading: \"unlit\" }` for exact colours");
+        // A document's is drawn as the mesh is.
+        expect(resolveMaterialShorthand3D({ fill: 'red', material: { type: 'physical', roughness: 0.2 } as never })).toEqual({ type: 'physical', fill: 'red', roughness: 0.2 });
         expect(new Graphics3D().torus({ thickness: 0.3 }).ops()[0]).toMatchObject({ geometry: Solid.torus({ thickness: 0.3 }) });
     });
 

@@ -144,6 +144,10 @@ describe.skipIf(!adapter)('what a clip will draw in 3D', () => {
                 { id: 'b', type: 'box3d', parentId: 'w', props: box },
             ], []],
             ['a cut-out comes', view, [{ id: 'a', type: 'box3d', props: box }, { id: 'b', type: 'box3d', startAt: 0.5, props: { ...box, x: 1, ...cut } }], []],
+            ['a stage with a ground', { ground: false }, [
+                { id: 'a', type: 'box3d', props: box }, { id: 'w', type: 'canvas3d', parentId: null, layerOrder: 1, startAt: 0.5, props: { width: 160, height: 60, distance: 6 } },
+                { id: 'b', type: 'box3d', parentId: 'w', props: box },
+            ], []],
             ['one gets cut out', view, [{ id: 'a', type: 'box3d', props: box }], [{ id: 'c', type: 'materialTo', targetId: 'a', at: 0.4, duration: 0.3, args: cut.material }]],
         ];
         for (const [name, props, nodes, commands] of cases) {
@@ -152,5 +156,18 @@ describe.skipIf(!adapter)('what a clip will draw in 3D', () => {
             const after = await played(document);
             expect(after.at(-1), name).toBe(after[1]);
         }
+    }, 60_000);
+
+    it('is compiled for a lens that opens, for fog and for bloom, which count too', async () => {
+        const nodes = [{ id: 'a', type: 'box3d', props: { opacity: 0.6 } }, { id: 'b', type: 'sphere3d', props: { x: 1 } }];
+        const plain = (await played(project(nodes, []))).at(-1)!;
+        for (const [type, args] of [['lensTo', { fStop: 1.4 }], ['to', { fog: { type: 'distance' } }], ['to', { post: [{ type: 'bloom' }] }]] as const) {
+            const after = await played(project(nodes, [{ id: 'c', type, targetId: 'view', at: 0.5, duration: 0.2, args }]));
+            expect(after.at(-1), JSON.stringify(args)).toBeGreaterThan(plain);
+            expect(after.at(-1), JSON.stringify(args)).toBe(after[1]);
+        }
+        const late = project([{ id: 'w', type: 'canvas3d', parentId: null, layerOrder: 1, startAt: 0.5, props: { width: 160, height: 60, distance: 6, fStop: 2, fog: { type: 'distance' } } }, { id: 'a', type: 'box3d', parentId: 'w', props: {} }], []);
+        const after = await played(late);
+        expect(after.at(-1)).toBe(after[1]);
     }, 60_000);
 });

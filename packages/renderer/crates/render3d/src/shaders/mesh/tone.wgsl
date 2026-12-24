@@ -74,16 +74,14 @@ fn agx(c0: vec3<f32>, exposure: f32) -> vec3<f32> {
 }
 
 // Colours as written, but for what is over `START` of the page's white: that rolls off to it, and pales as it does, whatever
-// its hue. After Khronos' PBR Neutral, which takes more off for the sheen of a gloss than what is matt has of it.
+// its hue. After Khronos' PBR Neutral, without what that takes off for the sheen of a gloss: it is a share of the light, which
+// is not known here, and off a dim pixel it would be most of the colour.
 const START: f32 = 0.8;
-const SHEEN: f32 = 0.02;
 // How fast it pales with what is taken off it, and with the square of that: a hot light has a white middle.
 const PALE: vec2<f32> = vec2<f32>(0.2, 0.15);
 
 fn neutral(c0: vec3<f32>, exposure: f32) -> vec3<f32> {
-    var c = max(c0 * exposure, vec3<f32>(0.0));
-    let least = min(c.r, min(c.g, c.b));
-    c = c - select(SHEEN, least - least * least / (4.0 * SHEEN), least < 2.0 * SHEEN);
+    let c = max(c0 * exposure, vec3<f32>(0.0));
     let peak = max(c.r, max(c.g, c.b));
     if (peak < START) {
         return c;

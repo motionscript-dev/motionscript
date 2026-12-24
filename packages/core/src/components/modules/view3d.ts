@@ -12,7 +12,7 @@ import type { Canvas3DFillResolved } from "@/attributes/shape/fill/implementatio
 import { isSurfaceTexture3D, resolveSurfaceSource } from "@/render3d/texture";
 import { forEachTexture3D } from "@/render3d/walk";
 import type { Loader, RenderContext2D, Type, Values } from "@/components/factory/api";
-import { focusDistance3D, focusEntry, fStopEntry } from "@/components/modules/lens3d";
+import { focusDistance3D, focusEntry, fStopEntry, lensToFrame } from "@/components/modules/lens3d";
 import { commandsFor } from "@/components/factory/commands-for";
 import { Types } from "@/components/factory/types";
 import { internalsOf } from "@/components/factory/views";
@@ -77,7 +77,7 @@ export const state = {
     /** The surroundings that light the scene and may show behind it: a product studio while unset, dimmed to a fill beside lights of the stage's own. */
     environment: environmentEntry(),
     /** What the scene stands on, which shows only the shadows on it: at a height, or (`true`) at 0 or under what reaches lower. */
-    ground: Types.custom<boolean | number>(true, { kind: "ground3d", lerp: (from, to, t) => (typeof from === "number" && typeof to === "number" ? from + (to - from) * t : t < 1 ? from : to) }),
+    ground: Types.custom<boolean | number>(true, { kind: "boolean", lerp: (from, to, t) => (typeof from === "number" && typeof to === "number" ? from + (to - from) * t : t < 1 ? from : to) }),
     showGrid: Types.custom(false),
     gridSize: Types.custom(40),
     gridDivisions: Types.custom(40),
@@ -105,7 +105,15 @@ export const commands = commandsFor(state, {
     orbitTo: { args: ["orbit", "elevation", "distance"] },
     lookTo: { args: ["target"] },
     /** Zoom, or open and close the aperture. */
-    lensTo: { args: ["lens", "fov", "fStop"] },
+    lensTo: {
+        args: { lens: optionalNumber({ min: 8, max: 800, step: 1, unit: "mm" }), fov: optionalNumber({ min: 1, max: 160, step: 1, unit: "°" }), fStop: fStopEntry() },
+        run: (timeline, s) => {
+            const { width, height } = timeline.node.size;
+            const from = { lens: s.lens, sensor: s.sensor, fov: s.fov, fStop: s.fStop };
+            const to = { ...timeline.args };
+            return timeline.animate((t) => lensToFrame(from, to, height > 0 ? width / height : 1, t));
+        },
+    },
     /** Pull the focus to a distance, a point or a node. */
     focusTo: { args: ["focus"] },
     /** Move one of the lights, by its place in the list: only the fields given move, each from where it stands. */
@@ -151,10 +159,10 @@ type ViewState = Values<typeof state> & { readonly fill: FillResolved[] };
 
 /**
  * What a view loads before a frame needs it: how it shades (shadows, the ground,
- * post passes), what its `environment` and `fog` read, and what `extend` draws.
+ * post passes, a lens blur), what its `environment` and `fog` read, and what `extend` draws.
  * Pass the `extend` your render hands {@link draw}.
  */
-export function load(loader: Loader, extend?: (scene: Scene3D) => void, s: Partial<Pick<ViewState, "post" | "environment" | "fog" | "shadows" | "ground">> = {}): void {
+export function load(loader: Loader, extend?: (scene: Scene3D) => void, s: Partial<Pick<ViewState, "post" | "environment" | "fog" | "shadows" | "ground" | "fStop">> = {}): void {
     const sky = environmentData(s.environment);
     const air = s.fog && fogData(s.fog, 1);
     const scene = new Scene3D();
@@ -164,6 +172,7 @@ export function load(loader: Loader, extend?: (scene: Scene3D) => void, s: Parti
     extend?.(scene);
     if (sky && scene.environmentDescriptor() === null) scene.environment(sky);
     if (air && scene.fogDescriptor() === null) scene.fog(air);
+    if (s.fStop !== undefined && scene.cameraDescriptor() === null) scene.camera({ type: "perspective", fStop: s.fStop });
     const fill: Canvas3DFillResolved = { type: "canvas3D", scene };
     loader.fill(fill);
 }
@@ -176,6 +185,8 @@ function standOn(scene: Scene3D, s: Partial<Pick<ViewState, "post" | "shadows" |
     if (shadows) scene.shadows(shadows);
     scene.ground(s.ground ?? true);
 }
+
+const lookedAt = (camera: CameraData3D | null) => (camera ? resolveCameraPlacement(camera).lookAt : undefined);
 
 /** How far off what `camera` looks at is. */
 function looksAt(camera: CameraData3D | null): number | undefined {
@@ -198,7 +209,9 @@ export function scene(ctx: RenderContext2D, s: ViewState, extend?: (scene: Scene
     if (s.tone !== undefined || s.exposure !== 0) scene.tone({ mapping: s.tone, exposure: s.exposure });
     if (!scene.ops().some((op) => op.kind === "light")) lightStage(scene, s.lights);
     const own = scene.environmentDescriptor();
-    if (own === null) scene.environment(environmentData(s.environment, howLit(scene)) ?? null);
+    const lit = howLit(scene, lookedAt(scene.cameraDescriptor()) ?? s.target ?? { x: 0, y: 0, z: 0 });
+    if (own === null) scene.environment(environmentData(s.environment, lit) ?? null);
+    else if (own.shadow === undefined && lit.cast > 0) scene.environment({ ...own, shadow: 1 - lit.cast });
     if (scene.fogDescriptor() === null) scene.fog(fogData(s.fog, looksAt(scene.cameraDescriptor()) ?? s.distance) ?? null);
     const fog = scene.fogDescriptor();
     if (fog && fog.color === undefined && fog.shader === undefined) {
@@ -217,7 +230,7 @@ export function scene(ctx: RenderContext2D, s: ViewState, extend?: (scene: Scene
         const place = { orbit: cameraOrbit(s.orbit), elevation: s.elevation, distance: s.distance, ...(s.target ? { target: s.target } : {}) };
         if (s.projection === "orthographic") scene.orthographic({ ...place, frustumHeight: s.frustumHeight });
         else {
-            const camera = { ...place, type: "perspective" as const, sensor: s.sensor, ...(s.fov === undefined ? { lens: s.lens } : { fov: s.fov }) };
+            const camera = { ...place, type: "perspective" as const, sensor: s.sensor, ...(s.fov === undefined || s.fov === null ? { lens: s.lens } : { fov: s.fov }) };
             scene.camera(s.fStop === undefined ? camera : { ...camera, fStop: s.fStop, focus: focusDistance3D(scene, camera, s.focus) });
         }
     }
