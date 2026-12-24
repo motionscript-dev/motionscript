@@ -234,10 +234,11 @@ impl Passes {
         cover(&self.device, enc, entry, target, entry == "fs_outline", &layout, &pipeline, &[(0, u.binding()), (1, TextureView(src)), (2, Sampler(&self.linear)), (3, TextureView(data))]);
     }
 
-    /// Copies the nearest of a multisampled depth buffer's samples into `target` (R32Float) as view distance.
-    pub fn copy_depth(&self, scratch: &Scratch, enc: &mut Recorder, depth: &wgpu::TextureView, target: &wgpu::TextureView, a: [f32; 4]) {
+    /// Copies a multisampled depth buffer into `target` (R32Float) as view distance: a pixel's first sample, or its
+    /// `nearest`, for what must not miss a line thinner than a pixel.
+    pub fn copy_depth(&self, scratch: &Scratch, enc: &mut Recorder, depth: &wgpu::TextureView, target: &wgpu::TextureView, a: [f32; 4], nearest: bool) {
         let (layout, pipeline) = self.pass(Over::Depth);
-        let u = scratch.push(bytemuck::cast_slice(&a));
+        let u = scratch.push(bytemuck::cast_slice(&[a, [f32::from(nearest), 0.0, 0.0, 0.0]]));
         cover(&self.device, enc, "r3d-depth", target, false, &layout, &pipeline, &[(0, u.binding()), (1, wgpu::BindingResource::TextureView(depth))]);
     }
 

@@ -526,7 +526,7 @@ impl Renderer3D {
                         prepass: look.prepass,
                         // A shadow is on nothing but the page, unless there is a picture behind the scene.
                         through: look.through && !(background && m.kind == MaterialKind::Shadow),
-                        solid: !lines && matches!(d.kind, DrawKind::Mesh | DrawKind::Sprite),
+                        solid: !lines && m.kind != MaterialKind::Shadow && matches!(d.kind, DrawKind::Mesh | DrawKind::Sprite),
                     };
                     stats.draws += 1;
                     if !lines {

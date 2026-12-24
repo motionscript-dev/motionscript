@@ -30,7 +30,7 @@ impl Renderer3D {
         let terms = [eye.proj.z_axis.z, eye.proj.w_axis.z, if eye.ortho { 1.0 } else { 0.0 }, FAR];
         let distance = match &self.prepass {
             Some(d) if plan.late_depth => {
-                passes.copy_depth(&self.scratch, enc, &t.depth, &d.distance, terms);
+                passes.copy_depth(&self.scratch, enc, &t.depth, &d.distance, terms, plan.blur.is_some());
                 &d.distance
             }
             _ => &self.shared.far,
@@ -71,7 +71,7 @@ impl Renderer3D {
             let distance = match &self.seen {
                 Some(seen) if plan.through => {
                     self.draw_through(enc, f, &self.frame_group_for(&self.post_frame_buf, &self.shared.no_shadow, &self.shared.no_layers, distance, sky));
-                    passes.copy_depth(&self.scratch, enc, &t.depth, &seen.distance, terms);
+                    passes.copy_depth(&self.scratch, enc, &t.depth, &seen.distance, terms, true);
                     &seen.distance
                 }
                 _ => distance,
