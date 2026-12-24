@@ -78,7 +78,7 @@ Box3D({ width: 1, height: 0.4, depth: 1, fill: '#ddd', roughness: 0.5, parts: { 
 Model3D({ src: 'chair.glb', parts: { seat: { fill: 'crimson' } } })
 ```
 
-A part takes everything it doesn't mention from the mesh. A group it does mention replaces the mesh's whole group: beside a mesh with `coat: { roughness: 0.4 }`, a part's `coat: { amount: 0.5 }` is a coat with a `roughness` of `0`, so say again what should stay. `materialTo` is the other way round, and changes only the values it names. A part written as `Mat.lit({ … })`, or any other material with a `type`, stands on its own.
+A part takes everything it doesn't mention from the mesh. So a part with only a `fill` keeps the mesh's pictures and tints them, as a red one on a brick wall shows dark red brick: `{ fill: 'tomato', maps: { color: undefined } }` is plain tomato that keeps the bricks' relief, and `maps: {}` takes them all away. A group it does mention replaces the mesh's whole group: beside a mesh with `coat: { roughness: 0.4 }`, a part's `coat: { amount: 0.5 }` is a coat with a `roughness` of `0`, so say again what should stay. `materialTo` is the other way round, and changes only the values it names. A part written as `Mat.lit({ … })`, or any other material with a `type`, stands on its own.
 
 ## Scanned materials
 
@@ -97,6 +97,8 @@ Sphere3D({ radius: 0.4, material: { maps: oak } })
 ```
 
 The set is a value: hoist it and share it. With `size` it comes out at its real scale on any mesh, whatever the mesh's texture coordinates are. The scale a model file gives its own parts counts, so a file made in centimetres comes out right; a `scale` you give the node doesn't, and enlarges the pictures with it. Where a surface closes on itself, around a cylinder or a vase, the tiles are stretched a little along that way so that a whole number goes around and no seam shows (turned by anything but quarter turns, tiles do meet in a seam there); `projection: 'object'` never stretches them.
+
+A surface unrolls at one scale. Where it gets narrower or wider, as a cone, a vase or a tapered box does, the tiles are squeezed at the narrow end and stretched at the wide one: a vase with a neck less than half as wide as its belly has tiles half as wide there. Give the pictures `projection: 'object'` where that shows.
 
 | Picture | What it holds |
 |---|---|
@@ -161,6 +163,8 @@ Sphere3D({ radius: 0.5, roughness: 0.02, material: { glass: { thickness: 1, tint
 ```
 
 `tint` is what white light has become after `tintDepth` of the material, one `thickness` unless you say so. A thin pane has the whole `tint`. A mesh behind glass is seen through it; other glass is not.
+
+Where the scene has nothing behind the glass, a `fill` of the `Canvas3D` that is a plain colour is seen through it as well. A picture or a gradient there, a `Scene3D` you paint with yourself, and an empty canvas show through darkened but without the glass's colour: put a wide `plane3d` behind the glass, or give the [environment](./scene#environment) a `background`.
 
 ## Brushed
 

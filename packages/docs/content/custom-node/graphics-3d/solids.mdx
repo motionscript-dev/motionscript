@@ -87,7 +87,7 @@ export const Lamp = component3d({
 
 A part starts from the mesh's own material, groups too. `coat: { amount: 0 }` turns one off for a part, `maps: { color: undefined }` takes a picture away.
 
-A scanned material needs only its [`size`](./materials#scanned-materials), what one tile covers in metres. It then has its real scale on every face, in the holes and over the bevels, however large the wall is:
+A scanned material needs only its [`size`](./materials#scanned-materials), what one tile covers in metres. It then has its real scale on every flat face, in the holes and over the bevels, however large the wall is:
 
 ```ts
 const brick = { color: 'brick/color.jpg', normal: 'brick/normal.jpg', orm: 'brick/orm.jpg', size: 1.2 };
@@ -105,7 +105,7 @@ export const BrickWall = component3d({
 });
 ```
 
-Tiles start again at a sharp edge, as real bricks and boards do, and run on over a bevel from the face beside it. Say `uv: { map: 'box', size: 2 }` on a shape for one plan over all its sides. Bending, tapering or subdividing stretches what is on it; `projection: 'object'` lays the pictures afterwards.
+Tiles start again at a sharp edge, as real bricks and boards do, and run on over a bevel from the face beside it. Say `uv: { map: 'box', size: 2 }` on a shape for one plan over all its sides. Bending, tapering or subdividing stretches what is on it, and a lathe or a cylinder has one scale all over, so the tiles are squeezed where its radius gets smaller; `projection: 'object'` lays the pictures afterwards.
 
 ## Join, group, or cut
 
@@ -239,7 +239,7 @@ export const Mug = component3d({
 | `.shell(0.05)` | Hollows it. `open: 'lid'` leaves that part's faces out |
 | `.inset({ width, depth })` | Steps flat faces in and leaves a rim: panels, keys, tiles. `facing: [0, 0, 1]` takes only the front |
 | `.subdivide(2)` | Rounds a coarse form: a cushion out of a box |
-| `.bend({ angle })` `.twist(90)` `.taper(0.5)` | Along y unless `axis` says otherwise |
+| `.bend({ angle })` `.twist(90)` `.taper(0.5)` | Along y unless `axis` says otherwise: `.twist({ angle: 90, axis: 'x' })`, `.taper({ factor: 0.5, axis: 'x' })`. `factor` is how wide the far end is |
 | `.displace({ noise, size, amount })` | Moves the surface: `'value'` is soft, `'ridged'` is rock, `'cellular'` pebbles |
 | `.solidify(0.05)` `.simplify({ triangles })` | Gives a flat thing thickness; drops triangles |
 | `.crease(40)` | Shades smoothly over edges that turn by less. A cylinder of six `segments` still looks round; with `crease: 30` it is a nut |
