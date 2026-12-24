@@ -637,7 +637,7 @@ export function encodeScene3D(
     w.u(VERSION);
 
     const tone = scene.toneSettings();
-    w.u(TONE[tone?.mapping ?? "agx"] ?? TONE.agx);
+    w.u(TONE[tone?.mapping ?? "neutral"] ?? TONE.neutral);
     w.f(2 ** (tone?.exposure ?? 0));
     const shadows = scene.shadowSettings();
     w.u(shadows?.enabled === true ? 1 : 0);

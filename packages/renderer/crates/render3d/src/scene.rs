@@ -471,7 +471,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
-            tone: ToneMapping::AgX,
+            tone: ToneMapping::Neutral,
             exposure: 1.0,
             shadows: false,
             shadow_map_size: 2048,
@@ -1040,8 +1040,8 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
         2 => ToneMapping::Reinhard,
         3 => ToneMapping::Cineon,
         4 => ToneMapping::Aces,
-        6 => ToneMapping::Neutral,
-        _ => ToneMapping::AgX,
+        5 => ToneMapping::AgX,
+        _ => ToneMapping::Neutral,
     };
     s.exposure = or(r.f()?, 1.0);
     s.shadows = r.u()? != 0;

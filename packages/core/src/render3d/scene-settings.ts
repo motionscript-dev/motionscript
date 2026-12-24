@@ -78,7 +78,7 @@ export function resolveShadows3D(value: Shadows3D | undefined): ShadowSettings3D
     return { enabled: true, ...value };
 }
 
-/** How light brighter than a screen is brought onto one: `"agx"` (the default) keeps the colours of what is lit normally and lets highlights fade to white, as film does; `"aces"` has more contrast and stronger colours; `"none"` shows light as it is and clips what is brighter. Materials opt out with `toneMapped: false`. */
+/** How light brighter than a screen is brought onto one: `"neutral"` (the default) keeps colours as they are written and lets only what is near white and over it fade to white; `"agx"` is softer and paler all through, as film is; `"aces"` has more contrast and stronger colours; `"none"` shows light as it is and clips what is brighter. Materials opt out with `toneMapped: false`. */
 export type ToneMapping3D =
     | "none"
     | "linear"

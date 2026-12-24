@@ -41,7 +41,7 @@ export interface Canvas3DProps extends RectProps {
     antialias: boolean;
     /** Soft shadows from every light that casts them, at a quality: `"medium"` by default, `"off"` or `false` for none. */
     shadows: Shadows3D;
-    /** How light brighter than a screen is brought onto one. Default `"agx"`; `"none"` shows colours as they are written and lit. */
+    /** How light brighter than a screen is brought onto one. Default `"neutral"`; `"none"` shows colours as they are written and lit. */
     tone: ToneMapping3D;
     /** In stops: +1 is twice as bright, −1 half. Default 0. */
     exposure: number;

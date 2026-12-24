@@ -32,7 +32,7 @@ fn casts(l: &Light) -> bool {
 }
 
 /// How far to each side a panel is taken to reach, in degrees: wider, its shadow would hardly show, and in grain.
-const WIDEST_PANEL: f32 = 14.0;
+const WIDEST_PANEL: f32 = 8.0;
 
 /// The panel that lights the ground most, of each studio around the scene, where nothing else casts a shadow. More of them
 /// cost as much again each and make an upright thing gloomy. One each, so that a shadow fades as one studio becomes another.

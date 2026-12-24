@@ -145,6 +145,36 @@ describe.skipIf(!adapter)("a scene with nothing said of its size", { timeout: 60
     });
 });
 
+describe.skipIf(!adapter)("a colour", { timeout: 60_000 }, () => {
+    /** OKLab times 100, where 2 apart is just seen. */
+    const lab100 = (rgb: readonly number[]) => {
+        const [r, g, b] = rgb.map(linear) as [number, number, number];
+        const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b), m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b), s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+        return [21.04542553 * l + 79.3617785 * m - 0.40720468 * s, 197.79984951 * l - 242.8592205 * m + 45.05937099 * s, 2.59040371 * l + 78.27717662 * m - 80.8675766 * s];
+    };
+    const COLOURS = ["#c8324a", "#e4002b", "#ff3b30", "#ff6a00", "#ffc400", "#f5e663", "#1e9e4a", "#00a77e", "#7d8a5c", "#1d5fd1", "#0a66ff", "#3b6fd6", "#21409a", "#7b2ff7", "#e8617c", "#ff4fa3", "#f1c9a9", "#d9a582", "#8d5524", "#4a2c1a", "#f7f7f5", "#b8b8b8", "#6e6e6e", "#141414"];
+
+    it("lit to 1 is the one that was written, and white has room over it", async () => {
+        const one = lab();
+        const at = (48 * 96 + 48) * 4;
+        const shown = async (fill: string, intensity = 1) => (await one.draw(new Scene3D()
+            .orthographic({ position: [0, 0, 10], target: [0, 0, 0], frustumHeight: 1 })
+            .light({ type: "sun", orbit: 90, elevation: 0, intensity })
+            .draw(new Graphics3D().plane({ width: 4, height: 4, material: Mat.lit({ fill, roughness: 1 }) })))).slice(at, at + 3);
+        const off: number[] = [];
+        for (const fill of COLOURS) {
+            const [a, b] = [lab100([...await shown(fill)]), lab100([1, 3, 5].map((i) => parseInt(fill.slice(i, i + 2), 16)))];
+            off.push(Math.hypot(...a.map((v, i) => v - b[i]!)));
+            expect(off.at(-1), fill).toBeLessThan(4);
+        }
+        expect(off.reduce((sum, v) => sum + v) / off.length).toBeLessThan(2);
+        const paper = (await shown("#ffffff"))[0]!, bright = (await shown("#ffffff", 3))[0]!;
+        expect(paper).toBeGreaterThan(238);
+        expect(paper).toBeLessThan(bright - 5);
+        one.free();
+    });
+});
+
 describe.skipIf(!adapter)("a stage", { timeout: 60_000 }, () => {
     const N = 240;
     it("is drawn where its nodes are picked, through any lens and in any unit", async () => {

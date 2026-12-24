@@ -92,7 +92,7 @@ export const state = {
     maxPixelRatio: Types.custom(2),
     antialias: Types.custom(true),
     shadows: choice<Shadows3D>("medium", ["off", "low", "medium", "high"], namedShadows),
-    tone: choice<ToneMapping3D | undefined>(undefined, ["agx", "aces", "neutral", "reinhard", "cineon", "linear", "none"]),
+    tone: choice<ToneMapping3D | undefined>(undefined, ["neutral", "agx", "aces", "reinhard", "cineon", "linear", "none"]),
     /** In stops: +1 is twice as bright. */
     exposure: Types.number(0, { min: -10, max: 10, step: 0.25 }),
     post: postEntry(),

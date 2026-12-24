@@ -73,25 +73,26 @@ fn agx(c0: vec3<f32>, exposure: f32) -> vec3<f32> {
     return clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
+// Colours as written, but for what is over `START` of the page's white: that rolls off to it, and pales as it does, whatever
+// its hue. After Khronos' PBR Neutral, which takes more off for the sheen of a gloss than what is matt has of it.
+const START: f32 = 0.8;
+const SHEEN: f32 = 0.02;
+// How fast it pales with what is taken off it, and with the square of that: a hot light has a white middle.
+const PALE: vec2<f32> = vec2<f32>(0.2, 0.15);
+
 fn neutral(c0: vec3<f32>, exposure: f32) -> vec3<f32> {
-    let start = 0.8 - 0.04;
-    let desat = 0.15;
-    var c = c0 * exposure;
-    let x = min(c.r, min(c.g, c.b));
-    var offset = 0.04;
-    if (x < 0.08) {
-        offset = x - 6.25 * x * x;
-    }
-    c = c - offset;
+    var c = max(c0 * exposure, vec3<f32>(0.0));
+    let least = min(c.r, min(c.g, c.b));
+    c = c - select(SHEEN, least - least * least / (4.0 * SHEEN), least < 2.0 * SHEEN);
     let peak = max(c.r, max(c.g, c.b));
-    if (peak < start) {
+    if (peak < START) {
         return c;
     }
-    let d = 1.0 - start;
-    let new_peak = 1.0 - d * d / (peak + d - start);
-    c = c * (new_peak / peak);
-    let g = 1.0 - 1.0 / (desat * (peak - new_peak) + 1.0);
-    return mix(c, vec3<f32>(new_peak), g);
+    let room = 1.0 - START;
+    let rolled = 1.0 - room * room / (peak + room - START);
+    let over = peak - rolled;
+    let pale = 1.0 - 1.0 / (1.0 + over * (PALE.x + PALE.y * over));
+    return mix(c * (rolled / peak), vec3<f32>(rolled), pale);
 }
 
 fn tone_map(c: vec3<f32>) -> vec3<f32> {

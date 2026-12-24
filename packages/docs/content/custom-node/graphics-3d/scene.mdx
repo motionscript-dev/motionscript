@@ -341,14 +341,14 @@ export const Crate = component3d({
 How bright colour is mapped into displayable range. Set it on the viewport:
 
 ```ts
-Canvas3D({ tone: 'neutral', exposure: 0.5 })
+Canvas3D({ tone: 'agx', exposure: 0.5 })
 ```
 
 | Mode | Notes |
 |---|---|
-| `'agx'` | The default. White paper stays white with detail in it, skin keeps its colour, and bright saturated things fade toward white as film does |
+| `'neutral'` | The default. A colour lit to `1` is the colour you wrote, white paper is white with room for a highlight, and only what is brighter fades to white |
+| `'agx'` | Softer, as film is: strong colours turn paler, and highlights fade early. For bright skies and coloured lights |
 | `'aces'` | More contrast, and stronger colour in the highlights |
-| `'neutral'` | Close to the source colours, with a soft top |
 | `'reinhard'` | Gentle rolloff |
 | `'cineon'` | Film-style curve |
 | `'linear'` | Straight scale |

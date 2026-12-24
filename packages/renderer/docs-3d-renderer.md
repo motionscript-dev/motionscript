@@ -213,8 +213,10 @@ Every scene then goes through the same passes, in linear light until the last.
   other effects, to 6% of the picture's height at most (up to 64 samples a pixel, then `fs_dof_fill` over the gaps
   between them); a sampled frame is drawn through points of the lens instead
   (`sample.rs`), from the same number, with no most.
-- Tone curves: none, linear, Reinhard, Cineon, ACES filmic, AgX (unset),
-  neutral (`mesh/tone.wgsl`, which present shares). AgX's curve is fitted so that a middle grey stays one (0.18 is 0.47 on
+- Tone curves: none, linear, Reinhard, Cineon, ACES filmic, AgX, neutral (unset; `mesh/tone.wgsl`, which present
+  shares). Neutral is this renderer's own, after Khronos' PBR Neutral: colours stay as they are up to 0.8 of white, less
+  the sheen matt surfaces have (0.02), and roll off above, paling faster the more they are over. White lit to 1 is 0.95
+  on screen. AgX's curve is fitted so that a middle grey stays one (0.18 is 0.47 on
   screen) and white paper lit to 1 is 0.90, with room above it: 2 is 0.97. The target holds
   sRGB-encoded colour, premultiplied by coverage. `NormalBlending` only when
   `transparent`; `depthWrite = !blends` unless stated.

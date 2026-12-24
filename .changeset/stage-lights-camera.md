@@ -8,7 +8,7 @@
 "@motionscript/geography": minor
 ---
 
-**Breaking:** a new 3D stage looks lit and grounded with nothing set. Its `environment` is the product studio, `canvas3d.shadows` is `'medium'`, `tone` is AgX, and `ground` is an unseen floor that shows only the shadows on it. `canvas3d.lights` is empty: the old rig of three lights is gone. Lights of your own dim the studio to a fill unless its `intensity` is stated, and `environment: { type: 'none' }` turns it off.
+**Breaking:** a new 3D stage looks lit and grounded with nothing set. Its `environment` is the product studio, `canvas3d.shadows` is `'medium'`, `tone` is `'neutral'`, which keeps colours as they are written, and `ground` is an unseen floor that shows only the shadows on it. `canvas3d.lights` is empty: the old rig of three lights is gone. Lights of your own dim the studio to a fill unless its `intensity` is stated, and `environment: { type: 'none' }` turns it off.
 
 **Breaking:** every 3D light is one of `ambient`, `sun`, `sky`, `lamp`, `spot` and `softBox`, with the same fields on a stage's `lights` and in `ctx.light(light)`, which takes no placement of its own any more. `directional`, `hemisphere`, `point` and `area` are gone, and so are `decay` and `params`. `intensity` is on one scale, where 1 lights a white card facing the light to page white: anywhere for a sun, a sky and an ambient light, at the `target` of a spot and a soft box whatever their distance and size, and one metre from a lamp. Lights take a `temperature` in kelvin, and `sun`, `lamp` and `spot` cast shadows unless they say `shadow: false`.
 

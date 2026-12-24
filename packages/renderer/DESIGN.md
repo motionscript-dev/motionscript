@@ -868,8 +868,8 @@ isolation, reflection and diagnostic positions.
 
 A small forward renderer over `core/src/render3d` descriptors, in the same
 `wgpu::Device`: metallic-roughness PBR, one shadowed directional light plus
-punctual lights, image-based lighting from a prefiltered environment, ACES or
-AgX tone mapping, MSAA. Canvas3D renders to a texture
+punctual lights, image-based lighting from a prefiltered environment, tone
+mapping, MSAA. Canvas3D renders to a texture
 that the 2D graph composites directly. `Tex.surface` (2D content as a 3D
 texture) is a 2D layer region bound as a material input. Both are zero-copy.
 
