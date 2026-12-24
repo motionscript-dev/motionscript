@@ -687,6 +687,32 @@ fn light_runs_on() {
     }
 }
 
+/// The cross in a round screw head, whose edges get flatter and flatter towards its ends.
+#[test]
+fn a_slot_that_runs_out_ends_cleanly() {
+    let b = made(r#"{"v":1,"root":"q","nodes":{"h":{"op":"sphere","radius":0.5,"latitudeSweep":90,"segments":[64,24],"scale":[1,0.6,1]},
+        "s":{"op":"box","width":0.7,"height":0.4,"depth":0.1,"position":[0,0.3,0]},"x":{"op":"box","width":0.1,"height":0.4,"depth":0.7,"position":[0,0.3,0]},
+        "c":{"op":"subtract","from":"h","cut":["s","x"]},"q":{"op":"bevel","of":"c","width":0.02}}}"#).unwrap();
+    sound(&b.mesh).unwrap();
+    let found = breaks(&b.mesh.positions, &b.mesh.normals, &b.mesh.indices, 6.0, 15.0);
+    let long = found.iter().map(|b| b.1).sum::<f64>();
+    println!("slot | {long:.4} of broken edges, {} of them, fins {}", found.len(), b.report.fins);
+    assert!(long < 0.02, "{long} of broken edges, such as {:?}", found.first());
+}
+
+#[test]
+fn a_note_says_where_and_how_much() {
+    let b = made(r#"{"v":1,"root":"q","nodes":{"f":{"op":"box","width":0.5,"height":0.2,"depth":0.02,"part":"front"},
+        "h":{"op":"box","width":0.2,"height":0.015,"depth":0.03,"position":[0,0.085,0.02]},"u":{"op":"union","of":["f","h"]},"q":{"op":"bevel","of":"u","width":0.006}}}"#).unwrap();
+    let note = &b.notes.iter().find(|n| n.message.contains("narrower")).unwrap().message;
+    println!("note | {note}");
+    // The point it names is beside the handle, and the width it tells is one that can be.
+    let at: Vec<f64> = note.split("near [").nth(1).unwrap().split(']').next().unwrap().split(',').map(|v| v.trim().parse().unwrap()).collect();
+    assert!(at[0].abs() < 0.12 && at[1] > 0.06, "{note}");
+    let to: f64 = note.split("down to ").nth(1).unwrap().split(' ').next().unwrap().parse().unwrap();
+    assert!(to > 0.0 && to < 0.006 && note.contains("of 0.006"), "{note}");
+}
+
 /// A step does the same to a thing far from the origin as near it.
 #[test]
 fn distance_changes_nothing() {
