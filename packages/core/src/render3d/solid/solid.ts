@@ -2,8 +2,8 @@ import type { Vector3Input } from "../vector3";
 import { partBox, partsOf, stepBounds } from "./bounds";
 import type { Box3 } from "../bounds3d";
 import { pathField, pathList, solidTextOf } from "./outline";
-import { flatten, type FlatSolid } from "./flatten";
-import { plainShape, segmentsField, bevelField, SHAPES, vectorField, type PlainShape3D } from "./shapes";
+import { flatten, UNREAD, type FlatSolid } from "./flatten";
+import { bevelField, COMMON, facesOf, lineField, NO_LINE, plainShape, segmentsField, shapeRule, SHAPES, vectorField, type PlainShape3D } from "./shapes";
 import type {
     Bevel3D, BoxShape3D, CapsuleShape3D, CircleShape3D, ConeShape3D, CylinderShape3D, ExtrudeShape3D, LatheShape3D, LoftShape3D, PlaneShape3D,
     PolyhedronShape3D, RingShape3D, SolidAlongOptions, SolidArg, SolidArrayOptions, SolidAxis, SolidBendOptions, SolidBevelOptions, SolidCutawayOptions,
@@ -19,11 +19,14 @@ interface Whole { wear?: number; levels?: readonly number[] }
 
 /** Below 0 these are 0, so that an ease which overshoots draws nothing for a moment and is no mistake. */
 const SIZES: ReadonlySet<string> = new Set(["width", "height", "radius", "innerRadius", "cornerRadius", "thickness"]);
-const VECTORS: ReadonlySet<string> = new Set(["position", "rotation", "step", "facing"]);
+const VECTORS: ReadonlySet<string> = new Set(["position", "rotation", "scale", "step", "facing"]);
+/** The most each may be. An ease overshoots these as it does a size. */
+const TURNS: Readonly<Record<string, number>> = { sweep: 360, latitudeSweep: 180, startLatitude: 180 };
 const COUNTS: ReadonlySet<string> = new Set(["count", "octaves", "triangles"]);
 /** Where a step names others. */
 const USES = ["of", "from", "cut"] as const;
 const UNNAMED: Readonly<Record<string, string>> = {};
+const READ: ReadonlySet<string> = new Set(["type", "v", "root", "nodes", "wear", "levels"]);
 
 /**
  * Something solid, said as the steps that make it: shapes, joined, cut, repeated and worked on. A value: every call
@@ -85,30 +88,34 @@ export class Solid {
     static intersect(...solids: SolidArg[]): Solid { return combined("intersect", solids); }
 
     /** A step by its recipe name, for one these methods have no word for. A solid may stand anywhere another step is meant. */
-    static step(op: string, fields: object = {}): Solid { return step(op, fields); }
+    static step(op: string, fields: object = {}): Solid { return shapeRule(op) ? shape(op, fields) : step(op, fields); }
 
-    /** The solid a recipe describes. */
+    /** The solid a recipe describes, with the defaults the makers here have. What is wrong in it is said where it is drawn. */
     static from(data: SolidRecipe): Solid {
-        const made = new Map<string, Solid>();
-        const make = (name: string, seen: readonly string[]): Solid => {
+        const made = new Map<string, Solid | null>();
+        // Null where a name leads nowhere, or back to itself.
+        const make = (name: string): Solid | null => {
             const known = made.get(name);
-            if (known) return known;
-            const node = data.nodes[name];
-            if (node === undefined) throw new TypeError(`Solid.from: there is no step "${name}" in \`nodes\`.`);
-            if (seen.includes(name)) throw new TypeError(`Solid.from: ${[...seen, name].join(" uses ")}.`);
-            const { op, ...given } = node;
+            if (known !== undefined) return known;
+            made.set(name, null);
+            const node: unknown = Object.hasOwn(data.nodes, name) ? data.nodes[name] : null;
+            if (typeof node !== "object" || node === null || typeof (node as Fields).op !== "string") return null;
+            const { op, name: stray, ...given } = node as Fields & { op: string };
             const fields: Record<string, unknown> = given;
             for (const key of USES) {
                 const v = fields[key];
-                if (typeof v === "string") fields[key] = make(v, [...seen, name]);
-                else if (Array.isArray(v)) fields[key] = v.map((n) => (typeof n === "string" ? make(n, [...seen, name]) : n));
+                const list = (Array.isArray(v) ? v : [v]).map((n) => (typeof n === "string" ? make(n) : n));
+                if (list.includes(null)) return null;
+                if (v !== undefined) fields[key] = Array.isArray(v) ? list : list[0];
             }
-            // As it was written: what is wrong in it is the modeler's to say.
-            const solid = new Solid(op, fields, name);
+            const { fields: own } = shapeRule(op) ? shape(op, fields) : step(op, fields);
+            const solid = new Solid(op, stray === undefined ? own : { ...own, name: stray }, name);
             made.set(name, solid);
             return solid;
         };
-        const root = make(data.root, []);
+        const right = data?.v === 1 && typeof data.nodes === "object" && data.nodes !== null && Object.keys(data).every((key) => READ.has(key));
+        const root = right ? make(data.root) : null;
+        if (!root) return new Solid(UNREAD, { data });
         return new Solid(root.op, root.fields, root.label, { ...(data.wear !== undefined && { wear: data.wear }), ...(data.levels !== undefined && { levels: data.levels }) });
     }
 
@@ -118,7 +125,7 @@ export class Solid {
     union(...solids: SolidArg[]): Solid { return joined(this, "union", solids); }
     /** Cuts these out of it. The faces a cut leaves are the cutter's: its part and its texture. Let a cutter reach past the surface it cuts. */
     subtract(...cutters: SolidArg[]): Solid {
-        const cut = listed(cutters);
+        const cut = listed(cutters) as Solid[];
         if (cut.length === 0) return this;
         if (this.op === "subtract" && this.isBare()) return new Solid("subtract", { from: this.fields.from, cut: [...this.fields.cut as Solid[], ...cut] }, undefined, this.whole);
         return new Solid("subtract", { from: this, cut }, undefined, this.whole);
@@ -134,21 +141,21 @@ export class Solid {
     mirror(o: SolidAxis | SolidMirrorOptions): Solid { return this.then("mirror", typeof o === "string" ? { axis: o } : o); }
     /** Copies in a row. */
     array({ centered, ...o }: SolidArrayOptions): Solid {
-        const row = this.then("array", o);
+        const row = this.then("array", o), step = vectorField(o.step);
         const n = Math.max(0, Math.floor(o.count + 1e-9) - 1) / 2;
-        return centered ? row.move(vectorField(o.step).map((v) => 0 - v * n) as [number, number, number]) : row;
+        return centered && n > 0 && Array.isArray(step) ? row.move(step.map((v) => 0 - v * n) as [number, number, number]) : row;
     }
     /** Copies around an axis. Move it away from the axis first. */
     radial(o: number | SolidRadialOptions): Solid { return this.then("radial", typeof o === "number" ? { count: o } : o); }
     /** Copies along a line. */
-    along(o: SolidAlongOptions): Solid { return this.then("along", { ...o, points: o.points.map(vectorField) }); }
+    along(o: SolidAlongOptions): Solid { return this.then("along", { ...o, points: lineField(o.points, o.closed === true) }); }
 
     // Placing
 
     /** Moves it, from where it is. */
     move(by: Vector3Input): Solid {
         const by3 = vectorField(by), at = this.place("position", [0, 0, 0]);
-        return this.placed({ position: at.map((v, i) => v + by3[i]) });
+        return this.placed({ position: !Array.isArray(at) ? at : Array.isArray(by3) ? at.map((v, i) => v + by3[i]) : by3 });
     }
     /** Turns it about the origin, in degrees. */
     rotate(by: Vector3Input): Solid {
@@ -158,6 +165,7 @@ export class Solid {
     /** Scales it from the origin; below 0 it mirrors. */
     scale(by: Vector3Input): Solid {
         const by3 = vectorField(by);
+        if (!Array.isArray(by3) || !Array.isArray(this.place("scale", [])) || !Array.isArray(this.place("position", []))) return this.copied().placed({ scale: by3 });
         if (this.fields.rotation !== undefined && !(by3[0] === by3[1] && by3[1] === by3[2])) return this.copied().placed({ scale: by3 });
         const scale = this.place("scale", [1, 1, 1]).map((v, i) => v * by3[i]);
         return this.placed({ scale, ...(this.fields.position !== undefined && { position: this.place("position", [0, 0, 0]).map((v, i) => v * by3[i]) }) });
@@ -206,6 +214,7 @@ export class Solid {
         const box = this.bounds;
         if (!box) return this;
         const k = (["x", "y", "z"] as const).indexOf(axis);
+        if (k < 0) return this.mirror({ axis }).named("cutaway");
         const lo = [box.min.x, box.min.y, box.min.z], hi = [box.max.x, box.max.y, box.max.z];
         const slack = Math.max(...hi.map((v, i) => v - lo[i]), 1e-6) * 0.05;
         const from = lo.map((v) => v - slack), to = hi.map((v) => v + slack);
@@ -236,22 +245,22 @@ export class Solid {
     /** @internal The shape it is, where it is only one and nothing was done to it but placing and naming; else null. */
     plain(): PlainSolid3D | null { return this.simple !== undefined ? this.simple : (this.simple = this.asPlain()); }
     private asPlain(): PlainSolid3D | null {
-        if (this.whole.wear !== undefined || this.whole.levels?.length) return null;
+        if (this.whole.wear !== undefined || this.whole.levels !== undefined) return null;
         const places: Fields[] = [];
         let part: string | undefined, s: Solid = this;
         for (;;) {
             const { fields } = s;
-            if ((fields.uv !== undefined && fields.uv !== "shape") || fields.crease !== undefined) return null;
             if (fields.part !== undefined) part = fields.part as string;
             if (fields.position !== undefined || fields.rotation !== undefined || fields.scale !== undefined || fields.mirror !== undefined) places.push(fields);
             if (s.op !== "copy") break;
-            s = fields.of as Solid;
+            for (const key in fields) if (key !== "of" && (key === "faces" || !COMMON[key]?.(fields[key]))) return null;
+            if (!((s = fields.of as Solid) instanceof Solid)) return null;
         }
         const shape = plainShape(s.op, s.fields);
         if (!shape) return null;
-        const own = SHAPES[s.op].faces, faces = (s.fields.faces ?? UNNAMED) as Readonly<Record<string, string>>;
-        if (faces !== UNNAMED && Object.keys(faces).some((f) => !own.includes(f))) return null;
-        return { shape, places, part, faces, names: part === undefined && faces === UNNAMED ? own : [...new Set(own.map((f) => faces[f] ?? part ?? f))] };
+        const faces = (s.fields.faces ?? UNNAMED) as Readonly<Record<string, string>>;
+        if (faces !== UNNAMED && Object.keys(faces).some((f) => !SHAPES[s.op].faces.includes(f))) return null;
+        return { shape, places, part, faces };
     }
 
     /** @internal A plain shape with each face named outright, so that the modeler keeps them apart as the renderer does. */
@@ -260,15 +269,16 @@ export class Solid {
         if (!plain) return this;
         const name = (s: Solid): Solid => new Solid(s.op, s.op === "copy"
             ? { ...s.fields, of: name(s.fields.of as Solid) }
-            : { ...s.fields, faces: Object.fromEntries(SHAPES[s.op].faces.map((f) => [f, plain.faces[f] ?? plain.part ?? f])) }, s.label, s.whole);
+            : { ...s.fields, faces: Object.fromEntries(facesOf(plain.shape).map((f) => [f, plain.faces[f] ?? plain.part ?? f])) }, s.label, s.whole);
         return name(this);
     }
 
     /** @internal Whether it has letters, which only a host with fonts can turn into outlines. */
     get texts(): readonly (SolidText & { fontFamily: string })[] {
         const out: (SolidText & { fontFamily: string })[] = [];
-        for (const node of Object.values(this.recipe.nodes)) {
-            for (const path of [node.path, ...((node.sections ?? []) as SolidSection[]).map((s) => s.path)]) {
+        for (const node of Object.values(this.recipe.nodes ?? {})) {
+            const sections = Array.isArray(node?.sections) ? node.sections as SolidSection[] : [];
+            for (const path of [node?.path, ...sections.map((s) => s?.path)]) {
                 if (path !== undefined) for (const p of pathList(path)) out.push(...[solidTextOf(p) ?? []].flat());
             }
         }
@@ -277,7 +287,7 @@ export class Solid {
 
     /** With another place. What is costly to make is wrapped, so that it is still made once. */
     private placed(fields: Fields): Solid {
-        const own = SHAPES[this.op] !== undefined || this.op === "copy";
+        const own = shapeRule(this.op) !== undefined || this.op === "copy";
         return own ? new Solid(this.op, { ...this.fields, ...fields }, this.label, this.whole) : new Solid("copy", { of: this, ...fields }, undefined, this.whole);
     }
     private copied(): Solid { return new Solid("copy", { of: this }, undefined, this.whole); }
@@ -290,7 +300,7 @@ export class Solid {
     private then(op: string, fields: object): Solid { return step(op, { of: this, ...fields }, this.whole); }
     private place(key: "position" | "scale", unset: readonly number[]): readonly number[] {
         const v = this.fields[key];
-        return v === undefined || !(SHAPES[this.op] || this.op === "copy") ? unset : vectorField(v as Vector3Input);
+        return v === undefined || !(shapeRule(this.op) || this.op === "copy") ? unset : vectorField(v as Vector3Input);
     }
     /** @internal Nothing on it but what it combines. */
     isBare(): boolean {
@@ -304,8 +314,12 @@ export interface PlainSolid3D {
     places: readonly Pick<SolidStepOptions, "position" | "rotation" | "scale" | "mirror">[];
     part: string | undefined;
     faces: Readonly<Record<string, string>>;
-    /** Every name `parts` of its mesh may use. */
-    names: readonly string[];
+}
+
+/** @internal Every name `parts` of a plain shape's mesh may use. With `ever`, also those of faces it lacks at the moment, such as the two ends of a turn that is whole. */
+export function plainNames({ shape, part, faces }: PlainSolid3D, ever = false): readonly string[] {
+    const own = ever ? SHAPES[shape.op].faces : facesOf(shape);
+    return part === undefined && faces === UNNAMED ? own : [...new Set(own.map((f) => faces[f] ?? part ?? f))];
 }
 
 function step(op: string, given: object, whole?: Whole): Solid {
@@ -314,10 +328,12 @@ function step(op: string, given: object, whole?: Whole): Solid {
     return new Solid(op, fields, bag.name as string | undefined, whole);
 }
 
+const notBelow0 = (v: unknown) => (typeof v === "number" ? Math.max(0, v) : v);
+
 function stepField(key: string, v: unknown): unknown {
     if (typeof v === "number") return SIZES.has(key) ? Math.max(0, v) : COUNTS.has(key) ? Math.max(0, Math.floor(v + 1e-9)) : VECTORS.has(key) ? vectorField(v) : v;
-    if (VECTORS.has(key) || key === "scale") return vectorField(v as Vector3Input);
-    return SIZES.has(key) && Array.isArray(v) ? v.map((n: number) => Math.max(0, n)) : v;
+    if (VECTORS.has(key)) return vectorField(v as Vector3Input);
+    return SIZES.has(key) && Array.isArray(v) ? v.map(notBelow0) : v;
 }
 
 /** @internal A shape by its name. `given` may hold more, whose keys are in `not`. In one pass, as a component makes all of its shapes each frame. */
@@ -329,33 +345,70 @@ export function shape(op: string, given: object, not?: ReadonlySet<string>): Sol
         if (v === undefined || key === "name" || not?.has(key)) continue;
         if (key === "segments") {
             if (rule.segments) own.segments = segmentsField(rule.segments, v as number);
-        } else if (key === "depth") own.depth = Math.max(0, v as number);
-        else if (key === "path") own.path = pathField(v as SolidPath, typeof bag.segments === "number" ? bag.segments : (bag.segments as number[] | undefined)?.[0]);
-        else if (key === "points") own.points = op === "lathe" ? (v as unknown[]).map(flatPoint) : (v as Vector3Input[]).map(vectorField);
-        else if (key === "sections") {
-            own.sections = (v as SolidSection[]).map((s) => ({
-                path: pathField(s.path),
-                ...(s.position !== undefined && { position: vectorField(s.position) }),
-                ...(s.rotation !== undefined && { rotation: vectorField(s.rotation) }),
-                ...(s.scale !== undefined && { scale: vectorField(s.scale) }),
-            }));
-        } else if (key === "bevel") {
+        } else if (key === "depth") own.depth = notBelow0(v);
+        else if (key in TURNS) own[key] = typeof v === "number" ? Math.min(TURNS[key], Math.max(0, v)) : v;
+        else if (key === "path") own.path = pathField(v as SolidPath, Array.isArray(bag.segments) ? bag.segments[0] : bag.segments);
+        else if (key === "points") own.points = op === "lathe" && Array.isArray(v) ? v.map(flatPoint) : lineField(v, bag.closed === true);
+        else if (key === "sections") own.sections = Array.isArray(v) ? v.map(sectionField) : v;
+        else if (key === "bevel") {
             const b = bevelField(v as number | Bevel3D);
-            if (b.size > 0 || b.thickness > 0) own.bevel = b;
+            if (b !== undefined) own.bevel = b;
         } else own[key] = stepField(key, v);
     }
+    nearest(op, own);
     return new Solid(op, own, bag.name as string | undefined);
 }
 
-function flatPoint(p: unknown): [number, number] {
+/** Moves what an ease can bring past where a shape can be made to the nearest that can. */
+function nearest(op: string, own: Record<string, unknown>): void {
+    if (op === "torus") {
+        const { radius, thickness } = own as { radius: number; thickness: number };
+        if (radius > 0 && thickness > radius * MOST_THICKNESS) own.thickness = radius * MOST_THICKNESS;
+    } else if (op === "ring") {
+        // The same ring, said the other way around.
+        if ((own.innerRadius as number) > (own.radius as number)) [own.radius, own.innerRadius] = [own.innerRadius, own.radius];
+    } else if (op === "torusKnot") {
+        const { windings } = own;
+        if (Array.isArray(windings)) own.windings = windings.map((w: unknown) => (typeof w === "number" ? Math.min(100, Math.max(1, Math.round(w))) : w));
+    } else if (op === "lathe") {
+        const { points } = own;
+        // A point, or a line on the axis: nothing for a moment, as a size of 0 is.
+        const still = Array.isArray(points) && points.length > 1 && points.every((p: unknown) => Array.isArray(p) && p.every(Number.isFinite));
+        if (still && ((points as number[][]).every((p) => p[0] === 0) || (points as number[][]).every((p) => String(p) === String(points[0])))) [own.points, own.sweep] = [[[0, 0], [1, 0]], 0];
+    } else if (own.points === NO_LINE) {
+        // A line of no length: nothing for a moment, as a size of 0 is.
+        own.points = [[0, 0, 0], [0, 1, 0]];
+        own[op === "tube" ? "radius" : "path"] = op === "tube" ? 0 : { circle: 0 };
+        delete own.closed;
+    }
+}
+/** A ring this thick leaves no hole anybody sees. */
+const MOST_THICKNESS = 0.999;
+
+/** `[distance from the axis, height]`. Just past the axis is on it. */
+function flatPoint(p: unknown): unknown {
     const o = p as { x?: number; y?: number } & readonly number[];
-    return Array.isArray(p) ? [o[0], o[1]] : [o.x ?? 0, o.y ?? 0];
+    if (Array.isArray(p)) return p.map((v, i) => (i === 0 ? notBelow0(v) : v));
+    return typeof p !== "object" || p === null || (o.x === undefined && o.y === undefined) ? p : [notBelow0(o.x ?? 0), o.y ?? 0];
+}
+
+function sectionField(s: unknown): unknown {
+    if (typeof s !== "object" || s === null) return s;
+    const { path, position, rotation, scale, ...more } = s as SolidSection;
+    return {
+        ...more,
+        ...(path !== undefined && { path: pathField(path) }),
+        ...(position !== undefined && { position: vectorField(position) }),
+        ...(rotation !== undefined && { rotation: vectorField(rotation) }),
+        ...(scale !== undefined && { scale: vectorField(scale) }),
+    };
 }
 
 function listed(solids: readonly SolidArg[]): Solid[] {
     return solids.flatMap((s): Solid[] => {
         if (Array.isArray(s)) return listed(s);
-        return s ? [s as Solid] : [];
+        // One a document holds is as good as one made here.
+        return !s ? [] : [(s as Solid | SolidData3D).type === "solid" ? solidOf(s as Solid) : s as Solid];
     });
 }
 
@@ -363,7 +416,7 @@ function listed(solids: readonly SolidArg[]): Solid[] {
 function combined(op: "union" | "group" | "intersect", solids: readonly SolidArg[]): Solid {
     const of = listed(solids);
     if (of.length === 0) return new Solid("box", { width: 0, height: 0, depth: 0 }, "nothing");
-    return of.length === 1 ? of[0] : new Solid(op, { of });
+    return of.length === 1 && of[0] instanceof Solid ? of[0] : new Solid(op, { of });
 }
 
 /** `a.union(b).union(c)` is one step of three, however long it goes on. */

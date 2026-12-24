@@ -98,15 +98,12 @@ function inLook(op: Exclude<Scene3DOp, { kind: "push" | "pop" | "light" | "camer
         case "mesh":
         case "instances": {
             const list = (Array.isArray(op.material) ? op.material : [op.material]) as readonly Material3D[];
-            const parts = op.kind === "mesh" ? op.parts : undefined;
+            const { parts } = op;
             return lookMaterials(look, index).map((make) => {
                 const materials = list.map(make);
-                if (op.kind === "instances") return { ...op, material: materials[0], colors: undefined };
-                return {
-                    ...op,
-                    material: Array.isArray(op.material) ? materials : materials[0],
-                    ...(parts && { parts: Object.fromEntries(Object.entries(parts).map(([name, part]) => [name, { material: make({ ...list[0], ...resolveMaterialShorthand3D(part) } as Material3D) }])) }),
-                };
+                const named = parts && { parts: Object.fromEntries(Object.entries(parts).map(([name, part]) => [name, { material: make({ ...list[0], ...resolveMaterialShorthand3D(part) } as Material3D) }])) };
+                if (op.kind === "instances") return { ...op, material: materials[0], colors: undefined, ...named };
+                return { ...op, material: Array.isArray(op.material) ? materials : materials[0], ...named };
             });
         }
         case "model": {

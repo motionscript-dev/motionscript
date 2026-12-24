@@ -442,20 +442,28 @@ Core hands a `Solid` over as steps; nothing in core makes a mesh of them.
   (`buildSolid`). `declare3DResources` declares it as a loader, so a frame waits for the *file* as it does for a font.
   It never waits for a mesh: the encoder asks `SolidStore` (`web/src/r3d/solid-store.ts`), which makes one there and
   then if it has none. So a seek, a still and an export always show the finished solid.
-- **Letters** in an outline are shaped by the host's `MsText` at 100 px, flattened, joined (`merge_rings`: the outlines
-  of a font may overlap, those of a recipe may not) and put in the recipe as points.
+- **Letters** in an outline are shaped by the host's `MsText` at 100 px, flattened, joined (`merge_rings`) and put in the recipe as points.
 
 Meshes are kept for the page by their recipe, 256 MB of them (`SolidCache`), and the renderer keeps its buffers for as
 long as a scene draws the same mesh object (`GeometryTable`). Inside the modeler every cut and every detail step is
-kept too, 128 MB of them (`crates/model/docs/design.md`).
+kept too, 128 MB of them (`crates/model/docs/design.md`). In Node the addon's buffers are freed when the event loop
+turns, so a server turns it once after each still.
+
+In a mesh with `parts`, triangles outside every part take the mesh's own material, in the picture and in a GLB.
 
 In a page, a solid whose turn comes soon is made ahead in a worker (`AheadOfTime`), which gets the compiled module.
 It is a head start and nothing more: it leaves tweens alone (more than three recipes that differ in their numbers), a
-page that forbids such workers loses nothing but time, and Node has none.
+page that forbids such workers loses nothing but time, and Node has none. They are counted for each place a node draws
+a solid at (`prepareSolid`'s `slot`), so eight buildings that hold still are all made. A recipe that kills the worker is
+not sent again and the others get a new one; without the file, or after three workers that never answered, it waits until
+a modeler has loaded.
 
 What the modeler says of a step becomes a render issue with the step's path as its author built it
 (`subtract > cut 2: window (box), height: …`), on the node that draws it. While playing, a slot that is built anew five
 frames in a row, at more than 16 ms each, is told once what changes and what to animate instead.
+
+What only the GPU's side finds (`scene3d_issues`) draws the scenes that wait first, so that a still and `layout()` have
+it too, though they ask before anything is presented.
 
 ## Environments
 

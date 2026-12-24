@@ -229,8 +229,11 @@ impl CoreRenderer {
         self.gpu.user_remove(id);
     }
 
-    /// What scenes' user shaders could not do since the last call.
+    /// What scenes could not do since the last call: those told but not drawn yet are drawn now, as a frame would.
     pub fn scene3d_issues(&mut self) -> Vec<String> {
+        if self.gpu.waiting3d() {
+            self.prepare();
+        }
         std::mem::take(&mut self.gpu.issues3d)
     }
 

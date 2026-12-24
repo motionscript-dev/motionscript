@@ -319,7 +319,7 @@ export class Node3D<P extends Node3DProps = Node3DProps> extends Node<P> {
     /** What {@link renderSelf} records, never {@link render}: placement lives on the group scope, so moving a node doesn't change what it declares. */
     declareAssets(assets: AssetScope): void {
         if (this.renderSelf === Node3D.prototype.renderSelf) return;
-        declare3DResources(this._recordSelf(), assets);
+        declare3DResources(this._recordSelf(), assets, this.id);
     }
 
     /** @internal What {@link renderSelf} records, in a scene of its own. */

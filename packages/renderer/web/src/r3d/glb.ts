@@ -45,7 +45,7 @@ export function glbOf(scene: Scene3D, { omit, solid }: GlbOptions): GlbFile {
             left.add(op.geometry.type === "solid" ? "a solid that could not be built" : `${op.geometry.type} geometry`);
             return;
         }
-        const { base, parts } = meshMaterials(op.geometry, op.material, op.kind === "mesh" ? op.parts : undefined);
+        const { base, parts } = meshMaterials(op.geometry, op.material, op.parts);
         const mesh = out.mesh(g, base, new Map(parts), left);
         if (mesh === null) return;
         const world = multiply4(scope.matrix, transformMatrix4(op.transform, scope.matrix));
@@ -90,7 +90,7 @@ class Glb {
             this.attributes.set(g, (of = { attributes, index, view: this.view(index, 34963) }));
         }
         const { attributes, index, view } = of;
-        const groups = g.parts?.length ? g.parts : [{ name: "", start: 0, count: index.length }];
+        const groups = partRuns(g.parts ?? [], index.length);
         const primitives = groups.flatMap(({ name, start, count: n }) => {
             const m = parts.get(name) ?? base;
             if (n === 0 || m.visible === false || m.type === "shadow") return [];
@@ -121,7 +121,7 @@ class Glb {
             ...(name && { name }),
             pbrMetallicRoughness: { baseColorFactor: [r, g, b, opacity], metallicFactor: lit ? n("metalness") : 0, roughnessFactor: lit ? n("roughness", 1) : 1 },
             ...(opacity < 1 && { alphaMode: "BLEND" }),
-            ...(m.faces === "double" && { doubleSided: true }),
+            ...(m.faces === "both" && { doubleSided: true }),
         };
         if (m.emission !== undefined) {
             const [er, eg, eb] = linear(m.emission as Color);
@@ -196,6 +196,23 @@ class Glb {
         }
         return out;
     }
+}
+
+/** The parts in order, and what none covers as one without a name. */
+function partRuns(parts: NonNullable<BufferGeometry3D["parts"]>, count: number): { name: string; start: number; count: number }[] {
+    const out: { name: string; start: number; count: number }[] = [];
+    const put = (name: string, start: number, end: number) => {
+        if (end > start) out.push({ name, start, count: end - start });
+    };
+    let done = 0;
+    for (const p of [...parts].sort((a, b) => a.start - b.start)) {
+        const start = Math.min(p.start, count), end = Math.min(p.start + p.count, count);
+        put("", done, start);
+        put(p.name, start, end);
+        done = Math.max(done, end);
+    }
+    put("", done, count);
+    return out;
 }
 
 function linear(color: Color | undefined): [number, number, number, number] {

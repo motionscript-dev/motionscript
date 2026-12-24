@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { Solid } from "../solid/solid";
+import { plainNames, Solid } from "../solid/solid";
+import { SHAPES } from "../solid/shapes";
+import type { SolidRecipe } from "../solid/steps";
 
 const wall = Solid.box({ width: 8, height: 3, depth: 0.3, part: "brick" });
 const hole = Solid.box({ depth: 1 });
@@ -61,5 +63,124 @@ describe("Solid.boundsOf", () => {
         expect(Solid.group(wall, knob).move([0, 1, 0]).mirror("x").boundsOf("knob")).toMatchObject({ min: { x: -2.2, y: 0.8 }, max: { x: 2.2, y: 1.2 } });
         // A cutter leaves its name only where it met something.
         expect(wall.subtract(hole.part("reveal")).boundsOf("reveal")).toMatchObject({ min: { z: -0.15 }, max: { z: 0.15 } });
+    });
+});
+
+const line: [number, number, number][] = [[0, 0, 0], [0, 1, 0], [1, 1, 0]];
+const MAKERS = Solid as unknown as Record<string, (o: object) => Solid>;
+const NEEDS: Record<string, object> = {
+    lathe: { points: [[1, 0], [0.5, 1]] }, tube: { points: line }, extrude: { path: { rect: [2, 1] } }, sweep: { path: { circle: 1 }, points: line },
+    loft: { sections: [{ path: { circle: 1 } }, { path: { circle: 1 }, position: [0, 0, 1] }] },
+};
+
+describe("Solid.from", () => {
+    it.each(Object.keys(SHAPES))("fills in what a stored %s leaves out as its maker does", (op) => {
+        const made = Solid.from({ v: 1, root: "a", nodes: { a: { op, ...NEEDS[op] } } } as never);
+        expect(made.flattened().recipe.nodes.a).toEqual(MAKERS[op](NEEDS[op] ?? {}).recipe.nodes[op]);
+        expect(made.bounds).toEqual(MAKERS[op](NEEDS[op] ?? {}).bounds);
+        for (const key of Object.keys(SHAPES[op].unset)) {
+            const { [key]: _, ...rest } = MAKERS[op](NEEDS[op] ?? {}).recipe.nodes[op];
+            expect(Solid.from({ v: 1, root: "a", nodes: { a: rest } } as never).plain()?.shape).toEqual(MAKERS[op](NEEDS[op] ?? {}).plain()?.shape);
+        }
+    });
+
+    it("keeps a recipe it can't read as it is, and throws for none", () => {
+        const box = { op: "box" };
+        for (const bad of [
+            { v: 9, root: "a", nodes: { a: box } }, { v: 1, root: "b", nodes: { a: box } }, { v: 1, root: "a" }, { v: 1, root: "a", nodes: { a: 5 } }, {}, null,
+            { v: 1, root: "a", nodes: { a: { op: "copy", of: "b" }, b: { op: "copy", of: "a" } } }, { v: 1, root: "a", nodes: { a: { op: "copy", of: "none" } } },
+            { v: 1, root: "a", nodes: { a: box }, rooot: "a" }, { v: 1, root: "toString", nodes: { a: box } },
+        ]) {
+            const solid = Solid.from(bad as never);
+            expect(solid.key).toBe(JSON.stringify(bad ?? {}));
+            expect([solid.plain(), solid.bounds, solid.partNames, solid.texts, solid.boundsOf("side")]).toEqual([null, null, [], [], null]);
+        }
+    });
+});
+
+describe("a solid with a mistake in it", () => {
+    const wrong: Record<string, () => Solid> = {
+        "a field no box has": () => Solid.box({ widht: 3 } as never),
+        "a word for a width": () => Solid.box({ width: "wide" } as never),
+        "null for a width": () => Solid.box({ width: null } as never),
+        "null for a radius": () => Solid.sphere({ radius: null } as never),
+        "a list of one": () => Solid.sphere({ radius: [1] } as never),
+        "a word for two": () => Solid.cylinder({ radius: "x" } as never),
+        "a word for segments": () => Solid.sphere({ segments: "many" } as never),
+        "a lathe of nothing": () => Solid.lathe({} as never),
+        "a tube of nothing": () => Solid.tube({} as never),
+        "null points": () => Solid.tube({ points: null } as never),
+        "a point that is none": () => Solid.tube({ points: [[0, 0, 0], "up"] } as never),
+        "an extrusion of nothing": () => Solid.extrude({} as never),
+        "a path of numbers": () => Solid.extrude({ path: 4 } as never),
+        "a path on one line": () => Solid.extrude({ path: [[0, 0], [1, 1], [2, 2]] }),
+        "a bevel with a slip": () => Solid.extrude({ path: { rect: [1, 1] }, bevel: { siz: 1 } } as never),
+        "a word for a place": () => Solid.box({ position: "x" } as never),
+        "a word to move by": () => Solid.box().move("x" as never),
+        "null to scale by": () => Solid.box().scale(null as never),
+        "a scale that is none": () => Solid.box().scale(NaN),
+        "a flag that is none": () => Solid.sphere({ capped: "no" } as never),
+        "a part without a name": () => Solid.box({ part: "" }),
+        "a list for faces": () => Solid.box({ faces: ["top"] } as never),
+        "a mirror that is none": () => Solid.box({ mirror: "w" } as never),
+        "a loft of words": () => Solid.loft({ sections: ["a", null] } as never),
+        "a shape by its op": () => Solid.step("box", { width: "wide" }),
+        "something else in a union": () => Solid.union({ type: "box" } as never),
+        "a cut by a word": () => Solid.box().subtract("hole" as never),
+        "a row that is none": () => Solid.box().array({ count: "3", step: "x" } as never),
+        "a line that is none": () => Solid.box().along({ count: 3 } as never),
+        "a cutaway of no axis": () => Solid.box().cutaway({ axis: "w" as never }),
+    };
+    it.each(Object.keys(wrong))("is no plain shape, and throws nowhere: %s", (what) => {
+        const s = wrong[what]();
+        for (const solid of [s, s.move([1, 0, 0]), s.scale(2), s.bevel(0.1), Solid.box().subtract(s), Solid.group(s, s.mirror("x"))]) {
+            expect(solid.plain()).toBeNull();
+            expect(typeof solid.key).toBe("string");
+            expect(() => [solid.bounds, solid.boundsOf("side"), solid.partNames, solid.texts, solid.faced(), solid.cutaway()]).not.toThrow();
+        }
+    });
+});
+
+describe("a value an ease carries too far", () => {
+    const shape = (s: Solid) => s.plain()!.shape;
+    it("stays at the nearest that can be made", () => {
+        expect(shape(Solid.cylinder({ sweep: 380 }))).toMatchObject({ turn: [0, 360] });
+        expect(shape(Solid.circle({ sweep: -20 }))).toMatchObject({ turn: [0, 0] });
+        expect(shape(Solid.sphere({ latitudeSweep: 200, startLatitude: -5 }))).toMatchObject({ latitude: [0, 180] });
+        expect(shape(Solid.torus({ radius: 1, thickness: 1.3 }))).toMatchObject({ thickness: 0.999 });
+        expect(shape(Solid.ring({ radius: 0.2, innerRadius: 0.5 }))).toMatchObject({ radius: 0.5, inner: 0.2 });
+        expect(shape(Solid.torusKnot({ windings: [2.4, 0.2] }))).toMatchObject({ windings: [2, 1] });
+        expect(shape(Solid.lathe({ points: [[-0.01, 0], [1, 1]] }))).toMatchObject({ points: [[0, 0], [1, 1]] });
+        expect(shape(Solid.tube({ points: [[0, 0, 0], [0, 0, 0], [0, 1, 0]] }))).toMatchObject({ points: [[0, 0, 0], [0, 1, 0]] });
+        expect(shape(Solid.tube({ points: [...line, line[0]], closed: true }))).toMatchObject({ points: line });
+        expect(Solid.tube({ points: [[1, 0, 0], [1, 0, 0]] }).bounds).toBeNull();
+        expect(shape(Solid.extrude({ path: { circle: 1, segments: 2.5 }, depth: 0 }))).toMatchObject({ depth: 0, outline: [{ segments: 3 }] });
+    });
+
+    it("leaves how far copies go around as it is, as those may go twice", () => {
+        expect(Solid.box().radial({ count: 3, sweep: 720 }).recipe.nodes.radial.sweep).toBe(720);
+    });
+});
+
+describe("the faces of a plain shape", () => {
+    const names = (s: Solid) => plainNames(s.plain()!);
+    it("are those it has, and not all its kind can have", () => {
+        expect(names(Solid.sphere())).toEqual(["side"]);
+        expect(names(Solid.sphere({ startLatitude: 90 }))).toEqual(["side", "top"]);
+        expect(names(Solid.cylinder())).toEqual(["side", "top", "bottom"]);
+        expect(names(Solid.cylinder({ sweep: 90 }))).toEqual(["side", "top", "bottom", "start", "end"]);
+        expect(names(Solid.cylinder({ capped: false }))).toEqual(["side"]);
+        expect(names(Solid.cone())).toEqual(["side", "bottom"]);
+        expect(names(Solid.torus())).toEqual(["side"]);
+        expect(names(Solid.lathe({ points: [[1, 0], [0, 1]] }))).toEqual(["side", "bottom"]);
+        expect(names(Solid.lathe({ points: [[0, 1], [1, 0]] }))).toEqual(["side", "bottom"]);
+        expect(plainNames(Solid.cylinder().plain()!, true)).toEqual(["side", "top", "bottom", "start", "end"]);
+        expect(Solid.sphere().faced().recipe.nodes.sphere.faces).toEqual({ side: "side" });
+    });
+
+    it("may be named while a turn passes through whole", () => {
+        const cut = (sweep: number) => (Solid.cylinder({ sweep, faces: { start: "flesh", top: "lid" } }).bevel(0.1).recipe as SolidRecipe).nodes.cylinder.faces;
+        expect(cut(90)).toEqual({ start: "flesh", top: "lid" });
+        expect(cut(360)).toEqual({ top: "lid" });
     });
 });

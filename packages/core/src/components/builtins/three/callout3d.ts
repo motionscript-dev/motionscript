@@ -10,9 +10,11 @@ import { Graphics3D } from "@/render3d/graphics3d";
 import { Mat } from "@/render3d/builders";
 import { transformMatrix4 } from "@/render3d/matrix4";
 import { solidOf } from "@/render3d/solid/solid";
+import type { MeasureContext2D } from "@/render/measure-context";
 import type { SurfaceTexture3D } from "@/render3d/texture";
 import { resolveVector3, type Vector3, type Vector3Input } from "@/render3d/vector3";
 import { Node3D, type Node3DProps } from "@/components/trees/three/node3d";
+import { hostTextFamily } from "@/components/builtins/text/text-defaults";
 import type { NodeOf } from "@/components/factory/api";
 import { component3d } from "@/components/factory/component3d";
 import { Types } from "@/components/factory/types";
@@ -29,6 +31,8 @@ import { optionalVector3 } from "@/components/modules/three-entries";
 const SCREEN = 1080;
 /** The size letters are drawn at for the card's picture, and that picture's height for each line. */
 const EM = 64, LINE = 84;
+/** Room for what stands out past where a letter says it ends, and the widest a picture may be. */
+const ROOM = 16, WIDEST = 2048;
 
 const SHADER = `
 struct Params { color: vec4f, offset: vec2f, card: vec2f, width: f32, radius: f32, behind: f32, opacity: f32 }
@@ -95,21 +99,35 @@ const QUADS: Geometry3D = {
 
 const cards = new Map<string, SurfaceTexture3D>();
 
-function card(text: string, family: string | undefined, right: boolean): SurfaceTexture3D {
-    const key = `callout3d:${right}|${family ?? ""}|${text}`;
+/** What measures text for the stage a node is in. */
+function measurerOf(node: Node3D): MeasureContext2D | undefined {
+    for (let at: { parent: unknown } | null = node; at; at = at.parent as typeof at) {
+        const pass = (at as { lastMeasure?: { measurer: MeasureContext2D } }).lastMeasure;
+        if (pass) return pass.measurer;
+    }
+    return undefined;
+}
+
+/** The words as a picture, and how many of its pixels an em is. Text too long for one picture is drawn smaller in it. */
+function card(text: string, family: string | undefined, right: boolean, measurer: MeasureContext2D | undefined): { map: SurfaceTexture3D; em: number } {
+    const lines = text.split("\n");
+    // No letter is wider than its height, or by little.
+    const face = family || hostTextFamily();
+    const wide = Math.max(...lines.map((line) => (face && measurer?.measureText(line, EM, face).width) || [...line].length * EM)) + ROOM;
+    const k = Math.min(1, WIDEST / wide), em = EM * k, line = LINE * k;
+    const width = Math.min(WIDEST, Math.ceil(wide / 32) * 32);
+    const key = `callout3d:${right}|${family ?? ""}|${width}|${text}`;
     let made = cards.get(key);
     if (!made) {
-        const lines = text.split("\n");
-        const wide = Math.max(...lines.map((line) => [...line].reduce((n, c) => n + (c.codePointAt(0)! > 0x2e80 ? 1.05 : 0.7), 0)));
-        const width = Math.min(2048, Math.ceil((wide * EM + 8) / 32) * 32), height = lines.length * LINE;
+        const height = Math.ceil(lines.length * line);
         const source = new Graphics2D()
-            .text({ text, fontSize: EM, ...(family && { fontFamily: family }), lineHeight: LINE / EM, wrap: false, width, height, textAlign: right ? "left" : "right", verticalAlign: "center" })
+            .text({ text, fontSize: em, ...(family && { fontFamily: family }), lineHeight: LINE / EM, wrap: false, width, height, textAlign: right ? "left" : "right", verticalAlign: "center" })
             .fill(Fills.color("white"));
         made = { source, width, height, static: true, identity: key } as SurfaceTexture3D;
         if (cards.size >= 256) cards.delete(cards.keys().next().value!);
         cards.set(key, made);
     }
-    return made;
+    return { map: made, em };
 }
 
 /** What the node a callout is in draws itself, or the part of it called `name`, in that node's space. */
@@ -117,29 +135,14 @@ function boundsInside(node: Node3D, name: string): Box3 | null {
     const above = node.parent;
     if (!(above instanceof Node3D)) return null;
     let box: Box3 | null = null;
-    const names = new Set<string>();
     for (const op of above._recordSelf().ops()) {
         if (op.kind !== "mesh" && op.kind !== "instances") continue;
         const own = name === "" ? geometryBounds3D(op.geometry) : partOf(op.geometry, name);
-        if (name !== "" && !own) for (const n of namesIn(op.geometry)) names.add(n);
         if (!own) continue;
         const placed = op.kind === "mesh" ? [own] : op.instances.map((t) => transformBox3(own, transformMatrix4(t, null)));
         for (const b of placed) box = unionBox3(box, transformBox3(b, transformMatrix4(op.transform, null)));
     }
-    if (!box && name !== "") missing(node.id, name, [...names]);
     return box;
-}
-
-const told = new Set<string>();
-function missing(id: string, name: string, names: string[]): void {
-    const key = `${id}|${name}`;
-    if (told.has(key)) return;
-    told.add(key);
-    console.warn(`callout3d "${id}": \`part\` is "${name}", but nothing its parent draws is called that. ${names.length > 0 ? `It has ${names.map((n) => `"${n}"`).join(", ")}.` : "It has no named parts."}`);
-}
-
-function namesIn(g: Geometry3D): readonly string[] {
-    return g.type === "solid" ? solidOf(g).partNames : g.type === "buffer" ? (g.parts ?? []).map((p) => p.name) : [];
 }
 
 function partOf(g: Geometry3D, name: string): Box3 | null {
@@ -190,8 +193,8 @@ export const Callout3D = component3d({
         const node = (ctx as unknown as { host: Node3D }).host;
         const box = s.part !== "" || s.at !== undefined ? boundsInside(node, s.part) : null;
         const anchor = box ? within(box, resolveVector3(s.at ?? [0, 0, 0])) : { x: 0, y: 0, z: 0 };
-        const map = card(s.text, s.fontFamily, s.offset.x >= 0);
-        const size = s.fontSize / EM;
+        const { map, em } = card(s.text, s.fontFamily, s.offset.x >= 0, measurerOf(node));
+        const size = s.fontSize / em;
         const [r, g, b, a = 1] = typeof s.fill === "string" ? parseColor(s.fill) : s.fill;
         ctx.draw(new Graphics3D().mesh(QUADS, Mat.shader(SHADER, {
             uniforms: {
@@ -200,7 +203,7 @@ export const Callout3D = component3d({
             },
             textures: { card: map },
             transparent: true, depthTest: false, depthWrite: false, toneMapped: false, faces: "both", vertexColors: true,
-        }), { position: anchor, shadow: false, renderOrder: 1000 }));
+        }), { position: anchor, shadow: false, renderOrder: 1000 }).about(s.part));
     },
 });
 export type Callout3D = NodeOf<typeof Callout3D>;

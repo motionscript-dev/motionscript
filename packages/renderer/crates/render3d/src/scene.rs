@@ -1529,7 +1529,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                 let geometry = if op == 9 { GeometryDesc::SpriteQuad } else { read_geometry(&mut r)? };
                 let mut materials = vec![read_material(&mut r)?];
                 let mut parts = Vec::new();
-                if op == 5 {
+                if op <= 6 {
                     for _ in 0..r.u()? {
                         parts.push(r.text()?);
                         materials.push(read_material(&mut r)?);

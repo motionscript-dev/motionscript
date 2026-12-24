@@ -2,7 +2,7 @@
 // as the mesh the modeler made of it. Also which material each named part of a mesh gets.
 
 import {
-    placedMatrix, resolveMaterialShorthand3D, solidOf, SOLID_FACES,
+    placedMatrix, plainNames, resolveMaterialShorthand3D, solidOf, SOLID_FACES,
     type BufferGeometry3D, type Geometry3D, type Material3D, type MaterialParts3D, type PlainShape3D, type PlainSolid3D, type SolidOutlineData,
 } from "@motionscript/core";
 
@@ -120,11 +120,19 @@ export function writePlain(w: Words, { shape, places, part, faces }: PlainSolid3
     }
 }
 
-/** The names `parts` of a mesh of `g` may use; null where a geometry can't have any. */
-export function partNames(g: Geometry3D): readonly string[] | null {
-    if (g.type === "buffer") return [...new Set((g.parts ?? []).map((p) => p.name))];
+/** The names `parts` of a mesh of `g` may use; null where a geometry can't have any. `ever`: with those of faces a plain shape lacks only at the moment. */
+export function partNames(g: Geometry3D, ever = false): readonly string[] | null {
+    if (g.type === "buffer") return [...new Set((g.parts ?? []).filter((p) => p.name !== "" && p.count > 0).map((p) => p.name))];
     if (g.type !== "solid") return null;
-    return solidOf(g).plain()?.names ?? null;
+    const plain = solidOf(g).plain();
+    return plain && plainNames(plain, ever);
+}
+
+/** What to say of a name nothing has. A shape's own names for its faces are only there while it is one shape. */
+export function namesHave(name: string, names: readonly string[], solid: boolean): string {
+    const has = names.length === 0 ? "It has no named parts." : `It has ${names.map((n) => `"${n}"`).join(", ")}.`;
+    if (!solid || !(SOLID_FACES as readonly string[]).includes(name)) return has;
+    return `${has} A shape's faces lose their own names at the first step after it: name the face where the shape is made, as in \`Solid.box({ faces: { ${name}: "${name}" } })\`.`;
 }
 
 /** What a part says of itself over what the mesh is made of. */

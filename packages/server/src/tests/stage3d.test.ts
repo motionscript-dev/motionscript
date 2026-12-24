@@ -1,9 +1,9 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { component3d, Graphics3D, Solid } from '@motionscript/core/sdk';
 import { createServerEngine, type MotionScriptServerEngine } from '../index.js';
-import { BOOT_TIMEOUT_MS } from './server.fixtures.js';
+import { BOOT_TIMEOUT_MS, decodePng } from './server.fixtures.js';
 
 const post = component3d({ key: 'post', render: (ctx) => { ctx.draw(new Graphics3D().box({ width: 1, height: 2, depth: 0.5, position: [0, 1, 0], fill: '#ff0000' })); } });
 const arch = component3d({
@@ -12,7 +12,7 @@ const arch = component3d({
         const door = Solid.box({ width: 1, height: 3, depth: 2, part: 'reveal' }).named('door');
         const wall = Solid.box({ width: 3, height: 2, depth: 0.5, part: 'wall' }).subtract(Solid.box({ width: 9, height: 1, depth: 9, position: [0, 1, 0] }), door);
         ctx.draw(new Graphics3D().shape(wall, { fill: '#ff0000', parts: { reveal: { fill: '#0000ff', unlit: true } } }));
-        ctx.draw(new Graphics3D().shape(wall.subtract(Solid.torus({ radius: 1, thickness: 2 }).named('knob')), { parts: { handle: { fill: 'red' } } }));
+        ctx.draw(new Graphics3D().shape(wall.subtract(Solid.torus({ radius: 1, segments: 'many' as never }).named('knob')), { parts: { handle: { fill: 'red' } } }));
     },
 });
 const KIT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../e2e/public');
@@ -30,6 +30,11 @@ function document(stages = ['view'], child: { type: string; props: object } = { 
             },
         }],
     };
+}
+
+function pixels(bytes: Uint8Array): [number, number, number, number][] {
+    const { width, height, pixel } = decodePng(bytes);
+    return Array.from({ length: width * height }, (_, i) => pixel(i % width, Math.floor(i / width)));
 }
 
 describe('withStage3D', () => {
@@ -114,8 +119,53 @@ describe('withStage3D', () => {
     it('says what is wrong with a solid where a frame is measured, once', async () => {
         const [first, second] = await engine.layout({ document: document(['view'], { type: 'arch', props: {} }), frames: [0, 1] });
         expect(first.issues).toHaveLength(1);
-        expect(first.issues[0]).toMatchObject({ kind: 'data', nodeId: 'view-model', message: expect.stringMatching(/^A solid is left out: subtract > cut 3: knob \(torus\), thickness: `thickness`/) });
+        expect(first.issues[0]).toMatchObject({ kind: 'data', nodeId: 'view-model', message: expect.stringMatching(/^A solid is left out: subtract > cut 3: knob \(torus\), segments: `segments`/) });
         expect(second.issues).toEqual([]);
+    });
+
+    it('has what only shows once the GPU draws in a layout and in a still', async () => {
+        const mirror = document(['view'], { type: 'sphere3d', props: { material: { type: 'standard', mirror: 1 } } });
+        const [first, again] = await engine.layout({ document: mirror, frames: [0, 1] });
+        expect(first.issues.map((i) => i.message)).toEqual([expect.stringContaining('`mirror` needs a flat mesh')]);
+        expect(again.issues).toEqual([]);
+        const said = vi.spyOn(console, 'warn').mockImplementation(() => { });
+        await engine.renderImage({ document: mirror });
+        expect(said.mock.calls.flat().join()).toContain('`mirror` needs a flat mesh');
+        said.mockRestore();
+    });
+
+    it('fills an outline that crosses itself, and a stored shape that leaves out its sizes', async () => {
+        const nodes = (step: object) => ({ type: 'mesh3d', props: { unlit: true, fill: '#ffffff', position: [0, 1, 0], geometry: { type: 'solid', v: 1, root: 'a', nodes: { a: step } } } });
+        const white = async (step: object) => {
+            const doc = document(['view'], nodes(step));
+            expect((await engine.layout({ document: doc, frames: [0] }))[0].issues).toEqual([]);
+            return pixels((await engine.renderImage({ document: doc })).bytes).filter(([r]) => r > 200).length;
+        };
+        const star = Array.from({ length: 5 }, (_, i) => [Math.cos((i * 4 * Math.PI) / 5), Math.sin((i * 4 * Math.PI) / 5)]);
+        expect(await white({ op: 'extrude', path: star, depth: 0.2 })).toBeGreaterThan(300);
+        expect(await white({ op: 'box', width: 2 })).toBe(await white({ op: 'box', width: 2, height: 1, depth: 1 }));
+        expect(await white({ op: 'sphere' })).toBeGreaterThan(300);
+    });
+
+    it('paints what no part covers, and the parts of copies', async () => {
+        const square = { type: 'buffer', position: [-1, 0, 0, 1, 0, 0, 1, 2, 0, -1, 2, 0], index: [0, 1, 2, 0, 2, 3], parts: [{ name: 'half', start: 0, count: 3 }] };
+        const colours = async (type: string, props: object) => {
+            const seen = pixels((await engine.renderImage({ document: document(['view'], { type, props: { unlit: true, fill: '#ff0000', geometry: square, parts: { half: { fill: '#0000ff', unlit: true } }, ...props } }) })).bytes);
+            return { red: seen.filter(([r, , b]) => r > 80 && r > 2 * b).length, blue: seen.filter(([r, , b]) => b > 80 && b > 2 * r).length };
+        };
+        const one = await colours('mesh3d', {});
+        expect(one.red).toBeGreaterThan(200);
+        expect(Math.abs(one.red - one.blue)).toBeLessThan(60);
+        expect(await colours('instances3d', { instances: [{}] })).toEqual(one);
+    });
+
+    it('lets the event loop turn between stills, which is when their memory is freed', async () => {
+        let turns = 0;
+        const timer = setInterval(() => turns++, 0);
+        // As a caller that awaits nothing else.
+        for (let i = 0; i < 20; i++) await engine.renderImage({ document: document() });
+        clearInterval(timer);
+        expect(turns).toBeGreaterThan(10);
     });
 
     it('asks which stage when there are several, and says when there is none', async () => {

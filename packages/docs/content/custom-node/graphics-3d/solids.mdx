@@ -57,7 +57,7 @@ export const Wall = component3d({
 
 * **Let a cutter reach past the surface it cuts.** The window is `1` deep in a wall of `0.3`. Two faces in the same plane leave nothing to cut cleanly.
 * **The innermost name wins.** `.part('wood')` names only what has no name yet.
-* **A plain shape's faces have names already**: `right left top bottom front back` on a box; `side top bottom` on a cylinder or cone; `front back side` on an extrusion. `faces: { top: 'lid' }` gives one another name.
+* **A plain shape's faces have names already**: `right left top bottom front back` on a box; `side top bottom` on a cylinder or cone; `front back side` on an extrusion. `faces: { top: 'lid' }` gives one another name. The next step loses the names a face had by itself, so before a `.bevel()` or a `.subtract()`, give those you want for `parts` or `open` with `faces`.
 * **A name `parts` doesn't find is told**, with the names there are.
 
 ## Join, group, or cut
@@ -111,6 +111,8 @@ An outline (`path`) is any of these, or a list of them, where one inside another
 * `{ circle: radius }` and `{ rect: [width, height], cornerRadius }`
 * a 2D [`Path`](/docs/components/basic/path)'s data, with y up
 * letters: `{ text, fontSize, fontFamily, fontWeight }`, centred
+
+An outline that crosses itself or another is filled wherever it goes around, as a star drawn in one line is.
 
 ## Letters
 
@@ -250,7 +252,9 @@ const nodes = [
 
 A step that can't be done is told with where it is, in your words: `subtract > cut 2: window (box), height: …`. The object is left out and the rest of the scene is drawn. `.named('window')` gives a step the name to use there. `motionscript check` lists these too, and `motionscript review` draws the model from several sides.
 
-Usual causes: an open or flat shape in a cut (`capped: false`, a `plane`), an outline that crosses itself, and a `torus` as thick as its radius.
+Usual causes: an open or flat shape in a cut (`capped: false`, a `plane`), a part that `open` or `parts` names but the solid doesn't have, letters without a `fontFamily`, and a word where a number belongs.
+
+What an ease overshoots is no mistake. A size, a `sweep` or a `thickness` past its end stays at the end, and one that comes to 0 draws nothing for that moment.
 
 ## As data
 

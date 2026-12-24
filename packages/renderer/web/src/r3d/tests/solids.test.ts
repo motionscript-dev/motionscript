@@ -1,7 +1,7 @@
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Solid, solidTextOf, type RenderIssue } from "@motionscript/core";
 
-import { type BuildSolid, connect, type ModelerExports, type RawSolid } from "../modeler";
+import { type BuildSolid, connect, type ModelerExports } from "../modeler";
 import { SolidCache, SolidStore } from "../solid-store";
 import { AheadOfTime } from "../solid-worker";
 
@@ -46,11 +46,11 @@ describe("SolidStore", () => {
 
     it("says which step is wrong, and which field, in the words it was built with", () => {
         const issues: RenderIssue[] = [];
-        const wrong = Solid.box({ width: 4 }).subtract(Solid.torus({ radius: 1, thickness: 2 }).named("ring"));
+        const wrong = Solid.box({ width: 4 }).subtract(Solid.torus({ radius: 1, segments: "many" as never }).named("ring"));
         expect(store().mesh(wrong, "node", issues)).toBeNull();
         expect(issues).toHaveLength(1);
-        expect(issues[0]).toMatchObject({ kind: "data", nodeId: "node", feature: "3d:solid:subtract > cut 1: ring (torus), thickness" });
-        expect(issues[0].message).toMatch(/^A solid is left out: subtract > cut 1: ring \(torus\), thickness: `thickness` is/);
+        expect(issues[0]).toMatchObject({ kind: "data", nodeId: "node", feature: "3d:solid:subtract > cut 1: ring (torus), segments" });
+        expect(issues[0].message).toMatch(/^A solid is left out: subtract > cut 1: ring \(torus\), segments: `segments` /);
         // Known now, and told in every frame that draws it.
         const again: RenderIssue[] = [];
         store().mesh(wrong, "node", again);
@@ -127,6 +127,7 @@ describe("SolidStore", () => {
         const s = store({
             letters: () => ({
                 fonts: () => fonts,
+                has: () => true,
                 textOutlines: (spec: { runs: { family: string; size: number }[] }) => {
                     asked++;
                     expect(spec.runs[0]).toMatchObject({ family: "Inter", size: 100 });
@@ -147,6 +148,58 @@ describe("SolidStore", () => {
         s.mesh(plate, "", issues);
         expect(asked).toBe(2);
         expect(solidTextOf({ text: "I", fontFamily: "Inter" })).toEqual({ text: "I", fontFamily: "Inter", fontSize: 1 });
+    });
+});
+
+describe("letters without a font", () => {
+    const told = (path: object) => {
+        const issues: RenderIssue[] = [];
+        const letters = { fonts: () => 1, has: (f: string) => f === "Inter", textOutlines: () => null, mergeRings: () => [] };
+        new SolidStore({ letters: () => letters, playing: () => false, build }).mesh(Solid.extrude({ path: path as never }), "sign", issues);
+        return issues;
+    };
+    it("are told of by the font that is missing, and by nothing else", () => {
+        expect(told({ text: "OPEN", fontFamily: "Nowhere" })).toEqual([{
+            kind: "missing", feature: "3d:font:Nowhere", nodeId: "sign",
+            message: 'The letters "OPEN" of a solid are left out: no font "Nowhere" was found. Add it to the project\'s fonts, or name one it has as `fontFamily`.',
+        }]);
+        expect(told({ text: "OPEN" }).map((i) => i.message)).toEqual(['The letters "OPEN" of a solid are left out: they name no font. Give them a `fontFamily` the project has.']);
+        expect(told({ text: "OPEN", fontFamily: "Inter" }).map((i) => i.kind)).toEqual(["data"]);
+    });
+});
+
+describe("the faces a shape says it has", () => {
+    const raw = (s: Solid) => JSON.parse(build(s.key).told) as { issues: { message: string }[]; parts: string[] };
+    // The same numbers in every run.
+    let seed = 7;
+    const next = () => ((seed = (seed * 48271) % 2147483647) / 2147483647);
+    const of = (...values: unknown[]) => values[Math.floor(next() * values.length)];
+    const size = () => of(0, -0.2, 0.3, 1, 2, undefined);
+    const turn = () => ({ sweep: of(undefined, 0, -30, 90, 359, 360, 400), startAngle: of(undefined, 30) });
+    const shapes: Record<string, () => object> = {
+        box: () => ({ width: size(), height: size(), depth: size() }),
+        sphere: () => ({ radius: size(), latitudeSweep: of(undefined, 0, 60, 180, 250), startLatitude: of(undefined, 0, 40, 200), capped: of(undefined, false), ...turn() }),
+        cylinder: () => ({ radius: size(), height: size(), capped: of(undefined, false), ...turn() }),
+        cone: () => ({ radius: size(), height: size(), capped: of(undefined, false), ...turn() }),
+        torus: () => ({ radius: size(), thickness: size(), ...turn() }),
+        torusKnot: () => ({ radius: size(), thickness: of(0, 0.1), windings: of(undefined, [2, 3], [2.4, 3], [0, 1]) }),
+        capsule: () => ({ radius: size(), height: size() }),
+        polyhedron: () => ({ radius: size(), shape: of("tetrahedron", "icosahedron") }),
+        plane: () => ({ width: size(), height: size() }),
+        circle: () => ({ radius: size(), ...turn() }),
+        ring: () => ({ radius: size(), innerRadius: size(), ...turn() }),
+        lathe: () => ({ points: of([[0, 0], [1, 0], [1, 2], [0, 2]], [[1, 0], [1, 2]], [[-0.1, 0], [1, 1], [0, 2]], [[1, 0], [1, 0]], [[-1, 0], [-1, 2]]), capped: of(undefined, false), ...turn() }),
+        tube: () => ({ points: of([[0, 0, 0], [0, 0, 0], [0, 2, 0]], [[0, 0, 0], [0, 0, 0]], [[0, 0, 0], [1, 1, 0], [1, 2, 1]]), radius: size(), capped: of(undefined, false) }),
+        extrude: () => ({ path: of("M0 0H2V1H0Z", { circle: 0.4 }, { circle: 0 }), depth: size() }),
+    };
+    it.each(Object.keys(shapes))("are what the modeler finds on a %s, and it draws it", (op) => {
+        for (let i = 0; i < 150; i++) {
+            const fields = JSON.parse(JSON.stringify(shapes[op]()));
+            const s = (Solid as unknown as Record<string, (o: object) => Solid>)[op](fields);
+            const { issues, parts } = raw(s.faced());
+            expect(issues, JSON.stringify(fields)).toEqual([]);
+            expect(parts.every((p) => p !== ""), JSON.stringify(fields)).toBe(true);
+        }
     });
 });
 
@@ -181,42 +234,109 @@ describe("SolidCache", () => {
 
 describe("AheadOfTime", () => {
     const asked: string[] = [];
+    let started = 0, dies = (_recipe: string) => false, file = true;
     class FakeWorker {
         onmessage: ((e: { data: unknown }) => void) | null = null;
+        onerror: ((e: { preventDefault(): void }) => void) | null = null;
+        constructor() { started++; }
         postMessage(m: { recipe?: string }) {
             if (!m.recipe) return;
             asked.push(m.recipe);
-            setTimeout(() => this.onmessage?.({ data: { told: m.recipe } }), 0);
+            setTimeout(() => dies(m.recipe!) ? this.onerror?.({ preventDefault() {} }) : this.onmessage?.({ data: { told: m.recipe } }), 0);
         }
-        terminate() {}
+        terminate() { this.onmessage = this.onerror = null; }
     }
-    const settle = () => new Promise((r) => setTimeout(r, 60));
-    const ahead = (done: (key: string, raw: RawSolid) => void) => new AheadOfTime(async () => ({}) as WebAssembly.Module, () => false, done);
+    const settle = () => new Promise((r) => setTimeout(r, 80));
+    const made = new Set<string>();
+    const ahead = () => new AheadOfTime(async () => {
+        if (!file) throw new Error("HTTP 503");
+        return {} as WebAssembly.Module;
+    }, (key) => made.has(key), (key) => made.add(key));
     beforeEach(() => {
-        asked.length = 0;
+        asked.length = started = 0;
+        made.clear();
+        dies = () => false;
+        file = true;
         vi.stubGlobal("Worker", FakeWorker);
     });
+    afterEach(() => vi.unstubAllGlobals());
+    const box = (width: number) => `{"op":"box","width":${width}}`;
 
-    it("builds one after the other, and leaves a tween to its frames", async () => {
-        const done: string[] = [];
-        const a = ahead((key) => done.push(key));
-        a.ask('{"op":"box","width":1}');
-        a.ask('{"op":"box","width":2}');
-        for (let i = 0; i < 50; i++) a.ask(`{"op":"shell","thickness":${i / 100}}`);
+    it("builds many like solids that hold still, and leaves a tween to its frames", async () => {
+        const a = ahead();
+        for (let i = 1; i <= 8; i++) a.ask(box(i), `house ${i}|0`);
+        for (let i = 0; i < 50; i++) a.ask(`{"op":"shell","thickness":${i / 100}}`, "wall|0");
         await settle();
-        expect(done).toEqual(['{"op":"box","width":1}', '{"op":"box","width":2}']);
+        expect([...made]).toEqual([1, 2, 3, 4, 5, 6, 7, 8].map(box));
+        // The rest of the tween, asked for later as playback goes on.
+        for (let i = 50; i < 60; i++) a.ask(`{"op":"shell","thickness":${i / 100}}`, "wall|0");
+        await settle();
+        expect(made.size).toBe(8);
         a.stop();
-        vi.unstubAllGlobals();
     });
 
-    it("gives up where a page allows no such worker", async () => {
-        vi.stubGlobal("Worker", class { constructor() { throw new Error("refused by the page"); } });
-        const a = ahead(() => {});
-        a.ask("1");
+    it("goes on after one that kills the worker, as in playback, and never asks for that again", async () => {
+        const a = ahead();
+        dies = (recipe) => recipe === box(2);
+        for (let i = 1; i <= 3; i++) a.ask(box(i), `${i}`);
         await settle();
-        a.ask("x");
-        expect(asked).toEqual([]);
-        vi.unstubAllGlobals();
+        a.ask(box(2), "2");
+        a.ask(box(4), "4");
+        await settle();
+        expect([...made]).toEqual([1, 3, 4].map(box));
+        expect(asked.filter((r) => r === box(2))).toHaveLength(1);
+        expect(started).toBe(2);
+        a.stop();
+    });
+
+    it("waits while there is no file, and makes what was asked for once there is", async () => {
+        const a = ahead();
+        file = false;
+        a.ask(box(1), "1");
+        await settle();
+        a.ask(box(2), "2");
+        await settle();
+        expect(started).toBe(0);
+        file = true;
+        a.again();
+        await settle();
+        expect([...made]).toEqual([1, 2].map(box));
+        a.stop();
+    });
+
+    it("stops trying where a page allows no such worker, until the file loads again", async () => {
+        let tries = 0;
+        vi.stubGlobal("Worker", class { constructor() { tries++; throw new Error("refused by the page"); } });
+        const a = ahead();
+        for (let i = 0; i < 5; i++) {
+            a.ask(box(i), `${i}`);
+            await settle();
+        }
+        expect(tries).toBe(1);
+        // One that dies without a word, as a policy has it.
+        dies = () => true;
+        vi.stubGlobal("Worker", FakeWorker);
+        a.again();
+        await settle();
+        expect(started).toBe(3);
+        a.stop();
+    });
+
+    it("may be stopped in the middle, and asked again at once", async () => {
+        const a = ahead();
+        a.ask(box(1), "1");
+        a.stop();
+        a.ask(box(2), "2");
+        await settle();
+        expect([...made]).toEqual([box(2)]);
+        a.ask(box(3), "3");
+        await new Promise((r) => setTimeout(r, 1));
+        a.stop();
+        await settle();
+        a.ask(box(4), "4");
+        await settle();
+        expect(made.has(box(4))).toBe(true);
+        a.stop();
     });
 });
 

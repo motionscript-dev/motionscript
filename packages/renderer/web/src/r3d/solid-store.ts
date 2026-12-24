@@ -65,7 +65,10 @@ const sizeOf = (m: SolidMesh) => [m.position, m.normal, m.uv, m.index].reduce((n
 /** Bytes of meshes kept for the page. */
 const MOST = 256 << 20;
 const cache = new SolidCache(MOST);
-const ahead = new AheadOfTime(async () => (await loadModeler()).module, (key) => cache.has(key), (key, raw) => cache.put(key, madeSolid(key, raw)));
+const ahead = new AheadOfTime(async () => (await loadModeler()).module, (key) => cache.has(key), (key, raw) => {
+    // The frame that draws it may have been first, and its mesh is on the GPU.
+    if (!cache.has(key)) cache.put(key, madeSolid(key, raw));
+});
 
 /** Letters as closed lines, none crossing another, by the host's shaper. */
 export interface LetterShaper {
@@ -74,6 +77,8 @@ export interface LetterShaper {
     mergeRings(points: Float32Array, counts: Uint32Array): ArrayLike<number>;
     /** Changes when a font arrives. */
     fonts(): number;
+    /** Whether a font of that family is here. */
+    has(family: string): boolean;
 }
 
 export interface SolidHost {
@@ -101,6 +106,8 @@ const SLOW_MS = 16;
 const SLOW_BUILDS = 5;
 /** Frames with one recipe after which a tween is over. */
 const STILL = 60;
+/** Drawn places watched at once. */
+const WATCHED = 4096;
 
 /** One storage adapter's solids: what its scenes draw, out of the page's meshes. */
 export class SolidStore {
@@ -121,15 +128,16 @@ export class SolidStore {
         try {
             this.build = (await loadModeler()).build;
             this.failed = false;
+            ahead.again();
         } catch (e) {
             this.failed = true;
             throw e;
         }
     }
 
-    /** A solid some later frame draws. */
-    prepare(solid: Solid): void {
-        if (!this.host.build && solid.texts.length === 0) ahead.ask(solid.key);
+    /** A solid some later frame draws, at `slot`. */
+    prepare(solid: Solid, slot = ""): void {
+        if (!this.host.build && solid.texts.length === 0) ahead.ask(solid.key, slot);
     }
 
     /** A frame begins. */
@@ -156,8 +164,10 @@ export class SolidStore {
             ms = now() - from;
             cache.put(key, made);
         }
+        const unset = this.unset(solid);
+        for (const issue of unset) tell(issue);
         const flat = solid.flattened();
-        for (const [notes, of] of [[made.issues, "wrong"], [made.notes, "note"]] as const) {
+        for (const [notes, of] of [[made.issues, "wrong"], [unset.length > 0 ? [] : made.notes, "note"]] as const) {
             for (const note of notes) tell(stepIssue(note, flat, of));
         }
         const slow = this.watch(`${node}|${n}`, solid, this.host.playing() ? ms : 0);
@@ -190,6 +200,25 @@ export class SolidStore {
         return JSON.stringify({ ...rest, nodes: out });
     }
 
+    /** What letters have no font to be set in. */
+    private unset(solid: Solid): RenderIssue[] {
+        if (solid.texts.length === 0) return [];
+        const letters = this.host.letters(), told = new Map<string, RenderIssue>();
+        for (const text of solid.texts) {
+            const family = text.fontFamily;
+            if (text.text.trim() === "" || (family !== "" && letters?.has(family))) continue;
+            const words = JSON.stringify(text.text.slice(0, 32));
+            told.set(family, {
+                kind: "missing",
+                feature: `3d:font:${family}`,
+                message: family === ""
+                    ? `The letters ${words} of a solid are left out: they name no font. Give them a \`fontFamily\` the project has.`
+                    : `The letters ${words} of a solid are left out: no font "${family}" was found. Add it to the project's fonts, or name one it has as \`fontFamily\`.`,
+            });
+        }
+        return [...told.values()];
+    }
+
     private lines(text: Letters, letters: LetterShaper | null): unknown[] {
         const key = JSON.stringify(text);
         let made = this.shaped.get(key);
@@ -202,6 +231,7 @@ export class SolidStore {
     }
 
     private watch(slot: string, solid: Solid, ms: number): RenderIssue | null {
+        if (this.moving.size >= WATCHED && !this.moving.has(slot)) this.moving.clear();
         let m = this.moving.get(slot);
         if (!m) this.moving.set(slot, (m = { solid, builds: 0, ms: 0, still: 0, slow: null }));
         if (m.solid === solid || m.solid.key === solid.key) {
@@ -223,13 +253,14 @@ export class SolidStore {
 /** What was wrong with, or is worth knowing about, a step of a solid, in the words its author built it with. */
 export function stepIssue({ step, message }: StepNote, flat: ReturnType<Solid["flattened"]>, of: "wrong" | "note"): RenderIssue {
     const at = step === null ? "" : flat.path(step);
-    const fields = step === null ? {} : flat.recipe.nodes[step] ?? {};
+    const fields = step === null ? {} : flat.recipe.nodes?.[step] ?? {};
     const field = [...message.matchAll(/`([^`]+)`/g)].map((m) => m[1]).find((f) => f in fields);
     const where = [at, field].filter(Boolean).join(", ");
+    const said = /[.?!]$/.test(message) ? message : `${message}.`;
     return {
         kind: "data",
         feature: `3d:solid:${where || message}`,
-        message: of === "wrong" ? `A solid is left out${where ? `: ${where}` : ""}: ${message}.` : `In a solid${where ? `, ${where}` : ""}: ${message}.`,
+        message: of === "wrong" ? `A solid is left out${where ? `: ${where}` : ""}: ${said}` : `In a solid${where ? `, ${where}` : ""}: ${said}`,
     };
 }
 

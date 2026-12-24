@@ -95,7 +95,7 @@ export interface ConeShape3D extends Sweep3D, Capped {
 export interface TorusShape3D extends Sweep3D, Capped {
     /** From the middle to the centre of the ring itself. */
     radius?: number;
-    /** The radius of the ring itself, less than `radius`. Default 0.4. */
+    /** The radius of the ring itself; past `radius` it stays just below it. Default 0.4. */
     thickness?: number;
     /** `[across, around]`. Default `[16, 48]`. */
     segments?: Segments3D;
@@ -107,7 +107,7 @@ export interface TorusKnotShape3D {
     thickness?: number;
     /** `[along, across]`. Default `[64, 8]`. */
     segments?: Segments3D;
-    /** How often it goes around the axis, and around the ring. Default `[2, 3]`. */
+    /** How often it goes around the axis, and around the ring, in whole turns. Default `[2, 3]`. */
     windings?: Pair;
 }
 

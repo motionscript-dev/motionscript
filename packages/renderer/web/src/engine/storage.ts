@@ -241,8 +241,8 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
         return this.solids.load();
     }
 
-    override prepareSolid(solid: Solid): void {
-        this.solids.prepare(solid);
+    override prepareSolid(solid: Solid, slot?: string): void {
+        this.solids.prepare(solid, slot);
     }
 
     model(src: string): ModelFile | null {

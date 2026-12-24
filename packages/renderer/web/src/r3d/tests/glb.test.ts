@@ -36,6 +36,38 @@ describe("a scene as a GLB", () => {
         expect(first.primitives[0].geometry.position).toEqual(mesh.position);
     });
 
+    it("has every plain shape, whatever faces it has", () => {
+        for (const s of [Solid.sphere(), Solid.cylinder(), Solid.cone(), Solid.torus(), Solid.torusKnot(), Solid.capsule(), Solid.lathe({ points: [[0, 0], [1, 0], [0.5, 2]] }), Solid.circle(), Solid.ring({ sweep: 90 }), Solid.sphere({ latitudeSweep: 90 })]) {
+            const { bytes, left } = glbOf(new Scene3D().draw(new Graphics3D().shape(s)), { solid });
+            expect(left, s.label).toEqual([]);
+            expect(bytes.length).toBeGreaterThan(1000);
+        }
+    });
+
+    it("keeps both sides of a double-sided material, and what no part covers", () => {
+        const json = (scene: Scene3D) => {
+            const { bytes } = glbOf(scene, { solid });
+            const size = new DataView(bytes.buffer).getUint32(12, true);
+            return JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + size)));
+        };
+        const sheet = json(new Scene3D().draw(new Graphics3D().plane({ faces: "both" }).plane({ faces: "front" })));
+        expect(sheet.materials.map((m: { doubleSided?: boolean }) => m.doubleSided ?? false)).toEqual([true, false]);
+
+        const quad = {
+            type: "buffer" as const, position: new Float32Array([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0]),
+            index: new Uint32Array([0, 1, 2, 0, 2, 3]), parts: [{ name: "half", start: 3, count: 3 }],
+        };
+        const half = json(new Scene3D().draw(new Graphics3D().shape(quad, { fill: "red", parts: { half: { fill: "lime" } } })));
+        expect(half.meshes[0].primitives.map((p: { indices: number }) => half.accessors[p.indices].count)).toEqual([3, 3]);
+        expect(half.meshes[0].primitives[0].material).not.toBe(half.meshes[0].primitives[1].material);
+    });
+
+    it("gives copies the materials of their parts", () => {
+        const { bytes } = glbOf(new Scene3D().draw(new Graphics3D().instances(Solid.box(), { type: "standard", color: "red" }, [{}, { position: [2, 0, 0] }], { parts: { top: { fill: "lime" } } })), { solid });
+        const { nodes, materials } = JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + new DataView(bytes.buffer).getUint32(12, true))));
+        expect([nodes.length, new Set(materials.map((m: object) => JSON.stringify({ ...m, name: "" }))).size]).toEqual([2, 2]);
+    });
+
     it("says what it leaves out", () => {
         const scene = new Scene3D();
         scene.draw(new Graphics3D().model({ src: "chair.glb" }));

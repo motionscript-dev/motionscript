@@ -97,8 +97,8 @@ export abstract class StorageAdapter {
     /** Has what makes solids that are more than a plain shape here; rejects with why not. A backend that draws none keeps the default. */
     async loadModeler(): Promise<void> { }
 
-    /** A solid some frame soon draws, which may be made ahead of it. Never waited for. */
-    prepareSolid(_solid: Solid): void { }
+    /** A solid some frame soon draws, which may be made ahead of it. Never waited for. `slot` is the same for one that takes the place of another, as each frame of a tween does. */
+    prepareSolid(_solid: Solid, _slot?: string): void { }
 
     /** Decode resolution follows the draw, so a load names only the source. */
     abstract loadImage(src: string): Promise<void>;

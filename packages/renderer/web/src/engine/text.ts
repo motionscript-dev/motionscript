@@ -25,6 +25,7 @@ export function shaperFor(storage: WgpuStorageAdapter): Shaper {
                 textOutlines: (spec) => textOutlines(shaper as OutlineShaper, spec),
                 mergeRings: (points, counts) => (shaper.merge_rings ?? merge_rings)(points, counts),
                 fonts: () => storage.fonts.length,
+                has: (family) => storage.fonts.some((f) => f.family === family),
             };
         }
     }

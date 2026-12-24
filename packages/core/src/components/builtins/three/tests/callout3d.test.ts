@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { Callout3D } from "@/components/builtins/three/callout3d";
 import { Box3D, Group3D } from "@/components/builtins/three/three";
@@ -15,8 +15,6 @@ function callout(props: object, parent: object = {}): Mesh {
     return meshes[1];
 }
 
-afterEach(() => vi.restoreAllMocks());
-
 describe("Callout3D", () => {
     it("stands at the node's origin, at a place in its box, or on one of its parts", () => {
         expect(callout({}).transform!.position).toEqual({ x: 0, y: 0, z: 0 });
@@ -25,13 +23,31 @@ describe("Callout3D", () => {
         expect(callout({ part: "lid", at: [-1, 0, 0] }, { faces: undefined, position: [9, 9, 9] }).transform!.position).toEqual({ x: 0, y: 0, z: 0 });
     });
 
-    it("says once which parts there are when the name is wrong", () => {
-        const warn = vi.spyOn(console, "warn").mockImplementation(() => { });
-        const box = () => callout({ id: "tag", part: "ltop" });
-        box();
-        box();
-        expect(warn).toHaveBeenCalledTimes(1);
-        expect(warn.mock.calls[0][0]).toContain('"right", "left", "top"');
+    it("names the part it is there for, so that the renderer can say when there is none", () => {
+        expect(callout({ part: "ltop" }).about).toBe("ltop");
+        expect(callout({}).about).toBeUndefined();
+    });
+
+    it("gives the words the room they take, in the font they are set in", () => {
+        const picture = (text: string, letter: number) => {
+            const box = new Box3D({ children: [new Callout3D({ text, fontFamily: "Inter" } as never)] } as never);
+            // As a stage that was laid out leaves it.
+            (box as unknown as { lastMeasure: object }).lastMeasure = { measurer: { measureText: (t: string, size: number) => ({ width: t.length * size * letter, height: size }) } };
+            const scene = new Scene3D();
+            box.render(scene);
+            const op = scene.ops().filter((o): o is Mesh => o.kind === "mesh")[1];
+            const { width, height } = (op.material as unknown as { textures: { card: { width: number; height: number } } }).textures.card;
+            return { width, height, card: (op.material as unknown as { uniforms: { card: number[] } }).uniforms.card };
+        };
+        // Wider than most letters are.
+        expect(picture("MWMWMWMWMWMW", 0.95).width).toBeGreaterThanOrEqual(12 * 64 * 0.95);
+        expect(picture("illilliillii", 0.25).width).toBeLessThan(12 * 64 * 0.35);
+        // What is too long for a picture is drawn smaller in it, and as large on screen.
+        const long = picture("M".repeat(60), 0.9), one = picture("M", 0.9);
+        expect(long.width).toBe(2048);
+        expect(long.height).toBeLessThan(one.height);
+        expect(long.card[0]).toBeCloseTo((60 * 64 * 0.9 + 16) / 2, -2);
+        expect(long.card[1]).toBeCloseTo(one.card[1], 0);
     });
 
     it("draws over everything, casts nothing, and keeps one picture of its words", () => {

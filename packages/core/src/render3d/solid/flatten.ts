@@ -1,4 +1,5 @@
 import type { Solid } from "./solid";
+import { facesOf, plainShape, shapeRule } from "./shapes";
 import type { SolidRecipe, SolidStepData } from "./steps";
 
 /** @internal A solid's steps by name, and what an author calls each. */
@@ -17,6 +18,9 @@ interface Node {
     times: number;
 }
 
+/** The op of a recipe that can't be taken apart, which is kept whole for the modeler to say why. */
+export const UNREAD = "recipe";
+
 class Ref {
     constructor(readonly to: number) {}
 }
@@ -24,8 +28,21 @@ class Ref {
 const LOOK = ["part", "uv", "crease"];
 const PLACE = ["position", "rotation", "scale", "mirror"];
 
+/** The names of its faces without those of faces it lacks at the moment: a turn that has come round has no ends. */
+function facesNow({ op, fields }: Solid): unknown {
+    const rule = shapeRule(op), faces = fields.faces as Record<string, unknown>;
+    const shape = rule && typeof faces === "object" && faces !== null ? plainShape(op, fields) : null;
+    if (!shape) return faces;
+    const now = facesOf(shape);
+    return Object.fromEntries(Object.entries(faces).filter(([face]) => now.includes(face) || !rule!.faces.includes(face)));
+}
+
 /** Equal steps become one, so that they are made once whether or not an author used the same value twice. */
 export function flatten(root: Solid): FlatSolid {
+    if (root.op === UNREAD) {
+        const { type: _, ...recipe } = (root.fields.data ?? {}) as SolidRecipe & { type?: string };
+        return { recipe, key: JSON.stringify(recipe), path: (node) => node };
+    }
     const nodes: Node[] = [];
     const ids = new Map<Solid, number>();
     const equal = new Map<string, number>();
@@ -42,7 +59,7 @@ export function flatten(root: Solid): FlatSolid {
             return Array.isArray(v) && v.some((i) => isSolid(i) || Array.isArray(i)) ? v.map(walk) : v;
         };
         const fields: Record<string, unknown> = {};
-        for (const [key, v] of Object.entries(solid.fields)) fields[key] = walk(v);
+        for (const [key, v] of Object.entries(solid.fields)) fields[key] = key === "faces" ? facesNow(solid) : walk(v);
         const text = JSON.stringify([solid.op, fields]);
         let id = equal.get(text);
         if (id === undefined) {

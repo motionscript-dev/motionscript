@@ -354,15 +354,15 @@ describe('solids', () => {
 
     it('waits for the modeler, and hands the solid over to be made ahead without waiting', async () => {
         const cut = Solid.box().subtract(Solid.sphere());
-        const { loaders } = declared(cut, Solid.box().subtract(Solid.sphere()));
-        expect(loaders.map((l) => l.key)).toEqual(['three:modeler', `three:solid:${cut.key}`, 'three:modeler', `three:solid:${cut.key}`]);
+        const loaders = [...declared(cut, cut.move([1, 0, 0])).loaders, ...declared(Solid.box().subtract(Solid.sphere())).loaders];
+        expect(loaders.map((l) => l.key)).toEqual(['three:modeler', `three:solid:|0:${cut.key}`, 'three:modeler', `three:solid:|1:${cut.move([1, 0, 0]).key}`, 'three:modeler', `three:solid:|0:${cut.key}`]);
         // The same functions, or the scope refuses the second.
         expect(loaders[2].load).toBe(loaders[0].load);
-        expect(loaders[3].load).toBe(loaders[1].load);
+        expect(loaders[5].load).toBe(loaders[1].load);
         const storage = { loadModeler: vi.fn(async () => { }), prepareSolid: vi.fn() };
         for (const l of loaders) await l.load(storage as never);
         expect(storage.loadModeler).toHaveBeenCalled();
-        expect(storage.prepareSolid).toHaveBeenCalledWith(cut);
+        expect(storage.prepareSolid).toHaveBeenCalledWith(cut, '|0');
     });
 
     it('draws on without a modeler that does not load, and says so', async () => {

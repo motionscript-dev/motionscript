@@ -14,13 +14,13 @@ import {
     evaluateParametric, parseColor, solidOf,
     resolveCameraPlacement, resolveShadowOptions3D,
     type BufferGeometry3D, type CameraData3D, type Color, type EnvironmentData3D, type Geometry3D,
-    type GpuTextureRef3D, type LightData3D, type Material3D, type RenderIssue, type Scene3D, type Solid, type SurfaceMaterial3D,
+    type GpuTextureRef3D, type LightData3D, type Material3D, type MaterialParts3D, type RenderIssue, type Scene3D, type Solid, type SurfaceMaterial3D,
     STUDIO_PANEL_DEFAULTS, type StudioData3D, type Transform3D, type VolumeMaterial3D,
 } from "@motionscript/core";
 import type { ModelFile, ModelGeometry } from "./gltf";
 import { modelGeometry, poseModel } from "./model";
 import { type ProgramHost, type ProgramTable, type ShaderScope3D, ShaderWriter } from "./programs";
-import { meshMaterials, partNames, writeParts, writePlain, writeText, type SolidMesh } from "./solids";
+import { meshMaterials, namesHave, partNames, writeParts, writePlain, writeText, type SolidMesh } from "./solids";
 import type { SkySun } from "./sun";
 
 export const MAGIC = 0x52334431;
@@ -714,10 +714,30 @@ function unknownParts(g: Geometry3D, parts: object, node: string, report: Encode
     const names = partNames(g);
     if (!names) return;
     for (const name of Object.keys(parts)) {
-        if (names.includes(name)) continue;
-        const has = names.length === 0 ? "It has no named parts." : `It has ${names.map((n) => `"${n}"`).join(", ")}.`;
-        report.issues?.push({ kind: "missing", feature: `mesh:part:${name}`, message: `\`parts\` names "${name}", but nothing on this mesh is called that. ${has}`, ...(node && { nodeId: node }) });
+        if (names.includes(name) || partNames(g, true)!.includes(name)) continue;
+        report.issues?.push({ kind: "missing", feature: `mesh:part:${name}`, message: `\`parts\` names "${name}", but nothing on this mesh is called that. ${namesHave(name, names, "solid" in g)}`, ...(node && { nodeId: node }) });
     }
+}
+
+/** What a node's own drawing calls its parts, for what is drawn inside it and belongs to one. */
+interface NodeScope {
+    node: string;
+    above: NodeScope | null;
+    names: Set<string>;
+    solid: boolean;
+    /** Something of it is not there to ask yet. */
+    unknown: boolean;
+}
+
+/** Geometry before solids were values, which a stored document may still hold. */
+const SHAPES = new Set(["box", "sphere", "cylinder", "cone", "torus", "torusKnot", "capsule", "polyhedron", "plane", "circle", "ring", "lathe", "tube", "extrude"]);
+const GEOMETRIES = new Set(["solid", "buffer", "parametric", "edges", "wireframe", "modelGeometry", "gpu"]);
+
+function unknownGeometry(type: string, node: string): RenderIssue {
+    const instead = SHAPES.has(type)
+        ? `Write \`Solid.${type}(…)\` in code, or \`{ "type": "solid", "v": 1, "root": "a", "nodes": { "a": { "op": "${type}", … } } }\` in a document.`
+        : "It can be a `Solid`, or one of those `Geo` makes.";
+    return { kind: "data", feature: `3d:geometry:${type}`, message: `Nothing is drawn for a geometry of type "${type}", as there is none. ${instead}`, ...(node && { nodeId: node }) };
 }
 
 /** How far a camera is from what it looks at. */
@@ -750,6 +770,15 @@ export function encodeScene3D(
     const ctx = (): MaterialContext => ({ shaders, at: at[at.length - 1] });
     // The node scopes the ops sit in (core puts the node id on a push's `key`).
     const scopes: string[] = [""];
+    let within: NodeScope = { node: "", above: null, names: new Set(), solid: false, unknown: false };
+    const opened: NodeScope[] = [within];
+    const abouts: { name: string; node: string; of: NodeScope | null }[] = [];
+    const named = (g: Geometry3D, parts: object | undefined) => {
+        if (parts && g !== NOTHING) unknownParts(g, parts, ctx().at.node, report);
+        if (g === NOTHING) within.unknown = true;
+        if ("solid" in g) within.solid = true;
+        for (const name of partNames(g) ?? []) within.names.add(name);
+    };
     const gpuArguments = (g: Geometry3D) => {
         if (g.type === "gpu") shaders.ref(g.indirect, ctx().at);
     };
@@ -771,6 +800,10 @@ export function encodeScene3D(
             if (!host?.solid) report.unsupported.add("solid");
             return host?.solid?.(solid, ctx().at.node) ?? NOTHING;
         }
+        if (!GEOMETRIES.has(g.type)) {
+            (report.issues ??= []).push(unknownGeometry(String((g as { type: unknown }).type), ctx().at.node));
+            return NOTHING;
+        }
         if (g.type !== "modelGeometry") return g;
         const file = loaded(g.src);
         return (file && modelGeometry(file, g.node)) ?? NOTHING;
@@ -787,6 +820,15 @@ export function encodeScene3D(
             w.u(geometries.ref(g, scopes[scopes.length - 1], kind, report, ctx().at.node));
         } else writeGeometry(w, g, report);
         return g;
+    };
+    const materials = (g: Geometry3D, material: Material3D | readonly Material3D[], over: MaterialParts3D | undefined) => {
+        const { base, parts } = meshMaterials(g, material, over);
+        writeMaterial(w, base, report, textures, ctx());
+        w.u(parts.length);
+        for (const [name, m] of parts) {
+            writeText(w, name);
+            writeMaterial(w, m, report, textures, ctx());
+        }
     };
     w.u(MAGIC);
     w.u(VERSION);
@@ -852,11 +894,13 @@ export function encodeScene3D(
                 const key = (op.transform as { key?: unknown } | undefined)?.key;
                 scopes.push(key === undefined ? `${scopes[scopes.length - 1]}/${scopes.length}` : String(key));
                 at.push({ node: key === undefined ? "" : String(key), time: (op.transform as { time?: number } | undefined)?.time ?? at[at.length - 1].time });
+                if (key !== undefined) within = { node: String(key), above: within, names: new Set(), solid: false, unknown: false };
+                opened.push(within);
                 w.u(1); writeTransform(w, op.transform);
                 break;
             }
             case "pop":
-                if (scopes.length > 1) { scopes.pop(); at.pop(); }
+                if (scopes.length > 1) { scopes.pop(); at.pop(); opened.pop(); within = opened[opened.length - 1]; }
                 w.u(2);
                 break;
             case "light":
@@ -866,22 +910,18 @@ export function encodeScene3D(
             case "mesh": {
                 w.u(5);
                 const g = geometry(op.geometry, op.kind);
-                const { base, parts } = meshMaterials(g, op.material, op.parts);
-                writeMaterial(w, base, report, textures, ctx());
-                w.u(parts.length);
-                for (const [name, m] of parts) {
-                    writeText(w, name);
-                    writeMaterial(w, m, report, textures, ctx());
-                }
-                if (op.parts && g !== NOTHING) unknownParts(g, op.parts, ctx().at.node, report);
+                materials(g, op.material, op.parts);
+                if (op.about === undefined) named(g, op.parts);
+                else abouts.push({ name: op.about, node: ctx().at.node, of: within.above });
                 gpuArguments(op.geometry);
                 writeTransform(w, op.transform);
                 break;
             }
             case "instances": {
                 w.u(6);
-                geometry(op.geometry, op.kind);
-                writeMaterial(w, op.material, report, textures, ctx());
+                const g = geometry(op.geometry, op.kind);
+                materials(g, op.material, op.parts);
+                named(g, op.parts);
                 gpuArguments(op.geometry);
                 writeTransform(w, op.transform);
                 w.u(op.instances.length);
@@ -946,6 +986,11 @@ export function encodeScene3D(
                 break;
             }
         }
+    }
+    for (const { name, node, of } of abouts) {
+        if (of?.unknown || of?.names.has(name)) continue;
+        const message = `\`part\` is "${name}", but nothing the node around it draws is called that. ${namesHave(name, [...(of?.names ?? [])], of?.solid ?? false)}`;
+        report.issues?.push({ kind: "missing", feature: `part:${name}`, message, ...(node && { nodeId: node }) });
     }
     if (geometries) geometries.end(w);
     else w.u(0);

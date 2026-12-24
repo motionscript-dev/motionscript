@@ -33,12 +33,13 @@ export type MaterialParts3D = Readonly<Record<string, Omit<MaterialShorthand3D, 
 
 /** One recorded operation in a {@link Graphics3D} command list: what one node paints, like a `Graphics2D`. Hierarchy, lights and the camera are scene concerns recorded into a `Scene3D`. Geometry and material are inline sub-descriptors, not ops, since in a 3D graph they are properties of an object rather than children. */
 export type Graphics3DOp =
-    /** `parts`: what is different where the geometry has a name for its triangles. */
-    | { kind: "mesh"; geometry: Geometry3D; material: Material3D | readonly Material3D[]; parts?: MaterialParts3D; transform?: Transform3D }
+    /** `parts`: what is different where the geometry has a name for its triangles. `about`: a part of what the node around draws, which this is only there for. */
+    | { kind: "mesh"; geometry: Geometry3D; material: Material3D | readonly Material3D[]; parts?: MaterialParts3D; about?: string; transform?: Transform3D }
     | {
         kind: "instances";
         geometry: Geometry3D;
         material: Material3D;
+        parts?: MaterialParts3D;
         /** Per-instance placement. Length drives the instance count. */
         instances: readonly Transform3D[];
         /** Per-instance tint. Needs a material that reads instance colour. */
@@ -367,17 +368,25 @@ export class Graphics3D {
         return this.shape(shape("tube", options, SHORTHAND_KEYS), options);
     }
 
+    /** @internal Says that the mesh recorded last is there for a part of what the node around it draws, so that a part nothing has is told of. */
+    about(part: string): this {
+        const last = this._ops[this._ops.length - 1];
+        if (part !== "" && last?.kind === "mesh") last.about = part;
+        return this;
+    }
+
     /** Records many copies of one geometry in a single draw call, for thousands of objects where a `mesh` per copy wouldn't keep up. */
     instances(
         geometry: Geometry3D,
         material: Material3D,
         instances: readonly Transform3D[],
-        options?: { colors?: readonly Color[]; transform?: Transform3D },
+        options?: { colors?: readonly Color[]; parts?: MaterialParts3D; transform?: Transform3D },
     ): this {
         this.record({
             kind: "instances",
             geometry,
             material,
+            ...(options?.parts !== undefined && { parts: options.parts }),
             instances,
             colors: options?.colors,
             transform: options?.transform,

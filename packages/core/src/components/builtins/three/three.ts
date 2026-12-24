@@ -169,7 +169,7 @@ export const Instances3D = component3d({
     commands: Material.commands,
     render: (ctx, s) => {
         if (!s.geometry || !s.instances?.length) return;
-        ctx.draw(new Graphics3D().instances(s.geometry, Material.single(s), s.instances, { colors: s.colors }));
+        ctx.draw(new Graphics3D().instances(s.geometry, Material.single(s), s.instances, { colors: s.colors, parts: s.parts }));
     },
 });
 export type Instances3D = NodeOf<typeof Instances3D>;

@@ -13,14 +13,22 @@ export type SolidOutlineData =
 
 /** Steps for each curve of a drawn path. */
 const CURVE = 12;
+const MOST_SEGMENTS = 1024;
+/** Corners of one outline, once made smooth. */
+const MOST_CORNERS = 100_000;
+/** @internal A whole count within what the modeler takes. */
+export const wholeCount = (v: number, least: number) => Math.min(MOST_SEGMENTS, Math.max(least, Math.floor(v + 1e-9)));
+const notBelow0 = (v: unknown) => (typeof v === "number" ? Math.max(0, v) : v);
 /** What makes nothing, and is no mistake. */
 const NOTHING = { circle: 0 };
 
-/** @internal A path as recipes write it: drawn ones (`PathData`) become points, `steps` for each of their curves. */
-export function pathField(path: SolidPath, steps: number = CURVE): unknown {
+/** @internal A path as recipes write it: drawn ones (`PathData`) become points, `steps` for each of their curves. What is no path stays as it is, for the modeler to say so. */
+export function pathField(path: SolidPath, given?: unknown): unknown {
+    if (typeof path !== "string" && (typeof path !== "object" || path === null)) return path;
+    const steps = typeof given === "number" && given >= 1 ? wholeCount(given, 1) : CURVE;
     const one = single(path, steps);
     if (one) return one.length === 1 ? one[0] : one.length === 0 ? NOTHING : one;
-    const all = (path as readonly SolidPath[]).flatMap((p) => single(p, steps) ?? []);
+    const all = (path as readonly SolidPath[]).flatMap((p) => (typeof p === "string" || (typeof p === "object" && p !== null) ? single(p, steps) : null) ?? [p]);
     return all.length === 0 ? NOTHING : all;
 }
 
@@ -35,10 +43,10 @@ function single(path: SolidPath, steps: number): unknown[] | null {
     }
     const builder = path as { toCommands?: () => PathCommand[] };
     if (typeof builder.toCommands === "function") return drawn(builder.toCommands(), steps);
-    const o = path as { circle?: unknown; rect?: readonly number[]; cornerRadius?: number };
-    if (o.circle !== undefined) return [{ ...path as object, circle: typeof o.circle === "number" ? Math.max(0, o.circle) : (o.circle as readonly number[]).map((v) => Math.max(0, v)) }];
-    if (o.rect !== undefined) return [{ ...path as object, rect: o.rect.map((v) => Math.max(0, v)), ...(o.cornerRadius !== undefined && { cornerRadius: Math.max(0, o.cornerRadius) }) }];
-    return [path];
+    const out: Record<string, unknown> = { ...path as object };
+    for (const key of ["circle", "rect", "cornerRadius"]) if (key in out) out[key] = Array.isArray(out[key]) ? (out[key] as unknown[]).map(notBelow0) : notBelow0(out[key]);
+    if (typeof out.segments === "number") out.segments = wholeCount(out.segments, out.circle !== undefined ? 3 : 1);
+    return [out];
 }
 
 const MEMO = new Map<string, unknown[]>();
@@ -70,15 +78,9 @@ export function pathRings(path: PathData, steps: number): D2[][] {
             else for (let i = 1; i <= steps; i++) add(segmentPointAt(segment, i / steps));
         }
         while (ring.length > 1 && Math.hypot(ring[0][0] - ring[ring.length - 1][0], ring[0][1] - ring[ring.length - 1][1]) <= 1e-9) ring.pop();
-        if (ring.length >= 3 && Math.abs(area(ring)) > 1e-12) rings.push(ring);
+        if (ring.length >= 3 && !onOneLine(ring)) rings.push(ring);
     }
     return rings;
-}
-
-function area(ring: readonly D2[]): number {
-    let a = 0;
-    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) a += (ring[j][0] - ring[i][0]) * (ring[j][1] + ring[i][1]);
-    return a / 2;
 }
 
 export function isSolidText(path: unknown): path is SolidText {
@@ -95,17 +97,51 @@ export function pathList(path: unknown): readonly unknown[] {
     return Array.isArray(path) ? path : [path];
 }
 
-/** @internal A recipe's `path` filled in, or null where it isn't one, or has letters nobody has shaped. */
+const number = (v: unknown): v is number => typeof v === "number" && Math.abs(v) <= 1e6;
+const size = (v: unknown): v is number => number(v) && v >= 0;
+const pair = (v: unknown, is: (v: unknown) => boolean): v is D2 => Array.isArray(v) && v.length === 2 && is(v[0]) && is(v[1]);
+const count = (v: unknown, least: number) => v === undefined || (Number.isInteger(v) && (v as number) >= least && (v as number) <= MOST_SEGMENTS);
+
+/** @internal A recipe's `path` filled in, or null where the modeler has something to say about it, or it has letters nobody has shaped. */
 export function outlinesOf(path: unknown): SolidOutlineData[] | null {
+    const list = pathList(path);
+    if (list.length > 1000) return null;
     const out: SolidOutlineData[] = [];
-    for (const p of pathList(path)) {
-        const o = p as { points?: readonly D2[]; smooth?: boolean; segments?: number; circle?: number | D2; rect?: D2; cornerRadius?: number };
-        if (typeof o !== "object" || o === null) return null;
-        if (o.circle !== undefined) out.push({ circle: typeof o.circle === "number" ? [o.circle, o.circle] : o.circle, segments: Math.max(3, o.segments ?? 32) });
-        else if (o.rect !== undefined) out.push({ rect: o.rect, cornerRadius: o.cornerRadius ?? 0, segments: Math.max(1, o.segments ?? 8) });
-        else if (Array.isArray(o.points) && o.points.length >= 3 && o.points.every((q) => Array.isArray(q) && q.length === 2)) {
-            out.push({ points: o.points, smooth: o.smooth === true, segments: o.smooth ? Math.max(1, o.segments ?? 8) : 1 });
-        } else return null;
+    for (const p of list) {
+        if (typeof p !== "object" || p === null) return null;
+        const o = p as Record<string, unknown>;
+        const kind = o.circle !== undefined ? "circle" : o.rect !== undefined ? "rect" : "points";
+        for (const key in o) if (o[key] !== undefined && key !== kind && !MAY[kind].includes(key)) return null;
+        if (!count(o.segments, kind === "circle" ? 3 : 1)) return null;
+        const segments = o.segments as number | undefined;
+        if (kind === "circle") {
+            const r = o.circle;
+            if (!size(r) && !pair(r, size)) return null;
+            out.push({ circle: typeof r === "number" ? [r, r] : r, segments: segments ?? 32 });
+        } else if (kind === "rect") {
+            if (!pair(o.rect, size) || !size(o.cornerRadius ?? 0)) return null;
+            out.push({ rect: o.rect, cornerRadius: (o.cornerRadius ?? 0) as number, segments: segments ?? 8 });
+        } else {
+            const smooth = o.smooth === true, each = smooth ? segments ?? 8 : 1;
+            const points = o.points as readonly D2[];
+            if ((o.smooth !== undefined && typeof o.smooth !== "boolean") || !Array.isArray(points) || points.length < 3 || points.length > 20_000 || points.length * each > MOST_CORNERS) return null;
+            if (!points.every((q) => pair(q, number)) || onOneLine(points)) return null;
+            out.push({ points, smooth, segments: each });
+        }
     }
     return out;
+}
+const MAY = { circle: ["segments"], rect: ["segments", "cornerRadius"], points: ["segments", "smooth"] };
+
+/** Whether nothing lies between the points, however they are joined. */
+function onOneLine(points: readonly D2[]): boolean {
+    const [x, y] = points[0];
+    let far: D2 = [0, 0], reach = 0, size = 0;
+    for (const p of points) {
+        const d = Math.hypot(p[0] - x, p[1] - y);
+        size = Math.max(size, Math.abs(p[0]) + Math.abs(p[1]));
+        if (d > reach) [far, reach] = [[p[0] - x, p[1] - y], d];
+    }
+    // What the modeler's own test (shapes/outline.rs) takes for flat.
+    return points.every((p) => Math.abs((p[0] - x) * far[1] - (p[1] - y) * far[0]) <= size * size * 2e-7);
 }
