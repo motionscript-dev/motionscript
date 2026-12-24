@@ -34,7 +34,7 @@ name = "basics"
 required-features = ["cases"]
 
 [[test]]
-name = "bevel"
+name = "detail"
 required-features = ["cases"]
 
 [[test]]

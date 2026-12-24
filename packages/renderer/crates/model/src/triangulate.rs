@@ -4,7 +4,7 @@
 //! edges meet only at corners.
 
 use crate::exact::{Plane, Point, turn};
-use crate::fast::sort_ids;
+use crate::fast::{sort_ids, sort_numbers};
 use std::cmp::Ordering;
 use std::collections::VecDeque;
 
@@ -32,7 +32,7 @@ struct Span {
 pub fn triangulate(points: &[Point], edges: &[Edge], i: usize, j: usize, rank: &mut [u32], out: &mut Vec<[u32; 3]>) -> Result<(), &'static str> {
     let mut order: Vec<u32> = edges.iter().map(|e| e.from).collect();
     let at = |v: u32| &points[v as usize];
-    order.sort_unstable();
+    sort_numbers(&mut order);
     order.dedup();
     sort_ids(&mut order, &mut |a, b| match at(a).cmp_axis(at(b), i) {
         Ordering::Equal => at(a).cmp_axis(at(b), j),

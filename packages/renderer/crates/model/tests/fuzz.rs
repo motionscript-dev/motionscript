@@ -10,11 +10,15 @@ use std::time::{Duration, Instant};
 const SLOW: Duration = Duration::from_secs(1);
 const LONGEST: Duration = Duration::from_secs(20);
 
-const EXAMPLES: [&str; 4] = [
+const EXAMPLES: [&str; 8] = [
     include_str!("../examples/recipes/facade.json"),
     include_str!("../examples/recipes/flange.json"),
     include_str!("../examples/recipes/vase.json"),
     include_str!("../examples/recipes/bottle.json"),
+    include_str!("../examples/recipes/facade-bevel.json"),
+    include_str!("../examples/recipes/window.json"),
+    include_str!("../examples/recipes/mug.json"),
+    include_str!("../examples/recipes/machine-part.json"),
 ];
 
 const NUMBERS: [&str; 26] = [
@@ -22,10 +26,12 @@ const NUMBERS: [&str; 26] = [
     "359.999999", "100", "1.0000001", "0.333333333333", "null",
 ];
 
-const WORDS: [&str; 46] = [
+const WORDS: [&str; 65] = [
     "box", "sphere", "cylinder", "cone", "torus", "torusKnot", "capsule", "polyhedron", "plane", "circle", "ring", "lathe", "tube", "extrude", "sweep", "loft",
-    "union", "intersect", "subtract", "group", "copy", "array", "radial", "along", "mirror", "x", "y", "z", "of", "from", "cut", "position", "rotation", "width", "depth", "scale", "segments",
-    "smooth", "closed", "count", "ends", "path", "points", "part", "", "é\\u0000",
+    "union", "intersect", "subtract", "group", "copy", "array", "radial", "along", "mirror", "x", "y", "z", "of", "from", "cut", "position", "rotation", "height", "scale", "segments",
+    "smooth", "closed", "count", "ends", "path", "points", "part",
+    "bevel", "inset", "shell", "solidify", "subdivide", "bend", "twist", "taper", "displace", "simplify", "width", "depth", "thickness", "angle", "levels", "wear",
+    "amount", "size", "on", "open", "", "é\\u0000",
 ];
 
 const VALUES: [&str; 14] = [
@@ -138,7 +144,7 @@ fn sound(text: &str) -> Result<bool, String> {
     if m.positions.iter().chain(&m.normals).flatten().chain(m.uvs.iter().flatten()).any(|v| !v.is_finite()) {
         return Err("a number that isn't one".into());
     }
-    if m.normals.iter().any(|n| (n.iter().map(|v| v * v).sum::<f32>() - 1.0).abs() > 1e-3) {
+    if m.normals.iter().any(|n| !((n.iter().map(|v| v * v).sum::<f32>() - 1.0).abs() <= 1e-3)) {
         return Err("a normal that isn't a unit long".into());
     }
     Ok(true)

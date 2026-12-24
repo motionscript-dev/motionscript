@@ -93,4 +93,30 @@ fn a_small_recipe_never_takes_much() {
         "one":{"op":"union","of":["xs","zs"]},"r":{"op":"array","of":"one","count":1000,"step":[0,2,0]}"#;
     let (said, peak) = told("r", lattice);
     assert!(said.starts_with("`one`: the model has more than 8000000 triangles by here") && peak < 500, "{said}, {peak} MB");
+
+    // Detail steps spend from the same budget, whatever little they leave.
+    let fine = r#""s":{"op":"sphere","radius":1,"segments":[300,200]},"#;
+    let many = |how: &dyn Fn(usize) -> String| {
+        fine.to_string() + &each(40, |i| format!(r#""d{i}":{{{},"position":[{},0,0]}}"#, how(i), 3 * i)) + &format!(r#","r":{{"op":"group","of":[{}]}}"#, each(40, |i| format!(r#""d{i}""#)))
+    };
+    let noise = |i: usize, detail: f64| format!(r#""op":"displace","of":"b","noise":"cellular","octaves":8,"size":0.2,"amount":0.01,"seed":{i},"detail":{detail}"#);
+    let (much, room) = ("it is too much for", "it would need more than");
+    let cases: [(&str, String); 6] = [
+        (much, many(&|i| format!(r#""op":"simplify","of":"s","error":0.01{i}"#))),
+        (much, many(&|i| format!(r#""op":"shell","of":"s","thickness":0.1{i}"#))),
+        (much, many(&|i| format!(r#""op":"inset","of":"s","width":0.001,"depth":0.001{i}"#))),
+        (much, many(&|i| format!(r#""op":"taper","of":"s","factor":0.5{i}"#))),
+        (room, many(&|i| noise(i, 0.007))),
+        (much, r#""s":{"op":"sphere","radius":1,"segments":[600,400]},"r":{"op":"shell","of":"s","thickness":0.1}"#.into()),
+    ];
+    for (says, nodes) in cases {
+        let (said, peak) = told("r", &nodes);
+        assert!(said.contains(says) && !said.starts_with("``") && peak < 550, "{said}, {peak} MB");
+    }
+    // Too fine is known from the area, before there is a triangle.
+    let (said, peak) = told("r", &format!(r#""r":{{{}}}"#, noise(0, 0.0001)));
+    assert!(said.contains(room) && peak < 2, "{said}, {peak} MB");
+    let whole = |field: &str| build(&format!(r#"{{"v":1,"root":"s","nodes":{{"s":{{"op":"sphere","radius":1,"segments":[1000,900]}}}},{field}}}"#)).err().unwrap()[0].message.clone();
+    assert!(whole(r#""levels":[0.5]"#).starts_with("`levels` is too much for 1798000 triangles"));
+    assert!(whole(r#""wear":0.1"#).starts_with("`wear` is too much for 1798000 triangles"));
 }

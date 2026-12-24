@@ -83,6 +83,29 @@ pub unsafe extern "C" fn buffers(o: *const Outcome, out: *mut usize) {
     unsafe { std::slice::from_raw_parts_mut(out, 12) }.copy_from_slice(&words);
 }
 
+/// Address and length, in numbers, of `Mesh::wear`. Nothing if the recipe doesn't ask for it.
+///
+/// # Safety
+/// `build` returned `o`, and `out` has room for two words.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wear(o: *const Outcome, out: *mut usize) {
+    let w = unsafe { &*o }.built.as_ref().map_or(&[][..], |b| &b.mesh.wear);
+    unsafe { std::slice::from_raw_parts_mut(out, 2) }.copy_from_slice(&[w.as_ptr() as usize, w.len() * 2]);
+}
+
+/// Level `i` of `Mesh::levels`: address and length of its indices and of its groups. Gives how far it moved the
+/// surface, or a number below 0 if there is no such level.
+///
+/// # Safety
+/// `build` returned `o`, and `out` has room for four words.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn level(o: *const Outcome, i: usize, out: *mut usize) -> f32 {
+    let Some(l) = unsafe { &*o }.built.as_ref().and_then(|b| b.mesh.levels.get(i)) else { return -1.0 };
+    let words = [l.indices.as_ptr() as usize, l.indices.len(), l.groups.as_ptr() as usize, l.groups.len() * 3];
+    unsafe { std::slice::from_raw_parts_mut(out, 4) }.copy_from_slice(&words);
+    l.error
+}
+
 /// # Safety
 /// `build` returned `o`, and it is not used again.
 #[unsafe(no_mangle)]

@@ -56,7 +56,7 @@ fn every_shape_is_closed_and_faces_out() {
     for (name, shape) in every_solid() {
         let s = shape.source().unwrap();
         let b = s.body();
-        assert_eq!(shape.faces(), s.faces.iter().map(|f| f.1).collect::<Vec<_>>(), "{name}");
+        assert_eq!(shape.faces(), s.faces.iter().map(|f| f.1 as u8).collect::<Vec<_>>(), "{name}");
         assert!(b.is_closed(), "{name} is open");
         assert!(b.volume() > 0.0, "{name} faces in: {}", b.volume());
         // The normals a shape gives must agree with the way its triangles face.

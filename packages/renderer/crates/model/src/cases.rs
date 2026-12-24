@@ -293,8 +293,17 @@ fn moved(mut s: Solid, by: [i32; 3]) -> Solid {
 }
 
 /// Whole recipes, one family for each thing the hand-made cases don't reach.
-pub const RECIPES: [&str; 7] =
-    ["every shape, any scale", "flush arrays", "touching rings", "mirrored halves", "copies along a curve", "steps used twice", "looks"];
+pub const RECIPES: [&str; 9] = [
+    "every shape, any scale",
+    "flush arrays",
+    "touching rings",
+    "mirrored halves",
+    "copies along a curve",
+    "steps used twice",
+    "looks",
+    "details one after another",
+    "details inside of cuts",
+];
 
 /// Two decimals, as people write: so numbers often agree.
 fn n(v: f64) -> f64 {
@@ -376,6 +385,33 @@ fn joined(op: &str, of: &[String]) -> String {
     }
 }
 
+/// A detail step for a model about as large as `size`.
+pub fn detail(r: &mut Rng, kind: u32, size: f64) -> String {
+    let mut v = |lo: f64, hi: f64| size * r.range(lo, hi);
+    let (a, b) = (v(0.005, 0.04), v(0.01, 0.08));
+    let axis = ["x", "y", "z"][r.below(3) as usize];
+    match kind {
+        0 => {
+            let edges = ["all", "convex", "concave"][r.below(3) as usize];
+            format!(r#""op":"bevel","width":{a},"segments":{},"profile":{},"edges":"{edges}""#, 1 + r.below(4), n(r.unit()))
+        }
+        1 => format!(r#""op":"inset","width":{b},"depth":{}{}"#, if r.below(2) == 0 { a } else { -a }, ["", r#","facing":[0,1,0]"#][r.below(2) as usize]),
+        2 => format!(r#""op":"shell","thickness":{a}"#),
+        3 => format!(r#""op":"subdivide","levels":{},"sharp":{}"#, 1 + r.below(2), [180, 40][r.below(2) as usize]),
+        4 => format!(r#""op":"subdivide","levels":{},"smooth":false"#, 1 + r.below(2)),
+        5 => format!(r#""op":"bend","axis":"{axis}","angle":{}"#, r.below(60) as i32 - 30),
+        6 => format!(r#""op":"twist","axis":"{axis}","angle":{}"#, r.below(300) as i32 - 150),
+        7 => format!(r#""op":"taper","axis":"{axis}","factor":[{},{}]"#, n(r.range(0.3, 1.5)), n(r.range(0.3, 1.5))),
+        8 => {
+            let kind = ["value", "ridged", "cellular"][r.below(3) as usize];
+            let mask = ["", r#","above":0,"fade":0.1"#, r#","slope":[0,60]"#][r.below(3) as usize];
+            format!(r#""op":"displace","noise":"{kind}","size":{},"amount":{a},"detail":{},"seed":{}{mask}"#, 8.0 * b, size * 0.05, r.below(99))
+        }
+        _ => format!(r#""op":"simplify","error":{}"#, a * 0.1),
+    }
+}
+pub const DETAILS: u32 = 10;
+
 pub fn recipe(family: u32, seed: u64) -> String {
     let r = &mut Rng::new(seed * 64 + 32 + family as u64);
     let mut nodes: Vec<(String, String)> = Vec::new();
@@ -448,6 +484,20 @@ pub fn recipe(family: u32, seed: u64) -> String {
             }
             put("root", joined("union", &names[names.len() - 2..]));
         }
+        7 | 8 => {
+            put("a", any_shape(r, 1.0) + r#","part":"a""#);
+            put("b", any_shape(r, 0.7) + &placed(r, 0.8));
+            let mut last = put("both", joined(OPS[r.below(4) as usize], &["a".into(), "b".into()]));
+            for i in 0..2 {
+                let kind = r.below(DETAILS);
+                last = put(&format!("d{i}"), detail(r, kind, 2.0) + &format!(r#","of":"{last}""#));
+                if family == 8 {
+                    put(&format!("c{i}"), any_shape(r, 0.6) + &placed(r, 0.8));
+                    last = put(&format!("e{i}"), joined(OPS[r.below(5) as usize], &[last, format!("c{i}")]));
+                }
+            }
+            put("root", joined("union", &[last]));
+        }
         _ => {
             let looks = ["", r#","uv":"box""#, r#","uv":{"map":"cylinder","size":[1,0.5]}"#, r#","uv":{"map":"plane","axis":"y","size":2}"#, r#","crease":40"#, r#","crease":180,"uv":"box""#];
             let look = |r: &mut Rng| format!(r#"{},"part":"p{}""#, looks[r.below(6) as usize], r.below(4));
@@ -460,13 +510,18 @@ pub fn recipe(family: u32, seed: u64) -> String {
         }
     }
     let body: Vec<String> = nodes.iter().map(|(n, b)| format!(r#""{n}":{{{b}}}"#)).collect();
-    format!(r#"{{"v":1,"root":"root","nodes":{{{}}}}}"#, body.join(","))
+    let extra = match (family, seed % 3) {
+        (7, 1) => r#""wear":0.1,"#,
+        (7, 2) => r#""levels":[0.5,0.2],"#,
+        _ => "",
+    };
+    format!(r#"{{"v":1,"root":"root",{extra}"nodes":{{{}}}}}"#, body.join(","))
 }
 
 /// A step of each kind with only what it needs, and then once more with each field it may have: what stands behind
 /// `VERSION`. `tests/same.rs` asks for a field that is missing here.
 type Kind = (&'static str, &'static str, &'static [&'static str]);
-const KINDS: [Kind; 25] = [
+const KINDS: [Kind; 35] = [
     (
         "box",
         r#""width":1,"height":2,"depth":0.7"#,
@@ -585,6 +640,105 @@ const KINDS: [Kind; 25] = [
         r#""of":"ab","points":[[0,0,0],[4,0,0],[4,3,1]],"count":7"#,
         &[r#""smooth":true"#, r#""closed":true"#, r#""align":"path""#, r#""align":"none""#, r#""join":false"#],
     ),
+    (
+        "bevel",
+        r#""of":"two","width":0.05"#,
+        &[
+            r#""segments":1"#,
+            r#""profile":0"#,
+            r#""angle":60"#,
+            r#""edges":"concave""#,
+            r#""edges":"convex""#,
+            r#""on":["ball"],"angle":100"#,
+            r#""between":["wall","ball"],"width":0.04"#,
+            r#""faces":{"bevel":"edge"}"#,
+        ],
+    ),
+    (
+        "inset",
+        r#""of":"a","width":0.1,"depth":0.05"#,
+        &[
+            r#""depth":-0.05"#,
+            r#""of":"two","on":["wall"]"#,
+            r#""facing":[0,1,0]"#,
+            r#""faces":{"inset":"panel","rim":"side"}"#,
+        ],
+    ),
+    (
+        "shell",
+        r#""of":"two","thickness":0.05"#,
+        &[
+            r#""open":["ball"]"#,
+            r#""faces":{"inside":"lining"}"#,
+        ],
+    ),
+    (
+        "solidify",
+        r#""of":"flat","thickness":0.1"#,
+        &[
+            r#""side":"front""#,
+            r#""side":"back""#,
+            r#""faces":{"back":"lining","rim":"edge"}"#,
+        ],
+    ),
+    (
+        "subdivide",
+        r#""of":"a""#,
+        &[
+            r#""levels":2"#,
+            r#""smooth":false"#,
+            r#""sharp":40"#,
+        ],
+    ),
+    (
+        "bend",
+        r#""of":"bar","axis":"x","angle":60"#,
+        &[
+            r#""towards":"z""#,
+            r#""from":0"#,
+            r#""to":1"#,
+        ],
+    ),
+    (
+        "twist",
+        r#""of":"bar","axis":"x","angle":90"#,
+        &[
+            r#""from":0"#,
+            r#""to":1"#,
+        ],
+    ),
+    (
+        "taper",
+        r#""of":"bar","axis":"x","factor":0.5"#,
+        &[
+            r#""factor":[0.5,2]"#,
+            r#""from":0"#,
+            r#""to":1"#,
+        ],
+    ),
+    (
+        "displace",
+        r#""of":"two","size":0.5,"amount":0.05"#,
+        &[
+            r#""noise":"ridged""#,
+            r#""noise":"cellular""#,
+            r#""seed":3"#,
+            r#""octaves":1"#,
+            r#""detail":0.2"#,
+            r#""on":["ball"]"#,
+            r#""above":0.3"#,
+            r#""below":0.3"#,
+            r#""below":0.3,"fade":0"#,
+            r#""slope":[0,40]"#,
+        ],
+    ),
+    (
+        "simplify",
+        r#""of":"b","triangles":60"#,
+        &[
+            r#""error":0.01"#,
+        ],
+    ),
 ];
 
 /// Splits what stands between an object's braces.
@@ -603,6 +757,10 @@ pub fn each() -> Vec<(String, String)> {
     let a = r#""op":"box","width":1,"height":1,"depth":1,"part":"wall""#;
     let b = r#""op":"sphere","radius":0.6,"segments":[12,8],"position":[0.5,0.4,0.3]"#;
     let bar = r#""op":"box","width":4,"height":0.2,"depth":0.3"#;
+    let more = format!(r#""ball":{{{b},"part":"ball"}},"two":{{"op":"union","of":["a","ball"]}},"flat":{{"op":"plane","width":1,"height":2}}"#);
+    let recipe = |whole: &str, root: &str| {
+        format!(r#"{{"v":1,"root":"root",{whole}"nodes":{{"a":{{{a}}},"b":{{{b}}},"bar":{{{bar}}},"ab":{{"op":"union","of":["a","b"]}},{more},"root":{{{root}}}}}}}"#)
+    };
     let mut out = Vec::new();
     for (op, needs, more) in KINDS {
         for m in std::iter::once(&"").chain(more) {
@@ -610,11 +768,11 @@ pub fn each() -> Vec<(String, String)> {
             let given = |f: &str| more.iter().any(|m| m.split(':').next() == f.split(':').next());
             let body: Vec<&str> = fields(needs).into_iter().filter(|f| !given(f)).chain(more.iter().copied()).collect();
             let body = body.join(",");
-            out.push((
-                format!("{op} {m}").trim_end().to_string(),
-                format!(r#"{{"v":1,"root":"root","nodes":{{"a":{{{a}}},"b":{{{b}}},"bar":{{{bar}}},"ab":{{"op":"union","of":["a","b"]}},"root":{{"op":"{op}",{body}}}}}}}"#),
-            ));
+            out.push((format!("{op} {m}").trim_end().to_string(), recipe("", &format!(r#""op":"{op}",{body}"#))));
         }
+    }
+    for whole in [r#""wear":0.1"#, r#""levels":[0.5,0.2]"#] {
+        out.push((whole.into(), recipe(&format!("{whole},"), r#""op":"union","of":["a","b"]"#)));
     }
     out
 }

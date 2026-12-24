@@ -19,9 +19,18 @@ fn shapes_side_by_side_are_built() {
 
 #[test]
 fn cutting_and_joining_are_refused() {
-    for body in [r#""op":"union","of":["box","ball"]"#, r#""op":"subtract","from":"box","cut":["ball"]"#, r#""op":"mirror","of":"ball","axis":"x","offset":1"#] {
+    for body in [r#""op":"union","of":["box","ball"]"#, r#""op":"subtract","from":"box","cut":["ball"]"#, r#""op":"mirror","of":"ball","axis":"x","offset":1"#, r#""op":"bevel","of":"box","width":0.1"#] {
         assert!(Recipe::read(&recipe(body)).unwrap().needs_modeler());
         let told = build(&recipe(body)).err().unwrap();
         assert!(told[0].message.contains("only has plain shapes"), "{told:?}");
+    }
+}
+
+#[test]
+fn wear_and_levels_are_refused() {
+    for field in [r#""wear":0.1"#, r#""levels":[0.5]"#] {
+        let text = recipe(r#""op":"group","of":["box"]"#).replace("\"root\"", &format!("{field},\"root\""));
+        assert!(Recipe::read(&text).unwrap().needs_modeler());
+        assert!(build(&text).err().unwrap()[0].message.contains("without `wear` and `levels`"));
     }
 }

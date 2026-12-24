@@ -20,7 +20,7 @@
 
 use crate::bvh::{Aabb, Bvh};
 use crate::exact::{APPROX, Dir, Plane, Point, V3};
-use crate::fast::{FastMap, sort_ids};
+use crate::fast::{FastMap, sort_ids, sort_numbers};
 use crate::solid::{FLIPPED, Solid};
 use crate::triangulate::{Edge, triangulate};
 use std::borrow::Cow;
@@ -72,8 +72,18 @@ pub struct Stats {
 pub struct Limits {
     /// Of `Stats::work`: some three seconds natively. A building of 185,000 triangles takes a sixth of it.
     pub work: u64,
-    /// Bytes one boolean may fill, roughly.
+    /// Bytes one boolean or detail step may fill, roughly. What a detail step leaves is taken off it for good.
     pub room: usize,
+}
+
+impl Limits {
+    /// Asks for `work` and `room` for each of so many triangles, before anything is made. Whether there is as much.
+    pub fn take(&mut self, tris: u64, work: u64, room: u64) -> bool {
+        let work = tris * work;
+        let fits = work <= self.work && tris * room <= self.room as u64;
+        self.work -= if fits { work } else { 0 };
+        fits
+    }
 }
 
 /// Bytes a triangle that goes in takes, and a point, whose numerators may be elsewhere.
@@ -994,7 +1004,7 @@ pub fn evaluate_in(expr: &Expr, mode: Mode) -> Result<(Solid, Stats), &'static s
     arrange(expr, mode, None, &mut Limits::default())
 }
 
-fn arrange(expr: &Expr, mode: Mode, cutters: Option<&dyn Cutters>, limits: &mut Limits) -> Result<(Solid, Stats), &'static str> {
+pub fn arrange(expr: &Expr, mode: Mode, cutters: Option<&dyn Cutters>, limits: &mut Limits) -> Result<(Solid, Stats), &'static str> {
     let mut stats = Stats::default();
     let solid = arrange_in(expr, mode, cutters, limits, &mut stats);
     limits.work = limits.work.saturating_sub(stats.work);
@@ -1277,7 +1287,7 @@ fn arrange_in(expr: &Expr, mode: Mode, cutters: Option<&dyn Cutters>, limits: &L
     cancel(&mut rims);
     let plane_of = |g: u32| &arr.tris[groups[g as usize].tri as usize].plane;
     let mut on_rim: Vec<u32> = rims.iter().map(|r| r.from).collect();
-    on_rim.sort_unstable();
+    sort_numbers(&mut on_rim);
     on_rim.dedup();
     if !rims.is_empty() {
         let around = |p: &Point| Aabb { lo: p.c.map(|c| (c - 0.01).floor() as i32), hi: p.c.map(|c| (c + 0.01).ceil() as i32) };

@@ -1,14 +1,13 @@
 //! The modeler: from a recipe, which is plain data, to a mesh. `docs/recipe.md` describes the recipe and
 //! `docs/design.md` how a model is made.
 
-#[cfg(feature = "cases")]
-pub mod bevel;
 #[cfg(feature = "boolean")]
 pub mod boolean;
 #[cfg(feature = "boolean")]
 mod bvh;
 #[cfg(feature = "cases")]
 pub mod cases;
+pub mod detail;
 pub mod exact;
 mod fast;
 mod fields;
@@ -40,6 +39,14 @@ pub struct Built {
 
 pub fn build(recipe: &str) -> Result<Built, Vec<Issue>> {
     let recipe = Recipe::read(recipe)?;
+    #[cfg(not(feature = "boolean"))]
+    if recipe.wear.is_some() || !recipe.levels.is_empty() {
+        return Err(vec![Issue { step: None, message: "this build only has plain shapes, without `wear` and `levels`".into() }]);
+    }
     let model = model::make(&recipe).map_err(|e| vec![e])?;
-    Ok(Built { mesh: mesh::mesh(&model), hash: recipe.hash, report: model.report, notes: model.notes })
+    #[allow(unused_mut)]
+    let (mut mesh, mut notes) = (mesh::mesh(&model), model.notes);
+    #[cfg(feature = "boolean")]
+    notes.extend(mesh::finish(&mut mesh, &recipe, &mut { model.limits }).map_err(|e| vec![e])?);
+    Ok(Built { mesh, hash: recipe.hash, report: model.report, notes })
 }
