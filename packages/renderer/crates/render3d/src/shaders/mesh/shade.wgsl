@@ -265,6 +265,10 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
                 depths = depths * draw.layer0.w / draw.layer1.y;
             }
             let transmittance = m.diffuse_contribution * pow(max(draw.layer2.rgb, vec3<f32>(1e-5)), vec3<f32>(depths)) * under_sheen;
+            // Coloured, it can't let what is painted under the scene through by its alpha, which is one number: it draws that itself.
+            let clearest = min(transmittance.r, min(transmittance.g, transmittance.b));
+            let under = (1.0 - ts.a) * frame.under.a * saturate((1.0 - clearest) * 16.0);
+            ts = ts + vec4<f32>(frame.under.rgb * under, under);
             let f = environment_brdf(n, v, m.specular_blended, m.specular_f90, m.roughness);
             let tf = (transmittance.r + transmittance.g + transmittance.b) / 3.0;
             let transmitted = vec4<f32>((1.0 - f) * transmittance * ts.rgb, 1.0 - (1.0 - ts.a) * tf);

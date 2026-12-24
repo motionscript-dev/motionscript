@@ -534,9 +534,10 @@ export function encodeScene3D(
         w.u(bound ? 1 : 0);
         if (bound) writePicture(w, t, colorTexels(t), textures);
     }, gpuSampler, report);
+    const glass: NonNullable<MaterialContext["glass"]> = { any: false };
     const root: ShaderScope3D = { node: "", time: scene.elapsed ?? 0 };
     const at: ShaderScope3D[] = [root];
-    const ctx = (): MaterialContext => ({ shaders, at: at[at.length - 1], textures, report });
+    const ctx = (): MaterialContext => ({ shaders, at: at[at.length - 1], textures, report, glass });
     // The node scopes the ops sit in (core puts the node id on a push's `key`).
     const scopes: string[] = [""];
     let within: NodeScope = { node: "", above: null, names: new Set(), solid: false, unknown: false };
@@ -791,5 +792,15 @@ export function encodeScene3D(
     const gone = textures?.end() ?? [];
     w.u(gone.length);
     w.words(gone);
+    const { under } = scene;
+    if (glass.any && under) {
+        if (under.color !== undefined) {
+            const [r, g, b, a = 1] = typeof under.color === "string" ? parseColor(under.color) : under.color;
+            w.color([r, g, b, a * under.opacity]);
+        }
+        else if (glass.tinted !== undefined && !env?.background) {
+            materialIssue(report, glass.tinted, "glass.tint", "Glass colours what the scene has behind it, and a canvas's `fill` where that is a plain colour. This `fill` is a picture or a pattern: where only that is behind, it shows darker and without the glass's colour. Put it into the scene, on a wide `plane3d` far back, or as the environment's background.");
+        }
+    }
     return w.result();
 }

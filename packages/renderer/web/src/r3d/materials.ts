@@ -2,7 +2,7 @@
 // material has, then what its kind has, and of a lit one's groups only those that are there.
 
 import {
-    depthNudge3D, isLitMaterial3D, isNoiseTexture3D, materialKindIssue3D, resolveLitMaterial3D,
+    depthNudge3D, isLitMaterial3D, isNoiseTexture3D, materialKindIssue3D, parseColor, resolveLitMaterial3D,
     type Color, type LitMaterial3D, type Material3D, type MaterialCommon3D, type MaterialPlacement3D, type NoiseTexture3D, type RenderIssue,
     type ResolvedLitMaterial3D, type ResolvedMaterialLayer3D, type SurfaceMaterial3D, type Texture3D, type VolumeMaterial3D,
 } from "@motionscript/core";
@@ -22,6 +22,8 @@ export interface MaterialContext {
     readonly at: ShaderScope3D;
     readonly textures: TextureTable | undefined;
     readonly report: { unsupported: Set<string>; issues?: RenderIssue[] };
+    /** What of the scene is glass, noted as it is written. */
+    readonly glass?: { any: boolean; /** The node of the first that colours what is seen through it. */ tinted?: string };
 }
 
 const SHADING: Record<ResolvedLitMaterial3D["shading"], number> = { lit: 0, unlit: 1, toon: 2 };
@@ -35,6 +37,10 @@ const PATTERN: Record<string, number> = { even: 0, noise: 1, picture: 2 };
 
 const bits = (...on: (boolean | undefined)[]) => on.reduce<number>((all, bit, i) => all | (bit ? 1 << i : 0), 0);
 
+function isWhite(color: Color | undefined): boolean {
+    return color === undefined || (typeof color === "string" ? parseColor(color) : color).slice(0, 3).every((c) => c >= 1);
+}
+
 export function writeMaterial(w: MaterialWriter, material: AnyMaterial, ctx: MaterialContext): void {
     const issue = (at: string, message: string) => materialIssue(ctx.report, ctx.at.node, at, message);
     const unknown = materialKindIssue3D(material.type);
@@ -44,6 +50,10 @@ export function writeMaterial(w: MaterialWriter, material: AnyMaterial, ctx: Mat
         for (const { at, message } of lit.issues) issue(at, message);
         writeCommon(w, SHADING[lit.shading], material as LitMaterial3D, lit.color, lit.opacity, { flat: lit.flat });
         writeLit(w, lit, ctx);
+        if (ctx.glass && lit.shading === "lit" && lit.glass.amount > 0) {
+            ctx.glass.any = true;
+            if (lit.glass.tint !== undefined || lit.maps.color || !isWhite(lit.color)) ctx.glass.tinted ??= ctx.at.node;
+        }
         return;
     }
     const m = material as Exclude<AnyMaterial, LitMaterial3D>;

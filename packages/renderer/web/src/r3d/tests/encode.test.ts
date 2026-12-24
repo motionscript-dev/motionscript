@@ -170,6 +170,19 @@ describe("what a mesh was given that it can't use", () => {
         expect(box("lime")).toEqual(['`parts.top` is "lime", which is no material, and is left out. Write `{ fill: "lime" }` for a colour.']);
     });
 
+    it("has what is painted under the scene only where there is glass to see it through", () => {
+        const words = (material: object, under?: Scene3D["under"]) => {
+            const scene = new Scene3D().draw(new Graphics3D().box({ material }));
+            scene.under = under;
+            return encodeScene3D(scene, { unsupported: new Set() }, new TextureTable(), new GeometryTable());
+        };
+        const grey = { color: "#808080", opacity: 0.5 };
+        expect(words({ coat: {} }, grey)).toEqual(words({ coat: {} }));
+        const [without, seen] = [words({ glass: {} }), words({ glass: {} }, grey)];
+        expect(seen.length).toBe(without.length + 5);
+        expect([...seen.slice(-2)]).toEqual([bits(128 / 255), bits(0.5)]);
+    });
+
     it("is told where an array is too short, and the mesh is drawn without it", () => {
         const whole = told(new Graphics3D().shape(triangle));
         expect(whole.said).toEqual([]);
