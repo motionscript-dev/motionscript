@@ -242,24 +242,36 @@ describe("AheadOfTime", () => {
         postMessage(m: { recipe?: string }) {
             if (!m.recipe) return;
             asked.push(m.recipe);
-            setTimeout(() => dies(m.recipe!) ? this.onerror?.({ preventDefault() {} }) : this.onmessage?.({ data: { told: m.recipe } }), 0);
+            setTimeout(() => dies(m.recipe!) ? this.onerror?.({ preventDefault() {} }) : this.onmessage?.({ data: { told: m.recipe } }), 1);
         }
         terminate() { this.onmessage = this.onerror = null; }
     }
-    const settle = () => new Promise((r) => setTimeout(r, 80));
+    // Everything here waits on timers alone, so a clock that only runs when told makes it the same on a busy machine.
+    const settle = () => vi.advanceTimersByTimeAsync(80);
     const made = new Set<string>();
-    const ahead = () => new AheadOfTime(async () => {
-        if (!file) throw new Error("HTTP 503");
-        return {} as WebAssembly.Module;
-    }, (key) => made.has(key), (key) => made.add(key));
+    const opened: AheadOfTime[] = [];
+    const ahead = () => {
+        const a = new AheadOfTime(async () => {
+            if (!file) throw new Error("HTTP 503");
+            return {} as WebAssembly.Module;
+        }, (key) => made.has(key), (key) => made.add(key));
+        opened.push(a);
+        return a;
+    };
     beforeEach(() => {
         asked.length = started = 0;
         made.clear();
         dies = () => false;
         file = true;
+        vi.useFakeTimers();
         vi.stubGlobal("Worker", FakeWorker);
     });
-    afterEach(() => vi.unstubAllGlobals());
+    // Also after a test that failed halfway.
+    afterEach(() => {
+        for (const a of opened.splice(0)) a.stop();
+        vi.useRealTimers();
+        vi.unstubAllGlobals();
+    });
     const box = (width: number) => `{"op":"box","width":${width}}`;
 
     it("builds many like solids that hold still, and leaves a tween to its frames", async () => {
@@ -272,7 +284,6 @@ describe("AheadOfTime", () => {
         for (let i = 50; i < 60; i++) a.ask(`{"op":"shell","thickness":${i / 100}}`, "wall|0");
         await settle();
         expect(made.size).toBe(8);
-        a.stop();
     });
 
     it("goes on after one that kills the worker, as in playback, and never asks for that again", async () => {
@@ -286,7 +297,6 @@ describe("AheadOfTime", () => {
         expect([...made]).toEqual([1, 3, 4].map(box));
         expect(asked.filter((r) => r === box(2))).toHaveLength(1);
         expect(started).toBe(2);
-        a.stop();
     });
 
     it("waits while there is no file, and makes what was asked for once there is", async () => {
@@ -301,7 +311,6 @@ describe("AheadOfTime", () => {
         a.again();
         await settle();
         expect([...made]).toEqual([1, 2].map(box));
-        a.stop();
     });
 
     it("stops trying where a page allows no such worker, until the file loads again", async () => {
@@ -319,7 +328,6 @@ describe("AheadOfTime", () => {
         a.again();
         await settle();
         expect(started).toBe(3);
-        a.stop();
     });
 
     it("may be stopped in the middle, and asked again at once", async () => {
@@ -330,13 +338,14 @@ describe("AheadOfTime", () => {
         await settle();
         expect([...made]).toEqual([box(2)]);
         a.ask(box(3), "3");
-        await new Promise((r) => setTimeout(r, 1));
+        await vi.advanceTimersByTimeAsync(0);
+        expect(asked).toContain(box(3));
         a.stop();
         await settle();
+        expect(made.has(box(3))).toBe(false);
         a.ask(box(4), "4");
         await settle();
         expect(made.has(box(4))).toBe(true);
-        a.stop();
     });
 });
 
