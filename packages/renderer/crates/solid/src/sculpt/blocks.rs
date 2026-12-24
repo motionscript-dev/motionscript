@@ -278,6 +278,7 @@ struct Work<'a> {
     known: Vec<bool>,
     lo: D3,
     size: f64,
+    hair: f64,
     /// Whether to take every shortcut that is almost sure to be right.
     quick: bool,
     /// Whether to go by how the values around a corner grow. It shows where that was wrong.
@@ -285,7 +286,8 @@ struct Work<'a> {
     wrong: bool,
 }
 
-/// What counts as outside though it is a hair inside, so that a flat side on the grid is on one side of it.
+/// What counts as outside though it is a hair inside, so that a flat side on the grid is on one side of it. In cells of
+/// the whole grid, as a finer block must see a corner as the coarser one beside it does.
 const HAIR: f64 = 1e-5;
 
 impl Work<'_> {
@@ -298,7 +300,7 @@ impl Work<'_> {
         let c: D3 = std::array::from_fn(|k| self.lo[k] + (at[k] as f64 + half) * self.size);
         let mut cost = 0;
         let (own, span) = self.acts.near(Some(list), c, half * self.size * 1.7320508076, [2.0 * self.size; 2], &mut cost);
-        let all = if span.0 > 0.0 { FAR } else if span.1 < -HAIR * self.size { -FAR } else { 0.0 };
+        let all = if span.0 > 0.0 { FAR } else if span.1 < -self.hair { -FAR } else { 0.0 };
         if all != 0.0 {
             self.fill(at, wide, all);
         } else if wide == CELLS || wide > 2 && !self.quick {
@@ -397,7 +399,7 @@ impl Work<'_> {
                 self.known[i] = true;
                 let v = self.raw(self.point([i % ROW, i / ROW % ROW, i / ROW / ROW]));
                 // Its side stays as it was told.
-                if (v.d < 0.0) == (self.val[i].d < 0.0) {
+                if (v.d < -self.hair) == (self.val[i].d < -self.hair) {
                     self.val[i] = v;
                 } else {
                     self.wrong = true;
@@ -525,6 +527,7 @@ fn tried(acts: &[Act], list: &List, grid: &Grid, lo: I3, level: u8, finer: Finer
         known: vec![false; CORNERS],
         lo: grid.at(lo),
         size,
+        hair: HAIR * grid.cell,
         quick,
         guess: quick && !again,
         wrong: false,
@@ -532,7 +535,7 @@ fn tried(acts: &[Act], list: &List, grid: &Grid, lo: I3, level: u8, finer: Finer
     w.sample(list, [0; 3], CELLS);
     let mut out = Block { verts: Vec::new(), tris: Vec::new(), inside: [0; CORNERS.div_ceil(64)], sides: [0; 6], cells: vec![u16::MAX; CELLS * CELLS * CELLS], rim: Vec::new(), faces: Vec::new() };
     for i in 0..CORNERS {
-        out.inside[i / 64] |= ((w.val[i].d < -HAIR * size) as u64) << (i % 64);
+        out.inside[i / 64] |= ((w.val[i].d < -w.hair) as u64) << (i % 64);
     }
     out.sides = std::array::from_fn(|n| {
         let (k, from) = (n / 2, n % 2 * CELLS * NEXT[n / 2]);

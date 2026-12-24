@@ -390,6 +390,8 @@ export type {
     SolidBevelOptions, SolidInsetOptions, SolidShellOptions, SolidifyOptions, SolidSubdivideOptions, SolidBendOptions, SolidTwistOptions,
     SolidTaperOptions, SolidDisplaceOptions, SolidSimplifyOptions, SolidCutawayOptions,
     SolidStepData, SolidRecipe, SolidData3D,
+    SculptShape3D, SculptEdit, SculptArg, SculptForm, SculptTube, SculptWork,
+    SculptEditOptions, SculptFormOptions, SculptLine, SculptPlace,
     Fill3D,
     Geometry3D,
     BufferGeometry3D,

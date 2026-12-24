@@ -54,6 +54,10 @@ export type {
     SolidTaperOptions, SolidDisplaceOptions, SolidSimplifyOptions, SolidCutawayOptions,
     SolidStepData, SolidRecipe, SolidData3D,
 } from "./solid/steps";
+export type {
+    SculptShape3D, SculptEdit, SculptArg, SculptForm, SculptTube, SculptWork,
+    SculptEditOptions, SculptFormOptions, SculptLine, SculptPlace,
+} from "./solid/sculpt";
 
 export {
     lerpVector3, lerpEuler3, slerpQuaternion, normalizeQuaternion,

@@ -330,6 +330,13 @@ impl Line {
         let thin = |p: &Piece, t: f64| if self.facing.is_some() { p.wide(t, 3).min(p.wide(t, 4)) } else { p.wide(t, 3) };
         self.pieces.iter().map(|p| thin(p, 0.0).max(thin(p, 1.0))).fold(0.0, f64::max)
     }
+
+    /// Of a flat one, but for ends that run out.
+    fn thinnest(&self) -> f64 {
+        let most = self.thickest();
+        let ends = self.pieces.iter().flat_map(|p| [p.wide(0.0, 4), p.wide(1.0, 4)]);
+        ends.filter(|t| *t > 0.2 * most).fold(self.most_radius(), f64::min)
+    }
 }
 
 impl Piece {
@@ -441,7 +448,8 @@ impl Form {
             Form::Torus(_, t) => 0.5 * t,
             Form::Turned(points, grown) => 0.5 * (points.iter().map(|p| p[0]).fold(0.0, f64::max) + grown),
             Form::Flat { round, .. } => edge(round[1]),
-            Form::Line(l) => 0.5 * l.most_radius(),
+            // The rim of a flat one is as sharp as it is thin, and its ends are often thinner than the rest.
+            Form::Line(l) => 0.5 * if l.facing.is_some() { l.thinnest() } else { l.most_radius() },
         }
     }
 }

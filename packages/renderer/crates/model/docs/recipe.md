@@ -169,7 +169,7 @@ On the step: `edits`; `symmetry` (`"x"`, `"y"` or `"z"`), which makes every edit
 | `name` | what it is, such as `"left_ear"`. Errors and notes say it, and it is how to find the edit again |
 | `position`, `rotation`, `scale`, `mirror` | as on a step. `points` are moved by them too |
 | `part` | the material group its surface gets. Where forms blend, the stronger one names the place. Work on the surface that names a part gives it to what it touches |
-| `onto` | `"front"`, `"back"`, `"left"`, `"right"`, `"top"` or `"bottom"`: laid on the surface as it is by then, seen from that side. Two of its three numbers are read off a picture; the third is how far it stands out of the surface. Seen from the front that is z, and -0.01 lies a little inside. Each of a line's `points` is laid on by itself. Or `"nearest"`: to the nearest place on it, for what runs around a form, such as the piping of a cushion, a belt or a collar |
+| `onto` | `"front"`, `"back"`, `"left"`, `"right"`, `"top"` or `"bottom"`: laid on the surface as it is by then, seen from that side. Two of its three numbers are read off a picture; the third is how far it stands out of the surface. Seen from the front that is z, from the left x, and so on; it counts outwards on every side, and -0.01 lies a little inside. Each of a line's `points` is laid on by itself. Or `"nearest"`: to the nearest place on it, for what runs around a form, such as the piping of a cushion, a belt or a collar |
 | `align` | with `onto`: turns its z out of the surface. A `stamp` does so by itself |
 | `once` | only here, not on the other side of `symmetry` |
 | `detail` | finer triangles around it |
@@ -198,7 +198,7 @@ Its place is a ball or an egg, `position` and `radius` (a number or three), or i
 
 | `op` | What it does |
 | --- | --- |
-| `inflate` | `amount` outwards, or inwards below 0. The most useful one: muscles, knuckles, tendons, cheeks, hollows. Without a place it is the whole surface |
+| `inflate` | `amount` outwards, or inwards below 0. The most useful one: muscles, knuckles, tendons, cheeks, hollows. It comes to the whole `amount` where that is small beside the radius, and to two thirds where it is half of it. Without a place it is the whole surface |
 | `pull` | moves what is there `by` `[x, y, z]`: a snout longer, a corner of the mouth up |
 | `pinch` | draws it together towards the middle or the line, `amount` 0 to 0.9; below 0 spreads it |
 | `flatten` | shaves off all that stands out of the plane through `position`, facing `facing`, with `blend` as the rounding of the edge. For a face right across a rock give it a `radius` that reaches past the rock, or the round end of the region shows |
