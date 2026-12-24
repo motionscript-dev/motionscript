@@ -346,7 +346,7 @@ const nodes = [
 
 ## What it costs
 
-* **Plain shapes are free.** The renderer has them built in. The first solid that is cut, joined, repeated or worked on loads the modeler, a file of 364 KB, before its frame is drawn.
+* **Plain shapes are free.** The renderer has them built in. The first solid that is cut, joined, repeated or worked on loads the modeler, a file of 376 KB, before its frame is drawn.
 * **Each step is made once** and kept. Moving a door makes the wall again and not the windows, and a scene seen before is instant.
 * **A tween that changes the solid makes it again each frame.** That is fine for a wall. When it is too slow to play, one warning names the step that takes longest. Animate the node, a material, or a count that changes a few times.
 * **Every frame has its model.** Seeking, exporting and `motionscript still` never show a half made one.

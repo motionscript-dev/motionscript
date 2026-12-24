@@ -57,7 +57,7 @@ built once and the tests fan out over that build:
   they never rebuild what the artifact holds.
   - The renderer's WASM comes from an `actions/cache` keyed on every Rust input
     (the `wasm` step's key in `ci.yml`: the crates, `Cargo.*`, `rust-toolchain.toml`, the
-    `include_str!`'d `web/src/user-shaders.ts`, `build-wasm.sh`, `wasm-env.sh`).
+    `include_str!`'d `web/src/user-shaders.ts`, `build-wasm.sh`, `build-model-wasm.sh`, `wasm-env.sh`).
     On a hit `MS_WASM_CACHED=1` makes `build-wasm.sh` skip cargo, and the job
     installs no Rust. Turbo drops variables a task does not declare, so
     `turbo.json` lists it under the build's `passThroughEnv`.
