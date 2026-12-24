@@ -1,4 +1,4 @@
-import { FINISH_PARAMS, finishWgsl, type FinishResolved } from "@motionscript/sdk"
+import { FINISH_PARAMS, finishWgsl, Mat, PLAIN_FINISH, type FinishResolved, type SurfaceMaterial3D } from "@motionscript/sdk"
 
 import { FIELD_REACH, TILE_BORDER, TILE_SIDE, TILE_TEXELS } from "./raster"
 
@@ -430,6 +430,20 @@ export function mapPrograms(finish: Pick<FinishResolved, "source"> | null | unde
       modelBase: finishedModelBase(chunk),
     }
     laid.set(finish.source, made)
+    if (finish !== PLAIN_FINISH) {
+      const plain = mapPrograms(PLAIN_FINISH)
+      for (const key of Object.keys(made) as (keyof MapPrograms)[]) plainOf.set(made[key], plain[key])
+    }
   }
   return made
+}
+
+/** Each finished program's stand-in, for a finish that does not compile. */
+const plainOf = new Map<string, string>()
+
+/** `Mat.shader` over one of {@link mapPrograms}, with its stand-in. */
+export function mapSurface(program: string, options: Parameters<typeof Mat.shader>[1]): SurfaceMaterial3D {
+  const plain = plainOf.get(program)
+  const surface = Mat.shader(program, options)
+  return plain && plain !== program ? { ...surface, fallback: Mat.shader(plain, options) } : surface
 }

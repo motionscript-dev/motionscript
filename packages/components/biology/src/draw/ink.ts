@@ -1,5 +1,5 @@
 import {
-    FINISH_PARAMS, finishUniforms, finishWgsl, Mat, seriesColor, Types, themeColor,
+    FINISH_PARAMS, finishUniforms, finishWgsl, Mat, PLAIN_FINISH, seriesColor, Types, themeColor,
     type FillResolved, type FinishResolved, type Material3D, type ShaderOptions3D, type StrokeResolved,
     // Named so the emitted types reach these through the sdk, not core.
     type Finish as _Finish,
@@ -48,6 +48,9 @@ export function outlineWeight(stroke: readonly StrokeResolved[]): number {
     return layer && flatColor(layer.fill as readonly FillResolved[])[3] > 0 ? Math.max(0, layer.weight) : 0
 }
 
+/** Each finished program's stand-in, for a finish that does not compile. */
+const plainOf = new Map<string, string>()
+
 /**
  * The passes of one shape: itself, then its outline, which is the shape again, a little larger, seen from behind. The
  * shader reads `u.line`, the outline's weight, and adds `edge(…)` to what it draws.
@@ -55,7 +58,11 @@ export function outlineWeight(stroke: readonly StrokeResolved[]): number {
 export function inkPasses(
     source: string, options: Omit<ShaderOptions3D, "uniforms"> & { readonly uniforms: Readonly<Record<string, unknown>>; readonly reach: number }, weight: number,
 ): Material3D[] {
-    const paint = (line: number, more: object) => Mat.shader(source, { ...options, uniforms: { ...options.uniforms, line }, toneMapped: false, ...more } as never) as Material3D
+    const plain = plainOf.get(source)
+    const paint = (line: number, more: object) => {
+        const shader = (program: string) => Mat.shader(program, { ...options, uniforms: { ...options.uniforms, line }, toneMapped: false, ...more } as never)
+        return (plain ? { ...shader(source), fallback: shader(plain) } : shader(source)) as Material3D
+    }
     return weight > 0 ? [paint(0, {}), paint(weight, { faces: "back", castShadow: false })] : [paint(0, {})]
 }
 
@@ -125,10 +132,15 @@ export type InkProgram = (finish?: FinishResolved | null) => string
 export function inkProgram(write: (params: string, functions: string) => string): InkProgram {
     const plain = write(INK_PARAMS, INK_WGSL)
     const finishes = new Map<string, string>()
-    return (finish) => {
-        if (!finish) return plain
+    const finished = (finish: Pick<FinishResolved, "source">) => {
         let source = finishes.get(finish.source)
         if (!source) finishes.set(finish.source, (source = write(`${INK_PARAMS}, ${FINISH_PARAMS}`, `${OUTLINE_WGSL}${finishWgsl(finish)}${FINISHED_WGSL}`)))
+        return source
+    }
+    return (finish) => {
+        if (!finish) return plain
+        const source = finished(finish)
+        if (!plainOf.has(source)) plainOf.set(source, finished(PLAIN_FINISH))
         return source
     }
 }

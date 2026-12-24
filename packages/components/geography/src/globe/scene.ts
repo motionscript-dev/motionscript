@@ -6,6 +6,7 @@ import {
     finishMaterial,
     finishUniforms,
     finishWgsl,
+    PLAIN_FINISH,
     themeColor,
     type Graphics3D,
     type FillResolved,
@@ -194,7 +195,7 @@ function drawLines(
 const finishedMaps = new Map<string, string>()
 
 /** The painted map laid on in a finish. The sea is told from the land by its colour, and stands in more shade: in some finishes only that tells them apart. */
-function finishedMap(finish: FinishResolved): string {
+function finishedMap(finish: Pick<FinishResolved, "source">): string {
     let program = finishedMaps.get(finish.source)
     if (!program) {
         program = `struct Params { sea: vec4f, ${FINISH_PARAMS} }\n${finishWgsl(finish)}
@@ -224,11 +225,12 @@ export function globeSurface(s: GlobeValues, view: GlobeView, map: SurfaceTextur
     if (finish) {
         const top = covers(s.fill) ? s.fill[s.fill.length - 1] : undefined
         const [r, g, b] = top?.type === "solid" ? top.color : [0, 0, 0]
-        return Mat.shader(finishedMap(finish), {
+        const shader = (laid: Pick<FinishResolved, "source">) => Mat.shader(finishedMap(laid), {
             uniforms: { ...finishUniforms(finish), ...(view.stage && { fxStage: view.stage }), sea: [r, g, b, top?.type === "solid" ? 1 : 0] },
             textures: { map },
             toneMapped: false,
         })
+        return { ...shader(finish), fallback: shader(PLAIN_FINISH) }
     }
     return s.shading === "flat"
         ? { type: "basic", color: [1, 1, 1, 1], map, toneMapped: false }

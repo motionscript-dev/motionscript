@@ -2,7 +2,6 @@ import {
     Geo,
     Graphics2D,
     Graphics3D,
-    Mat,
     Paint3D,
     Tex,
     Types,
@@ -47,7 +46,7 @@ import {
 } from "./model"
 import { rampOf, solidOf } from "./paint"
 import { normalizeRoute, routeLine, trimLine, type GeoRoute } from "./route"
-import { mapPrograms } from "./shaders"
+import { mapPrograms, mapSurface } from "./shaders"
 import { FRACTION, mapCommands, mapPaints, marksOf } from "./state"
 import { geoTiles } from "./tiles"
 
@@ -298,8 +297,8 @@ function drawModel(g3: Graphics3D, s: ModelValues): void {
     const { list: pieces, slopes } = piecesOf(f, terrain, depth, own)
     for (const { tile, piece } of pieces) {
         const paint = modelGround.peek(tileKey(tile.z, tile.x, tile.y))?.paint ?? NOTHING
-        g3.mesh(piece.ground, Mat.shader(drawn.program, { ...drawn.surface, uniforms: drawn.uniforms, textures: { paint, slopes, land: land ?? NOTHING }, reach: lift * f.width * 0.2 }))
-        if (piece.wall) g3.mesh(piece.wall, Mat.shader(programs.modelBase, { ...surface, uniforms: { base, relief, ...fx }, reach: lift * f.width * 0.2 }))
+        g3.mesh(piece.ground, mapSurface(drawn.program, { ...drawn.surface, uniforms: drawn.uniforms, textures: { paint, slopes, land: land ?? NOTHING }, reach: lift * f.width * 0.2 }))
+        if (piece.wall) g3.mesh(piece.wall, mapSurface(programs.modelBase, { ...surface, uniforms: { base, relief, ...fx }, reach: lift * f.width * 0.2 }))
     }
 
     const { list, tallest } = blocksOf(s, f, terrain, own)
@@ -310,7 +309,7 @@ function drawModel(g3: Graphics3D, s: ModelValues): void {
         const meters = f.meters / (f.world * 2 ** tile.z)
         g3.mesh(
             geometry,
-            Mat.shader(programs.modelBuildings, {
+            mapSurface(programs.modelBuildings, {
                 ...surface,
                 uniforms: { ...fx, wave: [-x / size, -z / size, size / far, 0], highlight, marks: marksOf(s.highlight, tile), rise, relief, tallest: Math.max(tallest, 30), meters, meter },
                 textures: { ramp },
@@ -323,7 +322,7 @@ function drawModel(g3: Graphics3D, s: ModelValues): void {
     const tree = solidOf(s.trees)
     const trees = tree[3] > 0 ? treesOf(f, terrain, own) : null
     if (trees) {
-        g3.mesh(trees, Mat.shader(programs.modelTrees, { ...surface, uniforms: { wave: [0, 0, 1 / far, 0], tree, rise, relief, meter, ...fx }, reach: f.width * 0.2 * Math.max(1, relief), faces: "both" }))
+        g3.mesh(trees, mapSurface(programs.modelTrees, { ...surface, uniforms: { wave: [0, 0, 1 / far, 0], tree, rise, relief, meter, ...fx }, reach: f.width * 0.2 * Math.max(1, relief), faces: "both" }))
     }
     drawRoute(g3, s, f, terrain, own)
 }

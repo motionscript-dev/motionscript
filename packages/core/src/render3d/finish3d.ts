@@ -5,6 +5,9 @@ import type { Material3D } from "./material";
 import { shaderSource3D } from "./shader";
 import { stageHeight } from "./stage";
 
+/** Lays the colour on flat. A kit draws its own shader in it when the finish asked for does not compile. */
+export const PLAIN_FINISH: Pick<FinishResolved, "source"> = { source: "fn finish(f: Finish) -> vec4f { return vec4f(f.color, 1.0); }" };
+
 /** The uniforms {@link finishWgsl} reads: fields for a kit's own `struct Params`. */
 export const FINISH_PARAMS = "fxInk: vec4f, fxPaper: vec4f, fxStage: f32, fxSize: f32, fxStrength: f32";
 

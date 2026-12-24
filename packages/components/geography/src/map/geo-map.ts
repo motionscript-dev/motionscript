@@ -3,7 +3,6 @@ import {
     Geo,
     Graphics2D,
     Graphics3D,
-    Mat,
     Paint,
     Scene3D,
     Shapes,
@@ -40,7 +39,7 @@ import { flight, tileKey, type TileAddress, type WorldPoint } from "./mercator"
 import { buildingColors } from "./model"
 import { rampOf, solidOf } from "./paint"
 import { normalizeRoute, routeLine, trimLine, type GeoRoute } from "./route"
-import { mapPrograms } from "./shaders"
+import { mapPrograms, mapSurface } from "./shaders"
 import { FRACTION, mapCommands, mapPaints, marksOf } from "./state"
 import { geoTiles } from "./tiles"
 import {
@@ -202,7 +201,7 @@ function drawGround(g3: Graphics3D, s: MapValues, c: MapCamera): void {
         const { x: left, z: top, size: side } = tilePlace(c, t)
         g3.mesh(
             QUAD,
-            Mat.shader(program, {
+            mapSurface(program, {
                 uniforms: {
                     ...colors,
                     ...(s.finish && { tile: placeAmong(t) }),
@@ -245,7 +244,7 @@ function drawBuildings(g3: Graphics3D, s: MapValues, c: MapCamera): void {
         const { x, z, size } = tilePlace(c, t)
         g3.mesh(
             raisedOf(mesh),
-            Mat.shader(program, {
+            mapSurface(program, {
                 uniforms: {
                     ...fx,
                     wave: [-x / size, -z / size, size / reach, 0],

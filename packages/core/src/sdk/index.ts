@@ -253,7 +253,7 @@ export { textOps, letterOps } from '../attributes';
 // How a flat colour becomes a surface, in 2D (`finishFill`) and on a mesh a component shades itself (`finishWgsl`).
 export { finishOps, finishFill } from '../attributes';
 export type { Finish, FinishDefinition, FinishResolved } from '../attributes';
-export { FINISH_PARAMS, finishMaterial, finishUniforms, finishWgsl } from '../render3d/finish3d';
+export { FINISH_PARAMS, finishMaterial, finishUniforms, finishWgsl, PLAIN_FINISH } from '../render3d/finish3d';
 export type { FinishMaterialOptions } from '../render3d/finish3d';
 export type { LetterGroup } from '../attributes';
 // When each piece of a staggered animation moves, as `staggerIn` and `staggerChildrenIn` play it.
