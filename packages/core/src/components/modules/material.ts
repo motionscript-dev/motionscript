@@ -119,6 +119,11 @@ export function whole(s: MaterialState): Material3D {
     return meshMaterial(s);
 }
 
+/** What `whole` was called in engine 1, when a mesh could have several. */
+export function single(_s: unknown): never {
+    throw new TypeError("Material has no \"single\" any more: write `Material.whole(s)`.");
+}
+
 /** A points material: the given one, or the fill's colour and picture with what a point cloud reads. */
 export function points(s: MaterialState): Material3D {
     if (s.material !== undefined && !isLitMaterial3D(s.material)) return s.material;

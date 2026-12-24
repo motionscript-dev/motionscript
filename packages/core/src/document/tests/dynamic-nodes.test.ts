@@ -225,11 +225,11 @@ describe("what a script may require", () => {
 
     it("names what is available", async () => {
         const message = await dynamicRegistry().addNodeFromSource('require("fs");').catch((error: Error) => error.message);
-        expect(message).toContain('"@motionscript/sdk/v1"');
+        expect(message).toContain('"@motionscript/sdk/v2"');
         expect(message).not.toContain("jsx");
     });
 
-    it.each(["@motionscript/sdk/component", "@motionscript/sdk/v1/component"])("resolves %s only through `modules`", async (specifier) => {
+    it.each(["@motionscript/sdk/component", "@motionscript/sdk/v1/component", "@motionscript/sdk/v2/component"])("resolves %s only through `modules`", async (specifier) => {
         const component = { seekable: true };
         const source = nodeSource("dyn-component", `Source.component = require("${specifier}");`);
         await expect(dynamicRegistry().addNodeFromSource(source))

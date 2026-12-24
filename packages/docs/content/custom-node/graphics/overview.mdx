@@ -7,7 +7,7 @@ sidebar_position: 1
 `Graphics2D` is the 2D drawing API. A node like [`Rect`](/docs/components/basic/rect) or [`Path`](/docs/components/basic/path) gives you one shape with layout and props attached. A `Graphics2D` lets you record many shapes and paints into a single list and draw them as one figure.
 
 ```tsx
-import { Graphics2D } from '@motionscript/sdk/v1';
+import { Graphics2D } from '@motionscript/sdk/v2';
 
 const g = new Graphics2D()
   .ellipse({ width: 200, height: 200 })
@@ -47,7 +47,7 @@ The list replays in order when the node draws it. Two things follow from that:
 Give a component a `render` and hand the list to its render context:
 
 ```ts
-import { component2d, Graphics2D } from '@motionscript/sdk/v1';
+import { component2d, Graphics2D } from '@motionscript/sdk/v2';
 
 export const Blob = component2d({
   key: 'blob',

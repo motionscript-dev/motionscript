@@ -11,7 +11,7 @@ Adds signed per-pixel noise — film grain. The noise lightens as often as it da
 ## Usage
 
 ```ts
-import { Rect, Fills, Effects } from '@motionscript/sdk/v1';
+import { Rect, Fills, Effects } from '@motionscript/sdk/v2';
 
 // Default: subtle static luminance noise
 Rect({ fill: Fills.image('./photo.jpg'), effects: Effects.grain() })
@@ -45,7 +45,7 @@ Grain that doesn't move reads as a **texture**, not as film — so reach for `an
 Leave it off when the render has to be deterministic (a pixel-diff test, or a frame you may re-render). With `animated` off, the field is a pure function of the pixel and `seed`, so the same frame always produces the same grain. You can still get movement by tweening `seed`, which stays locked to the timeline rather than to wall-clock time:
 
 ```tsx
-import { Effects, Fills } from '@motionscript/sdk/v1';
+import { Effects, Fills } from '@motionscript/sdk/v2';
 
 export default {
   kind: 'composition',

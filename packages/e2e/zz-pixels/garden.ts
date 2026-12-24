@@ -1,4 +1,4 @@
-import { Graphics2D, PathBuilder, Types, clamp, component2d } from "@motionscript/sdk/v1"
+import { Graphics2D, PathBuilder, Types, clamp, component2d } from "@motionscript/sdk/v2"
 
 // Scratch: the promo's pixel garden as pasted by the user (2026-11-22), unchanged.
 type Cell = [number, number]

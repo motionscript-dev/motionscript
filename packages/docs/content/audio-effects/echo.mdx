@@ -9,7 +9,7 @@ Adds a delayed, fading repeat of the signal: a feedback echo (simple delay line)
 ## Usage
 
 ```ts
-import { AudioEffects, SoundNode } from '@motionscript/sdk/v1';
+import { AudioEffects, SoundNode } from '@motionscript/sdk/v2';
 
 // Via AudioEffects builder — 300 ms delay, 40% feedback, default 50% wet mix
 SoundNode({ src: './voice.mp3', effects: AudioEffects.echo({ delay: 0.3, feedback: 0.4 }) })
@@ -35,7 +35,7 @@ SoundNode({ src: './voice.mp3', effects: [{ type: 'echo', delay: 0.3, feedback: 
 Fade the echo in to add spaciousness over time:
 
 ```ts
-import { AudioEffects, SoundNode, ramp, easeOut } from '@motionscript/sdk/v1';
+import { AudioEffects, SoundNode, ramp, easeOut } from '@motionscript/sdk/v2';
 
 // Crossfade to a wet echo over the first 3 seconds, then hold
 SoundNode({

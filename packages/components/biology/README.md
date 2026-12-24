@@ -31,7 +31,8 @@ npm install @motionscript/biology @motionscript/sdk
 | Entry | What |
 | --- | --- |
 | `@motionscript/biology` | The public surface: the three nodes, `NODES`, and the sources (`bioRegistry`, `bioUrlSource`, `bioLoaderSource`, `rcsbSource`, `BioSource`, `BioIndex`). |
-| `@motionscript/biology/v1` | The same names as of v1. A custom component imports this path, so a later major keeps it linking. |
+| `@motionscript/biology/v2` | The same names as of v2. A custom component imports this path, so a later major keeps it linking. |
+| `@motionscript/biology/v1` | The same, for components written for engine 1. |
 | `@motionscript/biology/kit` | Everything (`src/unstable.ts`): the file readers, the catalogue, the geometry and the shaders. **Unstable**: any release may change it. |
 | `@motionscript/biology/data/*` | The molecules the package ships (see [The data](#the-data)). |
 

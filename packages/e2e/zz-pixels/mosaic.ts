@@ -1,4 +1,4 @@
-import { Graphics2D, Types, component2d } from "@motionscript/sdk/v1"
+import { Graphics2D, Types, component2d } from "@motionscript/sdk/v2"
 
 // Scratch stress case: a lattice where every cell has its own colour that changes every frame (pixel fire, a sprite sheet,
 // a dissolve). `mode` 0 draws one rect+fill per cell, 1 buckets cells by palette colour (one Graphics2D per colour).

@@ -11,7 +11,7 @@ Remaps tones along a curve defined by control points. This is the same adjustmen
 ## Usage
 
 ```ts
-import { Rect, Effects } from '@motionscript/sdk/v1';
+import { Rect, Effects } from '@motionscript/sdk/v2';
 
 // Lift the shadows, roll off the highlights
 Rect({ effects: Effects.curves({ points: [[0, 0.15], [0.5, 0.55], [1, 0.9]] }) })
@@ -43,7 +43,7 @@ The curve is resampled to 33 evenly spaced values and applied per channel, linea
 Points move pairwise, so two curves with the same number of points morph smoothly. `channel` snaps at the midpoint.
 
 ```tsx
-import { Effects } from '@motionscript/sdk/v1';
+import { Effects } from '@motionscript/sdk/v2';
 
 export default {
   kind: 'composition',

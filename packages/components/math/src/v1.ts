@@ -1,2 +1,2 @@
-// `@motionscript/math/v1`: the root as of v1. A later major keeps this path working.
+// `@motionscript/math/v1`: the root as of v1, for components written for engine 1.
 export * from '.';

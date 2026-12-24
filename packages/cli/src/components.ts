@@ -8,7 +8,7 @@ import { cliVersion } from './paths.js';
 
 // A project's own node types: `components/<slug>/node.tsx` and the files beside it, the same folder a host's library
 // keeps (`library/nodes/<slug>/`), compiled here with native esbuild and registered on the engine as source. Nothing
-// is installed in the project: a component imports `@motionscript/sdk/v1` and the kits' `/v1`, which link to the
+// is installed in the project: a component imports `@motionscript/sdk/v2` and the kits' `/v2`, which link to the
 // very modules this package loaded.
 
 export const COMPONENTS_DIR = 'components';
@@ -141,7 +141,7 @@ export async function bundleComponents(components: readonly ScannedComponent[], 
             }
             for (const m of messages) {
                 const at = m.location && m.location.file !== 'entry' ? `${component.origin}/${m.location.file.replace(/^node:/, '')}:${m.location.line}:${m.location.column + 1}` : `${component.origin}/${NODE_ENTRY}`;
-                issues.push({ severity: 'error', path: at, message: m.text, fix: /is not a file of this component/.test(m.text) ? 'A component imports its own files by relative path (`./gear`) and the engine by `@motionscript/sdk/v1`.' : undefined });
+                issues.push({ severity: 'error', path: at, message: m.text, fix: /is not a file of this component/.test(m.text) ? 'A component imports its own files by relative path (`./gear`) and the engine by `@motionscript/sdk/v2`.' : undefined });
             }
         }
     }
@@ -195,10 +195,10 @@ export async function registerComponents(engine: MotionScriptServerEngine, compo
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// The design rules, as warnings: one object, few props, paint with fills and strokes, named commands, /v1 imports.
+// The design rules, as warnings: one object, few props, paint with fills and strokes, named commands, /v2 imports.
 // ---------------------------------------------------------------------------------------------------------------
 
-const STABLE = /^@motionscript\/(?:sdk\/v1(?:\/component)?|(?:biology|charts|code|geography|math)\/v1)$/;
+const STABLE = /^@motionscript\/(?:sdk\/v[12](?:\/component)?|(?:biology|charts|code|geography|math)\/v[12])$/;
 const LINKED = /^@motionscript\/(?:sdk(?:\/component)?|core(?:\/component|\/sdk)?|(?:biology|charts|code|geography|math)(?:\/kit)?|math\/tex)$/;
 const IMPORT = /\bfrom\s*(["'])([^"'\n]+)\1|\bimport\s*\(?\s*(["'])([^"'\n]+)\3|\brequire\s*\(\s*(["'])([^"'\n]+)\5/g;
 const COLOUR_PROP = /colou?r$/i;
@@ -320,10 +320,10 @@ export async function componentIssues(registered: RegisteredComponents, engine: 
                 if (specifier.startsWith('.') || STABLE.test(specifier)) continue;
                 const at = `${component.origin}/${file}:${lineOf(text, m.index ?? 0)}`;
                 if (LINKED.test(specifier)) {
-                    const versioned = specifier.replace(/^(@motionscript\/(?:sdk|biology|charts|code|geography|math))(\/component)?$/, '$1/v1$2').replace(/^@motionscript\/core(?:\/sdk)?$/, '@motionscript/sdk/v1').replace(/^@motionscript\/core\/component$/, '@motionscript/sdk/v1/component');
+                    const versioned = specifier.replace(/^(@motionscript\/(?:sdk|biology|charts|code|geography|math))(\/component)?$/, '$1/v2$2').replace(/^@motionscript\/core(?:\/sdk)?$/, '@motionscript/sdk/v2').replace(/^@motionscript\/core\/component$/, '@motionscript/sdk/v2/component');
                     issues.push({ severity: 'warning', path: at, message: `Imports "${specifier}", which moves with every release.`, ...(STABLE.test(versioned) && { fix: `Import "${versioned}".` }) });
                 } else {
-                    issues.push({ severity: 'error', path: at, message: `Imports "${specifier}", which a component cannot load: nothing is installed beside it.`, fix: 'Import the engine from "@motionscript/sdk/v1" and a kit from its "/v1"; put anything else in a file of the component.' });
+                    issues.push({ severity: 'error', path: at, message: `Imports "${specifier}", which a component cannot load: nothing is installed beside it.`, fix: 'Import the engine from "@motionscript/sdk/v2" and a kit from its "/v2"; put anything else in a file of the component.' });
                 }
             }
         }
@@ -379,7 +379,7 @@ export function componentNames(name: string): { slug: string; key: string } {
 
 /** A starting component: state, one named command and a render, painted with its own fill and stroke. */
 export function componentTemplate(key: string): string {
-    return `import { component2d, Graphics2D, Paint, Types } from "@motionscript/sdk/v1";
+    return `import { component2d, Graphics2D, Paint, Types } from "@motionscript/sdk/v2";
 
 /**
  * One object with a state of its own. Paint it with \`fill\` and \`stroke\` (an empty one is an absent part), keep the

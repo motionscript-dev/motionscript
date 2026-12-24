@@ -11,7 +11,7 @@ Applies a Gaussian blur to any node. The effect covers the entire node including
 ## Usage
 
 ```ts
-import { Rect, Effects } from '@motionscript/sdk/v1';
+import { Rect, Effects } from '@motionscript/sdk/v2';
 
 // Via Effects builder
 Rect({ effects: Effects.blur(12) })
@@ -33,7 +33,7 @@ Rect({ effects: [{ type: 'blur', radius: 12 }] })
 Tween the radius with a `to` command to create focus or defocus effects:
 
 ```tsx
-import { Effects } from '@motionscript/sdk/v1';
+import { Effects } from '@motionscript/sdk/v2';
 
 export default {
   kind: 'composition',

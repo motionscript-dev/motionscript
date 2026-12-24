@@ -9,7 +9,7 @@ Modulates the clip's amplitude with a low-frequency oscillator (LFO), creating a
 ## Usage
 
 ```ts
-import { AudioEffects, SoundNode } from '@motionscript/sdk/v1';
+import { AudioEffects, SoundNode } from '@motionscript/sdk/v2';
 
 // Via AudioEffects builder — 5 Hz pulse at 60% depth
 SoundNode({ src: './piano.mp3', effects: AudioEffects.tremolo({ rate: 5, depth: 0.6 }) })
@@ -31,7 +31,7 @@ SoundNode({ src: './piano.mp3', effects: [{ type: 'tremolo', rate: 5, depth: 0.6
 Ramp up the tremolo rate and depth over the clip:
 
 ```ts
-import { AudioEffects, SoundNode, ramp } from '@motionscript/sdk/v1';
+import { AudioEffects, SoundNode, ramp } from '@motionscript/sdk/v2';
 
 // Intensify the wobble over the first 4 seconds, then hold
 SoundNode({

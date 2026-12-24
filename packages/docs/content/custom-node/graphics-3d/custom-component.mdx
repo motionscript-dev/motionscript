@@ -17,7 +17,7 @@ A custom 3D component has three parts:
 Waves are a sum of sines. `vertex` moves the plane's vertices with the first few; `shade` takes all of them again per pixel for the normal, then mixes what is below the water with what is above it.
 
 ```ts
-import { Graphics3D, Mat, Types, component3d } from '@motionscript/sdk/v1';
+import { Graphics3D, Mat, Types, component3d } from '@motionscript/sdk/v2';
 
 const OCEAN = `
 struct Params { deep: vec4f, shallow: vec4f, height: f32, choppy: f32 }

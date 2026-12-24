@@ -11,7 +11,7 @@ Smears the node's content along a single axis, producing a linear, motion-blur-s
 ## Usage
 
 ```ts
-import { Rect, Effects } from '@motionscript/sdk/v1';
+import { Rect, Effects } from '@motionscript/sdk/v2';
 
 // Horizontal smear, 40px
 Rect({ effects: Effects.directionalBlur(40) })
@@ -37,7 +37,7 @@ Rect({ effects: [{ type: 'directionalBlur', radius: 40, angle: 0 }] })
 Animate `radius` to create a speed-up or slow-down effect:
 
 ```tsx
-import { Effects } from '@motionscript/sdk/v1';
+import { Effects } from '@motionscript/sdk/v2';
 
 export default {
   kind: 'composition',

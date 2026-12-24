@@ -53,6 +53,14 @@
     "./v1/component": {
       "types": "./dist/v1-component.d.ts",
       "default": "./dist/v1-component.js"
+    },
+    "./v2": {
+      "types": "./dist/v2.d.ts",
+      "default": "./dist/v2.js"
+    },
+    "./v2/component": {
+      "types": "./dist/v2-component.d.ts",
+      "default": "./dist/v2-component.js"
     }
   },
   "scripts": {

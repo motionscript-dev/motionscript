@@ -174,14 +174,16 @@ core but exported as a type here: named, never constructed.
 
 ### Versioned paths
 
-`./v1` and `./v1/component` are the v1 component API, today exactly `.` and
-`./component`. A custom component imports `@motionscript/sdk/v1` (and each kit's
-`@motionscript/<kit>/v1`); a bare `@motionscript/sdk` means the latest API, for
-npm users who follow the newest release. A later major keeps `/v1` working by
-shipping a v1 shim in the same engine, so a page still runs one core and
-`instanceof` holds. v1 only grows: a name may join it, but removing or renaming
-one needs v2, and core's `src/sdk/tests/v1-freeze.test.ts` fails if one goes.
-`src/tests/v1.test.ts` here checks each `/v1` path hands out what its bare path does.
+`./v2` and `./v2/component` are the v2 component API, today exactly `.` and
+`./component`. A custom component imports `@motionscript/sdk/v2` (and each kit's
+`@motionscript/<kit>/v2`); a bare `@motionscript/sdk` means the latest API, for
+npm users who follow the newest release. `./v1` is for components written for
+engine 1: the same engine, so a page still runs one core and `instanceof` holds.
+2D and audio are as they were; 3D starts again at `/v2`, and through `/v1` a 3D
+name or value that is gone throws, saying what to write instead. A version only
+grows: a name may join it, but removing or renaming one needs the next, and
+core's `src/sdk/tests/versions.test.ts` fails if one goes.
+`src/tests/versions.test.ts` here checks what each path hands out.
 
 The types and values resolve through core's built `dist/`, so nothing imports
 until core has been built. `src/tests/sdk-parity.test.ts` in core compares this
@@ -216,14 +218,14 @@ once it is handed to an engine. Calling `Gauge({ value: 0.4 })` builds one in
 code, typed by its entries. No decorators and no JSX are needed: a component
 compiles with plain TypeScript. Built into your own app, it can import the
 bare `@motionscript/sdk` and move with each release; a custom component that a
-host loads as source imports `@motionscript/sdk/v1` instead (see
+host loads as source imports `@motionscript/sdk/v2` instead (see
 [Versioned paths](#versioned-paths)). The guide is the
 [custom node docs](https://motionscript.dev/docs/custom-node/introduction).
 
 ## Loading from a CDN
 
 `dist/browser/` holds one ES module per export. Core is a peer, so the modules
-leave `@motionscript/core/sdk` and `/component` as imports, and `dist/browser/manifest.json` maps each
+leave `@motionscript/core`, `/sdk` and `/component` as imports, and `dist/browser/manifest.json` maps each
 export to its file and lists core under `peers`. An import map names
 `@motionscript/sdk` (and its subpaths) and `@motionscript/core` (and its
 subpaths) once, and every kit loaded beside them shares both.

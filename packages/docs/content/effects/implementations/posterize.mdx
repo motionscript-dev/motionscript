@@ -11,7 +11,7 @@ Quantizes each color channel into a fixed number of discrete brightness bands, f
 ## Usage
 
 ```ts
-import { Rect, Effects } from '@motionscript/sdk/v1';
+import { Rect, Effects } from '@motionscript/sdk/v2';
 
 // Default: 4 levels per channel
 Rect({ effects: Effects.posterize() })
@@ -36,7 +36,7 @@ Rect({ effects: [{ type: 'posterize', levels: 4 }] })
 Animate from many levels (near-photographic) down to few (graphic):
 
 ```tsx
-import { Effects } from '@motionscript/sdk/v1';
+import { Effects } from '@motionscript/sdk/v2';
 
 export default {
   kind: 'composition',

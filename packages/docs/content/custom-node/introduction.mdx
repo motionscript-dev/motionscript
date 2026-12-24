@@ -18,7 +18,7 @@ Both work the same way. You build a value, then hand it over in `render`.
 ## Your first custom node
 
 ```ts
-import { component2d, Graphics2D } from '@motionscript/sdk/v1';
+import { component2d, Graphics2D } from '@motionscript/sdk/v2';
 
 export const Blob = component2d({
   key: 'blob',
@@ -69,7 +69,7 @@ There is no base class to extend. A component gets behaviour by spreading a modu
 Spreading `Paint` gives your node `fill`/`stroke`/`shadow` entries, already resolved, that `Paint.draw` paints in the built-in order: shadow and fill, the children, then overlay and stroke, all trimmed by `start`/`end`:
 
 ```ts
-import { component2d, Graphics2D, Paint, Types } from '@motionscript/sdk/v1';
+import { component2d, Graphics2D, Paint, Types } from '@motionscript/sdk/v2';
 
 export const Gauge = component2d({
   key: 'gauge',
@@ -206,7 +206,7 @@ render: (ctx) => {
 If your component is really several nodes arranged together, do not draw it. Build the parts in `children`:
 
 ```ts
-import { component2d, Rect, Text, Types } from '@motionscript/sdk/v1';
+import { component2d, Rect, Text, Types } from '@motionscript/sdk/v2';
 
 export const BadgeGroup = component2d({
   key: 'badgeGroup',
@@ -302,7 +302,7 @@ A placement can also carry `rotation`, `scale`, `opacity` and `depth`, a slot th
 A bar chart node: gridlines, bars and labels, all drawn, with one entry that animates the whole thing.
 
 ```ts
-import { component2d, Fills, Graphics2D, Types } from '@motionscript/sdk/v1';
+import { component2d, Fills, Graphics2D, Types } from '@motionscript/sdk/v2';
 
 export const BarChart = component2d({
   key: 'barChart',
@@ -381,11 +381,11 @@ A node is written against `@motionscript/sdk` whether it lives in your project o
 }
 ```
 
-Import from `@motionscript/sdk/v1`, never from `@motionscript/core`, which is the engine and its host machinery as well as everything here. What a component package needs beyond that, a scene does not, so it sits on a subpath, `@motionscript/sdk/v1/component`: number formatting, text defaults, the named shape outlines and the orbit-camera lerps. A kit's components come from its own `/v1` path, such as `@motionscript/math/v1`.
+Import from `@motionscript/sdk/v2`, never from `@motionscript/core`, which is the engine and its host machinery as well as everything here. What a component package needs beyond that, a scene does not, so it sits on a subpath, `@motionscript/sdk/v2/component`: number formatting, text defaults, the named shape outlines and the orbit-camera lerps. A kit's components come from its own `/v2` path, such as `@motionscript/math/v2`.
 
-### Why `/v1`
+### Why `/v2`
 
-`/v1` names the version of the component API a node is written against, not a package version: `@motionscript/sdk` 0.4 and every later release ship `/v1`. When a release changes the component API, it adds `/v2` and keeps `/v1` working inside the same engine, so a node written today keeps building in a project that also holds nodes written against `/v2`. The bare `@motionscript/sdk` always means the newest API, for code that follows every release.
+`/v2` names the version of the component API a node is written against. When a release changes that API, it adds the next one and keeps the earlier ones working inside the same engine, so a node written today keeps building in a project that also holds newer ones. That is how a 2D or audio node written against `/v1` still works. 3D changed too much for that: a `/v1` node that uses a 3D name or value that is gone stops with an error that says what to write instead. The bare `@motionscript/sdk` always means the newest API, for code that follows every release.
 
 Code that holds a built node names its type with `NodeOf`, beside the component:
 

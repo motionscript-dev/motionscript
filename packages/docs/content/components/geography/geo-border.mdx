@@ -19,7 +19,7 @@ The node draws nothing until a source can answer for its files. Register one
 per process, before rendering:
 
 ```ts
-import { geoRegistry, geoUrlSource, geoLoaderSource } from '@motionscript/geography/v1';
+import { geoRegistry, geoUrlSource, geoLoaderSource } from '@motionscript/geography/v2';
 
 // Fetched over HTTP: serve `@motionscript/geography/data` from your own host.
 geoRegistry.use(geoUrlSource('https://cdn.example.com/geo'));

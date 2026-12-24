@@ -8,7 +8,7 @@ A dynamic node is a node type authored as a TS source string, compiled and linke
 
 | Field | Meaning | Browser default (`resolveDynamicNodes`) |
 |---|---|---|
-| `sdk` (required) | what `require("@motionscript/sdk/v1")`, `"@motionscript/sdk"`, `"motionscript"` and `"motion-script"` return, as one object | `@motionscript/core/sdk` |
+| `sdk` (required) | what `require("@motionscript/sdk/v2")` and `"@motionscript/sdk"` return, as one object; `"@motionscript/sdk/v1"`, `"motionscript"` and `"motion-script"` return its names and `V1_REMOVED`'s | `@motionscript/core/sdk` |
 | `modules` | further modules by exact specifier, own keys only, consulted after the sdk specifiers (which it cannot shadow) | none |
 | `compile` (required) | `(source) => Promise<string>`: TS to CommonJS text, called once per registration, result not validated | esbuild-wasm, loaded on its first call |
 
@@ -26,9 +26,9 @@ A dynamic node is a node type authored as a TS source string, compiled and linke
 | top-level `this` | `undefined` (strict mode) |
 | everything else | the host realm's globals and intrinsics, unchanged |
 
-`require` resolves in this order and throws for anything else (relative paths, Node built-ins, `…/jsx-runtime` and `…/jsx-dev-runtime`, a `modules` key that is not an own property such as `constructor`): the four SDK specifiers (`SDK_SPECIFIERS`) to `sdk`; an own key of `modules`. The error is `"<specifier>" isn't available to a custom node. It can require "@motionscript/sdk/v1"[, <each modules key>]; …`. `@motionscript/sdk/component` and `@motionscript/sdk/v1/component` link only when a host lists them in `modules`, as does every kit path.
+`require` resolves in this order and throws for anything else (relative paths, Node built-ins, `…/jsx-runtime` and `…/jsx-dev-runtime`, a `modules` key that is not an own property such as `constructor`): the SDK specifiers (`SDK_SPECIFIERS`, `V1_SPECIFIERS`) to `sdk`; an own key of `modules`. The error is `"<specifier>" isn't available to a custom node. It can require "@motionscript/sdk/v2"[, <each modules key>]; …`. `@motionscript/sdk/component` and its `/v1` and `/v2` link only when a host lists them in `modules`, as does every kit path.
 
-**Versioned paths.** A custom component imports `@motionscript/sdk/v1`, `@motionscript/sdk/v1/component` and `@motionscript/<kit>/v1`; a bare specifier means the latest API, for npm users who follow the newest release. While v1 is the latest, a host links each `/v1` path to the same object as its bare path. A later major ships a v1 shim inside the same engine, so a page still runs one core and `instanceof` holds; that is when `sdk` and the `/v1` entries of `modules` stop being one object. v1 only grows: `sdk/tests/v1-freeze.test.ts` fails when a v1 name leaves the sdk barrels. A kit's `/kit` path is unstable and unversioned.
+**Versioned paths.** A custom component imports `@motionscript/sdk/v2`, `@motionscript/sdk/v2/component` and `@motionscript/<kit>/v2`; a bare specifier means the latest API, for npm users who follow the newest release. While v2 is the latest, a host links each `/v2` path to the same object as its bare path. `/v1` is the same engine too, so a page still runs one core and `instanceof` holds: 2D and audio are unchanged, and what engine 1's 3D had that is gone throws with what to write instead. Whole names that left are in `V1_REMOVED` (`sdk/v1.ts`); `Geo.box`, `Mat.standard` and their like throw from the builders, on every path. A version only grows: `sdk/tests/versions.test.ts` fails when a name leaves the barrels. A kit's `/v1` and `/v2` are its root. A kit's `/kit` path is unstable and unversioned.
 
 **One key, one class per registry.** The same class again is a no-op. A different class under a held key throws unless `{ replace: true }` (the host's flag; a script cannot set it); then the class, commands and descriptor swap together, nodes already built keep the old class, and a built-in key can be replaced. A throw at any earlier step (compile, evaluate, link, export check) leaves the key as it was; the script's own top-level code may have run.
 

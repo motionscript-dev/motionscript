@@ -106,11 +106,11 @@ Every command compiles them with esbuild (cached in
 A component keeps its own pictures, video, sound and models in `assets/` beside
 `node.tsx` and imports them (`import logo from "./assets/logo.png"`): the import is
 a string to give a media prop or a fill's `src`, and the file is declared for you.
-A component imports the engine from `@motionscript/sdk/v1` and a kit from its
-`/v1` (`@motionscript/charts/v1`), which link to the very modules the command
+A component imports the engine from `@motionscript/sdk/v2` and a kit from its
+`/v2` (`@motionscript/charts/v2`), which link to the very modules the command
 loaded, so a component wrapping a chart draws the kit's own chart. `check`
 reports each one that does not compile or link, a key a kit already has, and
-warns where it breaks the design rules: an import that is not `/v1` or relative,
+warns where it breaks the design rules: an import that is not versioned (`/v2`) or relative,
 a command named `to`/`set` or after one every shape takes, a switch or colour or
 line-weight prop where a fill or stroke belongs, more than eight props, and a
 component the document never uses. Components are code: read a project you were
