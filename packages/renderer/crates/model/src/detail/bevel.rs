@@ -1002,13 +1002,13 @@ impl Pass<'_, '_> {
         let mut out = Vec::new();
         let kept = || self.rings.iter().enumerate().filter(|r| r.1.kept);
         // Networks without any of it.
-        let mut wide: FastMap<usize, (f64, usize)> = FastMap::default();
+        let mut wide = vec![(0.0f64, usize::MAX); self.rings.len()];
         for (r, ring) in kept() {
-            let e = wide.entry(self.net_of[r]).or_insert((0.0, r));
-            e.0 = e.0.max(ring.width);
+            let e = &mut wide[self.net_of[r]];
+            *e = (e.0.max(ring.width), e.1.min(r));
         }
-        let bare = |r: usize| wide[&self.net_of[r]].0 == 0.0;
-        let none: Vec<&Ring> = kept().filter(|(r, _)| self.net_of[*r] == *r || wide[&self.net_of[*r]].1 == *r).filter(|(r, _)| bare(*r)).map(|r| r.1).collect();
+        let bare = |r: usize| wide[self.net_of[r]].0 == 0.0;
+        let none: Vec<&Ring> = kept().filter(|(r, _)| self.net_of[*r] == *r || wide[self.net_of[*r]].1 == *r).filter(|(r, _)| bare(*r)).map(|r| r.1).collect();
         if let Some(r) = none.first() {
             let runs = if none.len() == 1 { "a run of edges gets".into() } else { format!("{} runs of edges get", none.len()) };
             out.push(format!("{runs} no {name} at all, {}: there is no room for one of this `width`", spot(r)));
@@ -1059,7 +1059,8 @@ fn curve(a: D3, ta: D3, b: D3, tb: D3, half_turn: f64, round: f64, steps: usize)
     (0..=steps)
         .map(|i| {
             let t = i as f64 / steps as f64;
-            let w = half_turn;
+            // Nothing of it is left where the faces turn all the way back, and the ends would be 0 / 0.
+            let w = half_turn.max(1e-4);
             let (d0, d1) = (1.0 - t + t * w, (1.0 - t) * w + t);
             let q0 = mul(add(mul(a, 1.0 - t), mul(top, t * w)), 1.0 / d0);
             let q1 = mul(add(mul(top, (1.0 - t) * w), mul(b, t)), 1.0 / d1);
