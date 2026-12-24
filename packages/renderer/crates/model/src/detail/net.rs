@@ -72,6 +72,26 @@ impl<'a> Net<'a> {
         self.start(next(h))
     }
 
+    /// Per triangle, the first one its UVs run on from without a seam.
+    pub fn charts(&self) -> Vec<u32> {
+        let mut root: Vec<u32> = (0..self.tris.len() as u32).collect();
+        fn find(root: &mut [u32], mut i: u32) -> u32 {
+            while root[i as usize] != i {
+                root[i as usize] = root[root[i as usize] as usize];
+                i = root[i as usize];
+            }
+            i
+        }
+        for (h, o) in self.twin.iter().enumerate().filter(|(h, o)| *h < **o as usize) {
+            let [a, b] = [h / 3, *o as usize / 3].map(|t| [self.start(h), self.end(h)].map(|p| self.s.look(self.of[t] as usize, p).uv));
+            if dist2(a[0], b[0]).max(dist2(a[1], b[1])) <= 1e-3 * dist2(a[0], a[1]) {
+                let (a, b) = (find(&mut root, h as u32 / 3), find(&mut root, o / 3));
+                root[a.max(b) as usize] = a.min(b);
+            }
+        }
+        (0..root.len() as u32).map(|i| find(&mut root, i)).collect()
+    }
+
     /// As it is shaded.
     pub fn normal(&self, t: usize, p: D3) -> D3 {
         self.s.look(self.of[t] as usize, p).normal

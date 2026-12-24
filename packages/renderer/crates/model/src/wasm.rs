@@ -7,7 +7,7 @@ use crate::{Built, Issue};
 
 pub struct Outcome {
     built: Option<Built>,
-    /// JSON: `{"parts": [...], "notes": [{"step", "message"}], "issues": [...], "hash": "..."}`.
+    /// See `told`.
     text: String,
 }
 
@@ -25,35 +25,11 @@ pub extern "C" fn reserve(bytes: usize) -> *mut u8 {
 pub unsafe extern "C" fn build(at: *mut u8, bytes: usize) -> *mut Outcome {
     let recipe = unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(at, bytes)) };
     let built = match std::str::from_utf8(&recipe) {
-        Ok(text) => crate::build(text),
+        Ok(text) => crate::build_kept(text),
         Err(_) => Err(vec![Issue { step: None, message: "the recipe is not UTF-8".into() }]),
     };
-    let (parts, notes, issues, hash) = match &built {
-        Ok(b) => (&b.mesh.parts[..], &b.notes[..], &[][..], b.hash),
-        Err(e) => (&[][..], &[][..], &e[..], 0),
-    };
-    let list = |i: &[Issue]| {
-        i.iter()
-            .map(|i| format!(r#"{{"step":{},"message":{}}}"#, i.step.as_deref().map_or("null".into(), quoted), quoted(&i.message)))
-            .collect::<Vec<_>>()
-            .join(",")
-    };
-    let parts = parts.iter().map(|p| quoted(p)).collect::<Vec<_>>().join(",");
-    let text = format!(r#"{{"parts":[{parts}],"notes":[{}],"issues":[{}],"hash":"{hash:032x}"}}"#, list(notes), list(issues));
+    let text = crate::told(&built);
     Box::into_raw(Box::new(Outcome { built: built.ok(), text }))
-}
-
-fn quoted(s: &str) -> String {
-    let mut out = String::from("\"");
-    for c in s.chars() {
-        match c {
-            '"' | '\\' => out.extend(['\\', c]),
-            c if c < ' ' => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
 }
 
 /// Fills `out` with six pairs of address and length: positions, normals, UVs, indices, groups (start, count and part

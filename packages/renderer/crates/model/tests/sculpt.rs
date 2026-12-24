@@ -190,7 +190,7 @@ fn a_small_edit_gives_the_mesh_of_a_whole_build() {
     let (mut made_, mut used) = (0, 0);
     for seed in var("SEED", 1)..var("SEED", 1) + var("CASES", 12) {
         for kind in 0..SCULPTED.len() {
-            let mut kept = Kept::default();
+            let mut kept = Kept::new(1 << 30);
             // The same edits, one more each time, and then one less.
             for count in [3, 4, 5, 4, 5] {
                 let s = read(&sculpted(kind, seed, count, 0.03));

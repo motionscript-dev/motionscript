@@ -329,15 +329,7 @@ impl Renderer3D {
             let whole = (0, (0, if mesh.is_some() { mesh_count } else { g.count }));
             let mut parts: Vec<(usize, (u32, u32))> = vec![whole];
             if !d.parts.is_empty() && !lines && !g.groups.is_empty() {
-                parts.clear();
-                for grp in &g.groups {
-                    let material = d.parts.iter().position(|p| *p == grp.part).map_or(0, |i| i + 1);
-                    let count = grp.count.min(g.count.saturating_sub(grp.start));
-                    match parts.last_mut() {
-                        Some((m, (start, n))) if *m == material && *start + *n == grp.start => *n += count,
-                        _ => parts.push((material, (grp.start, count))),
-                    }
-                }
+                parts = part_ranges(&g.groups, &d.parts, g.count);
             }
 
             let stand = match (&r.instances[..], g.bounds) {
@@ -522,4 +514,44 @@ impl Renderer3D {
         readers.sort_by(back_to_front);
         Draws { instances, uniforms, opaque, readers, transparent, casters, staged, pending, meshes, uses }
     }
+}
+
+/// Which material draws which run of indices: 0 is the mesh's own, for whatever no part covers too, and 1 on are
+/// those of `named`.
+fn part_ranges(groups: &[Group], named: &[String], count: u32) -> Vec<(usize, (u32, u32))> {
+    // As good as sorted always.
+    let mut order: Vec<&Group> = Vec::with_capacity(groups.len());
+    for g in groups {
+        let at = order.iter().rposition(|o| o.start <= g.start).map_or(0, |i| i + 1);
+        order.insert(at, g);
+    }
+    let mut out: Vec<(usize, (u32, u32))> = Vec::new();
+    let mut put = |material: usize, start: u32, n: u32| match out.last_mut() {
+        _ if n == 0 => {}
+        Some((m, (from, had))) if *m == material && *from + *had == start => *had += n,
+        _ => out.push((material, (start, n))),
+    };
+    let mut done = 0;
+    for g in order {
+        let (start, end) = (g.start.min(count), g.start.saturating_add(g.count).min(count));
+        put(0, done, start.saturating_sub(done));
+        put(named.iter().position(|p| *p == g.part).map_or(0, |i| i + 1), start, end - start);
+        done = done.max(end);
+    }
+    put(0, done, count - done);
+    out
+}
+
+#[test]
+fn what_no_part_covers_is_drawn_with_the_meshs_own_material() {
+    let of = |groups: &[(u32, u32, &str)]| {
+        let groups: Vec<Group> = groups.iter().map(|&(start, count, part)| Group { start, count, part: part.into() }).collect();
+        part_ranges(&groups, &["lid".into()], 12)
+    };
+    assert_eq!(of(&[(0, 6, "lid")]), [(1, (0, 6)), (0, (6, 6))]);
+    assert_eq!(of(&[(3, 3, "lid")]), [(0, (0, 3)), (1, (3, 3)), (0, (6, 6))]);
+    assert_eq!(of(&[(6, 6, "lid"), (0, 6, "side")]), [(0, (0, 6)), (1, (6, 6))]);
+    assert_eq!(of(&[(0, 3, "a"), (3, 9, "b")]), [(0, (0, 12))]);
+    assert_eq!(of(&[(0, 90, "lid"), (20, 5, "lid")]), [(1, (0, 12))]);
+    assert_eq!(of(&[]), [(0, (0, 12))]);
 }

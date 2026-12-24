@@ -737,6 +737,35 @@ fn distance_changes_nothing() {
     }
 }
 
+/// UVs of a unit box are metres, so on what is made of unit boxes a picture must be as big and as square on the bevels.
+#[test]
+fn a_bevel_carries_its_side_s_uvs_on_unbent() {
+    let boxes = [
+        r#""a":{"op":"box","width":1,"height":1,"depth":1},"r":{"op":"bevel","of":"a","width":0.1,"segments":3}"#,
+        // Level tops, a step in front: strips that meet beside a facet that isn't theirs.
+        r#""a":{"op":"box","width":1,"height":1,"depth":1},"b":{"op":"box","width":1,"height":1,"depth":1,"position":[0.8,0,0.3]},"u":{"op":"union","of":["a","b"]},"r":{"op":"bevel","of":"u","width":0.05,"segments":3}"#,
+    ];
+    for nodes in boxes {
+        let m = ms_model::build_kept(&format!(r#"{{"v":1,"root":"r","nodes":{{{nodes}}}}}"#)).unwrap().mesh;
+        let (mut all, mut off) = (0.0, 0.0);
+        for t in m.indices.as_chunks::<3>().0 {
+            let p = t.map(|i| m.positions[i as usize].map(|v| v as f64));
+            let q = t.map(|i| m.uvs[i as usize].map(|v| v as f64));
+            let (e, f) = (sub(p[1], p[0]), sub(p[2], p[0]));
+            let ([a, b], [c, d]) = ([q[1][0] - q[0][0], q[1][1] - q[0][1]], [q[2][0] - q[0][0], q[2][1] - q[0][1]]);
+            let det = a * d - b * c;
+            let u = mul(sub(mul(e, d), mul(f, b)), 1.0 / det);
+            let v = mul(sub(mul(f, a), mul(e, c)), 1.0 / det);
+            let area = len(cross(e, f)) / 2.0;
+            all += area;
+            if !((len(u) - 1.0).abs() < 0.2 && (len(v) - 1.0).abs() < 0.2 && dot(u, v).abs() < 0.2) {
+                off += area;
+            }
+        }
+        assert!(off / all < 0.01, "{:.1}% of it is out of shape: {nodes}", off / all * 100.0);
+    }
+}
+
 /// This has an edge whose faces turn back onto each other, where a bevel's arc has no middle.
 #[test]
 fn looks_are_numbers() {

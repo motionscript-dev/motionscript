@@ -4,7 +4,7 @@
 // host's `loadBytes` (a plain fetch by default), so a local store is honoured;
 // images through its `ImageDecoder` (the browser's by default).
 
-import { type AssetCatalog, type Canvas3DResourceKind, type Disposer, type EnvironmentData3D, type Look3D, type Size2D, StorageAdapter } from "@motionscript/core";
+import { type AssetCatalog, type Canvas3DResourceKind, type Disposer, type EnvironmentData3D, type Look3D, type Size2D, type Solid, StorageAdapter } from "@motionscript/core";
 import type { VideoFrames } from "../adapter/context";
 import { assetKey, type Decoded } from "../adapter/driver";
 import type { Panorama } from "../doc";
@@ -13,7 +13,10 @@ import { decodeExr } from "../r3d/exr";
 import { type ModelFile, readGltf } from "../r3d/gltf";
 import { decodeHdr, type FloatImage, floatKind, lightOnly, linearOf, panoramaOf } from "../r3d/hdr";
 import { encodeLook3D } from "../r3d/looks";
+import type { BuildSolid } from "../r3d/modeler";
+import { type LetterShaper, SolidStore } from "../r3d/solid-store";
 import { Sky } from "../r3d/sun";
+import type { OutlineShaper } from "../svg/text-outlines";
 import { pixelsOf } from "../native/recorder";
 import { browserImages, type DecodedSource, type ImageDecoder, type VectorImage } from "./images";
 import { VideoReader } from "./video";
@@ -73,6 +76,10 @@ export interface Shaper {
     register_font(bytes: Uint8Array, family: string): number;
     measure_text(text: string, size: number, family: string, weight: number, letterSpacing: number, slant: number): Float32Array;
     text_block(text: string, runs: Float32Array, families: string, fontSize: number, minFontSize: number, lineHeight: number, align: number, valign: number, wrap: boolean, width: number, height: number): Float32Array;
+    /** Letters as paths; without it an SVG has its text as text, and a solid no letters. */
+    text_outlines?: OutlineShaper["text_outlines"];
+    /** The WASM `merge_rings`, where a host has its own. */
+    merge_rings?(points: Float32Array, counts: Uint32Array): ArrayLike<number>;
 }
 
 export interface StorageOptions {
@@ -86,6 +93,8 @@ export interface StorageOptions {
     videos?: VideoOpener;
     /** The text shaper this adapter's fonts feed; defaults to the WASM `MsText`, which needs the renderer's WASM loaded. */
     createShaper?: () => Shaper;
+    /** The solid modeler; defaults to its WASM file, loaded when a frame needs it. */
+    buildSolid?: BuildSolid;
 }
 
 const sharedLoaders = new WeakMap<LoadBytes, LoadBytes>();
@@ -126,6 +135,9 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
     private floats = new Map<string, FloatImage | Sky>();
     private cubes = new Map<string, Sky>();
     private models = new Map<string, ModelFile>();
+    readonly solids: SolidStore;
+    /** Set by `shaperFor`, whose fonts are this adapter's. */
+    letters: LetterShaper | null = null;
     private audioData = new Map<string, Promise<ArrayBuffer>>();
     /** Loads in flight, so a second ask joins the first (font weights share a family's files). */
     private imageLoads = new Map<string, Promise<void>>();
@@ -144,6 +156,7 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
         this.decoder = options.images ?? browserImages;
         this.opener = options.videos;
         this.createShaper = options.createShaper;
+        this.solids = new SolidStore({ letters: () => this.letters, playing: () => this.playing, build: options.buildSolid });
     }
 
     /** The session's viewport, in scene units. */
@@ -242,6 +255,14 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
         }
     }
 
+    override loadModeler(): Promise<void> {
+        return this.solids.load();
+    }
+
+    override prepareSolid(solid: Solid, slot?: string): void {
+        this.solids.prepare(solid, slot);
+    }
+
     model(src: string): ModelFile | null {
         return this.models.get(assetKey(src)) ?? null;
     }
@@ -332,6 +353,7 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
     /** A render starts: what an earlier one drew without is no longer wanted. */
     beginPass(): void {
         this.pass++;
+        this.solids.begin();
         this.pending.clear();
     }
 

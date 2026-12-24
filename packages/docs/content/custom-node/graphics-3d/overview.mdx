@@ -49,13 +49,14 @@ export default {
 
 Moving the `Group3D` moves everything under it, so a rig animates as one thing.
 
-There are 22 node types in all: the viewport (`Canvas3D`), a group, the meshes, and the drawables that are not meshes. The camera, lights, fog and environment are not nodes but props of the viewport. The pages that follow cover them in the order you meet them.
+There are 23 node types in all: the viewport (`Canvas3D`), a group, the meshes, and the drawables that are not meshes. The camera, lights, fog and environment are not nodes but props of the viewport. The pages that follow cover them in the order you meet them.
 
 | Page | Covers |
 |---|---|
 | [Canvas3D](./canvas3d) | The viewport: its props, the stage, paint order, 3D through other shapes |
 | [Scene setup](./scene) | The stage's camera, `lights`, environment and fog, and the render settings that are `Canvas3D` props |
 | [Objects](./objects) | Meshes, groups, instances, lines, points, sprites and models |
+| [Solids](./solids) | Building your own objects: shapes cut, joined, repeated and bevelled, letters, named parts, callouts |
 | [Materials and textures](./materials) | The `fill` shorthand, `Mat`, `Tex`, and what the shorthand leaves out |
 | [Animating](./animating) | `to`, variables, cameras, and what is cheap to change |
 | [2D on 3D](./surfaces) | `Tex.surface`: 2D content as a texture |
@@ -162,7 +163,7 @@ A line `weight` above `1` is also ignored by most WebGL implementations, with no
 
 ## What is cheap to animate
 
-Transforms, material values and light values are written in place every frame, so they cost nothing. **Geometry parameters are not**: the underlying geometries are immutable, so tweening a `radius` rebuilds the mesh each frame. Scale the object instead:
+Transforms, material values and light values are written in place every frame, so they cost nothing. **Geometry parameters are not**: a tween of a `radius` makes the mesh again each frame. Scale the object instead:
 
 ```ts
 // expensive: rebuilds the box every frame

@@ -54,7 +54,7 @@ fn a_short_list_says_the_same_as_all_edits() {
         }
     }
     println!("{inside} points near a surface, {left} edits looked at of {all}");
-    assert!(inside > 1000);
+    assert!(inside as u64 > 25 * cases);
 }
 
 /// Counts what is inside, point by point, with all edits.

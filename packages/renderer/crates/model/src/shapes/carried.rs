@@ -1,14 +1,14 @@
 //! Outlines carried through space: sweeps and lofts.
 
 use super::curve::{Curve, carry, up_beside, ups_beside};
-use super::outline::{area, regions};
-use super::skin::{Ring, SMOOTH, Section, caps_of, walls};
+use super::outline::{Region, area, crosses, fill, regions};
+use super::skin::{Ring, SMOOTH, Section, walls};
 use super::{Shape, Source, face};
 use crate::fast::sort_ids;
 use crate::math::*;
 
 /// Rows of whole regions, with their ends closed.
-fn skin(m: &mut Source, region: &[Vec<D2>], rows: &[Affine], sharp: &[bool], capped: bool) -> Result<(), String> {
+fn skin(m: &mut Source, (region, tris): &Region, rows: &[Affine], sharp: &[bool], capped: bool) {
     let mut v = vec![0.0];
     (1..rows.len()).for_each(|i| v.push(v[i - 1] + len(sub(rows[i].at, rows[i - 1].at))));
     let put = |a: &Affine, p: &D2| a.point([p[0], p[1], 0.0]);
@@ -17,17 +17,15 @@ fn skin(m: &mut Source, region: &[Vec<D2>], rows: &[Affine], sharp: &[bool], cap
         walls(m, &Ring::of(ring), &rows, &v, sharp);
     }
     if capped {
-        let tris = caps_of(region)?;
         for (f, a, way) in [(face::START, &rows[0], -1.0), (face::END, &rows[rows.len() - 1], 1.0)] {
             if a.column(0) == [0.0; 3] {
                 continue; // Drawn out to a point.
             }
             let flat: Vec<D2> = region.iter().flatten().copied().collect();
             let points: Vec<D3> = flat.iter().map(|p| put(a, p)).collect();
-            m.flat(f, &points, &flat, &tris, mul(cross(a.column(0), a.column(1)), way));
+            m.flat(f, &points, &flat, tris, mul(cross(a.column(0), a.column(1)), way));
         }
     }
-    Ok(())
 }
 
 /// The outline's y is kept as near to up as the path allows.
@@ -103,7 +101,7 @@ pub fn sweep(shape: &Shape) -> Result<Source, String> {
         .collect();
     let mut m = Source::default();
     for region in regions(outline)? {
-        skin(&mut m, &region, &rows, &sharp, *capped && !*closed)?;
+        skin(&mut m, &region, &rows, &sharp, *capped && !*closed);
     }
     Ok(m)
 }
@@ -172,7 +170,7 @@ pub fn loft(sections: &[Section], smooth: bool, segments: u32, capped: bool) -> 
             if sections[i].outline.is_nothing() {
                 continue;
             }
-            let tris = caps_of(std::slice::from_ref(&flat[i]))?;
+            let tris = fill(&[&flat[i]]).map_err(crosses)?;
             m.flat(f, &rows[i], &flat[i], &tris, mul(facing(i), way));
         }
     }

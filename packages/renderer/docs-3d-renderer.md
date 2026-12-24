@@ -321,7 +321,7 @@ material    (v11) u kind (0 lit 1 unlit 2 toon 3 normal 4 depth 5 points 6 line 
 lit         f roughness, f metalness, colour emission, f its strength, f environment, f ior, u groups, then each there is:
             0 maps | 1 f normal, f occlusion, f height, f level | 2 coat f amount, f roughness |
             3 sheen colour, f amount, f roughness | 4 glass f amount, f thickness, colour tint, f tintDepth |
-            5 brushed f amount, f angle (deg) | 6 film f amount, f ior, f thickness*2 | 7 mirror f amount, f fade |
+            5 brushed f amount, f angle (deg), f 1 where its map's green points the way v runs, else -1 | 6 film f amount, f ior, f thickness*2 | 7 mirror f amount, f fade |
             8 layers | 9 ramp picture
 maps        u projection (0 uv 1 object 2 world) | 16 where uvs are wanted in metres, f rows (a b c, d e f), f sharpness,
             u which pictures (bits: color normal emission height occlusion roughness metalness opacity brushed film),
@@ -463,6 +463,39 @@ sun when that is within 6°, above the horizon and at least 8% of all the pictur
 all that too, and as small as a low sun, so it counts as one. `lightOnly` has made infinite and NaN texels light by then. Its texels take the colour of
 the ring around it, and its light is what the whole picture lost by that, measured before the upload clamps it to half floats: a brighter sun than 65504 lights more this way than left in. The renderer adds it as a directional light that casts a shadow (`Light::sky_sun`), turned and dimmed
 with its environment.
+
+## Solids
+
+Core hands a `Solid` over as steps; nothing in core makes a mesh of them.
+
+- **One plain shape** (`Solid.plain()`) goes in the stream as its numbers, and `ms-model`, linked into the renderer
+  without its `boolean` feature, makes it there. No scene of plain shapes loads anything more.
+- **Anything else** needs the modeler: `crates/model` as a WASM file of its own (`ms_model.wasm`), or in the Node addon
+  (`buildSolid`). `declare3DResources` declares it as a loader, so a frame waits for the *file* as it does for a font.
+  It never waits for a mesh: the encoder asks `SolidStore` (`web/src/r3d/solid-store.ts`), which makes one there and
+  then if it has none. So a seek, a still and an export always show the finished solid.
+- **Letters** in an outline are shaped by the host's `MsText` at 100 px, flattened, joined (`merge_rings`) and put in the recipe as points.
+
+Meshes are kept for the page by their recipe, 256 MB of them (`SolidCache`), and the renderer keeps its buffers for as
+long as a scene draws the same mesh object (`GeometryTable`). Inside the modeler every cut and every detail step is
+kept too, 128 MB of them (`crates/model/docs/design.md`). In Node the addon's buffers are freed when the event loop
+turns, so a server turns it once after each still.
+
+In a mesh with `parts`, triangles outside every part take the mesh's own material, in the picture and in a GLB.
+
+In a page, a solid whose turn comes soon is made ahead in a worker (`AheadOfTime`), which gets the compiled module.
+It is a head start and nothing more: it leaves tweens alone (more than three recipes that differ in their numbers), a
+page that forbids such workers loses nothing but time, and Node has none. They are counted for each place a node draws
+a solid at (`prepareSolid`'s `slot`), so eight buildings that hold still are all made. A recipe that kills the worker is
+not sent again and the others get a new one; without the file, or after three workers that never answered, it waits until
+a modeler has loaded.
+
+What the modeler says of a step becomes a render issue with the step's path as its author built it
+(`subtract > cut 2: window (box), height: …`), on the node that draws it. While playing, a slot that is built anew five
+frames in a row, at more than 16 ms each, is told once what changes and what to animate instead.
+
+What only the GPU's side finds (`scene3d_issues`) draws the scenes that wait first, so that a still and `layout()` have
+it too, though they ask before anything is presented.
 
 ## Environments
 

@@ -34,6 +34,10 @@ name = "basics"
 required-features = ["cases"]
 
 [[test]]
+name = "cache"
+required-features = ["cases"]
+
+[[test]]
 name = "detail"
 required-features = ["cases"]
 

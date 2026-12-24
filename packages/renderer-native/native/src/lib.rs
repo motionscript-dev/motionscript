@@ -464,9 +464,84 @@ impl Text {
     }
 
     #[napi]
+    #[allow(clippy::too_many_arguments)]
+    pub fn text_outlines(
+        &mut self,
+        text: String,
+        runs: &[f32],
+        families: String,
+        font_size: f64,
+        min_font_size: f64,
+        line_height: f64,
+        align: u32,
+        valign: u32,
+        wrap: bool,
+        width: f64,
+        height: f64,
+        decorations: &[u8],
+        path: &[f32],
+        letters: &[f32],
+    ) -> Vec<f64> {
+        to_f64(self.inner.text_outlines(
+            &text, runs, &families, font_size as f32, min_font_size as f32, line_height as f32, align, valign, wrap, width as f32, height as f32, decorations, path, letters,
+        ))
+    }
+
+    #[napi]
     pub fn text_on_path(&mut self, text: String, runs: &[f32], families: String, line_height: f64, align: u32, points: &[f32]) -> Vec<f64> {
         to_f64(self.inner.text_on_path(&text, runs, &families, line_height as f32, align, points))
     }
+}
+
+/// The WASM `merge_rings`.
+#[napi]
+pub fn merge_rings(points: &[f32], counts: &[u32]) -> Vec<f64> {
+    to_f64(ms_renderer::merged_rings(points, counts))
+}
+
+/// What the modeler made of a recipe: no buffers where `told` has issues.
+#[napi(object)]
+pub struct Solid {
+    pub positions: Float32Array,
+    pub normals: Float32Array,
+    pub uvs: Float32Array,
+    pub indices: Uint32Array,
+    /// Start, count and part of each run of indices.
+    pub groups: Uint32Array,
+    /// JSON, as the modeler's WASM file says it.
+    pub told: String,
+}
+
+#[napi]
+pub fn build_solid(recipe: String) -> Solid {
+    let built = ms_model::build_kept(&recipe);
+    let told = ms_model::told(&built);
+    let mesh = built.map(|b| b.mesh).unwrap_or_default();
+    Solid {
+        positions: Float32Array::new(mesh.positions.into_flattened()),
+        normals: Float32Array::new(mesh.normals.into_flattened()),
+        uvs: Float32Array::new(mesh.uvs.into_flattened()),
+        indices: Uint32Array::new(mesh.indices),
+        groups: Uint32Array::new(mesh.groups.iter().flat_map(|g| [g.start, g.count, g.part]).collect()),
+        told,
+    }
+}
+
+/// How a mesh's UVs lie on it, four numbers a vertex: metres in a unit of u and of v, and how far each goes around once
+/// where it closes (0 where it doesn't). `unit`: how long a unit along each of its axes is.
+#[napi]
+pub fn measure_uvs(positions: &[f32], normals: &[f32], uvs: &[f32], indices: &[u32], unit: Vec<f64>) -> Float32Array {
+    let mut m = ms_render3d::geometry::MeshData {
+        positions: positions.as_chunks().0.to_vec(),
+        normals: normals.as_chunks().0.to_vec(),
+        uvs: uvs.as_chunks().0.to_vec(),
+        indices: Some(indices.to_vec()),
+        ..Default::default()
+    };
+    m.sound();
+    let axis = |i: usize| unit.get(i).map_or(1.0, |v| *v as f32);
+    let laid = ms_render3d::charts::measure(&m, [axis(0), axis(1), axis(2)].into());
+    Float32Array::new(laid.verts.iter().flat_map(|v| [v.scale[0], v.scale[1], v.turn[0], v.turn[1]]).collect())
 }
 
 /// Validates a user shader without a device (`kind` 0 = fill, 1 = effect, 11 = brush); the WASM `validate_shader`'s JSON.

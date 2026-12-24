@@ -1,6 +1,6 @@
-import { native, type NativeRendererHandle, type NativeText, type PassTime, type Pixels, type VideoEncoderChoice, type VideoExportAudio, type VideoExportOptions } from "./native.js";
+import { native, type BuiltSolid, type NativeRendererHandle, type NativeText, type PassTime, type Pixels, type VideoEncoderChoice, type VideoExportAudio, type VideoExportOptions } from "./native.js";
 
-export type { PassTime, Pixels, VideoEncoderChoice, VideoExportAudio, VideoExportOptions } from "./native.js";
+export type { BuiltSolid, PassTime, Pixels, VideoEncoderChoice, VideoExportAudio, VideoExportOptions } from "./native.js";
 
 const INITIAL_DELTA_WORDS = 1 << 16;
 
@@ -265,11 +265,35 @@ export class MsText {
         return Float32Array.from(this.t.glyphPath(font, glyph, size, weight));
     }
 
+    text_outlines(
+        text: string, runs: Float32Array, families: string, fontSize: number, minFontSize: number, lineHeight: number, align: number, valign: number,
+        wrap: boolean, width: number, height: number, decorations: Uint8Array, path: Float32Array, letters: Float32Array,
+    ): Float32Array {
+        return Float32Array.from(this.t.textOutlines(text, runs, families, fontSize, minFontSize, lineHeight, align, valign, wrap, width, height, decorations, path, letters));
+    }
+
+    merge_rings(points: Float32Array, counts: Uint32Array): number[] {
+        return native.mergeRings(points, counts);
+    }
+
     text_on_path(text: string, runs: Float32Array, families: string, lineHeight: number, align: number, points: Float32Array): Float32Array {
         return Float32Array.from(this.t.textOnPath(text, runs, families, lineHeight, align, points));
     }
 
     free(): void {}
+}
+
+/** What the solid modeler makes of a recipe (crates/model), as `@motionscript/renderer`'s host takes it. */
+export function buildSolid(recipe: string): BuiltSolid {
+    return native.buildSolid(recipe);
+}
+
+/**
+ * How a mesh's UVs lie on it, four numbers a vertex: metres in a unit of u and of v, and how far each goes around once
+ * where it closes (0 where it doesn't). `unit`: how long a unit along each of its axes is.
+ */
+export function measureUvs(positions: Float32Array, normals: Float32Array, uvs: Float32Array, indices: Uint32Array, unit: readonly [number, number, number] = [1, 1, 1]): Float32Array {
+    return native.measureUvs(positions, normals, uvs, indices, [...unit]);
 }
 
 /** The WASM `validate_shader`: user WGSL (`kind` 0 = fill, 1 = effect, 11 = brush) checked without a device, as JSON. */

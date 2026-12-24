@@ -4,6 +4,7 @@ import { plainVideoEncoding, resolveVideoEncoding, type ExportParams } from "../
 import { formatSpec } from "../formats";
 import { mixTimelineAudioInPage } from "../mix-timeline-audio";
 import { exportGeometry, exportSupersample, planChunks, runLanes } from "@motionscript/runtime";
+import { wasmOf } from "../renderer";
 import type { ExportLane, SegmentSpec } from "./lane";
 
 export interface ParallelExportParams extends Omit<ExportParams, "frames" | "returnBytes" | "filename"> {
@@ -52,7 +53,7 @@ export async function exportVideoParallel(params: ParallelExportParams): Promise
     const mixed = includeAudio
         ? mixTimelineAudioInPage({
             document: project, registry, manifest, sampleRate: audio.sampleRate,
-            rendererWasmUrl: params.rendererWasmUrl,
+            ...wasmOf(params),
         })
         : Promise.resolve(null);
     mixed.catch(() => {});

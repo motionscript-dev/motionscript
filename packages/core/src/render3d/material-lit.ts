@@ -511,8 +511,19 @@ function list(names: readonly string[], word = "and", quote = "`"): string {
     return quoted.length < 2 ? quoted.join("") : `${quoted.slice(0, -1).join(", ")} ${word} ${quoted[quoted.length - 1]}`;
 }
 
+const BASICS = new Set(["type", "fill", "roughness", "metalness", "opacity", "emission", "emissionStrength"]);
+
+/** Whether `material` has a colour and numbers and nothing else, so that there is nothing to look for in it. */
+export function isBasicLit(material: LitMaterial3D): boolean {
+    const { fill } = material;
+    if (fill !== undefined && !(typeof fill === "string" ? isColorString(fill) : Array.isArray(fill) && fill.every((c) => typeof c === "number"))) return false;
+    for (const key in material) if (!BASICS.has(key) && material[key as keyof LitMaterial3D] !== undefined) return false;
+    return true;
+}
+
 /** Every picture a lit material draws. */
 export function texturesOfLit3D(material: LitMaterial3D): Texture3D[] {
+    if (isBasicLit(material)) return [];
     const m = resolveLitMaterial3D(material);
     const out: (Texture3D | undefined)[] = [...Object.values(m.maps), m.brushed.map, m.film.map, m.ramp, ...m.layers.map((layer) => layer.picture)];
     // Hidden layers' too, so showing one draws at once.

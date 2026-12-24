@@ -2,7 +2,7 @@ import type { AssetManifest, ProjectDocument, Registry, Size2D, VisualDocument }
 import { BufferTarget, Output } from "mediabunny";
 
 import { deliver } from "./deliver";
-import type { RendererWasmOption } from "./renderer";
+import { wasmOf, type RendererWasmOption } from "./renderer";
 import type { AudioEncoderOptions, ExportProgressCallback } from "./exporter";
 import { audioTrackSource, ensureAudioEncoder, formatSpec, type AudioFormat } from "./formats";
 import { mixTimelineAudioInPage } from "./mix-timeline-audio";
@@ -52,7 +52,7 @@ export async function exportAudio(params: ExportAudioParams): Promise<Uint8Array
         fps: params.fps,
         manifest: params.manifest,
         sampleRate: audio.sampleRate,
-        rendererWasmUrl: params.rendererWasmUrl,
+        ...wasmOf(params),
     });
     if (mixed === null) throw new NoAudioError();
     signal?.throwIfAborted();

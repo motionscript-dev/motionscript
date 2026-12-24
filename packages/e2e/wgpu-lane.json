@@ -60,6 +60,9 @@
     "view3d-material-stack": {},
     "material-finishes": {},
     "material-pictures": {},
-    "material-shading": {}
+    "material-shading": {},
+    "solid-building": {},
+    "solid-things": {},
+    "solid-callouts": {}
   }
 }

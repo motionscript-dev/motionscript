@@ -3,7 +3,7 @@ import {
     type AssetManifest, type FrameSpec, type ProjectDocument, type Registry, type RenderIssue, type VisualDocument, type Size2D, type ThemeTokens,
 } from "@motionscript/core";
 import type { ScreenshotFormat } from "@motionscript/runtime";
-import type { RendererWasmOption } from "./renderer";
+import { wasmOf, type RendererWasmOption } from "./renderer";
 import { createStillRenderer, type FrameRef } from "./still";
 
 export type { ScreenshotFormat, FrameSpec };
@@ -41,7 +41,7 @@ export type ScreenshotResult = {
 /** Renders a single frame of a document to an image: a one-shot wrapper over {@link StillRenderer} (create, render, encode, dispose), so it takes the same path as a live preview and the video export at that frame. For repeated capture hold a {@link StillRenderer}: this builds and tears down a WebGPU surface per call. */
 export async function exportScreenshot(params: ScreenshotParams): Promise<ScreenshotResult> {
     const {
-        registry, scale, manifest, theme, rendererWasmUrl,
+        registry, scale, manifest, theme,
         frame, format = "png", quality = 0.92, onIssue,
     } = params;
 
@@ -49,7 +49,7 @@ export async function exportScreenshot(params: ScreenshotParams): Promise<Screen
     if (project.tracks.length === 0) throw new Error("The project has no tracks to screenshot.");
 
     const renderer = await createStillRenderer({
-        viewport: project.viewport, fps: project.fps, scale, manifest, theme, rendererWasmUrl, registry,
+        viewport: project.viewport, fps: project.fps, scale, manifest, theme, registry, ...wasmOf(params),
     });
 
     try {

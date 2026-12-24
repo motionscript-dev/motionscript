@@ -3,7 +3,7 @@
 import { parseColor, type Color } from "@/attributes/shape/fill/color/parser";
 import type { Graphics3D, MaterialParts3D } from "./graphics3d";
 import type { LitMaterial3D, Material3D, MaterialCommon3D, MaterialMaps3D } from "./material";
-import { isLitMaterial3D, partMaterial3D, resolveLitMaterial3D } from "./material-lit";
+import { isBasicLit, isLitMaterial3D, partMaterial3D, resolveLitMaterial3D } from "./material-lit";
 import type { Scene3D } from "./scene3d";
 import { isNoiseTexture3D, type Texture3D } from "./texture";
 
@@ -21,6 +21,7 @@ const PICTURE = "picture";
 export function looksOf3D(g3: Graphics3D | Scene3D): Look3D[] {
     const looks = new Map<string, Look3D>();
     const add = (look: Look3D) => looks.set(JSON.stringify(look), look);
+    const meshes = new Set<Material3D>();
     for (const op of g3.ops()) {
         switch (op.kind) {
             case "mesh":
@@ -28,7 +29,8 @@ export function looksOf3D(g3: Graphics3D | Scene3D): Look3D[] {
                 const all = [op.material, ...Object.values(op.parts ?? {}).map((part) => partMaterial3D(op.material, part))];
                 for (const m of all) {
                     const material = bareMaterial3D(m);
-                    if (material) add({ kind: "mesh", material });
+                    if (material && !meshes.has(material)) add({ kind: "mesh", material });
+                    if (material) meshes.add(material);
                 }
                 break;
             }
@@ -69,7 +71,10 @@ export function bareMaterial3D(material: Material3D): Material3D | null {
     return { type, ...common(material), ...(seeThrough && { opacity: 0.5 }), ...("map" in material && material.map && { map: PICTURE }) } as Material3D;
 }
 
+const SOLID: LitMaterial3D = {}, FADED: LitMaterial3D = { opacity: 0.5 };
 function bareLit(material: LitMaterial3D): LitMaterial3D {
+    // Every frame of a clip is asked about every shape in it, and most say no more than this.
+    if (isBasicLit(material)) return below1(material.opacity) || seesThrough(material.fill as Color | undefined) ? FADED : SOLID;
     const m = resolveLitMaterial3D(material);
     const maps: Record<string, unknown> = {};
     for (const [key, map] of Object.entries(m.maps)) if (map !== undefined) maps[key] = bareTexture(map);

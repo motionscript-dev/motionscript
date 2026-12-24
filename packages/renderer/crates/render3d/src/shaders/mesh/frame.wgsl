@@ -88,7 +88,7 @@ struct DrawU {
     feat: vec4<u32>,
     // sheen colour (linear, times its amount), sheen roughness
     sheen: vec4<f32>,
-    // brushed: its amount times (cos, sin) of its angle
+    // brushed: its amount times (cos, sin) of its angle, and which way v runs up its map
     brushed: vec4<f32>,
     // film: its amount, ior, thickness where its picture is black and white (nm)
     film: vec4<f32>,

@@ -596,6 +596,8 @@ const KINDS: [Kind; 36] = [
             r#""path":{"rect":[2,1],"cornerRadius":0.2}"#,
             r#""path":{"rect":[2,1],"cornerRadius":0.2,"segments":2}"#,
             r#""path":[{"rect":[3,2]},{"circle":0.5}]"#,
+            r#""bevel":{"size":0.1,"thickness":0.05}"#,
+            r#""bevel":{"size":0.1,"thickness":0.2,"offset":-0.1,"segments":2}"#,
         ],
     ),
     (
@@ -838,16 +840,20 @@ pub fn count(family: u32, asked: u64) -> u64 {
 }
 
 pub fn families() -> u32 {
-    (FAMILIES.len() + RECIPES.len()) as u32 + 1
+    (FAMILIES.len() + RECIPES.len() + SCULPTED.len()) as u32 + 1
 }
 
-/// Of what a case makes: the hand-made families first, then the recipes, then `each`.
+/// Of what a case makes: the hand-made families first, then the recipes and the sculptures, then `each`.
 pub fn hash(family: u32, seed: u64) -> u64 {
     let made = match family as usize {
         f if f < FAMILIES.len() => run(case(family, seed)).ok().map(|r| r.0.hash()),
         f => {
             let n = f - FAMILIES.len();
-            let text = if n < RECIPES.len() { recipe(n as u32, seed) } else { each().swap_remove(seed as usize).1 };
+            let text = match n.checked_sub(RECIPES.len()) {
+                None => recipe(n as u32, seed),
+                Some(k) if k < SCULPTED.len() => sculpted(k, seed, 3 + seed as u32 % 9, 0.04),
+                _ => each().swap_remove(seed as usize).1,
+            };
             crate::build(&text).ok().map(|b| b.mesh.hash() ^ b.hash)
         }
     };

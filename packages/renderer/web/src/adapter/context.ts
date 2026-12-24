@@ -12,6 +12,7 @@ import {
 import { capturedParts, type CapturedNode, invertXform, spliceCaptured } from "./captured";
 import { BLEND_MODES, type BlendMode, Doc, type ImageAsset, type RgbaImage, isAxisAligned, isProjective, type Mat, type Member, type MemberOp, mulX, type Node, type Paint, type Panorama, PathBuilder, type PathData, pathBounds, type Shadow, type TextRunSpec, type TextSpec, transformPath, type Xform } from "../doc";
 import type { ModelFile } from "../r3d/gltf";
+import type { SolidStore } from "../r3d/solid-store";
 import { assetKey } from "./driver";
 import { fillPaint, shadowOf } from "./paint";
 import { shaderParamIssues } from "./shader-params";
@@ -142,6 +143,8 @@ export interface VideoFrames {
     panorama?(environment: EnvironmentData3D): Panorama | null;
     /** A model file, once it is loaded. */
     model?(src: string): ModelFile | null;
+    /** The meshes of solids that are more than a plain shape. */
+    readonly solids?: SolidStore;
 }
 
 interface Scope {
@@ -178,7 +181,7 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
             });
             const images = new Proxy({} as Record<string, ImageAsset>, { get: (_, src) => (typeof src === "string" ? this.image(src) ?? undefined : undefined) });
             const storage = this.storage;
-            const a = this.doc.addScene3D(scene as never, w, h, { images, surfaces, panorama: (e) => storage?.panorama?.(e) ?? null, model: (src) => storage?.model?.(src) ?? null });
+            const a = this.doc.addScene3D(scene as never, w, h, { images, surfaces, panorama: (e) => storage?.panorama?.(e) ?? null, model: (src) => storage?.model?.(src) ?? null, solids: storage?.solids });
             a.theme3d = activeTheme();
             a.scale3d = ratio;
             const sample = this.sampleShift();

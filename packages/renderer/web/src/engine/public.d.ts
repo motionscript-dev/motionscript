@@ -1,9 +1,11 @@
 // The package's published types (dist/index.d.ts): the engine entry's surface.
-import type { EngineRenderContext, MeasureContext2D, PlatformDeps, StorageAdapter } from "@motionscript/core";
+import type { BufferGeometry3D, EngineRenderContext, MeasureContext2D, PlatformDeps, Scene3D, Solid, StorageAdapter } from "@motionscript/core";
 
 export interface WgpuRendererOptions {
     /** Where `ms_renderer_bg.wasm` is served; defaults to beside this module. */
     wasmUrl?: string | URL;
+    /** Where `ms_model.wasm` is served, which is loaded for the first solid that is more than a plain shape; defaults to beside this module. */
+    modelerUrl?: string | URL;
     /** Fetches an asset's bytes (images, video, audio, fonts); defaults to `fetch`, rejecting on a failed response. */
     loadBytes?: (src: string) => Promise<Blob>;
     /** The bytes the host already holds for a source, or `null`; a video it holds none of is streamed from its URL. */
@@ -14,6 +16,28 @@ export interface WgpuRendererOptions {
 
 /** The renderer's asset storage: decoded images and video frames, and font bytes. */
 export interface WgpuStorageAdapter extends StorageAdapter {}
+
+/** A solid as buffers, its named parts apart; `null` where it could not be built. Its modeler must be loaded, as it is once a frame that draws it is ready. */
+export declare function solidMesh(solid: Solid, storage: WgpuStorageAdapter): BufferGeometry3D | null;
+
+export interface GlbFile {
+    bytes: Uint8Array;
+    /** What of the scene is not in it, in words. */
+    left: string[];
+}
+
+/** The scene's meshes as a GLB file, each named part with a material of its own. `omit` leaves out places in `scene.ops()`. The pictures on its materials need `pictures`, and images decoded to pixels, as a server's are. Colour names need the scene's theme in scope (`withTheme`). */
+export declare function sceneGlb(scene: Scene3D, storage: WgpuStorageAdapter, options?: SceneGlbOptions): GlbFile;
+
+export interface SceneGlbOptions {
+    omit?: ReadonlySet<number>;
+    pictures?: {
+        /** Straight-alpha RGBA8 rows, top first, as a PNG file. */
+        png(pixels: { width: number; height: number; data: Uint8Array }): Uint8Array;
+        /** How a mesh's UVs lie on it: `measureUvs` of `@motionscript/renderer-native`. */
+        measure(positions: Float32Array, normals: Float32Array, uvs: Float32Array, indices: Uint32Array): Float32Array;
+    };
+}
 
 /** A session's WebGPU surface. */
 export type WgpuSurfaceContext = EngineRenderContext & {
@@ -261,6 +285,25 @@ export interface Shaper {
     register_font(bytes: Uint8Array, family: string): number;
     measure_text(text: string, size: number, family: string, weight: number, letterSpacing: number, slant: number): Float32Array;
     text_block(text: string, runs: Float32Array, families: string, fontSize: number, minFontSize: number, lineHeight: number, align: number, valign: number, wrap: boolean, width: number, height: number): Float32Array;
+    /** Letters as paths; without it a solid has no letters. */
+    text_outlines?(
+        text: string, runs: Float32Array, families: string, fontSize: number, minFontSize: number, lineHeight: number, align: number, valign: number,
+        wrap: boolean, width: number, height: number, decorations: Uint8Array, path: Float32Array, letters: Float32Array,
+    ): Float32Array;
+    /** Closed lines as what they fill together: per line its count, then its points. */
+    merge_rings?(points: Float32Array, counts: Uint32Array): ArrayLike<number>;
+}
+
+/** What the solid modeler makes of a recipe: no buffers where `told` has issues. */
+export interface BuiltSolid {
+    positions: Float32Array;
+    normals: Float32Array;
+    uvs: Float32Array;
+    indices: Uint32Array;
+    /** Start, count and part of each run of indices. */
+    groups: Uint32Array;
+    /** JSON: `{ parts, notes, issues, hash }`. */
+    told: string;
 }
 
 /** Where a {@link HostRenderContext} draws: an object with the WASM `Renderer`'s methods, and the memory `delta_buffer` points into. */
@@ -286,6 +329,8 @@ export interface HostRendererOptions {
     createSurface(width: number, height: number): HostSurface;
     /** Text shaping for core's measurement (`@motionscript/renderer-native`'s `MsText`). */
     createShaper(): Shaper;
+    /** The solid modeler (`@motionscript/renderer-native`'s `buildSolid`). */
+    buildSolid(recipe: string): BuiltSolid;
     /** Image decoders returning premultiplied pixels. */
     images: ImageDecoder;
     /** Opens video clips for frame reads, yielding pixels. */

@@ -10,32 +10,52 @@ use crate::math::*;
 use crate::shapes::Source;
 use std::rc::Rc;
 
-/// What is worth keeping from one build to the next: blocks by all that is in them, and places on the surface.
-#[derive(Default)]
+/// What is worth keeping from one build to the next: blocks by all that is in them, and places on the surface. Each with
+/// the turn it was last used in.
 pub struct Kept {
     blocks: FastMap<u128, (Rc<Block>, u32)>,
     pub places: FastMap<u128, (super::place::Laid, u32)>,
-    round: u32,
+    pub turn: u32,
+    most: usize,
     /// How many were made and how many are in use, for tests and reports.
     pub made: usize,
     pub used: usize,
 }
 
-const MOST_KEPT: usize = 150_000_000;
-/// Builds that something unused stays for.
-const STAYS: u32 = 12;
+impl Default for Kept {
+    fn default() -> Kept {
+        Kept::new(0)
+    }
+}
 
 impl Kept {
-    fn settle(&mut self) {
-        let round = self.round;
-        self.places = std::mem::take(&mut self.places).into_iter().filter(|p| round - p.1.1 < STAYS).collect();
-        let room: usize = self.blocks.values().map(|b| b.0.room()).sum();
-        let stays = if room > MOST_KEPT { 1 } else { STAYS };
-        self.blocks = std::mem::take(&mut self.blocks).into_iter().filter(|b| round - b.1.1 < stays).collect();
+    /// Holds about so many bytes between builds.
+    pub fn new(most: usize) -> Kept {
+        Kept { blocks: FastMap::default(), places: FastMap::default(), turn: 0, most, made: 0, used: 0 }
     }
 
-    pub fn round(&self) -> u32 {
-        self.round
+    /// Bytes it holds.
+    pub fn room(&self) -> usize {
+        self.blocks.values().map(|b| b.0.room() + 48).sum::<usize>() + self.places.len() * 100
+    }
+
+    /// Lets go of what was used longest ago.
+    fn settle(&mut self) {
+        let mut turns: Vec<(u32, usize)> = self.blocks.values().map(|b| (b.1, b.0.room() + 48)).chain(self.places.values().map(|p| (p.1, 100))).collect();
+        let mut room: usize = turns.iter().map(|t| t.1).sum();
+        if room <= self.most {
+            return;
+        }
+        turns.sort_unstable();
+        let mut last = 0;
+        for (turn, r) in turns {
+            if room <= self.most && turn != last {
+                break;
+            }
+            (last, room) = (turn, room - r);
+        }
+        self.places = std::mem::take(&mut self.places).into_iter().filter(|p| p.1.1 > last).collect();
+        self.blocks = std::mem::take(&mut self.blocks).into_iter().filter(|b| b.1.1 > last).collect();
     }
 }
 
@@ -44,6 +64,8 @@ pub struct Sculpted {
     pub source: Source,
     pub parts: Vec<Option<String>>,
     pub notes: Vec<String>,
+    /// There was too little left of the budget for all its seams to be as fine as they should.
+    pub short: bool,
 }
 
 struct Leaf {
@@ -300,10 +322,10 @@ impl Blocks {
 
 /// Makes the mesh.
 pub fn sculpt(s: &Sculpt, kept: &mut Kept, limits: &mut Limits) -> Result<Sculpted, String> {
-    kept.round += 1;
+    kept.turn += 1;
     let Placed { acts, parts, cell, bounds, mut notes, cost } = place(s, kept)?;
     if bounds.is_empty() || acts.is_empty() {
-        return Ok(Sculpted { source: Source::default(), parts, notes });
+        return Ok(Sculpted { source: Source::default(), parts, notes, short: false });
     }
     let grid = Grid { cell };
     let most = limits.work * 6 / STEP;
@@ -323,18 +345,21 @@ pub fn sculpt(s: &Sculpt, kept: &mut Kept, limits: &mut Limits) -> Result<Sculpt
     while (blocks as f64) < long {
         blocks *= 2;
     }
+    let mut short = false;
     loop {
         let made = search.cube(None, first.map(|v| v as i32 * root), blocks * root);
         if search.seams == 0 || made.is_ok() && search.leaves.len() <= SEAMED {
             made?;
             break;
         }
+        short |= made.is_err();
         search.seams -= 1;
         search.leaves.clear();
         search.cost = cost;
     }
     let Search { leaves, cost, .. } = search;
     limits.work = limits.work.saturating_sub(cost * STEP / 6);
+    limits.room = limits.room.saturating_sub(leaves.len() * ROOM);
     let mut at: FastMap<(u8, I3), u32> = FastMap::with_room(leaves.len());
     let mut inner: FastMap<(u8, I3), ()> = FastMap::default();
     let mut levels = false;
@@ -361,12 +386,12 @@ pub fn sculpt(s: &Sculpt, kept: &mut Kept, limits: &mut Limits) -> Result<Sculpt
         h.word(l.level as u32 | (quick as u32) << 8);
         h.word(finer);
         key(&acts, &l.list, &mut h);
-        let round = kept.round;
+        let turn = kept.turn;
         let b = kept.blocks.entry(h.0).or_insert_with(|| {
             kept.made += 1;
-            (Rc::new(block(&acts, &l.list, &grid, l.lo, l.level, finer, &pieces, quick)), round)
+            (Rc::new(block(&acts, &l.list, &grid, l.lo, l.level, finer, &pieces, quick)), turn)
         });
-        b.1 = round;
+        b.1 = turn;
         b.0.clone()
     };
     for (i, l) in leaves.iter().enumerate() {
@@ -391,11 +416,10 @@ pub fn sculpt(s: &Sculpt, kept: &mut Kept, limits: &mut Limits) -> Result<Sculpt
     if tris.len() > MOST_TRIANGLES {
         return Err(format!("it comes to {} triangles, and the most is {MOST_TRIANGLES}; make `detail` larger than {cell}", tris.len()));
     }
-    limits.room = limits.room.saturating_sub(tris.len() * 60);
     if tris.is_empty() {
         notes.push("nothing is left of it; check what its edits carve away or keep".into());
     }
-    Ok(Sculpted { source: laid(&verts, &tris, parts.len()), parts, notes })
+    Ok(Sculpted { source: laid(&verts, &tris, parts.len()), parts, notes, short })
 }
 
 /// All blocks as one, with the polygons between them.

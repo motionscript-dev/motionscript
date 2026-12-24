@@ -56,7 +56,7 @@ describe("sceneParts3D", () => {
         s.end();
         expect(sceneParts3D(s)[0].bounds).toBeNull();
         const bounds = { min: { x: -1, y: 0, z: -1 }, max: { x: 1, y: 2, z: 1 } };
-        expect(sceneParts3D(s, () => ({ bounds, materials: {} }))[0].bounds).toEqual({ min: { x: 4, y: 0, z: -1 }, max: { x: 6, y: 2, z: 1 } });
+        expect(sceneParts3D(s, { models: () => ({ bounds, materials: {} }) })[0].bounds).toEqual({ min: { x: 4, y: 0, z: -1 }, max: { x: 6, y: 2, z: 1 } });
     });
 });
 

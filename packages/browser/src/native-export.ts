@@ -2,7 +2,7 @@ import { EMPTY_MANIFEST, ManifestAssetCatalog, Registry, resolveProjectDocument,
 import { createNativeExportContext, NATIVE_RECORD, type NativeExportContext } from "@motionscript/renderer";
 import { exportGeometry, exportSupersample, motionGraphicsBitrate, renderTimeline, type VideoFrameSink } from "@motionscript/runtime";
 import type { ExportParams } from "./exporter";
-import { loadRenderer } from "./renderer";
+import { loadRenderer, wasmOf } from "./renderer";
 import { WebAudioMixer } from "./audio/mixer";
 
 /**
@@ -21,8 +21,7 @@ export interface NativeExportTransport {
     abort?(reason: unknown): void;
 }
 
-export type NativeExportParams = Omit<ExportParams, "format" | "returnBytes" | "filename" | "rendererWasmUrl"> & {
-    rendererWasmUrl?: string | URL;
+export type NativeExportParams = Omit<ExportParams, "format" | "returnBytes" | "filename"> & {
     transport: NativeExportTransport;
 };
 
@@ -95,7 +94,7 @@ export async function exportVideoNative(params: NativeExportParams): Promise<Uin
     if (output.width % 4 !== 0) throw new RangeError(`A native export's width must be a multiple of 4 (NV12 packing); ${output.width} is not.`);
 
     // The WASM for text and shader validation only: nothing here draws.
-    const renderer = await loadRenderer({ rendererWasmUrl: params.rendererWasmUrl }, { gpu: false });
+    const renderer = await loadRenderer(wasmOf(params), { gpu: false });
     const assetCatalog = new ManifestAssetCatalog(manifest);
     const storageAdapter = renderer.createStorageAdapter({ catalog: assetCatalog, viewport, fps });
     const renderContext = createNativeExportContext(storageAdapter, {

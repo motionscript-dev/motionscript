@@ -1659,6 +1659,11 @@ impl Gpu {
         tex
     }
 
+    /// Whether a 3D scene has changed since it was drawn.
+    pub fn waiting3d(&self) -> bool {
+        !self.dirty3d.is_empty()
+    }
+
     /// Draws the 3D scenes (and maps) that changed into their images.
     pub fn prepare3d(&mut self) {
         self.refresh_maps3d();

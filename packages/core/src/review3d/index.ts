@@ -4,7 +4,7 @@ export { matchCamera, CameraMatchError } from "./camera-match";
 export type { CameraMatch, CameraMatchErrorCode, CameraMatchOptions, CameraMatchPoint, CameraMatchPointResult } from "./camera-match";
 
 export { backdropParts3D, partsBounds3D, partsOutline3D, reviewCameras3D, sceneParts3D, REVIEW_ANGLES_3D } from "./scene-parts";
-export type { ModelInfo3D, ModelLookup3D, ReviewAngle3D, ScenePart3D } from "./scene-parts";
+export type { ModelInfo3D, ModelLookup3D, ReviewAngle3D, SceneLookups3D, ScenePart3D, SolidLookup3D } from "./scene-parts";
 
 export { reviewScene3D, stageCamera3D, unshapedKinds3D } from "./review-scene";
 export type { ReviewSceneOptions3D, SceneLook3D } from "./review-scene";

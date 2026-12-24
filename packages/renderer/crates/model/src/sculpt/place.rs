@@ -551,13 +551,13 @@ impl Placer<'_> {
     }
 
     fn keep(&mut self, key: u128, make: impl FnOnce(&mut Self) -> Result<Laid, String>) -> Result<Laid, String> {
-        let round = self.kept.round();
+        let turn = self.kept.turn;
         if let Some(l) = self.kept.places.get_mut(&key) {
-            l.1 = round;
+            l.1 = turn;
             return Ok(l.0);
         }
         let laid = make(self)?;
-        self.kept.places.insert(key, (laid, round));
+        self.kept.places.insert(key, (laid, turn));
         Ok(laid)
     }
 

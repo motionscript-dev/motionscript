@@ -57,7 +57,7 @@ Shapes also take `faces`, which names parts by face: `{ "op": "box", "width": 1,
 | `polyhedron` | `shape`: `"tetrahedron"`, `"octahedron"`, `"icosahedron"` or `"dodecahedron"`, `radius`, `segments`: how often each face is divided (0) |
 | `lathe` | `points` `[[distance from the axis, height], …]`, turned about y; `smooth`, `segments` `[around, to the next point]`, `startAngle`, `sweep` |
 | `tube` | `points` in space, a smooth line through them; `radius`, `closed`, `segments` `[to the next point, around]` |
-| `extrude` | `path`, `depth` (from z = 0 towards +z) |
+| `extrude` | `path`, `depth` (from z = 0 towards +z), `bevel`: a rounded rim that stands out from it, `{ size, thickness, offset, segments }` (`size` to the side, `thickness` past each end). To ease edges without growing, use the `bevel` step |
 | `sweep` | `path`, moved along `points` in space; `smooth`, `closed`, `segments`, `twist` in degrees, `endScale` (0 ends in a point), `upright` (the path's y stays as near to up as the line allows) |
 | `loft` | `sections`: two or more of `{ path, position, rotation, scale }`, each facing along z; `smooth`, `segments`. A path of size 0 is a point |
 | `plane` | `width`, `height`, `segments` |
@@ -76,9 +76,9 @@ Each round shape stands around an axis, and its `startAngle` counts from one sid
 | `sphere`, `capsule` | y; `startLatitude` 0 is the top | -x | +z |
 | `torus`, `torusKnot`, `circle`, `ring` | z | +x | +y |
 
-A `path` has y up: `[[x, y], …]`, `{ "points": […], "smooth": true }`, `{ "circle": 1 }` (or `[rx, ry]`), `{ "rect": [2, 1], "cornerRadius": 0.1 }`, or a list of those, where one inside another is a hole. A loft's section takes one, without holes.
+A `path` has y up: `[[x, y], …]`, `{ "points": […], "smooth": true }`, `{ "circle": 1 }` (or `[rx, ry]`), `{ "rect": [2, 1], "cornerRadius": 0.1 }`, or a list of those, where one inside another is a hole. Outlines that cross are filled by the non-zero rule. A loft's section takes one, without holes, that doesn't cross itself.
 
-On a smooth `lathe` or path, a point given twice is a sharp corner:
+A `lathe` looks round at a point where its profile turns by less than 75°, so a few points are enough for a bottle, and has an edge where it turns by more. On any `lathe`, and on a smooth path, a point given twice is a sharp corner. A flat end of it, from a sharp corner straight to the axis, is its `top` or `bottom`; the rest is its `side`, on which v goes up by the length of the profile:
 
 ```json
 {

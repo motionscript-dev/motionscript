@@ -36,6 +36,7 @@
       "default": "./dist/index.js"
     },
     "./ms_renderer_bg.wasm": "./dist/ms_renderer_bg.wasm",
+    "./ms_model.wasm": "./dist/ms_model.wasm",
     "./package.json": "./package.json"
   },
   "sideEffects": false,

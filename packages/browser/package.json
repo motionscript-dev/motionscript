@@ -73,7 +73,8 @@
   "motionscriptBrowser": {
     "assets": {
       "esbuild.wasm": "esbuild-wasm/esbuild.wasm",
-      "ms_renderer_bg.wasm": "@motionscript/renderer/ms_renderer_bg.wasm"
+      "ms_renderer_bg.wasm": "@motionscript/renderer/ms_renderer_bg.wasm",
+      "ms_model.wasm": "@motionscript/renderer/ms_model.wasm"
     }
   }
 }
