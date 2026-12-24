@@ -17,6 +17,9 @@ export type {
 } from './server-engine.js';
 // Raw RGBA to PNG, for a host composing frames into one picture (a contact sheet) without a decoder of its own.
 export { encodePng } from '@motionscript/renderer-native';
+// And back: a PNG, JPEG, WebP or GIF as premultiplied pixels, turned as its EXIF says, and those pixels resized.
+export { decodeImage, resizeImage } from '@motionscript/renderer-native';
+export type { ServerPicture, ServerStage3D, ServerStage3DOptions, ServerStage3DRender } from './native/stage3d.js';
 export { probeEnvironment, type EnvironmentCheck, type EnvironmentCheckId, type EnvironmentReport, type ProbeOptions } from './doctor.js';
 export type { ProjectModule } from './native/entry.js';
 // One script from a component's folder, for `registerNode`: the same bundle a page's host makes.

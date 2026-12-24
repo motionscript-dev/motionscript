@@ -34,6 +34,7 @@ describe('the package barrel', () => {
             'bundleNodeFiles',
             'componentKeyOf',
             'createServerEngine',
+            'decodeImage',
             'encodePng',
             'isEngineError',
             'parseBitrate',
@@ -45,6 +46,7 @@ describe('the package barrel', () => {
             'parseSupersample',
             'parseTimeout',
             'probeEnvironment',
+            'resizeImage',
             'toFrameSpec',
         ]);
     });

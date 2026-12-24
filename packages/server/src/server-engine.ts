@@ -27,6 +27,7 @@ import { loadProject, type ProjectModule } from './native/entry.js';
 import { NativeRenderer } from '@motionscript/renderer-native';
 import { exportSplitInProcess, exportVideoInProcess, mixWavInProcess } from './native/export.js';
 import { locateFfmpeg } from './native/ffmpeg.js';
+import { componentDocument, frameSpecOf, type ServerStage3D, type ServerStage3DOptions } from './native/stage3d.js';
 
 export interface ServerEngineOptions {
     /** The project entry to render. Defaults to `<projectRoot>/src/project.ts`. */
@@ -321,6 +322,40 @@ export class MotionScriptServerEngine {
             } finally {
                 session.dispose();
             }
+        });
+    }
+
+    /**
+     * One 3D stage of the document at a frame, measured and ready to be drawn again from any camera and in any look
+     * (`ServerStage3D.render`), for judging a model's shape. It lives while `work` runs; other renders wait for it.
+     */
+    async withStage3D<T>(options: ServerStage3DOptions, work: (stage: ServerStage3D) => Promise<T>): Promise<T> {
+        const { engine, project, withStage3D } = await this.engine();
+        // The caller's own error comes back as it was thrown, not as a failed render.
+        let thrown: { error: unknown } | null = null;
+        const run = this.reporting(async () => {
+            const { component } = options;
+            // A component needs no document, but takes the colours of the one it will stand in.
+            const own = component === undefined || options.document !== undefined ? documentOf(options.document, project) : undefined;
+            const document = component === undefined ? own : componentDocument(engine.registry, component, (own as { theme?: unknown } | undefined)?.theme);
+            return withStage3D({
+                project: resolveProjectDocument(document as never, {}, engine),
+                registry: engine.registry,
+                manifest: engine.manifest,
+                frame: frameSpecOf(options.frame ?? 'last'),
+                stage: options.stage,
+                onIssue: warnIssue,
+            }, async (stage) => {
+                try {
+                    return await work(stage);
+                } catch (error) {
+                    thrown = { error };
+                    throw error;
+                }
+            });
+        });
+        return run.catch((error: unknown) => {
+            throw thrown ? thrown.error : error;
         });
     }
 

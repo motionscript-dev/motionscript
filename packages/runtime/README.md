@@ -6,7 +6,9 @@ a browser and a render on a server match:
 
 - **The frame loop**: `renderTimeline` (every frame of a project into a
   `VideoFrameSink`, then the mixed audio) and `drawFrameAt` (one frame), with
-  `NothingToDrawError` for a frame whose every track failed to build.
+  `NothingToDrawError` for a frame whose every track failed to build. A still's
+  `inspect` gets the frame while its nodes are live, to measure it or to draw
+  something else in its place (`LiveFrame.redraw`).
 - **Export geometry**: `exportGeometry` (the encoded size, rounded to even, and
   the supersampling that fits), `exportSupersample` (the default for a
   sampling), `motionGraphicsBitrate`, the default supersample and audio bitrate.

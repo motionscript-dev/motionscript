@@ -26,6 +26,7 @@ import { locateFfmpeg } from './ffmpeg.js';
 import type { HardwareAcceleration, VideoCodec } from './sink.js';
 import { ffmpegVideos } from './video-clips.js';
 import type { ProjectModule } from './entry.js';
+import { openStage, type ServerStage3D } from './stage3d.js';
 
 /** One storage adapter and render context kept across stills, as the page's still renderer keeps its surface and decode cache. */
 interface StillTarget {
@@ -56,14 +57,41 @@ class NativeExporter implements Exporter {
     }
 
     exportStill(request: ExportStillRequest): Promise<ExportedStill> {
-        const still = this.queue.then(() => this.drawStill(request));
-        this.queue = still.catch(() => undefined);
-        return still;
+        return this.queued(() => this.drawStill(request));
+    }
+
+    /** Draws `request`'s frame, then runs `work` with its 3D stage `stage` still live. */
+    withStage3D<T>(request: ExportStillRequest & { stage?: string }, work: (stage: ServerStage3D) => Promise<T>): Promise<T> {
+        return this.queued(async () => {
+            const { project, registry, stage } = request;
+            const target = this.targetFor(project.viewport!, project.fps!, registry, request.manifest);
+            target.context.setSize(project.viewport!);
+            let result: { value: T } | null = null;
+            await drawFrameAt({
+                project,
+                registry,
+                renderContext: target.context,
+                storageAdapter: target.storage,
+                assetCatalog: target.catalog,
+                frame: request.frame,
+                onIssue: request.onIssue,
+                inspect: async (live) => {
+                    result = { value: await work(openStage(live, target.context, target.storage, stage, live)) };
+                },
+            });
+            return result!.value;
+        });
     }
 
     dispose(): void {
         this.target?.context.dispose();
         this.target = null;
+    }
+
+    private queued<T>(work: () => Promise<T>): Promise<T> {
+        const run = this.queue.then(work);
+        this.queue = run.catch(() => undefined);
+        return run;
     }
 
     private async drawStill(request: ExportStillRequest): Promise<ExportedStill> {
@@ -126,6 +154,8 @@ export interface NativeEngine {
     engine: Engine<WgpuStorageAdapter>;
     /** What a video export draws, encodes and mixes with; locates ffmpeg and loads the mixer, so it rejects with `START_FAILED` without them. */
     video(): Promise<InProcessVideo>;
+    /** A frame's 3D stage, live while `work` runs. */
+    withStage3D: NativeExporter['withStage3D'];
 }
 
 /**
@@ -180,7 +210,7 @@ export async function createNativeEngine(options: NativeEngineOptions): Promise<
             throw new EngineError('START_FAILED', `The project entry failed to load: a source node did not compile: ${(cause as Error).message}`, { cause });
         }
     }
-    return { engine, video };
+    return { engine, video, withStage3D: (request, work) => exporter.withStage3D(request, work) };
 }
 
 /** Native esbuild, loaded on the first source node: a host passing its own compiler (or none) never loads it. */

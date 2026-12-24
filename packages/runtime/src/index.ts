@@ -5,7 +5,7 @@
 
 export {
     drawFrameAt, renderTimeline, collectAudio, NothingToDrawError, NoopAudioSink,
-    type DrawFrameParams, type DrawnFrame, type RenderTimelineParams, type FrameRenderContext,
+    type DrawFrameParams, type DrawnFrame, type LiveFrame, type RenderTimelineParams, type FrameRenderContext,
     type VideoFrameSink, type AudioMixer, type ScheduledAudioRequest, type ScreenshotFormat, type FrameSpec,
 } from "./frame-loop";
 

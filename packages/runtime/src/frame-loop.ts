@@ -1,5 +1,5 @@
 import {
-    AssetCatalog, AssetManager, AudioSink, type AudioRequest, type BuildError, type CanvasRenderContext2D, ClipStore, MeasureContext2D,
+    AssetCatalog, AssetManager, AudioSink, type AudioRequest, type BuildError, type Canvas2D, type CanvasRenderContext2D, ClipStore, MeasureContext2D,
     AssetTimeline, type AssetTimelineResult, type FrameRange, type ProjectDocument, type Registry,
     isFatalRenderIssue, RenderBackendError, type RenderIssue, renderIssueKey, renderSettled, SETTLE_PASSES,
     type FrameSpec, type Size2D, spansCovering, StateEvaluator, type StorageAdapter, type ThemeTokens, yieldToScheduler,
@@ -362,6 +362,16 @@ export async function renderTimeline<TAudio>(
 export interface DrawFrameParams extends CommonParams {
     scale?: number;
     frame: FrameSpec;
+    /** Called once the frame is drawn, with its nodes still live and their assets loaded: for a host that measures the scene or draws it another way. */
+    inspect?: (frame: LiveFrame) => Promise<void>;
+}
+
+/** What {@link DrawFrameParams.inspect} gets. Nothing in it may be kept past the call. */
+export interface LiveFrame extends DrawnFrame {
+    /** The root of each track drawing at this frame, the top one last. */
+    canvases: readonly Canvas2D[];
+    /** Draws `paint` in place of the frame, again until its assets are in; the surface holds it when this resolves. */
+    redraw(paint: (ctx: CanvasRenderContext2D) => void): Promise<void>;
 }
 
 export interface DrawnFrame {
@@ -411,6 +421,15 @@ export async function drawFrameAt(params: DrawFrameParams): Promise<DrawnFrame> 
         const seen = new Set<string>();
         await drawFrame(harness, stateEvaluator, measurer, targetFrame, plan, seen, params.onIssue);
         drainIssues(renderContext, seen, params.onIssue, assetManager.loadIssues(targetFrame));
+        await params.inspect?.({
+            frame: targetFrame,
+            totalFrames,
+            canvases: stateEvaluator.activeTrackIds.flatMap((id) => store.instanceOf(id)?.canvas ?? []),
+            redraw: async (paint) => {
+                await renderWarmFrame(harness, () => paint(renderContext), targetFrame);
+                drainIssues(renderContext, seen, params.onIssue);
+            },
+        });
 
         return { frame: targetFrame, totalFrames };
     } finally {

@@ -1,0 +1,102 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { component3d, Graphics3D } from '@motionscript/core/sdk';
+import { createServerEngine, type MotionScriptServerEngine } from '../index.js';
+import { BOOT_TIMEOUT_MS } from './server.fixtures.js';
+
+const post = component3d({ key: 'post', render: (ctx) => { ctx.draw(new Graphics3D().box({ width: 1, height: 2, depth: 0.5, position: [0, 1, 0], fill: '#ff0000' })); } });
+const KIT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../e2e/public');
+
+function document(stages = ['view'], child: { type: string; props: object } = { type: 'post', props: {} }) {
+    return {
+        kind: 'project' as const, name: 'p', fps: 30, viewport: { width: 200, height: 100 },
+        tracks: [{
+            id: 't', duration: 1, clip: {
+                kind: 'composition', duration: 1, commands: [],
+                nodes: stages.flatMap((id, i) => [
+                    { id, type: 'canvas3d', parentId: null, layerOrder: i, props: { width: 200, height: 100, orbit: 90, elevation: 0, zoom: 6, target: [0, 1, 0] } },
+                    { id: `${id}-model`, type: child.type, parentId: id, layerOrder: 0, props: child.props },
+                ]),
+            },
+        }],
+    };
+}
+
+describe('withStage3D', () => {
+    let engine: MotionScriptServerEngine;
+
+    beforeAll(async () => {
+        engine = createServerEngine({ project: { nodes: [post as never] }, assetsDir: KIT, manifest: { image: {}, video: {}, audio: {}, font: {}, file: { 'kit.glb': { src: 'kit.glb' } } } as never, softwareRender: process.platform !== 'darwin' });
+        await engine.start();
+    }, BOOT_TIMEOUT_MS);
+
+    afterAll(() => engine?.close());
+
+    it('measures a stage and draws it again from another camera', async () => {
+        const seen = await engine.withStage3D({ document: document() }, async (stage) => {
+            expect(stage).toMatchObject({ id: 'view', width: 200, height: 100, frame: 29, totalFrames: 30, backdrops: [] });
+            expect(stage.parts.map((p) => p.nodes)).toEqual([['view-model']]);
+            expect(stage.bounds).toEqual({ min: { x: -0.5, y: 0, z: -0.25 }, max: { x: 0.5, y: 2, z: 0.25 } });
+            const widths = [];
+            for (const orbit of [0, 90]) {
+                const { data } = await stage.render({ look: 'parts', width: 120, height: 120, antialias: false, camera: { type: 'orthographic', target: [0, 1, 0], orbit, elevation: 0, distance: 10, frustumHeight: 3 } });
+                const row = Array.from({ length: 120 }, (_, x) => data[(60 * 120 + x) * 4 + 2]);
+                widths.push(row.filter((blue) => blue > 0).length);
+            }
+            return widths;
+        });
+        // 40 px a unit: 1 wide from the front, 0.5 deep from the side.
+        expect(seen).toEqual([40, 20]);
+    });
+
+    it('leaves the engine drawing the document as before', async () => {
+        const before = await engine.renderImage({ document: document() });
+        await engine.withStage3D({ document: document() }, (stage) => stage.render({ look: 'clay', width: 333, height: 90 }));
+        const after = await engine.renderImage({ document: document() });
+        expect(Buffer.compare(before.bytes, after.bytes)).toBe(0);
+    });
+
+    it('draws the real look from the stage\'s own camera as the document does', async () => {
+        const picture = await engine.withStage3D({ document: document() }, (stage) => stage.render({ look: 'real', width: 200, height: 100 }));
+        const at = (50 * 200 + 100) * 4;
+        expect(picture.data[at]).toBeGreaterThan(80);
+        expect(picture.data[at + 1]).toBeLessThan(picture.data[at] / 2);
+    });
+
+    it('stands a component on a stage of its own', async () => {
+        const id = await engine.withStage3D({ component: 'post' }, async (stage) => stage.parts[0].nodes[0]);
+        expect(id).toBe('post');
+        await expect(engine.withStage3D({ component: 'nope' }, async () => 0)).rejects.toThrow(/no node type "nope"/);
+    });
+
+    it('measures and repaints a model file', async () => {
+        await engine.withStage3D({ document: document(['view'], { type: 'model3d', props: { src: 'kit.glb' } }) }, async (stage) => {
+            // From the box at x -3 to the wedge at 3.6, half a unit each way; as high as the rigged arm, which stands at x 2.
+            expect(stage.bounds!.min.x).toBeCloseTo(-3.5, 5);
+            expect(stage.bounds!.max.x).toBeCloseTo(4.1, 5);
+            expect(stage.bounds!.max.y).toBeCloseTo(3, 5);
+            const { data } = await stage.render({ look: 'parts', width: 200, height: 100, antialias: false });
+            const colours = new Map<string, number>();
+            for (let i = 0; i < data.length; i += 4) {
+                const colour = data.subarray(i, i + 3).join();
+                if (colour !== '0,0,0') colours.set(colour, (colours.get(colour) ?? 0) + 1);
+            }
+            // One part in one colour, but for the cut-outs, whose picture is their shape.
+            const drawn = [...colours.values()];
+            expect(Math.max(...drawn) / drawn.reduce((a, b) => a + b)).toBeGreaterThan(0.8);
+        });
+    });
+
+    it('asks which stage when there are several, and says when there is none', async () => {
+        const two = document(['left', 'right']);
+        await expect(engine.withStage3D({ document: two }, async () => 0)).rejects.toThrow(/2 3D stages: "left", "right"/);
+        expect(await engine.withStage3D({ document: two, stage: 'right' }, async (stage) => stage.id)).toBe('right');
+        await expect(engine.withStage3D({ document: document([]) }, async () => 0)).rejects.toThrow(/no 3D stage/);
+    });
+
+    it('passes on what the work throws, and goes on rendering', async () => {
+        await expect(engine.withStage3D({ document: document() }, async () => { throw new Error('mine'); })).rejects.toThrow('mine');
+        expect((await engine.renderImage({ document: document() })).totalFrames).toBe(30);
+    });
+});

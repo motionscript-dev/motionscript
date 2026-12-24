@@ -147,7 +147,21 @@ extension.
   the topmost track's id. A text whose box is fixed can be smaller than its
   set lines: that is how a lint finds overflow.
 - `encodePng(rgba, width, height)` encodes raw 8-bit RGBA as a PNG, for a host
-  composing frames into one picture.
+  composing frames into one picture. `decodeImage(bytes)` reads a PNG, JPEG,
+  WebP or GIF (`{ width, height, data }`, premultiplied, turned as its EXIF
+  says) and `resizeImage(image, width, height)` resizes it.
+- `engine.withStage3D({ document?, component?, stage?, frame? }, work)` opens one
+  3D stage at a frame (default `'last'`) and resolves with what `work` returns.
+  The stage has its `camera`, its `parts` (each drawable's `nodes`, outermost
+  first, and world `bounds`), the `backdrops` among them (grounds and backdrops,
+  guessed from their sizes), the model's `bounds`, and
+  `render({ look, width, height, camera?, nodes?, omit?, plain?, antialias? })`,
+  which draws it as straight-alpha RGBA from any camera: `look` is `'real'`,
+  `'clay'`, `'wireframe'`, or `'parts'` and `'normals'`, which core's
+  `outlineOf` finds outlines in. `component` stands one 3D node type on a stage
+  of its own instead. The stage lives only while `work` runs, and stills wait
+  for it. What `work` throws comes back unchanged. Core's `review3d` has the
+  rest of the tools: `reviewCameras3D`, `matchCamera`, `compareMasks`.
 - `engine.renderVideo({ document?, scale?, supersample?, sampling?, container?, codec?, quality?, bitrate?, includeAudio?, frames?, concurrency?, manifest?, onProgress?, signal? })`
   returns the encoded bytes. The options are the browser exporter's:
   `supersample` defaults to 2 (frames drawn at twice the output and averaged
