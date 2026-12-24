@@ -35,6 +35,8 @@ describe("finishes", () => {
         const painted = finishFill(fill, finish, new Graphics2D().rect({ width: 10, height: 10, cornerRadius: 4 }).ops());
         expect(painted.map((l) => l.type)).toEqual(["shader", fill[1].type]);
         expect((painted[0] as { uniforms: Record<string, unknown> }).uniforms).toMatchObject({ outline: 1, color: [1, 0, 0, 1] });
+        // Kept through a re-resolve, which is how a drawn fill reaches the renderer.
+        expect(fillOps.resolve(painted as never)[0]).toMatchObject({ fallback: [1, 0, 0, 1] });
         expect(finishFill(fill, null)).toBe(fill);
     });
 

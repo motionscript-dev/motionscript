@@ -274,6 +274,8 @@ export interface SurfaceMaterial3D extends MaterialCommon3D, ShaderSource3D {
     mirror?: boolean;
     /** How far `vertex` may move a point, in the mesh's own units: grows its bounds, so a displaced point is never culled. */
     reach?: number;
+    /** Drawn instead when the source does not compile; without it nothing is. */
+    fallback?: Material3D;
 }
 
 /** What fills a `volume`, written in WGSL as `fn medium(in: VolumeIn) -> Medium`; the engine marches, lights and shadows it. */

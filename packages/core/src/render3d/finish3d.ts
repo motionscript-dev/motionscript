@@ -71,7 +71,7 @@ const chunks = new Map<string, string>();
  */
 export function finishWgsl(finish: Pick<FinishResolved, "source">): string {
     let chunk = chunks.get(finish.source);
-    if (!chunk) chunks.set(finish.source, chunk = `${FINISH_LIBRARY}${MEASURE}\n${finish.source}\n${SHADING}`);
+    if (!chunk) chunks.set(finish.source, chunk = `${finish.source}\n${FINISH_LIBRARY}${MEASURE}\n${SHADING}`);
     return chunk;
 }
 
@@ -122,7 +122,7 @@ function programs(finish: FinishResolved): { readonly face: string; readonly out
     let made = surfaces.get(finish.source);
     if (!made) {
         surfaces.set(finish.source, made = {
-            face: `${PARAMS}${finishWgsl(finish)}${SURFACE}`,
+            face: `${finishWgsl(finish)}${PARAMS}${SURFACE}`,
             outline: `${PARAMS}${MEASURE}${OUTLINE}`,
         });
     }
@@ -152,16 +152,18 @@ export interface FinishMaterialOptions {
     readonly geometry?: Geometry3D;
     /** What else the material carries: `opacity`, `faces`, `blend`. */
     readonly material?: Readonly<Record<string, unknown>>;
+    /** Drawn instead when the finish does not compile. */
+    readonly fallback?: Material3D;
 }
 
 /** The passes a mesh in this finish is drawn in: its faces, then the outline round them when the finish has one. */
-export function finishMaterial({ color, finish, geometry, material = {} }: FinishMaterialOptions): readonly Material3D[] {
+export function finishMaterial({ color, finish, geometry, material = {}, fallback }: FinishMaterialOptions): readonly Material3D[] {
     const { face, outline } = programs(finish);
     const paint = (source: string, line: number, more: object) => ({
         type: "surface", ...material, toneMapped: false, ...more,
         ...shaderSource3D("finish", source, { uniforms: { color: [color[0], color[1], color[2], color[3] ?? 1], ...formOf(geometry), line, ...finishUniforms(finish) } }),
     }) as unknown as Material3D;
-    const passes = [paint(face, 0, {})];
+    const passes = [paint(face, 0, { fallback })];
     if (finish.outline > 0) passes.push(paint(outline, finish.outline, { faces: "back" }));
     return passes;
 }

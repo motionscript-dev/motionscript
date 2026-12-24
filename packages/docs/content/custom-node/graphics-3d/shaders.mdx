@@ -284,4 +284,4 @@ ctx.fog(Fog.volume(HAZE, { uniforms: { thickness: 0.02 }, steps: 48, reach: 200 
 
 ## When a shader is wrong
 
-A shader that does not compile draws nothing and is reported as a render issue naming the node and the line. A uniform `struct Params` declares and you do not give reads as `0` and is reported too. A mistake the descriptor can see, such as a bad name, a ninth texture or a kernel over a resource that is not there, throws where you build it.
+A shader that does not compile draws nothing (a surface material draws its `fallback` material, when it has one) and is reported as a render issue naming the node and the line. A uniform `struct Params` declares and you do not give reads as `0` and is reported too. A mistake the descriptor can see, such as a bad name, a ninth texture or a kernel over a resource that is not there, throws where you build it.

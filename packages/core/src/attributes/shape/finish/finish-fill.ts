@@ -43,9 +43,10 @@ fn fill(in: FillIn) -> vec4f {
 
 const sources = new Map<string, string>();
 
+/** The author's own code first, so an error in it is reported at their line. */
 function sourceOf(finish: FinishResolved): string {
     let source = sources.get(finish.source);
-    if (!source) sources.set(finish.source, source = `${PARAMS}${FINISH_LIBRARY}\n${finish.source}\n${BRIDGE}`);
+    if (!source) sources.set(finish.source, source = `${finish.source}\n${PARAMS}${FINISH_LIBRARY}\n${BRIDGE}`);
     return source;
 }
 
@@ -83,7 +84,7 @@ export function finishFill(fill: readonly FillResolved[], finish: FinishResolved
                     toward: [Math.cos(finish.light * degrees), Math.sin(finish.light * degrees)],
                     size: finish.size, strength: finish.strength, ...edge,
                 },
-                opacity: layer.opacity, blend: layer.blend,
+                opacity: layer.opacity, blend: layer.blend, fallback: layer.color,
             } as never),
         } as FillResolved;
     });

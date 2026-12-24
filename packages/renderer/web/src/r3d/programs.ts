@@ -279,6 +279,11 @@ export class ShaderWriter {
         this.w.u(resourceOf(ref));
     }
 
+    /** Whether a draw's shader compiles; one that doesn't is reported. */
+    compiles(scope: ShaderScope, s: ShaderSource3D, at: ShaderScope3D): boolean {
+        return !this.host || this.compiled(scope, packShader(s), at) !== null;
+    }
+
     /** A shader as a draw uses it. */
     shader(scope: ShaderScope, s: ShaderSource3D, at: ShaderScope3D): void {
         const p = this.compiled(scope, packShader(s), at);

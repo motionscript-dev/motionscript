@@ -59,6 +59,22 @@ describe("encoding user shaders", () => {
         expect(r.issues[0].message).toContain("line 2:5");
     });
 
+    it("draws a surface's fallback when it doesn't compile", () => {
+        const words = (material: object, failed: boolean) => {
+            const scene = new Scene3D();
+            scene.begin({ id: "a", transform: {} } as never);
+            scene.draw(new Graphics3D().plane({ material: material as never }));
+            scene.end();
+            const r = report();
+            return { words: [...encodeScene3D(scene, r as never, undefined, undefined, { host: host([], failed) as never, table: new ProgramTable() }) as Uint32Array], issues: r.issues.length };
+        };
+        const plain = Mat.basic({ color: "red" });
+        const surface = { ...Mat.shader("fn shade(in: SurfaceIn) -> vec4f { return nope; }"), fallback: plain };
+        expect(words(surface, true).words).toEqual(words(plain, true).words);
+        expect(words(surface, true).issues).toBe(1);
+        expect(words(surface, false).words).not.toEqual(words(plain, false).words);
+    });
+
     it("says which of Params is given no value", () => {
         const r = report();
         const fields = [{ name: "amount", offset: 0, scalar: 0, components: 1, elements: 1, stride: 0, type: "f32" }];

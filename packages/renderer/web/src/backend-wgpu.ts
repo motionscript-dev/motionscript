@@ -202,6 +202,7 @@ export class WgpuBackend {
             known.used = this.generation;
             return known.id;
         }
+        if (p.kind === "shader" && p.fallback && this.userProgram("fill", p.source).state === "failed") return this.paint(p.fallback);
         // Image paints key on the asset id, not its bytes or source.
         const key = p.kind === "image" ? `image:${p.image.id}:${p.fit ?? "fill"}:${p.box.join(",")}:${p.matrix?.join(",") ?? ""}:${p.tile ?? ""}`
             : p.kind === "shader" ? `shader:${this.userProgram("fill", p.source).id}:${p.box.join(",")}:${p.time}:${p.texture?.id ?? ""}:${p.more?.map((t) => t.id).join(",") ?? ""}:${JSON.stringify(p.uniforms)}`

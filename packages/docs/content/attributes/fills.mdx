@@ -322,7 +322,7 @@ The rules of a fill shader hold: return premultiplied alpha and leave `opacity` 
 
 #### Errors
 
-A source that doesn't compile draws nothing. The renderer validates it before anything reaches the GPU and reports the problem with a line and column in **your** code; a host's shader editor shows those as you type. Pipelines compile in the background, so a new shader appears a moment after it is first drawn — a frame never waits for it, while an export does.
+A source that doesn't compile draws the fill's `fallback` colour, or nothing without one. The renderer validates it before anything reaches the GPU and reports the problem with a line and column in **your** code; a host's shader editor shows those as you type. Pipelines compile in the background, so a new shader appears a moment after it is first drawn — a frame never waits for it, while an export does.
 
 **Animating:** uniform values interpolate, component-wise for vectors, and so does `opacity`. `source` and `textures` **snap** at the midpoint of a tween rather than cross-fading — the source is the compile-cache key, and there is no halfway value between two programs. To dissolve between two shaders, stack them as two layers and tween their opacities in opposite directions.
 
@@ -343,7 +343,7 @@ Shader fills also paint a node's stroke and its shadow, so a shader-filled shape
 | `'noise'` | – | `size`, `density`, `color`, `seed`, `opacity`, `blend` |
 | `'fractalNoise'` | – | `basis`, `octaves`, `frequency`, `lacunarity`, `gain`, `seed`, `offset`, `angle`, `colors`, `stops`, `contrast`, `opacity`, `blend` |
 | `'stripe'` | – | `gap`, `strokeWidth`, `angle`, `color`, `opacity`, `blend` |
-| `'shader'` | `source` | `language`, `contract`, `uniforms`, `textures`, `opacity`, `blend` |
+| `'shader'` | `source` | `language`, `contract`, `uniforms`, `textures`, `opacity`, `blend`, `fallback` |
 | `'canvas3D'` | `scene` | `maxPixelRatio`, `antialias`, `opacity`, `blend` |
 
 Every fill also takes `space` (`'local'` | `'parent'` | `'global'`), which chooses the rect it resolves against, and a plain CSS colour string is shorthand for `'solid'`.

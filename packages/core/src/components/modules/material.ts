@@ -125,7 +125,9 @@ function finished(s: MaterialState, geometry: Geometry3D | undefined): readonly 
     if (fill.map !== undefined) return undefined;
     const material: Record<string, unknown> = {};
     for (const key of ["opacity", "faces", "blend", "wireframe"] as const) if (s[key] !== undefined) material[key] = s[key];
-    return finishMaterial({ color: colorOps.resolve(fill.color ?? "white"), finish: s.finish, geometry, material });
+    const plain = resolveMaterialShorthand3D(shorthand(s));
+    const fallback = Array.isArray(plain) ? (plain as readonly Material3D[])[0] : plain as Material3D;
+    return finishMaterial({ color: colorOps.resolve(fill.color ?? "white"), finish: s.finish, geometry, material, fallback });
 }
 
 /** `geometry` with this surface; nothing without one. */

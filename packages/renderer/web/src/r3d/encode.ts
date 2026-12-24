@@ -530,6 +530,7 @@ interface MaterialContext {
 }
 
 function writeMaterial(w: Writer, m: Material3D | VolumeMaterial3D, report: EncodeReport, textures: TextureTable | undefined, ctx: MaterialContext): void {
+    if (m.type === "surface" && m.fallback && !ctx.shaders.compiles("surface", m, ctx.at)) return writeMaterial(w, m.fallback, report, textures, ctx);
     const bag = m as unknown as Record<string, unknown>;
     w.u(MATERIAL[m.type] ?? 1);
     if (!["basic", "standard", "physical", "lambert", "phong", "normal", "lineBasic", "lineDashed", "sprite", "shadow", "points", "toon", "depth", "surface", "volume"].includes(m.type)) {
