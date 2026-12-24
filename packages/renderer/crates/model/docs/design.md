@@ -25,12 +25,12 @@ A shape that nothing cuts skips 3 and is drawn with the vertices the renderer al
 
 ## Sculpting
 
-`sculpt/` turns a list of edits into a distance: how far a point is from the surface, with the way it grows and the part it belongs to. The mesh is where that is 0.
+`sculpt/`, here and in `ms-solid`, turns a list of edits into a distance: how far a point is from the surface, with the way it grows and the part it belongs to. The mesh is where that is 0.
 
 - **`mod.rs`** reads the words, **`place.rs`** puts them in the world in order. `onto` asks the field of the edits before it, so placing is part of making. A mirrored form becomes two edits, each of which is left out where it is far away.
 - **`form.rs`** has the distance of each form, exact where there is a formula. **`field.rs`** joins them. The blend is a polynomial minimum whose width is chosen so that a ball of the radius asked for would roll in a right angle, and shrinks as the two surfaces turn to face the same way or each other: a plain smooth minimum swells where forms run side by side and makes webs between legs. What it adds is close to the fillet (`a_blend_adds_no_more_than_its_fillet`).
-- **`Acts::near`** gives the few edits that matter in a ball. Everything goes by it: 1,000 strokes cost as much at a point as the ones that reach it.
-- **`blocks.rs`** makes a block of 8 × 8 × 8 cells. Dual contouring: a corner per cell and sheet of surface, placed where the planes at the cell's crossings meet, so edges stay sharp. Not marching cubes, which cuts them off, and not a uniform grid, since an eye needs triangles a tenth as long as a flank does. A block takes only samples near the surface; if a neighbour finds that they disagree on a shared corner, both are made again with all of them.
+- **`Acts::near`** gives the few edits that matter in a ball. Everything goes by it: at a point, 1,000 strokes cost as much as the ones that reach it.
+- **`blocks.rs`** makes a block of 8 × 8 × 8 cells. Dual contouring: a corner per cell and sheet of surface, placed where the planes at the cell's crossings meet, so edges stay sharp. Not marching cubes, which cuts them off, and not a uniform grid, since an eye needs triangles a tenth as long as a flank does. A block takes only samples near the surface; if a neighbour finds that they disagree on a shared corner, both are made again with all of them. A corner far from the surface for its cell is taken from what its neighbours say by their slope, and checked if an edge turns out to cross there.
 - **`stitch.rs`** chooses the blocks, up to three levels finer where a form is thin, round or meets another tightly, and joins them. A cell with more than one sheet has a corner for each, and where a triangle could pass through another the cell is split at its faces, so nothing crosses. Two sheets may touch along an edge; it then has four triangles, which the boolean takes.
 - **Again**: `Kept` holds blocks by the hash of the edits that matter in them. A changed edit gives other hashes only where it reaches, and the rest is taken as it was, so the mesh is the one a whole build gives, to the bit.
 - **Budget**: blocks times the edits that matter in them, by weight, counted before a block is made.
@@ -75,7 +75,9 @@ A kept piece still takes from `Limits` what it took when it was made, with all i
 | `wasm` | the separate module, with the plain C entry in `wasm.rs` |
 | `cases` (default) | the seeded recipes, for tests |
 
-The module is built for size, with SIMD (`scripts/model-compare.mjs` has the flags): 308 KB gzipped and not 415, and a third slower. What is generic is compiled once per type, so the map (`FastMap`) keeps one table for all, and sorting goes through `fast::sort_ids`: each new kind of either added 2 to 5 KB.
+How fine to build is said per crate, so what the time goes into is a crate of its own, `ms-solid` (`crates/solid`: the numbers, the boolean, noise, and distance fields), at `s`, and the rest is at `z`. Everything at `s` was 27 KB more, gzipped, for 1 to 7% less time, and at `z` the booleans took a quarter longer. What belongs to both, such as `Body`, is in `ms-solid`. With SIMD and the flags in `scripts/build-model-wasm.sh` the module is 364 KB gzipped; more than 400 is too much to download for one drawing.
+
+Numbers are read and shortened by `decimal.rs`, as the standard library's tables for that were 13 KB. `{:?}` of a number and `{:.3}` bring in code that nothing else needs. What is generic is compiled once per type, so the map (`FastMap`) keeps one table for all, and sorting goes through `fast::sort_ids`: each new kind of either added 2 to 5 KB.
 
 ## Tests
 

@@ -7,7 +7,8 @@ use crate::mesh::{Around, lay};
 use crate::model::{Leaf, Shaped};
 use std::rc::Rc;
 use crate::recipe::{Map, Uv};
-use crate::shapes::{Body, Source};
+use crate::shapes::Source;
+use crate::solid::Body;
 use crate::solid::FLIPPED;
 
 /// What the steps inside have said about a facet, so that the ones around it don't.

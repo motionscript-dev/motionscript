@@ -5,27 +5,23 @@
 #![cfg_attr(not(feature = "boolean"), allow(dead_code, unused_imports))]
 
 #[cfg(feature = "boolean")]
-mod blocks;
-#[cfg(feature = "boolean")]
-mod field;
-mod form;
-#[cfg(feature = "boolean")]
 mod place;
-mod quick;
-#[cfg(feature = "boolean")]
-mod stitch;
 
 #[cfg(feature = "boolean")]
-pub use stitch::{Kept, Sculpted, sculpt};
+pub use ms_solid::sculpt::stitch::Kept;
 
-use crate::detail::Noise;
-use crate::fast::Fnv;
+use crate::boolean::Limits;
 use crate::fields::{Fields, Is, LEAST, list, nearest};
 use crate::json::Json;
 use crate::math::*;
 use crate::recipe::{outlines, placing};
+use crate::shapes::Source;
 use crate::shapes::curve::through;
-use form::Form;
+use ms_solid::noise::Noise;
+use ms_solid::sculpt::field::{Mode, Picture};
+use ms_solid::sculpt::form::Form;
+#[cfg(feature = "boolean")]
+use ms_solid::sculpt::stitch::{Made, mesh};
 
 #[derive(Clone, Debug)]
 pub struct Sculpt {
@@ -50,20 +46,6 @@ struct Edit {
     detail: Option<f64>,
     /// Of all that is said in it.
     hash: u128,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Mode {
-    Add,
-    Carve,
-    Keep,
-}
-
-/// Heights from 0 to 1 over a square from -1 to 1, the first row at the top.
-#[derive(Clone, Debug)]
-struct Picture {
-    rows: Vec<Vec<f64>>,
-    soft: f64,
 }
 
 /// A line's points with their radius and thickness.
@@ -467,12 +449,23 @@ impl Sculpt {
     }
 }
 
+/// The mesh of a sculpture.
 #[cfg(feature = "boolean")]
-/// Adds to a hash that stands for a list so far.
-fn on(before: u128, by: u128) -> u128 {
-    let mut h = Fnv(before);
-    h.bytes(&by.to_le_bytes());
-    h.0
+pub struct Sculpted {
+    /// Its faces are numbers into `parts`.
+    pub source: Source,
+    pub parts: Vec<Option<String>>,
+    pub notes: Vec<String>,
+    /// There was too little left of the budget for all its seams to be as fine as they should.
+    pub short: bool,
+}
+
+/// Makes it, but for what is kept of an earlier one.
+#[cfg(feature = "boolean")]
+pub fn sculpt(s: &Sculpt, kept: &mut Kept, limits: &mut Limits) -> Result<Sculpted, String> {
+    kept.turn += 1;
+    let Made { mesh: m, parts, notes, short } = mesh(place::place(s, kept)?, kept, limits)?;
+    Ok(Sculpted { source: Source { positions: m.positions, normals: m.normals, uvs: m.uvs, indices: m.indices, faces: m.faces }, parts, notes, short })
 }
 
 #[cfg(all(test, feature = "cases"))]

@@ -21,6 +21,7 @@ wasm = ["boolean"]
 
 [dependencies]
 libm = "0.2"
+ms-solid = { path = "../solid" }
 
 [dev-dependencies]
 glam = { version = "0.30", default-features = false, features = ["std"] }

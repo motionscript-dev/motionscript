@@ -5,14 +5,27 @@
 //! depends on a short list of edits, which is also the key it is kept under.
 
 use super::form::{Far, Form, Line, Near};
-use super::{Mode, Picture};
-use crate::detail::Noise;
-use crate::detail::displace::noise_and_slope;
-use crate::math::{Affine, D2, D3, unit};
+use crate::noise::{Noise, noise_and_slope};
+use std::rc::Rc;
+use crate::math::{Affine, Bounds, D2, D3, unit};
 use super::quick::{add, back, dot, len, lerp, mul, point, sub};
 
 /// Farther than anything, but still a number to count with.
 pub const FAR: f64 = 1e30;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Mode {
+    Add,
+    Carve,
+    Keep,
+}
+
+/// Heights from 0 to 1 over a square from -1 to 1, the first row at the top.
+#[derive(Clone, Debug)]
+pub struct Picture {
+    pub rows: Vec<Vec<f64>>,
+    pub soft: f64,
+}
 
 /// From the sculpture to a form's own space.
 #[derive(Clone, Debug)]
@@ -45,6 +58,57 @@ impl Place {
 pub struct Shape {
     pub form: Form,
     pub places: Vec<Place>,
+    /// Around the form in its own space.
+    pub hull: Bounds,
+}
+
+impl Shape {
+    pub fn of(form: Form, places: Vec<Place>) -> Shape {
+        Shape { hull: form.bounds(), form, places }
+    }
+}
+
+impl Shape {
+    /// Of one of its sides, as a region.
+    pub fn middle(&self, side: usize) -> D3 {
+        match &self.form {
+            Form::Line(l) => {
+                let n = l.pieces.len() / self.places.len();
+                l.pieces[side * n + n / 2].ends()[0]
+            }
+            _ => self.places[side].to.inverse().at,
+        }
+    }
+
+    pub fn narrow(&self) -> f64 {
+        match &self.form {
+            Form::Line(l) => l.pieces.iter().map(|p| p.a[3].min(p.a[3] + p.b[3] + p.c[3])).fold(f64::MAX, f64::min).max(0.2 * l.most_radius()).max(1e-9),
+            _ => self.places.iter().map(|p| p.scale[0]).fold(f64::MAX, f64::min),
+        }
+    }
+
+    pub fn bounds(&self) -> Bounds {
+        match &self.form {
+            Form::Line(_) => self.form.bounds(),
+            f => self.places.iter().fold(Bounds::EMPTY, |mut b, p| {
+                b.join(&f.bounds().through(&p.to.inverse()));
+                b
+            }),
+        }
+    }
+
+    /// Around all it can change. Two sides reach for each other up to twice as far out.
+    pub fn ball(&self) -> (D3, f64) {
+        let mut b = self.bounds();
+        if self.places.len() > 1 {
+            let more = match &self.form {
+                Form::Line(l) => l.most_radius(),
+                _ => self.places.iter().map(|p| p.scale[1]).fold(0.0, f64::max),
+            };
+            b.grow(more);
+        }
+        b.ball()
+    }
 }
 
 /// Where a change is: `Shape` is a ball for a spot, and a line for a stroke. Beside it, how much of it is the soft edge.
@@ -62,11 +126,11 @@ pub enum Warp {
     Pinch(f64),
 }
 
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub enum What {
     /// `blend` from a line's start to its end, or the same.
     Form { shape: Shape, mode: Mode, blend: D2 },
-    Group { acts: Vec<Act>, places: Vec<Place>, mode: Mode, blend: f64 },
+    Group { acts: Rc<Vec<Act>>, places: Vec<Place>, mode: Mode, blend: f64 },
     Inflate { at: Region, amount: f64 },
     /// How deep, and whether the bottom is sharp.
     Groove { at: Region, depth: f64, sharp: bool },
@@ -79,7 +143,7 @@ pub enum What {
     Warp { at: Region, warp: Warp },
 }
 
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct Act {
     pub what: What,
     /// One more than its place in the list of parts, or 0.
@@ -98,13 +162,11 @@ pub struct Val {
     /// Not always of length one.
     pub g: D3,
     pub part: u16,
-    /// How much would have to change for another part to win.
-    pub sure: f64,
 }
 
 impl Val {
     fn start(d: f64) -> Val {
-        Val { d, g: [0.0; 3], part: 0, sure: FAR }
+        Val { d, g: [0.0; 3], part: 0 }
     }
 
     fn turned(self) -> Val {
@@ -137,8 +199,8 @@ pub struct List {
     pub seam: f64,
 }
 
-#[cfg(test)]
 impl List {
+    /// Without looking what is near, which tests hold the rest against.
     pub fn everything(acts: &[Act]) -> List {
         let live = |(i, a): (usize, &Act)| {
             let inner = if let What::Group { acts, .. } = &a.what { Some(Box::new(List::everything(acts))) } else { None };
@@ -147,11 +209,14 @@ impl List {
                 What::Inflate { at, .. } | What::Groove { at, .. } | What::Flatten { at, .. } | What::Smooth { at, .. } | What::Paint { at } | What::Noise { at, .. } | What::Warp { at, .. } => at.shape.as_ref(),
                 _ => None,
             };
-            Live { act: i as u32, range: shape.map_or((0, 1), |s| s.form.pieces()), inner, shows: true }
+            Live { act: i as u32, range: shape.map_or((0, 1), |s| s.all()), inner, shows: true }
         };
         List { solid: false, live: acts.iter().enumerate().map(live).collect(), staged: true, steep: 1.0, seam: FAR }
     }
 }
+
+/// How far apart two surfaces are at most that are still joined, by the radius: no less than `rolled` ever is.
+const WIDE: f64 = 1.7;
 
 /// The value of the surface can be anything between these, over a ball.
 type Span = (f64, f64);
@@ -162,20 +227,19 @@ type Span = (f64, f64);
 fn join(a: Val, b: Val, r: f64) -> Val {
     let (lo, hi) = if b.d < a.d { (b, a) } else { (a, b) };
     let gap = hi.d - lo.d;
-    let sure = if a.part == b.part { lo.sure } else { lo.sure.min(gap) };
-    if gap >= 2.0 * r {
-        return Val { sure, ..lo };
+    if gap >= WIDE * r {
+        return lo;
     }
     let k = r * rolled(a.g, b.g);
     if gap >= k {
-        return Val { sure, ..lo };
+        return lo;
     }
     let h = 1.0 - gap / k;
     let w = h / 2.0;
-    Val { d: lo.d - h * h * k / 4.0, g: lerp(lo.g, hi.g, w), part: lo.part, sure }
+    Val { d: lo.d - h * h * k / 4.0, g: lerp(lo.g, hi.g, w), part: lo.part }
 }
 
-/// How far apart two surfaces are where a ball of radius 1 touches both, by the angle between them: from 0 to 1.6. Those
+/// How far apart two surfaces are where a ball of radius 1 touches both, by the angle between them: from 0 to `WIDE`. Those
 /// that face each other, such as two legs side by side, have nothing to fill between them.
 fn rolled(a: D3, b: D3) -> f64 {
     let l = (dot(a, a) * dot(b, b)).sqrt();
@@ -241,7 +305,7 @@ impl Region {
             return (a.out, a.slope);
         }
         let b = self.spot_in(1, p, range);
-        let val = |s: Spot| Val { d: s.out, g: s.slope, part: 0, sure: FAR };
+        let val = |s: Spot| Val { d: s.out, g: s.slope, part: 0 };
         let both = join(val(a), val(b), 0.4);
         (both.d, both.g)
     }
@@ -257,7 +321,7 @@ impl Region {
         let Some(shape) = &self.shape else { return Some((0, 1)) };
         let twice = shape.places.len() > 1;
         match &shape.form {
-            Form::Line(l) => l.within(p, shape.form.pieces(), reach + if twice { l.most_radius() } else { 0.0 }).map(|w| (w.0, w.1)),
+            Form::Line(l) => l.within(p, l.all(), reach + if twice { l.most_radius() } else { 0.0 }).map(|w| (w.0, w.1)),
             _ => shape.places.iter().any(|s| len(s.to.point(p)) * s.scale[0] < reach + s.scale[0] * if twice { 2.0 } else { 1.0 }).then_some((0, 1)),
         }
     }
@@ -271,8 +335,41 @@ fn line_range(l: &Line, side: usize, sides: usize, (from, to): (u16, u16)) -> Op
 }
 
 impl Shape {
-    /// And how wide its blend is there.
-    pub fn far(&self, p: D3, range: (u16, u16), blend: D2, more: f64) -> (Val, f64) {
+    /// All pieces of its line, or its places.
+    fn all(&self) -> (u16, u16) {
+        if let Form::Line(l) = &self.form { l.all() } else { (0, self.places.len() as u16) }
+    }
+
+    /// Whether it is surely farther than that, as far as a glance tells.
+    #[inline]
+    fn is_beyond(&self, p: D3, range: (u16, u16), far: f64) -> bool {
+        let r = match &self.form {
+            Form::Line(l) => return l.is_beyond(p, range, far),
+            Form::Ball(r) => r,
+            _ => {
+                let Bounds { lo, hi } = self.hull;
+                return self.places[range.0 as usize..range.1 as usize].iter().all(|s| {
+                    let q = point(&s.to, p);
+                    let out = |k: usize| (lo[k] - q[k]).max(q[k] - hi[k]).max(0.0);
+                    len([out(0), out(1), out(2)]) * s.scale[0] * (1.0 - 1e-9) > far
+                });
+            }
+        };
+        self.places[range.0 as usize..range.1 as usize].iter().all(|s| {
+            let q = point(&s.to, p);
+            let least = r[0].min(r[1]).min(r[2]);
+            let u = [q[0] / r[0], q[1] / r[1], q[2] / r[2]];
+            // Twice as far out as a hair, for what is rounded.
+            let out = ((dot(u, u).sqrt() - 1.0) * least).max(len(q) - r[0].max(r[1]).max(r[2]));
+            out * s.scale[0] * (1.0 - 1e-9) > far
+        })
+    }
+
+    /// And how wide its blend is there. None if a glance tells that it is farther than `far`.
+    pub fn far(&self, p: D3, range: (u16, u16), blend: D2, more: f64, far: f64) -> Option<(Val, f64)> {
+        if far < FAR && self.is_beyond(p, range, far) {
+            return None;
+        }
         let one = |i: usize| {
             let ((d, g), k) = match &self.form {
                 Form::Line(l) => match line_range(l, i, self.places.len(), range) {
@@ -286,38 +383,47 @@ impl Shape {
                 },
                 form => {
                     let place = &self.places[i];
-                    (place.back(form.far(point(&place.to, p), range)), blend[0])
+                    (place.back(form.far(point(&place.to, p))), blend[0])
                 }
             };
-            (Val { d, g, part: 0, sure: FAR }, k + more)
+            (Val { d, g, part: 0 }, k + more)
         };
-        let a = one(0);
-        if self.places.len() < 2 {
-            return a;
+        let of_line = matches!(self.form, Form::Line(_));
+        let (first, last) = if of_line { (0, self.places.len()) } else { (range.0 as usize, range.1 as usize) };
+        let a = one(first);
+        if last - first < 2 {
+            return Some(a);
         }
         let b = one(1);
         let k = if a.0.d < b.0.d { a.1 } else { b.1 };
-        (join(a.0, b.0, k), k)
+        Some((join(a.0, b.0, k), k))
     }
 
     /// Its span over a ball, and the pieces that matter below `most`.
     fn span(&self, c: D3, r: f64, blend: f64, most: f64) -> (Span, (u16, u16)) {
         if let Form::Line(l) = &self.form {
-            let Some((from, to, least)) = l.within(c, self.form.pieces(), most + r + 2.0 * blend) else { return ((FAR, FAR), (0, 1)) };
+            let Some((from, to, least)) = l.within(c, l.all(), most + r + WIDE * blend) else { return ((FAR, FAR), (0, 1)) };
             let swell = if self.places.len() > 1 { blend / 2.0 } else { 0.0 };
             return ((least - r - swell, l.most(c, (from, to)) + r), (from, to));
         }
         let mut out = (FAR, FAR);
-        for s in &self.places {
-            let d = self.form.far(s.to.point(c), (0, 1)).0;
+        let mut range = (u16::MAX, 0);
+        for (i, s) in self.places.iter().enumerate() {
+            let d = self.form.far(s.to.point(c)).0;
             let reach = r / s.scale[0];
             // The most and the least it can be out here, by which way the form is stretched.
             let (lo, hi) = (d - reach, d + reach);
             let lo = lo * if lo > 0.0 { s.scale[0] } else { s.scale[1] };
             let hi = hi * if hi > 0.0 { s.scale[1] } else { s.scale[0] };
-            out = (out.0.min(lo), out.1.min(hi));
+            if lo < most + WIDE * blend {
+                range = (range.0.min(i as u16), i as u16 + 1);
+                out = (out.0.min(lo), out.1.min(hi));
+            }
         }
-        (if self.places.len() > 1 { (out.0 - blend / 2.0, out.1) } else { out }, (0, 1))
+        if range.1 == 0 {
+            return ((FAR, FAR), (0, 1));
+        }
+        (if range.1 - range.0 > 1 { (out.0 - blend / 2.0, out.1) } else { out }, range)
     }
 }
 
@@ -366,7 +472,7 @@ impl Warp {
                 }
                 [Some(a), Some(b)] => {
                     // The share as both have it together, and the way as the two pull at it.
-                    let val = |s: &Spot| Val { d: s.out, g: s.slope, part: 0, sure: FAR };
+                    let val = |s: &Spot| Val { d: s.out, g: s.slope, part: 0 };
                     let both = join(val(&a.0), val(&b.0), 0.4);
                     let (w, dw) = at.fall(both.d, both.g);
                     let (((wa, da), ba, oa), ((wb, db), bb, ob)) = (one(&a), one(&b));
@@ -468,7 +574,9 @@ impl Acts<'_> {
             let act = &self.0[l.act as usize];
             match &act.what {
                 What::Form { shape, mode, blend } => {
-                    let (mut b, k) = shape.far(p, l.range, *blend, more);
+                    // What is too far out to change anything isn't worth its exact distance.
+                    let far = if *mode == Mode::Add { (v.d + WIDE * (blend[0].max(blend[1]) + more)).max(0.0) } else { FAR };
+                    let Some((mut b, k)) = shape.far(p, l.range, *blend, more, far) else { continue };
                     b.part = act.part;
                     v = combined(v, b, *mode, k);
                 }
@@ -477,7 +585,7 @@ impl Acts<'_> {
                     let mut one = |s: &Place| {
                         let b = Acts(acts).at(inner, point(&s.to, p), stages);
                         let (d, g) = if b.d.abs() < FAR { s.back((b.d, b.g)) } else { (b.d, b.g) };
-                        Val { d, g, part: if b.part == 0 { act.part } else { b.part }, sure: b.sure * s.scale[0] }
+                        Val { d, g, part: if b.part == 0 { act.part } else { b.part } }
                     };
                     let mut b = one(&places[0]);
                     if let Some(s) = places.get(1) {
@@ -509,7 +617,7 @@ impl Acts<'_> {
                             _ => shape.places[i].scale[1],
                         };
                         let (up, dup) = (size * t * t / (1.0 - t), size * t * (2.0 - t) / ((1.0 - t) * (1.0 - t)) / at.soft);
-                        let cut = Val { d: dot(*normal, p) - off - up, g: sub(*normal, mul(s.slope, dup)), part: act.part, sure: FAR };
+                        let cut = Val { d: dot(*normal, p) - off - up, g: sub(*normal, mul(s.slope, dup)), part: act.part };
                         v = combined(v, cut.turned(), Mode::Carve, *blend);
                     }
                 }
@@ -544,9 +652,6 @@ impl Acts<'_> {
                     let (out, _) = at.out(p, l.range);
                     // Where the soft edge is halfway.
                     let edge = out - (1.0 - at.soft / 2.0);
-                    if v.part != act.part {
-                        v.sure = v.sure.min(edge.abs() * paint_size(at));
-                    }
                     v.part = if edge < 0.0 { act.part } else { v.part };
                 }
                 What::Smooth { .. } | What::Warp { .. } => {
@@ -584,8 +689,8 @@ impl Acts<'_> {
             };
             let reach = match &act.what {
                 What::Form { mode, .. } | What::Group { mode, .. } => match mode {
-                    Mode::Add => high + 2.0 * k,
-                    Mode::Carve => low + 2.0 * k,
+                    Mode::Add => high + WIDE * k,
+                    Mode::Carve => low + WIDE * k,
                     Mode::Keep => FAR,
                 },
                 _ => 0.0,
@@ -619,7 +724,7 @@ impl Acts<'_> {
                 What::Form { mode, .. } | What::Group { mode, .. } => {
                     let carved = *mode == Mode::Carve;
                     // What the form itself is asked for.
-                    let need = if carved { [high, low + 2.0 * k] } else { [low + if *mode == Mode::Keep { 2.0 * k } else { 0.0 }, high + if *mode == Mode::Add { 2.0 * k } else { 0.0 }] };
+                    let need = if carved { [high, low + WIDE * k] } else { [low + if *mode == Mode::Keep { WIDE * k } else { 0.0 }, high + if *mode == Mode::Add { WIDE * k } else { 0.0 }] };
                     let (span, range, inner) = match &act.what {
                         What::Form { shape, .. } => {
                             let (span, range) = shape.span(c, r, k, need[1]);
@@ -634,12 +739,12 @@ impl Acts<'_> {
                                 at = lerp(at, other, 0.5);
                             }
                             let [least, most] = places[0].scale;
-                            let twice = if places.len() > 1 { 2.0 * k } else { 0.0 };
+                            let twice = if places.len() > 1 { WIDE * k } else { 0.0 };
                             let need = [need[0], need[1] + twice].map(|v| v * (1.0 + 1e-9) / least);
                             let (list, span) = Acts(acts).near(before.and_then(|b| b.inner.as_deref()), at, far, need, cost);
                             let out = |v: f64, up: bool| v * if (v > 0.0) == up { most } else { least };
                             let lo = out(span.0, false);
-                            ((if lo > 0.0 { lower(lo, lo, twice / 2.0) } else { lo - twice / 4.0 }, out(span.1, true)), (0, 1), Some(Box::new(list)))
+                            ((if twice > 0.0 { lower(lo, lo, k) } else { lo }, out(span.1, true)), (0, 1), Some(Box::new(list)))
                         }
                         _ => unreachable!(),
                     };
@@ -647,32 +752,32 @@ impl Acts<'_> {
                     let slack = if inner.is_some() { 0.0 } else { 1e-9 * (r + len(c)) };
                     let (lo, hi) = (span.0 - slack, span.1 + slack);
                     match mode {
-                        Mode::Add if lo >= high + 2.0 * k => continue,
+                        Mode::Add if lo >= high + WIDE * k => continue,
                         Mode::Add if hi <= -low => {
                             out.solid = true;
                             break;
                         }
-                        Mode::Carve if lo >= low + 2.0 * k => continue,
+                        Mode::Carve if lo >= low + WIDE * k => continue,
                         Mode::Carve if hi <= -high => {
                             out.solid = false;
                             break;
                         }
-                        Mode::Keep if hi <= -low - 2.0 * k => continue,
+                        Mode::Keep if hi <= -low - WIDE * k => continue,
                         Mode::Keep if lo >= high => {
                             out.solid = false;
                             break;
                         }
                         // What came before matters up to where this one hides it.
                         Mode::Add => {
-                            high = high.min(hi.max(0.0)) + 2.0 * k;
+                            high = high.min(hi.max(0.0)) + WIDE * k;
                             keep(range, inner, (Does::Add(k), (lo, hi)));
                         }
                         Mode::Carve => {
-                            low = low.min(hi.max(0.0)) + 2.0 * k;
+                            low = low.min(hi.max(0.0)) + WIDE * k;
                             keep(range, inner, (Does::Cut(k), (-hi, -lo)));
                         }
                         Mode::Keep => {
-                            low = low.min((-lo).max(0.0)) + 2.0 * k;
+                            low = low.min((-lo).max(0.0)) + WIDE * k;
                             keep(range, inner, (Does::Cut(k), (lo, hi)));
                         }
                     }
@@ -703,10 +808,10 @@ impl Acts<'_> {
                 }
                 What::Flatten { at, blend, planes } => {
                     let Some(range) = at.near(c, r) else { continue };
-                    if planes.iter().all(|(n, off)| dot(*n, c) - off + r <= -low - 2.0 * blend) {
+                    if planes.iter().all(|(n, off)| dot(*n, c) - off + r <= -low - WIDE * blend) {
                         continue;
                     }
-                    low += 2.0 * planes.len() as f64 * blend;
+                    low += WIDE * planes.len() as f64 * blend;
                     keep(range, None, (Does::Cut(0.0), (-FAR, FAR)));
                 }
                 What::Paint { at } => {
@@ -759,18 +864,14 @@ enum Does {
 /// No more than what `join` makes of two that are at least that.
 fn lower(a: f64, b: f64, blend: f64) -> f64 {
     let gap = (a - b).abs();
-    let h = if blend > 0.0 { (1.0 - gap / (2.0 * blend)).max(0.0) } else { 0.0 };
-    a.min(b) - h * h * blend / 2.0
+    let h = if blend > 0.0 { (1.0 - gap / (WIDE * blend)).max(0.0) } else { 0.0 };
+    a.min(b) - h * h * WIDE * blend / 4.0
 }
 
 /// A valley with a sharp bottom, level at its edges.
 fn groove(out: f64) -> (f64, f64) {
     let v = (1.0 - out).max(0.0);
     (v * v, -2.0 * v)
-}
-
-fn paint_size(at: &Region) -> f64 {
-    at.shape.as_ref().map_or(1.0, |s| if let Form::Line(l) = &s.form { l.pieces[0].most } else { s.places[0].scale[0] })
 }
 
 fn combined(v: Val, b: Val, mode: Mode, blend: f64) -> Val {

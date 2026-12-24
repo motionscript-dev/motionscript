@@ -2,8 +2,7 @@
 
 use crate::exact::{LIMIT, Plane, V3};
 use crate::fast::{FastMap, Fnv};
-use crate::math::{Affine, D3, atan2, len};
-use crate::shapes::Body;
+use crate::math::{Affine, D3, atan2, cross, dot, len};
 
 /// Set in a triangle's surface when a cut left it facing against the shape it came from.
 pub const FLIPPED: u32 = 1 << 31;
@@ -39,7 +38,7 @@ pub fn snap(p: D3, unit: f64) -> V3 {
 
 /// What is written with few digits often lies halfway, where two ways to compute it could end up on two sides. So the
 /// limit is a little beside that.
-pub(crate) fn round(v: f64) -> f64 {
+pub fn round(v: f64) -> f64 {
     (v + 0.50037).floor()
 }
 
@@ -141,5 +140,31 @@ impl Solid {
 
     pub fn in_range(&self) -> bool {
         self.verts.iter().flatten().all(|v| (-LIMIT + 1..LIMIT).contains(v))
+    }
+}
+
+/// A shape's surface with shared corners. A facet is flat, and one of its triangles tells its normals and UVs.
+#[derive(Clone, Debug, Default)]
+pub struct Body {
+    pub points: Vec<D3>,
+    pub tris: Vec<[u32; 3]>,
+    /// Per triangle.
+    pub facets: Vec<u32>,
+    /// Per facet, its largest triangle in the `Source`, its plane's normal and its face. What a detail step made has a
+    /// number into its styles in place of a face.
+    pub refs: Vec<u32>,
+    pub normals: Vec<D3>,
+    pub faces: Vec<u16>,
+    /// Whether it is one triangle only, so no point of it can have a normal from outside that.
+    pub lone: Vec<bool>,
+}
+
+impl Body {
+    pub fn is_closed(&self) -> bool {
+        balanced(&self.tris)
+    }
+
+    pub fn volume(&self) -> f64 {
+        self.tris.iter().map(|t| t.map(|v| self.points[v as usize])).map(|[a, b, c]| dot(a, cross(b, c)) / 6.0).sum()
     }
 }

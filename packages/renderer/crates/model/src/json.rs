@@ -1,6 +1,7 @@
 //! A small strict JSON reader. It refuses what a person or a model tends to get wrong, a key given twice included,
 //! and says where.
 
+use crate::decimal::read;
 use crate::fast::FastMap;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -158,8 +159,8 @@ impl Reader<'_> {
         let word = std::str::from_utf8(&self.text[from..self.at]).unwrap_or("");
         let digits = word.strip_prefix('-').unwrap_or(word);
         let shaped = digits.starts_with(|c: char| c.is_ascii_digit()) && !digits.ends_with('.') && !(digits.len() > 1 && digits.starts_with('0') && digits.as_bytes()[1].is_ascii_digit());
-        match word.parse::<f64>() {
-            Ok(v) if shaped && v.is_finite() => Ok(Json::Number(v)),
+        match read(word) {
+            Some(v) if shaped && v.is_finite() => Ok(Json::Number(v)),
             _ => Err(self.error(&format!("`{}` is not a number", word.chars().take(40).collect::<String>()))),
         }
     }

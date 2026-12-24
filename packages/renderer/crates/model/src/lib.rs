@@ -2,29 +2,23 @@
 //! `docs/design.md` how a model is made.
 
 #[cfg(feature = "boolean")]
-pub mod boolean;
-#[cfg(feature = "boolean")]
-mod bvh;
-#[cfg(feature = "boolean")]
 pub mod cache;
 #[cfg(feature = "cases")]
 pub mod cases;
+mod decimal;
 pub mod detail;
-pub mod exact;
-mod fast;
 mod fields;
-pub mod int;
 mod json;
-pub mod math;
 pub mod mesh;
 pub mod model;
 pub mod recipe;
 pub mod sculpt;
 pub mod shapes;
-pub mod solid;
-mod triangulate;
 #[cfg(feature = "wasm")]
 pub mod wasm;
+
+use ms_solid::fast;
+pub use ms_solid::{boolean, exact, int, math, solid};
 
 pub use fields::Issue;
 pub use mesh::Mesh;

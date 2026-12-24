@@ -200,8 +200,8 @@ against the recorded reference numbers in `crates/text/tests/oracle.json`
 
 ## Models from recipes
 
-`ms-model` (`crates/model`) turns a JSON recipe of shapes, cuts and repeats into a
-closed mesh, the same bit for bit natively and as WASM. Nothing uses it yet. See
+`ms-model` (`crates/model`, with its inner loops in `crates/solid`) turns a JSON recipe
+of shapes, cuts, repeats and sculpting into a closed mesh, the same bit for bit natively and as WASM. See
 [the recipe](crates/model/docs/recipe.md) and [how it works](crates/model/docs/design.md).
 `pnpm test:model` compares the two builds; it needs the `wasm32-unknown-unknown` target.
 

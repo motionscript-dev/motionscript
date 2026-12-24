@@ -2,19 +2,16 @@
 
 use super::blocks::*;
 use super::field::{Act, Acts, List, Live, Warp, What};
-use super::place::{Placed, place};
-use super::{Sculpt, on};
 use crate::boolean::Limits;
-use crate::fast::{FastMap, Fnv};
+use crate::fast::{FastMap, Fnv, sort_by_number, sort_numbers};
 use crate::math::*;
-use crate::shapes::Source;
 use std::rc::Rc;
 
 /// What is worth keeping from one build to the next: blocks by all that is in them, and places on the surface. Each with
 /// the turn it was last used in.
 pub struct Kept {
     blocks: FastMap<u128, (Rc<Block>, u32)>,
-    pub places: FastMap<u128, (super::place::Laid, u32)>,
+    pub places: FastMap<u128, (Laid, u32)>,
     pub turn: u32,
     most: usize,
     /// How many were made and how many are in use, for tests and reports.
@@ -46,7 +43,7 @@ impl Kept {
         if room <= self.most {
             return;
         }
-        turns.sort_unstable();
+        sort_by_number(&mut turns, |t| t.0 as f64);
         let mut last = 0;
         for (turn, r) in turns {
             if room <= self.most && turn != last {
@@ -59,12 +56,42 @@ impl Kept {
     }
 }
 
-pub struct Sculpted {
-    /// Its faces are numbers into `parts`.
-    pub source: Source,
+/// Edits in their places.
+pub struct Placed {
+    pub acts: Vec<Act>,
+    /// The first is for what has no name of its own.
+    pub parts: Vec<Option<String>>,
+    /// How large a cell of the grid is.
+    pub cell: f64,
+    pub bounds: Bounds,
+    pub notes: Vec<String>,
+    pub cost: u64,
+}
+
+/// A point on the surface, and the way out of it.
+pub type Laid = (D3, D3);
+
+/// Adds to a hash that stands for a list so far.
+pub fn on(before: u128, by: u128) -> u128 {
+    (before.rotate_left(59) ^ by).wrapping_mul(0x9e37_79b9_7f4a_7c15_f39c_c060_5ced_c835)
+}
+
+/// Triangles by corner, sharing those that look the same.
+#[derive(Default)]
+pub struct Corners {
+    pub positions: Vec<D3>,
+    pub normals: Vec<D3>,
+    pub uvs: Vec<D2>,
+    pub indices: Vec<u32>,
+    /// Runs of triangles: the first one, and its part.
+    pub faces: Vec<(u32, u16)>,
+}
+
+pub struct Made {
+    pub mesh: Corners,
     pub parts: Vec<Option<String>>,
     pub notes: Vec<String>,
-    /// There was too little left of the budget for all its seams to be as fine as they should.
+    /// Its seams are coarser than they should be, for want of budget.
     pub short: bool,
 }
 
@@ -172,8 +199,7 @@ fn key(acts: &[Act], list: &List, h: &mut Fnv) {
     h.word(list.live.len() as u32);
     for Live { act, range, inner, .. } in &list.live {
         let act = &acts[*act as usize];
-        h.0 = on(h.0, act.hash);
-        h.word(range.0 as u32 | (range.1 as u32) << 16);
+        h.0 = on(on(h.0, act.hash), (range.0 as u32 | (range.1 as u32) << 16) as u128);
         if let (What::Group { acts, .. }, Some(inner)) = (&act.what, inner) {
             key(acts, inner, h);
         }
@@ -268,6 +294,16 @@ impl Blocks {
                 Beside::Leaf(o) => (Some(*o as usize), (step(self.leaves[*o as usize].level) / step(l.level)) as usize),
                 Beside::Nothing => (None, 1),
             };
+            // Most have a whole side in common.
+            if s == 1 && d.iter().filter(|d| **d == 1).count() == 2 {
+                let k = d.iter().position(|d| *d != 1).unwrap();
+                let own = b.sides[2 * k + d[k] / 2];
+                let same = other.map_or(own == 0 || own == SIDE_FULL, |o| self.blocks[o].sides[2 * k + 1 - d[k] / 2] == own);
+                if !same {
+                    out.extend([Some(i), other].into_iter().flatten());
+                }
+                continue;
+            }
             let from = d.map(|d| if d == 2 { CELLS } else { 0 });
             let to = d.map(|d| if d == 0 { 0 } else { CELLS });
             let first = b.is_inside_at(from);
@@ -321,11 +357,10 @@ impl Blocks {
 }
 
 /// Makes the mesh.
-pub fn sculpt(s: &Sculpt, kept: &mut Kept, limits: &mut Limits) -> Result<Sculpted, String> {
-    kept.turn += 1;
-    let Placed { acts, parts, cell, bounds, mut notes, cost } = place(s, kept)?;
+pub fn mesh(placed: Placed, kept: &mut Kept, limits: &mut Limits) -> Result<Made, String> {
+    let Placed { acts, parts, cell, bounds, mut notes, cost } = placed;
     if bounds.is_empty() || acts.is_empty() {
-        return Ok(Sculpted { source: Source::default(), parts, notes, short: false });
+        return Ok(Made { mesh: Corners::default(), parts, notes, short: false });
     }
     let grid = Grid { cell };
     let most = limits.work * 6 / STEP;
@@ -400,13 +435,13 @@ pub fn sculpt(s: &Sculpt, kept: &mut Kept, limits: &mut Limits) -> Result<Sculpt
     let mut all = Blocks { leaves, blocks: made, beside, finer };
     loop {
         // Whoever sees a corner on their common side another way is made again without shortcuts.
-        let mut again: Vec<usize> = (0..all.leaves.len()).flat_map(|i| all.disagree(i)).filter(|i| quick[*i]).collect();
-        again.sort_unstable();
+        let mut again: Vec<u32> = (0..all.leaves.len()).flat_map(|i| all.disagree(i)).filter(|i| quick[*i]).map(|i| i as u32).collect();
+        sort_numbers(&mut again);
         again.dedup();
         if again.is_empty() {
             break;
         }
-        for i in again {
+        for i in again.into_iter().map(|i| i as usize) {
             quick[i] = false;
             all.blocks[i] = make(&all.leaves[i], all.finer[i], false);
         }
@@ -419,7 +454,7 @@ pub fn sculpt(s: &Sculpt, kept: &mut Kept, limits: &mut Limits) -> Result<Sculpt
     if tris.is_empty() {
         notes.push("nothing is left of it; check what its edits carve away or keep".into());
     }
-    Ok(Sculpted { source: laid(&verts, &tris, parts.len()), parts, notes, short })
+    Ok(Made { mesh: laid(&verts, &tris, parts.len()), parts, notes, short })
 }
 
 /// All blocks as one, with the polygons between them.
@@ -578,8 +613,8 @@ fn half(block: &Block, across: usize, first: [usize; 3], axis: usize, own: I3, l
 }
 
 /// Its triangles by part, with the normals and UVs of their corners.
-fn laid(verts: &[Vert], tris: &[[u32; 3]], parts: usize) -> Source {
-    let mut out = Source::default();
+fn laid(verts: &[Vert], tris: &[[u32; 3]], parts: usize) -> Corners {
+    let mut out = Corners::default();
     // Per vert, the last corner made for it, and per corner the one before.
     let mut last = vec![NONE; verts.len()];
     let mut before: Vec<(u32, u8)> = Vec::new();

@@ -56,11 +56,16 @@ pub struct Cross {
     pub part: u16,
 }
 
+/// All corners of a side.
+pub const SIDE_FULL: u128 = (1 << (ROW * ROW)) - 1;
+
 pub struct Block {
     pub verts: Vec<Vert>,
     pub tris: Vec<[u32; 3]>,
     /// Which corners of the grid are inside.
     inside: [u64; CORNERS.div_ceil(64)],
+    /// Those of each side again: the lower one and the upper one across x, then across y and z.
+    pub sides: [u128; 6],
     /// Per cell, its first vert.
     cells: Vec<u16>,
     /// Crossed edges on the outside of the block, whose polygons are made with the blocks around.
@@ -224,6 +229,8 @@ fn cross_of(a: D3, b: D3) -> D3 {
 const SMOOTH: f64 = 0.8;
 /// Where the sides in a cell differ less, they are one that bends.
 const FLAT: f64 = 0.97;
+/// Where they differ less than this, their middle is on the surface as well as can be seen.
+const FLATTEST: f64 = 0.995;
 
 /// With the normals sorted by side.
 pub fn vert_of(at: D3, normals: &[(D3, f64)], part: u16) -> Vert {
@@ -270,6 +277,9 @@ struct Work<'a> {
     size: f64,
     /// Whether to take every shortcut that is almost sure to be right.
     quick: bool,
+    /// Whether to go by how the values around a corner grow. It shows where that was wrong.
+    guess: bool,
+    wrong: bool,
 }
 
 /// What counts as outside though it is a hair inside, so that a flat side on the grid is on one side of it.
@@ -304,16 +314,26 @@ impl Work<'_> {
                         return;
                     }
                     let odd = c.map(|v| v / by & 1);
-                    let far = [0.0, 1.0001, 1.4143, 1.7322][odd[0] + odd[1] + odd[2]] * w.size * by as f64 * own.steep;
+                    let near = [0.0, 1.0001, 1.4143, 1.7322][odd[0] + odd[1] + odd[2]] * w.size * by as f64;
+                    let far = near * own.steep;
                     let mut most = 0.0f64;
+                    // What the known ones say it should be, at least and at most.
+                    let (mut lo, mut hi) = (f64::MAX, f64::MIN);
                     for k in 0..8usize {
                         if (0..3).all(|a| k >> a & 1 <= odd[a]) {
                             let j = corner(std::array::from_fn(|a| c[a] + by * 2 * (k >> a & 1) - by * odd[a]));
-                            most = if w.val[j].d.abs() > most.abs() { w.val[j].d } else { most };
+                            let v = &w.val[j];
+                            most = if v.d.abs() > most.abs() { v.d } else { most };
+                            if w.guess {
+                                let there = if w.known[j] { v.d + (0..3).map(|a| v.g[a] * odd[a] as f64 * if k >> a & 1 == 0 { 1.0 } else { -1.0 }).sum::<f64>() * w.size * by as f64 } else { 0.0 };
+                                (lo, hi) = (lo.min(there), hi.max(there));
+                            }
                         }
                     }
                     if most.abs() > far {
                         w.val[i].d = if most > 0.0 { most - far } else { most + far };
+                    } else if w.guess && lo.max(-hi) > 0.25 * near + (hi - lo) {
+                        w.val[i].d = if lo > 0.0 { lo } else { hi };
                     } else {
                         w.take(&own, c);
                     }
@@ -376,6 +396,8 @@ impl Work<'_> {
                 // Its side stays as it was told.
                 if (v.d < 0.0) == (self.val[i].d < 0.0) {
                     self.val[i] = v;
+                } else {
+                    self.wrong = true;
                 }
             }
         }
@@ -383,10 +405,13 @@ impl Work<'_> {
         let size = self.size;
         let on = |t: f64| -> D3 { std::array::from_fn(|k| if k == axis { p[k] + t * size } else { p[k] }) };
         // Where both ends tell the same, it is between them.
-        if u.part == v.part && dot(u.g, v.g) > 0.96 * (dot(u.g, u.g) * dot(v.g, v.g)).sqrt() {
+        if u.part == v.part && dot(u.g, v.g) > 0.9 * (dot(u.g, u.g) * dot(v.g, v.g)).sqrt() {
             let rise = size * (u.g[axis] + v.g[axis]) / 2.0;
             if (v.d - u.d - rise).abs() < 0.03 * size && (v.d - u.d).abs() > 0.1 * size {
                 let t = u.d / (u.d - v.d);
+                // It bends between them as its slope changes.
+                let bend = size * (v.g[axis] - u.g[axis]) / 2.0;
+                let t = (t + bend * t * (1.0 - t) / (v.d - u.d)).clamp(0.0, 1.0);
                 return Cross { at: on(t.clamp(SIDE, 1.0 - SIDE)), normal: unit(lerp(u.g, v.g, t)), part: u.part };
             }
         }
@@ -428,7 +453,13 @@ impl Work<'_> {
             let by = v.d.clamp(-w.size, w.size);
             (within(sub(p, mul(v.g, by)), lo, w.size), v)
         };
-        if on.iter().all(|x| dot(x.normal, way) > FLAT) {
+        let flat = on.iter().map(|x| dot(x.normal, way)).fold(1.0, f64::min);
+        if flat > FLATTEST && on.iter().all(|x| x.part == on[0].part) {
+            // The middle of what is on a round surface lies below it, by half of how far below their planes it is.
+            let below = share / 2.0 * on.iter().map(|x| dot(x.normal, sub(x.at, mean))).sum::<f64>();
+            return vert_of(within(add(mean, mul(way, below)), lo, self.size), &[(way, 1.0)], on[0].part);
+        }
+        if flat > FLAT {
             let (p, v) = onto(self, mean);
             // Its own normal, unless it is on a kink that the cell's edges didn't see.
             return if dot(v.g, way) > SMOOTH { vert_of(p, &[(v.g, 1.0)], v.part) } else { vert_of(p, &normals(on), v.part) };
@@ -472,22 +503,36 @@ impl Work<'_> {
 /// it doesn't agree with the blocks around it.
 #[allow(clippy::too_many_arguments)]
 pub fn block(acts: &[Act], list: &List, grid: &Grid, lo: I3, level: u8, finer: Finer, pieces: &Pieces, quick: bool) -> Block {
+    let made = |again: bool| tried(acts, list, grid, lo, level, finer, pieces, quick, again);
+    made(false).or_else(|| made(true)).unwrap()
+}
+
+/// None if a guess was wrong.
+#[allow(clippy::too_many_arguments)]
+fn tried(acts: &[Act], list: &List, grid: &Grid, lo: I3, level: u8, finer: Finer, pieces: &Pieces, quick: bool, again: bool) -> Option<Block> {
     let size = grid.cell / 8.0 * step(level) as f64;
     let mut w = Work {
         acts: Acts(acts),
         lists: vec![list.clone(); 8],
         stages: Stages::default(),
-        val: vec![Val { d: 0.0, g: [0.0; 3], part: 0, sure: 0.0 }; CORNERS],
+        val: vec![Val { d: 0.0, g: [0.0; 3], part: 0 }; CORNERS],
         known: vec![false; CORNERS],
         lo: grid.at(lo),
         size,
         quick,
+        guess: quick && !again,
+        wrong: false,
     };
     w.sample(list, [0; 3], CELLS);
-    let mut out = Block { verts: Vec::new(), tris: Vec::new(), inside: [0; CORNERS.div_ceil(64)], cells: vec![u16::MAX; CELLS * CELLS * CELLS], rim: Vec::new(), faces: Vec::new() };
+    let mut out = Block { verts: Vec::new(), tris: Vec::new(), inside: [0; CORNERS.div_ceil(64)], sides: [0; 6], cells: vec![u16::MAX; CELLS * CELLS * CELLS], rim: Vec::new(), faces: Vec::new() };
     for i in 0..CORNERS {
         out.inside[i / 64] |= ((w.val[i].d < -HAIR * size) as u64) << (i % 64);
     }
+    out.sides = std::array::from_fn(|n| {
+        let (k, from) = (n / 2, n % 2 * CELLS * NEXT[n / 2]);
+        let (u, v) = (NEXT[(k + 1) % 3], NEXT[(k + 2) % 3]);
+        (0..ROW * ROW).map(|i| (out.is_inside(from + i % ROW * u + i / ROW * v) as u128) << i).sum()
+    });
     // Crossed edges, by axis and first corner.
     let mut number = vec![u16::MAX; 3 * CORNERS];
     let mut crosses: Vec<Cross> = Vec::new();
@@ -506,6 +551,9 @@ pub fn block(acts: &[Act], list: &List, grid: &Grid, lo: I3, level: u8, finer: F
                 }
             }
         }
+    }
+    if w.guess && w.wrong {
+        return None;
     }
     // Verts of cells.
     for z in 0..CELLS {
@@ -612,7 +660,7 @@ pub fn block(acts: &[Act], list: &List, grid: &Grid, lo: I3, level: u8, finer: F
         }
         polygon(&ring, p, q, &mut out.verts, &mut out.tris, &crosses[n]);
     }
-    out
+    Some(out)
 }
 
 /// The cells around an edge by how far they are before it on the next two axes, against the clock seen from its end.

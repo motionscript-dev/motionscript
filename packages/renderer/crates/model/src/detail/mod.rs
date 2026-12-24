@@ -24,6 +24,7 @@ pub mod wear;
 
 use crate::fields::{Fields, Is, LEAST};
 use crate::math::*;
+use ms_solid::noise::Noise;
 
 /// Which edges, by the way they turn.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -50,13 +51,6 @@ pub enum Detail {
     Taper { axis: usize, factor: D2, span: [Option<f64>; 2] },
     Displace(Displace),
     Simplify { triangles: Option<u32>, error: Option<f64> },
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Noise {
-    Value,
-    Ridged,
-    Cellular,
 }
 
 #[derive(Clone, Debug, PartialEq)]

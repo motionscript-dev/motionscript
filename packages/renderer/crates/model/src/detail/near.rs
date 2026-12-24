@@ -1,8 +1,8 @@
 //! Triangles by where they are.
 
-use crate::bvh::{Aabb, Bvh};
 use crate::math::*;
 use crate::solid::snap;
+use ms_solid::bvh::{Aabb, Bvh};
 
 pub struct Near {
     tree: Bvh,

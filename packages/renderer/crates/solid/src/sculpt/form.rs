@@ -51,16 +51,22 @@ pub fn ellipsoid(p: D3, r: D3) -> Far {
     }
     let least = r[0].min(r[1]).min(r[2]);
     let q: D3 = std::array::from_fn(|i| p[i].abs().max(1e-9 * least));
-    // The nearest point is q r² / (t + r²) for one t, on whose left it is found by steps that never go too far.
-    let mut t = (0..3).map(|i| r[i] * (q[i] - r[i])).fold(f64::MIN, f64::max);
     let (rr, rq) = ([r[0] * r[0], r[1] * r[1], r[2] * r[2]], [r[0] * q[0], r[1] * q[1], r[2] * q[2]]);
+    // The nearest point is q r² / (t + r²) for one t, which is no less than this. A step ends on its left, wherever it
+    // begins, and those from there never go too far.
+    let low = (rq[0] - rr[0]).max(rq[1] - rr[1]).max(rq[2] - rr[2]);
+    // Right on the surface, and close to it nearly.
+    let u = [rq[0] / rr[0], rq[1] / rr[1], rq[2] / rr[2]];
+    let v = [q[0] / rr[0], q[1] / rr[1], q[2] / rr[2]];
+    let (uu, vv) = (dot(u, u), dot(v, v));
+    let mut t = ((uu - uu.sqrt()) / vv).max(low);
     for _ in 0..12 {
         let (x, y, z) = (1.0 / (t + rr[0]), 1.0 / (t + rr[1]), 1.0 / (t + rr[2]));
         let (a, b, c) = (rq[0] * x, rq[1] * y, rq[2] * z);
         let (a, b, c) = (a * a, b * b, c * c);
         let w = a + b + c;
         let by = (w.sqrt() - 1.0) * w / (a * x + b * y + c * z);
-        t += by;
+        t = (t + by).max(low);
         // The next step is about the square of this one.
         if !(by.abs() > 1e-6 * (t.abs() + least * least)) {
             break;
@@ -245,6 +251,16 @@ impl Line {
         Line { pieces, facing: facing.map(|f| [unit(f); 2]) }
     }
 
+    pub fn all(&self) -> (u16, u16) {
+        (0, self.pieces.len() as u16)
+    }
+
+    /// Whether it is surely farther than that.
+    #[inline]
+    pub fn is_beyond(&self, p: D3, (from, to): (u16, u16), far: f64) -> bool {
+        self.pieces[from as usize..to as usize].iter().all(|q| q.least(p).0 > far)
+    }
+
     /// Among some of the pieces.
     pub fn nearest(&self, p: D3, (from, to): (u16, u16)) -> Near {
         let mut best = (f64::MAX, 0, 0.0);
@@ -324,7 +340,7 @@ impl Piece {
 }
 
 impl Form {
-    pub fn far(&self, p: D3, range: (u16, u16)) -> Far {
+    pub fn far(&self, p: D3) -> Far {
         match self {
             Form::Ball(r) => ellipsoid(p, *r),
             Form::Box(half, round) => cuboid(p, *half, *round),
@@ -356,12 +372,8 @@ impl Form {
                 }
                 if d > z { (d, [n[0], n[1], 0.0]) } else { (z, [0.0, 0.0, sign]) }
             }
-            Form::Line(l) => l.far(&l.nearest(p, range), 0),
+            Form::Line(l) => l.far(&l.nearest(p, l.all()), 0),
         }
-    }
-
-    pub fn pieces(&self) -> (u16, u16) {
-        if let Form::Line(l) = self { (0, l.pieces.len() as u16) } else { (0, 1) }
     }
 
     /// A ball around it.

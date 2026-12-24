@@ -11,11 +11,8 @@ import { gzipSync } from "node:zlib";
 const root = path.resolve(import.meta.dirname, "..");
 const cargo = (...args) => execFileSync("cargo", args, { cwd: root, encoding: "utf8", maxBuffer: 1 << 30, stdio: ["ignore", "pipe", "inherit"] });
 
-// 308 KB gzipped and not 415, as with the workspace's own `opt-level = 3`, and a third slower. Whatever has WebGPU has SIMD.
-const FLAGS = ["-C", "strip=symbols", "-C", "opt-level=s", "-C", "llvm-args=-inline-threshold=10", "-C", "target-feature=+simd128"];
-
 function compile(features) {
-    cargo("rustc", "--locked", "--release", "-p", "ms-model", "--lib", "--crate-type", "cdylib", "--target", "wasm32-unknown-unknown", "--no-default-features", "--features", features, "--", ...FLAGS);
+    execFileSync("sh", ["scripts/build-model-wasm.sh", features], { cwd: root, stdio: ["ignore", "ignore", "inherit"] });
     return readFileSync(path.join(root, "target/wasm32-unknown-unknown/release/ms_model.wasm"));
 }
 

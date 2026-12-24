@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/renderer", "crates/text", "crates/render3d", "crates/model"]
+members = ["crates/renderer", "crates/text", "crates/render3d", "crates/model", "crates/solid"]
 
 [profile.release]
 opt-level = 3
@@ -18,8 +18,11 @@ opt-level = "s"
 opt-level = "s"
 [profile.release.package.read-fonts]
 opt-level = "s"
-# A plain shape is made once, and drawn from the GPU after that.
+# The modeler is a download of its own for whoever cuts solids. What it spends its time in is in ms-solid, so the rest
+# can be as small as it gets: 27 KB less, gzipped, than with "s" for both, and 1 to 7% slower.
 [profile.release.package.ms-model]
+opt-level = "z"
+[profile.release.package.ms-solid]
 opt-level = "s"
 # User-shader validation (naga) runs once per program, not per frame.
 [profile.release.package.naga]
@@ -27,4 +30,6 @@ opt-level = "s"
 
 # Its tests run thousands of booleans, which take minutes unoptimised.
 [profile.dev.package.ms-model]
+opt-level = 2
+[profile.dev.package.ms-solid]
 opt-level = 2

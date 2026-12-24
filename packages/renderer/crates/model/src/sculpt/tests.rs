@@ -1,10 +1,11 @@
-use super::field::*;
-use super::place::{Placed, place};
-use super::stitch::{Kept, Sculpted, sculpt};
+use super::place::place;
+use super::{Kept, Sculpted, sculpt};
 use crate::boolean::Limits;
 use crate::cases::{Rng, SCULPTED, sculpted};
 use crate::math::*;
 use crate::recipe::{Op, Recipe};
+use ms_solid::sculpt::field::*;
+use ms_solid::sculpt::stitch::Placed;
 
 fn placed(text: &str) -> Option<Placed> {
     let r = Recipe::read(text).unwrap();

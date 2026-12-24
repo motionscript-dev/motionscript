@@ -1,33 +1,21 @@
 //! From edits as they are written to edits in their places: mirrored, laid on the surface as it is by then, and with
 //! what wasn't said.
 
-use super::field::*;
-use super::form::{Form, Line};
-use super::stitch::Kept;
-use super::{Drawn, Edit, Mode, Sculpt, Solid, Spot, on};
+use super::{Drawn, Edit, Sculpt, Solid, Spot};
+use ms_solid::sculpt::field::*;
+use ms_solid::sculpt::form::{Form, Line};
+use ms_solid::sculpt::stitch::{Kept, Laid, Placed, on};
+use crate::decimal::{decimal, short, triple};
 use crate::fast::Fnv;
 use crate::math::*;
 use super::What as Said;
-
-pub struct Placed {
-    pub acts: Vec<Act>,
-    /// The first is for what has no name of its own.
-    pub parts: Vec<Option<String>>,
-    /// How large a cell of the grid is.
-    pub cell: f64,
-    pub bounds: Bounds,
-    pub notes: Vec<String>,
-    pub cost: u64,
-}
-
-/// A point on the surface, and the way out of it.
-pub type Laid = (D3, D3);
+use std::rc::Rc;
 
 /// Triangles that are aimed for where nobody says how fine it is, before those that small forms and narrow seams add,
 /// which are often more again.
 const AIM: f64 = 40_000.0;
 /// Edges come in these times a power of ten, so that a small edit doesn't change all triangles.
-const LADDER: [f64; 7] = [1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0];
+const LADDER: [u64; 7] = [10, 15, 20, 30, 40, 60, 80];
 const FINEST: u8 = 3;
 
 pub fn place(s: &Sculpt, kept: &mut Kept) -> Result<Placed, String> {
@@ -48,14 +36,8 @@ pub fn place(s: &Sculpt, kept: &mut Kept) -> Result<Placed, String> {
 }
 
 fn on_ladder(v: f64) -> f64 {
-    let mut ten = 1e-9;
-    while ten * 10.0 <= v {
-        ten *= 10.0;
-    }
-    // By the ratio to the next, so that a power of ten is what it is written as.
-    let ten = format!("{ten:.0e}").parse().unwrap_or(ten);
-    let k = LADDER.iter().rposition(|k| k * ten <= v).unwrap_or(0);
-    format!("{}", (LADDER[k] * ten) as f32).parse().unwrap_or(ten)
+    let steps = (-10..12).flat_map(|k| LADDER.map(|l| decimal(l, k)));
+    steps.take_while(|s| *s <= v).last().unwrap_or(1e-9)
 }
 
 /// Where its solids are, roughly, as written. Those laid on others only if there is nothing else.
@@ -247,11 +229,11 @@ impl Placer<'_> {
                             let other = reach.through(&m);
                             reach.join(&other);
                         }
-                        grow(&mut reach, blend);
-                        around = Some(ball(&reach));
+                        reach.grow(blend);
+                        around = Some(reach.ball());
                         h.number(blend);
                         places.iter().for_each(|p| number(&mut h, p));
-                        What::Group { acts, places, mode: *mode, blend }
+                        What::Group { acts: Rc::new(acts), places, mode: *mode, blend }
                     }
                     Solid::Form(form) => {
                         let p = Place::of(&place);
@@ -272,7 +254,7 @@ impl Placer<'_> {
                         }
                         blend.iter().for_each(|b| h.number(*b));
                         places.iter().for_each(|p| number(&mut h, p));
-                        What::Form { shape: Shape { form: form.clone(), places }, mode: *mode, blend }
+                        What::Form { shape: Shape::of(form.clone(), places), mode: *mode, blend }
                     }
                     Solid::Line(l) => {
                         let (mut points, mut facing) = (fold(l, &place)?, l.facing.map(|f| unit(place.dir(f))));
@@ -304,7 +286,7 @@ impl Placer<'_> {
                             What::Group { blend, .. } => *blend,
                             _ => 0.0,
                         };
-                        grow(&mut base.bounds, k / 2.0);
+                        base.bounds.grow(k / 2.0);
                     }
                 }
                 if *mode == Mode::Keep {
@@ -336,19 +318,19 @@ impl Placer<'_> {
                 }
                 let dot = (size[0] / picture.rows[0].len() as f64).min(size[1] / picture.rows.len() as f64);
                 level = level.max(self.level(dot).unwrap_or(FINEST).min(2));
-                around = Some(ball(&reach));
+                around = Some(reach.ball());
                 places.iter().for_each(|p| number(&mut h, p));
-                grow(&mut base.bounds, depth.max(0.0));
+                base.bounds.grow(depth.max(0.0));
                 What::Stamp { places, picture: picture.clone(), depth: *depth, reach: far }
             }
             Said::Noise { at, noise, size, amount, seed, octaves } => {
                 let at = self.region(e, at, base, m.as_ref(), false, &mut around, &mut h)?;
-                grow(&mut base.bounds, amount.abs());
+                base.bounds.grow(amount.abs());
                 What::Noise { at, noise: *noise, size: *size, amount: *amount, seed: *seed, octaves: *octaves, edge: self.cell / (1u32 << level) as f64 }
             }
             Said::Inflate { at, amount } => {
                 let at = self.region(e, at, base, m.as_ref(), false, &mut around, &mut h)?;
-                grow(&mut base.bounds, amount.max(0.0));
+                base.bounds.grow(amount.max(0.0));
                 What::Inflate { at, amount: *amount }
             }
             Said::Groove { at, depth, sharp } => {
@@ -356,7 +338,7 @@ impl Placer<'_> {
                 if let Some(Shape { form: Form::Line(l), .. }) = &at.shape {
                     level = level.max(self.level(l.most_radius() / 2.0).unwrap_or(FINEST));
                 }
-                grow(&mut base.bounds, (-depth).max(0.0));
+                base.bounds.grow((-depth).max(0.0));
                 What::Groove { at, depth: *depth, sharp: *sharp }
             }
             Said::Smooth { at, amount } => What::Smooth { at: self.region(e, at, base, m.as_ref(), false, &mut around, &mut h)?, amount: *amount },
@@ -384,13 +366,13 @@ impl Placer<'_> {
                 }
                 around.iter_mut().for_each(|a| a.1 += far);
                 let mut b = shape.bounds();
-                grow(&mut b, 0.0);
+                b.grow(0.0);
                 for s in &sides {
                     let mut o = b;
                     (o.lo, o.hi) = (add(b.lo, *s), add(b.hi, *s));
                     o = o.meet(&{
                         let mut all = base.bounds;
-                        grow(&mut all, far);
+                        all.grow(far);
                         all
                     });
                     if !o.is_empty() {
@@ -423,8 +405,8 @@ impl Placer<'_> {
             self.notes.push(format!(
                 "{}: it is only {} thick, and the finest triangles here are {}, so some of it may be missing; make it thicker, or give the sculpture a smaller `detail`",
                 e.said,
-                (2.0 * thin) as f32,
-                (self.cell / 8.0) as f32
+                short(2.0 * thin),
+                short(self.cell / 8.0)
             ));
             FINEST
         })
@@ -513,7 +495,7 @@ impl Placer<'_> {
                 let mut places = vec![Place::of(&a)];
                 places.extend(m.filter(|_| !own).map(|m| Place::of(&m.after(&a))));
                 places.iter().for_each(|p| number(h, p));
-                Shape { form: ball, places }
+                Shape::of(ball, places)
             }
             Where::Line(points, closed) => {
                 points.iter().flatten().for_each(|v| h.number(*v));
@@ -624,7 +606,7 @@ impl Placer<'_> {
             s.settle(&Acts(&base.acts), p, far).map_err(|_| {
                 let _ = e;
                 let b = &base.bounds;
-                format!("there is no surface near {:?}; what is made by then goes from {:?} to {:?}. Give it a `position` or `points` on the surface, or say from which side it is seen with `onto`", p.map(short), b.lo.map(short), b.hi.map(short))
+                format!("there is no surface near {}; what is made by then goes from {} to {}. Give it a `position` or `points` on the surface, or say from which side it is seen with `onto`", triple(p), triple(b.lo), triple(b.hi))
             })
         })
     }
@@ -656,11 +638,6 @@ impl Placer<'_> {
         }
         Err(())
     }
-}
-
-fn short(v: f64) -> f64 {
-    let k = 1000.0;
-    (v * k).round() / k
 }
 
 fn on_axis(axis: usize, sign: f64) -> D3 {
@@ -705,15 +682,6 @@ fn number(h: &mut Fnv, p: &Place) {
     p.to.m.iter().flatten().chain(&p.to.at).for_each(|v| h.number(*v));
 }
 
-fn grow(b: &mut Bounds, by: f64) {
-    b.lo = b.lo.map(|v| v - by);
-    b.hi = b.hi.map(|v| v + by);
-}
-
-fn ball(b: &Bounds) -> (D3, f64) {
-    (lerp(b.lo, b.hi, 0.5), len(sub(b.hi, b.lo)) / 2.0)
-}
-
 /// A line's points in their place.
 fn fold(l: &Drawn, place: &Affine) -> Result<Vec<[f64; 5]>, String> {
     let s = Place::of(place).scale;
@@ -728,7 +696,7 @@ fn lined(points: &[[f64; 5]], closed: bool, facing: Option<D3>, m: Option<&Affin
     let mut line = Line::through(points, closed, facing);
     let home = Place::of(&Affine::HOME);
     let Some(m) = m.filter(|m| !is_own_image(points, facing, m)) else {
-        return Shape { form: Form::Line(line), places: vec![home] };
+        return Shape::of(Form::Line(line), vec![home]);
     };
     let image: Vec<[f64; 5]> = points.iter().map(|p| through(p, m, 1.0)).collect();
     let other = Line::through(&image, closed, facing.map(|f| m.dir(f)));
@@ -736,48 +704,5 @@ fn lined(points: &[[f64; 5]], closed: bool, facing: Option<D3>, m: Option<&Affin
     if let (Some(f), Some(o)) = (&mut line.facing, other.facing) {
         f[1] = o[0];
     }
-    Shape { form: Form::Line(line), places: vec![home.clone(), home] }
-}
-
-impl Shape {
-    /// Of one of its sides, as a region.
-    fn middle(&self, side: usize) -> D3 {
-        match &self.form {
-            Form::Line(l) => {
-                let n = l.pieces.len() / self.places.len();
-                l.pieces[side * n + n / 2].ends()[0]
-            }
-            _ => self.places[side].to.inverse().at,
-        }
-    }
-
-    pub fn narrow(&self) -> f64 {
-        match &self.form {
-            Form::Line(l) => l.pieces.iter().map(|p| p.a[3].min(p.a[3] + p.b[3] + p.c[3])).fold(f64::MAX, f64::min).max(0.2 * l.most_radius()).max(1e-9),
-            _ => self.places.iter().map(|p| p.scale[0]).fold(f64::MAX, f64::min),
-        }
-    }
-
-    fn bounds(&self) -> Bounds {
-        match &self.form {
-            Form::Line(_) => self.form.bounds(),
-            f => self.places.iter().fold(Bounds::EMPTY, |mut b, p| {
-                b.join(&f.bounds().through(&p.to.inverse()));
-                b
-            }),
-        }
-    }
-
-    /// Around all it can change. Two sides reach for each other up to twice as far out.
-    fn ball(&self) -> (D3, f64) {
-        let mut b = self.bounds();
-        if self.places.len() > 1 {
-            let more = match &self.form {
-                Form::Line(l) => l.most_radius(),
-                _ => self.places.iter().map(|p| p.scale[1]).fold(0.0, f64::max),
-            };
-            grow(&mut b, more);
-        }
-        ball(&b)
-    }
+    Shape::of(Form::Line(line), vec![home.clone(), home])
 }

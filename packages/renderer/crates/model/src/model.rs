@@ -12,12 +12,13 @@ use crate::detail::surface::{Corner, Corners, Looks, Style};
 use crate::detail::surface::Surface;
 #[cfg(feature = "boolean")]
 use crate::cache::{Cache, Cost, Costs, Key, Made};
+use crate::decimal::{decimal, short};
 use crate::fast::{FastMap, Fnv, sort_ids};
 use crate::fields::Issue;
 use crate::math::*;
 use crate::recipe::{Copy, Look, Op, Recipe, Step, Uv};
-use crate::shapes::{Body, Source};
-use crate::solid::Solid;
+use crate::shapes::Source;
+use crate::solid::{Body, Solid};
 use std::cell::OnceCell;
 use std::rc::Rc;
 
@@ -49,8 +50,11 @@ impl Shaped {
     /// Bytes it holds, roughly, once it is drawn too.
     #[cfg(feature = "boolean")]
     pub(crate) fn room(&self) -> usize {
-        let (corner, body) = (size_of::<D3>() * 2 + size_of::<D2>(), self.body());
-        2 * self.source.positions.len() * corner + body.tris.len() * 28 + body.points.len() * size_of::<D3>() + body.normals.len() * 31
+        let (corners, tris) = (self.source.positions.len(), self.source.indices.len() / 3);
+        let corner = size_of::<D3>() * 2 + size_of::<D2>();
+        // What wasn't asked for as a body may be yet, and one without a flat face takes most.
+        let (tris, points, facets) = self.body.get().map_or((tris, corners, tris), |b| (b.tris.len(), b.points.len(), b.normals.len()));
+        2 * corners * corner + tris * 28 + points * size_of::<D3>() + facets * 31
     }
 
     /// Its vertices as they are drawn. A detail step's facets only say how their triangles look.
@@ -399,7 +403,7 @@ const MOST_MADE: usize = 8_000_000;
 fn grid_step(size: f64) -> f64 {
     let least = size / (crate::exact::LIMIT as f64 * 0.98);
     (-30..10)
-        .flat_map(|k| [1, 2, 5].map(|m| format!("{m}e{k}").parse().unwrap_or(1.0)))
+        .flat_map(|k| [1, 2, 5].map(|m| decimal(m, k)))
         .find(|u: &f64| *u >= least)
         .unwrap_or(1e10)
 }
@@ -499,7 +503,7 @@ impl<'a> Maker<'a> {
             let long = len(place.column(i));
             if !(1.0 / FARTHEST..=FARTHEST).contains(&long) {
                 let least = 1.0 / FARTHEST;
-                return Err(self.issue(step, format!("its `scale` and those of the steps it is in come to {}; together they must stay between {least} and {FARTHEST}", long as f32)));
+                return Err(self.issue(step, format!("its `scale` and those of the steps it is in come to {}; together they must stay between {least} and {FARTHEST}", short(long))));
             }
         }
         Ok(())
@@ -541,7 +545,7 @@ impl<'a> Maker<'a> {
         }
         let far = item.bounds.lo.iter().chain(&item.bounds.hi).fold(0.0, |m: f64, v| m.max(v.abs()));
         if !item.bounds.is_empty() && !(far <= FARTHEST) {
-            return Err(self.issue(step, format!("it reaches {} from the origin, and the most is {FARTHEST}", far as f32)));
+            return Err(self.issue(step, format!("it reaches {} from the origin, and the most is {FARTHEST}", short(far))));
         }
         Ok(item)
     }
@@ -1202,9 +1206,11 @@ mod cutting {
         /// What an earlier model left, if there is still room for all it took.
         fn kept(&mut self, key: Key) -> Option<Made> {
             let (made, costs) = self.cache.as_mut()?.get(&key)?;
-            let mut new: Vec<(&Key, &Rc<Cost>)> = costs.iter().filter(|c| !self.counted.contains_key(c.0)).collect();
+            let new: Vec<(&Key, &Rc<Cost>)> = costs.iter().filter(|c| !self.counted.contains_key(c.0)).collect();
+            let mut order: Vec<u32> = (0..new.len() as u32).collect();
             // One after the other, as if they were made now. Their order is by chance, so what they say is sorted.
-            new.sort_by_key(|c| c.0);
+            sort_ids(&mut order, &mut |a, b| new[a as usize].0.cmp(new[b as usize].0));
+            let new: Vec<_> = order.iter().map(|i| new[*i as usize]).collect();
             let mut all = Cost::default();
             for (_, c) in &new {
                 (all.work, all.room, all.tris) = (all.work + c.work, all.room + c.room, all.tris + c.tris);
