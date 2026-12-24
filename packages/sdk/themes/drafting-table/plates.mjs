@@ -29,7 +29,7 @@ export const object = held([
 
 export const place = held([
     ...sheet('Italy, 1:5 000 000'),
-    node('coast', 'geoBorder', { variant: 'shape', x: 300, y: -20, width: 1000, height: 860, iso: ['IT'], detail: 0.7 }),
+    node('coast', 'geoBorder', { variant: 'shape', x: 300, y: -20, width: 700, height: 860, iso: ['IT'], detail: 0.7 }),
     strokes('parallel', 'centre-line', [[[-240, 66], [840, 66]], [[208, 440], [208, -440]]]),
     label('lat', -330, 66, '42° N'),
     text('note', 'body', -850, 180, 520, 'Coast traced at one scale; every bearing taken from Rome.'),

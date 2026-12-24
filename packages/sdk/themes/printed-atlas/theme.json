@@ -403,7 +403,10 @@
           "pairFill": "secondary"
         },
         "geoGlobe3d": {
-          "finish": "relief",
+          "finish": {
+            "name": "relief",
+            "outline": 4
+          },
           "fill": "secondary",
           "land": "land",
           "coast": {
