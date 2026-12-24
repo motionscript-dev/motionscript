@@ -150,13 +150,13 @@ Nothing real has perfectly sharp edges. A small `bevel` on everything that is se
 What grows or wears has no edges to cut: animals, people, statues, bones, fruit, cushions, rocks. `sculpt` makes one closed solid out of an ordered list of `edits`. Each acts on what the ones before it made: first forms that flow into each other, then work on their surface. Every other step takes the result.
 
 ```json
-"cat": { "op": "sculpt", "symmetry": "x", "blend": 0.05, "edits": [
+{ "v": 1, "root": "cat", "nodes": { "cat": { "op": "sculpt", "symmetry": "x", "blend": 0.05, "edits": [
     { "op": "sphere", "name": "body", "radius": [0.2, 0.25, 0.4], "position": [0, 0.4, 0] },
     { "op": "tube", "name": "front_leg", "points": [[0.12, 0.38, 0.28], [0.13, 0.18, 0.31], [0.13, 0.03, 0.32]], "radius": [0.09, 0.05, 0.05], "blend": [0.1, 0.02] },
     { "op": "sphere", "name": "head", "radius": 0.16, "position": [0, 0.74, 0.34], "blend": 0.12 },
     { "op": "sphere", "name": "eye", "radius": 0.025, "position": [0.06, 0.77, -0.008], "onto": "front", "blend": 0, "part": "eye" },
     { "op": "crease", "name": "mouth", "points": [[0, 0.68, 0], [0.05, 0.665, 0]], "radius": 0.02, "depth": 0.012, "onto": "front" }
-] }
+] } } }
 ```
 
 On the step: `edits`; `symmetry` (`"x"`, `"y"` or `"z"`), which makes every edit on the other side too, blended where the two meet; `blend`, how softly forms join where an edit doesn't say; `detail`, how long the side of a triangle is. Without `detail` it goes by the figure's size, for some 50,000 to 200,000 triangles, and small forms and tight seams get finer ones by themselves. Where that would take much more than a second, all of them get larger. Leave it out while you work; for the last picture of a figure that fills the frame, say about two thirds of what it took by itself. On a single edit, such as an eyelid, it makes the triangles finer only there.

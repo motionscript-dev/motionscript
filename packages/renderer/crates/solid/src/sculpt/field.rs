@@ -282,9 +282,9 @@ fn rolled(a: D3, b: D3) -> f64 {
     let l = (dot(a, a) * dot(b, b)).sqrt();
     let c = if l > 1e-12 { (dot(a, b) / l).clamp(-1.0, 1.0) } else { 0.0 };
     let half = (1.0 - c) / 2.0;
-    let t = (2.0 * (1.0 - half)).min(1.0);
+    let t = (4.0 * (1.0 - half)).min(1.0);
     let flat = (1.0 - half) * (1.0 - half);
-    (1.0 - c) / (1.0 - half + half * half).sqrt() * t * t * (3.0 - 2.0 * t) + 0.9 * (half * (1.0 - half)).sqrt() * flat * flat
+    (1.0 - c) / (1.0 - half + half * half).sqrt() * t * (2.0 - t) + 0.9 * (half * (1.0 - half)).sqrt() * flat * flat
 }
 
 fn ease(v: f64) -> (f64, f64) {

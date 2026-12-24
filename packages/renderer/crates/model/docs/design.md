@@ -76,7 +76,7 @@ A kept piece still takes from `Limits` what it took when it was made, with all i
 | `wasm` | the separate module, with the plain C entry in `wasm.rs` |
 | `cases` (default) | the seeded recipes, for tests |
 
-How fine to build is said per crate, so what the time goes into is a crate of its own, `ms-solid` (`crates/solid`: the numbers, the boolean, noise, and distance fields), at `s`, and the rest is at `z`. Everything at `s` was 27 KB more, gzipped, for 1 to 7% less time, and at `z` the booleans took a quarter longer. What belongs to both, such as `Body`, is in `ms-solid`. With SIMD and the flags in `scripts/build-model-wasm.sh` the module is 364 KB gzipped; more than 400 is too much to download for one drawing.
+How fine to build is said per crate, so what the time goes into is a crate of its own, `ms-solid` (`crates/solid`: the numbers, the boolean, noise, and distance fields), at `s`, and the rest is at `z`. Everything at `s` was 27 KB more, gzipped, for 1 to 7% less time, and at `z` the booleans took a quarter longer. What belongs to both, such as `Body`, is in `ms-solid`. With SIMD and the flags in `scripts/build-model-wasm.sh` the module is 376 KB gzipped; more than 400 is too much to download for one drawing.
 
 Numbers are read and shortened by `decimal.rs`, as the standard library's tables for that were 13 KB. `{:?}` of a number and `{:.3}` bring in code that nothing else needs. What is generic is compiled once per type, so the map (`FastMap`) keeps one table for all, and sorting goes through `fast::sort_ids`: each new kind of either added 2 to 5 KB.
 
