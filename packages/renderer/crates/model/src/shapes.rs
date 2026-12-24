@@ -112,6 +112,28 @@ pub fn sphere(radius: f64, segments: u32, rings: u32, place: &Place) -> Solid {
     s
 }
 
+/// For comparing builds: trigonometry's raw bits, or the corners it leads to.
+pub fn round_hash(seed: u64, snapped: bool) -> u64 {
+    let mut h = crate::fast::Fnv::default();
+    let radius = 1000.0 * (1.0 + (seed * 7919 % 60_000) as f64) + 0.123;
+    let n = 3 + (seed % 253) as u32;
+    if snapped {
+        let place = Place::HOME.turned([seed as f64 * 0.37, seed as f64 * 0.73, seed as f64 * 0.11]);
+        for s in [sphere(radius, n, n / 2, &place), cylinder(radius, radius * 1.5, n, &place)] {
+            s.verts.iter().flatten().for_each(|v| h.word(*v as u32));
+        }
+    } else {
+        for i in 0..n {
+            let (s, c) = sin_cos(i as f64 / n as f64 * std::f64::consts::TAU + seed as f64 * 0.37);
+            for b in [s.to_bits(), c.to_bits()] {
+                h.word(b as u32);
+                h.word((b >> 32) as u32);
+            }
+        }
+    }
+    h.0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

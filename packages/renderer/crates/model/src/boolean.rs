@@ -19,7 +19,7 @@
 //! closed surface into the boundary of where its winding number is positive.
 
 use crate::bvh::{Aabb, Bvh};
-use crate::exact::{Dir, Plane, Point, V3};
+use crate::exact::{APPROX, Dir, Plane, Point, V3};
 use crate::fast::FastMap;
 use crate::solid::Solid;
 use crate::triangulate::{Edge, triangulate};
@@ -244,6 +244,12 @@ struct Tri {
 impl Tri {
     fn edge(&self, i: usize) -> Plane {
         Plane::edge(self.v[i], self.v[(i + 1) % 3], self.axis, self.up)
+    }
+
+    /// In one plane, facing either way.
+    fn level_with(&self, o: &Tri) -> bool {
+        let (a, b) = (&self.plane, &o.plane);
+        (a.d == b.d && a.n == b.n) || (a.d == -b.d && a.n == b.n.map(|n| -n))
     }
 }
 
@@ -491,6 +497,8 @@ struct Rim {
     line: u32,
     neg: bool,
     group: u32,
+    /// Part of an input triangle's own edge: three times the triangle, plus the edge, plus one. Otherwise 0.
+    own: u32,
 }
 
 struct Group {
@@ -519,9 +527,54 @@ fn cancel(rims: &mut Vec<Rim>) {
     });
 }
 
+/// A tree of solids over a tree of triangles in each.
+struct Forest {
+    solids: Bvh,
+    /// With the number of its first triangle.
+    trees: Vec<(Bvh, u32)>,
+}
+
+impl Forest {
+    fn new(tris: &[Tri], boxes: &[Aabb], operands: usize) -> Forest {
+        let mut around = vec![Aabb::EMPTY; operands];
+        let mut trees = Vec::with_capacity(operands);
+        let mut at = 0;
+        for (o, all) in around.iter_mut().enumerate() {
+            let end = at + tris[at..].iter().take_while(|t| t.operand as usize == o).count();
+            boxes[at..end].iter().for_each(|b| all.join(b));
+            trees.push((Bvh::new(&boxes[at..end]), at as u32));
+            at = end;
+        }
+        Forest { solids: Bvh::new(&around), trees }
+    }
+
+    fn query(&self, q: &Aabb, stack: &mut Vec<(u32, u32)>, mut skip: impl FnMut(u32) -> bool, mut hit: impl FnMut(u32)) {
+        let mut found = Vec::new();
+        self.solids.query(q, stack, |o| found.push(o));
+        for o in found {
+            if !skip(o) {
+                let (tree, base) = &self.trees[o as usize];
+                tree.query(q, stack, |t| hit(t + base));
+            }
+        }
+    }
+
+    /// Upwards from `at`, through the solids whose box holds it. The turns of any other add up to nothing.
+    fn ray(&self, at: &Aabb, k: usize, stack: &mut Vec<(u32, u32)>, mut hit: impl FnMut(u32)) {
+        let mut found = Vec::new();
+        self.solids.query(at, stack, |o| found.push(o));
+        let mut ray = *at;
+        ray.hi[k] = i32::MAX;
+        for o in found {
+            let (tree, base) = &self.trees[o as usize];
+            tree.query(&ray, stack, |t| hit(t + base));
+        }
+    }
+}
+
 struct Arrangement<'a> {
     tris: Vec<Tri>,
-    tree: Bvh,
+    forest: Forest,
     logic: Logic,
     mode: Mode,
     stats: &'a mut Stats,
@@ -550,18 +603,28 @@ impl Arrangement<'_> {
             },
             s => s,
         };
-        let mut ray = Aabb { lo: v.c.map(|c| (c - 0.01).floor() as i32), hi: v.c.map(|c| (c + 0.01).ceil() as i32) };
-        ray.hi[k] = i32::MAX;
+        let at = Aabb { lo: v.c.map(|c| (c - 0.01).floor() as i32), hi: v.c.map(|c| (c + 0.01).ceil() as i32) };
+        let (i, j) = ((k + 1) % 3, (k + 2) % 3);
         // Per operand: turns above the piece, and turns lying on it.
         let mut hits: Vec<(u32, i32, i32)> = Vec::new();
         let mut first = true;
         let mut below_twins = 0;
         let carry = self.mode == Mode::Carry;
         let tris = &self.tris;
-        self.tree.query(&ray, stack, |c| {
+        self.forest.ray(&at, k, stack, |c| {
             let tri = &tris[c as usize];
             let out = tri.plane.n[k].signum() as i32;
             if !first || out == 0 {
+                return;
+            }
+            // Most are missed by a wide margin, which floating point sees.
+            let clear = (0..3).any(|e| {
+                let (a, b) = (tri.v[e], tri.v[(e + 1) % 3]);
+                let (x, y) = ((b[i] - a[i]) as f64, (b[j] - a[j]) as f64);
+                let turn = (x * (v.c[j] - a[j] as f64) - y * (v.c[i] - a[i] as f64)) * out as f64;
+                turn < -APPROX * (x.abs() + y.abs()) - turn.abs() * 1e-14
+            });
+            if clear {
                 return;
             }
             if (0..3).any(|i| side(&Plane::edge(tri.v[i], tri.v[(i + 1) % 3], k, out)) <= 0) {
@@ -700,7 +763,8 @@ fn remove_flat(s: &mut Solid) {
 }
 
 pub fn evaluate(expr: &Expr) -> Result<(Solid, Stats), &'static str> {
-    evaluate_in(expr, Mode::Carry).or_else(|why| {
+    let carried = evaluate_in(expr, Mode::Carry).and_then(|r| if r.0.closed() { Ok(r) } else { Err("open edges") });
+    carried.or_else(|why| {
         let (s, stats) = evaluate_in(expr, Mode::Resolve)?;
         Ok((s, Stats { resolved: Some(why), ..stats }))
     })
@@ -751,8 +815,8 @@ pub fn evaluate_in(expr: &Expr, mode: Mode) -> Result<(Solid, Stats), &'static s
         return Ok((Solid::default(), stats));
     }
     let boxes: Vec<Aabb> = tris.iter().map(|t| Aabb::of(&t.v)).collect();
-    let tree = Bvh::new(&boxes);
-    let mut arr = Arrangement { tris, tree, logic, mode, stats: &mut stats };
+    let forest = Forest::new(&tris, &boxes, solids.len());
+    let mut arr = Arrangement { tris, forest, logic, mode, stats: &mut stats };
 
     let mut pool = Pool::default();
     let mut lines: Vec<Plane> = Vec::new();
@@ -773,28 +837,39 @@ pub fn evaluate_in(expr: &Expr, mode: Mode) -> Result<(Solid, Stats), &'static s
     let mut folded = vec![false; arr.tris.len()];
     for t in 0..arr.tris.len() {
         near.clear();
-        arr.tree.query(&boxes[t], &mut stack, |c| near.push(c));
+        let own = arr.tris[t].operand;
+        arr.forest.query(&boxes[t], &mut stack, |o| carry && o == own, |c| near.push(c));
+        if near.is_empty() {
+            clean.push(t as u32);
+            continue;
+        }
         let tri = &arr.tris[t];
         let edges = [tri.edge(0), tri.edge(1), tri.edge(2)];
         let mut cuts: Vec<(u32, Cut)> = Vec::new();
         let mut touched = false;
         let mut found = Vec::new();
         for &c in near.iter().filter(|&&c| c as usize != t) {
-            let other = &arr.tris[c as usize];
-            if carry && other.operand == tri.operand {
-                // Its own folds matter only where they lie in one plane, and only if another solid is there too.
-                let (a, b) = (&tri.plane, &other.plane);
-                let level = (a.d == b.d && a.n == b.n) || (a.d == -b.d && a.n == b.n.map(|n| -n));
-                folded[t] |= level && matches!(contact(tri, &edges, other, &mut found), Contact::Touch);
-            } else {
-                touched |= matches!(contact(tri, &edges, other, &mut found), Contact::Touch);
-            }
+            touched |= matches!(contact(tri, &edges, &arr.tris[c as usize], &mut found), Contact::Touch);
             // Shuffled, so that a row of windows splits the wall evenly instead of one by one.
             cuts.extend(found.drain(..).map(|cut| (c.wrapping_mul(0x9E3779B1), cut)));
         }
         if !touched {
             clean.push(t as u32);
             continue;
+        }
+        if carry {
+            // Its own folds matter only where they lie in its plane, now that another solid is there too.
+            near.clear();
+            arr.forest.query(&boxes[t], &mut stack, |o| o != own, |c| near.push(c));
+            for &c in near.iter().filter(|&&c| c as usize != t) {
+                let other = &arr.tris[c as usize];
+                if tri.level_with(other) && matches!(contact(tri, &edges, other, &mut found), Contact::Touch) {
+                    // Tell the other one as well: it may be clean, and is then not asked.
+                    folded[t] = true;
+                    folded[c as usize] = true;
+                }
+                cuts.extend(found.drain(..).map(|cut| (c.wrapping_mul(0x9E3779B1), cut)));
+            }
         }
         arr.stats.touched += 1;
         cuts.sort_by_key(|c| c.0);
@@ -829,7 +904,8 @@ pub fn evaluate_in(expr: &Expr, mode: Mode) -> Result<(Solid, Stats), &'static s
                 for i in 0..n {
                     let (line, neg) = poly.edges[i];
                     let (from, to) = if flip { (ids[(i + 1) % n], ids[i]) } else { (ids[i], ids[(i + 1) % n]) };
-                    rims.push(Rim { from, to, line: line_ids[line as usize], neg, group });
+                    let own = if line < 3 { t as u32 * 3 + line + 1 } else { 0 };
+                    rims.push(Rim { from, to, line: line_ids[line as usize], neg, group, own });
                 }
             }
         }
@@ -882,11 +958,46 @@ pub fn evaluate_in(expr: &Expr, mode: Mode) -> Result<(Solid, Stats), &'static s
                 ends(tri).into_iter().for_each(|e| _ = rimmed.insert(e, ()));
             }
         }
+        // A cut runs on to the rim of the triangle it is in, past the solid that made it. Where the triangle across is
+        // clean, nothing really cuts that rim, so put it back in one piece.
+        let mut across_clean: FastMap<(u32, u32), ()> = FastMap::default();
+        for &t in &clean {
+            ends(&arr.tris[t as usize]).into_iter().for_each(|e| _ = across_clean.insert(e, ()));
+        }
+        let mut healed: FastMap<(u32, u32), ()> = FastMap::default();
+        rims.retain_mut(|r| {
+            if !carry || r.own == 0 {
+                return true;
+            }
+            let (t, e) = ((r.own as usize - 1) / 3, (r.own as usize - 1) % 3);
+            let tri = &arr.tris[t];
+            let edge = ends(tri)[e];
+            if folded[t] || !across_clean.contains_key(&edge) || rimmed.contains_key(&edge) {
+                return true;
+            }
+            let (a, b) = (pool.grid(tri.v[e]), pool.grid(tri.v[(e + 1) % 3]));
+            // A group's triangles can face either way, each turned or not to agree.
+            let g = &groups[r.group as usize];
+            let turned = g.flip != (arr.tris[g.tri as usize].plane.n != tri.plane.n);
+            (r.from, r.to) = if turned { (b, a) } else { (a, b) };
+            healed.insert((r.own, r.group), ()).is_none()
+        });
         for &t in &clean {
             let Some(Keep { flip, times, .. }) = kept[t as usize] else { continue };
             let tri = &arr.tris[t as usize];
             let mut ids = tri.v.map(|v| pool.grid(v));
             let mut group = group_of.get(&key(tri, flip, 0)).copied().filter(|_| !folded[t as usize] && times == 1);
+            if carry && group.is_some() {
+                // Another clean one may lie on it, and the two can't share a region.
+                near.clear();
+                arr.forest.query(&boxes[t as usize], &mut stack, |o| o != tri.operand, |c| near.push(c));
+                let edges = [tri.edge(0), tri.edge(1), tri.edge(2)];
+                let lies_on = |c: u32| {
+                    let other = &arr.tris[c as usize];
+                    c != t && tri.level_with(other) && matches!(contact(tri, &edges, other, &mut Vec::new()), Contact::Touch)
+                };
+                group = group.filter(|_| !near.iter().any(|&c| lies_on(c)));
+            }
             if group.is_none() && !rimmed.is_empty() && times == 1 && ends(tri).iter().any(|e| rimmed.contains_key(e)) {
                 groups.push(Group { tri: t, flip, surface: tri.surface });
                 group = Some(groups.len() as u32 - 1);
@@ -894,7 +1005,7 @@ pub fn evaluate_in(expr: &Expr, mode: Mode) -> Result<(Solid, Stats), &'static s
             if let Some(group) = group {
                 for e in 0..3 {
                     let (from, to) = if flip { (ids[(e + 1) % 3], ids[e]) } else { (ids[e], ids[(e + 1) % 3]) };
-                    rims.push(Rim { from, to, line: lines.len() as u32, neg: false, group });
+                    rims.push(Rim { from, to, line: lines.len() as u32, neg: false, group, own: 0 });
                     lines.push(tri.edge(e));
                 }
             } else {

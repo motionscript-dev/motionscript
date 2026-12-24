@@ -53,7 +53,8 @@ fn gcd(mut a: u64, mut b: u64) -> u64 {
 impl Plane {
     fn new(n: [i64; 3], p: V3) -> Plane {
         let d = -(0..3).map(|i| n[i] as i128 * p[i] as i128).sum::<i128>();
-        Plane { n, d, nf: n.map(|v| v as f64), df: d as f64 }
+        let df = if let Ok(d) = i64::try_from(d) { d as f64 } else { d as f64 };
+        Plane { n, d, nf: n.map(|v| v as f64), df }
     }
 
     /// The plane of a counter-clockwise triangle, in lowest terms, or `None` for one without area.

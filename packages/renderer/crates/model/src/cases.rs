@@ -60,6 +60,9 @@ pub fn combine(op: u32, a: Expr, b: Expr) -> Expr {
     }
 }
 
+/// Intersections shrink a chain to nothing, so they are drawn less often.
+const MOSTLY: [u32; 5] = [0, 0, 1, 1, 2];
+
 fn turn(r: &mut Rng) -> [f64; 3] {
     [r.range(-3.2, 3.2), r.range(-3.2, 3.2), r.range(-3.2, 3.2)]
 }
@@ -100,9 +103,9 @@ pub fn case(family: u32, seed: u64) -> Case {
         1 => {
             let mut x = e(shape(r, 60_000.0, 5_000.0));
             for _ in 0..3 + r.below(8) {
-                let op = r.below(5).min(2) % 3;
+                let op = MOSTLY[r.below(5) as usize];
                 let b = e(shape(r, if op == 2 { 90_000.0 } else { 30_000.0 }, 30_000.0));
-                x = combine(if op == 2 { 2 } else { op }, x, b);
+                x = combine(op, x, b);
             }
             Case::Once(x)
         }
@@ -114,7 +117,7 @@ pub fn case(family: u32, seed: u64) -> Case {
         3 => {
             let mut x = e(block(r, 4, 1000.0));
             for _ in 0..1 + r.below(7) {
-                x = combine(r.below(5).min(2), x, e(block(r, 4, 1000.0)));
+                x = combine(MOSTLY[r.below(5) as usize], x, e(block(r, 4, 1000.0)));
             }
             Case::Once(x)
         }

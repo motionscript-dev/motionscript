@@ -48,6 +48,17 @@ impl Solid {
         c
     }
 
+    pub fn closed(&self) -> bool {
+        let mut edges: FastMap<(u32, u32), i32> = FastMap::default();
+        for t in &self.tris {
+            for k in 0..3 {
+                let (a, b) = (t[k], t[(k + 1) % 3]);
+                *edges.entry((a.min(b), a.max(b))).or_default() += if a < b { 1 } else { -1 };
+            }
+        }
+        edges.values().all(|n| *n == 0)
+    }
+
     /// Six times the volume, exactly.
     pub fn volume6(&self) -> i128 {
         (0..self.tris.len())

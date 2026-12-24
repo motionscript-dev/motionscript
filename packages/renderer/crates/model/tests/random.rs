@@ -119,29 +119,39 @@ fn family(f: u32) {
                 failed.push(format!("{} #{seed}: {} open edges", FAMILIES[f as usize], c.open_edges));
             }
 
-            // Sample where the inputs are, a little beyond.
-            let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
-            for v in parts[0].verts.iter().chain(parts.last().unwrap().verts.iter()).chain(&s.verts) {
-                for i in 0..3 {
-                    lo[i] = lo[i].min(v[i] as f64 - 1.0);
-                    hi[i] = hi[i].max(v[i] as f64 + 1.0);
+            // Around the inputs for anything lost, and close around the result to measure it.
+            let span = |points: &mut dyn Iterator<Item = [i32; 3]>| {
+                let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
+                for v in points {
+                    for i in 0..3 {
+                        lo[i] = lo[i].min(v[i] as f64 - 1.0);
+                        hi[i] = hi[i].max(v[i] as f64 + 1.0);
+                    }
                 }
+                (lo, hi)
+            };
+            let around = span(&mut parts[0].verts.iter().chain(&parts[parts.len() - 1].verts).copied());
+            let mut boxes = vec![(around, samples / 2)];
+            if !s.tris.is_empty() {
+                boxes.push((span(&mut s.verts.iter().copied()), samples));
             }
-            let bound = (0..3).map(|i| hi[i] - lo[i]).product::<f64>();
             let mut r = Rng::new(seed ^ 0x77);
-            let (mut wrong, mut inside) = (0, 0);
-            for _ in 0..samples {
-                let p = [0, 1, 2].map(|i| r.range(lo[i], hi[i]));
-                let want = holds(&expr, p);
-                inside += want as usize;
-                let w = s.winding(p);
-                let got = w > 0.5;
-                if want != got || (w - w.round()).abs() > 1e-3 || !(-0.5..1.5).contains(&w) {
-                    // Rounding may move the surface by a unit per step.
-                    if parts.iter().map(|q| dist(p, q)).fold(f64::MAX, f64::min) < 3.0 {
-                        row.near_misses += 1;
-                    } else {
-                        wrong += 1;
+            let (mut wrong, mut inside, mut bound) = (0, 0, 0.0);
+            for ((lo, hi), count) in boxes {
+                bound = (0..3).map(|i| hi[i] - lo[i]).product::<f64>();
+                inside = 0;
+                for _ in 0..count {
+                    let p = [0, 1, 2].map(|i| r.range(lo[i], hi[i]));
+                    let want = holds(&expr, p);
+                    inside += want as usize;
+                    let w = s.winding(p);
+                    if want != (w > 0.5) || (w - w.round()).abs() > 1e-3 || !(-0.5..1.5).contains(&w) {
+                        // Rounding may move the surface by a unit per step.
+                        if parts.iter().map(|q| dist(p, q)).fold(f64::MAX, f64::min) < 3.0 {
+                            row.near_misses += 1;
+                        } else {
+                            wrong += 1;
+                        }
                     }
                 }
             }
@@ -149,12 +159,14 @@ fn family(f: u32) {
                 row.bad_samples += 1;
                 failed.push(format!("{} #{seed}: {wrong} samples wrong", FAMILIES[f as usize]));
             }
-            let share = inside as f64 / samples as f64;
-            let sigma = (share * (1.0 - share)).max(1.0 / samples as f64) / samples as f64;
-            let slack = parts.iter().map(|p| p.area()).sum::<f64>() * 2.0;
-            if (s.volume() - share * bound).abs() > 5.0 * sigma.sqrt() * bound + slack {
-                row.bad_volume += 1;
-                failed.push(format!("{} #{seed}: volume {} against {}", FAMILIES[f as usize], s.volume(), share * bound));
+            if !s.tris.is_empty() {
+                let (n, share) = (samples as f64, s.volume() / bound);
+                let sigma = (share.clamp(0.0, 1.0) * (1.0 - share.clamp(0.0, 1.0)) / n + 1.0 / (n * n)).sqrt();
+                let slack = parts.iter().map(|p| p.area()).sum::<f64>() * 2.0 / bound;
+                if (share - inside as f64 / n).abs() > 5.0 * sigma + slack {
+                    row.bad_volume += 1;
+                    failed.push(format!("{} #{seed}: volume {:e} against {:e}", FAMILIES[f as usize], s.volume(), inside as f64 / n * bound));
+                }
             }
 
             // |A or B| + |A and B| = |A| + |B|, and |A - B| + |A and B| = |A|, up to rounding.

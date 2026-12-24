@@ -10,7 +10,11 @@ license = "Apache-2.0"
 crate-type = ["cdylib", "rlib"]
 
 [features]
-default = ["libm"]
+default = ["libm", "cases"]
+# Everything beyond the plain shapes.
+boolean = []
+# Seeded and measured recipes, for tests.
+cases = ["boolean"]
 # Trigonometry through the `libm` crate, so a curve has the same vertices in WASM and native.
 libm = ["dep:libm"]
 # A plain C entry for the size and determinism measurements.
@@ -18,3 +22,6 @@ wasm = []
 
 [dependencies]
 libm = { version = "0.2", optional = true }
+
+[dev-dependencies]
+glam = { version = "0.30", default-features = false, features = ["std"] }
