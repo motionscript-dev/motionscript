@@ -41,7 +41,8 @@ export function focusEntry(): Type<StageFocus3D | undefined, FocusValue3D> {
             const settled = (v: FocusValue3D): FocusValue3D => (isPull(v) ? (v.amount < 0.5 ? v.from : v.to) : v);
             return { type: "pull", from: settled(from), to: settled(to), amount: t };
         },
-        kind: "focus3d",
+        // What an editor can offer: the distance. A document also writes a point or an id.
+        kind: "number",
     });
 }
 

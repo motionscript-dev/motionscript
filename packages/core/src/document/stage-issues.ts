@@ -1,5 +1,5 @@
 import {
-    PANEL_FITS, STAGE_ENVIRONMENT_FIELDS, STAGE_ENVIRONMENT_TYPES, STAGE_FIELD_FITS, STAGE_FOG_FIELDS, STAGE_FOG_TYPES, STAGE_POST_FIELDS, STAGE_POST_TYPES,
+    PANEL_FITS, STAGE_ENVIRONMENT_FIELDS, STAGE_FIELD_FITS, STAGE_FOG_FIELDS, STAGE_POST_FIELDS, STAGE_POST_TYPES,
 } from "@/components/modules/stage-kinds3d";
 import { isComputed3D, misfit3D, shown3D, type Fit3D } from "@/render3d/fits3d";
 import { NO_DOF, TWO_LENSES } from "@/render3d/leftovers3d";
@@ -81,8 +81,8 @@ export function checkStageProps(props: Record<string, unknown>, kinds: Readonly<
         const value = props[prop];
         if (value === undefined || value === null || expressionOps.isSource(value)) continue;
         const at = `${path}.${prop}`;
-        if (kind === "environment3d") checkStageItem(value, at, "environment", STAGE_ENVIRONMENT_TYPES, STAGE_ENVIRONMENT_FIELDS, issues);
-        else if (kind === "fog3d") checkStageItem(value, at, "fog", STAGE_FOG_TYPES, STAGE_FOG_FIELDS, issues);
+        if (kind === "environment3d") checkStageItem(value, at, "environment", Object.keys(STAGE_ENVIRONMENT_FIELDS), STAGE_ENVIRONMENT_FIELDS, issues);
+        else if (kind === "fog3d") checkStageItem(value, at, "fog", Object.keys(STAGE_FOG_FIELDS), STAGE_FOG_FIELDS, issues);
         else if (kind === "lights") {
             if (Array.isArray(value)) value.forEach((light: unknown, i) => issues.push(...lightIssues3D(light, expressionOps.isSource).map((message) => ({ path: `${at}[${i}]`, message }))));
         } else if (kind === "post3d") {

@@ -74,3 +74,29 @@ describe("a value of a light", () => {
         expect(fitLight3D({ type: "sun", intensity: "1", color: "red", size: NaN } as never)).toEqual({ type: "sun", color: "red" });
     });
 });
+
+
+describe("a lens", () => {
+    it("sees as much as its field of view says, both ways round, on the part of the sensor the picture has", () => {
+        // 24 mm of a full frame sensor's height behind 50 mm; 16:9 uses its whole width.
+        expect(fieldOfView3D({}, 3 / 2)).toBeCloseTo(26.99, 2);
+        expect(fieldOfView3D({ lens: 50 }, 16 / 9)).toBeCloseTo((2 * Math.atan(36 / (16 / 9) / 2 / 50) * 180) / Math.PI, 9);
+        // On its side for a tall picture, cut from the middle for a square one.
+        expect(fieldOfView3D({ lens: 50 }, 2 / 3)).toBeCloseTo((2 * Math.atan(18 / 50) * 180) / Math.PI, 9);
+        expect(fieldOfView3D({ lens: 50 }, 1)).toBeCloseTo(26.99, 2);
+        for (const aspect of [0.5, 1, 1.5, 16 / 9, 2.4]) for (const lens of [14, 50, 200]) {
+            expect(lensOf3D(fieldOfView3D({ lens, sensor: 24 }, aspect), 24, aspect)).toBeCloseTo(lens, 9);
+        }
+        expect(fieldOfView3D({ lens: 50, fov: 40 }, 1)).toBe(40);
+    });
+});
+
+describe("a fog that names no lengths", () => {
+    it("begins where the camera looks, however large the scene", () => {
+        for (const looks of [0.1, 8, 900]) {
+            const { near, far, density } = fogLengths3D(looks);
+            expect([near / looks, far / looks]).toEqual([1, 4]);
+            expect(Math.exp(-((density * looks) ** 2))).toBeCloseTo(0.85, 9);
+        }
+    });
+});

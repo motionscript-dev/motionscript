@@ -10,7 +10,7 @@ import { driveCommand, loopCommand, settles, settling, type Command } from "@/tw
 import { loopRepeats } from "@/tween/loop";
 import type { EasingFunction } from "@/tween/ease/type";
 import { easeOfSpec } from "@/tween/ease/spec";
-import { commandNodeRefs, commandTraits, hasNodeRef, holdsWhenFinished, isContextProvider, isLayoutNeutralProp, writesPlacementInPlace } from "./command-traits";
+import { commandNodeRefs, commandTraits, hasNodeRef, holdsWhenFinished, isContextProvider, isLayoutNeutralProp, PLACEMENT_SUGAR_2D, PLACEMENT_SUGAR_3D, writesPlacementInPlace } from "./command-traits";
 import { diffClip, jsonEqual } from "./diff";
 import { indexDocument, type DocIndex } from "./doc-index";
 import { expressionOps } from "./expression/ops";
@@ -319,7 +319,7 @@ export class ClipTimeline {
             });
         }
         for (const [prop, value] of Object.entries(current.props)) {
-            if (typeof value !== "string" || expressionOps.isSource(value) || (known[prop] ?? takes?.find((arg) => arg.key === prop))?.kind !== "focus3d" || this._isOn(value, at.nodeId!)) continue;
+            if (typeof value !== "string" || expressionOps.isSource(value) || prop !== "focus" || !isStage(known) || this._isOn(value, at.nodeId!)) continue;
             out.push({ code: "unknown-prop", ...at, type, message: `${who}, \`${prop}\`: there is no 3D node ${JSON.stringify(value)} on this stage to focus on. Write the \`id\` of one, a distance or a point; what the camera looks at is sharp.` });
         }
         if (command !== undefined && !PROP_DIFF_COMMANDS.has(command)) return;
@@ -339,12 +339,12 @@ export class ClipTimeline {
         return false;
     }
 
-    /** What of `props` no 3D node of `type` has: a name one misspelled, which would otherwise only not show. */
+    /** What of `props` no 3D node or stage of `type` has: a name one misspelled, which would otherwise only not show. */
     private _unknown3D(type: string, props: Record<string, unknown>): PropMigration["removed"] {
         const known = this._registry.describe(type);
-        if (known?.dimension !== "3d") return [];
+        if (!known || (known.dimension !== "3d" && !isStage(known.properties))) return [];
         return Object.keys(props)
-            .filter((key) => props[key] !== undefined && !Object.hasOwn(known.properties ?? {}, key) && !SUGAR_3D.has(key))
+            .filter((key) => props[key] !== undefined && !Object.hasOwn(known.properties ?? {}, key) && !NO_ENTRY.has(key) && !(known.dimension === "3d" ? PLACEMENT_SUGAR_3D : PLACEMENT_SUGAR_2D).has(key))
             .map((prop) => ({ prop, message: "check its spelling." }));
     }
 
@@ -366,9 +366,9 @@ export class ClipTimeline {
         const known = this._registry.describe(type)?.properties ?? {};
         const args = new Map(this._registry.node(type)?.commands.get(command)?.args?.map((arg) => [arg.key, arg]));
         const removed = evolved.removed.filter(({ prop }) => !args.has(prop) || (known[prop] !== undefined && known[prop].kind === args.get(prop)!.kind));
-        if (Object.values(known).some(({ kind }) => kind === "environment3d")) {
+        if (isStage(known)) {
             for (const [prop, value] of Object.entries(props)) {
-                const arg = args.get(prop), wants = arg && !isComputed3D(value, expressionOps.isSource) && !removed.some((of) => of.prop === prop) ? misfit3D(fitOfArg3D(arg), value) : undefined;
+                const arg = args.get(prop), wants = arg && prop !== "focus" && !isComputed3D(value, expressionOps.isSource) && !removed.some((of) => of.prop === prop) ? misfit3D(fitOfArg3D(arg), value) : undefined;
                 if (wants) removed.push({ prop, message: `it is ${wants}, not ${shown3D(value)}.` });
             }
         }
@@ -1345,14 +1345,19 @@ export class ClipTimeline {
 
 const NO_LAYER: PropLayer = new Map();
 
+/** Whether `known` are the properties of a 3D stage, whatever its type. */
+function isStage(known: Readonly<Record<string, { readonly kind: string }>> = {}): boolean {
+    return known.environment?.kind === "environment3d";
+}
+
 /** What a 3D stage's command takes for `arg`. */
 function fitOfArg3D({ kind, min }: { readonly kind?: string; readonly min?: number }): Fit3D | undefined {
     return kind === "number" ? numberFit({ least: min }) : kind === "color" ? COLOR : kind === "vector3" ? POINT : undefined;
 }
 
 const PROP_DIFF_COMMANDS: ReadonlySet<string> = new Set(["to", "set"]);
-/** What a 3D node takes beside its entries. */
-const SUGAR_3D: ReadonlySet<string> = new Set(["position", "rotation", "scale", "children", "key", "ref"]);
+/** What a node takes beside its entries and what places it. */
+const NO_ENTRY: ReadonlySet<string> = new Set(["children", "key", "ref"]);
 
 type TouchedOwner = LiveNode | LiveVariable | PropSlot<unknown>;
 

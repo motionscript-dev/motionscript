@@ -77,7 +77,7 @@ export const state = {
     /** The surroundings that light the scene and may show behind it: a product studio while unset, dimmed to a fill beside lights of the stage's own. */
     environment: environmentEntry(),
     /** What the scene stands on, which shows only the shadows on it: at a height, or (`true`) at 0 or under what reaches lower. */
-    ground: Types.custom<boolean | number>(true, { kind: "ground3d", lerp: (from, to, t) => (typeof from === "number" && typeof to === "number" ? from + (to - from) * t : t < 1 ? from : to) }),
+    ground: Types.custom<boolean | number>(true, { kind: "boolean", lerp: (from, to, t) => (typeof from === "number" && typeof to === "number" ? from + (to - from) * t : t < 1 ? from : to) }),
     showGrid: Types.custom(false),
     gridSize: Types.custom(40),
     gridDivisions: Types.custom(40),

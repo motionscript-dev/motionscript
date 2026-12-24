@@ -7,7 +7,7 @@ import type { EnvironmentData3D } from "@/render3d/scene-settings";
 import type { Lit3D } from "@/components/modules/lights3d";
 import { lerpStudio3D, studioData3D, type StudioOptions3D } from "@/render3d/studio";
 import { fitting3D } from "@/render3d/fits3d";
-import { fittingPanels3D, STAGE_ENVIRONMENT_TYPES, STAGE_FIELD_FITS } from "./stage-kinds3d";
+import { fittingPanels3D, STAGE_ENVIRONMENT_FIELDS, STAGE_FIELD_FITS } from "./stage-kinds3d";
 
 /**
  * A 3D stage's surroundings as one entry: what lights it from every side, and may be seen behind it. Unset, it is the
@@ -75,7 +75,7 @@ interface EnvironmentBlend3D {
 export type EnvironmentEntryValue3D = StageEnvironmentResolved3D | EnvironmentBlend3D | undefined;
 
 export function isStageEnvironment(value: unknown): value is StageEnvironment3D {
-    return typeof value === "object" && value !== null && (STAGE_ENVIRONMENT_TYPES as readonly unknown[]).includes((value as { type?: unknown }).type);
+    return typeof value === "object" && value !== null && Object.hasOwn(STAGE_ENVIRONMENT_FIELDS, String((value as { type?: unknown }).type));
 }
 
 /** A tween's value comes back through `resolve`. */

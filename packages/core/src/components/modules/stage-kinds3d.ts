@@ -6,11 +6,11 @@ import { CAMERA_FITS } from "@/render3d/camera";
 import { COLOR, fitting3D, FLAG, misfit3D, namedFit, numberFit, POINT, shown3D, TEXT, type Fit3D, type Fits3D } from "@/render3d/fits3d";
 import { STUDIO_LAYOUT_NAMES, type StudioPanel3D } from "@/render3d/studio";
 
-/** The kinds a stage's environment can be, in the order a host offers them. */
-export const STAGE_ENVIRONMENT_TYPES = ["studio", "image", "shader", "none"] as const;
+/** The kinds of environment a stage can have, in the order a host offers them. `none` is the lack of one. */
+export const STAGE_ENVIRONMENT_TYPES = ["studio", "image", "shader"] as const;
 
-/** The kinds a stage's fog can be, in the order a host offers them. */
-export const STAGE_FOG_TYPES = ["distance", "thick", "volume", "none"] as const;
+/** The kinds of fog a stage can have, in the order a host offers them. `none` is the lack of one. */
+export const STAGE_FOG_TYPES = ["distance", "thick", "volume"] as const;
 
 /** The passes a stage can run, in the order a host offers them. */
 export const STAGE_POST_TYPES = ["bloom", "ssao", "outline", "ssr", "shader"] as const;
@@ -19,7 +19,7 @@ export const STAGE_POST_TYPES = ["bloom", "ssao", "outline", "ssr", "shader"] as
 const SHADER_FIELDS = ["source", "language", "contract", "uniforms", "textures", "buffers", "shaderId"] as const;
 
 /** Every environment kind's fields besides `type`; a shader sky also takes the shader's. */
-export const STAGE_ENVIRONMENT_FIELDS: Readonly<Record<(typeof STAGE_ENVIRONMENT_TYPES)[number], readonly string[]>> = {
+export const STAGE_ENVIRONMENT_FIELDS: Readonly<Record<(typeof STAGE_ENVIRONMENT_TYPES)[number] | "none", readonly string[]>> = {
     studio: ["intensity", "rotation", "background", "blur", "layout", "panels", "floor", "backdrop"],
     image: ["intensity", "rotation", "background", "blur", "src", "sun"],
     shader: ["intensity", "rotation", "background", "blur", ...SHADER_FIELDS],
@@ -27,7 +27,7 @@ export const STAGE_ENVIRONMENT_FIELDS: Readonly<Record<(typeof STAGE_ENVIRONMENT
 };
 
 /** Every fog kind's fields besides `type`. */
-export const STAGE_FOG_FIELDS: Readonly<Record<(typeof STAGE_FOG_TYPES)[number], readonly string[]>> = {
+export const STAGE_FOG_FIELDS: Readonly<Record<(typeof STAGE_FOG_TYPES)[number] | "none", readonly string[]>> = {
     distance: ["color", "near", "far"],
     thick: ["color", "density"],
     volume: ["steps", "reach", ...SHADER_FIELDS],
@@ -89,7 +89,7 @@ const ENTRY_FITS: Fits3D = {
     },
     projection: namedFit(["perspective", "orthographic"]),
     shadows: {
-        takes: (v) => typeof v === "boolean" || SHADOWS.includes(v as string) || (typeof v === "object" && [undefined, ...SHADOWS.slice(1)].includes((v as { quality?: string }).quality)),
+        takes: (v) => typeof v === "boolean" || SHADOWS.includes(v as string) || (typeof v === "object" && Object.entries(v as object).every(([key, own]) => key === "enabled" || (key === "quality" && SHADOWS.slice(1).includes(own)))),
         says: `true, false or ${namedFit(SHADOWS).says}`,
     },
     ground: { takes: (v) => typeof v === "boolean" || Number.isFinite(v), says: "true, false or the height it lies at, in metres" },
@@ -118,8 +118,12 @@ const notOf = (types: readonly string[], instead: string) => (value: unknown): s
 export const STAGE_REMOVED: Readonly<Record<string, Removed>> = {
     ...Object.fromEntries(Object.entries(ENTRY_FITS).map(([key, fit]) => [key, wrongEntry(fit)])),
     zoom: "how far off the camera is, in metres, is `distance`; a longer `lens` sees less.",
+    ambientIntensity: "it is the `intensity` of an `ambient` light in `lights`: `{ type: \"ambient\", intensity: 0.15 }`.",
+    ambientColor: "it is the `color` of an `ambient` light in `lights`.",
+    keyIntensity: "it is the `intensity` of a `sun` in `lights`: `{ type: \"sun\", intensity: 0.8 }`.",
+    keyColor: "it is the `color` of a `sun` in `lights`.",
     fogNear: "it is the `near` of a fog, `fog: { type: \"distance\", near, far }`.",
     fogFar: "it is the `far` of a fog, `fog: { type: \"distance\", near, far }`.",
-    environment: notOf(STAGE_ENVIRONMENT_TYPES, '`{ type: "image", src: "sky.hdr" }` for a picture'),
-    fog: notOf(STAGE_FOG_TYPES, '`{ type: "distance", color: "#c8d4e0", near: 8, far: 30 }` for what a colour did'),
+    environment: notOf(Object.keys(STAGE_ENVIRONMENT_FIELDS), '`{ type: "image", src: "sky.hdr" }` for a picture'),
+    fog: notOf(Object.keys(STAGE_FOG_FIELDS), '`{ type: "distance", color: "#c8d4e0", near: 8, far: 30 }` for what a colour did'),
 };

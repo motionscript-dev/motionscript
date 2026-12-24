@@ -46,6 +46,17 @@ describe("a 3D stage as engine 1 took it", () => {
         ["zoom", { zoom: 5 }, /^`zoom`: how far off the camera is/],
         ["fogNear", { fogNear: 5 }, /^`fogNear`/],
         ["fogFar", { fogFar: 5 }, /^`fogFar`/],
+        ["the ambient light of a rig", { ambientIntensity: 0.4 }, /^`ambientIntensity`: .*`ambient` light in `lights`/],
+        ["the key light of a rig", { keyIntensity: 2 }, /^`keyIntensity`: .*`sun` in `lights`/],
+        ["a spot's softness", { lights: [{ type: "spot", softness: 0.4 }] }, /no `softness`.*penumbra/],
+        ["a spot's decay", { lights: [{ type: "spot", decay: 2 }] }, /no `decay`/],
+        ["fog without a type", { fog: { color: "#ffffff", near: 1, far: 9 } }, /^`fog`: it is an object with a `type`/],
+        ["surroundings without a type", { environment: { src: "sky.hdr" } }, /^`environment`: it is an object with a `type`/],
+        ["surroundings by name", { environment: "studio" }, /^`environment`: it is an object with a `type`/],
+        ["shadows by type", { shadows: { type: "pcfsoft", mapSize: 1024 } }, /^`shadows`: it is true, false or one of/],
+        ["tone as settings", { tone: { mapping: "aces", exposure: 1.2 } }, /^`tone`: it is one of/],
+        ["two lenses", { lens: 85, fov: 40 }, /`fov` wins/],
+        ["a name it never had", { exposre: 1 }, /^`exposre`: check its spelling/],
     ];
 
     it.each(gone)("opens with %s, and is told what to write", (_name, props, message) => {
