@@ -731,9 +731,11 @@ pub fn inset(mut s: Surface, width: f64, depth: f64, on: &[String], facing: Opti
                 let t = sides[*side].0;
                 let style = s.style_of(s.body.facets[t]);
                 let style = s.style(Style { part: rim.or(style.part), ..style });
+                let inward = unit(cross(up, sub(q, p)));
                 // It faces the hole of an inset, and away from what stands out.
-                let normal = mul(unit(cross(up, sub(q, p))), depth.signum());
-                let corner = |p: D3, h: f64| Corner { at: add(p, mul(up, h)), normal, uv: s.look(t, sub(p, mul(normal, (h - look).abs()))).uv };
+                let normal = mul(inward, depth.signum());
+                // The texture goes on over the edge of the face that moved, folded down.
+                let corner = |p: D3, h: f64| Corner { at: add(p, mul(up, h)), normal, uv: s.look(t, sub(p, mul(inward, (h - look).abs()))).uv };
                 let id = s.facet([corner(p, look), corner(q, look), corner(p, 0.0)], normal, style, true);
                 block.wall(p, q, mul(up, low), mul(up, high), id, unit_);
             }

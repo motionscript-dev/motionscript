@@ -2,11 +2,12 @@
 
 use super::*;
 
-/// GPU state every [`Renderer3D`] on one device can share: shader modules,
+/// GPU state every [`Renderer3D`] on one device shares: shader modules,
 /// bind group and pipeline layouts, pipelines, the DFG
-/// LUT and samplers. [`Shared3D::get`] returns the device's live one, so
+/// LUT and samplers. Whoever made the device keeps it with the device, so
 /// renderers built with [`Renderer3D::with_shared`] compile each pipeline
-/// once; it is freed with the last renderer that holds it.
+/// once; it is freed with the last renderer that holds it. Never found by
+/// comparing devices: wgpu's handles of two natively made ones can be equal.
 pub struct Shared3D {
     pub(super) device: wgpu::Device,
     pub(super) queue: wgpu::Queue,
@@ -64,10 +65,6 @@ impl Drop for Shared3D {
     }
 }
 
-thread_local! {
-    static SHARED: RefCell<Vec<Weak<Shared3D>>> = const { RefCell::new(Vec::new()) };
-}
-
 pub(super) fn texture_entry(binding: u32, visibility: wgpu::ShaderStages, sample_type: wgpu::TextureSampleType, dim: wgpu::TextureViewDimension) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,
@@ -82,23 +79,7 @@ pub(super) fn sampler_entry(binding: u32, visibility: wgpu::ShaderStages, ty: wg
 }
 
 impl Shared3D {
-    /// The shared resources of `device`: the one a live renderer already
-    /// holds, or a new one (kept only as long as some renderer holds it).
-    #[allow(clippy::arc_with_non_send_sync)]
-    pub fn get(device: &wgpu::Device, queue: &wgpu::Queue) -> Arc<Shared3D> {
-        SHARED.with(|list| {
-            let mut list = list.borrow_mut();
-            list.retain(|w| w.strong_count() > 0);
-            if let Some(s) = list.iter().filter_map(Weak::upgrade).find(|s| s.device == *device) {
-                return s;
-            }
-            let s = Arc::new(Shared3D::new(device, queue));
-            list.push(Arc::downgrade(&s));
-            s
-        })
-    }
-
-    pub(super) fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Shared3D {
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Shared3D {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("r3d-mesh"),
             source: wgpu::ShaderSource::Wgsl(crate::hooks::MESH_WGSL.into()),

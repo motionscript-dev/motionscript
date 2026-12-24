@@ -103,4 +103,28 @@ describe.skipIf(!adapter)('what a clip will draw in 3D', () => {
         ]));
         expect(after.at(-1)).toBe(after[1]);
     }, 60_000);
+
+    it('is compiled for `ssr` too, whatever gets smooth or comes later', async () => {
+        const box = { width: 0.5, height: 0.5, depth: 0.5 };
+        const film = { film: { map: 'scratches.png' }, maps: { size: 0.3 } };
+        const cases: [object[], object[]][] = [
+            [[{ id: 'a', type: 'box3d', props: box }, { id: 'b', type: 'box3d', startAt: 0.5, props: { ...box, x: 1, roughness: 0.1 } }], []],
+            [[{ id: 'a', type: 'box3d', props: { ...box, roughness: 1 } }], [{ id: 'c', type: 'to', targetId: 'a', at: 0.4, duration: 0.3, args: { roughness: 0.1, metalness: 1 } }]],
+            [[{ id: 'a', type: 'box3d', props: box }], [{ id: 'c', type: 'materialTo', targetId: 'a', at: 0.4, duration: 0.3, args: { coat: { amount: 1 }, roughness: 0.2 } }]],
+        ];
+        for (const [nodes, commands] of cases) {
+            const document = project(nodes, commands);
+            Object.assign((document.tracks[0].clip as unknown as { nodes: { props: object }[] }).nodes[0].props, { post: [{ type: 'ssr', strength: 1 }] });
+            const after = await played(document);
+            expect(after.at(-1), JSON.stringify(commands)).toBe(after[1]);
+        }
+        const later = await played(project([{ id: 'a', type: 'box3d', props: box }, { id: 'b', type: 'box3d', startAt: 0.5, props: { ...box, material: film } }], []));
+        expect(later.at(-1)).toBe(later[1]);
+        // A second stage, the first without it.
+        const document = project([{ id: 'a', type: 'box3d', props: box }], []);
+        const nodes = (document.tracks[0].clip as unknown as { nodes: object[] }).nodes;
+        nodes.push({ id: 'w', type: 'canvas3d', parentId: null, layerOrder: 1, startAt: 0.5, props: { width: 160, height: 60, zoom: 6, post: [{ type: 'ssr', strength: 1 }] } }, { id: 'b', type: 'box3d', parentId: 'w', layerOrder: 0, props: { ...box, roughness: 0.1 } });
+        const after = await played(document);
+        expect(after.at(-1)).toBe(after[1]);
+    }, 60_000);
 });

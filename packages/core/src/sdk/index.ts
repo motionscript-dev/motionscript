@@ -397,6 +397,7 @@ export type {
     Material3D,
     LitMaterial3D,
     MaterialParts3D,
+    MaterialPartsInput3D,
     MaterialMaps3D,
     MaterialOptions3D,
     DataTexture3D,

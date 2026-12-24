@@ -219,7 +219,7 @@ extension.
   adapter, ffmpeg and ffprobe with their encoders, and the audio mixer, each
   `{ ok, neededFor: 'stills' | 'video', detail, fix? }` with the fix for this OS,
   plus `stills` and `video`: whether each can render here. It never throws.
-- `engine.close()` disposes the engine and releases the GPU device. A closed engine throws `CLOSED`.
+- `engine.close()` disposes the engine and, with the last one open, releases the GPU device. A render still under way stops after the frame it is drawing and rejects with `CLOSED`; `close()` waits for it. A closed engine rejects with `CLOSED`.
 
 Nothing is validated, queued or timed. Every option reaches the renderer as
 given, so run the `parse*` helpers below at the edge. Each render runs in a

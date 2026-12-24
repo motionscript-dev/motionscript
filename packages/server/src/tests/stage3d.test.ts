@@ -207,6 +207,36 @@ describe('withStage3D', () => {
         expect(await colours('instances3d', { instances: [{}] })).toEqual(one);
     });
 
+    it('shows the plain fill of a canvas through coloured glass as it shows a wall', async () => {
+        const at = async (glass: object, view: object, ...behind: object[]) => {
+            const drawn = document(['view'], { type: 'box3d', props: { width: 2, height: 2, depth: 0.4, position: [0, 1, 0], roughness: 0, material: { ior: 1.01, glass } } });
+            const { nodes } = drawn.tracks[0].clip as { nodes: { props: object }[] };
+            Object.assign(nodes[0].props, { lights: [], ...view });
+            nodes.push(...behind as never[]);
+            const issues = (await engine.layout({ document: drawn as never, frames: [0] }))[0]!.issues;
+            return { colour: decodePng((await engine.renderImage({ document: drawn })).bytes).pixel(100, 50), issues: issues.map((i) => i.message) };
+        };
+        const wall = { id: 'wall', type: 'plane3d', parentId: 'view', layerOrder: 1, props: { width: 40, height: 40, position: [0, 0, -3], fill: '#d9d6d0', material: { shading: 'unlit', toneMapped: false } } };
+        for (const tone of [undefined, 'neutral', 'none']) {
+            for (const glass of [{ tint: '#e0a050' }, { tint: '#e0a050', thickness: 0.4 }, { tint: '#808080' }]) {
+                const { colour, issues } = await at(glass, { tone, fill: ['#000000', '#d9d6d0'] });
+                const beside = (await at(glass, { tone }, wall)).colour;
+                expect(issues).toEqual([]);
+                expect(Math.max(...colour.map((v, i) => Math.abs(v - beside[i]!))), JSON.stringify([tone, glass, colour, beside])).toBeLessThan(10);
+            }
+        }
+        // Clear glass changes nothing, and the exposure is the scene's.
+        expect((await at({}, { fill: '#d9d6d0' })).colour).toEqual([217, 214, 208, 255]);
+        const plain = (await at({ tint: '#e0a050' }, { fill: '#d9d6d0', tone: 'linear' })).colour;
+        const exposed = (await at({ tint: '#e0a050' }, { fill: '#d9d6d0', tone: 'linear', exposure: 2 })).colour;
+        expect(Math.max(...plain.map((v, i) => Math.abs(v - exposed[i]!)))).toBeLessThan(3);
+
+        const gradient = { type: 'linear-gradient', colors: ['#d9d6d0', '#808080'] };
+        expect((await at({ tint: '#e0a050' }, { fill: gradient })).issues).toEqual([expect.stringMatching(/^Glass colours what the scene has behind it/)]);
+        expect((await at({}, { fill: gradient })).issues).toEqual([]);
+        expect((await at({ tint: '#e0a050' }, {})).issues).toEqual([]);
+    });
+
     it('lets the event loop turn between stills, which is when their memory is freed', async () => {
         let turns = 0;
         const timer = setInterval(() => turns++, 0);

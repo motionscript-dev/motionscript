@@ -71,28 +71,43 @@ export function bareMaterial3D(material: Material3D): Material3D | null {
     return { type, ...common(material), ...(seeThrough && { opacity: 0.5 }), ...("map" in material && material.map && { map: PICTURE }) } as Material3D;
 }
 
+function isBlack(color: Color): boolean {
+    return (typeof color === "string" ? parseColor(color) : color).slice(0, 3).every((c) => c <= 0);
+}
+
+/** Below this a surface shows what is around it, which `ssr` draws with a program of its own (`SSR_ROUGHEST` in the renderer). */
+const ROUGHEST_MIRRORING = 0.7;
+const SMOOTH = { roughness: 0 };
 const SOLID: LitMaterial3D = {}, FADED: LitMaterial3D = { opacity: 0.5 };
+const SMOOTH_SOLID: LitMaterial3D = SMOOTH, SMOOTH_FADED: LitMaterial3D = { ...SMOOTH, ...FADED };
 function bareLit(material: LitMaterial3D): LitMaterial3D {
     // Every frame of a clip is asked about every shape in it, and most say no more than this.
-    if (isBasicLit(material)) return below1(material.opacity) || seesThrough(material.fill as Color | undefined) ? FADED : SOLID;
+    if (isBasicLit(material)) {
+        const faded = below1(material.opacity) || seesThrough(material.fill as Color | undefined);
+        if (material.roughness !== undefined && material.roughness < ROUGHEST_MIRRORING) return faded ? SMOOTH_FADED : SMOOTH_SOLID;
+        return faded ? FADED : SOLID;
+    }
     const m = resolveLitMaterial3D(material);
     const maps: Record<string, unknown> = {};
     for (const [key, map] of Object.entries(m.maps)) if (map !== undefined) maps[key] = bareTexture(map);
-    if (Object.keys(maps).length > 0) {
+    // `maps` lays these too.
+    const brush = m.brushed.amount !== 0 && m.brushed.map, film = m.film.amount > 0 && m.film.map;
+    if (Object.keys(maps).length > 0 || brush || film) {
         maps.projection = m.placement.projection;
         if (m.placement.size || m.placement.projection !== "uv") maps.size = 1;
     }
     return {
         ...common(material),
+        ...(m.roughness < ROUGHEST_MIRRORING && SMOOTH),
         ...(m.shading !== "lit" && { shading: m.shading }),
         ...((below1(m.opacity) || seesThrough(m.color)) && { opacity: 0.5 }),
         ...(Object.keys(maps).length > 0 && { maps: maps as MaterialMaps3D }),
         ...(m.relief.height !== 0 && m.maps.height !== undefined && { relief: { height: 1 } }),
         ...(m.coat.amount > 0 && { coat: {} }),
-        ...(m.sheen.amount > 0 && { sheen: {} }),
+        ...(m.sheen.amount > 0 && !isBlack(m.sheen.color) && { sheen: {} }),
         ...(m.glass.amount > 0 && { glass: {} }),
-        ...(m.brushed.amount !== 0 && { brushed: {} }),
-        ...(m.film.amount > 0 && { film: {} }),
+        ...(m.brushed.amount !== 0 && { brushed: brush ? { map: bareTexture(brush) } : {} }),
+        ...(m.film.amount > 0 && { film: film ? { map: bareTexture(film) } : {} }),
         ...(m.mirror.amount > 0 && { mirror: m.mirror.fade > 0 ? { fade: 1 } : {} }),
         ...(m.layers.length > 0 && { layers: [{ changes: [{ slot: "roughness", amount: 1 }] }] }),
     } as LitMaterial3D;
@@ -109,7 +124,8 @@ function bareParts(parts: MaterialParts3D): MaterialParts3D {
         const off = isLitMaterial3D(part)
             ? Object.fromEntries((["coat", "sheen", "glass", "brushed", "film", "mirror"] as const).filter((g) => part[g] && !(g in material)).map((g) => [g, { amount: 0 }]))
             : {};
-        out[name] = { ...material, ...off } as Material3D;
+        const rough = isLitMaterial3D(part) && part.roughness !== undefined && !("roughness" in material) ? { roughness: 1 } : {};
+        out[name] = { ...material, ...rough, ...off } as Material3D;
     }
     return out;
 }

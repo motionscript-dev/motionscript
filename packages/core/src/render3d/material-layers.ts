@@ -186,6 +186,8 @@ export function lerpMaterialLayers3D(
     if (t <= 0) return from;
     const a = from ?? [];
     const b = to ?? [];
+    // What is no stack is told of where it is drawn (`checkMaterialLayers3D`), never thrown on.
+    if (!Array.isArray(a) || !Array.isArray(b)) return from;
     const out: MaterialLayer3D[] = [];
     for (let i = 0; i < Math.max(a.length, b.length); i++) {
         const x = a[i] ?? (b[i] && { ...b[i], strength: 0 });
@@ -195,10 +197,11 @@ export function lerpMaterialLayers3D(
     return out;
 }
 
-function sameShape(a: MaterialLayer3D, b: MaterialLayer3D): boolean {
+function sameShape(a: MaterialLayer3D | null | undefined, b: MaterialLayer3D | null | undefined): boolean {
+    if (!Array.isArray(a?.changes) || !Array.isArray(b?.changes)) return false;
     if ((a.where ?? "all") !== (b.where ?? "all") || (a.pattern ?? "even") !== (b.pattern ?? "even") || !!a.hidden !== !!b.hidden) return false;
     if (a.picture !== b.picture && JSON.stringify(a.picture) !== JSON.stringify(b.picture)) return false;
-    return a.changes.length === b.changes.length && a.changes.every((c, i) => c.slot === b.changes[i].slot);
+    return a.changes.length === b.changes.length && a.changes.every((c, i) => c && c.slot === b.changes[i]?.slot);
 }
 
 function lerpLayer(a: MaterialLayer3D, b: MaterialLayer3D, t: number): MaterialLayer3D {

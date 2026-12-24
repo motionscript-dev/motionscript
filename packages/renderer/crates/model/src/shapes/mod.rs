@@ -331,7 +331,8 @@ impl Source {
         (n, uv)
     }
 
-    /// How far `p` is off triangle `t`'s plane, and the normal and UV there: continued past its edges, or `within` them.
+    /// How far `p` is off triangle `t`'s plane, and the normal and UV there: continued past its edges, or the normal
+    /// `within` them. The UV always goes on, for a bevel lies beyond them.
     fn look_up(&self, t: u32, p: D3, within: bool) -> (f64, D3, D2) {
         let c = self.corners(t).map(|v| v as usize);
         let a = self.positions[c[0]];
@@ -348,6 +349,8 @@ impl Source {
         } else {
             (0.0, 0.0, 0.0)
         };
+        let w0 = 1.0 - w1 - w2;
+        let uv = [0, 1].map(|i| self.uvs[c[0]][i] * w0 + self.uvs[c[1]][i] * w1 + self.uvs[c[2]][i] * w2);
         if within {
             (w1, w2) = (w1.clamp(0.0, 1.0), w2.clamp(0.0, 1.0));
             let over = (w1 + w2).max(1.0);
@@ -355,7 +358,6 @@ impl Source {
         }
         let w0 = 1.0 - w1 - w2;
         let normal = [0, 1, 2].map(|i| self.normals[c[0]][i] * w0 + self.normals[c[1]][i] * w1 + self.normals[c[2]][i] * w2);
-        let uv = [0, 1].map(|i| self.uvs[c[0]][i] * w0 + self.uvs[c[1]][i] * w1 + self.uvs[c[2]][i] * w2);
         (off, normal, uv)
     }
 }
@@ -404,7 +406,7 @@ pub struct Body {
     pub refs: Vec<u32>,
     pub normals: Vec<D3>,
     pub faces: Vec<u16>,
-    /// Whether it is one triangle only, so no point of it can lie outside that.
+    /// Whether it is one triangle only, so no point of it can have a normal from outside that.
     pub lone: Vec<bool>,
 }
 

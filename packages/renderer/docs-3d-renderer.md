@@ -104,7 +104,11 @@ Every scene then goes through the same passes, in linear light until the last.
   is the picture, fog included; what reads it takes out the fog it will add
   itself (`behind` in `mesh/capture.wgsl`).
 - **Glass over an empty canvas** lets the page through: its alpha is what it
-  reflects and absorbs, and it takes fog by that share too.
+  reflects and absorbs, and it takes fog by that share too. One alpha can't
+  colour the page, so glass with a colour draws a plain `fill` of the canvas
+  itself (`frame.under`; the stream ends with it when there is glass). Clear
+  glass still lets it through, exactly. A picture or a gradient there is an
+  issue.
 - With a mirror plane (a lit material's `mirror`, on a flat
   single mesh: the thinnest axis of its local bounds, a tenth of the next or
   less, gives the plane, facing the eye; or a `surface` material's `mirror`),

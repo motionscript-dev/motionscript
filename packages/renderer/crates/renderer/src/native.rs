@@ -272,4 +272,28 @@ mod tests {
         drop(r);
         release_device();
     }
+
+    /// Needs a GPU adapter, as above. The first renderer lives on, as a host's does that has yet to learn of the loss.
+    #[test]
+    fn a_lost_device_leaves_nothing_to_the_next() {
+        let draws = |r: &mut NativeRenderer| {
+            let clear = [0.0f32, 1.0, 0.0, 1.0].map(f32::to_bits);
+            r.apply(&[OP_VIEWPORT, 8, 4, 1.0f32.to_bits(), clear[0], clear[1], clear[2], clear[3]]).unwrap();
+            r.read_pixels().unwrap()
+        };
+        let mut old = match pollster::block_on(NativeRenderer::new(8, 4)) {
+            Ok(r) => r,
+            Err(e) => return eprintln!("skipped, no adapter: {e}"),
+        };
+        draws(&mut old);
+        let was = std::ptr::from_ref(old.core.gpu.shared3d());
+        old.device().destroy();
+        let _ = old.device().poll(wgpu::PollType::wait_indefinitely());
+        let mut new = pollster::block_on(NativeRenderer::new(8, 4)).unwrap();
+        assert!(!std::ptr::eq(was, new.core.gpu.shared3d()));
+        assert!(draws(&mut new).chunks_exact(4).all(|p| p == [0, 255, 0, 255]));
+        assert!(!std::ptr::eq(new.core.gpu.shared3d(), old.core.gpu.shared3d()));
+        drop((old, new));
+        release_device();
+    }
 }
