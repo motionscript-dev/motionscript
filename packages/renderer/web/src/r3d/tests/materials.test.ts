@@ -89,6 +89,15 @@ describe("a lit material", () => {
     });
 });
 
+describe("what is wrong with a mesh's material", () => {
+    it("is said once, though each of its parts has it", () => {
+        const report = { unsupported: new Set<string>(), issues: [] as RenderIssue[] };
+        const parts = { left: { fill: "#00ff00" }, right: { fill: "#0000ff" }, top: { fill: "#ff0000" } } as never;
+        encodeScene3D(new Scene3D().draw(new Graphics3D().box({ material: Mat.lit({ shading: "unlit", layers: [{ changes: [{ slot: "color", color: "#fff" }] }] }), parts } as never)), report);
+        expect(report.issues.filter((i) => i.feature === "material:shading")).toHaveLength(1);
+    });
+});
+
 describe("a mesh without uvs", () => {
     const issues = (maps: object, uv?: number[]) => {
         const report = { unsupported: new Set<string>(), issues: [] as RenderIssue[] };

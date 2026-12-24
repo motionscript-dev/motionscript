@@ -82,6 +82,18 @@ export class NativeRenderer {
         this.r.setScene3D(id, width, height, words instanceof Uint32Array ? words : Uint32Array.from(words));
     }
 
+    prepare3d(words: Uint32Array): void {
+        this.r.prepare3D(words);
+    }
+
+    missing3d(): number {
+        return this.r.missing3D();
+    }
+
+    make3d(keep: boolean): void {
+        this.r.make3D(keep);
+    }
+
     set_surface(id: number, root: number, width: number, height: number): void {
         this.r.setSurface(id, root, width, height);
     }

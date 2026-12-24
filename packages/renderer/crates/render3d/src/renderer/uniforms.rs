@@ -87,10 +87,11 @@ pub(super) struct DrawU {
     pub(super) map1: [f32; 4],
     /// Coat, its roughness, glass, its thickness.
     pub(super) layer0: [f32; 4],
-    /// ior, the depth glass is tinted at (-1 never), dash (a mesh: its mirror's strength), gap.
+    /// ior, the depth its tint is for (0: its thickness), dash (a mesh: its mirror's strength), gap.
     pub(super) layer1: [f32; 4],
     /// The glass's tint (linear), dash scale.
     pub(super) layer2: [f32; 4],
+    /// The `G_*` bits; each channel's own edges in the surface's pack and the finish's (`Packed::wraps`); the layers.
     pub(super) feat: [u32; 4],
     pub(super) sheen: [f32; 4],
     pub(super) brushed: [f32; 4],
@@ -99,6 +100,8 @@ pub(super) struct DrawU {
     pub(super) noise: [[f32; 4]; 4],
     pub(super) noise_lo: [f32; 4],
     pub(super) noise_hi: [f32; 4],
+    /// How long a unit of the mesh's own space is along each axis (`DrawDesc::unit`).
+    pub(super) unit: [f32; 4],
 }
 
 /// Per instance: model matrix, normal matrix (3 columns), colour.
@@ -137,6 +140,8 @@ pub(super) const F_WORLD: u32 = 4194304;
 pub(super) const F_INDIRECT: u32 = 1 << 23;
 /// Blended by its colour alone: not premultiplied.
 pub(super) const F_STRAIGHT: u32 = 1 << 24;
+/// Its pictures lie by metres on its surface.
+pub(super) const F_METRES: u32 = 1 << 25;
 
 pub(super) fn mat(m: Mat4) -> [[f32; 4]; 4] {
     m.to_cols_array_2d()

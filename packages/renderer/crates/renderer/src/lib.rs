@@ -231,6 +231,21 @@ mod api {
             self.core.scene3d_env(scene, id, half, width, height);
         }
 
+        /// What 3D scenes are going to draw (`web/src/r3d/looks.ts`), to compile ahead of them.
+        pub fn prepare3d(&mut self, words: &[u32]) -> Result<(), JsValue> {
+            self.core.prepare3d(words).map_err(|e| JsValue::from_str(&e))
+        }
+
+        /// How many pipelines what is known to be drawn still lacks; `make3d` compiles them.
+        pub fn missing3d(&self) -> usize {
+            self.core.missing3d()
+        }
+
+        /// Compiles what was missing, always in one order; without `keep`, only for the device to be asked for them.
+        pub fn make3d(&self, keep: bool) {
+            self.core.make3d(keep);
+        }
+
         /// What the last 3D scenes recorded that `ms-render3d` doesn't draw.
         pub fn scene3d_skipped(&self, id: u32) -> Vec<String> {
             self.core.scene3d_skipped(id)

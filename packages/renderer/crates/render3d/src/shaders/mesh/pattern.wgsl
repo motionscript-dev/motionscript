@@ -40,13 +40,51 @@ fn flipped(slot: u32, uv: vec2<f32>) -> vec2<f32> {
     return select(uv, vec2<f32>(uv.x, 1.0 - uv.y), (draw.flags.z & (1u << slot)) != 0u);
 }
 
+// Along one axis, a place in a picture that is held at its edge (1) or mirrored there (3), away from it by `edge`, so that
+// the sampler, which repeats, doesn't mix in the far side.
+fn held(v: f32, how: u32, edge: f32) -> f32 {
+    if (how == 0u) {
+        return v;
+    }
+    return clamp(select(v, 1.0 - abs(1.0 - v + 2.0 * floor(v * 0.5)), how == 3u), edge, 1.0 - edge);
+}
+
+// A pack whose channels go on differently past their edges, two bits an axis and four a channel.
+fn read_apart(t: texture_2d<f32>, sm: sampler, uv: vec2<f32>, wraps: u32) -> vec4<f32> {
+    let dx = dpdx(uv);
+    let dy = dpdy(uv);
+    let size = vec2<f32>(textureDimensions(t));
+    let level = 0.5 * log2(max(max(dot(dx * size, dx * size), dot(dy * size, dy * size)), 1.0));
+    let edge = min(0.5 * exp2(ceil(level)) / size, vec2<f32>(0.5));
+    var out: vec4<f32>;
+    for (var i = 0u; i < 4u; i = i + 1u) {
+        let how = wraps >> (i * 4u);
+        let at = vec2<f32>(held(uv.x, how & 3u, edge.x), held(uv.y, (how >> 2u) & 3u, edge.y));
+        out[i] = textureSampleGrad(t, sm, at, dx, dy)[i];
+    }
+    return out;
+}
+
+fn read_at(t: texture_2d<f32>, sm: sampler, uv: vec2<f32>, wraps: u32) -> vec4<f32> {
+    if (wraps != 0u) {
+        return read_apart(t, sm, uv, wraps);
+    }
+    return textureSample(t, sm, uv);
+}
+
 // A picture of the material at this fragment.
 fn look(t: texture_2d<f32>, sm: sampler, slot: u32) -> vec4<f32> {
-    if (has(F_PROJECTED)) {
-        return textureSample(t, sm, flipped(slot, spot.x)) * spot.w.x + textureSample(t, sm, flipped(slot, spot.y)) * spot.w.y
-            + textureSample(t, sm, flipped(slot, spot.z)) * spot.w.z;
+    var wraps = 0u;
+    if (slot == S_ORM) {
+        wraps = draw.feat.y & 0xffffu;
+    } else if (slot == S_FINISH) {
+        wraps = draw.feat.y >> 16u;
     }
-    return textureSample(t, sm, flipped(slot, spot.uv));
+    if (has(F_PROJECTED)) {
+        return read_at(t, sm, flipped(slot, spot.x), wraps) * spot.w.x + read_at(t, sm, flipped(slot, spot.y), wraps) * spot.w.y
+            + read_at(t, sm, flipped(slot, spot.z), wraps) * spot.w.z;
+    }
+    return read_at(t, sm, flipped(slot, spot.uv), wraps);
 }
 
 // `n` tilted as a picture says at `uv`, whose rows run down: a tangent frame from the coordinates' own derivatives.

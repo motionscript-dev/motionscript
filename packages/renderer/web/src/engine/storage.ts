@@ -4,7 +4,7 @@
 // host's `loadBytes` (a plain fetch by default), so a local store is honoured;
 // images through its `ImageDecoder` (the browser's by default).
 
-import { type AssetCatalog, type Canvas3DResourceKind, type Disposer, type EnvironmentData3D, type Size2D, StorageAdapter } from "@motionscript/core";
+import { type AssetCatalog, type Canvas3DResourceKind, type Disposer, type EnvironmentData3D, type Look3D, type Size2D, StorageAdapter } from "@motionscript/core";
 import type { VideoFrames } from "../adapter/context";
 import { assetKey, type Decoded } from "../adapter/driver";
 import type { Panorama } from "../doc";
@@ -12,6 +12,7 @@ import { modelDecoders } from "../r3d/decoders";
 import { decodeExr } from "../r3d/exr";
 import { type ModelFile, readGltf } from "../r3d/gltf";
 import { decodeHdr, type FloatImage, floatKind, lightOnly, linearOf, panoramaOf } from "../r3d/hdr";
+import { encodeLook3D } from "../r3d/looks";
 import { Sky } from "../r3d/sun";
 import { pixelsOf } from "../native/recorder";
 import { browserImages, type DecodedSource, type ImageDecoder, type VectorImage } from "./images";
@@ -154,6 +155,23 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
     addSettler(settler: () => Promise<void> | null): () => void {
         this.settlers.add(settler);
         return () => this.settlers.delete(settler);
+    }
+
+    /** What the clip is going to draw in 3D (`encodeLook3D`), each once; renderers replay them. */
+    readonly looks3d = new Map<string, Uint32Array>();
+    private lookListeners = new Set<(words: Uint32Array) => Promise<void> | undefined>();
+
+    /** Calls `listener` for each 3D look asked for from now on; the asking waits for what it gives back. */
+    onLook3D(listener: (words: Uint32Array) => Promise<void> | undefined): () => void {
+        this.lookListeners.add(listener);
+        return () => this.lookListeners.delete(listener);
+    }
+
+    override async prepare3D(look: Look3D): Promise<void> {
+        if (look.kind === "model") await this.loadFile3D("gltf", look.src).catch(() => {}); // Said by its own load.
+        const words = encodeLook3D(look, look.kind === "model" ? this.model(look.src) : null);
+        this.looks3d.set(JSON.stringify(look), words);
+        await Promise.all([...this.lookListeners].map((listener) => listener(words)));
     }
 
     /** Calls `listener` for each font registered from now on. */

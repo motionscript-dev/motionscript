@@ -11,7 +11,7 @@ use ms_model::math::Affine;
 use ms_model::shapes::{Bevel, Outline, Shape, Turn};
 
 pub const MAGIC: u32 = 0x5233_4431; // "R3D1"
-pub const VERSION: u32 = 11;
+pub const VERSION: u32 = 12;
 
 /// No program, or no resource.
 pub const NONE: u32 = u32::MAX;
@@ -286,6 +286,9 @@ pub struct Draw {
     /// The named parts of the geometry with a material of their own.
     pub parts: Vec<String>,
     pub world: Mat4,
+    /// How many metres a unit of the geometry's own space is along each axis, by the file it came from: a scene's scale
+    /// is its author's, and isn't in it.
+    pub unit: Vec3,
     /// Per-instance local matrices (an `InstancedMesh`), or empty.
     pub instances: Vec<Mat4>,
     /// Per-instance linear colours.
@@ -937,6 +940,26 @@ struct Frame {
 }
 
 /// Decodes a scene stream (see `docs-3d-renderer.md`).
+/// What is going to be drawn (`Shared3D::prepare`): each kind of drawable with a material, and what the frame does with them all.
+pub(crate) fn read_looks(words: &[u32], each: &mut dyn FnMut(&[u32], DrawKind, MaterialDesc)) -> Result<u32, String> {
+    let mut r = Reader { refs: Vec::new(), w: words, i: 0 };
+    let does = r.u()?;
+    for _ in 0..r.u()? {
+        let from = r.i;
+        let kind = match r.u()? {
+            0 => DrawKind::Mesh,
+            1 => DrawKind::Points,
+            2 => DrawKind::Line(0),
+            3 => DrawKind::Sprite,
+            4 => DrawKind::Particles,
+            k => return Err(format!("look {k}")),
+        };
+        let material = read_material(&mut r)?;
+        each(&words[from..r.i], kind, material);
+    }
+    Ok(does)
+}
+
 pub fn decode(words: &[u32]) -> Result<Scene, String> {
     let mut r = Reader { refs: Vec::new(), w: words, i: 0 };
     if r.u()? != MAGIC {
@@ -1127,6 +1150,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     materials,
                     parts,
                     world,
+                    unit: Vec3::ONE,
                     instances,
                     instance_colors,
                     cast_shadow: cast,
@@ -1161,6 +1185,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     materials: vec![material],
                     parts: Vec::new(),
                     world: top.0 * t.local(&top.0, false),
+                    unit: Vec3::ONE,
                     instances: Vec::new(),
                     instance_colors: Vec::new(),
                     cast_shadow: cast,
@@ -1188,6 +1213,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     materials: vec![material],
                     parts: Vec::new(),
                     world: top.0 * t.local(&top.0, false),
+                    unit: Vec3::ONE,
                     instances: Vec::new(),
                     instance_colors: Vec::new(),
                     cast_shadow: false,
@@ -1216,6 +1242,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     };
                     let geometry = read_geometry(&mut r)?;
                     let material = read_material(&mut r)?;
+                    let unit = r.v3()?;
                     let mut places = Vec::new();
                     for _ in 0..r.u()? {
                         let m: [f32; 16] = r.floats(16)?.try_into().unwrap();
@@ -1243,6 +1270,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                         materials: vec![material],
                         parts: Vec::new(),
                         world: if places.len() == 1 { world * places[0] } else { world },
+                        unit: if unit.is_finite() && unit.min_element() > 0.0 { unit } else { Vec3::ONE },
                         instances: if places.len() == 1 { Vec::new() } else { places },
                         instance_colors: Vec::new(),
                         cast_shadow: cast,

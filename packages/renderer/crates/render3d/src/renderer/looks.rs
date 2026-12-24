@@ -1,0 +1,281 @@
+//! What a drawable's material asks of its pipelines. It is read off the material alone, whether or not its pictures are
+//! in, so a frame draws with what [`Shared3D::prepare`] compiled before there was anything to draw.
+
+use super::*;
+use crate::scene::read_looks;
+
+/// The roughness at which a traced reflection has faded out (`trace_reflection`).
+const SSR_ROUGHEST: f32 = 0.7;
+
+/// What drawing with a material takes, but for what only a frame knows: the pass, and whether it reflects something.
+pub(super) struct Look {
+    pub(super) blend: u8,
+    /// Reads what is behind it, so it is drawn after that, and over it.
+    pub(super) reads: bool,
+    pub(super) prepass: bool,
+    /// Smooth enough, somewhere, for a screen-space reflection to show.
+    pub(super) glossy: bool,
+    /// Its colour is one the tone curve leaves alone.
+    pub(super) marked: bool,
+    /// The faces it draws, and their flag; both of a blended surface's one after the other.
+    pub(super) sides: &'static [(Side, u32)],
+    pipe: PipeKey,
+}
+
+impl Look {
+    /// `uses`: what its shader reads of the frame, if it has one, and whether that lights itself.
+    pub(super) fn new(m: &MaterialDesc, kind: DrawKind, lines: bool, shape: VertexShape, uses: Option<u32>) -> Look {
+        let shading = shader_kind(m.kind);
+        let own = uses.unwrap_or(0);
+        let blend = match (m.blend, m.transparent) {
+            (Blend::None, _) | (Blend::Normal, false) => 0,
+            (Blend::Normal, true) => 1,
+            (Blend::Additive, _) => 2,
+            (Blend::Subtractive, _) => 3,
+            (Blend::Multiply, _) => 4,
+        };
+        let reads = m.glass.amount > 0.0 || (!m.transparent && own & (user_programs::USES_COLOR | user_programs::USES_DEPTH) != 0);
+        let prepass = !reads && !m.transparent && blend == 0 && !lines && m.depth_write && m.depth_test;
+        let smooth = if uses.is_some() { own & user_programs::IS_LIT != 0 } else { m.varies() || m.roughness < SSR_ROUGHEST };
+        Look {
+            blend,
+            reads,
+            prepass,
+            // A ray is looked for from the depth and normals pass, which an opaque item without depth isn't in.
+            glossy: shading == 1 && !lines && (prepass || reads || m.transparent) && smooth,
+            marked: blend < 3 && (!m.tone_mapped || matches!(shading, 2 | 6)),
+            sides: match (m.side, m.transparent && !lines) {
+                (Side::Both, true) => &[(Side::Back, F_DOUBLE_SIDED), (Side::Front, F_DOUBLE_SIDED)],
+                (Side::Both, false) => &[(Side::Both, F_DOUBLE_SIDED)],
+                (Side::Back, _) => &[(Side::Back, F_FLIP_SIDED)],
+                (Side::Front, _) => &[(Side::Front, 0)],
+            },
+            pipe: PipeKey {
+                lines,
+                cull: 0,
+                cw: false,
+                blend,
+                depth_write: m.depth_write,
+                // A volume ends where the scene does by itself; its far side alone would be hidden whole.
+                depth_test: m.depth_test && kind != DrawKind::Volume,
+                background: false,
+                into: Into::Scene,
+                // WebGPU refuses depth bias on line topology.
+                bias: match m.polygon_offset {
+                    Some((factor, units)) if !lines => (-(units.round() as i32), (-factor).to_bits()),
+                    _ => (0, 0),
+                },
+                shape,
+                reflections: false,
+                mapped: m.mapped(lines),
+                layered: m.layered(lines),
+            },
+        }
+    }
+
+    /// The pipeline of one of its `sides`; `cw`: its triangles wind the other way.
+    pub(super) fn pipe(&self, side: Side, cw: bool) -> PipeKey {
+        let cull = match side {
+            _ if self.pipe.lines => 0,
+            Side::Front => 1,
+            Side::Back => 2,
+            Side::Both => 0,
+        };
+        PipeKey { cull, cw, ..self.pipe }
+    }
+}
+
+/// The faces a shadow map holds of a surface: three renders the opposite side into it.
+pub(super) fn shadow_cull(side: Side) -> u8 {
+    match side {
+        Side::Front => 2,
+        Side::Back => 1,
+        Side::Both => 0,
+    }
+}
+
+pub(super) const BACKGROUND: PipeKey = PipeKey {
+    lines: false,
+    cull: 0,
+    cw: false,
+    blend: 0,
+    depth_write: false,
+    depth_test: false,
+    background: true,
+    into: Into::Scene,
+    bias: (0, 0),
+    shape: MESH_SHAPE,
+    reflections: false,
+    mapped: false,
+    layered: false,
+};
+
+/// What frames do with all they draw, which decides how it is compiled.
+pub(super) mod does {
+    /// The bits `web/src/r3d/looks.ts` writes.
+    pub const FOG: u32 = 1;
+    pub const OCCLUSION: u32 = 2;
+    pub const REFLECTIONS: u32 = 4;
+    pub const BACKGROUND: u32 = 8;
+    /// Learned from the frames themselves.
+    pub const PLAIN: u32 = 16;
+    pub const MARKS: u32 = 32;
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Program {
+    Draw(PipeKey),
+    Shadow(u8, bool, VertexShape),
+    Displaced(u8, bool, VertexShape),
+}
+
+/// What is known to be drawn before it is.
+#[derive(Default)]
+pub(super) struct Ahead {
+    looks: Vec<(DrawKind, MaterialDesc)>,
+    said: std::collections::HashSet<Vec<u32>>,
+    does: u32,
+    /// Something new is known since `making` was worked out.
+    news: bool,
+    making: Vec<Program>,
+}
+
+impl Ahead {
+    fn programs(&self) -> Vec<Program> {
+        let looks: Vec<(DrawKind, &MaterialDesc, Look)> = self
+            .looks
+            .iter()
+            .map(|(kind, m)| {
+                let shape = VertexShape { shared_instance: *kind == DrawKind::Particles, laid: !m.wireframe && matches!(kind, DrawKind::Mesh | DrawKind::Sprite | DrawKind::Particles) && m.reads_lay(), ..MESH_SHAPE };
+                (*kind, m, Look::new(m, *kind, m.wireframe || matches!(kind, DrawKind::Line(_)), shape, None))
+            })
+            .collect();
+        let on = |what: u32| self.does & what != 0;
+        let marks = on(does::MARKS | does::FOG) || looks.iter().any(|(.., l)| l.marked);
+        let mut passes = Vec::new();
+        if marks {
+            passes.push(Into::Marked);
+        }
+        if on(does::PLAIN) || !marks {
+            passes.push(Into::Scene);
+        }
+        let mirrored = |kind: DrawKind, m: &MaterialDesc| kind == DrawKind::Mesh && m.kind == MaterialKind::Lit && m.mirror.amount > 0.0;
+        let mirror = looks.iter().find(|(kind, m, _)| mirrored(*kind, m)).map(|(_, m, _)| m.mirror.fade > 0.0);
+        let mut out = Vec::new();
+        if on(does::BACKGROUND) {
+            out.extend(passes.iter().map(|into| Program::Draw(PipeKey { into: *into, ..BACKGROUND })));
+        }
+        for (kind, m, look) in &looks {
+            let own = mirrored(*kind, m);
+            for (side, _) in look.sides {
+                let pipe = look.pipe(*side, false);
+                let traces = on(does::REFLECTIONS) && look.glossy && !own;
+                for into in &passes {
+                    if own || traces {
+                        out.push(Program::Draw(PipeKey { into: *into, reflections: true, ..pipe }));
+                    }
+                    // What is traced is in the picture it reads first, unless it is drawn only over it.
+                    if !own && !(traces && (look.reads || m.transparent)) {
+                        out.push(Program::Draw(PipeKey { into: *into, ..pipe }));
+                    }
+                }
+                if look.prepass && on(does::REFLECTIONS | does::OCCLUSION) {
+                    out.push(Program::Draw(PipeKey { into: Into::Prepass, ..pipe }));
+                }
+                if let Some(fades) = mirror.filter(|_| !own) {
+                    out.push(Program::Draw(PipeKey { cw: true, reflections: fades, ..pipe }));
+                }
+            }
+            if matches!(kind, DrawKind::Mesh | DrawKind::Particles) && !look.pipe.lines {
+                let (cull, shape) = (shadow_cull(m.side), look.pipe.shape);
+                out.push(if *kind == DrawKind::Mesh && m.moves(false) { Program::Displaced(cull, false, shape) } else { Program::Shadow(cull, false, shape) });
+            }
+        }
+        out
+    }
+}
+
+impl Shared3D {
+    /// Takes in what is going to be drawn, as `web/src/r3d/looks.ts` writes it.
+    pub fn prepare(&self, words: &[u32]) -> Result<(), String> {
+        let mut ahead = self.ahead.borrow_mut();
+        let does = read_looks(words, &mut |words, kind, m| {
+            if ahead.said.insert(words.to_vec()) {
+                ahead.looks.push((kind, m));
+                ahead.news = true;
+            }
+        })?;
+        ahead.learn(does);
+        Ok(())
+    }
+
+    /// Whether there may be something to compile for what is going to be drawn.
+    pub fn unprepared(&self) -> bool {
+        self.ahead.borrow().news
+    }
+
+    /// How many pipelines there are for drawing scenes with, but for user shaders' own.
+    pub fn compiled(&self) -> usize {
+        self.pipelines.lock().unwrap().len() + self.shadow_pipelines.lock().unwrap().len() + self.displaced_pipelines.borrow().len()
+    }
+
+    /// Works out what is missing for all that is known to be drawn, and how many pipelines that is; [`make`](Self::make) compiles them.
+    pub fn missing(&self) -> usize {
+        let mut ahead = self.ahead.borrow_mut();
+        ahead.news = false;
+        let mut seen = std::collections::HashSet::new();
+        let programs = ahead.programs().into_iter().filter(|p| {
+            seen.insert(*p)
+                && !match p {
+                    Program::Draw(key) => self.pipelines.lock().unwrap().contains_key(key),
+                    Program::Shadow(cull, cw, shape) => self.shadow_pipelines.lock().unwrap().contains_key(&(*cull, *cw, *shape)),
+                    Program::Displaced(cull, cw, shape) => self.displaced_pipelines.borrow().contains_key(&(*cull, *cw, *shape)),
+                }
+        });
+        let making: Vec<Program> = programs.collect();
+        ahead.making = making;
+        ahead.making.len()
+    }
+
+    /// Compiles what was `missing`, in the same order each time. Without `keep` they are thrown away, for a host that
+    /// takes their descriptors from the device and has it compile them on its own time.
+    pub fn make(&self, keep: bool) {
+        let making = if keep { std::mem::take(&mut self.ahead.borrow_mut().making) } else { self.ahead.borrow().making.clone() };
+        for program in making {
+            match program {
+                Program::Draw(key) => {
+                    let made = self.make_pipeline(key, &self.pipe_layout, &self.module, "");
+                    if keep {
+                        self.pipelines.lock().unwrap().entry(key).or_insert(made);
+                    }
+                }
+                Program::Shadow(cull, cw, shape) => {
+                    let made = self.make_shadow_pipeline(cull, cw, shape);
+                    if keep {
+                        self.shadow_pipelines.lock().unwrap().entry((cull, cw, shape)).or_insert(made);
+                    }
+                }
+                Program::Displaced(cull, cw, shape) => {
+                    let made = self.make_displaced_shadow(cull, cw, shape);
+                    if keep {
+                        self.displaced_pipelines.borrow_mut().entry((cull, cw, shape)).or_insert(made);
+                    }
+                }
+            }
+        }
+    }
+
+    /// A frame has done `what`: the next may do it to something new.
+    pub(super) fn learn(&self, what: u32) {
+        self.ahead.borrow_mut().learn(what);
+    }
+}
+
+impl Ahead {
+    fn learn(&mut self, what: u32) {
+        if self.does | what != self.does {
+            self.does |= what;
+            self.news = true;
+        }
+    }
+}

@@ -86,14 +86,6 @@ impl Default for Placement {
     }
 }
 
-impl Placement {
-    /// What one tile covers on the mesh, where the uvs are to be in metres and lie square to it.
-    pub fn tile(&self) -> Option<[f32; 2]> {
-        let [a, b, _, c, d, _] = self.rows;
-        (self.metres && b == 0.0 && c == 0.0 && a != 0.0 && d != 0.0).then(|| [1.0 / a.abs(), 1.0 / d.abs()])
-    }
-}
-
 /// The pictures of a lit material, by what they hold.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Maps {
@@ -112,6 +104,12 @@ pub struct Maps {
     pub brushed: Option<MapDesc>,
     /// Green.
     pub film: Option<MapDesc>,
+}
+
+impl Maps {
+    fn any(&self) -> bool {
+        [&self.color, &self.normal, &self.emission, &self.height, &self.occlusion, &self.roughness, &self.metalness, &self.opacity, &self.brushed, &self.film].iter().any(|m| m.is_some())
+    }
 }
 
 /// Procedural: scale, octaves, seed, kind (0 fbm, 1 ridged, 2 turbulence, 3 cells).
@@ -292,6 +290,46 @@ impl Default for MaterialDesc {
 }
 
 impl MaterialDesc {
+    /// Whether its pictures lie by metres on the mesh's own uvs.
+    pub fn in_metres(&self) -> bool {
+        self.surface.is_none() && self.place.metres && self.place.projection == Projection::Uv && self.maps.any()
+    }
+
+    /// Whether it asks how the mesh's uvs lie on it (`charts`).
+    pub fn reads_lay(&self) -> bool {
+        self.in_metres() || (self.surface.is_none() && self.kind == MaterialKind::Lit && self.brushed.amount != 0.0)
+    }
+
+    fn shades(&self, lines: bool) -> bool {
+        !lines && matches!(self.kind, MaterialKind::Lit | MaterialKind::Toon)
+    }
+
+    /// Whether a picture or noise is read beside its colour's.
+    pub fn mapped(&self, lines: bool) -> bool {
+        let m = &self.maps;
+        self.surface.is_none()
+            && (m.opacity.is_some()
+                || self.noise.of[0].is_some()
+                || (self.shades(lines) && ([&m.normal, &m.emission, &m.occlusion, &m.roughness, &m.metalness].iter().any(|m| m.is_some()) || self.noise.of[1].is_some() || self.noise.of[2].is_some())))
+    }
+
+    /// Whether there is more to its light than its own roughness and metalness.
+    pub fn layered(&self, lines: bool) -> bool {
+        self.kind == MaterialKind::Lit
+            && !lines
+            && (self.sheen.color != Vec3::ZERO || self.brushed.amount != 0.0 || self.film.amount > 0.0 || self.coat.amount > 0.0 || self.glass.amount > 0.0 || !self.layers.is_empty())
+    }
+
+    /// Whether a picture, noise or layer makes it smoother in places than its own roughness says.
+    pub fn varies(&self) -> bool {
+        self.maps.roughness.is_some() || self.noise.of[1].is_some() || !self.layers.is_empty()
+    }
+
+    /// Whether its heights move a mesh's vertices.
+    pub fn moves(&self, lines: bool) -> bool {
+        !lines && self.surface.is_none() && self.relief.height != 0.0 && (self.maps.height.is_some() || self.noise.of[3].is_some())
+    }
+
     /// How far its height may move a vertex, for bounds.
     pub fn reach(&self) -> f32 {
         let moved = if self.maps.height.is_some() || self.noise.of[3].is_some() { self.relief.height.abs() * self.relief.level.max(1.0 - self.relief.level) } else { 0.0 };

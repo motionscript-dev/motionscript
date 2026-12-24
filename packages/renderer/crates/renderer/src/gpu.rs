@@ -913,6 +913,8 @@ pub struct Gpu {
     /// 3D user programs by id: added, and built.
     pending3d: std::collections::HashMap<u32, ms_render3d::ProgramSource>,
     programs3d: ms_render3d::Programs3D,
+    /// Held once a scene is known to come, for what is compiled before it does.
+    shared3d: Option<std::sync::Arc<ms_render3d::Shared3D>>,
     /// What scenes' user shaders could not do, until the host takes it.
     pub issues3d: Vec<String>,
     /// Declared last so it drops last: the browser loses every device of an instance that goes.
@@ -1114,6 +1116,7 @@ impl Gpu {
             fault,
             pending3d: Default::default(),
             programs3d: Default::default(),
+            shared3d: None,
             issues3d: Vec::new(),
             _instance: instance,
         })
@@ -1451,14 +1454,22 @@ impl Gpu {
     pub fn set_scene3d(&mut self, id: u32, w: u32, h: u32, scene: ms_render3d::Scene) {
         self.ensure_image(id, w, h, 1);
         self.unbind3d(id, &scene.dropped_textures);
-        let renderer = self
-            .scenes3d
-            .entry(id)
-            .or_insert_with(|| ms_render3d::Renderer3D::with_shared(&ms_render3d::Shared3D::get(&self.device, &self.queue), IMAGE_FORMAT));
+        let shared = self.shared3d.get_or_insert_with(|| ms_render3d::Shared3D::get(&self.device, &self.queue));
+        let renderer = self.scenes3d.entry(id).or_insert_with(|| ms_render3d::Renderer3D::with_shared(shared, IMAGE_FORMAT));
         renderer.set_scene(scene);
         if !self.dirty3d.contains(&id) {
             self.dirty3d.push(id);
         }
+    }
+
+    /// What the scenes on this device share: their pipelines, and what is known to be drawn before it is.
+    pub fn shared3d(&mut self) -> &ms_render3d::Shared3D {
+        self.shared3d.get_or_insert_with(|| ms_render3d::Shared3D::get(&self.device, &self.queue))
+    }
+
+    /// The same, if there has been any 3D.
+    pub fn known3d(&self) -> Option<&ms_render3d::Shared3D> {
+        self.shared3d.as_deref()
     }
 
     /// What scene `id` draws as this subframe; a change redraws it.

@@ -3,6 +3,8 @@
 "@motionscript/sdk": minor
 "@motionscript/renderer": minor
 "@motionscript/renderer-native": minor
+"@motionscript/server": minor
+"@motionscript/cli": minor
 "@motionscript/math": minor
 "@motionscript/geography": minor
 ---
@@ -17,4 +19,12 @@ A box with a `cornerRadius` has the texture coordinates of one without, so a pic
 
 A material with `blend: 'additive'`, `'subtractive'` or `'multiply'` is drawn over what is behind it, where before it could hide it, a sprite's `rotation` turns it, and a normal map given as data has green up like one from a file. `MaterialOptions3D` and `DataTexture3D` are exported from the SDK.
 
-Tweening `opacity`, `roughness`, `metalness`, `emission` or `emissionStrength` of a mesh that doesn't state it starts at what the mesh is drawn as, where before the value was lost, or with `emission` the frame. Any other 3D number or colour nobody set holds, and changes at the end of the tween.
+Tweening `opacity`, `roughness`, `metalness`, `emission` or `emissionStrength` of a mesh that doesn't state it starts at what the mesh is drawn as, where before the value was lost, or with `emission` the frame. `metalness` starts at 1 under a `metalness` picture, and a `fill` or a `tintDepth` nobody set at what is drawn without it. Any other 3D number or colour nobody set holds, and changes at the end of the tween.
+
+A clip's 3D materials are compiled before the frame that first draws them, in the browser and on a server, so a coat or a picture that appears mid-clip doesn't stop playback. `StorageAdapter` has a `prepare3D` for it.
+
+Glass has its whole `tint` where it has no `thickness`, refracts the same however far an orthographic camera stands, and gives back no more light than it gets under a sheen. Brushed streaks run smoothly around a torus, a knot and a tube.
+
+A mesh with an index past its end, or a corner that isn't a number, draws without the bad triangles and with an issue. A material reports more of what it can't draw: a colour that isn't one, a value of the wrong kind, a group that does nothing with this `shading`.
+
+`motionscript check` warns of 3D values a document states that no longer exist, and `engine.timeline()` returns them as `issues`.

@@ -45,9 +45,12 @@ pub struct Shared3D {
     /// A shadow map with nothing in it, for passes that draw into the real ones.
     pub(super) no_shadow: wgpu::TextureView,
     pub(super) white_color: wgpu::Buffer,
+    /// A vertex's `charts::Lay` with nothing in it, for every one of a mesh.
+    pub(super) no_lay: wgpu::Buffer,
     pub(super) passes: Passes,
     pub(super) pipelines: Mutex<HashMap<PipeKey, wgpu::RenderPipeline>>,
     pub(super) shadow_pipelines: Mutex<HashMap<(u8, bool, VertexShape), wgpu::RenderPipeline>>,
+    pub(super) ahead: RefCell<looks::Ahead>,
     pub(super) samplers: Mutex<HashMap<u8, wgpu::Sampler>>,
 }
 
@@ -57,6 +60,7 @@ impl Drop for Shared3D {
             v.texture().destroy();
         }
         self.white_color.destroy();
+        self.no_lay.destroy();
     }
 }
 
@@ -307,10 +311,12 @@ impl Shared3D {
                     view_formats: &[],
                 })
                 .create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() }),
+            no_lay: init_buffer(device, queue, "r3d-no-lay", bytemuck::bytes_of(&charts::Lay::default()), wgpu::BufferUsages::VERTEX),
             white_color: init_buffer(device, queue, "r3d-white-color", bytemuck::cast_slice(&[1.0f32; 3]), wgpu::BufferUsages::VERTEX),
             passes: Passes::new(device),
             pipelines: Mutex::new(HashMap::new()),
             shadow_pipelines: Mutex::new(HashMap::new()),
+            ahead: Default::default(),
             samplers: Mutex::new(HashMap::new()),
         }
     }

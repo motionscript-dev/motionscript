@@ -28,16 +28,6 @@ pub(super) struct Dressed {
     /// Without what only the draw knows: its flags, object, stack and mirror.
     pub(super) uniform: DrawU,
     pub(super) keys: MapKey,
-    pub(super) mapped: bool,
-    pub(super) layered: bool,
-    /// A picture, noise or layer makes it smoother in places than its own roughness says.
-    pub(super) varies: bool,
-}
-
-impl Dressed {
-    pub(super) fn moves(&self) -> bool {
-        self.uniform.feat[0] & G_HEIGHT != 0
-    }
 }
 
 impl Renderer3D {
@@ -49,6 +39,7 @@ impl Renderer3D {
         let mut flags = 0u32;
         let mut feat = 0u32;
         let mut flips = 0u32;
+        let mut wraps = 0u32;
         let lit = m.kind == MaterialKind::Lit && !lines;
         let shaded = lit || (m.kind == MaterialKind::Toon && !lines);
         let loaded = |o: &Option<MapDesc>| o.filter(|o| self.textures.contains_key(&o.texture));
@@ -61,9 +52,10 @@ impl Renderer3D {
                 flags |= F_MAP;
                 bind(S_COLOR, o);
             }
-            if let Some((o, channels)) = self.packs.surface(m, shaded, &self.textures) {
-                flags |= channels;
-                bind(S_ORM, o);
+            if let Some(p) = self.packs.surface(m, shaded, &self.textures) {
+                flags |= p.has;
+                wraps |= p.wraps;
+                bind(S_ORM, p.map);
             }
         }
         if shaded {
@@ -94,9 +86,10 @@ impl Renderer3D {
             if m.film.amount > 0.0 {
                 feat |= G_FILM;
             }
-            if let Some((o, channels)) = self.packs.finish(m, &self.textures) {
-                feat |= channels;
-                bind(S_FINISH, o);
+            if let Some(p) = self.packs.finish(m, &self.textures) {
+                feat |= p.has;
+                wraps |= p.wraps << 16;
+                bind(S_FINISH, p.map);
             }
         }
 
@@ -138,11 +131,7 @@ impl Renderer3D {
         let coat = if lit { m.coat } else { Coat::default() };
         let glass = if lit { m.glass } else { Glass::default() };
         let dash = m.dash.unwrap_or([0.0; 3]);
-        let pictures = F_NORMAL_MAP | F_EMISSION_MAP | F_OCCLUSION | F_ROUGHNESS | F_METALNESS | F_OPACITY;
         Dressed {
-            mapped: flags & pictures != 0 || feat & (G_NOISE | G_NOISE << 1 | G_NOISE << 2) != 0,
-            layered: lit && (feat & (G_SHEEN | G_BRUSHED | G_FILM) != 0 || coat.amount > 0.0 || glass.amount > 0.0 || !m.layers.is_empty()),
-            varies: flags & F_ROUGHNESS != 0 || feat & (G_NOISE << 1) != 0 || (lit && !m.layers.is_empty()),
             uniform: DrawU {
                 color: v4(m.color, m.opacity),
                 emissive: v4(m.emission, m.environment),
@@ -151,9 +140,9 @@ impl Renderer3D {
                 map0: [t[0], t[1], t[2], m.relief.normal],
                 map1: [t[3], t[4], t[5], m.relief.occlusion],
                 layer0: [coat.amount, coat.roughness, glass.amount, glass.thickness],
-                layer1: [m.ior, if glass.depth > 0.0 { glass.depth } else { -1.0 }, dash[0], dash[1]],
+                layer1: [m.ior, glass.depth.max(0.0), dash[0], dash[1]],
                 layer2: v4(glass.tint, dash[2]),
-                feat: [feat, 0, 0, 0],
+                feat: [feat, wraps, 0, 0],
                 sheen: v4(m.sheen.color, m.sheen.roughness),
                 brushed,
                 film: [m.film.amount, m.film.ior, m.film.thickness[0], m.film.thickness[1]],
@@ -161,6 +150,7 @@ impl Renderer3D {
                 noise,
                 noise_lo: m.noise.colors[0].to_array(),
                 noise_hi: m.noise.colors[1].to_array(),
+                unit: [1.0, 1.0, 1.0, 0.0],
             },
             keys,
         }
@@ -171,6 +161,14 @@ impl Shared3D {
     /// A displaced mesh's shadow pass: `mesh/vertex.wgsl`'s `vs_displaced_shadow`, over the main pass's groups and the shadow
     /// layer's projection in group 3.
     pub(super) fn displaced_shadow_pipeline(&self, cull: u8, cw: bool, shape: VertexShape) -> wgpu::RenderPipeline {
+        self.displaced_pipelines
+            .borrow_mut()
+            .entry((cull, cw, shape))
+            .or_insert_with(|| self.make_displaced_shadow(cull, cw, shape))
+            .clone()
+    }
+
+    pub(super) fn make_displaced_shadow(&self, cull: u8, cw: bool, shape: VertexShape) -> wgpu::RenderPipeline {
         let layout = self.displaced_layout.get_or_init(|| {
             self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("r3d-displaced-shadow"),
@@ -178,37 +176,31 @@ impl Shared3D {
                 immediate_size: 0,
             })
         });
-        self.displaced_pipelines
-            .borrow_mut()
-            .entry((cull, cw, shape))
-            .or_insert_with(|| {
-                let layouts = user::vertex_layouts(shape);
-                self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                    label: Some("r3d-displaced-shadow"),
-                    layout: Some(layout),
-                    vertex: wgpu::VertexState { module: &self.module, entry_point: Some("vs_displaced_shadow"), compilation_options: Default::default(), buffers: &layouts },
-                    primitive: wgpu::PrimitiveState {
-                        front_face: if cw { wgpu::FrontFace::Cw } else { wgpu::FrontFace::Ccw },
-                        cull_mode: match cull {
-                            1 => Some(wgpu::Face::Back),
-                            2 => Some(wgpu::Face::Front),
-                            _ => None,
-                        },
-                        ..Default::default()
-                    },
-                    depth_stencil: Some(wgpu::DepthStencilState {
-                        format: DEPTH_FORMAT,
-                        depth_write_enabled: Some(true),
-                        depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                        stencil: Default::default(),
-                        bias: Default::default(),
-                    }),
-                    multisample: Default::default(),
-                    fragment: None,
-                    multiview_mask: None,
-                    cache: None,
-                })
-            })
-            .clone()
+        let layouts = user::vertex_layouts(shape);
+        self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("r3d-displaced-shadow"),
+            layout: Some(layout),
+            vertex: wgpu::VertexState { module: &self.module, entry_point: Some("vs_displaced_shadow"), compilation_options: Default::default(), buffers: &layouts },
+            primitive: wgpu::PrimitiveState {
+                front_face: if cw { wgpu::FrontFace::Cw } else { wgpu::FrontFace::Ccw },
+                cull_mode: match cull {
+                    1 => Some(wgpu::Face::Back),
+                    2 => Some(wgpu::Face::Front),
+                    _ => None,
+                },
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            fragment: None,
+            multiview_mask: None,
+            cache: None,
+        })
     }
 }

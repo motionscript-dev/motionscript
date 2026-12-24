@@ -74,38 +74,24 @@ fn d_ggx_anisotropic(alpha_t: f32, alpha_b: f32, dot_nh: f32, dot_th: f32, dot_b
     return RECIPROCAL_PI * a2 * pow2(w2);
 }
 
-// The direction the highlight stretches along, from the uv's frame on the
-// unperturbed normal (three's getTangentFrame), turned by the rotation or the map.
-fn setup_brushed(p: vec3<f32>, lp: vec3<f32>, ln: vec3<f32>, uv: vec2<f32>, roughness: f32, front: bool) {
+// The direction the highlight stretches along: the way u runs on the unperturbed normal, turned by the rotation or the
+// map. The mesh says which way that is, smoothly from vertex to vertex; where it doesn't (a program made it), the uvs'
+// own derivatives do (three's getTangentFrame).
+fn setup_brushed(in: VsOut, roughness: f32, front: bool) {
     let n = g_geometry_n;
-    let q0 = dpdx(p);
-    let q1 = -dpdy(p);
-    let st0 = dpdx(uv);
-    let st1 = -dpdy(uv);
-    let l0 = dpdx(lp);
-    let l1 = dpdy(lp);
+    let q0 = dpdx(in.world_pos);
+    let q1 = -dpdy(in.world_pos);
+    let st0 = dpdx(in.uv);
+    let st1 = -dpdy(in.uv);
     let q1perp = cross(q1, n);
     let q0perp = cross(n, q0);
-    let tu = q1perp * st0.x + q0perp * st1.x;
-    let bu = q1perp * st0.y + q0perp * st1.y;
-    let tn = tu - n * dot(n, tu);
+    let along = select(q1perp * st0.x + q0perp * st1.x, in.tangent.xyz, dot(in.tangent.xyz, in.tangent.xyz) > 0.0);
+    let flat = along - n * dot(n, along);
     let side = select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), abs(n.x) > 0.9);
-    var t = normalize(select(side - n * dot(n, side), tn, dot(tn, tn) > 1e-20));
-    // The uv frame is constant per triangle, so its streaks facet. Every revolved primitive lays u around its own y:
-    // that tangent is smooth, carried to world through the triangle's own derivatives, and taken where it agrees.
-    let c = normalize(ln);
-    let hint = cross(vec3<f32>(0.0, 1.0, 0.0), c);
-    let det = dot(l0, cross(l1, c));
-    let w = (q0 * dot(hint, cross(l1, c)) - q1 * dot(hint, cross(c, l0))) / select(det, 1.0, det == 0.0);
-    let wt = w - n * dot(n, w);
-    if (det != 0.0 && dot(hint, hint) > 0.04 && dot(wt, wt) > 1e-20) {
-        let h = normalize(wt);
-        let agree = dot(h, t);
-        if (abs(agree) > 0.7) {
-            t = h * sign(agree);
-        }
-    }
-    var b = cross(n, t) * select(1.0, -1.0, dot(cross(n, t), bu) < 0.0);
+    var t = normalize(select(side - n * dot(n, side), flat, dot(flat, flat) > 1e-20));
+    var b = cross(n, t);
+    let up = select(dot(b, q1perp * st0.y + q0perp * st1.y), in.tangent.w * dot(n, in.world_normal), dot(in.tangent.xyz, in.tangent.xyz) > 0.0);
+    b = b * select(1.0, -1.0, up < 0.0);
     if (has(F_DOUBLE_SIDED) && !front) {
         t = -t;
         b = -b;
@@ -224,7 +210,7 @@ fn setup_film(n: vec3<f32>, v: vec3<f32>, m: Material) {
     if (feat(G_FILM_MAP)) {
         thickness = (draw.film.w - draw.film.z) * look(finish_tex, finish_sampler, S_FINISH).a + draw.film.z;
     }
-    g_film = select(saturate(draw.film.x), 0.0, thickness == 0.0);
+    g_film = saturate(draw.film.x) * smoothstep(0.0, 10.0, thickness);
     let dot_nv = saturate(dot(n, v));
     let dielectric = film_fresnel(1.0, draw.film.y, dot_nv, thickness, m.specular_color);
     let metal = film_fresnel(1.0, draw.film.y, dot_nv, thickness, m.diffuse_color);

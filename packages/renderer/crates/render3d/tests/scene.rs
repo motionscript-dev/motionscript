@@ -283,14 +283,14 @@ fn decodes_a_models_parts() {
     w.0.extend(weights);
     w.u(1).u(1);
     (0..9).for_each(|_| { w.f(0.5); });
-    w.material(0, [1.0; 4]).u(1);
+    w.material(0, [1.0; 4]).f(0.01).f(0.01).f(0.02).u(1);
     place(&mut w, 0.0);
     w.u(7).u(2);
     (0..24).for_each(|k| { w.f(k as f32); });
     w.u(1).f(0.5);
     (0..6).for_each(|k| { w.f(k as f32); });
     w.u(0).ball(2.0);
-    w.material(0, [1.0; 4]).u(2);
+    w.material(0, [1.0; 4]).f(0.0).f(f32::NAN).f(1.0).u(2);
     place(&mut w, 1.0);
     place(&mut w, 3.0);
     w.u(0);
@@ -308,6 +308,8 @@ fn decodes_a_models_parts() {
     assert!(s.draws[1].deform.is_none());
     assert_eq!(s.draws[1].instances.len(), 2);
     assert_eq!((s.draws[0].model, s.draws[1].model), (Some(0), Some(0)));
+    // A scale no file means is none.
+    assert_eq!((s.draws[0].unit, s.draws[1].unit), (Vec3::new(0.01, 0.01, 0.02), Vec3::ONE));
 }
 
 #[test]

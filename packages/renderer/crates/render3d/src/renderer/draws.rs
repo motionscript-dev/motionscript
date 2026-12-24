@@ -2,12 +2,11 @@
 
 use super::*;
 
-/// The roughness at which a traced reflection has faded out (`trace_reflection`).
-const SSR_ROUGHEST: f32 = 0.7;
-
 pub(super) struct Item {
     pub(super) maps: MapKey,
     pub(super) geom: u64,
+    /// How its uvs lie on it, where its material asks.
+    pub(super) laid: Option<wgpu::Buffer>,
     pub(super) pipe: PipeKey,
     pub(super) uniform: u32,
     pub(super) first_instance: u32,
@@ -41,6 +40,7 @@ pub(super) struct Item {
 
 pub(super) struct ShadowCaster {
     pub(super) geom: u64,
+    pub(super) laid: Option<wgpu::Buffer>,
     pub(super) cull: u8,
     pub(super) cw: bool,
     pub(super) first_instance: u32,
@@ -97,8 +97,7 @@ pub(super) struct Extent {
 pub(super) struct Placed {
     draw: usize,
     geom: u64,
-    /// The same with its uvs as each material wants them.
-    geoms: Vec<u64>,
+    laid: Option<u64>,
     instances: Vec<Mat4>,
 }
 
@@ -182,19 +181,21 @@ impl Renderer3D {
                     }
                 }
             };
-            // What a program or a pose makes has one set of uvs, and a program's can't be measured.
-            let single = d.deform.is_some() || matches!(d.geometry, GeometryDesc::Gpu { .. });
-            let own = |m: &MaterialDesc| (m.place.metres && mode == Mode::Tri).then(|| m.place.tile());
-            let measured = d.materials.iter().any(|m| m.place.metres) && !matches!(d.geometry, GeometryDesc::Gpu { .. });
-            let geom = self.ensure_geometry(&d.geometry, mode, d.materials.first().filter(|_| single && measured).and_then(own));
-            let geoms = d.materials.iter().map(|m| if single || !m.place.metres { geom } else { self.ensure_geometry(&d.geometry, mode, own(m)) }).collect();
+            // What a program makes can't be measured.
+            let measured = mode == Mode::Tri && !matches!(d.geometry, GeometryDesc::Gpu { .. }) && d.materials.iter().any(MaterialDesc::reads_lay);
+            let (geom, laid) = self.ensure_geometry(&d.geometry, mode, measured.then_some(d.unit));
+            if let (Some(flaw), GeometryDesc::Ref(id)) = (laid.and_then(|l| self.laid[&l].flaw.clone()), &d.geometry)
+                && d.materials.iter().any(MaterialDesc::in_metres)
+            {
+                self.shape_errors.push((*id, flaw));
+            }
             let instances: Vec<Mat4> =
                 if d.instances.is_empty() { vec![d.world] } else { d.instances.iter().map(|l| d.world * *l).collect() };
-            let reach = d.materials.iter().map(|m| m.reach()).fold(0.0, f32::max);
+            let reach = d.materials.iter().map(|m| m.reach()).fold(0.0, f32::max) / d.unit;
             certain &= matches!(d.kind, DrawKind::Mesh | DrawKind::Line(_)) && d.deform.is_none() && d.indirect.is_none() && self.geoms[&geom].bounds.is_some()
                 && d.materials.iter().all(|m| m.surface.is_none() && m.reach() == 0.0);
             let moved = d.deform.as_ref().and_then(|p| p.bounds);
-            if let Some((lo, hi)) = moved.or(self.geoms[&geom].bounds).map(|(lo, hi)| (lo - Vec3::splat(reach), hi + Vec3::splat(reach))) {
+            if let Some((lo, hi)) = moved.or(self.geoms[&geom].bounds).map(|(lo, hi)| (lo - reach, hi + reach)) {
                 for m in &instances {
                     for c in 0..8 {
                         let p = Vec3::new(
@@ -210,7 +211,7 @@ impl Renderer3D {
                     }
                 }
             }
-            placed.push(Placed { draw: i, geom, geoms, instances });
+            placed.push(Placed { draw: i, geom, laid, instances });
         }
         (placed, Extent { span: bounds.map(|(a, b)| (b - a).max_element()), center: bounds.map_or(Vec3::ZERO, |(a, b)| (a + b) * 0.5), inside: bounds.filter(|_| certain) })
     }
@@ -234,21 +235,8 @@ impl Renderer3D {
             opaque.push(Item {
                 maps: NO_MAPS,
                 geom: 0,
-                pipe: PipeKey {
-                    lines: false,
-                    cull: 0,
-                    cw: false,
-                    blend: 0,
-                    depth_write: false,
-                    depth_test: false,
-                    background: true,
-                    into: Into::Scene,
-                    bias: (0, 0),
-                    shape: MESH_SHAPE,
-                    reflections: false,
-                    mapped: false,
-                    layered: false,
-                },
+                laid: None,
+                pipe: BACKGROUND,
                 uniform: 0,
                 first_instance: 0,
                 instances: 0,
@@ -307,12 +295,14 @@ impl Renderer3D {
                 mesh = Some(meshes.len());
                 meshes.push(m);
             }
+            let mut laid = r.laid.map(|l| self.laid[&l].buf.clone());
             if let Some(pose) = &d.deform
-                && let Some(vertices) = self.deform(encoder, r.geom, d.order, pose)
+                && let Some((vertices, moved)) = self.deform(encoder, r.geom, laid.as_ref(), d.order, pose)
             {
                 let g = &self.geoms[&r.geom];
                 mesh_count = g.count;
                 mesh = Some(meshes.len());
+                laid = moved;
                 meshes.push(GpuMesh { vertices, indices: Some(g.ibuf.clone()), indirect: None, colored: true });
             }
             for m in &d.materials {
@@ -407,14 +397,6 @@ impl Renderer3D {
                         None => self.issues.push("`mirror` needs a flat mesh (a plane, a disc, a thin box): this one reflects the environment".into()),
                     }
                 }
-                let blend = match (m.blend, m.transparent) {
-                    (Blend::None, _) => 0,
-                    (Blend::Normal, false) => 0,
-                    (Blend::Normal, true) => 1,
-                    (Blend::Additive, _) => 2,
-                    (Blend::Subtractive, _) => 3,
-                    (Blend::Multiply, _) => 4,
-                };
                 let mut flags = 0;
                 if (m.vertex_colors && g.has_color) || user.is_some() {
                     flags |= F_VERTEX_COLORS;
@@ -449,30 +431,26 @@ impl Renderer3D {
                 if m.dash.is_some() && lines {
                     flags |= F_DASHED;
                 }
-                // What reads the scene is drawn after it, and over it.
-                let reads = m.glass.amount > 0.0 || (!m.transparent && item_uses & (user_programs::USES_COLOR | user_programs::USES_DEPTH) != 0);
-                let prepass = !reads && !m.transparent && blend == 0 && !lines && m.depth_write && m.depth_test;
-                if prepass {
+                let reads_lay = laid.is_some() && m.reads_lay();
+                let shape = VertexShape { laid: reads_lay, ..shape };
+                let look = Look::new(m, d.kind, lines, shape, user.map(|_| item_uses));
+                if look.prepass {
                     flags |= F_INDIRECT;
                 }
-                if blend > 2 {
+                if look.blend > 2 {
                     flags |= F_STRAIGHT;
                 }
+                if reads_lay && m.in_metres() {
+                    flags |= F_METRES;
+                }
                 let mut dressed = self.dress(m, d.kind, lines);
+                dressed.uniform.unit = v4(d.unit, 0.0);
                 if kind == 1 && user.is_none() && !lines {
-                    let (at, count) = stack::stack_block(&mut self.stacks, &self.textures, m, g.bounds, &mut dressed.keys);
+                    let (at, count) = stack::stack_block(&mut self.stacks, &self.textures, m, g.bounds.map(|(lo, hi)| (lo * d.unit, hi * d.unit)), &mut dressed.keys);
                     dressed.uniform.feat[2] = at;
                     dressed.uniform.feat[3] = count;
                 }
-                // A ray is looked for from the depth and normals pass, which an opaque item without depth isn't in.
-                let glossy = kind == 1 && !lines && (prepass || reads || m.transparent) && user.map_or(dressed.varies || m.roughness < SSR_ROUGHEST, |u| pending[u].program.uses(user_programs::IS_LIT));
-                let sides: &[(Side, u32)] = match (m.side, m.transparent && !lines) {
-                    (Side::Both, true) => &[(Side::Back, F_DOUBLE_SIDED), (Side::Front, F_DOUBLE_SIDED)],
-                    (Side::Both, false) => &[(Side::Both, F_DOUBLE_SIDED)],
-                    (Side::Back, _) => &[(Side::Back, F_FLIP_SIDED)],
-                    (Side::Front, _) => &[(Side::Front, 0)],
-                };
-                for (side, side_flag) in sides {
+                for (side, side_flag) in look.sides {
                     let uniform = uniforms.len() as u32;
                     let mut u = dressed.uniform;
                     u.flags[1] |= flags | side_flag;
@@ -481,38 +459,11 @@ impl Renderer3D {
                         u.layer1[2] = mirror_strength;
                     }
                     uniforms.push(u);
-                    let cull = if lines {
-                        0
-                    } else {
-                        match side {
-                            Side::Front => 1,
-                            Side::Back => 2,
-                            Side::Both => 0,
-                        }
-                    };
                     let item = Item {
                         maps: dressed.keys,
-                        geom: r.geoms[mi],
-                        pipe: PipeKey {
-                            lines,
-                            cull,
-                            cw,
-                            blend,
-                            depth_write: m.depth_write,
-                            // A volume ends where the scene does by itself; its far side alone would be hidden whole.
-                            depth_test: m.depth_test && d.kind != DrawKind::Volume,
-                            background: false,
-                            into: Into::Scene,
-                            // WebGPU refuses depth bias on line topology.
-                            bias: match m.polygon_offset {
-                                Some((factor, units)) if !lines => (-(units.round() as i32), (-factor).to_bits()),
-                                _ => (0, 0),
-                            },
-                            shape,
-                            reflections: false,
-                            mapped: dressed.mapped,
-                            layered: dressed.layered,
-                        },
+                        geom: r.geom,
+                        laid: laid.clone().filter(|_| reads_lay),
+                        pipe: look.pipe(*side, cw),
                         uniform,
                         first_instance: first,
                         instances: copies,
@@ -527,16 +478,16 @@ impl Renderer3D {
                         mirror,
                         mirrored: (mirror_strength > 0.0).then_some((uniform, m.mirror.fade)),
                         stand: stand.clone(),
-                        glossy,
-                        marked: blend < 3 && (!m.tone_mapped || matches!(kind, 2 | 6)),
-                        prepass,
+                        glossy: look.glossy,
+                        marked: look.marked,
+                        prepass: look.prepass,
                         solid: !lines && matches!(d.kind, DrawKind::Mesh | DrawKind::Sprite),
                     };
                     stats.draws += 1;
                     if !lines {
                         stats.triangles += (range.1 / 3) as u64 * copies as u64;
                     }
-                    if reads {
+                    if look.reads {
                         readers.push(item)
                     } else if m.transparent {
                         transparent.push(item)
@@ -545,22 +496,18 @@ impl Renderer3D {
                     }
                 }
                 if d.cast_shadow && !lines && matches!(d.kind, DrawKind::Mesh | DrawKind::Particles) && !lighting.view_projs.is_empty() {
-                    // three renders the opposite side into the shadow map.
-                    let cull = match m.side {
-                        Side::Front => 2,
-                        Side::Back => 1,
-                        Side::Both => 0,
-                    };
+                    let cull = shadow_cull(m.side);
                     let moves = user.filter(|u| pending[*u].program.uses(user_programs::HAS_VERTEX) || d.particles.is_some());
                     casters.push(ShadowCaster {
-                        geom: r.geoms[mi],
+                        geom: r.geom,
+                        laid: laid.clone().filter(|_| reads_lay),
                         cull,
                         cw,
                         first_instance: first,
                         instances: copies,
                         range,
                         user: moves.map(|u| (u, pending[u].engine + UNIFORM_STRIDE as u32)),
-                        displaced: (dressed.moves() && moves.is_none()).then(|| (uniforms.len() as u32 - 1, dressed.keys)),
+                        displaced: (d.kind == DrawKind::Mesh && m.moves(lines) && moves.is_none()).then(|| (uniforms.len() as u32 - 1, dressed.keys)),
                         shape,
                         indirect: indirect.clone(),
                         mesh,

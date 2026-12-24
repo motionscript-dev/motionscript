@@ -2,7 +2,7 @@
 // material has, then what its kind has, and of a lit one's groups only those that are there.
 
 import {
-    isLitMaterial3D, isNoiseTexture3D, materialKindIssue3D, resolveLitMaterial3D,
+    depthNudge3D, isLitMaterial3D, isNoiseTexture3D, materialKindIssue3D, resolveLitMaterial3D,
     type Color, type LitMaterial3D, type Material3D, type MaterialCommon3D, type MaterialPlacement3D, type NoiseTexture3D, type RenderIssue,
     type ResolvedLitMaterial3D, type ResolvedMaterialLayer3D, type SurfaceMaterial3D, type Texture3D, type VolumeMaterial3D,
 } from "@motionscript/core";
@@ -36,7 +36,7 @@ const PATTERN: Record<string, number> = { even: 0, noise: 1, picture: 2 };
 const bits = (...on: (boolean | undefined)[]) => on.reduce<number>((all, bit, i) => all | (bit ? 1 << i : 0), 0);
 
 export function writeMaterial(w: MaterialWriter, material: AnyMaterial, ctx: MaterialContext): void {
-    const issue = (at: string, message: string) => ctx.report.issues?.push({ kind: "missing", feature: `material:${at}`, message, ...(ctx.at.node && { nodeId: ctx.at.node }) });
+    const issue = (at: string, message: string) => materialIssue(ctx.report, ctx.at.node, at, message);
     const unknown = materialKindIssue3D(material.type);
     if (unknown) issue("type", unknown);
     if (unknown || isLitMaterial3D(material as Material3D)) {
@@ -65,6 +65,13 @@ export function writeMaterial(w: MaterialWriter, material: AnyMaterial, ctx: Mat
     }
 }
 
+/** Says what is wrong with a node's material, once: a mesh's parts are made of what it is, mistakes and all. */
+export function materialIssue({ issues }: MaterialContext["report"], node: string, at: string, message: string): void {
+    const feature = `material:${at}`;
+    if (issues?.some((said) => said.feature === feature && said.message === message && (said.nodeId ?? "") === node)) return;
+    issues?.push({ kind: "missing", feature, message, ...(node && { nodeId: node }) });
+}
+
 function writeCommon(w: MaterialWriter, kind: number, m: MaterialCommon3D, color: Color | undefined, opacity: number | undefined, own: { flat?: boolean; steady?: boolean; dashed?: boolean }): void {
     w.u(kind);
     w.u(bits(
@@ -75,7 +82,7 @@ function writeCommon(w: MaterialWriter, kind: number, m: MaterialCommon3D, color
     w.f(opacity);
     w.u((FACES[m.faces ?? "front"] ?? 0) | ((BLEND[m.blend ?? "normal"] ?? 0) << 4));
     w.f(m.alphaTest);
-    if (m.polygonOffset === true) { w.f(m.polygonOffsetFactor); w.f(m.polygonOffsetUnits); }
+    if (m.polygonOffset === true) { w.f(depthNudge3D(m.polygonOffsetFactor)); w.f(depthNudge3D(m.polygonOffsetUnits)); }
 }
 
 function writeLit(w: MaterialWriter, m: ResolvedLitMaterial3D, ctx: MaterialContext): void {

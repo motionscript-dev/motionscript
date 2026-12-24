@@ -65,7 +65,9 @@ ball().materialTo({ roughness: 0.1, sheen: { color: 'gold' } }, 1)
 box().materialTo({ part: 'top', fill: 'red' }, 1)
 ```
 
-A value nobody set starts at what the surface is drawn as without it: `roughness` 1, `metalness` 0, `opacity` 1, no `emission`. A picture or a switch changes at the end of the tween.
+A value nobody set starts at what the surface is drawn as without it: `roughness` 1, `metalness` 0 (1 under a `metalness` picture), `opacity` 1, no `emission`. A picture or a switch changes at the end of the tween.
+
+Pictures with a `size` keep it as a mesh grows, so more of them fit: on a shape that closes on itself, a tween of `size`, or of a radius, moves on by a whole tile at a time and jumps where it does. Give the pictures `projection: 'object'` where either is animated.
 
 ## A material for each part
 
@@ -76,7 +78,7 @@ Box3D({ width: 1, height: 0.4, depth: 1, fill: '#ddd', roughness: 0.5, parts: { 
 Model3D({ src: 'chair.glb', parts: { seat: { fill: 'crimson' } } })
 ```
 
-A part takes everything it doesn't mention from the mesh, a group whole. A part written as `Mat.lit({ … })`, or any other material with a `type`, stands on its own.
+A part takes everything it doesn't mention from the mesh. A group it does mention replaces the mesh's whole group: beside a mesh with `coat: { roughness: 0.4 }`, a part's `coat: { amount: 0.5 }` is a coat with a `roughness` of `0`, so say again what should stay. `materialTo` is the other way round, and changes only the values it names. A part written as `Mat.lit({ … })`, or any other material with a `type`, stands on its own.
 
 ## Scanned materials
 
@@ -94,14 +96,14 @@ Box3D({ width: 2, height: 0.05, depth: 1, material: { maps: oak } })
 Sphere3D({ radius: 0.4, material: { maps: oak } })
 ```
 
-The set is a value: hoist it and share it. With `size` it comes out at its real scale on any mesh, whatever the mesh's texture coordinates are. Where a surface closes on itself, around a cylinder or a vase, the tiles are stretched a little along that way so that a whole number goes around and no seam shows; `projection: 'object'` never stretches them.
+The set is a value: hoist it and share it. With `size` it comes out at its real scale on any mesh, whatever the mesh's texture coordinates are. The scale a model file gives its own parts counts, so a file made in centimetres comes out right; a `scale` you give the node doesn't, and enlarges the pictures with it. Where a surface closes on itself, around a cylinder or a vase, the tiles are stretched a little along that way so that a whole number goes around and no seam shows (turned by anything but quarter turns, tiles do meet in a seam there); `projection: 'object'` never stretches them.
 
 | Picture | What it holds |
 |---|---|
 | `color` | The surface's own colour, multiplied by `fill` |
 | `normal` | Which way the surface faces, with green up (OpenGL) |
 | `orm` | Occlusion, roughness and metalness in one picture's red, green and blue, as glTF packs them |
-| `occlusion`, `roughness`, `metalness` | The same, one by one: red of the first, green of the second, blue of the third. A grey picture has them all. They are packed for you |
+| `occlusion`, `roughness`, `metalness` | The same, one by one: red of the first, green of the second, blue of the third. A grey picture has them all. They are packed for you, each with its own `wrapS` and `wrapT` |
 | `opacity` | What shows, in green: black is a hole |
 | `emission` | Multiplied by the surface's `emission` |
 | `height` | White stands higher than black. Used by [`relief.height`](#relief) |
@@ -152,17 +154,17 @@ Sphere3D({ radius: 1, fill: '#3a0a18', roughness: 0.9, material: { sheen: { colo
 
 ## Glass
 
-Light goes through, bent by `ior` and blurred by the surface's `roughness`. Glass must know how much of it light crosses: `thickness` is the wall of a bottle or the whole of a marble, in the mesh's units, and `0` is a thin pane that bends nothing.
+Light goes through, bent by `ior` and blurred by the surface's `roughness`. `glass: {}` is a thin clear pane, which bends nothing. `thickness` is how much of it light crosses, in the mesh's units: the wall of a bottle, the whole of a marble.
 
 ```ts
 Sphere3D({ radius: 0.5, roughness: 0.02, material: { glass: { thickness: 1, tint: '#8fd0c0' } } })
 ```
 
-`tint` is what white light has become after `tintDepth` of the material, one `thickness` unless you say so. A mesh behind glass is seen through it; other glass is not.
+`tint` is what white light has become after `tintDepth` of the material, one `thickness` unless you say so. A thin pane has the whole `tint`. A mesh behind glass is seen through it; other glass is not.
 
 ## Brushed
 
-Fine parallel scratches that stretch a highlight across them. They run along the surface's texture `u` direction, turned by `angle` degrees, so it needs texture coordinates. `map` gives a direction per pixel, as glTF does: red and green the direction, blue the strength.
+Fine parallel scratches that stretch a highlight across them. They run along the surface's texture `u` direction, which on a built-in round shape goes around it, turned by `angle` degrees, so it needs texture coordinates. `map` gives a direction per pixel, as glTF does: red and green the direction, blue the strength.
 
 ```ts
 Cylinder3D({ radius: 0.7, height: 1.7, fill: '#b9bec4', metalness: 1, roughness: 0.38, material: { brushed: { angle: 90 } } })
@@ -217,7 +219,7 @@ Every material takes these; on a mesh they go in `material`:
 | `toneMapped` | `boolean` | Include this material in tone mapping |
 | `transparent` | `boolean` | Force blending on, for a draw-order reason. Rarely needed |
 | `depthWrite` / `depthTest` | `boolean` | Depth buffer behaviour |
-| `polygonOffset` | `boolean` | Push this surface's depth back, with `polygonOffsetFactor` and `polygonOffsetUnits` (`1` and `1`), so a decal coplanar with it wins. A decal that is not exactly coplanar is lifted instead ([Thin and touching geometry](./objects#thin-and-touching-geometry)) |
+| `polygonOffset` | `boolean` | Push this surface's depth back, with `polygonOffsetFactor` and `polygonOffsetUnits` (`1` and `1`), so a decal coplanar with it wins. In between whole numbers they are drawn in steps, within an eighth. A decal that is not exactly coplanar is lifted instead ([Thin and touching geometry](./objects#thin-and-touching-geometry)) |
 | `visible` | `boolean` | Draw at all |
 
 **Blending is derived.** The renderer turns it on for an `opacity` below 1, a colour that carries alpha, an `opacity` picture, glass, or a `blend` that adds, subtracts or multiplies. You never write `transparent: true` to make `opacity` work, and an explicit `transparent: false` cannot switch off blending that a lower alpha requires.

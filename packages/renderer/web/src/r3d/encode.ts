@@ -16,7 +16,7 @@ import {
     studioData3D, studioPanel3D, type StudioData3D, type Transform3D,
 } from "@motionscript/core";
 import type { ModelFile, ModelGeometry } from "./gltf";
-import { uvsOf, writeMaterial, type MaterialContext } from "./materials";
+import { materialIssue, uvsOf, writeMaterial, type MaterialContext } from "./materials";
 import { modelGeometry, poseModel } from "./model";
 import { type ProgramHost, type ProgramTable, type ShaderScope3D, ShaderWriter } from "./programs";
 import { partNames, writeParts, writePlain, writeText, type SolidMesh } from "./solids";
@@ -24,7 +24,7 @@ import type { SkySun } from "./sun";
 import { colorTexels, gpuSampler, isPicture3D, writePicture, type TextureTable } from "./textures";
 
 export const MAGIC = 0x52334431;
-export const VERSION = 11;
+export const VERSION = 12;
 
 type Vec = { x: number; y: number; z: number };
 type VecIn = Vec | readonly number[] | number | undefined;
@@ -50,7 +50,7 @@ export interface EncodeReport {
     issues?: RenderIssue[];
 }
 
-class Writer {
+export class Writer {
     private buf = new ArrayBuffer(1 << 16);
     private u32 = new Uint32Array(this.buf);
     private f32 = new Float32Array(this.buf);
@@ -242,6 +242,8 @@ export class GeometryTable {
     /** What is drawn of buffers that never change: themselves, and the lines over them. */
     private kept = new Map<BufferGeometry3D, Map<string, number>>();
     private live = new Set<number>();
+    /** The node each def was first drawn by this frame. */
+    private nodes = new Map<number, string>();
     private nth = new Map<string, number>();
     private defs = new Writer();
     private count = 0;
@@ -249,9 +251,21 @@ export class GeometryTable {
     /** Starts a frame. */
     begin(): void {
         this.live.clear();
+        this.nodes.clear();
         this.nth.clear();
         this.defs.n = 0;
         this.count = 0;
+    }
+
+    /** Def `id` is drawn by `node`. */
+    drawn(id: number, node: string): number {
+        if (!this.nodes.has(id)) this.nodes.set(id, node);
+        return id;
+    }
+
+    /** The node that draws def `id`, "" outside any. */
+    nodeOf(id: number): string {
+        return this.nodes.get(id) ?? "";
     }
 
     /** Ends a frame: writes its new defs and forgets what it didn't draw. */
@@ -436,7 +450,7 @@ function writeStudio(w: Writer, { floor, backdrop, panels }: StudioData3D): void
 function missingUvs(g: Geometry3D, materials: readonly Material3D[], node: string, report: EncodeReport): void {
     if (g.type !== "gpu" && !(g.type === "buffer" && !g.uv)) return;
     const uvs = materials.map(uvsOf);
-    const say = (at: string, message: string) => report.issues?.push({ kind: "missing", feature: `material:${at}`, message, ...(node && { nodeId: node }) });
+    const say = (at: string, message: string) => materialIssue(report, node, at, message);
     if (g.type === "buffer" && uvs.some((m) => m.read)) {
         say("maps.projection", "This mesh has no UVs, so its pictures have no place on it: add `projection: \"object\"` and a `size` in metres to `maps`, which needs none, or give the geometry `uv`.");
     }
@@ -526,7 +540,7 @@ export function encodeScene3D(
             w.u(g.count ?? 0);
         } else if (geometries) {
             w.u(REF);
-            w.u(geometries.ref(g, scopes[scopes.length - 1], kind, report));
+            w.u(geometries.drawn(geometries.ref(g, scopes[scopes.length - 1], kind, report), ctx().at.node));
         } else writeGeometry(w, g, report);
         return g;
     };
@@ -678,9 +692,11 @@ export function encodeScene3D(
                 for (const p of parts) {
                     const { geometry: g, kind } = p.primitive;
                     w.u(kind === "points" ? 1 : kind === "segments" ? 2 : 0);
-                    if (geometries) { w.u(REF); w.u(geometries.model(g)); }
+                    if (geometries) { w.u(REF); w.u(geometries.drawn(geometries.model(g), ctx().at.node)); }
                     else writeBuffer(w, g);
+                    if (kind === "mesh") missingUvs(g, [p.material], ctx().at.node, report);
                     writeMaterial(w, p.material, ctx());
+                    w.floats(p.unit);
                     w.u(p.matrices.length / 16);
                     w.floats(p.matrices);
                     w.u((p.joints ? 1 : 0) | (p.weights ? 2 : 0) | (p.bounds ? 4 : 0));

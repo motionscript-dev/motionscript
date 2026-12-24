@@ -29,6 +29,11 @@ interface Held {
 
 /** Frames a texture outlives its last use by. */
 const KEPT = 120;
+/** The most bytes of drawn and given pixels kept that no material reads any more. An image has no part in it: it would have to be loaded again. */
+const KEPT_BYTES = 64 * 2 ** 20;
+
+/** With its smaller levels; 0 for an image, whose size only its file tells. */
+const bytesOf = (t: TextureRequest["texture"]) => ("src" in t ? 0 : ((t.width ?? 0) * (t.height ?? 0) * 16) / 3);
 
 /**
  * Texture identity across frames: an image by `src`, data and surfaces by descriptor object, once for each way it is
@@ -69,14 +74,16 @@ export class TextureTable {
     /** Ends a frame: forgets what none has drawn for a while, and returns its ids. */
     end(): number[] {
         const gone: number[] = [];
-        for (const [key, slot] of this.byKey) {
-            for (const [kind, held] of slot) {
-                if (this.frame - held.used < KEPT) continue;
-                slot.delete(kind);
-                this.all.delete(held.request.id);
-                gone.push(held.request.id);
-            }
+        const unread = [...this.byKey.values()].flatMap((slot) => [...slot.values()]).filter((held) => held.used !== this.frame);
+        let bytes = 0;
+        for (const { request, key, used } of unread.sort((a, b) => b.used - a.used)) {
+            bytes += bytesOf(request.texture);
+            if (this.frame - used < KEPT && (bytes <= KEPT_BYTES || "src" in request.texture)) continue;
+            const slot = this.byKey.get(key)!;
+            slot.delete(request.kind);
             if (slot.size === 0) this.byKey.delete(key);
+            this.all.delete(request.id);
+            gone.push(request.id);
         }
         return gone;
     }

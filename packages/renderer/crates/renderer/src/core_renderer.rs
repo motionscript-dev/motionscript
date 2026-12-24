@@ -168,6 +168,21 @@ impl CoreRenderer {
         self.gpu.scene3d_env(scene, id, half, width, height);
     }
 
+    /// Takes in what 3D scenes are going to draw (`web/src/r3d/looks.ts`), to compile it ahead of them.
+    pub fn prepare3d(&mut self, words: &[u32]) -> Result<(), String> {
+        self.gpu.shared3d().prepare(words)
+    }
+
+    /// How many pipelines what is known to be drawn still lacks; `make3d` compiles them.
+    pub fn missing3d(&self) -> usize {
+        self.gpu.known3d().filter(|s| s.unprepared()).map_or(0, |s| s.missing())
+    }
+
+    /// Compiles what was missing. Without `keep`, only for the device to be asked for them (`Shared3D::make`).
+    pub fn make3d(&self, keep: bool) {
+        self.gpu.known3d().inspect(|s| s.make(keep));
+    }
+
     pub fn scene3d_skipped(&self, id: u32) -> Vec<String> {
         self.gpu.scene3d_skipped(id)
     }
@@ -473,7 +488,8 @@ impl CoreRenderer {
     ///  cached outline segments, prims reused from recorded subtrees, prims
     ///  left on the GPU from the previous build, 3D decode + set ms, 3D draw
     ///  CPU ms, 3D map refresh ms, surfaces redrawn, surfaces, band sets built
-    ///  this frame, 3D pipelines, 3D pictures held]
+    ///  this frame, 3D pipelines, 3D pictures held, MiB of those
+    ///  packed from others]
     pub fn stats(&self) -> Vec<f64> {
         vec![
             self.last_build_ms,
@@ -497,8 +513,9 @@ impl CoreRenderer {
             self.surfaces_drawn as f64,
             self.surfaces.len() as f64,
             self.geom.banded_this_frame as f64,
-            self.gpu.scenes3d().map(|s| s.stats.pipelines as f64).sum(),
+            self.gpu.known3d().map_or(0.0, |s| s.compiled() as f64),
             self.gpu.scenes3d().map(|s| s.texture_count() as f64).sum(),
+            self.gpu.scenes3d().map(|s| s.packed_bytes() as f64).sum::<f64>() / (1024.0 * 1024.0),
         ]
     }
 }

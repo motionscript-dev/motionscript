@@ -137,6 +137,22 @@ impl Renderer {
     }
 
     #[napi]
+    pub fn prepare3d(&mut self, words: &[u32]) -> Result<()> {
+        self.r_mut()?.prepare3d(words).map_err(err)
+    }
+
+    #[napi]
+    pub fn missing3d(&self) -> Result<u32> {
+        Ok(self.r()?.missing3d() as u32)
+    }
+
+    #[napi]
+    pub fn make3d(&self, keep: bool) -> Result<()> {
+        self.r()?.make3d(keep);
+        Ok(())
+    }
+
+    #[napi]
     pub fn set_surface(&mut self, id: u32, root: u32, width: u32, height: u32) -> Result<()> {
         self.r_mut()?.set_surface(id, root, width, height);
         Ok(())

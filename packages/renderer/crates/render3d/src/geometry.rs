@@ -25,8 +25,8 @@ pub struct MeshData {
     pub colors: Option<Vec<[f32; 3]>>,
     pub indices: Option<Vec<u32>>,
     pub groups: Vec<Group>,
-    /// Why the shape could not be made.
-    pub error: Option<String>,
+    /// Why the shape could not be made, or what of it can't be drawn.
+    pub flaw: Option<String>,
 }
 
 impl MeshData {
@@ -56,7 +56,7 @@ impl MeshData {
             groups.push(Group { start: from * 3, count: (to - from) * 3, part: part.into() });
         }
         let uvs = s.uvs.iter().map(|u| u.map(|v| v as f32)).collect();
-        Ok(MeshData { positions, normals, uvs, colors: None, indices: Some(indices), groups, error: None })
+        Ok(MeshData { positions, normals, uvs, colors: None, indices: Some(indices), groups, flaw: None })
     }
 
     pub fn vertex_count(&self) -> u32 {
@@ -65,6 +65,54 @@ impl MeshData {
 
     pub fn element_count(&self) -> u32 {
         self.indices.as_ref().map(|i| i.len() as u32).unwrap_or(self.vertex_count())
+    }
+
+    /// Leaves out the triangles that can't be drawn (a corner past the vertices, or one that isn't a number) and numbers
+    /// the rest can't use, as a file or a script can hold them; says what it left out. Normals not given yet stay so.
+    pub fn sound(&mut self) -> Option<String> {
+        let finite = |v: &[f32]| v.iter().all(|c| c.is_finite());
+        let mut flaws = Vec::new();
+        let there: Vec<bool> = self.positions.iter().map(|p| finite(p)).collect();
+        let whole = there.iter().all(|t| *t);
+        let n = there.len() as u32;
+        let corners = self.element_count();
+        let bad = |t: &[u32]| t.iter().any(|i| !there.get(*i as usize).is_some_and(|t| *t));
+        if self.indices.is_none() && !whole {
+            self.indices = Some((0..n).collect());
+        }
+        if let Some(ix) = &mut self.indices {
+            let mut out = 0;
+            for t in ix.chunks_exact_mut(3).filter(|t| bad(t)) {
+                // Its place in the parts stays, with nothing in it.
+                t.fill(0);
+                out += 1;
+            }
+            let tail = ix.len() / 3 * 3;
+            ix[tail..].fill(0);
+            if out > 0 {
+                flaws.push(format!("{out} of its {} triangles point at vertices that aren't there, or whose position isn't a number, and are left out", corners / 3));
+            }
+        }
+        if corners % 3 != 0 {
+            flaws.push(format!("its {corners} corners don't come out in threes, and the last {} are left out", corners % 3));
+        }
+        if !whole {
+            let stand_in = there.iter().position(|t| *t).map_or([0.0; 3], |i| self.positions[i]);
+            self.positions.iter_mut().filter(|p| !finite(&p[..])).for_each(|p| *p = stand_in);
+        }
+        let mut unreadable = 0;
+        for uv in self.uvs.iter_mut().filter(|uv| !finite(&uv[..])) {
+            *uv = [0.0; 2];
+            unreadable += 1;
+        }
+        for v in self.normals.iter_mut().filter(|v| !finite(&v[..])) {
+            *v = [0.0, 1.0, 0.0];
+            unreadable += 1;
+        }
+        if unreadable > 0 {
+            flaws.push(format!("{unreadable} of its UVs and normals aren't numbers, and count as 0"));
+        }
+        (!flaws.is_empty()).then(|| flaws.join("; "))
     }
 
     /// Axis-aligned bounds of the positions (three's `computeBoundingBox`).
@@ -243,4 +291,59 @@ pub fn wireframe(src: &MeshData) -> MeshData {
         }
     }
     line_positions(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn quad() -> MeshData {
+        MeshData {
+            positions: vec![[0.0; 3], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0]],
+            uvs: vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+            normals: vec![[0.0, 0.0, 1.0]; 4],
+            indices: Some(vec![0, 1, 2, 0, 2, 3]),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_sound_mesh_is_left_alone() {
+        let mut m = quad();
+        assert_eq!(m.sound(), None);
+        assert_eq!((m.positions, m.indices), (quad().positions, quad().indices));
+    }
+
+    #[test]
+    fn what_cannot_be_drawn_is_left_out_and_said() {
+        let mut m = quad();
+        m.indices.as_mut().unwrap()[4] = 999;
+        assert!(m.sound().unwrap().contains("1 of its 2 triangles"));
+        assert_eq!(m.indices, Some(vec![0, 1, 2, 0, 0, 0]));
+
+        let mut m = quad();
+        m.indices.as_mut().unwrap().push(7);
+        assert!(m.sound().unwrap().contains("come out in threes"));
+        assert!(m.indices.unwrap().iter().all(|i| *i < 4));
+
+        let mut m = quad();
+        m.positions[3] = [f32::NAN, 0.0, f32::INFINITY];
+        assert!(m.sound().unwrap().contains("1 of its 2"));
+        assert_eq!(m.bounds(), Some((Vec3::ZERO, Vec3::new(1.0, 1.0, 0.0))));
+
+        // Without indices, its corners are its vertices in order.
+        let mut m = MeshData { positions: [[0.0; 3], [1.0, 0.0, 0.0], [f32::NAN; 3], [0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [5.0; 3]].into(), ..Default::default() };
+        assert!(m.sound().is_some());
+        assert_eq!(m.indices.unwrap()[..6], [0, 0, 0, 3, 4, 5]);
+        assert_eq!(MeshData::default().sound(), None);
+    }
+
+    #[test]
+    fn lines_over_a_broken_mesh_are_drawn() {
+        let mut m = quad();
+        m.indices.as_mut().unwrap()[4] = 999;
+        m.sound();
+        assert_eq!(edges(&m, 1.0).positions.len(), 6);
+        assert!(wireframe(&m).positions.len() >= 6);
+    }
 }

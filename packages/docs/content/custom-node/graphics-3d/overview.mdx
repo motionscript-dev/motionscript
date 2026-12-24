@@ -111,10 +111,10 @@ A scene you build by hand has only what you put in it: the stage's camera and li
 
 Each of these replaced a pair of fields that could disagree, and they are the quickest way to read a 3D scene you did not write.
 
-* **`fill` is what a surface is made of.** It takes the whole 2D fill chain: a colour, a gradient, an image, a 2D subtree, or a stack of blended layers. There is no `color` prop on a mesh node, and writing one does nothing.
+* **`fill` is what a surface is made of.** It takes the whole 2D fill chain: a colour, a gradient, an image, a 2D subtree, or a stack of blended layers. There is no `color` prop on a mesh node; writing one is an error that says so.
 * **Subdivision is always `segments`** (a number, or a per-axis tuple the shape documents), and a partial revolution is always **`startAngle` plus `sweep`**, in degrees, the pair `Ellipse` uses.
 * **Axes are real props.** `x`/`y`/`z`, `rotationX/Y/Z` and `scaleX/Y/Z` are the props; `position`, `rotation` and `scale` distribute into them. That is why `to({ y: 3 })` moves one axis and leaves the others alone.
-* **`transparent` and `depthWrite` are derived** from opacity, fill alpha, an `alphaMap` or transmission. `opacity: 0.5` on its own is enough.
+* **`transparent` and `depthWrite` are derived** from `opacity`, the fill's alpha, an `opacity` picture or `glass`. `opacity: 0.5` on its own is enough.
 * **There is no `key`.** Identity is the node's id plus a content signature, so a builder that emits things conditionally reuses the right cache entry with nothing written by hand.
 * **The background is the viewport's own 2D `fill`.** There is no background node.
 

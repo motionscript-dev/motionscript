@@ -80,6 +80,19 @@ impl<'a> Plan<'a> {
         }
     }
 
+    /// What it shows the next frames may do too (`Shared3D::learn`).
+    pub(super) fn does(&self, background: bool) -> u32 {
+        [
+            (self.marks, does::MARKS),
+            (!self.marks, does::PLAIN),
+            (self.occlusion.is_some() || self.prepass && self.ssr.is_none(), does::OCCLUSION),
+            (self.ssr.is_some(), does::REFLECTIONS),
+            (background, does::BACKGROUND),
+        ]
+        .iter()
+        .fold(0, |all, (on, bit)| if *on { all | bit } else { all })
+    }
+
     /// `FrameU.places`.
     pub(super) fn places(&self) -> [f32; 4] {
         let at = |l: Option<u32>| l.map_or(-1.0, |l| l as f32);

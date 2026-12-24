@@ -4,7 +4,10 @@
 @group(0) @binding(1) var green: texture_2d<f32>;
 @group(0) @binding(2) var blue: texture_2d<f32>;
 @group(0) @binding(3) var alpha: texture_2d<f32>;
-@group(0) @binding(4) var wrapped: sampler;
+@group(0) @binding(4) var red_sampler: sampler;
+@group(0) @binding(5) var green_sampler: sampler;
+@group(0) @binding(6) var blue_sampler: sampler;
+@group(0) @binding(7) var alpha_sampler: sampler;
 
 struct Out {
     @builtin(position) pos: vec4<f32>,
@@ -30,9 +33,9 @@ fn at(o: Out, source: u32) -> vec2<f32> {
 @fragment
 fn fs_pack(o: Out) -> @location(0) vec4<f32> {
     return vec4<f32>(
-        textureSampleLevel(red, wrapped, at(o, 0u), 0.0).r,
-        textureSampleLevel(green, wrapped, at(o, 1u), 0.0).g,
-        textureSampleLevel(blue, wrapped, at(o, 2u), 0.0).b,
-        textureSampleLevel(alpha, wrapped, at(o, 3u), 0.0).g,
+        textureSampleLevel(red, red_sampler, at(o, 0u), 0.0).r,
+        textureSampleLevel(green, green_sampler, at(o, 1u), 0.0).g,
+        textureSampleLevel(blue, blue_sampler, at(o, 2u), 0.0).b,
+        textureSampleLevel(alpha, alpha_sampler, at(o, 3u), 0.0).g,
     );
 }

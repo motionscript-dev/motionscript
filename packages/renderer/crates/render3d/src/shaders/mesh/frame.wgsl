@@ -80,11 +80,11 @@ struct DrawU {
     map1: vec4<f32>,
     // coat, its roughness; glass, its thickness
     layer0: vec4<f32>,
-    // ior, the depth glass is tinted at (-1 never), dashSize (a mesh: its mirror's strength), gapSize
+    // ior, the depth its tint is for (0: its thickness), dashSize (a mesh: its mirror's strength), gapSize
     layer1: vec4<f32>,
     // the glass's tint (linear), dash scale
     layer2: vec4<f32>,
-    // x the G_* bits; z where the material's layers start in `stack` (vec4s), w how many there are
+    // x the G_* bits; y how each channel of `orm_tex` goes on past its edge, and above bit 16 of `finish_tex` (`held`); z where the material's layers start in `stack` (vec4s), w how many there are
     feat: vec4<u32>,
     // sheen colour (linear, times its amount), sheen roughness
     sheen: vec4<f32>,
@@ -99,6 +99,8 @@ struct DrawU {
     // a noise colour's ends (linear)
     noise_lo: vec4<f32>,
     noise_hi: vec4<f32>,
+    // how many metres a unit of the mesh's own space is, along each axis
+    unit: vec4<f32>,
 };
 
 const F_VERTEX_COLORS: u32 = 1u;
@@ -131,6 +133,8 @@ const F_WORLD: u32 = 4194304u;
 const F_INDIRECT: u32 = 8388608u;
 // Blended by its colour alone (subtractive, multiply): not premultiplied.
 const F_STRAIGHT: u32 = 16777216u;
+// Its pictures lie by metres on its surface.
+const F_METRES: u32 = 33554432u;
 
 // draw.feat.x
 const G_SHEEN: u32 = 1u;

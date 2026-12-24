@@ -107,6 +107,18 @@ impl NativeRenderer {
         self.core.scene3d_env(scene, id, half, width, height);
     }
 
+    pub fn prepare3d(&mut self, words: &[u32]) -> Result<(), String> {
+        self.core.prepare3d(words)
+    }
+
+    pub fn missing3d(&self) -> usize {
+        self.core.missing3d()
+    }
+
+    pub fn make3d(&self, keep: bool) {
+        self.core.make3d(keep);
+    }
+
     pub fn scene3d_skipped(&self, id: u32) -> Vec<String> {
         self.core.scene3d_skipped(id)
     }

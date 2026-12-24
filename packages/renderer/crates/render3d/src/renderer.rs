@@ -35,6 +35,7 @@ mod effects;
 mod environment;
 mod indirect;
 mod lights;
+mod looks;
 mod materials;
 mod meshes;
 mod mirror;
@@ -56,8 +57,9 @@ use effects::IdTarget;
 use environment::{EnvPasses, Environments, turned};
 use indirect::{IndirectPasses, Occlusion};
 use lights::Lighting;
+use looks::{BACKGROUND, Look, does, shadow_cull};
 use materials::*;
-use meshes::{GpuGeom, Mode, draw_geometry};
+use meshes::{GpuGeom, GpuLaid, Mode, draw_geometry};
 use mirror::{Mirror, Stand};
 pub use mirror::flat_plane;
 use packs::Packs;
@@ -162,12 +164,15 @@ pub struct Renderer3D {
     bloom: Option<Vec<(wgpu::Texture, wgpu::TextureView, wgpu::Texture, wgpu::TextureView)>>,
     /// What the last frame's user shaders could not do, for the host.
     pub issues: Vec<String>,
-    /// Shapes of the last frame that could not be made: the def, and why.
+    /// Geometry of the last frame that can't be drawn, or not as asked: the def, and why.
     pub shape_errors: Vec<(u32, String)>,
     geoms: HashMap<u64, GpuGeom>,
     /// Geometry the last frame stopped drawing, whose buffers a geometry of the
     /// same sizes takes over (an animated surface is a new def every frame).
     spare: Vec<GpuGeom>,
+    /// How their uvs lie on them, by geometry and the size of its units; and the last frame's, as with `spare`.
+    laid: HashMap<u64, GpuLaid>,
+    spare_laid: Vec<wgpu::Buffer>,
     /// Geometry defs by id (stream v3): immutable, kept while a frame refers to them.
     defs: HashMap<u32, GeometryDesc>,
     frame_no: u64,
@@ -201,7 +206,8 @@ impl Drop for Renderer3D {
         self.prepass.iter().for_each(Prepass::destroy);
         self.pictures.iter().for_each(Pictures::destroy);
         self.environments.destroy();
-        self.deformed.values().for_each(|d| d.vertices.destroy());
+        self.deformed.values().for_each(Deformed::destroy);
+        self.laid.values().map(|l| &l.buf).chain(&self.spare_laid).for_each(wgpu::Buffer::destroy);
         if let Some(t) = &self.ids {
             t.textures.iter().for_each(wgpu::Texture::destroy);
         }
@@ -296,6 +302,8 @@ impl Renderer3D {
             shape_errors: Vec::new(),
             geoms: HashMap::new(),
             spare: Vec::new(),
+            laid: HashMap::new(),
+            spare_laid: Vec::new(),
             defs: HashMap::new(),
             frame_no: 0,
             scene: Scene::default(),
@@ -318,6 +326,11 @@ impl Renderer3D {
         self.scene = scene;
     }
 
+    /// The bytes of the pictures this renderer packed from the host's.
+    pub fn packed_bytes(&self) -> u64 {
+        self.packs.bytes()
+    }
+
     pub fn scene(&self) -> &Scene {
         &self.scene
     }
@@ -335,8 +348,10 @@ impl Renderer3D {
         self.timers = timers;
     }
 
-    /// `render`'s encoder is submitted: what only that frame read is destroyed, though none may follow.
+    /// `render`'s encoder is submitted: what no later frame is known to read is destroyed, though none may follow.
     pub fn submitted(&mut self) {
+        let gone = self.packs.retire(self.frame_no, &mut self.textures);
+        self.forget_textures(&gone);
         self.environments.submitted();
     }
 
@@ -355,9 +370,8 @@ impl Renderer3D {
         self.shape_errors.clear();
         self.issues.clear();
         self.stacks.staged.clear();
-        for gone in [self.stacks.retire(self.frame_no, None, &mut self.textures), self.packs.retire(self.frame_no, None, &mut self.textures)] {
-            self.forget_textures(&gone);
-        }
+        let gone = self.stacks.retire(self.frame_no, None, &mut self.textures);
+        self.forget_textures(&gone);
         self.run_programs(&scene, programs);
 
         // Geometry first: its bounds frame the camera and the shadow frustums.
@@ -374,6 +388,8 @@ impl Renderer3D {
         let users = self.user_draws(&mut draws);
         let mirror = Mirror::choose(&mut draws, &mut self.issues);
         let plan = Plan::new(settings, &draws, mirror, programs, self.sample.active, span, (width, height));
+
+        self.shared.learn(plan.does(background));
 
         self.ensure_scene_target(width, height, plan.marks);
         self.ensure_layers(width, height, plan.layers);
@@ -436,7 +452,7 @@ impl Renderer3D {
 
         self.sweep();
         stats.geometries = self.geoms.len() as u32;
-        stats.pipelines = self.pipelines.borrow().len() as u32;
+        stats.pipelines = self.shared.compiled() as u32;
         self.stats = stats;
         self.scene = scene;
     }
@@ -509,6 +525,15 @@ impl Renderer3D {
         for k in swept {
             let g = self.geoms.remove(&k).unwrap();
             self.spare.push(g);
+        }
+        self.spare_laid.drain(..).for_each(|b| b.destroy());
+        let laid = std::mem::take(&mut self.laid);
+        for (k, l) in laid {
+            if l.used == frame_no {
+                self.laid.insert(k, l);
+            } else {
+                self.spare_laid.push(l.buf);
+            }
         }
         self.sweep_deformed();
     }

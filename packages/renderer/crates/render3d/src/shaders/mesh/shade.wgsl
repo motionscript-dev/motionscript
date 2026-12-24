@@ -112,7 +112,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         m.specular_f90 = 1.0;
         // @maps
         if (LAYERED && feat(G_BRUSHED)) {
-            setup_brushed(in.world_pos, in.local_pos, in.local_normal, in.uv, m.roughness, front);
+            setup_brushed(in, m.roughness, front);
         }
         if (LAYERED && feat(G_FILM)) {
             setup_film(n, v, m);
@@ -224,13 +224,15 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         }
         var indirect_specular = specular_surroundings(spec_radiance, reflection, specular_seen) * single + multi * cos_w * specular_seen;
         var indirect_diffuse = indirect_diffuse_amb + m.diffuse_contribution * (1.0 - total_d) * cos_w;
+        // What a sheen leaves of the light for the layers under it.
+        var under_sheen = 1.0;
         // @maps
         if (LAYERED && feat(G_SHEEN)) {
             let albedo = ibl_sheen(n, v, draw.sheen.w);
             g_sheen_ambient = (irradiance + ibl_irradiance) * draw.sheen.rgb * albedo * RECIPROCAL_PI;
-            let comp = 1.0 - max3(draw.sheen.rgb) * albedo;
-            indirect_diffuse = indirect_diffuse * comp;
-            indirect_specular = indirect_specular * comp;
+            under_sheen = 1.0 - max3(draw.sheen.rgb) * albedo;
+            indirect_diffuse = indirect_diffuse * under_sheen;
+            indirect_specular = indirect_specular * under_sheen;
         }
         // @end
         indirect_diffuse = indirect_diffuse * visibility + indirect.bounce * m.diffuse_contribution;
@@ -243,8 +245,8 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         let transmission = draw.layer0.z;
         if (LAYERED && transmission > 0.0) {
             // Refracted through the thickness: the opaque scene where the ray comes out, blurred by roughness.
-            let tv = normalize(frame.camera.xyz - in.world_pos);
-            let ray = normalize(refract(-tv, n, 1.0 / ior)) * draw.layer0.w * in.model_scale;
+            let bent = normalize(refract(-v, n, 1.0 / ior)) * in.model_scale;
+            let ray = bent * draw.layer0.w;
             let ndc = frame.proj * frame.view * vec4<f32>(in.world_pos + ray, 1.0);
             var uv = ndc.xy / ndc.w * 0.5 + 0.5;
             // GL's texture rows run up from the bottom, ours down from the top.
@@ -252,17 +254,18 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             var ts: vec4<f32>;
             if (frame.places.z < 0.0) {
                 // No scene behind (a mirror pass): what is refracted is the environment.
-                ts = vec4<f32>(env_radiance(refract(-tv, n, 1.0 / ior), m.roughness) * environment, 1.0);
+                ts = vec4<f32>(env_radiance(refract(-v, n, 1.0 / ior), m.roughness) * environment, 1.0);
             } else {
                 let lod = log2(frame.viewport.x) * m.roughness * clamp(ior * 2.0 - 2.0, 0.0, 1.0);
                 ts = behind(layer_bicubic(frame.places.z, uv, lod));
             }
-            var transmittance = m.diffuse_contribution;
+            // The tint is what is left at its depth: the glass's own thickness, however thin, where it has none of its own.
+            var depths = length(bent);
             if (draw.layer1.y > 0.0) {
-                let coeff = -log(draw.layer2.rgb) / draw.layer1.y;
-                transmittance = transmittance * exp(-coeff * length(ray));
+                depths = depths * draw.layer0.w / draw.layer1.y;
             }
-            let f = environment_brdf(n, tv, m.specular_blended, m.specular_f90, m.roughness);
+            let transmittance = m.diffuse_contribution * pow(max(draw.layer2.rgb, vec3<f32>(1e-5)), vec3<f32>(depths)) * under_sheen;
+            let f = environment_brdf(n, v, m.specular_blended, m.specular_f90, m.roughness);
             let tf = (transmittance.r + transmittance.g + transmittance.b) / 3.0;
             let transmitted = vec4<f32>((1.0 - f) * transmittance * ts.rgb, 1.0 - (1.0 - ts.a) * tf);
             alpha_t = mix(1.0, transmitted.a, transmission);

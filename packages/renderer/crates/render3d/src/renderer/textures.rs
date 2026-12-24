@@ -71,7 +71,7 @@ impl Renderer3D {
             return;
         }
         self.let_go(id);
-        for gone in [self.stacks.retire(self.frame_no, Some(id), &mut self.textures), self.packs.retire(self.frame_no, Some(id), &mut self.textures)] {
+        for gone in [self.stacks.retire(self.frame_no, Some(id), &mut self.textures), self.packs.drop_of(id, &mut self.textures)] {
             self.forget_textures(&gone);
         }
         self.forget_textures(&[id]);

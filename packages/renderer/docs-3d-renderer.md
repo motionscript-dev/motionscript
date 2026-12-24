@@ -171,8 +171,8 @@ Every scene then goes through the same passes, in linear light until the last.
 - Sheen, brushed and film, each behind its bit in `draw.feat`: sheen as three's (Charlie D, Neubelt V, `IBLSheenBRDF`, the
   layers under it scaled by `1 - max3(sheen) · albedo`); brushed as three's anisotropy (Filament's anisotropic GGX,
   `alphaT = mix(α², 1, s²)`, a bent normal for the
-  environment), its tangent from the uv's derivatives, replaced by the smooth tangent around the mesh's own y
-  (how every revolved primitive lays u out) where they agree, since the derivative frame facets per triangle;
+  environment), its tangent the mesh's own (`charts.rs`, smooth from vertex to vertex), and the uvs' derivatives, which
+  facet per triangle, only where a program made the mesh;
   film as three's iridescence (`evalIridescence`, Fresnel and F0 mixed by its amount). Noise is gradient noise
   (pcg3d hash, quintic, analytic gradient) or Worley F1 in the mesh's own space; as a normal it is a bump
   (Mikkelsen's surface gradient), as a height it also bends the vertex normal. Heights run in `vs_main` after
@@ -219,15 +219,29 @@ fragment reads eleven textures of the sixteen a stage may: **five are free**. (T
 
 - **Packing** (`renderer/packs.rs`). A picture that already holds what the shader reads, as glTF's `orm` does, is bound
   as it is. Pictures given apart are drawn into one `Rgba8Unorm` texture, as large as the largest of them, with white
-  for one that isn't there and its own smaller levels; at the same size a texel is copied as it is. A pack is keyed by
-  its pictures, drawn again when one of them changes, and destroyed 120 frames after its last use, with one of its
-  pictures, or with the renderer.
+  for one that isn't there and its own smaller levels; at the same size a texel is copied as it is. Where its pictures
+  go on differently past their edges the pack repeats and the shader holds or mirrors each channel by itself
+  (`read_apart`). A pack is keyed by its pictures and drawn again when one of them changes. One a frame didn't read goes
+  at the end of it, unless the frame names all of its pictures: of those, the last read stay, up to 64 MiB (`KEPT`;
+  `stats().packed3dMiB`). So an animated picture beside a still one holds one pack, not one per frame.
 - **One place** for all of them (`draw.map0`, `map1`, `spot_at` and `look` in `mesh/pattern.wgsl`): the mesh's uvs, or its
   own position or the world's projected along three axes, weighted `|n|^sharpness`.
-- **Metres on uvs** (`charts.rs`). A `size` asks for a second upload of the mesh whose uvs are in its own units: each
-  chart (triangles that share edges, uvs and all) is scaled by the metres a unit of u, and of v, covers on average. One
-  that closes on itself is stretched, by at most a half, so that a whole number of tiles goes around. Skinned meshes are
-  measured at rest; uvs a program writes are taken to be metres.
+- **Metres on uvs** (`charts.rs`). A `size`, or `brushed`, has the mesh measured, once, into a third vertex buffer
+  (24 bytes a vertex: `lay` and `tangent`): for each chart (triangles that share edges, uvs and all) the metres a unit
+  of u, and of v, covers, the median by area so that a few slivers can't lead it, and how far u and v go once around
+  where the chart closes on itself, found from edges that lie on one another a constant uv step apart. The rest is
+  uniforms: `laid_uv` in `mesh/vertex.wgsl` stretches a tile, by at most a half, so that a whole number goes around,
+  counted along the tile's own sides so that turning it changes nothing. Animating `size` uploads nothing. A file's node
+  scale is in the measure, the scene's isn't. Skinned meshes are measured at rest and their tangents turned with the
+  pose (`deform.wgsl`); uvs a program writes are taken to be metres. A mesh with bad triangles (an index past its end,
+  a corner that isn't finite) draws without them, and one without uvs a flat colour; `scene3d_issues` says so.
+- **Compiled ahead** (`core render3d/looks.ts`, `renderer/looks.rs`). Core declares each drawable's *look*, its
+  material without its values, as a resource of the clip, so it is loaded ahead as a picture is. `encodeLook3D` writes
+  it as a scene of one mesh, and `prepare3d` works out its pipelines with the code a frame uses (`Look`). Native
+  compiles them there and then; a browser, whose own call would block, is asked twice (`Pipelines3D` in
+  `web/src/r3d/looks.ts`): once for the descriptors, which go to `createRenderPipelineAsync`, and once with what came of
+  them. What only a frame knows (its pass, fog, whether it reflects something) is taken from the frame before; what a
+  prepared look misses, a frame compiles for itself. User WGSL has its own preparation.
 - **What a texel is** (`TextureKind`, `TEXELS` in `textures.ts`) says how a picture's smaller levels are made: a measurement
   is averaged as it is, a colour in linear light, a normal as a direction. A normal map's level keeps in alpha the root of
   how much the normals under a texel differ (`1 - |mean|²`, twice the variance of their slope, added up from level to
@@ -271,7 +285,7 @@ ops         u count, then per op:
   9 sprite  material, transform
   11 particles geometry, material, u count, u sort, f soft, buffer from, buffer indirect, transform
   12 volume f w h d, material, transform
-  10 model  transform, u n, then per part: u kind (0 mesh 1 points 2 line segments), geometry, material,
+  10 model  transform, u n, then per part: u kind (0 mesh 1 points 2 line segments), geometry, material, (v12) f the file's own scale of it*3,
             u copies + f matrix*16 each, u flags (1 skin 2 morphs 4 bounds),
             [u joints + f rows*12 each], [u n + f weight*n], [f min xyz, f max xyz]
 transform   u flags (1 position, 2 rotation, 4 quaternion, 8 scale, 16 lookAt, 32 hidden,
@@ -341,7 +355,7 @@ material fields after `map`. Version 3 added geometry defs and references;
 version 4 the `polygonOffset` flag and fields; version 6 the material layers;
 version 7 a lit material's `mirror` and `mirrorFade` and the `ssr` pass; version 8 a standard or physical
 material's layer stack, behind a flag bit, so a material without one writes the words 1.11 wrote; version 9 the photo studio, two environments
-that give way to one another and a sky's sun; version 10 plain shapes as the modeler takes them and materials by the name of a part; version 11 the one lit material, whose groups are written only where there are any, and dropped textures. Encoder and decoder ship
+that give way to one another and a sky's sun; version 10 plain shapes as the modeler takes them and materials by the name of a part; version 11 the one lit material, whose groups are written only where there are any, and dropped textures; version 12 the scale a file gives a model's part. Encoder and decoder ship
 together, so the decoder reads only the current version.
 
 ### Retained geometry (v3)
