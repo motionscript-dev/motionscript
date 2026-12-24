@@ -159,10 +159,10 @@ type ViewState = Values<typeof state> & { readonly fill: FillResolved[] };
 
 /**
  * What a view loads before a frame needs it: how it shades (shadows, the ground,
- * post passes), what its `environment` and `fog` read, and what `extend` draws.
+ * post passes, a lens blur), what its `environment` and `fog` read, and what `extend` draws.
  * Pass the `extend` your render hands {@link draw}.
  */
-export function load(loader: Loader, extend?: (scene: Scene3D) => void, s: Partial<Pick<ViewState, "post" | "environment" | "fog" | "shadows" | "ground">> = {}): void {
+export function load(loader: Loader, extend?: (scene: Scene3D) => void, s: Partial<Pick<ViewState, "post" | "environment" | "fog" | "shadows" | "ground" | "fStop">> = {}): void {
     const sky = environmentData(s.environment);
     const air = s.fog && fogData(s.fog, 1);
     const scene = new Scene3D();
@@ -172,6 +172,7 @@ export function load(loader: Loader, extend?: (scene: Scene3D) => void, s: Parti
     extend?.(scene);
     if (sky && scene.environmentDescriptor() === null) scene.environment(sky);
     if (air && scene.fogDescriptor() === null) scene.fog(air);
+    if (s.fStop !== undefined && scene.cameraDescriptor() === null) scene.camera({ type: "perspective", fStop: s.fStop });
     const fill: Canvas3DFillResolved = { type: "canvas3D", scene };
     loader.fill(fill);
 }
@@ -185,6 +186,8 @@ function standOn(scene: Scene3D, s: Partial<Pick<ViewState, "post" | "shadows" |
     scene.ground(s.ground ?? true);
 }
 
+const lookedAt = (camera: CameraData3D | null) => (camera ? resolveCameraPlacement(camera).lookAt : undefined);
+
 /** How far off what `camera` looks at is. */
 function looksAt(camera: CameraData3D | null): number | undefined {
     if (!camera) return undefined;
@@ -193,8 +196,6 @@ function looksAt(camera: CameraData3D | null): number | undefined {
 }
 
 const grids = new WeakMap<object, { readonly key: string; readonly geometry: BufferGeometry3D }>();
-
-const lookedAt = (camera: CameraData3D | null) => (camera ? resolveCameraPlacement(camera).lookAt : undefined);
 
 /**
  * Your 3D children's scene with this view's settings, its grid, and the default

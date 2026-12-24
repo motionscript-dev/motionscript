@@ -108,6 +108,50 @@ describe.skipIf(!adapter)("a camera's lens", { timeout: 180_000 }, () => {
         one.free();
     });
 
+    it("goes by what is seen, also where that leaves no depth", async () => {
+        const one = lab(N);
+        const things: Record<string, (g: Graphics3D, z: number) => Graphics3D> = {
+            glass: (g, z) => g.sphere({ radius: 0.35, position: [0, 0, z], material: Mat.lit({ fill: "#ffffff", roughness: 0.05, glass: { thickness: 0.4, tint: "#804020" } }) }),
+            "a see-through ball": (g, z) => g.sphere({ radius: 0.35, position: [0, 0, z], material: Mat.lit({ fill: "#c02020", opacity: 0.7 }) }),
+            "a sprite": (g, z) => g.sprite({ position: [0, 0, z], scale: 0.6, material: { type: "sprite", color: "#c02020", opacity: 0.9 } }),
+            "a line": (g, z) => g.line({ points: [[-0.35, -0.3, z], [0.15, 0.3, z]], material: { type: "lineBasic", color: "#c02020" } }),
+        };
+        /** The largest step from one pixel to the next along the row through its left side. */
+        const edgeOf = (px: Uint8Array) => {
+            let most = 0;
+            for (let x = 1; x < N * 0.45; x++) most = Math.max(most, Math.abs(px[(N * (N / 2) + x) * 4 + 1]! - px[(N * (N / 2) + x - 1) * 4 + 1]!));
+            return most;
+        };
+        const drawn = async (of: (g: Graphics3D, z: number) => Graphics3D, z: number, focus: number, fStop?: number) => one.draw(new Scene3D()
+            .perspective({ position: [0, 0, 0], target: [0, 0, -1], lens: 50, focus, ...(fStop && { fStop }) }).environment(Env.studio())
+            .draw(of(new Graphics3D().plane({ width: 90, height: 90, position: [0, 0, -30], material: Mat.lit({ fill: "#e8e8e8", shading: "unlit" }) }), z)));
+        for (const [name, of] of Object.entries(things)) {
+            const sharp = edgeOf(await drawn(of, -2, 2));
+            expect(sharp, name).toBeGreaterThan(20);
+            expect(edgeOf(await drawn(of, -2, 2, 1.4)) / sharp, `${name} in focus`).toBeGreaterThan(0.6);
+            if (name !== "glass") expect(edgeOf(await drawn(of, -2, 30, 1.4)) / sharp, `${name} out of it`).toBeLessThan(0.5);
+        }
+        // A pane before what is in focus doesn't blur it.
+        const pane = (g: Graphics3D, z: number) => things["a sprite"]!(g, z).box({ width: 2, height: 2, depth: 0.02, position: [0, 0, -0.8], material: Mat.lit({ roughness: 0, glass: { thickness: 0.02 } }) });
+        expect(edgeOf(await drawn(pane, -2, 2, 1.4)) / edgeOf(await drawn(pane, -2, 2))).toBeGreaterThan(0.8);
+        one.free();
+    });
+
+    it("draws nothing more for one with no stop", async () => {
+        const one = lab(N);
+        const glass = new Graphics3D().sphere({ radius: 0.5, position: [0, 0, -3], material: Mat.lit({ glass: {} }) });
+        const passes = async (camera: object) => {
+            await one.draw(new Scene3D().perspective({ position: [0, 0, 0], target: [0, 0, -1], ...camera }).environment(Env.studio()).draw(glass));
+            return one.passes();
+        };
+        const [plain, open] = [await passes({}), await passes({ fStop: 2, focus: 3 })];
+        for (const pass of ["r3d-through", "r3d-depth", "fs_dof", "fs_dof_fill"]) {
+            expect(plain).not.toContain(pass);
+            if (open.length > 0) expect(open).toContain(pass);
+        }
+        one.free();
+    });
+
     it("leaves all of it sharp in focus, and with no stop", async () => {
         const one = lab(N);
         expect(await preview(one, edge({ lens: 50, fStop: 1.4, focus: 3 }, 3))).toBeLessThan(1);
@@ -173,9 +217,28 @@ describe.skipIf(!adapter)("a colour", { timeout: 60_000 }, () => {
         expect(paper).toBeLessThan(bright - 5);
         one.free();
     });
+
+    it("keeps its hue and its strength in little light", async () => {
+        const one = lab();
+        const at = (48 * 96 + 48) * 4;
+        const shown = async (fill: string, intensity: number, mapping?: "linear") => {
+            const scene = new Scene3D().orthographic({ position: [0, 0, 10], target: [0, 0, 0], frustumHeight: 1 }).light({ type: "ambient", intensity })
+                .draw(new Graphics3D().plane({ width: 4, height: 4, material: Mat.lit({ fill, roughness: 1 }) }));
+            return [...(await one.draw(mapping ? scene.tone({ mapping }) : scene)).slice(at, at + 3)];
+        };
+        for (const fill of [...COLOURS, "#333333", "#56633f", "#7a4a33", "#808080"]) for (const intensity of [0.25, 0.1, 0.04]) {
+            const [seen, plain] = [await shown(fill, intensity), await shown(fill, intensity, "linear")];
+            const [a, b] = [lab100(seen), lab100(plain)];
+            expect(Math.hypot(...a.map((v, i) => v - b[i]!)), `${fill} at ${intensity}: ${seen} for ${plain}`).toBeLessThan(1);
+        }
+        expect((await shown("#333333", 0.25))[0]).toBeGreaterThan(15);
+        one.free();
+    });
 });
 
 describe.skipIf(!adapter)("a stage", { timeout: 60_000 }, () => {
+    const N = 240;
+
     it("has its ground under the things on it, whatever sky is painted around them", async () => {
         const one = lab();
         const shown = async (sky: object, ground = true) => {
@@ -266,28 +329,9 @@ describe.skipIf(!adapter)("a stage", { timeout: 60_000 }, () => {
                 let [left, right, top, bottom] = [N, 0, N, 0];
                 for (let i = 0; i < N * N; i++) {
                     if (px[i * 4 + channel]! < 200 || px[i * 4 + 1 - channel]! > 60) continue;
-
-    it("keeps its hue and its strength in little light", async () => {
-        const one = lab();
-        const at = (48 * 96 + 48) * 4;
-        const shown = async (fill: string, intensity: number, mapping?: "linear") => {
-            const scene = new Scene3D().orthographic({ position: [0, 0, 10], target: [0, 0, 0], frustumHeight: 1 }).light({ type: "ambient", intensity })
-                .draw(new Graphics3D().plane({ width: 4, height: 4, material: Mat.lit({ fill, roughness: 1 }) }));
-            return [...(await one.draw(mapping ? scene.tone({ mapping }) : scene)).slice(at, at + 3)];
-        };
-        for (const fill of [...COLOURS, "#333333", "#56633f", "#7a4a33", "#808080"]) for (const intensity of [0.25, 0.1, 0.04]) {
-            const [seen, plain] = [await shown(fill, intensity), await shown(fill, intensity, "linear")];
-            const [a, b] = [lab100(seen), lab100(plain)];
-            expect(Math.hypot(...a.map((v, i) => v - b[i]!)), `${fill} at ${intensity}: ${seen} for ${plain}`).toBeLessThan(1);
-        }
-        expect((await shown("#333333", 0.25))[0]).toBeGreaterThan(15);
-        one.free();
-    });
                     left = Math.min(left, i % N); right = Math.max(right, (i % N) + 1);
                     top = Math.min(top, Math.floor(i / N)); bottom = Math.max(bottom, Math.floor(i / N) + 1);
                 }
-    const N = 240;
-
                 const { center, width, height } = boxes.find((b) => b.path === String(channel))!, picked = { ...center, width, height };
                 const drawn = { x: (left + right) / 2 - N / 2, y: N / 2 - (top + bottom) / 2, width: right - left, height: bottom - top };
                 for (const key of ["x", "y", "width", "height"] as const) expect(Math.abs(drawn[key] - picked[key]), `${name}, ${key} of ${channel}: ${drawn[key]} for ${picked[key]}`).toBeLessThan(2.5);

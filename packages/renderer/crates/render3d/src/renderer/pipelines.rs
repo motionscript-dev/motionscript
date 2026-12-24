@@ -36,6 +36,8 @@ pub(super) enum Into {
     Marked,
     /// View normal and distance, one sample.
     Prepass,
+    /// Depth alone, multisampled: of what left none.
+    Through,
 }
 
 /// What a source is laid over in linear light: premultiplied, except a blend by colour alone.
@@ -56,6 +58,13 @@ fn marks_blend(blend: u8) -> Option<wgpu::BlendState> {
     use wgpu::{BlendComponent as C, BlendFactor as F, BlendOperation as Op};
     let keep = C { src_factor: F::Zero, dst_factor: F::One, operation: Op::Add };
     if blend > 2 { Some(wgpu::BlendState { color: keep, alpha: keep }) } else { blend_state(blend) }
+}
+
+impl PipeKey {
+    /// What draws it in the pass of what is seen though it left no depth.
+    pub(super) fn through(self) -> PipeKey {
+        PipeKey { into: Into::Through, blend: 0, depth_write: true, reflections: false, shadows: false, layered: false, ..self }
+    }
 }
 
 impl Renderer3D {
@@ -85,6 +94,7 @@ impl Shared3D {
             Into::Scene => ("fs_main", vec![color]),
             Into::Marked => ("fs_marked", vec![color, target(MARKS_FORMAT, marks_blend(key.blend))]),
             Into::Prepass => ("fs_prepass", vec![target(NORMAL_FORMAT, None), target(DISTANCE_FORMAT, None)]),
+            Into::Through => ("fs_through", Vec::new()),
         };
         let switches = [("REFLECTIONS", key.reflections), ("SHADOWS", key.shadows), ("MAPPED", key.mapped), ("LAYERED", key.layered)].map(|(name, on)| (format!("{prefix}{name}"), on as u32 as f64));
         let constants = switches.each_ref().map(|(name, on)| (name.as_str(), *on));

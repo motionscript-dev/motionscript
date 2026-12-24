@@ -216,6 +216,10 @@ Every scene then goes through the same passes, in linear light until the last.
   other effects, to 6% of the picture's height at most (up to 64 samples a pixel, then `fs_dof_fill` over the gaps
   between them); a sampled frame is drawn through points of the lens instead
   (`sample.rs`), from the same number, with no most.
+  It goes by the depth the scene leaves, and glass, see-through things and the ground leave none. So before a blur, and
+  only then, `r3d-through` draws the depth of those that cover at least half of what is behind them (`fs_through`) onto
+  the scene's, copied to distances of the blur's own; air and user shaders go on reading the scene without them. Glass
+  shows both itself and what is behind it, and takes the distance of whichever is the sharper.
 - Tone curves: none, linear, Reinhard, Cineon, ACES filmic, AgX, neutral (unset; `mesh/tone.wgsl`, which present
   shares). Neutral is this renderer's own, after Khronos' PBR Neutral: colours stay as they are up to 0.8 of white and
   roll off above, paling faster the more they are over. Nothing is taken off for the sheen every matt surface has: that
@@ -321,7 +325,8 @@ fragment reads eleven textures of the sixteen a stage may: **five are free**. (T
   compiles them there and then; a browser, whose own call would block, is asked twice (`Pipelines3D` in
   `web/src/r3d/looks.ts`): once for the descriptors, which go to `createRenderPipelineAsync`, and once with what came of
   them. What only a frame knows (its pass, fog, whether it reflects something) is taken from the frame before; what a
-  prepared look misses, a frame compiles for itself. User WGSL has its own preparation.
+  prepared look misses, a frame compiles for itself. The passes over a whole picture (`passes.rs`, `Over`) are among
+  what is made ahead and counted: a lens blur's, bloom's, and those that end a frame. User WGSL has its own preparation.
 - **What a texel is** (`TextureKind`, `TEXELS` in `textures.ts`) says how a picture's smaller levels are made: a measurement
   is averaged as it is, a colour in linear light, a normal as a direction. A normal map's level keeps in alpha the root of
   how much the normals under a texel differ (`1 - |mean|²`, twice the variance of their slope, added up from level to

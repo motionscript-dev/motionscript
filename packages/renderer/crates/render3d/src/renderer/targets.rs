@@ -35,6 +35,14 @@ pub(super) struct Prepass {
     textures: [wgpu::Texture; 3],
 }
 
+/// The distances a lens blur goes by, where they are not the ones all else reads.
+pub(super) struct Seen {
+    w: u32,
+    h: u32,
+    pub(super) distance: wgpu::TextureView,
+    texture: wgpu::Texture,
+}
+
 /// The two pictures effects draw from and into in turn.
 pub(super) struct Pictures {
     w: u32,
@@ -65,6 +73,12 @@ impl Layers {
 impl Prepass {
     pub(super) fn destroy(&self) {
         self.textures.iter().for_each(wgpu::Texture::destroy);
+    }
+}
+
+impl Seen {
+    pub(super) fn destroy(&self) {
+        self.texture.destroy();
     }
 }
 
@@ -113,6 +127,15 @@ impl Renderer3D {
         let depth = self.image("r3d-prepass-depth", (w, h), 1, DEPTH_FORMAT, DRAWN);
         let view = |t: &wgpu::Texture| t.create_view(&Default::default());
         self.prepass = Some(Prepass { w, h, normal: view(&normal), distance: view(&distance), depth: view(&depth), textures: [normal, distance, depth] });
+    }
+
+    pub(super) fn ensure_seen(&mut self, w: u32, h: u32) {
+        if self.seen.as_ref().is_some_and(|t| t.w == w && t.h == h) {
+            return;
+        }
+        self.seen.take().iter().for_each(Seen::destroy);
+        let texture = self.image("r3d-seen", (w, h), 1, DISTANCE_FORMAT, READ);
+        self.seen = Some(Seen { w, h, distance: texture.create_view(&Default::default()), texture });
     }
 
     pub(super) fn ensure_pictures(&mut self, w: u32, h: u32) {

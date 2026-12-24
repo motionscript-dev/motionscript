@@ -93,7 +93,7 @@ fn hooked_in(mesh: &str, fragment: Fragment) -> String {
     edit(
         facing,
         &match fragment {
-            Fragment::Shade => format!("{facing}    _ = user_shade(in, facing, diffuse, front);\n    diffuse.a = 1.0;\n"),
+            Fragment::Shade => format!("{facing}    diffuse = user_shade(in, facing, diffuse, front);\n    diffuse.a = select(diffuse.a, 1.0, has(F_OPAQUE));\n"),
             Fragment::Surface => format!("{facing}    let us = user_surface(in, facing, diffuse, front);\n    diffuse = vec4<f32>(us.color, us.alpha);\n    facing = us.normal;\n"),
         },
     );

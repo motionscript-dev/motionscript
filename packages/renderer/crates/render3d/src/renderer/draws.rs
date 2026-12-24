@@ -34,6 +34,8 @@ pub(super) struct Item {
     pub(super) marked: bool,
     /// In the depth and normal pass.
     pub(super) prepass: bool,
+    /// Leaves no depth, though a lens blur may have to go by it.
+    pub(super) through: bool,
     /// Something an outline goes around.
     pub(super) solid: bool,
 }
@@ -299,6 +301,7 @@ impl Renderer3D {
                 glossy: false,
                 marked: false,
                 prepass: false,
+                through: false,
                 solid: false,
             });
         }
@@ -477,6 +480,9 @@ impl Renderer3D {
                 if look.blend > 2 {
                     flags |= F_STRAIGHT;
                 }
+                if look.blend == 2 {
+                    flags |= F_LIGHT;
+                }
                 if reads_lay && m.in_metres() {
                     flags |= F_METRES;
                 }
@@ -518,6 +524,8 @@ impl Renderer3D {
                         glossy: look.glossy,
                         marked: look.marked,
                         prepass: look.prepass,
+                        // A shadow is on nothing but the page, unless there is a picture behind the scene.
+                        through: look.through && !(background && m.kind == MaterialKind::Shadow),
                         solid: !lines && matches!(d.kind, DrawKind::Mesh | DrawKind::Sprite),
                     };
                     stats.draws += 1;

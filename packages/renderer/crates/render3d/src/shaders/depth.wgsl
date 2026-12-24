@@ -15,7 +15,11 @@ fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
 
 @fragment
 fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
-    let z = textureLoad(depth, vec2<i32>(pos.xy), 0);
+    // The nearest of its samples, or a line thinner than a pixel would be there in some of them only.
+    var z = 0.0;
+    for (var i = 0; i < 4; i = i + 1) {
+        z = max(z, textureLoad(depth, vec2<i32>(pos.xy), i));
+    }
     var d: f32;
     if (depth_u.a.z > 0.5) {
         d = (depth_u.a.y - z) / depth_u.a.x;
