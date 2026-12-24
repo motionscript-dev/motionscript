@@ -52,6 +52,8 @@ struct LightS {
 @group(0) @binding(3) var src_sampler: sampler;
 @group(0) @binding(4) var<storage, read> studio: StudioU;
 @group(0) @binding(5) var<storage, read_write> light: LightS;
+@group(0) @binding(6) var<storage, read> from_a: array<vec4<f32>, 9>;
+@group(0) @binding(7) var<storage, read> from_b: array<vec4<f32>, 9>;
 
 const PI: f32 = 3.141592653589793;
 
@@ -142,7 +144,8 @@ fn fs_mix(o: Out) -> @location(0) vec4<f32> {
 // ─── Light on matt surfaces ─────────────────────────────────────────────────
 
 // Spherical harmonics to the second band, times what a cosine lobe leaves of each band over pi: with them,
-// `sum(light[i] * basis(n)[i])` is what a white matt surface facing `n` sends back.
+// `sum(light[i] * basis(n)[i])` is what a white matt surface facing `n` sends back. That is less than zero opposite a
+// strong light, and `env_diffuse` sees to it: what holds the colours themselves above it jumps as a light moves.
 fn basis(d: vec3<f32>) -> array<f32, 9> {
     return array<f32, 9>(1.0, d.y, d.z, d.x, d.x * d.y, d.y * d.z, 3.0 * d.z * d.z - 1.0, d.x * d.z, d.x * d.x - d.y * d.y);
 }
@@ -176,42 +179,42 @@ fn cs_light(@builtin(local_invocation_index) id: u32) {
         for (var r = 0u; r < ROWS; r = r + 1u) {
             c[i] = c[i] + light.rows[r * 9u + i];
         }
-        c[i] = vec4<f32>(c[i].rgb * scale[i], 0.0);
+        light.colours[i] = vec4<f32>(c[i].rgb * scale[i], 0.0);
     }
-    // Nine colours ring below zero opposite a strong light. The higher bands give way until they don't
-    // (Sloan, "Deringing Spherical Harmonics").
-    var give = 0.0;
-    for (var k = 0; k < 24; k = k + 1) {
-        if (lowest(c, give) >= 0.0) {
-            break;
-        }
-        give = max(give * 1.5, 0.0005);
-    }
+}
+
+// Two environments' nine colours, each turned and dimmed, as one: what `cs_light` would find in the mixed map.
+@compute @workgroup_size(1)
+fn cs_add() {
+    let a = turned(from_a, mixing.a);
+    let b = turned(from_b, mixing.b);
     for (var i = 0u; i < 9u; i = i + 1u) {
-        light.colours[i] = c[i] * band(i, give);
+        light.colours[i] = vec4<f32>(a[i] + b[i], 0.0);
     }
 }
 
-fn band(i: u32, give: f32) -> f32 {
-    if (i == 0u) {
-        return 1.0;
-    }
-    return 1.0 / (1.0 + give * select(4.0, 36.0, i > 3u));
+// The colours of a panorama that is looked up along `m * n`, as colours along `n`.
+fn turned(given: array<vec4<f32>, 9>, m: array<vec4<f32>, 3>) -> array<vec3<f32>, 9> {
+    var c = given;
+    let x = m[0].xyz;
+    let y = m[1].xyz;
+    let z = m[2].xyz;
+    let w = m[0].w;
+    return array<vec3<f32>, 9>(
+        c[0].rgb * w,
+        first(&c, y) * w, first(&c, z) * w, first(&c, x) * w,
+        second(&c, x, y) * (2.0 * w), second(&c, y, z) * (2.0 * w), second(&c, z, z) * (0.5 * w), second(&c, x, z) * (2.0 * w),
+        (second(&c, x, x) - second(&c, y, y)) * (0.5 * w),
+    );
 }
 
-fn lowest(c: array<vec4<f32>, 9>, give: f32) -> f32 {
-    var low = 1e9;
-    for (var k = 0u; k < 128u; k = k + 1u) {
-        // Spread evenly over the sphere.
-        let y = 1.0 - (f32(k) + 0.5) / 64.0;
-        let r = sqrt(max(1.0 - y * y, 0.0));
-        let a = f32(k) * 2.399963229728653;
-        let f = basis(vec3<f32>(r * cos(a), y, r * sin(a)));
-        var e = vec3<f32>(0.0);
-        for (var i = 0u; i < 9u; i = i + 1u) {
-            e = e + c[i].rgb * (f[i] * band(i, give));
-        }
-        low = min(low, min(e.x, min(e.y, e.z)));
-    }
-    return low;
+fn first(c: ptr<function, array<vec4<f32>, 9>>, d: vec3<f32>) -> vec3<f32> {
+    return (*c)[1].rgb * d.y + (*c)[2].rgb * d.z + (*c)[3].rgb * d.x;
+}
+
+// The second band is a quadratic form (its -1 is minus the direction's own length).
+fn second(c: ptr<function, array<vec4<f32>, 9>>, u: vec3<f32>, v: vec3<f32>) -> vec3<f32> {
+    return (*c)[4].rgb * (0.5 * (u.x * v.y + u.y * v.x)) + (*c)[5].rgb * (0.5 * (u.y * v.z + u.z * v.y))
+        + (*c)[7].rgb * (0.5 * (u.x * v.z + u.z * v.x)) + (*c)[6].rgb * (2.0 * u.z * v.z - u.x * v.x - u.y * v.y)
+        + (*c)[8].rgb * (u.x * v.x - u.y * v.y);
 }

@@ -67,46 +67,40 @@ struct FrameU {
 struct DrawU {
     // linear rgb, opacity
     color: vec4<f32>,
-    // linear rgb (times strength)
+    // linear rgb (times strength), how much of the environment's light it takes
     emissive: vec4<f32>,
     // roughness, metalness, alphaTest, point size
     pbr: vec4<f32>,
-    // x kind (0 basic, 1 standard, 2 normal, 3 shadow, 4 background, 5 phong,
-    // 6 toon, 7 depth), y bits
+    // x kind (0 unlit, 1 lit, 2 normal, 3 shadow, 4 background, 5 toon, 6 depth), y the F_* bits, z which pictures are
+    // flipped by slot, and above bit 8 the object
     flags: vec4<u32>,
-    // phong: specular (linear rgb), shininess
-    spec: vec4<f32>,
-    // the map's uv transform (three's Texture.matrix), rows of a 3x2
+    // where all its pictures lie: rows of a 3x2, from uvs or a projection's metres to tiles; w how strong the normal
+    // map is, and how dark the occlusion
     map0: vec4<f32>,
     map1: vec4<f32>,
-    // clearcoat, clearcoat roughness, transmission, thickness
+    // coat, its roughness; glass, its thickness
     layer0: vec4<f32>,
-    // ior, attenuation distance (-1 infinite), dashSize (a standard mesh: its mirror's strength), gapSize
+    // ior, the depth its tint is for (0: its thickness), dashSize (a mesh: its mirror's strength), gapSize
     layer1: vec4<f32>,
-    // attenuation colour (linear), dash scale
+    // the glass's tint (linear), dash scale
     layer2: vec4<f32>,
-    // the other maps' uv offset and scale: normal, roughness, metalness,
-    // emission, ao, alpha. map0.w and map1.w are normalScale, flags.w the ao
-    // intensity's bits, flags.z which maps are flipped.
-    maps: array<vec4<f32>, 6>,
-    // The layers beyond three's core set: x the G_* bits, y which extra maps are flipped; z where the material's
-    // stack starts in `stack` (vec4s), w its layers.
+    // x the G_* bits; y how each channel of `orm_tex` goes on past its edge, and above bit 16 of `finish_tex` (`held`); z where the material's layers start in `stack` (vec4s), w how many there are
     feat: vec4<u32>,
-    // sheen colour (linear, times its weight), sheen roughness
+    // sheen colour (linear, times its amount), sheen roughness
     sheen: vec4<f32>,
-    // anisotropy times (cos, sin) of its rotation
-    aniso: vec4<f32>,
-    // iridescence, its ior, thickness min and max (nm)
-    irid: vec4<f32>,
-    // displacement scale, bias; triplanar sharpness
+    // brushed: its amount times (cos, sin) of its angle
+    brushed: vec4<f32>,
+    // film: its amount, ior, thickness where its picture is black and white (nm)
+    film: vec4<f32>,
+    // height: scale, bias; how sharply a projection's sides hand over
     disp: vec4<f32>,
-    // per source (map, roughness, normal, displacement): noise scale, octaves, seed, kind
+    // per source (colour, roughness, normal, height): noise scale, octaves, seed, kind
     noise: array<vec4<f32>, 4>,
-    // a noise map's colours at 0 and 1 (linear)
+    // a noise colour's ends (linear)
     noise_lo: vec4<f32>,
     noise_hi: vec4<f32>,
-    // uv offset and scale of the anisotropy, iridescence thickness and displacement maps
-    xmaps: array<vec4<f32>, 3>,
+    // how many metres a unit of the mesh's own space is, along each axis
+    unit: vec4<f32>,
 };
 
 const F_VERTEX_COLORS: u32 = 1u;
@@ -121,32 +115,51 @@ const F_FLIP_SIDED: u32 = 256u;
 const F_DOUBLE_SIDED: u32 = 512u;
 const F_SIZE_ATTENUATION: u32 = 1024u;
 const F_POINTS: u32 = 2048u;
-const F_MAP: u32 = 4096u;
-const F_MAP_FLIP_Y: u32 = 8192u;
-const F_DASHED: u32 = 16384u;
-const F_GRADIENT: u32 = 32768u;
-const F_GRADIENT_FLIP_Y: u32 = 65536u;
-const F_NORMAL_MAP: u32 = 131072u;
-const F_ROUGHNESS_MAP: u32 = 262144u;
-const F_METALNESS_MAP: u32 = 524288u;
-const F_EMISSION_MAP: u32 = 1048576u;
-const F_AO_MAP: u32 = 2097152u;
-const F_ALPHA_MAP: u32 = 4194304u;
+const F_DASHED: u32 = 4096u;
+// Which pictures there are.
+const F_MAP: u32 = 8192u;
+const F_RAMP: u32 = 16384u;
+const F_NORMAL_MAP: u32 = 32768u;
+const F_EMISSION_MAP: u32 = 65536u;
+// The channels of `orm_tex` that say something.
+const F_OCCLUSION: u32 = 131072u;
+const F_ROUGHNESS: u32 = 262144u;
+const F_METALNESS: u32 = 524288u;
+const F_OPACITY: u32 = 1048576u;
+// The pictures are projected from three sides, along the mesh's own axes, or the world's.
+const F_PROJECTED: u32 = 2097152u;
+const F_WORLD: u32 = 4194304u;
 // In the depth and normal pass, so the indirect layer is about this surface.
 const F_INDIRECT: u32 = 8388608u;
 // Blended by its colour alone (subtractive, multiply): not premultiplied.
 const F_STRAIGHT: u32 = 16777216u;
+// Its pictures lie by metres on its surface.
+const F_METRES: u32 = 33554432u;
 
 // draw.feat.x
 const G_SHEEN: u32 = 1u;
-const G_ANISOTROPY: u32 = 2u;
-const G_ANISOTROPY_MAP: u32 = 4u;
-const G_IRIDESCENCE: u32 = 8u;
-const G_IRIDESCENCE_MAP: u32 = 16u;
-const G_DISPLACEMENT: u32 = 32u;
-// Per source, shifted by its index (map 0, roughness 1, normal 2, displacement 3): sampled triplanar, or noise.
-const G_TRIPLANAR: u32 = 256u;
-const G_NOISE: u32 = 4096u;
+const G_BRUSHED: u32 = 2u;
+const G_BRUSHED_MAP: u32 = 4u;
+const G_FILM: u32 = 8u;
+const G_FILM_MAP: u32 = 16u;
+const G_HEIGHT: u32 = 32u;
+// Noise, shifted by what it is of (colour 0, roughness 1, normal 2, height 3).
+const G_NOISE: u32 = 256u;
+
+// A picture's slot: its bindings are twice this and the next, in group 2, and its bit in `draw.flags.z` says it is flipped.
+const S_COLOR: u32 = 0u;
+const S_RAMP: u32 = 1u;
+const S_NORMAL: u32 = 2u;
+const S_ORM: u32 = 3u;
+const S_EMISSION: u32 = 4u;
+const S_FINISH: u32 = 5u;
+const S_HEIGHT: u32 = 6u;
+
+// What a pipeline's materials have. A pipeline without compiles their code out, so a plain surface pays nothing for it.
+// Pictures beyond the colour's own, projections and noise.
+override MAPPED: bool = true;
+// A coat, a sheen, glass, brushing, a film or layers.
+override LAYERED: bool = true;
 
 @group(0) @binding(0) var<uniform> frame: FrameU;
 @group(0) @binding(1) var dfg_tex: texture_2d<f32>;
@@ -163,22 +176,23 @@ const G_NOISE: u32 = 4096u;
 @group(1) @binding(0) var<uniform> draw: DrawU;
 @group(2) @binding(0) var map_tex: texture_2d<f32>;
 @group(2) @binding(1) var map_sampler: sampler;
-@group(2) @binding(2) var grad_tex: texture_2d<f32>;
-@group(2) @binding(3) var grad_sampler: sampler;
+@group(2) @binding(2) var ramp_tex: texture_2d<f32>;
+@group(2) @binding(3) var ramp_sampler: sampler;
 // @maps
+// The normal in tangent space, green up; in alpha the root of how much the normals a texel stands for differ.
 @group(2) @binding(4) var normal_tex: texture_2d<f32>;
 @group(2) @binding(5) var normal_sampler: sampler;
-@group(2) @binding(6) var roughness_tex: texture_2d<f32>;
-@group(2) @binding(7) var roughness_sampler: sampler;
-@group(2) @binding(8) var metalness_tex: texture_2d<f32>;
-@group(2) @binding(9) var metalness_sampler: sampler;
-@group(2) @binding(10) var emission_tex: texture_2d<f32>;
-@group(2) @binding(11) var emission_sampler: sampler;
-@group(2) @binding(12) var ao_tex: texture_2d<f32>;
-@group(2) @binding(13) var ao_sampler: sampler;
-@group(2) @binding(14) var alpha_tex: texture_2d<f32>;
-@group(2) @binding(15) var alpha_sampler: sampler;
-// The frame's material stacks (paint_stack); a stack's pictures are an atlas in the gradient's slot.
+// Occlusion, roughness, metalness; opacity in alpha.
+@group(2) @binding(6) var orm_tex: texture_2d<f32>;
+@group(2) @binding(7) var orm_sampler: sampler;
+@group(2) @binding(8) var emission_tex: texture_2d<f32>;
+@group(2) @binding(9) var emission_sampler: sampler;
+// Which way it is brushed, and how much in blue; the film's thickness in alpha.
+@group(2) @binding(10) var finish_tex: texture_2d<f32>;
+@group(2) @binding(11) var finish_sampler: sampler;
+@group(2) @binding(12) var height_tex: texture_2d<f32>;
+@group(2) @binding(13) var height_sampler: sampler;
+// The frame's material layers (paint_stack); their pictures are an atlas in the ramp's slot.
 @group(1) @binding(1) var<storage, read> stack: array<vec4<f32>>;
 
 // @end

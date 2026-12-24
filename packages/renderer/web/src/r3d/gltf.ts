@@ -1,7 +1,7 @@
 // glTF 2.0 (`.glb`, `.gltf`): a file's meshes, materials, skins and clips as the descriptors scenes are made of.
 // Posing it is `model.ts`.
 
-import type { BufferGeometry3D, Material3D, Texture3D } from "@motionscript/core";
+import type { BufferGeometry3D, LitMaterial3D, MaterialMaps3D, Texture3D } from "@motionscript/core";
 
 /** A primitive's vertices, and what deforms them. Never mutated, so it is sent once. */
 export interface ModelGeometry extends BufferGeometry3D {
@@ -59,7 +59,7 @@ export interface ModelFile {
     meshes: ModelMesh[];
     skins: { joints: number[]; inverse: Float32Array }[];
     clips: ModelClip[];
-    materials: { name?: string; material: Material3D }[];
+    materials: { name?: string; material: LitMaterial3D }[];
     /** What the file asks for that isn't read. */
     unread: string[];
 }
@@ -209,15 +209,12 @@ export async function readGltf(file: Uint8Array, source: ModelSource): Promise<M
             wrapT: wrap(sampler.wrapT),
             ...(sampler.magFilter === 9728 ? { magFilter: "nearest" as const } : {}),
             ...(sampler.minFilter === 9728 || sampler.minFilter === 9984 ? { minFilter: "nearest" as const } : {}),
-            ...(transform?.offset ? { offset: transform.offset } : {}),
-            ...(transform?.scale ? { repeat: transform.scale } : {}),
-            ...(transform?.rotation ? { rotation: (transform.rotation * 180) / Math.PI } : {}),
         } as Texture3D;
     };
 
-    const materials = await Promise.all(((json.materials ?? []) as Json[]).map(async (m) => ({ name: m.name as string | undefined, material: await readMaterial(m, texture) })));
+    const materials = await Promise.all(((json.materials ?? []) as Json[]).map(async (m) => ({ name: m.name as string | undefined, material: await readMaterial(m, texture, unread) })));
     const plain = materials.length;
-    materials.push({ name: undefined, material: { type: "standard", color: [1, 1, 1, 1], roughness: 1, metalness: 1 } as Material3D });
+    materials.push({ name: undefined, material: { roughness: 1, metalness: 1 } });
 
     // A primitive with vertex colours or no normals draws its material with them told so.
     const variants = new Map<string, number>();
@@ -230,7 +227,7 @@ export async function readGltf(file: Uint8Array, source: ModelSource): Promise<M
             at = materials.length;
             variants.set(key, at);
             const { name, material } = materials[base];
-            materials.push({ name, material: { ...material, ...(colored ? { vertexColors: true } : {}), ...(flat && material.type !== "basic" ? { shading: "flat" } : {}) } as Material3D });
+            materials.push({ name, material: { ...material, ...(colored && { vertexColors: true }), ...(flat && { flat: true }) } });
         }
         return at;
     };
@@ -310,72 +307,85 @@ export async function readGltf(file: Uint8Array, source: ModelSource): Promise<M
     return { nodes, order, meshes, skins, clips, materials, unread };
 }
 
-/** Linear light as the gamma-encoded colour materials take. */
 function srgb(v: number): number {
     return v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055;
 }
 
-async function readMaterial(m: Json, texture: (info: Json | undefined, space: "srgb" | "linear") => Promise<Texture3D | undefined>): Promise<Material3D> {
+type Picture = (info: Json | undefined, space: "srgb" | "linear") => Promise<Texture3D | undefined>;
+
+async function readMaterial(m: Json, texture: Picture, unread: string[]): Promise<LitMaterial3D> {
     const pbr = (m.pbrMetallicRoughness ?? {}) as Json, ext = (m.extensions ?? {}) as Json;
+    const maps: Json = {};
+    let placed: string | undefined;
+    const picture = async (info: Json | undefined, space: "srgb" | "linear"): Promise<Texture3D | undefined> => {
+        const out = await texture(info, space);
+        if (!out) return undefined;
+        const { offset, scale, rotation } = (info!.extensions?.KHR_texture_transform ?? {}) as Json;
+        const place = JSON.stringify([offset, scale, rotation]);
+        if (placed === undefined) {
+            placed = place;
+            if (offset) maps.offset = offset;
+            if (scale) maps.repeat = scale;
+            if (rotation) maps.rotation = (rotation * 180) / Math.PI;
+        } else if (place !== placed && !unread.includes(APART)) unread.push(APART);
+        return out;
+    };
+    const map = async (key: keyof MaterialMaps3D, info: Json | undefined, space: "srgb" | "linear" = "linear") => {
+        const t = await picture(info, space);
+        if (t) maps[key] = t;
+        return t !== undefined;
+    };
+
     const [r, g, b, a] = (pbr.baseColorFactor ?? [1, 1, 1, 1]) as number[];
-    const out: Json = { color: [srgb(r), srgb(g), srgb(b), 1] };
+    const out: Json = { fill: linear([r, g, b]), maps };
     if (m.alphaMode === "BLEND") Object.assign(out, { transparent: true, opacity: a });
     else if (m.alphaMode === "MASK") Object.assign(out, { alphaTest: m.alphaCutoff ?? 0.5 });
     if (m.doubleSided) out.faces = "both";
-    const map = await texture(pbr.baseColorTexture, "srgb");
-    if (map) out.map = map;
-    if (ext.KHR_materials_unlit) return { type: "basic", ...out } as unknown as Material3D;
+    await map("color", pbr.baseColorTexture, "srgb");
+    if (ext.KHR_materials_unlit) return { shading: "unlit", ...out };
 
     out.roughness = pbr.roughnessFactor ?? 1;
     out.metalness = pbr.metallicFactor ?? 1;
-    const rough = await texture(pbr.metallicRoughnessTexture, "linear");
-    if (rough) out.roughnessMap = out.metalnessMap = rough;
-    const bumps = await texture(m.normalTexture, "linear");
-    if (bumps) {
-        const k = m.normalTexture.scale ?? 1;
-        // Tangents come from the uv's slope, whose v runs down in glTF.
-        Object.assign(out, { normalMap: bumps, normalScale: [k, -k] });
+    const relief: Json = {};
+    if (await map("roughness", pbr.metallicRoughnessTexture)) maps.metalness = maps.roughness;
+    if (await map("normal", m.normalTexture)) relief.normal = m.normalTexture.scale ?? 1;
+    if (await map("occlusion", m.occlusionTexture)) relief.occlusion = m.occlusionTexture.strength ?? 1;
+    if (Object.keys(relief).length > 0) out.relief = relief;
+    const glow = (m.emissiveFactor ?? [0, 0, 0]) as number[];
+    if (glow.some((v) => v > 0)) {
+        Object.assign(out, { emission: linear(glow), emissionStrength: ext.KHR_materials_emissive_strength?.emissiveStrength ?? 1 });
+        await map("emission", m.emissiveTexture, "srgb");
     }
-    const occlusion = await texture(m.occlusionTexture, "linear");
-    if (occlusion) Object.assign(out, { aoMap: occlusion, aoMapIntensity: m.occlusionTexture.strength ?? 1 });
-    const [er, eg, eb] = (m.emissiveFactor ?? [0, 0, 0]) as number[];
-    if (er || eg || eb) {
-        Object.assign(out, { emission: [srgb(er), srgb(eg), srgb(eb), 1], emissionStrength: ext.KHR_materials_emissive_strength?.emissiveStrength ?? 1 });
-        const glow = await texture(m.emissiveTexture, "srgb");
-        if (glow) out.emissionMap = glow;
-    }
+
     const { KHR_materials_clearcoat: coat, KHR_materials_transmission: through, KHR_materials_ior: ior, KHR_materials_volume: volume } = ext;
     const { KHR_materials_sheen: sheen, KHR_materials_anisotropy: brushed, KHR_materials_iridescence: film } = ext;
-    if (!coat && !through && !ior && !volume && !sheen && !brushed && !film) return { type: "standard", ...out } as unknown as Material3D;
-    if (coat) Object.assign(out, { clearcoat: coat.clearcoatFactor ?? 0, clearcoatRoughness: coat.clearcoatRoughnessFactor ?? 0 });
-    if (through) out.transmission = through.transmissionFactor ?? 0;
-    if (ior) out.ior = ior.ior ?? 1.5;
-    if (volume) {
-        out.thickness = volume.thicknessFactor ?? 0;
-        if (volume.attenuationDistance) out.attenuationDistance = volume.attenuationDistance;
-        if (volume.attenuationColor) out.attenuationColor = [...(volume.attenuationColor as number[]).map(srgb), 1];
+    if (ior) out.ior = Math.max(1, ior.ior ?? 1.5);
+    if (coat?.clearcoatFactor) out.coat = { amount: coat.clearcoatFactor, roughness: coat.clearcoatRoughnessFactor ?? 0 };
+    if (through?.transmissionFactor) {
+        out.glass = { amount: through.transmissionFactor, thickness: volume?.thicknessFactor ?? 0 };
+        // Without a distance, light never takes the colour.
+        if (volume?.attenuationColor && volume.attenuationDistance) Object.assign(out.glass, { tint: linear(volume.attenuationColor), tintDepth: volume.attenuationDistance });
     }
-    // Sheen's colour and roughness textures, and iridescence's strength texture, are not read: their factors are.
-    if (sheen) {
-        const [sr, sg, sb] = (sheen.sheenColorFactor ?? [0, 0, 0]) as number[];
-        if (sr || sg || sb) Object.assign(out, { sheenColor: [srgb(sr), srgb(sg), srgb(sb), 1], sheenRoughness: sheen.sheenRoughnessFactor ?? 0 });
+    // The textures of a coat's, glass's, sheen's and film's amounts are not read: their factors are.
+    if ((sheen?.sheenColorFactor as number[] | undefined)?.some((v) => v > 0)) out.sheen = { color: linear(sheen.sheenColorFactor), roughness: sheen.sheenRoughnessFactor ?? 0 };
+    if (brushed?.anisotropyStrength) {
+        out.brushed = { amount: brushed.anisotropyStrength, angle: ((brushed.anisotropyRotation ?? 0) * 180) / Math.PI, map: await picture(brushed.anisotropyTexture, "linear") };
     }
-    if (brushed && brushed.anisotropyStrength) {
-        Object.assign(out, { anisotropy: brushed.anisotropyStrength, anisotropyRotation: ((brushed.anisotropyRotation ?? 0) * 180) / Math.PI });
-        const direction = await texture(brushed.anisotropyTexture, "linear");
-        if (direction) out.anisotropyMap = direction;
+    if (film?.iridescenceFactor) {
+        out.film = {
+            amount: film.iridescenceFactor,
+            ior: film.iridescenceIor ?? 1.3,
+            thickness: [film.iridescenceThicknessMinimum ?? 100, film.iridescenceThicknessMaximum ?? 400],
+            map: await picture(film.iridescenceThicknessTexture, "linear"),
+        };
     }
-    if (film && film.iridescenceFactor) {
-        Object.assign(out, {
-            iridescence: film.iridescenceFactor,
-            iridescenceIOR: film.iridescenceIor ?? 1.3,
-            iridescenceThicknessRange: [film.iridescenceThicknessMinimum ?? 100, film.iridescenceThicknessMaximum ?? 400],
-        });
-        const thickness = await texture(film.iridescenceThicknessTexture, "linear");
-        if (thickness) out.iridescenceThicknessMap = thickness;
-    }
-    return { type: "physical", ...out } as unknown as Material3D;
+    return out;
 }
+
+const APART = "texture transforms that differ between the pictures of a material";
+
+/** Linear light as the gamma-encoded colour materials take. */
+const linear = (rgb: number[]) => [...rgb.map(srgb), 1];
 
 function identities(n: number): Float32Array {
     const out = new Float32Array(n * 16);

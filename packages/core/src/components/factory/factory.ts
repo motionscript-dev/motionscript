@@ -30,6 +30,7 @@ export interface CoreSpec {
     readonly defaults?: Record<string, unknown>;
     readonly renamed?: Readonly<Record<string, string>>;
     readonly deprecated?: Readonly<Record<string, string>>;
+    readonly removed?: Readonly<Record<string, string>>;
     readonly migrate?: Readonly<Record<string, (value: unknown, row: Readonly<Record<string, unknown>>) => unknown>>;
     readonly commands?: Record<string, unknown>;
     readonly children?: (state: never) => unknown;
@@ -228,6 +229,8 @@ export function finishComponent(Generated: abstract new (...args: any[]) => Node
         property({ default: value, mapper: inherited.options?.mapper, tween: inherited.options?.tween, ...inherited.editor })(proto, key);
     }
 
+    // An entry of that name is this component's own: a module's table names what its state had.
+    const removed = Object.fromEntries(Object.entries(s.removed ?? {}).filter(([k]) => !entries.has(k) && !builtIn.has(k)));
     const base = Object.getPrototypeOf(Object.getPrototypeOf(proto)) as object;
     for (const [key, entry] of Object.entries(s.commands ?? {})) {
         // Commands have their own namespace: a key a node already uses (`remove`, `to`) publishes through another method name.
@@ -265,6 +268,9 @@ export function finishComponent(Generated: abstract new (...args: any[]) => Node
                 proto[method] = function (this: ComponentNode, cmd: CommandArgs & { duration?: number } = {}) {
                     const duration = cmd.duration ?? 0;
                     const easing = cmd.easing ?? ownEasing;
+                    for (const name in cmd.data as object | undefined) {
+                        if (Object.hasOwn(removed, name) && !(name in own)) throw new TypeError(`${pascal(s.key)}.${key} has no \`${name}\`: ${removed[name]}`);
+                    }
                     const timeline = makeTimeline(resolveArgs(own, cmd.data), duration, easing, nodeView(this, this));
                     const piece = run!(timeline, snapshot(this._view), this._commandChildren());
                     return commandOf(this as never, piece, duration, easing);
@@ -274,11 +280,25 @@ export function finishComponent(Generated: abstract new (...args: any[]) => Node
         command({ key, ...(args ? { args } : {}), ...(entrance ? { entrance } : {}) })(proto, method);
     }
 
-    if (s.renamed || s.deprecated || s.migrate) {
-        declarePropEvolution(Generated, { renamed: s.renamed ?? {}, deprecated: s.deprecated ?? {}, migrate: s.migrate ?? {} });
+    if (s.removed) refuseRemoved(proto, pascal(s.key), removed);
+    if (s.renamed || s.deprecated || s.removed || s.migrate) {
+        declarePropEvolution(Generated, { renamed: s.renamed ?? {}, deprecated: s.deprecated ?? {}, removed, migrate: s.migrate ?? {} });
     }
     node({ key: s.key })(Generated as never);
     return componentValue(s.key, Generated as unknown as new (props?: Record<string, unknown>) => object);
+}
+
+/** Code that still sets a removed entry stops there, naming what to write: ignored, it would only draw wrong. */
+function refuseRemoved(proto: Record<string, unknown>, name: string, removed: Readonly<Record<string, string>>): void {
+    const refuse = (props: object | undefined) => {
+        for (const key in props) {
+            if (Object.hasOwn(removed, key) && (props as Record<string, unknown>)[key] !== undefined) throw new TypeError(`${name} has no \`${key}\`: ${removed[key]}`);
+        }
+    };
+    const { set, to, initProps } = proto as Record<string, (this: Node, props: never) => unknown>;
+    proto.initProps = function (this: Node, props: never) { refuse(props); return initProps.call(this, props); };
+    proto.set = function (this: Node, props: never) { refuse(props); return set.call(this, props); };
+    proto.to = function (this: Node, args: never) { refuse((args as { data?: object }).data); return to.call(this, args); };
 }
 
 /** A rename lands on an entry from a key that is none; a deprecation and a hook name what is there to evolve. */

@@ -33,10 +33,11 @@ const useTiles = () => geoTiles.use({
 
 type Component = typeof GeoMap | typeof GeoMap3d
 
+/** Beside what it asks a renderer to compile, which is for the renderer's own tests. */
 function loaders(component: Component, props: Record<string, unknown>) {
     const scope = new AssetDeclaration(catalog)
     new component.node(props as never).declareAssets(scope)
-    return [...scope.declarations.values()].flatMap((d) => (d.type === "loader" ? [d] : []))
+    return [...scope.declarations.values()].flatMap((d) => (d.type === "loader" && !d.key.startsWith("look3d:") ? [d] : []))
 }
 
 const kinds = (list: readonly { key: string }[]) => [...new Set(list.map(({ key }) => key.split(":")[1]))].sort()

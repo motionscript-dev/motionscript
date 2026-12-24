@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Panorama } from "../../doc";
-import { type FloatImage, fromHalf } from "../hdr";
+import { type FloatImage, fromHalf, lightOnly } from "../hdr";
 import { Sky } from "../sun";
 
 type Rgb = [number, number, number];
@@ -55,6 +55,21 @@ describe("the sun in a sky", () => {
             expect(bare.data.reduce((most, v, i) => (i % 4 === 3 ? most : Math.max(most, fromHalf(v))), 0)).toBeLessThan(0.81);
             expect(sun.color[0]).toBeGreaterThan(sun.color[2]);
         }
+    });
+
+    it("is found where it is infinite, beside pixels that are no light at all", () => {
+        const to = toward(40, 40), broken = () => {
+            const image = sky(1024, to, 0.5, [Infinity, Infinity, Infinity]);
+            image.data.set([NaN, -3, 0.1], 0);
+            return image;
+        };
+        const image = lightOnly(broken());
+        const { sun } = new Sky(image, 4096).withoutSun()!;
+        expect(dot(sun!.direction, to)).toBeGreaterThan(Math.cos(rad(0.5)));
+        // As bright as a half float can say, over the disc.
+        for (const v of sun!.color) expect(v / (65504 * Math.PI * rad(0.5) ** 2)).toBeCloseTo(1, 0.5);
+        expect([...image.data.subarray(0, 3)]).toEqual([0, 0, Math.fround(0.1)]);
+        expect(new Sky(broken(), 4096).withoutSun()).toBeNull();
     });
 
     it("keeps the picture whole for an environment that doesn't take it out", () => {

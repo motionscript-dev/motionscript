@@ -44,9 +44,11 @@ pub(super) struct VertexShape {
     pub shared_instance: bool,
     /// A GPU program's buffer: stride, and where position, normal and uv lie.
     pub gpu: Option<(u32, u32, u32, u32)>,
+    /// How its uvs lie on it comes too (`charts::Lay`).
+    pub laid: bool,
 }
 
-pub(super) const MESH_SHAPE: VertexShape = VertexShape { shared_instance: false, gpu: None };
+pub(super) const MESH_SHAPE: VertexShape = VertexShape { shared_instance: false, gpu: None, laid: false };
 
 /// A frame's uniforms for user shaders, staged.
 #[derive(Default)]
@@ -353,17 +355,18 @@ impl Renderer3D {
         };
         let n = ibuf.as_ref().map_or(count, |(_, n, _)| *n);
         let mesh = GpuMesh { vertices: vbuf, indices: ibuf.map(|b| b.0), indirect: indirect.and_then(|i| self.gpu.buffer(i)).map(|b| b.0), colored: false };
-        Some((mesh, VertexShape { shared_instance: false, gpu: Some((stride, position, normal, uv)) }, n))
+        Some((mesh, VertexShape { shared_instance: false, gpu: Some((stride, position, normal, uv)), laid: false }, n))
     }
 }
 
-pub(super) fn vertex_layouts(shape: VertexShape) -> [Option<wgpu::VertexBufferLayout<'static>>; 3] {
+pub(super) fn vertex_layouts(shape: VertexShape) -> [Option<wgpu::VertexBufferLayout<'static>>; 4] {
     const GEOM: [wgpu::VertexAttribute; 3] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2];
     const COLOR: [wgpu::VertexAttribute; 1] = wgpu::vertex_attr_array![3 => Float32x3];
     const INST: [wgpu::VertexAttribute; 8] = wgpu::vertex_attr_array![
         4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4,
         8 => Float32x4, 9 => Float32x4, 10 => Float32x4, 11 => Float32x4
     ];
+    const LAY: [wgpu::VertexAttribute; 2] = wgpu::vertex_attr_array![12 => Float32x4, 13 => Snorm16x4];
     let vertices = match shape.gpu {
         None => wgpu::VertexBufferLayout { array_stride: 32, step_mode: wgpu::VertexStepMode::Vertex, attributes: &GEOM },
         Some((stride, position, normal, uv)) => {
@@ -383,6 +386,11 @@ pub(super) fn vertex_layouts(shape: VertexShape) -> [Option<wgpu::VertexBufferLa
             array_stride: if shape.shared_instance { 0 } else { std::mem::size_of::<InstanceU>() as u64 },
             step_mode: wgpu::VertexStepMode::Instance,
             attributes: &INST,
+        }),
+        Some(wgpu::VertexBufferLayout {
+            array_stride: if shape.laid { std::mem::size_of::<charts::Lay>() as u64 } else { 0 },
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &LAY,
         }),
     ]
 }

@@ -179,7 +179,7 @@ function furniture(s: AxesValues): Graphics3D {
     };
 
     const { thickness, tickSize } = s;
-    const paint = Mat.basic({ color: s.color });
+    const paint = Mat.lit({ fill: s.color, shading: "unlit" });
     const style: LabelStyle3D = { size: s.labelSize, color: s.labelColor, fontFamily: s.fontFamily };
     const tipLength = s.tips ? thickness * 9 : 0;
     const marks: Transform3D[] = [];

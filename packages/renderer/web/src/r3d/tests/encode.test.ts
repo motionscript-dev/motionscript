@@ -1,35 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { Env, Graphics3D, Mat, Post, Scene3D, Solid, type EnvironmentData3D, type Material3D, type MeshShorthand3D, type RenderIssue } from "@motionscript/core";
+import { Env, Graphics3D, Post, Scene3D, Solid, type EnvironmentData3D, type MeshShorthand3D, type RenderIssue } from "@motionscript/core";
 
-import { encodeScene3D, GeometryTable, type SceneHost, TextureTable, VERSION } from "../encode";
-import { partMaterial, partNames, type SolidMesh } from "../solids";
+import { encodeScene3D, GeometryTable, type SceneHost } from "../encode";
+import { TextureTable } from "../textures";
+import { partNames, type SolidMesh } from "../solids";
 
-const encode = (material: Material3D) =>
-    encodeScene3D(new Scene3D().draw(new Graphics3D().box({ width: 1, material })));
 const bits = (x: number) => new Uint32Array(new Float32Array([x]).buffer)[0];
 
 describe("encodeScene3D", () => {
-    it("writes polygonOffset as flag 2048 and two trailing material floats", () => {
-        const plain = encode(Mat.basic({ color: "#fff" }));
-        const offset = encode(Mat.basic({ color: "#fff", polygonOffset: true, polygonOffsetFactor: 1.25, polygonOffsetUnits: 3.5 }));
-        expect(offset[1]).toBe(VERSION);
-        expect(offset.length).toBe(plain.length);
-        const diff = [...plain.keys()].filter((k) => plain[k] !== offset[k]);
-        expect(diff).toHaveLength(3);
-        expect(offset[diff[0]] - plain[diff[0]]).toBe(2048);
-        expect(diff[2]).toBe(diff[1] + 1);
-        expect([offset[diff[1]], offset[diff[2]]]).toEqual([bits(1.25), bits(3.5)]);
-    });
-
-    it("writes a mirror's strength and fade as two material floats", () => {
-        const plain = encode(Mat.standard({ color: "#fff" }));
-        const mirror = encode(Mat.standard({ color: "#fff", mirror: 0.75, mirrorFade: 2 }));
-        expect(mirror.length).toBe(plain.length);
-        const diff = [...plain.keys()].filter((k) => plain[k] !== mirror[k]);
-        expect(diff).toEqual([diff[0], diff[0] + 1]);
-        expect([mirror[diff[0]], mirror[diff[1]]]).toEqual([bits(0.75), bits(2)]);
-    });
-
     it("writes screen-space reflections as post pass 5", () => {
         const draw = () => new Scene3D().draw(new Graphics3D().box({ width: 1 }));
         const plain = encodeScene3D(draw());
@@ -38,44 +16,6 @@ describe("encodeScene3D", () => {
         const at = [...ssr.keys()].find((k) => ssr[k] === 5 && ssr[k + 1] === bits(0.5));
         expect(at).toBeDefined();
         expect([...ssr.slice(at! + 2, at! + 4)]).toEqual([bits(6), bits(0.1)]);
-    });
-});
-
-describe("material layers", () => {
-    const words = (material: Material3D, report = { unsupported: new Set<string>() }) => {
-        const textures = new TextureTable();
-        return { words: encodeScene3D(new Scene3D().draw(new Graphics3D().box({ width: 1, material })), report, textures), textures, report };
-    };
-
-    it("cost a plain material one word", () => {
-        const plain = encode(Mat.standard({ color: "#fff" }));
-        const sheen = encode(Mat.physical({ color: "#fff", sheenColor: "#f0f", sheenRoughness: 0.5 }));
-        // Past the flag both write: sheen colour (5), weight, roughness, anisotropy (2 + map 9), iridescence (4 + map 9),
-        // displacement (map 9 + 2), four sources (5 each), sharpness, two noise colours (5 each).
-        expect(sheen.length - plain.length).toBe(5 + 2 + 11 + 13 + 11 + 20 + 1 + 10);
-        expect(encode(Mat.physical({ color: "#fff" })).length).toBe(plain.length);
-    });
-
-    it("are reported no more", () => {
-        const { report } = words(Mat.physical({ sheenColor: "#fff", anisotropy: 0.5, iridescence: 1 }));
-        expect([...report.unsupported]).toEqual([]);
-    });
-
-    it("draw noise without a texture, and say which slots can't read it", () => {
-        const noise = { noise: "cells", scale: 3 } as const;
-        const { textures, report } = words(Mat.standard({ map: noise, roughnessMap: noise, emissionMap: noise, metalnessMap: { src: "/m.png", projection: "triplanar" } }));
-        expect(textures.pending.map((r) => r.texture)).toEqual([{ src: "/m.png", projection: "triplanar" }]);
-        expect([...report.unsupported].sort()).toEqual(["texture:emissionMap-noise", "texture:metalnessMap-triplanar"]);
-    });
-
-    it("write each source's kind and the noise's settings", () => {
-        const { words: w } = words(Mat.standard({ map: { noise: "ridged", scale: 2, octaves: 3, seed: 7, colors: ["#000", "#fff"] }, normalMap: { src: "/n.png", projection: "triplanar", triplanarSharpness: 8 } }));
-        const f = new Float32Array(w.buffer, w.byteOffset, w.length);
-        // The sources sit before the sharpness and the two colours, at the end of the material and the scene's tail.
-        const at = [...w.keys()].find((i) => w[i] === 2 && f[i + 1] === 2 && f[i + 2] === 3 && f[i + 3] === 7 && f[i + 4] === 1);
-        expect(at).toBeDefined();
-        expect([w[at! + 5], w[at! + 10], w[at! + 15]]).toEqual([0, 1, 0]);
-        expect(f[at! + 20]).toBe(8);
     });
 });
 
@@ -115,16 +55,8 @@ describe("a solid", () => {
         expect([...into.unsupported]).toEqual(["solid"]);
     });
 
-    it("gives a part what it says over the mesh's own material", () => {
-        const base = Mat.physical({ color: "red", roughness: 0.2, clearcoat: 1 });
-        expect(partMaterial(base, { roughness: 0.9 })).toEqual({ ...base, roughness: 0.9 });
-        expect(partMaterial(base, { fill: "blue" })).toEqual({ ...base, color: "blue" });
-        expect(partMaterial(Mat.standard({ map: "/wood.png" }), { fill: "blue" })).toEqual({ type: "standard", color: "blue" });
-        expect(partMaterial(base, { unlit: true })).toMatchObject({ type: "basic", color: "red" });
-    });
-
     it("takes parts for copies too, and says which are not there", () => {
-        const draw = (parts?: object) => new Scene3D().draw(new Graphics3D().instances(Solid.box(), { type: "standard" }, [{}, {}], { parts: parts as never }));
+        const draw = (parts?: object) => new Scene3D().draw(new Graphics3D().instances(Solid.box(), { type: "lit" }, [{}, {}], { parts: parts as never }));
         const into = { unsupported: new Set<string>(), issues: [] as RenderIssue[] };
         const plain = encodeScene3D(draw(), into), lime = encodeScene3D(draw({ top: { fill: "lime" } }), into);
         expect(lime.length).toBeGreaterThan(plain.length + 20);

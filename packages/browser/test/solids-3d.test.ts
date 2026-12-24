@@ -27,13 +27,13 @@ const Tower = component3d({
         const wall = Solid.box({ width: 2, height: n, depth: 1, part: "wall" }).move([0, n / 2 - 3, 0]);
         const hole = Solid.box({ width: 1, height: broken ? "tall" as never : 0.5, depth: 0.4, part: "hole" }).named("window").move([0, -2.5, 0.5]);
         ctx.draw(new Graphics3D().shape(wall.subtract(hole.array({ count: n, step: [0, 1, 0] })), {
-            unlit: true, fill: "#ff0000", parts: { hole: { fill: "#00ff00" } },
+            material: { shading: "unlit" }, fill: "#ff0000", parts: { hole: { fill: "#00ff00" } },
         }));
     },
 });
 const Plain = component3d({
     key: "plain",
-    render: (ctx) => ctx.draw(new Graphics3D().shape(Solid.sphere({ part: "ball" }).scale([1, 2, 1]), { unlit: true, parts: { ball: { fill: "#0000ff" } } })),
+    render: (ctx) => ctx.draw(new Graphics3D().shape(Solid.sphere({ part: "ball" }).scale([1, 2, 1]), { material: { shading: "unlit" }, parts: { ball: { fill: "#0000ff" } } })),
 });
 
 async function open(type: string, props: Record<string, unknown>, options: Record<string, unknown> = {}) {

@@ -193,8 +193,8 @@ export function drawGlobe(g3: Graphics3D, s: GlobeValues, view: GlobeView): void
     const solid = covers(s.fill)
     const map = mapOf(s, view, land, highlight, own)
     const surface: Material3D = flat
-        ? { type: "basic", color: [1, 1, 1, 1], map, toneMapped: false }
-        : { type: "standard", color: [1, 1, 1, 1], map, roughness: 0.85, metalness: 0 }
+        ? { shading: "unlit", fill: map, toneMapped: false }
+        : { fill: map, roughness: 0.85 }
     const segments = [360, 180] as const
     const blended = !solid
     g3.mesh(
@@ -210,7 +210,7 @@ export function drawGlobe(g3: Graphics3D, s: GlobeValues, view: GlobeView): void
         // Depth only: hides the far side's lines behind an ocean that shows the background.
         g3.mesh(
             Solid.sphere({ radius: view.radius * (1 - view.gap), segments }),
-            { type: "basic", color: [0, 0, 0, 1], opacity: 0.001, transparent: true, depthWrite: true, toneMapped: false },
+            { shading: "unlit", fill: [0, 0, 0, 1], opacity: 0.001, transparent: true, depthWrite: true, toneMapped: false },
             { renderOrder: 0 },
         )
     }

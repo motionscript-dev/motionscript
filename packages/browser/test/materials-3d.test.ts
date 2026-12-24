@@ -15,20 +15,20 @@ afterEach(() => {
 });
 
 const CHECKER = {
-    width: 4, height: 4, projection: "triplanar", filter: "nearest", wrapS: "repeat", wrapT: "repeat", repeat: [2, 2],
+    width: 4, height: 4, filter: "nearest",
     data: Array.from({ length: 16 }, (_, i) => ((i % 4) + (i >> 2)) % 2 ? [230, 60, 40, 255] : [30, 60, 200, 255]).flat(),
 };
 
 /** One object per cell of a 3 x 2 grid; `on` adds each one's layer. */
 function objects(on: boolean): Array<Record<string, unknown>> {
-    const layer = (props: Record<string, unknown>) => (on ? props : {});
+    const layer = (props: Record<string, unknown>) => (on ? { material: props } : {});
     return [
-        { type: "sphere3d", fill: "#3a0a18", roughness: 0.9, ...layer({ sheen: "#ff9ab8", sheenRoughness: 0.35 }) },
-        { type: "sphere3d", fill: "#c8ccd2", metalness: 1, roughness: 0.35, ...layer({ anisotropy: 0.9 }) },
-        { type: "sphere3d", fill: "#15161a", metalness: 0.2, roughness: 0.12, ...layer({ iridescence: 1, iridescenceThicknessMax: 450 }) },
-        { type: "sphere3d", fill: on ? { noise: "fbm", scale: 3, colors: ["#1d3b2a", "#c9b37a"] } : "#ffffff", ...layer({ normalMap: { noise: "cells", scale: 4 }, roughnessMap: { noise: "ridged", scale: 5 } }) },
-        { type: "box3d", width: 1.5, height: 1.5, depth: 1.5, rotation: [25, 35, 0], fill: on ? CHECKER : { ...CHECKER, projection: "uv" } },
-        { type: "sphere3d", radius: 0.9, segments: 96, fill: "#d96a2b", roughness: 0.45, ...layer({ displacementMap: { noise: "ridged", scale: 2.5, octaves: 5 }, displacementScale: 0.25 }) },
+        { type: "sphere3d", fill: "#3a0a18", roughness: 0.9, ...layer({ sheen: { color: "#ff9ab8", roughness: 0.35 } }) },
+        { type: "sphere3d", fill: "#c8ccd2", metalness: 1, roughness: 0.35, ...layer({ brushed: { amount: 0.9 } }) },
+        { type: "sphere3d", fill: "#15161a", metalness: 0.2, roughness: 0.12, ...layer({ film: { thickness: 450 } }) },
+        { type: "sphere3d", fill: on ? { noise: "fbm", scale: 3, colors: ["#1d3b2a", "#c9b37a"] } : "#ffffff", ...layer({ maps: { normal: { noise: "cells", scale: 4 }, roughness: { noise: "ridged", scale: 5 } } }) },
+        { type: "box3d", width: 1.5, height: 1.5, depth: 1.5, rotation: [25, 35, 0], material: { maps: { color: CHECKER, ...(on ? { projection: "object", size: 0.5 } : { repeat: 2 }) } } },
+        { type: "sphere3d", radius: 0.9, segments: 96, fill: "#d96a2b", roughness: 0.45, ...layer({ maps: { height: { noise: "ridged", scale: 2.5, octaves: 5 } }, relief: { height: 0.25, level: 0 } }) },
     ];
 }
 

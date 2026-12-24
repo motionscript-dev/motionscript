@@ -356,6 +356,8 @@ export const Gauge = component2d({
 
 They apply whenever a node is built from a row, and to a `to` or `set` command's props. A row that sets both an old key and its new one keeps the new. A value hook never sees an expression (`'=[spin]'`): a rename moves it, but its result cannot be converted by rewriting it.
 
+A prop that is gone, and that nothing can stand in for by itself, goes in `removed` with what to write instead, as `removed: { turns: 'set the angle in degrees with angle.' }`. Setting it in code throws that sentence, and a saved document drops it with an issue that says it.
+
 Changing what a value *means* (a unit, a default, a coordinate space) without a new name breaks every saved scene silently. Give the entry a new name, and convert the old one under `renamed` and `migrate`.
 
 A host storing rows can rewrite them the same way: `migrateNodeProps(engine.registry, type, props)` returns the new `props`, what `changes` were made and which props are `deprecated`.

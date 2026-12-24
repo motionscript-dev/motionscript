@@ -37,7 +37,7 @@ const Tiles = component3d({
         if (ctx.declaring) declared.push(s.built);
         if (s.built < 0.5) return;
         const g = new Graphics3D();
-        g.mesh(Solid.box(), Mat.basic({ map: s.src }));
+        g.mesh(Solid.box(), Mat.lit({ shading: "unlit", fill: s.src }));
         ctx.draw(g);
     },
 });

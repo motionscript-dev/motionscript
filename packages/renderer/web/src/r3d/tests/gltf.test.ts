@@ -81,8 +81,8 @@ describe("readGltf", () => {
         expect(list(geometry.color!).map((v) => Math.round(v * 10) / 10)).toEqual([1, 0, 0, 0, 1, 0, 0, 0, 0.2]);
         expect(list(geometry.normal!)).toEqual([0, 0, 0, 0, 0, 0, 7, 8, 9]);
         expect(list(geometry.index!)).toEqual([2, 1, 0]);
-        expect(materials[material].material).toMatchObject({ type: "standard", vertexColors: true, metalness: 1, roughness: 1 });
-        expect(materials[material].material).not.toHaveProperty("shading");
+        expect(materials[material].material).toMatchObject({ vertexColors: true, metalness: 1, roughness: 1 });
+        expect(materials[material].material).not.toHaveProperty("flat");
     });
 
     it("turns strips, fans and loops into lists", async () => {
@@ -114,18 +114,22 @@ describe("readGltf", () => {
         const { materials, meshes, unread } = await read(g, { ...source, image: async (i) => { decoded.push(i); return `picture-${i}`; } });
         const m = materials[0].material as Json;
         expect(m).toMatchObject({
-            type: "physical", faces: "both", alphaTest: 0.3, metalness: 0.25, roughness: 1, clearcoat: 0.8, ior: 1.3, emissionStrength: 4,
-            normalScale: [0.5, -0.5], aoMapIntensity: 0.7,
-            map: { src: "picture-0", flipY: false, colorSpace: "srgb", wrapS: "clamp", wrapT: "mirror", magFilter: "nearest", offset: [0.5, 0], repeat: [2, 3], rotation: 90 },
-            roughnessMap: { src: "picture-0", colorSpace: "linear", wrapS: "repeat" },
+            faces: "both", alphaTest: 0.3, metalness: 0.25, roughness: 1, coat: { amount: 0.8 }, ior: 1.3, emissionStrength: 4,
+            relief: { normal: 0.5, occlusion: 0.7 },
+            maps: {
+                offset: [0.5, 0], repeat: [2, 3], rotation: 90,
+                color: { src: "picture-0", flipY: false, colorSpace: "srgb", wrapS: "clamp", wrapT: "mirror", magFilter: "nearest" },
+                roughness: { src: "picture-0", colorSpace: "linear", wrapS: "repeat" },
+            },
         });
-        expect(m.color[0]).toBeCloseTo(0.5, 4);
+        expect(m.fill[0]).toBeCloseTo(0.5, 4);
         expect(m).not.toHaveProperty("opacity");
-        expect(m.metalnessMap).toBe(m.roughnessMap);
+        expect(m.maps.metalness).toBe(m.maps.roughness);
         // No normals: flat, but not where nothing is lit.
-        expect(materials[meshes[0].primitives[1].material].material).toMatchObject({ type: "basic", transparent: true, opacity: 0.5 });
+        expect(materials[meshes[0].primitives[1].material].material).toMatchObject({ shading: "unlit", transparent: true, opacity: 0.5 });
         expect(decoded).toEqual([0]);
-        expect(unread).toEqual(["KHR_materials_dispersion"]);
+        // One transform places them all: the first, which is the colour's.
+        expect(unread).toEqual(["KHR_materials_dispersion", "texture transforms that differ between the pictures of a material"]);
     });
 
     it("reads sheen, anisotropy and iridescence", async () => {
@@ -144,17 +148,16 @@ describe("readGltf", () => {
         const { materials, unread } = await read(g, { ...source, image: async (i) => `picture-${i}` });
         const m = materials[0].material as Json;
         expect(m).toMatchObject({
-            type: "physical", sheenRoughness: 0.4, anisotropy: 0.6, anisotropyRotation: 90,
-            anisotropyMap: { src: "picture-0", colorSpace: "linear" },
-            iridescence: 1, iridescenceIOR: 1.8, iridescenceThicknessRange: [100, 800],
-            iridescenceThicknessMap: { src: "picture-0", colorSpace: "linear" },
+            sheen: { roughness: 0.4 },
+            brushed: { amount: 0.6, angle: 90, map: { src: "picture-0", colorSpace: "linear" } },
+            film: { amount: 1, ior: 1.8, thickness: [100, 800], map: { src: "picture-0", colorSpace: "linear" } },
         });
-        expect(m.sheenColor[0]).toBeCloseTo(1, 4);
-        expect(m.sheenColor[1]).toBeCloseTo(0.5, 4);
+        expect(m.sheen.color[0]).toBeCloseTo(1, 4);
+        expect(m.sheen.color[1]).toBeCloseTo(0.5, 4);
         // A black sheen and no film are the extensions' defaults: nothing to draw.
         const off = materials[1].material as Json;
-        expect(off).not.toHaveProperty("sheenColor");
-        expect(off).not.toHaveProperty("iridescence");
+        expect(off).not.toHaveProperty("sheen");
+        expect(off).not.toHaveProperty("film");
         expect(unread).toEqual([]);
     });
 
@@ -243,7 +246,7 @@ describe("poseModel", () => {
 
     it("gives morph weights, copies and replaced materials", async () => {
         const g = new Glb();
-        const p = position(g), red = Mat.basic({ color: "#f00" });
+        const p = position(g), red = Mat.lit({ fill: "#f00" });
         g.json.materials = [{ name: "skin" }];
         g.json.meshes.push({ name: "face", weights: [0.25], primitives: [{ attributes: { POSITION: p }, targets: [{ POSITION: p }, { POSITION: p }], material: 0 }] });
         g.node({ name: "head", mesh: 0 });

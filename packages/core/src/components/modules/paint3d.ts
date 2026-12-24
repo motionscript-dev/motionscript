@@ -1,11 +1,11 @@
 import type { NormalizedColor } from "@/attributes/shape/fill/color/parser";
 import type { FillResolved } from "@/attributes/shape/fill/union";
 import type { StrokeResolved } from "@/attributes/shape/stroke/stroke";
-import { resolveFill3D, type Fill3D } from "@/render3d/fill3d";
+import type { Fill3D } from "@/render3d/fill3d";
 import type { Geometry3D } from "@/render3d/geometry";
 import { Solid } from "@/render3d/solid/solid";
 import type { Graphics3D } from "@/render3d/graphics3d";
-import type { BasicMaterial3D, Material3D, StandardMaterial3D } from "@/render3d/material";
+import type { LitMaterial3D, Material3D } from "@/render3d/material";
 import type { Transform3D } from "@/render3d/transform";
 import type { Quaternion } from "@/render3d/vector3";
 import { Types } from "@/components/factory/types";
@@ -37,10 +37,8 @@ export type Segment3D = readonly [Vec3, Vec3];
 /** A stroke `weight`, `dash` or `dashOffset` of 1 is this many scene units: weights are thousandths of a unit. */
 export const STROKE_UNIT = 0.001;
 
-/** The surface options {@link material} takes: `type` picks the shading, and every other field is laid over the result. */
-export type MaterialOptions =
-    | ({ readonly type?: "basic" } & Partial<Omit<BasicMaterial3D, "type">>)
-    | ({ readonly type: "standard" } & Partial<Omit<StandardMaterial3D, "type">>);
+/** What {@link material} takes beside the fill. */
+export type MaterialOptions = Omit<LitMaterial3D, "type" | "fill">;
 
 /** The colour a fill layer is when it is one flat colour with no blend; `null` for anything else. */
 function solidOf(layer: FillResolved | undefined): { color: NormalizedColor; alpha: number } | null {
@@ -51,32 +49,24 @@ function solidOf(layer: FillResolved | undefined): { color: NormalizedColor; alp
 }
 
 /**
- * The material a surface painted with `fill` wears. Unlit (`basic`) by default; `{ type: "standard" }` lights it.
+ * The material a surface painted with `fill` wears. Unlit unless `shading: "lit"` lights it.
  *
- * - **One solid layer** becomes `color` with its alpha as `opacity`, so `fillTo` between colours tweens the uniforms
- *   and allocates nothing.
- * - **Anything else** (a gradient, an image, a stack of layers) goes through `resolveFill3D` and becomes a `map`.
+ * - **One solid layer** is a colour with its alpha as `opacity`, so `fillTo` between colours allocates nothing.
+ * - **Anything else** (a gradient, an image, a stack of layers) becomes a picture.
  * - **An empty fill** gives an invisible material (`visible: false`), as an empty 2D fill paints nothing.
  *
- * Fields in `extra` are laid over the result; its `opacity` multiplies the fill's.
+ * Fields in `options` are laid over the result; its `opacity` multiplies the fill's.
  */
-export function material(fill: readonly FillResolved[], extra: MaterialOptions = {}): Material3D {
-    const { type = "basic", opacity: extraOpacity, ...rest } = extra as MaterialOptions & { opacity?: number };
-    const scale = extraOpacity ?? 1;
-    if (fill.length === 0) return { type, ...rest, visible: false } as Material3D;
+export function material(fill: readonly FillResolved[], options: MaterialOptions = {}): Material3D {
+    const { opacity: scale = 1, ...rest } = options;
+    const out: LitMaterial3D = { type: "lit", shading: "unlit", ...rest };
+    if (fill.length === 0) return { ...out, visible: false };
     const solid = fill.length === 1 ? solidOf(fill[0]) : null;
     if (solid !== null) {
         const [r, g, b] = solid.color;
-        return { type, color: [r, g, b, 1], opacity: solid.alpha * scale, ...rest } as Material3D;
+        return { ...out, fill: [r, g, b, 1], opacity: solid.alpha * scale };
     }
-    const resolved = resolveFill3D(fill as unknown as Fill3D);
-    return {
-        type,
-        ...(resolved.color !== undefined ? { color: resolved.color } : {}),
-        ...(resolved.map !== undefined ? { map: resolved.map } : {}),
-        ...(extraOpacity !== undefined ? { opacity: extraOpacity } : {}),
-        ...rest,
-    } as Material3D;
+    return { ...out, fill: fill as unknown as Fill3D, ...(options.opacity !== undefined && { opacity: scale }) };
 }
 
 /** What {@link lines} takes besides the strokes and segments. */
@@ -186,8 +176,9 @@ function strokeMaterial(stroke: StrokeResolved, through: boolean): Material3D | 
     const [r, g, b] = solid.color;
     const blended = solid.alpha < 1 || through;
     return {
-        type: "basic",
-        color: [r, g, b, 1],
+        type: "lit",
+        shading: "unlit",
+        fill: [r, g, b, 1],
         opacity: solid.alpha,
         ...(blended ? { transparent: true, depthWrite: false } : {}),
         ...(through ? { depthTest: false } : {}),

@@ -45,7 +45,7 @@ async function buildsBeforeFrameZero(seconds: number, tweened: boolean, ahead: "
     const manager = new AssetManager(makeAssetTimelineResult({ assets, tracks: [] }), asStorage(storage), new FakeAudioSink());
     await manager.loadAt(0, { ahead });
     store.dispose();
-    return { keys: [...records.keys()].filter((k) => k.includes("recipe:")).length, built };
+    return { keys: [...records.keys()].filter((k) => k.startsWith("three:gltf:recipe:")).length, built };
 }
 
 describe("a recipe behind the model gate", () => {

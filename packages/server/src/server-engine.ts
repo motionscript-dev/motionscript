@@ -81,6 +81,8 @@ export interface ServerTimeline {
     totalFrames: number;
     /** In paint order, the first at the back; `end` is the first frame after the track. */
     tracks: Array<{ id: string; kind: string; start: number; end: number }>;
+    /** What the document states and the engine leaves out, drawing the rest: a value a type doesn't have, a command no node has. */
+    issues: Array<{ trackId: string; message: string; nodeId?: string; commandId?: string }>;
 }
 
 export interface ServerLayoutOptions {
@@ -286,6 +288,9 @@ export class MotionScriptServerEngine {
                         start: Math.round((track.startAt ?? 0) * fps),
                         end: Math.round(((track.startAt ?? 0) + track.duration) * fps),
                     })),
+                    issues: session.controller.buildErrors
+                        .filter((error) => error.code !== undefined)
+                        .map(({ trackId, message, nodeId, commandId }) => ({ trackId, message, ...(nodeId !== undefined && { nodeId }), ...(commandId !== undefined && { commandId }) })),
                 };
             } finally {
                 session.dispose();

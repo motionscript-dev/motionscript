@@ -1,0 +1,208 @@
+// Writes a material into a 3D scene's word stream (`read_material` in crates/render3d/src/material.rs): what every
+// material has, then what its kind has, and of a lit one's groups only those that are there.
+
+import {
+    depthNudge3D, isLitMaterial3D, isNoiseTexture3D, materialKindIssue3D, resolveLitMaterial3D,
+    type Color, type LitMaterial3D, type Material3D, type MaterialCommon3D, type MaterialPlacement3D, type NoiseTexture3D, type RenderIssue,
+    type ResolvedLitMaterial3D, type ResolvedMaterialLayer3D, type SurfaceMaterial3D, type Texture3D, type VolumeMaterial3D,
+} from "@motionscript/core";
+import type { ShaderScope3D, ShaderWriter, WordWriter } from "./programs";
+import { colorTexels, isPicture3D, writePicture, type Texels, type TextureTable } from "./textures";
+
+type AnyMaterial = Material3D | VolumeMaterial3D;
+type Kind = NonNullable<AnyMaterial["type"]>;
+
+interface MaterialWriter extends WordWriter {
+    color(c: Color | undefined): void;
+}
+
+/** Where a drawable's shader sits: its node and clock, and what writes it. */
+export interface MaterialContext {
+    readonly shaders: ShaderWriter;
+    readonly at: ShaderScope3D;
+    readonly textures: TextureTable | undefined;
+    readonly report: { unsupported: Set<string>; issues?: RenderIssue[] };
+}
+
+const SHADING: Record<ResolvedLitMaterial3D["shading"], number> = { lit: 0, unlit: 1, toon: 2 };
+const KIND: Record<Exclude<Kind, "lit">, number> = { normal: 3, depth: 4, points: 5, lineBasic: 6, lineDashed: 6, sprite: 7, shadow: 8, surface: 9, volume: 10 };
+const FACES: Record<string, number> = { front: 0, back: 1, both: 2 };
+const BLEND: Record<string, number> = { normal: 0, additive: 1, subtractive: 2, multiply: 3, none: 4 };
+const PROJECTION: Record<MaterialPlacement3D["projection"], number> = { uv: 0, object: 1, world: 2 };
+const NOISE_KIND: Record<string, number> = { fbm: 0, ridged: 1, turbulence: 2, cells: 3 };
+const WHERE: Record<string, number> = { all: 0, rim: 1, facing: 2, bottom: 3 };
+const PATTERN: Record<string, number> = { even: 0, noise: 1, picture: 2 };
+
+const bits = (...on: (boolean | undefined)[]) => on.reduce<number>((all, bit, i) => all | (bit ? 1 << i : 0), 0);
+
+export function writeMaterial(w: MaterialWriter, material: AnyMaterial, ctx: MaterialContext): void {
+    const issue = (at: string, message: string) => materialIssue(ctx.report, ctx.at.node, at, message);
+    const unknown = materialKindIssue3D(material.type);
+    if (unknown) issue("type", unknown);
+    if (unknown || isLitMaterial3D(material as Material3D)) {
+        const lit = resolveLitMaterial3D(material as LitMaterial3D);
+        for (const { at, message } of lit.issues) issue(at, message);
+        writeCommon(w, SHADING[lit.shading], material as LitMaterial3D, lit.color, lit.opacity, { flat: lit.flat });
+        writeLit(w, lit, ctx);
+        return;
+    }
+    const m = material as Exclude<AnyMaterial, LitMaterial3D>;
+    writeCommon(w, KIND[m.type], m as MaterialCommon3D, "color" in m ? m.color : undefined, "opacity" in m ? m.opacity : undefined, {
+        flat: m.type === "normal" && m.flat === true,
+        steady: m.type === "points" && m.sizeAttenuation === false,
+        dashed: m.type === "lineDashed",
+    });
+    if (m.type === "points") w.f(m.size);
+    if (m.type === "lineDashed") { w.f(m.dashSize); w.f(m.gapSize); w.f(m.scale); }
+    if (m.type === "sprite") w.f(m.rotation);
+    if (m.type === "points" || m.type === "sprite") writeOwnPicture(w, m.map, ctx);
+    if (m.type === "surface" || m.type === "volume") {
+        const s = m as SurfaceMaterial3D | VolumeMaterial3D;
+        ctx.shaders.shader(s.type, s, ctx.at);
+        w.u(s.type === "surface" && s.mirror ? 1 : 0);
+        w.f(s.type === "surface" ? s.reach : undefined);
+        w.u(s.type === "volume" ? s.steps ?? 64 : 0);
+    }
+}
+
+/** Says what is wrong with a node's material, once: a mesh's parts are made of what it is, mistakes and all. */
+export function materialIssue({ issues }: MaterialContext["report"], node: string, at: string, message: string): void {
+    const feature = `material:${at}`;
+    if (issues?.some((said) => said.feature === feature && said.message === message && (said.nodeId ?? "") === node)) return;
+    issues?.push({ kind: "missing", feature, message, ...(node && { nodeId: node }) });
+}
+
+function writeCommon(w: MaterialWriter, kind: number, m: MaterialCommon3D, color: Color | undefined, opacity: number | undefined, own: { flat?: boolean; steady?: boolean; dashed?: boolean }): void {
+    w.u(kind);
+    w.u(bits(
+        m.transparent === true, m.wireframe === true, m.vertexColors === true, own.flat, m.toneMapped === false, m.visible === false, m.depthTest === false,
+        m.depthWrite !== undefined, m.depthWrite === true, m.polygonOffset === true, own.steady, own.dashed,
+    ));
+    w.color(color);
+    w.f(opacity);
+    w.u((FACES[m.faces ?? "front"] ?? 0) | ((BLEND[m.blend ?? "normal"] ?? 0) << 4));
+    w.f(m.alphaTest);
+    if (m.polygonOffset === true) { w.f(depthNudge3D(m.polygonOffsetFactor)); w.f(depthNudge3D(m.polygonOffsetUnits)); }
+}
+
+function writeLit(w: MaterialWriter, m: ResolvedLitMaterial3D, ctx: MaterialContext): void {
+    const lit = m.shading === "lit";
+    const { relief, coat, sheen, glass, brushed, film, mirror, ramp } = m;
+    const maps: Pictures = lit ? { ...m.maps, brushed: brushed.amount !== 0 ? brushed.map : undefined, film: film.amount > 0 ? film.map : undefined } : m.maps;
+    const layers = lit ? m.layers : [];
+    const toon = m.shading === "toon" && isPicture3D(ramp) && ctx.textures !== undefined;
+    const groups = {
+        maps: PICTURES.some((k) => maps[k] !== undefined),
+        relief: maps.normal !== undefined || maps.occlusion !== undefined || maps.height !== undefined,
+        coat: lit && coat.amount > 0,
+        sheen: lit && sheen.amount > 0,
+        glass: lit && glass.amount > 0,
+        brushed: lit && brushed.amount !== 0,
+        film: lit && film.amount > 0,
+        mirror: lit && mirror.amount > 0,
+        layers: layers.length > 0,
+        ramp: toon,
+    };
+    w.f(m.roughness);
+    w.f(m.metalness);
+    w.color(m.emission);
+    w.f(m.emissionStrength);
+    w.f(m.environment);
+    w.f(m.ior);
+    w.u(bits(...Object.values(groups)));
+    if (groups.maps) writeMaps(w, maps, m.placement, m.wrap, ctx);
+    if (groups.relief) { w.f(relief.normal); w.f(relief.occlusion); w.f(relief.height); w.f(relief.level); }
+    if (groups.coat) { w.f(coat.amount); w.f(coat.roughness); }
+    if (groups.sheen) { w.color(sheen.color); w.f(sheen.amount); w.f(sheen.roughness); }
+    if (groups.glass) { w.f(glass.amount); w.f(glass.thickness); w.color(glass.tint); w.f(glass.tint === undefined ? 0 : glass.tintDepth); }
+    if (groups.brushed) { w.f(brushed.amount); w.f(brushed.angle); }
+    if (groups.film) { w.f(film.amount); w.f(film.ior); w.f(film.thickness[0]); w.f(film.thickness[1]); }
+    if (groups.mirror) { w.f(mirror.amount); w.f(mirror.fade); }
+    if (groups.layers) writeLayers(w, layers, ctx);
+    if (toon) writePicture(w, ramp, "data", ctx.textures);
+}
+
+/** Where the pictures of `material` lie on uvs: whether it needs any, and whether it measures them. */
+export function uvsOf(material: AnyMaterial): { readonly read: boolean; readonly measured: boolean } {
+    if (!isLitMaterial3D(material as Material3D)) return { read: false, measured: false };
+    const { maps, brushed, film, placement } = resolveLitMaterial3D(material as LitMaterial3D);
+    const read = placement.projection === "uv" && [...Object.values(maps), brushed.map, film.map].some(isPicture3D);
+    return { read, measured: read && placement.size !== null };
+}
+
+/** The pictures of a material, in the renderer's order. */
+const PICTURES = ["color", "normal", "emission", "height", "occlusion", "roughness", "metalness", "opacity", "brushed", "film"] as const;
+type Pictures = { readonly [K in (typeof PICTURES)[number]]?: Texture3D };
+/** What may be noise, in the renderer's order. */
+const NOISY = ["color", "roughness", "normal", "height"] as const;
+
+function texelsOf(key: (typeof PICTURES)[number], texture: Exclude<Texture3D, NoiseTexture3D>): Texels {
+    if (key === "color" || key === "emission") return colorTexels(texture);
+    return key === "normal" ? "normal" : "data";
+}
+
+/** Where the pictures lie, those there are, and what is noise. */
+function writeMaps(w: MaterialWriter, maps: Pictures, place: MaterialPlacement3D, wrap: "clamp" | "repeat", { textures, report }: MaterialContext): void {
+    w.u(PROJECTION[place.projection] | (place.size && place.projection === "uv" ? 16 : 0));
+    writeRows(w, place);
+    w.f(place.sharpness);
+    const given = PICTURES.map((key) => (isPicture3D(maps[key]) ? { key, texture: maps[key] } : undefined));
+    if (!textures && given.some(Boolean)) report.unsupported.add("texture:map");
+    w.u(textures ? bits(...given.map(Boolean)) : 0);
+    if (textures) for (const p of given) if (p) writePicture(w, p.texture, texelsOf(p.key, p.texture), textures, wrap);
+    const noises = NOISY.map((key) => (isNoiseTexture3D(maps[key]) ? maps[key] : undefined));
+    w.u(bits(...noises.map(Boolean)));
+    for (const n of noises) if (n) { w.f(n.scale ?? 4); w.f(n.octaves ?? 4); w.f(n.seed ?? 0); w.f(NOISE_KIND[n.noise] ?? 0); }
+    if (noises[0]) { w.color(noises[0].colors?.[0]); w.color(noises[0].colors?.[1]); }
+}
+
+/** From uvs, or a projection's metres, to tiles: rows of a 3x2, as three's `Texture.matrix` has them. */
+function writeRows(w: MaterialWriter, { size, repeat, offset: [tx, ty], rotation, center: [cx, cy] }: Omit<MaterialPlacement3D, "projection" | "sharpness">): void {
+    const [sx, sy] = size ? [1 / size[0], 1 / size[1]] : repeat;
+    const r = (rotation * Math.PI) / 180;
+    const c = Math.cos(r), s = Math.sin(r);
+    w.f(sx * c); w.f(sx * s); w.f(-sx * (c * cx + s * cy) + cx + tx);
+    w.f(-sy * s); w.f(sy * c); w.f(-sy * (-s * cx + c * cy) + cy + ty);
+}
+
+const pair = (v: unknown, d: number): [number, number] => {
+    if (v === undefined) return [d, d];
+    if (Array.isArray(v)) return [v[0] ?? d, v[1] ?? d];
+    const { x = d, y = d } = v as { x?: number; y?: number };
+    return [x, y];
+};
+
+/** Where a picture that is no material's lies: as it says itself. */
+function placeOf(texture: Texture3D): MaterialPlacement3D {
+    const t = (typeof texture === "string" ? {} : texture) as { repeat?: unknown; offset?: unknown; rotation?: number; center?: unknown };
+    return { projection: "uv", size: null, repeat: pair(t.repeat, 1), offset: pair(t.offset, 0), rotation: t.rotation ?? 0, center: pair(t.center, 0), sharpness: 4 };
+}
+
+/** A sprite's or a point's one picture. */
+function writeOwnPicture(w: MaterialWriter, map: Texture3D | undefined, ctx: MaterialContext): void {
+    w.u(map ? 1 : 0);
+    if (map) writeMaps(w, { color: map }, placeOf(map), "clamp", ctx);
+}
+
+/** Bottom first: where and pattern, strength, spread, scale, seed, the picture and its place, the colour change, roughness, metal. */
+function writeLayers(w: MaterialWriter, layers: readonly ResolvedMaterialLayer3D[], { textures, report }: MaterialContext): void {
+    w.u(layers.length);
+    for (const l of layers) {
+        w.u(WHERE[l.where] | (PATTERN[l.pattern] << 4));
+        w.f(l.strength);
+        w.f(l.spread);
+        w.f(l.scale);
+        w.f(l.seed);
+        const picture = isPicture3D(l.picture) ? l.picture : undefined;
+        if (picture && !textures) report.unsupported.add("texture:map");
+        w.u(picture && textures ? 1 : 0);
+        if (picture && textures) {
+            writePicture(w, picture, "data", textures, "repeat");
+            writeRows(w, placeOf(picture));
+        }
+        w.color(l.color?.color);
+        w.f(l.color?.amount ?? 0);
+        w.f(l.roughness);
+        w.f(l.metal);
+    }
+}

@@ -11,7 +11,7 @@ import type { Vector3 } from "@/render3d/vector3";
 export interface ModelInfo3D {
     /** At rest, in the model's own space. */
     bounds: Box3 | null;
-    /** Every name a model op's `override` needs to repaint all of it, with the material each now has. */
+    /** Every name a model op's `parts` need to repaint all of it, with the material each now has. */
     materials: Readonly<Record<string, Material3D>>;
 }
 
@@ -60,7 +60,7 @@ export function sceneParts3D(scene: Scene3D, lookups: SceneLookups3D = {}): Scen
 
 function shows(op: Scene3DOp): boolean {
     if (!("material" in op)) return true;
-    const materials = (Array.isArray(op.material) ? op.material : [op.material]) as readonly Material3D[];
+    const materials: Material3D[] = [op.material as Material3D, ...("parts" in op ? Object.values(op.parts ?? {}) : [])];
     return materials.some((m) => m.type !== "shadow" && m.visible !== false);
 }
 

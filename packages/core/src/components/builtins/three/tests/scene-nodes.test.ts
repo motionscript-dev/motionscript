@@ -27,7 +27,8 @@ function recordingScope() {
     const scope = {
         image: (src: string) => declared.push(`image:${src}`),
         subtree: () => declared.push('subtree'),
-        loader: (key: string) => declared.push(`loader:${key}`),
+        // What there is to compile is `looks.test.ts`'s.
+        loader: (key: string) => key.startsWith('look3d:') || declared.push(`loader:${key}`),
     } as unknown as AssetScope;
     return { scope, declared };
 }

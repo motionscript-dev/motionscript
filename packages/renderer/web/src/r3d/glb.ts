@@ -1,10 +1,9 @@
 // A recorded scene's meshes as a GLB file: every part of a mesh with its own material, for another 3D program.
 
 import {
-    evaluateParametric, identity4, multiply4, parseColor, solidOf, transformMatrix4,
-    type BufferGeometry3D, type Color, type Geometry3D, type Material3D, type Matrix4, type Scene3D, type Solid,
+    evaluateParametric, identity4, isLitMaterial3D, multiply4, parseColor, partMaterial3D, resolveLitMaterial3D, solidOf, transformMatrix4,
+    type BufferGeometry3D, type Color, type Geometry3D, type LitMaterial3D, type Material3D, type MaterialCommon3D, type Matrix4, type Scene3D, type Solid,
 } from "@motionscript/core";
-import { meshMaterials } from "./solids";
 
 export interface GlbOptions {
     /** Places in `scene.ops()` to leave out. */
@@ -45,8 +44,8 @@ export function glbOf(scene: Scene3D, { omit, solid }: GlbOptions): GlbFile {
             left.add(op.geometry.type === "solid" ? "a solid that could not be built" : `${op.geometry.type} geometry`);
             return;
         }
-        const { base, parts } = meshMaterials(op.geometry, op.material, op.parts);
-        const mesh = out.mesh(g, base, new Map(parts), left);
+        const parts = new Map(Object.entries(op.parts ?? {}).map(([name, part]) => [name, partMaterial3D(op.material, part)]));
+        const mesh = out.mesh(g, op.material, parts, left);
         if (mesh === null) return;
         const world = multiply4(scope.matrix, transformMatrix4(op.transform, scope.matrix));
         const places = op.kind === "mesh" ? [world] : op.instances.map((t) => multiply4(world, transformMatrix4(t, null)));
@@ -110,41 +109,53 @@ class Glb {
     }
 
     private material(given: Material3D, name: string, left: Set<string>): number {
-        const m = given as unknown as Record<string, unknown>;
-        const n = (key: string, unset = 0) => (typeof m[key] === "number" ? (m[key] as number) : unset);
-        const [r, g, b, a] = linear(m.color as Color | undefined);
-        const opacity = a * n("opacity", 1);
-        const extensions: Json = {};
-        const lit = m.type === "standard" || m.type === "physical";
-        if (m.type === "basic") extensions.KHR_materials_unlit = {};
-        const of: Json = {
-            ...(name && { name }),
-            pbrMetallicRoughness: { baseColorFactor: [r, g, b, opacity], metallicFactor: lit ? n("metalness") : 0, roughnessFactor: lit ? n("roughness", 1) : 1 },
-            ...(opacity < 1 && { alphaMode: "BLEND" }),
-            ...(m.faces === "both" && { doubleSided: true }),
-        };
-        if (m.emission !== undefined) {
-            const [er, eg, eb] = linear(m.emission as Color);
-            of.emissiveFactor = [er, eg, eb];
-            const strength = n("emissionStrength", 1);
-            if (strength !== 1) extensions.KHR_materials_emissive_strength = { emissiveStrength: strength };
-        }
-        if (m.type === "physical") {
-            if (n("transmission") > 0) extensions.KHR_materials_transmission = { transmissionFactor: n("transmission") };
-            if (n("clearcoat") > 0) extensions.KHR_materials_clearcoat = { clearcoatFactor: n("clearcoat"), clearcoatRoughnessFactor: n("clearcoatRoughness") };
-            if (m.ior !== undefined) extensions.KHR_materials_ior = { ior: m.ior };
-        }
-        if (Object.keys(extensions).length > 0) of.extensions = extensions;
-        if (Object.keys(m).some((k) => /map$/i.test(k) && m[k] !== undefined)) left.add("the pictures on its materials");
-        if (Array.isArray(m.layers) && m.layers.length > 0) left.add("the layers of its materials");
-        if (m.type === "shader") left.add("shader materials, which are plain here");
+        const of: Json = { ...(name && { name }), ...(isLitMaterial3D(given) ? this.lit(given, left) : plain(given, left)) };
         const key = JSON.stringify(of);
         const known = this.known.get(key);
         if (known !== undefined) return known;
-        for (const used of Object.keys(extensions)) this.extensions.add(used);
+        for (const used of Object.keys((of.extensions ?? {}) as Json)) this.extensions.add(used);
         const id = this.materials.push(of) - 1;
         this.known.set(key, id);
         return id;
+    }
+
+    /** Every group of a lit material that glTF has a word for. */
+    private lit(given: LitMaterial3D, left: Set<string>): Json {
+        const m = resolveLitMaterial3D(given);
+        const { coat, sheen, glass, brushed, film } = m;
+        const lit = m.shading !== "unlit";
+        const extensions: Json = {};
+        const [r, g, b, a] = linear(m.color);
+        const opacity = a * (m.opacity ?? 1);
+        // A thin pane takes the whole tint, for which glTF has no volume.
+        const pane = lit && glass.amount > 0 && glass.thickness === 0 && glass.tint !== undefined ? linear(glass.tint) : [1, 1, 1];
+        const out: Json = {
+            pbrMetallicRoughness: { baseColorFactor: [r * pane[0], g * pane[1], b * pane[2], opacity], metallicFactor: lit ? m.metalness : 0, roughnessFactor: lit ? m.roughness : 1 },
+            ...surfaceOf(given, opacity < 1, left),
+        };
+        if (!lit) extensions.KHR_materials_unlit = {};
+        else {
+            if (m.emission !== undefined) {
+                out.emissiveFactor = linear(m.emission).slice(0, 3);
+                if (m.emissionStrength !== 1) extensions.KHR_materials_emissive_strength = { emissiveStrength: m.emissionStrength };
+            }
+            if (m.ior !== 1.5) extensions.KHR_materials_ior = { ior: m.ior };
+            if (coat.amount > 0) extensions.KHR_materials_clearcoat = { clearcoatFactor: coat.amount, clearcoatRoughnessFactor: coat.roughness };
+            if (sheen.amount > 0) extensions.KHR_materials_sheen = { sheenColorFactor: linear(sheen.color).slice(0, 3).map((c) => c * sheen.amount), sheenRoughnessFactor: sheen.roughness };
+            if (glass.amount > 0) {
+                extensions.KHR_materials_transmission = { transmissionFactor: glass.amount };
+                if (glass.thickness > 0) extensions.KHR_materials_volume = { thicknessFactor: glass.thickness, ...(glass.tint !== undefined && { attenuationColor: linear(glass.tint).slice(0, 3), attenuationDistance: glass.tintDepth }) };
+            }
+            if (brushed.amount !== 0) extensions.KHR_materials_anisotropy = { anisotropyStrength: Math.abs(brushed.amount), anisotropyRotation: ((brushed.angle + (brushed.amount < 0 ? 90 : 0)) * Math.PI) / 180 };
+            if (film.amount > 0) extensions.KHR_materials_iridescence = { iridescenceFactor: film.amount, iridescenceIor: film.ior, iridescenceThicknessMinimum: film.thickness[0], iridescenceThicknessMaximum: film.thickness[1] };
+            if (m.shading === "toon") left.add("the bands of toon shading");
+            if (m.mirror.amount > 0) left.add("mirrors");
+            if (m.layers.length > 0) left.add("the layers of its materials");
+            if (m.environment !== 1) left.add("how much of the surroundings its materials take");
+        }
+        if ([...Object.values(m.maps), brushed.map, film.map].some((map) => map !== undefined)) left.add("the pictures on its materials");
+        if (Object.keys(extensions).length > 0) out.extensions = extensions;
+        return out;
     }
 
     private floats(values: ArrayLike<number>, size: 2 | 3, bounded = false): number {
@@ -213,6 +224,22 @@ function partRuns(parts: NonNullable<BufferGeometry3D["parts"]>, count: number):
     }
     put("", done, count);
     return out;
+}
+
+/** What any surface is, whatever it is made of. */
+function surfaceOf(m: MaterialCommon3D, seeThrough: boolean, left: Set<string>): Json {
+    if (m.blend !== undefined && m.blend !== "normal" && m.blend !== "none") left.add("blend modes");
+    if (m.wireframe) left.add("wireframes, which are whole here");
+    return {
+        ...((seeThrough || m.transparent) ? { alphaMode: "BLEND" } : m.alphaTest ? { alphaMode: "MASK", alphaCutoff: m.alphaTest } : {}),
+        ...(m.faces === "both" && { doubleSided: true }),
+    };
+}
+
+/** A surface that isn't a lit one: a program, or a view for debugging. */
+function plain(m: Exclude<Material3D, LitMaterial3D>, left: Set<string>): Json {
+    left.add(m.type === "surface" ? "shader materials, which are plain here" : `the "${m.type}" material, which is plain here`);
+    return { pbrMetallicRoughness: { baseColorFactor: [1, 1, 1, m.opacity ?? 1], metallicFactor: 0, roughnessFactor: 1 }, ...surfaceOf(m, (m.opacity ?? 1) < 1, left) };
 }
 
 function linear(color: Color | undefined): [number, number, number, number] {

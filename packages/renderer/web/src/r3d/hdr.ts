@@ -81,6 +81,25 @@ export function decodeHdr(bytes: Uint8Array): FloatImage {
     return { width, height, data };
 }
 
+/** The most a half float holds. */
+const HALF_MAX = 65504;
+
+/**
+ * `image` with nothing in it that isn't an amount of light, in place: a renderer writes a sun as infinite, and a bad
+ * pixel as NaN or below zero, and one of them would be in every sum over the picture.
+ */
+export function lightOnly(image: FloatImage): FloatImage {
+    const { data } = image;
+    let most = HALF_MAX;
+    for (let i = 0; i < data.length; i++) if (data[i]! > most && data[i]! < Infinity) most = data[i]!;
+    for (let i = 0; i < data.length; i++) {
+        const v = data[i]!;
+        if (!(v >= 0)) data[i] = 0;
+        else if (v === Infinity) data[i] = most;
+    }
+    return image;
+}
+
 /** A half float's value. */
 export function fromHalf(h: number): number {
     const s = h & 0x8000 ? -1 : 1, e = (h >> 10) & 31, m = h & 1023;
@@ -94,7 +113,7 @@ const f32 = new Float32Array(1), u32 = new Uint32Array(f32.buffer);
 /** `v` as a half float, held within its finite range. */
 export function toHalf(v: number): number {
     if (v !== v) return 0;
-    f32[0] = Math.max(-65504, Math.min(65504, v));
+    f32[0] = Math.max(-HALF_MAX, Math.min(HALF_MAX, v));
     const x = u32[0], s = (x >>> 16) & 0x8000, e = ((x >>> 23) & 255) - 112, m = x & 0x7fffff;
     if (e <= 0) return e < -10 ? s : s | ((((m | 0x800000) >> (13 - e)) + 1) >> 1);
     // A mantissa that rounds over carries into the exponent, as it should.

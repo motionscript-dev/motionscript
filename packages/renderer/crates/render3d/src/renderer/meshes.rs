@@ -31,9 +31,16 @@ pub(super) struct GpuGeom {
     pub(super) bounds: Option<(Vec3, Vec3)>,
     pub(super) sphere: (Vec3, f32),
     pub(super) used: u64,
-    /// Why there is nothing in it.
-    pub(super) error: Option<String>,
+    /// Why there is nothing in it, or not all of it.
+    pub(super) flaw: Option<String>,
     pub(super) deform: Option<DeformSource>,
+}
+
+/// How a geometry's uvs lie on it (`charts::Lay` per vertex), beside it: only what a material asks for is measured.
+pub(super) struct GpuLaid {
+    pub(super) buf: wgpu::Buffer,
+    pub(super) used: u64,
+    pub(super) flaw: Option<String>,
 }
 
 impl Renderer3D {
@@ -93,9 +100,10 @@ impl Renderer3D {
         }
     }
 
-    pub(super) fn build_mesh(desc: &GeometryDesc) -> MeshData {
+    /// `triangles`: drawn as such, so what can't be is left out.
+    pub(super) fn build_mesh(desc: &GeometryDesc, triangles: bool) -> MeshData {
         match desc {
-            GeometryDesc::Shape(shape) => MeshData::of_shape(shape).unwrap_or_else(|e| MeshData { error: Some(e), ..Default::default() }),
+            GeometryDesc::Shape(shape) => MeshData::of_shape(shape).unwrap_or_else(|e| MeshData { flaw: Some(e), ..Default::default() }),
             GeometryDesc::Volume(size) => {
                 let corners: Vec<Vec3> = (0..8).map(|i| Vec3::new((i & 1) as f32 - 0.5, (i >> 1 & 1) as f32 - 0.5, (i >> 2) as f32 - 0.5) * *size).collect();
                 // Two triangles a side, facing out.
@@ -121,8 +129,14 @@ impl Renderer3D {
                     groups: b.parts.clone(),
                     ..Default::default()
                 };
+                if let Some(nn) = &b.normals {
+                    m.normals = nn.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
+                }
+                if triangles {
+                    m.flaw = m.sound();
+                }
                 match &b.normals {
-                    Some(nn) => m.normals = nn.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect(),
+                    Some(_) => {}
                     None if b.compute_normals => m.compute_normals(),
                     None => m.normals = vec![[0.0; 3]; n],
                 }
@@ -136,12 +150,12 @@ impl Renderer3D {
                 ..Default::default()
             },
             GeometryDesc::Edges { source, .. } | GeometryDesc::Wireframe { source } => {
-                let of = Self::build_mesh(source);
+                let of = Self::build_mesh(source, true);
                 let lines = match desc {
                     GeometryDesc::Edges { threshold, .. } => geometry::edges(&of, *threshold),
                     _ => geometry::wireframe(&of),
                 };
-                MeshData { error: of.error, ..lines }
+                MeshData { flaw: of.flaw, ..lines }
             }
             GeometryDesc::Unsupported(_) | GeometryDesc::Ref(_) | GeometryDesc::Gpu { .. } => MeshData::default(),
         }
@@ -217,35 +231,79 @@ impl Renderer3D {
         out
     }
 
-    pub(super) fn ensure_geometry(&mut self, desc: &GeometryDesc, mode: Mode) -> u64 {
+    /// `desc` on the GPU, and where `unit` says how long its units are, how its uvs lie on it.
+    pub(super) fn ensure_geometry(&mut self, desc: &GeometryDesc, mode: Mode, unit: Option<Vec3>) -> (u64, Option<u64>) {
+        let defs = std::mem::take(&mut self.defs);
+        let keys = self.ensure_geometry_of(&defs, desc, mode, unit);
+        self.defs = defs;
+        keys
+    }
+
+    fn ensure_geometry_of(&mut self, defs: &HashMap<u32, GeometryDesc>, desc: &GeometryDesc, mode: Mode, unit: Option<Vec3>) -> (u64, Option<u64>) {
         // A def is keyed by its id alone (its content never changes); one
         // that never arrived draws nothing under a key of its own.
-        let def = match desc {
-            GeometryDesc::Ref(id) => self.defs.get(id),
+        let id = match desc {
+            GeometryDesc::Ref(id) => Some(*id),
             _ => None,
         };
-        let key = match (desc, def) {
-            (GeometryDesc::Ref(id), None) => Self::geometry_key(&GeometryDesc::Unsupported(u32::MAX - *id), mode),
+        let def = id.and_then(|id| defs.get(&id));
+        let key = match (id, def) {
+            (Some(id), None) => Self::geometry_key(&GeometryDesc::Unsupported(u32::MAX - id), mode),
             _ => Self::geometry_key(desc, mode),
         };
+        let build = || Self::build_mesh(def.unwrap_or(desc), matches!(mode, Mode::Tri | Mode::Wire));
+        let mut built = None;
         if let Some(g) = self.geoms.get_mut(&key) {
             g.used = self.frame_no;
-            if let (Some(e), GeometryDesc::Ref(id)) = (&g.error, desc) {
-                self.shape_errors.push((*id, e.clone()));
+        } else {
+            let m = build();
+            let g = self.new_geometry(def.unwrap_or(desc), &m, mode);
+            self.geoms.insert(key, g);
+            built = Some(m);
+        }
+        self.shape_errors.extend(self.geoms[&key].flaw.as_ref().map(|e| (id.unwrap_or(0), e.clone())));
+        let Some(unit) = unit else { return (key, None) };
+
+        let laid = {
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            (key, unit.to_array().map(f32::to_bits)).hash(&mut h);
+            h.finish()
+        };
+        if let Some(l) = self.laid.get_mut(&laid) {
+            l.used = self.frame_no;
+            return (key, Some(laid));
+        }
+        // The host sees by itself that there are none.
+        let uvless = matches!(def.unwrap_or(desc), GeometryDesc::Buffer(b) if b.uvs.is_none());
+        let measured = charts::measure(&built.unwrap_or_else(build), unit);
+        let data: &[u8] = bytemuck::cast_slice(&measured.verts);
+        let buf = match self.spare_laid.iter().position(|b| b.size() == padded_size(data)) {
+            Some(i) => {
+                let b = self.spare_laid.swap_remove(i);
+                fill_buffer(&self.queue, &b, data);
+                b
             }
-            return key;
-        }
-        let mut m = Self::build_mesh(def.unwrap_or(desc));
-        let error = m.error.take();
-        if let (Some(e), GeometryDesc::Ref(id)) = (&error, desc) {
-            self.shape_errors.push((*id, e.clone()));
-        }
-        if mode == Mode::Points {
-            m = Self::point_quads(&m);
-        }
-        if matches!(mode, Mode::LineStrip | Mode::LineLoop | Mode::LineSegments) {
-            Self::line_distances(&mut m, mode);
-        }
+            None => init_buffer(&self.device, &self.queue, "r3d-laid", data, wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE),
+        };
+        self.laid.insert(laid, GpuLaid { buf, used: self.frame_no, flaw: measured.flaw().filter(|_| !uvless) });
+        (key, Some(laid))
+    }
+
+    fn new_geometry(&mut self, desc: &GeometryDesc, built: &MeshData, mode: Mode) -> GpuGeom {
+        let lines;
+        let m = match mode {
+            Mode::Points => {
+                lines = Self::point_quads(built);
+                &lines
+            }
+            Mode::LineStrip | Mode::LineLoop | Mode::LineSegments => {
+                let mut l = built.clone();
+                Self::line_distances(&mut l, mode);
+                lines = l;
+                &lines
+            }
+            Mode::Tri | Mode::Wire => built,
+        };
         let mut verts: Vec<f32> = Vec::with_capacity(m.positions.len() * 8);
         for i in 0..m.positions.len() {
             verts.extend_from_slice(&m.positions[i]);
@@ -257,7 +315,7 @@ impl Renderer3D {
             None => vec![1.0; m.positions.len() * 3],
         };
         let (indices, groups) = if mode.lines() {
-            (Self::line_indices(&m, mode), Vec::new())
+            (Self::line_indices(m, mode), Vec::new())
         } else {
             (m.indices.clone().unwrap_or_else(|| (0..m.vertex_count()).collect()), m.groups.clone())
         };
@@ -281,7 +339,7 @@ impl Renderer3D {
                 )
             }
         };
-        let g = GpuGeom {
+        GpuGeom {
             vbuf,
             cbuf,
             ibuf,
@@ -291,15 +349,13 @@ impl Renderer3D {
             bounds: m.bounds(),
             sphere: m.bounding_sphere(),
             used: self.frame_no,
-            error,
+            flaw: built.flaw.clone(),
             // Points are copied into quads, so their vertices are no longer the geometry's.
-            deform: match def.unwrap_or(desc) {
+            deform: match desc {
                 GeometryDesc::Buffer(b) if mode != Mode::Points => DeformSource::new(&self.device, &self.queue, b),
                 _ => None,
             },
-        };
-        self.geoms.insert(key, g);
-        key
+        }
     }
 }
 

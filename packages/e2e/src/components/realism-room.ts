@@ -10,11 +10,11 @@ export const RealRoom = component3d({
     render: (ctx) => {
         ctx.environment(Env.studio({ intensity: 0.35 }));
         const g3 = new Graphics3D();
-        const paint = Mat.standard({ color: '#e8e4dc', roughness: 0.92 });
-        const red = Mat.standard({ color: '#c22a1f', roughness: 0.85 });
-        const wood = Mat.standard({ color: '#8a5a34', roughness: 0.45 });
-        const dark = Mat.standard({ color: '#2b2c30', roughness: 0.5 });
-        const trim = Mat.standard({ color: '#f2efe8', roughness: 0.4 });
+        const paint = Mat.lit({ fill: '#e8e4dc', roughness: 0.92 });
+        const red = Mat.lit({ fill: '#c22a1f', roughness: 0.85 });
+        const wood = Mat.lit({ fill: '#8a5a34', roughness: 0.45 });
+        const dark = Mat.lit({ fill: '#2b2c30', roughness: 0.5 });
+        const trim = Mat.lit({ fill: '#f2efe8', roughness: 0.4 });
         const box = (size: [number, number, number], position: [number, number, number], material = paint) =>
             g3.box({ width: size[0], height: size[1], depth: size[2], position, material });
 
@@ -23,7 +23,7 @@ export const RealRoom = component3d({
         const next = random(7);
         g3.instances(
             Solid.box({ width: 0.395, height: 0.03, depth: 7 }),
-            Mat.standard({ color: '#ffffff', roughness: 0.38 }),
+            Mat.lit({ fill: '#ffffff', roughness: 0.38 }),
             Array.from({ length: 20 }, (_, i) => ({ position: [-3.8 + i * 0.4, -0.015, 0] as const })),
             { colors: Array.from({ length: 20 }, () => (['#a9784a', '#9c6c41', '#b58556', '#946238'] as const)[Math.floor(next() * 4)]!) },
         );
@@ -43,13 +43,13 @@ export const RealRoom = component3d({
         box([0.35, 0.05, 2.4], [3.9, 0.98, -0.3], trim);
 
         // Rug, picture and a shelf.
-        box([3.6, 0.02, 2.6], [0.4, 0.012, -0.7], Mat.standard({ color: '#d9cfb8', roughness: 1 }));
+        box([3.6, 0.02, 2.6], [0.4, 0.012, -0.7], Mat.lit({ fill: '#d9cfb8', roughness: 1 }));
         box([1.8, 1.2, 0.06], [-1.2, 2, -3.46], dark);
-        box([1.62, 1.02, 0.02], [-1.2, 2, -3.42], Mat.standard({ color: '#3d74a8', roughness: 0.3 }));
+        box([1.62, 1.02, 0.02], [-1.2, 2, -3.42], Mat.lit({ fill: '#3d74a8', roughness: 0.3 }));
         box([1.8, 0.05, 0.3], [1.9, 1.7, -3.35], wood);
         for (let i = 0; i < 9; i++) {
             const height = 0.28 + next() * 0.16;
-            box([0.07, height, 0.2], [1.2 + i * 0.085, 1.725 + height / 2, -3.35], Mat.standard({ color: (['#2f5d50', '#b9472f', '#d8a13a', '#34405c'] as const)[i % 4]!, roughness: 0.6 }));
+            box([0.07, height, 0.2], [1.2 + i * 0.085, 1.725 + height / 2, -3.35], Mat.lit({ fill: (['#2f5d50', '#b9472f', '#d8a13a', '#34405c'] as const)[i % 4]!, roughness: 0.6 }));
         }
 
         // Table.
@@ -61,10 +61,10 @@ export const RealRoom = component3d({
         });
         for (let i = 0; i < 5; i++) {
             const lean = (next() - 0.5) * 0.3;
-            rod(g3, [0.1, 1.1, -0.8], [0.1 + lean, 1.55 + next() * 0.2, -0.8 + (next() - 0.5) * 0.25], 0.006, Mat.standard({ color: '#4d6b3a', roughness: 0.7 }));
+            rod(g3, [0.1, 1.1, -0.8], [0.1 + lean, 1.55 + next() * 0.2, -0.8 + (next() - 0.5) * 0.25], 0.006, Mat.lit({ fill: '#4d6b3a', roughness: 0.7 }));
         }
-        box([0.42, 0.05, 0.3], [1.15, 0.815, -0.55], Mat.standard({ color: '#2f5d50', roughness: 0.6 }));
-        box([0.38, 0.05, 0.27], [1.14, 0.866, -0.56], Mat.standard({ color: '#d8a13a', roughness: 0.6 }));
+        box([0.42, 0.05, 0.3], [1.15, 0.815, -0.55], Mat.lit({ fill: '#2f5d50', roughness: 0.6 }));
+        box([0.38, 0.05, 0.27], [1.14, 0.866, -0.56], Mat.lit({ fill: '#d8a13a', roughness: 0.6 }));
         g3.sphere({ radius: 0.09, position: [0.62, 0.88, -0.45], fill: '#c9481f', roughness: 0.35 });
         g3.cylinder({ radius: 0.07, height: 0.14, position: [0.95, 0.96, -0.55], fill: '#3b5f8a', roughness: 0.2 });
 
@@ -89,7 +89,7 @@ export const RealRoom = component3d({
         // A floor lamp in the back corner: thin pole, small shade.
         rod(g3, [-3.3, 0, -2.9], [-3.3, 1.9, -2.9], 0.02, dark);
         g3.cylinder({ radius: 0.18, height: 0.03, position: [-3.3, 0.015, -2.9], material: dark });
-        g3.cone({ radius: 0.32, height: 0.36, capped: false, position: [-3.3, 2.02, -2.9], fill: '#e9dcc0', roughness: 0.8, faces: 'both' });
+        g3.cone({ radius: 0.32, height: 0.36, capped: false, position: [-3.3, 2.02, -2.9], fill: '#e9dcc0', roughness: 0.8, material: { faces: 'both' } });
 
         ctx.draw(g3);
     },

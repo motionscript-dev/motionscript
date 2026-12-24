@@ -29,9 +29,9 @@ export default scene((stage) => {
         post: [{ type: 'bloom', threshold: 0.9, strength: 0.5 }],
         children: [
             el(Plane3D, { width: 30, height: 30, rotation: [-90, 0, 0], position: [0, -0.6, 0], fill: '#7a7f86' }),
-            el(Sphere3D, { radius: 1, position: [-3.6, 0.4, 0], fill: '#ffffff', roughness: 0.05, transmission: 1, transmissionDepth: 1.2, ior: 1.5, tint: '#8fd0c0' }),
-            el(Sphere3D, { radius: 1, position: [-1.2, 0.4, 0], fill: '#b3202a', roughness: 0.6, clearcoat: 1, clearcoatRoughness: 0.05 }),
-            el(Sphere3D, { radius: 1, position: [1.2, 0.4, 0], fill: '#4f8bd6', toon: true }),
+            el(Sphere3D, { radius: 1, position: [-3.6, 0.4, 0], fill: '#ffffff', roughness: 0.05, material: { glass: { thickness: 1.2, tint: '#8fd0c0' } } }),
+            el(Sphere3D, { radius: 1, position: [-1.2, 0.4, 0], fill: '#b3202a', roughness: 0.6, material: { coat: { roughness: 0.05 } } }),
+            el(Sphere3D, { radius: 1, position: [1.2, 0.4, 0], fill: '#4f8bd6', material: { shading: 'toon' } }),
             el(Sphere3D, { radius: 1, position: [3.6, 0.4, 0], surface: { source: CHECK, uniforms: { tint: [0.1, 0.35, 0.2] } } }),
         ],
     }));

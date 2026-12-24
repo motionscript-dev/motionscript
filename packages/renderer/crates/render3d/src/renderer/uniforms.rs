@@ -82,20 +82,26 @@ pub(super) struct DrawU {
     pub(super) emissive: [f32; 4],
     pub(super) pbr: [f32; 4],
     pub(super) flags: [u32; 4],
-    /// Phong specular (linear rgb), shininess.
-    pub(super) spec: [f32; 4],
-    /// The map's uv transform, two rows of a 3x2.
+    /// Where the pictures lie, two rows of a 3x2; w the normal map's strength, the occlusion's.
     pub(super) map0: [f32; 4],
     pub(super) map1: [f32; 4],
-    /// Physical: clearcoat, clearcoat roughness, transmission, thickness.
+    /// Coat, its roughness, glass, its thickness.
     pub(super) layer0: [f32; 4],
-    /// ior, attenuation distance (-1 infinite), dashSize, gapSize.
+    /// ior, the depth its tint is for (0: its thickness), dash (a mesh: its mirror's strength), gap.
     pub(super) layer1: [f32; 4],
-    /// Attenuation colour (linear), dash scale.
+    /// The glass's tint (linear), dash scale.
     pub(super) layer2: [f32; 4],
-    /// The other maps' uv offset and scale.
-    pub(super) maps: [[f32; 4]; 6],
-    pub(super) layers: LayersU,
+    /// The `G_*` bits; each channel's own edges in the surface's pack and the finish's (`Packed::wraps`); the layers.
+    pub(super) feat: [u32; 4],
+    pub(super) sheen: [f32; 4],
+    pub(super) brushed: [f32; 4],
+    pub(super) film: [f32; 4],
+    pub(super) disp: [f32; 4],
+    pub(super) noise: [[f32; 4]; 4],
+    pub(super) noise_lo: [f32; 4],
+    pub(super) noise_hi: [f32; 4],
+    /// How long a unit of the mesh's own space is along each axis (`DrawDesc::unit`).
+    pub(super) unit: [f32; 4],
 }
 
 /// Per instance: model matrix, normal matrix (3 columns), colour.
@@ -119,18 +125,23 @@ pub(super) const F_FLIP_SIDED: u32 = 256;
 pub(super) const F_DOUBLE_SIDED: u32 = 512;
 pub(super) const F_SIZE_ATTENUATION: u32 = 1024;
 pub(super) const F_POINTS: u32 = 2048;
-pub(super) const F_MAP: u32 = 4096;
-pub(super) const F_MAP_FLIP_Y: u32 = 8192;
-pub(super) const F_DASHED: u32 = 16384;
-pub(super) const F_GRADIENT: u32 = 32768;
-pub(super) const F_GRADIENT_FLIP_Y: u32 = 65536;
-/// The other maps' flags, from this bit on, in `MaterialDesc::maps`'s order.
-pub(super) const F_NORMAL_MAP: u32 = 131072;
-
+pub(super) const F_DASHED: u32 = 4096;
+pub(super) const F_MAP: u32 = 8192;
+pub(super) const F_RAMP: u32 = 16384;
+pub(super) const F_NORMAL_MAP: u32 = 32768;
+pub(super) const F_EMISSION_MAP: u32 = 65536;
+pub(super) const F_OCCLUSION: u32 = 131072;
+pub(super) const F_ROUGHNESS: u32 = 262144;
+pub(super) const F_METALNESS: u32 = 524288;
+pub(super) const F_OPACITY: u32 = 1048576;
+pub(super) const F_PROJECTED: u32 = 2097152;
+pub(super) const F_WORLD: u32 = 4194304;
 /// In the depth and normal pass, so the indirect layer is about this surface.
 pub(super) const F_INDIRECT: u32 = 1 << 23;
 /// Blended by its colour alone: not premultiplied.
 pub(super) const F_STRAIGHT: u32 = 1 << 24;
+/// Its pictures lie by metres on its surface.
+pub(super) const F_METRES: u32 = 1 << 25;
 
 pub(super) fn mat(m: Mat4) -> [[f32; 4]; 4] {
     m.to_cols_array_2d()

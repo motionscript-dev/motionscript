@@ -42,12 +42,12 @@ fn stack_picture(l: u32, uv: vec2<f32>, duv_dx: vec2<f32>, duv_dy: vec2<f32>) ->
     }
     let modes = u32(r1.w);
     let q = vec2<f32>(wrap(p.x, modes & 3u), wrap(p.y, (modes >> 2u) & 3u));
-    let size = vec2<f32>(textureDimensions(grad_tex));
+    let size = vec2<f32>(textureDimensions(ramp_tex));
     var dx = m * duv_dx * vec2<f32>(1.0, flip) * tile.zw;
     var dy = m * duv_dy * vec2<f32>(1.0, flip) * tile.zw;
     let texels = max(length(dx * size), length(dy * size));
     let k = min(1.0, exp2(STACK_LOD) / max(texels, 1e-6));
-    return textureSampleGrad(grad_tex, grad_sampler, tile.xy + q * tile.zw, dx * k, dy * k).r;
+    return textureSampleGrad(ramp_tex, ramp_sampler, tile.xy + q * tile.zw, dx * k, dy * k).r;
 }
 
 // The material's stack painted over its base, bottom layer first: each change moves its slot by the layer's

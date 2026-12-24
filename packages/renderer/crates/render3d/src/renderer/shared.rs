@@ -34,6 +34,7 @@ pub struct Shared3D {
     pub(super) displaced_layout: std::cell::OnceCell<wgpu::PipelineLayout>,
     /// A layer stack's atlas: a picture into its tile, a level from the one above.
     pub(super) atlas: std::cell::OnceCell<(wgpu::RenderPipeline, wgpu::RenderPipeline)>,
+    pub(super) packs: std::cell::OnceCell<packs::PackPasses>,
     pub(super) displaced_pipelines: RefCell<HashMap<(u8, bool, VertexShape), wgpu::RenderPipeline>>,
     pub(super) id_module: std::cell::OnceCell<wgpu::ShaderModule>,
     pub(super) id_pipelines: std::cell::RefCell<HashMap<PipeKey, wgpu::RenderPipeline>>,
@@ -44,9 +45,12 @@ pub struct Shared3D {
     /// A shadow map with nothing in it, for passes that draw into the real ones.
     pub(super) no_shadow: wgpu::TextureView,
     pub(super) white_color: wgpu::Buffer,
+    /// A vertex's `charts::Lay` with nothing in it, for every one of a mesh.
+    pub(super) no_lay: wgpu::Buffer,
     pub(super) passes: Passes,
     pub(super) pipelines: Mutex<HashMap<PipeKey, wgpu::RenderPipeline>>,
     pub(super) shadow_pipelines: Mutex<HashMap<(u8, bool, VertexShape), wgpu::RenderPipeline>>,
+    pub(super) ahead: RefCell<looks::Ahead>,
     pub(super) samplers: Mutex<HashMap<u8, wgpu::Sampler>>,
 }
 
@@ -56,6 +60,7 @@ impl Drop for Shared3D {
             v.texture().destroy();
         }
         self.white_color.destroy();
+        self.no_lay.destroy();
     }
 }
 
@@ -161,8 +166,8 @@ impl Shared3D {
             label: Some("r3d-maps"),
             entries: &(0..MAP_SLOTS as u32)
                 .flat_map(|i| {
-                    // The last slot, the displacement map, moves vertices.
-                    let stage = if i as usize == MAP_SLOTS - 1 { wgpu::ShaderStages::VERTEX } else { fs };
+                    // Heights move vertices.
+                    let stage = if i as usize == S_HEIGHT { wgpu::ShaderStages::VERTEX } else { fs };
                     [texture_entry(i * 2, stage, float, d2), sampler_entry(i * 2 + 1, stage, wgpu::SamplerBindingType::Filtering)]
                 })
                 .collect::<Vec<_>>(),
@@ -255,6 +260,7 @@ impl Shared3D {
             mip_sampler: linear("r3d-trilinear", true),
             deform: Default::default(),
             atlas: Default::default(),
+            packs: Default::default(),
             indirect: Default::default(),
             environment: Default::default(),
             displaced_layout: Default::default(),
@@ -270,8 +276,8 @@ impl Shared3D {
                 mipmap_filter: wgpu::MipmapFilterMode::Linear,
                 ..Default::default()
             }),
-            white: upload_rgba(device, queue, &[255; 4], 1, 1, false, false),
-            no_layers: upload_rgba(device, queue, &[0; 4], 1, 1, false, false)
+            white: upload_rgba(device, queue, &[255; 4], 1, 1, TextureKind::Data, false),
+            no_layers: upload_rgba(device, queue, &[0; 4], 1, 1, TextureKind::Data, false)
                 .texture()
                 .create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() }),
             far: {
@@ -305,10 +311,12 @@ impl Shared3D {
                     view_formats: &[],
                 })
                 .create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() }),
+            no_lay: init_buffer(device, queue, "r3d-no-lay", bytemuck::bytes_of(&charts::Lay::default()), wgpu::BufferUsages::VERTEX),
             white_color: init_buffer(device, queue, "r3d-white-color", bytemuck::cast_slice(&[1.0f32; 3]), wgpu::BufferUsages::VERTEX),
             passes: Passes::new(device),
             pipelines: Mutex::new(HashMap::new()),
             shadow_pipelines: Mutex::new(HashMap::new()),
+            ahead: Default::default(),
             samplers: Mutex::new(HashMap::new()),
         }
     }
@@ -343,12 +351,12 @@ impl Shared3D {
     }
 }
 
-/// Creates an RGBA8 texture from straight-alpha rows, with a box-filtered mip
-/// chain when `mips` (in linear light when `srgb`, like WebGL's
-/// `generateMipmap` on an sRGB texture).
-pub(super) fn upload_rgba(device: &wgpu::Device, queue: &wgpu::Queue, rgba: &[u8], w: u32, h: u32, srgb: bool, mips: bool) -> wgpu::TextureView {
+/// An RGBA8 texture from straight-alpha rows, with its smaller levels where `mips`: each the 2x2 average of the one
+/// above, as its `kind` averages.
+pub(super) fn upload_rgba(device: &wgpu::Device, queue: &wgpu::Queue, rgba: &[u8], w: u32, h: u32, kind: TextureKind, mips: bool) -> wgpu::TextureView {
     let (w, h) = (w.max(1), h.max(1));
-    let levels = if mips { 32 - w.max(h).leading_zeros() } else { 1 };
+    let levels = if mips { mip_levels(w, h) } else { 1 };
+    let srgb = kind == TextureKind::Color;
     let tex = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("r3d-texture"),
         size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
@@ -359,13 +367,12 @@ pub(super) fn upload_rgba(device: &wgpu::Device, queue: &wgpu::Queue, rgba: &[u8
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
     });
-    let to_lin = |c: u8| if srgb { srgb_to_linear(c as f32 / 255.0) } else { c as f32 / 255.0 };
-    let to_byte = |v: f32| {
-        let v = v.clamp(0.0, 1.0);
-        let e = if srgb { if v <= 0.0031308 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 } } else { v };
-        (e * 255.0 + 0.5) as u8
-    };
     let mut level: Vec<u8> = rgba[..(w * h * 4) as usize].to_vec();
+    if kind == TextureKind::Normal {
+        for p in level.chunks_exact_mut(4) {
+            p.copy_from_slice(&normal_bytes(normal_of(p), 0.0));
+        }
+    }
     let (mut lw, mut lh) = (w, h);
     for mip in 0..levels {
         queue.write_texture(
@@ -378,24 +385,17 @@ pub(super) fn upload_rgba(device: &wgpu::Device, queue: &wgpu::Queue, rgba: &[u8
             break;
         }
         let (nw, nh) = ((lw / 2).max(1), (lh / 2).max(1));
-        let mut next = vec![0u8; (nw * nh * 4) as usize];
+        let mut next = Vec::with_capacity((nw * nh * 4) as usize);
         for y in 0..nh {
             for x in 0..nw {
-                let mut acc = [0f32; 4];
-                for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                    let sx = (x * 2 + dx).min(lw - 1);
-                    let sy = (y * 2 + dy).min(lh - 1);
-                    let i = ((sy * lw + sx) * 4) as usize;
-                    for c in 0..3 {
-                        acc[c] += to_lin(level[i + c]);
-                    }
-                    acc[3] += level[i + 3] as f32 / 255.0;
-                }
-                let o = ((y * nw + x) * 4) as usize;
-                for c in 0..3 {
-                    next[o + c] = to_byte(acc[c] / 4.0);
-                }
-                next[o + 3] = ((acc[3] / 4.0).clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                let four = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(dx, dy)| {
+                    let i = (((y * 2 + dy).min(lh - 1) * lw + (x * 2 + dx).min(lw - 1)) * 4) as usize;
+                    [level[i], level[i + 1], level[i + 2], level[i + 3]]
+                });
+                next.extend(match kind {
+                    TextureKind::Normal => mean_normal(&four),
+                    _ => mean_texel(&four, srgb),
+                });
             }
         }
         level = next;
@@ -403,4 +403,64 @@ pub(super) fn upload_rgba(device: &wgpu::Device, queue: &wgpu::Queue, rgba: &[u8
         lh = nh;
     }
     tex.create_view(&Default::default())
+}
+
+fn byte(v: f32) -> u8 {
+    (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8
+}
+
+fn mean_texel(four: &[[u8; 4]; 4], srgb: bool) -> [u8; 4] {
+    std::array::from_fn(|c| {
+        let curved = srgb && c < 3;
+        let mean = four.iter().map(|p| p[c] as f32 / 255.0).map(|v| if curved { srgb_to_linear(v) } else { v }).sum::<f32>() / 4.0;
+        byte(if !curved {
+            mean
+        } else if mean <= 0.0031308 {
+            mean * 12.92
+        } else {
+            1.055 * mean.powf(1.0 / 2.4) - 0.055
+        })
+    })
+}
+
+fn normal_of(texel: &[u8]) -> Vec3 {
+    (Vec3::new(texel[0] as f32, texel[1] as f32, texel[2] as f32) / 127.5 - 1.0).try_normalize().unwrap_or(Vec3::Z)
+}
+
+fn normal_bytes(n: Vec3, spread: f32) -> [u8; 4] {
+    let n = n * 0.5 + 0.5;
+    [byte(n.x), byte(n.y), byte(n.z), byte(spread)]
+}
+
+/// The mean direction, and the root of how much the normals under it differ: what they differed by already, and by how
+/// much their mean falls short of one (twice the variance of their slope).
+fn mean_normal(four: &[[u8; 4]; 4]) -> [u8; 4] {
+    let mean = four.iter().map(|p| normal_of(p)).sum::<Vec3>() / 4.0;
+    let under = four.iter().map(|p| (p[3] as f32 / 255.0).powi(2)).sum::<f32>() / 4.0;
+    let spread = under + (1.0 - mean.length_squared()).max(0.0);
+    normal_bytes(mean.try_normalize().unwrap_or(Vec3::Z), spread.sqrt())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_smaller_level_keeps_what_a_normal_map_loses() {
+        let flat = [128, 128, 255, 0];
+        assert_eq!(mean_normal(&[flat; 4])[3], 0);
+        let ridges = [[218, 128, 218, 0], [38, 128, 218, 0], [218, 128, 218, 0], [38, 128, 218, 0]];
+        let mean = mean_normal(&ridges);
+        assert!(mean[0].abs_diff(128) <= 1 && mean[2] == 255, "{mean:?}");
+        // Slopes of 45 degrees either way: half the light a mirror would hold together is gone.
+        assert!(mean[3].abs_diff((0.5f32.sqrt() * 255.0) as u8) <= 2, "{mean:?}");
+        assert!(mean_normal(&[mean; 4])[3].abs_diff(mean[3]) <= 1);
+    }
+
+    #[test]
+    fn colour_is_averaged_in_linear_light() {
+        let checks = [[255, 255, 255, 255], [0, 0, 0, 255], [255, 255, 255, 255], [0, 0, 0, 255]];
+        assert_eq!(mean_texel(&checks, true)[0], 188);
+        assert_eq!(mean_texel(&checks, false)[0], 128);
+    }
 }

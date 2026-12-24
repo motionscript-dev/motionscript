@@ -32,11 +32,11 @@ export default scene((stage) => {
         environment: { type: 'image', src: 'room.hdr', background: true, blur: 0.3 },
         children: [
             ...columns.flatMap(([x, layers]) => [
-                el(Sphere3D, { radius: 0.9, position: [x, 1.15, 0], ...PAINT, layers }),
-                el(Box3D, { width: 1.35, height: 1.35, depth: 1.35, cornerRadius: 0.12, position: [x, -1.15, 0], rotation: [20, 35, 0], ...PAINT, layers }),
+                el(Sphere3D, { radius: 0.9, position: [x, 1.15, 0], ...PAINT, material: { layers } }),
+                el(Box3D, { width: 1.35, height: 1.35, depth: 1.35, cornerRadius: 0.12, position: [x, -1.15, 0], rotation: [20, 35, 0], ...PAINT, material: { layers } }),
             ]),
-            el(Sphere3D, { ref: sphere, radius: 0.9, position: [3.45, 1.15, 0], ...PAINT, layers: faded }),
-            el(Box3D, { ref: box, width: 1.35, height: 1.35, depth: 1.35, cornerRadius: 0.12, position: [3.45, -1.15, 0], rotation: [20, 35, 0], ...PAINT, layers: faded }),
+            el(Sphere3D, { ref: sphere, radius: 0.9, position: [3.45, 1.15, 0], ...PAINT, material: { layers: faded } }),
+            el(Box3D, { ref: box, width: 1.35, height: 1.35, depth: 1.35, cornerRadius: 0.12, position: [3.45, -1.15, 0], rotation: [20, 35, 0], ...PAINT, material: { layers: faded } }),
         ],
     }));
 }, [[() => cmd(sphere, 'materialTo', { layers: all }, 1.4, easeInOut()), () => cmd(box, 'materialTo', { layers: all }, 1.4, easeInOut())], holdTail(1.4)]);

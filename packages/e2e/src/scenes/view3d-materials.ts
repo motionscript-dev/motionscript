@@ -12,22 +12,21 @@ export default scene((stage) => {
         environment: { type: 'image', src: 'room.hdr', background: true, blur: 0.3 },
         children: [
             el(Plane3D, { width: 30, height: 12, position: [0, 0, -2.2], fill: '#8a8f96' }),
-            el(Sphere3D, { radius: 1, position: [-2.7, 1.2, 0], fill: '#3a0a18', roughness: 0.9, sheen: '#ff9ab8', sheenRoughness: 0.35 }),
-            el(Sphere3D, { radius: 1, position: [0, 1.2, 0], fill: '#c8ccd2', metalness: 1, roughness: 0.35, anisotropy: 0.9 }),
-            el(Sphere3D, { radius: 1, position: [2.7, 1.2, 0], fill: '#15161a', metalness: 0.2, roughness: 0.12, iridescence: 1, iridescenceIOR: 1.35, iridescenceThicknessMax: 450 }),
+            el(Sphere3D, { radius: 1, position: [-2.7, 1.2, 0], fill: '#3a0a18', roughness: 0.9, material: { sheen: { color: '#ff9ab8', roughness: 0.35 } } }),
+            el(Sphere3D, { radius: 1, position: [0, 1.2, 0], fill: '#c8ccd2', metalness: 1, roughness: 0.35, material: { brushed: { amount: 0.9 } } }),
+            el(Sphere3D, { radius: 1, position: [2.7, 1.2, 0], fill: '#15161a', metalness: 0.2, roughness: 0.12, material: { film: { ior: 1.35, thickness: 450 } } }),
             el(Sphere3D, {
                 radius: 1, position: [-2.7, -1.1, 0],
                 fill: { noise: 'fbm', scale: 3, seed: '=[seed]' as never, colors: ['#1d3b2a', '#c9b37a'] },
-                roughnessMap: { noise: 'ridged', scale: 5 },
-                normalMap: { noise: 'cells', scale: 4 },
+                material: { maps: { roughness: { noise: 'ridged', scale: 5 }, normal: { noise: 'cells', scale: 4 } } },
             }),
             el(Box3D, {
                 width: 1.5, height: 1.5, depth: 1.5, cornerRadius: 0.2, position: [0, -1.1, 0], rotation: [25, 35, 0], roughness: 0.5,
-                fill: { src: 'kingfisher.jpg', projection: 'triplanar', repeat: [0.6, 0.6], wrapS: 'mirror', wrapT: 'mirror' },
+                material: { maps: { color: { src: 'kingfisher.jpg', wrapS: 'mirror', wrapT: 'mirror' }, projection: 'object', size: 1 / 0.6 } },
             }),
             el(Sphere3D, {
                 radius: 0.9, segments: 160, position: [2.7, -1.1, 0], fill: '#d96a2b', roughness: 0.45,
-                displacementMap: { noise: 'ridged', scale: 2.5, octaves: 5, seed: '=[seed]' as never }, displacementScale: 0.25,
+                material: { maps: { height: { noise: 'ridged', scale: 2.5, octaves: 5, seed: '=[seed]' as never } }, relief: { height: 0.25, level: 0 } },
             }),
         ],
     }));

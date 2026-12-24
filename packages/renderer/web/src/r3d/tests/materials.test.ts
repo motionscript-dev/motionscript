@@ -1,0 +1,159 @@
+import { describe, expect, it } from "vitest";
+import { Graphics3D, Mat, Scene3D, type Color, type Material3D, type RenderIssue, type Texture3D } from "@motionscript/core";
+
+import { encodeScene3D } from "../encode";
+import { writeMaterial } from "../materials";
+import type { ShaderWriter } from "../programs";
+import { TEXELS, TextureTable } from "../textures";
+
+/** What a material writes, as the values themselves: a colour as itself, a missing number as `null`. */
+function written(material: Material3D) {
+    const out: unknown[] = [];
+    const textures = new TextureTable();
+    const report = { unsupported: new Set<string>(), issues: [] as RenderIssue[] };
+    const w = {
+        u: (v: number) => void out.push(v),
+        f: (v: number | undefined) => void out.push(v ?? null),
+        words: (a: ArrayLike<number>) => void out.push(...Array.from(a)),
+        color: (c: Color | undefined) => void out.push(c ?? null),
+    };
+    writeMaterial(w, material, { shaders: {} as ShaderWriter, at: { node: "", time: 0 }, textures, report });
+    return { out, textures, report };
+}
+
+/** After the kind: flags, colour, opacity, faces and blend, alpha test. */
+const COMMON = 6;
+/** After those: roughness, metalness, emission, its strength, environment, ior, the groups. */
+const GROUPS = COMMON + 6;
+const REPEAT = 1 | (1 << 2) | 16;
+const groupsOf = (material: Material3D) => written(material).out.slice(GROUPS);
+
+describe("a lit material", () => {
+    it("writes no more than its first values when it has no more", () => {
+        expect(written({ fill: "#fff", roughness: 0.5 }).out).toEqual([0, 0, "#fff", null, 0, null, 0.5, 0, null, 1, 1, 1.5, 0]);
+        expect(groupsOf({ sheen: { amount: 0 }, layers: [], maps: {} })).toEqual([0]);
+    });
+
+    it("writes each group behind its bit", () => {
+        expect(groupsOf({ coat: { roughness: 0.2 } })).toEqual([1 << 2, 1, 0.2]);
+        expect(groupsOf({ sheen: { color: "#f00", amount: 0.5 } })).toEqual([1 << 3, "#f00", 0.5, 1]);
+        expect(groupsOf({ glass: { thickness: 2, tint: "#0f0" } })).toEqual([1 << 4, 1, 2, "#0f0", 2]);
+        expect(groupsOf({ brushed: { angle: 30 } })).toEqual([1 << 5, 1, 30]);
+        expect(groupsOf({ film: { thickness: [100, 300] } })).toEqual([1 << 6, 1, 1.3, 100, 300]);
+        expect(groupsOf({ mirror: { amount: 0.75, fade: 2 } })).toEqual([1 << 7, 0.75, 2]);
+        expect(groupsOf({ coat: {}, mirror: {} })).toEqual([(1 << 2) | (1 << 7), 1, 0, 1, 0]);
+    });
+
+    it("writes depth offsets only where there are any", () => {
+        const plain = written({ fill: "#fff" }).out, offset = written({ fill: "#fff", polygonOffset: true, polygonOffsetFactor: 1.25, polygonOffsetUnits: 3.5 }).out;
+        expect(offset[1]).toBe(512);
+        expect(offset.slice(COMMON, COMMON + 2)).toEqual([1.25, 3.5]);
+        expect(offset.length).toBe(plain.length + 2);
+    });
+
+    it("writes one place for its pictures, each read as what it is", () => {
+        const { out, textures } = written({ maps: { color: "c.jpg", normal: "n.jpg", orm: "orm.jpg", size: [2, 0.5], offset: [0.1, 0.2] } });
+        const orm = [3, REPEAT];
+        expect(out.slice(GROUPS)).toEqual([
+            3,
+            16, 0.5, 0, 0.1, -0, 2, 0.2, 4,
+            1 | 2 | (1 << 4) | (1 << 5) | (1 << 6), 1, REPEAT, 2, REPEAT, ...orm, ...orm, ...orm,
+            0,
+            1, 1, 0, 0.5,
+        ]);
+        expect(textures.pending.map((r) => [(r.texture as { src: string }).src, r.kind])).toEqual([["c.jpg", TEXELS.color], ["n.jpg", TEXELS.normal], ["orm.jpg", TEXELS.data]]);
+    });
+
+    it("projects its pictures, and writes noise in a picture's place", () => {
+        const noise = { noise: "ridged", scale: 2, octaves: 3, seed: 7, colors: ["#000", "#fff"] } as const;
+        const { out, report } = written({ maps: { color: noise, normal: "n.png", projection: "world", size: 1, sharpness: 8 } });
+        expect(out.slice(GROUPS + 1)).toEqual([2, 1, 0, 0, -0, 1, 0, 8, 2, 1, REPEAT, 1, 2, 3, 7, 1, "#000", "#fff", 1, 1, 0, 0.5]);
+        expect([...report.unsupported]).toEqual([]);
+        const misplaced = written({ maps: { emission: noise } });
+        expect(misplaced.report.issues).toMatchObject([{ kind: "missing", feature: "material:maps.emission", message: expect.stringContaining("can't be a noise") }]);
+    });
+
+    it("writes its layers bottom first", () => {
+        const dirt = { where: "bottom", pattern: "noise", scale: 3, strength: 0.8, changes: [{ slot: "color", color: "#ff0000", amount: 0.5 }, { slot: "roughness", amount: 0.6 }] } as const;
+        const wear = { where: "rim", pattern: "picture", picture: "/scratches.png", scale: 2, changes: [{ slot: "metal" }] } as const;
+        const { out, textures } = written({ layers: [wear, dirt] });
+        expect(out.slice(GROUPS)).toEqual([
+            1 << 8, 2,
+            3 | (1 << 4), 0.8, 0.5, 3, 0, 0, [1, 0, 0, 1], 0.5, 0.6, 0,
+            1 | (2 << 4), 1, 0.5, 2, 0, 1, 1, REPEAT, 1, 0, 0, -0, 1, 0, null, 0, 0, 1,
+        ]);
+        expect(textures.pending.map((r) => r.kind)).toEqual([TEXELS.data]);
+        const unlit = written({ shading: "unlit", layers: [dirt] });
+        expect(unlit.report.issues).toMatchObject([{ feature: "material:shading", message: expect.stringContaining("draws no `layers`") }]);
+        expect(unlit.out.slice(GROUPS)).toEqual([0]);
+    });
+});
+
+describe("what is wrong with a mesh's material", () => {
+    it("is said once, though each of its parts has it", () => {
+        const report = { unsupported: new Set<string>(), issues: [] as RenderIssue[] };
+        const parts = { left: { fill: "#00ff00" }, right: { fill: "#0000ff" }, top: { fill: "#ff0000" } } as never;
+        encodeScene3D(new Scene3D().draw(new Graphics3D().box({ material: Mat.lit({ shading: "unlit", layers: [{ changes: [{ slot: "color", color: "#fff" }] }] }), parts } as never)), report);
+        expect(report.issues.filter((i) => i.feature === "material:shading")).toHaveLength(1);
+    });
+});
+
+describe("a mesh without uvs", () => {
+    const issues = (maps: object, uv?: number[]) => {
+        const report = { unsupported: new Set<string>(), issues: [] as RenderIssue[] };
+        const geometry = { type: "buffer" as const, position: [0, 0, 0, 1, 0, 0, 0, 1, 0], uv };
+        encodeScene3D(new Scene3D().draw(new Graphics3D().shape(geometry, { material: { maps } })), report, new TextureTable());
+        return report.issues.map((i) => i.feature);
+    };
+
+    it("says what to write where a picture would have no place", () => {
+        expect(issues({ color: "a.png" })).toEqual(["material:maps.projection"]);
+        expect(issues({ color: "a.png" }, [0, 0, 1, 0, 0, 1])).toEqual([]);
+        expect(issues({ color: "a.png", projection: "object", size: 1 })).toEqual([]);
+        expect(issues({ color: { noise: "fbm" } })).toEqual([]);
+    });
+});
+
+describe("the other materials", () => {
+    it("write what their kind has", () => {
+        expect(written(Mat.points({ size: 3, sizeAttenuation: false })).out).toEqual([5, 1 << 10, null, null, 0, null, 3, 0]);
+        expect(written(Mat.lineDashed({ color: "#111", dashSize: 2 })).out).toEqual([6, 1 << 11, "#111", null, 0, null, 2, null, null]);
+        expect(written(Mat.sprite({ map: "a.png", rotation: 30 })).out).toEqual([7, 0, null, null, 0, null, 30, 1, 0, 1, 0, 0, -0, 1, 0, 4, 1, 1, 16, 0]);
+        expect(written(Mat.normal({ flat: true })).out).toEqual([3, 8, null, null, 0, null]);
+    });
+
+    it("say what one that is gone is now, and are drawn as a lit one", () => {
+        const { out, report } = written({ type: "standard", fill: "#fff" } as unknown as Material3D);
+        expect(out[0]).toBe(0);
+        expect(report.issues[0]).toMatchObject({ feature: "material:type", message: expect.stringContaining('no "standard" material') });
+    });
+});
+
+describe("the textures of a scene", () => {
+    const frame = (textures: TextureTable, map: Texture3D) => {
+        const w = encodeScene3D(new Scene3D().draw(new Graphics3D().box({ width: 1, fill: map })), undefined, textures);
+        return Array.from(w);
+    };
+
+    it("are let go of once nothing has drawn them for a while", () => {
+        const textures = new TextureTable();
+        frame(textures, "a.png");
+        for (let i = 0; i < 119; i++) expect(frame(textures, "b.png").at(-1)).toBe(0);
+        expect(frame(textures, "b.png").slice(-2)).toEqual([1, 1]);
+        expect([...textures.all.keys()]).toEqual([2]);
+        textures.pending.length = 0;
+        frame(textures, "a.png");
+        expect(textures.pending.map((r) => r.id)).toEqual([3]);
+    });
+
+    it("are sent again when their data says it has changed", () => {
+        const textures = new TextureTable();
+        const data = { data: [0, 0, 0, 255], width: 1, height: 1, revision: 1 };
+        frame(textures, data);
+        frame(textures, data);
+        expect(textures.pending).toHaveLength(1);
+        data.revision = 2;
+        frame(textures, data);
+        expect(textures.pending.map((r) => r.id)).toEqual([1, 1]);
+    });
+});

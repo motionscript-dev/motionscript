@@ -1,9 +1,9 @@
 // Solids on their way to the renderer: a plain shape as its numbers, which the renderer makes itself, anything more
-// as the mesh the modeler made of it. Also which material each named part of a mesh gets.
+// as the mesh the modeler made of it. Also which names the parts of a mesh have.
 
 import {
-    placedMatrix, plainNames, resolveMaterialShorthand3D, solidOf, SOLID_FACES,
-    type BufferGeometry3D, type Geometry3D, type Material3D, type MaterialParts3D, type PlainShape3D, type PlainSolid3D, type SolidOutlineData,
+    placedMatrix, plainNames, solidOf, SOLID_FACES,
+    type BufferGeometry3D, type Geometry3D, type PlainShape3D, type PlainSolid3D, type SolidOutlineData,
 } from "@motionscript/core";
 
 /** The writer's words, as far as shapes need them. */
@@ -133,33 +133,4 @@ export function namesHave(name: string, names: readonly string[], solid: boolean
     const has = names.length === 0 ? "It has no named parts." : `It has ${names.map((n) => `"${n}"`).join(", ")}.`;
     if (!solid || !(SOLID_FACES as readonly string[]).includes(name)) return has;
     return `${has} A shape's faces lose their own names at the first step after it: name the face where the shape is made, as in \`Solid.box({ faces: { ${name}: "${name}" } })\`.`;
-}
-
-/** What a part says of itself over what the mesh is made of. */
-export function partMaterial(base: Material3D, part: MaterialParts3D[string]): Material3D {
-    if (part.material !== undefined) return resolveMaterialShorthand3D(part) as Material3D;
-    const { type, ...own } = resolveMaterialShorthand3D(part) as Material3D;
-    // A colour takes the place of a picture and the other way around.
-    const under = part.fill === undefined ? base : { ...base, color: undefined, map: undefined };
-    const lit = type === "standard" && part.unlit !== false;
-    return { ...under, ...own, type: lit ? base.type : type } as Material3D;
-}
-
-/** A list of materials by face, as three has it, by the names of the faces. */
-const LISTED: Partial<Record<PlainShape3D["op"], readonly (readonly string[])[]>> = {
-    box: [["right"], ["left"], ["top"], ["bottom"], ["front"], ["back"]], cylinder: [["side"], ["top"], ["bottom"]], extrude: [["front", "back"], ["side"]],
-};
-
-/** What a mesh is made of, and what each named part of it is instead. */
-export function meshMaterials(g: Geometry3D, material: Material3D | readonly Material3D[], parts: MaterialParts3D | undefined): { base: Material3D; parts: [string, Material3D][] } {
-    if (!Array.isArray(material)) {
-        const base = material as Material3D;
-        return { base, parts: Object.entries(parts ?? {}).map(([name, p]) => [name, partMaterial(base, p)]) };
-    }
-    const list = material as readonly Material3D[];
-    const names = LISTED[(g.type === "solid" ? solidOf(g).plain()?.shape.op : undefined) ?? "sphere"] ?? [];
-    return {
-        base: list[0] ?? { type: "standard" },
-        parts: names.flatMap((of, i) => of.map((name): [string, Material3D] => [name, list[i] ?? { type: "basic", visible: false } as Material3D])),
-    };
 }

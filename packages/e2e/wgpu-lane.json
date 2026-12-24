@@ -56,6 +56,11 @@
     "view3d-model": {},
     "view3d-post": {},
     "view3d-stage-entries": {},
+    "view3d-materials": {},
+    "view3d-material-stack": {},
+    "material-finishes": {},
+    "material-pictures": {},
+    "material-shading": {},
     "solid-building": {},
     "solid-things": {},
     "solid-callouts": {}

@@ -74,7 +74,7 @@ describe("a component's prop evolution", () => {
         migrateNodeProps(registry, "evolvingDial", given);
         expect(given).toEqual({ turns: 1 });
         const props = { x: 1 };
-        expect(migrateNodeProps(registry, "rect", props)).toEqual({ props, changes: [], deprecated: [] });
+        expect(migrateNodeProps(registry, "rect", props)).toEqual({ props, changes: [], deprecated: [], removed: [] });
         expect(migrateNodeProps(registry, "ghost", props).props).toBe(props);
     });
 

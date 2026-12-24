@@ -143,13 +143,13 @@ export function load(loader: Loader, extend?: (scene: Scene3D) => void, s?: Pick
     loader.task("three:runtime", loadThreeRuntime);
     const post = postData(s?.post);
     const sky = environmentData(s?.environment);
-    const air = s?.fog && !Array.isArray(s.fog) ? fogData(s.fog, 0, 0) : undefined;
-    if (!extend && post.length === 0 && !sky && !air?.shader) return;
+    const air = s?.fog && fogData(s.fog, 0, 0);
+    if (!extend && post.length === 0 && !sky && !air) return;
     const scene = new Scene3D();
     if (post.length > 0) scene.post(post);
     extend?.(scene);
     if (sky && scene.environmentDescriptor() === null) scene.environment(sky);
-    if (air?.shader && scene.fogDescriptor() === null) scene.fog(air);
+    if (air && scene.fogDescriptor() === null) scene.fog(air);
     const fill: Canvas3DFillResolved = { type: "canvas3D", scene };
     loader.fill(fill);
 }

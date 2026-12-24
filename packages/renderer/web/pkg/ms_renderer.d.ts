@@ -99,9 +99,21 @@ export class Renderer {
      */
     invalidate(): void;
     /**
+     * Compiles what was missing, always in one order; without `keep`, only for the device to be asked for them.
+     */
+    make3d(keep: boolean): void;
+    /**
      * core's `measureText`: `[width, height]`.
      */
     measure_text(text: string, size: number, family: string, weight: number, letter_spacing: number, slant: number): Float32Array;
+    /**
+     * How many pipelines what is known to be drawn still lacks; `make3d` compiles them.
+     */
+    missing3d(): number;
+    /**
+     * What 3D scenes are going to draw (`web/src/r3d/looks.ts`), to compile ahead of them.
+     */
+    prepare3d(words: Uint32Array | number[]): void;
     /**
      * Gets the GPU device every renderer on the page shares ready, ahead of the first `create`.
      */
@@ -125,7 +137,7 @@ export class Renderer {
      * Scene `scene`'s texture `tex` (an encoder texture id) is image
      * `image`: an uploaded image or a surface.
      */
-    scene3d_bind(scene: number, tex: number, image: number, srgb: boolean): void;
+    scene3d_bind(scene: number, tex: number, image: number, kind: number): void;
     /**
      * Panorama `id` of scene `scene`: rows of linear RGBA half floats, top first.
      */
@@ -137,7 +149,7 @@ export class Renderer {
     /**
      * Scene `scene`'s texture `tex` from straight RGBA8 rows (a data texture).
      */
-    scene3d_pixels(scene: number, tex: number, rgba: Uint8Array | number[], width: number, height: number, srgb: boolean): void;
+    scene3d_pixels(scene: number, tex: number, rgba: Uint8Array | number[], width: number, height: number, kind: number): void;
     /**
      * What 3D scene `id` draws as this subframe: a shift in texels, a lens point and a light point; `active` false for none.
      */
@@ -261,7 +273,10 @@ export interface InitOutput {
     readonly renderer_free_image: (a: number, b: number) => void;
     readonly renderer_gpu_device: (a: number) => any;
     readonly renderer_invalidate: (a: number) => void;
+    readonly renderer_make3d: (a: number, b: number) => void;
     readonly renderer_measure_text: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number, number];
+    readonly renderer_missing3d: (a: number) => number;
+    readonly renderer_prepare3d: (a: number, b: number, c: number) => [number, number];
     readonly renderer_prewarm: () => any;
     readonly renderer_read_pixels: (a: number) => any;
     readonly renderer_register_font: (a: number, b: number, c: number, d: number, e: number) => number;
@@ -290,8 +305,8 @@ export interface InitOutput {
     readonly wasm_bindgen_cf73be30b03cae03___convert__closures_____invoke___js_sys_dadc682b05a6b77c___Function_fn_wasm_bindgen_cf73be30b03cae03___JsValue_____wasm_bindgen_cf73be30b03cae03___sys__Undefined___js_sys_dadc682b05a6b77c___Function_fn_wasm_bindgen_cf73be30b03cae03___JsValue_____wasm_bindgen_cf73be30b03cae03___sys__Undefined_______true_: (a: number, b: number, c: any, d: any) => void;
     readonly wasm_bindgen_cf73be30b03cae03___convert__closures_____invoke___wasm_bindgen_cf73be30b03cae03___JsValue__core_37ee0ce0c4cd57d5___result__Result_____wasm_bindgen_cf73be30b03cae03___JsError___true_: (a: number, b: number, c: any) => [number, number];
     readonly wasm_bindgen_cf73be30b03cae03___convert__closures_____invoke___wasm_bindgen_cf73be30b03cae03___sys__JsNullable_wgpu_6ca77b1598dc2020___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_37ee0ce0c4cd57d5___result__Result_____wasm_bindgen_cf73be30b03cae03___JsError___true_: (a: number, b: number, c: any) => [number, number];
-    readonly wasm_bindgen_cf73be30b03cae03___convert__closures_____invoke___wasm_bindgen_cf73be30b03cae03___sys__JsNullable_wgpu_6ca77b1598dc2020___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_37ee0ce0c4cd57d5___result__Result_____wasm_bindgen_cf73be30b03cae03___JsError___true__55: (a: number, b: number, c: any) => [number, number];
-    readonly wasm_bindgen_cf73be30b03cae03___convert__closures_____invoke___wasm_bindgen_cf73be30b03cae03___sys__JsNullable_wgpu_6ca77b1598dc2020___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_37ee0ce0c4cd57d5___result__Result_____wasm_bindgen_cf73be30b03cae03___JsError___true__56: (a: number, b: number, c: any) => [number, number];
+    readonly wasm_bindgen_cf73be30b03cae03___convert__closures_____invoke___wasm_bindgen_cf73be30b03cae03___sys__JsNullable_wgpu_6ca77b1598dc2020___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_37ee0ce0c4cd57d5___result__Result_____wasm_bindgen_cf73be30b03cae03___JsError___true__58: (a: number, b: number, c: any) => [number, number];
+    readonly wasm_bindgen_cf73be30b03cae03___convert__closures_____invoke___wasm_bindgen_cf73be30b03cae03___sys__JsNullable_wgpu_6ca77b1598dc2020___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_37ee0ce0c4cd57d5___result__Result_____wasm_bindgen_cf73be30b03cae03___JsError___true__59: (a: number, b: number, c: any) => [number, number];
     readonly wasm_bindgen_cf73be30b03cae03___convert__closures_____invoke___wgpu_6ca77b1598dc2020___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true_: (a: number, b: number, c: any) => void;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;

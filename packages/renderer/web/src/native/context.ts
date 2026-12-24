@@ -22,6 +22,7 @@ export class HostRenderContext extends WgpuRenderContext {
     protected readonly backend = new WgpuBackend();
     private readonly shaper: ReturnType<typeof shaperFor>;
     private readonly stopFonts: () => void;
+    private readonly stopLooks: () => void;
     private readonly stopSettle: () => void;
     private viewportKey = "";
     /** Kinds `execute` has warned about, as a surface warns once per page. */
@@ -41,6 +42,8 @@ export class HostRenderContext extends WgpuRenderContext {
         this.backend.collectUnused = true;
         for (const f of store.fonts) this.backend.registerFont(f.bytes, f.family);
         this.stopFonts = store.onFont((f) => this.backend.registerFont(f.bytes, f.family));
+        for (const words of store.looks3d.values()) void this.backend.prepare3d(words);
+        this.stopLooks = store.onLook3D((words) => this.backend.prepare3d(words));
         this.stopSettle = store.addSettler(() => (this.backend.shaders.hasPending() ? this.backend.whenShadersReady() : null));
     }
 
@@ -153,6 +156,7 @@ export class HostRenderContext extends WgpuRenderContext {
 
     override dispose(): void {
         this.stopFonts();
+        this.stopLooks();
         this.stopSettle();
         this.store.dispose();
         this.backend.destroy();

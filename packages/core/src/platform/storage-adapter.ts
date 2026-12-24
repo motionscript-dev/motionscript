@@ -1,6 +1,7 @@
 import { AssetCatalog } from "@/assets/catalog";
 import { AssetNotLoadedError } from "@/assets/errors";
 import { AssetRecord, type Disposer } from "@/assets/record";
+import type { Look3D } from "@/render3d/looks";
 import type { Canvas3DResourceKind } from "@/render3d/resources";
 import type { Solid } from "@/render3d/solid/solid";
 import { Size2D } from "@/attributes/layout/size";
@@ -99,6 +100,9 @@ export abstract class StorageAdapter {
 
     /** A solid some frame soon draws, which may be made ahead of it. Never waited for. `slot` is the same for one that takes the place of another, as each frame of a tween does. */
     prepareSolid(_solid: Solid, _slot?: string): void { }
+
+    /** Compiles what drawing `look` takes, so the frame that first shows it isn't held up. A backend that compiles as it draws keeps the default. */
+    async prepare3D(_look: Look3D): Promise<void> { }
 
     /** Decode resolution follows the draw, so a load names only the source. */
     abstract loadImage(src: string): Promise<void>;

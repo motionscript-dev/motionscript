@@ -1956,6 +1956,24 @@
     "description": "A material's layer stack over glossy paint: a worn rim (scratches picture), dirt (noise at the bottom), fingerprints (smudges where it faces you), then all three fading in"
   },
   {
+    "id": "material-finishes",
+    "name": "MaterialFinishes",
+    "section": "3D",
+    "description": "every finish of the lit 3D material once: coat, sheen, glass, scratches, film, ior, environment and a mirror floor; one ball gains three it did not have"
+  },
+  {
+    "id": "material-pictures",
+    "name": "MaterialPictures",
+    "section": "3D",
+    "description": "every picture a 3D material takes, packed and apart, each way of placing them, relief, and a material for a named side"
+  },
+  {
+    "id": "material-shading",
+    "name": "MaterialShading",
+    "section": "3D",
+    "description": "a 3D surface unlit, in toon bands, flat, wired, blended, cut out and over others; the debug, line, points, sprite and shadow materials"
+  },
+  {
     "id": "subframe-3d",
     "name": "Subframe3d",
     "section": "3D",

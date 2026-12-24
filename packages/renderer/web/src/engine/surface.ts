@@ -69,6 +69,7 @@ export class WgpuSurfaceContext extends WgpuRenderContext {
     private viewportKey = "";
     private readonly shaper: Shaper;
     private readonly stopFonts: () => void;
+    private readonly stopLooks: () => void;
     private readonly stopSettle: () => void;
     private readonly stopFaults: () => void;
     /** Page-wide faults (a lost device, a WebGPU error, a panic) since the last takeRenderIssues. */
@@ -83,6 +84,7 @@ export class WgpuSurfaceContext extends WgpuRenderContext {
         this.storage = store;
         this.images = store.images;
         this.stopFonts = store.onFont((f) => this.backend?.registerFont(f.bytes, f.family));
+        this.stopLooks = store.onLook3D((words) => this.backend?.prepare3d(words));
         // A settled frame (an export's, a seek's) is drawn again once its shaders
         // compile, or once a surface remounting after a lost device can draw.
         this.stopSettle = store.addSettler(() => {
@@ -131,6 +133,7 @@ export class WgpuSurfaceContext extends WgpuRenderContext {
             // A user shader that finishes compiling shows on the next draw.
             backend.onShaderReady = () => this.present();
             for (const f of this.store.fonts) backend.registerFont(f.bytes, f.family);
+            for (const words of this.store.looks3d.values()) void backend.prepare3d(words);
             this.backend = backend;
             this.starting = null;
             this.present();
@@ -332,6 +335,7 @@ export class WgpuSurfaceContext extends WgpuRenderContext {
     override dispose(): void {
         this.releaseBackend();
         this.stopFonts();
+        this.stopLooks();
         this.stopSettle();
         this.stopFaults();
         this.canvas = null;

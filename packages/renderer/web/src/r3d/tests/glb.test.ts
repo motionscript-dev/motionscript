@@ -50,7 +50,7 @@ describe("a scene as a GLB", () => {
             const size = new DataView(bytes.buffer).getUint32(12, true);
             return JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + size)));
         };
-        const sheet = json(new Scene3D().draw(new Graphics3D().plane({ faces: "both" }).plane({ faces: "front" })));
+        const sheet = json(new Scene3D().draw(new Graphics3D().plane({ material: { faces: "both" } }).plane({ material: { faces: "front" } })));
         expect(sheet.materials.map((m: { doubleSided?: boolean }) => m.doubleSided ?? false)).toEqual([true, false]);
 
         const quad = {
@@ -63,7 +63,7 @@ describe("a scene as a GLB", () => {
     });
 
     it("gives copies the materials of their parts", () => {
-        const { bytes } = glbOf(new Scene3D().draw(new Graphics3D().instances(Solid.box(), { type: "standard", color: "red" }, [{}, { position: [2, 0, 0] }], { parts: { top: { fill: "lime" } } })), { solid });
+        const { bytes } = glbOf(new Scene3D().draw(new Graphics3D().instances(Solid.box(), { fill: "red" }, [{}, { position: [2, 0, 0] }], { parts: { top: { fill: "lime" } } })), { solid });
         const { nodes, materials } = JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + new DataView(bytes.buffer).getUint32(12, true))));
         expect([nodes.length, new Set(materials.map((m: object) => JSON.stringify({ ...m, name: "" }))).size]).toEqual([2, 2]);
     });

@@ -39,6 +39,16 @@ export interface StudioOptions3D extends Partial<StudioData3D> {
 
 export const STUDIO_PANEL_DEFAULTS = { color: "#ffffff", intensity: 10, softness: 0.2 } as const;
 
+/** `panel` with its defaults, also where a field is there but `undefined`. */
+export function studioPanel3D({ position, width, height, color, intensity, softness }: StudioPanel3D): Required<StudioPanel3D> {
+    return {
+        position, width, height,
+        color: color ?? STUDIO_PANEL_DEFAULTS.color,
+        intensity: intensity ?? STUDIO_PANEL_DEFAULTS.intensity,
+        softness: softness ?? STUDIO_PANEL_DEFAULTS.softness,
+    };
+}
+
 /** Chosen by eye on metal, glass, plastic, skin tones and clay. */
 export const STUDIO_LAYOUTS: Readonly<Record<StudioLayout3D, StudioData3D>> = {
     // The upright panels reach below the horizon: that is what upright surfaces mirror to a camera above them.
@@ -103,7 +113,7 @@ function mixColor(from: Color, to: Color, t: number): NormalizedColor {
 export function lerpStudio3D(from: StudioData3D, to: StudioData3D, t: number): StudioData3D | null {
     if (from.panels.length !== to.panels.length) return null;
     const panels = to.panels.map((end, i): StudioPanel3D => {
-        const a = { ...STUDIO_PANEL_DEFAULTS, ...from.panels[i]! }, b = { ...STUDIO_PANEL_DEFAULTS, ...end };
+        const a = studioPanel3D(from.panels[i]!), b = studioPanel3D(end);
         const p = resolveVector3(a.position), q = resolveVector3(b.position);
         return {
             position: { x: mix(p.x, q.x, t), y: mix(p.y, q.y, t), z: mix(p.z, q.z, t) },

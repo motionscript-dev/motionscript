@@ -1,3 +1,5 @@
+import type { LitMaterial3D } from "@/render3d/material";
+import { resolveLitMaterial3D } from "@/render3d/material-lit";
 import { Solid } from "@/render3d/solid/solid";
 import { describe, expect, it } from "vitest";
 
@@ -27,11 +29,10 @@ function bars(op: Instances): Bar[] {
 
 describe("Paint3D.material", () => {
     it("makes one solid layer a colour, its alpha the opacity", () => {
-        const m = Paint3D.material(fillOps.resolve("rgba(255, 0, 0, 0.5)")) as { type: string; color: number[]; opacity: number; map?: unknown };
-        expect(m.type).toBe("basic");
-        expect(m.color).toEqual([1, 0, 0, 1]);
+        const m = Paint3D.material(fillOps.resolve("rgba(255, 0, 0, 0.5)")) as LitMaterial3D;
+        expect(m).toMatchObject({ type: "lit", shading: "unlit" });
+        expect(m.fill).toEqual([1, 0, 0, 1]);
         expect(m.opacity).toBeCloseTo(0.5);
-        expect(m.map).toBeUndefined();
     });
 
     it("multiplies a layer's own opacity in", () => {
@@ -40,19 +41,20 @@ describe("Paint3D.material", () => {
     });
 
     it("lights it when asked, laying extra fields over it", () => {
-        const m = Paint3D.material(fillOps.resolve("white"), { type: "standard", roughness: 0.4, opacity: 0.5 }) as { type: string; roughness: number; opacity: number };
-        expect(m).toMatchObject({ type: "standard", roughness: 0.4 });
+        const m = Paint3D.material(fillOps.resolve("white"), { shading: "lit", roughness: 0.4, opacity: 0.5 }) as LitMaterial3D;
+        expect(m).toMatchObject({ type: "lit", shading: "lit", roughness: 0.4 });
         expect(m.opacity).toBeCloseTo(0.5);
     });
 
-    it("makes a gradient a texture map", () => {
-        const m = Paint3D.material(fillOps.resolve(Fills.linearGradient(["red", "blue"]))) as { color?: unknown; map?: unknown };
-        expect(m.color).toBeUndefined();
-        expect(isSurfaceTexture3D(m.map as never)).toBe(true);
+    it("makes a gradient a picture", () => {
+        const m = Paint3D.material(fillOps.resolve(Fills.linearGradient(["red", "blue"]))) as LitMaterial3D;
+        const { color, maps } = resolveLitMaterial3D(m);
+        expect(color).toBeUndefined();
+        expect(isSurfaceTexture3D(maps.color!)).toBe(true);
     });
 
     it("makes an empty fill invisible", () => {
-        expect(Paint3D.material([])).toMatchObject({ type: "basic", visible: false });
+        expect(Paint3D.material([])).toMatchObject({ shading: "unlit", visible: false });
     });
 });
 
@@ -128,9 +130,9 @@ describe("Paint3D.lines", () => {
 
     it("colours with the first solid fill, opaque unless its alpha says otherwise", () => {
         const [solid] = draw({ weight: 5, fill: "red" });
-        expect(solid!.material).toEqual({ type: "basic", color: [1, 0, 0, 1], opacity: 1 });
+        expect(solid!.material).toEqual({ type: "lit", shading: "unlit", fill: [1, 0, 0, 1], opacity: 1 });
         const [faint] = draw({ weight: 5, fill: "rgba(0, 0, 255, 0.4)" });
-        expect(faint!.material).toMatchObject({ color: [0, 0, 1, 1], transparent: true, depthWrite: false });
+        expect(faint!.material).toMatchObject({ fill: [0, 0, 1, 1], transparent: true, depthWrite: false });
         expect((faint!.material as { opacity: number }).opacity).toBeCloseTo(0.4);
     });
 
@@ -164,7 +166,7 @@ describe("a component3d painted with Paint3D", () => {
         node.render(scene);
         const drawn = scene.ops().filter((op) => op.kind === "mesh" || op.kind === "instances");
         expect(drawn.map((op) => op.kind)).toEqual(["mesh", "instances"]);
-        expect((drawn[0] as { material: { color: number[] } }).material.color).toEqual([0, 1, 0, 1]);
+        expect((drawn[0] as { material: LitMaterial3D }).material.fill).toEqual([0, 1, 0, 1]);
         expect(Object.keys(Paint3D.commands)).toEqual(["fillTo", "strokeTo"]);
     });
 });

@@ -203,6 +203,6 @@ export function globeBars(
         for (const [a0, a1] of Paint3D.dashes(length, live, offset)) bars.push(Paint3D.bar(at(a0), at(a1), w, extend))
     }
     // Blended, so they draw after the horizon's depth-only sphere and hide behind it.
-    const material: Material3D = { type: "basic", color: [r, g, b, 1], opacity: alpha, transparent: true, depthWrite: false, toneMapped: false }
+    const material: Material3D = { shading: "unlit", fill: [r, g, b, 1], opacity: alpha, transparent: true, depthWrite: false, toneMapped: false }
     return { material, bars }
 }

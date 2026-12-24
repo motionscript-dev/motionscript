@@ -160,9 +160,9 @@ fn rounded(points: &[[f32; 2]]) {
     same("lathe", &shape, &t);
 }
 
-/// `tests/fixtures/core-shapes.txt` holds what core's extrusion and rounded box give, to five places.
+/// `tests/fixtures/core-shapes.txt` holds what core's extrusion gave, to five places.
 #[test]
-fn extrusions_and_rounded_boxes_are_cores() {
+fn extrusions_are_cores() {
     let text = include_str!("../../tests/fixtures/core-shapes.txt");
     for case in text.split("# ").skip(1) {
         let mut lines = case.lines();
@@ -180,7 +180,7 @@ fn extrusions_and_rounded_boxes_are_cores() {
         let shape = match name {
             "frame" => Shape::Extrude { outline, depth: 2.0, bevel: None },
             "round" => Shape::Extrude { outline, depth: 0.5, bevel: Some(Bevel { size: 0.1, thickness: 0.2, offset: 0.0, segments: 3 }) },
-            _ => Shape::Box { size: [2.0, 1.0, 3.0], corner_radius: 0.2, segments: [1, 2, 1] },
+            _ => unreachable!("{name}"),
         };
         let s = shape.source().unwrap();
         for (what, got, want) in [
@@ -267,4 +267,30 @@ fn a_turned_profile_may_cross_itself() {
     let points = vec![[0.5, 0.0], [1.5, 1.0], [0.5, 1.0], [1.5, 0.0]];
     let shape = |sweep| Shape::Lathe { points: points.clone(), smooth: false, steps: 1, segments: 12, turn: Turn { start: 0.0, sweep }, capped: true };
     assert!(shape(90.0).source().is_ok() && shape(360.0).source().is_ok());
+}
+
+/// A picture lies on a box the same way with its edges rounded, and no triangle is stretched between two sides.
+#[test]
+fn a_rounded_box_has_the_uvs_of_a_sharp_one() {
+    let size = [2.0, 1.0, 3.0];
+    let source = |corner_radius: f64| Shape::Box { size, corner_radius, segments: [1; 3] }.source().unwrap();
+    let (sharp, round) = (source(0.0), source(0.1));
+    for t in round.indices.chunks(3) {
+        let out = t.iter().fold([0.0; 3], |a, i| add(a, round.normals[*i as usize]));
+        let axis = (0..3).max_by(|a, b| out[*a].abs().total_cmp(&out[*b].abs())).unwrap();
+        let side = |i: &usize| sharp.normals[*i][axis] * out[axis] > 0.5;
+        let corners: Vec<usize> = (0..sharp.positions.len()).filter(side).collect();
+        for i in t.iter().map(|i| *i as usize) {
+            // The sharp side's uvs are straight in the position, so three of its corners say them all.
+            let from = |c: usize| (0..3).filter(|k| *k != axis).map(|k| (sharp.positions[c][k] - round.positions[i][k]) / size[k]).collect::<Vec<_>>();
+            for c in &corners {
+                let (away, uv) = (from(*c), [0, 1].map(|k| sharp.uvs[*c][k] - round.uvs[i][k]));
+                let mut a = away.iter().map(|v| v.abs()).collect::<Vec<_>>();
+                let mut b = uv.map(f64::abs).to_vec();
+                a.sort_by(f64::total_cmp);
+                b.sort_by(f64::total_cmp);
+                assert!(a.iter().zip(&b).all(|(a, b)| (a - b).abs() < 1e-9), "{:?}: {away:?} {uv:?}", round.positions[i]);
+            }
+        }
+    }
 }

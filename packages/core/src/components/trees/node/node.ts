@@ -307,7 +307,7 @@ export abstract class Node<P extends NodeProps = NodeProps> implements PropHost 
             if (tweenFn) {
                 const from = (this as any)[key];
                 customLerps.push((t) => {
-                    slot.set(tweenFn(from, targetVal, t));
+                    slot.set(tweenFn(from, targetVal, t, this));
                 });
             } else if (typeof targetVal === 'number') {
                 numCells.push(slot as PropSlot<number>);

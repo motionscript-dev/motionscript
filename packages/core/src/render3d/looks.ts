@@ -1,0 +1,146 @@
+/** What a renderer has to compile before it can draw a scene, told apart from the values that only feed it: a {@link Look3D} is the same for every frame of a tween but the one where a coat or a picture first appears, so it can be loaded ahead like a picture. */
+
+import { parseColor, type Color } from "@/attributes/shape/fill/color/parser";
+import type { Graphics3D, MaterialParts3D } from "./graphics3d";
+import type { LitMaterial3D, Material3D, MaterialCommon3D, MaterialMaps3D } from "./material";
+import { isLitMaterial3D, partMaterial3D, resolveLitMaterial3D } from "./material-lit";
+import type { Scene3D } from "./scene3d";
+import { isNoiseTexture3D, type Texture3D } from "./texture";
+
+export type Look3D =
+    /** A drawable, with a material that has every group and picture the real one has, and none of their values. */
+    | { readonly kind: "mesh" | "points" | "line" | "sprite" | "particles"; readonly material: Material3D }
+    /** A model's own materials, with what is different in them. */
+    | { readonly kind: "model"; readonly src: string; readonly parts?: MaterialParts3D }
+    /** What a scene does with all it draws. */
+    | { readonly kind: "frame"; readonly fog?: boolean; readonly occlusion?: boolean; readonly reflections?: boolean; readonly background?: boolean };
+
+const PICTURE = "picture";
+
+/** The distinct looks of a drawable list or a scene. What is written in WGSL compiles by itself, from its source. */
+export function looksOf3D(g3: Graphics3D | Scene3D): Look3D[] {
+    const looks = new Map<string, Look3D>();
+    const add = (look: Look3D) => looks.set(JSON.stringify(look), look);
+    for (const op of g3.ops()) {
+        switch (op.kind) {
+            case "mesh":
+            case "instances": {
+                const all = [op.material, ...Object.values(op.parts ?? {}).map((part) => partMaterial3D(op.material, part))];
+                for (const m of all) {
+                    const material = bareMaterial3D(m);
+                    if (material) add({ kind: "mesh", material });
+                }
+                break;
+            }
+            case "points":
+            case "line":
+            case "sprite":
+            case "particles": {
+                const material = bareMaterial3D(op.material);
+                const blended = op.kind === "particles" && (op.sort !== undefined || (op.soft ?? 0) > 0);
+                if (material) add({ kind: op.kind, material: blended ? { ...material, transparent: true } : material });
+                break;
+            }
+            case "model":
+                add({ kind: "model", src: op.src, ...(op.parts && { parts: bareParts(op.parts) }) });
+                break;
+        }
+    }
+    // Structural, not `instanceof`: `scene3d` reads what this module does.
+    if ("postEffects" in g3) {
+        const post = new Set(g3.postEffects().map((p) => p.type));
+        const frame = {
+            ...(g3.fogDescriptor() && { fog: true }),
+            ...(post.has("ssao") && { occlusion: true }),
+            ...(post.has("ssr") && { reflections: true }),
+            ...(g3.environmentDescriptor()?.background && { background: true }),
+        };
+        if (Object.keys(frame).length > 0) add({ kind: "frame", ...frame });
+    }
+    return [...looks.values()];
+}
+
+/** `material` without its values, or `null` for one that is hidden or written in WGSL. */
+export function bareMaterial3D(material: Material3D): Material3D | null {
+    if (material === null || typeof material !== "object" || material.visible === false || material.type === "surface") return null;
+    if (isLitMaterial3D(material)) return bareLit(material);
+    const { type } = material;
+    const seeThrough = below1(material.opacity) || ("color" in material && seesThrough(material.color));
+    return { type, ...common(material), ...(seeThrough && { opacity: 0.5 }), ...("map" in material && material.map && { map: PICTURE }) } as Material3D;
+}
+
+function bareLit(material: LitMaterial3D): LitMaterial3D {
+    const m = resolveLitMaterial3D(material);
+    const maps: Record<string, unknown> = {};
+    for (const [key, map] of Object.entries(m.maps)) if (map !== undefined) maps[key] = bareTexture(map);
+    if (Object.keys(maps).length > 0) {
+        maps.projection = m.placement.projection;
+        if (m.placement.size || m.placement.projection !== "uv") maps.size = 1;
+    }
+    return {
+        ...common(material),
+        ...(m.shading !== "lit" && { shading: m.shading }),
+        ...((below1(m.opacity) || seesThrough(m.color)) && { opacity: 0.5 }),
+        ...(Object.keys(maps).length > 0 && { maps: maps as MaterialMaps3D }),
+        ...(m.relief.height !== 0 && m.maps.height !== undefined && { relief: { height: 1 } }),
+        ...(m.coat.amount > 0 && { coat: {} }),
+        ...(m.sheen.amount > 0 && { sheen: {} }),
+        ...(m.glass.amount > 0 && { glass: {} }),
+        ...(m.brushed.amount !== 0 && { brushed: {} }),
+        ...(m.film.amount > 0 && { film: {} }),
+        ...(m.mirror.amount > 0 && { mirror: m.mirror.fade > 0 ? { fade: 1 } : {} }),
+        ...(m.layers.length > 0 && { layers: [{ changes: [{ slot: "roughness", amount: 1 }] }] }),
+    } as LitMaterial3D;
+}
+
+/** A part states a change to a material of the file's, which only the renderer has read. */
+function bareParts(parts: MaterialParts3D): MaterialParts3D {
+    const out: Record<string, Material3D> = {};
+    for (const name of Object.keys(parts)) {
+        const part = parts[name];
+        const material = bareMaterial3D(part);
+        if (!material) continue;
+        // What it doesn't state is the file's, so what it turns off has to be said.
+        const off = isLitMaterial3D(part)
+            ? Object.fromEntries((["coat", "sheen", "glass", "brushed", "film", "mirror"] as const).filter((g) => part[g] && !(g in material)).map((g) => [g, { amount: 0 }]))
+            : {};
+        out[name] = { ...material, ...off } as Material3D;
+    }
+    return out;
+}
+
+const bareTexture = (map: Texture3D): Texture3D => (isNoiseTexture3D(map) ? { noise: "fbm" } : PICTURE);
+const below1 = (v: unknown) => typeof v === "number" && v < 1;
+
+function seesThrough(color: Color | undefined): boolean {
+    if (color === undefined) return false;
+    try {
+        return (typeof color === "string" ? parseColor(color) : color)[3] < 1;
+    } catch {
+        return false;
+    }
+}
+
+function common(m: MaterialCommon3D): MaterialCommon3D {
+    return {
+        ...(m.transparent === true && { transparent: true }),
+        ...(m.faces !== undefined && m.faces !== "front" && { faces: m.faces }),
+        ...(m.wireframe === true && { wireframe: true }),
+        ...(m.blend !== undefined && m.blend !== "normal" && { blend: m.blend }),
+        ...(m.toneMapped === false && { toneMapped: false }),
+        ...(m.depthWrite !== undefined && { depthWrite: m.depthWrite }),
+        ...(m.depthTest === false && { depthTest: false }),
+        ...(m.polygonOffset === true && {
+            polygonOffset: true,
+            polygonOffsetFactor: depthNudge3D(m.polygonOffsetFactor),
+            polygonOffsetUnits: depthNudge3D(m.polygonOffsetUnits),
+        }),
+    };
+}
+
+/** A `polygonOffset` value as it is drawn: a renderer compiles one pipeline for each, so a tween passes through a few steps, each within an eighth of what was asked, and whole numbers up to 8 as they are. */
+export function depthNudge3D(value: number | undefined): number {
+    if (value === undefined || !Number.isFinite(value) || value === 0) return 0;
+    const step = 2 ** Math.max(-6, Math.floor(Math.log2(Math.abs(value))) - 2);
+    return Math.round(value / step) * step;
+}

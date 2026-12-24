@@ -220,6 +220,7 @@ export class ShaderWriter {
         private readonly w: WordWriter,
         private readonly host: ProgramHost | undefined,
         private readonly table: ProgramTable | undefined,
+        /** Writes a picture's use: 1 and the picture, or 0. */
         private readonly texture: (texture: Texture3D) => void,
         private readonly sampler: (ref: GpuTextureRef3D) => number,
         private readonly report: { unsupported: Set<string>; issues?: RenderIssue[] },
@@ -259,7 +260,6 @@ export class ShaderWriter {
 
     private textureUse(t: InputTexture, at: ShaderScope3D): void {
         if (!isGpuTextureRef3D(t)) {
-            this.w.u(1);
             this.texture(t);
             return;
         }

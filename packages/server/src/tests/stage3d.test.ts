@@ -11,7 +11,7 @@ const arch = component3d({
     render: (ctx) => {
         const door = Solid.box({ width: 1, height: 3, depth: 2, part: 'reveal' }).named('door');
         const wall = Solid.box({ width: 3, height: 2, depth: 0.5, part: 'wall' }).subtract(Solid.box({ width: 9, height: 1, depth: 9, position: [0, 1, 0] }), door);
-        ctx.draw(new Graphics3D().shape(wall, { fill: '#ff0000', parts: { reveal: { fill: '#0000ff', unlit: true } } }));
+        ctx.draw(new Graphics3D().shape(wall, { fill: '#ff0000', parts: { reveal: { fill: '#0000ff', shading: 'unlit' } } }));
         ctx.draw(new Graphics3D().shape(wall.subtract(Solid.torus({ radius: 1, segments: 'many' as never }).named('knob')), { parts: { handle: { fill: 'red' } } }));
     },
 });
@@ -124,7 +124,7 @@ describe('withStage3D', () => {
     });
 
     it('has what only shows once the GPU draws in a layout and in a still', async () => {
-        const mirror = document(['view'], { type: 'sphere3d', props: { material: { type: 'standard', mirror: 1 } } });
+        const mirror = document(['view'], { type: 'sphere3d', props: { material: { mirror: {} } } });
         const [first, again] = await engine.layout({ document: mirror, frames: [0, 1] });
         expect(first.issues.map((i) => i.message)).toEqual([expect.stringContaining('`mirror` needs a flat mesh')]);
         expect(again.issues).toEqual([]);
@@ -135,7 +135,7 @@ describe('withStage3D', () => {
     });
 
     it('fills an outline that crosses itself, and a stored shape that leaves out its sizes', async () => {
-        const nodes = (step: object) => ({ type: 'mesh3d', props: { unlit: true, fill: '#ffffff', position: [0, 1, 0], geometry: { type: 'solid', v: 1, root: 'a', nodes: { a: step } } } });
+        const nodes = (step: object) => ({ type: 'mesh3d', props: { material: { shading: 'unlit' }, fill: '#ffffff', position: [0, 1, 0], geometry: { type: 'solid', v: 1, root: 'a', nodes: { a: step } } } });
         const white = async (step: object) => {
             const doc = document(['view'], nodes(step));
             expect((await engine.layout({ document: doc, frames: [0] }))[0].issues).toEqual([]);
@@ -150,7 +150,7 @@ describe('withStage3D', () => {
     it('paints what no part covers, and the parts of copies', async () => {
         const square = { type: 'buffer', position: [-1, 0, 0, 1, 0, 0, 1, 2, 0, -1, 2, 0], index: [0, 1, 2, 0, 2, 3], parts: [{ name: 'half', start: 0, count: 3 }] };
         const colours = async (type: string, props: object) => {
-            const seen = pixels((await engine.renderImage({ document: document(['view'], { type, props: { unlit: true, fill: '#ff0000', geometry: square, parts: { half: { fill: '#0000ff', unlit: true } }, ...props } }) })).bytes);
+            const seen = pixels((await engine.renderImage({ document: document(['view'], { type, props: { material: { shading: 'unlit' }, fill: '#ff0000', geometry: square, parts: { half: { fill: '#0000ff' } }, ...props } }) })).bytes);
             return { red: seen.filter(([r, , b]) => r > 80 && r > 2 * b).length, blue: seen.filter(([r, , b]) => b > 80 && b > 2 * r).length };
         };
         const one = await colours('mesh3d', {});

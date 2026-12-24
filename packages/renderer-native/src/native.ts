@@ -21,9 +21,12 @@ export interface NativeRendererHandle {
     registerFont(bytes: Uint8Array, family: string): number;
     uploadRgba(id: number, width: number, height: number, rgba: Uint8Array, mipmaps: boolean): void;
     setScene3D(id: number, width: number, height: number, words: Uint32Array): void;
+    prepare3D(words: Uint32Array): void;
+    missing3D(): number;
+    make3D(keep: boolean): void;
     setSurface(id: number, root: number, width: number, height: number): void;
-    scene3DBind(scene: number, tex: number, image: number, srgb: boolean): void;
-    scene3DPixels(scene: number, tex: number, rgba: Uint8Array, width: number, height: number, srgb: boolean): void;
+    scene3DBind(scene: number, tex: number, image: number, kind: number): void;
+    scene3DPixels(scene: number, tex: number, rgba: Uint8Array, width: number, height: number, kind: number): void;
     scene3DEnv(scene: number, id: number, half: Uint8Array, width: number, height: number): void;
     scene3DSkipped(id: number): string[];
     freeImage(id: number): void;

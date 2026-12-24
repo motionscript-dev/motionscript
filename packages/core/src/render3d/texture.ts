@@ -11,7 +11,7 @@ export type TextureWrap3D = "clamp" | "repeat" | "mirror";
 /** How texels are blended when the texture is scaled. */
 export type TextureFilter3D = "nearest" | "linear";
 
-/** Colour space of the texture's data: `"srgb"` for colours an eye would see (albedo/`map`, `emissiveMap`), linearized before lighting; `"linear"` for data maps (`normalMap`, `roughnessMap`, `metalnessMap`, `aoMap`, `displacementMap`), which linearizing would corrupt. Each slot defaults correctly. */
+/** Colour space of the texture's data: `"srgb"` for colours an eye would see, linearized before lighting; `"linear"` for measurements, which linearizing would corrupt. A material's pictures have the right one each. */
 export type TextureColorSpace3D = "srgb" | "linear";
 
 /** Sampler state shared by every texture source. */
@@ -30,14 +30,10 @@ export interface TextureOptions3D {
     anisotropy?: number;
     flipY?: boolean;
     colorSpace?: TextureColorSpace3D;
-    /** `"triplanar"` ignores the mesh's UVs: the image is projected along the mesh's own three axes and blended by its normal, so a shape without good UVs (a scan, a boolean, an extrusion) still textures cleanly. {@link repeat} is then tiles per unit of the mesh's own space. Read by `map`, `roughnessMap`, `normalMap` and `displacementMap`. */
-    projection?: TextureProjection3D;
-    /** How sharply a triplanar projection hands over between axes: higher is a narrower seam. Default 4. */
-    triplanarSharpness?: number;
 }
 
-/** Where a texture's coordinates come from: the mesh's UVs, or the mesh's own position seen along each axis. */
-export type TextureProjection3D = "uv" | "triplanar";
+/** Where a material's pictures are pinned: to the mesh's UVs; to its own shape seen from three sides, so they move with it; or to the world seen from three sides, so they run on from one mesh to the next. */
+export type TextureProjection3D = "uv" | "object" | "world";
 
 /** The pattern a {@link NoiseTexture3D} draws: smooth `fbm` (clouds, stone), `ridged` (veins, mountains), `turbulence` (marble, smoke), `cells` (scales, cracks, foam). */
 export type NoiseKind3D = "fbm" | "ridged" | "turbulence" | "cells";
@@ -117,8 +113,8 @@ export function resolveSurfaceSource(source: SurfaceSource3D): ResolvedSurfaceSo
 
 /**
  * Procedural noise computed on the GPU at the surface's own position: no pixels, no UVs, no seams, and sharp at any
- * distance. As a `map` it ramps between {@link colors}; as a `roughnessMap` or `displacementMap` it is the value 0–1; as a
- * `normalMap` it is a bump whose height is the noise (`normalScale` is its strength).
+ * distance. As a `fill` it ramps between {@link colors}; as `maps.roughness` or `maps.height` it is the value 0–1; as
+ * `maps.normal` it is a bump whose height is the noise (`relief.normal` is its strength).
  *
  *   g3.sphere({ fill: { noise: "fbm", scale: 3, colors: ["#3b2a20", "#c9a27a"] } })
  */
@@ -130,11 +126,11 @@ export interface NoiseTexture3D {
     octaves?: number;
     /** Picks the pattern. A small change moves it a little, so tweening `seed` makes the noise flow. */
     seed?: number;
-    /** `map` only: the colours at 0 and 1. Default black to white. */
+    /** `fill` only: the colours at 0 and 1. Default black to white. */
     colors?: readonly [Color, Color];
 }
 
-/** A texture reference; a bare string is sugar for `{ src }` (`map: "/wood.png"`). */
+/** A texture reference; a bare string is sugar for `{ src }` (`"/wood.png"`). */
 export type Texture3D = string | ImageTexture3D | DataTexture3D | SurfaceTexture3D | NoiseTexture3D;
 
 export function isNoiseTexture3D(texture: unknown): texture is NoiseTexture3D {

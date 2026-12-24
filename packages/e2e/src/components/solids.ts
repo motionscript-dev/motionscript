@@ -1,4 +1,4 @@
-import { component3d, Graphics3D, Mat, Solid, Types } from '@motionscript/sdk';
+import { component3d, Graphics3D, Solid, Types } from '@motionscript/sdk';
 
 /** As tall as its `floors`: bays of windows cut into each wall, a door, a cornice and balconies. */
 export const SolidBuilding = component3d({
@@ -83,7 +83,7 @@ export const SolidBottle = component3d({
         ctx.draw(new Graphics3D().shape(Solid.group(glass, label, cap), {
             fill: '#c23b2e', roughness: 0.4,
             parts: {
-                glass: { material: Mat.physical({ color: '#8fc9a4', roughness: 0.05, transmission: 0.9, ior: 1.5, thickness: 0.05 }) },
+                glass: { fill: '#8fc9a4', roughness: 0.05, glass: { amount: 0.9, thickness: 0.05 } },
                 label: { fill: '#f4ead2', roughness: 0.8 },
             },
         }));

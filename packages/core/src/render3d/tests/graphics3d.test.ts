@@ -48,7 +48,7 @@ describe('Graphics3D', () => {
         expect(g3.ops()[0]).toEqual({
             kind: 'mesh',
             geometry: Solid.box({ width: 2, height: 3 }),
-            material: { type: 'standard', color: 'red', roughness: 0.4 },
+            material: { type: 'lit', fill: 'red', roughness: 0.4 },
             transform: { position: [1, 0, 0], rotation: [0, 90, 0] },
         });
     });
@@ -57,35 +57,41 @@ describe('Graphics3D', () => {
         const sugared = new Graphics3D().box({ width: 2, fill: 'red', position: [1, 0, 0] });
         const explicit = new Graphics3D().mesh(
             Solid.box({ width: 2 }),
-            Mat.standard({ color: 'red' }),
+            Mat.lit({ fill: 'red' }),
             { position: [1, 0, 0] },
         );
         expect(sugared.ops()).toEqual(explicit.ops());
     });
 
-    it('an explicit material wins over the shorthand fields', () => {
+    it('a material wins over the shorthand fields it states', () => {
         const g3 = new Graphics3D().box({
             width: 1,
-            fill: 'red',                                   // ignored
-            material: Mat.phong({ color: 'blue', shininess: 40 }),
+            fill: 'red',
+            roughness: 0.4,
+            material: Mat.lit({ fill: 'blue', coat: {} }),
         });
         expect((g3.ops()[0] as { material: unknown }).material)
-            .toEqual({ type: 'phong', color: 'blue', shininess: 40 });
+            .toEqual({ type: 'lit', fill: 'blue', roughness: 0.4, coat: {} });
     });
 
-    it('unlit selects a basic material instead of standard', () => {
-        const g3 = new Graphics3D().box({ unlit: true, fill: 'white' });
-        expect((g3.ops()[0] as { material: unknown }).material)
-            .toEqual({ type: 'basic', color: 'white' });
-        // `unlit` is a shorthand directive, not a geometry param.
-        expect((g3.ops()[0] as { geometry: unknown }).geometry).toEqual(Solid.box());
+    it('stops at what engine 1 had, naming what to write', () => {
+        expect(() => new Graphics3D().box({ unlit: true } as never)).toThrow('material: { shading: "unlit" }');
+        expect(() => new Graphics3D().box({ width: 1, normalMap: 'n.png' } as never)).toThrow('material: { maps: { normal } }');
+        expect(() => (Mat as unknown as { physical(): void }).physical()).toThrow('Mat.lit(');
+        expect(Object.keys(Mat)).not.toContain('physical');
+        expect(new Graphics3D().torus({ thickness: 0.3 }).ops()[0]).toMatchObject({ geometry: Solid.torus({ thickness: 0.3 }) });
+    });
+
+    it('records the material of each named part beside the mesh, and keeps it out of the geometry', () => {
+        const parts = { top: { fill: 'red' } };
+        expect(new Graphics3D().box({ width: 1, parts }).ops()[0]).toMatchObject({ geometry: Solid.box({ width: 1 }), material: { type: 'lit' }, parts });
     });
 
     it('a mesh always records a material, so the op needs no defaulting downstream', () => {
         const g3 = new Graphics3D().box();
-        expect((g3.ops()[0] as { material: unknown }).material).toEqual({ type: 'standard' });
+        expect((g3.ops()[0] as { material: unknown }).material).toEqual({ type: 'lit' });
         expect(new Graphics3D().mesh(Solid.sphere()).ops()[0]).toMatchObject({
-            material: { type: 'standard' },
+            material: { type: 'lit' },
         });
     });
 
@@ -159,13 +165,13 @@ describe('Graphics3D', () => {
 
     it('instances() records per-instance transforms and the count follows the array', () => {
         const placements = [{ position: [0, 0, 0] }, { position: [1, 0, 0] }] as const;
-        const g3 = new Graphics3D().instances(Solid.box(), Mat.standard(), placements);
+        const g3 = new Graphics3D().instances(Solid.box(), Mat.lit(), placements);
         expect(g3.ops()[0]).toMatchObject({ kind: 'instances', instances: placements });
     });
 
     it('instances() carries per-instance colours and the node transform, and omits them when absent', () => {
         const placements = [{ position: [0, 0, 0] }, { position: [1, 0, 0] }, { position: [2, 0, 0] }] as const;
-        const tinted = new Graphics3D().instances(Solid.box(), Mat.standard(), placements, {
+        const tinted = new Graphics3D().instances(Solid.box(), Mat.lit(), placements, {
             colors: ['red', 'green', 'blue'],
             transform: { position: [0, 5, 0] },
         });
@@ -174,7 +180,7 @@ describe('Graphics3D', () => {
         expect(op.colors).toEqual(['red', 'green', 'blue']);
         expect(op.transform).toEqual({ position: [0, 5, 0] });
 
-        const plain = new Graphics3D().instances(Solid.box(), Mat.standard(), placements).ops()[0] as { colors?: unknown };
+        const plain = new Graphics3D().instances(Solid.box(), Mat.lit(), placements).ops()[0] as { colors?: unknown };
         expect(plain.colors).toBeUndefined();
     });
 
@@ -275,8 +281,8 @@ describe('Graphics3D', () => {
 
 describe('Geo / Mat / Tex builders', () => {
     it('stamp the discriminant onto the params', () => {
-        expect(Solid.box({ width: 2 })).toEqual(Solid.box({ width: 2 }));
-        expect(Mat.standard({ color: 'red' })).toEqual({ type: 'standard', color: 'red' });
+        expect(Solid.box({ width: 2 })).toMatchObject({ type: 'solid' });
+        expect(Mat.lit({ fill: 'red' })).toEqual({ type: 'lit', fill: 'red' });
         expect(Tex.image('/wood.png', { repeat: [2, 2] })).toEqual({ src: '/wood.png', repeat: [2, 2] });
     });
 

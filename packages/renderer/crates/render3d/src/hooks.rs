@@ -134,10 +134,8 @@ fn identified_in(mesh: &str) -> String {
         "length(v.m2.xyz));\n    out.object = select(draw.flags.z >> 8u, ii + 1u, draw.flags.z < 256u);\n    return out;",
     );
     s.push_str(
-        "\n@fragment\nfn fs_id(in: VsOut) -> @location(0) vec4<f32> {\n    var a = draw.color.a;\n    var uv = in.uv;\n    \
-         uv = vec2<f32>(dot(draw.map0.xyz, vec3<f32>(uv, 1.0)), dot(draw.map1.xyz, vec3<f32>(uv, 1.0)));\n    \
-         if (has(F_MAP_FLIP_Y)) {\n        uv.y = 1.0 - uv.y;\n    }\n    if (has(F_MAP)) {\n        a = a * textureSample(map_tex, map_sampler, uv).a;\n    }\n    \
-         if (a < draw.pbr.z) {\n        discard;\n    }\n    return vec4<f32>(f32(in.object), 0.0, 0.0, 1.0);\n}\n",
+        "\n@fragment\nfn fs_id(in: VsOut) -> @location(0) vec4<f32> {\n    if (base_color(in).a < draw.pbr.z) {\n        discard;\n    }\n    \
+         return vec4<f32>(f32(in.object), 0.0, 0.0, 1.0);\n}\n",
     );
     s
 }

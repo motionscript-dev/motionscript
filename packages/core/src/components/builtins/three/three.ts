@@ -4,11 +4,11 @@ import { lerpFill3D, type Fill3D } from "@/render3d/fill3d";
 import type { Geometry3D } from "@/render3d/geometry";
 import { Solid } from "@/render3d/solid/solid";
 import type { Bevel3D, BoxShape3D, CapsuleShape3D, CircleShape3D, ConeShape3D, CylinderShape3D, ExtrudeShape3D, LatheShape3D, PlaneShape3D, PolyhedronShape3D, RingShape3D, SphereShape3D, TorusKnotShape3D, TorusShape3D, TubeShape3D } from "@/render3d/solid/steps";
-import { Graphics3D, type LineStroke3D, type MaterialParts3D, type ModelAnimation3D } from "@/render3d/graphics3d";
-import type { Material3D, Shading3D } from "@/render3d/material";
-import type { MaterialLayer3D } from "@/render3d/material-layers";
+import { Graphics3D, type LineStroke3D, type MaterialParts3D, type MaterialShorthand3D, type ModelAnimation3D } from "@/render3d/graphics3d";
+import type { Material3D } from "@/render3d/material";
+import { lerpParts3D } from "@/render3d/material-lit";
 import type { Segments3D } from "@/render3d/segments";
-import type { Transform3D, Blend3D, Faces3D } from "@/render3d/transform";
+import type { Transform3D } from "@/render3d/transform";
 import type { Vector3Input } from "@/render3d/vector3";
 import type { NodeOf, Type } from "@/components/factory/api";
 import { component3d } from "@/components/factory/component3d";
@@ -20,7 +20,6 @@ import { defined, optional, optionalBoolean, optionalExtent, optionalNumber, opt
 import type { Vector2 } from "@/attributes/layout/vector2";
 import { resolveVector3 } from "@/render3d/vector3";
 import type { Node3DProps } from "@/components/trees/three/node3d";
-import type { Texture3D } from "@/render3d/texture";
 
 /** The 3D tree: groups, meshes, other drawables, lights, camera, fog and environment. */
 
@@ -33,6 +32,7 @@ export const Mesh3D = component3d({
     key: "mesh3d",
     state: mesh,
     commands: Material.commands,
+    removed: Material.removed,
     render: (ctx, s) => ctx.draw(Material.mesh(s, s.geometry)),
 });
 export type Mesh3D = NodeOf<typeof Mesh3D>;
@@ -53,6 +53,7 @@ function shape3d<const K extends string, const S extends Record<string, Type<unk
         key,
         state: { ...mesh, ...own },
         commands: Material.commands,
+        removed: Material.removed,
         render: (ctx, s) => ctx.draw(Material.mesh(s as never, make(defined<never>(s, keys)))),
     });
 }
@@ -116,6 +117,7 @@ export const Polyhedron3D = component3d({
     key: "polyhedron3d",
     state: { ...mesh, shape: Types.oneOf(["tetrahedron", "octahedron", "icosahedron", "dodecahedron"] as const, { default: "icosahedron" }), radius: size(), segments: optionalNumeric<Segments3D>({ min: 0, step: 1 }) },
     commands: Material.commands,
+    removed: Material.removed,
     render: (ctx, s) => ctx.draw(Material.mesh(s, Solid.polyhedron(defined(s, ["shape", "radius", "segments"])))),
 });
 export type Polyhedron3D = NodeOf<typeof Polyhedron3D>;
@@ -128,6 +130,7 @@ export const Extrude3D = component3d({
         bevel: optionalNumeric<number | Bevel3D>({ min: 0, step: 0.01 }),
     },
     commands: Material.commands,
+    removed: Material.removed,
     render: (ctx, s) => {
         if (typeof s.path === "string" ? s.path.trim() === "" : !s.path) return;
         ctx.draw(Material.mesh(s, Solid.extrude(defined(s, ["path", "depth", "segments", "bevel"]))));
@@ -140,6 +143,7 @@ export const Lathe3D = component3d({
     key: "lathe3d",
     state: { ...mesh, points: optionalPoints<Vector2 | Vector3Input>("vector2"), smooth: optionalBoolean(), segments: segments(), capped: optionalBoolean(), ...sweep },
     commands: Material.commands,
+    removed: Material.removed,
     render: (ctx, s) => {
         if ((s.points?.length ?? 0) < 2) return;
         const points = s.points!.map((p) => {
@@ -156,6 +160,7 @@ export const Tube3D = component3d({
     key: "tube3d",
     state: { ...mesh, points: optionalPoints<Vector3Input>("vector3"), radius: size(), segments: segments(), closed: optionalBoolean(), capped: optionalBoolean() },
     commands: Material.commands,
+    removed: Material.removed,
     render: (ctx, s) => {
         if ((s.points?.length ?? 0) < 2) return;
         ctx.draw(Material.mesh(s, Solid.tube(defined(s, ["points", "radius", "segments", "closed", "capped"]))));
@@ -167,9 +172,10 @@ export const Instances3D = component3d({
     key: "instances3d",
     state: { ...mesh, instances: optional<readonly Transform3D[]>(), colors: optional<readonly Color[]>() },
     commands: Material.commands,
+    removed: Material.removed,
     render: (ctx, s) => {
         if (!s.geometry || !s.instances?.length) return;
-        ctx.draw(new Graphics3D().instances(s.geometry, Material.single(s), s.instances, { colors: s.colors, parts: s.parts }));
+        ctx.draw(new Graphics3D().instances(s.geometry, Material.whole(s), s.instances, { colors: s.colors, parts: s.parts }));
     },
 });
 export type Instances3D = NodeOf<typeof Instances3D>;
@@ -177,6 +183,7 @@ export type Instances3D = NodeOf<typeof Instances3D>;
 export const Points3D = component3d({
     key: "points3d",
     state: mesh,
+    removed: Material.removed,
     render: (ctx, s) => {
         if (s.geometry) ctx.draw(new Graphics3D().points(s.geometry, Material.points(s)));
     },
@@ -252,17 +259,18 @@ export const Model3D = component3d({
     state: {
         src: optional<string>(),
         animation: optional<readonly ModelAnimation3D[] | ModelAnimation3D>(),
-        override: optional<Readonly<Record<string, Material3D>>>(),
+        parts: Types.custom<MaterialParts3D | undefined>(undefined, { lerp: (from, to, t) => lerpParts3D(from, to, t), kind: "materialParts3d" }),
         /** One clip as two flat entries, read where `animation` says nothing: its name, or its index as a string (the first while a time is given), and the moment in it, in seconds. */
         clip: "",
         clipTime: Types.number(0, { step: 0.1, unit: "s" }),
     },
     commands: { playTo: { args: ["clipTime"] } },
+    removed: { override: "it is now `parts`, by the same names." },
     render: (ctx, s) => {
         if (!s.src) return;
         const posed = s.clip.trim() !== "" || s.clipTime !== 0;
         const animation = s.animation ?? (posed ? { clip: modelClip(s.clip), time: s.clipTime } : undefined);
-        ctx.draw(new Graphics3D().model({ src: s.src, animation, override: s.override }));
+        ctx.draw(new Graphics3D().model({ src: s.src, animation, parts: s.parts }));
     },
 });
 export type Model3D = NodeOf<typeof Model3D>;
@@ -279,7 +287,7 @@ export const ModelView3D = component3d({
     state: {
         src: optional<string>(),
         animation: optional<readonly ModelAnimation3D[] | ModelAnimation3D>(),
-        override: optional<Readonly<Record<string, Material3D>>>(),
+        parts: Types.custom<MaterialParts3D | undefined>(undefined, { lerp: (from, to, t) => lerpParts3D(from, to, t), kind: "materialParts3d" }),
         clip: "",
         clipTime: 0,
     },
@@ -287,11 +295,11 @@ export const ModelView3D = component3d({
         if (!s.src) {
             ctx.draw(new Graphics3D().box({
                 width: 1, height: 1, depth: 1,
-                material: { type: "basic", color: "#6b7280", wireframe: true, transparent: true, opacity: 0.7 },
+                fill: "#6b7280", opacity: 0.7, material: { shading: "unlit", wireframe: true },
             }));
             return;
         }
-        ctx.draw(new Graphics3D().model({ src: s.src, animation: { clip: modelClip(s.clip), time: s.clipTime }, override: s.override }));
+        ctx.draw(new Graphics3D().model({ src: s.src, animation: { clip: modelClip(s.clip), time: s.clipTime }, parts: s.parts }));
     },
 });
 export type ModelView3D = NodeOf<typeof ModelView3D>;
@@ -308,68 +316,12 @@ function modelClip(clip: string): string | number | undefined {
 
 export type Group3DProps = Node3DProps;
 
-/** The material shorthand as node props: exactly the keys {@link MaterialShorthand3D} promotes onto `Graphics3D` sugar methods, so `Box3D({ fill: "red" })` and `g3.box({ fill: "red" })` describe the same mesh, and each is tweenable. Renderer knobs (`depthWrite`, `alphaTest`, ...) live only on a `Mat.*` descriptor passed through {@link material}; `transparent` is derived; texture slots are fills. */
-export interface Material3DProps {
-    /** A full descriptor (or an array, for multi-material). Wins over the rest. */
-    material: Material3D | readonly Material3D[] | undefined;
-    /** What is different on a named part of the geometry, by that name. */
-    parts: MaterialParts3D | undefined;
-    /** What the surface is made of — the same value a 2D `fill` takes. */
-    fill: Fill3D;
-    opacity: number;
-    roughness: number;
-    metalness: number;
-    emission: Color | undefined;
-    emissionStrength: number;
-    normalMap: Texture3D | undefined;
-    roughnessMap: Texture3D | undefined;
-    metalnessMap: Texture3D | undefined;
-    aoMap: Texture3D | undefined;
-    alphaMap: Texture3D | undefined;
-    envMapIntensity: number;
-    /** Reflect the scene in this flat surface's plane, 0–1: a glossy floor, blurred by `roughness`. */
-    mirror: number;
-    /** How high above the plane a `mirror`'s reflection fades out, in world units. */
-    mirrorFade: number;
-    /** Partial changes painted over the surface (dirt, wear, smudges), topmost first, at most 8; the rest of these props are the base they change. */
-    layers: readonly MaterialLayer3D[] | undefined;
-    wireframe: boolean;
-    /** Facet or smooth shading. Default `"smooth"`. */
-    shading: Shading3D;
-    /** Which faces to rasterize. Default `"front"`. */
-    faces: Faces3D;
-    vertexColors: boolean;
-    blend: Blend3D;
-    /** Shade with an unlit `basic` material instead of `standard`. */
-    unlit: boolean;
-    /** Banded cel shading instead of `standard`. */
-    toon: boolean;
-    /** Light through the surface, as glass: `transmissionDepth` deep, bent by `ior`, coloured by `tint`. */
-    transmission: number;
-    transmissionDepth: number;
-    ior: number;
-    tint: Color | undefined;
-    /** A second, glossy layer over the surface. */
-    clearcoat: number;
-    clearcoatRoughness: number;
-    /** A soft sheen at grazing angles in this colour, as cloth or velvet; unset is none. */
-    sheen: Color | undefined;
-    sheenRoughness: number;
-    /** Highlights stretched along u, as brushed metal; `anisotropyMap` sets the direction per pixel. */
-    anisotropy: number;
-    anisotropyRotation: number;
-    anisotropyMap: Texture3D | undefined;
-    /** Thin-film colours, as a soap bubble: a film `iridescenceThicknessMin` to `…Max` nanometres thick. */
-    iridescence: number;
-    iridescenceIOR: number;
-    iridescenceThicknessMin: number;
-    iridescenceThicknessMax: number;
-    iridescenceThicknessMap: Texture3D | undefined;
-    /** Moves vertices along their normals by the map's value times `displacementScale`, plus `displacementBias`. */
-    displacementMap: Texture3D | undefined;
-    displacementScale: number;
-    displacementBias: number;
-    /** A surface written in WGSL; wins over every entry but `material`. */
+/** What a mesh is made of, as node props: what the `Graphics3D` methods take, each tweenable, so `Box3D({ fill: "red" })` and `g3.box({ fill: "red" })` describe the same mesh. */
+export interface Material3DProps extends Omit<Required<MaterialShorthand3D>, "emission" | "material" | "parts" | "surface"> {
+    emission: MaterialShorthand3D["emission"];
+    material: MaterialShorthand3D["material"];
+    parts: MaterialShorthand3D["parts"];
+    /** A surface written in WGSL; wins over the six values beside it. */
     surface: StageShader3D | undefined;
 }
 
@@ -443,8 +395,8 @@ export interface Model3DProps extends Node3DProps {
     src: string;
     /** Baked animation clips, each sampled at an **explicit** time so a model is identical whether played forward or scrubbed to. */
     animation: readonly ModelAnimation3D[] | ModelAnimation3D | undefined;
-    /** Replace materials on the loaded graph, keyed by mesh or material name. */
-    override: Readonly<Record<string, Material3D>> | undefined;
+    /** What is different in the file's own materials, by mesh or material name. */
+    parts: MaterialParts3D | undefined;
     /** One clip by name, or by its index as a string. Read where `animation` says nothing. */
     clip: string;
     /** The moment in {@link clip}, in seconds. */

@@ -31,9 +31,9 @@ pub mod op {
     pub const SURFACE: u32 = 5;
     /// id, w, h, words
     pub const SCENE3D: u32 = 6;
-    /// scene, tex, image, srgb
+    /// scene, tex, image, kind
     pub const SCENE3D_BIND: u32 = 7;
-    /// scene, tex, w, h, srgb, RGBA8 rows
+    /// scene, tex, w, h, kind, RGBA8 rows
     pub const SCENE3D_PIXELS: u32 = 8;
     /// id
     pub const FREE_IMAGE: u32 = 9;
@@ -241,11 +241,11 @@ impl Replay {
             }
             op::SCENE3D_BIND => {
                 rec.need(4)?;
-                r.scene3d_bind(rec.u32(0), rec.u32(1), rec.u32(2), rec.u32(3) != 0);
+                r.scene3d_bind(rec.u32(0), rec.u32(1), rec.u32(2), rec.u32(3));
             }
             op::SCENE3D_PIXELS => {
                 rec.need(5)?;
-                r.scene3d_pixels(rec.u32(0), rec.u32(1), rec.bytes(5), rec.u32(2), rec.u32(3), rec.u32(4) != 0);
+                r.scene3d_pixels(rec.u32(0), rec.u32(1), rec.bytes(5), rec.u32(2), rec.u32(3), rec.u32(4));
             }
             op::SCENE3D_ENV => {
                 rec.need(4)?;
