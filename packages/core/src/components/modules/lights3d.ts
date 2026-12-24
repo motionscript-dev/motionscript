@@ -161,11 +161,14 @@ export function lightStage(scene: Scene3D, lights: readonly StageLightResolved3D
     }
 }
 
+/** The light from casting lights beside which a studio's own shadow is gone: past it one hardly shows, and costs as much as any. */
+const OUTSHONE = 0.5;
+
 /** What a scene's own lights bring, 0 to 1. */
 export interface Lit3D {
     /** The light on what the scene is of, next to a well lit subject's 1. */
     readonly light: number;
-    /** The part of it that casts shadows. */
+    /** How much of a studio's own shadow the ones that cast take away. */
     readonly cast: number;
 }
 
@@ -194,5 +197,5 @@ export function howLit(scene: Scene3D, subject: Vector3): Lit3D {
         light += brings;
         if (own.type !== "ambient" && own.type !== "sky" && own.type !== "softBox" && own.shadow !== false) cast += brings;
     });
-    return { light: Math.min(light, 1), cast: Math.min(cast, 1) };
+    return { light: Math.min(light, 1), cast: Math.min(cast / OUTSHONE, 1) };
 }

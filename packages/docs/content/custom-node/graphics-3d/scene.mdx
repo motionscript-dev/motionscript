@@ -135,7 +135,7 @@ All but the sky also take `color` (white) and `temperature`, the white of a lamp
 * **Positions are points in the stage's space.** A sun has only a direction: it shines from where the camera would stand at its `orbit` and `elevation`, so the default sun comes from the direction of `[4, 6, 3]`.
 * **`size`** is how wide a light is, and softens [its shadow](#shadows). `distance` ends a lamp's or a spot's light; `0` is never.
 
-**Unset, `lights` is empty** and the [studio](#environment) lights the scene. With lights of your own the studio gives way: it dims by as much as they light the subject, its shadow with it, and is a fill of about a third beside lights that add up to `1` or more. So one key light is already enough, and a light that comes up from `0` brings no step. State an `intensity` on the environment to have it at that strength beside them, or `{ type: 'none' }` for none, where what no light reaches is black. Bare metal shows its surroundings and little else, so give it all of the studio: `environment: { type: 'studio', intensity: 1 }`.
+**Unset, `lights` is empty** and the [studio](#environment) lights the scene. With lights of your own the studio gives way: it dims by as much as they light the subject, and is a fill of about a third beside lights that add up to `1` or more. So one key light is already enough, and a light that comes up from `0` brings no step. State an `intensity` on the environment to have it at that strength beside them, or `{ type: 'none' }` for none, where what no light reaches is black. Bare metal shows its surroundings and little else, so give it all of the studio: `environment: { type: 'studio', intensity: 1 }`.
 
 | Scene | A place to start |
 |---|---|
@@ -236,7 +236,7 @@ Canvas3D({
 | `intensity` | `number` | `10` | How bright it is, where `1` is the white of a page. `0` is a black flag, which draws a dark edge on glass and metal |
 | `softness` | `number` | `0.2` | How much of the panel fades out toward its edge, `0` to `1` |
 
-An upright surface seen from above mirrors what is below the horizon, so a panel meant to show on a bottle or a can reaches down there. The studio is infinitely far away, like any environment. While no light in `lights` casts, the panel that lights the ground most does, so things stand on a shadow of their own.
+An upright surface seen from above mirrors what is below the horizon, so a panel meant to show on a bottle or a can reaches down there. The studio is infinitely far away, like any environment. The panel that lights the ground most casts a shadow, so things stand on one of their own. It fades as lights in `lights` that cast come in, and is gone where they bring half of a well lit scene's light.
 
 ### A sky's sun
 
@@ -303,7 +303,7 @@ Canvas3D({ shadows: 'off' })
 | `'medium'` (the default) | 2048 | As soft as the light's `size` makes them | 21 MB |
 | `'high'` | 4096 | The same, with finer detail | 85 MB |
 
-A `sun`, a `lamp` and a `spot` cast unless they say `shadow: false`. Where none does, the studio panel that lights the ground most casts.
+A `sun`, a `lamp` and a `spot` cast unless they say `shadow: false`. Where they bring little light or none, the studio panel that lights the ground most casts too.
 
 **`size` is how soft a shadow is.** A shadow is sharp where a thing touches the ground and softer the farther it falls, and a wider light softens it sooner. A sun's `size` is how wide it looks, in degrees: `0.53` is the real sun, `2` the default, and `10` a sun behind thin cloud. A lamp's or a spot's is the width of the bulb in metres (`0.1`). `0` keeps every edge sharp.
 

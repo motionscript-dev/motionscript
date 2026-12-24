@@ -63,21 +63,22 @@ describe('environment', () => {
         expect(() => scene({ environment: [{ type: 'image', src: 'sky.hdr' }] })).toThrow(/`environment`: it is an object with a `type`/);
     });
 
-    it('gives way by as much as the scene\'s own lights bring, and its shadow with it', () => {
+    it('gives way by as much as the scene\'s own lights bring, and its shadow twice as fast', () => {
         const left = (...lights: object[]) => {
             const { intensity, shadow = 1 } = scene({ lights }).environmentDescriptor()!;
             return [(1 - intensity!) / 0.65, 1 - shadow];
         };
         const close = (seen: number[], want: number[]) => seen.forEach((v, i) => expect(v).toBeCloseTo(want[i]!, 6));
         close(left({ type: 'sun', intensity: 0 }), [0, 0]);
-        close(left({ type: 'sun', intensity: 0.1 }), [0.1, 0.1]);
-        close(left({ type: 'sun', intensity: 0.4 }, { type: 'spot', intensity: 0.3 }), [0.7, 0.7]);
+        close(left({ type: 'sun', intensity: 0.1 }), [0.1, 0.2]);
+        close(left({ type: 'sun', intensity: 0.2 }, { type: 'spot', intensity: 0.1 }), [0.3, 0.6]);
+        close(left({ type: 'sun', intensity: 0.5 }), [0.5, 1]);
         close(left({ type: 'sun', intensity: 4 }), [1, 1]);
         // What casts nothing leaves the studio's shadow.
         for (const type of ['ambient', 'softBox']) close(left({ type, intensity: 0.4 }), [0.4, 0]);
         close(left({ type: 'sun', intensity: 0.4, shadow: false }), [0.4, 0]);
         // A lamp is measured at what the stage is of, and a dark light brings little.
-        close(left({ type: 'lamp', intensity: 0.4, position: [0, 0, 2] }), [0.1, 0.1]);
+        close(left({ type: 'lamp', intensity: 0.4, position: [0, 0, 2] }), [0.1, 0.2]);
         expect(left({ type: 'sun', color: '#0000ff' })[0]).toBeLessThan(0.1);
     });
 
