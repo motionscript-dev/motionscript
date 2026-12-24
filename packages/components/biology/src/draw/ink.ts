@@ -1,6 +1,8 @@
 import {
-    Mat, seriesColor, Types, themeColor, type FillResolved, type Material3D, type ShaderOptions3D, type StrokeResolved,
-    // Named so the emitted type reaches it through the sdk, not core.
+    FINISH_PARAMS, finishUniforms, finishWgsl, Mat, seriesColor, Types, themeColor,
+    type FillResolved, type FinishResolved, type Material3D, type ShaderOptions3D, type StrokeResolved,
+    // Named so the emitted types reach these through the sdk, not core.
+    type Finish as _Finish,
     type Stroke as _Stroke,
 } from "@motionscript/sdk"
 
@@ -16,6 +18,8 @@ export const inkEntries = {
     stroke: Types.stroke({ weight: 2, fill: INK }, FLAT),
     /** `print` shades in dots of ink like a printed page, `soft` like clay, `flat` not at all. */
     shading: Types.oneOf(["print", "soft", "flat"], { default: "print" }),
+    /** How each colour is laid on under the scene's light, in place of `shading`: one of the theme's finishes. */
+    finish: Types.finish,
 }
 
 export type Shading = "print" | "soft" | "flat"
@@ -32,10 +36,10 @@ export function flatColor(fill: readonly FillResolved[] | undefined): Rgba {
 }
 
 /** The colour to draw dots in with no outline to take it from: alpha 0 has the shader darken each colour itself. */
-export function inkUniforms(stroke: readonly StrokeResolved[], shading: Shading): { ink: Rgba; shading: number; line: number } {
+export function inkUniforms(stroke: readonly StrokeResolved[], shading: Shading, finish?: FinishResolved | null) {
     const layer = stroke[0]
     const color = layer ? flatColor(layer.fill as readonly FillResolved[]) : ([0, 0, 0, 0] as Rgba)
-    return { ink: color, shading: SHADING[shading], line: 0 }
+    return { ink: color, shading: SHADING[shading], line: 0, ...(finish && finishUniforms(finish)) }
 }
 
 /** How thick an outline is drawn, `0` for none. */
@@ -55,8 +59,9 @@ export function inkPasses(
     return weight > 0 ? [paint(0, {}), paint(weight, { faces: "back", castShadow: false })] : [paint(0, {})]
 }
 
-/** WGSL for a `Params` holding `ink: vec4f, shading: f32, line: f32`. */
-export const INK_WGSL = `
+const INK_PARAMS = "ink: vec4f, shading: f32, line: f32"
+
+const OUTLINE_WGSL = `
 fn unit_scale() -> f32 { return length(to_world(vec3f(1.0, 0.0, 0.0)) - to_world(vec3f(0.0))); }
 
 /** One pixel of a 1080-line picture at a world point, in the mesh's own units. */
@@ -72,7 +77,10 @@ fn edge(at: vec3f, size: f32) -> f32 {
   if (u.line <= 0.0) { return 0.0; }
   return min(u.line * pixel_at(to_world(at)), size * 0.4);
 }
+`
 
+/** WGSL for a `Params` holding `ink: vec4f, shading: f32, line: f32`. */
+export const INK_WGSL = `${OUTLINE_WGSL}
 /** A colour under the scene's main light; \`buried\` is how little of any light reaches it, 0 to 1. */
 fn inked(color: vec3f, normal: vec3f, buried: f32, in: SurfaceIn) -> vec4f {
   if (u.line > 0.0) { return vec4f(to_linear(u.ink.rgb), 1.0); }
@@ -95,6 +103,35 @@ fn inked(color: vec3f, normal: vec3f, buried: f32, in: SurfaceIn) -> vec4f {
   return vec4f(mix(printed, mix(color, sqrt(color), 0.5), smoothstep(0.8, 0.84, shade)), 1.0);
 }
 `
+
+const FINISHED_WGSL = `
+fn inked(color: vec3f, normal: vec3f, buried: f32, in: SurfaceIn) -> vec4f {
+  if (u.line > 0.0) { return vec4f(to_linear(u.ink.rgb), 1.0); }
+  // in.local is a point of one ball or bar; the finish is laid over the molecule.
+  var on = in;
+  on.local = in.color;
+  return finished(color, normal, buried, on);
+}
+`
+
+/** A program's source for a node's finish, or for its `shading` without one. */
+export type InkProgram = (finish?: FinishResolved | null) => string
+
+/**
+ * The program `write` makes of the shared fields of `Params` and the shared functions. Its `vertex` sets `v.color` to
+ * where the point is on the molecule at rest, in the mesh's units, so a finish's texture moves with its part. Each is
+ * written once: a source is its program's identity.
+ */
+export function inkProgram(write: (params: string, functions: string) => string): InkProgram {
+    const plain = write(INK_PARAMS, INK_WGSL)
+    const finishes = new Map<string, string>()
+    return (finish) => {
+        if (!finish) return plain
+        let source = finishes.get(finish.source)
+        if (!source) finishes.set(finish.source, (source = write(`${INK_PARAMS}, ${FINISH_PARAMS}`, `${OUTLINE_WGSL}${finishWgsl(finish)}${FINISHED_WGSL}`)))
+        return source
+    }
+}
 
 /** The colours a structure's chains take in turn: the theme's series, else ones apart in lightness as well as hue. */
 export const CHAIN_FILLS = ["#2f4fa8", "#6d93e6", "#f3b73f", "#1f8f86", "#8e6fb0", "#eba0b6"].map((fill, i) => themeColor(seriesColor(i + 1), fill))

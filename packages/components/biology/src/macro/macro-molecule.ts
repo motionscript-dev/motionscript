@@ -2,6 +2,8 @@ import {
     component3d, Graphics3D, Types, type FillResolved, type Loader, type NodeOf, type Values,
     // Named so the emitted type reaches these through the sdk, not core.
     type Fill as _Fill,
+    type Finish as _Finish,
+    type FinishResolved as _FinishResolved,
     type Node3D as _Node3D,
     type Node3DProps as _Node3DProps,
     type Stroke as _Stroke,
@@ -16,7 +18,7 @@ import { structureId } from "../data/catalogue"
 import { FRACTION, SPAN, lerpSubject, readSubject, subjectSources, type Subject } from "../draw/entries"
 import { ACCENT, CHAIN_FILLS, FLAT, flatColor, inkEntries, inkPasses, inkUniforms, outlineWeight, type Rgba } from "../draw/ink"
 import { canMorph, CHAIN_SLOTS, modelOf, readPicks, turnedLike, type Model } from "./model"
-import { BALLS_WGSL, RIBBON_WGSL } from "./shader"
+import { ballsWgsl, ribbonWgsl } from "./shader"
 
 const state = {
     /** A Protein Data Bank code (`2DN2`), one of the catalogue's names (`hemoglobin`), or a name given to `bioRegistry.define`. */
@@ -109,7 +111,7 @@ function drawModel(g3: Graphics3D, s: MoleculeValues, model: Model, shape: numbe
     if (grow <= 0) return
     const { store, copies, radius } = model
     const uniforms = {
-        ...inkUniforms(s.stroke, s.shading),
+        ...inkUniforms(s.stroke, s.shading, s.finish),
         colors: slotColors(s.chainFills, flatColor(s.ligandFill)).flat(),
         picked: flatColor(s.highlightFill),
         atoms: s.atoms, apart: s.apart, open: s.open, start: s.start, end: s.end, shape, grow, radius, pieces: model.pieces,
@@ -120,13 +122,13 @@ function drawModel(g3: Graphics3D, s: MoleculeValues, model: Model, shape: numbe
     const balls = s.atoms > 0 ? model.balls : model.carried
     if (balls > 0) {
         const options = { uniforms: { ...uniforms, count: balls }, buffers: { atoms: store.buffers.atoms, chains: store.buffers.chains, copies: store.buffers.copies }, reach }
-        for (const material of inkPasses(BALLS_WGSL, options, weight)) {
+        for (const material of inkPasses(ballsWgsl(s.finish), options, weight)) {
             g3.particles({ count: balls * copies, geometry: s.atoms > 0 ? model.ball : model.carriedBall, material })
         }
     }
     if (model.ribbon && s.atoms < 1) {
         const options = { uniforms: { ...uniforms, count: 1 }, buffers: { ribbon: store.buffers.ribbon, chains: store.buffers.chains, copies: store.buffers.copies }, reach }
-        for (const material of inkPasses(RIBBON_WGSL, options, weight)) g3.particles({ count: copies, geometry: model.ribbon, material })
+        for (const material of inkPasses(ribbonWgsl(s.finish), options, weight)) g3.particles({ count: copies, geometry: model.ribbon, material })
     }
 }
 

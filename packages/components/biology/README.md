@@ -42,6 +42,7 @@ npm install @motionscript/biology @motionscript/sdk
 - **The look is ink**: a flat colour, an outline (`stroke`, in pixels of a 1080-line picture whatever the
   zoom) and shade in printed dots. `shading: "soft"` is matte clay and `"flat"` is colour alone. The dots
   take the outline's colour. They fall away from the scene's main light, so give the scene one.
+  A theme's `finish` takes the place of `shading`; the outline stays the node's own `stroke`.
 - **Chain colours follow the theme** (`series-1`…) and `highlightFill` its `accent`. The ink does not:
   a dark theme's `ink` is light, and shade is dark on any ground.
 - **Everything moves on the GPU.** A molecule's tables are built once and kept; a tween only changes the

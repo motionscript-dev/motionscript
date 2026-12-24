@@ -3,6 +3,8 @@ import {
     // Named so the emitted type reaches these through the sdk, not core.
     type Fill as _Fill,
     type FillResolved as _FillResolved,
+    type Finish as _Finish,
+    type FinishResolved as _FinishResolved,
     type Node3D as _Node3D,
     type Node3DProps as _Node3DProps,
     type Stroke as _Stroke,
@@ -15,7 +17,7 @@ import { bioLoader, loadedCompound } from "../data/loader"
 import { compoundKey } from "../data/registry"
 import { FRACTION, lerpSubject, readSubject, SPAN, subjectSources, type Subject } from "../draw/entries"
 import { ballFor, ROD } from "../draw/geometry"
-import { FLAT, flatColor, INK_WGSL, inkEntries, inkPasses, inkUniforms, outlineWeight, type Rgba } from "../draw/ink"
+import { FLAT, flatColor, inkEntries, inkPasses, inkProgram, inkUniforms, outlineWeight, type Rgba } from "../draw/ink"
 import { compoundLike, compoundModel, ELEMENT_COLORS, METAL_COLOR, type CompoundModel } from "./model"
 
 const state = {
@@ -53,9 +55,9 @@ export const SmallMolecule = component3d({
 
 export type SmallMolecule = NodeOf<typeof SmallMolecule>
 
-const SHARED = `
-struct Params { colors: array<vec4f, 8>, ink: vec4f, shading: f32, line: f32, atoms: f32, start: f32, end: f32, shape: f32, hydrogens: f32 }
-${INK_WGSL}
+const shared = (ink: string, functions: string) => `
+struct Params { colors: array<vec4f, 8>, ${ink}, atoms: f32, start: f32, end: f32, shape: f32, hydrogens: f32 }
+${functions}
 /** An atom's ball at \`atoms: 0\`, as a part of its true size. */
 const BALL: f32 = 0.27;
 fn between(at: f32) -> f32 {
@@ -68,7 +70,7 @@ fn atom_at(i: u32) -> vec3f { return mix(atoms[i * 3u].xyz, atoms[i * 3u + 1u].x
 fn there(i: u32) -> f32 { return select(1.0, u.hydrogens, atoms[i * 3u + 2u].z > 0.5); }
 `
 
-const ATOMS = `${SHARED}
+const atomsWgsl = inkProgram((ink, functions) => `${shared(ink, functions)}
 fn vertex(in: VertexIn) -> Vertex {
   var v = new_vertex(in);
   let says = atoms[in.instance * 3u + 2u];
@@ -77,12 +79,13 @@ fn vertex(in: VertexIn) -> Vertex {
   let at = atom_at(in.instance);
   v.position = at + in.position * select(0.0, size + edge(at, size), size > 0.001);
   v.uv = vec2f(says.x, 0.0);
+  v.color = v.position;
   return v;
 }
 fn shade(in: SurfaceIn) -> vec4f { return inked(to_linear(u.colors[u32(in.uv.x + 0.5)].rgb), in.normal, 0.0, in); }
-`
+`)
 
-const STICKS = `${SHARED}
+const sticksWgsl = inkProgram((ink, functions) => `${shared(ink, functions)}
 fn vertex(in: VertexIn) -> Vertex {
   var v = new_vertex(in);
   let row = in.instance * 3u;
@@ -102,10 +105,11 @@ fn vertex(in: VertexIn) -> Vertex {
   v.position = at + out * select(0.0, thick + edge(at, thick * 1.6), thick > 0.004);
   v.normal = out;
   v.uv = vec2f(atoms[near * 3u + 2u].x, 0.0);
+  v.color = v.position;
   return v;
 }
 fn shade(in: SurfaceIn) -> vec4f { return inked(to_linear(u.colors[u32(in.uv.x + 0.5)].rgb), in.normal, 0.0, in); }
-`
+`)
 
 const FIXED: readonly Rgba[] = [...ELEMENT_COLORS.map(({ color }) => color), METAL_COLOR].map((color) => colorOps.resolve(color) as Rgba)
 
@@ -128,18 +132,18 @@ function turned(id: string, like: string | undefined): Compound | null {
 function drawModel(g3: Graphics3D, s: Values<typeof state>, model: CompoundModel, shape: number): void {
     const hydrogen = flatColor(s.hydrogenFill)
     const uniforms = {
-        ...inkUniforms(s.stroke, s.shading),
+        ...inkUniforms(s.stroke, s.shading, s.finish),
         colors: [flatColor(s.fill), hydrogen, ...FIXED].flat(),
         atoms: s.atoms, start: s.start, end: s.end, shape, hydrogens: hydrogen[3] > 0,
     }
     const { store, radius } = model
     const weight = outlineWeight(s.stroke)
     const reach = radius * 2
-    for (const material of inkPasses(ATOMS, { uniforms, buffers: { atoms: store.buffers.atoms }, reach }, weight)) {
+    for (const material of inkPasses(atomsWgsl(s.finish), { uniforms, buffers: { atoms: store.buffers.atoms }, reach }, weight)) {
         g3.particles({ count: model.atoms, geometry: ballFor(model.atoms), material })
     }
     if (model.sticks === 0) return
-    for (const material of inkPasses(STICKS, { uniforms, buffers: { atoms: store.buffers.atoms, sticks: store.buffers.sticks }, reach }, weight)) {
+    for (const material of inkPasses(sticksWgsl(s.finish), { uniforms, buffers: { atoms: store.buffers.atoms, sticks: store.buffers.sticks }, reach }, weight)) {
         g3.particles({ count: model.sticks, geometry: ROD, material })
     }
 }
