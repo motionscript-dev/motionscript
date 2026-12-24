@@ -30,8 +30,8 @@ describe('the Solids page', () => {
     let engine: MotionScriptServerEngine;
     beforeAll(async () => {
         engine = createServerEngine({
-            project: { nodes: components as never }, assetsDir: path.resolve(here, '../../../e2e/fonts/inter'),
-            manifest: { image: {}, video: {}, audio: {}, font: Object.fromEntries([400, 700].map((fontWeight) => [`Inter@${fontWeight}`, { fontFamily: 'Inter', fontWeight, src: 'inter-regular.ttf', sizeBytes: 1 }])) } as never,
+            project: { nodes: components as never }, assetsDir: path.resolve(here, '../../../e2e'),
+            manifest: { image: Object.fromEntries(['color', 'normal', 'orm'].map((k) => [`brick/${k}.jpg`, { src: `public/${k === 'color' ? 'cat.jpg' : 'smudges.png'}` }])), video: {}, audio: {}, font: Object.fromEntries([400, 700].map((fontWeight) => [`Inter@${fontWeight}`, { fontFamily: 'Inter', fontWeight, src: 'fonts/inter/inter-regular.ttf', sizeBytes: 1 }])) } as never,
             softwareRender: process.platform !== 'darwin',
         });
         await engine.start();

@@ -1,4 +1,5 @@
 import { component3d, Graphics3D, Solid, Types } from '@motionscript/sdk';
+import { BRICKS, GRAIN, WEAVE } from './material-pictures';
 
 /** As tall as its `floors`: bays of windows cut into each wall, a door, a cornice and balconies. */
 export const SolidBuilding = component3d({
@@ -28,7 +29,7 @@ export const SolidBuilding = component3d({
         );
         const door = Solid.box({ width: 1.6, height: 2.3, depth: 1, part: 'reveal' });
 
-        const walls = Solid.box({ width, height, depth, position: [0, base + height / 2, 0], part: 'brick', uv: { map: 'box', size: 2 } })
+        const walls = Solid.box({ width, height, depth, position: [0, base + height / 2, 0], part: 'brick' })
             .subtract(everywhere(opening, 0), door.move([0, base + 1.15, depth / 2]).mirror('z'))
             .bevel({ width: 0.03, segments: 1 });
         const cornice = Solid.sweep({
@@ -54,13 +55,13 @@ export const SolidBuilding = component3d({
         ctx.draw(new Graphics3D().shape(building, {
             fill: '#cfc6b4', roughness: 0.9,
             parts: {
-                brick: { fill: '#9c4a33' },
+                brick: { maps: { ...BRICKS, size: [1, 0.6] } },
                 stone: { fill: '#d8cfbd' },
                 reveal: { fill: '#7e3d2b' },
                 frame: { fill: '#f3f1ea', roughness: 0.5 },
-                glass: { fill: '#22323c', roughness: 0.08, metalness: 0.4 },
+                glass: { fill: '#22323c', roughness: 0.05, coat: {} },
                 iron: { fill: '#22252a', roughness: 0.5, metalness: 0.8 },
-                door: { fill: '#26483c', roughness: 0.5 },
+                door: { fill: '#26483c', roughness: 0.6, coat: { roughness: 0.15 } },
             },
         }));
     },
@@ -70,7 +71,7 @@ export const SolidBuilding = component3d({
 export const SolidBottle = component3d({
     key: 'solidBottle',
     render: (ctx) => {
-        const outside: [number, number][] = [[0, 0], [0.42, 0], [0.42, 0], [0.5, 0.1], [0.5, 1.2], [0.42, 1.5], [0.17, 1.85], [0.16, 2.3], [0.16, 2.3], [0, 2.3]];
+        const outside: [number, number][] = [[0, 0], [0.42, 0], [0.42, 0], [0.5, 0.1], [0.5, 0.2], [0.5, 1.1], [0.5, 1.2], [0.42, 1.5], [0.17, 1.85], [0.16, 2.3], [0.16, 2.3], [0, 2.3]];
         const glass = Solid.lathe({ points: outside, smooth: true, segments: 64, part: 'glass' })
             .shell({ thickness: 0.04 })
             .subtract(Solid.cylinder({ radius: 0.1, height: 0.4, position: [0, 2.3, 0] }));
@@ -81,10 +82,10 @@ export const SolidBottle = component3d({
             .move([0, 2.36, 0])
             .part('cap');
         ctx.draw(new Graphics3D().shape(Solid.group(glass, label, cap), {
-            fill: '#c23b2e', roughness: 0.4,
+            fill: '#c23b2e', roughness: 0.4, material: { coat: { roughness: 0.1 } },
             parts: {
                 glass: { fill: '#8fc9a4', roughness: 0.05, glass: { amount: 0.9, thickness: 0.05 } },
-                label: { fill: '#f4ead2', roughness: 0.8 },
+                label: { fill: '#f4ead2', roughness: 0.8, coat: { amount: 0 } },
             },
         }));
     },
@@ -99,14 +100,14 @@ export const SolidChair = component3d({
         const slat = Solid.box({ width: 0.09, height: 0.8, depth: 0.03 });
         const back = Solid.group(
             slat.array({ count: 5, step: [0.18, 0, 0], centered: true }).move([0, 1.36, 0]),
-            Solid.box({ width: 1, height: 0.14, depth: 0.06, position: [0, 1.8, 0] }).bevel(0.025),
+            Solid.box({ width: 0.14, height: 1, depth: 0.06 }).rotate([0, 0, 90]).move([0, 1.8, 0]).bevel(0.025),
         ).bend({ axis: 'x', towards: 'z', angle: -35 }).rotate([-8, 0, 0]).move([0, 0, -0.42]);
         const cushion = Solid.box({ width: 0.9, height: 0.14, depth: 0.86, segments: [3, 1, 3] }).subdivide(3).move([0, 1.02, 0.02]).part('cushion');
         const chair = Solid.group(leg.mirror('x').mirror('z'), seat, back).part('wood');
         ctx.draw(new Graphics3D().shape(Solid.group(chair, cushion), {
-            fill: '#a8713f', roughness: 0.55,
+            roughness: 0.6, material: { maps: { color: GRAIN, size: 0.5, rotation: 90 }, coat: { amount: 0.6, roughness: 0.25 } },
             parts: {
-                cushion: { fill: '#2f5d62', roughness: 0.95 },
+                cushion: { fill: '#2f5d62', roughness: 0.95, maps: { color: undefined, normal: WEAVE, size: 0.04 }, coat: { amount: 0 }, sheen: { amount: 0.3, color: '#8fc4c4' } },
             },
         }));
     },
@@ -136,12 +137,12 @@ export const SolidPhone = component3d({
                 Solid.box({ width: 0.03, height: 0.3, depth: 0.07, part: 'body' }).bevel(0.01).array({ count: 2, step: [0, 0.42, 0] }).move([-0.76, 0.35, 0]),
             );
         ctx.draw(new Graphics3D().shape(phone, {
-            fill: '#8b93a1', metalness: 0.9, roughness: 0.3,
+            fill: '#8b93a1', metalness: 1, roughness: 0.35, material: { brushed: { amount: 0.6, angle: 90 } },
             parts: {
-                screen: { fill: '#1b2a6b', roughness: 0.05, metalness: 0 },
+                screen: { fill: '#1b2a6b', roughness: 0.05, metalness: 0, brushed: { amount: 0 } },
                 plate: { fill: '#6d7482' },
-                lens: { fill: '#05070c', roughness: 0.02 },
-                dark: { fill: '#111318' },
+                lens: { fill: '#05070c', roughness: 0.02, metalness: 0, brushed: { amount: 0 }, film: { thickness: 320 } },
+                dark: { fill: '#111318', metalness: 0, brushed: { amount: 0 } },
             },
         }));
     },
@@ -183,10 +184,10 @@ export const SolidNamePlate = component3d({
             .move([1.33, 0, 0.06])
             .part('steel');
         ctx.draw(new Graphics3D().shape(plate.subtract(letters).group(screw.mirror('x')), {
-            fill: '#d2a84f', metalness: 1, roughness: 0.28,
+            fill: '#d2a84f', metalness: 1, roughness: 0.32, material: { brushed: { amount: 0.6, angle: 90 } },
             parts: {
-                paint: { fill: '#1b1b1e', metalness: 0, roughness: 0.7 },
-                steel: { fill: '#b9bec4' },
+                paint: { fill: '#1b1b1e', metalness: 0, roughness: 0.7, brushed: { amount: 0 }, coat: { roughness: 0.1 } },
+                steel: { fill: '#b9bec4', roughness: 0.25, brushed: { amount: 0 } },
             },
         }));
     },
@@ -204,9 +205,9 @@ export const SolidFlask = component3d({
         const cap = Solid.cylinder({ radius: 0.55, height: 0.5, position: [0, 1.62, 0] }).bevel(0.06).subtract(Solid.cylinder({ radius: 0.44, height: 0.4, position: [0, 1.5, 0] })).part('cap');
         const flask = Solid.group(shell.union(neck.part('steel')).subtract(bore), liner.subtract(bore), cap).cutaway({ axis: 'x', at: cut });
         ctx.draw(new Graphics3D().shape(flask, {
-            roughness: 0.35, metalness: 0.9,
+            roughness: 0.35, metalness: 1,
             parts: {
-                steel: { fill: '#2f6f8f' },
+                steel: { fill: '#2f6f8f', metalness: 0.4, roughness: 0.5, coat: { roughness: 0.12 } },
                 liner: { fill: '#c7ccd1', roughness: 0.2 },
                 cap: { fill: '#1f2328', metalness: 0, roughness: 0.6 },
                 cut: { fill: '#e8792b', metalness: 0, roughness: 0.8 },

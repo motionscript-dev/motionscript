@@ -121,7 +121,7 @@ One placement moves them all:
 | `projection` | `'uv'` | `'object'` and `'world'` project the pictures from three sides |
 | `sharpness` | `4` | How sharply the three sides hand over |
 
-**A shape without good texture coordinates** (a scan, a boolean, a soft body) takes `projection: 'object'`: the pictures are projected along the mesh's three axes and blended by which way the surface faces. `'world'` pins them to the world instead, so neighbouring pieces of a wall or a floor run on from one another; a mesh that moves then slides through its pictures. Both need a `size`.
+**A shape without good texture coordinates** (a scan, a soft body) takes `projection: 'object'`: the pictures are projected along the mesh's three axes and blended by which way the surface faces. `'world'` pins them to the world instead, so neighbouring pieces of a wall or a floor run on from one another; a mesh that moves then slides through its pictures. Both need a `size`.
 
 From far off, where a normal picture's detail is finer than a pixel, the surface gets rougher by as much, so bumps keep their dull shine instead of sparkling.
 

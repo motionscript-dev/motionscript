@@ -57,8 +57,55 @@ export const Wall = component3d({
 
 * **Let a cutter reach past the surface it cuts.** The window is `1` deep in a wall of `0.3`. Two faces in the same plane leave nothing to cut cleanly.
 * **The innermost name wins.** `.part('wood')` names only what has no name yet.
-* **A plain shape's faces have names already**: `right left top bottom front back` on a box; `side top bottom` on a cylinder or cone; `front back side` on an extrusion. `faces: { top: 'lid' }` gives one another name. The next step loses the names a face had by itself, so before a `.bevel()` or a `.subtract()`, give those you want for `parts` or `open` with `faces`.
+* **A plain shape's faces have names already**: `right left top bottom front back` on a box; `side top bottom` on a cylinder, a cone or a lathe with flat ends; `front back side` on an extrusion. `faces: { top: 'lid' }` gives one another name. The next step loses the names a face had by itself, so before a `.bevel()` or a `.subtract()`, give those you want for `parts` or `open` with `faces`.
 * **A name `parts` doesn't find is told**, with the names there are.
+
+## What it is made of
+
+`shape` takes the whole [material](./materials): its groups under `material`, and in `parts` side by side with the plain values. Lacquer on wood, brushed metal, glass in a frame:
+
+```ts
+export const Lamp = component3d({
+  key: 'lamp',
+  render: (ctx) => {
+    const foot = Solid.cylinder({ radius: 0.5, height: 0.08, segments: 64, part: 'brass' })
+      .union(Solid.cylinder({ radius: 0.04, height: 1.1, position: [0, 0.55, 0], part: 'brass' }))
+      .bevel(0.015);
+    const shade = Solid.sphere({ radius: 0.42, segments: 64 }).shell(0.02).move([0, 1.4, 0]).part('glass');
+    const bulb = Solid.sphere({ radius: 0.1, position: [0, 1.2, 0], part: 'bulb' });
+
+    ctx.draw(new Graphics3D().shape(Solid.group(foot, shade, bulb).move([0, -0.8, 0]), {
+      parts: {
+        brass: { fill: '#d2a84f', metalness: 1, roughness: 0.35, brushed: { amount: 0.7 } },
+        glass: { fill: '#ffffff', roughness: 0.15, glass: { thickness: 0.02, tint: '#f3d9b0' } },
+        bulb: { fill: 'black', emission: '#ffd9a0', emissionStrength: 6 },
+      },
+    }));
+  },
+});
+```
+
+A part starts from the mesh's own material, groups too. `coat: { amount: 0 }` turns one off for a part, `maps: { color: undefined }` takes a picture away.
+
+A scanned material needs only its [`size`](./materials#scanned-materials), what one tile covers in metres. It then has its real scale on every face, in the holes and over the bevels, however large the wall is:
+
+```ts
+const brick = { color: 'brick/color.jpg', normal: 'brick/normal.jpg', orm: 'brick/orm.jpg', size: 1.2 };
+
+export const BrickWall = component3d({
+  key: 'brickWall',
+  state: { width: Types.number(5, { min: 2, max: 20 }) },
+  render: (ctx, { width }) => {
+    const wall = Solid.box({ width, height: 2.6, depth: 0.3, part: 'brick' })
+      .subtract(Solid.box({ width: 1.2, height: 1.4, depth: 1, part: 'reveal' }))
+      .bevel(0.02);
+
+    ctx.draw(new Graphics3D().shape(wall, { parts: { brick: { maps: brick }, reveal: { fill: '#e8e0d0', roughness: 0.7 } } }));
+  },
+});
+```
+
+Tiles start again at a sharp edge, as real bricks and boards do, and run on over a bevel from the face beside it. Say `uv: { map: 'box', size: 2 }` on a shape for one plan over all its sides. Bending, tapering or subdividing stretches what is on it; `projection: 'object'` lays the pictures afterwards.
 
 ## Join, group, or cut
 
@@ -243,7 +290,7 @@ const nodes = [
 
 ## What it costs
 
-* **Plain shapes are free.** The renderer has them built in. The first solid that is cut, joined, repeated or worked on loads the modeler, a file of 300 KB, before its frame is drawn.
+* **Plain shapes are free.** The renderer has them built in. The first solid that is cut, joined, repeated or worked on loads the modeler, a file of 330 KB, before its frame is drawn.
 * **Each step is made once** and kept. Moving a door makes the wall again and not the windows, and a scene seen before is instant.
 * **A tween that changes the solid makes it again each frame.** That is fine for a wall. When it is too slow to play, one warning names the step that takes longest. Animate the node, a material, or a count that changes a few times.
 * **Every frame has its model.** Seeking, exporting and `motionscript still` never show a half made one.
