@@ -57,6 +57,13 @@ describe("the components", () => {
         expect(drawn({ id: "m", type: "macroMolecule", props: { structure: "one", stroke: [], atoms: 1 } }).ops).toHaveLength(1)
     })
 
+    it("hangs in the air, so it leaves no shadow unless asked", () => {
+        for (const type of ["macroMolecule", "dnaHelix", "smallMolecule"]) {
+            expect(drawn({ id: "m", type }).node.shadow, type).toBe(false)
+            expect(drawn({ id: "m", type, props: { shadow: true } }).node.shadow, type).toBe(true)
+        }
+    })
+
     it("draws nothing for a structure that is not there", () => {
         expect(drawn({ id: "m", type: "macroMolecule", props: { structure: "nope" } }).ops).toHaveLength(0)
     })

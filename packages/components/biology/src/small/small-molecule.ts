@@ -38,6 +38,8 @@ const state = {
 export const SmallMolecule = component3d({
     key: "smallMolecule",
     state,
+    // It hangs in the air, so a shadow on the ground under it says nothing.
+    defaults: { shadow: false },
     load: (loader, s) => {
         for (const id of subjectSources(s.molecule)) loader.task(`bio:${compoundId(id)}`, bioLoader(compoundKey(id)))
     },
