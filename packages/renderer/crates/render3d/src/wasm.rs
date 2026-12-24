@@ -135,6 +135,7 @@ impl R3d {
             wgpu::Extent3d { width: self.config.width, height: self.config.height, depth_or_array_layers: 1 },
         );
         self.queue.submit([enc.finish()]);
+        self.renderer.submitted();
         self.queue.present(tex);
         self.encode_ms = now() - t0;
         Ok(())
@@ -162,6 +163,7 @@ impl R3d {
             wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
         );
         self.queue.submit([enc.finish()]);
+        self.renderer.submitted();
         js_sys::Promise::new(&mut |resolve, reject| {
             let b = buf.clone();
             buf.slice(..).map_async(wgpu::MapMode::Read, move |res| {

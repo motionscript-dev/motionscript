@@ -66,6 +66,26 @@ describe("a model", () => {
     });
 });
 
+/** The textures environments made, less those destroyed since. */
+function count(): Set<GPUTexture> {
+    const live = new Set<GPUTexture>();
+    const { createTexture } = GPUDevice.prototype, { destroy } = GPUTexture.prototype;
+    GPUDevice.prototype.createTexture = function (...args) {
+        const texture = createTexture.apply(this, args);
+        if (args[0].label?.startsWith("r3d-environment") || args[0].label === "r3d-panorama") live.add(texture);
+        return texture;
+    };
+    GPUTexture.prototype.destroy = function () {
+        live.delete(this);
+        return destroy.call(this);
+    };
+    cleanup.push(() => {
+        GPUDevice.prototype.createTexture = createTexture;
+        GPUTexture.prototype.destroy = destroy;
+    });
+    return live;
+}
+
 describe("a panorama", () => {
     it("lights what it surrounds and is drawn behind it", async () => {
         const scene = await open((ctx) => {
@@ -80,21 +100,7 @@ describe("a panorama", () => {
     });
 
     it("leaves no texture behind when it changes", async () => {
-        const live = new Set<GPUTexture>();
-        const { createTexture } = GPUDevice.prototype, { destroy } = GPUTexture.prototype;
-        GPUDevice.prototype.createTexture = function (...args) {
-            const texture = createTexture.apply(this, args);
-            if (args[0].label?.startsWith("r3d-environment") || args[0].label === "r3d-panorama") live.add(texture);
-            return texture;
-        };
-        GPUTexture.prototype.destroy = function () {
-            live.delete(this);
-            return destroy.call(this);
-        };
-        cleanup.push(() => {
-            GPUDevice.prototype.createTexture = createTexture;
-            GPUTexture.prototype.destroy = destroy;
-        });
+        const live = count();
         const sky = Env.shader("fn sky(dir: vec3f) -> vec3f { return vec3f(0.5); }"), picture = Env.image(AMBER_HDR), studio = Env.studio();
         const turns = [studio, picture, sky, { ...picture, blend: { from: studio, amount: 0.5 } }, { ...Env.studio({ layout: "rim" }), blend: { from: studio, amount: 0.5 } }, null];
         const scene = await open((ctx) => {
@@ -102,7 +108,6 @@ describe("a panorama", () => {
             ctx.environment(ctx.declaring ? picture : turns[Math.floor(frame / 3)] ?? null);
             ctx.draw(new Graphics3D().sphere({ radius: 1.2, position: [frame / 50, 0, 0], fill: "#ffffff" }));
         }, {}, 3);
-        // What one frame reads is destroyed at the start of the next, so three are drawn.
         const after = async (turn: number) => {
             for (let i = 0; i < 3; i++) await scene.frame(turn * 3 + i);
             return live.size;
@@ -113,12 +118,26 @@ describe("a panorama", () => {
         expect(await after(4)).toBeGreaterThan(1);
         expect(await after(0)).toBe(1);
         expect(await after(5)).toBe(0);
-        // The picture as it was uploaded, the largest of them, goes with the first frame that no longer reads it.
-        const sources = () => [...live].filter((t) => t.label === "r3d-panorama").length;
-        await scene.frame(3);
-        expect(sources()).toBe(1);
-        await scene.frame(4);
-        expect(sources()).toBe(0);
+    });
+
+    it("lets go of a picture as uploaded once a frame has read it, and of a change's map when its size does", async () => {
+        const live = count();
+        const labelled = (label: string) => [...live].filter((t) => t.label === label).length;
+        const picture = Env.image(AMBER_HDR);
+        // The map between two is as large as the larger: a studio's is larger than a small picture's.
+        const large = { ...picture, blend: { from: Env.studio(), amount: 0.5 } }, small = { ...picture, blend: { from: { ...picture, rotation: [0, 90, 0] as [number, number, number] }, amount: 0.5 } };
+        const scene = await open((ctx) => {
+            const frame = Math.round(ctx.time.elapsed * FPS);
+            ctx.environment(ctx.declaring || frame === 0 ? picture : frame % 2 ? large : small);
+            ctx.draw(new Graphics3D().sphere({ radius: 1.2, position: [frame / 50, 0, 0], fill: "#ffffff" }));
+        }, {}, 3);
+        await scene.frame(0);
+        expect(labelled("r3d-environment")).toBe(1);
+        // No frame has to follow.
+        expect(labelled("r3d-panorama")).toBe(0);
+        for (let frame = 1; frame <= 12; frame++) await scene.frame(frame);
+        // The picture's and the change's own.
+        expect(labelled("r3d-environment")).toBe(2);
     });
 });
 

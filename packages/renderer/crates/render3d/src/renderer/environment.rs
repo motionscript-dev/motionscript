@@ -95,7 +95,7 @@ pub(super) struct Environments {
     mixed: Option<EnvMap>,
     /// What a map is painted on before it is blurred. Gone once a frame paints none.
     canvas: Option<wgpu::Texture>,
-    /// Read by the frame before, which is submitted when the next begins.
+    /// Read by the frame being recorded, for the last time.
     done: Vec<wgpu::Texture>,
 }
 
@@ -107,9 +107,13 @@ impl Environments {
         self.canvas.iter().chain(&self.done).for_each(wgpu::Texture::destroy);
     }
 
+    /// The frame is submitted.
+    pub(super) fn submitted(&mut self) {
+        self.done.drain(..).for_each(|t| t.destroy());
+    }
+
     /// Lets go of what this frame's environments don't use.
     fn keep(&mut self, used: &[&EnvDesc]) {
-        self.done.drain(..).for_each(|t| t.destroy());
         self.panoramas.retain(|id, p| {
             let kept = used.iter().any(|e| e.source == EnvSource::Image(*id));
             if !kept {
@@ -162,6 +166,7 @@ struct Made {
     studio: (wgpu::BindGroupLayout, wgpu::RenderPipeline),
     mix: (wgpu::BindGroupLayout, wgpu::RenderPipeline),
     light: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
+    add: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
 }
 
 impl EnvPasses {
@@ -183,16 +188,24 @@ impl EnvPasses {
                 entries: &[entry(1, wgpu::ShaderStages::COMPUTE, picture), entry(5, wgpu::ShaderStages::COMPUTE, storage(false))],
             });
             let draw = |l: &wgpu::BindGroupLayout, entry| fullscreen(device, l, &module, entry, HDR_FORMAT, None);
-            let reduce = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some("r3d-environment-light"),
-                layout: Some(&device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("r3d-environment-light"), bind_group_layouts: &[Some(&light)], immediate_size: 0 })),
-                module: &module,
-                entry_point: Some("cs_light"),
-                compilation_options: Default::default(),
-                cache: None,
+            let uniform = wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None };
+            let add = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("r3d-environment-add"),
+                entries: &[(0, uniform), (5, storage(false)), (6, storage(true)), (7, storage(true))].map(|(at, ty)| entry(at, wgpu::ShaderStages::COMPUTE, ty)),
             });
+            let compute = |l: &wgpu::BindGroupLayout, name| {
+                device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                    label: Some("r3d-environment-light"),
+                    layout: Some(&device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("r3d-environment-light"), bind_group_layouts: &[Some(l)], immediate_size: 0 })),
+                    module: &module,
+                    entry_point: Some(name),
+                    compilation_options: Default::default(),
+                    cache: None,
+                })
+            };
+            let (reduce, sum) = (compute(&light, "cs_light"), compute(&add, "cs_add"));
             let (blur, copy, mix, room) = (draw(&one, "fs_blur"), draw(&one, "fs_copy"), draw(&two, "fs_mix"), draw(&studio, "fs_studio"));
-            Made { blur: (one, blur), copy, studio: (studio, room), mix: (two, mix), light: (light, reduce) }
+            Made { blur: (one, blur), copy, studio: (studio, room), mix: (two, mix), light: (light, reduce), add: (add, sum) }
         })
     }
 }
@@ -244,12 +257,12 @@ impl Renderer3D {
             [(e, m)] => Some(Surroundings { view: m.view.clone(), light: m.light.clone(), intensity: e.intensity * e.weight, rotation: e.rotation }),
             [a, b, ..] => {
                 let size = (a.1.texture.width().max(b.1.texture.width()), a.1.texture.height().max(b.1.texture.height()));
-                let old = kept.mixed.take().filter(|m| (m.texture.width(), m.texture.height()) == size);
-                let mixed = old.unwrap_or_else(|| EnvMap::new(&self.device, size));
-                self.mix(enc, &mixed, a, b);
-                let lit = Surroundings { view: mixed.view.clone(), light: mixed.light.clone(), intensity: 1.0, rotation: Mat3::IDENTITY };
-                kept.mixed = Some(mixed);
-                Some(lit)
+                if let Some(old) = kept.mixed.take_if(|m| (m.texture.width(), m.texture.height()) != size) {
+                    old.destroy();
+                }
+                let mixed = kept.mixed.get_or_insert_with(|| EnvMap::new(&self.device, size));
+                self.mix(enc, mixed, a, b);
+                Some(Surroundings { view: mixed.view.clone(), light: mixed.light.clone(), intensity: 1.0, rotation: Mat3::IDENTITY })
             }
         };
         self.environments = kept;
@@ -355,21 +368,33 @@ impl Renderer3D {
 
     fn mix(&self, enc: &mut Recorder, into: &EnvMap, a: (&EnvDesc, &EnvMap), b: (&EnvDesc, &EnvMap)) {
         use wgpu::BindingResource::{Sampler, TextureView};
-        let (layout, pipeline) = &self.shared.environment.get(&self.device).mix;
+        let made = self.shared.environment.get(&self.device);
+        let (layout, pipeline) = &made.mix;
         let turn = |e: &EnvDesc| turned(e.rotation, e.intensity * e.weight);
+        let ([a0, a1, a2], [b0, b1, b2]) = (turn(a.0), turn(b.0));
+        let uniforms = |l: u32| self.scratch.push(bytemuck::cast_slice(&[[l as f32, 0.0, 0.0, 0.0], a0, a1, a2, b0, b1, b2]));
         for l in 0..LEVELS {
-            let [a0, a1, a2] = turn(a.0);
-            let [b0, b1, b2] = turn(b.0);
-            let u = self.scratch.push(bytemuck::cast_slice(&[[l as f32, 0.0, 0.0, 0.0], a0, a1, a2, b0, b1, b2]));
+            let u = uniforms(l);
             let bindings = [(0, u.binding()), (1, TextureView(&a.1.view)), (2, TextureView(&b.1.view)), (3, Sampler(&self.shared.sky_sampler))];
             crate::passes::cover(&self.device, enc, "r3d-environment-mix", &level_view(&into.texture, l), false, layout, pipeline, &bindings);
         }
-        self.reduce(enc, &into.texture, &into.light);
+        let (layout, pipeline) = &made.add;
+        let u = uniforms(0);
+        let entry = |binding, resource| wgpu::BindGroupEntry { binding, resource };
+        let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("r3d-environment-add"),
+            layout,
+            entries: &[entry(0, u.binding()), entry(5, into.light.as_entire_binding()), entry(6, a.1.light.as_entire_binding()), entry(7, b.1.light.as_entire_binding())],
+        });
+        let mut pass = enc.compute("r3d-environment-add");
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, &group, &[]);
+        pass.dispatch_workgroups(1, 1, 1);
     }
 
-    /// Reduces a panorama to nine colours. Its second level will do where it is a map's: hardly blurred at all.
+    /// Reduces a panorama, whose mips are filled, to nine colours.
     fn reduce(&self, enc: &mut Recorder, panorama: &wgpu::Texture, into: &wgpu::Buffer) {
-        let level = (0..panorama.mip_level_count()).find(|l| panorama.height() >> l <= 64).unwrap_or(0).min(if panorama.mip_level_count() == LEVELS { 1 } else { u32::MAX });
+        let level = (0..panorama.mip_level_count()).find(|l| panorama.height() >> l <= 64).unwrap_or(0);
         let (layout, pipeline) = &self.shared.environment.get(&self.device).light;
         let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("r3d-environment-light"),

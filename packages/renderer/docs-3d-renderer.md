@@ -445,9 +445,9 @@ drop the same ones. Cube faces are laid out as three shows them (its lookup turn
 
 **The sun.** `Sky` (`sun.ts`) looks for it in the float picture: the brightest texel, moved to the middle of what is
 bright around it, then rings of a quarter degree out to where they are no more than three times the sky at 8-12°. It is a
-sun when that is within 6°, above the horizon and at least 8% of all the picture's light. Its texels take the colour of
-the ring around it, and its light is what the whole picture lost by that, clamping to half floats included, so none is
-gained or lost. The renderer adds it as a directional light that casts a shadow (`Light::sky_sun`), turned and dimmed
+sun when that is within 6°, above the horizon and at least 8% of all the picture's light. A lone bulb in a dark room is
+all that too, and as small as a low sun, so it counts as one. `lightOnly` has made infinite and NaN texels light by then. Its texels take the colour of
+the ring around it, and its light is what the whole picture lost by that, measured before the upload clamps it to half floats: a brighter sun than 65504 lights more this way than left in. The renderer adds it as a directional light that casts a shadow (`Light::sky_sun`), turned and dimmed
 with its environment.
 
 ## Environments
@@ -463,8 +463,12 @@ shows blocks, and nine spherical-harmonic colours for diffuse light.
 | Sky shader | the user's `fn sky`, 512x256 and half the samples | every frame |
 | Two that give way to one another | `fs_mix`, level by level, turned and dimmed first | every frame of the change |
 
-`cs_light` reduces the nine colours in one compute pass into a buffer copied into the frame's uniforms, damped by as
-little as it takes for none to go below zero (Sloan's window). `rotation` and `intensity` are applied where the map is
+`cs_light` reduces the nine colours in one compute pass into a buffer copied into the frame's uniforms. Opposite a strong
+light they add up to less than zero; `env_diffuse` rounds that off to nothing where it reads them. Damping the colours
+themselves until none does flattens the light, and by an amount that jumps as a light moves. One small light in a black
+room leaves a faint glow opposite it, about 6% of its own light. Two environments on the way from one to the other have
+their colours turned and added (`cs_add`), never measured again from the mixed map. What only one frame reads (a picture as
+uploaded, a studio as painted) is destroyed by `Renderer3D::submitted`, which whoever submits the frame calls. `rotation` and `intensity` are applied where the map is
 read, so moving them paints and blurs nothing; `blur` picks the level the background reads. A scene without an
 environment runs none of this and builds none of its pipelines.
 

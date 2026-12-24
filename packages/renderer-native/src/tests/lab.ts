@@ -3,6 +3,9 @@ import { NativeRenderer } from "../index.js";
 
 /** One 3D scene drawn by this renderer from the page's side of it, to measure light on. */
 
+// Read when the device is made: a pass is told by its time.
+process.env.MS_GPU_TIMERS = "1";
+
 /** The page's side, from the renderer's source; see gpu.test.ts. */
 const source = (path: string) => import(/* @vite-ignore */ new URL(`../../../renderer/web/src/${path}`, import.meta.url).href);
 const { WgpuBackend } = (await source("backend-wgpu.ts")) as { WgpuBackend: new () => { attach(renderer: unknown, memory: unknown, width: number, height: number): void; sync(doc: unknown): void; readPixels(): Promise<Uint8Array>; stats(): Record<string, number> } };
@@ -54,7 +57,9 @@ export function lab() {
             return [linear(px[at]!), linear(px[at + 1]!), linear(px[at + 2]!)];
         });
     };
-    return { draw, front, lit, stats: () => backend.stats(), free: () => renderer.free() };
+    /** The passes the last frame ran; none where they can't be timed. */
+    const passes = () => (ctx.doc as { images: Array<{ id: number; scene3d?: unknown }> }).images.flatMap((image) => (image.scene3d ? renderer.scene3d_times(image.id).map((p) => p.pass) : []));
+    return { draw, front, lit, passes, stats: () => backend.stats(), free: () => renderer.free() };
 }
 
 /** Normals through pixel centres, over the side of the sphere that is seen. */
