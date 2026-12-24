@@ -13,7 +13,7 @@ export type Look3D =
     /** A model's own materials, with what is different in them. */
     | { readonly kind: "model"; readonly src: string; readonly parts?: MaterialParts3D }
     /** What a scene does with all it draws. */
-    | { readonly kind: "frame"; readonly fog?: boolean; readonly occlusion?: boolean; readonly reflections?: boolean; readonly background?: boolean; readonly shadows?: boolean; readonly lensBlur?: boolean; readonly bloom?: boolean };
+    | { readonly kind: "frame"; readonly fog?: boolean; readonly occlusion?: boolean; readonly reflections?: boolean; readonly background?: boolean; readonly shadows?: boolean; readonly lensBlur?: boolean; readonly bloom?: boolean; readonly softBoxes?: boolean };
 
 const PICTURE = "picture";
 
@@ -51,6 +51,7 @@ export function looksOf3D(g3: Graphics3D | Scene3D): Look3D[] {
     // Structural, not `instanceof`: `scene3d` reads what this module does.
     if ("postEffects" in g3) {
         const post = new Set(g3.postEffects().map((p) => p.type));
+        const lights = g3.ops().flatMap((op) => (op.kind === "light" ? [op.light.type] : []));
         const frame = {
             ...(g3.fogDescriptor() && { fog: true }),
             ...(post.has("ssao") && { occlusion: true }),
@@ -60,6 +61,7 @@ export function looksOf3D(g3: Graphics3D | Scene3D): Look3D[] {
             ...(lensBlurs(g3) && { lensBlur: true }),
             // Said to have none, too: a clip may draw the same things with them.
             ...(g3.shadowSettings() && { shadows: g3.shadowSettings()!.enabled === true }),
+            ...(lights.length > 0 && { softBoxes: lights.includes("softBox") }),
         };
         if (Object.keys(frame).length > 0) add({ kind: "frame", ...frame });
         // The renderer draws the ground, as a shadow catcher.

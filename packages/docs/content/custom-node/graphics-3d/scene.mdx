@@ -122,7 +122,7 @@ Canvas3D({ lights: [
 | `type` | Fields (defaults) | `intensity` is measured | Use for |
 |---|---|---|---|
 | `'sun'` | `intensity` (`1`), `orbit` (`36.87`), `elevation` (`50.19`), `size` (`2`), `shadow` (`true`) | anywhere | Parallel rays from far away, aimed by two angles measured as the camera's are |
-| `'softBox'` | `intensity` (`1`), `position` (`[0, 4, 3]`), `target` (origin), `width` (`3`), `height` (`2`) | at `target` | A glowing rectangle facing `target`. The soft light of a photo studio. It casts no shadow yet |
+| `'softBox'` | `intensity` (`1`), `position` (`[0, 4, 3]`), `target` (origin), `width` (`3`), `height` (`2`), `shadow` (`true`) | at `target` | A glowing rectangle facing `target`. The soft light of a photo studio, and the clean rectangle in metal, glass and lacquer |
 | `'spot'` | `intensity` (`1`), `position` (`[3, 5, 3]`), `target` (origin), `angle` (`30`), `penumbra` (`0.3`), `distance` (`0`), `size` (`0.1`), `shadow` (`true`) | at `target` | A cone from `position` toward `target`. `angle` is the half-angle in degrees, and `penumbra` (`0` to `1`) softens the edge |
 | `'lamp'` | `intensity` (`10`), `position` (`[2, 3, 2]`), `distance` (`0`), `size` (`0.1`), `shadow` (`true`) | one metre away | A bare bulb, lighting all round. A quarter of its light is left at two metres and a ninth at three |
 | `'sky'` | `sky` (white), `ground` (`#807a70`), `intensity` (`0.4`) | anywhere | Outdoor light: one colour from above and one from below |
@@ -133,7 +133,8 @@ All but the sky also take `color` (white) and `temperature`, the white of a lamp
 * **A spot and a soft box are as strong as they say at their `target`**, however far away they stand and however large they are. A soft box twice as large is as bright there and softer. Nearer than the target they are brighter, farther away darker, by the square of the distance.
 * **A lamp is measured a metre away**, since it has no target. Multiply what you want it to light a thing to by the square of the distance in metres: a lamp two metres above a table needs `4` to light it to `1`, and one half a metre from a wall only `0.25`. Go by the nearest thing it shines on, or that burns white.
 * **Positions are points in the stage's space.** A sun has only a direction: it shines from where the camera would stand at its `orbit` and `elevation`, so the default sun comes from the direction of `[4, 6, 3]`.
-* **`size`** is how wide a light is, and softens [its shadow](#shadows). `distance` ends a lamp's or a spot's light; `0` is never.
+* **A soft box shows in what it lights** as a rectangle: crisp in polished metal, glass and lacquer, wide and soft as the surface gets rougher, a long strip down a bottle. Place it where you want to see it mirrored: what stands upright, seen a little from above, mirrors what is low, so for a bottle or a tin let the box reach down to the table (`position: [-0.75, 0.25, 0.35]`, `width: 0.5`, `height: 0.9` beside things 20 cm high). Nothing behind it is lit, and the camera doesn't see the panel itself: draw a plane with `emission` in its place where it should.
+* **`size`** is how wide a light is, and softens [its shadow](#shadows). A soft box's is its `width` and `height`. `distance` ends a lamp's or a spot's light; `0` is never.
 
 **Unset, `lights` is empty** and the [studio](#environment) lights the scene. With lights of your own the studio gives way: it dims by as much as they light the subject, and is a fill of about a third beside lights that add up to `1` or more. So one key light is already enough, and a light that comes up from `0` brings no step. State an `intensity` on the environment to have it at that strength beside them, or `{ type: 'none' }` for none, where what no light reaches is black. Bare metal shows its surroundings and little else, so give it all of the studio: `environment: { type: 'studio', intensity: 1 }`.
 
@@ -149,7 +150,7 @@ All but the sky also take `color` (white) and `temperature`, the white of a lamp
 
 Light doesn't bounce from wall to wall yet, so a room needs the fill that the studio or a soft box gives. A lamp lights nothing outside a closed lit mesh: give the bulb around it `emission`, which also makes it glow.
 
-`lightTo` moves one light, by its place in the list (counting from `0`): only the `color`, `temperature`, `intensity`, `orbit`, `elevation`, `position`, `target` or `size` it is given move, each from where the light stands.
+`lightTo` moves one light, by its place in the list (counting from `0`): only the `color`, `temperature`, `intensity`, `orbit`, `elevation`, `position`, `target`, `size`, `width` or `height` it is given move, each from where the light stands.
 
 ```tsx
 { id: 'dim-key', type: 'lightTo', targetId: 'viewport', at: 0, duration: 2,

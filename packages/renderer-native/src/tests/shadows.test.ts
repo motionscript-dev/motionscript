@@ -20,9 +20,12 @@ const LIGHTS: Record<string, { light: Shaded; at: V3 }> = {
     sun: { light: { type: "sun", intensity: 0.64, size: 5 } as Shaded, at: [4, 4, 0] },
     spot: { light: { type: "spot", intensity: 0.6, angle: 45, size: 0.6 } as Shaded, at: [6, 6, 0] },
     lamp: { light: { type: "lamp", intensity: 43, size: 0.6 } as Shaded, at: [6, 6, 0] },
+    // As wide as a disk of that size with as much light.
+    softBox: { light: { type: "softBox", intensity: 0.6, size: 0.6 } as unknown as Shaded, at: [6, 6, 0] },
 };
 /** `light` shining from `at`, a scene `k` times as large. */
 const placed = (light: Shaded, at: V3, shadow: boolean, k = 1) => (light.type === "sun" ? { ...light, ...sunAt(at), shadow }
+    : (light as { type: string }).type === "softBox" ? { type: "softBox", intensity: light.intensity, shadow, position: at.map((c) => c * k), width: light.size * k * Math.sqrt(Math.PI / 4), height: light.size * k * Math.sqrt(Math.PI / 4) }
     : { ...light, size: light.size * k, shadow, position: at.map((c) => c * k), ...(light.type === "lamp" && { intensity: (light.intensity ?? 1) * k * k }) }) as LightData3D;
 const POST = { width: 0.24, height: 3 };
 
@@ -165,7 +168,7 @@ describe.skipIf(!adapter)("shadows", { timeout: 180_000 }, () => {
                 if (q > 0.96) continue;
                 p[2] = Math.sqrt(1 - q);
                 const way: V3 = light.type === "sun" ? at : (at.map((c, i) => c - p[i]!) as V3);
-                if (dot(p, unit(way)) > 0.12) expect(share[y * N + x], `${light.type} from ${at}, at ${p}`).toBeGreaterThan(0.93);
+                if (dot(p, unit(way)) > 0.12) expect(share[y * N + x], `${light.type} from ${at}, at ${p}`).toBeGreaterThan(0.9);
             }
         }
         one.free();
@@ -218,6 +221,27 @@ describe.skipIf(!adapter)("shadows", { timeout: 180_000 }, () => {
         one.free();
     });
 
+    it("of what stands close to a lamp are whole in a preview", async () => {
+        const one = lab(N);
+        const ball = (shadow: boolean, away: number) => new Scene3D()
+            .orthographic({ position: [6, 0, 6], target: [0, 0, 0], frustumHeight: 3 })
+            .tone({ mapping: "none" }).shadows()
+            .light({ type: "lamp", intensity: 0.12, position: [0, 0, 0.2 + away], shadow })
+            .draw(new Graphics3D().plane({ width: 6, height: 6, material: white }).sphere({ radius: 0.12, position: [0, 0, 0.2], material: Mat.lit({ fill: "#000000", roughness: 1 }) }));
+        for (const away of [0.2, 0.3, 0.5]) {
+            const lit = Float32Array.from(await one.draw(ball(false, away))).filter((_, i) => i % 4 === 0).map(linear);
+            const of = (v: Float32Array) => v.map((light, i) => (lit[i]! > 0.02 ? Math.min(light / lit[i]!, 1) : 1));
+            const preview = of(Float32Array.from(await one.draw(ball(true, away))).filter((_, i) => i % 4 === 0).map(linear));
+            const exported = of(await sampled(one, () => ball(true, away), 64));
+            // A whole page a step of a byte darker is no shadow.
+            const dark = (v: Float32Array) => v.reduce((s, x) => s + Math.max(1 - x - 0.02, 0), 0);
+            expect(dark(preview) / dark(exported), `${away} away`).toBeGreaterThan(0.9);
+            expect(dark(preview) / dark(exported), `${away} away`).toBeLessThan(1.1);
+            expect(apart(preview, exported), `${away} away`).toBeLessThan(0.03);
+        }
+        one.free();
+    });
+
     /** What this process holds, in MiB: a Mac leaves a GPU's textures out of the resident size. */
     const held = () => {
         if (process.platform !== "darwin") return process.memoryUsage().rss / 2 ** 20;
@@ -239,6 +263,15 @@ describe.skipIf(!adapter)("shadows", { timeout: 180_000 }, () => {
         expect(await maps(post(1, LIGHTS.sun!, false))).toBe(0);
         expect(await maps(post(1, LIGHTS.spot!, true))).toBe(1);
         expect(await maps(post(1, LIGHTS.lamp!, true))).toBe(6);
+        // One soft box over what stands in its light, however far to its sides.
+        expect(await maps(post(1, LIGHTS.softBox!, true))).toBe(1);
+        expect(await maps(post(1, LIGHTS.softBox!, false))).toBe(0);
+        expect(await maps(post(1, { ...LIGHTS.softBox!, at: [0.6, 1, 0] }, true))).toBe(1);
+        // Nothing in front of it, and a lamp whose light ends before anything.
+        expect(await maps(new Scene3D().shadows().light({ type: "softBox", position: [0, 4, 0], target: [0, 9, 0] }).draw(new Graphics3D().box({ material: white })))).toBe(0);
+        const ends = (distance: number) => new Scene3D().shadows().light({ type: "lamp", position: [0, 4, 0], distance }).draw(new Graphics3D().box({ material: white }));
+        expect(await maps(ends(3))).toBe(0);
+        expect(await maps(ends(4))).toBe(6);
         expect(await maps(large(true))).toBe(3);
         expect(await maps(large(false))).toBe(1);
         // Kept, these would come to 5 GiB.

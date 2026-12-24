@@ -306,6 +306,11 @@ impl MaterialDesc {
         !lines && matches!(self.kind, MaterialKind::Lit | MaterialKind::Toon)
     }
 
+    /// Whether some of what it covers may not be drawn.
+    pub fn cuts(&self) -> bool {
+        self.alpha_test > 0.0 || self.dash.is_some()
+    }
+
     /// Whether a picture or noise is read beside its colour's.
     pub fn mapped(&self, lines: bool) -> bool {
         let m = &self.maps;

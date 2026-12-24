@@ -22,9 +22,14 @@ pub(super) struct PipeKey {
     pub(super) reflections: bool,
     /// The scene has shadows; off, `SHADOWS` compiles them out.
     pub(super) shadows: bool,
+    /// The scene has soft boxes; off, `AREA` compiles them out.
+    pub(super) areas: bool,
     /// What its materials have, compiled out where they don't: `MAPPED` and `LAYERED` in `mesh/frame.wgsl`.
     pub(super) mapped: bool,
     pub(super) layered: bool,
+    /// Some of what it covers may not be drawn: a cutout, a dash, the far side of a mirror. Off, `CUTS` compiles that out, and a GPU
+    /// can tell before it shades which surface is in front.
+    pub(super) cuts: bool,
 }
 
 /// The pass a pipeline draws in.
@@ -63,7 +68,7 @@ fn marks_blend(blend: u8) -> Option<wgpu::BlendState> {
 impl PipeKey {
     /// What draws it in the pass of what is seen though it left no depth.
     pub(super) fn through(self) -> PipeKey {
-        PipeKey { into: Into::Through, blend: 0, depth_write: true, reflections: false, shadows: false, layered: false, ..self }
+        PipeKey { into: Into::Through, blend: 0, depth_write: true, reflections: false, shadows: false, areas: false, layered: false, ..self }
     }
 }
 
@@ -96,7 +101,7 @@ impl Shared3D {
             Into::Prepass => ("fs_prepass", vec![target(NORMAL_FORMAT, None), target(DISTANCE_FORMAT, None)]),
             Into::Through => ("fs_through", Vec::new()),
         };
-        let switches = [("REFLECTIONS", key.reflections), ("SHADOWS", key.shadows), ("MAPPED", key.mapped), ("LAYERED", key.layered)].map(|(name, on)| (format!("{prefix}{name}"), on as u32 as f64));
+        let switches = [("REFLECTIONS", key.reflections), ("SHADOWS", key.shadows), ("AREA", key.areas), ("MAPPED", key.mapped), ("LAYERED", key.layered), ("CUTS", key.cuts)].map(|(name, on)| (format!("{prefix}{name}"), on as u32 as f64));
         let constants = switches.each_ref().map(|(name, on)| (name.as_str(), *on));
         self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("r3d-mesh"),
@@ -179,7 +184,7 @@ impl Shared3D {
         });
         self.id_pipelines
             .borrow_mut()
-            .entry(PipeKey { blend: 0, depth_write: true, depth_test: true, into: Into::Scene, reflections: false, shadows: false, mapped: false, layered: false, ..key })
+            .entry(PipeKey { blend: 0, depth_write: true, depth_test: true, into: Into::Scene, reflections: false, shadows: false, areas: false, mapped: false, layered: false, cuts: false, ..key })
             .or_insert_with(|| self.make_id_pipeline(key, &self.pipe_layout, module, "vs_main", "fs_id"))
             .clone()
     }

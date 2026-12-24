@@ -131,6 +131,8 @@ export const lightTo = {
         position: optionalVector3("snap"),
         target: optionalVector3("snap"),
         size: optionalNumber({ min: 0, step: 0.1 }),
+        width: optionalNumber({ min: 0, step: 0.1 }),
+        height: optionalNumber({ min: 0, step: 0.1 }),
     },
 } as const;
 
@@ -138,7 +140,7 @@ export const lightTo = {
 export function lightToFrame(
     lights: readonly StageLightResolved3D[],
     index: number,
-    fields: { color?: NormalizedColor; temperature?: number; intensity?: number; orbit?: number; elevation?: number; position?: Vector3; target?: Vector3; size?: number },
+    fields: { color?: NormalizedColor; temperature?: number; intensity?: number; orbit?: number; elevation?: number; position?: Vector3; target?: Vector3; size?: number; width?: number; height?: number },
     t: number,
 ): StageLightResolved3D[] {
     const i = Math.round(index);
@@ -195,7 +197,7 @@ export function howLit(scene: Scene3D, subject: Vector3): Lit3D {
         }
         if (!(brings > 0)) return;
         light += brings;
-        if (own.type !== "ambient" && own.type !== "sky" && own.type !== "softBox" && own.shadow !== false) cast += brings;
+        if (own.type !== "ambient" && own.type !== "sky" && own.shadow !== false) cast += brings;
     });
     return { light: Math.min(light, 1), cast: Math.min(cast / OUTSHONE, 1) };
 }

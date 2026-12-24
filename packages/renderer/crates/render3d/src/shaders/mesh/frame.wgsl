@@ -35,7 +35,8 @@ struct ShadowLayerU {
     // texels of blur for the whole depth between what blocks the light and what it falls on; the sharpest filter's width
     // and the most a blur reaches, in texels; a texel's own width, for a lamp at a distance of one
     reach: vec4<f32>,
-    // how far from its middle a wider map begins to take over, and has; how much of this one there is; how deep a texel is wide
+    // how far from its middle a wider map begins to take over, and has; how much of this one there is (a panel's: which way it is
+    // longer, and one more than how many times); how deep a texel is wide
     blend: vec4<f32>,
 };
 
@@ -176,6 +177,8 @@ const S_HEIGHT: u32 = 6u;
 override MAPPED: bool = true;
 // A coat, a sheen, glass, brushing, a film or layers.
 override LAYERED: bool = true;
+// A cutout, dashes, or a mirror's clip plane. A shader that may discard keeps a GPU from telling what is in front before it shades.
+override CUTS: bool = true;
 
 @group(0) @binding(0) var<uniform> frame: FrameU;
 @group(0) @binding(1) var dfg_tex: texture_2d<f32>;

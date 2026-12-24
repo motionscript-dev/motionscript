@@ -76,7 +76,8 @@ export interface SpotLight3D extends LightColor3D {
 
 /**
  * A glowing rectangle, `width` by `height` metres, at `position` and facing `target`, where `intensity` is measured: twice as
- * large is as bright there, and softer. It casts no shadow yet.
+ * large is as bright there, and softer. It shows as a rectangle in whatever shines, blurred as the surface is rough, and lights
+ * nothing behind it. The camera doesn't see the panel itself: draw a plane with `emission` where it should.
  */
 export interface SoftBoxLight3D extends LightColor3D {
     type: "softBox";
@@ -84,6 +85,7 @@ export interface SoftBoxLight3D extends LightColor3D {
     target?: Vector3Input;
     width?: number;
     height?: number;
+    shadow?: boolean;
 }
 
 /** Every light a scene can have. */
@@ -100,7 +102,7 @@ export const LIGHT_DEFAULTS: { readonly [T in LightType3D]: Required<Omit<Extrac
     sky: { type: "sky", sky: "#ffffff", ground: "#807a70", intensity: 0.4 },
     lamp: { type: "lamp", color: "#ffffff", intensity: 10, position: [2, 3, 2], distance: 0, size: 0.1, shadow: true },
     spot: { type: "spot", color: "#ffffff", intensity: 1, position: [3, 5, 3], target: [0, 0, 0], angle: 30, penumbra: 0.3, distance: 0, size: 0.1, shadow: true },
-    softBox: { type: "softBox", color: "#ffffff", intensity: 1, position: [0, 4, 3], target: [0, 0, 0], width: 3, height: 2 },
+    softBox: { type: "softBox", color: "#ffffff", intensity: 1, position: [0, 4, 3], target: [0, 0, 0], width: 3, height: 2, shadow: true },
 };
 
 const FITS: Fits3D = {

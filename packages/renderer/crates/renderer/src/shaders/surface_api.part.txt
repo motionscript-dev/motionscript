@@ -109,7 +109,7 @@ fn ms_light(i: u32, world: vec3f, normal: vec3f, pixel: vec2f, in_air: bool) -> 
     let light = ms_frame.lights[i];
     let kind = u32(light.info.x);
     var out = Light(vec3f(0.0, 1.0, 0.0), vec3f(0.0), 1.0);
-    if (kind == 1u || kind == 5u) {
+    if (kind == 1u) {
         return out;
     }
     let incident = ms_incident_light(light, world);
@@ -121,7 +121,7 @@ fn ms_light(i: u32, world: vec3f, normal: vec3f, pixel: vec2f, in_air: bool) -> 
         if (in_air) {
             out.shadow = ms_air_shadow(slot, world);
         } else {
-            out.shadow = ms_get_shadow(slot, world, normal, pixel, false);
+            out.shadow = ms_get_shadow(slot, world, normal, pixel, kind == 5u);
         }
     }
     return out;
@@ -131,7 +131,7 @@ fn ms_light_count() -> u32 {
     return u32(ms_frame.tone.w);
 }
 
-// Which light is the scene's main one, -1 for none: its strongest sun, else its strongest lamp or spot, else the panel of
+// Which light is the scene's main one, -1 for none: its strongest sun, else its strongest lamp, spot or soft box, else the panel of
 // its studio that lights it most.
 fn ms_main() -> i32 {
     if (ms_frame.ambient.w < 0.0 && ms_frame.places.w > 0.0) {

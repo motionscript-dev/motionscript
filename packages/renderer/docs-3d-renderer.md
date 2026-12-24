@@ -22,7 +22,7 @@ core Scene3D ──encode.ts──▶ u32 word stream ──scene::decode──�
 | Geometry | `src/geometry.rs` | plain shapes, made by the modeler's own generators (`ms-model` without its `boolean` feature, so that a shape is the same mesh alone and as a step of a solid), placed and with their faces named; `EdgesGeometry`, `WireframeGeometry`, `computeVertexNormals`, `computeLineDistances`, bounds and bounding sphere |
 | Renderer | `src/renderer.rs`, `src/renderer/` | `Shared3D` (per device: shader modules, layouts, pipelines, DFG LUT, samplers) and `Renderer3D`, whose `record` is the frame's sequence. Its parts: `plan` (which passes a frame needs), `camera`, `lights` (and which cast), `shadows` (where their maps lie), `draws` (items and their order), `mirror`, `indirect`, `scene_passes`, `effects`, `environment`, `targets` (every texture a frame draws into, with its owner), `meshes`, `deform`, `layers`, `stack`, `textures`, `uniforms`, `user` |
 | Small passes | `src/passes.rs`, `src/scratch.rs` | fullscreen passes (present, resolve, blur) and the one buffer their uniforms go through |
-| Shaders | `src/shaders/mesh/*.wgsl` (one module, joined in `hooks.rs`), `present.part.txt` (joined after `mesh/tone.wgsl`), `environment.wgsl`, `indirect.wgsl`, `post.wgsl`, `shadow.wgsl`, `reduce.wgsl`, `mip.wgsl` | every material in one module, a file per question: `light` (what each light sends), `shadow`, `area`, `environment`, `reflection`, `indirect` (what the indirect layer says), `capture`, `surface`, `shade`, `output` (fog and what leaves the shader), `tone`. The DFG LUT is a 16x16 table (`src/dfg.rs`) |
+| Shaders | `src/shaders/mesh/*.wgsl` (one module, joined in `hooks.rs`), `present.part.txt` (joined after `mesh/tone.wgsl`), `environment.wgsl`, `indirect.wgsl`, `post.wgsl`, `shadow.wgsl`, `reduce.wgsl`, `mip.wgsl` | every material in one module, a file per question: `light` (what each light sends), `shadow`, `area`, `environment`, `reflection`, `indirect` (what the indirect layer says), `capture`, `surface`, `shade`, `output` (fog and what leaves the shader), `tone`. The DFG LUT is a 16x16 table (`src/dfg.rs`), in one texture with the soft boxes' |
 | Test entry | `src/wasm.rs` (feature `wasm`) | `R3d.create(canvas, w, h)`, `set_scene(Uint32Array)`, `resize`, `render`, `read_pixels`, `wait_gpu`, `stats`, `skipped`. Owns the device and the canvas; the renderer never does |
 | Build | `scripts/build-wasm-r3d.sh` | `web/pkg-r3d` (only its `.d.ts` is committed). 300 KB raw, 109 KB gzip |
 
@@ -181,6 +181,9 @@ Every scene then goes through the same passes, in linear light until the last.
   (pcg3d hash, quintic, analytic gradient) or Worley F1 in the mesh's own space; as a normal it is a bump
   (Mikkelsen's surface gradient), as a height it also bends the vertex normal. Heights run in `vs_main` after
   `deform.wgsl`'s skin and morph, so along the posed normal; such a caster's shadow pass is `vs_displaced_shadow`.
+- **`CUTS`** compiles `discard` out of a pipeline whose material has no `alphaTest` or dashes and that isn't in a mirror.
+  With a `discard` anywhere in a shader, a tile-based GPU shades every surface behind another before it can drop it:
+  without, `real-product` takes 0.7 ms less at 1080p on an M4.
 - **Two switches** beside `REFLECTIONS` compile out what no material of a pipeline has: `MAPPED` (pictures beyond the
   colour's own, and noise) and `LAYERED` (coat, sheen, glass, brushed, film, layers). `renderer/materials.rs` sets them
   per draw, so a plain surface pays for neither, and a scene has at most four of its other variants each.
@@ -204,8 +207,24 @@ Every scene then goes through the same passes, in linear light until the last.
   target); 1 over the share of the target's view it fills for a soft box (`rectangle_share`), whose colour is its
   radiance. Light falls off as `1/max(d², nearest)`, `nearest` from the lamp's own size, and is windowed only where a
   `distance` ends it.
-- Soft boxes on lit surfaces only, as diffuse light: the clipped polygon form factor. They have no highlight and cast no
-  shadow yet.
+- **Soft boxes** (`mesh/area.wgsl`) are rectangles that shine from their front. What a matt surface gets is the exact form
+  factor of the rectangle, cut at the surface's horizon. A highlight is the same integral after a linear change of space
+  (linearly transformed cosines, Heitz et al. 2016), from tables that `scripts/fit-area-tables.mjs` fits to our own GGX
+  (`src/area.bin`; `--check` prints how far off they are). One lobe is fitted with an F0 of 1 and one with 0.04, and a
+  surface's is between the two by what each sends: with one lobe for both, plastic seen at 75 degrees was up to 15% of its
+  highlight off, at 85 degrees 30%. The fitted numbers change so little that 32x32 is enough.
+  They share `r3d-dfg` with the DFG table: a 64x64 RGBA16F texture with the shapes at (0, 0) and (32, 0), how much each
+  sends at (0, 32) and the 16x16 DFG table at (32, 32). Everything
+  is an integral over the panel, so nothing pops where it is seen edge on, goes under a horizon or is passed. A coat has
+  its own lobe; a brushed surface's is that of its roughness along the view, sheared and scaled to the side
+  (within a few percent with the grain along or across the view, rougher between the two at a flat angle); sheen, toon, WGSL
+  surfaces, fog and volumes take the panel as one light from where most of it comes (`panel_light`).
+  Its shadow is cast from the middle and blurred as the ellipse inside it, on a map turned as it is, times all of its light, highlight included.
+  `shadows::panel` fits one map along the panel's way to what stands in front of it, leaving out flat things nothing is
+  behind (a floor), with room for a blur of up to a fifth of the map. One map reaches 74 degrees to a side at
+  most, where a panel shines a quarter as bright as straight ahead; what stands farther to its side casts no shadow of it.
+  A scene without a soft box compiles all of this out (`AREA`, as `SHADOWS`), and lit surfaces take their soft boxes in a
+  loop before the other lights', which needs far fewer registers than one loop for all. A sampled frame casts it from points all over the rectangle.
 - **A studio's own shadows.** The panel of its studio that lights the ground most is a
   light of kind 6 after the scene's (`lights::studio`), which shades nothing: the environment has its light, so
   `studio_shade` takes away the part of it the panel gives where its shadow falls. `frame.places.w` counts them: one, or

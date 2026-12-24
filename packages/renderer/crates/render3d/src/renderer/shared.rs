@@ -228,20 +228,28 @@ impl Shared3D {
 
         let dfg = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("r3d-dfg"),
-            size: wgpu::Extent3d { width: 16, height: 16, depth_or_array_layers: 1 },
+            // The soft boxes' three tables of 32 (`dfg.rs`), and in the last quarter the one of all light.
+            size: wgpu::Extent3d { width: 64, height: 64, depth_or_array_layers: 1 },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rg16Float,
+            format: wgpu::TextureFormat::Rgba16Float,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
-        queue.write_texture(
-            wgpu::TexelCopyTextureInfo { texture: &dfg, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-            bytemuck::cast_slice(&DFG_LUT),
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(16 * 4), rows_per_image: Some(16) },
-            wgpu::Extent3d { width: 16, height: 16, depth_or_array_layers: 1 },
-        );
+        let table = |x: u32, y: u32, side: u32, texels: &[u8]| {
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo { texture: &dfg, mip_level: 0, origin: wgpu::Origin3d { x, y, z: 0 }, aspect: wgpu::TextureAspect::All },
+                texels,
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(side * 8), rows_per_image: Some(side) },
+                wgpu::Extent3d { width: side, height: side, depth_or_array_layers: 1 },
+            );
+        };
+        for (texels, (x, y)) in AREA_TABLES.chunks(AREA_TABLES.len() / 3).zip([(0, 0), (32, 0), (0, 32)]) {
+            table(x, y, 32, texels);
+        }
+        let dfg_texels: Vec<u16> = DFG_LUT.chunks(2).flat_map(|p| [p[0], p[1], 0, 0]).collect();
+        table(32, 32, 16, bytemuck::cast_slice(&dfg_texels));
         let linear = |label, mipmap: bool| {
             device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some(label),

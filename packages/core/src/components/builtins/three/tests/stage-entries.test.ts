@@ -75,7 +75,8 @@ describe('environment', () => {
         close(left({ type: 'sun', intensity: 0.5 }), [0.5, 1]);
         close(left({ type: 'sun', intensity: 4 }), [1, 1]);
         // What casts nothing leaves the studio's shadow.
-        for (const type of ['ambient', 'softBox']) close(left({ type, intensity: 0.4 }), [0.4, 0]);
+        close(left({ type: 'ambient', intensity: 0.4 }), [0.4, 0]);
+        close(left({ type: 'softBox', intensity: 0.4 }), [0.4, 0.8]);
         close(left({ type: 'sun', intensity: 0.4, shadow: false }), [0.4, 0]);
         // A lamp is measured at what the stage is of, and a dark light brings little.
         close(left({ type: 'lamp', intensity: 0.4, position: [0, 0, 2] }), [0.1, 0.2]);

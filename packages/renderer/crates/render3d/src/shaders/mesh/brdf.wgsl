@@ -31,8 +31,9 @@ struct Material {
 };
 
 fn dfg(roughness: f32, dot: f32) -> vec2<f32> {
-    // GL samples the 16x16 LUT with (roughness, dotNV) in [0,1] over texel edges.
-    return textureSampleLevel(dfg_tex, lin_sampler, vec2<f32>(roughness, dot), 0.0).rg;
+    // GL samples the 16x16 LUT with (roughness, dotNV) in [0,1] over texel edges. Ours lies beside the soft boxes' tables.
+    let at = clamp(vec2<f32>(roughness, dot) * 16.0, vec2<f32>(0.5), vec2<f32>(15.5)) + TABLE;
+    return textureSampleLevel(dfg_tex, lin_sampler, at / TABLES, 0.0).rg;
 }
 
 fn brdf_ggx(l: vec3<f32>, v: vec3<f32>, n: vec3<f32>, m: Material) -> vec3<f32> {
@@ -60,11 +61,8 @@ fn brdf_ggx(l: vec3<f32>, v: vec3<f32>, n: vec3<f32>, m: Material) -> vec3<f32> 
     return f * (vis * d);
 }
 
-fn brdf_ggx_multiscatter(l: vec3<f32>, v: vec3<f32>, n: vec3<f32>, m: Material) -> vec3<f32> {
-    let single = brdf_ggx(l, v, n, m);
-    let dot_nl = saturate(dot(n, l));
-    let dot_nv = saturate(dot(n, v));
-    let dfg_v = dfg(m.roughness, dot_nv);
+// What bounces more than once within the surface before it leaves. `dfg_v` is the table's for the view.
+fn brdf_multiscatter(dot_nl: f32, dfg_v: vec2<f32>, m: Material) -> vec3<f32> {
     let dfg_l = dfg(m.roughness, dot_nl);
     let fss_v = m.specular_blended * dfg_v.x + m.specular_f90 * dfg_v.y;
     let fss_l = m.specular_blended * dfg_l.x + m.specular_f90 * dfg_l.y;
@@ -72,7 +70,7 @@ fn brdf_ggx_multiscatter(l: vec3<f32>, v: vec3<f32>, n: vec3<f32>, m: Material) 
     let ems_l = 1.0 - (dfg_l.x + dfg_l.y);
     let favg = m.specular_blended + (1.0 - m.specular_blended) * 0.047619;
     let fms = fss_v * fss_l * favg / (1.0 - ems_v * ems_l * favg + EPSILON);
-    return single + fms * (ems_v * ems_l);
+    return fms * (ems_v * ems_l);
 }
 
 struct Scatter {

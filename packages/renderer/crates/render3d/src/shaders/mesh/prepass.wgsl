@@ -15,7 +15,7 @@ struct Unlit {
 fn unlit(in: VsOut, front: bool) -> Unlit {
     var diffuse = base_color(in);
     var facing = geometry_normal(in, front);
-    if (diffuse.a < draw.pbr.z) {
+    if (CUTS && diffuse.a < draw.pbr.z) {
         discard;
     }
     return Unlit(diffuse, facing);

@@ -48,7 +48,8 @@ describe("what is wrong with a light", () => {
         expect(said({ type: "lamp", params: {} })).toMatch(/no `params` \(nothing ever read it\)/);
         expect(said({ type: "sun", position: [1, 2, 3] })).toMatch(/no `position` \(it is aimed with `orbit` and `elevation`\)/);
         expect(said({ type: "sky", temperature: 5000 })).toMatch(/no `temperature`/);
-        expect(said({ type: "softBox", shadow: true })).toMatch(/no `shadow`/);
+        expect(said({ type: "softBox", shadow: false })).toBe("");
+        expect(said({ type: "softBox", size: 1 })).toMatch(/no `size`/);
         expect(said({ type: "sun", shadow: { softness: 1 } })).toMatch(/true or false, not options/);
     });
 });

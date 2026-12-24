@@ -73,8 +73,10 @@ impl Look {
                 reflections: false,
                 // A normal, a depth or a colour of its own takes no light.
                 shadows: matches!(shading, 1 | 3 | 5),
+                areas: matches!(shading, 1 | 3 | 5),
                 mapped: m.mapped(lines),
                 layered: m.layered(lines),
+                cuts: m.cuts(),
             },
         }
     }
@@ -104,8 +106,10 @@ pub(super) const BACKGROUND: PipeKey = PipeKey {
     shape: MESH_SHAPE,
     reflections: false,
     shadows: false,
+    areas: false,
     mapped: false,
     layered: false,
+    cuts: false,
 };
 
 /// What frames do with all they draw, which decides how it is compiled.
@@ -123,6 +127,9 @@ pub(super) mod does {
     pub const UNSHADOWED: u32 = 128;
     pub const LENS_BLUR: u32 = 256;
     pub const BLOOM: u32 = 512;
+    /// Lights with a soft box, and without one.
+    pub const AREAS: u32 = 1024;
+    pub const NO_AREAS: u32 = 2048;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -162,11 +169,12 @@ impl Ahead {
             })
             .collect();
         let on = |what: u32| self.does & what != 0;
-        // Each way of a look that takes light: with shadows, without, or both.
+        // Each way of a look that takes light: with shadows, without, or both; and so with soft boxes.
+        let ways = |with: bool, without: bool| [(with, true), (!with || without, false)].into_iter().filter(|(drawn, _)| *drawn).map(|(_, has)| has);
         let with = |pipe: PipeKey| {
-            let lit = on(does::SHADOWS) && pipe.shadows;
-            let plain = !lit || on(does::UNSHADOWED);
-            [(lit, true), (plain, false)].into_iter().filter(|(drawn, _)| *drawn).map(move |(_, shadows)| PipeKey { shadows, ..pipe })
+            let areas = ways(on(does::AREAS) && pipe.areas, on(does::NO_AREAS));
+            let shadows = (on(does::SHADOWS) && pipe.shadows, on(does::UNSHADOWED));
+            areas.flat_map(move |areas| ways(shadows.0, shadows.1).map(move |shadows| PipeKey { shadows, areas, ..pipe }))
         };
         let marks = on(does::MARKS | does::FOG) || looks.iter().any(|(.., l)| l.marked);
         let mut passes = Vec::new();
@@ -217,10 +225,10 @@ impl Ahead {
                     out.push(Program::Draw(pipe.through()));
                 }
                 if look.prepass && on(does::REFLECTIONS | does::OCCLUSION) {
-                    out.push(Program::Draw(PipeKey { into: Into::Prepass, shadows: false, ..pipe }));
+                    out.push(Program::Draw(PipeKey { into: Into::Prepass, shadows: false, areas: false, ..pipe }));
                 }
                 if let Some(fades) = mirror.filter(|_| !own) {
-                    out.extend(with(pipe).map(|pipe| Program::Draw(PipeKey { cw: true, reflections: fades, ..pipe })));
+                    out.extend(with(pipe).map(|pipe| Program::Draw(PipeKey { cw: true, reflections: fades, cuts: true, ..pipe })));
                 }
             }
             if on(does::SHADOWS) && matches!(kind, DrawKind::Mesh | DrawKind::Particles) && !look.pipe.lines {

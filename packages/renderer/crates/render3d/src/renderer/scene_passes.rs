@@ -11,6 +11,7 @@ pub(super) struct Frame<'a> {
     /// The frame's uniforms with nothing a pass could be drawing into.
     pub(super) standins: wgpu::BindGroup,
     pub(super) shadows: bool,
+    pub(super) areas: bool,
 }
 
 /// How a pass draws an item, beside what the item says itself.
@@ -189,7 +190,16 @@ impl Renderer3D {
     }
 
     fn draw_item(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item, how: How, reflections: bool) {
-        let key = PipeKey { into: how.into, cw: it.pipe.cw != how.flip, reflections, shadows: f.shadows && it.pipe.shadows && how.into != Into::Prepass, ..it.pipe };
+        let lit = how.into != Into::Prepass;
+        let key = PipeKey {
+            into: how.into,
+            cw: it.pipe.cw != how.flip,
+            reflections,
+            shadows: f.shadows && it.pipe.shadows && lit,
+            areas: f.areas && it.pipe.areas && lit,
+            cuts: it.pipe.cuts || how.flip,
+            ..it.pipe
+        };
         let key = if how.into == Into::Through { key.through() } else { key };
         match it.user {
             Some(u) => {
