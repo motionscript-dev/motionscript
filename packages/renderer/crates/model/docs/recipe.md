@@ -145,6 +145,87 @@ Nothing real has perfectly sharp edges. A small `bevel` on everything that is se
 - `bend`, `twist` and `taper` work about the axis through the origin, between `from` and `to` along it (all of it, without). What is past them goes along rigidly. They, `displace` and `subdivide` add triangles where they need them.
 - `displace` smaller than about twice `detail` can't show, and is left out; ridges are as round as a triangle is long. An `amount` of more than a third of `size`, or than the radius of a rounded edge, folds the surface over itself, and a note says where. Fine grain belongs in a material, not here.
 
+## Sculpting
+
+What grows or wears has no edges to cut: animals, people, statues, bones, fruit, cushions, rocks. `sculpt` makes one closed solid out of an ordered list of `edits`. Each acts on what the ones before it made: first forms that flow into each other, then work on their surface. Every other step takes the result.
+
+```json
+"cat": { "op": "sculpt", "symmetry": "x", "blend": 0.05, "edits": [
+    { "op": "sphere", "name": "body", "radius": [0.2, 0.25, 0.4], "position": [0, 0.4, 0] },
+    { "op": "tube", "name": "front_leg", "points": [[0.12, 0.38, 0.28], [0.13, 0.18, 0.31], [0.13, 0.03, 0.32]], "radius": [0.09, 0.05, 0.05], "blend": [0.1, 0.02] },
+    { "op": "sphere", "name": "head", "radius": 0.16, "position": [0, 0.74, 0.34], "blend": 0.12 },
+    { "op": "sphere", "name": "eye", "radius": 0.025, "position": [0.06, 0.77, -0.008], "onto": "front", "blend": 0, "part": "eye" },
+    { "op": "crease", "name": "mouth", "points": [[0, 0.68, 0], [0.05, 0.665, 0]], "radius": 0.02, "depth": 0.012, "onto": "front" }
+] }
+```
+
+On the step: `edits`; `symmetry` (`"x"`, `"y"` or `"z"`), which makes every edit on the other side too, blended where the two meet; `blend`, how softly forms join where an edit doesn't say; `detail`, how long the side of a triangle is. Without `detail` it goes by the figure's size, for some 50,000 to 200,000 triangles, and small forms and tight seams get finer ones by themselves.
+
+### On every edit
+
+| Field | Meaning |
+| --- | --- |
+| `op` | a form or some work on the surface, below |
+| `name` | what it is, such as `"left_ear"`. Errors and notes say it, and it is how to find the edit again |
+| `position`, `rotation`, `scale`, `mirror` | as on a step. `points` are moved by them too |
+| `part` | the material group its surface gets. Where forms blend, the stronger one names the place. Work on the surface that names a part gives it to what it touches |
+| `onto` | `"front"`, `"back"`, `"left"`, `"right"`, `"top"` or `"bottom"`: laid on the surface as it is by then, seen from that side. Two of its three numbers are read off a picture; the third is how far it stands out of the surface. Seen from the front that is z, and -0.01 lies a little inside. Each of a line's `points` is laid on by itself |
+| `align` | with `onto`: turns its z out of the surface. A `stamp` does so by itself |
+| `once` | only here, not on the other side of `symmetry` |
+| `detail` | finer triangles around it |
+
+### Forms
+
+| `op` | Fields |
+| --- | --- |
+| `sphere` | `radius`: a number, or three for an egg, a skull or a muscle |
+| `tube` | `points`, a smooth line through them; `radius` for all or one per point. Limbs, necks, tails, horns, lips, lids, folds. `thickness`, for all or one per point, makes it flat: `radius` is then half its width and `thickness` half its height, `facing` `[x, y, z]` the way the flat side looks. `closed` |
+| `box`, `cylinder` | as the steps of that name; `cornerRadius` rounds them |
+| `capsule` | `radius`, a number or `[top, bottom]`; `height` without the ends |
+| `torus` | `radius`, `thickness`; around z |
+| `lathe` | `points` `[[distance from the axis, height], …]`, `smooth`. It is always filled up to the axis |
+| `extrude` | `path`, `depth` (half to each side), `cornerRadius`: an ear, a fin, a leaf |
+| `group` | `edits` of its own, made by themselves and then placed as one form: a head that can be turned, a hand. `symmetry` as on the step |
+
+Each takes:
+
+- `mode`: `"add"`, `"carve"` (takes it away: a nostril, an eye socket) or `"keep"` (leaves only what lies inside it).
+- `blend`: the radius of the ball that would just roll along the seam, in the scene's units; 0 is a sharp edge. For a `tube` also `[at its first point, at its last]`: a thigh flows into the hip and the foot stays clear of the ground. Unset, it is the step's `blend`, but never more than suits the form: 0.6 of its thinnest radius, and a quarter of that for a carve.
+
+### Work on the surface
+
+Its place is a ball or an egg, `position` and `radius` (a number or three), or it runs along `points` with a `radius` for all or one per point. It is strongest in the middle and ends at the radius; `soft` (1) is how much of the radius it fades over, so 0.2 is a flat top with a short slope.
+
+| `op` | What it does |
+| --- | --- |
+| `inflate` | `amount` outwards, or inwards below 0. The most useful one: muscles, knuckles, tendons, cheeks, hollows. Without a place it is the whole surface |
+| `pull` | moves what is there `by` `[x, y, z]`: a snout longer, a corner of the mouth up |
+| `pinch` | draws it together towards the middle or the line, `amount` 0 to 0.9; below 0 spreads it |
+| `flatten` | shaves off all that stands out of the plane through `position`, facing `facing`, with `blend` as the rounding of the edge. For a face right across a rock give it a `radius` that reaches past the rock, or the round end of the region shows |
+| `groove` | a round furrow along `points`, `depth` deep, or a ridge below 0 |
+| `crease` | the same with a sharp bottom: a mouth, a fold of skin, a crack |
+| `smooth` | rounds off what is smaller than `amount` |
+| `noise` | `noise`: `"value"` (soft lumps), `"ridged"` (skin, bark, stone) or `"cellular"` (pebbles, chips); `size` of a lump, `amount`: how far it moves at most, `seed`, `octaves` (4). Without a place it is the whole surface |
+| `stamp` | presses a height picture on: `picture`, rows from the top down, each a text of digits (`"0259520"`) or a list of numbers from 0 to 1; `width`, `height`, and `depth`: how far 1 stands out, or is pressed in below 0; `soft` (0.2) fades its rim. It faces z, or out of the surface with `onto` |
+| `paint` | changes only the `part` |
+
+### Working from a picture
+
+1. Measure first. Choose a height for the figure, such as 1, and read the main points off the picture: where joints are, how wide each form is there. The front view gives x and y, the side view y and z.
+2. The big masses, with wide blends: body, chest, hips, neck, head. Then limbs, as one `tube` each through hip, knee, heel and toe with the radius at each. Look at it from the front, the side and the top before going on: a wrong outline can't be saved by detail.
+3. A head or a hand in a `group`, around its own origin.
+4. Flesh with `inflate`, not with more spheres: a sphere with little blend looks like a ball stuck on. Where a form still looks stuck on, raise its `blend` or let it sink in deeper.
+5. Hollows are as important as what stands out: eye sockets, under the cheekbone, behind the ear, between tendons.
+6. Folds and lines with `crease` and `groove`, `onto` the side they are seen from.
+7. `noise` over all of it, small. After it come eyes, nails, teeth and tusks, which should stay smooth.
+8. To correct one thing, find its edit by `name` and change that one. Only what it touches is made again.
+
+- A tube through few points is a smooth line, and only its radius changes from one to the next. A bend that looks like a hose needs another point, or one that isn't as thick.
+- A form that is thinner than a triangle can't be made. It is made finer there, and where even that isn't enough a note names the edit; say a smaller `detail` on it.
+- An edit that finds nothing where it is laid `onto` is an error with its name.
+- `symmetry` mirrors words and all: a figure with its head turned keeps the body in a `group` with `symmetry` and turns the `group` with the head, or gives single edits `once`.
+- `simplify` after it, if the figure is one of many. `bevel` and `shell` are for shapes with faces and don't suit it.
+
 ## For the whole model
 
 Beside `root`:
@@ -156,4 +237,4 @@ Beside `root`:
 
 ## Limits
 
-5,000 steps, 100 deep; 100,000 copies in a step; 200,000 shapes and 8 million triangles in the model, 2 million in a shape; 1,024 segments, 16 on a bevel; lengths from 0.000001 to 1,000,000; a billion from the origin, with all scales and steps together. Before that, all the cutting, joining and detail steps in a model share one budget for time and memory, some three seconds and half a gigabyte: 150,000 triangles that go into it take a fifth of that, and a plate with 60 × 60 round holes most of it. One `shell` can take some 200,000 triangles, `simplify` and the bending steps 500,000, `displace` a million. Over it, the error names the step where it ran out. Copies that aren't joined, and cuts made before a part is repeated, cost next to nothing. Corners of what is cut are rounded to a step between a 25- and a 65-millionth of how far the model reaches from the origin.
+5,000 steps, 100 deep; 100,000 copies in a step; 200,000 shapes and 8 million triangles in the model, 2 million in a shape; 1,024 segments, 16 on a bevel; lengths from 0.000001 to 1,000,000; a billion from the origin, with all scales and steps together. Before that, all the cutting, joining and detail steps in a model share one budget for time and memory, some three seconds and half a gigabyte: 150,000 triangles that go into it take a fifth of that, and a plate with 60 × 60 round holes most of it. One `shell` can take some 200,000 triangles, `simplify` and the bending steps 500,000, `displace` a million. Over it, the error names the step where it ran out. A `sculpt` takes 20,000 edits, and the budget is good for some 400,000 triangles in one with forty forms. Copies that aren't joined, and cuts made before a part is repeated, cost next to nothing. Corners of what is cut are rounded to a step between a 25- and a 65-millionth of how far the model reaches from the origin.

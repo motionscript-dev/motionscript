@@ -52,3 +52,7 @@ required-features = ["cases"]
 [[test]]
 name = "same"
 required-features = ["cases"]
+
+[[test]]
+name = "sculpt"
+required-features = ["cases"]

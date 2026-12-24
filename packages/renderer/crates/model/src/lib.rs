@@ -17,6 +17,7 @@ pub mod math;
 pub mod mesh;
 pub mod model;
 pub mod recipe;
+pub mod sculpt;
 pub mod shapes;
 pub mod solid;
 mod triangulate;
@@ -38,12 +39,25 @@ pub struct Built {
 }
 
 pub fn build(recipe: &str) -> Result<Built, Vec<Issue>> {
+    build_kept(
+        recipe,
+        #[cfg(feature = "boolean")]
+        &mut Default::default(),
+    )
+}
+
+/// The same with what the last build left, which only makes it faster.
+pub fn build_kept(recipe: &str, #[cfg(feature = "boolean")] kept: &mut sculpt::Kept) -> Result<Built, Vec<Issue>> {
     let recipe = Recipe::read(recipe)?;
     #[cfg(not(feature = "boolean"))]
     if recipe.wear.is_some() || !recipe.levels.is_empty() {
         return Err(vec![Issue { step: None, message: "this build only has plain shapes, without `wear` and `levels`".into() }]);
     }
-    let model = model::make(&recipe).map_err(|e| vec![e])?;
+    let model = model::make_kept(
+        &recipe,
+        #[cfg(feature = "boolean")]
+        kept,
+    ).map_err(|e| vec![e])?;
     #[allow(unused_mut)]
     let (mut mesh, mut notes) = (mesh::mesh(&model), model.notes);
     #[cfg(feature = "boolean")]

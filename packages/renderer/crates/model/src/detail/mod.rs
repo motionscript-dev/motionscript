@@ -5,7 +5,7 @@ mod bevel;
 #[cfg(feature = "boolean")]
 mod deform;
 #[cfg(feature = "boolean")]
-mod displace;
+pub(crate) mod displace;
 #[cfg(feature = "boolean")]
 mod near;
 #[cfg(feature = "boolean")]

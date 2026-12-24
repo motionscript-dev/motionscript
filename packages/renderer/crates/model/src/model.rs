@@ -27,6 +27,8 @@ pub struct Shaped {
     pub open: Option<&'static str>,
     /// Of what a detail step made. `Body::faces` are numbers into it.
     pub styles: Vec<Style>,
+    /// Its source is how it is drawn, though it has styles.
+    whole: bool,
     body: OnceCell<Body>,
     drawn: OnceCell<Source>,
 }
@@ -39,7 +41,7 @@ impl Shaped {
     #[cfg(feature = "boolean")]
     fn of(s: Surface) -> Shaped {
         let bounds = Bounds::of(&s.body.points);
-        Shaped { bounds, open: s.open, styles: s.styles, source: s.source, body: OnceCell::from(s.body), drawn: OnceCell::new() }
+        Shaped { bounds, open: s.open, styles: s.styles, whole: false, source: s.source, body: OnceCell::from(s.body), drawn: OnceCell::new() }
     }
 
     /// Bytes it holds, roughly, once it is drawn too.
@@ -51,7 +53,7 @@ impl Shaped {
 
     /// Its vertices as they are drawn. A detail step's facets only say how their triangles look.
     pub fn drawn(&self) -> &Source {
-        if self.styles.is_empty() { &self.source } else { self.drawn.get_or_init(|| draw(&self.source, self.body(), self.styles.len())) }
+        if self.styles.is_empty() || self.whole { &self.source } else { self.drawn.get_or_init(|| draw(&self.source, self.body(), self.styles.len())) }
     }
 
     /// Whether its steps have said all there is to say about how it looks.
@@ -261,11 +263,13 @@ struct Cut {
 }
 
 struct Maker<'a> {
+    #[cfg(feature = "boolean")]
+    kept: &'a mut crate::sculpt::Kept,
     recipe: &'a Recipe,
     shapes: Vec<Shaped>,
     shape_of: FastMap<usize, usize>,
     parts: Vec<String>,
-    part_of: FastMap<&'a str, u32>,
+    part_of: FastMap<String, u32>,
     faces: FastMap<usize, Vec<(u8, u32)>>,
     spaces: Vec<Space>,
     space_of: FastMap<usize, usize>,
@@ -289,8 +293,19 @@ struct Maker<'a> {
 }
 
 pub fn make(recipe: &Recipe) -> Result<Model, Issue> {
+    make_kept(
+        recipe,
+        #[cfg(feature = "boolean")]
+        &mut Default::default(),
+    )
+}
+
+/// With what the last build left, which only makes it faster.
+pub fn make_kept(recipe: &Recipe, #[cfg(feature = "boolean")] kept: &mut crate::sculpt::Kept) -> Result<Model, Issue> {
     let mut m = Maker {
         recipe,
+        #[cfg(feature = "boolean")]
+        kept,
         shapes: Vec::new(),
         shape_of: FastMap::default(),
         parts: Vec::new(),
@@ -327,6 +342,11 @@ pub fn make(recipe: &Recipe) -> Result<Model, Issue> {
         });
     }
     let leaves = std::mem::take(&mut m.spaces[root].leaves);
+    // What a sculpture comes to isn't known before it is made.
+    let count: usize = pieces.iter().map(|p| if let Piece::Whole(l) = p { m.shapes[leaves[*l].shape].source.indices.len() / 3 } else { 0 }).sum();
+    if count > MOST_DRAWN {
+        return Err(Issue { step: None, message: format!("the model comes to {count} triangles, and the most is {MOST_DRAWN}; use fewer copies, or a larger `detail` in a `sculpt`") });
+    }
     pieces.retain(|p| !matches!(p, Piece::Cut(s) if s.solid.tris.is_empty()));
     if pieces.is_empty() {
         m.notes.push(Issue { step: Some(recipe.root().name.clone()), message: "nothing is left of the model; check where its parts are, and for a size, scale or count of 0".into() });
@@ -348,6 +368,7 @@ pub fn make(recipe: &Recipe) -> Result<Model, Issue> {
 /// Triangles a detail step may make.
 #[cfg(feature = "boolean")]
 pub const MOST_WORKED: u64 = 2_000_000;
+const MOST_DRAWN: usize = 8_000_000;
 /// The most and, for what scales come to, the least a model may reach. Vertices are drawn in 32 bits.
 const FARTHEST: f64 = 1e9;
 
@@ -420,8 +441,8 @@ impl<'a> Maker<'a> {
         self.issue(step, "too many shapes to lay out, counting them again in every step that repeats, joins or cuts them; use fewer copies, or cut each part before it is repeated")
     }
 
-    fn part(&mut self, name: &'a str) -> u32 {
-        *self.part_of.entry(name).or_insert_with(|| {
+    fn part(&mut self, name: &str) -> u32 {
+        *self.part_of.entry(name.into()).or_insert_with(|| {
             self.parts.push(name.into());
             self.parts.len() as u32 - 1
         })
@@ -431,10 +452,21 @@ impl<'a> Maker<'a> {
         if let Some(s) = self.shape_of.get(&step) {
             return Ok(*s);
         }
-        let Op::Shape(shape) = &self.recipe.steps[step].op else { unreachable!() };
-        let source = shape.source().map_err(|e| self.issue(step, e))?;
+        let recipe = self.recipe;
+        let (source, open, styles) = match &recipe.steps[step].op {
+            Op::Shape(shape) => (shape.source().map_err(|e| self.issue(step, e))?, shape.open(), Vec::new()),
+            #[cfg(feature = "boolean")]
+            Op::Sculpt(s) => {
+                let made = crate::sculpt::sculpt(s, self.kept, &mut self.limits).map_err(|e| self.issue(step, e))?;
+                let notes: Vec<Issue> = made.notes.into_iter().map(|n| self.issue(step, n)).collect();
+                self.notes.extend(notes);
+                let styles = made.parts.iter().map(|p| Style { part: p.as_ref().map(|p| self.part(p)), ..Style::default() }).collect();
+                (made.source, None, styles)
+            }
+            _ => return Err(self.issue(step, "this build only has plain shapes, and this is a `sculpt`")),
+        };
         let bounds = Bounds::of(&source.positions);
-        self.shapes.push(Shaped { source, bounds, open: shape.open(), styles: Vec::new(), body: OnceCell::new(), drawn: OnceCell::new() });
+        self.shapes.push(Shaped { source, bounds, open, whole: !styles.is_empty(), styles, body: OnceCell::new(), drawn: OnceCell::new() });
         self.shape_of.insert(step, self.shapes.len() - 1);
         Ok(self.shapes.len() - 1)
     }
@@ -506,7 +538,7 @@ impl<'a> Maker<'a> {
         let own = self.seen(&s.look, &place);
         let look = own.or(&outer);
         Ok(match &s.op {
-            Op::Shape(_) => {
+            Op::Shape(_) | Op::Sculpt(_) => {
                 if !s.look.faces.is_empty() && !self.faces.contains_key(&step) {
                     let named = s.look.faces.iter().map(|(f, p)| (*f, self.part(p))).collect();
                     self.faces.insert(step, named);

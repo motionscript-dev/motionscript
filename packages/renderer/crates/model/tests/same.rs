@@ -50,6 +50,9 @@ fn meshes_are_as_they_were() {
     assert_eq!(now.lines().count(), before.lines().count());
 }
 
+/// What every edit of a sculpture may have, and is tried on one of them.
+const PLACED: [&str; 10] = ["position", "rotation", "scale", "mirror", "part", "detail", "once", "onto", "align", "mode"];
+
 /// The names in back quotes or quotes after `from`.
 fn named(message: &str, from: &str, quote: char) -> Vec<String> {
     let after = message.split_once(from).unwrap_or_else(|| panic!("{message}")).1;
@@ -71,6 +74,17 @@ fn every_field_of_every_op_has_a_mesh_here() {
             let has = |t: &str| t.contains(&format!(r#""root":{{"op":"{on}","#)) && t.split(r#""root":{"#).last().unwrap().contains(&format!("\"{field}\":"));
             if !["part", "uv", "crease", "faces"].contains(&field.as_str()) && !all.iter().any(|(_, t)| has(t)) {
                 missing.push(format!("{op}: {field}"));
+            }
+        }
+    }
+    // An edit's words, which are one level down.
+    let edit = |e: &str| told(&format!(r#""op":"sculpt","edits":[{{{e}}}]"#));
+    for op in named(&edit(r#""op":"0123456789""#), "use one of", '"') {
+        for field in named(&edit(&format!(r#""op":"{op}","0123456789":0"#)), "it takes", '`') {
+            let on: &[&str] = if PLACED.contains(&field.as_str()) { &["sphere", "box"] } else { &[&op] };
+            let has = |e: &str| on.iter().any(|on| e.starts_with(&format!("{on}\""))) && e.contains(&format!("\"{field}\":"));
+            if field != "name" && !all.iter().any(|(_, t)| t.split(r#"{"op":""#).any(has)) {
+                missing.push(format!("sculpt: {op}: {field}"));
             }
         }
     }

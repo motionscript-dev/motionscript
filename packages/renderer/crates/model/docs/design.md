@@ -23,6 +23,20 @@ A shape that nothing cuts skips 3 and is drawn with the vertices the renderer al
 - **`simplify.rs`** moves a corner onto a neighbour, the one that costs least first (quadrics, and how much normals change). Nothing gets new coordinates, so UVs, seams and parts stay right and the levels share one list of corners. How far it is off is measured from the surface there was at first, both ways, since many small steps add up: along the way at points on each new triangle, and at the end more finely, from the worst points on to where it is worse still. If that is more than `error`, it starts over with less.
 - **`wear.rs`** takes, per corner, the area within the radius by how far it lies above or below the plane there. That is an integral over the surface, so it doesn't matter how it is cut into triangles. It is first tried on coarse ones, then on ever finer ones for as long as the budget lets it.
 
+## Sculpting
+
+`sculpt/` turns a list of edits into a distance: how far a point is from the surface, with the way it grows and the part it belongs to. The mesh is where that is 0.
+
+- **`mod.rs`** reads the words, **`place.rs`** puts them in the world in order. `onto` asks the field of the edits before it, so placing is part of making. A mirrored form becomes two edits, each of which is left out where it is far away.
+- **`form.rs`** has the distance of each form, exact where there is a formula. **`field.rs`** joins them. The blend is a polynomial minimum whose width is chosen so that a ball of the radius asked for would roll in a right angle, and shrinks as the two surfaces turn to face the same way or each other: a plain smooth minimum swells where forms run side by side and makes webs between legs. What it adds is close to the fillet (`a_blend_adds_no_more_than_its_fillet`).
+- **`Acts::near`** gives the few edits that matter in a ball. Everything goes by it: 1,000 strokes cost as much at a point as the ones that reach it.
+- **`blocks.rs`** makes a block of 8 × 8 × 8 cells. Dual contouring: a corner per cell and sheet of surface, placed where the planes at the cell's crossings meet, so edges stay sharp. Not marching cubes, which cuts them off, and not a uniform grid, since an eye needs triangles a tenth as long as a flank does. A block takes only samples near the surface; if a neighbour finds that they disagree on a shared corner, both are made again with all of them.
+- **`stitch.rs`** chooses the blocks, up to three levels finer where a form is thin, round or meets another tightly, and joins them. A cell with more than one sheet has a corner for each, and where a triangle could pass through another the cell is split at its faces, so nothing crosses. Two sheets may touch along an edge; it then has four triangles, which the boolean takes.
+- **Again**: `Kept` holds blocks by the hash of the edits that matter in them. A changed edit gives other hashes only where it reaches, and the rest is taken as it was, so the mesh is the one a whole build gives, to the bit.
+- **Budget**: blocks times the edits that matter in them, by weight, counted before a block is made.
+
+An outline that curves away at a shallow angle from a sharp edge (`blend` 0) wobbles by up to a third of a cell. Blends below 0.4 of a cell count as 0.
+
 ## The grid
 
 One step for the whole recipe: 1, 2 or 5 times a power of ten, the finest that keeps the model below 2^26 steps. A power of two would be a little finer, but then 0.1 is off the grid, and walls meant to be flush miss each other by a step.
@@ -69,4 +83,6 @@ The module is built for size, with SIMD (`scripts/model-compare.mjs` has the fla
 - `same.rs`: meshes that must not change by accident.
 - `detail.rs`: each detail step on random models, then several mixed with cuts: closed, no fins, the volume within what the step says, and points inside and out. Edges with nothing near them must really have their bevel, or one that does nothing would pass. `light_runs_on` looks for normals that jump where the surface hardly turns, which is what breaks a highlight. `DUMP=<folder>` writes the recipes.
 
-To look at a recipe: `cargo run --release -p ms-model --example build -- recipe.json out.glb`.
+- `sculpt.rs`: random lists of edits: closed, no crossings, what is made again equal to a whole build, volumes and blends. `src/sculpt/tests.rs` compares the mesh with the field itself.
+
+To look at a recipe: `cargo run --release -p ms-model --example build -- recipe.json out.glb`, or `--example look -- recipe.json out.png` for six views as clay without a GPU (`parts` colours them, `wire`, `zoom=x,y,z,half`).

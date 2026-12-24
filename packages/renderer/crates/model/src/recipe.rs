@@ -6,6 +6,7 @@ use crate::fast::{FastMap, Fnv};
 use crate::fields::{Fields, Is, Issue, LEAST, MOST_ISSUES, Reading, list, nearest};
 use crate::json::{Json, parse};
 use crate::math::*;
+use crate::sculpt::{self, Sculpt};
 use crate::shapes::curve::{Curve, ups_beside};
 use crate::shapes::{FACES, Outline, Section, Shape, Turn};
 
@@ -88,6 +89,8 @@ pub enum Op {
     Group(Vec<usize>),
     /// Joined where they touch, if `join`. With `restyle` this step's look replaces what the steps inside say.
     Copies { of: usize, at: Copies, join: bool, restyle: bool },
+    /// Forms that flow into each other.
+    Sculpt(Box<Sculpt>),
     /// Works on the finished surface.
     Detail { of: usize, how: Detail },
 }
@@ -95,7 +98,7 @@ pub enum Op {
 impl Op {
     pub fn uses(&self) -> &[usize] {
         match self {
-            Op::Shape(_) => &[],
+            Op::Shape(_) | Op::Sculpt(_) => &[],
             Op::Union(c) | Op::Subtract(c) | Op::Intersect(c) | Op::Group(c) => c,
             Op::Copies { of, .. } | Op::Detail { of, .. } => std::slice::from_ref(of),
         }
@@ -152,7 +155,7 @@ impl Copies {
 const SHAPES: [&str; 16] = [
     "box", "sphere", "cylinder", "cone", "torus", "torusKnot", "capsule", "polyhedron", "plane", "circle", "ring", "lathe", "tube", "extrude", "sweep", "loft",
 ];
-const OPS: [&str; 9] = ["union", "subtract", "intersect", "group", "array", "radial", "along", "mirror", "copy"];
+const OPS: [&str; 10] = ["sculpt", "union", "subtract", "intersect", "group", "array", "radial", "along", "mirror", "copy"];
 const AXES: [&str; 3] = ["x", "y", "z"];
 
 impl Recipe {
@@ -233,7 +236,7 @@ impl Recipe {
     /// Whether it needs more than the plain shapes: something in it is cut, joined or worked on.
     pub fn needs_modeler(&self) -> bool {
         self.wear.is_some() || !self.levels.is_empty() || self.steps.iter().any(|s| match &s.op {
-            Op::Union(_) | Op::Subtract(_) | Op::Intersect(_) | Op::Detail { .. } => true,
+            Op::Union(_) | Op::Subtract(_) | Op::Intersect(_) | Op::Sculpt(_) | Op::Detail { .. } => true,
             Op::Copies { join, at, .. } => *join && at.count > 1,
             Op::Shape(shape) => matches!(shape, Shape::Sweep { .. } | Shape::Loft { .. }),
             Op::Group(_) => false,
@@ -291,7 +294,7 @@ fn arrange(steps: Vec<Step>, root: usize) -> Result<Recipe, Vec<Issue>> {
     for i in order {
         let mut s = taken[i].take().unwrap();
         match &mut s.op {
-            Op::Shape(_) => {}
+            Op::Shape(_) | Op::Sculpt(_) => {}
             Op::Union(c) | Op::Subtract(c) | Op::Intersect(c) | Op::Group(c) => c.iter_mut().for_each(|c| *c = place[*c]),
             Op::Copies { of, .. } | Op::Detail { of, .. } => *of = place[*of],
         }
@@ -301,6 +304,8 @@ fn arrange(steps: Vec<Step>, root: usize) -> Result<Recipe, Vec<Issue>> {
         s.hash = hash.0;
         let mut count = match &s.op {
             Op::Shape(shape) => [1, shape.triangles()],
+            // Known once it is made. What copies come to is checked then.
+            Op::Sculpt(_) => [1, 0],
             op => op.uses().iter().fold([0u64; 2], |n, c| [0, 1].map(|k| n[k].saturating_add(counts[*c][k]))),
         };
         if let Op::Copies { at, .. } = &s.op {
@@ -363,6 +368,7 @@ fn step(name: &str, json: &Json, all: &[(String, Json)], names: &FastMap<&str, u
     let place = placing(&mut f);
     let nothing = place.is_none() || match &op {
         Op::Shape(s) => s.is_nothing(),
+        Op::Sculpt(s) => s.is_nothing(),
         Op::Detail { how, .. } => how.leaves_nothing(),
         _ => false,
     };
@@ -386,7 +392,7 @@ fn step(name: &str, json: &Json, all: &[(String, Json)], names: &FastMap<&str, u
 
 /// `position`, `rotation`, `scale` and `mirror`: first scaled and mirrored, then turned, then moved. None if a scale of
 /// 0 leaves nothing.
-fn placing(f: &mut Fields) -> Option<Affine> {
+pub(crate) fn placing(f: &mut Fields) -> Option<Affine> {
     let at = f.vector("position", Some([0.0; 3]), Is::Any);
     let turn = f.vector("rotation", Some([0.0; 3]), Is::Within(-36000.0, 36000.0));
     let mut scale: D3 = f.spread("scale", Some(1.0), Is::Within(-1000.0, 1000.0));
@@ -503,6 +509,7 @@ impl Steps<'_> {
 
 fn combine(op: &str, f: &mut Fields, steps: &Steps) -> Op {
     match op {
+        "sculpt" => Op::Sculpt(Box::new(sculpt::read(f))),
         "union" => Op::Union(steps.many(f, "of", 1)),
         "intersect" => Op::Intersect(steps.many(f, "of", 2)),
         "group" => Op::Group(steps.many(f, "of", 1)),
@@ -743,7 +750,7 @@ const LEAST_TURNED: f64 = 1e-9;
 /// Corners of an outline, or points of a lathe's profile, once made smooth.
 const MOST_ON_LINE: u64 = 100_000;
 
-fn outlines(f: &mut Fields) -> Vec<Outline> {
+pub(crate) fn outlines(f: &mut Fields) -> Vec<Outline> {
     const MOST: usize = 1000;
     match f.get("path") {
         Some(Json::List(l)) if l.first().is_some_and(|v| !is_point(v)) => {
