@@ -36,7 +36,7 @@ it("ends quietly, and the player opened after it draws the solid", async () => {
 
     const first = open();
     const seek = first.seekFrame(0).catch(() => { });
-    await vi.waitFor(() => expect(asked).toBeGreaterThan(0));
+    await vi.waitFor(() => expect(asked).toBeGreaterThan(0), { timeout: 15_000 });
     first.dispose();
 
     const second = open();
@@ -88,12 +88,13 @@ it("plays on when the worker that makes solids ahead dies", async () => {
     const session = engine.open({ document: comp(nodes as never, [] as never, 1), target, viewport: { width: 96, height: 96 }, fps: 10 });
     await session.seekFrame(0);
     const { controller } = session;
+    // Before it plays: on a busy machine the frames would build them all first, and nothing be asked of the worker.
+    await vi.waitFor(() => expect(died).toBeGreaterThan(0), { timeout: 15_000 });
     // The clock is the audio's, which only runs after a gesture.
     await userEvent.click(target);
     controller.play();
     await vi.waitFor(() => expect(controller.currentFrame).toBeGreaterThanOrEqual(6), { timeout: 15_000 });
     controller.pause();
-    expect(died).toBeGreaterThan(0);
     expect(controller.buildErrors).toEqual([]);
     expect(started).toBeLessThanOrEqual(3);
     session.dispose();
