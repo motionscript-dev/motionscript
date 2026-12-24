@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
-import { component3d, Graphics3D, Types } from '@motionscript/core/sdk';
+import { component3d, Graphics3D, Solid, Types } from '@motionscript/core/sdk';
 import type { ProjectDocument } from '@motionscript/core';
 import { NativeRenderer } from '@motionscript/renderer-native';
 import { createServerEngine } from '../index.js';
@@ -25,6 +25,21 @@ const decal = component3d({
     render: (ctx, s) => { ctx.draw(new Graphics3D().box({ fill: 'red', material: { polygonOffset: true, polygonOffsetFactor: s.nudge, polygonOffsetUnits: 1 } })); },
 });
 
+const can = component3d({
+    key: 'can',
+    state: { open: Types.number(0), finish: Types.boolean(false) },
+    commands: { openTo: { args: ['open'] }, finishTo: { args: ['finish'] } },
+    render: (ctx, s) => {
+        const body = Solid.cylinder({ radius: 0.4, height: 1, part: 'body' }).subtract(Solid.cylinder({ radius: 0.3, height: 1, position: [0, 0.2, 0], part: 'inside' })).bevel(0.03);
+        const g3 = new Graphics3D();
+        if (s.open < 0.5) g3.shape(body, { fill: 'red', parts: { inside: { metalness: 1 } } });
+        else g3.shape(body.cutaway({ axis: 'x' }), { fill: 'red', material: { coat: {} }, parts: { inside: { metalness: 1, brushed: { amount: 0.8 } }, cut: { fill: 'white', shading: 'unlit' } } });
+        if (s.open >= 0.5) g3.instances(Solid.box({ width: 0.1, height: 0.1, depth: 0.1 }), { fill: 'blue' }, [{ position: [1, 0, 0] }, { position: [1, 0.3, 0] }], { parts: { top: { glass: {} } } });
+        if (s.finish) g3.shape(Solid.lathe({ points: [[0, 0], [0.2, 0], [0.2, 0.5]] }), { parts: { bottom: { sheen: { color: 'red' } } }, material: { glass: { thickness: 0.1 }, maps: { color: 'scratches.png', size: 0.2 } } });
+        ctx.draw(g3);
+    },
+});
+
 function project(nodes: object[], commands: object[]): ProjectDocument {
     const view = { id: 'view', type: 'canvas3d', parentId: null, layerOrder: 0, props: { width: 160, height: 60, zoom: 6 } };
     const clip = { kind: 'composition', duration: 1, nodes: [view, ...nodes.map((n, i) => ({ parentId: 'view', layerOrder: i, ...n }))], commands };
@@ -32,7 +47,7 @@ function project(nodes: object[], commands: object[]): ProjectDocument {
 }
 
 const engine = () => createServerEngine({
-    project: { nodes: [decal as never], shaders: {} } as never,
+    project: { nodes: [decal as never, can as never], shaders: {} } as never,
     assetsDir: PUBLIC,
     manifest: { image: { 'scratches.png': { src: 'scratches.png' } }, video: {}, audio: {}, font: {} } as never,
     softwareRender: process.platform === 'linux',
@@ -78,5 +93,14 @@ describe.skipIf(!adapter)('what a clip will draw in 3D', () => {
         const after = await played(project([{ id: 'd', type: 'decal', props: {} }], [{ id: 'c', type: 'nudgeTo', targetId: 'd', at: 0, duration: 1, args: { nudge: 1.3 } }]));
         expect(after.at(-1)! - after[0]!).toBeLessThan(5);
         expect(after.at(-1)).toBeLessThan(28);
+    }, 60_000);
+
+    it('is compiled for a solid and each of its parts, also those a component makes from its props', async () => {
+        const nodes = [{ id: 'can', type: 'can', props: {} }, { id: 'box', type: 'box3d', props: { width: 0.3, height: 0.3, depth: 0.3, x: -1 } }];
+        const after = await played(project(nodes, [
+            { id: 'a', type: 'openTo', targetId: 'can', at: 0.3, duration: 0.2, args: { open: 1 } },
+            { id: 'b', type: 'finishTo', targetId: 'can', at: 0.7, duration: 0, args: { finish: true } },
+        ]));
+        expect(after.at(-1)).toBe(after[1]);
     }, 60_000);
 });
