@@ -221,11 +221,18 @@ Every scene then goes through the same passes, in linear light until the last.
   blur is as wide as the light's `size` and that distance make it. Depths are
   read with `textureLoad`: no sampler, no texture slot. `low` takes five samples
   of one width, a sampled frame (`Sample3D`) one hard edge from a moved light.
-- **Bias** is the surface's own plane carried to each texel, plus half a texel
-  along the normal. It is in texels, so a scene at any scale looks the same.
+- **Near and far at once.** Where what blocks the light lies at two distances, the
+  search's averages give both, and each sample asks for them apart, each at its own
+  width: one width between them would speckle.
+- **Bias** is the surface's own plane carried to each sample, plus half a texel
+  along the normal, plus 0.7 of a texel where the shadow is sharp, or a wall would
+  darken the floor it meets. It is in texels, so a scene at any scale looks the same.
 - **The pattern is hidden in space, never in time**: each pixel turns its samples
-  by a fixed noise, and a 2x2 square of pixels shares its result. A frame stays a
-  function of its time.
+  by a fixed noise, and a 2x2 square of pixels shares what it found
+  (`pixel_shadow`). Each pixel takes the four's average and moves it along the
+  slope the samples have over the light, so no 2x2 steps show. A WGSL surface's own lights
+  use `get_shadow`, which shares nothing, as derivatives aren't allowed anywhere in
+  its code. A frame stays a function of its time.
 - **What casts**: opaque and cut-out materials as they look, glass and
   `transparent` ones whole. A WGSL surface that discards casts whole. See-through
   particles cast only with `shadow: 'cast'`, and an unlit backdrop seen from
@@ -236,8 +243,9 @@ Every scene then goes through the same passes, in linear light until the last.
 - A scene without shadows compiles its materials with `SHADOWS` off and pays
   nothing. `looks` says which it is, so both are made ahead.
 - **Limits.** A map holds one surface along each ray, so behind a thick thing
-  close to the ground the inner penumbra is slightly wide, and at a lit inner
-  corner the last texel can be dark.
+  close to the ground the inner penumbra is slightly wide, and single pixels can be
+  dark along the edge of one shadow inside another. What is lower than 0.7 of a
+  texel casts no sharp shadow.
 
 ### A material's pictures
 

@@ -153,11 +153,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             var color = incident.color;
             let slot = i32(light.info.y);
             if (SHADOWS && shadows_on && slot >= 0) {
-                var shadow = 1.0;
-                if (any(color != vec3<f32>(0.0))) {
-                    shadow = get_shadow(slot, in.world_pos, n, in.clip.xy, kind == 5u);
-                }
-                color = color * settled(shadow, in.clip.xy);
+                color = color * pixel_shadow(slot, in.world_pos, n, in.clip.xy, kind == 5u, any(color != vec3<f32>(0.0)));
             }
             let dot_nl = saturate(dot(n, l));
             var irr = dot_nl * color;
@@ -308,7 +304,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
                 }
                 let slot = i32(frame.lights[i].info.y);
                 if (SHADOWS && slot >= 0) {
-                    shadow_mask = shadow_mask * settled(get_shadow(slot, in.world_pos, n, in.clip.xy, false), in.clip.xy);
+                    shadow_mask = shadow_mask * pixel_shadow(slot, in.world_pos, n, in.clip.xy, false, true);
                 }
             }
         }
