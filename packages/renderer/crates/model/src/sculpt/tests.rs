@@ -5,6 +5,7 @@ use crate::cases::{Rng, SCULPTED, sculpted};
 use crate::math::*;
 use crate::recipe::{Op, Recipe};
 use ms_solid::sculpt::field::*;
+use ms_solid::sculpt::form::Line;
 use ms_solid::sculpt::stitch::Placed;
 
 fn placed(text: &str) -> Option<Placed> {
@@ -96,4 +97,51 @@ fn a_mesh_is_where_the_field_says() {
         }
     }
     println!("{count} sculptures, off by {most} of a triangle at most and by {} in the middle", sum / count as f64);
+}
+
+/// Held against a search: lines through three to eight points with sharp bends, tapers and any radius.
+#[test]
+fn the_nearest_place_on_a_line_is_found() {
+    let mut r = Rng::new(5);
+    let (mut lost, mut far, mut n) = (0, 0.0f64, 0);
+    let mut worst = String::new();
+    for k in 0..1500 {
+        let count = 3 + k % 6;
+        let closed = k % 3 == 0;
+        let one = 1.0 / (1 << r.range(1.0, 8.0) as u32) as f64;
+        let points: Vec<[f64; 5]> = (0..count)
+            .map(|_| {
+                let radius = if k % 2 == 0 { one } else { one * r.range(0.0, 1.0) };
+                [r.range(-1.0, 1.0), r.range(-1.0, 1.0), if k % 5 == 0 { 0.0 } else { r.range(-1.0, 1.0) }, radius, radius]
+            })
+            .collect();
+        let line = Line::through(&points, closed, None);
+        for _ in 0..60 {
+            let piece = &line.pieces[r.range(0.0, line.pieces.len() as f64) as usize];
+            let t = r.range(0.0, 1.0);
+            let on = |t: f64, k: usize| piece.a[k] + t * (piece.b[k] + t * piece.c[k]);
+            // Mostly in it and close to it, and some farther out.
+            let wide = on(t, 3).max(0.0) * r.range(0.0, 1.5) + if r.range(0.0, 1.0) < 0.1 { 0.3 } else { 0.0 };
+            let way: D3 = unit_or(std::array::from_fn(|_| r.range(-1.0, 1.0)), [1.0, 0.0, 0.0]);
+            let p: D3 = std::array::from_fn(|k| on(t, k) + way[k] * wide);
+            let mut best = f64::MAX;
+            for q in &line.pieces {
+                for i in 0..=400 {
+                    let t = i as f64 / 400.0;
+                    let on = |k: usize| q.a[k] + t * (q.b[k] + t * q.c[k]);
+                    best = best.min(len(sub([on(0), on(1), on(2)], p)) - on(3).max(0.0));
+                }
+            }
+            let near = line.nearest(p, line.all());
+            let found = near.long - near.radius;
+            n += 1;
+            lost += (found >= 0.0 && best < -0.02 * one) as u32;
+            let off = (found - best) / one.max(1e-2);
+            if off > far {
+                (far, worst) = (off, format!("{found} against {best} at {p:?}, closed {closed}: {points:?}"));
+            }
+        }
+    }
+    println!("{lost} of {n} inside but called outside, off by {far} radii at most: {worst}");
+    assert!(lost == 0 && far < 0.1);
 }

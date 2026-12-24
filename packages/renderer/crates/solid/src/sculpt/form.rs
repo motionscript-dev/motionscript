@@ -191,23 +191,22 @@ impl Piece {
             }
             t = best.1;
         }
-        let (slow, cc) = (1e-3 * dot(b, b), dot(c, c));
-        for n in 0..5 {
+        for n in 0..10 {
             let e = sub(self.at(t), p);
             let l = len(e).max(1e-300);
             let f = l - self.wide(t, 3);
             best = if f < best.0 { (f, t) } else { best };
-            if n == 4 {
+            if n == 9 {
                 break;
             }
-            // Of |e| - r, times |e|.
+            // Where |e| - r is level, times |e|: close to the line |e| has a kink, and that has none.
             let way = add(b, mul(c, 2.0 * t));
-            let slope = dot(e, way);
-            let rise = slope - (self.b[3] + 2.0 * t * self.c[3]) * l;
-            let bend = dot(way, way) + 2.0 * dot(e, c) - slope * slope / (l * l) - 2.0 * self.c[3] * l;
-            if !(bend > slow + cc * 1e-3) {
-                break;
-            }
+            let (slope, widens) = (dot(e, way), self.b[3] + 2.0 * t * self.c[3]);
+            let rise = slope - widens * l;
+            let straight = dot(way, way);
+            let bend = straight + 2.0 * dot(e, c) - 2.0 * self.c[3] * l - widens * slope / l;
+            // From beyond the middle of a bend it goes as if the line were straight.
+            let bend = if bend > 0.1 * straight { bend } else { straight.max(1e-300) };
             let next = (t - rise / bend).max(0.0).min(1.0);
             // What is left of it is about the square of this.
             if (next - t).abs() < 1e-6 {

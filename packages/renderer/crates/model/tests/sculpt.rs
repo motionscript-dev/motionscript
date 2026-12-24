@@ -131,6 +131,29 @@ fn volume(w: &Welded) -> f64 {
     w.tris.iter().map(|t| t.map(|v| w.points[v as usize])).map(|[a, b, c]| dot(a, cross(b, c)) / 6.0).sum()
 }
 
+/// How many triangles each of its pieces has, the largest first.
+fn pieces(w: &Welded) -> Vec<usize> {
+    let mut to: Vec<u32> = (0..w.points.len() as u32).collect();
+    fn root(to: &mut [u32], mut v: u32) -> u32 {
+        while to[v as usize] != v {
+            to[v as usize] = to[to[v as usize] as usize];
+            v = to[v as usize];
+        }
+        v
+    }
+    for t in &w.tris {
+        let r = t.map(|v| root(&mut to, v));
+        (to[r[1] as usize], to[r[2] as usize]) = (r[0], r[0]);
+        let r = t.map(|v| root(&mut to, v));
+        r.iter().for_each(|v| to[*v as usize] = r[0]);
+    }
+    let mut n: HashMap<u32, usize> = HashMap::new();
+    w.tris.iter().for_each(|t| *n.entry(root(&mut to, t[0])).or_default() += 1);
+    let mut n: Vec<usize> = n.into_values().collect();
+    n.sort_by(|a, b| b.cmp(a));
+    n
+}
+
 /// Kind and seed of those that found a mistake.
 const ONCE_WRONG: [(usize, u64); 1] = [(0, 50034)];
 
@@ -468,4 +491,33 @@ fn sculptures_go_through_the_other_steps() {
     }
     println!("{n} made, {told} refused");
     assert!(told * 5 < n, "{told} of {n}");
+}
+
+/// How long the line through some points is.
+fn long(points: &[[f64; 3]], closed: bool) -> f64 {
+    let all: Vec<[f64; 5]> = points.iter().map(|p| [p[0], p[1], p[2], 1.0, 1.0]).collect();
+    let line = ms_solid::sculpt::form::Line::through(&all, closed, None);
+    let at = |p: &ms_solid::sculpt::form::Piece, t: f64| -> D3 { std::array::from_fn(|k| p.a[k] + t * (p.b[k] + t * p.c[k])) };
+    let step = |p: &ms_solid::sculpt::form::Piece, i: usize| sub(at(p, i as f64 / 64.0), at(p, (i + 1) as f64 / 64.0));
+    line.pieces.iter().flat_map(|p| (0..64).map(|i| step(p, i)).collect::<Vec<_>>()).map(|d| dot(d, d).sqrt()).sum()
+}
+
+#[test]
+fn a_tube_through_few_points_is_one_piece() {
+    let pi = std::f64::consts::PI;
+    let check = |points: &[[f64; 3]], closed: bool, radius: f64| {
+        let text = figure((radius / 4.0).max(0.01), &format!(r#"{{"op":"tube","points":{points:?},"radius":{radius},"closed":{closed}}}"#));
+        let w = weld(&made(&text).unwrap());
+        let sweep = pi * radius * radius * long(points, closed) + if closed { 0.0 } else { 4.0 / 3.0 * pi * radius * radius * radius };
+        let share = volume(&w) / sweep;
+        assert!(pieces(&w).len() == 1 && (0.94..1.02).contains(&share), "{} pieces, {share} of its volume: {text}", pieces(&w).len());
+    };
+    for n in 3..9 {
+        let ring: Vec<[f64; 3]> = (0..n).map(|i| i as f64 / n as f64 * 2.0 * pi).map(|a| [a.cos(), a.sin(), 0.0]).collect();
+        [0.02, 0.06, 0.15].iter().for_each(|r| check(&ring, true, *r));
+    }
+    for angle in [40.0f64, 90.0, 120.0] {
+        let a = angle.to_radians();
+        [0.02, 0.05, 0.1].iter().for_each(|r| check(&[[-1.0, 0.0, 0.0], [0.0; 3], [a.cos(), a.sin(), 0.0]], false, *r));
+    }
 }
