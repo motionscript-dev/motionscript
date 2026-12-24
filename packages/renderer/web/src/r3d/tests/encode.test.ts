@@ -154,3 +154,31 @@ describe("environments", () => {
         expect(words).toContain(bits(0.25));
     });
 });
+
+describe("what a mesh was given that it can't use", () => {
+    const told = (g3: Graphics3D) => {
+        const into = { unsupported: new Set<string>(), issues: [] as RenderIssue[] };
+        const words = encodeScene3D(new Scene3D().draw(g3), into, new TextureTable(), new GeometryTable());
+        return { words, said: into.issues.map((i) => i.message) };
+    };
+    const triangle = { type: "buffer" as const, position: [0, 0, 0, 1, 0, 0, 0, 1, 0], normal: [0, 0, 1, 0, 0, 1, 0, 0, 1], uv: [0, 0, 1, 0, 0, 1], color: [1, 0, 0, 0, 1, 0, 0, 0, 1] };
+
+    it("is told where it is a part that is no material, and not where a part is unset", () => {
+        const box = (part: unknown) => told(new Graphics3D().box({ parts: { top: part } as never })).said;
+        expect([box(undefined), box(null)]).toEqual([[], []]);
+        expect(box(false)).toEqual(["`parts.top` is false, which is no material, and is left out. Leave it `undefined` where there is none."]);
+        expect(box("lime")).toEqual(['`parts.top` is "lime", which is no material, and is left out. Write `{ fill: "lime" }` for a colour.']);
+    });
+
+    it("is told where an array is too short, and the mesh is drawn without it", () => {
+        const whole = told(new Graphics3D().shape(triangle));
+        expect(whole.said).toEqual([]);
+        for (const k of ["uv", "color", "normal"] as const) {
+            const { words, said } = told(new Graphics3D().shape({ ...triangle, [k]: triangle[k].slice(2) }));
+            expect(said).toEqual([`This mesh is drawn without its \`${k}\`: it has 3 vertices and \`${k}\` ${triangle[k].length - 2} numbers, not ${triangle[k].length / 3} for each.`]);
+            expect(words).toEqual(told(new Graphics3D().shape({ ...triangle, [k]: undefined, ...(k === "normal" && { computeNormals: true }) })).words);
+        }
+        // Too long does no harm.
+        expect(told(new Graphics3D().shape({ ...triangle, position: [...triangle.position, 5], uv: [...triangle.uv, 5] })).words).toEqual(whole.words);
+    });
+});

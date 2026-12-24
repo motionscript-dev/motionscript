@@ -69,9 +69,9 @@ export class Writer {
     u(v: number): void { this.room(1); this.u32[this.n++] = v >>> 0; }
     f(v: number | undefined): void { this.room(1); this.f32[this.n++] = v === undefined ? NaN : v; }
     v3(v: Vec): void { this.f(v.x); this.f(v.y); this.f(v.z); }
-    floats(a: ArrayLike<number>): void {
-        this.room(a.length);
-        for (let i = 0; i < a.length; i++) this.f32[this.n++] = a[i];
+    floats(a: ArrayLike<number>, n = a.length): void {
+        this.room(n);
+        for (let i = 0; i < n; i++) this.f32[this.n++] = a[i];
     }
     words(a: ArrayLike<number>): void {
         this.room(a.length);
@@ -127,6 +127,15 @@ function writeTransform(w: Writer, t: Transform3D | undefined): void {
     if (flags & 128) w.f(t.renderOrder);
 }
 
+/** How many numbers of each array there are for a vertex. */
+const EACH = { normal: 3, uv: 2, color: 3 } as const;
+
+/** The arrays of `b` that don't reach its last vertex. */
+function shortOf(b: BufferGeometry3D): (keyof typeof EACH)[] {
+    const n = Math.floor(b.position.length / 3);
+    return (Object.keys(EACH) as (keyof typeof EACH)[]).filter((k) => b[k] && b[k].length < n * EACH[k]);
+}
+
 function writeBuffer(w: Writer, b: BufferGeometry3D): void {
     const n = Math.floor(b.position.length / 3);
     const { skin, morphs } = b as ModelGeometry;
@@ -136,10 +145,10 @@ function writeBuffer(w: Writer, b: BufferGeometry3D): void {
     w.u(flags);
     w.u(n);
     w.u(b.index?.length ?? 0);
-    w.floats(b.position);
-    if (b.normal) w.floats(b.normal);
-    if (b.uv) w.floats(b.uv);
-    if (b.color) w.floats(b.color);
+    w.floats(b.position, n * 3);
+    if (b.normal) w.floats(b.normal, n * EACH.normal);
+    if (b.uv) w.floats(b.uv, n * EACH.uv);
+    if (b.color) w.floats(b.color, n * EACH.color);
     if (b.index) w.words(b.index);
     if (skin) {
         for (let i = 0; i < n * 4; i += 2) w.u(skin.joints[i] | (skin.joints[i + 1] << 16));
@@ -564,6 +573,17 @@ export function encodeScene3D(
             (report.issues ??= []).push(unknownGeometry(String((g as { type: unknown }).type), ctx().at.node));
             return NOTHING;
         }
+        if (g.type === "buffer") {
+            const short = shortOf(g);
+            if (short.length === 0) return g;
+            const n = Math.floor(g.position.length / 3), { node } = ctx().at;
+            for (const k of short) {
+                const feature = `3d:buffer:${k}`;
+                if (report.issues?.some((said) => said.feature === feature && (said.nodeId ?? "") === node)) continue;
+                (report.issues ??= []).push({ kind: "data", feature, message: `This mesh is drawn without its \`${k}\`: it has ${n} vertices and \`${k}\` ${g[k]!.length} numbers, not ${EACH[k]} for each.`, ...(node && { nodeId: node }) });
+            }
+            return { ...g, ...Object.fromEntries(short.map((k) => [k, undefined])), ...(short.includes("normal") && { computeNormals: true }) };
+        }
         if (g.type !== "modelGeometry") return g;
         const file = loaded(g.src);
         return (file && modelGeometry(file, g.node)) ?? NOTHING;
@@ -590,6 +610,12 @@ export function encodeScene3D(
         for (const [name, part] of list) {
             writeText(w, name);
             writeMaterial(w, partMaterial3D(material, part), ctx());
+        }
+    };
+    const misfit = (parts: Readonly<Record<string, unknown>> = {}) => {
+        for (const [name, given] of Object.entries(parts)) {
+            const instead = typeof given === "string" ? ` Write \`{ fill: ${JSON.stringify(given)} }\` for a colour.` : given === false ? " Leave it `undefined` where there is none." : "";
+            materialIssue(report, ctx().at.node, `parts.${name}`, `\`parts.${name}\` is ${JSON.stringify(given)}, which is no material, and is left out.${instead}`);
         }
     };
     w.u(MAGIC);
@@ -673,6 +699,7 @@ export function encodeScene3D(
                 w.u(5);
                 const g = geometry(op.geometry, op.kind);
                 surface(g, op.material, op.parts);
+                misfit(op.misfits);
                 if (op.about === undefined) named(g, op.parts);
                 else abouts.push({ name: op.about, node: ctx().at.node, of: within.above });
                 gpuArguments(op.geometry);
@@ -683,6 +710,7 @@ export function encodeScene3D(
                 w.u(6);
                 const g = geometry(op.geometry, op.kind);
                 surface(g, op.material, op.parts);
+                misfit(op.misfits);
                 named(g, op.parts);
                 gpuArguments(op.geometry);
                 writeTransform(w, op.transform);
@@ -729,6 +757,7 @@ export function encodeScene3D(
                 break;
             case "model": {
                 w.u(10); writeTransform(w, op.transform);
+                misfit(op.misfits);
                 const file = loaded(op.src);
                 const parts = file ? poseModel(file, op.animation, op.parts) : [];
                 w.u(parts.length);
