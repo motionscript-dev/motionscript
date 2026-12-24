@@ -713,6 +713,26 @@ describe('where things land', () => {
 describe('themes', () => {
     type Started = { theme: { id: string; revision: number; fallbacks: Array<{ family: string; used: string }> }; files: string[] };
 
+    it('starts a solid component that wears the theme, and warns about one its finish cannot reach', async () => {
+        const dir = path.join(root, 'worn-parts');
+        expect((await run(['init', dir, '--name', 'Worn', '--theme', 'engraving', '--no-install'])).code).toBe(0);
+        expect((await run(['init', dir, '--component', 'Lid box', '--3d'])).json).toMatchObject({ component: { slug: 'lid-box', key: 'lidBox' } });
+        writeFiles(path.join(dir, 'components', 'plain-box'), {
+            'node.tsx': [
+                'import { component3d, Box3D, Types } from "@motionscript/sdk/v1";',
+                'export default component3d({ key: "plainBox", state: { fill: Types.fill("primary") }, children: (state) => [Box3D({ fill: () => state.fill })] });',
+            ].join('\n'),
+        });
+        const doc = withNodes(dir, 'worn.json', [
+            { id: 'set', type: 'canvas3d', parentId: null, layerOrder: 3, props: { variant: 'stage', width: 900, height: 700 } },
+            { id: 'lid', type: 'lidBox', parentId: 'set', layerOrder: 0, props: { variant: 'solid' } },
+            { id: 'plain', type: 'plainBox', parentId: 'set', layerOrder: 1, props: { variant: 'solid' } },
+        ]);
+        const { issues } = (await run(['check', doc, '--no-layout', '--cwd', dir])).json as { issues: Array<{ message: string; severity: string }> };
+        expect(issues.filter((i) => i.severity === 'error')).toEqual([]);
+        expect(issues.filter((i) => i.message.includes('is drawn flat')).map((i) => i.message)).toEqual([expect.stringContaining('"plainBox"')]);
+    });
+
     it('lists the built-in themes with their pictures, filtered by a tag', async () => {
         type Listed = { themes: Array<{ id: string; colors: Record<string, string>; finishes: string[]; sheet: string }> };
         const all = (await run(['themes'])).json as Listed;

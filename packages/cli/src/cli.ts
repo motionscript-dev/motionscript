@@ -25,7 +25,7 @@ Usage: motionscript <command> [options]   (add --json to any command for machine
   init [dir]          Start a project: video.json, public/ (--size 1920x1080|short|square, --fps 30,
                       --duration 5, --name, --code for a package with node types of its own, --force).
                       \`init --component "<Name>"\` starts components/<slug>/node.tsx: a node type of the project's own,
-                      compiled by this command, with nothing to install. \`init --theme <id|auto|path>\` (\`--tag\`)
+                      compiled by this command, with nothing to install (\`--3d\`: a solid one, for a canvas3d). \`init --theme <id|auto|path>\` (\`--tag\`)
                       starts it in a theme: its colours, text styles, finishes and styles compiled into
                       video.json, THEME.md (the guide, every name and what it is for, motion, rules) to read
                       first, its picture sheet and finished scenes in themes/<id>/ to look at and copy from, its

@@ -64,7 +64,7 @@ export const nodes = [${KIT_PACKAGES.map((_, i) => `...kit${i}`).join(', ')}];
 export async function init(ctx: Context): Promise<Outcome> {
     const { flags, positionals, cwd } = ctx.inv;
     const dir = path.resolve(cwd, positionals[0] ?? '.');
-    if (flags.component !== undefined) return initComponent(dir, flags.component, Boolean(flags.force));
+    if (flags.component !== undefined) return initComponent(dir, flags.component, Boolean(flags.force), Boolean(flags['3d']));
     const { width, height } = parseSize(flags.size);
     const fps = numberFlag(flags.fps, 'fps') ?? 30;
     const duration = numberFlag(flags.duration, 'duration') ?? 5;
@@ -190,17 +190,19 @@ async function themeProject(ctx: Context, publicDir: string): Promise<{
 }
 
 /** `init --component <name>`: `components/<slug>/node.tsx` in the project at `dir`, which a document names by its key. */
-function initComponent(dir: string, name: string, force: boolean): Outcome {
+function initComponent(dir: string, name: string, force: boolean, solid: boolean): Outcome {
     if (!name.trim()) throw new CliError('Name the component: `motionscript init --component "Fuel gauge"`.', undefined, 'INVALID_OPTION');
-    const { slug, key, file, existed } = scaffoldComponent(dir, name, force);
+    const { slug, key, file, existed } = scaffoldComponent(dir, name, force, solid);
     if (existed && !force) throw new CliError(`${file} already exists.`, 'Edit it, or pass --force to replace it with a new starter.', 'ALREADY_EXISTS');
     return {
         json: { dir, component: { slug, key, file } },
         text: [
             `Created components/${slug}/node.tsx (node type "${key}").`,
             '',
-            `Next: add a node \`{ "type": "${key}", "props": { "width": 400, "height": 40, "fill": "#4f8cff" } }\` to the document,`,
-            `animate it with \`{ "type": "levelTo", "targetId": "…", "args": { "level": 1 } }\`, then \`motionscript check\`.`,
+            solid
+                ? `Next: add a node \`{ "type": "${key}", "props": { "fill": "#4f8cff" } }\` under a \`canvas3d\` in the document,`
+                : `Next: add a node \`{ "type": "${key}", "props": { "width": 400, "height": 40, "fill": "#4f8cff" } }\` to the document,`,
+            `animate it with \`{ "type": "${solid ? 'liftTo' : 'levelTo'}", "targetId": "…", "args": { "${solid ? 'lift' : 'level'}": 1 } }\`, then \`motionscript check\`.`,
         ].join('\n'),
     };
 }

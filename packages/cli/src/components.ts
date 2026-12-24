@@ -357,7 +357,7 @@ export async function componentIssues(registered: RegisteredComponents, engine: 
             if (kind === 'boolean') {
                 issues.push({ severity: 'warning', path: at, message: `"${prop.name}" is a switch; an optional part is a fill or stroke left empty.`, fix: 'Spread `Paint.state` (fill, stroke) or give the part its own fill, empty by default.' });
             } else if (COLOUR_PROP.test(prop.name) || kind === 'color') {
-                issues.push({ severity: 'warning', path: at, message: `"${prop.name}" is a colour prop; a component paints with fills and strokes.`, fix: 'Use `fill`/`stroke` from `Paint.state`, or a Fill-typed prop for a second part.' });
+                issues.push({ severity: 'warning', path: at, message: `"${prop.name}" is a colour prop; a component paints with fills and strokes.`, fix: /\bcomponent3d\b/.test(main) ? 'Declare it `Types.fill("primary")` and give it to the mesh: `fill: () => state.fill`.' : 'Use `fill`/`stroke` from `Paint.state`, or a Fill-typed prop for a second part.' });
             } else if (WEIGHT_PROP.test(prop.name)) {
                 issues.push({ severity: 'warning', path: at, message: `"${prop.name}" sets a line weight or text size; a stroke carries its own weight, and text takes its style.`, fix: 'Use a stroke (`{ weight, fill }`) or a text style instead.' });
             }
@@ -405,14 +405,42 @@ export default component2d({
 `;
 }
 
+/** A starting 3D component: solids that take the fill and the theme's finish they are given, and one named command. */
+export function componentTemplate3D(key: string): string {
+    return `import { component3d, Box3D, Cylinder3D, Types } from "@motionscript/sdk/v1";
+
+/**
+ * One solid object, built round 0, 0, 0 with y up. Give each mesh the component's fill and finish, so a theme's style
+ * (\`"variant": "solid"\`) reaches it, and give every change a named command: \`{ "type": "liftTo", "args": { "lift": 1 } }\`.
+ */
+export default component3d({
+    key: "${key}",
+    state: {
+        fill: Types.fill("primary"),
+        /** How the colour is laid on. A theme's style fills it in. */
+        finish: Types.finish(),
+        /** How far the lid is up, 0 to 1. */
+        lift: Types.number(0, { min: 0, max: 1 }),
+    },
+    commands: {
+        liftTo: { args: ["lift"] },
+    },
+    children: (state) => [
+        Cylinder3D({ radius: 1, height: 1.2, fill: () => state.fill, finish: () => state.finish }),
+        Box3D({ y: () => 0.75 + state.lift * 0.8, width: 1.7, height: 0.2, depth: 1.7, fill: () => state.fill, finish: () => state.finish }),
+    ],
+});
+`;
+}
+
 /** Writes `components/<slug>/node.tsx`; refuses to replace one unless `force`. */
-export function scaffoldComponent(root: string, name: string, force = false): { slug: string; key: string; file: string; existed: boolean } {
+export function scaffoldComponent(root: string, name: string, force = false, solid = false): { slug: string; key: string; file: string; existed: boolean } {
     const { slug, key } = componentNames(name);
     const file = path.join(root, COMPONENTS_DIR, slug, NODE_ENTRY);
     const existed = fs.existsSync(file);
     if (!existed || force) {
         fs.mkdirSync(path.dirname(file), { recursive: true });
-        fs.writeFileSync(file, componentTemplate(key));
+        fs.writeFileSync(file, solid ? componentTemplate3D(key) : componentTemplate(key));
     }
     return { slug, key, file, existed };
 }

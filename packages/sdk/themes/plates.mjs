@@ -32,7 +32,9 @@ function smooth(p, at) {
 
 /** Several strokes in one full-frame path; `d` in frame pixels, y down from the top left. */
 export function strokes(id, variant, lines, props) {
-    const data = lines.map((l) => `M ${l.map(([x, y]) => `${+(x / 1920).toFixed(4)} ${+(-y / 1080).toFixed(4)}`).join(' L ')}`).join(' ');
+    const at = ([x, y]) => `${+(x / 1920).toFixed(4)} ${+(-y / 1080).toFixed(4)}`;
+    // A line back to its start is closed, or its corner there is drawn as two loose ends.
+    const data = lines.map((l) => (l.length > 3 && at(l[0]) === at(l[l.length - 1]) ? `M ${l.slice(0, -1).map(at).join(' L ')} Z` : `M ${l.map(at).join(' L ')}`)).join(' ');
     // Two bare moves hold the box to the whole frame, whatever the lines cover.
     return node(id, 'path', { variant, width: 1920, height: 1080, data: `M -0.5 -0.5 L -0.5 -0.5 ${data} M 0.5 0.5 L 0.5 0.5`, ...props });
 }

@@ -162,11 +162,14 @@ export interface FinishMaterialOptions {
 /** The passes a mesh in this finish is drawn in: its faces, then the outline round them when the finish has one. */
 export function finishMaterial({ color, finish, geometry, material = {}, fallback }: FinishMaterialOptions): readonly Material3D[] {
     const { face, outline } = programs(finish);
+    // A shader surface answers its own alpha: the material's `opacity` only turns blending on.
+    const opacity = (color[3] ?? 1) * (typeof material.opacity === "number" ? material.opacity : 1);
     const paint = (source: string, line: number, more: object) => ({
-        type: "surface", ...material, toneMapped: false, ...more,
-        ...shaderSource3D("finish", source, { uniforms: { color: [color[0], color[1], color[2], color[3] ?? 1], ...formOf(geometry), line, ...finishUniforms(finish) } }),
+        type: "surface", ...material, opacity, toneMapped: false, ...more,
+        ...shaderSource3D("finish", source, { uniforms: { color: [color[0], color[1], color[2], opacity], ...formOf(geometry), line, ...finishUniforms(finish) } }),
     }) as unknown as Material3D;
-    const passes = [paint(face, 0, { fallback })];
+    // Faces hide the outline behind them even while the mesh fades, when a blended surface would not write depth.
+    const passes = [paint(face, 0, { fallback, depthWrite: true })];
     if (finish.outline > 0) passes.push(paint(outline, finish.outline, { faces: "back" }));
     return passes;
 }

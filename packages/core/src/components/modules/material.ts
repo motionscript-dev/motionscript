@@ -1,7 +1,7 @@
 import { colorOps } from "@/attributes/shape/fill/lerp";
 import type { FinishResolved } from "@/attributes/shape/finish/finish";
 import { finishMaterial } from "@/render3d/finish3d";
-import { lerpFill3D, resolveFill3D, type Fill3D } from "@/render3d/fill3d";
+import { flatColor3D, lerpFill3D, resolveFill3D, type Fill3D } from "@/render3d/fill3d";
 import type { Geometry3D } from "@/render3d/geometry";
 import { Graphics3D, resolveMaterialShorthand3D, type MaterialShorthand3D } from "@/render3d/graphics3d";
 import type { Material3D, Shading3D } from "@/render3d/material";
@@ -121,11 +121,12 @@ export function shorthand(s: MaterialState): MaterialShorthand3D {
 /** The passes a flat fill is drawn in under `finish`; `undefined` where something else decides the surface. */
 function finished(s: MaterialState, geometry: Geometry3D | undefined): readonly Material3D[] | undefined {
     if (!s.finish || s.material !== undefined || s.surface !== undefined) return undefined;
-    const fill = resolveFill3D(s.fill);
+    const flat = flatColor3D(s.fill);
+    const fill = flat ? { color: flat } : resolveFill3D(s.fill);
     if (fill.map !== undefined) return undefined;
     const material: Record<string, unknown> = {};
     for (const key of ["opacity", "faces", "blend", "wireframe"] as const) if (s[key] !== undefined) material[key] = s[key];
-    const plain = resolveMaterialShorthand3D(shorthand(s));
+    const plain = resolveMaterialShorthand3D(shorthand(flat ? { ...s, fill: flat } : s));
     const fallback = Array.isArray(plain) ? (plain as readonly Material3D[])[0] : plain as Material3D;
     return finishMaterial({ color: colorOps.resolve(fill.color ?? "white"), finish: s.finish, geometry, material, fallback });
 }
