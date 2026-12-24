@@ -203,7 +203,7 @@ struct DressedShadowU {
 @vertex
 fn vs_dressed_shadow(v: VsIn) -> VsOut {
     var out = seen_vertex(v);
-    out.clip = onto_map(dressed_shadow.view_proj * vec4<f32>(out.world_pos, 1.0));
+    out.clip = onto_map(dressed_shadow.view_proj, vec4<f32>(out.world_pos, 1.0));
     return out;
 }
 

@@ -16,8 +16,12 @@ struct ShadowIn {
 @vertex
 fn vs_shadow(v: ShadowIn) -> @builtin(position) vec4<f32> {
     let model = mat4x4<f32>(v.m0, v.m1, v.m2, v.m3);
-    var at = shadow_pass.view_proj * model * vec4<f32>(v.position, 1.0);
-    // Nearer to the light than its map begins still blocks it.
-    at.z = max(at.z, 0.0);
+    let m = shadow_pass.view_proj;
+    var at = m * model * vec4<f32>(v.position, 1.0);
+    // Nearer to a sun than its map begins still blocks it. A lamp's map begins nearer than anything that casts, and a corner
+    // moved there would bend a triangle that reaches past the lamp.
+    if (all(vec3<f32>(m[0].w, m[1].w, m[2].w) == vec3<f32>(0.0))) {
+        at.z = max(at.z, 0.0);
+    }
     return at;
 }

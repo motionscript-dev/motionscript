@@ -32,9 +32,13 @@ const TAPS = array<vec2<f32>, 16>(
     vec2<f32>(-0.7647, -0.4432), vec2<f32>(0.8971, -0.1972), vec2<f32>(-0.5475, 0.7788), vec2<f32>(-0.1265, -0.9761),
 );
 
-// Moves what a map would cut off, nearer to the light than it begins, to where it begins: that blocks the light too.
-fn onto_map(at: vec4<f32>) -> vec4<f32> {
-    return vec4<f32>(at.xy, max(at.z, 0.0), at.w);
+// Where the map of light `m` holds a point. What is nearer to a sun than its map begins still blocks it, and is moved to
+// there; a lamp's map begins nearer than anything that casts, and a corner moved there would bend a triangle that reaches
+// past the lamp.
+fn onto_map(m: mat4x4<f32>, world: vec4<f32>) -> vec4<f32> {
+    let at = m * world;
+    let sun = all(vec3<f32>(m[0].w, m[1].w, m[2].w) == vec3<f32>(0.0));
+    return vec4<f32>(at.xy, select(at.z, max(at.z, 0.0), sun), at.w);
 }
 
 // Off when the scene has no shadows: all of this is compiled out.
@@ -85,8 +89,10 @@ struct Found {
     widest: f32,
     // How wide what blocks the light blurs: over all looks its number, sum, and sums of its squares and cubes.
     looks: vec4<f32>,
-    // How many looks are in front of the face.
+    // How many looks are in front of the face, and of those that are too far aside to block light here, how wide they blur,
+    // summed.
     front: f32,
+    aside: f32,
 }
 
 fn known(lit: f32) -> Found {
@@ -173,8 +179,8 @@ fn seek(layer: i32, size: f32, filtering: f32, sun: bool, on_map: vec4<f32>, l: 
         let corner = floor(at.xy / square);
         let z = textureLoad(shadow_tex, vec2<i32>(corner), layer, level) * 4096.0;
         let near = floor(z) / 4095.0;
-        // The face's plane where that is nearest there.
-        let plane = at.z + dot(slope, (corner + 0.5) * square - at.xy) - (1.5 * square - 2.0) * tilt_across - slack;
+        // The face's plane where that is nearest there, or the map's far end, past which nothing is known to block.
+        let plane = min(at.z + dot(slope, (corner + 0.5) * square - at.xy) - (1.5 * square - 2.0) * tilt_across - slack, 1.0);
         if (fract(z) * (4096.0 / 4095.0) < plane) {
             // Even what is farthest from the light blocks it.
             return known(0.0);
@@ -203,6 +209,7 @@ fn seek(layer: i32, size: f32, filtering: f32, sun: bool, on_map: vec4<f32>, l: 
     let one = vec4<f32>(1.0);
     var looks = vec4<f32>(0.0);
     var front = 0.0;
+    var aside = 0.0;
     for (var i = 0; i < 8; i = i + 4) {
         let a = floor(middle + onto_lamp(shape, ways * LOOKS[i]));
         let b = floor(middle + onto_lamp(shape, ways * LOOKS[i + 1]));
@@ -230,13 +237,14 @@ fn seek(layer: i32, size: f32, filtering: f32, sun: bool, on_map: vec4<f32>, l: 
         let wide = hit * blur;
         looks = looks + vec4<f32>(dot(hit, one), dot(wide, one), dot(wide, blur), dot(wide * blur, blur));
         front = front + dot(covered, one);
+        aside = aside + dot(covered - hit, blur);
     }
-    return Found(-1.0, at, slope, slack, widest, looks, front);
+    return Found(-1.0, at, slope, slack, widest, looks, front, aside);
 }
 
 // The samples of what `seek` left open: how much light comes, how fast that changes over the map, a texel on, and whether it
-// is a blur at all. `looks` and `front` are the point's own, or what more of them say.
-fn sampled(f: Found, layer: i32, size: f32, sun: bool, looks: vec4<f32>, front: f32, turned: mat2x2<f32>) -> vec4<f32> {
+// is a blur at all. `looks`, `front` and `aside` are the point's own, or what more of them say.
+fn sampled(f: Found, layer: i32, size: f32, sun: bool, looks: vec4<f32>, front: f32, aside: f32, turned: mat2x2<f32>) -> vec4<f32> {
     let deep = 1.0 / max(frame.shadow_layers[layer].reach.x, 1e-6);
     // Near and far things may block the light together. Two widths, and how many are the wider, have these three averages.
     let average = looks.yzw / max(looks.x, 0.25);
@@ -285,7 +293,8 @@ fn sampled(f: Found, layer: i32, size: f32, sun: bool, looks: vec4<f32>, front: 
     let front_of = f.at.z - min(steep, 0.5 * radius * deep) - f.slack;
     // A tap counts what is far enough off to be between here and that part of the light. Not where all around is covered:
     // what is nearest to the light then hides that what is behind it goes on, and light would come in there.
-    let hidden = saturate(front * 10.0 - 79.0) * (1.0 - textureSampleCompareLevel(shadow_tex, shadow_sampler, at, layer, saturate(front_of)));
+    let behind = 1.0 - textureSampleCompareLevel(shadow_tex, shadow_sampler, at, layer, saturate(front_of));
+    let hidden = saturate(front * 10.0 - 79.0) * behind;
     let nearer = 0.5 * (1.0 - hidden) * deep;
     let tilt = onto_lamp(shape, f.slope) * radius;
     var sum = 0.0;
@@ -301,7 +310,12 @@ fn sampled(f: Found, layer: i32, size: f32, sun: bool, looks: vec4<f32>, front: 
         middle = middle + o;
     }
     let slide = (more - middle * (sum / 16.0)) / radius;
-    return vec4<f32>(sum / 16.0, off_lamp(shape, slide) * (KEEP / 16.0), 1.0);
+    // What shows around the edge of that, nearer to the face and blurring at least a third as wide, most likely goes on behind
+    // it too: a table under a ball. Light then only passes where neither is.
+    let others = max(front - looks.x, 0.0);
+    let goes_on = saturate((aside / max(others * blur, 1.0) - 0.25) * 10.0) * saturate(front * 1.5 - 9.75) * behind;
+    let open = (1.0 - goes_on * others / max(8.0 - looks.x, 0.01)) / 16.0;
+    return vec4<f32>(sum * open, off_lamp(shape, slide) * (KEEP * open), 1.0);
 }
 
 // The average over the four pixels drawn together.
@@ -389,7 +403,7 @@ fn get_shadow(slot: i32, world: vec3<f32>, n: vec3<f32>, frag: vec2<f32>, bands:
         let p = part(t, i, left, size, world, turned);
         var lit = p.found.lit;
         if (lit < 0.0) {
-            lit = sampled(p.found, t.layer + i, size, t.sun, p.found.looks, p.found.front, turned).x;
+            lit = sampled(p.found, t.layer + i, size, t.sun, p.found.looks, p.found.front, p.found.aside, turned).x;
         }
         sum = sum + p.share * lit;
         left = left - p.share;
@@ -416,15 +430,15 @@ fn pixel_shadow(slot: i32, world: vec3<f32>, n: vec3<f32>, frag: vec2<f32>, band
         // Those that blur share their looks, where they are on one map.
         let blurs = select(0.0, 1.0, p.found.lit < 0.0);
         var looks = pooled(p.found.looks, to_middle);
-        var about = pooled(vec4<f32>(1.0, f32(layer), p.found.front, 0.0) * blurs, to_middle);
+        var about = pooled(vec4<f32>(1.0, f32(layer), p.found.front, p.found.aside) * blurs, to_middle);
         let alike = abs(about.y - f32(layer) * about.x) < 0.01;
         if (!alike || blurs == 0.0) {
             looks = p.found.looks;
-            about = vec4<f32>(1.0, 0.0, p.found.front, 0.0);
+            about = vec4<f32>(1.0, 0.0, p.found.front, p.found.aside);
         }
         var got = vec4<f32>(p.found.lit, 0.0, 0.0, 0.0);
         if (p.found.lit < 0.0) {
-            got = sampled(p.found, layer, size, t.sun, looks / about.x, about.z / about.x, turned);
+            got = sampled(p.found, layer, size, t.sun, looks / about.x, about.z / about.x, about.w / about.x, turned);
         }
         // Then their samples: each pixel's average, moved along the shadow's slope to where the pixel is.
         let all = pooled(vec4<f32>(got.xyz, 1.0) * got.w, to_middle);
