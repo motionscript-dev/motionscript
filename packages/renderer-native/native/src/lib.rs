@@ -527,6 +527,23 @@ pub fn build_solid(recipe: String) -> Solid {
     }
 }
 
+/// How a mesh's UVs lie on it, four numbers a vertex: metres in a unit of u and of v, and how far each goes around once
+/// where it closes (0 where it doesn't). `unit`: how long a unit along each of its axes is.
+#[napi]
+pub fn measure_uvs(positions: &[f32], normals: &[f32], uvs: &[f32], indices: &[u32], unit: Vec<f64>) -> Float32Array {
+    let mut m = ms_render3d::geometry::MeshData {
+        positions: positions.as_chunks().0.to_vec(),
+        normals: normals.as_chunks().0.to_vec(),
+        uvs: uvs.as_chunks().0.to_vec(),
+        indices: Some(indices.to_vec()),
+        ..Default::default()
+    };
+    m.sound();
+    let axis = |i: usize| unit.get(i).map_or(1.0, |v| *v as f32);
+    let laid = ms_render3d::charts::measure(&m, [axis(0), axis(1), axis(2)].into());
+    Float32Array::new(laid.verts.iter().flat_map(|v| [v.scale[0], v.scale[1], v.turn[0], v.turn[1]]).collect())
+}
+
 /// Validates a user shader without a device (`kind` 0 = fill, 1 = effect, 11 = brush); the WASM `validate_shader`'s JSON.
 #[napi]
 pub fn validate_shader(kind: u32, source: String) -> String {

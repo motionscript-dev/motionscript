@@ -288,6 +288,14 @@ export function buildSolid(recipe: string): BuiltSolid {
     return native.buildSolid(recipe);
 }
 
+/**
+ * How a mesh's UVs lie on it, four numbers a vertex: metres in a unit of u and of v, and how far each goes around once
+ * where it closes (0 where it doesn't). `unit`: how long a unit along each of its axes is.
+ */
+export function measureUvs(positions: Float32Array, normals: Float32Array, uvs: Float32Array, indices: Uint32Array, unit: readonly [number, number, number] = [1, 1, 1]): Float32Array {
+    return native.measureUvs(positions, normals, uvs, indices, [...unit]);
+}
+
 /** The WASM `validate_shader`: user WGSL (`kind` 0 = fill, 1 = effect, 11 = brush) checked without a device, as JSON. */
 export function validate_shader(kind: number, source: string): string {
     return native.validateShader(kind, source);

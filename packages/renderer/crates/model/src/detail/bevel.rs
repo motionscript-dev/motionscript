@@ -136,12 +136,14 @@ struct Pass<'a, 'b> {
     out: f64,
     /// Per ring, the first one it hangs together with.
     net_of: Vec<usize>,
+    /// Per triangle of the net, the piece of the unwrapped surface it is on.
+    charts: Vec<u32>,
 }
 
 fn pass(s: &Surface, asked: &Asked, hollow: bool, job: &mut Job) -> Result<Option<Surface>, String> {
     let unit_ = job.scope.unit;
     let net = Net::new(s, (asked.width * OFF).max(4.0 * unit_), asked.angle);
-    let mut p = Pass { net, asked, hollow, rings: Vec::new(), out: if hollow { -1.0 } else { 1.0 }, net_of: Vec::new() };
+    let mut p = Pass { net, asked, hollow, rings: Vec::new(), out: if hollow { -1.0 } else { 1.0 }, net_of: Vec::new(), charts: Vec::new() };
     p.split_long();
     p.find_rings();
     p.follow_chains(false);
@@ -150,6 +152,7 @@ fn pass(s: &Surface, asked: &Asked, hollow: bool, job: &mut Job) -> Result<Optio
     }
     p.settle_widths();
     p.net_of = p.networks();
+    p.charts = p.net.charts();
     let mut whole = Solid::of(&s.body, &Affine::HOME, unit_, 0);
     whole = std::borrow::Cow::into_owned(crate::boolean::without_flats(&whole));
     let base = s.body.refs.len() as u32;
@@ -957,9 +960,18 @@ impl Pass<'_, '_> {
         let (ra, rb) = (&self.rings[r], &self.rings[o]);
         let (ta, tb) = (ra.touching(i).map(|t| (&ra.touches[t.0], t.1)), rb.touching(j).map(|t| (&rb.touches[t.0], t.1)));
         let side = self.side(ta);
+        // A touch can lie on a facet beyond the edge's own, with UVs that have nothing to do with it.
+        let edges = ta.map(|(t, k)| {
+            let h = ra.sides[ra.picked[i]] as usize;
+            let facing = |tri: usize| dot(self.net.normal(tri, ra.v), t.normals[k]);
+            let [tri, o] = [h / 3, self.net.twin[h] as usize / 3];
+            if facing(tri) >= facing(o) { tri } else { o }
+        });
+        let own = |(t, k): (&Touch, usize), side: usize| if self.charts[t.tris[k]] == self.charts[edges[side]] { t.tris[k] } else { edges[side] };
         // UVs along each end, as if the bevel were unrolled onto the plane of that side.
-        let laid = |spots: &[Spot], touch: (&Touch, usize), from_start: bool| -> (Vec<D2>, Style) {
-            let (t, k) = touch;
+        let laid = |spots: &[Spot], ring: &Ring, touch: (&Touch, usize), from_start: bool| -> (Vec<D2>, Style) {
+            let t = touch.0;
+            let tri = own(touch, side);
             let mut d = 0.0;
             let mut uvs = Vec::with_capacity(steps + 1);
             let mut style = Style::default();
@@ -968,7 +980,9 @@ impl Pass<'_, '_> {
                 if n > 0 {
                     d += len(sub(at(n), at(n - 1)));
                 }
-                let (uv, s) = self.look(t.tris[k], add(t.at, mul(t.back, d)));
+                // Where strips meet, as the patch between them is laid; along an edge, so that the next strip runs on.
+                let p = if ring.picked.len() > 2 { unrolled(t, touch.1, &spots[if from_start { n } else { steps - n }]) } else { add(t.at, mul(t.back, d)) };
+                let (uv, s) = self.look(tri, p);
                 uvs.push(uv);
                 style = s;
             }
@@ -977,8 +991,8 @@ impl Pass<'_, '_> {
             }
             (uvs, style)
         };
-        let (ua, style) = laid(&a.0, ta[side], side == 0);
-        let (mut ub, _) = laid(&b.0, tb[1 - side], side == 1);
+        let (ua, style) = laid(&a.0, ra, ta[side], side == 0);
+        let (mut ub, _) = laid(&b.0, rb, tb[1 - side], side == 1);
         ub.reverse();
         let corner = |s: &Spot, uv: D2| Corner { at: s.at, normal: s.normal, uv };
         for n in 0..steps {
@@ -1001,11 +1015,11 @@ impl Pass<'_, '_> {
                 let mut surface = NONE;
                 if n == 0 || n == last {
                     // The skirt, on the left and on the right.
-                    let (p, q) = if n == 0 { (ta[1], tb[0]) } else { (ta[0], tb[1]) };
+                    let (p, q, side) = if n == 0 { (ta[1], tb[0], 1) } else { (ta[0], tb[1], 0) };
                     let c = t.map(|v| {
                         let t = if v == x[n] || v == x[n + 1] { p } else { q };
                         let at = out.points[v as usize];
-                        Corner { at, normal: t.0.normals[t.1], uv: self.look(t.0.tris[t.1], at).0 }
+                        Corner { at, normal: t.0.normals[t.1], uv: self.look(own(t, side), at).0 }
                     });
                     let t = if n == 0 { ta[1] } else { ta[0] };
                     let style = self.net.s.style_of(self.net.facet(t.0.tris[t.1]));
@@ -1048,9 +1062,10 @@ impl Pass<'_, '_> {
     }
 
     /// A triangle of a corner, with its looks from triangle `look` of the net.
-    fn patch(&self, out: &mut Strips, tris: &mut Vec<([u32; 3], u32)>, (net, base): (u32, u32), look: usize, s: [Spot; 3], flat: bool) {
+    fn patch(&self, out: &mut Strips, tris: &mut Vec<([u32; 3], u32)>, (net, base): (u32, u32), touch: &Touch, s: [Spot; 3], flat: bool) {
+        let look = touch.tris[0];
         let plane = unit(cross(sub(s[1].at, s[0].at), sub(s[2].at, s[0].at)));
-        let c = s.map(|s| Corner { at: s.at, normal: if flat { plane } else { s.normal }, uv: self.look(look, s.at).0 });
+        let c = s.map(|s| Corner { at: s.at, normal: if flat { plane } else { s.normal }, uv: self.look(look, unrolled(touch, 0, &s)).0 });
         tris.push((s.map(|s| s.id), out.add(net, base, c, self.look(look, s[0].at).1)));
     }
 
@@ -1068,7 +1083,7 @@ impl Pass<'_, '_> {
         }
         let n = rim.len();
         let first = (0..k).min_by_key(|i| self.net.facet(ring.touches[*i].tris[0])).unwrap();
-        let look = ring.touches[first].tris[0];
+        let look = &ring.touches[first];
         if round == 0.0 && k == 3 {
             return self.patch(out, tris, (net, base), look, [rim[0], rim[1], rim[2]], true);
         }
@@ -1110,6 +1125,15 @@ impl Pass<'_, '_> {
         all.extend((0..n).map(|i| [inner[i], inner[(i + 1) % n], c]));
         all.into_iter().for_each(|s| self.patch(out, tris, (net, base), look, s, round == 0.0));
     }
+}
+
+/// Where a spot of the bevel lies on the plane of a side: as far from the touch as it is along the surface. Seen flat it
+/// would run together towards the far side.
+fn unrolled(t: &Touch, side: usize, s: &Spot) -> D3 {
+    let (d, n) = (sub(s.at, t.at), t.normals[side]);
+    let half = ((1.0 - dot(s.normal, n)) / 2.0).clamp(0.0, 1.0).sqrt();
+    let arc = if half > 1e-6 { atan2(half, (1.0 - half * half).max(0.0).sqrt()) / half } else { 1.0 };
+    add(t.at, mul(unit(sub(d, mul(n, dot(d, n)))), len(d) * arc))
 }
 
 impl Strips {

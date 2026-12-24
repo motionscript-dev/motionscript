@@ -127,6 +127,7 @@ export interface NativeModule {
     };
     MsText: new () => NativeText;
     buildSolid(recipe: string): BuiltSolid;
+    measureUvs(positions: Float32Array, normals: Float32Array, uvs: Float32Array, indices: Uint32Array, unit: number[]): Float32Array;
     mergeRings(points: Float32Array, counts: Uint32Array): number[];
     validateShader(kind: number, source: string): string;
     decodeImage(bytes: Uint8Array): Pixels;
