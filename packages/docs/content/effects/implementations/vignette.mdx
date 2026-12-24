@@ -11,7 +11,7 @@ Ramps a tint in toward the edges of a node — the lens falloff every photo grad
 ## Usage
 
 ```ts
-import { Rect, Fills, Effects } from '@motionscript/sdk/v1';
+import { Rect, Fills, Effects } from '@motionscript/sdk/v2';
 
 // Default: a soft black falloff at half strength
 Rect({ fill: Fills.image('./photo.jpg'), effects: Effects.vignette() })
@@ -40,7 +40,7 @@ Rect({ fill: Fills.image('./photo.jpg'), effects: Effects.vignette({ amount: 0.8
 ## Animating
 
 ```tsx
-import { Effects } from '@motionscript/sdk/v1';
+import { Effects } from '@motionscript/sdk/v2';
 
 export default {
   kind: 'composition',

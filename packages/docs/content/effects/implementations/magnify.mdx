@@ -11,7 +11,7 @@ Places a magnifying-glass lens over any node. The lens reads from the backdrop (
 ## Usage
 
 ```ts
-import { Ellipse, Effects } from '@motionscript/sdk/v1';
+import { Ellipse, Effects } from '@motionscript/sdk/v2';
 
 // 2× magnification, centered
 Ellipse({ effects: Effects.magnify(2) })
@@ -39,7 +39,7 @@ The node must be layered _over_ other content for the effect to be visible: it m
 Animate `scale` to make the lens zoom in or pan:
 
 ```tsx
-import { Effects, Fills } from '@motionscript/sdk/v1';
+import { Effects, Fills } from '@motionscript/sdk/v2';
 
 export default {
   kind: 'composition',

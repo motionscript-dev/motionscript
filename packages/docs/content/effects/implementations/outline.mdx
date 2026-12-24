@@ -11,7 +11,7 @@ Traces a colored band around a node's **alpha silhouette** — including silhoue
 ## Usage
 
 ```ts
-import { Text, Effects } from '@motionscript/sdk/v1';
+import { Text, Effects } from '@motionscript/sdk/v2';
 
 // Default: a 4px black band outside the silhouette
 Text({ text: 'EDGE', effects: Effects.outline() })
@@ -47,7 +47,7 @@ Text({ text: 'EDGE', effects: [{ type: 'outline', width: 12, color: 'red', posit
 Both `width` and `color` interpolate, so an outline can be drawn on:
 
 ```tsx
-import { Effects } from '@motionscript/sdk/v1';
+import { Effects } from '@motionscript/sdk/v2';
 
 export default {
   kind: 'composition',

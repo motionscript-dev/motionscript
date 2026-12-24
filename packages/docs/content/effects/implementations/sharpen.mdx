@@ -11,7 +11,7 @@ An unsharp mask: subtracts a blurred copy of the content from itself and adds th
 ## Usage
 
 ```ts
-import { Rect, Fills, Effects } from '@motionscript/sdk/v1';
+import { Rect, Fills, Effects } from '@motionscript/sdk/v2';
 
 // Default: a firm 1px sharpen
 Rect({ fill: Fills.image('./photo.jpg'), effects: Effects.sharpen() })
@@ -37,7 +37,7 @@ Rect({ fill: Fills.image('./photo.jpg'), effects: Effects.sharpen({ amount: 1.2,
 ## Animating
 
 ```tsx
-import { Effects, Fills } from '@motionscript/sdk/v1';
+import { Effects, Fills } from '@motionscript/sdk/v2';
 
 export default {
   kind: 'composition',

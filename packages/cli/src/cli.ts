@@ -64,9 +64,9 @@ Usage: motionscript <command> [options]   (add --json to any command for machine
                       "at": [x, y, z] }] } (--size or --reference <photo> for the size, --level for a camera held
                       level, --out)
   compare [file]      --reference <photo> beside the 3D stage's render and the model's outline over the photo
-                      (--camera <what camera wrote>, else the stage's own; --mask <the subject white on black> scores
-                      the overlap and says where the outlines differ; --stage, --component, --at, --node, --hide,
-                      --backdrop, --cols, --scale, --out as for review)
+                      (--camera <what camera wrote>, else the stage's own; --mask <the subject white on black, or its outline
+                      as JSON> scores the overlap and says where the outlines differ; --stage, --component, --at,
+                      --node, --hide, --backdrop, --cols, --scale, --out as for review)
   themes [id]         The built-in themes (--tag calm|punchy|finance|…): colours, text styles and motion; with
                       an id, the theme file whole.
                       \`themes import <file>\` writes a .theme.json from DTCG tokens, Figma variables or a design-system

@@ -151,7 +151,7 @@ extension.
 - `encodePng(rgba, width, height)` encodes raw 8-bit RGBA as a PNG, for a host
   composing frames into one picture. `decodeImage(bytes)` reads a PNG, JPEG,
   WebP or GIF (`{ width, height, data }`, premultiplied, turned as its EXIF
-  says) and `resizeImage(image, width, height)` resizes it.
+  says), and `unpremultiply(data)` makes straight alpha of it.
 - `engine.withStage3D({ document?, component?, stage?, frame? }, work)` opens one
   3D stage at a frame (default `'last'`) and resolves with what `work` returns.
   The stage has its `camera`, its `parts` (each drawable's `nodes`, outermost

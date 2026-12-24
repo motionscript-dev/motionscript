@@ -11,7 +11,7 @@ Periodic dark bands across the content — the CRT line structure.
 ## Usage
 
 ```ts
-import { Rect, Fills, Effects } from '@motionscript/sdk/v1';
+import { Rect, Fills, Effects } from '@motionscript/sdk/v2';
 
 // Default: 4px bands at half darkness
 Rect({ fill: Fills.image('./photo.jpg'), effects: Effects.scanlines() })
@@ -42,7 +42,7 @@ Bands are measured from the node's center, so they travel with the node rather t
 `offset` is applied before the wrap, so a linear tween past `spacing` loops seamlessly — the slow vertical roll of a mistuned set:
 
 ```tsx
-import { Effects, Fills } from '@motionscript/sdk/v1';
+import { Effects, Fills } from '@motionscript/sdk/v2';
 
 const bands = (offset: number) => Effects.scanlines({ darkness: 0.6, spacing: 6, offset });
 

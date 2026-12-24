@@ -13,7 +13,7 @@ In `mode: 'backdrop'` it is the **frosted panel with a falloff** — the translu
 ## Usage
 
 ```ts
-import { Rect, Fills, Effects } from '@motionscript/sdk/v1';
+import { Rect, Fills, Effects } from '@motionscript/sdk/v2';
 
 // Sharp at the top, dissolving downward
 Rect({ fill: Fills.image('hero.jpg'), effects: Effects.progressiveBlur({ radius: 32, angle: 90 }) })
@@ -53,7 +53,7 @@ Cost scales with `samples`, and they are spent on the *widest* part of the ramp 
 ## Animating
 
 ```tsx
-import { Effects, Fills } from '@motionscript/sdk/v1';
+import { Effects, Fills } from '@motionscript/sdk/v2';
 
 export default {
   kind: 'composition',

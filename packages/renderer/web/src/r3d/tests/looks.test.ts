@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Mat, type Look3D } from "@motionscript/core";
 
 import type { Renderer } from "../../../pkg/ms_renderer.js";
@@ -44,7 +44,7 @@ function fake(browser = true) {
             if (keep) missing = 0;
         },
     };
-    return { pipelines: new Pipelines3D(r as unknown as Renderer), log, kept, device, finish: () => finish.splice(0).forEach((f) => f()) };
+    return { r, pipelines: new Pipelines3D(r as unknown as Renderer), log, kept, device, finish: () => finish.splice(0).forEach((f) => f()) };
 }
 
 describe("pipelines of what is going to be drawn", () => {
@@ -60,6 +60,22 @@ describe("pipelines of what is going to be drawn", () => {
         expect(device.createRenderPipeline).toBe(own);
         finish();
         await done;
+        expect(kept).toEqual(["made a", "made b"]);
+        expect(log).toHaveLength(2);
+    });
+
+    it("wait for another renderer's on the same device, whose list of missing ones is theirs too", async () => {
+        const { r, pipelines, log, kept, finish } = fake();
+        const missing = vi.spyOn(r, "missing3d");
+        const second = new Pipelines3D({ ...r } as unknown as Renderer);
+        const done = pipelines.prepare(new Uint32Array());
+        await Promise.resolve();
+        const after = second.compile();
+        // Asking again would replace the list the first is halfway through.
+        expect(missing).toHaveBeenCalledTimes(1);
+        finish();
+        await Promise.all([done, after]);
+        expect(missing).toHaveBeenCalledTimes(2);
         expect(kept).toEqual(["made a", "made b"]);
         expect(log).toHaveLength(2);
     });

@@ -477,8 +477,8 @@ describe('motionscript', () => {
         const dir = path.join(root, 'parts');
         writeFiles(path.join(dir, 'components', 'sales-pie'), {
             'node.tsx': [
-                'import { component2d } from "@motionscript/sdk/v1";',
-                'import { PieChart } from "@motionscript/charts/v1";',
+                'import { component2d } from "@motionscript/sdk/v2";',
+                'import { PieChart } from "@motionscript/charts/v2";',
                 'import { SLICES } from "./lib/data";',
                 'import palette from "./palette.json";',
                 '',
@@ -509,7 +509,7 @@ describe('motionscript', () => {
         const assets = path.join(dir, 'components', 'badge', 'assets');
         writeFiles(path.join(dir, 'components', 'badge'), {
             'node.tsx': [
-                'import { component2d, Rect } from "@motionscript/sdk/v1";',
+                'import { component2d, Rect } from "@motionscript/sdk/v2";',
                 'import logo from "./assets/logo.png";',
                 'export default component2d({',
                 '    key: "badge",',
@@ -535,7 +535,7 @@ describe('motionscript', () => {
         const dir = path.join(root, 'solids');
         await run(['init', dir, '--name', 'Solids']);
         const tower = (key: string, bevel: string) => [
-            'import { component3d, Graphics3D, Solid, Types } from "@motionscript/sdk/v1";',
+            'import { component3d, Graphics3D, Solid, Types } from "@motionscript/sdk/v2";',
             'export default component3d({',
             `    key: "${key}",`,
             '    state: { floors: Types.number(2) },',
@@ -564,10 +564,10 @@ describe('motionscript', () => {
         const dir = path.join(root, 'broken-parts');
         await run(['init', dir, '--name', 'Broken']);
         writeFiles(path.join(dir, 'components'), {
-            'typo/node.tsx': 'import { component2d } from "@motionscript/sdk/v1";\n\nexport default component2d({ key: "typo", render: (ctx) => { ctx.draw( });\n',
-            'lonely/node.tsx': 'import { component2d } from "@motionscript/sdk/v1";\nimport { missing } from "./nowhere";\n\nexport default component2d({ key: "lonely", render: () => missing });\n',
-            'stranger/node.tsx': 'import { component2d } from "@motionscript/sdk/v1";\nimport _ from "lodash";\n\nexport default component2d({ key: "stranger", render: () => _ });\n',
-            'clash/node.tsx': 'import { component2d } from "@motionscript/sdk/v1";\n\nexport default component2d({ key: "barChart" });\n',
+            'typo/node.tsx': 'import { component2d } from "@motionscript/sdk/v2";\n\nexport default component2d({ key: "typo", render: (ctx) => { ctx.draw( });\n',
+            'lonely/node.tsx': 'import { component2d } from "@motionscript/sdk/v2";\nimport { missing } from "./nowhere";\n\nexport default component2d({ key: "lonely", render: () => missing });\n',
+            'stranger/node.tsx': 'import { component2d } from "@motionscript/sdk/v2";\nimport _ from "lodash";\n\nexport default component2d({ key: "stranger", render: () => _ });\n',
+            'clash/node.tsx': 'import { component2d } from "@motionscript/sdk/v2";\n\nexport default component2d({ key: "barChart" });\n',
         });
         const checked = await run(['check', '--cwd', dir]);
         expect(checked.code).toBe(1);
@@ -654,7 +654,7 @@ describe('motionscript', () => {
         const dir = path.join(root, 'lint-render');
         await run(['init', dir, '--name', 'Render']);
         const component = (key: string, render: string[]) => [
-            'import { component2d, Graphics2D, Paint } from "@motionscript/sdk/v1";',
+            'import { component2d, Graphics2D, Paint } from "@motionscript/sdk/v2";',
             'export default component2d({',
             `    key: "${key}",`,
             '    state: { ...Paint.state },',
@@ -665,8 +665,8 @@ describe('motionscript', () => {
             'returned/node.tsx': component('returned', ['    render: (ctx) => {', '        return new Graphics2D().rect({ width: 10, height: 10 });', '    },']),
             'drawn/node.tsx': component('drawn', ['    render(ctx) {', '        ctx.draw(new Graphics2D().rect({ width: 10, height: 10 }));', '    },']),
             'painted/node.tsx': component('painted', ['    render: (c, state) => Paint.draw(c, state, new Graphics2D().circle({ radius: 5 })),']),
-            'helper/node.tsx': ['import { component2d, Graphics2D } from "@motionscript/sdk/v1";', 'import { badge } from "./badge";', 'export default component2d({ key: "helper", render: (ctx) => badge(ctx) });'].join('\n'),
-            'helper/badge.ts': 'import { Graphics2D } from "@motionscript/sdk/v1";\nexport const badge = (ctx: { draw(g: Graphics2D): void }) => ctx.draw(new Graphics2D().rect({ width: 4, height: 4 }));\n',
+            'helper/node.tsx': ['import { component2d, Graphics2D } from "@motionscript/sdk/v2";', 'import { badge } from "./badge";', 'export default component2d({ key: "helper", render: (ctx) => badge(ctx) });'].join('\n'),
+            'helper/badge.ts': 'import { Graphics2D } from "@motionscript/sdk/v2";\nexport const badge = (ctx: { draw(g: Graphics2D): void }) => ctx.draw(new Graphics2D().rect({ width: 4, height: 4 }));\n',
         });
         const checked = await run(['check', '--cwd', dir, '--no-layout']);
         const silent = issuesOf(checked).filter((i) => /never draws/.test(i.message));

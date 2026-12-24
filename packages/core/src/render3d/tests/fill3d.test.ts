@@ -53,6 +53,12 @@ describe('resolveFill3D', () => {
         expect(resolveFill3D('textures/wood.jpg')).toEqual({ map: 'textures/wood.jpg' });
     });
 
+    it('keeps a stack of one plain colour a colour, so a picture beside it still shows', () => {
+        expect(resolveFill3D([{ type: 'solid', color: '#ffffff' }] as unknown as Fill3D)).toEqual({ color: '#ffffff' });
+        expect(resolveFill3D([{ type: 'solid', color: '#ffffff', opacity: 0.5 }] as unknown as Fill3D).map).toBeDefined();
+        expect(resolveFill3D([{ type: 'solid', color: 'red' }, { type: 'solid', color: 'blue' }] as unknown as Fill3D).map).toBeDefined();
+    });
+
     it('keeps an all-numbers array a colour', () => {
         const color = [0.1, 0.2, 0.3, 1] as unknown as Fill3D;
         expect(resolveFill3D(color)).toEqual({ color });

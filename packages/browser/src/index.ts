@@ -51,6 +51,13 @@ export type {
     StillSource,
     FrameRef,
 } from "./still";
+// A 3D stage of a still renderer's frame, drawn from any side: what the review sheet and the comparison with a photo are made on.
+export { withStage3D, type WithStage3DOptions } from "./stage3d";
+export {
+    checkCompareOptions3D, compareStage3D, describeCameraMatch3D, givenCamera3D, matchStageCamera3D, reviewStage3D, Stage3DError,
+    type GivenCamera3D, type PictureSize3D, type Stage3D, type StageCameraMatch3D, type StageCompareOptions3D, type StageComparison3D, type StageMask3D,
+    type StagePicture3D, type StageRender3D, type StageReview3D, type StageReviewOptions3D,
+} from "@motionscript/runtime";
 export { WebAudioSink as WebAudioPlayer } from "./audio/player";
 // The page's audio for runtime's `mixAudio`. Also on the `@motionscript/browser/audio` subpath, which is the import to
 // prefer: it reaches it without loading the renderer.

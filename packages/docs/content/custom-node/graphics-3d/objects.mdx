@@ -156,7 +156,7 @@ Only the axes named in `args` move, so `y: 2` lifts the rig without restating `x
 `Mesh3D` takes a geometry and a material as separate values, built with [`Solid`](./solids) (or `Geo`) and `Mat`. Hoist them and share them across meshes, since the renderer uploads a shared geometry to the GPU once no matter how many meshes reference it:
 
 ```ts
-import { Mesh3D, Mat, Solid } from '@motionscript/sdk/v1';
+import { Mesh3D, Mat, Solid } from '@motionscript/sdk/v2';
 
 const brick = Solid.box({ width: 1, height: 0.5, depth: 0.5 });
 const red = Mat.lit({ fill: 'tomato', roughness: 0.4 });
@@ -253,7 +253,7 @@ A GL line has no outline to cap or join, so `cap` and `join` do not exist here. 
 A custom 3D node takes `fill` and `stroke` exactly as a 2D shape does, so a host edits them with the same panels and a look saved off one component carries over. Spread `Paint3D` for the entries and their `fillTo` and `strokeTo` commands, then paint with its two helpers:
 
 ```ts
-import { component3d, Graphics3D, Paint3D, Types } from '@motionscript/sdk/v1';
+import { component3d, Graphics3D, Paint3D, Types } from '@motionscript/sdk/v2';
 
 export const Crate3D = component3d({
   key: 'crate3d',

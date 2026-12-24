@@ -23,7 +23,7 @@ You only declare what your node adds on top: a file named somewhere that isn't a
 ## An image entry
 
 ```ts
-import { component2d, Fills, Graphics2D, Types } from '@motionscript/sdk/v1';
+import { component2d, Fills, Graphics2D, Types } from '@motionscript/sdk/v2';
 
 export const Polaroid = component2d({
   key: 'polaroid',
@@ -159,7 +159,7 @@ If your node has something to draw while it waits, for instance a coarser tile o
 A node plays sound from its commands. `timeline.sound(src, options)` is a piece like any other, so it composes with the motion it belongs to:
 
 ```ts
-import { component2d, Paint, Types } from '@motionscript/sdk/v1';
+import { component2d, Paint, Types } from '@motionscript/sdk/v2';
 
 export const Stinger = component2d({
   key: 'stinger',

@@ -46,7 +46,7 @@ A value that is out of range, a group that needs something it wasn't given, or a
 In a `Graphics3D`, a mesh takes the same values, or a whole material from `Mat.lit`:
 
 ```tsx
-import { Graphics3D, Mat, Solid } from '@motionscript/sdk/v1';
+import { Graphics3D, Mat, Solid } from '@motionscript/sdk/v2';
 
 const steel = Mat.lit({ fill: '#c9ccd4', roughness: 0.35, metalness: 1, brushed: { amount: 0.9 } });
 
@@ -285,7 +285,7 @@ As a `roughness` the noise multiplies `roughness`; as a `normal` it is a bump wh
 A surface with high `metalness` shows what is around it, and without an environment it is black. A stage has the [photo studio](./scene#the-studio) unless you give it something else; a dim one, beside `lights` of your own, takes an `intensity`:
 
 ```ts
-import { Canvas3D, Sphere3D } from '@motionscript/sdk/v1';
+import { Canvas3D, Sphere3D } from '@motionscript/sdk/v2';
 
 Canvas3D({ environment: { type: 'studio', intensity: 1 }, lights: [{ type: 'sun', intensity: 0.6 }], children: [
   Sphere3D({ radius: 1, fill: '#c9ccd4', metalness: 1, roughness: 0.15 }),

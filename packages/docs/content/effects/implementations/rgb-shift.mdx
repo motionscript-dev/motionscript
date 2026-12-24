@@ -11,7 +11,7 @@ Displaces the red, green and blue planes independently — the digital colour-se
 ## Usage
 
 ```ts
-import { Text, Effects } from '@motionscript/sdk/v1';
+import { Text, Effects } from '@motionscript/sdk/v2';
 
 // Default: red and blue spread ±4px horizontally, green stays put
 Text({ text: 'SIGNAL', effects: Effects.rgbShift() })
@@ -51,7 +51,7 @@ Reach for the first on a photographic look, the second on a broken-signal one.
 Every offset interpolates:
 
 ```tsx
-import { Effects } from '@motionscript/sdk/v1';
+import { Effects } from '@motionscript/sdk/v2';
 
 export default {
   kind: 'composition',

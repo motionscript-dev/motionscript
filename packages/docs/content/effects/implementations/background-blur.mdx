@@ -11,7 +11,7 @@ Blurs the content _beneath_ a node rather than the node itself. The node's own e
 ## Usage
 
 ```ts
-import { Rect, Effects } from '@motionscript/sdk/v1';
+import { Rect, Effects } from '@motionscript/sdk/v2';
 
 // Blur the backdrop behind a frosted-glass card
 Rect({ fill: 'white/20', effects: Effects.blur({ radius: 16, mode: 'backdrop' }) })
@@ -33,7 +33,7 @@ The node must be layered _over_ other scene content for the effect to be visible
 ## Animating
 
 ```tsx
-import { Effects, Fills } from '@motionscript/sdk/v1';
+import { Effects, Fills } from '@motionscript/sdk/v2';
 
 export default {
   kind: 'composition',

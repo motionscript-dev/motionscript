@@ -10,6 +10,7 @@ import {
     type FillShader,
     type Shader,
 } from "@/attributes/shape/shaders/pack";
+import { V1_REMOVED } from "@/sdk/v1";
 import { installBuiltins } from "./builtins";
 import { DENIED_GLOBALS } from "./deny-globals";
 import { getNodeDescriptor } from "./node-decorator";
@@ -18,11 +19,12 @@ import type { NodePropertyDescriptor, NodeTypeDescriptor } from "./node-descript
 import type { NodeSpec } from "./types";
 
 /**
- * Resolve to the host's sdk barrel. `/v1` is what a custom component imports; the bare name means the latest API,
- * which is v1 too. The last two are earlier unscoped names, kept so older scripts still compile.
- * `@motionscript/sdk/v1/component` is not here: like `/component`, it links only through `modules`.
+ * Resolve to the host's sdk barrel: `/v2` is what a custom component imports, and the bare name means the latest API.
+ * The `/component` paths are not here: they link only through `modules`.
  */
-const SDK_SPECIFIERS: readonly string[] = ["@motionscript/sdk/v1", "@motionscript/sdk", "motionscript", "motion-script"];
+const SDK_SPECIFIERS: readonly string[] = ["@motionscript/sdk/v2", "@motionscript/sdk"];
+/** The same, with the names of v1 that left it. The last two are earlier unscoped names, kept so older scripts still compile. */
+const V1_SPECIFIERS: readonly string[] = ["@motionscript/sdk/v1", "motionscript", "motion-script"];
 
 export type NodeConstructor = new (props?: Record<string, unknown>) => Node;
 
@@ -123,7 +125,7 @@ export interface NodeCommandEntry {
 export interface DynamicNodeConfig {
     /**
      * Must be the host's already-loaded sdk instance, or `instanceof` silently fails against it. The earlier
-     * unscoped specifiers resolve to the same object.
+     * unscoped specifiers, and `/v1`, resolve to its names and those of v1 that left it.
      */
     sdk: Record<string, unknown>;
     /**
@@ -530,8 +532,9 @@ export class Registry {
         const { sdk, modules } = this._dynamicNodes!;
         const require = (specifier: string): unknown => {
             if (SDK_SPECIFIERS.includes(specifier)) return sdk;
+            if (V1_SPECIFIERS.includes(specifier)) return { ...V1_REMOVED, ...sdk };
             if (modules && Object.hasOwn(modules, specifier)) return modules[specifier];
-            const available = ["@motionscript/sdk/v1", ...Object.keys(modules ?? {})];
+            const available = [SDK_SPECIFIERS[0], ...Object.keys(modules ?? {})];
             throw new Error(
                 `"${specifier}" isn't available to a custom node. It can require ` +
                 `${available.map((s) => `"${s}"`).join(", ")}; a host supplies more through \`dynamicNodes.modules\`.`,

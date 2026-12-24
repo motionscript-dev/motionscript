@@ -13,7 +13,7 @@ import {
     type SvgExportOptions,
     type ThemeTokens,
 } from "@motionscript/core";
-import { drawFrameAt, stillFrameSpec, type DrawnFrame, type FrameRef, type ScreenshotFormat } from "@motionscript/runtime";
+import { drawFrameAt, stillFrameSpec, type DrawnFrame, type FrameRef, type LiveFrame, type ScreenshotFormat } from "@motionscript/runtime";
 import type { BrowserRenderContext, BrowserRenderer } from "./engine";
 import { loadRenderer, type RendererWasmOption } from "./renderer";
 
@@ -49,6 +49,14 @@ export interface RenderStillOptions {
     sampling?: FrameSampling;
     /** What the renderer drew but not as the document says; a lost GPU device throws `RenderBackendError` instead. */
     onIssue?: (issue: RenderIssue) => void;
+}
+
+/** @internal What {@link StillRenderer.inspect} draws on. */
+export interface StillSurface {
+    storage: StorageAdapter;
+    setSize(size: Size2D): void;
+    /** The frame last drawn, in a 2D canvas of its own. */
+    read(): HTMLCanvasElement;
 }
 
 export interface EncodeStillOptions {
@@ -137,7 +145,31 @@ export class StillRenderer {
     get scale(): number { return this.scaleValue; }
 
     /** The surface is the output, so this renderer's viewport wins over any size the document asks for. */
-    async render(source: StillSource, options?: RenderStillOptions): Promise<DrawnFrame> {
+    render(source: StillSource, options?: RenderStillOptions): Promise<DrawnFrame> {
+        return this.drawFrame(source, options);
+    }
+
+    /** @internal Draws a frame, and gives `work` what draws it while its nodes are live, to draw something else on ({@link withStage3D}). */
+    async inspect(source: StillSource, options: RenderStillOptions, work: (live: LiveFrame, surface: StillSurface) => Promise<void>): Promise<void> {
+        const { canvas } = this;
+        try {
+            await this.drawFrame(source, options, (live) => work(live, {
+                storage: this.storageAdapter,
+                setSize: ({ width, height }) => {
+                    this.renderContext.pixelRatio = 1;
+                    canvas.width = width;
+                    canvas.height = height;
+                    this.renderContext.mount(canvas);
+                },
+                read: () => this.snapshotToCanvas(),
+            }));
+        } finally {
+            // The surface holds what `work` drew last.
+            if (!this.disposed) this.remount(this.surfaceScale);
+        }
+    }
+
+    private async drawFrame(source: StillSource, options?: RenderStillOptions, inspect?: (live: LiveFrame) => Promise<void>): Promise<DrawnFrame> {
         this.assertLive();
         const scale = options?.scale ?? this.scaleValue;
         if (scale !== this.surfaceScale) this.remount(scale);
@@ -158,6 +190,10 @@ export class StillRenderer {
             frame: stillFrameSpec(options, project.fps!),
             sampling: options?.sampling,
             onIssue: options?.onIssue,
+            inspect: inspect && ((live) => {
+                this.drawn = true;
+                return inspect(live);
+            }),
         });
         this.drawn = true;
         return frame;

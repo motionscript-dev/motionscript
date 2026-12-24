@@ -11,7 +11,7 @@ import { sceneParts3D, type ModelLookup3D } from "./scene-parts";
 /**
  * How a review draws a scene: `real` as its author made it; `clay`, one matte material under a light that follows the
  * camera, so only the shape is judged; `wireframe`, its triangles with the hidden ones hidden; `parts`, a flat colour
- * per drawable on nothing, and `normals`, both for a program to find outlines in.
+ * per drawable and per named part of one on nothing, and `normals`, both for a program to find outlines in.
  */
 export type SceneLook3D = "real" | "clay" | "wireframe" | "parts" | "normals";
 
@@ -85,6 +85,7 @@ export function reviewScene3D(source: Scene3D, options: ReviewSceneOptions3D): S
         if (omit?.has(index) || (nodes && !(part && nodes.some((id) => part.nodes.includes(id))))) return;
         count++;
         const drawn = real ? [op] : inLook(op, look, count, models);
+        if ("parts" in op && op.parts) count += Object.keys(op.parts).length;
         if (drawn.length > 0) out.draw(new Recorded(drawn));
     });
     return out;
@@ -100,10 +101,11 @@ function inLook(op: Exclude<Scene3DOp, { kind: "push" | "pop" | "light" | "camer
     switch (op.kind) {
         case "mesh":
         case "instances": {
-            return lookMaterials(look, index).map((make) => ({
+            const parts = Object.entries(op.parts ?? {}).map(([name, part], n) => ({ name, material: partMaterial3D(op.material, part), looks: lookMaterials(look, index + 1 + n) }));
+            return lookMaterials(look, index).map((make, pass) => ({
                 ...op,
                 material: make(op.material),
-                parts: op.parts && Object.fromEntries(Object.entries(op.parts).map(([name, part]) => [name, make(partMaterial3D(op.material, part))])),
+                parts: op.parts && Object.fromEntries(parts.map(({ name, material, looks }) => [name, looks[pass](material)])),
                 ...(op.kind === "instances" && { colors: undefined }),
             }));
         }
@@ -133,7 +135,8 @@ function lookMaterials(look: Exclude<SceneLook3D, "real">, index: number): ((sou
 function shapeOf(source: Material3D): Partial<LitMaterial3D> {
     if (!isLitMaterial3D(source)) return pick(source as MaterialCommon3D, ["faces", "visible", "alphaTest"]);
     const maps = pick(source.maps ?? {}, ["opacity", "height", "size", "repeat", "offset", "rotation", "projection", "sharpness"]);
-    const out: LitMaterial3D = pick(source, ["faces", "flat", "visible", "alphaTest", "relief"]);
+    const out: LitMaterial3D = pick(source, ["faces", "flat", "visible", "alphaTest"]);
+    if (maps.height !== undefined && source.relief) out.relief = pick(source.relief, ["height", "level"]);
     // A cut-out is in its picture's alpha, so its colours come along and tint the look.
     if (source.alphaTest !== undefined) maps.color = resolveLitMaterial3D(source).maps.color;
     return { ...out, maps };

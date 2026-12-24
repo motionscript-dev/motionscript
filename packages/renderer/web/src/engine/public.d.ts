@@ -1,5 +1,5 @@
 // The package's published types (dist/index.d.ts): the engine entry's surface.
-import type { BufferGeometry3D, EngineRenderContext, MeasureContext2D, PlatformDeps, Scene3D, Solid, StorageAdapter } from "@motionscript/core";
+import type { BufferGeometry3D, EngineRenderContext, MeasureContext2D, ModelInfo3D, PlatformDeps, Scene3D, Solid, StorageAdapter } from "@motionscript/core";
 
 export interface WgpuRendererOptions {
     /** Where `ms_renderer_bg.wasm` is served; defaults to beside this module. */
@@ -19,6 +19,9 @@ export interface WgpuStorageAdapter extends StorageAdapter {}
 
 /** A solid as buffers, its named parts apart; `null` where it could not be built. Its modeler must be loaded, as it is once a frame that draws it is ready. */
 export declare function solidMesh(solid: Solid, storage: WgpuStorageAdapter): BufferGeometry3D | null;
+
+/** A model file's size at rest and its parts' materials, for `sceneParts3D`; `null` until it has loaded. */
+export declare function modelInfo3D(src: string, storage: WgpuStorageAdapter): ModelInfo3D | null;
 
 export interface GlbFile {
     bytes: Uint8Array;

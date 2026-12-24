@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Registry } from '@motionscript/sdk';
 import * as barrel from '..';
 import * as v1 from '../v1';
+import * as v2 from '../v2';
 import * as kit from '../unstable';
 import * as engine from '../engine';
 import { Code } from '../node';
@@ -59,9 +60,9 @@ describe('the root barrel', () => {
         expect(Object.keys(barrel).sort()).toEqual([...STABLE].sort());
     });
 
-    it('exports the same names from /v1, each the value the root exports', () => {
-        expect(Object.keys(v1).sort()).toEqual([...STABLE].sort());
-        for (const name of STABLE) expect((v1 as Record<string, unknown>)[name], name).toBe((barrel as Record<string, unknown>)[name]);
+    it.each([['/v1', v1], ['/v2', v2]])('exports the same names from %s, each the value the root exports', (_path, versioned) => {
+        expect(Object.keys(versioned).sort()).toEqual([...STABLE].sort());
+        for (const name of STABLE) expect((versioned as Record<string, unknown>)[name], name).toBe((barrel as Record<string, unknown>)[name]);
     });
 
     it('hands out the same values as the kit', () => {

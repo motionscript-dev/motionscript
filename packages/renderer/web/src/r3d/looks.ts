@@ -69,12 +69,14 @@ function answering(device: Device, create: Create, run: () => void): void {
     }
 }
 
+/** What is being compiled on each device. Its renderers share their pipelines and the list of missing ones, which a second run would replace under the first. */
+const running = new WeakMap<Device, Promise<void>>();
+
 /**
  * Compiles a renderer's 3D pipelines before a frame needs them. A browser does it beside the page's own work: the
  * renderer is asked for the pipelines twice, once to take their descriptors from it and once to give it what came of them.
  */
 export class Pipelines3D {
-    private running: Promise<void> | null = null;
     private soon: Promise<void> | null = null;
 
     constructor(private readonly r: Renderer) {}
@@ -91,15 +93,18 @@ export class Pipelines3D {
 
     /** Compiles what is known to be drawn and isn't there yet; after a frame, which may have shown a new way all of it is drawn. */
     compile(): Promise<void> {
-        if (this.running) return this.running.then(() => this.compile()).catch(() => {});
-        if (this.r.missing3d() === 0) return Promise.resolve();
         const device = this.r.gpu_device() as Device | null;
+        const before = device && running.get(device);
+        if (before) return before.then(() => this.compile()).catch(() => {});
+        if (this.r.missing3d() === 0) return Promise.resolve();
         if (!device) {
             this.r.make3d(true);
             return Promise.resolve();
         }
         // One that fails is compiled, and reported, by the frame that draws with it.
-        return (this.running = this.make(device).catch(() => {}).finally(() => (this.running = null)));
+        const run = this.make(device).catch(() => {}).finally(() => running.delete(device));
+        running.set(device, run);
+        return run;
     }
 
     private async make(device: Device): Promise<void> {

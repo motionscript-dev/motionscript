@@ -11,7 +11,7 @@ An anamorphic glare: a bright pass smeared along **one axis** and screened back 
 ## Usage
 
 ```ts
-import { Text, Effects } from '@motionscript/sdk/v1';
+import { Text, Effects } from '@motionscript/sdk/v2';
 
 // Default: a horizontal glare off anything bright
 Text({ text: 'GLARE', effects: Effects.streak() })
@@ -45,7 +45,7 @@ The angle is applied by rotating into the blur and back out again, because blur 
 ## Animating
 
 ```tsx
-import { Effects } from '@motionscript/sdk/v1';
+import { Effects } from '@motionscript/sdk/v2';
 
 export default {
   kind: 'composition',

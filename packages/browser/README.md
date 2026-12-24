@@ -34,6 +34,10 @@ A browser without WebGPU cannot draw: every entry that draws rejects with
   thumbnails and previews; `exportScreenshot` is the one-shot wrapper over it.
   `toSvg({ nodes, text })` writes the frame it last drew as vector SVG
   (the renderer's README, "SVG export").
+- **3D stages**: `withStage3D(renderer, source, options, work)` opens one 3D
+  stage of a still renderer's frame, measured and drawn from any camera, as the
+  server's does. `reviewStage3D` and `compareStage3D` make the CLI's review and
+  comparison sheets of it, and `matchStageCamera3D` finds a photo's camera.
 - **Concat**: `concatVideoSegments` joins separately encoded MP4 (or WebM)
   segments into one file of the same container without re-encoding, so an export can be split across workers. A segment is
   `exportVideo({ frames: { start, end } })` (or `session.export({ frames })`):

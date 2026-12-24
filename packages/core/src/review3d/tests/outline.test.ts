@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareMasks, maskFromPixels, outlineOf, type SubjectMask } from "@/review3d/outline";
+import { compareMasks, maskFromOutline, maskFromPixels, outlineOf, type SubjectMask } from "@/review3d/outline";
 
 const W = 200, H = 150;
 
@@ -44,6 +44,11 @@ describe("compareMasks", () => {
         expect(differences[1].distance).toBeCloseTo(20, 0);
     });
 
+    it("names a long uneven edge a few times, not once for every bump", () => {
+        const { differences } = compareMasks(mask(box(40, 60, 120, 60)), mask((x, y) => x >= 40 && x < 160 && y < 120 && y >= 54 - (x % 4 < 2 ? 3 : 0)));
+        for (const a of differences) for (const b of differences) if (a !== b) expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(10);
+    });
+
     it("speaks in the pixels of the picture the masks were made smaller than", () => {
         const { differences, reference, advice } = compareMasks(mask(box(40, 40, 60, 60)), mask(box(70, 40, 60, 60)), { scale: 10 });
         expect(reference).toEqual({ x: 400, y: 400, width: 600, height: 600 });
@@ -81,5 +86,11 @@ describe("outlineOf and maskFromPixels", () => {
         const painted = maskFromPixels(6, 6, paint((x) => (left(x) ? [255, 255, 255, 255] : [0, 0, 0, 255])));
         expect(cut.data).toEqual(painted.data);
         expect([...cut.data.slice(0, 6)]).toEqual([1, 1, 1, 0, 0, 0]);
+    });
+
+    it("fills a traced outline, and leaves out a hole traced inside it", () => {
+        const { data } = maskFromOutline(8, 6, [[[1, 1], [7, 1], [7, 5], [1, 5]], [[3, 2], [5, 2], [5, 4], [3, 4]]]);
+        const rows = Array.from({ length: 6 }, (_, y) => [...data.slice(y * 8, y * 8 + 8)].join(""));
+        expect(rows).toEqual(["00000000", "01111110", "01100110", "01100110", "01111110", "00000000"]);
     });
 });

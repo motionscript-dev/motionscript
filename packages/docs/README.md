@@ -23,5 +23,5 @@ The names are a contract with the site: a page that uses one the site doesn't re
 
 GitHub shows a page as plain Markdown, with those component tags as written.
 
-Examples import the versioned paths a custom component uses (`@motionscript/sdk/v1`, `@motionscript/<kit>/v1`).
+Examples import the versioned paths a custom component uses (`@motionscript/sdk/v2`, `@motionscript/<kit>/v2`).
 The API reference is not here: the site generates it from the published packages' types.

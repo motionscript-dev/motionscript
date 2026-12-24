@@ -19,7 +19,7 @@ import {
     type RenderIssue,
     type ValidationResult,
 } from '@motionscript/core';
-import type { ExportQuality } from '@motionscript/runtime';
+import { componentStageDocument, Stage3DError, type ExportQuality } from '@motionscript/runtime';
 import { EngineError, isEngineError } from './errors.js';
 import { assetLoader } from './native/assets.js';
 import { capturingConsole } from './native/console.js';
@@ -28,7 +28,7 @@ import { loadProject, type ProjectModule } from './native/entry.js';
 import { NativeRenderer } from '@motionscript/renderer-native';
 import { exportSplitInProcess, exportVideoInProcess, mixWavInProcess } from './native/export.js';
 import { locateFfmpeg } from './native/ffmpeg.js';
-import { componentDocument, frameSpecOf, type ServerStage3D, type ServerStage3DOptions } from './native/stage3d.js';
+import { frameSpecOf, type ServerStage3D, type ServerStage3DOptions } from './native/stage3d.js';
 
 export interface ServerEngineOptions {
     /** The project entry to render. Defaults to `<projectRoot>/src/project.ts`. */
@@ -357,7 +357,7 @@ export class MotionScriptServerEngine {
             const { component } = options;
             // A component needs no document, but takes the colours of the one it will stand in.
             const own = component === undefined || options.document !== undefined ? documentOf(options.document, project) : undefined;
-            const document = component === undefined ? own : componentDocument(engine.registry, component, (own as { theme?: unknown } | undefined)?.theme);
+            const document = component === undefined ? own : componentStageDocument(engine.registry, component, (own as { theme?: unknown } | undefined)?.theme);
             return withStage3D({
                 project: resolveProjectDocument(document as never, {}, engine),
                 registry: engine.registry,
@@ -588,6 +588,7 @@ export class MotionScriptServerEngine {
                 return await within.run(this, work);
             } catch (err) {
                 if (isEngineError(err)) throw err;
+                if (err instanceof Stage3DError) throw new EngineError('INVALID_OPTION', err.message, { cause: err });
                 if (this.closed) throw new EngineError('CLOSED', 'The engine was closed.', { cause: err });
                 if (signal?.aborted) throw new EngineError('ABORTED', 'The render was aborted.', { cause: signal.reason });
                 throw new EngineError('RENDER_FAILED', (err as Error)?.message ?? String(err), { cause: err });

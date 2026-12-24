@@ -147,7 +147,7 @@ The red fill shows through wherever the 3D render is transparent, which is every
 `Canvas3D` is convenience. The primitive is a fill carrying a recorded `Scene3D`, so any shape can carry a 3D scene:
 
 ```ts
-import { Ellipse, Path, Text, Fills, Graphics3D, Scene3D } from '@motionscript/sdk/v1';
+import { Ellipse, Path, Text, Fills, Graphics3D, Scene3D } from '@motionscript/sdk/v2';
 
 function scene(fill: string): Scene3D {
   return new Scene3D()
@@ -202,7 +202,7 @@ Each layer keeps its own scene graph and GPU buffers, so the two render independ
 Most of the time the component you want is a **thing in the scene**, not a whole viewport. Write it with `component3d`:
 
 ```ts
-import { component3d, Graphics3D, Types } from '@motionscript/sdk/v1';
+import { component3d, Graphics3D, Types } from '@motionscript/sdk/v2';
 import { createBrowserEngine } from '@motionscript/browser';
 
 export const Gem = component3d({
@@ -241,7 +241,7 @@ A 3D component declares the resources it needs (textures, a model file) by recor
 When the component really is a whole viewport, build it the way `Canvas3D` is built: a `component2d` that spreads `View3D` with the rect's modules, takes 3D children, and paints with `View3D.draw`. Its third argument draws more into the scene, after the viewport's own settings, grid, camera and lights:
 
 ```ts
-import { component2d, Graphics3D, Paint, Shapes, View3D } from '@motionscript/sdk/v1';
+import { component2d, Graphics3D, Paint, Shapes, View3D } from '@motionscript/sdk/v2';
 
 export const Turntable = component2d({
   key: 'turntable',

@@ -11,7 +11,7 @@ A Kuwahara filter: averages within a region but never across an edge, so flat ar
 ## Usage
 
 ```ts
-import { Rect, Fills, Effects } from '@motionscript/sdk/v1';
+import { Rect, Fills, Effects } from '@motionscript/sdk/v2';
 
 // Default: a 3px brush
 Rect({ fill: Fills.image('./photo.jpg'), effects: Effects.oilPaint() })
@@ -43,7 +43,7 @@ That choice is the whole effect. The flattest window is always the one that does
 ## Animating
 
 ```tsx
-import { Effects, Fills } from '@motionscript/sdk/v1';
+import { Effects, Fills } from '@motionscript/sdk/v2';
 
 export default {
   kind: 'composition',

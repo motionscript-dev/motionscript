@@ -1,4 +1,4 @@
-import { NO_DOF } from "./leftovers3d";
+import { MOVED_SHAPES, NO_DOF } from "./leftovers3d";
 import { studioData3D, type StudioOptions3D } from "./studio";
 import type {
     BufferGeometry3D, EdgesGeometry3D, Geometry3D, GpuGeometry3D, ModelGeometry3D, ParametricGeometry3D, WireframeGeometry3D,
@@ -37,6 +37,11 @@ export const Geo = {
     /** Triangles a GPU program computed: marching cubes, hair, grass. */
     gpu: (o: ParamsOf<GpuGeometry3D>): GpuGeometry3D => ({ type: "gpu", ...o }),
 } as const;
+
+// Code written for engine 1 stops with what to write instead, not with "is not a function".
+for (const shape in MOVED_SHAPES) {
+    Object.defineProperty(Geo, shape, { value: () => { throw new TypeError(`Geo has no "${shape}" any more: write \`${MOVED_SHAPES[shape]}\`, with \`Solid\` from "@motionscript/sdk/v2".`); } });
+}
 
 /** What {@link Mat.shader} takes beside its source. */
 export type SurfaceOptions3D = ShaderOptions3D & MaterialCommon3D & Pick<SurfaceMaterial3D, "mirror" | "reach">;
@@ -86,7 +91,6 @@ export const Mat = {
         ({ type: "volume", ...withoutInputs(o), ...shaderSource3D("Mat.volume", source, o) }),
 } as const;
 
-// Code written for engine 1 stops with what to write instead, not with "is not a function".
 for (const kind in MOVED_KINDS) Object.defineProperty(Mat, kind, { value: gone(kind) });
 
 /** How any environment is seen. */

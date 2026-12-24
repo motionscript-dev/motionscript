@@ -12,7 +12,7 @@ import type { VideoOpener } from "./videos";
 import { WgpuSurfaceContext } from "./surface";
 import { measureContextFor } from "./text";
 
-export { sceneGlb, solidMesh } from "./scene";
+export { modelInfo3D, sceneGlb, solidMesh } from "./scene";
 export type { GlbFile } from "../r3d/glb";
 export { onWgpuEvent } from "./faults";
 export type { WgpuEvent } from "./faults";

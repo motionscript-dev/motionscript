@@ -11,7 +11,7 @@ Cuts the content into bands and slides each one by a random amount — datamosh-
 ## Usage
 
 ```ts
-import { Rect, Fills, Effects } from '@motionscript/sdk/v1';
+import { Rect, Fills, Effects } from '@motionscript/sdk/v2';
 
 // Default: sparse horizontal tears
 Rect({ fill: Fills.image('./photo.jpg'), effects: Effects.blockDisplace() })
@@ -45,7 +45,7 @@ Rect({ fill: Fills.image('./photo.jpg'), effects: Effects.blockDisplace({ amount
 The displacement is a pure function of the band index and `seed`, so a frame always re-renders identically. That makes `seed` the right handle for motion — but **step it in whole numbers**. A smooth tween slides every band continuously, which reads as a wobble; discrete jumps read as digital. A `set` command is a stamp with no tween, so one per state gives exactly those jumps:
 
 ```tsx
-import { Effects, Fills } from '@motionscript/sdk/v1';
+import { Effects, Fills } from '@motionscript/sdk/v2';
 
 const tear = (seed: number) => Effects.blockDisplace({ amount: 50, size: 20, density: 0.5, seed });
 

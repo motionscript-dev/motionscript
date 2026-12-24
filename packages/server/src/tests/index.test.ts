@@ -46,8 +46,8 @@ describe('the package barrel', () => {
             'parseSupersample',
             'parseTimeout',
             'probeEnvironment',
-            'resizeImage',
             'toFrameSpec',
+            'unpremultiply',
         ]);
     });
 

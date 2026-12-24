@@ -22,7 +22,7 @@ Photographic grading — brightness, contrast, saturation, hue, vibrance, shadow
 ## Usage
 
 ```ts
-import { Rect, Effects } from '@motionscript/sdk/v1';
+import { Rect, Effects } from '@motionscript/sdk/v2';
 
 // Punch up a group of shapes
 Rect({ effects: Effects.colorAdjustment({ contrast: 1.4, saturation: 1.3 }) })
@@ -63,7 +63,7 @@ The image-fill filter carries a `vignette` number that was never implemented —
 Every field interpolates, so a full grade can be dialled in over time:
 
 ```tsx
-import { Effects } from '@motionscript/sdk/v1';
+import { Effects } from '@motionscript/sdk/v2';
 
 export default {
   kind: 'composition',

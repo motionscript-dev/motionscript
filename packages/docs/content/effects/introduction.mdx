@@ -7,7 +7,7 @@ sidebar_position: 1
 An effect is a post-process filter. The node draws itself normally, then the effect runs over the result. Every node takes an `effects` prop, so any of them can be blurred, tinted, pixelated or warped without changing how it is built.
 
 ```ts
-import { Effects, Rect } from '@motionscript/sdk/v1';
+import { Effects, Rect } from '@motionscript/sdk/v2';
 
 Rect({ width: 400, height: 240, fill: 'royalblue', effects: Effects.blur(8) })
 ```
@@ -27,7 +27,7 @@ They apply in the order written. Grayscale first, then blur over that result, th
 `Effects` is a shorter alias for the same object, which reads better at a call site:
 
 ```ts
-import { Rect, Fills, Effects } from '@motionscript/sdk/v1';
+import { Rect, Fills, Effects } from '@motionscript/sdk/v2';
 
 Rect({ fill: Fills.image('./photo.jpg'), effects: Effects.duotone().grain(0.2) })
 ```

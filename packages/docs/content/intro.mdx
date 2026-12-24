@@ -184,7 +184,7 @@ A document names node types by key, and an engine only knows the ones it has bee
 When no component package fits, write the component yourself. A custom node is one object handed to a factory: it paints whatever it likes during the render pass, while still laying out, animating and nesting like any other node. It is also the one place code joins a scene: anything JSON cannot express — a computed lookup table, a generated point cloud, a drawing built from a formula — belongs here.
 
 ```ts title="src/components/blob.ts"
-import { component2d, Graphics2D } from '@motionscript/sdk/v1';
+import { component2d, Graphics2D } from '@motionscript/sdk/v2';
 
 export const Blob = component2d({
   key: 'blob',

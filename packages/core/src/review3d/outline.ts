@@ -44,6 +44,8 @@ export interface MaskComparison {
 const MAX_DIFFERENCES = 6;
 /** Outlines closer than this fraction of the subject agree. */
 const CLOSE = 0.01;
+/** Differences closer together than this fraction of the subject are one. */
+const SAME_PLACE = 0.08;
 
 /**
  * How well a model's outline covers the reference's, and where it does not. Both masks are of one size; every pixel
@@ -103,6 +105,7 @@ function farthest(of: SubjectMask, other: SubjectMask, kind: "extra" | "missing"
                 : `${capital(where)} (pixel ${x}, ${y}): the reference reaches ${share}, past the model. Extend the model or add what is missing.`,
         });
         clearBump(distances, width, best);
+        clearNear(distances, width, best, (size / scale) * SAME_PLACE);
     }
     return out;
 }
@@ -126,6 +129,17 @@ function clearBump(distances: Float64Array, width: number, peak: number): void {
         }
     }
     for (const i of lowest.keys()) distances[i] = 0;
+}
+
+/** Drops what lies within `radius` of a peak: a long even gap is one place to change, not one per wobble of its edge. */
+function clearNear(distances: Float64Array, width: number, peak: number, radius: number): void {
+    const px = peak % width, py = Math.floor(peak / width);
+    const reach = Math.floor(radius);
+    for (let y = Math.max(0, py - reach); y <= Math.min(distances.length / width - 1, py + reach); y++) {
+        for (let x = Math.max(0, px - reach); x <= Math.min(width - 1, px + reach); x++) {
+            if ((x - px) ** 2 + (y - py) ** 2 <= radius * radius) distances[y * width + x] = 0;
+        }
+    }
 }
 
 /** A model that is only out of place or out of scale is told so before its details. */
@@ -251,6 +265,27 @@ export function maskFromPixels(width: number, height: number, rgba: Uint8Array):
     for (let i = 0; i < data.length; i++) {
         const k = i * 4;
         data[i] = clear ? Number(rgba[k + 3] >= 128) : Number(rgba[k] * 0.299 + rgba[k + 1] * 0.587 + rgba[k + 2] * 0.114 >= 128);
+    }
+    return { width, height, data };
+}
+
+/** The inside of closed lines, each a list of `[x, y]` pixels: a subject's outline traced by eye. A line inside another cuts a hole. */
+export function maskFromOutline(width: number, height: number, rings: readonly (readonly (readonly [number, number])[])[]): SubjectMask {
+    const data = new Uint8Array(width * height);
+    for (let y = 0; y < height; y++) {
+        const at = y + 0.5;
+        const crossings: number[] = [];
+        for (const ring of rings) {
+            ring.forEach(([bx, by], i) => {
+                const [ax, ay] = ring[(i || ring.length) - 1];
+                if (ay <= at !== by <= at) crossings.push(ax + ((at - ay) / (by - ay)) * (bx - ax));
+            });
+        }
+        crossings.sort((a, b) => a - b);
+        for (let i = 0; i + 1 < crossings.length; i += 2) {
+            const from = Math.max(0, Math.round(crossings[i])), to = Math.min(width, Math.round(crossings[i + 1]));
+            if (to > from) data.fill(1, y * width + from, y * width + to);
+        }
     }
     return { width, height, data };
 }
