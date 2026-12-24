@@ -7,6 +7,9 @@
 //! One grid serves the whole recipe. Its step is 1, 2 or 5 times a power of ten, so the numbers people write are on it
 //! exactly, and faces they mean to be flush are.
 
+use crate::detail::surface::{Corner, Corners, Looks, Style};
+#[cfg(feature = "boolean")]
+use crate::detail::surface::Surface;
 use crate::fast::{FastMap, sort_ids};
 use crate::fields::Issue;
 use crate::math::*;
@@ -22,13 +25,54 @@ pub struct Shaped {
     pub bounds: Bounds,
     /// Why it can't be cut.
     pub open: Option<&'static str>,
+    /// Of what a detail step made. `Body::faces` are numbers into it.
+    pub styles: Vec<Style>,
     body: OnceCell<Body>,
+    drawn: OnceCell<Source>,
 }
 
 impl Shaped {
     pub fn body(&self) -> &Body {
         self.body.get_or_init(|| self.source.body())
     }
+
+    #[cfg(feature = "boolean")]
+    fn of(s: Surface) -> Shaped {
+        let bounds = Bounds::of(&s.body.points);
+        Shaped { bounds, open: s.open, styles: s.styles, source: s.source, body: OnceCell::from(s.body), drawn: OnceCell::new() }
+    }
+
+    /// Its vertices as they are drawn. A detail step's facets only say how their triangles look.
+    pub fn drawn(&self) -> &Source {
+        if self.styles.is_empty() { &self.source } else { self.drawn.get_or_init(|| draw(&self.source, self.body(), self.styles.len())) }
+    }
+
+    /// Whether its steps have said all there is to say about how it looks.
+    pub fn settled(&self) -> bool {
+        !self.styles.is_empty() && self.styles.iter().all(|s| s.uv && s.crease)
+    }
+}
+
+fn draw(source: &Source, body: &Body, styles: usize) -> Source {
+    let mut corners = Corners::new(body.points.len());
+    let mut runs: Vec<Vec<u32>> = vec![Vec::new(); styles];
+    for (t, tri) in body.tris.iter().enumerate() {
+        let f = body.facets[t] as usize;
+        for v in tri {
+            let at = body.points[*v as usize];
+            let (n, uv) = source.normal_and_uv(body, f, at);
+            runs[body.faces[f] as usize].push(corners.id(*v, Corner { at, normal: unit(n), uv }));
+        }
+    }
+    let mut out = Source::default();
+    for (style, run) in runs.iter().enumerate().filter(|r| !r.1.is_empty()) {
+        out.faces.push((out.indices.len() as u32 / 3, style as u16));
+        out.indices.extend(run);
+    }
+    out.positions = corners.list.iter().map(|c| c.at).collect();
+    out.normals = corners.list.iter().map(|c| c.normal).collect();
+    out.uvs = corners.list.iter().map(|c| c.uv).collect();
+    out
 }
 
 /// One shape in its place. Triangles name the leaf they came from through their surface number.
@@ -52,13 +96,15 @@ pub struct Seen {
     /// With the space it is laid out in.
     pub uv: Option<(Uv, Affine)>,
     pub crease: Option<f64>,
-    /// `part` holds for faces that have names of their own as well.
-    pub all: bool,
+    /// Whether `part`, `uv` and `crease` hold where the steps inside said something else as well.
+    pub all: [bool; 3],
 }
 
 impl Seen {
     fn or(self, o: &Seen) -> Seen {
-        Seen { part: self.part.or(o.part), uv: self.uv.or(o.uv), crease: self.crease.or(o.crease), all: if self.part.is_some() { self.all } else { o.all } }
+        let own = [self.part.is_some(), self.uv.is_some(), self.crease.is_some()];
+        let all = [0, 1, 2].map(|i| if own[i] { self.all[i] } else { o.all[i] });
+        Seen { part: self.part.or(o.part), uv: self.uv.or(o.uv), crease: self.crease.or(o.crease), all }
     }
 }
 
@@ -85,6 +131,8 @@ pub struct Report {
     pub because: Option<&'static str>,
     /// Pieces of triangles they made, which is what they cost.
     pub cut: usize,
+    /// Places where a bevel left a fin that no narrower one could mend.
+    pub fins: usize,
 }
 
 /// What a recipe makes: pieces side by side, and what their surfaces are.
@@ -102,10 +150,8 @@ pub struct Model {
 }
 
 impl Model {
-    /// The leaf a surface belongs to, and which of its facets it is.
-    pub fn leaf_of(&self, surface: u32) -> (usize, u32) {
-        let l = self.leaves.partition_point(|l| l.base <= surface) - 1;
-        (l, surface - self.leaves[l].base)
+    pub fn looks(&self) -> Looks<'_> {
+        Looks { leaves: &self.leaves, shapes: &self.shapes, faces: &self.faces }
     }
 }
 
@@ -150,8 +196,12 @@ struct Maker<'a> {
     unit: f64,
     report: Report,
     notes: Vec<Issue>,
+    /// By space, piece and the grid's step.
     #[cfg(feature = "boolean")]
-    made: FastMap<(usize, usize), Rc<Shell>>,
+    made: FastMap<(usize, usize, u64), Rc<Shell>>,
+    /// What a detail step made of a piece, by step, space and piece: a shape, and where it goes.
+    #[cfg(feature = "boolean")]
+    worked: FastMap<(usize, usize, usize), (usize, Affine)>,
 }
 
 pub fn make(recipe: &Recipe) -> Result<Model, Issue> {
@@ -168,6 +218,8 @@ pub fn make(recipe: &Recipe) -> Result<Model, Issue> {
         notes: recipe.notes.clone(),
         #[cfg(feature = "boolean")]
         made: FastMap::default(),
+        #[cfg(feature = "boolean")]
+        worked: FastMap::default(),
     };
     let root = m.space(recipe.steps.len() - 1)?;
     m.unit = grid_step(m.spaces.iter().flat_map(|s| s.pieces.iter().map(|p| reach(p, &s.leaves))).fold(0.0, f64::max));
@@ -185,6 +237,10 @@ pub fn make(recipe: &Recipe) -> Result<Model, Issue> {
     }
     Ok(Model { pieces, leaves, shapes: m.shapes, parts: m.parts, faces: m.faces, unit: m.unit, report: m.report, notes: m.notes })
 }
+
+/// Triangles a detail step may make.
+#[cfg(feature = "boolean")]
+pub const MOST_WORKED: u64 = 2_000_000;
 
 /// The finest that keeps `size` within the grid: 1, 2 or 5 times a power of ten.
 fn grid_step(size: f64) -> f64 {
@@ -239,13 +295,13 @@ impl Maker<'_> {
         let Op::Shape(shape) = &self.recipe.steps[step].op else { unreachable!() };
         let source = shape.source().map_err(|e| self.issue(step, e))?;
         let bounds = Bounds::of(&source.positions);
-        self.shapes.push(Shaped { source, bounds, open: shape.open(), body: OnceCell::new() });
+        self.shapes.push(Shaped { source, bounds, open: shape.open(), styles: Vec::new(), body: OnceCell::new(), drawn: OnceCell::new() });
         self.shape_of.insert(step, self.shapes.len() - 1);
         Ok(self.shapes.len() - 1)
     }
 
     fn seen(&mut self, look: &Look, place: &Affine) -> Seen {
-        Seen { part: look.part.as_ref().map(|p| self.part(p)), uv: look.uv.map(|u| (u, *place)), crease: look.crease, all: false }
+        Seen { part: look.part.as_ref().map(|p| self.part(p)), uv: look.uv.map(|u| (u, *place)), crease: look.crease, all: [false; 3] }
     }
 
     fn space(&mut self, step: usize) -> Result<usize, Issue> {
@@ -297,7 +353,8 @@ impl Maker<'_> {
                     items.push(self.lay_out(*c, &place, look, leaves, surfaces)?);
                 }
                 // Steel that is cut shows steel, unless the cutter says what it shows.
-                let cut = Seen { crease: None, all: false, ..leaves[first].look };
+                let look = leaves[first].look;
+                let cut = Seen { part: look.part.or_else(|| self.shapes[leaves[first].shape].styles.first()?.part), crease: None, all: [false; 3], ..look };
                 leaves[cutters..].iter_mut().for_each(|l| l.look = l.look.or(&cut));
                 let of = items;
                 Item { bounds: of[0].bounds, what: What::Op { kind: Kind::Subtract, step, of } }
@@ -310,11 +367,29 @@ impl Maker<'_> {
                 let of = self.lay_out_all(of, &place, look, leaves, surfaces)?;
                 Item { bounds: around(&of), what: What::Apart(of) }
             }
+            Op::Detail { of, .. } => {
+                let made = self.detail(step)?;
+                let mut items: Vec<Item> = made
+                    .into_iter()
+                    .map(|(shape, a)| {
+                        let place = place.after(&a);
+                        leaves.push(Leaf { shape, step, place, base: *surfaces, look });
+                        *surfaces += self.shapes[shape].source.indices.len() as u32 / 3;
+                        Item { bounds: self.shapes[shape].bounds.through(&place), what: What::Leaf(leaves.len() - 1) }
+                    })
+                    .collect();
+                if items.len() == 1 {
+                    return Ok(items.pop().unwrap());
+                }
+                let space = self.space(*of)?;
+                let bounds = around(&items);
+                Item { bounds, what: if self.spaces[space].joins && !items.is_empty() { What::Op { kind: Kind::Union, step, of: items } } else { What::Apart(items) } }
+            }
             Op::Copies { of, at, join, restyle } => {
                 let space = self.space(*of)?;
                 let inner = &self.spaces[space];
                 let mut items = Vec::with_capacity(at.len() * inner.pieces.len());
-                let own = restyle.then_some(Seen { all: own.part.is_some(), ..own });
+                let own = restyle.then_some(Seen { all: [own.part.is_some(), own.uv.is_some(), own.crease.is_some()], ..own });
                 for c in at {
                     copy(space, inner, c, &place, (&look, own.as_ref()), leaves, surfaces, &mut items);
                 }
@@ -323,6 +398,11 @@ impl Maker<'_> {
                 Item { bounds, what: if *join && solid { What::Op { kind: Kind::Union, step, of: items } } else { What::Apart(items) } }
             }
         })
+    }
+
+    #[cfg(not(feature = "boolean"))]
+    fn detail(&mut self, step: usize) -> Result<Vec<(usize, Affine)>, Issue> {
+        Err(self.issue(step, PLAIN))
     }
 
     fn lay_out_all(&mut self, of: &[usize], place: &Affine, look: Seen, leaves: &mut Vec<Leaf>, surfaces: &mut u32) -> Result<Vec<Item>, Issue> {
@@ -335,9 +415,12 @@ impl Maker<'_> {
             What::Op { step, .. } => *step,
             _ => self.recipe.steps.len() - 1,
         };
-        Err(self.issue(step, "this build only has plain shapes, and here some are cut or joined"))
+        Err(self.issue(step, PLAIN))
     }
 }
+
+#[cfg(not(feature = "boolean"))]
+const PLAIN: &str = "this build only has plain shapes, and here some are cut, joined or worked on";
 
 /// One copy of a space's pieces and leaves.
 #[allow(clippy::too_many_arguments)]
@@ -475,13 +558,16 @@ fn clusters(items: Vec<Item>, slack: f64) -> Vec<Vec<Item>> {
 mod cutting {
     use super::*;
     use crate::boolean::{Expr, evaluate};
+    use crate::detail::{Detail, Job, Scope, apply};
     use crate::exact::V3;
+    use crate::fields::{list, nearest};
     use crate::solid::{round, snap};
 
     impl Maker<'_> {
         /// A piece of a space, in that space.
         pub(super) fn shell(&mut self, space: usize, piece: usize) -> Result<Rc<Shell>, Issue> {
-            if let Some(s) = self.made.get(&(space, piece)) {
+            let key = (space, piece, self.unit.to_bits());
+            if let Some(s) = self.made.get(&key) {
                 return Ok(s.clone());
             }
             let item = self.spaces[space].pieces[piece].clone();
@@ -510,7 +596,7 @@ mod cutting {
                 }
                 What::Leaf(_) | What::Apart(_) => unreachable!(),
             });
-            self.made.insert((space, piece), shell.clone());
+            self.made.insert(key, shell.clone());
             Ok(shell)
         }
 
@@ -553,6 +639,122 @@ mod cutting {
                 return Err(self.issue(l.step, "this can't be cut or joined: its surface has a gap; make its thinnest details larger"));
             }
             Ok(Solid::of(body, &to.after(&l.place), self.unit, l.base))
+        }
+
+        /// The shapes a detail step makes, one for each piece of what it takes.
+        pub(super) fn detail(&mut self, step: usize) -> Result<Vec<(usize, Affine)>, Issue> {
+            let recipe = self.recipe;
+            let Op::Detail { of, how } = &recipe.steps[step].op else { unreachable!() };
+            let space = self.space(*of)?;
+            self.check_parts(step, how, space)?;
+            let s = &self.spaces[space];
+            let mut bounds = Bounds::EMPTY;
+            let mut far: f64 = 0.0;
+            for p in &s.pieces {
+                bounds.join(&p.bounds);
+                let mut own = p.bounds;
+                if let What::Leaf(l) = &p.what {
+                    own.add(s.leaves[*l].place.at);
+                }
+                // Room for what stands out from it afterwards.
+                far = far.max(reach(p, &s.leaves)).max(own.size()) * 1.05;
+            }
+            let faces: Vec<(u8, u32)> = recipe.steps[step].look.faces.iter().map(|(f, p)| (*f, self.part(p))).collect();
+            // The step has a grid of its own, as the whole model's isn't known yet.
+            let before = std::mem::replace(&mut self.unit, grid_step(far));
+            let made = (0..self.spaces[space].pieces.len()).map(|p| self.worked(step, how, &faces, bounds, space, p)).collect::<Result<Vec<_>, _>>();
+            self.unit = before;
+            Ok(made?.into_iter().filter(|(shape, _)| !self.shapes[*shape].body().tris.is_empty()).collect())
+        }
+
+        fn check_parts(&self, step: usize, how: &Detail, space: usize) -> Result<(), Issue> {
+            let mut has: Vec<u32> = Vec::new();
+            for l in &self.spaces[space].leaves {
+                let named = self.faces.get(&l.step).into_iter().flatten().map(|f| f.1);
+                has.extend(named.chain(self.shapes[l.shape].styles.iter().filter_map(|s| s.part)).chain(l.look.part));
+                has.dedup();
+            }
+            has.sort_unstable();
+            has.dedup();
+            let has: Vec<&str> = has.iter().map(|p| self.parts[*p as usize].as_str()).collect();
+            for (field, name) in how.parts() {
+                if !has.contains(&name.as_str()) {
+                    let hint = match (nearest(name, has.iter().copied()), has.is_empty()) {
+                        (Some(n), _) => format!("did you mean \"{n}\"?"),
+                        (_, true) => "no step inside names a `part`".into(),
+                        _ => format!("there {} {}", if has.len() > 1 { "are" } else { "is" }, list(&has)),
+                    };
+                    return Err(self.issue(step, format!("`{field}` names the part \"{name}\", but nothing inside has it; {hint}")));
+                }
+            }
+            Ok(())
+        }
+
+        fn worked(&mut self, step: usize, how: &Detail, faces: &[(u8, u32)], bounds: Bounds, space: usize, piece: usize) -> Result<(usize, Affine), Issue> {
+            if let Some(w) = self.worked.get(&(step, space, piece)) {
+                return Ok(*w);
+            }
+            if how.is_local()
+                && let What::Copied { space: from, piece: p, place, surfaces, .. } = self.spaces[space].pieces[piece].what.clone()
+                && place.is_rigid()
+                && self.looks_alike(space, surfaces, from)
+            {
+                let (shape, a) = self.worked(step, how, faces, bounds, from, p)?;
+                return Ok((shape, place.after(&a)));
+            }
+            let (surface, frame) = self.surface(step, how, space, piece)?;
+            let scope = Scope { parts: &self.parts, bounds, frame, unit: self.unit, faces };
+            let mut job = Job { scope, report: &mut self.report, notes: Vec::new() };
+            let done = apply(how, surface, &mut job);
+            let notes = std::mem::take(&mut job.notes);
+            for n in notes {
+                let note = self.issue(step, n);
+                if !self.notes.contains(&note) {
+                    self.notes.push(note);
+                }
+            }
+            let shaped = Shaped::of(done.map_err(|e| self.issue(step, e))?);
+            if shaped.body().tris.len() as u64 > MOST_WORKED {
+                return Err(self.issue(step, format!("this makes {} triangles, and the most is {MOST_WORKED}", shaped.body().tris.len())));
+            }
+            self.shapes.push(shaped);
+            let out = (self.shapes.len() - 1, frame);
+            self.worked.insert((step, space, piece), out);
+            Ok(out)
+        }
+
+        /// Whether the copy whose surfaces start there looks as what it is a copy of.
+        fn looks_alike(&self, space: usize, surfaces: u32, from: usize) -> bool {
+            let copies = &self.spaces[space].leaves;
+            let first = copies.partition_point(|l| l.base < surfaces);
+            let own = &self.spaces[from].leaves;
+            own.iter().zip(&copies[first..]).all(|(a, b)| a.look.part == b.look.part && a.look.crease == b.look.crease && a.look.all == b.look.all && a.look.uv.is_none() && b.look.uv.is_none())
+        }
+
+        /// A piece with its looks settled, in a frame of its own if the step works the same anywhere.
+        fn surface(&mut self, step: usize, how: &Detail, space: usize, piece: usize) -> Result<(Surface, Affine), Issue> {
+            let (points, tris, surface, frame, open) = if let What::Leaf(l) = self.spaces[space].pieces[piece].what {
+                let l = &self.spaces[space].leaves[l];
+                let shape = &self.shapes[l.shape];
+                let body = shape.body();
+                let open = shape.open.or_else(|| (!body.is_closed()).then_some("its surface has a gap; make its thinnest details larger"));
+                if let Some(why) = open.filter(|_| !how.takes_open()) {
+                    return Err(self.issue(step, format!("it needs a solid, and `{}` is none: {why}", self.recipe.steps[l.step].name)));
+                }
+                let points = body.points.iter().map(|p| l.place.point(*p)).collect();
+                let turned = l.place.det() < 0.0;
+                let tris = body.tris.iter().map(|&[a, b, c]| if turned { [a, c, b] } else { [a, b, c] }).collect();
+                (points, tris, body.facets.iter().map(|f| f + l.base).collect::<Vec<u32>>(), l.place.frame(), open)
+            } else {
+                let s = self.shell(space, piece)?;
+                let points = s.solid.verts.iter().map(|v| s.place.point(v.map(|v| v as f64 * self.unit))).collect();
+                (points, s.solid.tris.clone(), s.solid.surface.clone(), s.place.frame(), None)
+            };
+            let looks = Looks { leaves: &self.spaces[space].leaves, shapes: &self.shapes, faces: &self.faces };
+            let mut out = Surface::bake(&looks, points, tris, &surface);
+            out.open = open;
+            let frame = if how.is_local() { frame } else { Affine::HOME };
+            Ok((out.through(&frame.inverse()), frame))
         }
     }
 

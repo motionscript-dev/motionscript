@@ -1,0 +1,20 @@
+{
+  "v": 1,
+  "root": "column",
+  "nodes": {
+    "rod": { "op": "cylinder", "radius": 0.3, "height": 2.6, "segments": 64, "part": "stone" },
+    "flute": { "op": "cylinder", "radius": 0.07, "height": 4, "segments": 24, "at": [0.33, 0, 0] },
+    "flutes": { "op": "radial", "of": "flute", "count": 8, "join": false },
+    "fluted": { "op": "subtract", "from": "rod", "cut": ["flutes"] },
+    "eased": { "op": "bevel", "of": "fluted", "width": 0.012, "segments": 3 },
+    "twisted": { "op": "twist", "of": "eased", "angle": 200, "from": -1.1, "to": 1.1 },
+    "shaft": { "op": "taper", "of": "twisted", "factor": 0.86 },
+    "plinth": { "op": "box", "size": [0.92, 0.22, 0.92], "at": [0, -1.4, 0] },
+    "ring": { "op": "torus", "radius": 0.33, "thickness": 0.07, "segments": [24, 96], "turn": [90, 0, 0], "at": [0, -1.24, 0] },
+    "cap": { "op": "box", "size": [0.8, 0.16, 0.8], "at": [0, 1.36, 0] },
+    "neck": { "op": "torus", "radius": 0.28, "thickness": 0.05, "segments": [24, 96], "turn": [90, 0, 0], "at": [0, 1.24, 0] },
+    "blocks": { "op": "group", "of": ["plinth", "cap"], "part": "stone" },
+    "easedBlocks": { "op": "bevel", "of": "blocks", "width": 0.025, "segments": 4 },
+    "column": { "op": "union", "of": ["shaft", "easedBlocks", "ring", "neck"], "part": "stone" }
+  }
+}

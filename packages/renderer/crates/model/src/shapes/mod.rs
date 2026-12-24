@@ -13,7 +13,7 @@ pub use outline::Outline;
 pub use skin::{Bevel, Section};
 
 /// Names of the faces a shape can have, by their number in `Source::faces`.
-pub const FACES: [&str; 10] = ["side", "top", "bottom", "front", "back", "left", "right", "start", "end", "round"];
+pub const FACES: [&str; 14] = ["side", "top", "bottom", "front", "back", "left", "right", "start", "end", "round", "bevel", "inset", "inside", "rim"];
 pub(crate) mod face {
     pub const SIDE: u8 = 0;
     pub const TOP: u8 = 1;
@@ -25,6 +25,16 @@ pub(crate) mod face {
     pub const START: u8 = 7;
     pub const END: u8 = 8;
     pub const ROUND: u8 = 9;
+    // Those that detail steps make.
+    #[cfg(feature = "boolean")]
+    pub use details::*;
+    #[cfg(feature = "boolean")]
+    mod details {
+        pub const BEVEL: u8 = 10;
+        pub const INSET: u8 = 11;
+        pub const INSIDE: u8 = 12;
+        pub const RIM: u8 = 13;
+    }
 }
 
 /// Part of a revolution, in degrees.
@@ -120,7 +130,7 @@ impl Shape {
     /// Why it can't be cut, if it can't.
     pub fn open(&self) -> Option<&'static str> {
         match self {
-            Shape::Plane { .. } | Shape::Circle { .. } | Shape::Ring { .. } => Some("it is flat, so it has no inside; use a thin box or cylinder"),
+            Shape::Plane { .. } | Shape::Circle { .. } | Shape::Ring { .. } => Some("it is flat, so it has no inside; use a thin box or cylinder, or `solidify` it first"),
             Shape::Sphere { capped: false, .. }
             | Shape::Cylinder { capped: false, .. }
             | Shape::Torus { capped: false, .. }
@@ -140,7 +150,7 @@ pub struct Source {
     pub uvs: Vec<D2>,
     pub indices: Vec<u32>,
     /// Runs of triangles: the first one, and the face's number in `FACES`.
-    pub faces: Vec<(u32, u8)>,
+    pub faces: Vec<(u32, u16)>,
 }
 
 impl Source {
@@ -161,8 +171,8 @@ impl Source {
     #[inline(never)]
     fn face(&mut self, f: u8) {
         let at = self.indices.len() as u32 / 3;
-        if self.faces.last().is_none_or(|l| l.1 != f) {
-            self.faces.push((at, f));
+        if self.faces.last().is_none_or(|l| l.1 != f as u16) {
+            self.faces.push((at, f as u16));
         }
     }
 
@@ -194,7 +204,7 @@ impl Source {
         [0, 1, 2].map(|i| self.indices[t as usize * 3 + i])
     }
 
-    pub fn face_of(&self, t: u32) -> u8 {
+    pub fn face_of(&self, t: u32) -> u16 {
         self.faces[self.faces.partition_point(|f| f.0 <= t) - 1].1
     }
 
@@ -319,10 +329,11 @@ pub struct Body {
     pub tris: Vec<[u32; 3]>,
     /// Per triangle.
     pub facets: Vec<u32>,
-    /// Per facet, its largest triangle in the `Source`, its plane's normal and its face.
+    /// Per facet, its largest triangle in the `Source`, its plane's normal and its face. What a detail step made has a
+    /// number into its styles in place of a face.
     pub refs: Vec<u32>,
     pub normals: Vec<D3>,
-    pub faces: Vec<u8>,
+    pub faces: Vec<u16>,
     /// Whether it is one triangle only, so no point of it can lie outside that.
     pub lone: Vec<bool>,
 }

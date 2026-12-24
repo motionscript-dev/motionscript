@@ -1,0 +1,11 @@
+{
+  "v": 1,
+  "root": "cushion",
+  "nodes": {
+    "block": { "op": "box", "size": [1.05, 0.34, 1.05], "segments": [4, 2, 4] },
+    "soft": { "op": "subdivide", "of": "block", "levels": 4, "part": "cloth", "uv": { "map": "box", "size": 0.25 } },
+    "creased": { "op": "displace", "of": "soft", "size": 0.35, "amount": 0.012, "detail": 0.012, "octaves": 3, "seed": 4 },
+    "cord": { "op": "tube", "closed": true, "radius": 0.014, "segments": [240, 12], "part": "cord", "points": [[0.5, 0, 0.42], [0.5, 0, 0], [0.5, 0, -0.42], [0.42, 0, -0.5], [0, 0, -0.5], [-0.42, 0, -0.5], [-0.5, 0, -0.42], [-0.5, 0, 0], [-0.5, 0, 0.42], [-0.42, 0, 0.5], [0, 0, 0.5], [0.42, 0, 0.5]] },
+    "cushion": { "op": "group", "of": ["creased", "cord"] }
+  }
+}

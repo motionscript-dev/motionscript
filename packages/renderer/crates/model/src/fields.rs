@@ -148,6 +148,23 @@ impl<'a, 'r, 's> Fields<'a, 'r, 's> {
         v
     }
 
+    /// A number that has no default to name.
+    pub fn maybe(&mut self, key: &'static str, is: Is) -> Option<f64> {
+        self.get(key).is_some().then(|| self.number(key, None, is))
+    }
+
+    /// One name, or a list of them. None given is an empty list.
+    pub fn names(&mut self, key: &'static str) -> Vec<String> {
+        let out: Vec<String> = match self.get(key) {
+            Some(Json::List(l)) if !l.is_empty() => l.iter().filter_map(|v| self.as_name(key, v)).collect(),
+            Some(v) => self.as_name(key, v).into_iter().collect(),
+            None => vec![],
+        };
+        self.r.hash.word(out.len() as u32);
+        out.iter().for_each(|n| self.r.hash.text(n));
+        out
+    }
+
     #[inline(never)]
     pub fn count(&mut self, key: &'static str, default: Option<u32>, least: u32, most: u32) -> u32 {
         let v = match (self.get(key), default) {

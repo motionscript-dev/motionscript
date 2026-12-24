@@ -10,11 +10,15 @@ use std::time::{Duration, Instant};
 const SLOW: Duration = Duration::from_secs(1);
 const LONGEST: Duration = Duration::from_secs(20);
 
-const EXAMPLES: [&str; 4] = [
+const EXAMPLES: [&str; 8] = [
     include_str!("../examples/recipes/facade.json"),
     include_str!("../examples/recipes/flange.json"),
     include_str!("../examples/recipes/vase.json"),
     include_str!("../examples/recipes/bottle.json"),
+    include_str!("../examples/recipes/facade-bevel.json"),
+    include_str!("../examples/recipes/window.json"),
+    include_str!("../examples/recipes/mug.json"),
+    include_str!("../examples/recipes/machine-part.json"),
 ];
 
 const NUMBERS: [&str; 26] = [
@@ -22,10 +26,12 @@ const NUMBERS: [&str; 26] = [
     "359.999999", "100", "1.0000001", "0.333333333333", "null",
 ];
 
-const WORDS: [&str; 44] = [
+const WORDS: [&str; 64] = [
     "box", "sphere", "cylinder", "cone", "torus", "torusKnot", "capsule", "polyhedron", "plane", "circle", "ring", "lathe", "tube", "extrude", "sweep", "loft",
     "union", "intersect", "subtract", "group", "copy", "array", "radial", "along", "mirror", "x", "y", "z", "of", "from", "cut", "at", "turn", "scale", "segments",
-    "smooth", "closed", "count", "path", "outline", "points", "part", "", "é\\u0000",
+    "smooth", "closed", "count", "path", "outline", "points", "part",
+    "bevel", "inset", "shell", "solidify", "subdivide", "bend", "twist", "taper", "displace", "simplify", "width", "depth", "thickness", "angle", "levels", "wear",
+    "amount", "size", "on", "open", "", "é\\u0000",
 ];
 
 const VALUES: [&str; 14] = [

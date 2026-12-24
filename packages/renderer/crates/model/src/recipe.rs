@@ -1,6 +1,7 @@
 //! The recipe: a JSON map of named steps, read strictly. An AI reads the errors, so each names its step and says what
 //! to change. `docs/recipe.md` describes the format.
 
+use crate::detail::{self, DETAILS, Detail};
 use crate::fast::{FastMap, Fnv};
 use crate::fields::{Fields, Is, Issue, MOST_ISSUES, Reading, list, nearest};
 use crate::json::{Json, parse};
@@ -28,6 +29,10 @@ pub struct Recipe {
     pub hash: u128,
     /// Things that are allowed but look like mistakes.
     pub notes: Vec<Issue>,
+    /// Within what distance to measure how the surface bends, for `Mesh::wear`.
+    pub wear: Option<f64>,
+    /// Shares of the triangles, for `Mesh::levels`.
+    pub levels: Vec<f64>,
 }
 
 #[derive(Clone, Debug)]
@@ -81,6 +86,8 @@ pub enum Op {
     Group(Vec<usize>),
     /// Joined where they touch, if `join`. With `restyle` this step's look replaces what the steps inside say.
     Copies { of: usize, at: Vec<Copy>, join: bool, restyle: bool },
+    /// Works on the finished surface.
+    Detail { of: usize, how: Detail },
 }
 
 impl Op {
@@ -88,7 +95,7 @@ impl Op {
         match self {
             Op::Shape(_) => &[],
             Op::Union(c) | Op::Subtract(c) | Op::Intersect(c) | Op::Group(c) => c,
-            Op::Copies { of, .. } => std::slice::from_ref(of),
+            Op::Copies { of, .. } | Op::Detail { of, .. } => std::slice::from_ref(of),
         }
     }
 }
@@ -139,6 +146,16 @@ impl Recipe {
                 &[]
             }
         };
+        let wear = f.maybe("wear", Is::Length);
+        let levels: Vec<f64> = match f.get("levels") {
+            None => vec![],
+            Some(Json::List(l)) => l.iter().map(|v| if let Json::Number(v) = v { *v } else { 0.0 }).collect(),
+            Some(_) => vec![0.0],
+        };
+        let falls = levels.iter().zip([&1.0].into_iter().chain(&levels)).all(|(a, b)| *a > 0.0 && a < b);
+        if !falls || levels.len() > 4 || f.has("levels") && levels.is_empty() {
+            f.fail("`levels` must be a list of 1 to 4 shares of the triangles between 0 and 1, each smaller than the one before, such as [0.5, 0.2, 0.05]".into());
+        }
         f.done();
         let mut issues = r.issues;
         if steps.is_empty() {
@@ -163,17 +180,24 @@ impl Recipe {
             Some(Ok(root)) if issues.is_empty() => root,
             _ => return Err(issues),
         };
-        arrange(read.into_iter().flatten().collect(), root)
+        let mut out = arrange(read.into_iter().flatten().collect(), root)?;
+        if wear.is_some() || !levels.is_empty() {
+            let mut h = Fnv::default();
+            h.bytes(&out.hash.to_le_bytes());
+            wear.iter().chain(&[-1.0]).chain(&levels).for_each(|v| h.number(*v));
+            out.hash = h.0;
+        }
+        Ok(Recipe { wear, levels, ..out })
     }
 
     pub fn root(&self) -> &Step {
         &self.steps[self.steps.len() - 1]
     }
 
-    /// Whether it needs more than the plain shapes: something in it is cut or joined.
+    /// Whether it needs more than the plain shapes: something in it is cut, joined or worked on.
     pub fn needs_modeler(&self) -> bool {
-        self.steps.iter().any(|s| match &s.op {
-            Op::Union(_) | Op::Subtract(_) | Op::Intersect(_) => true,
+        self.wear.is_some() || !self.levels.is_empty() || self.steps.iter().any(|s| match &s.op {
+            Op::Union(_) | Op::Subtract(_) | Op::Intersect(_) | Op::Detail { .. } => true,
             Op::Copies { join, at, .. } => *join && at.len() > 1,
             Op::Shape(_) | Op::Group(_) => false,
         })
@@ -232,7 +256,7 @@ fn arrange(steps: Vec<Step>, root: usize) -> Result<Recipe, Vec<Issue>> {
         match &mut s.op {
             Op::Shape(_) => {}
             Op::Union(c) | Op::Subtract(c) | Op::Intersect(c) | Op::Group(c) => c.iter_mut().for_each(|c| *c = place[*c]),
-            Op::Copies { of, .. } => *of = place[*of],
+            Op::Copies { of, .. } | Op::Detail { of, .. } => *of = place[*of],
         }
         let mut hash = Fnv(s.hash);
         s.op.uses().iter().for_each(|c| hash.bytes(&out[*c].hash.to_le_bytes()));
@@ -243,6 +267,9 @@ fn arrange(steps: Vec<Step>, root: usize) -> Result<Recipe, Vec<Issue>> {
         };
         if let Op::Copies { at, .. } = &s.op {
             count = count.map(|c| c.saturating_mul(at.len() as u64));
+        }
+        if let Op::Detail { how, .. } = &s.op {
+            count[1] = how.triangles(count[1]);
         }
         let most = if matches!(s.op, Op::Shape(_)) { MOST_IN_SHAPE } else { MOST_TRIANGLES };
         for (what, n, most, instead) in [("shapes", count[0], MOST_SHAPES, "copies"), ("triangles", count[1], most, "`segments` or copies")] {
@@ -256,7 +283,7 @@ fn arrange(steps: Vec<Step>, root: usize) -> Result<Recipe, Vec<Issue>> {
     let mut hash = Fnv::default();
     hash.word(VERSION);
     hash.bytes(&out[out.len() - 1].hash.to_le_bytes());
-    Ok(Recipe { steps: out, hash: hash.0, notes })
+    Ok(Recipe { steps: out, hash: hash.0, notes, wear: None, levels: Vec::new() })
 }
 
 fn step(name: &str, json: &Json, all: &[(String, Json)], names: &FastMap<&str, usize>, r: &mut Reading) -> Option<Step> {
@@ -268,15 +295,15 @@ fn step(name: &str, json: &Json, all: &[(String, Json)], names: &FastMap<&str, u
     let op = match f.get("op") {
         Some(Json::Text(t)) => t.as_str(),
         _ => {
-            f.fail(format!("a step needs `op`, which is one of {} and {}", list(&SHAPES), list(&OPS)));
+            f.fail(format!("a step needs `op`, which is one of {}, {} and {}", list(&SHAPES), list(&OPS), list(&DETAILS)));
             return None;
         }
     };
-    if !SHAPES.contains(&op) && !OPS.contains(&op) {
-        let near = nearest(op, SHAPES.into_iter().chain(OPS));
+    if !SHAPES.contains(&op) && !OPS.contains(&op) && !DETAILS.contains(&op) {
+        let near = nearest(op, SHAPES.into_iter().chain(OPS).chain(DETAILS));
         f.fail(match near {
             Some(n) => format!("there is no op \"{op}\"; did you mean \"{n}\"?"),
-            None => format!("there is no op \"{op}\"; use one of {} and {}", list(&SHAPES), list(&OPS)),
+            None => format!("there is no op \"{op}\"; use one of {}, {} and {}", list(&SHAPES), list(&OPS), list(&DETAILS)),
         });
         return None;
     }
@@ -285,10 +312,23 @@ fn step(name: &str, json: &Json, all: &[(String, Json)], names: &FastMap<&str, u
     let mut f = Fields::new(r, &format!("{article} {op}"), "", map);
     f.get("op");
     let steps = Steps { all, names };
-    let op = if SHAPES.contains(&op) { Op::Shape(shape(op, &mut f)) } else { combine(op, &mut f, &steps) };
+    let op = if SHAPES.contains(&op) {
+        Op::Shape(shape(op, &mut f))
+    } else if DETAILS.contains(&op) {
+        Op::Detail { of: steps.one(&mut f, "of"), how: detail::read(op, &mut f) }
+    } else {
+        combine(op, &mut f, &steps)
+    };
     let place = placing(&mut f);
     let part = f.name("part");
-    let faces = if let Op::Shape(s) = &op { faces(&mut f, s) } else { vec![] };
+    let faces = match &op {
+        Op::Shape(s) => faces(&mut f, || match s.triangles() {
+            n if n <= MOST_IN_SHAPE => s.source().map(|s| s.faces.iter().map(|f| f.1 as u8).collect()).unwrap_or_default(),
+            _ => vec![],
+        }),
+        Op::Detail { how, .. } if !how.faces().is_empty() => faces(&mut f, || FACES.iter().enumerate().filter(|n| how.faces().contains(n.1)).map(|n| n.0 as u8).collect()),
+        _ => vec![],
+    };
     let uv = uv(&mut f);
     let crease = f.get("crease").is_some().then(|| f.number("crease", None, Is::Within(0.0, 180.0)));
     f.done();
@@ -310,7 +350,7 @@ fn placing(f: &mut Fields) -> Affine {
     Affine::at(at).after(&Affine::turned(turn)).after(&Affine::scaled(scale))
 }
 
-fn faces(f: &mut Fields, shape: &Shape) -> Vec<(u8, String)> {
+fn faces(f: &mut Fields, has: impl FnOnce() -> Vec<u8>) -> Vec<(u8, String)> {
     let map = match f.get("faces") {
         None => return vec![],
         Some(Json::Map(m)) => m,
@@ -323,10 +363,7 @@ fn faces(f: &mut Fields, shape: &Shape) -> Vec<(u8, String)> {
     if !f.r.issues.is_empty() {
         return vec![];
     }
-    let has: Vec<u8> = match shape.triangles() {
-        n if n <= MOST_IN_SHAPE => shape.source().map(|s| s.faces.iter().map(|f| f.1).collect()).unwrap_or_default(),
-        _ => vec![],
-    };
+    let has = has();
     let mut names: Vec<&str> = has.iter().map(|i| FACES[*i as usize]).collect();
     names.dedup();
     let mut out: Vec<(u8, String)> = Vec::new();

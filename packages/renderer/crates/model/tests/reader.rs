@@ -18,7 +18,7 @@ fn a_recipe_as_a_whole() {
     let nodes = r#""nodes":{"wall":{"op":"box","size":[1,1,1]}}"#;
     assert_eq!(of(&format!(r#""v":2,"root":"wall",{nodes}"#)), r#"a recipe needs `"v": 1`, the version of its format"#);
     assert_eq!(of(&format!(r#""v":1,"root":"wal",{nodes}"#)), r#"`root` is "wal", but there is no such step; did you mean `wall`?"#);
-    assert!(of(r#""v":1,"root":"a","steps":{}"#).contains("has no `steps`; it takes `v`, `root` and `nodes`"));
+    assert!(of(r#""v":1,"root":"a","steps":{}"#).contains("has no `steps`; it takes `v`, `root`, `nodes`, `wear` and `levels`"));
     assert!(told("[1]").contains("a recipe is an object with"));
     assert!(told("{\n\"v\":1,\n}").ends_with("(line 3)"));
     assert!(told(r#"{"v":1,"v":1}"#).contains("\"v\" is given twice"));
@@ -45,7 +45,26 @@ fn a_step_that_uses_others() {
     assert_eq!(step(r#""op":"group","of":["a"]"#), "`a`: it uses itself: a uses a");
     assert_eq!(step(r#""op":"array","of":"b","count":0,"step":[1,0,0]"#), "`a`: `count` must be a whole number from 1 to 100000, but it is 0");
     let flat = r#"{"v":1,"root":"a","nodes":{"a":{"op":"subtract","from":"b","cut":["c"]},"b":{"op":"box","size":[1,1,1]},"c":{"op":"plane","size":[1,1]}}}"#;
-    assert_eq!(told(flat), "`c`: this can't be cut or joined: it is flat, so it has no inside; use a thin box or cylinder");
+    assert_eq!(told(flat), "`c`: this can't be cut or joined: it is flat, so it has no inside; use a thin box or cylinder, or `solidify` it first");
+}
+
+#[test]
+fn a_detail() {
+    let of = |rest: &str| step(&format!(r#""of":"b",{rest}"#));
+    assert_eq!(of(r#""op":"bevel","width":0.1,"on":["lid"]"#), "`a`: `on` names the part \"lid\", but nothing inside has it; no step inside names a `part`");
+    assert!(of(r#""op":"bevel","radius":0.1"#).contains("a bevel needs `width`"));
+    assert_eq!(of(r#""op":"bevel","width":0.1,"between":["x"]"#), "`a`: `between` takes the names of two parts, and doesn't go with `on`");
+    assert_eq!(of(r#""op":"inset","width":0.1,"depth":0"#), "`a`: `depth` can't be 0: above it goes in, below it stands out");
+    assert_eq!(of(r#""op":"bend","angle":90,"axis":"x","towards":"x""#), "`a`: `towards` must be another axis than `axis`, the one it runs along");
+    assert_eq!(of(r#""op":"twist","angle":90,"from":1,"to":0"#), "`a`: `to` must be above `from`, but they are 0 and 1");
+    assert_eq!(of(r#""op":"simplify""#), "`a`: it needs `triangles`, how many to keep at most, or `error`, how far the surface may move, or both");
+    assert_eq!(of(r#""op":"solidify","thickness":0.1"#), "`a`: it is solid already; `shell` makes one hollow");
+    assert_eq!(of(r#""op":"displace","size":0.1,"amount":0.1,"slope":[40,10]"#), "`a`: `slope` is from and to in degrees, where 0 faces up and 90 is a wall; the second must be larger");
+    let flat = r#"{"v":1,"root":"a","nodes":{"a":{"op":"shell","of":"b","thickness":0.1},"b":{"op":"plane","size":[1,1]}}}"#;
+    assert_eq!(told(flat), "`a`: it needs a solid, and `b` is none: it is flat, so it has no inside; use a thin box or cylinder, or `solidify` it first");
+    let whole = |rest: &str| told(&format!(r#"{{"v":1,"root":"b",{rest},"nodes":{{"b":{{"op":"box","size":[1,1,1]}}}}}}"#));
+    assert_eq!(whole(r#""levels":[0.2,0.5]"#), "`levels` must be a list of 1 to 4 shares of the triangles between 0 and 1, each smaller than the one before, such as [0.5, 0.2, 0.05]");
+    assert_eq!(whole(r#""wear":0"#), "`wear` must be a number between 0.000001 and 1000000, but it is 0");
 }
 
 #[test]

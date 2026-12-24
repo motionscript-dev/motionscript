@@ -1,0 +1,363 @@
+//! Detail steps on random models: what comes out is closed, about the size it should be, and has nothing sticking out.
+//! `CASES` sets how many per family and `SEED` the first.
+
+mod common;
+
+use common::{distance, open_edges, winding};
+use ms_model::cases::{DETAILS, RECIPES, Rng, detail, recipe};
+use ms_model::math::*;
+use ms_model::{Built, Mesh, build};
+use std::collections::HashMap;
+
+fn get(k: &str, or: u64) -> u64 {
+    std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(or)
+}
+
+struct Tris {
+    at: Vec<[D3; 3]>,
+    bounds: Bounds,
+}
+
+impl Tris {
+    fn of(m: &Mesh) -> Tris {
+        let p = |i: u32| m.positions[i as usize].map(|v| v as f64);
+        let at: Vec<[D3; 3]> = m.indices.chunks_exact(3).map(|t| [p(t[0]), p(t[1]), p(t[2])]).collect();
+        let bounds = Bounds::of(at.iter().flatten());
+        Tris { at, bounds }
+    }
+
+    fn volume(&self) -> f64 {
+        self.at.iter().map(|[a, b, c]| dot(*a, cross(*b, *c)) / 6.0).sum()
+    }
+
+    fn area(&self) -> f64 {
+        self.at.iter().map(|t| len(normal(t)) / 2.0).sum()
+    }
+
+    /// Edges where the surface turns by more than `angle`.
+    fn sharp(&self, angle: f64) -> Vec<[D3; 2]> {
+        let key = |p: D3| p.map(|v| (v as f32 + 0.0).to_bits());
+        let mut sides: HashMap<_, Vec<usize>> = HashMap::new();
+        for (t, c) in self.at.iter().enumerate() {
+            (0..3).for_each(|k| sides.entry((key(c[k]), key(c[(k + 1) % 3]))).or_default().push(t));
+        }
+        let mut out = Vec::new();
+        for (t, c) in self.at.iter().enumerate() {
+            for k in 0..3 {
+                let (a, b) = (c[k], c[(k + 1) % 3]);
+                let n = unit(normal(c));
+                if n != [0.0; 3] && sides.get(&(key(b), key(a))).is_some_and(|o| o.iter().any(|o| *o != t && dot(n, unit(normal(&self.at[*o]))) < cos_deg(angle))) {
+                    out.push([a, b]);
+                }
+            }
+        }
+        out
+    }
+}
+
+fn normal([a, b, c]: &[D3; 3]) -> D3 {
+    cross(sub(*b, *a), sub(*c, *a))
+}
+
+fn to_edge(p: D3, [a, b]: [D3; 2]) -> f64 {
+    let ab = sub(b, a);
+    let t = (dot(sub(p, a), ab) / dot(ab, ab).max(1e-300)).clamp(0.0, 1.0);
+    len(sub(p, add(a, mul(ab, t))))
+}
+
+/// The same recipe with one more step at its end.
+fn then(text: &str, step: &str) -> String {
+    let (head, tail) = text.split_once(r#""nodes":{"#).unwrap();
+    format!(r#"{}"nodes":{{"last":{{{step},"of":"root"}},{tail}"#, head.replace(r#""root":"root""#, r#""root":"last""#))
+}
+
+/// What must hold for any mesh.
+fn sound(m: &Mesh) -> Result<(), String> {
+    let open = open_edges(&m.positions, &m.indices);
+    if open > 0 {
+        return Err(format!("{open} open edges"));
+    }
+    if m.normals.iter().any(|n| (n.iter().map(|v| v * v).sum::<f32>() - 1.0).abs() > 1e-3) || m.uvs.iter().flatten().any(|v| !v.is_finite()) {
+        let i = m.normals.iter().position(|n| (n.iter().map(|v| v * v).sum::<f32>() - 1.0).abs() > 1e-3);
+        return Err(format!("a bad normal or uv, {:?}", i.map(|i| (m.normals[i], m.positions[i]))));
+    }
+    Ok(())
+}
+
+fn made(text: &str) -> Result<Built, String> {
+    build(text).map_err(|e| format!("refused: {}", e[0]))
+}
+
+/// How a bevel turned out: its fins, and what else is wrong.
+fn bevel(text: &str, before: &Tris, width: f64, seed: u64, how: &str, turns: &str) -> Result<usize, String> {
+    let b = made(&then(text, &format!(r#""op":"bevel","width":{width}{how},"edges":"{turns}""#)))?;
+    sound(&b.mesh)?;
+    let after = Tris::of(&b.mesh);
+    if after.at.is_empty() {
+        return if before.volume() < 1e-3 * before.bounds.size().powi(3) { Ok(0) } else { Err("nothing left".into()) };
+    }
+    let edges = before.sharp(29.0);
+    let length = edges.iter().map(|[a, b]| len(sub(*a, *b))).sum::<f64>() / 2.0;
+    let most = length * width * width * 1.5 + before.area() * width * 0.02 + 1e-9;
+    let change = after.volume() - before.volume();
+    if change.abs() > most || turns == "convex" && change > most * 0.05 || turns == "concave" && change < -most * 0.05 {
+        return Err(format!("the volume changed by {change}, and {most} is the most it could"));
+    }
+    let mut r = Rng::new(seed ^ 0x99);
+    // Nothing of a convex bevel lies outside what was there, and nothing of a fillet inside it.
+    let near = width * 0.03 + before.bounds.size() * 1e-6;
+    let mut out: f64 = 0.0;
+    if turns != "all" {
+        for _ in 0..150 {
+            let t = after.at[r.below(after.at.len() as u32) as usize];
+            let (mut u, mut v) = (r.unit(), r.unit());
+            if u + v > 1.0 {
+                (u, v) = (1.0 - u, 1.0 - v);
+            }
+            let p = add(t[0], add(mul(sub(t[1], t[0]), u), mul(sub(t[2], t[0]), v)));
+            if (winding(&before.at, p) > 0.5) != (turns == "convex") {
+                out = out.max(distance(&before.at, p));
+            }
+        }
+    }
+    if out > near {
+        return Err(format!("a point sticks out by {:.3} of the width", out / width));
+    }
+    // Away from the edges nothing changes.
+    let mut wrong = 0;
+    for _ in 0..100 {
+        let p = std::array::from_fn(|k| r.range(before.bounds.lo[k], before.bounds.hi[k]));
+        if edges.iter().all(|e| to_edge(p, *e) > 4.5 * width) && (winding(&before.at, p) > 0.5) != (winding(&after.at, p) > 0.5) && distance(&before.at, p) > near {
+            wrong += 1;
+        }
+    }
+    if wrong > 0 {
+        return Err(format!("{wrong} samples far from any edge changed"));
+    }
+    Ok(b.report.fins)
+}
+
+fn bevels(f: u32) {
+    let (per, first) = (get("CASES", 12), get("SEED", 0));
+    let (mut failed, mut fins, mut finned) = (Vec::new(), 0, 0);
+    for seed in first..first + per {
+        let text = recipe(f, seed);
+        let before = Tris::of(&build(&text).unwrap().mesh);
+        if before.at.is_empty() {
+            continue;
+        }
+        let mut r = Rng::new(seed ^ 0xbe7e1);
+        let width = before.bounds.size() * [0.004, 0.01, 0.03][r.below(3) as usize];
+        let how = format!(r#","segments":{},"profile":{}"#, 1 + r.below(4), [0.0, 0.6, 1.0, 1.0][r.below(4) as usize]);
+        let turns = ["convex", "concave", "all"][r.below(3) as usize];
+        if let Ok(to) = std::env::var("DUMP") {
+            std::fs::write(format!("{to}/{f}-{seed}.json"), then(&text, &format!(r#""op":"bevel","width":{width}{how},"edges":"{turns}""#))).unwrap();
+        }
+        match bevel(&text, &before, width, seed, &how, turns) {
+            Ok(n) => {
+                fins += n;
+                finned += (n > 0) as usize;
+                if n > 0 {
+                    println!("  fins {} #{seed}: {n} width {width:.4}{how} {turns}", RECIPES[f as usize]);
+                }
+            }
+            Err(e) => failed.push(format!("{} #{seed}: {e}\n  width {width}{how} {turns}", RECIPES[f as usize])),
+        }
+    }
+    println!("{} | {per} | {} failed | {fins} fins in {finned}", RECIPES[f as usize], failed.len());
+    failed.iter().take(12).for_each(|f| println!("  {f}"));
+    assert!(failed.is_empty() && fins == 0);
+}
+
+macro_rules! families {
+    ($($name:ident $f:literal)*) => { mod bevels { $(#[test] fn $name() { super::bevels($f) })* } };
+}
+families! {
+    every_shape_any_scale 0
+    flush_arrays 1
+    touching_rings 2
+    mirrored_halves 3
+    copies_along_a_curve 4
+    steps_used_twice 5
+    looks 6
+}
+
+/// A detail step on its own, on a random model, held against what it says it does.
+fn step(kind: u32, f: u32, seed: u64) -> Result<(), String> {
+    let text = recipe(f, seed);
+    let before = Tris::of(&made(&text)?.mesh);
+    let (volume, size) = (before.volume(), before.bounds.size());
+    if before.at.is_empty() || volume < 1e-3 * size.powi(3) {
+        return Ok(());
+    }
+    let mut r = Rng::new(seed ^ 0x57e9);
+    let how = detail(&mut r, kind, size);
+    if let Ok(to) = std::env::var("DUMP") {
+        std::fs::write(format!("{to}/{kind}-{f}-{seed}.json"), then(&text, &how)).unwrap();
+    }
+    let b = match made(&then(&text, &how)) {
+        Ok(b) => b,
+        // Said to be impossible, with what to do about it.
+        Err(e) if e.contains("the inside of the bend") => return Ok(()),
+        Err(e) => return Err(e + "\n  " + &how),
+    };
+    let after = Tris::of(&b.mesh);
+    let field = |k: &str| how.split(&format!("\"{k}\":")).nth(1).and_then(|v| v.split(',').next()).and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
+    let change = after.volume() - volume;
+    let area = before.area();
+    let (low, high) = match kind {
+        0 => (-area * field("width"), area * field("width")),
+        1 if field("depth") > 0.0 => (-area * field("depth") * 1.01, 1e-6 * volume),
+        1 => (-1e-6 * volume, -area * field("depth") * 1.01),
+        2 => (-volume, 1e-6 * volume),
+        3 => (-volume, 0.5 * volume),
+        4 => (-1e-4 * volume, 1e-4 * volume),
+        // Of what is far from the axis more changes.
+        5 => (-volume, 1.5 * volume),
+        6 => (-0.04 * volume, 0.04 * volume),
+        7 => (-0.9 * volume, 1.3 * volume),
+        8 => (-1.7 * area * field("amount"), 1.7 * area * field("amount")),
+        _ => (-area * field("error"), area * field("error")),
+    };
+    let say = |what: String| Err(format!("{what}\n  {how}"));
+    sound(&b.mesh).or_else(&say)?;
+    if !(low - 1e-4 * volume..=high + 1e-4 * volume).contains(&change) {
+        return say(format!("the volume changed by {change}, and from {low} to {high} is right"));
+    }
+    if b.report.fins > 0 {
+        return say(format!("{} fins", b.report.fins));
+    }
+    let mut r = Rng::new(seed ^ 0x99);
+    // A wall much thinner than asked is said to be, and how thin.
+    let thin = b.notes.iter().find_map(|n| n.message.split("down to ").nth(1)?.split(':').next()?.parse::<f64>().ok());
+    let wall = thin.map_or(0.9 * field("thickness"), |t| t - 1e-3).min(0.9 * field("thickness")) - size * 1e-5;
+    let inside = |t: &Tris, p: D3| winding(&t.at, p) > 0.5;
+    for _ in 0..80 {
+        let p = std::array::from_fn(|k| r.range(before.bounds.lo[k], before.bounds.hi[k]));
+        let (was, is, far) = (inside(&before, p), inside(&after, p), distance(&before.at, p));
+        let tiny = size * 1e-5;
+        let wrong = match kind {
+            1 => is != was && (far > field("depth").abs() * 1.01 + tiny || is == (field("depth") > 0.0) && far > tiny),
+            // Within the wall and nowhere else.
+            2 => far > tiny && (is && !was || was && !is && far < wall),
+            4 => is != was && far > tiny,
+            8 => is != was && far > 1.8 * field("amount"),
+            9 => is != was && far > 1.1 * field("error") + tiny,
+            _ => false,
+        };
+        if wrong {
+            return say(format!("{p:?} was {was} and is {is}, {far} from the surface"));
+        }
+    }
+    Ok(())
+}
+
+fn steps(kind: u32) {
+    let (per, first) = (get("CASES", 12), get("SEED", 0));
+    let failed: Vec<String> = (first..first + per).flat_map(|s| (0..7).map(move |f| (f, s))).filter_map(|(f, s)| step(kind, f, s).err().map(|e| format!("{kind}-{f}-{s}: {e}"))).collect();
+    println!("step {kind} | {} | {} failed", per * 7, failed.len());
+    failed.iter().take(12).for_each(|f| println!("  {f}"));
+    assert!(failed.is_empty());
+}
+
+fn mixed(f: u32) {
+    let (per, first) = (6 * get("CASES", 12), get("SEED", 0));
+    let mut failed = Vec::new();
+    for seed in first..first + per {
+        let text = recipe(f, seed);
+        if let Ok(to) = std::env::var("DUMP") {
+            std::fs::write(format!("{to}/{f}-{seed}.json"), &text).unwrap();
+        }
+        match made(&text) {
+            Ok(b) => {
+                let fins = b.report.fins;
+                if let Err(e) = sound(&b.mesh).and(if fins > 0 { Err(format!("{fins} fins")) } else { Ok(()) }) {
+                    failed.push(format!("{f}-{seed}: {e}"));
+                }
+            }
+            Err(e) if e.contains("the inside of the bend") => {}
+            Err(e) => failed.push(format!("{f}-{seed}: {e}")),
+        }
+    }
+    println!("{} | {per} | {} failed", RECIPES[f as usize], failed.len());
+    failed.iter().take(12).for_each(|f| println!("  {f}"));
+    assert!(failed.is_empty());
+}
+
+macro_rules! steps {
+    ($($name:ident $k:literal)*) => { mod one { $(#[test] fn $name() { super::steps($k) })* } };
+}
+steps! { bevel 0 inset 1 shell 2 subdivide_smooth 3 subdivide_flat 4 bend 5 twist 6 taper 7 displace 8 simplify 9 }
+
+#[test]
+fn one_after_another() {
+    assert_eq!(DETAILS, 10);
+    mixed(7);
+}
+
+#[test]
+fn inside_of_cuts() {
+    mixed(8);
+}
+
+/// Along a line over a box's top, how much each corner near it wears.
+fn worn(segments: u32, radius: f64) -> Vec<(f64, [f32; 2])> {
+    let text = format!(r#"{{"v":1,"root":"a","wear":{radius},"nodes":{{"a":{{"op":"box","size":[2,1,2],"segments":{segments}}}}}}}"#);
+    let m = made(&text).unwrap().mesh;
+    sound(&m).unwrap();
+    assert_eq!(m.wear.len(), m.positions.len());
+    let on = |p: &[f32; 3], n: &[f32; 3]| n[1] > 0.9 && p[2].abs() < 0.5;
+    (0..m.wear.len()).filter(|i| on(&m.positions[*i], &m.normals[*i])).map(|i| (1.0 - m.positions[i][0].abs() as f64, m.wear[i])).collect()
+}
+
+#[test]
+fn wear_is_the_same_however_fine_the_triangles_are() {
+    let mean = |of: &[(f64, [f32; 2])], from: f64, to: f64| {
+        let v: Vec<f64> = of.iter().filter(|w| (from..to).contains(&w.0)).map(|w| w.1[0] as f64).collect();
+        assert!(!v.is_empty(), "no corners from {from} to {to}");
+        v.iter().sum::<f64>() / v.len() as f64
+    };
+    for radius in [0.1, 0.2] {
+        let all: Vec<_> = [1, 7, 60].map(|s| worn(s, radius)).into();
+        let edges: Vec<f64> = all.iter().map(|w| mean(w, -1e-9, 1e-6)).collect();
+        println!("radius {radius}: edges {edges:?}");
+        assert!(edges.iter().all(|e| (0.68..0.82).contains(e) && (e - edges[2]).abs() < 0.05));
+        assert!(all.iter().all(|w| w.iter().all(|(far, w)| w[1] < 0.02 && (*far < radius || w[0] == 0.0))));
+    }
+}
+
+#[test]
+fn wear_tells_edges_from_creases() {
+    let l = r#"{"v":1,"root":"a","wear":0.1,"nodes":{"a":{"op":"union","of":["b","c"]},"b":{"op":"box","size":[2,1,1]},"c":{"op":"box","size":[1,2,1],"at":[-0.5,0.5,0]}}}"#;
+    let m = made(l).unwrap().mesh;
+    let near = |x: f32, y: f32| m.positions.iter().zip(&m.wear).filter(|(p, _)| (p[0] - x).abs() < 1e-3 && (p[1] - y).abs() < 1e-3 && p[2].abs() < 0.3).map(|w| *w.1).collect::<Vec<_>>();
+    let (edge, crease) = (near(1.0, 0.5), near(0.0, 0.5));
+    println!("edge {:?} crease {:?}", edge[0], crease[0]);
+    assert!(!edge.is_empty() && edge.iter().all(|w| w[0] > 0.65 && w[1] < 0.02), "{edge:?}");
+    assert!(!crease.is_empty() && crease.iter().all(|w| w[1] > 0.65 && w[0] < 0.02), "{crease:?}");
+}
+
+#[test]
+fn levels_get_simpler_and_say_how_far_they_are_off() {
+    let mut text = include_str!("../examples/recipes/flange-bevel.json").to_string();
+    text.insert_str(text.find("\"nodes\"").unwrap(), "\"levels\":[0.5,0.25],");
+    let m = made(&text).unwrap().mesh;
+    let full = Tris::of(&m);
+    assert_eq!(m.levels.len(), 2);
+    let mut last = m.indices.len();
+    for l in &m.levels {
+        assert!(l.indices.len() * 100 <= last * 51 && l.error > 0.0);
+        last = l.indices.len();
+        assert_eq!(l.groups.iter().map(|g| g.count as usize).sum::<usize>(), last);
+        let mut simple = m.clone();
+        (simple.indices, simple.groups) = (l.indices.clone(), l.groups.clone());
+        simple.levels.clear();
+        sound(&simple).unwrap();
+        let level = Tris::of(&simple);
+        let parts = |m: &ms_model::Mesh| m.groups.iter().map(|g| g.part).collect::<Vec<_>>();
+        assert_eq!(parts(&simple), parts(&m));
+        let farthest = m.positions.iter().step_by(97).map(|p| distance(&level.at, p.map(|v| v as f64))).fold(0.0, f64::max);
+        assert!(farthest <= l.error as f64 * 1.001 + 1e-6, "{farthest} but it says {}", l.error);
+        assert!((level.volume() - full.volume()).abs() < 0.03 * full.volume());
+    }
+}

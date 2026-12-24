@@ -25,3 +25,8 @@ mirrored halves: 7466d10afc1836af ab4407a7ea94eb78 4f6bb7c2ddbaff00
 copies along a curve: 0b6d393aa1cc8b77 ea96ed9e1610de9e f90d85cb4f9dc610
 steps used twice: aa9447c5cac8f1a4 c1b33cd26648f0f2 475913e2ad476ccb
 looks: 502df96d40c7b916 234e2367193ea88e 610871c89fc8129d
+details one after another: 755fd664f7c3c05d dc92f9dcd13d13a3 376b4113126f75f6
+details inside of cuts: e03beb86db90b801 3a97b9fc5c7a581c 2154dca1ca55a63c
+facade-bevel 22148b6b06dec9249ab708023636b768 f7fbb77d88b5611f51249de9bf19905e
+window d3c9e798eb7bc9617cb34f3e8f7f39c4 ad8e6a43ee58052197ec8671c523d854
+machine-part aae3e6b463673d92bb055d3050fa8fe6 0da46b1a9faf5ee45cc2bb855034ac58

@@ -57,6 +57,10 @@ pub fn unit(a: D3) -> D3 {
     let l = len(a);
     if l > 0.0 { mul(a, 1.0 / l) } else { [0.0; 3] }
 }
+/// `a` with a length of one, or `or`, or up, if it has no direction: a normal has to point somewhere.
+pub fn unit_or(a: D3, or: D3) -> D3 {
+    [unit(a), unit(or), [0.0, 1.0, 0.0]].into_iter().find(|n| *n != [0.0; 3]).unwrap()
+}
 pub fn lerp(a: D3, b: D3, t: f64) -> D3 {
     [0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * t)
 }
@@ -146,6 +150,12 @@ impl Affine {
         let y = self.column(1);
         let y = unit(sub(y, mul(x, dot(x, y))));
         Affine::columns(x, y, cross(x, y), self.at)
+    }
+
+    /// If it keeps every length.
+    pub fn is_rigid(&self) -> bool {
+        let c = [0, 1, 2].map(|i| self.column(i));
+        (0..3).all(|i| (dot(c[i], c[i]) - 1.0).abs() < 1e-9 && dot(c[i], c[(i + 1) % 3]).abs() < 1e-9)
     }
 
     /// If it only turns by quarters, mirrors and moves: that turn, exactly.

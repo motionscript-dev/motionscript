@@ -293,8 +293,17 @@ fn moved(mut s: Solid, by: [i32; 3]) -> Solid {
 }
 
 /// Whole recipes, one family for each thing the hand-made cases don't reach.
-pub const RECIPES: [&str; 7] =
-    ["every shape, any scale", "flush arrays", "touching rings", "mirrored halves", "copies along a curve", "steps used twice", "looks"];
+pub const RECIPES: [&str; 9] = [
+    "every shape, any scale",
+    "flush arrays",
+    "touching rings",
+    "mirrored halves",
+    "copies along a curve",
+    "steps used twice",
+    "looks",
+    "details one after another",
+    "details inside of cuts",
+];
 
 /// Two decimals, as people write: so numbers often agree.
 fn n(v: f64) -> f64 {
@@ -376,6 +385,33 @@ fn joined(op: &str, of: &[String]) -> String {
     }
 }
 
+/// A detail step for a model about as large as `size`.
+pub fn detail(r: &mut Rng, kind: u32, size: f64) -> String {
+    let mut v = |lo: f64, hi: f64| size * r.range(lo, hi);
+    let (a, b) = (v(0.005, 0.04), v(0.01, 0.08));
+    let axis = ["x", "y", "z"][r.below(3) as usize];
+    match kind {
+        0 => {
+            let edges = ["all", "convex", "concave"][r.below(3) as usize];
+            format!(r#""op":"bevel","width":{a},"segments":{},"profile":{},"edges":"{edges}""#, 1 + r.below(4), n(r.unit()))
+        }
+        1 => format!(r#""op":"inset","width":{b},"depth":{}{}"#, if r.below(2) == 0 { a } else { -a }, ["", r#","facing":[0,1,0]"#][r.below(2) as usize]),
+        2 => format!(r#""op":"shell","thickness":{a}"#),
+        3 => format!(r#""op":"subdivide","levels":{},"sharp":{}"#, 1 + r.below(2), [180, 40][r.below(2) as usize]),
+        4 => format!(r#""op":"subdivide","levels":{},"smooth":false"#, 1 + r.below(2)),
+        5 => format!(r#""op":"bend","axis":"{axis}","angle":{}"#, r.below(60) as i32 - 30),
+        6 => format!(r#""op":"twist","axis":"{axis}","angle":{}"#, r.below(300) as i32 - 150),
+        7 => format!(r#""op":"taper","axis":"{axis}","factor":[{},{}]"#, n(r.range(0.3, 1.5)), n(r.range(0.3, 1.5))),
+        8 => {
+            let kind = ["value", "ridged", "cellular"][r.below(3) as usize];
+            let mask = ["", r#","above":0,"fade":0.1"#, r#","slope":[0,60]"#][r.below(3) as usize];
+            format!(r#""op":"displace","noise":"{kind}","size":{},"amount":{a},"detail":{},"seed":{}{mask}"#, 8.0 * b, size * 0.05, r.below(99))
+        }
+        _ => format!(r#""op":"simplify","error":{}"#, a * 0.1),
+    }
+}
+pub const DETAILS: u32 = 10;
+
 pub fn recipe(family: u32, seed: u64) -> String {
     let r = &mut Rng::new(seed * 64 + 32 + family as u64);
     let mut nodes: Vec<(String, String)> = Vec::new();
@@ -448,6 +484,20 @@ pub fn recipe(family: u32, seed: u64) -> String {
             }
             put("root", joined("union", &names[names.len() - 2..]));
         }
+        7 | 8 => {
+            put("a", any_shape(r, 1.0) + r#","part":"a""#);
+            put("b", any_shape(r, 0.7) + &placed(r, 0.8));
+            let mut last = put("both", joined(OPS[r.below(4) as usize], &["a".into(), "b".into()]));
+            for i in 0..2 {
+                let kind = r.below(DETAILS);
+                last = put(&format!("d{i}"), detail(r, kind, 2.0) + &format!(r#","of":"{last}""#));
+                if family == 8 {
+                    put(&format!("c{i}"), any_shape(r, 0.6) + &placed(r, 0.8));
+                    last = put(&format!("e{i}"), joined(OPS[r.below(5) as usize], &[last, format!("c{i}")]));
+                }
+            }
+            put("root", joined("union", &[last]));
+        }
         _ => {
             let looks = ["", r#","uv":"box""#, r#","uv":{"map":"cylinder","size":[1,0.5]}"#, r#","uv":{"map":"plane","axis":"y","size":2}"#, r#","crease":40"#, r#","crease":180,"uv":"box""#];
             let look = |r: &mut Rng| format!(r#"{},"part":"p{}""#, looks[r.below(6) as usize], r.below(4));
@@ -460,7 +510,12 @@ pub fn recipe(family: u32, seed: u64) -> String {
         }
     }
     let body: Vec<String> = nodes.iter().map(|(n, b)| format!(r#""{n}":{{{b}}}"#)).collect();
-    format!(r#"{{"v":1,"root":"root","nodes":{{{}}}}}"#, body.join(","))
+    let extra = match (family, seed % 3) {
+        (7, 1) => r#""wear":0.1,"#,
+        (7, 2) => r#""levels":[0.5,0.2],"#,
+        _ => "",
+    };
+    format!(r#"{{"v":1,"root":"root",{extra}"nodes":{{{}}}}}"#, body.join(","))
 }
 
 /// Of what a case makes: the hand-made families first, then the recipes.
