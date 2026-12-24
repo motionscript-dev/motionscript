@@ -7,7 +7,8 @@ import { hasSource, shaderOptions, type StageShader3D } from "@/components/modul
 import { optionalColor, optionalNumber } from "@/components/modules/three-entries";
 import { shaderSource3D } from "@/render3d/shader";
 import type { PostEffect3D } from "@/render3d/scene-settings";
-import { STAGE_POST_FIELDS } from "./stage-kinds3d";
+import { fitting3D } from "@/render3d/fits3d";
+import { STAGE_FIELD_FITS, STAGE_POST_FIELDS, STAGE_POST_TYPES } from "./stage-kinds3d";
 
 /** A 3D stage's post passes as one entry: a list of differently shaped items, run in the order given. */
 
@@ -71,9 +72,15 @@ function lerpPost(from: PostEntryValue3D, to: PostEntryValue3D, t: number): Post
     return out;
 }
 
+/** A wrong value of a pass is its default, and what is no pass is left out. */
+function resolvePost(post: PostEntryValue3D): PostEntryValue3D {
+    const passes = postList(post).filter((pass) => typeof pass === "object" && pass !== null).map((pass) => fitting3D(STAGE_FIELD_FITS, pass));
+    return Array.isArray(post) ? passes : passes[0];
+}
+
 /** The `post` entry: no passes by default. */
 export function postEntry(): Type<PostEntryValue3D> {
-    return Types.custom<PostEntryValue3D>(undefined, { lerp: lerpPost, kind: "post3d" });
+    return Types.custom<PostEntryValue3D>(undefined, { resolve: resolvePost, lerp: lerpPost, kind: "post3d" });
 }
 
 /** Pass `pass` of the list, its own fields moving from where they stand. */
@@ -105,6 +112,7 @@ export function postToFrame(post: PostEntryValue3D, index: number, fields: Reado
 /** The passes as the scene records them: a document's shader pass given the form a builder makes. */
 export function postData(post: PostEntryValue3D): PostEffect3D[] {
     return postList(post).flatMap((pass): PostEffect3D[] => {
+        if (!STAGE_POST_TYPES.includes(pass.type)) return [];
         if (pass.type !== "shader") return [pass];
         if ("contract" in pass && !Array.isArray(pass.textures)) return [pass];
         const shader = pass as unknown as StageShader3D;

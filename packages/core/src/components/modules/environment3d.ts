@@ -6,7 +6,8 @@ import { shaderSource3D } from "@/render3d/shader";
 import type { EnvironmentData3D } from "@/render3d/scene-settings";
 import type { Lit3D } from "@/components/modules/lights3d";
 import { lerpStudio3D, studioData3D, type StudioOptions3D } from "@/render3d/studio";
-import { STAGE_ENVIRONMENT_TYPES } from "./stage-kinds3d";
+import { fitting3D } from "@/render3d/fits3d";
+import { fittingPanels3D, STAGE_ENVIRONMENT_TYPES, STAGE_FIELD_FITS } from "./stage-kinds3d";
 
 /**
  * A 3D stage's surroundings as one entry: what lights it from every side, and may be seen behind it. Unset, it is the
@@ -82,12 +83,14 @@ function isBlend(value: unknown): value is EnvironmentBlend3D {
     return typeof value === "object" && value !== null && (value as { type?: unknown }).type === "blend";
 }
 
-export function resolveEnvironment(value: StageEnvironment3D | EnvironmentBlend3D): StageEnvironmentResolved3D | EnvironmentBlend3D {
-    if (value.type === "blend") return value;
+export function resolveEnvironment(written: StageEnvironment3D | EnvironmentBlend3D): StageEnvironmentResolved3D | EnvironmentBlend3D {
+    if (written.type === "blend") return written;
+    const value = fitting3D(STAGE_FIELD_FITS, written);
     const own = value.type === "shader" ? resolveStageShader(value) : value;
     // A studio is there to light the scene; a picture or a sky is a place, as bright as it is.
     const unsaid = value.type === "studio" && value.intensity === undefined;
-    return { ...STAGE_ENVIRONMENT_DEFAULTS, ...(unsaid && { own: 0 }), ...own } as StageEnvironmentResolved3D;
+    const panels = value.type === "studio" && value.panels !== undefined && { panels: fittingPanels3D(value.panels) };
+    return { ...STAGE_ENVIRONMENT_DEFAULTS, ...(unsaid && { own: 0 }), ...own, ...panels } as StageEnvironmentResolved3D;
 }
 
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;

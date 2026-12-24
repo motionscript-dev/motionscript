@@ -10,7 +10,7 @@
 
 import {
     partMaterial3D, evaluateParametric, parseColor, solidOf,
-    fogLengths3D, LENS_DEFAULTS, LIGHT_DEFAULTS, lightColor3D, lightIssues3D, NO_DOF, resolveCameraPlacement, sunPlace3D, TWO_LENSES,
+    cameraIssues3D, fitCamera3D, fitLight3D, fogLengths3D, LENS_DEFAULTS, LIGHT_DEFAULTS, lightColor3D, lightIssues3D, NO_DOF, resolveCameraPlacement, sunPlace3D, TWO_LENSES,
     type Lens3D, type LightType3D, type BufferGeometry3D, type CameraData3D, type Color, type EnvironmentData3D, type Geometry3D,
     type LightData3D, type Material3D, type MaterialParts3D, type RenderIssue, type Scene3D, type Solid,
     studioData3D, studioPanel3D, type StudioData3D, type Transform3D,
@@ -385,8 +385,9 @@ function lit(l: LightData3D, node: string, report: EncodeReport): boolean {
     return Object.hasOwn(LIGHT, (l as { type?: string } | null)?.type ?? "");
 }
 
-function writeLight(w: Writer, l: LightData3D): void {
-    const all = { ...LIGHT_DEFAULTS[l.type], ...Object.fromEntries(Object.entries(l).filter(([, value]) => value !== undefined)) } as Record<string, unknown>;
+function writeLight(w: Writer, written: LightData3D): void {
+    const l = fitLight3D(written);
+    const all = { ...LIGHT_DEFAULTS[l.type], ...l } as Record<string, unknown>;
     const num = (key: string) => Number(all[key] ?? 0);
     const strength = Math.max(num("intensity"), 0);
     const colour = (key: string) => {
@@ -403,14 +404,15 @@ function writeLight(w: Writer, l: LightData3D): void {
     w.f(num("distance"));
     w.f(num("angle"));
     w.f(num("penumbra"));
-    // Options say how a shadow is to be, so there is one.
-    w.u(all.shadow === true || (typeof all.shadow === "object" && all.shadow !== null) ? 1 : 0);
+    w.u(all.shadow === true ? 1 : 0);
     w.f(num("size"));
     w.f(num("width"));
     w.f(num("height"));
 }
 
-function writeCamera(w: Writer, c: CameraData3D, node: string, report: EncodeReport): void {
+function writeCamera(w: Writer, written: CameraData3D, node: string, report: EncodeReport): void {
+    const c = fitCamera3D(written);
+    for (const message of cameraIssues3D(written)) report.issues?.push({ kind: "data", feature: "3d:camera", message, ...(node && { nodeId: node }) });
     const placement = resolveCameraPlacement(c);
     const lens: Lens3D = c.type === "orthographic" ? {} : c;
     if (lens.lens !== undefined && lens.fov !== undefined) report.issues?.push({ kind: "data", feature: "3d:camera:lens", message: TWO_LENSES, ...(node && { nodeId: node }) });

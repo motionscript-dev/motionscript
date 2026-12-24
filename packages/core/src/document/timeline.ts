@@ -16,6 +16,7 @@ import { indexDocument, type DocIndex } from "./doc-index";
 import { expressionOps } from "./expression/ops";
 import { MISSING_TYPE, missingNode, missingNodeOf, placeholderProps } from "./missing-node";
 import { migrateNodeProps, type PropMigration } from "./prop-evolution";
+import { COLOR, isComputed3D, misfit3D, numberFit, POINT, shown3D, type Fit3D } from "@/render3d/fits3d";
 import { checkStageProps } from "./stage-issues";
 import type { ValidationIssue } from "./validate";
 import type { VariableResolver } from "./expression/types";
@@ -36,8 +37,8 @@ export interface PlacedSound {
 }
 
 export interface TimelineIssue {
-    /** `unknown-prop`: a node or command states a value its type doesn't have; it is left out. */
-    code: "unknown-node-type" | "unknown-command" | "unknown-prop";
+    /** `unknown-prop`: a node or command states a value its type doesn't have; it is left out. `older-format`: what the document says means another thing in this format. */
+    code: "unknown-node-type" | "unknown-command" | "unknown-prop" | "older-format";
     message: string;
     nodeId?: string;
     commandId?: string;
@@ -306,23 +307,36 @@ export class ClipTimeline {
     private _noteRemoved(out: TimelineIssue[], type: string, props: Record<string, unknown>, at: Pick<TimelineIssue, "nodeId" | "commandId">, command?: string): void {
         const current = this._current(type, props, command);
         const unknown = command === undefined || PROP_DIFF_COMMANDS.has(command) ? this._unknown3D(type, current.props) : [];
+        const known = this._registry.describe(type)?.properties ?? {};
+        const takes = command === undefined ? undefined : this._registry.node(type)?.commands.get(command)?.args;
         const who = `"${command ?? type}" (${at.commandId ? `command ${at.commandId}` : `node ${at.nodeId}`})`;
         for (const { prop, message } of [...current.removed, ...unknown]) {
             out.push({
                 code: "unknown-prop",
                 ...at,
                 type,
-                message: `${who} has no \`${prop}\`: ${message} It is left out.`,
+                message: Object.hasOwn(known, prop) || takes?.some((arg) => arg.key === prop) ? `${who}, \`${prop}\`: ${message} It is left out.` : `${who} has no \`${prop}\`: ${message} It is left out.`,
             });
         }
+        for (const [prop, value] of Object.entries(current.props)) {
+            if (typeof value !== "string" || expressionOps.isSource(value) || (known[prop] ?? takes?.find((arg) => arg.key === prop))?.kind !== "focus3d" || this._isOn(value, at.nodeId!)) continue;
+            out.push({ code: "unknown-prop", ...at, type, message: `${who}, \`${prop}\`: there is no 3D node ${JSON.stringify(value)} on this stage to focus on. Write the \`id\` of one, a distance or a point; what the camera looks at is sharp.` });
+        }
         if (command !== undefined && !PROP_DIFF_COMMANDS.has(command)) return;
-        const known = this._registry.describe(type)?.properties ?? {};
         const stage: ValidationIssue[] = [];
         checkStageProps(current.props, Object.fromEntries(Object.keys(current.props).filter((key) => Object.hasOwn(known, key)).map((key) => [key, known[key]!.kind])), "", stage);
         for (const { path, message } of stage) out.push({ code: "unknown-prop", ...at, type, message: `${who}, \`${path.slice(1)}\`: ${message}` });
         for (const { at: prop, message } of this._unknownInMaterials(type, current.props)) {
             out.push({ code: "unknown-prop", ...at, type, message: `${who}, \`${prop}\`: ${message} It is left out.` });
         }
+    }
+
+    /** Whether node `id` is in the document under node `stage`. */
+    private _isOn(id: string, stage: string): boolean {
+        for (let at = this._live.get(id)?.spec.parentId, left = this._live.size; at !== undefined && at !== null && left > 0; at = this._live.get(at)?.spec.parentId, left--) {
+            if (at === stage) return true;
+        }
+        return false;
     }
 
     /** What of `props` no 3D node of `type` has: a name one misspelled, which would otherwise only not show. */
@@ -347,11 +361,18 @@ export class ClipTimeline {
     /** `props` of a node of `type`, or the args of its `command`, as today's engine names them. */
     private _current(type: string, props: Record<string, unknown>, command?: string): PropMigration {
         // `to` and `set` carry a props diff, so a renamed prop is renamed there too; another command only loses what it doesn't take.
-        const diff = command === undefined || PROP_DIFF_COMMANDS.has(command);
         const evolved = migrateNodeProps(this._registry, type, props);
-        if (diff || evolved.removed.length === 0) return diff ? evolved : { ...evolved, props };
-        const takes = new Set(this._registry.node(type)?.commands.get(command)?.args?.map((arg) => arg.key));
-        const removed = evolved.removed.filter(({ prop }) => !takes.has(prop));
+        if (command === undefined || PROP_DIFF_COMMANDS.has(command)) return evolved;
+        const known = this._registry.describe(type)?.properties ?? {};
+        const args = new Map(this._registry.node(type)?.commands.get(command)?.args?.map((arg) => [arg.key, arg]));
+        const removed = evolved.removed.filter(({ prop }) => !args.has(prop) || (known[prop] !== undefined && known[prop].kind === args.get(prop)!.kind));
+        if (Object.values(known).some(({ kind }) => kind === "environment3d")) {
+            for (const [prop, value] of Object.entries(props)) {
+                const arg = args.get(prop), wants = arg && !isComputed3D(value, expressionOps.isSource) && !removed.some((of) => of.prop === prop) ? misfit3D(fitOfArg3D(arg), value) : undefined;
+                if (wants) removed.push({ prop, message: `it is ${wants}, not ${shown3D(value)}.` });
+            }
+        }
+        if (removed.length === 0) return { ...evolved, removed, props };
         const gone = new Set(removed.map(({ prop }) => prop));
         return { ...evolved, removed, props: Object.fromEntries(Object.entries(props).filter(([key]) => !gone.has(key))) };
     }
@@ -1323,6 +1344,11 @@ export class ClipTimeline {
 }
 
 const NO_LAYER: PropLayer = new Map();
+
+/** What a 3D stage's command takes for `arg`. */
+function fitOfArg3D({ kind, min }: { readonly kind?: string; readonly min?: number }): Fit3D | undefined {
+    return kind === "number" ? numberFit({ least: min }) : kind === "color" ? COLOR : kind === "vector3" ? POINT : undefined;
+}
 
 const PROP_DIFF_COMMANDS: ReadonlySet<string> = new Set(["to", "set"]);
 /** What a 3D node takes beside its entries. */

@@ -21,7 +21,7 @@ const SKY = 'fn sky(dir: vec3f) -> vec3f { return dir; }';
 
 describe('fog', () => {
     it('is an object of a kind, and names it to what engine 1 took', () => {
-        expect(() => scene({ fog: '#ff0000' })).toThrow(/`fog`: the fog is an object with a `type`/);
+        expect(() => scene({ fog: '#ff0000' })).toThrow(/`fog`: it is an object with a `type`/);
         expect(() => scene({ fogNear: 2 })).toThrow('has no `fogNear`: it is the `near` of a fog');
         expect(scene({}).fogDescriptor()).toBeNull();
     });
@@ -60,7 +60,7 @@ describe('environment', () => {
         expect(strength({ lights, environment: { type: 'studio', intensity: 1 } })).toBe(1);
         expect(strength({ lights, environment: { type: 'image', src: 'sky.hdr' } })).toBe(1);
         expect(scene({ environment: { type: 'none' } }).environmentDescriptor()).toBeNull();
-        expect(() => scene({ environment: [{ type: 'image', src: 'sky.hdr' }] })).toThrow(/`environment`: the environment is an object with a `type`/);
+        expect(() => scene({ environment: [{ type: 'image', src: 'sky.hdr' }] })).toThrow(/`environment`: it is an object with a `type`/);
     });
 
     it('gives way by as much as the scene\'s own lights bring, and its shadow with it', () => {

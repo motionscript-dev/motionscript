@@ -255,6 +255,23 @@ describe('withStage3D', () => {
         expect((await at({ tint: '#e0a050' }, {})).issues).toEqual([]);
     });
 
+    it('opens a project engine 1 lit, whatever of it is gone, and draws its solids', async () => {
+        const gone = {
+            zoom: 5, fogNear: 1, fogFar: 9, fog: '#abcdef', environment: { preset: 'studio' }, tone: 'aces', exposure: -3, shadows: true,
+            post: [{ type: 'dof', focus: 4 }, { type: 'bloom', params: {} }],
+            lights: [{ type: 'directional', intensity: 2.4, shadow: { softness: 2 } }, { type: 'hemisphere' }, { type: 'point', decay: 2 }, { type: 'area' }, { type: 'spot', params: {} }, { type: 'sun', shadow: { bias: 1 } }, null],
+        };
+        const mesh = { wireframe: true, unlit: true, toon: 3, transmission: 1, normalMap: 'n.png', faces: [{ fill: 'red' }], layers: 4, material: { type: 'physical', color: 'red', params: {} }, geometry: { type: 'box' } };
+        const old = document(['view'], { type: 'box3d', props: { position: [0, 1, 0], fill: '#ff0000', ...mesh } });
+        Object.assign(old.tracks[0].clip.nodes[0].props, gone);
+        Object.assign(old, { formatVersion: 3 });
+        const { issues } = await engine.timeline({ document: old });
+        expect(issues.length).toBeGreaterThan(20);
+        expect(issues.filter(({ message }) => /new scale/.test(message))).toHaveLength(1);
+        const red = pixels((await engine.renderImage({ document: old })).bytes).filter(([r, g, b]) => r > 100 && r > 1.5 * g && r > 1.5 * b);
+        expect(red.length).toBeGreaterThan(300);
+    });
+
     it('lets the event loop turn between stills, which is when their memory is freed', async () => {
         let turns = 0;
         const timer = setInterval(() => turns++, 0);

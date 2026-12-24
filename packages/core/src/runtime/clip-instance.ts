@@ -2,6 +2,7 @@ import type { AssetCatalog } from "@/assets/catalog";
 import { themeScope, withTheme, type ThemeScope } from "@/attributes/shape/fill/color/parser";
 import type { Size2D } from "@/attributes/layout/size";
 import { clipDocument } from "@/document/audio";
+import { toldOfClip } from "@/document/migrate";
 import type { Registry } from "@/document/registry";
 import { ClipTimeline, type PlacedCommandInfo, type PlacedSound, type TimelineIssue } from "@/document/timeline";
 import type { TimelinePatch } from "@/document/timeline-patch";
@@ -146,20 +147,21 @@ export class ClipInstance {
     }
 
     issues(): TimelineIssue[] {
-        return this._timeline.issues();
+        const told = toldOfClip(this._clip).map(({ message, nodeId }): TimelineIssue => ({ code: "older-format", type: "canvas3d", message, ...(nodeId !== undefined && { nodeId }) }));
+        return [...told, ...this.run(() => this._timeline.issues())];
     }
 
     commandSounds(): PlacedSound[] {
         return this._timeline.commandSounds();
     }
 
-    /** The presence is put back after. */
-    atPresence<T>(seconds: number, read: () => T): T {
     /** When the nodes that are here are from. */
     get presentAt(): number {
         return this._timeline.presenceTime;
     }
 
+    /** The presence is put back after. */
+    atPresence<T>(seconds: number, read: () => T): T {
         return this.run(() => {
             const was = this._timeline.presenceTime;
             this._timeline.syncPresence(seconds);
