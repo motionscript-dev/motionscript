@@ -1,6 +1,7 @@
 import { Registry, type RenderIssue } from "@motionscript/core";
 import { exportGeometry, renderTimeline, type VideoFrameSink } from "@motionscript/runtime";
 import { MediabunnyVideoSink, openExportSurface } from "../exporter";
+import { wasmOf } from "../renderer";
 import type { LaneEnvironment, LaneReport, LaneSession, SegmentSpec } from "./lane";
 
 /** How often a lane reports its frames, in ms. */
@@ -20,7 +21,7 @@ export async function openSegmentSession(spec: SegmentSpec, env: LaneEnvironment
     const { output, oversample, renderScale } = exportGeometry(viewport, spec.scale, spec.supersample);
     const surface = await openExportSurface({
         canvasSize: { width: output.width * oversample, height: output.height * oversample },
-        viewport, fps, manifest: spec.manifest, rendererWasmUrl: env.rendererWasmUrl,
+        viewport, fps, manifest: spec.manifest, ...wasmOf(env),
     });
 
     return {

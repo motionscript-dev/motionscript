@@ -10,6 +10,11 @@ export interface RendererWasmOption {
     modelerWasmUrl?: string | URL;
 }
 
+/** Those of `options`, for an entry that hands them on to another. */
+export function wasmOf({ rendererWasmUrl, modelerWasmUrl }: RendererWasmOption): RendererWasmOption {
+    return { rendererWasmUrl, modelerWasmUrl };
+}
+
 /**
  * This browser cannot run the WebGPU renderer: no `navigator.gpu`, or no
  * adapter behind it. Every entry that draws (an engine, a still, an export,
