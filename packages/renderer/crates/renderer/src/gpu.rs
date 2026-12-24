@@ -1620,7 +1620,8 @@ impl Gpu {
             };
             let view = img.tex.create_view(&Default::default());
             renderer.render(&mut enc, &view, img.w, img.h, &self.programs3d);
-            for issue in renderer.issues.drain(..) {
+            let shapes = renderer.shape_errors.drain(..).map(|(def, e)| format!("geometry {id} {def}: {e}"));
+            for issue in renderer.issues.drain(..).chain(shapes) {
                 if !self.issues3d.contains(&issue) {
                     self.issues3d.push(issue);
                 }

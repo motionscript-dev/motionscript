@@ -1,4 +1,4 @@
-import { Geo, Mat, type FillResolved, type Geometry3D, type Graphics3D, type Material3D, type StrokeResolved, type Transform3D } from "@motionscript/sdk"
+import { Geo, Solid, Mat, type FillResolved, type Geometry3D, type Graphics3D, type Material3D, type StrokeResolved, type Transform3D } from "@motionscript/sdk"
 
 // --- The drafting kit ------------------------------------------------------------
 // Shared by the architecture template's nodes: solids shaded in four quiet tones of
@@ -237,7 +237,7 @@ export function body(g: Graphics3D, faces: readonly Face[], fill: readonly FillR
 
 // --- Lines -----------------------------------------------------------------------
 
-export const BAR = Geo.box({ width: 1, height: 1, depth: 1 })
+export const BAR = Solid.box({ width: 1, height: 1, depth: 1 })
 
 /** A bar from `p` to `q`, `w` thick, running `extend` past each end. */
 export function bar(p: Vec, q: Vec, w: number, extend = 0): Transform3D {

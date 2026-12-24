@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { evaluateParametric, Graphics3D, Registry, Scene3D, type Geometry3D, type Node3D, type Scene3DOp, type Vector3 } from "@motionscript/sdk";
+import { evaluateParametric, Graphics3D, Registry, Scene3D, type Solid, type Geometry3D, type Node3D, type Scene3DOp, type Vector3 } from "@motionscript/sdk";
 import { AssetDeclaration, ManifestAssetCatalog } from "@motionscript/core";
 import { EQUATION_KINDS, parseSpaceCurve, parseSurface, spaceCurveError, surfaceError, surfaceParams } from "../kit/equation3d";
 import { NODES } from "../nodes";
@@ -10,6 +10,9 @@ import { SurfacePlot3d } from "../three/surface-plot3d";
 import { play, scene, type Row, type Step } from "./harness";
 
 type ParametricGeometry3D = Extract<Geometry3D, { type: "parametric" }>;
+
+/** Which shape a mesh is, where it is one step. */
+const shapeOf = (geometry: Geometry3D) => (geometry.type === "solid" ? Object.values((geometry as Solid).toJSON().nodes)[0].op : geometry.type);
 
 const registry = new Registry({ nodes: NODES });
 
@@ -106,7 +109,7 @@ describe("a 3D graph's coordinates", () => {
 describe("3D axes", () => {
     it("place any child in graph units, by its position only", () => {
         const { ops, node } = recorded([{ id: "ball", type: "sphere3d", parentId: "axes", props: { x: 1, y: 2, z: 0.5, scaleX: 3 } }]);
-        expect(drawnBy(ops, "ball").position).toEqual({ x: 2, y: 0.5, z: 2 });
+        expect(drawnBy(ops, "ball").position).toEqual([2, 0.5, 2]);
         expect((node("ball") as unknown as { scaleX: number }).scaleX).toBe(3);
     });
 
@@ -119,7 +122,7 @@ describe("3D axes", () => {
     it("draw three lines with tips, their ticks in one draw, and a title for each", () => {
         const own = furniture(recorded([]).ops);
         const meshes = own.filter((op) => op.kind === "mesh") as Extract<Scene3DOp, { kind: "mesh" }>[];
-        expect(meshes.map((op) => op.geometry.type)).toEqual(["cylinder", "cone", "cylinder", "cone", "cylinder", "cone"]);
+        expect(meshes.map((op) => shapeOf(op.geometry))).toEqual(["cylinder", "cone", "cylinder", "cone", "cylinder", "cone"]);
         expect(own.filter((op) => op.kind === "instances")).toHaveLength(1);
         expect(own.filter((op) => op.kind === "sprite")).toHaveLength(3);
     });
@@ -265,14 +268,17 @@ describe("a surface", () => {
 });
 
 describe("a space curve", () => {
-    const tube = (own: Scene3DOp[]) => (own.find((op) => op.kind === "mesh") as Extract<Scene3DOp, { kind: "mesh" }>).geometry as { type: string; points: Vector3[] };
+    const tube = (own: Scene3DOp[]) => {
+        const { geometry } = own.find((op) => op.kind === "mesh") as Extract<Scene3DOp, { kind: "mesh" }>;
+        return Object.values((geometry as Solid).toJSON().nodes)[0] as unknown as { op: string; points: number[][] };
+    };
 
     it("is a tube through the points of its three parts", () => {
         const props = { expression: "(t, 2t, t / 2)", domain: [0, 1], samples: 4 };
         const { own } = drawnBy(recorded([{ id: "c", type: "curvePlot3d", parentId: "axes", props }]).ops, "c");
-        expect(tube(own).type).toBe("tube");
+        expect(tube(own).op).toBe("tube");
         expect(tube(own).points).toHaveLength(5);
-        expect(tube(own).points[4]).toEqual({ x: 2, y: 0.5, z: 2 });
+        expect(tube(own).points[4]).toEqual([2, 0.5, 2]);
     });
 
     it("declares the textures it is painted with", () => {
@@ -286,7 +292,7 @@ describe("a space curve", () => {
         expect(drawnBy(recorded(rows, steps, 0).ops, "c").own).toEqual([]);
         const half = tube(drawnBy(recorded(rows, steps, 0.5).ops, "c").own).points;
         expect(half).toHaveLength(6);
-        expect(half[5].z).toBeCloseTo(1, 9);
+        expect(half[5][2]).toBeCloseTo(1, 9);
     });
 
     it("leaves out the points it has no value at", () => {
@@ -301,7 +307,7 @@ describe("a 3D arrow", () => {
         const props = { tail: { x: 0, y: 0, z: 0 }, head: { x: 0, y: 0, z: 2 }, thickness: 0.05 };
         const { own } = drawnBy(recorded([{ id: "v", type: "vectorArrow3d", parentId: "axes", props }]).ops, "v");
         const [shaft, tip] = own as Extract<Scene3DOp, { kind: "mesh" }>[];
-        expect([shaft.geometry.type, tip.geometry.type]).toEqual(["cylinder", "cone"]);
+        expect([shapeOf(shaft.geometry), shapeOf(tip.geometry)]).toEqual(["cylinder", "cone"]);
         expect(shaft.transform?.position).toEqual({ x: 0, y: 0.8, z: 0 });
         expect(tip.transform?.position).toEqual({ x: 0, y: 1.8, z: 0 });
     });

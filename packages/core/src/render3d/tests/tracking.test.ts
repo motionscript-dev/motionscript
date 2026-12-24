@@ -9,6 +9,7 @@ import { Graphics3D } from '@/render3d/graphics3d';
 import { Scene3D } from '@/render3d/scene3d';
 import { declare3DResources as declareStatic } from '@/render3d/tracking';
 import { Env, Fog, Geo, Mat, Post, Tex } from '@/render3d/builders';
+import { Solid } from '@/render3d/solid/solid';
 import { Gpu } from '@/render3d/gpu';
 import {
     canvas3DResourceKey, parseCanvas3DResourceKey,
@@ -225,7 +226,7 @@ describe('declare3DResources: loaders', () => {
             new Graphics3D()
                 .mesh(Geo.edges(Geo.model('/a.glb')), Mat.standard())
                 .mesh(Geo.wireframe(Geo.wireframe(Geo.model('/b.glb'))), Mat.standard())
-                .mesh(Geo.edges(Geo.box()), Mat.standard()),
+                .mesh(Geo.edges(Solid.box()), Mat.standard()),
             scope,
         );
 

@@ -1,4 +1,4 @@
-import { component3d, Env, Geo, Graphics3D, Mat } from '@motionscript/sdk';
+import { component3d, Env, Solid, Graphics3D, Mat } from '@motionscript/sdk';
 import { profile, random, rod } from './realism-parts';
 
 /**
@@ -22,7 +22,7 @@ export const RealRoom = component3d({
         box([8.4, 0.2, 7.2], [0, -0.12, -0.1], wood);
         const next = random(7);
         g3.instances(
-            Geo.box({ width: 0.395, height: 0.03, depth: 7 }),
+            Solid.box({ width: 0.395, height: 0.03, depth: 7 }),
             Mat.standard({ color: '#ffffff', roughness: 0.38 }),
             Array.from({ length: 20 }, (_, i) => ({ position: [-3.8 + i * 0.4, -0.015, 0] as const })),
             { colors: Array.from({ length: 20 }, () => (['#a9784a', '#9c6c41', '#b58556', '#946238'] as const)[Math.floor(next() * 4)]!) },

@@ -3,7 +3,7 @@
 export { Graphics3D } from "./graphics3d";
 export type {
     Graphics3DOp, LineMode3D, LineStroke3D, ModelAnimation3D,
-    MaterialShorthand3D, MeshShorthand3D,
+    MaterialParts3D, MaterialShorthand3D, MeshShorthand3D,
 } from "./graphics3d";
 /** @internal */ export { DRAWABLE_KINDS, resolveMaterialShorthand3D } from "./graphics3d";
 
@@ -35,13 +35,23 @@ export type { ShaderInputs3D, ShaderOptions3D, ShaderSource3D, ShaderUniforms3D 
 export { resolveFill3D, looksLikeAssetPath } from "./fill3d";
 export type { Fill3D, Fill3DOptions, ResolvedFill3D } from "./fill3d";
 
-export { segmentsOf } from "./segments";
 export type { Segments3D } from "./segments";
 
-export { evaluateRoundedBox } from "./rounded-box";
-export { evaluateEllipsoid } from "./ellipsoid";
-export type { EllipsoidOptions } from "./ellipsoid";
-export type { RoundedBoxOptions } from "./rounded-box";
+export { Solid, solidOf } from "./solid/solid";
+/** @internal */ export { SOLID_FACES } from "./solid/shapes";
+/** @internal */ export { placedMatrix } from "./solid/bounds";
+/** @internal */ export type { PlainSolid3D } from "./solid/solid";
+/** @internal */ export type { PlainShape3D } from "./solid/shapes";
+/** @internal */ export type { SolidOutlineData } from "./solid/outline";
+export type {
+    BoxShape3D, SphereShape3D, CylinderShape3D, ConeShape3D, TorusShape3D, TorusKnotShape3D, CapsuleShape3D, PolyhedronShape3D,
+    PlaneShape3D, CircleShape3D, RingShape3D, LatheShape3D, TubeShape3D, ExtrudeShape3D, SweepShape3D, LoftShape3D, Bevel3D, Sweep3D,
+    SolidArg, SolidAxis, SolidUv, SolidFaces, SolidStepOptions, SolidShapeOptions, SolidOutline, SolidPath, SolidSection, SolidText,
+    SolidJoinOptions, SolidMirrorOptions, SolidArrayOptions, SolidRadialOptions, SolidAlongOptions,
+    SolidBevelOptions, SolidInsetOptions, SolidShellOptions, SolidifyOptions, SolidSubdivideOptions, SolidBendOptions, SolidTwistOptions,
+    SolidTaperOptions, SolidDisplaceOptions, SolidSimplifyOptions, SolidCutawayOptions,
+    SolidStepData, SolidRecipe, SolidData3D,
+} from "./solid/steps";
 
 export {
     lerpVector3, lerpEuler3, slerpQuaternion, normalizeQuaternion,
@@ -63,14 +73,9 @@ export type { Box3 } from "./bounds3d";
 } from "./matrix4";
 /** @internal */ export type { Matrix4, Vector4 } from "./matrix4";
 
-export { evaluateParametric, cylinderRadii, sphereRadii, resolveBevel3D } from "./geometry";
-export { evaluateExtrude } from "./extrude";
+export { evaluateParametric } from "./geometry";
 export type {
-    Geometry3D, Passthrough3D, Sweep3D, Bevel3D,
-    BoxGeometry3D, SphereGeometry3D, PlaneGeometry3D, CylinderGeometry3D,
-    ConeGeometry3D, TorusGeometry3D, TorusKnotGeometry3D, CircleGeometry3D,
-    RingGeometry3D, CapsuleGeometry3D, PolyhedronGeometry3D, ExtrudeGeometry3D,
-    LatheGeometry3D, TubeGeometry3D, BufferGeometry3D, ParametricGeometry3D,
+    Geometry3D, Passthrough3D, BufferGeometry3D, ParametricGeometry3D,
     ParametricVertex3D, EdgesGeometry3D, WireframeGeometry3D, ModelGeometry3D, GpuGeometry3D,
 } from "./geometry";
 

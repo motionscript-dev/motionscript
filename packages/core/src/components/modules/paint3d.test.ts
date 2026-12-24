@@ -1,3 +1,4 @@
+import { Solid } from "@/render3d/solid/solid";
 import { describe, expect, it } from "vitest";
 
 import { fillOps } from "@/attributes/shape/fill/registry";
@@ -58,7 +59,7 @@ describe("Paint3D.material", () => {
 describe("Paint3D.lines", () => {
     it("scales a unit bar by weight in thousandths of a unit", () => {
         const [op] = draw({ weight: 5.5, fill: "black" });
-        expect(op!.geometry).toEqual({ type: "box", width: 1, height: 1, depth: 1 });
+        expect(op!.geometry).toEqual(Solid.box({ width: 1, height: 1, depth: 1 }));
         const [bar] = bars(op!);
         expect(bar!.scale[0]).toBeCloseTo(1);
         expect(bar!.scale[1]).toBeCloseTo(0.0055);

@@ -16,6 +16,8 @@ crate-type = ["cdylib", "rlib"]
 wasm = ["dep:wasm-bindgen", "dep:wasm-bindgen-futures", "dep:js-sys", "dep:web-sys", "dep:console_error_panic_hook"]
 
 [dependencies]
+# The plain shapes only: the modeler itself is a file of its own.
+ms-model = { path = "../model", default-features = false }
 wgpu = { version = "30", default-features = false, features = ["std", "webgpu", "wgsl"] }
 glam = { version = "0.30", default-features = false, features = ["std"] }
 bytemuck = { version = "1", features = ["derive"] }

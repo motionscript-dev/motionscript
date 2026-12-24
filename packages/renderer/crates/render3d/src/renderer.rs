@@ -154,6 +154,8 @@ pub struct Renderer3D {
     bloom: Option<Vec<(wgpu::Texture, wgpu::TextureView, wgpu::Texture, wgpu::TextureView)>>,
     /// What the last frame's user shaders could not do, for the host.
     pub issues: Vec<String>,
+    /// Shapes of the last frame that could not be made: the def, and why.
+    pub shape_errors: Vec<(u32, String)>,
     geoms: HashMap<u64, GpuGeom>,
     /// Geometry the last frame stopped drawing, whose buffers a geometry of the
     /// same sizes takes over (an animated surface is a new def every frame).
@@ -277,6 +279,7 @@ impl Renderer3D {
             deformed: HashMap::new(),
             bloom: None,
             issues: Vec::new(),
+            shape_errors: Vec::new(),
             geoms: HashMap::new(),
             spare: Vec::new(),
             defs: HashMap::new(),
@@ -326,6 +329,7 @@ impl Renderer3D {
         let scene = std::mem::take(&mut self.scene);
         let settings = &scene.settings;
         let mut stats = Stats::default();
+        self.shape_errors.clear();
         self.issues.clear();
         self.stacks.staged.clear();
         let gone = self.stacks.retire(self.frame_no, None, &mut self.textures);

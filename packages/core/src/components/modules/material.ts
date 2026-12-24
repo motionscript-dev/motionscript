@@ -1,6 +1,6 @@
 import { lerpFill3D, resolveFill3D, type Fill3D } from "@/render3d/fill3d";
 import type { Geometry3D } from "@/render3d/geometry";
-import { Graphics3D, resolveMaterialShorthand3D, type MaterialShorthand3D } from "@/render3d/graphics3d";
+import { Graphics3D, resolveMaterialShorthand3D, type MaterialParts3D, type MaterialShorthand3D } from "@/render3d/graphics3d";
 import type { Material3D, Shading3D } from "@/render3d/material";
 import { lerpMaterialLayers3D, type MaterialLayer3D } from "@/render3d/material-layers";
 import type { Texture3D } from "@/render3d/texture";
@@ -18,6 +18,7 @@ const SURFACE_LIMITS: FillLimits = { opacity: false };
 /** `Mesh3D`'s surface: a material, or the shorthand entries one is built from. */
 export const state = {
     material: optional<Material3D | readonly Material3D[]>(),
+    parts: optional<MaterialParts3D>(),
     fill: Types.custom<Fill3D>("white", { lerp: lerpFill3D, ...SURFACE_LIMITS }),
     opacity: optionalNumber({ min: 0, max: 1, step: 0.01 }),
     roughness: optionalNumber({ min: 0, max: 1, step: 0.01 }),
@@ -116,7 +117,7 @@ export function shorthand(s: MaterialState): MaterialShorthand3D {
 /** `geometry` with this surface; nothing without one. */
 export function mesh(s: MaterialState, geometry: Geometry3D | undefined): Graphics3D {
     const g3 = new Graphics3D();
-    if (geometry) g3.mesh(geometry, resolveMaterialShorthand3D(shorthand(s)));
+    if (geometry) g3.mesh(geometry, resolveMaterialShorthand3D(shorthand(s)), undefined, s.parts);
     return g3;
 }
 

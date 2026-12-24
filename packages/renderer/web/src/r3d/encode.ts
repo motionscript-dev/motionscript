@@ -5,26 +5,26 @@
 // unset number, so the renderer applies three's defaults), parses colours
 // with core's parseColor (gamma-encoded sRGB; the renderer linearizes), and
 // calls core's own helpers where core already owns the answer: camera
-// placement, cylinder radii, rounded boxes, extrusions and parametric surfaces
-// (all evaluate to buffers here).
+// placement, solids (a plain shape goes as its numbers, see solids.ts) and
+// parametric surfaces (evaluated to buffers here).
 
 import {
     checkMaterialLayers3D, type ResolvedMaterialLayer3D,
     isNoiseTexture3D, resolveTexture3D, type NoiseTexture3D, type Texture3D, type ImageTexture3D, type DataTexture3D, type SurfaceTexture3D,
-    cylinderRadii, evaluateEllipsoid, evaluateExtrude, evaluateParametric, evaluateRoundedBox, parseColor,
-    sphereRadii,
-    resolveCameraPlacement, resolveShadowOptions3D, segmentsOf,
+    evaluateParametric, parseColor, solidOf,
+    resolveCameraPlacement, resolveShadowOptions3D,
     type BufferGeometry3D, type CameraData3D, type Color, type EnvironmentData3D, type Geometry3D,
-    type GpuTextureRef3D, type LightData3D, type Material3D, type RenderIssue, type Scene3D, type SurfaceMaterial3D,
+    type GpuTextureRef3D, type LightData3D, type Material3D, type RenderIssue, type Scene3D, type Solid, type SurfaceMaterial3D,
     STUDIO_PANEL_DEFAULTS, type StudioData3D, type Transform3D, type VolumeMaterial3D,
 } from "@motionscript/core";
 import type { ModelFile, ModelGeometry } from "./gltf";
 import { modelGeometry, poseModel } from "./model";
 import { type ProgramHost, type ProgramTable, type ShaderScope3D, ShaderWriter } from "./programs";
+import { meshMaterials, partNames, writeParts, writePlain, writeText, type SolidMesh } from "./solids";
 import type { SkySun } from "./sun";
 
 export const MAGIC = 0x52334431;
-export const VERSION = 9;
+export const VERSION = 10;
 
 type Vec = { x: number; y: number; z: number };
 type VecIn = Vec | readonly number[] | number | undefined;
@@ -39,11 +39,7 @@ function vec(v: VecIn): Vec {
 
 const EULER: Record<string, number> = { XYZ: 0, YXZ: 1, ZXY: 2, ZYX: 3, YZX: 4, XZY: 5 };
 const TONE: Record<string, number> = { none: 0, linear: 1, reinhard: 2, cineon: 3, aces: 4, agx: 5, neutral: 6 };
-const GEOMETRY: Record<string, number> = {
-    box: 0, sphere: 1, plane: 2, cylinder: 3, cone: 4, torus: 5, torusKnot: 6, circle: 7, ring: 8, buffer: 9,
-    capsule: 10, polyhedron: 11, lathe: 12, tube: 13, edges: 14, wireframe: 15,
-};
-const POLYHEDRON: Record<string, number> = { tetrahedron: 0, octahedron: 1, icosahedron: 2, dodecahedron: 3 };
+const BUFFER = 9, EDGES = 14, WIREFRAME = 15, REF = 16, GPU = 17;
 const MATERIAL: Record<string, number> = {
     basic: 0, standard: 1, physical: 2, lambert: 3, phong: 4, normal: 5, points: 6, lineBasic: 7,
     lineDashed: 8, sprite: 9, shadow: 10, toon: 11, matcap: 12, depth: 13, surface: 15, volume: 16,
@@ -128,11 +124,6 @@ class Writer {
         const [r, g, b, a] = typeof c === "string" ? parseColor(c) : (c as readonly number[]);
         this.u(1); this.f(r); this.f(g); this.f(b); this.f(a ?? 1);
     }
-    segments(s: number | readonly number[] | undefined): void {
-        if (s === undefined) { this.u(0); this.f(NaN); this.f(NaN); this.f(NaN); return; }
-        if (typeof s === "number") { this.u(1); this.f(s); this.f(NaN); this.f(NaN); return; }
-        this.u(2); this.f(s[0]); this.f(s[1]); this.f(s[2]);
-    }
     result(): Uint32Array { return this.u32.slice(0, this.n); }
     /** Words `from..n` as a map key. */
     key(from: number): string { return Array.prototype.join.call(this.u32.subarray(from, this.n), ","); }
@@ -182,8 +173,8 @@ function writeBuffer(w: Writer, b: BufferGeometry3D): void {
     const n = Math.floor(b.position.length / 3);
     const { skin, morphs } = b as ModelGeometry;
     const flags = (b.normal ? 1 : 0) | (b.uv ? 2 : 0) | (b.color ? 4 : 0) | (b.index ? 8 : 0)
-        | (b.computeNormals ? 16 : 0) | (skin ? 32 : 0) | (morphs?.length ? 64 : 0);
-    w.u(GEOMETRY.buffer);
+        | (b.computeNormals ? 16 : 0) | (skin ? 32 : 0) | (morphs?.length ? 64 : 0) | (b.parts?.length ? 128 : 0);
+    w.u(BUFFER);
     w.u(flags);
     w.u(n);
     w.u(b.index?.length ?? 0);
@@ -204,100 +195,31 @@ function writeBuffer(w: Writer, b: BufferGeometry3D): void {
             if (m.normal) w.floats(m.normal);
         }
     }
+    if (b.parts?.length) writeParts(w, b.parts);
 }
+
+const NOTHING: BufferGeometry3D = { type: "buffer", position: [], staticData: true };
 
 function writeGeometry(w: Writer, g: Geometry3D, report: EncodeReport): void {
     switch (g.type) {
-        case "box": {
-            if ((g.cornerRadius ?? 0) > 0) {
-                const [sx, sy, sz] = segmentsOf(g.segments, [1, 1, 1]);
-                writeBuffer(w, evaluateRoundedBox({
-                    width: g.width ?? 1, height: g.height ?? 1, depth: g.depth ?? 1,
-                    radius: g.cornerRadius!, segments: [sx, sy, sz],
-                }));
-                return;
-            }
-            w.u(GEOMETRY.box); w.f(g.width); w.f(g.height); w.f(g.depth); w.segments(g.segments);
+        case "solid": {
+            const plain = solidOf(g).plain();
+            if (plain) writePlain(w, plain);
+            else writeBuffer(w, NOTHING);
             return;
         }
-        case "sphere": {
-            const [rx, ry, rz] = sphereRadii(g.radius);
-            if (rx !== ry || ry !== rz) {
-                const [ws, hs] = segmentsOf(g.segments, [32, 16]);
-                writeBuffer(w, evaluateEllipsoid({
-                    radius: [rx, ry, rz], segments: [ws, hs],
-                    startAngle: g.startAngle ?? 0, sweep: g.sweep ?? 360,
-                    startLatitude: g.startLatitude ?? 0, latitudeSweep: g.latitudeSweep ?? 180,
-                }));
-                return;
-            }
-            w.u(GEOMETRY.sphere); w.f(rx); w.segments(g.segments);
-            w.f(g.startAngle); w.f(g.sweep); w.f(g.startLatitude); w.f(g.latitudeSweep);
-            return;
-        }
-        case "plane":
-            w.u(GEOMETRY.plane); w.f(g.width); w.f(g.height); w.segments(g.segments);
-            return;
-        case "cylinder": {
-            const [top, bottom] = cylinderRadii(g.radius);
-            w.u(GEOMETRY.cylinder); w.f(top); w.f(bottom); w.f(g.height); w.segments(g.segments);
-            w.u(g.capped === false ? 0 : 1); w.f(g.startAngle); w.f(g.sweep);
-            return;
-        }
-        case "cone":
-            w.u(GEOMETRY.cone); w.f(g.radius); w.f(g.height); w.segments(g.segments);
-            w.u(g.capped === false ? 0 : 1); w.f(g.startAngle); w.f(g.sweep);
-            return;
-        case "torus":
-            w.u(GEOMETRY.torus); w.f(g.radius); w.f(g.thickness); w.segments(g.segments);
-            w.f(g.startAngle); w.f(g.sweep);
-            return;
-        case "torusKnot":
-            w.u(GEOMETRY.torusKnot); w.f(g.radius); w.f(g.thickness); w.segments(g.segments);
-            w.f(g.windings?.[0]); w.f(g.windings?.[1]);
-            return;
-        case "circle":
-            w.u(GEOMETRY.circle); w.f(g.radius); w.segments(g.segments); w.f(g.startAngle); w.f(g.sweep);
-            return;
-        case "ring":
-            w.u(GEOMETRY.ring); w.f(g.radius); w.f(g.innerRadius); w.segments(g.segments);
-            w.f(g.startAngle); w.f(g.sweep);
-            return;
         case "buffer":
             writeBuffer(w, g);
             return;
         case "parametric":
             writeBuffer(w, evaluateParametric(g));
             return;
-        case "extrude":
-            writeBuffer(w, evaluateExtrude(g));
-            return;
-        case "capsule":
-            w.u(GEOMETRY.capsule); w.f(g.radius); w.f(g.height); w.segments(g.segments);
-            return;
-        case "polyhedron": {
-            // A polyhedron's segments are a detail count where 0 (unset) is
-            // the plain solid.
-            w.u(GEOMETRY.polyhedron); w.u(POLYHEDRON[g.shape ?? "icosahedron"] ?? 2); w.f(g.radius);
-            w.f(g.segments === undefined ? 0 : segmentsOf(g.segments, [1])[0]);
-            return;
-        }
-        case "lathe":
-            w.u(GEOMETRY.lathe); w.u(g.points.length);
-            for (const p of g.points) { const v = vec(p as VecIn); w.f(v.x); w.f(v.y); }
-            w.segments(g.segments); w.f(g.startAngle); w.f(g.sweep);
-            return;
-        case "tube":
-            w.u(GEOMETRY.tube); w.u(g.points.length);
-            for (const p of g.points) w.v3(vec(p as VecIn));
-            w.u(g.closed ? 1 : 0); w.f(g.radius); w.segments(g.segments);
-            return;
         case "edges":
-            w.u(GEOMETRY.edges); w.f(g.thresholdAngle);
+            w.u(EDGES); w.f(g.thresholdAngle);
             writeGeometry(w, g.source, report);
             return;
         case "wireframe":
-            w.u(GEOMETRY.wireframe);
+            w.u(WIREFRAME);
             writeGeometry(w, g.source, report);
             return;
         default:
@@ -306,27 +228,13 @@ function writeGeometry(w: Writer, g: Geometry3D, report: EncodeReport): void {
     }
 }
 
-/** Fixed: keyed by its own words. Rounded: a box or an extrusion evaluated to a
- *  buffer, keyed by its parameters. Slot: buffer data, keyed by where it is drawn. */
-function classify(g: Geometry3D): "fixed" | "rounded" | "slot" {
+/** Fixed: keyed by its own words. Slot: buffer data, keyed by where it is drawn. */
+function classify(g: Geometry3D): "fixed" | "slot" {
     switch (g.type) {
         case "buffer": case "parametric": return "slot";
-        case "box": return (g.cornerRadius ?? 0) > 0 ? "rounded" : "fixed";
-        case "extrude": return "rounded";
-        case "edges": case "wireframe": return classify(g.source) === "fixed" ? "fixed" : "slot";
+        case "edges": case "wireframe": return classify(g.source);
         default: return "fixed";
     }
-}
-
-/** What a geometry evaluated to a buffer is made from, so an unchanged one is neither evaluated nor written again. */
-function paramsKey(g: Geometry3D): string {
-    if (g.type === "extrude") {
-        const path = g.path as { toCommands?: () => unknown };
-        const data = typeof path.toCommands === "function" ? path.toCommands() : g.path;
-        return `extrude|${JSON.stringify([data, g.depth, g.segments, g.bevel])}`;
-    }
-    const b = g as Extract<Geometry3D, { type: "box" }>;
-    return `rounded|${b.width}|${b.height}|${b.depth}|${b.cornerRadius}|${JSON.stringify(b.segments)}`;
 }
 
 /** A geometry's structure without its data, as the reconciler's `geometrySignature`. */
@@ -353,7 +261,7 @@ interface Slot {
 
 function arraysOf(g: Geometry3D): readonly unknown[] {
     if (g.type !== "buffer") return [];
-    return [g.position, g.normal, g.uv, g.color, g.index, g.computeNormals];
+    return [g.position, g.normal, g.uv, g.color, g.index, g.computeNormals, g.parts];
 }
 
 /**
@@ -373,7 +281,8 @@ export class GeometryTable {
     private next = 1;
     private byKey = new Map<string, number>();
     private slots = new Map<string, Slot>();
-    private models = new Map<ModelGeometry, number>();
+    /** What is drawn of buffers that never change: themselves, and the lines over them. */
+    private kept = new Map<BufferGeometry3D, Map<string, number>>();
     private live = new Set<number>();
     private nth = new Map<string, number>();
     private defs = new Writer();
@@ -393,24 +302,24 @@ export class GeometryTable {
         w.append(this.defs);
         for (const [k, id] of this.byKey) if (!this.live.has(id)) this.byKey.delete(k);
         for (const [k, s] of this.slots) if (!this.live.has(s.id)) this.slots.delete(k);
-        for (const [k, id] of this.models) if (!this.live.has(id)) this.models.delete(k);
+        for (const [k, ids] of this.kept) {
+            for (const [as, id] of ids) if (!this.live.has(id)) ids.delete(as);
+            if (ids.size === 0) this.kept.delete(k);
+        }
     }
 
     /** The def id for `g`, drawn by an op of `kind` in node scope `scope`. */
     ref(g: Geometry3D, scope: string, kind: string, report: EncodeReport): number {
         const d = this.defs;
-        const shape = classify(g);
-        if (shape !== "slot") {
-            let key: string | undefined;
-            if (shape === "rounded") {
-                key = paramsKey(g);
-                const known = this.byKey.get(key);
-                if (known !== undefined) return this.use(known);
-            }
+        if ("solid" in g) return this.model(g as SolidMesh);
+        if ((g.type === "edges" || g.type === "wireframe") && "solid" in g.source) {
+            return this.once(g.source as SolidMesh, g.type === "edges" ? `edges ${g.thresholdAngle}` : g.type, () => writeGeometry(d, g, report));
+        }
+        if (classify(g) !== "slot") {
             const start = d.n;
             d.u(0);
             writeGeometry(d, g, report);
-            key ??= d.key(start + 1);
+            const key = d.key(start + 1);
             const known = this.byKey.get(key);
             if (known !== undefined) {
                 d.n = start;
@@ -446,15 +355,21 @@ export class GeometryTable {
         return id;
     }
 
-    /** The def id for a model file's own geometry, which never changes. */
-    model(g: ModelGeometry): number {
-        const known = this.models.get(g);
+    /** The def id for a mesh that never changes: a model file's, or a solid's. */
+    model(g: BufferGeometry3D): number {
+        return this.once(g, "", () => writeBuffer(this.defs, g));
+    }
+
+    private once(of: BufferGeometry3D, as: string, write: () => void): number {
+        let ids = this.kept.get(of);
+        if (!ids) this.kept.set(of, (ids = new Map()));
+        const known = ids.get(as);
         if (known !== undefined) return this.use(known);
         const start = this.defs.n;
         this.defs.u(0);
-        writeBuffer(this.defs, g);
+        write();
         const id = this.add(start);
-        this.models.set(g, id);
+        ids.set(as, id);
         return id;
     }
 
@@ -747,6 +662,8 @@ export interface SceneHost {
     pixelRatio?: number;
     /** A model file, once it is loaded. */
     model?(src: string): ModelFile | null;
+    /** The mesh of a solid that is more than a plain shape. Null where there is none; why is the host's to say. */
+    solid?(solid: Solid, node: string): SolidMesh | null;
 }
 
 interface Surroundings {
@@ -785,6 +702,17 @@ function writeStudio(w: Writer, { floor, backdrop, panels }: StudioData3D): void
         w.f(p.softness);
         w.color(p.color);
         w.f(p.intensity);
+    }
+}
+
+/** A name in `parts` that nothing on the mesh has. */
+function unknownParts(g: Geometry3D, parts: object, node: string, report: EncodeReport): void {
+    const names = partNames(g);
+    if (!names) return;
+    for (const name of Object.keys(parts)) {
+        if (names.includes(name)) continue;
+        const has = names.length === 0 ? "It has no named parts." : `It has ${names.map((n) => `"${n}"`).join(", ")}.`;
+        report.issues?.push({ kind: "missing", feature: `mesh:part:${name}`, message: `\`parts\` names "${name}", but nothing on this mesh is called that. ${has}`, ...(node && { nodeId: node }) });
     }
 }
 
@@ -827,28 +755,34 @@ export function encodeScene3D(
         for (const what of file?.unread ?? []) report.unsupported.add(`model:${src}:${what}`);
         return file;
     };
-    /** A geometry out of a model file as the buffers it is, wherever it sits. */
+    /** A geometry out of a model file, or one the modeler makes, as the buffers it is, wherever it sits. */
     const resolved = (g: Geometry3D): Geometry3D => {
         if (g.type === "edges" || g.type === "wireframe") {
             const source = resolved(g.source);
             return source === g.source ? g : { ...g, source };
         }
+        if (g.type === "solid") {
+            const solid = solidOf(g);
+            if (solid.plain()) return g;
+            if (!host?.solid) report.unsupported.add("solid");
+            return host?.solid?.(solid, ctx().at.node) ?? NOTHING;
+        }
         if (g.type !== "modelGeometry") return g;
         const file = loaded(g.src);
-        return (file && modelGeometry(file, g.node)) ?? { type: "buffer", position: [], staticData: true };
+        return (file && modelGeometry(file, g.node)) ?? NOTHING;
     };
-    const geometry = (given: Geometry3D, kind: string) => {
+    const geometry = (given: Geometry3D, kind: string): Geometry3D => {
         const g = resolved(given);
         if (g.type === "gpu") {
-            w.u(17);
+            w.u(GPU);
             shaders.ref(g.vertices, ctx().at);
             shaders.ref(g.indices, ctx().at);
             w.u(g.count ?? 0);
-            return;
-        }
-        if (!geometries) return writeGeometry(w, g, report);
-        w.u(16);
-        w.u(geometries.ref(g, scopes[scopes.length - 1], kind, report));
+        } else if (geometries) {
+            w.u(REF);
+            w.u(geometries.ref(g, scopes[scopes.length - 1], kind, report));
+        } else writeGeometry(w, g, report);
+        return g;
     };
     w.u(MAGIC);
     w.u(VERSION);
@@ -927,10 +861,15 @@ export function encodeScene3D(
             case "camera": w.u(4); writeCamera(w, op.camera); break;
             case "mesh": {
                 w.u(5);
-                geometry(op.geometry, op.kind);
-                const list = Array.isArray(op.material) ? (op.material as readonly Material3D[]) : [op.material as Material3D];
-                w.u(Array.isArray(op.material) ? list.length : 1);
-                for (const m of list) writeMaterial(w, m, report, textures, ctx());
+                const g = geometry(op.geometry, op.kind);
+                const { base, parts } = meshMaterials(g, op.material, op.parts);
+                writeMaterial(w, base, report, textures, ctx());
+                w.u(parts.length);
+                for (const [name, m] of parts) {
+                    writeText(w, name);
+                    writeMaterial(w, m, report, textures, ctx());
+                }
+                if (op.parts) unknownParts(g, op.parts, ctx().at.node, report);
                 gpuArguments(op.geometry);
                 writeTransform(w, op.transform);
                 break;
@@ -990,7 +929,7 @@ export function encodeScene3D(
                 for (const p of parts) {
                     const { geometry: g, kind } = p.primitive;
                     w.u(kind === "points" ? 1 : kind === "segments" ? 2 : 0);
-                    if (geometries) { w.u(16); w.u(geometries.model(g)); }
+                    if (geometries) { w.u(REF); w.u(geometries.model(g)); }
                     else writeBuffer(w, g);
                     writeMaterial(w, p.material, report, textures, ctx());
                     w.u(p.matrices.length / 16);

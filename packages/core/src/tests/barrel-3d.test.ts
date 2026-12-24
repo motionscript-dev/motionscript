@@ -33,10 +33,10 @@ const SDK_3D_VALUES = [
     'Box3D', 'Sphere3D', 'Plane3D', 'Cylinder3D', 'Cone3D', 'Torus3D', 'TorusKnot3D',
     'Circle3D', 'Ring3D', 'Capsule3D', 'Polyhedron3D', 'Extrude3D', 'Lathe3D', 'Tube3D',
     'Instances3D', 'Points3D', 'Line3D', 'Sprite3D', 'Model3D',
-    'Graphics3D', 'Scene3D', 'RenderContext3D', 'Geo', 'Mat', 'Tex', 'Env', 'Fog', 'Post', 'Gpu', 'Buf',
+    'Graphics3D', 'Scene3D', 'RenderContext3D', 'Geo', 'Solid', 'Mat', 'Tex', 'Env', 'Fog', 'Post', 'Gpu', 'Buf',
     'lerpVector3', 'lerpEuler3', 'slerpQuaternion', 'quaternionFromEuler', 'normalizeQuaternion',
-    'resolveVector3', 'evaluateParametric', 'evaluateRoundedBox', 'resolveSurfaceSource',
-    'resolveFill3D', 'segmentsOf', 'resolveCameraPlacement', 'resolveShadows3D',
+    'resolveVector3', 'evaluateParametric', 'resolveSurfaceSource',
+    'resolveFill3D', 'resolveCameraPlacement', 'resolveShadows3D',
     'shadowCasts', 'shadowReceives',
 ] as const;
 

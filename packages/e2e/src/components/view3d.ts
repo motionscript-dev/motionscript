@@ -1,5 +1,5 @@
 import {
-    Flow, Graphics2D, Graphics3D, Material, Paint, Scene3D, Shapes, Tex, Types, component2d, component3d, type NodeOf,
+    Flow, Graphics2D, Graphics3D, Material, Paint, Scene3D, Shapes, Solid, Tex, Types, component2d, component3d, type NodeOf,
 } from '@motionscript/sdk';
 
 /**
@@ -22,7 +22,7 @@ export const PanelPlane3D = component3d({
     key: 'panelPlane3d',
     state: { ...Material.state, width: Types.custom<number | undefined>(undefined), height: Types.custom<number | undefined>(undefined) },
     defaults: { fill: Tex.surface(PANEL, { width: 512, height: 512 }) },
-    render: (ctx, state) => ctx.draw(Material.mesh(state, { type: 'plane', width: state.width, height: state.height })),
+    render: (ctx, state) => ctx.draw(Material.mesh(state, Solid.plane({ width: state.width, height: state.height }))),
 });
 
 /**

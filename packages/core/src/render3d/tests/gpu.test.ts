@@ -1,3 +1,4 @@
+import { Solid } from '@/render3d/solid/solid';
 import { describe, expect, it } from 'vitest';
 import { Geo, Mat, Tex } from '@/render3d/builders';
 import { Buf, Gpu, isGpuBufferRef3D, isGpuTextureRef3D, programKey3D, simKey3D } from '@/render3d/gpu';
@@ -140,7 +141,7 @@ describe('GPU geometry, particles and volumes', () => {
         const [op] = new Graphics3D().particles({ count: 100, material, from: surf.buffers.verts, sort: 'depth', soft: 0.4 }).ops();
         expect(op).toMatchObject({
             kind: 'particles', count: 100, material, from: surf.buffers.verts, sort: 'depth', soft: 0.4,
-            geometry: { type: 'plane', width: 1, height: 1 },
+            geometry: Solid.plane({ width: 1, height: 1 }),
         });
         expect(() => new Graphics3D().particles({ count: 1.5, material })).toThrow(/count/);
     });

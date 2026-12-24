@@ -16,7 +16,7 @@ const brushed = Mat.standard({
   normalMap: Tex.image('brushed-normal.png', { repeat: [4, 4] }),
 });
 
-const g3 = new Graphics3D().mesh(Geo.cylinder({ radius: 1, height: 0.2 }), brushed);
+const g3 = new Graphics3D().mesh(Solid.cylinder({ radius: 1, height: 0.2 }), brushed);
 ```
 
 Or on a node, through the `material` prop:

@@ -1,10 +1,10 @@
 import type { Color } from "@/attributes/shape/fill/color/parser";
+import type { BufferGeometry3D, Geometry3D } from "./geometry";
+import { Solid } from "./solid/solid";
 import type {
-    BoxGeometry3D, BufferGeometry3D, CapsuleGeometry3D, CircleGeometry3D, ConeGeometry3D,
-    CylinderGeometry3D, ExtrudeGeometry3D, Geometry3D, LatheGeometry3D,
-    PlaneGeometry3D, PolyhedronGeometry3D, RingGeometry3D, SphereGeometry3D,
-    TorusGeometry3D, TorusKnotGeometry3D, TubeGeometry3D,
-} from "./geometry";
+    BoxShape3D, CapsuleShape3D, CircleShape3D, ConeShape3D, CylinderShape3D, ExtrudeShape3D, LatheShape3D, PlaneShape3D, PolyhedronShape3D,
+    RingShape3D, SphereShape3D, TorusKnotShape3D, TorusShape3D, TubeShape3D,
+} from "./solid/steps";
 import type { GpuBufferRef3D } from "./gpu";
 import type { Material3D, Shading3D, VolumeMaterial3D } from "./material";
 import type { MaterialLayer3D } from "./material-layers";
@@ -28,9 +28,13 @@ export interface ModelAnimation3D {
 /** How a `line` op connects its points: in order, as disjoint start/end pairs, or in order and closed back to the start. */
 export type LineMode3D = "strip" | "segments" | "loop";
 
+/** A material for each named part of a mesh. What one leaves out comes from the mesh's. */
+export type MaterialParts3D = Readonly<Record<string, Omit<MaterialShorthand3D, "parts">>>;
+
 /** One recorded operation in a {@link Graphics3D} command list: what one node paints, like a `Graphics2D`. Hierarchy, lights and the camera are scene concerns recorded into a `Scene3D`. Geometry and material are inline sub-descriptors, not ops, since in a 3D graph they are properties of an object rather than children. */
 export type Graphics3DOp =
-    | { kind: "mesh"; geometry: Geometry3D; material: Material3D | readonly Material3D[]; transform?: Transform3D }
+    /** `parts`: what is different where the geometry has a name for its triangles. */
+    | { kind: "mesh"; geometry: Geometry3D; material: Material3D | readonly Material3D[]; parts?: MaterialParts3D; transform?: Transform3D }
     | {
         kind: "instances";
         geometry: Geometry3D;
@@ -98,6 +102,8 @@ export const DRAWABLE_KINDS: ReadonlySet<string> = new Set([
 export interface MaterialShorthand3D {
     /** A full descriptor (or an array, for multi-material). Wins over the rest. */
     material?: Material3D | readonly Material3D[];
+    /** What is different on a named part of the mesh: a box has `right`, `left`, `top`, `bottom`, `front` and `back`. */
+    parts?: MaterialParts3D;
     /** What the surface is made of: a colour, a texture, a gradient, 2D content. */
     fill?: Fill3D;
     opacity?: number;
@@ -192,7 +198,7 @@ const MATERIAL_SHORTHAND_KEYS = [
 
 /** Every key the shorthand owns, for stripping a geometry bag. */
 const SHORTHAND_KEYS: readonly string[] = [
-    ...MATERIAL_SHORTHAND_KEYS, "fill", "material", "unlit", "toon", "surface",
+    ...MATERIAL_SHORTHAND_KEYS, "fill", "material", "parts", "unlit", "toon", "surface",
     "transmission", "transmissionDepth", "ior", "tint", "clearcoat", "clearcoatRoughness",
     "sheen", "sheenRoughness", "anisotropy", "anisotropyRotation", "anisotropyMap",
     "iridescence", "iridescenceIOR", "iridescenceThicknessMin", "iridescenceThicknessMax", "iridescenceThicknessMap",
@@ -264,20 +270,15 @@ export function resolveMaterialShorthand3D(source: MaterialShorthand3D): Materia
     return material as unknown as Material3D;
 }
 
-/** Drop the shorthand/transform keys, leaving only a geometry's own params. */
-function pickGeometry<T>(source: object, type: string): T {
-    const bag = source as Record<string, unknown>;
-    const out: Record<string, unknown> = { type };
-    for (const key in bag) {
-        if (SHORTHAND_KEYS.includes(key)) continue;
-        if ((TRANSFORM_KEYS as readonly string[]).includes(key)) continue;
-        if (bag[key] !== undefined) out[key] = bag[key];
+/** Drops the shorthand and transform keys, leaving a shape's own. */
+function pickShape(source: object): object {
+    const out: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(source)) {
+        if (value === undefined || SHORTHAND_KEYS.includes(key) || (TRANSFORM_KEYS as readonly string[]).includes(key)) continue;
+        out[key] = value;
     }
-    return out as T;
+    return out;
 }
-
-/** Geometry params only, with `type` and the inherited passthrough removed. */
-type ParamsOf<G> = Omit<G, "type">;
 
 /**
  * What one 3D node draws: the `Graphics2D` of 3D. Records an ordered list of drawables (meshes, instanced meshes,
@@ -315,67 +316,64 @@ export class Graphics3D {
         geometry: Geometry3D,
         material?: Material3D | readonly Material3D[],
         transform?: Transform3D,
+        parts?: MaterialParts3D,
     ): this {
         this.record({
             kind: "mesh",
             geometry,
             material: material ?? { type: "standard" },
+            ...(parts !== undefined && { parts }),
             transform,
         });
         return this;
     }
 
-    /** Record a mesh from a geometry `type` plus a flat shorthand bag. */
-    private sugar(type: Geometry3D["type"], options?: MeshShorthand3D): this {
-        const source: MeshShorthand3D = options ?? {};
-        return this.mesh(
-            pickGeometry<Geometry3D>(source, type),
-            resolveMaterialShorthand3D(source),
-            pickTransform(source),
-        );
+    /** Records a mesh of any geometry from one flat bag: `.shape(solid, { fill: "red", parts: { lid: { fill: "white" } } })`. */
+    shape(geometry: Geometry3D, options: MeshShorthand3D = {}): this {
+        return this.mesh(geometry, resolveMaterialShorthand3D(options), pickTransform(options), options.parts);
     }
 
-    box(options?: ParamsOf<BoxGeometry3D> & MeshShorthand3D): this {
-        return this.sugar("box", options);
+    box(options: BoxShape3D & MeshShorthand3D = {}): this {
+        return this.shape(Solid.box(pickShape(options)), options);
     }
-    sphere(options?: ParamsOf<SphereGeometry3D> & MeshShorthand3D): this {
-        return this.sugar("sphere", options);
+    sphere(options: SphereShape3D & MeshShorthand3D = {}): this {
+        return this.shape(Solid.sphere(pickShape(options)), options);
     }
-    plane(options?: ParamsOf<PlaneGeometry3D> & MeshShorthand3D): this {
-        return this.sugar("plane", options);
+    plane(options: PlaneShape3D & MeshShorthand3D = {}): this {
+        return this.shape(Solid.plane(pickShape(options)), options);
     }
-    cylinder(options?: ParamsOf<CylinderGeometry3D> & MeshShorthand3D): this {
-        return this.sugar("cylinder", options);
+    cylinder(options: CylinderShape3D & MeshShorthand3D = {}): this {
+        return this.shape(Solid.cylinder(pickShape(options)), options);
     }
-    cone(options?: ParamsOf<ConeGeometry3D> & MeshShorthand3D): this {
-        return this.sugar("cone", options);
+    cone(options: ConeShape3D & MeshShorthand3D = {}): this {
+        return this.shape(Solid.cone(pickShape(options)), options);
     }
-    torus(options?: ParamsOf<TorusGeometry3D> & MeshShorthand3D): this {
-        return this.sugar("torus", options);
+    torus(options: TorusShape3D & MeshShorthand3D = {}): this {
+        return this.shape(Solid.torus(pickShape(options)), options);
     }
-    torusKnot(options?: ParamsOf<TorusKnotGeometry3D> & MeshShorthand3D): this {
-        return this.sugar("torusKnot", options);
+    torusKnot(options: TorusKnotShape3D & MeshShorthand3D = {}): this {
+        return this.shape(Solid.torusKnot(pickShape(options)), options);
     }
-    circle(options?: ParamsOf<CircleGeometry3D> & MeshShorthand3D): this {
-        return this.sugar("circle", options);
+    circle(options: CircleShape3D & MeshShorthand3D = {}): this {
+        return this.shape(Solid.circle(pickShape(options)), options);
     }
-    ring(options?: ParamsOf<RingGeometry3D> & MeshShorthand3D): this {
-        return this.sugar("ring", options);
+    ring(options: RingShape3D & MeshShorthand3D = {}): this {
+        return this.shape(Solid.ring(pickShape(options)), options);
     }
-    capsule(options?: ParamsOf<CapsuleGeometry3D> & MeshShorthand3D): this {
-        return this.sugar("capsule", options);
+    capsule(options: CapsuleShape3D & MeshShorthand3D = {}): this {
+        return this.shape(Solid.capsule(pickShape(options)), options);
     }
-    polyhedron(options: ParamsOf<PolyhedronGeometry3D> & MeshShorthand3D): this {
-        return this.sugar("polyhedron", options);
+    polyhedron(options: PolyhedronShape3D & MeshShorthand3D = {}): this {
+        return this.shape(Solid.polyhedron(pickShape(options)), options);
     }
-    extrude(options: ParamsOf<ExtrudeGeometry3D> & MeshShorthand3D): this {
-        return this.sugar("extrude", options);
+    extrude(options: ExtrudeShape3D & MeshShorthand3D): this {
+        return this.shape(Solid.extrude(pickShape(options) as ExtrudeShape3D), options);
     }
-    lathe(options: ParamsOf<LatheGeometry3D> & MeshShorthand3D): this {
-        return this.sugar("lathe", options);
+    lathe(options: LatheShape3D & MeshShorthand3D): this {
+        return this.shape(Solid.lathe(pickShape(options) as LatheShape3D), options);
     }
-    tube(options: ParamsOf<TubeGeometry3D> & MeshShorthand3D): this {
-        return this.sugar("tube", options);
+    tube(options: TubeShape3D & MeshShorthand3D): this {
+        return this.shape(Solid.tube(pickShape(options) as TubeShape3D), options);
     }
 
     /** Records many copies of one geometry in a single draw call, for thousands of objects where a `mesh` per copy wouldn't keep up. */
@@ -538,7 +536,7 @@ export class Graphics3D {
     }
 }
 
-const UNIT_QUAD: Geometry3D = { type: "plane", width: 1, height: 1 };
+const UNIT_QUAD: Geometry3D = Solid.plane();
 
 /** A 3D line's paint, mirroring the 2D `Stroke`. `cap`/`join` are absent (a GL line has no outline to cap); `weight` above 1 is ignored by most WebGL implementations, so draw a `tube` for a thick line. */
 export interface LineStroke3D {

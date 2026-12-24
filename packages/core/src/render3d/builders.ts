@@ -1,10 +1,6 @@
 import { studioData3D, type StudioOptions3D } from "./studio";
 import type {
-    BoxGeometry3D, BufferGeometry3D, CapsuleGeometry3D, CircleGeometry3D,
-    ConeGeometry3D, CylinderGeometry3D, EdgesGeometry3D, ExtrudeGeometry3D,
-    Geometry3D, GpuGeometry3D, LatheGeometry3D, ModelGeometry3D, ParametricGeometry3D,
-    PlaneGeometry3D, PolyhedronGeometry3D, RingGeometry3D, SphereGeometry3D,
-    TorusGeometry3D, TorusKnotGeometry3D, TubeGeometry3D, WireframeGeometry3D,
+    BufferGeometry3D, EdgesGeometry3D, Geometry3D, GpuGeometry3D, ModelGeometry3D, ParametricGeometry3D, WireframeGeometry3D,
 } from "./geometry";
 import type { Color } from "@/attributes/shape/fill/color/parser";
 import { shaderTexture3D, type GpuTextureRef3D } from "./gpu";
@@ -21,39 +17,8 @@ import type { DataTexture3D, ImageTexture3D, SurfaceSource3D, SurfaceTexture3D, 
 /** A descriptor's own params, with the `type` discriminant removed. */
 type ParamsOf<T> = Omit<T, "type">;
 
-/**
- * Geometry descriptors: plain values, so hoist one and share it across meshes; the renderer dedupes by identity,
- * uploading a shared geometry to the GPU once.
- *
- *   const brick = Geo.box({ width: 1, height: 0.5, depth: 0.5 });
- *   g.mesh(brick, red, { position: [0, 0, 0] })
- *    .mesh(brick, red, { position: [1, 0, 0] });   // same GPU buffer
- */
+/** Geometry that is given and not made: raw vertices, a loaded model's, a GPU program's, and the lines over any other. For shapes and whatever is built of them, see {@link Solid}. */
 export const Geo = {
-    box: (o?: ParamsOf<BoxGeometry3D>): BoxGeometry3D => ({ type: "box", ...o }),
-    sphere: (o?: ParamsOf<SphereGeometry3D>): SphereGeometry3D => ({ type: "sphere", ...o }),
-    plane: (o?: ParamsOf<PlaneGeometry3D>): PlaneGeometry3D => ({ type: "plane", ...o }),
-    cylinder: (o?: ParamsOf<CylinderGeometry3D>): CylinderGeometry3D => ({ type: "cylinder", ...o }),
-    cone: (o?: ParamsOf<ConeGeometry3D>): ConeGeometry3D => ({ type: "cone", ...o }),
-    torus: (o?: ParamsOf<TorusGeometry3D>): TorusGeometry3D => ({ type: "torus", ...o }),
-    torusKnot: (o?: ParamsOf<TorusKnotGeometry3D>): TorusKnotGeometry3D => ({ type: "torusKnot", ...o }),
-    circle: (o?: ParamsOf<CircleGeometry3D>): CircleGeometry3D => ({ type: "circle", ...o }),
-    ring: (o?: ParamsOf<RingGeometry3D>): RingGeometry3D => ({ type: "ring", ...o }),
-    capsule: (o?: ParamsOf<CapsuleGeometry3D>): CapsuleGeometry3D => ({ type: "capsule", ...o }),
-
-    tetrahedron: (o?: Omit<ParamsOf<PolyhedronGeometry3D>, "shape">): PolyhedronGeometry3D =>
-        ({ type: "polyhedron", shape: "tetrahedron", ...o }),
-    octahedron: (o?: Omit<ParamsOf<PolyhedronGeometry3D>, "shape">): PolyhedronGeometry3D =>
-        ({ type: "polyhedron", shape: "octahedron", ...o }),
-    icosahedron: (o?: Omit<ParamsOf<PolyhedronGeometry3D>, "shape">): PolyhedronGeometry3D =>
-        ({ type: "polyhedron", shape: "icosahedron", ...o }),
-    dodecahedron: (o?: Omit<ParamsOf<PolyhedronGeometry3D>, "shape">): PolyhedronGeometry3D =>
-        ({ type: "polyhedron", shape: "dodecahedron", ...o }),
-
-    extrude: (o: ParamsOf<ExtrudeGeometry3D>): ExtrudeGeometry3D => ({ type: "extrude", ...o }),
-    lathe: (o: ParamsOf<LatheGeometry3D>): LatheGeometry3D => ({ type: "lathe", ...o }),
-    tube: (o: ParamsOf<TubeGeometry3D>): TubeGeometry3D => ({ type: "tube", ...o }),
-
     /** Raw vertex buffers — any mesh you can compute. */
     buffer: (o: ParamsOf<BufferGeometry3D>): BufferGeometry3D => ({ type: "buffer", ...o }),
     /** A surface sampled over a `[0,1]²` grid. Sugar over {@link Geo.buffer}. */

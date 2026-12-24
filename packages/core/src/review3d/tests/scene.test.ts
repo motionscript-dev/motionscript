@@ -5,6 +5,7 @@ import { corners3 } from "@/render3d/bounds3d";
 import { resolveCameraPlacement, type PerspectiveCameraData3D } from "@/render3d/camera";
 import { Scene3D } from "@/render3d/scene3d";
 import { backdropParts3D, partsBounds3D, partsOutline3D, reviewCameras3D, sceneParts3D } from "@/review3d/scene-parts";
+import { Env } from "@/render3d/builders";
 import { reviewScene3D } from "@/review3d/review-scene";
 import { resolveVector3 } from "@/render3d/vector3";
 
@@ -14,7 +15,7 @@ function scene(): Scene3D {
     s.perspective({ position: [0, 5, 20], fov: 40 });
     s.light({ type: "ambient", intensity: 1 });
     s.fog({ color: "#ffffff", near: 1, far: 50 });
-    s.environment({ preset: "studio", background: true });
+    s.environment({ ...Env.studio(), background: true });
     s.begin({ id: "set" });
     s.draw(new Graphics3D().box({ width: 40, height: 0.1, depth: 40, position: [0, -0.05, 0] }));
     s.draw(new Graphics3D().box({ width: 10, height: 0.2, depth: 6, position: [0, 0.1, 0] }));

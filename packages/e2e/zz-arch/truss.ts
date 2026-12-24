@@ -1,4 +1,4 @@
-import { Geo, Graphics3D, Paint, Types, component3d, type Transform3D } from "@motionscript/sdk"
+import { Solid, Graphics3D, Paint, Types, component3d, type Transform3D } from "@motionscript/sdk"
 import {
   BAR,
   BLUE,
@@ -87,7 +87,7 @@ function pratt(n: number, a: number, h: number): Member[] {
   return out
 }
 
-const BEARING = Geo.cone({ radius: 0.06, height: 0.08, segments: [4, 1] })
+const BEARING = Solid.cone({ radius: 0.06, height: 0.08, segments: [4, 1] })
 const ABUTMENT = [[-0.22, -0.55], [0.22, -0.55], [0.22, -0.05], [-0.22, -0.05]] as const
 
 /** A Pratt truss footbridge: put up member by member, its members tinted by tension and compression under load. */

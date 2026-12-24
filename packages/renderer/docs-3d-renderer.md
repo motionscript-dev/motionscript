@@ -16,9 +16,9 @@ core Scene3D ──encode.ts──▶ u32 word stream ──scene::decode──�
 
 | Piece | File | Owns |
 |---|---|---|
-| Encoder | `web/src/r3d/encode.ts` | `encodeScene3D(scene, report, textures?, geometries?)`: descriptor values into words, NaN for unset numbers. Calls core where core owns the answer: `parseColor`, `resolveCameraPlacement`, `cylinderRadii`, `segmentsOf`, `evaluateRoundedBox`, `evaluateParametric` (rounded boxes and parametric surfaces become buffers, as skia-render's geometry handler does). `GeometryTable`: the geometry the renderer keeps across frames (see Retained geometry) |
+| Encoder | `web/src/r3d/encode.ts` | `encodeScene3D(scene, report, textures?, geometries?)`: descriptor values into words, NaN for unset numbers. Calls core where core owns the answer: `parseColor`, `resolveCameraPlacement`, `evaluateParametric` (parametric surfaces become buffers). A solid that is one plain shape goes as its numbers (`solids.ts`), one of more steps as the mesh the host had the modeler make (`SceneHost.solid`). `GeometryTable`: the geometry the renderer keeps across frames (see Retained geometry) |
 | Decoder | `crates/render3d/src/scene.rs` | the stream into a flat `Scene`: draws with world matrices, lights in world space, camera, settings. Resolves the hierarchy with these rules (three's `Object3D`): `lookAt` > `quaternion` > `rotation` (Euler orders), objects aim +Z and cameras/lights -Z, inherited `visible`, three's defaults for every unset field, colour linearization (`setRGB(.., SRGBColorSpace)`), point/spot ×4π |
-| Geometry | `src/geometry.rs` | three r185's `Box/Sphere/Plane/Cylinder(Cone)/Torus/TorusKnot/Circle/Ring/Capsule/Tetra-Octa-Icosa-Dodecahedron/Lathe/Tube` generators ported vertex for vertex (order, UVs, winding, material groups; the later ones in f64 as three computes them, Tube over a centripetal `CatmullRomCurve3` with three's arc-length table and Frenet frames), `EdgesGeometry`, `WireframeGeometry`, `computeVertexNormals`, `computeLineDistances`, bounds and bounding sphere |
+| Geometry | `src/geometry.rs` | plain shapes, made by the modeler's own generators (`ms-model` without its `boolean` feature, so that a shape is the same mesh alone and as a step of a solid), placed and with their faces named; `EdgesGeometry`, `WireframeGeometry`, `computeVertexNormals`, `computeLineDistances`, bounds and bounding sphere |
 | Renderer | `src/renderer.rs`, `src/renderer/` | `Shared3D` (per device: shader modules, layouts, pipelines, DFG LUT, samplers) and `Renderer3D`, whose `record` is the frame's sequence. Its parts: `plan` (which passes a frame needs), `camera`, `lights` (and shadow cameras), `draws` (items and their order), `mirror`, `indirect`, `scene_passes`, `effects`, `environment`, `targets` (every texture a frame draws into, with its owner), `meshes`, `deform`, `layers`, `stack`, `textures`, `uniforms`, `user` |
 | Small passes | `src/passes.rs`, `src/scratch.rs` | fullscreen passes (present, resolve, blur) and the one buffer their uniforms go through |
 | Shaders | `src/shaders/mesh/*.wgsl` (one module, joined in `hooks.rs`), `present.part.txt` (joined after `mesh/tone.wgsl`), `environment.wgsl`, `indirect.wgsl`, `post.wgsl`, `shadow.wgsl`, `mip.wgsl` | every material in one module, a file per question: `light` (what each light sends), `shadow`, `area`, `environment`, `reflection`, `indirect` (what the indirect layer says), `capture`, `surface`, `shade`, `output` (fog and what leaves the shader), `tone`. The DFG LUT is a 16x16 table (`src/dfg.rs`) |
@@ -239,7 +239,7 @@ ops         u count, then per op:
             transform
   4 camera  u type (0 perspective 1 orthographic), transform (placement resolved by core),
             f fov, f zoom, f frustumHeight, f near, f far, f distance
-  5 mesh    geometry, u materialCount (1 = single, else array), material*, transform
+  5 mesh    geometry, material, u n + (text part, material)*n (v10), transform
   6 instances geometry, material, transform, u n, transform*n, u nColors, (f r g b a)*nColors
   7 points  geometry, material, transform
   8 line    geometry, material, u mode (0 strip 1 segments 2 loop), transform
@@ -253,19 +253,25 @@ transform   u flags (1 position, 2 rotation, 4 quaternion, 8 scale, 16 lookAt, 3
             64 shadow, 128 renderOrder), then present fields in that order:
             f xyz | f xyz deg + u order (XYZ YXZ ZXY ZYX YZX XZY) | f xyzw | f xyz | f xyz |
             - | u mode (0 off 1 on 2 cast 3 receive 4 options) | f
-geometry    u type, then: 0 box f w h d, seg | 1 sphere f r, seg, f start sweep latStart latSweep |
-            2 plane f w h, seg | 3 cylinder f top bottom height, seg, u capped, f start sweep |
-            4 cone f r height, seg, u capped, f start sweep | 5 torus f r tube, seg, f start sweep |
-            6 torusKnot f r tube, seg, f p q | 7 circle f r, seg, f start sweep |
-            8 ring f r inner, seg, f start sweep |
-            9 buffer u flags (1 normal 2 uv 4 color 8 index 16 computeNormals 32 skin 64 morphs), u nVerts, u nIndex,
+text        u length in bytes, UTF-8 four to a word
+geometry    a plain shape (v10): u type, u flags (1 placed 2 a part 4 faces named), its numbers, all resolved,
+              [f affine: 4 columns of 3], [text part], [u n + (u face, text)*n]:
+              0 box f w h d cornerRadius, u segments*3 | 1 sphere f rx ry rz, u seg*2, f start sweep latStart latSweep, u capped |
+              2 plane f w h, u seg*2 | 3 cylinder (a cone has top 0) f top bottom height, u seg*2, f start sweep, u capped |
+              5 torus f r tube, u seg*2, f start sweep, u capped | 6 torusKnot f r tube, u seg*2, f p q |
+              7 circle f r, u seg, f start sweep | 8 ring f r inner, u seg*2, f start sweep | 10 capsule f r height, u seg*2 |
+              11 polyhedron u shape (0 tetra 1 octa 2 icosa 3 dodeca) detail, f r |
+              12 lathe u smooth steps segments, f start sweep, u capped, u n + f (x y)*n |
+              13 tube u closed even capped along around, f r, u n + f (x y z)*n |
+              18 extrude f depth, u hasBevel, [f size thickness offset, u segments], u n + outline*n
+            or, without flags:
+            9 buffer u flags (1 normal 2 uv 4 color 8 index 16 computeNormals 32 skin 64 morphs 128 parts), u nVerts, u nIndex,
               f position*3n, [normal*3n], [uv*2n], [color*3n], [u index*nIndex],
-              [u joints*2n (two a word), f weights*4n], [u targets, then u has (1 position 2 normal), [f 3n], [f 3n]] |
-            10 capsule f r height, seg | 11 polyhedron u shape (0 tetra 1 octa 2 icosa 3 dodeca),
-              f r, f detail (resolved: 0 unless segments) | 12 lathe u n, f (x y)*n, seg, f start sweep |
-            13 tube u n, f (x y z)*n, u closed, f r, seg | 14 edges f threshold, geometry |
-            15 wireframe geometry | 16 ref u def id |
+              [u joints*2n (two a word), f weights*4n], [u targets, then u has (1 position 2 normal), [f 3n], [f 3n]],
+              [u n + (u start, u count, text)*n] |
+            14 edges f threshold, geometry | 15 wireframe geometry | 16 ref u def id |
             17 gpu buffer vertices, buffer indices, u count (and buffer indirect after its material) | 255 unsupported
+outline     u kind: 0 points u smooth segments, u n + f (x y)*n | 1 circle f rx ry, u segments | 2 rect f w h cornerRadius, u segments
 material    u type (0 basic 1 standard 2 physical 3 lambert 4 phong 5 normal 6 points 7 lineBasic
             8 lineDashed 9 sprite 10 shadow 11 toon 12 matcap 13 depth (14 unused)
             15 surface 16 volume), colour,
@@ -314,7 +320,7 @@ material fields after `map`. Version 3 added geometry defs and references;
 version 4 the `polygonOffset` flag and fields; version 6 the material layers;
 version 7 a lit material's `mirror` and `mirrorFade` and the `ssr` pass; version 8 a standard or physical
 material's layer stack, behind a flag bit, so a material without one writes the words 1.11 wrote; version 9 the photo studio, two environments
-that give way to one another and a sky's sun. Encoder and decoder ship
+that give way to one another and a sky's sun; version 10 plain shapes as the modeler takes them and materials by the name of a part. Encoder and decoder ship
 together, so the decoder reads only the current version.
 
 ### Retained geometry (v3)
@@ -331,10 +337,12 @@ geometry itself is a def, sent only on the frame that introduces it:
   `set_scene`; the table forgets the same ids at the same frame, so the two
   sides agree without acknowledgements. A failed `set_scene3d` throws the
   table away.
-- **Fixed-shape geometry** (box, sphere, …, lathe, tube, edges or wireframe of
-  one) is keyed by its own words, so equal geometry anywhere in the scene is
-  one def. A rounded box is keyed by its parameters and evaluated only when
-  they are new.
+- **Plain shapes** (and the edges or wireframe of one) are keyed by their own
+  words, so equal geometry anywhere in the scene is one def. One that can't be
+  made (an outline that crosses itself) draws nothing, and `scene3d_issues`
+  names its def and why.
+- **A solid's mesh** and a model file's are keyed by the object that holds them,
+  which the host keeps for as long as it may be drawn again.
 - **Buffers and parametric surfaces** are keyed by slot, as the reconciler
   keys a drawable: `<node scope>|<op kind>|<signature>|<nth>`, the scope being
   the enclosing push's `key` (core's node id) and the signature the

@@ -1,3 +1,4 @@
+import { Solid } from '@/render3d/solid/solid';
 import { describe, expect, it } from 'vitest';
 import { Canvas3D as Canvas3DComponent } from "@/components/builtins/three/canvas3d";
 import { Box3D, Model3D } from "@/components/builtins/three/three";
@@ -145,7 +146,7 @@ describe('a mesh’s material entries', () => {
         expect(material({ fill: 'black', roughness: 0.1, mirror: 0.8, mirrorFade: 3 })).toEqual({ type: 'standard', color: 'black', roughness: 0.1, mirror: 0.8, mirrorFade: 3 });
         expect(material({ clearcoat: 1, mirror: 1 })).toEqual({ type: 'physical', clearcoat: 1, mirror: 1 });
         const [op] = new Graphics3D().plane({ width: 8, height: 8, mirror: 1 }).ops();
-        expect((op as { geometry: object }).geometry).toEqual({ type: 'plane', width: 8, height: 8 });
+        expect((op as { geometry: object }).geometry).toEqual(Solid.plane({ width: 8, height: 8 }));
     });
 
     it('is a WGSL surface where one is given, over the rest', () => {
@@ -157,12 +158,12 @@ describe('a mesh’s material entries', () => {
 
     it('keeps the entries out of the geometry', () => {
         const [op] = new Graphics3D().box({ width: 2, clearcoat: 1, toon: false } as never).ops();
-        expect((op as { geometry: object }).geometry).toEqual({ type: 'box', width: 2 });
+        expect((op as { geometry: object }).geometry).toEqual(Solid.box({ width: 2 }));
     });
 
     it('leaves a shape the entries that are its own', () => {
         const [op] = new Graphics3D().torus({ radius: 1, thickness: 0.2 }).ops();
-        expect((op as { geometry: object }).geometry).toEqual({ type: 'torus', radius: 1, thickness: 0.2 });
+        expect((op as { geometry: object }).geometry).toEqual(Solid.torus({ radius: 1, thickness: 0.2 }));
         expect((op as { material: object }).material).toEqual({ type: 'standard' });
     });
 });

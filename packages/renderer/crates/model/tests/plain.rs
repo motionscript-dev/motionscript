@@ -34,3 +34,10 @@ fn wear_and_levels_are_refused() {
         assert!(build(&text).err().unwrap()[0].message.contains("without `wear` and `levels`"));
     }
 }
+
+#[test]
+fn sweeps_are_refused() {
+    let text = recipe(r#""op":"sweep","path":[{"circle":1}],"points":[[0,0,0],[0,1,0]]"#);
+    assert!(Recipe::read(&text).unwrap().needs_modeler());
+    assert!(build(&text).is_err());
+}

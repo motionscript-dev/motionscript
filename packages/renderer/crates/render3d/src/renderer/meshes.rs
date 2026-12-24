@@ -31,6 +31,8 @@ pub(super) struct GpuGeom {
     pub(super) bounds: Option<(Vec3, Vec3)>,
     pub(super) sphere: (Vec3, f32),
     pub(super) used: u64,
+    /// Why there is nothing in it.
+    pub(super) error: Option<String>,
     pub(super) deform: Option<DeformSource>,
 }
 
@@ -44,59 +46,14 @@ impl Renderer3D {
 
     pub(super) fn hash_geometry(desc: &GeometryDesc, h: &mut std::collections::hash_map::DefaultHasher) {
         let f = |h: &mut std::collections::hash_map::DefaultHasher, v: f32| v.to_bits().hash(h);
-        let seg = |h: &mut std::collections::hash_map::DefaultHasher, s: &geometry::Segments| match s {
-            geometry::Segments::Unset => 0u32.hash(h),
-            geometry::Segments::Scalar(v) => {
-                1u32.hash(h);
-                v.to_bits().hash(h)
-            }
-            geometry::Segments::Tuple(t) => {
-                2u32.hash(h);
-                t.iter().for_each(|v| v.to_bits().hash(h))
-            }
-        };
-
         match desc {
-            GeometryDesc::Box { w, h: hh, d, seg: s } => {
+            GeometryDesc::Shape(shape) => {
                 0u8.hash(h);
-                [*w, *hh, *d].iter().for_each(|v| f(h, *v));
-                seg(h, s);
+                shape.words.hash(h);
             }
-            GeometryDesc::Sphere { radius, seg: s, start, sweep, lat_start, lat_sweep } => {
+            GeometryDesc::Volume(size) => {
                 1u8.hash(h);
-                [*radius, *start, *sweep, *lat_start, *lat_sweep].iter().for_each(|v| f(h, *v));
-                seg(h, s);
-            }
-            GeometryDesc::Plane { w, h: hh, seg: s } => {
-                2u8.hash(h);
-                [*w, *hh].iter().for_each(|v| f(h, *v));
-                seg(h, s);
-            }
-            GeometryDesc::Cylinder { top, bottom, height, seg: s, capped, start, sweep } => {
-                3u8.hash(h);
-                [*top, *bottom, *height, *start, *sweep].iter().for_each(|v| f(h, *v));
-                capped.hash(h);
-                seg(h, s);
-            }
-            GeometryDesc::Torus { radius, tube, seg: s, start, sweep } => {
-                5u8.hash(h);
-                [*radius, *tube, *start, *sweep].iter().for_each(|v| f(h, *v));
-                seg(h, s);
-            }
-            GeometryDesc::TorusKnot { radius, tube, seg: s, p, q } => {
-                6u8.hash(h);
-                [*radius, *tube, *p, *q].iter().for_each(|v| f(h, *v));
-                seg(h, s);
-            }
-            GeometryDesc::Circle { radius, seg: s, start, sweep } => {
-                7u8.hash(h);
-                [*radius, *start, *sweep].iter().for_each(|v| f(h, *v));
-                seg(h, s);
-            }
-            GeometryDesc::Ring { outer, inner, seg: s, start, sweep } => {
-                8u8.hash(h);
-                [*outer, *inner, *start, *sweep].iter().for_each(|v| f(h, *v));
-                seg(h, s);
+                size.to_array().iter().for_each(|v| f(h, *v));
             }
             GeometryDesc::Buffer(b) => {
                 9u8.hash(h);
@@ -112,6 +69,7 @@ impl Renderer3D {
                 }
                 b.indices.hash(h);
                 b.compute_normals.hash(h);
+                b.parts.iter().for_each(|g| (g.start, g.count, &g.part).hash(h));
             }
             GeometryDesc::SpriteQuad => 10u8.hash(h),
             GeometryDesc::Ref(id) => {
@@ -123,27 +81,6 @@ impl Renderer3D {
                 (vertices, indices, count).hash(h);
             }
             GeometryDesc::Unsupported(t) => t.hash(h),
-            GeometryDesc::Capsule { radius, height, seg: s } => {
-                11u8.hash(h);
-                [*radius, *height].iter().for_each(|v| f(h, *v));
-                seg(h, s);
-            }
-            GeometryDesc::Polyhedron { shape, radius, detail } => {
-                12u8.hash(h);
-                shape.hash(h);
-                [*radius, *detail].iter().for_each(|v| f(h, *v));
-            }
-            GeometryDesc::Lathe { points, seg: s, start, sweep } => {
-                13u8.hash(h);
-                points.iter().flatten().chain([start, sweep]).for_each(|v| f(h, *v));
-                seg(h, s);
-            }
-            GeometryDesc::Tube { points, closed, radius, seg: s } => {
-                14u8.hash(h);
-                points.iter().flatten().chain([radius]).for_each(|v| f(h, *v));
-                closed.hash(h);
-                seg(h, s);
-            }
             GeometryDesc::Edges { source, threshold } => {
                 15u8.hash(h);
                 f(h, *threshold);
@@ -157,50 +94,19 @@ impl Renderer3D {
     }
 
     pub(super) fn build_mesh(desc: &GeometryDesc) -> MeshData {
-        let rad = |d: f32| d.to_radians();
-        let tau = std::f32::consts::TAU;
         match desc {
-            GeometryDesc::Box { w, h, d, seg } => {
-                let s = seg.of(&[1.0, 1.0, 1.0]);
-                geometry::box_geometry(*w, *h, *d, s[0], s[1], s[2])
-            }
-            GeometryDesc::Sphere { radius, seg, start, sweep, lat_start, lat_sweep } => {
-                let s = seg.of(&[32.0, 16.0]);
-                geometry::sphere(*radius, s[0], s[1], rad(*start), rad(*sweep), rad(*lat_start), rad(*lat_sweep))
-            }
-            GeometryDesc::Plane { w, h, seg } => {
-                let s = seg.of(&[1.0, 1.0]);
-                geometry::plane(*w, *h, s[0], s[1])
-            }
-            GeometryDesc::Cylinder { top, bottom, height, seg, capped, start, sweep } => {
-                let s = seg.of(&[32.0, 1.0]);
-                geometry::cylinder(*top, *bottom, *height, s[0], s[1], !capped, rad(*start), rad(*sweep))
-            }
-            GeometryDesc::Torus { radius, tube, seg, start, sweep } => {
-                let s = seg.of(&[16.0, 48.0]);
-                let mut m = geometry::torus(*radius, *tube, s[0], s[1], rad(*sweep), 0.0, tau);
-                if *start != 0.0 {
-                    let q = glam::Quat::from_rotation_z(rad(*start));
-                    for p in m.positions.iter_mut() {
-                        *p = (q * Vec3::from(*p)).to_array();
-                    }
-                    for n in m.normals.iter_mut() {
-                        *n = (q * Vec3::from(*n)).normalize_or_zero().to_array();
-                    }
+            GeometryDesc::Shape(shape) => MeshData::of_shape(shape).unwrap_or_else(|e| MeshData { error: Some(e), ..Default::default() }),
+            GeometryDesc::Volume(size) => {
+                let corners: Vec<Vec3> = (0..8).map(|i| Vec3::new((i & 1) as f32 - 0.5, (i >> 1 & 1) as f32 - 0.5, (i >> 2) as f32 - 0.5) * *size).collect();
+                // Two triangles a side, facing out.
+                let sides = [[1, 3, 7, 5], [0, 4, 6, 2], [2, 6, 7, 3], [0, 1, 5, 4], [4, 5, 7, 6], [0, 2, 3, 1]];
+                MeshData {
+                    normals: vec![[0.0; 3]; 8],
+                    uvs: vec![[0.0; 2]; 8],
+                    positions: corners.iter().map(|c| c.to_array()).collect(),
+                    indices: Some(sides.iter().flat_map(|[a, b, c, d]| [*a, *b, *c, *a, *c, *d]).collect()),
+                    ..Default::default()
                 }
-                m
-            }
-            GeometryDesc::TorusKnot { radius, tube, seg, p, q } => {
-                let s = seg.of(&[64.0, 8.0]);
-                geometry::torus_knot(*radius, *tube, s[0], s[1], *p, *q)
-            }
-            GeometryDesc::Circle { radius, seg, start, sweep } => {
-                let s = seg.of(&[32.0]);
-                geometry::circle(*radius, s[0], rad(*start), rad(*sweep))
-            }
-            GeometryDesc::Ring { outer, inner, seg, start, sweep } => {
-                let s = seg.of(&[32.0, 1.0]);
-                geometry::ring(*inner, *outer, s[0], s[1], rad(*start), rad(*sweep))
             }
             GeometryDesc::Buffer(b) => {
                 let n = b.positions.len() / 3;
@@ -212,6 +118,7 @@ impl Renderer3D {
                     },
                     colors: b.colors.as_ref().map(|c| c.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect()),
                     indices: b.indices.clone(),
+                    groups: b.parts.clone(),
                     ..Default::default()
                 };
                 match &b.normals {
@@ -228,21 +135,14 @@ impl Renderer3D {
                 indices: Some(vec![0, 1, 2, 0, 2, 3]),
                 ..Default::default()
             },
-            GeometryDesc::Capsule { radius, height, seg } => {
-                let s = seg.of(&[16.0, 8.0]);
-                geometry::capsule(*radius, *height, s[1], s[0])
+            GeometryDesc::Edges { source, .. } | GeometryDesc::Wireframe { source } => {
+                let of = Self::build_mesh(source);
+                let lines = match desc {
+                    GeometryDesc::Edges { threshold, .. } => geometry::edges(&of, *threshold),
+                    _ => geometry::wireframe(&of),
+                };
+                MeshData { error: of.error, ..lines }
             }
-            GeometryDesc::Polyhedron { shape, radius, detail } => geometry::polyhedron(*shape, *radius, *detail),
-            GeometryDesc::Lathe { points, seg, start, sweep } => {
-                let s = seg.of(&[12.0]);
-                geometry::lathe(points, s[0], rad(*start), rad(*sweep))
-            }
-            GeometryDesc::Tube { points, closed, radius, seg } => {
-                let s = seg.of(&[64.0, 8.0]);
-                geometry::tube(points, *closed, s[0], *radius, s[1])
-            }
-            GeometryDesc::Edges { source, threshold } => geometry::edges(&Self::build_mesh(source), *threshold),
-            GeometryDesc::Wireframe { source } => geometry::wireframe(&Self::build_mesh(source)),
             GeometryDesc::Unsupported(_) | GeometryDesc::Ref(_) | GeometryDesc::Gpu { .. } => MeshData::default(),
         }
     }
@@ -330,9 +230,16 @@ impl Renderer3D {
         };
         if let Some(g) = self.geoms.get_mut(&key) {
             g.used = self.frame_no;
+            if let (Some(e), GeometryDesc::Ref(id)) = (&g.error, desc) {
+                self.shape_errors.push((*id, e.clone()));
+            }
             return key;
         }
         let mut m = Self::build_mesh(def.unwrap_or(desc));
+        let error = m.error.take();
+        if let (Some(e), GeometryDesc::Ref(id)) = (&error, desc) {
+            self.shape_errors.push((*id, e.clone()));
+        }
         if mode == Mode::Points {
             m = Self::point_quads(&m);
         }
@@ -384,6 +291,7 @@ impl Renderer3D {
             bounds: m.bounds(),
             sphere: m.bounding_sphere(),
             used: self.frame_no,
+            error,
             // Points are copied into quads, so their vertices are no longer the geometry's.
             deform: match def.unwrap_or(desc) {
                 GeometryDesc::Buffer(b) if mode != Mode::Points => DeformSource::new(&self.device, &self.queue, b),
