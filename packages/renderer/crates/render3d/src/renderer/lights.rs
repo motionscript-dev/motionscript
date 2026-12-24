@@ -90,7 +90,9 @@ impl Lighting {
         let lit: Vec<&Light> = scene.lights.iter().filter(|l| l.kind != LightKind::Ambient).collect();
         let mut issues = Vec::new();
         if lit.len() > MAX_LIGHTS {
-            issues.push(format!("A scene takes {MAX_LIGHTS} lights beside its ambient ones, and this one has {}: the last {} are left out.", lit.len(), lit.len() - MAX_LIGHTS));
+            let over = lit.len() - MAX_LIGHTS;
+            let last = if over == 1 { "the last is".into() } else { format!("the last {over} are") };
+            issues.push(format!("a scene takes {MAX_LIGHTS} lights beside its ambient ones, and this one has {}: {last} left out", lit.len()));
         }
         let count = lit.len().min(MAX_LIGHTS);
         let lit: Vec<&Light> = lit.into_iter().take(count).chain(studio).take(MAX_LIGHTS).collect();
@@ -143,7 +145,7 @@ impl Lighting {
             layers.extend(maps);
         }
         if without > 0 {
-            issues.push(format!("{MAX_SHADOWS} lights of a scene can cast shadows, and {} ask to: the {without} weakest cast none. Turn `shadow` off on the ones that matter least.", MAX_SHADOWS + without));
+            issues.push(format!("{MAX_SHADOWS} lights of a scene can cast shadows, and {} ask to: the {without} weakest cast none: turn `shadow` off on the ones that matter least", MAX_SHADOWS + without));
         }
 
         for (i, l) in lit.iter().enumerate() {
