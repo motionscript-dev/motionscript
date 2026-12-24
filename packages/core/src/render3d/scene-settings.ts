@@ -56,6 +56,8 @@ export interface EnvironmentData3D {
     background?: boolean;
     /** Blur applied to the background only, 0–1. Leaves the lighting sharp. */
     blur?: number;
+    /** How much of its shadow a {@link studio}'s main panel casts, 0–1: a stage's studio leaves it to the lights of the stage's own as those come. Default 1. */
+    shadow?: number;
     /** The environment this one is taking over from; `amount`, 0–1, is how much of the light is already this one's. */
     blend?: { from: Omit<EnvironmentData3D, "blend">; amount: number };
 }

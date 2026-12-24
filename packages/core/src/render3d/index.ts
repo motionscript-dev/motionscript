@@ -71,6 +71,7 @@ export type { Transform3D, Shadow3D, Faces3D, Blend3D } from "./transform";
 
 export { geometryBounds3D } from "./bounds3d";
 export type { Box3 } from "./bounds3d";
+/** @internal */ export { drawnBox3D, forEachPlaced3D } from "./place3d";
 /** @internal */ export { centeredBox3, corners3, transformBox3, unionBox3 } from "./bounds3d";
 
 /** @internal */ export {

@@ -186,6 +186,8 @@ function looksAt(camera: CameraData3D | null): number | undefined {
 
 const grids = new WeakMap<object, { readonly key: string; readonly geometry: BufferGeometry3D }>();
 
+const lookedAt = (camera: CameraData3D | null) => (camera ? resolveCameraPlacement(camera).lookAt : undefined);
+
 /**
  * Your 3D children's scene with this view's settings, its grid, and the default
  * camera and lights where the scene has none; `extend` draws more into it last.
@@ -198,7 +200,9 @@ export function scene(ctx: RenderContext2D, s: ViewState, extend?: (scene: Scene
     if (s.tone !== undefined || s.exposure !== 0) scene.tone({ mapping: s.tone, exposure: s.exposure });
     if (!scene.ops().some((op) => op.kind === "light")) lightStage(scene, s.lights);
     const own = scene.environmentDescriptor();
-    if (own === null) scene.environment(environmentData(s.environment, howLit(scene)) ?? null);
+    const lit = howLit(scene, lookedAt(scene.cameraDescriptor()) ?? s.target ?? { x: 0, y: 0, z: 0 });
+    if (own === null) scene.environment(environmentData(s.environment, lit) ?? null);
+    else if (own.shadow === undefined && lit.cast > 0) scene.environment({ ...own, shadow: 1 - lit.cast });
     if (scene.fogDescriptor() === null) scene.fog(fogData(s.fog, looksAt(scene.cameraDescriptor()) ?? s.distance) ?? null);
     const fog = scene.fogDescriptor();
     if (fog && fog.color === undefined && fog.shader === undefined) {

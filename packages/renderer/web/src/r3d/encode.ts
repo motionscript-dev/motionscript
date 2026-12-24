@@ -24,7 +24,7 @@ import type { SkySun } from "./sun";
 import { colorTexels, gpuSampler, isPicture3D, writePicture, type TextureTable } from "./textures";
 
 export const MAGIC = 0x52334431;
-export const VERSION = 15;
+export const VERSION = 16;
 
 type Vec = { x: number; y: number; z: number };
 type VecIn = Vec | readonly number[] | number | undefined;
@@ -670,6 +670,7 @@ export function encodeScene3D(
         w.f(weight);
         w.v3(vec(of.rotation as VecIn));
         if (of.shader) shaders.shader("sky", of.shader, root);
+        w.f(of.shadow);
         else if (picture) {
             w.u(picture.id);
             w.u(picture.sun ? 1 : 0);

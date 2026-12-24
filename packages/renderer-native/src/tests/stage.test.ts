@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Env, fieldOfView3D, Graphics3D, kelvin3D, Mat, Post, Scene3D, subframeSamples, type CameraData3D, type LightData3D, type PerspectiveCameraData3D, type Subframe } from "@motionscript/core";
-import { Box3D, Canvas3D, collectBoxes, type NodeBox } from "@motionscript/core/sdk";
+import { Box3D, Canvas3D, collectBoxes, Sphere3D, type NodeBox } from "@motionscript/core/sdk";
 import { adapter, lab, linear, most } from "./lab.js";
 
 /** The lights' one scale, and the camera's lens, against what they promise. */
@@ -193,7 +193,56 @@ describe.skipIf(!adapter)("a stage", { timeout: 60_000 }, () => {
         one.free();
     });
 
-    const N = 240;
+    it("gets lighter in even steps as a light comes in beside its studio", async () => {
+        const one = lab(N);
+        const at = async (light: object) => {
+            const stage = Canvas3D({ width: N, height: N, distance: 5, target: [0, 0.6, 0], lights: [light], children: [Sphere3D({ radius: 0.6, y: 0.6, fill: "#c0a080" })] } as never);
+            (stage as unknown as { layout(box: object, scope: object): void }).layout({ x: 0, y: 0, width: N, height: N }, {});
+            return one.draw((stage as unknown as { _scene3D(): Scene3D })._scene3D());
+        };
+        // Each from the camera's side, where what is seen is what it lights.
+        for (const light of [
+            { type: "ambient" }, { type: "sky" }, { type: "sun", orbit: 60, elevation: 40 }, { type: "spot", position: [2, 3, 4], target: [0, 0.6, 0] },
+            { type: "softBox", position: [2, 3, 4], target: [0, 0.6, 0] }, { type: "lamp", position: [0.4, 1, 1.6] },
+        ]) {
+            const steps: Uint8Array[] = [];
+            for (let i = 0; i <= 10; i++) steps.push(Uint8Array.from(await at({ ...light, intensity: i / 10 })));
+            const lit = steps.map((px) => {
+                let sum = 0, n = 0;
+                for (let i = 0; i < px.length; i += 4) if (px[i + 3] === 255) { sum += px[i]!; n++; }
+                return sum / n;
+            });
+            for (let i = 1; i < steps.length; i++) {
+                expect(lit[i]! - lit[i - 1]!, `${light.type} at ${i / 10}: ${lit}`).toBeGreaterThan(-0.5);
+                // Alpha, too: the ground's shadow doesn't come or go at once.
+                expect(most(steps[i]!, steps[i - 1]!), `${light.type} at ${i / 10}`).toBeLessThan(60);
+            }
+        }
+        one.free();
+    });
+
+    it("shows a ground's whole shadow, as a floor would", async () => {
+        const one = lab(200);
+        const shown = async (floor: boolean, sun: object, things: Graphics3D) => {
+            const scene = new Scene3D().perspective({ position: [4, 6, 8], target: [0, 0, 0], fov: 40 }).tone({ mapping: "none" }).environment(null)
+                .light({ type: "ambient", intensity: 0.4 }).light({ type: "sun", intensity: 0.6, ...sun }).shadows("medium").ground(!floor).draw(things)
+                .draw(new Graphics3D().sphere({ radius: 60, material: Mat.lit({ fill: "#ffffff", shading: "unlit", faces: "back" }) }));
+            if (floor) scene.draw(new Graphics3D().plane({ width: 60, height: 60, rotation: [-90, 0, 0], position: [0, -2e-3, 0], material: white }));
+            const px = await one.draw(scene);
+            let dark = 0;
+            for (let i = 0; i < px.length; i += 4) if (px[i]! < (floor ? 225 : 245) && px[i]! === px[i + 1]) dark++;
+            return dark;
+        };
+        const slab = new Graphics3D().box({ width: 4, height: 0.4, depth: 4, position: [0, 0.2, 0], fill: "#ff0000" });
+        const ball = new Graphics3D().sphere({ radius: 0.7, position: [0, 1.6, 0], fill: "#ff0000" });
+        for (const [name, sun, things] of [["a slab", { elevation: 55, orbit: 150 }, slab], ["a ball under a high sun", { elevation: 88, orbit: 90 }, ball]] as const) {
+            const [ground, floor] = [await shown(false, sun, things), await shown(true, sun, things)];
+            expect(floor, name).toBeGreaterThan(100);
+            expect(ground / floor, `${name}: ${ground} for ${floor}`).toBeGreaterThan(0.85);
+        }
+        one.free();
+    });
+
     it("is drawn where its nodes are picked, through any lens and in any unit", async () => {
         const one = lab(N);
         const [aside, ahead] = [{ x: 0.8, y: 0.3, z: -0.4 }, { x: -0.6, y: 0.2, z: 0.9 }];
@@ -237,6 +286,8 @@ describe.skipIf(!adapter)("a stage", { timeout: 60_000 }, () => {
                     left = Math.min(left, i % N); right = Math.max(right, (i % N) + 1);
                     top = Math.min(top, Math.floor(i / N)); bottom = Math.max(bottom, Math.floor(i / N) + 1);
                 }
+    const N = 240;
+
                 const { center, width, height } = boxes.find((b) => b.path === String(channel))!, picked = { ...center, width, height };
                 const drawn = { x: (left + right) / 2 - N / 2, y: N / 2 - (top + bottom) / 2, width: right - left, height: bottom - top };
                 for (const key of ["x", "y", "width", "height"] as const) expect(Math.abs(drawn[key] - picked[key]), `${name}, ${key} of ${channel}: ${drawn[key]} for ${picked[key]}`).toBeLessThan(2.5);

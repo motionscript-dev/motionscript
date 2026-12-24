@@ -322,7 +322,8 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
     } else if (kind == 3u) {
         if (SHADOWS && draw.pbr.y > 0.5) {
             // The ground's: over what is painted under the scene, in the page's own colours.
-            let edge = smoothstep(vec2<f32>(0.0), vec2<f32>(0.2), min(in.uv, 1.0 - in.uv));
+            // Past all the shadows it is made for (`ground.rs`), so that one cut off there has no edge.
+            let edge = smoothstep(vec2<f32>(0.0), vec2<f32>(GROUND_FADE), min(in.uv, 1.0 - in.uv));
             shadow_mask = mix(1.0, pow(ground_light(in.world_pos, n, in.clip.xy), frame.fog_params.w), edge.x * edge.y);
         } else if (frame.tone.z > 0.5 && has(F_RECEIVE_SHADOW)) {
             for (var i = 0u; i < MAX_LIGHTS; i = i + 1u) {
@@ -347,7 +348,6 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
     return finish(outgoing, alpha, through);
 }
 
-// A studio's light on a toon surface: its strongest panel in two bands, and the rest from everywhere alike.
 // What a surface scatters so that, with the white sheen it has besides, it is the colour written for it. A picture's
 // colours are measured without a sheen.
 fn under_sheen_of(color: vec3<f32>) -> vec3<f32> {
@@ -355,6 +355,7 @@ fn under_sheen_of(color: vec3<f32>) -> vec3<f32> {
     return color - select(SHEEN, least - least * least / (4.0 * SHEEN), least < 2.0 * SHEEN) * (1.0 - color);
 }
 
+// A studio's light on a toon surface: its strongest panel in two bands, and the rest from everywhere alike.
 fn toon_surroundings(n: vec3<f32>, environment: f32, visibility: f32, in: VsOut, shadows_on: bool) -> vec3<f32> {
     if (frame.env.w < 0.5) {
         return vec3<f32>(0.0);
