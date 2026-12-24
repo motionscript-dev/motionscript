@@ -48,6 +48,7 @@
     "wgsl-effect-custom": {},
     "wgsl-effect-named": {},
     "wgsl-effect-backdrop": {},
+    "finishes": {},
     "view3d-shader-surfaces": {},
     "view3d-ocean": {},
     "view3d-gpu-programs": {},
