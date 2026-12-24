@@ -12,10 +12,10 @@ export interface EngineSession {
     messages: Array<{ type: string; text: string }>;
 }
 
-/** Resolves the project, opens its engine and runs `work`, closing the engine (and the GPU device) afterwards. */
-export async function withEngine<T>(ctx: Context, work: (session: EngineSession) => Promise<T>, extra: Pick<EngineOptions, 'fontCache'> = {}): Promise<T> {
+/** Resolves the project, opens its engine and runs `work`, closing the engine (and the GPU device) afterwards. `withoutDocument` goes on in a folder that has none. */
+export async function withEngine<T>(ctx: Context, work: (session: EngineSession) => Promise<T>, { withoutDocument, ...extra }: Pick<EngineOptions, 'fontCache'> & { withoutDocument?: boolean } = {}): Promise<T> {
     const { flags, positionals, cwd } = ctx.inv;
-    const project = resolveProject(cwd, positionals[0]);
+    const project = resolveProject(cwd, positionals[0], withoutDocument);
     const messages: EngineSession['messages'] = [];
     const opened = await openEngine(project, {
         ...extra,

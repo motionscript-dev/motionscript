@@ -38,6 +38,8 @@ npm fetches it the first time.
 2. `init`, then `nodes --json` to learn what a document may name.
 3. It writes `video.json`, then `check --json` until no error is left.
 4. `still --at …` and it reads the PNGs: it looks at its own frames.
+   For a 3D model, `review` shows it from every side, and `camera` and `compare`
+   hold it against a photo.
 5. `render` when you approve, or ask for the file.
 
 Every command answers with `--json`, and a failure carries a `fix` line saying

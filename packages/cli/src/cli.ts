@@ -1,5 +1,7 @@
 import { parseInvocation } from './args.js';
+import { camera } from './commands/camera.js';
 import { check } from './commands/check.js';
+import { compare } from './commands/compare.js';
 import { doctor } from './commands/doctor.js';
 import { editors } from './commands/editors.js';
 import { filmstrip } from './commands/filmstrip.js';
@@ -10,13 +12,14 @@ import { nodes } from './commands/nodes.js';
 import { open } from './commands/open.js';
 import { pull } from './commands/pull.js';
 import { render } from './commands/render.js';
+import { review } from './commands/review.js';
 import { still } from './commands/still.js';
 import { themes } from './commands/themes.js';
 import type { Context } from './context.js';
 import { errorJson, errorText, processIo, type Io, type Outcome } from './output.js';
 import { cliVersion } from './paths.js';
 
-const COMMANDS: Record<string, (ctx: Context) => Promise<Outcome>> = { init, doctor, nodes, check, still, filmstrip, render, themes, fonts, editors, open, pull };
+const COMMANDS: Record<string, (ctx: Context) => Promise<Outcome>> = { init, doctor, nodes, check, still, filmstrip, render, review, camera, compare, themes, fonts, editors, open, pull };
 
 export const HELP = `motionscript: make videos from JSON documents, with no editor and no browser.
 
@@ -50,6 +53,20 @@ Usage: motionscript <command> [options]   (add --json to any command for machine
   render [file]       The video (--out out/name.mp4 --codec avc|hevc|av1|vp9 --quality high|standard --scale);
                       --shutter 180 blurs motion across that many degrees of each frame, --samples 16 the
                       subframes averaged for it (16 by default with --shutter; also on still)
+  review [file]       A 3D stage's model from six sides in plain clay, and its wireframe, on one sheet, with its size
+                      (--stage <id> when there are several, --at last, --node a,b to see only those nodes, --hide a,b,
+                      --real for its own materials, --backdrop to keep its ground and backdrop, --target 0,1,0
+                      --span 2 for a close-up, --scale 1, --out file.png). --component <key> reviews one 3D component,
+                      with no document needed
+  camera <points>     The camera a photo was taken from, out of 6 or more pairs of a pixel in it and that point on the
+                      model (12 when they lie on one plane; 4 with --fov): position, target, roll, fov, and how far off
+                      each pair is. The file: { "size": [1600, 1200], "points": [{ "name", "pixel": [x, y],
+                      "at": [x, y, z] }] } (--size or --reference <photo> for the size, --level for a camera held
+                      level, --out)
+  compare [file]      --reference <photo> beside the 3D stage's render and the model's outline over the photo
+                      (--camera <what camera wrote>, else the stage's own; --mask <the subject white on black> scores
+                      the overlap and says where the outlines differ; --stage, --component, --at, --node, --hide,
+                      --backdrop, --cols, --scale, --out as for review)
   themes [id]         The built-in themes (--tag calm|punchy|finance|…): colours, text styles and motion; with
                       an id, the theme file whole.
                       \`themes import <file>\` writes a .theme.json from DTCG tokens, Figma variables or a design-system

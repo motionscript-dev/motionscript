@@ -40,6 +40,18 @@ const OPTIONS = {
     project: { type: 'string' },
     surface: { type: 'string' },
     timeout: { type: 'string' },
+    stage: { type: 'string' },
+    node: { type: 'string' },
+    hide: { type: 'string' },
+    real: { type: 'boolean' },
+    backdrop: { type: 'boolean' },
+    target: { type: 'string' },
+    span: { type: 'string' },
+    reference: { type: 'string' },
+    mask: { type: 'string' },
+    camera: { type: 'string' },
+    fov: { type: 'string' },
+    level: { type: 'boolean' },
 } as const;
 
 export type Flags = {

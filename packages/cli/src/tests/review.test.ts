@@ -1,0 +1,196 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { applyMatrix4, invert4, transformMatrix4 } from '@motionscript/core';
+import { encodePng } from '@motionscript/server';
+import { probeEnvironment } from '@motionscript/server/doctor';
+import { eachDot } from '../bitmap-font.js';
+import { main } from '../cli.js';
+import { pixelOf } from './png.js';
+
+/** `review`, `camera` and `compare`, as an agent runs them. The pictures need a GPU adapter. */
+
+const SOFTWARE = process.platform !== 'darwin' ? ['--software'] : [];
+let dir: string;
+let canRender = false;
+
+async function run(...args: string[]): Promise<{ code: number; json: any; text: string }> {
+    const lines: string[] = [];
+    const code = await main([...args, '--cwd', dir, '--json'], { out: (t) => lines.push(t), err: () => {} }, { ...process.env, MOTIONSCRIPT_HOME: dir });
+    return { code, json: JSON.parse(lines.join('')), text: lines.join('') };
+}
+
+const write = (name: string, value: unknown) => fs.writeFileSync(path.join(dir, name), JSON.stringify(value));
+
+/** A ground, and on it a 2 by 1 by 1 block and a tower 3 high to its right, seen square-on from the front. */
+function stage(tower = 3) {
+    const block = (id: string, size: number[], at: number[], order: number) => ({ id, type: 'box3d', parentId: 'stage', layerOrder: order, props: { width: size[0], height: size[1], depth: size[2], position: at, fill: '#cc4444' } });
+    return {
+        kind: 'project', name: 'p', fps: 30, viewport: { width: 400, height: 300 },
+        tracks: [{
+            id: 't', duration: 1, clip: {
+                kind: 'composition', duration: 1, commands: [], nodes: [
+                    { id: 'stage', type: 'canvas3d', parentId: null, layerOrder: 0, props: { width: 400, height: 300, orbit: 90, elevation: 0, zoom: 12, fov: 30, target: [0, 1.5, 0] } },
+                    block('ground', [30, 0.1, 30], [0, -0.05, 0], 0), block('block', [2, 1, 1], [-1, 0.5, 0], 1), block('tower', [1, tower, 1], [0.5, tower / 2, 0], 2),
+                ],
+            },
+        }],
+    };
+}
+
+beforeAll(async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ms-review-'));
+    canRender = (await probeEnvironment({ softwareRender: SOFTWARE.length > 0 })).stills;
+    if (!canRender) console.warn('review and compare tests skipped: no GPU adapter');
+    write('video.json', stage());
+    write('short.json', stage(2));
+}, 60_000);
+
+afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+describe('review', () => {
+    it('puts six angles and a wireframe on one sheet, framed by the model and not its ground', async (context) => {
+        if (!canRender) context.skip();
+        const { code, json } = await run('review', ...SOFTWARE);
+        expect(code).toBe(0);
+        expect(json.views.map((v: { name: string }) => v.name)).toEqual(['front', 'back', 'left', 'right', 'top', 'three-quarter', 'wireframe']);
+        expect(json.size).toEqual({ width: 3, height: 3, depth: 1 });
+        expect(json.backdrops).toMatchObject([{ node: 'ground' }]);
+        expect(json.width).toBeGreaterThan(1450);
+        expect(json.width).toBeLessThanOrEqual(1500);
+        // The tower stands right of the middle from the front and left of it from behind; above the block there is only paper.
+        const [front, back] = json.views;
+        const up = (view: typeof front, x: number) => pixelOf(json.file, Math.round(view.x + view.w / 2 + x * json.pixelsPerUnit), Math.round(view.y + view.h / 2 - json.pixelsPerUnit));
+        expect(up(front, 1)[0]).toBeLessThan(230);
+        expect(up(front, -1)[0]).toBe(255);
+        expect(up(back, -1)[0]).toBeLessThan(230);
+        expect(up(back, 1)[0]).toBe(255);
+    });
+
+    it('keeps to a node, and names the nodes there are when it is not one', async (context) => {
+        if (!canRender) context.skip();
+        const { json } = await run('review', '--node', 'tower', '--real', '--out', 'tower.png', ...SOFTWARE);
+        expect(json).toMatchObject({ file: path.join(dir, 'tower.png'), look: 'real', size: { width: 1, height: 3, depth: 1 } });
+        const wrong = await run('review', '--node', 'steeple', ...SOFTWARE);
+        expect(wrong.code).toBe(1);
+        expect(wrong.json.error).toMatchObject({ code: 'UNKNOWN_NODE' });
+        expect(wrong.json.error.fix).toContain('tower');
+    });
+
+    it('reviews a component in a folder with no document', async (context) => {
+        if (!canRender) context.skip();
+        const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'ms-review-empty-'));
+        try {
+            const lines: string[] = [];
+            const code = await main(['review', '--component', 'box3d', '--cwd', empty, '--json', ...SOFTWARE], { out: (t) => lines.push(t), err: () => {} });
+            expect(code).toBe(0);
+            expect(fs.existsSync(JSON.parse(lines[0]).file)).toBe(true);
+        } finally {
+            fs.rmSync(empty, { recursive: true, force: true });
+        }
+    });
+});
+
+describe('camera', () => {
+    const truth = transformMatrix4({ position: { x: 4, y: 3, z: 9 }, rotation: { x: -14, y: 22, z: 0, order: 'YXZ' } }, null);
+    const pixel = ([x, y, z]: number[]) => {
+        const v = applyMatrix4(invert4(truth)!, { x, y, z });
+        const f = 600 / Math.tan((40 * Math.PI) / 360);
+        return [800 - (f * v.x) / v.z, 600 + (f * v.y) / v.z];
+    };
+    const at = [[-2, 0, 0.5], [0, 0, 0.5], [0, 1, 0.5], [-2, 1, 0.5], [1, 3, 0.5], [1, 3, -0.5], [1, 0, 0.5], [-2, 1, -0.5]];
+    const points = at.map((p, i) => ({ name: `p${i}`, at: p, pixel: pixel(p) }));
+
+    it('writes the camera, with each pair\'s error', async () => {
+        write('points.json', { size: [1600, 1200], points });
+        const { code, json } = await run('camera', 'points.json');
+        expect(code).toBe(0);
+        expect(json.file).toBe(path.join(dir, 'points.camera.json'));
+        expect(json.position.x).toBeCloseTo(4, 2);
+        expect(json.fov).toBeCloseTo(40, 2);
+        expect(json.error.mean).toBeLessThan(0.01);
+        expect(JSON.parse(fs.readFileSync(json.file, 'utf8')).camera).toEqual(json.camera);
+    });
+
+    it('names the pairs that do not fit', async () => {
+        const swapped = points.map((p) => ({ ...p }));
+        [swapped[0].pixel, swapped[4].pixel] = [swapped[4].pixel, swapped[0].pixel];
+        write('swapped.json', { size: { width: 1600, height: 1200 }, points: swapped });
+        const { json } = await run('camera', 'swapped.json');
+        expect(json.points.filter((p: { suspect: boolean }) => p.suspect).map((p: { name: string }) => p.name)).toEqual(['p0', 'p4']);
+    });
+
+    it.each([
+        ['NO_SIZE', { points }, []],
+        ['INVALID_POINT', { size: [10, 10], points: [{ pixel: [1], at: [0, 0, 0] }] }, []],
+        ['TOO_FEW_POINTS', { size: [1600, 1200], points: points.slice(0, 5) }, []],
+        ['INVALID_OPTION', { size: [1600, 1200], points }, ['--fov', '200']],
+    ])('refuses with %s, and says what to do', async (code, file, flags) => {
+        write('bad.json', file);
+        const { code: exit, json } = await run('camera', 'bad.json', ...flags);
+        expect(exit).toBe(1);
+        expect(json.error.code).toBe(code);
+    });
+});
+
+describe('compare', () => {
+    /** The stage's own picture as a mask: 300 px high at 12 units and 30 degrees, 46.65 px a unit at the faces' depth. */
+    function mask(tower: number): string {
+        const unit = 150 / (11.5 * Math.tan(Math.PI / 12));
+        const data = new Uint8Array(400 * 300 * 4);
+        for (let y = 0; y < 300; y++) for (let x = 0; x < 400; x++) {
+            const u = (x + 0.5 - 200) / unit, v = 1.5 - (y + 0.5 - 150) / unit;
+            const on = (u > -2 && u < 0 && v > 0 && v < 1) || (u > 0 && u < 1 && v > 0 && v < tower);
+            data.set([on ? 255 : 0, on ? 255 : 0, on ? 255 : 0, 255], (y * 400 + x) * 4);
+        }
+        const file = path.join(dir, `mask-${tower}.png`);
+        fs.writeFileSync(file, encodePng(data, 400, 300));
+        return file;
+    }
+
+    it('scores a model against its own outline as nearly whole, and a shorter one by what it lacks', async (context) => {
+        if (!canRender) context.skip();
+        const reference = mask(3);
+        const same = await run('compare', '--reference', reference, '--mask', reference, ...SOFTWARE);
+        expect(same.code).toBe(0);
+        expect(same.json.comparison.overlap).toBeGreaterThan(0.97);
+        expect(same.json.panels.map((p: { name: string }) => p.name)).toEqual(['reference', 'render', 'outline', 'difference']);
+        const short = await run('compare', 'short.json', '--reference', reference, '--mask', reference, ...SOFTWARE);
+        // 4 of the 5 square units.
+        expect(short.json.comparison.overlap).toBeGreaterThan(0.76);
+        expect(short.json.comparison.overlap).toBeLessThan(0.82);
+        expect(short.json.comparison.differences[0]).toMatchObject({ kind: 'missing', where: expect.stringContaining('top') });
+    });
+
+    it('takes a camera by a stage\'s props, and shows no score without a mask', async (context) => {
+        if (!canRender) context.skip();
+        write('front.json', { orbit: 60, elevation: 10, zoom: 14, target: [0, 1, 0], fov: 30 });
+        const { json } = await run('compare', '--reference', mask(3), '--camera', 'front.json', '--node', 'tower', ...SOFTWARE);
+        expect(json.comparison).toBeNull();
+        expect(json.camera).toMatchObject({ type: 'perspective', distance: 14 });
+        expect(json.panels).toHaveLength(3);
+    });
+
+    it('refuses a camera matched to a picture of another shape', async () => {
+        write('wide.camera.json', { size: { width: 1600, height: 900 }, camera: { type: 'perspective', position: { x: 0, y: 0, z: 5 }, fov: 40 } });
+        const { json } = await run('compare', '--reference', mask(3), '--camera', 'wide.camera.json');
+        expect(json.error.code).toBe('WRONG_SHAPE');
+        expect((await run('compare')).json.error.code).toBe('INVALID_OPTION');
+        expect((await run('compare', '--reference', 'gone.png')).json.error.code).toBe('NO_FILE');
+    });
+});
+
+describe('the label face', () => {
+    it('has every glyph a label uses, five dots wide and seven high', () => {
+        const drawn = (char: string) => {
+            const dots: string[] = [];
+            eachDot(char, (x, y) => { expect(x).toBeLessThan(5); expect(y).toBeLessThan(7); dots.push(`${x},${y}`); });
+            return dots.join();
+        };
+        const glyphs = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,:-+_/()%?'].map(drawn);
+        expect(new Set(glyphs).size).toBe(glyphs.length);
+        expect(drawn('~')).toBe(drawn('?'));
+        expect(drawn(' ')).toBe('');
+    });
+});

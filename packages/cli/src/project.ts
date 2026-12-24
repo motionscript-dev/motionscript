@@ -25,12 +25,12 @@ export type ProjectMode = 'document' | 'code';
 export interface Project {
     root: string;
     mode: ProjectMode;
-    /** The document a command acts on; `null` in a code project that renders its entry's default. */
+    /** The document a command acts on; `null` in a code project that renders its entry's default, and where a command needs none. */
     documentPath: string | null;
     publicDir: string;
 }
 
-export function resolveProject(cwd: string, file?: string): Project {
+export function resolveProject(cwd: string, file?: string, withoutDocument = false): Project {
     const documentPath = file ? path.resolve(cwd, file) : null;
     const start = documentPath ? path.dirname(documentPath) : path.resolve(cwd);
     const codeRoot = findCodeRoot(start);
@@ -40,7 +40,7 @@ export function resolveProject(cwd: string, file?: string): Project {
     if (!doc) {
         const candidate = path.join(root, DEFAULT_DOCUMENT);
         if (fs.existsSync(candidate)) doc = candidate;
-        else if (mode === 'document') {
+        else if (mode === 'document' && !withoutDocument) {
             throw new CliError(`No ${DEFAULT_DOCUMENT} in ${root}.`, 'Run `motionscript init` to start one, or name the document: `motionscript check path/to/video.json`.', 'NO_DOCUMENT');
         }
     }

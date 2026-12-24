@@ -1,29 +1,13 @@
+import { eachDot, GLYPH_ADVANCE, GLYPH_HEIGHT } from './bitmap-font.js';
 import type { Rgba } from './png.js';
 
-/** 3 by 5 pixel glyphs, one row per string: enough for `120f 4.00s` without a font file or a text renderer. */
-const GLYPHS: Record<string, readonly string[]> = {
-    '0': ['111', '101', '101', '101', '111'],
-    '1': ['010', '110', '010', '010', '111'],
-    '2': ['111', '001', '111', '100', '111'],
-    '3': ['111', '001', '111', '001', '111'],
-    '4': ['101', '101', '111', '001', '001'],
-    '5': ['111', '100', '111', '001', '111'],
-    '6': ['111', '100', '111', '101', '111'],
-    '7': ['111', '001', '001', '001', '001'],
-    '8': ['111', '101', '111', '101', '111'],
-    '9': ['111', '101', '111', '001', '111'],
-    '.': ['000', '000', '000', '000', '010'],
-    '-': ['000', '000', '111', '000', '000'],
-    f: ['011', '010', '111', '010', '010'],
-    s: ['011', '100', '010', '001', '110'],
-    ' ': ['000', '000', '000', '000', '000'],
-};
-
 const DOT = 2;
-const GAP = 8;
-const LABEL = 5 * DOT + 6;
-const BACKGROUND = [24, 24, 27];
-const INK = [235, 235, 240];
+export const SHEET_GAP = 8;
+const LABEL = GLYPH_HEIGHT * DOT + 8;
+const BACKGROUND: Colour = [24, 24, 27];
+const INK: Colour = [235, 235, 240];
+
+export type Colour = readonly [number, number, number];
 
 export interface SheetCell {
     /** Where the frame sits in the sheet, in pixels. */
@@ -39,24 +23,26 @@ export function composeSheet(frames: ReadonlyArray<{ image: Rgba; label: string 
     const h = Math.max(...frames.map((f) => f.image.height));
     const columns = Math.max(1, Math.min(cols, frames.length));
     const rows = Math.ceil(frames.length / columns);
-    const width = GAP + columns * (w + GAP);
-    const height = GAP + rows * (h + LABEL + GAP);
-    const data = new Uint8Array(width * height * 4);
-    for (let i = 0; i < data.length; i += 4) {
-        data[i] = BACKGROUND[0];
-        data[i + 1] = BACKGROUND[1];
-        data[i + 2] = BACKGROUND[2];
-        data[i + 3] = 255;
-    }
-    const sheet = { width, height, data };
+    const sheet = blank(SHEET_GAP + columns * (w + SHEET_GAP), SHEET_GAP + rows * (h + LABEL + SHEET_GAP), BACKGROUND);
     const cells = frames.map((frame, i) => {
-        const x = GAP + (i % columns) * (w + GAP);
-        const y = GAP + Math.floor(i / columns) * (h + LABEL + GAP);
+        const x = SHEET_GAP + (i % columns) * (w + SHEET_GAP);
+        const y = SHEET_GAP + Math.floor(i / columns) * (h + LABEL + SHEET_GAP);
         blit(sheet, frame.image, x, y);
-        drawLabel(sheet, frame.label, x, y + h + 4);
+        drawText(sheet, frame.label, x, y + h + 5, { width: w });
         return { x, y, w: frame.image.width, h: frame.image.height };
     });
     return { sheet, cells };
+}
+
+export function blank(width: number, height: number, [r, g, b]: Colour): Rgba {
+    const data = new Uint8Array(width * height * 4);
+    for (let i = 0; i < data.length; i += 4) {
+        data[i] = r;
+        data[i + 1] = g;
+        data[i + 2] = b;
+        data[i + 3] = 255;
+    }
+    return { width, height, data };
 }
 
 /** Composited over what is there, so a transparent frame shows the ground. */
@@ -71,26 +57,14 @@ function blit(into: Rgba, image: Rgba, left: number, top: number): void {
     }
 }
 
-function drawLabel(into: Rgba, text: string, left: number, top: number): void {
-    let x = left;
-    for (const char of text) {
-        const glyph = GLYPHS[char] ?? GLYPHS[' '];
-        glyph.forEach((row, gy) => {
-            [...row].forEach((bit, gx) => {
-                if (bit !== '1') return;
-                for (let dy = 0; dy < DOT; dy++) {
-                    for (let dx = 0; dx < DOT; dx++) {
-                        const px = x + gx * DOT + dx;
-                        const py = top + gy * DOT + dy;
-                        if (px >= into.width || py >= into.height) continue;
-                        const d = (py * into.width + px) * 4;
-                        into.data[d] = INK[0];
-                        into.data[d + 1] = INK[1];
-                        into.data[d + 2] = INK[2];
-                    }
-                }
-            });
-        });
-        x += 4 * DOT;
+/** Two pixels a dot, or one where it would run past `width`. */
+export function drawText(into: Rgba, text: string, left: number, top: number, { width = Infinity, colour = INK }: { width?: number; colour?: Colour } = {}): void {
+    const size = text.length * GLYPH_ADVANCE * DOT > width ? 1 : DOT;
+    eachDot(text, (gx, gy) => fillRect(into, left + gx * size, top + gy * size, size, size, colour));
+}
+
+export function fillRect(into: Rgba, left: number, top: number, width: number, height: number, colour: Colour): void {
+    for (let y = Math.max(0, top); y < Math.min(into.height, top + height); y++) {
+        for (let x = Math.max(0, left); x < Math.min(into.width, left + width); x++) into.data.set(colour, (y * into.width + x) * 4);
     }
 }
