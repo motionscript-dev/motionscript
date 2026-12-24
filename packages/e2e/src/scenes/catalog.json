@@ -1968,6 +1968,30 @@
     "description": "An image-mapped 3D surface the camera narrows in on; the map re-uploads at a higher level"
   },
   {
+    "id": "real-product",
+    "name": "RealProduct",
+    "section": "3D",
+    "description": "Polished and brushed metal, glass and glossy plastic on a table, lit by soft boxes: the realism baseline for materials"
+  },
+  {
+    "id": "real-room",
+    "name": "RealRoom",
+    "section": "3D",
+    "description": "A room with a red wall, thin-legged furniture and sun through a window: the realism baseline for indoor light"
+  },
+  {
+    "id": "real-outdoor",
+    "name": "RealOutdoor",
+    "section": "3D",
+    "description": "A building on a 64-unit ground under one sun: the realism baseline for large-scene shadows"
+  },
+  {
+    "id": "real-organic",
+    "name": "RealOrganic",
+    "section": "3D",
+    "description": "A candle, a backlit leaf, a stone and fruit: the realism baseline for soft and thin materials"
+  },
+  {
     "id": "space3d-parallax",
     "name": "Space3dParallax",
     "section": "2.5D Space",

@@ -105,6 +105,11 @@ error line and the run moves on, exiting 1 once it is done.
   per-pixel colour distance, so any differing pixel marks a frame changed, and
   changed frames are written to `out/golden-diff/`. Goldens are local scratch:
   `golden/` and `baseline-*/` are gitignored.
+- **`scripts/bench-3d.ts`** times one frame of a 3D scene on this machine's GPU at
+  1080p and 4K (`MS_E2E_GPU=1 pnpm --filter @motionscript/e2e exec tsx scripts/bench-3d.ts`);
+  its header says what a sample includes. The `real-*` scenes it defaults to are
+  the realism baseline: they show what the 3D renderer cannot do yet, so they are
+  not in the lane.
 - **`scripts/snapshot-document-fixtures.ts`** writes this release's documents into
   core's saved-document corpus (`packages/core/test/fixtures/documents/<version>/`):
   the scenes that name only core's types, a coverage set, and the vocabulary. Run

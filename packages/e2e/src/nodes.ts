@@ -16,6 +16,10 @@ import { Path } from '@motionscript/sdk';
 import { GaugeV2, RadialMenuV2, RectV2 } from '@/components/component-syntax';
 import { Blocks, ModelKit, PanoramaBalls } from '@/components/models3d';
 import { DriftingPuff, GpuPieces, OceanWater, ShaderSurfaces } from '@/components/programmable3d';
+import { RealOrganic } from '@/components/realism-organic';
+import { RealOutdoor } from '@/components/realism-outdoor';
+import { RealProduct } from '@/components/realism-product';
+import { RealRoom } from '@/components/realism-room';
 
 /**
  * Node types the scenes name beyond core's own, by document key. Handed to the
@@ -48,6 +52,10 @@ export const NODES: Record<string, unknown> = {
     oceanWater: OceanWater,
     gpuPieces: GpuPieces,
     driftingPuff: DriftingPuff,
+    realProduct: RealProduct,
+    realRoom: RealRoom,
+    realOutdoor: RealOutdoor,
+    realOrganic: RealOrganic,
     themedRect: ThemedRect,
     numberLine: NumberLine,
     axes2d: Axes2d,
