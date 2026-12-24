@@ -206,15 +206,16 @@ describe.skipIf(!adapter)("a 3D scene through a camera that is not its document'
         backend.attach(renderer, renderer.memory, SW, SH);
         const ctx = new WgpuRenderContext(SW, SH, () => ({ width: 0, height: 0 }));
         /** `shift`: the projection moved by that many texels, as an averaged frame's subframes move it by parts of one. */
-        const shoot = (camera: CameraData3D, shift?: [number, number]) => {
-            ctx.execute(() => ctx.draw(new Graphics2D().rect({ width: SW, height: SH }).fill(stage(camera))));
+        const draw = (scene: Scene3D, shift?: [number, number]) => {
+            ctx.execute(() => ctx.draw(new Graphics2D().rect({ width: SW, height: SH }).fill(scene)));
             for (const image of (ctx.doc as { images: Array<{ scene3d?: unknown; sample3d?: number[] }> }).images) {
                 if (image.scene3d) image.sample3d = shift && [...shift, 0, 0, 0, 0];
             }
             backend.sync(ctx.doc);
             return backend.readPixels();
         };
-        return { shoot, free: () => renderer.free() };
+        const shoot = (camera: CameraData3D, shift?: [number, number]) => draw(stage(camera), shift);
+        return { draw, shoot, free: () => renderer.free() };
     }
 
     const difference = (a: Uint8Array, b: Uint8Array, [dx, dy]: [number, number] = [0, 0]) => {
@@ -249,5 +250,24 @@ describe.skipIf(!adapter)("a 3D scene through a camera that is not its document'
         const d = difference(centered, moved, [12, 8]);
         expect(difference(centered, moved)).toBeGreaterThan(3);
         expect(d).toBeLessThan(0.5);
+    });
+
+    it("shows a scene whole wherever its box falls on the canvas", { timeout: 60_000 }, async () => {
+        const box = (x: number, unbounded: boolean) => {
+            const g = new Graphics3D().box({ width: 2, height: 2, depth: 2, position: [x, 0.4, 0], rotation: [20, 30, 0], fill: "#c9432f" });
+            // A sprite has no certain box, so the frame's end covers the whole canvas.
+            if (unbounded) g.sprite({ position: [0, 0, 500], fill: "#ffffff" });
+            return new Scene3D().camera(SHOT).light({ type: "ambient", intensity: 2 }).draw(g);
+        };
+        const one = canvas();
+        const shown = (px: Uint8Array) => px.filter((v, i) => i % 4 === 0 && v !== 0).length;
+        for (const [x, least] of [[0, 1000], [-4, 100], [4, 100], [40, 0]]) {
+            const cropped = await one.draw(box(x, false));
+            const whole = await one.draw(box(x, true));
+            expect(Buffer.from(cropped).equals(Buffer.from(whole)), `box at ${x}`).toBe(true);
+            expect(shown(cropped)).toBeGreaterThanOrEqual(least);
+            if (!least) expect(shown(cropped)).toBe(0);
+        }
+        one.free();
     });
 });

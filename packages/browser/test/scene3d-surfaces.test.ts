@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { Fills, type AssetManifest, type CompositionDocument, type ProjectDocument } from "@motionscript/core";
+import { Fills, Post, type AssetManifest, type CompositionDocument, type ProjectDocument } from "@motionscript/core";
 import { comp, node, project, track } from "./document.fixtures";
 import { createBrowserEngine } from "../src/engine";
 import { snapshotPixels } from "./pixels.fixtures";
@@ -66,6 +66,24 @@ function twoScenes(): ProjectDocument {
     );
 }
 
+/** Two canvases side by side whose frames need different passes, or one of them alone. */
+function sideBySide(shown: Array<"left" | "right">): CompositionDocument {
+    const canvas = (id: "left" | "right", x: number, props: Record<string, unknown>, ball: Record<string, unknown>) => shown.includes(id) ? [
+        node(id, "canvas3d", { width: 48, height: 64, x, fill: [], orbit: 30, elevation: 20, zoom: 4, ...props }, null, 1),
+        node(`${id}-box`, "box3d", { width: 1.4, height: 1.4, depth: 1.4, fill: "#33ddaa" }, id),
+        node(`${id}-ball`, "sphere3d", { radius: 0.6, z: 1.2, ...ball }, id),
+    ] : [];
+    return comp(
+        [
+            node("bg3", "rect", { width: "fill", height: "fill", fill: "#181018" }),
+            ...canvas("left", -24, { post: [Post.ssao(), Post.bloom({ strength: 0.6 })] }, { fill: "#ffffff", transmission: 1, roughness: 0.1 }),
+            ...canvas("right", 24, { tone: "none" }, { fill: "#ff8800" }),
+        ] as never,
+        [],
+        1 / FPS,
+    );
+}
+
 async function open(document_: CompositionDocument | ProjectDocument) {
     const canvas = document.createElement("canvas");
     canvas.width = VIEWPORT.width;
@@ -105,5 +123,22 @@ describe("a 3D scene's surface textures", () => {
             await session.seekFrame(frame);
             expect({ frame, differing: await drift(session, frame) }).toEqual({ frame, differing: 0 });
         }
+    });
+
+    it("stay their own when two canvases with different passes share a frame", async () => {
+        const still = async (shown: Array<"left" | "right">) => pixelsOf((await (await open(sideBySide(shown))).image({ frame: { kind: "frame", frame: 0 } })).bytes);
+        const [both, left, right, none] = [await still(["left", "right"]), await still(["left"]), await still(["right"]), await still([])];
+        const differing = (a: Uint8ClampedArray, b: Uint8ClampedArray, from: number, to: number) => {
+            let count = 0;
+            for (let i = 0; i < a.length; i += 4) {
+                const x = (i / 4) % VIEWPORT.width;
+                if (x >= from && x < to && Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 6) count++;
+            }
+            return count;
+        };
+        expect(differing(both, left, 0, 48)).toBe(0);
+        expect(differing(both, right, 48, 96)).toBe(0);
+        expect(differing(both, none, 0, 48)).toBeGreaterThan(200);
+        expect(differing(both, none, 48, 96)).toBeGreaterThan(200);
     });
 });

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { Env, Graphics3D, Mat, Post, type AssetManifest, type CompositionDocument, type NodeConstructor, type RenderIssue } from "@motionscript/core";
+import { Env, Graphics3D, Mat, Post, type AssetManifest, type CompositionDocument, type Material3D, type NodeConstructor, type RenderIssue } from "@motionscript/core";
 import { component3d } from "@motionscript/core/sdk";
 import { comp, node } from "./document.fixtures";
 import { AMBER_HDR, DRACO_QUAD, MESHOPT_QUAD, SKINNED_QUAD } from "./models-3d.fixtures";
@@ -16,7 +16,7 @@ afterEach(() => {
     while (cleanup.length) cleanup.pop()!();
 });
 
-async function open(draw: (ctx: { environment(e: unknown): void; draw(g: Graphics3D): void; time: { elapsed: number } }) => void, stage: Record<string, unknown> = {}) {
+async function open(draw: (ctx: { environment(e: unknown): void; light(l: unknown): void; draw(g: Graphics3D): void; time: { elapsed: number } }) => void, stage: Record<string, unknown> = {}) {
     const document_: CompositionDocument = comp(
         [
             node("bg", "rect", { width: "fill", height: "fill", fill: "#101418" }),
@@ -81,21 +81,28 @@ describe("a panorama", () => {
 });
 
 describe("the built-in post passes", () => {
-    const walls = (g: Graphics3D) => g
-        .plane({ width: 20, height: 20, rotation: [-90, 0, 0], material: Mat.basic({ color: "#ffffff" }) })
-        .box({ width: 2, height: 2, depth: 2, position: [0, 1, 0], material: Mat.basic({ color: "#ffffff" }) });
-    const open_ = (post: unknown) => open((ctx) => ctx.draw(walls(new Graphics3D())), { post, elevation: 30, zoom: 6 });
+    const walls = (material: Material3D) => new Graphics3D()
+        .plane({ width: 20, height: 20, rotation: [-90, 0, 0], material })
+        .box({ width: 2, height: 2, depth: 2, position: [0, 1, 0], material });
+    const open_ = (post: unknown, material: Material3D = Mat.basic({ color: "#ffffff" })) => open((ctx) => {
+        // A matte white surface under it is white.
+        ctx.light({ type: "ambient", intensity: Math.PI });
+        ctx.draw(walls(material));
+    }, { post, elevation: 30, zoom: 6 });
     const darkest = (at: (x: number, y: number) => number[]) => {
         let low = 255;
         for (let y = 20; y < 60; y++) for (let x = 20; x < 76; x++) low = Math.min(low, at(x, y)[0]);
         return low;
     };
 
-    it("darken creases, and leave what is open alone", async () => {
-        expect(darkest(await (await open_([])).frame(0))).toBe(255);
-        const at = await (await open_(Post.ssao({ radius: 1, intensity: 1.5 }))).frame(0);
+    it("darken creases, and leave what is open or unlit alone", async () => {
+        const matte = Mat.lambert({ color: "#ffffff" });
+        const ssao = Post.ssao({ radius: 1, intensity: 1.5 });
+        expect(darkest(await (await open_([], matte)).frame(0))).toBeGreaterThan(250);
+        const at = await (await open_(ssao, matte)).frame(0);
         expect(darkest(at)).toBeLessThan(225);
         expect(at(48, 62)[0]).toBeGreaterThan(245);
+        expect(darkest(await (await open_(ssao)).frame(0))).toBe(255);
     });
 
     it("draw a line around each object in the colour asked for", async () => {
