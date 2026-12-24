@@ -284,6 +284,7 @@ describe.skipIf(!adapter)("a 3D scene through a camera that is not its document'
 describe.skipIf(!adapter)("light a 3D surface gets from the scene around it", () => {
     afterAll(() => NativeRenderer.releaseDevice());
 
+    const pixel = (px: Uint8Array, x: number, y: number) => [...px.subarray((y * SW + x) * 4, (y * SW + x) * 4 + 3)];
     const apart = (a: Uint8Array, b: Uint8Array) => a.reduce((n, v, i) => Math.max(n, Math.abs(v - b[i])), 0);
 
     /** Overlays, stacked and coplanar things among glossy ones, at random. */
@@ -318,6 +319,48 @@ describe.skipIf(!adapter)("light a 3D surface gets from the scene around it", ()
             const faint = await one.draw(pile(random(), [Post.ssr({ strength: 1e-6 })]));
             expect(apart(plain, faint), `pile ${seed}`).toBeLessThanOrEqual(1);
         }
+        one.free();
+    });
+
+    it("keeps what a mirror or a traced reflection shows out of the occlusion", { timeout: 60_000 }, async () => {
+        const one = canvas();
+        const corner = (post: unknown[], mirror?: number) => new Scene3D()
+            .camera({ type: "perspective", position: [0, 1.6, 6], target: [0, 0.4, 0], fov: 40 })
+            .environment(Env.shader("fn sky(dir: vec3f) -> vec3f { return vec3f(1.2); }"))
+            .tone({ mapping: "none" })
+            .post(post as never)
+            .draw(new Graphics3D()
+                .plane({ width: 12, height: 12, rotation: [-90, 0, 0], material: Mat.standard({ color: "#808080", metalness: 1, roughness: 0.15, mirror } as never) })
+                .box({ width: 1.6, height: 1.6, depth: 1.6, position: [0, 0.8, 0], material: Mat.standard({ color: "#ff7a1a", roughness: 1 }) }));
+        const ssao = Post.ssao({ radius: 0.8 });
+        for (const [name, post, mirror] of [["ssr", [Post.ssr()], undefined], ["mirror", [], 1]] as const) {
+            const open = await one.draw(corner([...post], mirror));
+            const occluded = await one.draw(corner([ssao, ...post], mirror));
+            let least = 1;
+            // The floor in front of the box, from where they touch.
+            for (let y = 103; y < 150; y++) for (let x = 100; x < 156; x++) {
+                const [a, b] = [pixel(open, x, y), pixel(occluded, x, y)];
+                for (let c = 0; c < 3; c++) if (a[c] > 40) least = Math.min(least, b[c] / a[c]);
+            }
+            expect(least, name).toBeGreaterThan(0.4);
+        }
+        one.free();
+    });
+
+    it("fogs clear glass only as far as it covers the page", { timeout: 60_000 }, async () => {
+        const one = canvas("#305070");
+        const ball = (fog: string | null, intensity: number) => {
+            const scene = new Scene3D().camera(SHOT).tone({ mapping: "none" }).light({ type: "directional", intensity }, { position: [1, 3, 6] })
+                .draw(new Graphics3D().sphere({ radius: 1.2, position: [0, 0.3, 0], material: Mat.physical({ color: "#ffffff", roughness: 0.25, transmission: 1 } as never) }));
+            return one.draw(fog ? scene.fog(Fog.exp({ color: fog, density: 0.12 })) : scene);
+        };
+        const light = (px: Uint8Array) => px.reduce((sum, v, i) => (i % 4 === 1 ? sum + v - 0x50 : sum), 0);
+        // Unlit and with nothing behind it, it isn't there.
+        expect(pixel(await ball("#ffffff", 0), SW / 2, SH / 2)).toEqual([0x30, 0x50, 0x70]);
+        const [white, black] = [await ball("#ffffff", 3), await ball("#000000", 3)];
+        expect(light(black)).toBeGreaterThan(1000);
+        // Its highlight is light of its own, which white fog cannot darken.
+        expect(light(white)).toBeGreaterThanOrEqual(light(black));
         one.free();
     });
 });

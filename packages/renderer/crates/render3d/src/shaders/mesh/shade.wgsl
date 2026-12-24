@@ -222,7 +222,16 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         let multi = mix(d.multi, mm.multi, metal);
         let total_d = d.single + d.multi;
         let cos_w = ibl_irradiance * RECIPROCAL_PI;
-        var indirect_specular = spec_radiance * single + multi * cos_w;
+        var reflection = vec4<f32>(0.0);
+        if (REFLECTIONS) {
+            let tilt = (frame.view * vec4<f32>(n, 0.0)).xy - view_n.xy;
+            reflection = reflected(in.world_pos, in.clip.xy, n, v, tilt, base_roughness, m.roughness);
+        }
+        var specular_seen = 1.0;
+        if (visibility < 1.0) {
+            specular_seen = specular_visibility(saturate(dot(n, v)), visibility, m.roughness);
+        }
+        var indirect_specular = specular_surroundings(spec_radiance, reflection, specular_seen) * single + multi * cos_w * specular_seen;
         var indirect_diffuse = indirect_diffuse_amb + m.diffuse_contribution * (1.0 - total_d) * cos_w;
         // @maps
         if (feat(G_SHEEN)) {
@@ -233,18 +242,10 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             indirect_specular = indirect_specular * comp;
         }
         // @end
-        if (visibility < 1.0) {
-            indirect_diffuse = indirect_diffuse * visibility;
-            indirect_specular = indirect_specular * specular_visibility(saturate(dot(n, v)), visibility, m.roughness);
-            // @maps
-            g_sheen_ambient = g_sheen_ambient * visibility;
-            // @end
-        }
-        indirect_diffuse = indirect_diffuse + indirect.bounce * m.diffuse_contribution;
-        if (REFLECTIONS) {
-            let tilt = (frame.view * vec4<f32>(n, 0.0)).xy - view_n.xy;
-            indirect_specular = indirect_specular + (reflected(spec_radiance, in.world_pos, in.clip.xy, n, v, tilt, base_roughness, m.roughness) - spec_radiance) * single;
-        }
+        indirect_diffuse = indirect_diffuse * visibility + indirect.bounce * m.diffuse_contribution;
+        // @maps
+        g_sheen_ambient = g_sheen_ambient * visibility;
+        // @end
 
         var total_diffuse = direct_diffuse + indirect_diffuse;
         var alpha_t = 1.0;

@@ -77,7 +77,14 @@ Every scene then goes through the same passes, in linear light until the last.
   three pictures leaves a fragment stage 15 of WebGPU's 16 textures.
 - **Opaque objects are shaded once.** Glass reads the scene pass's own
   resolve. Only a surface `ssr` can show in (roughness under 0.7) is drawn
-  again, over itself, since it reads a picture it is in.
+  again, over itself, since it reads a picture it is in. `Draws::redrawn`
+  says what has to follow it so the picture stays as it was: later items that
+  depth doesn't hold in front (no depth test or write, lines, a mesh whose
+  side lies in a side of one drawn again), and everything after one that
+  writes no depth, since any of it may cover that one. If one of them blends,
+  the whole opaque list is drawn over an empty canvas instead. A new kind of
+  draw belongs in that rule. Copies in an instanced draw aren't compared for
+  shared sides.
 - **Occlusion darkens indirect light only** (`mesh/indirect.wgsl`): what a
   lamp or the sun sends is the shadow map's business.
 - **Edges are mapped before they are averaged.** Present reads the four
@@ -97,7 +104,7 @@ Every scene then goes through the same passes, in linear light until the last.
   is the picture, fog included; what reads it takes out the fog it will add
   itself (`behind` in `mesh/capture.wgsl`).
 - **Glass over an empty canvas** lets the page through: its alpha is what it
-  reflects and absorbs.
+  reflects and absorbs, and it takes fog by that share too.
 - With a mirror plane (a standard or physical material's `mirror`, on a flat
   single mesh: the thinnest axis of its local bounds, a tenth of the next or
   less, gives the plane, facing the eye; or a `surface` material's `mirror`),
@@ -149,7 +156,10 @@ Every scene then goes through the same passes, in linear light until the last.
   `EnvironmentBRDF`, then `transmissionAlpha` into the output alpha).
 - Reflections (not in three) take the place of the environment radiance in
   the indirect specular term, through the same DFG `single` term, so Fresnel
-  applies as for the sky (added after specular occlusion). A
+  applies as for the sky. `specular_surroundings` (`mesh/indirect.wgsl`) is
+  the one place they join: the scene where a reflection found it, plus the
+  environment in the rest, and occlusion darkens only that rest. A new source
+  of indirect specular light is added there. A
   `mirror` surface samples the mirror pass bicubically at lod
   `log2(max(w, h))·roughness`, offset by the normal map's tilt, with the
   environment where the pass is empty (premultiplied alpha), mixed in by the
@@ -183,7 +193,7 @@ Every scene then goes through the same passes, in linear light until the last.
   `smoothstep(0.38, 0.62)`. One loop over the draw's layers, not a shader per stack shape: the loop count and every
   branch in it are uniform. The layers are a storage buffer in the draw group (binding 1), `draw.feat.z` the
   draw's first vec4 and `.w` its count, so a draw without a stack writes nothing there and skips one branch.
-  Pictures: the fragment stage already binds the 16 textures WebGPU guarantees, so a stack's pictures are drawn
+  Pictures: the fragment stage already binds 15 of the 16 textures WebGPU guarantees, so a stack's pictures are drawn
   into one `R8Unorm` atlas (luminance × alpha, 1024² tiles four to a row, a 32-texel gutter of the picture's own
   wrap, 6 mips) bound in the toon gradient's slot, which a lit material leaves empty; a lookup wraps its uv itself,
   samples with the unwrapped uv's gradients (no seam), and never coarser than the last mip, whose gutter is one
@@ -357,8 +367,8 @@ torus, torus knot, circle, ring, capsule, the four polyhedra, lathe, tube,
 edges, wireframe, buffer, parametric, extrude (evaluated to a buffer by core's
 `evaluateExtrude`); groups and every transform
 field; perspective/orthographic/default camera with bounds-derived clip planes;
-basic, standard, physical (ior, clearcoat, transmission with three's
-pre-pass), Lambert, Phong, toon (gradient map or two-tone), normal, depth,
+basic, standard, physical (ior, clearcoat, transmission through
+the captured scene), Lambert, Phong, toon (gradient map or two-tone), normal, depth,
 shadow, points, lines (strip/segments/loop, 1 px like WebGL; dashed),
 sprites; vertex and
 instance colours, flat shading, wireframe, faces, blend modes, depth flags,
