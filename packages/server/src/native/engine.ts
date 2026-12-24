@@ -28,6 +28,9 @@ import { ffmpegVideos } from './video-clips.js';
 import type { ProjectModule } from './entry.js';
 import { openStage, type ServerStage3D } from './stage3d.js';
 
+/** Lets the event loop turn once. What the addon handed over (a still's pixels, a solid's mesh) is freed only then, and a caller that awaits one still after another never gets there by itself. */
+const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
+
 /** One storage adapter and render context kept across stills, as the page's still renderer keeps its surface and decode cache. */
 interface StillTarget {
     viewport: Size2D;
@@ -90,8 +93,8 @@ class NativeExporter implements Exporter {
 
     private queued<T>(work: () => Promise<T>): Promise<T> {
         const run = this.queue.then(work);
-        this.queue = run.catch(() => undefined);
-        return run;
+        this.queue = run.catch(() => undefined).then(turn);
+        return this.queue.then(() => run);
     }
 
     private async drawStill(request: ExportStillRequest): Promise<ExportedStill> {
