@@ -128,6 +128,16 @@ describe("reviewScene3D", () => {
         expect(new Set([first.material.fill, first.parts.wall.fill, first.parts.glass.fill, second.material.fill]).size).toBe(4);
     });
 
+    it("asks nothing of a look that only its source's pictures can answer", () => {
+        const s = new Scene3D();
+        s.begin({ id: "wall" });
+        s.draw(new Graphics3D().box({ width: 1, height: 1, depth: 1, material: { type: "lit", maps: { normal: "n.webp", height: "h.webp" }, relief: { normal: 0.5, height: 0.01 } } }));
+        s.end();
+        const [{ material }] = drawn(reviewScene3D(s, { look: "clay" }));
+        expect(material).toMatchObject({ relief: { height: 0.01 }, maps: { height: "h.webp" } });
+        expect(material.relief).not.toHaveProperty("normal");
+    });
+
     it("repaints a model by every name the host gives, each keeping its own shape", () => {
         const s = new Scene3D();
         s.begin({ id: "m" });

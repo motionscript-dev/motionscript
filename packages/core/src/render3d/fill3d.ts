@@ -51,7 +51,8 @@ export function resolveFill3D(
         if (fill.every((entry) => typeof entry === "number")) {
             return { color: fill as unknown as Color };
         }
-        return { map: rasterized(fill as Fill, options) };
+        const color = asPlainColor(fill);
+        return color !== null ? { color } : { map: rasterized(fill as Fill, options) };
     }
 
     if (typeof fill === "object") {
@@ -119,7 +120,10 @@ function asPlainColor(fill: Fill3D | undefined): Color | null {
     if (fill === undefined || fill === null) return null;
     if (typeof fill === "string") return looksLikeAssetPath(fill) ? null : fill;
     if (Array.isArray(fill)) {
-        return fill.every((entry) => typeof entry === "number") ? (fill as unknown as Color) : null;
+        if (fill.every((entry) => typeof entry === "number")) return fill as unknown as Color;
+        // A stack of one plain colour, the form an editor keeps every fill in.
+        const [only] = fill as unknown[];
+        return fill.length === 1 && typeof only === "object" && only !== null && isSolidLayer(only) ? (only as { color: Color }).color : null;
     }
     if (typeof fill === "object" && isSolidLayer(fill)) return (fill as { color: Color }).color;
     return null;
