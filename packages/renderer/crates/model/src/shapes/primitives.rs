@@ -46,7 +46,8 @@ pub fn cuboid(size: D3, segments: [u32; 3]) -> Source {
     m
 }
 
-/// Six flat faces, twelve quarter cylinders and eight corners of a ball, as core's rounded box.
+/// Six flat faces, twelve quarter cylinders and eight corners of a ball. Its uvs lie as `cuboid`'s: a rounding takes
+/// those of the side it faces most, a triangle at a time, so that none is stretched between two.
 pub fn rounded_box(size: D3, radius: f64, segments: [u32; 3]) -> Source {
     let half = size.map(|s| s / 2.0);
     let widest = half[0].max(half[1]).max(half[2]);
@@ -54,27 +55,39 @@ pub fn rounded_box(size: D3, radius: f64, segments: [u32; 3]) -> Source {
     let inner = half.map(|h| h - radius);
     let arc = ((radius / widest * 40.0 + 0.5).floor() as u32).clamp(3, 16);
     let mut m = Source::default();
+    // The axes of u and v on the sides across x, y and z, and which way u or v runs on the near and the far one.
+    let uv = |p: D3, axis: usize, far: bool| {
+        let at = |k: usize, along: bool| 0.5 + p[k] / size[k] * if along { 1.0 } else { -1.0 };
+        match axis {
+            0 => [at(2, !far), at(1, true)],
+            1 => [at(0, true), at(2, !far)],
+            _ => [at(0, far), at(1, true)],
+        }
+    };
     let mut patch = |f: u8, us: u32, vs: u32, at: &dyn Fn(f64, f64) -> (D3, D3)| {
         m.face(f);
-        let base = m.positions.len() as u32;
-        for v in 0..=vs {
-            for u in 0..=us {
-                let (p, n) = at(u as f64 / us as f64, v as f64 / vs as f64);
-                let a = n.map(f64::abs);
-                let axis = if a[0] >= a[1] && a[0] >= a[2] { 0 } else if a[1] >= a[2] { 1 } else { 2 };
-                m.push(p, n, [(axis + 1) % 3, (axis + 2) % 3].map(|k| 0.5 + p[k] / (2.0 * half[k])));
-            }
-        }
+        let corners: Vec<(D3, D3)> = (0..=vs).flat_map(|v| (0..=us).map(move |u| (u, v))).map(|(u, v)| at(u as f64 / us as f64, v as f64 / vs as f64)).collect();
+        // What each corner became on each side.
+        let mut made = vec![[None; 6]; corners.len()];
         for v in 0..vs {
             for u in 0..us {
-                let a = base + v * (us + 1) + u;
-                for t in [[a, a + us + 1, a + 1], [a + 1, a + us + 1, a + us + 2]] {
-                    let [p, q, r] = t.map(|i| m.positions[i as usize]);
-                    let n = cross(sub(q, p), sub(r, p));
-                    if len(n) < 1e-10 * widest * widest {
+                let a = (v * (us + 1) + u) as usize;
+                let below = a + us as usize + 1;
+                for t in [[a, below, a + 1], [a + 1, below, below + 1]] {
+                    let [(p, k), (q, l), (r, n)] = t.map(|i| corners[i]);
+                    let out = cross(sub(q, p), sub(r, p));
+                    if len(out) < 1e-10 * widest * widest {
                         continue;
                     }
-                    if dot(n, m.normals[t[0] as usize]) >= 0.0 { m.tri(t[0], t[1], t[2]) } else { m.tri(t[0], t[2], t[1]) }
+                    let faces = add(add(k, l), n);
+                    let most = faces.map(f64::abs);
+                    let axis = if most[0] >= most[1] && most[0] >= most[2] { 0 } else if most[1] >= most[2] { 1 } else { 2 };
+                    let far = faces[axis] >= 0.0;
+                    let [p, q, r] = t.map(|i| {
+                        let (at, n) = corners[i];
+                        *made[i][axis * 2 + far as usize].get_or_insert_with(|| m.push(at, n, uv(at, axis, far)))
+                    });
+                    if dot(out, k) >= 0.0 { m.tri(p, q, r) } else { m.tri(p, r, q) }
                 }
             }
         }

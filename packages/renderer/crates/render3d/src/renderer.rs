@@ -12,6 +12,7 @@
 //! material groups for material arrays, and a transparent clear (the 2D
 //! fill under the scene is the background).
 
+use crate::charts;
 use crate::dfg::DFG_LUT;
 use crate::geometry::{self, Group, MeshData};
 use crate::passes::{Passes, Present};

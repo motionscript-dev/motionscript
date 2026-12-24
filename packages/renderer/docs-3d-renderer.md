@@ -224,6 +224,10 @@ fragment reads eleven textures of the sixteen a stage may: **five are free**. (T
   pictures, or with the renderer.
 - **One place** for all of them (`draw.map0`, `map1`, `spot_at` and `look` in `mesh/pattern.wgsl`): the mesh's uvs, or its
   own position or the world's projected along three axes, weighted `|n|^sharpness`.
+- **Metres on uvs** (`charts.rs`). A `size` asks for a second upload of the mesh whose uvs are in its own units: each
+  chart (triangles that share edges, uvs and all) is scaled by the metres a unit of u, and of v, covers on average. One
+  that closes on itself is stretched, by at most a half, so that a whole number of tiles goes around. Skinned meshes are
+  measured at rest; uvs a program writes are taken to be metres.
 - **What a texel is** (`TextureKind`, `TEXELS` in `textures.ts`) says how a picture's smaller levels are made: a measurement
   is averaged as it is, a colour in linear light, a normal as a direction. A normal map's level keeps in alpha the root of
   how much the normals under a texel differ (`1 - |mean|²`, twice the variance of their slope, added up from level to

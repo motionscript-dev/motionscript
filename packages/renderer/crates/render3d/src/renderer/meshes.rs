@@ -217,7 +217,8 @@ impl Renderer3D {
         out
     }
 
-    pub(super) fn ensure_geometry(&mut self, desc: &GeometryDesc, mode: Mode) -> u64 {
+    /// `metres`: with its uvs in the mesh's own units, for tiles of this size where they lie square to it.
+    pub(super) fn ensure_geometry(&mut self, desc: &GeometryDesc, mode: Mode, metres: Option<Option<[f32; 2]>>) -> u64 {
         // A def is keyed by its id alone (its content never changes); one
         // that never arrived draws nothing under a key of its own.
         let def = match desc {
@@ -228,6 +229,11 @@ impl Renderer3D {
             (GeometryDesc::Ref(id), None) => Self::geometry_key(&GeometryDesc::Unsupported(u32::MAX - *id), mode),
             _ => Self::geometry_key(desc, mode),
         };
+        let key = metres.map_or(key, |tile| {
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            (key, tile.map(|t| t.map(f32::to_bits))).hash(&mut h);
+            h.finish()
+        });
         if let Some(g) = self.geoms.get_mut(&key) {
             g.used = self.frame_no;
             if let (Some(e), GeometryDesc::Ref(id)) = (&g.error, desc) {
@@ -239,6 +245,9 @@ impl Renderer3D {
         let error = m.error.take();
         if let (Some(e), GeometryDesc::Ref(id)) = (&error, desc) {
             self.shape_errors.push((*id, e.clone()));
+        }
+        if let Some(tile) = metres {
+            charts::to_metres(&mut m, tile);
         }
         if mode == Mode::Points {
             m = Self::point_quads(&m);

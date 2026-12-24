@@ -97,6 +97,8 @@ pub(super) struct Extent {
 pub(super) struct Placed {
     draw: usize,
     geom: u64,
+    /// The same with its uvs as each material wants them.
+    geoms: Vec<u64>,
     instances: Vec<Mat4>,
 }
 
@@ -180,7 +182,12 @@ impl Renderer3D {
                     }
                 }
             };
-            let geom = self.ensure_geometry(&d.geometry, mode);
+            // What a program or a pose makes has one set of uvs, and a program's can't be measured.
+            let single = d.deform.is_some() || matches!(d.geometry, GeometryDesc::Gpu { .. });
+            let own = |m: &MaterialDesc| (m.place.metres && mode == Mode::Tri).then(|| m.place.tile());
+            let measured = d.materials.iter().any(|m| m.place.metres) && !matches!(d.geometry, GeometryDesc::Gpu { .. });
+            let geom = self.ensure_geometry(&d.geometry, mode, d.materials.first().filter(|_| single && measured).and_then(own));
+            let geoms = d.materials.iter().map(|m| if single || !m.place.metres { geom } else { self.ensure_geometry(&d.geometry, mode, own(m)) }).collect();
             let instances: Vec<Mat4> =
                 if d.instances.is_empty() { vec![d.world] } else { d.instances.iter().map(|l| d.world * *l).collect() };
             let reach = d.materials.iter().map(|m| m.reach()).fold(0.0, f32::max);
@@ -203,7 +210,7 @@ impl Renderer3D {
                     }
                 }
             }
-            placed.push(Placed { draw: i, geom, instances });
+            placed.push(Placed { draw: i, geom, geoms, instances });
         }
         (placed, Extent { span: bounds.map(|(a, b)| (b - a).max_element()), center: bounds.map_or(Vec3::ZERO, |(a, b)| (a + b) * 0.5), inside: bounds.filter(|_| certain) })
     }
@@ -485,7 +492,7 @@ impl Renderer3D {
                     };
                     let item = Item {
                         maps: dressed.keys,
-                        geom: r.geom,
+                        geom: r.geoms[mi],
                         pipe: PipeKey {
                             lines,
                             cull,
@@ -546,7 +553,7 @@ impl Renderer3D {
                     };
                     let moves = user.filter(|u| pending[*u].program.uses(user_programs::HAS_VERTEX) || d.particles.is_some());
                     casters.push(ShadowCaster {
-                        geom: r.geom,
+                        geom: r.geoms[mi],
                         cull,
                         cw,
                         first_instance: first,

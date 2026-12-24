@@ -86,6 +86,14 @@ impl Default for Placement {
     }
 }
 
+impl Placement {
+    /// What one tile covers on the mesh, where the uvs are to be in metres and lie square to it.
+    pub fn tile(&self) -> Option<[f32; 2]> {
+        let [a, b, _, c, d, _] = self.rows;
+        (self.metres && b == 0.0 && c == 0.0 && a != 0.0 && d != 0.0).then(|| [1.0 / a.abs(), 1.0 / d.abs()])
+    }
+}
+
 /// The pictures of a lit material, by what they hold.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Maps {

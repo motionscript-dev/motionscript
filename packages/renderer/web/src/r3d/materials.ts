@@ -114,6 +114,14 @@ function writeLit(w: MaterialWriter, m: ResolvedLitMaterial3D, ctx: MaterialCont
     if (toon) writePicture(w, ramp, "data", ctx.textures);
 }
 
+/** Where the pictures of `material` lie on uvs: whether it needs any, and whether it measures them. */
+export function uvsOf(material: AnyMaterial): { readonly read: boolean; readonly measured: boolean } {
+    if (!isLitMaterial3D(material as Material3D)) return { read: false, measured: false };
+    const { maps, brushed, film, placement } = resolveLitMaterial3D(material as LitMaterial3D);
+    const read = placement.projection === "uv" && [...Object.values(maps), brushed.map, film.map].some(isPicture3D);
+    return { read, measured: read && placement.size !== null };
+}
+
 /** The pictures of a material, in the renderer's order. */
 const PICTURES = ["color", "normal", "emission", "height", "occlusion", "roughness", "metalness", "opacity", "brushed", "film"] as const;
 type Pictures = { readonly [K in (typeof PICTURES)[number]]?: Texture3D };

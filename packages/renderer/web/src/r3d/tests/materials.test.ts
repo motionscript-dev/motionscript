@@ -89,6 +89,22 @@ describe("a lit material", () => {
     });
 });
 
+describe("a mesh without uvs", () => {
+    const issues = (maps: object, uv?: number[]) => {
+        const report = { unsupported: new Set<string>(), issues: [] as RenderIssue[] };
+        const geometry = { type: "buffer" as const, position: [0, 0, 0, 1, 0, 0, 0, 1, 0], uv };
+        encodeScene3D(new Scene3D().draw(new Graphics3D().shape(geometry, { material: { maps } })), report, new TextureTable());
+        return report.issues.map((i) => i.feature);
+    };
+
+    it("says what to write where a picture would have no place", () => {
+        expect(issues({ color: "a.png" })).toEqual(["material:maps.projection"]);
+        expect(issues({ color: "a.png" }, [0, 0, 1, 0, 0, 1])).toEqual([]);
+        expect(issues({ color: "a.png", projection: "object", size: 1 })).toEqual([]);
+        expect(issues({ color: { noise: "fbm" } })).toEqual([]);
+    });
+});
+
 describe("the other materials", () => {
     it("write what their kind has", () => {
         expect(written(Mat.points({ size: 3, sizeAttenuation: false })).out).toEqual([5, 1 << 10, null, null, 0, null, 3, 0]);

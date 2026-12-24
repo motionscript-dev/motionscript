@@ -16,7 +16,7 @@ import {
     STUDIO_PANEL_DEFAULTS, type StudioData3D, type Transform3D,
 } from "@motionscript/core";
 import type { ModelFile, ModelGeometry } from "./gltf";
-import { writeMaterial, type MaterialContext } from "./materials";
+import { uvsOf, writeMaterial, type MaterialContext } from "./materials";
 import { modelGeometry, poseModel } from "./model";
 import { type ProgramHost, type ProgramTable, type ShaderScope3D, ShaderWriter } from "./programs";
 import { partNames, writeParts, writePlain, writeText, type SolidMesh } from "./solids";
@@ -432,6 +432,19 @@ function writeStudio(w: Writer, { floor, backdrop, panels }: StudioData3D): void
     }
 }
 
+/** Pictures on a mesh with nothing that says where they lie. */
+function missingUvs(g: Geometry3D, materials: readonly Material3D[], node: string, report: EncodeReport): void {
+    if (g.type !== "gpu" && !(g.type === "buffer" && !g.uv)) return;
+    const uvs = materials.map(uvsOf);
+    const say = (at: string, message: string) => report.issues?.push({ kind: "missing", feature: `material:${at}`, message, ...(node && { nodeId: node }) });
+    if (g.type === "buffer" && uvs.some((m) => m.read)) {
+        say("maps.projection", "This mesh has no UVs, so its pictures have no place on it: add `projection: \"object\"` and a `size` in metres to `maps`, which needs none, or give the geometry `uv`.");
+    }
+    if (g.type === "gpu" && uvs.some((m) => m.measured)) {
+        say("maps.size", "The UVs of a mesh that a GPU program makes can't be measured: they are taken to be metres. Have the program write them so, or use `projection: \"object\"`.");
+    }
+}
+
 /** A name in `parts` that nothing on the mesh has. */
 function unknownParts(g: Geometry3D, parts: object, node: string, report: EncodeReport): void {
     const names = partNames(g);
@@ -521,6 +534,7 @@ export function encodeScene3D(
     const surface = (g: Geometry3D, material: Material3D, parts: MaterialParts3D = {}) => {
         writeMaterial(w, material, ctx());
         const named = Object.entries(parts);
+        missingUvs(g, [material, ...named.map(([, part]) => partMaterial3D(material, part))], ctx().at.node, report);
         w.u(named.length);
         for (const [name, part] of named) {
             writeText(w, name);

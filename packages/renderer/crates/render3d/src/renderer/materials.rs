@@ -41,7 +41,8 @@ impl Dressed {
 }
 
 impl Renderer3D {
-    /// `m` with the pictures the host has provided; one that isn't there yet leaves its value as it is. `kind` is the
+    /// `m` with the pictures the host has provided; one that isn't there yet leaves its value as it is, but for metal:
+    /// a metalness is 1 only for its picture's sake, and what should be wood must not flash up as gold. `kind` is the
     /// draw's: heights move only a mesh's vertices.
     pub(super) fn dress(&self, m: &MaterialDesc, kind: DrawKind, lines: bool) -> Dressed {
         let mut keys = NO_MAPS;
@@ -133,6 +134,7 @@ impl Renderer3D {
             t[5] += (t[3] + t[4]) * 0.5;
         }
 
+        let metalness = if m.maps.metalness.is_some() && flags & F_METALNESS == 0 { 0.0 } else { m.metalness };
         let coat = if lit { m.coat } else { Coat::default() };
         let glass = if lit { m.glass } else { Glass::default() };
         let dash = m.dash.unwrap_or([0.0; 3]);
@@ -144,7 +146,7 @@ impl Renderer3D {
             uniform: DrawU {
                 color: v4(m.color, m.opacity),
                 emissive: v4(m.emission, m.environment),
-                pbr: [m.roughness, m.metalness, m.alpha_test, m.size],
+                pbr: [m.roughness, metalness, m.alpha_test, m.size],
                 flags: [shader_kind(m.kind), flags, flips, 0],
                 map0: [t[0], t[1], t[2], m.relief.normal],
                 map1: [t[3], t[4], t[5], m.relief.occlusion],

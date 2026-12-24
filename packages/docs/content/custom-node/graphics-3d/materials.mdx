@@ -94,7 +94,7 @@ Box3D({ width: 2, height: 0.05, depth: 1, material: { maps: oak } })
 Sphere3D({ radius: 0.4, material: { maps: oak } })
 ```
 
-The set is a value: hoist it and share it. With `size` it comes out at its real scale on any mesh, whatever the mesh's texture coordinates are.
+The set is a value: hoist it and share it. With `size` it comes out at its real scale on any mesh, whatever the mesh's texture coordinates are. Where a surface closes on itself, around a cylinder or a vase, the tiles are stretched a little along that way so that a whole number goes around and no seam shows; `projection: 'object'` never stretches them.
 
 | Picture | What it holds |
 |---|---|
