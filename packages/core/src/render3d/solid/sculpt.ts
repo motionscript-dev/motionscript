@@ -24,7 +24,7 @@ export interface SculptEditOptions {
     align?: boolean;
     /** Only here, and not on the other side of `symmetry`. */
     once?: boolean;
-    /** Finer triangles around it. */
+    /** How long triangles are around it. Unset, as its size asks for. */
     detail?: number;
 }
 

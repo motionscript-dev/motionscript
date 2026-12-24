@@ -118,6 +118,9 @@ impl Shape {
 pub struct Region {
     pub shape: Option<Shape>,
     pub soft: f64,
+    /// How wide a line says it is where it is widest. It does less where it is narrower, by its `thickness`: its radius
+    /// may be more, for triangles to show it.
+    most: f64,
 }
 
 /// Which way the lumps of a noise are long. All that is the smallest size over their own.
@@ -311,6 +314,11 @@ struct Spot {
 }
 
 impl Region {
+    pub fn of(shape: Option<Shape>, soft: f64) -> Region {
+        let most = if let Some(Shape { form: Form::Line(l), .. }) = &shape { l.most_full() } else { 1.0 };
+        Region { shape, soft, most }
+    }
+
     fn spot_in(&self, i: usize, p: D3, range: (u16, u16)) -> Spot {
         let shape = self.shape.as_ref().unwrap();
         match &shape.form {
@@ -320,11 +328,10 @@ impl Region {
                 let Some(range) = line_range(l, i, sides, range).filter(|r| !l.is_past(p, *r, sides > 1)) else {
                     return Spot { out: 3.0, slope: [0.0; 3], away: [0.0; 3], along: None, full: (0.0, [0.0; 3]) };
                 };
-                let Near { away, long, radius, widens, along, .. } = l.nearest(p, range);
+                let Near { away, long, radius, widens, along, thickness, thickens, .. } = l.nearest(p, range);
                 let radius = radius.max(1e-9);
                 let slope = if long > 0.0 { sub(mul(away, 1.0 / (long * radius)), mul(widens, long / (radius * radius))) } else { [0.0; 3] };
-                let most = l.most_radius().max(1e-9);
-                Spot { out: long / radius, slope, away, along: Some(unit(along)), full: (radius / most, mul(widens, 1.0 / most)) }
+                Spot { out: long / radius, slope, away, along: Some(unit(along)), full: (thickness / self.most, mul(thickens, 1.0 / self.most)) }
             }
             _ => {
                 let place = &shape.places[i];

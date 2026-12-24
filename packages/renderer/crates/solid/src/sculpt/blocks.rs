@@ -39,12 +39,11 @@ pub fn step(level: u8) -> i32 {
     8 >> level
 }
 
-/// A corner of the mesh. Where a sharp edge runs through it, it has a normal and a part for each side.
+/// A corner of the mesh. Where a sharp edge runs through it, it has a normal for each side.
 #[derive(Clone, Copy, Debug)]
 pub struct Vert {
     pub at: D3,
     pub normals: [[f32; 3]; 3],
-    pub parts: [u16; 3],
     pub sides: u8,
 }
 
@@ -61,7 +60,7 @@ pub const SIDE_FULL: u128 = (1 << (ROW * ROW)) - 1;
 
 pub struct Block {
     pub verts: Vec<Vert>,
-    pub tris: Vec<[u32; 3]>,
+    pub tris: Vec<Tri>,
     /// Which corners of the grid are inside.
     inside: [u64; CORNERS.div_ceil(64)],
     /// Those of each side again: the lower one and the upper one across x, then across y and z.
@@ -180,8 +179,12 @@ pub struct Ring {
     pub count: usize,
 }
 
+/// Its corners, and its part, which is that of the edge it is around. So where two parts meet, all is up to the corners
+/// between them, which are put on the border.
+pub type Tri = ([u32; 3], u16);
+
 /// The polygon around the edge from `a` to `b`, where `a` is inside. `middle` makes the vert on the edge.
-pub fn polygon(ring: &Ring, a: D3, b: D3, verts: &mut Vec<Vert>, tris: &mut Vec<[u32; 3]>, cross: &Cross) {
+pub fn polygon(ring: &Ring, a: D3, b: D3, verts: &mut Vec<Vert>, tris: &mut Vec<Tri>, cross: &Cross) {
     let n = ring.count;
     let v = &ring.verts;
     if ring.faces[..n].iter().all(|f| *f == DIRECT) {
@@ -193,31 +196,36 @@ pub fn polygon(ring: &Ring, a: D3, b: D3, verts: &mut Vec<Vert>, tris: &mut Vec<
         };
         if n == 3 {
             if right(0, 1, 2) {
-                tris.push([v[0], v[1], v[2]]);
+                tris.push(([v[0], v[1], v[2]], cross.part));
                 return;
             }
         } else {
-            let long = [len(sub(at(0), at(2))), len(sub(at(1), at(3)))];
+            // Along a fold rather than over it, so that its light is no saw. The shorter one where it is as good.
+            let turn = |i: usize, k: usize| {
+                let (a, b) = (&verts[v[i] as usize].normals[0], &verts[v[k] as usize].normals[0]);
+                (0..3).map(|k| (a[k] - b[k]) as f64 * (a[k] - b[k]) as f64).sum::<f64>()
+            };
+            let long = [len(sub(at(0), at(2))) * (0.02 + turn(0, 2)), len(sub(at(1), at(3))) * (0.02 + turn(1, 3))];
             let first = (long[1] < long[0] * 0.999) as usize;
             for d in [first, 1 - first] {
                 let i = |k: usize| (k + d) % 4;
                 if right(i(0), i(1), i(2)) && right(i(0), i(2), i(3)) {
-                    tris.push([v[i(0)], v[i(1)], v[i(2)]]);
-                    tris.push([v[i(0)], v[i(2)], v[i(3)]]);
+                    tris.push(([v[i(0)], v[i(1)], v[i(2)]], cross.part));
+                    tris.push(([v[i(0)], v[i(2)], v[i(3)]], cross.part));
                     return;
                 }
             }
         }
     }
     let m = verts.len() as u32;
-    verts.push(vert_of(cross.at, &[(cross.normal, cross.part)], cross.part));
+    verts.push(vert_of(cross.at, &[cross.normal]));
     for i in 0..n {
         let (x, f, y) = (v[i], ring.faces[i], v[(i + 1) % n]);
         if f == DIRECT {
-            tris.push([m, x, y]);
+            tris.push(([m, x, y], cross.part));
         } else {
-            tris.push([m, x, f]);
-            tris.push([m, f, y]);
+            tris.push(([m, x, f], cross.part));
+            tris.push(([m, f, y], cross.part));
         }
     }
 }
@@ -232,27 +240,24 @@ const FLAT: f64 = 0.97;
 /// Where they differ less than this, their middle is on the surface as well as can be seen.
 const FLATTEST: f64 = 0.995;
 
-/// With what is around it sorted by side. `part` is that of a side which has more than one.
-pub fn vert_of(at: D3, around: &[(D3, u16)], part: u16) -> Vert {
+/// With the normals around it sorted by side.
+pub fn vert_of(at: D3, around: &[D3]) -> Vert {
     let mut sides: [(D3, D3); 3] = [([0.0; 3], [0.0; 3]); 3];
-    let (mut parts, mut n) = ([part; 3], 0);
-    for (m, of) in around {
+    let mut n = 0;
+    for m in around {
         let near = (0..n).find(|i| dot(sides[*i].0, *m) > SMOOTH);
         let i = near.unwrap_or_else(|| {
             if n < 3 {
-                (sides[n].0, parts[n]) = (*m, *of);
+                sides[n].0 = *m;
                 n += 1;
                 return n - 1;
             }
             (0..3).fold(0, |a, i| if dot(sides[i].0, *m) > dot(sides[a].0, *m) { i } else { a })
         });
         sides[i].1 = add(sides[i].1, *m);
-        if parts[i] != *of {
-            parts[i] = part;
-        }
     }
     let normals = sides.map(|s| unit_or(s.1, s.0).map(|v| v as f32));
-    Vert { at, normals, parts, sides: n.max(1) as u8 }
+    Vert { at, normals, sides: n.max(1) as u8 }
 }
 
 /// Whether the way from one to the other goes through a square of the grid across `axis`.
@@ -443,15 +448,28 @@ impl Work<'_> {
         Cross { at: on(at.clamp(SIDE, 1.0 - SIDE)), normal: found.g, part: found.part }
     }
 
+    /// Where two parts meet on the way from a place in a cell to the middle of the other part's edges.
+    fn border(&mut self, from: D3, on: &[Cross]) -> D3 {
+        let own = self.at(from).part;
+        let others = on.iter().filter(|x| x.part != own);
+        let count = others.clone().count().max(1) as f64;
+        let (mut a, mut b) = (from, mul(others.fold([0.0; 3], |s, x| add(s, x.at)), 1.0 / count));
+        for _ in 0..7 {
+            let m = lerp(a, b, 0.5);
+            *(if self.at(m).part == own { &mut a } else { &mut b }) = m;
+        }
+        a
+    }
+
     /// The vert of a piece of surface in a cell.
     fn vert(&mut self, c: [usize; 3], on: &[Cross], alone: bool) -> Vert {
         let lo = self.point(c);
         let share = 1.0 / on.len() as f64;
         let mean = mul(on.iter().fold([0.0; 3], |s, x| add(s, x.at)), share);
         let way = unit_or(on.iter().fold([0.0; 3], |s, x| add(s, x.normal)), on[0].normal);
-        let normals = |on: &[Cross]| -> Vec<(D3, u16)> { on.iter().map(|x| (x.normal, x.part)).collect() };
+        let normals = |on: &[Cross]| -> Vec<D3> { on.iter().map(|x| x.normal).collect() };
         if !alone {
-            return vert_of(within(mean, lo, self.size), &normals(on), on[0].part);
+            return vert_of(within(mean, lo, self.size), &normals(on));
         }
         let onto = |w: &mut Self, p: D3| {
             let v = w.at(p);
@@ -459,15 +477,21 @@ impl Work<'_> {
             (within(sub(p, mul(v.g, by)), lo, w.size), v)
         };
         let flat = on.iter().map(|x| dot(x.normal, way)).fold(1.0, f64::min);
-        if flat > FLATTEST && on.iter().all(|x| x.part == on[0].part) {
+        let meet = on.iter().any(|x| x.part != on[0].part);
+        if flat > FLATTEST && !meet {
             // The middle of what is on a round surface lies below it, by half of how far below their planes it is.
             let below = share / 2.0 * on.iter().map(|x| dot(x.normal, sub(x.at, mean))).sum::<f64>();
-            return vert_of(within(add(mean, mul(way, below)), lo, self.size), &[(way, on[0].part)], on[0].part);
+            return vert_of(within(add(mean, mul(way, below)), lo, self.size), &[way]);
         }
         if flat > FLAT {
-            let (p, v) = onto(self, mean);
+            let (p, v) = if meet {
+                let p = self.border(mean, on);
+                onto(self, p)
+            } else {
+                onto(self, mean)
+            };
             // Its own normal, unless it is on a kink that the cell's edges didn't see.
-            return if dot(v.g, way) > SMOOTH { vert_of(p, &[(v.g, v.part)], v.part) } else { vert_of(p, &normals(on), v.part) };
+            return if dot(v.g, way) > SMOOTH { vert_of(p, &[v.g]) } else { vert_of(p, &normals(on)) };
         }
         // Where the planes meet, and near the middle where they don't say.
         let mut m = [[0.0; 3]; 3];
@@ -501,9 +525,14 @@ impl Work<'_> {
         // Off an edge a distance points away from it, on the side where the edge is the nearest. One that is rounder than
         // that by less than this can't be shown as round.
         if bends(v.g) && [-0.4, 0.4].iter().all(|k| bends(self.at(add(p, mul(way, k * self.size))).g)) {
-            return vert_of(p, &[(v.g, v.part)], v.part);
+            if meet {
+                let at = self.border(p, on);
+                let (p, v) = onto(self, at);
+                return vert_of(p, &[v.g]);
+            }
+            return vert_of(p, &[v.g]);
         }
-        vert_of(p, &normals(on), v.part)
+        vert_of(p, &normals(on))
     }
 }
 
@@ -702,7 +731,7 @@ pub fn face_vert(on: &[Cross], axis: usize, lo: D3, size: f64) -> Vert {
     let mean = mul(on.iter().fold([0.0; 3], |s, x| add(s, x.at)), 1.0 / on.len() as f64);
     let mut at = within(mean, lo, size);
     at[axis] = lo[axis];
-    vert_of(at, &on.iter().map(|x| (x.normal, x.part)).collect::<Vec<_>>(), on[0].part)
+    vert_of(at, &on.iter().map(|x| x.normal).collect::<Vec<_>>())
 }
 
 impl Block {

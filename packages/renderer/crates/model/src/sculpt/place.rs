@@ -40,9 +40,10 @@ fn ladder() -> impl Iterator<Item = f64> {
 }
 
 pub fn place(s: &Sculpt, cell: f64, kept: &mut Kept) -> Result<Placed, String> {
-    let mut p = Placer { kept, parts: vec![None], notes: Vec::new(), cost: 0, cell };
+    let mut p = Placer { kept, parts: vec![None], notes: Vec::new(), coarse: Vec::new(), cost: 0, cell };
     let (acts, bounds) = p.list(&s.edits, s.symmetry)?;
-    let Placer { parts, notes, cost, .. } = p;
+    let Placer { parts, mut notes, coarse, cost, .. } = p;
+    notes.extend(too_coarse(&coarse, cell));
     Ok(Placed { acts, parts, cell, bounds, notes, cost })
 }
 
@@ -68,6 +69,19 @@ fn extent(edits: &[Edit], symmetry: Option<usize>, laid: bool) -> Bounds {
     out
 }
 
+/// One note for all edits that are smaller than what the finest triangles can show.
+fn too_coarse(all: &[(String, f64)], cell: f64) -> Option<String> {
+    let (said, wants) = all.iter().min_by(|a, b| a.1.total_cmp(&b.1))?;
+    let more = if all.len() > 1 { format!(", and so are {} more", all.len() - 1) } else { String::new() };
+    Some(format!(
+        "{said}: it is too small for the triangles there, which are {} and should be {}{more}; make it wider, or give the sculpture a `detail` of {}, where it now has {}",
+        short(cell / 8.0),
+        short(*wants),
+        short(8.0 * wants),
+        short(cell)
+    ))
+}
+
 fn mirror(axis: usize) -> Affine {
     let mut s = [1.0; 3];
     s[axis] = -1.0;
@@ -78,6 +92,8 @@ struct Placer<'a> {
     kept: &'a mut Kept,
     parts: Vec<Option<String>>,
     notes: Vec<String>,
+    /// Edits that ask for finer triangles than there are, and how fine.
+    coarse: Vec<(String, f64)>,
     cost: u64,
     cell: f64,
 }
@@ -178,6 +194,32 @@ impl Placer<'_> {
     /// How many times finer than the whole it is where something is so small, in halves. None if that isn't enough.
     fn level(&self, size: f64) -> Option<u8> {
         (0..=FINEST).find(|l| self.cell / (1u32 << l) as f64 <= size * 1.001)
+    }
+
+    /// The level for work on the surface: by how wide it is, and how steep it makes the surface there, as light shows
+    /// how that bends. Unless the edit says how fine it is.
+    fn work(&mut self, e: &Edit, at: &Spot, wide: f64) -> u8 {
+        if e.detail.is_some() {
+            return 0;
+        }
+        let soft = at.soft.clamp(0.5, 1.0);
+        let steep = match &e.what {
+            // A border between parts is as sharp as it is with any triangles.
+            Said::Paint { .. } => 0.0,
+            Said::Inflate { amount, .. } => amount.abs() / (soft * wide),
+            Said::Groove { depth, .. } => depth.abs() / wide,
+            Said::Pull { by, .. } => len(*by) / (soft * wide),
+            Said::Pinch { amount, .. } => amount.abs(),
+            Said::Flatten { .. } => 0.2,
+            _ => 0.1,
+        };
+        let size = wide * soft * (0.2 / steep.max(1e-9).sqrt()).clamp(0.25, 0.5);
+        // Below a quarter only to be whole: nobody sees more of it without going close.
+        let size = size.max((self.cell / 4.0).min(wide * soft / 2.0));
+        self.level(size).unwrap_or_else(|| {
+            self.coarse.push((e.said.clone(), size));
+            FINEST
+        })
     }
 
     fn edit(&mut self, e: &Edit, symmetry: Option<usize>, base: &mut Base) -> Result<Option<Act>, String> {
@@ -330,7 +372,7 @@ impl Placer<'_> {
                 What::Stamp { places, picture: picture.clone(), depth: *depth, reach: far }
             }
             Said::Noise { at, noise, size, amount, seed, octaves } => {
-                let at = self.region(e, at, base, m.as_ref(), false, &mut around, &mut h)?;
+                let at = self.region(e, at, base, m.as_ref(), false, &mut around, &mut level, &mut h)?;
                 base.bounds.grow(amount.abs());
                 let least = size[0].min(size[1]).min(size[2]);
                 if at.shape.is_some() {
@@ -353,29 +395,26 @@ impl Placer<'_> {
                 What::Noise { at, noise: *noise, grain, size: least, amount: *amount, seed: *seed, octaves: *octaves, edge }
             }
             Said::Inflate { at, amount } => {
-                let at = self.region(e, at, base, m.as_ref(), false, &mut around, &mut h)?;
+                let at = self.region(e, at, base, m.as_ref(), false, &mut around, &mut level, &mut h)?;
                 base.bounds.grow(amount.max(0.0));
                 What::Inflate { at, amount: *amount }
             }
             Said::Groove { at, depth, sharp } => {
-                let at = self.region(e, at, base, m.as_ref(), true, &mut around, &mut h)?;
-                if let Some(Shape { form: Form::Line(l), .. }) = &at.shape {
-                    level = level.max(self.level(l.most_radius() / 2.0).unwrap_or(FINEST));
-                }
+                let at = self.region(e, at, base, m.as_ref(), true, &mut around, &mut level, &mut h)?;
                 base.bounds.grow((-depth).max(0.0));
                 What::Groove { at, depth: *depth, sharp: *sharp }
             }
-            Said::Smooth { at, amount } => What::Smooth { at: self.region(e, at, base, m.as_ref(), false, &mut around, &mut h)?, amount: *amount },
-            Said::Paint { at } => What::Paint { at: self.region(e, at, base, m.as_ref(), false, &mut around, &mut h)? },
+            Said::Smooth { at, amount } => What::Smooth { at: self.region(e, at, base, m.as_ref(), false, &mut around, &mut level, &mut h)?, amount: *amount },
+            Said::Paint { at } => What::Paint { at: self.region(e, at, base, m.as_ref(), false, &mut around, &mut level, &mut h)? },
             Said::Pinch { at, amount } => {
-                let at = self.region(e, at, base, m.as_ref(), true, &mut around, &mut h)?;
+                let at = self.region(e, at, base, m.as_ref(), true, &mut around, &mut level, &mut h)?;
                 let warp = Warp::Pinch(*amount);
                 let far = warp.most(&at)[0];
                 around.iter_mut().for_each(|a| a.1 += far);
                 What::Warp { at, warp }
             }
             Said::Pull { at, by: way } => {
-                let at = self.region(e, at, base, m.as_ref(), false, &mut around, &mut h)?;
+                let at = self.region(e, at, base, m.as_ref(), false, &mut around, &mut level, &mut h)?;
                 let shape = at.shape.as_ref().unwrap();
                 let by = if e.align { self.nearest(base, shape.middle(0), e)? } else { ([0.0; 3], [0.0, 0.0, 1.0]) };
                 let by = if e.align { upright(by.1).dir(*way) } else { *way };
@@ -406,7 +445,7 @@ impl Placer<'_> {
                 What::Warp { at, warp: Warp::Pull { by: sides, steps: steps as u32 } }
             }
             Said::Flatten { at, facing, blend, most } => {
-                let at = self.region(e, at, base, m.as_ref(), false, &mut around, &mut h)?;
+                let at = self.region(e, at, base, m.as_ref(), false, &mut around, &mut level, &mut h)?;
                 let shape = at.shape.as_ref().unwrap();
                 let c = shape.middle(0);
                 let n = match facing {
@@ -514,11 +553,15 @@ impl Placer<'_> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn region(&mut self, e: &Edit, at: &Spot, base: &Base, m: Option<&Affine>, snaps: bool, around: &mut Option<(D3, f64)>, h: &mut Fnv) -> Result<Region, String> {
+    fn region(&mut self, e: &Edit, at: &Spot, base: &Base, m: Option<&Affine>, snaps: bool, around: &mut Option<(D3, f64)>, level: &mut u8, h: &mut Fnv) -> Result<Region, String> {
         let soft = at.soft;
         let shape = match self.spot(e, at, base, snaps)? {
-            Where::All => return Ok(Region { shape: None, soft }),
+            Where::All => return Ok(Region::of(None, soft)),
             Where::Ball(a) => {
+                let long = [0, 1, 2].map(|k| len(a.column(k)));
+                // By the middle one of its three, as one flat to the surface is as wide as the others.
+                let middle = long[0].max(long[1]).min(long[0].min(long[1]).max(long[2]));
+                *level = (*level).max(self.work(e, at, middle));
                 let ball = Form::Ball([1.0; 3]);
                 let own = is_own_mirror(&Form::Ball([1.0, 1.0 + 1e-6, 1.0]), &a, m.unwrap_or(&Affine::HOME)) || m.is_some_and(|m| commutes_any(&a, m));
                 let mut places = vec![Place::of(&a)];
@@ -526,7 +569,11 @@ impl Placer<'_> {
                 places.iter().for_each(|p| number(h, p));
                 Shape::of(ball, places)
             }
-            Where::Line(points, closed) => {
+            Where::Line(mut points, closed) => {
+                *level = (*level).max(self.work(e, at, points.iter().map(|p| p[3]).fold(0.0, f64::max)));
+                // It does less where it is narrower, and never gets too narrow to be seen: so it fades, and doesn't fray.
+                let least = 1.5 * self.cell / (1u32 << *level) as f64;
+                points.iter_mut().for_each(|p| (p[3], p[4]) = (p[3].max(least), p[3]));
                 points.iter().flatten().for_each(|v| h.number(*v));
                 let shape = lined(&points, closed, None, m);
                 h.word(shape.places.len() as u32);
@@ -534,7 +581,7 @@ impl Placer<'_> {
             }
         };
         *around = Some(shape.ball());
-        Ok(Region { shape: Some(shape), soft })
+        Ok(Region::of(Some(shape), soft))
     }
 
     fn spot(&mut self, e: &Edit, at: &Spot, base: &Base, snaps: bool) -> Result<Where, String> {

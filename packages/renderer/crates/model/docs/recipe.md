@@ -159,7 +159,7 @@ What grows or wears has no edges to cut: animals, people, statues, bones, fruit,
 ] } } }
 ```
 
-On the step: `edits`; `symmetry` (`"x"`, `"y"` or `"z"`), which makes every edit on the other side too, blended where the two meet; `blend`, how softly forms join where an edit doesn't say; `detail`, how long the side of a triangle is. Without `detail` it goes by the figure's size, for some 50,000 to 200,000 triangles, and small forms and tight seams get finer ones by themselves. Where that would take much more than a second, all of them get larger. Leave it out while you work; for the last picture of a figure that fills the frame, say about two thirds of what it took by itself. On a single edit, such as an eyelid, it makes the triangles finer only there.
+On the step: `edits`; `symmetry` (`"x"`, `"y"` or `"z"`), which makes every edit on the other side too, blended where the two meet; `blend`, how softly forms join where an edit doesn't say; `detail`, how long the side of a triangle is. Without `detail` it goes by the figure's size, for some 50,000 to 200,000 triangles, and small forms, tight seams and narrow or steep work on the surface get finer ones by themselves; a note says where even the finest, an eighth as long, are too large. Where that would take much more than a second, all of them get larger. Leave it out while you work; for the last picture of a figure that fills the frame, say about two thirds of what it took by itself. On a single edit, such as an eyelid, it makes the triangles finer only there.
 
 ### On every edit
 
@@ -172,7 +172,7 @@ On the step: `edits`; `symmetry` (`"x"`, `"y"` or `"z"`), which makes every edit
 | `onto` | `"front"`, `"back"`, `"left"`, `"right"`, `"top"` or `"bottom"`: laid on the surface as it is by then, seen from that side. Two of its three numbers are read off a picture; the third is how far it stands out of the surface. Seen from the front that is z, from the left x, and so on; it counts outwards on every side, and -0.01 lies a little inside. Each of a line's `points` is laid on by itself. Or `"nearest"`: to the nearest place on it, for what runs around a form, such as the piping of a cushion, a belt or a collar |
 | `align` | with `onto`: turns its z out of the surface. A `stamp` does so by itself |
 | `once` | only here, not on the other side of `symmetry` |
-| `detail` | finer triangles around it |
+| `detail` | how long triangles are around it, in place of what it would choose for itself |
 
 ### Forms
 

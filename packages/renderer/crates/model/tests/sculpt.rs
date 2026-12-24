@@ -421,9 +421,61 @@ fn parts_meet_in_a_line_without_teeth() {
         let is_a = m.parts[f.1 as usize].as_deref() == Some("a");
         for i in &m.source.indices[3 * f.0 as usize..3 * end] {
             let x = m.source.positions[*i as usize][0];
-            assert!(if is_a { x < seam + 0.004 } else { x > seam - 0.004 }, "{is_a} at {x}, past {seam}");
+            assert!(if is_a { x < seam + 0.002 } else { x > seam - 0.002 }, "{is_a} at {x}, past {seam}");
         }
     }
+}
+
+/// A painted spot on coarse triangles, where they lie across its edge.
+#[test]
+fn paint_ends_at_its_edge() {
+    let m = made(&figure(0.08, r#"{"op":"sphere","radius":1},{"op":"paint","position":[0,0.3,0.95],"radius":0.4,"part":"red"}"#)).unwrap();
+    let off = |p: D3| ms_solid::math::len(sub(p, [0.0, 0.3, 0.95])) - 0.4;
+    let mut red = 0;
+    for (n, f) in m.source.faces.iter().enumerate() {
+        let end = m.source.faces.get(n + 1).map_or(m.source.indices.len() / 3, |f| f.0 as usize);
+        let is_red = m.parts[f.1 as usize].is_some();
+        red += is_red as usize * (end - f.0 as usize);
+        for i in &m.source.indices[3 * f.0 as usize..3 * end] {
+            let d = off(m.source.positions[*i as usize]);
+            assert!(if is_red { d < 0.01 } else { d > -0.01 }, "{is_red}: {d}");
+        }
+    }
+    assert!(red > 50, "{red}");
+}
+
+/// All work on the surface is made of triangles that suit its size, and not only lines cut into it.
+#[test]
+fn small_work_gets_small_triangles() {
+    let base = r#"{"op":"sphere","radius":0.5}"#;
+    for (work, most) in [
+        (r#"{"op":"inflate","amount":0.01,"#, 0.45),
+        (r#"{"op":"pull","by":[0,0,0.01],"#, 0.45),
+        (r#"{"op":"pinch","amount":0.4,"#, 0.45),
+        (r#"{"op":"inflate","amount":0.002,"soft":0.5,"#, 0.45),
+        (r#"{"op":"crease","depth":0.01,"#, 0.45),
+        (r#"{"op":"groove","depth":0.004,"#, 0.6),
+    ] {
+        for radius in [0.02, 0.04] {
+            let m = made(&figure(0.03, &format!(r#"{base},{work}"points":[[-0.15,0,0.48],[0.15,0,0.48]],"onto":"front","radius":{radius}}}"#))).unwrap();
+            let p = &m.source.positions;
+            let mut long: Vec<f64> = (m.source.indices.chunks_exact(3).flat_map(|t| (0..3).map(|k| [p[t[k] as usize], p[t[(k + 1) % 3] as usize]]).collect::<Vec<_>>()))
+                .filter(|[a, _]| a[0].abs() < 0.1 && a[1].abs() < radius / 2.0 && a[2] > 0.0)
+                .map(|[a, b]| ms_solid::math::len(sub(a, b)))
+                .collect();
+            long.sort_by(f64::total_cmp);
+            let middle = long[long.len() / 2];
+            assert!(middle < most * radius, "{work} {radius}: {middle}");
+        }
+    }
+}
+
+#[test]
+fn work_too_small_for_the_finest_triangles_is_told() {
+    let of = |radius: f64| made(&figure(0.08, &format!(r#"{{"op":"sphere","radius":1}},{{"op":"groove","name":"line","points":[[-0.3,0,1],[0.3,0,1]],"radius":{radius},"depth":0.004}}"#))).unwrap().notes;
+    assert!(of(0.05).is_empty(), "{:?}", of(0.05));
+    let notes = of(0.005);
+    assert!(notes.len() == 1 && notes[0].contains("`line`") && notes[0].contains("detail"), "{notes:?}");
 }
 
 #[test]

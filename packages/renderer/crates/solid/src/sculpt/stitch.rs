@@ -461,7 +461,7 @@ pub fn mesh(placed: Placed, kept: &mut Kept, limits: &mut Limits, most: u64) -> 
 }
 
 /// All blocks as one, with the polygons between them.
-fn join(all: &Blocks, grid: &Grid, pieces: &Pieces) -> (Vec<Vert>, Vec<[u32; 3]>) {
+fn join(all: &Blocks, grid: &Grid, pieces: &Pieces) -> (Vec<Vert>, Vec<Tri>) {
     let mut starts = Vec::with_capacity(all.blocks.len());
     let (mut n, mut t) = (0, 0);
     for b in &all.blocks {
@@ -473,7 +473,7 @@ fn join(all: &Blocks, grid: &Grid, pieces: &Pieces) -> (Vec<Vert>, Vec<[u32; 3]>
     let mut tris = Vec::with_capacity(t * 3 / 2);
     for (b, start) in all.blocks.iter().zip(&starts) {
         verts.extend_from_slice(&b.verts);
-        tris.extend(b.tris.iter().map(|t| t.map(|v| v + start)));
+        tris.extend(b.tris.iter().map(|t| (t.0.map(|v| v + start), t.1)));
     }
     let mut edges: Vec<Edge> = Vec::new();
     let mut passed: FastMap<Face, Passed> = FastMap::default();
@@ -557,7 +557,7 @@ fn join(all: &Blocks, grid: &Grid, pieces: &Pieces) -> (Vec<Vert>, Vec<[u32; 3]>
                 let p = blind.get_mut(&(cell.leaf, cell.c)).unwrap();
                 *p.vert.get_or_insert_with(|| {
                     let mean = mul(p.on.iter().fold([0.0; 3], |s, x| add(s, x.at)), 1.0 / p.on.len() as f64);
-                    verts.push(vert_of(within(mean, lo, size), &p.on.iter().map(|x| (x.normal, x.part)).collect::<Vec<_>>(), p.on[0].part));
+                    verts.push(vert_of(within(mean, lo, size), &p.on.iter().map(|x| x.normal).collect::<Vec<_>>()));
                     verts.len() as u32 - 1
                 })
             } else {
@@ -616,13 +616,13 @@ fn half(block: &Block, across: usize, first: [usize; 3], axis: usize, own: I3, l
 }
 
 /// Its triangles by part, with the normals and UVs of their corners.
-fn laid(verts: &[Vert], tris: &[[u32; 3]], parts: usize) -> Corners {
+fn laid(verts: &[Vert], tris: &[Tri], parts: usize) -> Corners {
     let mut out = Corners::default();
     // Per vert, the last corner made for it, and per corner the one before.
     let mut last = vec![NONE; verts.len()];
     let mut before: Vec<(u32, u8)> = Vec::new();
     let mut by: Vec<Vec<u32>> = vec![Vec::new(); parts];
-    for t in tris {
+    for (t, part) in tris {
         let v = t.map(|v| &verts[v as usize]);
         let n = cross(sub(v[1].at, v[0].at), sub(v[2].at, v[0].at));
         let a = n.map(f64::abs);
@@ -631,8 +631,6 @@ fn laid(verts: &[Vert], tris: &[[u32; 3]], parts: usize) -> Corners {
         let face = 2 * axis + (n[axis] < 0.0) as usize;
         let near = |m: &[f32; 3]| m[0] as f64 * n[0] + m[1] as f64 * n[1] + m[2] as f64 * n[2];
         let sides = v.map(|v| (1..v.sides as usize).fold(0, |s, i| if near(&v.normals[i]) > near(&v.normals[s]) { i } else { s }));
-        let of: [u16; 3] = std::array::from_fn(|k| v[k].parts[sides[k]]);
-        let part = if of[1] == of[2] { of[1] } else { of[0] };
         for (k, v) in v.iter().enumerate() {
             let side = sides[k];
             let look = (6 * side + face) as u8;
@@ -649,7 +647,7 @@ fn laid(verts: &[Vert], tris: &[[u32; 3]], parts: usize) -> Corners {
                 before.push((last[t[k] as usize], look));
                 last[t[k] as usize] = c;
             }
-            by[part as usize].push(c);
+            by[*part as usize].push(c);
         }
     }
     for (part, tris) in by.iter().enumerate().filter(|b| !b.1.is_empty()) {
