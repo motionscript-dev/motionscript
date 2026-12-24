@@ -299,7 +299,9 @@ fn sampled(f: Found, layer: i32, size: f32, sun: bool, looks: vec4<f32>, front: 
             let on = onto_lamp(shape, o) / size;
             let a = textureSampleCompareLevel(shadow_tex, shadow_sampler, at + on * wider, layer, split);
             let b = textureSampleCompareLevel(shadow_tex, shadow_sampler, at + on * near, layer, split);
-            let c = textureSampleCompareLevel(shadow_tex, shadow_sampler, at + on * near, layer, saturate(max(front_of + dot(tilt, o), split)));
+            // What is near by counts only if it is far enough off to be between here and that part.
+            let beyond = max(length(o) * near - 1.5, 0.0) * 0.5 * deep;
+            let c = textureSampleCompareLevel(shadow_tex, shadow_sampler, at + on * near, layer, saturate(max(min(front_of + dot(tilt, o), f.at.z - beyond - f.slack), split)));
             past = past + a * vec3<f32>(1.0, o);
             hides = hides + b * vec3<f32>(1.0, o);
             passes = passes + c * vec3<f32>(1.0, o);

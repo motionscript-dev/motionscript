@@ -1938,6 +1938,12 @@
     "description": "Ambient occlusion, depth of field and outlines over one scene"
   },
   {
+    "id": "view3d-soft-boxes",
+    "name": "View3dSoftBoxes",
+    "section": "3D",
+    "description": "Two soft boxes and nothing else: their rectangles in polished, satin and brushed metal, lacquer, glass and a glossy floor, and their shadows"
+  },
+  {
     "id": "view3d-stage-entries",
     "name": "View3dStageEntries",
     "section": "3D",
