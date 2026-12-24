@@ -39,7 +39,8 @@ export interface EnvironmentData3D extends Passthrough3D {
     /**
      * With {@link src} or {@link faces}: takes the sun out of the picture and lights the scene with it as a light of its
      * own, as bright as what was removed, which casts a shadow where the scene has shadows. A sky without a clear sun
-     * (overcast, night, a studio) is left as it is, with a render issue that says so.
+     * (overcast, most nights) is left as it is, with a render issue that says so. Not for interiors: a small bright bulb
+     * looks like a sun.
      */
     sun?: boolean;
     /** A sky written in WGSL, `fn sky(dir: vec3f) -> vec3f`: what lit materials reflect, and the background when {@link background}. Wins over the rest. */

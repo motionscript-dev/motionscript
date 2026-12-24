@@ -16,7 +16,7 @@ import {
     resolveCameraPlacement, resolveShadowOptions3D, segmentsOf,
     type BufferGeometry3D, type CameraData3D, type Color, type EnvironmentData3D, type Geometry3D,
     type GpuTextureRef3D, type LightData3D, type Material3D, type RenderIssue, type Scene3D, type SurfaceMaterial3D,
-    STUDIO_PANEL_DEFAULTS, type StudioData3D, type Transform3D, type VolumeMaterial3D,
+    studioData3D, studioPanel3D, type StudioData3D, type Transform3D, type VolumeMaterial3D,
 } from "@motionscript/core";
 import type { ModelFile, ModelGeometry } from "./gltf";
 import { modelGeometry, poseModel } from "./model";
@@ -768,7 +768,7 @@ function writable(of: EnvironmentData3D, weight: number, host: SceneHost | undef
         return [];
     }
     if (of.sun && !picture.sun) {
-        report.issues?.push({ kind: "missing", feature: `environment:sun:${files}`, message: `The sky "${files}" has no clear sun to make a light of (it is overcast, a night or an interior): it lights the scene as it is, and casts no shadow. Add a sun light, or leave out \`sun\`.` });
+        report.issues?.push({ kind: "missing", feature: `environment:sun:${files}`, message: `The sky "${files}" has no clear sun to make a light of, small and far brighter than all around it (it may be overcast, or hidden): it lights the scene as it is, and casts no shadow. Add a sun light, or leave out \`sun\`.` });
     }
     return [{ of, weight, picture }];
 }
@@ -778,7 +778,7 @@ function writeStudio(w: Writer, { floor, backdrop, panels }: StudioData3D): void
     w.color(backdrop);
     w.u(panels.length);
     for (const given of panels) {
-        const p = { ...STUDIO_PANEL_DEFAULTS, ...given };
+        const p = studioPanel3D(given);
         w.v3(vec(p.position as VecIn));
         w.f(p.width);
         w.f(p.height);
@@ -881,7 +881,7 @@ export function encodeScene3D(
             w.u(picture.id);
             w.u(picture.sun ? 1 : 0);
             if (picture.sun) for (const v of [...picture.sun.direction, ...picture.sun.color]) w.f(v);
-        } else writeStudio(w, of.studio!);
+        } else writeStudio(w, studioData3D(of.studio));
     }
     // v5: volumetric fog, post.
     w.u(fog?.shader ? 1 : 0);

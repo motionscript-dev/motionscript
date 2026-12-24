@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { Env, Graphics2D, Graphics3D, Mat, Scene3D, type EnvironmentData3D, type Material3D } from "@motionscript/core";
+import { Env, Graphics2D, Graphics3D, Mat, Scene3D, STUDIO_LAYOUT_NAMES, STUDIO_LAYOUTS, type EnvironmentData3D, type Material3D } from "@motionscript/core";
 import { NativeRenderer } from "../index.js";
 
 /** What environments light: measured on a sphere that fills the canvas, seen straight on without perspective. */
+
+// Read when the device is made: a pass is told by its time.
+process.env.MS_GPU_TIMERS = "1";
 
 /** The page's side, from the renderer's source; see gpu.test.ts. */
 const source = (path: string) => import(/* @vite-ignore */ new URL(`../../../renderer/web/src/${path}`, import.meta.url).href);
@@ -51,7 +54,9 @@ function lab() {
             return [linear(px[at]!), linear(px[at + 1]!), linear(px[at + 2]!)];
         });
     };
-    return { lit, free: () => renderer.free() };
+    /** The passes the last frame ran; none where they can't be timed. */
+    const passes = () => (ctx.doc as { images: Array<{ id: number; scene3d?: unknown }> }).images.flatMap((image) => (image.scene3d ? renderer.scene3d_times(image.id).map((p) => p.pass) : []));
+    return { lit, passes, free: () => renderer.free() };
 }
 
 /** Normals through pixel centres, over the side of the sphere that is seen. */
@@ -111,6 +116,60 @@ describe.skipIf(!adapter)("an environment", () => {
         // It falls away from the light, without a dark ring and a brighter edge past it.
         const outward = NORMALS.filter(([x, y]) => x > 0 && Math.abs(y) < 0.02);
         for (let i = 1; i < outward.length; i++) expect(lit(outward[i]!)).toBeLessThanOrEqual(lit(outward[i - 1]!) + 0.004);
+        one.free();
+    });
+
+    it("lights without a jump while a panel moves or brightens and layouts cross over, dark sides included", { timeout: 120_000 }, async () => {
+        const one = lab();
+        const matt = Mat.lambert({ color: "#ffffff" });
+        const srgb = (v: number) => 255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055);
+        const spot = (turn: number, intensity: number) => Env.studio({ floor: "#1a1a1a", backdrop: "#1a1a1a", panels: [{ position: [4 * Math.cos(turn), 1, 4 * Math.sin(turn)], width: 1.2, height: 1.2, intensity }] });
+        const strip = (t: number) => Env.studio({ layout: "rim", panels: STUDIO_LAYOUTS.rim.panels.map((p, i) => (i ? p : { ...p, position: [-3.8 + 2 * t, 0.8, -1.8] as Rgb })) });
+        const sweeps: Record<string, (t: number) => EnvironmentData3D> = {
+            "a panel brightening": (t) => spot(0.6, 40 * t),
+            "a panel going round": (t) => spot(t * Math.PI, 40),
+            "a rim strip moving": strip,
+        };
+        for (const from of STUDIO_LAYOUT_NAMES) for (const to of STUDIO_LAYOUT_NAMES) {
+            if (from < to) sweeps[`${from} to ${to}`] = (t) => ({ ...Env.studio({ layout: to }), blend: { from: Env.studio({ layout: from }), amount: t } });
+        }
+        for (const [name, at] of Object.entries(sweeps)) {
+            const rows: number[][] = [];
+            for (let i = 0; i <= 60; i++) rows.push((await one.lit({ ...at(i / 60), intensity: 0.4 }, matt, NORMALS)).map(([r]) => srgb(r)));
+            // How much a step differs from the one before it. Light that starts from black starts steeply.
+            let worst = 0;
+            for (let i = 2; i < rows.length; i++) rows[i]!.forEach((v, k) => {
+                if (Math.min(v, rows[i - 1]![k]!, rows[i - 2]![k]!) > 30) worst = Math.max(worst, Math.abs(v - 2 * rows[i - 1]![k]! + rows[i - 2]![k]!));
+            });
+            expect(worst, name).toBeLessThan(5);
+        }
+        // Lit from behind only: the sum over the studio is 10 of 255 here.
+        const [[facing]] = (await one.lit(Env.studio({ layout: "rim" }), matt, [[0.01, 0.01, 1]])) as [Rgb];
+        expect(srgb(facing)).toBeLessThan(20);
+        one.free();
+    });
+
+    it("adds up two on the way from one to the other, however they are turned", { timeout: 60_000 }, async () => {
+        const one = lab();
+        const matt = Mat.lambert({ color: "#ffffff" });
+        const a = { ...Env.studio(), rotation: [20, 70, -30] as Rgb, intensity: 0.3 };
+        const b = { ...Env.shader("fn sky(d: vec3f) -> vec3f { return vec3f(0.3) + vec3f(0.2, 0.1, 0.05) * d.x + vec3f(0.1, 0.2, 0.1) * d.y * d.z + vec3f(0.1) * d.x * d.y; }"), rotation: [-40, 15, 60] as Rgb };
+        const [alone, other, both] = [await one.lit(a, matt, NORMALS), await one.lit(b, matt, NORMALS), await one.lit({ ...b, blend: { from: a, amount: 0.6 } }, matt, NORMALS)];
+        NORMALS.forEach((n, i) => both[i]!.forEach((v, c) => expect(Math.abs(v - (0.4 * alone[i]![c]! + 0.6 * other[i]![c]!)), `at ${n}`).toBeLessThan(0.008)));
+        // Measuring the light of the mixed map took a large sky 131 ms a frame.
+        await one.lit({ ...Env.studio(), blend: { from: Env.studio({ layout: "rim" }), amount: 0.5 } }, matt, NORMALS);
+        await one.lit({ ...Env.studio(), blend: { from: Env.studio({ layout: "rim" }), amount: 0.6 } }, matt, NORMALS);
+        const passes = one.passes();
+        expect(passes).not.toContain("r3d-environment-light");
+        if (passes.length > 0) expect(passes).toContain("r3d-environment-mix");
+        one.free();
+    });
+
+    it("takes a panel's defaults where a field is undefined", { timeout: 60_000 }, async () => {
+        const one = lab();
+        const panel = { position: [0, 0, 4] as Rgb, width: 4, height: 4 }, matt = Mat.lambert({ color: "#ffffff" });
+        const front = (extra: object) => one.lit({ ...Env.studio({ floor: "#000000", backdrop: "#000000", panels: [{ ...panel, ...extra }] }), intensity: 0.2 }, matt, [[0.01, 0.01, 1]]);
+        expect(await front({ color: undefined, intensity: undefined, softness: undefined })).toEqual(await front({}));
         one.free();
     });
 

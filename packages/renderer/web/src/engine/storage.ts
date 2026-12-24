@@ -11,7 +11,7 @@ import type { Panorama } from "../doc";
 import { modelDecoders } from "../r3d/decoders";
 import { decodeExr } from "../r3d/exr";
 import { type ModelFile, readGltf } from "../r3d/gltf";
-import { decodeHdr, type FloatImage, floatKind, linearOf, panoramaOf } from "../r3d/hdr";
+import { decodeHdr, type FloatImage, floatKind, lightOnly, linearOf, panoramaOf } from "../r3d/hdr";
 import { Sky } from "../r3d/sun";
 import { pixelsOf } from "../native/recorder";
 import { browserImages, type DecodedSource, type ImageDecoder, type VectorImage } from "./images";
@@ -216,7 +216,7 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
         const bytes = new Uint8Array(await blob.arrayBuffer());
         const kind = floatKind(bytes);
         if (kind === "hdr") this.floats.set(key, decodeHdr(bytes));
-        else if (kind === "exr") this.floats.set(key, await decodeExr(bytes));
+        else if (kind === "exr") this.floats.set(key, lightOnly(await decodeExr(bytes)));
         else {
             const picture = await this.decoder.raster(blob, MAX_PANORAMA);
             this.floats.set(key, linearOf(picture.width, picture.height, "data" in picture ? picture.data : pixelsOf(picture as never, {}).rgba));
