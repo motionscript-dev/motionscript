@@ -766,6 +766,80 @@ fn a_bevel_carries_its_side_s_uvs_on_unbent() {
     }
 }
 
+/// The same on sides that are one triangle each, or are no longer flat: as big and as square as the side beside it is,
+/// before the bevel.
+#[test]
+fn a_bevel_carries_the_uvs_of_a_side_that_is_one_triangle() {
+    // How long a step of 1 in u and in v is, the cosine between them, the area and the middle.
+    fn laid(m: &Mesh) -> Vec<([f64; 2], f64, f64, D3, [D3; 3])> {
+        m.indices.as_chunks::<3>().0.iter().map(|t| {
+            let p = t.map(|i| m.positions[i as usize].map(|v| v as f64));
+            let q = t.map(|i| m.uvs[i as usize].map(|v| v as f64));
+            let (e, f) = (sub(p[1], p[0]), sub(p[2], p[0]));
+            let ([a, b], [c, d]) = ([q[1][0] - q[0][0], q[1][1] - q[0][1]], [q[2][0] - q[0][0], q[2][1] - q[0][1]]);
+            let det = a * d - b * c;
+            let (u, v) = (mul(sub(mul(e, d), mul(f, b)), 1.0 / det), mul(sub(mul(f, a), mul(e, c)), 1.0 / det));
+            ([len(u), len(v)], dot(u, v) / len(u) / len(v), len(cross(e, f)) / 2.0, mul(add(p[0], add(p[1], p[2])), 1.0 / 3.0), p)
+        }).collect()
+    }
+    let tall = r#""a":{"op":"box","width":1,"height":2,"depth":1}"#;
+    let rows = [
+        ("creased", r#""a":{"op":"cylinder","radius":1,"height":0.7,"segments":6,"crease":30}"#.to_string()),
+        ("tapered", format!(r#"{tall},"b":{{"op":"taper","of":"a","factor":0.5}}"#)),
+        ("tapered a little", format!(r#"{tall},"b":{{"op":"taper","of":"a","factor":0.9}}"#)),
+        ("bent", r#""a":{"op":"box","width":0.5,"height":3,"depth":0.3},"b":{"op":"bend","of":"a","angle":90}"#.into()),
+        ("twisted", r#""a":{"op":"box","width":0.5,"height":2,"depth":0.5},"b":{"op":"twist","of":"a","angle":10}"#.into()),
+        ("three-sided", r#""a":{"op":"extrude","path":{"points":[[0,0],[2,0],[0,0.6]]},"depth":1}"#.into()),
+        ("faceted", r#""a":{"op":"polyhedron","shape":"icosahedron","radius":1,"crease":5}"#.into()),
+        ("round", r#""a":{"op":"cylinder","radius":0.5,"height":1,"segments":48}"#.into()),
+        ("scaled", r#""a":{"op":"box","width":1,"height":1,"depth":1},"b":{"op":"copy","of":"a","scale":[3,1,1],"rotation":[10,20,30]}"#.into()),
+    ];
+    let width = 0.03;
+    for (name, nodes) in rows {
+        let root = if nodes.contains(r#""b":"#) { "b" } else { "a" };
+        let side = ms_model::build_kept(&format!(r#"{{"v":1,"root":"{root}","nodes":{{{nodes}}}}}"#)).unwrap().mesh;
+        let m = ms_model::build_kept(&format!(r#"{{"v":1,"root":"r","nodes":{{{nodes},"r":{{"op":"bevel","of":"{root}","width":{width}}}}}}}"#)).unwrap().mesh;
+        let (sides, all) = (laid(&side), laid(&m));
+        let near = |at: D3, t: &[D3; 3]| {
+            let n = unit(cross(sub(t[1], t[0]), sub(t[2], t[0])));
+            dot(sub(at, t[0]), n).abs() < width * 1.5
+        };
+        let (mut area, mut off) = (0.0, 0.0);
+        for (long, lean, a, at, _) in all {
+            area += a;
+            let fits = |s: &([f64; 2], f64, f64, D3, [D3; 3])| near(at, &s.4) && (0..2).all(|i| (0.5..2.0).contains(&(long[i] / s.0[i]))) && (lean - s.1).abs() < 0.5;
+            if a > 1e-10 && !sides.iter().any(fits) {
+                off += a;
+            }
+        }
+        println!("{name}: {:.2}% off", off / area * 100.0);
+        assert!(off / area < 0.01, "{name}: {:.1}% of it is out of shape", off / area * 100.0);
+    }
+}
+
+/// The walls of an inset are the size and the way round of the face they belong to, sunk or raised.
+#[test]
+fn an_inset_s_walls_carry_the_uvs_of_its_face() {
+    // A bevel in the hollow at the foot of a wall is laid by one side of it, up to 0.7 as long.
+    for (depth, more, most) in [(0.2, "", 0.1), (-0.2, "", 0.1), (-0.2, r#","z":{"op":"bevel","of":"r","width":0.03}"#, 0.5)] {
+        let root = if more.is_empty() { "r" } else { "z" };
+        let m = ms_model::build_kept(&format!(r#"{{"v":1,"root":"{root}","nodes":{{"a":{{"op":"box","width":1,"height":1,"depth":1}},"r":{{"op":"inset","of":"a","width":0.2,"depth":{depth}}}{more}}}}}"#)).unwrap().mesh;
+        let (mut all, mut off, mut turned) = (0.0, 0.0, 0.0);
+        for t in m.indices.as_chunks::<3>().0 {
+            let p = t.map(|i| m.positions[i as usize].map(|v| v as f64));
+            let q = t.map(|i| m.uvs[i as usize].map(|v| v as f64));
+            let area = len(cross(sub(p[1], p[0]), sub(p[2], p[0]))) / 2.0;
+            let laid = ((q[1][0] - q[0][0]) * (q[2][1] - q[0][1]) - (q[1][1] - q[0][1]) * (q[2][0] - q[0][0])) / 2.0;
+            all += area;
+            // In metres on a unit box, and the right way round.
+            off += if (laid.abs() / area - 1.0).abs() > most { area } else { 0.0 };
+            turned += if laid < 0.0 { area } else { 0.0 };
+        }
+        println!("depth {depth}: {:.2}% off, {:.2}% turned", off / all * 100.0, turned / all * 100.0);
+        assert!(off / all < 0.01 && turned / all < 0.001, "{depth}: {off} off and {turned} turned, of {all}");
+    }
+}
+
 /// This has an edge whose faces turn back onto each other, where a bevel's arc has no middle.
 #[test]
 fn looks_are_numbers() {

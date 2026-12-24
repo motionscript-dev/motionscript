@@ -49,11 +49,17 @@ export function glbOf(scene: Scene3D, { omit, solid, pictures }: GlbOptions): Gl
             return;
         }
         const parts = new Map(Object.entries(op.parts ?? {}).map(([name, part]) => [name, partMaterial3D(op.material, part)]));
-        const mesh = out.mesh(g, op.material, parts, left);
-        if (mesh === null) return;
         const world = multiply4(scope.matrix, transformMatrix4(op.transform, scope.matrix));
         const places = op.kind === "mesh" ? [world] : op.instances.map((t) => multiply4(world, transformMatrix4(t, null)));
-        for (const at of places) out.node(scope.id || "mesh", mesh, at);
+        const colors = (op.kind === "instances" && op.colors) || [];
+        places.forEach((at, i) => {
+            // Nowhere, or no wider than a line.
+            if (at.some((v) => !Number.isFinite(v)) || [0, 1, 2].filter((k) => Math.hypot(...axis(at, k)) > 0).length < 2) return;
+            // A node of glTF moves, turns and scales, in that order: what leans is written where it is.
+            const baked = leans(at) ? at : null;
+            const mesh = out.mesh(g, op.material, parts, left, baked, colors[i] === undefined ? undefined : linear(colors[i]));
+            if (mesh !== null) out.node(scope.id || "mesh", mesh, baked ? null : at);
+        });
     });
     return { bytes: out.bytes(), left: [...left] };
 }
@@ -79,6 +85,95 @@ interface Pictures {
     film?: Json;
 }
 
+const BRIGHT = "how much brighter than white a colour is";
+const share = (v: number) => (v > 0 ? Math.min(v, 1) : 0);
+
+/** A mesh with nothing in it that a file may not have. */
+interface Whole {
+    position: Float32Array;
+    normal?: Float32Array;
+    uv?: Float32Array;
+    color?: Float32Array;
+    index: Uint32Array;
+    runs: { name: string; start: number; count: number }[];
+    /** Something was left out. */
+    lost: boolean;
+}
+
+interface Written {
+    whole: Whole;
+    /** By what they are of. */
+    accessors: Map<string, number>;
+}
+
+/** What the renderer draws of `g` (`MeshData::sound` in `crates/render3d/src/geometry.rs`). */
+function wholeOf(g: BufferGeometry3D): Whole {
+    const n = Math.floor(g.position.length / 3);
+    const given = g.index ?? Uint32Array.from({ length: n }, (_, i) => i);
+    const there = (i: number) => i < n && Number.isFinite(g.position[i * 3]) && Number.isFinite(g.position[i * 3 + 1]) && Number.isFinite(g.position[i * 3 + 2]);
+    const index: number[] = [], runs: Whole["runs"] = [];
+    let kept = 0;
+    for (const { name, start, count } of partRuns(g.parts ?? [], given.length)) {
+        const from = index.length;
+        for (let i = Math.ceil(start / 3) * 3; i + 3 <= start + count; i += 3) {
+            kept += 3;
+            if (there(given[i]) && there(given[i + 1]) && there(given[i + 2])) index.push(given[i], given[i + 1], given[i + 2]);
+        }
+        if (index.length > from) runs.push({ name, start: from, count: index.length - from });
+    }
+    const first = index[0] ?? 0;
+    const position = Float32Array.from({ length: n * 3 }, (_, i) => g.position[there(Math.floor(i / 3)) ? i : first * 3 + (i % 3)]);
+    /** One for every point, or none. */
+    const each = (of: ArrayLike<number> | undefined, size: number) => (of && of.length >= n * size ? Float32Array.from({ length: n * size }, (_, i) => (Number.isFinite(of[i]) ? of[i] : 0)) : undefined);
+    const whole = { position, uv: each(g.uv, 2), color: each(g.color, 3), index: Uint32Array.from(index), runs, lost: kept !== given.length || index.length !== kept };
+    const normal = each(g.normal, 3) ?? (g.computeNormals ? smoothNormals(position, whole.index) : undefined);
+    return { ...whole, normal: normal && turnedBy(normal, null, false) };
+}
+
+/** Of the faces around each point, by their area. */
+function smoothNormals(p: Float32Array, index: Uint32Array): Float32Array {
+    const out = new Float32Array(p.length);
+    for (let i = 0; i < index.length; i += 3) {
+        const [a, b, c] = [index[i] * 3, index[i + 1] * 3, index[i + 2] * 3];
+        const [ex, ey, ez, fx, fy, fz] = [p[c] - p[b], p[c + 1] - p[b + 1], p[c + 2] - p[b + 2], p[a] - p[b], p[a + 1] - p[b + 1], p[a + 2] - p[b + 2]];
+        const n = [ey * fz - ez * fy, ez * fx - ex * fz, ex * fy - ey * fx];
+        for (const v of [a, b, c]) for (let k = 0; k < 3; k++) out[v + k] += n[k];
+    }
+    return out;
+}
+
+const axis = (m: Matrix4, k: number) => [m[k * 4], m[k * 4 + 1], m[k * 4 + 2]];
+const dot = (a: readonly number[], b: readonly number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a: readonly number[], b: readonly number[]) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const determinant = (m: Matrix4) => dot(cross(axis(m, 0), axis(m, 1)), axis(m, 2));
+
+/** Whether no turn and scale give `m`: its axes aren't square to each other, or one has no length. */
+function leans(m: Matrix4): boolean {
+    const [x, y, z] = [0, 1, 2].map((k) => axis(m, k));
+    const [a, b, c] = [x, y, z].map((v) => Math.hypot(...v));
+    return a * b * c === 0 || Math.max(Math.abs(dot(x, y)) / (a * b), Math.abs(dot(y, z)) / (b * c), Math.abs(dot(z, x)) / (c * a)) > 1e-6;
+}
+
+function moved(p: Float32Array, m: Matrix4): Float32Array {
+    return p.map((_, i) => {
+        const at = i - (i % 3), k = i % 3;
+        return m[k] * p[at] + m[4 + k] * p[at + 1] + m[8 + k] * p[at + 2] + m[12 + k];
+    });
+}
+
+/** Normals of length 1, turned as `m` turns their faces and `over` where those are seen from behind. */
+function turnedBy(normals: Float32Array, m: Matrix4 | null, over: boolean): Float32Array {
+    const [x, y, z] = m ? [cross(axis(m, 1), axis(m, 2)), cross(axis(m, 2), axis(m, 0)), cross(axis(m, 0), axis(m, 1))] : [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+    const way = over !== (m !== null && determinant(m) < 0) ? -1 : 1;
+    const out = new Float32Array(normals.length);
+    for (let i = 0; i < out.length; i += 3) {
+        const n = [0, 1, 2].map((k) => way * (x[k] * normals[i] + y[k] * normals[i + 1] + z[k] * normals[i + 2]));
+        const size = Math.hypot(...n);
+        out.set(size > 1e-20 ? n.map((v) => v / size) : [0, 1, 0], i);
+    }
+    return out;
+}
+
 class Glb {
     constructor(private readonly host?: GlbHost) {}
 
@@ -97,50 +192,61 @@ class Glb {
     /** By what is in them and how. */
     private pictures = new Map<string, number>();
     private ids = new Map<unknown, number>();
-    private made = new Map<BufferGeometry3D, Map<string, number>>();
-    private attributes = new Map<BufferGeometry3D, { attributes: Json; index: Uint32Array; view: number; placed: Map<string, number> }>();
+    private made = new Map<string, number>();
+    private written = new Map<BufferGeometry3D, Written>();
 
-    /** `null` where nothing of it shows. */
-    mesh(g: BufferGeometry3D, base: Material3D, parts: ReadonlyMap<string, Material3D>, left: Set<string>): number | null {
-        const count = Math.floor(g.position.length / 3);
-        if (count === 0) return null;
-        let of = this.attributes.get(g);
-        if (!of) {
-            const attributes: Json = { POSITION: this.floats(g.position, 3, true) };
-            if (g.normal) attributes.NORMAL = this.floats(g.normal, 3);
-            // glTF counts v downwards.
-            if (g.uv) attributes.TEXCOORD_0 = this.floats(Float32Array.from(g.uv, (v, i) => (i % 2 ? 1 - v : v)), 2);
-            const index = g.index ? Uint32Array.from(g.index) : Uint32Array.from({ length: count }, (_, i) => i);
-            this.attributes.set(g, (of = { attributes, index, view: this.view(index, 34963), placed: new Map() }));
-        }
-        const { attributes, index, view, placed } = of;
-        const groups = partRuns(g.parts ?? [], index.length);
-        const primitives = groups.flatMap(({ name, start, count: n }) => {
+    /** The mesh of `g`, or `null` where nothing of it shows. `at`: written where that puts it; `tint`: over its colours, linear. */
+    mesh(g: BufferGeometry3D, base: Material3D, parts: ReadonlyMap<string, Material3D>, left: Set<string>, at: Matrix4 | null, tint?: readonly number[]): number | null {
+        let of = this.written.get(g);
+        if (!of) this.written.set(g, (of = { whole: wholeOf(g), accessors: new Map() }));
+        const { whole, accessors } = of;
+        if (whole.lost) left.add("triangles with a corner that isn't there");
+        const once = (key: string, make: () => number): number => {
+            if (!accessors.has(key)) accessors.set(key, make());
+            return accessors.get(key)!;
+        };
+        const { position, normal, uv, color, index, runs } = whole;
+        const where = at ? at.join() : "";
+        const primitives = runs.flatMap(({ name, start, count }) => {
             const m = parts.get(name) ?? base;
-            if (n === 0 || m.visible === false || m.type === "shadow") return [];
-            this.accessors.push({ bufferView: view, byteOffset: start * 4, componentType: UINT, count: n, type: "SCALAR" });
-            const indices = this.accessors.length - 1;
-            const { material, place } = this.material(m, name, left, g.uv !== undefined);
-            if (!place) return [{ attributes, indices, material }];
-            const key = JSON.stringify(place);
-            if (!placed.has(key)) placed.set(key, this.floats(placedUvs(g, index, place, this.host!), 2));
-            return [{ attributes: { ...attributes, TEXCOORD_0: placed.get(key) }, indices, material }];
+            if (m.visible === false || m.type === "shadow") return [];
+            const { material, place } = this.material(m, name, left, uv !== undefined, tint);
+            const attributes: Json = { POSITION: once(`position ${where}`, () => this.floats(at ? moved(position, at) : position, 3, true)) };
+            // Seen from behind only: the same turned inside out.
+            const back = m.faces === "back";
+            // A reader makes flat normals where a file has none.
+            if (normal && !("flat" in m && m.flat)) attributes.NORMAL = once(`normal ${where} ${back}`, () => this.floats(turnedBy(normal, at, back), 3));
+            // glTF counts v downwards.
+            if (place) attributes.TEXCOORD_0 = once(`uv ${JSON.stringify(place)}`, () => this.floats(placedUvs({ ...g, position, normal, uv }, index, place, this.host!), 2));
+            else if (uv) attributes.TEXCOORD_0 = once("uv", () => this.floats(Float32Array.from(uv, (v, i) => (i % 2 ? 1 - v : v)), 2));
+            if (m.vertexColors && color) {
+                if (color.some((v) => v > 1)) left.add(BRIGHT);
+                attributes.COLOR_0 = once("color", () => this.floats(color.map(share), 3));
+            }
+            const over = back !== (at !== null && determinant(at) < 0);
+            const indices = once(`index ${start} ${over}`, () => {
+                const view = once(`indices ${over}`, () => this.view(over ? index.map((_, i) => index[i % 3 === 0 ? i : i % 3 === 1 ? i + 1 : i - 1]) : index, 34963));
+                return this.accessors.push({ bufferView: view, byteOffset: start * 4, componentType: UINT, count, type: "SCALAR" }) - 1;
+            });
+            return [{ attributes, indices, material }];
         });
         if (primitives.length === 0) return null;
-        const key = primitives.map((p) => p.material).join();
-        const same = this.made.get(g) ?? new Map<string, number>();
-        this.made.set(g, same);
-        if (!same.has(key)) same.set(key, this.meshes.push({ primitives }) - 1);
-        return same.get(key)!;
+        const key = JSON.stringify(primitives);
+        if (!this.made.has(key)) this.made.set(key, this.meshes.push({ primitives }) - 1);
+        return this.made.get(key)!;
     }
 
-    node(name: string, mesh: number, matrix: Matrix4): void {
-        this.nodes.push({ name, mesh, matrix: [...matrix] });
+    node(name: string, mesh: number, matrix: Matrix4 | null): void {
+        this.nodes.push({ name, mesh, ...(matrix && { matrix: [...matrix] }) });
     }
 
     /** Its number, and where its pictures lie if it has any. */
-    private material(given: Material3D, name: string, left: Set<string>, hasUvs: boolean): { material: number; place: MaterialPlacement3D | null } {
+    private material(given: Material3D, name: string, left: Set<string>, hasUvs: boolean, tint?: readonly number[]): { material: number; place: MaterialPlacement3D | null } {
         const { json, place } = isLitMaterial3D(given) ? this.lit(given, left, hasUvs) : { json: plain(given, left), place: null };
+        const pbr = json.pbrMetallicRoughness as { baseColorFactor: number[] };
+        if (tint) pbr.baseColorFactor = pbr.baseColorFactor.map((v, i) => (i < 3 ? v * tint[i] : v));
+        if (pbr.baseColorFactor.some((v) => v > 1)) left.add(BRIGHT);
+        pbr.baseColorFactor = pbr.baseColorFactor.map(share);
         const of: Json = { ...(name && { name }), ...json };
         const key = JSON.stringify(of);
         const known = this.known.get(key);
@@ -162,32 +268,35 @@ class Glb {
         // A thin pane takes the whole tint, for which glTF has no volume.
         const pane = lit && glass.amount > 0 && glass.thickness === 0 && glass.tint !== undefined ? linear(glass.tint) : [1, 1, 1];
         const maps = this.maps(m, left, hasUvs);
-        const pbr: Json = { baseColorFactor: [r * pane[0], g * pane[1], b * pane[2], opacity], metallicFactor: lit ? m.metalness : 0, roughnessFactor: lit ? m.roughness : 1 };
+        const pbr: Json = { baseColorFactor: [r * pane[0], g * pane[1], b * pane[2], opacity], metallicFactor: lit ? share(m.metalness) : 0, roughnessFactor: lit ? share(m.roughness) : 1 };
         if (maps.color) pbr.baseColorTexture = maps.color;
         if (lit && maps.metalRough) pbr.metallicRoughnessTexture = maps.metalRough;
         const out: Json = { pbrMetallicRoughness: pbr, ...surfaceOf(given, opacity < 1 || (m.maps.opacity !== undefined && !given.alphaTest), left) };
         if (!lit) extensions.KHR_materials_unlit = {};
         else {
             if (maps.normal) out.normalTexture = { ...maps.normal, scale: m.relief.normal };
-            if (maps.occlusion) out.occlusionTexture = { ...maps.occlusion, strength: m.relief.occlusion };
+            if (maps.occlusion) out.occlusionTexture = { ...maps.occlusion, strength: share(m.relief.occlusion) };
             if (m.emission !== undefined) {
                 if (maps.emission) out.emissiveTexture = maps.emission;
-                out.emissiveFactor = linear(m.emission).slice(0, 3);
-                if (m.emissionStrength !== 1) extensions.KHR_materials_emissive_strength = { emissiveStrength: m.emissionStrength };
+                const light = linear(m.emission).slice(0, 3).map((v) => Math.max(v, 0));
+                // A colour goes up to 1, and what is brighter is its strength.
+                const over = Math.max(1, ...light), strength = Math.max(m.emissionStrength, 0) * over;
+                out.emissiveFactor = light.map((v) => v / over);
+                if (strength !== 1) extensions.KHR_materials_emissive_strength = { emissiveStrength: strength };
             }
-            if (m.ior !== 1.5) extensions.KHR_materials_ior = { ior: m.ior };
-            if (coat.amount > 0) extensions.KHR_materials_clearcoat = { clearcoatFactor: coat.amount, clearcoatRoughnessFactor: coat.roughness };
-            if (sheen.amount > 0) extensions.KHR_materials_sheen = { sheenColorFactor: linear(sheen.color).slice(0, 3).map((c) => c * sheen.amount), sheenRoughnessFactor: sheen.roughness };
+            if (m.ior !== 1.5) extensions.KHR_materials_ior = { ior: Math.max(m.ior, 1) };
+            if (coat.amount > 0) extensions.KHR_materials_clearcoat = { clearcoatFactor: share(coat.amount), clearcoatRoughnessFactor: share(coat.roughness) };
+            if (sheen.amount > 0) extensions.KHR_materials_sheen = { sheenColorFactor: linear(sheen.color).slice(0, 3).map((c) => share(c * sheen.amount)), sheenRoughnessFactor: share(sheen.roughness) };
             if (glass.amount > 0) {
-                extensions.KHR_materials_transmission = { transmissionFactor: glass.amount };
-                if (glass.thickness > 0) extensions.KHR_materials_volume = { thicknessFactor: glass.thickness, ...(glass.tint !== undefined && { attenuationColor: linear(glass.tint).slice(0, 3), attenuationDistance: glass.tintDepth }) };
+                extensions.KHR_materials_transmission = { transmissionFactor: share(glass.amount) };
+                if (glass.thickness > 0) extensions.KHR_materials_volume = { thicknessFactor: glass.thickness, ...(glass.tint !== undefined && { attenuationColor: linear(glass.tint).slice(0, 3).map(share), attenuationDistance: glass.tintDepth > 0 ? glass.tintDepth : glass.thickness }) };
             }
             if (brushed.amount !== 0) {
                 // Counted from the way u runs, which in the file is that of the pictures.
                 const turn = maps.place?.rotation ?? 0;
-                extensions.KHR_materials_anisotropy = { anisotropyStrength: Math.abs(brushed.amount), anisotropyRotation: ((brushed.angle - turn + (brushed.amount < 0 ? 90 : 0)) * Math.PI) / 180, ...(maps.brushed && { anisotropyTexture: maps.brushed }) };
+                extensions.KHR_materials_anisotropy = { anisotropyStrength: share(Math.abs(brushed.amount)), anisotropyRotation: ((brushed.angle - turn + (brushed.amount < 0 ? 90 : 0)) * Math.PI) / 180, ...(maps.brushed && { anisotropyTexture: maps.brushed }) };
             }
-            if (film.amount > 0) extensions.KHR_materials_iridescence = { iridescenceFactor: film.amount, iridescenceIor: film.ior, iridescenceThicknessMinimum: film.thickness[0], iridescenceThicknessMaximum: film.thickness[1], ...(maps.film && { iridescenceThicknessTexture: maps.film }) };
+            if (film.amount > 0) extensions.KHR_materials_iridescence = { iridescenceFactor: share(film.amount), iridescenceIor: Math.max(film.ior, 1), iridescenceThicknessMinimum: Math.max(film.thickness[0], 0), iridescenceThicknessMaximum: Math.max(film.thickness[1], 0), ...(maps.film && { iridescenceThicknessTexture: maps.film }) };
             if (m.shading === "toon") left.add("the bands of toon shading");
             if (m.mirror.amount > 0) left.add("mirrors");
             if (m.layers.length > 0) left.add("the layers of its materials");
@@ -248,6 +357,7 @@ class Glb {
         });
         const one = (key: string) => texture([key], key === "emission" ? "color" : key === "normal" || key === "brushed" ? "ways" : "data", () => (key === "emission" ? coloured(key) : pixels(key)));
         const surface = ["occlusion", "roughness", "metalness"].filter((key) => of.has(key));
+        if (new Set(surface.map((key) => JSON.stringify(this.samplerOf(of.get(key)!, m.wrap)))).size > 1) left.add("how each picture of a surface repeats, where they differ");
         // The usual one picture for all three goes as it is.
         const shared = new Set(surface.map((key) => this.idOf(of.get(key)!))).size === 1 && surface.length === 3;
         const orm = surface.length === 0 ? undefined : shared ? one("roughness") : texture(["occlusion", "roughness", "metalness"], "orm", () =>
@@ -267,11 +377,15 @@ class Glb {
         return `${this.ids.get(key)}${t.flipY ?? ""}${t.colorSpace ?? ""}`;
     }
 
-    private texture(key: string, sampled: Readable, wrap: "clamp" | "repeat", make: () => PixelData): number {
-        const sampler = {
+    private samplerOf(sampled: Readable, wrap: "clamp" | "repeat"): Json {
+        return {
             wrapS: WRAPS[sampled.wrapS ?? wrap], wrapT: WRAPS[sampled.wrapT ?? wrap],
             magFilter: sampled.magFilter === "nearest" ? 9728 : 9729, minFilter: sampled.minFilter === "nearest" ? 9728 : 9987,
         };
+    }
+
+    private texture(key: string, sampled: Readable, wrap: "clamp" | "repeat", make: () => PixelData): number {
+        const sampler = this.samplerOf(sampled, wrap);
         const same = JSON.stringify(sampler);
         const whole = `${key}|${same}`;
         const known = this.pictures.get(whole);
@@ -362,8 +476,9 @@ function partRuns(parts: NonNullable<BufferGeometry3D["parts"]>, count: number):
 function surfaceOf(m: MaterialCommon3D, seeThrough: boolean, left: Set<string>): Json {
     if (m.blend !== undefined && m.blend !== "normal" && m.blend !== "none") left.add("blend modes");
     if (m.wireframe) left.add("wireframes, which are whole here");
+    if (seeThrough && m.alphaTest) left.add("where a surface that is see-through as well is cut off (`alphaTest`)");
     return {
-        ...((seeThrough || m.transparent) ? { alphaMode: "BLEND" } : m.alphaTest ? { alphaMode: "MASK", alphaCutoff: m.alphaTest } : {}),
+        ...((seeThrough || m.transparent) ? { alphaMode: "BLEND" } : m.alphaTest ? { alphaMode: "MASK", alphaCutoff: Math.max(m.alphaTest, 0) } : {}),
         ...(m.faces === "both" && { doubleSided: true }),
     };
 }

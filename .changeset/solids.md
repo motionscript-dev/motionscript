@@ -42,3 +42,6 @@ What is wrong with a solid is told where it is drawn, by step and field in the w
 A server engine that closes no longer takes the GPU from the others in its process, and a glTF file's brushed metal runs the way the file says, not mirrored.
 
 `motionscript review --glb model.glb` and `ServerStage3D.glb()` write a 3D stage's meshes for another 3D program, each named part with a material of its own: its coat, sheen, glass, brushing and film, and its pictures laid as they are here, by the size of a tile too. What glTF has no word for is told: noise, layers, a mirror, projected pictures, gradients. `sceneParts3D` takes its lookups as one object, `{ models, solids }`.
+- Coloured glass over a `Canvas3D` whose `fill` is a plain colour shows that colour through it. It was grey there.
+
+`parts` takes `undefined` for a part there is none of (`{ top: lit ? gold : undefined }`), and `instances` for its material. A value that is no material, and a `buffer` with fewer `uv`, `normal` or `color` than points, are issues, where they lost the frame.

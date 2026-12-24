@@ -469,3 +469,24 @@ describe('3D math', () => {
         expect(q.w).toBeCloseTo(0, 6);
     });
 });
+
+describe('parts as they are written', () => {
+    const red = { fill: 'red' };
+
+    it('leaves out what is unset, and sets aside what is no material', () => {
+        const on = new Graphics3D().box({ parts: { top: red, left: undefined, right: null, front: false, back: 'lime' } as never });
+        expect(on.ops()).toMatchObject([{ parts: { top: red }, misfits: { front: false, back: 'lime' } }]);
+        expect(Object.keys((on.ops()[0] as { parts: object }).parts)).toEqual(['top']);
+        const off = new Graphics3D().box({ parts: { top: undefined } }).instances({ type: 'buffer', position: [] }, undefined, [{}], { parts: { a: undefined } }).model({ src: 'a.glb', parts: { a: undefined } });
+        for (const op of off.ops()) {
+            expect(op).toMatchObject({ parts: {} });
+            expect(op).not.toHaveProperty('misfits');
+        }
+        expect(off.ops()[1]).toMatchObject({ material: { type: 'lit' } });
+    });
+
+    it('takes a whole set as it is', () => {
+        const parts = { top: red };
+        expect((new Graphics3D().box({ parts }).ops()[0] as { parts: object }).parts).toBe(parts);
+    });
+});

@@ -208,7 +208,7 @@ export const Gem = component3d({
   key: 'gem',
   state: { tint: Types.color('tomato') },
   render: (ctx, state) => ctx.draw(new Graphics3D().polyhedron({
-    shape: 'icosahedron', radius: 1, fill: state.tint, shading: 'flat',
+    shape: 'icosahedron', radius: 1, fill: state.tint, material: { flat: true },
   })),
 });
 
