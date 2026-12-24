@@ -1,6 +1,7 @@
 {
   "threshold": 0.1,
   "pixelThreshold": 0.1,
+  "soft": { "block": 2.5, "mean": 0.3 },
   "scenes": {
     "rect-basic": {},
     "rect-corner-radius-per-corner": {},
