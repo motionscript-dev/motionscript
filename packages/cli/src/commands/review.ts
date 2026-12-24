@@ -62,7 +62,7 @@ export async function review(ctx: Context): Promise<Outcome> {
             '',
             `W ${size[0]}  (X)`, `H ${size[1]}  (Y)`, `D ${size[2]}  (Z)`,
             '',
-            `${subject.parts.length} PART${subject.parts.length === 1 ? '' : 'S'}`,
+            `${subject.parts.length} OBJECT${subject.parts.length === 1 ? '' : 'S'}`,
             ...(subject.backdrops.length > 0 ? [`${subject.backdrops.length} BACKDROP${subject.backdrops.length === 1 ? '' : 'S'} HIDDEN`] : []),
             ...(point || span ? ['CLOSE-UP'] : []),
         ];
@@ -103,7 +103,7 @@ export async function review(ctx: Context): Promise<Outcome> {
             text: [
                 file,
                 ...(glb ? [glb] : []),
-                `${size[0]} wide (x), ${size[1]} high (y), ${size[2]} deep (z), ${subject.parts.length} part${subject.parts.length === 1 ? '' : 's'}, frame ${stage.frame}.`,
+                `${size[0]} wide (x), ${size[1]} high (y), ${size[2]} deep (z), ${subject.parts.length} object${subject.parts.length === 1 ? '' : 's'}, frame ${stage.frame}.`,
                 ...notes,
             ].join('\n'),
         };
