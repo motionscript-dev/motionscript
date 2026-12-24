@@ -1,3 +1,4 @@
+import { isComputed3D } from "@/render3d/fits3d";
 import { expressionOps } from "./expression/ops";
 import type { Registry } from "./registry";
 
@@ -31,7 +32,7 @@ export function whyRemoved(removed: Readonly<Record<string, Removed>>, key: stri
     if (value === undefined || !Object.hasOwn(removed, key)) return undefined;
     const why = removed[key];
     if (typeof why === "string") return why;
-    return typeof value === "function" || expressionOps.isSource(value) ? undefined : why(value);
+    return typeof value === "function" || isComputed3D(value, expressionOps.isSource) ? undefined : why(value);
 }
 
 export type MigrateHook = (value: unknown, row: Readonly<Record<string, unknown>>) => unknown;

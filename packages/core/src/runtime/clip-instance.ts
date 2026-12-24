@@ -2,6 +2,7 @@ import type { AssetCatalog } from "@/assets/catalog";
 import { themeScope, withTheme, type ThemeScope } from "@/attributes/shape/fill/color/parser";
 import type { Size2D } from "@/attributes/layout/size";
 import { clipDocument } from "@/document/audio";
+import { toldOfClip } from "@/document/migrate";
 import type { Registry } from "@/document/registry";
 import { ClipTimeline, type PlacedCommandInfo, type PlacedSound, type TimelineIssue } from "@/document/timeline";
 import type { TimelinePatch } from "@/document/timeline-patch";
@@ -9,6 +10,7 @@ import type { PropSlot } from "@/props/slot";
 import {
     effectiveSpans,
     ROOT_NODE_ID,
+    untimed,
     type ClipDocument,
     type NodeSpan,
     type VisualDocument,
@@ -60,11 +62,12 @@ export class ClipInstance {
         this.canvas = this.run(() => new Canvas2D({ id: ROOT_NODE_ID, width, height, flow: "freeform" }));
         this._timeline = this.run(() => new ClipTimeline(this._doc, _scope.registry, this.canvas));
         this.canvas._spanStart = 0;
-        this.canvas._sims = this._sims = new SimPast(this, _scope.fps, () => {
-            const replica = new ClipInstance(this._clip, this._duration, _scope, projectTheme);
+        const build = (of: ClipDocument) => {
+            const replica = new ClipInstance(of, this._duration, _scope, projectTheme);
             replica.build();
             return replica;
-        });
+        };
+        this.canvas._sims = this._sims = new SimPast(this, _scope.fps, () => build(this._clip), () => clipAtRest(this._doc), build);
         this._indexRows();
     }
 
@@ -144,11 +147,17 @@ export class ClipInstance {
     }
 
     issues(): TimelineIssue[] {
-        return this._timeline.issues();
+        const told = toldOfClip(this._clip).map(({ message, nodeId }): TimelineIssue => ({ code: "older-format", type: "canvas3d", message, ...(nodeId !== undefined && { nodeId }) }));
+        return [...told, ...this.run(() => this._timeline.issues())];
     }
 
     commandSounds(): PlacedSound[] {
         return this._timeline.commandSounds();
+    }
+
+    /** When the nodes that are here are from. */
+    get presentAt(): number {
+        return this._timeline.presenceTime;
     }
 
     /** The presence is put back after. */
@@ -265,7 +274,7 @@ export class ClipInstance {
     }
 
     dispose(): void {
-        this._sims.reset();
+        this._sims.dispose();
         this.run(() => {
             for (const child of this.canvas.children) child.dispose();
             this.canvas.dispose();
@@ -307,6 +316,11 @@ export class ClipInstance {
             : parent !== null && parent.id === row.parentId;
         return placed ? row.span : undefined;
     }
+}
+
+/** The clip as its rows are written, all there at once. */
+function clipAtRest(doc: VisualDocument): VisualDocument {
+    return { ...doc, ...("commands" in doc && { commands: [] }), nodes: doc.nodes.map(untimed) } as VisualDocument;
 }
 
 function lowered(clip: ClipDocument): VisualDocument {

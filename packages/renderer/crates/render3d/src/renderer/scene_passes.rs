@@ -132,6 +132,20 @@ impl Renderer3D {
         }
     }
 
+    /// The depth of what is seen but left none, onto the finished scene's. `group` has the distances without it.
+    pub(super) fn draw_through(&self, encoder: &mut Recorder, f: &Frame, group: &wgpu::BindGroup) {
+        let depth = wgpu::RenderPassDepthStencilAttachment {
+            view: &self.target.as_ref().unwrap().depth,
+            depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }),
+            stencil_ops: None,
+        };
+        let mut pass = encoder.render("r3d-through", &[], Some(depth));
+        pass.set_bind_group(0, group, &[]);
+        for it in f.draws.items().filter(|it| it.through) {
+            self.draw_item(&mut pass, f, it, How { into: Into::Through, flip: false }, false);
+        }
+    }
+
     /// The scene in linear light. What reads its opaque part (glass, screen-space reflections, a shader's `scene_color`) is
     /// drawn in a second pass on the same targets, after that part is captured into its layer.
     pub(super) fn draw_scene(&self, encoder: &mut Recorder, f: &Frame, plan: &Plan, groups: &SceneGroups) {
@@ -176,6 +190,7 @@ impl Renderer3D {
 
     fn draw_item(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item, how: How, reflections: bool) {
         let key = PipeKey { into: how.into, cw: it.pipe.cw != how.flip, reflections, shadows: f.shadows && it.pipe.shadows && how.into != Into::Prepass, ..it.pipe };
+        let key = if how.into == Into::Through { key.through() } else { key };
         match it.user {
             Some(u) => {
                 let Some(d) = &f.users[u] else { return };

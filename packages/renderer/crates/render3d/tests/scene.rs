@@ -90,7 +90,7 @@ fn decodes_a_scene_stream() {
     // tone aces, exposure, shadows on/medium, no fog
     w.u(4).f(f32::NAN).u(1).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN);
     // one environment, not a background: a studio at 0.5 with a white floor and one panel; neither air nor effects
-    w.u(0).f(f32::NAN).u(1).u(0).f(0.5).f(f32::NAN).f(0.0).f(0.0).f(0.0).color(Some([1.0; 4])).color(None);
+    w.u(0).f(f32::NAN).u(1).u(0).f(0.5).f(f32::NAN).f(0.0).f(0.0).f(0.0).f(f32::NAN).color(Some([1.0; 4])).color(None);
     w.u(1).f(0.0).f(3.0).f(1.0).f(2.0).f(1.0).f(f32::NAN).color(Some([1.0, 0.0, 0.0, 1.0])).f(12.0);
     w.u(1).f(f32::NAN).u(0).u(0); // a ground under all there is
     w.u(5); // ops
@@ -111,7 +111,7 @@ fn decodes_a_scene_stream() {
     assert!(s.settings.shadows);
     let panel = scene::PanelDesc { position: Vec3::new(0.0, 3.0, 1.0), width: 2.0, height: 1.0, softness: 0.0, color: Vec3::X * 12.0 };
     let studio = scene::StudioDesc { floor: Vec3::ONE, backdrop: Vec3::ZERO, panels: vec![panel] };
-    assert_eq!(s.settings.environments, [scene::EnvDesc { source: scene::EnvSource::Studio(studio), intensity: 0.5, weight: 1.0, rotation: glam::Mat3::IDENTITY }]);
+    assert_eq!(s.settings.environments, [scene::EnvDesc { source: scene::EnvSource::Studio(studio), intensity: 0.5, weight: 1.0, rotation: glam::Mat3::IDENTITY, shadow: 1.0 }]);
     assert!(s.settings.ground.is_some_and(f32::is_nan));
     let [sun, lamp] = &s.lights[..] else { panic!("{} lights", s.lights.len()) };
     assert_eq!((sun.kind, lamp.kind), (LightKind::Directional, LightKind::Point));
@@ -237,7 +237,7 @@ fn decodes_a_panorama_and_the_built_in_post_passes() {
     w.u(scene::MAGIC).u(scene::VERSION);
     // panorama 7 at 1.5, background, blur 0.25, turned 90 degrees about y
     w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).u(1).f(0.25);
-    w.u(1).u(1).f(1.5).f(f32::NAN).f(0.0).f(90.0).f(0.0).u(7);
+    w.u(1).u(1).f(1.5).f(f32::NAN).f(0.0).f(90.0).f(0.0).f(f32::NAN).u(7);
     // its sun, along +X of the picture
     w.u(1).f(1.0).f(0.0).f(0.0).f(2.0).f(1.0).f(0.0);
     w.u(0).u(0);

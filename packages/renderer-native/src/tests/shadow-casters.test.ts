@@ -180,8 +180,8 @@ describe.skipIf(!adapter)("what casts a shadow", { timeout: 180_000 }, () => {
             expect(messages().join()).toMatch(/A mesh's `shadow` is true, false, "cast" or "receive"/);
         }
         for (const wrong of ["receive", "false", 1]) {
-            expect(most(none, await one.draw(scene(undefined, wrong)))).toBe(0);
-            expect(messages().join()).toMatch(/A light's `shadow` is true or false/);
+            expect(most(casts, await one.draw(scene(undefined, wrong)))).toBe(0);
+            expect(messages().join()).toMatch(/A `sun` light's `shadow` is true or false/);
         }
         expect(most(casts, await one.draw(scene(undefined, { softness: 0.5 })))).toBeLessThan(255);
         expect(messages().join()).toMatch(/not options/);

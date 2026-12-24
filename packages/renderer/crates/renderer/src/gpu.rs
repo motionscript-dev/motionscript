@@ -389,7 +389,7 @@ impl Kept {
     fn three(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> std::sync::Arc<ms_render3d::Shared3D> {
         let live = self.three.borrow().upgrade();
         live.unwrap_or_else(|| {
-            let three = std::sync::Arc::new(ms_render3d::Shared3D::new(device, queue));
+            let three = std::sync::Arc::new(ms_render3d::Shared3D::new(device, queue, IMAGE_FORMAT));
             *self.three.borrow_mut() = std::sync::Arc::downgrade(&three);
             three
         })

@@ -72,8 +72,9 @@ describe("what a renderer compiles for a scene", () => {
 
     it("says what a scene does with all of it", () => {
         const scene = new Scene3D().fog(Fog.linear({ color: "red", near: 1, far: 9 })).post([Post.ssr(), Post.bloom()]).environment({ ...Env.studio(), background: true }).shadows();
-        expect(looksOf3D(scene)).toEqual([{ kind: "frame", fog: true, reflections: true, background: true, shadows: true }]);
-        expect(looksOf3D(new Scene3D().shadows().ground(true))).toEqual([{ kind: "frame", shadows: true }, { kind: "mesh", material: { type: "shadow" } }]);
+        expect(looksOf3D(scene)).toEqual([{ kind: "frame", fog: true, reflections: true, background: true, bloom: true, shadows: true }]);
+        expect(looksOf3D(new Scene3D().perspective({ fStop: 2 }))).toEqual([{ kind: "frame", lensBlur: true }]);
+        expect(looksOf3D(new Scene3D().shadows().ground(true))).toEqual([{ kind: "frame", shadows: true }, { kind: "mesh", material: { type: "shadow", depthWrite: false } }]);
         expect(looksOf3D(new Scene3D())).toEqual([]);
     });
 
@@ -112,7 +113,7 @@ async function preparedAt(frame: number): Promise<unknown[]> {
 describe("a clip's looks", () => {
     it("are asked for ahead of the frame that shows them, once each through a tween", async () => {
         // The stage's own: its shadows, and the ground they fall on.
-        const stage = [{ kind: "frame", shadows: true }, { kind: "mesh", material: { type: "shadow" } }];
+        const stage = [{ kind: "frame", shadows: true }, { kind: "mesh", material: { type: "shadow", depthWrite: false } }];
         const asked = await preparedAt(0);
         expect(asked.slice(0, 2)).toEqual(stage);
         expect(asked.slice(2)).toEqual([

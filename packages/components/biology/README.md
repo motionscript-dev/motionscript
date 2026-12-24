@@ -38,7 +38,7 @@ npm install @motionscript/biology @motionscript/sdk
 ## What holds for all three
 
 - **One scene unit is one nanometre**, so molecules in one scene are their true sizes beside each other.
-  Fit one to the picture with the camera's `zoom` or the node's `scale`.
+  Fit one to the picture with the camera's `distance` or the node's `scale`.
 - **The look is ink**: a flat colour, an outline (`stroke`, in pixels of a 1080-line picture whatever the
   zoom) and shade in printed dots. `shading: "soft"` is matte clay and `"flat"` is colour alone. The dots
   take the outline's colour. They fall away from the scene's main light, so give the scene one.

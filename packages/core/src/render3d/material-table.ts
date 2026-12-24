@@ -192,7 +192,7 @@ export const MOVED_FROM_MESH: Readonly<Record<string, string>> = {
     override: "it is now `parts`, by the same names.",
     mirror: "it is now `material: { mirror: { amount } }`.",
     sheen: "it is now `material: { sheen: { color } }`.",
-    shading: "it is now `material: { flat: true }`.",
+    shading: "write `material: { shading: \"unlit\" }` for exact colours that take no light, or \"toon\" for bands; facets are `material: { flat: true }`.",
     unlit: "write `material: { shading: \"unlit\" }`.",
     toon: "write `material: { shading: \"toon\" }`.",
 };

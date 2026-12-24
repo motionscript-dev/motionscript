@@ -1,3 +1,4 @@
+import { fitting3D, misfit3D, numberFit, POINT, shown3D, type Fit3D, type Fits3D } from "./fits3d";
 import type { Transform3D } from "./transform";
 import { resolveVector3, type Vector3, type Vector3Input } from "./vector3";
 
@@ -34,6 +35,36 @@ export interface Lens3D {
     fStop?: number;
     /** What is sharp: a distance from the camera, or a point. Default what the camera looks at. */
     focus?: number | Vector3Input;
+}
+
+const DEGREES = numberFit({}, "degrees");
+const FOCUS: Fit3D = { takes: (v) => (typeof v === "number" ? v > 0 && Number.isFinite(v) : POINT.takes(v)), says: "a distance in metres, above 0, or a point, [x, y, z]" };
+
+/** What a camera is told, on a stage or by a component. */
+export const CAMERA_FITS = {
+    orbit: DEGREES,
+    elevation: DEGREES,
+    distance: numberFit({ above: 0 }, "how far off the camera is, in metres"),
+    target: POINT,
+    lens: numberFit({ above: 0 }, "a focal length in millimetres, 50 as an eye sees"),
+    sensor: numberFit({ above: 0 }, "the sensor's width in millimetres, 36 a full frame"),
+    fov: numberFit({ above: 0, below: 180 }, "degrees seen from top to bottom"),
+    fStop: numberFit({ above: 0 }, "the aperture, 1.4 a lot of blur and 16 hardly any"),
+    focus: FOCUS,
+    frustumHeight: numberFit({ above: 0 }, "metres seen from top to bottom"),
+} satisfies Fits3D;
+
+/** `camera` without what is written wrong, which {@link cameraIssues3D} says. */
+export function fitCamera3D(camera: CameraData3D): CameraData3D {
+    return fitting3D(CAMERA_FITS, camera);
+}
+
+/** What is wrong with how a component's `camera` is written; each value is left out. */
+export function cameraIssues3D(camera: CameraData3D): string[] {
+    return Object.entries(CAMERA_FITS).flatMap(([key, fit]) => {
+        const value = (camera as unknown as Record<string, unknown>)[key], wants = misfit3D(fit, value);
+        return wants ? [`A camera's \`${key}\` is ${wants}, not ${shown3D(value)}. It is left out.`] : [];
+    });
 }
 
 /** A perspective camera: converging rays, so distant things shrink. The default unless you need an orthographic projection's flat look. */

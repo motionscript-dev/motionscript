@@ -50,6 +50,8 @@ const state = {
 export const DnaHelix = component3d({
     key: "dnaHelix",
     state,
+    // It hangs in the air, so a shadow on the ground under it says nothing.
+    defaults: { shadow: false },
     commands: {
         fillTo: { args: ["fill"] },
         twistTo: { args: ["twist"] },

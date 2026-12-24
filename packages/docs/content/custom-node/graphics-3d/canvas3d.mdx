@@ -54,13 +54,14 @@ The camera, the lights, the air and the sky are props of the viewport, so a scen
 | `target` | `Vector3Input` | origin | What the camera looks at and orbits |
 | `lights` | `StageLight3D[]` | empty | The lights, as a list of typed items |
 | `environment` | `StageEnvironment3D` | a product studio | The surroundings that light the scene and may show behind it: a photo studio, a panorama or a sky written in WGSL. Dims to a fill beside `lights`; `{ type: 'none' }` is none |
-| `ground` | `boolean \| number` | `true` | An unseen ground that shows only the shadows on it: at `0` or under what reaches lower, at a height, or none |
+| `ground` | `boolean \| number` | `true` | An unseen ground that shows only the shadows on it: at `0` or under what reaches lower at rest, at a height, or none |
 | `fog` | `StageFog3D` | `{ type: 'none' }` | The air: distance or thick fog, or a volume written in WGSL |
 
-[Scene setup](./scene) covers each of them. Three things to know:
+[Scene setup](./scene) covers each of them. Four things to know:
 
 * **A unit is a metre**, and a light's `intensity` of `1` lights white to the white of the page, whatever kind of light it is.
 * **`orbit` is measured from the +X axis**, so `orbit: 90` is head-on from +Z.
+* **A value it can't use is left out**, so the default stands, and is an issue that says what was expected: `lens: '85mm'`, a light at `position: 'above'`, or a `focus` on a node that isn't on the stage.
 * **A node can take a part over.** A custom node whose `render` sets a camera, a light, fog or an environment replaces that part of the stage; one light replaces the whole list. See [Taking over from a node](./scene#taking-over-from-a-node).
 
 They exist for a viewport driven by a handful of numbers: a command can tween them and a drag gesture can write them. `orbitTo` swings the camera, `lookTo` moves its `target`, `lensTo` zooms, `focusTo` pulls the focus, `lightTo` moves one light, `fogTo` and `environmentTo` the air and the surroundings, `exposureTo` the exposure and `postTo` one post pass:

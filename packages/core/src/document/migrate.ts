@@ -1,4 +1,5 @@
 import { flashRemoved } from "./migrations/flash-removed";
+import { lightScale } from "./migrations/light-scale";
 import { richTextToText } from "./migrations/rich-text-to-text";
 import type { ProjectDocument } from "./project";
 import type { ClipDocument } from "./types";
@@ -14,7 +15,7 @@ import type { ClipDocument } from "./types";
  * The format this engine reads natively and writes. 1.0 started the count again: no 0.x format is read, and a
  * document without `formatVersion` is read as this one.
  */
-export const DOCUMENT_FORMAT_VERSION = 3;
+export const DOCUMENT_FORMAT_VERSION = 4;
 
 export class DocumentTooNewError extends Error {
     readonly version: number;
@@ -37,9 +38,11 @@ export interface DocumentChange {
     from: number;
     path: string;
     message: string;
+    /** The node whose author has to look, where a step could only say that something means another thing now: `timeline.issues()` says it too. */
+    nodeId?: string;
 }
 
-export type NoteChange = (path: string, message: string) => void;
+export type NoteChange = (path: string, message: string, nodeId?: string) => void;
 
 /** The step from format {@link from} to `from + 1`. */
 export interface DocumentMigration {
@@ -61,7 +64,7 @@ export interface DocumentMigrationResult<T> {
  * A release that changes what a stored document means adds the next step here, bumps {@link
  * DOCUMENT_FORMAT_VERSION}, and gives the step a test (`tests/migrate.test.ts`).
  */
-export const DOCUMENT_MIGRATIONS: readonly DocumentMigration[] = [richTextToText, flashRemoved];
+export const DOCUMENT_MIGRATIONS: readonly DocumentMigration[] = [richTextToText, flashRemoved, lightScale];
 
 export function documentFormatVersion(doc: unknown): number {
     if (typeof doc !== "object" || doc === null) return DOCUMENT_FORMAT_VERSION;
@@ -117,7 +120,15 @@ function stepsBetween(from: number, to: number, migrations: readonly DocumentMig
 }
 
 function noteInto(changes: DocumentChange[], from: number, prefix: string): NoteChange {
-    return (path, message) => changes.push({ from, path: prefix && path ? `${prefix}.${path}` : prefix || path, message });
+    return (path, message, nodeId) => changes.push({ from, path: prefix && path ? `${prefix}.${path}` : prefix || path, message, ...(nodeId !== undefined && { nodeId }) });
+}
+
+/** By migrated clip. */
+const TOLD = new WeakMap<object, readonly DocumentChange[]>();
+
+/** @internal What the author of `clip` has to look at since it was brought up to this format. */
+export function toldOfClip(clip: object): readonly DocumentChange[] {
+    return TOLD.get(clip) ?? [];
 }
 
 /** `stamp` false leaves a clip that inherits its project's version without a field of its own. */
@@ -132,10 +143,15 @@ function migrateClip(
 ): JsonDocument {
     if (from === target) return clip;
     let out = clip;
+    const own: DocumentChange[] = [];
     for (const step of stepsBetween(from, target, migrations)) {
-        if (step.clip) out = step.clip(out, noteInto(changes, step.from, prefix));
+        if (step.clip) out = step.clip(out, noteInto(own, step.from, prefix));
     }
-    return stamp ? { ...out, formatVersion: target } : out;
+    changes.push(...own);
+    if (stamp) out = { ...out, formatVersion: target };
+    const told = own.filter((change) => change.nodeId !== undefined);
+    if (told.length > 0) TOLD.set(out === clip ? (out = { ...out }) : out, told);
+    return out;
 }
 
 function migrateProject(

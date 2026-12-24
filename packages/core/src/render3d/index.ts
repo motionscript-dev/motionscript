@@ -71,6 +71,7 @@ export type { Transform3D, Shadow3D, Faces3D, Blend3D } from "./transform";
 
 export { geometryBounds3D } from "./bounds3d";
 export type { Box3 } from "./bounds3d";
+/** @internal */ export { drawnBox3D, forEachPlaced3D } from "./place3d";
 /** @internal */ export { centeredBox3, corners3, transformBox3, unionBox3 } from "./bounds3d";
 
 /** @internal */ export {
@@ -114,10 +115,11 @@ export type {
     AmbientLight3D, SunLight3D, SkyLight3D, LampLight3D, SpotLight3D, SoftBoxLight3D,
 } from "./light";
 export { kelvin3D } from "./light";
-/** @internal */ export { LIGHT_DEFAULTS, lightColor3D, lightIssues3D, sunPlace3D } from "./light";
+/** @internal */ export { fitLight3D, LIGHT_DEFAULTS, lightColor3D, lightIssues3D, sunPlace3D } from "./light";
 
 export { fieldOfView3D, isOrbitCamera3D, lensOf3D, resolveCameraPlacement } from "./camera";
 /** @internal */ export { LENS_DEFAULTS, sensorHeight3D } from "./camera";
+/** @internal */ export { cameraIssues3D, fitCamera3D } from "./camera";
 /** @internal */ export { NO_DOF, TWO_LENSES } from "./leftovers3d";
 /** @internal */ export { fogLengths3D } from "./scene-settings";
 export type {

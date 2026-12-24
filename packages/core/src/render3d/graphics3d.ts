@@ -7,7 +7,7 @@ import type {
 } from "./solid/steps";
 import type { GpuBufferRef3D } from "./gpu";
 import type { LitMaterial3D, Material3D, MaterialBasics3D, VolumeMaterial3D } from "./material";
-import { isLitMaterial3D, layMaterial3D } from "./material-lit";
+import { isLitMaterial3D, layMaterial3D, materialKindIssue3D } from "./material-lit";
 import { MOVED_FROM_MESH } from "./material-table";
 import { shaderSource3D, type ShaderOptions3D } from "./shader";
 import { resolveFill3D, type Fill3D } from "./fill3d";
@@ -177,7 +177,8 @@ function pickTransform(source: object): Transform3D | undefined {
  */
 export function resolveMaterialShorthand3D(source: MaterialShorthand3D): Material3D {
     const { material, surface } = source;
-    if (material && !isLitMaterial3D(material)) return material;
+    // One of a kind there isn't is drawn as the mesh is, and said.
+    if (material && !isLitMaterial3D(material) && materialKindIssue3D(material.type) === undefined) return material;
 
     if (surface !== undefined && surface !== null && surface.source?.trim()) {
         const own: Record<string, unknown> = {};
@@ -191,7 +192,7 @@ export function resolveMaterialShorthand3D(source: MaterialShorthand3D): Materia
 
     const out: Record<string, unknown> = { type: "lit" };
     for (const key of BASIC_KEYS) if (source[key] !== undefined) out[key] = source[key];
-    return layMaterial3D(out as LitMaterial3D, material ?? {});
+    return layMaterial3D(out as LitMaterial3D, (material ?? {}) as LitMaterial3D);
 }
 
 /**

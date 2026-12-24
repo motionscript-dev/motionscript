@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { ClipInstance } from "@/runtime/clip-instance";
+import { runtimeScope } from "@/runtime/document.fixtures";
 import { resolveProjectDocument } from "@/runtime/session";
 
 import {
@@ -23,8 +25,8 @@ const project = (clip: object, over: Record<string, unknown> = {}): ProjectDocum
 
 describe("a document's format version", () => {
     it("started again at 1, so nothing a 0.x engine wrote is read, and has a step for each format since", () => {
-        expect(DOCUMENT_FORMAT_VERSION).toBe(3);
-        expect(DOCUMENT_MIGRATIONS.map((m) => m.from)).toEqual([1, 2]);
+        expect(DOCUMENT_FORMAT_VERSION).toBe(4);
+        expect(DOCUMENT_MIGRATIONS.map((m) => m.from)).toEqual([1, 2, 3]);
     });
 
     it("is its formatVersion, or the current one when it has none", () => {
@@ -149,7 +151,7 @@ describe("format 1 to 2: richtext rows become text rows", () => {
                 ],
             },
         });
-        expect(document.formatVersion).toBe(3);
+        expect(document.formatVersion).toBe(DOCUMENT_FORMAT_VERSION);
         expect(changes.map((c) => c.path)).toEqual(["nodes[0].type"]);
     });
 
@@ -169,7 +171,7 @@ describe("format 1 to 2: richtext rows become text rows", () => {
 
     it("leaves a document with no richtext as it was, apart from its stamp", () => {
         const doc = still({ formatVersion: 1 });
-        expect(migrateDocument(doc).document).toEqual({ ...doc, formatVersion: 3 });
+        expect(migrateDocument(doc).document).toEqual({ ...doc, formatVersion: DOCUMENT_FORMAT_VERSION });
     });
 });
 
@@ -182,6 +184,37 @@ describe("format 2 to 3", () => {
         const { document, changes } = migrateDocument(doc as never) as { document: { commands: { id: string }[] }; changes: { path: string }[] };
         expect(document.commands.map((c) => c.id)).toEqual(["m"]);
         expect(changes.map((c) => c.path)).toEqual(["commands[0]"]);
+    });
+});
+
+describe("format 3 to 4: the strengths of 3D lights", () => {
+    const stage = (props: object, over: object = {}) => ({ ...still(), nodes: [{ id: "view", type: "canvas3d", parentId: null, layerOrder: 0, props }], ...over });
+    const lit = { lights: [{ type: "ambient" }, { type: "sun", intensity: 2.4 }], exposure: 1 };
+    const issues = (doc: object) => {
+        const clip = resolveProjectDocument(doc as never, {}, OUTPUT).tracks[0].clip;
+        const instance = new ClipInstance(clip, 1, runtimeScope());
+        instance.build();
+        return instance.issues();
+    };
+
+    it("says once that they have a new scale, and changes nothing", () => {
+        const doc = stage(lit, { formatVersion: 3 });
+        const { document, changes } = migrateDocument(doc as never) as { document: { nodes: unknown }; changes: unknown[] };
+        expect(document.nodes).toBe(doc.nodes);
+        expect(changes).toEqual([{ from: 3, path: "nodes[0]", message: expect.stringContaining("`intensity` 1 is a well lit subject now"), nodeId: "view" }]);
+        expect(issues(doc)).toEqual([{ code: "older-format", type: "canvas3d", nodeId: "view", message: expect.stringContaining("may look far too bright") }]);
+        expect(issues(project(stage(lit), { formatVersion: 1 }))).toHaveLength(1);
+    });
+
+    it("says it of a light a command brings", () => {
+        const doc = stage({}, { kind: "composition", formatVersion: 2, commands: [{ id: "c", type: "to", targetId: "view", at: 0, args: { lights: lit.lights } }] });
+        expect(issues(doc).map((issue) => [issue.code, issue.nodeId])).toEqual([["older-format", "view"]]);
+    });
+
+    it("says nothing of a document of this format, of none, or without lights", () => {
+        for (const doc of [stage(lit), stage(lit, { formatVersion: DOCUMENT_FORMAT_VERSION }), stage({ lights: [] }, { formatVersion: 3 })]) expect(issues(doc)).toEqual([]);
+        const { document } = migrateDocument(stage(lit, { formatVersion: 3 }) as never);
+        expect(issues(JSON.parse(JSON.stringify(document)))).toEqual([]);
     });
 });
 
