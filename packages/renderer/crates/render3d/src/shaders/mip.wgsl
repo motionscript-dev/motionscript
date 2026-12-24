@@ -1,4 +1,4 @@
-// One mip level of the transmission target from the level above: a
+// One mip level of a picture the renderer drew, from the level above: a
 // fullscreen triangle sampling bilinearly at the destination texel centre,
 // which is the 2x2 box filter of generateMipmap for even sizes.
 

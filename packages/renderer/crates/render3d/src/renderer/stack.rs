@@ -1,6 +1,6 @@
 //! A material's layer stack: the storage block `mesh/stack.wgsl`'s `paint_stack` reads, and the atlas its pictures are
 //! drawn into. The atlas holds every picture of a stack in one texture, in the toon gradient's slot (a lit material
-//! has no gradient), because the fragment stage already binds the 16 textures WebGPU guarantees.
+//! has no gradient), because the fragment stage already binds 15 of the 16 textures WebGPU guarantees.
 
 use super::*;
 
