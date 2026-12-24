@@ -216,6 +216,12 @@ impl Bounds {
         (0..3).all(|i| self.lo[i] <= o.hi[i] + slack && o.lo[i] <= self.hi[i] + slack)
     }
 
+    /// The axis it is widest along.
+    pub fn widest(&self) -> usize {
+        let wide = |k: usize| self.hi[k] - self.lo[k];
+        (0..3).fold(0, |a, b| if wide(b) > wide(a) { b } else { a })
+    }
+
     pub fn size(&self) -> f64 {
         if self.is_empty() { 0.0 } else { len(sub(self.hi, self.lo)) }
     }

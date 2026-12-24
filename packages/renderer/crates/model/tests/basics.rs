@@ -1,5 +1,6 @@
 use ms_model::boolean::{Expr, evaluate};
-use ms_model::build;
+use ms_model::model::make;
+use ms_model::{Recipe, build};
 use ms_model::math::Affine;
 use ms_model::shapes::{Shape, Turn};
 use ms_model::solid::Solid;
@@ -93,4 +94,22 @@ fn what_is_drawn_far_from_its_origin_is_cut() {
     ] {
         assert!(build(&format!(r#"{{"v":1,"root":"r","nodes":{{{cut},{rest}}}}}"#)).is_ok());
     }
+}
+
+#[test]
+fn a_step_has_another_key_on_another_grid() {
+    let key = |more: &str, of: &str| {
+        let text = format!(
+            r#"{{"v":1,"root":"g","nodes":{{"a":{{"op":"box","width":1,"height":1,"depth":1}},"h":{{"op":"cylinder","radius":0.01,"height":2,"segments":16}},
+            "c":{{"op":"subtract","from":"a","cut":["h"]}}{more},"g":{{"op":"group","of":[{of}]}}}}}}"#
+        );
+        let recipe = Recipe::read(&text).unwrap();
+        let step = recipe.steps.iter().find(|s| s.name == "c").unwrap();
+        (step.hash, make(&recipe).unwrap().key(step))
+    };
+    let far = r#","x":{"op":"box","width":9000,"height":1,"depth":1},"y":{"op":"box","width":1,"height":3,"depth":1},"u":{"op":"union","of":["x","y"],"position":[0,5,0]}"#;
+    let (near, far) = (key("", r#""c""#), key(far, r#""c","u""#));
+    assert_eq!(near.0, far.0);
+    assert_ne!(near.1, far.1);
+    assert_eq!(near, key(r#","d":{"op":"sphere","radius":1}"#, r#""c","d""#));
 }

@@ -64,7 +64,7 @@ Shapes also take `faces`, which names parts by face: `{ "op": "box", "width": 1,
 | `circle` | `radius`, `segments`, `startAngle`, `sweep` |
 | `ring` | `radius`, `innerRadius`, `segments`, `startAngle`, `sweep` |
 
-`plane`, `circle` and `ring` are flat, so they can't be cut or joined.
+`plane`, `circle` and `ring` are flat, so they can't be cut or joined: they go in a `group`.
 
 `capped: false` leaves the ends open, and then the shape can't be cut or joined either.
 
@@ -115,10 +115,10 @@ Let a cutter reach past the surface it cuts, as the windows above do. Flush work
 | `radial` | `of`, `count`, `axis` (`"y"`), `startAngle`, `sweep` (360), `ends`, `rise` per copy. Copies are `sweep / count` apart; with `"ends": true` the last one stands at the end of the sweep. Move `of` away from the axis with `position` first |
 | `along` | `of`, `points`, `count`, `smooth`, `closed`, `align`: `"upright"` (z follows the path, y stays up), `"path"` or `"none"` |
 
-All but `copy` join copies that touch into one solid. `"join": false` leaves them side by side, which is quicker.
+All but `copy` join copies that touch into one solid. `"join": false` leaves them side by side, which is quicker. Only one solid can be joined with the next: copies of a `group` stay side by side, and a note says so where they touch.
 
 A thing with cuts that repeats is cut once if it is cut before it is repeated. So cut one window into one bay and repeat the bay, not 680 windows out of one wall: that takes 0.2 s and not 1.
 
 ## Limits
 
-5,000 steps, 100 deep; 100,000 copies in a step; 200,000 shapes and 8 million triangles in the model, 2 million in a shape; 1,024 segments; lengths from 0.000001 to 1,000,000. Corners of what is cut are rounded to a step between a 25- and a 65-millionth of how far the model reaches from the origin.
+5,000 steps, 100 deep; 100,000 copies in a step; 200,000 shapes and 8 million triangles in the model, 2 million in a shape; 1,024 segments; lengths from 0.000001 to 1,000,000; a billion from the origin, with all scales and steps together. Corners of what is cut are rounded to a step between a 25- and a 65-millionth of how far the model reaches from the origin.

@@ -7,10 +7,10 @@
 //! One grid serves the whole recipe. Its step is 1, 2 or 5 times a power of ten, so the numbers people write are on it
 //! exactly, and faces they mean to be flush are.
 
-use crate::fast::{FastMap, sort_ids};
+use crate::fast::{FastMap, Fnv, sort_ids};
 use crate::fields::Issue;
 use crate::math::*;
-use crate::recipe::{Copy, Look, Op, Recipe, Uv};
+use crate::recipe::{Copy, Look, Op, Recipe, Step, Uv};
 use crate::shapes::{Body, Source};
 use crate::solid::Solid;
 use std::cell::OnceCell;
@@ -102,6 +102,14 @@ pub struct Model {
 }
 
 impl Model {
+    /// For what `step` alone makes in this model: the same key is the same mesh. A step's hash isn't enough, as the grid
+    /// it is cut on is the whole model's.
+    pub fn key(&self, step: &Step) -> u128 {
+        let mut hash = Fnv(step.hash);
+        hash.number(self.unit);
+        hash.0
+    }
+
     /// The leaf a surface belongs to, and which of its facets it is.
     pub fn leaf_of(&self, surface: u32) -> (usize, u32) {
         let l = self.leaves.partition_point(|l| l.base <= surface) - 1;
@@ -186,6 +194,9 @@ pub fn make(recipe: &Recipe) -> Result<Model, Issue> {
     Ok(Model { pieces, leaves, shapes: m.shapes, parts: m.parts, faces: m.faces, unit: m.unit, report: m.report, notes: m.notes })
 }
 
+/// The most and, for what scales come to, the least a model may reach. Vertices are drawn in 32 bits.
+const FARTHEST: f64 = 1e9;
+
 /// The finest that keeps `size` within the grid: 1, 2 or 5 times a power of ten.
 fn grid_step(size: f64) -> f64 {
     let least = size / (crate::exact::LIMIT as f64 * 0.98);
@@ -253,6 +264,23 @@ impl Maker<'_> {
         Seen { part: look.part.as_ref().map(|p| self.part(p)), uv: look.uv.map(|u| (u, *place)), crease: look.crease, all: false }
     }
 
+    fn check_scale(&self, step: usize, place: &Affine) -> Result<(), Issue> {
+        for i in 0..3 {
+            let long = len(place.column(i));
+            if !(1.0 / FARTHEST..=FARTHEST).contains(&long) {
+                let least = 1.0 / FARTHEST;
+                return Err(self.issue(step, format!("its `scale` and those of the steps it is in come to {long:.0e}; together they must stay between {least:e} and {FARTHEST:e}")));
+            }
+        }
+        Ok(())
+    }
+
+    /// Only what has an inside can be cut, wherever it is.
+    fn check_solid(&self, leaves: &[Leaf]) -> Result<(), Issue> {
+        let open = leaves.iter().find_map(|l| Some((l, self.shapes[l.shape].open?)));
+        open.map_or(Ok(()), |(l, why)| Err(self.issue(l.step, format!("this can't be cut or joined: {why}"))))
+    }
+
     fn space(&mut self, step: usize) -> Result<usize, Issue> {
         if let Some(s) = self.space_of.get(&step) {
             return Ok(*s);
@@ -268,12 +296,26 @@ impl Maker<'_> {
     }
 
     fn lay_out(&mut self, step: usize, around: &Affine, outer: Seen, leaves: &mut Vec<Leaf>, surfaces: &mut u32) -> Result<Item, Issue> {
+        let first = leaves.len();
+        let item = self.laid_out(step, around, outer, leaves, surfaces)?;
+        if matches!(self.recipe.steps[step].op, Op::Union(_) | Op::Subtract(_) | Op::Intersect(_)) {
+            self.check_solid(&leaves[first..])?;
+        }
+        let far = item.bounds.lo.iter().chain(&item.bounds.hi).fold(0.0, |m: f64, v| m.max(v.abs()));
+        if !item.bounds.is_empty() && !(far <= FARTHEST) {
+            return Err(self.issue(step, format!("it reaches {far:e} from the origin, and the most is {FARTHEST:e}")));
+        }
+        Ok(item)
+    }
+
+    fn laid_out(&mut self, step: usize, around: &Affine, outer: Seen, leaves: &mut Vec<Leaf>, surfaces: &mut u32) -> Result<Item, Issue> {
         let recipe = self.recipe;
         let s = &recipe.steps[step];
         if s.nothing {
             return Ok(Item { bounds: Bounds::EMPTY, what: What::Apart(vec![]) });
         }
         let place = around.after(&s.place);
+        self.check_scale(step, &place)?;
         let own = self.seen(&s.look, &place);
         let look = own.or(&outer);
         let around = |items: &[Item]| {
@@ -325,11 +367,19 @@ impl Maker<'_> {
                 let inner = &self.spaces[space];
                 let mut items = Vec::with_capacity(at.len() * inner.pieces.len());
                 let own = restyle.then_some(Seen { all: own.part.is_some(), ..own });
+                let from = leaves.len();
                 for c in at {
                     copy(space, inner, c, &place, (&look, own.as_ref()), leaves, surfaces, &mut items);
                 }
-                let solid = inner.joins && inner.leaves.iter().all(|l| self.shapes[l.shape].open.is_none());
+                leaves[from..].iter().try_for_each(|l| self.check_scale(step, &l.place))?;
+                let open = inner.leaves.iter().any(|l| self.shapes[l.shape].open.is_some());
+                let solid = inner.joins && !open;
                 let bounds = around(&items);
+                if *join && !solid && inner.pieces.len() * at.len() > 0 && copies_touch(&items, inner.pieces.len(), bounds.size() * 1e-6) {
+                    let name = &recipe.steps[*of].name;
+                    let (why, instead) = if open { ("has no inside", "") } else { ("is things side by side and not one solid", "make that a `union`, or ") };
+                    self.notes.push(self.issue(step, format!("its copies touch but aren't joined, as `{name}` {why}; {instead}say `\"join\": false` here")));
+                }
                 Item { bounds, what: if *join && solid { What::Op { kind: Kind::Union, step, of: items } } else { What::Apart(items) } }
             }
         })
@@ -376,6 +426,31 @@ fn copy(space: usize, inner: &Space, c: &Copy, around: &Affine, (look, over): (&
         },
     }));
     *surfaces += inner.surfaces;
+}
+
+/// Whether the boxes of two copies do, which have so many items each.
+fn copies_touch(items: &[Item], each: usize, slack: f64) -> bool {
+    let boxes: Vec<Bounds> = items
+        .chunks(each)
+        .map(|c| {
+            c.iter().fold(Bounds::EMPTY, |mut b, i| {
+                b.join(&i.bounds);
+                b
+            })
+        })
+        .collect();
+    let mut all = Bounds::EMPTY;
+    boxes.iter().for_each(|b| all.join(b));
+    let k = all.widest();
+    let mut order: Vec<u32> = (0..boxes.len() as u32).collect();
+    sort_ids(&mut order, &mut |a, b| boxes[a as usize].lo[k].total_cmp(&boxes[b as usize].lo[k]));
+    let mut open: Vec<&Bounds> = Vec::new();
+    order.iter().map(|i| &boxes[*i as usize]).any(|b| {
+        open.retain(|o| o.hi[k] + slack >= b.lo[k]);
+        let met = open.iter().any(|o| o.touches(b, slack));
+        open.push(b);
+        met
+    })
 }
 
 /// Into pieces that share nothing, each with only the parts that touch it.
@@ -452,8 +527,7 @@ fn clusters(items: Vec<Item>, slack: f64) -> Vec<Vec<Item>> {
     // Along the axis they are spread most, so that few are open at a time.
     let mut all = Bounds::EMPTY;
     items.iter().for_each(|i| all.join(&i.bounds));
-    let wide = |k: usize| all.hi[k] - all.lo[k];
-    let k = (0..3).fold(0, |a, b| if wide(b) > wide(a) { b } else { a });
+    let k = all.widest();
     let mut order: Vec<u32> = (0..n as u32).collect();
     sort_ids(&mut order, &mut |a, b| items[a as usize].bounds.lo[k].total_cmp(&items[b as usize].bounds.lo[k]));
     let mut open: Vec<usize> = Vec::new();
@@ -553,11 +627,7 @@ mod cutting {
 
         fn leaf(&mut self, space: usize, leaf: usize, to: &Affine) -> Result<Solid, Issue> {
             let l = &self.spaces[space].leaves[leaf];
-            let shape = &self.shapes[l.shape];
-            if let Some(why) = shape.open {
-                return Err(self.issue(l.step, format!("this can't be cut or joined: {why}")));
-            }
-            let body = shape.body();
+            let body = self.shapes[l.shape].body();
             if !body.is_closed() {
                 return Err(self.issue(l.step, "this can't be cut or joined: its surface has a gap; make its thinnest details larger"));
             }

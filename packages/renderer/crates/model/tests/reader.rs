@@ -21,7 +21,7 @@ fn a_recipe_as_a_whole() {
     assert_eq!(of(&format!(r#""v":1,"root":"wal",{nodes}"#)), r#"`root` is "wal", but there is no such step; did you mean `wall`?"#);
     assert!(of(r#""v":1,"root":"a","steps":{}"#).contains("has no `steps`; it takes `v`, `root` and `nodes`"));
     assert!(told("[1]").contains("a recipe is an object with"));
-    assert!(told("{\n\"v\":1,\n}").ends_with("(line 3)"));
+    assert!(told("{\n\"v\":1,\n}").contains("(line 3, near"));
     assert!(told(r#"{"v":1,"v":1}"#).contains("\"v\" is given twice"));
 }
 
@@ -168,6 +168,42 @@ fn too_much() {
     assert_eq!(told(spheres), "`a`: this makes 8160000000 triangles, and the most is 8000000; use fewer `segments` or copies");
     let wrong: Vec<String> = (0..50).map(|i| format!(r#""s{i}":{{"op":"box"}}"#)).collect();
     assert_eq!(told(&format!(r#"{{"v":1,"root":"s0","nodes":{{{}}}}}"#, wrong.join(","))).lines().count(), 20);
+}
+
+#[test]
+fn what_has_no_inside_is_never_joined() {
+    let with = |body: &str| told(&format!(r#"{{"v":1,"root":"a","nodes":{{"a":{{{body}}},"b":{{"op":"box","width":1,"height":1,"depth":1}},"c":{{"op":"plane","width":1,"height":1,"position":[3,0,0]}},"g":{{"op":"group","of":["b","c"]}}}}}}"#));
+    for body in [r#""op":"union","of":["b","c"]"#, r#""op":"union","of":["g"]"#, r#""op":"subtract","from":"b","cut":["c"]"#, r#""op":"intersect","of":["b","g"]"#] {
+        assert!(with(body).starts_with("`c`: this can't be cut or joined: it is flat"), "{body}");
+    }
+}
+
+#[test]
+fn copies_that_touch_and_cannot_be_joined_have_a_note() {
+    let note = |of: &str, step: u32, more: &str| {
+        let recipe = format!(
+            r#"{{"v":1,"root":"r","nodes":{{"r":{{"op":"array","of":"{of}","count":3,"step":[{step},0,0]{more}}},"g":{{"op":"group","of":["a","c"]}},"u":{{"op":"union","of":["a","c"]}},
+            "a":{{"op":"box","width":1,"height":1,"depth":1}},"c":{{"op":"box","width":0.5,"height":2,"depth":0.5}},"t":{{"op":"tube","points":[[0,0,0],[1.5,0,0]],"radius":0.2,"capped":false}}}}}}"#
+        );
+        build(&recipe).unwrap().notes.iter().filter(|n| n.step.as_deref() == Some("r")).map(|n| n.message.clone()).collect::<String>()
+    };
+    assert_eq!(note("g", 1, ""), "its copies touch but aren't joined, as `g` is things side by side and not one solid; make that a `union`, or say `\"join\": false` here");
+    assert!(note("t", 1, "").contains("as `t` has no inside"));
+    for (of, step, more) in [("u", 1, ""), ("a", 1, ""), ("g", 1, r#","join":false"#), ("g", 2, "")] {
+        assert_eq!(note(of, step, more), "");
+    }
+}
+
+#[test]
+fn scales_within_scales_stay_within_reach() {
+    let nested = |scale: f64| {
+        let steps: Vec<String> = (1..20).map(|i| format!(r#""s{i}":{{"op":"group","of":["s{}"],"scale":{scale}}}"#, i - 1)).collect();
+        format!(r#"{{"v":1,"root":"s19","nodes":{{"s0":{{"op":"box","width":1,"height":1,"depth":1}},{}}}}}"#, steps.join(","))
+    };
+    assert_eq!(told(&nested(1000.0)), "`s16`: its `scale` and those of the steps it is in come to 1e12; together they must stay between 1e-9 and 1e9");
+    assert_eq!(told(&nested(0.001)), "`s16`: its `scale` and those of the steps it is in come to 1e-12; together they must stay between 1e-9 and 1e9");
+    let far = r#"{"v":1,"root":"r","nodes":{"r":{"op":"array","of":"b","count":3000,"step":[1000000,0,0]},"b":{"op":"box","width":1,"height":1,"depth":1}}}"#;
+    assert_eq!(told(far), "`r`: it reaches 2.9990000005e9 from the origin, and the most is 1e9");
 }
 
 #[test]

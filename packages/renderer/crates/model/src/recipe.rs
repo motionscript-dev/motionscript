@@ -237,6 +237,7 @@ fn arrange(steps: Vec<Step>, root: usize) -> Result<Recipe, Vec<Issue>> {
             Op::Copies { of, .. } => *of = place[*of],
         }
         let mut hash = Fnv(s.hash);
+        hash.word(VERSION);
         s.op.uses().iter().for_each(|c| hash.bytes(&out[*c].hash.to_le_bytes()));
         s.hash = hash.0;
         let mut count = match &s.op {
