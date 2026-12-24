@@ -55,6 +55,11 @@ fn is_brush(path: &Path) -> bool {
     path.parent().and_then(Path::file_name).is_some_and(|d| d == "brushes")
 }
 
+/// A part of the 3D mesh module, only valid joined (`hooks::MESH_WGSL`).
+fn is_mesh_part(path: &Path) -> bool {
+    path.parent().is_some_and(|d| d.ends_with("shaders/mesh"))
+}
+
 fn is_effect_part(path: &Path) -> bool {
     path.parent().and_then(Path::file_name).is_some_and(|d| d == "effects")
 }
@@ -122,7 +127,7 @@ fn standalone_and_inline_modules_validate() {
     for path in sources() {
         let label = path.strip_prefix(crates_dir()).unwrap_or(&path).display().to_string();
         match path.extension().and_then(|e| e.to_str()) {
-            Some("wgsl") if !is_effect_part(&path) && !is_effect_params(&path) && !is_brush(&path) => {
+            Some("wgsl") if !is_effect_part(&path) && !is_effect_params(&path) && !is_brush(&path) && !is_mesh_part(&path) => {
                 seen += 1;
                 if let Err(e) = validate(&label, &fs::read_to_string(&path).unwrap()) {
                     failures.push(e);
@@ -139,9 +144,18 @@ fn standalone_and_inline_modules_validate() {
             _ => {}
         }
     }
-    // prim, composite, render3d's three and the mip blit at the time of writing.
+    // prim, composite, and render3d's fullscreen, shadow and compute modules.
     assert!(seen >= 6, "found only {seen} modules");
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+}
+
+#[test]
+fn the_mesh_module_is_every_part_and_validates() {
+    let module = ms_render3d::hooks::MESH_WGSL;
+    validate("mesh", module).unwrap();
+    for path in sources().iter().filter(|p| is_mesh_part(p)) {
+        assert!(module.contains(&fs::read_to_string(path).unwrap()), "{} is not in the module", path.display());
+    }
 }
 
 #[test]

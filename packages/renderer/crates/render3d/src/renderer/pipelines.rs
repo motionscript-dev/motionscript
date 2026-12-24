@@ -1,0 +1,207 @@
+//! Render pipelines, by what a draw needs of one.
+
+use super::*;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) struct PipeKey {
+    pub(super) lines: bool,
+    /// 0 none, 1 back, 2 front.
+    pub(super) cull: u8,
+    pub(super) cw: bool,
+    /// 0 none, 1 normal, 2 additive, 3 subtractive, 4 multiply.
+    pub(super) blend: u8,
+    pub(super) depth_write: bool,
+    pub(super) depth_test: bool,
+    pub(super) background: bool,
+    /// Drawn into the transmission target (half float) instead of the output format.
+    pub(super) hdr: bool,
+    /// `polygonOffset` as depth bias: (constant, slope scale's bits), signs
+    /// flipped for reversed Z; (0, 0) when unset.
+    pub(super) bias: (i32, u32),
+    pub(super) shape: VertexShape,
+    /// The frame reflects something here (mirror or `ssr`): off, `REFLECTIONS` compiles that shading out.
+    pub(super) reflections: bool,
+}
+
+impl Renderer3D {
+    pub(super) fn pipeline(&mut self, key: PipeKey) {
+        if !self.pipelines.contains_key(&key) {
+            let format = if key.hdr { HDR_FORMAT } else { self.format };
+            let p = self.shared.pipeline(key, format);
+            self.pipelines.insert(key, p);
+        }
+    }
+
+    pub(super) fn blend_state(blend: u8) -> Option<wgpu::BlendState> {
+        use wgpu::{BlendComponent as C, BlendFactor as F, BlendOperation as Op};
+        let c = |s, d| C { src_factor: s, dst_factor: d, operation: Op::Add };
+        match blend {
+            // three: blendFuncSeparate(SRC_ALPHA, ONE_MINUS_SRC_ALPHA, ONE, ONE_MINUS_SRC_ALPHA)
+            1 => Some(wgpu::BlendState { color: c(F::SrcAlpha, F::OneMinusSrcAlpha), alpha: c(F::One, F::OneMinusSrcAlpha) }),
+            2 => Some(wgpu::BlendState { color: c(F::SrcAlpha, F::One), alpha: c(F::SrcAlpha, F::One) }),
+            3 => Some(wgpu::BlendState { color: c(F::Zero, F::OneMinusSrc), alpha: c(F::Zero, F::One) }),
+            4 => Some(wgpu::BlendState { color: c(F::Zero, F::Src), alpha: c(F::Zero, F::SrcAlpha) }),
+            _ => None,
+        }
+    }
+}
+
+impl Shared3D {
+    pub(super) fn pipeline(&self, key: PipeKey, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
+        let mut cache = self.pipelines.lock().unwrap();
+        cache.entry((key, format)).or_insert_with(|| self.make_pipeline(key, format)).clone()
+    }
+
+    pub(super) fn shadow_pipeline(&self, key: (u8, bool, VertexShape)) -> wgpu::RenderPipeline {
+        let mut cache = self.shadow_pipelines.lock().unwrap();
+        cache.entry(key).or_insert_with(|| self.make_shadow_pipeline(key.0, key.1, key.2)).clone()
+    }
+
+    pub(super) fn make_pipeline(&self, key: PipeKey, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
+        self.make_pipeline_with(key, format, &self.pipe_layout, &self.module, if key.background { "vs_background" } else { "vs_main" }, "fs_main", "REFLECTIONS")
+    }
+
+    /// `reflections`: the module's name for `REFLECTIONS`, set from the key.
+    pub(super) fn make_pipeline_with(&self, key: PipeKey, format: wgpu::TextureFormat, layout: &wgpu::PipelineLayout, module: &wgpu::ShaderModule, vs: &str, fs: &str, reflections: &str) -> wgpu::RenderPipeline {
+        let layouts = user::vertex_layouts(key.shape);
+        let buffers: &[Option<wgpu::VertexBufferLayout>] = if key.background { &[] } else { &layouts };
+        self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("r3d-mesh"),
+            layout: Some(layout),
+            vertex: wgpu::VertexState {
+                module,
+                entry_point: Some(vs),
+                compilation_options: Default::default(),
+                buffers,
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: if key.lines { wgpu::PrimitiveTopology::LineList } else { wgpu::PrimitiveTopology::TriangleList },
+                front_face: if key.cw { wgpu::FrontFace::Cw } else { wgpu::FrontFace::Ccw },
+                cull_mode: match key.cull {
+                    1 => Some(wgpu::Face::Back),
+                    2 => Some(wgpu::Face::Front),
+                    _ => None,
+                },
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(key.depth_write),
+                // Reversed Z; equal passes, so a depth-only copy of a mesh
+                // followed by the mesh itself still draws.
+                depth_compare: Some(if key.depth_test { wgpu::CompareFunction::GreaterEqual } else { wgpu::CompareFunction::Always }),
+                stencil: Default::default(),
+                bias: wgpu::DepthBiasState { constant: key.bias.0, slope_scale: f32::from_bits(key.bias.1), clamp: 0.0 },
+            }),
+            multisample: wgpu::MultisampleState { count: SAMPLE_COUNT, mask: !0, alpha_to_coverage_enabled: false },
+            fragment: Some(wgpu::FragmentState {
+                module,
+                entry_point: Some(fs),
+                compilation_options: wgpu::PipelineCompilationOptions {
+                    constants: &[(reflections, if key.reflections { 1.0 } else { 0.0 })],
+                    ..Default::default()
+                },
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Renderer3D::blend_state(key.blend),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        })
+    }
+
+    /// What draws `key` into the object ids: opaque, unsampled.
+    pub(super) fn make_id_pipeline(&self, key: PipeKey, layout: &wgpu::PipelineLayout, module: &wgpu::ShaderModule, vs: &str, fs: &str) -> wgpu::RenderPipeline {
+        let layouts = user::vertex_layouts(key.shape);
+        self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("r3d-ids"),
+            layout: Some(layout),
+            vertex: wgpu::VertexState { module, entry_point: Some(vs), compilation_options: Default::default(), buffers: &layouts },
+            primitive: wgpu::PrimitiveState {
+                front_face: if key.cw { wgpu::FrontFace::Cw } else { wgpu::FrontFace::Ccw },
+                cull_mode: match key.cull {
+                    1 => Some(wgpu::Face::Back),
+                    2 => Some(wgpu::Face::Front),
+                    _ => None,
+                },
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
+                stencil: Default::default(),
+                bias: wgpu::DepthBiasState { constant: key.bias.0, slope_scale: f32::from_bits(key.bias.1), clamp: 0.0 },
+            }),
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module,
+                entry_point: Some(fs),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState { format: wgpu::TextureFormat::R32Float, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        })
+    }
+
+    pub(super) fn id_pipeline(&self, key: PipeKey) -> wgpu::RenderPipeline {
+        let module = self.id_module.get_or_init(|| {
+            self.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("r3d-ids"), source: wgpu::ShaderSource::Wgsl(crate::hooks::identified().into()) })
+        });
+        self.id_pipelines
+            .borrow_mut()
+            .entry(PipeKey { blend: 0, depth_write: true, depth_test: true, hdr: false, ..key })
+            .or_insert_with(|| self.make_id_pipeline(key, &self.pipe_layout, module, "vs_main", "fs_id"))
+            .clone()
+    }
+
+    pub(super) fn make_shadow_pipeline(&self, cull: u8, cw: bool, shape: VertexShape) -> wgpu::RenderPipeline {
+        {
+            let (stride, position) = shape.gpu.map_or((32, 0), |g| (g.0 as u64, g.1 as u64));
+            let geom = [wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: position, shader_location: 0 }];
+            const INST: [wgpu::VertexAttribute; 4] =
+                wgpu::vertex_attr_array![4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4];
+            self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("r3d-shadow"),
+                layout: Some(&self.shadow_pipe_layout),
+                vertex: wgpu::VertexState {
+                    module: &self.shadow_module,
+                    entry_point: Some("vs_shadow"),
+                    compilation_options: Default::default(),
+                    buffers: &[
+                        Some(wgpu::VertexBufferLayout { array_stride: stride, step_mode: wgpu::VertexStepMode::Vertex, attributes: &geom }),
+                        Some(wgpu::VertexBufferLayout {
+                            array_stride: if shape.shared_instance { 0 } else { std::mem::size_of::<InstanceU>() as u64 },
+                            step_mode: wgpu::VertexStepMode::Instance,
+                            attributes: &INST,
+                        }),
+                    ],
+                },
+                primitive: wgpu::PrimitiveState {
+                    front_face: if cw { wgpu::FrontFace::Cw } else { wgpu::FrontFace::Ccw },
+                    cull_mode: match cull {
+                        1 => Some(wgpu::Face::Back),
+                        2 => Some(wgpu::Face::Front),
+                        _ => None,
+                    },
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: DEPTH_FORMAT,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: Default::default(),
+                fragment: None,
+                multiview_mask: None,
+                cache: None,
+            })
+        }
+    }
+
+}

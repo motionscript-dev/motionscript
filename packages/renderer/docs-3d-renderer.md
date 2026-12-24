@@ -19,7 +19,7 @@ core Scene3D ──encode.ts──▶ u32 word stream ──scene::decode──�
 | Decoder | `crates/render3d/src/scene.rs` | the stream into a flat `Scene`: draws with world matrices, lights in world space, camera, settings. Resolves the hierarchy with three's `Object3D` rules: `lookAt` > `quaternion` > `rotation` (Euler orders), objects aim +Z and cameras/lights -Z, inherited `visible`, three's defaults for every unset field, colour linearization (`setRGB(.., SRGBColorSpace)`), point/spot ×4π |
 | Geometry | `src/geometry.rs` | three r185's `Box/Sphere/Plane/Cylinder(Cone)/Torus/TorusKnot/Circle/Ring/Capsule/Tetra-Octa-Icosa-Dodecahedron/Lathe/Tube` generators ported vertex for vertex (order, UVs, winding, material groups; the later ones in f64 as three computes them, Tube over a centripetal `CatmullRomCurve3` with three's arc-length table and Frenet frames), `EdgesGeometry`, `WireframeGeometry`, `computeVertexNormals`, `computeLineDistances`, bounds and bounding sphere |
 | Renderer | `src/renderer.rs` | `Shared3D` (per device: shader modules, layouts, pipelines per target format, DFG LUT, samplers) and `Renderer3D` (geometry defs by id; GPU geometry keyed by def id, or descriptor hash for inline geometry, and draw mode, swept when unused for a frame, its buffers kept spare for one frame for a geometry of the same sizes; MSAA 4x colour and depth targets; a shadow-map array; the transmission target; per-frame uniforms and instance data) |
-| Shaders | `src/shaders/mesh.wgsl`, `shadow.wgsl`, `mip.wgsl` | three's meshbasic / meshstandard(physical) / meshphong / meshlambert / meshtoon / meshnormal / meshdepth / linedashed / shadow / sprite / points programs in one module; DFG LUT is three's own 16x16 table (`src/dfg.rs`); `mip.wgsl` builds the transmission target's mips |
+| Shaders | `src/shaders/mesh/*.wgsl` (one module, joined in `hooks.rs`), `shadow.wgsl`, `mip.wgsl` | three's meshbasic / meshstandard(physical) / meshphong / meshlambert / meshtoon / meshnormal / meshdepth / linedashed / shadow / sprite / points programs in one module; DFG LUT is three's own 16x16 table (`src/dfg.rs`); `mip.wgsl` builds the transmission target's mips |
 | Test entry | `src/wasm.rs` (feature `wasm`) | `R3d.create(canvas, w, h)`, `set_scene(Uint32Array)`, `resize`, `render`, `read_pixels`, `wait_gpu`, `stats`, `skipped`. Owns the device and the canvas; the renderer never does |
 | Build | `scripts/build-wasm-r3d.sh` | `web/pkg-r3d` (only its `.d.ts` is committed). 300 KB raw, 109 KB gzip |
 
@@ -128,7 +128,7 @@ core Scene3D ──encode.ts──▶ u32 word stream ──scene::decode──�
   along the mesh's axes, weights `|n|^sharpness`. Displacement runs in `vs_main` after `deform.wgsl`'s
   skin and morph, so along the posed normal; a displaced caster's shadow pass is `vs_displaced_shadow`.
   `DrawU` grew past 256 bytes, so draws step by `DRAW_STRIDE` (512).
-- A material's layer stack (`renderer/stack.rs`, `paint_stack` in `mesh.wgsl`; standard and physical only): after
+- A material's layer stack (`renderer/stack.rs`, `paint_stack` in `mesh/stack.wgsl`; standard and physical only): after
   the maps and before lighting, each layer bottom first moves the colour toward its colour, roughness and metalness
   toward 1, by `strength` × region × pattern × the change's amount. Regions: `rim` `reach(1 - N·V)`, `facing`
   `reach(N·V)`, `bottom` `reach(1 - h)` with `h` the mesh's own y across its bounds, where `reach(x)` is
@@ -462,8 +462,8 @@ programs and simulations. The author writes functions; the renderer owns every b
 
 | Piece | Where |
 |---|---|
-| Compile, per kind: API header, declared inputs, `mesh.wgsl` with its hooks, library, the author's code last | `crates/renderer/src/user_shader3d.rs`, over `user_shader.rs` (naga, diagnostics, loop guard) |
-| `mesh.wgsl`'s hooks | `crates/render3d/src/hooks.rs`: text edits that must each land, whichever line ending the checkout gave the file (tested). The shipped module carries none of them, so a scene without user shaders is drawn as built-in scenes always are |
+| Compile, per kind: API header, declared inputs, the mesh module with its hooks, library, the author's code last | `crates/renderer/src/user_shader3d.rs`, over `user_shader.rs` (naga, diagnostics, loop guard) |
+| The mesh module's hooks | `crates/render3d/src/hooks.rs`: text edits that must each land, whichever line ending the checkout gave the file (tested). The shipped module carries none of them, so a scene without user shaders is drawn as built-in scenes always are |
 | What authors call: `new_surface`, `main_light`, `scene_color`, `scene_depth`, `reflection`, `sky_light`, `light_at`… | `crates/renderer/src/shaders/surface_api.part.txt` |
 | The library (`noise`, `fbm`, `curl`, `fresnel`, `palette`…), added only where called and not declared, for 2D shaders too | `crates/renderer/src/shaders/lib.wgsl` |
 | Programs: layouts, resources, compute and raw passes, simulation replay and checkpoints | `crates/render3d/src/programs.rs` |
@@ -474,7 +474,7 @@ programs and simulations. The author writes functions; the renderer owns every b
 sky's map, 10 its sampler), 1 the draw, 2 maps, 3 the author's `Params` (0), the engine block (1), their inputs (2…) and sorted order
 (30). Built-in materials bind eleven maps in group 2 (the last, displacement, read in the vertex stage, so ten in the
 fragment: with group 0's six, a stage's sixteen, none left); user modules leave the nine extra ones out (`// @maps` in
-`mesh.wgsl`), so an author's eight textures fit. `VsOut` uses locations 0-13 (12-13 the mesh-space position and
+the mesh module), so an author's eight textures fit. `VsOut` uses locations 0-13 (12-13 the mesh-space position and
 normal noise and triplanar read), user modules 7-11 too. A generated texture, buffer or kernel has one group.
 
 **Frame, when a scene asks for more than the direct path.** GPU programs (own submissions); sky map and its prefiltered

@@ -1,4 +1,4 @@
-//! A material's layer stack: the storage block `mesh.wgsl`'s `paint_stack` reads, and the atlas its pictures are
+//! A material's layer stack: the storage block `mesh/stack.wgsl`'s `paint_stack` reads, and the atlas its pictures are
 //! drawn into. The atlas holds every picture of a stack in one texture, in the toon gradient's slot (a lit material
 //! has no gradient), because the fragment stage already binds the 16 textures WebGPU guarantees.
 
@@ -9,7 +9,7 @@ const TILE: u32 = 1024;
 const GUTTER: u32 = 32;
 const PITCH: u32 = TILE + 2 * GUTTER;
 const COLUMNS: u32 = 4;
-/// At the last level the gutter is one texel; `mesh.wgsl` never samples past it (`STACK_LOD`).
+/// At the last level the gutter is one texel; `mesh/stack.wgsl` never samples past it (`STACK_LOD`).
 const ATLAS_LEVELS: u32 = 6;
 /// Atlas ids, above any the host hands out.
 const ATLAS_IDS: u32 = 0xF000_0000;

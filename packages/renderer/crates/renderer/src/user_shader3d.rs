@@ -1,5 +1,5 @@
 //! 3D user shaders: surfaces, volumes, skies, post passes, generated textures and buffers, and GPU programs. The
-//! author's code goes after an API header and, for a surface, `mesh.wgsl` with its hooks (`ms_render3d::hooks`), every
+//! author's code goes after an API header and, for a surface, the mesh module with its hooks (`ms_render3d::hooks`), every
 //! renderer name prefixed `ms_` as in 2D (`user_shader.rs`). Inputs are declared by name in a packed source: the
 //! author never writes a binding, and this file writes them.
 

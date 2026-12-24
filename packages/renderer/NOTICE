@@ -13,7 +13,7 @@ License reproduced at the end of this file, but for the last, under the BSD
   (https://www.shadertoy.com/view/Msf3WH). Copyright (c) 2013 Inigo Quilez.
 
 - packages/renderer/crates/render3d (in @motionscript/renderer's WebAssembly):
-  its shaders (src/shaders/mesh.wgsl) port three.js r185's mesh programs and
+  its shaders (src/shaders/mesh/) port three.js r185's mesh programs and
   src/geometry.rs its primitive generators (https://threejs.org).
   Copyright (c) 2010-2026 three.js authors.
 
