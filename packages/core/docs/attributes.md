@@ -60,6 +60,18 @@ A shader pack (`shaders/pack.ts`) has `scope: 'fill'` or `'effect'`, a `source` 
 
 Names resolve against a **theme scope** (`ThemeScope`: `themeScope(tokens)` flattens and parses a `ThemeTokens` once per object). `withTheme(theme, run)` runs `run` with that scope active and restores the previous one after, thrown or not; it is synchronous only and throws when `run` returns a promise. There is no global theme: a `ClipInstance` resolves against its clip's `theme`, else the project's (`ClipInstance.theme`), and enters it around every method that builds, writes, measures or draws its tree (`ClipInstance.run` for anything else; the store's refine steps and the controller's tree reads use it), so sessions with different themes run interleaved. A `PropSlot` binding keeps the scope it was bound in, so a host reading a bound prop outside any scope still reads it themed. A renderer that resolves after the frame was recorded takes the scope with it: effects are parsed as they are recorded, and a 3D scene keeps the scope it was drawn in (`ImageAsset.theme3d`). Outside every scope, `activeTheme()` is `NO_THEME`. `parseColor` and `getTypographyPreset` also take a scope as their last argument. The active slot lives on `globalThis` (`__msActiveTheme`) so separately bundled copies of core read the one a session entered.
 
+### Finishes and theme styles
+
+A **finish** (`attributes/shape/finish/`) says how a flat colour is laid on: one WGSL function, `fn finish(f: Finish) -> vec4f`, with an `ink`, a `paper`, `size`, `strength`, `light` and `outline`. A node's `finish` is a name from the theme scope, that finish with fields changed, one of its own, or `"none"`. The same source draws both kinds of node:
+
+- **2D:** `finishFill` turns each solid layer of a fill into a shader fill whose bridge lights the flat shape from `light`. Pictures, gradients and shaders are left alone, and so are strokes and shadows.
+- **3D:** `finishMaterial` (`render3d/finish3d.ts`) gives the passes of a mesh: its faces, under the scene's main light, then an outline (the mesh again, `outline` pixels larger, seen from behind). A `material`, a `surface` or a picture fill wins over a finish.
+- **A kit's own shader** joins in with `FINISH_PARAMS`, `finishUniforms` and `finishWgsl`, whose `finished(color, normal, buried, in)` it calls on the colour it would have drawn.
+
+The author's source comes first in the assembled program, so an error in it carries their own line number. A source that does not compile draws the plain colour (a shader fill's `fallback`, a surface material's `fallback`; a kit's shader in `PLAIN_FINISH`).
+
+A **theme style** (`components/factory/variant.ts`) is a set of props a node wears by naming it in `variant`. `withVariant` lays the author's props over the style's before the node is built, so a constructor reads a style's value as it would an authored one; `variant` is not a property, and cannot be tweened. Props the type does not have are dropped, so one style serves every type, and `types[<key>]` adds to it for one. A type that declares its own `variant` (text's, a typography preset) takes no style. `style` (a chart's look) is laid over field by field.
+
 ### Path geometry
 
 `pathOps` is one object for every path operation. The pipeline: `PathData` (string or `PathCommand[]`) `--commands-->` `PathCommand[]` `--contours-->` `PathContour[]` (absolute, typed segments; the closing edge is not stored). `bounds`, `size`, `length`, `sampler`, `dash` and `trim` read contours and keep arcs as arcs. `cubics`, `plan`/`sample` (morph) and `anchors` flatten to cubics and are lossy for arcs. The editable form is `VectorPath` (`PathAnchor`: a point plus absolute in/out handles, `null` meaning none).
