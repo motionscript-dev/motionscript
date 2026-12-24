@@ -1,0 +1,19 @@
+{
+  "v": 1,
+  "root": "bottle",
+  "nodes": {
+    "body": {
+      "op": "loft", "smooth": true, "segments": 10, "turn": [-90, 0, 0], "part": "shell",
+      "sections": [
+        { "outline": { "rect": [1.4, 0.8], "cornerRadius": 0.2, "segments": 8 } },
+        { "outline": { "rect": [1.5, 0.9], "cornerRadius": 0.3, "segments": 8 }, "at": [0, 0, 0.6] },
+        { "outline": { "rect": [1.1, 0.8], "cornerRadius": 0.35, "segments": 8 }, "at": [0, 0, 1.4], "turn": [0, 0, 20] },
+        { "outline": { "circle": 0.3, "segments": 36 }, "at": [0, 0, 2.1] },
+        { "outline": { "circle": 0.28, "segments": 36 }, "at": [0, 0, 2.5] }
+      ],
+      "faces": { "end": "lid", "start": "lid" }
+    },
+    "groove": { "op": "torus", "radius": 0.3, "thickness": 0.04, "segments": [12, 48], "turn": [90, 0, 0], "at": [0, 2.35, 0], "part": "lid" },
+    "bottle": { "op": "subtract", "from": "body", "cut": ["groove"], "at": [0, -1.2, 0] }
+  }
+}

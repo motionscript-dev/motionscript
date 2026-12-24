@@ -1,103 +1,107 @@
-//! Plain exports for the measurements: no bindings, no imports.
+//! The separate module's exports: plain C, no bindings and no imports. All text is UTF-8.
+//!
+//! `reserve(n)`, write the recipe there, `build(at, n)`, then `buffers(built, out)` for where everything is, and
+//! `release(built)`. Built or not, there is a result to read and release.
 
-#[cfg(feature = "cases")]
-use crate::{cases, recipes, solid::Solid};
-use crate::mesh::{Mesh, mesh};
-#[cfg(feature = "cases")]
-use crate::shapes;
-use crate::stream;
+use crate::{Built, Issue};
 
-/// Room for a recipe of `words` numbers.
-#[unsafe(no_mangle)]
-pub extern "C" fn reserve(words: usize) -> *mut f64 {
-    Box::leak(vec![0.0; words].into_boxed_slice()).as_mut_ptr()
+pub struct Outcome {
+    built: Option<Built>,
+    /// JSON: `{"parts": [...], "notes": [{"step", "message"}], "issues": [...], "hash": "..."}`.
+    text: String,
 }
 
-/// Builds the recipe at `at`, which `reserve` gave, and frees it. Null if it is not valid.
+/// Room for a recipe of `bytes` bytes.
+#[unsafe(no_mangle)]
+pub extern "C" fn reserve(bytes: usize) -> *mut u8 {
+    Box::leak(vec![0u8; bytes].into_boxed_slice()).as_mut_ptr()
+}
+
+/// Builds the recipe at `at`, and frees it.
 ///
 /// # Safety
-/// `at` and `words` are what `reserve` was called with and returned.
+/// `reserve(bytes)` returned `at`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn build(at: *mut f64, words: usize, unit: f64, crease: f64) -> *mut Mesh {
-    let recipe = unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(at, words)) };
-    match stream::solid(&recipe, unit) {
-        Ok(s) => Box::into_raw(Box::new(mesh(&s, unit, crease))),
-        Err(_) => std::ptr::null_mut(),
-    }
+pub unsafe extern "C" fn build(at: *mut u8, bytes: usize) -> *mut Outcome {
+    let recipe = unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(at, bytes)) };
+    let built = match std::str::from_utf8(&recipe) {
+        Ok(text) => crate::build(text),
+        Err(_) => Err(vec![Issue { step: None, message: "the recipe is not UTF-8".into() }]),
+    };
+    let (parts, notes, issues, hash) = match &built {
+        Ok(b) => (&b.mesh.parts[..], &b.notes[..], &[][..], b.hash),
+        Err(e) => (&[][..], &[][..], &e[..], 0),
+    };
+    let list = |i: &[Issue]| {
+        i.iter()
+            .map(|i| format!(r#"{{"step":{},"message":{}}}"#, i.step.as_deref().map_or("null".into(), quoted), quoted(&i.message)))
+            .collect::<Vec<_>>()
+            .join(",")
+    };
+    let parts = parts.iter().map(|p| quoted(p)).collect::<Vec<_>>().join(",");
+    let text = format!(r#"{{"parts":[{parts}],"notes":[{}],"issues":[{}],"hash":"{hash:032x}"}}"#, list(notes), list(issues));
+    Box::into_raw(Box::new(Outcome { built: built.ok(), text }))
 }
 
-/// Where the buffers of a mesh are: `out` takes positions, normals, indices, and the two counts.
+fn quoted(s: &str) -> String {
+    let mut out = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' | '\\' => out.extend(['\\', c]),
+            c if c < ' ' => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// Fills `out` with six pairs of address and length: positions, normals, UVs, indices, groups (start, count and part
+/// each) and the text. Lengths are in numbers, and in bytes for the text. A recipe that wasn't built has only that.
 ///
 /// # Safety
-/// `m` came from `build` and `out` has room for five words.
+/// `build` returned `o`, and `out` has room for twelve words.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn buffers(m: *const Mesh, out: *mut usize) {
-    let m = unsafe { &*m };
-    let words = [m.positions.as_ptr() as usize, m.normals.as_ptr() as usize, m.indices.as_ptr() as usize, m.positions.len(), m.indices.len()];
-    unsafe { std::slice::from_raw_parts_mut(out, 5) }.copy_from_slice(&words);
+pub unsafe extern "C" fn buffers(o: *const Outcome, out: *mut usize) {
+    let o = unsafe { &*o };
+    let mut words = [0; 12];
+    if let Some(m) = o.built.as_ref().map(|b| &b.mesh) {
+        words[..10].copy_from_slice(&[
+            m.positions.as_ptr() as usize,
+            m.positions.len() * 3,
+            m.normals.as_ptr() as usize,
+            m.normals.len() * 3,
+            m.uvs.as_ptr() as usize,
+            m.uvs.len() * 2,
+            m.indices.as_ptr() as usize,
+            m.indices.len(),
+            m.groups.as_ptr() as usize,
+            m.groups.len() * 3,
+        ]);
+    }
+    (words[10], words[11]) = (o.text.as_ptr() as usize, o.text.len());
+    unsafe { std::slice::from_raw_parts_mut(out, 12) }.copy_from_slice(&words);
 }
 
 /// # Safety
-/// `m` came from `build` and is not used again.
+/// `build` returned `o`, and it is not used again.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn release(m: *mut Mesh) {
-    drop(unsafe { Box::from_raw(m) });
+pub unsafe extern "C" fn release(o: *mut Outcome) {
+    drop(unsafe { Box::from_raw(o) });
 }
 
 #[cfg(feature = "cases")]
-static mut TRIS: u32 = 0;
+mod compared {
+    use crate::cases;
 
-/// Triangles in the last result.
-#[cfg(feature = "cases")]
-#[unsafe(no_mangle)]
-pub extern "C" fn tris() -> u32 {
-    unsafe { TRIS }
-}
-
-#[cfg(feature = "cases")]
-fn done(s: Solid, draw: bool) -> u64 {
-    unsafe { TRIS = s.tris.len() as u32 };
-    if draw { mesh(&s, 1.0 / recipes::METRE, 0.85).hash() } else { s.hash() }
-}
-
-#[cfg(feature = "cases")]
-#[unsafe(no_mangle)]
-pub extern "C" fn case_hash(family: u32, seed: u32) -> u64 {
-    cases::run(cases::case(family, seed as u64)).map_or(0, |r| done(r.0, false))
-}
-
-#[cfg(feature = "cases")]
-#[unsafe(no_mangle)]
-pub extern "C" fn building(floors: u32, bays: u32, whole: u32) -> u64 {
-    done(recipes::building(floors, bays, whole != 0).0, true)
-}
-
-#[cfg(feature = "cases")]
-#[unsafe(no_mangle)]
-pub extern "C" fn small() -> u64 {
-    done(recipes::small().0, true)
-}
-
-#[cfg(feature = "cases")]
-#[unsafe(no_mangle)]
-pub extern "C" fn medium(turn: f64) -> u64 {
-    done(recipes::medium(turn).0, true)
-}
-
-/// The hash of a round shape before and after the snap to the grid.
-#[cfg(feature = "cases")]
-#[unsafe(no_mangle)]
-pub extern "C" fn round_hash(seed: u32, snapped: u32) -> u64 {
-    shapes::round_hash(seed as u64, snapped != 0)
-}
-
-#[cfg(feature = "cases")]
-#[unsafe(no_mangle)]
-pub extern "C" fn boxes(n: u32) -> u32 {
-    let mut v = 0;
-    for i in 0..n {
-        let s = shapes::cuboid([1e6 + i as f64, 2e6, 3e6], &shapes::Place::HOME);
-        v += mesh(&s, 1e-6, 0.85).positions.len() as u32;
+    /// The low half of a hash; the whole of it doesn't fit through the door.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn case_hash(family: u32, seed: u32) -> u64 {
+        cases::hash(family, seed as u64)
     }
-    v
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn families() -> u32 {
+        (cases::FAMILIES.len() + cases::RECIPES.len()) as u32
+    }
 }

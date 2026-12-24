@@ -2,8 +2,10 @@
 //! results can be compared. Each family aims at one way booleans break.
 
 use crate::boolean::{Expr, Stats, evaluate};
-use crate::shapes::{Place, cuboid, cylinder, sphere};
+use crate::math::{Affine, D3};
+use crate::shapes::{Shape, Turn};
 use crate::solid::Solid;
+use std::fmt::Write;
 
 pub struct Rng(u64);
 
@@ -29,6 +31,7 @@ impl Rng {
     }
 }
 
+/// Booleans made by hand, on a grid of whole numbers.
 pub const FAMILIES: [&str; 14] = [
     "random pairs",
     "chain, one pass",
@@ -45,6 +48,23 @@ pub const FAMILIES: [&str; 14] = [
     "edge of the grid",
     "curved chain, rounded each step",
 ];
+
+fn on_grid(shape: Shape, place: &Affine) -> Solid {
+    Solid::of(&shape.source().unwrap().body(), place, 1.0, 0)
+}
+
+fn cuboid(size: D3, place: &Affine) -> Solid {
+    on_grid(Shape::Box { size, corner_radius: 0.0, segments: [1; 3] }, place)
+}
+
+fn cylinder(radius: f64, height: f64, segments: u32, place: &Affine) -> Solid {
+    on_grid(Shape::Cylinder { top: radius, bottom: radius, height, segments: [segments, 1], turn: Turn::FULL, capped: true }, place)
+}
+
+fn sphere(radius: f64, segments: u32, rings: u32, place: &Affine) -> Solid {
+    let latitude = Turn { start: 0.0, sweep: 180.0 };
+    on_grid(Shape::Sphere { radius: [radius; 3], segments: [segments, rings], turn: Turn::FULL, latitude, capped: true }, place)
+}
 
 pub enum Case {
     Once(Expr),
@@ -64,13 +84,13 @@ pub fn combine(op: u32, a: Expr, b: Expr) -> Expr {
 const MOSTLY: [u32; 5] = [0, 0, 1, 1, 2];
 
 fn turn(r: &mut Rng) -> [f64; 3] {
-    [r.range(-3.2, 3.2), r.range(-3.2, 3.2), r.range(-3.2, 3.2)]
+    [r.range(-183.0, 183.0), r.range(-183.0, 183.0), r.range(-183.0, 183.0)]
 }
 
 fn shape(r: &mut Rng, size: f64, spread: f64) -> Solid {
     let mut c = || r.range(-spread, spread);
-    let p = Place::at(c(), c(), c());
-    let p = if r.below(3) == 0 { p } else { p.turned(turn(r)) };
+    let p = Affine::at([c(), c(), c()]);
+    let p = if r.below(3) == 0 { p } else { p.after(&Affine::turned(turn(r))) };
     match r.below(3) {
         0 => cuboid([size * r.range(0.3, 1.5), size * r.range(0.3, 1.5), size * r.range(0.3, 1.5)], &p),
         1 => cylinder(size * r.range(0.2, 0.7), size * r.range(0.4, 2.0), 3 + r.below(30), &p),
@@ -87,7 +107,7 @@ fn block(r: &mut Rng, cells: u32, unit: f64) -> Solid {
         size[i] = 1.0 + r.below(cells - lo[i] as u32) as f64;
     }
     let mid = [0, 1, 2].map(|i| (lo[i] + size[i] / 2.0) * unit);
-    cuboid(size.map(|s| s * unit), &Place::at(mid[0], mid[1], mid[2]))
+    cuboid(size.map(|s| s * unit), &Affine::at(mid))
 }
 
 pub fn case(family: u32, seed: u64) -> Case {
@@ -110,7 +130,7 @@ pub fn case(family: u32, seed: u64) -> Case {
             Case::Once(x)
         }
         2 => {
-            let first = cuboid([80_000.0, 60_000.0, 70_000.0], &Place::HOME.turned(turn(r)));
+            let first = cuboid([80_000.0, 60_000.0, 70_000.0], &Affine::turned(turn(r)));
             let steps = (0..4 + r.below(8)).map(|_| (r.below(2), shape(r, 30_000.0, 35_000.0))).collect();
             Case::Steps(first, steps)
         }
@@ -124,8 +144,8 @@ pub fn case(family: u32, seed: u64) -> Case {
         4 => {
             // Two boxes that meet along one edge, and sometimes a third over the same edge.
             let s = 1000.0 + r.below(5000) as f64 * 2.0;
-            let a = cuboid([s; 3], &Place::HOME);
-            let b = cuboid([s, s, s], &Place::at(s, s, if r.below(2) == 0 { 0.0 } else { (s / 4.0).floor() }));
+            let a = cuboid([s; 3], &Affine::HOME);
+            let b = cuboid([s, s, s], &Affine::at([s, s, if r.below(2) == 0 { 0.0 } else { (s / 4.0).floor() }]));
             let x = combine(op, e(a), e(b));
             Case::Once(match r.below(2) {
                 0 => x,
@@ -134,8 +154,8 @@ pub fn case(family: u32, seed: u64) -> Case {
         }
         5 => {
             let s = 1000.0 + r.below(5000) as f64 * 2.0;
-            let a = cuboid([s; 3], &Place::HOME);
-            let b = cuboid([s; 3], &Place::at(s, s, s));
+            let a = cuboid([s; 3], &Affine::HOME);
+            let b = cuboid([s; 3], &Affine::at([s, s, s]));
             let x = combine(op, e(a), e(b));
             Case::Once(match r.below(2) {
                 0 => x,
@@ -156,17 +176,17 @@ pub fn case(family: u32, seed: u64) -> Case {
             let t = 1.0 + r.below(9) as f64;
             match r.below(3) {
                 0 => {
-                    let a = cuboid([20_000.0, 10_000.0, 2.0 * t], &Place::HOME);
+                    let a = cuboid([20_000.0, 10_000.0, 2.0 * t], &Affine::HOME);
                     once(a, shape(r, 8_000.0, 4_000.0))
                 }
                 1 => {
                     let (seg, rings) = (8 + r.below(24), 4 + r.below(12));
-                    let shell = Expr::Subtract(vec![e(sphere(20_000.0, seg, rings, &Place::HOME)), e(sphere(20_000.0 - t, seg, rings, &Place::HOME))]);
+                    let shell = Expr::Subtract(vec![e(sphere(20_000.0, seg, rings, &Affine::HOME)), e(sphere(20_000.0 - t, seg, rings, &Affine::HOME))]);
                     Case::Once(combine(1, shell, e(shape(r, 15_000.0, 15_000.0))))
                 }
                 _ => {
                     let s = 10_000.0;
-                    let room = Expr::Subtract(vec![e(cuboid([s; 3], &Place::HOME)), e(cuboid([s - 2.0 * t, s - 2.0 * t, s], &Place::at(0.0, 0.0, 2.0 * t)))]);
+                    let room = Expr::Subtract(vec![e(cuboid([s; 3], &Affine::HOME)), e(cuboid([s - 2.0 * t, s - 2.0 * t, s], &Affine::at([0.0, 0.0, 2.0 * t])))]);
                     Case::Once(combine(r.below(2), room, e(shape(r, 6_000.0, 6_000.0))))
                 }
             }
@@ -174,9 +194,9 @@ pub fn case(family: u32, seed: u64) -> Case {
         8 => {
             // Neighbours that share a face before the turn, but not exactly once snapped.
             let s = [r.range(5e3, 3e4), r.range(5e3, 3e4), r.range(5e3, 3e4)];
-            let p = Place::at(r.range(-1e4, 1e4), r.range(-1e4, 1e4), 0.0).turned(turn(r));
+            let p = Affine::at([r.range(-1e4, 1e4), r.range(-1e4, 1e4), 0.0]).after(&Affine::turned(turn(r)));
             let k = r.below(3) as usize;
-            let q = Place { at: [0, 1, 2].map(|i| p.at[i] + p.m[i][k] * s[k]), ..p };
+            let q = Affine { at: [0, 1, 2].map(|i| p.at[i] + p.column(k)[i] * s[k]), ..p };
             let mut t = s;
             for i in 0..3 {
                 if i != k && r.below(2) == 0 {
@@ -187,10 +207,10 @@ pub fn case(family: u32, seed: u64) -> Case {
         }
         9 => {
             let (size, segs, rings, kind) = (r.range(5e3, 4e4), 3 + r.below(24), 2 + r.below(12), r.below(3));
-            let by = [1e-4, 1e-5, 1e-6, 1e-7][r.below(4) as usize];
+            let by = [1e-4, 1e-5, 1e-6, 1e-7][r.below(4) as usize] * 57.3;
             let t = turn(r);
             let mk = |t: [f64; 3], at: f64| {
-                let p = Place::at(at, 0.0, 0.0).turned(t);
+                let p = Affine::at([at, 0.0, 0.0]).after(&Affine::turned(t));
                 match kind {
                     0 => cuboid([size, size * 0.7, size * 1.2], &p),
                     1 => cylinder(size * 0.5, size, segs, &p),
@@ -201,13 +221,13 @@ pub fn case(family: u32, seed: u64) -> Case {
         }
         10 => {
             let (rad, n) = (r.range(3e3, 2e4).floor(), 4 * (1 + r.below(12)));
-            let a = cylinder(rad, 20_000.0, n, &Place::HOME);
+            let a = cylinder(rad, 20_000.0, n, &Affine::HOME);
             let b = match r.below(5) {
-                0 => cylinder(rad, 10_000.0, n, &Place::at(0.0, 15_000.0, 0.0)),
-                1 => cylinder((rad * 0.8).floor(), 20_000.0, n, &Place::HOME),
-                2 => cuboid([2.0 * rad, 10_000.0, 2.0 * rad], &Place::at(0.0, 15_000.0, 0.0)),
-                3 => cylinder(rad, 20_000.0, n, &Place::at(2.0 * rad, 0.0, 0.0)),
-                _ => sphere(rad, n, 2 * (1 + r.below(6)), &Place::at(0.0, 10_000.0, 0.0)),
+                0 => cylinder(rad, 10_000.0, n, &Affine::at([0.0, 15_000.0, 0.0])),
+                1 => cylinder((rad * 0.8).floor(), 20_000.0, n, &Affine::HOME),
+                2 => cuboid([2.0 * rad, 10_000.0, 2.0 * rad], &Affine::at([0.0, 15_000.0, 0.0])),
+                3 => cylinder(rad, 20_000.0, n, &Affine::at([2.0 * rad, 0.0, 0.0])),
+                _ => sphere(rad, n, 2 * (1 + r.below(6)), &Affine::at([0.0, 10_000.0, 0.0])),
             };
             once(a, b)
         }
@@ -229,17 +249,17 @@ pub fn case(family: u32, seed: u64) -> Case {
             match seed % 2 {
                 0 => {
                     let (a, by) = place(shape(r2, 1e6, 2e5));
-                    once(a.moved(by), shape(r2, 1e6, 8e5).moved(by))
+                    once(moved(a, by), moved(shape(r2, 1e6, 8e5), by))
                 }
                 _ => once(shape(r2, 3.5e7, 5e6), shape(r2, 3.5e7, 1e7)),
             }
         }
         _ => {
-            let first = sphere(50_000.0, 24, 12, &Place::HOME);
+            let first = sphere(50_000.0, 24, 12, &Affine::HOME);
             let steps = (0..3 + r.below(5))
                 .map(|_| {
                     let c = [r.range(-4e4, 4e4), r.range(-4e4, 4e4), r.range(-4e4, 4e4)];
-                    let p = Place::at(c[0], c[1], c[2]).turned(turn(r));
+                    let p = Affine::at([c[0], c[1], c[2]]).after(&Affine::turned(turn(r)));
                     let s = if r.below(2) == 0 { sphere(r.range(1e4, 2.5e4), 16, 8, &p) } else { cylinder(r.range(5e3, 1.5e4), 1.2e5, 20, &p) };
                     (r.below(2), s)
                 })
@@ -265,4 +285,189 @@ pub fn run(case: Case) -> Result<(Solid, Stats), &'static str> {
             Ok(at)
         }
     }
+}
+
+fn moved(mut s: Solid, by: [i32; 3]) -> Solid {
+    s.verts.iter_mut().for_each(|v| (0..3).for_each(|k| v[k] += by[k]));
+    s
+}
+
+/// Whole recipes, one family for each thing the hand-made cases don't reach.
+pub const RECIPES: [&str; 7] =
+    ["every shape, any scale", "flush arrays", "touching rings", "mirrored halves", "copies along a curve", "steps used twice", "looks"];
+
+/// Two decimals, as people write: so numbers often agree.
+fn n(v: f64) -> f64 {
+    (v * 100.0).round() / 100.0
+}
+
+fn point(r: &mut Rng, spread: f64) -> String {
+    format!("[{},{},{}]", n(r.range(-spread, spread)), n(r.range(-spread, spread)), n(r.range(-spread, spread)))
+}
+
+fn outline(r: &mut Rng, size: f64, holes: bool) -> String {
+    let s = n(size);
+    match r.below(5 + holes as u32) {
+        0 => format!(r#"{{"circle":{s},"segments":{}}}"#, 3 + r.below(16)),
+        1 => format!(r#"{{"circle":[{s},{}],"segments":12}}"#, n(size * 0.6)),
+        2 => format!(r#"{{"rect":[{s},{}],"cornerRadius":{},"segments":3}}"#, n(size * 1.4), n(size * 0.2)),
+        3 => format!("[[0,0],[{s},0],[{s},{0}],[{0},{0}],[{0},{s}],[0,{s}]]", n(size * 0.4)),
+        4 => format!(r#"{{"points":[[-{s},0],[0,-{s}],[{s},0],[0,{s}]],"smooth":true,"segments":4}}"#),
+        _ => format!(r#"[{{"rect":[{0},{0}]}},{{"circle":{1},"segments":10}}]"#, n(size * 2.0), n(size * 0.6)),
+    }
+}
+
+fn any_shape(r: &mut Rng, s: f64) -> String {
+    let mut v = |lo: f64, hi: f64| n(s * r.range(lo, hi)).max(0.01);
+    let (a, b, c) = (v(0.4, 1.4), v(0.4, 1.4), v(0.4, 1.4));
+    let seg = 3 + r.below(18);
+    match r.below(16) {
+        0 | 1 => format!(r#""op":"box","size":[{a},{b},{c}]"#),
+        2 => format!(r#""op":"box","size":[{a},{b},{c}],"cornerRadius":{}"#, n(s * 0.1)),
+        3 => format!(r#""op":"sphere","radius":{a},"segments":[{seg},{}]"#, 3 + r.below(8)),
+        4 => format!(r#""op":"sphere","radius":[{a},{b},{c}],"segments":[12,6],"startAngle":20,"sweep":{},"latitudeSweep":{}"#, 90 + r.below(200), 60 + r.below(100)),
+        5 => format!(r#""op":"cylinder","radius":{a},"height":{b},"segments":{seg}"#),
+        6 => format!(r#""op":"cylinder","radius":[{a},{c}],"height":{b},"segments":{seg},"sweep":{}"#, 45 + r.below(300)),
+        7 => format!(r#""op":"cone","radius":{a},"height":{b},"segments":{seg}"#),
+        8 => format!(r#""op":"torus","radius":{a},"thickness":{},"segments":[6,{seg}]"#, n(a * 0.4)),
+        9 => format!(r#""op":"capsule","radius":{},"height":{b},"segments":[8,3]"#, n(a * 0.5)),
+        10 => format!(r#""op":"polyhedron","shape":"{}","radius":{a}"#, ["tetrahedron", "octahedron", "icosahedron", "dodecahedron"][r.below(4) as usize]),
+        11 => format!(r#""op":"lathe","points":[[0,-{b}],[{a},-{b}],[{0},0],[{c},{b}],[0,{b}]],"segments":{seg}"#, n(a * 0.4)),
+        12 => format!(r#""op":"extrude","outline":{},"depth":{b}"#, outline(r, a, true)),
+        13 => format!(r#""op":"extrude","outline":{},"depth":{b},"bevel":{}"#, outline(r, a, true), n(s * 0.05)),
+        14 => format!(
+            r#""op":"sweep","outline":{},"path":[[0,0,0],[{a},0,{b}],[{a},{b},{}]],"smooth":{},"segments":6,"twist":{}"#,
+            [r#"{"circle":0.15,"segments":6}"#, r#"{"rect":[0.2,0.3]}"#][r.below(2) as usize],
+            n(b + c),
+            r.below(2) == 0,
+            r.below(90)
+        ),
+        _ => format!(
+            r#""op":"loft","sections":[{{"outline":{}}},{{"outline":{{"circle":{b},"segments":9}},"at":[0,0,{a}]}},{{"outline":{{"rect":[{c},{b}]}},"at":[0.1,0,{}],"turn":[10,0,20]}}],"smooth":{},"segments":3"#,
+            outline(r, a, false),
+            n(a * 2.2),
+            r.below(2) == 0
+        ),
+    }
+}
+
+fn placed(r: &mut Rng, spread: f64) -> String {
+    let mut out = format!(r#","at":{}"#, point(r, spread));
+    if r.below(2) == 0 {
+        let turn = if r.below(2) == 0 { [r.below(4) * 90, r.below(4) * 90, r.below(4) * 90] } else { [r.below(360), r.below(360), r.below(360)] };
+        write!(out, r#","turn":{turn:?}"#).unwrap();
+    }
+    match r.below(5) {
+        0 => write!(out, r#","scale":[{},{},{}]"#, n(r.range(0.3, 2.0)), n(r.range(0.3, 2.0)), -n(r.range(0.3, 2.0))).unwrap(),
+        1 => write!(out, r#","scale":{}"#, n(r.range(0.5, 1.5))).unwrap(),
+        2 => out.push_str(r#","mirror":"x""#),
+        _ => {}
+    }
+    out
+}
+
+const OPS: [&str; 5] = ["union", "union", "subtract", "subtract", "intersect"];
+
+fn joined(op: &str, of: &[String]) -> String {
+    let quoted: Vec<String> = of.iter().map(|n| format!("\"{n}\"")).collect();
+    match op {
+        "subtract" => format!(r#""op":"subtract","from":{},"cut":[{}]"#, quoted[0], quoted[1..].join(",")),
+        _ => format!(r#""op":"{op}","of":[{}]"#, quoted.join(",")),
+    }
+}
+
+pub fn recipe(family: u32, seed: u64) -> String {
+    let r = &mut Rng::new(seed * 64 + 32 + family as u64);
+    let mut nodes: Vec<(String, String)> = Vec::new();
+    let mut put = |name: &str, body: String| {
+        nodes.push((name.into(), body));
+        name.to_string()
+    };
+    match family {
+        0 => {
+            let count = 2 + r.below(4);
+            let of: Vec<String> = (0..count).map(|i| put(&format!("s{i}"), any_shape(r, 1.0) + &placed(r, 0.8))).collect();
+            let inner = put("inner", joined(OPS[r.below(5) as usize], &of[..2]) + &placed(r, 0.3));
+            let mut all = vec![inner];
+            all.extend_from_slice(&of[2..]);
+            put("root", if all.len() > 1 { joined(OPS[r.below(5) as usize], &all) } else { joined("union", &all) });
+        }
+        1 => {
+            // Bays as wide as their step, which is often a number the grid doesn't have.
+            let (w, h) = (r.range(1.0, 3.0) / [1.0, 3.0, 7.0][r.below(3) as usize], n(r.range(0.5, 2.0)));
+            put("wall", format!(r#""op":"box","size":[{w},{h},0.3]"#));
+            put("hole", any_shape(r, w * 0.5) + &format!(r#","at":[{},0,0]"#, if r.below(3) == 0 { w / 2.0 } else { 0.0 }));
+            put("bay", joined("subtract", &["wall".into(), "hole".into()]));
+            put("row", format!(r#""op":"array","of":"bay","count":{},"step":[{w},0,0]"#, 2 + r.below(4)));
+            let turn = if r.below(2) == 0 { r#","turn":[0,37,11]"# } else { "" };
+            put("floors", format!(r#""op":"array","of":"row","count":{},"step":[0,{h},0]{turn}"#, 1 + r.below(3)));
+            put("extra", any_shape(r, 0.7) + &placed(r, 1.0));
+            put("root", joined(["union", "subtract"][r.below(2) as usize], &["floors".into(), "extra".into()]));
+        }
+        2 => {
+            let count = 3 + r.below(8);
+            put("tooth", any_shape(r, 0.5) + &format!(r#","at":[{},0,0]"#, n(r.range(0.2, 1.5))));
+            put("cut", any_shape(r, 0.3) + &format!(r#","at":[{},0.1,0]"#, n(r.range(0.2, 1.5))));
+            put("one", joined("subtract", &["tooth".into(), "cut".into()]));
+            let part = [r#""#, r#","sweep":200"#, r#","rise":0.2,"sweep":540"#][r.below(3) as usize];
+            put("ring", format!(r#""op":"radial","of":"one","count":{count}{part}"#));
+            put("hub", format!(r#""op":"cylinder","radius":{},"height":0.6,"segments":{count}"#, n(r.range(0.3, 1.0))));
+            put("root", joined(OPS[r.below(4) as usize], &["hub".into(), "ring".into()]));
+        }
+        3 => {
+            let axis = ["x", "y", "z"][r.below(3) as usize];
+            put("half", any_shape(r, 1.0) + &placed(r, 0.5));
+            put("bite", any_shape(r, 0.6) + &placed(r, 0.8));
+            put("cut", joined("subtract", &["half".into(), "bite".into()]));
+            put("both", format!(r#""op":"mirror","of":"cut","axis":"{axis}","offset":{}"#, n(r.range(-0.6, 0.6))) + &placed(r, 0.2));
+            put("again", format!(r#""op":"mirror","of":"both","axis":"{}","join":{}"#, ["x", "y"][r.below(2) as usize], r.below(3) > 0));
+            put("root", joined("union", &["again".into()]));
+        }
+        4 => {
+            put("bead", any_shape(r, 0.4));
+            put("hole", any_shape(r, 0.25) + &placed(r, 0.2));
+            put("cut", joined("subtract", &["bead".into(), "hole".into()]));
+            let path: Vec<String> = (0..3 + r.below(3)).map(|_| point(r, 1.5)).collect();
+            let (smooth, closed) = (r.below(2) == 0, r.below(2) == 0);
+            let align = ["upright", "path", "none"][r.below(3) as usize];
+            put("chain", format!(r#""op":"along","of":"cut","path":[{}],"count":{},"smooth":{smooth},"closed":{closed},"align":"{align}""#, path.join(","), 2 + r.below(8)));
+            put("extra", any_shape(r, 1.0));
+            put("root", joined(OPS[r.below(4) as usize], &["extra".into(), "chain".into()]));
+        }
+        5 => {
+            // Each step uses any two before it, so parts are copied into themselves over and over.
+            let mut names: Vec<String> = (0..3).map(|i| put(&format!("s{i}"), any_shape(r, 0.8) + &placed(r, 0.6))).collect();
+            for i in 0..2 + r.below(3) {
+                let pick = [0, 1].map(|_| names[r.below(names.len() as u32) as usize].clone());
+                let body = match r.below(4) {
+                    0 => format!(r#""op":"copy","of":"{}""#, pick[0]),
+                    1 => joined("group", &pick),
+                    _ => joined(OPS[r.below(5) as usize], &pick),
+                };
+                names.push(put(&format!("j{i}"), body + &placed(r, 0.5)));
+            }
+            put("root", joined("union", &names[names.len() - 2..]));
+        }
+        _ => {
+            let looks = ["", r#","uv":"box""#, r#","uv":{"map":"cylinder","size":[1,0.5]}"#, r#","uv":{"map":"plane","axis":"y","size":2}"#, r#","crease":40"#, r#","crease":180,"uv":"box""#];
+            let look = |r: &mut Rng| format!(r#"{},"part":"p{}""#, looks[r.below(6) as usize], r.below(4));
+            put("a", any_shape(r, 1.0) + &look(r));
+            put("b", any_shape(r, 0.6) + &placed(r, 0.8) + &look(r));
+            put("c", any_shape(r, 0.6) + &placed(r, 1.6) + &look(r));
+            let l = look(r);
+            put("cut", joined(OPS[r.below(4) as usize], &["a".into(), "b".into()]) + &l);
+            put("root", joined(["union", "group"][r.below(2) as usize], &["cut".into(), "c".into()]));
+        }
+    }
+    let body: Vec<String> = nodes.iter().map(|(n, b)| format!(r#""{n}":{{{b}}}"#)).collect();
+    format!(r#"{{"v":1,"root":"root","nodes":{{{}}}}}"#, body.join(","))
+}
+
+/// Of what a case makes: the hand-made families first, then the recipes.
+pub fn hash(family: u32, seed: u64) -> u64 {
+    let made = match family as usize {
+        f if f < FAMILIES.len() => run(case(family, seed)).ok().map(|r| r.0.hash()),
+        f => crate::build(&recipe((f - FAMILIES.len()) as u32, seed)).ok().map(|b| b.mesh.hash() ^ b.hash),
+    };
+    made.unwrap_or(0) as u64
 }

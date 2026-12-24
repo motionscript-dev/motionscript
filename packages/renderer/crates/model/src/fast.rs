@@ -39,19 +39,31 @@ impl Hasher for Mix {
 
 pub type FastMap<K, V> = HashMap<K, V, BuildHasherDefault<Mix>>;
 
-/// FNV-1a.
-pub struct Fnv(pub u64);
+/// FNV-1a, in 128 bits: a hash names a recipe or a mesh, so two must never share one.
+#[derive(Clone)]
+pub struct Fnv(pub u128);
 
 impl Default for Fnv {
     fn default() -> Self {
-        Fnv(0xcbf29ce484222325)
+        Fnv(0x6c62272e07bb014262b821756295c58d)
     }
 }
 
 impl Fnv {
-    pub fn word(&mut self, v: u32) {
-        for b in v.to_le_bytes() {
-            self.0 = (self.0 ^ b as u64).wrapping_mul(0x100000001b3);
+    pub fn bytes(&mut self, bytes: &[u8]) {
+        for b in bytes {
+            self.0 = (self.0 ^ *b as u128).wrapping_mul(0x0000000001000000000000000000013B);
         }
+    }
+    pub fn word(&mut self, v: u32) {
+        self.bytes(&v.to_le_bytes());
+    }
+    /// Zero has one sign.
+    pub fn number(&mut self, v: f64) {
+        self.bytes(&(v + 0.0).to_bits().to_le_bytes());
+    }
+    pub fn text(&mut self, s: &str) {
+        self.word(s.len() as u32);
+        self.bytes(s.as_bytes());
     }
 }

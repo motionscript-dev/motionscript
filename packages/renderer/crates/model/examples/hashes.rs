@@ -1,17 +1,9 @@
-//! Prints what `scripts/model-compare.mjs` prints for the WASM build. `cases` hashes a boolean per line, `round` the round shapes.
-use ms_model::{cases, shapes};
+//! Prints what `scripts/model-compare.mjs` compares the WASM build with: a line for each case of each family.
+use ms_model::cases::{FAMILIES, RECIPES, hash};
+
 fn main() {
-    let a: Vec<String> = std::env::args().skip(1).collect();
-    let n: u64 = a[1].parse().unwrap();
-    if a[0] == "round" {
-        for s in 0..n {
-            println!("{s} {:016x} {:016x}", shapes::round_hash(s, false), shapes::round_hash(s, true));
-        }
-        return;
-    }
-    for f in 0..cases::FAMILIES.len() as u32 {
-        for s in 0..n {
-            println!("{f} {s} {:016x}", cases::run(cases::case(f, s)).map_or(0, |r| r.0.hash()));
-        }
+    let count: u64 = std::env::args().nth(1).and_then(|n| n.parse().ok()).unwrap_or(20);
+    for f in 0..(FAMILIES.len() + RECIPES.len()) as u32 {
+        (0..count).for_each(|s| println!("{f} {s} {:016x}", hash(f, s)));
     }
 }

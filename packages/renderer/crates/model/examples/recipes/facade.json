@@ -1,0 +1,23 @@
+{
+  "v": 1,
+  "root": "facade",
+  "nodes": {
+    "wall": { "op": "box", "size": [2.4, 3, 0.3], "part": "wall", "uv": { "map": "box", "size": 1 } },
+    "opening": { "op": "box", "size": [1.2, 1.7, 1], "at": [0, 0.1, 0], "part": "reveal" },
+    "arch": { "op": "cylinder", "radius": 0.6, "height": 1, "segments": 48, "turn": [90, 0, 0], "at": [0, 0.95, 0], "part": "reveal" },
+    "joint": { "op": "box", "size": [3, 0.03, 0.04], "at": [0, -1.485, 0.15] },
+    "bay": { "op": "subtract", "from": "wall", "cut": ["opening", "arch", "joint"] },
+    "sill": { "op": "box", "size": [1.4, 0.1, 0.3], "at": [0, -0.8, 0.15], "part": "stone" },
+    "frameOuter": { "op": "union", "of": ["opening", "arch"], "scale": [1, 1, 0.08], "part": "frame" },
+    "frameInner": { "op": "copy", "of": "frameOuter", "scale": [0.86, 0.9, 3], "at": [0, 0.02, 0], "part": "frame" },
+    "bar": { "op": "box", "size": [0.06, 2.4, 0.06], "at": [0, 0.35, 0], "part": "frame" },
+    "barInside": { "op": "intersect", "of": ["bar", "opening"], "part": "frame" },
+    "frame": { "op": "subtract", "from": "frameOuter", "cut": ["frameInner"] },
+    "glass": { "op": "copy", "of": "frameOuter", "scale": [0.9, 0.93, 0.2], "at": [0, 0.02, 0], "part": "glass" },
+    "window": { "op": "group", "of": ["bay", "sill", "frame", "glass", "barInside"] },
+    "row": { "op": "array", "of": "window", "count": 5, "step": [2.4, 0, 0] },
+    "floors": { "op": "array", "of": "row", "count": 3, "step": [0, 3, 0] },
+    "cornice": { "op": "extrude", "outline": [[0, 0], [0.25, 0], [0.3, 0.12], [0.45, 0.18], [0.5, 0.35], [0, 0.35]], "depth": 12, "turn": [0, -90, 0], "at": [4.8, 7.5, -0.15], "part": "stone" },
+    "facade": { "op": "group", "of": ["floors", "cornice"], "at": [-4.8, -3, 0] }
+  }
+}

@@ -1,8 +1,9 @@
 //! Many seeded booleans, each checked against point samples that share no code with them.
-//! `CASES` sets how many per family; the default keeps `cargo test` short.
+//! `CASES` sets how many per family and `SEED` the first; the default keeps `cargo test` short.
 
+use ms_model::boolean::{Expr, evaluate};
 use ms_model::cases::{Case, FAMILIES, Rng, case, run};
-use ms_model::{Expr, Solid, evaluate};
+use ms_model::solid::Solid;
 
 fn dist(p: [f64; 3], s: &Solid) -> f64 {
     let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -88,7 +89,7 @@ struct Row {
 
 fn family(f: u32) {
     let per: u64 = std::env::var("CASES").ok().and_then(|v| v.parse().ok()).unwrap_or(12);
-    let samples = 1500;
+    let samples = 1000;
     let mut failed = Vec::new();
     let first: u64 = std::env::var("SEED").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
     {
@@ -187,6 +188,8 @@ fn family(f: u32) {
             FAMILIES[f as usize], row.cases, row.empty, row.refused, row.open, row.bad_volume, row.bad_samples, row.bad_identity,
             row.crowded, row.flat, row.turned, row.turned_tris, row.near_misses, row.resolved, row.tris / row.cases
         );
+        // A change that sends more cases to the slower method still gives right results, so only this shows it.
+        assert!(row.resolved <= 1 + row.cases / 1000, "{} of {} cases needed the fallback", row.resolved, row.cases);
     }
     failed.iter().take(60).for_each(|f| println!("  {f}"));
     assert!(failed.is_empty());

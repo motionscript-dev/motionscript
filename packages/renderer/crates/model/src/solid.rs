@@ -2,6 +2,11 @@
 
 use crate::exact::{LIMIT, Plane, V3};
 use crate::fast::{FastMap, Fnv};
+use crate::math::{Affine, D3, atan2, len};
+use crate::shapes::Body;
+
+/// Set in a triangle's surface when a cut left it facing against the shape it came from.
+pub const FLIPPED: u32 = 1 << 31;
 
 /// Closed: every triangle edge is matched by as many running the other way.
 /// Edges may be shared by more than two triangles where parts touch, and a
@@ -11,8 +16,29 @@ pub struct Solid {
     pub verts: Vec<V3>,
     /// Counter-clockwise from outside.
     pub tris: Vec<[u32; 3]>,
-    /// One per triangle: which face of which shape it came from.
+    /// One per triangle: which facet of which shape it came from, and `FLIPPED`.
     pub surface: Vec<u32>,
+}
+
+/// Whether every edge is matched by as many running the other way.
+pub fn balanced(tris: &[[u32; 3]]) -> bool {
+    let mut edges: FastMap<(u32, u32), i32> = FastMap::default();
+    for t in tris {
+        for k in 0..3 {
+            let (a, b) = (t[k], t[(k + 1) % 3]);
+            *edges.entry((a.min(b), a.max(b))).or_default() += if a < b { 1 } else { -1 };
+        }
+    }
+    edges.values().all(|n| *n == 0)
+}
+
+/// The nearest point of the grid.
+pub fn snap(p: D3, unit: f64) -> V3 {
+    p.map(|v| round(v / unit))
+}
+
+pub(crate) fn round(v: f64) -> i32 {
+    (v + 0.5).floor() as i32
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -25,6 +51,16 @@ pub struct Check {
 }
 
 impl Solid {
+    /// A shape on the grid, its facet n as surface `base + n`. Corners are shared, so it stays closed wherever they snap.
+    pub fn of(body: &Body, place: &Affine, unit: f64, base: u32) -> Solid {
+        let turned = (body.volume() < 0.0) != (place.det() < 0.0);
+        Solid {
+            verts: body.points.iter().map(|p| snap(place.point(*p), unit)).collect(),
+            tris: body.tris.iter().map(|&[a, b, c]| if turned { [a, c, b] } else { [a, b, c] }).collect(),
+            surface: body.facets.iter().map(|f| f + base).collect(),
+        }
+    }
+
     pub fn corners(&self, t: usize) -> [V3; 3] {
         self.tris[t].map(|v| self.verts[v as usize])
     }
@@ -49,14 +85,7 @@ impl Solid {
     }
 
     pub fn closed(&self) -> bool {
-        let mut edges: FastMap<(u32, u32), i32> = FastMap::default();
-        for t in &self.tris {
-            for k in 0..3 {
-                let (a, b) = (t[k], t[(k + 1) % 3]);
-                *edges.entry((a.min(b), a.max(b))).or_default() += if a < b { 1 } else { -1 };
-            }
-        }
-        edges.values().all(|n| *n == 0)
+        balanced(&self.tris)
     }
 
     /// Six times the volume, exactly.
@@ -79,7 +108,7 @@ impl Solid {
                 let v = self.corners(t);
                 let e = |a: usize, i: usize| v[a][i] as f64 - v[0][i] as f64;
                 let c = |i: usize, j: usize| e(1, i) * e(2, j) - e(1, j) * e(2, i);
-                (c(1, 2).powi(2) + c(2, 0).powi(2) + c(0, 1).powi(2)).sqrt() / 2.0
+                len([c(1, 2), c(2, 0), c(0, 1)]) / 2.0
             })
             .sum()
     }
@@ -94,36 +123,18 @@ impl Solid {
             let [a, b, c] = &v;
             let det = a[0] * (b[1] * c[2] - b[2] * c[1]) + a[1] * (b[2] * c[0] - b[0] * c[2]) + a[2] * (b[0] * c[1] - b[1] * c[0]);
             let den = l[0] * l[1] * l[2] + dot(a, b) * l[2] + dot(b, c) * l[0] + dot(c, a) * l[1];
-            sum += 2.0 * det.atan2(den);
+            sum += 2.0 * atan2(det, den);
         }
         sum / (4.0 * std::f64::consts::PI)
     }
 
     /// Of the vertices and indices, as bytes, so it is the same on every machine or not at all.
-    pub fn hash(&self) -> u64 {
+    pub fn hash(&self) -> u128 {
         let mut h = Fnv::default();
         self.verts.iter().flatten().for_each(|v| h.word(*v as u32));
         self.tris.iter().flatten().for_each(|v| h.word(*v));
         self.surface.iter().for_each(|v| h.word(*v));
         h.0
-    }
-
-    pub fn moved(&self, by: V3) -> Solid {
-        let mut s = self.clone();
-        for v in &mut s.verts {
-            for i in 0..3 {
-                v[i] += by[i];
-            }
-        }
-        s
-    }
-
-    /// Side by side, without a boolean: for parts known to be apart.
-    pub fn append(&mut self, o: &Solid) {
-        let base = self.verts.len() as u32;
-        self.verts.extend_from_slice(&o.verts);
-        self.tris.extend(o.tris.iter().map(|t| t.map(|v| v + base)));
-        self.surface.extend_from_slice(&o.surface);
     }
 
     pub fn in_range(&self) -> bool {

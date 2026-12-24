@@ -21,7 +21,7 @@
 use crate::bvh::{Aabb, Bvh};
 use crate::exact::{APPROX, Dir, Plane, Point, V3};
 use crate::fast::FastMap;
-use crate::solid::Solid;
+use crate::solid::{FLIPPED, Solid};
 use crate::triangulate::{Edge, triangulate};
 use std::borrow::Cow;
 
@@ -53,7 +53,14 @@ pub struct Stats {
     pub turned: usize,
     /// Corners that met another when rounded.
     pub welded: usize,
+    /// Small steps taken, about 10 ns each.
+    pub work: u64,
 }
+
+/// `Stats::work` one boolean may take, so that a thousand solids in one place end in an error and not in a hang: some
+/// ten seconds natively. A building of 185,000 triangles takes a twentieth of it.
+const MOST_WORK: u64 = 1_000_000_000;
+pub const TOO_MANY: &str = "too many surfaces overlap here; use fewer segments, or combine fewer parts in one step";
 
 #[derive(Clone, Copy, PartialEq)]
 enum Op {
@@ -379,13 +386,16 @@ impl Pieces {
         Pieces { points: t.v.map(Point::grid).to_vec(), planes: edges.to_vec(), nodes: vec![Node::Leaf(whole)] }
     }
 
-    fn cut(&mut self, base: &Plane, cut: Cut, stack: &mut Vec<u32>) {
+    /// Returns how many nodes it looked at.
+    fn cut(&mut self, base: &Plane, cut: Cut, stack: &mut Vec<u32>) -> u64 {
+        let mut seen = 0;
         let id = self.planes.len() as u32;
         self.planes.push(cut.plane);
         let [e0, e1] = &cut.ends;
         stack.clear();
         stack.push(0);
         while let Some(n) = stack.pop() {
+            seen += 1;
             let poly = match &self.nodes[n as usize] {
                 Node::Split { plane, below, above } => {
                     let p = &self.planes[*plane as usize];
@@ -439,6 +449,7 @@ impl Pieces {
             self.nodes.push(Node::Leaf(above));
             self.nodes[n as usize] = Node::Split { plane: id, below: at, above: at + 1 };
         }
+        seen
     }
 }
 
@@ -611,7 +622,9 @@ impl Arrangement<'_> {
         let mut below_twins = 0;
         let carry = self.mode == Mode::Carry;
         let tris = &self.tris;
+        let mut asked = 0;
         self.forest.ray(&at, k, stack, |c| {
+            asked += 1;
             let tri = &tris[c as usize];
             let out = tri.plane.n[k].signum() as i32;
             if !first || out == 0 {
@@ -651,6 +664,7 @@ impl Arrangement<'_> {
                 hits[at].2 += out;
             }
         });
+        self.stats.work += 50 + asked * 3 + (hits.len() * hits.len()) as u64;
         if carry {
             return self.carried(t, &hits, below_twins);
         }
@@ -762,9 +776,23 @@ fn remove_flat(s: &mut Solid) {
     s.tris.retain(|t| t[0] != t[1]);
 }
 
+/// The solid without triangles that have no area.
+pub fn without_flats(s: &Solid) -> Cow<'_, Solid> {
+    if (0..s.tris.len()).all(|t| Plane::of(&s.corners(t)).is_some()) {
+        return Cow::Borrowed(s);
+    }
+    let mut s = s.clone();
+    weld(&mut s);
+    remove_flat(&mut s);
+    Cow::Owned(s)
+}
+
 pub fn evaluate(expr: &Expr) -> Result<(Solid, Stats), &'static str> {
     let carried = evaluate_in(expr, Mode::Carry).and_then(|r| if r.0.closed() { Ok(r) } else { Err("open edges") });
     carried.or_else(|why| {
+        if why == TOO_MANY {
+            return Err(why);
+        }
         let (s, stats) = evaluate_in(expr, Mode::Resolve)?;
         Ok((s, Stats { resolved: Some(why), ..stats }))
     })
@@ -778,19 +806,7 @@ pub fn evaluate_in(expr: &Expr, mode: Mode) -> Result<(Solid, Stats), &'static s
     let mut tris: Vec<Tri> = Vec::new();
     let mut base = 0;
     // Snapping can flatten a triangle of a shape only a few units across.
-    let solids: Vec<Cow<Solid>> = solids
-        .into_iter()
-        .map(|s| {
-            let flat = carry && (0..s.tris.len()).any(|t| Plane::of(&s.corners(t)).is_none());
-            if !flat {
-                return Cow::Borrowed(s);
-            }
-            let mut s = s.clone();
-            weld(&mut s);
-            remove_flat(&mut s);
-            Cow::Owned(s)
-        })
-        .collect();
+    let solids: Vec<Cow<Solid>> = solids.into_iter().map(|s| if carry { without_flats(s) } else { Cow::Borrowed(s) }).collect();
     for (operand, s) in solids.iter().enumerate() {
         if !s.in_range() {
             return Err("a corner is outside the grid");
@@ -839,6 +855,10 @@ pub fn evaluate_in(expr: &Expr, mode: Mode) -> Result<(Solid, Stats), &'static s
         near.clear();
         let own = arr.tris[t].operand;
         arr.forest.query(&boxes[t], &mut stack, |o| carry && o == own, |c| near.push(c));
+        arr.stats.work += 10 * near.len() as u64;
+        if arr.stats.work > MOST_WORK {
+            return Err(TOO_MANY);
+        }
         if near.is_empty() {
             clean.push(t as u32);
             continue;
@@ -875,12 +895,18 @@ pub fn evaluate_in(expr: &Expr, mode: Mode) -> Result<(Solid, Stats), &'static s
         cuts.sort_by_key(|c| c.0);
         let mut pieces = Pieces::new(tri, edges);
         for (_, cut) in cuts {
-            pieces.cut(&tri.plane, cut, &mut stack2);
+            arr.stats.work += 5 * pieces.cut(&tri.plane, cut, &mut stack2);
+            if arr.stats.work > MOST_WORK {
+                return Err(TOO_MANY);
+            }
         }
         let mut line_ids = vec![NONE; pieces.planes.len()];
         for node in &pieces.nodes {
             let Node::Leaf(poly) = node else { continue };
             arr.stats.pieces += 1;
+            if arr.stats.work > MOST_WORK {
+                return Err(TOO_MANY);
+            }
             let n = poly.corners.len();
             let plane = &arr.tris[t].plane;
             let dir = |e: (u32, bool), s: i128| Dir::cross(&pieces.planes[e.0 as usize], plane, if e.1 { -s } else { s });
@@ -912,7 +938,7 @@ pub fn evaluate_in(expr: &Expr, mode: Mode) -> Result<(Solid, Stats), &'static s
     }
 
     // Triangles nothing touches stand or fall with their neighbours, so one ray settles each patch.
-    let mut whole: Vec<([u32; 3], u32)> = Vec::new();
+    let mut whole: Vec<([u32; 3], u32, bool)> = Vec::new();
     {
         let mut sides: FastMap<(u32, u32), (u32, u32)> = FastMap::default();
         for (i, t) in arr.tris.iter().enumerate() {
@@ -1012,7 +1038,7 @@ pub fn evaluate_in(expr: &Expr, mode: Mode) -> Result<(Solid, Stats), &'static s
                 if flip {
                     ids.swap(1, 2);
                 }
-                (0..times).for_each(|_| whole.push((ids, t)));
+                (0..times).for_each(|_| whole.push((ids, t, flip)));
             }
         }
     }
@@ -1020,7 +1046,7 @@ pub fn evaluate_in(expr: &Expr, mode: Mode) -> Result<(Solid, Stats), &'static s
     // A solid's own corner may lie on its own edge. An edge that a whole triangle keeps must stay whole for all.
     let mut fixed: FastMap<(u32, u32), ()> = FastMap::default();
     if carry {
-        for (t, _) in &whole {
+        for (t, ..) in &whole {
             (0..3).for_each(|e| _ = fixed.insert((t[e].min(t[(e + 1) % 3]), t[e].max(t[(e + 1) % 3])), ()));
         }
     }
@@ -1166,12 +1192,12 @@ pub fn evaluate_in(expr: &Expr, mode: Mode) -> Result<(Solid, Stats), &'static s
         out.tris.push(t);
         out.surface.push(surface);
     };
-    for (t, i) in whole {
-        emit(t, arr.tris[i as usize].surface, None);
+    for (t, i, flip) in whole {
+        emit(t, arr.tris[i as usize].surface ^ if flip { FLIPPED } else { 0 }, None);
     }
     for (t, g) in filled {
         let g = &groups[g as usize];
-        emit(t, g.surface, Some((&arr.tris[g.tri as usize].plane, g.flip)));
+        emit(t, g.surface ^ if g.flip { FLIPPED } else { 0 }, Some((&arr.tris[g.tri as usize].plane, g.flip)));
     }
     remove_flat(&mut out);
     stats.welded = welded;

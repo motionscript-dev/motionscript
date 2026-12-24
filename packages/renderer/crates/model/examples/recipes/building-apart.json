@@ -1,0 +1,22 @@
+{
+  "v": 1,
+  "root": "building",
+  "nodes": {
+    "outer": { "op": "box", "size": [51, 102.5, 51], "at": [0, 51.25, 0], "part": "wall" },
+    "inner": { "op": "box", "size": [50.4, 102.5, 50.4], "at": [0, 51.55, 0], "part": "wall" },
+    "opening": { "op": "box", "size": [1.5, 1.8, 1], "part": "reveal" },
+    "openingRow": { "op": "array", "of": "opening", "count": 20, "step": [2.5, 0, 0] },
+    "openingFloors": { "op": "array", "of": "openingRow", "count": 34, "step": [0, 3, 0], "at": [-23.75, 1.75, 25.35] },
+    "openings": { "op": "radial", "of": "openingFloors", "count": 4 },
+    "shell": { "op": "subtract", "from": "outer", "cut": ["inner", "openings"] },
+    "pane": { "op": "box", "size": [1.5, 1.8, 0.125], "at": [0, 0, -0.15], "part": "frame" },
+    "light": { "op": "box", "size": [1.25, 1.55, 0.5], "at": [0, 0, -0.15] },
+    "frame": { "op": "subtract", "from": "pane", "cut": ["light"] },
+    "sill": { "op": "box", "size": [1.75, 0.125, 0.5], "at": [0, -0.9625, 0.1], "part": "stone" },
+    "window": { "op": "group", "of": ["frame", "sill"] },
+    "windowRow": { "op": "array", "of": "window", "count": 20, "step": [2.5, 0, 0] },
+    "windowFloors": { "op": "array", "of": "windowRow", "count": 34, "step": [0, 3, 0], "at": [-23.75, 1.75, 25.35] },
+    "windows": { "op": "radial", "of": "windowFloors", "count": 4 },
+    "building": { "op": "group", "of": ["shell", "windows"] }
+  }
+}

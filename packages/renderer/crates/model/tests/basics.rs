@@ -1,15 +1,20 @@
-use ms_model::shapes::{Place, cuboid, cylinder, sphere};
-use ms_model::{Expr, Solid, evaluate};
+use ms_model::boolean::{Expr, evaluate};
+use ms_model::math::Affine;
+use ms_model::shapes::{Shape, Turn};
+use ms_model::solid::Solid;
+
+fn cuboid(size: [f64; 3], at: [f64; 3]) -> Expr {
+    let shape = Shape::Box { size, corner_radius: 0.0, segments: [1; 3] };
+    Expr::Solid(Solid::of(&shape.source().unwrap().body(), &Affine::at(at), 1.0, 0))
+}
 
 fn cube(at: [f64; 3], size: f64) -> Expr {
-    Expr::Solid(cuboid([size; 3], &Place::at(at[0], at[1], at[2])))
+    cuboid([size; 3], at)
 }
 
 fn run(e: Expr) -> Solid {
-    let (s, stats) = evaluate(&e).unwrap();
-    let c = s.check();
-    println!("{} tris, {} verts, {c:?} {stats:?}", s.tris.len(), s.verts.len());
-    assert_eq!(c.open_edges, 0);
+    let (s, _) = evaluate(&e).unwrap();
+    assert_eq!(s.check().open_edges, 0);
     s
 }
 
@@ -37,16 +42,15 @@ fn identical_solids() {
 
 #[test]
 fn a_hole_through_a_wall() {
-    let wall = Expr::Solid(cuboid([8000.0, 3000.0, 300.0], &Place::HOME));
-    let hole = Expr::Solid(cuboid([1000.0, 1600.0, 1000.0], &Place::HOME));
-    let s = run(Expr::Subtract(vec![wall, hole]));
+    let s = run(Expr::Subtract(vec![cuboid([8000.0, 3000.0, 300.0], [0.0; 3]), cuboid([1000.0, 1600.0, 1000.0], [0.0; 3])]));
     assert_eq!(s.volume(), 8000.0 * 3000.0 * 300.0 - 1000.0 * 1600.0 * 300.0);
     assert_eq!((s.verts.len(), s.tris.len()), (16, 32));
 }
 
 #[test]
-fn a_ball_with_a_bore() {
-    let ball = Expr::Solid(sphere(100_000.0, 64, 32, &Place::HOME));
-    let bore = Expr::Solid(cylinder(30_000.0, 300_000.0, 48, &Place::HOME.turned([0.4, 0.0, 0.9])));
-    run(Expr::Subtract(vec![ball, bore]));
+fn too_much_in_one_place_is_an_error_and_not_a_hang() {
+    let shape = Shape::Cylinder { top: 1e6, bottom: 1e6, height: 1e6, segments: [512, 1], turn: Turn::FULL, capped: true };
+    let body = shape.source().unwrap().body();
+    let all = (0..200).map(|i| Expr::Solid(Solid::of(&body, &Affine::at([i as f64, i as f64 * 3.0, 0.0]), 1.0, 0))).collect();
+    assert!(evaluate(&Expr::Union(all)).unwrap_err().starts_with("too many surfaces"));
 }

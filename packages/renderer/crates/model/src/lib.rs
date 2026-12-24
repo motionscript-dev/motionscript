@@ -1,6 +1,8 @@
-//! Prototype of the modeler: closed triangle solids on an integer grid, and
-//! booleans over them that decide everything in exact arithmetic.
+//! The modeler: from a recipe, which is plain data, to a mesh. `docs/recipe.md` describes the recipe and
+//! `docs/design.md` how a model is made.
 
+#[cfg(feature = "cases")]
+pub mod bevel;
 #[cfg(feature = "boolean")]
 pub mod boolean;
 #[cfg(feature = "boolean")]
@@ -9,18 +11,35 @@ mod bvh;
 pub mod cases;
 pub mod exact;
 mod fast;
+mod fields;
 pub mod int;
+mod json;
+pub mod math;
 pub mod mesh;
-#[cfg(feature = "cases")]
-pub mod recipes;
+pub mod model;
+pub mod recipe;
 pub mod shapes;
 pub mod solid;
-pub mod stream;
-#[cfg(feature = "boolean")]
 mod triangulate;
 #[cfg(feature = "wasm")]
 pub mod wasm;
 
-#[cfg(feature = "boolean")]
-pub use boolean::{Expr, Mode, Stats, evaluate, evaluate_in};
-pub use solid::Solid;
+pub use fields::Issue;
+pub use mesh::Mesh;
+pub use model::{Model, Report};
+pub use recipe::{Recipe, VERSION};
+
+/// A finished model and what there is to say about it.
+pub struct Built {
+    pub mesh: Mesh,
+    /// Of the recipe: the same hash is the same mesh, on every machine.
+    pub hash: u128,
+    pub report: Report,
+    pub notes: Vec<Issue>,
+}
+
+pub fn build(recipe: &str) -> Result<Built, Vec<Issue>> {
+    let recipe = Recipe::read(recipe)?;
+    let model = model::make(&recipe).map_err(|e| vec![e])?;
+    Ok(Built { mesh: mesh::mesh(&model), hash: recipe.hash, report: model.report, notes: model.notes })
+}
