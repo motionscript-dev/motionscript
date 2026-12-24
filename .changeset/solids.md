@@ -11,13 +11,16 @@
 "@motionscript/geography": patch
 ---
 
+**Breaking:** the shape descriptors of 3D geometry (`Geo.box()`, `{ type: "box" }` and the like) are gone; `Solid` takes their place. Some shapes look different, listed below.
+
+Migration: replace `Geo.box(…)` with `Solid.box(…)`, and so for each shape. A stored geometry `{ type: "box", width: 2 }` becomes `{ type: "solid", v: 1, root: "a", nodes: { a: { op: "box", width: 2 } } }`. A `Lathe3D` that should stay round takes `smooth: true`; an open partial sweep takes `capped: false`; divide the first of a `Tube3D`'s `segments` by how many gaps its points have.
+
 `Solid` builds 3D objects out of shapes. It is a value whose methods each give a new one, and it takes the place of the shape descriptors in `Geo`.
 
-- `Geo.box(…)`, `Geo.sphere(…)` and the other shapes are `Solid.box(…)`, `Solid.sphere(…)`. `Geo` keeps `buffer`, `parametric`, `edges`, `wireframe`, `model` and `gpu`. `{ type: "box" }` and the like are no longer geometry.
+- `Geo.box(…)`, `Geo.sphere(…)` and the other shapes are `Solid.box(…)`, `Solid.sphere(…)`. `Geo` keeps `buffer`, `parametric`, `edges`, `wireframe`, `model` and `gpu`.
 - `evaluateRoundedBox`, `evaluateEllipsoid`, `evaluateExtrude`, `segmentsOf`, `cylinderRadii`, `sphereRadii` and `resolveBevel3D` are gone: the renderer makes every shape itself.
 - A mesh takes `parts`, a material for each named part of its geometry: `Box3D({ fill: "white", parts: { top: { fill: "red" } } })`. What a part leaves out comes from the mesh.
 - `Graphics3D.shape(solid, options)` draws any geometry with the flat options `box` and the others take.
-
 - `Callout3D` is a dot, a line and a few words on a point of its parent, or of one named part of it. They stay the same size on screen, and dim where something hides the dot.
 - `solid.cutaway({ axis, at })` cuts it open along a plane, and the faces that opens are the part `"cut"`.
 
