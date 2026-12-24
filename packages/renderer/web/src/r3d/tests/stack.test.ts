@@ -3,7 +3,7 @@ import { Graphics3D, Mat, Scene3D, type Material3D } from "@motionscript/core";
 
 import { encodeScene3D, TextureTable, type EncodeReport } from "../encode";
 
-/** Materials as 1.11 wrote them; the snapshot was recorded from 1.11.0's encoder, before material layers existed. */
+/** Materials as 1.11 wrote them; the snapshot was recorded from 1.11.0's encoder, before material layers existed, but for the scene's own words ahead of its materials. */
 const MATERIALS: Record<string, Material3D> = {
     standard: Mat.standard({ color: "#e0533d", roughness: 0.3, metalness: 0.2 }),
     standardMaps: Mat.standard({

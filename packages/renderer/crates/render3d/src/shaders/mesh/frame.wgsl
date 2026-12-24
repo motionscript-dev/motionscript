@@ -40,11 +40,11 @@ struct FrameU {
     // world-space +Z of the camera (the view direction three uses when orthographic); w = the background's blur
     camera_dir: vec4<f32>,
     ambient: vec4<f32>,
-    // uniform environment radiance; w = 1 when present, 2 when a sky's map is (rgb its intensity)
+    // what the environment is multiplied by; w = 1 when there is one
     env: vec4<f32>,
     // linear rgb (what lies behind everything; black without fog), w = kind (0 none, 1 linear, 2 exp2)
     fog: vec4<f32>,
-    // near, far, density, levels of the sky's map
+    // near, far, density
     fog_params: vec4<f32>,
     // mapping, exposure, shadows on, light count
     tone: vec4<f32>,
@@ -58,6 +58,8 @@ struct FrameU {
     reflections: vec4<f32>,
     // world to panorama directions, columns
     env_turn: array<vec4<f32>, 3>,
+    // its light on matt surfaces (`environment.wgsl`'s `basis`)
+    env_light: array<vec4<f32>, 9>,
     lights: array<LightU, 16>,
     shadows: array<ShadowU, 4>,
 };

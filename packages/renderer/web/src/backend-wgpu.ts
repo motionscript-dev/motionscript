@@ -8,7 +8,7 @@ import init, { Renderer } from "../pkg/ms_renderer.js";
 import { BLEND_MODES, type BrushProgram, D, Doc, type ImageAsset, type Panorama, type RgbaImage, imageMatrix, isProjective, KIND_CODE, letterWords, MASK_CODE, MEMBER_OP, memberOp, Node, type Paint, type PathData, pathBounds } from "./doc";
 import { DeltaWriter, NONE, OP } from "./protocol";
 import { type AuxTexture, type Packed, PORTS } from "./effects/_port";
-import { isWgslShader, normalizeUniforms, type RenderIssue, withTheme } from "@motionscript/core";
+import { type EnvironmentData3D, isWgslShader, normalizeUniforms, type RenderIssue, withTheme } from "@motionscript/core";
 import { EFFECT_BLEND, packParams, type UserProgram, UserShaders } from "./user-shaders";
 
 /** An `OP_EFFECTS` index at or above this is a user program (gpu.rs `USER_EFFECT`). */
@@ -630,8 +630,8 @@ export class WgpuBackend {
         const gpu = this.r.scene3d_issues().map((message): RenderIssue => ({ kind: "shader", feature: "3d:program", message: `In 3D, ${message}.` }));
         return [...[...this.issues3d.values()].flat(), ...gpu];
     }
-    /** Per 3D scene asset, the panorama its renderer holds. */
-    private panoramas3d = new Map<number, { panorama: Panorama; id: number }>();
+    /** Per 3D scene asset, the ids of the panoramas its renderer holds: those its last frame named, as the renderer keeps them. */
+    private panoramas3d = new Map<number, { held: Map<Panorama, number>; next: number }>();
     private scene3dSigs = new Map<number, string>();
     /** Ids are positional per frame, so a scene's id can turn into a surface or
      *  an image; the renderer drops that scene, and so must what is kept for it. */
@@ -776,13 +776,18 @@ export class WgpuBackend {
                 const t0 = performance.now();
                 let geometries = this.geometries3d.get(img.id);
                 if (!geometries) this.geometries3d.set(img.id, (geometries = new GeometryTable()));
-                let held = this.panoramas3d.get(img.id);
-                const env = img.scene3d.environmentDescriptor();
-                const panorama = env && (env.src ?? env.faces) !== undefined && !env.shader ? img.links3d?.panorama?.(env) ?? null : null;
-                const fresh = panorama !== null && held?.panorama !== panorama;
-                if (fresh) this.panoramas3d.set(img.id, (held = { panorama, id: (held?.id ?? 0) + 1 }));
+                const { held: before, next } = this.panoramas3d.get(img.id) ?? { held: new Map<Panorama, number>(), next: 1 };
+                const panoramas = { held: new Map<Panorama, number>(), next };
+                this.panoramas3d.set(img.id, panoramas);
+                const panorama = (environment: EnvironmentData3D) => {
+                    const picture = img.links3d?.panorama?.(environment);
+                    if (!picture) return null;
+                    const id = panoramas.held.get(picture) ?? before.get(picture) ?? panoramas.next++;
+                    panoramas.held.set(picture, id);
+                    return { id, sun: picture.sun };
+                };
                 // Encoded at sync, after the frame was recorded: its colour names resolve against the theme it was recorded in.
-                const words = withTheme(img.theme3d, () => encodeScene3D(img.scene3d!, report, table, geometries, { host: this.shaders, table: programs }, { panorama: panorama ? held!.id : undefined, pixelRatio: pw / img.width, model: img.links3d?.model }));
+                const words = withTheme(img.theme3d, () => encodeScene3D(img.scene3d!, report, table, geometries, { host: this.shaders, table: programs }, { panorama, pixelRatio: pw / img.width, model: img.links3d?.model }));
                 this.issues3d.set(img.id, report.issues);
                 // A scene handed over again unchanged (every frame, when the
                 // caller rebuilds its document) keeps what is already drawn.
@@ -802,7 +807,9 @@ export class WgpuBackend {
                     this.scene3dSigs.set(img.id, sig);
                 }
                 for (const u of report.unsupported) this.missing3d.add(u);
-                if (fresh) this.r.scene3d_env(img.id, held!.id, new Uint8Array(panorama.data.buffer, panorama.data.byteOffset, panorama.data.byteLength), panorama.width, panorama.height);
+                for (const [p, id] of panoramas.held) {
+                    if (!before.has(p)) this.r.scene3d_env(img.id, id, new Uint8Array(p.data.buffer, p.data.byteOffset, p.data.byteLength), p.width, p.height);
+                }
                 const sample = img.sample3d;
                 if (sample) {
                     this.r.scene3d_sample(img.id, true, ...sample);

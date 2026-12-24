@@ -11,7 +11,8 @@ import type { Panorama } from "../doc";
 import { modelDecoders } from "../r3d/decoders";
 import { decodeExr } from "../r3d/exr";
 import { type ModelFile, readGltf } from "../r3d/gltf";
-import { decodeHdr, type FloatImage, floatKind, halfRows, linearOf, panoramaOf } from "../r3d/hdr";
+import { decodeHdr, type FloatImage, floatKind, linearOf, panoramaOf } from "../r3d/hdr";
+import { Sky } from "../r3d/sun";
 import { pixelsOf } from "../native/recorder";
 import { browserImages, type DecodedSource, type ImageDecoder, type VectorImage } from "./images";
 import { VideoReader } from "./video";
@@ -121,8 +122,8 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
     /** Other work a settled frame waits for (a surface's shader compiles): a promise while there is some. */
     private settlers = new Set<() => Promise<void> | null>();
     /** Panoramas and cube faces by asset key, and the panoramas made of faces. */
-    private floats = new Map<string, FloatImage | Panorama>();
-    private cubes = new Map<string, Panorama>();
+    private floats = new Map<string, FloatImage | Sky>();
+    private cubes = new Map<string, Sky>();
     private models = new Map<string, ModelFile>();
     private audioData = new Map<string, Promise<ArrayBuffer>>();
     /** Loads in flight, so a second ask joins the first (font weights share a family's files). */
@@ -254,22 +255,24 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
     }
 
     panorama(environment: EnvironmentData3D): Panorama | null {
-        const { src, faces } = environment;
+        const sky = this.sky(environment);
+        return (environment.sun && sky?.withoutSun()) || (sky?.whole ?? null);
+    }
+
+    private sky({ src, faces }: EnvironmentData3D): Sky | null {
         if (src !== undefined) {
-            const key = assetKey(src), image = this.floats.get(key);
-            if (!image) return null;
-            if (!(image.data instanceof Float32Array)) return image as Panorama;
-            const half = halfRows(image as FloatImage, MAX_PANORAMA);
-            this.floats.set(key, half);
-            return half;
+            const key = assetKey(src);
+            let image = this.floats.get(key);
+            if (image && !(image instanceof Sky)) this.floats.set(key, (image = new Sky(image, MAX_PANORAMA)));
+            return image ?? null;
         }
         if (!faces) return null;
         const key = faces.map(assetKey).join("|");
         let cube = this.cubes.get(key);
         if (!cube) {
             const images = faces.map((f) => this.floats.get(assetKey(f)));
-            if (images.some((i) => !i || !(i.data instanceof Float32Array))) return null;
-            this.cubes.set(key, (cube = halfRows(panoramaOf(images as FloatImage[]), MAX_PANORAMA)));
+            if (images.some((i) => !i || i instanceof Sky)) return null;
+            this.cubes.set(key, (cube = new Sky(panoramaOf(images as FloatImage[]), MAX_PANORAMA)));
         }
         return cube;
     }

@@ -1,3 +1,4 @@
+import { STUDIO_LAYOUTS } from '@/render3d/studio';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { component3d } from '@/components/factory/component3d';
 import { Types } from '@/components/factory/types';
@@ -43,7 +44,7 @@ describe('shader builders', () => {
     });
 
     it('builds what is not a shader as today’s plain settings', () => {
-        expect(Env.studio({ intensity: 0.5 })).toEqual({ preset: 'studio', intensity: 0.5 });
+        expect(Env.studio({ intensity: 0.5, floor: 'red' })).toEqual({ studio: { ...STUDIO_LAYOUTS.product, floor: 'red' }, intensity: 0.5 });
         expect(Fog.linear({ color: 'white', near: 2, far: 9 })).toEqual({ color: 'white', near: 2, far: 9 });
         expect(Fog.exp({ density: 0.1 })).toEqual({ density: 0.1 });
         expect(Post.bloom({ threshold: 1, strength: 0.6 })).toEqual({ type: 'bloom', threshold: 1, strength: 0.6 });

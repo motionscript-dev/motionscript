@@ -16,7 +16,7 @@ afterEach(() => {
     while (cleanup.length) cleanup.pop()!();
 });
 
-async function open(draw: (ctx: { environment(e: unknown): void; light(l: unknown): void; draw(g: Graphics3D): void; time: { elapsed: number } }) => void, stage: Record<string, unknown> = {}) {
+async function open(draw: (ctx: { environment(e: unknown): void; light(l: unknown): void; draw(g: Graphics3D): void; declaring?: boolean; time: { elapsed: number } }) => void, stage: Record<string, unknown> = {}, seconds = 1) {
     const document_: CompositionDocument = comp(
         [
             node("bg", "rect", { width: "fill", height: "fill", fill: "#101418" }),
@@ -24,7 +24,7 @@ async function open(draw: (ctx: { environment(e: unknown): void; light(l: unknow
             node("it", "probe", {}, "view"),
         ] as never,
         [],
-        1,
+        seconds,
     );
     const engine = await createBrowserEngine({ viewport: VIEWPORT, fps: FPS, manifest: MANIFEST, nodes: { probe: component3d({ key: "probe", render: draw as never }) as unknown as NodeConstructor } });
     const canvas = document.createElement("canvas");
@@ -77,6 +77,48 @@ describe("a panorama", () => {
         near(at(4, 4), [188, 137, 0]);
         near(at(48, 32), [188, 137, 0], 12);
         expect(scene.issues).toEqual([]);
+    });
+
+    it("leaves no texture behind when it changes", async () => {
+        const live = new Set<GPUTexture>();
+        const { createTexture } = GPUDevice.prototype, { destroy } = GPUTexture.prototype;
+        GPUDevice.prototype.createTexture = function (...args) {
+            const texture = createTexture.apply(this, args);
+            if (args[0].label?.startsWith("r3d-environment") || args[0].label === "r3d-panorama") live.add(texture);
+            return texture;
+        };
+        GPUTexture.prototype.destroy = function () {
+            live.delete(this);
+            return destroy.call(this);
+        };
+        cleanup.push(() => {
+            GPUDevice.prototype.createTexture = createTexture;
+            GPUTexture.prototype.destroy = destroy;
+        });
+        const sky = Env.shader("fn sky(dir: vec3f) -> vec3f { return vec3f(0.5); }"), picture = Env.image(AMBER_HDR), studio = Env.studio();
+        const turns = [studio, picture, sky, { ...picture, blend: { from: studio, amount: 0.5 } }, { ...Env.studio({ layout: "rim" }), blend: { from: studio, amount: 0.5 } }, null];
+        const scene = await open((ctx) => {
+            const frame = Math.round(ctx.time.elapsed * FPS);
+            ctx.environment(ctx.declaring ? picture : turns[Math.floor(frame / 3)] ?? null);
+            ctx.draw(new Graphics3D().sphere({ radius: 1.2, position: [frame / 50, 0, 0], fill: "#ffffff" }));
+        }, {}, 3);
+        // What one frame reads is destroyed at the start of the next, so three are drawn.
+        const after = async (turn: number) => {
+            for (let i = 0; i < 3; i++) await scene.frame(turn * 3 + i);
+            return live.size;
+        };
+        expect(await after(0)).toBe(1);
+        expect(await after(1)).toBe(1);
+        expect(await after(3)).toBeGreaterThan(1);
+        expect(await after(4)).toBeGreaterThan(1);
+        expect(await after(0)).toBe(1);
+        expect(await after(5)).toBe(0);
+        // The picture as it was uploaded, the largest of them, goes with the first frame that no longer reads it.
+        const sources = () => [...live].filter((t) => t.label === "r3d-panorama").length;
+        await scene.frame(3);
+        expect(sources()).toBe(1);
+        await scene.frame(4);
+        expect(sources()).toBe(0);
     });
 });
 

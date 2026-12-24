@@ -50,8 +50,8 @@ impl W {
         }
         self
     }
-    /// v5: an environment that isn't turned.
-    fn turn(&mut self) -> &mut Self { self.f(0.0).f(0.0).f(0.0) }
+    /// v9: nothing around the scene, and neither air nor effects.
+    fn bare(&mut self) -> &mut Self { self.u(0).f(f32::NAN).u(0).u(0).u(0) }
     fn material(&mut self, ty: u32, color: [f32; 4]) -> &mut Self {
         self.material_with(ty, color, 0, [f32::NAN; 2])
     }
@@ -84,8 +84,12 @@ impl W {
 fn decodes_a_scene_stream() {
     let mut w = W(Vec::new());
     w.u(scene::MAGIC).u(scene::VERSION);
-    // tone aces, exposure, shadows on/medium, no fog, studio env
-    w.u(4).f(f32::NAN).u(1).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).u(1).f(0.5).u(0).f(f32::NAN).turn().u(0).u(0).u(0);
+    // tone aces, exposure, shadows on/medium, no fog
+    w.u(4).f(f32::NAN).u(1).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN);
+    // one environment, not a background: a studio at 0.5 with a white floor and one panel; neither air nor effects
+    w.u(0).f(f32::NAN).u(1).u(0).f(0.5).f(f32::NAN).f(0.0).f(0.0).f(0.0).color(Some([1.0; 4])).color(None);
+    w.u(1).f(0.0).f(3.0).f(1.0).f(2.0).f(1.0).f(f32::NAN).color(Some([1.0, 0.0, 0.0, 1.0])).f(12.0);
+    w.u(0).u(0);
     w.u(4); // ops
     // push: position (0, 2, 0), hidden=false
     w.u(1).u(1).f(0.0).f(2.0).f(0.0);
@@ -99,7 +103,10 @@ fn decodes_a_scene_stream() {
     w.u(2);
     w.u(0).u(0); // no geometry defs, no GPU programs
     let s = scene::decode(&w.0).expect("decodes");
-    assert!(s.settings.shadows && s.settings.environment.is_some());
+    assert!(s.settings.shadows);
+    let panel = scene::PanelDesc { position: Vec3::new(0.0, 3.0, 1.0), width: 2.0, height: 1.0, softness: 0.0, color: Vec3::X * 12.0 };
+    let studio = scene::StudioDesc { floor: Vec3::ONE, backdrop: Vec3::ZERO, panels: vec![panel] };
+    assert_eq!(s.settings.environments, [scene::EnvDesc { source: scene::EnvSource::Studio(studio), intensity: 0.5, weight: 1.0, rotation: glam::Mat3::IDENTITY }]);
     assert_eq!(s.lights.len(), 1);
     let l = &s.lights[0];
     assert_eq!(l.kind, LightKind::Directional);
@@ -119,7 +126,7 @@ fn decodes_a_scene_stream() {
 fn geometry_defs_and_refs() {
     let mut w = W(Vec::new());
     w.u(scene::MAGIC).u(scene::VERSION);
-    w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).u(0).f(f32::NAN).u(0).f(f32::NAN).turn().u(0).u(0).u(0);
+    w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).bare();
     w.u(2);
     // a mesh drawing def 7, and a hidden one drawing def 9 (still kept)
     w.u(5).u(16).u(7).u(1).material(0, [1.0; 4]).u(0);
@@ -138,7 +145,7 @@ fn geometry_defs_and_refs() {
 fn decodes_polygon_offset() {
     let mut w = W(Vec::new());
     w.u(scene::MAGIC).u(scene::VERSION);
-    w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).u(0).f(f32::NAN).u(0).f(f32::NAN).turn().u(0).u(0).u(0);
+    w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).bare();
     w.u(2);
     w.u(5).u(0).f(1.0).f(1.0).f(1.0).u(0).f(f32::NAN).f(f32::NAN).f(f32::NAN);
     w.u(1).material_with(0, [1.0; 4], 2048, [1.0, 2.0]).u(0);
@@ -154,7 +161,7 @@ fn decodes_polygon_offset() {
 fn decodes_a_mirror_on_lit_materials_only() {
     let mut w = W(Vec::new());
     w.u(scene::MAGIC).u(scene::VERSION);
-    w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).u(0).f(f32::NAN).u(0).f(f32::NAN).turn().u(0).u(0).u(0);
+    w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).bare();
     w.u(3);
     for ty in [1, 2, 0] {
         w.u(5).u(2).f(4.0).f(4.0).u(0).f(f32::NAN).f(f32::NAN).f(f32::NAN);
@@ -210,7 +217,7 @@ fn decodes_material_layers() {
     };
     let mut w = W(Vec::new());
     w.u(scene::MAGIC).u(scene::VERSION);
-    w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).u(0).f(f32::NAN).u(0).f(f32::NAN).turn().u(0).u(0).u(0);
+    w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).bare();
     w.u(2);
     for ty in [2, 1] {
         w.u(5).u(0).f(1.0).f(1.0).f(1.0).u(0).f(f32::NAN).f(f32::NAN).f(f32::NAN);
@@ -242,18 +249,25 @@ fn decodes_a_panorama_and_the_built_in_post_passes() {
     let mut w = W(Vec::new());
     w.u(scene::MAGIC).u(scene::VERSION);
     // panorama 7 at 1.5, background, blur 0.25, turned 90 degrees about y
-    w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).u(2).f(1.5).u(1).f(0.25).u(7).f(0.0).f(90.0).f(0.0);
-    w.u(0).u(0);
+    w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).u(1).f(0.25);
+    w.u(1).u(1).f(1.5).f(f32::NAN).f(0.0).f(90.0).f(0.0).u(7);
+    // its sun, along +X of the picture
+    w.u(1).f(1.0).f(0.0).f(0.0).f(2.0).f(1.0).f(0.0);
+    w.u(0);
     w.u(4);
     w.u(2).f(0.8).f(f32::NAN);
     w.u(3).f(f32::NAN).f(0.1).f(f32::NAN);
     w.u(4).color(Some([1.0, 0.0, 0.0, 0.5])).f(3.0);
     w.u(5).f(f32::NAN).f(6.0).f(f32::NAN);
     w.u(0).u(0).u(0);
-    let s = scene::decode(&w.0).expect("decodes").settings;
-    assert_eq!((s.env_map, s.env_intensity, s.env_background, s.env_blur), (Some(7), 1.5, true, 0.25));
-    assert!(s.environment.is_none());
-    assert!((s.env_rotation * Vec3::X).abs_diff_eq(-Vec3::Z, 1e-6));
+    let scene::Scene { settings: s, lights, .. } = scene::decode(&w.0).expect("decodes");
+    let env = &s.environments[0];
+    assert_eq!((&env.source, env.intensity, env.weight), (&scene::EnvSource::Image(7), 1.5, 1.0));
+    assert!(s.env_background && s.env_blur == 0.25);
+    assert!((env.rotation * Vec3::X).abs_diff_eq(-Vec3::Z, 1e-6));
+    // The sun turns and brightens with its sky, and casts a shadow.
+    assert!(lights[0].distant && lights[0].shadow.is_some() && lights[0].kind == LightKind::Directional);
+    assert!(lights[0].position.abs_diff_eq(-Vec3::Z, 1e-6) && lights[0].color.abs_diff_eq(Vec3::new(3.0, 1.5, 0.0), 1e-6));
     assert_eq!(s.post[0], PostDesc::Ssao { radius: 0.8, intensity: 1.0 });
     assert!(matches!(s.post[1], PostDesc::Dof { focus, aperture, max_blur } if focus.is_nan() && aperture == 0.1 && max_blur == 0.02));
     assert_eq!(s.post[2], PostDesc::Outline { color: Vec4::new(1.0, 0.0, 0.0, 0.5), thickness: 3.0 });
@@ -264,7 +278,7 @@ fn decodes_a_panorama_and_the_built_in_post_passes() {
 fn decodes_a_models_parts() {
     let mut w = W(Vec::new());
     w.u(scene::MAGIC).u(scene::VERSION);
-    w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).u(0).f(f32::NAN).u(0).f(f32::NAN).turn().u(0).u(0).u(0);
+    w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).bare();
     w.u(2);
     // a model 2 up, of a skinned and morphed triangle and two copies of a sphere
     w.u(10).u(1).f(0.0).f(2.0).f(0.0).u(2);
@@ -314,7 +328,7 @@ fn decodes_a_models_parts() {
 fn decodes_a_material_stack() {
     let header = |w: &mut W| {
         w.u(scene::MAGIC).u(scene::VERSION);
-        w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).u(0).f(f32::NAN).u(0).f(f32::NAN).turn().u(0).u(0).u(0);
+        w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).bare();
     };
     let mesh = |w: &mut W| {
         w.u(5).u(0).f(1.0).f(1.0).f(1.0).u(0).f(f32::NAN).f(f32::NAN).f(f32::NAN);

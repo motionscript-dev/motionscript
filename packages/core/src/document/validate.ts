@@ -1,4 +1,5 @@
 import { STAGE_ENVIRONMENT_FIELDS, STAGE_ENVIRONMENT_TYPES, STAGE_POST_FIELDS, STAGE_POST_TYPES } from "@/components/modules/stage-kinds3d";
+import { STUDIO_LAYOUT_NAMES } from "@/render3d/studio";
 import { isEaseCurve } from "@/tween/ease/curve";
 import { EASE_KINDS } from "@/tween/ease/spec";
 import { expressionOps } from "./expression/ops";
@@ -172,8 +173,38 @@ function checkStageItem(
             issues.push({ path: `${path}.${field}`, message: `a ${item.type} ${what} has no "${field}": it takes ${own.join(", ") || "nothing else"}.` });
         } else if (["intensity", "rotation", "blur", "strength", "radius", "threshold", "focus", "aperture", "maxBlur", "thickness"].includes(field) && (typeof value !== "number" || !Number.isFinite(value))) {
             issues.push({ path: `${path}.${field}`, message: `${field} must be a finite number (got ${JSON.stringify(value)}).` });
+        } else if (field === "layout" && !STUDIO_LAYOUT_NAMES.includes(value as never)) {
+            issues.push({ path: `${path}.layout`, message: `a studio's layout must be one of ${STUDIO_LAYOUT_NAMES.join(", ")} (got ${JSON.stringify(value)}).` });
+        } else if (field === "panels") {
+            checkStudioPanels(value, `${path}.panels`, issues);
         }
     }
+}
+
+const PANEL_FIELDS = ["position", "width", "height", "color", "intensity", "softness"];
+
+function checkStudioPanels(panels: unknown, path: string, issues: ValidationIssue[]): void {
+    if (!Array.isArray(panels)) {
+        issues.push({ path, message: "panels must be a list of a studio's lights." });
+        return;
+    }
+    panels.forEach((panel: unknown, i) => {
+        const at = `${path}[${i}]`;
+        if (!isPlainObject(panel)) {
+            issues.push({ path: at, message: "a panel must be an object with a `position`, a `width` and a `height`." });
+            return;
+        }
+        if (panel.position === undefined) issues.push({ path: `${at}.position`, message: "a panel needs a position." });
+        for (const field of Object.keys(panel)) {
+            if (!PANEL_FIELDS.includes(field)) issues.push({ path: `${at}.${field}`, message: `a panel has no "${field}": it takes ${PANEL_FIELDS.join(", ")}.` });
+        }
+        for (const field of ["width", "height", "intensity", "softness"]) {
+            const value = panel[field], needed = field === "width" || field === "height";
+            if (value === undefined ? needed : typeof value !== "number" || !Number.isFinite(value)) {
+                issues.push({ path: `${at}.${field}`, message: `a panel's ${field} must be a finite number (got ${JSON.stringify(value)}).` });
+            }
+        }
+    });
 }
 
 /**

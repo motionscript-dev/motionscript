@@ -121,7 +121,7 @@ describe('Scene3D', () => {
 
         // There is no background here any more — what is drawn behind a 3D scene
         // is the viewport's own 2D fill. The environment is the last-writer case.
-        scene.environment({ preset: 'studio' }).environment({ src: '/dusk.hdr' });
+        scene.environment(Env.studio()).environment({ src: '/dusk.hdr' });
         expect(scene.environmentDescriptor()).toEqual({ src: '/dusk.hdr' });
     });
 
@@ -154,7 +154,7 @@ describe('Scene3D', () => {
     it('isEmpty is true until something drawable is recorded', () => {
         expect(new Scene3D().isEmpty()).toBe(true);
         // Settings and bare scoping still draw nothing.
-        expect(new Scene3D().perspective().environment({ preset: 'studio' }).isEmpty()).toBe(true);
+        expect(new Scene3D().perspective().environment(Env.studio()).isEmpty()).toBe(true);
         const scoped = new Scene3D();
         scoped.begin({ id: 'a' });
         scoped.end();

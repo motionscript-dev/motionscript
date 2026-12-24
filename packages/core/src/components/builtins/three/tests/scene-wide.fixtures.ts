@@ -1,3 +1,4 @@
+import type { StudioData3D } from "@/render3d/studio";
 import { component3d } from "@/components/factory/component3d";
 import type { NodeOf } from "@/components/factory/api";
 import { Types } from "@/components/factory/types";
@@ -39,9 +40,9 @@ export const SceneFog = component3d({
 
 export const SceneEnvironment = component3d({
     key: "sceneEnvironment",
-    state: { preset: optional<"studio">(), src: optional<string>(), faces: optional<readonly string[]>() },
+    state: { studio: optional<StudioData3D>(), src: optional<string>(), faces: optional<readonly string[]>() },
     render: (ctx, s) => {
-        const environment = defined<EnvironmentData3D>(s, ["preset", "src", "faces"]);
+        const environment = defined<EnvironmentData3D>(s, ["studio", "src", "faces"]);
         ctx.environment(Object.keys(environment).length > 0 ? environment : null);
     },
 });

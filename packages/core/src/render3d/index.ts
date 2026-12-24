@@ -16,6 +16,9 @@ export type { Node3DRenderState } from "./render-context3d";
 export { Env, Fog, Geo, Mat, Post, Tex } from "./builders";
 export type { SurfaceOptions3D } from "./builders";
 
+export { lerpStudio3D, STUDIO_LAYOUT_NAMES, STUDIO_LAYOUTS, STUDIO_PANEL_DEFAULTS, studioData3D } from "./studio";
+export type { StudioData3D, StudioLayout3D, StudioOptions3D, StudioPanel3D } from "./studio";
+
 export { Buf, Gpu } from "./gpu";
 /** @internal */ export { isGpuBufferRef3D, isGpuTextureRef3D, programKey3D, simKey3D } from "./gpu";
 export type {

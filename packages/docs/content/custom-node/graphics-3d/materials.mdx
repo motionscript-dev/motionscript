@@ -165,23 +165,17 @@ As a `roughnessMap` the noise multiplies `roughness`; as a `normalMap` it is a b
 
 ## Metals need something to reflect
 
-A `standard` or `physical` material with high `metalness` renders black unless the scene has an environment to reflect. The fastest fix needs no asset: the generated studio, set by a node whose `render` calls `ctx.environment`:
+A `standard` or `physical` material with high `metalness` renders black unless the scene has an environment to reflect. The fastest fix needs no asset: the [photo studio](./scene#the-studio):
 
 ```ts
-import { Canvas3D, Sphere3D, component3d } from '@motionscript/sdk/v1';
+import { Canvas3D, Sphere3D } from '@motionscript/sdk/v1';
 
-const Studio = component3d({
-  key: 'studio',
-  render: (ctx) => ctx.environment({ preset: 'studio' }),
-});
-
-Canvas3D({ children: [
-  Studio({}),
+Canvas3D({ environment: { type: 'studio' }, children: [
   Sphere3D({ radius: 1, fill: '#c9ccd4', metalness: 1, roughness: 0.15 }),
 ] })
 ```
 
-The stage's own `environment` prop does not render yet. See [Environment](./scene#environment).
+See [Environment](./scene#environment).
 
 ## Reflections
 

@@ -1,3 +1,4 @@
+import { studioData3D } from "@/render3d/studio";
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Scene3D, type Scene3DOp } from '@/render3d/scene3d';
 import { resetInertWarnings3D } from '@/render3d/inert';
@@ -70,13 +71,13 @@ describe("a component that sets the scene's camera, fog or environment", () => {
 
     it('clears an environment an earlier node set, when it sets null', () => {
         const scene = new Scene3D();
-        new Group3D({ children: [new SceneEnvironment({ preset: 'studio' }), new SceneEnvironment()] }).render(scene);
+        new Group3D({ children: [new SceneEnvironment({ studio: studioData3D() }), new SceneEnvironment()] }).render(scene);
         expect(scene.environmentDescriptor()).toBeNull();
     });
 
-    it('declares nothing for a preset environment', () => {
+    it('declares nothing for a studio', () => {
         const { scope, declared } = recordingScope();
-        (new SceneEnvironment({ preset: 'studio' }) as Node3D).declareAssets(scope);
+        (new SceneEnvironment({ studio: studioData3D() }) as Node3D).declareAssets(scope);
         expect(declared).toEqual([]);
     });
 
