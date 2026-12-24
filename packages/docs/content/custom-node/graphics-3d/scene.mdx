@@ -135,11 +135,11 @@ All but the sky also take `color` (white) and `temperature`, the white of a lamp
 * **Positions are points in the stage's space.** A sun has only a direction: it shines from where the camera would stand at its `orbit` and `elevation`, so the default sun comes from the direction of `[4, 6, 3]`.
 * **`size`** is how wide a light is, and softens [its shadow](#shadows). `distance` ends a lamp's or a spot's light; `0` is never.
 
-**Unset, `lights` is empty** and the [studio](#environment) lights the scene. With lights of your own the studio drops to about a third and becomes the fill, so one key light is already enough. State an `intensity` on the environment to have it at that strength beside them, or `{ type: 'none' }` for none, where what no light reaches is black.
+**Unset, `lights` is empty** and the [studio](#environment) lights the scene. With lights of your own the studio drops to about a third and becomes the fill, so one key light is already enough. State an `intensity` on the environment to have it at that strength beside them, or `{ type: 'none' }` for none, where what no light reaches is black. Bare metal shows its surroundings and little else, so give it all of the studio: `environment: { type: 'studio', intensity: 1 }`.
 
 | Scene | A place to start |
 |---|---|
-| A product | Nothing: the studio is made for it. Or the three lights above |
+| A product | Nothing: the studio is made for it. Or the three lights above, with the studio at `1` if it is metal |
 | A face | `environment: { type: 'studio', layout: 'portrait' }` |
 | A room | A `sun` of `2` through the window, a `lamp` of `3` at `2700` where one hangs |
 | Outdoors | `{ type: 'sun', intensity: 0.9, temperature: 5000 }` with `{ type: 'sky', sky: '#bcd6f5', ground: '#8a8072', intensity: 0.35 }`, and `environment: { type: 'none' }` or a picture of a sky |

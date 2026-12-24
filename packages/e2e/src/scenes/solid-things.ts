@@ -10,7 +10,7 @@ export default scene((stage) => {
     const turn = (tilt = 0) => [tilt, '=[turn]', 0] as never;
     stage.add(el(Canvas3D, {
         width: 960, height: 540, orbit: 90, elevation: 14, distance: 11, fov: 35, target: [0, 1.3, 0],
-        shadows: 'high', environment: { type: 'studio' },
+        shadows: 'high', environment: { type: 'studio', intensity: 1 },
         lights: [{ type: 'sun', intensity: 0.64, orbit: 60, elevation: 45 }],
         children: [
             el(SolidBottle, { position: [-4.2, 0, 0], rotation: turn() }),
