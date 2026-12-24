@@ -47,6 +47,7 @@
     "typecheck": "tsc -p web --noEmit",
     "test": "vitest",
     "test:rust": "cargo test --locked --workspace",
+    "test:model": "node scripts/model-compare.mjs",
     "notices": "node scripts/third-party-notices.mjs",
     "notices:check": "node scripts/third-party-notices.mjs --check",
     "dev": "pnpm build:wasm && vite web",

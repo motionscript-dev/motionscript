@@ -1,0 +1,54 @@
+[package]
+name = "ms-model"
+version = "0.0.1"
+edition = "2024"
+publish = false
+description = "Modeler: turns a recipe of shapes, booleans and copies into a mesh (no GPU)."
+license = "Apache-2.0"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# Tests need all of it. The renderer links the crate without, for plain shapes only.
+default = ["cases"]
+# Cutting and joining.
+boolean = []
+# Seeded recipes that tests and the WASM comparison share.
+cases = ["boolean"]
+# The separate module's plain C exports.
+wasm = ["boolean"]
+
+[dependencies]
+libm = "0.2"
+
+[dev-dependencies]
+glam = { version = "0.30", default-features = false, features = ["std"] }
+
+[[example]]
+name = "hashes"
+required-features = ["cases"]
+
+[[test]]
+name = "basics"
+required-features = ["cases"]
+
+[[test]]
+name = "bevel"
+required-features = ["cases"]
+
+[[test]]
+name = "fuzz"
+required-features = ["cases"]
+
+[[test]]
+name = "random"
+required-features = ["cases"]
+
+[[test]]
+name = "recipes"
+required-features = ["cases"]
+
+[[test]]
+name = "same"
+required-features = ["cases"]

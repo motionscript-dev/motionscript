@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/renderer", "crates/text", "crates/render3d"]
+members = ["crates/renderer", "crates/text", "crates/render3d", "crates/model"]
 
 [profile.release]
 opt-level = 3
@@ -21,3 +21,7 @@ opt-level = "s"
 # User-shader validation (naga) runs once per program, not per frame.
 [profile.release.package.naga]
 opt-level = "s"
+
+# Its tests run thousands of booleans, which take minutes unoptimised.
+[profile.dev.package.ms-model]
+opt-level = 2
