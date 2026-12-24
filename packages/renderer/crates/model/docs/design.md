@@ -40,6 +40,7 @@ The module is built with a low limit on inlining (`scripts/model-compare.mjs` ha
 
 - `random.rs`: hand-made hard cases, with a checker that shares no code with the boolean.
 - `recipes.rs`: whole recipes, point by point against an evaluation of its own.
+- `limits.rs`: small recipes that ask for a lot, and the memory they take.
 - `parts.rs`: which part a surface belongs to.
 - `fuzz.rs`: broken and odd recipes. Never a panic, never a long wait.
 - `same.rs`: meshes that must not change by accident.

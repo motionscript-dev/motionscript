@@ -135,19 +135,46 @@ enum What {
     Leaf(usize),
     /// A piece of another space, whose leaves were copied to this one from `leaves` on.
     Copied { space: usize, piece: usize, place: Affine, hops: Vec<(f64, D3)>, surfaces: u32 },
-    Op { kind: Kind, step: usize, of: Vec<Item> },
-    Apart(Vec<Item>),
+    Op { kind: Kind, step: usize, of: Vec<Rc<Item>> },
+    Apart(Vec<Rc<Item>>),
+}
+
+/// What laying out steps may take before anything is made, so that a few copies of copies don't fill the memory. A shape
+/// costs `LAID` for every step whose inside it is laid out in.
+struct Room(usize);
+
+const MOST_LAID: usize = 100_000_000;
+const LAID: usize = 50;
+const PAIRED: usize = 10;
+const COMPARED: usize = 1;
+
+impl Room {
+    fn take(&mut self, cost: usize) -> bool {
+        let left = self.0.checked_sub(cost);
+        self.0 = left.unwrap_or(0);
+        left.is_some()
+    }
+}
+
+fn bounds_of(items: &[Rc<Item>]) -> Bounds {
+    items.iter().fold(Bounds::EMPTY, |mut b, i| {
+        b.join(&i.bounds);
+        b
+    })
 }
 
 /// The inside of a step that is copied, or of the root.
 struct Space {
-    pieces: Vec<Item>,
+    pieces: Vec<Rc<Item>>,
     leaves: Vec<Leaf>,
     surfaces: u32,
     joins: bool,
     /// Those inside others first.
     #[cfg_attr(not(feature = "boolean"), expect(dead_code))]
     cuts: Vec<Cut>,
+    /// The leaves that take a name from what they cut: in which of `cuts`, and the how manieth cutter there.
+    #[cfg_attr(not(feature = "boolean"), expect(dead_code))]
+    asking: FastMap<usize, Vec<(usize, usize)>>,
 }
 
 /// A subtraction from parts with several names, whose cutters without one take that of what they cut into. Each such
@@ -158,6 +185,7 @@ struct Cut {
     /// Per leaf of `from`, which name it has.
     names: Vec<u32>,
     count: usize,
+    #[cfg_attr(not(feature = "boolean"), allow(dead_code))]
     cutters: Vec<usize>,
     /// The first leaf of those for the second name and on, cutter by cutter.
     others: usize,
@@ -168,16 +196,23 @@ struct Maker<'a> {
     shapes: Vec<Shaped>,
     shape_of: FastMap<usize, usize>,
     parts: Vec<String>,
+    part_of: FastMap<&'a str, u32>,
     faces: FastMap<usize, Vec<(u8, u32)>>,
     spaces: Vec<Space>,
     space_of: FastMap<usize, usize>,
     /// Of the space being laid out.
     cuts: Vec<Cut>,
+    room: Room,
     unit: f64,
     report: Report,
     notes: Vec<Issue>,
     #[cfg(feature = "boolean")]
     made: FastMap<(usize, usize), Rc<Shell>>,
+    #[cfg(feature = "boolean")]
+    limits: crate::boolean::Limits,
+    /// Triangles that finished pieces may still have.
+    #[cfg(feature = "boolean")]
+    left: usize,
 }
 
 pub fn make(recipe: &Recipe) -> Result<Model, Issue> {
@@ -186,15 +221,21 @@ pub fn make(recipe: &Recipe) -> Result<Model, Issue> {
         shapes: Vec::new(),
         shape_of: FastMap::default(),
         parts: Vec::new(),
+        part_of: FastMap::default(),
         faces: FastMap::default(),
         spaces: Vec::new(),
         space_of: FastMap::default(),
         cuts: Vec::new(),
+        room: Room(MOST_LAID),
         unit: 0.0,
         report: Report::default(),
         notes: recipe.notes.clone(),
         #[cfg(feature = "boolean")]
         made: FastMap::default(),
+        #[cfg(feature = "boolean")]
+        limits: Default::default(),
+        #[cfg(feature = "boolean")]
+        left: MOST_MADE,
     };
     let root = m.space(recipe.steps.len() - 1)?;
     m.unit = grid_step(m.spaces.iter().flat_map(|s| s.pieces.iter().map(|p| m.reach(s, p))).fold(0.0, f64::max));
@@ -202,7 +243,12 @@ pub fn make(recipe: &Recipe) -> Result<Model, Issue> {
     for i in 0..m.spaces[root].pieces.len() {
         pieces.push(match &m.spaces[root].pieces[i].what {
             What::Leaf(l) => Piece::Whole(*l),
-            _ => Piece::Cut(m.shell(root, i)?.as_ref().clone()),
+            _ => {
+                let shell = m.shell(root, i)?;
+                #[cfg(feature = "boolean")]
+                m.made.remove(&(root, i));
+                Piece::Cut(Rc::try_unwrap(shell).unwrap_or_else(|s| s.as_ref().clone()))
+            }
         });
     }
     let leaves = std::mem::take(&mut m.spaces[root].leaves);
@@ -216,6 +262,9 @@ pub fn make(recipe: &Recipe) -> Result<Model, Issue> {
 /// The most and, for what scales come to, the least a model may reach. Vertices are drawn in 32 bits.
 const FARTHEST: f64 = 1e9;
 
+#[cfg(feature = "boolean")]
+const MOST_MADE: usize = 8_000_000;
+
 /// The finest that keeps `size` within the grid: 1, 2 or 5 times a power of ten.
 fn grid_step(size: f64) -> f64 {
     let least = size / (crate::exact::LIMIT as f64 * 0.98);
@@ -225,7 +274,7 @@ fn grid_step(size: f64) -> f64 {
         .unwrap_or(1e10)
 }
 
-impl Maker<'_> {
+impl<'a> Maker<'a> {
     /// Where the frame it is cut in has its origin: that of the first shape in it.
     fn origin(&self, space: &Space, item: &Item) -> D3 {
         match &item.what {
@@ -259,12 +308,19 @@ impl Maker<'_> {
         Issue { step: Some(self.recipe.steps[step].name.clone()), message: message.into() }
     }
 
-    fn part(&mut self, name: &str) -> u32 {
-        let at = self.parts.iter().position(|p| p == name).unwrap_or_else(|| {
+    fn take(&mut self, step: usize, cost: usize) -> Result<(), Issue> {
+        if self.room.take(cost) { Ok(()) } else { Err(self.crowded(step)) }
+    }
+
+    fn crowded(&self, step: usize) -> Issue {
+        self.issue(step, "too many shapes to lay out, counting them again in every step that repeats, joins or cuts them; use fewer copies, or cut each part before it is repeated")
+    }
+
+    fn part(&mut self, name: &'a str) -> u32 {
+        *self.part_of.entry(name).or_insert_with(|| {
             self.parts.push(name.into());
-            self.parts.len() - 1
-        });
-        at as u32
+            self.parts.len() as u32 - 1
+        })
     }
 
     fn shape(&mut self, step: usize) -> Result<usize, Issue> {
@@ -279,7 +335,7 @@ impl Maker<'_> {
         Ok(self.shapes.len() - 1)
     }
 
-    fn seen(&mut self, look: &Look, place: &Affine) -> Seen {
+    fn seen(&mut self, look: &'a Look, place: &Affine) -> Seen {
         Seen { part: look.part.as_ref().map(|p| self.part(p)), uv: look.uv.map(|u| (u, *place)), crease: look.crease, all: false }
     }
 
@@ -311,12 +367,18 @@ impl Maker<'_> {
         let cuts = std::mem::replace(&mut self.cuts, outer);
         let slack = item.bounds.size() * 1e-6;
         let joins = !matches!(item.what, What::Apart(_));
-        self.spaces.push(Space { pieces: take_apart(item, slack), leaves, surfaces, joins, cuts });
+        let pieces = take_apart(&Rc::new(item), slack, &mut self.room).map_err(|s| self.crowded(s))?;
+        let mut asking: FastMap<usize, Vec<(usize, usize)>> = FastMap::default();
+        for (c, cut) in cuts.iter().enumerate() {
+            cut.cutters.iter().enumerate().for_each(|(n, l)| asking.entry(*l).or_default().push((c, n)));
+        }
+        self.spaces.push(Space { pieces, leaves, surfaces, joins, cuts, asking });
         self.space_of.insert(step, self.spaces.len() - 1);
         Ok(self.spaces.len() - 1)
     }
 
     fn lay_out(&mut self, step: usize, around: &Affine, outer: Seen, leaves: &mut Vec<Leaf>, surfaces: &mut u32) -> Result<Item, Issue> {
+        self.take(step, LAID)?;
         let first = leaves.len();
         let item = self.laid_out(step, around, outer, leaves, surfaces)?;
         if matches!(self.recipe.steps[step].op, Op::Union(_) | Op::Subtract(_) | Op::Intersect(_)) {
@@ -339,12 +401,6 @@ impl Maker<'_> {
         self.check_scale(step, &place)?;
         let own = self.seen(&s.look, &place);
         let look = own.or(&outer);
-        let around = |items: &[Item]| {
-            items.iter().fold(Bounds::EMPTY, |mut b, i| {
-                b.join(&i.bounds);
-                b
-            })
-        };
         Ok(match &s.op {
             Op::Shape(_) => {
                 if !s.look.faces.is_empty() && !self.faces.contains_key(&step) {
@@ -358,18 +414,18 @@ impl Maker<'_> {
             }
             Op::Union(of) => {
                 let of = self.lay_out_all(of, &place, look, leaves, surfaces)?;
-                Item { bounds: around(&of), what: What::Op { kind: Kind::Union, step, of } }
+                Item { bounds: bounds_of(&of), what: What::Op { kind: Kind::Union, step, of } }
             }
             Op::Subtract(of) => {
                 let first = leaves.len();
                 // Without this step's look or any around it, which only name what has no name after the cut.
                 let bare = Seen::default();
-                let mut items = vec![self.lay_out(of[0], &place, bare, leaves, surfaces)?];
+                let mut items = vec![Rc::new(self.lay_out(of[0], &place, bare, leaves, surfaces)?)];
                 let cutters = leaves.len();
                 for c in &of[1..] {
-                    items.push(self.lay_out(*c, &place, bare, leaves, surfaces)?);
+                    items.push(Rc::new(self.lay_out(*c, &place, bare, leaves, surfaces)?));
                 }
-                self.name_cutters(first..cutters, leaves, surfaces);
+                self.name_cutters(step, first..cutters, leaves, surfaces)?;
                 leaves[first..].iter_mut().for_each(|l| l.look = l.look.or(&look));
                 let of = items;
                 Item { bounds: of[0].bounds, what: What::Op { kind: Kind::Subtract, step, of } }
@@ -380,12 +436,14 @@ impl Maker<'_> {
             }
             Op::Group(of) => {
                 let of = self.lay_out_all(of, &place, look, leaves, surfaces)?;
-                Item { bounds: around(&of), what: What::Apart(of) }
+                Item { bounds: bounds_of(&of), what: What::Apart(of) }
             }
             Op::Copies { at, .. } if at.count == 0 => Item { bounds: Bounds::EMPTY, what: What::Apart(vec![]) },
             Op::Copies { of, at, join, restyle } => {
-                let at = at.list();
                 let space = self.space(*of)?;
+                let each = self.spaces[space].leaves.len() + self.spaces[space].pieces.len();
+                self.take(step, LAID * at.count as usize * (1 + each))?;
+                let at = at.list();
                 let inner = &self.spaces[space];
                 let mut items = Vec::with_capacity(at.len() * inner.pieces.len());
                 let own = restyle.then_some(Seen { all: own.part.is_some(), ..own });
@@ -396,8 +454,8 @@ impl Maker<'_> {
                 leaves[from..].iter().try_for_each(|l| self.check_scale(step, &l.place))?;
                 let open = inner.leaves.iter().any(|l| self.shapes[l.shape].open.is_some());
                 let solid = inner.joins && !open;
-                let bounds = around(&items);
-                if *join && !solid && !inner.pieces.is_empty() && copies_touch(&items, inner.pieces.len(), bounds.size() * 1e-6) {
+                let bounds = bounds_of(&items);
+                if *join && !solid && !inner.pieces.is_empty() && copies_touch(&items, inner.pieces.len(), bounds.size() * 1e-6, &mut self.room).ok_or_else(|| self.crowded(step))? {
                     let name = &recipe.steps[*of].name;
                     let (why, instead) = if open { ("has no inside", "") } else { ("is things side by side and not one solid", "make that a `union`, or ") };
                     self.notes.push(self.issue(step, format!("its copies touch but aren't joined, as `{name}` {why}; {instead}say `\"join\": false` here")));
@@ -408,22 +466,23 @@ impl Maker<'_> {
     }
 
     /// Steel that is cut shows steel, unless the cutter says what it shows.
-    fn name_cutters(&mut self, from: std::ops::Range<usize>, leaves: &mut Vec<Leaf>, surfaces: &mut u32) {
+    fn name_cutters(&mut self, step: usize, from: std::ops::Range<usize>, leaves: &mut Vec<Leaf>, surfaces: &mut u32) -> Result<(), Issue> {
         let mut looks: Vec<Seen> = Vec::new();
+        let mut look_of: FastMap<Option<u32>, u32> = FastMap::default();
         let names = leaves[from.clone()]
             .iter()
             .map(|l| {
-                let at = looks.iter().position(|o| o.part == l.look.part).unwrap_or_else(|| {
+                *look_of.entry(l.look.part).or_insert_with(|| {
                     looks.push(Seen { crease: None, all: false, ..l.look });
-                    looks.len() - 1
-                });
-                at as u32
+                    looks.len() as u32 - 1
+                })
             })
             .collect();
-        let Some(first) = looks.first() else { return };
+        let Some(first) = looks.first() else { return Ok(()) };
         let others = leaves.len();
         let cutters: Vec<usize> = (from.end..others).filter(|l| leaves[*l].look.part.is_none()).collect();
         if looks.len() > 1 {
+            self.take(step, LAID * cutters.len() * (looks.len() - 1))?;
             for &l in &cutters {
                 for look in &looks[1..] {
                     leaves.push(Leaf { base: *surfaces, look: leaves[l].look.or(look), ..leaves[l].clone() });
@@ -433,10 +492,11 @@ impl Maker<'_> {
             self.cuts.push(Cut { from: from.clone(), names, count: looks.len(), cutters, others });
         }
         leaves[from.end..others].iter_mut().for_each(|l| l.look = l.look.or(first));
+        Ok(())
     }
 
-    fn lay_out_all(&mut self, of: &[usize], place: &Affine, look: Seen, leaves: &mut Vec<Leaf>, surfaces: &mut u32) -> Result<Vec<Item>, Issue> {
-        of.iter().map(|c| self.lay_out(*c, place, look, leaves, surfaces)).collect()
+    fn lay_out_all(&mut self, of: &[usize], place: &Affine, look: Seen, leaves: &mut Vec<Leaf>, surfaces: &mut u32) -> Result<Vec<Rc<Item>>, Issue> {
+        of.iter().map(|c| self.lay_out(*c, place, look, leaves, surfaces).map(Rc::new)).collect()
     }
 
     #[cfg(not(feature = "boolean"))]
@@ -451,7 +511,7 @@ impl Maker<'_> {
 
 /// One copy of a space's pieces and leaves.
 #[allow(clippy::too_many_arguments)]
-fn copy(space: usize, inner: &Space, c: &Copy, around: &Affine, (look, over): (&Seen, Option<&Seen>), leaves: &mut Vec<Leaf>, surfaces: &mut u32, items: &mut Vec<Item>) {
+fn copy(space: usize, inner: &Space, c: &Copy, around: &Affine, (look, over): (&Seen, Option<&Seen>), leaves: &mut Vec<Leaf>, surfaces: &mut u32, items: &mut Vec<Rc<Item>>) {
     let place = around.after(&c.place);
     let from = leaves.len();
     leaves.extend(inner.leaves.iter().map(|l| Leaf {
@@ -461,9 +521,9 @@ fn copy(space: usize, inner: &Space, c: &Copy, around: &Affine, (look, over): (&
         ..l.clone()
     }));
     let hop = (c.hop.1 != [0.0; 3]).then(|| (c.hop.0, around.dir(c.hop.1)));
-    items.extend(inner.pieces.iter().enumerate().map(|(piece, p)| Item {
-        bounds: p.bounds.through(&place),
-        what: match &p.what {
+    items.extend(inner.pieces.iter().enumerate().map(|(piece, p)| {
+        let bounds = p.bounds.through(&place);
+        let what = match &p.what {
             What::Leaf(l) => What::Leaf(l + from),
             What::Copied { space, piece, place: a, hops, surfaces: s } => What::Copied {
                 space: *space,
@@ -473,98 +533,100 @@ fn copy(space: usize, inner: &Space, c: &Copy, around: &Affine, (look, over): (&
                 surfaces: s + *surfaces,
             },
             _ => What::Copied { space, piece, place, hops: hop.into_iter().collect(), surfaces: *surfaces },
-        },
+        };
+        Rc::new(Item { bounds, what })
     }));
     *surfaces += inner.surfaces;
 }
 
 /// Whether the boxes of two copies do, which have so many items each.
-fn copies_touch(items: &[Item], each: usize, slack: f64) -> bool {
-    let boxes: Vec<Bounds> = items
-        .chunks(each)
-        .map(|c| {
-            c.iter().fold(Bounds::EMPTY, |mut b, i| {
-                b.join(&i.bounds);
-                b
-            })
-        })
-        .collect();
+fn copies_touch(items: &[Rc<Item>], each: usize, slack: f64, room: &mut Room) -> Option<bool> {
+    let boxes: Vec<Bounds> = items.chunks(each).map(bounds_of).collect();
     let mut all = Bounds::EMPTY;
     boxes.iter().for_each(|b| all.join(b));
     let k = all.widest();
     let mut order: Vec<u32> = (0..boxes.len() as u32).collect();
     sort_ids(&mut order, &mut |a, b| boxes[a as usize].lo[k].total_cmp(&boxes[b as usize].lo[k]));
     let mut open: Vec<&Bounds> = Vec::new();
-    order.iter().map(|i| &boxes[*i as usize]).any(|b| {
+    for b in order.iter().map(|i| &boxes[*i as usize]) {
         open.retain(|o| o.hi[k] + slack >= b.lo[k]);
-        let met = open.iter().any(|o| o.touches(b, slack));
+        if open.iter().any(|o| o.touches(b, slack)) {
+            return Some(true);
+        }
+        if !room.take(COMPARED * open.len()) {
+            return None;
+        }
         open.push(b);
-        met
-    })
+    }
+    Some(false)
 }
 
-/// Into pieces that share nothing, each with only the parts that touch it.
-fn take_apart(item: Item, slack: f64) -> Vec<Item> {
-    let bounds = item.bounds;
-    match item.what {
-        What::Leaf(_) | What::Copied { .. } => vec![item],
-        What::Apart(of) => of.into_iter().flat_map(|i| take_apart(i, slack)).collect(),
+/// Into pieces that share nothing, each with only the parts that touch it. The error is the step where that is too much.
+fn take_apart(item: &Rc<Item>, slack: f64, room: &mut Room) -> Result<Vec<Rc<Item>>, usize> {
+    let all = |of: &[Rc<Item>], room: &mut Room| {
+        let mut out = Vec::new();
+        for i in of {
+            out.extend(take_apart(i, slack, room)?);
+        }
+        Ok(out)
+    };
+    // Those that touch it.
+    let near = |i: &Item, among: &[Rc<Item>], room: &mut Room, step: usize| {
+        let near: Vec<Rc<Item>> = among.iter().filter(|c| c.bounds.touches(&i.bounds, slack)).cloned().collect();
+        if room.take(COMPARED * among.len() + PAIRED * near.len()) { Ok(near) } else { Err(step) }
+    };
+    match &item.what {
+        What::Leaf(_) | What::Copied { .. } => Ok(vec![item.clone()]),
+        What::Apart(of) => all(of, room),
         What::Op { kind: Kind::Union, step, of } => {
-            let parts: Vec<Item> = of.into_iter().flat_map(|i| take_apart(i, slack)).collect();
-            clusters(parts, slack)
+            let parts = all(of, room)?;
+            let clusters = clusters(parts, slack, room).ok_or(*step)?;
+            Ok(clusters
                 .into_iter()
                 .map(|mut c| {
                     if c.len() == 1 {
                         return c.pop().unwrap();
                     }
-                    let mut bounds = Bounds::EMPTY;
-                    c.iter().for_each(|i| bounds.join(&i.bounds));
-                    Item { bounds, what: What::Op { kind: Kind::Union, step, of: c } }
+                    Rc::new(Item { bounds: bounds_of(&c), what: What::Op { kind: Kind::Union, step: *step, of: c } })
                 })
-                .collect()
+                .collect())
         }
         What::Op { kind: Kind::Subtract, step, of } => {
-            let mut of = of.into_iter();
-            let from = take_apart(of.next().unwrap(), slack);
-            let cuts: Vec<Item> = of.flat_map(|i| take_apart(i, slack)).collect();
+            let from = take_apart(&of[0], slack, room)?;
+            let cuts = all(&of[1..], room)?;
             from.into_iter()
                 .map(|f| {
-                    let near: Vec<Item> = cuts.iter().filter(|c| c.bounds.touches(&f.bounds, slack)).cloned().collect();
+                    let near = near(&f, &cuts, room, *step)?;
                     if near.is_empty() {
-                        return f;
+                        return Ok(f);
                     }
-                    Item { bounds: f.bounds, what: What::Op { kind: Kind::Subtract, step, of: std::iter::once(f).chain(near).collect() } }
+                    Ok(Rc::new(Item { bounds: f.bounds, what: What::Op { kind: Kind::Subtract, step: *step, of: std::iter::once(f).chain(near).collect() } }))
                 })
                 .collect()
         }
         What::Op { kind: Kind::Intersect, step, of } => {
-            let mut of = of.into_iter();
-            let from = take_apart(of.next().unwrap(), slack);
-            let others: Vec<Vec<Item>> = of.map(|i| take_apart(i, slack)).collect();
-            from.into_iter()
-                .filter_map(|f| {
-                    let mut all = vec![f];
-                    for o in &others {
-                        let mut near: Vec<Item> = o.iter().filter(|c| c.bounds.touches(&all[0].bounds, slack)).cloned().collect();
-                        let around = near.iter().fold(Bounds::EMPTY, |mut b, i| {
-                            b.join(&i.bounds);
-                            b
-                        });
-                        all.push(match near.len() {
-                            0 => return None,
-                            1 => near.pop().unwrap(),
-                            _ => Item { bounds: around, what: What::Op { kind: Kind::Union, step, of: near } },
-                        });
-                    }
-                    Some(Item { bounds, what: What::Op { kind: Kind::Intersect, step, of: all } })
-                })
-                .collect()
+            let from = take_apart(&of[0], slack, room)?;
+            let others: Vec<Vec<Rc<Item>>> = of[1..].iter().map(|i| take_apart(i, slack, room)).collect::<Result<_, _>>()?;
+            let mut out = Vec::new();
+            'pieces: for f in from {
+                let mut all = vec![f];
+                for o in &others {
+                    let mut near = near(&all[0], o, room, *step)?;
+                    all.push(match near.len() {
+                        0 => continue 'pieces,
+                        1 => near.pop().unwrap(),
+                        _ => Rc::new(Item { bounds: bounds_of(&near), what: What::Op { kind: Kind::Union, step: *step, of: near } }),
+                    });
+                }
+                out.push(Rc::new(Item { bounds: item.bounds, what: What::Op { kind: Kind::Intersect, step: *step, of: all } }));
+            }
+            Ok(out)
         }
     }
 }
 
 /// Groups of items whose boxes touch, directly or through others, in the order of their first.
-fn clusters(items: Vec<Item>, slack: f64) -> Vec<Vec<Item>> {
+fn clusters(items: Vec<Rc<Item>>, slack: f64, room: &mut Room) -> Option<Vec<Vec<Rc<Item>>>> {
     let n = items.len();
     let mut root: Vec<usize> = (0..n).collect();
     fn find(root: &mut [usize], mut i: usize) -> usize {
@@ -584,6 +646,9 @@ fn clusters(items: Vec<Item>, slack: f64) -> Vec<Vec<Item>> {
     for i in order.into_iter().map(|i| i as usize) {
         let b = &items[i].bounds;
         open.retain(|o| items[*o].bounds.hi[k] + slack >= b.lo[k]);
+        if !room.take(COMPARED * open.len()) {
+            return None;
+        }
         for o in &open {
             if items[*o].bounds.touches(b, slack) {
                 let (x, y) = (find(&mut root, *o), find(&mut root, i));
@@ -593,7 +658,7 @@ fn clusters(items: Vec<Item>, slack: f64) -> Vec<Vec<Item>> {
         open.push(i);
     }
     let mut at: FastMap<usize, usize> = FastMap::default();
-    let mut out: Vec<Vec<Item>> = Vec::new();
+    let mut out: Vec<Vec<Rc<Item>>> = Vec::new();
     for (i, item) in items.into_iter().enumerate() {
         let r = find(&mut root, i);
         let slot = *at.entry(r).or_insert_with(|| {
@@ -602,13 +667,13 @@ fn clusters(items: Vec<Item>, slack: f64) -> Vec<Vec<Item>> {
         });
         out[slot].push(item);
     }
-    out
+    Some(out)
 }
 
 #[cfg(feature = "boolean")]
 mod cutting {
     use super::*;
-    use crate::boolean::{Cutters, Expr, evaluate_for};
+    use crate::boolean::{Cutters, Expr, PER_TRIANGLE, TOO_MANY, evaluate_for};
     use crate::solid::{round, snap};
 
     impl Space {
@@ -619,16 +684,17 @@ mod cutting {
 
     impl Cutters for Space {
         fn asks(&self, surface: u32) -> bool {
-            let l = self.leaf_of(surface);
-            self.cuts.iter().any(|c| c.cutters.binary_search(&l).is_ok())
+            self.asking.contains_key(&self.leaf_of(surface))
         }
 
         fn settle(&self, surface: u32, into: &[u32]) -> u32 {
             let mut l = self.leaf_of(surface);
             let facet = surface - self.leaves[l].base;
-            for c in &self.cuts {
-                if let Ok(n) = c.cutters.binary_search(&l)
-                    && let Some(cut) = into.iter().map(|s| self.leaf_of(*s)).find(|l| c.from.contains(l))
+            let mut next = 0;
+            while let Some(&(at, n)) = self.asking.get(&l).and_then(|a| a.iter().find(|a| a.0 >= next)) {
+                next = at + 1;
+                let c = &self.cuts[at];
+                if let Some(cut) = into.iter().map(|s| self.leaf_of(*s)).find(|l| c.from.contains(l))
                 {
                     let name = c.names[cut - c.from.start] as usize;
                     l = if name == 0 { l } else { c.others + n * (c.count - 1) + name - 1 };
@@ -661,10 +727,11 @@ mod cutting {
                 }
                 What::Op { step, .. } => {
                     let frame = self.frame(space, &item)?;
-                    let expr = self.expr(space, &item, &frame.inverse())?;
+                    let mut room = self.limits.room / PER_TRIANGLE;
+                    let expr = self.expr(space, &item, &frame.inverse(), (*step, &mut room))?;
                     let inside = &self.spaces[space];
                     let cutters = (!inside.cuts.is_empty()).then_some(inside as &dyn Cutters);
-                    let (solid, stats) = evaluate_for(&expr, cutters).map_err(|e| self.issue(*step, e))?;
+                    let (solid, stats) = evaluate_for(&expr, cutters, &mut self.limits).map_err(|e| self.issue(*step, e))?;
                     self.report.booleans += 1;
                     self.report.fallbacks += stats.resolved.is_some() as usize;
                     self.report.because = stats.resolved.or(self.report.because);
@@ -676,8 +743,22 @@ mod cutting {
                 }
                 What::Leaf(_) | What::Apart(_) => unreachable!(),
             });
+            if shell.solid.tris.len() > self.left {
+                let step = self.made_by(space, &item);
+                return Err(self.issue(step, format!("the model has more than {MOST_MADE} triangles by here, once cut; use fewer `segments` or copies")));
+            }
+            self.left -= shell.solid.tris.len();
             self.made.insert((space, piece), shell.clone());
             Ok(shell)
+        }
+
+        fn made_by(&self, space: usize, item: &Item) -> usize {
+            match &item.what {
+                What::Leaf(l) => self.spaces[space].leaves[*l].step,
+                What::Copied { space, piece, .. } => self.made_by(*space, &self.spaces[*space].pieces[*piece]),
+                What::Op { step, .. } => *step,
+                What::Apart(of) => self.made_by(space, &of[0]),
+            }
         }
 
         /// The first solid's own, so that what lies flush on it before a turn does so on the grid.
@@ -689,7 +770,14 @@ mod cutting {
             })
         }
 
-        fn expr(&mut self, space: usize, item: &Item, to: &Affine) -> Result<Expr, Issue> {
+        fn expr(&mut self, space: usize, item: &Item, to: &Affine, (step, room): (usize, &mut usize)) -> Result<Expr, Issue> {
+            // Before any is copied.
+            let count = match &item.what {
+                What::Leaf(l) => self.shapes[self.spaces[space].leaves[*l].shape].source.indices.len() / 3,
+                What::Copied { space, piece, .. } => self.shell(*space, *piece)?.solid.tris.len(),
+                _ => 0,
+            };
+            *room = room.checked_sub(count).ok_or_else(|| self.issue(step, TOO_MANY))?;
             Ok(match &item.what {
                 What::Leaf(l) => Expr::Solid(self.leaf(space, *l, to)?),
                 What::Copied { space: from, piece, place, hops, surfaces } => {
@@ -697,14 +785,14 @@ mod cutting {
                     Expr::Solid(moved(&s, &to.after(place), hops, to, *surfaces, self.unit))
                 }
                 What::Op { kind, of, .. } => {
-                    let of = of.iter().map(|i| self.expr(space, i, to)).collect::<Result<Vec<_>, _>>()?;
+                    let of = of.iter().map(|i| self.expr(space, i, to, (step, room))).collect::<Result<Vec<_>, _>>()?;
                     match kind {
                         Kind::Union => Expr::Union(of),
                         Kind::Subtract => Expr::Subtract(of),
                         Kind::Intersect => Expr::Intersect(of),
                     }
                 }
-                What::Apart(of) => Expr::Union(of.iter().map(|i| self.expr(space, i, to)).collect::<Result<Vec<_>, _>>()?),
+                What::Apart(of) => Expr::Union(of.iter().map(|i| self.expr(space, i, to, (step, room))).collect::<Result<Vec<_>, _>>()?),
             })
         }
 
