@@ -143,6 +143,18 @@ describe("framing a 3D scene", () => {
     });
 });
 
+describe("a scene at rest", () => {
+    const heights = (view: Canvas3D) => view._scene3D()?.atRest()?.ops().flatMap((op) => (op.kind === "push" && op.transform?.position ? [(op.transform.position as { y: number }).y] : [])) ?? null;
+
+    it("is as its document writes it, at any time of the clip", () => {
+        for (const at of [0, 0.5, 1]) expect(heights(after([command("moveTo", "box", { y: 4 })], at, { box: { y: 1 } }).view)).toEqual([1]);
+    });
+
+    it("is not asked for where nothing moves", () => {
+        expect(heights(after([], 0.5).view)).toBeNull();
+    });
+});
+
 describe("a 3D parent's own coordinates", () => {
     const doubled: ChildSpace3D = { toLocal: (x, y, z) => ({ x: x * 2, y: z, z: -y }) };
     const Doubled = component3d({ key: "doubled3d", space: () => doubled });

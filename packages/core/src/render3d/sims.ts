@@ -26,9 +26,12 @@ export interface RecordedSim3D {
     readonly uniforms: ShaderUniforms3D;
 }
 
-/** What knows the uniforms a simulation `viewport` draws had at its earlier steps: the clip it belongs to. @internal */
+/** What knows a viewport's scene at other times than the one it is drawn at: the clip it belongs to. @internal */
 export interface SimPast3D {
+    /** The uniforms a simulation `viewport` draws had at each step so far. */
     valuesOf(viewport: Node, sim: RecordedSim3D): readonly ShaderUniforms3D[];
+    /** What `viewport` draws as its document writes it, before any command and whatever comes and goes; `null` where nothing in it ever changes. */
+    atRest(viewport: Node): Scene3D | null;
 }
 
 /** Every simulation `scene` reads, each once per node. @internal */

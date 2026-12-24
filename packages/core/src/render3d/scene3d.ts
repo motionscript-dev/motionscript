@@ -128,7 +128,7 @@ export class Scene3D extends RenderContext3D {
         return this;
     }
 
-    /** Something to stand on that shows only the shadows on it: at a height, or (`true`) at 0 or under what reaches lower. None unless asked. */
+    /** Something to stand on that shows only the shadows on it: at a height, or (`true`) at 0 or under what reaches lower while the clip has moved nothing. None unless asked. */
     ground(level: boolean | number): this {
         this._ground = level === true ? "auto" : level === false ? null : level;
         return this;
@@ -175,6 +175,11 @@ export class Scene3D extends RenderContext3D {
     /** Ties this scene to the viewport recording it, whose clip knows its simulations' earlier uniforms. @internal */
     _recordedBy(viewport: Node, past: SimPast3D | null): void {
         this.#origin = past && { viewport, past };
+    }
+
+    /** This scene before anything in it moves; `null` where it never does, or no clip says. @internal */
+    atRest(): Scene3D | null {
+        return this.#origin?.past.atRest(this.#origin.viewport) ?? null;
     }
 
     /** The simulations this scene reads, each with the uniforms every step so far had: what a backend replays them from. A scene of no clip takes them as constant. */

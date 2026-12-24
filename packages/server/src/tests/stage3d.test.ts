@@ -95,6 +95,24 @@ describe('withStage3D', () => {
         expect(picture.data[at + 1]).toBeLessThan(picture.data[at] / 2);
     });
 
+    it('leaves the ground where the clip began, whatever sinks through it', async () => {
+        const moving = document(['view'], { type: 'sphere3d', props: { radius: 0.4, x: 1.2, y: 1, fill: '#ff0000' } });
+        const clip = moving.tracks[0].clip as unknown as { nodes: { id: string; props: object }[]; commands: object[] };
+        Object.assign(clip.nodes[0].props, { elevation: 20, distance: 8 });
+        clip.nodes.push({ id: 'still', type: 'box3d', parentId: 'view', layerOrder: 1, props: { x: -1.2, y: 0.5, fill: '#ff0000' } } as never);
+        clip.commands = [{ id: 'c', type: 'to', targetId: 'view-model', at: 0, duration: 1, args: { y: -1.5 } }];
+        /** The left half: the box that stays, and its shadow. */
+        const left = async (frame: number) => {
+            const all = pixels((await engine.renderImage({ document: moving, frame })).bytes);
+            return all.filter((_, i) => i % 200 < 80).flat();
+        };
+        const first = await left(0);
+        for (const frame of [12, 20, 29]) {
+            const now = await left(frame);
+            expect(Math.max(...now.map((v, i) => Math.abs(v - first[i]!))), `frame ${frame}`).toBeLessThan(6);
+        }
+    });
+
     it('stands a component on a stage of its own', async () => {
         const id = await engine.withStage3D({ component: 'post' }, async (stage) => stage.parts[0].nodes[0]);
         expect(id).toBe('post');

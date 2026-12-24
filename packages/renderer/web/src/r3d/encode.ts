@@ -16,6 +16,7 @@ import {
     studioData3D, studioPanel3D, type StudioData3D, type Transform3D,
 } from "@motionscript/core";
 import type { ModelFile, ModelGeometry } from "./gltf";
+import { lowestAtRest } from "./ground";
 import { materialIssue, uvsOf, writeMaterial, type MaterialContext } from "./materials";
 import { modelGeometry, poseModel } from "./model";
 import { type ProgramHost, type ProgramTable, type ShaderScope3D, ShaderWriter } from "./programs";
@@ -669,18 +670,22 @@ export function encodeScene3D(
         w.f(of.intensity);
         w.f(weight);
         w.v3(vec(of.rotation as VecIn));
-        if (of.shader) shaders.shader("sky", of.shader, root);
         w.f(of.shadow);
+        if (of.shader) shaders.shader("sky", of.shader, root);
         else if (picture) {
             w.u(picture.id);
             w.u(picture.sun ? 1 : 0);
             if (picture.sun) for (const v of [...picture.sun.direction, ...picture.sun.color]) w.f(v);
         } else writeStudio(w, studioData3D(of.studio));
     }
-    // v14: something to stand on.
+    // v14: something to stand on. Under all there is: what the renderer sees, unless that moves.
     const ground = scene.groundLevel();
     w.u(ground === null ? 0 : 1);
-    if (ground !== null) w.f(ground === "auto" ? undefined : ground);
+    if (ground !== null) {
+        const rest = ground === "auto" && shadows?.enabled === true ? scene.atRest() : null;
+        const there = (g: Geometry3D) => { const found = resolved(g); return found === NOTHING ? null : found; };
+        w.f(ground !== "auto" ? ground : rest ? Math.min(lowestAtRest(rest, { geometry: there, model: (src) => host?.model?.(src) ?? null }) ?? 0, 0) : undefined);
+    }
     // v5: volumetric fog, post.
     w.u(fog?.shader ? 1 : 0);
     if (fog?.shader) {

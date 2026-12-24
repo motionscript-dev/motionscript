@@ -9,6 +9,7 @@ import type { PropSlot } from "@/props/slot";
 import {
     effectiveSpans,
     ROOT_NODE_ID,
+    untimed,
     type ClipDocument,
     type NodeSpan,
     type VisualDocument,
@@ -60,11 +61,12 @@ export class ClipInstance {
         this.canvas = this.run(() => new Canvas2D({ id: ROOT_NODE_ID, width, height, flow: "freeform" }));
         this._timeline = this.run(() => new ClipTimeline(this._doc, _scope.registry, this.canvas));
         this.canvas._spanStart = 0;
-        this.canvas._sims = this._sims = new SimPast(this, _scope.fps, () => {
-            const replica = new ClipInstance(this._clip, this._duration, _scope, projectTheme);
+        const build = (of: ClipDocument) => {
+            const replica = new ClipInstance(of, this._duration, _scope, projectTheme);
             replica.build();
             return replica;
-        });
+        };
+        this.canvas._sims = this._sims = new SimPast(this, _scope.fps, () => build(this._clip), () => clipAtRest(this._doc), build);
         this._indexRows();
     }
 
@@ -265,7 +267,7 @@ export class ClipInstance {
     }
 
     dispose(): void {
-        this._sims.reset();
+        this._sims.dispose();
         this.run(() => {
             for (const child of this.canvas.children) child.dispose();
             this.canvas.dispose();
@@ -307,6 +309,11 @@ export class ClipInstance {
             : parent !== null && parent.id === row.parentId;
         return placed ? row.span : undefined;
     }
+}
+
+/** The clip as its rows are written, all there at once. */
+function clipAtRest(doc: VisualDocument): VisualDocument {
+    return { ...doc, ...("commands" in doc && { commands: [] }), nodes: doc.nodes.map(untimed) } as VisualDocument;
 }
 
 function lowered(clip: ClipDocument): VisualDocument {
