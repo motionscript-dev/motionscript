@@ -5,7 +5,7 @@ use super::bevel::meet;
 use super::near::Near;
 use super::net::{NONE, pair};
 use super::surface::{Corner, Corners, Style, Surface};
-use crate::boolean::{Expr, Mode, Stats, evaluate, evaluate_in};
+use crate::boolean::{Expr, Mode, Stats, TOO_MANY, evaluate, evaluate_in};
 use crate::fast::{FastMap, sort_by_number};
 use crate::math::*;
 use crate::shapes::face;
@@ -61,11 +61,22 @@ fn finish(s: &Surface, solid: Solid, unit: f64) -> Surface {
     s.with(points, solid.tris, solid.surface.iter().map(|f| f & !FLIPPED).collect())
 }
 
-pub fn shell(mut s: Surface, thickness: f64, open: &[String], job: &mut Job) -> Result<Surface, String> {
-    let unit_ = job.scope.unit;
-    if thickness < 8.0 * unit_ {
-        return Err(format!("`thickness` is too small for a model of this size; use at least {}", 8.0 * unit_));
+pub fn shell(s: Surface, thickness: f64, open: &[String], job: &mut Job) -> Result<Surface, String> {
+    let least = 8.0 * job.scope.unit;
+    if thickness < least {
+        return Err(format!("`thickness` is too small for a model of this size; use at least {least}"));
     }
+    // Now and then faces that turned inside out land on others so closely that they can't be told apart. A hair more or
+    // less of a wall and they can.
+    let first = hollow(s.clone(), thickness, open, job);
+    if first.as_ref().map_or_else(|e| e == TOO_MANY, |_| true) {
+        return first;
+    }
+    [0.9999, 1.0001, 0.9995].iter().find_map(|by| hollow(s.clone(), thickness * by, open, job).ok()).map_or(first, Ok)
+}
+
+fn hollow(mut s: Surface, thickness: f64, open: &[String], job: &mut Job) -> Result<Surface, String> {
+    let unit_ = job.scope.unit;
     let (open, part) = (job.parts(open), job.face(face::INSIDE));
     let opens: Vec<bool> = s.body.facets.iter().map(|f| s.style_of(*f).part.is_some_and(|p| open.contains(&p))).collect();
     // Where it is open the hollow goes on out of the solid.

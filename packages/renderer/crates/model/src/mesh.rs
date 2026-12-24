@@ -190,7 +190,7 @@ impl<'a> Writer<'a> {
             for (k, &v) in tri.iter().enumerate() {
                 let p = points[v as usize];
                 let (mut n, uv) = shape.source.normal_and_uv(body, facet, place.back.point(p));
-                n = mul(unit(place.normals.dir(n)), out_way);
+                n = mul(unit_or(place.normals.dir(n), unit(place.normals.dir(body.normals[facet]))), out_way);
                 if let Some((a, c)) = crease {
                     n = a.normal(v, t, cos_deg(c)).unwrap_or(n);
                 }

@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{distance, open_edges, winding};
+use common::{breaks, distance, open_edges, winding};
 use ms_model::cases::{DETAILS, RECIPES, Rng, detail, recipe};
 use ms_model::math::*;
 use ms_model::{Built, Mesh, build};
@@ -115,7 +115,10 @@ fn bevel(text: &str, before: &Tris, width: f64, seed: u64, how: &str, turns: &st
                 (u, v) = (1.0 - u, 1.0 - v);
             }
             let p = add(t[0], add(mul(sub(t[1], t[0]), u), mul(sub(t[2], t[0]), v)));
-            if (winding(&before.at, p) > 0.5) != (turns == "convex") {
+            // In a group one body can lie in another, and its fillets with it.
+            let above = add(p, mul(unit(cross(sub(t[1], t[0]), sub(t[2], t[0]))), near));
+            let hidden = turns == "concave" && winding(&after.at, above) > 0.5;
+            if !hidden && (winding(&before.at, p) > 0.5) != (turns == "convex") {
                 out = out.max(distance(&before.at, p));
             }
         }
@@ -359,5 +362,43 @@ fn levels_get_simpler_and_say_how_far_they_are_off() {
         let farthest = m.positions.iter().step_by(97).map(|p| distance(&level.at, p.map(|v| v as f64))).fold(0.0, f64::max);
         assert!(farthest <= l.error as f64 * 1.001 + 1e-6, "{farthest} but it says {}", l.error);
         assert!((level.volume() - full.volume()).abs() < 0.03 * full.volume());
+    }
+}
+
+/// Highlights run on over the seams: next to no edge that is nearly flat has normals that differ much on its two sides.
+/// What is left is where flat cuts really meet at an angle.
+#[test]
+fn light_runs_on() {
+    for (name, most) in [("mug", 0.01), ("window", 0.01), ("column", 0.01), ("facade-bevel", 0.01), ("flange-bevel", 0.1), ("machine-part", 0.5)] {
+        let text = std::fs::read_to_string(format!("{}/examples/recipes/{name}.json", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        let m = made(&text).unwrap().mesh;
+        let found = breaks(&m.positions, &m.normals, &m.indices, 6.0, 15.0);
+        let long = found.iter().map(|b| b.1).sum::<f64>();
+        println!("light | {name} | {long:.3} of broken edges");
+        assert!(long <= most, "{name}: {long} of broken edges, such as {:?}", found.first());
+    }
+}
+
+/// A step does the same to a thing far from the origin as near it.
+#[test]
+fn distance_changes_nothing() {
+    for how in [
+        r#""op":"inset","width":0.03,"depth":0.02,"facing":[0,0,1]"#,
+        r#""op":"inset","width":0.03,"depth":-0.02"#,
+        r#""op":"bevel","width":0.02"#,
+        r#""op":"shell","thickness":0.05"#,
+        r#""op":"twist","angle":40"#,
+        r#""op":"displace","size":0.4,"amount":0.02"#,
+    ] {
+        let at = |y: f64| {
+            let text = format!(r#"{{"v":1,"root":"last","nodes":{{"root":{{"op":"box","size":[1.6,2,0.2],"at":[0,{y},0]}},"last":{{{how},"of":"root"}}}}}}"#);
+            let b = made(&text).unwrap();
+            assert!(b.notes.is_empty(), "{how}: {:?}", b.notes);
+            sound(&b.mesh).unwrap();
+            let t = Tris::of(&b.mesh);
+            (t.volume(), t.at.iter().flatten().fold(0.0f64, |m, p| m.max((p[1] - y).abs())))
+        };
+        let (near, far) = (at(0.0), at(-300.0));
+        assert!((near.0 - far.0).abs() < 0.02 * near.0 && (near.1 - far.1).abs() < 0.03, "{how}: {near:?} and {far:?}");
     }
 }

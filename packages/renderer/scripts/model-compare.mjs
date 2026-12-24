@@ -12,7 +12,7 @@ const root = path.resolve(import.meta.dirname, "..");
 const cargo = (...args) => execFileSync("cargo", args, { cwd: root, encoding: "utf8", maxBuffer: 1 << 30, stdio: ["ignore", "pipe", "inherit"] });
 
 // 20 KB smaller gzipped than the workspace's own `opt-level = 3`, and as fast.
-const FLAGS = ["-C", "strip=symbols", "-C", "opt-level=2", "-C", "llvm-args=-inline-threshold=25"];
+const FLAGS = ["-C", "strip=symbols", "-C", "opt-level=2", "-C", "llvm-args=-inline-threshold=8"];
 
 function compile(features) {
     cargo("rustc", "--locked", "--release", "-p", "ms-model", "--lib", "--crate-type", "cdylib", "--target", "wasm32-unknown-unknown", "--no-default-features", "--features", features, "--", ...FLAGS);

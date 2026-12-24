@@ -393,6 +393,24 @@ impl Pass<'_, '_> {
             keep.pop();
         }
         keep.push(n - 1);
+        if touching {
+            // Where strips meet, the patch between them reaches some way along each. What lies that near only pinches it.
+            let taken = |(r, i): (usize, usize)| {
+                let r = &self.rings[r];
+                let used = |t: &Touch| -dot(t.back, r.to[i].2) * t.reach * r.width;
+                if r.through() { 0.0 } else { 1.3 * r.touching(i).iter().map(|t| used(&r.touches[t.0])).fold(0.0, f64::max) }
+            };
+            // By the edge alone: its sides start beyond what is taken.
+            let off = |a: usize, b: usize| (a + 1..b).map(|m| len(cross(sub(v(m), v(a)), unit(sub(v(b), v(a)))))).fold(0.0, f64::max);
+            let (first, last) = (taken((chain[0].0, chain[0].1)), taken((chain[n - 1].0, chain[n - 1].2)));
+            let least = if closed { 4 } else { 2 };
+            while keep.len() > least && len(sub(v(keep[1]), v(0))) < first && off(0, keep[2]) < 0.1 * w {
+                keep.remove(1);
+            }
+            while keep.len() > least && len(sub(v(keep[keep.len() - 2]), v(n - 1))) < last && off(keep[keep.len() - 3], n - 1) < 0.1 * w {
+                keep.remove(keep.len() - 2);
+            }
+        }
         if closed && keep.len() < 4 {
             return vec![];
         }
@@ -494,6 +512,27 @@ impl Pass<'_, '_> {
                     }
                 }
                 self.rings[r].touches = touches;
+            }
+        }
+        // A round side bulges out between two corners of a strip. A round bevel runs into it so flatly that a little of
+        // that uncovers much of the side, so it begins a little beyond it, and the skirt fills in.
+        let mut lift: Vec<Vec<bool>> = self.rings.iter().map(|r| vec![false; r.touches.len()]).collect();
+        for (r, ring) in self.rings.iter().enumerate().filter(|r| r.1.kept && r.1.width > 0.0) {
+            for i in 0..ring.picked.len() {
+                let (o, j, _) = ring.to[i];
+                let (a, b) = (ring.touching(i), self.rings[o].touching(j));
+                for side in 0..2 {
+                    let ((t, x), (u, y)) = (a[side], b[1 - side]);
+                    if dot(ring.touches[t].normals[x], self.rings[o].touches[u].normals[y]) < 0.9999 {
+                        lift[r][t] = true;
+                    }
+                }
+            }
+        }
+        for (ring, lift) in self.rings.iter_mut().zip(&lift) {
+            let by = self.out * OFF * self.asked.round * ring.width;
+            for (t, _) in ring.touches.iter_mut().zip(lift).filter(|l| *l.1) {
+                t.at = sub(t.at, mul(unit(add(t.normals[0], t.normals[1])), by));
             }
         }
     }
@@ -777,7 +816,7 @@ impl Pass<'_, '_> {
         let mut loops: Vec<Vec<(Vec<Spot>, Vec<u32>)>> = vec![Vec::new(); self.rings.len()];
         for (r, ring) in self.rings.iter().enumerate().filter(|r| r.1.kept) {
             let lift = BACK * ring.width * self.out;
-let ids: Vec<u32> = ring.touches.iter().map(|t| out.point(t.at)).collect();
+            let ids: Vec<u32> = ring.touches.iter().map(|t| out.point(t.at)).collect();
             let steps_back: &[usize] = match bows[&self.net_of[r]] {
                 b if b < 0.4 * BACK => &[0],
                 b if b < 2.0 * BACK => &[0, 2],

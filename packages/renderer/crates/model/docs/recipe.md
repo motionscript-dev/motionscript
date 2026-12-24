@@ -123,10 +123,11 @@ Nothing real has perfectly sharp edges. A small `bevel` on everything that is se
 | `simplify` | `triangles`: how many to keep at most, `error`: how far the surface may move, or both |
 
 - **A fillet** is a bevel on a concave edge: `"edges": "concave"`, or `between` two parts, such as a mug and its handle.
-- Where a bevel has no room it gets narrower there, and a note says so and by how much. Bevel large edges first, then small ones.
+- Where a bevel has no room it gets narrower there, and a note says so and by how much. Give outer edges their bevel first and inner ones their fillet after, and the fillet runs around the bevels it meets.
 - Bevel before you cut and the cut stays sharp; bevel after and it is eased too. Bevel one bay and repeat it: that is hundreds of times quicker than bevelling the building.
+- `subdivide` likes an even grid, such as a box or a `loft` with a few `segments`: long thin triangles, as on the flat end of an odd outline, can fold.
 - `bend`, `twist` and `taper` work about the axis through the origin, between `from` and `to` along it (all of it, without). What is past them goes along rigidly. They, `displace` and `subdivide` add triangles where they need them.
-- `displace` smaller than about twice `detail` can't show, and is left out. Fine grain belongs in a material, not here.
+- `displace` smaller than about twice `detail` can't show, and is left out; ridges are as round as a triangle is long. Fine grain belongs in a material, not here.
 
 ## For the whole model
 

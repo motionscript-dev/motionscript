@@ -188,6 +188,11 @@ impl Detail {
         }
     }
 
+    /// Whether it can work around the thing itself, so that far from the origin it is as exact.
+    pub fn is_near(&self) -> bool {
+        self.is_local() || matches!(self, Detail::Inset { .. })
+    }
+
     /// Whether it takes a surface that isn't closed.
     pub fn takes_open(&self) -> bool {
         !matches!(self, Detail::Bevel { .. } | Detail::Inset { .. } | Detail::Shell { .. })

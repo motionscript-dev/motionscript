@@ -13,7 +13,7 @@ A shape that nothing cuts skips 3 and is drawn with the vertices the renderer al
 
 ## Detail steps
 
-`bevel`, `shell`, `displace` and the like (`detail/`) work on a finished thing. Its pieces are cut as above, and each becomes a `Surface`: points, triangles, and per triangle the facet that knows its normals, UVs and part. The step makes another `Surface`, and that is a shape again, so whatever comes after sees no difference. Equal pieces are worked on once.
+`bevel`, `shell`, `displace` and the like (`detail/`) work on a finished thing. Its pieces are cut as above, and each becomes a `Surface`: points, triangles, and per triangle the facet that knows its normals, UVs and part. The step makes another `Surface`, and that is a shape again, so whatever comes after sees no difference. Equal pieces are worked on once. Each step has a grid of its own, around the piece where it can (`Detail::is_near`), so it is as exact far from the origin.
 
 - **`bevel.rs`** adds strips instead of moving faces. Each edge gets a strip, a solid sliver between the two faces and the round; each corner a patch where strips end. The convex ones are subtracted and the concave ones added in one boolean, so the result is closed whatever they do. The faces beside a strip limit its width: it must stay on them, and on a curved one its rim is laid onto the surface by walking over its triangles. A triangle that is left of a strip's *back* is a **fin**: it means the strip missed the face. `Report::fins` counts them, over the whole model. Where there are some the strips there are made half as wide, then left out, up to six times.
 - **`offset.rs`**: `inset` works out the region within the rim in 2D, exactly, and cuts or adds a prism. `shell` moves each corner so that each plane at it goes in by the thickness, resolves what turned inside out, and subtracts that.
@@ -52,8 +52,8 @@ The module is built with `opt-level=2` and a low limit on inlining (`scripts/mod
 
 - `random.rs`: hand-made hard cases, with a checker that shares no code with the boolean.
 - `recipes.rs`: whole recipes, point by point against an evaluation of its own.
-- `fuzz.rs`: broken and odd recipes. Never a panic, never a long wait.
+- `fuzz.rs`: broken and odd recipes. Never a panic, never a long wait. Without `--release` it also finds numbers that overflow.
 - `same.rs`: meshes that must not change by accident.
-- `detail.rs`: each detail step on random models, then several mixed with cuts: closed, no fins, the volume within what the step says, and points inside and out. `DUMP=<folder>` writes the recipes.
+- `detail.rs`: each detail step on random models, then several mixed with cuts: closed, no fins, the volume within what the step says, and points inside and out. `light_runs_on` looks for normals that jump where the surface hardly turns, which is what breaks a highlight. `DUMP=<folder>` writes the recipes.
 
 To look at a recipe: `cargo run --release -p ms-model --example build -- recipe.json out.glb`.

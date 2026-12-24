@@ -658,6 +658,9 @@ mod cutting {
                 }
                 // Room for what stands out from it afterwards.
                 far = far.max(reach(p, &s.leaves)).max(own.size()) * 1.05;
+                if !how.is_near() {
+                    far = (0..3).map(|k| own.lo[k].abs().max(own.hi[k].abs()) * 1.05).fold(far, f64::max);
+                }
             }
             let faces: Vec<(u8, u32)> = recipe.steps[step].look.faces.iter().map(|(f, p)| (*f, self.part(p))).collect();
             // The step has a grid of its own, as the whole model's isn't known yet.
@@ -753,7 +756,7 @@ mod cutting {
             let looks = Looks { leaves: &self.spaces[space].leaves, shapes: &self.shapes, faces: &self.faces };
             let mut out = Surface::bake(&looks, points, tris, &surface);
             out.open = open;
-            let frame = if how.is_local() { frame } else { Affine::HOME };
+            let frame = if how.is_near() { frame } else { Affine::HOME };
             Ok((out.through(&frame.inverse()), frame))
         }
     }
@@ -779,17 +782,19 @@ mod cutting {
             let (lo, hi) = out.verts.iter().fold((i32::MAX, i32::MIN), |(lo, hi), v| (lo.min(v[k]), hi.max(v[k])));
             let wide = (hi - lo) as f64;
             let mut rest = all.at[k] / unit;
-            let mut sum = 0;
+            let mut sum = 0i64;
             for (n, d) in &hops {
                 rest -= n * d[k];
                 // Copies meant to stand side by side do, whichever way their width was rounded.
                 let step = if (d[k].abs() - wide).abs() < 1.5 { wide as i32 * d[k].signum() as i32 } else { round(d[k]) };
-                sum += *n as i32 * step;
+                sum += *n as i64 * step as i64;
             }
             // Mirrored about a plane, which must itself be on the grid for the halves to meet.
-            sum + if m[k].contains(&-1) { 2 * round(rest / 2.0) } else { round(rest) }
+            let rest = if m[k].contains(&-1) { 2 * round(rest / 2.0) as i64 } else { round(rest) as i64 };
+            // Too far for the grid it stays too far, which the booleans refuse.
+            (sum + rest).clamp(i32::MIN as i64, i32::MAX as i64) as i32
         });
-        out.verts.iter_mut().for_each(|v| (0..3).for_each(|k| v[k] += by[k]));
+        out.verts.iter_mut().for_each(|v| (0..3).for_each(|k| v[k] = v[k].saturating_add(by[k])));
         out
     }
 

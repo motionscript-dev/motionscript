@@ -37,13 +37,36 @@ fn triangles(m: &Mesh) -> impl Iterator<Item = [u32; 3]> + '_ {
     m.indices.chunks_exact(3).map(|t| [t[0], t[1], t[2]])
 }
 
+/// Which ways the surface faces where. What is smaller than `size`, lies together and faces the same way counts once,
+/// or a fine mesh would be slow to ask.
+fn directions(tris: &[[D3; 3]], normals: &[D3], size: f64) -> (Near, Vec<D3>) {
+    let mut cells: FastMap<[i32; 3], Vec<u32>> = FastMap::default();
+    let (mut boxes, mut faces): (Vec<[D3; 3]>, Vec<D3>) = (Vec::new(), Vec::new());
+    for (t, n) in tris.iter().zip(normals) {
+        let b = Bounds::of(t);
+        if b.size() < size {
+            let here = cells.entry(b.lo.map(|v| (v / size).floor() as i32)).or_default();
+            if let Some(i) = here.iter().find(|i| dot(faces[**i as usize], *n) > 0.9995) {
+                let [lo, hi, _] = &mut boxes[*i as usize];
+                (*lo, *hi) = (std::array::from_fn(|k| lo[k].min(b.lo[k])), std::array::from_fn(|k| hi[k].max(b.hi[k])));
+                continue;
+            }
+            here.push(boxes.len() as u32);
+        }
+        boxes.push([b.lo, b.hi, b.lo]);
+        faces.push(*n);
+    }
+    (Near::new(boxes), faces)
+}
+
 /// False if there was no room for triangles as fine as it wants.
 pub fn wear(m: &mut Mesh, radius: f64) -> bool {
     let (points, point) = weld(m);
     let old: Vec<[u32; 3]> = triangles(m).collect();
     let at = |t: &[u32; 3], points: &[D3]| t.map(|c| points[point[c as usize] as usize]);
-    let mut near = Near::new(old.iter().map(|t| at(t, &points)).collect());
-    let normals: Vec<D3> = near.tris.iter().map(|[a, b, c]| unit(cross(sub(*b, *a), sub(*c, *a)))).collect();
+    let corners: Vec<[D3; 3]> = old.iter().map(|t| at(t, &points)).collect();
+    let normals: Vec<D3> = corners.iter().map(|[a, b, c]| unit(cross(sub(*b, *a), sub(*c, *a)))).collect();
+    let (mut near, faces) = directions(&corners, &normals, 0.25 * radius);
     // Cut where it bends within `reach`, to sides of `fine` or as much longer as there is room for.
     let mut cut = |mut fine: f64, reach: f64, most: usize| {
         let mut full = true;
@@ -55,7 +78,7 @@ pub fn wear(m: &mut Mesh, radius: f64) -> bool {
                 let long = (0..3).any(|k| len(sub(c[(k + 1) % 3], c[k])) > fine);
                 long && {
                     let own = normals[t as usize];
-                    near.any(&c, reach, |o| dot(normals[o as usize], own) < 0.97)
+                    near.any(&c, reach, |o| dot(faces[o as usize], own) < 0.97)
                 }
             });
             if fits || fine > 1e3 * radius {

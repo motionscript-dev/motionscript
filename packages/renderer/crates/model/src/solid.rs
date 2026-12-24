@@ -138,6 +138,6 @@ impl Solid {
     }
 
     pub fn in_range(&self) -> bool {
-        self.verts.iter().flatten().all(|v| v.abs() < LIMIT)
+        self.verts.iter().flatten().all(|v| (-LIMIT + 1..LIMIT).contains(v))
     }
 }
