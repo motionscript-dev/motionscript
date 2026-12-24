@@ -24,7 +24,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
     // Lacquer lies smooth over the grain under it.
     let coat_n = n;
     if (SHADOWS && frame.tone.z > 0.5) {
-        face_light(in.world_pos, n);
+        face_light(in.world_pos, n, in.off_true);
     }
     let environment = draw.emissive.w;
     var base_roughness = draw.pbr.x;

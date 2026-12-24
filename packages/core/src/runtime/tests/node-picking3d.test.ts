@@ -14,7 +14,8 @@ import { component3d } from "@/components/factory/component3d";
 import { Types } from "@/components/factory/types";
 import { Graphics3D } from "@/render3d/graphics3d";
 import { Solid } from "@/render3d/solid/solid";
-import { Mat } from "@/render3d/builders";
+import { Geo, Mat } from "@/render3d/builders";
+import { Gpu } from "@/render3d/gpu";
 
 const scope = new FakeMeasureContext();
 
@@ -82,6 +83,13 @@ describe('geometryBounds3D', () => {
             min: { x: -1, y: -1, z: 0 },
             max: { x: 3, y: 5, z: 2 },
         });
+    });
+
+    it('takes the box of what a program makes as its author states it', () => {
+        const { buffers } = Gpu.program({ types: 'struct V { position: vec3f }', buffers: { verts: { type: 'V', count: 3 } }, passes: [Gpu.kernel('fn kernel(in: KernelIn) {}', { over: 'verts' })] });
+        const bounds = { min: { x: -1, y: 0, z: -1 }, max: { x: 1, y: 2, z: 1 } };
+        expect(geometryBounds3D(Geo.gpu({ vertices: buffers.verts }))).toBeNull();
+        expect(geometryBounds3D(Geo.gpu({ vertices: buffers.verts, bounds }))).toEqual(bounds);
     });
 
     it('declines the two it cannot measure from the descriptor alone', () => {

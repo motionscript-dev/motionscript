@@ -76,7 +76,7 @@ These functions are there to call:
 | `to_linear(c)`, `to_srgb(c)` | Colour conversion. Colour entries arrive in sRGB; shade in linear |
 | `hash`, `noise`, `fbm`, `voronoi`, `curl`, `fresnel`, `rotate`, `palette`, `sd_sphere`, `sd_box`, `smin` | A small library. A function of yours with the same name wins |
 
-Two options go with them. `mirror: true` draws the scene reflected in the mesh's own plane, one plane per scene. `reach` is how far `vertex` may move a point, which keeps a displaced mesh from being culled. The [common material fields](./materials#common-fields) work as they do on any material.
+Two options go with them. `mirror: true` draws the scene reflected in the mesh's own plane, one plane per scene. `reach` is how far `vertex` may move a point, which keeps a displaced mesh from being culled and its shadow whole. The [common material fields](./materials#common-fields) work as they do on any material.
 
 ## Skies
 
@@ -212,6 +212,8 @@ new Graphics3D().mesh(
   Mat.lit({ fill: '#8fb3a5' }),
 );
 ```
+
+Only the program knows where its vertices are. `bounds: { min, max }`, the box they stay in, has shadows fitted to them; without it they are fitted to the rest of the scene, and what lies outside casts and takes none.
 
 ## Simulations
 

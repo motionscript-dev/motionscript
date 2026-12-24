@@ -10,7 +10,8 @@ import { createBrowserEngine } from "../src/engine";
 const VIEWPORT = { width: 192, height: 128 };
 const FPS = 10;
 const MANIFEST: AssetManifest = { image: {}, video: {}, audio: {}, font: {} };
-const SKY = "fn sky(dir: vec3f) -> vec3f { return mix(vec3f(0.02, 0.02, 0.03), vec3f(0.15, 0.2, 0.35), saturate(dir.y)); }";
+// Grey, so that only the objects have a colour to find in the floor.
+const SKY = "fn sky(dir: vec3f) -> vec3f { return mix(vec3f(0.02), vec3f(0.2), saturate(dir.y)); }";
 // REFLECTION_STILLS=1 writes each still to test/__stills__ to be looked at.
 const SAVE = import.meta.env.REFLECTION_STILLS === "1";
 

@@ -11,7 +11,7 @@ use ms_model::math::Affine;
 use ms_model::shapes::{Bevel, Outline, Shape, Turn};
 
 pub const MAGIC: u32 = 0x5233_4431; // "R3D1"
-pub const VERSION: u32 = 14;
+pub const VERSION: u32 = 15;
 
 /// No program, or no resource.
 pub const NONE: u32 = u32::MAX;
@@ -46,8 +46,8 @@ pub enum GeometryDesc {
     SpriteQuad,
     /// A geometry def the renderer keeps across frames (v3), by id.
     Ref(u32),
-    /// A buffer a GPU program fills (v5), drawn as it lies.
-    Gpu { vertices: ResourceRef, indices: Option<ResourceRef>, count: u32 },
+    /// A buffer a GPU program fills (v5), drawn as it lies, and the box its author says it stays in (v14).
+    Gpu { vertices: ResourceRef, indices: Option<ResourceRef>, count: u32, bounds: Option<(Vec3, Vec3)> },
     /// A type this renderer doesn't build yet (drawn as nothing).
     Unsupported(u32),
 }
@@ -293,7 +293,7 @@ pub struct Draw {
     pub instances: Vec<Mat4>,
     /// Per-instance linear colours.
     pub instance_colors: Vec<Vec3>,
-    pub cast_shadow: bool,
+    pub cast_shadow: Casts,
     pub receive_shadow: bool,
     pub render_order: f32,
     /// Index in recording order (three's object id tiebreak).
@@ -364,11 +364,11 @@ impl Light {
     }
 }
 
-/// Whether a light casts a shadow, and who says so.
+/// Whether a light or a mesh casts a shadow, and who says so.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Casts {
     No,
-    /// Nobody asked: a sky's sun.
+    /// Nobody said: a sky's sun, and most meshes.
     Default,
     Asked,
 }
@@ -714,6 +714,10 @@ impl Transform {
         Ok(t)
     }
 
+    fn shadows(&self) -> (Casts, bool) {
+        self.shadow.map_or((Casts::Default, true), |(casts, receives)| (if casts { Casts::Asked } else { Casts::No }, receives))
+    }
+
     /// three's `applyTransform` then `updateMatrix`: `lookAt` wins over
     /// `quaternion`, which wins over `rotation`. `aims_neg_z` is true for
     /// cameras and lights, which three aims down -Z.
@@ -877,8 +881,9 @@ fn read_geometry(r: &mut Reader) -> Result<GeometryDesc, String> {
             let vertices = r.resource()?;
             let indices = r.resource()?;
             let count = r.u()?;
+            let bounds = if r.flag()? { Some((r.v3()?, r.v3()?)) } else { None };
             match vertices {
-                Some(vertices) => GeometryDesc::Gpu { vertices, indices, count },
+                Some(vertices) => GeometryDesc::Gpu { vertices, indices, count, bounds },
                 None => GeometryDesc::Unsupported(17),
             }
         }
@@ -1213,7 +1218,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     continue;
                 }
                 let world = top.0 * t.local(&top.0, false);
-                let (cast, receive) = t.shadow.unwrap_or((true, true));
+                let (cast, receive) = t.shadows();
                 scene.draws.push(Draw {
                     kind: match op {
                         7 => DrawKind::Points,
@@ -1253,9 +1258,9 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                 if !(top.1 && !t.hidden) {
                     continue;
                 }
-                let (cast, receive) = t.shadow.unwrap_or((true, true));
+                let (cast, receive) = t.shadows();
                 // A map holds whole squares, which smoke and sparks have no use for unless their author says `cast`.
-                let cast = cast && !(material.transparent && receive);
+                let cast = if material.transparent && receive { Casts::No } else { cast };
                 scene.draws.push(Draw {
                     kind: DrawKind::Particles,
                     geometry,
@@ -1293,7 +1298,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     unit: Vec3::ONE,
                     instances: Vec::new(),
                     instance_colors: Vec::new(),
-                    cast_shadow: false,
+                    cast_shadow: Casts::No,
                     receive_shadow: false,
                     render_order: t.render_order.unwrap_or(0.0),
                     order,
@@ -1309,7 +1314,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                 let t = Transform::read(&mut r)?;
                 let shown = top.1 && !t.hidden;
                 let world = top.0 * t.local(&top.0, false);
-                let (cast, receive) = t.shadow.unwrap_or((true, true));
+                let (cast, receive) = t.shadows();
                 let first = order;
                 for _ in 0..r.u()? {
                     let kind = match r.u()? {

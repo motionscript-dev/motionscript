@@ -53,6 +53,23 @@ pub(super) struct ShadowCaster {
     pub(super) shape: VertexShape,
     pub(super) indirect: Option<wgpu::Buffer>,
     pub(super) mesh: Option<usize>,
+    /// Copies that let lamps inside them through: which one, and the lights as bits.
+    pub(super) spares: Vec<(u32, u32)>,
+}
+
+impl ShadowCaster {
+    /// The runs of copies that cast for a light: the first of each, and how many.
+    pub(super) fn copies(&self, light: usize) -> Vec<(u32, u32)> {
+        let mut out = Vec::new();
+        let mut next = 0;
+        for (k, _) in self.spares.iter().filter(|(_, lights)| lights & (1 << light) != 0) {
+            out.push((next, k - next));
+            next = k + 1;
+        }
+        out.push((next, self.instances - next));
+        out.retain(|run| run.1 > 0);
+        out
+    }
 }
 
 impl Item {
@@ -90,19 +107,26 @@ pub(super) struct Extent {
     /// The box everything drawn is inside. `None` where that isn't certain: a size in pixels, a sprite that turns to
     /// the camera, or vertices a shader, a pose or a program places.
     pub(super) inside: Option<(Vec3, Vec3)>,
-    /// What casts shadows or has them fall on it.
-    pub(super) bodies: Vec<shadows::Body>,
-    /// The lowest point of what is drawn, but for a picture painted all around.
-    pub(super) lowest: Option<f32>,
 }
 
 /// One draw's geometry and where its copies stand.
 pub(super) struct Placed {
-    draw: usize,
+    pub(super) draw: usize,
     geom: u64,
     laid: Option<u64>,
-    instances: Vec<Mat4>,
-    within: Option<(Vec3, Vec3)>,
+    pub(super) instances: Vec<Mat4>,
+    /// The box one copy is inside, in its own space, and the one all are inside.
+    pub(super) own: Option<(Vec3, Vec3)>,
+    pub(super) within: Option<(Vec3, Vec3)>,
+    /// Whether nothing is drawn outside `within`.
+    sure: bool,
+    /// Something is drawn, and nothing says where.
+    pub(super) lost: bool,
+    /// Per material, and the copies that let lamps inside them through (`ShadowCaster::spares`); see `casters.rs`.
+    pub(super) stops: Vec<Stops>,
+    /// A picture painted around the scene, whatever its shadow.
+    pub(super) sky: bool,
+    pub(super) spares: Vec<(u32, u32)>,
 }
 
 pub(super) struct Draws<'a> {
@@ -164,25 +188,12 @@ impl Draws<'_> {
     }
 }
 
-fn casts_shadow(d: &Draw) -> bool {
-    d.cast_shadow && matches!(d.kind, DrawKind::Mesh | DrawKind::Particles) && d.materials.iter().any(|m| m.visible && !m.wireframe && !backdrop(m))
-}
-
-/// A picture painted around the scene, unlit and seen from inside alone: the light comes from it, not through it.
-fn backdrop(m: &MaterialDesc) -> bool {
-    m.kind == MaterialKind::Unlit && m.side == Side::Back
-}
-
 impl Renderer3D {
     /// Every draw's geometry, built if it is new, and how far all of it reaches.
     pub(super) fn place(&mut self, scene: &Scene) -> (Vec<Placed>, Extent) {
         let mut placed = Vec::with_capacity(scene.draws.len());
         let mut bounds: Option<(Vec3, Vec3)> = None;
-        let mut lowest: Option<f32> = None;
         let mut certain = true;
-        let mut bodies = Vec::new();
-        // Bodies nothing says the place of: they may be anywhere among the rest.
-        let mut lost = Vec::new();
         for (i, d) in scene.draws.iter().enumerate() {
             let mode = match d.kind {
                 DrawKind::Points => Mode::Points,
@@ -200,7 +211,7 @@ impl Renderer3D {
             };
             // What a program makes can't be measured.
             let measured = mode == Mode::Tri && !matches!(d.geometry, GeometryDesc::Gpu { .. }) && d.materials.iter().any(MaterialDesc::reads_lay);
-            let (geom, laid) = self.ensure_geometry(&d.geometry, mode, measured.then_some(d.unit));
+            let (geom, laid) = self.ensure_geometry(&d.geometry, mode, measured.then_some(d.unit), scene.settings.shadows);
             if let (Some(flaw), GeometryDesc::Ref(id)) = (laid.and_then(|l| self.laid[&l].flaw.clone()), &d.geometry)
                 && d.materials.iter().any(MaterialDesc::in_metres)
             {
@@ -213,59 +224,41 @@ impl Renderer3D {
                 && d.materials.iter().all(|m| m.surface.is_none() && m.reach() == 0.0);
             certain &= sure;
             let moved = d.deform.as_ref().and_then(|p| p.bounds);
+            let stated = match &d.geometry {
+                GeometryDesc::Gpu { bounds, .. } => *bounds,
+                _ => None,
+            };
+            let own = moved.or(stated).or(self.geoms[&geom].bounds).map(|(lo, hi)| (lo - reach, hi + reach));
             let mut within: Option<(Vec3, Vec3)> = None;
-            if let Some((lo, hi)) = moved.or(self.geoms[&geom].bounds).map(|(lo, hi)| (lo - reach, hi + reach)) {
+            if let Some(own) = own {
                 for m in &instances {
-                    for c in 0..8 {
-                        let p = Vec3::new(
-                            if c & 1 == 0 { lo.x } else { hi.x },
-                            if c & 2 == 0 { lo.y } else { hi.y },
-                            if c & 4 == 0 { lo.z } else { hi.z },
-                        );
-                        let w = m.transform_point3(p);
-                        within = Some(within.map_or((w, w), |(a, b)| (a.min(w), b.max(w))));
+                    let (lo, hi) = boxed(own, m);
+                    if lo.is_finite() && hi.is_finite() {
+                        within = Some(within.map_or((lo, hi), |(a, b)| (a.min(lo), b.max(hi))));
+                    } else {
+                        self.issues.push("a mesh has a position, a scale or vertices that aren't finite numbers: it is left out of the shadows".into());
                     }
                 }
             }
             if let Some((lo, hi)) = within {
                 bounds = Some(bounds.map_or((lo, hi), |(a, b)| (a.min(lo), b.max(hi))));
-                if !d.materials.iter().all(backdrop) {
-                    lowest = Some(lowest.map_or(lo.y, |y| y.min(lo.y)));
-                }
             }
-            let casts = casts_shadow(d);
-            // Only what is lit can be in a shadow.
-            let receives = d.receive_shadow && d.materials.iter().any(|m| m.visible && matches!(m.kind, MaterialKind::Lit | MaterialKind::Toon | MaterialKind::Shadow | MaterialKind::User));
             // Particles stand where a buffer says.
-            let known = within.filter(|_| d.particles.is_none());
-            if casts || receives {
-                match known {
-                    Some((lo, hi)) => bodies.push(shadows::Body { lo, hi, casts, receives }),
-                    None => lost.push((casts, receives)),
-                }
-            }
-            placed.push(Placed { draw: i, geom, laid, instances, within: within.filter(|_| sure) });
+            let lost = d.particles.is_some() || (own.is_none() && matches!(d.geometry, GeometryDesc::Gpu { .. }));
+            placed.push(Placed { draw: i, geom, laid, instances, own, within, sure, lost, stops: Vec::new(), sky: false, spares: Vec::new() });
         }
-        if !lost.is_empty() {
-            let (lo, hi) = bodies.iter().fold(None, |all: Option<(Vec3, Vec3)>, b| Some(all.map_or((b.lo, b.hi), |(lo, hi)| (lo.min(b.lo), hi.max(b.hi))))).unwrap_or_else(|| {
-                let reach = scene.camera.as_ref().map(|c| c.distance).filter(|d| *d > 0.0).unwrap_or(10.0);
-                (Vec3::splat(-reach), Vec3::splat(reach))
-            });
-            let room = Vec3::splat((hi - lo).max_element() * 0.25);
-            bodies.extend(lost.into_iter().map(|(casts, receives)| shadows::Body { lo: lo - room, hi: hi + room, casts, receives }));
-        }
-        (placed, Extent { span: bounds.map(|(a, b)| (b - a).max_element()), inside: bounds.filter(|_| certain), bodies, lowest })
+        (placed, Extent { span: bounds.map(|(a, b)| (b - a).max_element()), inside: bounds.filter(|_| certain) })
     }
 
     /// The scene's last draw is its ground, which came after all else was placed.
-    pub(super) fn place_ground(&mut self, scene: &Scene, placed: &mut Vec<Placed>, extent: &mut Extent) {
+    pub(super) fn place_ground(&mut self, scene: &Scene, placed: &mut Vec<Placed>, extent: &mut Extent) -> shadows::Body {
         let d = scene.draws.last().unwrap();
-        let (geom, laid) = self.ensure_geometry(&d.geometry, Mode::Tri, None);
-        let (a, b) = (d.world.transform_point3(Vec3::new(-0.5, -0.5, 0.0)), d.world.transform_point3(Vec3::new(0.5, 0.5, 0.0)));
-        let (lo, hi) = (a.min(b), a.max(b));
-        extent.bodies.push(shadows::Body { lo, hi, casts: false, receives: true });
+        let (geom, laid) = self.ensure_geometry(&d.geometry, Mode::Tri, None, false);
+        let own = (Vec3::new(-0.5, -0.5, 0.0), Vec3::new(0.5, 0.5, 0.0));
+        let (lo, hi) = boxed(own, &d.world);
         extent.inside = extent.inside.map(|(x, y)| (x.min(lo), y.max(hi)));
-        placed.push(Placed { draw: scene.draws.len() - 1, geom, laid, instances: vec![d.world], within: Some((lo, hi)) });
+        placed.push(Placed { draw: scene.draws.len() - 1, geom, laid, instances: vec![d.world], own: Some(own), within: Some((lo, hi)), sure: true, lost: false, stops: Vec::new(), sky: false, spares: Vec::new() });
+        shadows::Body { lo, hi, casts: false, receives: true, spares: 0 }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -340,7 +333,7 @@ impl Renderer3D {
             let mut shape = MESH_SHAPE;
             let mut mesh = None;
             let mut mesh_count = 0;
-            if let GeometryDesc::Gpu { vertices, indices, count } = &d.geometry {
+            if let GeometryDesc::Gpu { vertices, indices, count, .. } = &d.geometry {
                 let Some((m, s, n)) = self.gpu_mesh(programs, *vertices, *indices, d.indirect) else { continue };
                 shape = s;
                 mesh_count = if *count > 0 { *count } else { n };
@@ -488,8 +481,7 @@ impl Renderer3D {
                     flags |= F_METRES;
                 }
                 let mut dressed = self.dress(m, d.kind, lines);
-                let widest = r.instances.iter().map(|m| m.x_axis.length_squared().max(m.y_axis.length_squared()).max(m.z_axis.length_squared())).fold(0.0, f32::max).sqrt();
-                dressed.uniform.unit = v4(d.unit, if m.flat { 0.0 } else { g.bulge * widest });
+                dressed.uniform.unit = v4(d.unit, if m.flat { 0.0 } else { 1.0 });
                 if kind == 1 && user.is_none() && !lines {
                     let (at, count) = stack::stack_block(&mut self.stacks, &self.textures, m, g.bounds.map(|(lo, hi)| (lo * d.unit, hi * d.unit)), &mut dressed.keys);
                     dressed.uniform.feat[2] = at;
@@ -540,13 +532,14 @@ impl Renderer3D {
                         opaque.push(item)
                     }
                 }
-                if !lighting.layers.is_empty() && !lines && casts_shadow(d) && !backdrop(m) {
+                let stops = r.stops.get(mi).copied().unwrap_or(Stops::Nothing);
+                if !lighting.layers.is_empty() && !lines && stops != Stops::Nothing {
                     let cut = user.is_none() && m.cut_out();
                     let moves = user.filter(|u| pending[*u].program.uses(user_programs::HAS_VERTEX) || d.particles.is_some());
                     casters.push(ShadowCaster {
                         geom: r.geom,
                         laid: laid.clone().filter(|_| reads_lay),
-                        within: r.within,
+                        within: r.within.filter(|_| r.sure),
                         first_instance: first,
                         instances: copies,
                         range,
@@ -555,6 +548,7 @@ impl Renderer3D {
                         shape,
                         indirect: indirect.clone(),
                         mesh,
+                        spares: if stops == Stops::Outside { r.spares.clone() } else { Vec::new() },
                     });
                 }
             }

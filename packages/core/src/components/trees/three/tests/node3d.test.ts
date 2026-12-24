@@ -53,7 +53,8 @@ describe('Node3D → Scene3D', () => {
     it('carries a mesh node\'s shadow onto the mesh it draws, not only its group', () => {
         const modes = (box: Box3D) => record(box).flatMap((o) => (o.kind === 'mesh' ? [o.transform?.shadow] : []));
 
-        expect(modes(new Box3D())).toEqual([true]);
+        expect(modes(new Box3D())).toEqual([undefined]);
+        expect(modes(new Box3D({ shadow: true }))).toEqual([true]);
         expect(modes(new Box3D({ shadow: false }))).toEqual([false]);
         expect(modes(new Box3D({ shadow: 'receive' }))).toEqual(['receive']);
     });

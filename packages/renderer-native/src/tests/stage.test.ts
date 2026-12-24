@@ -176,6 +176,23 @@ describe.skipIf(!adapter)("a colour", { timeout: 60_000 }, () => {
 });
 
 describe.skipIf(!adapter)("a stage", { timeout: 60_000 }, () => {
+    it("has its ground under the things on it, whatever sky is painted around them", async () => {
+        const one = lab();
+        const shown = async (sky: object, ground = true) => {
+            const g = new Graphics3D().box({ width: 1, height: 1, depth: 1, position: [0, 0.5, 0], material: white });
+            g.sphere({ radius: 60, material: Mat.lit({ fill: "#ffffff", shading: "unlit", faces: "back" }), ...sky });
+            return Uint8Array.from(await one.draw(new Scene3D().perspective({ position: [3, 4, 4], target: [0.3, 0, 0], fov: 30 }).tone({ mapping: "none" })
+                .environment(Env.studio()).shadows("medium").ground(ground).draw(g)));
+        };
+        for (const sky of [{}, { shadow: false }]) {
+            const on = await shown(sky), off = await shown(sky, false);
+            let shaded = 0;
+            for (let i = 0; i < on.length; i += 4) if (off[i]! - on[i]! > 20) shaded++;
+            expect(shaded, JSON.stringify(sky)).toBeGreaterThan(200);
+        }
+        one.free();
+    });
+
     const N = 240;
     it("is drawn where its nodes are picked, through any lens and in any unit", async () => {
         const one = lab(N);

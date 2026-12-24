@@ -130,7 +130,7 @@ export function lightIssues3D(light: unknown, computed: (value: unknown) => bool
                 : type === "sun" && (key === "position" || key === "target") ? " (it is aimed with `orbit` and `elevation`)" : "";
             out.push(`A \`${type}\` light has no \`${key}\`${why}. It takes ${takes.filter((k) => k !== "type").join(", ")}.`);
         } else if (key === "shadow" && typeof value !== "boolean" && !computed(value)) {
-            out.push("A light's `shadow` is true or false, not options: `size` says how soft it is, and the rest is worked out.");
+            out.push(`A light's \`shadow\` is true or false, not ${typeof value === "object" ? "options: `size` says how soft it is, and the rest is worked out" : `${JSON.stringify(value)}: it casts none`}.`);
         }
     }
     return out;

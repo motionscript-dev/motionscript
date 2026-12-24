@@ -29,6 +29,7 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
 mod camera;
+mod casters;
 mod deform;
 mod draws;
 mod effects;
@@ -53,6 +54,7 @@ mod uniforms;
 mod user;
 use camera::{Blur, Eye};
 pub use camera::{orthographic_reversed, perspective_reversed};
+use casters::{Stops, boxed};
 use deform::{DeformSource, Deformed};
 use draws::{Draws, Extent, Item, Redrawn};
 use effects::IdTarget;
@@ -379,16 +381,18 @@ impl Renderer3D {
 
         // Geometry first: its bounds frame the camera and the shadow frustums.
         let (mut placed, mut extent) = self.place(&scene);
+        let shot = scene.shot.as_ref().map_or((scene.camera.as_ref(), width as f32 / height as f32), |(camera, shape)| (Some(camera), *shape));
+        let shot = Eye::of(shot.0, extent.span, shot.1);
         let studio = lights::studio(&scene);
+        let mut bodies = self.bodies(&scene, programs, &mut placed, &shot);
         let drawn = scene.draws.len();
-        if let Some(ground) = ground::draw(&scene, &extent, &lights::casting(&scene, &studio), drawn as u32) {
+        if let Some(ground) = ground::draw(&scene, extent.span, &placed, &bodies, &lights::casting(&scene, &studio), drawn as u32) {
             scene.draws.push(ground);
-            self.place_ground(&scene, &mut placed, &mut extent);
+            bodies.push(self.place_ground(&scene, &mut placed, &mut extent));
         }
-        let Extent { span, inside, bodies, .. } = extent;
+        let Extent { span, inside } = extent;
         let settings = &scene.settings;
         let eye = Eye::new(&scene, &self.sample, span, width, height);
-        let (lens, shape) = scene.shot.as_ref().map_or((scene.camera.as_ref(), width as f32 / height as f32), |(camera, shape)| (Some(camera), *shape));
         let mirrors = scene.draws.iter().any(|d| d.materials.iter().any(|m| m.mirror.amount > 0.0 || m.surface.as_ref().is_some_and(|s| s.mirror)));
         let filter = match () {
             _ if self.sample.active => shadows::Filter::Sharp,
@@ -397,7 +401,7 @@ impl Renderer3D {
         };
         let mut lighting = Lighting::new(&scene, &studio, &self.sample, &shadows::Stage {
             bodies: &bodies,
-            shot: &Eye::of(lens, span, shape),
+            shot: &shot,
             all: scene.shot.is_some() || mirrors,
             size: settings.shadow_map_size,
             filter,

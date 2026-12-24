@@ -119,8 +119,7 @@ pub(super) struct DrawU {
     pub(super) noise: [[f32; 4]; 4],
     pub(super) noise_lo: [f32; 4],
     pub(super) noise_hi: [f32; 4],
-    /// How long a unit of the mesh's own space is along each axis (`DrawDesc::unit`); how far its flat faces lie under the
-    /// round shape they stand for, in the world.
+    /// How long a unit of the mesh's own space is along each axis (`DrawDesc::unit`); 1 where it is shaded round, 0 where flat.
     pub(super) unit: [f32; 4],
 }
 

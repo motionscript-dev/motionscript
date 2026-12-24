@@ -115,6 +115,7 @@ pub(super) mod does {
     /// Learned from the frames themselves.
     pub const PLAIN: u32 = 32;
     pub const MARKS: u32 = 64;
+    /// Draws without shadows, which matters where something else draws with them.
     pub const UNSHADOWED: u32 = 128;
 }
 

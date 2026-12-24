@@ -520,7 +520,7 @@ export interface Transform3DState {
     readonly scaleZ: Type<number>;
     readonly lookAt: Type<Vector3Input | undefined, Vector3 | undefined>;
     readonly visible: Type<boolean>;
-    readonly shadow: Type<Shadow3D>;
+    readonly shadow: Type<Shadow3D | undefined>;
     readonly renderOrder: Type<number>;
 }
 

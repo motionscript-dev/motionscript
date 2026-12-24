@@ -159,6 +159,8 @@ export function load(loader: Loader, extend?: (scene: Scene3D) => void, s: Parti
     const air = s.fog && fogData(s.fog, 1);
     const scene = new Scene3D();
     standOn(scene, s);
+    // Said to have none, too: a clip may draw the same things with them.
+    if (!scene.shadowSettings()) scene.shadows({ enabled: false });
     extend?.(scene);
     if (sky && scene.environmentDescriptor() === null) scene.environment(sky);
     if (air && scene.fogDescriptor() === null) scene.fog(air);

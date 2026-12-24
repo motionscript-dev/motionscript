@@ -1,4 +1,5 @@
 import { type Color, parseColor } from "@/attributes/shape/fill/color/parser";
+import type { Box3 } from "./bounds3d";
 import type { GpuBufferRef3D } from "./gpu";
 import type { Vector3 } from "./vector3";
 import type { Segments3D } from "./segments";
@@ -92,6 +93,8 @@ export interface GpuGeometry3D {
     indirect?: GpuBufferRef3D;
     /** How many vertices (or indices) to draw. Default all. */
     count?: number;
+    /** The box its vertices stay in, in its own space. Only the program knows, and without it shadows are fitted to the rest of the scene: what lies outside that casts and takes none. */
+    bounds?: Box3;
 }
 
 /** Evaluates a {@link ParametricGeometry3D} into vertex buffers. In core so the grid/winding maths is backend-agnostic and unit-testable without a GPU; the renderer calls it at draw time (not record time), so the cost is paid only when rasterized, never during the asset-tracking replay. The grid is `(segments + 1)²` vertices wound counter-clockwise, so front faces point along +Y for a surface in the XZ plane. */

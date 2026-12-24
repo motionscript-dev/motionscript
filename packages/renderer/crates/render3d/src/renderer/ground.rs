@@ -1,6 +1,7 @@
 //! What a scene stands on where it asks for it: something level and invisible that shows the shadows falling on it.
 
 use super::*;
+use draws::Placed;
 
 /// How many times as long as what casts it is high a shadow is followed.
 const LONGEST: f32 = 6.0;
@@ -13,7 +14,7 @@ fn level(asked: f32, lowest: Option<f32>, span: f32) -> f32 {
 }
 
 /// All the shadows of `bodies` at `level`, from these lights.
-fn reach(bodies: &[shadows::Body], lights: &[&Light], level: f32) -> Option<(Vec3, Vec3)> {
+fn reach(bodies: &[shadows::Body], lights: &[(usize, &Light)], level: f32) -> Option<(Vec3, Vec3)> {
     let mut all: Option<(Vec3, Vec3)> = None;
     for b in bodies.iter().filter(|b| b.casts && b.hi.y > level) {
         let high = (b.hi.y - level).max(1e-6);
@@ -24,7 +25,7 @@ fn reach(bodies: &[shadows::Body], lights: &[&Light], level: f32) -> Option<(Vec
         for corner in shadows::corners(b.lo, b.hi) {
             let up = (corner.y - level).max(0.0);
             add(corner, 0.0);
-            for l in lights {
+            for (_, l) in lights {
                 let sun = matches!(l.kind, LightKind::Directional | LightKind::Studio);
                 let way = if sun { l.position - l.target } else { l.position - corner };
                 // Lit from the side or from under, it throws its shadow past any ground.
@@ -40,10 +41,11 @@ fn reach(bodies: &[shadows::Body], lights: &[&Light], level: f32) -> Option<(Vec
 }
 
 /// The ground as something to draw, or nothing where it would show nothing.
-pub(super) fn draw(scene: &Scene, extent: &Extent, casting: &[&Light], order: u32) -> Option<Draw> {
-    let asked = scene.settings.ground.filter(|_| scene.settings.shadows && !casting.is_empty())?;
-    let span = extent.span?;
-    let (lo, hi) = reach(&extent.bodies, casting, level(asked, extent.lowest, span))?;
+pub(super) fn draw(scene: &Scene, span: Option<f32>, placed: &[Placed], bodies: &[shadows::Body], casting: &[(usize, &Light)], order: u32) -> Option<Draw> {
+    let asked = scene.settings.ground.filter(|_| !casting.is_empty())?;
+    let span = span?;
+    let lowest = placed.iter().filter(|p| !p.sky).filter_map(|p| Some(p.within?.0.y)).reduce(f32::min);
+    let (lo, hi) = reach(bodies, casting, level(asked, lowest, span))?;
     let mut material = MaterialDesc { kind: MaterialKind::Shadow, color: Vec3::ZERO, transparent: true, depth_write: false, ..Default::default() };
     // Its shadows are as dark as the light they are missing (`shade.wgsl`), where a shadow material's own are black.
     material.metalness = 1.0;
@@ -57,7 +59,7 @@ pub(super) fn draw(scene: &Scene, extent: &Extent, casting: &[&Light], order: u3
         unit: Vec3::ONE,
         instances: Vec::new(),
         instance_colors: Vec::new(),
-        cast_shadow: false,
+        cast_shadow: Casts::No,
         receive_shadow: true,
         // Under all else that is seen through.
         render_order: f32::MIN,

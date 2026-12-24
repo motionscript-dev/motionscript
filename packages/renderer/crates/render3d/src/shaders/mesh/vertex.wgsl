@@ -2,7 +2,8 @@ struct VsIn {
     @location(0) position: vec3<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) uv: vec2<f32>,
-    @location(3) color: vec3<f32>,
+    // and how far the flat triangles here lie under the round shape their normals say they stand for
+    @location(3) color: vec4<f32>,
     @location(4) m0: vec4<f32>,
     @location(5) m1: vec4<f32>,
     @location(6) m2: vec4<f32>,
@@ -26,8 +27,8 @@ struct VsOut {
     @location(3) uv: vec2<f32>,
     // -mvPosition.z
     @location(4) fog_depth: f32,
-    // scale * lineDistance (dashed lines)
-    @location(5) line_distance: f32,
+    // of a line, scale * lineDistance (dashes); of a mesh, how far its flat triangles lie under the round shape they stand for
+    @location(5) off_true: f32,
     // the vertex in the mesh's own metres, and its normal (projections and noise)
     @location(12) local_pos: vec3<f32>,
     @location(13) local_normal: vec3<f32>,
@@ -92,7 +93,7 @@ fn seen_vertex(v: VsIn) -> VsOut {
     out.world_normal = n;
     var c = vec3<f32>(1.0);
     if (has(F_VERTEX_COLORS)) {
-        c = v.color;
+        c = v.color.rgb;
     }
     if (has(F_INSTANCE_COLOR)) {
         c = c * v.icolor.rgb;
@@ -100,8 +101,6 @@ fn seen_vertex(v: VsIn) -> VsOut {
     out.color = c;
     out.uv = v.uv;
     out.fog_depth = -mv.z;
-    // Line geometry carries its distance in normal.x (renderer.rs).
-    out.line_distance = draw.layer2.w * v.normal.x;
     out.local_pos = position * draw.unit.xyz;
     out.local_normal = v.normal;
     // @maps
@@ -111,6 +110,8 @@ fn seen_vertex(v: VsIn) -> VsOut {
     out.tangent = vec4<f32>(axes * v.tangent.xyz, select(1.0, -1.0, dot(cross(n, axes * v.tangent.xyz), across) < 0.0));
     // @end
     out.model_scale = vec3<f32>(length(v.m0.xyz), length(v.m1.xyz), length(v.m2.xyz));
+    // Line geometry carries its distance in normal.x (renderer.rs).
+    out.off_true = draw.layer2.w * v.normal.x + draw.unit.w * v.color.w * max(out.model_scale.x, max(out.model_scale.y, out.model_scale.z));
     return out;
 }
 
@@ -126,7 +127,7 @@ fn vs_background(@builtin(vertex_index) i: u32) -> VsOut {
     out.color = vec3<f32>(1.0);
     out.uv = vec2<f32>(0.0);
     out.fog_depth = 0.0;
-    out.line_distance = 0.0;
+    out.off_true = 0.0;
     out.local_pos = vec3<f32>(0.0);
     out.local_normal = vec3<f32>(0.0, 0.0, 1.0);
     // @maps
@@ -203,7 +204,7 @@ struct DressedShadowU {
 @vertex
 fn vs_dressed_shadow(v: VsIn) -> VsOut {
     var out = seen_vertex(v);
-    out.clip = onto_map(dressed_shadow.view_proj * vec4<f32>(out.world_pos, 1.0));
+    out.clip = onto_map(dressed_shadow.view_proj, vec4<f32>(out.world_pos, 1.0));
     return out;
 }
 

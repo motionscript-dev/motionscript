@@ -144,6 +144,18 @@ describe("declareAssets", () => {
             expect(declarations(mount(fixture.build()))).toEqual(fixture.expected);
         });
     }
+
+    it("what a viewport's shadows alone ask a renderer to compile", () => {
+        const looks = (shadows: boolean) => {
+            const root = mount(new Canvas3D({ shadows }));
+            const scope = new AssetDeclaration(catalog, { bindSubtree: (node) => bindDetached(root, node) });
+            declareTree(root, scope);
+            return [...scope.declarations.keys()].filter((key) => key.startsWith("look3d:"));
+        };
+        // And the ground they fall on.
+        expect(looks(true)).toEqual([expect.stringContaining('"shadows":true'), expect.stringContaining('"type":"shadow"')]);
+        expect(looks(false)).toEqual([expect.stringContaining('"shadows":false')]);
+    });
 });
 
 describe("declareNode", () => {
