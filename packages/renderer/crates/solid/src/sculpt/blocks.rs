@@ -340,7 +340,8 @@ impl Work<'_> {
                             }
                         }
                     }
-                    if most.abs() > far {
+                    // What is left of it must not be so little that it counts as the other side.
+                    if most.abs() > far + 2.0 * w.hair {
                         w.val[i].d = if most > 0.0 { most - far } else { most + far };
                     } else if w.guess && lo.max(-hi) > 0.25 * near + (hi - lo) {
                         w.val[i].d = if lo > 0.0 { lo } else { hi };

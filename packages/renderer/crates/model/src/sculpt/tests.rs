@@ -146,3 +146,21 @@ fn the_nearest_place_on_a_line_is_found() {
     println!("{lost} of {n} inside but called outside, off by {far} radii at most: {worst}");
     assert!(lost == 0 && far < 0.1);
 }
+
+/// What was only worked out for a corner once came to a hair from 0 and so to the wrong side: a pit a triangle deep.
+#[test]
+fn every_vert_is_on_the_surface() {
+    for detail in [0.02, 0.04, 0.05] {
+        let text = format!(
+            r#"{{"v":1,"root":"h","nodes":{{"h":{{"op":"sculpt","detail":{detail},"edits":[{{"op":"sphere","radius":[0.25,0.36,0.26],"position":[0,-0.12,0.1]}},
+            {{"op":"tube","points":[[0,-0.2,-0.1],[0,-0.75,-0.14]],"radius":[0.2,0.24],"blend":0.12}}]}}}}}}"#
+        );
+        let p = placed(&text).unwrap();
+        let (acts, all, mut stages) = (Acts(&p.acts), List::everything(&p.acts), Stages::default());
+        let Op::Sculpt(s) = &Recipe::read(&text).unwrap().steps[0].op else { panic!() };
+        for v in sculpt(s, &mut Kept::default(), &mut Limits::default()).unwrap().source.positions {
+            let d = acts.at(&all, v, &mut stages).d;
+            assert!(d.abs() < 0.1 * detail, "{detail}: {d} at {v:?}");
+        }
+    }
+}
