@@ -1,7 +1,7 @@
 // A glTF file posed at a time: what a `model` op draws, part by part.
 
 import { partMaterial3D, type BufferGeometry3D, type Material3D, type MaterialParts3D, type ModelAnimation3D } from "@motionscript/core";
-import { compose, type ModelChannel, type ModelFile, type ModelPrimitive } from "./gltf";
+import { compose, type ModelChannel, type ModelFile, type ModelGeometry, type ModelPrimitive } from "./gltf";
 
 export interface ModelPart {
     primitive: ModelPrimitive;
@@ -64,7 +64,7 @@ export function poseModel(file: ModelFile, animations: readonly ModelAnimation3D
                 matrices,
                 unit: skinned ? units.skins[node.skin!] : units.nodes[i],
                 joints,
-                bounds: joints && primitive.jointBounds ? boxOf(joints, primitive.jointBounds) : undefined,
+                bounds: movedBox(primitive, joints, given),
                 weights: count ? Array.from({ length: count }, (_, k) => given[k] ?? 0) : undefined,
             });
         }
@@ -255,6 +255,35 @@ function multiply(a: ArrayLike<number>, b: ArrayLike<number>, out: Float32Array)
         const x = b[c * 4], y = b[c * 4 + 1], z = b[c * 4 + 2], w = b[c * 4 + 3];
         for (let r = 0; r < 4; r++) out[c * 4 + r] = a[r] * x + a[4 + r] * y + a[8 + r] * z + a[12 + r] * w;
     }
+}
+
+const reaches = new WeakMap<ModelGeometry, { rest: Float32Array; morphs: (Float32Array | undefined)[] }>();
+
+function boxAround(points: ArrayLike<number>): Float32Array {
+    const out = Float32Array.from([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]);
+    for (let i = 0; i < points.length; i++) {
+        const c = i % 3;
+        out[c] = Math.min(out[c], points[i]);
+        out[3 + c] = Math.max(out[3 + c], points[i]);
+    }
+    return out;
+}
+
+/** The box its vertices are in once its morph targets, by weight, and then its joints have moved them; none where nothing does. */
+function movedBox({ geometry, jointBounds }: ModelPart["primitive"], joints: Float32Array | undefined, weights: readonly number[]): Float32Array | undefined {
+    const skinned = joints !== undefined && jointBounds !== undefined;
+    if (!geometry.morphs?.length) return skinned ? boxOf(joints, jointBounds) : undefined;
+    let known = reaches.get(geometry);
+    if (!known) reaches.set(geometry, known = { rest: boxAround(geometry.position), morphs: geometry.morphs.map((m) => m.position && boxAround(m.position)) });
+    const moved = new Float32Array(6);
+    known.morphs.forEach((m, i) => {
+        const w = weights[i] ?? 0;
+        if (m && w !== 0) for (let c = 0; c < 3; c++) {
+            moved[c] += Math.min(w * m[c], w * m[3 + c]);
+            moved[3 + c] += Math.max(w * m[c], w * m[3 + c]);
+        }
+    });
+    return skinned ? boxOf(joints, jointBounds.map((v, i) => v + moved[i % 6])) : known.rest.map((v, i) => v + moved[i]);
 }
 
 /** The box joints' own boxes fill once moved. */

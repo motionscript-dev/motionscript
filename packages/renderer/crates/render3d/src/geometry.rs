@@ -137,12 +137,14 @@ impl MeshData {
         (c, r2.sqrt())
     }
 
-    /// How far its flat triangles lie under the round shape its normals say they stand for, at most; 0 where they stand for
-    /// themselves. An edge a radius long from normal to normal bulges by an eighth of what they part along it.
-    pub fn bulge(&self) -> f32 {
+    /// How far the flat triangles around each vertex lie under the round shape its normals say they stand for, at most; 0 where
+    /// they stand for themselves. An edge a radius long from normal to normal bulges by an eighth of what they part along it.
+    pub fn bulges(&self) -> Vec<f32> {
         let normal = |i: usize| self.normals.get(i).map_or(Vec3::ZERO, |n| Vec3::from(*n).normalize_or_zero());
         let point = |i: usize| Vec3::from(self.positions[i]);
-        let mut most = 0.0f32;
+        let mut most = vec![0.0f32; self.positions.len()];
+        // A third more in the middle of a triangle than on its edges.
+        let widest = self.bounding_sphere().1 * 0.03;
         let mut triangle = |t: [usize; 3]| {
             let p = t.map(point);
             let n = t.map(normal);
@@ -151,16 +153,15 @@ impl MeshData {
             if n.iter().any(|n| n.dot(face).abs() < 0.8) {
                 return;
             }
-            for (a, b) in [(0, 1), (1, 2), (2, 0)] {
-                most = most.max((n[b] - n[a]).dot(p[b] - p[a]));
-            }
+            let parts = [(0, 1), (1, 2), (2, 0)].map(|(a, b)| (n[b] - n[a]).dot(p[b] - p[a]));
+            let bulge = (parts.into_iter().fold(0.0, f32::max) / 6.0).min(widest);
+            t.iter().for_each(|i| most[*i] = most[*i].max(bulge));
         };
         match &self.indices {
             Some(ix) => ix.chunks_exact(3).for_each(|t| triangle([t[0] as usize, t[1] as usize, t[2] as usize])),
             None => (0..self.positions.len() / 3).for_each(|t| triangle([t * 3, t * 3 + 1, t * 3 + 2])),
         }
-        // A third more in the middle of a triangle than on its edges.
-        (most / 6.0).min(self.bounding_sphere().1 * 0.03)
+        most
     }
 
     /// three's `computeVertexNormals`: area-weighted face normals summed per

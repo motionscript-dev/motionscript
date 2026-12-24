@@ -112,8 +112,7 @@ struct DrawU {
     // a noise colour's ends (linear)
     noise_lo: vec4<f32>,
     noise_hi: vec4<f32>,
-    // how many metres a unit of the mesh's own space is, along each axis; how far its flat faces lie under the round
-    // shape they stand for, in the world
+    // how many metres a unit of the mesh's own space is, along each axis; 1 where it is shaded round, 0 where flat
     unit: vec4<f32>,
 };
 

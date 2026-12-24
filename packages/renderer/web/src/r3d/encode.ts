@@ -24,7 +24,7 @@ import type { SkySun } from "./sun";
 import { colorTexels, gpuSampler, isPicture3D, writePicture, type TextureTable } from "./textures";
 
 export const MAGIC = 0x52334431;
-export const VERSION = 13;
+export const VERSION = 14;
 
 type Vec = { x: number; y: number; z: number };
 type VecIn = Vec | readonly number[] | number | undefined;
@@ -100,7 +100,9 @@ export class Writer {
     }
 }
 
-function writeTransform(w: Writer, t: Transform3D | undefined): void {
+const SHADOW = new Map<unknown, number>([[false, 0], [true, 1], ["cast", 2], ["receive", 3]]);
+
+function writeTransform(w: Writer, t: Transform3D | undefined, report?: EncodeReport): void {
     if (!t) { w.u(0); return; }
     let flags = 0;
     if (t.position !== undefined) flags |= 1;
@@ -109,7 +111,9 @@ function writeTransform(w: Writer, t: Transform3D | undefined): void {
     if (t.scale !== undefined) flags |= 8;
     if (t.lookAt !== undefined) flags |= 16;
     if (t.visible === false) flags |= 32;
-    if (t.shadow !== undefined) flags |= 64;
+    const shadow = SHADOW.get(t.shadow);
+    if (shadow !== undefined) flags |= 64;
+    else if (t.shadow != null) wrongShadow(report, "mesh", `A mesh's \`shadow\` is true, false, "cast" or "receive", not ${JSON.stringify(t.shadow)}: it casts and receives as if there were none.`);
     if (t.renderOrder !== undefined) flags |= 128;
     w.u(flags);
     if (flags & 1) w.v3(vec(t.position as VecIn));
@@ -120,11 +124,13 @@ function writeTransform(w: Writer, t: Transform3D | undefined): void {
     if (flags & 4) { const q = t.quaternion!; w.f(q.x); w.f(q.y); w.f(q.z); w.f(q.w); }
     if (flags & 8) w.v3(vec(t.scale as VecIn));
     if (flags & 16) w.v3(vec(t.lookAt as VecIn));
-    if (flags & 64) {
-        const s = t.shadow;
-        w.u(s === false ? 0 : s === true ? 1 : s === "cast" ? 2 : 3);
-    }
+    if (flags & 64) w.u(shadow!);
     if (flags & 128) w.f(t.renderOrder);
+}
+
+function wrongShadow(report: EncodeReport | undefined, of: "light" | "mesh", message: string): void {
+    const feature = `${of}:shadow`;
+    if (!report?.issues?.some((said) => said.feature === feature && said.message === message)) report?.issues?.push({ kind: "params", feature, message });
 }
 
 /** How many numbers of each array there are for a vertex. */
@@ -386,10 +392,13 @@ function writeLight(w: Writer, l: LightData3D, t: Transform3D | undefined, repor
     const target = bag.target as VecIn;
     w.u(target === undefined ? 0 : 1);
     w.v3(vec(target));
-    if (typeof bag.shadow === "object" && bag.shadow !== null) {
-        report.issues?.push({ kind: "params", feature: "light:shadow", message: `A light's \`shadow\` is true or false, not options: \`size\` says how soft it is (degrees for a sun, the scene's units for a lamp or a spot), and the rest is worked out.` });
+    const { shadow } = bag, options = typeof shadow === "object" && shadow !== null;
+    if (options) {
+        wrongShadow(report, "light", `A light's \`shadow\` is true or false, not options: \`size\` says how soft it is (degrees for a sun, the scene's units for a lamp or a spot), and the rest is worked out.`);
+    } else if (shadow != null && typeof shadow !== "boolean") {
+        wrongShadow(report, "light", `A light's \`shadow\` is true or false, not ${JSON.stringify(shadow)}: it casts none.`);
     }
-    w.u(bag.shadow ? 1 : 0);
+    w.u(shadow === true || options ? 1 : 0);
     w.f(bag.size as number | undefined);
     w.f(bag.width as number | undefined);
     w.f(bag.height as number | undefined);
@@ -596,6 +605,8 @@ export function encodeScene3D(
             shaders.ref(g.vertices, ctx().at);
             shaders.ref(g.indices, ctx().at);
             w.u(g.count ?? 0);
+            w.u(g.bounds ? 1 : 0);
+            if (g.bounds) { w.v3(vec(g.bounds.min)); w.v3(vec(g.bounds.max)); }
         } else if (geometries) {
             w.u(REF);
             w.u(geometries.drawn(geometries.ref(g, scopes[scopes.length - 1], kind, report), ctx().at.node));
@@ -685,7 +696,7 @@ export function encodeScene3D(
                 at.push({ node: key === undefined ? "" : String(key), time: (op.transform as { time?: number } | undefined)?.time ?? at[at.length - 1].time });
                 if (key !== undefined) within = { node: String(key), above: within, names: new Set(), solid: false, unknown: false };
                 opened.push(within);
-                w.u(1); writeTransform(w, op.transform);
+                w.u(1); writeTransform(w, op.transform, report);
                 break;
             }
             case "pop":
@@ -704,7 +715,7 @@ export function encodeScene3D(
                 if (op.about === undefined) named(g, op.parts);
                 else abouts.push({ name: op.about, node: ctx().at.node, of: within.above });
                 gpuArguments(op.geometry);
-                writeTransform(w, op.transform);
+                writeTransform(w, op.transform, report);
                 break;
             }
             case "instances": {
@@ -714,9 +725,9 @@ export function encodeScene3D(
                 misfit(op.misfits);
                 named(g, op.parts);
                 gpuArguments(op.geometry);
-                writeTransform(w, op.transform);
+                writeTransform(w, op.transform, report);
                 w.u(op.instances.length);
-                for (const t of op.instances) writeTransform(w, t);
+                for (const t of op.instances) writeTransform(w, t, report);
                 const colors = op.colors ?? [];
                 w.u(colors.length);
                 for (const c of colors) {
@@ -728,16 +739,16 @@ export function encodeScene3D(
             case "points":
                 w.u(7); geometry(op.geometry, op.kind); writeMaterial(w, op.material, ctx());
                 gpuArguments(op.geometry);
-                writeTransform(w, op.transform);
+                writeTransform(w, op.transform, report);
                 break;
             case "line":
                 w.u(8); geometry(op.geometry, op.kind); writeMaterial(w, op.material, ctx());
                 w.u(op.mode === "segments" ? 1 : op.mode === "loop" ? 2 : 0);
                 gpuArguments(op.geometry);
-                writeTransform(w, op.transform);
+                writeTransform(w, op.transform, report);
                 break;
             case "sprite":
-                w.u(9); writeMaterial(w, op.material, ctx()); writeTransform(w, op.transform);
+                w.u(9); writeMaterial(w, op.material, ctx()); writeTransform(w, op.transform, report);
                 break;
             case "particles":
                 w.u(11);
@@ -748,16 +759,16 @@ export function encodeScene3D(
                 w.f(op.soft);
                 shaders.ref(op.from, ctx().at);
                 shaders.ref(op.indirect, ctx().at);
-                writeTransform(w, op.transform);
+                writeTransform(w, op.transform, report);
                 break;
             case "volume":
                 w.u(12);
                 w.f(op.width); w.f(op.height); w.f(op.depth);
                 writeMaterial(w, op.material, ctx());
-                writeTransform(w, op.transform);
+                writeTransform(w, op.transform, report);
                 break;
             case "model": {
-                w.u(10); writeTransform(w, op.transform);
+                w.u(10); writeTransform(w, op.transform, report);
                 misfit(op.misfits);
                 const file = loaded(op.src);
                 const parts = file ? poseModel(file, op.animation, op.parts) : [];

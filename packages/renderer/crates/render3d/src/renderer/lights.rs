@@ -22,6 +22,12 @@ fn strength(l: &Light) -> f32 {
     l.color.dot(Vec3::new(0.2126, 0.7152, 0.0722)) * if lamp { std::f32::consts::FRAC_1_PI / 4.0 } else { 1.0 }
 }
 
+/// The lights that would cast a shadow, by place among those that aren't ambient.
+pub(super) fn casting(scene: &Scene) -> impl Iterator<Item = (usize, &Light)> {
+    let lit = scene.lights.iter().filter(|l| l.kind != LightKind::Ambient).take(MAX_LIGHTS).enumerate();
+    lit.filter(|(_, l)| scene.settings.shadows && strength(l) > 0.0 && l.shadow != Casts::No && matches!(l.kind, LightKind::Directional | LightKind::Spot | LightKind::Point))
+}
+
 impl Lighting {
     pub(super) fn new(scene: &Scene, sample: &crate::sample::Sample3D, stage: &Stage) -> Lighting {
         let mut lights = [LightU::default(); MAX_LIGHTS];
@@ -40,39 +46,48 @@ impl Lighting {
         let main = strongest(all(&[LightKind::Directional])).first().or(strongest(all(&[LightKind::Point, LightKind::Spot])).first()).copied();
 
         // Who asked for a shadow comes before who has one by default, and the stronger before the weaker.
-        let casts = |i: &usize| scene.settings.shadows && strength(lit[*i]) > 0.0 && matches!(lit[*i].kind, LightKind::Directional | LightKind::Spot | LightKind::Point);
-        let mut casting = strongest((0..lit.len()).filter(|i| casts(i) && lit[*i].shadow != Casts::No).collect());
+        let mut casting = strongest(casting(scene).map(|(i, _)| i).collect());
         casting.sort_by_key(|i| lit[*i].shadow != Casts::Asked);
-        let without = casting.iter().skip(MAX_SHADOWS).filter(|i| lit[**i].shadow == Casts::Asked).count();
-        if without > 0 {
-            issues.push(format!("{MAX_SHADOWS} lights of a scene can cast shadows, and {} ask to: the {without} weakest cast none. Turn `shadow` off on the ones that matter least.", MAX_SHADOWS + without));
-        }
 
         let mut shadows = [ShadowU::default(); MAX_SHADOWS];
         let mut layers = Vec::new();
         let mut slots = [None; MAX_LIGHTS];
-        for (slot, &i) in casting.iter().take(MAX_SHADOWS).enumerate() {
+        let mut taken = 0;
+        let mut without = 0;
+        for i in casting {
             let l = lit[i];
+            if taken == MAX_SHADOWS && l.shadow != Casts::Asked {
+                break;
+            }
             let to_light = (l.position - l.target).normalize_or_zero();
             // A sampled frame moves the light across itself instead of blurring one sharp shadow.
             let soft = stage.filter == Filter::Soft;
             let (kind, from, maps) = if l.kind == LightKind::Directional {
                 let spread = (l.size * 0.5).to_radians().clamp(0.0, 0.7);
                 let to_light = sample.sun(to_light, spread);
-                (0.0, to_light, if to_light == Vec3::ZERO { Vec::new() } else { shadows::sun(stage, to_light, if soft { spread } else { 0.0 }) })
+                (0.0, to_light, if to_light == Vec3::ZERO { Vec::new() } else { shadows::sun(stage, i, to_light, if soft { spread } else { 0.0 }) })
             } else {
                 let cone = (l.kind == LightKind::Spot).then_some((to_light, l.angle));
                 let radius = (l.size * 0.5).max(0.0);
                 let at = sample.lamp(l.position, radius, cone.map(|c| c.0));
                 let round = cone.is_none_or(|(_, angle)| shadows::all_round(angle));
-                (if round { 2.0 } else { 1.0 }, at, shadows::lamp(stage, at, if soft { radius } else { 0.0 }, l.distance, cone))
+                (if round { 2.0 } else { 1.0 }, at, shadows::lamp(stage, i, at, if soft { radius } else { 0.0 }, l.distance, cone))
             };
+            // One with nothing to show takes no place from another.
             if maps.is_empty() {
                 continue;
             }
-            shadows[slot] = ShadowU { info: [kind, layers.len() as f32, maps.len() as f32, stage.filter as u32 as f32], from: v4(from, 0.0) };
-            slots[i] = Some(slot);
+            if taken == MAX_SHADOWS {
+                without += 1;
+                continue;
+            }
+            shadows[taken] = ShadowU { info: [kind, layers.len() as f32, maps.len() as f32, stage.filter as u32 as f32], from: v4(from, 0.0) };
+            slots[i] = Some(taken);
+            taken += 1;
             layers.extend(maps);
+        }
+        if without > 0 {
+            issues.push(format!("{MAX_SHADOWS} lights of a scene can cast shadows, and {} ask to: the {without} weakest cast none. Turn `shadow` off on the ones that matter least.", MAX_SHADOWS + without));
         }
 
         for (i, l) in lit.iter().enumerate() {

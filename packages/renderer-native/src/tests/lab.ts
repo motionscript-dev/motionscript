@@ -39,8 +39,8 @@ export const picture = (size: number, of: (x: number, y: number) => readonly [nu
 
 export const most = (a: Uint8Array, b: Uint8Array) => a.reduce((worst, v, i) => Math.max(worst, Math.abs(v - b[i]!)), 0);
 
-/** A model file of flat boards 2 x 2 m, side by side: each `stored` that many times as big, under a node that shrinks it back. */
-export function boards(...all: { name: string; stored?: number; uv?: boolean; morph?: boolean }[]): Promise<unknown> {
+/** A model file of flat boards 2 x 2 m, side by side: each `stored` that many times as big, under a node that shrinks it back. `morph`: with a target half in, or one all in that moves it so far along z. */
+export function boards(...all: { name: string; stored?: number; uv?: boolean; morph?: boolean | number }[]): Promise<unknown> {
     const buffers: Buffer[] = [], bufferViews: object[] = [], accessors: object[] = [];
     let end = 0;
     const accessor = (data: Float32Array | Uint16Array, type: "SCALAR" | "VEC2" | "VEC3") => {
@@ -51,7 +51,7 @@ export function boards(...all: { name: string; stored?: number; uv?: boolean; mo
         return accessors.push({ bufferView: bufferViews.length - 1, componentType: data instanceof Uint16Array ? 5123 : 5126, count: data.length / { SCALAR: 1, VEC2: 2, VEC3: 3 }[type], type }) - 1;
     };
     const meshes = all.map(({ stored = 1, uv = true, morph }, i) => ({
-        ...(morph && { weights: [0.5] }),
+        ...(morph && { weights: [morph === true ? 0.5 : 1] }),
         primitives: [{
             attributes: {
                 POSITION: accessor(Float32Array.from([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0].map((v) => v * stored)), "VEC3"),
@@ -59,7 +59,7 @@ export function boards(...all: { name: string; stored?: number; uv?: boolean; mo
                 ...(uv && { TEXCOORD_0: accessor(Float32Array.from([0, 1, 1, 1, 1, 0, 0, 0]), "VEC2") }),
             },
             indices: accessor(Uint16Array.from([0, 1, 2, 0, 2, 3]), "SCALAR"),
-            ...(morph && { targets: [{ POSITION: accessor(new Float32Array(12), "VEC3") }] }),
+            ...(morph && { targets: [{ POSITION: accessor(Float32Array.from({ length: 12 }, (_, i) => (i % 3 === 2 ? Number(morph === true ? 0 : morph) * stored : 0)), "VEC3") }] }),
             material: i,
         }],
     }));

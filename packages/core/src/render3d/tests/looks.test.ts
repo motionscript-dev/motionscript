@@ -32,6 +32,8 @@ describe("what a renderer compiles for a scene", () => {
         const parts = (roughness?: number) => looksOf3D(new Graphics3D().model({ src: "a.glb", parts: { lid: { fill: "red", roughness } } }));
         expect(parts(0.9)).toEqual([{ kind: "model", src: "a.glb", parts: { lid: { roughness: 1 } } }]);
         expect(parts()).toEqual([{ kind: "model", src: "a.glb", parts: { lid: {} } }]);
+        const whole = looksOf3D(new Graphics3D().model({ src: "a.glb", parts: { lid: { alphaTest: 0 } } }));
+        expect(whole).toEqual([{ kind: "model", src: "a.glb", parts: { lid: { alphaTest: 0 } } }]);
     });
 
     it("has the picture of a film and of a brushing, and how they are laid", () => {
@@ -44,10 +46,12 @@ describe("what a renderer compiles for a scene", () => {
         const base: LitMaterial3D = { fill: "red" };
         const all: LitMaterial3D[] = [
             base, { ...base, coat: {} }, { ...base, maps: { normal: "n.png" } }, { ...base, maps: { normal: "n.png", size: 1 } }, { ...base, opacity: 0.5 },
-            { ...base, faces: "both" }, { ...base, glass: {} }, { ...base, shading: "toon" }, { ...base, blend: "additive" }, { ...base, toneMapped: false }, { ...base, maps: { height: "h.png" }, relief: { height: 0.1 } },
+            { ...base, alphaTest: 0.5 }, { ...base, faces: "both" }, { ...base, glass: {} }, { ...base, shading: "toon" }, { ...base, blend: "additive" }, { ...base, toneMapped: false }, { ...base, maps: { height: "h.png" }, relief: { height: 0.1 } },
         ];
         expect(new Set(all.map(lit)).size).toBe(all.length);
         expect(lit({ ...base, coat: { amount: 0 } })).toBe(lit(base));
+        expect(lit({ ...base, alphaTest: 0 })).toBe(lit(base));
+        expect(lit({ ...base, alphaTest: 0.2 })).toBe(lit({ ...base, alphaTest: 0.9 }));
         // The renderer draws none.
         expect(lit({ ...base, sheen: { color: "black" } })).toBe(lit(base));
         expect(lit({ fill: "#ff000080" })).toBe(lit({ ...base, opacity: 0.5 }));
@@ -107,6 +111,7 @@ async function preparedAt(frame: number): Promise<unknown[]> {
 describe("a clip's looks", () => {
     it("are asked for ahead of the frame that shows them, once each through a tween", async () => {
         expect(await preparedAt(0)).toEqual([
+            { kind: "frame", shadows: false },
             { kind: "mesh", material: {} },
             { kind: "mesh", material: { opacity: 0.5, coat: {} } },
         ]);

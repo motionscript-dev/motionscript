@@ -56,7 +56,8 @@ export function looksOf3D(g3: Graphics3D | Scene3D): Look3D[] {
             ...(post.has("ssao") && { occlusion: true }),
             ...(post.has("ssr") && { reflections: true }),
             ...(g3.environmentDescriptor()?.background && { background: true }),
-            ...(g3.shadowSettings()?.enabled && { shadows: true }),
+            // Said to have none, too: a clip may draw the same things with them.
+            ...(g3.shadowSettings() && { shadows: g3.shadowSettings()!.enabled === true }),
         };
         if (Object.keys(frame).length > 0) add({ kind: "frame", ...frame });
     }
@@ -126,7 +127,8 @@ function bareParts(parts: MaterialParts3D): MaterialParts3D {
             ? Object.fromEntries((["coat", "sheen", "glass", "brushed", "film", "mirror"] as const).filter((g) => part[g] && !(g in material)).map((g) => [g, { amount: 0 }]))
             : {};
         const rough = isLitMaterial3D(part) && part.roughness !== undefined && !("roughness" in material) ? { roughness: 1 } : {};
-        out[name] = { ...material, ...rough, ...off } as Material3D;
+        const whole = part.alphaTest !== undefined && !("alphaTest" in material) ? { alphaTest: 0 } : {};
+        out[name] = { ...material, ...rough, ...whole, ...off } as Material3D;
     }
     return out;
 }
@@ -152,6 +154,7 @@ function common(m: MaterialCommon3D): MaterialCommon3D {
         ...(m.toneMapped === false && { toneMapped: false }),
         ...(m.depthWrite !== undefined && { depthWrite: m.depthWrite }),
         ...(m.depthTest === false && { depthTest: false }),
+        ...((m.alphaTest ?? 0) > 0 && { alphaTest: 0.5 }),
         ...(m.polygonOffset === true && {
             polygonOffset: true,
             polygonOffsetFactor: depthNudge3D(m.polygonOffsetFactor),

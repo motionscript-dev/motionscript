@@ -141,7 +141,7 @@ impl Renderer3D {
                 map1: [t[3], t[4], t[5], m.relief.occlusion],
                 layer0: [coat.amount, coat.roughness, glass.amount, glass.thickness],
                 layer1: [m.ior, glass.depth.max(0.0), dash[0], dash[1]],
-                layer2: v4(glass.tint, dash[2]),
+                layer2: v4(glass.tint, if lines { dash[2] } else { 0.0 }),
                 feat: [feat, wraps, 0, 0],
                 sheen: v4(m.sheen.color, m.sheen.roughness),
                 brushed,

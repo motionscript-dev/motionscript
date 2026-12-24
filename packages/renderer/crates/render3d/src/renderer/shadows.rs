@@ -10,6 +10,9 @@ const MAX_CASCADES: usize = 3;
 const STEP: [f32; 2] = [0.2, 0.4];
 /// A finer map comes in where the last one's texels are this many pixels wide, at 1080 lines, and is there whole at the second.
 const COARSE: [f32; 2] = [3.0, 4.5];
+/// How much of the picture, by what is nearest in it, says how near it begins: something small that comes close by the
+/// camera hardly counts.
+const FRONT: f32 = 0.05;
 /// How far a lamp's blur may reach, of its map's width.
 const LAMP_REACH: f32 = 0.06;
 /// The widest cone one map holds, as half an angle; a wider one takes the maps of a lamp that shines all round.
@@ -22,6 +25,8 @@ pub(super) struct Body {
     pub(super) hi: Vec3,
     pub(super) casts: bool,
     pub(super) receives: bool,
+    /// The lights it casts none for, as bits: lamps inside it that it lets through.
+    pub(super) spares: u32,
 }
 
 /// How the shader takes its samples.
@@ -49,6 +54,8 @@ pub(super) struct Stage<'a> {
 pub(super) struct Layer {
     pub(super) view_proj: Mat4,
     pub(super) uniform: ShadowLayerU,
+    /// Whose it is, by place among the scene's lights.
+    pub(super) light: usize,
 }
 
 impl Layer {
@@ -146,11 +153,32 @@ impl Frustum<'_> {
         cut(corners(lo, hi), &planes, &mut out);
         out
     }
+
+    /// How near what the picture shows begins, over its nearest [`FRONT`].
+    fn front(&self, boxes: impl Iterator<Item = (Vec3, Vec3)>) -> f32 {
+        let to_clip = self.eye.proj * self.eye.view;
+        let mut fronts: Vec<(f32, f32)> = boxes
+            .filter_map(|b| {
+                let seen = self.seen(b, f32::INFINITY);
+                let depth = seen.iter().map(|p| self.depth(*p)).fold(f32::INFINITY, f32::min).max(self.near);
+                let (lo, hi) = around(seen.iter().map(|p| to_clip.project_point3(*p).clamp(Vec3::NEG_ONE, Vec3::ONE)))?;
+                Some((depth, ((hi.x - lo.x) * (hi.y - lo.y) * 0.25).max(1e-6)))
+            })
+            .collect();
+        fronts.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let (mut left, mut sum) = (FRONT, 0.0);
+        for (depth, share) in fronts {
+            let share = share.min(left);
+            sum += share * depth.max(1e-9).ln();
+            left -= share;
+        }
+        if left < FRONT { (sum / (FRONT - left)).exp() } else { f32::INFINITY }
+    }
 }
 
 /// A sun's maps, the finest first. `to_light` is the way to it and `spread` half the angle it is wide. None where
 /// nothing that is seen can be in a shadow.
-pub(super) fn sun(stage: &Stage, to_light: Vec3, spread: f32) -> Vec<Layer> {
+pub(super) fn sun(stage: &Stage, light: usize, to_light: Vec3, spread: f32) -> Vec<Layer> {
     let Some(ground) = around(stage.bodies.iter().filter(|b| b.receives).flat_map(|b| [b.lo, b.hi])) else { return Vec::new() };
     // The map's axes come from the light's way alone, so nothing else turns it.
     let x = glam::Quat::from_rotation_arc(Vec3::Y, to_light) * Vec3::X;
@@ -177,18 +205,11 @@ pub(super) fn sun(stage: &Stage, to_light: Vec3, spread: f32) -> Vec<Layer> {
         .fold(0.0, f32::max);
     let blur = falls * spread.tan();
     let side = |(lo, hi): (Vec2, Vec2)| (hi - lo).max_element() + 2.0 * blur;
-    let layer = |rect: (Vec2, Vec2), share: f32| sun_layer(stage, axes, ground, &casters, rect, blur, spread, share);
+    let layer = |rect: (Vec2, Vec2), share: f32| sun_layer(stage, light, axes, ground, &casters, rect, blur, spread, share);
 
     let mut layers = Vec::new();
     if let Some(shown) = shown {
-        let nearest = stage
-            .bodies
-            .iter()
-            .filter(|b| b.receives)
-            .flat_map(|b| frustum.seen((b.lo, b.hi), f32::INFINITY))
-            .map(|p| frustum.depth(p))
-            .fold(f32::INFINITY, f32::min)
-            .max(frustum.near);
+        let nearest = frustum.front(stage.bodies.iter().filter(|b| b.receives).map(|b| (b.lo, b.hi))).max(frustum.near);
         let deepest = corners(ground.0, ground.1).iter().map(|c| frustum.depth(*c)).fold(0.0, f32::max);
         layers.push(layer(shown, 1.0));
         let mut width = side(shown);
@@ -232,7 +253,7 @@ fn overlap(a: (Vec2, Vec2), b: (Vec2, Vec2)) -> bool {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn sun_layer(stage: &Stage, axes: Mat3, ground: (Vec3, Vec3), casters: &[(Vec3, Vec3)], rect: (Vec2, Vec2), blur: f32, spread: f32, share: f32) -> Layer {
+fn sun_layer(stage: &Stage, light: usize, axes: Mat3, ground: (Vec3, Vec3), casters: &[(Vec3, Vec3)], rect: (Vec2, Vec2), blur: f32, spread: f32, share: f32) -> Layer {
     let size = stage.size as f32;
     // Room for the blur, and for the sharpest filter at its edge.
     let raw = ((rect.1 - rect.0).max_element() + 2.0 * blur).max(1e-6) * (1.0 + 8.0 / size);
@@ -263,6 +284,7 @@ fn sun_layer(stage: &Stage, axes: Mat3, ground: (Vec3, Vec3), casters: &[(Vec3, 
             reach: [range * spread.tan() / texel, 2.0 * raw / width, reach.max(2.0), texel],
             blend: [inner * 0.85, inner, share, texel / range],
         },
+        light,
     }
 }
 
@@ -277,9 +299,13 @@ pub(super) fn all_round(angle: f32) -> bool {
     angle.to_degrees() > WIDEST_CONE
 }
 
+fn holds(b: &Body, p: Vec3) -> bool {
+    p.cmpge(b.lo).all() && p.cmple(b.hi).all()
+}
+
 /// A lamp's six maps, or a spot's one down its `cone` (the way back to it, and half its angle). `radius` is the lamp's
 /// own, `cutoff` where its light ends (0: nowhere).
-pub(super) fn lamp(stage: &Stage, position: Vec3, radius: f32, cutoff: f32, cone: Option<(Vec3, f32)>) -> Vec<Layer> {
+pub(super) fn lamp(stage: &Stage, light: usize, position: Vec3, radius: f32, cutoff: f32, cone: Option<(Vec3, f32)>) -> Vec<Layer> {
     let size = stage.size as f32;
     let far_of = |b: &Body| corners(b.lo, b.hi).iter().map(|c| c.distance(position)).fold(0.0, f32::max);
     let far = stage.bodies.iter().filter(|b| b.receives).map(far_of).fold(0.0, f32::max) * 1.01;
@@ -287,10 +313,11 @@ pub(super) fn lamp(stage: &Stage, position: Vec3, radius: f32, cutoff: f32, cone
     if !(far > 0.0) {
         return Vec::new();
     }
-    let near_of = |b: &Body| position.clamp(b.lo, b.hi).distance(position);
-    // Seen from the lamp, depth is along its axis: up to √3 less than the distance.
-    let near = stage.bodies.iter().filter(|b| b.casts).map(near_of).fold(far, f32::min) * 0.55;
-    let near = near.clamp(far * 1e-3, far * 0.5);
+    // Seen from the lamp, depth is along its axis: up to √3 less than the distance. What has the lamp in its box may begin
+    // anywhere in there.
+    let near_of = |b: &Body| (position.clamp(b.lo, b.hi).distance(position) * 0.55).max(if holds(b, position) { (b.hi - b.lo).max_element() * 1e-3 } else { 0.0 });
+    // However far the light goes: depth is as fine near by, and only what is far off is told apart less well.
+    let near = stage.bodies.iter().filter(|b| b.casts && b.spares & (1 << light) == 0).map(near_of).fold(far, f32::min).clamp(far * 1e-6, far * 0.5);
     // Wide enough that a blur at the edge of what it lights stays on it.
     let (tan, ways) = match cone {
         Some((back, angle)) if !all_round(angle) => {
@@ -312,6 +339,7 @@ pub(super) fn lamp(stage: &Stage, position: Vec3, radius: f32, cutoff: f32, cone
                     reach: [radius / (per_way * texel), 2.0, size * LAMP_REACH, texel],
                     blend: [size, size, 1.0, texel * per_way],
                 },
+                light,
             }
         })
         .collect()

@@ -216,8 +216,19 @@ Every scene then goes through the same passes, in linear light until the last.
   the widest blur, and reach toward the light as far as anything that casts into
   them. A host's own view never changes them. Where a texel would be wider than
   three pixels, a map 0.2 to 0.4 as wide is added inside for what is near, up to
-  three, and fades in with that width, so none appears at once. A mirror or a
+  three, and fades in with that width, so none appears at once. How near the picture
+  begins is taken over its nearest twentieth (`Frustum::front`), so a leaf by the
+  camera moves nobody else's shadow. A mirror or a
   host's view adds one over the whole scene.
+- **A lamp's maps** begin just before the nearest thing that casts into them,
+  however far its light goes, and end at the farthest that takes a shadow. What is
+  nearer than that is cut off by the hardware: only a sun's vertices are moved to
+  where its map begins, as a corner behind a lamp would bend its triangle.
+- **Past a map's far end is light**, in the search and in every sample: only what
+  the fit knew of can block, so a mesh drawn outside its stated box loses shadows and
+  never turns black. A morphed or skinned part's box is worked out from its
+  weights and joints, a `Geo.gpu`'s is its `bounds`, a vertex shader's what `reach`
+  adds. What gives none is taken to be anywhere among the rest.
 - **They hold still.** A map's axes come from the light's direction alone, its width from a
   list four steps to a doubling, and its place snaps to whole texels.
 - **Contact hardening.** The blocker search reads the nearest depths out of the
@@ -227,10 +238,15 @@ Every scene then goes through the same passes, in linear light until the last.
   of one width, a sampled frame (`Sample3D`) one hard edge from a moved light.
 - **Near and far at once.** Where what blocks the light lies at two distances, the
   search's averages give both, and each sample asks for them apart, each at its own
-  width: one width between them would speckle.
+  width: one width between them would speckle. Where a far thing covers the light and
+  a nearer one only shows around its edge, as a table does under a ball, the nearer one is
+  taken to go on behind it.
 - **Bias** is the surface's own plane carried to each sample, plus half a texel
   along the normal, plus 0.7 of a texel where the shadow is sharp, or a wall would
   darken the floor it meets. It is in texels, so a scene at any scale looks the same.
+  A round shape's flat triangles lie under the shape they stand for, by as much as
+  the normals part at each vertex (`MeshData::bulges`, the fourth number of the colour
+  buffer): a point is lifted by that. It is worked out once a scene with shadows draws the mesh.
 - **The pattern is hidden in space, never in time**: each pixel turns its samples
   by a fixed noise, and a 2x2 square of pixels shares what it found
   (`pixel_shadow`). Each pixel takes the four's average and moves it along the
@@ -239,17 +255,22 @@ Every scene then goes through the same passes, in linear light until the last.
   its code. A frame stays a function of its time.
 - **What casts**: opaque and cut-out materials as they look, glass and
   `transparent` ones whole. A WGSL surface that discards casts whole. See-through
-  particles cast only with `shadow: 'cast'`, and an unlit backdrop seen from
-  inside never does. Fog and volumes take one filtered sample.
+  particles cast only with `shadow: 'cast'`. Fog and volumes take one filtered sample.
+- **What light comes from** (`renderer/casters.rs`), where a mesh doesn't say
+  `shadow: true` or `'cast'`: what glows (its own colour, or `emission` above 0) and
+  what is see-through casts nothing for a lamp or spot in its box, each copy by itself.
+  What glows and is seen only from inside (`faces: 'back'`), or shows its own colour with the
+  camera and the rest of the scene in its box, casts nothing at all: a sky. A lit room keeps the
+  sun out. A lamp inside a closed lit shape that holds nothing else raises an issue.
 - **Memory**: 4 bytes a texel, a third more with the mips. `medium` is 21 MB a map
   (three cascades 64, a lamp 128), `high` four times that, `low` 1 MB. The array is
   remade, and the old one destroyed, when the number of layers or their size changes.
 - A scene without shadows compiles its materials with `SHADOWS` off and pays
   nothing. `looks` says which it is, so both are made ahead.
 - **Limits.** A map holds one surface along each ray, so behind a thick thing
-  close to the ground the inner penumbra is slightly wide, and single pixels can be
-  dark along the edge of one shadow inside another. What is lower than 0.7 of a
-  texel casts no sharp shadow.
+  close to the ground the inner penumbra is slightly wide, and along the edge of one
+  shadow inside another single pixels can be dark, or let a little light in. What is lower
+  than 0.7 of a texel casts no sharp shadow.
 
 ### A material's pictures
 
@@ -301,7 +322,7 @@ slot is `u has, f r, g, b, a` with core's gamma-encoded values. A segments slot
 is `u kind (0 unset, 1 scalar, 2 tuple), f, f, f`.
 
 ```
-header      u MAGIC 0x52334431 ("R3D1"), u VERSION 13
+header      u MAGIC 0x52334431 ("R3D1"), u VERSION 14
 settings    u tone (0 none 1 linear 2 reinhard 3 cineon 4 aces 5 agx 6 neutral), f exposure
             u shadows on, u quality (0 low 1 medium 2 high)
             u fog (0 none 1 linear 2 exp2), colour fog, f near, f far, f density
@@ -332,7 +353,7 @@ ops         u count, then per op:
 transform   u flags (1 position, 2 rotation, 4 quaternion, 8 scale, 16 lookAt, 32 hidden,
             64 shadow, 128 renderOrder), then present fields in that order:
             f xyz | f xyz deg + u order (XYZ YXZ ZXY ZYX YZX XZY) | f xyzw | f xyz | f xyz |
-            - | u mode (0 off 1 on 2 cast 3 receive) | f
+            - | u mode (0 off, 1 on whatever it is, 2 cast, 3 receive; not there: what it is decides) | f
 text        u length in bytes, UTF-8 four to a word
 geometry    a plain shape (v10): u type, u flags (1 placed 2 a part 4 faces named), its numbers, all resolved,
               [f affine: 4 columns of 3], [text part], [u n + (u face, text)*n]:
@@ -350,7 +371,7 @@ geometry    a plain shape (v10): u type, u flags (1 placed 2 a part 4 faces name
               [u joints*2n (two a word), f weights*4n], [u targets, then u has (1 position 2 normal), [f 3n], [f 3n]],
               [u n + (u start, u count, text)*n] |
             14 edges f threshold, geometry | 15 wireframe geometry | 16 ref u def id |
-            17 gpu buffer vertices, buffer indices, u count (and buffer indirect after its material) | 255 unsupported
+            17 gpu buffer vertices, buffer indices, u count, (v14) u has + f min xyz, f max xyz (and buffer indirect after its material) | 255 unsupported
 outline     u kind: 0 points u smooth segments, u n + f (x y)*n | 1 circle f rx ry, u segments | 2 rect f w h cornerRadius, u segments
 material    (v11) u kind (0 lit 1 unlit 2 toon 3 normal 4 depth 5 points 6 line 7 sprite 8 shadow 9 surface 10 volume),
             u flags (bits: 0 transparent 1 wireframe 2 vertexColors 3 flat 4 !toneMapped 5 !visible 6 !depthTest
@@ -396,7 +417,7 @@ material fields after `map`. Version 3 added geometry defs and references;
 version 4 the `polygonOffset` flag and fields; version 6 the material layers;
 version 7 a lit material's `mirror` and `mirrorFade` and the `ssr` pass; version 8 a standard or physical
 material's layer stack, behind a flag bit, so a material without one writes the words 1.11 wrote; version 9 the photo studio, two environments
-that give way to one another and a sky's sun; version 10 plain shapes as the modeler takes them and materials by the name of a part; version 11 the one lit material, whose groups are written only where there are any, and dropped textures; version 12 the scale a file gives a model's part; version 13 a light's `size` for its shadow's softness and extent, the shot's aspect ratio, which way a brushed map's green points, and what is painted under a scene with glass. Encoder and decoder ship
+that give way to one another and a sky's sun; version 10 plain shapes as the modeler takes them and materials by the name of a part; version 11 the one lit material, whose groups are written only where there are any, and dropped textures; version 12 the scale a file gives a model's part; version 13 a light's `size` for its shadow's softness and extent, the shot's aspect ratio, which way a brushed map's green points, and what is painted under a scene with glass; version 14 the box a GPU program's mesh stays in. Encoder and decoder ship
 together, so the decoder reads only the current version.
 
 ### Retained geometry (v3)

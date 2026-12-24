@@ -256,7 +256,15 @@ There is nothing else to tune. A sun's map is fitted to what the shot's camera s
 
 **Four lights can cast at once.** A light that states `shadow: true` comes before a [sky's sun](#a-skys-sun), which casts by default, and then the brightest come first, a lamp or a spot measured one unit away. When more than four ask, the weakest cast none and the scene reports an issue.
 
-Every 3D node also has a `shadow` prop, and on an object it means *participation*: `true` (the default), `false`, `'cast'` or `'receive'`. It applies to what the node itself draws, so a `Box3D` with `shadow: 'receive'` receives and does not cast, and the default of `true` means turning `shadows` on is enough for every mesh to cast and receive. It does not cascade to a node's children: each child has its own.
+Every 3D node also has a `shadow` prop, and on an object it means *participation*: `true`, `false`, `'cast'` or `'receive'`. It applies to what the node itself draws, so a `Box3D` with `shadow: 'receive'` receives and does not cast. Leave it out and a mesh casts and receives, so turning `shadows` on is enough, but for the things light comes from. It does not cascade to a node's children: each child has its own.
+
+**What light comes from doesn't block it.** Without a `shadow` of its own:
+
+* A mesh that glows (unlit, a WGSL `shade`, or `emission` above 0) lets out the light of a lamp or spot inside it, so a bulb around a lamp just works. So does glass, and anything `transparent`. It still casts for every other light.
+* A sky dome casts nothing. That is a mesh that glows and is seen only from inside (`faces: 'back'`), or an unlit one around the camera and the scene.
+* An ordinary lit surface blocks light from either side. A lit box with a window is a room, and only the window lets the sun in, whatever its `faces`. A lamp inside a closed lit shape lights nothing outside it, and the scene reports an issue. A sky dome with a lit material needs `emission`, or `shadow: false`.
+
+`shadow: true` and `'cast'` cast whatever the mesh is.
 
 What a material leaves out leaves its shadow too: a cut-out (`alphaTest`) casts its holes. Glass and anything `transparent` cast a whole shadow, and see-through particles cast none unless they say `shadow: 'cast'`. Give a water surface or a window pane `shadow: 'receive'` to let the light through.
 

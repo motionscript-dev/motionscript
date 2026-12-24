@@ -1,6 +1,10 @@
 import type { Euler3, Quaternion, Vector3Input } from "./vector3";
 
-/** An object's relationship to shadows. The default is `true` (cast and receive), with the viewport's own `shadows` switch deciding, so enabling shadows is enough without tagging every mesh. */
+/**
+ * An object's relationship to shadows. Unset, it casts and receives, so a viewport's `shadows` switch is enough without
+ * tagging every mesh, but for what light comes from: a surface that glows doesn't block a lamp inside it, and a sky
+ * around it all blocks nothing. `true` and `"cast"` cast whatever it is.
+ */
 export type Shadow3D = boolean | "cast" | "receive";
 
 export function shadowCasts(mode: Shadow3D | undefined): boolean {
@@ -33,7 +37,7 @@ export interface Transform3D {
     lookAt?: Vector3Input;
     /** Hide without removing (keeps the cached object alive). Default true. */
     visible?: boolean;
-    /** Shadow participation. Default `true` — see {@link Shadow3D}. */
+    /** Shadow participation; see {@link Shadow3D} for what an unset one does. */
     shadow?: Shadow3D;
     /** Draw-order override, for tuning transparent sorting. */
     renderOrder?: number;
