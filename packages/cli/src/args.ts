@@ -14,6 +14,7 @@ const OPTIONS = {
     component: { type: 'string' },
     theme: { type: 'string' },
     tag: { type: 'string' },
+    plate: { type: 'string' },
     force: { type: 'boolean' },
     'no-install': { type: 'boolean' },
     'no-layout': { type: 'boolean' },

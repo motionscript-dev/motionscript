@@ -75,7 +75,7 @@
         600
       ],
       "source": "google",
-      "fallback": "Playfair Display"
+      "fallback": "Inter"
     },
     {
       "id": "libre-caslon-text",
@@ -84,7 +84,7 @@
         400
       ],
       "source": "google",
-      "fallback": "Lora"
+      "fallback": "Inter"
     }
   ],
   "text": [
@@ -361,6 +361,39 @@
           "water": "secondary",
           "building": "surface",
           "highlightFill": "accent"
+        }
+      }
+    },
+    {
+      "id": "frame",
+      "name": "Frame",
+      "usage": "The outer rule of the page.",
+      "props": {
+        "stroke": {
+          "weight": 5,
+          "fill": "ink"
+        }
+      }
+    },
+    {
+      "id": "hairline",
+      "name": "Hairline",
+      "usage": "The fine rule inside the frame, and dividers.",
+      "props": {
+        "stroke": {
+          "weight": 1.6,
+          "fill": "ink"
+        }
+      }
+    },
+    {
+      "id": "ornament",
+      "name": "Ornament",
+      "usage": "Guilloche behind a subject.",
+      "props": {
+        "stroke": {
+          "weight": 1.8,
+          "fill": "secondary"
         }
       }
     }

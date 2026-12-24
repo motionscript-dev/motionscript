@@ -1,6 +1,6 @@
 import type { Rgba } from './png.js';
 
-/** 3 by 5 pixel glyphs, one row per string: enough for `120f 4.00s` without a font file or a text renderer. */
+/** 3 by 5 pixel glyphs, one row per string: enough for `120f 4.00s` or a plate's name without a font file or a text renderer. */
 const GLYPHS: Record<string, readonly string[]> = {
     '0': ['111', '101', '101', '101', '111'],
     '1': ['010', '110', '010', '010', '111'],
@@ -14,8 +14,32 @@ const GLYPHS: Record<string, readonly string[]> = {
     '9': ['111', '101', '111', '001', '111'],
     '.': ['000', '000', '000', '000', '010'],
     '-': ['000', '000', '111', '000', '000'],
+    a: ['010', '101', '111', '101', '101'],
+    b: ['110', '101', '110', '101', '110'],
+    c: ['011', '100', '100', '100', '011'],
+    d: ['110', '101', '101', '101', '110'],
+    e: ['111', '100', '110', '100', '111'],
     f: ['011', '010', '111', '010', '010'],
+    g: ['011', '100', '101', '101', '011'],
+    h: ['101', '101', '111', '101', '101'],
+    i: ['111', '010', '010', '010', '111'],
+    j: ['001', '001', '001', '101', '010'],
+    k: ['101', '101', '110', '101', '101'],
+    l: ['100', '100', '100', '100', '111'],
+    m: ['101', '111', '111', '101', '101'],
+    n: ['110', '101', '101', '101', '101'],
+    o: ['010', '101', '101', '101', '010'],
+    p: ['110', '101', '110', '100', '100'],
+    q: ['010', '101', '101', '111', '011'],
+    r: ['110', '101', '110', '101', '101'],
     s: ['011', '100', '010', '001', '110'],
+    t: ['111', '010', '010', '010', '010'],
+    u: ['101', '101', '101', '101', '111'],
+    v: ['101', '101', '101', '101', '010'],
+    w: ['101', '101', '111', '111', '101'],
+    x: ['101', '101', '010', '101', '101'],
+    y: ['101', '101', '010', '010', '010'],
+    z: ['111', '001', '010', '100', '111'],
     ' ': ['000', '000', '000', '000', '000'],
 };
 
@@ -31,6 +55,21 @@ export interface SheetCell {
     y: number;
     w: number;
     h: number;
+}
+
+/** `image` at half its size, each pixel the mean of four. */
+export function halved(image: Rgba): Rgba {
+    const width = image.width >> 1;
+    const height = image.height >> 1;
+    const data = new Uint8Array(width * height * 4);
+    const row = image.width * 4;
+    for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width * 4; x++) {
+            const at = 2 * y * row + (x >> 2) * 8 + (x & 3);
+            data[(y * width) * 4 + x] = (image.data[at] + image.data[at + 4] + image.data[at + row] + image.data[at + row + 4] + 2) >> 2;
+        }
+    }
+    return { width, height, data };
 }
 
 /** Frames in rows of `cols`, each over its label, on a dark ground. */

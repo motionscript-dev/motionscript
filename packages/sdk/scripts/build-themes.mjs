@@ -13,6 +13,17 @@ const { checkTheme } = await import(pathToFileURL(path.join(root, 'dist/theme.js
 /** The rows of a plate's tree: each node its parent's id and its place in it. */
 const rows = (nodes, parentId = null) => nodes.flatMap(({ children = [], ...node }, i) => [{ ...node, parentId, layerOrder: i }, ...rows(children, node.id || null)]);
 
+/** A plate as text, a node or a command a line, so it can be read and copied from in parts. */
+const written = (document) => {
+    const lists = [];
+    const text = JSON.stringify(document, (key, value) => {
+        if (key !== 'nodes' && key !== 'commands') return value;
+        lists.push(`[\n${value.map((item) => `  ${JSON.stringify(item)}`).join(',\n')}\n]`);
+        return `@list${lists.length - 1}@`;
+    }, 1);
+    return `${text.replace(/"@list(\d+)@"/g, (_, i) => lists[i])}\n`;
+};
+
 fs.rmSync(out, { recursive: true, force: true });
 const ids = JSON.parse(fs.readFileSync(path.join(root, 'themes/index.json'), 'utf8'));
 for (const id of ids) {
@@ -29,13 +40,16 @@ for (const id of ids) {
     const plates = await import(pathToFileURL(path.join(dir, 'plates.mjs')).href);
     for (const plate of theme.plates) {
         const { tracks, ...document } = plates[plate.id];
-        fs.writeFileSync(path.join(out, id, `${plate.id}.json`), JSON.stringify({
+        fs.writeFileSync(path.join(out, id, `${plate.id}.json`), written({
             ...document,
             name: `${theme.name}: ${plate.name}`,
             themeSource: { id, revision: theme.revision },
             tracks: tracks.map((track) => ({ ...track, clip: { ...track.clip, nodes: rows(track.clip.nodes) } })),
         }));
     }
+    // The stored pictures (`pnpm --filter @motionscript/cli theme-pictures` draws them again): the sheet and each plate's last frame.
+    const pictures = path.join(dir, 'pictures');
+    if (fs.existsSync(pictures)) for (const file of fs.readdirSync(pictures)) fs.copyFileSync(path.join(pictures, file), path.join(out, id, file));
 }
 fs.writeFileSync(path.join(out, 'index.json'), JSON.stringify(ids));
 console.log(`[themes] ${ids.join(', ')} → ${path.relative(root, out)}`);

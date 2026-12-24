@@ -26,7 +26,7 @@ stderr; exit code 1 on failure, with `{ "error": { code, message, fix } }`) and
 | `still [file]` | PNGs of frames: `--at first,mid,last,90,2.5s` (a whole number is a frame, a decimal or `s` a time), `--scale` (default 0.5), `--out` (default `out/stills`). `--theme a,b,c` (ids or paths) renders the frame (`--at`, default `mid`) under each theme into `out/theme-frames/<id>.png`, each set in its own families from the font cache (fetched into it unless `--no-install`, never into `public/`). |
 | `filmstrip [file]` | Contact sheets of the timeline, each frame labelled with its number and time: every `--every` seconds (default 0.5), each track's first and last frame, and the frame each command settles on. `--from`/`--to` (`2.5s` or `90f`), `--scale` (default 0.2), `--cols` (default 4, six rows a sheet), `--out` (default `out/filmstrip`). `--json` gives `{ sheets: [{ file, cells: [{ frame, time, track, reason, x, y, w, h }] }] }`. |
 | `render [file]` | The video: `--out` (`.mp4` or `.webm`), `--codec avc\|hevc\|av1\|vp9`, `--quality high\|standard`, `--scale`. `--shutter <degrees>` adds motion blur: each frame averages `--samples` subframes (16 by default with `--shutter`, each one more draw of the frame) spread across that much of it, 180 being a film camera's; `--samples` alone averages them at the frame's own time, which antialiases. `still` takes both too. |
-| `themes [id]` | The built-in themes, `--tag` filtering by mood, energy or use (`calm`, `punchy`, `finance`, …); with an id, the theme file whole. `themes import <file>` writes a `.theme.json` (`<id>.theme.json` here, or `--out`; `--name` renames it, `--force` replaces a file) from W3C DTCG tokens, Figma variables (the REST API's local variables, or a plugin export of the same) or a design-system `tokens.json`, the format detected unless `--from dtcg\|figma\|design-system` says it. `themes export <id\|path> --to dtcg\|figma\|design-system\|sheet\|frame` writes the theme in that format (`--out <file\|dir>`, `--out -` to print it): `sheet` is a printable one-page HTML theme sheet, `frame` a HyperFrames-style `frame.md`. |
+| `themes [id]` | The built-in themes with their picture sheets, `--tag` filtering by mood, energy or use (`calm`, `finance`, …). With an id or a path: the guide and every name with its use (`--all`: the theme file whole; `--plate <plate>`: one of its finished scenes). `themes sheet <id\|path>` draws the picture sheet of any theme (`--out <file>`). `themes import <file>` writes a `.theme.json` (`<id>.theme.json` here, or `--out`; `--name` renames it, `--force` replaces a file) from W3C DTCG tokens, Figma variables (the REST API's local variables, or a plugin export of the same) or a design-system `tokens.json`, the format detected unless `--from dtcg\|figma\|design-system` says it. `themes export <id\|path> --to dtcg\|figma\|design-system\|sheet\|frame` writes the theme in that format (`--out <file\|dir>`, `--out -` to print it): `sheet` is a printable one-page HTML theme sheet, `frame` a HyperFrames-style `frame.md`. |
 | `fonts` | The font faces a render can use. `fonts add "<Family>"…` downloads a Google Fonts family, every weight and italic, into `public/fonts/`. |
 | `editors` | Editors registered on this machine, whether they run and can take a document, and the workspace each has open. Check this (or `doctor`) before building something meant for the app. |
 | `open [file]` | Hands the document to an editor, starting an installed one when none runs. The first time it imports a new project and records it in `.motionscript/editor.json` beside the document, one link per editor and workspace; after that it updates that project in place. `--into <projectId>` names the project to update (a document id works too), `--new` imports a copy. `--workspace <folder|id|name>` imports only into an editor that has that workspace open: a workspace folder is matched by the id in its `workspace.json`, anything else by id or name; another open workspace answers `WRONG_WORKSPACE` (with the `workspace` that is open) and imports nothing. It never imports a copy on its own: when the linked project is gone it answers `LINK_GONE` (with its `projectId`), and when the editor already has a project named like an unlinked document it answers `NOT_LINKED` (with the `candidates`); both import nothing, and `--into` or `--new` goes on. A project with `components/` opens only in an editor that imports them; another refuses it (`NOT_SUPPORTED`) and imports nothing. |
@@ -43,30 +43,37 @@ defines (its JSON Schema is `@motionscript/sdk/theme/schema.json`): colours and
 text styles, each with a note on its use, the fonts they are set in (with a
 fallback for each when it cannot be fetched), roles, motion (entrance,
 stagger, eases, overshoot), what breaks the look (`avoid`), rules and a guide.
-The built-in themes live in this package's `themes/`, and all of them name the
-same colours (`background`, `surface`, `ink`, `muted`, `primary`,
-`secondary`, `accent`, `rule`, plus `series-1` to `series-3`) and text styles
-(`title`, `heading`, `body`, `label`, `figure`, chosen with a text's
-`variant`; `default` is `body`), so a document that writes `"fill": "primary"`
-and `"variant": "title"` takes any of them.
+It also holds finishes (how a colour is laid on a shape or a solid) and styles
+(the props a node takes by `variant`: `shape`, `panel`, `line`, `highlight`,
+`stage`, `solid`).
+The built-in themes ship with `@motionscript/sdk`: Printed Atlas, Drafting
+Table, Chalkboard, Engraving, Woodblock and Field Notebook. All of them name
+the same colours (`background`, `surface`, `ink`, `muted`, `primary`,
+`secondary`, `accent`, `rule`, plus `series-1` to `series-3`), text styles
+(`title`, `heading`, `body`, `label`, `figure`; `default` is `body`) and node
+styles, so a document that writes `"fill": "primary"` and `"variant": "shape"`
+takes any of them.
 
-`init --theme` writes three things: the compiled colours and text styles into
-`video.json`'s `theme`, which is all a render reads; `themeSource` beside it
-(`{ id, revision }`), the theme it came from; and `THEME.md`, the theme as
-a reader needs it (guide, every colour and text style with its use, fonts,
-roles, motion, `avoid`, rules), which an agent reads before writing the
-document. A theme given by path is copied into the project's `themes/`, and one
-that `extends` another finds it beside it or among the built-ins. Its file
-assets are copied into `public/themes/<id>/` and listed in `THEME.md` with
-their kind, role and usage; its `components` (the saved style each component
-type starts in) are listed too, though the CLI has no style library to apply
-them. `check` warns on a colour written as hex in a themed document, since
-another theme leaves it as it is.
+`init --theme` writes the compiled theme into `video.json`'s `theme`, which is
+all a render reads; `themeSource` beside it (`{ id, revision }`), the theme it
+came from; `THEME.md`, the theme as a reader needs it (guide, plates, every
+style, finish, colour and text style with its use, fonts, motion, `avoid`,
+rules); and `themes/<id>/`, its picture sheet and its plates, finished scenes
+to look at and copy from. A plate names its theme without carrying it, and any
+command compiles it in: `still themes/engraving/data.json` renders with the
+project's fonts. A theme given by path is copied into the project's `themes/`,
+and one that `extends` another finds it beside it or among the built-ins. Its
+file assets are copied into `public/themes/<id>/` and listed in `THEME.md` with
+their kind, role and usage. A finish may name its WGSL by `file`, a path beside
+the theme.
+
+`themes sheet <id|path>` draws a theme's picture sheet: a frame that shows
+everything it names, then each of its plates. For a theme of your own it is
+written into `themes/<id>/` with a picture of each plate.
 
 A theme has one set of colours, with no light or dark modes: a video mixes
 light and dark grounds scene by scene, naming the colours it wants. A colour
-may alias another (`"{coral-500}"`, as `graphite` builds its roles over base
-greys). Its `rules` are warnings
+may alias another (`"{coral-500}"`). Its `rules` are warnings
 `check` gives, each with a fix, never a reason to refuse a render:
 `maxPerFrame` (no more than `max` visible nodes painting a colour in a sampled
 frame), `onlyFonts` (a `fontFamily` outside the theme's fonts), `noRawColors`
@@ -74,7 +81,9 @@ frame), `onlyFonts` (a `fontFamily` outside the theme's fonts), `noRawColors`
 fix, replacing the hex warning above), `contrast` (WCAG ratio of a text in the
 listed styles against the fills under it), `safeArea` (text or a
 node painted the `accent` role crossing the inset, replacing the 5% title-safe
-warning) and `textLength` (words per text in a style). The frame rules read the
+warning), `textLength` (words per text in a style) and `namedStyles` (a shape,
+stage, solid or chart with no style of the theme's, or with corners, line
+weights, shadows, a finish or materials set by hand over one). The frame rules read the
 frames `check` measures for its layout warnings, so `--no-layout` skips them. A
 rule kind this version does not know is skipped with a warning. The evaluation
 is `checkThemeRules` from `@motionscript/sdk/theme`. `init --theme` records each built-in pick in

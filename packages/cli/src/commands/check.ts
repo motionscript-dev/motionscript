@@ -66,7 +66,8 @@ export async function checkDocument(session: EngineSession, options: { layout?: 
         }
     }
     if (themed.found && rules.size > 0 && document !== undefined && issues.every((i) => i.severity !== 'error')) {
-        issues.push(...themeRuleIssues(document, themed.found.theme, themed.found.base, sample));
+        const styled = rules.has('namedStyles') ? await styledTypes(document, engine) : undefined;
+        issues.push(...themeRuleIssues(document, themed.found.theme, themed.found.base, sample, styled));
     }
     if (options.motion && document !== undefined && issues.every((i) => i.severity !== 'error')) {
         try {
@@ -329,6 +330,20 @@ function documentTheme(document: unknown, projectRoot: string): { found?: { them
         issues.push({ severity: 'warning', path: 'themeSource.revision', message: `The theme "${theme.id}" is at revision ${theme.revision}; this document was compiled from revision ${source.revision}.`, fix: 'Recompile the theme into the document to take its changes.' });
     }
     return { found: { theme, base }, issues };
+}
+
+/** Types that show something of their own rather than a look of the theme's. */
+const OWN_LOOK = new Set(['canvas2d', 'text', 'image', 'video', 'svg']);
+
+/** The document's node types a theme's styles are for: those that take a finish, and 3D stages. */
+async function styledTypes(document: unknown, engine: MotionScriptServerEngine): Promise<Set<string>> {
+    const styled = new Set<string>();
+    const types = new Set(clipsOf(document).flatMap((clip) => clip.nodes.map((node) => node.type ?? '')));
+    await Promise.all([...types].filter((type) => type && !OWN_LOOK.has(type)).map(async (type) => {
+        const properties = (await engine.nodeType(type))?.properties;
+        if (properties && ('finish' in properties || type === 'canvas3d')) styled.add(type);
+    }));
+    return styled;
 }
 
 /** Each file the theme's assets name that `init` would have copied into public/ and that is not there. */

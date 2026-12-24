@@ -127,9 +127,12 @@ export function layoutIssues(sample: LayoutSample, options: { safeArea?: boolean
         const named = (at: number) => describe(clip, at);
         const fullBleed = (b: ServerPixelBounds) => b.x <= 1 && b.y <= 1 && b.x + b.width >= W - 1 && b.y + b.height >= H - 1;
 
+        // A 3D stage's box is a window onto its scene, not something drawn.
+        const isStage = (at: number) => clip.nodes[at].type === 'canvas3d';
+
         for (const box of frame.nodes) {
             const at = index.get(box.id);
-            if (at === undefined || box.opacity === 0 || fullBleed(box)) continue;
+            if (at === undefined || box.opacity === 0 || fullBleed(box) || isStage(at)) continue;
             const visible = box.x < W && box.y < H && box.x + box.width > 0 && box.y + box.height > 0;
             if (!visible) continue;
             const spansX = box.x <= 0 && box.x + box.width >= W;
@@ -194,7 +197,7 @@ export function layoutIssues(sample: LayoutSample, options: { safeArea?: boolean
 
         const heroes = frame.nodes.filter((box) => {
             const at = index.get(box.id);
-            if (at === undefined || box.opacity === 0 || fullBleed(box)) return false;
+            if (at === undefined || box.opacity === 0 || fullBleed(box) || isStage(at)) return false;
             if (texts.some((t) => t.text.path === box.path)) return false;
             const share = area(box) / (W * H);
             return share >= 0.05 && share < 0.9;

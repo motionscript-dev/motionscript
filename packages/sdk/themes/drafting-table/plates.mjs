@@ -4,15 +4,13 @@ const range = (from, to, step) => Array.from({ length: Math.floor((to - from) / 
 
 /** The sheet: a grid, the border and the title block. */
 const sheet = (title) => [
-    strokes('grid', 'line', [
+    strokes('grid', 'grid', [
         ...range(-900, 900, 60).map((x) => [[x, 480], [x, -480]]),
         ...range(-480, 480, 60).map((y) => [[-900, y], [900, y]]),
-    ], { stroke: { weight: 1.5, fill: 'rule' } }),
+    ]),
     strokes('border', 'line', [[[-900, 480], [900, 480], [900, -480], [-900, -480], [-900, 480]], [[-900, 330], [0, 330], [0, 480]]]),
     text('title', 'title', -850, 405, 820, title),
 ];
-const red = { stroke: { weight: 2, fill: 'accent', dash: [28, 8, 6, 8] } };
-const thin = { stroke: { weight: 2, fill: 'accent' } };
 
 const flange = [
     node('plate', 'cylinder3d', { variant: 'solid', radius: 1.6, height: 0.42, y: -0.6, segments: 96 }),
@@ -23,8 +21,8 @@ const flange = [
 export const object = held([
     ...sheet('Flanged hub'),
     stage('bench', { x: 260, y: -40, height: 800, orbit: 120, elevation: 24, zoom: 6.6 }, flange),
-    strokes('axis', 'line', [[[260, 270], [260, -400]]], red),
-    strokes('width', 'line', [[[-82, -400], [602, -400]], [[-82, -380], [-82, -420]], [[602, -380], [602, -420]]], thin),
+    strokes('axis', 'centre-line', [[[260, 270], [260, -400]]]),
+    strokes('width', 'dimension', [[[-82, -400], [602, -400]], [[-82, -380], [-82, -420]], [[602, -380], [602, -420]]]),
     label('size', 260, -440, 'Ø 320'),
     text('note', 'body', -850, 180, 560, 'Turned from one bar. The collar seats the bearing.'),
 ]);
@@ -32,7 +30,7 @@ export const object = held([
 export const place = held([
     ...sheet('Italy, 1:5 000 000'),
     node('coast', 'geoBorder', { variant: 'shape', x: 300, y: -20, width: 1000, height: 860, iso: ['IT'], detail: 0.7 }),
-    strokes('parallel', 'line', [[[-240, 66], [840, 66]], [[208, 440], [208, -440]]], red),
+    strokes('parallel', 'centre-line', [[[-240, 66], [840, 66]], [[208, 440], [208, -440]]]),
     label('lat', -330, 66, '42° N'),
     text('note', 'body', -850, 180, 520, 'Coast traced at one scale; every bearing taken from Rome.'),
 ]);
@@ -52,17 +50,17 @@ export const diagram = held([
     ...part('drive', 300, 60, 'Drive', { variant: 'highlight' }),
     node('motor', 'ellipse', { variant: 'shape', x: 700, y: 60, width: 200, height: 200 }), label('motor-name', 700, -65, 'Motor'),
     arrow('a', [-470, 60], [-318, 60]), arrow('b', [-10, 60], [142, 60]), arrow('c', [450, 60], [592, 60]),
-    strokes('feedback', 'line', [[[700, -110], [700, -290], [-620, -290], [-620, -110]]], red),
+    strokes('feedback', 'centre-line', [[[700, -110], [700, -290], [-620, -290], [-620, -110]]]),
     label('feedback-name', 40, -330, 'Position, 1 kHz'),
 ]);
 
 const draw = { kind: 'inOut', args: 'cubic' };
 
 export const motion = moving(6, [
-    ...sheet('Flanged hub').map((row) => (row.id === 'title' ? { ...row, props: { ...row.props, end: 0 } } : { ...row, props: { ...row.props, end: 0 } })),
+    ...sheet('Flanged hub').map((row) => ({ ...row, props: { ...row.props, end: 0 } })),
     stage('bench', { x: 260, y: -40, height: 800, orbit: 80, elevation: 24, zoom: 6.6, opacity: 0 }, flange),
-    strokes('axis', 'line', [[[260, 270], [260, -400]]], { ...red, end: 0 }),
-    strokes('width', 'line', [[[-82, -400], [602, -400]], [[-82, -380], [-82, -420]], [[602, -380], [602, -420]]], { ...thin, end: 0 }),
+    strokes('axis', 'centre-line', [[[260, 270], [260, -400]]], { end: 0 }),
+    strokes('width', 'dimension', [[[-82, -400], [602, -400]], [[-82, -380], [-82, -420]], [[602, -380], [602, -420]]], { end: 0 }),
     label('size', 260, -440, 'Ø 320', { opacity: 0 }),
 ], [
     command('progressTo', 'grid', 0, 1, { end: 1 }, draw),

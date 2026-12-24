@@ -1,7 +1,6 @@
 import { bars, command, held, label, moving, node, path, stage, text } from '../plates.mjs';
 
-const pencil = { stroke: { weight: 2, fill: 'muted', cap: 'round', dash: [14, 10], brush: { type: 'rough', amplitude: 1.5, wavelength: 50 } } };
-const leader = (id, from, to, props) => path(id, 'line', [from, [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2 + 14], to], { ...pencil, ...props }, { curve: true });
+const leader = (id, from, to, props) => path(id, 'leader', [from, [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2 + 14], to], props, { curve: true });
 
 const caffeine = node('caffeine', 'smallMolecule', { variant: 'solid', molecule: 'CFF' });
 
@@ -29,7 +28,7 @@ export const data = held([
 const stagePart = (id, x, y, w, h, name, props) => [
     node(id, 'ellipse', { variant: 'shape', x, y, width: w, height: h, ...props }), label(`${id}-name`, x, y - h / 2 - 46, name),
 ];
-const bend = (id, from, to) => leader(id, from, to, { stroke: { ...pencil.stroke, weight: 3, fill: 'ink' } });
+const bend = (id, from, to) => path(id, 'line', [from, [(from[0] + to[0]) / 2, from[1] + 14], to], {}, { curve: true });
 
 export const diagram = held([
     text('title', 'title', -840, 370, 1600, 'Four lives of a butterfly'),

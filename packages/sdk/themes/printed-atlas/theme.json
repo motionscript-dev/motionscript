@@ -92,7 +92,7 @@
         400
       ],
       "source": "google",
-      "fallback": "Playfair Display"
+      "fallback": "Inter"
     },
     {
       "id": "dm-sans",

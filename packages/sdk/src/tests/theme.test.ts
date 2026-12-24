@@ -1,5 +1,5 @@
 import { checkThemeRules } from "../theme/rules";
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -227,10 +227,12 @@ describe("theme.schema.json", () => {
         expect(validate(schema, { ...MOTIONSCRIPT, rules: [{ kind: "sparkle" }] })).toEqual(["$.rules[0]: matches 0 of oneOf, not 1"]);
     });
 
-    // The built-in themes the CLI ships are the format's largest corpus.
-    const builtIns = resolve(here, "../../../cli/themes");
-    it.each(readdirSync(builtIns).filter((f) => f.endsWith(".theme.json")))("accepts and compiles the built-in %s", (file) => {
-        const theme = JSON.parse(readFileSync(resolve(builtIns, file), "utf8")) as Theme;
+    // As `scripts/build-themes.mjs` ships them: the guide and each finish's WGSL put in from the files beside.
+    const builtIns = resolve(here, "../../themes");
+    it.each(JSON.parse(readFileSync(resolve(builtIns, "index.json"), "utf8")) as string[])("accepts and compiles the built-in %s", (id) => {
+        const read = (file: string) => readFileSync(resolve(builtIns, id, file), "utf8");
+        const authored = JSON.parse(read("theme.json")) as Theme;
+        const theme: Theme = { ...authored, guide: read("guide.md"), finishes: authored.finishes!.map((f) => ({ ...f, source: read(`finishes/${f.id}.wgsl`) })) };
         expect(validate(schema, theme)).toEqual([]);
         expect(checkTheme(theme)).toEqual([]);
         expect(compileTheme(theme).typography?.default).toBeDefined();

@@ -80,7 +80,7 @@
         400
       ],
       "source": "google",
-      "fallback": "Caveat"
+      "fallback": "Inter"
     },
     {
       "id": "patrick-hand",
@@ -89,7 +89,7 @@
         400
       ],
       "source": "google",
-      "fallback": "Caveat"
+      "fallback": "Inter"
     }
   ],
   "text": [
@@ -428,6 +428,55 @@
           "water": "background",
           "building": "surface",
           "highlightFill": "accent"
+        }
+      }
+    },
+    {
+      "id": "underline",
+      "name": "Underline",
+      "usage": "The loose yellow line under a title.",
+      "props": {
+        "stroke": {
+          "weight": 9,
+          "fill": "accent",
+          "cap": "round",
+          "brush": {
+            "type": "stamp",
+            "tip": "chalk",
+            "spacing": 0.12
+          }
+        }
+      }
+    },
+    {
+      "id": "smear",
+      "name": "Smear",
+      "usage": "Where the last lesson was wiped: a rect over the whole frame, behind everything.",
+      "props": {
+        "fill": {
+          "type": "linear-gradient",
+          "colors": [
+            "ink/0",
+            "ink/7",
+            "ink/1",
+            "ink/6",
+            "ink/0"
+          ],
+          "stops": [
+            0.08,
+            0.3,
+            0.5,
+            0.72,
+            0.95
+          ],
+          "start": {
+            "x": -0.35,
+            "y": 1
+          },
+          "end": {
+            "x": 0.35,
+            "y": -1
+          }
         }
       }
     }

@@ -2,10 +2,9 @@ import { arrow, bars, command, held, label, moving, node, path, stage, text } fr
 
 /** Where the last lesson was wiped off, and the title with its yellow line. */
 const board = (title, width) => [
-    node('wipe-a', 'ellipse', { x: -420, y: 180, width: 1150, height: 260, rotation: 14, fill: 'ink/5', blur: 60 }),
-    node('wipe-b', 'ellipse', { x: 480, y: -240, width: 1000, height: 300, rotation: -12, fill: 'ink/5', blur: 60 }),
+    node('smear', 'rect', { variant: 'smear', width: 1920, height: 1080 }),
     text('title', 'title', -840, 380, 1640, title),
-    path('underline', 'line', [[-836, 290], [-836 + width * 0.35, 302], [-836 + width * 0.7, 284], [-836 + width, 298]], { stroke: { weight: 9, fill: 'accent', cap: 'round', brush: { type: 'stamp', tip: 'chalk', spacing: 0.12 } } }, { curve: true }),
+    path('underline', 'underline', [[-836, 290], [-836 + width * 0.35, 302], [-836 + width * 0.7, 284], [-836 + width, 298]], {}, { curve: true }),
 ];
 
 const solids = [
@@ -27,7 +26,7 @@ export const place = held([
 
 export const data = held([
     ...board('Doubling runs away from you', 1240),
-    bars('powers', [['1st', 2], ['2nd', 4], ['3rd', 8], ['4th', 16], ['5th', 32]], 4, { x: 0, y: -160, width: 1600, height: 700 }),
+    bars('powers', [['1st', 2], ['2nd', 4], ['3rd', 8], ['4th', 16], ['5th', 32]], 4, { x: 0, y: -150, width: 1600, height: 660 }),
 ]);
 
 export const diagram = held([

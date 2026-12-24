@@ -87,7 +87,7 @@
         800
       ],
       "source": "google",
-      "fallback": "Noto Serif JP"
+      "fallback": "Inter"
     }
   ],
   "text": [
@@ -393,6 +393,62 @@
           "water": "primary",
           "building": "surface",
           "highlightFill": "accent"
+        }
+      }
+    },
+    {
+      "id": "sky",
+      "name": "Sky",
+      "usage": "The inked band across the top of a scene, 220 px deep.",
+      "props": {
+        "fill": {
+          "type": "linear-gradient",
+          "colors": [
+            "primary",
+            "primary/0"
+          ],
+          "start": {
+            "x": 0,
+            "y": 1
+          },
+          "end": {
+            "x": 0,
+            "y": -1
+          }
+        }
+      }
+    },
+    {
+      "id": "sea",
+      "name": "Sea",
+      "usage": "Water: a wide block with no key line, under the waves.",
+      "props": {
+        "fill": "primary",
+        "finish": "block",
+        "stroke": []
+      }
+    },
+    {
+      "id": "waves",
+      "name": "Waves",
+      "usage": "The wave pattern over the sea.",
+      "props": {
+        "stroke": {
+          "weight": 2,
+          "fill": "secondary/60"
+        }
+      }
+    },
+    {
+      "id": "cloud",
+      "name": "Cloud",
+      "usage": "A slip of cloud, two or three overlapped.",
+      "props": {
+        "fill": "surface",
+        "cornerRadius": 23,
+        "stroke": {
+          "weight": 3.5,
+          "fill": "ink"
         }
       }
     }

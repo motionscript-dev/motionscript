@@ -359,6 +359,45 @@
           "highlightFill": "accent"
         }
       }
+    },
+    {
+      "id": "grid",
+      "name": "Grid",
+      "usage": "The sheet's grid, behind everything.",
+      "props": {
+        "stroke": {
+          "weight": 1.5,
+          "fill": "rule"
+        }
+      }
+    },
+    {
+      "id": "dimension",
+      "name": "Dimension",
+      "usage": "A measured length and its end ticks, in red pencil.",
+      "props": {
+        "stroke": {
+          "weight": 2,
+          "fill": "accent"
+        }
+      }
+    },
+    {
+      "id": "centre-line",
+      "name": "Centre line",
+      "usage": "The axis of a part, run past its edges.",
+      "props": {
+        "stroke": {
+          "weight": 2,
+          "fill": "accent",
+          "dash": [
+            28,
+            8,
+            6,
+            8
+          ]
+        }
+      }
     }
   ],
   "plates": [

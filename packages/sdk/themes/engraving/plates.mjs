@@ -3,18 +3,25 @@ import { bars, command, held, label, moving, node, stage, strokes, text } from '
 const box = (inset) => [[-960 + inset, 540 - inset], [960 - inset, 540 - inset], [960 - inset, -540 + inset], [-960 + inset, -540 + inset], [-960 + inset, 540 - inset]];
 
 const border = (props) => [
-    strokes('rule-outer', 'line', [box(34)], { stroke: { weight: 5, fill: 'ink' }, ...props }),
-    strokes('rule-inner', 'line', [box(50)], { stroke: { weight: 1.6, fill: 'ink' }, ...props }),
+    strokes('rule-outer', 'frame', [box(34)], props),
+    strokes('rule-inner', 'hairline', [box(50)], props),
 ];
 
 /** Guilloche: nine waves round one ring, each turned a ninth further. */
-function rosette(id, x, y, radius, props) {
-    const wave = (turn) => Array.from({ length: 253 }, (_, i) => {
-        const t = (2 * Math.PI * i) / 252;
-        const r = radius * (1 + 0.115 * Math.sin(14 * t + turn));
-        return [x + r * Math.cos(t), y + r * Math.sin(t)];
-    });
-    return strokes(id, 'line', Array.from({ length: 9 }, (_, i) => wave((i * 2 * Math.PI) / 9)), { stroke: { weight: 1.8, fill: 'secondary' }, ...props });
+function rosette(id, x, y, radius, props, waves = 9) {
+    const at = (px, py) => `${+(px / (2 * radius)).toFixed(3)} ${+(py / (2 * radius)).toFixed(3)}`;
+    const wave = (turn) => {
+        // The points steer the curve and it passes through the middles between them, so the swing is a little over 0.115.
+        const points = Array.from({ length: 98 }, (_, i) => {
+            const t = (2 * Math.PI * i) / 98;
+            const r = radius * (1 + 0.135 * Math.sin(14 * t + turn));
+            return [r * Math.cos(t), r * Math.sin(t)];
+        });
+        const middle = (i) => [0, 1].map((k) => (points[i % 98][k] + points[(i + 1) % 98][k]) / 2);
+        return `M ${at(...middle(97))} ${points.map((p, i) => `Q ${at(...p)} ${at(...middle(i))}`).join(' ')} Z`;
+    };
+    const data = Array.from({ length: waves }, (_, i) => wave((i * 2 * Math.PI) / waves)).join(' ');
+    return node(id, 'path', { variant: 'ornament', x, y, width: 2 * radius, height: 2 * radius, data, ...props });
 }
 
 const pawn = node('pawn', 'lathe3d', {
@@ -49,7 +56,7 @@ export const data = held([
 ]);
 
 const medal = (id, x, name, props) => [
-    rosette(`${id}-ring`, x, -50, 190),
+    rosette(`${id}-ring`, x, -50, 190, {}, 6),
     node(id, 'ellipse', { variant: 'shape', x, y: -50, width: 270, height: 270, ...props }),
     label(`${id}-name`, x, -310, name),
 ];
@@ -57,7 +64,7 @@ const medal = (id, x, name, props) => [
 export const diagram = held([
     ...border(),
     text('title', 'title', -840, 360, 1600, 'What a coin is worth'),
-    strokes('join', 'line', [[[-340, -50], [-260, -50]], [[260, -50], [340, -50]]], { stroke: { weight: 5, fill: 'ink' } }),
+    strokes('join', 'frame', [[[-340, -50], [-260, -50]], [[260, -50], [340, -50]]]),
     ...medal('metal', -600, 'Its metal'), ...medal('mark', 0, 'Its mint'), ...medal('trust', 600, 'Your trust', { variant: 'highlight' }),
 ]);
 

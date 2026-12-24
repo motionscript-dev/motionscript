@@ -27,7 +27,7 @@ function labelOf(node: DocNode): string {
 }
 
 /** A node as the theme rules read it: its words, style, family, fill and every paint its props and its commands write. */
-function ruleNode(clip: Clip, node: DocNode, index: number): ThemeRuleNode {
+function ruleNode(clip: Clip, node: DocNode, index: number, styled: (node: DocNode) => boolean): ThemeRuleNode {
     const ref = at(clip, `nodes[${index}]`);
     const props = node.props ?? {};
     const paints = paintsOf(props, `${ref}.props`);
@@ -37,6 +37,9 @@ function ruleNode(clip: Clip, node: DocNode, index: number): ThemeRuleNode {
     return {
         ref,
         label: labelOf(node),
+        ...(node.type !== undefined && { type: node.type }),
+        styled: styled(node),
+        props,
         ...(typeof props.text === 'string' && { text: props.text }),
         ...(typeof props.variant === 'string' && { variant: props.variant }),
         ...(typeof props.fontFamily === 'string' && { fontFamily: props.fontFamily }),
@@ -94,11 +97,15 @@ function ruleFrames(sample: LayoutSample, statics: Map<string, ThemeRuleNode>): 
 
 /**
  * The theme's `rules` over the document, as `check` warnings: `onlyFonts`, `noRawColors` and `textLength` from the
- * document alone; `maxPerFrame`, `contrast` and `safeArea` over the frames `check` measured for its layout warnings
+ * document alone, `namedStyles` too, over the node types in `styledTypes`; `maxPerFrame`, `contrast` and `safeArea` over the frames `check` measured for its layout warnings
  * (none without them, as with `--no-layout`). The evaluation is `checkThemeRules` from `@motionscript/sdk/theme`.
  */
-export function themeRuleIssues(document: unknown, theme: Theme, base: Theme | undefined, sample?: LayoutSample): CheckIssue[] {
-    const nodes = clipsOf(document).flatMap((clip) => clip.nodes.map((node, i) => ruleNode(clip, node, i)));
+export function themeRuleIssues(document: unknown, theme: Theme, base: Theme | undefined, sample?: LayoutSample, styledTypes: ReadonlySet<string> = new Set()): CheckIssue[] {
+    const { width = Infinity, height = Infinity } = (document as { viewport?: { width?: number; height?: number } }).viewport ?? {};
+    // A ground that covers the frame is the page, not something drawn on it.
+    const covers = (node: DocNode) => Number(node.props?.width) >= width && Number(node.props?.height) >= height && node.type === 'rect';
+    const styled = (node: DocNode) => styledTypes.has(node.type ?? '') && !covers(node);
+    const nodes = clipsOf(document).flatMap((clip) => clip.nodes.map((node, i) => ruleNode(clip, node, i, styled)));
     const statics = new Map(nodes.map((n) => [n.ref, n]));
     const { issues } = checkThemeRules({
         theme,

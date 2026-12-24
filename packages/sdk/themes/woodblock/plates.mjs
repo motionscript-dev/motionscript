@@ -1,27 +1,26 @@
 import { bars, command, held, label, moving, node, path, stage, strokes, text } from '../plates.mjs';
 
-const arc = (x, y, r) => Array.from({ length: 13 }, (_, i) => [x - r * Math.cos((i / 12) * Math.PI), y + r * 0.72 * Math.sin((i / 12) * Math.PI)]);
-
 /** Seigaiha, the pattern of overlapping waves, from `top` down. */
 function sea(top, height, props) {
-    const lines = [];
+    let data = 'M -0.5 -0.5 L -0.5 -0.5';
     for (let row = 0; row * 42 < height; row++) {
-        for (let col = -9; col <= 9; col++) {
-            for (const r of [56, 37, 18]) lines.push(arc(col * 120 + (row % 2) * 60, top - 62 - row * 42, r));
+        for (let col = -8; col <= 8; col++) {
+            const [x, y] = [col * 120 + (row % 2) * 60, top - 62 - row * 42];
+            for (const r of [56, 37, 18]) data += ` M ${+((x - r) / 1920).toFixed(4)} ${+(-y / 1080).toFixed(4)} a ${+(r / 1920).toFixed(4)} ${+(r * 0.72 / 1080).toFixed(4)} 0 0 1 ${+(r / 960).toFixed(4)} 0`;
         }
     }
     return [
-        node('sea', 'rect', { variant: 'shape', y: top - height / 2, width: 1920, height, stroke: [], ...props }),
-        strokes('waves', 'line', lines, { stroke: { weight: 2, fill: 'secondary/60' }, ...props }),
+        node('sea', 'rect', { variant: 'sea', y: top - height / 2, width: 1920, height, ...props }),
+        node('waves', 'path', { variant: 'waves', width: 1920, height: 1080, data: `${data} M 0.5 0.5 L 0.5 0.5`, ...props }),
     ];
 }
 
-const sky = node('sky', 'rect', { y: 430, width: 1920, height: 220, fill: { type: 'linear-gradient', colors: ['primary', 'primary/0'], start: { x: 0, y: 1 }, end: { x: 0, y: -1 } } });
+const sky = node('sky', 'rect', { variant: 'sky', y: 430, width: 1920, height: 220 });
 
 /** A cloud band: rounded slips laid over each other, as a print cuts them. */
 const cloud = (id, x, y, w, props) => [
-    node(`${id}-a`, 'rect', { variant: 'panel', x, y, width: w, height: 46, cornerRadius: 23, ...props }),
-    node(`${id}-b`, 'rect', { variant: 'panel', x: x + w * 0.24, y: y - 42, width: w * 0.62, height: 46, cornerRadius: 23, ...props }),
+    node(`${id}-a`, 'rect', { variant: 'cloud', x, y, width: w, height: 46, ...props }),
+    node(`${id}-b`, 'rect', { variant: 'cloud', x: x + w * 0.24, y: y - 42, width: w * 0.62, height: 46, ...props }),
 ];
 
 const bowl = node('bowl', 'lathe3d', {
@@ -71,12 +70,12 @@ const drift = { kind: 'inOut', args: 'sine' };
 export const motion = moving(7, [
     sky, ...sea(-330, 210),
     node('sun', 'ellipse', { variant: 'highlight', x: 430, y: -160, width: 560, height: 560 }),
-    ...cloud('cloud', 990, 250, 420), ...cloud('low', -90, 30, 380),
+    ...cloud('cloud', 740, 250, 420), ...cloud('low', -90, 30, 380),
     stage('bench', { x: 430, y: -190, width: 1000, height: 640, orbit: 90, elevation: 14, zoom: 6.2 }, [bowl]),
     text('title', 'title', -840, 130, 720, 'The bowl is mostly air', { opacity: 0 }),
 ], [
     command('moveTo', 'sun', 0, 4, { x: 430, y: 110 }, drift),
-    command('moveTo', 'cloud-a', 0, 7, { x: 690 }, drift), command('moveTo', 'cloud-b', 0, 7, { x: 790 }, drift),
+    command('moveTo', 'cloud-a', 0, 7, { x: 600 }, drift), command('moveTo', 'cloud-b', 0, 7, { x: 700.8 }, drift),
     command('moveTo', 'low-a', 0, 7, { x: 110 }, drift), command('moveTo', 'low-b', 0, 7, { x: 201 }, drift),
     command('orbitTo', 'bench', 0, 7, { orbit: 90, elevation: 20, zoom: 6.2 }, drift),
     command('fadeTo', 'title', 2.4, 1.2, { opacity: 1 }, drift),

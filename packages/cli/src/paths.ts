@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,8 +18,8 @@ const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 /** The faces this package ships, so text renders with no font declared. */
 export const FONTS_DIR = path.join(packageRoot, 'fonts');
 
-/** The built-in themes: one `<id>.theme.json` each (see `themes.ts`). */
-export const THEMES_DIR = path.join(packageRoot, 'themes');
+/** The built-in themes, which the sdk ships: `<id>.theme.json` each, its plates and pictures in `<id>/` (see `themes.ts`). */
+export const THEMES_DIR = path.dirname(createRequire(import.meta.url).resolve('@motionscript/sdk/themes/index.json'));
 
 export function cliVersion(): string {
     const json = JSON.parse(fs.readFileSync(path.join(packageRoot, 'package.json'), 'utf8')) as { version: string };

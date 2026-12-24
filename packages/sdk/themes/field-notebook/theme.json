@@ -82,7 +82,7 @@
         500
       ],
       "source": "google",
-      "fallback": "Lora",
+      "fallback": "Inter",
       "italics": true
     }
   ],
@@ -419,6 +419,27 @@
           "water": "secondary",
           "building": "surface",
           "highlightFill": "accent"
+        }
+      }
+    },
+    {
+      "id": "leader",
+      "name": "Leader",
+      "usage": "The dashed pencil line from a name to its part.",
+      "props": {
+        "stroke": {
+          "weight": 2,
+          "fill": "muted",
+          "cap": "round",
+          "dash": [
+            14,
+            10
+          ],
+          "brush": {
+            "type": "rough",
+            "amplitude": 1.5,
+            "wavelength": 50
+          }
         }
       }
     }

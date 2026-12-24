@@ -32,7 +32,6 @@
     "NOTICE",
     "dist",
     "fonts",
-    "themes",
     "CHANGELOG.md",
     "!dist/**/*.tsbuildinfo"
   ],
@@ -45,7 +44,8 @@
     "clean": "rimraf --glob dist .turbo *.tsbuildinfo",
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest"
+    "test": "vitest",
+    "theme-pictures": "node scripts/theme-pictures.mjs"
   },
   "dependencies": {
     "@motionscript/biology": "workspace:^",
