@@ -39,13 +39,19 @@ struct StudioU {
     backdrop: vec4<f32>,
     panels: array<PanelU>,
 };
+const ROWS: u32 = 16u;
+struct LightS {
+    colours: array<vec4<f32>, 9>,
+    // Nine to a thread, while they are added up. In workgroup memory a software adapter takes seconds to compile them.
+    rows: array<vec4<f32>, 9u * ROWS>,
+};
 @group(0) @binding(0) var<uniform> blur: BlurU;
 @group(0) @binding(0) var<uniform> mixing: MixU;
 @group(0) @binding(1) var src: texture_2d<f32>;
 @group(0) @binding(2) var other: texture_2d<f32>;
 @group(0) @binding(3) var src_sampler: sampler;
 @group(0) @binding(4) var<storage, read> studio: StudioU;
-@group(0) @binding(5) var<storage, read_write> light: array<vec4<f32>, 9>;
+@group(0) @binding(5) var<storage, read_write> light: LightS;
 
 const PI: f32 = 3.141592653589793;
 
@@ -142,10 +148,7 @@ fn basis(d: vec3<f32>) -> array<f32, 9> {
 }
 const SCALE = array<f32, 9>(0.07957747, 0.15915494, 0.15915494, 0.15915494, 0.29841552, 0.29841552, 0.02486796, 0.29841552, 0.07460388);
 
-const ROWS: u32 = 64u;
-var<workgroup> rows: array<array<vec4<f32>, 9>, 64>;
-
-@compute @workgroup_size(64)
+@compute @workgroup_size(16)
 fn cs_light(@builtin(local_invocation_index) id: u32) {
     let size = textureDimensions(src);
     var sum = array<vec4<f32>, 9>();
@@ -160,8 +163,10 @@ fn cs_light(@builtin(local_invocation_index) id: u32) {
             }
         }
     }
-    rows[id] = sum;
-    workgroupBarrier();
+    for (var i = 0u; i < 9u; i = i + 1u) {
+        light.rows[id * 9u + i] = sum[i];
+    }
+    storageBarrier();
     if (id != 0u) {
         return;
     }
@@ -169,7 +174,7 @@ fn cs_light(@builtin(local_invocation_index) id: u32) {
     var c = array<vec4<f32>, 9>();
     for (var i = 0u; i < 9u; i = i + 1u) {
         for (var r = 0u; r < ROWS; r = r + 1u) {
-            c[i] = c[i] + rows[r][i];
+            c[i] = c[i] + light.rows[r * 9u + i];
         }
         c[i] = vec4<f32>(c[i].rgb * scale[i], 0.0);
     }
@@ -183,7 +188,7 @@ fn cs_light(@builtin(local_invocation_index) id: u32) {
         give = max(give * 1.5, 0.0005);
     }
     for (var i = 0u; i < 9u; i = i + 1u) {
-        light[i] = c[i] * band(i, give);
+        light.colours[i] = c[i] * band(i, give);
     }
 }
 

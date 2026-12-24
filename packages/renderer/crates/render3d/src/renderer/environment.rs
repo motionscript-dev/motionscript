@@ -10,11 +10,17 @@ const LEVELS: u32 = 6;
 /// How the levels are spread: closer together where surfaces are smooth, since a lobe widens with roughness squared.
 const CURVE: f32 = 1.4;
 
-/// A studio's and a sky shader's map.
-const PAINTED: (u32, u32) = (1024, 512);
+/// A studio's map: a panel's edge is sharp in chrome.
+const STUDIO: (u32, u32) = (1024, 512);
+
+/// A sky shader's, painted and blurred every frame: a software adapter feels each texel.
+const SKY: (u32, u32) = (512, 256);
 
 /// Nine colours as the frame's uniforms hold them.
 const LIGHT_BYTES: u64 = 9 * 16;
+
+/// Them, and `cs_light`'s 16 threads.
+const LIGHT_BUFFER_BYTES: u64 = LIGHT_BYTES * 17;
 
 /// The roughness a level is blurred for.
 fn level_roughness(level: u32) -> f32 {
@@ -48,7 +54,7 @@ struct EnvMap {
 impl EnvMap {
     fn new(device: &wgpu::Device, size: (u32, u32)) -> EnvMap {
         let texture = mapped(device, "r3d-environment", size, LEVELS);
-        let light = buffer(device, "r3d-environment-light", LIGHT_BYTES, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC);
+        let light = buffer(device, "r3d-environment-light", LIGHT_BUFFER_BYTES, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC);
         EnvMap { view: texture.create_view(&Default::default()), texture, light }
     }
 
@@ -256,9 +262,9 @@ impl Renderer3D {
             EnvSource::Image(id) => {
                 let Some(Panorama::Source(source)) = kept.panoramas.get(id) else { return false };
                 let source = source.clone();
-                let w = source.width().clamp(PAINTED.0, 4096);
+                let w = source.width().clamp(SKY.0, 4096);
                 let map = EnvMap::new(&self.device, (w, w / 2));
-                self.blur(enc, &source, &map);
+                self.blur(enc, &source, &map, 1.0);
                 kept.done.push(source);
                 kept.panoramas.insert(*id, Panorama::Ready(map));
                 return false;
@@ -271,7 +277,13 @@ impl Renderer3D {
             }
             EnvSource::Shader(_) => None,
         };
-        let canvas = kept.canvas.get_or_insert_with(|| mapped(&self.device, "r3d-environment-canvas", PAINTED, PAINTED.0.ilog2() + 1));
+        let size = if studio.is_some() { STUDIO } else { SKY };
+        // A change from one to the other paints both sizes: what is recorded reads the first until the next frame.
+        kept.done.extend(kept.canvas.take_if(|c| c.width() != size.0));
+        if let Some(old) = kept.painted[i].take_if(|p| p.map.texture.width() != size.0) {
+            old.map.destroy();
+        }
+        let canvas = kept.canvas.get_or_insert_with(|| mapped(&self.device, "r3d-environment-canvas", size, size.0.ilog2() + 1));
         let top = level_view(canvas, 0);
         let painted = match (&e.source, studio) {
             (EnvSource::Shader(shader), _) => self.paint_sky(enc, &top, shader, programs),
@@ -287,8 +299,8 @@ impl Renderer3D {
             }
             return true;
         }
-        let map = &kept.painted[i].get_or_insert_with(|| Painted { map: EnvMap::new(&self.device, PAINTED), studio: None }).map;
-        self.blur(enc, canvas, map);
+        let map = &kept.painted[i].get_or_insert_with(|| Painted { map: EnvMap::new(&self.device, size), studio: None }).map;
+        self.blur(enc, canvas, map, if studio.is_some() { 1.0 } else { 0.5 });
         kept.painted[i].as_mut().unwrap().studio = studio.cloned();
         true
     }
@@ -324,14 +336,15 @@ impl Renderer3D {
 
     /// `map` from `source`: its picture blurred for each level's roughness, and its nine colours. `source`'s mips are
     /// filled, so a few samples cover it all and a small bright light doesn't speckle.
-    fn blur(&self, enc: &mut Recorder, source: &wgpu::Texture, map: &EnvMap) {
+    /// `effort` scales how many samples.
+    fn blur(&self, enc: &mut Recorder, source: &wgpu::Texture, map: &EnvMap, effort: f32) {
         use wgpu::BindingResource::{Sampler, TextureView};
         Self::fill_mips(&self.shared, source, enc);
         let made = self.shared.environment.get(&self.device);
         let all = source.create_view(&Default::default());
         for l in 0..LEVELS {
             // A sharper level is larger and its lobe narrower: fewer samples do.
-            let samples = [1.0, 32.0, 64.0, 128.0, 256.0, 512.0][l as usize];
+            let samples = [1.0, 32.0, 64.0, 128.0, 256.0, 512.0][l as usize] * effort;
             let u = self.scratch.push(bytemuck::cast_slice(&[level_roughness(l), samples, (source.width() * source.height()) as f32, 0.0]));
             let (label, pipeline) = if l == 0 { ("r3d-environment-copy", &made.copy) } else { ("r3d-environment-blur", &made.blur.1) };
             let bindings = [(0, u.binding()), (1, TextureView(&all)), (3, Sampler(&self.shared.sky_sampler))];
@@ -356,7 +369,7 @@ impl Renderer3D {
 
     /// Reduces a panorama to nine colours. Its second level will do where it is a map's: hardly blurred at all.
     fn reduce(&self, enc: &mut Recorder, panorama: &wgpu::Texture, into: &wgpu::Buffer) {
-        let level = (0..panorama.mip_level_count()).find(|l| panorama.height() >> l <= 128).unwrap_or(0).min(if panorama.mip_level_count() == LEVELS { 1 } else { u32::MAX });
+        let level = (0..panorama.mip_level_count()).find(|l| panorama.height() >> l <= 64).unwrap_or(0).min(if panorama.mip_level_count() == LEVELS { 1 } else { u32::MAX });
         let (layout, pipeline) = &self.shared.environment.get(&self.device).light;
         let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("r3d-environment-light"),

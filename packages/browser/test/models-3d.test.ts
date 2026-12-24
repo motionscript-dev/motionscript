@@ -80,7 +80,7 @@ describe("a panorama", () => {
     });
 
     it("leaves no texture behind when it changes", async () => {
-        const live = new Set<object>();
+        const live = new Set<GPUTexture>();
         const { createTexture } = GPUDevice.prototype, { destroy } = GPUTexture.prototype;
         GPUDevice.prototype.createTexture = function (...args) {
             const texture = createTexture.apply(this, args);
@@ -113,6 +113,12 @@ describe("a panorama", () => {
         expect(await after(4)).toBeGreaterThan(1);
         expect(await after(0)).toBe(1);
         expect(await after(5)).toBe(0);
+        // The picture as it was uploaded, the largest of them, goes with the first frame that no longer reads it.
+        const sources = () => [...live].filter((t) => t.label === "r3d-panorama").length;
+        await scene.frame(3);
+        expect(sources()).toBe(1);
+        await scene.frame(4);
+        expect(sources()).toBe(0);
     });
 });
 

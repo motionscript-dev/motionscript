@@ -434,7 +434,7 @@ shows blocks, and nine spherical-harmonic colours for diffuse light.
 |---|---|---|
 | Panorama | as it was uploaded | never |
 | Photo studio | `fs_studio`, 1024x512 | its panels, floor or backdrop change |
-| Sky shader | the user's `fn sky`, 1024x512 | every frame |
+| Sky shader | the user's `fn sky`, 512x256 and half the samples | every frame |
 | Two that give way to one another | `fs_mix`, level by level, turned and dimmed first | every frame of the change |
 
 `cs_light` reduces the nine colours in one compute pass into a buffer copied into the frame's uniforms, damped by as
