@@ -21,10 +21,11 @@ fn finish_px(world: vec3f) -> f32 {
 
 /**
  * `finished_at` is the whole of it; `finished` is what a component shading its own surface calls. The rim of a round
- * form is found from how fast its normal turns away, so any mesh has one without being told its shape.
+ * form is found from how fast its normal turns away, so any mesh has one without being told its shape. `finished_spread`
+ * is told what one pixel covers, for ground seen at a slant: its lines keep apart along the way it runs off.
  */
 const SHADING = `
-fn finished_at(color: vec3f, normal: vec3f, buried: f32, flat_edge: f32, in: SurfaceIn) -> vec4f {
+fn finished_spread(color: vec3f, normal: vec3f, buried: f32, flat_edge: f32, px: f32, in: SurfaceIn) -> vec4f {
     let n = normalize(normal);
     let ndv = clamp(dot(n, normalize(in.view)), 0.0, 1.0);
     let turning = fwidth(ndv * ndv);
@@ -41,7 +42,7 @@ fn finished_at(color: vec3f, normal: vec3f, buried: f32, flat_edge: f32, in: Sur
     f.edge = min(select(1e4, ndv * ndv / max(turning, 1e-9) * per_px, turning > 1e-6), flat_edge);
     f.at = in.local;
     f.normal = normalize(to_local(in.world + n) - to_local(in.world));
-    f.px = finish_px(in.world);
+    f.px = px;
     f.page = in.pixel * per_px;
     f.soft = 0.5 * per_px;
     f.size = u.fxSize;
@@ -51,6 +52,9 @@ fn finished_at(color: vec3f, normal: vec3f, buried: f32, flat_edge: f32, in: Sur
     f.plane = step(bend.x + bend.y + bend.z, 1e-4);
     let o = finish(f);
     return vec4f(to_linear(clamp(o.rgb, vec3f(0.0), vec3f(1.0))), clamp(o.a, 0.0, 1.0));
+}
+fn finished_at(color: vec3f, normal: vec3f, buried: f32, flat_edge: f32, in: SurfaceIn) -> vec4f {
+    return finished_spread(color, normal, buried, flat_edge, finish_px(in.world), in);
 }
 /** \`color\` (linear) under the scene's main light, in the finish; \`buried\` is how little of any light reaches it, 0 to 1. */
 fn finished(color: vec3f, normal: vec3f, buried: f32, in: SurfaceIn) -> vec4f {
