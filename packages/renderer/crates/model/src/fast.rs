@@ -10,29 +10,35 @@ pub struct Mix(u64);
 impl Mix {
     #[inline(always)]
     fn put(&mut self, v: u64) {
-        self.0 = (self.0.rotate_left(5) ^ v).wrapping_mul(0x517cc1b727220a95);
+        self.0 = (self.0.rotate_left(5) ^ v).wrapping_mul(0x9e37_79b9_7f4a_7c15);
     }
 }
 
 impl Hasher for Mix {
+    #[inline(always)]
     fn finish(&self) -> u64 {
         self.0 ^ (self.0 >> 29)
     }
     fn write(&mut self, bytes: &[u8]) {
         bytes.iter().for_each(|b| self.put(*b as u64));
     }
+    #[inline(always)]
     fn write_u32(&mut self, v: u32) {
         self.put(v as u64);
     }
+    #[inline(always)]
     fn write_i32(&mut self, v: i32) {
         self.put(v as u32 as u64);
     }
+    #[inline(always)]
     fn write_u64(&mut self, v: u64) {
         self.put(v);
     }
+    #[inline(always)]
     fn write_i64(&mut self, v: i64) {
         self.put(v as u64);
     }
+    #[inline(always)]
     fn write_usize(&mut self, v: usize) {
         self.put(v as u64);
     }
@@ -77,7 +83,7 @@ impl Table {
     /// Makes room for this many items. One function for all maps, as each kind of it is 2 KB.
     #[inline(never)]
     fn grow(&mut self, items: usize) {
-        let size = (items * 3 / 2 + 1).next_power_of_two().max(8);
+        let size = (items * 2).next_power_of_two().max(8);
         if size > self.slots.len() {
             let old = std::mem::replace(&mut self.slots, vec![(0, 0); size]);
             self.shift = 32 - size.trailing_zeros();
@@ -128,36 +134,40 @@ impl<K: Hash + Eq, V> FastMap<K, V> {
         (mix.finish() >> 32) as u32
     }
 
-    /// Its slot, if it is there.
-    fn find<Q: Hash + Eq + ?Sized>(&self, key: &Q, hash: u32) -> Option<usize>
+    /// Its slot and whether it is there. If not, the slot is where it would go.
+    fn find<Q: Hash + Eq + ?Sized>(&self, key: &Q, hash: u32) -> (usize, bool)
     where
         K: Borrow<Q>,
     {
-        if self.items.is_empty() {
-            return None;
+        if self.table.slots.is_empty() {
+            return (0, false);
         }
         let mut slot = self.table.seek(self.table.first(hash), hash);
         while self.table.slots[slot].1 != 0 {
             if self.items[self.table.slots[slot].1 as usize - 1].0.borrow() == key {
-                return Some(slot);
+                return (slot, true);
             }
             slot = self.table.seek(self.table.next(slot), hash);
         }
-        None
+        (slot, false)
     }
 
     fn place<Q: Hash + Eq + ?Sized>(&self, key: &Q) -> Option<usize>
     where
         K: Borrow<Q>,
     {
-        self.find(key, Self::hash(key)).map(|s| self.table.slots[s].1 as usize - 1)
+        let (slot, there) = self.find(key, Self::hash(key));
+        there.then(|| self.table.slots[slot].1 as usize - 1)
     }
 
-    fn add(&mut self, key: K, value: V, hash: u32) -> &mut V {
-        if self.items.len() * 3 + 3 > self.table.slots.len() * 2 {
+    /// `slot` as `find` gave it.
+    fn add(&mut self, key: K, value: V, hash: u32, slot: usize) -> &mut V {
+        if self.items.len() * 2 + 2 > self.table.slots.len() {
             self.table.grow(self.items.len() + 1);
+            self.table.put(hash, self.items.len() as u32);
+        } else {
+            self.table.slots[slot] = (hash, self.items.len() as u32 + 1);
         }
-        self.table.put(hash, self.items.len() as u32);
         self.items.push((key, value));
         &mut self.items.last_mut().unwrap().1
     }
@@ -186,20 +196,19 @@ impl<K: Hash + Eq, V> FastMap<K, V> {
     /// Gives back what was there.
     pub fn insert(&mut self, key: K, value: V) -> Option<V> {
         let hash = Self::hash(&key);
-        match self.find(&key, hash) {
-            Some(slot) => Some(std::mem::replace(&mut self.items[self.table.slots[slot].1 as usize - 1].1, value)),
-            None => {
-                self.add(key, value, hash);
-                None
-            }
+        let (slot, there) = self.find(&key, hash);
+        if there {
+            return Some(std::mem::replace(&mut self.items[self.table.slots[slot].1 as usize - 1].1, value));
         }
+        self.add(key, value, hash, slot);
+        None
     }
 
     pub fn remove<Q: Hash + Eq + ?Sized>(&mut self, key: &Q) -> Option<V>
     where
         K: Borrow<Q>,
     {
-        let slot = self.find(key, Self::hash(key))?;
+        let (slot, true) = self.find(key, Self::hash(key)) else { return None };
         let at = self.table.slots[slot].1 as usize - 1;
         let last = self.items.len() - 1;
         if at != last {
@@ -217,8 +226,8 @@ impl<K: Hash + Eq, V> FastMap<K, V> {
 
     pub fn entry(&mut self, key: K) -> Entry<'_, K, V> {
         let hash = Self::hash(&key);
-        let at = self.find(&key, hash).map(|s| self.table.slots[s].1 as usize - 1);
-        Entry { map: self, key, hash, at }
+        let (slot, there) = self.find(&key, hash);
+        Entry { map: self, key, hash, slot, there }
     }
 }
 
@@ -260,8 +269,14 @@ impl<K, V> IntoIterator for FastMap<K, V> {
 impl<K: Hash + Eq, V> FromIterator<(K, V)> for FastMap<K, V> {
     fn from_iter<I: IntoIterator<Item = (K, V)>>(items: I) -> Self {
         let mut out = FastMap::default();
-        items.into_iter().for_each(|(k, v)| _ = out.insert(k, v));
+        out.extend(items);
         out
+    }
+}
+
+impl<K: Hash + Eq, V> Extend<(K, V)> for FastMap<K, V> {
+    fn extend<I: IntoIterator<Item = (K, V)>>(&mut self, items: I) {
+        items.into_iter().for_each(|(k, v)| _ = self.insert(k, v));
     }
 }
 
@@ -276,22 +291,23 @@ pub struct Entry<'a, K, V> {
     map: &'a mut FastMap<K, V>,
     key: K,
     hash: u32,
-    at: Option<usize>,
+    slot: usize,
+    there: bool,
 }
 
 impl<'a, K: Hash + Eq, V> Entry<'a, K, V> {
     pub fn and_modify(self, change: impl FnOnce(&mut V)) -> Self {
-        if let Some(at) = self.at {
-            change(&mut self.map.items[at].1);
+        if self.there {
+            change(&mut self.map.items[self.map.table.slots[self.slot].1 as usize - 1].1);
         }
         self
     }
 
     pub fn or_insert_with(self, value: impl FnOnce() -> V) -> &'a mut V {
-        match self.at {
-            Some(at) => &mut self.map.items[at].1,
-            None => self.map.add(self.key, value(), self.hash),
+        if self.there {
+            return &mut self.map.items[self.map.table.slots[self.slot].1 as usize - 1].1;
         }
+        self.map.add(self.key, value(), self.hash, self.slot)
     }
 
     pub fn or_insert(self, value: V) -> &'a mut V {

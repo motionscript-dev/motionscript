@@ -339,7 +339,7 @@ impl Tri {
             let p = self.edge(e);
             (p.n.map(|n| n as f64), p.d as f64)
         };
-        Reach { around: Aabb::of(&self.v), sides: [side(0), side(1), side(2)] }
+        Reach::new(Aabb::of(&self.v), [side(0), side(1), side(2)])
     }
 
     /// In one plane, facing either way.

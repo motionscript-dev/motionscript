@@ -44,20 +44,20 @@ impl Aabb {
 pub struct Reach {
     pub around: Aabb,
     /// Normals that face in, and what to add for how far inside something is.
-    pub sides: [(D3, f64); 3],
+    sides: [(D3, f64); 3],
 }
 
 impl Reach {
+    pub fn new(around: Aabb, sides: [(D3, f64); 3]) -> Reach {
+        // More than floating point is off for any box, and still far less than a step of the grid.
+        let slack = |(n, d): (D3, f64)| (n, d + 1e-13 * (d.abs() + (n[0].abs() + n[1].abs() + n[2].abs()) * (1u64 << 31) as f64));
+        Reach { around, sides: sides.map(slack) }
+    }
+
     fn beyond(&self, b: &Aabb) -> bool {
         self.sides.iter().any(|(n, d)| {
-            let (mut most, mut size) = (*d, d.abs());
-            for k in 0..3 {
-                let v = n[k] * if n[k] > 0.0 { b.hi[k] } else { b.lo[k] } as f64;
-                most += v;
-                size += v.abs();
-            }
-            // Far more than floating point is off.
-            most < -1e-12 * size
+            let most = |k: usize| n[k] * if n[k] > 0.0 { b.hi[k] } else { b.lo[k] } as f64;
+            d + most(0) + most(1) + most(2) < 0.0
         })
     }
 }
