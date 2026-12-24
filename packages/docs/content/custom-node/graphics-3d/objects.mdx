@@ -57,6 +57,8 @@ Extrude3D({ path: outline, depth: 0.4, bevel: { size: 0.05, thickness: 0.1, segm
 Lathe3D({ points: [[0.4, -1, 0], [1, -0.6, 0], [0.7, 0.2, 0], [0.3, 1, 0]], segments: 48, fill: '#c9ccd4' })
 ```
 
+It looks round where the profile turns by less than 75 degrees and has an edge where it turns by more, or where a point is given twice. An end away from the axis is closed; `capped: false` leaves it open.
+
 For anything these shapes are not (a wall with windows, a mug, letters cut in a plate), build a [`Solid`](./solids).
 
 ## Placement

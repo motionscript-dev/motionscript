@@ -78,7 +78,7 @@ Each round shape stands around an axis, and its `startAngle` counts from one sid
 
 A `path` has y up: `[[x, y], …]`, `{ "points": […], "smooth": true }`, `{ "circle": 1 }` (or `[rx, ry]`), `{ "rect": [2, 1], "cornerRadius": 0.1 }`, or a list of those, where one inside another is a hole. A loft's section takes one, without holes.
 
-On a smooth `lathe` or path, a point given twice is a sharp corner:
+A `lathe` looks round at a point where its profile turns by less than 75°, so a few points are enough for a bottle, and has an edge where it turns by more. On any `lathe`, and on a smooth path, a point given twice is a sharp corner:
 
 ```json
 {

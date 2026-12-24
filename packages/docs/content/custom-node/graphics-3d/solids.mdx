@@ -81,7 +81,7 @@ export const Shapes = component3d({
       Solid.box({ width: 1, height: 1, depth: 1, cornerRadius: 0.12 }),
       Solid.cylinder({ radius: [0.3, 0.6], height: 1.2 }),
       Solid.torus({ radius: 0.45, thickness: 0.15 }),
-      // Turned about y: [distance from the axis, height]. A point given twice stays a corner.
+      // Turned about y: [distance from the axis, height]. A point given twice is a sharp corner.
       Solid.lathe({ points: [[0, -0.6], [0.4, -0.6], [0.4, -0.6], [0.6, 0], [0.25, 0.5], [0.35, 0.7], [0, 0.7]], smooth: true }),
       // A flat outline, pulled out from z 0 to `depth`. The second ring is a hole.
       Solid.extrude({ path: [{ rect: [1.1, 1.1], cornerRadius: 0.2 }, { circle: 0.3 }], depth: 0.3 }),

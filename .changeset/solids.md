@@ -13,7 +13,7 @@
 
 **Breaking:** the shape descriptors of 3D geometry (`Geo.box()`, `{ type: "box" }` and the like) are gone; `Solid` takes their place. Some shapes look different, listed below.
 
-Migration: replace `Geo.box(…)` with `Solid.box(…)`, and so for each shape. A stored geometry `{ type: "box", width: 2 }` becomes `{ type: "solid", v: 1, root: "a", nodes: { a: { op: "box", width: 2 } } }`. A `Lathe3D` that should stay round takes `smooth: true`; an open partial sweep takes `capped: false`; divide the first of a `Tube3D`'s `segments` by how many gaps its points have.
+Migration: replace `Geo.box(…)` with `Solid.box(…)`, and so for each shape. A stored geometry `{ type: "box", width: 2 }` becomes `{ type: "solid", v: 1, root: "a", nodes: { a: { op: "box", width: 2 } } }`. A `Lathe3D` that should stay round at such an edge needs more points there, or `smooth: true`; an open partial sweep takes `capped: false`; divide the first of a `Tube3D`'s `segments` by how many gaps its points have.
 
 `Solid` builds 3D objects out of shapes. It is a value whose methods each give a new one, and it takes the place of the shape descriptors in `Geo`.
 
@@ -26,8 +26,8 @@ Migration: replace `Geo.box(…)` with `Solid.box(…)`, and so for each shape. 
 
 What looks different:
 
-- `Lathe3D` keeps the sharp corners of its profile sharp, and has 32 sides unless `segments` says otherwise (it had 12). `smooth: true` draws a curve through its points.
-- A partial `sweep` of a sphere, torus or lathe is closed at its ends; `capped: false` leaves it open.
+- `Lathe3D` has a sharp edge where its profile turns by 75 degrees or more, or a point is given twice; it looks round at the rest, as before. It has 32 sides unless `segments` says otherwise (it had 12). `smooth: true` draws a curve through its points.
+- A lathe whose profile ends away from the axis is closed there, and so is a partial `sweep` of a sphere, torus or lathe; `capped: false` leaves them open.
 - The first of `Tube3D`'s `segments` counts from one point to the next, not along the whole tube.
 - A size below 0 draws nothing.
 

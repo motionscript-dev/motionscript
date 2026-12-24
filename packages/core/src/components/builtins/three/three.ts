@@ -65,9 +65,9 @@ export type Box3D = NodeOf<typeof Box3D>;
 
 export const Sphere3D = shape3d("sphere3d", Solid.sphere, {
     radius: optionalNumeric<number | readonly [number, number, number]>({ min: 0, step: 0.1 }),
-    segments: segments(), ...sweep,
+    segments: segments(), capped: optionalBoolean(), ...sweep,
     startLatitude: angle(), latitudeSweep: angle(),
-}, ["radius", "segments", "startLatitude", "latitudeSweep", ...SWEEP_KEYS]);
+}, ["radius", "segments", "capped", "startLatitude", "latitudeSweep", ...SWEEP_KEYS]);
 export type Sphere3D = NodeOf<typeof Sphere3D>;
 
 export const Plane3D = shape3d("plane3d", Solid.plane, {
@@ -87,8 +87,8 @@ export const Cone3D = shape3d("cone3d", Solid.cone, {
 export type Cone3D = NodeOf<typeof Cone3D>;
 
 export const Torus3D = shape3d("torus3d", Solid.torus, {
-    radius: size(), thickness: optionalNumber({ min: 0, step: 0.05 }), segments: segments(), ...sweep,
-}, ["radius", "thickness", "segments", ...SWEEP_KEYS]);
+    radius: size(), thickness: optionalNumber({ min: 0, step: 0.05 }), segments: segments(), capped: optionalBoolean(), ...sweep,
+}, ["radius", "thickness", "segments", "capped", ...SWEEP_KEYS]);
 export type Torus3D = NodeOf<typeof Torus3D>;
 
 export const TorusKnot3D = shape3d("torus-knot3d", Solid.torusKnot, {
@@ -138,7 +138,7 @@ export type Extrude3D = NodeOf<typeof Extrude3D>;
 /** A profile of `{ x, y }` points (`x` the radius, `y` the height) turned about the vertical axis. */
 export const Lathe3D = component3d({
     key: "lathe3d",
-    state: { ...mesh, points: optionalPoints<Vector2 | Vector3Input>("vector2"), smooth: optionalBoolean(), segments: segments(), ...sweep },
+    state: { ...mesh, points: optionalPoints<Vector2 | Vector3Input>("vector2"), smooth: optionalBoolean(), segments: segments(), capped: optionalBoolean(), ...sweep },
     commands: Material.commands,
     render: (ctx, s) => {
         if ((s.points?.length ?? 0) < 2) return;
@@ -146,7 +146,7 @@ export const Lathe3D = component3d({
             const { x, y } = resolveVector3(p as Vector3Input);
             return [x, y] as const;
         });
-        ctx.draw(Material.mesh(s, Solid.lathe({ ...defined<object>(s, ["smooth", "segments", ...SWEEP_KEYS]), points })));
+        ctx.draw(Material.mesh(s, Solid.lathe({ ...defined<object>(s, ["smooth", "segments", "capped", ...SWEEP_KEYS]), points })));
     },
 });
 export type Lathe3D = NodeOf<typeof Lathe3D>;
@@ -154,11 +154,11 @@ export type Lathe3D = NodeOf<typeof Lathe3D>;
 /** A round cross-section `radius` wide swept along `points`. */
 export const Tube3D = component3d({
     key: "tube3d",
-    state: { ...mesh, points: optionalPoints<Vector3Input>("vector3"), radius: size(), segments: segments(), closed: optionalBoolean() },
+    state: { ...mesh, points: optionalPoints<Vector3Input>("vector3"), radius: size(), segments: segments(), closed: optionalBoolean(), capped: optionalBoolean() },
     commands: Material.commands,
     render: (ctx, s) => {
         if ((s.points?.length ?? 0) < 2) return;
-        ctx.draw(Material.mesh(s, Solid.tube(defined(s, ["points", "radius", "segments", "closed"]))));
+        ctx.draw(Material.mesh(s, Solid.tube(defined(s, ["points", "radius", "segments", "closed", "capped"]))));
     },
 });
 export type Tube3D = NodeOf<typeof Tube3D>;

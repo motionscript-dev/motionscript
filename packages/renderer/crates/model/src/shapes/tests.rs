@@ -126,12 +126,36 @@ fn vertices_are_as_before() {
     }
 }
 
-/// The old lathe was smooth over every corner; this is where the profile bends gently, and there they agree.
+/// The old lathe was smooth over every corner. Where a profile turns by less than a right angle they agree: here a gentle
+/// one, a bottle's shoulder and a candle's rim, which bend by up to 72 degrees at a point.
 #[test]
-fn a_gentle_lathe_is_as_before() {
-    let points = [[0.5f32, 0.0], [0.6, 0.5], [0.65, 1.0], [0.6, 1.5]];
+fn a_rounded_lathe_is_as_before() {
+    rounded(&[[0.5, 0.0], [0.6, 0.5], [0.65, 1.0], [0.6, 1.5]]);
+    rounded(&[[0.55, 0.0], [0.6, 0.06], [0.6, 1.6], [0.52, 1.95], [0.2, 2.3], [0.18, 2.85], [0.22, 2.9]]);
+    rounded(&[[0.58, 0.0], [0.6, 0.05], [0.57, 1.7], [0.55, 1.82], [0.5, 1.86], [0.44, 1.82], [0.3, 1.73]]);
+}
+
+/// How many normals the vertices at a height have, on a lathe of 9 segments.
+fn normals_at(points: &[D2], smooth: bool, y: f32) -> usize {
+    let shape = Shape::Lathe { points: points.to_vec(), smooth, steps: if smooth { 8 } else { 1 }, segments: 9, turn: Turn::FULL, capped: false };
+    shape.source().unwrap().positions.iter().filter(|p| (p[1] as f32 - y).abs() < 1e-6).count() / 10
+}
+
+#[test]
+fn a_lathe_is_sharp_at_a_right_angle_and_at_a_point_given_twice() {
+    let shoulder = [[0.6, 1.0], [0.6, 1.6], [0.2, 2.0], [0.2, 2.8]];
+    assert_eq!(normals_at(&shoulder, false, 1.6), 1);
+    assert_eq!(normals_at(&[[0.6, 1.0], [0.6, 1.6], [0.2, 1.6]], false, 1.0), 1);
+    assert_eq!(normals_at(&[[0.6, 1.0], [0.6, 1.6], [0.2, 1.6], [0.2, 2.0]], false, 1.6), 4);
+    for smooth in [false, true] {
+        let twice = [shoulder[0], shoulder[1], shoulder[1], shoulder[2], shoulder[3]];
+        assert_eq!(normals_at(&twice, smooth, 1.6), 2, "smooth: {smooth}");
+    }
+}
+
+fn rounded(points: &[[f32; 2]]) {
     let shape = Shape::Lathe { points: points.iter().map(|p| p.map(|v| v as f64)).collect(), smooth: false, steps: 1, segments: 9, turn: Turn::FULL, capped: false };
-    let mut t = before::lathe(&points, 9.0, 0.0, std::f32::consts::TAU);
+    let mut t = before::lathe(points, 9.0, 0.0, std::f32::consts::TAU);
     t.normals.iter_mut().for_each(|n| *n = glam::Vec3::from(*n).normalize().to_array());
     same("lathe", &shape, &t);
 }

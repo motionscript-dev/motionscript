@@ -163,6 +163,16 @@ describe('the geometry nodes', () => {
         expect(meshOf(sphere).geometry).toEqual(Solid.sphere({ radius: 3 }));
     });
 
+    it('leaves the ends of every turned or swept shape open where `capped` is false', () => {
+        const points = [[1, 0, 0], [1, 2, 0]] as const;
+        for (const [node, op] of [
+            [new Sphere3D({ capped: false }), 'sphere'], [new Cylinder3D({ capped: false }), 'cylinder'], [new Cone3D({ capped: false }), 'cone'],
+            [new Torus3D({ capped: false }), 'torus'], [new Lathe3D({ points, capped: false }), 'lathe'], [new Tube3D({ points, capped: false }), 'tube'],
+        ] as const) {
+            expect(Object.values((meshOf(node).geometry as Solid).toJSON().nodes)[0]).toMatchObject({ op, capped: false });
+        }
+    });
+
     it('keeps the geometry parameters and the material shorthand apart', () => {
         const op = meshOf(new Cylinder3D({ radius: 2, fill: 'tomato', roughness: 0.2 }));
         expect(op.geometry).toEqual(Solid.cylinder({ radius: 2 }));

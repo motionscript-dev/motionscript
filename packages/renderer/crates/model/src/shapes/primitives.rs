@@ -498,18 +498,20 @@ pub fn polyhedron(shape: u32, radius: f64, detail: u32) -> Source {
     m
 }
 
-/// How far a turned or swept outline may bend and still look round.
-const SMOOTH: f64 = 40.0;
+/// How far a lathe's profile may bend at a point and still look round there. A profile drawn with few points bends far at
+/// each; what must stay sharp unasked is a right angle.
+const SMOOTH: f64 = 75.0;
 
-pub fn lathe(points: &[D2], segments: u32, turn: Turn, capped: bool) -> Result<Source, String> {
+pub fn lathe(given: &[D2], segments: u32, turn: Turn, capped: bool) -> Result<Source, String> {
     let (start, sweep) = turn.rad();
     let place = |[r, y]: D2, a: f64| {
         let (s, c) = sin_cos(a);
         [r * s, y, r * c]
     };
-    let mut points = points.to_vec();
+    let mut points = given.to_vec();
     points.dedup_by(|a, b| dist2(*a, *b) < 1e-12);
     let n = points.len();
+    let sharp = given_twice(given, &points);
     // A profile that runs down on the outside turns today's surface inside out.
     let inside_out = {
         let mut around = points.clone();
@@ -525,7 +527,7 @@ pub fn lathe(points: &[D2], segments: u32, turn: Turn, capped: bool) -> Result<S
         let before = if j > 0 { Some(normal(j - 1)) } else if is_loop { Some(normal(n - 2)) } else { None };
         let after = if j + 1 < n { Some(normal(j)) } else if is_loop { Some(normal(0)) } else { None };
         let (a, b) = (before.or(after).unwrap(), after.or(before).unwrap());
-        if dot(unit(a), unit(b)) >= cos_deg(SMOOTH) {
+        if !sharp[j] && dot(unit(a), unit(b)) >= cos_deg(SMOOTH) {
             rows.push((j, unit(add(a, b))));
             continue;
         }
@@ -564,6 +566,18 @@ pub fn lathe(points: &[D2], segments: u32, turn: Turn, capped: bool) -> Result<S
         close_turned(&mut m, &points, (start, sweep), segments, true, &place)?;
     }
     Ok(m)
+}
+
+/// Which of `points`, a line without its repeats, were given more than once in a row.
+fn given_twice(given: &[D2], points: &[D2]) -> Vec<bool> {
+    let mut at = given.iter().peekable();
+    points.iter().map(|p| {
+        let mut times = 0;
+        while at.next_if(|g| dist2(**g, *p) < 1e-12).is_some() {
+            times += 1;
+        }
+        times > 1
+    }).collect()
 }
 
 pub fn tube(points: &[D3], closed: bool, radius: f64, [segs, radial]: [u32; 2], even: bool, capped: bool) -> Source {

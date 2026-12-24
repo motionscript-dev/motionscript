@@ -43,7 +43,7 @@ export const RealProduct = component3d({
         });
         g3.lathe({
             points: profile([0, 0], [0.55, 0], [0.6, 0.06], [0.6, 1.6], [0.52, 1.95], [0.2, 2.3], [0.18, 2.85], [0.22, 2.9], [0.2, 2.96], [0.12, 2.94]),
-            segments: 96, material: Mat.physical({ color: '#bfe8d2', roughness: 0.03, transmission: 0.95, ior: 1.5, thickness: 0.5, attenuationColor: '#5fbf8f', attenuationDistance: 1.5 }),
+            segments: 96, capped: false, material: Mat.physical({ color: '#bfe8d2', roughness: 0.03, transmission: 0.95, ior: 1.5, thickness: 0.5, attenuationColor: '#5fbf8f', attenuationDistance: 1.5 }),
             position: [2.3, 0, -0.8],
         });
         g3.sphere({ radius: 0.42, segments: 64, position: [0.1, 0.42, 1.7], material: glass });
