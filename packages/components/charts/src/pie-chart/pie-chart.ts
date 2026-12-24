@@ -13,6 +13,8 @@ import {
   type TextStyle as _TextStyle,
   type Fill as _Fill,
   type FillResolved as _FillResolved,
+  type Finish as _Finish,
+  type FinishResolved as _FinishResolved,
 } from "@motionscript/sdk"
 
 import { asParts, fresh } from "../kit/entries"
@@ -108,6 +110,8 @@ export const PieChart = component2d({
     categoryField: "",
     /** Slice magnitude: the wedge's share of the ring. */
     valueField: "",
+    /** What the chart's filled marks are laid on in, in place of flat colour. The plot, its lines and its text stay as they are. */
+    finish: Types.finish,
     style: Types.style(CHART_STYLE_FAMILY, PIE_STYLE_GROUPS, { presets: CHART_STYLE_PRESETS }),
     /** What the ring's labels say. */
     labelMode: Types.custom<PieLabelMode>("percent"),
@@ -138,6 +142,7 @@ export const PieChart = component2d({
         width: "fill",
         height: "fill",
         slices,
+        finish: () => state.finish,
         ring: () => ringConfigOf(style()),
         label: () => labelConfigOf(style()),
         centerStyle: () => centerConfigOf(style()),

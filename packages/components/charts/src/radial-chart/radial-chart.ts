@@ -13,6 +13,8 @@ import {
   type TextStyle as _TextStyle,
   type Fill as _Fill,
   type FillResolved as _FillResolved,
+  type Finish as _Finish,
+  type FinishResolved as _FinishResolved,
 } from "@motionscript/sdk"
 
 import { SERIES_ARG, asParts, fresh } from "../kit/entries"
@@ -95,6 +97,8 @@ export const RadialChart = component2d({
     valueField: "",
     /** The value a full sweep stands for. 0 lets the largest value fill its ring. */
     max: Types.number(0, { min: 0, step: 1 }),
+    /** What the chart's filled marks are laid on in, in place of flat colour. The plot, its lines and its text stay as they are. */
+    finish: Types.finish,
     style: Types.style(CHART_STYLE_FAMILY, RADIAL_STYLE_GROUPS, { presets: CHART_STYLE_PRESETS }),
     /** Gap between the rings and the legend, in px. */
     gap: 40,
@@ -121,6 +125,7 @@ export const RadialChart = component2d({
         width: "fill",
         height: "fill",
         rows,
+        finish: () => state.finish,
         max: () => state.max,
         marks: () => marksOf(style()),
         label: () => ringLabelOf(style()),

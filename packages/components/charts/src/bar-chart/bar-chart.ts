@@ -23,6 +23,8 @@ import {
   type Size2D,
   type StyleInput as _StyleInput,
   type StyleValues as _StyleValues,
+  type Finish as _Finish,
+  type FinishResolved as _FinishResolved,
 } from "@motionscript/sdk"
 import { formatNumber } from "@motionscript/sdk/component"
 
@@ -272,6 +274,8 @@ export const BarChart = component2d({
     stack: Types.oneOf(["none", "stacked", "percent"] as const),
     valueAxis: Types.custom<AxisDomainConfig>({}, { resolve: resolveAxisDomain, lerp: lerpAxisEntry }),
     categoryAxis: Types.custom<AxisDomainConfig>({}, { resolve: resolveAxisDomain, lerp: lerpAxisDomain }),
+    /** What the chart's filled marks are laid on in, in place of flat colour. The plot, its lines and its text stay as they are. */
+    finish: Types.finish,
     style: BAR_STYLE,
     /** Rise of every bar about the baseline, `[0, 1]`: 0 collapses them onto it. */
     growth: 1,
@@ -365,6 +369,7 @@ export const BarChart = component2d({
           baseline: () => valueToPx(domain(), runs(state, plotSize()).along, baselineValue(domain())),
           horizontal,
           fill: () => seriesFill(style(), s, i),
+          finish: () => state.finish,
           cornerRadius: () => style().barCornerRadius,
           cornerStyle: () => style().barCornerStyle,
           stroke: () => style().barStroke,

@@ -9,10 +9,12 @@ import {
   strokeOps,
   textOps,
   type Fill,
+  type FinishResolved,
   type NodeOf,
   // Named so this component's emitted type reaches `Node2D` and its props through the sdk, not core.
   type Node2D,
   type Node2DProps as _Node2DProps,
+  type Finish as _Finish,
   type TextStyle,
   type Vector2,
 } from "@motionscript/sdk"
@@ -20,7 +22,7 @@ import {
 import { asParts, fresh } from "../kit/entries"
 import { CHART_FOREGROUND, CHART_MUTED } from "../kit/style"
 import { frameEase } from "../kit/motion"
-import { loadPaints } from "../kit/paints"
+import { figureOn, loadPaints, marked } from "../kit/paints"
 import { resolvedFill, ringFills } from "../kit/polar"
 import { formatPercent } from "../kit/shared"
 
@@ -179,6 +181,7 @@ interface RingState {
   readonly labelPlacement: PieLabelPlacement
   readonly pops: readonly number[]
   readonly dimOpacity: number
+  readonly finish?: FinishResolved | null
   readonly centerLabel: string
   readonly centerCaption: string
 }
@@ -424,6 +427,12 @@ function ringLabels(s: RingState & { readonly labelReveal: number; readonly cent
   // A label block's parent is the ring, whose box it was laid out at.
   const geometry = () => new RingGeometry(s, (blocks[0]?.parent as Node2D | null | undefined)?.layoutBounds ?? NO_BOX)
 
+  const onSlice = (arc: PieArc, fontSize: () => number) => ({
+    fontSize,
+    fill: () => (s.finish ? figureOn(s.finish, fontSize()).fill! : onFill(s.slices[arc.index]?.fill ?? "white")),
+    ...(s.finish && { shadow: () => (s.finish ? figureOn(s.finish, fontSize()).shadow! : []) }),
+  })
+
   const label = (arc: PieArc): Node2D => {
     const opacity = () => clamp(s.labelReveal, 0, 1) * geometry().sliceOpacity(arc.index)
     const wantsCategory = s.labelMode === "both" || s.labelMode === "category"
@@ -437,8 +446,7 @@ function ringLabels(s: RingState & { readonly labelReveal: number; readonly cent
           ...textOps.styleProps(s.label.insideStyle),
           variant: "figure",
           text: () => geometry().percentText(arc.index),
-          fill: () => onFill(s.slices[arc.index]?.fill ?? "white"),
-          fontSize: () => geometry().insideFont,
+          ...onSlice(arc, () => geometry().insideFont),
         }))
       }
       if (wantsCategory) {
@@ -446,8 +454,7 @@ function ringLabels(s: RingState & { readonly labelReveal: number; readonly cent
           ...textOps.styleProps(s.label.insideStyle),
           variant: "label",
           text: () => s.slices[arc.index]?.category ?? "",
-          fill: () => onFill(s.slices[arc.index]?.fill ?? "white"),
-          fontSize: () => (s.labelMode === "category" ? geometry().insideFont : geometry().insideFont * INSIDE_CAPTION_RATIO),
+          ...onSlice(arc, () => (s.labelMode === "category" ? geometry().insideFont : geometry().insideFont * INSIDE_CAPTION_RATIO)),
         }))
       }
       return new Rect({
@@ -544,6 +551,7 @@ export const PieRing = component2d({
   key: "pieRing",
   state: {
     slices: fresh<PieSlice[]>(() => []),
+    finish: Types.finish,
     ring: Types.custom<RingConfig>(DEFAULT_RING),
     label: Types.custom<LabelConfig>(DEFAULT_LABEL),
     // Not `center`: every node already has one, the anchor its position is measured from.
@@ -623,8 +631,7 @@ export const PieRing = component2d({
 
         const path = wedgePath(arc.a0, a1, hole, g.anchorRadius(arc.index), halfGap, Math.max(0, state.ring.cornerRadius), cx)
         const wedge = new Graphics2D().path(path.toPathState({ centerBounds, width: span, height: span }))
-        wedge.fill(fills[arc.index] ?? [])
-        ctx.draw(wedge.opacity(g.sliceOpacity(arc.index)))
+        ctx.draw(marked(wedge, fills[arc.index] ?? [], state.finish).opacity(g.sliceOpacity(arc.index)))
       }
 
       // One `Graphics2D` per leader: open polylines chained into one command list

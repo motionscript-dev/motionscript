@@ -7,8 +7,10 @@ import {
   strokeOps,
   type Fill,
   type FillResolved,
+  type FinishResolved,
   type NodeOf,
   // Named so this component's emitted type reaches `Node2D` and its props through the sdk, not core.
+  type Finish as _Finish,
   type Node2D as _Node2D,
   type Node2DProps as _Node2DProps,
   type PathCommand,
@@ -21,7 +23,7 @@ import {
 import { fade } from "../kit/cartesian"
 import { fresh } from "../kit/entries"
 import { frameEase } from "../kit/motion"
-import { loadPaints } from "../kit/paints"
+import { filled, loadPaints } from "../kit/paints"
 import { SPOTLIGHT_DIM } from "../kit/shared"
 import {
   EMPTY_REGION_BOX,
@@ -55,12 +57,12 @@ function outlineCommands(points: readonly Vector2[]): PathCommand[] {
   return [...points.map((p, i): PathCommand => ({ type: i === 0 ? "M" : "L", x: p.x, y: p.y })), { type: "Z" }]
 }
 
-function fillOutline(ctx: RenderContext, outline: readonly Vector2[], fill: FillResolved[], opacity: number): void {
+function fillOutline(ctx: RenderContext, outline: readonly Vector2[], fill: FillResolved[], finish: FinishResolved | null | undefined, opacity: number): void {
   if (outline.length < 3 || opacity <= 0) return
   const { width, height } = ctx.size
   // A frame symmetric about the origin, so the outline draws where its points say rather than re-centred on itself.
   const centerBounds: [number, number, number, number] = [-width / 2, -height / 2, width / 2, height / 2]
-  ctx.draw(new Graphics2D().path({ data: outlineCommands(outline), centerBounds }).fill(fill).opacity(opacity))
+  ctx.draw(filled(new Graphics2D().path({ data: outlineCommands(outline), centerBounds }), fill, finish).opacity(opacity))
 }
 
 /**
@@ -179,6 +181,7 @@ export const ChartArea = component2d({
     /** The series colour; the area paints it at `areaOpacity`, a gradient fading it out towards the bottom. */
     fill: Types.custom<Fill, FillResolved[]>([], { resolve: fillOps.resolve, lerp: fillOps.lerp }),
     areaOpacity: 0.4,
+    finish: Types.finish,
     progress: 1,
     enabled: true,
     spotlight: fresh<RegionBox>(() => EMPTY_REGION_BOX),
@@ -200,7 +203,7 @@ export const ChartArea = component2d({
     // The gradient spans the whole area's height, so it holds still while the area traces in and across a spotlight's cut.
     const span = verticalSpan(outlineAt(1))
     const paint = (outline: readonly Vector2[], opacity: number) =>
-      fillOutline(ctx, outline, areaFill(state.fill, state.area, state.areaOpacity, span, verticalSpan(outline)), opacity)
+      fillOutline(ctx, outline, areaFill(state.fill, state.area, state.areaOpacity, span, verticalSpan(outline)), state.finish, opacity)
     const outline = outlineAt(p)
     const box = state.spotlight
     if (!hasRegion(box)) {
