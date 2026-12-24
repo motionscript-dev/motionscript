@@ -10,17 +10,15 @@ It is also the one node that holds both trees: its 3D children describe the scen
 
 ```ts
 Canvas3D({
-  width: 'fill', height: 'fill', cornerRadius: 24, fill: '#0b0d12', shadows: true,
-  target: [0, 1, 0], orbit: 60, elevation: 18, zoom: 6, fov: 45,
-  lights: [
-    { type: 'ambient', intensity: 0.4 },
-    { type: 'sun', intensity: 2.4, orbit: 37, elevation: 50, shadow: true },
-  ],
+  width: 'fill', height: 'fill', cornerRadius: 24, fill: '#e9ebee',
+  target: [0, 1, 0], orbit: 60, elevation: 18, distance: 8,
   children: [
-    Box3D({ width: 2, cornerRadius: 0.15, fill: 'tomato', roughness: 0.3 }),
+    Box3D({ width: 2, y: 1, cornerRadius: 0.15, fill: 'tomato', roughness: 0.3 }),
   ],
 })
 ```
+
+Nothing there says how it is lit: a new stage is in a photo studio, with soft shadows on a ground that cannot be seen. See [A new stage](./scene#a-new-stage).
 
 It takes every [`Rect`](/docs/components/basic/rect) prop. The props below are the ones it adds.
 
@@ -32,10 +30,10 @@ These are settings of the thing doing the rendering rather than objects in the s
 |---|---|---|---|
 | `maxPixelRatio` | `number` | `2` | Ceiling on the 3D buffer's device-pixel ratio |
 | `antialias` | `boolean` | `true` | Multisample the 3D pass |
-| `shadows` | `boolean \| 'off' \| 'low' \| 'medium' \| 'high' \| { quality }` | `false` | Turn shadow casting on for the scene, at a quality. `true` is `'medium'` |
-| `tone` | `ToneMapping3D` | `'aces'` | How HDR colour is compressed to what the screen shows |
-| `exposure` | `number` | `1` | Exposure applied before tone mapping |
-| `post` | `PostEffect3D \| PostEffect3D[]` | none | Passes over the 3D frame: `Post.bloom`, `Post.ssao`, `Post.dof`, `Post.outline`, `Post.ssr` and `Post.shader`. See [Post effects](./scene#post-effects) |
+| `shadows` | `boolean \| 'off' \| 'low' \| 'medium' \| 'high' \| { quality }` | `'medium'` | Shadows, at a quality. `true` is `'medium'` |
+| `tone` | `ToneMapping3D` | `'neutral'` | How HDR colour is compressed to what the screen shows. `'none'` for [exact colours](./scene#exact-colours) |
+| `exposure` | `number` | `0` | Brighter or darker before tone mapping, in stops: `1` is twice as bright |
+| `post` | `PostEffect3D \| PostEffect3D[]` | none | Passes over the 3D frame: `Post.bloom`, `Post.ssao`, `Post.outline`, `Post.ssr` and `Post.shader`. See [Post effects](./scene#post-effects) |
 
 `maxPixelRatio` is the knob for an expensive scene. Lower it and the 3D renders into a smaller buffer that is scaled up when composited, trading sharpness for fill rate.
 
@@ -43,34 +41,36 @@ These are settings of the thing doing the rendering rather than objects in the s
 
 ## The stage
 
-The camera, the lights, the air and the sky are props of the viewport, so a scene is objects on a stage. **Only the `Canvas3D` has them**: a `Scene3D` you build by hand and use as a fill gets none of this, and one with no lights renders lit materials black.
+The camera, the lights, the air and the sky are props of the viewport, so a scene is objects on a stage. **Only the `Canvas3D` has them**: a `Scene3D` you build by hand and use as a fill gets none of this, and one with no lights and no environment renders lit materials black.
 
 | Prop | Type | Default | Description |
 |---|---|---|---|
 | `orbit` | `number` | `35` | Degrees around the vertical axis through `target`, measured from +X |
 | `elevation` | `number` | `20` | Degrees above the ground plane |
-| `zoom` | `number` | `12` | The camera's **distance** from `target`, in scene units |
-| `fov` | `number` | `45` | Vertical field of view, degrees |
+| `distance` | `number` | `8` | How far the camera is from `target`, in metres |
+| `lens` | `number` | `50` | Focal length in millimetres, on a `sensor` (`36`) that wide. `fov`, in degrees, is the other way to say it |
+| `fStop`, `focus` | `number`, `number \| Vector3Input \| string` | none, `target` | The aperture, which blurs what is not at `focus`: a distance, a point or a node's id |
 | `projection` / `frustumHeight` | `'perspective' \| 'orthographic'` / `number` | `'perspective'` / `10` | The projection, and an orthographic camera's visible height |
 | `target` | `Vector3Input` | origin | What the camera looks at and orbits |
-| `lights` | `StageLight3D[]` | the rig below | The lights, as a list of typed items |
-| `fog` | `StageFog3D` | empty | The air: distance or thick fog, or a volume written in WGSL. Empty is clear air |
-| `environment` | `StageEnvironment3D` | empty | The surroundings that light the scene and may show behind it: a photo studio, a panorama or a sky written in WGSL |
+| `lights` | `StageLight3D[]` | empty | The lights, as a list of typed items |
+| `environment` | `StageEnvironment3D` | a product studio | The surroundings that light the scene and may show behind it: a photo studio, a panorama or a sky written in WGSL. Dims to a fill beside `lights`; `{ type: 'none' }` is none |
+| `ground` | `boolean \| number` | `true` | An unseen ground that shows only the shadows on it: at `0` or under what reaches lower, at a height, or none |
+| `fog` | `StageFog3D` | `{ type: 'none' }` | The air: distance or thick fog, or a volume written in WGSL |
 
 [Scene setup](./scene) covers each of them. Three things to know:
 
-* **The default rig is three lights**: an ambient fill, a key sun from the direction of `[4, 6, 3]`, and a rim sun from behind at 35% of the key's intensity in the same colour. Together they are enough for an untextured box to read as three distinct faces. Writing `lights` replaces all three.
-* **`zoom` is a distance, not a lens factor**: it moves the camera back. And `orbit` is measured from the **+X** axis, so `orbit: 90` is head-on from +Z. Both are kept this way so that stored scenes frame the way they always did.
+* **A unit is a metre**, and a light's `intensity` of `1` lights white to the white of the page, whatever kind of light it is.
+* **`orbit` is measured from the +X axis**, so `orbit: 90` is head-on from +Z.
 * **A node can take a part over.** A custom node whose `render` sets a camera, a light, fog or an environment replaces that part of the stage; one light replaces the whole list. See [Taking over from a node](./scene#taking-over-from-a-node).
 
-They exist for a viewport driven by a handful of numbers: a command can tween them and a drag gesture can write them. `orbitTo` swings the camera, `lookTo` moves its `target`, `lightTo` moves one light, `fogTo` and `environmentTo` the air and the surroundings, `exposureTo` the exposure and `postTo` one post pass:
+They exist for a viewport driven by a handful of numbers: a command can tween them and a drag gesture can write them. `orbitTo` swings the camera, `lookTo` moves its `target`, `lensTo` zooms, `focusTo` pulls the focus, `lightTo` moves one light, `fogTo` and `environmentTo` the air and the surroundings, `exposureTo` the exposure and `postTo` one post pass:
 
 ```tsx
 export default {
   kind: 'composition',
   nodes: [
     { id: 'viewport', type: 'canvas3d', parentId: null, layerOrder: 0,
-      props: { fill: '#0b0d12', shadows: true } },
+      props: { fill: '#e9ebee' } },
     { id: 'box', type: 'box3d', parentId: 'viewport', layerOrder: 0,
       props: { width: 2, cornerRadius: 0.2, fill: 'tomato' } },
   ],
@@ -88,7 +88,7 @@ Two reference aids for a viewport someone is composing in. Both are **off by def
 | Prop | Type | Default | Description |
 |---|---|---|---|
 | `showGrid` | `boolean` | `false` | Draw a ground-plane grid |
-| `gridSize` | `number` | `40` | Total extent, in scene units |
+| `gridSize` | `number` | `40` | Total extent, in metres |
 | `gridDivisions` | `number` | `40` | Cells across it |
 | `gridMajorEvery` | `number` | `5` | Every Nth line is drawn heavier |
 | `gridColor` / `gridMajorColor` | `Color` | `#26292f` / `#363a42` | Minor and major line colours |
@@ -127,7 +127,7 @@ So a `fill` paints beneath the 3D and doubles as the scene's background, and 2D 
 
 ```ts
 Canvas3D({ width: 1200, height: 700, fill: '#8b1e3f', cornerRadius: 48,
-  orbit: 90, elevation: 10, zoom: 7, lights: [{ type: 'ambient', intensity: 0.4 }], children: [
+  orbit: 90, elevation: 10, distance: 11, children: [
   Torus3D({ radius: 1.5, thickness: 0.4, fill: 'tomato' }),
 
   Rect({ flow: 'vertical', gap: 8, padding: 32, align: 'topLeft', children: [
@@ -151,8 +151,8 @@ import { Ellipse, Path, Text, Fills, Graphics3D, Scene3D } from '@motionscript/s
 function scene(fill: string): Scene3D {
   return new Scene3D()
     .perspective({ position: [0, 1.6, 5], lookAt: 0, fov: 45 })
-    .light({ type: 'ambient', intensity: 0.45 })
-    .light({ type: 'directional', intensity: 2.6 }, { position: [4, 6, 3] })
+    .light({ type: 'ambient', intensity: 0.3 })
+    .light({ type: 'sun', intensity: 0.8 })
     .draw(new Graphics3D().torusKnot({
       radius: 1.1, thickness: 0.36, fill, roughness: 0.25, metalness: 0.4,
     }));
@@ -173,7 +173,7 @@ Path({
 Text({ text: 'DEPTH', fontSize: 260, fill: () => scene('#3ddc84') })
 ```
 
-Note the shape of `.light()`: the light's own parameters and its *placement* are separate arguments, because placement is a transform.
+A `Scene3D` starts with nothing: no light, no ground and no shadows but those you ask for (`.environment(Env.studio())`, `.shadows('medium')`, `.ground(true)`).
 
 `Fills.canvas3D(scene, options?)` is the explicit form. It takes the layer options every fill takes (`opacity`, `blend`) plus `maxPixelRatio` and `antialias`. A bare `Scene3D` is shorthand for it.
 
@@ -223,7 +223,7 @@ export default {
   kind: 'composition',
   nodes: [
     { id: 'viewport', type: 'canvas3d', parentId: null, layerOrder: 0,
-      props: { orbit: 90, elevation: 0, zoom: 6, lights: [{ type: 'ambient', intensity: 0.5 }] } },
+      props: { orbit: 90, elevation: 0 } },
     { id: 'gem', type: 'gem', parentId: 'viewport', layerOrder: 0, props: { y: 1 } },
   ],
   commands: [
@@ -248,6 +248,7 @@ export const Turntable = component2d({
   defaults: { width: 'fill', height: 'fill' },
   commands: { ...Paint.commands, ...View3D.commands },
   allowedChildren: ['2d', '3d'],
+  removed: { ...View3D.removed },
   load: (loader, state) => View3D.load(loader, undefined, state),
   render: (ctx, state) => View3D.draw(ctx, state, (scene) => {
     const a = (state.angle * Math.PI) / 180;
@@ -258,7 +259,7 @@ export const Turntable = component2d({
 });
 ```
 
-It runs inside the render pass on every frame, so every entry read there samples the current frame. A camera it sets wins over the default one, because a scene keeps its last camera. The viewport's `shadows`, `tone`, `exposure` and `post` still apply. `View3D.load` warms the 3D runtime before the first frame, and loads what the `post` passes in its third argument read (and, given the same function as its second, what that draws). Add entries for anything a document should animate with a `to` command, exactly as for any other custom node. See [State](../properties).
+It runs inside the render pass on every frame, so every entry read there samples the current frame. A camera it sets wins over the default one, because a scene keeps its last camera. The viewport's `shadows`, `tone`, `exposure` and `post` still apply. `View3D.load` warms the 3D runtime before the first frame, with the shadows and the ground its third argument asks for, and loads what the `post` passes in it read (and, given the same function as its second, what that draws). Add entries for anything a document should animate with a `to` command, exactly as for any other custom node. See [State](../properties).
 
 ## Cost
 

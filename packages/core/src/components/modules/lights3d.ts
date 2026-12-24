@@ -1,145 +1,45 @@
-import { lerpColor3D, orbitPosition, resolveColor3D } from "@/attributes/render3d/orbit";
+import { lerpColor3D, resolveColor3D } from "@/attributes/render3d/orbit";
 import type { Color, NormalizedColor } from "@/attributes/shape/fill/color/parser";
 import type { Type } from "@/components/factory/api";
 import { Types } from "@/components/factory/types";
 import { optionalColor, optionalNumber, optionalVector3 } from "@/components/modules/three-entries";
-import type { LightData3D } from "@/render3d/light";
+import { LIGHT_DEFAULTS, LIGHT_TYPES, type LightData3D, type LightType3D } from "@/render3d/light";
 import type { Scene3D } from "@/render3d/scene3d";
 import { resolveVector3, type Vector3, type Vector3Input } from "@/render3d/vector3";
 
 /**
- * A 3D stage's lights as one entry: a list of differently shaped items, as a fill list is. Each item has a `type`, a
- * colour, a strength and that type's own fields. Directions are angles (a sun's `orbit` and `elevation`, measured as
- * the stage camera's are), positions are points in the stage's space, and a light that casts a shadow says so with
- * `shadow` (shadows also need the stage's `shadows` switch), as soft as its `size` makes it.
+ * A 3D stage's lights as one entry: a list of differently shaped items, as a fill list is. Each is a light as
+ * `ctx.light` takes it ({@link LightData3D}).
  */
 
-/** Uniform light from every direction: a cheap fill that casts no shadow. */
-export interface AmbientStageLight3D {
-    type: "ambient";
-    color?: Color;
-    intensity?: number;
-}
-
-/** Parallel light from far away, aimed by two angles: `orbit` about the vertical axis and `elevation` above the ground, in **degrees**. */
-export interface SunStageLight3D {
-    type: "sun";
-    color?: Color;
-    intensity?: number;
-    orbit?: number;
-    elevation?: number;
-    /** How wide it looks, in **degrees**: what makes its shadows soft. The real sun is 0.53. */
-    size?: number;
-    shadow?: boolean;
-}
-
-/** One colour from above and another from below: a sky and the ground it lights. */
-export interface SkyStageLight3D {
-    type: "sky";
-    sky?: Color;
-    ground?: Color;
-    intensity?: number;
-}
-
-/** A bare bulb at a point, lighting every way. `distance` is where its light stops (0, the default, never). */
-export interface LampStageLight3D {
-    type: "lamp";
-    color?: Color;
-    intensity?: number;
-    position?: Vector3Input;
-    distance?: number;
-    /** How wide the lamp itself is, in the stage's units: what makes its shadows soft. */
-    size?: number;
-    shadow?: boolean;
-}
-
-/** A cone of light from `position` toward `target`; `angle` is the cone's half-angle in **degrees**, `penumbra` its soft edge (0 to 1). */
-export interface SpotStageLight3D {
-    type: "spot";
-    color?: Color;
-    intensity?: number;
-    position?: Vector3Input;
-    target?: Vector3Input;
-    angle?: number;
-    penumbra?: number;
-    distance?: number;
-    /** How wide the lamp itself is, in the stage's units: what makes its shadows soft. */
-    size?: number;
-    shadow?: boolean;
-}
-
-/** A glowing rectangle at `position` facing `target`: soft light on standard materials. It casts no shadow. */
-export interface SoftBoxStageLight3D {
-    type: "softBox";
-    color?: Color;
-    intensity?: number;
-    position?: Vector3Input;
-    target?: Vector3Input;
-    width?: number;
-    height?: number;
-}
-
 /** One light on a 3D stage, as written. */
-export type StageLight3D =
-    | AmbientStageLight3D
-    | SunStageLight3D
-    | SkyStageLight3D
-    | LampStageLight3D
-    | SpotStageLight3D
-    | SoftBoxStageLight3D;
-
-export type StageLightType3D = StageLight3D["type"];
-
-/** The kinds a stage light can be, in the order a host offers them. */
-export const STAGE_LIGHT_TYPES: readonly StageLightType3D[] = ["ambient", "sun", "sky", "lamp", "spot", "softBox"];
+export type StageLight3D = LightData3D;
+export type StageLightType3D = LightType3D;
 
 type Resolved<L> = {
-    readonly [K in keyof L]-?: K extends "type" ? L[K]
+    readonly [K in keyof L as K extends "temperature" ? never : K]-?: K extends "type" ? L[K]
         : K extends "color" | "sky" | "ground" ? NormalizedColor
         : K extends "position" | "target" ? Vector3
         : Exclude<L[K], undefined>;
-};
+} & { readonly temperature?: number };
+type EachResolved<L> = L extends LightData3D ? Resolved<L> : never;
 
-/** A stage light with every field its type takes filled in. */
-export type StageLightResolved3D =
-    | Resolved<AmbientStageLight3D>
-    | Resolved<SunStageLight3D>
-    | Resolved<SkyStageLight3D>
-    | Resolved<LampStageLight3D>
-    | Resolved<SpotStageLight3D>
-    | Resolved<SoftBoxStageLight3D>;
+/** A stage light with every field its type takes filled in; `temperature` only where it is given. */
+export type StageLightResolved3D = EachResolved<LightData3D>;
 
-/** What each type of light starts as: the fields a fresh one of it holds. */
-export const STAGE_LIGHT_DEFAULTS: { readonly [T in StageLightType3D]: Required<Extract<StageLight3D, { type: T }>> } = {
-    ambient: { type: "ambient", color: "#ffffff", intensity: 0.45 },
-    sun: { type: "sun", color: "#ffffff", intensity: 2.4, orbit: 36.87, elevation: 50.19, size: 2, shadow: false },
-    sky: { type: "sky", sky: "#ffffff", ground: "#807a70", intensity: 1 },
-    lamp: { type: "lamp", color: "#ffffff", intensity: 8, position: [2, 3, 2], distance: 0, size: 0.1, shadow: false },
-    spot: { type: "spot", color: "#ffffff", intensity: 12, position: [3, 5, 3], target: [0, 0, 0], angle: 30, penumbra: 0.3, distance: 0, size: 0.1, shadow: false },
-    softBox: { type: "softBox", color: "#ffffff", intensity: 4, position: [0, 4, 3], target: [0, 0, 0], width: 3, height: 2 },
-};
-
-/**
- * The rig a stage has until told otherwise: an ambient fill, a key light above and to the right, and a rim light
- * from below behind at 0.35 of the key. The key and rim are the directions of `[4, 6, 3]` and `[-5, -2, -4]`.
- */
+/** A key light from above and to the right, with its shadow, and a dim fill from everywhere. */
 export function stageRig(options: { ambient?: number; ambientColor?: Color; key?: number; keyColor?: Color } = {}): StageLight3D[] {
-    const key = options.key ?? 2.4;
-    const keyColor = options.keyColor ?? "#ffffff";
     return [
-        { type: "ambient", color: options.ambientColor ?? "#ffffff", intensity: options.ambient ?? 0.45 },
-        { type: "sun", color: keyColor, intensity: key, orbit: 36.87, elevation: 50.19 },
-        { type: "sun", color: keyColor, intensity: round(key * 0.35), orbit: -141.34, elevation: -17.35 },
+        { type: "ambient", color: options.ambientColor ?? "#ffffff", intensity: options.ambient ?? 0.3 },
+        { type: "sun", color: options.keyColor ?? "#ffffff", intensity: options.key ?? 1 },
     ];
 }
-
-const round = (n: number) => Math.round(n * 1e6) / 1e6;
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
     typeof value === "object" && value !== null && !Array.isArray(value);
 
 function isType(type: unknown): type is StageLightType3D {
-    return typeof type === "string" && (STAGE_LIGHT_TYPES as readonly string[]).includes(type);
+    return typeof type === "string" && (LIGHT_TYPES as readonly string[]).includes(type);
 }
 
 /**
@@ -148,7 +48,7 @@ function isType(type: unknown): type is StageLightType3D {
  */
 export function resolveStageLight(light: StageLight3D): StageLightResolved3D {
     if (!isObject(light) || !isType(light.type)) return light as unknown as StageLightResolved3D;
-    const base = STAGE_LIGHT_DEFAULTS[light.type] as unknown as Record<string, unknown>;
+    const base = LIGHT_DEFAULTS[light.type] as unknown as Record<string, unknown>;
     const out: Record<string, unknown> = { type: light.type };
     for (const key of Object.keys(base)) {
         if (key === "type") continue;
@@ -159,7 +59,8 @@ export function resolveStageLight(light: StageLight3D): StageLightResolved3D {
                 ? resolveVector3(value as Vector3Input)
                 : value;
     }
-    return out as StageLightResolved3D;
+    if (light.type !== "sky" && light.temperature !== undefined) out.temperature = light.temperature;
+    return out as unknown as StageLightResolved3D;
 }
 
 export function resolveStageLights(lights: readonly StageLight3D[] | undefined): StageLightResolved3D[] {
@@ -168,13 +69,17 @@ export function resolveStageLights(lights: readonly StageLight3D[] | undefined):
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
+/** What a light without a temperature tweens from, or to, beside one that has it. */
+const plainWhite = (beside: StageLightResolved3D) => (beside.temperature === undefined ? {} : { temperature: 6500 });
+
 /** Two lights of one type blend field by field; of two types, or with a switch between them, they swap at the end. */
 function lerpLight(from: StageLightResolved3D, to: StageLightResolved3D, t: number): StageLightResolved3D {
     if (!isObject(from) || !isObject(to) || from.type !== to.type) return t < 1 ? from : to;
     const out: Record<string, unknown> = { type: to.type };
-    for (const [key, end] of Object.entries(to)) {
+    const [start3d, end3d] = [{ ...plainWhite(to), ...from }, { ...plainWhite(from), ...to }] as unknown as Record<string, unknown>[];
+    for (const [key, end] of Object.entries(end3d)) {
         if (key === "type") continue;
-        const start = (from as Record<string, unknown>)[key];
+        const start = start3d[key];
         if (typeof start === "number" && typeof end === "number") out[key] = lerp(start, end, t);
         else if (Array.isArray(start) && Array.isArray(end) && start.length === 4) out[key] = lerpColor3D(start as NormalizedColor, end as NormalizedColor, t);
         else if (isObject(start) && isObject(end) && typeof start.x === "number") {
@@ -201,8 +106,8 @@ export function lerpStageLights(from: readonly StageLightResolved3D[], to: reado
     return out;
 }
 
-/** The `lights` entry: today's three-light rig by default. */
-export function lightsEntry(initial: StageLight3D[] = stageRig()): Type<StageLight3D[], StageLightResolved3D[]> {
+/** The `lights` entry: none by default, since the stage's studio lights it. */
+export function lightsEntry(initial: StageLight3D[] = []): Type<StageLight3D[], StageLightResolved3D[]> {
     return Types.custom<StageLight3D[], StageLightResolved3D[]>(initial, {
         resolve: resolveStageLights,
         lerp: lerpStageLights,
@@ -215,10 +120,13 @@ export const lightTo = {
     args: {
         light: Types.number(0, { min: 0, step: 1 }),
         color: optionalColor(),
+        temperature: optionalNumber({ min: 1700, max: 12000, step: 100, unit: "K" }),
         intensity: optionalNumber({ min: 0, step: 0.05 }),
         orbit: optionalNumber({ step: 1, unit: "°" }),
         elevation: optionalNumber({ min: -90, max: 90, step: 1, unit: "°" }),
         position: optionalVector3("snap"),
+        target: optionalVector3("snap"),
+        size: optionalNumber({ min: 0, step: 0.1 }),
     },
 } as const;
 
@@ -226,7 +134,7 @@ export const lightTo = {
 export function lightToFrame(
     lights: readonly StageLightResolved3D[],
     index: number,
-    fields: { color?: NormalizedColor; intensity?: number; orbit?: number; elevation?: number; position?: Vector3 },
+    fields: { color?: NormalizedColor; temperature?: number; intensity?: number; orbit?: number; elevation?: number; position?: Vector3; target?: Vector3; size?: number },
     t: number,
 ): StageLightResolved3D[] {
     const i = Math.round(index);
@@ -234,7 +142,7 @@ export function lightToFrame(
     if (!isObject(from)) return [...lights];
     const target: Record<string, unknown> = { ...from };
     for (const [key, value] of Object.entries(fields)) {
-        if (value === undefined || !(key in from)) continue;
+        if (value === undefined || !(key in from || (key === "temperature" && from.type !== "sky"))) continue;
         target[key] = key === "color" ? resolveColor3D(value as Color) : value;
     }
     const out = [...lights];
@@ -242,35 +150,16 @@ export function lightToFrame(
     return out;
 }
 
-/** The lights as the scene records them. An item of no known type, or with no strength, adds nothing. */
+/** The lights as the scene records them. An item of no known type is recorded as it is, for the renderer to say so; one with no strength adds nothing. */
 export function lightStage(scene: Scene3D, lights: readonly StageLightResolved3D[]): void {
     for (const light of lights) {
-        if (!isObject(light) || !isType(light.type)) continue;
-        const cast = "shadow" in light ? { size: light.size, shadow: light.shadow } : {};
-        switch (light.type) {
-            case "ambient":
-                scene.light({ type: "ambient", color: light.color as Color, intensity: light.intensity });
-                break;
-            case "sun": {
-                const at = orbitPosition({ orbit: light.orbit, elevation: light.elevation, distance: 1 });
-                scene.light({ type: "directional", color: light.color as Color, intensity: light.intensity, ...cast } as LightData3D, { position: at });
-                break;
-            }
-            case "sky":
-                scene.light({ type: "hemisphere", sky: light.sky as Color, ground: light.ground as Color, intensity: light.intensity }, { position: [0, 1, 0] });
-                break;
-            case "lamp":
-                scene.light({ type: "point", color: light.color as Color, intensity: light.intensity, distance: light.distance, ...cast } as LightData3D, { position: light.position });
-                break;
-            case "spot":
-                scene.light({
-                    type: "spot", color: light.color as Color, intensity: light.intensity, target: light.target,
-                    angle: light.angle, penumbra: light.penumbra, distance: light.distance, ...cast,
-                } as LightData3D, { position: light.position });
-                break;
-            case "softBox":
-                scene.light({ type: "area", color: light.color as Color, intensity: light.intensity, width: light.width, height: light.height }, { position: light.position, lookAt: light.target });
-                break;
-        }
+        if (isObject(light) && !(isType(light.type) && !(light.intensity > 0))) scene.light(light as LightData3D);
     }
+}
+
+/** How far a scene is lit by lights of its own, 0 to 1: any light that can be seen counts, and one fading in counts as it comes. */
+export function howLit(scene: Scene3D): number {
+    let strongest = 0;
+    for (const op of scene.ops()) if (op.kind === "light") strongest = Math.max(strongest, op.light.intensity ?? 1);
+    return Math.min(strongest / 0.1, 1);
 }

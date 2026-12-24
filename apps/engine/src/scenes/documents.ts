@@ -291,8 +291,7 @@ const view3dDocument: CompositionDocument = {
         {
             id: 'view', type: 'canvas3d', parentId: null, layerOrder: 0,
             props: {
-                width: 760, height: 460, cornerRadius: 24, fill: 'card', elevation: 16, fov: 45,
-                lights: [{ type: 'ambient', intensity: 0.35 }, { type: 'sun', intensity: 2.2, orbit: 37, elevation: 45 }],
+                width: 760, height: 460, cornerRadius: 24, fill: 'card', elevation: 16, fov: 45, distance: 12,
             },
         },
         {

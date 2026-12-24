@@ -78,17 +78,17 @@ export function subjectNotes(stage: ServerStage3D, { parts, backdrops }: Subject
 
 const isVector = (v: unknown): boolean => typeof v === 'object' && v !== null;
 
-/** A camera from a file: what `motionscript camera` wrote, a camera of the engine's, or a 3D stage's props (`orbit`, `elevation`, `zoom`, `target`, `fov`). */
+/** A camera from a file: what `motionscript camera` wrote, a camera of the engine's (it has a `type`), or a 3D stage's props (`orbit`, `elevation`, `distance`, `target`, and `lens` or `fov`). */
 export function readCamera(file: string): { camera: CameraData3D; size: { width: number; height: number } | null } {
     const json = readJson(file);
     const size = json.size as { width?: number; height?: number } | undefined;
     const from = (json.camera ?? json) as Record<string, unknown>;
     const picture = size?.width && size.height ? { width: size.width, height: size.height } : null;
-    if (typeof from.zoom === 'number') {
-        return { size: picture, camera: stageCamera3D({ orbit: 90, elevation: 0, ...from } as Parameters<typeof stageCamera3D>[0]) };
+    if (from.type === undefined && (typeof from.distance === 'number' || typeof from.orbit === 'number')) {
+        return { size: picture, camera: stageCamera3D({ orbit: 35, elevation: 20, distance: 8, ...from } as Parameters<typeof stageCamera3D>[0]) };
     }
-    if (isVector(from.position) || isVector(from.target) || typeof from.orbit === 'number') return { size: picture, camera: { type: 'perspective', ...from } as CameraData3D };
-    throw new CliError(`${path.basename(file)} holds no camera.`, 'Give the file `motionscript camera` writes, or a 3D stage\'s props: { "orbit": 60, "elevation": 20, "zoom": 12, "target": [0, 1, 0], "fov": 35 }.', 'INVALID_CAMERA');
+    if (isVector(from.position) || isVector(from.target) || typeof from.orbit === 'number' || typeof from.distance === 'number') return { size: picture, camera: { type: 'perspective', ...from } as CameraData3D };
+    throw new CliError(`${path.basename(file)} holds no camera.`, 'Give the file `motionscript camera` writes, or a 3D stage\'s props: { "orbit": 60, "elevation": 20, "distance": 12, "target": [0, 1, 0], "lens": 50 }.', 'INVALID_CAMERA');
 }
 
 export function readJson(file: string): Record<string, unknown> {

@@ -34,6 +34,7 @@ mod deform;
 mod draws;
 mod effects;
 mod environment;
+mod ground;
 mod indirect;
 mod lights;
 mod looks;
@@ -51,7 +52,7 @@ mod targets;
 mod textures;
 mod uniforms;
 mod user;
-use camera::Eye;
+use camera::{Blur, Eye};
 pub use camera::{orthographic_reversed, perspective_reversed};
 use casters::{Stops, boxed};
 use deform::{DeformSource, Deformed};
@@ -369,8 +370,7 @@ impl Renderer3D {
     fn record(&mut self, encoder: &mut Recorder, target: &wgpu::TextureView, width: u32, height: u32, programs: &Programs3D) {
         self.frame_no += 1;
         self.scratch.begin();
-        let scene = std::mem::take(&mut self.scene);
-        let settings = &scene.settings;
+        let mut scene = std::mem::take(&mut self.scene);
         let mut stats = Stats::default();
         self.shape_errors.clear();
         self.issues.clear();
@@ -380,18 +380,26 @@ impl Renderer3D {
         self.run_programs(&scene, programs);
 
         // Geometry first: its bounds frame the camera and the shadow frustums.
-        let (mut placed, Extent { span, inside }) = self.place(&scene);
+        let (mut placed, mut extent) = self.place(&scene);
+        let shot = scene.shot.as_ref().map_or((scene.camera.as_ref(), width as f32 / height as f32), |(camera, shape)| (Some(camera), *shape));
+        let shot = Eye::of(shot.0, extent.span, shot.1);
+        let studio = lights::studio(&scene);
+        let mut bodies = self.bodies(&scene, programs, &mut placed, &shot);
+        let drawn = scene.draws.len();
+        if let Some(ground) = ground::draw(&scene, extent.span, &placed, &bodies, &lights::casting(&scene, &studio), drawn as u32) {
+            scene.draws.push(ground);
+            bodies.push(self.place_ground(&scene, &mut placed, &mut extent));
+        }
+        let Extent { span, inside } = extent;
+        let settings = &scene.settings;
         let eye = Eye::new(&scene, &self.sample, span, width, height);
-        let (lens, shape) = scene.shot.as_ref().map_or((scene.camera.as_ref(), width as f32 / height as f32), |(camera, shape)| (Some(camera), *shape));
-        let shot = Eye::of(lens, span, shape);
-        let bodies = self.bodies(&scene, programs, &mut placed, &shot);
         let mirrors = scene.draws.iter().any(|d| d.materials.iter().any(|m| m.mirror.amount > 0.0 || m.surface.as_ref().is_some_and(|s| s.mirror)));
         let filter = match () {
             _ if self.sample.active => shadows::Filter::Sharp,
             _ if settings.shadow_map_size <= FEW_SAMPLES => shadows::Filter::Few,
             _ => shadows::Filter::Soft,
         };
-        let mut lighting = Lighting::new(&scene, &self.sample, &shadows::Stage {
+        let mut lighting = Lighting::new(&scene, &studio, &self.sample, &shadows::Stage {
             bodies: &bodies,
             shot: &shot,
             all: scene.shot.is_some() || mirrors,
@@ -408,7 +416,8 @@ impl Renderer3D {
         let area = inside.filter(|_| !background).and_then(|b| eye.area(b, width, height));
         let users = self.user_draws(&mut draws);
         let mirror = Mirror::choose(&mut draws, &mut self.issues);
-        let plan = Plan::new(settings, &draws, mirror, programs, self.sample.active, span, (width, height));
+        let looks = scene.camera.as_ref().map(|c| c.distance).filter(|d| *d > 0.0).unwrap_or(span.unwrap_or(5.0));
+        let plan = Plan::new(settings, &draws, mirror, programs, self.sample.active, span, &eye, looks, (width, height));
 
         self.shared.learn(plan.does(background));
 
@@ -430,7 +439,7 @@ impl Renderer3D {
         }
 
         let mut frame = FrameU::new(settings, &eye, &lighting, around.as_ref(), width, height);
-        frame.places = plan.places();
+        frame.places = plan.places(lighting.studio);
         if let Some([reach, thickness, strength]) = plan.ssr {
             frame.reflections = [reach, thickness, strength, 0.0];
         }
@@ -465,7 +474,7 @@ impl Renderer3D {
             SceneGroups { before_capture: group(plan.capture.unwrap_or(plan.layers)), all: group(plan.layers) }
         };
         self.draw_scene(encoder, &f, &plan, &groups);
-        self.finish(encoder, target, &scene, &plan, &frame, &eye, area, &shadow, &sky, programs);
+        self.finish(encoder, target, &scene, &plan, &frame, &eye, area, &shadow, &sky, looks + span.unwrap_or(looks) * 1.5, programs);
         for p in &settings.post {
             let PostDesc::Outline { color, thickness } = p else { continue };
             self.draw_outline(encoder, target, width, height, &f, *color, *thickness);
@@ -475,6 +484,7 @@ impl Renderer3D {
         stats.geometries = self.geoms.len() as u32;
         stats.pipelines = self.shared.compiled() as u32;
         self.stats = stats;
+        scene.draws.truncate(drawn);
         self.scene = scene;
     }
 

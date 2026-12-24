@@ -26,10 +26,10 @@ describe("a clip's 3D looks", () => {
         const changes = [{ coat: { amount: 1 } }, { glass: { amount: 1 } }, { opacity: 0.4 }];
         const document = project([track("t", {
             ...comp([
-                node("view", "canvas3d", { width: "fill", height: "fill", zoom: 5 }),
+                node("view", "canvas3d", { width: "fill", height: "fill", distance: 5, fov: 45 }),
                 ...changes.map((_, i) => node(`ball${i}`, "sphere3d", { radius: 0.4, x: i - 1 }, "view", i)),
                 // Shadows, and what is cut out of one, only come with this.
-                { ...node("shaded", "canvas3d", { width: "fill", height: "fill", zoom: 5, shadows: true, lights: [{ type: "sun", shadow: true }] }, null, 1), startAt: 0.8 },
+                { ...node("shaded", "canvas3d", { width: "fill", height: "fill", distance: 5, shadows: true, lights: [{ type: "sun", shadow: true }] }, null, 1), startAt: 0.8 },
                 node("box", "box3d", { width: 0.5, height: 0.5, depth: 0.5 }, "shaded"),
                 node("leaf", "box3d", { width: 0.5, height: 0.5, depth: 0.1, x: 1, material: { alphaTest: 0.5 } }, "shaded", 1),
             ] as never, [], 1.5),

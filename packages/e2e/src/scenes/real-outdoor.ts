@@ -8,11 +8,11 @@ export default scene((stage) => {
     stage.set({ fill: 'bg' });
     stage.variable('orbit', 62);
     stage.add(el(Canvas3D, {
-        width: 960, height: 540, orbit: '=[orbit]', elevation: 21, zoom: 43, fov: 36, target: [0, 2.6, 1],
-        shadows: 'high', tone: 'aces', fill: '#a9c8ea',
+        width: 960, height: 540, orbit: '=[orbit]', elevation: 21, distance: 43, fov: 36, target: [0, 2.6, 1],
+        shadows: 'high', fill: '#a9c8ea',
         lights: [
-            { type: 'sky', sky: '#cfe2ff', ground: '#77704f', intensity: 0.9 },
-            { type: 'sun', color: '#fff1da', intensity: 3, orbit: 42, elevation: 38, shadow: true },
+            { type: 'sky', sky: '#cfe2ff', ground: '#77704f', intensity: 0.29 },
+            { type: 'sun', color: '#fff1da', intensity: 0.95, orbit: 42, elevation: 38 },
         ],
         children: [el(RealOutdoor, {})],
     }));

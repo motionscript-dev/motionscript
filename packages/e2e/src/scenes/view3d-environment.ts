@@ -7,5 +7,5 @@ import { holdTail } from './_lib';
 export default scene((stage) => {
     stage.set({ fill: 'bg' });
     stage.variable('turn', 0);
-    stage.add(el(Canvas3D, { width: 960, height: 540, orbit: 90, elevation: 4, zoom: 9, fov: 40, lights: [], children: [el(PanoramaBalls, { turn: '=[turn]' as never })] }));
+    stage.add(el(Canvas3D, { width: 960, height: 540, orbit: 90, elevation: 4, distance: 9, fov: 40, lights: [], children: [el(PanoramaBalls, { turn: '=[turn]' as never })] }));
 }, [() => variableTo('turn', 120, 1.4, easeInOut('quad')), holdTail(1.4)]);

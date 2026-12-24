@@ -7,7 +7,6 @@ import {
     type EnvironmentData3D, type FogData3D, type PostEffect3D,
     type ShadowSettings3D, type Shadows3D, type ToneSettings3D,
 } from "./scene-settings";
-import { warnInert3D } from "./inert";
 import { recordedSims3D, type Sim3D, type SimPast3D } from "./sims";
 import type { Shadow3D, Transform3D } from "./transform";
 import type { Color } from "@/attributes/shape/fill/color/parser";
@@ -20,7 +19,7 @@ type ParamsOf<T extends { type: string }> = Omit<T, "type">;
 export type Scene3DOp =
     | { kind: "push"; transform?: Transform3D }
     | { kind: "pop" }
-    | { kind: "light"; light: LightData3D; transform?: Transform3D }
+    | { kind: "light"; light: LightData3D }
     /** `shot`: the picture's width over its height, on the shot's own camera where a host's view of the scene has another beside it. Shadows are made for the shot, and never change with the view. */
     | { kind: "camera"; camera: CameraData3D; shot?: number }
     | Graphics3DOp;
@@ -49,6 +48,7 @@ export class Scene3D extends RenderContext3D {
     private _fog: FogData3D | null = null;
     private _environment: EnvironmentData3D | null = null;
     private _shadows: ShadowSettings3D | null = null;
+    private _ground: number | "auto" | null = null;
     private _tone: ToneSettings3D | null = null;
     private _post: PostEffect3D[] = [];
     /** Open `push` count, so {@link assertBalanced} can report a leak. */
@@ -84,8 +84,8 @@ export class Scene3D extends RenderContext3D {
         return this;
     }
 
-    override light(light: LightData3D, transform?: Transform3D): this {
-        this._ops.push({ kind: "light", light, transform });
+    override light(light: LightData3D): this {
+        this._ops.push({ kind: "light", light });
         return this;
     }
 
@@ -119,20 +119,18 @@ export class Scene3D extends RenderContext3D {
     }
 
     override environment(environment: EnvironmentData3D | null): this {
-        if (environment) {
-            if (environment.params && Object.keys(environment.params).length > 0) {
-                warnInert3D(
-                    "environment-params",
-                    "`params` on an environment is not applied: nothing assigns it onto the generated environment.",
-                );
-            }
-        }
         this._environment = environment;
         return this;
     }
 
     override shadows(settings?: Shadows3D): this {
         this._shadows = resolveShadows3D(settings ?? true);
+        return this;
+    }
+
+    /** Something to stand on that shows only the shadows on it: at a height, or (`true`) at 0 or under what reaches lower. None unless asked. */
+    ground(level: boolean | number): this {
+        this._ground = level === true ? "auto" : level === false ? null : level;
         return this;
     }
 
@@ -164,6 +162,9 @@ export class Scene3D extends RenderContext3D {
     shadowSettings(): ShadowSettings3D | null {
         return this._shadows;
     }
+    groundLevel(): number | "auto" | null {
+        return this._ground;
+    }
     toneSettings(): ToneSettings3D | null {
         return this._tone;
     }
@@ -185,9 +186,9 @@ export class Scene3D extends RenderContext3D {
         }));
     }
 
-    /** True when nothing would be drawn (no mesh, light or other drawable); the node then skips the whole 3D pass. */
+    /** True when nothing would be drawn (no mesh, light or other drawable, and no environment behind them); the node then skips the whole 3D pass. */
     isEmpty(): boolean {
-        return !this._ops.some((op) => DRAWABLE_KINDS.has(op.kind));
+        return !this._environment?.background && !this._ops.some((op) => DRAWABLE_KINDS.has(op.kind));
     }
 
     /** Throws if `push` and `pop` are unbalanced, so a mismatched scope fails loudly rather than silently reparenting everything after it. A `Node3D` walk brackets `begin`/`end` itself, so this catches hand-built scenes. */

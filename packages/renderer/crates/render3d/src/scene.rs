@@ -11,7 +11,7 @@ use ms_model::math::Affine;
 use ms_model::shapes::{Bevel, Outline, Shape, Turn};
 
 pub const MAGIC: u32 = 0x5233_4431; // "R3D1"
-pub const VERSION: u32 = 14;
+pub const VERSION: u32 = 15;
 
 /// No program, or no resource.
 pub const NONE: u32 = u32::MAX;
@@ -166,9 +166,8 @@ pub struct SurfaceDesc {
 pub enum PostDesc {
     Shader(ShaderUse),
     Bloom { threshold: f32, strength: f32, radius: f32 },
+    /// `radius` is NaN for one that follows the picture.
     Ssao { radius: f32, intensity: f32 },
-    /// `focus` is NaN for the camera's distance to what it looks at; `max_blur` a share of the height.
-    Dof { focus: f32, aperture: f32, max_blur: f32 },
     /// Screen-space reflections, shaded with the surfaces: `reach` and `thickness` NaN for the renderer's own.
     Ssr { strength: f32, reach: f32, thickness: f32 },
     /// The colour as the screen shows it; `thickness` in pixels.
@@ -179,6 +178,7 @@ pub enum PostDesc {
 pub struct AirDesc {
     pub shader: ShaderUse,
     pub steps: u32,
+    /// NaN for as far as the scene goes.
     pub reach: f32,
 }
 
@@ -316,18 +316,22 @@ pub enum LightKind {
     Point,
     Spot,
     Area,
+    /// A panel of a photo studio as what it would be alone: light the environment has already, that a shadow takes away.
+    Studio,
 }
 
 #[derive(Clone, Debug)]
 pub struct Light {
     pub kind: LightKind,
-    /// Linear colour times intensity (×4π for point and spot).
+    /// Linear. A lamp's or a spot's is its light on what faces it from one unit away, a sun's, a sky's and an even light's
+    /// that on anything, all times π (what a white surface sends back is a π-th of it); a rectangle's is its radiance.
     pub color: Vec3,
+    /// How far off a lamp or a spot is as strong as it says, squared.
+    pub measured: f32,
     pub ground: Vec3,
     pub position: Vec3,
     pub target: Vec3,
     pub distance: f32,
-    pub decay: f32,
     pub angle: f32,
     pub penumbra: f32,
     pub shadow: Casts,
@@ -349,7 +353,7 @@ impl Light {
             position: direction,
             target: Vec3::ZERO,
             distance: 0.0,
-            decay: 2.0,
+            measured: 1.0,
             angle: 0.0,
             penumbra: 0.0,
             shadow: Casts::Default,
@@ -379,12 +383,52 @@ pub enum CameraKind {
 pub struct CameraDesc {
     pub kind: CameraKind,
     pub world: Mat4,
+    /// In degrees, over the focal length where it isn't NaN.
     pub fov: f32,
-    pub zoom: f32,
+    /// Millimetres, as the sensor's width.
+    pub lens: f32,
+    pub sensor: f32,
+    /// 0 for a pinhole.
+    pub f_stop: f32,
+    pub focus: Focus,
     pub frustum_height: f32,
     pub near: f32,
     pub far: f32,
     pub distance: f32,
+}
+
+/// What a lens is focused on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Focus {
+    At(f32),
+    On(Vec3),
+}
+
+impl CameraDesc {
+    /// The height of the part of the sensor a picture `aspect` times as wide as high is on, in millimetres: core's
+    /// `sensorHeight3D`.
+    pub fn sensor_height(&self, aspect: f32) -> f32 {
+        let (long, short) = (self.sensor, self.sensor * 2.0 / 3.0);
+        let (w, h) = if aspect >= 1.0 { (long, short) } else { (short, long) };
+        h.min(w / aspect)
+    }
+
+    /// The vertical field of view over such a picture, in radians.
+    pub fn fov(&self, aspect: f32) -> f32 {
+        if self.fov.is_nan() { 2.0 * (self.sensor_height(aspect) * 0.5 / self.lens).atan() } else { self.fov.to_radians() }
+    }
+
+    /// How far a point's blur reaches on the picture, as a share of its height, for each `|d - focus| / d`: half the
+    /// circle of confusion of a thin lens, `f/N · f/(s - f)`, over the sensor's height. `None` where all is sharp.
+    pub fn blur(&self, aspect: f32, focus: f32) -> Option<f32> {
+        if self.kind != CameraKind::Perspective || !(self.f_stop > 0.0) || !(focus > 0.0) {
+            return None;
+        }
+        let height = self.sensor_height(aspect) / 1000.0;
+        let f = height * 0.5 / (self.fov(aspect) * 0.5).tan();
+        // Nearer than twice its focal length a lens needs a bellows.
+        Some(f / self.f_stop * f / (focus - f).max(f) / height * 0.5)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -415,6 +459,8 @@ pub struct Settings {
     pub env_background: bool,
     /// Blurs the background only, 0..1.
     pub env_blur: f32,
+    /// Something invisible to stand on that shows the shadows on it: how high, or NaN for under all there is.
+    pub ground: Option<f32>,
     /// Volumetric fog (v5).
     pub air: Option<AirDesc>,
     pub post: Vec<PostDesc>,
@@ -425,7 +471,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
-            tone: ToneMapping::Aces,
+            tone: ToneMapping::Neutral,
             exposure: 1.0,
             shadows: false,
             shadow_map_size: 2048,
@@ -437,6 +483,7 @@ impl Default for Settings {
             environments: Vec::new(),
             env_background: false,
             env_blur: 0.0,
+            ground: None,
             air: None,
             post: Vec::new(),
             under: None,
@@ -510,6 +557,14 @@ pub fn look_rotation(eye: Vec3, target: Vec3, up: Vec3) -> Quat {
     x = x.normalize();
     let y = z.cross(x);
     Quat::from_mat3(&Mat3::from_cols(x, y, z)).normalize()
+}
+
+/// How much of what a matt surface sees a `width` x `height` rectangle is, square on and `away` from it: its light there
+/// is this times the rectangle's own.
+pub fn rectangle_share(width: f32, height: f32, away: f32) -> f32 {
+    let (x, y) = (width * 0.5 / away.max(1e-6), height * 0.5 / away.max(1e-6));
+    let (sx, sy) = ((1.0 + x * x).sqrt(), (1.0 + y * y).sqrt());
+    std::f32::consts::FRAC_2_PI * (x / sx * (y / sx).atan() + y / sy * (x / sy).atan())
 }
 
 fn rotation_of(m: &Mat4) -> Quat {
@@ -989,9 +1044,9 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
         1 => ToneMapping::Linear,
         2 => ToneMapping::Reinhard,
         3 => ToneMapping::Cineon,
+        4 => ToneMapping::Aces,
         5 => ToneMapping::AgX,
-        6 => ToneMapping::Neutral,
-        _ => ToneMapping::Aces,
+        _ => ToneMapping::Neutral,
     };
     s.exposure = or(r.f()?, 1.0);
     s.shadows = r.u()? != 0;
@@ -1014,6 +1069,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
         s.environments.push(env);
         scene.lights.extend(sun);
     }
+    s.ground = if r.u()? != 0 { Some(r.f()?) } else { None };
     // v5: volumetric fog, post.
     if r.u()? != 0 {
         s.air = Some(AirDesc { shader: read_shader(&mut r)?, steps: r.u()?, reach: r.f()? });
@@ -1022,8 +1078,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
         Ok(match r.u()? {
             0 => PostDesc::Shader(read_shader(r)?),
             1 => PostDesc::Bloom { threshold: or(r.f()?, 1.0), strength: or(r.f()?, 0.6), radius: or(r.f()?, 0.6) },
-            2 => PostDesc::Ssao { radius: or(r.f()?, 0.5), intensity: or(r.f()?, 1.0) },
-            3 => PostDesc::Dof { focus: r.f()?, aperture: or(r.f()?, 0.02), max_blur: or(r.f()?, 0.02) },
+            2 => PostDesc::Ssao { radius: r.f()?, intensity: or(r.f()?, 1.0) },
             4 => PostDesc::Outline { color: r.color()?.unwrap_or(Vec4::W), thickness: r.f()? },
             _ => PostDesc::Ssr { strength: or(r.f()?, 1.0), reach: r.f()?, thickness: r.f()? },
         })
@@ -1050,25 +1105,14 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
             }
             3 => {
                 let ty = r.u()?;
-                let color = r.color()?;
-                let intensity = or(r.f()?, 1.0);
-                let sky = r.color()?;
-                let ground = r.color()?;
-                let distance = or(r.f()?, 0.0);
-                let decay = or(r.f()?, 2.0);
-                let angle = r.f()?;
-                let penumbra = or(r.f()?, 0.0);
-                let has_target = r.u()? != 0;
-                let target = r.v3()?;
+                let (color, ground) = (r.v3()?, r.v3()?);
+                let (position, target) = (r.v3()?, r.v3()?);
+                let (distance, angle, penumbra) = (r.f()?, r.f()?, r.f()?);
                 let casts = r.u()? != 0;
-                let size = r.f()?;
-                let width = or(r.f()?, 10.0);
-                let height = or(r.f()?, 10.0);
-                let t = Transform::read(&mut r)?;
-                if !(top.1 && !t.hidden) {
+                let (size, width, height) = (r.f()?, r.f()?, r.f()?);
+                if !top.1 {
                     continue;
                 }
-                let world = top.0 * t.local(&top.0, true);
                 let kind = match ty {
                     0 => LightKind::Ambient,
                     1 => LightKind::Hemisphere,
@@ -1077,26 +1121,38 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     4 => LightKind::Spot,
                     _ => LightKind::Area,
                 };
-                let scale = if matches!(kind, LightKind::Point | LightKind::Spot) { 4.0 * std::f32::consts::PI } else { 1.0 };
-                let (c, g) = if kind == LightKind::Hemisphere {
-                    (sky.map(linear_rgb).unwrap_or(Vec3::ONE), ground.map(linear_rgb).unwrap_or(Vec3::ONE))
-                } else {
-                    (color.map(linear_rgb).unwrap_or(Vec3::ONE), Vec3::ZERO)
+                // It is in its node's space, and as large there as all else.
+                let unit = Mat3::from_mat4(top.0).determinant().abs().cbrt();
+                let way = |v: Vec3| top.0.transform_vector3(v).normalize_or_zero();
+                let (at, to) = match kind {
+                    LightKind::Hemisphere => (way(Vec3::Y), Vec3::ZERO),
+                    LightKind::Directional => (way(position), Vec3::ZERO),
+                    _ => (top.0.transform_point3(position), top.0.transform_point3(target)),
+                };
+                let facing = look_rotation(at, to, Vec3::Y);
+                let (width, height) = (width * unit, height * unit);
+                let away = at.distance(to);
+                let (scale, measured) = match kind {
+                    LightKind::Point => (std::f32::consts::PI * unit * unit, unit * unit),
+                    LightKind::Spot => (std::f32::consts::PI * away * away, away * away),
+                    // As much as a white surface at the target sends back, facing its middle.
+                    LightKind::Area => (1.0 / rectangle_share(width, height, away).max(1e-7), 1.0),
+                    _ => (std::f32::consts::PI, 1.0),
                 };
                 scene.lights.push(Light {
                     kind,
-                    color: c * intensity * scale,
-                    ground: g * intensity,
-                    position: world.w_axis.truncate(),
-                    target: if has_target { target } else { Vec3::ZERO },
-                    distance,
-                    decay,
-                    angle: if angle.is_nan() { std::f32::consts::PI / 3.0 } else { angle.to_radians() },
+                    color: color * scale,
+                    measured: measured.max(1e-12),
+                    ground: ground * scale,
+                    position: at,
+                    target: to,
+                    distance: distance * unit,
+                    angle: angle.to_radians(),
                     penumbra,
                     shadow: if casts { Casts::Asked } else { Casts::No },
-                    size: or(size, if kind == LightKind::Directional { 2.0 } else { 0.1 }).max(0.0),
-                    half_width: rotation_of(&world) * Vec3::new(width * 0.5, 0.0, 0.0),
-                    half_height: rotation_of(&world) * Vec3::new(0.0, height * 0.5, 0.0),
+                    size: size.max(0.0) * if kind == LightKind::Directional { 1.0 } else { unit },
+                    half_width: facing * Vec3::new(width * 0.5, 0.0, 0.0),
+                    half_height: facing * Vec3::new(0.0, height * 0.5, 0.0),
                 });
             }
             4 => {
@@ -1104,12 +1160,17 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                 let shot = r.f()?;
                 let kind = if r.u()? == 1 { CameraKind::Orthographic } else { CameraKind::Perspective };
                 let t = Transform::read(&mut r)?;
-                let (fov, zoom, fh, near, far, distance) = (r.f()?, r.f()?, r.f()?, r.f()?, r.f()?, r.f()?);
+                let (fov, lens, sensor, f_stop) = (r.f()?, r.f()?, r.f()?, r.f()?);
+                let focus = if r.u()? == 1 { Focus::On(r.v3()?) } else { Focus::At(r.v3()?.x) };
+                let (fh, near, far, distance) = (r.f()?, r.f()?, r.f()?, r.f()?);
                 let camera = CameraDesc {
                     kind,
                     world: top.0 * t.local(&top.0, true),
-                    fov: or(fov, 50.0),
-                    zoom: or(zoom, 1.0),
+                    fov,
+                    lens: lens.max(0.1),
+                    sensor: sensor.max(0.1),
+                    f_stop,
+                    focus,
                     frustum_height: or(fh, 10.0),
                     near,
                     far,

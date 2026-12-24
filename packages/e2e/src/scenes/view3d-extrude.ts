@@ -13,7 +13,7 @@ export default scene((stage) => {
     stage.set({ fill: 'bg' });
     stage.add(
         el(Canvas3D, {
-            width: 640, height: 400, cornerRadius: 16, orbit: 60, elevation: 25, zoom: 7,
+            width: 640, height: 400, cornerRadius: 16, orbit: 60, elevation: 25, distance: 11,
             children: [
                 el(Extrude3D, {
                     x: -1.4,

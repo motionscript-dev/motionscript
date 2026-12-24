@@ -58,7 +58,7 @@ export default {
 | `xLabel`, `yLabel`, `zLabel` | `string` | `'x'`, `'y'`, `'z'` | A title at the positive end of each axis; `''` leaves it out |
 
 An `axes3d` is a [`canvas3d`](/docs/custom-node/graphics-3d/canvas3d) and takes
-all of its props: the camera (`orbit`, `elevation`, `zoom`, `fov`, `target`),
+all of its props: the camera (`orbit`, `elevation`, `distance`, `lens`, `target`),
 the `lights`, `fog` and `environment`, the render settings, and every [`rect`](/docs/components/basic/rect) prop, so `fill` is the
 backdrop behind the graph.
 
@@ -67,7 +67,7 @@ backdrop behind the graph.
 | Command | Args | Animates |
 |---|---|---|
 | `rangeTo` | `{ xRange?, yRange?, zRange? }` | The window of values shown; everything inside follows |
-| `orbitTo` | `{ orbit?, elevation?, zoom? }` | The default camera, from `canvas3d` |
+| `orbitTo` | `{ orbit?, elevation?, distance? }` | The default camera, from `canvas3d` |
 
 ```tsx
 { id: 'zoom', type: 'rangeTo', targetId: 'axes', at: 0, duration: 1,
@@ -107,7 +107,7 @@ backdrop behind the graph.
   default text style.
 - Give it a `width` and `height`. A `canvas3d` with none fills its parent.
 - The camera is the canvas's own: `orbitTo` swings it and `lookTo` moves its
-  `target`. `lights` replaces the default rig, and `lightTo` moves one light.
+  `target`. Colours are exact (`tone` is `'none'`) unless you set a `tone`. `lightTo` moves one of its `lights`.
 - Manim's `ThreeDAxes`; `move_camera` is `orbitTo`.
 - What goes inside: [`surfacePlot3d`](/docs/components/math/surface-plot3d),
   [`curvePlot3d`](/docs/components/math/curve-plot3d),

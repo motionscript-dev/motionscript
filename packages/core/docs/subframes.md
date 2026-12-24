@@ -8,7 +8,7 @@ ways:
 |---|---|---|
 | A time inside the open shutter | Motion blur | `StateEvaluator.stateAtSample` re-evaluates the clip there |
 | A fraction of a pixel | Antialiasing (and why `supersample` drops to 1 from 4 samples) | the 2D root transform; the 3D projection |
-| A point on the lens | Depth of field in 3D, instead of the `dof` post pass | the 3D view matrix (thin-lens shear) |
+| A point on the lens | Depth of field in 3D, instead of the preview's blur | the 3D view matrix (thin-lens shear) |
 | A point on a light's area | Soft shadows in 3D | each shadow-casting light's position |
 
 The code is `runtime/subframes.ts` (the sequence and which nodes shutter on
@@ -73,9 +73,10 @@ copies. A preview, and an export of one sample, still draws the velocity smear.
 ## 3D
 
 `Sample3D` (`render3d/src/sample.rs`) carries the pixel, lens and light points
-into the 3D renderer for one draw. While it is active the `dof` post pass is
-skipped (the lens points blur instead, with the same focus and aperture), the
+into the 3D renderer for one draw. While it is active the lens
+blur of a preview is skipped (the lens points blur instead, with the camera's own `focus` and `fStop`), the
 shadows are as sharp as their map (the light points move the light across its own
 `size`, so nothing is blurred twice), and the
 viewport's quad is counter-shifted so its texels stay on the pixel grid while
-the projection jitters. A `rect` area light casts no shadow and is not sampled.
+the projection jitters. A `softBox` casts no shadow and is not sampled. Samples are averaged after tone
+mapping ([why](../../renderer/docs/why.md#a-sampled-export-averages-finished-pictures)).

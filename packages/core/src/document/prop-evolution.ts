@@ -12,8 +12,8 @@ export interface PropEvolution {
     readonly renamed: Readonly<Record<string, string>>;
     /** Entry → why it is deprecated and what to use instead. It still works. */
     readonly deprecated: Readonly<Record<string, string>>;
-    /** A key that is no entry → what to write instead. A row setting one loses it. */
-    readonly removed: Readonly<Record<string, string>>;
+    /** A key that is no entry, or a value an entry no longer takes → what to write instead. A row setting one loses it. */
+    readonly removed: Readonly<Record<string, Removed>>;
     /**
      * Keyed by an old key from {@link renamed}, it converts only what was stored under that key (a unit change
      * rides on a rename); keyed by an entry, it runs on every stored value and must hand a current one back
@@ -21,6 +21,17 @@ export interface PropEvolution {
      * several old keys made together (each hook then answers the same).
      */
     readonly migrate: Readonly<Record<string, MigrateHook>>;
+}
+
+/** What to write instead, or a function that says it for a value that is no longer taken. */
+export type Removed = string | ((value: unknown) => string | undefined);
+
+/** @internal Why `props[key]` can't be set, or `undefined` where it can. */
+export function whyRemoved(removed: Readonly<Record<string, Removed>>, key: string, value: unknown): string | undefined {
+    if (value === undefined || !Object.hasOwn(removed, key)) return undefined;
+    const why = removed[key];
+    if (typeof why === "string") return why;
+    return typeof value === "function" || expressionOps.isSource(value) ? undefined : why(value);
 }
 
 export type MigrateHook = (value: unknown, row: Readonly<Record<string, unknown>>) => unknown;
@@ -109,9 +120,10 @@ export function applyPropEvolution(evolution: PropEvolution, props: Record<strin
 
     const removed: PropNote[] = [];
     for (const key in props) {
-        if (props[key] === undefined || !Object.hasOwn(evolution.removed, key)) continue;
+        const message = whyRemoved(evolution.removed, key, props[key]);
+        if (message === undefined) continue;
         delete write()[key];
-        removed.push({ prop: key, message: evolution.removed[key] });
+        removed.push({ prop: key, message });
     }
 
     for (const [key, message] of Object.entries(evolution.deprecated)) {

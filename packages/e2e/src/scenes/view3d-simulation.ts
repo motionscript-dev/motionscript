@@ -9,8 +9,8 @@ export default scene((stage) => {
     stage.variable('wind', 1);
     stage.add(
         el(Canvas3D, {
-            width: 960, height: 540, orbit: 80, elevation: 12, zoom: 7, fov: 40, tone: 'aces', shadows: true, post: [Post.bloom({ threshold: 1, strength: 0.4 })],
-            lights: [{ type: 'sky', intensity: 0.5, sky: '#dfe8ee', ground: '#3c4a5a' }, { type: 'sun', intensity: 2.4, orbit: 120, elevation: 40, shadow: true }],
+            width: 960, height: 540, orbit: 80, elevation: 12, distance: 7, fov: 40, post: [Post.bloom({ threshold: 1, strength: 0.4 })],
+            lights: [{ type: 'sky', intensity: 0.16, sky: '#dfe8ee', ground: '#3c4a5a' }, { type: 'sun', intensity: 0.76, orbit: 120, elevation: 40 }],
             children: [el(DriftingPuff, { wind: '=[wind]' as never })],
         }),
     );

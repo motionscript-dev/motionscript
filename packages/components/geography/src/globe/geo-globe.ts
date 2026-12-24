@@ -43,9 +43,10 @@ function sceneOf(s: GlobeValues, diameter: number): Scene3D | null {
     if (g3.ops().length === 0) return null
     const scene = new Scene3D().orthographic({ frustumHeight: 2, position: [0, 0, CAMERA_DISTANCE], lookAt: [0, 0, 0] })
     if (s.shading === "lit") {
-        scene
-            .light({ type: "ambient", intensity: 0.55, color: "#ffffff" })
-            .light({ type: "directional", intensity: 2.2, color: "#ffffff" }, { position: [-3, 4, 5] })
+        // Together 1, and no tone mapping, so a colour is the one it says where the light falls straight on it.
+        scene.tone({ mapping: "none" })
+            .light({ type: "ambient", intensity: 0.35 })
+            .light({ type: "sun", intensity: 0.65, orbit: 121, elevation: 34, shadow: false })
     }
     return scene.draw(g3)
 }

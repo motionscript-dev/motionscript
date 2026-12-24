@@ -86,20 +86,20 @@ describe('the geometry nodes', () => {
     // [node, the solid it records, what a bare node records beyond it]
     const cases: [string, () => Mesh3D, Solid][] = [
         ['Box3D', () => new Box3D(), Solid.box()],
-        ['Sphere3D', () => new Sphere3D(), Solid.sphere()],
+        ['Sphere3D', () => new Sphere3D(), Solid.sphere({ segments: [64, 32] })],
         ['Plane3D', () => new Plane3D(), Solid.plane()],
-        ['Cylinder3D', () => new Cylinder3D(), Solid.cylinder()],
-        ['Cone3D', () => new Cone3D(), Solid.cone()],
-        ['Torus3D', () => new Torus3D(), Solid.torus()],
+        ['Cylinder3D', () => new Cylinder3D(), Solid.cylinder({ segments: 64 })],
+        ['Cone3D', () => new Cone3D(), Solid.cone({ segments: 64 })],
+        ['Torus3D', () => new Torus3D(), Solid.torus({ segments: [32, 96] })],
         ['TorusKnot3D', () => new TorusKnot3D(), Solid.torusKnot()],
-        ['Circle3D', () => new Circle3D(), Solid.circle()],
-        ['Ring3D', () => new Ring3D(), Solid.ring()],
-        ['Capsule3D', () => new Capsule3D(), Solid.capsule()],
+        ['Circle3D', () => new Circle3D(), Solid.circle({ segments: 64 })],
+        ['Ring3D', () => new Ring3D(), Solid.ring({ segments: 64 })],
+        ['Capsule3D', () => new Capsule3D(), Solid.capsule({ segments: [64, 16] })],
         // The one node whose parameter has a default of its own.
         ['Polyhedron3D', () => new Polyhedron3D(), Solid.polyhedron({ shape: 'icosahedron' })],
     ];
 
-    it.each(cases)('%s records a bare shape when no parameter is set', (_name, make, expected) => {
+    it.each(cases)('%s records its shape, a round one smooth, when no parameter is set', (_name, make, expected) => {
         expect(meshOf(make()).geometry).toEqual(expected);
     });
 
@@ -157,9 +157,9 @@ describe('the geometry nodes', () => {
 
     it('rebuilds the geometry when a parameter changes: every parameter is a live prop', () => {
         const sphere = new Sphere3D({ radius: 1 });
-        expect(meshOf(sphere).geometry).toEqual(Solid.sphere({ radius: 1 }));
+        expect(meshOf(sphere).geometry).toEqual(Solid.sphere({ radius: 1, segments: [64, 32] }));
         sphere.set({ radius: 3 } as never);
-        expect(meshOf(sphere).geometry).toEqual(Solid.sphere({ radius: 3 }));
+        expect(meshOf(sphere).geometry).toEqual(Solid.sphere({ radius: 3, segments: [64, 32] }));
     });
 
     it('leaves the ends of every turned or swept shape open where `capped` is false', () => {
@@ -174,7 +174,7 @@ describe('the geometry nodes', () => {
 
     it('keeps the geometry parameters and the material shorthand apart', () => {
         const op = meshOf(new Cylinder3D({ radius: 2, fill: 'tomato', roughness: 0.2 }));
-        expect(op.geometry).toEqual(Solid.cylinder({ radius: 2 }));
+        expect(op.geometry).toEqual(Solid.cylinder({ radius: 2, segments: 64 }));
         expect(op.material).toMatchObject({ type: 'lit', roughness: 0.2, fill: 'tomato' });
         expect(op.material).not.toHaveProperty('radius');
     });

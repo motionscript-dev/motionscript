@@ -17,7 +17,7 @@ fn vs(@builtin(vertex_index) i: u32) -> Out {
 struct PostU {
     // width, height
     size: vec4<f32>,
-    // dof: focus, aperture, widest blur (px). outline: half thickness (id texels), id texels per pixel.
+    // dof: focus, blur for each |d - focus| / d as a share of the height, widest blur (px). outline: half thickness (id texels), id texels per pixel.
     a: vec4<f32>,
     // outline: the colour
     b: vec4<f32>,
@@ -39,19 +39,33 @@ fn blur_of(d: f32) -> f32 {
     return min(u.a.y * abs(d - u.a.x) / max(d, 1e-4) * u.size.y, u.a.z);
 }
 
+// How far from here a blur that touches this pixel can come from, found with a few looks around: too far only costs
+// samples that a nearer one would have made denser.
+fn widest_near(p: vec2<f32>, own: f32) -> f32 {
+    var widest = own;
+    for (var i = 1.0; i <= 24.0; i = i + 1.0) {
+        let r = sqrt(i / 24.0) * u.a.z;
+        let size = blur_of(at(vec2<i32>(p + vec2<f32>(cos(i * GOLDEN), sin(i * GOLDEN)) * r)));
+        if (size * 1.5 + 2.0 >= r) {
+            widest = max(widest, size);
+        }
+    }
+    return widest;
+}
+
 // Gathers over a disc (Gustafsson): a point counts where its own blur reaches here, and one behind never spreads over
 // something sharper in front of it.
-@fragment
-fn fs_dof(o: Out) -> @location(0) vec4<f32> {
+fn gathered(o: Out, share: f32, most: f32) -> vec4<f32> {
     let d = at(vec2<i32>(o.pos.xy));
     let own = blur_of(d);
     var color = textureSampleLevel(src, src_sampler, o.uv, 0.0);
-    var total = 1.0;
-    let widest = u.a.z;
+    let widest = widest_near(o.pos.xy, own) * share;
     if (widest < 0.5) {
         return color;
     }
-    let count = 160.0;
+    // One for each pixel of a small blur, and no more than `most` of a large one.
+    let count = ceil(min(widest * widest * 3.0 + 4.0, most));
+    var total = 1.0;
     for (var i = 1.0; i <= count; i = i + 1.0) {
         let r = sqrt(i / count) * widest;
         let a = i * GOLDEN;
@@ -66,6 +80,17 @@ fn fs_dof(o: Out) -> @location(0) vec4<f32> {
         total = total + 1.0;
     }
     return color / total;
+}
+
+@fragment
+fn fs_dof(o: Out) -> @location(0) vec4<f32> {
+    return gathered(o, 1.0, 64.0);
+}
+
+// Once more over what lies between two samples of the first, or a small bright thing shows as a disc of dots.
+@fragment
+fn fs_dof_fill(o: Out) -> @location(0) vec4<f32> {
+    return gathered(o, 0.15, 16.0);
 }
 
 // A line where two objects' ids meet, over the finished picture.

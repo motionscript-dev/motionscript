@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Geo, Gpu, Graphics3D, Mat, Scene3D, Solid, subframeSamples, type LightData3D, type Material3D, type Subframe } from "@motionscript/core";
-import { adapter, boards, lab, linear, most } from "./lab.js";
+import { adapter, boards, lab, linear, most, sunAt } from "./lab.js";
 
 /** What casts a shadow and what doesn't, and the light around it where the maps end. */
 
@@ -10,9 +10,12 @@ type Quality = "low" | "medium" | "high";
 const QUALITIES: Quality[] = ["low", "medium", "high"];
 const white = Mat.lit({ fill: "#ffffff", roughness: 1 });
 const flat: V3 = [-90, 0, 0];
-const sun = { type: "directional", intensity: 2, size: 2, shadow: true } as LightData3D;
-const lamp = { type: "point", intensity: 0.4, decay: 0, size: 0.1, shadow: true } as LightData3D;
-const spot = { type: "spot", intensity: 0.4, decay: 0, size: 0.1, angle: 55, shadow: true } as LightData3D;
+const sun = { type: "sun", intensity: 0.64, size: 2, shadow: true } as LightData3D;
+const lamp = { type: "lamp", intensity: 0.3, size: 0.1, shadow: true } as LightData3D;
+const spot = { type: "spot", intensity: 0.3, size: 0.1, angle: 55, shadow: true } as LightData3D;
+/** `light` at `at`, as strong at `target` as its intensity says, which a lamp's tells for a metre away. */
+const put = (light: LightData3D, at: V3, target: V3 = [0, 0, 0]) => (light.type === "sun" ? { ...light, ...sunAt(at) } : light.type === "spot" ? { ...light, position: at, target }
+    : { ...light, position: at, intensity: (light.intensity ?? 1) * at.reduce((sum, v, i) => sum + (v - target[i]!) ** 2, 0) }) as LightData3D;
 const off = (l: LightData3D) => ({ ...l, shadow: false }) as LightData3D;
 
 describe.skipIf(!adapter)("what casts a shadow", { timeout: 180_000 }, () => {
@@ -30,9 +33,9 @@ describe.skipIf(!adapter)("what casts a shadow", { timeout: 180_000 }, () => {
 
     it("blocks a lamp and a spot the same in one piece and in many", async () => {
         const thin = Mat.lit({ fill: "#ffffff", roughness: 1, faces: "both" });
-        const wall = (light: LightData3D, segments: number) => above(20, 16).shadows().light({ ...light, target: [2, 0, 0] } as LightData3D, { position: [0, 2, 0] })
+        const wall = (light: LightData3D, segments: number) => above(20, 16).shadows().light(put(light, [0, 2, 0], [2, 0, 0]))
             .draw(new Graphics3D().plane({ width: 20, height: 20, rotation: flat, material: white }).plane({ width: 16, height: 3, segments, position: [2, 1.5, 0], rotation: [0, 90, 0], material: thin }));
-        const plate = (light: LightData3D, segments: number) => above(1.5, 24).shadows().light({ ...light, target: [3, 0, 0] } as LightData3D, { position: [0, 3, 0] })
+        const plate = (light: LightData3D, segments: number) => above(1.5, 24).shadows().light(put(light, [0, 3, 0], [3, 0, 0]))
             .draw(new Graphics3D().plane({ width: 60, height: 60, rotation: flat, material: white }).plane({ width: 6, height: 6, segments, rotation: flat, position: [0, 2, 0], material: thin }));
         for (const light of [lamp, spot]) for (const scene of [wall, plate]) {
             const whole = Uint8Array.from(await one.draw(scene(light, 1)));
@@ -50,7 +53,7 @@ describe.skipIf(!adapter)("what casts a shadow", { timeout: 180_000 }, () => {
         const scene = (material: Material3D | null, light = lamp, shadow?: boolean) => {
             const g = stage();
             if (material) g.sphere({ radius: 0.2, position: [1, 2, 0.5], material, ...(shadow !== undefined && { shadow }) });
-            return from([0, 4, 6]).shadows().light({ ...light, target: [0, 0, 0] } as LightData3D, { position: [1, 2, 0.5] }).draw(g);
+            return from([0, 4, 6]).shadows().light(put(light, [1, 2, 0.5], [0, 0, 0])).draw(g);
         };
         // Below the bulb in the picture.
         const ground = (px: Uint8Array) => px.subarray(N * Math.round(N * 0.6) * 4);
@@ -66,7 +69,7 @@ describe.skipIf(!adapter)("what casts a shadow", { timeout: 180_000 }, () => {
         }
         // The bulb of one lamp still blocks another, and one copy of it only its own.
         const bulb = Mat.lit({ fill: "#fff6d0", shading: "unlit" });
-        const pair = (both: boolean, shadow?: boolean) => from([0, 6, 7]).shadows().light(lamp, { position: [-1.5, 1, 0] }).draw(
+        const pair = (both: boolean, shadow?: boolean) => from([0, 6, 7]).shadows().light(put(lamp, [-1.5, 1, 0])).draw(
             new Graphics3D().plane({ width: 20, height: 20, rotation: flat, material: white })
                 .instances(Solid.sphere({ radius: 0.3 }), bulb, [{ position: [-1.5, 1, 0] }, ...(both ? [{ position: [0, 0.6, 0] as V3 }] : [])], { transform: { shadow } }));
         const alone = Uint8Array.from(await one.draw(pair(false)));
@@ -77,7 +80,7 @@ describe.skipIf(!adapter)("what casts a shadow", { timeout: 180_000 }, () => {
     });
 
     it("lets the sun through a dome of sky, and not through a room", async () => {
-        const scene = (more?: (g: Graphics3D) => void) => { const g = stage(); more?.(g); return from([0, 3, 7]).shadows().light(sun, { position: [3, 5, 2] }).draw(g); };
+        const scene = (more?: (g: Graphics3D) => void) => { const g = stage(); more?.(g); return from([0, 3, 7]).shadows().light(put(sun, [3, 5, 2])).draw(g); };
         const bare = Uint8Array.from(await one.draw(scene()));
         const ground = bare[(Math.round(N * 0.75) * N + 20) * 4]!;
         const domes: Record<string, Material3D> = {
@@ -96,7 +99,7 @@ describe.skipIf(!adapter)("what casts a shadow", { timeout: 180_000 }, () => {
         // Lit walls all around keep the sun out, seen from inside or from both sides.
         for (const faces of ["back", "both"] as const) {
             const walls = Mat.lit({ fill: "#ffffff", roughness: 1, faces });
-            const px = await one.draw(from([0, 1.5, 4.5], [0, 1, 0]).shadows().light(sun, { position: [3, 1.2, 0] }).draw(new Graphics3D()
+            const px = await one.draw(from([0, 1.5, 4.5], [0, 1, 0]).shadows().light(put(sun, [3, 1.2, 0])).draw(new Graphics3D()
                 .plane({ width: 10, height: 10, rotation: flat, material: white })
                 .box({ width: 10, height: 6, depth: 10, position: [0, 2.99, 0], material: walls })));
             expect(px[(Math.round(N * 0.85) * N + N / 2) * 4], `a closed room, ${faces}`).toBeLessThan(5);
@@ -127,7 +130,7 @@ describe.skipIf(!adapter)("what casts a shadow", { timeout: 180_000 }, () => {
         const scene = (quality: Quality, ground: (g: Graphics3D) => void, light = sun) => {
             const g = new Graphics3D().box({ width: 0.4, height: 0.4, depth: 0.4, position: [0.4, 0.4, 0], material: white });
             ground(g);
-            return from([0, 0, 4], [0, 0, -1], 40).shadows({ quality }).light(light, { position: [1, 1, 4] }).draw(g);
+            return from([0, 0, 4], [0, 0, -1], 40).shadows({ quality }).light(put(light, [1, 1, 4])).draw(g);
         };
         const plain = (g: Graphics3D) => { g.plane({ width: 2, height: 2, position: [0, 0, -2], material: white }); };
         for (const quality of QUALITIES) {
@@ -148,7 +151,7 @@ describe.skipIf(!adapter)("what casts a shadow", { timeout: 180_000 }, () => {
     it("keeps a lamp's near shadows while something is parked far away", async () => {
         for (const [name, light, at] of LIT) {
             const shadowed = async (parked: number) => {
-                const scene = (l: LightData3D) => { const g = thing(); if (parked) g.box({ position: [0, -parked, 0], material: white }); return from([0, 1.6, 2.6], [0, 0.2, 0], 40).shadows().light(l, { position: at }).draw(g); };
+                const scene = (l: LightData3D) => { const g = thing(); if (parked) g.box({ position: [0, -parked, 0], material: white }); return from([0, 1.6, 2.6], [0, 0.2, 0], 40).shadows().light(put(l, at)).draw(g); };
                 return darker(Uint8Array.from(await one.draw(scene(light))), await one.draw(scene(off(light))));
             };
             const alone = await shadowed(0);
@@ -158,7 +161,7 @@ describe.skipIf(!adapter)("what casts a shadow", { timeout: 180_000 }, () => {
     });
 
     it("leaves out a mesh that is nowhere, and says so", async () => {
-        const scene = (x: number | null, light = sun) => { const g = thing(); if (x !== null) g.sphere({ radius: 0.1, position: [x, 0.1, 0], material: white }); return from([0, 1.6, 2.6], [0, 0.2, 0], 40).shadows().light(light, { position: [4, 5, 2] }).draw(g); };
+        const scene = (x: number | null, light = sun) => { const g = thing(); if (x !== null) g.sphere({ radius: 0.1, position: [x, 0.1, 0], material: white }); return from([0, 1.6, 2.6], [0, 0.2, 0], 40).shadows().light(put(light, [4, 5, 2])).draw(g); };
         const right = Uint8Array.from(await one.draw(scene(null)));
         for (const x of [NaN, Infinity]) {
             expect(most(right, await one.draw(scene(x))), `${x}`).toBe(0);
@@ -167,9 +170,9 @@ describe.skipIf(!adapter)("what casts a shadow", { timeout: 180_000 }, () => {
     });
 
     it("takes a `shadow` it doesn't know as none said, and says so", async () => {
-        const scene = (mesh: unknown, light: unknown) => from([0, 1.6, 2.6], [0, 0.2, 0], 40).shadows().light({ ...sun, shadow: light } as LightData3D, { position: [4, 5, 2] })
+        const scene = (mesh: unknown, light: unknown) => from([0, 1.6, 2.6], [0, 0.2, 0], 40).shadows().light(put({ ...sun, shadow: light } as LightData3D, [4, 5, 2]))
             .draw(new Graphics3D().plane({ width: 8, height: 8, rotation: flat, material: white }).box({ width: 0.3, height: 0.3, depth: 0.3, position: [0, 0.15, 0], material: white, ...(mesh !== undefined && { shadow: mesh as boolean }) }));
-        const casts = Uint8Array.from(await one.draw(scene(undefined, true))), none = Uint8Array.from(await one.draw(scene(undefined, undefined)));
+        const casts = Uint8Array.from(await one.draw(scene(undefined, true))), none = Uint8Array.from(await one.draw(scene(undefined, false)));
         expect(messages()).toEqual([]);
         expect(darker(casts, none)).toBeGreaterThan(200);
         for (const wrong of [{ softness: 0.5 }, "yes", 1]) {
@@ -187,10 +190,10 @@ describe.skipIf(!adapter)("what casts a shadow", { timeout: 180_000 }, () => {
 
     it("gives no place to a light with nothing to show", async () => {
         const scene = (useless: boolean) => {
-            const s = from([0, 1.6, 2.6], [0, 0.2, 0], 40).shadows();
-            // It stands where it looks, so it shines no way.
-            if (useless) s.light({ ...sun, intensity: 9 } as LightData3D, { position: [0, 0, 0] });
-            for (let i = 0; i < 4; i++) s.light({ type: "spot", intensity: 0.1 + i * 0.02, decay: 0, angle: 40, size: 0.05, shadow: true, target: [0, 0, 0] } as LightData3D, { position: [Math.cos(i) * 2, 2, Math.sin(i) * 2] });
+            // Looks away from all that can be in a sun's shadow.
+            const s = from([0, 1.6, 2.6], [0, 3, 6], 40).shadows();
+            if (useless) s.light(put({ ...sun, intensity: 9 } as LightData3D, [4, 5, 2]));
+            for (let i = 0; i < 4; i++) s.light({ type: "spot", intensity: 0.1 + i * 0.02, angle: 40, size: 0.05, shadow: true, target: [0, 0, 0], position: [Math.cos(i) * 2, 2, Math.sin(i) * 2] });
             return s.draw(thing());
         };
         for (const useless of [false, true]) {
@@ -213,7 +216,7 @@ describe.skipIf(!adapter)("what casts a shadow", { timeout: 180_000 }, () => {
             return { type: "buffer" as const, position: Float32Array.from(position), normal: Float32Array.from(normal), index: Uint32Array.from(index), staticData: true };
         };
         const low = { width: 0.5, height: 0.08, depth: 0.5, position: [1, 0.04, 0.6] as V3, material: white };
-        const scene = (mesh: ReturnType<typeof slab>, light = sun) => { const s = from([0.4, 2.2, 3.6], [0.7, 0.1, 0.4], 25); return (light === sun ? s.shadows() : s).light(light, { position: [3, 3, 1] }).draw(new Graphics3D().mesh(mesh, white).box(low)); };
+        const scene = (mesh: ReturnType<typeof slab>, light = sun) => { const s = from([0.4, 2.2, 3.6], [0.7, 0.1, 0.4], 25); return (light === sun ? s.shadows() : s).light(put(light, [3, 3, 1])).draw(new Graphics3D().mesh(mesh, white).box(low)); };
         const fine = Uint8Array.from(await one.draw(scene(slab(2, 64))));
         expect(darker(fine, await one.draw(scene(slab(2, 64), off(sun))))).toBeGreaterThan(50);
         for (const rows of [16, 12]) {
@@ -230,7 +233,7 @@ describe.skipIf(!adapter)("what casts a shadow", { timeout: 180_000 }, () => {
         const scene = (x: number) => {
             const g = new Graphics3D().plane({ width: 60, height: 60, rotation: flat, material: white }).box({ width: 0.02, height: 0.02, depth: 0.02, position: [x, 2.9, 6.3], material: white });
             for (let i = -3; i <= 3; i++) g.box({ width: 0.12, height: 1 + 0.1 * i, depth: 0.12, position: [i * 0.8, 0.5, -(i % 3) * 0.7], rotation: [0, i * 17, 0], material: white });
-            return from([0, 3, 7], [0, 0.3, 0], 40).shadows().light(sun, { position: [3, 5, 2] }).draw(g);
+            return from([0, 3, 7], [0, 0.3, 0], 40).shadows().light(put(sun, [3, 5, 2])).draw(g);
         };
         const below = (a: Uint8Array) => Uint8Array.from(a.subarray(N * Math.round(N * 0.35) * 4));
         const without = below(await one.draw(scene(-5)));
@@ -256,7 +259,7 @@ describe.skipIf(!adapter)("a wide light's shadow", { timeout: 180_000 }, () => {
         for (const x of [-1.1, 1.1]) for (const z of [-0.6, 0.6]) g.box({ width: 0.06, height: 1, depth: 0.06, position: [x, 0.5, z], material: white });
         for (const quality of ["medium", "high"] as const) {
             const scene = () => new Scene3D().perspective({ position: [0, 3, 6.5], target: [0, 0.4, 0], fov: 42 }).tone({ mapping: "none" }).shadows({ quality })
-                .light({ type: "spot", intensity: 6, angle: 55, size: 0.5, penumbra: 0.2, shadow: true, target: [0, 0, 0] } as LightData3D, { position: [2, 3, 1] }).draw(g);
+                .light({ type: "spot", intensity: 0.136, angle: 55, size: 0.5, penumbra: 0.2, shadow: true, target: [0, 0, 0], position: [2, 3, 1] }).draw(g);
             const right = await exported(one, size, scene, 64), drawn = await one.draw(scene());
             // Lit where nothing of the light is seen from: right along the edges one pixel is, and next to none two pixels in.
             let edge = 0, inside = 0;
@@ -277,7 +280,7 @@ describe.skipIf(!adapter)("a wide light's shadow", { timeout: 180_000 }, () => {
         for (const width of [0.5, 1, 1.5]) {
             // Dim enough that no white is cut off.
             const scene = (shadow: boolean) => new Scene3D().orthographic({ position: [-1, 1, 0], target: [-1, 0, 0], up: [0, 0, -1], frustumHeight: 6, near: 0.01, far: 5 } as never).tone({ mapping: "none" }).shadows()
-                .light({ ...lamp, intensity: 0.2, size: width, shadow } as LightData3D, { position: [2, 3, 1] })
+                .light(put({ ...lamp, size: width, shadow } as LightData3D, [2, 3, 1]))
                 .draw(new Graphics3D().plane({ width: 30, height: 30, rotation: flat, material: white }).box({ width: 2.4, height: 0.02, depth: 1.4, position: [0, 1.04, 0], material: white }));
             const lit = Float32Array.from(await one.draw(scene(false))).filter((_, i) => i % 4 === 0).map(linear);
             const preview = Float32Array.from(await one.draw(scene(true))).filter((_, i) => i % 4 === 0).map(linear), right = await exported(one, size, () => scene(true), 64);

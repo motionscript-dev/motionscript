@@ -1,10 +1,9 @@
-import { STAGE_ENVIRONMENT_FIELDS, STAGE_ENVIRONMENT_TYPES, STAGE_POST_FIELDS, STAGE_POST_TYPES } from "@/components/modules/stage-kinds3d";
-import { STUDIO_LAYOUT_NAMES } from "@/render3d/studio";
 import { isEaseCurve } from "@/tween/ease/curve";
 import { EASE_KINDS } from "@/tween/ease/spec";
 import { expressionOps } from "./expression/ops";
 import { DOCUMENT_FORMAT_VERSION } from "./migrate";
 import type { Registry } from "./registry";
+import { checkStageProps, STAGE_KINDS } from "./stage-issues";
 import type {
     AudioDocument,
     ClipDocument,
@@ -24,7 +23,7 @@ import { effectiveSpanIn } from "./types";
  * class checks those where applied): what spans rows, i.e. that a parent exists, the tree has no cycle, and a
  * command's target is present when it runs. Audio rows are the exception: a ramp or transition is JSON their
  * nodes read unchecked, and one a device cannot schedule fails long after the document was accepted. So are a 3D
- * stage's `environment` and `post`: a kind or field the renderer does not know is dropped without a word.
+ * stage's lens, lights, fog, `environment` and `post`: a kind or field the renderer does not know is dropped without a word.
  */
 
 export interface ValidationIssue {
@@ -145,112 +144,6 @@ function checkAudioProps(type: string, props: Record<string, unknown>, path: str
     }
     checkTransition(props.transitionIn, `${path}.transitionIn`, issues);
     checkTransition(props.transitionOut, `${path}.transitionOut`, issues);
-}
-
-/** The props a 3D stage reads as one JSON entry each, by the kind its type describes them as. */
-const STAGE_KINDS = { environment: "environment3d", post: "post3d" } as const;
-
-function checkStageItem(
-    item: unknown,
-    path: string,
-    what: string,
-    types: readonly string[],
-    fields: Readonly<Record<string, readonly string[]>>,
-    issues: ValidationIssue[],
-): void {
-    if (isPlainObject(item) && item.preset === "studio" && what === "environment") {
-        issues.push({ path: `${path}.preset`, message: 'an environment has no "preset" any more: write { type: "studio" }.' });
-        return;
-    }
-    if (!isPlainObject(item) || typeof item.type !== "string") {
-        issues.push({ path, message: `${what} must be an object with a \`type\`: one of ${types.join(", ")}.` });
-        return;
-    }
-    if (!types.includes(item.type)) {
-        issues.push({ path: `${path}.type`, message: `${what} type must be one of ${types.join(", ")} (got ${JSON.stringify(item.type)}).` });
-        return;
-    }
-    const own = fields[item.type] ?? [];
-    for (const [field, value] of Object.entries(item)) {
-        if (field === "type" || field === "params" || value === undefined) continue;
-        if (own.includes(field) && expressionOps.isSource(value)) continue;
-        if (!own.includes(field)) {
-            issues.push({ path: `${path}.${field}`, message: `a ${item.type} ${what} has no "${field}": it takes ${own.join(", ") || "nothing else"}.` });
-        } else if (["intensity", "rotation", "blur", "strength", "radius", "threshold", "focus", "aperture", "maxBlur", "thickness"].includes(field) && (typeof value !== "number" || !Number.isFinite(value))) {
-            issues.push({ path: `${path}.${field}`, message: `${field} must be a finite number (got ${JSON.stringify(value)}).` });
-        } else if (field === "layout" && !STUDIO_LAYOUT_NAMES.includes(value as never)) {
-            issues.push({ path: `${path}.layout`, message: `a studio's layout must be one of ${STUDIO_LAYOUT_NAMES.join(", ")} (got ${JSON.stringify(value)}).` });
-        } else if (field === "panels") {
-            checkStudioPanels(value, `${path}.panels`, issues);
-        } else if ((field === "floor" || field === "backdrop") && !isColor(value)) {
-            issues.push({ path: `${path}.${field}`, message: `a studio's ${field} must be ${A_COLOR} (got ${JSON.stringify(value)}).` });
-        } else if ((field === "sun" || field === "background") && typeof value !== "boolean") {
-            issues.push({ path: `${path}.${field}`, message: `${field} must be true or false (got ${JSON.stringify(value)}).` });
-        }
-    }
-}
-
-const A_COLOR = "a colour: a CSS string, or [r, g, b, a] of 0 to 1";
-
-function isColor(value: unknown): boolean {
-    return typeof value === "string" || (Array.isArray(value) && value.length === 4 && value.every(Number.isFinite));
-}
-
-function isVector3(value: unknown): boolean {
-    const isAxis = (v: unknown) => Number.isFinite(v) || expressionOps.isSource(v);
-    if (Array.isArray(value)) return value.length === 3 && value.every(isAxis);
-    return isAxis(value) || (isPlainObject(value) && ["x", "y", "z"].every((axis) => isAxis(value[axis])));
-}
-
-const PANEL_FIELDS = ["position", "width", "height", "color", "intensity", "softness"];
-
-function checkStudioPanels(panels: unknown, path: string, issues: ValidationIssue[]): void {
-    if (!Array.isArray(panels)) {
-        issues.push({ path, message: "panels must be a list of a studio's lights." });
-        return;
-    }
-    panels.forEach((panel: unknown, i) => {
-        const at = `${path}[${i}]`;
-        if (!isPlainObject(panel)) {
-            issues.push({ path: at, message: "a panel must be an object with a `position`, a `width` and a `height`." });
-            return;
-        }
-        if (!isVector3(panel.position)) {
-            issues.push({ path: `${at}.position`, message: `a panel needs a position, [x, y, z] (got ${JSON.stringify(panel.position)}).` });
-        }
-        if (panel.color !== undefined && !isColor(panel.color)) {
-            issues.push({ path: `${at}.color`, message: `a panel's color must be ${A_COLOR} (got ${JSON.stringify(panel.color)}).` });
-        }
-        for (const field of Object.keys(panel)) {
-            if (!PANEL_FIELDS.includes(field)) issues.push({ path: `${at}.${field}`, message: `a panel has no "${field}": it takes ${PANEL_FIELDS.join(", ")}.` });
-        }
-        for (const field of ["width", "height", "intensity", "softness"]) {
-            const value = panel[field], needed = field === "width" || field === "height", most = field === "softness" ? 1 : Infinity;
-            if (value === undefined ? needed : !expressionOps.isSource(value) && (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > most)) {
-                issues.push({ path: `${at}.${field}`, message: `a panel's ${field} must be a number, ${field === "softness" ? "0 to 1" : "0 or more"} (got ${JSON.stringify(value)}).` });
-            }
-        }
-    });
-}
-
-/**
- * A 3D stage's `environment` (one kind of surroundings, or the older fill list) and `post` (a pass or a list of
- * passes), checked against the kinds the renderer draws.
- */
-function checkStageProps(props: Record<string, unknown>, kinds: Readonly<Record<string, string>>, path: string, issues: ValidationIssue[]): void {
-    for (const [prop, kind] of Object.entries(kinds)) {
-        const value = props[prop];
-        if (value === undefined || value === null) continue;
-        const at = `${path}.${prop}`;
-        if (kind === "environment3d") {
-            // A fill list (an image fill's picture) is the older form, and a fill is checked where it is applied.
-            if (Array.isArray(value) || (isPlainObject(value) && typeof value.type === "string" && !STAGE_ENVIRONMENT_TYPES.includes(value.type as never) && /fill|gradient|solid|color/i.test(value.type))) continue;
-            checkStageItem(value, at, "environment", STAGE_ENVIRONMENT_TYPES, STAGE_ENVIRONMENT_FIELDS, issues);
-        } else if (kind === "post3d") {
-            const list = Array.isArray(value) ? value : [value];
-            list.forEach((pass: unknown, i: number) => checkStageItem(pass, Array.isArray(value) ? `${at}[${i}]` : at, "post pass", STAGE_POST_TYPES, STAGE_POST_FIELDS, issues));
-        }
-    }
 }
 
 function checkLoop(loop: unknown, path: string, issues: ValidationIssue[]): void {

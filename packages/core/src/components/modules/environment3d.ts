@@ -1,6 +1,3 @@
-import type { Fill } from "@/attributes/shape/fill/chain";
-import { fillOps } from "@/attributes/shape/fill/registry";
-import type { FillResolved } from "@/attributes/shape/fill/union";
 import type { Type } from "@/components/factory/api";
 import { Types } from "@/components/factory/types";
 import { hasSource, lerpStageShader, resolveStageShader, shaderOptions, type StageShader3D, type StageShaderResolved3D } from "@/components/modules/shader3d";
@@ -11,11 +8,11 @@ import { lerpStudio3D, studioData3D, type StudioOptions3D } from "@/render3d/stu
 import { STAGE_ENVIRONMENT_TYPES } from "./stage-kinds3d";
 
 /**
- * A 3D stage's surroundings as one entry: what lights it from every side, and may be seen behind it. A fill list is
- * the older form: an image fill's picture.
+ * A 3D stage's surroundings as one entry: what lights it from every side, and may be seen behind it. Unset, it is the
+ * photo studio, alone or as a dim fill beside the stage's lights ({@link defaultEnvironment3D}).
  */
 
-/** What every kind says: the light it gives, its turn about the vertical axis in **degrees**, and whether (and how blurred) it shows behind the scene. */
+/** What every kind says: the light it gives (1; a studio 0.35 beside lights of the scene's own), its turn about the vertical axis in **degrees**, and whether (and how blurred) it shows behind the scene. */
 interface EnvironmentCommon3D {
     intensity?: number;
     rotation?: number;
@@ -41,7 +38,12 @@ export interface ShaderEnvironment3D extends EnvironmentCommon3D, StageShader3D 
     type: "shader";
 }
 
-export type StageEnvironment3D = StudioEnvironment3D | ImageEnvironment3D | ShaderEnvironment3D;
+/** Nothing all around: only the lights light the scene, and metal has nothing to show. */
+export interface NoEnvironment3D {
+    type: "none";
+}
+
+export type StageEnvironment3D = StudioEnvironment3D | ImageEnvironment3D | ShaderEnvironment3D | NoEnvironment3D;
 export type StageEnvironmentType3D = StageEnvironment3D["type"];
 
 export { STAGE_ENVIRONMENT_TYPES } from "./stage-kinds3d";
@@ -49,11 +51,15 @@ export { STAGE_ENVIRONMENT_TYPES } from "./stage-kinds3d";
 /** What every environment starts as. */
 export const STAGE_ENVIRONMENT_DEFAULTS: Readonly<Required<EnvironmentCommon3D>> = { intensity: 1, rotation: 0, background: false, blur: 0 };
 
-type ResolvedCommon = Required<EnvironmentCommon3D>;
+type ResolvedCommon = Required<EnvironmentCommon3D> & {
+    /** How far its `intensity` was said: 0 for a studio that says none, which is dimmed beside lights, 1 (the default) as bright as written. */
+    own?: number;
+};
 export type StageEnvironmentResolved3D =
     | (ResolvedCommon & StudioOptions3D & { type: "studio" })
     | (ResolvedCommon & { type: "image"; src?: string; sun?: boolean })
-    | (ResolvedCommon & StageShaderResolved3D & { type: "shader" });
+    | (ResolvedCommon & StageShaderResolved3D & { type: "shader" })
+    | (ResolvedCommon & NoEnvironment3D);
 
 /** One environment giving way to another: only a tween's value, never written. */
 interface EnvironmentBlend3D {
@@ -63,8 +69,8 @@ interface EnvironmentBlend3D {
     amount: number;
 }
 
-/** An environment entry's value: the older fill list, one kind of surroundings, or two as one becomes the other. */
-export type EnvironmentEntryValue3D = FillResolved[] | StageEnvironmentResolved3D | EnvironmentBlend3D;
+/** An environment entry's value: one kind of surroundings, two as one becomes the other, or unset. */
+export type EnvironmentEntryValue3D = StageEnvironmentResolved3D | EnvironmentBlend3D | undefined;
 
 export function isStageEnvironment(value: unknown): value is StageEnvironment3D {
     return typeof value === "object" && value !== null && (STAGE_ENVIRONMENT_TYPES as readonly unknown[]).includes((value as { type?: unknown }).type);
@@ -78,7 +84,9 @@ function isBlend(value: unknown): value is EnvironmentBlend3D {
 export function resolveEnvironment(value: StageEnvironment3D | EnvironmentBlend3D): StageEnvironmentResolved3D | EnvironmentBlend3D {
     if (value.type === "blend") return value;
     const own = value.type === "shader" ? resolveStageShader(value) : value;
-    return { ...STAGE_ENVIRONMENT_DEFAULTS, ...own } as StageEnvironmentResolved3D;
+    // A studio is there to light the scene; a picture or a sky is a place, as bright as it is.
+    const unsaid = value.type === "studio" && value.intensity === undefined;
+    return { ...STAGE_ENVIRONMENT_DEFAULTS, ...(unsaid && { own: 0 }), ...own } as StageEnvironmentResolved3D;
 }
 
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -97,13 +105,16 @@ function lerpSource(from: StageEnvironmentResolved3D, to: StageEnvironmentResolv
     return null;
 }
 
+/** What an unset environment is to a tween: the studio it stands for. */
+const STUDIO: StageEnvironmentResolved3D = { ...STAGE_ENVIRONMENT_DEFAULTS, type: "studio", own: 0 };
+
 /** Light, turn and blur blend; two sources cross over, and one from or to none dims. */
-export function lerpEnvironment(from: EnvironmentEntryValue3D, to: EnvironmentEntryValue3D, t: number): EnvironmentEntryValue3D {
-    if (Array.isArray(from) && Array.isArray(to)) return fillOps.lerp(from, to, t);
-    if (Array.isArray(from)) return from.length === 0 && !Array.isArray(to) ? dimmed(to, t) : t < 1 ? from : to;
-    if (Array.isArray(to)) return to.length === 0 && t < 1 ? dimmed(from, 1 - t) : t < 1 ? from : to;
-    if (t <= 0) return from;
-    if (t >= 1) return to;
+export function lerpEnvironment(start: EnvironmentEntryValue3D, end: EnvironmentEntryValue3D, t: number): EnvironmentEntryValue3D {
+    if (t <= 0) return start;
+    if (t >= 1 || (start === undefined && end === undefined)) return end;
+    const from = start ?? STUDIO, to = end ?? STUDIO;
+    if (from.type === "none") return to.type === "none" ? to : dimmed(to, t);
+    if (to.type === "none") return dimmed(from, 1 - t);
     // A change cut off by another goes on from whichever it was nearer to.
     const a = settled(from), b = settled(to);
     const source = lerpSource(a, b, t);
@@ -113,6 +124,7 @@ export function lerpEnvironment(from: EnvironmentEntryValue3D, to: EnvironmentEn
         intensity: mix(a.intensity, b.intensity, t),
         rotation: mix(a.rotation, b.rotation, t),
         blur: mix(a.blur, b.blur, t),
+        own: mix(a.own ?? 1, b.own ?? 1, t),
         background: a.background,
     };
 }
@@ -125,10 +137,10 @@ function dimmed(value: StageEnvironmentResolved3D | EnvironmentBlend3D, by: numb
     return value.type === "blend" ? { ...value, from: dimmed(value.from, by) as StageEnvironmentResolved3D, to: dimmed(value.to, by) as StageEnvironmentResolved3D } : { ...value, intensity: value.intensity * by };
 }
 
-/** The `environment` entry: none by default. */
-export function environmentEntry(): Type<Fill | StageEnvironment3D, EnvironmentEntryValue3D> {
-    return Types.custom<Fill | StageEnvironment3D, EnvironmentEntryValue3D>([] as unknown as Fill, {
-        resolve: (value) => (isStageEnvironment(value) || isBlend(value) ? resolveEnvironment(value) : fillOps.resolve(value as Fill)),
+/** The `environment` entry: the studio while unset. */
+export function environmentEntry(): Type<StageEnvironment3D | undefined, EnvironmentEntryValue3D> {
+    return Types.custom<StageEnvironment3D | undefined, EnvironmentEntryValue3D>(undefined, {
+        resolve: (value) => (isStageEnvironment(value) || isBlend(value) ? resolveEnvironment(value) : undefined),
         lerp: lerpEnvironment,
         kind: "environment3d",
     });
@@ -143,32 +155,34 @@ export const environmentTo = {
     },
 } as const;
 
-/** `environment` with `fields` moved by `t`; a fill list stays. */
-export function environmentToFrame(environment: EnvironmentEntryValue3D, fields: Readonly<Record<string, unknown>>, t: number): FillResolved[] | StageEnvironmentResolved3D {
-    if (Array.isArray(environment)) return environment;
+/** `environment` with `fields` moved by `t`. */
+export function environmentToFrame(written: EnvironmentEntryValue3D, fields: Readonly<Record<string, unknown>>, t: number): StageEnvironmentResolved3D {
+    const environment = written ?? STUDIO;
     const given = Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
+    if (given.intensity !== undefined) given.own = 1;
     const moved = (of: StageEnvironmentResolved3D) => lerpEnvironment(of, { ...of, ...given } as StageEnvironmentResolved3D, t) as StageEnvironmentResolved3D;
     if (environment.type !== "blend") return moved(environment);
     // What a frame of a command holds is typed as what a document may; `resolve` lets a blend through.
     return { ...environment, from: moved(environment.from), to: moved(environment.to) } as unknown as StageEnvironmentResolved3D;
 }
 
-/** The scene's environment, or `undefined` for none. */
-export function environmentData(environment: EnvironmentEntryValue3D | undefined): EnvironmentData3D | undefined {
-    if (environment === undefined) return undefined;
-    if (Array.isArray(environment)) {
-        const picture = environment.find((layer) => (layer as { type?: string } | null)?.type === "image") as { src?: string } | undefined;
-        return picture?.src ? { src: picture.src } : undefined;
-    }
-    if (environment.type === "blend") {
-        const { from, to, amount } = environment;
-        const [a, b] = [environmentData(from), environmentData(to)];
-        if (!a || !b) return environmentData(a ? { ...from, intensity: from.intensity * (1 - amount) } : { ...to, intensity: to.intensity * amount });
+/** How much of the studio is left beside a scene's own lights: enough that metal has something to show and no shadow is black. */
+const FILL = 0.35;
+
+/** The scene's environment, or `undefined` for none. Unset it is the product studio, dimmed as `lit` (0 to 1) says the scene has lights of its own. */
+export function environmentData(environment: EnvironmentEntryValue3D, lit = 0): EnvironmentData3D | undefined {
+    const value = environment ?? STUDIO;
+    if (value.type === "none") return undefined;
+    if (value.type === "blend") {
+        const { from, to, amount } = value;
+        const [a, b] = [environmentData(from, lit), environmentData(to, lit)];
+        if (!a || !b) return environmentData(a ? { ...from, intensity: from.intensity * (1 - amount) } : { ...to, intensity: to.intensity * amount }, lit);
         return { ...b, background: from.background, blur: mix(from.blur, to.blur, amount), blend: { from: a, amount } };
     }
-    const { intensity, rotation, background, blur } = environment;
+    const { rotation, background, blur, own = 1 } = value;
+    const intensity = value.intensity * mix(1, FILL, lit * (1 - own));
     const common: EnvironmentData3D = { intensity, background, blur, ...(rotation ? { rotation: [0, rotation, 0] as const } : {}) };
-    if (environment.type === "studio") return { studio: studioData3D(environment), ...common };
-    if (environment.type === "image") return environment.src ? { src: environment.src, ...(environment.sun ? { sun: true } : {}), ...common } : undefined;
-    return hasSource(environment) ? { shader: shaderSource3D("environment", environment.source, shaderOptions(environment)), ...common } : undefined;
+    if (value.type === "studio") return { studio: studioData3D(value), ...common };
+    if (value.type === "image") return value.src ? { src: value.src, ...(value.sun ? { sun: true } : {}), ...common } : undefined;
+    return hasSource(value) ? { shader: shaderSource3D("environment", value.source, shaderOptions(value)), ...common } : undefined;
 }

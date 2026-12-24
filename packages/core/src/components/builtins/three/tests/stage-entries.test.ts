@@ -20,38 +20,49 @@ const AIR = 'fn medium(in: VolumeIn) -> Medium { return new_medium(in); }';
 const SKY = 'fn sky(dir: vec3f) -> vec3f { return dir; }';
 
 describe('fog', () => {
-    it('reads a fill list as it always has', () => {
-        expect(scene({ fog: '#ff0000', fogNear: 2, fogFar: 9 }).fogDescriptor()).toEqual({ color: parseColor('#ff0000'), near: 2, far: 9 });
-        expect(scene({ fogNear: 2 }).fogDescriptor()).toBeNull();
+    it('is an object of a kind, and names it to what engine 1 took', () => {
+        expect(() => scene({ fog: '#ff0000' })).toThrow(/`fog`: the fog is an object with a `type`/);
+        expect(() => scene({ fogNear: 2 })).toThrow('has no `fogNear`: it is the `near` of a fog');
+        expect(scene({}).fogDescriptor()).toBeNull();
     });
 
-    it('thickens over a distance, or by a density', () => {
-        expect(scene({ fog: { type: 'distance', color: '#ff0000' } }).fogDescriptor()).toEqual({ color: parseColor('#ff0000'), near: 8, far: 30 });
+    it('thickens over a distance, or by a density, and follows how far off the scene is', () => {
+        expect(scene({ fog: { type: 'distance', color: '#ff0000' } }).fogDescriptor()).toEqual({ color: parseColor('#ff0000'), near: 8, far: 32 });
+        expect(scene({ distance: 80, fog: { type: 'distance' } }).fogDescriptor()).toMatchObject({ near: 80, far: 320 });
         expect(scene({ fog: { type: 'thick', color: '#ff0000', density: 0.2 } }).fogDescriptor()).toEqual({ color: parseColor('#ff0000'), density: 0.2 });
         expect(scene({ fog: { type: 'thick', density: 0 } }).fogDescriptor()).toBeNull();
     });
 
     it('takes the background where it names no colour', () => {
-        expect(scene({ fill: '#00ff00', fog: { type: 'thick' } }).fogDescriptor()).toEqual({ color: parseColor('#00ff00'), density: 0.05 });
+        expect(scene({ fill: '#00ff00', fog: { type: 'thick' } }).fogDescriptor()).toEqual({ color: parseColor('#00ff00'), density: expect.closeTo(0.0504, 4) });
     });
 
     it('is a volume with a source, and nothing without one', () => {
         const fog = scene({ fog: { type: 'volume', source: AIR, uniforms: { amount: 2 }, textures: [{ name: 'noise', src: 'n.png' }] } }).fogDescriptor();
-        expect(fog).toMatchObject({ steps: 48, reach: 200, shader: { source: AIR, language: 'wgsl', uniforms: { amount: 2 }, textures: { noise: 'n.png' } } });
+        expect(fog).toMatchObject({ steps: 48, shader: { source: AIR, language: 'wgsl', uniforms: { amount: 2 }, textures: { noise: 'n.png' } } });
         expect(scene({ fog: { type: 'volume', source: ' ' } }).fogDescriptor()).toBeNull();
     });
 
     it('moves only the fields given, and only those its kind has', () => {
         const fog: FogEntryValue3D = { type: 'distance', near: 0, far: 10 };
         expect(fogToFrame(fog, { far: 30, density: 4 }, 0.5)).toMatchObject({ type: 'distance', near: 0, far: 20 });
-        expect(fogToFrame([], { far: 30 }, 0.5)).toEqual([]);
+        expect(fogToFrame({ type: 'none' }, { far: 30 }, 0.5)).toEqual({ type: 'none' });
     });
 });
 
 describe('environment', () => {
-    it('reads a fill list as an image, as it always has', () => {
-        expect(scene({ environment: [{ type: 'image', src: 'sky.hdr' }] }).environmentDescriptor()).toEqual({ src: 'sky.hdr' });
-        expect(scene({}).environmentDescriptor()).toBeNull();
+    it('is the product studio while unset, which dims beside lights of the scene and stays as given where it states its strength', () => {
+        const lights = [{ type: 'sun' }];
+        const strength = (props: Record<string, unknown>) => scene(props).environmentDescriptor()?.intensity;
+        expect(scene({}).environmentDescriptor()).toEqual({ studio: STUDIO_LAYOUTS.product, intensity: 1, background: false, blur: 0 });
+        expect(strength({ lights })).toBeCloseTo(0.35, 9);
+        expect(strength({ lights, environment: { type: 'studio', layout: 'rim' } })).toBeCloseTo(0.35, 9);
+        expect(strength({ lights, environment: { type: 'studio', intensity: 1 } })).toBe(1);
+        expect(strength({ lights, environment: { type: 'image', src: 'sky.hdr' } })).toBe(1);
+        expect(scene({ environment: { type: 'none' } }).environmentDescriptor()).toBeNull();
+        // One fading in dims it as it comes.
+        expect(strength({ lights: [{ type: 'sun', intensity: 0.05 }] })).toBeCloseTo(0.675, 9);
+        expect(() => scene({ environment: [{ type: 'image', src: 'sky.hdr' }] })).toThrow(/`environment`: the environment is an object with a `type`/);
     });
 
     it('is the studio, a picture or a sky, with its light, turn and background', () => {
@@ -98,8 +109,9 @@ describe('environment', () => {
     });
 
     it('moves its light, turn and blur', () => {
+        expect(environmentToFrame(undefined, { intensity: 0.5 }, 1)).toMatchObject({ type: 'studio', intensity: 0.5, own: 1 });
         const from: EnvironmentEntryValue3D = { type: 'studio', intensity: 1, rotation: 0, background: true, blur: 0 };
-        expect(environmentToFrame(from, { rotation: 180 }, 0.5)).toEqual({ ...from, rotation: 90 });
+        expect(environmentToFrame(from, { rotation: 180 }, 0.5)).toEqual({ ...from, rotation: 90, own: 1 });
     });
 });
 
@@ -111,9 +123,9 @@ describe('post', () => {
     });
 
     it('moves one pass, from the renderer’s own value where it states none', () => {
-        const list: PostEffect3D[] = [{ type: 'bloom' }, { type: 'dof', focus: 2 }];
-        expect(postToFrame(list, 0, { strength: 1.6, focus: 9 }, 0.5)).toEqual([{ type: 'bloom', strength: 1.1, threshold: 1, radius: 0.6 }, list[1]]);
-        expect(postToFrame(list, 1, { focus: 4 }, 0.5)).toMatchObject([list[0], { type: 'dof', focus: 3 }]);
+        const list: PostEffect3D[] = [{ type: 'bloom' }, { type: 'ssao', intensity: 0.4 }];
+        expect(postToFrame(list, 0, { strength: 1.6, intensity: 9 }, 0.5)).toEqual([{ type: 'bloom', strength: 1.1, threshold: 1, radius: 0.6 }, list[1]]);
+        expect(postToFrame(list, 1, { intensity: 0.8 }, 0.5)).toMatchObject([list[0], { type: 'ssao', intensity: expect.closeTo(0.6, 9) }]);
     });
 
     it('records reflections as a pass, and fades them in by their strength', () => {

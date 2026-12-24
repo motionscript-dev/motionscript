@@ -1,9 +1,8 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { ManifestAssetCatalog } from "@/assets/catalog";
 import { AssetDeclaration } from "@/assets/scope";
 import { Fills } from "@/attributes/shape/fill/chain";
-import { registerCanvas3DResourceLoader } from "@/render3d/resources";
 import { Scene3D } from "@/render3d/scene3d";
 import { component2d } from "@/components/factory/component2d";
 import * as Corners from "@/components/modules/corners";
@@ -119,30 +118,25 @@ const fixtures: Record<string, { build: () => Node; expected: Record<string, str
             ],
         }),
         expected: {
-            "three:runtime": "loader",
             "photo.png": "image",
             "wood.png": "image",
             "normal.png": "image",
-            "three:gltf:robot.glb": "loader",
-            "three:hdr:sky.hdr": "loader",
-            "three:exr:px.exr": "loader",
+            "3d:gltf:robot.glb": "loader",
+            "3d:hdr:sky.hdr": "loader",
+            "3d:exr:px.exr": "loader",
             Mono: "font",
             Inter: "font",
         },
     },
     "A viewport building a part into its scene: the part's, beside its children's": {
         build: () => new OrbitingGlobe({ children: [new Box3D({ fill: "crate.png" })] }),
-        expected: { "three:runtime": "loader", "three:gltf:globe.glb": "loader", "crate.png": "image" },
+        expected: { "3d:gltf:globe.glb": "loader", "crate.png": "image" },
     },
     "A viewport drawing into its scene itself: what it draws, beside its children's": {
         build: () => new FurnishedView({ children: [new Box3D({ fill: "crate.png" })] }),
-        expected: { "three:runtime": "loader", "plinth.png": "image", "three:gltf:stand.glb": "loader", "crate.png": "image" },
+        expected: { "plinth.png": "image", "3d:gltf:stand.glb": "loader", "crate.png": "image" },
     },
 };
-
-beforeAll(() => {
-    registerCanvas3DResourceLoader(async () => () => { });
-});
 
 describe("declareAssets", () => {
     for (const [name, fixture] of Object.entries(fixtures)) {
@@ -158,7 +152,8 @@ describe("declareAssets", () => {
             declareTree(root, scope);
             return [...scope.declarations.keys()].filter((key) => key.startsWith("look3d:"));
         };
-        expect(looks(true)).toEqual([expect.stringContaining('"shadows":true')]);
+        // And the ground they fall on.
+        expect(looks(true)).toEqual([expect.stringContaining('"shadows":true'), expect.stringContaining('"type":"shadow"')]);
         expect(looks(false)).toEqual([expect.stringContaining('"shadows":false')]);
     });
 });

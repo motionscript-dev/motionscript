@@ -23,7 +23,7 @@ export interface Node3DRenderState {
  * is what one node draws (geometry and material); everything belonging to the scene is a call on the context:
  *
  *   protected renderSelf(ctx: RenderContext3D): void {
- *       ctx.light({ type: "ambient", intensity: 0.4 });
+ *       ctx.light({ type: "ambient", intensity: 0.3 });
  *   }
  *
  * `begin(state)` / `end()` bracket each node's draw and carry its identity and placement, so nesting is the node
@@ -42,7 +42,7 @@ export abstract class RenderContext3D {
 
     abstract draw(graphics: Graphics3D): void;
 
-    abstract light(light: LightData3D, transform?: Transform3D): void;
+    abstract light(light: LightData3D): void;
 
     /** Places the scene camera at the current scope. Recorded in the hierarchy, not as a scene-wide field, so a camera in a moving group is carried by it (composed like a mesh's world transform). No camera gets a default framing; with several, the last wins. */
     abstract camera(camera: CameraData3D): void;

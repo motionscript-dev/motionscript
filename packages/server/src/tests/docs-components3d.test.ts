@@ -39,7 +39,7 @@ describe('the 3D components of the docs', () => {
         const document = {
             kind: 'project' as const, name: 'p', fps: 30, viewport: { width: 200, height: 120 },
             tracks: [{ id: 't', duration: 1, clip: { kind: 'composition', duration: 1, commands: [], nodes: [
-                { id: 'view', type: 'canvas3d', parentId: null, layerOrder: 0, props: { width: 200, height: 120, zoom: 6 } },
+                { id: 'view', type: 'canvas3d', parentId: null, layerOrder: 0, props: { width: 200, height: 120, distance: 6 } },
                 { id: 'it', type, parentId: 'view', layerOrder: 0, props: {} },
             ] } }],
         };

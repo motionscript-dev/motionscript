@@ -190,14 +190,23 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         let indirect = indirect_light(in.clip.xy);
         let visibility = occlusion * indirect.visibility;
         if (kind == 5u) {
-            // The environment has no direction to make bands of: toon takes none of it.
-            outgoing = direct_diffuse + (irradiance * RECIPROCAL_PI * visibility + indirect.bounce) * diffuse.rgb + direct_specular + base_emission;
+            // The environment has no direction to make bands of, but for a studio's panels.
+            outgoing = direct_diffuse + (irradiance * RECIPROCAL_PI * visibility + toon_surroundings(n, environment, visibility, in, shadows_on) + indirect.bounce) * diffuse.rgb + direct_specular + base_emission;
             return finish(outgoing, select(diffuse.a, 1.0, has(F_OPAQUE)), 1.0);
         }
 
         let indirect_diffuse_amb = irradiance * RECIPROCAL_PI * m.diffuse_contribution;
-        let ibl_irradiance = PI * env_diffuse(n) * environment;
-        let radiance = env_radiance(reflect(-v, n), m.roughness) * environment;
+        var around = env_diffuse(n);
+        var dimmed = 1.0;
+        if (frame.places.w > 0.0) {
+            // Nine colours and a panel don't agree to the last bit, and light also comes back off what stands around.
+            let left = max(around - studio_shade(in.world_pos, n, in.clip.xy, false, shadows_on), around * 0.1);
+            dimmed = luminance(left) / max(luminance(around), 1e-6);
+            around = left;
+        }
+        let ibl_irradiance = PI * around * environment;
+        // A rough surface mirrors all that lights it, a smooth one what it faces, whoever stands in the light.
+        let radiance = env_radiance(reflect(-v, n), m.roughness) * environment * mix(1.0, dimmed, m.roughness);
         var spec_radiance = radiance;
         var fr_dielectric = m.specular_color;
         var fr_metal = m.diffuse_color;
@@ -301,7 +310,11 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         }
         return finish_raw(normalize(view_n) * 0.5 + 0.5, a);
     } else if (kind == 3u) {
-        if (frame.tone.z > 0.5 && has(F_RECEIVE_SHADOW)) {
+        if (SHADOWS && draw.pbr.y > 0.5) {
+            // The ground's: over what is painted under the scene, in the page's own colours.
+            let edge = smoothstep(vec2<f32>(0.0), vec2<f32>(0.2), min(in.uv, 1.0 - in.uv));
+            shadow_mask = mix(1.0, pow(ground_light(in.world_pos, n, in.clip.xy), frame.fog_params.w), edge.x * edge.y);
+        } else if (frame.tone.z > 0.5 && has(F_RECEIVE_SHADOW)) {
             for (var i = 0u; i < MAX_LIGHTS; i = i + 1u) {
                 if (i >= light_count) {
                     break;
@@ -322,4 +335,24 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         alpha = 1.0;
     }
     return finish(outgoing, alpha, through);
+}
+
+// A studio's light on a toon surface: its strongest panel in two bands, and the rest from everywhere alike.
+fn toon_surroundings(n: vec3<f32>, environment: f32, visibility: f32, in: VsOut, shadows_on: bool) -> vec3<f32> {
+    if (frame.env.w < 0.5) {
+        return vec3<f32>(0.0);
+    }
+    let even = frame.env_light[0].rgb * frame.env.rgb;
+    if (frame.places.w < 1.0) {
+        return even * environment * visibility;
+    }
+    let key = frame.lights[u32(frame.tone.w)];
+    let coord = dot(n, key.position.xyz) * 0.5 + 0.5;
+    let fw = fwidth(coord) * 0.5;
+    var band = smoothstep(0.6 - fw, 0.6 + fw, coord);
+    let slot = i32(key.info.y);
+    if (SHADOWS && shadows_on && slot >= 0) {
+        band = band * pixel_shadow(slot, in.world_pos, n, in.clip.xy, true, band > 0.0);
+    }
+    return (even * visibility + key.color.rgb * (band - 0.3)) * environment;
 }

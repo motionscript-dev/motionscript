@@ -31,10 +31,10 @@ core Scene3D ──encode.ts──▶ u32 word stream ──scene::decode──�
 1. Resolve geometry for every draw (cache hit, or build and upload, into a
    spare geometry's buffers when the sizes match), union world
    AABBs into the scene bounds (three's `Box3.setFromObject`).
-2. Camera from `handlers/camera.ts`: default perspective (fov 50, (0,0,5),
-   0.1..1000) when the scene has none; clip planes from the bounds unless both
-   `near` and `far` are given (`reach = max(span, distance ?? 2·max(span,1), 1)`,
-   `near = max(0.01, reach/1000)`, `far = reach·10`); `zoom` as three applies it.
+2. Camera (`renderer/camera.rs`): fov 50 from (0,0,5) when the scene has none, else its `fov` or what its `lens` sees
+   on the part of the `sensor` the picture's shape takes (`CameraDesc::sensor_height`, core's `sensorHeight3D`). Clip
+   planes follow the scene alone, so one a hundredth the size is drawn the same: `reach = max(span, distance)`,
+   `near = min(reach, 10·distance)/1000`, `far = reach·10`, unless given.
    Depth is reversed Z (`perspective_reversed`: near at 1, far at 0,
    `GreaterEqual`, cleared to 0), and a perspective camera whose `far` is
    derived gets an infinite far plane: float depth is densest near 0, so thin
@@ -42,8 +42,9 @@ core Scene3D ──encode.ts──▶ u32 word stream ──scene::decode──�
    (clip planes as above) fought below about a hundredth. Shadow maps keep
    standard Z, each fitted to what is in it.
 3. Lights (`lights`): 16 beside the ambient ones, of which 4 cast: those whose
-   author asked before a sky's sun, then the strongest (`strength`: a lamp's
-   from one unit away). `shadows` fits their maps, see [Shadows](#shadows).
+   author asked before a sky's sun, then the strongest (`strength`: what it gives where it is measured). `shadows` fits
+   their maps, see [Shadows](#shadows). The ground (`renderer/ground.rs`) is a draw of the frame's own, after all else is
+   placed: a shadow catcher under the scene, six times as wide as its bodies, faded out at its edge.
 4. Items: one per draw, per material group for a material array (nothing for a
    geometry without groups, like three), two for a double-sided transparent
    material (back faces first). Opaque sorted by `renderOrder`, then NDC z of
@@ -63,7 +64,7 @@ Every scene then goes through the same passes, in linear light until the last.
 | Opaque scene | always | `Rgba16Float` and depth, 4 samples |
 | Capture | glass, `ssr`, `scene_color` | layer `capture`, the resolve of the pass before, and its mips |
 | What reads the capture, glass, transparent | always; the same pass as the opaque scene when nothing reads the capture | the same targets |
-| Resolve, air, effects in order | asked for | `Rgba16Float`, one sample |
+| Resolve, air, lens blur, effects in order | asked for | `Rgba16Float`, one sample |
 | Present | always | the target: tone mapped, sRGB, premultiplied |
 | Outlines | asked for | over the target |
 
@@ -195,16 +196,28 @@ Every scene then goes through the same passes, in linear light until the last.
   samples with the unwrapped uv's gradients (no seam), and never coarser than the last mip, whose gutter is one
   texel. An atlas is keyed by its pictures and wraps, redrawn when one of them is replaced, and freed 120 frames
   after its last draw. A picture not loaded yet changes nothing.
-- Area lights (`RectAreaLight`) on lit surfaces only. The
-  engine never calls `RectAreaLightUniformsLib.init()`, so three binds its
-  empty texture for `ltc_1`/`ltc_2` and samples zeros: the LTC Fresnel, and
-  so the specular lobe, is zero, and what shows is the table-free diffuse
-  term, `LTC_Evaluate` with an identity matrix (the clipped polygon form
-  factor). That is what is ported; the LTC tables are not needed until the
-  engine inits them (then: the 64x64 `LTC_FLOAT_1/2` data and the specular
-  term).
-- Tone curves: none, linear, Reinhard, Cineon, ACES filmic (unset), AgX,
-  neutral (`mesh/tone.wgsl`, which present shares). The target holds
+- **One brightness scale** (`scene.rs`, where the lights are decoded). Core's `intensity` 1 lights a white card that faces
+  the light to white where it is measured, and `Light.color` is that times what makes the shader's `radiance·N·L/π` come
+  to it: π for a sun, a sky and an ambient light; π·d² for a lamp (d = 1 in its node's units) and a spot (d to its
+  target); 1 over the share of the target's view it fills for a soft box (`rectangle_share`), whose colour is its
+  radiance. Light falls off as `1/max(d², nearest)`, `nearest` from the lamp's own size, and is windowed only where a
+  `distance` ends it.
+- Soft boxes on lit surfaces only, as diffuse light: the clipped polygon form factor. They have no highlight and cast no
+  shadow yet.
+- **A studio's own shadows.** Where no light of the scene casts, the panel of its studio that lights the ground most is a
+  light of kind 6 after the scene's (`lights::studio`), which shades nothing: the environment has its light, so
+  `studio_shade` takes away the part of it the panel gives where its shadow falls. `frame.places.w` counts them: one, or
+  two while one studio becomes another. A second one of the same studio cost 6 ms at 1080p in `real-product`.
+- **Depth of field** (`fs_dof`) is the camera's. `CameraDesc::blur` is the thin lens: half its circle of confusion over
+  the sensor's height, `f/N · f/(s − f) / 2h`, for each `|d − s|/d`. A preview blurs the lit frame by that before the
+  other effects, to 6% of the picture's height at most (up to 64 samples a pixel, then `fs_dof_fill` over the gaps
+  between them); a sampled frame is drawn through points of the lens instead
+  (`sample.rs`), from the same number, with no most.
+- Tone curves: none, linear, Reinhard, Cineon, ACES filmic, AgX, neutral (unset; `mesh/tone.wgsl`, which present
+  shares). Neutral is this renderer's own, after Khronos' PBR Neutral: colours stay as they are up to 0.8 of white, less
+  the sheen matt surfaces have (0.02), and roll off above, paling faster the more they are over. White lit to 1 is 0.95
+  on screen. AgX's curve is fitted so that a middle grey stays one (0.18 is 0.47 on
+  screen) and white paper lit to 1 is 0.90, with room above it: 2 is 0.97. The target holds
   sRGB-encoded colour, premultiplied by coverage. `NormalBlending` only when
   `transparent`; `depthWrite = !blends` unless stated.
 
@@ -322,11 +335,12 @@ slot is `u has, f r, g, b, a` with core's gamma-encoded values. A segments slot
 is `u kind (0 unset, 1 scalar, 2 tuple), f, f, f`.
 
 ```
-header      u MAGIC 0x52334431 ("R3D1"), u VERSION 14
-settings    u tone (0 none 1 linear 2 reinhard 3 cineon 4 aces 5 agx 6 neutral), f exposure
+header      u MAGIC 0x52334431 ("R3D1"), u VERSION 15
+settings    u tone (0 none 1 linear 2 reinhard 3 cineon 4 aces 5 agx 6 neutral), f exposure (a factor)
             u shadows on, u quality (0 low 1 medium 2 high)
             u fog (0 none 1 linear 2 exp2), colour fog, f near, f far, f density
             u background, f blur, u n (at most 2) + environment*n (v9)
+            u ground, [f its height, NaN under all there is] (v14)
 environment u kind (0 studio 1 image 2 shader), f intensity, f weight, f rotation xyz in degrees, then
             0: colour floor, colour backdrop, u n + (f position xyz, f width, f height, f softness, colour, f intensity)*n
             1: u panorama id, u has + (f direction xyz, f irradiance rgb) of the sun taken out of it
@@ -334,12 +348,12 @@ environment u kind (0 studio 1 image 2 shader), f intensity, f weight, f rotatio
 ops         u count, then per op:
   1 push    transform
   2 pop
-  3 light   u type (0 ambient 1 hemisphere 2 directional 3 point 4 spot 5 area), colour,
-            f intensity, colour sky, colour ground, f distance, f decay, f angle(deg),
-            f penumbra, u hasTarget, f x y z, u casts, f size, f width, f height,
-            transform
+  3 light   u type (0 ambient 1 sky 2 sun 3 lamp 4 spot 5 soft box), f rgb linear times strength, f rgb of the ground,
+            f position xyz (a sun's way), f target xyz, f distance, f angle(deg), f penumbra, u casts,
+            f size, f width, f height (v14)
   4 camera  f shot (v13: the shot's aspect ratio where a host looks from elsewhere, else 0), u type (0 perspective 1 orthographic), transform (placement resolved by core),
-            f fov, f zoom, f frustumHeight, f near, f far, f distance
+            f fov (NaN for the lens's), f lens, f sensor, f fStop (0 none), u focus (0 distance 1 point), f xyz of it,
+            f frustumHeight, f near, f far, f distance (v14)
   5 mesh    geometry, material, u n + (text part, material)*n (v10), transform
   6 instances geometry, material, transform, u n, transform*n, u nColors, (f r g b a)*nColors
   7 points  geometry, material, transform
@@ -399,7 +413,7 @@ picture     u texture id, u sampler (wrap s 0-1, wrap t 2-3, 16 flipY, 32 mag ne
 ```
 
 then, after the ops (and, v5, after the settings' environments: u has + shader air, u steps, f reach; u n + post*n (0 shader | 1 bloom f threshold
-strength radius | 2 ssao f radius intensity | 3 dof f focus aperture maxBlur | 4 outline colour, f thickness in px | 5 ssr f strength reach thickness (v7))):
+strength radius | 2 ssao f radius intensity | 4 outline colour, f thickness in px | 5 ssr f strength reach thickness (v7))):
 
 ```
 defs        u count, then per def: u id, geometry      (v3)
@@ -417,7 +431,7 @@ material fields after `map`. Version 3 added geometry defs and references;
 version 4 the `polygonOffset` flag and fields; version 6 the material layers;
 version 7 a lit material's `mirror` and `mirrorFade` and the `ssr` pass; version 8 a standard or physical
 material's layer stack, behind a flag bit, so a material without one writes the words 1.11 wrote; version 9 the photo studio, two environments
-that give way to one another and a sky's sun; version 10 plain shapes as the modeler takes them and materials by the name of a part; version 11 the one lit material, whose groups are written only where there are any, and dropped textures; version 12 the scale a file gives a model's part; version 13 a light's `size` for its shadow's softness and extent, the shot's aspect ratio, which way a brushed map's green points, and what is painted under a scene with glass; version 14 the box a GPU program's mesh stays in. Encoder and decoder ship
+that give way to one another and a sky's sun; version 10 plain shapes as the modeler takes them and materials by the name of a part; version 11 the one lit material, whose groups are written only where there are any, and dropped textures; version 12 the scale a file gives a model's part; version 13 a light's `size` for its shadow's softness and extent, the shot's aspect ratio, which way a brushed map's green points, and what is painted under a scene with glass; version 14 the box a GPU program's mesh stays in; version 15 the lights on one scale, the camera's lens and the ground. Encoder and decoder ship
 together, so the decoder reads only the current version.
 
 ### Retained geometry (v3)

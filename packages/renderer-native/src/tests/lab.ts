@@ -111,5 +111,8 @@ export const NORMALS: Rgb[] = [-40, -28, -14, 0, 14, 28, 40].flatMap((i) => [-40
     return [x, y, Math.sqrt(Math.max(0, 1 - x * x - y * y))];
 })).filter(([, , z]) => z > 0.3);
 
+/** Where a sun that shines from `at` toward the origin stands. */
+export const sunAt = ([x, y, z]: Rgb) => ({ orbit: (Math.atan2(z, x) * 180) / Math.PI, elevation: (Math.atan2(y, Math.hypot(x, z)) * 180) / Math.PI });
+
 /** Light that is the same from everywhere. */
 export const grey = (v: number) => Env.shader(`fn sky(dir: vec3f) -> vec3f { return vec3f(${v}); }`);

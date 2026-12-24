@@ -10,6 +10,8 @@ pub(super) struct Plan<'a> {
     pub(super) ssr: Option<[f32; 3]>,
     pub(super) mirror: Option<Mirror>,
     pub(super) air: Option<&'a AirDesc>,
+    /// What is out of focus, blurred over the lit scene.
+    pub(super) blur: Option<Blur>,
     /// Something runs over the lit scene as one picture.
     pub(super) effects: bool,
     /// Something reads the depth the finished scene leaves.
@@ -27,22 +29,28 @@ pub(super) struct Plan<'a> {
 }
 
 impl<'a> Plan<'a> {
-    pub(super) fn new(settings: &'a Settings, draws: &Draws, mirror: Option<Mirror>, programs: &Programs3D, sampled: bool, span: Option<f32>, (w, h): (u32, u32)) -> Plan<'a> {
+    pub(super) fn new(settings: &'a Settings, draws: &Draws, mirror: Option<Mirror>, programs: &Programs3D, sampled: bool, span: Option<f32>, eye: &Eye, looks: f32, (w, h): (u32, u32)) -> Plan<'a> {
         let occlusion = settings.post.iter().find_map(|p| match p {
-            PostDesc::Ssao { radius, intensity } if *radius > 0.0 && *intensity > 0.0 && mip_levels(w, h) > 1 => Some(Occlusion { radius: *radius, intensity: *intensity }),
+            PostDesc::Ssao { radius, intensity } if !(*radius <= 0.0) && *intensity > 0.0 && mip_levels(w, h) > 1 => {
+                // A twentieth of what the picture is high where the camera looks.
+                let high = 2.0 / eye.proj.y_axis.y.abs() * if eye.ortho { 1.0 } else { looks };
+                Some(Occlusion { radius: if radius.is_nan() { high * 0.05 } else { *radius }, intensity: *intensity })
+            }
             _ => None,
         });
         let ssr = settings.post.iter().find_map(|p| match p {
             PostDesc::Ssr { strength, reach, thickness } if *strength > 0.0 => {
-                let reach = if reach.is_nan() { span.unwrap_or(10.0).max(1.0) } else { *reach };
-                let thickness = if thickness.is_nan() { (reach * 0.02).max(0.01) } else { *thickness };
-                Some([reach.max(0.0), thickness.max(1e-4), strength.min(1.0)])
+                let reach = if reach.is_nan() { span.unwrap_or(looks) } else { *reach };
+                let thickness = if thickness.is_nan() { reach * 0.02 } else { *thickness };
+                Some([reach.max(0.0), thickness.max(reach * 1e-5), strength.min(1.0)])
             }
             _ => None,
         });
         let air = settings.air.as_ref().filter(|a| programs.contains_key(&a.shader.program));
-        let mut effects = air.is_some();
-        let mut late_depth = air.is_some();
+        // A sampled frame is drawn through the lens (`sample.rs`).
+        let blur = eye.blur.filter(|_| !sampled);
+        let mut effects = air.is_some() || blur.is_some();
+        let mut late_depth = effects;
         for p in &settings.post {
             match p {
                 PostDesc::Shader(s) => {
@@ -51,9 +59,7 @@ impl<'a> Plan<'a> {
                     late_depth |= program.is_some_and(|p| p.uses(user_programs::USES_DEPTH));
                 }
                 PostDesc::Bloom { .. } => effects = true,
-                // A sampled frame draws its depth of field through the lens (`sample.rs`).
-                PostDesc::Dof { .. } if !sampled => (effects, late_depth) = (true, true),
-                PostDesc::Dof { .. } | PostDesc::Ssao { .. } | PostDesc::Ssr { .. } | PostDesc::Outline { .. } => {}
+                PostDesc::Ssao { .. } | PostDesc::Ssr { .. } | PostDesc::Outline { .. } => {}
             }
         }
         let captures = ssr.is_some() || draws.uses & user_programs::USES_COLOR != 0 || draws.refracts();
@@ -70,6 +76,7 @@ impl<'a> Plan<'a> {
             ssr,
             mirror,
             air,
+            blur,
             effects,
             late_depth,
             prepass: occlusion.is_some() || ssr.is_some() || draws.uses & user_programs::USES_DEPTH != 0,
@@ -98,9 +105,9 @@ impl<'a> Plan<'a> {
     }
 
     /// `FrameU.places`.
-    pub(super) fn places(&self) -> [f32; 4] {
+    pub(super) fn places(&self, studio: usize) -> [f32; 4] {
         let at = |l: Option<u32>| l.map_or(-1.0, |l| l as f32);
-        [at(self.indirect), at(self.mirrored), at(self.capture), -1.0]
+        [at(self.indirect), at(self.mirrored), at(self.capture), studio as f32]
     }
 }
 

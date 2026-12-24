@@ -45,7 +45,7 @@ describe('the shadows of solids', () => {
     it('have their holes, their cut-out parts, their cut faces and all their copies', async () => {
         const draw = async (solids: boolean) => {
             const document = { kind: 'project', name: 'p', fps: 30, viewport: { width: N, height: N }, tracks: [{ id: 't', duration: 1, clip: { kind: 'composition', duration: 1, commands: [], nodes: [
-                { id: 'view', type: 'canvas3d', parentId: null, layerOrder: 0, props: { width: N, height: N, projection: 'orthographic', frustumHeight: ACROSS, orbit: 0, elevation: 90, zoom: 20, target: [0, 0, 0], shadows: 'high', lights: [{ type: 'sun', intensity: 1, orbit: 0, elevation: 45, size: 0.5, shadow: true }] } },
+                { id: 'view', type: 'canvas3d', parentId: null, layerOrder: 0, props: { width: N, height: N, projection: 'orthographic', frustumHeight: ACROSS, orbit: 0, elevation: 90, distance: 20, target: [0, 0, 0], shadows: 'high', environment: { type: 'none' }, tone: 'none', lights: [{ type: 'sun', intensity: 1, orbit: 0, elevation: 45, size: 0.5, shadow: true }] } },
                 { id: 'it', type: 'things', parentId: 'view', layerOrder: 0, props: { solids } },
             ] } }] };
             const { bytes } = await engine.renderImage({ document: document as never });

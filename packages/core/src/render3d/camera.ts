@@ -1,4 +1,3 @@
-import type { Passthrough3D } from "./geometry";
 import type { Transform3D } from "./transform";
 import { resolveVector3, type Vector3, type Vector3Input } from "./vector3";
 
@@ -9,7 +8,7 @@ import { resolveVector3, type Vector3, type Vector3Input } from "./vector3";
  * need sines composed by hand every frame. Setting any polar field derives `position` and `lookAt`, so the halves
  * are never in force at once. See {@link resolveCameraPlacement}.
  */
-export interface CameraCommon3D extends Transform3D, Passthrough3D {
+export interface CameraCommon3D extends Transform3D {
     /** The point the camera looks at, and orbits around. Default origin. */
     target?: Vector3Input;
     /** Azimuth around {@link target}, in **degrees**. 0 looks down −Z. */
@@ -21,18 +20,48 @@ export interface CameraCommon3D extends Transform3D, Passthrough3D {
     /** Near and far clip planes, derived from the scene's bounds when omitted (right far more often than any constant: too near a `far` clips the scene's back, too far a `near` clips its front; a tiny `near` costs depth precision only on standard-Z renderers). */
     near?: number;
     far?: number;
-    /** Zoom factor applied on top of the projection. */
-    zoom?: number;
+}
+
+/** What a lens and the sensor behind it do to a picture. */
+export interface Lens3D {
+    /** Focal length in **millimetres**: 24 is wide, 50 (the default) as an eye sees, 85 for a face, 135 flat and close. */
+    lens?: number;
+    /** The width of the sensor in **millimetres**, two thirds as high: 36 (the default) is a full frame camera, 24 film. The picture is the largest part of it that has the picture's shape, and the camera is turned on its side for a tall one. */
+    sensor?: number;
+    /** Vertical field of view in **degrees**, the other way to say how much is seen. It wins over {@link lens}; giving both is an issue. */
+    fov?: number;
+    /** The aperture, as on a lens: 1.4 blurs all but the subject, 2.8 much of the background, 16 hardly anything. Unset, everything is sharp. A unit is a metre, so small things close by blur the most, as they do in a photograph. */
+    fStop?: number;
+    /** What is sharp: a distance from the camera, or a point. Default what the camera looks at. */
+    focus?: number | Vector3Input;
 }
 
 /** A perspective camera: converging rays, so distant things shrink. The default unless you need an orthographic projection's flat look. */
-export interface PerspectiveCameraData3D extends CameraCommon3D {
+export interface PerspectiveCameraData3D extends CameraCommon3D, Lens3D {
     type: "perspective";
-    /** Vertical field of view in **degrees**. Default 50. */
-    fov?: number;
 }
 
-/** An orthographic camera: parallel rays, so size is independent of distance (isometric views, technical diagrams, 2.5D). {@link frustumHeight} sets the visible world height and the width follows the aspect; an asymmetric frustum is a `params` override, as four explicit edges are a projection-matrix feature, not framing. */
+export const LENS_DEFAULTS = { lens: 50, sensor: 36 } as const;
+
+/** The height in millimetres of the part of a `sensor` wide sensor that a picture `aspect` times as wide as high is on. */
+export function sensorHeight3D(sensor: number, aspect: number): number {
+    const [long, short] = [sensor, (sensor * 2) / 3];
+    const [w, h] = aspect >= 1 ? [long, short] : [short, long];
+    return Math.min(h, w / aspect);
+}
+
+/** The vertical field of view of `lens`, in **degrees**, over a picture `aspect` times as wide as high. */
+export function fieldOfView3D({ lens, sensor, fov }: Lens3D, aspect: number): number {
+    if (fov !== undefined) return fov;
+    return (Math.atan(sensorHeight3D(sensor ?? LENS_DEFAULTS.sensor, aspect) / 2 / (lens ?? LENS_DEFAULTS.lens)) * 360) / Math.PI;
+}
+
+/** The lens that sees `fov` **degrees** from top to bottom: {@link fieldOfView3D} the other way round. */
+export function lensOf3D(fov: number, sensor: number, aspect: number): number {
+    return sensorHeight3D(sensor, aspect) / 2 / Math.tan((fov * Math.PI) / 360);
+}
+
+/** An orthographic camera: parallel rays, so size is independent of distance (isometric views, technical diagrams, 2.5D), and nothing out of focus. {@link frustumHeight} sets the visible world height and the width follows the aspect. */
 export interface OrthographicCameraData3D extends CameraCommon3D {
     type: "orthographic";
     /** Visible world-space height; width follows the node's aspect. Default 10. */

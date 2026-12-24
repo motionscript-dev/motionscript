@@ -41,7 +41,7 @@ fn closes(shape: &ShapeDesc, q: Vec3) -> bool {
 }
 
 impl Renderer3D {
-    /// Everything that casts shadows or has them fall on it, as `shot` sees it. Notes in `placed` what casts.
+    /// Everything that casts shadows or has them fall on it, as `shot` sees it. Notes in `placed` what casts, and what is a sky.
     pub(super) fn bodies(&mut self, scene: &Scene, programs: &Programs3D, placed: &mut [Placed], shot: &Eye) -> Vec<Body> {
         if !scene.settings.shadows {
             return Vec::new();
@@ -49,7 +49,7 @@ impl Renderer3D {
         // Only what is lit can be in a shadow.
         let receives = |d: &Draw| d.receive_shadow && d.materials.iter().any(|m| m.visible && matches!(m.kind, MaterialKind::Lit | MaterialKind::Toon | MaterialKind::Shadow | MaterialKind::User));
         let grounds: Vec<(usize, (Vec3, Vec3))> = placed.iter().enumerate().filter(|(_, r)| receives(&scene.draws[r.draw])).filter_map(|(i, r)| Some((i, r.within?))).collect();
-        let lamps: Vec<(u32, Vec3)> = lights::casting(scene).filter(|(_, l)| l.kind != LightKind::Directional).map(|(i, l)| (1 << i, l.position)).collect();
+        let lamps: Vec<(u32, Vec3)> = lights::casting(scene, &[]).into_iter().filter(|(_, l)| l.kind != LightKind::Directional).map(|(i, l)| (1 << i, l.position)).collect();
         let eye = shot.position();
 
         let mut out = Vec::new();
@@ -66,7 +66,9 @@ impl Renderer3D {
                         others.is_none_or(|(lo, hi)| holds(b, w, (lo + hi) * 0.5))
                     }))
             };
-            let mut dome = false;
+            let glows = |m: &MaterialDesc| own_colour(m, programs) || m.emission.max_element() > 0.0;
+            let sky = |m: &MaterialDesc| (glows(m) && m.side == Side::Back) || around(m);
+            r.sky = d.materials.iter().any(|m| m.visible && sky(m));
             r.stops = d
                 .materials
                 .iter()
@@ -77,17 +79,15 @@ impl Renderer3D {
                     if d.cast_shadow == Casts::Asked {
                         return Stops::All;
                     }
-                    let glows = own_colour(m, programs) || m.emission.max_element() > 0.0;
-                    if (glows && m.side == Side::Back) || around(m) {
-                        dome = true;
+                    if sky(m) {
                         return Stops::Nothing;
                     }
-                    if glows || m.transparent || m.glass.amount > 0.0 { Stops::Outside } else { Stops::All }
+                    if glows(m) || m.transparent || m.glass.amount > 0.0 { Stops::Outside } else { Stops::All }
                 })
                 .collect();
             let casts = r.stops.iter().any(|s| *s != Stops::Nothing);
             // Outside every map is light, which is what a sky is in.
-            let receives = receives(d) && (casts || !dome);
+            let receives = receives(d) && (casts || !r.sky || d.cast_shadow != Casts::Default);
             if !casts && !receives {
                 continue;
             }

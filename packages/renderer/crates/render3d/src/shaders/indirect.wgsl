@@ -64,7 +64,8 @@ fn fs_occlusion(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
         let s = p + vec2<i32>(vec2<f32>(cos(a), sin(a)) * reach * k);
         let v = position_at(s, distance_at(s)) - c;
         let vv = dot(v, v);
-        let facing = dot(v, n) / sqrt(max(vv, 1e-12));
+        // The point itself is only rounding away, in any direction.
+        let facing = dot(v, n) / sqrt(max(vv, radius * radius * 1e-6));
         sum = sum + max(facing - 0.08, 0.0) * max(1.0 - vv / (radius * radius), 0.0);
     }
     return vec4<f32>(d, 0.0, 0.0, max(1.0 - u.a.y * 2.0 * sum / 24.0, 0.0));

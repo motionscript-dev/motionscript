@@ -1,5 +1,4 @@
 import type { Color } from "@/attributes/shape/fill/color/parser";
-import type { Passthrough3D } from "./geometry";
 import type { ShaderSource3D } from "./shader";
 import type { StudioData3D } from "./studio";
 import type { Vector3Input } from "./vector3";
@@ -7,9 +6,9 @@ import type { Vector3Input } from "./vector3";
 /** Depth haze fading distant geometry toward a colour, or air written in WGSL. {@link shader} is a volume marched through the scene, {@link density} exponential fog, {@link near}/{@link far} linear; `Fog` builds each. `color` is derived from the viewport's own fill when omitted; fog that doesn't match what is behind it reads as a grey wall, not distance. */
 export interface FogData3D {
     color?: Color;
-    /** Linear fog: distance at which fog begins. */
+    /** Linear fog: distance at which fog begins. Default what the camera looks at. */
     near?: number;
-    /** Linear fog: distance at which fog is total. */
+    /** Linear fog: distance at which fog is total. Default four times as far as what the camera looks at. */
     far?: number;
     /** Exponential-squared falloff. Wins over {@link near}/{@link far}. */
     density?: number;
@@ -17,8 +16,13 @@ export interface FogData3D {
     shader?: ShaderSource3D;
     /** With {@link shader}: samples along each ray. Default 48. */
     steps?: number;
-    /** With {@link shader}: how far from the camera the air is marched. Default 200. */
+    /** With {@link shader}: how far from the camera the air is marched. Default as far as the scene goes. */
     reach?: number;
+}
+
+/** What a fog that names no lengths takes where the camera looks at something `looks` away: clear up to there and gone at four times that, or 15% of it gone there. */
+export function fogLengths3D(looks: number): { near: number; far: number; density: number } {
+    return { near: looks, far: looks * 4, density: Math.sqrt(-Math.log(0.85)) / looks };
 }
 
 /**
@@ -26,10 +30,9 @@ export interface FogData3D {
  * panorama seen behind it. A solid colour, gradient or flat image behind the scene is a **2D fill** on the
  * `Canvas3D`; only a sky that *reprojects* as the camera turns needs the 3D pass.
  *
- * One source: {@link shader}, {@link src}, {@link faces} or {@link studio}, the first of them set. {@link params} is not
- * applied; in development the first warns.
+ * One source: {@link shader}, {@link src}, {@link faces} or {@link studio}, the first of them set.
  */
-export interface EnvironmentData3D extends Passthrough3D {
+export interface EnvironmentData3D {
     /** A 360° equirectangular panorama: `.hdr` or `.exr` for real light, or a plain image. */
     src?: string;
     /** Six square faces (any of the kinds `src` takes) in three's order: +X, −X, +Y, −Y, +Z, −Z. */
@@ -75,7 +78,7 @@ export function resolveShadows3D(value: Shadows3D | undefined): ShadowSettings3D
     return { enabled: true, ...value };
 }
 
-/** How HDR colour maps into displayable range: `"aces"` is the filmic default that handles bright highlights; `"none"` clips them. Materials opt out with `toneMapped: false` (UI-like overlays needing an exact colour). */
+/** How light brighter than a screen is brought onto one: `"neutral"` (the default) keeps colours as they are written and lets only what is near white and over it fade to white; `"agx"` is softer and paler all through, as film is; `"aces"` has more contrast and stronger colours; `"none"` shows light as it is and clips what is brighter. Materials opt out with `toneMapped: false`. */
 export type ToneMapping3D =
     | "none"
     | "linear"
@@ -88,37 +91,35 @@ export type ToneMapping3D =
 /** Tone mapping and exposure, as a viewport carries them. */
 export interface ToneSettings3D {
     mapping?: ToneMapping3D;
-    /** Stops of exposure applied before mapping. Default 1. */
+    /** In **stops**: +1 is twice as bright, −1 half. Default 0. */
     exposure?: number;
 }
 
 /**
  * A full-frame post-processing pass after the scene renders. Short on purpose: a `Canvas3D` is a `Node2D`, so its
  * `effects` chain (vignette, grain, grading, blur, chromatic aberration) already runs over the composited result, and
- * viewport `antialias` does MSAA. What remains needs the 3D pass: `ssao` and `dof` read depth, `outline` reads object
+ * viewport `antialias` does MSAA. What remains needs the 3D pass: `ssao` reads depth, `outline` reads object
  * ids, `bloom` reads **HDR radiance before tone mapping** (an emissive surface blooms here and merely brightens in 2D),
  * `ssr` reads the scene's own picture, and `shader` is a pass of your own. Each costs its own passes, and
- * `bloom`, `dof` and `shader` work on the scene's averaged samples, which takes one more.
+ * `bloom` and `shader` work on the scene's averaged samples, which takes one more.
  *
  * They run in the order given, except `outline`, which is drawn over the tone-mapped picture so its colour is exact,
- * and `ssao` and `ssr`, which are shaded with the surfaces themselves. `Post` builds each. `params` is not applied.
+ * and `ssao` and `ssr`, which are shaded with the surfaces themselves. `Post` builds each. Blur out of focus is the camera's (`fStop`), and comes before them.
  */
 export type PostEffect3D =
     /** Bleeds light from bright pixels, in HDR. What makes `emission` actually glow. */
-    | ({ type: "bloom"; strength?: number; radius?: number; threshold?: number } & Passthrough3D)
-    /** Contact shadows in creases, from the depth of what is drawn: they darken ambient, sky and environment light, not a lamp's or the sun's. `radius` is how far a crease reaches, in world units (default 0.5); `intensity` how dark (default 1). */
-    | ({ type: "ssao"; radius?: number; intensity?: number } & Passthrough3D)
+    | { type: "bloom"; strength?: number; radius?: number; threshold?: number }
+    /** Contact shadows in creases, from the depth of what is drawn: they darken ambient, sky and environment light, not a lamp's or the sun's. `radius` is how far a crease reaches, in metres (default a twentieth of what the picture is high where the camera looks); `intensity` how dark (default 1). */
+    | { type: "ssao"; radius?: number; intensity?: number }
     /** A line around each object, where one ends and another (or nothing) begins. `thickness` in pixels of the viewport (default 2), black by default. */
-    | ({ type: "outline"; color?: Color; thickness?: number } & Passthrough3D)
-    /** Depth of field. `focus` is the sharp distance from the camera (default: the point it looks at), `aperture` how fast things blur away from it (default 0.02) and `maxBlur` the widest blur, as a share of the viewport's height (default 0.02). */
-    | ({ type: "dof"; focus?: number; aperture?: number; maxBlur?: number } & Passthrough3D)
+    | { type: "outline"; color?: Color; thickness?: number }
     /**
      * Screen-space reflections: glossy surfaces reflect what is on screen, and the environment where a reflected ray
      * leaves the picture or finds nothing. Blurred by each surface's `roughness`, faded out on rough ones and at the
-     * picture's edges. `strength` 0–1 (default 1); `reach` how far a reflection is looked for, in world units (default
+     * picture's edges. `strength` 0–1 (default 1); `reach` how far a reflection is looked for, in metres (default
      * the scene's size); `thickness` how deep a surface on screen is taken to be (default 2% of `reach`). Glossy
      * surfaces are drawn once more, with a march for each of their pixels. A surface's own `mirror` wins over it.
      */
-    | ({ type: "ssr"; strength?: number; reach?: number; thickness?: number } & Passthrough3D)
+    | { type: "ssr"; strength?: number; reach?: number; thickness?: number }
     /** A pass over the whole frame in linear HDR, before tone mapping, written in WGSL as `fn post(in: PostIn) -> vec4f`. */
     | ({ type: "shader" } & ShaderSource3D);

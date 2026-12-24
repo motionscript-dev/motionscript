@@ -1,0 +1,83 @@
+import type { Type } from "@/components/factory/api";
+import { Types } from "@/components/factory/types";
+import { optionalNumber } from "@/components/modules/three-entries";
+import { resolveCameraPlacement, type CameraData3D } from "@/render3d/camera";
+import { nodePlace3D } from "@/render3d/place3d";
+import type { Scene3D } from "@/render3d/scene3d";
+import { resolveVector3, type Vector3, type Vector3Input } from "@/render3d/vector3";
+
+/** The entries of a 3D stage's camera that are its lens's: how wide open it is, and what is sharp. */
+
+/** What a stage's camera is focused on: a distance in metres, a point, or the id of a node on the stage. */
+export type StageFocus3D = number | Vector3Input | string;
+
+/** A focus moving from one thing to another: only a tween's value, never written. */
+interface FocusPull3D {
+    type: "pull";
+    from: FocusValue3D;
+    to: FocusValue3D;
+    amount: number;
+}
+
+export type FocusValue3D = number | Vector3 | string | FocusPull3D | undefined;
+
+const isPull = (value: unknown): value is FocusPull3D => typeof value === "object" && value !== null && (value as { type?: unknown }).type === "pull";
+
+function resolveFocus(value: StageFocus3D | FocusPull3D | undefined): FocusValue3D {
+    return value === undefined || value === null || typeof value === "number" || typeof value === "string" || isPull(value) ? value ?? undefined : resolveVector3(value);
+}
+
+const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+
+/** The `focus` entry: what the camera looks at while unset. */
+export function focusEntry(): Type<StageFocus3D | undefined, FocusValue3D> {
+    return Types.custom<StageFocus3D | undefined, FocusValue3D>(undefined, {
+        resolve: resolveFocus as never,
+        lerp: (from, to, t) => {
+            if (t <= 0) return from;
+            if (t >= 1) return to;
+            if (typeof from === "number" && typeof to === "number") return mix(from, to, t);
+            // A pull cut off by another goes on from whichever end it was nearer to.
+            const settled = (v: FocusValue3D): FocusValue3D => (isPull(v) ? (v.amount < 0.5 ? v.from : v.to) : v);
+            return { type: "pull", from: settled(from), to: settled(to), amount: t };
+        },
+        kind: "focus3d",
+    });
+}
+
+/** The `fStop` entry: sharp everywhere while unset. It opens and closes as light sees it, by one over the number. */
+export function fStopEntry(): Type<number | undefined> {
+    const open = (n: number | undefined) => (n === undefined || !(n > 0) ? 0 : 1 / n);
+    return optionalNumber({
+        min: 0.5,
+        max: 32,
+        step: 0.1,
+        lerp: (from, to, t) => {
+            if (t <= 0) return from;
+            if (t >= 1) return to;
+            const wide = mix(open(from), open(to), t);
+            return wide > 0 ? 1 / wide : undefined;
+        },
+    });
+}
+
+/** How far in front of `camera` what `focus` names is; undefined is what the camera looks at. */
+export function focusDistance3D(scene: Scene3D, camera: CameraData3D, focus: FocusValue3D): number | undefined {
+    if (focus === undefined || typeof focus === "number") return focus;
+    if (isPull(focus)) {
+        const at = (end: FocusValue3D) => focusDistance3D(scene, camera, end) ?? distanceTo(camera, resolveCameraPlacement(camera).lookAt);
+        const [from, to] = [at(focus.from), at(focus.to)];
+        return from === undefined || to === undefined ? to : mix(from, to, focus.amount);
+    }
+    return distanceTo(camera, typeof focus === "string" ? nodePlace3D(scene, focus) ?? undefined : focus);
+}
+
+function distanceTo(camera: CameraData3D, point: Vector3 | undefined): number | undefined {
+    const { position, lookAt } = resolveCameraPlacement(camera);
+    if (!point || !lookAt) return undefined;
+    const way = { x: lookAt.x - position.x, y: lookAt.y - position.y, z: lookAt.z - position.z };
+    const length = Math.hypot(way.x, way.y, way.z);
+    const depth = ((point.x - position.x) * way.x + (point.y - position.y) * way.y + (point.z - position.z) * way.z) / length;
+    return depth > 0 ? depth : undefined;
+}
+

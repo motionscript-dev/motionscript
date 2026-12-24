@@ -97,7 +97,7 @@ describe('Scene3D', () => {
     it('records lights as ops, so they nest with the tree', () => {
         const scene = new Scene3D();
         scene.begin({ id: 'group' });
-        scene.light({ type: 'directional', intensity: 2 });
+        scene.light({ type: 'sun', intensity: 2 });
         scene.end();
 
         expect(scene.ops().map((o) => o.kind)).toEqual(['push', 'light', 'pop']);
@@ -193,7 +193,7 @@ describe('Scene3D', () => {
     });
 
     it('a scene holding only a light is not empty, so it still takes a 3D pass', () => {
-        const scene = new Scene3D().light({ type: 'hemisphere' });
+        const scene = new Scene3D().light({ type: 'sky' });
         expect(scene.isEmpty()).toBe(false);
         expect(scene.ops().map((o) => o.kind)).toEqual(['light']);
     });

@@ -247,3 +247,29 @@ Ruled out: a theme argument threaded through every resolver (every attribute op 
 - Sessions with different themes run interleaved in one process, and a track's clip theme is honoured.
 - A colour resolved at module load, outside any scope, is unthemed for good: a default stays a string until it is written (`themeColor`).
 - Code that parses a colour outside a clip's work (a host panel, a test) passes a scope (`parseColor(css, scope)`) or wraps the work in `withTheme`.
+
+## Lights are on a scale of 1, not in lux
+
+Status: accepted (2026-12-24).
+
+### Context
+
+A stage's lights and a component's were two lists with other names, fields and strengths. The same number meant something else for each kind: a sun of 2.4, a spot of 12 and a soft box of 4 all lit a subject about alike, three.js's units showing through. A new stage had a rig nobody chose, no environment and no shadows, so it looked like a viewport and not like a picture. The camera had a field of view and a `dof` pass whose `aperture` meant nothing outside it.
+
+### Decision
+
+- **One list of lights**, `ambient`, `sun`, `sky`, `lamp`, `spot`, `softBox`, with one set of fields wherever a light is written.
+- **`intensity` 1 lights a white card facing the light to page white**, measured where the light is meant to be judged: at a spot's and a soft box's `target`, one metre from a lamp, anywhere for the rest. What people and models write is a ratio, key to fill to rim, and on this scale the ratio is what is written.
+- Real units were weighed and not taken. A sun is 100 000 lux and a bulb 800 lumen, so every scene would need an exposure to match before it shows anything, and a number says nothing about how the picture looks. What is worth having of them is there: size, distance, falloff, and temperature in kelvin.
+- **A soft box twice as large is as bright and softer.** The other choice, twice the light from twice the area, makes one change do two things, and is what a studio light's dimmer is turned down for.
+- **The camera is a real one**: focal length, sensor, f-stop, focus, in millimetres and metres. A field of view stays as the other way to set the lens. Blur is the camera's, so the same numbers blur a preview and a sampled export. Exposure is in stops.
+- **A unit is a metre**, since a lens's blur needs one. Everything else that depends on size follows the scene's own.
+- **A new stage is a set that is lit**: product studio, soft shadows, a ground that shows only them, the neutral curve. Lights of one's own dim the studio to a fill instead of replacing it: a lone key light on black is rarely what was meant, and metal needs something to reflect.
+- **The default curve keeps colours.** A brand's red has to be that red beside the same hex in 2D. Of 24 matt colours lit to 1, AgX moves each by 3.9 on average and up to 9.2 (OKLab distance x 100, where 2 is just seen) and turns reds pink and blues to cyan. Neutral moves them by 1.4, at most 3.7. Khronos' own curve does 2.6: it takes off 4% for the reflection of a gloss, twice what suited matt and gloss alike. What AgX does better, hot lights that burn to white, neutral has from paling with the square of the overexposure. The product studio's key is white for the same reason: a warm one turned white paper cream.
+- Charts, maps and diagrams keep exact colours by `shading: "unlit"` or `tone: "none"`; the kits' 3D nodes state one of them.
+
+### Consequences
+
+- Every stored strength changes meaning: divide a sun's, a sky's and an ambient light's by π, and set a spot's or a soft box's to what it should give at its target.
+- A lamp stays the odd one out, measured at a metre, because it has no target. A scene ten times as large needs a lamp a hundred times as strong.
+- A scene in other units (a molecule in nanometres, a town in kilometres) works, but its depth of field does not blur as a photograph of the real thing.

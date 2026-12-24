@@ -144,7 +144,7 @@ describe.skipIf(!adapter)("a tile of half a metre", () => {
     it("leaves a layer's picture as it is", { timeout: 60_000 }, async () => {
         const one = lab();
         const spots = picture(32, (x, y) => (Math.hypot(x - 16, y - 16) < 8 ? [255, 255, 255] : [0, 0, 0])), white = picture(4, () => [255, 255, 255]);
-        const spotted = (maps: MaterialMaps3D) => one.draw(one.front(new Graphics3D().plane({ width: 2, height: 2, material: Mat.lit({ shading: "lit", maps, layers: [{ pattern: "picture", picture: spots, scale: 2, changes: [{ slot: "color", color: "#ff0000" }] }] }) })).light({ type: "ambient", intensity: 2 }));
+        const spotted = (maps: MaterialMaps3D) => one.draw(one.front(new Graphics3D().plane({ width: 2, height: 2, material: Mat.lit({ shading: "lit", maps, layers: [{ pattern: "picture", picture: spots, scale: 2, changes: [{ slot: "color", color: "#ff0000" }] }] }) })).light({ type: "ambient", intensity: 0.64 }));
         expect(most(await spotted({ color: white }), await spotted({ color: white, size: 0.25 }))).toBeLessThanOrEqual(1);
         one.free();
     });

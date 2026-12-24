@@ -8,7 +8,7 @@ const EPSILON: f32 = 1e-6;
 const MAX_LIGHTS: u32 = 16u;
 
 struct LightU {
-    // x kind (0 ambient, 1 hemisphere, 2 directional, 3 point, 4 spot, 5 area), y shadow slot or -1
+    // x kind (0 ambient, 1 hemisphere, 2 directional, 3 point, 4 spot, 5 area, 6 a studio's panel), y shadow slot or -1
     // (area: position = centre, direction = half width, ground = half height)
     info: vec4<f32>,
     color: vec4<f32>,
@@ -18,7 +18,7 @@ struct LightU {
     position: vec4<f32>,
     // spot: normalized direction from target to light
     direction: vec4<f32>,
-    // distance, decay, coneCos, penumbraCos
+    // distance, the nearest it gets brighter to (squared), coneCos, penumbraCos
     params: vec4<f32>,
 };
 
@@ -54,13 +54,14 @@ struct FrameU {
     env: vec4<f32>,
     // linear rgb (what lies behind everything; black without fog), w = kind (0 none, 1 linear, 2 exp2)
     fog: vec4<f32>,
-    // near, far, density
+    // near, far, density; w: what the ground's missing light is raised to, to be as dark on what is painted under the scene
     fog_params: vec4<f32>,
     // mapping, exposure, shadows on, light count
     tone: vec4<f32>,
     // width, height, 1/width, 1/height
     viewport: vec4<f32>,
-    // where `layers` holds the indirect light, the mirror's picture and the opaque scene; -1 when this frame has none
+    // where `layers` holds the indirect light, the mirror's picture and the opaque scene, -1 when this frame has none;
+    // w: how many of a studio's panels follow the lights
     places: vec4<f32>,
     // a mirror pass's plane (normal, offset): what is under it is cut
     clip_plane: vec4<f32>,

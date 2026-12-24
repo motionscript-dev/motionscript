@@ -45,16 +45,19 @@ const segments = () => optionalNumeric<Segments3D>({ min: 1, step: 1 });
 const sweep = { startAngle: angle(), sweep: angle() };
 const SWEEP_KEYS = ["startAngle", "sweep"] as const;
 
-/** A mesh of one shape: `keys` are the entries `make` takes. */
+/**
+ * A mesh of one shape: `keys` are the entries `make` takes. A round one that says no `segments` takes `smooth`, twice a
+ * solid's own, as it is what a picture is of rather than one of many parts, and its outline shows its corners.
+ */
 function shape3d<const K extends string, const S extends Record<string, Type<unknown>>>(
-    key: K, make: (o: never) => Solid, own: S, keys: readonly string[],
+    key: K, make: (o: never) => Solid, own: S, keys: readonly string[], smooth?: Segments3D,
 ) {
     return component3d({
         key,
         state: { ...mesh, ...own },
         commands: Material.commands,
         removed: Material.removed,
-        render: (ctx, s) => ctx.draw(Material.mesh(s as never, make(defined<never>(s, keys)))),
+        render: (ctx, s) => ctx.draw(Material.mesh(s as never, make({ ...(smooth !== undefined && { segments: smooth }), ...defined<object>(s, keys) } as never))),
     });
 }
 
@@ -68,7 +71,7 @@ export const Sphere3D = shape3d("sphere3d", Solid.sphere, {
     radius: optionalNumeric<number | readonly [number, number, number]>({ min: 0, step: 0.1 }),
     segments: segments(), capped: optionalBoolean(), ...sweep,
     startLatitude: angle(), latitudeSweep: angle(),
-}, ["radius", "segments", "capped", "startLatitude", "latitudeSweep", ...SWEEP_KEYS]);
+}, ["radius", "segments", "capped", "startLatitude", "latitudeSweep", ...SWEEP_KEYS], [64, 32]);
 export type Sphere3D = NodeOf<typeof Sphere3D>;
 
 export const Plane3D = shape3d("plane3d", Solid.plane, {
@@ -79,17 +82,17 @@ export type Plane3D = NodeOf<typeof Plane3D>;
 export const Cylinder3D = shape3d("cylinder3d", Solid.cylinder, {
     radius: optionalNumeric<number | readonly [number, number]>({ min: 0, step: 0.1 }), height: size(),
     segments: segments(), capped: optionalBoolean(), ...sweep,
-}, ["radius", "height", "segments", "capped", ...SWEEP_KEYS]);
+}, ["radius", "height", "segments", "capped", ...SWEEP_KEYS], 64);
 export type Cylinder3D = NodeOf<typeof Cylinder3D>;
 
 export const Cone3D = shape3d("cone3d", Solid.cone, {
     radius: size(), height: size(), segments: segments(), capped: optionalBoolean(), ...sweep,
-}, ["radius", "height", "segments", "capped", ...SWEEP_KEYS]);
+}, ["radius", "height", "segments", "capped", ...SWEEP_KEYS], 64);
 export type Cone3D = NodeOf<typeof Cone3D>;
 
 export const Torus3D = shape3d("torus3d", Solid.torus, {
     radius: size(), thickness: optionalNumber({ min: 0, step: 0.05 }), segments: segments(), capped: optionalBoolean(), ...sweep,
-}, ["radius", "thickness", "segments", "capped", ...SWEEP_KEYS]);
+}, ["radius", "thickness", "segments", "capped", ...SWEEP_KEYS], [32, 96]);
 export type Torus3D = NodeOf<typeof Torus3D>;
 
 export const TorusKnot3D = shape3d("torus-knot3d", Solid.torusKnot, {
@@ -100,17 +103,17 @@ export type TorusKnot3D = NodeOf<typeof TorusKnot3D>;
 
 export const Circle3D = shape3d("circle3d", Solid.circle, {
     radius: size(), segments: segments(), ...sweep,
-}, ["radius", "segments", ...SWEEP_KEYS]);
+}, ["radius", "segments", ...SWEEP_KEYS], 64);
 export type Circle3D = NodeOf<typeof Circle3D>;
 
 export const Ring3D = shape3d("ring3d", Solid.ring, {
     radius: size(), innerRadius: size(), segments: segments(), ...sweep,
-}, ["radius", "innerRadius", "segments", ...SWEEP_KEYS]);
+}, ["radius", "innerRadius", "segments", ...SWEEP_KEYS], 64);
 export type Ring3D = NodeOf<typeof Ring3D>;
 
 export const Capsule3D = shape3d("capsule3d", Solid.capsule, {
     radius: size(), height: size(), segments: segments(),
-}, ["radius", "height", "segments"]);
+}, ["radius", "height", "segments"], [64, 16]);
 export type Capsule3D = NodeOf<typeof Capsule3D>;
 
 export const Polyhedron3D = component3d({
@@ -377,7 +380,7 @@ export interface Line3DProps extends Node3DProps {
     geometry: Geometry3D;
     closed: boolean;
     segments: boolean;
-    /** A paint, as a 2D stroke: each layer's weight and dash in thousandths of a scene unit. */
+    /** A paint, as a 2D stroke: each layer's weight and dash in millimetres. */
     stroke: Stroke;
     opacity: number | undefined;
     material: Material3D | undefined;
@@ -391,7 +394,7 @@ export interface Sprite3DProps extends Node3DProps {
 }
 
 export interface Model3DProps extends Node3DProps {
-    /** Path to a glTF/GLB file. **Only glTF/GLB loads**; any other format (an OBJ included) resolves to an empty slot and draws nothing. */
+    /** Path to a glTF/GLB file. Only glTF loads: any other format draws nothing and is an issue. */
     src: string;
     /** Baked animation clips, each sampled at an **explicit** time so a model is identical whether played forward or scrubbed to. */
     animation: readonly ModelAnimation3D[] | ModelAnimation3D | undefined;

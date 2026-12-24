@@ -42,7 +42,7 @@ describe("validateDocument", () => {
             kind: "still",
             nodes: [{ id: "s", type: "canvas3d", parentId: null, layerOrder: 0, props }],
         });
-        expect(paths(stage({ environment: { type: "studio", intensity: 1.2 }, post: [{ type: "bloom", strength: 0.8 }, { type: "dof", focus: 4 }] }))).toEqual([]);
+        expect(paths(stage({ environment: { type: "studio", intensity: 1.2 }, post: [{ type: "bloom", strength: 0.8 }, { type: "ssao", radius: 4 }], fog: { type: "thick", density: 0.1 }, lights: [{ type: "sun", temperature: 5600 }], lens: 85, fStop: 2 }))).toEqual([]);
         expect(paths(stage({ environment: [{ type: "image", src: "sky.hdr" }], post: { type: "outline", color: "#000" } }))).toEqual([]);
         expect(paths(stage({ environment: { type: "studio", layout: "rim", panels: [{ position: [0, 3, 1], width: 2, height: 1, intensity: 8 }], floor: "#222" } }))).toEqual([]);
         expect(paths(stage({ environment: { type: "studio", layout: "disco", panels: [{ width: 2, size: 1 }] } })))

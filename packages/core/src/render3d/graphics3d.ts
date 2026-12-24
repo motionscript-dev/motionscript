@@ -11,7 +11,6 @@ import { isLitMaterial3D, layMaterial3D } from "./material-lit";
 import { MOVED_FROM_MESH } from "./material-table";
 import { shaderSource3D, type ShaderOptions3D } from "./shader";
 import { resolveFill3D, type Fill3D } from "./fill3d";
-import { inspectDrawable3D } from "./inert";
 import type { Transform3D } from "./transform";
 import type { Vector3Input } from "./vector3";
 
@@ -220,9 +219,7 @@ export function resolveMaterialShorthand3D(source: MaterialShorthand3D): Materia
 export class Graphics3D {
     private _ops: Graphics3DOp[] = [];
 
-    /** Append one op, flagging (in development) inputs no renderer acts on. */
     private record(op: Graphics3DOp): void {
-        inspectDrawable3D(op);
         this._ops.push(op);
     }
 
@@ -468,7 +465,7 @@ export interface LineStroke3D {
     /** The line's colour. Named `fill` to match the 2D `Stroke`. */
     fill?: Color;
     weight?: number;
-    /** Dash and gap lengths, in world units. */
+    /** Dash and gap lengths, in metres. */
     dash?: readonly [number, number?];
 }
 

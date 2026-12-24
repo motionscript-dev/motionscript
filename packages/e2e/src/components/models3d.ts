@@ -40,4 +40,4 @@ export const Blocks = component3d({
     },
 });
 
-export const BLOCKS_POST = [Post.ssao({ radius: 0.6, intensity: 1.2 }), Post.dof({ focus: 9, aperture: 0.04 }), Post.outline({ color: '#16324f', thickness: 3 })];
+export const BLOCKS_POST = [Post.ssao({ radius: 0.6, intensity: 1.2 }), Post.outline({ color: '#16324f', thickness: 3 })];

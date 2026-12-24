@@ -1,5 +1,5 @@
-import { cameraOrbit } from "@/attributes/render3d/orbit";
-import { resolveCameraPlacement, type CameraData3D } from "@/render3d/camera";
+import { cameraOrbit, orbitOf } from "@/attributes/render3d/orbit";
+import { resolveCameraPlacement, type CameraData3D, type Lens3D } from "@/render3d/camera";
 import { Graphics3D, type Graphics3DOp } from "@/render3d/graphics3d";
 import type { LitMaterial3D, Material3D, MaterialCommon3D } from "@/render3d/material";
 import { isLitMaterial3D, partMaterial3D, resolveLitMaterial3D } from "@/render3d/material-lit";
@@ -59,13 +59,15 @@ export function reviewScene3D(source: Scene3D, options: ReviewSceneOptions3D): S
         if (tone) out.tone(tone);
         if (shadows) out.shadows(shadows);
         if (fog && !plain) out.fog(fog);
-        out.post(source.postEffects().filter((effect) => !(plain && effect.type === "dof")));
+        out.post(source.postEffects());
+        const ground = source.groundLevel();
+        if (ground !== null && !plain) out.ground(ground === "auto" ? true : ground);
     } else {
         // Exact colours: `parts` and `normals` are read back, and clay should not depend on a tone curve.
         out.tone({ mapping: "none" });
     }
-    if (camera) out.camera(camera);
-    if (look === "clay") for (const light of clayLights(camera)) out.light(light.light, light.transform);
+    if (camera) out.camera(plain && camera.type === "perspective" ? { ...camera, fStop: undefined } : camera);
+    if (look === "clay") for (const light of clayLights(camera)) out.light(light);
 
     const kept = new Map(sceneParts3D(source, { models }).map((part) => [part.op, part]));
     let count = 0;
@@ -74,7 +76,7 @@ export function reviewScene3D(source: Scene3D, options: ReviewSceneOptions3D): S
         if (op.kind === "pop") return out.end();
         if (op.kind === "camera") return;
         if (op.kind === "light") {
-            if (real) out.light(op.light, op.transform);
+            if (real) out.light(op.light);
             return;
         }
         const part = kept.get(index);
@@ -151,16 +153,16 @@ function partColor(index: number): string {
 
 /** A key over the camera's left shoulder, a weak fill from its right and a sky, so every side reads alike. */
 function clayLights(camera: CameraData3D | null) {
-    const { eye, target, right, up } = basisOf(camera);
+    const { eye, right, up } = basisOf(camera);
     const at = (r: number, u: number, back: number) => ({
-        x: target.x + right.x * r + up.x * u + eye.x * back,
-        y: target.y + right.y * r + up.y * u + eye.y * back,
-        z: target.z + right.z * r + up.z * u + eye.z * back,
+        x: right.x * r + up.x * u + eye.x * back,
+        y: right.y * r + up.y * u + eye.y * back,
+        z: right.z * r + up.z * u + eye.z * back,
     });
     return [
-        { light: { type: "hemisphere" as const, sky: "#ffffff", ground: "#8d8a88", intensity: 0.9 }, transform: undefined },
-        { light: { type: "directional" as const, color: "#ffffff", intensity: 2.1, target }, transform: { position: at(-7, 8, 7) } },
-        { light: { type: "directional" as const, color: "#ffffff", intensity: 0.5, target }, transform: { position: at(9, 1, 5) } },
+        { type: "sky" as const, sky: "#ffffff", ground: "#8d8a88", intensity: 0.286 },
+        { type: "sun" as const, intensity: 0.668, ...orbitOf(at(-7, 8, 7)) },
+        { type: "sun" as const, intensity: 0.159, ...orbitOf(at(9, 1, 5)) },
     ];
 }
 
@@ -186,6 +188,6 @@ function unit(v: Vector3): Vector3 {
 }
 
 /** A 3D stage's props (`orbit` from +x) as the camera it makes. */
-export function stageCamera3D(stage: { orbit: number; elevation: number; zoom: number; target?: Vector3 | readonly [number, number, number]; fov?: number }): CameraData3D {
-    return { type: "perspective", orbit: cameraOrbit(stage.orbit), elevation: stage.elevation, distance: stage.zoom, target: stage.target, fov: stage.fov };
+export function stageCamera3D({ orbit, elevation, distance, target, ...lens }: { orbit: number; elevation: number; distance: number; target?: Vector3 | readonly [number, number, number] } & Pick<Lens3D, "lens" | "sensor" | "fov">): CameraData3D {
+    return { type: "perspective", orbit: cameraOrbit(orbit), elevation, distance, target, ...lens };
 }

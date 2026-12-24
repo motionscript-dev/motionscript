@@ -15,11 +15,11 @@ export default scene((stage) => {
     stage.variable('roll', -5);
     stage.add(
         el(Canvas3D, {
-            ref: view, width: 960, height: 540, orbit: 20, elevation: 22, zoom: 9, fov: 40, target: [0, 0.6, 0],
+            ref: view, width: 960, height: 540, orbit: 20, elevation: 22, distance: 9, fov: 40, target: [0, 0.6, 0],
             shadows: 'high', shutter: 180,
             lights: [
-                { type: 'sky', intensity: 0.7, sky: '#dfe8ee', ground: '#3c7a8a' },
-                { type: 'sun', intensity: 2.4, orbit: 130, elevation: 50, size: 7, shadow: true },
+                { type: 'sky', intensity: 0.22, sky: '#dfe8ee', ground: '#3c7a8a' },
+                { type: 'sun', intensity: 0.76, orbit: 130, elevation: 50, size: 7 },
             ],
             children: [
                 el(Plane3D, { width: 14, height: 14, rotation: [-90, 0, 0], fill: '#c9ced8', roughness: 0.9 }),

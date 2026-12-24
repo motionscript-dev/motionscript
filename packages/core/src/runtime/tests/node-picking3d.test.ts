@@ -517,11 +517,6 @@ describe('collectBoxes – 3D: the other camera and drawable cases', () => {
             closeTo(box.height, 50, 1e-9);
             closeTo(box.width, 50, 1e-9);
         });
-
-        it('folds the camera zoom into the frustum', () => {
-            const zoomed = viewport([new SceneCamera({ ...ORTHO, zoom: 2 }), new Box3D({ width: 1, height: 1, depth: 1 })]);
-            closeTo(at(boxesOf(zoomed), '1').width, 2 * PX_PER_UNIT, 1e-9);
-        });
     });
 
     describe('a sprite', () => {

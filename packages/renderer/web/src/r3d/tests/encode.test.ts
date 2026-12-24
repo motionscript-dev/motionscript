@@ -19,6 +19,40 @@ describe("encodeScene3D", () => {
     });
 });
 
+describe("what a scene no longer takes", () => {
+    const issuesOf = (scene: Scene3D) => {
+        const issues: RenderIssue[] = [];
+        encodeScene3D(scene, { unsupported: new Set(), issues });
+        return issues;
+    };
+
+    it("is an issue on the node that has it, and draws nothing", () => {
+        const scene = new Scene3D();
+        scene.begin({ id: "lamps" });
+        scene.light({ type: "point", intensity: 3 } as never).light({ type: "lamp", decay: 1 } as never);
+        scene.end();
+        const [point, decay] = issuesOf(scene);
+        expect(point).toMatchObject({ kind: "data", feature: "3d:light:point", nodeId: "lamps", message: expect.stringContaining("`lamp` now") });
+        expect(decay).toMatchObject({ kind: "data", feature: "3d:light:lamp", nodeId: "lamps", message: expect.stringContaining("no `decay`") });
+        const words = (light: object) => encodeScene3D(new Scene3D().light(light as never)).length;
+        expect(words({ type: "area" })).toBe(encodeScene3D(new Scene3D()).length);
+        expect(words({ type: "softBox" })).toBeGreaterThan(words({ type: "area" }));
+    });
+
+    it("says which of two lenses is meant", () => {
+        expect(issuesOf(new Scene3D().perspective({ lens: 35, fov: 40 }))).toMatchObject([{ kind: "data", feature: "3d:camera:lens" }]);
+        expect(issuesOf(new Scene3D().perspective({ lens: 35 }))).toEqual([]);
+        expect(issuesOf(new Scene3D().perspective({ fov: 40 }))).toEqual([]);
+    });
+
+    it("sends a stored blur to the camera and an OBJ to a converter", () => {
+        const [dof] = issuesOf(new Scene3D().post([{ type: "dof", focus: 3 } as never]));
+        expect(dof).toMatchObject({ kind: "data", feature: "3d:post:dof", message: expect.stringContaining("fStop") });
+        const [obj] = issuesOf(new Scene3D().draw(new Graphics3D().model({ src: "chair.obj" })));
+        expect(obj).toMatchObject({ kind: "data", feature: "3d:model:obj", message: expect.stringContaining("glTF") });
+    });
+});
+
 describe("a solid", () => {
     const star = "M 0 1 L 0.26 0.36 L 0.95 0.31 L 0.43 -0.14 L 0.59 -0.81 L 0 -0.45 L -0.59 -0.81 L -0.43 -0.14 L -0.95 0.31 L -0.26 0.36 Z";
     const scene = (solid: Solid, o: MeshShorthand3D = {}) => new Scene3D().draw(new Graphics3D().shape(solid, { fill: "#fff", ...o }));

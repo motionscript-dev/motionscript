@@ -9,9 +9,9 @@ export default scene((stage) => {
     stage.variable('turn', -30);
     stage.variable('breath', 0);
     stage.add(el(Canvas3D, {
-        width: 960, height: 540, orbit: 90, elevation: 12, zoom: 5.4, fov: 30, target: [0.35, 0.85, 0],
-        shadows: 'high', environment: { type: 'studio', layout: 'portrait' },
-        lights: [{ type: 'sun', intensity: 2, orbit: 50, elevation: 45, shadow: true }],
+        width: 960, height: 540, orbit: 90, elevation: 12, distance: 5.4, fov: 30, target: [0.35, 0.85, 0],
+        shadows: 'high', environment: { type: 'studio', layout: 'portrait', intensity: 1 },
+        lights: [{ type: 'sun', intensity: 0.64, orbit: 50, elevation: 45 }],
         children: [
             el(SculptedCat, { position: [-0.5, 0, 0], rotation: [0, '=[turn]', 0] as never, scale: 1.8, breath: '=[breath]' as never }),
             el(SculptedBoulder, { position: [1.3, 0, 0], rotation: [0, '=[turn]', 0] as never, scale: 1.6 }),

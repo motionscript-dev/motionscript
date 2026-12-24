@@ -30,7 +30,7 @@ export interface MaterialCommon3D {
     blend?: Blend3D;
     /** **Structural.** Read per-vertex colours from the geometry's `color` buffer. */
     vertexColors?: boolean;
-    /** **Structural.** Apply the scene's tone mapping. Default true. */
+    /** **Structural.** Bring its light onto the screen with the scene's, by its tone mapping and exposure. Default true for what is lit; `shading: "unlit"`, lines, points and sprites take no light, and are the very colour they say. */
     toneMapped?: boolean;
 
     /** Write to the depth buffer. **Derived unless stated**: a blended surface doesn't write depth and an opaque one does (three defaults `true`, so a translucent mesh would occlude what's drawn after it). Set it for a translucent surface that should occlude. */
@@ -102,7 +102,7 @@ export interface Film3D {
 export interface Mirror3D {
     /** 0–1. Default 1. */
     amount?: number;
-    /** How high above the plane a reflection has faded out, in world units. 0, the default, never fades. */
+    /** How high above the plane a reflection has faded out, in metres. 0, the default, never fades. */
     fade?: number;
 }
 

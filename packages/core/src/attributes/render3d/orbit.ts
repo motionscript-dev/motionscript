@@ -45,7 +45,7 @@ export function snapValue<T>(from: T, to: T, t: number): T {
 export const snapFlag: (from: boolean, to: boolean, t: number) => boolean =
   snapValue
 
-/** A camera placement in spherical terms — what `orbit`/`elevation`/`zoom` hold. */
+/** A camera placement in spherical terms — what `orbit`/`elevation`/`distance` hold. */
 export interface Orbit {
   /** Angle about the vertical axis, in **degrees**. */
   orbit: number
@@ -76,14 +76,20 @@ export function orbitPosition({ orbit, elevation, distance }: Orbit): Vector3 {
   }
 }
 
-/** A camera placement to move *to*, every axis optional: the argument of `orbitTo`. An object rather than positional numbers because the common edit is one axis. `zoom` rather than {@link Orbit}'s `distance`, the nodes' prop name. */
+/** The `orbit` and `elevation` something in the direction of `from` is at, in **degrees**: {@link orbitPosition} the other way round, for a sun known by where it shines from. */
+export function orbitOf(from: Vector3): { orbit: number; elevation: number } {
+  const flat = Math.hypot(from.x, from.z)
+  return { orbit: (Math.atan2(from.z, from.x) * 180) / Math.PI, elevation: (Math.atan2(from.y, flat) * 180) / Math.PI }
+}
+
+/** A camera placement to move *to*, every axis optional: the argument of `orbitTo`. An object rather than positional numbers because the common edit is one axis. */
 export interface OrbitTarget {
     /** Angle about the vertical axis, in degrees. */
     orbit?: number
     /** Angle above the ground plane, in degrees. */
     elevation?: number
     /** Distance from the target. */
-    zoom?: number
+    distance?: number
 }
 
 /** `target` as props to write, omitting axes it does not name: an explicit `undefined` destination would tween towards `NaN`. */
@@ -91,6 +97,6 @@ export function orbitProps(target: OrbitTarget): Record<string, number> {
     const props: Record<string, number> = {}
     if (target.orbit !== undefined) props.orbit = target.orbit
     if (target.elevation !== undefined) props.elevation = target.elevation
-    if (target.zoom !== undefined) props.zoom = target.zoom
+    if (target.distance !== undefined) props.distance = target.distance
     return props
 }

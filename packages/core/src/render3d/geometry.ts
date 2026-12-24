@@ -6,16 +6,6 @@ import type { Segments3D } from "./segments";
 import type { Solid } from "./solid/solid";
 import type { SolidData3D } from "./solid/steps";
 
-/**
- * Anything not modelled by a named field, assigned straight onto the constructed object: the last resort, unsafe by
- * construction (it bypasses the type system, and any change is a full rebuild since the renderer can't know what a
- * key affects). Applied to materials, lights (and a light's `shadow`) and cameras, and not to the environment or
- * post effects, where it is recorded and nothing reads it (in development the first warns).
- */
-export interface Passthrough3D {
-    params?: Record<string, unknown>;
-}
-
 /** Raw vertex buffers: the escape hatch that makes any computable mesh expressible as pure data. `position` (`[x, y, z, ...]`) is required; `index` shares vertices between faces; omit `normal` and set {@link computeNormals} to derive them. */
 export interface BufferGeometry3D {
     type: "buffer";

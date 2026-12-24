@@ -106,7 +106,7 @@ export function parentPlacementOf(node: Node3D): ((x: number, y: number, z: numb
     };
 }
 
-/** What a filling extent reads with no inside box above it: one scene unit. */
+/** What a filling extent reads with no inside box above it: one metre. */
 const UNFILLED = 1;
 
 const SIZE_AXES: Readonly<Record<string, Axis3D>> = { width: "x", height: "y", depth: "z" };

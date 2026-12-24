@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { Graphics3D, Mat, Scene3D, subframeSamples, type LightData3D, type Subframe } from "@motionscript/core";
-import { adapter, lab, linear, most } from "./lab.js";
+import { adapter, lab, linear, most, sunAt } from "./lab.js";
 
 /** Shadows against what the same scene's light does by calculation, and how still they hold. */
 
@@ -17,10 +17,13 @@ const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[
 
 /** Each kind of light, all of them from the right, so that shadows fall along -x. */
 const LIGHTS: Record<string, { light: Shaded; at: V3 }> = {
-    sun: { light: { type: "directional", intensity: 2, size: 5 } as Shaded, at: [4, 4, 0] },
-    spot: { light: { type: "spot", intensity: 0.2, angle: 45, size: 0.6, decay: 0 } as Shaded, at: [6, 6, 0] },
-    lamp: { light: { type: "point", intensity: 0.2, size: 0.6, decay: 0 } as Shaded, at: [6, 6, 0] },
+    sun: { light: { type: "sun", intensity: 0.64, size: 5 } as Shaded, at: [4, 4, 0] },
+    spot: { light: { type: "spot", intensity: 0.6, angle: 45, size: 0.6 } as Shaded, at: [6, 6, 0] },
+    lamp: { light: { type: "lamp", intensity: 43, size: 0.6 } as Shaded, at: [6, 6, 0] },
 };
+/** `light` shining from `at`, a scene `k` times as large. */
+const placed = (light: Shaded, at: V3, shadow: boolean, k = 1) => (light.type === "sun" ? { ...light, ...sunAt(at), shadow }
+    : { ...light, size: light.size * k, shadow, position: at.map((c) => c * k), ...(light.type === "lamp" && { intensity: (light.intensity ?? 1) * k * k }) }) as LightData3D;
 const POST = { width: 0.24, height: 3 };
 
 /** A post on a plane from right above: 5 units from top to bottom, the post's foot half a unit from the right. */
@@ -29,19 +32,18 @@ function post(k: number, { light, at }: { light: Shaded; at: V3 }, shadow: boole
     const g = new Graphics3D()
         .plane({ width: 20 * k, height: 20 * k, rotation: flat, material: white })
         .box({ width: POST.width * k, height: POST.height * k, depth: POST.width * k, position: s(0, POST.height / 2, 0), material: white });
-    const size = light.type === "directional" ? light.size : light.size * k;
     return new Scene3D()
         .orthographic({ position: s(-2, 30, 0), target: s(-2, 0, 0), up: [0, 0, -1], frustumHeight: 5 * k } as never)
         .tone({ mapping: "none" })
         .shadows({ quality })
-        .light({ ...light, size, shadow } as LightData3D, { position: s(...at) })
+        .light(placed(light, at, shadow, k))
         .draw(g);
 }
 const world = (x: number, y: number): [number, number] => [((x + 0.5) / N) * 5 - 4.5, ((y + 0.5) / N) * 5 - 2.5];
 
 /** How much of the light a point of the plane sees past the post. */
 function seen(x: number, z: number, { light, at }: { light: Shaded; at: V3 }): number {
-    const sun = light.type === "directional";
+    const sun = light.type === "sun";
     const way: V3 = sun ? at : [at[0] - x, at[1], at[2] - z];
     const to = unit(way);
     const r = sun ? Math.tan((light.size * Math.PI) / 360) : light.size / 2 / Math.hypot(...way);
@@ -134,7 +136,7 @@ describe.skipIf(!adapter)("shadows", { timeout: 180_000 }, () => {
             const scene = (shadow: boolean) => new Scene3D()
                 .orthographic({ position: [-10, 4, 0], target: [0, 0.5, 0], frustumHeight: 3 })
                 .tone({ mapping: "none" }).shadows({ quality })
-                .light({ type: "directional", intensity: 2, size: 2, shadow }, { position: [x, y, 0] })
+                .light({ type: "sun", intensity: 0.64, size: 2, shadow, ...sunAt([x, y, 0]) })
                 .draw(new Graphics3D().plane({ width: 40, height: 40, rotation: flat, material: white }).box({ width: 1, height: 1, depth: 1.6, position: [0, 0.5, 0], material: Mat.lit({ fill: "#000000", roughness: 1 }) }));
             const px = await one.draw(scene(true)), lit = await one.draw(scene(false));
             for (let column = N * 0.3; column < N * 0.7; column += 3) {
@@ -154,7 +156,7 @@ describe.skipIf(!adapter)("shadows", { timeout: 180_000 }, () => {
             const scene = (shadow: boolean) => new Scene3D()
                 .orthographic({ position: [0, 0, 10], target: [0, 0, 0], frustumHeight: 2.2 })
                 .tone({ mapping: "none" }).shadows()
-                .light({ ...light, target: [0, 0, 0], shadow } as LightData3D, { position: at })
+                .light(placed(light, at, shadow))
                 .draw(new Graphics3D().sphere({ radius: 1, segments: 48, material: white }).plane({ width: 40, height: 40, rotation: flat, position: [0, -1, 0], material: white }));
             const share = shares(await one.draw(scene(true)), await one.draw(scene(false)));
             for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
@@ -162,7 +164,7 @@ describe.skipIf(!adapter)("shadows", { timeout: 180_000 }, () => {
                 const q = p[0] ** 2 + p[1] ** 2;
                 if (q > 0.96) continue;
                 p[2] = Math.sqrt(1 - q);
-                const way: V3 = light.type === "directional" ? at : (at.map((c, i) => c - p[i]!) as V3);
+                const way: V3 = light.type === "sun" ? at : (at.map((c, i) => c - p[i]!) as V3);
                 if (dot(p, unit(way)) > 0.12) expect(share[y * N + x], `${light.type} from ${at}, at ${p}`).toBeGreaterThan(0.93);
             }
         }
@@ -174,7 +176,7 @@ describe.skipIf(!adapter)("shadows", { timeout: 180_000 }, () => {
         const scene = (pan: number, turn: number, shadow: boolean, back = 1) => new Scene3D()
             .perspective({ position: [pan, 5 * back, 9 * back], target: [pan, 0, 0], fov: 40 })
             .tone({ mapping: "none" }).shadows()
-            .light({ type: "directional", intensity: 2, size: 2, shadow }, { position: [3, 5, 2] })
+            .light({ type: "sun", intensity: 0.64, size: 2, shadow, ...sunAt([3, 5, 2]) })
             .draw(new Graphics3D().plane({ width: 400, height: 400, rotation: flat, material: white }).box({ width: 1, height: 2, depth: 1, position: [0, 1, 0], rotation: [0, turn, 0], material: white }));
         // How much of the plane is dark, and around where: smooth under both, and jumping where texels or maps would.
         const track = async (of: (i: number) => readonly [number, number, number?]) => {
@@ -205,7 +207,7 @@ describe.skipIf(!adapter)("shadows", { timeout: 180_000 }, () => {
             const preview = Float32Array.from(await one.draw(post(1, from, true))).filter((_, i) => i % 4 === 0).map((v, i) => linear(v) / Math.max(lit[i]!, 1e-6));
             const exported = (await sampled(one, () => post(1, from, true))).map((v, i) => v / Math.max(lit[i]!, 1e-6));
             for (const height of [0.5, 1.25, 2]) {
-                const x = from.light.type === "directional" ? -height : -(6 * height) / (6 - height);
+                const x = from.light.type === "sun" ? -height : -(6 * height) / (6 - height);
                 const column = Math.round(((x + 4.5) / 5) * N - 0.5);
                 const [a, b] = [preview, exported].map((v) => across((z) => Math.min(v[Math.round(((z + 2.5) / 5) * N - 0.5) * N + column]!, 1)));
                 expect(Math.abs(a!.middle - b!.middle), `${from.light.type} ${height}`).toBeLessThan(0.03);
@@ -227,7 +229,7 @@ describe.skipIf(!adapter)("shadows", { timeout: 180_000 }, () => {
     const large = (near: boolean, size = 2) => new Scene3D()
         .perspective(near ? { position: [0, 2, 8], target: [0, 0.5, 0], fov: 45 } : { position: [0, 900, 1], target: [0, 0, 0], fov: 45 })
         .tone({ mapping: "none" }).shadows()
-        .light({ type: "directional", intensity: 2, size, shadow: true }, { position: [3, 4, 2] })
+        .light({ type: "sun", intensity: 0.64, size, shadow: true, ...sunAt([3, 4, 2]) })
         .draw(new Graphics3D().plane({ width: 600, height: 600, rotation: flat, material: white }).box({ position: [0, 0.5, 0], material: white }));
 
     it("take as many maps as a scene needs, and let go of the others", async () => {
@@ -274,7 +276,7 @@ describe.skipIf(!adapter)("shadows", { timeout: 180_000 }, () => {
         const one = lab(N);
         const scene = (asked: number) => {
             const s = post(1, LIGHTS.sun!, true);
-            for (let i = 0; i < asked; i++) s.light({ type: "spot", intensity: 0.01 * (i + 1), angle: 40, decay: 0, shadow: true }, { position: [i - 2, 5, 3] });
+            for (let i = 0; i < asked; i++) s.light({ type: "spot", intensity: 0.01 * (i + 1), angle: 40, shadow: true, position: [i - 2, 5, 3] });
             return s;
         };
         await one.draw(scene(3));

@@ -16,8 +16,7 @@ export default {
   kind: 'composition',
   nodes: [
     { id: 'view', type: 'canvas3d', parentId: null, layerOrder: 0,
-      props: { width: 1920, height: 1080, fill: '#f4ead6', fov: 32, orbit: 90, elevation: 0, zoom: 3.2, tone: 'none',
-               lights: [{ type: 'sun', intensity: 3, orbit: 128, elevation: 42 }] } },
+      props: { width: 1920, height: 1080, fill: '#f4ead6', orbit: 90, elevation: 0, distance: 4.5 } },
     { id: 'atp', type: 'smallMolecule', parentId: 'view', layerOrder: 0, props: { molecule: 'atp' } },
   ],
   commands: [

@@ -398,9 +398,9 @@ export class ShaderPreview {
             }
         }
         scene.draw(g3);
-        scene.light({ type: "ambient", color: "#ffffff", intensity: 0.3 });
-        scene.light({ type: "directional", color: "#fff6e6", intensity: 2.4, shadow: true }, { position: [5, 7, 4] });
-        scene.light({ type: "directional", color: "#b9ccff", intensity: 0.6, shadow: false }, { position: [-5, 2, -4] });
+        scene.light({ type: "ambient", intensity: 0.1 });
+        scene.light({ type: "sun", temperature: 5600, intensity: 0.8, orbit: 39, elevation: 48 });
+        scene.light({ type: "sun", color: "#b9ccff", intensity: 0.2, orbit: 219, elevation: 17, shadow: false });
         const images: Record<string, ImageAsset> = texture ? { texture } : {};
         const asset = doc.addScene3D(scene, w, h, { images, surfaces: new Map() });
         asset.scale3d = 1;

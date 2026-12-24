@@ -124,6 +124,8 @@ pub(super) struct Placed {
     pub(super) lost: bool,
     /// Per material, and the copies that let lamps inside them through (`ShadowCaster::spares`); see `casters.rs`.
     pub(super) stops: Vec<Stops>,
+    /// A picture painted around the scene, whatever its shadow.
+    pub(super) sky: bool,
     pub(super) spares: Vec<(u32, u32)>,
 }
 
@@ -243,9 +245,20 @@ impl Renderer3D {
             }
             // Particles stand where a buffer says.
             let lost = d.particles.is_some() || (own.is_none() && matches!(d.geometry, GeometryDesc::Gpu { .. }));
-            placed.push(Placed { draw: i, geom, laid, instances, own, within, sure, lost, stops: Vec::new(), spares: Vec::new() });
+            placed.push(Placed { draw: i, geom, laid, instances, own, within, sure, lost, stops: Vec::new(), sky: false, spares: Vec::new() });
         }
         (placed, Extent { span: bounds.map(|(a, b)| (b - a).max_element()), inside: bounds.filter(|_| certain) })
+    }
+
+    /// The scene's last draw is its ground, which came after all else was placed.
+    pub(super) fn place_ground(&mut self, scene: &Scene, placed: &mut Vec<Placed>, extent: &mut Extent) -> shadows::Body {
+        let d = scene.draws.last().unwrap();
+        let (geom, laid) = self.ensure_geometry(&d.geometry, Mode::Tri, None, false);
+        let own = (Vec3::new(-0.5, -0.5, 0.0), Vec3::new(0.5, 0.5, 0.0));
+        let (lo, hi) = boxed(own, &d.world);
+        extent.inside = extent.inside.map(|(x, y)| (x.min(lo), y.max(hi)));
+        placed.push(Placed { draw: scene.draws.len() - 1, geom, laid, instances: vec![d.world], own: Some(own), within: Some((lo, hi)), sure: true, lost: false, stops: Vec::new(), sky: false, spares: Vec::new() });
+        shadows::Body { lo, hi, casts: false, receives: true, spares: 0 }
     }
 
     #[allow(clippy::too_many_arguments)]

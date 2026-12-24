@@ -23,9 +23,9 @@ const ball = createRef();
 export default scene((stage) => {
     stage.set({ fill: 'bg' });
     stage.add(el(Canvas3D, {
-        width: 960, height: 540, orbit: 90, elevation: 16, zoom: 11.5, fov: 36, target: [0, 0.9, 0], shadows: 'high',
-        lights: [{ type: 'sun', intensity: 1.5, orbit: 125, elevation: 50, shadow: true }],
-        environment: { type: 'studio', background: true, blur: 0.5 },
+        width: 960, height: 540, orbit: 90, elevation: 16, distance: 11.5, fov: 36, target: [0, 0.9, 0], shadows: 'high',
+        lights: [{ type: 'sun', intensity: 0.48, orbit: 125, elevation: 50 }],
+        environment: { type: 'studio', intensity: 1, background: true, blur: 0.5 },
         children: [
             el(Plane3D, { width: 14, height: 7, rotation: [-90, 0, 0], fill: '#33363c', roughness: 0.12, material: { mirror: { amount: 0.8, fade: 1.5 } } }),
             el(Box3D, { width: 12, height: 0.35, depth: 0.1, position: [0, 0.6, -2.6], fill: '#e8b23a', roughness: 0.6 }),

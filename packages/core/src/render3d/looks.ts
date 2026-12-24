@@ -60,6 +60,8 @@ export function looksOf3D(g3: Graphics3D | Scene3D): Look3D[] {
             ...(g3.shadowSettings() && { shadows: g3.shadowSettings()!.enabled === true }),
         };
         if (Object.keys(frame).length > 0) add({ kind: "frame", ...frame });
+        // The renderer draws the ground, as a shadow catcher.
+        if (frame.shadows && g3.groundLevel() !== null) add({ kind: "mesh", material: bareMaterial3D({ type: "shadow" })! });
     }
     return [...looks.values()];
 }
@@ -151,7 +153,7 @@ function common(m: MaterialCommon3D): MaterialCommon3D {
         ...(m.faces !== undefined && m.faces !== "front" && { faces: m.faces }),
         ...(m.wireframe === true && { wireframe: true }),
         ...(m.blend !== undefined && m.blend !== "normal" && { blend: m.blend }),
-        ...(m.toneMapped === false && { toneMapped: false }),
+        ...(m.toneMapped !== undefined && { toneMapped: m.toneMapped }),
         ...(m.depthWrite !== undefined && { depthWrite: m.depthWrite }),
         ...(m.depthTest === false && { depthTest: false }),
         ...((m.alphaTest ?? 0) > 0 && { alphaTest: 0.5 }),

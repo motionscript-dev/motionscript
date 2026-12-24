@@ -20,7 +20,7 @@ export interface Trial {
 
 /** Projected with the matrices picking uses, none of which the solver shares. */
 export function seenBy(camera: Matrix4, fov: number, width: number, height: number, p: Vector3): { pixel: [number, number]; w: number } {
-    const clip = applyMatrix4(multiply4(perspective4(fov, width / height, 0.1, 1000, 1), invert4(camera)!), p);
+    const clip = applyMatrix4(multiply4(perspective4(fov, width / height, 0.1, 1000), invert4(camera)!), p);
     return { pixel: [width / 2 + (clip.x / clip.w) * (width / 2), height / 2 - (clip.y / clip.w) * (height / 2)], w: clip.w };
 }
 

@@ -60,7 +60,7 @@ fn shade(in: SurfaceIn) -> vec4f {
   let above = mix(sky_light(reflect(-in.view, n), 0.05), m.rgb, m.a);
   let sun = main_light(in);
   let h = normalize(sun.direction + in.view);
-  let glint = sun.color * sun.shadow * pow(max(dot(n, h), 0.0), 400.0) * 8.0;
+  let glint = sun.color * sun.shadow * pow(max(dot(n, h), 0.0), 400.0) * 20.0;
   return vec4f(mix(below, above, fresnel(dot(n, in.view), 0.02)) + glint, 1.0);
 }`;
 ```

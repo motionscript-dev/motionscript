@@ -20,8 +20,7 @@ export default {
   kind: 'composition',
   nodes: [
     { id: 'view', type: 'canvas3d', parentId: null, layerOrder: 0,
-      props: { width: 1920, height: 1080, fill: '#f4ead6', fov: 32, orbit: 90, elevation: 0, zoom: 14, tone: 'none',
-               lights: [{ type: 'sun', intensity: 3, orbit: 128, elevation: 42 }] } },
+      props: { width: 1920, height: 1080, fill: '#f4ead6', orbit: 90, elevation: 0, distance: 20 } },
     { id: 'hemoglobin', type: 'macroMolecule', parentId: 'view', layerOrder: 0,
       props: { structure: 'hemoglobin' } },
   ],
@@ -33,7 +32,7 @@ export default {
 ```
 
 One scene unit is one nanometre. Hemoglobin is 7 across and a rhinovirus 32, so
-move the camera (`zoom`) or `scale` the node to fit.
+move the camera (`distance`) or `scale` the node to fit.
 
 ## Registering the data
 

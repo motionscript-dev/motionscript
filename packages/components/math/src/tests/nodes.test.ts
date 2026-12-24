@@ -135,10 +135,12 @@ describe("the math kit's node types", () => {
         const canvas = registry.describe("canvas3d")!.properties ?? {};
         // The same kind and default is the same prop: one may carry more hints (a unit, a step).
         const meaning = (p: { kind?: string; default?: unknown } | undefined) => JSON.stringify([p?.kind, p?.default]);
+        // Where a graph starts them otherwise, on purpose.
+        const starts = ["distance", "ground", "tone"];
         for (const key of Object.keys(OWN_VIEWPORT)) {
             const properties = registry.describe(key)!.properties ?? {};
             const shadowed = Object.keys(properties).filter(
-                (name) => name in canvas && meaning(properties[name]) !== meaning(canvas[name]),
+                (name) => name in canvas && !starts.includes(name) && meaning(properties[name]) !== meaning(canvas[name]),
             );
             expect(shadowed, key).toEqual([]);
         }

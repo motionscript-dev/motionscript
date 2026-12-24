@@ -22,8 +22,8 @@ const stageRef = createRef<InstanceType<typeof Canvas3D>>();
 export default scene((stage) => {
     stage.set({ fill: 'bg' });
     stage.add(el(Canvas3D, {
-        ref: stageRef, width: 960, height: 540, orbit: 90, elevation: 10, zoom: 9, fov: 40, target: [0, 0.4, 0], shadows: 'medium',
-        lights: [{ type: 'sun', intensity: 2.2, orbit: 130, elevation: 50, shadow: true }],
+        ref: stageRef, width: 960, height: 540, orbit: 90, elevation: 10, distance: 9, fov: 40, target: [0, 0.4, 0],
+        lights: [{ type: 'sun', intensity: 0.7, orbit: 130, elevation: 50 }],
         fog: { type: 'thick', color: '#c9d4e2', density: 0.12 },
         environment: { type: 'shader', source: SKY, uniforms: { haze: [0.75, 0.78, 0.82] }, background: true },
         post: [{ type: 'bloom', threshold: 0.9, strength: 0.5 }],

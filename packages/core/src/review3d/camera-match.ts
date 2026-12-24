@@ -49,7 +49,7 @@ export interface CameraMatch {
     /** Vertical, in degrees. */
     fov: number;
     /** The same camera as a 3D stage's props, which have no roll. */
-    stage: { orbit: number; elevation: number; zoom: number; target: Vector3; fov: number };
+    stage: { orbit: number; elevation: number; distance: number; target: Vector3; fov: number };
     /** In pixels, over the pairs the camera was solved from. */
     error: { mean: number; max: number };
     points: CameraMatchPointResult[];
@@ -223,7 +223,7 @@ export function matchCamera(points: readonly CameraMatchPoint[], options: Camera
         target,
         roll,
         fov: solvedFov,
-        stage: { orbit: cameraOrbit(orbit), elevation, zoom: distance, target, fov: solvedFov },
+        stage: { orbit: cameraOrbit(orbit), elevation, distance, target, fov: solvedFov },
         error: { mean, max: Math.max(...used) },
         points: results,
         swapped: swapped && [names[swapped[0]], names[swapped[1]]],

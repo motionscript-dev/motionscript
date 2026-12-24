@@ -14,7 +14,7 @@ const document = {
         id: 't', duration: 1, clip: {
             kind: 'composition', duration: 1, commands: [],
             nodes: [
-                { id: 'view', type: 'canvas3d', parentId: null, layerOrder: 0, props: { width: 640, height: 360, orbit: 35, zoom: 5 } },
+                { id: 'view', type: 'canvas3d', parentId: null, layerOrder: 0, props: { width: 640, height: 360, orbit: 35, distance: 5 } },
                 { id: 'box', type: 'boxy', parentId: 'view', layerOrder: 0, props: {} },
             ],
         },

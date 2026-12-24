@@ -1,7 +1,6 @@
 import { studioData3D } from "@/render3d/studio";
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Scene3D, type Scene3DOp } from '@/render3d/scene3d';
-import { resetInertWarnings3D } from '@/render3d/inert';
 import { Node3D } from '@/components/trees/three/node3d';
 import { Group3D, Box3D } from "@/components/builtins/three/three";
 import { SceneCamera, SceneEnvironment, SceneFog } from "@/components/builtins/three/tests/scene-wide.fixtures";
@@ -9,7 +8,6 @@ import type { AssetScope } from '@/assets/scope';
 
 let warn: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
-    resetInertWarnings3D();
     warn = vi.spyOn(console, 'warn').mockImplementation(() => { });
 });
 afterEach(() => warn.mockRestore());
@@ -82,15 +80,11 @@ describe("a component that sets the scene's camera, fog or environment", () => {
         expect(declared).toEqual([]);
     });
 
-    it("declares its environment's src and faces as loaders once a backend has registered one", async () => {
-        vi.resetModules();
-        const resources = await import('@/render3d/resources');
-        const { SceneEnvironment: Fresh } = await import('@/components/builtins/three/tests/scene-wide.fixtures');
-        resources.registerCanvas3DResourceLoader(async () => () => { });
+    it("declares its environment's src and faces as files to load", () => {
         const { scope, declared } = recordingScope();
-        (new Fresh({ src: '/sky.hdr', faces: ['/px.exr'] }) as Node3D).declareAssets(scope);
+        (new SceneEnvironment({ src: '/sky.hdr', faces: ['/px.exr'] }) as Node3D).declareAssets(scope);
         // A scope keeps one declaration per key, however often it is told.
-        expect([...new Set(declared)]).toEqual(['loader:three:hdr:/sky.hdr', 'loader:three:exr:/px.exr']);
+        expect([...new Set(declared)]).toEqual(['loader:3d:hdr:/sky.hdr', 'loader:3d:exr:/px.exr']);
     });
 });
 

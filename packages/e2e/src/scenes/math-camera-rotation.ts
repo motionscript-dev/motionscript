@@ -1,5 +1,4 @@
 import { Axes3d, CurvePlot3d, PlotPoint3d } from '@motionscript/math';
-import { View3D } from '@motionscript/sdk';
 import { createRef, easeInOut, el, scene } from '../doc';
 import { holdTail } from './_lib';
 
@@ -17,10 +16,9 @@ export default scene((stage) => {
             ref: view,
             width: 640,
             height: 460,
-            zoom: 11,
+            distance: 19,
             orbit: 20,
             elevation: 24,
-            lights: View3D.stageRig({ ambient: 0.9 }),
             fill: [],
             fontFamily: 'Inter',
             xRange: [-3, 3],
