@@ -193,6 +193,9 @@ export interface ServerNodeType {
 
 type Running = NativeEngine & { project: ProjectModule };
 
+/** The engines on this process's one GPU device, which goes with the last of them. */
+const onGpu = new Set<object>();
+
 /**
  * Renders a project from Node, in this process: the project entry is bundled
  * and imported, frames are drawn by the native renderer
@@ -502,7 +505,8 @@ export class MotionScriptServerEngine {
         this.ready = null;
         if (running) {
             await running.then(({ engine }) => engine.dispose(), () => undefined);
-            releaseGpu();
+            onGpu.delete(this);
+            if (onGpu.size === 0) releaseGpu();
         }
     }
 
@@ -514,6 +518,7 @@ export class MotionScriptServerEngine {
         }
         this.running ??= this.boot().catch((err: unknown) => {
             this.running = null;
+            onGpu.delete(this);
             throw err;
         });
         return this.running;
@@ -525,6 +530,7 @@ export class MotionScriptServerEngine {
         const project = this.options.project ?? await loadProject({ entry, projectRoot, cacheDir: this.options.cacheDir });
         this.assertOpen();
         if (this.options.softwareRender) process.env.WGPU_FORCE_FALLBACK_ADAPTER = '1';
+        onGpu.add(this);
         const node = await createNativeEngine({
             project,
             manifest: this.options.manifest as never,

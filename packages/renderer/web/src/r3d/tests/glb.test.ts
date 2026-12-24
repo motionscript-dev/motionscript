@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { Graphics3D, Scene3D, Solid } from "@motionscript/core";
 import { glbOf } from "../glb";
+import type { Pixels } from "../glb-pictures";
 import { modelDecoders } from "../decoders";
 import { readGltf } from "../gltf";
 import { type BuildSolid, connect, madeSolid, type ModelerExports } from "../modeler";
@@ -66,6 +67,30 @@ describe("a scene as a GLB", () => {
         const { bytes } = glbOf(new Scene3D().draw(new Graphics3D().instances(Solid.box(), { fill: "red" }, [{}, { position: [2, 0, 0] }], { parts: { top: { fill: "lime" } } })), { solid });
         const { nodes, materials } = JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + new DataView(bytes.buffer).getUint32(12, true))));
         expect([nodes.length, new Set(materials.map((m: object) => JSON.stringify({ ...m, name: "" }))).size]).toEqual([2, 2]);
+    });
+
+    it("packs its pictures as glTF has them, and says which it has no word for", () => {
+        const made: Pixels[] = [];
+        const pictures = { image: () => null, png: (p: Pixels) => { made.push(p); return Uint8Array.of(made.length); }, measure: () => { throw new Error("nothing is laid by size"); } };
+        const dot = (r: number, g: number, b: number, a = 255, more = {}) => ({ width: 1, height: 2, data: [r, g, b, a, 0, 0, 0, a], ...more });
+        const orm = dot(7, 8, 9);
+        const json = (material: object) => {
+            made.length = 0;
+            const { bytes, left } = glbOf(new Scene3D().draw(new Graphics3D().box({ fill: "white", roughness: 1, metalness: 1, material })), { solid, pictures });
+            return { left, json: JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + new DataView(bytes.buffer).getUint32(12, true)))) };
+        };
+        const apart = json({ maps: { color: dot(1, 2, 3), opacity: dot(0, 100, 0), roughness: dot(0, 50, 0), metalness: dot(0, 0, 60, 255, { flipY: true }) } });
+        expect(apart.left).toEqual([]);
+        // Rows of plain data come last row first.
+        expect(made.map((p) => [...p.data])).toEqual([[0, 0, 0, 0, 1, 2, 3, 100], [255, 0, 60, 255, 255, 50, 0, 255]]);
+        expect(apart.json.materials[0]).toMatchObject({ alphaMode: "BLEND", pbrMetallicRoughness: { baseColorTexture: { index: 0 }, metallicRoughnessTexture: { index: 1 } } });
+
+        const one = json({ maps: { occlusion: orm, roughness: orm, metalness: orm } });
+        expect([one.json.images.length, one.json.materials[0].occlusionTexture.index, one.json.materials[0].pbrMetallicRoughness.metallicRoughnessTexture.index]).toEqual([1, 0, 0]);
+
+        expect(json({ maps: { color: "lost.png" } }).left).toEqual(['the picture "lost.png", which isn\'t loaded']);
+        expect(json({ maps: { color: orm, projection: "object" } }).left).toEqual(["pictures projected onto a mesh, which glTF lays by UVs"]);
+        expect(json({ maps: { roughness: { noise: "fbm" } } }).left).toEqual(["noise in its materials"]);
     });
 
     it("says what it leaves out", () => {

@@ -33,9 +33,12 @@ What looks different:
 - A `Ring3D` whose `innerRadius` passes `radius` is the ring between the two, a point of a lathe below 0 is on the axis, and a `TorusKnot3D` has whole `windings`: a tween from 2 to 3 jumps halfway.
 - An outline that crosses itself or another is filled by the non-zero rule.
 - An export to GLB is double-sided where the material is.
+- A picture on a lathe is spread by the length of its profile, not by its points.
 
 Solids that are cut, joined, repeated or bent are made by the modeler, a WebAssembly file of its own (`ms_model.wasm`, 300 KB gzipped) that a page loads when a frame first needs it. It resolves beside `@motionscript/renderer`'s module, as the renderer's own does; `modelerWasmUrl` on every entry of `@motionscript/browser` that draws says where else it is. Node has it in the addon.
 
 What is wrong with a solid is told where it is drawn, by step and field in the words it was built with (`subtract > cut 2: window (box), height: …`), and `motionscript check` lists it, with everything else a sampled frame could not draw. `engine.layout()` has it as `issues` of each frame, with what is found only as the scene is drawn. A letter without its font, a callout's part that is not there and a geometry of an old type are told the same way.
 
-`motionscript review --glb model.glb` and `ServerStage3D.glb()` write a 3D stage's meshes for another 3D program, each named part with a material of its own. `sceneParts3D` takes its lookups as one object, `{ models, solids }`.
+A server engine that closes no longer takes the GPU from the others in its process, and a glTF file's brushed metal runs the way the file says, not mirrored.
+
+`motionscript review --glb model.glb` and `ServerStage3D.glb()` write a 3D stage's meshes for another 3D program, each named part with a material of its own: its coat, sheen, glass, brushing and film, and its pictures laid as they are here, by the size of a tile too. What glTF has no word for is told: noise, layers, a mirror, projected pictures, gradients. `sceneParts3D` takes its lookups as one object, `{ models, solids }`.

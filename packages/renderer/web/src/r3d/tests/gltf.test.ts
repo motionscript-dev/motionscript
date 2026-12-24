@@ -149,7 +149,7 @@ describe("readGltf", () => {
         const m = materials[0].material as Json;
         expect(m).toMatchObject({
             sheen: { roughness: 0.4 },
-            brushed: { amount: 0.6, angle: 90, map: { src: "picture-0", colorSpace: "linear" } },
+            brushed: { amount: 0.6, angle: -90, map: { src: "picture-0", colorSpace: "linear" } },
             film: { amount: 1, ior: 1.8, thickness: [100, 800], map: { src: "picture-0", colorSpace: "linear" } },
         });
         expect(m.sheen.color[0]).toBeCloseTo(1, 4);

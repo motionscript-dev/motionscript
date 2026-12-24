@@ -81,7 +81,7 @@ impl Renderer3D {
             if m.brushed.amount != 0.0 {
                 feat |= G_BRUSHED;
                 let (sin, cos) = m.brushed.angle.sin_cos();
-                brushed = [m.brushed.amount * cos, m.brushed.amount * sin, 0.0, 0.0];
+                brushed = [m.brushed.amount * cos, m.brushed.amount * sin, m.brushed.up, 0.0];
             }
             if m.film.amount > 0.0 {
                 feat |= G_FILM;

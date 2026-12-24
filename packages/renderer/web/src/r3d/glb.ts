@@ -1,15 +1,19 @@
 // A recorded scene's meshes as a GLB file: every part of a mesh with its own material, for another 3D program.
 
 import {
-    evaluateParametric, identity4, isLitMaterial3D, multiply4, parseColor, partMaterial3D, resolveLitMaterial3D, solidOf, transformMatrix4,
-    type BufferGeometry3D, type Color, type Geometry3D, type LitMaterial3D, type Material3D, type MaterialCommon3D, type Matrix4, type Scene3D, type Solid,
+    evaluateParametric, identity4, isLitMaterial3D, isNoiseTexture3D, multiply4, parseColor, partMaterial3D, resolveLitMaterial3D, solidOf, transformMatrix4,
+    type BufferGeometry3D, type Color, type Geometry3D, type LitMaterial3D, type Material3D, type MaterialCommon3D, type MaterialPlacement3D, type Matrix4,
+    type ResolvedLitMaterial3D, type Scene3D, type Solid, type Texture3D,
 } from "@motionscript/core";
+import { encoded, pack, pixelsOf, placedUvs, readable, type GlbHost, type Pixels as PixelData, type Readable } from "./glb-pictures";
 
 export interface GlbOptions {
     /** Places in `scene.ops()` to leave out. */
     omit?: ReadonlySet<number>;
     /** The mesh of a solid. */
     solid(solid: Solid, node: string): BufferGeometry3D | null;
+    /** Reads and writes pictures. Without it the file has none. */
+    pictures?: GlbHost;
 }
 
 export interface GlbFile {
@@ -20,8 +24,8 @@ export interface GlbFile {
 
 type Json = Record<string, unknown>;
 
-export function glbOf(scene: Scene3D, { omit, solid }: GlbOptions): GlbFile {
-    const out = new Glb();
+export function glbOf(scene: Scene3D, { omit, solid, pictures }: GlbOptions): GlbFile {
+    const out = new Glb(pictures);
     const left = new Set<string>();
     const scopes: { matrix: Matrix4; visible: boolean; id: string }[] = [{ matrix: identity4(), visible: true, id: "" }];
     scene.ops().forEach((op, index) => {
@@ -61,8 +65,23 @@ function buffersOf(g: Geometry3D, solid: (s: Solid) => BufferGeometry3D | null):
 }
 
 const FLOAT = 5126, UINT = 5125;
+const WRAPS = { clamp: 33071, repeat: 10497, mirror: 33648 } as const;
+
+/** A material's pictures as glTF names them, and where they all lie; null where there are none. */
+interface Pictures {
+    place: MaterialPlacement3D | null;
+    color?: Json;
+    normal?: Json;
+    emission?: Json;
+    metalRough?: Json;
+    occlusion?: Json;
+    brushed?: Json;
+    film?: Json;
+}
 
 class Glb {
+    constructor(private readonly host?: GlbHost) {}
+
     private chunks: Uint8Array[] = [];
     private size = 0;
     private views: Json[] = [];
@@ -72,8 +91,14 @@ class Glb {
     private materials: Json[] = [];
     private extensions = new Set<string>();
     private known = new Map<string, number>();
+    private images: Json[] = [];
+    private samplers: Json[] = [];
+    private textures: Json[] = [];
+    /** By what is in them and how. */
+    private pictures = new Map<string, number>();
+    private ids = new Map<unknown, number>();
     private made = new Map<BufferGeometry3D, Map<string, number>>();
-    private attributes = new Map<BufferGeometry3D, { attributes: Json; index: Uint32Array; view: number }>();
+    private attributes = new Map<BufferGeometry3D, { attributes: Json; index: Uint32Array; view: number; placed: Map<string, number> }>();
 
     /** `null` where nothing of it shows. */
     mesh(g: BufferGeometry3D, base: Material3D, parts: ReadonlyMap<string, Material3D>, left: Set<string>): number | null {
@@ -86,15 +111,20 @@ class Glb {
             // glTF counts v downwards.
             if (g.uv) attributes.TEXCOORD_0 = this.floats(Float32Array.from(g.uv, (v, i) => (i % 2 ? 1 - v : v)), 2);
             const index = g.index ? Uint32Array.from(g.index) : Uint32Array.from({ length: count }, (_, i) => i);
-            this.attributes.set(g, (of = { attributes, index, view: this.view(index, 34963) }));
+            this.attributes.set(g, (of = { attributes, index, view: this.view(index, 34963), placed: new Map() }));
         }
-        const { attributes, index, view } = of;
+        const { attributes, index, view, placed } = of;
         const groups = partRuns(g.parts ?? [], index.length);
         const primitives = groups.flatMap(({ name, start, count: n }) => {
             const m = parts.get(name) ?? base;
             if (n === 0 || m.visible === false || m.type === "shadow") return [];
             this.accessors.push({ bufferView: view, byteOffset: start * 4, componentType: UINT, count: n, type: "SCALAR" });
-            return [{ attributes, indices: this.accessors.length - 1, material: this.material(m, name, left) }];
+            const indices = this.accessors.length - 1;
+            const { material, place } = this.material(m, name, left, g.uv !== undefined);
+            if (!place) return [{ attributes, indices, material }];
+            const key = JSON.stringify(place);
+            if (!placed.has(key)) placed.set(key, this.floats(placedUvs(g, index, place, this.host!), 2));
+            return [{ attributes: { ...attributes, TEXCOORD_0: placed.get(key) }, indices, material }];
         });
         if (primitives.length === 0) return null;
         const key = primitives.map((p) => p.material).join();
@@ -108,19 +138,21 @@ class Glb {
         this.nodes.push({ name, mesh, matrix: [...matrix] });
     }
 
-    private material(given: Material3D, name: string, left: Set<string>): number {
-        const of: Json = { ...(name && { name }), ...(isLitMaterial3D(given) ? this.lit(given, left) : plain(given, left)) };
+    /** Its number, and where its pictures lie if it has any. */
+    private material(given: Material3D, name: string, left: Set<string>, hasUvs: boolean): { material: number; place: MaterialPlacement3D | null } {
+        const { json, place } = isLitMaterial3D(given) ? this.lit(given, left, hasUvs) : { json: plain(given, left), place: null };
+        const of: Json = { ...(name && { name }), ...json };
         const key = JSON.stringify(of);
         const known = this.known.get(key);
-        if (known !== undefined) return known;
+        if (known !== undefined) return { material: known, place };
         for (const used of Object.keys((of.extensions ?? {}) as Json)) this.extensions.add(used);
         const id = this.materials.push(of) - 1;
         this.known.set(key, id);
-        return id;
+        return { material: id, place };
     }
 
     /** Every group of a lit material that glTF has a word for. */
-    private lit(given: LitMaterial3D, left: Set<string>): Json {
+    private lit(given: LitMaterial3D, left: Set<string>, hasUvs: boolean): { json: Json; place: MaterialPlacement3D | null } {
         const m = resolveLitMaterial3D(given);
         const { coat, sheen, glass, brushed, film } = m;
         const lit = m.shading !== "unlit";
@@ -129,13 +161,17 @@ class Glb {
         const opacity = a * (m.opacity ?? 1);
         // A thin pane takes the whole tint, for which glTF has no volume.
         const pane = lit && glass.amount > 0 && glass.thickness === 0 && glass.tint !== undefined ? linear(glass.tint) : [1, 1, 1];
-        const out: Json = {
-            pbrMetallicRoughness: { baseColorFactor: [r * pane[0], g * pane[1], b * pane[2], opacity], metallicFactor: lit ? m.metalness : 0, roughnessFactor: lit ? m.roughness : 1 },
-            ...surfaceOf(given, opacity < 1, left),
-        };
+        const maps = this.maps(m, left, hasUvs);
+        const pbr: Json = { baseColorFactor: [r * pane[0], g * pane[1], b * pane[2], opacity], metallicFactor: lit ? m.metalness : 0, roughnessFactor: lit ? m.roughness : 1 };
+        if (maps.color) pbr.baseColorTexture = maps.color;
+        if (lit && maps.metalRough) pbr.metallicRoughnessTexture = maps.metalRough;
+        const out: Json = { pbrMetallicRoughness: pbr, ...surfaceOf(given, opacity < 1 || (m.maps.opacity !== undefined && !given.alphaTest), left) };
         if (!lit) extensions.KHR_materials_unlit = {};
         else {
+            if (maps.normal) out.normalTexture = { ...maps.normal, scale: m.relief.normal };
+            if (maps.occlusion) out.occlusionTexture = { ...maps.occlusion, strength: m.relief.occlusion };
             if (m.emission !== undefined) {
+                if (maps.emission) out.emissiveTexture = maps.emission;
                 out.emissiveFactor = linear(m.emission).slice(0, 3);
                 if (m.emissionStrength !== 1) extensions.KHR_materials_emissive_strength = { emissiveStrength: m.emissionStrength };
             }
@@ -146,16 +182,110 @@ class Glb {
                 extensions.KHR_materials_transmission = { transmissionFactor: glass.amount };
                 if (glass.thickness > 0) extensions.KHR_materials_volume = { thicknessFactor: glass.thickness, ...(glass.tint !== undefined && { attenuationColor: linear(glass.tint).slice(0, 3), attenuationDistance: glass.tintDepth }) };
             }
-            if (brushed.amount !== 0) extensions.KHR_materials_anisotropy = { anisotropyStrength: Math.abs(brushed.amount), anisotropyRotation: ((brushed.angle + (brushed.amount < 0 ? 90 : 0)) * Math.PI) / 180 };
-            if (film.amount > 0) extensions.KHR_materials_iridescence = { iridescenceFactor: film.amount, iridescenceIor: film.ior, iridescenceThicknessMinimum: film.thickness[0], iridescenceThicknessMaximum: film.thickness[1] };
+            if (brushed.amount !== 0) {
+                // Counted from the way u runs, which in the file is that of the pictures.
+                const turn = maps.place?.rotation ?? 0;
+                extensions.KHR_materials_anisotropy = { anisotropyStrength: Math.abs(brushed.amount), anisotropyRotation: ((brushed.angle - turn + (brushed.amount < 0 ? 90 : 0)) * Math.PI) / 180, ...(maps.brushed && { anisotropyTexture: maps.brushed }) };
+            }
+            if (film.amount > 0) extensions.KHR_materials_iridescence = { iridescenceFactor: film.amount, iridescenceIor: film.ior, iridescenceThicknessMinimum: film.thickness[0], iridescenceThicknessMaximum: film.thickness[1], ...(maps.film && { iridescenceThicknessTexture: maps.film }) };
             if (m.shading === "toon") left.add("the bands of toon shading");
             if (m.mirror.amount > 0) left.add("mirrors");
             if (m.layers.length > 0) left.add("the layers of its materials");
             if (m.environment !== 1) left.add("how much of the surroundings its materials take");
         }
-        if ([...Object.values(m.maps), brushed.map, film.map].some((map) => map !== undefined)) left.add("the pictures on its materials");
         if (Object.keys(extensions).length > 0) out.extensions = extensions;
-        return out;
+        return { json: out, place: maps.place };
+    }
+
+    /** The pictures of a material that glTF has a place for, and where they all lie. */
+    private maps(m: ResolvedLitMaterial3D, left: Set<string>, hasUvs: boolean): Pictures {
+        const lit = m.shading !== "unlit";
+        const all: Record<string, Texture3D | undefined> = lit ? { ...m.maps, brushed: m.brushed.amount !== 0 ? m.brushed.map : undefined, film: m.film.amount > 0 ? m.film.map : undefined } : { color: m.maps.color, opacity: m.maps.opacity };
+        const given = Object.entries(all).filter((e): e is [string, Texture3D] => e[1] !== undefined);
+        const none = { place: null };
+        if (given.length === 0) return none;
+        if (given.some(([, t]) => isNoiseTexture3D(t))) left.add("noise in its materials");
+        if (all.height) left.add("relief by a picture of heights");
+        const pictures = given.filter(([key, t]) => key !== "height" && !isNoiseTexture3D(t));
+        if (pictures.length === 0) return none;
+        const { host } = this;
+        if (!host || !hasUvs) {
+            left.add(host ? "pictures on meshes without UVs" : "the pictures on its materials");
+            return none;
+        }
+        if (m.placement.projection !== "uv") {
+            left.add("pictures projected onto a mesh, which glTF lays by UVs");
+            return none;
+        }
+        const of = new Map<string, Readable>();
+        for (const [key, t] of pictures) {
+            const read = readable(t);
+            if (!read) left.add("pictures drawn as the scene is, such as gradients and surfaces");
+            else if ("src" in read && !host.image(read.src)) left.add(`the picture "${read.src}", which isn't loaded`);
+            else of.set(key, read);
+        }
+        if (of.size === 0) return none;
+        const pixels = (key: string) => pixelsOf(of.get(key)!, host, key === "normal" || key === "brushed")!;
+        const coloured = (key: string) => (of.get(key)!.colorSpace === "linear" ? encoded(pixels(key)) : pixels(key));
+        /** A picture made of those called `keys`. */
+        const texture = (keys: string[], role: string, make: () => PixelData): Json | undefined => {
+            const there = keys.filter((key) => of.has(key));
+            if (there.length === 0) return undefined;
+            const first = of.get(there[0])!;
+            const id = this.texture([role, ...keys.map((key) => (of.has(key) ? this.idOf(of.get(key)!) : "-"))].join(), first, m.wrap, make);
+            return { index: id };
+        };
+        const colour = texture(["color", "opacity"], "color", () => {
+            if (!of.has("opacity")) return coloured("color");
+            const c = of.has("color") ? coloured("color") : null;
+            const o = pixels("opacity");
+            const alpha = pack([c ? [c, 0] : 255, c ? [c, 1] : 255, c ? [c, 2] : 255, [o, 1]]);
+            if (c) {
+                const own = pack([[c, 3], [o, 1], 0, 0]);
+                for (let i = 0; i < own.data.length; i += 4) alpha.data[i + 3] = Math.round((own.data[i] * own.data[i + 1]) / 255);
+            }
+            return alpha;
+        });
+        const one = (key: string) => texture([key], key === "emission" ? "color" : key === "normal" || key === "brushed" ? "ways" : "data", () => (key === "emission" ? coloured(key) : pixels(key)));
+        const surface = ["occlusion", "roughness", "metalness"].filter((key) => of.has(key));
+        // The usual one picture for all three goes as it is.
+        const shared = new Set(surface.map((key) => this.idOf(of.get(key)!))).size === 1 && surface.length === 3;
+        const orm = surface.length === 0 ? undefined : shared ? one("roughness") : texture(["occlusion", "roughness", "metalness"], "orm", () =>
+            pack([of.has("occlusion") ? [pixels("occlusion"), 0] : 255, of.has("roughness") ? [pixels("roughness"), 1] : 255, of.has("metalness") ? [pixels("metalness"), 2] : 255, 255]));
+        return {
+            place: m.placement,
+            color: colour,
+            normal: one("normal"), emission: one("emission"), brushed: one("brushed"), film: one("film"),
+            metalRough: of.has("roughness") || of.has("metalness") ? orm : undefined,
+            occlusion: of.has("occlusion") ? orm : undefined,
+        };
+    }
+
+    private idOf(t: Readable): string {
+        const key = "src" in t ? t.src : t.data;
+        if (!this.ids.has(key)) this.ids.set(key, this.ids.size);
+        return `${this.ids.get(key)}${t.flipY ?? ""}${t.colorSpace ?? ""}`;
+    }
+
+    private texture(key: string, sampled: Readable, wrap: "clamp" | "repeat", make: () => PixelData): number {
+        const sampler = {
+            wrapS: WRAPS[sampled.wrapS ?? wrap], wrapT: WRAPS[sampled.wrapT ?? wrap],
+            magFilter: sampled.magFilter === "nearest" ? 9728 : 9729, minFilter: sampled.minFilter === "nearest" ? 9728 : 9987,
+        };
+        const same = JSON.stringify(sampler);
+        const whole = `${key}|${same}`;
+        const known = this.pictures.get(whole);
+        if (known !== undefined) return known;
+        let source = this.pictures.get(key);
+        if (source === undefined) {
+            source = this.images.push({ mimeType: "image/png", bufferView: this.view(this.host!.png(make())) }) - 1;
+            this.pictures.set(key, source);
+        }
+        let at = this.samplers.findIndex((s) => JSON.stringify(s) === same);
+        if (at < 0) at = this.samplers.push(sampler) - 1;
+        const id = this.textures.push({ sampler: at, source }) - 1;
+        this.pictures.set(whole, id);
+        return id;
     }
 
     private floats(values: ArrayLike<number>, size: 2 | 3, bounded = false): number {
@@ -172,10 +302,12 @@ class Glb {
         return this.accessors.push(accessor) - 1;
     }
 
-    private view(data: Float32Array | Uint32Array, target: number): number {
+    private view(data: Float32Array | Uint32Array | Uint8Array, target?: number): number {
         this.chunks.push(new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
-        this.views.push({ buffer: 0, byteOffset: this.size, byteLength: data.byteLength, target });
-        this.size += data.byteLength;
+        this.views.push({ buffer: 0, byteOffset: this.size, byteLength: data.byteLength, ...(target && { target }) });
+        const over = -data.byteLength & 3;
+        if (over) this.chunks.push(new Uint8Array(over));
+        this.size += data.byteLength + over;
         return this.views.length - 1;
     }
 
@@ -185,7 +317,7 @@ class Glb {
             asset: { version: "2.0", generator: "Motion Script" },
             scene: 0,
             scenes: [some("nodes", this.nodes.map((_, i) => i))],
-            ...some("nodes", this.nodes), ...some("meshes", this.meshes), ...some("materials", this.materials), ...some("accessors", this.accessors), ...some("bufferViews", this.views),
+            ...some("nodes", this.nodes), ...some("meshes", this.meshes), ...some("materials", this.materials), ...some("textures", this.textures), ...some("images", this.images), ...some("samplers", this.samplers), ...some("accessors", this.accessors), ...some("bufferViews", this.views),
             ...(this.size > 0 && { buffers: [{ byteLength: this.size }] }),
             ...some("extensionsUsed", [...this.extensions]),
         }));

@@ -7,7 +7,7 @@ import {
     type ResolvedLitMaterial3D, type ResolvedMaterialLayer3D, type SurfaceMaterial3D, type Texture3D, type VolumeMaterial3D,
 } from "@motionscript/core";
 import type { ShaderScope3D, ShaderWriter, WordWriter } from "./programs";
-import { colorTexels, isPicture3D, writePicture, type Texels, type TextureTable } from "./textures";
+import { colorTexels, greenIsUp, isPicture3D, writePicture, type Texels, type TextureTable } from "./textures";
 
 type AnyMaterial = Material3D | VolumeMaterial3D;
 type Kind = NonNullable<AnyMaterial["type"]>;
@@ -115,7 +115,7 @@ function writeLit(w: MaterialWriter, m: ResolvedLitMaterial3D, ctx: MaterialCont
     if (groups.coat) { w.f(coat.amount); w.f(coat.roughness); }
     if (groups.sheen) { w.color(sheen.color); w.f(sheen.amount); w.f(sheen.roughness); }
     if (groups.glass) { w.f(glass.amount); w.f(glass.thickness); w.color(glass.tint); w.f(glass.tint === undefined ? 0 : glass.tintDepth); }
-    if (groups.brushed) { w.f(brushed.amount); w.f(brushed.angle); }
+    if (groups.brushed) { w.f(brushed.amount); w.f(brushed.angle); w.f(greenIsUp(maps.brushed) ? 1 : -1); }
     if (groups.film) { w.f(film.amount); w.f(film.ior); w.f(film.thickness[0]); w.f(film.thickness[1]); }
     if (groups.mirror) { w.f(mirror.amount); w.f(mirror.fade); }
     if (groups.layers) writeLayers(w, layers, ctx);
@@ -144,7 +144,7 @@ function texelsOf(key: (typeof PICTURES)[number], texture: Exclude<Texture3D, No
 /** Where the pictures lie, those there are, and what is noise. */
 function writeMaps(w: MaterialWriter, maps: Pictures, place: MaterialPlacement3D, wrap: "clamp" | "repeat", { textures, report }: MaterialContext): void {
     w.u(PROJECTION[place.projection] | (place.size && place.projection === "uv" ? 16 : 0));
-    writeRows(w, place);
+    placementRows(place).forEach((v) => w.f(v));
     w.f(place.sharpness);
     const given = PICTURES.map((key) => (isPicture3D(maps[key]) ? { key, texture: maps[key] } : undefined));
     if (!textures && given.some(Boolean)) report.unsupported.add("texture:map");
@@ -157,12 +157,11 @@ function writeMaps(w: MaterialWriter, maps: Pictures, place: MaterialPlacement3D
 }
 
 /** From uvs, or a projection's metres, to tiles: rows of a 3x2, as three's `Texture.matrix` has them. */
-function writeRows(w: MaterialWriter, { size, repeat, offset: [tx, ty], rotation, center: [cx, cy] }: Omit<MaterialPlacement3D, "projection" | "sharpness">): void {
+export function placementRows({ size, repeat, offset: [tx, ty], rotation, center: [cx, cy] }: Omit<MaterialPlacement3D, "projection" | "sharpness">): [number, number, number, number, number, number] {
     const [sx, sy] = size ? [1 / size[0], 1 / size[1]] : repeat;
     const r = (rotation * Math.PI) / 180;
     const c = Math.cos(r), s = Math.sin(r);
-    w.f(sx * c); w.f(sx * s); w.f(-sx * (c * cx + s * cy) + cx + tx);
-    w.f(-sy * s); w.f(sy * c); w.f(-sy * (-s * cx + c * cy) + cy + ty);
+    return [sx * c, sx * s, -sx * (c * cx + s * cy) + cx + tx, -sy * s, sy * c, -sy * (-s * cx + c * cy) + cy + ty];
 }
 
 const pair = (v: unknown, d: number): [number, number] => {
@@ -198,7 +197,7 @@ function writeLayers(w: MaterialWriter, layers: readonly ResolvedMaterialLayer3D
         w.u(picture && textures ? 1 : 0);
         if (picture && textures) {
             writePicture(w, picture, "data", textures, "repeat");
-            writeRows(w, placeOf(picture));
+            placementRows(placeOf(picture)).forEach((v) => w.f(v));
         }
         w.color(l.color?.color);
         w.f(l.color?.amount ?? 0);

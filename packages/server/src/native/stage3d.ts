@@ -4,7 +4,7 @@ import {
 } from '@motionscript/core';
 import { sceneGlb, solidMesh, type GlbFile, type HostRenderContext, type WgpuStorageAdapter } from '@motionscript/renderer';
 import type { LiveFrame } from '@motionscript/runtime';
-import { unpremultiply } from '@motionscript/renderer-native';
+import { encodePng, measureUvs, unpremultiply } from '@motionscript/renderer-native';
 import { EngineError } from '../errors.js';
 
 /** Straight-alpha RGBA8 rows, top to bottom. */
@@ -61,10 +61,16 @@ export interface ServerStage3D {
     render(options: ServerStage3DRender): Promise<ServerPicture>;
     /**
      * Its meshes as a GLB file for another 3D program: solids and raw geometry, each named part with a material of its
-     * own. Pictures on materials, model files, lines, sprites and particles are left out, and `left` says which there were.
+     * own and its pictures. `left` says what the format has no word for: model files, lines, sprites and particles, and of
+     * a material its layers, mirror, noise, relief, projected pictures, gradients and shaders.
      */
     glb(options?: { omit?: readonly number[] }): GlbFile;
 }
+
+const GLB_PICTURES = {
+    png: ({ data, width, height }: ServerPicture) => encodePng(data, width, height),
+    measure: measureUvs,
+};
 
 /** The document `component` is reviewed in. */
 export function componentDocument(registry: Registry, component: string, theme: unknown): unknown {
@@ -138,7 +144,7 @@ export function openStage(live: LiveFrame, context: HostRenderContext, storage: 
             }));
             return { width, height, data: unpremultiply(await context.readPixels()) };
         },
-        glb: ({ omit = [] } = {}) => live.themed(canvas, () => sceneGlb(scene, storage, { omit: new Set([...omit, ...grid]) })),
+        glb: ({ omit = [] } = {}) => live.themed(canvas, () => sceneGlb(scene, storage, { omit: new Set([...omit, ...grid]), pictures: GLB_PICTURES })),
     };
 }
 

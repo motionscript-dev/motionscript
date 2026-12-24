@@ -26,8 +26,18 @@ export interface GlbFile {
     left: string[];
 }
 
-/** The scene's meshes as a GLB file, each named part with a material of its own. `omit` leaves out places in `scene.ops()`. Colour names need the scene's theme in scope (`withTheme`). */
-export declare function sceneGlb(scene: Scene3D, storage: WgpuStorageAdapter, options?: { omit?: ReadonlySet<number> }): GlbFile;
+/** The scene's meshes as a GLB file, each named part with a material of its own. `omit` leaves out places in `scene.ops()`. The pictures on its materials need `pictures`, and images decoded to pixels, as a server's are. Colour names need the scene's theme in scope (`withTheme`). */
+export declare function sceneGlb(scene: Scene3D, storage: WgpuStorageAdapter, options?: SceneGlbOptions): GlbFile;
+
+export interface SceneGlbOptions {
+    omit?: ReadonlySet<number>;
+    pictures?: {
+        /** Straight-alpha RGBA8 rows, top first, as a PNG file. */
+        png(pixels: { width: number; height: number; data: Uint8Array }): Uint8Array;
+        /** How a mesh's UVs lie on it: `measureUvs` of `@motionscript/renderer-native`. */
+        measure(positions: Float32Array, normals: Float32Array, uvs: Float32Array, indices: Uint32Array): Float32Array;
+    };
+}
 
 /** A session's WebGPU surface. */
 export type WgpuSurfaceContext = EngineRenderContext & {

@@ -38,7 +38,7 @@ describe("a lit material", () => {
         expect(groupsOf({ coat: { roughness: 0.2 } })).toEqual([1 << 2, 1, 0.2]);
         expect(groupsOf({ sheen: { color: "#f00", amount: 0.5 } })).toEqual([1 << 3, "#f00", 0.5, 1]);
         expect(groupsOf({ glass: { thickness: 2, tint: "#0f0" } })).toEqual([1 << 4, 1, 2, "#0f0", 2]);
-        expect(groupsOf({ brushed: { angle: 30 } })).toEqual([1 << 5, 1, 30]);
+        expect(groupsOf({ brushed: { angle: 30 } })).toEqual([1 << 5, 1, 30, 1]);
         expect(groupsOf({ film: { thickness: [100, 300] } })).toEqual([1 << 6, 1, 1.3, 100, 300]);
         expect(groupsOf({ mirror: { amount: 0.75, fade: 2 } })).toEqual([1 << 7, 0.75, 2]);
         expect(groupsOf({ coat: {}, mirror: {} })).toEqual([(1 << 2) | (1 << 7), 1, 0, 1, 0]);

@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -13,6 +15,21 @@ const arch = component3d({
         const wall = Solid.box({ width: 3, height: 2, depth: 0.5, part: 'wall' }).subtract(Solid.box({ width: 9, height: 1, depth: 9, position: [0, 1, 0] }), door);
         ctx.draw(new Graphics3D().shape(wall, { fill: '#ff0000', parts: { reveal: { fill: '#0000ff', shading: 'unlit' } } }));
         ctx.draw(new Graphics3D().shape(wall.subtract(Solid.torus({ radius: 1, segments: 'many' as never }).named('knob')), { parts: { handle: { fill: 'red' } } }));
+    },
+});
+/** 32 x 32 pixels, `of` where on it from its first row. */
+const picture = (of: (x: number, y: number) => number[], more = {}) => ({ width: 32, height: 32, data: Array.from({ length: 1024 }, (_, i) => [...of((i % 32) / 32, Math.floor(i / 32) / 32), 255]).flat(), ...more });
+const way = (x: number, y: number) => [Math.round(127 + 127 * Math.cos(x + 0.3)), Math.round(127 + 127 * Math.sin(y + 0.3)), 220];
+const pictured = component3d({
+    key: 'pictured',
+    render: (ctx) => {
+        const block = Solid.box({ width: 1.8, height: 1.8, depth: 1, position: [0, 1, 0], part: 'block' }).subtract(Solid.cylinder({ radius: 0.5, height: 3, position: [0, 1, 0], rotation: [90, 0, 0], part: 'hole' })).bevel(0.08);
+        ctx.draw(new Graphics3D().shape(block, {
+            roughness: 0.6,
+            material: { maps: { color: picture((x, y) => (x < 0.5 && y < 0.3 ? [200, 30, 20] : [230, 220, 190]), { colorSpace: 'srgb' }), normal: picture((x, y) => [Math.round(127 + 60 * Math.sin(x * 6.28)), y < 0.4 ? 190 : 110, 220]), roughness: picture((x) => [0, x < 0.5 ? 90 : 255, 0]), size: [0.5, 0.4], rotation: 25 } },
+            parts: { hole: { metalness: 1, roughness: 0.35, maps: { color: undefined, normal: undefined, roughness: undefined }, brushed: { amount: 0.9, angle: 30, map: picture(way) } } },
+        }));
+        ctx.draw(new Graphics3D().box({ width: 0.4, height: 0.4, depth: 0.4, position: [0, 1, 0], metalness: 1, roughness: 0.35, material: { brushed: { amount: 0.9, angle: 30 } } }));
     },
 });
 const KIT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../e2e/public');
@@ -41,7 +58,7 @@ describe('withStage3D', () => {
     let engine: MotionScriptServerEngine;
 
     beforeAll(async () => {
-        engine = createServerEngine({ project: { nodes: [post as never, arch as never] }, assetsDir: KIT, manifest: { image: {}, video: {}, audio: {}, font: {}, file: { 'kit.glb': { src: 'kit.glb' } } } as never, softwareRender: process.platform !== 'darwin' });
+        engine = createServerEngine({ project: { nodes: [post as never, arch as never, pictured as never] }, assetsDir: KIT, manifest: { image: {}, video: {}, audio: {}, font: {}, file: { 'kit.glb': { src: 'kit.glb' } } } as never, softwareRender: process.platform !== 'darwin' });
         await engine.start();
     }, BOOT_TIMEOUT_MS);
 
@@ -115,6 +132,37 @@ describe('withStage3D', () => {
             expect(json.materials).toMatchObject([{ name: 'wall', pbrMetallicRoughness: { baseColorFactor: [1, 0, 0, 1] } }, { name: 'reveal', extensions: { KHR_materials_unlit: {} } }]);
         });
     });
+
+    it('goes on drawing when another engine is closed', async () => {
+        const other = createServerEngine({ project: { nodes: [post as never] }, softwareRender: process.platform !== 'darwin' });
+        await other.renderImage({ document: document() });
+        await other.close();
+        const [frame] = await engine.layout({ document: document(), frames: [0] });
+        expect(frame.issues).toEqual([]);
+    }, BOOT_TIMEOUT_MS);
+
+    it('gives another program the pictures too, laid as they are here', async () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ms-glb-'));
+        const size = { width: 200, height: 200 };
+        const camera = { type: 'perspective', target: [0, 1, 0], orbit: 40, elevation: 25, distance: 5, fov: 35 } as const;
+        const reader = createServerEngine({ project: { nodes: [] }, assetsDir: dir, manifest: { image: {}, video: {}, audio: {}, font: {}, file: { 'it.glb': { src: 'it.glb' } } } as never, softwareRender: process.platform !== 'darwin' });
+        try {
+            const here = await engine.withStage3D({ document: document(['view'], { type: 'pictured', props: {} }) }, async (stage) => {
+                const { bytes, left } = stage.glb();
+                expect(left).toEqual([]);
+                fs.writeFileSync(path.join(dir, 'it.glb'), bytes);
+                return stage.render({ look: 'real', camera, ...size });
+            });
+            await reader.start();
+            const there = await reader.withStage3D({ document: document(['view'], { type: 'model3d', props: { src: 'it.glb' } }) }, (stage) => stage.render({ look: 'real', camera, ...size }));
+            const off = here.data.map((v, i) => Math.abs(v - there.data[i]!));
+            expect(new Set(here.data).size).toBeGreaterThan(100);
+            expect(off.reduce((a, b) => a + b, 0) / off.length).toBeLessThan(0.3);
+        } finally {
+            await reader.close();
+            fs.rmSync(dir, { recursive: true });
+        }
+    }, BOOT_TIMEOUT_MS);
 
     it('says what is wrong with a solid where a frame is measured, once', async () => {
         const [first, second] = await engine.layout({ document: document(['view'], { type: 'arch', props: {} }), frames: [0, 1] });
