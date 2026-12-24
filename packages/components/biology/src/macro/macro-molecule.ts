@@ -52,6 +52,8 @@ const state = {
 export const MacroMolecule = component3d({
     key: "macroMolecule",
     state,
+    // It hangs in the air, so a shadow on the ground under it says nothing.
+    defaults: { shadow: false },
     load: (loader, s) => loadStructures(loader, s.structure),
     commands: {
         /** Change into another structure: alike ones bend across, atom by atom, others shrink and grow. */

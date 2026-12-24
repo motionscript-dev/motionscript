@@ -102,7 +102,7 @@ describe("the saved-document corpus", () => {
                     const scope = { registry, assets, fps: document.fps!, viewport: document.viewport! };
                     const result = precompFor(document, scope).run();
                     // What 3D had before engine 2 is left out, and said.
-                    expect(result.buildErrors.filter((error) => error.code !== "unknown-prop")).toEqual([]);
+                    expect(result.buildErrors.filter((error) => error.code !== "unknown-prop" && error.code !== "older-format")).toEqual([]);
 
                     const evaluator = evaluatorFor(document, scope);
                     for (const frame of new Set([0, Math.floor(result.totalFrames / 2), Math.max(0, result.totalFrames - 1)])) {

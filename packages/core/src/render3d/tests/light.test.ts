@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { validateDocument } from "@/document/validate";
-import { Post } from "@/render3d/builders";
 import { fieldOfView3D, lensOf3D } from "@/render3d/camera";
-import { kelvin3D, LIGHT_DEFAULTS, LIGHT_TYPES, lightColor3D, lightIssues3D } from "@/render3d/light";
+import { fitLight3D, kelvin3D, LIGHT_DEFAULTS, LIGHT_TYPES, lightColor3D, lightIssues3D } from "@/render3d/light";
 import { fogLengths3D } from "@/render3d/scene-settings";
 
 const bright = ([r, g, b]: readonly number[]) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
@@ -56,24 +54,28 @@ describe("what is wrong with a light", () => {
     });
 });
 
-describe("a stage as engine 1 took it", () => {
-    const issues = (props: Record<string, unknown>) => validateDocument({
-        kind: "still",
-        nodes: [{ id: "s", type: "canvas3d", parentId: null, layerOrder: 0, props }],
-    } as never).issues.map((i) => `${i.path.replace("nodes[0].props.", "")}: ${i.message}`);
+describe("a value of a light", () => {
+    it("says what it should be, and what it stays", () => {
+        const said = (light: object) => lightIssues3D(light).join();
+        expect(said({ type: "sun", intensity: "1" })).toBe('A `sun` light\'s `intensity` is a number, 0 or more, not "1". It stays 1.');
+        expect(said({ type: "sun", intensity: NaN })).toMatch(/not NaN\. It stays 1/);
+        expect(said({ type: "sun", temperature: "warm" })).toMatch(/in kelvin.*not "warm"\. It is left out/);
+        for (const wrong of [
+            { type: "sun", intensity: -1 }, { type: "sun", color: "notacolor" }, { type: "sun", temperature: 0 }, { type: "sun", size: -5 }, { type: "sun", elevation: "high" }, { type: "sun", shadow: "soft" },
+            { type: "lamp", position: "above" }, { type: "lamp", position: [1, 2] }, { type: "lamp", distance: -1 },
+            { type: "spot", angle: 0 }, { type: "spot", angle: 170 }, { type: "spot", penumbra: 5 }, { type: "softBox", width: 0 }, { type: "softBox", height: -3 }, { type: "sky", ground: 7 },
+        ]) expect(lightIssues3D(wrong), JSON.stringify(wrong)).toHaveLength(1);
+        for (const same of [{ type: "spot", target: [3, 5, 3] }, { type: "softBox", position: { x: 0, y: 0, z: 0 } }]) expect(said(same)).toMatch(/are one point.*shines nowhere/);
+        for (const right of [{ type: "sun", color: "rgb(255 0 0)", intensity: 0 }, { type: "lamp", position: { x: 1, y: 2, z: 3 }, intensity: null }]) expect(lightIssues3D(right)).toEqual([]);
+        const computed = (v: unknown) => typeof v === "string" && v.startsWith("=");
+        expect(lightIssues3D({ type: "spot", intensity: "=2", position: [0, "=1", 0] }, computed)).toEqual([]);
+    });
 
-    it("is told what to write for each thing that is gone", () => {
-        expect(issues({ lights: [{ type: "ambient" }, { type: "directional" }] })).toEqual([expect.stringMatching(/^lights\[1\]: .*is a `sun` now/)]);
-        expect(issues({ lights: "sun" })).toEqual(["lights: lights is a list."]);
-        expect(issues({ post: [{ type: "bloom" }, { type: "dof", focus: 4 }] })).toEqual([expect.stringMatching(/^post\[1\]: depth of field is the camera's: set `fStop`/)]);
-        expect(issues({ environment: { preset: "studio" } })).toEqual([expect.stringMatching(/^environment\.preset: .*write \{ type: "studio" \}/)]);
-        expect(issues({ environment: { type: "studio", params: { size: 1 } } })).toEqual([expect.stringMatching(/^environment\.params: a studio environment has no "params"/)]);
-        expect(issues({ post: { type: "bloom", params: {} } })).toEqual([expect.stringMatching(/^post\.params/)]);
-        expect(issues({ fog: { type: "linear", near: 1 } })).toEqual([expect.stringMatching(/^fog\.type: fog type must be one of distance, thick, volume, none/)]);
-        expect(issues({ lens: 85, fov: 30 })).toEqual([expect.stringMatching(/^lens: `lens` and `fov` both say how much the camera sees, and `fov` wins/)]);
-        expect(() => (Post as unknown as { dof(): void }).dof()).toThrow(/depth of field is the camera's/);
+    it("is its default where it is wrong", () => {
+        expect(fitLight3D({ type: "sun", intensity: "1", color: "red", size: NaN } as never)).toEqual({ type: "sun", color: "red" });
     });
 });
+
 
 describe("a lens", () => {
     it("sees as much as its field of view says, both ways round, on the part of the sensor the picture has", () => {

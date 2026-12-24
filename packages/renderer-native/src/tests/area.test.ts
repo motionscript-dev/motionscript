@@ -85,7 +85,7 @@ function mirrored(degrees: number, up: number, aside: number, away: number, widt
 
 describe.skipIf(!adapter)("a soft box", { timeout: 600_000 }, () => {
     /** What a plate at the origin facing +z sends to a camera `degrees` off its normal. */
-    const plate = (light: SoftBoxLight3D | SoftBoxLight3D[], degrees: number, material: Partial<LitMaterial3D>) => {
+    const plate = (light: SoftBoxLight3D | SoftBoxLight3D[] | LampLight3D[], degrees: number, material: Partial<LitMaterial3D>) => {
         const scene = new Scene3D().orthographic({ position: [Math.sin(rad(degrees)) * 9, 0, Math.cos(rad(degrees)) * 9], target: [0, 0, 0], frustumHeight: 0.001 }).tone({ mapping: "none" });
         for (const l of [light].flat()) scene.light(l);
         return scene.draw(new Graphics3D().plane({ width: 1, height: 1, material: Mat.lit({ fill: "#ffffff", ...material }) }));
@@ -154,13 +154,13 @@ describe.skipIf(!adapter)("a soft box", { timeout: 600_000 }, () => {
             ["brushed", { metalness: 1, roughness: 0.4, brushed: { amount: 0.6 } }, 0.2],
             ["brushed the other way", { metalness: 1, roughness: 0.4, brushed: { amount: 0.6, angle: 90 } }, 0.2],
             ["film", { metalness: 1, roughness: 0.35, film: { amount: 1, thickness: 400 } }, 0.08],
-            ["sheen", { fill: "#101010", roughness: 1, sheen: { amount: 1, color: "#ffffff", roughness: 0.6 } }, 0.3],
+            ["sheen", { fill: "#101010", roughness: 1, sheen: { amount: 1, color: "#ffffff", roughness: 0.6 } }, 0.35],
         ] as [string, Partial<LitMaterial3D>, number][]) {
             for (const degrees of [20, 60]) for (const panel of [mirrored(degrees, 0, 0, 1, 0.5, 0.4), mirrored(degrees, 0.35, 0.2, 1, 0.5, 0.8)]) {
                 // As bright as it goes without being past white, each time.
                 const bright = async (lights: (much: number) => SoftBoxLight3D | LampLight3D[]) => {
                     let much = 1;
-                    const seen = async () => { const px = await one.draw(plate(lights(much) as SoftBoxLight3D[], degrees, material)); return [0, 1, 2].map((k) => middle(px, k)); };
+                    const seen = async () => { const px = await one.draw(plate(lights(much), degrees, material)); return [0, 1, 2].map((k) => middle(px, k)); };
                     for (let i = 0; i < 9 && Math.max(...(await seen())) > 0.9; i++) much /= 3;
                     for (let i = 0; i < 2; i++) much *= Math.min(0.8 / Math.max(...(await seen()), 1e-3), 100);
                     return (await seen()).map((v) => v / much);

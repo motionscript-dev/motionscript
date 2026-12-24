@@ -12,6 +12,8 @@ pub(super) struct Plan<'a> {
     pub(super) air: Option<&'a AirDesc>,
     /// What is out of focus, blurred over the lit scene.
     pub(super) blur: Option<Blur>,
+    /// That goes by something that left no depth.
+    pub(super) through: bool,
     /// Something runs over the lit scene as one picture.
     pub(super) effects: bool,
     /// Something reads the depth the finished scene leaves.
@@ -79,6 +81,7 @@ impl<'a> Plan<'a> {
             mirror,
             air,
             blur,
+            through: blur.is_some() && draws.items().any(|it| it.through),
             effects,
             late_depth,
             prepass: occlusion.is_some() || ssr.is_some() || draws.uses & user_programs::USES_DEPTH != 0,
@@ -104,6 +107,7 @@ impl<'a> Plan<'a> {
             (!self.shadows, does::UNSHADOWED),
             (self.areas, does::AREAS),
             (!self.areas, does::NO_AREAS),
+            (self.blur.is_some(), does::LENS_BLUR),
         ]
         .iter()
         .fold(0, |all, (on, bit)| if *on { all | bit } else { all })

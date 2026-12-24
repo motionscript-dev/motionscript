@@ -11,7 +11,7 @@ use ms_model::math::Affine;
 use ms_model::shapes::{Bevel, Outline, Shape, Turn};
 
 pub const MAGIC: u32 = 0x5233_4431; // "R3D1"
-pub const VERSION: u32 = 15;
+pub const VERSION: u32 = 16;
 
 /// No program, or no resource.
 pub const NONE: u32 = u32::MAX;
@@ -121,6 +121,8 @@ pub struct EnvDesc {
     /// Its share of the light, less than one only beside another.
     pub weight: f32,
     pub rotation: Mat3,
+    /// How much of its shadow a studio's main panel casts, 0..1.
+    pub shadow: f32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -911,6 +913,7 @@ fn read_environment(r: &mut Reader) -> Result<(EnvDesc, Option<Light>), String> 
     let weight = or(r.f()?, 1.0);
     let turn = Vec3::from_array(r.v3()?.to_array().map(|v| or(v, 0.0).to_radians()));
     let rotation = Mat3::from_euler(glam::EulerRot::XYZ, turn.x, turn.y, turn.z);
+    let shadow = or(r.f()?, 1.0).clamp(0.0, 1.0);
     let mut sun = None;
     let source = match kind {
         0 => {
@@ -933,7 +936,7 @@ fn read_environment(r: &mut Reader) -> Result<(EnvDesc, Option<Light>), String> 
         }
         _ => EnvSource::Shader(read_shader(r)?),
     };
-    Ok((EnvDesc { source, intensity, weight, rotation }, sun))
+    Ok((EnvDesc { source, intensity, weight, rotation, shadow }, sun))
 }
 
 pub(crate) fn read_shader(r: &mut Reader) -> Result<ShaderUse, String> {

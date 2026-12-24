@@ -3,7 +3,6 @@ import { EASE_KINDS } from "@/tween/ease/spec";
 import { expressionOps } from "./expression/ops";
 import { DOCUMENT_FORMAT_VERSION } from "./migrate";
 import type { Registry } from "./registry";
-import { checkStageProps, STAGE_KINDS } from "./stage-issues";
 import type {
     AudioDocument,
     ClipDocument,
@@ -22,8 +21,8 @@ import { effectiveSpanIn } from "./types";
  * Hand-rolled because `@motionscript/core` has no runtime dependencies. Checks structure, not props (a node
  * class checks those where applied): what spans rows, i.e. that a parent exists, the tree has no cycle, and a
  * command's target is present when it runs. Audio rows are the exception: a ramp or transition is JSON their
- * nodes read unchecked, and one a device cannot schedule fails long after the document was accepted. So are a 3D
- * stage's lens, lights, fog, `environment` and `post`: a kind or field the renderer does not know is dropped without a word.
+ * nodes read unchecked, and one a device cannot schedule fails long after the document was accepted. A 3D stage's
+ * lights, lens, `environment`, `fog` and `post` are `timeline.issues()`'s: what is wrong there is left out, and the rest drawn.
  */
 
 export interface ValidationIssue {
@@ -200,8 +199,6 @@ function checkNodeSpec(node: unknown, path: string, issues: ValidationIssue[]): 
         ok = false;
     } else if (type === "sound" || type === "audioBus") {
         checkAudioProps(type, props, `${path}.props`, issues);
-    } else if (type === "canvas3d") {
-        checkStageProps(props, STAGE_KINDS, `${path}.props`, issues);
     }
     if (key !== undefined) {
         if (typeof key !== "string" || key.length === 0) {
@@ -596,22 +593,11 @@ function checkVocabulary(
     issues: ValidationIssue[],
 ): void {
     const typeOf = new Map<string, string>([["", rootType]]);
-    const stageKinds = new Map<string, Record<string, string> | null>();
     for (const site of sites) {
         typeOf.set(site.spec.id, site.spec.type);
         if (!registry.hasNode(site.spec.type)) {
             issues.push({ path: `${site.path}.type`, message: `node type "${site.spec.type}" is not registered.` });
-            continue;
         }
-        // A component built on the 3D stage module takes the same entries; canvas3d is checked without a registry.
-        if (site.spec.type === "canvas3d") continue;
-        let kinds = stageKinds.get(site.spec.type);
-        if (kinds === undefined) {
-            const props = registry.describe(site.spec.type)?.properties ?? {};
-            const found = Object.entries(props).filter(([, d]) => d.kind === "environment3d" || d.kind === "post3d");
-            stageKinds.set(site.spec.type, (kinds = found.length > 0 ? Object.fromEntries(found.map(([k, d]) => [k, d.kind])) : null));
-        }
-        if (kinds) checkStageProps(site.spec.props, kinds, `${site.path}.props`, issues);
     }
     for (const { spec, path } of commands) {
         if (registry.command(spec.type)) continue;

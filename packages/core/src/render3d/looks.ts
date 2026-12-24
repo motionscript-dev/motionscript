@@ -13,7 +13,7 @@ export type Look3D =
     /** A model's own materials, with what is different in them. */
     | { readonly kind: "model"; readonly src: string; readonly parts?: MaterialParts3D }
     /** What a scene does with all it draws. */
-    | { readonly kind: "frame"; readonly fog?: boolean; readonly occlusion?: boolean; readonly reflections?: boolean; readonly background?: boolean; readonly shadows?: boolean; readonly softBoxes?: boolean };
+    | { readonly kind: "frame"; readonly fog?: boolean; readonly occlusion?: boolean; readonly reflections?: boolean; readonly background?: boolean; readonly shadows?: boolean; readonly lensBlur?: boolean; readonly bloom?: boolean; readonly softBoxes?: boolean };
 
 const PICTURE = "picture";
 
@@ -57,15 +57,22 @@ export function looksOf3D(g3: Graphics3D | Scene3D): Look3D[] {
             ...(post.has("ssao") && { occlusion: true }),
             ...(post.has("ssr") && { reflections: true }),
             ...(g3.environmentDescriptor()?.background && { background: true }),
+            ...(post.has("bloom") && { bloom: true }),
+            ...(lensBlurs(g3) && { lensBlur: true }),
             // Said to have none, too: a clip may draw the same things with them.
             ...(g3.shadowSettings() && { shadows: g3.shadowSettings()!.enabled === true }),
             ...(lights.length > 0 && { softBoxes: lights.includes("softBox") }),
         };
         if (Object.keys(frame).length > 0) add({ kind: "frame", ...frame });
         // The renderer draws the ground, as a shadow catcher.
-        if (frame.shadows && g3.groundLevel() !== null) add({ kind: "mesh", material: bareMaterial3D({ type: "shadow" })! });
+        if (frame.shadows && g3.groundLevel() !== null) add({ kind: "mesh", material: bareMaterial3D({ type: "shadow", depthWrite: false })! });
     }
     return [...looks.values()];
+}
+
+function lensBlurs(scene: Scene3D): boolean {
+    const camera = scene.cameraDescriptor();
+    return camera !== null && camera.type !== "orthographic" && (camera.fStop ?? 0) > 0;
 }
 
 /** `material` without its values, or `null` for one that is hidden or written in WGSL. */

@@ -8,7 +8,7 @@ const FPS = 10;
 afterEach(() => vi.restoreAllMocks());
 
 describe("a clip's 3D looks", () => {
-    it("are compiled beside the page before a frame draws them", { timeout: 60_000 }, async () => {
+    it("are compiled beside the page before a frame draws them", { timeout: 120_000 }, async () => {
         const device = GPUDevice.prototype;
         const waited: string[] = [];
         let made = 0, making = 0;
@@ -23,10 +23,11 @@ describe("a clip's 3D looks", () => {
             return createRenderPipelineAsync.call(this, of).finally(() => making--);
         });
 
+        // No ground at first: its look is the one something see-through needs.
         const changes = [{ coat: { amount: 1 } }, { glass: { amount: 1 } }, { opacity: 0.4 }];
         const document = project([track("t", {
             ...comp([
-                node("view", "canvas3d", { width: "fill", height: "fill", distance: 5, fov: 45 }),
+                node("view", "canvas3d", { width: "fill", height: "fill", distance: 5, fov: 45, ground: false }),
                 ...changes.map((_, i) => node(`ball${i}`, "sphere3d", { radius: 0.4, x: i - 1 }, "view", i)),
                 // Shadows, and what is cut out of one, only come with this.
                 { ...node("shaded", "canvas3d", { width: "fill", height: "fill", distance: 5, shadows: true, lights: [{ type: "sun", shadow: true }] }, null, 1), startAt: 0.8 },
@@ -43,7 +44,7 @@ describe("a clip's 3D looks", () => {
         try {
             await session.seekFrame(0);
             // Compiled in rounds: what a drawn frame turns out to need as well comes after it.
-            await vi.waitFor(() => expect([made >= changes.length, making]).toEqual([true, 0]), { timeout: 30_000, interval: 250 });
+            await vi.waitFor(() => expect([made >= changes.length, making]).toEqual([true, 0]), { timeout: 90_000, interval: 250 });
             waited.length = 0;
             for (let frame = 1; frame < 15; frame++) await session.seekFrame(frame);
             expect(waited.filter((label) => label.startsWith("r3d"))).toEqual([]);

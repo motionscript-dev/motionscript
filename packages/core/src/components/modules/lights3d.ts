@@ -3,7 +3,9 @@ import type { Color, NormalizedColor } from "@/attributes/shape/fill/color/parse
 import type { Type } from "@/components/factory/api";
 import { Types } from "@/components/factory/types";
 import { optionalColor, optionalNumber, optionalVector3 } from "@/components/modules/three-entries";
-import { LIGHT_DEFAULTS, LIGHT_TYPES, type LightData3D, type LightType3D } from "@/render3d/light";
+import { fitLight3D, LIGHT_DEFAULTS, LIGHT_TYPES, lightColor3D, type LightData3D, type LightType3D } from "@/render3d/light";
+import { applyMatrix4, invert4 } from "@/render3d/matrix4";
+import { forEachPlaced3D } from "@/render3d/place3d";
 import type { Scene3D } from "@/render3d/scene3d";
 import { resolveVector3, type Vector3, type Vector3Input } from "@/render3d/vector3";
 
@@ -44,22 +46,24 @@ function isType(type: unknown): type is StageLightType3D {
 
 /**
  * Every field of `light`'s type, the unset ones from its defaults. An item of no known type is kept as written (a
- * host's panel shows the resolved list, so dropping it would delete what was just added) and draws nothing.
+ * host's panel shows the resolved list, so dropping it would delete what was just added) and draws nothing. A wrong value
+ * is its default, and `lightIssues3D` says so.
  */
 export function resolveStageLight(light: StageLight3D): StageLightResolved3D {
     if (!isObject(light) || !isType(light.type)) return light as unknown as StageLightResolved3D;
     const base = LIGHT_DEFAULTS[light.type] as unknown as Record<string, unknown>;
+    const given = fitLight3D(light) as unknown as Record<string, unknown>;
     const out: Record<string, unknown> = { type: light.type };
     for (const key of Object.keys(base)) {
         if (key === "type") continue;
-        const value = (light as unknown as Record<string, unknown>)[key] ?? base[key];
+        const value = given[key] ?? base[key];
         out[key] = key === "color" || key === "sky" || key === "ground"
             ? resolveColor3D(value as Color)
             : key === "position" || key === "target"
                 ? resolveVector3(value as Vector3Input)
                 : value;
     }
-    if (light.type !== "sky" && light.temperature !== undefined) out.temperature = light.temperature;
+    if (light.type !== "sky" && given.temperature !== undefined) out.temperature = given.temperature;
     return out as unknown as StageLightResolved3D;
 }
 
@@ -159,9 +163,41 @@ export function lightStage(scene: Scene3D, lights: readonly StageLightResolved3D
     }
 }
 
-/** How far a scene is lit by lights of its own, 0 to 1: any light that can be seen counts, and one fading in counts as it comes. */
-export function howLit(scene: Scene3D): number {
-    let strongest = 0;
-    for (const op of scene.ops()) if (op.kind === "light") strongest = Math.max(strongest, op.light.intensity ?? 1);
-    return Math.min(strongest / 0.1, 1);
+/** The light from casting lights beside which a studio's own shadow is gone: past it one hardly shows, and costs as much as any. */
+const OUTSHONE = 0.5;
+
+/** What a scene's own lights bring, 0 to 1. */
+export interface Lit3D {
+    /** The light on what the scene is of, next to a well lit subject's 1. */
+    readonly light: number;
+    /** How much of a studio's own shadow the ones that cast take away. */
+    readonly cast: number;
+}
+
+/** How much of a well lit scene's light the lights of `scene` bring to `subject`, for a studio to dim by no more than they add. */
+export function howLit(scene: Scene3D, subject: Vector3): Lit3D {
+    let light = 0, cast = 0;
+    const seen = (color: Color | undefined, temperature?: number) => {
+        const [r, g, b] = lightColor3D(resolveColor3D(color ?? "#ffffff"), temperature);
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    forEachPlaced3D(scene, (op, world) => {
+        if (op.kind !== "light" || !isType(op.light.type)) return;
+        const own: LightData3D = fitLight3D(op.light);
+        const { intensity } = { ...LIGHT_DEFAULTS[own.type], ...own };
+        if (!(intensity > 0)) return;
+        let brings = intensity * (own.type === "sky" ? (seen(own.sky ?? LIGHT_DEFAULTS.sky.sky) + seen(own.ground ?? LIGHT_DEFAULTS.sky.ground)) / 2 : seen(own.color, own.temperature));
+        if (own.type === "lamp") {
+            // Measured a metre off, in the space of its node.
+            const inside = invert4(world);
+            const to = inside && applyMatrix4(inside, subject), at = resolveVector3(own.position ?? LIGHT_DEFAULTS.lamp.position);
+            const away = to ? Math.hypot(to.x - at.x, to.y - at.y, to.z - at.z) : Infinity;
+            const left = own.distance ? Math.max(1 - (away / own.distance) ** 4, 0) ** 2 : 1;
+            brings *= left / Math.max(away, (own.size ?? LIGHT_DEFAULTS.lamp.size) / 2, 1e-6) ** 2;
+        }
+        if (!(brings > 0)) return;
+        light += brings;
+        if (own.type !== "ambient" && own.type !== "sky" && own.shadow !== false) cast += brings;
+    });
+    return { light: Math.min(light, 1), cast: Math.min(cast / OUTSHONE, 1) };
 }

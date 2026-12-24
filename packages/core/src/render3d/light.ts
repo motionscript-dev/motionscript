@@ -1,6 +1,7 @@
 import { orbitPosition } from "@/attributes/render3d/orbit";
 import type { Color, NormalizedColor } from "@/attributes/shape/fill/color/parser";
-import type { Vector3, Vector3Input } from "./vector3";
+import { COLOR, FLAG, fitting3D, isComputed3D, misfit3D, numberFit, POINT, shown3D, type Fits3D } from "./fits3d";
+import { resolveVector3, type Vector3, type Vector3Input } from "./vector3";
 
 /**
  * The lights of a scene, the same on a stage's `lights` and from a component's `ctx.light`.
@@ -104,6 +105,27 @@ export const LIGHT_DEFAULTS: { readonly [T in LightType3D]: Required<Omit<Extrac
     softBox: { type: "softBox", color: "#ffffff", intensity: 1, position: [0, 4, 3], target: [0, 0, 0], width: 3, height: 2, shadow: true },
 };
 
+const FITS: Fits3D = {
+    color: COLOR, sky: COLOR, ground: COLOR,
+    temperature: numberFit({ least: 1000 }, "the light's white in kelvin, 2700 a warm bulb and 6500 plain white"),
+    intensity: numberFit({ least: 0 }),
+    orbit: numberFit({}, "degrees"),
+    elevation: numberFit({}, "degrees"),
+    position: POINT, target: POINT,
+    distance: numberFit({ least: 0 }, "metres"),
+    angle: numberFit({ above: 0, most: 90 }, "half the angle of the cone, in degrees"),
+    penumbra: numberFit({ least: 0, most: 1 }),
+    size: numberFit({ least: 0 }),
+    width: numberFit({ above: 0 }, "metres"),
+    height: numberFit({ above: 0 }, "metres"),
+    shadow: FLAG,
+};
+
+/** `light` with its defaults for what is written wrong, which {@link lightIssues3D} says. */
+export function fitLight3D<L extends LightData3D>(light: L): L {
+    return fitting3D(FITS, light);
+}
+
 /** The lights of engine 1, and what each is called now. */
 const MOVED: Readonly<Record<string, LightType3D>> = { directional: "sun", hemisphere: "sky", point: "lamp", area: "softBox" };
 
@@ -131,9 +153,18 @@ export function lightIssues3D(light: unknown, computed: (value: unknown) => bool
             const why = Object.hasOwn(MOVED_FIELDS, key) ? ` (${MOVED_FIELDS[key]})`
                 : type === "sun" && (key === "position" || key === "target") ? " (it is aimed with `orbit` and `elevation`)" : "";
             out.push(`A \`${type}\` light has no \`${key}\`${why}. It takes ${takes.filter((k) => k !== "type").join(", ")}.`);
-        } else if (key === "shadow" && typeof value !== "boolean" && !computed(value)) {
-            out.push(`A light's \`shadow\` is true or false, not ${typeof value === "object" ? "options: `size` says how soft it is, and the rest is worked out" : `${JSON.stringify(value)}: it casts none`}.`);
+        } else if (key === "shadow" && typeof value === "object" && value !== null) {
+            out.push("A light's `shadow` is true or false, not options: `size` says how soft it is, and the rest is worked out.");
+        } else if (!isComputed3D(value, computed)) {
+            const wants = misfit3D(FITS[key], value);
+            const stays = key === "temperature" ? undefined : (LIGHT_DEFAULTS[type as LightType3D] as unknown as Record<string, unknown>)[key];
+            if (wants) out.push(`A \`${type}\` light's \`${key}\` is ${wants}, not ${shown3D(value)}. ${stays === undefined ? "It is left out" : `It stays ${shown3D(stays)}`}.`);
         }
+    }
+    const { position, target } = { ...LIGHT_DEFAULTS[type as LightType3D], ...fitLight3D(light as LightData3D) } as { position?: Vector3Input; target?: Vector3Input };
+    if (out.length === 0 && target !== undefined && !["position", "target"].some((key) => isComputed3D((light as Record<string, unknown>)[key], computed))) {
+        const [a, b] = [resolveVector3(position), resolveVector3(target)];
+        if (a.x === b.x && a.y === b.y && a.z === b.z) out.push(`A \`${type}\` light's \`position\` and \`target\` are one point, ${shown3D([a.x, a.y, a.z])}, so it shines nowhere: say where it stands and what it is aimed at.`);
     }
     return out;
 }

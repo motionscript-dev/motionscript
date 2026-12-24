@@ -6,6 +6,9 @@ use draws::Placed;
 /// How many times as long as what casts it is high a shadow is followed.
 const LONGEST: f32 = 6.0;
 
+/// The part of it to each side over which it fades out, beyond all the shadows (`shade.wgsl`'s `GROUND_FADE`).
+const FADE: f32 = 0.1;
+
 /// The level it lies at: where the scene says, or at 0, or under what reaches lower.
 fn level(asked: f32, lowest: Option<f32>, span: f32) -> f32 {
     let at = if asked.is_nan() { lowest.unwrap_or(0.0).min(0.0) } else { asked };
@@ -49,7 +52,7 @@ pub(super) fn draw(scene: &Scene, span: Option<f32>, placed: &[Placed], bodies: 
     let mut material = MaterialDesc { kind: MaterialKind::Shadow, color: Vec3::ZERO, transparent: true, depth_write: false, ..Default::default() };
     // Its shadows are as dark as the light they are missing (`shade.wgsl`), where a shadow material's own are black.
     material.metalness = 1.0;
-    let (middle, size) = ((lo + hi) * 0.5, hi - lo);
+    let (middle, size) = ((lo + hi) * 0.5, (hi - lo) / (1.0 - 2.0 * FADE));
     Some(Draw {
         kind: DrawKind::Mesh,
         geometry: GeometryDesc::SpriteQuad,

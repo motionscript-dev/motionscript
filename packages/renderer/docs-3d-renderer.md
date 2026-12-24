@@ -44,7 +44,9 @@ core Scene3D ──encode.ts──▶ u32 word stream ──scene::decode──�
 3. Lights (`lights`): 16 beside the ambient ones, of which 4 cast: those whose
    author asked before a sky's sun, then the strongest (`strength`: what it gives where it is measured). `shadows` fits
    their maps, see [Shadows](#shadows). The ground (`renderer/ground.rs`) is a draw of the frame's own, after all else is
-   placed: a shadow catcher under the scene, six times as wide as its bodies, faded out at its edge.
+   placed: a shadow catcher as wide as the shadows of its bodies reach, and a tenth more to each side to fade out in. Its
+  level is the encoder's (`web/src/r3d/ground.ts`): 0, or under what reaches lower in the clip as its document writes it,
+  before a command moves anything, so it lies still while things go through it. A scene of no clip goes by its frame.
 4. Items: one per draw, per material group for a material array (nothing for a
    geometry without groups, like three), two for a double-sided transparent
    material (back faces first). Opaque sorted by `renderOrder`, then NDC z of
@@ -223,18 +225,25 @@ Every scene then goes through the same passes, in linear light until the last.
   most, where a panel shines a quarter as bright as straight ahead; what stands farther to its side casts no shadow of it.
   A scene without a soft box compiles all of this out (`AREA`, as `SHADOWS`), and lit surfaces take their soft boxes in a
   loop before the other lights', which needs far fewer registers than one loop for all. A sampled frame casts it from points all over the rectangle.
-- **A studio's own shadows.** Where no light of the scene casts, the panel of its studio that lights the ground most is a
+- **A studio's own shadows.** The panel of its studio that lights the ground most is a
   light of kind 6 after the scene's (`lights::studio`), which shades nothing: the environment has its light, so
   `studio_shade` takes away the part of it the panel gives where its shadow falls. `frame.places.w` counts them: one, or
-  two while one studio becomes another. A second one of the same studio cost 6 ms at 1080p in `real-product`.
+  two while one studio becomes another. `EnvDesc::shadow` is how much of that shadow is left: core lowers it, with the
+  studio's light, by what the scene's own lights bring, so that one fading in never steps. A second one of the same studio cost 6 ms at 1080p in `real-product`.
 - **Depth of field** (`fs_dof`) is the camera's. `CameraDesc::blur` is the thin lens: half its circle of confusion over
   the sensor's height, `f/N · f/(s − f) / 2h`, for each `|d − s|/d`. A preview blurs the lit frame by that before the
   other effects, to 6% of the picture's height at most (up to 64 samples a pixel, then `fs_dof_fill` over the gaps
   between them); a sampled frame is drawn through points of the lens instead
   (`sample.rs`), from the same number, with no most.
+  It goes by the depth the scene leaves, and glass, see-through things and the ground leave none. So before a blur, and
+  only then, `r3d-through` draws the depth of those that cover at least half of what is behind them (`fs_through`) onto
+  the scene's, copied to distances of the blur's own; air and user shaders go on reading the scene without them. Glass
+  shows both itself and what is behind it, and takes the distance of whichever is the sharper.
 - Tone curves: none, linear, Reinhard, Cineon, ACES filmic, AgX, neutral (unset; `mesh/tone.wgsl`, which present
-  shares). Neutral is this renderer's own, after Khronos' PBR Neutral: colours stay as they are up to 0.8 of white, less
-  the sheen matt surfaces have (0.02), and roll off above, paling faster the more they are over. White lit to 1 is 0.95
+  shares). Neutral is this renderer's own, after Khronos' PBR Neutral: colours stay as they are up to 0.8 of white and
+  roll off above, paling faster the more they are over. Nothing is taken off for the sheen every matt surface has: that
+  is a share of the light, so off a dim pixel a fixed amount would be most of the colour. It comes off the base colour
+  instead (`under_sheen_of`, 0.02, but not off a picture's), for the lights that are mirrored. White lit to 1 is 0.95
   on screen. AgX's curve is fitted so that a middle grey stays one (0.18 is 0.47 on
   screen) and white paper lit to 1 is 0.90, with room above it: 2 is 0.97. The target holds
   sRGB-encoded colour, premultiplied by coverage. `NormalBlending` only when
@@ -335,7 +344,8 @@ fragment reads eleven textures of the sixteen a stage may: **five are free**. (T
   compiles them there and then; a browser, whose own call would block, is asked twice (`Pipelines3D` in
   `web/src/r3d/looks.ts`): once for the descriptors, which go to `createRenderPipelineAsync`, and once with what came of
   them. What only a frame knows (its pass, fog, whether it reflects something) is taken from the frame before; what a
-  prepared look misses, a frame compiles for itself. User WGSL has its own preparation.
+  prepared look misses, a frame compiles for itself. The passes over a whole picture (`passes.rs`, `Over`) are among
+  what is made ahead and counted: a lens blur's, bloom's, and those that end a frame. User WGSL has its own preparation.
 - **What a texel is** (`TextureKind`, `TEXELS` in `textures.ts`) says how a picture's smaller levels are made: a measurement
   is averaged as it is, a colour in linear light, a normal as a direction. A normal map's level keeps in alpha the root of
   how much the normals under a texel differ (`1 - |mean|²`, twice the variance of their slope, added up from level to
@@ -354,13 +364,13 @@ slot is `u has, f r, g, b, a` with core's gamma-encoded values. A segments slot
 is `u kind (0 unset, 1 scalar, 2 tuple), f, f, f`.
 
 ```
-header      u MAGIC 0x52334431 ("R3D1"), u VERSION 15
+header      u MAGIC 0x52334431 ("R3D1"), u VERSION 16
 settings    u tone (0 none 1 linear 2 reinhard 3 cineon 4 aces 5 agx 6 neutral), f exposure (a factor)
             u shadows on, u quality (0 low 1 medium 2 high)
             u fog (0 none 1 linear 2 exp2), colour fog, f near, f far, f density
             u background, f blur, u n (at most 2) + environment*n (v9)
             u ground, [f its height, NaN under all there is] (v14)
-environment u kind (0 studio 1 image 2 shader), f intensity, f weight, f rotation xyz in degrees, then
+environment u kind (0 studio 1 image 2 shader), f intensity, f weight, f rotation xyz in degrees, f shadow: how much of a studio's own is left (v16), then
             0: colour floor, colour backdrop, u n + (f position xyz, f width, f height, f softness, colour, f intensity)*n
             1: u panorama id, u has + (f direction xyz, f irradiance rgb) of the sun taken out of it
             2: shader sky
@@ -450,7 +460,7 @@ material fields after `map`. Version 3 added geometry defs and references;
 version 4 the `polygonOffset` flag and fields; version 6 the material layers;
 version 7 a lit material's `mirror` and `mirrorFade` and the `ssr` pass; version 8 a standard or physical
 material's layer stack, behind a flag bit, so a material without one writes the words 1.11 wrote; version 9 the photo studio, two environments
-that give way to one another and a sky's sun; version 10 plain shapes as the modeler takes them and materials by the name of a part; version 11 the one lit material, whose groups are written only where there are any, and dropped textures; version 12 the scale a file gives a model's part; version 13 a light's `size` for its shadow's softness and extent, the shot's aspect ratio, which way a brushed map's green points, and what is painted under a scene with glass; version 14 the box a GPU program's mesh stays in; version 15 the lights on one scale, the camera's lens and the ground. Encoder and decoder ship
+that give way to one another and a sky's sun; version 10 plain shapes as the modeler takes them and materials by the name of a part; version 11 the one lit material, whose groups are written only where there are any, and dropped textures; version 12 the scale a file gives a model's part; version 13 a light's `size` for its shadow's softness and extent, the shot's aspect ratio, which way a brushed map's green points, and what is painted under a scene with glass; version 14 the box a GPU program's mesh stays in; version 15 the lights on one scale, the camera's lens and the ground; version 16 how much of a studio's own shadow is left. Encoder and decoder ship
 together, so the decoder reads only the current version.
 
 ### Retained geometry (v3)

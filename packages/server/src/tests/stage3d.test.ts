@@ -95,6 +95,24 @@ describe('withStage3D', () => {
         expect(picture.data[at + 1]).toBeLessThan(picture.data[at] / 2);
     });
 
+    it('leaves the ground where the clip began, whatever sinks through it', async () => {
+        const moving = document(['view'], { type: 'sphere3d', props: { radius: 0.4, x: 1.2, y: 1, fill: '#ff0000' } });
+        const clip = moving.tracks[0].clip as unknown as { nodes: { id: string; props: object }[]; commands: object[] };
+        Object.assign(clip.nodes[0].props, { elevation: 20, distance: 8 });
+        clip.nodes.push({ id: 'still', type: 'box3d', parentId: 'view', layerOrder: 1, props: { x: -1.2, y: 0.5, fill: '#ff0000' } } as never);
+        clip.commands = [{ id: 'c', type: 'to', targetId: 'view-model', at: 0, duration: 1, args: { y: -1.5 } }];
+        /** The left half: the box that stays, and its shadow. */
+        const left = async (frame: number) => {
+            const all = pixels((await engine.renderImage({ document: moving, frame })).bytes);
+            return all.filter((_, i) => i % 200 < 80).flat();
+        };
+        const first = await left(0);
+        for (const frame of [12, 20, 29]) {
+            const now = await left(frame);
+            expect(Math.max(...now.map((v, i) => Math.abs(v - first[i]!))), `frame ${frame}`).toBeLessThan(6);
+        }
+    });
+
     it('stands a component on a stage of its own', async () => {
         const id = await engine.withStage3D({ component: 'post' }, async (stage) => stage.parts[0].nodes[0]);
         expect(id).toBe('post');
@@ -235,6 +253,23 @@ describe('withStage3D', () => {
         expect((await at({ tint: '#e0a050' }, { fill: gradient })).issues).toEqual([expect.stringMatching(/^Glass colours what the scene has behind it/)]);
         expect((await at({}, { fill: gradient })).issues).toEqual([]);
         expect((await at({ tint: '#e0a050' }, {})).issues).toEqual([]);
+    });
+
+    it('opens a project engine 1 lit, whatever of it is gone, and draws its solids', async () => {
+        const gone = {
+            zoom: 5, fogNear: 1, fogFar: 9, fog: '#abcdef', environment: { preset: 'studio' }, tone: 'aces', exposure: -3, shadows: true,
+            post: [{ type: 'dof', focus: 4 }, { type: 'bloom', params: {} }],
+            lights: [{ type: 'directional', intensity: 2.4, shadow: { softness: 2 } }, { type: 'hemisphere' }, { type: 'point', decay: 2 }, { type: 'area' }, { type: 'spot', params: {} }, { type: 'sun', shadow: { bias: 1 } }, null],
+        };
+        const mesh = { wireframe: true, unlit: true, toon: 3, transmission: 1, normalMap: 'n.png', faces: [{ fill: 'red' }], layers: 4, material: { type: 'physical', color: 'red', params: {} }, geometry: { type: 'box' } };
+        const old = document(['view'], { type: 'box3d', props: { position: [0, 1, 0], fill: '#ff0000', ...mesh } });
+        Object.assign(old.tracks[0].clip.nodes[0].props, gone);
+        Object.assign(old, { formatVersion: 3 });
+        const { issues } = await engine.timeline({ document: old });
+        expect(issues.length).toBeGreaterThan(20);
+        expect(issues.filter(({ message }) => /new scale/.test(message))).toHaveLength(1);
+        const red = pixels((await engine.renderImage({ document: old })).bytes).filter(([r, g, b]) => r > 100 && r > 1.5 * g && r > 1.5 * b);
+        expect(red.length).toBeGreaterThan(300);
     });
 
     it('lets the event loop turn between stills, which is when their memory is freed', async () => {

@@ -148,6 +148,8 @@ const F_WORLD: u32 = 4194304u;
 const F_INDIRECT: u32 = 8388608u;
 // Blended by its colour alone (subtractive, multiply): not premultiplied.
 const F_STRAIGHT: u32 = 16777216u;
+// Added to what is behind it, which it covers only as far as it is bright.
+const F_LIGHT: u32 = 67108864u;
 // Its pictures lie by metres on its surface.
 const F_METRES: u32 = 33554432u;
 

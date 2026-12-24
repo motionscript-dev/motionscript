@@ -18,9 +18,9 @@ With nothing set, a scene already looks lit: it is in a photo studio, stands on 
 Canvas3D({ fill: '#e9ebee', children: [Sphere3D({ y: 1, fill: '#c8452d' })] })
 ```
 
-**One unit is one metre.** The lens, the softness of shadows and the reach of a lamp are true to life at that size: a bottle is `0.3` high and a room `2.5`. A scene in units of its own still works, since the clip planes, shadows, fog and occlusion follow its size. What stays in metres is `fStop` (at ten metres a face blurs as a ten metre face would) and a lamp's `intensity`.
+**One unit is one metre.** The lens, the softness of shadows and the reach of a lamp are true to life at that size: a bottle is `0.3` high and a room `2.5`. A scene in units of its own still works, since the clip planes, shadows, fog and occlusion follow its size. What stays in metres is `fStop` (at ten metres a face blurs as a ten metre face would), a lamp's `intensity`, and the `size` of a lamp or a spot: in a scene a few centimetres wide, make it smaller too, or the light is dimmer than it says.
 
-The parts are independent. Lights of your own dim the studio to a soft fill, so a shadow stays readable and metal still has something to reflect; an `environment` of your own takes the studio's place; `environment: { type: 'none' }` leaves only your lights.
+The parts are independent. Lights of your own take over from the studio by as much as they bring, down to a soft fill, so a shadow stays readable and metal still has something to reflect; an `environment` of your own takes the studio's place; `environment: { type: 'none' }` leaves only your lights.
 
 ## Camera
 
@@ -74,9 +74,9 @@ A longer lens sees less, so it is used from farther away, which flattens what it
 Canvas3D({ lens: 85, distance: 2, fStop: 2, focus: 'bottle' })
 ```
 
-`1.4` leaves little but the subject sharp, `2.8` softens the background, and from `11` on hardly anything blurs. As with a camera, a long lens and a near subject blur more, and a scene tens of metres across shows almost none. `focus` can name a node, which stays sharp as it moves. An orthographic camera has no lens, so nothing blurs.
+`1.4` leaves little but the subject sharp, `2.8` softens the background, and from `11` on hardly anything blurs. As with a camera, a long lens and a near subject blur more, and a scene tens of metres across shows almost none: `2.8` suits a person two metres off, but a bottle at half a metre needs `8` to `16` to be sharp all through. `focus` can name a node, which stays sharp as it moves. Once it has left the stage the focus stays where it was, and nothing nearer than a twentieth of the way to the `target` comes into focus, as on a real lens. An orthographic camera has no lens, so nothing blurs.
 
-A preview blurs the finished picture, up to 6% of its height. An export with [samples](/docs/getting-started/motion-blur) looks through each part of the lens in turn, which has no such limit and gets edges and reflections right.
+A preview blurs the finished picture, up to 6% of its height, each pixel by the nearest thing that covers most of it, glass and lines too. An export with [samples](/docs/getting-started/motion-blur) looks through each part of the lens in turn, which has no such limit and gets edges, reflections and what is seen through glass right.
 
 ### Camera moves
 
@@ -131,20 +131,24 @@ Canvas3D({ lights: [
 All but the sky also take `color` (white) and `temperature`, the white of a lamp in **kelvin** as its box says it: `2700` is a warm bulb, `3200` a studio lamp, `5600` daylight and `9000` shade. It changes the colour and not the brightness.
 
 * **A spot and a soft box are as strong as they say at their `target`**, however far away they stand and however large they are. A soft box twice as large is as bright there and softer. Nearer than the target they are brighter, farther away darker, by the square of the distance.
-* **A lamp is measured a metre away**, since it has no target: one that hangs two metres above a table needs `4` to light it to `1`.
+* **A lamp is measured a metre away**, since it has no target. Multiply what you want it to light a thing to by the square of the distance in metres: a lamp two metres above a table needs `4` to light it to `1`, and one half a metre from a wall only `0.25`. Go by the nearest thing it shines on, or that burns white.
 * **Positions are points in the stage's space.** A sun has only a direction: it shines from where the camera would stand at its `orbit` and `elevation`, so the default sun comes from the direction of `[4, 6, 3]`.
 * **A soft box shows in what it lights** as a rectangle: crisp in polished metal, glass and lacquer, wide and soft as the surface gets rougher, a long strip down a bottle. Place it where you want to see it mirrored: what stands upright, seen a little from above, mirrors what is low, so for a bottle or a tin let the box reach down to the table (`position: [-0.75, 0.25, 0.35]`, `width: 0.5`, `height: 0.9` beside things 20 cm high). Nothing behind it is lit, and the camera doesn't see the panel itself: draw a plane with `emission` in its place where it should.
 * **`size`** is how wide a light is, and softens [its shadow](#shadows). A soft box's is its `width` and `height`. `distance` ends a lamp's or a spot's light; `0` is never.
 
-**Unset, `lights` is empty** and the [studio](#environment) lights the scene. With lights of your own the studio drops to about a third and becomes the fill, so one key light is already enough. State an `intensity` on the environment to have it at that strength beside them, or `{ type: 'none' }` for none, where what no light reaches is black. Bare metal shows its surroundings and little else, so give it all of the studio: `environment: { type: 'studio', intensity: 1 }`.
+**Unset, `lights` is empty** and the [studio](#environment) lights the scene. With lights of your own the studio gives way: it dims by as much as they light the subject, and is a fill of about a third beside lights that add up to `1` or more. So one key light is already enough, and a light that comes up from `0` brings no step. State an `intensity` on the environment to have it at that strength beside them, or `{ type: 'none' }` for none, where what no light reaches is black. Bare metal shows its surroundings and little else, so give it all of the studio: `environment: { type: 'studio', intensity: 1 }`.
 
 | Scene | A place to start |
 |---|---|
-| A product | Nothing: the studio is made for it. Or the three lights above, with the studio at `1` if it is metal |
-| A face | `environment: { type: 'studio', layout: 'portrait' }` |
-| A room | A `sun` of `2` through the window, a `lamp` of `3` at `2700` where one hangs |
-| Outdoors | `{ type: 'sun', intensity: 0.9, temperature: 5000 }` with `{ type: 'sky', sky: '#bcd6f5', ground: '#8a8072', intensity: 0.35 }`, and `environment: { type: 'none' }` or a picture of a sky |
-| Night | A `sun` of `0.1` at `9000` for the moon, and lamps |
+| A product | Nothing: the studio is made for it. Or the three lights above, with the studio at `1` if it is metal or glass |
+| A face | Nothing. For a face with a dark side, `environment: { type: 'studio', layout: 'portrait' }` and `exposure: 0.5` |
+| Outdoors | `lights: [{ type: 'sun', intensity: 0.9, temperature: 5000 }, { type: 'sky', sky: '#bcd6f5', ground: '#8a8072', intensity: 0.35 }]`, and `environment: { type: 'none' }` or a picture of a sky |
+| Dusk | `lights: [{ type: 'sky', sky: '#7f98cf', ground: '#5a4a44', intensity: 0.35 }, { type: 'sun', intensity: 0.25, elevation: 6, temperature: 2500 }]`, `environment: { type: 'none' }`, `exposure: 1`, `fill: '#3b4a70'`, a lamp at `2700` where one burns, and `post: [{ type: 'bloom', strength: 0.4 }]` |
+| Night | Dusk with the sky at `0.06`, the sun a moon (`intensity: 0.1`, `elevation: 40`, `temperature: 9000`) and `fill: '#0e1526'` |
+| A room by day | A `sun` of `2` through the window, and in the window a `softBox` of its size at `0.5` and `7500`, facing into the room, which is the light of the sky. A lamp that is on is `3000`, by its distance |
+| A room at night | A lamp at `3000`, by its distance, `environment: { type: 'studio', intensity: 0.15 }`, `exposure: 0.5` and the bloom of dusk |
+
+Light doesn't bounce from wall to wall yet, so a room needs the fill that the studio or a soft box gives. A lamp lights nothing outside a closed lit mesh: give the bulb around it `emission`, which also makes it glow.
 
 `lightTo` moves one light, by its place in the list (counting from `0`): only the `color`, `temperature`, `intensity`, `orbit`, `elevation`, `position`, `target`, `size`, `width` or `height` it is given move, each from where the light stands.
 
@@ -233,7 +237,7 @@ Canvas3D({
 | `intensity` | `number` | `10` | How bright it is, where `1` is the white of a page. `0` is a black flag, which draws a dark edge on glass and metal |
 | `softness` | `number` | `0.2` | How much of the panel fades out toward its edge, `0` to `1` |
 
-An upright surface seen from above mirrors what is below the horizon, so a panel meant to show on a bottle or a can reaches down there. The studio is infinitely far away, like any environment. While no light in `lights` casts, the panel that lights the ground most does, so things stand on a shadow of their own.
+An upright surface seen from above mirrors what is below the horizon, so a panel meant to show on a bottle or a can reaches down there. The studio is infinitely far away, like any environment. The panel that lights the ground most casts a shadow, so things stand on one of their own. It fades as lights in `lights` that cast come in, and is gone where they bring half of a well lit scene's light.
 
 ### A sky's sun
 
@@ -300,7 +304,7 @@ Canvas3D({ shadows: 'off' })
 | `'medium'` (the default) | 2048 | As soft as the light's `size` makes them | 21 MB |
 | `'high'` | 4096 | The same, with finer detail | 85 MB |
 
-A `sun`, a `lamp` and a `spot` cast unless they say `shadow: false`. Where none does, the studio panel that lights the ground most casts.
+A `sun`, a `lamp` and a `spot` cast unless they say `shadow: false`. Where they bring little light or none, the studio panel that lights the ground most casts too.
 
 **`size` is how soft a shadow is.** A shadow is sharp where a thing touches the ground and softer the farther it falls, and a wider light softens it sooner. A sun's `size` is how wide it looks, in degrees: `0.53` is the real sun, `2` the default, and `10` a sun behind thin cloud. A lamp's or a spot's is the width of the bulb in metres (`0.1`). `0` keeps every edge sharp.
 
@@ -310,7 +314,7 @@ There is nothing else to tune. A sun's map is fitted to what the shot's camera s
 
 ### The ground
 
-A stage has a ground that cannot be seen: it shows the shadows that fall on it, so things stand somewhere instead of hanging in front of the background. It lies at height `0`, or under whatever reaches lower.
+A stage has a ground that cannot be seen: it shows the shadows that fall on it, so things stand somewhere instead of hanging in front of the background. It lies at height `0`, or under what reaches lower while the clip has moved nothing yet. It stays there, so a ball that drops below it goes through it: give the ground a height then.
 
 ```ts
 Canvas3D({ ground: -1.2 })    // at a height of your own
@@ -355,7 +359,7 @@ Canvas3D({ tone: 'agx', exposure: 0.5 })
 
 | Mode | Notes |
 |---|---|
-| `'neutral'` | The default. A colour lit to `1` is the colour you wrote, white paper is white with room for a highlight, and only what is brighter fades to white |
+| `'neutral'` | The default. A colour lit to `1` is the colour you wrote and in less light the same colour darker, white paper is white with room for a highlight, and only what is brighter fades to white |
 | `'agx'` | Softer, as film is: strong colours turn paler, and highlights fade early. For bright skies and coloured lights |
 | `'aces'` | More contrast, and stronger colour in the highlights |
 | `'reinhard'` | Gentle rolloff |
@@ -369,7 +373,7 @@ Canvas3D({ tone: 'agx', exposure: 0.5 })
 
 A chart, a map or a diagram in 3D needs the colours it was given, the same as in 2D. Two ways:
 
-* **`shading: 'unlit'`** on a [material](./materials#drawn-surfaces) draws its own colour whatever the light, the exposure and the tone mapping are. Mix it with lit things in one scene.
+* **`material: { shading: 'unlit' }`** on a node draws [its own colour](./materials#drawn-surfaces) whatever the light, the exposure and the tone mapping are: `Box3D({ fill: '#3b82f6', material: { shading: 'unlit' } })`. Mix it with lit things in one scene.
 * **`tone: 'none'`** on the stage leaves the lit colours alone too, so light only shades them. Add an even light to keep that shading slight:
 
 ```ts

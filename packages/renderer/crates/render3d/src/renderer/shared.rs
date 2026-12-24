@@ -83,7 +83,8 @@ pub(super) fn sampler_entry(binding: u32, visibility: wgpu::ShaderStages, ty: wg
 }
 
 impl Shared3D {
-    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Shared3D {
+    /// `canvas`: the format its renderers draw into.
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, canvas: wgpu::TextureFormat) -> Shared3D {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("r3d-mesh"),
             source: wgpu::ShaderSource::Wgsl(crate::hooks::MESH_WGSL.into()),
@@ -346,7 +347,7 @@ impl Shared3D {
             passes: Passes::new(device),
             pipelines: Mutex::new(HashMap::new()),
             shadow_pipelines: Mutex::new(HashMap::new()),
-            ahead: Default::default(),
+            ahead: RefCell::new(looks::Ahead::new(canvas)),
             samplers: Mutex::new(HashMap::new()),
         }
     }

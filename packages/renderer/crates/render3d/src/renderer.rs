@@ -73,7 +73,7 @@ use scene_passes::Frame;
 pub use shared::Shared3D;
 use shared::upload_rgba;
 use stack::Stacks;
-use targets::{Layers, Pictures, Prepass, SceneTarget, mip_levels};
+use targets::{Layers, Pictures, Prepass, SceneTarget, Seen, mip_levels};
 pub(crate) use textures::sampler_key;
 pub use textures::TextureKind;
 use textures::*;
@@ -153,6 +153,7 @@ pub struct Renderer3D {
     target: Option<SceneTarget>,
     layers: Option<Layers>,
     prepass: Option<Prepass>,
+    seen: Option<Seen>,
     pictures: Option<Pictures>,
     scratch: Scratch,
     /// User shaders: what the scene's GPU programs keep, their uniforms, and the images they read.
@@ -209,6 +210,7 @@ impl Drop for Renderer3D {
         self.target.iter().for_each(SceneTarget::destroy);
         self.layers.iter().for_each(Layers::destroy);
         self.prepass.iter().for_each(Prepass::destroy);
+        self.seen.iter().for_each(Seen::destroy);
         self.pictures.iter().for_each(Pictures::destroy);
         self.environments.destroy();
         self.deformed.values().for_each(Deformed::destroy);
@@ -239,7 +241,7 @@ impl Renderer3D {
     /// Builds its own [`Shared3D`].
     #[allow(clippy::arc_with_non_send_sync)]
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Renderer3D {
-        Renderer3D::with_shared(&Arc::new(Shared3D::new(device, queue)), format)
+        Renderer3D::with_shared(&Arc::new(Shared3D::new(device, queue, format)), format)
     }
 
     /// A renderer on `shared`'s device that compiles nothing it already has:
@@ -293,6 +295,7 @@ impl Renderer3D {
             target: None,
             layers: None,
             prepass: None,
+            seen: None,
             pictures: None,
             scratch: Scratch::new(device, &shared.queue),
             gpu: GpuPrograms::default(),
@@ -429,6 +432,9 @@ impl Renderer3D {
         if plan.effects {
             self.ensure_pictures(width, height);
         }
+        if plan.through {
+            self.ensure_seen(width, height);
+        }
         if settings.post.iter().any(|p| matches!(p, PostDesc::Bloom { .. })) {
             self.ensure_bloom(width, height);
         }
@@ -474,7 +480,7 @@ impl Renderer3D {
             SceneGroups { before_capture: group(plan.capture.unwrap_or(plan.layers)), all: group(plan.layers) }
         };
         self.draw_scene(encoder, &f, &plan, &groups);
-        self.finish(encoder, target, &scene, &plan, &frame, &eye, area, &shadow, &sky, looks + span.unwrap_or(looks) * 1.5, programs);
+        self.finish(encoder, target, &scene, &f, &plan, &frame, &eye, area, &shadow, &sky, looks + span.unwrap_or(looks) * 1.5, programs);
         for p in &settings.post {
             let PostDesc::Outline { color, thickness } = p else { continue };
             self.draw_outline(encoder, target, width, height, &f, *color, *thickness);

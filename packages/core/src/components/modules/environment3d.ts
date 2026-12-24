@@ -4,8 +4,10 @@ import { hasSource, lerpStageShader, resolveStageShader, shaderOptions, type Sta
 import { optionalNumber } from "@/components/modules/three-entries";
 import { shaderSource3D } from "@/render3d/shader";
 import type { EnvironmentData3D } from "@/render3d/scene-settings";
+import type { Lit3D } from "@/components/modules/lights3d";
 import { lerpStudio3D, studioData3D, type StudioOptions3D } from "@/render3d/studio";
-import { STAGE_ENVIRONMENT_TYPES } from "./stage-kinds3d";
+import { fitting3D } from "@/render3d/fits3d";
+import { fittingPanels3D, STAGE_ENVIRONMENT_FIELDS, STAGE_FIELD_FITS } from "./stage-kinds3d";
 
 /**
  * A 3D stage's surroundings as one entry: what lights it from every side, and may be seen behind it. Unset, it is the
@@ -73,7 +75,7 @@ interface EnvironmentBlend3D {
 export type EnvironmentEntryValue3D = StageEnvironmentResolved3D | EnvironmentBlend3D | undefined;
 
 export function isStageEnvironment(value: unknown): value is StageEnvironment3D {
-    return typeof value === "object" && value !== null && (STAGE_ENVIRONMENT_TYPES as readonly unknown[]).includes((value as { type?: unknown }).type);
+    return typeof value === "object" && value !== null && Object.hasOwn(STAGE_ENVIRONMENT_FIELDS, String((value as { type?: unknown }).type));
 }
 
 /** A tween's value comes back through `resolve`. */
@@ -81,12 +83,14 @@ function isBlend(value: unknown): value is EnvironmentBlend3D {
     return typeof value === "object" && value !== null && (value as { type?: unknown }).type === "blend";
 }
 
-export function resolveEnvironment(value: StageEnvironment3D | EnvironmentBlend3D): StageEnvironmentResolved3D | EnvironmentBlend3D {
-    if (value.type === "blend") return value;
+export function resolveEnvironment(written: StageEnvironment3D | EnvironmentBlend3D): StageEnvironmentResolved3D | EnvironmentBlend3D {
+    if (written.type === "blend") return written;
+    const value = fitting3D(STAGE_FIELD_FITS, written);
     const own = value.type === "shader" ? resolveStageShader(value) : value;
     // A studio is there to light the scene; a picture or a sky is a place, as bright as it is.
     const unsaid = value.type === "studio" && value.intensity === undefined;
-    return { ...STAGE_ENVIRONMENT_DEFAULTS, ...(unsaid && { own: 0 }), ...own } as StageEnvironmentResolved3D;
+    const panels = value.type === "studio" && value.panels !== undefined && { panels: fittingPanels3D(value.panels) };
+    return { ...STAGE_ENVIRONMENT_DEFAULTS, ...(unsaid && { own: 0 }), ...own, ...panels } as StageEnvironmentResolved3D;
 }
 
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -166,11 +170,13 @@ export function environmentToFrame(written: EnvironmentEntryValue3D, fields: Rea
     return { ...environment, from: moved(environment.from), to: moved(environment.to) } as unknown as StageEnvironmentResolved3D;
 }
 
-/** How much of the studio is left beside a scene's own lights: enough that metal has something to show and no shadow is black. */
+/** How much of the studio is left beside lights of the scene's own that light it well: enough that metal has something to show and no shadow is black. */
 const FILL = 0.35;
 
-/** The scene's environment, or `undefined` for none. Unset it is the product studio, dimmed as `lit` (0 to 1) says the scene has lights of its own. */
-export function environmentData(environment: EnvironmentEntryValue3D, lit = 0): EnvironmentData3D | undefined {
+const UNLIT: Lit3D = { light: 0, cast: 0 };
+
+/** The scene's environment, or `undefined` for none. Unset it is the product studio, which gives way to what the scene's own lights bring. */
+export function environmentData(environment: EnvironmentEntryValue3D, lit: Lit3D = UNLIT): EnvironmentData3D | undefined {
     const value = environment ?? STUDIO;
     if (value.type === "none") return undefined;
     if (value.type === "blend") {
@@ -180,9 +186,9 @@ export function environmentData(environment: EnvironmentEntryValue3D, lit = 0): 
         return { ...b, background: from.background, blur: mix(from.blur, to.blur, amount), blend: { from: a, amount } };
     }
     const { rotation, background, blur, own = 1 } = value;
-    const intensity = value.intensity * mix(1, FILL, lit * (1 - own));
+    const intensity = value.intensity * mix(1, FILL, lit.light * (1 - own));
     const common: EnvironmentData3D = { intensity, background, blur, ...(rotation ? { rotation: [0, rotation, 0] as const } : {}) };
-    if (value.type === "studio") return { studio: studioData3D(value), ...common };
+    if (value.type === "studio") return { studio: studioData3D(value), ...common, ...(lit.cast > 0 && { shadow: 1 - lit.cast }) };
     if (value.type === "image") return value.src ? { src: value.src, ...(value.sun ? { sun: true } : {}), ...common } : undefined;
     return hasSource(value) ? { shader: shaderSource3D("environment", value.source, shaderOptions(value)), ...common } : undefined;
 }

@@ -51,6 +51,12 @@ describe("the geo package's node types", () => {
         expect([...(registry.node("geoGlobe3d")?.commands.keys() ?? [])]).toEqual(expect.arrayContaining(GLOBE_COMMANDS))
     })
 
+    it("leaves a shadow of GeoGlobe3d only where it is lit", () => {
+        expect(new GeoGlobe3d.node().shadow).toBe(false)
+        expect(new GeoGlobe3d.node({ shading: "lit" }).shadow).toBe(true)
+        expect(new GeoGlobe3d.node({ shadow: "cast" }).shadow).toBe("cast")
+    })
+
     it("describes GeoMap's paints, camera and commands, and a flight's stops as an editor offers them", () => {
         const described = registry.describe("geoMap")
         expect(described?.dimension).toBe("2d")

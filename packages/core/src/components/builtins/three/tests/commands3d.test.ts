@@ -5,6 +5,7 @@ import { documentDuration, type CommandSpec, type CompositionDocument } from "@/
 import { ClipInstance } from "@/runtime/clip-instance";
 import { runtimeScope } from "@/runtime/document.fixtures";
 import { Scene3D } from "@/render3d/scene3d";
+import { fieldOfView3D, type PerspectiveCameraData3D } from "@/render3d/camera";
 import { Box3D, Group3D } from "@/components/builtins/three/three";
 import type { Canvas3D } from "@/components/builtins/three/canvas3d";
 import { Node3D, type ChildSpace3D } from "@/components/trees/three/node3d";
@@ -37,6 +38,8 @@ function after(commands: CommandSpec[], at: number, props: Record<string, Record
 function command(type: string, targetId: string, args: Record<string, unknown>): CommandSpec {
     return { id: `${type}-${targetId}`, type, targetId, at: 0, duration: 1, args };
 }
+
+const drawn = (view: Canvas3D) => (view as unknown as { _scene3D(): Scene3D | null })._scene3D();
 
 describe("a 3D node's own commands", () => {
     it("moves along the axes it is given and leaves the rest", () => {
@@ -117,9 +120,84 @@ describe("framing a 3D scene", () => {
         expect(view.distance).toBe(8);
     });
 
+    it("goes evenly from a focal length to a field of view and back, whichever the view had", () => {
+        const seen = (view: Canvas3D) => {
+            const camera = drawn(view)!.cameraDescriptor() as PerspectiveCameraData3D;
+            return fieldOfView3D({ ...camera, fov: camera.fov ?? undefined }, 4 / 3);
+        };
+        for (const [name, props, args] of [
+            ["lens to lens", { lens: 135 }, { lens: 35 }], ["lens to fov", { lens: 135 }, { fov: 40 }], ["default to fov", {}, { fov: 40 }],
+            ["fov to lens", { fov: 12 }, { lens: 35 }], ["fov to fov", { fov: 12 }, { fov: 40 }],
+        ] as const) {
+            const wide = [0, 0.02, 0.25, 0.5, 0.75, 0.98, 1].map((at) => seen(after([command("lensTo", "view", args)], at, { view: props }).view));
+            const whole = Math.abs(wide.at(-1)! - wide[0]!);
+            expect(whole, name).toBeGreaterThan(8);
+            // From where it was, to where it goes, with no step at either end.
+            expect(Math.abs(wide[1]! - wide[0]!) / whole, name).toBeLessThan(0.1);
+            expect(Math.abs(wide[6]! - wide[5]!) / whole, name).toBeLessThan(0.1);
+            for (let i = 1; i < wide.length; i++) expect(Math.sign(wide[i]! - wide[i - 1]!), name).toBe(Math.sign(wide.at(-1)! - wide[0]!));
+        }
+    });
+
     it("turns the viewport's camera toward another point", () => {
         const { view } = after([command("lookTo", "view", { target: [0, 2, 4] })], 0.5);
         expect(view.target).toEqual({ x: 0, y: 1, z: 2 });
+    });
+});
+
+describe("a focus on a node", () => {
+    const COUNT = 20;
+    /** What is sharp, over a clip in which the box moves from 6 metres off through the camera, and is there from `span`. */
+    const distances = (span: object, commands: CommandSpec[] = [], view: object = {}) => {
+        const doc: CompositionDocument = {
+            kind: "composition",
+            nodes: [
+                { id: "view", type: "canvas3d", parentId: null, layerOrder: 0, props: { width: 400, height: 300, orbit: 90, elevation: 0, distance: 6, fStop: 2, focus: "box", ...view } },
+                { id: "other", type: "box3d", parentId: "view", layerOrder: 0, props: { x: 3 } },
+                { id: "box", type: "box3d", parentId: "view", layerOrder: 1, props: {}, ...span },
+            ],
+            commands,
+        };
+        const instance = new ClipInstance(doc, 1, runtimeScope());
+        instance.build();
+        return Array.from({ length: COUNT + 1 }, (_, i) => {
+            instance.evaluateAt(i / COUNT);
+            return (drawn(instance.canvas.children[0] as Canvas3D)!.cameraDescriptor() as PerspectiveCameraData3D).focus as number;
+        });
+    };
+    const passing = { ...command("to", "box", { z: 9 }), easing: { kind: "linear" } } as CommandSpec;
+
+    it("stops at the nearest a lens focuses as the node passes the camera, and never jumps", () => {
+        const seen = distances({}, [passing]);
+        expect(seen[0]).toBeCloseTo(6);
+        for (let i = 1; i < seen.length; i++) expect(seen[i - 1]! - seen[i]!).toBeGreaterThanOrEqual(0);
+        expect(Math.max(...seen.slice(1).map((d, i) => seen[i]! - d))).toBeLessThan(0.5);
+        expect(seen.at(-1)).toBeCloseTo(0.3);
+    });
+
+    it("stays where the node was when it left, and is where it will come before", () => {
+        const left = distances({ endAt: 0.5 }, [passing]);
+        expect(left[9]! - left[10]!).toBeLessThan(0.5);
+        expect(left.slice(10)).toEqual(Array(COUNT - 9).fill(left[10]));
+        expect(left[10]).toBeGreaterThan(1.4);
+        const early = distances({ startAt: 0.5, props: { z: 2 } });
+        expect(early).toEqual(early.map(() => expect.closeTo(4)));
+    });
+
+    it("on nothing is what the camera looks at", () => {
+        expect(distances({}, [], { focus: "nobody" })[0]).toBeUndefined();
+    });
+});
+
+describe("a scene at rest", () => {
+    const heights = (view: Canvas3D) => drawn(view)?.atRest()?.ops().flatMap((op) => (op.kind === "push" && op.transform?.position ? [(op.transform.position as { y: number }).y] : [])) ?? null;
+
+    it("is as its document writes it, at any time of the clip", () => {
+        for (const at of [0, 0.5, 1]) expect(heights(after([command("moveTo", "box", { y: 4 })], at, { box: { y: 1 } }).view)).toEqual([1]);
+    });
+
+    it("is not asked for where nothing moves", () => {
+        expect(heights(after([], 0.5).view)).toBeNull();
     });
 });
 

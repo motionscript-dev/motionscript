@@ -2,6 +2,7 @@
 //! in, so a frame draws with what [`Shared3D::prepare`] compiled before there was anything to draw.
 
 use super::*;
+use crate::passes::{self, Over};
 use crate::scene::read_looks;
 
 /// The roughness at which a traced reflection has faded out (`trace_reflection`).
@@ -13,6 +14,8 @@ pub(super) struct Look {
     /// Reads what is behind it, so it is drawn after that, and over it.
     pub(super) reads: bool,
     pub(super) prepass: bool,
+    /// Leaves no depth for the passes after, and has one: it may be what is seen (`fs_through`).
+    pub(super) through: bool,
     /// Smooth enough, somewhere, for a screen-space reflection to show.
     pub(super) glossy: bool,
     /// Its colour is one the tone curve leaves alone.
@@ -41,6 +44,7 @@ impl Look {
             blend,
             reads,
             prepass,
+            through: !m.depth_write && kind != DrawKind::Volume && blend < 3,
             // A ray is looked for from the depth and normals pass, which an opaque item without depth isn't in.
             glossy: shading == 1 && !lines && (prepass || reads || m.transparent) && smooth,
             marked: blend < 3 && (!m.tone_mapped || matches!(shading, 2 | 6)),
@@ -110,7 +114,7 @@ pub(super) const BACKGROUND: PipeKey = PipeKey {
 
 /// What frames do with all they draw, which decides how it is compiled.
 pub(super) mod does {
-    /// The bits `web/src/r3d/looks.ts` writes.
+    /// The bits `web/src/r3d/looks.ts` writes, below `PLAIN` and from `UNSHADOWED` on.
     pub const FOG: u32 = 1;
     pub const OCCLUSION: u32 = 2;
     pub const REFLECTIONS: u32 = 4;
@@ -121,9 +125,11 @@ pub(super) mod does {
     pub const MARKS: u32 = 64;
     /// Draws without shadows, which matters where something else draws with them.
     pub const UNSHADOWED: u32 = 128;
+    pub const LENS_BLUR: u32 = 256;
+    pub const BLOOM: u32 = 512;
     /// Lights with a soft box, and without one.
-    pub const AREAS: u32 = 256;
-    pub const NO_AREAS: u32 = 512;
+    pub const AREAS: u32 = 1024;
+    pub const NO_AREAS: u32 = 2048;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -132,6 +138,7 @@ enum Program {
     Shadow(VertexShape),
     /// Of a mesh its heights move, or one that is cut out (true).
     DressedShadow(bool, VertexShape),
+    Over(Over),
 }
 
 /// What is known to be drawn before it is.
@@ -143,9 +150,15 @@ pub(super) struct Ahead {
     /// Something new is known since `making` was worked out.
     news: bool,
     making: Vec<Program>,
+    /// What frames end up in.
+    canvas: Option<wgpu::TextureFormat>,
 }
 
 impl Ahead {
+    pub(super) fn new(canvas: wgpu::TextureFormat) -> Ahead {
+        Ahead { canvas: Some(canvas), ..Default::default() }
+    }
+
     fn programs(&self) -> Vec<Program> {
         let looks: Vec<(DrawKind, &MaterialDesc, Look)> = self
             .looks
@@ -177,6 +190,21 @@ impl Ahead {
         if on(does::BACKGROUND) {
             out.extend(passes.iter().map(|into| Program::Draw(PipeKey { into: *into, ..BACKGROUND })));
         }
+        let picture = on(does::LENS_BLUR | does::BLOOM);
+        if on(does::LENS_BLUR) {
+            out.extend(passes::LENS_BLUR.map(Program::Over));
+        }
+        if on(does::BLOOM) {
+            out.extend(passes::BLOOM.map(Program::Over));
+        }
+        if picture {
+            out.push(Program::Over(passes::RESOLVE));
+        }
+        if let Some(format) = self.canvas.filter(|_| !looks.is_empty()) {
+            // An effect may come later than what it is over.
+            let from = if picture { &[false, true][..] } else { &[false] };
+            out.extend(from.iter().flat_map(|picture| passes.iter().map(|into| Program::Over(passes::end(*picture, *into == Into::Marked, format)))));
+        }
         for (kind, m, look) in &looks {
             let own = mirrored(*kind, m);
             for (side, _) in look.sides {
@@ -192,6 +220,9 @@ impl Ahead {
                             out.push(Program::Draw(PipeKey { into: *into, ..pipe }));
                         }
                     }
+                }
+                if look.through && on(does::LENS_BLUR) {
+                    out.push(Program::Draw(pipe.through()));
                 }
                 if look.prepass && on(does::REFLECTIONS | does::OCCLUSION) {
                     out.push(Program::Draw(PipeKey { into: Into::Prepass, shadows: false, areas: false, ..pipe }));
@@ -230,7 +261,7 @@ impl Shared3D {
 
     /// How many pipelines there are for drawing scenes with, but for user shaders' own.
     pub fn compiled(&self) -> usize {
-        self.pipelines.lock().unwrap().len() + self.shadow_pipelines.lock().unwrap().len() + self.dressed_shadow_pipelines.borrow().len()
+        self.passes.count() + self.pipelines.lock().unwrap().len() + self.shadow_pipelines.lock().unwrap().len() + self.dressed_shadow_pipelines.borrow().len()
     }
 
     /// Works out what is missing for all that is known to be drawn, and how many pipelines that is; [`make`](Self::make) compiles them.
@@ -244,6 +275,7 @@ impl Shared3D {
                     Program::Draw(key) => self.pipelines.lock().unwrap().contains_key(key),
                     Program::Shadow(shape) => self.shadow_pipelines.lock().unwrap().contains_key(shape),
                     Program::DressedShadow(cut, shape) => self.dressed_shadow_pipelines.borrow().contains_key(&(*cut, *shape)),
+                    Program::Over(over) => self.passes.has(*over),
                 }
         });
         let making: Vec<Program> = programs.collect();
@@ -273,6 +305,12 @@ impl Shared3D {
                     let made = self.make_dressed_shadow(cut, shape);
                     if keep {
                         self.dressed_shadow_pipelines.borrow_mut().entry((cut, shape)).or_insert(made);
+                    }
+                }
+                Program::Over(over) => {
+                    let made = self.passes.make(over);
+                    if keep {
+                        self.passes.keep(over, made);
                     }
                 }
             }

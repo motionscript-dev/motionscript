@@ -6,7 +6,8 @@ import { hasSource, lerpStageShader, resolveStageShader, shaderOptions, type Sta
 import { optionalColor, optionalNumber } from "@/components/modules/three-entries";
 import { shaderSource3D } from "@/render3d/shader";
 import { fogLengths3D, type FogData3D } from "@/render3d/scene-settings";
-import { STAGE_FOG_FIELDS, STAGE_FOG_TYPES } from "./stage-kinds3d";
+import { fitting3D } from "@/render3d/fits3d";
+import { STAGE_FIELD_FITS, STAGE_FOG_FIELDS } from "./stage-kinds3d";
 
 /**
  * A 3D stage's air as one entry. No `color` is the stage's background, since fog of another colour reads as a wall, and
@@ -50,12 +51,10 @@ export const STAGE_FOG_DEFAULTS: {
     readonly distance: Pick<DistanceFog3D, "type">;
     readonly thick: Pick<ThickFog3D, "type">;
     readonly volume: Required<Pick<VolumeFog3D, "type" | "steps">>;
-    readonly none: NoFog3D;
 } = {
     distance: { type: "distance" },
     thick: { type: "thick" },
     volume: { type: "volume", steps: 48 },
-    none: { type: "none" },
 };
 
 export type StageFogResolved3D =
@@ -68,13 +67,14 @@ export type StageFogResolved3D =
 export type FogEntryValue3D = StageFogResolved3D;
 
 export function isStageFog(value: unknown): value is StageFog3D {
-    return typeof value === "object" && value !== null && (STAGE_FOG_TYPES as readonly unknown[]).includes((value as { type?: unknown }).type);
+    return typeof value === "object" && value !== null && Object.hasOwn(STAGE_FOG_FIELDS, String((value as { type?: unknown }).type));
 }
 
-function resolveFog(fog: StageFog3D): StageFogResolved3D {
+function resolveFog(written: StageFog3D): StageFogResolved3D {
+    const fog = fitting3D(STAGE_FIELD_FITS, written);
     if (fog.type === "volume") return { ...STAGE_FOG_DEFAULTS.volume, ...resolveStageShader(fog) };
     if (fog.type === "none") return fog;
-    const color = fog.color === undefined || fog.color === null ? {} : { color: resolveColor3D(fog.color) };
+    const color = fog.color === undefined ? {} : { color: resolveColor3D(fog.color) };
     return { ...STAGE_FOG_DEFAULTS[fog.type], ...fog, ...color } as StageFogResolved3D;
 }
 
