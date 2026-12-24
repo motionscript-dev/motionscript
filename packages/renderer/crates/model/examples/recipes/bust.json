@@ -8,7 +8,7 @@
  {"op":"tube","name":"jaw","points":[[0.245,-0.1,-0.03],[0.235,-0.26,0.02],[0.15,-0.4,0.17],[0.04,-0.455,0.265]],"radius":[0.05,0.06,0.055,0.055],"blend":0.08},
  {"op":"sphere","name":"chin","radius":[0.075,0.06,0.05],"position":[0,-0.43,0.29],"blend":0.09},
  {"op":"sphere","name":"cheekbone","radius":[0.1,0.07,0.1],"position":[0.16,-0.11,0.2],"rotation":[0,35,-14],"blend":0.18},
- {"op":"inflate","name":"cheek_hollow","position":[0.22,-0.25,0.17],"radius":[0.17,0.2,0.2],"amount":-0.004},
+ {"op":"inflate","name":"cheek","position":[0.2,-0.29,0.2],"radius":[0.15,0.2,0.2],"amount":0.015},
  {"op":"sphere","name":"temple","mode":"carve","radius":[0.05,0.11,0.12],"position":[0.355,0.08,0.17],"blend":0.1},
  {"op":"tube","name":"brow","points":[[0.025,0.07,0.318],[0.12,0.092,0.312],[0.22,0.045,0.222]],"radius":[0.03,0.032,0.024],"blend":0.1},
  {"op":"sphere","name":"eye_socket","mode":"carve","radius":[0.085,0.05,0.07],"position":[0.128,-0.002,0.365],"rotation":[0,18,-4],"blend":0.06},
