@@ -333,7 +333,6 @@ pub fn sort_numbers(numbers: &mut [u32]) {
 }
 
 /// Puts things in order by a number of each, those with the same number staying as they are.
-#[cfg(feature = "boolean")]
 pub fn sort_by_number<T: Copy>(things: &mut Vec<T>, number: impl Fn(&T) -> f64) {
     let mut ids: Vec<u32> = (0..things.len() as u32).collect();
     sort_ids(&mut ids, &mut |a, b| number(&things[a as usize]).total_cmp(&number(&things[b as usize])));
@@ -341,7 +340,6 @@ pub fn sort_by_number<T: Copy>(things: &mut Vec<T>, number: impl Fn(&T) -> f64) 
 }
 
 /// Each pair once, in order.
-#[cfg(feature = "boolean")]
 pub fn sort_pairs(pairs: &mut Vec<(u32, u32)>) {
     let mut ids: Vec<u32> = (0..pairs.len() as u32).collect();
     sort_ids(&mut ids, &mut |a, b| pairs[a as usize].cmp(&pairs[b as usize]));

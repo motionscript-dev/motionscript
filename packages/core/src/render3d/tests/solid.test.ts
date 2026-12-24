@@ -129,6 +129,9 @@ describe("a solid with a mistake in it", () => {
         "a cut by a word": () => Solid.box().subtract("hole" as never),
         "a row that is none": () => Solid.box().array({ count: "3", step: "x" } as never),
         "a line that is none": () => Solid.box().along({ count: 3 } as never),
+        "a sculpture of nothing": () => Solid.sculpt({} as never),
+        "a sculpture of words": () => Solid.sculpt({ edits: ["head", { op: "tube" }, { op: "sphere", radius: "x" }, 4] } as never),
+        "a group of nothing": () => Solid.sculpt({ edits: [{ op: "group", part: "a" }, { op: "pull", by: "up", radius: 1 }], symmetry: "w" } as never),
         "a cutaway of no axis": () => Solid.box().cutaway({ axis: "w" as never }),
     };
     it.each(Object.keys(wrong))("is no plain shape, and throws nowhere: %s", (what) => {
@@ -138,6 +141,47 @@ describe("a solid with a mistake in it", () => {
             expect(typeof solid.key).toBe("string");
             expect(() => [solid.bounds, solid.boundsOf("side"), solid.partNames, solid.texts, solid.faced(), solid.cutaway()]).not.toThrow();
         }
+    });
+});
+
+describe("Solid.sculpt", () => {
+    const ear = { op: "sphere", name: "ear", radius: 0.1, position: [0.3, 0.5, 0], part: "ear" } as const;
+    const cat = Solid.sculpt({
+        symmetry: "x", blend: 0.05, edits: [
+            { op: "sphere", radius: [0.4, 0.5, 0.4] }, ear, false,
+            { op: "sphere", radius: 0.05, position: { x: 0.1, y: 0.1, z: 0 }, onto: "front", part: "eye" },
+            { op: "tube", points: [[0, 0, -0.3], { x: 0, y: 0, z: -1 }], radius: [0.1, -0.01] },
+        ],
+    });
+
+    it("is one step whose edits are plain numbers, comes back from its data, and can be placed", () => {
+        const step = cat.recipe.nodes.sculpt as unknown as { edits: Record<string, unknown>[] };
+        expect(step.edits).toHaveLength(4);
+        expect(step.edits[2].position).toEqual([0.1, 0.1, 0]);
+        expect(step.edits[3]).toMatchObject({ points: [[0, 0, -0.3], [0, 0, -1]], radius: [0.1, 0] });
+        expect(Solid.from(JSON.parse(JSON.stringify(cat.recipe)) as never).key).toBe(cat.key);
+        expect(cat.move([0, 1, 0]).recipe.nodes).toEqual({ sculpt: { ...step, position: [0, 1, 0] } });
+        expect(cat.plain()).toBeNull();
+    });
+
+    it("is as big as its forms on both sides, and says where a part is", () => {
+        expect(cat.partNames).toEqual(["ear", "eye"]);
+        const ears = cat.boundsOf("ear")!, eyes = cat.boundsOf("eye")!, all = cat.bounds!;
+        expect(ears.min.x).toBeCloseTo(-ears.max.x);
+        expect(ears.max).toMatchObject({ x: expect.closeTo(0.405), y: expect.closeTo(0.605) });
+        // Laid on the front, it is no lower than the back of it and no farther out than the front.
+        expect(eyes.max.z).toBeGreaterThan(0.4);
+        expect(all.min.z).toBeLessThan(-1);
+        expect(cat.boundsOf("tail")).toBeNull();
+        expect(Solid.sculpt({ edits: [ear, { op: "box", width: 0.1, height: 1, depth: 1, position: [0.3, 0.5, 0], mode: "keep" }] }).bounds!.max.x).toBeCloseTo(0.35);
+    });
+
+    it("holds what an ease carries too far, but for what may well be below 0", () => {
+        const { edits } = Solid.sculpt({ edits: [
+            { op: "sphere", radius: -0.1 }, { op: "pinch", radius: 1, amount: 0.95, soft: 1.2 }, { op: "inflate", amount: -0.1 },
+            { op: "groove", points: [[0, 0, 0], [1, 0, 0]], radius: 0.1, depth: -0.1 }, { op: "noise", size: 1, amount: 0.1, octaves: 2.5 },
+        ] }).recipe.nodes.sculpt as unknown as { edits: object[] };
+        expect(edits).toMatchObject([{ radius: 0 }, { amount: 0.9, soft: 1 }, { amount: -0.1 }, { depth: -0.1 }, { octaves: 2 }]);
     });
 });
 

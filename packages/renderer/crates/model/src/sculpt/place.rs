@@ -1,0 +1,733 @@
+//! From edits as they are written to edits in their places: mirrored, laid on the surface as it is by then, and with
+//! what wasn't said.
+
+use super::{Drawn, Edit, Onto, Sculpt, Solid, Spot};
+use ms_solid::sculpt::field::*;
+use ms_solid::sculpt::form::{Form, Line};
+use ms_solid::sculpt::stitch::{Kept, Laid, Placed, on};
+use crate::decimal::{decimal, short, triple};
+use crate::fast::Fnv;
+use crate::math::*;
+use super::What as Said;
+use std::rc::Rc;
+
+/// Triangles that are aimed for where nobody says how fine it is, before those that small forms and narrow seams add,
+/// which are often more again.
+const AIM: f64 = 40_000.0;
+/// Edges come in these times a power of ten, so that a small edit doesn't change all triangles.
+const LADDER: [u64; 7] = [10, 15, 20, 30, 40, 60, 80];
+const FINEST: u8 = 3;
+
+/// How fine it is where nobody says.
+pub fn usual(s: &Sculpt) -> f64 {
+    let mut b = extent(&s.edits, s.symmetry, false);
+    if b.is_empty() {
+        b = extent(&s.edits, s.symmetry, true);
+    }
+    let d = if b.is_empty() { [1.0; 3] } else { sub(b.hi, b.lo) };
+    // Two triangles for a cell that the surface goes through, and most figures have less of it than their box.
+    let area = 2.0 * (d[0] * d[1] + d[1] * d[2] + d[2] * d[0]) * 0.8;
+    let most = (2.0 * area / AIM).sqrt();
+    ladder().take_while(|s| *s <= most).last().unwrap_or(1e-9)
+}
+
+pub fn coarser(cell: f64) -> f64 {
+    ladder().find(|s| *s > cell).unwrap_or(2.0 * cell)
+}
+
+fn ladder() -> impl Iterator<Item = f64> {
+    (-10..12).flat_map(|k| LADDER.map(|l| decimal(l, k)))
+}
+
+pub fn place(s: &Sculpt, cell: f64, kept: &mut Kept) -> Result<Placed, String> {
+    let mut p = Placer { kept, parts: vec![None], notes: Vec::new(), cost: 0, cell };
+    let (acts, bounds) = p.list(&s.edits, s.symmetry)?;
+    let Placer { parts, notes, cost, .. } = p;
+    Ok(Placed { acts, parts, cell, bounds, notes, cost })
+}
+
+/// Where its solids are, roughly, as written. Those laid on others only if there is nothing else.
+fn extent(edits: &[Edit], symmetry: Option<usize>, laid: bool) -> Bounds {
+    let mut out = Bounds::EMPTY;
+    for e in edits.iter().filter(|e| laid || e.onto.is_none()) {
+        let Said::Solid { solid, mode: Mode::Add, .. } = &e.what else { continue };
+        let own = match solid {
+            Solid::Form(f) => f.bounds(),
+            Solid::Line(l) => Form::Line(Line::through(&l.points, l.closed, None)).bounds(),
+            Solid::Group { edits, symmetry } => extent(edits, *symmetry, laid),
+        };
+        if own.is_empty() {
+            continue;
+        }
+        let own = own.through(&e.place);
+        out.join(&own);
+        if let Some(k) = symmetry.filter(|_| !e.once) {
+            out.join(&own.through(&mirror(k)));
+        }
+    }
+    out
+}
+
+fn mirror(axis: usize) -> Affine {
+    let mut s = [1.0; 3];
+    s[axis] = -1.0;
+    Affine::scaled(s)
+}
+
+struct Placer<'a> {
+    kept: &'a mut Kept,
+    parts: Vec<Option<String>>,
+    notes: Vec<String>,
+    cost: u64,
+    cell: f64,
+}
+
+/// What is made so far in a list.
+struct Base {
+    acts: Vec<Act>,
+    bounds: Bounds,
+    /// Of the edits up to here.
+    hash: u128,
+}
+
+/// A group and its mirror image as two, each of which is then only looked at near itself. To keep what is in either it
+/// must stay one.
+fn sides(mut act: Act) -> Vec<Act> {
+    let What::Group { acts, places, mode: mode @ (Mode::Add | Mode::Carve), blend } = &mut act.what else { return vec![act] };
+    if places.len() < 2 {
+        return vec![act];
+    }
+    let what = What::Group { acts: acts.clone(), places: vec![places.pop().unwrap()], mode: *mode, blend: *blend };
+    let hash = on(act.hash, 1);
+    let around = act.around;
+    let (part, level) = (act.part, act.level);
+    vec![act, Act { what, part, hash, level, around }]
+}
+
+/// Turns z to `n`, and leaves y up as far as that goes.
+fn upright(n: D3) -> Affine {
+    let up = if n[1].abs() < 0.95 { [0.0, 1.0, 0.0] } else { [0.0, 0.0, -n[1].signum()] };
+    let x = unit(cross(up, n));
+    Affine::columns(x, cross(n, x), n, [0.0; 3])
+}
+
+/// Whether a form in its place is its own mirror image.
+fn is_own_mirror(form: &Form, a: &Affine, m: &Affine) -> bool {
+    let b = a.inverse().after(&m.after(a));
+    let size = len(a.column(0)).max(len(a.column(1))).max(len(a.column(2)));
+    let (_, r) = form.around();
+    if len(b.at) > 1e-9 * (r + 1e-9) || !(size > 0.0) {
+        return false;
+    }
+    let near = |v: f64, o: f64| (v - o).abs() < 1e-9;
+    if let Form::Ball(r) = form
+        && r[0] == r[1]
+        && r[1] == r[2]
+    {
+        // Any turn will do, as long as it isn't stretched.
+        return a.m.iter().flatten().all(|v| v.is_finite()) && Place::of(a).scale[1] - Place::of(a).scale[0] < 1e-9 * size;
+    }
+    let s: D3 = std::array::from_fn(|i| b.m[i][i].signum());
+    if !(0..3).all(|i| (0..3).all(|k| near(b.m[i][k], if i == k { s[i] } else { 0.0 }))) {
+        return false;
+    }
+    match form {
+        Form::Flat { rings, .. } => (s[0] > 0.0 && s[1] > 0.0) || rings.iter().flatten().all(|p| rings.iter().flatten().any(|q| near(q[0], p[0] * s[0]) && near(q[1], p[1] * s[1]))),
+        Form::Turned(points, _) => s[1] > 0.0 || points.iter().all(|p| points.iter().any(|q| near(q[0], p[0]) && near(q[1], -p[1]))),
+        _ => true,
+    }
+}
+
+/// The same for the points of a line, which may run the other way.
+fn is_own_image(points: &[[f64; 5]], facing: Option<D3>, m: &Affine) -> bool {
+    let image: Vec<[f64; 5]> = points.iter().map(|p| through(p, m, 1.0)).collect();
+    let same = |a: &[f64; 5], b: &[f64; 5]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-9);
+    let faces = facing.is_none_or(|f| len(cross(f, m.dir(f))) < 1e-9 * dot(f, f));
+    faces && (points.iter().zip(&image).all(|(a, b)| same(a, b)) || points.iter().zip(image.iter().rev()).all(|(a, b)| same(a, b)))
+}
+
+fn through(p: &[f64; 5], a: &Affine, scale: f64) -> [f64; 5] {
+    let q = a.point([p[0], p[1], p[2]]);
+    [q[0], q[1], q[2], p[3] * scale, p[4] * scale]
+}
+
+fn place_of(p: &[f64; 5]) -> D3 {
+    [p[0], p[1], p[2]]
+}
+
+/// Where a change is made, before it is mirrored.
+enum Where {
+    All,
+    Ball(Affine),
+    Line(Vec<[f64; 5]>, bool),
+}
+
+impl Placer<'_> {
+    fn list(&mut self, edits: &[Edit], symmetry: Option<usize>) -> Result<(Vec<Act>, Bounds), String> {
+        let mut base = Base { acts: Vec::with_capacity(edits.len()), bounds: Bounds::EMPTY, hash: 0 };
+        for e in edits {
+            let act = self.edit(e, symmetry, &mut base).map_err(|m| if m.starts_with("edit ") { m } else { format!("{}: {m}", e.said) })?;
+            for act in act.into_iter().flat_map(sides) {
+                base.hash = on(base.hash, act.hash);
+                base.acts.push(act);
+            }
+        }
+        Ok((base.acts, base.bounds))
+    }
+
+    /// How many times finer than the whole it is where something is so small, in halves. None if that isn't enough.
+    fn level(&self, size: f64) -> Option<u8> {
+        (0..=FINEST).find(|l| self.cell / (1u32 << l) as f64 <= size * 1.001)
+    }
+
+    fn edit(&mut self, e: &Edit, symmetry: Option<usize>, base: &mut Base) -> Result<Option<Act>, String> {
+        let part = match &e.part {
+            None => 0,
+            Some(p) => self.parts.iter().position(|o| o.as_ref() == Some(p)).unwrap_or_else(|| {
+                self.parts.push(Some(p.clone()));
+                self.parts.len() - 1
+            }) as u16,
+        };
+        let m = symmetry.filter(|_| !e.once).map(mirror);
+        let mut level = match e.detail {
+            Some(d) => self.level(d).unwrap_or_else(|| {
+                self.notes.push(format!("{}: its `detail` is {d}, but here it can't be below {}, an eighth of the sculpture's; give that a smaller `detail` too", e.said, self.cell / 8.0));
+                FINEST
+            }),
+            None => 0,
+        };
+        let mut h = Fnv(e.hash);
+        h.word(part as u32);
+        let mut reach;
+        let mut around: Option<(D3, f64)> = None;
+        let what = match &e.what {
+            Said::Solid { solid, mode, blend, most } => {
+                let mut place = e.place;
+                let whole = !matches!(solid, Solid::Line(l) if !l.whole);
+                if whole {
+                    let near = self.reach_of(solid, &place);
+                    self.lay_whole(e, base, &mut place, near)?;
+                }
+                let cell = self.cell;
+                let blend_for = |thin: f64| {
+                    let own = if *most == f64::MAX { if *mode == Mode::Add { 0.4 * thin } else { 0.0 } } else { most.min(0.6 * thin) };
+                    // Edges of a cut are crisper than where forms grow together.
+                    let blend = blend.unwrap_or([if *mode == Mode::Add { own } else { own / 4.0 }; 2]);
+                    // What the triangles can't show round is a clean edge, not a ragged one.
+                    blend.map(|b| if b < 0.4 * cell { 0.0 } else { b })
+                };
+                let what = match solid {
+                    Solid::Group { edits, symmetry: own } => {
+                        // One that sits in the middle has its two sides inside.
+                        let inside = symmetry.filter(|k| m.is_some() && own.is_none_or(|o| o == *k) && commutes(&place, *k));
+                        let (acts, b) = self.list(edits, inside.or(*own))?;
+                        if acts.is_empty() || b.is_empty() {
+                            return Ok(None);
+                        }
+                        acts.iter().for_each(|a| h.0 = on(h.0, a.hash));
+                        let d = sub(b.hi, b.lo);
+                        let p = Place::of(&place);
+                        let blend = blend_for(d[0].min(d[1]).min(d[2]) / 4.0 * p.scale[0])[0];
+                        reach = b.through(&place);
+                        let mut places = vec![p];
+                        if let Some(m) = m.filter(|_| inside.is_none()) {
+                            places.push(Place::of(&m.after(&place)));
+                            let other = reach.through(&m);
+                            reach.join(&other);
+                        }
+                        reach.grow(blend);
+                        around = Some(reach.ball());
+                        h.number(blend);
+                        places.iter().for_each(|p| number(&mut h, p));
+                        What::Group { acts: Rc::new(acts), places, mode: *mode, blend }
+                    }
+                    Solid::Form(form) => {
+                        let p = Place::of(&place);
+                        let thin = form.thin() * p.scale[0];
+                        let blend = blend_for(thin);
+                        level = level.max(self.hold(e, thin)).max(self.level(form.smooth(self.cell / p.scale[0]) * p.scale[0]).unwrap_or(2).min(2));
+                        let (c, r) = form.around();
+                        let (c, r) = (place.point(c), r * p.scale[1]);
+                        let mut places = vec![p];
+                        around = Some((c, r));
+                        reach = form.bounds().through(&place);
+                        if let Some(m) = m.filter(|m| !is_own_mirror(form, &place, m)) {
+                            places.push(Place::of(&m.after(&place)));
+                            let other = m.point(c);
+                            around = Some((lerp(c, other, 0.5), r + len(sub(other, c)) / 2.0 + blend[0]));
+                            let other = reach.through(&m);
+                            reach.join(&other);
+                        }
+                        blend.iter().for_each(|b| h.number(*b));
+                        places.iter().for_each(|p| number(&mut h, p));
+                        What::Form { shape: Shape::of(form.clone(), places), mode: *mode, blend }
+                    }
+                    Solid::Line(l) => {
+                        let (mut points, mut facing) = (fold(l, &place)?, l.facing.map(|f| unit(place.dir(f))));
+                        if !whole && (e.onto.is_some() || e.align) {
+                            let mut normal = [0.0; 3];
+                            points = self.lay_line(e, base, &points, l.closed, true, &mut normal)?;
+                            facing = facing.or(Some(normal));
+                        }
+                        let facing = l.flat.then(|| facing.unwrap_or_else(|| unit(place.dir([0.0, 0.0, 1.0]))));
+                        let shape = lined(&points, l.closed, facing, m.as_ref());
+                        let thin = shape.form.thin();
+                        let blend = blend_for(thin);
+                        level = level.max(self.hold(e, thin)).max(self.level(shape.form.smooth(self.cell)).unwrap_or(2).min(2));
+                        let (c, r) = shape.form.around();
+                        around = Some((c, r + blend[0].max(blend[1])));
+                        reach = shape.form.bounds();
+                        blend.iter().for_each(|b| h.number(*b));
+                        points.iter().flatten().for_each(|v| h.number(*v));
+                        facing.iter().flatten().for_each(|v| h.number(*v));
+                        h.word(shape.places.len() as u32);
+                        What::Form { shape, mode: *mode, blend }
+                    }
+                };
+                if *mode == Mode::Add {
+                    base.bounds.join(&reach);
+                    if !reach.is_empty() {
+                        let k = match &what {
+                            What::Form { blend, .. } => blend[0].max(blend[1]),
+                            What::Group { blend, .. } => *blend,
+                            _ => 0.0,
+                        };
+                        base.bounds.grow(k / 2.0);
+                    }
+                }
+                if *mode == Mode::Keep {
+                    around = None;
+                }
+                what
+            }
+            Said::Inflate { amount, .. } if *amount == 0.0 => return Ok(None),
+            _ if base.bounds.is_empty() => return Err("there is nothing to work on yet; put the forms it changes before it".into()),
+            Said::Stamp { size, depth, picture } => {
+                let mut place = e.place;
+                let wide = size[0].max(size[1]);
+                self.lay_whole(e, base, &mut place, wide / 2.0)?;
+                if e.onto.is_none() {
+                    // It is meant for the surface, and that is hard to say to the last digit.
+                    let (p, n) = self.nearest(base, place.at, e)?;
+                    let turned = upright(n).after(&Affine { at: [0.0; 3], ..e.place });
+                    place = Affine { at: p, m: if e.align { turned.m } else { e.place.m } };
+                }
+                let far = wide / 2.0 + depth.abs();
+                let place = place.after(&Affine::scaled([size[0] / 2.0, size[1] / 2.0, 1.0]));
+                let mut places = vec![Place::of(&place)];
+                let corners = Bounds { lo: [-1.0, -1.0, -far], hi: [1.0, 1.0, far] };
+                reach = corners.through(&place);
+                if let Some(m) = &m {
+                    places.push(Place::of(&m.after(&place)));
+                    let other = reach.through(m);
+                    reach.join(&other);
+                }
+                let dot = (size[0] / picture.rows[0].len() as f64).min(size[1] / picture.rows.len() as f64);
+                level = level.max(self.level(dot).unwrap_or(FINEST).min(2));
+                around = Some(reach.ball());
+                places.iter().for_each(|p| number(&mut h, p));
+                base.bounds.grow(depth.max(0.0));
+                What::Stamp { places, picture: picture.clone(), depth: *depth, reach: far }
+            }
+            Said::Noise { at, noise, size, amount, seed, octaves } => {
+                let at = self.region(e, at, base, m.as_ref(), false, &mut around, &mut h)?;
+                base.bounds.grow(amount.abs());
+                let least = size[0].min(size[1]).min(size[2]);
+                if at.shape.is_some() {
+                    level = level.max(self.level(least / 2.1).unwrap_or(FINEST).min(2));
+                }
+                let edge = self.cell / (1u32 << level) as f64;
+                if least < 2.0 * edge {
+                    self.notes.push(format!("{}: its lumps are {} wide and the triangles there {}, so little of it can be seen; give it a larger `size`, or a `detail` of {}", e.said, short(least), short(edge), short(least / 3.0)));
+                }
+                let by = size.map(|s| least / s);
+                let grain = if by == [1.0; 3] {
+                    Grain::Even
+                } else if let Some(Shape { form: Form::Line(l), places, .. }) = &at.shape {
+                    Grain::Along([by[0], by[2]], Rc::new(l.grain(places.len())))
+                } else {
+                    let flip = symmetry.filter(|_| !e.once);
+                    h.word(flip.map_or(0, |k| k as u32 + 1));
+                    Grain::Turned(std::array::from_fn(|k| mul(unit(e.place.column(k)), by[k])), flip)
+                };
+                What::Noise { at, noise: *noise, grain, size: least, amount: *amount, seed: *seed, octaves: *octaves, edge }
+            }
+            Said::Inflate { at, amount } => {
+                let at = self.region(e, at, base, m.as_ref(), false, &mut around, &mut h)?;
+                base.bounds.grow(amount.max(0.0));
+                What::Inflate { at, amount: *amount }
+            }
+            Said::Groove { at, depth, sharp } => {
+                let at = self.region(e, at, base, m.as_ref(), true, &mut around, &mut h)?;
+                if let Some(Shape { form: Form::Line(l), .. }) = &at.shape {
+                    level = level.max(self.level(l.most_radius() / 2.0).unwrap_or(FINEST));
+                }
+                base.bounds.grow((-depth).max(0.0));
+                What::Groove { at, depth: *depth, sharp: *sharp }
+            }
+            Said::Smooth { at, amount } => What::Smooth { at: self.region(e, at, base, m.as_ref(), false, &mut around, &mut h)?, amount: *amount },
+            Said::Paint { at } => What::Paint { at: self.region(e, at, base, m.as_ref(), false, &mut around, &mut h)? },
+            Said::Pinch { at, amount } => {
+                let at = self.region(e, at, base, m.as_ref(), true, &mut around, &mut h)?;
+                let warp = Warp::Pinch(*amount);
+                let far = warp.most(&at)[0];
+                around.iter_mut().for_each(|a| a.1 += far);
+                What::Warp { at, warp }
+            }
+            Said::Pull { at, by: way } => {
+                let at = self.region(e, at, base, m.as_ref(), false, &mut around, &mut h)?;
+                let shape = at.shape.as_ref().unwrap();
+                let by = if e.align { self.nearest(base, shape.middle(0), e)? } else { ([0.0; 3], [0.0, 0.0, 1.0]) };
+                let by = if e.align { upright(by.1).dir(*way) } else { *way };
+                by.iter().for_each(|v| h.number(*v));
+                let sides: Vec<D3> = [Some(by), m.map(|m| m.dir(by))].into_iter().flatten().take(shape.places.len()).collect();
+                let far = len(by);
+                let narrow = shape.narrow();
+                // A step that is too long for the edge of the region would fold it.
+                let steps = (3.0 * far / (at.soft * narrow)).ceil().max(1.0);
+                if steps > 48.0 {
+                    return Err(format!("it pulls by {far}, which is too far for its `radius` and `soft` edge; pull a larger region, or add a `tube` there"));
+                }
+                around.iter_mut().for_each(|a| a.1 += far);
+                let mut b = shape.bounds();
+                b.grow(0.0);
+                for s in &sides {
+                    let mut o = b;
+                    (o.lo, o.hi) = (add(b.lo, *s), add(b.hi, *s));
+                    o = o.meet(&{
+                        let mut all = base.bounds;
+                        all.grow(far);
+                        all
+                    });
+                    if !o.is_empty() {
+                        base.bounds.join(&o);
+                    }
+                }
+                What::Warp { at, warp: Warp::Pull { by: sides, steps: steps as u32 } }
+            }
+            Said::Flatten { at, facing, blend, most } => {
+                let at = self.region(e, at, base, m.as_ref(), false, &mut around, &mut h)?;
+                let shape = at.shape.as_ref().unwrap();
+                let c = shape.middle(0);
+                let n = match facing {
+                    Some(f) => unit(*f),
+                    None => self.nearest(base, c, e)?.1,
+                };
+                n.iter().for_each(|v| h.number(*v));
+                let sides = [Some((c, n)), m.map(|m| (m.point(c), m.dir(n)))];
+                let planes = sides.into_iter().flatten().take(shape.places.len()).map(|(c, n)| (n, dot(c, n))).collect();
+                let blend = blend.unwrap_or_else(|| most.min(0.3 * shape.narrow()));
+                h.number(blend);
+                What::Flatten { at, planes, blend }
+            }
+        };
+        h.word(level as u32);
+        Ok(Some(Act { what, part, hash: h.0, level, around }))
+    }
+
+    /// The level at which something so thin is still whole. Says so if there is none.
+    fn hold(&mut self, e: &Edit, thin: f64) -> u8 {
+        self.level(1.3 * thin).unwrap_or_else(|| {
+            self.notes.push(format!(
+                "{}: it is only {} thick, and the finest triangles here are {}, so some of it may be missing; make it thicker, or give the sculpture a smaller `detail`",
+                e.said,
+                short(2.0 * thin),
+                short(self.cell / 8.0)
+            ));
+            FINEST
+        })
+    }
+
+    fn reach_of(&self, solid: &Solid, place: &Affine) -> f64 {
+        let r = match solid {
+            Solid::Form(f) => f.around().1,
+            Solid::Line(l) => l.points.iter().map(|p| p[3]).fold(0.0, f64::max),
+            Solid::Group { edits, symmetry } => extent(edits, *symmetry, true).size(),
+        };
+        (r * Place::of(place).scale[1]).min(1e6)
+    }
+
+    /// A place as `onto` says, and the way out of the surface there. Seen from a side it keeps its height.
+    fn laid(&mut self, e: &Edit, onto: Onto, base: &Base, at: D3, near: f64) -> Result<Laid, String> {
+        let Onto::Side(axis, sign) = onto else { return self.nearest(base, at, e) };
+        let (mut p, n) = self.lay(base, at, axis, sign, near)?;
+        p[axis] += sign * at[axis];
+        Ok((p, n))
+    }
+
+    /// Puts something as a whole on the surface, if it asks for that.
+    fn lay_whole(&mut self, e: &Edit, base: &Base, place: &mut Affine, near: f64) -> Result<(), String> {
+        let mut normal = None;
+        if let Some(onto) = e.onto {
+            let (p, n) = self.laid(e, onto, base, place.at, near)?;
+            place.at = p;
+            normal = Some(n);
+        }
+        if e.align {
+            let n = match normal {
+                Some(n) => n,
+                None => self.nearest(base, place.at, e)?.1,
+            };
+            let turned = upright(n).after(&Affine { at: [0.0; 3], ..*place });
+            place.m = turned.m;
+        }
+        Ok(())
+    }
+
+    /// A line that keeps to the surface between its points too. Its height over it stays, if it is seen from a side.
+    fn lay_line(&mut self, e: &Edit, base: &Base, points: &[[f64; 5]], closed: bool, solid: bool, normal: &mut D3) -> Result<Vec<[f64; 5]>, String> {
+        let line = Line::through(points, closed, None);
+        let wide = line.most_radius();
+        let mut out: Vec<[f64; 5]> = Vec::new();
+        let mut seen = Vec::new();
+        let mut missed = None;
+        for (i, piece) in line.pieces.iter().enumerate() {
+            let [a, b] = piece.ends();
+            let count = (len(sub(b, a)) / (0.8 * wide).max(2.0 * self.cell)).ceil().clamp(1.0, 24.0) as usize;
+            let last = !closed && i + 1 == line.pieces.len();
+            for k in 0..count + last as usize {
+                let t = k as f64 / count as f64;
+                let p: [f64; 5] = std::array::from_fn(|k| piece.a[k] + t * (piece.b[k] + t * piece.c[k]));
+                let (q, n) = match e.onto {
+                    Some(onto) => match self.laid(e, onto, base, place_of(&p), wide.max(4.0 * self.cell)) {
+                        Ok(laid) => laid,
+                        Err(m) if solid => return Err(m),
+                        // Work on the surface may be drawn past its edge.
+                        Err(m) => {
+                            missed = Some(m);
+                            continue;
+                        }
+                    },
+                    None if solid => (place_of(&p), self.nearest(base, place_of(&p), e)?.1),
+                    None => self.nearest(base, place_of(&p), e)?,
+                };
+                seen.push(n);
+                out.push([q[0], q[1], q[2], p[3].max(0.0), p[4].max(0.0)]);
+            }
+        }
+        out.dedup_by(|a, b| len(sub(place_of(a), place_of(b))) < 1e-9);
+        if out.len() < 2 {
+            return Err(missed.unwrap_or("its `points` come to one place on the surface; draw it from a side where they are apart".into()));
+        }
+        *normal = unit_or(seen.iter().fold([0.0; 3], |s, n| add(s, *n)), [0.0, 0.0, 1.0]);
+        Ok(out)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn region(&mut self, e: &Edit, at: &Spot, base: &Base, m: Option<&Affine>, snaps: bool, around: &mut Option<(D3, f64)>, h: &mut Fnv) -> Result<Region, String> {
+        let soft = at.soft;
+        let shape = match self.spot(e, at, base, snaps)? {
+            Where::All => return Ok(Region { shape: None, soft }),
+            Where::Ball(a) => {
+                let ball = Form::Ball([1.0; 3]);
+                let own = is_own_mirror(&Form::Ball([1.0, 1.0 + 1e-6, 1.0]), &a, m.unwrap_or(&Affine::HOME)) || m.is_some_and(|m| commutes_any(&a, m));
+                let mut places = vec![Place::of(&a)];
+                places.extend(m.filter(|_| !own).map(|m| Place::of(&m.after(&a))));
+                places.iter().for_each(|p| number(h, p));
+                Shape::of(ball, places)
+            }
+            Where::Line(points, closed) => {
+                points.iter().flatten().for_each(|v| h.number(*v));
+                let shape = lined(&points, closed, None, m);
+                h.word(shape.places.len() as u32);
+                shape
+            }
+        };
+        *around = Some(shape.ball());
+        Ok(Region { shape: Some(shape), soft })
+    }
+
+    fn spot(&mut self, e: &Edit, at: &Spot, base: &Base, snaps: bool) -> Result<Where, String> {
+        Ok(match &at.at {
+            None => Where::All,
+            Some(Ok(radius)) => {
+                let mut place = e.place;
+                if let Some(onto) = e.onto {
+                    place.at = self.laid(e, onto, base, place.at, radius[0].max(radius[1]).max(radius[2]))?.0;
+                }
+                Where::Ball(place.after(&Affine::scaled(*radius)))
+            }
+            Some(Err(l)) => {
+                let mut points = fold(l, &e.place)?;
+                if e.onto.is_some() || snaps {
+                    points = self.lay_line(e, base, &points, l.closed, false, &mut [0.0; 3])?;
+                }
+                Where::Line(points, l.closed)
+            }
+        })
+    }
+
+    fn keep(&mut self, key: u128, make: impl FnOnce(&mut Self) -> Result<Laid, String>) -> Result<Laid, String> {
+        let turn = self.kept.turn;
+        if let Some(l) = self.kept.places.get_mut(&key) {
+            l.1 = turn;
+            return Ok(l.0);
+        }
+        let laid = make(self)?;
+        self.kept.places.insert(key, (laid, turn));
+        Ok(laid)
+    }
+
+    /// Where the surface is, seen from one end of an axis. A point that just misses it lands on the edge.
+    fn lay(&mut self, base: &Base, p: D3, axis: usize, sign: f64, near: f64) -> Result<Laid, String> {
+        let mut h = Fnv(base.hash);
+        h.number(self.cell);
+        h.word(axis as u32 * 2 + (sign > 0.0) as u32);
+        (0..3).filter(|k| *k != axis).for_each(|k| h.number(p[k]));
+        h.number(near);
+        self.keep(h.0, |s| {
+            let b = &base.bounds;
+            let seen = ["right", "left", "top", "bottom", "front", "back"][axis * 2 + (sign < 0.0) as usize];
+            if b.is_empty() {
+                return Err(format!("`onto` \"{seen}\" finds nothing, as nothing is made yet; put what it goes on before it"));
+            }
+            let on = |t: f64| -> D3 { std::array::from_fn(|k| if k == axis { t } else { p[k] }) };
+            let (from, to) = if sign > 0.0 { (b.hi[axis], b.lo[axis]) } else { (b.lo[axis], b.hi[axis]) };
+            let room = 2.0 * s.cell * sign;
+            let acts = Acts(&base.acts);
+            let mut stages = Stages::default();
+            if let Some(t) = first(&acts, None, &on, (from + room, to - room), s.cell / 2.0, &mut s.cost, &mut stages) {
+                let v = s.at(&acts, on(t), &mut stages);
+                return Ok((on(t), unit_or(v.g, on_axis(axis, sign))));
+            }
+            // The nearest miss.
+            let steps = 48;
+            let mut best: Option<(f64, D3)> = None;
+            for i in 0..=steps {
+                let q = on(from + (to - from) * i as f64 / steps as f64);
+                if let Ok((q2, _)) = s.settle(&acts, q, near) {
+                    let d = len(sub(q2, q));
+                    best = if best.is_none_or(|b| d < b.0) { Some((d, q2)) } else { best };
+                }
+            }
+            if let Some((_, q)) = best {
+                let v = s.at(&acts, q, &mut stages);
+                return Ok((q, unit_or(v.g, on_axis(axis, sign))));
+            }
+            let (a, c) = ((axis + 1) % 3, (axis + 2) % 3);
+            let (a, c) = (a.min(c), a.max(c));
+            const NAMES: [&str; 3] = ["x", "y", "z"];
+            Err(format!(
+                "`onto` \"{seen}\" finds nothing at {} {} and {} {}; what is made by then goes from {} {} to {} and {} {} to {}",
+                NAMES[a], p[a], NAMES[c], p[c], NAMES[a], short(b.lo[a]), short(b.hi[a]), NAMES[c], short(b.lo[c]), short(b.hi[c])
+            ))
+        })
+    }
+
+    /// The value at one point.
+    fn at(&mut self, acts: &Acts, p: D3, stages: &mut Stages) -> Val {
+        let (list, _) = acts.near(None, p, self.cell * 1e-3, [self.cell; 2], &mut self.cost);
+        acts.at(&list, p, stages)
+    }
+
+    /// The nearest place on the surface.
+    fn nearest(&mut self, base: &Base, p: D3, e: &Edit) -> Result<Laid, String> {
+        let mut h = Fnv(base.hash);
+        h.number(self.cell);
+        h.word(6);
+        p.iter().for_each(|v| h.number(*v));
+        let far = base.bounds.size().max(len(sub(base.bounds.hi, base.bounds.lo))) / 2.0;
+        self.keep(h.0, |s| {
+            s.settle(&Acts(&base.acts), p, far).map_err(|_| {
+                let _ = e;
+                let b = &base.bounds;
+                format!("there is no surface near {}; what is made by then goes from {} to {}. Give it a `position` or `points` on the surface, or say from which side it is seen with `onto`", triple(p), triple(b.lo), triple(b.hi))
+            })
+        })
+    }
+
+    fn settle(&mut self, acts: &Acts, p: D3, far: f64) -> Result<Laid, ()> {
+        let mut stages = Stages::default();
+        let mut q = p;
+        let mut r = 4.0 * self.cell;
+        for n in 0..32 {
+            // In a ball large enough for what it is asked.
+            let v = loop {
+                let (list, _) = acts.near(None, q, 1e-3 * r, [r; 2], &mut self.cost);
+                self.cost += list.live.len() as u64;
+                let v = acts.at(&list, q, &mut stages);
+                if v.d.abs() <= r {
+                    break v;
+                }
+                r *= 4.0;
+                if r > 16.0 * far {
+                    return Err(());
+                }
+            };
+            let n = if n < 16 { 1.0 } else { 0.5 };
+            let way = unit_or(v.g, [0.0, 1.0, 0.0]);
+            q = sub(q, mul(way, v.d * n));
+            if v.d.abs() < 1e-3 * self.cell {
+                return if len(sub(q, p)) <= far { Ok((q, way)) } else { Err(()) };
+            }
+        }
+        Err(())
+    }
+}
+
+fn on_axis(axis: usize, sign: f64) -> D3 {
+    std::array::from_fn(|k| if k == axis { sign } else { 0.0 })
+}
+
+/// The first place inside between two on a line, given as how far along it they are.
+fn first(acts: &Acts, among: Option<&List>, on: &dyn Fn(f64) -> D3, (a, b): (f64, f64), least: f64, cost: &mut u64, stages: &mut Stages) -> Option<f64> {
+    let half = (b - a) / 2.0;
+    let (list, span) = acts.near(among, on(a + half), half.abs() * 1.0001, [half.abs().max(least); 2], cost);
+    if span.0 > 0.0 {
+        return None;
+    }
+    if half.abs() > least {
+        return first(acts, Some(&list), on, (a, a + half), least, cost, stages).or_else(|| first(acts, Some(&list), on, (a + half, b), least, cost, stages));
+    }
+    let (mut x, mut y) = (a, b);
+    if acts.at(&list, on(a), stages).d < 0.0 {
+        return Some(a);
+    }
+    if !(acts.at(&list, on(b), stages).d < 0.0) {
+        return None;
+    }
+    for _ in 0..24 {
+        let m = (x + y) / 2.0;
+        *(if acts.at(&list, on(m), stages).d < 0.0 { &mut y } else { &mut x }) = m;
+    }
+    Some((x + y) / 2.0)
+}
+
+fn commutes(a: &Affine, axis: usize) -> bool {
+    let m = mirror(axis);
+    let (p, q) = (a.after(&m), m.after(a));
+    p.m.iter().flatten().chain(&p.at).zip(q.m.iter().flatten().chain(&q.at)).all(|(a, b)| (a - b).abs() < 1e-9)
+}
+
+fn commutes_any(a: &Affine, m: &Affine) -> bool {
+    (0..3).any(|k| m.m[k][k] < 0.0 && commutes(a, k))
+}
+
+fn number(h: &mut Fnv, p: &Place) {
+    p.to.m.iter().flatten().chain(&p.to.at).for_each(|v| h.number(*v));
+}
+
+/// A line's points in their place.
+fn fold(l: &Drawn, place: &Affine) -> Result<Vec<[f64; 5]>, String> {
+    let s = Place::of(place).scale;
+    if s[1] - s[0] > 1e-9 * s[1] {
+        return Err("a line takes one number for `scale`; for a flat one give it a `thickness`, or put it in a `group` with that `scale`".into());
+    }
+    Ok(l.points.iter().map(|p| through(p, place, s[0])).collect())
+}
+
+/// A line and, if it isn't the same, its mirror image.
+fn lined(points: &[[f64; 5]], closed: bool, facing: Option<D3>, m: Option<&Affine>) -> Shape {
+    let mut line = Line::through(points, closed, facing);
+    let home = Place::of(&Affine::HOME);
+    let Some(m) = m.filter(|m| !is_own_image(points, facing, m)) else {
+        return Shape::of(Form::Line(line), vec![home]);
+    };
+    let image: Vec<[f64; 5]> = points.iter().map(|p| through(p, m, 1.0)).collect();
+    let other = Line::through(&image, closed, facing.map(|f| m.dir(f)));
+    line.pieces.extend(other.pieces);
+    if let (Some(f), Some(o)) = (&mut line.facing, other.facing) {
+        f[1] = o[0];
+    }
+    Shape::of(Form::Line(line), vec![home.clone(), home])
+}

@@ -521,7 +521,7 @@ pub fn recipe(family: u32, seed: u64) -> String {
 /// A step of each kind with only what it needs, and then once more with each field it may have: what stands behind
 /// `VERSION`. `tests/same.rs` asks for a field that is missing here.
 type Kind = (&'static str, &'static str, &'static [&'static str]);
-const KINDS: [Kind; 35] = [
+const KINDS: [Kind; 36] = [
     (
         "box",
         r#""width":1,"height":2,"depth":0.7"#,
@@ -741,6 +741,66 @@ const KINDS: [Kind; 35] = [
             r#""error":0.01"#,
         ],
     ),
+    (
+        "sculpt",
+        r#""detail":0.1,"edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"sphere","radius":0.3,"position":[0.5,0.4,0.1]}]"#,
+        &[
+            r#""symmetry":"x","edits":[{"op":"sphere","radius":0.3,"position":[0.4,0.1,0]}]"#,
+            r#""symmetry":"y""#,
+            r#""symmetry":"z""#,
+            r#""blend":0.3"#,
+            r#""detail":0.05"#,
+            r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"sphere","radius":[0.3,0.5,0.4],"position":[0.4,0.3,0.1],"rotation":[10,20,30],"scale":1.1}]"#,
+            r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"sphere","radius":0.3,"position":[0.5,0.4,0],"mode":"carve","blend":0.1}]"#,
+            r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"sphere","radius":0.6,"mode":"keep"}]"#,
+            r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"sphere","radius":0.3,"position":[0.5,0.4,0],"mirror":"x","part":"ball"}]"#,
+            r#""symmetry":"x","edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"sphere","radius":0.2,"position":[0.5,0.4,0],"once":true}]"#,
+            r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"sphere","radius":0.2,"position":[0.5,0.4,0],"detail":0.03}]"#,
+            r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"box","width":0.3,"height":0.2,"depth":0.4,"cornerRadius":0.05,"position":[0.1,0.05,0.2],"onto":"top"}]"#,
+            r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"box","width":0.3,"height":0.2,"depth":0.4,"position":[0.5,0.1,0.2],"onto":"right","align":true}]"#,
+            r#""edits":[{"op":"sphere","radius":[0.5,0.3,0.4]},{"op":"tube","points":[[0,0,0.5],[0.4,0,0.4],[0.6,0,0]],"radius":0.04,"onto":"nearest"}]"#,
+            r#""edits":[{"op":"sphere","radius":0.5},{"op":"inflate","points":[[-0.3,0.2,0],[0,0,0],[0.3,0.1,0]],"radius":[0.15,0.1,0],"amount":0.05,"onto":"front"}]"#,
+            r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"capsule","radius":[0.1,0.2],"height":0.5,"position":[0.4,0.4,0]}]"#,
+            r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"cylinder","radius":0.2,"height":1.4,"cornerRadius":0.04}]"#,
+            r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"cylinder","radius":[0.1,0.3],"height":1.4}]"#,
+            r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"torus","radius":0.6,"thickness":0.1}]"#,
+            r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"lathe","points":[[0,-0.6],[0.3,-0.5],[0.1,0.2],[0.2,0.7],[0,0.7]]}]"#,
+            r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"lathe","points":[[0,-0.6],[0.3,-0.5],[0.1,0.2],[0.2,0.7],[0,0.7]],"smooth":true}]"#,
+            r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"tube","points":[[0,0.3,0],[0.3,0.7,0],[0.8,0.6,0.2]],"radius":[0.2,0.1,0.05],"blend":[0.2,0]}]"#,
+            r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"tube","points":[[0,0.3,0],[0.3,0.7,0],[0.8,0.6,0.2]],"radius":0.2,"thickness":[0.1,0.08,0.05],"facing":[0,0,1]}]"#,
+            r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"tube","points":[[0.7,0,0],[0,0.7,0],[-0.7,0,0],[0,-0.7,0]],"radius":0.08,"closed":true}]"#,
+            r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"extrude","path":{"rect":[0.4,0.6]},"depth":1.2,"cornerRadius":0.1,"rotation":[0,0,20]}]"#,
+            r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"extrude","path":{"circle":0.3},"depth":1.2}]"#,
+            r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"group","position":[0.5,0.4,0],"symmetry":"z","blend":0.05,"edits":[{"op":"sphere","radius":0.2,"position":[0,0,0.2]},{"op":"sphere","radius":0.15,"position":[0,0.2,0.1]}]}]"#,
+            r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"pull","position":[0.5,0.4,0],"radius":0.4,"by":[0.2,0.1,0]}]"#,
+            r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"pull","points":[[0.5,0.4,-0.4],[0.5,0.4,0.4]],"radius":[0.2,0.4],"soft":0.5,"by":[0.2,0.1,0]}]"#,
+            r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"pull","points":[[0.5,0,0.3],[0.5,0.3,0],[0.5,0,-0.3]],"radius":0.15,"closed":true,"by":[0.1,0,0]}]"#,
+            r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"inflate","amount":0.1}]"#,
+            r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"inflate","position":[0,0.4,0],"radius":0.3,"soft":0.6,"amount":0.1}]"#,
+            r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"inflate","points":[[-0.4,0.4,0],[0.4,0.4,0]],"radius":0.2,"closed":false,"amount":0.05}]"#,
+            r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"flatten","position":[0.45,0.3,0],"radius":0.4,"facing":[1,1,0]}]"#,
+            r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"flatten","position":[0.45,0.3,0],"radius":0.4,"soft":0.4,"facing":[1,1,0],"blend":0.1}]"#,
+            r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"flatten","points":[[0.45,0.3,-0.4],[0.45,0.3,0.4]],"radius":0.2,"closed":false,"facing":[1,0.4,0]}]"#,
+            r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"pinch","position":[0.5,0.4,0],"radius":0.4,"amount":0.5}]"#,
+            r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"pinch","points":[[0.5,0.4,-0.4],[0.5,0.4,0.4]],"radius":0.2,"soft":0.7,"closed":false,"amount":-0.5}]"#,
+            r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"groove","points":[[-0.4,0.4,0],[0.4,0.4,0]],"radius":0.1,"depth":0.05}]"#,
+            r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"groove","points":[[-0.4,0,-0.3],[0.4,0,-0.3],[0,0,0.3]],"radius":0.1,"depth":-0.05,"closed":true,"onto":"top"}]"#,
+            r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"crease","points":[[-0.4,0.4,0],[0.4,0.4,0]],"radius":0.1,"depth":0.05}]"#,
+            r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"crease","points":[[-0.3,0.4,-0.3],[0.3,0.4,-0.3],[0,0.4,0.3]],"radius":0.1,"depth":0.05,"closed":true}]"#,
+            r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"box","width":0.6,"height":0.6,"depth":0.5,"position":[0.5,0.4,0]},{"op":"smooth","amount":0.2,"position":[0.5,0.3,0.1],"radius":0.4}]"#,
+            r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"box","width":0.6,"height":0.6,"depth":0.5,"position":[0.5,0.4,0]},{"op":"smooth","amount":0.2,"points":[[0.5,0.4,-0.3],[0.5,0.4,0.3]],"radius":0.3,"soft":0.5,"closed":false}]"#,
+            r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"noise","size":0.3,"amount":0.05}]"#,
+            r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"noise","noise":"ridged","size":0.3,"amount":0.05,"seed":3,"octaves":2,"position":[0,0.4,0],"radius":0.4,"soft":0.5}]"#,
+            r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"noise","noise":"cellular","size":0.3,"amount":0.05,"points":[[-0.4,0.4,0],[0.4,0.4,0]],"radius":0.3,"closed":false}]"#,
+            r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"noise","size":[0.1,0.6,0.2],"amount":0.05,"rotation":[0,20,30]}]"#,
+            r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"noise","noise":"ridged","size":[0.1,0.8],"amount":0.05,"points":[[-0.4,0.4,0],[0,0.4,0.2],[0.4,0.4,0]],"radius":0.3}]"#,
+            r#""symmetry":"x","edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"noise","size":[0.1,0.8],"amount":0.05,"points":[[0,0.4,-0.3],[0.2,0.4,0],[0.4,0.4,0.3]],"radius":0.3}]"#,
+            r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"stamp","position":[0.1,0.1,0.45],"width":0.6,"height":0.5,"depth":0.1,"picture":["0290","9999","0590"]}]"#,
+            r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"stamp","position":[0.1,0.1,0.45],"width":0.6,"height":0.5,"depth":-0.1,"soft":0.6,"align":false,"picture":[[0,0.5],[1,0.2]]}]"#,
+            r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"paint","part":"spot","position":[0,0.4,0],"radius":0.3}]"#,
+            r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"paint","part":"line","points":[[-0.4,0.4,0],[0.4,0.4,0]],"radius":0.1,"soft":0.5,"closed":false}]"#,
+        ],
+    ),
 ];
 
 /// Splits what stands between an object's braces.
@@ -785,18 +845,136 @@ pub fn count(family: u32, asked: u64) -> u64 {
 }
 
 pub fn families() -> u32 {
-    (FAMILIES.len() + RECIPES.len()) as u32 + 1
+    (FAMILIES.len() + RECIPES.len() + SCULPTED.len()) as u32 + 1
 }
 
-/// Of what a case makes: the hand-made families first, then the recipes, then `each`.
+/// Of what a case makes: the hand-made families first, then the recipes and the sculptures, then `each`.
 pub fn hash(family: u32, seed: u64) -> u64 {
     let made = match family as usize {
         f if f < FAMILIES.len() => run(case(family, seed)).ok().map(|r| r.0.hash()),
         f => {
             let n = f - FAMILIES.len();
-            let text = if n < RECIPES.len() { recipe(n as u32, seed) } else { each().swap_remove(seed as usize).1 };
+            let text = match n.checked_sub(RECIPES.len()) {
+                None => recipe(n as u32, seed),
+                Some(k) if k < SCULPTED.len() => sculpted(k, seed, 3 + seed as u32 % 9, 0.04),
+                _ => each().swap_remove(seed as usize).1,
+            };
             crate::build(&text).ok().map(|b| b.mesh.hash() ^ b.hash)
         }
     };
     made.unwrap_or(0) as u64
+}
+
+/// Kinds of random sculptures, each aimed at one way a mesh of a field breaks.
+pub const SCULPTED: [&str; 8] = ["forms", "blends", "carved", "surface work", "mirrored and grouped", "small and thin", "laid on", "on the grid"];
+
+/// A recipe with one `sculpt` of so many edits.
+pub fn sculpted(kind: usize, seed: u64, count: u32, detail: f64) -> String {
+    let mut r = Rng::new(seed.wrapping_mul(977).wrapping_add(kind as u64));
+    let r = &mut r;
+    let symmetry = if kind == 4 || r.below(4) == 0 { format!(r#""symmetry":"{}","#, ["x", "y", "z"][r.below(3) as usize]) } else { String::new() };
+    let edits: Vec<String> = (0..count).map(|i| random_edit(r, kind, i, detail, 0)).collect();
+    format!(r#"{{"v":1,"root":"s","nodes":{{"s":{{"op":"sculpt",{symmetry}"detail":{detail},"edits":[{}]}}}}}}"#, edits.join(","))
+}
+
+fn v3(r: &mut Rng, by: f64) -> String {
+    let mut n = || (r.range(-by, by) * 1e4).round() / 1e4;
+    format!("[{},{},{}]", n(), n(), n())
+}
+
+fn random_edit(r: &mut Rng, kind: usize, i: u32, detail: f64, deep: u32) -> String {
+    let first = i == 0;
+    let grid = kind == 7;
+    let mut o = String::new();
+    let n = |r: &mut Rng, a: f64, b: f64| if grid { ((r.range(a, b) / detail).round().max(1.0)) * detail } else { (r.range(a, b) * 1e4).round() / 1e4 };
+    let (small, large) = if kind == 5 && !first { (0.3 * detail, 0.15) } else { (0.08, 0.35) };
+    let work = !first && (kind == 3 && r.below(5) > 0 || kind == 6 && r.below(2) == 0 || kind != 7 && r.below(8) == 0);
+    let spread = if first { 0.05 } else { 0.4 };
+    if kind == 4 && !first && deep < 2 && r.below(3) == 0 {
+        let inner: Vec<String> = (0..2 + r.below(3)).map(|i| random_edit(r, kind, i, detail, deep + 1)).collect();
+        write!(o, r#"{{"op":"group","edits":[{}]"#, inner.join(",")).unwrap();
+        if r.below(2) == 0 {
+            o += r#","symmetry":"x""#;
+        }
+        write!(o, r#","position":{},"scale":{}"#, v3(r, spread), n(r, 0.5, 1.2)).unwrap();
+    } else if work {
+        let spot = |r: &mut Rng, line: bool| {
+            if line {
+                let points: Vec<String> = (0..2 + r.below(3)).map(|_| v3(r, 0.35)).collect();
+                format!(r#""points":[{}],"radius":{}"#, points.join(","), n(r, 0.05, 0.2))
+            } else {
+                format!(r#""position":{},"radius":{}"#, v3(r, 0.35), n(r, 0.1, 0.4))
+            }
+        };
+        let line = r.below(3) == 0;
+        let at = spot(r, line);
+        let soft = n(r, 0.1, 1.0);
+        match r.below(9) {
+            0 => write!(o, r#"{{"op":"pull",{at},"soft":{},"by":{}"#, soft.max(0.4), v3(r, 0.1)),
+            1 => write!(o, r#"{{"op":"inflate",{at},"soft":{soft},"amount":{}"#, r.range(-0.06, 0.08)),
+            2 => write!(o, r#"{{"op":"flatten",{at},"soft":{soft},"facing":{}"#, v3(r, 1.0)),
+            3 => write!(o, r#"{{"op":"pinch",{at},"soft":{soft},"amount":{}"#, r.range(-0.4, 0.5)),
+            4 => write!(o, r#"{{"op":"crease",{},"depth":{}"#, spot(r, true), r.range(-0.05, 0.06)),
+            5 => write!(o, r#"{{"op":"groove",{},"depth":{}"#, spot(r, true), r.range(-0.05, 0.06)),
+            6 => {
+                let whole = r.below(3) == 0;
+                let size: Vec<String> = (0..if line && !whole { 2 } else { 3 }).map(|_| r.range(0.06, 0.4).to_string()).collect();
+                let size = if r.below(2) == 0 { size[0].clone() } else { format!("[{}]", size.join(",")) };
+                let at = if whole { format!(r#""rotation":{}"#, v3(r, 180.0)) } else { format!(r#"{at},"soft":{soft}"#) };
+                write!(o, r#"{{"op":"noise",{at},"noise":"{}","size":{size},"amount":{},"seed":{i}"#, ["value", "ridged", "cellular"][r.below(3) as usize], r.range(-0.04, 0.05))
+            }
+            7 => write!(o, r#"{{"op":"stamp","position":{},"width":0.3,"height":0.25,"depth":{},"align":{},"picture":["0290","9999","0590"]"#, v3(r, 0.4), r.range(-0.05, 0.06), r.below(2) == 0),
+            _ => write!(o, r#"{{"op":"paint",{at},"part":"p{}""#, r.below(3)),
+        }
+        .unwrap();
+        if kind == 6 && r.below(2) == 0 {
+            write!(o, r#","onto":"{}""#, ["front", "left", "top", "nearest"][r.below(4) as usize]).unwrap();
+        }
+    } else {
+        match r.below(if grid { 3 } else { 8 }) {
+            0 | 7 => write!(o, r#"{{"op":"box","width":{},"height":{},"depth":{},"cornerRadius":{}"#, n(r, small, large), n(r, small, large) * 2.0, n(r, small, large), if r.below(2) == 0 { 0.0 } else { 0.03 }),
+            1 => write!(o, r#"{{"op":"cylinder","radius":{},"height":{}"#, n(r, small, large), n(r, small, large) * 2.0),
+            2 => write!(o, r#"{{"op":"sphere","radius":{}"#, n(r, small, large)),
+            3 => write!(o, r#"{{"op":"sphere","radius":[{},{},{}]"#, n(r, small, large), n(r, small, large), n(r, small, large)),
+            4 => write!(o, r#"{{"op":"torus","radius":{},"thickness":{}"#, n(r, 0.1, large.max(0.2)), n(r, small, 0.1)),
+            5 => write!(o, r#"{{"op":"extrude","path":[[-0.2,-0.2],[0.3,-0.1],[0.05,0.02],[0,0.3]],"depth":{},"cornerRadius":{}"#, n(r, small, 0.2), r.range(0.0, 0.1)),
+            _ => {
+                let k = 2 + r.below(4) as usize;
+                let points: Vec<String> = (0..k).map(|_| v3(r, 0.4)).collect();
+                let radius: Vec<String> = (0..k).map(|_| n(r, small * 0.5, 0.15).to_string()).collect();
+                write!(o, r#"{{"op":"tube","points":[{}],"radius":[{}]"#, points.join(","), radius.join(",")).unwrap();
+                if r.below(3) == 0 { write!(o, r#","thickness":{}"#, n(r, small * 0.5, 0.1)) } else { Ok(()) }
+            }
+        }
+        .unwrap();
+        let line = o.contains("tube");
+        if grid {
+            write!(o, r#","position":[{},{},{}]"#, n(r, 0.0, 0.3), n(r, 0.0, 0.3), n(r, 0.0, 0.3)).unwrap();
+        } else if !line {
+            write!(o, r#","position":{},"rotation":{}"#, v3(r, spread), v3(r, 180.0)).unwrap();
+        }
+        if r.below(5) == 0 && !line && !grid {
+            write!(o, r#","scale":[{},{},{}]"#, n(r, 0.5, 1.5), n(r, 0.5, 1.5), n(r, 0.5, 1.5)).unwrap();
+        }
+        let blend = match kind {
+            0 | 7 => 0.0,
+            1 => r.range(0.0, 0.2),
+            _ => [0.0, 0.05, 0.15][r.below(3) as usize],
+        };
+        write!(o, r#","blend":{blend}"#).unwrap();
+        let mode = r.below(if kind == 2 { 3 } else { 8 });
+        if !first && mode < 1 + (kind == 2) as u32 {
+            write!(o, r#","mode":"{}""#, if r.below(6) == 0 { "keep" } else { "carve" }).unwrap();
+        }
+        if kind == 6 && !first && r.below(2) == 0 {
+            write!(o, r#","onto":"{}""#, ["front", "left", "top", "nearest"][r.below(4) as usize]).unwrap();
+        }
+        if r.below(4) == 0 {
+            write!(o, r#","part":"p{}""#, r.below(3)).unwrap();
+        }
+    }
+    if r.below(6) == 0 {
+        o += r#","once":true"#;
+    }
+    o + "}"
 }

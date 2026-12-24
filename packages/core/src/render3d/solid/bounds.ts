@@ -2,6 +2,7 @@ import { multiply4, transformMatrix4, type Matrix4 } from "../matrix4";
 import { centeredBox3, corners3, transformBox3, unionBox3, type Box3 } from "../bounds3d";
 import type { Vector3 } from "../vector3";
 import { isSolidText, pathList } from "./outline";
+import { sculptBoxes, sculptParts } from "./sculpt-bounds";
 import { facesOf, plainShape, shapeRule } from "./shapes";
 import { plainNames, type Solid } from "./solid";
 import type { SolidPath, SolidStepOptions } from "./steps";
@@ -12,9 +13,9 @@ import type { SolidPath, SolidStepOptions } from "./steps";
  */
 
 type Fields = Readonly<Record<string, unknown>>;
-type Axis = "x" | "y" | "z";
-const AXES = ["x", "y", "z"] as const;
-const num = (v: unknown, unset = 0) => (typeof v === "number" ? v : unset);
+export type Axis = "x" | "y" | "z";
+export const AXES = ["x", "y", "z"] as const;
+export const num = (v: unknown, unset = 0) => (typeof v === "number" ? v : unset);
 
 /** @internal How a step places what it makes. */
 export function placement(f: Pick<SolidStepOptions, "position" | "rotation" | "scale" | "mirror">): Matrix4 {
@@ -73,6 +74,9 @@ function namedBox(solid: Solid, name: string, unnamed?: string): Box3 | null {
             const at = side && { ...whole, [side[1] === "min" ? "max" : "min"]: { ...whole[side[1] === "min" ? "max" : "min"], [side[0]]: whole[side[1]][side[0]] } };
             box = unionBox3(box, at ?? whole);
         }
+    } else if (solid.op === "sculpt") {
+        const { whole, parts } = sculptBoxes(f);
+        box = called === name ? whole : parts.get(name) ?? null;
     } else if (solid.op === "subtract") {
         const from = f.from as Solid;
         box = namedBox(from, name, called);
@@ -100,11 +104,12 @@ export function partsOf(solid: Solid): readonly string[] {
     const out = new Set<string>();
     for (const node of Object.values(solid.recipe.nodes ?? {}) as (Fields | null)[]) {
         for (const name of [node?.part, ...Object.values(node?.faces ?? {})]) if (typeof name === "string") out.add(name);
+        if (node?.op === "sculpt") for (const name of sculptParts(node)) out.add(name);
     }
     return [...out];
 }
 
-function overlap(a: Box3 | null, b: Box3 | null): Box3 | null {
+export function overlap(a: Box3 | null, b: Box3 | null): Box3 | null {
     if (!a || !b) return null;
     const box = { min: { x: Math.max(a.min.x, b.min.x), y: Math.max(a.min.y, b.min.y), z: Math.max(a.min.z, b.min.z) }, max: { x: Math.min(a.max.x, b.max.x), y: Math.min(a.max.y, b.max.y), z: Math.min(a.max.z, b.max.z) } };
     return AXES.some((k) => box.min[k] > box.max[k]) ? null : box;
@@ -112,13 +117,13 @@ function overlap(a: Box3 | null, b: Box3 | null): Box3 | null {
 
 const all = (solids: unknown): Box3 | null => (solids as readonly Solid[]).reduce<Box3 | null>((box, s) => unionBox3(box, s.bounds), null);
 const of = (f: Fields) => (f.of as Solid).bounds;
-const moved = (b: Box3, by: Vector3): Box3 => ({ min: plus(b.min, by), max: plus(b.max, by) });
+export const moved = (b: Box3, by: Vector3): Box3 => ({ min: plus(b.min, by), max: plus(b.max, by) });
 const plus = (a: Vector3, b: Vector3): Vector3 => ({ x: a.x + b.x, y: a.y + b.y, z: a.z + b.z });
-const grown = (b: Box3 | null, by: number): Box3 | null => b && { min: plus(b.min, { x: -by, y: -by, z: -by }), max: plus(b.max, { x: by, y: by, z: by }) };
+export const grown = (b: Box3 | null, by: number): Box3 | null => b && { min: plus(b.min, { x: -by, y: -by, z: -by }), max: plus(b.max, { x: by, y: by, z: by }) };
 const sized = (sizes: readonly number[], box: Box3): Box3 | null => (sizes.some((s) => s === 0) ? null : box);
-const reach = (b: Box3) => Math.max(...corners3(b).map((c) => Math.hypot(c.x, c.y, c.z)));
+export const reach = (b: Box3) => Math.max(...corners3(b).map((c) => Math.hypot(c.x, c.y, c.z)));
 
-function around(points: readonly (readonly number[])[], smooth = false): Box3 | null {
+export function around(points: readonly (readonly number[])[], smooth = false): Box3 | null {
     if (points.length === 0) return null;
     const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
     for (const p of points) {
@@ -132,7 +137,7 @@ function around(points: readonly (readonly number[])[], smooth = false): Box3 | 
     return grown({ min: { x: lo[0], y: lo[1], z: lo[2] }, max: { x: hi[0], y: hi[1], z: hi[2] } }, out);
 }
 
-function outline(path: unknown): Box3 | null {
+export function outline(path: unknown): Box3 | null {
     return pathList(path).reduce<Box3 | null>((box, p) => {
         const o = p as Exclude<SolidPath, string> & { points?: number[][]; circle?: number | number[]; rect?: number[]; smooth?: boolean };
         if (isSolidText(o)) {
@@ -149,7 +154,7 @@ function outline(path: unknown): Box3 | null {
     }, null);
 }
 
-function radii(r: unknown): number[] {
+export function radii(r: unknown): number[] {
     return typeof r === "number" ? [r] : [...(r as readonly number[])];
 }
 
@@ -162,7 +167,7 @@ function turned(b: Box3, axis: Axis): Box3 {
 }
 
 /** Null where there is nothing. An op that isn't here is as big as what it works on. */
-const BOXES: Readonly<Record<string, (f: Fields) => Box3 | null>> = {
+export const BOXES: Readonly<Record<string, (f: Fields) => Box3 | null>> = {
     box: (f) => sized([num(f.width), num(f.height), num(f.depth)], centeredBox3(num(f.width) / 2, num(f.height) / 2, num(f.depth) / 2)),
     sphere: (f) => {
         const [x, y = x, z = x] = radii(f.radius);
@@ -209,6 +214,8 @@ const BOXES: Readonly<Record<string, (f: Fields) => Box3 | null>> = {
         }, null);
         return f.smooth === true && box ? around(corners3(box).map((c) => [c.x, c.y, c.z]), true) : box;
     },
+
+    sculpt: (f) => sculptBoxes(f).whole,
 
     union: (f) => all(f.of),
     group: (f) => all(f.of),

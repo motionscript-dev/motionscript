@@ -1,0 +1,471 @@
+//! Sculptures against what they must be: closed, without crossings, where the field says, and the same whether made at
+//! once or edit by edit. `CASES` sets how many random ones there are of each kind, and `SEED` the first.
+
+use ms_model::boolean::Limits;
+use ms_model::cases::{SCULPTED, sculpted};
+use ms_model::recipe::{Op, Recipe};
+use ms_model::sculpt::{Kept, Sculpt, Sculpted, sculpt};
+use std::collections::HashMap;
+
+type D3 = [f64; 3];
+
+fn sub(a: D3, b: D3) -> D3 {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+fn dot(a: D3, b: D3) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+fn cross(a: D3, b: D3) -> D3 {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+
+fn var(name: &str, or: u64) -> u64 {
+    std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(or)
+}
+
+fn read(text: &str) -> Sculpt {
+    let mut r = Recipe::read(text).unwrap_or_else(|e| panic!("{e:?}\n{text}"));
+    match r.steps.remove(0).op {
+        Op::Sculpt(s) => *s,
+        _ => panic!(),
+    }
+}
+
+fn made(text: &str) -> Result<Sculpted, String> {
+    sculpt(&read(text), &mut Kept::default(), &mut Limits::default())
+}
+
+struct Welded {
+    points: Vec<D3>,
+    tris: Vec<[u32; 3]>,
+}
+
+fn weld(s: &Sculpted) -> Welded {
+    let mut of: HashMap<[u64; 3], u32> = HashMap::new();
+    let mut points = Vec::new();
+    let ids: Vec<u32> = s
+        .source
+        .positions
+        .iter()
+        .map(|p| {
+            *of.entry(p.map(|v| (v + 0.0).to_bits())).or_insert_with(|| {
+                points.push(*p);
+                points.len() as u32 - 1
+            })
+        })
+        .collect();
+    let tris = s.source.indices.chunks_exact(3).map(|t| [ids[t[0] as usize], ids[t[1] as usize], ids[t[2] as usize]]).collect();
+    Welded { points, tris }
+}
+
+/// Edges without a partner, and edges with more than one.
+fn edges(w: &Welded) -> (usize, usize) {
+    let mut n: HashMap<(u32, u32), i32> = HashMap::new();
+    for t in &w.tris {
+        for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+            *n.entry((a, b)).or_default() += 1;
+        }
+    }
+    let open = n.iter().filter(|((a, b), k)| n.get(&(*b, *a)) != Some(k)).count();
+    (open, n.values().filter(|k| **k > 1).count())
+}
+
+/// Pairs of triangles that go through each other.
+fn crossings(w: &Welded, size: f64) -> Vec<(usize, usize)> {
+    let mut cells: HashMap<[i32; 3], Vec<u32>> = HashMap::new();
+    for (i, t) in w.tris.iter().enumerate() {
+        let p = t.map(|v| w.points[v as usize]);
+        let lo: [i32; 3] = std::array::from_fn(|k| (p.iter().map(|p| p[k]).fold(f64::MAX, f64::min) / size).floor() as i32);
+        let hi: [i32; 3] = std::array::from_fn(|k| (p.iter().map(|p| p[k]).fold(f64::MIN, f64::max) / size).floor() as i32);
+        for x in lo[0]..=hi[0] {
+            for y in lo[1]..=hi[1] {
+                for z in lo[2]..=hi[2] {
+                    cells.entry([x, y, z]).or_default().push(i as u32);
+                }
+            }
+        }
+    }
+    let side = |a: D3, b: D3, c: D3, p: D3| -> f64 {
+        let n = cross(sub(b, a), sub(c, a));
+        let v = dot(n, sub(p, a));
+        let most = dot(n, n).sqrt() * dot(sub(p, a), sub(p, a)).sqrt();
+        if v.abs() <= 1e-9 * most.max(size * size * size * 1e-9) { 0.0 } else { v.signum() }
+    };
+    let through = |p: D3, q: D3, t: [D3; 3]| -> bool {
+        let (a, b) = (side(t[0], t[1], t[2], p), side(t[0], t[1], t[2], q));
+        if a * b >= 0.0 {
+            return false;
+        }
+        let s: [f64; 3] = std::array::from_fn(|k| side(p, q, t[k], t[(k + 1) % 3]));
+        s[0] != 0.0 && s[0] == s[1] && s[1] == s[2]
+    };
+    let mut out = Vec::new();
+    for list in cells.values() {
+        for (n, &i) in list.iter().enumerate() {
+            for &j in &list[..n] {
+                let (a, b) = (w.tris[i as usize], w.tris[j as usize]);
+                let shared = a.iter().filter(|v| b.contains(v)).count();
+                if shared >= 2 {
+                    continue;
+                }
+                let (p, q) = (a.map(|v| w.points[v as usize]), b.map(|v| w.points[v as usize]));
+                let hit = (0..3).any(|k| {
+                    let e = (a[k], a[(k + 1) % 3]);
+                    !b.contains(&e.0) && !b.contains(&e.1) && through(p[k], p[(k + 1) % 3], q)
+                }) || (0..3).any(|k| {
+                    let e = (b[k], b[(k + 1) % 3]);
+                    !a.contains(&e.0) && !a.contains(&e.1) && through(q[k], q[(k + 1) % 3], p)
+                });
+                if hit {
+                    out.push((i as usize, j as usize));
+                }
+            }
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+fn volume(w: &Welded) -> f64 {
+    w.tris.iter().map(|t| t.map(|v| w.points[v as usize])).map(|[a, b, c]| dot(a, cross(b, c)) / 6.0).sum()
+}
+
+/// Kind and seed of those that found a mistake.
+const ONCE_WRONG: [(usize, u64); 1] = [(0, 50034)];
+
+#[test]
+fn random_sculptures_are_closed_and_cross_nowhere() {
+    let (cases, seed) = (var("CASES", 12), var("SEED", 1));
+    let mut bad = 0;
+    for (kind, name) in SCULPTED.iter().enumerate().filter(|k| var("KIND", k.0 as u64) == k.0 as u64) {
+        let (mut refused, mut open, mut double, mut crossed, mut empty, mut tris) = (0, 0, 0, 0, 0, 0);
+        for s in (seed..seed + cases).chain(ONCE_WRONG.iter().filter(|o| o.0 == kind).map(|o| o.1)) {
+            let detail = [0.02, 0.03, 0.05][s as usize % 3];
+            let text = sculpted(kind, s, 2 + (s % 9) as u32, detail);
+            let m = match made(&text) {
+                Ok(m) => m,
+                Err(e) => {
+                    refused += 1;
+                    if var("SAY", 0) == 1 {
+                        println!("{name} {s}: {e}");
+                    }
+                    continue;
+                }
+            };
+            let w = weld(&m);
+            tris += w.tris.len();
+            empty += w.tris.is_empty() as usize;
+            let (o, d) = edges(&w);
+            let c = crossings(&w, detail * 2.0);
+            open += (o > 0) as usize;
+            double += (d > 0) as usize;
+            crossed += (!c.is_empty()) as usize;
+            if o > 0 || !c.is_empty() {
+                bad += 1;
+                if bad < 6 && var("SAY", 0) == 2 {
+                    let mut n: HashMap<(u32, u32), i32> = HashMap::new();
+                    w.tris.iter().flat_map(|t| [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])]).for_each(|e| *n.entry(e).or_default() += 1);
+                    for ((a, b), k) in n.iter().filter(|((a, b), k)| n.get(&(*b, *a)) != Some(k)).take(12) {
+                        println!("  {:?} -> {:?} {k}", w.points[*a as usize].map(|v| v / detail - 0.5), w.points[*b as usize].map(|v| v / detail - 0.5));
+                    }
+                }
+                if bad < 6 {
+                    println!("{name} {s}: {o} open, {} crossings, first {:?}\n{text}", c.len(), c.first().map(|c| [c.0, c.1].map(|t| w.tris[t].map(|v| w.points[v as usize]))));
+                }
+            }
+        }
+        println!("{name}: {cases} made, {refused} refused, {empty} empty, {open} open, {crossed} crossed, {double} with an edge used twice, {} triangles each", tris / cases as usize);
+    }
+    assert_eq!(bad, 0);
+}
+
+fn same(a: &Sculpted, b: &Sculpted) -> bool {
+    let bits = |s: &Sculpted| -> Vec<u64> {
+        let s = &s.source;
+        s.positions.iter().chain(&s.normals).flatten().chain(s.uvs.iter().flatten()).map(|v| v.to_bits()).collect()
+    };
+    a.source.indices == b.source.indices && a.source.faces == b.source.faces && bits(a) == bits(b)
+}
+
+#[test]
+fn a_small_edit_gives_the_mesh_of_a_whole_build() {
+    let (mut made_, mut used) = (0, 0);
+    for seed in var("SEED", 1)..var("SEED", 1) + var("CASES", 12) {
+        for kind in 0..SCULPTED.len() {
+            let mut kept = Kept::new(1 << 30);
+            // The same edits, one more each time, and then one less.
+            for count in [3, 4, 5, 4, 5] {
+                let s = read(&sculpted(kind, seed, count, 0.03));
+                let near = sculpt(&s, &mut kept, &mut Limits::default());
+                let whole = sculpt(&s, &mut Kept::default(), &mut Limits::default());
+                match (near, whole) {
+                    (Ok(a), Ok(b)) => assert!(same(&a, &b), "{} {seed} {count}", SCULPTED[kind]),
+                    (Err(a), Err(b)) => assert_eq!(a, b),
+                    _ => panic!("{} {seed} {count}: one of them fails", SCULPTED[kind]),
+                }
+                made_ += kept.made;
+                used += kept.used;
+            }
+        }
+    }
+    println!("{made_} blocks made of {used}");
+    assert!(made_ * 3 < used * 2);
+}
+
+fn figure(detail: f64, edits: &str) -> String {
+    format!(r#"{{"v":1,"root":"s","nodes":{{"s":{{"op":"sculpt","detail":{detail},"edits":[{edits}]}}}}}}"#)
+}
+
+/// Closed, without crossings, and of that volume.
+fn is_solid(text: &str, wanted: f64, within: f64) {
+    let m = made(text).unwrap_or_else(|e| panic!("{e}\n{text}"));
+    let w = weld(&m);
+    let (open, _) = edges(&w);
+    assert_eq!((open, crossings(&w, 0.1).len()), (0, 0), "{text}");
+    let v = volume(&w);
+    assert!((v - wanted).abs() <= within * wanted, "{v}, not {wanted}\n{text}");
+}
+
+#[test]
+fn forms_have_their_volume() {
+    let pi = std::f64::consts::PI;
+    for (edits, wanted, within) in [
+        (r#"{"op":"sphere","radius":0.5}"#, pi / 6.0, 0.005),
+        (r#"{"op":"sphere","radius":[0.5,0.2,0.3]}"#, 4.0 / 3.0 * pi * 0.03, 0.01),
+        (r#"{"op":"box","width":1,"height":0.8,"depth":0.6}"#, 0.48, 1e-3),
+        (r#"{"op":"box","width":0.973,"height":0.817,"depth":0.611,"rotation":[11,23,37]}"#, 0.973 * 0.817 * 0.611, 1e-3),
+        (r#"{"op":"cylinder","radius":0.4,"height":0.9}"#, pi * 0.16 * 0.9, 0.005),
+        (r#"{"op":"cylinder","radius":[0,0.4],"height":0.9}"#, pi * 0.16 * 0.3, 0.005),
+        (r#"{"op":"torus","radius":0.4,"thickness":0.1}"#, 2.0 * pi * pi * 0.4 * 0.01, 0.03),
+        (r#"{"op":"capsule","radius":0.2,"height":0.6}"#, pi * 0.04 * 0.6 + 4.0 / 3.0 * pi * 0.008, 0.02),
+        (r#"{"op":"extrude","path":{"rect":[0.5,0.7]},"depth":0.3}"#, 0.105, 1e-3),
+        // A sheet of a tenth of a triangle, and forms that touch along a side, an edge and at a point.
+        (r#"{"op":"box","width":1,"height":0.002,"depth":0.6}"#, 0.0012, 0.02),
+        (r#"{"op":"box","width":0.4,"height":0.4,"depth":0.4},{"op":"box","width":0.4,"height":0.4,"depth":0.4,"position":[0.4,0,0],"blend":0}"#, 0.128, 1e-3),
+        (r#"{"op":"box","width":0.4,"height":0.4,"depth":0.4},{"op":"box","width":0.4,"height":0.4,"depth":0.4,"position":[0.4,0.4,0],"blend":0}"#, 0.128, 0.01),
+        (r#"{"op":"box","width":0.4,"height":0.4,"depth":0.4},{"op":"box","width":0.4,"height":0.4,"depth":0.4,"position":[0.4,0.4,0.4],"blend":0}"#, 0.128, 0.01),
+        (r#"{"op":"box","width":0.4,"height":0.4,"depth":0.4},{"op":"box","width":0.4,"height":0.4,"depth":0.4}"#, 0.064, 1e-3),
+        // Cut right through, and by what has the same side.
+        (r#"{"op":"box","width":1,"height":1,"depth":1},{"op":"box","mode":"carve","width":0.5,"height":2,"depth":0.5}"#, 0.75, 1e-3),
+        (r#"{"op":"box","width":1,"height":1,"depth":1},{"op":"box","mode":"carve","width":0.5,"height":0.5,"depth":0.5,"position":[0.25,0.25,0.25]}"#, 0.875, 1e-3),
+        (r#"{"op":"box","width":1,"height":1,"depth":1},{"op":"box","mode":"keep","width":0.5,"height":0.5,"depth":3}"#, 0.25, 1e-3),
+    ] {
+        is_solid(&figure(0.04, edits), wanted, within);
+    }
+}
+
+#[test]
+fn a_blend_adds_no_more_than_its_fillet() {
+    // Two lengths, as the ends have more to them.
+    let of = |blend: f64, long: f64| {
+        let text = figure(0.02, &format!(r#"{{"op":"box","width":2,"height":0.4,"depth":{long}}},{{"op":"box","width":0.4,"height":1,"depth":{long},"position":[0,0.5,0],"blend":{blend}}}"#));
+        volume(&weld(&made(&text).unwrap()))
+    };
+    // A quarter circle takes (1 - pi / 4) of its square, on both sides.
+    for r in [0.05, 0.1, 0.2] {
+        let (more, wanted) = (of(r, 2.0) - of(r, 1.0) - of(0.0, 2.0) + of(0.0, 1.0), 2.0 * (1.0 - std::f64::consts::PI / 4.0) * r * r);
+        assert!((more / wanted - 1.0).abs() < 0.15, "{more} for {r}, not {wanted}");
+    }
+    // Where one goes on straight from the other, there is no corner to fill.
+    let rod = |blend: f64| {
+        let text = figure(0.02, &format!(r#"{{"op":"capsule","radius":0.2,"height":0.6}},{{"op":"capsule","radius":0.2,"height":0.6,"position":[0,0.5,0],"blend":{blend}}}"#));
+        volume(&weld(&made(&text).unwrap()))
+    };
+    assert!((rod(0.2) / rod(0.0) - 1.0).abs() < 0.01, "{} and {}", rod(0.2), rod(0.0));
+}
+
+#[test]
+fn nothing_is_left_or_there_never_was_anything() {
+    let empty = |edits: &str| assert!(made(&figure(0.05, edits)).unwrap().source.indices.is_empty(), "{edits}");
+    empty("");
+    empty(r#"{"op":"sphere","radius":0}"#);
+    empty(r#"{"op":"box","width":1,"height":0,"depth":1}"#);
+    empty(r#"{"op":"sphere","radius":0.3},{"op":"sphere","radius":0.5,"mode":"carve"}"#);
+    empty(r#"{"op":"sphere","radius":0.3,"mode":"carve"}"#);
+    empty(r#"{"op":"sphere","radius":0.3},{"op":"sphere","radius":0.3,"position":[2,0,0],"mode":"keep"}"#);
+    empty(r#"{"op":"group","edits":[]}"#);
+    let one = made(&figure(0.05, r#"{"op":"sphere","radius":0.3}"#)).unwrap();
+    let two = made(&figure(0.05, r#"{"op":"sphere","radius":0.3},{"op":"tube","points":[[0,0,0],[1,0,0]],"radius":0}"#)).unwrap();
+    assert!(same(&one, &two), "what has no size changes nothing");
+}
+
+#[test]
+fn what_cannot_be_read_says_where() {
+    for (edits, wanted) in [
+        (r#"{"op":"sphere","radius":1e300}"#, "radius"),
+        (r#"{"op":"sphere","radius":-1}"#, "radius"),
+        (r#"{"op":"sphere","radius":null}"#, "radius"),
+        (r#"{"op":"ball","radius":1}"#, "`sphere`"),
+        (r#"{"op":"sphere","radius":1,"colour":"red"}"#, "colour"),
+        (r#"{"op":"tube","points":[[0,0,0]],"radius":1}"#, "points"),
+        (r#"{"op":"tube","points":[[0,0,0],[1,0,0]],"radius":[1,2,3]}"#, "radius"),
+        (r#"{"op":"sphere","radius":1},{"op":"crease","name":"mouth","radius":0.1,"depth":0.1}"#, "edit 2 `mouth`"),
+        (r#"{"op":"sphere","radius":1},{"op":"stamp","width":1,"height":1,"depth":0.1,"picture":["12","1"]}"#, "picture"),
+        (r#"{"op":"group","name":"head","edits":[{"op":"sphere","name":"skull"}]}"#, "skull"),
+        (r#"{"op":"paint","position":[0,0,0],"radius":1}"#, "part"),
+    ] {
+        let e = Recipe::read(&figure(0.05, edits)).err().unwrap_or_else(|| panic!("{edits} is fine"));
+        println!("{}", e.iter().map(|i| i.message.clone()).collect::<Vec<_>>().join(" / "));
+        assert!(e.iter().any(|i| i.message.contains(wanted)), "{edits}: {e:?}");
+    }
+    for (edits, wanted) in [
+        (r#"{"op":"inflate","amount":0.1}"#, "nothing to work on"),
+        (r#"{"op":"sphere","radius":1},{"op":"sphere","name":"nose","radius":0.1,"position":[3,0,0],"onto":"front"}"#, "`nose`"),
+        (r#"{"op":"sphere","radius":1},{"op":"groove","name":"cut","points":[[8,0,0],[9,0,0]],"radius":0.1,"depth":0.1}"#, "`cut`"),
+    ] {
+        let e = made(&figure(0.05, edits)).err().unwrap_or_else(|| panic!("{edits} is fine"));
+        assert!(e.contains(wanted), "{edits}: {e}");
+    }
+}
+
+/// Whatever is asked ends soon, in a mesh or in words.
+#[test]
+fn too_much_is_told_in_time() {
+    let from = std::time::Instant::now();
+    for (detail, edits) in [
+        (1e-6, r#"{"op":"sphere","radius":1}"#.to_string()),
+        (1e-3, r#"{"op":"sphere","radius":1000000}"#.into()),
+        (0.004, r#"{"op":"box","width":3,"height":3,"depth":3}"#.into()),
+        (0.01, vec![r#"{"op":"sphere","radius":1,"position":[0.01,0,0],"blend":0.5}"#; 4000].join(",")),
+        (0.02, vec![r#"{"op":"sphere","radius":1},{"op":"noise","size":0.0001,"amount":0.5,"octaves":8}"#; 200].join(",")),
+        (0.02, r#"{"op":"sphere","radius":1},"#.to_string() + &vec![r#"{"op":"pull","position":[0,0,0],"radius":2,"by":[1,0,0]}"#; 500].join(",")),
+        (0.02, r#"{"op":"sphere","radius":1},"#.to_string() + &vec![r#"{"op":"groove","points":[[-1,0,0],[0,1,0],[1,0,0]],"onto":"front","radius":0.5,"depth":0.1}"#; 500].join(",")),
+    ] {
+        let t = std::time::Instant::now();
+        let m = made(&figure(detail, &edits));
+        println!("{detail} {}: {:?} in {:?}", &edits[..60.min(edits.len())], m.map(|m| m.source.indices.len() / 3), t.elapsed());
+        assert!(t.elapsed().as_secs() < 20, "{}", &edits[..200.min(edits.len())]);
+    }
+    println!("{:?}", from.elapsed());
+}
+
+#[test]
+fn laid_on_the_nearest_place_it_follows_the_surface() {
+    // Drawn far from it, and still half in it all the way round.
+    let text = figure(0.02, r#"{"op":"sphere","radius":[0.5,0.3,0.4]},{"op":"tube","points":[[0.9,0,0],[0,0,0.9],[-0.9,0,0],[0,0,-0.9]],"closed":true,"radius":0.03,"onto":"nearest","blend":0,"part":"belt"}"#);
+    let m = made(&text).unwrap();
+    let belt = m.parts.iter().position(|p| p.as_deref() == Some("belt")).unwrap() as u16;
+    let (run, end) = m.source.faces.iter().enumerate().find(|f| f.1.1 == belt).map(|(i, f)| (f.0 as usize, m.source.faces.get(i + 1).map_or(m.source.indices.len() / 3, |n| n.0 as usize))).unwrap();
+    let mut around = [false; 36];
+    for i in &m.source.indices[3 * run..3 * end] {
+        let p = m.source.positions[*i as usize];
+        assert!(p[1].abs() < 0.035, "{p:?}");
+        let out = ((p[0] / 0.5).powi(2) + (p[2] / 0.4).powi(2) + (p[1] / 0.3).powi(2)).sqrt();
+        assert!((0.99..1.1).contains(&out), "{p:?} is {out} out");
+        around[((p[2].atan2(p[0]).to_degrees() + 180.0) / 10.0) as usize % 36] = true;
+    }
+    assert_eq!(around, [true; 36]);
+}
+
+#[test]
+fn a_line_that_gets_narrower_runs_out() {
+    let top = |x: f64| {
+        let m = made(&figure(0.02, r#"{"op":"box","width":2,"height":0.4,"depth":1},{"op":"inflate","points":[[-0.8,0.2,0],[0.8,0.2,0]],"radius":[0.2,0],"amount":0.1}"#)).unwrap();
+        let near = m.source.positions.iter().filter(|p| (p[0] - x).abs() < 0.02 && p[2].abs() < 0.02);
+        near.map(|p| p[1]).fold(0.0, f64::max) - 0.2
+    };
+    let [a, b, c] = [-0.7, 0.0, 0.7].map(top);
+    assert!((a - 0.067).abs() < 0.005 && (b / a - 0.54).abs() < 0.04 && c < 0.012, "{a} {b} {c}");
+}
+
+#[test]
+fn noise_follows_its_line_and_both_sides_are_alike() {
+    let of = |points: &str| {
+        let text = r#"{"v":1,"root":"s","nodes":{"s":{"op":"sculpt","symmetry":"x","detail":0.02,"edits":[{"op":"box","width":2,"height":0.4,"depth":2},{"op":"noise","points":POINTS,"radius":[0.9,0.9],"size":[0.12,3],"amount":0.06,"octaves":1}]}}}"#;
+        made(&text.replace("POINTS", points)).unwrap().source.positions
+    };
+    let height = |m: &Vec<D3>, x: f64, z: f64| m.iter().filter(|p| (p[0] - x).abs() < 0.015 && (p[2] - z).abs() < 0.015).map(|p| p[1]).fold(0.0, f64::max);
+    let rough = |m: &Vec<D3>, at: &dyn Fn(f64) -> (f64, f64)| {
+        let h: Vec<f64> = (0..12).map(|i| at(i as f64 * 0.04)).map(|(x, z)| height(m, x, z)).collect();
+        h.iter().fold(0.0, |a, b| b.max(a)) - h.iter().fold(9.0, |a, b| b.min(a))
+    };
+    let m = of("[[0.5,0.2,-1],[0.5,0.2,1]]");
+    let (along, across) = (rough(&m, &|v| (0.5, v - 0.2)), rough(&m, &|v| (0.3 + v, 0.0)));
+    assert!(across > 0.03 && along < 0.3 * across, "{along} along, {across} across");
+    for (x, z) in [(0.3, 0.1), (0.5, -0.2), (0.62, 0.3)] {
+        assert!((height(&m, x, z) - height(&m, -x, z)).abs() < 0.004, "at {x} {z}");
+    }
+}
+
+#[test]
+fn parts_meet_in_a_line_without_teeth() {
+    let m = made(&figure(0.03, r#"{"op":"sphere","radius":0.5,"part":"a"},{"op":"sphere","radius":0.3,"position":[0.5,0,0],"blend":0,"part":"b"}"#)).unwrap();
+    // The seam is a circle at the x where both spheres are.
+    let seam = (0.25 - 0.09 + 0.25) / 1.0;
+    for (n, f) in m.source.faces.iter().enumerate() {
+        let end = m.source.faces.get(n + 1).map_or(m.source.indices.len() / 3, |f| f.0 as usize);
+        let is_a = m.parts[f.1 as usize].as_deref() == Some("a");
+        for i in &m.source.indices[3 * f.0 as usize..3 * end] {
+            let x = m.source.positions[*i as usize][0];
+            assert!(if is_a { x < seam + 0.004 } else { x > seam - 0.004 }, "{is_a} at {x}, past {seam}");
+        }
+    }
+}
+
+#[test]
+fn without_a_detail_it_is_as_fine_as_it_can_be_made() {
+    let sheets: Vec<String> = (0..60).map(|i| format!(r#"{{"op":"box","width":2,"height":0.004,"depth":2,"position":[0,{},0]}}"#, i as f64 * 0.03)).collect();
+    let of = |detail: &str| made(&format!(r#"{{"v":1,"root":"s","nodes":{{"s":{{"op":"sculpt",{detail}"edits":[{}]}}}}}}"#, sheets.join(",")));
+    assert!(of("\"detail\":0.02,").is_err(), "said outright, it is not changed");
+    assert!(!of("").unwrap().source.indices.is_empty());
+}
+
+#[test]
+fn what_spreads_stays_whole() {
+    for amount in [-1.0, -0.5, 0.9] {
+        for at in ["[0.5,0,0]", "[0.45,0.1,0]", "[0.35,0.35,0]"] {
+            let text = figure(0.03, &format!(r#"{{"op":"sphere","radius":0.5}},{{"op":"pinch","position":{at},"radius":0.4,"amount":{amount}}}"#));
+            let w = weld(&made(&text).unwrap());
+            assert_eq!((edges(&w).0, crossings(&w, 0.1).len()), (0, 0), "{text}");
+        }
+    }
+}
+
+/// Every other step takes a sculpture as it takes any solid.
+#[test]
+fn sculptures_go_through_the_other_steps() {
+    let (mut told, mut n) = (0, 0);
+    for seed in var("SEED", 1)..var("SEED", 1) + var("CASES", 12) {
+        for kind in 0..SCULPTED.len() {
+            let text = sculpted(kind, seed, 2 + (seed % 6) as u32, 0.05);
+            let own = text.trim_end().strip_suffix("}}").unwrap();
+            for (op, step) in [
+                ("union", r#"{"op":"union","of":["s","box"]}"#),
+                ("subtract", r#"{"op":"subtract","from":"s","cut":["box"]}"#),
+                ("from a box", r#"{"op":"subtract","from":"box","cut":["s"]}"#),
+                ("intersect", r#"{"op":"intersect","of":["s","ball"]}"#),
+                ("simplify", r#"{"op":"simplify","of":"s","error":0.002}"#),
+                ("cut and eased", r#"{"op":"bevel","of":"cut","width":0.01,"angle":60}"#),
+            ] {
+                let more = r#""box":{"op":"box","width":0.31,"height":0.5,"depth":1.7,"position":[0.13,0.07,0.01],"rotation":[0,0,20]},"ball":{"op":"sphere","radius":0.33},"cut":{"op":"subtract","from":"s","cut":["box"]}"#;
+                let text = format!(r#"{own},{more},"last":{step}}}}}"#).replacen(r#""root":"s""#, r#""root":"last""#, 1);
+                n += 1;
+                match ms_model::build(&text) {
+                    Ok(b) => {
+                        let m = &b.mesh;
+                        let mut of: HashMap<[u32; 3], u32> = HashMap::new();
+                        let ids: Vec<u32> = m.positions.iter().map(|p| { let next = of.len() as u32; *of.entry(p.map(|v| (v + 0.0).to_bits())).or_insert(next) }).collect();
+                        let mut count: HashMap<(u32, u32), i32> = HashMap::new();
+                        for t in m.indices.chunks_exact(3) {
+                            let t = [ids[t[0] as usize], ids[t[1] as usize], ids[t[2] as usize]];
+                            if t[0] != t[1] && t[1] != t[2] && t[2] != t[0] {
+                                (0..3).for_each(|k| *count.entry((t[k], t[(k + 1) % 3])).or_default() += 1);
+                            }
+                        }
+                        let open = count.iter().filter(|((a, b), k)| count.get(&(*b, *a)) != Some(k)).count();
+                        assert_eq!(open, 0, "{op}\n{text}");
+                    }
+                    Err(e) => {
+                        if var("SAY", 0) == 1 {
+                            println!("{op} {kind} {seed}: {e:?}");
+                        }
+                        told += 1;
+                    }
+                }
+            }
+        }
+    }
+    println!("{n} made, {told} refused");
+    assert!(told * 5 < n, "{told} of {n}");
+}

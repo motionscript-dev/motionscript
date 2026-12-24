@@ -240,6 +240,16 @@ impl Bounds {
         (0..3).fold(0, |a, b| if wide(b) > wide(a) { b } else { a })
     }
 
+    pub fn grow(&mut self, by: f64) {
+        self.lo = self.lo.map(|v| v - by);
+        self.hi = self.hi.map(|v| v + by);
+    }
+
+    /// Around it, as its middle and radius.
+    pub fn ball(&self) -> (D3, f64) {
+        (lerp(self.lo, self.hi, 0.5), len(sub(self.hi, self.lo)) / 2.0)
+    }
+
     pub fn size(&self) -> f64 {
         if self.is_empty() { 0.0 } else { len(sub(self.hi, self.lo)) }
     }
@@ -269,7 +279,7 @@ mod tests {
         assert!((0..9).all(|i| (f.m[i / 3][i % 3] - want.m[i / 3][i % 3]).abs() < 1e-12));
     }
 
-    /// The whole crate keeps to the door above.
+    /// This crate and the modeler keep to the door above.
     #[test]
     fn no_platform_trigonometry() {
         fn walk(dir: &std::path::Path, bad: &mut Vec<String>) {
@@ -287,7 +297,9 @@ mod tests {
             }
         }
         let mut bad = Vec::new();
-        walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut bad);
+        for name in ["solid", "model"] {
+            walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(name).join("src"), &mut bad);
+        }
         assert!(bad.is_empty(), "these differ between WASM and native: {bad:?}");
     }
 }

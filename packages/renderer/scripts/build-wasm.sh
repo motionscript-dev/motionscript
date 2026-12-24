@@ -11,9 +11,7 @@ fi
 . scripts/wasm-env.sh
 cargo build --locked -p ms-renderer --target wasm32-unknown-unknown --release
 wasm-bindgen --target web --remove-name-section --remove-producers-section --out-dir web/pkg target/wasm32-unknown-unknown/release/ms_renderer.wasm
-# Smaller by a fifth than with the workspace's `opt-level = 3`, and a third slower. Whatever has WebGPU has SIMD.
-cargo rustc --locked --release -p ms-model --lib --crate-type cdylib --target wasm32-unknown-unknown --no-default-features --features wasm -- \
-  -C strip=symbols -C opt-level=s -C llvm-args=-inline-threshold=10 -C target-feature=+simd128
+sh scripts/build-model-wasm.sh wasm
 cp target/wasm32-unknown-unknown/release/ms_model.wasm web/pkg/ms_model.wasm
 for f in ms_renderer_bg ms_model; do
   printf '%s.wasm: %s bytes raw, %s bytes gzip -9\n' "$f" "$(wc -c < "web/pkg/$f.wasm" | tr -d ' ')" "$(gzip -9 -c "web/pkg/$f.wasm" | wc -c | tr -d ' ')"

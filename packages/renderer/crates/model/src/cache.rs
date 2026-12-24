@@ -47,15 +47,17 @@ pub struct Cache {
     room: usize,
     most: usize,
     now: u64,
+    /// What changes with a stroke is smaller than a step.
+    pub sculpts: crate::sculpt::Kept,
     /// Pieces taken from it and pieces made anew.
     pub found: usize,
     pub missed: usize,
 }
 
 impl Cache {
-    /// Holds about so many bytes.
+    /// Holds about so many bytes, and as many again of what is sculpted.
     pub fn new(most: usize) -> Cache {
-        Cache { kept: FastMap::default(), room: 0, most, now: 0, found: 0, missed: 0 }
+        Cache { kept: FastMap::default(), room: 0, most, now: 0, sculpts: crate::sculpt::Kept::new(most), found: 0, missed: 0 }
     }
 
     pub fn room(&self) -> usize {

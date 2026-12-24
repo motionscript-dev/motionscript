@@ -1,0 +1,10 @@
+[package]
+name = "ms-solid"
+version = "0.0.1"
+edition = "2024"
+publish = false
+description = "What the modeler spends its time in: exact booleans, and surfaces out of distance fields (no GPU)."
+license = "Apache-2.0"
+
+[dependencies]
+libm = "0.2"

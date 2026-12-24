@@ -12,12 +12,13 @@ use crate::detail::surface::{Corner, Corners, Looks, Style};
 use crate::detail::surface::Surface;
 #[cfg(feature = "boolean")]
 use crate::cache::{Cache, Cost, Costs, Key, Made};
+use crate::decimal::{decimal, short};
 use crate::fast::{FastMap, Fnv, sort_ids};
 use crate::fields::Issue;
 use crate::math::*;
 use crate::recipe::{Copy, Look, Op, Recipe, Step, Uv};
-use crate::shapes::{Body, Source};
-use crate::solid::Solid;
+use crate::shapes::Source;
+use crate::solid::{Body, Solid};
 use std::cell::OnceCell;
 use std::rc::Rc;
 
@@ -29,6 +30,8 @@ pub struct Shaped {
     pub open: Option<&'static str>,
     /// Of what a detail step made. `Body::faces` are numbers into it.
     pub styles: Vec<Style>,
+    /// Its source is how it is drawn, though it has styles.
+    whole: bool,
     body: OnceCell<Body>,
     drawn: OnceCell<Source>,
 }
@@ -41,26 +44,29 @@ impl Shaped {
     #[cfg(feature = "boolean")]
     fn of(s: Surface) -> Shaped {
         let bounds = Bounds::of(&s.body.points);
-        Shaped { bounds, open: s.open, styles: s.styles, source: s.source, body: OnceCell::from(s.body), drawn: OnceCell::new() }
+        Shaped { bounds, open: s.open, styles: s.styles, whole: false, source: s.source, body: OnceCell::from(s.body), drawn: OnceCell::new() }
     }
 
     /// Bytes it holds, roughly, once it is drawn too.
     #[cfg(feature = "boolean")]
     pub(crate) fn room(&self) -> usize {
-        let (corner, body) = (size_of::<D3>() * 2 + size_of::<D2>(), self.body());
-        2 * self.source.positions.len() * corner + body.tris.len() * 28 + body.points.len() * size_of::<D3>() + body.normals.len() * 31
+        let (corners, tris) = (self.source.positions.len(), self.source.indices.len() / 3);
+        let corner = size_of::<D3>() * 2 + size_of::<D2>();
+        // What wasn't asked for as a body may be yet, and one without a flat face takes most.
+        let (tris, points, facets) = self.body.get().map_or((tris, corners, tris), |b| (b.tris.len(), b.points.len(), b.normals.len()));
+        2 * corners * corner + tris * 28 + points * size_of::<D3>() + facets * 31
     }
 
     /// Its vertices as they are drawn. A detail step's facets only say how their triangles look.
     pub fn drawn(&self) -> &Source {
-        if self.styles.is_empty() { &self.source } else { self.drawn.get_or_init(|| draw(&self.source, self.body(), self.styles.len())) }
+        if self.styles.is_empty() || self.whole { &self.source } else { self.drawn.get_or_init(|| draw(&self.source, self.body(), self.styles.len())) }
     }
 
     /// The same with its styles' parts under other numbers.
     #[cfg(feature = "boolean")]
     fn with_parts(&self, parts: &[Option<u32>]) -> Shaped {
         let styles = self.styles.iter().zip(parts).map(|(s, p)| Style { part: *p, ..*s }).collect();
-        Shaped { source: self.source.clone(), bounds: self.bounds, open: self.open, styles, body: self.body.clone(), drawn: self.drawn.clone() }
+        Shaped { source: self.source.clone(), bounds: self.bounds, open: self.open, whole: self.whole, styles, body: self.body.clone(), drawn: self.drawn.clone() }
     }
 
     /// Whether its steps have said all there is to say about how it looks.
@@ -276,7 +282,7 @@ struct Maker<'a> {
     shapes: Vec<Rc<Shaped>>,
     shape_of: FastMap<usize, usize>,
     parts: Vec<String>,
-    part_of: FastMap<&'a str, u32>,
+    part_of: FastMap<String, u32>,
     faces: FastMap<usize, Vec<(u8, u32)>>,
     spaces: Vec<Space>,
     space_of: FastMap<usize, usize>,
@@ -360,6 +366,11 @@ pub fn make_with<'a>(recipe: &'a Recipe, #[cfg(feature = "boolean")] cache: Opti
         });
     }
     let leaves = std::mem::take(&mut m.spaces[root].leaves);
+    // What a sculpture comes to isn't known before it is made.
+    let count: usize = pieces.iter().map(|p| if let Piece::Whole(l) = p { m.shapes[leaves[*l].shape].source.indices.len() / 3 } else { 0 }).sum();
+    if count > MOST_DRAWN {
+        return Err(Issue { step: None, message: format!("the model comes to {count} triangles, and the most is {MOST_DRAWN}; use fewer copies, or a larger `detail` in a `sculpt`") });
+    }
     pieces.retain(|p| !matches!(p, Piece::Cut(s) if s.solid.tris.is_empty()));
     if pieces.is_empty() {
         m.notes.push(Issue { step: Some(recipe.root().name.clone()), message: "nothing is left of the model; check where its parts are, and for a size, scale or count of 0".into() });
@@ -381,6 +392,7 @@ pub fn make_with<'a>(recipe: &'a Recipe, #[cfg(feature = "boolean")] cache: Opti
 /// Triangles a detail step may make.
 #[cfg(feature = "boolean")]
 pub const MOST_WORKED: u64 = 2_000_000;
+const MOST_DRAWN: usize = 8_000_000;
 /// The most and, for what scales come to, the least a model may reach. Vertices are drawn in 32 bits.
 const FARTHEST: f64 = 1e9;
 
@@ -391,7 +403,7 @@ const MOST_MADE: usize = 8_000_000;
 fn grid_step(size: f64) -> f64 {
     let least = size / (crate::exact::LIMIT as f64 * 0.98);
     (-30..10)
-        .flat_map(|k| [1, 2, 5].map(|m| format!("{m}e{k}").parse().unwrap_or(1.0)))
+        .flat_map(|k| [1, 2, 5].map(|m| decimal(m, k)))
         .find(|u: &f64| *u >= least)
         .unwrap_or(1e10)
 }
@@ -453,8 +465,8 @@ impl<'a> Maker<'a> {
         self.issue(step, "too many shapes to lay out, counting them again in every step that repeats, joins or cuts them; use fewer copies, or cut each part before it is repeated")
     }
 
-    fn part(&mut self, name: &'a str) -> u32 {
-        *self.part_of.entry(name).or_insert_with(|| {
+    fn part(&mut self, name: &str) -> u32 {
+        *self.part_of.entry(name.into()).or_insert_with(|| {
             self.parts.push(name.into());
             self.parts.len() as u32 - 1
         })
@@ -464,10 +476,20 @@ impl<'a> Maker<'a> {
         if let Some(s) = self.shape_of.get(&step) {
             return Ok(*s);
         }
-        let Op::Shape(shape) = &self.recipe.steps[step].op else { unreachable!() };
+        let recipe = self.recipe;
+        let shape = match &recipe.steps[step].op {
+            Op::Shape(shape) => shape,
+            #[cfg(feature = "boolean")]
+            Op::Sculpt(s) => {
+                let made = self.sculpted(step, s)?;
+                self.shape_of.insert(step, made);
+                return Ok(made);
+            }
+            _ => return Err(self.issue(step, "this build only has plain shapes, and this is a `sculpt`")),
+        };
         let source = shape.source().map_err(|e| self.issue(step, e))?;
         let bounds = Bounds::of(&source.positions);
-        self.shapes.push(Rc::new(Shaped { source, bounds, open: shape.open(), styles: Vec::new(), body: OnceCell::new(), drawn: OnceCell::new() }));
+        self.shapes.push(Rc::new(Shaped { source, bounds, open: shape.open(), styles: Vec::new(), whole: true, body: OnceCell::new(), drawn: OnceCell::new() }));
         self.shape_of.insert(step, self.shapes.len() - 1);
         Ok(self.shapes.len() - 1)
     }
@@ -481,7 +503,7 @@ impl<'a> Maker<'a> {
             let long = len(place.column(i));
             if !(1.0 / FARTHEST..=FARTHEST).contains(&long) {
                 let least = 1.0 / FARTHEST;
-                return Err(self.issue(step, format!("its `scale` and those of the steps it is in come to {}; together they must stay between {least} and {FARTHEST}", long as f32)));
+                return Err(self.issue(step, format!("its `scale` and those of the steps it is in come to {}; together they must stay between {least} and {FARTHEST}", short(long))));
             }
         }
         Ok(())
@@ -523,7 +545,7 @@ impl<'a> Maker<'a> {
         }
         let far = item.bounds.lo.iter().chain(&item.bounds.hi).fold(0.0, |m: f64, v| m.max(v.abs()));
         if !item.bounds.is_empty() && !(far <= FARTHEST) {
-            return Err(self.issue(step, format!("it reaches {} from the origin, and the most is {FARTHEST}", far as f32)));
+            return Err(self.issue(step, format!("it reaches {} from the origin, and the most is {FARTHEST}", short(far))));
         }
         Ok(item)
     }
@@ -539,7 +561,7 @@ impl<'a> Maker<'a> {
         let own = self.seen(&s.look, &place);
         let look = own.or(&outer);
         Ok(match &s.op {
-            Op::Shape(_) => {
+            Op::Shape(_) | Op::Sculpt(_) => {
                 if !s.look.faces.is_empty() && !self.faces.contains_key(&step) {
                     let named = s.look.faces.iter().map(|(f, p)| (*f, self.part(p))).collect();
                     self.faces.insert(step, named);
@@ -1097,10 +1119,40 @@ mod cutting {
                 if !std::mem::replace(&mut seen[i], true) {
                     let s = &self.recipe.steps[i];
                     names.extend(s.look.part.iter().chain(s.look.faces.iter().map(|f| &f.1)).cloned());
+                    if let Op::Sculpt(s) = &s.op {
+                        names.extend(s.parts().into_iter().cloned());
+                    }
                     next.extend(s.op.uses());
                 }
             }
             names
+        }
+
+        pub(super) fn sculpted(&mut self, step: usize, s: &crate::sculpt::Sculpt) -> Result<usize, Issue> {
+            let key = (self.recipe.steps[step].hash, 0, usize::MAX, 0);
+            if let Some(Made::Worked(shaped, parts, _)) = self.kept(key) {
+                let now: Vec<Option<u32>> = parts.iter().map(|p| p.as_ref().map(|p| self.part(p))).collect();
+                self.push_with(shaped, &now);
+                return Ok(self.shapes.len() - 1);
+            }
+            self.making.push(Costs::default());
+            let before = self.taken();
+            let mut own = crate::sculpt::Kept::default();
+            let kept = self.cache.as_mut().map_or(&mut own, |c| &mut c.sculpts);
+            let made = crate::sculpt::sculpt(s, kept, &mut self.limits).map_err(|e| self.issue(step, e))?;
+            let styles = made.parts.iter().map(|p| Style { part: p.as_ref().map(|p| self.part(p)), ..Style::default() }).collect();
+            let bounds = Bounds::of(&made.source.positions);
+            let shaped = Rc::new(Shaped { source: made.source, bounds, open: None, whole: true, styles, body: OnceCell::new(), drawn: OnceCell::new() });
+            self.shapes.push(shaped.clone());
+            let notes = made.notes.into_iter().map(|n| (step, n)).collect();
+            // One that had to do with less than it wanted may come out better another time.
+            self.keep(key, before, notes, (!made.short).then(|| Made::Worked(shaped, Rc::new(made.parts), Affine::HOME)));
+            Ok(self.shapes.len() - 1)
+        }
+
+        fn push_with(&mut self, shaped: Rc<Shaped>, parts: &[Option<u32>]) {
+            let same = shaped.styles.iter().map(|s| s.part).eq(parts.iter().copied());
+            self.shapes.push(if same { shaped } else { Rc::new(shaped.with_parts(parts)) });
         }
 
         fn worked(&mut self, step: usize, how: &Detail, faces: &[(u8, u32)], bounds: Bounds, space: usize, piece: usize) -> Result<(usize, Affine), Issue> {
@@ -1119,8 +1171,7 @@ mod cutting {
             }
             if let Some(Made::Worked(shaped, parts, frame)) = self.kept(kept) {
                 let now: Vec<Option<u32>> = parts.iter().map(|p| p.as_ref().and_then(|p| self.parts.iter().position(|q| q == p)).map(|p| p as u32)).collect();
-                let same = shaped.styles.iter().map(|s| s.part).eq(now.iter().copied());
-                self.shapes.push(if same { shaped } else { Rc::new(shaped.with_parts(&now)) });
+                self.push_with(shaped, &now);
                 let out = (self.shapes.len() - 1, frame);
                 self.worked.insert((step, space, piece), out);
                 return Ok(out);
@@ -1155,9 +1206,11 @@ mod cutting {
         /// What an earlier model left, if there is still room for all it took.
         fn kept(&mut self, key: Key) -> Option<Made> {
             let (made, costs) = self.cache.as_mut()?.get(&key)?;
-            let mut new: Vec<(&Key, &Rc<Cost>)> = costs.iter().filter(|c| !self.counted.contains_key(c.0)).collect();
+            let new: Vec<(&Key, &Rc<Cost>)> = costs.iter().filter(|c| !self.counted.contains_key(c.0)).collect();
+            let mut order: Vec<u32> = (0..new.len() as u32).collect();
             // One after the other, as if they were made now. Their order is by chance, so what they say is sorted.
-            new.sort_by_key(|c| c.0);
+            sort_ids(&mut order, &mut |a, b| new[a as usize].0.cmp(new[b as usize].0));
+            let new: Vec<_> = order.iter().map(|i| new[*i as usize]).collect();
             let mut all = Cost::default();
             for (_, c) in &new {
                 (all.work, all.room, all.tris) = (all.work + c.work, all.room + c.room, all.tris + c.tris);

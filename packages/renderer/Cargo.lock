@@ -407,6 +407,7 @@ version = "0.0.1"
 dependencies = [
  "glam",
  "libm",
+ "ms-solid",
 ]
 
 [[package]]
@@ -441,6 +442,13 @@ dependencies = [
  "wasm-bindgen-futures",
  "web-sys",
  "wgpu",
+]
+
+[[package]]
+name = "ms-solid"
+version = "0.0.1"
+dependencies = [
+ "libm",
 ]
 
 [[package]]

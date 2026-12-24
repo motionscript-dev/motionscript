@@ -21,6 +21,7 @@ wasm = ["boolean"]
 
 [dependencies]
 libm = "0.2"
+ms-solid = { path = "../solid" }
 
 [dev-dependencies]
 glam = { version = "0.30", default-features = false, features = ["std"] }
@@ -55,4 +56,8 @@ required-features = ["cases"]
 
 [[test]]
 name = "same"
+required-features = ["cases"]
+
+[[test]]
+name = "sculpt"
 required-features = ["cases"]

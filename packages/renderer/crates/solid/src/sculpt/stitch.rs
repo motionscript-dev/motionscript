@@ -1,0 +1,661 @@
+//! From edits to one closed mesh: finds the blocks the surface is in, makes those that aren't kept, and joins them.
+
+use super::blocks::*;
+use super::field::{Act, Acts, List, Live, Warp, What};
+use crate::boolean::Limits;
+use crate::fast::{FastMap, Fnv, sort_by_number, sort_numbers};
+use crate::math::*;
+use std::rc::Rc;
+
+/// What is worth keeping from one build to the next: blocks by all that is in them, and places on the surface. Each with
+/// the turn it was last used in.
+pub struct Kept {
+    blocks: FastMap<u128, (Rc<Block>, u32)>,
+    pub places: FastMap<u128, (Laid, u32)>,
+    pub turn: u32,
+    most: usize,
+    /// How many were made and how many are in use, for tests and reports.
+    pub made: usize,
+    pub used: usize,
+}
+
+impl Default for Kept {
+    fn default() -> Kept {
+        Kept::new(0)
+    }
+}
+
+impl Kept {
+    /// Holds about so many bytes between builds.
+    pub fn new(most: usize) -> Kept {
+        Kept { blocks: FastMap::default(), places: FastMap::default(), turn: 0, most, made: 0, used: 0 }
+    }
+
+    /// Bytes it holds.
+    pub fn room(&self) -> usize {
+        self.blocks.values().map(|b| b.0.room() + 48).sum::<usize>() + self.places.len() * 100
+    }
+
+    /// Lets go of what was used longest ago.
+    fn settle(&mut self) {
+        let mut turns: Vec<(u32, usize)> = self.blocks.values().map(|b| (b.1, b.0.room() + 48)).chain(self.places.values().map(|p| (p.1, 100))).collect();
+        let mut room: usize = turns.iter().map(|t| t.1).sum();
+        if room <= self.most {
+            return;
+        }
+        sort_by_number(&mut turns, |t| t.0 as f64);
+        let mut last = 0;
+        for (turn, r) in turns {
+            if room <= self.most && turn != last {
+                break;
+            }
+            (last, room) = (turn, room - r);
+        }
+        self.places = std::mem::take(&mut self.places).into_iter().filter(|p| p.1.1 > last).collect();
+        self.blocks = std::mem::take(&mut self.blocks).into_iter().filter(|b| b.1.1 > last).collect();
+    }
+}
+
+/// Edits in their places.
+pub struct Placed {
+    pub acts: Vec<Act>,
+    /// The first is for what has no name of its own.
+    pub parts: Vec<Option<String>>,
+    /// How large a cell of the grid is.
+    pub cell: f64,
+    pub bounds: Bounds,
+    pub notes: Vec<String>,
+    pub cost: u64,
+}
+
+/// A point on the surface, and the way out of it.
+pub type Laid = (D3, D3);
+
+/// Adds to a hash that stands for a list so far.
+pub fn on(before: u128, by: u128) -> u128 {
+    (before.rotate_left(59) ^ by).wrapping_mul(0x9e37_79b9_7f4a_7c15_f39c_c060_5ced_c835)
+}
+
+/// Triangles by corner, sharing those that look the same.
+#[derive(Default)]
+pub struct Corners {
+    pub positions: Vec<D3>,
+    pub normals: Vec<D3>,
+    pub uvs: Vec<D2>,
+    pub indices: Vec<u32>,
+    /// Runs of triangles: the first one, and its part.
+    pub faces: Vec<(u32, u16)>,
+}
+
+pub struct Made {
+    pub mesh: Corners,
+    pub parts: Vec<Option<String>>,
+    pub notes: Vec<String>,
+    /// Its seams are coarser than they should be, for want of budget.
+    pub short: bool,
+}
+
+struct Leaf {
+    lo: I3,
+    level: u8,
+    list: List,
+}
+
+/// Steps of the grid along a block of that level.
+fn wide(level: u8) -> i32 {
+    step(level) * CELLS as i32
+}
+
+const FINEST: u8 = 3;
+/// Bytes and work for a block, before it is made.
+const ROOM: usize = 24_000;
+const MOST_TRIANGLES: usize = 2_000_000;
+
+struct Search<'a> {
+    acts: &'a [Act],
+    grid: Grid,
+    leaves: Vec<Leaf>,
+    cost: u64,
+    most: u64,
+    room: usize,
+    /// How many times finer it is, in halves, where forms flow into each other in less than the grid can show.
+    seams: u8,
+}
+
+/// What one costs that takes about a second, which is for how fine one gets by itself.
+pub const USUAL: u64 = 750_000_000;
+
+/// More blocks than this are not made for the sake of narrow seams.
+const SEAMED: usize = 4000;
+
+fn finest(acts: &[Act], list: &List, cell: f64, seams: u8) -> u8 {
+    let seam = (0..seams).find(|l| cell / step_of(*l) <= 0.51 * list.seam).unwrap_or(seams);
+    list.live
+        .iter()
+        .filter(|l| l.shows)
+        .map(|l| {
+            let act = &acts[l.act as usize];
+            match (&act.what, &l.inner) {
+                (What::Group { acts, places, .. }, Some(inner)) => act.level.max(finest(acts, inner, cell / places[0].scale[0], seams)),
+                _ => act.level,
+            }
+        })
+        .fold(seam, u8::max)
+}
+
+fn step_of(level: u8) -> f64 {
+    (1u32 << level) as f64
+}
+
+/// What a list takes at a point, where a plain form takes 1.
+fn weight(acts: &[Act], list: &List) -> u64 {
+    let of = |l: &Live| {
+        let pieces = 1 + (l.range.1 - l.range.0) as u64 / 2;
+        match (&acts[l.act as usize].what, &l.inner) {
+            (What::Group { acts, .. }, Some(inner)) => 1 + weight(acts, inner),
+            (What::Noise { octaves, .. }, _) => pieces + 3 * *octaves as u64,
+            (What::Warp { warp: Warp::Pull { steps, .. }, .. }, _) => pieces * (1 + *steps as u64),
+            _ => pieces,
+        }
+    };
+    list.live.iter().map(of).sum()
+}
+
+impl Search<'_> {
+    /// In a cube of the grid.
+    fn cube(&mut self, among: Option<&List>, lo: I3, wide_: i32) -> Result<(), String> {
+        let unit = self.grid.cell / 8.0;
+        let half = wide_ as f64 / 2.0 * unit;
+        let c = add(self.grid.at(lo), [half; 3]);
+        let (list, span) = Acts(self.acts).near(among, c, half * 1.7320508076, [2.0 * self.grid.cell; 2], &mut self.cost);
+        if span.0 > 0.0 || span.1 < -1e-3 * self.grid.cell {
+            return Ok(());
+        }
+        if self.cost > self.most {
+            return Err(TOO_MUCH.into());
+        }
+        let level = (0..=FINEST).find(|l| wide(*l) == wide_);
+        if let Some(level) = level
+            && (level == FINEST || finest(self.acts, &list, self.grid.cell, self.seams) <= level)
+        {
+            self.cost += SAMPLES * (1 + weight(self.acts, &list));
+            self.leaves.push(Leaf { lo, level, list });
+            if self.leaves.len() * ROOM > self.room {
+                return Err(format!("it comes to more than {MOST_TRIANGLES} triangles; make `detail` larger than {}, or say it only on the edits that need it", self.grid.cell));
+            }
+            return Ok(());
+        }
+        let half = wide_ / 2;
+        (0..8).try_for_each(|i| self.cube(Some(&list), std::array::from_fn(|k| lo[k] + (i >> k & 1) * half), half))
+    }
+}
+
+pub const TOO_MUCH: &str = "too many edits overlap at this `detail`; make `detail` larger, or work on fewer places at once";
+/// Nanoseconds, roughly, for a step of the search.
+const STEP: u64 = 3;
+/// What all points of a block take of a plain form, in those steps.
+const SAMPLES: u64 = 5_500;
+
+/// Of all that a block is made from.
+fn key(acts: &[Act], list: &List, h: &mut Fnv) {
+    h.word(list.solid as u32);
+    h.word(list.live.len() as u32);
+    for Live { act, range, inner, .. } in &list.live {
+        let act = &acts[*act as usize];
+        h.0 = on(on(h.0, act.hash), (range.0 as u32 | (range.1 as u32) << 16) as u128);
+        if let (What::Group { acts, .. }, Some(inner)) = (&act.what, inner) {
+            key(acts, inner, h);
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Beside {
+    Nothing,
+    Leaf(u32),
+    Finer,
+}
+
+struct Blocks {
+    leaves: Vec<Leaf>,
+    blocks: Vec<Rc<Block>>,
+    beside: Vec<[Beside; 27]>,
+    finer: Vec<Finer>,
+}
+
+/// A cell around an edge.
+#[derive(Clone, Copy, Debug)]
+struct Cell {
+    leaf: u32,
+    c: [usize; 3],
+}
+
+/// A crossed edge whose cells are in more than one block.
+struct Edge {
+    cross: Cross,
+    a: D3,
+    b: D3,
+    cells: [Cell; 4],
+    /// The edge's place in each cell, where the cell is as small as it is long.
+    at: [(usize, usize); 4],
+    axis: usize,
+    faces: [Face; 4],
+    count: usize,
+}
+
+/// A face between two of the cells: the finer one's.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+struct Face {
+    /// Its first corner, the axis it is across, its level, and which of two verts in it.
+    lo: I3,
+    axis: u8,
+    level: u8,
+    half: u8,
+}
+
+/// What goes through a face that lies in no block alone.
+#[derive(Default)]
+struct Passed {
+    on: Vec<Cross>,
+    vert: Option<u32>,
+}
+
+/// The cells around the edge of a leaf.
+fn neighbours(leaves: &[Leaf], at: &FastMap<(u8, I3), u32>, inner: &FastMap<(u8, I3), ()>, i: usize) -> [Beside; 27] {
+    let l = &leaves[i];
+    let w = wide(l.level);
+    std::array::from_fn(|n| {
+        let d = [n % 3, n / 3 % 3, n / 9].map(|v| v as i32 - 1);
+        if d == [0; 3] {
+            return Beside::Leaf(i as u32);
+        }
+        let lo: I3 = std::array::from_fn(|k| l.lo[k] + d[k] * w);
+        if inner.contains_key(&(l.level, lo)) {
+            return Beside::Finer;
+        }
+        for level in (0..=l.level).rev() {
+            let w = wide(level);
+            if let Some(o) = at.get(&(level, lo.map(|v| v.div_euclid(w) * w))) {
+                return Beside::Leaf(*o);
+            }
+        }
+        Beside::Nothing
+    })
+}
+
+impl Blocks {
+    /// This one and those beside it that have a corner of the grid on another side of the surface.
+    fn disagree(&self, i: usize) -> Vec<usize> {
+        let (l, b) = (&self.leaves[i], &self.blocks[i]);
+        let mut out = Vec::new();
+        for (n, o) in self.beside[i].iter().enumerate() {
+            let d = [n % 3, n / 3 % 3, n / 9];
+            let (other, s) = match o {
+                Beside::Finer => continue,
+                // Each pair once, and a larger one from the smaller.
+                Beside::Leaf(o) if *o as usize == i || self.leaves[*o as usize].level == l.level && (*o as usize) < i => continue,
+                Beside::Leaf(o) => (Some(*o as usize), (step(self.leaves[*o as usize].level) / step(l.level)) as usize),
+                Beside::Nothing => (None, 1),
+            };
+            // Most have a whole side in common.
+            if s == 1 && d.iter().filter(|d| **d == 1).count() == 2 {
+                let k = d.iter().position(|d| *d != 1).unwrap();
+                let own = b.sides[2 * k + d[k] / 2];
+                let same = other.map_or(own == 0 || own == SIDE_FULL, |o| self.blocks[o].sides[2 * k + 1 - d[k] / 2] == own);
+                if !same {
+                    out.extend([Some(i), other].into_iter().flatten());
+                }
+                continue;
+            }
+            let from = d.map(|d| if d == 2 { CELLS } else { 0 });
+            let to = d.map(|d| if d == 0 { 0 } else { CELLS });
+            let first = b.is_inside_at(from);
+            let mut same = true;
+            for z in from[2]..=to[2] {
+                for y in from[1]..=to[1] {
+                    for x in from[0]..=to[0] {
+                        let c = [x, y, z];
+                        let own = b.is_inside_at(c);
+                        same &= match other {
+                            None => own == first,
+                            Some(o) => {
+                                let p: I3 = std::array::from_fn(|k| l.lo[k] + c[k] as i32 * step(l.level) - self.leaves[o].lo[k]);
+                                let t = step(self.leaves[o].level);
+                                let is_on = s == 1 || p.iter().all(|v| v % t == 0);
+                                !is_on || self.blocks[o].is_inside_at(p.map(|v| (v / t) as usize)) == own
+                            }
+                        };
+                    }
+                }
+            }
+            if !same {
+                out.extend([Some(i), other].into_iter().flatten());
+            }
+        }
+        out
+    }
+
+    fn cell(&self, from: usize, c: I3) -> Option<Cell> {
+        const N: i32 = CELLS as i32;
+        let d = c.map(|v| v.div_euclid(N));
+        let leaf = &self.leaves[from];
+        match self.beside[from][towards(d)] {
+            Beside::Leaf(o) => {
+                let other = &self.leaves[o as usize];
+                let (s, t) = (step(leaf.level), step(other.level));
+                Some(Cell { leaf: o, c: std::array::from_fn(|k| ((leaf.lo[k] + c[k] * s - other.lo[k]).div_euclid(t)) as usize) })
+            }
+            _ => None,
+        }
+    }
+
+    fn level(&self, c: &Cell) -> u8 {
+        self.leaves[c.leaf as usize].level
+    }
+
+    fn lo(&self, c: &Cell) -> I3 {
+        let l = &self.leaves[c.leaf as usize];
+        std::array::from_fn(|k| l.lo[k] + c.c[k] as i32 * step(l.level))
+    }
+}
+
+/// Makes the mesh, for a cost of at most `most`. All that can be wrong with it would be right with larger cells.
+pub fn mesh(placed: Placed, kept: &mut Kept, limits: &mut Limits, most: u64) -> Result<Made, String> {
+    let Placed { acts, parts, cell, bounds, mut notes, cost } = placed;
+    if bounds.is_empty() || acts.is_empty() {
+        return Ok(Made { mesh: Corners::default(), parts, notes, short: false });
+    }
+    let grid = Grid { cell };
+    let most = most.min(limits.work * 6 / STEP);
+    if cost > most {
+        return Err(TOO_MUCH.into());
+    }
+    let mut search = Search { acts: &acts, grid, leaves: Vec::new(), cost, most, room: limits.room, seams: 2 };
+    let root = wide(0);
+    // From a cube that everything is in, with corners on the grid of blocks.
+    let first = bounds.lo.map(|v| ((v / cell - 1.0) / CELLS as f64).floor());
+    let last = bounds.hi.map(|v| ((v / cell + 1.0) / CELLS as f64).ceil());
+    let long = (0..3).map(|k| last[k] - first[k]).fold(1.0, f64::max);
+    if !first.iter().chain(&last).all(|v| v.abs() < 1e6) {
+        return Err(format!("at a `detail` of {cell} it is too large, or too far from the origin; make `detail` larger"));
+    }
+    let mut blocks = 1;
+    while (blocks as f64) < long {
+        blocks *= 2;
+    }
+    let mut short = false;
+    loop {
+        let made = search.cube(None, first.map(|v| v as i32 * root), blocks * root);
+        if search.seams == 0 || made.is_ok() && search.leaves.len() <= SEAMED {
+            made?;
+            break;
+        }
+        short |= made.is_err();
+        search.seams -= 1;
+        search.leaves.clear();
+        search.cost = cost;
+    }
+    let Search { leaves, cost, .. } = search;
+    limits.work = limits.work.saturating_sub(cost * STEP / 6);
+    limits.room = limits.room.saturating_sub(leaves.len() * ROOM);
+    let mut at: FastMap<(u8, I3), u32> = FastMap::with_room(leaves.len());
+    let mut inner: FastMap<(u8, I3), ()> = FastMap::default();
+    let mut levels = false;
+    for (i, l) in leaves.iter().enumerate() {
+        at.insert((l.level, l.lo), i as u32);
+        for level in (0..l.level).rev() {
+            levels = true;
+            let w = wide(level);
+            if inner.insert((level, l.lo.map(|v| v.div_euclid(w) * w)), ()).is_some() {
+                break;
+            }
+        }
+    }
+    let beside: Vec<[Beside; 27]> = (0..leaves.len()).map(|i| neighbours(&leaves, &at, &inner, i)).collect();
+    let finer: Vec<Finer> = beside.iter().map(|b| if levels { b.iter().enumerate().map(|(i, b)| ((*b == Beside::Finer) as u32) << i).sum() } else { 0 }).collect();
+    let pieces = Pieces::new();
+    let mut made: Vec<Rc<Block>> = Vec::with_capacity(leaves.len());
+    (kept.made, kept.used) = (0, leaves.len());
+    let mut quick = vec![true; leaves.len()];
+    let mut make = |l: &Leaf, finer: Finer, quick: bool| {
+        let mut h = Fnv::default();
+        h.number(cell);
+        l.lo.iter().for_each(|v| h.word(*v as u32));
+        h.word(l.level as u32 | (quick as u32) << 8);
+        h.word(finer);
+        key(&acts, &l.list, &mut h);
+        let turn = kept.turn;
+        let b = kept.blocks.entry(h.0).or_insert_with(|| {
+            kept.made += 1;
+            (Rc::new(block(&acts, &l.list, &grid, l.lo, l.level, finer, &pieces, quick)), turn)
+        });
+        b.1 = turn;
+        b.0.clone()
+    };
+    for (i, l) in leaves.iter().enumerate() {
+        made.push(make(l, finer[i], quick[i]));
+    }
+    let mut all = Blocks { leaves, blocks: made, beside, finer };
+    loop {
+        // Whoever sees a corner on their common side another way is made again without shortcuts.
+        let mut again: Vec<u32> = (0..all.leaves.len()).flat_map(|i| all.disagree(i)).filter(|i| quick[*i]).map(|i| i as u32).collect();
+        sort_numbers(&mut again);
+        again.dedup();
+        if again.is_empty() {
+            break;
+        }
+        for i in again.into_iter().map(|i| i as usize) {
+            quick[i] = false;
+            all.blocks[i] = make(&all.leaves[i], all.finer[i], false);
+        }
+    }
+    kept.settle();
+    let (verts, tris) = join(&all, &grid, &pieces);
+    if tris.len() > MOST_TRIANGLES {
+        return Err(format!("it comes to {} triangles, and the most is {MOST_TRIANGLES}; make `detail` larger than {cell}", tris.len()));
+    }
+    if tris.is_empty() {
+        notes.push("nothing is left of it; check what its edits carve away or keep".into());
+    }
+    Ok(Made { mesh: laid(&verts, &tris, parts.len()), parts, notes, short })
+}
+
+/// All blocks as one, with the polygons between them.
+fn join(all: &Blocks, grid: &Grid, pieces: &Pieces) -> (Vec<Vert>, Vec<[u32; 3]>) {
+    let mut starts = Vec::with_capacity(all.blocks.len());
+    let (mut n, mut t) = (0, 0);
+    for b in &all.blocks {
+        starts.push(n);
+        n += b.verts.len() as u32;
+        t += b.tris.len();
+    }
+    let mut verts = Vec::with_capacity(n as usize * 5 / 4);
+    let mut tris = Vec::with_capacity(t * 3 / 2);
+    for (b, start) in all.blocks.iter().zip(&starts) {
+        verts.extend_from_slice(&b.verts);
+        tris.extend(b.tris.iter().map(|t| t.map(|v| v + start)));
+    }
+    let mut edges: Vec<Edge> = Vec::new();
+    let mut passed: FastMap<Face, Passed> = FastMap::default();
+    // Cells that only see the surface through a finer one beside them.
+    let mut blind: FastMap<(u32, [usize; 3]), Passed> = FastMap::default();
+    for (i, b) in all.blocks.iter().enumerate() {
+        let leaf = &all.leaves[i];
+        let size = step(leaf.level);
+        'edges: for (id, cross) in &b.rim {
+            let (axis, c) = Block::rim_at(*id);
+            let (x, y) = ((axis + 1) % 3, (axis + 2) % 3);
+            let own = c.map(|v| v as i32);
+            let mut e = Edge { cross: *cross, a: [0.0; 3], b: [0.0; 3], cells: [Cell { leaf: 0, c: [0; 3] }; 4], at: AROUND, axis, faces: [Face::default(); 4], count: 0 };
+            let mut around = [Cell { leaf: 0, c: [0; 3] }; 4];
+            for k in 0..4 {
+                let mut o = own;
+                (o[x], o[y]) = (own[x] - AROUND[k].0 as i32, own[y] - AROUND[k].1 as i32);
+                // One that is finer has this edge in pieces, and one as fine that comes before has it too.
+                let Some(cell) = all.cell(i, o) else { continue 'edges };
+                if (cell.leaf as usize) < i && all.level(&cell) == leaf.level {
+                    continue 'edges;
+                }
+                around[k] = cell;
+            }
+            let same = |a: &Cell, b: &Cell| a.leaf == b.leaf && a.c == b.c;
+            for k in 0..4 {
+                let (this, next) = (around[k], around[(k + 1) % 4]);
+                if same(&this, &next) {
+                    continue;
+                }
+                let n = e.count;
+                (e.cells[n], e.at[n]) = (this, AROUND[k]);
+                e.count += 1;
+                // The face between the two, as the finer of them has it.
+                let fine = if all.level(&next) > all.level(&this) { next } else { this };
+                let level = all.level(&fine);
+                let across = if k % 2 == 0 { x } else { y };
+                let mut lo = all.lo(&fine);
+                lo[across] = leaf.lo[across] + own[across] * size;
+                e.faces[n] = Face { lo, axis: across as u8, level, half: 0 };
+                let holder = &all.leaves[fine.leaf as usize];
+                let first: [usize; 3] = std::array::from_fn(|k| ((lo[k] - holder.lo[k]) / step(level)) as usize);
+                let block = &all.blocks[fine.leaf as usize];
+                if this.leaf == next.leaf && block.face(across, first) != NONE {
+                    let f = block.face(across, first);
+                    e.faces[n].half = if f == DIRECT || level != leaf.level { 0 } else { half(block, across, first, axis, own, leaf, holder, all.finer[fine.leaf as usize]) };
+                    continue;
+                }
+                if level == leaf.level {
+                    e.faces[n].half = half(block, across, first, axis, own, leaf, holder, all.finer[fine.leaf as usize]);
+                }
+                passed.entry(e.faces[n]).or_default().on.push(*cross);
+            }
+            for cell in &e.cells[..e.count] {
+                let b = &all.blocks[cell.leaf as usize];
+                if pieces.count(b.mask(cell.c)) == 0 {
+                    blind.entry((cell.leaf, cell.c)).or_default().on.push(*cross);
+                }
+            }
+            let mut to = own;
+            to[axis] += 1;
+            let at = |c: I3| grid.at(std::array::from_fn(|k| leaf.lo[k] + c[k] * size));
+            (e.a, e.b) = (at(own), at(to));
+            if !b.is_inside_at(c) {
+                std::mem::swap(&mut e.a, &mut e.b);
+                e.count |= 8;
+            }
+            edges.push(e);
+        }
+    }
+    for e in &mut edges {
+        let turned = e.count & 8 != 0;
+        e.count &= 7;
+        let mut ring = Ring { count: e.count, ..Ring::default() };
+        for k in 0..e.count {
+            let cell = &e.cells[k];
+            let b = &all.blocks[cell.leaf as usize];
+            ring.verts[k] = if pieces.count(b.mask(cell.c)) == 0 {
+                let size = grid.cell / 8.0 * step(all.level(cell)) as f64;
+                let lo = grid.at(all.lo(cell));
+                let p = blind.get_mut(&(cell.leaf, cell.c)).unwrap();
+                *p.vert.get_or_insert_with(|| {
+                    let mean = mul(p.on.iter().fold([0.0; 3], |s, x| add(s, x.at)), 1.0 / p.on.len() as f64);
+                    verts.push(vert_of(within(mean, lo, size), &p.on.iter().map(|x| (x.normal, x.part)).collect::<Vec<_>>(), p.on[0].part));
+                    verts.len() as u32 - 1
+                })
+            } else {
+                starts[cell.leaf as usize] + b.vert(cell.c, e.axis, e.at[k].0, e.at[k].1, all.finer[cell.leaf as usize], pieces)
+            };
+        }
+        for k in 0..e.count {
+            let (this, next, f) = (&e.cells[k], &e.cells[(k + 1) % e.count], &e.faces[k]);
+            let across = f.axis as usize;
+            if this.leaf == next.leaf {
+                let holder = &all.leaves[this.leaf as usize];
+                let first: [usize; 3] = std::array::from_fn(|k| ((f.lo[k] - holder.lo[k]) / step(f.level)) as usize);
+                let v = all.blocks[this.leaf as usize].face(across, first);
+                if v != NONE {
+                    ring.faces[k] = if v == DIRECT { v } else { starts[this.leaf as usize] + v + f.half.saturating_sub(1) as u32 };
+                    continue;
+                }
+            }
+            let single = |c: &Cell| all.blocks[c.leaf as usize].is_single(c.c, all.finer[c.leaf as usize], pieces);
+            let size = grid.cell / 8.0 * step(f.level) as f64;
+            let lo = grid.at(f.lo);
+            // Both ways it is asked for, it is the same question.
+            let (u, v) = (ring.verts[k], ring.verts[(k + 1) % e.count]);
+            let (u, v) = (verts[u.min(v) as usize].at, verts[u.max(v) as usize].at);
+            let p = passed.get_mut(f).unwrap();
+            let vert = *p.vert.get_or_insert_with(|| {
+                if f.half == 0 && single(this) && single(next) && through(u, v, across, lo, size) {
+                    return DIRECT;
+                }
+                verts.push(face_vert(&p.on, across, lo, size));
+                verts.len() as u32 - 1
+            });
+            ring.faces[k] = vert;
+        }
+        if turned {
+            turn(&mut ring);
+        }
+        polygon(&ring, e.a, e.b, &mut verts, &mut tris, &e.cross);
+    }
+    (verts, tris)
+}
+
+/// Which of the two verts of a face an edge on its side goes to, from 1 on, or 0 where there is one.
+#[allow(clippy::too_many_arguments)]
+fn half(block: &Block, across: usize, first: [usize; 3], axis: usize, own: I3, leaf: &Leaf, holder: &Leaf, finer: Finer) -> u8 {
+    if !block.is_double(across, first, finer) {
+        return 0;
+    }
+    let s = step(holder.level);
+    let mut c: [usize; 3] = std::array::from_fn(|k| ((leaf.lo[k] + own[k] * s - holder.lo[k]) / s) as usize);
+    if !block.is_inside_at(c) {
+        c[axis] += 1;
+    }
+    let b = (across + 2) % 3;
+    (c[b] - first[b]) as u8 + 1
+}
+
+/// Its triangles by part, with the normals and UVs of their corners.
+fn laid(verts: &[Vert], tris: &[[u32; 3]], parts: usize) -> Corners {
+    let mut out = Corners::default();
+    // Per vert, the last corner made for it, and per corner the one before.
+    let mut last = vec![NONE; verts.len()];
+    let mut before: Vec<(u32, u8)> = Vec::new();
+    let mut by: Vec<Vec<u32>> = vec![Vec::new(); parts];
+    for t in tris {
+        let v = t.map(|v| &verts[v as usize]);
+        let n = cross(sub(v[1].at, v[0].at), sub(v[2].at, v[0].at));
+        let a = n.map(f64::abs);
+        // As a projected UV has it: a little in favour of x and z.
+        let axis = if a[1] > a[0] * 1.001 && a[1] > a[2] * 1.001 { 1 } else if a[0] > a[2] * 1.001 { 0 } else { 2 };
+        let face = 2 * axis + (n[axis] < 0.0) as usize;
+        let near = |m: &[f32; 3]| m[0] as f64 * n[0] + m[1] as f64 * n[1] + m[2] as f64 * n[2];
+        let sides = v.map(|v| (1..v.sides as usize).fold(0, |s, i| if near(&v.normals[i]) > near(&v.normals[s]) { i } else { s }));
+        let of: [u16; 3] = std::array::from_fn(|k| v[k].parts[sides[k]]);
+        let part = if of[1] == of[2] { of[1] } else { of[0] };
+        for (k, v) in v.iter().enumerate() {
+            let side = sides[k];
+            let look = (6 * side + face) as u8;
+            let mut c = last[t[k] as usize];
+            while c != NONE && before[c as usize].1 != look {
+                c = before[c as usize].0;
+            }
+            if c == NONE {
+                c = out.positions.len() as u32;
+                let p = v.at;
+                out.positions.push(p);
+                out.normals.push(v.normals[side].map(|v| v as f64));
+                out.uvs.push([[-p[2], p[1]], [p[2], p[1]], [p[0], -p[2]], [p[0], p[2]], [p[0], p[1]], [-p[0], p[1]]][face]);
+                before.push((last[t[k] as usize], look));
+                last[t[k] as usize] = c;
+            }
+            by[part as usize].push(c);
+        }
+    }
+    for (part, tris) in by.iter().enumerate().filter(|b| !b.1.is_empty()) {
+        out.faces.push((out.indices.len() as u32 / 3, part as u16));
+        out.indices.extend_from_slice(tris);
+    }
+    out
+}
+

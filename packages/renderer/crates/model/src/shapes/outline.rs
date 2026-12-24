@@ -4,8 +4,9 @@ use super::curve::through;
 use super::tangle::untangled;
 use crate::exact::{Plane, Point, V3};
 use crate::fast::FastMap;
+use crate::decimal::short;
 use crate::math::*;
-use crate::triangulate::{Edge, triangulate};
+use ms_solid::triangulate::{Edge, triangulate};
 
 /// A closed line in a plane, y up. Its end is joined to its start.
 #[derive(Clone, Debug, PartialEq)]
@@ -125,7 +126,7 @@ pub(super) fn enclosed(ring: Vec<D2>) -> Result<Vec<Region>, String> {
 
 const TANGLE: &str = "its outline crosses itself too often to be followed; use fewer points";
 pub(super) fn crosses(at: D2) -> String {
-    format!("its outline crosses or touches itself near [{:.4}, {:.4}]; move those points apart", at[0], at[1])
+    format!("its outline crosses or touches itself near [{}, {}]; move those points apart", short(at[0]), short(at[1]))
 }
 
 #[inline(never)]
