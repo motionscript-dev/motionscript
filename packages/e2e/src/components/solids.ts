@@ -191,3 +191,26 @@ export const SolidNamePlate = component3d({
         }));
     },
 });
+
+/** A flask that opens: `cut` is where the plane that opens it stands, from its right side to its left. */
+export const SolidFlask = component3d({
+    key: 'solidFlask',
+    state: { cut: Types.number(0, { min: -1.2, max: 1.2 }) },
+    render: (ctx, { cut }) => {
+        const shell = Solid.cylinder({ radius: 0.9, height: 2.6, segments: 64 }).bevel({ width: 0.12, segments: 4 }).shell({ thickness: 0.08 }).part('steel');
+        const liner = Solid.cylinder({ radius: 0.68, height: 2.3, segments: 64 }).bevel({ width: 0.1, segments: 4 }).shell({ thickness: 0.06 }).part('liner');
+        const neck = Solid.cylinder({ radius: 0.42, height: 0.5, position: [0, 1.4, 0] });
+        const bore = Solid.cylinder({ radius: 0.34, height: 1, position: [0, 1.4, 0] });
+        const cap = Solid.cylinder({ radius: 0.55, height: 0.5, position: [0, 1.62, 0] }).bevel(0.06).subtract(Solid.cylinder({ radius: 0.44, height: 0.4, position: [0, 1.5, 0] })).part('cap');
+        const flask = Solid.group(shell.union(neck.part('steel')).subtract(bore), liner.subtract(bore), cap).cutaway({ axis: 'x', at: cut });
+        ctx.draw(new Graphics3D().shape(flask, {
+            roughness: 0.35, metalness: 0.9,
+            parts: {
+                steel: { fill: '#2f6f8f' },
+                liner: { fill: '#c7ccd1', roughness: 0.2 },
+                cap: { fill: '#1f2328', metalness: 0, roughness: 0.6 },
+                cut: { fill: '#e8792b', metalness: 0, roughness: 0.8 },
+            },
+        }));
+    },
+});

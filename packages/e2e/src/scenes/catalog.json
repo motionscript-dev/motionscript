@@ -2218,5 +2218,11 @@
     "name": "SolidThings",
     "section": "3D",
     "description": "A bottle, a chair, a phone, a gear and a name plate, each one solid with named parts, seen from two sides"
+  },
+  {
+    "id": "solid-callouts",
+    "name": "SolidCallouts",
+    "section": "3D",
+    "description": "Callouts on named parts of a turning phone, dim while their part is hidden, and a flask cut open with its cut faces filled"
   }
 ]

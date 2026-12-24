@@ -219,3 +219,44 @@ describe("AheadOfTime", () => {
         vi.unstubAllGlobals();
     });
 });
+
+describe("the boxes a solid says it is in", () => {
+    const post = Solid.cylinder({ radius: 0.2, height: 2, part: "post" });
+    const solids: Record<string, Solid> = {
+        wall: wall(0.4),
+        bent: Solid.box({ width: 0.4, height: 4, depth: 1, segments: [1, 12, 1], part: "strip" }).bend({ angle: 120 }).rotate([20, 40, 0]),
+        twisted: Solid.group(post.move([1, 0, 0]), Solid.box({ part: "core", segments: 6 })).twist(90).taper(0.5),
+        circle: post.move([2, 0, 0]).radial({ count: 7, rise: 0.2 }).mirror({ axis: "y", offset: -1 }),
+        along: post.scale([1, 0.5, 2]).along({ points: [[0, 0, 0], [3, 1, 0], [4, 0, 5]], count: 6, smooth: true }),
+        cut: Solid.sphere({ part: "peel" }).shell(0.1).subtract(post).cutaway({ axis: "z", at: 0.2 }),
+        flat: Solid.ring({ part: "disc" }).solidify({ thickness: 0.2, faces: { rim: "edge" } }).move([0, 0, 4]),
+        shapes: Solid.group(Solid.box({ faces: { top: "lid" } }).bevel(0.05), Solid.lathe({ points: [[0, 0], [2, 0], [1, 3], [0, 3]], smooth: true, part: "vase" })),
+        met: Solid.box({ part: "a" }).intersect(Solid.sphere({ radius: 0.65, part: "b" })),
+        rough: Solid.sphere({ radius: 1, part: "rock" }).displace({ noise: "ridged", size: 0.8, amount: 0.2 }),
+    };
+    const made = (solid: Solid) => {
+        const issues: RenderIssue[] = [];
+        const mesh = new SolidStore({ letters: () => null, playing: () => false, build }).mesh(solid, "a", issues)!;
+        expect(issues).toEqual([]);
+        return { at: mesh.position, index: mesh.index!, parts: mesh.parts! };
+    };
+    const inside = (box: Solid["bounds"], at: ArrayLike<number>, i: number) => box !== null && (["x", "y", "z"] as const).every((k, a) => {
+        const v = at[i * 3 + a];
+        return v >= box.min[k] - 1e-4 && v <= box.max[k] + 1e-4;
+    });
+
+    it.each(Object.keys(solids))("holds all of %s, and every part of it", (name) => {
+        const solid = solids[name], { at, index, parts } = made(solid);
+        for (let i = 0; i < at.length / 3; i++) if (!inside(solid.bounds, at, i)) expect.fail(`corner ${i} is outside`);
+        for (const part of parts.filter((p) => p.name !== "")) {
+            const box = solid.boundsOf(part.name);
+            for (let k = part.start; k < part.start + part.count; k++) if (!inside(box, at, index[k])) expect.fail(`part "${part.name}" is outside its box`);
+        }
+    });
+
+    it("cuts straight along the plane of a cutaway, and closes what it opens", () => {
+        const { at, index, parts } = made(solids.cut), cut = parts.find((p) => p.name === "cut")!;
+        expect(cut.count).toBeGreaterThan(100);
+        for (let k = cut.start; k < cut.start + cut.count; k++) expect(at[index[k] * 3 + 2]).toBeCloseTo(0.2, 5);
+    });
+});

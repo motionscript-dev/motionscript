@@ -609,13 +609,13 @@ describe("the built-in vocabulary", () => {
             "box3d", "sphere3d", "plane3d", "circle3d", "cylinder3d", "cone3d", "capsule3d",
             "torus3d", "torus-knot3d", "tube3d", "lathe3d", "extrude3d", "ring3d", "polyhedron3d",
         ],
-        "3D drawables": ["points3d", "line3d", "sprite3d", "instances3d", "model3d"],
+        "3D drawables": ["points3d", "line3d", "sprite3d", "callout3d", "instances3d", "model3d"],
     };
     const keys = Object.values(CONTRACT).flat();
     const registry = new Registry();
 
-    it("is exactly the contract's 50 keys", () => {
-        expect(keys).toHaveLength(50);
+    it("is exactly the contract's 51 keys", () => {
+        expect(keys).toHaveLength(51);
         expect(registry.nodeKeys()).toEqual([...keys].sort());
     });
 

@@ -20,7 +20,7 @@ import { RealOrganic } from '@/components/realism-organic';
 import { RealOutdoor } from '@/components/realism-outdoor';
 import { RealProduct } from '@/components/realism-product';
 import { RealRoom } from '@/components/realism-room';
-import { SolidBottle, SolidBuilding, SolidChair, SolidGear, SolidNamePlate, SolidPhone } from '@/components/solids';
+import { SolidBottle, SolidBuilding, SolidChair, SolidFlask, SolidGear, SolidNamePlate, SolidPhone } from '@/components/solids';
 
 /**
  * Node types the scenes name beyond core's own, by document key. Handed to the
@@ -61,6 +61,7 @@ export const NODES: Record<string, unknown> = {
     solidBottle: SolidBottle,
     solidChair: SolidChair,
     solidPhone: SolidPhone,
+    solidFlask: SolidFlask,
     solidGear: SolidGear,
     solidNamePlate: SolidNamePlate,
     themedRect: ThemedRect,

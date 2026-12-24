@@ -18,6 +18,9 @@
 - A mesh takes `parts`, a material for each named part of its geometry: `Box3D({ fill: "white", parts: { top: { fill: "red" } } })`. What a part leaves out comes from the mesh.
 - `Graphics3D.shape(solid, options)` draws any geometry with the flat options `box` and the others take.
 
+- `Callout3D` is a dot, a line and a few words on a point of its parent, or of one named part of it. They stay the same size on screen, and dim where something hides the dot.
+- `solid.cutaway({ axis, at })` cuts it open along a plane, and the faces that opens are the part `"cut"`.
+
 What looks different:
 
 - `Lathe3D` keeps the sharp corners of its profile sharp, and has 32 sides unless `segments` says otherwise (it had 12). `smooth: true` draws a curve through its points.

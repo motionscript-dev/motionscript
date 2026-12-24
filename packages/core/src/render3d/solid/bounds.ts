@@ -2,6 +2,7 @@ import { multiply4, transformMatrix4, type Matrix4 } from "../matrix4";
 import { centeredBox3, corners3, transformBox3, unionBox3, type Box3 } from "../bounds3d";
 import type { Vector3 } from "../vector3";
 import { isSolidText, pathList } from "./outline";
+import { SHAPES } from "./shapes";
 import type { Solid } from "./solid";
 import type { SolidPath, SolidStepOptions } from "./steps";
 
@@ -35,6 +36,63 @@ export function stepBounds(solid: Solid): Box3 | null {
     const box = inner && placed ? transformBox3(inner, placement(f as SolidStepOptions)) : inner;
     known.set(solid, box);
     return box;
+}
+
+/** Which side of a shape's box each of its faces is on; one that isn't here goes around. */
+const SIDES: Readonly<Record<string, readonly [Axis, "min" | "max"]>> = {
+    right: ["x", "max"], left: ["x", "min"], top: ["y", "max"], bottom: ["y", "min"], front: ["z", "max"], back: ["z", "min"],
+};
+
+/** @internal A box around what of `solid` is called `name`, by its steps as {@link stepBounds} is. `unnamed` is what a step around it calls what has no name. */
+export function partBox(solid: Solid, name: string, unnamed?: string): Box3 | null {
+    const f = solid.fields, called = (f.part as string | undefined) ?? unnamed;
+    const shape = SHAPES[solid.op];
+    let box: Box3 | null = null;
+    if (shape) {
+        const whole = BOXES[solid.op]?.(f) ?? null;
+        if (!whole) return null;
+        for (const face of shape.faces) {
+            if (((f.faces as Record<string, string> | undefined)?.[face] ?? called ?? face) !== name) continue;
+            const side = SIDES[face];
+            const at = side && { ...whole, [side[1] === "min" ? "max" : "min"]: { ...whole[side[1] === "min" ? "max" : "min"], [side[0]]: whole[side[1]][side[0]] } };
+            box = unionBox3(box, at ?? whole);
+        }
+    } else if (solid.op === "subtract") {
+        const from = f.from as Solid;
+        box = partBox(from, name, called);
+        for (const cut of f.cut as readonly Solid[]) box = unionBox3(box, overlap(partBox(cut, name, called), from.bounds));
+    } else if (solid.op === "intersect") {
+        const every = f.of as readonly Solid[];
+        for (const s of every) box = unionBox3(box, every.reduce<Box3 | null>((b, other) => (other === s ? b : overlap(b, other.bounds)), partBox(s, name, called)));
+    } else if (Array.isArray(f.of)) {
+        for (const s of f.of as readonly Solid[]) box = unionBox3(box, partBox(s, name, called));
+    } else {
+        // What a step does to a box around all of it, it does to one around a part.
+        const inner = f.of === undefined ? null : partBox(f.of as Solid, name, called);
+        const over = (bounds: Box3 | null) => (BOXES[solid.op] ? BOXES[solid.op]({ ...f, of: { bounds } }) : bounds);
+        box = inner && over(inner);
+        if (Object.values((f.faces ?? {}) as Record<string, string>).includes(name)) box = unionBox3(box, over((f.of as Solid).bounds));
+    }
+    const placed = f.position !== undefined || f.rotation !== undefined || f.scale !== undefined || f.mirror !== undefined;
+    return box && placed ? transformBox3(box, placement(f as SolidStepOptions)) : box;
+}
+
+/** @internal Every name given in a solid, or its faces' own where it is one plain shape. */
+export function partsOf(solid: Solid): readonly string[] {
+    const plain = solid.plain();
+    if (plain) return plain.names;
+    const out = new Set<string>();
+    for (const { part, faces } of Object.values(solid.recipe.nodes) as Fields[]) {
+        if (part !== undefined) out.add(part as string);
+        for (const name of Object.values((faces ?? {}) as Record<string, string>)) out.add(name);
+    }
+    return [...out];
+}
+
+function overlap(a: Box3 | null, b: Box3 | null): Box3 | null {
+    if (!a || !b) return null;
+    const box = { min: { x: Math.max(a.min.x, b.min.x), y: Math.max(a.min.y, b.min.y), z: Math.max(a.min.z, b.min.z) }, max: { x: Math.min(a.max.x, b.max.x), y: Math.min(a.max.y, b.max.y), z: Math.min(a.max.z, b.max.z) } };
+    return AXES.some((k) => box.min[k] > box.max[k]) ? null : box;
 }
 
 const all = (solids: unknown): Box3 | null => (solids as readonly Solid[]).reduce<Box3 | null>((box, s) => unionBox3(box, s.bounds), null);
@@ -141,11 +199,7 @@ const BOXES: Readonly<Record<string, (f: Fields) => Box3 | null>> = {
     group: (f) => all(f.of),
     intersect: (f) => {
         const boxes = (f.of as readonly Solid[]).map((s) => s.bounds);
-        return boxes.reduce((a, b) => {
-            if (!a || !b) return null;
-            const box = { min: { x: Math.max(a.min.x, b.min.x), y: Math.max(a.min.y, b.min.y), z: Math.max(a.min.z, b.min.z) }, max: { x: Math.min(a.max.x, b.max.x), y: Math.min(a.max.y, b.max.y), z: Math.min(a.max.z, b.max.z) } };
-            return AXES.some((k) => box.min[k] > box.max[k]) ? null : box;
-        });
+        return boxes.reduce(overlap);
     },
     mirror: (f) => {
         const box = of(f), axis = f.axis as Axis;

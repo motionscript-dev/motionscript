@@ -103,13 +103,13 @@ describe('the built-in registry and the 3D classes', () => {
         cylinder3d: 'Cylinder3D', cone3d: 'Cone3D', capsule3d: 'Capsule3D', torus3d: 'Torus3D',
         'torus-knot3d': 'TorusKnot3D', tube3d: 'Tube3D', lathe3d: 'Lathe3D', extrude3d: 'Extrude3D',
         ring3d: 'Ring3D', polyhedron3d: 'Polyhedron3D', points3d: 'Points3D', line3d: 'Line3D',
-        sprite3d: 'Sprite3D', instances3d: 'Instances3D', model3d: 'Model3D',
+        sprite3d: 'Sprite3D', callout3d: 'Callout3D', instances3d: 'Instances3D', model3d: 'Model3D',
     };
 
-    it('registers exactly the 22 documented 3D keys', () => {
+    it('registers exactly the 23 documented 3D keys', () => {
         const registry = new Registry();
         const found = registry.nodeKeys().filter((key) => /3d$/.test(key));
-        expect(Object.keys(KEYS)).toHaveLength(22);
+        expect(Object.keys(KEYS)).toHaveLength(23);
         expect(found.sort()).toEqual(Object.keys(KEYS).sort());
     });
 

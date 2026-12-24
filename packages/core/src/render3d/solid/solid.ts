@@ -1,5 +1,5 @@
 import type { Vector3Input } from "../vector3";
-import { stepBounds } from "./bounds";
+import { partBox, partsOf, stepBounds } from "./bounds";
 import type { Box3 } from "../bounds3d";
 import { pathField, pathList, solidTextOf } from "./outline";
 import { flatten, type FlatSolid } from "./flatten";
@@ -194,9 +194,9 @@ export class Solid {
 
     // The whole model
 
-    /** Measures where edges wear and dirt gathers, within this radius. */
+    /** @internal Measures where edges wear and dirt gathers, within this radius. No material reads it yet. */
     wear(radius: number): Solid { return new Solid(this.op, this.fields, this.label, { ...this.whole, wear: radius }); }
-    /** Simpler versions for farther away, as shares of the triangles. */
+    /** @internal Simpler versions for farther away, as shares of the triangles. The renderer picks none of them yet. */
     levels(shares: readonly number[]): Solid { return new Solid(this.op, this.fields, this.label, { ...this.whole, levels: shares }); }
 
     /** Cuts it open to look inside. The faces the cut leaves are the part `"cut"`. */
@@ -227,6 +227,10 @@ export class Solid {
 
     /** A box around it in its own space, never too small. Null where it makes nothing. */
     get bounds(): Box3 | null { return this.box !== undefined ? this.box : (this.box = stepBounds(this)); }
+    /** A box around what is called `part` in it, as near as its steps tell without making it. Null where nothing is. */
+    boundsOf(part: string): Box3 | null { return partBox(this, part); }
+    /** Every name `parts` of its mesh may use. */
+    get partNames(): readonly string[] { return partsOf(this); }
 
     /** @internal The shape it is, where it is only one and nothing was done to it but placing and naming; else null. */
     plain(): PlainSolid3D | null {
