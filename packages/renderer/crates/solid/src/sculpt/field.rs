@@ -188,6 +188,10 @@ pub struct Act {
     pub part: u16,
     /// Of all that is said here.
     pub hash: u128,
+    /// The same but for what a group holds.
+    pub own: u128,
+    /// Which edit it is of, in a list of their names.
+    pub edit: u32,
     /// How much finer than the whole the grid must be here, in halves.
     pub level: u8,
     /// A ball around where it does something. None if that is everywhere.
@@ -242,14 +246,40 @@ impl List {
     pub fn everything(acts: &[Act]) -> List {
         let live = |(i, a): (usize, &Act)| {
             let inner = if let What::Group { acts, .. } = &a.what { Some(Box::new(List::everything(acts))) } else { None };
-            let shape = match &a.what {
-                What::Form { shape, .. } => Some(shape),
-                What::Inflate { at, .. } | What::Groove { at, .. } | What::Flatten { at, .. } | What::Smooth { at, .. } | What::Paint { at } | What::Noise { at, .. } | What::Warp { at, .. } => at.shape.as_ref(),
-                _ => None,
-            };
-            Live { act: i as u32, range: shape.map_or((0, 1), |s| s.all()), inner, shows: true }
+            Live { act: i as u32, range: a.what.shape().map_or((0, 1), |s| s.all()), inner, shows: true }
         };
         List { solid: false, live: acts.iter().enumerate().map(live).collect(), staged: true, steep: 1.0, seam: FAR }
+    }
+
+    /// Those that can matter within `reach` of a line along an axis, for `near` to choose from.
+    pub fn along(acts: &[Act], at: D3, axis: usize, reach: f64) -> List {
+        let near = |a: &Act| a.around.is_none_or(|(c, r)| len(std::array::from_fn(|k| if k == axis { 0.0 } else { c[k] - at[k] })) <= r + reach);
+        let live = acts.iter().enumerate().filter(|a| near(a.1)).map(|(i, _)| Live { act: i as u32, range: (0, 1), inner: None, shows: true });
+        List { solid: false, live: live.collect(), staged: true, steep: 1.0, seam: FAR }
+    }
+}
+
+impl What {
+    /// What it is, or where it works.
+    fn shape(&self) -> Option<&Shape> {
+        match self {
+            What::Form { shape, .. } => Some(shape),
+            What::Inflate { at, .. } | What::Groove { at, .. } | What::Flatten { at, .. } | What::Smooth { at, .. } | What::Paint { at } | What::Noise { at, .. } | What::Warp { at, .. } => at.shape.as_ref(),
+            What::Group { .. } | What::Stamp { .. } => None,
+        }
+    }
+}
+
+impl Act {
+    /// How far outside of the ball around it others can feel that it is there.
+    pub fn beyond(&self) -> f64 {
+        match &self.what {
+            What::Form { blend, .. } => WIDE * blend[0].max(blend[1]),
+            What::Group { blend, .. } => WIDE * blend,
+            What::Smooth { amount, .. } => (1.0 + WIDE) * EVENED * amount,
+            What::Warp { at, warp } => warp.most(at)[0],
+            _ => 0.0,
+        }
     }
 }
 
@@ -455,7 +485,7 @@ impl Shape {
                 },
                 form => {
                     let place = &self.places[i];
-                    (place.back(form.far(point(&place.to, p))), blend[0])
+                    (place.back(form.eased(point(&place.to, p), more / place.scale[0])), blend[0])
                 }
             };
             (Val { d, g, part: 0 }, k + more)
@@ -472,7 +502,7 @@ impl Shape {
     }
 
     /// Its span over a ball, and the pieces that matter below `most`.
-    fn span(&self, c: D3, r: f64, blend: f64, most: f64) -> (Span, (u16, u16)) {
+    fn span(&self, c: D3, r: f64, blend: f64, more: f64, most: f64) -> (Span, (u16, u16)) {
         if let Form::Line(l) = &self.form {
             let Some((from, to, least)) = l.within(c, l.all(), most + r + WIDE * blend) else { return ((FAR, FAR), (0, 1)) };
             let swell = if self.places.len() > 1 { blend / 2.0 } else { 0.0 };
@@ -484,7 +514,7 @@ impl Shape {
             let d = self.form.far(s.to.point(c)).0;
             let reach = r / s.scale[0];
             // The most and the least it can be out here, by which way the form is stretched.
-            let (lo, hi) = (d - reach, d + reach);
+            let (lo, hi) = (d - reach, d + reach + 0.75 * more / s.scale[0]);
             let lo = lo * if lo > 0.0 { s.scale[0] } else { s.scale[1] };
             let hi = hi * if hi > 0.0 { s.scale[1] } else { s.scale[0] };
             if lo < most + WIDE * blend {
@@ -501,9 +531,26 @@ impl Shape {
 
 struct Stage {
     p: D3,
-    more: f64,
     /// How a step around it moves in the space before.
-    turn: Option<[D3; 3]>,
+    turn: [D3; 3],
+}
+
+/// How far around a point `Smooth` looks, by its amount: lumps as long as that are gone, and those twice as long half
+/// gone.
+const EVENED: f64 = 0.6;
+/// The corners of an icosahedron, which tell all that turns up to five times around, and of an octahedron.
+const AROUND: [D3; 12] = {
+    const A: f64 = 0.5257311121191336;
+    const B: f64 = 0.8506508083520399;
+    [[A, B, 0.0], [-A, B, 0.0], [A, -B, 0.0], [-A, -B, 0.0], [0.0, A, B], [0.0, -A, B], [0.0, A, -B], [0.0, -A, -B], [B, 0.0, A], [B, 0.0, -A], [-B, 0.0, A], [-B, 0.0, -A]]
+};
+const BESIDE: [D3; 6] = [[1.0, 0.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, 1.0], [0.0, 0.0, -1.0]];
+/// The share of the middle, beside theirs.
+const MIDDLE: f64 = 1.0 / 7.0;
+
+/// How often a smoothing inside of `deep` others looks at what is before it.
+pub fn looks(deep: u32) -> u64 {
+    [1 + AROUND.len() as u64, 1 + BESIDE.len() as u64, 1][deep.min(2) as usize]
 }
 
 /// Scratch for `at`, so that nothing is allocated for a point.
@@ -622,27 +669,94 @@ pub struct Acts<'a>(pub &'a [Act]);
 
 impl Acts<'_> {
     pub fn at(&self, list: &List, p: D3, stages: &mut Stages) -> Val {
+        self.upto(list, list.live.len(), p, (0.0, 0), stages)
+    }
+
+    /// Those that smooth right after each other up to `last` are as one. The first of them, and how far they look.
+    fn run(&self, last: usize) -> (usize, f64) {
+        let (mut first, mut sum) = (last + 1, 0.0);
+        while first > 0
+            && let What::Smooth { amount, .. } = &self.0[first - 1].what
+        {
+            first -= 1;
+            sum += EVENED * amount * EVENED * amount;
+        }
+        (first, sum.sqrt())
+    }
+
+    /// What the edits before the smoothing at `last` come to, evened out over what is around `p`.
+    fn evened(&self, list: &List, last: usize, p: D3, (more, deep): (f64, u32), stages: &mut Stages) -> (usize, Option<Val>) {
+        let (first, most) = self.run(list.live[last].act as usize);
+        let (mut n, mut sum, mut slope) = (last + 1, 0.0, [0.0; 3]);
+        while n > 0
+            && list.live[n - 1].act as usize >= first
+            && let What::Smooth { at, amount } = &self.0[list.live[n - 1].act as usize].what
+        {
+            n -= 1;
+            let (w, dw) = at.share(p, list.live[n].range);
+            let k = EVENED * amount;
+            sum += k * w * k * w;
+            slope = add(slope, mul(dw, k * k * w));
+        }
+        if sum <= 0.0 {
+            return (n, None);
+        }
+        let far = sum.sqrt();
+        let inner = (more + far, deep + 1);
+        let v = self.upto(list, n, p, inner, stages);
+        // Away from the surface it fades, and what is asked of the edits before it ends there.
+        let out = v.d.abs() / most;
+        if looks(deep) == 1 || out >= 2.0 {
+            return (n, Some(v));
+        }
+        let (fade, dfade) = ease((2.0 - out) / 0.75);
+        let own = far * fade;
+        let slope = add(mul(slope, fade / far), mul(v.g, -far * dfade / 0.75 / most * v.d.signum()));
+        let around: &[D3] = if deep == 0 { &AROUND } else { &BESIDE };
+        let share = (1.0 - MIDDLE) / around.len() as f64;
+        let mut all = Val { d: v.d * MIDDLE, g: mul(v.g, MIDDLE), part: v.part };
+        for o in around {
+            let v = self.upto(list, n, add(p, mul(*o, own)), inner, stages);
+            all.d += share * v.d.clamp(-4.0 * most, 4.0 * most);
+            if v.d.abs() < 4.0 * most {
+                all.g = add(all.g, mul(add(v.g, mul(slope, dot(v.g, *o))), share));
+            }
+        }
+        (n, Some(all))
+    }
+
+    /// Of the first `count` edits. `more` widens their blends, and is how long lumps of noise must be; `deep` is how many
+    /// smoothings this is looked at from.
+    fn upto(&self, list: &List, count: usize, p: D3, (more, deep): (f64, u32), stages: &mut Stages) -> Val {
         let mut v = Val::start(if list.solid { -FAR } else { FAR });
-        let (mut p, mut more) = (p, 0.0);
+        let mut p = p;
         let base = stages.0.len();
+        let mut from = 0;
         if list.staged {
             // The last change of the space comes first, as the one before it sees what that one left.
-            for l in list.live.iter().rev() {
+            let mut n = count;
+            while n > 0 {
+                n -= 1;
+                let l = &list.live[n];
                 match &self.0[l.act as usize].what {
                     What::Warp { at, warp } => {
                         let (q, turn) = warp.before(at, p, l.range);
-                        stages.0.push(Stage { p, more, turn: Some(turn) });
+                        stages.0.push(Stage { p, turn });
                         p = q;
                     }
-                    What::Smooth { at, amount } => {
-                        stages.0.push(Stage { p, more, turn: None });
-                        more += amount * at.share(p, l.range).0;
+                    What::Smooth { .. } => {
+                        let (before, all) = self.evened(list, n, p, (more, deep), stages);
+                        if let Some(all) = all {
+                            (v, from) = (all, n + 1);
+                            break;
+                        }
+                        n = before;
                     }
                     _ => {}
                 }
             }
         }
-        for l in &list.live {
+        for l in &list.live[from..count] {
             let act = &self.0[l.act as usize];
             match &act.what {
                 What::Form { shape, mode, blend } => {
@@ -655,7 +769,7 @@ impl Acts<'_> {
                 What::Group { acts, places, mode, blend } => {
                     let inner = l.inner.as_ref().unwrap();
                     let mut one = |s: &Place| {
-                        let b = Acts(acts).at(inner, point(&s.to, p), stages);
+                        let b = Acts(acts).upto(inner, inner.live.len(), point(&s.to, p), (more / s.scale[0], deep), stages);
                         let (d, g) = if b.d.abs() < FAR { s.back((b.d, b.g)) } else { (b.d, b.g) };
                         Val { d, g, part: if b.part == 0 { act.part } else { b.part } }
                     };
@@ -697,9 +811,12 @@ impl Acts<'_> {
                 What::Noise { at, noise, grain, size, amount, seed, octaves, edge } => {
                     // Far from the surface it is work for nothing.
                     let (w, dw) = if v.d.abs() < amount.abs() + 2.0 * edge { at.share(p, l.range) } else { (0.0, [0.0; 3]) };
-                    if w > 0.0 {
+                    // What a smoothing has no room for is left out, as it can't tell so little from the few places it looks at.
+                    let calm = if more > 0.0 { ease(size / more - 0.5).0 } else { 1.0 };
+                    let amount = amount * calm;
+                    if w * calm > 0.0 {
                         let (q, axes) = grain.at(p, at, l.range);
-                        let (n, dn) = noise_and_slope(*noise, q, *size, *seed, *octaves, *edge);
+                        let (n, dn) = noise_and_slope(*noise, q, *size, *seed, *octaves, edge.max(more));
                         let dn = std::array::from_fn(|k| axes[0][k] * dn[0] + axes[1][k] * dn[1] + axes[2][k] * dn[2]);
                         raise(&mut v, amount * n * w, add(mul(dn, amount * w), mul(dw, amount * n)));
                     }
@@ -729,13 +846,12 @@ impl Acts<'_> {
                     let edge = out - (1.0 - at.soft / 2.0);
                     v.part = if edge < 0.0 { act.part } else { v.part };
                 }
-                What::Smooth { .. } | What::Warp { .. } => {
-                    let s = stages.0.pop().unwrap();
-                    (p, more) = (s.p, s.more);
-                    if let Some(t) = s.turn {
-                        v.g = std::array::from_fn(|k| t[0][k] * v.g[0] + t[1][k] * v.g[1] + t[2][k] * v.g[2]);
-                    }
+                What::Warp { .. } => {
+                    let Stage { p: before, turn: t } = stages.0.pop().unwrap();
+                    p = before;
+                    v.g = std::array::from_fn(|k| t[0][k] * v.g[0] + t[1][k] * v.g[1] + t[2][k] * v.g[2]);
                 }
+                What::Smooth { .. } => {}
             }
         }
         debug_assert_eq!(stages.0.len(), base);
@@ -745,8 +861,13 @@ impl Acts<'_> {
     /// The edits that matter to where the surface is within `r` of `c`, out of `among` if that is known, and between what
     /// the value is there. The value is asked for between `-need.0` and `need.1` only.
     pub fn near(&self, among: Option<&List>, c: D3, r: f64, need: D2, cost: &mut u64) -> (List, Span) {
+        self.smoothed(among, c, r, need, 0.0, cost)
+    }
+
+    /// With blends that much wider.
+    fn smoothed(&self, among: Option<&List>, c: D3, r: f64, need: D2, more: f64, cost: &mut u64) -> (List, Span) {
         let mut out = List { solid: among.is_some_and(|l| l.solid), live: Vec::new(), staged: false, steep: 1.0, seam: FAR };
-        let ([mut low, mut high], mut c, mut r, mut more) = (need, c, r * (1.0 + 1e-9) + 1e-12, 0.0);
+        let ([mut low, mut high], mut c, mut r, mut more) = (need, c, r * (1.0 + 1e-9) + 1e-12, more);
         // The steepest form, what is raised on it, and how the space is stretched.
         let mut steep = [1.0f64, 0.0, 1.0];
         // What each does to the span: takes the lower or the higher one with another, or moves it.
@@ -757,11 +878,13 @@ impl Acts<'_> {
             let i = before.map_or(n, |l| l.act as usize);
             let act = &self.0[i];
             *cost += 1;
-            let k = more + match &act.what {
+            let between = more + match &act.what {
                 What::Form { blend, .. } => blend[0].max(blend[1]),
                 What::Group { blend, .. } => *blend,
                 _ => 0.0,
             };
+            // The first has nothing to flow into but its own mirror image.
+            let k = if n == 0 { more } else { between };
             let reach = match &act.what {
                 What::Form { mode, .. } | What::Group { mode, .. } => match mode {
                     Mode::Add => high + WIDE * k,
@@ -773,7 +896,8 @@ impl Acts<'_> {
             if act.around.is_some_and(|(at, far)| len(sub(at, c)) > far + r + reach) {
                 continue;
             }
-            *cost += 4;
+            // Lines are gone through piece by piece.
+            *cost += 20 + 3 * act.what.shape().map_or(0, |s| s.all().1 as u64);
             let ball = r;
             let mut keep = |range, inner: Option<Box<List>>, act: (Does, Span)| {
                 let own = match &self.0[i].what {
@@ -790,7 +914,7 @@ impl Acts<'_> {
                     _ => 0.0,
                 };
                 let warped = if let What::Warp { at, warp } = &self.0[i].what { warp.most(at)[1] } else { 1.0 };
-                steep = [steep[0].max(own + if k > 0.0 { 0.2 } else { 0.0 }), steep[1] + raised, steep[2] * warped];
+                steep = [steep[0].max(own + if between > 0.0 { 0.2 } else { 0.0 }), steep[1] + raised, steep[2] * warped];
                 let shows = matches!(act.0, Does::Move) || act.1.0.max(-act.1.1) <= ball;
                 out.live.push(Live { act: i as u32, range, inner, shows });
                 does.push(act);
@@ -802,7 +926,7 @@ impl Acts<'_> {
                     let need = if carved { [high, low + WIDE * k] } else { [low + if *mode == Mode::Keep { WIDE * k } else { 0.0 }, high + if *mode == Mode::Add { WIDE * k } else { 0.0 }] };
                     let (span, range, inner) = match &act.what {
                         What::Form { shape, .. } => {
-                            let (span, range) = shape.span(c, r, k, need[1]);
+                            let (span, range) = shape.span(c, r, between, more, need[1]);
                             (span, range, None)
                         }
                         What::Group { acts, places, .. } => {
@@ -814,12 +938,12 @@ impl Acts<'_> {
                                 at = lerp(at, other, 0.5);
                             }
                             let [least, most] = places[0].scale;
-                            let twice = if places.len() > 1 { WIDE * k } else { 0.0 };
+                            let twice = if places.len() > 1 { WIDE * between } else { 0.0 };
                             let need = [need[0], need[1] + twice].map(|v| v * (1.0 + 1e-9) / least);
-                            let (list, span) = Acts(acts).near(before.and_then(|b| b.inner.as_deref()), at, far, need, cost);
+                            let (list, span) = Acts(acts).smoothed(before.and_then(|b| b.inner.as_deref()), at, far, need, more / least, cost);
                             let out = |v: f64, up: bool| v * if (v > 0.0) == up { most } else { least };
                             let lo = out(span.0, false);
-                            ((if twice > 0.0 { lower(lo, lo, k) } else { lo }, out(span.1, true)), (0, 1), Some(Box::new(list)))
+                            ((if twice > 0.0 { lower(lo, lo, between) } else { lo }, out(span.1, true)), (0, 1), Some(Box::new(list)))
                         }
                         _ => unreachable!(),
                     };
@@ -895,7 +1019,11 @@ impl Acts<'_> {
                 }
                 What::Smooth { at, amount } => {
                     let Some(range) = at.near(c, r) else { continue };
-                    more += amount;
+                    // It asks for so much of what is before it, wherever it is asked itself.
+                    let most = 4.0 * self.run(i).1;
+                    (low, high) = (low.max(most), high.max(most));
+                    more += EVENED * amount;
+                    r += EVENED * amount * (1.0 + 1e-9);
                     out.staged = true;
                     keep(range, None, (Does::Move, (0.0, 0.0)));
                 }

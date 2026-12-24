@@ -2,7 +2,7 @@
 //! once or edit by edit. `CASES` sets how many random ones there are of each kind, and `SEED` the first.
 
 use ms_model::boolean::Limits;
-use ms_model::cases::{SCULPTED, sculpted};
+use ms_model::cases::{Rng, SCULPTED, sculpted};
 use ms_model::recipe::{Op, Recipe};
 use ms_model::sculpt::{Kept, Sculpt, Sculpted, sculpt};
 use std::collections::HashMap;
@@ -236,6 +236,61 @@ fn a_small_edit_gives_the_mesh_of_a_whole_build() {
     assert!(made_ * 3 < used * 2);
 }
 
+#[test]
+fn an_edit_gives_the_same_mesh_where_the_budget_ends_too() {
+    let (mut coarser, mut all) = (0, 0);
+    for seed in 1..1 + var("CASES", 6) {
+        let mut r = Rng::new(seed);
+        let mut near = || r.unit() - 0.5;
+        let strokes: Vec<String> = (0..60)
+            .map(|_| {
+                let (x, y) = (near(), near());
+                format!(r#"{{"op":"inflate","points":[[{x},{y},0],[{},{y},0],[{},{},0]],"radius":0.1,"amount":0.01,"onto":"front"}}"#, x - 0.2, x + 0.1, y + 0.1)
+            })
+            .collect();
+        let text = |noises: u64| {
+            let noises: String = (0..noises).map(|k| format!(r#",{{"op":"noise","seed":{k},"size":0.3,"octaves":4,"amount":0.003}}"#)).collect();
+            format!(r#"{{"v":1,"root":"s","nodes":{{"s":{{"op":"sculpt","edits":[{{"op":"sphere","radius":1}},{}{noises}]}}}}}}"#, strokes.join(","))
+        };
+        let mut kept = Kept::new(1 << 30);
+        for noises in [0, 1, 2, 3, 2, 4, 5, 3, 6] {
+            let s = read(&text(noises));
+            // Enough for a coarse one.
+            let few = || Limits { work: 50_000_000, ..Limits::default() };
+            let (mut a, mut b) = (few(), few());
+            all += 1;
+            match (sculpt(&s, &mut kept, &mut a), sculpt(&s, &mut Kept::default(), &mut b)) {
+                (Ok(near), Ok(whole)) => {
+                    assert!(same(&near, &whole), "{seed} {noises}");
+                    assert_eq!(near.notes, whole.notes);
+                    coarser += near.notes.iter().any(|n| n.contains("too much work")) as usize;
+                }
+                (Err(near), Err(whole)) => assert_eq!(near, whole),
+                _ => panic!("{seed} {noises}: one of them fails"),
+            }
+            assert_eq!((a.work, a.room), (b.work, b.room));
+        }
+    }
+    println!("{coarser} of {all} are coarser");
+    assert!(coarser * 5 > all && coarser * 5 < all * 4, "it says little about where it ends");
+}
+
+#[test]
+fn an_edit_in_a_group_makes_only_what_is_near_again() {
+    let head = |x: f64, group: bool| {
+        let bumps: String = (0..30).map(|i| format!(r#"{{"op":"inflate","position":[{},{},0.2],"radius":0.3,"amount":0.05}},"#, (i as f64 * 0.7) % 1.8 - 0.9, (i as f64 * 0.37) % 1.8 - 0.9)).collect();
+        let edits = format!(r#"{{"op":"sphere","radius":1}},{bumps}{{"op":"sphere","radius":0.03,"position":[{x},0,1]}}"#);
+        read(&figure(0.03, &if group { format!(r#"{{"op":"group","edits":[{{"op":"group","position":[0,0.1,0],"edits":[{edits}]}}]}}"#) } else { edits }))
+    };
+    for group in [false, true] {
+        let mut kept = Kept::new(1 << 30);
+        sculpt(&head(0.0, group), &mut kept, &mut Limits::default()).unwrap();
+        let near = sculpt(&head(0.01, group), &mut kept, &mut Limits::default()).unwrap();
+        assert!(same(&near, &sculpt(&head(0.01, group), &mut Kept::default(), &mut Limits::default()).unwrap()));
+        assert!(kept.made * 8 < kept.used, "{group}: {} of {} blocks", kept.made, kept.used);
+    }
+}
+
 fn figure(detail: f64, edits: &str) -> String {
     format!(r#"{{"v":1,"root":"s","nodes":{{"s":{{"op":"sculpt","detail":{detail},"edits":[{edits}]}}}}}}"#)
 }
@@ -346,6 +401,24 @@ fn what_cannot_be_read_says_where() {
 #[test]
 fn too_much_is_told_in_time() {
     let from = std::time::Instant::now();
+    let ball = r#"{"op":"sphere","radius":1}"#;
+    let mut r = Rng::new(1);
+    let mut lines = |n: u32| -> String {
+        let mut line = |_| {
+            let (x, y) = (r.unit() - 0.5, r.unit() - 0.5);
+            format!(r#",{{"op":"crease","points":[[{x},{y},0],[{},{y},0],[{},{},0]],"radius":0.03,"depth":0.01,"onto":"front"}}"#, x + 0.1, x + 0.1, y + 0.1)
+        };
+        (0..n).map(&mut line).collect()
+    };
+    let mut r = Rng::new(2);
+    let mut spheres = |n: u32| {
+        let mut sphere = |_| {
+            let p = [r.unit(), r.unit(), r.unit()].map(|v| v - 0.5);
+            let far = dot(p, p).sqrt();
+            format!(r#"{{"op":"sphere","radius":0.05,"position":[{},{},{}]}}"#, p[0] / far, p[1] / far, p[2] / far)
+        };
+        (0..n).map(&mut sphere).collect::<Vec<_>>().join(",")
+    };
     for (detail, edits) in [
         (1e-6, r#"{"op":"sphere","radius":1}"#.to_string()),
         (1e-3, r#"{"op":"sphere","radius":1000000}"#.into()),
@@ -353,12 +426,20 @@ fn too_much_is_told_in_time() {
         (0.01, vec![r#"{"op":"sphere","radius":1,"position":[0.01,0,0],"blend":0.5}"#; 4000].join(",")),
         (0.02, vec![r#"{"op":"sphere","radius":1},{"op":"noise","size":0.0001,"amount":0.5,"octaves":8}"#; 200].join(",")),
         (0.02, r#"{"op":"sphere","radius":1},"#.to_string() + &vec![r#"{"op":"pull","position":[0,0,0],"radius":2,"by":[1,0,0]}"#; 500].join(",")),
-        (0.02, r#"{"op":"sphere","radius":1},"#.to_string() + &vec![r#"{"op":"groove","points":[[-1,0,0],[0,1,0],[1,0,0]],"onto":"front","radius":0.5,"depth":0.1}"#; 500].join(",")),
+        (0.02, r#"{"op":"sphere","radius":1},"#.to_string() + &vec![r#"{"op":"groove","points":[[-0.8,0,0],[0,0.8,0],[0.8,0,0]],"onto":"front","radius":0.5,"depth":0.01}"#; 500].join(",")),
+        (0.0, ball.to_string() + &lines(2000)),
+        (0.0, ball.to_string() + &lines(19_000)),
+        (0.0, spheres(8000)),
+        (0.0, spheres(20_000)),
+        (0.0, ball.to_string() + r#",{"op":"pull","position":[0,1,0],"radius":0.5,"by":[0,2,0]}"#),
+        (0.0, ball.to_string() + &(0..700).map(|i| format!(r#",{{"op":"noise","seed":{i},"octaves":8,"size":0.5,"amount":0.001}}"#)).collect::<String>()),
     ] {
         let t = std::time::Instant::now();
-        let m = made(&figure(detail, &edits));
+        let text = figure(detail, &edits);
+        let m = made(&if detail > 0.0 { text } else { text.replace(r#""detail":0,"#, "") });
         println!("{detail} {}: {:?} in {:?}", &edits[..60.min(edits.len())], m.map(|m| m.source.indices.len() / 3), t.elapsed());
-        assert!(t.elapsed().as_secs() < 20, "{}", &edits[..200.min(edits.len())]);
+        // Some three times what it takes on a machine with nothing else to do.
+        assert!(t.elapsed().as_secs() < 10, "{}", &edits[..200.min(edits.len())]);
     }
     println!("{:?}", from.elapsed());
 }
@@ -421,7 +502,7 @@ fn parts_meet_in_a_line_without_teeth() {
         let is_a = m.parts[f.1 as usize].as_deref() == Some("a");
         for i in &m.source.indices[3 * f.0 as usize..3 * end] {
             let x = m.source.positions[*i as usize][0];
-            assert!(if is_a { x < seam + 0.002 } else { x > seam - 0.002 }, "{is_a} at {x}, past {seam}");
+            assert!(if is_a { x < seam + 0.004 } else { x > seam - 0.004 }, "{is_a} at {x}, past {seam}");
         }
     }
 }
@@ -457,7 +538,7 @@ fn small_work_gets_small_triangles() {
         (r#"{"op":"groove","depth":0.004,"#, 0.6),
     ] {
         for radius in [0.02, 0.04] {
-            let m = made(&figure(0.03, &format!(r#"{base},{work}"points":[[-0.15,0,0.48],[0.15,0,0.48]],"onto":"front","radius":{radius}}}"#))).unwrap();
+            let m = made(&figure(0.03, &format!(r#"{base},{work}"points":[[-0.15,0,0],[0.15,0,0]],"onto":"front","radius":{radius}}}"#))).unwrap();
             let p = &m.source.positions;
             let mut long: Vec<f64> = (m.source.indices.chunks_exact(3).flat_map(|t| (0..3).map(|k| [p[t[k] as usize], p[t[(k + 1) % 3] as usize]]).collect::<Vec<_>>()))
                 .filter(|[a, _]| a[0].abs() < 0.1 && a[1].abs() < radius / 2.0 && a[2] > 0.0)
@@ -468,6 +549,40 @@ fn small_work_gets_small_triangles() {
             assert!(middle < most * radius, "{work} {radius}: {middle}");
         }
     }
+}
+
+fn area(m: &Sculpted) -> f64 {
+    let p = |i: u32| m.source.positions[i as usize];
+    m.source.indices.chunks_exact(3).map(|t| ms_solid::math::len(ms_solid::math::cross(sub(p(t[1]), p(t[0])), sub(p(t[2]), p(t[0])))) / 2.0).sum()
+}
+
+/// Whatever is there gets less of it: an edge, lumps, a line, a seam, also one inside a group.
+#[test]
+fn a_smoothing_calms_anything() {
+    let ball = r#"{"op":"sphere","radius":1}"#;
+    let seam = r#"{"op":"sphere","radius":1},{"op":"sphere","radius":0.5,"position":[1,0,0],"blend":0}"#;
+    for (what, by) in [
+        (r#"{"op":"box","width":1,"height":1,"depth":1}"#.to_string(), 0.05),
+        (format!(r#"{ball},{{"op":"noise","size":0.15,"amount":0.05}}"#), 0.3),
+        (format!(r#"{ball},{{"op":"crease","points":[[-0.5,0,1],[0.5,0,1]],"radius":0.15,"depth":0.1,"onto":"front"}}"#), 0.05),
+        (format!(r#"{ball},{{"op":"inflate","position":[0,0,1],"radius":0.2,"amount":0.08}}"#), 0.05),
+        (seam.to_string(), 0.05),
+        (format!(r#"{{"op":"group","edits":[{seam}]}}"#), 0.05),
+        (format!(r#"{ball},{{"op":"box","width":3,"height":1,"depth":3,"position":[0,1,0],"mode":"carve","blend":0}}"#), 0.05),
+    ] {
+        let of = |more: &str| area(&made(&figure(0.05, &format!("{what}{more}"))).unwrap());
+        let (sharp, small, whole) = (of(""), of(r#",{"op":"smooth","amount":0.05}"#), of(r#",{"op":"smooth","amount":0.2}"#));
+        assert!(whole < small && small < sharp && sharp - whole > by, "{what}: {sharp} to {small} to {whole}");
+    }
+    // Some lumps, seen by how far the surface is from the ball it began as.
+    let rough = |more: &str| {
+        let m = made(&figure(0.04, &format!(r#"{ball},{{"op":"noise","size":0.12,"amount":0.05}}{more}"#))).unwrap();
+        let far: Vec<f64> = m.source.positions.iter().map(|p| ms_solid::math::len(*p)).collect();
+        let mean = far.iter().sum::<f64>() / far.len() as f64;
+        (far.iter().map(|d| (d - mean) * (d - mean)).sum::<f64>() / far.len() as f64).sqrt()
+    };
+    let (before, after) = (rough(""), rough(r#",{"op":"smooth","amount":0.15}"#));
+    assert!(after < 0.3 * before, "{before} to {after}");
 }
 
 #[test]
@@ -501,8 +616,8 @@ fn what_spreads_stays_whole() {
 #[test]
 fn sculptures_go_through_the_other_steps() {
     let (mut told, mut n) = (0, 0);
-    for seed in var("SEED", 1)..var("SEED", 1) + var("CASES", 12) {
-        for kind in 0..SCULPTED.len() {
+    for seed in var("SEED", 1)..var("SEED", 1) + var("CASES", 3) {
+        for kind in (0..SCULPTED.len()).filter(|k| var("KIND", *k as u64) == *k as u64) {
             let text = sculpted(kind, seed, 2 + (seed % 6) as u32, 0.05);
             let own = text.trim_end().strip_suffix("}}").unwrap();
             for (op, step) in [

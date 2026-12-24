@@ -412,9 +412,14 @@ impl Piece {
 
 impl Form {
     pub fn far(&self, p: D3) -> Far {
+        self.eased(p, 0.0)
+    }
+
+    /// With edges at least so round, for those that have a formula for it. It is nowhere more than 0.75 of that farther.
+    pub fn eased(&self, p: D3, soft: f64) -> Far {
         match self {
             Form::Ball(r) => ellipsoid(p, *r),
-            Form::Box(half, round) => cuboid(p, *half, *round),
+            Form::Box(half, round) => cuboid(p, *half, round.max(soft.min(half[0]).min(half[1]).min(half[2]))),
             Form::Torus(radius, thick) => {
                 let out = (p[0] * p[0] + p[1] * p[1]).sqrt();
                 let k = if out > 0.0 { (out - radius) / out } else { 0.0 };
@@ -429,6 +434,7 @@ impl Form {
                 (d - grown, [p[0] * k, n[1], p[2] * k])
             }
             Form::Flat { rings: all, half, round } => {
+                let round = [round[0].max(soft), round[1].max(soft.min(*half))];
                 let (d, n) = rings([p[0], p[1]], all.iter().map(|r| &r[..]));
                 let sign = if p[2] < 0.0 { -1.0 } else { 1.0 };
                 let (x, z) = (d + round[0], p[2].abs() - (half - round[1]));

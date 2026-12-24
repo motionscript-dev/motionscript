@@ -88,8 +88,8 @@ export type SculptWork =
     | (SculptEditOptions & Soft & SculptPlace & { op: "flatten"; facing?: Vector3Input; blend?: number })
     /** A furrow with a round bottom, or with `crease` a sharp one; a ridge below 0. */
     | (SculptEditOptions & SculptLine & { op: "groove" | "crease"; depth: number })
-    /** Rounds off what is smaller than `amount`. */
-    | (SculptEditOptions & Soft & SculptPlace & { op: "smooth"; amount: number })
+    /** Evens out lumps, creases, seams and edges smaller than `amount`. Without a place it is the whole surface. */
+    | (SculptEditOptions & Soft & { op: "smooth"; amount: number } & (SculptPlace | { radius?: undefined; points?: undefined }))
     /** Without a place it is the whole surface. */
     | (SculptEditOptions & Soft & { op: "noise"; noise?: "value" | "ridged" | "cellular"; /** Of one lump. Along `points` also `[across, along]` them, for hair or bark; elsewhere `[x, y, z]`, turned by `rotation`. */ size: number | Pair | Triple; amount: number; seed?: number; octaves?: number } & (SculptPlace | { radius?: undefined; points?: undefined }))
     /** Presses a height picture on. */

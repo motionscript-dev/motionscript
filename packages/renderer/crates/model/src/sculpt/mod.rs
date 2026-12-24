@@ -21,7 +21,7 @@ use ms_solid::noise::Noise;
 use ms_solid::sculpt::field::{Mode, Picture};
 use ms_solid::sculpt::form::Form;
 #[cfg(feature = "boolean")]
-use ms_solid::sculpt::stitch::{Made, USUAL, mesh};
+use ms_solid::sculpt::stitch::{Made, USUAL, mesh, steps};
 
 #[derive(Clone, Debug)]
 pub struct Sculpt {
@@ -310,7 +310,7 @@ fn drawn(f: &mut Fields) -> Drawn {
 }
 
 fn spot(op: &str, f: &mut Fields) -> Spot {
-    let everywhere = op == "noise" || op == "inflate";
+    let everywhere = matches!(op, "noise" | "inflate" | "smooth");
     let line = f.get("points").is_some();
     let at = if line {
         if f.has("position") {
@@ -474,19 +474,36 @@ pub struct Sculpted {
     pub short: bool,
 }
 
+/// How much larger triangles may get than suits the size of a figure, for it to be made at all.
+#[cfg(feature = "boolean")]
+const MOST_LARGER: f64 = 6.0;
+
 /// Makes it, but for what is kept of an earlier one.
 #[cfg(feature = "boolean")]
 pub fn sculpt(s: &Sculpt, kept: &mut Kept, limits: &mut Limits) -> Result<Sculpted, String> {
     kept.turn += 1;
-    let mut cell = s.detail.unwrap_or_else(|| place::usual(s));
-    let mut left = if s.detail.is_some() { 0 } else { 12 };
-    let Made { mesh: m, parts, notes, short } = loop {
-        match mesh(place::place(s, cell, kept)?, kept, limits, if left > 0 { USUAL } else { u64::MAX }) {
-            // Nobody asked for it to be so fine.
-            Err(_) if left > 0 => (cell, left) = (place::coarser(cell), left - 1),
-            made => break made?,
+    let first = s.detail.unwrap_or_else(|| place::usual(s));
+    let mut cell = first;
+    // What there is may have to do for more than this one.
+    let share = steps(limits) / 3 * 2;
+    let usual = USUAL.min(share);
+    let mut laying = place::Laying::new(cell, share);
+    let mut placed = place::place(s, cell, &mut laying, kept)?;
+    // Triangles get larger for as long as nothing is lost by that, and where that isn't enough, some more.
+    let mut lost = placed.lost;
+    let Made { mesh: m, parts, mut notes, short, most } = loop {
+        let larger = place::coarser(cell);
+        let next = if s.detail.is_some() || larger > MOST_LARGER * first { None } else { Some(place::place(s, larger, &mut laying, kept)?) };
+        let usual = usual.max(laying.cost() + usual / 2);
+        let fine = next.as_ref().is_some_and(|n| n.lost <= lost);
+        match (mesh(placed, kept, limits, (usual, if fine { usual } else { u64::MAX })), next) {
+            (Err(_), Some(n)) => (cell, lost, placed) = (larger, lost.max(n.lost), n),
+            (made, _) => break made?,
         }
     };
+    if cell > first {
+        notes.push(format!("its triangles are {cell} long, where its size asks for {first}: that would take too much work{most}"));
+    }
     Ok(Sculpted { source: Source { positions: m.positions, normals: m.normals, uvs: m.uvs, indices: m.indices, faces: m.faces }, parts, notes, short })
 }
 
