@@ -6,6 +6,7 @@ use super::near::Near;
 use super::refine::split;
 use super::simplify::Web;
 use super::surface::{Corner, Corners};
+use crate::boolean::Limits;
 use crate::fast::FastMap;
 use crate::math::*;
 use crate::mesh::{Group, Level, Mesh};
@@ -37,61 +38,109 @@ fn triangles(m: &Mesh) -> impl Iterator<Item = [u32; 3]> + '_ {
     m.indices.chunks_exact(3).map(|t| [t[0], t[1], t[2]])
 }
 
-/// Which ways the surface faces where. What is smaller than `size`, lies together and faces the same way counts once,
-/// or a fine mesh would be slow to ask.
-fn directions(tris: &[[D3; 3]], normals: &[D3], size: f64) -> (Near, Vec<D3>) {
-    let mut cells: FastMap<[i32; 3], Vec<u32>> = FastMap::default();
-    let (mut boxes, mut faces): (Vec<[D3; 3]>, Vec<D3>) = (Vec::new(), Vec::new());
-    for (t, n) in tris.iter().zip(normals) {
-        let b = Bounds::of(t);
-        if b.size() < size {
-            let here = cells.entry(b.lo.map(|v| (v / size).floor() as i32)).or_default();
-            if let Some(i) = here.iter().find(|i| dot(faces[**i as usize], *n) > 0.9995) {
-                let [lo, hi, _] = &mut boxes[*i as usize];
-                (*lo, *hi) = (std::array::from_fn(|k| lo[k].min(b.lo[k])), std::array::from_fn(|k| hi[k].max(b.hi[k])));
-                continue;
+/// Which ways the surface faces where, sorted by those ways: a flat face needn't look at its own triangles then.
+struct Ways(Vec<(Near, Vec<D3>, Bounds)>);
+
+impl Ways {
+    /// What is smaller than `size`, lies together and faces the same way counts once, or a fine mesh would be slow to ask.
+    fn of(tris: &[[D3; 3]], normals: &[D3], size: f64) -> Ways {
+        let mut cells: FastMap<[i32; 3], Vec<(u32, u32)>> = FastMap::default();
+        let mut ways: FastMap<[i32; 3], u32> = FastMap::default();
+        let mut all: Vec<(Vec<[D3; 3]>, Vec<D3>)> = Vec::new();
+        for (t, n) in tris.iter().zip(normals) {
+            let way = *ways.entry(n.map(|v| (v * 2.0).round() as i32)).or_insert_with(|| {
+                all.push(Default::default());
+                all.len() as u32 - 1
+            });
+            let (boxes, faces) = &mut all[way as usize];
+            let b = Bounds::of(t);
+            if b.size() < size {
+                let here = cells.entry(b.lo.map(|v| (v / size).floor() as i32)).or_default();
+                if let Some((_, i)) = here.iter().find(|(w, i)| *w == way && dot(faces[*i as usize], *n) > 0.9995) {
+                    let [lo, hi, _] = &mut boxes[*i as usize];
+                    (*lo, *hi) = (std::array::from_fn(|k| lo[k].min(b.lo[k])), std::array::from_fn(|k| hi[k].max(b.hi[k])));
+                    continue;
+                }
+                here.push((way, boxes.len() as u32));
             }
-            here.push(boxes.len() as u32);
+            boxes.push([b.lo, b.hi, b.lo]);
+            faces.push(*n);
         }
-        boxes.push([b.lo, b.hi, b.lo]);
-        faces.push(*n);
+        Ways(all.into_iter().map(|(boxes, faces)| (Near::new(boxes), Bounds::of(&faces), faces)).map(|(near, around, faces)| (near, faces, around)).collect())
     }
-    (Near::new(boxes), faces)
+
+    /// Whether something within `reach` of the box around these points faces another way than `own`.
+    fn bends(&mut self, c: &[D3], reach: f64, own: D3) -> bool {
+        self.0.iter_mut().any(|(near, faces, around)| {
+            let least: f64 = (0..3).map(|k| (around.lo[k] * own[k]).min(around.hi[k] * own[k])).sum();
+            least < 0.97 && near.any(c, reach, |o| dot(faces[o as usize], own) < 0.97)
+        })
+    }
+
+    fn work(&mut self) -> u64 {
+        self.0.iter_mut().map(|w| w.0.work()).sum()
+    }
 }
 
-/// False if there was no room for triangles as fine as it wants.
-pub fn wear(m: &mut Mesh, radius: f64) -> bool {
+/// False if there was no room for triangles as fine as it wants. None if it is too much work.
+pub fn wear(m: &mut Mesh, radius: f64, limits: &mut Limits) -> Option<bool> {
     let (points, point) = weld(m);
     let old: Vec<[u32; 3]> = triangles(m).collect();
     let at = |t: &[u32; 3], points: &[D3]| t.map(|c| points[point[c as usize] as usize]);
     let corners: Vec<[D3; 3]> = old.iter().map(|t| at(t, &points)).collect();
     let normals: Vec<D3> = corners.iter().map(|[a, b, c]| unit(cross(sub(*b, *a), sub(*c, *a)))).collect();
-    let (mut near, faces) = directions(&corners, &normals, 0.25 * radius);
-    // Cut where it bends within `reach`, to sides of `fine` or as much longer as there is room for.
-    let mut cut = |mut fine: f64, reach: f64, most: usize| {
-        let mut full = true;
-        loop {
-            let mut p = points.clone();
-            let mut tris: Vec<[u32; 3]> = old.iter().map(|t| t.map(|c| point[c as usize])).collect();
-            let mut of: Vec<u32> = (0..old.len() as u32).collect();
-            let fits = split(&mut p, &mut tris, &mut of, old.len() + most, &mut |c, t| {
-                let long = (0..3).any(|k| len(sub(c[(k + 1) % 3], c[k])) > fine);
-                long && {
-                    let own = normals[t as usize];
-                    near.any(&c, reach, |o| dot(faces[o as usize], own) < 0.97)
-                }
-            });
-            if fits || fine > 1e3 * radius {
-                return (p, tris, of, full);
+    let mut ways = Ways::of(&corners, &normals, 0.25 * radius);
+    // How long all the bends are together.
+    let mut long = 0.0;
+    let mut sides: FastMap<(u32, u32), u32> = FastMap::default();
+    for (i, t) in old.iter().enumerate() {
+        let v = t.map(|c| point[c as usize]);
+        for (a, b) in [(v[0], v[1]), (v[1], v[2]), (v[2], v[0])] {
+            if let Some(o) = sides.insert((a.min(b), a.max(b)), i as u32)
+                && dot(normals[o as usize], normals[i]) < 0.97
+            {
+                long += len(sub(points[a as usize], points[b as usize]));
             }
-            (full, fine) = (false, fine * 1.6);
         }
+    }
+    let widest = corners.iter().flatten().fold(0.0f64, |m, p| m.max(len(*p)));
+    // Cut where it bends within `reach`, to sides of `fine` or as much longer as there is room for.
+    let mut cut = |fine: f64, reach: f64, most: usize| {
+        let mut to = |fine: f64, (p, tris, of): &mut (Vec<D3>, Vec<[u32; 3]>, Vec<u32>)| {
+            let fits = split(p, tris, of, old.len() + most, &mut |c, t| {
+                let long = (0..3).any(|k| len(sub(c[(k + 1) % 3], c[k])) > fine);
+                long && ways.bends(&c, reach, normals[t as usize])
+            });
+            let work = ways.work() + 20 * tris.len() as u64;
+            let left = work <= limits.work;
+            limits.work = limits.work.saturating_sub(work);
+            left.then_some(fits)
+        };
+        let whole = (points.clone(), old.iter().map(|t| t.map(|c| point[c as usize])).collect::<Vec<_>>(), (0..old.len() as u32).collect::<Vec<_>>());
+        // Along the bends alone there are so many, and some more: what surely is too many needn't be tried.
+        if long / fine * (reach / fine).max(1.0) < 2.0 * most as f64 {
+            let mut all = whole.clone();
+            if to(fine, &mut all)? {
+                return Some((all, true));
+            }
+        }
+        // Finer and finer from what is coarse, up to the last that fits.
+        let mut best = whole;
+        let steps = (1..).take_while(|k| fine * (1..*k).fold(1.0, |f, _| f * 1.6) < 2.0 * widest).count();
+        for k in (1..=steps).rev() {
+            let mut next = best.clone();
+            if !to(fine * (0..k).fold(1.0, |f, _| f * 1.6), &mut next)? {
+                break;
+            }
+            best = next;
+        }
+        Some((best, false))
     };
     let places = {
-        let (p, tris, of, _) = cut(0.4 * radius, 2.0 * radius, 2 * MOST);
+        let ((p, tris, of), _) = cut(0.4 * radius, 2.0 * radius, 2 * MOST)?;
         Places::of(&p, &tris, &of, &normals, radius)
     };
-    let (p, tris, of, full) = cut(0.5 * radius, radius, MOST);
+    let ((p, tris, of), full) = cut(0.5 * radius, radius, MOST)?;
     if tris.len() > old.len() {
         let mut corners = Corners::new(p.len());
         let mut parts: Vec<Vec<u32>> = vec![Vec::new(); m.groups.len()];
@@ -145,7 +194,7 @@ pub fn wear(m: &mut Mesh, radius: f64) -> bool {
             [out / SQUARE, into / GROOVE].map(|v| ((v - 0.02) / 0.98).clamp(0.0, 1.0) as f32)
         })
         .collect();
-    full
+    Some(full)
 }
 
 /// A surface as patches much smaller than the radius: where, how large, and facing where. The radius is their 1.
