@@ -367,10 +367,8 @@ fn step(name: &str, json: &Json, all: &[(String, Json)], names: &FastMap<&str, u
     };
     let part = f.name("part");
     let faces = match &op {
-        Op::Shape(_) if nothing => {
-            f.get("faces");
-            vec![]
-        }
+        // Its names still count where a later step asks for them.
+        Op::Shape(_) if nothing => faces(&mut f, || (0..FACES.len() as u8).collect()),
         Op::Shape(s) => faces(&mut f, || s.faces()),
         Op::Detail { how, .. } if !how.faces().is_empty() => faces(&mut f, || FACES.iter().enumerate().filter(|n| how.faces().contains(n.1)).map(|n| n.0 as u8).collect()),
         _ => vec![],

@@ -33,6 +33,40 @@ impl Tris {
         self.at.iter().map(|[a, b, c]| dot(*a, cross(*b, *c)) / 6.0).sum()
     }
 
+    fn middle(&self) -> D3 {
+        let sum = self.at.iter().fold([0.0; 3], |s, [a, b, c]| add(s, mul(add(add(*a, *b), *c), dot(*a, cross(*b, *c)) / 24.0)));
+        mul(sum, 1.0 / self.volume())
+    }
+
+    /// What hangs together, each on its own.
+    fn bodies(&self) -> Vec<Tris> {
+        let key = |p: D3| p.map(|v| (v as f32 + 0.0).to_bits());
+        let mut root: HashMap<_, _> = HashMap::new();
+        fn find(root: &mut HashMap<[u32; 3], [u32; 3]>, mut k: [u32; 3]) -> [u32; 3] {
+            while *root.entry(k).or_insert(k) != k {
+                k = root[&k];
+            }
+            k
+        }
+        for t in &self.at {
+            let [a, b, c] = t.map(|p| find(&mut root, key(p)));
+            root.insert(b, a);
+            let c = find(&mut root, c);
+            root.insert(c, a);
+        }
+        let mut out: HashMap<[u32; 3], usize> = HashMap::new();
+        let mut bodies: Vec<Tris> = Vec::new();
+        for (t, lit) in self.at.iter().zip(&self.lit) {
+            let i = *out.entry(find(&mut root, key(t[0]))).or_insert_with(|| {
+                bodies.push(Tris { at: vec![], lit: vec![], bounds: self.bounds });
+                bodies.len() - 1
+            });
+            bodies[i].at.push(*t);
+            bodies[i].lit.push(*lit);
+        }
+        bodies
+    }
+
     fn area(&self) -> f64 {
         self.at.iter().map(|t| len(normal(t)) / 2.0).sum()
     }
@@ -285,6 +319,47 @@ fn a_part_near_an_edge_narrows_the_bevel_only_there() {
     }
 }
 
+/// A point on a triangle.
+fn on(t: &[D3; 3], r: &mut Rng) -> D3 {
+    let (mut u, mut v) = (r.unit(), r.unit());
+    if u + v > 1.0 {
+        (u, v) = (1.0 - u, 1.0 - v);
+    }
+    add(t[0], add(mul(sub(t[1], t[0]), u), mul(sub(t[2], t[0]), v)))
+}
+
+/// How far two surfaces are apart at most, both ways, by so many points on each.
+fn apart(a: &Tris, b: &Tris, points: usize, r: &mut Rng) -> f64 {
+    let mut far = 0.0f64;
+    for (x, y) in [(a, b), (b, a)] {
+        // More on what is larger.
+        let sizes: Vec<f64> = x.at.iter().map(|t| len(cross(sub(t[1], t[0]), sub(t[2], t[0])))).collect();
+        let (all, mut at, mut t) = (sizes.iter().sum::<f64>(), sizes[0], 0);
+        for i in 0..points {
+            while at < (i as f64 + 0.5) / points as f64 * all && t + 1 < sizes.len() {
+                t += 1;
+                at += sizes[t];
+            }
+            far = far.max(distance(&y.at, on(&x.at[t], r)));
+        }
+    }
+    far
+}
+
+/// A shell's outside is what it was: all of it is there, with nothing on it and no holes in it.
+fn whole_skin(before: &Tris, after: &Tris, r: &mut Rng) -> Result<(), String> {
+    let near = before.bounds.size() * 3e-7;
+    let step = before.at.len().div_ceil(400);
+    for t in before.at.iter().step_by(step) {
+        let p = on(t, r);
+        let far = distance(&after.at, p);
+        if far > near {
+            return Err(format!("{p:?} on the outside is {far} from the shell"));
+        }
+    }
+    Ok(())
+}
+
 /// A detail step on its own, on a random model, held against what it says it does.
 fn step(kind: u32, f: u32, seed: u64) -> Result<(), String> {
     let text = recipe(f, seed);
@@ -315,12 +390,18 @@ fn step(kind: u32, f: u32, seed: u64) -> Result<(), String> {
         2 => (-volume, 1e-6 * volume),
         3 => (-volume, 0.5 * volume),
         4 => (-1e-4 * volume, 1e-4 * volume),
-        // Of what is far from the axis more changes.
+        // The middle's way gets longer or shorter by how far it is from the axis.
         5 => {
-            let (lo, hi) = (before.bounds.lo, before.bounds.hi);
-            let far = (0..3).map(|k| lo[k].abs().max(hi[k].abs())).fold(0.0, f64::max);
-            let short = (0..3).map(|k| hi[k] - lo[k]).fold(f64::MAX, f64::min);
-            (-volume, volume * f64::max(1.5, field("angle").abs().to_radians() * far / short))
+            let axis = |k: &str, or: usize| ["x", "y", "z"].iter().position(|a| how.contains(&format!("\"{k}\":\"{a}\""))).unwrap_or(or);
+            let along = axis("axis", 1);
+            let towards = axis("towards", (along == 0) as usize);
+            let long = before.bounds.hi[along] - before.bounds.lo[along];
+            let turn = field("angle").to_radians() / long;
+            let by = -turn * before.middle()[towards] * volume;
+            // A side with corners between two slices is off by the height of the arc there, at most.
+            let arc = (long / (field("angle").abs() / 5.0).ceil().max(1.0)).powi(2) * turn.abs() / 8.0;
+            let off = 0.01 * (volume + by.abs()) + arc * area;
+            (by - off, by + off)
         }
         // A flat side is turned in slices of 5 degrees, each two triangles. Per side that is off by a twelfth of its area
         // times its width times the angle.
@@ -338,20 +419,29 @@ fn step(kind: u32, f: u32, seed: u64) -> Result<(), String> {
         return say(format!("{} fins", b.report.fins));
     }
     let mut r = Rng::new(seed ^ 0x99);
-    // A wall much thinner than asked is said to be, and how thin.
-    let thin = b.notes.iter().find_map(|n| n.message.split("down to ").nth(1)?.split(':').next()?.parse::<f64>().ok());
-    let wall = thin.map_or(0.9 * field("thickness"), |t| t - 1e-3).min(0.9 * field("thickness")) - size * 1e-5;
-    // Things side by side may lie in each other, and then `far` can be from the wrong one.
-    let loose = text.contains(r#""root":{"op":"group""#);
+    if kind == 2 {
+        whole_skin(&before, &after, &mut r).or_else(&say)?;
+    }
+    if kind == 9 {
+        let far = apart(&before, &after, 300, &mut r);
+        let said: f64 = b.notes.iter().filter_map(|n| n.message.split("by up to ").nth(1)?.parse().ok()).fold(0.0, f64::max);
+        if far > field("error") + size * 1e-5 || far > said * 1.1 + size * 1e-5 {
+            return say(format!("it moved by {far}, and says {said}"));
+        }
+    }
+    // Things side by side may lie in each other: then each has a wall of its own.
+    let apart = if text.contains(r#""root":{"op":"group""#) { before.bodies() } else { vec![] };
     let inside = |t: &Tris, p: D3| winding(&t.at, p) > 0.5;
     for _ in 0..80 {
         let p = std::array::from_fn(|k| r.range(before.bounds.lo[k], before.bounds.hi[k]));
         let (was, is, far) = (inside(&before, p), inside(&after, p), distance(&before.at, p));
         let tiny = size * 1e-5;
+                let own = apart.iter().filter(|b| kind == 2 && was && b.volume() > 0.0 && inside(b, p)).map(|b| distance(&b.at, p)).fold(f64::MAX, f64::min);
+        let wall = if apart.is_empty() { far } else { own };
         let wrong = match kind {
             1 => is != was && (far > field("depth").abs() * 1.01 + tiny || is == (field("depth") > 0.0) && far > tiny),
             // Within the wall and nowhere else.
-            2 => far > tiny && (is && !was || was && !is && far < wall && !loose),
+            2 => far > tiny && (is && !was || was && !is && wall < 0.8 * field("thickness") - tiny),
             4 => is != was && far > tiny,
             8 => is != was && far > 1.8 * field("amount"),
             9 => is != was && far > 1.1 * field("error") + tiny,
@@ -456,6 +546,10 @@ fn levels_get_simpler_and_say_how_far_they_are_off() {
     let m = made(&text).unwrap().mesh;
     let full = Tris::of(&m);
     assert_eq!(m.levels.len(), 2);
+    // A mesh is known by all of it.
+    let mut other = m.clone();
+    other.levels[0].groups[0].count -= 3;
+    assert_ne!(other.hash(), m.hash());
     let mut last = m.indices.len();
     for l in &m.levels {
         assert!(l.indices.len() * 100 <= last * 51 && l.error > 0.0);
@@ -468,14 +562,58 @@ fn levels_get_simpler_and_say_how_far_they_are_off() {
         let level = Tris::of(&simple);
         let parts = |m: &ms_model::Mesh| m.groups.iter().map(|g| g.part).collect::<Vec<_>>();
         assert_eq!(parts(&simple), parts(&m));
-        let farthest = m.positions.iter().step_by(97).map(|p| distance(&level.at, p.map(|v| v as f64))).fold(0.0, f64::max);
-        assert!(farthest <= l.error as f64 * 1.001 + 1e-6, "{farthest} but it says {}", l.error);
+        let farthest = apart(&full, &level, 1500, &mut Rng::new(7));
+        assert!(farthest <= l.error as f64 * 1.05 + 1e-6, "{farthest} but it says {}", l.error);
         assert!((level.volume() - full.volume()).abs() < 0.03 * full.volume());
     }
 }
 
 /// Highlights run on over the seams: next to no edge that is nearly flat has normals that differ much on its two sides.
 /// What is left is where flat cuts really meet at an angle.
+/// Shapes that go through themselves when their faces move in, from a review.
+#[test]
+fn a_shell_keeps_its_outside() {
+    let balls = r#""a":{"op":"sphere","radius":0.5,"segments":[48,24]},"b":{"op":"sphere","radius":0.3,"position":[0.5,0.5,0],"segments":[48,24]},"u":{"op":"union","of":["a","b"]}"#;
+    let car = r#""b":{"op":"box","width":4,"height":0.6,"depth":1.8,"position":[0,0.6,0]},"c":{"op":"extrude","path":[[-1.2,0],[1.3,0],[0.7,0.6],[-0.8,0.6]],"depth":1.4,"position":[0,0.85,-0.7]},"w":{"op":"union","of":["b","c"]},
+        "wa":{"op":"cylinder","radius":0.4,"height":2.4,"rotation":[90,0,0],"position":[1.2,0.35,0],"segments":48},"wb":{"op":"cylinder","radius":0.4,"height":2.4,"rotation":[90,0,0],"position":[-1.2,0.35,0],"segments":48},
+        "x":{"op":"subtract","from":"w","cut":["wa","wb"]},"u":{"op":"bevel","of":"x","width":0.08,"segments":4}"#;
+    let neck = r#""a":{"op":"box","width":1,"height":1,"depth":1},"b":{"op":"box","width":1,"height":0.12,"depth":0.12,"position":[0.9,0,0]},"c":{"op":"sphere","radius":0.4,"position":[1.6,0,0]},"u":{"op":"union","of":["a","b","c"]}"#;
+    let star = r#""u":{"op":"extrude","path":[[0,1],[0.2,0.28],[0.95,0.3],[0.33,-0.1],[0.58,-0.8],[0,-0.35],[-0.58,-0.8],[-0.33,-0.1],[-0.95,0.3],[-0.2,0.28]],"depth":0.5}"#;
+    for (name, nodes, sizes) in [("balls", balls, [0.05, 0.02, 0.12]), ("car", car, [0.05, 0.03, 0.12]), ("neck", neck, [0.05, 0.07, 0.15]), ("star", star, [0.05, 0.1, 0.2])] {
+        for thickness in sizes {
+            let of = |root: &str| made(&format!(r#"{{"v":1,"root":"{root}","nodes":{{{nodes},"s":{{"op":"shell","of":"u","thickness":{thickness}}}}}}}"#)).unwrap_or_else(|e| panic!("{name} {thickness}: {e}"));
+            let (before, after) = (Tris::of(&of("u").mesh), Tris::of(&of("s").mesh));
+            sound(&of("s").mesh).unwrap();
+            let mut r = Rng::new(7);
+            whole_skin(&before, &after, &mut r).unwrap_or_else(|e| panic!("{name} {thickness}: {e}"));
+            let (mut hollow, mut thin, mut thick) = (0, 0, 0);
+            for _ in 0..600 {
+                let p = std::array::from_fn(|k| r.range(before.bounds.lo[k], before.bounds.hi[k]));
+                let (was, is, far) = (winding(&before.at, p) > 0.5, winding(&after.at, p) > 0.5, distance(&before.at, p));
+                hollow += (was && !is) as usize;
+                assert!(was || !is, "{name} {thickness}: {p:?} is outside");
+                thin += (was && !is && far < 0.9 * thickness) as usize;
+                thick += (is && far > 1.6 * thickness) as usize;
+            }
+            println!("{name} {thickness}: {hollow} hollow {thin} thin {thick} thick, volume {:.4} of {:.4}", after.volume(), before.volume());
+            assert!(hollow > 0 && thin == 0 && thick * 100 <= 3 * hollow + 100, "{name} {thickness}: {hollow} hollow {thin} thin {thick} thick");
+        }
+    }
+}
+
+/// The wall around a hollow that was there before touches no other wall.
+#[test]
+fn a_shell_around_a_hollow_has_two_walls() {
+    let text = r#"{"v":1,"root":"s","nodes":{"a":{"op":"box","width":1,"height":1,"depth":1},"h":{"op":"box","width":0.2,"height":0.2,"depth":0.2},"u":{"op":"subtract","from":"a","cut":["h"]},"s":{"op":"shell","of":"u","thickness":0.05}}}"#;
+    let b = made(text).unwrap();
+    sound(&b.mesh).unwrap();
+    let after = Tris::of(&b.mesh);
+    for (x, there) in [(0.05, false), (0.12, true), (0.2, false), (0.4, false), (0.47, true)] {
+        assert_eq!(winding(&after.at, [x, 0.013, 0.021]) > 0.5, there, "{x}");
+    }
+    assert!((after.volume() - (1.0 - 0.9f64.powi(3) + 0.3f64.powi(3) - 0.2f64.powi(3))).abs() < 1e-5);
+}
+
 #[test]
 fn a_chip_too_small_to_be_hollow_stays_whole() {
     for size in [0.3, 0.19, 0.05] {
@@ -561,4 +699,151 @@ fn distance_changes_nothing() {
         let (near, far) = (at(0.0), at(-300.0));
         assert!((near.0 - far.0).abs() < 0.02 * near.0 && (near.1 - far.1).abs() < 0.03, "{how}: {near:?} and {far:?}");
     }
+}
+
+/// This has an edge whose faces turn back onto each other, where a bevel's arc has no middle.
+#[test]
+fn looks_are_numbers() {
+    let text = r#"{"v":1,"root":"last","nodes":{"last":{"op":"bevel","width":0.0765231140238385,"segments":2,"profile":0.16,"edges":"convex","of":"root"},"s0":{"op":"torus","radius":0.75,"thickness":0.3,"segments":[6,16],"position":[0.24,0.37,-0.31],"scale":1.3},
+        "s1":{"op":"lathe","points":[[0,-0.45],[0.5,-0.45],[0.2,0],[0.71,0.45],[0,0.45]],"segments":13,"position":[-0.25,0,-0.56],"rotation":[84,250,90]},"s2":{"op":"box","width":0.7,"height":0.88,"depth":0.79,"cornerRadius":0.08,"position":[0.12,-0.52,-0.29]},
+        "j0":{"op":"copy","of":"s2","position":[-0.48,-0.25,0.23],"scale":1.31},"j1":{"op":"union","of":["s0","s1"],"position":[-0.18,0.08,0.15],"rotation":[90,90,270]},"j2":{"op":"subtract","from":"s2","cut":["j0"],"position":[0.08,-0.35,0.41],"rotation":[275,275,165],"mirror":"x"},"j3":{"op":"subtract","from":"j0","cut":["j2"],"position":[-0.44,0.36,0.31]},"root":{"op":"union","of":["j2","j3"]}}}"#;
+    let m = made(text).unwrap().mesh;
+    let far = m.uvs.iter().flatten().map(|v| if v.is_finite() { v.abs() } else { f32::MAX }).fold(0.0, f32::max);
+    assert!(far < 100.0, "{far}");
+    assert!(m.normals.iter().all(|n| (len(n.map(|v| v as f64)) - 1.0).abs() < 1e-4));
+}
+
+/// A name that only something with a size or count of 0 has is no mistake, and one that nothing has still is.
+#[test]
+fn a_slider_at_its_end_keeps_its_name() {
+    let of = |nodes: &str| made(&format!(r#"{{"v":1,"root":"q","nodes":{{"a":{{"op":"box","width":1,"height":1,"depth":1,"part":"plate","faces":{{"top":"lid"}}}},{nodes}}}}}"#));
+    let knob = |knob: &str, last: &str| format!(r#""p":{{{knob},"position":[0,0.6,0]}},"n":{{"op":"radial","of":"p","count":3}},"u":{{"op":"union","of":["a","n"]}},"q":{{{last}}}"#);
+    let gone = [
+        knob(r#""op":"box","width":0.2,"height":0,"depth":0.2,"part":"knob""#, r#""op":"bevel","of":"u","width":0.02,"on":["knob"]"#),
+        knob(r#""op":"box","width":0.2,"height":0,"depth":0.2,"faces":{"top":"knob"}"#, r#""op":"displace","of":"u","amount":0.02,"size":0.3,"on":["knob"]"#),
+        knob(r#""op":"cylinder","radius":0.1,"height":0.4,"scale":0,"part":"knob""#, r#""op":"bevel","of":"u","width":0.02,"between":["plate","knob"]"#),
+        r#""r":{"op":"array","of":"a","count":0,"step":[2,0,0],"part":"knob"},"b":{"op":"box","width":1,"height":1,"depth":1},"u":{"op":"union","of":["b","r"]},"q":{"op":"shell","of":"u","thickness":0.1,"open":["knob"]}"#.into(),
+        r#""i":{"op":"bevel","of":"a","width":0,"faces":{"bevel":"knob"}},"q":{"op":"displace","of":"i","amount":0.01,"size":0.2,"on":["knob"]}"#.into(),
+        r#""i":{"op":"inset","of":"a","width":0.1,"depth":0,"on":["lid"],"faces":{"inset":"knob"}},"q":{"op":"bevel","of":"i","width":0.01,"on":["knob"]}"#.into(),
+        r#""i":{"op":"subdivide","of":"a","levels":0,"part":"knob"},"q":{"op":"inset","of":"i","width":0.1,"depth":0.1,"on":["lid"]}"#.into(),
+    ];
+    for nodes in &gone[..6] {
+        let b = of(nodes).unwrap();
+        assert!(!b.mesh.indices.is_empty());
+        assert!(b.notes.iter().any(|n| n.message.contains("names the part \"knob\", and nothing is left of it here")), "{nodes}: {:?}", b.notes);
+    }
+    assert!(of(&gone[6]).is_ok());
+    assert!(of(&gone[0].replace(r#"["knob"]"#, r#"["knobs"]"#)).err().unwrap().contains("nothing inside has it"));
+}
+
+/// Triangles that lie the other way than they are lit, as a share of the area.
+fn folded(m: &ms_model::Mesh) -> f64 {
+    let (mut over, mut all) = (0.0, 0.0);
+    let t = Tris::of(m);
+    for ([a, b, c], lit) in t.at.iter().zip(&t.lit) {
+        let n = cross(sub(*b, *a), sub(*c, *a));
+        all += len(n);
+        over += if dot(n, lit.iter().fold([0.0; 3], |s, v| add(s, *v))) < 0.0 { len(n) } else { 0.0 };
+    }
+    over / all
+}
+
+#[test]
+fn noise_reaches_a_rim_without_flaps() {
+    let shapes = [r#""op":"box","width":2,"height":1,"depth":2"#, r#""op":"cylinder","radius":1,"height":1,"segments":48"#, r#""op":"cone","radius":1,"height":1,"segments":48"#];
+    for shape in shapes {
+        for (kind, amount, size) in [("ridged", 0.05, 0.4), ("value", 0.1, 0.4), ("cellular", 0.12, 0.6)] {
+            let b = made(&format!(r#"{{"v":1,"root":"t","nodes":{{"g":{{{shape}}},"t":{{"op":"displace","of":"g","noise":"{kind}","size":{size},"amount":{amount},"detail":0.05,"seed":3}}}}}}"#)).unwrap();
+            assert!(folded(&b.mesh) < 5e-4, "{kind} on {shape}: {}", folded(&b.mesh));
+        }
+    }
+}
+
+/// Only the top moves, so its rim moves up and down in the planes of the sides, as smoothly as the top.
+#[test]
+fn a_slope_mask_ends_at_an_edge() {
+    let b = made(r#"{"v":1,"root":"t","nodes":{"g":{"op":"box","width":10,"height":1,"depth":10},"t":{"op":"displace","of":"g","noise":"ridged","size":3,"amount":0.6,"slope":[0,40],"detail":0.2,"seed":3}}}"#).unwrap();
+    let mut rim: Vec<(f64, f64)> = Vec::new();
+    let mut moved = 0.0f64;
+    for p in b.mesh.positions.iter().map(|p| p.map(|v| v as f64)) {
+        assert!(p[0].abs() < 5.0 + 1e-6 && p[2].abs() < 5.0 + 1e-6, "{p:?} left its side");
+        if (p[2] - 5.0).abs() < 1e-6 {
+            rim.push((p[0], p[1]));
+        }
+        moved = moved.max((p[1] - 0.5).abs() * (p[1] > 0.0) as u8 as f64);
+    }
+    // The highest in each stretch of the front.
+    let tops: Vec<f64> = (0..40).map(|i| rim.iter().filter(|p| (p.0 + 5.0 - 0.25 * (i as f64 + 0.5)).abs() < 0.2).map(|p| p.1).fold(f64::MIN, f64::max)).collect();
+    assert!(moved > 0.2 && tops.iter().any(|t| (t - 0.5).abs() > 0.1), "{tops:?}");
+    let rough = tops.windows(3).map(|w| (w[0] + w[2] - 2.0 * w[1]).abs()).fold(0.0, f64::max);
+    assert!(rough < 0.3, "{rough}: {tops:?}");
+}
+
+/// Small recipes that took up to two minutes. In work and not in seconds, they end the same everywhere.
+#[test]
+fn many_edges_take_no_longer_than_the_budget() {
+    let plate = |n: usize, last: &str| {
+        let (wide, first) = (0.12 * n as f64 + 0.2, -0.06 * (n - 1) as f64);
+        format!(
+            r#"{{"v":1,"root":"q","nodes":{{"p":{{"op":"box","width":{wide},"height":0.05,"depth":{wide}}},"h":{{"op":"cylinder","radius":0.04,"height":1,"segments":24}},
+            "r":{{"op":"array","of":"h","count":{n},"step":[0.12,0,0],"position":[{first},0,0]}},"g":{{"op":"array","of":"r","count":{n},"step":[0,0,0.12],"position":[0,0,{first}]}},{last}}}"#
+        )
+    };
+    let cut = r#""op":"subtract","from":"p","cut":["g"]"#;
+    let after = |how: &str| format!(r#""c":{{{cut}}},"q":{{{how},"of":"c"}}}}"#);
+    let wear = |r: f64| format!(r#""q":{{{cut}}}}},"wear":{r}"#);
+    let rock = r#"{"v":1,"root":"q","nodes":{"b":{"op":"sphere","radius":1,"segments":[96,64]},"a":{"op":"displace","of":"b","noise":"ridged","size":0.15,"amount":0.1,"detail":0.03},"q":{"op":"shell","of":"a","thickness":0.08}}}"#;
+    let cases = [
+        (true, plate(15, &after(r#""op":"inset","width":0.004,"depth":0.01,"facing":[0,1,0]"#))),
+        (false, plate(30, &after(r#""op":"inset","width":0.004,"depth":0.01,"facing":[0,1,0]"#))),
+        (false, plate(45, &after(r#""op":"shell","thickness":0.01"#))),
+        (true, plate(30, &wear(0.0001))),
+        (true, plate(45, &wear(0.02))),
+        (false, rock.into()),
+    ];
+    for (i, (fits, text)) in cases.iter().enumerate() {
+        let start = std::time::Instant::now();
+        let said = made(text).map(|b| b.mesh.indices.len() / 3);
+        let took = start.elapsed().as_secs_f64();
+        println!("{i}: {took:.1} s, {}", said.as_ref().map_or_else(|e| e.clone(), |n| n.to_string()));
+        assert!(said.is_ok() == *fits && said.err().is_none_or(|e| e.contains("counting the steps")), "{i}");
+        // Of a slow machine, and without optimizing.
+        assert!(took < 45.0, "{i} took {took} s");
+    }
+}
+
+#[test]
+fn a_smooth_lathe_has_its_flat_ends() {
+    let of = |points: &str, more: &str| made(&format!(r#"{{"v":1,"root":"a","nodes":{{"a":{{"op":"lathe","smooth":true,"points":{points},"segments":[32,6]{more}}}}}}}"#));
+    let area = |b: &ms_model::Built, part: &str| {
+        let t = Tris::of(&b.mesh);
+        let at = b.mesh.parts.iter().position(|p| p == part).unwrap() as u32;
+        let own: Vec<[D3; 3]> = b.mesh.groups.iter().filter(|g| g.part == at).flat_map(|g| t.at[g.start as usize / 3..(g.start + g.count) as usize / 3].to_vec()).collect();
+        assert!(!own.is_empty());
+        own.iter().map(|[a, b, c]| len(cross(sub(*b, *a), sub(*c, *a))) / 2.0).sum::<f64>()
+    };
+    let disc = |r: f64| 16.0 * r * r * (std::f64::consts::TAU / 32.0).sin();
+    let bottle = "[[0,0],[0.35,0],[0.35,0],[0.4,0.08],[0.4,1.1],[0.15,1.45],[0.14,1.8],[0.14,1.8],[0,1.8]]";
+    let b = of(bottle, r#","faces":{"top":"mouth","bottom":"foot","side":"glass"}"#).unwrap();
+    assert!((area(&b, "mouth") - disc(0.14)).abs() < 1e-4 && (area(&b, "foot") - disc(0.35)).abs() < 1e-4);
+    // Drawn from the top down.
+    let b = of("[[0,1.8],[0.14,1.8],[0.14,1.8],[0.4,1.1],[0.35,0],[0.35,0],[0,0]]", r#","faces":{"top":"mouth","bottom":"foot"}"#).unwrap();
+    assert!((area(&b, "mouth") - disc(0.14)).abs() < 1e-4 && (area(&b, "foot") - disc(0.35)).abs() < 1e-4);
+    // One that rounds over to the axis has none there.
+    let e = of("[[0,0],[0.35,0],[0.35,0],[0.4,1],[0,1.4]]", r#","faces":{"top":"mouth"}"#).err().unwrap();
+    assert!(e.contains("no face \"top\"") && e.contains("bottom"), "{e}");
+}
+
+/// The length is that of what is left, and not of what was cut.
+#[test]
+fn a_bend_goes_from_end_to_end() {
+    let m = made(
+        r#"{"v":1,"root":"q","nodes":{"b":{"op":"box","width":0.2,"height":4,"depth":0.2},"k":{"op":"box","width":1,"height":2,"depth":1,"position":[0,1,0]},
+        "c":{"op":"subtract","from":"b","cut":["k"]},"q":{"op":"bend","of":"c","angle":90}}}"#,
+    )
+    .unwrap()
+    .mesh;
+    let r = 2.0 / (std::f64::consts::PI / 2.0);
+    let far = m.positions.iter().map(|p| p[0] as f64).fold(0.0, f64::max);
+    assert!((far - r).abs() < 1e-3, "{far} and not {r}");
 }

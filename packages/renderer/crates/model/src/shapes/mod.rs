@@ -330,8 +330,17 @@ impl Source {
         let a = self.positions[c[0]];
         let (e1, e2, d) = (sub(self.positions[c[1]], a), sub(self.positions[c[2]], a), sub(p, a));
         let n = cross(e1, e2);
-        let k = 1.0 / dot(n, n).max(1e-300);
-        let (mut w1, mut w2) = (dot(cross(d, e2), n) * k, dot(cross(e1, d), n) * k);
+        let (l1, l2) = (dot(e1, e1), dot(e2, e2));
+        let (mut w1, mut w2, off) = if dot(n, n) > 1e-24 * l1 * l2 && dot(n, n) > 1e-300 {
+            let k = 1.0 / dot(n, n);
+            (dot(cross(d, e2), n) * k, dot(cross(e1, d), n) * k, dot(d, n) * k.sqrt())
+        } else if l1.max(l2) > 1e-300 {
+            // It is a line, and says nothing beside it.
+            let along = |e: D3, l: f64| (dot(d, e) / l).clamp(0.0, 1.0);
+            if l1 > l2 { (along(e1, l1), 0.0, 0.0) } else { (0.0, along(e2, l2), 0.0) }
+        } else {
+            (0.0, 0.0, 0.0)
+        };
         if within {
             (w1, w2) = (w1.clamp(0.0, 1.0), w2.clamp(0.0, 1.0));
             let over = (w1 + w2).max(1.0);
@@ -340,7 +349,7 @@ impl Source {
         let w0 = 1.0 - w1 - w2;
         let normal = [0, 1, 2].map(|i| self.normals[c[0]][i] * w0 + self.normals[c[1]][i] * w1 + self.normals[c[2]][i] * w2);
         let uv = [0, 1].map(|i| self.uvs[c[0]][i] * w0 + self.uvs[c[1]][i] * w1 + self.uvs[c[2]][i] * w2);
-        (dot(d, n) * k.sqrt(), normal, uv)
+        (off, normal, uv)
     }
 }
 

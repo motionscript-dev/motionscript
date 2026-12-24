@@ -861,7 +861,7 @@ mod cutting {
         }
     }
 
-    impl Maker<'_> {
+    impl<'a> Maker<'a> {
         /// A piece of a space, in that space.
         pub(super) fn shell(&mut self, space: usize, piece: usize) -> Result<Rc<Shell>, Issue> {
             let key = (space, piece, self.unit.to_bits());
@@ -968,7 +968,7 @@ mod cutting {
             let recipe = self.recipe;
             let Op::Detail { of, how } = &recipe.steps[step].op else { unreachable!() };
             let space = self.space(*of)?;
-            self.check_parts(step, how, space)?;
+            self.check_parts(step, how, *of, space)?;
             let s = &self.spaces[space];
             let mut bounds = Bounds::EMPTY;
             let mut far: f64 = 0.0;
@@ -985,12 +985,17 @@ mod cutting {
             let faces: Vec<(u8, u32)> = recipe.steps[step].look.faces.iter().map(|(f, p)| (*f, self.part(p))).collect();
             // The step has a grid of its own, as the whole model's isn't known yet.
             let before = std::mem::replace(&mut self.unit, grid_step(far));
+            if how.is_from_end_to_end() {
+                let ends = self.extent(space)?;
+                // A cut may have left nothing.
+                bounds = if ends.lo[0] <= ends.hi[0] { ends } else { bounds };
+            }
             let made = (0..self.spaces[space].pieces.len()).map(|p| self.worked(step, how, &faces, bounds, space, p)).collect::<Result<Vec<_>, _>>();
             self.unit = before;
             Ok(made?.into_iter().filter(|(shape, _)| !self.shapes[*shape].body().tris.is_empty()).collect())
         }
 
-        fn check_parts(&self, step: usize, how: &Detail, space: usize) -> Result<(), Issue> {
+        fn check_parts(&mut self, step: usize, how: &'a Detail, of: usize, space: usize) -> Result<(), Issue> {
             let mut has: Vec<u32> = Vec::new();
             for l in &self.spaces[space].leaves {
                 let named = self.faces.get(&l.step).into_iter().flatten().map(|f| f.1);
@@ -999,9 +1004,19 @@ mod cutting {
             }
             sort_numbers(&mut has);
             has.dedup();
-            let has: Vec<&str> = has.iter().map(|p| self.parts[*p as usize].as_str()).collect();
+            let has: Vec<String> = has.iter().map(|p| self.parts[*p as usize].clone()).collect();
+            let mut given = None;
             for (field, name) in how.parts() {
-                if !has.contains(&name.as_str()) {
+                if !has.contains(name) {
+                    // A size or count of 0 may have ended it, as when a slider is at its end.
+                    if given.get_or_insert_with(|| self.names_in(of)).contains(name) {
+                        // So that it stands for nothing, and not for a name that isn't known.
+                        self.part(name);
+                        let note = self.issue(step, format!("`{field}` names the part \"{name}\", and nothing is left of it here"));
+                        self.notes.push(note);
+                        continue;
+                    }
+                    let has: Vec<&str> = has.iter().map(String::as_str).collect();
                     let hint = match (nearest(name, has.iter().copied()), has.is_empty()) {
                         (Some(n), _) => format!("did you mean \"{n}\"?"),
                         (_, true) => "no step inside names a `part`".into(),
@@ -1011,6 +1026,34 @@ mod cutting {
                 }
             }
             Ok(())
+        }
+
+        /// What the finished pieces reach. Their own bounds are looser, as those know nothing of a cut.
+        fn extent(&mut self, space: usize) -> Result<Bounds, Issue> {
+            let mut bounds = Bounds::EMPTY;
+            for piece in 0..self.spaces[space].pieces.len() {
+                if let What::Leaf(l) = self.spaces[space].pieces[piece].what {
+                    let l = &self.spaces[space].leaves[l];
+                    self.shapes[l.shape].body().points.iter().for_each(|p| bounds.add(l.place.point(*p)));
+                } else {
+                    let s = self.shell(space, piece)?;
+                    s.solid.verts.iter().for_each(|v| bounds.add(s.place.point(v.map(|v| v as f64 * self.unit))));
+                }
+            }
+            Ok(bounds)
+        }
+
+        /// All names that a step and what it is made of give to parts, whether or not something has them.
+        fn names_in(&self, step: usize) -> Vec<String> {
+            let (mut seen, mut next, mut names) = (vec![false; self.recipe.steps.len()], vec![step], Vec::new());
+            while let Some(i) = next.pop() {
+                if !std::mem::replace(&mut seen[i], true) {
+                    let s = &self.recipe.steps[i];
+                    names.extend(s.look.part.iter().chain(s.look.faces.iter().map(|f| &f.1)).cloned());
+                    next.extend(s.op.uses());
+                }
+            }
+            names
         }
 
         fn worked(&mut self, step: usize, how: &Detail, faces: &[(u8, u32)], bounds: Bounds, space: usize, piece: usize) -> Result<(usize, Affine), Issue> {
