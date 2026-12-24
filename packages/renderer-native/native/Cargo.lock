@@ -637,6 +637,7 @@ name = "ms-model"
 version = "0.0.1"
 dependencies = [
  "libm",
+ "ms-solid",
 ]
 
 [[package]]
@@ -686,6 +687,13 @@ dependencies = [
  "resvg",
  "wgpu",
  "windows-sys",
+]
+
+[[package]]
+name = "ms-solid"
+version = "0.0.1"
+dependencies = [
+ "libm",
 ]
 
 [[package]]

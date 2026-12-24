@@ -35,7 +35,7 @@ What looks different:
 - An export to GLB is double-sided where the material is.
 - A picture on a lathe is spread by the length of its profile, not by its points.
 
-Solids that are cut, joined, repeated or bent are made by the modeler, a WebAssembly file of its own (`ms_model.wasm`, 300 KB gzipped) that a page loads when a frame first needs it. It resolves beside `@motionscript/renderer`'s module, as the renderer's own does; `modelerWasmUrl` on every entry of `@motionscript/browser` that draws says where else it is. Node has it in the addon.
+Solids that are cut, joined, repeated or bent are made by the modeler, a WebAssembly file of its own (`ms_model.wasm`, 376 KB gzipped) that a page loads when a frame first needs it. It resolves beside `@motionscript/renderer`'s module, as the renderer's own does; `modelerWasmUrl` on every entry of `@motionscript/browser` that draws says where else it is. Node has it in the addon.
 
 What is wrong with a solid is told where it is drawn, by step and field in the words it was built with (`subtract > cut 2: window (box), height: …`), and `motionscript check` lists it, with everything else a sampled frame could not draw. `engine.layout()` has it as `issues` of each frame, with what is found only as the scene is drawn. A letter without its font, a callout's part that is not there and a geometry of an old type are told the same way.
 

@@ -3,7 +3,8 @@ import { partBox, partsOf, stepBounds } from "./bounds";
 import type { Box3 } from "../bounds3d";
 import { pathField, pathList, solidTextOf } from "./outline";
 import { flatten, UNREAD, type FlatSolid } from "./flatten";
-import { bevelField, COMMON, facesOf, lineField, NO_LINE, plainShape, segmentsField, shapeRule, SHAPES, vectorField, type PlainShape3D } from "./shapes";
+import { sculptEdits, type SculptShape3D } from "./sculpt";
+import { bevelField, COMMON, facesOf, flatPoint, lineField, NO_LINE, plainShape, segmentsField, shapeRule, SHAPES, vectorField, type PlainShape3D } from "./shapes";
 import type {
     Bevel3D, BoxShape3D, CapsuleShape3D, CircleShape3D, ConeShape3D, CylinderShape3D, ExtrudeShape3D, LatheShape3D, LoftShape3D, PlaneShape3D,
     PolyhedronShape3D, RingShape3D, SolidAlongOptions, SolidArg, SolidArrayOptions, SolidAxis, SolidBendOptions, SolidBevelOptions, SolidCutawayOptions,
@@ -79,6 +80,8 @@ export class Solid {
     static extrude(o: ExtrudeShape3D & SolidShapeOptions<"front" | "back" | "side">): Solid { return shape("extrude", o); }
     static sweep(o: SweepShape3D & SolidShapeOptions<Ends>): Solid { return shape("sweep", o); }
     static loft(o: LoftShape3D & SolidShapeOptions<Ends>): Solid { return shape("loft", o); }
+    /** What has no edges to cut: animals, people, bones, fruit, rocks. Forms that flow into each other, then work on their surface, in order. */
+    static sculpt(o: SculptShape3D): Solid { return step("sculpt", o); }
 
     /** One solid out of all of them. */
     static union(...solids: SolidArg[]): Solid { return combined("union", solids); }
@@ -324,7 +327,7 @@ export function plainNames({ shape, part, faces }: PlainSolid3D, ever = false): 
 
 function step(op: string, given: object, whole?: Whole): Solid {
     const bag = given as Fields, fields: Record<string, unknown> = {};
-    for (const key in bag) if (key !== "name" && bag[key] !== undefined) fields[key] = stepField(key, bag[key]);
+    for (const key in bag) if (key !== "name" && bag[key] !== undefined) fields[key] = key === "edits" ? sculptEdits(bag[key]) : stepField(key, bag[key]);
     return new Solid(op, fields, bag.name as string | undefined, whole);
 }
 
@@ -384,13 +387,6 @@ function nearest(op: string, own: Record<string, unknown>): void {
 }
 /** A ring this thick leaves no hole anybody sees. */
 const MOST_THICKNESS = 0.999;
-
-/** `[distance from the axis, height]`. Just past the axis is on it. */
-function flatPoint(p: unknown): unknown {
-    const o = p as { x?: number; y?: number } & readonly number[];
-    if (Array.isArray(p)) return p.map((v, i) => (i === 0 ? notBelow0(v) : v));
-    return typeof p !== "object" || p === null || (o.x === undefined && o.y === undefined) ? p : [notBelow0(o.x ?? 0), o.y ?? 0];
-}
 
 function sectionField(s: unknown): unknown {
     if (typeof s !== "object" || s === null) return s;

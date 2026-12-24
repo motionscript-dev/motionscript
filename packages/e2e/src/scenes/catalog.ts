@@ -390,5 +390,6 @@ export const catalog: SceneEntry[] = [
     { id: "chart-radial", name: "ChartRadial", section: "Charts", description: "Radial bar chart with tracks", load: () => import('./chart-radial') },
     { id: "solid-building", name: "SolidBuilding", section: "3D", description: "A building made of cut and repeated solids, whose `floors` grow while the camera goes round", load: () => import('./solid-building') },
     { id: "solid-things", name: "SolidThings", section: "3D", description: "A bottle, a chair, a phone, a gear and a name plate, each one solid with named parts, seen from two sides", load: () => import('./solid-things') },
+    { id: "solid-sculptures", name: "SolidSculptures", section: "3D", description: "A bronze cat that breathes in as it turns, and a worn rock, each sculpted out of a list of edits", load: () => import('./solid-sculptures') },
     { id: "solid-callouts", name: "SolidCallouts", section: "3D", description: "Callouts on named parts of a turning phone, dim while their part is hidden, and a flask cut open with its cut faces filled", load: () => import('./solid-callouts') },
 ];

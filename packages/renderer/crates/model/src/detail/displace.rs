@@ -2,72 +2,14 @@
 
 use super::refine::{MOST, split};
 use super::surface::{Corner, Corners, Surface};
-use super::{Displace, Job, Noise};
+use super::{Displace, Job};
 use crate::math::*;
+use ms_solid::noise::{Noise, noise_and_slope};
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
-fn hash(p: [i32; 3], seed: u32) -> u32 {
-    let mut h = seed.wrapping_mul(0x9e37_79b9) ^ 0x5bd1_e995;
-    for v in p {
-        h = (h ^ v as u32).wrapping_mul(0x85eb_ca6b);
-        h ^= h >> 13;
-        h = h.wrapping_mul(0xc2b2_ae35);
-        h ^= h >> 16;
-    }
-    h
-}
-
-fn share(h: u32) -> f64 {
-    h as f64 / u32::MAX as f64
-}
-
-/// From -1 to 1, a feature per unit of length. Creases are as round as `edge`, a triangle's side: a sharper one would
-/// run across the triangles as a saw.
-fn one(kind: Noise, p: D3, seed: u32, edge: f64) -> f64 {
-    let cell = p.map(|v| v.floor());
-    let f: D3 = std::array::from_fn(|i| p[i] - cell[i]);
-    let cell = cell.map(|v| v as i32);
-    let at = |d: [i32; 3]| hash(std::array::from_fn(|i| cell[i].wrapping_add(d[i])), seed);
-    if kind == Noise::Cellular {
-        let mut near = [4.0f64; 2];
-        for i in 0..27 {
-            let d = [i % 3 - 1, i / 3 % 3 - 1, i / 9 - 1];
-            let h = at(d);
-            let c: D3 = std::array::from_fn(|k| d[k] as f64 + share(h.rotate_left(11 * k as u32).wrapping_mul(0x9e37_79b9)) - f[k]);
-            let c = dot(c, c);
-            near = if c < near[0] { [c, near[0]] } else { [near[0], near[1].min(c)] };
-        }
-        let [a, b] = near.map(|v| (v + edge * edge).sqrt());
-        let round = (2.0 * edge - (b - a)).max(0.0);
-        return 1.0 - 2.0 * (a - round * round / (8.0 * edge)).clamp(0.0, 1.0);
-    }
-    // Slopes at the corners of a cell, so that there is no trace of the grid.
-    let ease = f.map(|t| t * t * t * (t * (t * 6.0 - 15.0) + 10.0));
-    let corner = |i: i32| {
-        let d = [i & 1, i >> 1 & 1, i >> 2];
-        let h = at(d);
-        let slope: D3 = std::array::from_fn(|k| share(h.rotate_left(11 * k as u32).wrapping_mul(0x9e37_79b9)) * 2.0 - 1.0);
-        dot(slope, std::array::from_fn(|k| f[k] - d[k] as f64))
-    };
-    let mix = |a: f64, b: f64, t: f64| a + (b - a) * t;
-    let x = [0, 2, 4, 6].map(|i| mix(corner(i), corner(i + 1), ease[0]));
-    let v = (mix(mix(x[0], x[1], ease[1]), mix(x[2], x[3], ease[1]), ease[2]) * 1.4).clamp(-1.0, 1.0);
-    if kind == Noise::Ridged { 1.0 - 4.0 * (v * v + edge * edge).sqrt().min(1.0) } else { v }.max(-1.0)
-}
-
 fn noise(d: &Displace, p: D3) -> f64 {
-    let (mut sum, mut most, mut much, mut size) = (0.0, 0.0, 1.0, d.size);
-    for i in 0..d.octaves {
-        // Finer than the triangles it would only be a flicker.
-        if i > 0 && size < 2.0 * d.detail {
-            break;
-        }
-        sum += much * one(d.noise, mul(p, 1.0 / size), d.seed.wrapping_mul(31).wrapping_add(i), (d.detail / size).min(0.5));
-        most += much;
-        (much, size) = (much * 0.5, size * 0.5);
-    }
-    sum / most
+    noise_and_slope(d.noise, p, d.size, d.seed, d.octaves, d.detail).0
 }
 
 fn step(v: f64) -> f64 {

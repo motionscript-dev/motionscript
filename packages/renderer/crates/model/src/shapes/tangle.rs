@@ -1,6 +1,7 @@
 //! Outlines that cross themselves or each other, as ones that don't.
 
 use super::outline::{area, around, inside};
+use crate::fast::sort_ids;
 use crate::math::*;
 
 /// On the grid that `outline::fill` works on.
@@ -9,12 +10,13 @@ type P = [i64; 2];
 /// Edges of a longer outline than this are not looked through.
 const MOST: usize = 10_000;
 
-/// The one kind of row sorted here, so that the file holds one sort.
 type Row = [i64; 5];
 
 #[inline(never)]
-fn sort(rows: &mut [Row]) {
-    rows.sort_unstable();
+fn sort(rows: &mut Vec<Row>) {
+    let mut ids: Vec<u32> = (0..rows.len() as u32).collect();
+    sort_ids(&mut ids, &mut |a, b| rows[a as usize].cmp(&rows[b as usize]));
+    *rows = ids.iter().map(|i| rows[*i as usize]).collect();
 }
 
 /// Twice the area of a, b and c: above 0 where they turn left.

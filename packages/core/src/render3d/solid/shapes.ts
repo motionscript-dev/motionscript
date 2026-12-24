@@ -219,10 +219,9 @@ const or0 = (v: number | undefined) => (v === undefined ? 0 : v);
 export function bevelField(bevel: unknown): unknown {
     if (typeof bevel !== "number" && !object(bevel)) return bevel;
     const o: Fields = typeof bevel === "number" ? { size: bevel } : bevel;
-    const least = (v: unknown) => (typeof v === "number" ? Math.max(0, v) : v);
-    const size = least(o.size ?? 0.1);
+    const size = least0(o.size ?? 0.1);
     const out = {
-        ...o, size, thickness: least(o.thickness ?? (typeof size === "number" ? size * 2 : 0)), offset: o.offset ?? 0,
+        ...o, size, thickness: least0(o.thickness ?? (typeof size === "number" ? size * 2 : 0)), offset: o.offset ?? 0,
         segments: typeof o.segments === "number" ? Math.min(16, wholeCount(o.segments, 1)) : o.segments ?? 3,
     };
     return out.size === 0 && out.thickness === 0 ? undefined : out;
@@ -300,3 +299,10 @@ function flatEnds(given: readonly D2[]): string[] {
     });
 }
 
+/** @internal `[distance from the axis, height]`. Just past the axis is on it. */
+export function flatPoint(p: unknown): unknown {
+    const o = p as { x?: number; y?: number } & readonly number[];
+    if (Array.isArray(p)) return p.map((v, i) => (i === 0 ? least0(v) : v));
+    return typeof p !== "object" || p === null || (o.x === undefined && o.y === undefined) ? p : [least0(o.x ?? 0), o.y ?? 0];
+}
+const least0 = (v: unknown) => (typeof v === "number" ? Math.max(0, v) : v);

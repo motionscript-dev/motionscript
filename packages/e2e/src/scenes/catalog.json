@@ -2238,6 +2238,12 @@
     "description": "A bottle, a chair, a phone, a gear and a name plate, each one solid with named parts, seen from two sides"
   },
   {
+    "id": "solid-sculptures",
+    "name": "SolidSculptures",
+    "section": "3D",
+    "description": "A bronze cat that breathes in as it turns, and a worn rock, each sculpted out of a list of edits"
+  },
+  {
     "id": "solid-callouts",
     "name": "SolidCallouts",
     "section": "3D",

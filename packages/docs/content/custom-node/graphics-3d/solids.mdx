@@ -246,6 +246,62 @@ export const Mug = component3d({
 
 A rounded corner of 0.01 seen from ten metres is work nobody sees. Fine grain belongs in a [material](./materials).
 
+## Sculpting
+
+What grows or wears has no edges to cut: animals, people, bones, fruit, rocks. `Solid.sculpt` makes one out of an ordered list of `edits`: forms that flow into each other, then work on their surface. Each acts on what the ones before it made.
+
+```ts
+export const Duck = component3d({
+  key: 'duck',
+  state: { look: Types.number(0, { min: -40, max: 40, unit: '°' }) },
+  render: (ctx, { look }) => {
+    const duck = Solid.sculpt({
+      symmetry: 'x', blend: 0.08,
+      edits: [
+        { op: 'sphere', name: 'body', radius: [0.42, 0.34, 0.58] },
+        { op: 'tube', name: 'tail', points: [[0, 0.05, -0.4], [0, 0.2, -0.62], [0, 0.36, -0.7]], radius: [0.24, 0.11, 0.02], blend: 0.15 },
+        { op: 'inflate', name: 'wing', points: [[0.4, 0.06, 0.2], [0.42, 0.04, -0.1], [0.24, 0.16, -0.5]], radius: [0.17, 0.16, 0.02], amount: 0.08, soft: 0.7 },
+        { op: 'group', name: 'head', position: [0, 0.36, 0.34], rotation: [0, look, 0], blend: 0.14, edits: [
+          { op: 'tube', name: 'neck', points: [[0, -0.12, -0.04], [0, 0.2, 0]], radius: [0.22, 0.17] },
+          { op: 'sphere', name: 'skull', radius: 0.27, position: [0, 0.32, 0.03] },
+          { op: 'tube', name: 'bill', points: [[0, 0.28, 0.2], [0, 0.24, 0.42], [0, 0.26, 0.53]], radius: [0.13, 0.12, 0.09], thickness: [0.09, 0.035, 0.02], facing: [0, 1, 0], blend: 0.02, part: 'bill' },
+          { op: 'sphere', name: 'eye', radius: 0.035, position: [0.13, 0.4, -0.01], onto: 'front', blend: 0, part: 'eye' },
+        ] },
+      ],
+    });
+
+    ctx.draw(new Graphics3D().shape(duck, { fill: '#f2c230', roughness: 0.4, parts: { bill: { fill: '#e07a1f' }, eye: { fill: '#17181a', roughness: 0.1 } } }));
+  },
+});
+```
+
+On the sculpture: `symmetry` makes every edit on the other side too, `blend` is how softly forms join where an edit doesn't say, and `detail` is how long the side of a triangle is. Leave `detail` out: it goes by the size of the whole, and small forms get finer triangles by themselves.
+
+| Forms | |
+|---|---|
+| `sphere` | `radius` a number, or three for an egg or a skull |
+| `tube` | Limbs, necks, tails, lips, folds: a smooth line through `points`, with one `radius` for all or one for each. `thickness` makes it flat, `facing` says which way |
+| `box` `cylinder` `capsule` `torus` `lathe` `extrude` | As the shapes above. `extrude` goes half its `depth` to each side |
+| `group` | `edits` of its own, made by themselves and then placed as one form: a head that turns, a hand |
+
+Every form takes `blend`, the radius of the ball that would roll along the seam (`0` is a sharp edge), and `mode`: `'carve'` takes it away, `'keep'` leaves only what lies in it.
+
+| Work on the surface | |
+|---|---|
+| `inflate` | `amount` outwards, or inwards below 0: muscles, cheeks, hollows. The most useful one |
+| `pull` `pinch` | Moves what is there `by` a vector; draws it together |
+| `flatten` `smooth` | Shaves it off along a plane; rounds off what is smaller than `amount` |
+| `crease` `groove` | A furrow of a `depth` along `points`, with a sharp or a round bottom |
+| `noise` | Skin, bark, stone: `size` of a lump and `amount`, over all of it or in one place. Along `points` a `size` of `[across, along]` follows the line: `[0.05, 0.6]` is hair, `[0.6, 0.05]` the rings of a trunk |
+| `stamp` | Presses a height picture on |
+| `paint` | Only gives a place another `part` |
+
+It works in a ball (`position` and `radius`) or along a line (`points` and `radius`), strongest in the middle; `soft` is how much of the radius it fades over. A line that gets narrower does less there, so a fold with a last radius near 0 runs out by itself.
+
+**`onto` saves guessing depths.** With `onto: 'front'` an edit is laid on the surface as seen from the front: x and y are read off a picture, and z is how far it stands out. The other sides work alike, and `'nearest'` is for what runs around a form, such as a belt.
+
+**Work from the large to the small.** First the masses with wide blends, and look from the front, the side and the top: detail can't save a wrong outline. Then hollows and muscles with `inflate`, not with more spheres. Then lines, then `noise`, and last what stays smooth: eyes, nails, teeth. Give each edit a `name`. To correct one thing, change that one; only what it touches is made again.
+
 ## Looking inside
 
 `.cutaway({ axis, at })` cuts the front of it away along a plane. The faces it opens are filled, and are the part `'cut'`.
@@ -290,7 +346,7 @@ const nodes = [
 
 ## What it costs
 
-* **Plain shapes are free.** The renderer has them built in. The first solid that is cut, joined, repeated or worked on loads the modeler, a file of 330 KB, before its frame is drawn.
+* **Plain shapes are free.** The renderer has them built in. The first solid that is cut, joined, repeated or worked on loads the modeler, a file of 376 KB, before its frame is drawn.
 * **Each step is made once** and kept. Moving a door makes the wall again and not the windows, and a scene seen before is instant.
 * **A tween that changes the solid makes it again each frame.** That is fine for a wall. When it is too slow to play, one warning names the step that takes longest. Animate the node, a material, or a count that changes a few times.
 * **Every frame has its model.** Seeking, exporting and `motionscript still` never show a half made one.

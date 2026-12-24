@@ -1,0 +1,36 @@
+{"v":1,"root":"elephant","nodes":{"elephant":{"op":"sculpt","symmetry":"x","blend":0.06,"edits":[
+ {"op":"sphere","name":"barrel","radius":[0.225,0.255,0.38],"position":[0,0.66,-0.04]},
+ {"op":"sphere","name":"hips","radius":[0.185,0.225,0.19],"position":[0,0.675,-0.31],"blend":0.18},
+ {"op":"sphere","name":"shoulders","radius":[0.19,0.25,0.18],"position":[0,0.7,0.2],"blend":0.18},
+ {"op":"tube","name":"back","points":[[0,0.8,-0.42],[0,0.875,-0.22],[0,0.9,-0.04],[0,0.875,0.12],[0,0.9,0.28]],"radius":[0.06,0.07,0.08,0.07,0.07],"blend":0.18},
+ {"op":"tube","name":"front_leg","points":[[0.105,0.64,0.18],[0.128,0.4,0.2],[0.13,0.24,0.205],[0.13,0.09,0.2],[0.13,0.03,0.205]],"radius":[0.13,0.085,0.07,0.072,0.082],"blend":[0.14,0.02]},
+ {"op":"tube","name":"hind_leg","points":[[0.095,0.6,-0.32],[0.125,0.41,-0.27],[0.13,0.24,-0.33],[0.13,0.09,-0.345],[0.13,0.03,-0.335]],"radius":[0.145,0.098,0.068,0.068,0.078],"blend":[0.16,0.02]},
+ {"op":"tube","name":"tail","points":[[0,0.79,-0.46],[0,0.66,-0.525],[0,0.46,-0.53],[0,0.36,-0.52]],"radius":[0.035,0.02,0.011,0.015],"blend":[0.06,0]},
+ {"op":"sphere","name":"tail_tuft","radius":[0.02,0.055,0.022],"position":[0,0.335,-0.518],"blend":0.015},
+ {"op":"group","name":"head","position":[0,0.84,0.44],"rotation":[-4,0,0],"blend":0.12,"edits":[
+   {"op":"sphere","name":"skull","radius":[0.13,0.165,0.15]},
+   {"op":"sphere","name":"dome","radius":[0.07,0.07,0.09],"position":[0.052,0.11,-0.005],"blend":0.07},
+   {"op":"sphere","name":"cheek","radius":[0.07,0.1,0.085],"position":[0.072,-0.07,0.03],"blend":0.08},
+   {"op":"tube","name":"trunk","points":[[0,0.02,0.075],[0,-0.17,0.19],[0,-0.36,0.25],[0,-0.55,0.255],[0,-0.7,0.245],[0,-0.755,0.305]],"radius":[0.105,0.085,0.064,0.05,0.04,0.03],"blend":0.12},
+   {"op":"tube","name":"jaw","points":[[0,-0.12,0.05],[0,-0.21,0.115],[0,-0.255,0.16]],"radius":[0.07,0.04,0.018],"blend":0.04},
+   {"op":"noise","name":"trunk_rings","noise":"ridged","points":[[0,-0.1,0.14],[0,-0.19,0.195],[0,-0.36,0.25],[0,-0.55,0.255],[0,-0.7,0.245]],"radius":[0.12,0.13,0.11,0.09,0.06],"soft":0.4,"size":[0.5,0.05],"amount":-0.0075,"octaves":2},
+   {"op":"sphere","name":"tusk_socket","radius":[0.042,0.08,0.05],"position":[0.06,-0.12,0.13],"rotation":[-25,0,0],"blend":0.05},
+   {"op":"inflate","name":"brow","points":[[0.1,0.055,0.075],[0.115,0.045,0.02]],"radius":0.05,"amount":0.014,"onto":"right"},
+   {"op":"sphere","name":"eye_socket","mode":"carve","radius":0.024,"position":[0.012,0.012,0.066],"onto":"right","blend":0.02},
+   {"op":"extrude","name":"ear","path":{"points":[[0,0.1],[0.1,0.17],[0.21,0.16],[0.28,0.07],[0.27,-0.06],[0.2,-0.17],[0.12,-0.28],[0.06,-0.2],[0.0,-0.08]],"smooth":true},"depth":0.034,"cornerRadius":0.02,"position":[0.1,0.03,-0.03],"rotation":[6,38,0],"blend":0.04},
+   {"op":"inflate","name":"ear_fold","points":[[0.13,0.14,0],[0.22,0.17,0],[0.3,0.1,0]],"radius":0.045,"amount":0.012,"onto":"front"},
+   {"op":"groove","name":"ear_hollow","points":[[0.16,0.08,0],[0.19,-0.05,0],[0.17,-0.17,0]],"radius":0.055,"depth":0.012,"onto":"front"}
+ ]},
+ {"op":"box","name":"ground","mode":"carve","width":2,"height":1,"depth":3,"position":[0,-0.5,0],"blend":0.01},
+ {"op":"noise","name":"sagging_skin","noise":"value","size":[0.16,0.07,0.16],"amount":0.005,"octaves":1,"seed":3},
+ {"op":"noise","name":"leg_folds","noise":"ridged","points":[[0.128,0.36,0.2],[0.13,0.2,0.205],[0.13,0.07,0.2]],"radius":0.13,"soft":0.6,"size":[0.4,0.055],"amount":-0.005,"octaves":2},
+ {"op":"noise","name":"leg_folds","noise":"ridged","points":[[0.128,0.38,-0.28],[0.13,0.22,-0.33],[0.13,0.07,-0.345]],"radius":0.13,"soft":0.6,"size":[0.4,0.055],"amount":-0.005,"octaves":2},
+ {"op":"noise","name":"wrinkled_skin","noise":"ridged","size":[0.05,0.1,0.05],"rotation":[25,0,0],"amount":-0.0028,"octaves":2,"seed":8},
+ {"op":"group","name":"head_details","position":[0,0.84,0.44],"rotation":[-4,0,0],"blend":0,"edits":[
+   {"op":"tube","name":"tusk","points":[[0.064,-0.15,0.14],[0.092,-0.26,0.235],[0.1,-0.29,0.34],[0.085,-0.26,0.43]],"radius":[0.027,0.025,0.018,0.005],"part":"ivory"},
+   {"op":"sphere","name":"eye","radius":0.014,"position":[0.127,0.01,0.066],"part":"eye"}
+ ]},
+ {"op":"sphere","name":"toenail","radius":[0.02,0.018,0.012],"position":[0.13,0.022,-0.004],"onto":"front","blend":0,"part":"ivory","detail":0.004},
+ {"op":"sphere","name":"toenail","radius":[0.018,0.017,0.012],"position":[0.086,0.022,-0.004],"onto":"front","blend":0,"part":"ivory","detail":0.004},
+ {"op":"sphere","name":"toenail","radius":[0.018,0.017,0.012],"position":[0.175,0.022,-0.004],"onto":"front","blend":0,"part":"ivory","detail":0.004}
+]}}}

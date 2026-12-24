@@ -43,7 +43,7 @@ impl Oracle<'_> {
             Op::Union(of) | Op::Group(of) => of.iter().any(|c| self.holds(*c, p)),
             Op::Subtract(of) => self.holds(of[0], p) && !of[1..].iter().any(|c| self.holds(*c, p)),
             Op::Intersect(of) => of.iter().all(|c| self.holds(*c, p)),
-            Op::Detail { .. } => unreachable!("no family has one"),
+            Op::Detail { .. } | Op::Sculpt(_) => unreachable!("no family has one"),
             Op::Copies { of, at, .. } => at.list().iter().any(|c| self.holds(*of, c.place.inverse().point(p))),
         }
     }

@@ -1,0 +1,517 @@
+//! How far a point is from a form, and which way out. Every distance is a true one, or never more than one, so that what
+//! is far from a place can be left out there (`field.rs`), and a blend is as wide as it says.
+
+use super::quick::*;
+use crate::math::{Bounds, D2, D3, cross, unit, unit_or};
+
+/// A distance, below zero inside, and which way it grows.
+pub type Far = (f64, D3);
+
+/// Rows where the curve runs from one given point to the next, each a parabola: x, y, z, the radius and the thickness.
+#[derive(Clone, Debug)]
+pub struct Piece {
+    /// `a + b t + c t²`.
+    pub a: [f64; 5],
+    pub b: [f64; 5],
+    pub c: [f64; 5],
+    /// Around the piece: how far it leaves the straight line between its ends, and its largest radius.
+    pub sag: f64,
+    pub most: f64,
+    /// The straight line to its end, and its length squared.
+    way: D3,
+    per: f64,
+}
+
+/// Balls along a line, or flatter things than balls.
+#[derive(Clone, Debug)]
+pub struct Line {
+    pub pieces: Vec<Piece>,
+    /// Which way the flat side faces, and that of the mirror image.
+    pub facing: Option<[D3; 2]>,
+}
+
+#[derive(Clone, Debug)]
+pub enum Form {
+    Ball(D3),
+    /// Half its size, and how round its edges are.
+    Box(D3, f64),
+    Torus(f64, f64),
+    /// A profile turned about y: the distance from the axis and the height. Then grown by a radius.
+    Turned(Vec<D2>, f64),
+    /// Rings from -z to z, and how far the rounding of the rim goes across and through.
+    Flat { rings: Vec<Vec<D2>>, half: f64, round: D2 },
+    Line(Line),
+}
+
+/// Exactly, as a guess would be off by half between the axes, and blends would be too.
+pub fn ellipsoid(p: D3, r: D3) -> Far {
+    if r[0] == r[1] && r[1] == r[2] {
+        let l = len(p);
+        return (l - r[0], if l > 0.0 { mul(p, 1.0 / l) } else { [0.0, 1.0, 0.0] });
+    }
+    let least = r[0].min(r[1]).min(r[2]);
+    let q: D3 = std::array::from_fn(|i| p[i].abs().max(1e-9 * least));
+    let (rr, rq) = ([r[0] * r[0], r[1] * r[1], r[2] * r[2]], [r[0] * q[0], r[1] * q[1], r[2] * q[2]]);
+    // The nearest point is q r² / (t + r²) for one t, which is no less than this. A step ends on its left, wherever it
+    // begins, and those from there never go too far.
+    let low = (rq[0] - rr[0]).max(rq[1] - rr[1]).max(rq[2] - rr[2]);
+    // Right on the surface, and close to it nearly.
+    let u = [rq[0] / rr[0], rq[1] / rr[1], rq[2] / rr[2]];
+    let v = [q[0] / rr[0], q[1] / rr[1], q[2] / rr[2]];
+    let (uu, vv) = (dot(u, u), dot(v, v));
+    let mut t = ((uu - uu.sqrt()) / vv).max(low);
+    for _ in 0..12 {
+        let (x, y, z) = (1.0 / (t + rr[0]), 1.0 / (t + rr[1]), 1.0 / (t + rr[2]));
+        let (a, b, c) = (rq[0] * x, rq[1] * y, rq[2] * z);
+        let (a, b, c) = (a * a, b * b, c * c);
+        let w = a + b + c;
+        let by = (w.sqrt() - 1.0) * w / (a * x + b * y + c * z);
+        t = (t + by).max(low);
+        // The next step is about the square of this one.
+        if !(by.abs() > 1e-6 * (t.abs() + least * least)) {
+            break;
+        }
+    }
+    let m: D3 = std::array::from_fn(|i| q[i] / (t + r[i] * r[i]) * if p[i] < 0.0 { -1.0 } else { 1.0 });
+    let l = len(m);
+    (t * l, mul(m, 1.0 / l))
+}
+
+fn cuboid(p: D3, half: D3, round: f64) -> Far {
+    let sign = p.map(|v| if v < 0.0 { -1.0 } else { 1.0 });
+    let q: D3 = std::array::from_fn(|i| p[i].abs() - (half[i] - round));
+    let out = q.map(|v| v.max(0.0));
+    let l = len(out);
+    if l > 0.0 {
+        return (l - round, std::array::from_fn(|i| out[i] / l * sign[i]));
+    }
+    let k = if q[0] >= q[1] && q[0] >= q[2] { 0 } else if q[1] >= q[2] { 1 } else { 2 };
+    (q[k] - round, std::array::from_fn(|i| if i == k { sign[i] } else { 0.0 }))
+}
+
+/// To rings in the plane, where one inside another is a hole.
+fn rings<'a>(p: D2, all: impl Iterator<Item = &'a [D2]> + Clone) -> (f64, D2) {
+    let (mut best, mut way, mut inside) = (f64::MAX, [0.0, 1.0], false);
+    let mut on = None;
+    for ring in all.clone() {
+        let mut a = ring[ring.len() - 1];
+        for &b in ring {
+            let (e, w) = ([a[0] - b[0], a[1] - b[1]], [p[0] - b[0], p[1] - b[1]]);
+            let long = e[0] * e[0] + e[1] * e[1];
+            let t = if long > 0.0 { ((w[0] * e[0] + w[1] * e[1]) / long).clamp(0.0, 1.0) } else { 0.0 };
+            let v = [w[0] - e[0] * t, w[1] - e[1] * t];
+            let d = v[0] * v[0] + v[1] * v[1];
+            if d < best {
+                (best, way) = (d, v);
+                on = (d < 1e-18 * long).then_some([-e[1], e[0]]);
+            }
+            let (above, below, left) = (p[1] >= b[1], p[1] < a[1], e[0] * w[1] > e[1] * w[0]);
+            inside ^= above == below && below == left;
+            a = b;
+        }
+    }
+    if let Some(side) = on {
+        // On the line itself, the way out is told from beside it.
+        return (0.0, rings([p[0] + 1e-6 * side[0], p[1] + 1e-6 * side[1]], all).1);
+    }
+    let l = (way[0] * way[0] + way[1] * way[1]).sqrt().max(f64::MIN_POSITIVE);
+    let s = if inside { -1.0 } else { 1.0 };
+    (best.sqrt() * s, [way[0] / l * s, way[1] / l * s])
+}
+
+/// What there is to know about the nearest place on a line.
+pub struct Near {
+    /// The way in which the radius grows, and how fast.
+    pub widens: D3,
+    /// From there to the point, how long that is, and how thick the line is there.
+    pub away: D3,
+    pub long: f64,
+    pub radius: f64,
+    pub thickness: f64,
+    pub along: D3,
+    /// The piece it is on, and how far along it.
+    pub at: (usize, f64),
+}
+
+/// The part of `v` that is square to `n`, one long.
+fn square(v: D3, n: D3) -> D3 {
+    unit_or(sub(v, mul(n, dot(v, n))), [1.0, 0.0, 0.0])
+}
+
+impl Piece {
+    fn along(&self, t: f64) -> D3 {
+        std::array::from_fn(|k| self.b[k] + 2.0 * t * self.c[k])
+    }
+
+    /// How long it is up to there, about.
+    fn long(&self, t: f64) -> f64 {
+        let (from, to) = (len(self.along(0.0)), len(self.along(1.0)));
+        t * (from + (to - from) * t / 2.0)
+    }
+
+    #[inline(always)]
+    fn at(&self, t: f64) -> D3 {
+        let (a, b, c) = (&self.a, &self.b, &self.c);
+        [a[0] + t * (b[0] + t * c[0]), a[1] + t * (b[1] + t * c[1]), a[2] + t * (b[2] + t * c[2])]
+    }
+
+    #[inline(always)]
+    fn wide(&self, t: f64, k: usize) -> f64 {
+        (self.a[k] + t * (self.b[k] + t * self.c[k])).max(0.0)
+    }
+
+    pub fn ends(&self) -> [D3; 2] {
+        [self.at(0.0), self.at(1.0)]
+    }
+
+    /// The share of the straight line between its ends that is nearest.
+    #[inline(always)]
+    fn guess(&self, p: D3) -> f64 {
+        ((p[0] - self.a[0]) * self.way[0] + (p[1] - self.a[1]) * self.way[1] + (p[2] - self.a[2]) * self.way[2]).max(0.0).min(self.per) / self.per
+    }
+
+    /// Never more than the distance to the piece's surface. And the guess.
+    #[inline(always)]
+    fn least(&self, p: D3) -> (f64, f64) {
+        let t = self.guess(p);
+        let (x, y, z) = (p[0] - self.a[0] - self.way[0] * t, p[1] - self.a[1] - self.way[1] * t, p[2] - self.a[2] - self.way[2] * t);
+        ((x * x + y * y + z * z).sqrt() - self.sag - self.most, t)
+    }
+
+    /// Where the ball there comes nearest, and by how much.
+    fn nearest(&self, p: D3, guess: f64) -> (f64, f64) {
+        let (b, c) = ([self.b[0], self.b[1], self.b[2]], [self.c[0], self.c[1], self.c[2]]);
+        let mut t = guess;
+        let mut best = (f64::MAX, t);
+        // Only one that bends can have more than one place that is near.
+        if self.sag * self.sag > 0.0025 * self.per {
+            for s in [0.0, 0.5, 1.0, t] {
+                let f = len(sub(self.at(s), p)) - self.wide(s, 3);
+                best = if f < best.0 { (f, s) } else { best };
+            }
+            t = best.1;
+        }
+        let (slow, cc) = (1e-3 * dot(b, b), dot(c, c));
+        for n in 0..5 {
+            let e = sub(self.at(t), p);
+            let l = len(e).max(1e-300);
+            let f = l - self.wide(t, 3);
+            best = if f < best.0 { (f, t) } else { best };
+            if n == 4 {
+                break;
+            }
+            // Of |e| - r, times |e|.
+            let way = add(b, mul(c, 2.0 * t));
+            let slope = dot(e, way);
+            let rise = slope - (self.b[3] + 2.0 * t * self.c[3]) * l;
+            let bend = dot(way, way) + 2.0 * dot(e, c) - slope * slope / (l * l) - 2.0 * self.c[3] * l;
+            if !(bend > slow + cc * 1e-3) {
+                break;
+            }
+            let next = (t - rise / bend).max(0.0).min(1.0);
+            // What is left of it is about the square of this.
+            if (next - t).abs() < 1e-6 {
+                break;
+            }
+            t = next;
+        }
+        best
+    }
+}
+
+impl Line {
+    /// Smooth through the points, whose 4th and 5th numbers are the radius and the thickness. The radius is never beyond
+    /// those given on both sides.
+    pub fn through(points: &[[f64; 5]], closed: bool, facing: Option<D3>) -> Line {
+        let n = points.len();
+        let at = |i: i64| points[if closed { i.rem_euclid(n as i64) } else { i.clamp(0, n as i64 - 1) } as usize];
+        let place = |p: [f64; 5]| [p[0], p[1], p[2]];
+        let knot = |i: i64| len(sub(place(at(i + 1)), place(at(i)))).sqrt().max(1e-9);
+        let slope = |i: i64| -> [f64; 5] {
+            let ends = !closed && (i == 0 || i == n as i64 - 1);
+            if ends && n == 2 {
+                return std::array::from_fn(|k| (at(1)[k] - at(0)[k]) / knot(0));
+            }
+            // Centripetal, so that points near each other make no loop.
+            let of = |i: i64, k: usize| {
+                let (d0, d1) = (knot(i - 1), knot(i));
+                let (v0, v1) = ((at(i)[k] - at(i - 1)[k]) / d0, (at(i + 1)[k] - at(i)[k]) / d1);
+                if k < 3 {
+                    v0 + v1 - (at(i + 1)[k] - at(i - 1)[k]) / (d0 + d1)
+                } else if v0 * v1 <= 0.0 {
+                    0.0
+                } else {
+                    2.0 * v0 * v1 / (v0 + v1)
+                }
+            };
+            std::array::from_fn(|k| {
+                if !ends {
+                    return of(i, k);
+                }
+                // So that the end runs on as the curve does.
+                let (j, o) = if i == 0 { (0, 1) } else { (i - 1, i - 1) };
+                let straight = (at(j + 1)[k] - at(j)[k]) / knot(j);
+                let v = 1.5 * straight - 0.5 * of(o, k);
+                if k < 3 { v } else if v * straight <= 0.0 { 0.0 } else { v }
+            })
+        };
+        let mut pieces = Vec::with_capacity(2 * n);
+        for i in 0..n as i64 - !closed as i64 {
+            let (p, q, d) = (at(i), at(i + 1), knot(i));
+            let (s, e) = (slope(i).map(|v| v * d), slope(i + 1).map(|v| v * d));
+            // A cubic, as two parabolas that meet smoothly.
+            let (h, j): ([f64; 5], [f64; 5]) = (std::array::from_fn(|k| p[k] + s[k] / 4.0), std::array::from_fn(|k| q[k] - e[k] / 4.0));
+            let mid = std::array::from_fn(|k| (h[k] + j[k]) / 2.0);
+            pieces.push(Piece::of(p, h, mid));
+            pieces.push(Piece::of(mid, j, q));
+        }
+        Line { pieces, facing: facing.map(|f| [unit(f); 2]) }
+    }
+
+    pub fn all(&self) -> (u16, u16) {
+        (0, self.pieces.len() as u16)
+    }
+
+    /// Whether it is surely farther than that.
+    #[inline]
+    pub fn is_beyond(&self, p: D3, (from, to): (u16, u16), far: f64) -> bool {
+        self.pieces[from as usize..to as usize].iter().all(|q| q.least(p).0 > far)
+    }
+
+    /// Whether it is surely outside, or outside one that is twice as wide.
+    pub fn is_past(&self, p: D3, (from, to): (u16, u16), twice: bool) -> bool {
+        self.pieces[from as usize..to as usize].iter().all(|q| q.least(p).0 > 1e-9 + if twice { q.most } else { 0.0 })
+    }
+
+    /// For what runs along it: at the start of each piece a way across that turns no more than the line does, how long
+    /// the line is up to there, and which way round its third axis goes. `sides` is how many images of it there are.
+    pub fn grain(&self, sides: usize) -> Vec<(D3, f64, f64)> {
+        let n = self.pieces.len() / sides;
+        let mut out: Vec<(D3, f64, f64)> = Vec::with_capacity(self.pieces.len());
+        let (mut across, mut long) = ([0.0; 3], 0.0);
+        for piece in &self.pieces[..n] {
+            let along = unit_or(piece.along(0.0), [0.0, 1.0, 0.0]);
+            let least = if along[1].abs() < 0.9 { [0.0, 1.0, 0.0] } else { [1.0, 0.0, 0.0] };
+            across = square(if long == 0.0 { least } else { across }, along);
+            out.push((across, long, 1.0));
+            across = square(across, unit_or(piece.along(1.0), along));
+            long += piece.long(1.0);
+        }
+        // An image has the image of all that, so that both sides look alike.
+        for (i, piece) in self.pieces[n..].iter().enumerate() {
+            let own = &self.pieces[i];
+            let k = (0..3).fold(0, |k, a| if (own.a[a] - piece.a[a]).abs() + (own.b[a] - piece.b[a]).abs() > (own.a[k] - piece.a[k]).abs() + (own.b[k] - piece.b[k]).abs() { a } else { k });
+            let mut o = out[i];
+            o.0[k] = -o.0[k];
+            out.push((o.0, o.1, -1.0));
+        }
+        out
+    }
+
+    /// Where a point is as seen from the line: across it on two axes, and along it. With those axes.
+    pub fn within_grain(&self, near: &Near, grain: &[(D3, f64, f64)]) -> (D3, [D3; 3]) {
+        let (i, t) = near.at;
+        let (across, long, round) = grain[i];
+        let along = unit_or(near.along, [0.0, 1.0, 0.0]);
+        let u = square(across, along);
+        let v = mul(cross(along, u), round);
+        ([dot(near.away, u), dot(near.away, v), long + self.pieces[i].long(t)], [u, v, along])
+    }
+
+    /// Among some of the pieces.
+    pub fn nearest(&self, p: D3, (from, to): (u16, u16)) -> Near {
+        let mut best = (f64::MAX, 0, 0.0);
+        for (i, piece) in self.pieces[from as usize..to as usize].iter().enumerate() {
+            let (least, guess) = piece.least(p);
+            if least < best.0 {
+                let (f, t) = piece.nearest(p, guess);
+                best = if f < best.0 { (f, i, t) } else { best };
+            }
+        }
+        let piece = &self.pieces[from as usize + best.1];
+        let t = best.2;
+        let away = sub(p, piece.at(t));
+        let along = piece.along(t);
+        // Past an end it stays as wide as it is there.
+        let widens = if t > 0.0 && t < 1.0 { mul(along, (piece.b[3] + 2.0 * t * piece.c[3]) / dot(along, along).max(1e-300)) } else { [0.0; 3] };
+        Near { away, long: len(away), radius: piece.wide(t, 3), widens, thickness: piece.wide(t, 4), along, at: (from as usize + best.1, t) }
+    }
+
+    /// `side` 1 is the mirror image.
+    pub fn far(&self, near: &Near, side: usize) -> Far {
+        let Some(facing) = self.facing.map(|f| f[side]) else {
+            let out = if near.long > 0.0 { mul(near.away, 1.0 / near.long) } else { [0.0, 1.0, 0.0] };
+            return (near.long - near.radius, out);
+        };
+        let x = unit_or(near.along, [1.0, 0.0, 0.0]);
+        let z = sub(facing, mul(x, dot(facing, x)));
+        let z = if dot(z, z) > 1e-6 { unit(z) } else { unit(cross(x, if x[1].abs() < 0.9 { [0.0, 1.0, 0.0] } else { [1.0, 0.0, 0.0] })) };
+        let y = cross(z, x);
+        let least = 1e-6 * near.radius.max(near.thickness) + 1e-12;
+        let (d, n) = ellipsoid([dot(near.away, x), dot(near.away, y), dot(near.away, z)], [near.radius.max(least), near.radius.max(least), near.thickness.max(least)]);
+        (d, add(add(mul(x, n[0]), mul(y, n[1])), mul(z, n[2])))
+    }
+
+    /// Which pieces may be within `most` of a point, and the least distance of any.
+    pub fn within(&self, p: D3, (from, to): (u16, u16), most: f64) -> Option<(u16, u16, f64)> {
+        let (mut first, mut last, mut least) = (u16::MAX, 0, f64::MAX);
+        for i in from..to {
+            let d = self.pieces[i as usize].least(p).0;
+            if d < most {
+                (first, last) = (first.min(i), i + 1);
+                least = least.min(d);
+            }
+        }
+        (first < last).then_some((first, last, least))
+    }
+
+    /// No less than the distance to the surface: from the best of a few places on it.
+    pub fn most(&self, p: D3, (from, to): (u16, u16)) -> f64 {
+        let pieces = &self.pieces[from as usize..to as usize];
+        let round = pieces.iter().map(|q| {
+            let t = q.guess(p);
+            len(sub(q.at(t), p)) - q.wide(t, 3)
+        });
+        // A flat one is measured where a round one would be nearest.
+        let flat = pieces.iter().filter(|_| self.facing.is_some()).map(|q| q.most);
+        round.fold(f64::MAX, f64::min) + flat.fold(0.0, f64::max)
+    }
+
+    pub fn most_radius(&self) -> f64 {
+        self.pieces.iter().map(|p| p.most).fold(0.0, f64::max)
+    }
+
+    pub fn thickest(&self) -> f64 {
+        let thin = |p: &Piece, t: f64| if self.facing.is_some() { p.wide(t, 3).min(p.wide(t, 4)) } else { p.wide(t, 3) };
+        self.pieces.iter().map(|p| thin(p, 0.0).max(thin(p, 1.0))).fold(0.0, f64::max)
+    }
+
+    /// Of a flat one, but for ends that run out.
+    fn thinnest(&self) -> f64 {
+        let most = self.thickest();
+        let ends = self.pieces.iter().flat_map(|p| [p.wide(0.0, 4), p.wide(1.0, 4)]);
+        ends.filter(|t| *t > 0.2 * most).fold(self.most_radius(), f64::min)
+    }
+}
+
+impl Piece {
+    /// From its ends and the point its slopes meet in.
+    fn of(p: [f64; 5], h: [f64; 5], q: [f64; 5]) -> Piece {
+        let b: [f64; 5] = std::array::from_fn(|k| 2.0 * (h[k] - p[k]));
+        let c: [f64; 5] = std::array::from_fn(|k| p[k] - 2.0 * h[k] + q[k]);
+        let wide = |v: &[f64; 5]| v[3].max(v[4]);
+        let way = [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
+        Piece { a: p, b, c, way, per: dot(way, way).max(1e-300), sag: len([c[0], c[1], c[2]]) / 4.0, most: wide(&p).max(wide(&h)).max(wide(&q)) }
+    }
+}
+
+impl Form {
+    pub fn far(&self, p: D3) -> Far {
+        match self {
+            Form::Ball(r) => ellipsoid(p, *r),
+            Form::Box(half, round) => cuboid(p, *half, *round),
+            Form::Torus(radius, thick) => {
+                let out = (p[0] * p[0] + p[1] * p[1]).sqrt();
+                let k = if out > 0.0 { (out - radius) / out } else { 0.0 };
+                let v = [p[0] * k, p[1] * k, p[2]];
+                let l = if out > 0.0 { len(v) } else { (radius * radius + p[2] * p[2]).sqrt() };
+                (l - thick, if l > 0.0 { mul(v, 1.0 / l) } else { [0.0, 0.0, 1.0] })
+            }
+            Form::Turned(points, grown) => {
+                let out = (p[0] * p[0] + p[2] * p[2]).sqrt();
+                let (d, n) = rings([out, p[1]], std::iter::once(&points[..]));
+                let k = if out > 0.0 { n[0] / out } else { 0.0 };
+                (d - grown, [p[0] * k, n[1], p[2] * k])
+            }
+            Form::Flat { rings: all, half, round } => {
+                let (d, n) = rings([p[0], p[1]], all.iter().map(|r| &r[..]));
+                let sign = if p[2] < 0.0 { -1.0 } else { 1.0 };
+                let (x, z) = (d + round[0], p[2].abs() - (half - round[1]));
+                if round[0] > 0.0 && x > 0.0 && z > 0.0 {
+                    let (d, m) = ellipsoid([x, z, 0.0], [round[0], round[1], round[0]]);
+                    return (d, [n[0] * m[0], n[1] * m[0], sign * m[1]]);
+                }
+                let z = p[2].abs() - half;
+                if d > 0.0 && z > 0.0 {
+                    let l = (d * d + z * z).sqrt();
+                    return (l, [n[0] * d / l, n[1] * d / l, sign * z / l]);
+                }
+                if d > z { (d, [n[0], n[1], 0.0]) } else { (z, [0.0, 0.0, sign]) }
+            }
+            Form::Line(l) => l.far(&l.nearest(p, l.all()), 0),
+        }
+    }
+
+    /// A ball around it.
+    pub fn around(&self) -> (D3, f64) {
+        match self {
+            Form::Ball(r) => ([0.0; 3], r[0].max(r[1]).max(r[2])),
+            Form::Box(half, _) => ([0.0; 3], len(*half)),
+            Form::Torus(r, t) => ([0.0; 3], r + t),
+            Form::Turned(points, grown) => middle(points.iter().map(|p| [0.0, p[1], 0.0]), |c| points.iter().map(|p| len(sub([p[0], p[1], 0.0], c))).fold(0.0, f64::max) + grown),
+            Form::Flat { rings, half, .. } => middle(rings.iter().flatten().map(|p| [p[0], p[1], 0.0]), |c| {
+                let l = rings.iter().flatten().map(|p| len(sub([p[0], p[1], 0.0], c))).fold(0.0, f64::max);
+                (l * l + half * half).sqrt()
+            }),
+            Form::Line(l) => middle(l.pieces.iter().flat_map(|p| p.ends()), |c| {
+                l.pieces.iter().map(|p| len(sub(p.at(0.0), c)).max(len(sub(p.at(1.0), c))) + p.sag + p.most).fold(0.0, f64::max)
+            }),
+        }
+    }
+
+    pub fn bounds(&self) -> Bounds {
+        let wide = |half: D3| Bounds { lo: mul(half, -1.0), hi: half };
+        match self {
+            Form::Ball(r) => wide(*r),
+            Form::Box(half, _) => wide(*half),
+            Form::Torus(r, t) => wide([r + t, r + t, *t]),
+            Form::Turned(points, grown) => Bounds::of(&points.iter().flat_map(|p| [-1.0, 1.0].map(|s| [s * (p[0].abs() + grown), p[1] + s * grown, s * (p[0].abs() + grown)])).collect::<Vec<_>>()),
+            Form::Flat { rings, half, .. } => Bounds::of(&rings.iter().flatten().flat_map(|p| [[p[0], p[1], -half], [p[0], p[1], *half]]).collect::<Vec<_>>()),
+            Form::Line(l) => {
+                let mut b = Bounds::EMPTY;
+                for p in &l.pieces {
+                    let r = p.sag + p.most;
+                    p.ends().iter().for_each(|e| [-r, r].iter().for_each(|r| b.add(e.map(|v| v + r))));
+                }
+                b
+            }
+        }
+    }
+
+    /// Half of how thin it is where it is thickest: what the grid must be able to hold.
+    pub fn thin(&self) -> f64 {
+        match self {
+            Form::Ball(r) => r[0].min(r[1]).min(r[2]),
+            Form::Box(half, _) => half[0].min(half[1]).min(half[2]),
+            Form::Torus(_, t) => *t,
+            Form::Turned(points, grown) => {
+                let b = Bounds::of(&points.iter().map(|p| [p[0], p[1], 0.0]).collect::<Vec<_>>());
+                ((b.hi[0] - b.lo[0]) / 2.0).min((b.hi[1] - b.lo[1]) / 2.0) + grown
+            }
+            Form::Flat { half, .. } => *half,
+            Form::Line(l) => l.thickest(),
+        }
+    }
+
+    /// How large a triangle may be for it to look round. A round edge that is far smaller may as well be sharp.
+    pub fn smooth(&self, cell: f64) -> f64 {
+        let edge = |r: f64| if r < 0.4 * cell { f64::MAX } else { 0.51 * r };
+        match self {
+            // By the middle one of its three.
+            Form::Ball([a, b, c]) => 0.5 * a.max(*b).min(a.min(*b).max(*c)),
+            Form::Box(_, r) => edge(*r),
+            Form::Torus(_, t) => 0.5 * t,
+            Form::Turned(points, grown) => 0.5 * (points.iter().map(|p| p[0]).fold(0.0, f64::max) + grown),
+            Form::Flat { round, .. } => edge(round[1]),
+            // The rim of a flat one is as sharp as it is thin, and its ends are often thinner than the rest.
+            Form::Line(l) => 0.5 * if l.facing.is_some() { l.thinnest() } else { l.most_radius() },
+        }
+    }
+}
+
+fn middle(points: impl Iterator<Item = D3>, reach: impl FnOnce(D3) -> f64) -> (D3, f64) {
+    let mut b = Bounds::EMPTY;
+    points.for_each(|p| b.add(p));
+    let c = lerp(b.lo, b.hi, 0.5);
+    (c, reach(c))
+}

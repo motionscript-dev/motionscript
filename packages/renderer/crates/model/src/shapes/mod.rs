@@ -12,6 +12,7 @@ mod tangle;
 
 use crate::fast::FastMap;
 use crate::math::*;
+use crate::solid::Body;
 use curve::{divided, through};
 pub use outline::Outline;
 pub use skin::{Bevel, Section};
@@ -392,32 +393,6 @@ fn weld(points: &[D3], lo: D3, eps: f64) -> Vec<u32> {
         out.push(found);
     }
     out
-}
-
-/// A shape's surface with shared corners. A facet is flat, and one of its triangles tells its normals and UVs.
-#[derive(Clone, Debug, Default)]
-pub struct Body {
-    pub points: Vec<D3>,
-    pub tris: Vec<[u32; 3]>,
-    /// Per triangle.
-    pub facets: Vec<u32>,
-    /// Per facet, its largest triangle in the `Source`, its plane's normal and its face. What a detail step made has a
-    /// number into its styles in place of a face.
-    pub refs: Vec<u32>,
-    pub normals: Vec<D3>,
-    pub faces: Vec<u16>,
-    /// Whether it is one triangle only, so no point of it can have a normal from outside that.
-    pub lone: Vec<bool>,
-}
-
-impl Body {
-    pub fn is_closed(&self) -> bool {
-        crate::solid::balanced(&self.tris)
-    }
-
-    pub fn volume(&self) -> f64 {
-        self.tris.iter().map(|t| t.map(|v| self.points[v as usize])).map(|[a, b, c]| dot(a, cross(b, c)) / 6.0).sum()
-    }
 }
 
 #[cfg(test)]
