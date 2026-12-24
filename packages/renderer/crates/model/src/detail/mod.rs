@@ -206,6 +206,11 @@ impl Detail {
         self.is_local() || matches!(self, Detail::Inset { .. })
     }
 
+    /// Whether it goes by where the whole begins and ends.
+    pub fn is_from_end_to_end(&self) -> bool {
+        matches!(self, Detail::Bend { .. } | Detail::Twist { .. } | Detail::Taper { .. })
+    }
+
     /// Whether it takes a surface that isn't closed.
     pub fn takes_open(&self) -> bool {
         !matches!(self, Detail::Bevel { .. } | Detail::Inset { .. } | Detail::Shell { .. })
@@ -277,6 +282,11 @@ mod apply {
         pub fn take(&mut self, tris: u64, work: u64, room: u64) -> Result<(), String> {
             let fits = self.limits.take(tris, work, room);
             fits.then_some(()).ok_or_else(|| format!("it is too much for {tris} triangles, counting the steps before this one; use fewer `segments` or a larger `detail`"))
+        }
+
+        /// For work that only shows as it goes.
+        pub fn spend(&mut self, work: u64) -> Result<(), String> {
+            self.limits.take(1, work, 0).then_some(()).ok_or_else(|| "it is too much, counting the steps before this one; use fewer `segments` or a larger `detail`".into())
         }
 
         /// Where something is, for a note: its part, if it has one, and the point.

@@ -55,7 +55,7 @@ impl Mesh {
         self.levels.iter().for_each(|l| put(&l.error));
         self.levels.iter().flat_map(|l| &l.indices).for_each(|v| h.word(*v));
         self.indices.iter().for_each(|v| h.word(*v));
-        self.groups.iter().for_each(|g| [g.start, g.count, g.part].iter().for_each(|v| h.word(*v)));
+        self.groups.iter().chain(self.levels.iter().flat_map(|l| &l.groups)).for_each(|g| [g.start, g.count, g.part].iter().for_each(|v| h.word(*v)));
         self.parts.iter().for_each(|p| h.text(p));
         h.0
     }
@@ -66,15 +66,20 @@ impl Mesh {
 pub fn finish(m: &mut Mesh, recipe: &Recipe, limits: &mut crate::boolean::Limits) -> Result<Option<Issue>, Issue> {
     use crate::detail::wear::{levels, wear};
     let tris = m.indices.len() as u64 / 3;
+    let too_much =
+        |field: &str| Issue { step: None, message: format!("`{field}` is too much for {tris} triangles, counting the steps before it; use fewer `segments` or a larger `detail`") };
     let mut take = |field: &str, asked: bool, work: u64, room: u64| {
         if !asked || limits.take(tris, work, room) {
             return Ok(());
         }
-        Err(Issue { step: None, message: format!("`{field}` is too much for {tris} triangles, counting the steps before it; use fewer `segments` or a larger `detail`") })
+        Err(too_much(field))
     };
     take("wear", recipe.wear.is_some(), 110, 500)?;
     take("levels", !recipe.levels.is_empty(), 650, 930)?;
-    let full = recipe.wear.is_none_or(|r| m.indices.is_empty() || wear(m, r));
+    let full = match recipe.wear {
+        Some(r) if !m.indices.is_empty() => wear(m, r, limits).ok_or_else(|| too_much("wear"))?,
+        _ => true,
+    };
     if !recipe.levels.is_empty() && !m.indices.is_empty() {
         levels(m, &recipe.levels);
     }

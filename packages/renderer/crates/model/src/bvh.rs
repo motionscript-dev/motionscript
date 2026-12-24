@@ -2,6 +2,8 @@
 //! those.
 
 use crate::exact::V3;
+use crate::math::D3;
+use std::cell::Cell;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Aabb {
@@ -38,10 +40,34 @@ impl Aabb {
     }
 }
 
+/// Around a triangle: its box, and the planes through its sides. The box of a long sliver holds much that is nowhere near.
+pub struct Reach {
+    pub around: Aabb,
+    /// Normals that face in, and what to add for how far inside something is.
+    pub sides: [(D3, f64); 3],
+}
+
+impl Reach {
+    fn beyond(&self, b: &Aabb) -> bool {
+        self.sides.iter().any(|(n, d)| {
+            let (mut most, mut size) = (*d, d.abs());
+            for k in 0..3 {
+                let v = n[k] * if n[k] > 0.0 { b.hi[k] } else { b.lo[k] } as f64;
+                most += v;
+                size += v.abs();
+            }
+            // Far more than floating point is off.
+            most < -1e-12 * size
+        })
+    }
+}
+
 pub struct Bvh {
     items: Vec<u32>,
     /// Level 0 holds the items' own boxes, in `items` order.
     levels: Vec<Vec<Aabb>>,
+    /// How many runs of boxes were looked at since this was last taken.
+    pub looks: Cell<u64>,
 }
 
 /// Orders the items so that every run of four, sixteen and so on lies together: halved where they spread most, at a
@@ -84,11 +110,19 @@ impl Bvh {
                 .collect();
             levels.push(up);
         }
-        Bvh { items, levels }
+        Bvh { items, levels, looks: Cell::new(0) }
     }
 
     pub fn query(&self, q: &Aabb, stack: &mut Vec<(u32, u32)>, mut hit: impl FnMut(u32)) {
         self.any(|b| b.meets(q), stack, |t| {
+            hit(t);
+            false
+        });
+    }
+
+    /// The same for a triangle.
+    pub fn reach(&self, q: &Reach, stack: &mut Vec<(u32, u32)>, mut hit: impl FnMut(u32)) {
+        self.any(|b| b.meets(&q.around) && !q.beyond(b), stack, |t| {
             hit(t);
             false
         });
@@ -113,10 +147,13 @@ impl Bvh {
             }
             false
         };
+        let mut looks = 1;
         let mut found = look(self.levels.len() - 1, 0, 4, stack);
         while !found && let Some((level, i)) = stack.pop() {
             found = look(level as usize, i as usize * 4, i as usize * 4 + 4, stack);
+            looks += 1;
         }
+        self.looks.set(self.looks.get() + looks);
         found
     }
 }

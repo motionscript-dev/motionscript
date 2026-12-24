@@ -18,7 +18,7 @@
 //! surface does. `Mode::Resolve` cuts everything by everything, and turns any
 //! closed surface into the boundary of where its winding number is positive.
 
-use crate::bvh::{Aabb, Bvh};
+use crate::bvh::{Aabb, Bvh, Reach};
 use crate::exact::{APPROX, Dir, Plane, Point, V3};
 use crate::fast::{FastMap, sort_ids, sort_numbers};
 use crate::solid::{FLIPPED, Solid};
@@ -70,7 +70,7 @@ pub struct Stats {
 /// What the booleans of one model may take together, so that a thousand solids in one place end in an error and not in a
 /// hang.
 pub struct Limits {
-    /// Of `Stats::work`: some three seconds natively. A building of 185,000 triangles takes a sixth of it.
+    /// Of `Stats::work`: some three seconds natively. A building of 185,000 triangles takes a third of it.
     pub work: u64,
     /// Bytes one boolean or detail step may fill, roughly. What a detail step leaves is taken off it for good.
     pub room: usize,
@@ -332,6 +332,14 @@ struct Tri {
 impl Tri {
     fn edge(&self, i: usize) -> Plane {
         Plane::edge(self.v[i], self.v[(i + 1) % 3], self.axis, self.up)
+    }
+
+    fn reach(&self) -> Reach {
+        let side = |e: usize| {
+            let p = self.edge(e);
+            (p.n.map(|n| n as f64), p.d as f64)
+        };
+        Reach { around: Aabb::of(&self.v), sides: [side(0), side(1), side(2)] }
     }
 
     /// In one plane, facing either way.
@@ -645,6 +653,9 @@ struct Forest {
     trees: Vec<(Bvh, u32)>,
 }
 
+/// What it takes to look at a run of four boxes.
+const PER_LOOK: u64 = 3;
+
 /// Up to so many solids it is quicker to look at each than to go down the tree.
 const FEW: usize = 48;
 
@@ -670,31 +681,42 @@ impl Forest {
     }
 
     /// The triangles of some of the solids in `among` that reach into `q`.
-    fn query(&self, q: &Aabb, among: &[u32], stack: &mut Vec<(u32, u32)>, mut skip: impl FnMut(u32) -> bool, mut hit: impl FnMut(u32)) {
+    /// The work it took.
+    fn query(&self, q: &Reach, among: &[u32], stack: &mut Vec<(u32, u32)>, mut skip: impl FnMut(u32) -> bool, mut hit: impl FnMut(u32)) -> u64 {
+        let mut work = 0;
         for &o in among {
-            if self.around[o as usize].meets(q) && !skip(o) {
+            if self.around[o as usize].meets(&q.around) && !skip(o) {
                 let (tree, base) = &self.trees[o as usize];
-                tree.query(q, stack, |t| hit(t + base));
+                let mut hits = 0;
+                tree.reach(q, stack, |t| {
+                    hit(t + base);
+                    hits += 1;
+                });
+                work += PER_LOOK * tree.looks.take() + 10 * hits;
             }
         }
+        work
     }
 
     /// Upwards from `at`, through the solids whose box holds it, all of which are in `among`. The turns of any other
     /// add up to nothing.
-    fn ray(&self, at: &Aabb, k: usize, among: &[u32], stack: &mut Vec<(u32, u32)>, mut hit: impl FnMut(u32)) {
+    fn ray(&self, at: &Aabb, k: usize, among: &[u32], stack: &mut Vec<(u32, u32)>, mut hit: impl FnMut(u32)) -> u64 {
         let mut ray = *at;
         ray.hi[k] = i32::MAX;
+        let mut work = 0;
         let mut through = |o: u32, stack: &mut Vec<(u32, u32)>| {
             let (tree, base) = &self.trees[o as usize];
             tree.query(&ray, stack, |t| hit(t + base));
+            work += PER_LOOK * tree.looks.take();
         };
         if among.len() <= FEW {
             among.iter().filter(|o| self.around[**o as usize].meets(at)).for_each(|&o| through(o, stack));
-            return;
+            return work;
         }
         let mut found = Vec::new();
         self.solids.query(at, stack, |o| found.push(o));
         found.into_iter().for_each(|o| through(o, stack));
+        work
     }
 }
 
@@ -750,7 +772,7 @@ impl Arrangement<'_> {
         let carry = self.mode == Mode::Carry;
         let tris = &self.tris;
         let mut asked = 0;
-        self.forest.ray(&at, k, among, stack, |c| {
+        let work = self.forest.ray(&at, k, among, stack, |c| {
             asked += 1;
             let tri = &tris[c as usize];
             let out = tri.plane.n[k].signum() as i32;
@@ -793,7 +815,7 @@ impl Arrangement<'_> {
                 hits[at].2 += out;
             }
         });
-        self.stats.work += 50 + asked * 3 + (hits.len() * hits.len()) as u64;
+        self.stats.work += work + 50 + asked * 3 + (hits.len() * hits.len()) as u64;
         if carry {
             let mut inside = Vec::new();
             let keep = self.carried(t, &hits, below_twins, &mut inside)?;
@@ -849,9 +871,7 @@ impl Arrangement<'_> {
             let mut stack = Vec::new();
             for t in surfaces(i) {
                 let edges = [t.edge(0), t.edge(1), t.edge(2)];
-                asked += 1;
-                self.forest.query(&Aabb::of(&t.v), &[j], &mut stack, |_| false, |c| {
-                    asked += 1;
+                asked += 10 + self.forest.query(&t.reach(), &[j], &mut stack, |_| false, |c| {
                     let c = &self.tris[c as usize];
                     if c.surface & !FLIPPED < met && matches!(contact(t, &edges, c, &mut Vec::new()), Contact::Touch) {
                         met = c.surface & !FLIPPED;
@@ -859,7 +879,7 @@ impl Arrangement<'_> {
                 });
             }
         }
-        self.stats.work += 10 * asked;
+        self.stats.work += asked;
         self.first.insert(j, (first, same));
         let s = if met == NONE { first } else { met };
         self.met.insert((i, j), s);
@@ -1078,8 +1098,8 @@ fn arrange_in(expr: &Expr, mode: Mode, cutters: Option<&dyn Cutters>, limits: &L
         near.clear();
         let own = arr.tris[t].operand;
         arr.forest.beside(&boxes[t], &mut stack, &mut beside);
-        arr.forest.query(&boxes[t], &beside, &mut stack, |o| carry && o == own, |c| near.push(c));
-        arr.stats.work += 10 * (near.len() + beside.len()) as u64;
+        let reach = arr.tris[t].reach();
+        arr.stats.work += arr.forest.query(&reach, &beside, &mut stack, |o| carry && o == own, |c| near.push(c)) + 10 * beside.len() as u64;
         if arr.stats.work > limits.work {
             return Err(TOO_MANY);
         }
@@ -1104,7 +1124,7 @@ fn arrange_in(expr: &Expr, mode: Mode, cutters: Option<&dyn Cutters>, limits: &L
         if carry {
             // Its own folds matter only where they lie in its plane, now that another solid is there too.
             near.clear();
-            arr.forest.query(&boxes[t], &[own], &mut stack, |_| false, |c| near.push(c));
+            arr.stats.work += arr.forest.query(&reach, &[own], &mut stack, |_| false, |c| near.push(c));
             for &c in near.iter().filter(|&&c| c as usize != t) {
                 let other = &arr.tris[c as usize];
                 if tri.level_with(other) && matches!(contact(tri, &edges, other, &mut found), Contact::Touch) {
@@ -1248,7 +1268,10 @@ fn arrange_in(expr: &Expr, mode: Mode, cutters: Option<&dyn Cutters>, limits: &L
             if carry && group.is_some() {
                 // Another clean one may lie on it, and the two can't share a region.
                 near.clear();
-                arr.forest.query(&boxes[t as usize], &[tri.operand], &mut stack, |_| false, |c| near.push(c));
+                arr.stats.work += arr.forest.query(&tri.reach(), &[tri.operand], &mut stack, |_| false, |c| near.push(c));
+                if arr.stats.work > limits.work {
+                    return Err(TOO_MANY);
+                }
                 let edges = [tri.edge(0), tri.edge(1), tri.edge(2)];
                 let lies_on = |c: u32| {
                     let other = &arr.tris[c as usize];
