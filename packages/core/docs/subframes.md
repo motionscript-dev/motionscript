@@ -19,7 +19,8 @@ their own), `runtime/frame-loop.ts`'s `drawFrame` in `@motionscript/runtime`
 
 `subframeSamples(count)` is the only source of offsets: Halton, bases 2 and 3
 for the pixel, 5 and 7 for the lens (through Shirley–Chiu's concentric map to
-the disk), 11 and 13 for the light, index from 1. Time is stratified instead,
+the disk), index from 1. The light steps by the plastic number, which lies evenly
+for any count, where Halton's next bases run along diagonals at 16. Time is stratified instead,
 `(i + 0.5) / count`, **ascending**, so the samples walk forward through the
 frame: a video decoder and a simulation's replay only ever step forward. One
 sample is the frame itself, unshifted. Nothing is random, so the same frame
