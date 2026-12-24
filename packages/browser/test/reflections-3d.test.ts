@@ -28,12 +28,12 @@ const room = (floor: Floor) => component3d({
         ctx.light({ type: "directional", intensity: 2.5 }, { position: [3, 6, 4] });
         ctx.light({ type: "ambient", intensity: 0.3 });
         const g3 = new Graphics3D();
-        g3.plane({ width: 14, height: 14, rotation: [-90, 0, 0], fill: "#151515", roughness: floor.roughness ?? 0.05, mirror: floor.mirror, mirrorFade: floor.mirrorFade });
+        g3.plane({ width: 14, height: 14, rotation: [-90, 0, 0], fill: "#151515", roughness: floor.roughness ?? 0.05, material: floor.mirror === undefined ? {} : { mirror: { amount: floor.mirror, fade: floor.mirrorFade } } });
         g3.sphere({ radius: 0.7, position: [-1.4, 0.7, 0], fill: "#e02020", roughness: 0.4 });
         g3.box({ width: 1.2, height: 1.2, depth: 1.2, position: [1.3, 0.6, 0.4], rotation: [0, 30, 0], fill: "#20c040", roughness: 0.5 });
         g3.torusKnot({ radius: 0.5, thickness: 0.16, position: [0, 1.3, -1.8], fill: "#3050f0", roughness: 0.3 });
         // Under the floor: a reflection must never show it.
-        g3.box({ width: 3, height: 0.5, depth: 3, position: [0, -1, 0], unlit: true, fill: "#ffff00" });
+        g3.box({ width: 3, height: 0.5, depth: 3, position: [0, -1, 0], material: { shading: "unlit" }, fill: "#ffff00" });
         ctx.draw(g3);
     },
 });
@@ -152,7 +152,7 @@ describe("3D reflections", () => {
     });
 
     it("reports a mirror on a surface that is not flat", async () => {
-        const ball = component3d({ key: "room", render: (ctx) => ctx.draw(new Graphics3D().sphere({ radius: 1, mirror: 1 })) });
+        const ball = component3d({ key: "room", render: (ctx) => ctx.draw(new Graphics3D().sphere({ radius: 1, material: { mirror: {} } })) });
         const document_: CompositionDocument = comp([node("view", "canvas3d", { width: "fill", height: "fill" }), node("it", "room", {}, "view")] as never, [], 1);
         const engine = await createBrowserEngine({ viewport: VIEWPORT, fps: FPS, manifest: MANIFEST, nodes: { room: ball as NodeConstructor } });
         const session = engine.open({ document: document_, viewport: VIEWPORT, fps: FPS });

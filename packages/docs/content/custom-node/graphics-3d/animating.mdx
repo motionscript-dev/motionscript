@@ -156,7 +156,7 @@ Box3D({ width: 1, scaleX: () => size() })
 
 The same applies to sphere `radius`, torus `thickness` and every other geometry parameter. Model the change as a transform where you can.
 
-Structural material fields are the ones that change how the shader is built rather than what it is fed: `transparent`, `alphaTest`, `faces`, `wireframe`, `blend`, `vertexColors`, `toneMapped`, `shading`, `dithering` and `polygonOffset`. Turning shadows on is structural too. Set them once rather than tweening them. (`opacity` is not on that list. Blending is derived from it and then latched: the first time a material's `opacity` drops below 1 it recompiles once and stays blended, so a fade costs one recompile per material rather than one per frame.)
+Structural material fields are the ones that change how the shader is built rather than what it is fed: `transparent`, `alphaTest`, `faces`, `wireframe`, `blend`, `vertexColors`, `toneMapped`, `shading`, `flat` and `polygonOffset`. Turning shadows on is structural too. Set them once rather than tweening them. (`opacity` is not on that list. Blending is derived from it and then latched: the first time a material's `opacity` drops below 1 it recompiles once and stays blended, so a fade costs one recompile per material rather than one per frame.)
 
 ## Identity
 

@@ -9,8 +9,8 @@ const bits = (x: number) => new Uint32Array(new Float32Array([x]).buffer)[0];
 
 describe("encodeScene3D", () => {
     it("writes polygonOffset as flag 2048 and two trailing material floats", () => {
-        const plain = encode(Mat.basic({ color: "#fff" }));
-        const offset = encode(Mat.basic({ color: "#fff", polygonOffset: true, polygonOffsetFactor: 1.25, polygonOffsetUnits: 3.5 }));
+        const plain = encode(Mat.lit({ shading: "unlit", fill: "#fff" }));
+        const offset = encode(Mat.lit({ shading: "unlit", fill: "#fff", polygonOffset: true, polygonOffsetFactor: 1.25, polygonOffsetUnits: 3.5 }));
         expect(offset[1]).toBe(VERSION);
         expect(offset.length).toBe(plain.length);
         const diff = [...plain.keys()].filter((k) => plain[k] !== offset[k]);
@@ -21,8 +21,8 @@ describe("encodeScene3D", () => {
     });
 
     it("writes a mirror's strength and fade as two material floats", () => {
-        const plain = encode(Mat.standard({ color: "#fff" }));
-        const mirror = encode(Mat.standard({ color: "#fff", mirror: 0.75, mirrorFade: 2 }));
+        const plain = encode(Mat.lit({ fill: "#fff" }));
+        const mirror = encode(Mat.lit({ fill: "#fff", mirror: { amount: 0.75, fade: 2 } }));
         expect(mirror.length).toBe(plain.length);
         const diff = [...plain.keys()].filter((k) => plain[k] !== mirror[k]);
         expect(diff).toEqual([diff[0], diff[0] + 1]);
@@ -41,34 +41,34 @@ describe("encodeScene3D", () => {
 });
 
 describe("material layers", () => {
-    const words = (material: Material3D, report = { unsupported: new Set<string>() }) => {
+    const words = (material: Material3D, report = { unsupported: new Set<string>(), issues: [] as RenderIssue[] }) => {
         const textures = new TextureTable();
         return { words: encodeScene3D(new Scene3D().draw(new Graphics3D().box({ width: 1, material })), report, textures), textures, report };
     };
 
     it("cost a plain material one word", () => {
-        const plain = encode(Mat.standard({ color: "#fff" }));
-        const sheen = encode(Mat.physical({ color: "#fff", sheenColor: "#f0f", sheenRoughness: 0.5 }));
+        const plain = encode(Mat.lit({ fill: "#fff" }));
+        const sheen = encode(Mat.lit({ fill: "#fff", sheen: { color: "#f0f", roughness: 0.5 } }));
         // Past the flag both write: sheen colour (5), weight, roughness, anisotropy (2 + map 9), iridescence (4 + map 9),
         // displacement (map 9 + 2), four sources (5 each), sharpness, two noise colours (5 each).
         expect(sheen.length - plain.length).toBe(5 + 2 + 11 + 13 + 11 + 20 + 1 + 10);
-        expect(encode(Mat.physical({ color: "#fff" })).length).toBe(plain.length);
+        expect(encode(Mat.lit({ fill: "#fff" })).length).toBe(plain.length);
     });
 
     it("are reported no more", () => {
-        const { report } = words(Mat.physical({ sheenColor: "#fff", anisotropy: 0.5, iridescence: 1 }));
+        const { report } = words(Mat.lit({ sheen: {}, brushed: { amount: 0.5 }, film: {} }));
         expect([...report.unsupported]).toEqual([]);
     });
 
-    it("draw noise without a texture, and say which slots can't read it", () => {
+    it("draw noise without a texture, and say where a picture belongs", () => {
         const noise = { noise: "cells", scale: 3 } as const;
-        const { textures, report } = words(Mat.standard({ map: noise, roughnessMap: noise, emissionMap: noise, metalnessMap: { src: "/m.png", projection: "triplanar" } }));
-        expect(textures.pending.map((r) => r.texture)).toEqual([{ src: "/m.png", projection: "triplanar" }]);
-        expect([...report.unsupported].sort()).toEqual(["texture:emissionMap-noise", "texture:metalnessMap-triplanar"]);
+        const { textures, report } = words(Mat.lit({ maps: { color: noise, roughness: noise, emission: noise, metalness: "/m.png" } }));
+        expect(textures.pending.map((r) => r.texture)).toEqual([{ src: "/m.png" }]);
+        expect(report.issues).toMatchObject([{ kind: "missing", feature: "material:maps.emission", message: expect.stringContaining("can't be a noise") }]);
     });
 
     it("write each source's kind and the noise's settings", () => {
-        const { words: w } = words(Mat.standard({ map: { noise: "ridged", scale: 2, octaves: 3, seed: 7, colors: ["#000", "#fff"] }, normalMap: { src: "/n.png", projection: "triplanar", triplanarSharpness: 8 } }));
+        const { words: w } = words(Mat.lit({ maps: { color: { noise: "ridged", scale: 2, octaves: 3, seed: 7, colors: ["#000", "#fff"] }, normal: "/n.png", projection: "object", size: 1, sharpness: 8 } }));
         const f = new Float32Array(w.buffer, w.byteOffset, w.length);
         // The sources sit before the sharpness and the two colours, at the end of the material and the scene's tail.
         const at = [...w.keys()].find((i) => w[i] === 2 && f[i + 1] === 2 && f[i + 2] === 3 && f[i + 3] === 7 && f[i + 4] === 1);
@@ -80,7 +80,7 @@ describe("material layers", () => {
 
 describe("an extrusion", () => {
     const star = "M 0 1 L 0.26 0.36 L 0.95 0.31 L 0.43 -0.14 L 0.59 -0.81 L 0 -0.45 L -0.59 -0.81 L -0.43 -0.14 L -0.95 0.31 L -0.26 0.36 Z";
-    const scene = (depth: number) => new Scene3D().draw(new Graphics3D().mesh({ type: "extrude", path: star, depth }, Mat.standard({ color: "#fff" })));
+    const scene = (depth: number) => new Scene3D().draw(new Graphics3D().mesh({ type: "extrude", path: star, depth }, Mat.lit({ fill: "#fff" })));
 
     it("is drawn as the buffer core evaluates, not reported unsupported", () => {
         const report = { unsupported: new Set<string>() };

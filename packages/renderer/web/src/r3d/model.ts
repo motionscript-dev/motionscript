@@ -1,6 +1,6 @@
 // A glTF file posed at a time: what a `model` op draws, part by part.
 
-import type { BufferGeometry3D, Material3D, ModelAnimation3D } from "@motionscript/core";
+import { partMaterial3D, type BufferGeometry3D, type Material3D, type MaterialParts3D, type ModelAnimation3D } from "@motionscript/core";
 import { compose, type ModelChannel, type ModelFile, type ModelPrimitive } from "./gltf";
 
 export interface ModelPart {
@@ -15,12 +15,10 @@ export interface ModelPart {
     weights?: number[];
 }
 
-type Overrides = Readonly<Record<string, Material3D>>;
-
 const IDENTITY = Float32Array.from([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 
 /** What `file` shows with `animations` blended over its rest pose. */
-export function poseModel(file: ModelFile, animations: readonly ModelAnimation3D[] = [], override: Overrides = {}): ModelPart[] {
+export function poseModel(file: ModelFile, animations: readonly ModelAnimation3D[] = [], own: MaterialParts3D = {}): ModelPart[] {
     const pose = file.nodes.map((n) => ({ translation: n.position, rotation: n.rotation, scale: n.scale, weights: n.weights ?? (n.mesh === undefined ? undefined : file.meshes[n.mesh].weights) }));
     blend(file, animations, pose);
 
@@ -54,7 +52,7 @@ export function poseModel(file: ModelFile, animations: readonly ModelAnimation3D
         const mesh = file.meshes[node.mesh];
         for (const primitive of mesh.primitives) {
             const { name, material } = file.materials[primitive.material];
-            const named = own(override, node.name) ?? own(override, mesh.name) ?? own(override, name);
+            const named = ownPart(own, node.name) ?? ownPart(own, mesh.name) ?? ownPart(own, name);
             const skinned = node.skin !== undefined && primitive.geometry.skin !== undefined;
             const joints = skinned ? jointsOf(node.skin!) : undefined;
             const placed = world.subarray(i * 16, i * 16 + 16);
@@ -67,7 +65,7 @@ export function poseModel(file: ModelFile, animations: readonly ModelAnimation3D
             const given = pose[i].weights ?? [];
             parts.push({
                 primitive,
-                material: named ?? material,
+                material: named ? partMaterial3D(material, named) : material,
                 matrices,
                 joints,
                 bounds: joints && primitive.jointBounds ? boxOf(joints, primitive.jointBounds) : undefined,
@@ -78,8 +76,8 @@ export function poseModel(file: ModelFile, animations: readonly ModelAnimation3D
     return parts;
 }
 
-function own(override: Overrides, name: string | undefined): Material3D | undefined {
-    return name !== undefined && Object.hasOwn(override, name) ? override[name] : undefined;
+function ownPart(parts: MaterialParts3D, name: string | undefined): Material3D | undefined {
+    return name !== undefined && Object.hasOwn(parts, name) ? parts[name] : undefined;
 }
 
 const geometries = new WeakMap<ModelFile, Map<string, BufferGeometry3D | null>>();

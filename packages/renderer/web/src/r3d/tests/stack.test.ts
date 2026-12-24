@@ -3,48 +3,14 @@ import { Graphics3D, Mat, Scene3D, type Material3D } from "@motionscript/core";
 
 import { encodeScene3D, TextureTable, type EncodeReport } from "../encode";
 
-/** Materials as 1.11 wrote them; the snapshot was recorded from 1.11.0's encoder, before material layers existed, but for the scene's own words ahead of its materials. */
-const MATERIALS: Record<string, Material3D> = {
-    standard: Mat.standard({ color: "#e0533d", roughness: 0.3, metalness: 0.2 }),
-    standardMaps: Mat.standard({
-        color: "#ffffff", map: "/albedo.png", normalMap: { src: "/n.png", repeat: [2, 2], wrapS: "repeat", wrapT: "repeat" },
-        roughnessMap: { src: "/r.png", projection: "triplanar" }, metalnessMap: "/m.png", aoMap: "/ao.png", aoMapIntensity: 0.5,
-    }),
-    standardNoise: Mat.standard({ map: { noise: "cells", scale: 3, colors: ["#202020", "#f0f0f0"] }, roughnessMap: { noise: "fbm", seed: 2 } }),
-    standardMirror: Mat.standard({ color: "#808080", mirror: 0.6, mirrorFade: 2 }),
-    physical: Mat.physical({
-        color: "#3a0a18", roughness: 0.9, clearcoat: 0.5, transmission: 0.2, ior: 1.4, sheenColor: "#ff9ab8", sheenRoughness: 0.35,
-        iridescence: 1, anisotropy: 0.4, anisotropyRotation: 30,
-    }),
-    basic: Mat.basic({ color: "#00ff00", opacity: 0.5 }),
-    toon: Mat.toon({ color: "#4060ff" }),
-    phong: Mat.phong({ color: "#ffcc00", shininess: 60 }),
-    lambert: Mat.lambert({ color: "#ccc" }),
-};
-
-const scene = (material: Material3D) =>
-    new Scene3D()
-        .light({ type: "directional", intensity: 2 }, { position: [3, 4, 5] })
-        .draw(new Graphics3D().box({ width: 1, material }).sphere({ radius: 1, fill: "#e0533d", roughness: 0.4, metalness: 0.1 }));
-
-/** The stream without its version word, which says which decoder reads it, as hex. */
-function words(material: Material3D): string[] {
-    const w = encodeScene3D(scene(material), { unsupported: new Set() }, new TextureTable());
-    return [...w].map((v, i) => (i === 1 ? "version" : v.toString(16)));
-}
+const PAINT = Mat.lit({ fill: "#e0533d", roughness: 0.3, metalness: 0.2 });
+const words = (material: Material3D) => [...encodeScene3D(new Scene3D().draw(new Graphics3D().box({ width: 1, material })), { unsupported: new Set() }, new TextureTable())];
 
 describe("a material without layers", () => {
-    it("encodes word for word as 1.11 did", async () => {
-        const all = Object.fromEntries(Object.entries(MATERIALS).map(([k, m]) => [k, words(m)]));
-        await expect(JSON.stringify(all, null, 1)).toMatchFileSnapshot("./__snapshots__/materials-1.11.json");
-    });
-
     it("encodes the same with an empty or fully hidden stack", () => {
-        for (const m of Object.values(MATERIALS)) {
-            expect(words({ ...m, layers: [] } as Material3D)).toEqual(words(m));
-        }
-        const hidden = { ...MATERIALS.standard, layers: [{ hidden: true, changes: [{ slot: "roughness", amount: 1 }] }] } as Material3D;
-        expect(words(hidden)).toEqual(words(MATERIALS.standard));
+        const hidden: Material3D = { ...PAINT, layers: [{ hidden: true, changes: [{ slot: "roughness", amount: 1 }] }] };
+        expect(words({ ...PAINT, layers: [] })).toEqual(words(PAINT));
+        expect(words(hidden)).toEqual(words(PAINT));
     });
 });
 
@@ -58,8 +24,8 @@ describe("a material with layers", () => {
     const wear = { where: "rim", pattern: "picture", picture: "/scratches.png", changes: [{ slot: "metal" }] } as const;
 
     it("sets the stack flag and appends the layers, bottom first", () => {
-        const plain = encode(MATERIALS.standard).w;
-        const { w, f, textures } = encode({ ...MATERIALS.standard, layers: [wear, dirt] } as Material3D);
+        const plain = encode(PAINT).w;
+        const { w, f, textures } = encode({ ...PAINT, layers: [wear, dirt] } as Material3D);
         // count, then per layer: kinds, strength, spread, scale, seed, picture (9), colour (5), its amount, roughness, metal.
         expect(w.length - plain.length).toBe(1 + 2 * 22);
         const flag = [...plain.keys()].find((k) => plain[k] !== w[k])!;
@@ -79,12 +45,12 @@ describe("a material with layers", () => {
     });
 
     it("says what it leaves out, on lit materials and elsewhere", () => {
-        const { report } = encode({ ...MATERIALS.standard, layers: [{ where: "crevices", changes: [{ slot: "roughness" }] }, dirt] } as Material3D);
+        const { report } = encode({ ...PAINT, layers: [{ where: "crevices", changes: [{ slot: "roughness" }] }, dirt] } as Material3D);
         expect(report.issues).toEqual([{ kind: "missing", feature: "material:layers", message: 'Layer 1 has where "crevices", which the renderer does not draw yet; it is not drawn.' }]);
-        const edges = encode({ ...MATERIALS.standard, layers: [{ where: "edges", changes: [{ slot: "metal" }] }] } as unknown as Material3D);
+        const edges = encode({ ...PAINT, layers: [{ where: "edges", changes: [{ slot: "metal" }] }] } as unknown as Material3D);
         expect(edges.report.issues?.map((i) => i.message)).toEqual(['Layer 1 has where "edges": geometric edges are not drawn yet; use "rim" for the outline the camera sees edge-on; it is not drawn.']);
-        const basic = encode({ ...MATERIALS.basic, layers: [dirt] } as Material3D);
-        expect([...basic.report.unsupported]).toEqual(["material:basic-layers"]);
-        expect(basic.w).toEqual(encode(MATERIALS.basic).w);
+        const unlit = encode({ ...PAINT, shading: "unlit", layers: [dirt] } as Material3D);
+        expect(unlit.report.issues).toMatchObject([{ feature: "material:shading", message: expect.stringContaining("draws no `layers`") }]);
+        expect(unlit.w).toEqual(encode({ ...PAINT, shading: "unlit" } as Material3D).w);
     });
 });

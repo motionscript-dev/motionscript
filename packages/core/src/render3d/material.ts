@@ -1,17 +1,14 @@
 import type { Color } from "@/attributes/shape/fill/color/parser";
 import type { Vector2 } from "@/attributes/layout/vector2";
 import type { Vector3 } from "./vector3";
-import type { Passthrough3D } from "./geometry";
+import type { Fill3D } from "./fill3d";
 import type { Blend3D, Faces3D } from "./transform";
 import type { ShaderSource3D } from "./shader";
-import type { Texture3D } from "./texture";
+import type { Texture3D, TextureProjection3D } from "./texture";
 import type { MaterialLayer3D } from "./material-layers";
 
-/** Facet or smooth shading. `"flat"` gives one normal per triangle. */
-export type Shading3D = "smooth" | "flat";
-
-/** State every material shares. Fields in the first block are uniform writes the renderer mutates in place, so they're free to animate; **structural** fields change the compiled shader, so changing one mid-timeline forces a recompile: set them once. */
-export interface MaterialCommon3D extends Passthrough3D {
+/** State every material shares. **Structural** fields change the compiled shader, so changing one mid-timeline forces a recompile: set them once. */
+export interface MaterialCommon3D {
     /** 0–1. Free to animate; blending is turned on for you below 1. */
     opacity?: number;
     /** Hide without removing. Free to animate. */
@@ -19,7 +16,7 @@ export interface MaterialCommon3D extends Passthrough3D {
 
     /**
      * **Structural, and normally derived.** The renderer turns blending on whenever the material needs it (`opacity`
-     * below 1, a colour with alpha, an `alphaMap`, transmission), so a fade needs no second flag. Set it only to *force*
+     * below 1, a colour with alpha, an opacity picture, glass), so a fade needs no second flag. Set it only to *force*
      * blending on an opaque material (draw order); `false` doesn't turn off blending a lower alpha requires.
      */
     transparent?: boolean;
@@ -44,168 +41,180 @@ export interface MaterialCommon3D extends Passthrough3D {
     polygonOffset?: boolean;
     polygonOffsetFactor?: number;
     polygonOffsetUnits?: number;
-    /** Smooth gradient banding. */
-    dithering?: boolean;
 }
 
-/** Maps shared by the lit shading models. */
-interface CommonMaps3D {
-    /** Base colour (albedo). Sampled as sRGB. */
-    map?: Texture3D;
-    /** Per-pixel opacity, read from the red channel. */
-    alphaMap?: Texture3D;
-    /** Ambient occlusion, read from the red channel. Needs a second UV set. */
-    aoMap?: Texture3D;
-    aoMapIntensity?: number;
-    /** Tangent-space normals. Sampled as linear data, not colour. */
-    normalMap?: Texture3D;
-    /** Normal strength, per axis. A number applies to both. */
-    normalScale?: number | Vector2;
-    /** Moves each vertex along its normal by `value * displacementScale + displacementBias` (red channel, or a noise's value), after any skin or morph; shadows follow. Needs a subdivided geometry: it moves vertices, not pixels. */
-    displacementMap?: Texture3D;
-    /** Mesh units at the map's white. Default 1. */
-    displacementScale?: number;
-    displacementBias?: number;
-    /** Reflected environment. Usually inherited from the scene's environment. */
-    envMap?: Texture3D;
-    /** Multiplies light received from the environment. */
-    envMapIntensity?: number;
-    /** Baked light added on top, unaffected by scene lights. */
-    lightMap?: Texture3D;
-    lightMapIntensity?: number;
-}
+/** How a surface answers light: `"lit"` as the real thing, `"toon"` in flat bands, `"unlit"` its own colour whatever the light. */
+export type Shading3D = "lit" | "toon" | "unlit";
 
-/** Emission shared by the lit shading models. */
-interface Emissive3D {
-    /** Self-illumination colour. Does not light other objects (see `post` bloom). */
-    emission?: Color;
-    emissionStrength?: number;
-    emissionMap?: Texture3D;
-}
-
-/** Unlit — a flat colour, ignoring every light. The cheapest material. */
-export interface BasicMaterial3D extends MaterialCommon3D, CommonMaps3D {
-    type: "basic";
-    color?: Color;
-}
-
-/** Physically based metal/rough shading, the sensible default; `roughness` and `metalness` are free to animate. */
-export interface StandardMaterial3D extends MaterialCommon3D, CommonMaps3D, Emissive3D {
-    type: "standard";
-    color?: Color;
-    /** 0 mirror-smooth → 1 fully diffuse. */
+/** A clear layer on top: lacquer, car paint, varnish, a wet surface. */
+export interface Coat3D {
+    /** 0–1, how much of the surface it covers. Default 1. */
+    amount?: number;
+    /** 0 a mirror finish → 1 matt. Default 0. */
     roughness?: number;
-    /** 0 dielectric → 1 metal. Metals tint their reflections by `color`. */
-    metalness?: number;
-    roughnessMap?: Texture3D;
-    metalnessMap?: Texture3D;
-    /**
-     * Reflect the scene in this surface's plane, 0–1: a glossy floor. Unset or 0 reflects only the environment. The
-     * surface must be flat (a plane, a disc, a thin box), and blurs what it reflects by its `roughness` and fades it by
-     * its Fresnel, so a dielectric reflects most at grazing angles and a metal everywhere. One plane per scene: it
-     * draws the scene a second time, mirrored.
-     */
-    mirror?: number;
-    /** With {@link mirror}: how high above the plane a reflection fades out, in world units. Unset never fades. */
-    mirrorFade?: number;
-    /** Partial changes painted over this material, **topmost first**, at most 8 (`MAX_MATERIAL_LAYERS`): dirt toward the bottom, wear on the rims, smudges where it faces you. The material is the base each layer changes; none replaces it. Their numbers and colours tween. */
-    layers?: readonly MaterialLayer3D[];
-    /** **Structural.** Facet or smooth shading. Default `"smooth"`. */
-    shading?: Shading3D;
 }
 
-/** {@link StandardMaterial3D} plus clearcoat, transmission (real refraction), sheen, anisotropy and iridescence. Each layer costs only when it is on. */
-export interface PhysicalMaterial3D extends Omit<StandardMaterial3D, "type"> {
-    type: "physical";
-    /** A second specular lobe over the base — car paint, lacquer, varnish. */
-    clearcoat?: number;
-    clearcoatRoughness?: number;
-    clearcoatMap?: Texture3D;
-    clearcoatNormalMap?: Texture3D;
-    clearcoatRoughnessMap?: Texture3D;
-    /** Light transmitted *through* the surface — glass, water. Blends for you. */
-    transmission?: number;
-    transmissionMap?: Texture3D;
-    /** Wall thickness for transmission tinting. */
-    thickness?: number;
-    thicknessMap?: Texture3D;
-    /** Volumetric absorption colour at {@link attenuationDistance}. */
-    attenuationColor?: Color;
-    attenuationDistance?: number;
-    /** Index of refraction. 1.5 glass, 1.33 water, 2.42 diamond. */
-    ior?: number;
-    /** Velvet-like sheen at grazing angles — cloth, velvet, peach fuzz. Weight on {@link sheenColor}; on when either is set. Default 1. */
-    sheen?: number;
-    /** The sheen's colour. Unset with `sheen` above 0 is white. */
-    sheenColor?: Color;
+/** Fibres that catch the light at grazing angles: velvet, felt, brushed cotton, dust. */
+export interface Sheen3D {
+    /** 0–1. Default 1. */
+    amount?: number;
+    /** Default white. */
+    color?: Color;
     /** 0 a tight rim → 1 a soft haze. Default 1. */
-    sheenRoughness?: number;
-    /** Thin-film interference — soap bubbles, oil slicks, beetle shells. 0–1; 0 is off. */
-    iridescence?: number;
+    roughness?: number;
+}
+
+/** Light passes through: window glass, a bottle, water, clear plastic. Bent by {@link LitMaterial3D.ior}, blurred by `roughness`. */
+export interface Glass3D {
+    /** 0–1, how much of the light that isn't reflected goes through. Default 1. */
+    amount?: number;
+    /** How much material the light crosses, in the mesh's units: the wall of a bottle, the whole of a marble. `0` is a thin pane that doesn't bend it. */
+    thickness?: number;
+    /** What white light has become after {@link tintDepth} of the material. Default clear. */
+    tint?: Color;
+    /** How deep light goes before it has the {@link tint}. Default: one {@link thickness}. */
+    tintDepth?: number;
+}
+
+/** Fine parallel scratches that stretch a highlight across them: brushed steel, a turned knob, hair, satin. */
+export interface Brushed3D {
+    /** 0–1. Default 1. */
+    amount?: number;
+    /** Degrees, from the texture's u direction toward v: which way the scratches run. */
+    angle?: number;
+    /** Direction per pixel: red and green the direction (0.5 is none), blue the strength. */
+    map?: Texture3D;
+}
+
+/** A film thin enough to split light into colours: a soap bubble, oil on water, heated steel, a beetle's shell. */
+export interface Film3D {
+    /** 0–1. Default 1. */
+    amount?: number;
+    /** Nanometres: some 100 to 1000. A pair is the film where {@link map} is black and white. Default 400. */
+    thickness?: number | readonly [number, number];
     /** The film's index of refraction. Default 1.3. */
-    iridescenceIOR?: number;
-    /** Film thickness in nanometres, `[min, max]`; without a thickness map the film is `max` thick everywhere. Default `[100, 400]`. */
-    iridescenceThicknessRange?: readonly [number, number];
-    /** Where between min and max the film is, read from the green channel. */
-    iridescenceThicknessMap?: Texture3D;
-    /** Strength/tint of the dielectric specular highlight. */
-    specularIntensity?: number;
-    specularColor?: Color;
-    /** Highlight stretched along the surface's u direction, as brushed metal. 0–1; 0 is off. Needs UVs. */
-    anisotropy?: number;
-    /** Turns the direction from u towards v, in degrees. */
-    anisotropyRotation?: number;
-    /** Direction per pixel, glTF's encoding: red and green a direction in UV space (0.5 is zero), blue the strength. */
-    anisotropyMap?: Texture3D;
+    ior?: number;
+    /** Where between its two thicknesses the film is, in the green channel. */
+    map?: Texture3D;
 }
 
-/** Classic Blinn-Phong: a diffuse term plus a tight specular highlight. */
-export interface PhongMaterial3D extends MaterialCommon3D, CommonMaps3D, Emissive3D {
-    type: "phong";
-    color?: Color;
-    specular?: Color;
-    /** Highlight tightness. Higher is smaller and sharper. */
-    shininess?: number;
-    specularMap?: Texture3D;
-    /** **Structural.** */
+/** The scene reflected in a flat surface: a polished floor, a table top. Blurred by `roughness`, strongest at grazing angles. The surface must be flat (a plane, a disc, a thin box), and one plane a scene: it draws the scene a second time, mirrored. */
+export interface Mirror3D {
+    /** 0–1. Default 1. */
+    amount?: number;
+    /** How high above the plane a reflection has faded out, in world units. 0, the default, never fades. */
+    fade?: number;
+}
+
+/** How far the pictures in {@link MaterialMaps3D} that shape the surface reach. */
+export interface Relief3D {
+    /** How strongly {@link MaterialMaps3D.normal} tilts the surface: 0 smooth, 1 as scanned. Default 1. */
+    normal?: number;
+    /** How strongly {@link MaterialMaps3D.occlusion} darkens the crevices, 0–1. Default 1. */
+    occlusion?: number;
+    /** How much higher {@link MaterialMaps3D.height}'s white stands than its black, in the mesh's units. It moves vertices, not pixels, so the mesh needs many. Default 0, where it moves nothing. */
+    height?: number;
+    /** The brightness of the height picture that stays where the mesh is, 0–1. Default 0.5. */
+    level?: number;
+}
+
+/**
+ * The pictures a surface is made of, and how they lie on it. A scanned material is one of these, shared between
+ * meshes: its pictures, and the `size` in metres that one tile covers.
+ *
+ *   const oak = { color: "oak/color.jpg", normal: "oak/normal.jpg", orm: "oak/orm.jpg", size: 1.2 };
+ *   Box3D({ material: { maps: oak } })
+ *
+ * One placement moves them all. They repeat, unless one says `wrapS`/`wrapT`.
+ */
+export interface MaterialMaps3D {
+    /** The surface's own colour, multiplied by `fill`. */
+    color?: Texture3D;
+    /** The direction the surface faces, in tangent space with green up (OpenGL). */
+    normal?: Texture3D;
+    /** Occlusion, roughness and metalness in one picture's red, green and blue, as glTF packs them. */
+    orm?: Texture3D;
+    /** Light that reaches into crevices, in red. In place of `orm`'s, as are the next two. */
+    occlusion?: Texture3D;
+    /** Multiplied by `roughness`, which is 1 unless you say so; read from green. */
+    roughness?: Texture3D;
+    /** Multiplied by `metalness`, which is 1 unless you say so where there is one; read from blue. */
+    metalness?: Texture3D;
+    /** What shows, in green: black is a hole. */
+    opacity?: Texture3D;
+    /** Multiplied by `emission`. */
+    emission?: Texture3D;
+    /** Used by {@link Relief3D.height}, in red. */
+    height?: Texture3D;
+
+    /** What one tile covers in the mesh's own units, which are metres: a number, or its width and height. It comes out right whatever the mesh's UVs are. */
+    size?: number | readonly [number, number];
+    /** Without a {@link size}: tiles across the mesh's UVs, from 0 to 1. */
+    repeat?: number | readonly [number, number];
+    /** In tiles. */
+    offset?: readonly [number, number];
+    /** Degrees. */
+    rotation?: number;
+    /** Where the pictures are pinned. `"object"` and `"world"` project them from three sides, for a shape without good UVs, and need a {@link size}. Default `"uv"`. */
+    projection?: TextureProjection3D;
+    /** How sharply the three sides hand over: higher is a narrower seam. Default 4. */
+    sharpness?: number;
+}
+
+/** What a lit material has beside the six values a mesh takes itself: a group to each idea. A group that is there is on. */
+export interface MaterialOptions3D extends MaterialCommon3D {
+    maps?: MaterialMaps3D;
+    relief?: Relief3D;
+    coat?: Coat3D;
+    sheen?: Sheen3D;
+    glass?: Glass3D;
+    brushed?: Brushed3D;
+    film?: Film3D;
+    mirror?: Mirror3D;
+    /** Partial changes painted over the surface, **topmost first**, at most 8 (`MAX_MATERIAL_LAYERS`): dirt toward the bottom, wear on the rims, smudges where it faces you. */
+    layers?: readonly MaterialLayer3D[];
+    /** Index of refraction: how much the surface reflects head on, and how glass bends light. 1.33 water, 1.5 glass, plastic and most of what isn't metal, 2.42 diamond. Default 1.5. */
+    ior?: number;
+    /** Multiplies the light it takes from the environment. Default 1. */
+    environment?: number;
+    /** Default `"lit"`. */
     shading?: Shading3D;
+    /** A toon surface's light, dark to bright from left to right. Unset is two bands. */
+    ramp?: Texture3D;
+    /** **Structural.** One normal a triangle: facets. */
+    flat?: boolean;
 }
 
-/** Diffuse-only Lambertian shading. Cheap; good for matte and unlit-ish looks. */
-export interface LambertMaterial3D extends MaterialCommon3D, CommonMaps3D, Emissive3D {
-    type: "lambert";
-    color?: Color;
-    /** **Structural.** */
-    shading?: Shading3D;
+/** The six values a mesh takes itself. */
+export interface MaterialBasics3D {
+    /** What the surface is made of: a colour, a picture, a gradient, 2D content. Default white. */
+    fill?: Fill3D;
+    /** 0 mirror-smooth → 1 fully diffuse. Default 1. */
+    roughness?: number;
+    /** 0 anything else → 1 bare metal, which tints its reflections by `fill`. Default 0. */
+    metalness?: number;
+    opacity?: number;
+    /** Light of its own. Bloom in the post chain is what makes it glow; it doesn't light other things. */
+    emission?: Color;
+    /** Default 1. */
+    emissionStrength?: number;
 }
 
-/** Banded cel shading. `gradientMap` controls the steps. */
-export interface ToonMaterial3D extends MaterialCommon3D, CommonMaps3D, Emissive3D {
-    type: "toon";
-    color?: Color;
-    gradientMap?: Texture3D;
+/** Everything a surface can be: metal, plastic, wood, cloth, glass, lacquer, and drawn ones. The one material there is, beside lines, points, sprites, shadows, debug views and WGSL. */
+export interface LitMaterial3D extends MaterialBasics3D, MaterialOptions3D {
+    type?: "lit";
 }
 
 /** Surface normals as RGB. A debugging workhorse. */
 export interface NormalMaterial3D extends MaterialCommon3D {
     type: "normal";
-    /** **Structural.** */
-    shading?: Shading3D;
+    /** **Structural.** One normal a triangle: facets. */
+    flat?: boolean;
 }
 
 /** Depth as greyscale. For debugging and custom depth passes. */
 export interface DepthMaterial3D extends MaterialCommon3D {
     type: "depth";
-}
-
-/** Lit by a pre-baked sphere image. Very cheap, very stylizable. */
-export interface MatcapMaterial3D extends MaterialCommon3D {
-    type: "matcap";
-    color?: Color;
-    matcap?: Texture3D;
-    map?: Texture3D;
-    normalMap?: Texture3D;
-    normalScale?: number | Vector2;
 }
 
 /** Shading for a `points` cloud. */
@@ -216,7 +225,6 @@ export interface PointsMaterial3D extends MaterialCommon3D {
     /** Shrink distant points with perspective. Default true. */
     sizeAttenuation?: boolean;
     map?: Texture3D;
-    alphaMap?: Texture3D;
 }
 
 /** Shading for a `line`. `width` is capped at 1px by most WebGL implementations and **nothing substitutes a mesh-backed line**; draw a `tube` for a thick one. */
@@ -283,41 +291,14 @@ export interface VolumeMaterial3D extends ShaderSource3D {
     steps?: number;
 }
 
-/** Every material a drawable can be shaded with. Discriminated on `type`. */
+/** Every material a drawable can be shaded with. Without a `type` it is a lit one. */
 export type Material3D =
-    | BasicMaterial3D
-    | StandardMaterial3D
-    | PhysicalMaterial3D
-    | PhongMaterial3D
-    | LambertMaterial3D
-    | ToonMaterial3D
+    | LitMaterial3D
     | NormalMaterial3D
     | DepthMaterial3D
-    | MatcapMaterial3D
     | PointsMaterial3D
     | LineBasicMaterial3D
     | LineDashedMaterial3D
     | SpriteMaterial3D
     | ShadowMaterial3D
     | SurfaceMaterial3D;
-
-/** Fields the renderer writes in place without recompiling; everything else is structural and rebuilds the material. Shared by the reconciler and the `MeshShorthand` desugarer so they can't disagree about what is cheap. */
-export const MUTABLE_MATERIAL_KEYS: readonly string[] = [
-    "color", "opacity", "visible", "emission", "emissionStrength",
-    "roughness", "metalness", "shininess", "specular", "reflectivity",
-    "clearcoat", "clearcoatRoughness", "transmission", "thickness", "ior",
-    "sheen", "sheenColor", "sheenRoughness", "iridescence", "iridescenceIOR", "iridescenceThicknessRange",
-    "specularIntensity", "specularColor", "anisotropy", "anisotropyRotation",
-    "attenuationColor", "attenuationDistance", "mirror", "mirrorFade", "layers",
-    "aoMapIntensity", "lightMapIntensity", "envMapIntensity",
-    "normalScale", "displacementScale", "displacementBias",
-    "size", "width", "dashSize", "gapSize", "scale", "rotation",
-    "depthWrite", "depthTest", "polygonOffsetFactor", "polygonOffsetUnits",
-];
-
-/** Fields that change the compiled shader program: changing one forces a rebuild, so never tween them (the renderer warns when one changes repeatedly). `transparent` is also derived, but flips at most once per material (the first frame a fade leaves full opacity) and the renderer latches it; see `needsBlending`. */
-export const STRUCTURAL_MATERIAL_KEYS: readonly string[] = [
-    "transparent", "alphaTest", "faces", "wireframe", "blend",
-    "vertexColors", "toneMapped", "shading", "dithering",
-    "polygonOffset", "raw", "extends", "defines",
-];

@@ -3,7 +3,7 @@
 export { Graphics3D } from "./graphics3d";
 export type {
     Graphics3DOp, LineMode3D, LineStroke3D, ModelAnimation3D,
-    MaterialShorthand3D, MeshShorthand3D,
+    MaterialShorthand3D, MaterialParts3D, MeshShorthand3D,
 } from "./graphics3d";
 /** @internal */ export { DRAWABLE_KINDS, resolveMaterialShorthand3D } from "./graphics3d";
 
@@ -74,17 +74,19 @@ export type {
     ParametricVertex3D, EdgesGeometry3D, WireframeGeometry3D, ModelGeometry3D, GpuGeometry3D,
 } from "./geometry";
 
-export { MUTABLE_MATERIAL_KEYS, STRUCTURAL_MATERIAL_KEYS } from "./material";
+export { isLitMaterial3D, partMaterial3D, resolveLitMaterial3D } from "./material-lit";
+export type { MaterialIssue3D, MaterialPlacement3D, ResolvedLitMaterial3D } from "./material-lit";
+/** @internal */ export { changeMaterial3D, lerpMaterial3D, lerpParts3D, materialKindIssue3D } from "./material-lit";
+/** @internal */ export { BASIC_FIELDS, GROUP_NAMES, MATERIAL_GROUPS, MOVED_FROM_MESH, MOVED_KINDS, OWN_FIELDS, materialProperties } from "./material-table";
 export { MAX_MATERIAL_LAYERS, checkMaterialLayers3D, lerpMaterialLayers3D } from "./material-layers";
 export type {
     MaterialLayer3D, MaterialLayerChange3D, MaterialLayerWhere3D, MaterialLayerPattern3D,
     ResolvedMaterialLayer3D, CheckedMaterialLayers3D,
 } from "./material-layers";
 export type {
-    Material3D, MaterialCommon3D, Uniform3D, Shading3D,
-    BasicMaterial3D, StandardMaterial3D, PhysicalMaterial3D, PhongMaterial3D,
-    LambertMaterial3D, ToonMaterial3D, NormalMaterial3D, DepthMaterial3D,
-    MatcapMaterial3D, PointsMaterial3D, LineBasicMaterial3D, LineDashedMaterial3D,
+    Material3D, MaterialCommon3D, MaterialBasics3D, MaterialOptions3D, LitMaterial3D, Uniform3D, Shading3D,
+    MaterialMaps3D, Relief3D, Coat3D, Sheen3D, Glass3D, Brushed3D, Film3D, Mirror3D,
+    NormalMaterial3D, DepthMaterial3D, PointsMaterial3D, LineBasicMaterial3D, LineDashedMaterial3D,
     SpriteMaterial3D, ShadowMaterial3D, SurfaceMaterial3D, VolumeMaterial3D,
 } from "./material";
 
@@ -112,7 +114,7 @@ export type {
     ToneSettings3D, ToneMapping3D, PostEffect3D,
 } from "./scene-settings";
 
-/** @internal */ export { forEachProgram3D, forEachTexture3D, isTextureLike, TEXTURE_KEYS } from "./walk";
+/** @internal */ export { forEachProgram3D, forEachTexture3D, isTextureLike } from "./walk";
 
 export { registerCanvas3DWarmup, registerCanvas3DResourceLoader } from "./resources";
 export { canvas3DResourceKey, parseCanvas3DResourceKey } from "./resources";

@@ -221,7 +221,7 @@ describe("a surface", () => {
         const props = { expression: "x", colorScale: ["#000000", "#ffffff"], meshLines: 0 };
         expect(meshes(props)).toHaveLength(1);
         const [surface, shadow] = meshes({ ...props, floorShadow: 0.3 });
-        expect(shadow.material).toMatchObject({ type: "basic", vertexColors: true, opacity: 0.3, depthWrite: false });
+        expect(shadow.material).toMatchObject({ shading: "unlit", vertexColors: true, opacity: 0.3, depthWrite: false });
         const flat = evaluateParametric({ ...(shadow.geometry as ParametricGeometry3D), segments: 2 });
         const heights = Array.from({ length: flat.position.length / 3 }, (_, i) => flat.position[i * 3 + 1]);
         // The floor is the bottom of the z range, which is 2 below the axes' middle.
@@ -231,7 +231,7 @@ describe("a surface", () => {
     });
 
     it("declares the textures it is painted with, without sampling its equation", () => {
-        const props = { expression: "x", fill: "skin.png", normalMap: "bumps.png", meshLines: 6 };
+        const props = { expression: "x", fill: "skin.png", material: { maps: { normal: "bumps.png" } }, meshLines: 6 };
         const { node } = recorded([{ id: "s", type: "surfacePlot3d", parentId: "axes", props }]);
         const lines = vi.spyOn(Graphics3D.prototype, "line");
         expect(imagesDeclared(node("s"))).toEqual(["bumps.png", "skin.png"]);

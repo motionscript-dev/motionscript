@@ -163,7 +163,7 @@ interface ModelFile {
 function modelInfo(file: ModelFile | null): ModelInfo3D | null {
     if (!file) return null;
     const materials: Record<string, Material3D> = {};
-    // A model's `override` reaches a part by name alone, so what has none is given one nothing else asks for.
+    // A model's `parts` reaches a part by name alone, so what has none is given one nothing else asks for.
     file.nodes.forEach((node, i) => {
         if (node.mesh === undefined) return;
         const used = new Set(file.meshes[node.mesh].primitives.map((primitive) => primitive.material));

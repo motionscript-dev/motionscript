@@ -220,7 +220,7 @@ describe.skipIf(!adapter)("a 3D scene through a camera that is not its document'
         .draw(new Graphics3D()
             .plane({ width: 12, height: 12, rotation: [-90, 0, 0], position: [0, -0.7, 0], fill: "#8a8f96", roughness: 0.3 })
             .box({ width: 1.2, height: 1.2, depth: 1.2, position: [-1.4, 0, 0], rotation: [0, 30, 0], fill: "#c9432f", roughness: 0.8 })
-            .sphere({ radius: 0.8, position: [1.3, 0.1, 0.4], fill: "#ffffff", roughness: 0.1, transmission: 1, thickness: 0.4 } as never));
+            .sphere({ radius: 0.8, position: [1.3, 0.1, 0.4], fill: "#ffffff", roughness: 0.1, material: { glass: { thickness: 0.4 } } }));
 
     function studio() {
         const { draw, free } = canvas();
@@ -290,11 +290,11 @@ describe.skipIf(!adapter)("light a 3D surface gets from the scene around it", ()
     /** Overlays, stacked and coplanar things among glossy ones, at random. */
     function pile(random: () => number, post: unknown[]) {
         const pick = <T,>(...of: T[]) => of[Math.floor(random() * of.length)];
-        const g = new Graphics3D().plane({ width: 9, height: 9, rotation: [-90, 0, 0], position: [0, -0.8, 0], material: Mat.standard({ color: "#8a8f96", roughness: 0.2 }) });
+        const g = new Graphics3D().plane({ width: 9, height: 9, rotation: [-90, 0, 0], position: [0, -0.8, 0], material: Mat.lit({ fill: "#8a8f96", roughness: 0.2 }) });
         for (let i = 0; i < 9; i++) {
             const overlay = random() < 0.35;
-            const material = Mat.standard({
-                color: pick("#c9432f", "#2f6fc9", "#35b06a", "#e0b040"),
+            const material = Mat.lit({
+                fill: pick("#c9432f", "#2f6fc9", "#35b06a", "#e0b040"),
                 roughness: pick(0.1, 0.3, 0.95),
                 ...(overlay && pick<object>({ depthWrite: false }, { depthTest: false }, { depthTest: false, depthWrite: false })),
                 ...(random() < 0.12 && { blend: "additive" }),
@@ -330,8 +330,8 @@ describe.skipIf(!adapter)("light a 3D surface gets from the scene around it", ()
             .tone({ mapping: "none" })
             .post(post as never)
             .draw(new Graphics3D()
-                .plane({ width: 12, height: 12, rotation: [-90, 0, 0], material: Mat.standard({ color: "#808080", metalness: 1, roughness: 0.15, mirror } as never) })
-                .box({ width: 1.6, height: 1.6, depth: 1.6, position: [0, 0.8, 0], material: Mat.standard({ color: "#ff7a1a", roughness: 1 }) }));
+                .plane({ width: 12, height: 12, rotation: [-90, 0, 0], material: Mat.lit({ fill: "#808080", metalness: 1, roughness: 0.15, mirror: mirror === undefined ? undefined : { amount: mirror } }) })
+                .box({ width: 1.6, height: 1.6, depth: 1.6, position: [0, 0.8, 0], material: Mat.lit({ fill: "#ff7a1a", roughness: 1 }) }));
         const ssao = Post.ssao({ radius: 0.8 });
         for (const [name, post, mirror] of [["ssr", [Post.ssr()], undefined], ["mirror", [], 1]] as const) {
             const open = await one.draw(corner([...post], mirror));
@@ -351,7 +351,7 @@ describe.skipIf(!adapter)("light a 3D surface gets from the scene around it", ()
         const one = canvas("#305070");
         const ball = (fog: string | null, intensity: number) => {
             const scene = new Scene3D().camera(SHOT).tone({ mapping: "none" }).light({ type: "directional", intensity }, { position: [1, 3, 6] })
-                .draw(new Graphics3D().sphere({ radius: 1.2, position: [0, 0.3, 0], material: Mat.physical({ color: "#ffffff", roughness: 0.25, transmission: 1 } as never) }));
+                .draw(new Graphics3D().sphere({ radius: 1.2, position: [0, 0.3, 0], material: Mat.lit({ fill: "#ffffff", roughness: 0.25, glass: { thickness: 0 } }) }));
             return one.draw(fog ? scene.fog(Fog.exp({ color: fog, density: 0.12 })) : scene);
         };
         const light = (px: Uint8Array) => px.reduce((sum, v, i) => (i % 4 === 1 ? sum + v - 0x50 : sum), 0);

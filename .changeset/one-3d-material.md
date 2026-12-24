@@ -1,0 +1,12 @@
+---
+"@motionscript/core": minor
+"@motionscript/sdk": minor
+"@motionscript/renderer": minor
+"@motionscript/renderer-native": minor
+"@motionscript/math": minor
+"@motionscript/geography": minor
+---
+
+**Breaking:** 3D has one lit material. `Mat.basic`, `standard`, `physical`, `phong`, `lambert`, `toon` and `matcap` are gone, and so are the material entries of a mesh beyond `fill`, `roughness`, `metalness`, `opacity`, `emission` and `emissionStrength`.
+
+Migration: write `Mat.lit({ fill, … })`, with `shading: 'unlit'` or `'toon'` for the drawn ones. On a mesh, everything else goes in `material`, a group for each idea: `clearcoat: 1` is `material: { coat: {} }`, `sheen: 'red'` is `material: { sheen: { color: 'red' } }`, `transmission` is `glass`, `anisotropy` is `brushed`, `iridescence` is `film`, `normalMap` is `maps: { normal }`, `displacementMap` is `maps: { height }`, `mirror: 1` is `mirror: {}` and `unlit: true` is `shading: 'unlit'`. A model's `override` is `parts`. Setting an old name in code is an error that says the new one; a saved document drops it with an issue that does.

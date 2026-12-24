@@ -71,11 +71,6 @@ describe('inert 3D inputs', () => {
         expect(found[1]).toContain('"sphere"');
     });
 
-    it('does not warn for params on a material, where they are applied', () => {
-        new Graphics3D().box({ material: Mat.standard({ params: { name: 'x' } }) });
-        expect(messages()).toEqual([]);
-    });
-
     it('warns for an OBJ model, and not for glTF or GLB', () => {
         new Graphics3D().model({ src: '/crate.glb' });
         new Graphics3D().model({ src: '/crate.gltf?v=2' });
@@ -116,7 +111,7 @@ describe('Points3D', () => {
 
     it('carries a texture fill as the dot map, and ignores the surface keys', () => {
         const built = material(new Points3D({
-            geometry: { type: 'sphere' }, fill: '/dot.png', roughness: 0.2, metalness: 1, unlit: true,
+            geometry: { type: 'sphere' }, fill: '/dot.png', roughness: 0.2, metalness: 1,
         }));
         expect(built).toMatchObject({ type: 'points', map: expect.anything() });
         expect(built).not.toHaveProperty('roughness');

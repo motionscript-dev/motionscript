@@ -67,7 +67,7 @@ describe.skipIf(!adapter)("an environment", () => {
         const one = lab();
         for (const metalness of [0, 1]) {
             for (const roughness of [0, 0.1, 0.25, 0.5, 0.75, 1]) {
-                for (const [r, g, b] of await one.lit(grey(0.5), Mat.standard({ color: "#ffffff", metalness, roughness }), NORMALS)) {
+                for (const [r, g, b] of await one.lit(grey(0.5), Mat.lit({ fill: "#ffffff", metalness, roughness }), NORMALS)) {
                     for (const v of [r, g, b]) expect(Math.abs(v - 0.5), `${v}, metalness ${metalness}, roughness ${roughness}`).toBeLessThan(0.02);
                 }
             }
@@ -93,7 +93,7 @@ describe.skipIf(!adapter)("an environment", () => {
             }
             return sum;
         };
-        const matt = Mat.lambert({ color: "#ffffff" });
+        const matt = Mat.lit({ fill: "#ffffff" });
         const [plain, turned] = [await one.lit(Env.shader(wgsl), matt, NORMALS), await one.lit({ ...Env.shader(wgsl), rotation: [0, 90, 0], intensity: 0.5 }, matt, NORMALS)];
         NORMALS.forEach((n, i) => {
             summed(n).forEach((v, c) => expect(plain[i]![c]! / v, `at ${n}`).toBeCloseTo(1, 1.2));
@@ -106,7 +106,7 @@ describe.skipIf(!adapter)("an environment", () => {
     it("never lights with less than nothing, beside one small bright light", { timeout: 60_000 }, async () => {
         const one = lab();
         const spot = Env.studio({ floor: "#000000", backdrop: "#000000", panels: [{ position: [0, 0, 5], width: 0.8, height: 0.8, intensity: 60 }] });
-        const seen = (await one.lit(spot, Mat.lambert({ color: "#ffffff" }), NORMALS)).map(([r]) => r);
+        const seen = (await one.lit(spot, Mat.lit({ fill: "#ffffff" }), NORMALS)).map(([r]) => r);
         const lit = (n: Rgb) => seen[NORMALS.indexOf(n)]!;
         // It falls away from the light, without a dark ring and a brighter edge past it.
         const outward = NORMALS.filter(([x, y]) => x > 0 && Math.abs(y) < 0.02);
@@ -118,7 +118,7 @@ describe.skipIf(!adapter)("an environment", () => {
         const one = lab();
         const a: EnvironmentData3D = { src: "a", intensity: 1 }, b: EnvironmentData3D = { src: "b", intensity: 0.5 };
         const pictures = { a: flat([0.25, 0, 0]), b: flat([0, 1, 0]) };
-        for (const material of [Mat.lambert({ color: "#ffffff" }), Mat.standard({ color: "#ffffff", metalness: 1, roughness: 0.4 })]) {
+        for (const material of [Mat.lit({ fill: "#ffffff" }), Mat.lit({ fill: "#ffffff", metalness: 1, roughness: 0.4 })]) {
             for (const amount of [0, 0.25, 0.5, 1]) {
                 const [[r, g, blue]] = (await one.lit({ ...b, blend: { from: a, amount } }, material, [[0.01, 0.01, 1]], pictures)) as [Rgb];
                 expect([r, g, blue].map((v, c) => Math.abs(v - [0.25 * (1 - amount), 0.5 * amount, 0][c]!) < 0.01), `${[r, g, blue]} at ${amount}`).toEqual([true, true, true]);
@@ -130,7 +130,7 @@ describe.skipIf(!adapter)("an environment", () => {
     it("lights from where the picture's sun was, turned and dimmed with it", { timeout: 60_000 }, async () => {
         const one = lab();
         const pictures = { sky: flat([0, 0, 0], { direction: [1, 0, 0], color: [1.5, 0.75, 0] }) };
-        const matt = Mat.lambert({ color: "#ffffff" }), front: Rgb = [0.01, 0.01, 1], right: Rgb = [0.9, 0.01, 0.43];
+        const matt = Mat.lit({ fill: "#ffffff" }), front: Rgb = [0.01, 0.01, 1], right: Rgb = [0.9, 0.01, 0.43];
         const at = (rotation: number, intensity = 1) => one.lit({ src: "sky", sun: true, intensity, rotation: [0, rotation, 0] }, matt, [front, right], pictures) as Promise<[Rgb, Rgb]>;
         const [away, facing] = await at(0);
         expect(away[0]).toBeLessThan(0.02);

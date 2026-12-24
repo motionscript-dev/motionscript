@@ -1,3 +1,4 @@
+import type { LitMaterial3D } from "@/render3d/material";
 import { describe, expect, it } from "vitest";
 
 import { documentDuration, type CommandSpec, type CompositionDocument } from "@/document/types";
@@ -50,8 +51,26 @@ describe("a 3D node's own commands", () => {
 
     it("tweens a material layer's strength and amounts with materialTo", () => {
         const dirt = (strength: number, amount: number) => [{ where: "bottom", strength, changes: [{ slot: "roughness", amount }] }];
-        const { box } = after([command("materialTo", "box", { layers: dirt(1, 0.8) })], 0.5, { box: { layers: dirt(0, 0) } });
-        expect(box.layers).toEqual([{ where: "bottom", strength: 0.5, spread: 0.5, scale: 4, seed: 0, changes: [{ slot: "roughness", amount: 0.4 }] }]);
+        const { box } = after([command("materialTo", "box", { layers: dirt(1, 0.8) })], 0.5, { box: { material: { layers: dirt(0, 0) } } });
+        expect((box.material as LitMaterial3D).layers).toEqual([{ where: "bottom", strength: 0.5, spread: 0.5, scale: 4, seed: 0, changes: [{ slot: "roughness", amount: 0.4 }] }]);
+    });
+
+    it("brings a group up from nothing with materialTo, and changes one that is there value by value", () => {
+        const from = { roughness: 0.5, material: { sheen: { amount: 0, roughness: 0.4 } } };
+        const { box } = after([command("materialTo", "box", { roughness: 1, coat: { roughness: 0.1 }, sheen: { amount: 1 } })], 0.5, { box: from });
+        expect(box.roughness).toBe(0.75);
+        expect(box.material).toEqual({ sheen: { amount: 0.5, roughness: 0.4 }, coat: { amount: 0.5, roughness: 0.1 } });
+    });
+
+    it("changes one part with materialTo, from what the mesh is made of", () => {
+        const { box } = after([command("materialTo", "box", { part: "top", fill: "#ffffff", roughness: 0 })], 0.5, { box: { fill: "#000000", roughness: 0.8 } });
+        expect(box.parts).toEqual({ top: { fill: [0.5, 0.5, 0.5, 1], roughness: 0.4 } });
+        expect(box.roughness).toBe(0.8);
+    });
+
+    it("changes a value where it is written: in `material`, when that states it", () => {
+        const { box } = after([command("materialTo", "box", { roughness: 1 })], 0.5, { box: { material: { roughness: 0 } } });
+        expect([box.roughness, (box.material as LitMaterial3D).roughness]).toEqual([undefined, 0.5]);
     });
 
     it("scales every axis by one number, an axis named beside it winning", () => {

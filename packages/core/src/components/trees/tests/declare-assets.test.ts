@@ -110,7 +110,7 @@ const fixtures: Record<string, { build: () => Node; expected: Record<string, str
                 new SceneEnvironment({ src: "sky.hdr", faces: ["px.exr"] }),
                 new Group3D({
                     children: [
-                        new Box3D({ fill: "wood.png", normalMap: "normal.png" }),
+                        new Box3D({ fill: "wood.png", material: { maps: { normal: "normal.png" } } }),
                         new Model3D({ src: "robot.glb" }),
                     ],
                 }),

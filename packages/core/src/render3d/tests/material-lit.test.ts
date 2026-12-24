@@ -1,0 +1,139 @@
+import { describe, expect, it } from "vitest";
+import { Mat } from "@/render3d/builders";
+import type { LitMaterial3D } from "@/render3d/material";
+import { changeMaterial3D, lerpMaterial3D, lerpParts3D, materialKindIssue3D, partMaterial3D, resolveLitMaterial3D } from "@/render3d/material-lit";
+import { GROUP_NAMES, MATERIAL_GROUPS, materialProperties, movedOption } from "@/render3d/material-table";
+
+const said = (material: object) => resolveLitMaterial3D(material as LitMaterial3D).issues.map(({ at, message }) => `${at}: ${message}`);
+
+describe("resolveLitMaterial3D", () => {
+    it("fills in what a material leaves out", () => {
+        expect(resolveLitMaterial3D({})).toMatchObject({
+            shading: "lit", roughness: 1, metalness: 0, ior: 1.5, environment: 1, flat: false,
+            coat: { amount: 0 }, sheen: { amount: 0 }, glass: { amount: 0 }, brushed: { amount: 0 }, film: { amount: 0 }, mirror: { amount: 0 },
+            relief: { normal: 1, occlusion: 1, height: 0, level: 0.5 }, layers: [], issues: [],
+        });
+    });
+
+    it("turns a group on by its being there", () => {
+        const m = resolveLitMaterial3D({ coat: {}, sheen: {}, glass: { thickness: 0.2, tint: "green" }, brushed: {}, film: {}, mirror: {} });
+        expect([m.coat, m.sheen, m.glass, m.brushed.amount, m.film, m.mirror]).toEqual([
+            { amount: 1, roughness: 0 }, { amount: 1, color: "#ffffff", roughness: 1 }, { amount: 1, thickness: 0.2, tint: "green", tintDepth: 0.2 },
+            1, { amount: 1, thickness: [400, 400], ior: 1.3, map: undefined }, { amount: 1, fade: 0 },
+        ]);
+        expect(m.issues).toEqual([]);
+    });
+
+    it("reads a packed picture for each of its channels, and one of its own over it", () => {
+        const { maps, metalness, roughness } = resolveLitMaterial3D({ maps: { orm: "orm.png", roughness: "r.png" } });
+        expect(maps).toMatchObject({ occlusion: "orm.png", roughness: "r.png", metalness: "orm.png" });
+        // The picture is multiplied by these.
+        expect([metalness, roughness]).toEqual([1, 1]);
+        expect(resolveLitMaterial3D({ metalness: 0, maps: { orm: "orm.png" } }).metalness).toBe(0);
+    });
+
+    it("places every picture by `maps`, or by the fill's own place", () => {
+        const place = { projection: "uv", size: null, offset: [0, 0], rotation: 0, center: [0, 0], sharpness: 4 };
+        expect(resolveLitMaterial3D({ maps: { color: "c.png", repeat: 3 } })).toMatchObject({ placement: { ...place, repeat: [3, 3] }, wrap: "repeat" });
+        expect(resolveLitMaterial3D({ fill: { src: "c.png", repeat: { x: 2, y: 1 }, rotation: 90 } })).toMatchObject({ placement: { ...place, repeat: [2, 1], rotation: 90 }, wrap: "clamp" });
+        expect(resolveLitMaterial3D({ maps: { color: "c.png", size: 0.5, projection: "world" } }).placement).toMatchObject({ size: [0.5, 0.5], projection: "world" });
+    });
+
+    it("draws the height picture only with a height", () => {
+        expect(resolveLitMaterial3D({ maps: { height: "h.png" } }).maps.height).toBeUndefined();
+        expect(resolveLitMaterial3D({ maps: { height: "h.png" }, relief: { height: 0.01 } }).maps.height).toBe("h.png");
+    });
+
+    it("says what is not drawn as written, and what to write", () => {
+        expect(said({ clearcoat: 1 })).toEqual(["clearcoat: A material has no `clearcoat`: it is now `coat: { amount }`."]);
+        expect(said({ coat: 0.8 })).toEqual(["coat: `coat` is a group of values, not 0.8: write `coat: { amount: … }`."]);
+        expect(said({ coat: { rougness: 0.1 } })).toEqual(["coat.rougness: `coat` has no `rougness`; it has `amount` and `roughness`."]);
+        expect(said({ roughness: 40 })).toEqual(["roughness: `roughness` is 40, and goes from 0 to 1. It is drawn as 1."]);
+        expect(said({ roughness: NaN })).toEqual(["roughness: `roughness` is NaN, not a number."]);
+        expect(said({ glass: {} })[0]).toMatch(/^glass\.thickness: .*`thickness: 0` for a thin pane/);
+        expect(said({ glass: { thickness: 0 }, metalness: 1 })[0]).toMatch(/^glass: No light goes through metal/);
+        expect(said({ maps: { normal: { src: "n.png", colorSpace: "srgb" } } })[0]).toMatch(/^maps\.normal: .*leave `colorSpace` out/);
+        expect(said({ maps: { normal: { src: "n.png", repeat: [2, 2] } } })[0]).toMatch(/^maps\.normal: .*placed together/);
+        expect(said({ maps: { color: "c.png", projection: "object" } })[0]).toMatch(/^maps\.size: .*what one tile covers in metres/);
+        expect(said({ maps: { color: "c.png", size: 0 } })[0]).toMatch(/^maps\.size: .*more than 0/);
+        expect(said({ maps: { orm: { noise: "fbm" } } })[0]).toMatch(/^maps\.orm: .*can't be a noise/);
+        expect(said({ fill: "a.png", maps: { color: "b.png" } })[0]).toMatch(/^fill: .*only `fill` is drawn/);
+        expect(said({ relief: { height: 0.1 } })[0]).toMatch(/^relief\.height: .*give `maps: { height/);
+        expect(said({ shading: "flat" })[0]).toMatch(/^shading: .*Facets are `flat: true`/);
+        expect(said({ shading: "unlit", coat: {} })[0]).toMatch(/^shading: .*draws no `coat`/);
+        expect(said({ ramp: "r.png" })[0]).toMatch(/^ramp: .*add `shading: "toon"`/);
+        expect(said({ layers: 3 })[0]).toMatch(/^layers: /);
+    });
+
+    it("has nothing to say of any value at the edge of its range", () => {
+        for (const group of GROUP_NAMES) {
+            for (const [key, field] of Object.entries(MATERIAL_GROUPS[group])) {
+                if (field.kind !== "number") continue;
+                for (const value of [field.min, field.max]) {
+                    if (value === undefined) continue;
+                    expect(said({ [group]: { [key]: value } }).filter((line) => line.startsWith(`${group}.${key}:`) && line.includes("goes")), `${group}.${key}`).toEqual([]);
+                }
+            }
+        }
+    });
+
+    it("names a kind there is no more", () => {
+        expect(materialKindIssue3D("physical")).toMatch(/^There is no "physical" material: write `Mat\.lit/);
+        expect(materialKindIssue3D("wood")).toMatch(/the kinds are "lit", "normal"/);
+        expect(materialKindIssue3D(undefined)).toBeUndefined();
+        expect(movedOption("sparkle")).toBeUndefined();
+    });
+});
+
+describe("tweening a material", () => {
+    it("brings a group up from nothing, at the values it will have", () => {
+        expect(lerpMaterial3D<LitMaterial3D | undefined>(undefined, { coat: { roughness: 0.2 } }, 0.25)).toEqual({ coat: { amount: 0.25, roughness: 0.2 } });
+        expect(lerpMaterial3D<LitMaterial3D>({ sheen: { amount: 0.8, color: "red" } }, {}, 0.5)).toEqual({ sheen: { amount: 0.4, color: "red" } });
+    });
+
+    it("moves each number and colour from what it is unless said", () => {
+        const half = lerpMaterial3D<LitMaterial3D>({ roughness: 0.5, film: { thickness: 200 } }, { ior: 2.5, roughness: 1, film: { thickness: [300, 700] }, relief: { normal: 2 }, maps: { offset: [1, 0] } }, 0.5);
+        expect(half).toEqual({ roughness: 0.75, ior: 2, film: { thickness: [250, 450] }, relief: { normal: 1.5 }, maps: { offset: [0.5, 0] } });
+    });
+
+    it("changes a picture, a switch and a kind at the end", () => {
+        expect(lerpMaterial3D<LitMaterial3D>({ flat: false, maps: { color: "a.png" } }, { flat: true, maps: { color: "b.png" } }, 0.9)).toEqual({ flat: false, maps: { color: "a.png" } });
+        const normal = Mat.normal();
+        expect(lerpMaterial3D<object>({ coat: {} }, normal, 0.5)).toEqual({ coat: {} });
+        expect(lerpMaterial3D<object>({ coat: {} }, normal, 1)).toBe(normal);
+    });
+
+    it("moves the parts both have", () => {
+        const from = { lid: { roughness: 0 }, base: { roughness: 1 } };
+        expect(lerpParts3D(from, { lid: { roughness: 1 } }, 0.5)).toEqual({ lid: { roughness: 0.5 }, base: { roughness: 1 } });
+    });
+
+    it("changes a group's values one by one", () => {
+        expect(changeMaterial3D<LitMaterial3D>({ coat: { amount: 0.5, roughness: 0.1 } }, { coat: { amount: 1 }, ior: undefined })).toEqual({ coat: { amount: 1, roughness: 0.1 } });
+    });
+});
+
+describe("partMaterial3D", () => {
+    const mesh: LitMaterial3D = { type: "lit", fill: "red", roughness: 0.3, coat: { amount: 0.5, roughness: 0.2 } };
+
+    it("takes what a part leaves out from the mesh, and a group whole from the part", () => {
+        const part = { roughness: 0.9, coat: {} };
+        expect(partMaterial3D(mesh, part)).toEqual({ type: "lit", fill: "red", roughness: 0.9, coat: {} });
+        expect(partMaterial3D(mesh, part)).toBe(partMaterial3D(mesh, part));
+    });
+
+    it("takes nothing from it for a whole material", () => {
+        const steel = Mat.lit({ metalness: 1 });
+        expect(partMaterial3D(mesh, steel)).toBe(steel);
+        expect(partMaterial3D(Mat.normal(), { roughness: 1 })).toEqual({ roughness: 1 });
+    });
+});
+
+describe("materialProperties", () => {
+    it("tells a host every value, its range and its default", () => {
+        const properties = materialProperties();
+        expect(properties.coat.properties!.roughness).toEqual({ kind: "number", default: 0, min: 0, max: 1, step: 0.01 });
+        expect(properties.shading).toMatchObject({ kind: "enum", options: ["lit", "toon", "unlit"] });
+        expect(properties).not.toHaveProperty("roughness");
+    });
+});

@@ -102,9 +102,9 @@ describe('declare3DResources: surface textures', () => {
         const source = new Rect({ width: 20, height: 20 });
         const { scope, recorded } = recordingScope();
         const g3 = new Graphics3D().plane({
-            material: Mat.standard({
-                map: Tex.surface(source, { width: 8, height: 8 }),
-                normalMap: '/normal.png',
+            material: Mat.lit({
+                fill: Tex.surface(source, { width: 8, height: 8 }),
+                maps: { normal: '/normal.png' },
             }),
         });
 
@@ -117,7 +117,7 @@ describe('declare3DResources: surface textures', () => {
     it('declares nothing for a data texture', () => {
         const { scope, recorded } = recordingScope();
         const g3 = new Graphics3D().plane({
-            material: Mat.standard({ map: { data: new Uint8Array(4), width: 1, height: 1 } }),
+            material: Mat.lit({ fill: { data: new Uint8Array(4), width: 1, height: 1 } }),
         });
 
         declareStatic(g3, scope);
@@ -150,7 +150,7 @@ describe('declare3DResources: shaders', () => {
             .draw(new Graphics3D()
                 .box({ material: Mat.shader(source, { textures: { wood: '/wood.png' } }) })
                 .volume({ material: Mat.volume(source, { textures: { dye: '/dye.png' } }) })
-                .particles({ count: 4, material: Mat.basic(), from: program.buffers.agents }))
+                .particles({ count: 4, material: Mat.lit(), from: program.buffers.agents }))
             .draw(new Graphics3D().mesh(Geo.gpu({ vertices: program.buffers.verts })))
             .environment(Env.shader(source, { textures: { stars: '/stars.png' } }))
             .fog(Fog.volume(source, { textures: { haze: '/haze.png' } }))
@@ -204,10 +204,10 @@ describe('declare3DResources: loaders', () => {
 
         declare3DResources(
             new Graphics3D()
-                .mesh(geometry('/a.glb'), Mat.standard())
+                .mesh(geometry('/a.glb'), Mat.lit())
                 .line({ geometry: geometry('/b.glb') })
                 .points(geometry('/c.glb'))
-                .instances(geometry('/d.glb'), Mat.standard(), [{ position: [0, 0, 0] }]),
+                .instances(geometry('/d.glb'), Mat.lit(), [{ position: [0, 0, 0] }]),
             scope,
         );
 
@@ -223,9 +223,9 @@ describe('declare3DResources: loaders', () => {
 
         declare3DResources(
             new Graphics3D()
-                .mesh(Geo.edges(Geo.model('/a.glb')), Mat.standard())
-                .mesh(Geo.wireframe(Geo.wireframe(Geo.model('/b.glb'))), Mat.standard())
-                .mesh(Geo.edges(Geo.box()), Mat.standard()),
+                .mesh(Geo.edges(Geo.model('/a.glb')), Mat.lit())
+                .mesh(Geo.wireframe(Geo.wireframe(Geo.model('/b.glb'))), Mat.lit())
+                .mesh(Geo.edges(Geo.box()), Mat.lit()),
             scope,
         );
 

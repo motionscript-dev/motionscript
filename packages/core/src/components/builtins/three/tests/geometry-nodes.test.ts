@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { Scene3D, type Scene3DOp } from '@/render3d/scene3d';
 import { Mesh3D, Box3D, Capsule3D, Circle3D, Cone3D, Cylinder3D, Extrude3D, Lathe3D, Plane3D, Polyhedron3D, Ring3D, Sphere3D, Torus3D, TorusKnot3D, Tube3D } from "@/components/builtins/three/three";
-import { Geo } from '@/render3d/builders';
+import { Geo, Mat } from '@/render3d/builders';
+import type { LitMaterial3D } from '@/render3d/material';
+import { resolveLitMaterial3D } from '@/render3d/material-lit';
 import type { Node3D } from '@/components/trees/three/node3d';
 import { Fills } from '@/attributes/shape/fill/chain';
 
@@ -22,23 +24,20 @@ describe('Mesh3D', () => {
         expect(scene.isEmpty()).toBe(true);
     });
 
-    it('draws the geometry prop through a standard material, white by default, with no other keys', () => {
+    it('draws the geometry prop through a lit material, white by default, with no other keys', () => {
         const geometry = Geo.torusKnot({ radius: 2 });
         const op = meshOf(new Mesh3D({ geometry }));
         expect(op.geometry).toBe(geometry);
         // `fill` defaults to white; every shorthand key stays absent so the
         // renderer's own defaults apply.
-        expect(op.material).toEqual({ type: 'standard', color: 'white' });
+        expect(op.material).toEqual({ type: 'lit', fill: 'white' });
     });
 
-    it('defaults fill to white, unlit to false, and leaves every other material key unset', () => {
+    it('defaults fill to white and leaves every other material key unset', () => {
         const mesh = new Mesh3D();
         expect(mesh.fill).toBe('white');
-        expect(mesh.unlit).toBe(false);
         for (const key of [
-            'material', 'opacity', 'roughness', 'metalness', 'emission', 'emissionStrength',
-            'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'alphaMap', 'envMapIntensity',
-            'wireframe', 'shading', 'faces', 'vertexColors', 'blend',
+            'material', 'opacity', 'roughness', 'metalness', 'emission', 'emissionStrength', 'parts', 'surface',
         ]) {
             expect((mesh as unknown as Record<string, unknown>)[key], key).toBeUndefined();
         }
@@ -46,40 +45,39 @@ describe('Mesh3D', () => {
 
     it('copies the shorthand keys that are set onto the material, and only those', () => {
         const op = meshOf(new Mesh3D({
-            geometry: Geo.box(), fill: 'tomato', roughness: 0.3, metalness: 1, wireframe: true,
-            shading: 'flat', faces: 'both', blend: 'additive', opacity: 0.5,
+            geometry: Geo.box(), fill: 'tomato', roughness: 0.3, metalness: 1, opacity: 0.5,
+            material: { wireframe: true, flat: true, coat: { roughness: 0.1 } },
         }));
         expect(op.material).toMatchObject({
-            type: 'standard', roughness: 0.3, metalness: 1, wireframe: true,
-            shading: 'flat', faces: 'both', blend: 'additive', opacity: 0.5,
+            type: 'lit', fill: 'tomato', roughness: 0.3, metalness: 1, opacity: 0.5,
+            wireframe: true, flat: true, coat: { roughness: 0.1 },
         });
         expect(op.material).not.toHaveProperty('vertexColors');
         expect(op.material).not.toHaveProperty('emissionStrength');
     });
 
-    it('selects an unlit basic material when unlit is set', () => {
-        expect(meshOf(new Mesh3D({ geometry: Geo.box(), unlit: true })).material).toMatchObject({ type: 'basic' });
+    it('lets a material win over the six by what it states, and one of another kind altogether', () => {
+        const op = meshOf(new Mesh3D({ geometry: Geo.box(), material: Mat.lit({ roughness: 0.2 }), fill: 'red', roughness: 1 }));
+        expect(op.material).toEqual({ type: 'lit', fill: 'red', roughness: 0.2 });
+        const normals = Mat.normal();
+        expect(meshOf(new Mesh3D({ geometry: Geo.box(), material: normals, fill: 'red' })).material).toBe(normals);
     });
 
-    it('lets an explicit material win over the shorthand', () => {
-        const material = { type: 'phong' as const, shininess: 20 };
-        const op = meshOf(new Mesh3D({ geometry: Geo.box(), material, fill: 'red', roughness: 1 }));
-        expect(op.material).toBe(material);
+    it('stops at an entry engine 1 had, naming what to write', () => {
+        const old = { geometry: Geo.box(), clearcoat: 1 } as never;
+        expect(() => new Mesh3D(old)).toThrow('has no `clearcoat`: it is now `material: { coat: { amount } }`.');
+        expect(() => new Mesh3D({}).set({ normalMap: 'n.png' } as never)).toThrow('material: { maps: { normal } }');
+        expect(new Torus3D({ thickness: 0.2 }).thickness).toBe(0.2);
     });
 
-    it('writes a texture fill to map and a colour fill to color', () => {
-        expect(meshOf(new Mesh3D({ geometry: Geo.box(), fill: '/wood.png' })).material)
-            .toMatchObject({ map: '/wood.png' });
-        const colour = meshOf(new Mesh3D({ geometry: Geo.box(), fill: 'red' })).material as unknown as Record<string, unknown>;
-        expect(colour.color).toBe('red');
-        expect(colour).not.toHaveProperty('map');
-    });
-
-    it('resolves a rich fill to a surface map rather than a colour', () => {
-        const op = meshOf(new Mesh3D({ geometry: Geo.box(), fill: Fills.linearGradient(['red', 'blue']) as never }));
-        const material = op.material as unknown as { color?: unknown; map?: { static?: boolean } };
-        expect(material.color).toBeUndefined();
-        expect(material.map?.static).toBe(true);
+    it('draws a fill as a colour, a picture, or a surface painted with it', () => {
+        const drawn = (fill: unknown) => {
+            const { color, maps } = resolveLitMaterial3D(meshOf(new Mesh3D({ geometry: Geo.box(), fill: fill as never })).material as LitMaterial3D);
+            return { color, picture: maps.color };
+        };
+        expect(drawn('red')).toEqual({ color: 'red', picture: undefined });
+        expect(drawn('/wood.png')).toEqual({ color: undefined, picture: '/wood.png' });
+        expect(drawn(Fills.linearGradient(['red', 'blue']))).toMatchObject({ color: undefined, picture: { static: true } });
     });
 });
 
@@ -168,7 +166,7 @@ describe('the geometry nodes', () => {
     it('keeps the geometry parameters and the material shorthand apart', () => {
         const op = meshOf(new Cylinder3D({ radius: 2, fill: 'tomato', roughness: 0.2 }));
         expect(op.geometry).toEqual({ type: 'cylinder', radius: 2 });
-        expect(op.material).toMatchObject({ type: 'standard', roughness: 0.2, color: 'tomato' });
+        expect(op.material).toMatchObject({ type: 'lit', roughness: 0.2, fill: 'tomato' });
         expect(op.material).not.toHaveProperty('radius');
     });
 });

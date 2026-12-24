@@ -16,7 +16,7 @@ const panel = new Graphics2D()
   .fill('#4f8ef7');
 
 Canvas3D({ orbit: 90, elevation: 0, zoom: 4.2, fov: 45, lights: [{ type: 'ambient', intensity: 0.8 }], children: [
-  Plane3D({ width: 3, height: 3, unlit: true, fill: Tex.surface(panel, { width: 512, height: 512 }) }),
+  Plane3D({ width: 3, height: 3, material: { shading: 'unlit' }, fill: Tex.surface(panel, { width: 512, height: 512 }) }),
 ] })
 ```
 
@@ -79,7 +79,7 @@ screens.map(screen => (
   Plane3D({
     width: 4,
     height: 4 * (screen.height / screen.width),
-    unlit: true,
+    material: { shading: 'unlit' },
     fill: Tex.surface(screen.source, { width: screen.width, height: screen.height }),
   })
 ))
@@ -101,7 +101,7 @@ What you must not do is create a new source for the same content each frame, whi
 A screen should read as its own light source. A lit material tints the texture with the scene's lighting and looks muddy:
 
 ```ts
-Plane3D({ width, height, position: [0, 0, 0.095], unlit: true, fill: Tex.surface(source, { width: w, height: h }) })
+Plane3D({ width, height, position: [0, 0, 0.095], material: { shading: 'unlit' }, fill: Tex.surface(source, { width: w, height: h }) })
 ```
 
 ## Cost
@@ -138,7 +138,7 @@ function monitor(screen: Screen, x: number) {
     Plane3D({
       width, height,
       position: [0, 0, 0.095],
-      unlit: true,
+      material: { shading: 'unlit' },
       fill: Tex.surface(screen.source, { width: screen.width, height: screen.height }),
     }),
   ] });

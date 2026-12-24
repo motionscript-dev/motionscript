@@ -124,16 +124,18 @@ function drawSurface(s: SurfaceValues): Graphics3D {
     const space = graphOf(s);
     const lines = space ? meshLines(s, space) : [];
     const scaled = s.colorScale.length > 0;
-    // A surface is seen from both sides; a vertex colour multiplies the fill, so a scale is shown on white.
-    const surface = { ...s, faces: s.faces ?? "both", ...(scaled ? { vertexColors: true, fill: "white" } : {}) };
-    for (const op of Material.mesh(surface, space ? surfaceGeometry(s, space) : undefined).ops()) {
-        if (op.kind !== "mesh") continue;
-        g3.mesh(op.geometry, mapMaterials(op.material, (material) => ({
-            ...material,
+    const geometry = space ? surfaceGeometry(s, space) : undefined;
+    if (geometry) {
+        g3.mesh(geometry, {
+            // Seen from both sides, unless its material says otherwise.
+            faces: "both",
+            // A vertex colour multiplies the fill, so a scale is shown on white.
+            ...Material.whole(scaled ? { ...s, fill: "white" } : s),
+            ...(scaled ? { vertexColors: true } : {}),
             // Pushed back a hair so the lines drawn on it are not fought for, and blended rather than a hole when faded.
             ...(lines.length > 0 ? { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 } : {}),
             ...((s.opacity ?? 1) < 1 ? { depthWrite: false } : {}),
-        } as Material3D)), op.transform);
+        } as Material3D, undefined, s.parts);
     }
     if (lines.length > 0) {
         const color = colorOps.resolve(s.meshColor);
@@ -141,8 +143,9 @@ function drawSurface(s: SurfaceValues): Graphics3D {
     }
     const shadow = space && s.floorShadow > 0 ? floorShadow(s, space) : undefined;
     if (shadow) {
-        g3.mesh(shadow, Mat.basic({
-            color: scaled ? "white" : PLOT_COLOR,
+        g3.mesh(shadow, Mat.lit({
+            shading: "unlit",
+            fill: scaled ? "white" : PLOT_COLOR,
             vertexColors: scaled,
             opacity: s.floorShadow * (s.opacity ?? 1),
             transparent: true,
@@ -293,11 +296,4 @@ function equationOf(source: string): SurfaceEquation | null {
 // A hole in the data is drawn flat rather than as a hole in the mesh.
 function finite(value: number): number {
     return Number.isFinite(value) ? value : 0;
-}
-
-function mapMaterials(
-    material: Material3D | readonly Material3D[],
-    change: (material: Material3D) => Material3D,
-): Material3D | readonly Material3D[] {
-    return Array.isArray(material) ? (material as readonly Material3D[]).map(change) : change(material as Material3D);
 }

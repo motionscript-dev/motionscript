@@ -14,14 +14,14 @@ function scene(): Scene3D {
     s.perspective({ position: [0, 5, 20], fov: 40 });
     s.light({ type: "ambient", intensity: 1 });
     s.fog({ color: "#ffffff", near: 1, far: 50 });
-    s.environment({ preset: "studio", background: true });
+    s.environment({ src: "sky.hdr", background: true });
     s.begin({ id: "set" });
     s.draw(new Graphics3D().box({ width: 40, height: 0.1, depth: 40, position: [0, -0.05, 0] }));
     s.draw(new Graphics3D().box({ width: 10, height: 0.2, depth: 6, position: [0, 0.1, 0] }));
     s.end();
     s.begin({ id: "model", transform: { position: { x: 1, y: 0.2, z: 0 } } });
     s.begin({ id: "tower" });
-    s.draw(new Graphics3D().box({ width: 1, height: 4, depth: 1, position: [0, 2, 0], material: { type: "standard", color: "#ff0000", faces: "both", alphaTest: 0.5 } }));
+    s.draw(new Graphics3D().box({ width: 1, height: 4, depth: 1, position: [0, 2, 0], material: { type: "lit", fill: "#ff0000", faces: "both", alphaTest: 0.5 } }));
     s.end();
     s.begin({ id: "ghost", transform: { visible: false } });
     s.draw(new Graphics3D().sphere({ radius: 50 }));
@@ -96,8 +96,8 @@ describe("reviewScene3D", () => {
         const clay = reviewScene3D(scene(), { look: "clay" });
         clay.assertBalanced();
         expect(drawn(clay)).toHaveLength(4);
-        expect(drawn(clay)[2].material).toMatchObject({ type: "standard", metalness: 0, faces: "both", alphaTest: 0.5 });
-        expect(drawn(clay)[2].material.color).toBe(drawn(clay)[0].material.color);
+        expect(drawn(clay)[2].material).toMatchObject({ type: "lit", metalness: 0, faces: "both", alphaTest: 0.5 });
+        expect(drawn(clay)[2].material.fill).toBe(drawn(clay)[0].material.fill);
         expect(clay.fogDescriptor()).toBeNull();
         expect(clay.environmentDescriptor()).toBeNull();
         expect(clay.ops().some((op) => op.kind === "light" && op.light.type === "ambient")).toBe(false);
@@ -111,7 +111,7 @@ describe("reviewScene3D", () => {
     });
 
     it("gives every part a colour of its own, none of them black", () => {
-        const colours = drawn(reviewScene3D(scene(), { look: "parts" })).map((m) => m.material.color);
+        const colours = drawn(reviewScene3D(scene(), { look: "parts" })).map((m) => m.material.fill);
         expect(new Set(colours).size).toBe(4);
         expect(colours).not.toContain("#000000");
     });
@@ -121,10 +121,11 @@ describe("reviewScene3D", () => {
         s.begin({ id: "m" });
         s.draw(new Graphics3D().model({ src: "a.glb" }));
         s.end();
-        const clay = reviewScene3D(s, { look: "clay", models: () => ({ bounds: null, materials: { leaf: { type: "standard", color: "#00ff00", shading: "flat", faces: "both" } } }) });
-        const { override } = clay.ops().find((op) => op.kind === "model") as unknown as { override: Record<string, Record<string, unknown>> };
-        expect(override.leaf).toMatchObject({ type: "standard", shading: "flat", faces: "both" });
-        expect(override.leaf.color).not.toBe("#00ff00");
+        const clay = reviewScene3D(s, { look: "clay", models: () => ({ bounds: null, materials: { leaf: { fill: "#00ff00", flat: true, coat: {}, faces: "both" } } }) });
+        const { parts } = clay.ops().find((op) => op.kind === "model") as unknown as { parts: Record<string, Record<string, unknown>> };
+        expect(parts.leaf).toMatchObject({ type: "lit", flat: true, faces: "both" });
+        expect(parts.leaf).not.toHaveProperty("coat");
+        expect(parts.leaf.fill).not.toBe("#00ff00");
     });
 
     it("keeps to some nodes, or leaves parts out", () => {
@@ -139,6 +140,6 @@ describe("reviewScene3D", () => {
         expect(same.fogDescriptor()).toEqual(scene().fogDescriptor());
         const plain = reviewScene3D(scene(), { look: "real", plain: true });
         expect(plain.fogDescriptor()).toBeNull();
-        expect(plain.environmentDescriptor()).toMatchObject({ preset: "studio", background: false });
+        expect(plain.environmentDescriptor()).toMatchObject({ src: "sky.hdr", background: false });
     });
 });

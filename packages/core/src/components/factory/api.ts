@@ -457,6 +457,8 @@ export interface Spec2D<K extends string, All, S, C, A, B> {
     readonly renamed?: Readonly<Record<string, string>>;
     /** Entries that still work but should no longer be set: why, and what to use instead. */
     readonly deprecated?: Readonly<Record<string, string>>;
+    /** Entries that are gone, or that one might take for this component's: what to write instead. Code setting one throws; in a document it is left out and `timeline.issues()` says so. */
+    readonly removed?: Readonly<Record<string, string>>;
     /** Value hooks by entry, or by an old key in `renamed` to convert only what was stored under it (`migrateNodeProps`). */
     readonly migrate?: Readonly<Record<string, (value: unknown, row: Readonly<Record<string, unknown>>) => unknown>>;
     readonly allowedChildren?: A;
@@ -489,6 +491,8 @@ export interface SpecAudio<K extends string, All, S, C, A, B> {
     readonly renamed?: Readonly<Record<string, string>>;
     /** Entries that still work but should no longer be set: why, and what to use instead. */
     readonly deprecated?: Readonly<Record<string, string>>;
+    /** Entries that are gone, or that one might take for this component's: what to write instead. Code setting one throws; in a document it is left out and `timeline.issues()` says so. */
+    readonly removed?: Readonly<Record<string, string>>;
     /** Value hooks by entry, or by an old key in `renamed` to convert only what was stored under it (`migrateNodeProps`). */
     readonly migrate?: Readonly<Record<string, (value: unknown, row: Readonly<Record<string, unknown>>) => unknown>>;
     readonly allowedChildren?: A;
@@ -552,6 +556,8 @@ export interface Spec3D<K extends string, All, S, C, A, B> {
     readonly renamed?: Readonly<Record<string, string>>;
     /** Entries that still work but should no longer be set: why, and what to use instead. */
     readonly deprecated?: Readonly<Record<string, string>>;
+    /** Entries that are gone, or that one might take for this component's: what to write instead. Code setting one throws; in a document it is left out and `timeline.issues()` says so. */
+    readonly removed?: Readonly<Record<string, string>>;
     /** Value hooks by entry, or by an old key in `renamed` to convert only what was stored under it (`migrateNodeProps`). */
     readonly migrate?: Readonly<Record<string, (value: unknown, row: Readonly<Record<string, unknown>>) => unknown>>;
     readonly allowedChildren?: A;

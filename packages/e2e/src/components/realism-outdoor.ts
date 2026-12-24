@@ -7,13 +7,13 @@ export const RealOutdoor = component3d({
     render: (ctx) => {
         ctx.environment(Env.studio({ intensity: 0.5 }));
         const g3 = new Graphics3D();
-        const plaster = Mat.standard({ color: '#d8c3a0', roughness: 0.9 });
-        const trim = Mat.standard({ color: '#f1ece0', roughness: 0.6 });
-        const roof = Mat.standard({ color: '#8d3f2d', roughness: 0.7 });
-        const stone = Mat.standard({ color: '#9a968d', roughness: 0.85 });
-        const metal = Mat.standard({ color: '#2c3036', metalness: 0.8, roughness: 0.35 });
-        const wood = Mat.standard({ color: '#7a5330', roughness: 0.7 });
-        const pane = Mat.standard({ color: '#1c2a36', metalness: 0.6, roughness: 0.08 });
+        const plaster = Mat.lit({ fill: '#d8c3a0', roughness: 0.9 });
+        const trim = Mat.lit({ fill: '#f1ece0', roughness: 0.6 });
+        const roof = Mat.lit({ fill: '#8d3f2d', roughness: 0.7 });
+        const stone = Mat.lit({ fill: '#9a968d', roughness: 0.85 });
+        const metal = Mat.lit({ fill: '#2c3036', metalness: 0.8, roughness: 0.35 });
+        const wood = Mat.lit({ fill: '#7a5330', roughness: 0.7 });
+        const pane = Mat.lit({ fill: '#1c2a36', metalness: 0.6, roughness: 0.08 });
         const box = (size: [number, number, number], position: [number, number, number], material = plaster) =>
             g3.box({ width: size[0], height: size[1], depth: size[2], position, material });
 
@@ -87,7 +87,7 @@ export const RealOutdoor = component3d({
         rod(g3, [-9, 4.6, 6.5], [-8.1, 4.6, 6.5], 0.05, metal);
         g3.sphere({ radius: 0.28, position: [-8.1, 4.35, 6.5], fill: '#f3efd8', roughness: 0.3 });
         for (const x of [3.6, 5.3]) g3.torus({ radius: 0.55, thickness: 0.09, segments: [12, 64], position: [x, 0.7, 6.4], material: metal });
-        const bike = Mat.standard({ color: '#1f6f9f', roughness: 0.3 });
+        const bike = Mat.lit({ fill: '#1f6f9f', roughness: 0.3 });
         rod(g3, [3.6, 0.7, 6.4], [4.4, 0.65, 6.4], 0.035, bike);
         rod(g3, [4.4, 0.65, 6.4], [4.1, 1.35, 6.4], 0.035, bike);
         rod(g3, [4.1, 1.35, 6.4], [3.6, 0.7, 6.4], 0.035, bike);
@@ -97,7 +97,7 @@ export const RealOutdoor = component3d({
         const next = random(11);
         g3.instances(
             Geo.icosahedron({ radius: 0.16 }),
-            Mat.standard({ color: '#857f74', roughness: 0.9, shading: 'flat' }),
+            Mat.lit({ fill: '#857f74', roughness: 0.9, flat: true }),
             Array.from({ length: 90 }, () => {
                 const size = 0.5 + next() * 1.2;
                 return { position: [-11 + next() * 22, 0.1 + size * 0.06, 10.4 + next() * 2] as const, rotation: [next() * 360, next() * 360, 0] as const, scale: [size, size * 0.6, size] as const };
@@ -105,7 +105,7 @@ export const RealOutdoor = component3d({
         );
 
         // Shrubs in pots by the door, and trees further out than the sun is placed.
-        const leaves = Mat.standard({ color: '#3f6b32', roughness: 0.85, shading: 'flat' });
+        const leaves = Mat.lit({ fill: '#3f6b32', roughness: 0.85, flat: true });
         for (const x of [-2.2, 2.2]) {
             g3.cylinder({ radius: [0.42, 0.3], height: 0.6, position: [x, 0.4, 4.3], material: roof });
             g3.polyhedron({ shape: 'icosahedron', radius: 0.55, segments: 2, position: [x, 1.15, 4.3], material: leaves });

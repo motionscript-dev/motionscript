@@ -38,7 +38,7 @@ export function inspectDrawable3D(op: Graphics3DOp): void {
             warnInert3D(
                 `geometry-params:${op.geometry.type}`,
                 `\`params\` on a "${op.geometry.type}" geometry is not applied: three builds a geometry from its named fields and nothing assigns \`params\` onto it. `
-                + "Set the geometry's own fields instead. (`params` is applied on materials, lights and cameras.)",
+                + "Set the geometry's own fields instead. (`params` is applied on lights and cameras.)",
             );
         }
     }

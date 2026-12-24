@@ -719,13 +719,14 @@ describe('a shadow floor', () => {
         expect(bounds?.max.z).toBeCloseTo(0.5, 6);
     });
 
-    it('still counts a mesh with any material that draws', () => {
+    it('still counts a mesh with any part that draws', () => {
         const Mixed = component3d({
             key: 'testShadowMixed',
             render: (ctx) => ctx.draw(new Graphics3D().plane({
                 width: 160,
                 height: 160,
-                material: [Mat.shadow(), Mat.standard()],
+                material: Mat.shadow(),
+                parts: { edge: Mat.lit() },
             })),
         });
 

@@ -2,20 +2,12 @@
 
 import type { Geometry3D } from "./geometry";
 import { isGpuBufferRef3D, isGpuTextureRef3D, type GpuBufferRef3D, type GpuProgram3D } from "./gpu";
-import type { Graphics3D } from "./graphics3d";
+import type { Graphics3D, MaterialParts3D } from "./graphics3d";
 import type { Scene3D } from "./scene3d";
 import type { Material3D, VolumeMaterial3D } from "./material";
+import { texturesOfLit3D } from "./material-lit";
 import type { ShaderInputs3D } from "./shader";
 import type { Texture3D } from "./texture";
-
-/** Material fields that hold a {@link Texture3D}. */
-export const TEXTURE_KEYS: readonly string[] = [
-    "map", "alphaMap", "aoMap", "normalMap", "displacementMap", "envMap",
-    "lightMap", "emissionMap", "roughnessMap", "metalnessMap", "specularMap",
-    "gradientMap", "matcap", "clearcoatMap", "clearcoatNormalMap",
-    "clearcoatRoughnessMap", "transmissionMap", "thicknessMap",
-    "anisotropyMap", "iridescenceThicknessMap",
-];
 
 /** True for a texture descriptor object (vs. a plain uniform value). Structural, as {@link Texture3D} has no `type` discriminant: each member is branded by its own payload key. */
 export function isTextureLike(value: unknown): boolean {
@@ -71,23 +63,14 @@ function walk(
         for (const name in from.buffers) ref(from.buffers[name]);
     };
 
-    const material = (value: Material3D | VolumeMaterial3D | readonly Material3D[] | undefined): void => {
+    const material = (value: Material3D | VolumeMaterial3D | undefined): void => {
         if (value === undefined) return;
-        const list = Array.isArray(value) ? (value as readonly Material3D[]) : [value as Material3D | VolumeMaterial3D];
-        for (const entry of list) {
-            const bag = entry as unknown as Record<string, unknown>;
-            for (const key of TEXTURE_KEYS) {
-                if (bag[key] !== undefined) texture(bag[key] as Texture3D);
-            }
-            // A layer stack's pictures, hidden layers' too, so showing one draws at once.
-            if (Array.isArray(bag.layers)) {
-                for (const layer of bag.layers as unknown[]) {
-                    const picture = (layer as { picture?: Texture3D } | null)?.picture;
-                    if (picture !== undefined && picture !== null && picture !== "") texture(picture);
-                }
-            }
-            inputs(entry as ShaderInputs3D);
-        }
+        if (value.type === undefined || value.type === "lit") texturesOfLit3D(value).forEach(texture);
+        else if ("map" in value && value.map !== undefined) texture(value.map);
+        inputs(value as ShaderInputs3D);
+    };
+    const parts = (value: MaterialParts3D | undefined): void => {
+        for (const part in value) material(value[part]);
     };
 
     const geometry = (value: Geometry3D): void => {
@@ -110,9 +93,13 @@ function walk(
                 scope = scopes[scopes.length - 1];
                 break;
             case "mesh":
+            case "instances":
+                parts(op.parts);
+                material(op.material);
+                geometry(op.geometry);
+                break;
             case "points":
             case "line":
-            case "instances":
                 material(op.material);
                 geometry(op.geometry);
                 break;
@@ -127,9 +114,7 @@ function walk(
                 material(op.material);
                 break;
             case "model":
-                if (op.override) {
-                    for (const key in op.override) material(op.override[key]);
-                }
+                parts(op.parts);
                 break;
             // light/camera reference neither.
         }

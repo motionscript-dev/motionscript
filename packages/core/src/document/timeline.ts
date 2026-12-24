@@ -13,7 +13,7 @@ import { diffClip, jsonEqual } from "./diff";
 import { indexDocument, type DocIndex } from "./doc-index";
 import { expressionOps } from "./expression/ops";
 import { MISSING_TYPE, missingNode, missingNodeOf, placeholderProps } from "./missing-node";
-import { migrateNodeProps } from "./prop-evolution";
+import { migrateNodeProps, type PropMigration } from "./prop-evolution";
 import type { VariableResolver } from "./expression/types";
 import type { Registry, VariableTarget } from "./registry";
 import { SettledIndex } from "./settled-index";
@@ -32,7 +32,8 @@ export interface PlacedSound {
 }
 
 export interface TimelineIssue {
-    code: "unknown-node-type" | "unknown-command";
+    /** `unknown-prop`: a node or command states a value its type doesn't have; it is left out. */
+    code: "unknown-node-type" | "unknown-command" | "unknown-prop";
     message: string;
     nodeId?: string;
     commandId?: string;
@@ -290,7 +291,46 @@ export class ClipTimeline {
             });
         }
         out.push(...this._skipped.values());
+        for (const { spec } of this._live.values()) this._noteRemoved(out, spec.type, spec.props, { nodeId: spec.id });
+        for (const { spec } of this._placed) {
+            const target = spec.targetId === null ? undefined : this._live.get(spec.targetId);
+            if (target) this._noteRemoved(out, target.spec.type, spec.args, { nodeId: target.spec.id, commandId: spec.id }, spec.type);
+        }
         return out;
+    }
+
+    private _noteRemoved(out: TimelineIssue[], type: string, props: Record<string, unknown>, at: Pick<TimelineIssue, "nodeId" | "commandId">, command?: string): void {
+        const current = this._current(type, props, command);
+        const unknown = command === undefined || PROP_DIFF_COMMANDS.has(command) ? this._unknown3D(type, current.props) : [];
+        for (const { prop, message } of [...current.removed, ...unknown]) {
+            out.push({
+                code: "unknown-prop",
+                ...at,
+                type,
+                message: `"${command ?? type}" (${at.commandId ? `command ${at.commandId}` : `node ${at.nodeId}`}) has no \`${prop}\`: ${message} It is left out.`,
+            });
+        }
+    }
+
+    /** What of `props` no 3D node of `type` has: a name one misspelled, which would otherwise only not show. */
+    private _unknown3D(type: string, props: Record<string, unknown>): PropMigration["removed"] {
+        const known = this._registry.describe(type);
+        if (known?.dimension !== "3d") return [];
+        return Object.keys(props)
+            .filter((key) => props[key] !== undefined && !Object.hasOwn(known.properties ?? {}, key) && !SUGAR_3D.has(key))
+            .map((prop) => ({ prop, message: "check its spelling." }));
+    }
+
+    /** `props` of a node of `type`, or the args of its `command`, as today's engine names them. */
+    private _current(type: string, props: Record<string, unknown>, command?: string): PropMigration {
+        // `to` and `set` carry a props diff, so a renamed prop is renamed there too; another command only loses what it doesn't take.
+        const diff = command === undefined || PROP_DIFF_COMMANDS.has(command);
+        const evolved = migrateNodeProps(this._registry, type, props);
+        if (diff || evolved.removed.length === 0) return diff ? evolved : { ...evolved, props };
+        const takes = new Set(this._registry.node(type)?.commands.get(command)?.args?.map((arg) => arg.key));
+        const removed = evolved.removed.filter(({ prop }) => !takes.has(prop));
+        const gone = new Set(removed.map(({ prop }) => prop));
+        return { ...evolved, removed, props: Object.fromEntries(Object.entries(props).filter(([key]) => !gone.has(key))) };
     }
 
     /**
@@ -829,10 +869,7 @@ export class ClipTimeline {
         }
 
         const target = this._targetOrThrow(spec);
-        // `to` and `set` carry a props diff, so a renamed prop is renamed there too.
-        const given = PROP_DIFF_COMMANDS.has(spec.type)
-            ? migrateNodeProps(this._registry, target.entry.spec.type, spec.args).props
-            : spec.args;
+        const given = this._current(target.entry.spec.type, spec.args, spec.type).props;
         const args = entry.binds ? this._bindArgs(given) : (this._assertNoExpressions(spec), given);
         const { factory } = entry;
         const held = holdsWhenFinished(commandTraits(this._registry, spec, target.entry.spec), spec);
@@ -1265,6 +1302,8 @@ export class ClipTimeline {
 const NO_LAYER: PropLayer = new Map();
 
 const PROP_DIFF_COMMANDS: ReadonlySet<string> = new Set(["to", "set"]);
+/** What a 3D node takes beside its entries. */
+const SUGAR_3D: ReadonlySet<string> = new Set(["position", "rotation", "scale", "children", "key", "ref"]);
 
 type TouchedOwner = LiveNode | LiveVariable | PropSlot<unknown>;
 

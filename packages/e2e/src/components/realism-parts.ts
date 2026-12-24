@@ -1,4 +1,4 @@
-import { Geo, Mat, type Graphics3D } from '@motionscript/sdk';
+import { Geo, type Graphics3D, type Material3D } from '@motionscript/sdk';
 
 /** A repeatable 0–1 sequence, so a scattered detail is the same on every render. */
 export function random(seed: number): () => number {
@@ -36,7 +36,7 @@ export function facets(triangles: [number, number, number][]) {
 }
 
 /** A round bar from one point to another. */
-export function rod(g3: Graphics3D, a: [number, number, number], b: [number, number, number], radius: number, material: ReturnType<typeof Mat.standard>) {
+export function rod(g3: Graphics3D, a: [number, number, number], b: [number, number, number], radius: number, material: Material3D) {
     const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]] as const;
     const length = Math.hypot(...d);
     const tilt = Math.acos(Math.max(-1, Math.min(1, d[1] / length))) * (180 / Math.PI);
