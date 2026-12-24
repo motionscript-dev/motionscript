@@ -27,7 +27,8 @@ const Things = component3d({
                 .shape(halves, { ...white, position: [1, 2, -1.8], parts: { b: { opacity: 0.2, alphaTest: 0.5 } } })
                 .shape(halves, { ...white, position: [1, 2, 0], parts: { b: { glass: { amount: 1 } } } })
                 .instances(holed, undefined, [{ position: [1, 2, 1.8] }, { position: [1, 2, 3.5] }])
-                .shape(tub, { ...white, position: [3.4, 0.7, 0], parts: { cut: { fill: '#808080' } } });
+                .shape(tub, { ...white, position: [3.4, 0.7, 0], parts: { cut: { fill: '#808080' } } })
+                .box({ width: 0.3, height: 0.1, depth: 0.3, position: [4.85, 1.85, 0.5], ...white });
         }
         ctx.draw(g);
     },
@@ -41,7 +42,7 @@ describe('the shadows of solids', () => {
     }, BOOT_TIMEOUT_MS);
     afterAll(() => engine?.close());
 
-    it('have their holes, their cut-out parts and all their copies', async () => {
+    it('have their holes, their cut-out parts, their cut faces and all their copies', async () => {
         const draw = async (solids: boolean) => {
             const document = { kind: 'project', name: 'p', fps: 30, viewport: { width: N, height: N }, tracks: [{ id: 't', duration: 1, clip: { kind: 'composition', duration: 1, commands: [], nodes: [
                 { id: 'view', type: 'canvas3d', parentId: null, layerOrder: 0, props: { width: N, height: N, projection: 'orthographic', frustumHeight: ACROSS, orbit: 0, elevation: 90, zoom: 20, target: [0, 0, 0], shadows: 'high', lights: [{ type: 'sun', intensity: 1, orbit: 0, elevation: 45, size: 0.5, shadow: true }] } },
@@ -62,5 +63,7 @@ describe('the shadows of solids', () => {
         expect(at(-1, -1.5), 'under a part').toBeLessThan(dark);
         expect(at(-1, -2.1), 'under a part that is cut out').toBeGreaterThan(lit);
         expect([at(-1, 0.3), at(-1, -0.3)].every((v) => v < dark), 'under glass').toBe(true);
+        expect(at(2.2, 0), 'under a solid cut open').toBeLessThan(dark);
+        expect(at(3.9, 0.5), 'a cut face in shadow').toBeLessThan(at(3.9, -0.5) * 0.4);
     }, BOOT_TIMEOUT_MS);
 });
