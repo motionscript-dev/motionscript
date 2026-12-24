@@ -51,7 +51,7 @@ pub fn build_with(recipe: &str, cache: &mut cache::Cache) -> Result<Built, Vec<I
 
 /// Bytes this thread keeps of earlier models.
 #[cfg(feature = "boolean")]
-const KEPT: usize = 64 << 20;
+const KEPT: usize = 128 << 20;
 
 #[cfg(feature = "boolean")]
 thread_local! {

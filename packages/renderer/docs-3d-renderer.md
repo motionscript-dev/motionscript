@@ -447,7 +447,7 @@ Core hands a `Solid` over as steps; nothing in core makes a mesh of them.
 
 Meshes are kept for the page by their recipe, 256 MB of them (`SolidCache`), and the renderer keeps its buffers for as
 long as a scene draws the same mesh object (`GeometryTable`). Inside the modeler every cut and every detail step is
-kept too, 64 MB of them (`crates/model/docs/design.md`).
+kept too, 128 MB of them (`crates/model/docs/design.md`).
 
 In a page, a solid whose turn comes soon is made ahead in a worker (`AheadOfTime`), which gets the compiled module.
 It is a head start and nothing more: it leaves tweens alone (more than three recipes that differ in their numbers), a

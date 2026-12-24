@@ -30,7 +30,7 @@ export const SolidBuilding = component3d({
 
         const walls = Solid.box({ width, height, depth, position: [0, base + height / 2, 0], part: 'brick', uv: { map: 'box', size: 2 } })
             .subtract(everywhere(opening, 0), door.move([0, base + 1.15, depth / 2]).mirror('z'))
-            .bevel(0.03);
+            .bevel({ width: 0.03, segments: 1 });
         const cornice = Solid.sweep({
             path: [[0, 0], [0.5, 0.35], [0.5, 0.6], [0, 0.6]],
             points: [[-width / 2, 0, depth / 2], [width / 2, 0, depth / 2], [width / 2, 0, -depth / 2], [-width / 2, 0, -depth / 2]],
