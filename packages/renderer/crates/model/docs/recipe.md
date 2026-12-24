@@ -101,7 +101,7 @@ On a smooth `lathe` or path, a point given twice is a sharp corner:
 | `intersect` | `of`: only where all of them are |
 | `group` | `of`: side by side, not joined. Cheapest, and right for things that only stand next to each other |
 
-The faces a cut leaves belong to what cut them: its part, its UVs, its roundness. A cutter that names no part takes that of the first shape it cuts. Where faces lie on each other the first step in the list wins.
+The faces a cut leaves belong to what cut them: its part, its UVs, its roundness. A cutter that names no part takes that of what it cuts: where a hole runs through two parts, each side of it has its own. The `part` of steps around the cut only comes after that. Only where the two were joined and repeated before the cut does the whole hole take the first one it touches. Where faces lie on each other the first step in the list wins.
 
 Let a cutter reach past the surface it cuts, as the windows above do. Flush works as well, but says less clearly what is meant.
 

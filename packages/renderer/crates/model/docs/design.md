@@ -5,7 +5,7 @@
 1. **Read** (`recipe.rs`, `fields.rs`, `json.rs`). JSON to steps in the order they are needed. The hash is of what the root makes and of `VERSION`, not of names or layout; every step has one too, but what a step makes also depends on the grid, so a cache of steps goes by `Model::key`. Raise `VERSION` when a recipe gives another mesh: `tests/same.rs` fails until you do.
 2. **Lay out** (`model.rs`). Shapes in their places, in floating point. What touches is found by boxes; only that goes on to a boolean, and the rest stays as it is. A repeated step is a space of its own, made once.
 3. **Cut** (`solid.rs`, `boolean.rs`, `exact.rs`, `triangulate.rs`). A whole tree of unions and cuts is one pass, in the frame of its first solid. Corners are integers, planes exact, and cut corners fractions that are rounded once, at the end. So there is no tolerance, and what comes out is closed.
-4. **Mesh** (`mesh.rs`). Normals, UVs and parts are worked out last. Each triangle carries a surface number: its shape, and the facet of it. The shape's own surface is asked for the normal and UV there, so a cut never blurs either.
+4. **Mesh** (`mesh.rs`). Normals, UVs and parts are worked out last. Each triangle carries a surface number: its shape, and the facet of it. The shape's own surface is asked for the normal and UV there, so a cut never blurs either. A cutter without a part of its own has a leaf for every part it could cut into, and the boolean asks `Cutters` which one a piece belongs to.
 
 A shape that nothing cuts skips 3 and is drawn with the vertices the renderer always gave it.
 
@@ -40,6 +40,7 @@ The module is built with a low limit on inlining (`scripts/model-compare.mjs` ha
 
 - `random.rs`: hand-made hard cases, with a checker that shares no code with the boolean.
 - `recipes.rs`: whole recipes, point by point against an evaluation of its own.
+- `parts.rs`: which part a surface belongs to.
 - `fuzz.rs`: broken and odd recipes. Never a panic, never a long wait.
 - `same.rs`: meshes that must not change by accident.
 - `bevel.rs`: the bevel trial (`src/bevel.rs`), which nothing else uses yet.

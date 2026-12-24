@@ -145,6 +145,22 @@ struct Space {
     leaves: Vec<Leaf>,
     surfaces: u32,
     joins: bool,
+    /// Those inside others first.
+    #[cfg_attr(not(feature = "boolean"), expect(dead_code))]
+    cuts: Vec<Cut>,
+}
+
+/// A subtraction from parts with several names, whose cutters without one take that of what they cut into. Each such
+/// cutter has a leaf for every name, which only the surfaces it leaves there belong to.
+#[cfg_attr(not(feature = "boolean"), expect(dead_code))]
+struct Cut {
+    from: std::ops::Range<usize>,
+    /// Per leaf of `from`, which name it has.
+    names: Vec<u32>,
+    count: usize,
+    cutters: Vec<usize>,
+    /// The first leaf of those for the second name and on, cutter by cutter.
+    others: usize,
 }
 
 struct Maker<'a> {
@@ -155,6 +171,8 @@ struct Maker<'a> {
     faces: FastMap<usize, Vec<(u8, u32)>>,
     spaces: Vec<Space>,
     space_of: FastMap<usize, usize>,
+    /// Of the space being laid out.
+    cuts: Vec<Cut>,
     unit: f64,
     report: Report,
     notes: Vec<Issue>,
@@ -171,6 +189,7 @@ pub fn make(recipe: &Recipe) -> Result<Model, Issue> {
         faces: FastMap::default(),
         spaces: Vec::new(),
         space_of: FastMap::default(),
+        cuts: Vec::new(),
         unit: 0.0,
         report: Report::default(),
         notes: recipe.notes.clone(),
@@ -287,10 +306,12 @@ impl Maker<'_> {
         }
         let mut leaves = Vec::new();
         let mut surfaces = 0;
+        let outer = std::mem::take(&mut self.cuts);
         let item = self.lay_out(step, &Affine::HOME, Seen::default(), &mut leaves, &mut surfaces)?;
+        let cuts = std::mem::replace(&mut self.cuts, outer);
         let slack = item.bounds.size() * 1e-6;
         let joins = !matches!(item.what, What::Apart(_));
-        self.spaces.push(Space { pieces: take_apart(item, slack), leaves, surfaces, joins });
+        self.spaces.push(Space { pieces: take_apart(item, slack), leaves, surfaces, joins, cuts });
         self.space_of.insert(step, self.spaces.len() - 1);
         Ok(self.spaces.len() - 1)
     }
@@ -341,16 +362,15 @@ impl Maker<'_> {
             }
             Op::Subtract(of) => {
                 let first = leaves.len();
-                let mut items = vec![self.lay_out(of[0], &place, look, leaves, surfaces)?];
+                // Without this step's look or any around it, which only name what has no name after the cut.
+                let bare = Seen::default();
+                let mut items = vec![self.lay_out(of[0], &place, bare, leaves, surfaces)?];
                 let cutters = leaves.len();
                 for c in &of[1..] {
-                    items.push(self.lay_out(*c, &place, look, leaves, surfaces)?);
+                    items.push(self.lay_out(*c, &place, bare, leaves, surfaces)?);
                 }
-                // Steel that is cut shows steel, unless the cutter says what it shows.
-                if first < cutters {
-                    let cut = Seen { crease: None, all: false, ..leaves[first].look };
-                    leaves[cutters..].iter_mut().for_each(|l| l.look = l.look.or(&cut));
-                }
+                self.name_cutters(first..cutters, leaves, surfaces);
+                leaves[first..].iter_mut().for_each(|l| l.look = l.look.or(&look));
                 let of = items;
                 Item { bounds: of[0].bounds, what: What::Op { kind: Kind::Subtract, step, of } }
             }
@@ -383,6 +403,34 @@ impl Maker<'_> {
                 Item { bounds, what: if *join && solid { What::Op { kind: Kind::Union, step, of: items } } else { What::Apart(items) } }
             }
         })
+    }
+
+    /// Steel that is cut shows steel, unless the cutter says what it shows.
+    fn name_cutters(&mut self, from: std::ops::Range<usize>, leaves: &mut Vec<Leaf>, surfaces: &mut u32) {
+        let mut looks: Vec<Seen> = Vec::new();
+        let names = leaves[from.clone()]
+            .iter()
+            .map(|l| {
+                let at = looks.iter().position(|o| o.part == l.look.part).unwrap_or_else(|| {
+                    looks.push(Seen { crease: None, all: false, ..l.look });
+                    looks.len() - 1
+                });
+                at as u32
+            })
+            .collect();
+        let Some(first) = looks.first() else { return };
+        let others = leaves.len();
+        let cutters: Vec<usize> = (from.end..others).filter(|l| leaves[*l].look.part.is_none()).collect();
+        if looks.len() > 1 {
+            for &l in &cutters {
+                for look in &looks[1..] {
+                    leaves.push(Leaf { base: *surfaces, look: leaves[l].look.or(look), ..leaves[l].clone() });
+                    *surfaces += self.shapes[leaves[l].shape].source.indices.len() as u32 / 3;
+                }
+            }
+            self.cuts.push(Cut { from: from.clone(), names, count: looks.len(), cutters, others });
+        }
+        leaves[from.end..others].iter_mut().for_each(|l| l.look = l.look.or(first));
     }
 
     fn lay_out_all(&mut self, of: &[usize], place: &Affine, look: Seen, leaves: &mut Vec<Leaf>, surfaces: &mut u32) -> Result<Vec<Item>, Issue> {
@@ -558,8 +606,39 @@ fn clusters(items: Vec<Item>, slack: f64) -> Vec<Vec<Item>> {
 #[cfg(feature = "boolean")]
 mod cutting {
     use super::*;
-    use crate::boolean::{Expr, evaluate};
+    use crate::boolean::{Cutters, Expr, evaluate_for};
     use crate::solid::{round, snap};
+
+    impl Space {
+        fn leaf_of(&self, surface: u32) -> usize {
+            self.leaves.partition_point(|l| l.base <= surface) - 1
+        }
+    }
+
+    impl Cutters for Space {
+        fn asks(&self, surface: u32) -> bool {
+            let l = self.leaf_of(surface);
+            self.cuts.iter().any(|c| c.cutters.binary_search(&l).is_ok())
+        }
+
+        fn settle(&self, surface: u32, into: &[u32]) -> u32 {
+            let mut l = self.leaf_of(surface);
+            let facet = surface - self.leaves[l].base;
+            for c in &self.cuts {
+                if let Ok(n) = c.cutters.binary_search(&l)
+                    && let Some(cut) = into.iter().map(|s| self.leaf_of(*s)).find(|l| c.from.contains(l))
+                {
+                    let name = c.names[cut - c.from.start] as usize;
+                    l = if name == 0 { l } else { c.others + n * (c.count - 1) + name - 1 };
+                }
+            }
+            self.leaves[l].base + facet
+        }
+
+        fn look(&self, surface: u32) -> usize {
+            self.leaves[self.leaf_of(surface)].look.part.map_or(0, |p| p as usize + 1)
+        }
+    }
 
     impl Maker<'_> {
         /// A piece of a space, in that space.
@@ -581,7 +660,9 @@ mod cutting {
                 What::Op { step, .. } => {
                     let frame = self.frame(space, &item)?;
                     let expr = self.expr(space, &item, &frame.inverse())?;
-                    let (solid, stats) = evaluate(&expr).map_err(|e| self.issue(*step, e))?;
+                    let inside = &self.spaces[space];
+                    let cutters = (!inside.cuts.is_empty()).then_some(inside as &dyn Cutters);
+                    let (solid, stats) = evaluate_for(&expr, cutters).map_err(|e| self.issue(*step, e))?;
                     self.report.booleans += 1;
                     self.report.fallbacks += stats.resolved.is_some() as usize;
                     self.report.because = stats.resolved.or(self.report.because);
