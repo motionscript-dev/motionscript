@@ -1,8 +1,8 @@
 import {
     backdropParts3D, Fills, Graphics2D, isViewport3D, multiply4, partsBounds3D, reviewScene3D, sceneParts3D, transformBox3, transformMatrix4, unionBox3, unshapedKinds3D,
-    type Box3, type CameraData3D, type FrameSpec, type Material3D, type Matrix4, type ModelInfo3D, type Registry, type SceneLook3D, type ScenePart3D, type Viewport3D,
+    type Box3, type CameraData3D, type Canvas2D, type FrameSpec, type Material3D, type Matrix4, type ModelInfo3D, type Registry, type SceneLook3D, type ScenePart3D, type Viewport3D,
 } from '@motionscript/core';
-import type { HostRenderContext, WgpuStorageAdapter } from '@motionscript/renderer';
+import { sceneGlb, solidMesh, type GlbFile, type HostRenderContext, type WgpuStorageAdapter } from '@motionscript/renderer';
 import type { LiveFrame } from '@motionscript/runtime';
 import { unpremultiply } from '@motionscript/renderer-native';
 import { EngineError } from '../errors.js';
@@ -59,6 +59,11 @@ export interface ServerStage3D {
     unshaped: readonly string[];
     /** Pictures are drawn one at a time: await each. `parts` and `normals` are drawn on black, which no part is. */
     render(options: ServerStage3DRender): Promise<ServerPicture>;
+    /**
+     * Its meshes as a GLB file for another 3D program: solids and raw geometry, each named part with a material of its
+     * own. Pictures on materials, model files, lines, sprites and particles are left out, and `left` says which there were.
+     */
+    glb(options?: { omit?: readonly number[] }): GlbFile;
 }
 
 /** The document `component` is reviewed in. */
@@ -78,33 +83,34 @@ export function componentDocument(registry: Registry, component: string, theme: 
     };
 }
 
+/** Every 3D stage drawn inside `root`. */
+export function stagesIn(root: object): Viewport3D[] {
+    const inside = [...((root as { _allChildren?: Iterable<object> })._allChildren ?? [])].flatMap(stagesIn);
+    return isViewport3D(root) ? [root, ...inside] : inside;
+}
+
 /** The frame's 3D stage called `wanted`, or its only one. */
-function findStage(live: LiveFrame, wanted: string | undefined, frame: number): Viewport3D {
-    const found: Viewport3D[] = [];
-    const walk = (node: object) => {
-        if (isViewport3D(node)) found.push(node);
-        for (const child of (node as { _allChildren?: Iterable<object> })._allChildren ?? []) walk(child);
-    };
-    live.canvases.forEach(walk);
-    const names = found.map((node) => `"${node.id}"`).join(', ');
+function findStage(live: LiveFrame, wanted: string | undefined, frame: number): { node: Viewport3D; canvas: Canvas2D } {
+    const found = live.canvases.flatMap((canvas) => stagesIn(canvas).map((node) => ({ node, canvas })));
+    const names = found.map(({ node }) => `"${node.id}"`).join(', ');
     if (found.length === 0) throw new EngineError('INVALID_OPTION', `Frame ${frame} draws no 3D stage.`);
     if (wanted === undefined) {
         if (found.length > 1) throw new EngineError('INVALID_OPTION', `Frame ${frame} draws ${found.length} 3D stages: ${names}. Name one.`);
         return found[0];
     }
-    const match = found.find((node) => node.id === wanted);
+    const match = found.find(({ node }) => node.id === wanted);
     if (!match) throw new EngineError('INVALID_OPTION', `Frame ${frame} draws no 3D stage "${wanted}". It has ${names}.`);
     return match;
 }
 
 /** `node` of a live frame as a {@link ServerStage3D} drawn on `context`. */
 export function openStage(live: LiveFrame, context: HostRenderContext, storage: WgpuStorageAdapter, wanted: string | undefined, at: { frame: number; totalFrames: number }): ServerStage3D {
-    const node = findStage(live, wanted, at.frame);
-    const scene = node._scene3D();
+    const { node, canvas } = findStage(live, wanted, at.frame);
+    const scene = live.themed(canvas, () => node._scene3D());
     if (!scene) throw new EngineError('INVALID_OPTION', `The 3D stage "${node.id}" is empty at frame ${at.frame}.`);
     const models = memo((src) => modelInfo((storage as WgpuStorageAdapter & ModelStore).model?.(src) ?? null));
     // The stage's own drawings (its grid) stand outside every node.
-    const all = sceneParts3D(scene, models);
+    const all = sceneParts3D(scene, { models, solids: (solid) => solidMesh(solid, storage)?.position });
     const parts = all.filter((part) => part.nodes.length > 0);
     const grid = all.filter((part) => part.nodes.length === 0).map((part) => part.op);
     const backdrops = backdropParts3D(parts);
@@ -124,14 +130,15 @@ export function openStage(live: LiveFrame, context: HostRenderContext, storage: 
             drawn._recordedBy(node, node._simPast());
             const behind = look !== 'real' ? [] : plain ? ['#ffffff'] : [...fillOf(live.canvases[live.canvases.length - 1]), ...fillOf(node)];
             context.setSize({ width, height });
-            await live.redraw((ctx) => {
+            await live.redraw((ctx) => live.themed(canvas, () => {
                 ctx.begin({ id: 'review', rects: {}, elapsed: scene.elapsed ?? 0, recorded: scene.elapsed ?? 0, dt: 0, velocity: { x: 0, y: 0 }, direction: 0, speed: 0, angularVelocity: 0, scaleVelocity: 0 });
                 const ground = look === 'clay' || look === 'wireframe' ? ['#ffffff'] : behind;
                 ctx.draw(new Graphics2D().rect({ width, height }).fill([...ground, ...Fills.canvas3D(drawn, { antialias, maxPixelRatio: 1 })] as never));
                 ctx.end();
-            });
+            }));
             return { width, height, data: unpremultiply(await context.readPixels()) };
         },
+        glb: ({ omit = [] } = {}) => live.themed(canvas, () => sceneGlb(scene, storage, { omit: new Set([...omit, ...grid]) })),
     };
 }
 

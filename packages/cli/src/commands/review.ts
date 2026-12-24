@@ -73,10 +73,18 @@ export async function review(ctx: Context): Promise<Outcome> {
         fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.writeFileSync(file, encodePng(sheet.data, sheet.width, sheet.height));
         const notes = subjectNotes(stage, subject);
+        const glb = flags.glb === undefined ? undefined : path.resolve(cwd, flags.glb);
+        if (glb) {
+            const model = stage.glb({ omit: subject.omit });
+            fs.mkdirSync(path.dirname(glb), { recursive: true });
+            fs.writeFileSync(glb, model.bytes);
+            if (model.left.length > 0) notes.push(`Not in ${path.basename(glb)}: ${model.left.join(', ')}.`);
+        }
         for (const m of session.messages) ctx.io.err(`${m.type}: ${m.text}`);
         return {
             json: {
                 file,
+                ...(glb && { glb }),
                 width: sheet.width,
                 height: sheet.height,
                 stage: stage.id,
@@ -94,6 +102,7 @@ export async function review(ctx: Context): Promise<Outcome> {
             },
             text: [
                 file,
+                ...(glb ? [glb] : []),
                 `${size[0]} wide (x), ${size[1]} high (y), ${size[2]} deep (z), ${subject.parts.length} part${subject.parts.length === 1 ? '' : 's'}, frame ${stage.frame}.`,
                 ...notes,
             ].join('\n'),

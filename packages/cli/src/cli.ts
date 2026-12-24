@@ -56,7 +56,7 @@ Usage: motionscript <command> [options]   (add --json to any command for machine
   review [file]       A 3D stage's model from six sides in plain clay, and its wireframe, on one sheet, with its size
                       (--stage <id> when there are several, --at last, --node a,b to see only those nodes, --hide a,b,
                       --real for its own materials, --backdrop to keep its ground and backdrop, --target 0,1,0
-                      --span 2 for a close-up, --scale 1, --out file.png). --component <key> reviews one 3D component,
+                      --span 2 for a close-up, --scale 1, --out file.png, --glb model.glb for the meshes too). --component <key> reviews one 3D component,
                       with no document needed
   camera <points>     The camera a photo was taken from, out of 6 or more pairs of a pixel in it and that point on the
                       model (12 when they lie on one plane; 4 with --fov): position, target, roll, fov, and how far off

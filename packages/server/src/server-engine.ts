@@ -119,6 +119,8 @@ export interface ServerLayoutFrame {
     /** In paint order. Hidden and fully transparent nodes are left out. */
     nodes: ServerLayoutBox[];
     texts: ServerLayoutText[];
+    /** What this frame drew not as the document says and no frame asked for before it did: a shader or a solid that is wrong, a file that would not load. */
+    issues: RenderIssue[];
 }
 
 export interface ServerImage {
@@ -302,6 +304,7 @@ export class MotionScriptServerEngine {
             try {
                 const { width, height } = session.viewport;
                 const out: ServerLayoutFrame[] = [];
+                let told = 0;
                 for (const frame of options.frames) {
                     await session.seekFrame(frame);
                     const controller = session.controller;
@@ -316,7 +319,9 @@ export class MotionScriptServerEngine {
                             texts.push({ path: box.path, text: text.text, lines: text.lines.length, ...boundsOf(ink) });
                         }
                     }
-                    out.push({ frame, trackId: controller.currentTrackId, nodes, texts });
+                    const found = controller.buildErrors.flatMap(({ issue }) => issue ?? []);
+                    out.push({ frame, trackId: controller.currentTrackId, nodes, texts, issues: found.slice(told) });
+                    told = found.length;
                 }
                 return out;
             } finally {

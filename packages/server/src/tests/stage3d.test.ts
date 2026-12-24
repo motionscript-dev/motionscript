@@ -1,11 +1,20 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { component3d, Graphics3D } from '@motionscript/core/sdk';
+import { component3d, Graphics3D, Solid } from '@motionscript/core/sdk';
 import { createServerEngine, type MotionScriptServerEngine } from '../index.js';
 import { BOOT_TIMEOUT_MS } from './server.fixtures.js';
 
 const post = component3d({ key: 'post', render: (ctx) => { ctx.draw(new Graphics3D().box({ width: 1, height: 2, depth: 0.5, position: [0, 1, 0], fill: '#ff0000' })); } });
+const arch = component3d({
+    key: 'arch',
+    render: (ctx) => {
+        const door = Solid.box({ width: 1, height: 3, depth: 2, part: 'reveal' }).named('door');
+        const wall = Solid.box({ width: 3, height: 2, depth: 0.5, part: 'wall' }).subtract(Solid.box({ width: 9, height: 1, depth: 9, position: [0, 1, 0] }), door);
+        ctx.draw(new Graphics3D().shape(wall, { fill: '#ff0000', parts: { reveal: { fill: '#0000ff', unlit: true } } }));
+        ctx.draw(new Graphics3D().shape(wall.subtract(Solid.torus({ radius: 1, thickness: 2 }).named('knob')), { parts: { handle: { fill: 'red' } } }));
+    },
+});
 const KIT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../e2e/public');
 
 function document(stages = ['view'], child: { type: string; props: object } = { type: 'post', props: {} }) {
@@ -27,7 +36,7 @@ describe('withStage3D', () => {
     let engine: MotionScriptServerEngine;
 
     beforeAll(async () => {
-        engine = createServerEngine({ project: { nodes: [post as never] }, assetsDir: KIT, manifest: { image: {}, video: {}, audio: {}, font: {}, file: { 'kit.glb': { src: 'kit.glb' } } } as never, softwareRender: process.platform !== 'darwin' });
+        engine = createServerEngine({ project: { nodes: [post as never, arch as never] }, assetsDir: KIT, manifest: { image: {}, video: {}, audio: {}, font: {}, file: { 'kit.glb': { src: 'kit.glb' } } } as never, softwareRender: process.platform !== 'darwin' });
         await engine.start();
     }, BOOT_TIMEOUT_MS);
 
@@ -86,6 +95,27 @@ describe('withStage3D', () => {
             const drawn = [...colours.values()];
             expect(Math.max(...drawn) / drawn.reduce((a, b) => a + b)).toBeGreaterThan(0.8);
         });
+    });
+
+    it('measures a solid as it was cut, draws it in clay, and gives its parts to another program', async () => {
+        await engine.withStage3D({ component: 'arch' }, async (stage) => {
+            expect(stage.parts[0].bounds).toEqual({ min: { x: -1.5, y: -1, z: -0.25 }, max: { x: 1.5, y: 0.5, z: 0.25 } });
+            const { data } = await stage.render({ look: 'clay', width: 200, height: 100 });
+            for (let i = 0; i < data.length; i += 4) expect(data[i + 2] - data[i]).toBeLessThan(40);
+            const { bytes, left } = stage.glb();
+            const json = JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + new DataView(bytes.buffer).getUint32(12, true)))) as { nodes: object[]; materials: object[]; meshes: { primitives: object[] }[] };
+            expect(left).toEqual(['a solid that could not be built']);
+            expect(json.nodes).toMatchObject([{ name: 'arch', mesh: 0 }]);
+            expect(json.meshes[0].primitives).toHaveLength(2);
+            expect(json.materials).toMatchObject([{ name: 'wall', pbrMetallicRoughness: { baseColorFactor: [1, 0, 0, 1] } }, { name: 'reveal', extensions: { KHR_materials_unlit: {} } }]);
+        });
+    });
+
+    it('says what is wrong with a solid where a frame is measured, once', async () => {
+        const [first, second] = await engine.layout({ document: document(['view'], { type: 'arch', props: {} }), frames: [0, 1] });
+        expect(first.issues).toHaveLength(1);
+        expect(first.issues[0]).toMatchObject({ kind: 'data', nodeId: 'view-model', message: expect.stringMatching(/^A solid is left out: subtract > cut 3: knob \(torus\), thickness: `thickness`/) });
+        expect(second.issues).toEqual([]);
     });
 
     it('asks which stage when there are several, and says when there is none', async () => {

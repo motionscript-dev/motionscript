@@ -1,6 +1,6 @@
 import { cameraOrbit } from "@/attributes/render3d/orbit";
 import { resolveCameraPlacement, type CameraData3D } from "@/render3d/camera";
-import { Graphics3D, type Graphics3DOp } from "@/render3d/graphics3d";
+import { Graphics3D, resolveMaterialShorthand3D, type Graphics3DOp } from "@/render3d/graphics3d";
 import type { Material3D, StandardMaterial3D } from "@/render3d/material";
 import { applyMatrix4, transformMatrix4 } from "@/render3d/matrix4";
 import { Scene3D, type Scene3DOp } from "@/render3d/scene3d";
@@ -66,7 +66,7 @@ export function reviewScene3D(source: Scene3D, options: ReviewSceneOptions3D): S
     if (camera) out.camera(camera);
     if (look === "clay") for (const light of clayLights(camera)) out.light(light.light, light.transform);
 
-    const kept = new Map(sceneParts3D(source, models).map((part) => [part.op, part]));
+    const kept = new Map(sceneParts3D(source, { models }).map((part) => [part.op, part]));
     let count = 0;
     source.ops().forEach((op, index) => {
         if (op.kind === "push") return out.begin({ id: op.transform?.key ?? "", transform: op.transform, time: op.transform?.time } as Parameters<Scene3D["begin"]>[0]);
@@ -98,10 +98,15 @@ function inLook(op: Exclude<Scene3DOp, { kind: "push" | "pop" | "light" | "camer
         case "mesh":
         case "instances": {
             const list = (Array.isArray(op.material) ? op.material : [op.material]) as readonly Material3D[];
+            const parts = op.kind === "mesh" ? op.parts : undefined;
             return lookMaterials(look, index).map((make) => {
                 const materials = list.map(make);
                 if (op.kind === "instances") return { ...op, material: materials[0], colors: undefined };
-                return { ...op, material: Array.isArray(op.material) ? materials : materials[0] };
+                return {
+                    ...op,
+                    material: Array.isArray(op.material) ? materials : materials[0],
+                    ...(parts && { parts: Object.fromEntries(Object.entries(parts).map(([name, part]) => [name, { material: make({ ...list[0], ...resolveMaterialShorthand3D(part) } as Material3D) }])) }),
+                };
             });
         }
         case "model": {

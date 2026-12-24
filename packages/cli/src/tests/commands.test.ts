@@ -514,6 +514,36 @@ describe('motionscript', () => {
         expect(Math.max(g, b)).toBeLessThan(60);
     });
 
+    it('draws a component made of a solid, and says which step of a wrong one is wrong', async (context) => {
+        if (!canRender) context.skip();
+        const dir = path.join(root, 'solids');
+        await run(['init', dir, '--name', 'Solids']);
+        const tower = (key: string, bevel: string) => [
+            'import { component3d, Graphics3D, Solid, Types } from "@motionscript/sdk/v1";',
+            'export default component3d({',
+            `    key: "${key}",`,
+            '    state: { floors: Types.number(2) },',
+            '    render: (ctx, { floors }) => {',
+            '        const windows = Solid.box({ width: 0.4, height: 0.4, depth: 0.5, position: [0, 0.5, 0.5], part: "glass" }).named("window").array({ count: floors, step: [0, 1, 0] });',
+            '        const wall = Solid.box({ width: 1, height: floors, depth: 1, position: [0, floors / 2, 0] });',
+            `        ctx.draw(new Graphics3D().shape(wall.subtract(windows)${bevel}, { unlit: true, fill: "#ff0000", parts: { glass: { fill: "#0000ff" } } }));`,
+            '    },',
+            '});',
+        ].join('\n');
+        writeFiles(path.join(dir, 'components'), { 'tower/node.tsx': tower('tower', ''), 'wrong/node.tsx': tower('wrong', '.bevel({ size: -1 })') });
+        const stage = (type: string) => [
+            { id: 'stage', type: 'canvas3d', parentId: null, layerOrder: 3, props: { width: 1920, height: 1080, fill: '#000000', orbit: 90, elevation: 0, zoom: 12, target: [0, 1.5, 0] } },
+            { id: 'it', type, parentId: 'stage', layerOrder: 0, props: { floors: 3 } },
+        ];
+        const good = withNodes(dir, 'tower.json', stage('tower'));
+        expect(issuesOf(await run(['check', good, '--cwd', dir, ...SOFTWARE])).filter((i) => /solid/i.test(i.message))).toEqual([]);
+        const stills = await run(['still', good, '--at', 'last', '--scale', '0.25', '--cwd', dir, ...SOFTWARE]);
+        const { file } = (stills.json as { stills: Array<{ file: string }> }).stills[0];
+        expect(pixelOf(file, 240, 135)[2]).toBeGreaterThan(150);
+        const issues = issuesOf(await run(['check', withNodes(dir, 'wrong.json', stage('wrong')), '--cwd', dir, ...SOFTWARE]));
+        expect(issues).toContainEqual(expect.objectContaining({ severity: 'warning', path: expect.stringMatching(/^tracks\[0\]\.clip\.nodes\[\d+\]$/), message: expect.stringMatching(/A solid is left out: bevel, size: a bevel has no `size`/) }));
+    });
+
     it('reports every component that does not compile, load or link, by file and line, in one check', async () => {
         const dir = path.join(root, 'broken-parts');
         await run(['init', dir, '--name', 'Broken']);

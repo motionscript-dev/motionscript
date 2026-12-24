@@ -1,5 +1,5 @@
 // The package's published types (dist/index.d.ts): the engine entry's surface.
-import type { EngineRenderContext, MeasureContext2D, PlatformDeps, StorageAdapter } from "@motionscript/core";
+import type { BufferGeometry3D, EngineRenderContext, MeasureContext2D, PlatformDeps, Scene3D, Solid, StorageAdapter } from "@motionscript/core";
 
 export interface WgpuRendererOptions {
     /** Where `ms_renderer_bg.wasm` is served; defaults to beside this module. */
@@ -16,6 +16,18 @@ export interface WgpuRendererOptions {
 
 /** The renderer's asset storage: decoded images and video frames, and font bytes. */
 export interface WgpuStorageAdapter extends StorageAdapter {}
+
+/** A solid as buffers, its named parts apart; `null` where it could not be built. Its modeler must be loaded, as it is once a frame that draws it is ready. */
+export declare function solidMesh(solid: Solid, storage: WgpuStorageAdapter): BufferGeometry3D | null;
+
+export interface GlbFile {
+    bytes: Uint8Array;
+    /** What of the scene is not in it, in words. */
+    left: string[];
+}
+
+/** The scene's meshes as a GLB file, each named part with a material of its own. `omit` leaves out places in `scene.ops()`. Colour names need the scene's theme in scope (`withTheme`). */
+export declare function sceneGlb(scene: Scene3D, storage: WgpuStorageAdapter, options?: { omit?: ReadonlySet<number> }): GlbFile;
 
 /** A session's WebGPU surface. */
 export type WgpuSurfaceContext = EngineRenderContext & {

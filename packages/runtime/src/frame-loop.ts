@@ -370,6 +370,8 @@ export interface DrawFrameParams extends CommonParams {
 export interface LiveFrame extends DrawnFrame {
     /** The root of each track drawing at this frame, the top one last. */
     canvases: readonly Canvas2D[];
+    /** `body` with the theme of a root's document in scope, for colours that are read outside a draw. Synchronous only. */
+    themed<T>(canvas: Canvas2D, body: () => T): T;
     /** Draws `paint` in place of the frame, again until its assets are in; the surface holds it when this resolves. */
     redraw(paint: (ctx: CanvasRenderContext2D) => void): Promise<void>;
 }
@@ -421,10 +423,15 @@ export async function drawFrameAt(params: DrawFrameParams): Promise<DrawnFrame> 
         const seen = new Set<string>();
         await drawFrame(harness, stateEvaluator, measurer, targetFrame, plan, seen, params.onIssue);
         drainIssues(renderContext, seen, params.onIssue, assetManager.loadIssues(targetFrame));
+        const instances = stateEvaluator.activeTrackIds.flatMap((id) => store.instanceOf(id) ?? []);
         await params.inspect?.({
             frame: targetFrame,
             totalFrames,
-            canvases: stateEvaluator.activeTrackIds.flatMap((id) => store.instanceOf(id)?.canvas ?? []),
+            canvases: instances.map((instance) => instance.canvas),
+            themed: (canvas, body) => {
+                const instance = instances.find((of) => of.canvas === canvas);
+                return instance ? instance.run(body) : body();
+            },
             redraw: async (paint) => {
                 await renderWarmFrame(harness, () => paint(renderContext), targetFrame);
                 drainIssues(renderContext, seen, params.onIssue);

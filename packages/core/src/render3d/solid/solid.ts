@@ -248,6 +248,16 @@ export class Solid {
         return { shape, places, part, faces, names: [...new Set(SHAPES[s.op].faces.map((f) => faces[f] ?? part ?? f))] };
     }
 
+    /** @internal A plain shape with each face named outright, so that the modeler keeps them apart as the renderer does. */
+    faced(): Solid {
+        const plain = this.plain();
+        if (!plain) return this;
+        const name = (s: Solid): Solid => new Solid(s.op, s.op === "copy"
+            ? { ...s.fields, of: name(s.fields.of as Solid) }
+            : { ...s.fields, faces: Object.fromEntries(SHAPES[s.op].faces.map((f) => [f, plain.faces[f] ?? plain.part ?? f])) }, s.label, s.whole);
+        return name(this);
+    }
+
     /** @internal Whether it has letters, which only a host with fonts can turn into outlines. */
     get texts(): readonly (SolidText & { fontFamily: string })[] {
         const out: (SolidText & { fontFamily: string })[] = [];
