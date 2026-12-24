@@ -155,6 +155,11 @@ export class ClipInstance {
 
     /** The presence is put back after. */
     atPresence<T>(seconds: number, read: () => T): T {
+    /** When the nodes that are here are from. */
+    get presentAt(): number {
+        return this._timeline.presenceTime;
+    }
+
         return this.run(() => {
             const was = this._timeline.presenceTime;
             this._timeline.syncPresence(seconds);

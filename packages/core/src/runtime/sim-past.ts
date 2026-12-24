@@ -29,7 +29,8 @@ interface Track {
  * Between two frames a step takes the blend of theirs, so a step's uniforms depend on the document and the frame
  * rate, never on which frame asked first.
  *
- * What its 3D scenes are like at rest is read the same way, from an instance of the clip without its commands.
+ * What its 3D scenes are like at rest is read the same way, from an instance of the clip without its commands, and where a
+ * node that is gone last was from the same one.
  */
 export class SimPast implements SimPast3D {
     constructor(
@@ -49,6 +50,16 @@ export class SimPast implements SimPast3D {
             scene = this._isDriven(viewport as Viewport3D, viewport) ? this._readAtRest(key) : null;
             this._rests.set(key, scene);
         }
+        return scene;
+    }
+
+    lastWith(viewport: Node, id: string): Scene3D | null {
+        const span = this._live.rowSpan(id), key = this._live.ownerKeyOf(viewport), now = this._live.presentAt;
+        if (!span || key === undefined || (now >= span.start && now < span.end)) return null;
+        const at = now < span.start ? span.start : Math.max(span.start, clipFrameToTime(Math.ceil(clipTimeToFrame(span.end, this._fps)) - 1, this._fps));
+        const known = `${key}\n${id}\n${at}`;
+        let scene = this._lasts.get(known);
+        if (scene === undefined) this._lasts.set(known, scene = viewportOf(this._replicaAt(at), key)?._scene3D() ?? null);
         return scene;
     }
 
@@ -96,6 +107,7 @@ export class SimPast implements SimPast3D {
         this._replica = null;
         this._replicaTime = -1;
         this._rests.clear();
+        this._lasts.clear();
     }
 
     dispose(): void {
@@ -105,6 +117,7 @@ export class SimPast implements SimPast3D {
     }
 
     private readonly _rests = new Map<string, Scene3D | null>();
+    private readonly _lasts = new Map<string, Scene3D | null>();
     /** Kept over a change to the clip, which most often leaves it as it is or is a small one to it. */
     private _still: ClipInstance | null = null;
 
@@ -171,8 +184,7 @@ export class SimPast implements SimPast3D {
         return sample;
     }
 
-    private _read(viewportKey: string, seconds: number): ReadonlyMap<string, ShaderUniforms3D> {
-        const out = new Map<string, ShaderUniforms3D>();
+    private _replicaAt(seconds: number): ClipInstance {
         const replica = (this._replica ??= this._replicate());
         if (this._replicaTime !== seconds) {
             this._replicaTime = seconds;
@@ -180,6 +192,12 @@ export class SimPast implements SimPast3D {
             replica.evaluateAt(seconds);
             replica.layout();
         }
+        return replica;
+    }
+
+    private _read(viewportKey: string, seconds: number): ReadonlyMap<string, ShaderUniforms3D> {
+        const out = new Map<string, ShaderUniforms3D>();
+        const replica = this._replicaAt(seconds);
         const viewport = viewportOf(replica, viewportKey);
         const scene = viewport?._scene3D();
         if (!viewport || !scene) return out;

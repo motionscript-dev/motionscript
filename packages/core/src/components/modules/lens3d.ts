@@ -84,15 +84,27 @@ export function focusDistance3D(scene: Scene3D, camera: CameraData3D, focus: Foc
         const [from, to] = [at(focus.from), at(focus.to)];
         return from === undefined || to === undefined ? to : mix(from, to, focus.amount);
     }
-    return distanceTo(camera, typeof focus === "string" ? nodePlace3D(scene, focus) ?? undefined : focus);
+    return distanceTo(camera, typeof focus === "string" ? placeOf(scene, focus) ?? undefined : focus);
 }
+
+/** Where node `id` is, or was when it was last there. */
+function placeOf(scene: Scene3D, id: string): Vector3 | null {
+    const here = nodePlace3D(scene, id);
+    if (here) return here;
+    const last = scene.lastWith(id);
+    return last && nodePlace3D(last, id);
+}
+
+/** The nearest a lens focuses, as a part of how far off what the camera looks at is: what comes closer, or passes the camera, blurs. */
+const NEAREST = 1 / 20;
 
 function distanceTo(camera: CameraData3D, point: Vector3 | undefined): number | undefined {
     const { position, lookAt } = resolveCameraPlacement(camera);
     if (!point || !lookAt) return undefined;
     const way = { x: lookAt.x - position.x, y: lookAt.y - position.y, z: lookAt.z - position.z };
     const length = Math.hypot(way.x, way.y, way.z);
+    if (!(length > 0)) return undefined;
     const depth = ((point.x - position.x) * way.x + (point.y - position.y) * way.y + (point.z - position.z) * way.z) / length;
-    return depth > 0 ? depth : undefined;
+    return Math.max(depth, length * NEAREST);
 }
 

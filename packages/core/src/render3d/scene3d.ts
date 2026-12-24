@@ -182,6 +182,11 @@ export class Scene3D extends RenderContext3D {
         return this.#origin?.past.atRest(this.#origin.viewport) ?? null;
     }
 
+    /** This scene when node `id` was last in it, or will first be; `null` where it never is, or no clip says. @internal */
+    lastWith(id: string): Scene3D | null {
+        return this.#origin?.past.lastWith(this.#origin.viewport, id) ?? null;
+    }
+
     /** The simulations this scene reads, each with the uniforms every step so far had: what a backend replays them from. A scene of no clip takes them as constant. */
     sims(): readonly Sim3D[] {
         const origin = this.#origin;
