@@ -1,4 +1,4 @@
-use super::place::place;
+use super::place::{place, usual};
 use super::{Kept, Sculpted, sculpt};
 use crate::boolean::Limits;
 use crate::cases::{Rng, SCULPTED, sculpted};
@@ -10,7 +10,7 @@ use ms_solid::sculpt::stitch::Placed;
 fn placed(text: &str) -> Option<Placed> {
     let r = Recipe::read(text).unwrap();
     let Op::Sculpt(s) = &r.steps[0].op else { panic!() };
-    place(s, &mut Kept::default()).ok()
+    place(s, s.detail.unwrap_or_else(|| usual(s)), &mut Kept::default()).ok()
 }
 
 /// What is left out near a place may not change a bit of what is seen there.

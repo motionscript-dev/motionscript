@@ -121,6 +121,8 @@ fn rings<'a>(p: D2, all: impl Iterator<Item = &'a [D2]> + Clone) -> (f64, D2) {
 
 /// What there is to know about the nearest place on a line.
 pub struct Near {
+    /// The way in which the radius grows, and how fast.
+    pub widens: D3,
     /// From there to the point, how long that is, and how thick the line is there.
     pub away: D3,
     pub long: f64,
@@ -275,7 +277,9 @@ impl Line {
         let t = best.2;
         let away = sub(p, piece.at(t));
         let along: D3 = std::array::from_fn(|k| piece.b[k] + 2.0 * t * piece.c[k]);
-        Near { away, long: len(away), radius: piece.wide(t, 3), thickness: piece.wide(t, 4), along, at: (from as usize + best.1) as f64 + t }
+        // Past an end it stays as wide as it is there.
+        let widens = if t > 0.0 && t < 1.0 { mul(along, (piece.b[3] + 2.0 * t * piece.c[3]) / dot(along, along).max(1e-300)) } else { [0.0; 3] };
+        Near { away, long: len(away), radius: piece.wide(t, 3), widens, thickness: piece.wide(t, 4), along, at: (from as usize + best.1) as f64 + t }
     }
 
     /// `side` 1 is the mirror image.

@@ -38,14 +38,21 @@ struct Edit {
     said: String,
     what: What,
     place: Affine,
-    /// It is laid on the surface as seen from there: along which axis, and from which end.
-    onto: Option<(usize, f64)>,
+    onto: Option<Onto>,
     align: bool,
     once: bool,
     part: Option<String>,
     detail: Option<f64>,
     /// Of all that is said in it.
     hash: u128,
+}
+
+/// How it is laid on the surface.
+#[derive(Clone, Copy, Debug)]
+enum Onto {
+    /// As seen along an axis, and from which end.
+    Side(usize, f64),
+    Nearest,
 }
 
 /// A line's points with their radius and thickness.
@@ -91,7 +98,7 @@ enum What {
 
 const FORMS: [&str; 9] = ["sphere", "box", "capsule", "cylinder", "torus", "lathe", "tube", "extrude", "group"];
 const WORK: [&str; 10] = ["pull", "inflate", "flatten", "pinch", "groove", "crease", "smooth", "noise", "stamp", "paint"];
-const SIDES: [&str; 6] = ["right", "left", "top", "bottom", "front", "back"];
+const SIDES: [&str; 7] = ["right", "left", "top", "bottom", "front", "back", "nearest"];
 const AXES: [&str; 3] = ["x", "y", "z"];
 /// Words for what has another one here.
 const OTHERS: [(&str, &str); 13] = [
@@ -190,7 +197,7 @@ fn edit(f: &mut Fields, said: String, around: Option<f64>, deep: usize, left: &m
     let detail = f.maybe("detail", Is::Length);
     let once = f.flag("once", false);
     let place = placing(f);
-    let onto = f.get("onto").is_some().then(|| f.choice("onto", &SIDES, None)).map(|s| (s / 2, if s % 2 == 0 { 1.0 } else { -1.0 }));
+    let onto = f.get("onto").is_some().then(|| f.choice("onto", &SIDES, None)).map(|s| if s == 6 { Onto::Nearest } else { Onto::Side(s / 2, if s % 2 == 0 { 1.0 } else { -1.0 }) });
     let align = f.flag("align", *op == "stamp");
     let mut nothing = place.is_none();
     let what = if FORMS.contains(op) {
@@ -464,7 +471,15 @@ pub struct Sculpted {
 #[cfg(feature = "boolean")]
 pub fn sculpt(s: &Sculpt, kept: &mut Kept, limits: &mut Limits) -> Result<Sculpted, String> {
     kept.turn += 1;
-    let Made { mesh: m, parts, notes, short } = mesh(place::place(s, kept)?, kept, limits)?;
+    let mut cell = s.detail.unwrap_or_else(|| place::usual(s));
+    let mut left = if s.detail.is_some() { 0 } else { 12 };
+    let Made { mesh: m, parts, notes, short } = loop {
+        match mesh(place::place(s, cell, kept)?, kept, limits) {
+            // Nobody asked for it to be so fine.
+            Err(_) if left > 0 => (cell, left) = (place::coarser(cell), left - 1),
+            made => break made?,
+        }
+    };
     Ok(Sculpted { source: Source { positions: m.positions, normals: m.normals, uvs: m.uvs, indices: m.indices, faces: m.faces }, parts, notes, short })
 }
 

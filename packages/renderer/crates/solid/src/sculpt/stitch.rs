@@ -356,7 +356,7 @@ impl Blocks {
     }
 }
 
-/// Makes the mesh.
+/// Makes the mesh. All that can be wrong with it would be right with larger cells.
 pub fn mesh(placed: Placed, kept: &mut Kept, limits: &mut Limits) -> Result<Made, String> {
     let Placed { acts, parts, cell, bounds, mut notes, cost } = placed;
     if bounds.is_empty() || acts.is_empty() {
@@ -554,7 +554,7 @@ fn join(all: &Blocks, grid: &Grid, pieces: &Pieces) -> (Vec<Vert>, Vec<[u32; 3]>
                 let p = blind.get_mut(&(cell.leaf, cell.c)).unwrap();
                 *p.vert.get_or_insert_with(|| {
                     let mean = mul(p.on.iter().fold([0.0; 3], |s, x| add(s, x.at)), 1.0 / p.on.len() as f64);
-                    verts.push(vert_of(within(mean, lo, size), &p.on.iter().map(|x| (x.normal, 1.0)).collect::<Vec<_>>(), p.on[0].part));
+                    verts.push(vert_of(within(mean, lo, size), &p.on.iter().map(|x| (x.normal, x.part)).collect::<Vec<_>>(), p.on[0].part));
                     verts.len() as u32 - 1
                 })
             } else {
@@ -626,10 +626,12 @@ fn laid(verts: &[Vert], tris: &[[u32; 3]], parts: usize) -> Corners {
         // As a projected UV has it: a little in favour of x and z.
         let axis = if a[1] > a[0] * 1.001 && a[1] > a[2] * 1.001 { 1 } else if a[0] > a[2] * 1.001 { 0 } else { 2 };
         let face = 2 * axis + (n[axis] < 0.0) as usize;
-        let part = if v[1].part == v[2].part { v[1].part } else { v[0].part };
+        let near = |m: &[f32; 3]| m[0] as f64 * n[0] + m[1] as f64 * n[1] + m[2] as f64 * n[2];
+        let sides = v.map(|v| (1..v.sides as usize).fold(0, |s, i| if near(&v.normals[i]) > near(&v.normals[s]) { i } else { s }));
+        let of: [u16; 3] = std::array::from_fn(|k| v[k].parts[sides[k]]);
+        let part = if of[1] == of[2] { of[1] } else { of[0] };
         for (k, v) in v.iter().enumerate() {
-            let near = |m: &[f32; 3]| m[0] as f64 * n[0] + m[1] as f64 * n[1] + m[2] as f64 * n[2];
-            let side = (1..v.sides as usize).fold(0, |s, i| if near(&v.normals[i]) > near(&v.normals[s]) { i } else { s });
+            let side = sides[k];
             let look = (6 * side + face) as u8;
             let mut c = last[t[k] as usize];
             while c != NONE && before[c as usize].1 != look {

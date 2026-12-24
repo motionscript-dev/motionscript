@@ -253,7 +253,7 @@ fn an_empty_model_is_built_with_a_note() {
 fn the_recipes_in_the_docs_are_built() {
     let docs = include_str!("../docs/recipe.md");
     let recipes: Vec<&str> = docs.split("```json").skip(1).map(|s| s.split("```").next().unwrap()).collect();
-    assert_eq!(recipes.len(), 2);
+    assert_eq!(recipes.len(), 3);
     for r in recipes {
         let b = build(r).unwrap_or_else(|e| panic!("{e:?}"));
         assert!(b.notes.is_empty() && !b.mesh.indices.is_empty());

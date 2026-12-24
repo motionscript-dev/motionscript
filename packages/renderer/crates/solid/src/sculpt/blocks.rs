@@ -39,13 +39,13 @@ pub fn step(level: u8) -> i32 {
     8 >> level
 }
 
-/// A corner of the mesh. Where a sharp edge runs through it, it has a normal for each side.
+/// A corner of the mesh. Where a sharp edge runs through it, it has a normal and a part for each side.
 #[derive(Clone, Copy, Debug)]
 pub struct Vert {
     pub at: D3,
     pub normals: [[f32; 3]; 3],
+    pub parts: [u16; 3],
     pub sides: u8,
-    pub part: u16,
 }
 
 /// Where the surface crosses an edge of the grid.
@@ -210,7 +210,7 @@ pub fn polygon(ring: &Ring, a: D3, b: D3, verts: &mut Vec<Vert>, tris: &mut Vec<
         }
     }
     let m = verts.len() as u32;
-    verts.push(vert_of(cross.at, &[(cross.normal, 1.0)], cross.part));
+    verts.push(vert_of(cross.at, &[(cross.normal, cross.part)], cross.part));
     for i in 0..n {
         let (x, f, y) = (v[i], ring.faces[i], v[(i + 1) % n]);
         if f == DIRECT {
@@ -232,24 +232,27 @@ const FLAT: f64 = 0.97;
 /// Where they differ less than this, their middle is on the surface as well as can be seen.
 const FLATTEST: f64 = 0.995;
 
-/// With the normals sorted by side.
-pub fn vert_of(at: D3, normals: &[(D3, f64)], part: u16) -> Vert {
+/// With what is around it sorted by side. `part` is that of a side which has more than one.
+pub fn vert_of(at: D3, around: &[(D3, u16)], part: u16) -> Vert {
     let mut sides: [(D3, D3); 3] = [([0.0; 3], [0.0; 3]); 3];
-    let mut n = 0;
-    for (m, w) in normals {
+    let (mut parts, mut n) = ([part; 3], 0);
+    for (m, of) in around {
         let near = (0..n).find(|i| dot(sides[*i].0, *m) > SMOOTH);
         let i = near.unwrap_or_else(|| {
             if n < 3 {
-                sides[n].0 = *m;
+                (sides[n].0, parts[n]) = (*m, *of);
                 n += 1;
                 return n - 1;
             }
             (0..3).fold(0, |a, i| if dot(sides[i].0, *m) > dot(sides[a].0, *m) { i } else { a })
         });
-        sides[i].1 = add(sides[i].1, mul(*m, *w));
+        sides[i].1 = add(sides[i].1, *m);
+        if parts[i] != *of {
+            parts[i] = part;
+        }
     }
     let normals = sides.map(|s| unit_or(s.1, s.0).map(|v| v as f32));
-    Vert { at, normals, sides: n.max(1) as u8, part }
+    Vert { at, normals, parts, sides: n.max(1) as u8 }
 }
 
 /// Whether the way from one to the other goes through a square of the grid across `axis`.
@@ -444,7 +447,7 @@ impl Work<'_> {
         let share = 1.0 / on.len() as f64;
         let mean = mul(on.iter().fold([0.0; 3], |s, x| add(s, x.at)), share);
         let way = unit_or(on.iter().fold([0.0; 3], |s, x| add(s, x.normal)), on[0].normal);
-        let normals = |on: &[Cross]| -> Vec<(D3, f64)> { on.iter().map(|x| (x.normal, 1.0)).collect() };
+        let normals = |on: &[Cross]| -> Vec<(D3, u16)> { on.iter().map(|x| (x.normal, x.part)).collect() };
         if !alone {
             return vert_of(within(mean, lo, self.size), &normals(on), on[0].part);
         }
@@ -457,12 +460,12 @@ impl Work<'_> {
         if flat > FLATTEST && on.iter().all(|x| x.part == on[0].part) {
             // The middle of what is on a round surface lies below it, by half of how far below their planes it is.
             let below = share / 2.0 * on.iter().map(|x| dot(x.normal, sub(x.at, mean))).sum::<f64>();
-            return vert_of(within(add(mean, mul(way, below)), lo, self.size), &[(way, 1.0)], on[0].part);
+            return vert_of(within(add(mean, mul(way, below)), lo, self.size), &[(way, on[0].part)], on[0].part);
         }
         if flat > FLAT {
             let (p, v) = onto(self, mean);
             // Its own normal, unless it is on a kink that the cell's edges didn't see.
-            return if dot(v.g, way) > SMOOTH { vert_of(p, &[(v.g, 1.0)], v.part) } else { vert_of(p, &normals(on), v.part) };
+            return if dot(v.g, way) > SMOOTH { vert_of(p, &[(v.g, v.part)], v.part) } else { vert_of(p, &normals(on), v.part) };
         }
         // Where the planes meet, and near the middle where they don't say.
         let mut m = [[0.0; 3]; 3];
@@ -492,8 +495,11 @@ impl Work<'_> {
         let pairs = || on.iter().enumerate().flat_map(|(i, a)| on[..i].iter().map(move |b| (a.normal, b.normal)));
         let (a, b) = pairs().fold(([0.0; 3], [0.0; 3]), |m, o| if m.0 == m.1 || dot(o.0, o.1) < dot(m.0, m.1) { o } else { m });
         let least = 0.08 * (1.0 - dot(a, b));
-        if 1.0 - dot(v.g, a) > least && 1.0 - dot(v.g, b) > least && dot(v.g, way) > 0.0 {
-            return vert_of(p, &[(v.g, 1.0)], v.part);
+        let bends = |g: D3| 1.0 - dot(g, a) > least && 1.0 - dot(g, b) > least && dot(g, way) > 0.0;
+        // Off an edge a distance points away from it, on the side where the edge is the nearest. One that is rounder than
+        // that by less than this can't be shown as round.
+        if bends(v.g) && [-0.4, 0.4].iter().all(|k| bends(self.at(add(p, mul(way, k * self.size))).g)) {
+            return vert_of(p, &[(v.g, v.part)], v.part);
         }
         vert_of(p, &normals(on), v.part)
     }
@@ -693,7 +699,7 @@ pub fn face_vert(on: &[Cross], axis: usize, lo: D3, size: f64) -> Vert {
     let mean = mul(on.iter().fold([0.0; 3], |s, x| add(s, x.at)), 1.0 / on.len() as f64);
     let mut at = within(mean, lo, size);
     at[axis] = lo[axis];
-    vert_of(at, &on.iter().map(|x| (x.normal, 1.0)).collect::<Vec<_>>(), on[0].part)
+    vert_of(at, &on.iter().map(|x| (x.normal, x.part)).collect::<Vec<_>>(), on[0].part)
 }
 
 impl Block {

@@ -1,7 +1,7 @@
 //! From edits as they are written to edits in their places: mirrored, laid on the surface as it is by then, and with
 //! what wasn't said.
 
-use super::{Drawn, Edit, Sculpt, Solid, Spot};
+use super::{Drawn, Edit, Onto, Sculpt, Solid, Spot};
 use ms_solid::sculpt::field::*;
 use ms_solid::sculpt::form::{Form, Line};
 use ms_solid::sculpt::stitch::{Kept, Laid, Placed, on};
@@ -18,26 +18,32 @@ const AIM: f64 = 40_000.0;
 const LADDER: [u64; 7] = [10, 15, 20, 30, 40, 60, 80];
 const FINEST: u8 = 3;
 
-pub fn place(s: &Sculpt, kept: &mut Kept) -> Result<Placed, String> {
-    let cell = s.detail.unwrap_or_else(|| {
-        let mut b = extent(&s.edits, s.symmetry, false);
-        if b.is_empty() {
-            b = extent(&s.edits, s.symmetry, true);
-        }
-        let d = if b.is_empty() { [1.0; 3] } else { sub(b.hi, b.lo) };
-        // Two triangles for a cell that the surface goes through, and most figures have less of it than their box.
-        let area = 2.0 * (d[0] * d[1] + d[1] * d[2] + d[2] * d[0]) * 0.8;
-        on_ladder((2.0 * area / AIM).sqrt())
-    });
+/// How fine it is where nobody says.
+pub fn usual(s: &Sculpt) -> f64 {
+    let mut b = extent(&s.edits, s.symmetry, false);
+    if b.is_empty() {
+        b = extent(&s.edits, s.symmetry, true);
+    }
+    let d = if b.is_empty() { [1.0; 3] } else { sub(b.hi, b.lo) };
+    // Two triangles for a cell that the surface goes through, and most figures have less of it than their box.
+    let area = 2.0 * (d[0] * d[1] + d[1] * d[2] + d[2] * d[0]) * 0.8;
+    let most = (2.0 * area / AIM).sqrt();
+    ladder().take_while(|s| *s <= most).last().unwrap_or(1e-9)
+}
+
+pub fn coarser(cell: f64) -> f64 {
+    ladder().find(|s| *s > cell).unwrap_or(2.0 * cell)
+}
+
+fn ladder() -> impl Iterator<Item = f64> {
+    (-10..12).flat_map(|k| LADDER.map(|l| decimal(l, k)))
+}
+
+pub fn place(s: &Sculpt, cell: f64, kept: &mut Kept) -> Result<Placed, String> {
     let mut p = Placer { kept, parts: vec![None], notes: Vec::new(), cost: 0, cell };
     let (acts, bounds) = p.list(&s.edits, s.symmetry)?;
     let Placer { parts, notes, cost, .. } = p;
     Ok(Placed { acts, parts, cell, bounds, notes, cost })
-}
-
-fn on_ladder(v: f64) -> f64 {
-    let steps = (-10..12).flat_map(|k| LADDER.map(|l| decimal(l, k)));
-    steps.take_while(|s| *s <= v).last().unwrap_or(1e-9)
 }
 
 /// Where its solids are, roughly, as written. Those laid on others only if there is nothing else.
@@ -421,14 +427,20 @@ impl Placer<'_> {
         (r * Place::of(place).scale[1]).min(1e6)
     }
 
+    /// A place as `onto` says, and the way out of the surface there. Seen from a side it keeps its height.
+    fn laid(&mut self, e: &Edit, onto: Onto, base: &Base, at: D3, near: f64) -> Result<Laid, String> {
+        let Onto::Side(axis, sign) = onto else { return self.nearest(base, at, e) };
+        let (mut p, n) = self.lay(base, at, axis, sign, near)?;
+        p[axis] += sign * at[axis];
+        Ok((p, n))
+    }
+
     /// Puts something as a whole on the surface, if it asks for that.
     fn lay_whole(&mut self, e: &Edit, base: &Base, place: &mut Affine, near: f64) -> Result<(), String> {
         let mut normal = None;
-        if let Some((axis, sign)) = e.onto {
-            let (p, n) = self.lay(base, place.at, axis, sign, near)?;
-            let up = place.at[axis];
+        if let Some(onto) = e.onto {
+            let (p, n) = self.laid(e, onto, base, place.at, near)?;
             place.at = p;
-            place.at[axis] += sign * up;
             normal = Some(n);
         }
         if e.align {
@@ -457,11 +469,8 @@ impl Placer<'_> {
                 let t = k as f64 / count as f64;
                 let p: [f64; 5] = std::array::from_fn(|k| piece.a[k] + t * (piece.b[k] + t * piece.c[k]));
                 let (q, n) = match e.onto {
-                    Some((axis, sign)) => match self.lay(base, place_of(&p), axis, sign, wide.max(4.0 * self.cell)) {
-                        Ok((mut q, n)) => {
-                            q[axis] += sign * p[axis];
-                            (q, n)
-                        }
+                    Some(onto) => match self.laid(e, onto, base, place_of(&p), wide.max(4.0 * self.cell)) {
+                        Ok(laid) => laid,
                         Err(m) if solid => return Err(m),
                         // Work on the surface may be drawn past its edge.
                         Err(m) => {
@@ -513,12 +522,8 @@ impl Placer<'_> {
             None => Where::All,
             Some(Ok(radius)) => {
                 let mut place = e.place;
-                if let Some((axis, sign)) = e.onto {
-                    let near = radius[0].max(radius[1]).max(radius[2]);
-                    let (p, _) = self.lay(base, place.at, axis, sign, near)?;
-                    let up = place.at[axis];
-                    place.at = p;
-                    place.at[axis] += sign * up;
+                if let Some(onto) = e.onto {
+                    place.at = self.laid(e, onto, base, place.at, radius[0].max(radius[1]).max(radius[2]))?.0;
                 }
                 Where::Ball(place.after(&Affine::scaled(*radius)))
             }

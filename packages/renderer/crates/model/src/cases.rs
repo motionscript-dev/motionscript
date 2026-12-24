@@ -758,6 +758,8 @@ const KINDS: [Kind; 36] = [
             r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"sphere","radius":0.2,"position":[0.5,0.4,0],"detail":0.03}]"#,
             r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"box","width":0.3,"height":0.2,"depth":0.4,"cornerRadius":0.05,"position":[0.1,0.05,0.2],"onto":"top"}]"#,
             r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"box","width":0.3,"height":0.2,"depth":0.4,"position":[0.5,0.1,0.2],"onto":"right","align":true}]"#,
+            r#""edits":[{"op":"sphere","radius":[0.5,0.3,0.4]},{"op":"tube","points":[[0,0,0.5],[0.4,0,0.4],[0.6,0,0]],"radius":0.04,"onto":"nearest"}]"#,
+            r#""edits":[{"op":"sphere","radius":0.5},{"op":"inflate","points":[[-0.3,0.2,0],[0,0,0],[0.3,0.1,0]],"radius":[0.15,0.1,0],"amount":0.05,"onto":"front"}]"#,
             r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"capsule","radius":[0.1,0.2],"height":0.5,"position":[0.4,0.4,0]}]"#,
             r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"cylinder","radius":0.2,"height":1.4,"cornerRadius":0.04}]"#,
             r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"cylinder","radius":[0.1,0.3],"height":1.4}]"#,
@@ -917,7 +919,7 @@ fn random_edit(r: &mut Rng, kind: usize, i: u32, detail: f64, deep: u32) -> Stri
         }
         .unwrap();
         if kind == 6 && r.below(2) == 0 {
-            write!(o, r#","onto":"{}""#, ["front", "left", "top"][r.below(3) as usize]).unwrap();
+            write!(o, r#","onto":"{}""#, ["front", "left", "top", "nearest"][r.below(4) as usize]).unwrap();
         }
     } else {
         match r.below(if grid { 3 } else { 8 }) {
@@ -956,7 +958,7 @@ fn random_edit(r: &mut Rng, kind: usize, i: u32, detail: f64, deep: u32) -> Stri
             write!(o, r#","mode":"{}""#, if r.below(6) == 0 { "keep" } else { "carve" }).unwrap();
         }
         if kind == 6 && !first && r.below(2) == 0 {
-            write!(o, r#","onto":"{}""#, ["front", "left", "top"][r.below(3) as usize]).unwrap();
+            write!(o, r#","onto":"{}""#, ["front", "left", "top", "nearest"][r.below(4) as usize]).unwrap();
         }
         if r.below(4) == 0 {
             write!(o, r#","part":"p{}""#, r.below(3)).unwrap();

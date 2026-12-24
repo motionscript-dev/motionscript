@@ -261,6 +261,8 @@ struct Spot {
     away: D3,
     /// Which way a line runs there.
     along: Option<D3>,
+    /// How wide a line is there of its widest, and the slope of that.
+    full: (f64, D3),
 }
 
 impl Region {
@@ -269,12 +271,13 @@ impl Region {
         match &shape.form {
             Form::Line(l) => {
                 let Some(range) = line_range(l, i, shape.places.len(), range) else {
-                    return Spot { out: 3.0, slope: [0.0; 3], away: [0.0; 3], along: None };
+                    return Spot { out: 3.0, slope: [0.0; 3], away: [0.0; 3], along: None, full: (0.0, [0.0; 3]) };
                 };
-                let Near { away, long, radius, along, .. } = l.nearest(p, range);
+                let Near { away, long, radius, widens, along, .. } = l.nearest(p, range);
                 let radius = radius.max(1e-9);
-                let slope = if long > 0.0 { mul(away, 1.0 / (long * radius)) } else { [0.0; 3] };
-                Spot { out: long / radius, slope, away, along: Some(unit(along)) }
+                let slope = if long > 0.0 { sub(mul(away, 1.0 / (long * radius)), mul(widens, long / (radius * radius))) } else { [0.0; 3] };
+                let most = l.most_radius().max(1e-9);
+                Spot { out: long / radius, slope, away, along: Some(unit(along)), full: (radius / most, mul(widens, 1.0 / most)) }
             }
             _ => {
                 let place = &shape.places[i];
@@ -282,7 +285,7 @@ impl Region {
                 let out = len(q);
                 let m = &place.to.m;
                 let slope = if out > 0.0 { std::array::from_fn(|k| (m[0][k] * q[0] + m[1][k] * q[1] + m[2][k] * q[2]) / out) } else { [0.0; 3] };
-                Spot { out, slope, away: sub(p, place.to.inverse().at), along: None }
+                Spot { out, slope, away: sub(p, place.to.inverse().at), along: None, full: (1.0, [0.0; 3]) }
             }
         }
     }
@@ -299,20 +302,35 @@ impl Region {
     }
 
     fn out(&self, p: D3, range: (u16, u16)) -> (f64, D3) {
-        let Some(shape) = &self.shape else { return (0.0, [0.0; 3]) };
+        let (out, slope, _) = self.tapered(p, range);
+        (out, slope)
+    }
+
+    /// With how much of the change a line has there, by how wide it is.
+    fn tapered(&self, p: D3, range: (u16, u16)) -> (f64, D3, (f64, D3)) {
+        let Some(shape) = &self.shape else { return (0.0, [0.0; 3], (1.0, [0.0; 3])) };
         let a = self.spot_in(0, p, range);
         if shape.places.len() < 2 {
-            return (a.out, a.slope);
+            return (a.out, a.slope, a.full);
         }
         let b = self.spot_in(1, p, range);
+        let full = if b.out < a.out { b.full } else { a.full };
         let val = |s: Spot| Val { d: s.out, g: s.slope, part: 0 };
         let both = join(val(a), val(b), 0.4);
-        (both.d, both.g)
+        (both.d, both.g, full)
     }
 
     /// How wide its soft edge is, where it is narrowest.
     fn edge(&self) -> f64 {
         self.shape.as_ref().map_or(FAR, |s| self.soft * s.narrow())
+    }
+
+    /// The same for a change that is less where a line is narrower.
+    fn wide_edge(&self) -> f64 {
+        match &self.shape {
+            Some(Shape { form: Form::Line(l), .. }) => self.soft * l.most_radius().max(1e-9),
+            _ => self.edge(),
+        }
     }
 
     /// Whether it does anything within `reach` of a point, and which pieces of its line. Two sides reach for each other
@@ -594,13 +612,14 @@ impl Acts<'_> {
                     v = combined(v, b, *mode, blend + more);
                 }
                 What::Inflate { at, amount } => {
-                    let (w, dw) = at.share(p, l.range);
-                    raise(&mut v, amount * w, mul(dw, *amount));
+                    let (out, slope, (full, more)) = at.tapered(p, l.range);
+                    let (w, dw) = at.fall(out, slope);
+                    raise(&mut v, amount * w * full, add(mul(dw, amount * full), mul(more, amount * w)));
                 }
                 What::Groove { at, depth, sharp } => {
-                    let (out, slope) = at.out(p, l.range);
+                    let (out, slope, (full, more)) = at.tapered(p, l.range);
                     let (w, dw) = if *sharp { groove(out) } else { let e = ease(1.0 - out); (e.0, -e.1) };
-                    raise(&mut v, -depth * w, mul(slope, -depth * dw));
+                    raise(&mut v, -depth * w * full, add(mul(slope, -depth * dw * full), mul(more, -depth * w)));
                 }
                 What::Flatten { at, planes, blend } => {
                     let shape = at.shape.as_ref().unwrap();
@@ -707,8 +726,8 @@ impl Acts<'_> {
                     _ => 1.0,
                 };
                 let raised = match &self.0[i].what {
-                    What::Inflate { at, amount } => 2.0 * amount.abs() / at.edge(),
-                    What::Groove { at, depth, .. } => 2.0 * depth.abs() / at.edge(),
+                    What::Inflate { at, amount } => 2.0 * amount.abs() / at.wide_edge(),
+                    What::Groove { at, depth, .. } => 2.0 * depth.abs() / at.wide_edge(),
                     What::Noise { at, size, amount, .. } => 4.0 * amount.abs() / size + 2.0 * amount.abs() / at.edge(),
                     What::Stamp { .. } => 1.0,
                     What::Flatten { .. } => 0.2,
