@@ -2,24 +2,40 @@
 //! hand-written scene stream through the decoder.
 
 use glam::{Mat4, Quat, Vec3, Vec4};
-use ms_render3d::geometry::{self, Segments};
+use ms_model::shapes::{Shape, Turn};
+use ms_render3d::geometry::{self, MeshData};
 use ms_render3d::renderer;
-use ms_render3d::scene::{self, DrawKind, GeometryDesc, LightKind, MaterialKind, PostDesc};
+use ms_render3d::scene::{self, DrawKind, GeometryDesc, ShapeDesc, LightKind, MaterialKind, PostDesc};
+
+fn plain(shape: Shape) -> ShapeDesc {
+    ShapeDesc { shape, place: None, part: String::new(), faces: Vec::new(), words: Vec::new() }
+}
+
+fn cuboid() -> Shape {
+    Shape::Box { size: [1.0; 3], corner_radius: 0.0, segments: [1; 3] }
+}
 
 #[test]
-fn primitive_counts_match_three() {
-    let b = geometry::box_geometry(1.0, 1.0, 1.0, 1.0, 1.0, 1.0);
-    assert_eq!((b.vertex_count(), b.element_count(), b.groups.len()), (24, 36, 6));
-    // SphereGeometry(1, 32, 16): (32+1)*(16+1) vertices, poles single triangles.
-    let s = geometry::sphere(1.0, 32.0, 16.0, 0.0, std::f32::consts::TAU, 0.0, std::f32::consts::PI);
-    assert_eq!(s.vertex_count(), 33 * 17);
-    assert_eq!(s.element_count(), (32 * 16 * 2 - 2 * 32) * 3);
-    let c = geometry::cylinder(1.0, 1.0, 1.0, 32.0, 1.0, false, 0.0, std::f32::consts::TAU);
-    assert_eq!((c.vertex_count(), c.groups.len()), (33 * 2 + 2 * (32 + 33), 3));
-    let t = geometry::torus(1.0, 0.4, 16.0, 48.0, std::f32::consts::TAU, 0.0, std::f32::consts::TAU);
-    assert_eq!((t.vertex_count(), t.element_count()), (17 * 49, 16 * 48 * 6));
-    assert_eq!(Segments::Scalar(2.7).of(&[1.0, 1.0]), vec![2.0, 2.0]);
-    assert_eq!(Segments::Tuple([4.0, f32::NAN, f32::NAN]).of(&[32.0, 16.0]), vec![4.0, 16.0]);
+fn a_shape_answers_to_its_faces_and_parts() {
+    let names = |d: &ShapeDesc| MeshData::of_shape(d).unwrap().groups.iter().map(|g| (g.part.clone(), g.count)).collect::<Vec<_>>();
+    let pipe = Shape::Cylinder { top: 1.0, bottom: 1.0, height: 1.0, segments: [32, 1], turn: Turn::FULL, capped: true };
+    let count = |n: u32| n * 3;
+    assert_eq!(names(&plain(pipe.clone())), [("side".into(), count(64)), ("top".into(), count(32)), ("bottom".into(), count(32))]);
+    let top = ms_model::shapes::FACES.iter().position(|f| *f == "top").unwrap() as u32;
+    let named = ShapeDesc { part: "can".into(), faces: vec![(top, "lid".into())], ..plain(pipe) };
+    assert_eq!(names(&named), [("can".into(), count(64)), ("lid".into(), count(32)), ("can".into(), count(32))]);
+}
+
+#[test]
+fn a_mirrored_shape_still_faces_out() {
+    use ms_model::math::Affine;
+    let place = Affine::columns([-2.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [3.0, 0.0, 0.0]);
+    let m = MeshData::of_shape(&ShapeDesc { place: Some(place), ..plain(cuboid()) }).unwrap();
+    assert_eq!(m.bounds().unwrap(), (Vec3::new(2.0, -0.5, -0.5), Vec3::new(4.0, 0.5, 0.5)));
+    for t in m.indices.as_ref().unwrap().chunks_exact(3) {
+        let [a, b, c] = [t[0], t[1], t[2]].map(|i| Vec3::from(m.positions[i as usize]));
+        assert!((b - a).cross(c - a).dot(Vec3::from(m.normals[t[0] as usize])) > 0.0);
+    }
 }
 
 #[test]
@@ -50,6 +66,8 @@ impl W {
         }
         self
     }
+    fn ball(&mut self, r: f32) -> &mut Self { self.u(1).u(0).f(r).f(r).f(r).u(32).u(16).f(0.0).f(360.0).f(0.0).f(180.0).u(1) }
+    fn cube(&mut self) -> &mut Self { self.u(0).u(0).f(1.0).f(1.0).f(1.0).f(0.0).u(1).u(1).u(1) }
     /// v9: nothing around the scene, and neither air nor effects.
     fn bare(&mut self) -> &mut Self { self.u(0).f(f32::NAN).u(0).u(0).u(0) }
     fn material(&mut self, ty: u32, color: [f32; 4]) -> &mut Self {
@@ -96,9 +114,9 @@ fn decodes_a_scene_stream() {
     // directional light with shadow at (3, 4, 0)
     w.u(3).u(2).color(None).f(2.0).color(None).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).f(f32::NAN)
         .u(0).f(0.0).f(0.0).f(0.0).u(1).f(f32::NAN).f(f32::NAN).f(f32::NAN).f(f32::NAN).u(1).f(3.0).f(4.0).f(0.0);
-    // mesh: box 2x1x1, unset segments, standard translucent red, at x=1
-    w.u(5).u(0).f(2.0).f(f32::NAN).f(f32::NAN).u(0).f(f32::NAN).f(f32::NAN).f(f32::NAN);
-    w.u(1).material(1, [1.0, 0.0, 0.0, 0.5]);
+    // mesh: box 2x1x1, plain, one part, standard translucent red, at x=1
+    w.u(5).u(0).u(0).f(2.0).f(1.0).f(1.0).f(0.0).u(1).u(1).u(1);
+    w.material(1, [1.0, 0.0, 0.0, 0.5]).u(0);
     w.u(1).f(1.0).f(0.0).f(0.0);
     w.u(2);
     w.u(0).u(0); // no geometry defs, no GPU programs
@@ -129,16 +147,16 @@ fn geometry_defs_and_refs() {
     w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).bare();
     w.u(2);
     // a mesh drawing def 7, and a hidden one drawing def 9 (still kept)
-    w.u(5).u(16).u(7).u(1).material(0, [1.0; 4]).u(0);
-    w.u(5).u(16).u(9).u(1).material(0, [1.0; 4]).u(32);
+    w.u(5).u(16).u(7).material(0, [1.0; 4]).u(0).u(0);
+    w.u(5).u(16).u(9).material(0, [1.0; 4]).u(0).u(32);
     // def 7 is new this frame: a sphere of radius 2
-    w.u(1).u(7).u(1).f(2.0).u(0).f(f32::NAN).f(f32::NAN).f(f32::NAN).f(f32::NAN).f(f32::NAN).f(f32::NAN).f(f32::NAN).u(0);
+    w.u(1).u(7).ball(2.0).u(0);
     let s = scene::decode(&w.0).expect("decodes");
     assert_eq!(s.draws.len(), 1);
     assert_eq!(s.draws[0].geometry, GeometryDesc::Ref(7));
     assert_eq!(s.geometry_refs, vec![7, 9]);
     assert_eq!(s.geometry_defs.len(), 1);
-    assert!(matches!(s.geometry_defs[0], (7, GeometryDesc::Sphere { radius, .. }) if radius == 2.0));
+    assert!(matches!(&s.geometry_defs[0], (7, GeometryDesc::Shape(d)) if matches!(d.shape, Shape::Sphere { radius: [2.0, ..], .. })));
 }
 
 #[test]
@@ -147,10 +165,10 @@ fn decodes_polygon_offset() {
     w.u(scene::MAGIC).u(scene::VERSION);
     w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).bare();
     w.u(2);
-    w.u(5).u(0).f(1.0).f(1.0).f(1.0).u(0).f(f32::NAN).f(f32::NAN).f(f32::NAN);
-    w.u(1).material_with(0, [1.0; 4], 2048, [1.0, 2.0]).u(0);
-    w.u(5).u(0).f(1.0).f(1.0).f(1.0).u(0).f(f32::NAN).f(f32::NAN).f(f32::NAN);
-    w.u(1).material_with(0, [1.0; 4], 0, [1.0, 2.0]).u(0);
+    w.u(5).cube();
+    w.material_with(0, [1.0; 4], 2048, [1.0, 2.0]).u(0).u(0);
+    w.u(5).cube();
+    w.material_with(0, [1.0; 4], 0, [1.0, 2.0]).u(0).u(0);
     w.u(0).u(0);
     let s = scene::decode(&w.0).expect("decodes");
     assert_eq!(s.draws[0].materials[0].polygon_offset, Some((1.0, 2.0)));
@@ -164,8 +182,8 @@ fn decodes_a_mirror_on_lit_materials_only() {
     w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).bare();
     w.u(3);
     for ty in [1, 2, 0] {
-        w.u(5).u(2).f(4.0).f(4.0).u(0).f(f32::NAN).f(f32::NAN).f(f32::NAN);
-        w.u(1).material_mirror(ty, [1.0; 4], 0, [f32::NAN; 2], [0.6, 2.5]).u(0);
+        w.u(5).u(2).u(0).f(4.0).f(4.0).u(1).u(1);
+        w.material_mirror(ty, [1.0; 4], 0, [f32::NAN; 2], [0.6, 2.5]).u(0).u(0);
     }
     w.u(0).u(0);
     let s = scene::decode(&w.0).expect("decodes");
@@ -195,7 +213,7 @@ fn finds_the_plane_a_flat_mesh_lies_in() {
 fn decodes_material_layers() {
     let no_map = |w: &mut W| { w.u(0).u(0).f(1.0).f(0.0).f(0.0).f(0.0).f(1.0).f(0.0).u(0); };
     let layers = |w: &mut W, ty: u32| {
-        w.u(1).material_core(ty, [1.0; 4], 0, [f32::NAN; 2], [f32::NAN; 2]).u(1);
+        w.material_core(ty, [1.0; 4], 0, [f32::NAN; 2], [f32::NAN; 2]).u(1);
         // sheen colour (white, gamma-encoded), weight, roughness
         w.color(Some([1.0; 4])).f(0.5).f(0.3);
         // anisotropy 0.8 at 90 degrees, no map
@@ -213,14 +231,14 @@ fn decodes_material_layers() {
         w.u(2).f(3.0).f(4.0).f(0.0).f(1.0);
         w.u(2).f(2.0).f(1.0).f(0.5).f(3.0);
         w.f(f32::NAN).color(None).color(Some([1.0, 0.0, 0.0, 1.0]));
-        w.u(0);
+        w.u(0).u(0);
     };
     let mut w = W(Vec::new());
     w.u(scene::MAGIC).u(scene::VERSION);
     w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).bare();
     w.u(2);
     for ty in [2, 1] {
-        w.u(5).u(0).f(1.0).f(1.0).f(1.0).u(0).f(f32::NAN).f(f32::NAN).f(f32::NAN);
+        w.u(5).cube();
         layers(&mut w, ty);
     }
     w.u(0).u(0);
@@ -303,7 +321,7 @@ fn decodes_a_models_parts() {
     (0..24).for_each(|k| { w.f(k as f32); });
     w.u(1).f(0.5);
     (0..6).for_each(|k| { w.f(k as f32); });
-    w.u(0).u(1).f(2.0).u(0).f(f32::NAN).f(f32::NAN).f(f32::NAN).f(f32::NAN).f(f32::NAN).f(f32::NAN).f(f32::NAN);
+    w.u(0).ball(2.0);
     w.material(1, [1.0; 4]).u(2);
     place(&mut w, 1.0);
     place(&mut w, 3.0);
@@ -331,7 +349,7 @@ fn decodes_a_material_stack() {
         w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).bare();
     };
     let mesh = |w: &mut W| {
-        w.u(5).u(0).f(1.0).f(1.0).f(1.0).u(0).f(f32::NAN).f(f32::NAN).f(f32::NAN);
+        w.u(5).cube();
     };
     // Bottom first: dirt (bottom, noise, a colour and roughness), then wear (rim, a picture, metal).
     let stack = |w: &mut W, layers: u32| {
@@ -354,12 +372,12 @@ fn decodes_a_material_stack() {
     // A standard and a basic material with a stack (the basic one drops it), and a standard one without.
     for ty in [1, 0] {
         mesh(&mut w);
-        w.u(1).material_core(ty, [1.0; 4], 4096, [f32::NAN; 2], [f32::NAN; 2]).u(0);
+        w.material_core(ty, [1.0; 4], 4096, [f32::NAN; 2], [f32::NAN; 2]).u(0);
         stack(&mut w, 2);
-        w.u(0);
+        w.u(0).u(0);
     }
     mesh(&mut w);
-    w.u(1).material(1, [1.0; 4]).u(0);
+    w.material(1, [1.0; 4]).u(0).u(0);
     w.u(0).u(0);
     let s = scene::decode(&w.0).expect("decodes");
     let layers = &s.draws[0].materials[0].stack;
@@ -382,9 +400,9 @@ fn decodes_a_material_stack() {
     header(&mut w);
     w.u(1);
     mesh(&mut w);
-    w.u(1).material_core(1, [1.0; 4], 4096, [f32::NAN; 2], [f32::NAN; 2]).u(0);
+    w.material_core(1, [1.0; 4], 4096, [f32::NAN; 2], [f32::NAN; 2]).u(0);
     stack(&mut w, 9);
-    w.u(0);
+    w.u(0).u(0);
     w.u(0).u(0);
     assert!(scene::decode(&w.0).is_err_and(|e| e.contains("at most 8")));
 }
@@ -420,26 +438,8 @@ fn reversed_depth_separates_thin_gaps() {
 }
 
 #[test]
-fn ported_generators_match_three_counts() {
-    // CapsuleGeometry(0.5, 1, 8, 16): (2·8 + 1 + 1) rows of 17.
-    let c = geometry::capsule(0.5, 1.0, 8.0, 16.0);
-    assert_eq!((c.vertex_count(), c.element_count()), (18 * 17, 17 * 16 * 6));
-    // Non-indexed polyhedra: faces · 4^detail triangles.
-    assert_eq!(geometry::polyhedron(2, 1.0, 0.0).vertex_count(), 20 * 3);
-    assert_eq!(geometry::polyhedron(0, 1.0, 1.0).vertex_count(), 4 * 4 * 3);
-    assert_eq!(geometry::polyhedron(3, 1.0, 0.0).vertex_count(), 36 * 3);
-    let ico = geometry::polyhedron(2, 2.0, 1.0);
-    assert!(ico.positions.iter().all(|p| (glam::Vec3::from(*p).length() - 2.0).abs() < 1e-5));
-    // LatheGeometry(3 points, 12): 13 columns of 3.
-    let l = geometry::lathe(&[[0.5, 0.0], [1.0, 1.0], [0.5, 2.0]], 12.0, 0.0, std::f32::consts::TAU);
-    assert_eq!((l.vertex_count(), l.element_count()), (39, 12 * 2 * 6));
-    // TubeGeometry(curve, 64, r, 8): 65 rings of 9; the ring centres follow the curve.
-    let t = geometry::tube(&[[0.0, 0.0, 0.0], [1.0, 1.0, 0.0], [2.0, 0.0, 0.0]], false, 64.0, 0.25, 8.0);
-    assert_eq!((t.vertex_count(), t.element_count()), (65 * 9, 64 * 8 * 6));
-    let ring0: glam::Vec3 = t.positions[..8].iter().map(|p| glam::Vec3::from(*p)).sum::<glam::Vec3>() / 8.0;
-    assert!(ring0.length() < 1e-3);
-    // EdgesGeometry(box): 12 edges; WireframeGeometry(box): 18 unique edges.
-    let b = geometry::box_geometry(1.0, 1.0, 1.0, 1.0, 1.0, 1.0);
+fn lines_over_a_box() {
+    let b = MeshData::of_shape(&plain(cuboid())).unwrap();
     assert_eq!(geometry::edges(&b, 1.0).vertex_count(), 24);
     assert_eq!(geometry::wireframe(&b).vertex_count(), 36);
 }

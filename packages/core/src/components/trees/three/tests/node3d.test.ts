@@ -1,3 +1,4 @@
+import { Solid } from '@/render3d/solid/solid';
 import { describe, it, expect } from 'vitest';
 import { Scene3D, type Scene3DOp } from '@/render3d/scene3d';
 import { Node3D } from '@/components/trees/three/node3d';
@@ -138,7 +139,7 @@ describe('Node3D → Scene3D', () => {
 
         expect(mesh).toMatchObject({
             kind: 'mesh',
-            geometry: { type: 'box', width: 2 },
+            geometry: Solid.box({ width: 2 }),
             material: { type: 'lit', roughness: 0.3 },
         });
     });

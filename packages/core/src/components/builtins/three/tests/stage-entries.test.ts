@@ -1,3 +1,4 @@
+import { Solid } from '@/render3d/solid/solid';
 import { describe, expect, it } from 'vitest';
 import { Canvas3D as Canvas3DComponent } from "@/components/builtins/three/canvas3d";
 import { Box3D, Model3D } from "@/components/builtins/three/three";
@@ -147,12 +148,12 @@ describe('a mesh’s material entries', () => {
 
     it('keeps the entries out of the geometry', () => {
         const [op] = new Graphics3D().box({ width: 2, material: { coat: {} }, parts: { top: {} } }).ops();
-        expect((op as { geometry: object }).geometry).toEqual({ type: 'box', width: 2 });
+        expect((op as { geometry: object }).geometry).toEqual(Solid.box({ width: 2 }));
     });
 
     it('leaves a shape the entries that are its own', () => {
         const [op] = new Graphics3D().torus({ radius: 1, thickness: 0.2 }).ops();
-        expect((op as { geometry: object }).geometry).toEqual({ type: 'torus', radius: 1, thickness: 0.2 });
+        expect((op as { geometry: object }).geometry).toEqual(Solid.torus({ radius: 1, thickness: 0.2 }));
         expect((op as { material: object }).material).toEqual({ type: 'lit' });
     });
 });

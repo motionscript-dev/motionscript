@@ -154,7 +154,7 @@ Only the axes named in `args` move, so `y: 2` lifts the rig without restating `x
 ```ts
 import { Mesh3D, Geo, Mat } from '@motionscript/sdk/v1';
 
-const brick = Geo.box({ width: 1, height: 0.5, depth: 0.5 });
+const brick = Solid.box({ width: 1, height: 0.5, depth: 0.5 });
 const red = Mat.lit({ fill: 'tomato', roughness: 0.4 });
 
 Mesh3D({ geometry: brick, material: red, position: [0, 0, 0] })
@@ -202,7 +202,7 @@ Derived line geometry from another geometry. `edges` gives the hard edges only, 
 
 ```ts
 Line3D({
-  geometry: Geo.edges(Geo.box({ width: 4, height: 4, depth: 4 })),
+  geometry: Geo.edges(Solid.box({ width: 4, height: 4, depth: 4 })),
   segments: true,
   stroke: { fill: 'white' },
   opacity: 0.4,
@@ -215,7 +215,7 @@ Thousands of copies of one geometry in a single draw call. This is how you put a
 
 ```ts
 Instances3D({
-  geometry: Geo.box({ width: 0.2, height: 0.2, depth: 0.2 }),
+  geometry: Solid.box({ width: 0.2, height: 0.2, depth: 0.2 }),
   fill: 'cyan',
   instances: positions.map(p => ({ position: p, rotation: [0, p.x * 20, 0] })),
   colors: tints,

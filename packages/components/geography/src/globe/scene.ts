@@ -1,5 +1,6 @@
 import {
     Paint3D,
+    Solid,
     Types,
     themeColor,
     type Graphics3D,
@@ -194,10 +195,10 @@ export function drawGlobe(g3: Graphics3D, s: GlobeValues, view: GlobeView): void
     const surface: Material3D = flat
         ? { shading: "unlit", fill: map, toneMapped: false }
         : { fill: map, roughness: 0.85 }
-    const sphere = { type: "sphere", radius: view.radius, segments: [360, 180] } as const
+    const segments = [360, 180] as const
     const blended = !solid
     g3.mesh(
-        sphere,
+        Solid.sphere({ radius: view.radius, segments }),
         {
             ...surface,
             ...(blended ? { transparent: true } : {}),
@@ -208,7 +209,7 @@ export function drawGlobe(g3: Graphics3D, s: GlobeValues, view: GlobeView): void
     if (blended && !glass) {
         // Depth only: hides the far side's lines behind an ocean that shows the background.
         g3.mesh(
-            { ...sphere, radius: view.radius * (1 - view.gap) },
+            Solid.sphere({ radius: view.radius * (1 - view.gap), segments }),
             { shading: "unlit", fill: [0, 0, 0, 1], opacity: 0.001, transparent: true, depthWrite: true, toneMapped: false },
             { renderOrder: 0 },
         )

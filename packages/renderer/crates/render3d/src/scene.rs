@@ -4,36 +4,39 @@
 //! three.js's `Object3D` rules (`applyTransform`, `lookAt`, Euler orders,
 //! inherited visibility), so the GPU side never sees a tree.
 
-use crate::geometry::Segments;
+use crate::geometry::Group;
 use glam::{Mat3, Mat4, Quat, Vec3, Vec4};
+use ms_model::math::Affine;
+use ms_model::shapes::{Bevel, Outline, Shape, Turn};
 
 pub const MAGIC: u32 = 0x5233_4431; // "R3D1"
-pub const VERSION: u32 = 9;
+pub const VERSION: u32 = 10;
 
 /// No program, or no resource.
 pub const NONE: u32 = u32::MAX;
 
 // ─── Descriptors ─────────────────────────────────────────────────────────────
 
+/// A plain shape, which the renderer makes itself. Anything cut, joined or worked on comes as a buffer.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShapeDesc {
+    pub shape: Shape,
+    /// Where it lies in the geometry's own space.
+    pub place: Option<Affine>,
+    /// The part its surface belongs to, and those of single faces, by number in `ms_model::shapes::FACES`. A face
+    /// neither names goes by its own name.
+    pub part: String,
+    pub faces: Vec<(u32, String)>,
+    /// As it came in the stream: what it is known by.
+    pub words: Vec<u32>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum GeometryDesc {
-    Box { w: f32, h: f32, d: f32, seg: Segments },
-    Sphere { radius: f32, seg: Segments, start: f32, sweep: f32, lat_start: f32, lat_sweep: f32 },
-    Plane { w: f32, h: f32, seg: Segments },
-    Cylinder { top: f32, bottom: f32, height: f32, seg: Segments, capped: bool, start: f32, sweep: f32 },
-    Torus { radius: f32, tube: f32, seg: Segments, start: f32, sweep: f32 },
-    TorusKnot { radius: f32, tube: f32, seg: Segments, p: f32, q: f32 },
-    Circle { radius: f32, seg: Segments, start: f32, sweep: f32 },
-    Ring { outer: f32, inner: f32, seg: Segments, start: f32, sweep: f32 },
+    Shape(Box<ShapeDesc>),
+    /// The box a volume is marched in, by its whole size.
+    Volume(Vec3),
     Buffer(BufferDesc),
-    Capsule { radius: f32, height: f32, seg: Segments },
-    /// 0 tetrahedron, 1 octahedron, 2 icosahedron, 3 dodecahedron; `detail`
-    /// as the engine resolves it (0 unless segments are given).
-    Polyhedron { shape: u32, radius: f32, detail: f32 },
-    /// Profile points (x, y).
-    Lathe { points: Vec<[f32; 2]>, seg: Segments, start: f32, sweep: f32 },
-    /// A centripetal Catmull-Rom curve through `points`, swept by a circle.
-    Tube { points: Vec<[f32; 3]>, closed: bool, radius: f32, seg: Segments },
     /// `EdgesGeometry(source, threshold degrees)`.
     Edges { source: Box<GeometryDesc>, threshold: f32 },
     /// `WireframeGeometry(source)`.
@@ -55,6 +58,8 @@ pub struct BufferDesc {
     pub uvs: Option<Vec<f32>>,
     pub colors: Option<Vec<f32>>,
     pub indices: Option<Vec<u32>>,
+    /// Which indices are which named part.
+    pub parts: Vec<Group>,
     pub compute_normals: bool,
     /// A skinned geometry's: four joints a vertex, as two words, and their weights.
     pub joints: Vec<u32>,
@@ -567,10 +572,10 @@ pub struct ParticlesDesc {
 pub struct Draw {
     pub kind: DrawKind,
     pub geometry: GeometryDesc,
+    /// The mesh's own, then one for each of `parts`.
     pub materials: Vec<MaterialDesc>,
-    /// Whether the descriptor was a material array (three then draws by the
-    /// geometry's groups, and nothing for a geometry without groups).
-    pub material_array: bool,
+    /// The named parts of the geometry with a material of their own.
+    pub parts: Vec<String>,
     pub world: Mat4,
     /// Per-instance local matrices (an `InstancedMesh`), or empty.
     pub instances: Vec<Mat4>,
@@ -845,14 +850,36 @@ impl Reader<'_> {
         }
         (0..n).map(|_| read(self)).collect()
     }
-    fn segments(&mut self) -> Result<Segments, String> {
-        let kind = self.u()?;
-        let v = [self.f()?, self.f()?, self.f()?];
-        Ok(match kind {
-            1 => Segments::Scalar(v[0]),
-            2 => Segments::Tuple(v),
-            _ => Segments::Unset,
-        })
+    fn text(&mut self) -> Result<String, String> {
+        let n = self.u()? as usize;
+        let words = self.words(n.div_ceil(4))?;
+        let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).take(n).collect();
+        String::from_utf8(bytes).map_err(|_| "scene stream: a name is no text".into())
+    }
+    fn n<const N: usize>(&mut self) -> Result<[f64; N], String> {
+        let mut out = [0.0; N];
+        for v in &mut out {
+            *v = self.f()? as f64;
+        }
+        Ok(out)
+    }
+    fn counts<const N: usize>(&mut self) -> Result<[u32; N], String> {
+        let mut out = [0; N];
+        for v in &mut out {
+            *v = self.u()?;
+        }
+        Ok(out)
+    }
+    fn flag(&mut self) -> Result<bool, String> {
+        Ok(self.u()? != 0)
+    }
+    fn turn(&mut self) -> Result<Turn, String> {
+        let [start, sweep] = self.n()?;
+        Ok(Turn { start, sweep })
+    }
+    fn affine(&mut self) -> Result<Affine, String> {
+        let columns = [self.n()?, self.n()?, self.n()?, self.n()?];
+        Ok(Affine::columns(columns[0], columns[1], columns[2], columns[3]))
     }
 }
 
@@ -936,58 +963,93 @@ impl Transform {
     }
 }
 
+fn read_outline(r: &mut Reader) -> Result<Outline, String> {
+    Ok(match r.u()? {
+        0 => {
+            let [smooth, segments] = r.counts()?;
+            Outline::Points { points: r.list(|r| r.n())?, smooth: smooth != 0, segments }
+        }
+        1 => Outline::Circle { radius: r.n()?, segments: r.u()? },
+        _ => {
+            let [w, h, corner_radius] = r.n()?;
+            Outline::Rect { size: [w, h], corner_radius, segments: r.u()? }
+        }
+    })
+}
+
+/// All filled in: what a shape has unset is the encoder's to say.
+fn read_shape(r: &mut Reader, kind: u32) -> Result<Shape, String> {
+    Ok(match kind {
+        0 => {
+            let [w, h, d, corner_radius] = r.n()?;
+            Shape::Box { size: [w, h, d], corner_radius, segments: r.counts()? }
+        }
+        1 => Shape::Sphere { radius: r.n()?, segments: r.counts()?, turn: r.turn()?, latitude: r.turn()?, capped: r.flag()? },
+        2 => Shape::Plane { size: r.n()?, segments: r.counts()? },
+        3 => {
+            let [top, bottom, height] = r.n()?;
+            Shape::Cylinder { top, bottom, height, segments: r.counts()?, turn: r.turn()?, capped: r.flag()? }
+        }
+        5 => {
+            let [radius, thickness] = r.n()?;
+            Shape::Torus { radius, thickness, segments: r.counts()?, turn: r.turn()?, capped: r.flag()? }
+        }
+        6 => {
+            let [radius, thickness] = r.n()?;
+            Shape::TorusKnot { radius, thickness, segments: r.counts()?, windings: r.n()? }
+        }
+        7 => {
+            let [radius] = r.n()?;
+            Shape::Circle { radius, segments: r.u()?, turn: r.turn()? }
+        }
+        8 => {
+            let [radius, inner] = r.n()?;
+            Shape::Ring { radius, inner, segments: r.counts()?, turn: r.turn()? }
+        }
+        10 => {
+            let [radius, height] = r.n()?;
+            Shape::Capsule { radius, height, segments: r.counts()? }
+        }
+        11 => {
+            let [shape, detail] = r.counts()?;
+            let [radius] = r.n()?;
+            Shape::Polyhedron { shape, radius, detail }
+        }
+        12 => {
+            let [smooth, steps, segments] = r.counts()?;
+            Shape::Lathe { smooth: smooth != 0, steps, segments, turn: r.turn()?, capped: r.flag()?, points: r.list(|r| r.n())? }
+        }
+        13 => {
+            let [closed, even, capped, along, around] = r.counts()?;
+            let [radius] = r.n()?;
+            Shape::Tube { points: r.list(|r| r.n())?, closed: closed != 0, radius, segments: [along, around], even: even != 0, capped: capped != 0 }
+        }
+        _ => {
+            let [depth] = r.n()?;
+            let bevel = match r.flag()? {
+                true => {
+                    let [size, thickness, offset] = r.n()?;
+                    Some(Bevel { size, thickness, offset, segments: r.u()? })
+                }
+                false => None,
+            };
+            Shape::Extrude { depth, bevel, outline: r.list(read_outline)? }
+        }
+    })
+}
+
 fn read_geometry(r: &mut Reader) -> Result<GeometryDesc, String> {
+    let from = r.i;
     let ty = r.u()?;
     Ok(match ty {
-        0 => GeometryDesc::Box { w: or(r.f()?, 1.0), h: or(r.f()?, 1.0), d: or(r.f()?, 1.0), seg: r.segments()? },
-        1 => GeometryDesc::Sphere {
-            radius: or(r.f()?, 1.0),
-            seg: r.segments()?,
-            start: or(r.f()?, 0.0),
-            sweep: or(r.f()?, 360.0),
-            lat_start: or(r.f()?, 0.0),
-            lat_sweep: or(r.f()?, 180.0),
-        },
-        2 => GeometryDesc::Plane { w: or(r.f()?, 1.0), h: or(r.f()?, 1.0), seg: r.segments()? },
-        3 | 4 => {
-            // Cylinder: [top, bottom] radii (core's `cylinderRadii`); cone: one radius.
-            let (top, bottom) = if ty == 3 {
-                (or(r.f()?, 1.0), or(r.f()?, 1.0))
-            } else {
-                (0.0, or(r.f()?, 1.0))
-            };
-            GeometryDesc::Cylinder {
-                top,
-                bottom,
-                height: or(r.f()?, 1.0),
-                seg: r.segments()?,
-                capped: r.u()? != 0,
-                start: or(r.f()?, 0.0),
-                sweep: or(r.f()?, 360.0),
-            }
+        0..=3 | 5..=8 | 10..=13 | 18 => {
+            let flags = r.u()?;
+            let shape = read_shape(r, ty)?;
+            let place = if flags & 1 != 0 { Some(r.affine()?) } else { None };
+            let part = if flags & 2 != 0 { r.text()? } else { String::new() };
+            let faces = if flags & 4 != 0 { r.list(|r| Ok((r.u()?, r.text()?)))? } else { Vec::new() };
+            GeometryDesc::Shape(Box::new(ShapeDesc { shape, place, part, faces, words: r.w[from..r.i].to_vec() }))
         }
-        5 => GeometryDesc::Torus {
-            radius: or(r.f()?, 1.0),
-            tube: or(r.f()?, 0.4),
-            seg: r.segments()?,
-            start: or(r.f()?, 0.0),
-            sweep: or(r.f()?, 360.0),
-        },
-        6 => GeometryDesc::TorusKnot {
-            radius: or(r.f()?, 1.0),
-            tube: or(r.f()?, 0.4),
-            seg: r.segments()?,
-            p: or(r.f()?, 2.0),
-            q: or(r.f()?, 3.0),
-        },
-        7 => GeometryDesc::Circle { radius: or(r.f()?, 1.0), seg: r.segments()?, start: or(r.f()?, 0.0), sweep: or(r.f()?, 360.0) },
-        8 => GeometryDesc::Ring {
-            outer: or(r.f()?, 1.0),
-            inner: or(r.f()?, 0.5),
-            seg: r.segments()?,
-            start: or(r.f()?, 0.0),
-            sweep: or(r.f()?, 360.0),
-        },
         9 => {
             let flags = r.u()?;
             let n = r.u()? as usize;
@@ -1019,19 +1081,10 @@ fn read_geometry(r: &mut Reader) -> Result<GeometryDesc, String> {
                     });
                 }
             }
+            if flags & 128 != 0 {
+                b.parts = r.list(|r| Ok(Group { start: r.u()?, count: r.u()?, part: r.text()? }))?;
+            }
             GeometryDesc::Buffer(b)
-        }
-        10 => GeometryDesc::Capsule { radius: or(r.f()?, 0.5), height: or(r.f()?, 1.0), seg: r.segments()? },
-        11 => GeometryDesc::Polyhedron { shape: r.u()?, radius: or(r.f()?, 1.0), detail: or(r.f()?, 0.0) },
-        12 => {
-            let n = r.u()? as usize;
-            let points = r.floats(n * 2)?.chunks_exact(2).map(|c| [c[0], c[1]]).collect();
-            GeometryDesc::Lathe { points, seg: r.segments()?, start: or(r.f()?, 0.0), sweep: or(r.f()?, 360.0) }
-        }
-        13 => {
-            let n = r.u()? as usize;
-            let points = r.floats(n * 3)?.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
-            GeometryDesc::Tube { points, closed: r.u()? != 0, radius: or(r.f()?, 1.0), seg: r.segments()? }
         }
         14 => {
             let threshold = or(r.f()?, 1.0);
@@ -1474,16 +1527,13 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
             }
             5..=9 => {
                 let geometry = if op == 9 { GeometryDesc::SpriteQuad } else { read_geometry(&mut r)? };
-                let mut materials = Vec::new();
-                let mut material_array = false;
-                if op == 5 {
-                    let n = r.u()?;
-                    material_array = n != 1;
-                    for _ in 0..n {
+                let mut materials = vec![read_material(&mut r)?];
+                let mut parts = Vec::new();
+                if matches!(op, 5 | 6) {
+                    for _ in 0..r.u()? {
+                        parts.push(r.text()?);
                         materials.push(read_material(&mut r)?);
                     }
-                } else {
-                    materials.push(read_material(&mut r)?);
                 }
                 let mode = if op == 8 { r.u()? } else { 0 };
                 // A GPU geometry's own draw arguments (v5).
@@ -1521,7 +1571,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     },
                     geometry,
                     materials,
-                    material_array,
+                    parts,
                     world,
                     instances,
                     instance_colors,
@@ -1555,7 +1605,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     kind: DrawKind::Particles,
                     geometry,
                     materials: vec![material],
-                    material_array: false,
+                    parts: Vec::new(),
                     world: top.0 * t.local(&top.0, false),
                     instances: Vec::new(),
                     instance_colors: Vec::new(),
@@ -1580,9 +1630,9 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                 }
                 scene.draws.push(Draw {
                     kind: DrawKind::Volume,
-                    geometry: GeometryDesc::Box { w: size.x, h: size.y, d: size.z, seg: Segments::Unset },
+                    geometry: GeometryDesc::Volume(size),
                     materials: vec![material],
-                    material_array: false,
+                    parts: Vec::new(),
                     world: top.0 * t.local(&top.0, false),
                     instances: Vec::new(),
                     instance_colors: Vec::new(),
@@ -1637,7 +1687,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                         kind,
                         geometry,
                         materials: vec![material],
-                        material_array: false,
+                        parts: Vec::new(),
                         world: if places.len() == 1 { world * places[0] } else { world },
                         instances: if places.len() == 1 { Vec::new() } else { places },
                         instance_colors: Vec::new(),

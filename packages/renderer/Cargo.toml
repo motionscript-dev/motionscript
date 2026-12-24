@@ -18,6 +18,9 @@ opt-level = "s"
 opt-level = "s"
 [profile.release.package.read-fonts]
 opt-level = "s"
+# A plain shape is made once, and drawn from the GPU after that.
+[profile.release.package.ms-model]
+opt-level = "s"
 # User-shader validation (naga) runs once per program, not per frame.
 [profile.release.package.naga]
 opt-level = "s"

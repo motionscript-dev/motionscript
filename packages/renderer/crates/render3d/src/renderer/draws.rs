@@ -337,16 +337,19 @@ impl Renderer3D {
                 }
             }
 
-            // (material, index range): a material array draws by groups.
-            let mut parts: Vec<(usize, (u32, u32))> = Vec::new();
-            if d.material_array && !lines {
+            // (material, index range): in one draw, but for the parts with a material of their own.
+            let whole = (0, (0, if mesh.is_some() { mesh_count } else { g.count }));
+            let mut parts: Vec<(usize, (u32, u32))> = vec![whole];
+            if !d.parts.is_empty() && !lines && !g.groups.is_empty() {
+                parts.clear();
                 for grp in &g.groups {
-                    if (grp.material as usize) < d.materials.len() {
-                        parts.push((grp.material as usize, (grp.start, grp.count.min(g.count.saturating_sub(grp.start)))));
+                    let material = d.parts.iter().position(|p| *p == grp.part).map_or(0, |i| i + 1);
+                    let count = grp.count.min(g.count.saturating_sub(grp.start));
+                    match parts.last_mut() {
+                        Some((m, (start, n))) if *m == material && *start + *n == grp.start => *n += count,
+                        _ => parts.push((material, (grp.start, count))),
                     }
                 }
-            } else if !d.materials.is_empty() {
-                parts.push((0, (0, if mesh.is_some() { mesh_count } else { g.count })));
             }
 
             let stand = match (&r.instances[..], g.bounds) {

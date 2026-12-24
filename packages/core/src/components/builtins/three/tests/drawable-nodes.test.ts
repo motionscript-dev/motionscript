@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Scene3D, type Scene3DOp } from '@/render3d/scene3d';
 import { Instances3D, Line3D, Model3D, ModelView3D, Points3D, Sprite3D } from "@/components/builtins/three/three";
 import { Mat, Geo } from '@/render3d/builders';
+import { Solid } from '@/render3d/solid/solid';
 import type { Node3D } from '@/components/trees/three/node3d';
 
 /** Every op a node records, group scope included. */
@@ -18,32 +19,32 @@ describe('Instances3D', () => {
     const placements = [{ position: [0, 0, 0] }, { position: [1, 0, 0] }, { position: [2, 0, 0] }] as const;
 
     it('draws one instances op whose length is the instance count', () => {
-        const [op] = drawn(new Instances3D({ geometry: Geo.box(), instances: placements, fill: 'red' }));
-        expect(op).toMatchObject({ kind: 'instances', geometry: { type: 'box' } });
+        const [op] = drawn(new Instances3D({ geometry: Solid.box(), instances: placements, fill: 'red' }));
+        expect(op).toMatchObject({ kind: 'instances', geometry: Solid.box() });
         expect(op.kind === 'instances' && op.instances).toHaveLength(3);
         expect(op.kind === 'instances' && op.material).toMatchObject({ type: 'lit', fill: 'red' });
     });
 
     it('carries the per-instance colours when given, and none when not', () => {
         const [tinted] = drawn(new Instances3D({
-            geometry: Geo.box(), instances: placements, colors: ['red', 'green', 'blue'],
+            geometry: Solid.box(), instances: placements, colors: ['red', 'green', 'blue'],
         }));
         expect(tinted.kind === 'instances' && tinted.colors).toEqual(['red', 'green', 'blue']);
 
-        const [plain] = drawn(new Instances3D({ geometry: Geo.box(), instances: placements }));
+        const [plain] = drawn(new Instances3D({ geometry: Solid.box(), instances: placements }));
         expect(plain.kind === 'instances' && plain.colors).toBeUndefined();
     });
 
     it('gives every copy the same parts', () => {
         const parts = { top: Mat.lit({ fill: 'red' }) };
-        const [op] = drawn(new Instances3D({ geometry: Geo.box(), instances: placements, parts }));
+        const [op] = drawn(new Instances3D({ geometry: Solid.box(), instances: placements, parts }));
         expect(op.kind === 'instances' && op.parts).toEqual(parts);
     });
 
     it('draws nothing without a geometry or without instances', () => {
         expect(drawn(new Instances3D({ instances: placements }))).toEqual([]);
-        expect(drawn(new Instances3D({ geometry: Geo.box() }))).toEqual([]);
-        expect(drawn(new Instances3D({ geometry: Geo.box(), instances: [] }))).toEqual([]);
+        expect(drawn(new Instances3D({ geometry: Solid.box() }))).toEqual([]);
+        expect(drawn(new Instances3D({ geometry: Solid.box(), instances: [] }))).toEqual([]);
     });
 });
 
@@ -54,15 +55,15 @@ describe('Points3D', () => {
     };
 
     it('draws a points op over its geometry with a bare points material', () => {
-        const [op] = drawn(new Points3D({ geometry: Geo.sphere() }));
-        expect(op).toMatchObject({ kind: 'points', geometry: { type: 'sphere' } });
+        const [op] = drawn(new Points3D({ geometry: Solid.sphere() }));
+        expect(op).toMatchObject({ kind: 'points', geometry: Solid.sphere() });
         // `fill` defaults to white, which is a colour.
-        expect(material(new Points3D({ geometry: Geo.sphere() }))).toEqual({ type: 'points', color: 'white' });
+        expect(material(new Points3D({ geometry: Solid.sphere() }))).toEqual({ type: 'points', color: 'white' });
     });
 
     it('builds the material from the fill, the opacity and what of a material a point has', () => {
         expect(material(new Points3D({
-            geometry: Geo.sphere(), fill: 'red', opacity: 0.4,
+            geometry: Solid.sphere(), fill: 'red', opacity: 0.4,
             material: { blend: 'additive', vertexColors: true },
         }))).toEqual({
             type: 'points', color: 'red', opacity: 0.4, blend: 'additive', vertexColors: true,
@@ -71,7 +72,7 @@ describe('Points3D', () => {
 
     it('takes a points material as it is', () => {
         const dots = Mat.points({ size: 3 });
-        expect(material(new Points3D({ geometry: Geo.sphere(), material: dots }))).toBe(dots);
+        expect(material(new Points3D({ geometry: Solid.sphere(), material: dots }))).toBe(dots);
     });
 
     it('draws nothing without a geometry', () => {
@@ -103,7 +104,7 @@ describe('Line3D', () => {
     });
 
     it('prefers a geometry over points, drawn as a GPU line in the stroke\'s colour', () => {
-        const geometry = Geo.edges(Geo.box());
+        const geometry = Geo.edges(Solid.box());
         const [op] = drawn(new Line3D({ geometry, points: [[0, 0, 0], [1, 1, 1]] }));
         expect(op.kind === 'line' && op.geometry).toBe(geometry);
     });
@@ -222,7 +223,7 @@ describe('ModelView3D', () => {
         const op = model({});
         expect(op).toMatchObject({
             kind: 'mesh',
-            geometry: { type: 'box', width: 1, height: 1, depth: 1 },
+            geometry: Solid.box({ width: 1, height: 1, depth: 1 }),
             material: { type: 'lit', shading: 'unlit', wireframe: true, opacity: 0.7 },
         });
     });

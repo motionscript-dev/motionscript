@@ -2,6 +2,8 @@
 //! drawn from that. A shape that is cut is welded into a `Body` first, and what the cut leaves of it looks its normals
 //! and UVs up in the `Source` again, so both look alike.
 
+#[cfg(feature = "boolean")]
+mod carried;
 pub mod curve;
 pub mod outline;
 mod primitives;
@@ -105,8 +107,12 @@ impl Shape {
             }
             Shape::Tube { points, closed, radius, segments, even, capped } => p::tube(points, *closed, *radius, *segments, *even, *capped),
             Shape::Extrude { outline, depth, bevel } => skin::extrude(outline, *depth, *bevel)?,
-            Shape::Sweep { .. } => skin::sweep(self)?,
-            Shape::Loft { sections, smooth, segments, capped } => skin::loft(sections, *smooth, *segments, *capped)?,
+            #[cfg(feature = "boolean")]
+            Shape::Sweep { .. } => carried::sweep(self)?,
+            #[cfg(feature = "boolean")]
+            Shape::Loft { sections, smooth, segments, capped } => carried::loft(sections, *smooth, *segments, *capped)?,
+            #[cfg(not(feature = "boolean"))]
+            Shape::Sweep { .. } | Shape::Loft { .. } => return Err("this build has no sweeps and lofts".into()),
         })
     }
 

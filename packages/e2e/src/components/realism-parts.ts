@@ -1,4 +1,4 @@
-import { Geo, type Graphics3D, type Material3D } from '@motionscript/sdk';
+import { Geo, Solid, type Graphics3D, type Material3D } from '@motionscript/sdk';
 
 /** A repeatable 0–1 sequence, so a scattered detail is the same on every render. */
 export function random(seed: number): () => number {
@@ -41,7 +41,7 @@ export function rod(g3: Graphics3D, a: [number, number, number], b: [number, num
     const length = Math.hypot(...d);
     const tilt = Math.acos(Math.max(-1, Math.min(1, d[1] / length))) * (180 / Math.PI);
     const turn = Math.atan2(d[0], d[2]) * (180 / Math.PI);
-    g3.mesh(Geo.cylinder({ radius, height: length, segments: [20, 1] }), material, {
+    g3.mesh(Solid.cylinder({ radius, height: length, segments: [20, 1] }), material, {
         position: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2],
         rotation: { x: tilt, y: turn, z: 0, order: 'YXZ' },
     });

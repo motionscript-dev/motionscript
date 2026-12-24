@@ -1,0 +1,22 @@
+---
+"@motionscript/core": minor
+"@motionscript/sdk": minor
+"@motionscript/renderer": minor
+"@motionscript/renderer-native": minor
+"@motionscript/math": patch
+"@motionscript/geography": patch
+---
+
+`Solid` builds 3D objects out of shapes. It is a value whose methods each give a new one, and it takes the place of the shape descriptors in `Geo`.
+
+- `Geo.box(…)`, `Geo.sphere(…)` and the other shapes are `Solid.box(…)`, `Solid.sphere(…)`. `Geo` keeps `buffer`, `parametric`, `edges`, `wireframe`, `model` and `gpu`. `{ type: "box" }` and the like are no longer geometry.
+- `evaluateRoundedBox`, `evaluateEllipsoid`, `evaluateExtrude`, `segmentsOf`, `cylinderRadii`, `sphereRadii` and `resolveBevel3D` are gone: the renderer makes every shape itself.
+- A mesh takes `parts`, a material for each named part of its geometry: `Box3D({ fill: "white", parts: { top: { fill: "red" } } })`. What a part leaves out comes from the mesh.
+- `Graphics3D.shape(solid, options)` draws any geometry with the flat options `box` and the others take.
+
+What looks different:
+
+- `Lathe3D` keeps the sharp corners of its profile sharp, and has 32 sides unless `segments` says otherwise (it had 12). `smooth: true` draws a curve through its points.
+- A partial `sweep` of a sphere, torus or lathe is closed at its ends; `capped: false` leaves it open.
+- The first of `Tube3D`'s `segments` counts from one point to the next, not along the whole tube.
+- A size below 0 draws nothing.

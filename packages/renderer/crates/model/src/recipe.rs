@@ -235,7 +235,8 @@ impl Recipe {
         self.wear.is_some() || !self.levels.is_empty() || self.steps.iter().any(|s| match &s.op {
             Op::Union(_) | Op::Subtract(_) | Op::Intersect(_) | Op::Detail { .. } => true,
             Op::Copies { join, at, .. } => *join && at.count > 1,
-            Op::Shape(_) | Op::Group(_) => false,
+            Op::Shape(shape) => matches!(shape, Shape::Sweep { .. } | Shape::Loft { .. }),
+            Op::Group(_) => false,
         })
     }
 }

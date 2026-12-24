@@ -6,7 +6,8 @@ import { Registry } from "@/document/registry";
 import type { CompositionDocument } from "@/document/types";
 import { component3d } from "@/components/factory/component3d";
 import { Types } from "@/components/factory/types";
-import { Geo, Mat } from "@/render3d/builders";
+import { Mat } from "@/render3d/builders";
+import { Solid } from "@/render3d/solid/solid";
 import { Graphics3D } from "@/render3d/graphics3d";
 import { ClipStore } from "@/runtime/clip-store";
 import { comp, node, project, runtimeScope, track } from "@/runtime/document.fixtures";
@@ -36,7 +37,7 @@ const Tiles = component3d({
         if (ctx.declaring) declared.push(s.built);
         if (s.built < 0.5) return;
         const g = new Graphics3D();
-        g.mesh(Geo.box(), Mat.lit({ shading: "unlit", fill: s.src }));
+        g.mesh(Solid.box(), Mat.lit({ shading: "unlit", fill: s.src }));
         ctx.draw(g);
     },
 });

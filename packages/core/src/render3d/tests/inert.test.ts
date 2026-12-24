@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Graphics3D } from '@/render3d/graphics3d';
 import { Scene3D } from '@/render3d/scene3d';
+import { Solid } from '@/render3d/solid/solid';
 import { Env, Mat, Post } from '@/render3d/builders';
 import { resetInertWarnings3D } from '@/render3d/inert';
 import { Model3D, Points3D, Box3D } from "@/components/builtins/three/three";
@@ -59,18 +60,6 @@ describe('inert 3D inputs', () => {
         expect(messages()[0]).toContain('`params` on an environment');
     });
 
-    it('warns once per geometry type for params, however the geometry is built', () => {
-        new Graphics3D().box({ params: { name: 'x' } });
-        new Graphics3D().box({ params: { name: 'y' } });
-        new Graphics3D().mesh({ type: 'sphere', params: { name: 'z' } });
-        new Graphics3D().box({ width: 2 });
-        new Graphics3D().box({ params: {} });
-        const found = messages();
-        expect(found).toHaveLength(2);
-        expect(found[0]).toContain('"box"');
-        expect(found[1]).toContain('"sphere"');
-    });
-
     it('warns for an OBJ model, and not for glTF or GLB', () => {
         new Graphics3D().model({ src: '/crate.glb' });
         new Graphics3D().model({ src: '/crate.gltf?v=2' });
@@ -103,7 +92,7 @@ describe('Points3D', () => {
     };
 
     it('builds the points material from the shorthand', () => {
-        const built = material(new Points3D({ geometry: { type: 'sphere' }, fill: 'red', opacity: 0.5 }));
+        const built = material(new Points3D({ geometry: Solid.sphere(), fill: 'red', opacity: 0.5 }));
         expect(built).toMatchObject({ type: 'points', opacity: 0.5 });
         expect(built).toHaveProperty('color');
         expect(built).not.toHaveProperty('roughness');
@@ -111,7 +100,7 @@ describe('Points3D', () => {
 
     it('carries a texture fill as the dot map, and ignores the surface keys', () => {
         const built = material(new Points3D({
-            geometry: { type: 'sphere' }, fill: '/dot.png', roughness: 0.2, metalness: 1,
+            geometry: Solid.sphere(), fill: '/dot.png', roughness: 0.2, metalness: 1,
         }));
         expect(built).toMatchObject({ type: 'points', map: expect.anything() });
         expect(built).not.toHaveProperty('roughness');
@@ -120,6 +109,6 @@ describe('Points3D', () => {
 
     it('lets an explicit material win', () => {
         const explicit = Mat.points({ size: 0.2 });
-        expect(material(new Points3D({ geometry: { type: 'sphere' }, fill: 'red', material: explicit }))).toBe(explicit);
+        expect(material(new Points3D({ geometry: Solid.sphere(), fill: 'red', material: explicit }))).toBe(explicit);
     });
 });

@@ -1,7 +1,9 @@
 import type { Color } from "@/attributes/shape/fill/color/parser";
 import type { Stroke } from "@/attributes/shape/stroke/stroke";
 import { lerpFill3D, type Fill3D } from "@/render3d/fill3d";
-import type { Bevel3D, Geometry3D, PolyhedronGeometry3D, BoxGeometry3D, CapsuleGeometry3D, CircleGeometry3D, ConeGeometry3D, CylinderGeometry3D, ExtrudeGeometry3D, LatheGeometry3D, PlaneGeometry3D, RingGeometry3D, SphereGeometry3D, TorusGeometry3D, TorusKnotGeometry3D, TubeGeometry3D } from "@/render3d/geometry";
+import type { Geometry3D } from "@/render3d/geometry";
+import { Solid } from "@/render3d/solid/solid";
+import type { Bevel3D, BoxShape3D, CapsuleShape3D, CircleShape3D, ConeShape3D, CylinderShape3D, ExtrudeShape3D, LatheShape3D, PlaneShape3D, PolyhedronShape3D, RingShape3D, SphereShape3D, TorusKnotShape3D, TorusShape3D, TubeShape3D } from "@/render3d/solid/steps";
 import { Graphics3D, type LineStroke3D, type MaterialParts3D, type MaterialShorthand3D, type ModelAnimation3D } from "@/render3d/graphics3d";
 import type { Material3D } from "@/render3d/material";
 import { lerpParts3D } from "@/render3d/material-lit";
@@ -14,7 +16,7 @@ import { Types } from "@/components/factory/types";
 import * as Material from "@/components/modules/material";
 import type { StageShader3D } from "@/components/modules/shader3d";
 import * as Paint3D from "@/components/modules/paint3d";
-import { optional, optionalBoolean, optionalExtent, optionalNumber, optionalNumeric, optionalPath, optionalPoints, stated } from "@/components/modules/three-entries";
+import { defined, optional, optionalBoolean, optionalExtent, optionalNumber, optionalNumeric, optionalPath, optionalPoints } from "@/components/modules/three-entries";
 import type { Vector2 } from "@/attributes/layout/vector2";
 import { resolveVector3 } from "@/render3d/vector3";
 import type { Node3DProps } from "@/components/trees/three/node3d";
@@ -43,70 +45,70 @@ const segments = () => optionalNumeric<Segments3D>({ min: 1, step: 1 });
 const sweep = { startAngle: angle(), sweep: angle() };
 const SWEEP_KEYS = ["startAngle", "sweep"] as const;
 
-/** A mesh of one built-in shape: `keys` are the entries its geometry descriptor takes. */
+/** A mesh of one shape: `keys` are the entries `make` takes. */
 function shape3d<const K extends string, const S extends Record<string, Type<unknown>>>(
-    key: K, type: Geometry3D["type"], own: S, keys: readonly string[],
+    key: K, make: (o: never) => Solid, own: S, keys: readonly string[],
 ) {
     return component3d({
         key,
         state: { ...mesh, ...own },
         commands: Material.commands,
         removed: Material.removed,
-        render: (ctx, s) => ctx.draw(Material.mesh(s as never, stated<Geometry3D>(type, s, keys))),
+        render: (ctx, s) => ctx.draw(Material.mesh(s as never, make(defined<never>(s, keys)))),
     });
 }
 
-export const Box3D = shape3d("box3d", "box", {
+export const Box3D = shape3d("box3d", Solid.box, {
     width: extent(), height: extent(), depth: extent(),
     cornerRadius: optionalNumber({ min: 0, step: 0.01 }), segments: segments(),
 }, ["width", "height", "depth", "cornerRadius", "segments"]);
 export type Box3D = NodeOf<typeof Box3D>;
 
-export const Sphere3D = shape3d("sphere3d", "sphere", {
+export const Sphere3D = shape3d("sphere3d", Solid.sphere, {
     radius: optionalNumeric<number | readonly [number, number, number]>({ min: 0, step: 0.1 }),
     segments: segments(), ...sweep,
     startLatitude: angle(), latitudeSweep: angle(),
 }, ["radius", "segments", "startLatitude", "latitudeSweep", ...SWEEP_KEYS]);
 export type Sphere3D = NodeOf<typeof Sphere3D>;
 
-export const Plane3D = shape3d("plane3d", "plane", {
+export const Plane3D = shape3d("plane3d", Solid.plane, {
     width: extent(), height: extent(), segments: segments(),
 }, ["width", "height", "segments"]);
 export type Plane3D = NodeOf<typeof Plane3D>;
 
-export const Cylinder3D = shape3d("cylinder3d", "cylinder", {
+export const Cylinder3D = shape3d("cylinder3d", Solid.cylinder, {
     radius: optionalNumeric<number | readonly [number, number]>({ min: 0, step: 0.1 }), height: size(),
     segments: segments(), capped: optionalBoolean(), ...sweep,
 }, ["radius", "height", "segments", "capped", ...SWEEP_KEYS]);
 export type Cylinder3D = NodeOf<typeof Cylinder3D>;
 
-export const Cone3D = shape3d("cone3d", "cone", {
+export const Cone3D = shape3d("cone3d", Solid.cone, {
     radius: size(), height: size(), segments: segments(), capped: optionalBoolean(), ...sweep,
 }, ["radius", "height", "segments", "capped", ...SWEEP_KEYS]);
 export type Cone3D = NodeOf<typeof Cone3D>;
 
-export const Torus3D = shape3d("torus3d", "torus", {
+export const Torus3D = shape3d("torus3d", Solid.torus, {
     radius: size(), thickness: optionalNumber({ min: 0, step: 0.05 }), segments: segments(), ...sweep,
 }, ["radius", "thickness", "segments", ...SWEEP_KEYS]);
 export type Torus3D = NodeOf<typeof Torus3D>;
 
-export const TorusKnot3D = shape3d("torus-knot3d", "torusKnot", {
+export const TorusKnot3D = shape3d("torus-knot3d", Solid.torusKnot, {
     radius: size(), thickness: optionalNumber({ min: 0, step: 0.05 }), segments: segments(),
     windings: optionalNumeric<readonly [number, number]>({ min: 1, step: 1 }),
 }, ["radius", "thickness", "segments", "windings"]);
 export type TorusKnot3D = NodeOf<typeof TorusKnot3D>;
 
-export const Circle3D = shape3d("circle3d", "circle", {
+export const Circle3D = shape3d("circle3d", Solid.circle, {
     radius: size(), segments: segments(), ...sweep,
 }, ["radius", "segments", ...SWEEP_KEYS]);
 export type Circle3D = NodeOf<typeof Circle3D>;
 
-export const Ring3D = shape3d("ring3d", "ring", {
+export const Ring3D = shape3d("ring3d", Solid.ring, {
     radius: size(), innerRadius: size(), segments: segments(), ...sweep,
 }, ["radius", "innerRadius", "segments", ...SWEEP_KEYS]);
 export type Ring3D = NodeOf<typeof Ring3D>;
 
-export const Capsule3D = shape3d("capsule3d", "capsule", {
+export const Capsule3D = shape3d("capsule3d", Solid.capsule, {
     radius: size(), height: size(), segments: segments(),
 }, ["radius", "height", "segments"]);
 export type Capsule3D = NodeOf<typeof Capsule3D>;
@@ -116,7 +118,7 @@ export const Polyhedron3D = component3d({
     state: { ...mesh, shape: Types.oneOf(["tetrahedron", "octahedron", "icosahedron", "dodecahedron"] as const, { default: "icosahedron" }), radius: size(), segments: optionalNumeric<Segments3D>({ min: 0, step: 1 }) },
     commands: Material.commands,
     removed: Material.removed,
-    render: (ctx, s) => ctx.draw(Material.mesh(s, stated<Geometry3D>("polyhedron", s, ["shape", "radius", "segments"]))),
+    render: (ctx, s) => ctx.draw(Material.mesh(s, Solid.polyhedron(defined(s, ["shape", "radius", "segments"])))),
 });
 export type Polyhedron3D = NodeOf<typeof Polyhedron3D>;
 
@@ -131,7 +133,7 @@ export const Extrude3D = component3d({
     removed: Material.removed,
     render: (ctx, s) => {
         if (typeof s.path === "string" ? s.path.trim() === "" : !s.path) return;
-        ctx.draw(Material.mesh(s, stated<Geometry3D>("extrude", s, ["path", "depth", "segments", "bevel"])));
+        ctx.draw(Material.mesh(s, Solid.extrude(defined(s, ["path", "depth", "segments", "bevel"]))));
     },
 });
 export type Extrude3D = NodeOf<typeof Extrude3D>;
@@ -139,16 +141,16 @@ export type Extrude3D = NodeOf<typeof Extrude3D>;
 /** A profile of `{ x, y }` points (`x` the radius, `y` the height) turned about the vertical axis. */
 export const Lathe3D = component3d({
     key: "lathe3d",
-    state: { ...mesh, points: optionalPoints<Vector2 | Vector3Input>("vector2"), segments: segments(), ...sweep },
+    state: { ...mesh, points: optionalPoints<Vector2 | Vector3Input>("vector2"), smooth: optionalBoolean(), segments: segments(), ...sweep },
     commands: Material.commands,
     removed: Material.removed,
     render: (ctx, s) => {
         if ((s.points?.length ?? 0) < 2) return;
-        const points = s.points!.map((p): Vector3Input => {
-            const v = resolveVector3(p as Vector3Input);
-            return [v.x, v.y, 0];
+        const points = s.points!.map((p) => {
+            const { x, y } = resolveVector3(p as Vector3Input);
+            return [x, y] as const;
         });
-        ctx.draw(Material.mesh(s, { ...stated<Geometry3D>("lathe", s, ["segments", ...SWEEP_KEYS]), points } as Geometry3D));
+        ctx.draw(Material.mesh(s, Solid.lathe({ ...defined<object>(s, ["smooth", "segments", ...SWEEP_KEYS]), points })));
     },
 });
 export type Lathe3D = NodeOf<typeof Lathe3D>;
@@ -161,7 +163,7 @@ export const Tube3D = component3d({
     removed: Material.removed,
     render: (ctx, s) => {
         if ((s.points?.length ?? 0) < 2) return;
-        ctx.draw(Material.mesh(s, stated<Geometry3D>("tube", s, ["points", "radius", "segments", "closed"])));
+        ctx.draw(Material.mesh(s, Solid.tube(defined(s, ["points", "radius", "segments", "closed"]))));
     },
 });
 export type Tube3D = NodeOf<typeof Tube3D>;
@@ -312,8 +314,6 @@ function modelClip(clip: string): string | number | undefined {
 
 // What code building a 3D node names its props as.
 
-type ParamsOf<G extends { type: string }> = Omit<G, "type">;
-
 export type Group3DProps = Node3DProps;
 
 /** What a mesh is made of, as node props: what the `Graphics3D` methods take, each tweenable, so `Box3D({ fill: "red" })` and `g3.box({ fill: "red" })` describe the same mesh. */
@@ -330,36 +330,36 @@ export interface Mesh3DProps extends Node3DProps, Partial<Material3DProps> {
     geometry: Geometry3D;
 }
 
-export interface Box3DProps extends Mesh3DProps, Partial<ParamsOf<BoxGeometry3D>> { }
+export interface Box3DProps extends Mesh3DProps, Partial<BoxShape3D> { }
 
-export interface Sphere3DProps extends Mesh3DProps, Partial<ParamsOf<SphereGeometry3D>> { }
+export interface Sphere3DProps extends Mesh3DProps, Partial<SphereShape3D> { }
 
-export interface Plane3DProps extends Mesh3DProps, Partial<ParamsOf<PlaneGeometry3D>> { }
+export interface Plane3DProps extends Mesh3DProps, Partial<PlaneShape3D> { }
 
-export interface Cylinder3DProps extends Mesh3DProps, Partial<ParamsOf<CylinderGeometry3D>> { }
+export interface Cylinder3DProps extends Mesh3DProps, Partial<CylinderShape3D> { }
 
-export interface Cone3DProps extends Mesh3DProps, Partial<ParamsOf<ConeGeometry3D>> { }
+export interface Cone3DProps extends Mesh3DProps, Partial<ConeShape3D> { }
 
-export interface Torus3DProps extends Mesh3DProps, Partial<ParamsOf<TorusGeometry3D>> { }
+export interface Torus3DProps extends Mesh3DProps, Partial<TorusShape3D> { }
 
-export interface TorusKnot3DProps extends Mesh3DProps, Partial<ParamsOf<TorusKnotGeometry3D>> { }
+export interface TorusKnot3DProps extends Mesh3DProps, Partial<TorusKnotShape3D> { }
 
-export interface Circle3DProps extends Mesh3DProps, Partial<ParamsOf<CircleGeometry3D>> { }
+export interface Circle3DProps extends Mesh3DProps, Partial<CircleShape3D> { }
 
-export interface Ring3DProps extends Mesh3DProps, Partial<ParamsOf<RingGeometry3D>> { }
+export interface Ring3DProps extends Mesh3DProps, Partial<RingShape3D> { }
 
-export interface Capsule3DProps extends Mesh3DProps, Partial<ParamsOf<CapsuleGeometry3D>> { }
+export interface Capsule3DProps extends Mesh3DProps, Partial<CapsuleShape3D> { }
 
-export interface Polyhedron3DProps extends Mesh3DProps, Partial<ParamsOf<PolyhedronGeometry3D>> { }
+export interface Polyhedron3DProps extends Mesh3DProps, Partial<PolyhedronShape3D> { }
 
-export interface Extrude3DProps extends Mesh3DProps, Partial<ParamsOf<ExtrudeGeometry3D>> { }
+export interface Extrude3DProps extends Mesh3DProps, Partial<ExtrudeShape3D> { }
 
-export interface Lathe3DProps extends Mesh3DProps, Partial<Omit<ParamsOf<LatheGeometry3D>, "points">> {
+export interface Lathe3DProps extends Mesh3DProps, Partial<Omit<LatheShape3D, "points">> {
     /** The profile: `x` is the radius, `y` the height. */
     points: readonly (Vector2 | Vector3Input)[];
 }
 
-export interface Tube3DProps extends Mesh3DProps, Partial<ParamsOf<TubeGeometry3D>> { }
+export interface Tube3DProps extends Mesh3DProps, Partial<TubeShape3D> { }
 
 export interface Instances3DProps extends Mesh3DProps {
     /** Per-instance placement. Its length drives the instance count. */

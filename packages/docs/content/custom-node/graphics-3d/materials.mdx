@@ -46,11 +46,11 @@ A value that is out of range, a group that needs something it wasn't given, or a
 In a `Graphics3D`, a mesh takes the same values, or a whole material from `Mat.lit`:
 
 ```tsx
-import { Geo, Graphics3D, Mat } from '@motionscript/sdk/v1';
+import { Graphics3D, Mat, Solid } from '@motionscript/sdk/v1';
 
 const steel = Mat.lit({ fill: '#c9ccd4', roughness: 0.35, metalness: 1, brushed: { amount: 0.9 } });
 
-const g3 = new Graphics3D().mesh(Geo.cylinder({ radius: 1, height: 0.2 }), steel);
+const g3 = new Graphics3D().mesh(Solid.cylinder({ radius: 1, height: 0.2 }), steel);
 ```
 
 Hoist and share materials. When a node has a `material` too, what the `material` states wins over the node's own values.

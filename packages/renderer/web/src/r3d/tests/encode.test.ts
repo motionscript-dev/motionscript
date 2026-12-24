@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { Env, Graphics3D, Mat, Post, Scene3D, type EnvironmentData3D, type Material3D, type RenderIssue } from "@motionscript/core";
+import { Env, Graphics3D, Mat, Post, Scene3D, Solid, type EnvironmentData3D, type Material3D, type MeshShorthand3D, type RenderIssue } from "@motionscript/core";
 
 import { encodeScene3D, GeometryTable, type SceneHost, TextureTable, VERSION } from "../encode";
+import { partNames, type SolidMesh } from "../solids";
 
 const encode = (material: Material3D) =>
     encodeScene3D(new Scene3D().draw(new Graphics3D().box({ width: 1, material })));
@@ -78,24 +79,47 @@ describe("material layers", () => {
     });
 });
 
-describe("an extrusion", () => {
+describe("a solid", () => {
     const star = "M 0 1 L 0.26 0.36 L 0.95 0.31 L 0.43 -0.14 L 0.59 -0.81 L 0 -0.45 L -0.59 -0.81 L -0.43 -0.14 L -0.95 0.31 L -0.26 0.36 Z";
-    const scene = (depth: number) => new Scene3D().draw(new Graphics3D().mesh({ type: "extrude", path: star, depth }, Mat.lit({ fill: "#fff" })));
+    const scene = (solid: Solid, o: MeshShorthand3D = {}) => new Scene3D().draw(new Graphics3D().shape(solid, { fill: "#fff", ...o }));
+    const extruded = (depth: number) => scene(Solid.extrude({ path: star, depth }));
+    const report = () => ({ unsupported: new Set<string>(), issues: [] as RenderIssue[] });
+    const mesh = (): SolidMesh => ({ type: "buffer", solid: "k", position: new Float32Array(300), staticData: true, parts: [{ name: "lid", start: 0, count: 300 }] });
 
-    it("is drawn as the buffer core evaluates, not reported unsupported", () => {
-        const report = { unsupported: new Set<string>() };
-        const words = encodeScene3D(scene(0.4), report);
-        expect(report.unsupported.size).toBe(0);
-        expect(words.length).toBeGreaterThan(200);
+    it("is sent once as its numbers and drawn by reference while it stays the same", () => {
+        const table = new GeometryTable();
+        const first = encodeScene3D(extruded(0.4), undefined, undefined, table);
+        const again = encodeScene3D(extruded(0.4), undefined, undefined, table);
+        const deeper = encodeScene3D(extruded(0.8), undefined, undefined, table);
+        expect(first.length).toBeLessThan(200);
+        expect(first.length - again.length).toBeGreaterThan(20);
+        expect(deeper.length).toBe(first.length);
     });
 
-    it("is sent once and drawn by reference while it stays the same", () => {
-        const table = new GeometryTable();
-        const first = encodeScene3D(scene(0.4), undefined, undefined, table);
-        const again = encodeScene3D(scene(0.4), undefined, undefined, table);
-        const deeper = encodeScene3D(scene(0.8), undefined, undefined, table);
-        expect(again.length).toBeLessThan(first.length / 4);
-        expect(deeper.length).toBeGreaterThan(first.length / 2);
+    it("of more than a plain shape is what the host made of it, once for every mesh of it", () => {
+        const cut = () => Solid.box().subtract(Solid.sphere({ radius: 0.6 }));
+        const made = mesh(), table = new GeometryTable();
+        const asked: string[] = [];
+        const host: SceneHost = { solid: (s) => { asked.push(s.key); return made; } };
+        const two = () => new Scene3D().draw(new Graphics3D().shape(cut()).shape(cut()));
+        const first = encodeScene3D(two(), undefined, undefined, table, undefined, host);
+        const again = encodeScene3D(two(), undefined, undefined, table, undefined, host);
+        expect(new Set(asked).size).toBe(1);
+        expect(first.length - again.length).toBeGreaterThan(300);
+        expect(first.length - again.length).toBeLessThan(400);
+    });
+
+    it("draws nothing, and says so, where no host can make it", () => {
+        const into = report();
+        encodeScene3D(scene(Solid.box().bevel(0.1)), into);
+        expect([...into.unsupported]).toEqual(["solid"]);
+    });
+
+    it("knows the names of its parts, and says which there are for one it doesn't", () => {
+        expect(partNames(Solid.box({ part: "wall", faces: { top: "roof" } }))).toEqual(["wall", "roof"]);
+        const into = report();
+        encodeScene3D(scene(Solid.box(), { parts: { top: { fill: "red" }, lid: { fill: "blue" } } }), into);
+        expect(into.issues).toMatchObject([{ kind: "missing", feature: "mesh:part:lid", message: expect.stringContaining('"right", "left", "top", "bottom", "front", "back"') }]);
     });
 });
 

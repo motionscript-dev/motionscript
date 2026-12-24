@@ -3,6 +3,7 @@ import type { FillResolved } from "@/attributes/shape/fill/union";
 import type { StrokeResolved } from "@/attributes/shape/stroke/stroke";
 import type { Fill3D } from "@/render3d/fill3d";
 import type { Geometry3D } from "@/render3d/geometry";
+import { Solid } from "@/render3d/solid/solid";
 import type { Graphics3D } from "@/render3d/graphics3d";
 import type { LitMaterial3D, Material3D } from "@/render3d/material";
 import type { Transform3D } from "@/render3d/transform";
@@ -86,7 +87,7 @@ export interface LinesOptions {
 }
 
 /** The unit box each bar scales: 1 long on x, 1 by 1 across. */
-export const BAR: Geometry3D = { type: "box", width: 1, height: 1, depth: 1 };
+export const BAR: Geometry3D = Solid.box();
 
 /** The turn that carries +x onto the unit direction `d`. */
 function turnOnto(dx: number, dy: number, dz: number): Quaternion {

@@ -1,4 +1,4 @@
-import { component3d, Env, Geo, Graphics3D, Mat } from '@motionscript/sdk';
+import { component3d, Env, Solid, Graphics3D, Mat } from '@motionscript/sdk';
 import { facets, random, rod } from './realism-parts';
 
 /** A gabled building on a 64-unit ground, with small things around it and trees further out. */
@@ -65,7 +65,7 @@ export const RealOutdoor = component3d({
 
         // Picket fence, bollards, a bench, crates, a lamp post, a bicycle and pebbles.
         const pickets = Array.from({ length: 80 }, (_, i) => -12 + i * 0.3).filter((x) => Math.abs(x) > 1.8);
-        g3.instances(Geo.box({ width: 0.09, height: 1, depth: 0.05 }), trim, pickets.map((x) => ({ position: [x, 0.6, 10] as const })));
+        g3.instances(Solid.box({ width: 0.09, height: 1, depth: 0.05 }), trim, pickets.map((x) => ({ position: [x, 0.6, 10] as const })));
         for (const x of [-7, 7]) {
             box([10.3, 0.07, 0.04], [x * 0.99, 0.45, 9.95], trim);
             box([10.3, 0.07, 0.04], [x * 0.99, 0.9, 9.95], trim);
@@ -96,7 +96,7 @@ export const RealOutdoor = component3d({
         rod(g3, [5.3, 0.7, 6.4], [4.98, 1.55, 6.4], 0.035, bike);
         const next = random(11);
         g3.instances(
-            Geo.icosahedron({ radius: 0.16 }),
+            Solid.polyhedron({ shape: 'icosahedron', radius: 0.16 }),
             Mat.lit({ fill: '#857f74', roughness: 0.9, flat: true }),
             Array.from({ length: 90 }, () => {
                 const size = 0.5 + next() * 1.2;

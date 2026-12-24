@@ -1,4 +1,4 @@
-import { component3d, Env, Geo, Graphics3D, Mat } from '@motionscript/sdk';
+import { component3d, Env, Solid, Graphics3D, Mat } from '@motionscript/sdk';
 import { curvedProfile, profile, rod } from './realism-parts';
 
 /** Polished metal, brushed metal, glass and glossy plastic on a table. */
@@ -26,7 +26,7 @@ export const RealProduct = component3d({
         g3.cylinder({ radius: 0.75, height: 0.28, segments: [96, 1], position: [-1.2, 1.84, -0.7], material: brushed });
         g3.sphere({ radius: 0.14, position: [-1.2, 2.04, -0.7], material: chrome });
         g3.instances(
-            Geo.box({ width: 0.02, height: 0.24, depth: 0.02 }),
+            Solid.box({ width: 0.02, height: 0.24, depth: 0.02 }),
             brushed,
             Array.from({ length: 90 }, (_, i) => {
                 const a = (i / 90) * Math.PI * 2;

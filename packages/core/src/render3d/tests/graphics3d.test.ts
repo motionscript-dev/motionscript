@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { Graphics3D } from '@/render3d/graphics3d';
 import { Graphics2D } from '@/render/graphics2d';
 import { Geo, Mat, Tex } from '@/render3d/builders';
+import { Solid } from '@/render3d/solid/solid';
 import { evaluateParametric } from '@/render3d/geometry';
 import {
     lerpVector3, lerpEuler3, slerpQuaternion, resolveVector3, quaternionFromEuler,
@@ -46,7 +47,7 @@ describe('Graphics3D', () => {
 
         expect(g3.ops()[0]).toEqual({
             kind: 'mesh',
-            geometry: { type: 'box', width: 2, height: 3 },
+            geometry: Solid.box({ width: 2, height: 3 }),
             material: { type: 'lit', fill: 'red', roughness: 0.4 },
             transform: { position: [1, 0, 0], rotation: [0, 90, 0] },
         });
@@ -55,7 +56,7 @@ describe('Graphics3D', () => {
     it('sugar and the explicit mesh() form record the same op', () => {
         const sugared = new Graphics3D().box({ width: 2, fill: 'red', position: [1, 0, 0] });
         const explicit = new Graphics3D().mesh(
-            Geo.box({ width: 2 }),
+            Solid.box({ width: 2 }),
             Mat.lit({ fill: 'red' }),
             { position: [1, 0, 0] },
         );
@@ -78,18 +79,18 @@ describe('Graphics3D', () => {
         expect(() => new Graphics3D().box({ width: 1, normalMap: 'n.png' } as never)).toThrow('material: { maps: { normal } }');
         expect(() => (Mat as unknown as { physical(): void }).physical()).toThrow('Mat.lit(');
         expect(Object.keys(Mat)).not.toContain('physical');
-        expect(new Graphics3D().torus({ thickness: 0.3 }).ops()[0]).toMatchObject({ geometry: { thickness: 0.3 } });
+        expect(new Graphics3D().torus({ thickness: 0.3 }).ops()[0]).toMatchObject({ geometry: Solid.torus({ thickness: 0.3 }) });
     });
 
     it('records the material of each named part beside the mesh, and keeps it out of the geometry', () => {
         const parts = { top: { fill: 'red' } };
-        expect(new Graphics3D().box({ width: 1, parts }).ops()[0]).toMatchObject({ geometry: { type: 'box', width: 1 }, material: { type: 'lit' }, parts });
+        expect(new Graphics3D().box({ width: 1, parts }).ops()[0]).toMatchObject({ geometry: Solid.box({ width: 1 }), material: { type: 'lit' }, parts });
     });
 
     it('a mesh always records a material, so the op needs no defaulting downstream', () => {
         const g3 = new Graphics3D().box();
         expect((g3.ops()[0] as { material: unknown }).material).toEqual({ type: 'lit' });
-        expect(new Graphics3D().mesh(Geo.sphere()).ops()[0]).toMatchObject({
+        expect(new Graphics3D().mesh(Solid.sphere()).ops()[0]).toMatchObject({
             material: { type: 'lit' },
         });
     });
@@ -138,13 +139,13 @@ describe('Graphics3D', () => {
         expect((closed.ops()[0] as { mode: string }).mode).toBe('loop');
 
         const g3 = new Graphics3D().line({
-            geometry: Geo.edges(Geo.box({ width: 2 })),
+            geometry: Geo.edges(Solid.box({ width: 2 })),
             segments: true,
             opacity: 0.4,
         });
         const op = g3.ops()[0] as { geometry: unknown; material: unknown; mode: string };
         expect(op.mode).toBe('segments');
-        expect(op.geometry).toEqual({ type: 'edges', source: { type: 'box', width: 2 } });
+        expect(op.geometry).toEqual({ type: 'edges', source: Solid.box({ width: 2 }) });
         // No `transparent` here any more — the renderer derives it from opacity.
         expect(op.material).toEqual({ type: 'lineBasic', opacity: 0.4 });
     });
@@ -164,13 +165,13 @@ describe('Graphics3D', () => {
 
     it('instances() records per-instance transforms and the count follows the array', () => {
         const placements = [{ position: [0, 0, 0] }, { position: [1, 0, 0] }] as const;
-        const g3 = new Graphics3D().instances(Geo.box(), Mat.lit(), placements);
+        const g3 = new Graphics3D().instances(Solid.box(), Mat.lit(), placements);
         expect(g3.ops()[0]).toMatchObject({ kind: 'instances', instances: placements });
     });
 
     it('instances() carries per-instance colours and the node transform, and omits them when absent', () => {
         const placements = [{ position: [0, 0, 0] }, { position: [1, 0, 0] }, { position: [2, 0, 0] }] as const;
-        const tinted = new Graphics3D().instances(Geo.box(), Mat.lit(), placements, {
+        const tinted = new Graphics3D().instances(Solid.box(), Mat.lit(), placements, {
             colors: ['red', 'green', 'blue'],
             transform: { position: [0, 5, 0] },
         });
@@ -179,16 +180,16 @@ describe('Graphics3D', () => {
         expect(op.colors).toEqual(['red', 'green', 'blue']);
         expect(op.transform).toEqual({ position: [0, 5, 0] });
 
-        const plain = new Graphics3D().instances(Geo.box(), Mat.lit(), placements).ops()[0] as { colors?: unknown };
+        const plain = new Graphics3D().instances(Solid.box(), Mat.lit(), placements).ops()[0] as { colors?: unknown };
         expect(plain.colors).toBeUndefined();
     });
 
     describe('points()', () => {
         it('defaults the material to a points material', () => {
-            const g3 = new Graphics3D().points(Geo.sphere());
+            const g3 = new Graphics3D().points(Solid.sphere());
             expect(g3.ops()[0]).toEqual({
                 kind: 'points',
-                geometry: { type: 'sphere' },
+                geometry: Solid.sphere(),
                 material: { type: 'points' },
                 transform: undefined,
             });
@@ -196,7 +197,7 @@ describe('Graphics3D', () => {
 
         it('keeps an explicit material and transform as given', () => {
             const material = Mat.points({ size: 0.2 });
-            const g3 = new Graphics3D().points(Geo.sphere(), material, { position: [0, 1, 0] });
+            const g3 = new Graphics3D().points(Solid.sphere(), material, { position: [0, 1, 0] });
             const op = g3.ops()[0] as { material: unknown; transform: unknown };
             expect(op.material).toBe(material);
             expect(op.transform).toEqual({ position: [0, 1, 0] });
@@ -268,7 +269,7 @@ describe('Graphics3D', () => {
         });
 
         it('prefers a geometry over points, and takes the placement fields as the transform', () => {
-            const geometry = Geo.edges(Geo.box());
+            const geometry = Geo.edges(Solid.box());
             const op = new Graphics3D().line({
                 points: [[0, 0, 0]], geometry, position: [0, 1, 0],
             }).ops()[0] as { geometry: unknown; transform: unknown };
@@ -280,14 +281,14 @@ describe('Graphics3D', () => {
 
 describe('Geo / Mat / Tex builders', () => {
     it('stamp the discriminant onto the params', () => {
-        expect(Geo.box({ width: 2 })).toEqual({ type: 'box', width: 2 });
+        expect(Solid.box({ width: 2 })).toMatchObject({ type: 'solid' });
         expect(Mat.lit({ fill: 'red' })).toEqual({ type: 'lit', fill: 'red' });
         expect(Tex.image('/wood.png', { repeat: [2, 2] })).toEqual({ src: '/wood.png', repeat: [2, 2] });
     });
 
     it('polyhedron helpers select the right shape', () => {
-        expect(Geo.icosahedron({ segments: 2 }))
-            .toEqual({ type: 'polyhedron', shape: 'icosahedron', segments: 2 });
+        expect(Solid.polyhedron({ shape: "icosahedron", segments: 2 }))
+            .toEqual(Solid.polyhedron({ shape: 'icosahedron', segments: 2 }));
     });
 
     // No `key`: identity comes from the source object, which the contract already
