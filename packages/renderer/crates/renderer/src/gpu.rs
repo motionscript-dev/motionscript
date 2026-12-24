@@ -1478,6 +1478,10 @@ impl Gpu {
         self.config.format
     }
 
+    pub fn scenes3d(&self) -> impl Iterator<Item = &ms_render3d::Renderer3D> {
+        self.scenes3d.values()
+    }
+
     /// How many times image `id`'s content has changed (0 when it has none).
     pub fn image_generation(&self, id: u32) -> u64 {
         self.images.get(id as usize).and_then(|i| i.as_ref()).map_or(0, |i| i.generation)

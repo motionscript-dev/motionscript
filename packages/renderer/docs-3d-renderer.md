@@ -234,7 +234,8 @@ fragment reads eleven textures of the sixteen a stage may: **five are free**. (T
   level), and `widened` adds it to the roughness's fourth power: what a mip smooths away in the shape comes back as a
   duller surface, so a scan does not turn glossy as it recedes.
 - **Green is up** in a normal map, whichever way its rows run: `tilted` takes the tangent frame from the coordinates the
-  picture is read at.
+  picture is read at, whose first row is a picture's top. A data texture's first row is its bottom, so one that holds
+  normals is handed over upside down (`texelBytes`).
 - **What a scene stops drawing** goes: `TextureTable` names a texture no frame has read for 120 frames in the stream's
   tail, the renderer drops it, and the 2D graph frees the map it had made of the image (`sweep_maps3d`).
 
@@ -301,7 +302,7 @@ material    (v11) u kind (0 lit 1 unlit 2 toon 3 normal 4 depth 5 points 6 line 
             7 depthWrite set 8 its value 9 polygonOffset 10 !sizeAttenuation 11 dashed), colour, f opacity,
             u faces (0 front 1 back 2 both) | blend << 4 (0 normal 1 additive 2 subtractive 3 multiply 4 none),
             f alphaTest, [bit 9: f polygonOffsetFactor, f polygonOffsetUnits], then by kind
-            0-2 lit | 5 f size, u has, [maps] | 6 [bit 11: f dash, f gap, f scale] | 7 u has, [maps] |
+            0-2 lit | 5 f size, u has, [maps] | 6 [bit 11: f dash, f gap, f scale] | 7 f turn (deg), u has, [maps] |
             9, 10 shader, u mirror, f reach, u steps
 lit         f roughness, f metalness, colour emission, f its strength, f environment, f ior, u groups, then each there is:
             0 maps | 1 f normal, f occlusion, f height, f level | 2 coat f amount, f roughness |

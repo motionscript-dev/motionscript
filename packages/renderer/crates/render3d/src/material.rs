@@ -217,6 +217,8 @@ pub struct MaterialDesc {
     /// Points.
     pub size: f32,
     pub size_attenuation: bool,
+    /// Sprites, in radians.
+    pub turn: f32,
     /// Lines: dash, gap, scale.
     pub dash: Option<[f32; 3]>,
     pub surface: Option<SurfaceDesc>,
@@ -265,6 +267,7 @@ impl Default for MaterialDesc {
             polygon_offset: None,
             size: 1.0,
             size_attenuation: true,
+            turn: 0.0,
             dash: None,
             surface: None,
             roughness: 1.0,
@@ -537,6 +540,8 @@ pub(crate) fn read_material(r: &mut Reader) -> Result<MaterialDesc, String> {
         MaterialKind::Points | MaterialKind::Sprite => {
             if m.kind == MaterialKind::Points {
                 m.size = or(r.f()?, 1.0);
+            } else {
+                m.turn = or(r.f()?, 0.0).to_radians();
             }
             if r.u()? != 0 {
                 read_maps(r, &mut m)?;
@@ -547,6 +552,7 @@ pub(crate) fn read_material(r: &mut Reader) -> Result<MaterialDesc, String> {
     }
     let blends = has(0)
         || volume
+        || matches!(m.blend, Blend::Additive | Blend::Subtractive | Blend::Multiply)
         || (m.kind == MaterialKind::User && m.blend != Blend::Normal)
         || m.maps.opacity.is_some()
         || (!opacity.is_nan() && opacity < 1.0)

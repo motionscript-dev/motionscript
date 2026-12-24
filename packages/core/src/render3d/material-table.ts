@@ -176,6 +176,7 @@ const written = (path: string) => path.split(".").reduceRight((inside, key) => (
 
 /** What to write in a material in place of `key`, which it had before engine 2; `undefined` for a key it never had. */
 export function movedOption(key: string): string | undefined {
+    if (key === "material") return "it is one already, so write what is in there beside its `fill`.";
     if (Object.hasOwn(SAID_DIFFERENTLY, key)) return `${SAID_DIFFERENTLY[key]}.`;
     const path = Object.hasOwn(MOVED, key) ? MOVED[key] : undefined;
     if (path === undefined) return undefined;

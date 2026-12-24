@@ -82,6 +82,22 @@ export class TextureTable {
     }
 }
 
+/**
+ * Images and surfaces have their first row at the top, plain data at the bottom, as three's `DataTexture` does. The
+ * renderer takes a normal picture's first row for its top, which is where its green points, so such data goes over turned.
+ */
+const turned = (t: TextureRequest["texture"], kind: number) => kind === TEXELS.normal && isDataTexture3D(t);
+
+/** The pixels of a data texture as the renderer takes them for `kind`. */
+export function texelBytes(t: DataTexture3D, kind: number): Uint8Array {
+    const bytes = Uint8Array.from(t.data as ArrayLike<number>);
+    if (!turned(t, kind)) return bytes;
+    const row = t.width * 4;
+    const out = new Uint8Array(bytes.length);
+    for (let y = 0; y < t.height; y++) out.set(bytes.subarray(y * row, (y + 1) * row), (t.height - 1 - y) * row);
+    return out;
+}
+
 export const WRAP: Record<string, number> = { clamp: 0, repeat: 1, mirror: 2 };
 
 /** `anisotropy` as the sampler's two bits: 1x, or rounded up to 4x, 8x or 16x (the most WebGPU allows). */
@@ -110,8 +126,7 @@ export function colorTexels(texture: Picture3D): Texels {
 export function writePicture(w: WordWriter, texture: Picture3D, texels: Texels, textures: TextureTable, wrap: "clamp" | "repeat" = "clamp"): void {
     const t = resolveTexture3D(texture) as TextureRequest["texture"];
     w.u(textures.id(texture, texels));
-    // Images and surfaces have their first row at the top, plain data at the bottom, as three's `DataTexture` does.
-    const flip = t.flipY ?? !("data" in t);
+    const flip = (t.flipY ?? !isDataTexture3D(t)) !== turned(t, TEXELS[texels]);
     w.u((WRAP[t.wrapS ?? wrap] ?? 0) | ((WRAP[t.wrapT ?? wrap] ?? 0) << 2) | (flip ? 16 : 0)
         | (t.magFilter === "nearest" ? 32 : 0) | (t.minFilter === "nearest" ? 64 : 0) | (anisotropyLevel(t.anisotropy) << 7));
 }

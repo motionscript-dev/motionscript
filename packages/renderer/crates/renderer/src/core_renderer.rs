@@ -473,7 +473,7 @@ impl CoreRenderer {
     ///  cached outline segments, prims reused from recorded subtrees, prims
     ///  left on the GPU from the previous build, 3D decode + set ms, 3D draw
     ///  CPU ms, 3D map refresh ms, surfaces redrawn, surfaces, band sets built
-    ///  this frame]
+    ///  this frame, 3D pipelines, 3D pictures held]
     pub fn stats(&self) -> Vec<f64> {
         vec![
             self.last_build_ms,
@@ -497,6 +497,8 @@ impl CoreRenderer {
             self.surfaces_drawn as f64,
             self.surfaces.len() as f64,
             self.geom.banded_this_frame as f64,
+            self.gpu.scenes3d().map(|s| s.stats.pipelines as f64).sum(),
+            self.gpu.scenes3d().map(|s| s.texture_count() as f64).sum(),
         ]
     }
 }

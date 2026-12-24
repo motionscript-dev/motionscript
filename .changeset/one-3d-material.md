@@ -14,3 +14,5 @@ Migration: write `Mat.lit({ fill, … })`, with `shading: 'unlit'` or `'toon'` f
 The renderer packs separate occlusion, roughness, metalness and opacity pictures into one texture, and a normal map's far detail makes a surface duller instead of glossier. A sprite's or a point's `map` is drawn on points too, and textures a scene has stopped drawing are freed.
 
 A box with a `cornerRadius` has the texture coordinates of one without, so a picture lies the same way on both: before, those of four sides were turned and mirrored.
+
+A material with `blend: 'additive'`, `'subtractive'` or `'multiply'` is drawn over what is behind it, where before it could hide it, a sprite's `rotation` turns it, and a normal map given as data has green up like one from a file. `MaterialOptions3D` and `DataTexture3D` are exported from the SDK.

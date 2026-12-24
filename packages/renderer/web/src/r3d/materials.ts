@@ -54,6 +54,7 @@ export function writeMaterial(w: MaterialWriter, material: AnyMaterial, ctx: Mat
     });
     if (m.type === "points") w.f(m.size);
     if (m.type === "lineDashed") { w.f(m.dashSize); w.f(m.gapSize); w.f(m.scale); }
+    if (m.type === "sprite") w.f(m.rotation);
     if (m.type === "points" || m.type === "sprite") writeOwnPicture(w, m.map, ctx);
     if (m.type === "surface" || m.type === "volume") {
         const s = m as SurfaceMaterial3D | VolumeMaterial3D;

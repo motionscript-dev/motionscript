@@ -3,7 +3,7 @@
 // crosses into WASM once.
 
 import { encodeScene3D, GeometryTable } from "./r3d/encode";
-import { TextureTable } from "./r3d/textures";
+import { texelBytes, TextureTable } from "./r3d/textures";
 import { ProgramTable } from "./r3d/programs";
 import init, { Renderer } from "../pkg/ms_renderer.js";
 import { BLEND_MODES, type BrushProgram, D, Doc, type ImageAsset, type Panorama, type RgbaImage, imageMatrix, isProjective, KIND_CODE, letterWords, MASK_CODE, MEMBER_OP, memberOp, Node, type Paint, type PathData, pathBounds } from "./doc";
@@ -616,7 +616,7 @@ export class WgpuBackend {
         const fresh = new Set(table.pending.splice(0));
         for (const req of fresh) {
             const t = req.texture;
-            if ("data" in t) this.r.scene3d_pixels(img.id, req.id, Uint8Array.from(t.data as ArrayLike<number>), t.width, t.height, req.kind);
+            if ("data" in t) this.r.scene3d_pixels(img.id, req.id, texelBytes(t, req.kind), t.width, t.height, req.kind);
         }
         for (const req of table.all.values()) {
             const t = req.texture;
@@ -884,7 +884,7 @@ export class WgpuBackend {
             buildMs: s[0], encodeMs: s[1], applyMs: s[2], prims: s[3], ops: s[4], layers: s[5],
             passes: s[6], draws: s[7], culled: s[8], tessellated: s[9], poolTextures: s[10],
             poolMiB: s[11], geomVertices: s[12], reusedPrims: s[13], cleanPrims: s[14], deltaWords: this.lastDeltaWords,
-            scene3dEncodeMs: this.encode3dMs, scene3dWords: this.words3d, scene3dSetMs: s[15], scene3dDrawMs: s[16], scene3dMapsMs: s[17], surfacesDrawn: s[18], surfaces: s[19], banded: s[20],
+            scene3dEncodeMs: this.encode3dMs, scene3dWords: this.words3d, scene3dSetMs: s[15], scene3dDrawMs: s[16], scene3dMapsMs: s[17], surfacesDrawn: s[18], surfaces: s[19], banded: s[20], pipelines3d: s[21], pictures3d: s[22],
         };
     }
 

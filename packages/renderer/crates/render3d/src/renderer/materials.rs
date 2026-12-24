@@ -146,7 +146,7 @@ impl Renderer3D {
             uniform: DrawU {
                 color: v4(m.color, m.opacity),
                 emissive: v4(m.emission, m.environment),
-                pbr: [m.roughness, metalness, m.alpha_test, m.size],
+                pbr: [m.roughness, metalness, m.alpha_test, if m.kind == MaterialKind::Sprite { m.turn } else { m.size }],
                 flags: [shader_kind(m.kind), flags, flips, 0],
                 map0: [t[0], t[1], t[2], m.relief.normal],
                 map1: [t[3], t[4], t[5], m.relief.occlusion],

@@ -109,7 +109,7 @@ describe("the other materials", () => {
     it("write what their kind has", () => {
         expect(written(Mat.points({ size: 3, sizeAttenuation: false })).out).toEqual([5, 1 << 10, null, null, 0, null, 3, 0]);
         expect(written(Mat.lineDashed({ color: "#111", dashSize: 2 })).out).toEqual([6, 1 << 11, "#111", null, 0, null, 2, null, null]);
-        expect(written(Mat.sprite({ map: "a.png" })).out).toEqual([7, 0, null, null, 0, null, 1, 0, 1, 0, 0, -0, 1, 0, 4, 1, 1, 16, 0]);
+        expect(written(Mat.sprite({ map: "a.png", rotation: 30 })).out).toEqual([7, 0, null, null, 0, null, 30, 1, 0, 1, 0, 0, -0, 1, 0, 4, 1, 1, 16, 0]);
         expect(written(Mat.normal({ flat: true })).out).toEqual([3, 8, null, null, 0, null]);
     });
 

@@ -1,66 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { Env, Graphics2D, Graphics3D, Mat, Scene3D, type EnvironmentData3D, type Material3D } from "@motionscript/core";
-import { NativeRenderer } from "../index.js";
+import { Env, Mat, type EnvironmentData3D } from "@motionscript/core";
+import { adapter, flat, grey, lab, NORMALS, type Rgb } from "./lab.js";
 
 /** What environments light: measured on a sphere that fills the canvas, seen straight on without perspective. */
-
-/** The page's side, from the renderer's source; see gpu.test.ts. */
-const source = (path: string) => import(/* @vite-ignore */ new URL(`../../../renderer/web/src/${path}`, import.meta.url).href);
-const { WgpuBackend } = (await source("backend-wgpu.ts")) as { WgpuBackend: new () => { attach(renderer: unknown, memory: unknown, width: number, height: number): void; sync(doc: unknown): void; readPixels(): Promise<Uint8Array> } };
-const { WgpuRenderContext } = (await source("adapter/context.ts")) as { WgpuRenderContext: new (width: number, height: number, measure: () => { width: number; height: number }) => { readonly doc: unknown; execute(callback: () => void): void; draw(g: Graphics2D): void } };
-
-const adapter = (() => {
-    try {
-        NativeRenderer.create(1, 1).free();
-        return true;
-    } catch {
-        return false;
-    }
-})();
-
-type Rgb = [number, number, number];
-interface Panorama { width: number; height: number; data: Uint16Array; sun?: { direction: Rgb; color: Rgb } }
-
-const SIZE = 96;
-const linear = (v: number) => (v <= 0.04045 * 255 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
-const HALF: Record<number, number> = { 0: 0, 0.25: 0x3400, 0.5: 0x3800, 1: 0x3c00 };
-
-/** A panorama of one colour, in values a half float has a short name for. */
-const flat = (rgb: Rgb, sun?: Panorama["sun"]): Panorama => ({ width: 8, height: 4, data: Uint16Array.from({ length: 128 }, (_, i) => (i % 4 === 3 ? 0x3c00 : HALF[rgb[i % 4]!]!)), sun });
-
-function lab() {
-    const renderer = NativeRenderer.create(SIZE, SIZE);
-    const backend = new WgpuBackend();
-    backend.attach(renderer, renderer.memory, SIZE, SIZE);
-    const ctx = new WgpuRenderContext(SIZE, SIZE, () => ({ width: 0, height: 0 }));
-    /** The linear colour of a sphere of `material` where it faces each of `normals`. */
-    const lit = async (environment: EnvironmentData3D, material: Material3D, normals: readonly Rgb[], pictures: Record<string, Panorama> = {}): Promise<Rgb[]> => {
-        const scene = new Scene3D()
-            .orthographic({ position: [0, 0, 10], target: [0, 0, 0], frustumHeight: 2 })
-            .tone({ mapping: "none" })
-            .environment(environment)
-            .draw(new Graphics3D().sphere({ radius: 1, segments: 256, material }));
-        ctx.execute(() => ctx.draw(new Graphics2D().rect({ width: SIZE, height: SIZE }).fill(scene)));
-        for (const image of (ctx.doc as { images: Array<{ scene3d?: unknown; links3d?: unknown }> }).images) {
-            if (image.scene3d) image.links3d = { panorama: (e: EnvironmentData3D) => pictures[String(e.src)] ?? null };
-        }
-        backend.sync(ctx.doc);
-        const px = await backend.readPixels();
-        return normals.map(([x, y]) => {
-            const at = (Math.floor((0.5 - y / 2) * SIZE) * SIZE + Math.floor((0.5 + x / 2) * SIZE)) * 4;
-            return [linear(px[at]!), linear(px[at + 1]!), linear(px[at + 2]!)];
-        });
-    };
-    return { lit, free: () => renderer.free() };
-}
-
-/** Normals through pixel centres, over the side of the sphere that is seen. */
-const NORMALS: Rgb[] = [-40, -28, -14, 0, 14, 28, 40].flatMap((i) => [-40, -28, -14, 0, 14, 28, 40].map((j): Rgb => {
-    const x = (i + 0.5) / (SIZE / 2), y = (j + 0.5) / (SIZE / 2);
-    return [x, y, Math.sqrt(Math.max(0, 1 - x * x - y * y))];
-})).filter(([, , z]) => z > 0.3);
-
-const grey = (v: number) => Env.shader(`fn sky(dir: vec3f) -> vec3f { return vec3f(${v}); }`);
 
 describe.skipIf(!adapter)("an environment", () => {
     it("keeps a white sphere in even light evenly white, at every roughness", { timeout: 60_000 }, async () => {

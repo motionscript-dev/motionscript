@@ -53,7 +53,9 @@ fn vs_main(v: VsIn) -> VsOut {
         if (!has(F_SIZE_ATTENUATION) && frame.camera.w < 0.5) {
             scale = scale * -mv.z;
         }
-        mv = vec4<f32>(mv.xy + v.position.xy * scale, mv.z, mv.w);
+        let corner = v.position.xy * scale;
+        let turn = vec2<f32>(cos(draw.pbr.w), sin(draw.pbr.w));
+        mv = vec4<f32>(mv.xy + vec2<f32>(corner.x * turn.x - corner.y * turn.y, corner.x * turn.y + corner.y * turn.x), mv.z, mv.w);
         world = vec4<f32>((model * vec4<f32>(0.0, 0.0, 0.0, 1.0)).xyz, 1.0);
     } else {
         world = model * vec4<f32>(position, 1.0);
