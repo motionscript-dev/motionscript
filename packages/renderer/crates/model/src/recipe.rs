@@ -425,6 +425,10 @@ impl Steps<'_> {
             return 0;
         };
         self.names.get(t.as_str()).copied().unwrap_or_else(|| {
+            // Looking for the nearest of thousands of names takes a while, and this one wouldn't be told.
+            if f.r.issues.len() >= MOST_ISSUES {
+                return 0;
+            }
             let near = nearest(t, names_in_order(self.all)).map_or(String::new(), |n| format!("; did you mean `{n}`?"));
             f.fail(format!("`{key}` is \"{t}\", but there is no such step{near}"));
             0

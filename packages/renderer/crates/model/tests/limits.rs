@@ -49,6 +49,12 @@ fn a_small_recipe_never_takes_much() {
     let named = each(20, |i| format!(r#""s{i}":{{"op":"sphere","radius":1,"segments":[1000,900],"faces":{{"side":"x"}}}}"#));
     assert_eq!(told("b", &named), ("12 triangles".into(), 0));
 
+    // Two million names to look for the nearest of.
+    let missing = each(2_000, |i| format!(r#""m{i}":{{"op":"union","of":[{}]}}"#, vec![r#""missing""#; 1_000].join(",")));
+    let started = std::time::Instant::now();
+    assert!(told("b", &missing).0.contains("there is no such step"));
+    assert!(started.elapsed().as_secs() < 10);
+
     let surfaces = "`r`: too many surfaces meet";
     let shapes = "`r`: too many shapes to lay out";
     let stack = |count: u32| format!(r#""r":{{"op":"array","of":"b","count":{count},"step":[0,0,0.00001]}}"#);
