@@ -135,17 +135,19 @@ const loadThreeRuntime: LoadTask = async () => {
 
 /**
  * The 3D runtime, warmed before the first frame, what `extend` draws and what
- * the state's `post` passes, `environment` and `fog` read: pass the `extend` your render hands
+ * the state's `post` passes, `environment`, `fog` and `shadows` ask for: pass the `extend` your render hands
  * {@link draw}, so its textures, models and surfaces load before a frame needs
  * them, as a 3D child's own drawing does.
  */
-export function load(loader: Loader, extend?: (scene: Scene3D) => void, s?: Pick<ViewState, "post"> & Partial<Pick<ViewState, "environment" | "fog">>): void {
+export function load(loader: Loader, extend?: (scene: Scene3D) => void, s?: Pick<ViewState, "post"> & Partial<Pick<ViewState, "environment" | "fog" | "shadows">>): void {
     loader.task("three:runtime", loadThreeRuntime);
     const post = postData(s?.post);
     const sky = environmentData(s?.environment);
     const air = s?.fog && fogData(s.fog, 0, 0);
-    if (!extend && post.length === 0 && !sky && !air) return;
+    const shadows = s && "shadows" in s ? (resolveShadows3D(s.shadows) ?? { enabled: false }) : null;
+    if (!extend && post.length === 0 && !sky && !air && !shadows) return;
     const scene = new Scene3D();
+    if (shadows) scene.shadows(shadows);
     if (post.length > 0) scene.post(post);
     extend?.(scene);
     if (sky && scene.environmentDescriptor() === null) scene.environment(sky);
