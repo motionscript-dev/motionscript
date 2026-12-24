@@ -232,7 +232,7 @@ Canvas3D({
 | `intensity` | `number` | `10` | How bright it is, where `1` is the white of a page. `0` is a black flag, which draws a dark edge on glass and metal |
 | `softness` | `number` | `0.2` | How much of the panel fades out toward its edge, `0` to `1` |
 
-An upright surface seen from above mirrors what is below the horizon, so a panel meant to show on a bottle or a can reaches down there. The studio is infinitely far away, like any environment. While no light in `lights` casts, its two brightest panels do, so things stand on shadows of their own.
+An upright surface seen from above mirrors what is below the horizon, so a panel meant to show on a bottle or a can reaches down there. The studio is infinitely far away, like any environment. While no light in `lights` casts, the panel that lights the ground most does, so things stand on a shadow of their own.
 
 ### A sky's sun
 
@@ -299,7 +299,7 @@ Canvas3D({ shadows: 'off' })
 | `'medium'` (the default) | 2048 | As soft as the light's `size` makes them | 21 MB |
 | `'high'` | 4096 | The same, with finer detail | 85 MB |
 
-A `sun`, a `lamp` and a `spot` cast unless they say `shadow: false`. Where none does, the studio's two brightest panels cast.
+A `sun`, a `lamp` and a `spot` cast unless they say `shadow: false`. Where none does, the studio panel that lights the ground most casts.
 
 **`size` is how soft a shadow is.** A shadow is sharp where a thing touches the ground and softer the farther it falls, and a wider light softens it sooner. A sun's `size` is how wide it looks, in degrees: `0.53` is the real sun, `2` the default, and `10` a sun behind thin cloud. A lamp's or a spot's is the width of the bulb in metres (`0.1`). `0` keeps every edge sharp.
 

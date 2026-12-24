@@ -204,9 +204,10 @@ Every scene then goes through the same passes, in linear light until the last.
   `distance` ends it.
 - Soft boxes on lit surfaces only, as diffuse light: the clipped polygon form factor. They have no highlight and cast no
   shadow yet.
-- **A studio's own shadows.** Where no light of the scene casts, the two panels of its studio that light the ground most
-  are lights of kind 6 after the scene's (`lights::studio`), which shade nothing: the environment has their light, so
-  `studio_shade` takes away the part of it a panel gives where its shadow falls. `frame.places.w` counts them.
+- **A studio's own shadows.** Where no light of the scene casts, the panel of its studio that lights the ground most is a
+  light of kind 6 after the scene's (`lights::studio`), which shades nothing: the environment has its light, so
+  `studio_shade` takes away the part of it the panel gives where its shadow falls. `frame.places.w` counts them: one, or
+  two while one studio becomes another. A second one of the same studio cost 6 ms at 1080p in `real-product`.
 - **Depth of field** (`fs_dof`) is the camera's. `CameraDesc::blur` is the thin lens: half its circle of confusion over
   the sensor's height, `f/N · f/(s − f) / 2h`, for each `|d − s|/d`. A preview blurs the lit frame by that before the
   other effects, to 6% of the picture's height at most; a sampled frame is drawn through points of the lens instead

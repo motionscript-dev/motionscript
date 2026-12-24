@@ -31,12 +31,11 @@ fn casts(l: &Light) -> bool {
     l.shadow != Casts::No && strength(l) > 0.0 && matches!(l.kind, LightKind::Directional | LightKind::Spot | LightKind::Point | LightKind::Studio)
 }
 
-/// How many of a studio's panels cast a shadow.
-const STUDIO_SHADOWS: usize = 2;
-/// How far to each side one is taken to reach, in degrees: wider, a shadow would hardly show.
-const WIDEST_PANEL: f32 = 18.0;
+/// How far to each side a panel is taken to reach, in degrees: wider, its shadow would hardly show, and in grain.
+const WIDEST_PANEL: f32 = 14.0;
 
-/// The panels of the scene's studio that light it most, where nothing else casts a shadow.
+/// The panel that lights the ground most, of each studio around the scene, where nothing else casts a shadow. More of them
+/// cost as much again each and make an upright thing gloomy. One each, so that a shadow fades as one studio becomes another.
 pub(super) fn studio(scene: &Scene) -> Vec<Light> {
     if scene.lights.iter().any(casts) {
         return Vec::new();
@@ -44,6 +43,7 @@ pub(super) fn studio(scene: &Scene) -> Vec<Light> {
     let mut out: Vec<Light> = Vec::new();
     for e in &scene.settings.environments {
         let EnvSource::Studio(s) = &e.source else { continue };
+        let first = out.len();
         for p in &s.panels {
             let away = p.position.length();
             let to = (e.rotation * p.position).normalize_or_zero();
@@ -70,9 +70,9 @@ pub(super) fn studio(scene: &Scene) -> Vec<Light> {
                 half_height: Vec3::ZERO,
             });
         }
+        out[first..].sort_by(|a, b| (strength(b) * b.position.y).total_cmp(&(strength(a) * a.position.y)));
+        out.truncate(first + 1);
     }
-    out.sort_by(|a, b| (strength(b) * b.position.y).total_cmp(&(strength(a) * a.position.y)));
-    out.truncate(STUDIO_SHADOWS);
     out
 }
 
