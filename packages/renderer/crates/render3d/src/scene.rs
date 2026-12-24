@@ -326,7 +326,7 @@ pub struct Light {
     /// Linear. A lamp's or a spot's is its light on what faces it from one unit away, a sun's, a sky's and an even light's
     /// that on anything, all times π (what a white surface sends back is a π-th of it); a rectangle's is its radiance.
     pub color: Vec3,
-    /// How far off a lamp or a spot is as strong as it says, squared.
+    /// How far off a lamp or a spot is as strong as it says, squared; what a rectangle's radiance is that much more by.
     pub measured: f32,
     pub ground: Vec3,
     pub position: Vec3,
@@ -335,7 +335,7 @@ pub struct Light {
     pub angle: f32,
     pub penumbra: f32,
     pub shadow: Casts,
-    /// How wide it is: a sun's angle in degrees, a lamp's or a spot's in the scene's units.
+    /// How wide it is: a sun's angle in degrees, any other's in the scene's units.
     pub size: f32,
     /// Area light: half extents along the light's world X and Y (three's
     /// `halfWidth`/`halfHeight`, rotation only).
@@ -1132,11 +1132,12 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                 let facing = look_rotation(at, to, Vec3::Y);
                 let (width, height) = (width * unit, height * unit);
                 let away = at.distance(to);
+                let shown = 1.0 / rectangle_share(width, height, away).max(1e-7);
                 let (scale, measured) = match kind {
                     LightKind::Point => (std::f32::consts::PI * unit * unit, unit * unit),
                     LightKind::Spot => (std::f32::consts::PI * away * away, away * away),
                     // As much as a white surface at the target sends back, facing its middle.
-                    LightKind::Area => (1.0 / rectangle_share(width, height, away).max(1e-7), 1.0),
+                    LightKind::Area => (shown, shown),
                     _ => (std::f32::consts::PI, 1.0),
                 };
                 scene.lights.push(Light {
@@ -1150,7 +1151,12 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     angle: angle.to_radians(),
                     penumbra,
                     shadow: if casts { Casts::Asked } else { Casts::No },
-                    size: size.max(0.0) * if kind == LightKind::Directional { 1.0 } else { unit },
+                    size: match kind {
+                        LightKind::Directional => size.max(0.0),
+                        // As wide as a disk with as much light.
+                        LightKind::Area => 2.0 * (width * height * std::f32::consts::FRAC_1_PI).max(0.0).sqrt(),
+                        _ => size.max(0.0) * unit,
+                    },
                     half_width: facing * Vec3::new(width * 0.5, 0.0, 0.0),
                     half_height: facing * Vec3::new(0.0, height * 0.5, 0.0),
                 });

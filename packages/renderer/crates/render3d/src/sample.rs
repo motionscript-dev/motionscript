@@ -77,6 +77,14 @@ impl Sample3D {
         position + radius * facing.map_or_else(|| self.ball(), |way| self.across(way))
     }
 
+    /// The part of a soft box this sample's shadow is cast from: `position` is its middle, and the rest half its sides.
+    pub fn panel(&self, position: Vec3, half_width: Vec3, half_height: Vec3) -> Vec3 {
+        if !self.active {
+            return position;
+        }
+        position + half_width * self.light[0] + half_height * self.light[1]
+    }
+
     /// A point on the unit disk that faces `way`.
     fn across(&self, way: Vec3) -> Vec3 {
         let (side, up) = way.any_orthonormal_pair();

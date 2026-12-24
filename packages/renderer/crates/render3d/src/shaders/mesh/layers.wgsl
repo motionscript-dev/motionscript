@@ -41,6 +41,13 @@ fn v_neubelt(dot_nv: f32, dot_nl: f32) -> f32 {
     return saturate(1.0 / (4.0 * (dot_nl + dot_nv - dot_nl * dot_nv)));
 }
 
+// Adds what a sheen sends back of a light, and says what that leaves for the layers under it.
+fn under_sheen_light(irr: vec3<f32>, l: vec3<f32>, v: vec3<f32>, n: vec3<f32>) -> f32 {
+    let roughness = draw.sheen.w;
+    g_sheen_light = g_sheen_light + irr * brdf_sheen(l, v, n, draw.sheen.rgb, roughness);
+    return 1.0 - max3(draw.sheen.rgb) * max(ibl_sheen(n, v, roughness), ibl_sheen(n, l, roughness));
+}
+
 fn brdf_sheen(l: vec3<f32>, v: vec3<f32>, n: vec3<f32>, color: vec3<f32>, roughness: f32) -> vec3<f32> {
     let h = normalize(l + v);
     let dot_nl = saturate(dot(n, l));

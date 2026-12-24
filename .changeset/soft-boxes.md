@@ -1,0 +1,12 @@
+---
+"@motionscript/core": minor
+"@motionscript/sdk": minor
+"@motionscript/renderer": minor
+"@motionscript/renderer-native": minor
+---
+
+A `softBox` light shows as a rectangle in whatever shines, as in a product photo: crisp in polished metal, glass and lacquer, spreading as the surface gets rougher. It lights toon materials, WGSL surfaces, fog and volumes too, and takes up its true share of light where part of it is under a surface's horizon.
+
+**Breaking:** a `softBox` casts a shadow, as soft as it is large. Set `shadow: false` for one that doesn't, as a fill. `lightTo` takes its `width` and `height`.
+
+A lamp close to what it lights casts a whole shadow in a preview, where it was a pale disc before. A lamp whose `distance` ends before it reaches anything no longer takes one of the four places for lights that cast. Scenes where some surfaces stand behind others draw faster on Apple and phone GPUs.

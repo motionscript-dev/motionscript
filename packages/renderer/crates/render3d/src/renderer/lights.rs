@@ -12,7 +12,7 @@ pub(super) struct Lighting {
     /// The shadow maps, in the order of the texture's layers.
     pub(super) layers: Vec<Layer>,
     pub(super) ambient: Vec3,
-    /// The light a shader means by the main one: the strongest sun, else the strongest lamp or spot.
+    /// The light a shader means by the main one: the strongest sun, else the strongest lamp, spot or soft box.
     pub(super) main: Option<usize>,
     /// What a light asked for and didn't get.
     pub(super) issues: Vec<String>,
@@ -28,7 +28,7 @@ fn strength(l: &Light) -> f32 {
 }
 
 fn casts(l: &Light) -> bool {
-    l.shadow != Casts::No && strength(l) > 0.0 && matches!(l.kind, LightKind::Directional | LightKind::Spot | LightKind::Point | LightKind::Studio)
+    l.shadow != Casts::No && strength(l) > 0.0 && !matches!(l.kind, LightKind::Ambient | LightKind::Hemisphere)
 }
 
 /// How far to each side a panel is taken to reach, in degrees: wider, its shadow would hardly show, and in grain.
@@ -98,7 +98,7 @@ impl Lighting {
             of
         };
         let all = |kinds: &[LightKind]| (0..lit.len()).filter(|i| kinds.contains(&lit[*i].kind)).collect::<Vec<_>>();
-        let main = strongest(all(&[LightKind::Directional])).first().or(strongest(all(&[LightKind::Point, LightKind::Spot])).first()).copied();
+        let main = strongest(all(&[LightKind::Directional])).first().or(strongest(all(&[LightKind::Point, LightKind::Spot, LightKind::Area])).first()).copied();
 
         // Who asked for a shadow comes before who has one by default, and the stronger before the weaker.
         let mut casting = strongest(casting(scene, studio).iter().map(|(i, _)| *i).collect());
@@ -121,6 +121,10 @@ impl Lighting {
                 let spread = (l.size * 0.5).to_radians().clamp(0.0, 0.7);
                 let to_light = sample.sun(to_light, spread);
                 (0.0, to_light, if to_light == Vec3::ZERO { Vec::new() } else { shadows::sun(stage, i, to_light, if soft { spread } else { 0.0 }) })
+            } else if l.kind == LightKind::Area {
+                let at = sample.panel(l.position, l.half_width, l.half_height);
+                let maps = shadows::panel(stage, i, at, if soft { [l.half_width, l.half_height] } else { [l.half_width, l.half_height].map(|v| v * 1e-6) }, to_light);
+                (1.0, at, maps)
             } else {
                 let cone = (l.kind == LightKind::Spot).then_some((to_light, l.angle));
                 let radius = (l.size * 0.5).max(0.0);

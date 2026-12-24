@@ -19,6 +19,8 @@ pub(super) struct Plan<'a> {
     /// The opaque scene's depth and normals come first.
     pub(super) prepass: bool,
     pub(super) shadows: bool,
+    /// A soft box is among the lights.
+    pub(super) areas: bool,
     /// Some of the colour is a display colour already, and there is a tone curve to keep off it.
     pub(super) marks: bool,
     /// Where the layers array holds each picture. A pass draws into a later layer than any it reads.
@@ -29,7 +31,7 @@ pub(super) struct Plan<'a> {
 }
 
 impl<'a> Plan<'a> {
-    pub(super) fn new(settings: &'a Settings, draws: &Draws, mirror: Option<Mirror>, programs: &Programs3D, sampled: bool, span: Option<f32>, eye: &Eye, looks: f32, (w, h): (u32, u32)) -> Plan<'a> {
+    pub(super) fn new(settings: &'a Settings, draws: &Draws, mirror: Option<Mirror>, programs: &Programs3D, sampled: bool, areas: bool, span: Option<f32>, eye: &Eye, looks: f32, (w, h): (u32, u32)) -> Plan<'a> {
         let occlusion = settings.post.iter().find_map(|p| match p {
             PostDesc::Ssao { radius, intensity } if !(*radius <= 0.0) && *intensity > 0.0 && mip_levels(w, h) > 1 => {
                 // A twentieth of what the picture is high where the camera looks.
@@ -81,6 +83,7 @@ impl<'a> Plan<'a> {
             late_depth,
             prepass: occlusion.is_some() || ssr.is_some() || draws.uses & user_programs::USES_DEPTH != 0,
             shadows: settings.shadows,
+            areas,
             marks: settings.tone as u32 != 0 && draws.marked(settings.fog > 0),
             indirect,
             mirrored,
@@ -99,6 +102,8 @@ impl<'a> Plan<'a> {
             (background, does::BACKGROUND),
             (self.shadows, does::SHADOWS),
             (!self.shadows, does::UNSHADOWED),
+            (self.areas, does::AREAS),
+            (!self.areas, does::NO_AREAS),
         ]
         .iter()
         .fold(0, |all, (on, bit)| if *on { all | bit } else { all })

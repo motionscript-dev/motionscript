@@ -27,6 +27,15 @@ fn holds(b: (Vec3, Vec3), world: &Mat4, p: Vec3) -> bool {
     p.cmpge(b.0).all() && p.cmple(b.1).all()
 }
 
+/// Whether what is inside the box lies on a soft box's front: the panel itself, drawn.
+fn shows(b: (Vec3, Vec3), world: &Mat4, l: &Light) -> bool {
+    let (lo, hi) = boxed(b, world);
+    l.kind == LightKind::Area && l.position.distance(l.position.clamp(lo, hi)) < l.size * 0.1 && {
+        let back = (l.position - l.target).normalize_or_zero();
+        shadows::corners(b.0, b.1).iter().all(|c| (world.transform_point3(*c) - l.position).dot(back).abs() < l.size * 0.1)
+    }
+}
+
 /// Whether nothing gets out of `shape` from the point `q` in it, -1 to 1 along each side of its box. False where that takes
 /// more to tell.
 fn closes(shape: &ShapeDesc, q: Vec3) -> bool {
@@ -49,7 +58,7 @@ impl Renderer3D {
         // Only what is lit can be in a shadow.
         let receives = |d: &Draw| d.receive_shadow && d.materials.iter().any(|m| m.visible && matches!(m.kind, MaterialKind::Lit | MaterialKind::Toon | MaterialKind::Shadow | MaterialKind::User));
         let grounds: Vec<(usize, (Vec3, Vec3))> = placed.iter().enumerate().filter(|(_, r)| receives(&scene.draws[r.draw])).filter_map(|(i, r)| Some((i, r.within?))).collect();
-        let lamps: Vec<(u32, Vec3)> = lights::casting(scene, &[]).into_iter().filter(|(_, l)| l.kind != LightKind::Directional).map(|(i, l)| (1 << i, l.position)).collect();
+        let lamps: Vec<(u32, &Light)> = lights::casting(scene, &[]).into_iter().filter(|(_, l)| l.kind != LightKind::Directional).map(|(i, l)| (1 << i, l)).collect();
         let eye = shot.position();
 
         let mut out = Vec::new();
@@ -99,7 +108,7 @@ impl Renderer3D {
 
             r.spares.clear();
             if d.indirect.is_none() && d.particles.is_none() {
-                let within = |w: &Mat4| lamps.iter().filter(|(_, p)| holds(own, w, *p)).fold(0, |all, (bit, _)| all | bit);
+                let within = |w: &Mat4| lamps.iter().filter(|(_, l)| holds(own, w, l.position) || shows(own, w, l)).fold(0, |all, (bit, _)| all | bit);
                 if r.stops.contains(&Stops::Outside) {
                     r.spares = r.instances.iter().enumerate().map(|(k, w)| (k as u32, within(w))).filter(|s| s.1 != 0).collect();
                 }
@@ -114,7 +123,7 @@ impl Renderer3D {
                     let (middle, half) = ((own.0 + own.1) * 0.5, ((own.1 - own.0) * 0.5).max(Vec3::splat(1e-12)));
                     let hides = |w: &Mat4| {
                         !holds(own, w, eye)
-                            && lamps.iter().any(|(_, p)| holds(own, w, *p) && closes(shape, (w.inverse().transform_point3(*p) - middle) / half))
+                            && lamps.iter().any(|(_, l)| holds(own, w, l.position) && closes(shape, (w.inverse().transform_point3(l.position) - middle) / half))
                             && !grounds.iter().any(|(k, (lo, hi))| *k != i && holds(own, w, (*lo + *hi) * 0.5))
                     };
                     if r.instances.iter().any(hides) {

@@ -75,6 +75,9 @@ describe("what a renderer compiles for a scene", () => {
         expect(looksOf3D(scene)).toEqual([{ kind: "frame", fog: true, reflections: true, background: true, shadows: true }]);
         expect(looksOf3D(new Scene3D().shadows().ground(true))).toEqual([{ kind: "frame", shadows: true }, { kind: "mesh", material: { type: "shadow" } }]);
         expect(looksOf3D(new Scene3D())).toEqual([]);
+        const lights = (...types: ("softBox" | "lamp")[]) => looksOf3D(types.reduce((s, type) => s.light({ type }), new Scene3D()));
+        expect(lights("lamp", "softBox")).toEqual([{ kind: "frame", softBoxes: true }]);
+        expect(lights("lamp")).toEqual([{ kind: "frame", softBoxes: false }]);
     });
 
     it("keeps `polygonOffset` to a few steps, whole numbers up to 8 among them", () => {

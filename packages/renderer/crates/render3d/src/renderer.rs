@@ -13,7 +13,7 @@
 //! fill under the scene is the background).
 
 use crate::charts;
-use crate::dfg::DFG_LUT;
+use crate::dfg::{AREA_TABLES, DFG_LUT};
 use crate::geometry::{self, Group, MeshData};
 use crate::passes::{Passes, Present};
 use crate::record::{PassTime, Recorder, Timers};
@@ -417,7 +417,7 @@ impl Renderer3D {
         let users = self.user_draws(&mut draws);
         let mirror = Mirror::choose(&mut draws, &mut self.issues);
         let looks = scene.camera.as_ref().map(|c| c.distance).filter(|d| *d > 0.0).unwrap_or(span.unwrap_or(5.0));
-        let plan = Plan::new(settings, &draws, mirror, programs, self.sample.active, span, &eye, looks, (width, height));
+        let plan = Plan::new(settings, &draws, mirror, programs, self.sample.active, scene.lights.iter().any(|l| l.kind == LightKind::Area), span, &eye, looks, (width, height));
 
         self.shared.learn(plan.does(background));
 
@@ -451,7 +451,7 @@ impl Renderer3D {
         let shadow = self.shadow_maps.as_ref().unwrap().view.clone();
         let sh = self.shared.clone();
         let standins = self.frame_group_for(&self.frame_buf, &sh.no_shadow, &sh.no_layers, &sh.far, &sky);
-        let f = Frame { draws: &draws, users: &users, standins, shadows: plan.shadows };
+        let f = Frame { draws: &draws, users: &users, standins, shadows: plan.shadows, areas: plan.areas };
 
         self.draw_shadow_maps(encoder, &f, &lighting.layers, &mut stats);
         if let (Some(m), Some(layer)) = (&plan.mirror, plan.mirrored) {

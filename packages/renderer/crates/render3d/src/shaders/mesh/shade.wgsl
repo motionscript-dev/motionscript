@@ -12,7 +12,7 @@ fn fs_marked(in: VsOut, @builtin(front_facing) front: bool) -> Shaded {
 
 fn shade_fragment(in: VsOut, front: bool) -> Shaded {
     let kind = draw.flags.x;
-    if (kind != 4u && dot(frame.clip_plane.xyz, in.world_pos) < frame.clip_plane.w) {
+    if (CUTS && kind != 4u && dot(frame.clip_plane.xyz, in.world_pos) < frame.clip_plane.w) {
         discard;
     }
     if (REFLECTIONS && frame.reflections.w > 0.0 && kind != 4u) {
@@ -37,7 +37,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
     let view_n = (frame.view * vec4<f32>(n, 0.0)).xyz;
     let dxy = max(abs(dpdx(view_n)), abs(dpdy(view_n)));
     let geometry_roughness = max(max(dxy.x, dxy.y), dxy.z);
-    if (diffuse.a < draw.pbr.z) {
+    if (CUTS && diffuse.a < draw.pbr.z) {
         discard;
     }
 
@@ -128,6 +128,49 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         let coat = draw.layer0.x;
         let coat_roughness = min(max(draw.layer0.y, 0.0525) + geometry_roughness, 1.0);
         var coat_direct = vec3<f32>(0.0);
+        let dfg_v = dfg(m.roughness, saturate(dot(n, v)));
+
+        if (AREA && kind == 1u) {
+            // Soft boxes by themselves: a GPU has few registers to spare beside the other lights.
+            let lobe = highlight_of(n, v, m);
+            var coat_lobe: Lobe;
+            if (LAYERED && coat > 0.0) {
+                coat_lobe = lobe_of(coat_n, v, coat_roughness, PLASTIC, vec4<f32>(0.0));
+            }
+            for (var i = 0u; i < MAX_LIGHTS; i = i + 1u) {
+                if (i >= light_count) {
+                    break;
+                }
+                let light = frame.lights[i];
+                if (light.info.x != 5.0) {
+                    continue;
+                }
+                let shows = panel_shows(light, in.world_pos, n) || (LAYERED && coat > 0.0 && panel_shows(light, in.world_pos, coat_n));
+                var color = light.color.rgb;
+                if (SHADOWS && shadows_on && light.info.y >= 0.0) {
+                    // Part of it is over a surface's horizon where its middle isn't.
+                    color = color * pixel_shadow(i32(light.info.y), in.world_pos, n, in.clip.xy, true, shows);
+                }
+                if (shows) {
+                    let shares = shares_of(light, in.world_pos, n, lobe.space);
+                    let l = direction_of(shares.flux);
+                    var irr = color * (PI * saturate(dot(shares.flux, n)));
+                    var highlight = color * shares.shown * sent_by(lobe, m);
+                    if (LAYERED && coat > 0.0) {
+                        coat_direct = coat_direct + color * (shares_of(light, in.world_pos, coat_n, coat_lobe.space).shown * coat_lobe.sent.y);
+                    }
+                    // @maps
+                    if (LAYERED && feat(G_SHEEN)) {
+                        let under = under_sheen_light(irr, l, v, n);
+                        irr = irr * under;
+                        highlight = highlight * under;
+                    }
+                    // @end
+                    direct_specular = direct_specular + highlight + irr * brdf_multiscatter(saturate(dot(n, l)), dfg_v, m);
+                    direct_diffuse = direct_diffuse + irr * RECIPROCAL_PI * m.diffuse_contribution;
+                }
+            }
+        }
 
         for (var i = 0u; i < MAX_LIGHTS; i = i + 1u) {
             if (i >= light_count) {
@@ -140,20 +183,17 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
                 irradiance = irradiance + mix(light.ground.rgb, light.color.rgb, w);
                 continue;
             }
-            if (lk == 5u) {
-                if (kind == 1u) {
-                    let a = area_light(light, n, v, in.world_pos, m);
-                    direct_diffuse = direct_diffuse + light.color.rgb * m.diffuse_contribution * a.diffuse;
-                    direct_specular = direct_specular + light.color.rgb * a.specular;
-                }
+            if (AREA && lk == 5u && kind == 1u) {
                 continue;
             }
+            let slot = i32(light.info.y);
             let incident = incident_light(light, in.world_pos);
             let l = incident.direction;
             var color = incident.color;
-            let slot = i32(light.info.y);
+            var seen = 1.0;
             if (SHADOWS && shadows_on && slot >= 0) {
-                color = color * pixel_shadow(slot, in.world_pos, n, in.clip.xy, kind == 5u, any(color != vec3<f32>(0.0)));
+                seen = pixel_shadow(slot, in.world_pos, n, in.clip.xy, kind == 5u, any(color != vec3<f32>(0.0)));
+                color = color * seen;
             }
             let dot_nl = saturate(dot(n, l));
             var irr = dot_nl * color;
@@ -163,13 +203,10 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
                 }
                 // @maps
                 if (LAYERED && feat(G_SHEEN)) {
-                    // The light the sheen reflects is not there for the layers under it.
-                    let sr = draw.sheen.w;
-                    g_sheen_light = g_sheen_light + irr * brdf_sheen(l, v, n, draw.sheen.rgb, sr);
-                    irr = irr * (1.0 - max3(draw.sheen.rgb) * max(ibl_sheen(n, v, sr), ibl_sheen(n, l, sr)));
+                    irr = irr * under_sheen_light(irr, l, v, n);
                 }
                 // @end
-                direct_specular = direct_specular + irr * brdf_ggx_multiscatter(l, v, n, m);
+                direct_specular = direct_specular + irr * (brdf_ggx(l, v, n, m) + brdf_multiscatter(saturate(dot(n, l)), dfg_v, m));
                 direct_diffuse = direct_diffuse + irr * RECIPROCAL_PI * m.diffuse_contribution;
             } else {
                 // The ramp's red from dark to bright, or two bands, their edge anti-aliased by fwidth.
@@ -321,7 +358,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
                 }
                 let slot = i32(frame.lights[i].info.y);
                 if (SHADOWS && slot >= 0) {
-                    shadow_mask = shadow_mask * pixel_shadow(slot, in.world_pos, n, in.clip.xy, false, true);
+                    shadow_mask = shadow_mask * pixel_shadow(slot, in.world_pos, n, in.clip.xy, frame.lights[i].info.x == 5.0, true);
                 }
             }
         }

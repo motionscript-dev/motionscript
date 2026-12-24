@@ -103,10 +103,26 @@ fn known(lit: f32) -> Found {
     return out;
 }
 
-// A lamp off the map's axis looks longer on it, away from the middle: which way, and by how much; and that taken back.
+// How many times as long as wide a panel is that a map stands along; 1 for any other light.
+fn stretch(layer: i32, sun: bool) -> f32 {
+    return select(max(frame.shadow_layers[layer].blend.z - 1.0, 1.0), 1.0, sun || !AREA);
+}
+
+// The most the short side of a lamp's blur has room for on its map. A sun's map has room for all that anything known to it blurs.
+fn widest_blur(layer: i32, sun: bool) -> f32 {
+    return select(frame.shadow_layers[layer].reach.z / stretch(layer, sun), 1e9, sun);
+}
+
+// A lamp off the map's axis looks longer on it, away from the middle: which way, and by how much; and that taken back. A panel
+// looks the same all over its map: as much longer than wide as it is.
 fn lamp_shape(layer: i32, at: vec2<f32>, size: f32, sun: bool) -> vec4<f32> {
     if (sun) {
         return vec4<f32>(0.0);
+    }
+    let panel = frame.shadow_layers[layer].blend.xyz;
+    if (AREA && panel.z > 1.5) {
+        let long = panel.z - 1.0;
+        return vec4<f32>(panel.xy, long - 1.0, 1.0 / long - 1.0);
     }
     let off = (at - size * 0.5) * frame.shadow_layers[layer].reach.w;
     let q = max(dot(off, off), 1e-8);
@@ -174,7 +190,8 @@ fn seek(layer: i32, size: f32, filtering: f32, sun: bool, on_map: vec4<f32>, l: 
     }
 
     // As far as anything could blur here, going by what is nearest to the light around; then around no farther than that.
-    var most = select(min(at.z * reach.x, reach.z), 0.0, filtering == SHARP);
+    let long = stretch(layer, sun);
+    var most = select(min(at.z * reach.x * long, reach.z), 0.0, filtering == SHARP);
     for (var i = 0; i < 4 && most > 2.0; i = i + 1) {
         let level = clamp(i32(ceil(log2(most + 2.0))), 2, levels - 1);
         let square = f32(1 << u32(level));
@@ -188,7 +205,7 @@ fn seek(layer: i32, size: f32, filtering: f32, sun: bool, on_map: vec4<f32>, l: 
             return known(0.0);
         }
         let before = most;
-        most = min(max(at.z - near, 0.0) * reach.x, most);
+        most = min(max(at.z - near, 0.0) * reach.x * long, most);
         if (most < 4.0 && near >= plane - STEP) {
             // As good as sharp: what little hides within the plane's own tilt blurs no wider.
             most = 0.0;
@@ -201,6 +218,7 @@ fn seek(layer: i32, size: f32, filtering: f32, sun: bool, on_map: vec4<f32>, l: 
     if (max(most, widest) <= 2.0) {
         return known(sharp_shadow(layer, size, at, slope, slack));
     }
+    most = most / long;
     let shape = lamp_shape(layer, at.xy, size, sun);
     // The average of what blocks the light, looked for in squares a sixteenth of the way across or less.
     let level = clamp(i32(log2(most * 0.125)), 0, levels - 1);
@@ -228,7 +246,8 @@ fn seek(layer: i32, size: f32, filtering: f32, sun: bool, on_map: vec4<f32>, l: 
         }
         let x = (vec4<f32>(a.x, b.x, c.x, d.x) + 0.5) * square - at.x;
         let y = (vec4<f32>(a.y, b.y, c.y, d.y) + 0.5) * square - at.y;
-        let blur = (at.z - z) * reach.x;
+        // No wider than was looked: what stands close to a lamp would blur past its map.
+        let blur = min((at.z - z) * reach.x, vec4<f32>(widest_blur(layer, sun)));
         let off = (shape.x * x + shape.y * y) * shape.w;
         let ox = x + shape.x * off;
         let oy = y + shape.y * off;
@@ -248,14 +267,15 @@ fn seek(layer: i32, size: f32, filtering: f32, sun: bool, on_map: vec4<f32>, l: 
 // is a blur at all. `looks`, `front` and `aside` are the point's own, or what more of them say.
 fn sampled(f: Found, layer: i32, size: f32, sun: bool, looks: vec4<f32>, front: f32, aside: f32, turned: mat2x2<f32>) -> vec4<f32> {
     let deep = 1.0 / max(frame.shadow_layers[layer].reach.x, 1e-6);
+    let long = stretch(layer, sun);
     // Near and far things may block the light together. Two widths, and how many are the wider, have these three averages.
     let average = looks.yzw / max(looks.x, 0.25);
     let blur = average.x;
     let spread = sqrt(max(average.y - blur * blur, 0.0));
     let lean = (average.z - 3.0 * blur * average.y + 2.0 * blur * blur * blur) / max(spread * spread * spread, 1e-6);
     let odds = clamp(0.5 - 0.5 * lean / sqrt(4.0 + lean * lean), 0.02, 0.98);
-    let wider = max(blur + spread * sqrt((1.0 - odds) / odds), f.widest);
-    if (wider <= 2.0) {
+    let wider = max(min(blur + spread * sqrt((1.0 - odds) / odds), widest_blur(layer, sun)), f.widest);
+    if (wider * long <= 2.0) {
         return vec4<f32>(sharp_shadow(layer, size, f.at, f.slope, f.slack), 0.0, 0.0, 0.0);
     }
     let steep = (abs(f.slope.x) + abs(f.slope.y)) * 0.75;
@@ -378,6 +398,10 @@ fn part(t: Toward, i: i32, left: f32, size: f32, world: vec3<f32>, turned: mat2x
     var share = select(left, 0.0, far > 0.5 * size);
     if (i < t.count - 1) {
         share = left * blend.z * (1.0 - smoothstep(blend.x, blend.y, far));
+    }
+    if (AREA && blend.z > 1.5) {
+        // Not all a soft box shines on is on its map.
+        share = share * (1.0 - smoothstep(0.46, 0.5, far / size));
     }
     if (share <= 0.004) {
         return Part(0.0, known(1.0));

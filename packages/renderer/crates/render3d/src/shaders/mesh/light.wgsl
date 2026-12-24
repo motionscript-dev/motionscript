@@ -6,11 +6,16 @@ struct Incident {
     color: vec3<f32>,
 };
 
-// A sun's, point light's or spot's light at `p`, before shadows.
+// A light other than an even one or a sky's at `p`, before shadows: a soft box's is all of its light there, from where most of it
+// comes.
 fn incident_light(light: LightU, p: vec3<f32>) -> Incident {
     let kind = u32(light.info.x);
     if (kind == 2u || kind == 6u) {
         return Incident(light.position.xyz, light.color.rgb);
+    }
+    if (AREA && kind == 5u) {
+        let from_panel = panel_light(light, p);
+        return Incident(from_panel.xyz, light.color.rgb * (PI * from_panel.w));
     }
     let to = light.position.xyz - p;
     let d = length(to);
@@ -63,15 +68,12 @@ fn ground_light(p: vec3<f32>, n: vec3<f32>, pixel: vec2<f32>) -> f32 {
         var seen = 1.0;
         if (kind == 1u) {
             own = luminance(mix(light.ground.rgb, light.color.rgb, 0.5 * dot(n, light.position.xyz) + 0.5)) * RECIPROCAL_PI;
-        } else if (kind == 5u) {
-            var m: Material;
-            own = luminance(light.color.rgb) * area_light(light, n, n, p, m).diffuse;
         } else {
             let incident = incident_light(light, p);
             own = luminance(incident.color) * saturate(dot(n, incident.direction)) * RECIPROCAL_PI;
             let slot = i32(light.info.y);
             if (SHADOWS && slot >= 0) {
-                seen = pixel_shadow(slot, p, n, pixel, false, own > 0.0);
+                seen = pixel_shadow(slot, p, n, pixel, kind == 5u, own > 0.0);
             }
         }
         all = all + own;

@@ -12,7 +12,7 @@ struct Prepass {
 fn fs_prepass(in: VsOut, @builtin(front_facing) front: bool) -> Prepass {
     var diffuse = base_color(in);
     var facing = geometry_normal(in, front);
-    if (diffuse.a < draw.pbr.z) {
+    if (CUTS && diffuse.a < draw.pbr.z) {
         discard;
     }
     facing = (frame.view * vec4<f32>(facing, 0.0)).xyz;

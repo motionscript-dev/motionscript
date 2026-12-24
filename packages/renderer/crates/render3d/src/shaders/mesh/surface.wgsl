@@ -18,7 +18,7 @@ fn base_color(in: VsOut) -> vec4<f32> {
         }
     }
     // @end
-    if (has(F_DASHED)) {
+    if (CUTS && has(F_DASHED)) {
         // linedashed.glsl: mod(vLineDistance, dashSize + gapSize) > dashSize.
         let total = draw.layer1.z + draw.layer1.w;
         let d = in.off_true - total * floor(in.off_true / total);
