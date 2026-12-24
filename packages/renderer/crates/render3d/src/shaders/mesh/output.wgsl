@@ -27,7 +27,7 @@ struct Shaded {
 // already stands in for: below 1 for glass with nothing behind it.
 fn finish(light: vec3<f32>, alpha: f32, through: f32) -> Shaded {
     // A colour extrapolated past a sliver's edge can be negative, and one such pixel would spread through mips and bloom.
-    let rgb = mix(clamp(light, vec3<f32>(0.0), vec3<f32>(60000.0)), frame.fog.rgb, fog_here);
+    let rgb = clamp(light, vec3<f32>(0.0), vec3<f32>(60000.0)) * (1.0 - fog_here) + frame.fog.rgb * (fog_here * through);
     if (has(F_STRAIGHT)) {
         return Shaded(vec4<f32>(saturate(rgb), alpha * mirror_keep), vec4<f32>(0.0));
     }

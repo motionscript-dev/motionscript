@@ -11,6 +11,11 @@ pub fn flat_plane(world: Mat4, bounds: Option<(Vec3, Vec3)>, eye: Vec3) -> Optio
     if size[k] > size[(k + 1) % 3].min(size[(k + 2) % 3]) * 0.1 {
         return None;
     }
+    face(world, (lo, hi), k, eye)
+}
+
+/// The side of a mesh's box toward `eye` across its axis `k`, as (normal, offset).
+fn face(world: Mat4, (lo, hi): (Vec3, Vec3), k: usize, eye: Vec3) -> Option<[f32; 4]> {
     let axis = Vec3::AXES[k];
     let normal = (Mat3::from_mat4(world).inverse().transpose() * axis).normalize_or_zero();
     if normal == Vec3::ZERO {
@@ -19,8 +24,31 @@ pub fn flat_plane(world: Mat4, bounds: Option<(Vec3, Vec3)>, eye: Vec3) -> Optio
     let center = (lo + hi) * 0.5;
     let side = if normal.dot(eye - world.transform_point3(center)) >= 0.0 { 1.0 } else { -1.0 };
     let n = normal * side;
-    let p = world.transform_point3(center + axis * (size[k] * 0.5 * side));
+    let p = world.transform_point3(center + axis * ((hi - lo)[k] * 0.5 * side));
     Some([n.x, n.y, n.z, n.dot(p)])
+}
+
+/// Where one mesh stands: the box around it, and the sides of its own box toward the eye.
+pub(super) struct Stand {
+    lo: Vec3,
+    hi: Vec3,
+    faces: [Option<[f32; 4]>; 3],
+}
+
+impl Stand {
+    pub(super) fn new(world: Mat4, bounds: (Vec3, Vec3), eye: Vec3) -> Stand {
+        let center = world.transform_point3((bounds.0 + bounds.1) * 0.5);
+        let half = Mat3::from_mat4(world);
+        let half = Mat3::from_cols(half.x_axis.abs(), half.y_axis.abs(), half.z_axis.abs()) * ((bounds.1 - bounds.0) * 0.5);
+        Stand { lo: center - half, hi: center + half, faces: [0, 1, 2].map(|k| face(world, bounds, k, eye)) }
+    }
+
+    /// Whether a side of one may lie in a side of the other, where depth can't tell them apart.
+    pub(super) fn flush(&self, other: &Stand) -> bool {
+        self.lo.cmple(other.hi + 1e-3).all()
+            && other.lo.cmple(self.hi + 1e-3).all()
+            && self.faces.iter().flatten().any(|a| other.faces.iter().flatten().any(|b| same_plane(*a, *b)))
+    }
 }
 
 /// Whether two (normal, offset) planes are one, either way round.

@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { Env, Fog, Graphics2D, Graphics3D, Post, Scene3D, type CameraData3D } from "@motionscript/core";
+import { Env, Fog, Graphics2D, Graphics3D, Mat, Post, Scene3D, type CameraData3D } from "@motionscript/core";
 import { decodeImage, encodePng, NativeRenderer } from "../index.js";
 
 /**
@@ -179,12 +179,34 @@ describe.skipIf(!adapter)("NativeRenderer under the page's WgpuBackend", () => {
     });
 });
 
+const SW = 256;
+const SH = 160;
+const SHOT: CameraData3D = { type: "perspective", position: [0, 1.4, 7], target: [0, 0.3, 0], fov: 40 };
+
+/** One renderer drawing 3D scenes over a page. */
+function canvas(page?: string) {
+    const renderer = NativeRenderer.create(SW, SH);
+    const backend = new WgpuBackend();
+    backend.attach(renderer, renderer.memory, SW, SH);
+    const ctx = new WgpuRenderContext(SW, SH, () => ({ width: 0, height: 0 }));
+    /** `shift`: the projection moved by that many texels, as an averaged frame's subframes move it by parts of one. */
+    const draw = (scene: Scene3D, shift?: [number, number]) => {
+        ctx.execute(() => {
+            if (page) ctx.draw(new Graphics2D().rect({ width: SW, height: SH }).fill(page));
+            ctx.draw(new Graphics2D().rect({ width: SW, height: SH }).fill(scene));
+        });
+        for (const image of (ctx.doc as { images: Array<{ scene3d?: unknown; sample3d?: number[] }> }).images) {
+            if (image.scene3d) image.sample3d = shift && [...shift, 0, 0, 0, 0];
+        }
+        backend.sync(ctx.doc);
+        return backend.readPixels();
+    };
+    return { draw, free: () => renderer.free() };
+}
+
 describe.skipIf(!adapter)("a 3D scene through a camera that is not its document's shot", () => {
     afterAll(() => NativeRenderer.releaseDevice());
 
-    const SW = 256;
-    const SH = 160;
-    const SHOT: CameraData3D = { type: "perspective", position: [0, 1.4, 7], target: [0, 0.3, 0], fov: 40 };
     const FREE: CameraData3D = { type: "perspective", position: [-5, 3.2, 3.5], target: [0.4, 0, 0], fov: 55 };
 
     /** A sky, air, contact shadows, a shadow map, glass and a glossy floor: a pass of every kind that goes back from a pixel to the scene. */
@@ -200,22 +222,9 @@ describe.skipIf(!adapter)("a 3D scene through a camera that is not its document'
             .box({ width: 1.2, height: 1.2, depth: 1.2, position: [-1.4, 0, 0], rotation: [0, 30, 0], fill: "#c9432f", roughness: 0.8 })
             .sphere({ radius: 0.8, position: [1.3, 0.1, 0.4], fill: "#ffffff", roughness: 0.1, transmission: 1, thickness: 0.4 } as never));
 
-    function canvas() {
-        const renderer = NativeRenderer.create(SW, SH);
-        const backend = new WgpuBackend();
-        backend.attach(renderer, renderer.memory, SW, SH);
-        const ctx = new WgpuRenderContext(SW, SH, () => ({ width: 0, height: 0 }));
-        /** `shift`: the projection moved by that many texels, as an averaged frame's subframes move it by parts of one. */
-        const draw = (scene: Scene3D, shift?: [number, number]) => {
-            ctx.execute(() => ctx.draw(new Graphics2D().rect({ width: SW, height: SH }).fill(scene)));
-            for (const image of (ctx.doc as { images: Array<{ scene3d?: unknown; sample3d?: number[] }> }).images) {
-                if (image.scene3d) image.sample3d = shift && [...shift, 0, 0, 0, 0];
-            }
-            backend.sync(ctx.doc);
-            return backend.readPixels();
-        };
-        const shoot = (camera: CameraData3D, shift?: [number, number]) => draw(stage(camera), shift);
-        return { draw, shoot, free: () => renderer.free() };
+    function studio() {
+        const { draw, free } = canvas();
+        return { shoot: (camera: CameraData3D, shift?: [number, number]) => draw(stage(camera), shift), free };
     }
 
     const difference = (a: Uint8Array, b: Uint8Array, [dx, dy]: [number, number] = [0, 0]) => {
@@ -229,12 +238,12 @@ describe.skipIf(!adapter)("a 3D scene through a camera that is not its document'
     };
 
     it("draws what a new canvas would, and leaves nothing behind for the shot", { timeout: 60_000 }, async () => {
-        const one = canvas();
+        const one = studio();
         const shot = await one.shoot(SHOT);
         const free = await one.shoot(FREE);
         const again = await one.shoot(SHOT);
         one.free();
-        const other = canvas();
+        const other = studio();
         const fresh = await other.shoot(FREE);
         other.free();
         expect(difference(shot, free)).toBeGreaterThan(5);
@@ -243,7 +252,7 @@ describe.skipIf(!adapter)("a 3D scene through a camera that is not its document'
     });
 
     it("draws the same picture, moved, through an off-center projection", { timeout: 60_000 }, async () => {
-        const one = canvas();
+        const one = studio();
         const centered = await one.shoot(FREE);
         const moved = await one.shoot(FREE, [12, 8]);
         one.free();
@@ -268,6 +277,90 @@ describe.skipIf(!adapter)("a 3D scene through a camera that is not its document'
             expect(shown(cropped)).toBeGreaterThanOrEqual(least);
             if (!least) expect(shown(cropped)).toBe(0);
         }
+        one.free();
+    });
+});
+
+describe.skipIf(!adapter)("light a 3D surface gets from the scene around it", () => {
+    afterAll(() => NativeRenderer.releaseDevice());
+
+    const pixel = (px: Uint8Array, x: number, y: number) => [...px.subarray((y * SW + x) * 4, (y * SW + x) * 4 + 3)];
+    const apart = (a: Uint8Array, b: Uint8Array) => a.reduce((n, v, i) => Math.max(n, Math.abs(v - b[i])), 0);
+
+    /** Overlays, stacked and coplanar things among glossy ones, at random. */
+    function pile(random: () => number, post: unknown[]) {
+        const pick = <T,>(...of: T[]) => of[Math.floor(random() * of.length)];
+        const g = new Graphics3D().plane({ width: 9, height: 9, rotation: [-90, 0, 0], position: [0, -0.8, 0], material: Mat.standard({ color: "#8a8f96", roughness: 0.2 }) });
+        for (let i = 0; i < 9; i++) {
+            const overlay = random() < 0.35;
+            const material = Mat.standard({
+                color: pick("#c9432f", "#2f6fc9", "#35b06a", "#e0b040"),
+                roughness: pick(0.1, 0.3, 0.95),
+                ...(overlay && pick<object>({ depthWrite: false }, { depthTest: false }, { depthTest: false, depthWrite: false })),
+                ...(random() < 0.12 && { blend: "additive" }),
+            } as never);
+            const place = { material, renderOrder: pick(0, 0, 0, 1, 2), position: [pick(-1.5, -0.5, 0.5, 1.5), pick(-0.5, 0.2, 0.9), pick(-1, 0, 1)] as [number, number, number] };
+            // Cards that face the camera share planes, and the same card lands on another now and then.
+            if (random() < 0.5) g.plane({ width: 1.6, height: 1.2, ...place } as never);
+            else g.box({ width: 1, height: 1, depth: 1, ...place } as never);
+        }
+        return new Scene3D().camera({ ...SHOT, position: [0, 0.3, 7] }).tone({ mapping: "none" }).post(post as never).light({ type: "ambient", intensity: 1.5 }).light({ type: "directional", intensity: 2 }, { position: [2, 5, 4] }).draw(g);
+    }
+
+    it("leaves a scene as it was where reflections are too faint to see", { timeout: 60_000 }, async () => {
+        const one = canvas();
+        // 395: two boxes with one front.
+        for (const seed of [...Array.from({ length: 60 }, (_, i) => i + 1), 395]) {
+            const random = () => {
+                let s = seed * 7919;
+                return () => ((s = (s * 48271) % 2147483647) / 2147483647);
+            };
+            const plain = await one.draw(pile(random(), []));
+            const faint = await one.draw(pile(random(), [Post.ssr({ strength: 1e-6 })]));
+            expect(apart(plain, faint), `pile ${seed}`).toBeLessThanOrEqual(1);
+        }
+        one.free();
+    });
+
+    it("keeps what a mirror or a traced reflection shows out of the occlusion", { timeout: 60_000 }, async () => {
+        const one = canvas();
+        const corner = (post: unknown[], mirror?: number) => new Scene3D()
+            .camera({ type: "perspective", position: [0, 1.6, 6], target: [0, 0.4, 0], fov: 40 })
+            .environment(Env.shader("fn sky(dir: vec3f) -> vec3f { return vec3f(1.2); }"))
+            .tone({ mapping: "none" })
+            .post(post as never)
+            .draw(new Graphics3D()
+                .plane({ width: 12, height: 12, rotation: [-90, 0, 0], material: Mat.standard({ color: "#808080", metalness: 1, roughness: 0.15, mirror } as never) })
+                .box({ width: 1.6, height: 1.6, depth: 1.6, position: [0, 0.8, 0], material: Mat.standard({ color: "#ff7a1a", roughness: 1 }) }));
+        const ssao = Post.ssao({ radius: 0.8 });
+        for (const [name, post, mirror] of [["ssr", [Post.ssr()], undefined], ["mirror", [], 1]] as const) {
+            const open = await one.draw(corner([...post], mirror));
+            const occluded = await one.draw(corner([ssao, ...post], mirror));
+            let least = 1;
+            // The floor in front of the box, from where they touch.
+            for (let y = 103; y < 150; y++) for (let x = 100; x < 156; x++) {
+                const [a, b] = [pixel(open, x, y), pixel(occluded, x, y)];
+                for (let c = 0; c < 3; c++) if (a[c] > 40) least = Math.min(least, b[c] / a[c]);
+            }
+            expect(least, name).toBeGreaterThan(0.4);
+        }
+        one.free();
+    });
+
+    it("fogs clear glass only as far as it covers the page", { timeout: 60_000 }, async () => {
+        const one = canvas("#305070");
+        const ball = (fog: string | null, intensity: number) => {
+            const scene = new Scene3D().camera(SHOT).tone({ mapping: "none" }).light({ type: "directional", intensity }, { position: [1, 3, 6] })
+                .draw(new Graphics3D().sphere({ radius: 1.2, position: [0, 0.3, 0], material: Mat.physical({ color: "#ffffff", roughness: 0.25, transmission: 1 } as never) }));
+            return one.draw(fog ? scene.fog(Fog.exp({ color: fog, density: 0.12 })) : scene);
+        };
+        const light = (px: Uint8Array) => px.reduce((sum, v, i) => (i % 4 === 1 ? sum + v - 0x50 : sum), 0);
+        // Unlit and with nothing behind it, it isn't there.
+        expect(pixel(await ball("#ffffff", 0), SW / 2, SH / 2)).toEqual([0x30, 0x50, 0x70]);
+        const [white, black] = [await ball("#ffffff", 3), await ball("#000000", 3)];
+        expect(light(black)).toBeGreaterThan(1000);
+        // Its highlight is light of its own, which white fog cannot darken.
+        expect(light(white)).toBeGreaterThanOrEqual(light(black));
         one.free();
     });
 });

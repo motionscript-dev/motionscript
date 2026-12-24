@@ -11,19 +11,19 @@ fn mirror_at(frag: vec2<f32>, bend: vec2<f32>, roughness: f32) -> vec4<f32> {
     return layer_bicubic(frame.places.y, uv, log2(max(frame.viewport.x, frame.viewport.y)) * saturate(roughness));
 }
 
-// What the environment's `env` along `reflect(-v, n)` gives way to: this surface's mirror, or the traced scene. `tilt`
-// is how far the normal leans off the geometry's, in view space, which bends where a mirror is read.
-fn reflected(env: vec3<f32>, p: vec3<f32>, frag: vec2<f32>, n: vec3<f32>, v: vec3<f32>, tilt: vec2<f32>, base_roughness: f32, roughness: f32) -> vec3<f32> {
+// The scene along `reflect(-v, n)`, premultiplied by how much of the environment it takes the place of: this surface's
+// mirror, or what a ray finds. `tilt` is how far the normal leans off the geometry's, in view space, which bends where a
+// mirror is read.
+fn reflected(p: vec3<f32>, frag: vec2<f32>, n: vec3<f32>, v: vec3<f32>, tilt: vec2<f32>, base_roughness: f32, roughness: f32) -> vec4<f32> {
     let mirror = draw.layer1.z;
     if (mirror > 0.0) {
-        let seen = mirror_at(frag, vec2<f32>(tilt.x, -tilt.y) * 0.1, base_roughness);
-        return mix(env, seen.rgb + env * (1.0 - seen.a), mirror);
+        return mirror_at(frag, vec2<f32>(tilt.x, -tilt.y) * 0.1, base_roughness) * mirror;
     }
     if (frame.reflections.x > 0.0) {
         let traced = trace_reflection(p, reflect(-v, n), v, roughness, frag);
-        return mix(env, traced.rgb, traced.a * frame.reflections.z);
+        return vec4<f32>(traced.rgb, 1.0) * (traced.a * frame.reflections.z);
     }
-    return env;
+    return vec4<f32>(0.0);
 }
 
 fn screen_of(c: vec4<f32>) -> vec2<f32> {

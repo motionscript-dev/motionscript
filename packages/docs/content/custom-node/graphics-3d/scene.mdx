@@ -306,7 +306,7 @@ A pass is plain data, so a document can hold one: `post: [{ type: 'bloom', stren
 | `ssr` | `strength` (`1`), `reach` (the scene's size), `thickness` (2% of `reach`) | Screen-space reflections on glossy standard and physical surfaces. `reach` is how far a reflection looks, `thickness` how deep a surface is taken to be behind what the camera sees of it |
 | `shader` | `source`, `uniforms`, `textures`, `buffers` | A pass of your own, in WGSL. See [Shaders](./shaders#post-passes) |
 
-`ssr` is not a pass over the finished picture: each glossy surface traces its reflection while it is shaded, so it keeps its own roughness and Fresnel, and its place in the list does not matter. It reflects only what is on screen and opaque, falls back to the environment at the edges, and draws the scene's opaque objects once more to have something to reflect. A flat floor reflects better with [`mirror`](./materials#reflections), which sees off-screen too.
+`ssr` is not a pass over the finished picture: each glossy surface traces its reflection while it is shaded, so it keeps its own roughness and Fresnel, and its place in the list does not matter. It reflects only what is on screen and opaque, falls back to the environment at the edges, and draws the glossy objects once more over the finished scene, which is what they reflect. A flat floor reflects better with [`mirror`](./materials#reflections), which sees off-screen too.
 
 The chain is short on purpose. What belongs in it is what needs the depth buffer, object ids, or HDR radiance before tone mapping. Vignette, grain, grading and blur are the `Canvas3D`'s ordinary 2D `effects`, over the composited result. There is no `fxaa` or `smaa`: the viewport's own `antialias` multisamples the 3D pass.
 

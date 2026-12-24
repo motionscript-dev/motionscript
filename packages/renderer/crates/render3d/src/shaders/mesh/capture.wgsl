@@ -53,5 +53,5 @@ fn layer_bicubic(layer: f32, uv: vec2<f32>, lod: f32) -> vec4<f32> {
 // clear one leaves the scene as it was.
 fn behind(c: vec4<f32>) -> vec4<f32> {
     let f = min(fog_here, 0.999);
-    return vec4<f32>((c.rgb - frame.fog.rgb * f) / (1.0 - f), c.a);
+    return vec4<f32>((c.rgb - frame.fog.rgb * f * c.a) / (1.0 - f), c.a);
 }

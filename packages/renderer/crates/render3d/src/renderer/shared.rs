@@ -3,7 +3,7 @@
 use super::*;
 
 /// GPU state every [`Renderer3D`] on one device can share: shader modules,
-/// bind group and pipeline layouts, pipelines (per target format), the DFG
+/// bind group and pipeline layouts, pipelines, the DFG
 /// LUT and samplers. [`Shared3D::get`] returns the device's live one, so
 /// renderers built with [`Renderer3D::with_shared`] compile each pipeline
 /// once; it is freed with the last renderer that holds it.
