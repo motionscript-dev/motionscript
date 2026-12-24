@@ -1,5 +1,6 @@
 //! More triangles where a step needs them. A side is cut the same way for both its triangles, so nothing opens.
 
+use super::Job;
 use super::surface::Surface;
 use crate::fast::{FastMap, sort_ids};
 use crate::math::*;
@@ -80,7 +81,7 @@ pub fn split(points: &mut Vec<D3>, tris: &mut Vec<[u32; 3]>, facets: &mut Vec<u3
 }
 
 /// Cuts a surface along planes across an axis, at these heights in order.
-pub fn slice(s: &Surface, axis: usize, at: &[f64], eps: f64) -> Result<Surface, String> {
+pub fn slice(s: &Surface, axis: usize, at: &[f64], eps: f64, job: &mut Job) -> Result<Surface, String> {
     // Where a corner lies: 2 i + 1 on plane i, 2 i between planes i - 1 and i.
     let spot = |p: &D3| {
         let i = at.partition_point(|h| *h < p[axis] - eps);
@@ -94,6 +95,7 @@ pub fn slice(s: &Surface, axis: usize, at: &[f64], eps: f64) -> Result<Surface, 
     if made > MOST {
         return Err(format!("it would need about {made} triangles, and the most is {MOST}; bend or twist a simpler shape, or by less"));
     }
+    job.take(made as u64, 60, 950)?;
     let mut points = s.body.points.clone();
     let mut cuts: FastMap<(u32, u32, usize), u32> = FastMap::default();
     let (mut tris, mut facets) = (Vec::with_capacity(made), Vec::with_capacity(made));

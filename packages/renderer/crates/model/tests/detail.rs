@@ -77,8 +77,8 @@ fn sound(m: &Mesh) -> Result<(), String> {
     if open > 0 {
         return Err(format!("{open} open edges"));
     }
-    if m.normals.iter().any(|n| (n.iter().map(|v| v * v).sum::<f32>() - 1.0).abs() > 1e-3) || m.uvs.iter().flatten().any(|v| !v.is_finite()) {
-        let i = m.normals.iter().position(|n| (n.iter().map(|v| v * v).sum::<f32>() - 1.0).abs() > 1e-3);
+    if m.normals.iter().any(|n| !((n.iter().map(|v| v * v).sum::<f32>() - 1.0).abs() <= 1e-3)) || m.uvs.iter().flatten().any(|v| !v.is_finite()) {
+        let i = m.normals.iter().position(|n| !((n.iter().map(|v| v * v).sum::<f32>() - 1.0).abs() <= 1e-3));
         return Err(format!("a bad normal or uv, {:?}", i.map(|i| (m.normals[i], m.positions[i]))));
     }
     Ok(())
@@ -201,7 +201,7 @@ fn step(kind: u32, f: u32, seed: u64) -> Result<(), String> {
     let b = match made(&then(&text, &how)) {
         Ok(b) => b,
         // Said to be impossible, with what to do about it.
-        Err(e) if e.contains("the inside of the bend") => return Ok(()),
+        Err(e) if e.contains("the inside of the bend") || e.contains("walls this thick") => return Ok(()),
         Err(e) => return Err(e + "\n  " + &how),
     };
     let after = Tris::of(&b.mesh);
@@ -222,7 +222,9 @@ fn step(kind: u32, f: u32, seed: u64) -> Result<(), String> {
             let short = (0..3).map(|k| hi[k] - lo[k]).fold(f64::MAX, f64::min);
             (-volume, volume * f64::max(1.5, field("angle").abs().to_radians() * far / short))
         }
-        6 => (-0.04 * volume, 0.04 * volume),
+        // A flat side is turned in slices of 5 degrees, each two triangles. Per side that is off by a twelfth of its area
+        // times its width times the angle.
+        6 => (-area * size * 0.0873 / 12.0, area * size * 0.0873 / 12.0),
         7 => (-0.9 * volume, 1.3 * volume),
         8 => (-1.7 * area * field("amount"), 1.7 * area * field("amount")),
         _ => (-area * field("error"), area * field("error")),
@@ -400,6 +402,29 @@ fn a_new_hollow_that_meets_an_old_one() {
     for t in [0.06, 0.1, 0.14] {
         assert!((of(t) - right(t)).abs() < 1e-5, "{t}: {} and not {}", of(t), right(t));
     }
+}
+
+/// A sliver of a shell, all folds, whose strips the exact solver gives up on.
+#[test]
+fn strips_that_cant_be_cut_are_left_out() {
+    let b = made(r#"{"v":1,"root":"root",
+        "nodes":{"a":{"op":"sphere","radius":[1.1,0.68,0.81],"segments":[12,6],"startAngle":20,"sweep":126,"latitudeSweep":78,"part":"a"},"b":{"op":"torus","radius":0.83,"thickness":0.33,"segments":[6,3],"position":[-0.76,0.61,0.74],"rotation":[270, 180, 180]},"both":{"op":"union","of":["a","b"]},
+        "d0":{"op":"shell","thickness":0.07907958358010722,"of":"both"},"c0":{"op":"box","width":0.39,"height":0.71,"depth":0.61,"position":[-0.5,0.37,0.62],"rotation":[135, 349, 168]},"e0":{"op":"intersect","of":["d0","c0"]},
+        "d1":{"op":"bevel","width":0.03673746028141139,"segments":3,"profile":0.67,"edges":"convex","of":"e0"},
+        "c1":{"op":"capsule","radius":0.14,"height":0.57,"segments":[8,3],"position":[0.32,0.77,-0.64],"scale":0.64},"e1":{"op":"subtract","from":"d1","cut":["c1"]},"root":{"op":"union","of":["e1"]}}}"#).unwrap();
+    sound(&b.mesh).unwrap();
+    assert_eq!(b.report.fins, 0);
+}
+
+#[test]
+fn a_triangle_without_area_has_a_uv() {
+    let b = made(r#"{"v":1,"root":"last",
+        "nodes":{"last":{"op":"subdivide","levels":1,"sharp":40,"of":"root"},
+        "half":{"op":"box","width":1.3,"height":0.89,"depth":0.66,"cornerRadius":0.1,"position":[-0.25,-0.42,-0.07],"rotation":[180, 0, 90],"scale":0.85},
+        "bite":{"op":"lathe","points":[[0,-0.56],[0.6,-0.56],[0.24,0],[0.61,0.56],[0,0.56]],"segments":7,"position":[-0.52,0.22,-0.05],"rotation":[0, 90, 0]},
+        "cut":{"op":"subtract","from":"half","cut":["bite"]},
+        "both":{"op":"mirror","of":"cut","axis":"z","offset":-0.52,"position":[0.14,0.05,0.17],"rotation":[47, 58, 276],"mirror":"x"},"again":{"op":"mirror","of":"both","axis":"x","join":false},"root":{"op":"union","of":["again"]}}}"#).unwrap();
+    sound(&b.mesh).unwrap();
 }
 
 #[test]

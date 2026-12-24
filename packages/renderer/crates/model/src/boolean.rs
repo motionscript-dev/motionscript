@@ -72,8 +72,18 @@ pub struct Stats {
 pub struct Limits {
     /// Of `Stats::work`: some three seconds natively. A building of 185,000 triangles takes a sixth of it.
     pub work: u64,
-    /// Bytes one boolean may fill, roughly.
+    /// Bytes one boolean or detail step may fill, roughly. What a detail step leaves is taken off it for good.
     pub room: usize,
+}
+
+impl Limits {
+    /// Asks for `work` and `room` for each of so many triangles, before anything is made. Whether there is as much.
+    pub fn take(&mut self, tris: u64, work: u64, room: u64) -> bool {
+        let work = tris * work;
+        let fits = work <= self.work && tris * room <= self.room as u64;
+        self.work -= if fits { work } else { 0 };
+        fits
+    }
 }
 
 /// Bytes a triangle that goes in takes, and a point, whose numerators may be elsewhere.

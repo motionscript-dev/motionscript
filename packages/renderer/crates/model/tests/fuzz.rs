@@ -144,7 +144,7 @@ fn sound(text: &str) -> Result<bool, String> {
     if m.positions.iter().chain(&m.normals).flatten().chain(m.uvs.iter().flatten()).any(|v| !v.is_finite()) {
         return Err("a number that isn't one".into());
     }
-    if m.normals.iter().any(|n| (n.iter().map(|v| v * v).sum::<f32>() - 1.0).abs() > 1e-3) {
+    if m.normals.iter().any(|n| !((n.iter().map(|v| v * v).sum::<f32>() - 1.0).abs() <= 1e-3)) {
         return Err("a normal that isn't a unit long".into());
     }
     Ok(true)

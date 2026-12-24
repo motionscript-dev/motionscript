@@ -63,13 +63,22 @@ impl Mesh {
 
 /// What the recipe wants to know about the finished mesh, and what there is to say about that.
 #[cfg(feature = "boolean")]
-pub fn finish(m: &mut Mesh, recipe: &Recipe) -> Option<Issue> {
+pub fn finish(m: &mut Mesh, recipe: &Recipe, limits: &mut crate::boolean::Limits) -> Result<Option<Issue>, Issue> {
     use crate::detail::wear::{levels, wear};
+    let tris = m.indices.len() as u64 / 3;
+    let mut take = |field: &str, asked: bool, work: u64, room: u64| {
+        if !asked || limits.take(tris, work, room) {
+            return Ok(());
+        }
+        Err(Issue { step: None, message: format!("`{field}` is too much for {tris} triangles, counting the steps before it; use fewer `segments` or a larger `detail`") })
+    };
+    take("wear", recipe.wear.is_some(), 110, 500)?;
+    take("levels", !recipe.levels.is_empty(), 650, 930)?;
     let full = recipe.wear.is_none_or(|r| m.indices.is_empty() || wear(m, r));
     if !recipe.levels.is_empty() && !m.indices.is_empty() {
         levels(m, &recipe.levels);
     }
-    (!full).then(|| Issue { step: None, message: "`wear` is coarser than it could be, as this has many edges for so small a radius; a larger one is finer".into() })
+    Ok((!full).then(|| Issue { step: None, message: "`wear` is coarser than it could be, as this has many edges for so small a radius; a larger one is finer".into() }))
 }
 
 struct Writer<'a> {

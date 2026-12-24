@@ -42,6 +42,13 @@ impl Shaped {
         Shaped { bounds, open: s.open, styles: s.styles, source: s.source, body: OnceCell::from(s.body), drawn: OnceCell::new() }
     }
 
+    /// Bytes it holds, roughly, once it is drawn too.
+    #[cfg(feature = "boolean")]
+    fn room(&self) -> usize {
+        let (corner, body) = (size_of::<D3>() * 2 + size_of::<D2>(), self.body());
+        2 * self.source.positions.len() * corner + body.tris.len() * 28 + body.points.len() * size_of::<D3>() + body.normals.len() * 31
+    }
+
     /// Its vertices as they are drawn. A detail step's facets only say how their triangles look.
     pub fn drawn(&self) -> &Source {
         if self.styles.is_empty() { &self.source } else { self.drawn.get_or_init(|| draw(&self.source, self.body(), self.styles.len())) }
@@ -154,6 +161,9 @@ pub struct Model {
     pub unit: f64,
     pub report: Report,
     pub notes: Vec<Issue>,
+    /// What is left of them for `mesh::finish`.
+    #[cfg(feature = "boolean")]
+    pub limits: crate::boolean::Limits,
 }
 
 impl Model {
@@ -321,7 +331,18 @@ pub fn make(recipe: &Recipe) -> Result<Model, Issue> {
     if pieces.is_empty() {
         m.notes.push(Issue { step: Some(recipe.root().name.clone()), message: "nothing is left of the model; check where its parts are, and for a size, scale or count of 0".into() });
     }
-    Ok(Model { pieces, leaves, shapes: m.shapes, parts: m.parts, faces: m.faces, unit: m.unit, report: m.report, notes: m.notes })
+    Ok(Model {
+        pieces,
+        leaves,
+        shapes: m.shapes,
+        parts: m.parts,
+        faces: m.faces,
+        unit: m.unit,
+        report: m.report,
+        notes: m.notes,
+        #[cfg(feature = "boolean")]
+        limits: m.limits,
+    })
 }
 
 /// Triangles a detail step may make.
@@ -1020,6 +1041,7 @@ mod cutting {
                 return Err(self.issue(step, format!("this makes {} triangles, and the most is {MOST_WORKED}", shaped.body().tris.len())));
             }
             self.left = self.left.checked_sub(shaped.body().tris.len()).ok_or_else(|| self.too_many(step))?;
+            self.limits.room = self.limits.room.saturating_sub(shaped.room());
             self.shapes.push(shaped);
             let out = (self.shapes.len() - 1, frame);
             self.worked.insert((step, space, piece), out);

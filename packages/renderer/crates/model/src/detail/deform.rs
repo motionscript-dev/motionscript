@@ -27,7 +27,7 @@ pub fn deform(how: &Detail, s: Surface, job: &mut Job) -> Result<Surface, String
     };
     let own = Bounds::of(&s.body.points);
     let at = (0..=pieces).map(|i| from + long * i as f64 / pieces as f64).filter(|h| *h > own.lo[axis] + eps && *h < own.hi[axis] - eps);
-    let s = slice(&s, axis, &heights(at.collect(), eps), eps)?;
+    let s = slice(&s, axis, &heights(at.collect(), eps), eps, job)?;
     let e = |i: usize| -> D3 { std::array::from_fn(|k| (k == i) as u8 as f64) };
     // Where a point goes, and what its surroundings turn into.
     let map: Box<dyn Fn(D3) -> (D3, Affine)> = match *how {

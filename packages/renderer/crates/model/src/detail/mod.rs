@@ -273,6 +273,12 @@ mod apply {
             self.scope.faces.iter().find(|f| f.0 == face).map(|f| f.1)
         }
 
+        /// For a step that takes about so much work (as `Limits` counts it) and so many bytes per triangle.
+        pub fn take(&mut self, tris: u64, work: u64, room: u64) -> Result<(), String> {
+            let fits = self.limits.take(tris, work, room);
+            fits.then_some(()).ok_or_else(|| format!("it is too much for {tris} triangles, counting the steps before this one; use fewer `segments` or a larger `detail`"))
+        }
+
         pub fn note(&mut self, text: String) {
             if !self.notes.contains(&text) {
                 self.notes.push(text);
@@ -281,6 +287,17 @@ mod apply {
     }
 
     pub fn apply(how: &Detail, s: Surface, job: &mut Job) -> Result<Surface, String> {
+        // Measured, for the largest things that are allowed. Booleans count what they do besides.
+        let tris = s.body.tris.len() as u64;
+        match how {
+            Detail::Bevel { .. } => job.take(tris, 40, 550)?,
+            Detail::Inset { .. } => job.take(tris, 100, 1100)?,
+            Detail::Solidify { .. } => job.take(tris, 50, 500)?,
+            Detail::Subdivide { levels, .. } => job.take(tris << (2 * levels), 20, 430)?,
+            Detail::Simplify { .. } => job.take(tris, 650, 930)?,
+            // Once it is known how many triangles there will be, or for each try.
+            Detail::Shell { .. } | Detail::Bend { .. } | Detail::Twist { .. } | Detail::Taper { .. } | Detail::Displace(_) => {}
+        }
         match how {
             Detail::Bevel { .. } => bevel::bevel(how, s, job),
             Detail::Inset { width, depth, on, facing } => offset::inset(s, *width, *depth, on, *facing, job),

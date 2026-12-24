@@ -47,6 +47,6 @@ pub fn build(recipe: &str) -> Result<Built, Vec<Issue>> {
     #[allow(unused_mut)]
     let (mut mesh, mut notes) = (mesh::mesh(&model), model.notes);
     #[cfg(feature = "boolean")]
-    notes.extend(mesh::finish(&mut mesh, &recipe));
+    notes.extend(mesh::finish(&mut mesh, &recipe, &mut { model.limits }).map_err(|e| vec![e])?);
     Ok(Built { mesh, hash: recipe.hash, report: model.report, notes })
 }

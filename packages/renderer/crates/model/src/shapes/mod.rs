@@ -330,7 +330,7 @@ impl Source {
         let a = self.positions[c[0]];
         let (e1, e2, d) = (sub(self.positions[c[1]], a), sub(self.positions[c[2]], a), sub(p, a));
         let n = cross(e1, e2);
-        let k = 1.0 / dot(n, n);
+        let k = 1.0 / dot(n, n).max(1e-300);
         let (mut w1, mut w2) = (dot(cross(d, e2), n) * k, dot(cross(e1, d), n) * k);
         if within {
             (w1, w2) = (w1.clamp(0.0, 1.0), w2.clamp(0.0, 1.0));

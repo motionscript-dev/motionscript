@@ -88,7 +88,7 @@ fn family(f: u32) {
         if open > 0 {
             fail(format!("{open} open edges in the mesh\n{text}"));
         }
-        if mesh.normals.iter().any(|n| (n.iter().map(|v| v * v).sum::<f32>() - 1.0).abs() > 1e-3) || mesh.uvs.iter().flatten().any(|v| !v.is_finite()) {
+        if mesh.normals.iter().any(|n| !((n.iter().map(|v| v * v).sum::<f32>() - 1.0).abs() <= 1e-3)) || mesh.uvs.iter().flatten().any(|v| !v.is_finite()) {
             fail("a bad normal or uv".into());
         }
         if mesh.indices.is_empty() {

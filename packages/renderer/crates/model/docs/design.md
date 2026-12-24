@@ -39,7 +39,7 @@ A few lines of JSON can ask for a thousand solids in one place, so what is spent
 
 - Reading counts shapes and triangles, and builds none: copies stay a rule until they are laid out, and which faces a shape has is found on a coarse one.
 - `Room` in `model.rs` counts what laying out makes and compares, over all steps.
-- `Limits` in `boolean.rs`: `work` is shared by all booleans of the model, and `room` is an estimate of the bytes that one of them holds.
+- `Limits` in `boolean.rs`: `work` is shared by all booleans and detail steps of the model, with `wear` and `levels`, and `room` is an estimate of the bytes that one of them holds. A detail step asks for both before it begins, by its triangles (`apply` in `detail/mod.rs`, from measurements), and what it leaves is taken off `room` for good.
 - The finished pieces have 8 million triangles at most.
 
 ## The same everywhere
@@ -55,7 +55,7 @@ A recipe's hash stands for its mesh, so WASM and native must agree on every bit.
 | `wasm` | the separate module, with the plain C entry in `wasm.rs` |
 | `cases` (default) | the seeded recipes, for tests |
 
-The module is built for size, with SIMD (`scripts/model-compare.mjs` has the flags): 289 KB gzipped and not 373, and a third slower. `opt-level=2` with a low limit on inlining is 308 KB and a tenth quicker. Sorting goes through `fast::sort_ids`, since each new kind of sort adds some 5 KB.
+The module is built for size, with SIMD (`scripts/model-compare.mjs` has the flags): 291 KB gzipped and not 373, and a third slower. `opt-level=2` with a low limit on inlining is 308 KB and a tenth quicker. Sorting goes through `fast::sort_ids`, since each new kind of sort adds some 5 KB.
 
 ## Tests
 

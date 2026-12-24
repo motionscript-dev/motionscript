@@ -9,7 +9,7 @@
 use super::net::{NONE, Net, before, next};
 use super::surface::{Corner, Style, Surface};
 use super::{Detail, Job, Turns};
-use crate::boolean::{Expr, evaluate_for};
+use crate::boolean::{Expr, TOO_MANY, evaluate_for};
 use crate::exact::V3;
 use crate::fast::FastMap;
 use crate::math::*;
@@ -156,6 +156,8 @@ fn pass(s: &Surface, asked: &Asked, hollow: bool, job: &mut Job) -> Result<Optio
     let thin = (asked.width * 0.004).max(4.0 * unit_);
     let mut best: Option<(usize, Strips, Solid)> = None;
     let mut bad: Vec<(u32, D3)> = Vec::new();
+    // Networks that can't be cut out of what is there, and why not.
+    let (mut broken, mut why) = (Vec::<u32>::new(), "");
     for attempt in 0..6 {
         // What shows a fin gets narrower there, then nothing there, and at last its whole network goes.
         for (i, r) in p.rings.iter_mut().enumerate().filter(|r| r.1.kept) {
@@ -163,6 +165,9 @@ fn pass(s: &Surface, asked: &Asked, hollow: bool, job: &mut Job) -> Result<Optio
             if bad.iter().any(near) {
                 r.width *= if attempt == 1 { 0.5 } else { 0.0 };
             }
+        }
+        for (i, r) in p.rings.iter_mut().enumerate() {
+            r.width *= if broken.contains(&(p.net_of[i] as u32)) { 0.0 } else { 1.0 };
         }
         if attempt > 0 {
             p.smooth_widths();
@@ -174,14 +179,31 @@ fn pass(s: &Surface, asked: &Asked, hollow: bool, job: &mut Job) -> Result<Optio
             p.tell(job);
             return Ok(Some(s.clone()));
         }
-        let mut of = vec![Expr::Solid(whole.clone())];
-        for (net, tris) in &strips.solids {
-            let solid = strips.solid(*net, tris, base, unit_, !hollow);
-            if !solid.tris.is_empty() {
-                of.push(Expr::Solid(solid));
+        let of: Vec<(u32, Solid)> = strips.solids.iter().map(|(net, tris)| (*net, strips.solid(*net, tris, base, unit_, !hollow))).filter(|s| !s.1.tris.is_empty()).collect();
+        let mut cut = |of: &[(u32, Solid)]| {
+            let all = std::iter::once(&whole).chain(of.iter().map(|s| &s.1)).map(|s| Expr::Solid(s.clone())).collect();
+            evaluate_for(&if hollow { Expr::Union(all) } else { Expr::Subtract(all) }, None, job.limits)
+        };
+        let (solid, stats) = match cut(&of) {
+            Ok(done) => done,
+            Err(e) if e == TOO_MANY => return Err(e.into()),
+            Err(e) => {
+                why = e;
+                let before = broken.len();
+                for one in &of {
+                    match cut(std::slice::from_ref(one)) {
+                        Err(e) if e == TOO_MANY => return Err(e.into()),
+                        Err(_) => broken.push(one.0),
+                        Ok(_) => {}
+                    }
+                }
+                if broken.len() == before {
+                    broken.extend(of.iter().map(|s| s.0));
+                }
+                bad.clear();
+                continue;
             }
-        }
-        let (solid, stats) = evaluate_for(&if hollow { Expr::Union(of) } else { Expr::Subtract(of) }, None, job.limits)?;
+        };
         job.report.booleans += 1;
         job.report.fallbacks += stats.resolved.is_some() as usize;
         job.report.because = stats.resolved.or(job.report.because);
@@ -195,6 +217,9 @@ fn pass(s: &Surface, asked: &Asked, hollow: bool, job: &mut Job) -> Result<Optio
         if n == 0 {
             break;
         }
+    }
+    if best.is_none() {
+        return Err(why.into());
     }
     p.tell(job);
     Ok(best.map(|(fins, strips, solid)| {

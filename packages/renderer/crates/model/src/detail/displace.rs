@@ -75,23 +75,40 @@ fn step(v: f64) -> f64 {
     v * v * (3.0 - 2.0 * v)
 }
 
+/// Bytes a triangle takes, roughly.
+const ROOM: u64 = 500;
+
 pub fn displace(s: Surface, d: &Displace, job: &mut Job) -> Result<Surface, String> {
     let on = job.parts(&d.on);
     let height = |p: D3| {
         let over = |v: f64| if d.fade > 0.0 { step(v / d.fade) } else { (v > 0.0) as u8 as f64 };
         d.above.map_or(1.0, |h| over(p[1] - h)) * d.below.map_or(1.0, |h| over(h - p[1]))
     };
-    // Cut fine enough where it moves.
-    let (mut points, mut tris, mut facets) = (s.body.points.clone(), s.body.tris.clone(), s.body.facets.clone());
     let (low, high) = (d.above.unwrap_or(f64::MIN) - d.detail, d.below.unwrap_or(f64::MAX) + d.detail);
     let asked = |s: &Surface, f: u32| on.is_empty() || s.style_of(f).part.is_some_and(|p| on.contains(&p));
-    let fits = split(&mut points, &mut tris, &mut facets, MOST, &mut |p, f| {
+    let most = MOST.min(job.limits.room / ROOM as usize);
+    let too_many = || Err(format!("with `detail` {} it would need more than {most} triangles, and there is no room for more; make `detail` larger", d.detail));
+    // No triangle with sides that short has more area, so there will be as many at least.
+    let area: f64 = (0..s.body.tris.len())
+        .filter(|t| asked(&s, s.body.facets[*t]))
+        .map(|t| s.corners(t))
+        .filter(|c| c.iter().all(|p| p[1] > low && p[1] < high))
+        .map(|[a, b, c]| 0.5 * len(cross(sub(b, a), sub(c, a))))
+        .sum();
+    if area > 0.434 * d.detail * d.detail * most as f64 {
+        return too_many();
+    }
+    // Cut fine enough where it moves.
+    let (mut points, mut tris, mut facets) = (s.body.points.clone(), s.body.tris.clone(), s.body.facets.clone());
+    let fits = split(&mut points, &mut tris, &mut facets, most, &mut |p, f| {
         let long = (0..3).any(|k| len(sub(p[(k + 1) % 3], p[k])) > d.detail);
         long && p.iter().any(|p| p[1] > low) && p.iter().any(|p| p[1] < high) && asked(&s, f)
     });
     if !fits {
-        return Err(format!("with `detail` {} it would need more than {MOST} triangles; make `detail` larger", d.detail));
+        return too_many();
     }
+    let octaves = (1..d.octaves).take_while(|i| d.size / (1u64 << i) as f64 >= 2.0 * d.detail).count() as u64 + 1;
+    job.take(tris.len() as u64, 60 + octaves * if d.noise == Noise::Cellular { 25 } else { 8 }, ROOM)?;
     let s = s.with(points, tris, facets);
     let n = s.body.points.len();
     let looks: Vec<[Corner; 3]> = (0..s.body.tris.len()).map(|t| s.body.tris[t].map(|v| s.look(t, s.body.points[v as usize]))).collect();
