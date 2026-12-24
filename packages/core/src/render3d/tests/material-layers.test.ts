@@ -102,6 +102,17 @@ describe("lerpMaterialLayers3D", () => {
         expect(lerpMaterialLayers3D([dirt], [wear], 0.5)).toEqual([dirt]);
         expect(lerpMaterialLayers3D([dirt], [wear], 1)).toEqual([wear]);
     });
+
+    it("keeps what is no layer as it is, for the check to tell of", () => {
+        for (const odd of [{ fill: "white" }, null, "wear", { changes: [null] }, { changes: "color" }]) {
+            const wrong = [odd] as unknown as MaterialLayer3D[];
+            for (const [a, b] of [[wrong, [dirt]], [[dirt], wrong], [wrong, [...wrong]], [undefined, wrong]] as const) {
+                const mid = lerpMaterialLayers3D(a, b, 0.5);
+                expect(() => checkMaterialLayers3D(mid)).not.toThrow();
+            }
+        }
+        expect(lerpMaterialLayers3D("wear" as never, [dirt], 0.5)).toBe("wear");
+    });
 });
 
 describe("the material shorthand", () => {
