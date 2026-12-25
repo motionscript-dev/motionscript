@@ -565,7 +565,7 @@
     "star": "shape",
     "hexagon": "shape",
     "triangle": "shape",
-    "geoBorder": "shape",
+    "geoRegion": "shape",
     "geoMap": "shape",
     "barChart": "shape",
     "lineChart": "shape",
@@ -594,8 +594,7 @@
     "smallMolecule": "solid",
     "macroMolecule": "solid",
     "dnaHelix": "solid",
-    "geoGlobe3d": "solid",
-    "geoMap3d": "solid",
+    "geoGlobe": "solid",
     "surfacePlot3d": "solid"
   }
 }

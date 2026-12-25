@@ -17,7 +17,7 @@
 
 **Breaking:** one unit is one metre. What depends on scale (clip planes, fog, occlusion, reflections) follows the scene's size when left out. A stage's `fog` and `environment` are objects with a `type`; the fill lists, `canvas3d.fogNear` and `canvas3d.fogFar` are gone. `params` on geometry, environments, lights and cameras is gone, since nothing read it. An OBJ file is an issue instead of a warning. A document that states what is gone still opens, at any depth: it is left out, the rest is drawn, and `timeline.issues()` names what to write instead. So is a value a light, the camera or the stage can't use, such as `lens: '85mm'` or a `focus` on a node that isn't there. `validateDocument` no longer looks at them.
 
-An `axes3d` keeps the colours it is given: its `tone` is `'none'`, it stands on no ground, and its `distance` is 20. `macroMolecule`, `dnaHelix`, `smallMolecule` and a flat `geoGlobe3d` have `shadow: false`, since they hang in the air.
+An `axes3d` keeps the colours it is given: its `tone` is `'none'`, it stands on no ground, and its `distance` is 20. `macroMolecule`, `dnaHelix` and `smallMolecule` have `shadow: false`, since they hang in the air.
 
 `main_light` and `light_at` in WGSL are on the lights' scale: white where they light white to page white. Occlusion no longer darkens flat surfaces in a scene hundreds of units wide.
 

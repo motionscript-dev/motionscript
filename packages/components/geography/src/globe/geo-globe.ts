@@ -76,7 +76,7 @@ function sceneOf(s: GlobeValues, diameter: number): Scene3D | null {
  * `highlight`. The land is painted once onto the sphere, so a pattern turns
  * with the countries; a fill's pixels and a line's weight are screen pixels at
  * the middle of the globe. It reads every country file of the data, so it
- * draws once they have all landed. `geoGlobe3d` is the same globe in a 3D scene.
+ * draws once they have all landed.
  */
 export const GeoGlobe = component2d({
     key: "geoGlobe",

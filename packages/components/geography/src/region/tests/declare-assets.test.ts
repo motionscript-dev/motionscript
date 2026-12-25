@@ -1,17 +1,17 @@
 import { describe, expect, it } from "vitest"
 import { AssetDeclaration, ManifestAssetCatalog } from "@motionscript/core"
 
-import { GeoBorder } from "../geo-border"
+import { GeoRegion } from "../geo-region"
 
 const catalog = new ManifestAssetCatalog({ image: {}, video: {}, audio: {}, font: {} })
 
-function loaders(props: ConstructorParameters<typeof GeoBorder>[0]) {
+function loaders(props: ConstructorParameters<typeof GeoRegion>[0]) {
     const scope = new AssetDeclaration(catalog)
-    new GeoBorder(props).declareAssets(scope)
+    new GeoRegion(props).declareAssets(scope)
     return [...scope.declarations.values()].flatMap((d) => (d.type === "loader" ? [d] : []))
 }
 
-describe("GeoBorder declares its data files", () => {
+describe("GeoRegion declares its data files", () => {
     it("one country file per country", () => {
         expect(loaders({ iso: ["FR", "DE"] }).map((d) => d.key)).toEqual(["geo:v1/countries/FR", "geo:v1/countries/DE"])
     })

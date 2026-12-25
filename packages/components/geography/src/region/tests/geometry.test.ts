@@ -46,7 +46,7 @@ function areaOf(ring: Float64Array): number {
 
 const points = (contours: { points: Float32Array }[]) => contours.reduce((n, c) => n + c.points.length / 2, 0)
 
-describe("GeoBorder geometry", () => {
+describe("GeoRegion geometry", () => {
     it("gives a border two files share the same arc id in both", () => {
         const fr = geoFileEntry(countryFileKey("FR"))
         const de = geoFileEntry(countryFileKey("DE"))
@@ -158,7 +158,7 @@ function boundsOf(contours: readonly GeoContour[]) {
     return { x0, y0, x1, y1 }
 }
 
-describe("GeoBorder projection tween", () => {
+describe("GeoRegion projection tween", () => {
     it("holds an end's own value at either end and blends between", () => {
         expect(lerpGeoProjection("mercator", "conic", 0)).toBe("mercator")
         expect(lerpGeoProjection("mercator", "conic", 1)).toBe("conic")

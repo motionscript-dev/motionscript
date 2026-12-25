@@ -5,7 +5,6 @@ import { AssetDeclaration, ClipTimeline, ManifestAssetCatalog, NullRenderContext
 import { NODES } from "../../nodes"
 import { clearGeoTiles, mapGround } from "../cache"
 import { GeoMap } from "../geo-map"
-import { GeoMap3d } from "../geo-map3d"
 import { geoTiles } from "../tiles"
 import { box, mvt, png, terrarium } from "./make"
 
@@ -31,13 +30,11 @@ const useTiles = () => geoTiles.use({
     terrain: { maxZoom: 12, tile: async () => png(16, 16, (x, y) => terrarium(1000 + 40 * x + 10 * y)) },
 })
 
-type Component = typeof GeoMap | typeof GeoMap3d
-
 /** Beside what it asks a renderer to compile, which is for the renderer's own tests. */
-function loaders(component: Component, props: Record<string, unknown>) {
+function loaders(component: typeof GeoMap, props: Record<string, unknown>) {
     const scope = new AssetDeclaration(catalog)
     new component.node(props as never).declareAssets(scope)
-    return [...scope.declarations.values()].flatMap((d) => (d.type === "loader" && !d.key.startsWith("look3d:") ? [d] : []))
+    return [...scope.declarations.values()].flatMap((d) => (d.type === "loader" && d.key.startsWith("geo:") ? [d] : []))
 }
 
 const kinds = (list: readonly { key: string }[]) => [...new Set(list.map(({ key }) => key.split(":")[1]))].sort()
@@ -45,16 +42,13 @@ const kinds = (list: readonly { key: string }[]) => [...new Set(list.map(({ key 
 describe("what a map loads", () => {
     it("is nothing before any tiles are registered", () => {
         expect(loaders(GeoMap, { width: 800, height: 600 })).toEqual([])
-        expect(loaders(GeoMap3d, {})).toEqual([])
     })
 
     it("is the ground, its relief and, close by, the buildings", () => {
         useTiles()
-        expect(kinds(loaders(GeoMap, { ...PLACE, width: 800, height: 600, zoom: 6 }))).toEqual(["ground", "relief"])
-        expect(kinds(loaders(GeoMap, { ...PLACE, width: 800, height: 600, zoom: 15 }))).toEqual(["buildings", "ground", "relief"])
-        expect(kinds(loaders(GeoMap, { ...PLACE, width: 800, height: 600, zoom: 15, building: [], relief: 0 }))).toEqual(["ground"])
-        expect(kinds(loaders(GeoMap3d, { ...PLACE, span: 4 }))).toEqual(["buildings", "model", "terrain"])
-        expect(kinds(loaders(GeoMap3d, { ...PLACE, span: 400 }))).toEqual(["model", "terrain"])
+        expect(kinds(loaders(GeoMap, { ...PLACE, width: 800, height: 600, zoom: 6 }))).toEqual(["ground", "land", "names"])
+        expect(kinds(loaders(GeoMap, { ...PLACE, width: 800, height: 600, zoom: 15 }))).toEqual(["blocks", "ground", "land", "names"])
+        expect(kinds(loaders(GeoMap, { ...PLACE, width: 800, height: 600, zoom: 6, names: [], relief: 0 }))).toEqual(["ground"])
     })
 
     it("is waited for by what is kept and never by a preview, and is one loader however many maps need it", () => {
@@ -90,9 +84,10 @@ describe("a tile that cannot be loaded", () => {
         let online = false
         const tile = async (z: number) => (z <= 5 || online ? ground : offline())
         geoTiles.use({ map: { maxZoom: 14, tile } })
-        const list = loaders(GeoMap, { ...PLACE, width: 400, height: 300, zoom: 12, relief: 0 })
-        expect((await load(list)).length).toBe(list.length)
-        const key = list[0].key.split(":")[2]
+        const list = loaders(GeoMap, { ...PLACE, width: 400, height: 300, zoom: 12, relief: 0, names: [] })
+        const fine = list.map((d) => d.key.split(":")[2]).filter((key) => Number(key.split("/")[0]) > 5)
+        expect((await load(list)).length).toBe(fine.length)
+        const [key] = fine
         expect(mapGround.peek(key)).toBeTruthy()
         online = true
         expect(await load(list)).toEqual([])
@@ -104,12 +99,10 @@ describe("a tile that cannot be loaded", () => {
     })
 })
 
-async function clip(type: "geoMap" | "geoMap3d", props: Record<string, unknown>, commands: CommandSpec[] = [], child?: { type: string; props: Record<string, unknown> }) {
-    await Promise.all(loaders(type === "geoMap" ? GeoMap : GeoMap3d, type === "geoMap" ? { width: 600, height: 400, ...props } : props).map((d) => d.load({} as never)))
+async function clip(props: Record<string, unknown>, commands: CommandSpec[] = [], child?: { type: string; props: Record<string, unknown> }) {
+    await Promise.all(loaders(GeoMap, { width: 600, height: 400, ...props }).map((d) => d.load({} as never)))
     const registry = new Registry({ nodes: NODES as unknown as NodeConstructor[] })
-    const map = type === "geoMap"
-        ? [{ id: "map", type, parentId: "", layerOrder: 0, props: { width: 600, height: 400, ...props } }]
-        : [{ id: "view", type: "canvas3d", parentId: "", layerOrder: 0, props: { width: 600, height: 400 } }, { id: "map", type, parentId: "view", layerOrder: 0, props }]
+    const map = [{ id: "map", type: "geoMap", parentId: "", layerOrder: 0, props: { width: 600, height: 400, ...props } }]
     const doc: CompositionDocument = {
         kind: "composition",
         nodes: [{ id: "", type: "canvas2d", parentId: null, layerOrder: 0, props: {} }, ...map, ...(child ? [{ id: "child", parentId: "map", layerOrder: 0, ...child }] : [])],
@@ -143,7 +136,7 @@ const step = (type: string, args: Record<string, unknown>): CommandSpec => ({ id
 
 describe("a map in a film", () => {
     it("flies there in one move, the shorter way round, and lands exactly", async () => {
-        const at = await clip("geoMap", { longitude: -74, latitude: 40.7, zoom: 12, bearing: 350 }, [step("flyTo", { longitude: 139.7, latitude: 35.7, zoom: 15, bearing: 10, tilt: 50 })])
+        const at = await clip({ longitude: -74, latitude: 40.7, zoom: 12, bearing: 350 }, [step("flyTo", { longitude: 139.7, latitude: 35.7, zoom: 15, bearing: 10, tilt: 50 })])
         expect(at(1).map.zoom).toBeLessThan(5)
         const { longitude, latitude, zoom, bearing, tilt } = at(2).map
         expect(longitude).toBeCloseTo(139.7 - 360)
@@ -152,34 +145,36 @@ describe("a map in a film", () => {
     })
 
     it("keeps what a flight leaves out, and holds it to what a map can show", async () => {
-        const at = await clip("geoMap", { ...PLACE, zoom: 12, bearing: 20, tilt: 30 }, [step("flyTo", { zoom: 99, tilt: 88 })])
+        const at = await clip({ ...PLACE, zoom: 12, bearing: 20, tilt: 30 }, [step("flyTo", { zoom: 99, tilt: 89 })])
         const { longitude, latitude, zoom, bearing, tilt } = at(2).map
         expect([longitude, latitude, bearing].map((v) => +v.toFixed(6))).toEqual([PLACE.longitude, PLACE.latitude, 20])
-        expect([zoom, tilt]).toEqual([22, 60])
+        expect([zoom, tilt]).toEqual([22, 85])
     })
 
-    it.each(["geoMap", "geoMap3d"] as const)("draws a %s with its tiles, its route drawing on and its buildings rising", async (type) => {
+    it("draws with its tiles, its route drawing on and its buildings rising, by day and by night, near and from afar", async () => {
         useTiles()
-        const props = { ...PLACE, ...(type === "geoMap" ? { zoom: 15.2, tilt: 45 } : { span: 3, trees: "#668844", base: "#998877", shape: "circle" }), rise: 0, end: 0, highlight: [[PLACE.longitude, PLACE.latitude]], route: [[7.65, 45.97], [7.665, 45.98]] }
-        const at = await clip(type, props, [step("riseTo", { rise: 1 }), step("progressTo", { start: 0, end: 1 })])
-        expect(at(1).map.rise).toBeCloseTo(0.5)
-        expect(at(2).map.end).toBeCloseTo(1)
+        const base = { ...PLACE, rise: 0, end: 0, highlight: [[PLACE.longitude, PLACE.latitude]], route: [[7.65, 45.97], [7.665, 45.98]] }
+        for (const view of [{ zoom: 15.2, tilt: 45 }, { zoom: 15.2, tilt: 80, hour: 23 }, { zoom: 3 }, { zoom: 2, globe: 0, lighting: 0 }]) {
+            const at = await clip({ ...base, ...view }, [step("riseTo", { rise: 1 }), step("progressTo", { start: 0, end: 1 })])
+            expect(at(1).map.rise).toBeCloseTo(0.5)
+            expect(at(2).map.end).toBeCloseTo(1)
+        }
     })
 
-    it.each(["geoMap", "geoMap3d"] as const)("draws a %s with no tiles at all as plain land", async (type) => {
-        const at = await clip(type, PLACE)
+    it("draws with no tiles at all as plain land", async () => {
+        const at = await clip(PLACE)
         expect(() => at(0)).not.toThrow()
     })
 
     it("draws with tiles that have not landed", async () => {
-        const at = await clip("geoMap", { ...PLACE, zoom: 15 })
+        const at = await clip({ ...PLACE, zoom: 15 })
         useTiles()
         expect(() => at(0)).not.toThrow()
     })
 
-    it.each(["geoMap", "geoMap3d"] as const)("takes a list with a place not finished yet on a %s", async (type) => {
+    it("takes a list with a place not finished yet", async () => {
         useTiles()
-        const at = await clip(type, { ...PLACE, zoom: 15, span: 3, highlight: [[]], route: [[7.65, 45.97], [], [7.665]] })
+        const at = await clip({ ...PLACE, zoom: 15, highlight: [[]], route: [[7.65, 45.97], [], [7.665]] })
         expect(() => at(0)).not.toThrow()
     })
 })

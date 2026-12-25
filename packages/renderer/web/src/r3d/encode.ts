@@ -76,11 +76,14 @@ export class Writer {
     v3(v: Vec): void { this.f(v.x); this.f(v.y); this.f(v.z); }
     floats(a: ArrayLike<number>, n = a.length): void {
         this.room(n);
-        for (let i = 0; i < n; i++) this.f32[this.n++] = a[i];
+        if (n === a.length) this.f32.set(a, this.n);
+        else for (let i = 0; i < n; i++) this.f32[this.n + i] = a[i];
+        this.n += n;
     }
     words(a: ArrayLike<number>): void {
         this.room(a.length);
-        for (let i = 0; i < a.length; i++) this.u32[this.n++] = a[i] >>> 0;
+        this.u32.set(a, this.n);
+        this.n += a.length;
     }
     color(c: Color | undefined): void {
         if (c === undefined) { this.u(0); this.f(0); this.f(0); this.f(0); this.f(0); return; }
@@ -254,7 +257,9 @@ function arraysOf(g: Geometry3D): readonly unknown[] {
  * is keyed by its slot, as the reconciler keys a drawable
  * (`<node>|<kind>|<signature>|<nth>`): an unchanged `revision` (and, for a
  * buffer, the same arrays) reuses the def without evaluating or copying it;
- * otherwise its fresh words are compared with the slot's last ones.
+ * otherwise its fresh words are compared with the slot's last ones. A
+ * `staticData` buffer is keyed by its arrays alone, so drawables that come and
+ * go around it never move it to another slot.
  */
 export class GeometryTable {
     private next = 1;
@@ -262,6 +267,7 @@ export class GeometryTable {
     private slots = new Map<string, Slot>();
     /** What is drawn of buffers that never change: themselves, and the lines over them. */
     private kept = new Map<BufferGeometry3D, Map<string, number>>();
+    private statics = new Map<unknown, { id: number; arrays: readonly unknown[] }>();
     private live = new Set<number>();
     /** The plain solids among them, for what the renderer says of one later. */
     readonly solids = new Map<number, Solid>();
@@ -272,6 +278,9 @@ export class GeometryTable {
     private count = 0;
     /** What is scattered, which the renderer keeps as it does these. */
     readonly scatters = new ScatterTable();
+
+    /** How many defs the last frame sent. */
+    get sent(): number { return this.count; }
 
     /** Starts a frame. */
     begin(): void {
@@ -301,6 +310,7 @@ export class GeometryTable {
         w.append(this.defs);
         for (const [k, id] of this.byKey) if (!this.live.has(id)) this.byKey.delete(k);
         for (const [k, s] of this.slots) if (!this.live.has(s.id)) this.slots.delete(k);
+        for (const [k, s] of this.statics) if (!this.live.has(s.id)) this.statics.delete(k);
         for (const [k, ids] of this.kept) {
             for (const [as, id] of ids) if (!this.live.has(id)) ids.delete(as);
             if (ids.size === 0) this.kept.delete(k);
@@ -329,6 +339,19 @@ export class GeometryTable {
             this.byKey.set(key, id);
             if (g.type === "solid") this.solids.set(id, solidOf(g));
             return id;
+        }
+        if (g.type === "buffer" && g.staticData === true) {
+            const arrays = arraysOf(g);
+            const known = this.statics.get(g.position);
+            if (known && arrays.every((a, i) => a === known.arrays[i])) return this.use(known.id);
+            if (!known || !this.live.has(known.id)) {
+                const start = d.n;
+                d.u(0);
+                writeGeometry(d, g, report);
+                const id = this.add(start);
+                this.statics.set(g.position, { id, arrays });
+                return id;
+            }
         }
         const base = `${scope}|${kind}|${signature(g)}`;
         const n = this.nth.get(base) ?? 0;

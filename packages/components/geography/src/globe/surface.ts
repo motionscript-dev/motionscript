@@ -1,7 +1,7 @@
 import { Graphics2D, Tex, type FillResolved, type SurfaceTexture3D } from "@motionscript/sdk"
 
-import { geoChunks } from "../border/drawing"
-import { geoWorldMap, type GeoOutlines } from "../border/geometry"
+import { geoChunks } from "../region/drawing"
+import { geoWorldMap, type GeoOutlines } from "../region/geometry"
 
 /** The land picture's width in pixels (it is half as tall): sharp for a globe up to about 1300 px across. */
 export const GLOBE_MAP_WIDTH = 4096

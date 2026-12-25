@@ -1,16 +1,16 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
-import { Canvas2D, Canvas3D, ContextMap, Mat, type Graphics2D, type GraphicsOp, type RenderContext2D } from "@motionscript/sdk"
+import { Canvas2D, ContextMap, Mat, type Graphics2D, type GraphicsOp, type RenderContext2D } from "@motionscript/sdk"
 import { AssetDeclaration, CanvasRenderContext2D, ManifestAssetCatalog, NullRenderContext } from "@motionscript/core"
 
-import { GeoBorder } from "../border"
-import { countryFileKey, loadGeoFile } from "../border/loader"
-import { geoRegistry } from "../border/registry"
-import { fixtureSource } from "../border/tests/fixture-source"
+import { GeoRegion } from "../region"
+import { countryFileKey, loadGeoFile } from "../region/loader"
+import { geoRegistry } from "../region/registry"
+import { fixtureSource } from "../region/tests/fixture-source"
 import { GeoGlobe } from "../globe"
 import { globeSurface } from "../globe/scene"
-import { GeoMap, GeoMap3d } from "../map"
+import { GeoMap } from "../map"
 import { clearGeoTiles } from "../map/cache"
-import { mapPrograms } from "../map/shaders"
+import { mapPrograms } from "../map/map-shaders"
 import { box, mvt, png, terrarium } from "../map/tests/make"
 import { geoTiles } from "../map/tiles"
 
@@ -41,14 +41,13 @@ describe("a map's finish", () => {
     afterEach(() => geoTiles.reset())
 
     /** The programs a map is drawn with, once its tiles have landed. */
-    async function programs(component: typeof GeoMap | typeof GeoMap3d, props: Record<string, unknown>): Promise<Set<string>> {
-        const node = new component.node({ longitude: 7.6586, latitude: 45.9764, width: 600, height: 400, zoom: 15, span: 3, ...props } as never)
+    async function programs(props: Record<string, unknown>): Promise<Set<string>> {
+        const node = new GeoMap.node({ longitude: 7.6586, latitude: 45.9764, width: 600, height: 400, zoom: 15.5, tilt: 40, ...props } as never)
         const scope = new AssetDeclaration(assets)
         node.declareAssets(scope)
         await Promise.all([...scope.declarations.values()].map((d) => (d.type === "loader" ? d.load({} as never) : undefined)))
         const size = { width: 600, height: 400 }
-        const child = component === GeoMap3d ? new Canvas3D({ id: "view", ...size, children: [node] } as never) : node
-        const canvas = new Canvas2D({ id: "", ...size, flow: "freeform", children: [child] } as never)
+        const canvas = new Canvas2D({ id: "", ...size, flow: "freeform", children: [node] } as never)
         attach(canvas)
         const made = vi.spyOn(Mat, "shader")
         canvas.layout({ x: 0, y: 0, ...size }, new NullRenderContext())
@@ -57,25 +56,14 @@ describe("a map's finish", () => {
         made.mockRestore()
         return sources
     }
-    const ofPlain = (source: string) => (Object.values(mapPrograms(null)) as string[]).includes(source)
 
-    it.each([
-        ["geoMap", GeoMap, {}, 2],
-        ["geoMap3d", GeoMap3d, { base: "#998877" }, 3],
-    ] as const)("is laid on every surface of a %s, which is unchanged without one", async (_, component, props, surfaces) => {
-        const plain = await programs(component, props)
-        expect(plain.size).toBe(surfaces)
-        expect([...plain].every(ofPlain)).toBe(true)
-        const finished = await programs(component, { ...props, finish })
-        expect(finished.size).toBe(surfaces)
+    it("is laid on the ground, buildings and trees, and leaves out the sky", async () => {
+        const plain = await programs({})
+        expect(plain).toEqual(new Set(Object.values(mapPrograms(null))))
+        const finished = await programs({ finish })
+        expect(finished).toEqual(new Set(Object.values(mapPrograms(finish)).filter(Boolean)))
         expect([...finished].every((source) => source.includes(SOURCE))).toBe(true)
     }, 30_000)
-
-    it("leaves a model's land that is more than a colour its own", async () => {
-        const drawn = await programs(GeoMap3d, { finish, fill: { type: "linear-gradient", start: { x: 0, y: 1 }, end: { x: 0, y: -1 }, colors: ["#ffffff", "#000000"] } })
-        expect(drawn.has(mapPrograms(null).modelGround)).toBe(true)
-        expect(drawn.has(mapPrograms(finish).modelBuildings)).toBe(true)
-    })
 
     it("writes its programs once for each finish", () => {
         expect(mapPrograms({ source: SOURCE })).toBe(mapPrograms(finish))
@@ -84,16 +72,16 @@ describe("a map's finish", () => {
 
 describe("a globe's finish", () => {
     const surface = (props: Record<string, unknown>) =>
-        globeSurface(attach(new GeoGlobe.node(props as never)) as never, { radius: 1, unit: 0.01, gap: 0.002, stage: 500 }, {} as never) as { type: string }
+        globeSurface(attach(new GeoGlobe.node(props as never)) as never, { radius: 1, unit: 0.01, gap: 0.002, stage: 500 }, {} as never) as { type?: string; shading?: string }
 
     it("is laid on its map, and none leaves the globe as it was", () => {
         expect(JSON.stringify(surface({ finish }))).toContain("fn finish(")
-        expect(surface({}).type).toBe("basic")
-        expect(surface({ shading: "lit" }).type).toBe("standard")
+        expect(surface({}).shading).toBe("unlit")
+        expect(surface({ shading: "lit" }).shading).not.toBe("unlit")
     })
 
     it("is not laid over a picture", () => {
-        expect(surface({ finish, land: { type: "image", src: "earth.jpg" } }).type).toBe("basic")
+        expect(surface({ finish, land: { type: "image", src: "earth.jpg" } }).shading).toBe("unlit")
     })
 })
 
@@ -124,7 +112,7 @@ describe("a region's finish", () => {
 
     it("is what its fill is drawn in", () => {
         const fills = (props: Record<string, unknown>) => {
-            const node = attach(new GeoBorder({ iso: "FR", detail: 0.3, fill: "#1d3557", ...props } as never))
+            const node = attach(new GeoRegion({ iso: "FR", detail: 0.3, fill: "#1d3557", ...props } as never))
             const ctx = new Recorder()
             node.layout({ x: 0, y: 0, width: 200, height: 200 }, ctx)
             ctx.execute(() => node.render(ctx))

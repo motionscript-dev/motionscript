@@ -2,7 +2,7 @@
   "name": "@motionscript/geography",
   "version": "1.12.0",
   "type": "module",
-  "description": "Geography for Motion Script: GeoMap and GeoMap3d, maps of anywhere with streets, terrain and buildings from tiles you host; GeoBorder, GeoGlobe and GeoGlobe3d, and the country and state outlines they draw by ISO 3166 code, derived from Natural Earth (public domain).",
+  "description": "Geography for Motion Script: GeoMap, a map of anywhere from a street to the whole Earth, with terrain, buildings and sky, from tiles you host; GeoRegion and GeoGlobe, and the country and state outlines they draw.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/motionscript-dev/motionscript.git",
@@ -51,6 +51,10 @@
     "./kit": {
       "types": "./dist/unstable.d.ts",
       "default": "./dist/unstable.js"
+    },
+    "./worker": {
+      "types": "./dist/worker.d.ts",
+      "default": "./dist/worker.js"
     },
     "./package.json": "./package.json",
     "./data/*": "./data/*"

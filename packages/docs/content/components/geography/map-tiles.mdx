@@ -1,11 +1,10 @@
 ---
-sidebar_position: 20
+sidebar_position: 19
 ---
 
 # Map tiles
 
-[`GeoMap`](./geo-map) and [`GeoMap3d`](./geo-map3d) draw from tiles you host:
-small squares of map data, one set for each zoom. There are three kinds.
+[`GeoMap`](./geo-map) draws from tiles you host: small squares of map data, one set for each zoom. There are three kinds.
 
 | Kind | What it holds | Formats |
 |---|---|---|
@@ -22,7 +21,7 @@ Each is given as one of:
   `{ url, maxZoom }` when the set ends somewhere other than zoom 14;
 - a **TileJSON** URL.
 
-## Tell the maps where they are
+## Tell a map where they are
 
 In a project the CLI renders, put them in `public/geo/maps.json`:
 

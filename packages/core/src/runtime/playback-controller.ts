@@ -14,6 +14,7 @@ import { BuildError, AssetTimeline, AssetTimelineResult, type AssetTimelineProfi
 import { ClipStore, DEFAULT_PRECOMP_BUDGET_MS } from "./clip-store";
 import type { AssetDecl } from "@/assets/scope";
 import { now, yieldToScheduler } from "@/util/scheduler";
+import { withArrivals } from "./arrivals";
 import { Ticker, TimeCallback } from "@/platform/ticker";
 import { AudioSink } from "@/platform/audio-sink";
 import { AssetCatalog } from "@/assets/catalog";
@@ -59,6 +60,12 @@ export type ControllerParams = {
 
 /** How long a preview is held for a load it could be drawn without. */
 const LATE_GRACE_MS = 60;
+/** How often what lands late is painted while more of it is on its way: a paint each would hold the rest up. */
+const LATE_EVERY_MS = 120;
+/** How long a late load takes to come in, for a component that eases it (`arrived`). */
+const ARRIVE_MS = 700;
+/** A swap this soon after another is a drag, which no paint is held for. */
+const DRAG_MS = 250;
 
 /**
  * Plays a project document: discovers what frame 0 needs, then streams the rest of the asset timeline in
@@ -316,7 +323,8 @@ export class PlaybackController {
         this.masterClock.onPause(() => {
             this.audioDevice.stop();
             this.storageAdapter.setPlaying(false);
-            // A tick draws what is decoded so far; the frame left on screen is settled.
+            // A tick draws what is in so far; the frame left on screen is settled.
+            if (this.landedAt === this.renders) this.repaintLate();
             this.settleTrailing();
         });
         this.masterClock.onTick(async (currentTime: number) => {
@@ -328,7 +336,7 @@ export class PlaybackController {
             const frame = clipTimeToFrame(currentTime, this.fps);
             if (frame >= this.totalFrames) this.masterClock.pause();
             this.discoverThrough(frame);
-            await this.loadFrame(frame);
+            await this.loadFrame(frame, "playing");
             if (!this.isCurrent(gen)) return;
             /**
              * Not once the clock has paused (the end of the run above, or a pause during the load): a source started after
@@ -390,21 +398,26 @@ export class PlaybackController {
 
     /**
      * Also the layout gates of every track covering it: a face must be resident before text measures, whatever its
-     * window says. A `preview` is not held by what it can be drawn without; see {@link paintBehind}.
+     * window says. A preview is not held by what it can be drawn without; see {@link paintBehind}. Nor is a playing
+     * frame, not even for a moment: the clock runs on while it waits.
      */
-    private async loadFrame(frame: number, preview = false): Promise<void> {
+    private async loadFrame(frame: number, preview?: "still" | "playing"): Promise<void> {
+        const dragged = now() - this.swappedAt < DRAG_MS;
         const gates: AssetRecord[] = [];
         for (const span of spansCovering(this.store.spans, Math.floor(frame))) {
             for (const record of this.store.layoutGates(span.id)) {
                 if (!this.assetManager.isReady(record.src)) gates.push(record);
             }
         }
-        const behind: Promise<void>[] = [];
+        const behind = new Map<Promise<void>, string>();
         await Promise.all([
-            this.assetManager.loadAt(frame, preview ? { behind: (job) => behind.push(job) } : {}),
+            this.assetManager.loadAt(frame, preview ? { behind: (job, key) => behind.set(job, key) } : {}),
             ...(gates.length > 0 ? [this.assetManager.loadRecords(gates)] : []),
         ]);
-        if (behind.length > 0) await this.paintBehind(behind);
+        if (behind.size === 0) return;
+        const patient = this.late.size === 0 && !dragged;
+        this.follow(behind);
+        if (preview === "still") await this.paintBehind([...behind.keys()], patient);
     }
 
     /** Loads the last paint went ahead of, each of which paints once more as it lands. */
@@ -412,25 +425,56 @@ export class PlaybackController {
     /** Set while a paint is being held for such loads: when the first frame it kept back was asked for. */
     private heldSince: number | null = null;
     private lateRepaint = false;
+    /** `renders` when a late load last landed: while it stands, nothing has drawn that load. A playing clock's next tick does, unless a pause comes first. */
+    private landedAt = -1;
+    private latePaintedAt = -Infinity;
+    /** When the swap before the one under way came. */
+    private swappedAt = -Infinity;
+    /** When each late load landed, and when it was first drawn after that. */
+    private readonly arrivals = new Map<string, { readonly landed: number; drawn: number | null }>();
+    /** Whether the last paint drew something still coming in, which owes another. */
+    private arriving = false;
+    private paintedAt = 0;
+    private paintCost = 0;
+
+    private readonly arrivalOf = (key: string): number => {
+        const arrival = this.arrivals.get(key);
+        if (arrival === undefined) return 1;
+        // One first drawn well after it landed was ready in time: nothing was shown without it.
+        const ready = arrival.drawn === null && this.paintedAt - arrival.landed > LATE_EVERY_MS * 2;
+        arrival.drawn ??= this.paintedAt;
+        const t = ready ? 1 : (this.paintedAt - arrival.drawn) / ARRIVE_MS;
+        if (t >= 1) {
+            this.arrivals.delete(key);
+            return 1;
+        }
+        this.arriving = true;
+        return t;
+    };
+
+    private follow(jobs: ReadonlyMap<Promise<void>, string>): void {
+        for (const [job, key] of jobs) {
+            if (this.late.has(job)) continue;
+            this.late.add(job);
+            const before = this.renders;
+            job.catch((error) => {
+                console.error("[PlaybackController] load behind the paint failed:", error);
+            }).finally(() => {
+                this.late.delete(job);
+                this.landedAt = this.renders;
+                if (this.renders > before) this.arrivals.set(key, { landed: now(), drawn: null });
+                if (!this.isPlaying) this.repaintLate();
+            });
+        }
+    }
 
     /**
      * Holds a paint for a moment, so what comes from memory or a near disk never shows a hole, then lets it go. The
      * moment is one for a whole run of swaps, and is not given again until everything late is in: a drag into
      * ground that has to be fetched moves with the pointer.
      */
-    private async paintBehind(jobs: readonly Promise<void>[]): Promise<void> {
-        const patient = this.late.size === 0;
+    private async paintBehind(jobs: readonly Promise<void>[], patient: boolean): Promise<void> {
         const landed = Promise.allSettled(jobs);
-        for (const job of jobs) {
-            if (this.late.has(job)) continue;
-            this.late.add(job);
-            job.catch((error) => {
-                console.error("[PlaybackController] load behind the paint failed:", error);
-            }).finally(() => {
-                this.late.delete(job);
-                this.repaintLate();
-            });
-        }
         this.heldSince ??= patient ? now() : -Infinity;
         const left = this.heldSince + LATE_GRACE_MS - now();
         if (left <= 0) return;
@@ -439,20 +483,24 @@ export class PlaybackController {
         clearTimeout(timer);
     }
 
-    /** One paint for all that land together. */
+    /** One paint for all that land together, and one after another while any of it is coming in. */
     private repaintLate(): void {
         if (this.lateRepaint) return;
         this.lateRepaint = true;
-        const seen = this.renders;
-        void yieldToScheduler().then(() => {
+        // Coming in, a paint may take half the time there is; the rest is for what is still being made.
+        const every = this.arriving ? Math.min(LATE_EVERY_MS, Math.max(16, this.paintCost * 2)) : this.late.size > 0 ? LATE_EVERY_MS : 0;
+        const wait = every > 0 ? this.latePaintedAt + every - now() : 0;
+        const turn = wait > 0 ? new Promise<void>((resolve) => { setTimeout(resolve, wait); }) : yieldToScheduler();
+        void turn.then(() => {
             this.lateRepaint = false;
+            this.latePaintedAt = now();
             if (this.disposed || this.isPlaying || !this.hasPainted) return;
             if (this.paintInFlight !== 0) {
                 this.repaintOwedSince = this.renders;
                 return;
             }
             // A paint since they landed has drawn them.
-            if (this.renders !== seen) return;
+            if (!this.arriving && this.renders !== this.landedAt) return;
             this.stateEvaluator.invalidate();
             this.renderAt(this.stateEvaluator.currentFrame);
             this.settleTrailing();
@@ -495,7 +543,8 @@ export class PlaybackController {
         return !this.disposed && gen === this.seekGeneration;
     }
 
-    private renderAt(frame: number): void {
+    /** `kept` draws everything as wholly arrived: a capture is not glanced at. */
+    private renderAt(frame: number, kept = false): void {
         /**
          * A disposed controller's surface is freed; an in-flight seek (StrictMode double-mount, HMR) can resolve after
          * `dispose()`.
@@ -504,30 +553,38 @@ export class PlaybackController {
         this.hasPainted = true;
         this.heldSince = null;
         this.renders++;
+        this.arriving = false;
+        this.paintedAt = now();
         try {
-            /** A track whose compile measured a face before it loaded builds again now that it has. */
-            this.store.settleGates(spansCovering(this.store.spans, Math.floor(frame)).map((span) => span.id));
-            /**
-             * Inside the guard too: a command can throw at a time, and a missing font throws while measuring.
-             */
-            this.stateEvaluator.stateAt(frame);
-            /**
-             * After evaluation, before layout: an override beats what the document evaluated to, and layout sees it.
-             */
-            this.applyOverrides();
-            this.stateEvaluator.layout(this.measurer);
-            this.renderContext.execute(() => {
-                const draw = () => this.stateEvaluator.render(this.renderContext);
-                const view = this.capturing ? null : this.sceneViewDraw();
-                if (!view || !this.renderContext.drawSceneView(view, draw)) draw();
-            });
-            for (const issue of [...this.renderContext.takeRenderIssues(), ...this.assetManager.loadIssues(Math.floor(frame))]) {
-                this.captureRenderError(new Error(issue.message), undefined, issue);
-            }
+            withArrivals(kept ? () => 1 : this.arrivalOf, () => this.paint(frame));
         } catch (error) {
             this.captureRenderError(error, frame);
         }
+        this.paintCost = now() - this.paintedAt;
         this.announcePaint(frame);
+        if (this.arriving && !this.isPlaying) this.repaintLate();
+    }
+
+    private paint(frame: number): void {
+        /** A track whose compile measured a face before it loaded builds again now that it has. */
+        this.store.settleGates(spansCovering(this.store.spans, Math.floor(frame)).map((span) => span.id));
+        /**
+         * Inside the guard too: a command can throw at a time, and a missing font throws while measuring.
+         */
+        this.stateEvaluator.stateAt(frame);
+        /**
+         * After evaluation, before layout: an override beats what the document evaluated to, and layout sees it.
+         */
+        this.applyOverrides();
+        this.stateEvaluator.layout(this.measurer);
+        this.renderContext.execute(() => {
+            const draw = () => this.stateEvaluator.render(this.renderContext);
+            const view = this.capturing ? null : this.sceneViewDraw();
+            if (!view || !this.renderContext.drawSceneView(view, draw)) draw();
+        });
+        for (const issue of [...this.renderContext.takeRenderIssues(), ...this.assetManager.loadIssues(Math.floor(frame))]) {
+            this.captureRenderError(new Error(issue.message), undefined, issue);
+        }
     }
 
     private announcePaint(frame: number): void {
@@ -549,7 +606,7 @@ export class PlaybackController {
             this.masterClock.pause();
             this.discoverThrough(clamped);
             this.masterClock.seek(clipFrameToTime(clamped, this.fps));
-            await this.loadFrame(clamped, true);
+            await this.loadFrame(clamped, "still");
             if (!this.isCurrent(gen)) return;
             /**
              * A cold seek can land on a video frame or image no draw has asked for yet: the render asks, the adapter
@@ -624,7 +681,9 @@ export class PlaybackController {
     private async loadAndRepaint(frame: number, gen: number): Promise<void> {
         try {
             try {
-                await this.loadFrame(frame, true);
+                const loaded = this.loadFrame(frame, "still");
+                this.swappedAt = now();
+                await loaded;
             } catch (err) {
                 console.error("[PlaybackController] swap asset load failed:", err);
                 return;
@@ -675,7 +734,7 @@ export class PlaybackController {
             seen = true;
             this.capturing++;
             // A capture is kept, not glanced at, so it waits for the upgrades a preview paints behind.
-            if (await this.settle(() => this.renderAt(frame), gen, true) === "superseded") return undefined;
+            if (await this.settle(() => this.renderAt(frame, true), gen, true) === "superseded") return undefined;
             return take();
         } finally {
             if (seen) this.capturing--;

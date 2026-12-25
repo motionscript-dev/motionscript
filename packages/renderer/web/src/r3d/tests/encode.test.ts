@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Env, Graphics3D, Mat, Post, Scene3D, Solid, type EnvironmentData3D, type MeshShorthand3D, type RenderIssue } from "@motionscript/core";
+import { Env, Geo, Graphics3D, Mat, Post, Scene3D, Solid, type EnvironmentData3D, type MeshShorthand3D, type RenderIssue } from "@motionscript/core";
 
 import { encodeScene3D, GeometryTable, type SceneHost } from "../encode";
 import { TextureTable } from "../textures";
@@ -250,5 +250,26 @@ describe("what a mesh was given that it can't use", () => {
         }
         // Too long does no harm.
         expect(told(new Graphics3D().shape({ ...triangle, position: [...triangle.position, 5], uv: [...triangle.uv, 5] })).words).toEqual(whole.words);
+    });
+
+    it("is not sent again when a like one joins the scene before it", () => {
+        const sheet = (z: number) => Geo.buffer({ position: Float32Array.from({ length: 900 }, (_, i) => (i % 3 === 2 ? z : i)), staticData: true });
+        const [a, b, c] = [sheet(1), sheet(2), sheet(3)];
+        const of = (...sheets: ReturnType<typeof sheet>[]) => {
+            const g = new Graphics3D();
+            for (const s of sheets) g.mesh(s, Mat.lit({ shading: "unlit" }));
+            const s = new Scene3D();
+            s.draw(g);
+            return s;
+        };
+        const table = new GeometryTable();
+        encodeScene3D(of(b, c), undefined, undefined, table);
+        expect(table.sent).toBe(2);
+        encodeScene3D(of(a, b, c), undefined, undefined, table);
+        expect(table.sent).toBe(1);
+        encodeScene3D(of(c, a), undefined, undefined, table);
+        expect(table.sent).toBe(0);
+        encodeScene3D(of(b), undefined, undefined, table);
+        expect(table.sent).toBe(1);
     });
 });

@@ -1,10 +1,10 @@
 # @motionscript/geography
 
-Geography for [Motion Script](https://motionscript.dev): `GeoMap`/`GeoMap3d`, a
-map of anywhere with its streets, terrain and buildings; `GeoBorder`, country and
-state outlines by ISO 3166 code; and `GeoGlobe`/`GeoGlobe3d`, the world on a
-sphere. Hand `NODES` to the engine through your project entry, and a document
-can name `geoMap`, `geoMap3d`, `geoBorder`, `geoGlobe` and `geoGlobe3d`:
+Geography for [Motion Script](https://motionscript.dev): `GeoMap`, a map
+of anywhere from a street to the whole Earth; `GeoRegion`, country and state
+outlines by ISO 3166 code; and `GeoGlobe`, a drawn globe in any paint. Hand
+`NODES` to the engine through your project entry, and a document can name
+`geoMap`, `geoRegion` and `geoGlobe`:
 
 ```ts
 // src/project.ts
@@ -13,9 +13,9 @@ import { NODES } from '@motionscript/geography';
 export const nodes = NODES;
 ```
 
-`GeoBorder` draws nothing until a data source is registered; see
-[its docs page](https://motionscript.dev/docs/components/geography/geo-border).
-The maps draw bare land until they are told where their tiles are; see
+`GeoRegion` draws nothing until a data source is registered; see
+[its docs page](https://motionscript.dev/docs/components/geography/geo-region).
+A map draws bare land until it is told where its tiles are; see
 [Map tiles](https://motionscript.dev/docs/components/geography/map-tiles).
 
 This package is written against [`@motionscript/sdk`](https://github.com/motionscript-dev/motionscript/tree/main/packages/sdk), which it
@@ -29,19 +29,32 @@ npm install @motionscript/geography @motionscript/sdk
 
 | Entry | What |
 | --- | --- |
-| `@motionscript/geography` | The public surface: the five nodes, `NODES`, the tile setup (`geoTiles`, `geoPmtilesSource`, `GeoTiles`, `GeoTileSet`, `GeoTileSource`, `GeoRoute`) and the outlines' data-source setup (`geoRegistry`, `geoUrlSource`, `geoLoaderSource`, `GeoSource`, `GeoDefinition`, `GeoShape`). A name leaves it only after a deprecation, in the next major (the next minor while on 0.x). |
+| `@motionscript/geography` | The public surface: the three nodes, `NODES`, the tile setup (`geoTiles`, `geoPmtilesSource`, `geoTileWorkers`, `GeoWorker`, `GeoTiles`, `GeoTileSet`, `GeoTileSource`, `GeoRoute`) and the outlines' data-source setup (`geoRegistry`, `geoUrlSource`, `geoLoaderSource`, `GeoSource`, `GeoDefinition`, `GeoShape`). A name leaves it only after a deprecation, in the next major (the next minor while on 0.x). |
 | `@motionscript/geography/v2` | The v2 public surface, the same names as the root today. A custom component imports this path, so a later major keeps it linking; the bare path follows the latest API. |
 | `@motionscript/geography/v1` | The same, for components written for engine 1. |
-| `@motionscript/geography/kit` | Everything (`src/unstable.ts`): the border, globe and map modules, the file and tile caches, the geometry and the globe's scene, which a copied node imports. **Unstable**: any release may change it. |
+| `@motionscript/geography/kit` | Everything (`src/unstable.ts`): the region, globe and map modules, the file and tile caches, the geometry and the globe's scene, which a copied node imports. **Unstable**: any release may change it. |
+| `@motionscript/geography/worker` | `serveGeoTiles()`, all a map's tile worker calls (see [GeoMap](#geomap)). It loads no engine. |
 | `@motionscript/geography/data/*` | The data files (see [The data](#the-data)). |
 
-## GeoMap and GeoMap3d
+## GeoMap
 
-Both draw the same tiles, registered once with `geoTiles.use(…)`. `geoMap` is a
-2D node with a camera of its own (`longitude`, `latitude`, `zoom`, `bearing`,
-`tilt`) and `flyTo`; `geoMap3d` is a model `span` kilometres across standing in a
-`canvas3d`, seen by the scene's camera.
+A 2D node with a camera of its own (`longitude`, `latitude`, `zoom`, `bearing`,
+`tilt`) and `flyTo`, drawn from tiles registered once with `geoTiles.use(…)`.
+There is one map, not a flat one and a 3D one, so a film can start on a street
+plan and lean into the city, or fall to it from space, in one move.
 
+- **The ground is flat near by and a globe from afar**, opening between zoom 5
+  and 6.5 (`camera.ts`). Tiles are picked by how large they are in the picture,
+  so near ground is fine and far ground coarse, up to where the haze hides it.
+- **Far buildings are the tall ones alone** (`STOREYS`), and a tile's buildings
+  rise as they come near.
+- **Its light is its own** (`light.ts`, `map-shaders.ts`): `hour` keys the sun,
+  the sky and the haze, and the ground fades into the same sky the horizon
+  shows. `lighting: 0` takes all of it off, leaving each paint as it was picked.
+- **The scene is drawn 2 units tall**, whatever the picture's size: the engine's
+  shadow bias is in scene units (`scaledCamera`).
+- **Names are 2D text over the scene**, faded where a building, a hill or a
+  better name is in the way (`names.ts`).
 - **The kit reads the formats itself**: PMTiles v3, vector tiles (OpenMapTiles
   and Protomaps schemas) and Terrarium PNG, with no map library. `geoTiles` takes
   an archive's URL, a `{z}/{x}/{y}` template, a TileJSON, or an object with a
@@ -51,29 +64,37 @@ Both draw the same tiles, registered once with `geoTiles.use(…)`. `geoMap` is 
 - **A tile's ground is a distance field**, baked once: every texel holds how far
   it is from the nearest water, park, road and highway. A shader colours it, so
   a paint tween costs nothing and an edge stays sharp at any zoom.
-- **A road's width is chosen for the map** in `geoMap`, as a printed map does,
-  and is the road's own in `geoMap3d`.
+- **A road's width is chosen for the map**, as a printed map does, and is never
+  narrower than the road.
 - **Buildings are one mesh a tile**, from zoom 14. Parts of one tower share a
   centre, so they rise, take a highlight and take a gradient together. The wave
   `rise` makes starts in the middle of the map.
 - **A gradient `building` runs over height**, from the lowest roof to the tallest.
-- **A `finish` lays on the land, water, parks and buildings.** A flat map has no
-  light of its own, so water stands darker than parks and parks darker than land;
-  a model takes the scene's sun and shadows. Streets, borders, routes and a
-  land that is a picture or a gradient stay as they are.
-- **Children are placed on the ground**: `x`/`y` are longitude and latitude on a
-  `geoMap`; `x`/`z` and metres up on a `geoMap3d`.
+- **A `finish` lays on the land, water, parks, trees and buildings**, in place of
+  the light of day: each paint stands in a tone of its own, and the map fades out
+  far off over what is behind it, without a sky. Streets, borders, names and
+  routes stay as they are.
+- **Children are placed on the ground**: `x`/`y` are longitude and latitude.
 - **Drawing never throws.** A node declares each tile as an asset (gate
-  `render`), an export waits for the ones a frame shows, and a tile that cannot
+  `export`), an export waits for the ones a frame shows, and a tile that cannot
   be read warns once and is asked for again. With no tiles registered a map is
   bare land.
+- **What is late comes in softly.** Ground still loading is the part of a coarser
+  tile, without its roads and borders, which would be slabs; the tile's own then
+  fades in, its hills grow out of the old ground and its buildings rise one after
+  another (`arrived`). A frame that is kept never shows any of it.
+- **Tiles are made in workers where a host starts them**: `geoTileWorkers(() =>
+  new Worker(new URL("./map-worker.ts", import.meta.url), { type: "module" }))`,
+  with `serveGeoTiles()` from `@motionscript/geography/worker` as the module's one
+  call. `bake.ts` makes them either way and imports no engine; the sources stay
+  with the page, which answers a worker's requests (`pool.ts`).
 - **A bounded cache** holds the decoded tiles (`clearGeoTiles` empties it), and
   at most 32 requests are out at once.
 
 `scripts/maps.mjs` cuts an area out of the public sets into the two archives a
 map reads. `src/map/tests/archive.test.ts` reads back what it writes.
 
-## GeoBorder
+## GeoRegion
 
 - **`start` and `end` draw the borders on and leave the fill whole.** Each
   border is cut to the part of `[start, end]` that falls inside it; the fill and
@@ -110,18 +131,17 @@ map reads. `src/map/tests/archive.test.ts` reads back what it writes.
   Svalbard in `NO`); selecting both would fill it twice and drop its coast from
   `borders: "outline"` as a shared border.
 
-## GeoGlobe and GeoGlobe3d
+## GeoGlobe
 
 The whole world (`GEO_WORLD`, every country file) painted on a sphere, turned
-so `longitude`/`latitude` faces the viewer. `geoGlobe` is a 2D node: the sphere
-is its box's inscribed circle, seen square-on, so it drops onto any board.
-`geoGlobe3d` is the same globe as a node of a `canvas3d` scene, `radius` scene
-units across, facing +z before its own rotation tilts it.
+so `longitude`/`latitude` faces the viewer. The sphere is the node's box's
+inscribed circle, seen square-on, so it drops onto any board. It is a drawing:
+any paint, no tiles, no background. For the real Earth, zoom a `geoMap` out.
 
 - **Paints:** `fill` is the ocean, `land` and `coast` the countries (`borders`
   picks every border or the coasts alone), `graticule` the parallels and
   meridians every `graticuleStep` degrees, cut where they cross land, and
-  `highlightFill` the countries in `highlight`. `geoGlobe`'s `stroke` is its rim.
+  `highlightFill` the countries in `highlight`. `stroke` is its rim.
   `start`/`end` draw the coast and the graticule on, each along its own length.
   `highlightFill` defaults to the document theme's `accent` (else `#e4572e`);
   the ocean, land and coast keep their map colours under any theme, since no
@@ -131,8 +151,7 @@ units across, facing +z before its own rotation tilts it.
   land part fills against one 360° square, so a `grid` has square cells in
   degrees and lines up across countries; its cells narrow toward the poles,
   as the parallels do. A fill's pixels and a line's `weight` are screen pixels
-  at the middle of a `geoGlobe`, and thousandths of a scene unit on a
-  `geoGlobe3d`, as for every 3D line.
+  at the middle of the globe.
 - **Looks:** `shading: "flat"` shows every colour exactly as set; `"lit"`
   shades the ball under a light. `farSide: "shown"` sees through a translucent
   ocean to the far side, a glass globe; `"hidden"` keeps it out of sight even
@@ -145,7 +164,7 @@ units across, facing +z before its own rotation tilts it.
 - **Cost:** the picture and the lines are built once and kept while their
   paints are unchanged, so turning only turns the sphere. A paint tween paints
   the picture again each frame. It loads all 252 country files (about 6 MB),
-  and like `GeoBorder` draws once they have landed.
+  and like `GeoRegion` draws once they have landed.
 
 ### Data sources
 
@@ -166,7 +185,7 @@ geoRegistry.define({ 'XX-ATLANTIS': { shape: geojsonPolygon, name: 'Atlantis' } 
   `null` means "not here" and a throw means "could not tell"; neither is cached
   for good, and `loadGeoFile` never rejects. `geoUrlSource` treats HTTP 404 and 400
   as absent. `geoLoaderSource(load)` wraps text, bytes or parsed JSON (for example
-  `fs.readFile`). With no source registered nothing loads and `GeoBorder` draws
+  `fs.readFile`). With no source registered nothing loads and `GeoRegion` draws
   nothing.
 - **A defined shape wins over every source** and needs none. It is GeoJSON in
   lon/lat, wound either way round, and is simplified by `detail` like any other.
@@ -176,7 +195,7 @@ geoRegistry.define({ 'XX-ATLANTIS': { shape: geojsonPolygon, name: 'Atlantis' } 
 
 ## The data
 
-The package also ships the outlines `GeoBorder` draws: country and first-level
+The package also ships the outlines `GeoRegion` draws: country and first-level
 subdivision outlines keyed by ISO 3166 code, as small JSON files derived from
 [Natural Earth](https://www.naturalearthdata.com/) v5.1.2 (public domain; see
 `CREDITS.md`). They are in `data/` and exported as `./data/*`, read by path from
@@ -201,7 +220,7 @@ node --max-old-space-size=8192 scripts/generate.mjs --update-lock   # re-pin sou
 ```
 
 `prepack` (before `npm pack` and `publish`) generates `data/` when it is missing,
-then runs `verify`. This package's committed fixture is `components/geography/src/border/tests/fixtures/v1/`.
+then runs `verify`. This package's committed fixture is `components/geography/src/region/tests/fixtures/v1/`.
 
 ### Layout and keys
 
@@ -236,12 +255,12 @@ data/v1/states/<prefix>.json        every subdivision whose code starts with <pr
   `x, y, bucket` (the first `x`, `y` absolute, the rest deltas). The bucket is
   `clamp(round(-2 * log2(weight)), 1, 254)` of the point's spherical triangle area,
   0 for an arc's first and last point (so no detail setting can open a ring), and
-  255 for a non-positive weight. `GeoBorder`'s `detail` is a draw-time threshold
+  255 for a non-positive weight. `GeoRegion`'s `detail` is a draw-time threshold
   over the bucket, so one set of files serves every detail.
 - **No file is over 1.5 MiB**, so any one can be fetched alone (`verify`).
 - **The format is in the path.** A change in meaning or removal of a field is a new
   `data/v<N>/`, with `FORMAT` in `scripts/generate.mjs` and `scripts/verify.mjs` and
-  `GEO_DATA_FORMAT` in this package's `src/border/format.ts` moving together; adding
+  `GEO_DATA_FORMAT` in this package's `src/region/format.ts` moving together; adding
   a field is compatible with the kit's decoder, which ignores unknown ones.
 - **`verify` checks structure and coverage, not provenance**: arc and index
   integrity, endpoints, size, and minimum counts (249 countries, the 50 US states

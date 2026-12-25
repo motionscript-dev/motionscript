@@ -104,7 +104,7 @@ export function greenIsUp(texture: Texture3D | undefined): boolean {
 
 /** The pixels of a data texture as the renderer takes them for `kind`. */
 export function texelBytes(t: DataTexture3D, kind: number): Uint8Array {
-    const bytes = Uint8Array.from(t.data as ArrayLike<number>);
+    const bytes = t.data instanceof Uint8Array ? t.data : Uint8Array.from(t.data as ArrayLike<number>);
     if (!turned(t, kind)) return bytes;
     const row = t.width * 4;
     const out = new Uint8Array(bytes.length);

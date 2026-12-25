@@ -121,6 +121,7 @@ export interface ProbeLog {
  */
 export function probeRegistry(
     onDeclare?: (assets: AssetScope, call: number, node: Node2D) => void,
+    onRender?: () => void,
 ): { registry: Registry; log: ProbeLog } {
     const log: ProbeLog = { renders: 0, declares: 0, renderTimes: [], constructed: [] };
     /**
@@ -134,6 +135,7 @@ export function probeRegistry(
 
         protected override renderContent(pass: RenderPass2D): void {
             log.renders++;
+            onRender?.();
             log.renderTimes.push(this.time.elapsed);
             super.renderContent(pass);
         }

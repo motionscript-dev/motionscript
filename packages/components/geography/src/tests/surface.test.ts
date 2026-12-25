@@ -3,7 +3,7 @@ import * as root from "..";
 import * as v1 from "../v1";
 import * as v2 from "../v2";
 import * as kit from "../unstable";
-import * as shared0 from "../border";
+import * as shared0 from "../region";
 import * as shared1 from "../globe";
 import * as shared2 from "../map";
 
@@ -12,15 +12,14 @@ import * as shared2 from "../map";
  * arriving widens what the package keeps. `./kit` (`unstable.ts`) is everything, and any release may change it.
  */
 const STABLE = [
-    "GeoBorder",
+    "GeoRegion",
     "GeoGlobe",
-    "GeoGlobe3d",
     "GeoMap",
-    "GeoMap3d",
     "NODES",
     "geoLoaderSource",
     "geoPmtilesSource",
     "geoRegistry",
+    "geoTileWorkers",
     "geoTiles",
     "geoUrlSource",
 ];

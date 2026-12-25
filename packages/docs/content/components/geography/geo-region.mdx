@@ -2,9 +2,9 @@
 sidebar_position: 16
 ---
 
-# GeoBorder
+# GeoRegion
 
-`GeoBorder` draws countries and their states or provinces by ISO 3166 code,
+`GeoRegion` draws countries and their states or provinces by ISO 3166 code,
 fitted into the node's box, with every shape prop a `Rect` has: fill, stroke,
 shadow, effects, and `start`/`end` to draw the outline on.
 
@@ -43,7 +43,7 @@ wins. A defined shape is used before any source.
 export default {
   kind: 'composition',
   nodes: [
-    { id: 'fr', type: 'geoBorder', parentId: null, layerOrder: 0,
+    { id: 'fr', type: 'geoRegion', parentId: null, layerOrder: 0,
       props: { iso: 'FR', detail: 0.35, width: 480, height: 480,
                fill: '#1d3557', stroke: { weight: 3, fill: '#f1faee' }, end: 0 } },
   ],
@@ -55,8 +55,8 @@ export default {
 ```
 
 ```ts
-GeoBorder({ iso: ['US-CA', 'US-OR', 'US-WA'], borders: 'outline', stroke: { weight: 2, fill: 'white' } })
-GeoBorder({ iso: 'US', level: 'state', fill: 'transparent', stroke: { weight: 1.5, fill: 'white' } })
+GeoRegion({ iso: ['US-CA', 'US-OR', 'US-WA'], borders: 'outline', stroke: { weight: 2, fill: 'white' } })
+GeoRegion({ iso: 'US', level: 'state', fill: 'transparent', stroke: { weight: 1.5, fill: 'white' } })
 ```
 
 ## Props

@@ -76,7 +76,7 @@ describe("encoding user shaders", () => {
             const r = report();
             return { words: [...encodeScene3D(scene, r as never, undefined, undefined, { host: host([], failed) as never, table: new ProgramTable() }) as Uint32Array], issues: r.issues.length };
         };
-        const plain = Mat.basic({ color: "red" });
+        const plain = Mat.lit({ fill: "red", shading: "unlit" });
         const surface = { ...Mat.shader("fn shade(in: SurfaceIn) -> vec4f { return nope; }"), fallback: plain };
         expect(words(surface, true).words).toEqual(words(plain, true).words);
         expect(words(surface, true).issues).toBe(1);

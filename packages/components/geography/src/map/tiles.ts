@@ -258,3 +258,16 @@ async function patient<T>(from: Registered, job: () => Promise<T>): Promise<T> {
  *   geoTiles.use({ map: "https://tiles.example.com/map.pmtiles", terrain: "https://tiles.example.com/terrain.pmtiles" })
  */
 export const geoTiles = new GeoTileRegistry()
+
+/** What makes a map's tiles reads their bytes through: the registry, or in a worker the map's own at the other end. */
+export type TileReader = Pick<GeoTileRegistry, "generation" | "has" | "resolve" | "deepest">
+
+let reader: TileReader = geoTiles
+
+export function tileReader(): TileReader {
+    return reader
+}
+
+export function readTilesFrom(other: TileReader): void {
+    reader = other
+}

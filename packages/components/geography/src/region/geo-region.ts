@@ -95,7 +95,7 @@ function drawnOf(state: Selected, size: Size2D): Drawn | null {
     for (const code of selection.unknown) {
         if (own.warned.has(code)) continue
         own.warned.add(code)
-        console.warn(`[GeoBorder] no region with code ${code}`)
+        console.warn(`[GeoRegion] no region with code ${code}`)
     }
     // Drawn once every file it needs has landed, and keyed on those files alone:
     // the world's 252 landing one by one would otherwise refit it 252 times.
@@ -129,7 +129,7 @@ function drawnOf(state: Selected, size: Size2D): Drawn | null {
 /**
  * Country and subdivision outlines by ISO 3166 code, fitted into the node's box.
  *
- *   <GeoBorder iso={["FR", "DE"]} detail={0.4} stroke={{ weight: 2, fill: "white" }} />
+ *   <GeoRegion iso={["FR", "DE"]} detail={0.4} stroke={{ weight: 2, fill: "white" }} />
  *
  * Geometry comes from whatever `geoRegistry` has been given — a URL, a loader,
  * or shapes defined by hand — and loads as a declared asset, so a frame never
@@ -141,8 +141,8 @@ function drawnOf(state: Selected, size: Size2D): Drawn | null {
  * the fill whole (fade it in with `fillTo`). `projectTo` morphs the drawing
  * from one projection into another, refitting it to the box as it goes.
  */
-export const GeoBorder = component2d({
-    key: "geoBorder",
+export const GeoRegion = component2d({
+    key: "geoRegion",
     state: {
         ...Paint.state,
         ...Flow.state,
@@ -210,4 +210,4 @@ export const GeoBorder = component2d({
     },
 })
 
-export type GeoBorder = NodeOf<typeof GeoBorder>
+export type GeoRegion = NodeOf<typeof GeoRegion>

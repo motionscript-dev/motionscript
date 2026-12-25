@@ -44,7 +44,7 @@ async function readGeoFile(key: string): Promise<string | null> {
     return null;
 }
 
-/** Where a project says what tiles its `geoMap` and `geoMap3d` are drawn from. */
+/** Where a project says what tiles its `geoMap`s are drawn from. */
 export const TILES_FILE = path.join('geo', 'maps.json');
 
 const KINDS = ['map', 'buildings', 'terrain'] as const;
@@ -81,14 +81,17 @@ export function tileSets(publicDir: string): GeoTileSet[] {
     });
 }
 
-/** Reads byte ranges of a file. */
+/** Reads byte ranges of a file. Opened for each: nothing says when the last one was, and a handle left open is an error once it is collected. */
 function fileRange(file: string): (offset: number, length: number) => Promise<Uint8Array> {
-    let opened: Promise<fs.promises.FileHandle> | null = null;
     return async (offset, length) => {
-        const handle = await (opened ??= fs.promises.open(file, 'r'));
-        const bytes = new Uint8Array(length);
-        const { bytesRead } = await handle.read(bytes, 0, length, offset);
-        return bytes.subarray(0, bytesRead);
+        const handle = await fs.promises.open(file, 'r');
+        try {
+            const bytes = new Uint8Array(length);
+            const { bytesRead } = await handle.read(bytes, 0, length, offset);
+            return bytes.subarray(0, bytesRead);
+        } finally {
+            await handle.close();
+        }
     };
 }
 

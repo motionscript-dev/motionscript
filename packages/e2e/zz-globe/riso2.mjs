@@ -10,7 +10,7 @@ const { decodeGeoFile, ringCoordinates } = await import(pathToFileURL(`${geo}/di
 
 const here = import.meta.dirname;
 const mapDoc = JSON.parse(fs.readFileSync(path.join(here, '../zz-geo/tmpl-the-map.json'), 'utf8'));
-const WORLD = mapDoc.nodes.find((n) => n.type === 'geoBorder').props.iso;
+const WORLD = mapDoc.nodes.find((n) => n.type === 'geoRegion').props.iso;
 const SIX = ['RU', 'CA', 'US', 'CN', 'BR', 'AU'];
 
 function bounds(codes) {
@@ -41,7 +41,7 @@ console.log({ worldH, sixH, sixY });
 const solid = (c) => ({ type: 'solid', color: c });
 const halftone = (size, angle) => ({ type: 'halftone', size, angle, shape: 'dot', separation: 'mono' });
 const duotone = (shadows, highlights) => ({ type: 'duotone', amount: 1, shadows, highlights });
-const border = (iso, props) => ({ type: 'geoBorder', parentId: '', props: { iso, level: 'country', detail: 0.7, projection: 'equirectangular', frame: 'all', borders: 'outline', stroke: [], ...props } });
+const border = (iso, props) => ({ type: 'geoRegion', parentId: '', props: { iso, level: 'country', detail: 0.7, projection: 'equirectangular', frame: 'all', borders: 'outline', stroke: [], ...props } });
 
 const VW = 1040;
 const VH = Math.ceil(worldH) + 40;

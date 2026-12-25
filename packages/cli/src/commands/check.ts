@@ -439,7 +439,7 @@ function themeAssetIssues(theme: Theme, base: Theme | undefined, publicDir: stri
 }
 
 /** The nodes drawn from map tiles; every other `geo…` node draws the outlines the kit ships. */
-const TILED = /^geoMap(3d)?$/;
+const TILED = /^geoMap$/;
 
 function geoIssues(clips: Clip[], publicDir: string): CheckIssue[] {
     const first = (matches: (type: string) => boolean): { path: string; type: string } | null => {
