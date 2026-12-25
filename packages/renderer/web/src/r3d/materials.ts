@@ -34,7 +34,7 @@ const FACES: Record<string, number> = { front: 0, back: 1, both: 2 };
 const BLEND: Record<string, number> = { normal: 0, additive: 1, subtractive: 2, multiply: 3, none: 4 };
 const PROJECTION: Record<MaterialPlacement3D["projection"], number> = { uv: 0, object: 1, world: 2 };
 const NOISE_KIND: Record<string, number> = { fbm: 0, ridged: 1, turbulence: 2, cells: 3 };
-const WHERE: Record<string, number> = { all: 0, rim: 1, facing: 2, bottom: 3 };
+const WHERE: Record<string, number> = { all: 0, rim: 1, facing: 2, bottom: 3, top: 4, edges: 5, creases: 6 };
 const PATTERN: Record<string, number> = { even: 0, noise: 1, picture: 2 };
 
 const bits = (...on: (boolean | undefined)[]) => on.reduce<number>((all, bit, i) => all | (bit ? 1 << i : 0), 0);
@@ -164,9 +164,12 @@ function texelsOf(key: (typeof PICTURES)[number], texture: Exclude<Texture3D, No
 
 /** Where the pictures lie, those there are, and what is noise. */
 function writeMaps(w: MaterialWriter, maps: Pictures, place: MaterialPlacement3D, wrap: "clamp" | "repeat", { textures, report, here = () => true }: MaterialContext): void {
-    w.u(PROJECTION[place.projection] | (place.size && place.projection === "uv" ? 16 : 0));
+    // What ends at a picture's edge has no repeat to hide.
+    const breakup = wrap === "repeat" ? place.breakup : null;
+    w.u(PROJECTION[place.projection] | (place.size && place.projection === "uv" ? 16 : 0) | (breakup ? 32 : 0));
     placementRows(place).forEach((v) => w.f(v));
     w.f(place.sharpness);
+    if (breakup) breakup.forEach((n) => w.f(n));
     const given = PICTURES.map((key) => (isPicture3D(maps[key]) && here(maps[key]) ? { key, texture: maps[key] } : undefined));
     if (!textures && given.some(Boolean)) report.unsupported.add("texture:map");
     w.u(textures ? bits(...given.map(Boolean)) : 0);
@@ -178,7 +181,7 @@ function writeMaps(w: MaterialWriter, maps: Pictures, place: MaterialPlacement3D
 }
 
 /** From uvs, or a projection's metres, to tiles: rows of a 3x2, as three's `Texture.matrix` has them. */
-export function placementRows({ size, repeat, offset: [tx, ty], rotation, center: [cx, cy] }: Omit<MaterialPlacement3D, "projection" | "sharpness">): [number, number, number, number, number, number] {
+export function placementRows({ size, repeat, offset: [tx, ty], rotation, center: [cx, cy] }: Omit<MaterialPlacement3D, "projection" | "sharpness" | "breakup">): [number, number, number, number, number, number] {
     const [sx, sy] = size ? [1 / size[0], 1 / size[1]] : repeat;
     const r = (rotation * Math.PI) / 180;
     const c = Math.cos(r), s = Math.sin(r);
@@ -195,7 +198,7 @@ const pair = (v: unknown, d: number): [number, number] => {
 /** Where a picture that is no material's lies: as it says itself. */
 function placeOf(texture: Texture3D): MaterialPlacement3D {
     const t = (typeof texture === "string" ? {} : texture) as { repeat?: unknown; offset?: unknown; rotation?: number; center?: unknown };
-    return { projection: "uv", size: null, repeat: pair(t.repeat, 1), offset: pair(t.offset, 0), rotation: t.rotation ?? 0, center: pair(t.center, 0), sharpness: 4 };
+    return { projection: "uv", size: null, repeat: pair(t.repeat, 1), offset: pair(t.offset, 0), rotation: t.rotation ?? 0, center: pair(t.center, 0), sharpness: 4, breakup: null };
 }
 
 /** A sprite's or a point's one picture. */
@@ -204,7 +207,7 @@ function writeOwnPicture(w: MaterialWriter, map: Texture3D | undefined, ctx: Mat
     if (map) writeMaps(w, { color: map }, placeOf(map), "clamp", ctx);
 }
 
-/** Bottom first: where and pattern, strength, spread, scale, seed, the picture and its place, the colour change, roughness, metal. */
+/** Bottom first: where and pattern, strength, spread, scale, seed, the picture and its place, the colour change, roughness, metal; then width, softness, height, and what roughness and metalness move toward. */
 function writeLayers(w: MaterialWriter, layers: readonly ResolvedMaterialLayer3D[], { textures, report, here = () => true }: MaterialContext): void {
     w.u(layers.length);
     for (const l of layers) {
@@ -224,5 +227,6 @@ function writeLayers(w: MaterialWriter, layers: readonly ResolvedMaterialLayer3D
         w.f(l.color?.amount ?? 0);
         w.f(l.roughness);
         w.f(l.metal);
+        for (const v of [l.width, l.softness, l.height, l.to.roughness, l.to.metal]) w.f(v);
     }
 }

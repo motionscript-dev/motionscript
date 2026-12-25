@@ -1,7 +1,8 @@
 // Solids built in a worker, so that one which takes a second doesn't stop the page: ahead of the frame that draws them,
 // or after an edit, while a preview still shows the one before. What the worker can't do is built where it is drawn.
 
-import { connect, type ModelerExports, type RawSolid } from "./modeler";
+import { askedBy, connect, type Modeler, type ModelerExports, type RawSolid, type RawWorn } from "./modeler";
+import { MOST_WORN, radiiOf } from "./wear";
 
 /** The worker is let go when it had nothing to do for this long. */
 const IDLE_MS = 20_000;
@@ -12,22 +13,24 @@ const MOST = 512;
 /** An instance whose memory grew past this is replaced, since WASM never gives any back. */
 const MOST_MEMORY = 512 << 20;
 
-/** What the worker sends: a solid, and how long it took. */
-type Sent = RawSolid & { ms: number };
+/** What the worker sends: a solid, where it bends if that was asked, and how long it took. */
+export type Sent = RawSolid & { ms: number; worn?: RawWorn | null };
 /** So many workers that died before they made anything, and no more are started. */
 const SILENT = 3;
 
 /** Runs in the worker, with `connect` beside it. */
 function work(connectTo: typeof connect, mostMemory: number): void {
-    let module: WebAssembly.Module, modeler: ModelerExports | null = null, build: (recipe: string) => RawSolid;
-    onmessage = ({ data }: MessageEvent<{ module?: WebAssembly.Module; recipe?: string }>) => {
+    let module: WebAssembly.Module, exports: ModelerExports | null = null, modeler: Modeler;
+    onmessage = ({ data }: MessageEvent<{ module?: WebAssembly.Module; recipe?: string; wear?: { radii: [number, number]; most: number } }>) => {
         if (data.module) module = data.module;
         if (data.recipe === undefined) return;
-        if (!modeler) build = connectTo((modeler = new WebAssembly.Instance(module, {}).exports as unknown as ModelerExports));
+        if (!exports) modeler = connectTo((exports = new WebAssembly.Instance(module, {}).exports as unknown as ModelerExports));
         const from = performance.now();
-        const made = { ...build(data.recipe), ms: performance.now() - from };
-        if (modeler.memory.buffer.byteLength > mostMemory) modeler = null;
-        const of = [made.positions, made.normals, made.uvs, made.indices, made.groups].map((a) => a.buffer as ArrayBuffer);
+        const solid = modeler.build(data.recipe);
+        const worn = data.wear && modeler.wear(solid, data.wear.radii, data.wear.most);
+        const made = { ...solid, worn, ms: performance.now() - from };
+        if (exports.memory.buffer.byteLength > mostMemory) exports = null;
+        const of = [made.positions, made.normals, made.uvs, made.indices, made.groups, ...(worn ? [worn.added, worn.between, worn.shares, worn.indices, worn.ends, worn.wear] : [])].map((a) => a.buffer as ArrayBuffer);
         (postMessage as (m: unknown, t: Transferable[]) => void)(made, of);
     };
 }
@@ -68,10 +71,10 @@ export class AheadOfTime {
     constructor(
         private readonly module: () => Promise<WebAssembly.Module>,
         private readonly has: (key: string) => boolean,
-        private readonly done: (key: string, made: RawSolid, ms: number) => void,
+        private readonly done: (key: string, made: Sent) => void,
     ) {}
 
-    /** The recipe is its own key; `slot` is where it is drawn, and what is drawn there in turn is a tween. */
+    /** The recipe is its own key, with what `wornKey` adds; `slot` is where it is drawn, and what is drawn there in turn is a tween. */
     ask(key: string, slot = ""): void {
         if (typeof Worker === "undefined" || typeof Blob === "undefined") return;
         if (this.has(key) || this.bad.has(key)) return;
@@ -144,7 +147,7 @@ export class AheadOfTime {
             worker.onmessage = ({ data }: MessageEvent<Sent>) => {
                 this.building = null;
                 this.silent = 0;
-                this.done(key, data, data.ms);
+                this.done(key, data);
                 this.settle(key);
                 void this.next();
             };
@@ -152,7 +155,8 @@ export class AheadOfTime {
                 e.preventDefault();
                 this.died(key);
             };
-            worker.postMessage({ recipe: key });
+            const { recipe, wear } = askedBy(key);
+            worker.postMessage({ recipe, ...(wear && { wear: { radii: radiiOf(wear), most: MOST_WORN } }) });
         } catch {
             if (run === this.run) this.refuse();
         }

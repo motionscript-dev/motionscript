@@ -74,14 +74,27 @@ describe("a lit material", () => {
         expect(misplaced.report.issues).toMatchObject([{ kind: "missing", feature: "material:maps.emission", message: expect.stringContaining("can't be a noise") }]);
     });
 
+    it("writes how it hides their repeat, unless they have none", () => {
+        const maps = { color: { src: "c.jpg", wrapS: "repeat", wrapT: "repeat" }, size: 1, breakup: true } as const;
+        const places = (more: object) => { const { out } = written({ maps: { ...maps, ...more } }); return [out[GROUPS + 1], ...out.slice(GROUPS + 9, GROUPS + 11)]; };
+        expect(places({ breakupGrid: [5, 7] })).toEqual([16 | 32, 5, 7]);
+        expect(places({})).toEqual([16 | 32, 1000, 1000]);
+        expect(written({ maps: { ...maps, breakup: false } }).out[GROUPS + 1]).toBe(16);
+    });
+
+    it("writes a layer on edges with its width in metres", () => {
+        const { out } = written({ layers: [{ where: "edges", width: 0.05, softness: 0.25, height: -0.5, seed: 2, changes: [{ slot: "roughness", to: 0.5 }, { slot: "metal", to: 0 }] }] });
+        expect(out.slice(GROUPS)).toEqual([1 << 8, 1, 5 | (1 << 4), 1, 0.5, 20, 2, 0, null, 0, 1, 1, 0.05, 0.25, -0.5, 0.5, 0]);
+    });
+
     it("writes its layers bottom first", () => {
         const dirt = { where: "bottom", pattern: "noise", scale: 3, strength: 0.8, changes: [{ slot: "color", color: "#ff0000", amount: 0.5 }, { slot: "roughness", amount: 0.6 }] } as const;
         const wear = { where: "rim", pattern: "picture", picture: "/scratches.png", scale: 2, changes: [{ slot: "metal" }] } as const;
         const { out, textures } = written({ layers: [wear, dirt] });
         expect(out.slice(GROUPS)).toEqual([
             1 << 8, 2,
-            3 | (1 << 4), 0.8, 0.5, 3, 0, 0, [1, 0, 0, 1], 0.5, 0.6, 0,
-            1 | (2 << 4), 1, 0.5, 2, 0, 1, 1, REPEAT, 1, 0, 0, -0, 1, 0, null, 0, 0, 1,
+            3 | (1 << 4), 0.8, 0.5, 3, 0, 0, [1, 0, 0, 1], 0.5, 0.6, 0, 0, 0, 0, 1, 1,
+            1 | (2 << 4), 1, 0.5, 2, 0, 1, 1, REPEAT, 1, 0, 0, -0, 1, 0, null, 0, 0, 1, 0, 0, 0, 1, 1,
         ]);
         expect(textures.pending.map((r) => r.kind)).toEqual([TEXELS.data]);
         const unlit = written({ shading: "unlit", layers: [dirt] });

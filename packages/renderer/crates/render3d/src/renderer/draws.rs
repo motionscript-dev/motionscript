@@ -500,7 +500,7 @@ impl Renderer3D {
                     flags |= F_DASHED;
                 }
                 let reads_lay = laid.is_some() && m.reads_lay();
-                let inner = g.inner.clone().filter(|_| m.scatters(lines) && shape.gpu.is_none());
+                let inner = g.inner.clone().filter(|_| (m.scatters(lines) || m.bends(lines)) && shape.gpu.is_none());
                 let shape = VertexShape { laid: reads_lay, within: inner.is_some(), ..shape };
                 let look = Look::new(m, d.kind, lines, shape, user.map(|_| item_uses));
                 let wide = look.prepass || m.kind == MaterialKind::Shadow && m.metalness > 0.5;
@@ -526,7 +526,7 @@ impl Renderer3D {
                 }
                 dressed.uniform.unit = v4(d.unit, if m.flat { 0.0 } else { 1.0 });
                 if kind == 1 && user.is_none() && !lines {
-                    let (at, count) = stack::stack_block(&mut self.stacks, &self.textures, m, g.bounds.map(|(lo, hi)| (lo * d.unit, hi * d.unit)), &mut dressed.keys);
+                    let (at, count) = stack::stack_block(&mut self.stacks, &self.textures, m, g.bounds.map(|(lo, hi)| (lo * d.unit, hi * d.unit)), g.wear.map(|w| w.map(|v| v * d.unit.element_product().abs().cbrt())), &mut dressed.keys);
                     dressed.uniform.feat[2] = at;
                     dressed.uniform.feat[3] = count;
                 }

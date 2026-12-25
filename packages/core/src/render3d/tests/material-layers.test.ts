@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkMaterialLayers3D, lerpMaterialLayers3D, MAX_MATERIAL_LAYERS, type MaterialLayer3D } from "@/render3d/material-layers";
+import { checkMaterialLayers3D, lerpMaterialLayers3D, MAX_MATERIAL_LAYERS, type MaterialLayer3D, wearWidths3D } from "@/render3d/material-layers";
 import { Graphics3D, resolveMaterialShorthand3D } from "@/render3d/graphics3d";
 import { forEachTexture3D } from "@/render3d/walk";
 import { parseColor } from "@/attributes/shape/fill/color/parser";
@@ -18,7 +18,7 @@ describe("checkMaterialLayers3D", () => {
         const { layers, issues } = checkMaterialLayers3D([wear, dirt, { changes: [{ slot: "roughness" }] }]);
         expect(issues).toEqual([]);
         expect(layers.map((l) => l.where)).toEqual(["all", "bottom", "rim"]);
-        expect(layers[0]).toEqual({ strength: 1, where: "all", spread: 0.5, pattern: "even", scale: 4, seed: 0, roughness: 1, metal: 0 });
+        expect(layers[0]).toEqual({ strength: 1, where: "all", spread: 0.5, width: 0, softness: 0, height: 0, pattern: "even", scale: 4, seed: 0, roughness: 1, metal: 0, to: { roughness: 1, metal: 1 } });
         expect(layers[1].color).toEqual({ color: parseColor("#3b2a1a"), amount: 0.7 });
         expect(layers[2]).toMatchObject({ pattern: "picture", picture: "/scratches.png", scale: 1, metal: 1, roughness: 0 });
     });
@@ -54,7 +54,7 @@ describe("checkMaterialLayers3D", () => {
     it("leaves out a layer it can't draw and says why", () => {
         const { layers, issues } = checkMaterialLayers3D([
             { where: "crevices", changes: [{ slot: "roughness" }] },
-            { where: "top", changes: [{ slot: "roughness" }] },
+            { where: "side", changes: [{ slot: "roughness" }] },
             { pattern: "stripes", changes: [{ slot: "roughness" }] },
             { pattern: "picture", changes: [{ slot: "roughness" }] },
             { pattern: "picture", picture: { noise: "fbm" }, changes: [{ slot: "roughness" }] },
@@ -64,8 +64,8 @@ describe("checkMaterialLayers3D", () => {
         ] as never);
         expect(layers).toEqual([]);
         expect(issues).toEqual([
-            'Layer 1 has where "crevices", which the renderer does not draw yet; it is not drawn.',
-            'Layer 2 has where "top", not one of all, rim, facing, bottom; it is not drawn.',
+            'Layer 1 has where "crevices", not one of all, rim, facing, bottom, top, edges, creases; it is not drawn.',
+            'Layer 2 has where "side", not one of all, rim, facing, bottom, top, edges, creases; it is not drawn.',
             'Layer 3 has pattern "stripes", not one of even, noise, picture; it is not drawn.',
             'Layer 4 has pattern "picture" and no picture; it is not drawn.',
             'Layer 5 has a noise as its picture: use pattern "noise" instead; it is not drawn.',
@@ -73,17 +73,51 @@ describe("checkMaterialLayers3D", () => {
             'Layer 7 ("Empty") has no `changes` list; it is not drawn.',
         ]);
         expect(checkMaterialLayers3D([
-            { where: "edges", changes: [{ slot: "metal" }] },
             { where: "constructor", changes: [{ slot: "metal" }] },
         ] as never).issues).toEqual([
-            'Layer 1 has where "edges": geometric edges are not drawn yet; use "rim" for the outline the camera sees edge-on; it is not drawn.',
-            'Layer 2 has where "constructor", not one of all, rim, facing, bottom; it is not drawn.',
+            'Layer 1 has where "constructor", not one of all, rim, facing, bottom, top, edges, creases; it is not drawn.',
         ]);
     });
 
     it("clamps numbers to their range", () => {
         const [l] = checkMaterialLayers3D([{ strength: 3, spread: -1, changes: [{ slot: "metal", amount: 2 }] }]).layers;
         expect([l.strength, l.spread, l.metal]).toEqual([1, 0, 1]);
+    });
+});
+
+describe("edges, creases and top", () => {
+    const on = (where: MaterialLayer3D["where"], more: Partial<MaterialLayer3D> = {}): MaterialLayer3D => ({ where, changes: [{ slot: "metal" }], ...more });
+    const one = (l: MaterialLayer3D) => checkMaterialLayers3D([l]).layers[0];
+
+    it("break up by themselves, in pieces as large as the width", () => {
+        expect(one(on("edges"))).toMatchObject({ width: 0.02, softness: 0.05, height: 0, pattern: "noise", scale: 50 });
+        expect(one(on("creases", { width: 0.1 }))).toMatchObject({ width: 0.1, softness: 0.6, pattern: "noise", scale: 10 });
+        expect(one(on("top"))).toMatchObject({ width: 0, softness: 0.3, pattern: "noise", scale: 4 });
+        expect(one(on("edges", { pattern: "even", scale: 3, height: -0.001 }))).toMatchObject({ pattern: "even", scale: 3, height: -0.001 });
+    });
+
+    it("say what they don't take, and draw nothing on an edge without a width", () => {
+        expect(checkMaterialLayers3D([on("rim", { width: 0.1, height: 1 }), on("top", { width: 0.1 })]).issues).toEqual([
+            'Layer 1 has `width`, which only "edges" and "creases" take; it is ignored.',
+            'Layer 1 has `height`, which only "top", "edges" and "creases" take; it is ignored.',
+            'Layer 2 has `width`, which only "edges" and "creases" take; it is ignored.',
+        ]);
+        expect(checkMaterialLayers3D([on("edges", { width: 0 })])).toEqual({ layers: [], issues: [] });
+    });
+
+    it("are measured as far as the widest layer that is drawn reaches, and not at all without one", () => {
+        expect(wearWidths3D({ layers: [on("edges", { width: 0.01 }), on("edges", { width: 0.03 })] }, { layers: [on("creases")] })).toEqual({ edges: 0.03, creases: 0.02 });
+        for (const none of [undefined, "#fff", {}, { layers: "edges" }, { layers: [null] }, { layers: [on("top"), on("rim")] }, { layers: [on("edges", { hidden: true })] }, { layers: [on("edges", { width: 0 })] }]) {
+            expect(wearWidths3D(none)).toBeNull();
+        }
+    });
+
+    it("tween, and the size of the pieces follows the width unless given", () => {
+        const mid = lerpMaterialLayers3D([on("edges", { width: 0.01 })], [on("edges", { width: 0.03, height: -0.002 })], 0.5)!;
+        expect(mid[0]).toMatchObject({ width: expect.closeTo(0.02), height: -0.001, softness: 0.05 });
+        expect(one(mid[0]).scale).toBeCloseTo(50);
+        const to = (v?: number): MaterialLayer3D => ({ changes: [{ slot: "roughness", to: v }] });
+        expect(lerpMaterialLayers3D([to(0.2)], [to()], 0.5)![0].changes[0]).toMatchObject({ to: expect.closeTo(0.6) });
     });
 });
 

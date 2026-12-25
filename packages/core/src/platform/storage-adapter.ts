@@ -1,7 +1,9 @@
 import { AssetCatalog } from "@/assets/catalog";
 import { AssetNotLoadedError } from "@/assets/errors";
 import { AssetRecord, type Disposer } from "@/assets/record";
+import type { MaterialParts3D } from "@/render3d/graphics3d";
 import type { Look3D } from "@/render3d/looks";
+import type { WearWidths3D } from "@/render3d/material-layers";
 import type { Canvas3DResourceKind } from "@/render3d/resources";
 import type { Solid } from "@/render3d/solid/solid";
 import { Size2D } from "@/attributes/layout/size";
@@ -98,8 +100,11 @@ export abstract class StorageAdapter {
     /** Has what makes solids that are more than a plain shape here; rejects with why not. A backend that draws none keeps the default. */
     async loadModeler(): Promise<void> { }
 
-    /** A solid some frame soon draws, which may be made ahead of it. Never waited for. `slot` is the same for one that takes the place of another, as each frame of a tween does. */
-    prepareSolid(_solid: Solid, _slot?: string): void { }
+    /** A solid some frame soon draws, which may be made ahead of it, with its edges measured where `wear` asks. Never waited for. `slot` is the same for one that takes the place of another, as each frame of a tween does. */
+    prepareSolid(_solid: Solid, _slot?: string, _wear?: WearWidths3D | null): void { }
+
+    /** Has the edges and creases of the model at `src` measured, for the materials in `parts` that ask; the model and the modeler load first. */
+    async prepareWear(_src: string, _parts: MaterialParts3D): Promise<void> { }
 
     /** Compiles what drawing `look` takes, so the frame that first shows it isn't held up. A backend that compiles as it draws keeps the default. */
     async prepare3D(_look: Look3D): Promise<void> { }

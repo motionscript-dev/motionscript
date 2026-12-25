@@ -6,6 +6,9 @@ fn base_color(in: VsOut) -> vec4<f32> {
     // @maps
     let world = has(F_WORLD);
     spot = spot_at(in.place_uv, select(in.local_pos, in.world_pos, world), select(in.local_normal, in.world_normal, world));
+    if (BROKEN) {
+        spot = broken_up(spot);
+    }
     if (has(F_MAP)) {
         c = c * look(map_tex, map_sampler, S_COLOR);
     }

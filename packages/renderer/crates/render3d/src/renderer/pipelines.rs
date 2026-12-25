@@ -24,9 +24,11 @@ pub(super) struct PipeKey {
     pub(super) shadows: bool,
     /// The scene has soft boxes; off, `AREA` compiles them out.
     pub(super) areas: bool,
-    /// What its materials have, compiled out where they don't: `MAPPED`, `LAYERED` and `SCATTER` in `mesh/frame.wgsl`.
+    /// What its materials have, compiled out where they don't: `MAPPED`, `LAYERED`, `WORN`, `BROKEN` and `SCATTER` in `mesh/frame.wgsl`.
     pub(super) mapped: bool,
     pub(super) layered: bool,
+    pub(super) worn: bool,
+    pub(super) broken: bool,
     pub(super) scatter: bool,
     /// Some of what it covers may not be drawn: a cutout, a dash, the far side of a mirror. Off, `CUTS` compiles that out, and a GPU
     /// can tell before it shades which surface is in front.
@@ -75,17 +77,17 @@ impl PipeKey {
     /// What draws it in the wide view, where all is opaque.
     pub(super) fn wide(self, lit: bool) -> PipeKey {
         let into = if lit { Into::WideLit } else { Into::Wide };
-        PipeKey { into, blend: 0, depth_write: true, reflections: false, shadows: self.shadows && lit, areas: self.areas && lit, layered: self.layered && lit, scatter: self.scatter && lit, ..self }
+        PipeKey { into, blend: 0, depth_write: true, reflections: false, shadows: self.shadows && lit, areas: self.areas && lit, layered: self.layered && lit, worn: self.worn && lit, scatter: self.scatter && lit, ..self }
     }
 
     /// What draws the side of it that is turned away from the wide view.
     pub(super) fn far_sides(self) -> PipeKey {
-        PipeKey { into: Into::FarSides, cull: 2, blend: 0, depth_write: true, reflections: false, shadows: false, areas: false, layered: false, bias: (0, 0), ..self }
+        PipeKey { into: Into::FarSides, cull: 2, blend: 0, depth_write: true, reflections: false, shadows: false, areas: false, layered: false, worn: false, bias: (0, 0), ..self }
     }
 
     /// What draws it in the pass of what is seen though it left no depth.
     pub(super) fn through(self) -> PipeKey {
-        PipeKey { into: Into::Through, blend: 0, depth_write: true, reflections: false, shadows: false, areas: false, layered: false, scatter: false, ..self }
+        PipeKey { into: Into::Through, blend: 0, depth_write: true, reflections: false, shadows: false, areas: false, layered: false, worn: false, scatter: false, ..self }
     }
 }
 
@@ -120,7 +122,7 @@ impl Shared3D {
             Into::WideLit => ("fs_wide_lit", vec![target(HDR_FORMAT, None); 2]),
             Into::Through => ("fs_through", Vec::new()),
         };
-        let switches = [("REFLECTIONS", key.reflections), ("SHADOWS", key.shadows), ("AREA", key.areas), ("MAPPED", key.mapped), ("LAYERED", key.layered), ("SCATTER", key.scatter), ("CUTS", key.cuts)].map(|(name, on)| (format!("{prefix}{name}"), on as u32 as f64));
+        let switches = [("REFLECTIONS", key.reflections), ("SHADOWS", key.shadows), ("AREA", key.areas), ("MAPPED", key.mapped), ("LAYERED", key.layered), ("WORN", key.worn), ("BROKEN", key.broken), ("SCATTER", key.scatter), ("CUTS", key.cuts)].map(|(name, on)| (format!("{prefix}{name}"), on as u32 as f64));
         let told = key.shape.constants(prefix);
         let told = told.each_ref().map(|(name, v)| (name.as_str(), *v));
         let constants = switches.each_ref().map(|(name, on)| (name.as_str(), *on));
@@ -207,7 +209,7 @@ impl Shared3D {
         });
         self.id_pipelines
             .borrow_mut()
-            .entry(PipeKey { blend: 0, depth_write: true, depth_test: true, into: Into::Scene, reflections: false, shadows: false, areas: false, mapped: false, layered: false, scatter: false, cuts: false, ..key })
+            .entry(PipeKey { blend: 0, depth_write: true, depth_test: true, into: Into::Scene, reflections: false, shadows: false, areas: false, mapped: false, layered: false, worn: false, broken: false, scatter: false, cuts: false, ..key })
             .or_insert_with(|| self.make_id_pipeline(key, &self.pipe_layout, module, "vs_main", "fs_id"))
             .clone()
     }

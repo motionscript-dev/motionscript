@@ -10,7 +10,7 @@ const { readFileSync } = await import("node:fs" as string);
 let build: BuildSolid;
 beforeAll(async () => {
     const { instance } = await WebAssembly.instantiate(readFileSync(new URL("../../../pkg/ms_model.wasm", import.meta.url)), {});
-    build = connect(instance.exports as unknown as ModelerExports);
+    ({ build } = connect(instance.exports as unknown as ModelerExports));
 });
 const solid = (s: Solid) => madeSolid(s.faced().key, build(s.faced().key)).mesh;
 

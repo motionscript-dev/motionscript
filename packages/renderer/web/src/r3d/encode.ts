@@ -14,7 +14,7 @@ import {
     type Lens3D, type LightType3D, type BufferGeometry3D, type CameraData3D, type Color, type EnvironmentData3D, type Geometry3D,
     type LightData3D, type Material3D, type MaterialParts3D, type RenderIssue, type Scene3D, type Scene3DOp, type Solid,
     identity4, invert4, MOST_SCATTERED, multiply4, resolveScatter3D, transformMatrix4,
-    type Matrix4, type ScatterMask3D, type ScatterOp3D,
+    type Matrix4, type ScatterMask3D, type ScatterOp3D, type WearWidths3D, wearWidths3D,
     resolveTexture3D, studioData3D, studioPanel3D, type StudioData3D, type Transform3D,
 } from "@motionscript/core";
 import type { ModelFile, ModelGeometry } from "./gltf";
@@ -26,10 +26,11 @@ import { namesHave, partNames, writeParts, writePlain, writeText, type SolidMesh
 import { rowsPicture, type MaskPicture, type SurfaceMesh } from "./scatter";
 import { levelsOf, modelMeshes, ScatterTable, through } from "./scattered";
 import type { SkySun } from "./sun";
+import { MOST_WORN, MOST_WORN_COPIES, unitOf, wearAt, type WornGeometry } from "./wear";
 import { colorTexels, gpuSampler, isPicture3D, writePicture, type Picture3D, type TextureTable } from "./textures";
 
 export const MAGIC = 0x52334431;
-export const VERSION = 20;
+export const VERSION = 23;
 
 type Vec = { x: number; y: number; z: number };
 type VecIn = Vec | readonly number[] | number | undefined;
@@ -149,9 +150,9 @@ function shortOf(b: BufferGeometry3D): (keyof typeof EACH)[] {
 
 function writeBuffer(w: Writer, b: BufferGeometry3D): void {
     const n = Math.floor(b.position.length / 3);
-    const { skin, morphs } = b as ModelGeometry;
+    const { skin, morphs, wear } = b as ModelGeometry & Partial<WornGeometry>;
     const flags = (b.normal ? 1 : 0) | (b.uv ? 2 : 0) | (b.color ? 4 : 0) | (b.index ? 8 : 0)
-        | (b.computeNormals ? 16 : 0) | (skin ? 32 : 0) | (morphs?.length ? 64 : 0) | (b.parts?.length ? 128 : 0);
+        | (b.computeNormals ? 16 : 0) | (skin ? 32 : 0) | (morphs?.length ? 64 : 0) | (b.parts?.length ? 128 : 0) | (wear ? 256 : 0);
     w.u(BUFFER);
     w.u(flags);
     w.u(n);
@@ -174,6 +175,15 @@ function writeBuffer(w: Writer, b: BufferGeometry3D): void {
         }
     }
     if (b.parts?.length) writeParts(w, b.parts);
+    // v23: where it bends.
+    if (wear) {
+        w.f(wear.widths.edges);
+        w.f(wear.widths.creases);
+        w.floats(wear.values, n * 2);
+        w.u(wear.own);
+        w.u(wear.ends.length);
+        w.words(wear.ends);
+    }
 }
 
 const NOTHING: BufferGeometry3D = { type: "buffer", position: [], staticData: true };
@@ -461,7 +471,9 @@ export interface SceneHost {
     /** The gray values of a loaded picture, for a scatter to be masked with. */
     mask?(src: string): MaskPicture | null;
     /** The mesh of a solid. Null where there is none; why is the host's to say. */
-    solid?(solid: Solid, node: string): SolidMesh | null;
+    solid?(solid: Solid, node: string, wear?: WearWidths3D | null): SolidMesh | null;
+    /** A mesh with its edges and creases measured, for what lies so far from them. */
+    worn?(geometry: ModelGeometry, wear: WearWidths3D, most: number, node: string): ModelGeometry;
 }
 
 function isHere(texture: Picture3D, host: SceneHost | undefined): boolean {
@@ -610,16 +622,16 @@ export function encodeScene3D(
         return file;
     };
     /** A geometry out of a model file, or one the modeler makes, as the buffers it is, wherever it sits. */
-    const resolved = (g: Geometry3D): Geometry3D => {
+    const resolved = (g: Geometry3D, wear: WearWidths3D | null = null): Geometry3D => {
         if (g.type === "edges" || g.type === "wireframe") {
             const source = resolved(g.source);
             return source === g.source ? g : { ...g, source };
         }
         if (g.type === "solid") {
             const solid = solidOf(g);
-            if (solid.plain()) return g;
+            if (solid.plain() && !wear) return g;
             if (!host?.solid) report.unsupported.add("solid");
-            return host?.solid?.(solid, ctx().at.node) ?? NOTHING;
+            return host?.solid?.(wear ? solid.faced() : solid, ctx().at.node, wear && wearAt(wear)) ?? (solid.plain() ? g : NOTHING);
         }
         if (!GEOMETRIES.has(g.type)) {
             (report.issues ??= []).push(unknownGeometry(String((g as { type: unknown }).type), ctx().at.node));
@@ -640,8 +652,15 @@ export function encodeScene3D(
         const file = loaded(g.src);
         return (file && modelGeometry(file, g.node)) ?? NOTHING;
     };
-    const geometry = (given: Geometry3D, kind: string): Geometry3D => {
-        const g = resolved(given);
+    const worn = (g: BufferGeometry3D, wear: WearWidths3D | null, unit = 1, most = MOST_WORN): BufferGeometry3D => (wear && host?.worn?.(g, wearAt(wear, unit), most, ctx().at.node)) || g;
+    /** What of a mesh's materials lies on its edges and creases. Lines have none. */
+    const wears = (material: Material3D, parts: MaterialParts3D = {}): WearWidths3D | null => (material?.wireframe ? null : wearWidths3D(material, ...Object.values(parts).map((part) => partMaterial3D(material, part))));
+    const geometry = (given: Geometry3D, kind: string, wear: WearWidths3D | null = null): Geometry3D => {
+        let g = resolved(given, wear);
+        if (wear && g !== NOTHING && !("wear" in g)) {
+            if (g.type === "buffer" || g.type === "parametric") g = worn(g.type === "buffer" ? g : evaluateParametric(g), wear);
+            else if (g.type === "gpu") materialIssue(report, ctx().at.node, "layers", "The triangles of a mesh that a GPU program makes can't be looked at, so nothing lies on its `\"edges\"` and `\"creases\"`: use another `where` for the layer.");
+        }
         if (g.type === "gpu") {
             w.u(GPU);
             shaders.ref(g.vertices, ctx().at);
@@ -899,7 +918,7 @@ export function encodeScene3D(
                         set.fresh = false;
                     }
                     w.v3({ x: set.size, y: set.size, z: set.size });
-                    const drawn = geometry(lod.mesh, `scatter${k}`);
+                    const drawn = geometry(worn(lod.mesh, wears(material, parts), set.size, MOST_WORN_COPIES[Math.min(k, MOST_WORN_COPIES.length - 1)]), `scatter${k}`);
                     surface(drawn, material, parts);
                     if (k === 0 && parts) unknownParts(drawn, parts, node, report);
                     writeTransform(w, op.transform && { visible: op.transform.visible, shadow: op.transform.shadow, renderOrder: op.transform.renderOrder }, report);
@@ -939,7 +958,7 @@ export function encodeScene3D(
             case "camera": w.u(4); w.f(op.shot ?? 0); writeCamera(w, op.camera, ctx().at.node, report); break;
             case "mesh": {
                 w.u(5);
-                const g = geometry(op.geometry, op.kind);
+                const g = geometry(op.geometry, op.kind, wears(op.material, op.parts));
                 surface(g, op.material, op.parts);
                 misfit(op.misfits);
                 if (op.about === undefined) { named(g, op.parts); drew(op.geometry, op.transform); }
@@ -950,7 +969,7 @@ export function encodeScene3D(
             }
             case "instances": {
                 w.u(6);
-                const g = geometry(op.geometry, op.kind);
+                const g = geometry(op.geometry, op.kind, wears(op.material, op.parts));
                 surface(g, op.material, op.parts);
                 misfit(op.misfits);
                 named(g, op.parts);
@@ -1007,7 +1026,8 @@ export function encodeScene3D(
                 const parts = file ? poseModel(file, op.animation, op.parts) : [];
                 w.u(parts.length);
                 for (const p of parts) {
-                    const { geometry: g, kind } = p.primitive;
+                    const { kind } = p.primitive;
+                    const g = kind === "mesh" ? worn(p.primitive.geometry, wears(p.material), unitOf(p.unit)) : p.primitive.geometry;
                     w.u(kind === "points" ? 1 : kind === "segments" ? 2 : 0);
                     if (geometries) { w.u(REF); w.u(geometries.drawn(geometries.model(g), ctx().at.node)); }
                     else writeBuffer(w, g);

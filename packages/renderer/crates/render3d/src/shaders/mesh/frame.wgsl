@@ -95,7 +95,7 @@ struct DrawU {
     // roughness, metalness, alphaTest, point size
     pbr: vec4<f32>,
     // x kind (0 unlit, 1 lit, 2 normal, 3 shadow, 4 background, 5 toon, 6 depth), y the F_* bits, z which pictures are
-    // flipped by slot, and above bit 8 the object
+    // flipped by slot, and above bit 8 the object; w how many places in a tile, across and above bit 16 up, hide the repeat
     flags: vec4<u32>,
     // where all its pictures lie: rows of a 3x2, from uvs or a projection's metres to tiles; w how strong the normal
     // map is, and how dark the occlusion
@@ -200,6 +200,10 @@ const S_HEIGHT: u32 = 6u;
 override MAPPED: bool = true;
 // A coat, a sheen, glass, brushing, a film or layers.
 override LAYERED: bool = true;
+// Layers on its edges, in its creases or on top (`stack.wgsl`).
+override WORN: bool = true;
+// Its pictures' repeat is hidden (`pattern.wgsl`).
+override BROKEN: bool = true;
 // Light inside it (`subsurface.wgsl`).
 override SCATTER: bool = true;
 // A cutout, dashes, or a mirror's clip plane. A shader that may discard keeps a GPU from telling what is in front before it shades.

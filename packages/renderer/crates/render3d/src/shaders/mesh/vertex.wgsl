@@ -16,8 +16,9 @@ struct VsIn {
     // go around once (0 open); the way u runs, and which side of it v is on
     @location(12) lay: vec4<f32>,
     @location(13) tangent: vec4<f32>,
-    // how curved the mesh is here, and how thick (`within::Within`), where light gets into it
-    @location(14) body: vec2<f32>,
+    // how curved the mesh is here, and how thick, where light gets into it; how near an edge and a crease are, where it wears
+    // (`within::Within`)
+    @location(14) body: vec4<f32>,
 };
 
 struct VsOut {
@@ -39,8 +40,8 @@ struct VsOut {
     @location(14) place_uv: vec2<f32>,
     // the way u runs, in the world, and which side of it v is on
     @location(15) tangent: vec4<f32>,
-    // `VsIn.body`, in metres
-    @location(8) body: vec2<f32>,
+    // `VsIn.body`, the first two in metres
+    @location(8) body: vec4<f32>,
     // @end
     // the model matrix's axis lengths (transmission thickness)
     @location(6) model_scale: vec3<f32>,
@@ -117,7 +118,7 @@ fn seen_vertex(raw: VsIn) -> VsOut {
     out.model_scale = vec3<f32>(length(v.m0.xyz), length(v.m1.xyz), length(v.m2.xyz));
     // @maps
     let along = length(axes * v.normal);
-    out.body = vec2<f32>(v.body.x * 3.0 / max(out.model_scale.x + out.model_scale.y + out.model_scale.z, 1e-12), select(v.body.y * along, v.body.y, v.body.y < 0.0));
+    out.body = vec4<f32>(v.body.x * 3.0 / max(out.model_scale.x + out.model_scale.y + out.model_scale.z, 1e-12), select(v.body.y * along, v.body.y, v.body.y < 0.0), v.body.zw);
     // @end
     // Line geometry carries its distance in normal.x (renderer.rs).
     out.off_true = draw.layer2.w * v.normal.x + draw.unit.w * v.color.w * max(out.model_scale.x, max(out.model_scale.y, out.model_scale.z));
@@ -142,7 +143,7 @@ fn vs_background(@builtin(vertex_index) i: u32) -> VsOut {
     // @maps
     out.place_uv = vec2<f32>(0.0);
     out.tangent = vec4<f32>(0.0);
-    out.body = vec2<f32>(0.0);
+    out.body = vec4<f32>(0.0);
     // @end
     out.model_scale = vec3<f32>(1.0);
     return out;
@@ -281,18 +282,25 @@ fn displaced(p: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>, model: mat4x4<f32>)
         bent = select(normal, normalize(n - (g - n * dot(n, g))) * unit * len, len > 0.0);
     } else {
         let world = has(F_WORLD);
-        let q = spot_at(uv, select(p * unit, (model * vec4<f32>(p, 1.0)).xyz, world), select(normal, (model * vec4<f32>(normal, 0.0)).xyz, world));
+        var q = spot_at(uv, select(p * unit, (model * vec4<f32>(p, 1.0)).xyz, world), select(normal, (model * vec4<f32>(normal, 0.0)).xyz, world));
+        if (draw.flags.w != 0u) {
+            q = broken_up(q);
+        }
         if (has(F_PROJECTED)) {
-            h = height_at(q.x) * q.w.x + height_at(q.y) * q.w.y + height_at(q.z) * q.w.z;
+            h = height_at(q.x, q.moves[0], q.mixed.x) * q.w.x + height_at(q.y, q.moves[1], q.mixed.y) * q.w.y + height_at(q.z, q.moves[2], q.mixed.z) * q.w.z;
         } else {
-            h = height_at(q.uv);
+            h = height_at(q.uv, q.moves[0], q.mixed.x);
         }
     }
     return Displaced(p + n * (h * draw.disp.x + draw.disp.y) / unit, bent);
 }
 
-fn height_at(uv: vec2<f32>) -> f32 {
-    return textureSampleLevel(height_tex, height_sampler, flipped(S_HEIGHT, uv), 0.0).x;
+fn height_at(uv: vec2<f32>, moves: vec4<f32>, mixed: f32) -> f32 {
+    let h = textureSampleLevel(height_tex, height_sampler, flipped(S_HEIGHT, uv + moves.xy), 0.0).x;
+    if (mixed == 0.0) {
+        return h;
+    }
+    return mix(h, textureSampleLevel(height_tex, height_sampler, flipped(S_HEIGHT, uv + moves.zw), 0.0).x, mixed);
 }
 
 struct DressedShadowU {

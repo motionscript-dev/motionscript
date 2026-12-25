@@ -2,8 +2,12 @@ import { type Color, type NormalizedColor, parseColor } from "@/attributes/shape
 import { lerpColor } from "@/attributes/shape/fill/lerp";
 import { isNoiseTexture3D, type Texture3D } from "./texture";
 
-/** Where on the surface a layer lands: everywhere, the rim the camera sees edge-on, what faces the camera, or the lower part of the mesh. */
-export type MaterialLayerWhere3D = "all" | "rim" | "facing" | "bottom";
+/**
+ * Where on the surface a layer lands: everywhere, the rim the camera sees edge-on, what faces the camera, the lower part
+ * of the mesh, what faces up in the scene (dust, snow), the edges and corners that stick out (where paint chips), or the
+ * creases and corners that go in (where dirt gathers).
+ */
+export type MaterialLayerWhere3D = "all" | "rim" | "facing" | "bottom" | "top" | "edges" | "creases";
 
 /** How a layer breaks up inside its region: evenly, by procedural noise, or by a picture's light and dark. */
 export type MaterialLayerPattern3D = "even" | "noise" | "picture";
@@ -12,10 +16,10 @@ export type MaterialLayerPattern3D = "even" | "noise" | "picture";
 export type MaterialLayerChange3D =
     /** Moves the colour toward `color`. */
     | { slot: "color"; color: Color; amount?: number }
-    /** Pushes roughness up toward fully rough. */
-    | { slot: "roughness"; amount?: number }
-    /** Pushes metalness up toward fully metal. */
-    | { slot: "metal"; amount?: number };
+    /** Moves roughness toward `to`, by default 1, fully rough. */
+    | { slot: "roughness"; amount?: number; to?: number }
+    /** Moves metalness toward `to`, by default 1, fully metal. */
+    | { slot: "metal"; amount?: number; to?: number };
 
 /**
  * A partial change painted over a lit material: the material itself is the base and stays as
@@ -23,6 +27,7 @@ export type MaterialLayerChange3D =
  * region (`where`) times its pattern, times each change's `amount`.
  *
  *   { name: "Dirt", where: "bottom", pattern: "noise", changes: [{ slot: "color", color: "#3b2a1a", amount: 0.8 }, { slot: "roughness", amount: 0.6 }] }
+ *   { name: "Chipped", where: "edges", width: 0.01, height: -0.0003, changes: [{ slot: "color", color: "#9a9a98" }, { slot: "metal" }, { slot: "roughness", to: 0.35 }] }
  */
 export interface MaterialLayer3D {
     /** For a host's list only. */
@@ -33,13 +38,19 @@ export interface MaterialLayer3D {
     strength?: number;
     /** At most one per slot. */
     changes: readonly MaterialLayerChange3D[];
-    /** Default `"all"`. */
+    /** Default `"all"`. `"edges"` and `"creases"` need triangles to be measured, so they draw on a `Solid`, a mesh or a model, not on what a GPU program makes. */
     where?: MaterialLayerWhere3D;
-    /** 0–1: how far the region reaches (the rim's width, how much faces the camera, how high up the mesh), softly. Default 0.5. */
+    /** 0–1: how far the region reaches (the rim's width, how much faces the camera, how high up the mesh, how steep a side `"top"` still covers), softly. On `"edges"` and `"creases"`, how much of the `width` is covered. Default 0.5. */
     spread?: number;
-    /** Default `"even"`. */
+    /** `"edges"`, `"creases"`: how far from the edge it reaches at most, in metres of the thing's own size. Default 0.02. A curve rounder than about five times that is no edge. */
+    width?: number;
+    /** `"edges"`, `"creases"`, `"top"`: 0–1, from a sharp border, as chipped paint has, to one as wide as the region. Default 0.05 on edges, 0.6 in creases, where it is thickest in the crease itself, 0.3 on top. */
+    softness?: number;
+    /** `"edges"`, `"creases"`, `"top"`: how far the layer stands above the surface, in metres: below 0 it is chipped into it, above it lies on it, as moss does. Only the light sees it, not the outline. Default 0. */
+    height?: number;
+    /** Default `"even"`; on `"edges"`, `"creases"` and `"top"` `"noise"`, which moves the border there instead of leaving holes. */
     pattern?: MaterialLayerPattern3D;
-    /** `"noise"`: features per unit of the mesh's own space, default 4. `"picture"`: tiles across the mesh's UVs, default 1. */
+    /** `"noise"`: features per metre of the mesh's own space, default 4, or on `"edges"` and `"creases"` as many as make them about as large as `width`. `"picture"`: tiles across the mesh's UVs, default 1. */
     scale?: number;
     /** `"noise"`: picks the pattern; tweening it makes the noise flow. */
     seed?: number;
@@ -50,11 +61,18 @@ export interface MaterialLayer3D {
 /** The most layers a material takes. */
 export const MAX_MATERIAL_LAYERS = 8;
 
-const UNDRAWN = new Map<unknown, string>([
-    ["crevices", 'has where "crevices", which the renderer does not draw yet'],
-    ["edges", 'has where "edges": geometric edges are not drawn yet; use "rim" for the outline the camera sees edge-on'],
-]);
-const WHERE: readonly MaterialLayerWhere3D[] = ["all", "rim", "facing", "bottom"];
+const WHERE: readonly MaterialLayerWhere3D[] = ["all", "rim", "facing", "bottom", "top", "edges", "creases"];
+/** What a layer has unless it says otherwise, where that hangs on the region. */
+const REGION: Partial<Record<MaterialLayerWhere3D, { pattern: MaterialLayerPattern3D; softness: number }>> = {
+    edges: { pattern: "noise", softness: 0.05 },
+    creases: { pattern: "noise", softness: 0.6 },
+    top: { pattern: "noise", softness: 0.3 },
+};
+const WIDTH = 0.02;
+const patternOf = (l: { where?: unknown; pattern?: unknown }) => (l.pattern ?? REGION[l.where as MaterialLayerWhere3D]?.pattern ?? "even") as MaterialLayerPattern3D;
+const bends = (where: unknown) => where === "edges" || where === "creases";
+/** Features per metre. */
+const scaleOf = (l: { where?: unknown; pattern?: unknown }, width: number) => (patternOf(l) === "picture" ? 1 : bends(l.where) ? 1 / Math.max(width, 1e-6) : 4);
 const PATTERN: readonly MaterialLayerPattern3D[] = ["even", "noise", "picture"];
 const SLOTS = ["color", "roughness", "metal"] as const;
 
@@ -63,15 +81,20 @@ export interface ResolvedMaterialLayer3D {
     strength: number;
     where: MaterialLayerWhere3D;
     spread: number;
+    /** Metres; 0 but on edges and creases. */
+    width: number;
+    softness: number;
+    height: number;
     pattern: MaterialLayerPattern3D;
     scale: number;
     seed: number;
     picture?: Exclude<Texture3D, { noise: string }>;
     /** Gamma-encoded, as `parseColor` gives it, and how far toward it; unset is no colour change. */
     color?: { color: NormalizedColor; amount: number };
-    /** 0 is no change. */
+    /** How far toward `to`; 0 is no change. */
     roughness: number;
     metal: number;
+    to: { roughness: number; metal: number };
 }
 
 /** A stack as it draws: the layers to paint, **bottom first**, and what was wrong with the rest. */
@@ -119,9 +142,9 @@ function resolveLayer(raw: unknown, index: number, issues: string[]): ResolvedMa
     if (l.hidden === true) return null;
     const where = (l.where ?? "all") as MaterialLayerWhere3D;
     if (!WHERE.includes(where)) {
-        return fail(UNDRAWN.get(l.where) ?? `has where ${JSON.stringify(l.where)}, not one of ${WHERE.join(", ")}`);
+        return fail(`has where ${JSON.stringify(l.where)}, not one of ${WHERE.join(", ")}`);
     }
-    const pattern = (l.pattern ?? "even") as MaterialLayerPattern3D;
+    const pattern = patternOf(l);
     if (!PATTERN.includes(pattern)) return fail(`has pattern ${JSON.stringify(l.pattern)}, not one of ${PATTERN.join(", ")}`);
     const picture = l.picture as Texture3D | undefined;
     if (pattern === "picture") {
@@ -130,16 +153,26 @@ function resolveLayer(raw: unknown, index: number, issues: string[]): ResolvedMa
     }
     if (!Array.isArray(l.changes)) return fail("has no `changes` list");
 
+    const own = REGION[where];
+    const width = bends(where) ? Math.max(0, finite(l.width, WIDTH)) : 0;
     const resolved: ResolvedMaterialLayer3D = {
         strength: unit(l.strength, 1),
         where,
         spread: unit(l.spread, 0.5),
+        width,
+        softness: own ? unit(l.softness, own.softness) : 0,
+        height: own ? finite(l.height, 0) : 0,
         pattern,
-        scale: Math.max(0, finite(l.scale, pattern === "picture" ? 1 : 4)),
+        scale: Math.max(0, finite(l.scale, scaleOf(l, width))),
         seed: finite(l.seed, 0),
         roughness: 0,
         metal: 0,
+        to: { roughness: 1, metal: 1 },
     };
+    for (const key of ["width", "softness", "height"] as const) {
+        if (l[key] === undefined || (key === "width" ? bends(where) : own)) continue;
+        issues.push(`${name} has \`${key}\`, which only ${key === "width" ? "" : '"top", '}"edges" and "creases" take; it is ignored.`);
+    }
     if (pattern === "picture") resolved.picture = picture as ResolvedMaterialLayer3D["picture"];
     const seen = new Set<string>();
     let any = false;
@@ -170,10 +203,29 @@ function resolveLayer(raw: unknown, index: number, issues: string[]): ResolvedMa
         } else {
             if (change.color !== undefined) issues.push(`${at} changes ${slot}, which takes no colour; the colour is ignored.`);
             resolved[slot] = amount;
+            resolved.to[slot] = unit(change.to, 1);
         }
         any = true;
     });
-    return any ? resolved : null;
+    // An edge no wider than nothing has nothing on it.
+    return any && !(bends(where) && width === 0) ? resolved : null;
+}
+
+/** How far from edges and from creases a material looks for them, in metres, at most; 0 where it has no layer there. */
+export interface WearWidths3D {
+    readonly edges: number;
+    readonly creases: number;
+}
+
+/** What of `materials` lands on edges and creases, which a renderer measures only for these; null where nothing does. */
+export function wearWidths3D(...materials: readonly unknown[]): WearWidths3D | null {
+    const out = { edges: 0, creases: 0 };
+    for (const m of materials) {
+        const layers = (m as { layers?: unknown } | null | undefined)?.layers;
+        if (!Array.isArray(layers) || !layers.some((l) => bends((l as MaterialLayer3D | null)?.where))) continue;
+        for (const l of checkMaterialLayers3D(layers).layers) if (l.where === "edges" || l.where === "creases") out[l.where] = Math.max(out[l.where], l.width);
+    }
+    return out.edges > 0 || out.creases > 0 ? out : null;
 }
 
 /** Tweens a stack: layers at the same place with the same region, pattern, picture and slots blend their numbers and colours; a layer only one side has fades from or to strength 0; anything else switches at the end. */
@@ -199,7 +251,7 @@ export function lerpMaterialLayers3D(
 
 function sameShape(a: MaterialLayer3D | null | undefined, b: MaterialLayer3D | null | undefined): boolean {
     if (!Array.isArray(a?.changes) || !Array.isArray(b?.changes)) return false;
-    if ((a.where ?? "all") !== (b.where ?? "all") || (a.pattern ?? "even") !== (b.pattern ?? "even") || !!a.hidden !== !!b.hidden) return false;
+    if ((a.where ?? "all") !== (b.where ?? "all") || patternOf(a) !== patternOf(b) || !!a.hidden !== !!b.hidden) return false;
     if (a.picture !== b.picture && JSON.stringify(a.picture) !== JSON.stringify(b.picture)) return false;
     return a.changes.length === b.changes.length && a.changes.every((c, i) => c && c.slot === b.changes[i]?.slot);
 }
@@ -210,13 +262,16 @@ function lerpLayer(a: MaterialLayer3D, b: MaterialLayer3D, t: number): MaterialL
         const p = x ?? fallback;
         return p + ((y ?? fallback) - p) * t;
     };
-    const pattern = a.pattern ?? "even";
-    const scale = pattern === "picture" ? 1 : 4;
+    const own = REGION[a.where ?? "all"];
+    // A scale nobody gives follows the width.
+    const scales = a.scale !== undefined || b.scale !== undefined || !bends(a.where);
     return {
         ...b,
         strength: num(a.strength, b.strength, 1),
         spread: num(a.spread, b.spread, 0.5),
-        scale: num(a.scale, b.scale, scale),
+        ...(bends(a.where) && { width: num(a.width, b.width, WIDTH) }),
+        ...(own && { softness: num(a.softness, b.softness, own.softness), height: num(a.height, b.height, 0) }),
+        ...(scales && { scale: num(a.scale ?? scaleOf(a, a.width ?? WIDTH), b.scale ?? scaleOf(b, b.width ?? WIDTH), 0) }),
         seed: num(a.seed, b.seed, 0),
         changes: a.changes.map((c, i) => {
             const d = b.changes[i];
@@ -224,7 +279,8 @@ function lerpLayer(a: MaterialLayer3D, b: MaterialLayer3D, t: number): MaterialL
             if (c.slot === "color" && d.slot === "color" && isColor(c.color) && isColor(d.color)) {
                 return { slot: "color", amount, color: lerpColor(normalize(c.color), normalize(d.color), t) };
             }
-            return { ...d, amount } as MaterialLayerChange3D;
+            const to = c.slot !== "color" && d.slot !== "color" && (c.to !== undefined || d.to !== undefined) ? { to: num(c.to, d.to, 1) } : {};
+            return { ...d, amount, ...to } as MaterialLayerChange3D;
         }),
     };
 }

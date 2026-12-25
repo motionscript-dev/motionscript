@@ -3,6 +3,7 @@
 import { parseColor, type Color } from "@/attributes/shape/fill/color/parser";
 import type { Graphics3D, MaterialParts3D } from "./graphics3d";
 import type { LitMaterial3D, Material3D, MaterialCommon3D, MaterialMaps3D } from "./material";
+import { wearWidths3D } from "./material-layers";
 import { isBasicLit, isLitMaterial3D, partMaterial3D, resolveLitMaterial3D } from "./material-lit";
 import type { Scene3D } from "./scene3d";
 import { isNoiseTexture3D, type Texture3D } from "./texture";
@@ -118,7 +119,10 @@ function bareLit(material: LitMaterial3D): LitMaterial3D {
     if (Object.keys(maps).length > 0 || brush || film) {
         maps.projection = m.placement.projection;
         if (m.placement.size || m.placement.projection !== "uv") maps.size = 1;
+        if (m.placement.breakup) maps.breakup = true;
     }
+    // What lands on edges and on top is painted by another program than the rest.
+    const where = wearWidths3D(material) ? { where: "edges" } : m.layers.some((l) => l.where === "top") ? { where: "top" } : {};
     return {
         ...common(material),
         ...(m.roughness < ROUGHEST_MIRRORING && SMOOTH),
@@ -133,7 +137,7 @@ function bareLit(material: LitMaterial3D): LitMaterial3D {
         ...(m.brushed.amount !== 0 && { brushed: brush ? { map: bareTexture(brush) } : {} }),
         ...(m.film.amount > 0 && { film: film ? { map: bareTexture(film) } : {} }),
         ...(m.mirror.amount > 0 && { mirror: m.mirror.fade > 0 ? { fade: 1 } : {} }),
-        ...(m.layers.length > 0 && { layers: [{ changes: [{ slot: "roughness", amount: 1 }] }] }),
+        ...(m.layers.length > 0 && { layers: [{ ...where, changes: [{ slot: "roughness", amount: 1 }] }] }),
     } as LitMaterial3D;
 }
 

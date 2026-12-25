@@ -2,7 +2,7 @@
 
 import type { AssetScope } from "@/assets/scope";
 import type { LoaderFn } from "@/assets/record";
-import type { Graphics3D } from "./graphics3d";
+import type { Graphics3D, MaterialParts3D } from "./graphics3d";
 import { Scene3D } from "./scene3d";
 import type { Geometry3D } from "./geometry";
 import type { EnvironmentData3D } from "./scene-settings";
@@ -15,6 +15,9 @@ import { fillOps } from "@/attributes/shape/fill/registry";
 import { strokeOps } from "@/attributes/shape/stroke/stroke";
 import type { Graphics2D } from "@/render/graphics2d";
 import { solidOf, type Solid } from "./solid/solid";
+import { wearWidths3D, type WearWidths3D } from "./material-layers";
+import { partMaterial3D } from "./material-lit";
+import type { Material3D } from "./material";
 
 /** Declares every asset a 3D scene or drawable list needs: textures (a shader's and a GPU program's included) as images, models and environment panoramas through the backend's loader, each `Tex.surface` node source as a subtree of the declaring node, and what a `Graphics2D` surface source's fills and strokes paint with (a mesh's rasterized fill); and what the renderer has to compile for it. `owner` is the node that draws them. */
 export function declare3DResources(g3: Graphics3D | Scene3D, assets: AssetScope, owner = ""): void {
@@ -30,10 +33,12 @@ export function declare3DResources(g3: Graphics3D | Scene3D, assets: AssetScope,
     });
 
     let nth = 0;
-    const geometry = (value: Geometry3D | undefined): void => {
+    const geometry = (value: Geometry3D | undefined, wear: WearWidths3D | null = null): void => {
         if (value === undefined) return;
+        // Edges are found by what makes solids, on any mesh.
+        if (wear && value.type !== "solid") assets.loader(MODELER, loadModeler);
         if (value.type === "solid") {
-            declareSolid(solidOf(value), assets, `${owner}|${nth++}`);
+            declareSolid(solidOf(value), assets, `${owner}|${nth++}`, false, wear);
         } else if (value.type === "modelGeometry") {
             declareLoader("gltf", value.src, assets);
         } else if (value.type === "edges" || value.type === "wireframe") {
@@ -52,14 +57,20 @@ export function declare3DResources(g3: Graphics3D | Scene3D, assets: AssetScope,
     for (const op of g3.ops()) {
         switch (op.kind) {
             case "mesh":
+            case "instances":
+                geometry(op.geometry, wearOf(op.material, op.parts));
+                break;
             case "points":
             case "line":
-            case "instances":
             case "particles":
                 geometry(op.geometry);
                 break;
             case "model":
                 declareLoader("gltf", op.src, assets);
+                if (op.parts && wearWidths3D(...Object.values(op.parts))) {
+                    assets.loader(MODELER, loadModeler);
+                    declareWear(op.src, op.parts, assets);
+                }
                 break;
             case "scatter":
                 scattered(op.on);
@@ -146,15 +157,29 @@ const loadModeler: LoaderFn = async (storage, report) => {
 const preparations = new Map<string, LoaderFn>();
 const MOST_PREPARATIONS = 512;
 
-function declareSolid(solid: Solid, assets: AssetScope, slot: string, meshed = false): void {
-    if (!meshed && solid.plain()) return;
-    assets.loader(MODELER, loadModeler);
-    for (const text of solid.texts) assets.font(text.fontFamily, text.fontWeight);
-    const key = `3d:solid:${slot}:${solid.key}`;
+const wearOf = (material: Material3D, parts?: MaterialParts3D) => wearWidths3D(material, ...Object.values(parts ?? {}).map((part) => partMaterial3D(material, part)));
+
+/** Before the frame that draws the model, as its own load is. */
+function declareWear(src: string, parts: MaterialParts3D, assets: AssetScope): void {
+    const key = `3d:wear:${src}:${JSON.stringify(Object.entries(parts).map(([name, part]) => [name, wearWidths3D(part)]))}`;
     let prepare = preparations.get(key);
     if (!prepare) {
         if (preparations.size >= MOST_PREPARATIONS) preparations.clear();
-        preparations.set(key, (prepare = async (storage) => storage?.prepareSolid?.(solid, slot)));
+        // Why a file or the modeler isn't there is said by their own loads.
+        preparations.set(key, (prepare = async (storage) => storage?.prepareWear?.(src, parts).catch(() => {})));
+    }
+    assets.loader(key, prepare);
+}
+
+function declareSolid(solid: Solid, assets: AssetScope, slot: string, meshed = false, wear: WearWidths3D | null = null): void {
+    if (!meshed && !wear && solid.plain()) return;
+    assets.loader(MODELER, loadModeler);
+    for (const text of solid.texts) assets.font(text.fontFamily, text.fontWeight);
+    const key = `3d:solid:${slot}:${solid.key}${wear ? `:${wear.edges},${wear.creases}` : ""}`;
+    let prepare = preparations.get(key);
+    if (!prepare) {
+        if (preparations.size >= MOST_PREPARATIONS) preparations.clear();
+        preparations.set(key, (prepare = async (storage) => storage?.prepareSolid?.(solid, slot, wear)));
     }
     assets.loader(key, prepare);
 }

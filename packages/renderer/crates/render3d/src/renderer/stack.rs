@@ -14,7 +14,7 @@ const ATLAS_LEVELS: u32 = 6;
 /// Atlas ids, above any the host hands out.
 const ATLAS_IDS: u32 = 0xF000_0000;
 /// Vec4s of one layer in the stack buffer, after the stack's own one (the mesh's height range).
-const LAYER_VEC4S: usize = 6;
+const LAYER_VEC4S: usize = 8;
 
 /// Per picture: its texture and the sampler key of its wraps.
 type AtlasKey = Vec<(u32, u8)>;
@@ -180,8 +180,8 @@ impl Renderer3D {
 }
 
 /// Stages `m`'s stack for a lit draw whose mesh spans `bounds`, with its atlas in the ramp's slot of `keys`:
-/// (first vec4, layers), or (0, 0) without one.
-pub(super) fn stack_block(stacks: &mut Stacks, textures: &HashMap<u32, wgpu::TextureView>, m: &MaterialDesc, bounds: Option<(Vec3, Vec3)>, keys: &mut MapKey) -> (u32, u32) {
+/// (first vec4, layers), or (0, 0) without one. `wear`: how far from edges and creases the mesh was looked at, in metres.
+pub(super) fn stack_block(stacks: &mut Stacks, textures: &HashMap<u32, wgpu::TextureView>, m: &MaterialDesc, bounds: Option<(Vec3, Vec3)>, wear: Option<[f32; 2]>, keys: &mut MapKey) -> (u32, u32) {
         if m.layers.is_empty() {
             return (0, 0);
         }
@@ -218,6 +218,20 @@ pub(super) fn stack_block(stacks: &mut Stacks, textures: &HashMap<u32, wgpu::Tex
                 LayerWhere::Rim => 1.0,
                 LayerWhere::Facing => 2.0,
                 LayerWhere::Bottom => 3.0,
+                LayerWhere::Top => 4.0,
+                LayerWhere::Edges => 5.0,
+                LayerWhere::Creases => 6.0,
+            };
+            // How many of its widths it was looked at.
+            let widths = match l.place {
+                LayerWhere::Edges | LayerWhere::Creases => {
+                    let far = wear.map_or(0.0, |w| w[(l.place == LayerWhere::Creases) as usize]);
+                    if far <= 0.0 || l.width <= 0.0 {
+                        strength = 0.0;
+                    }
+                    far / l.width.max(1e-9)
+                }
+                _ => 0.0,
             };
             let pattern = match l.pattern {
                 LayerPattern::Even => 0.0,
@@ -228,6 +242,8 @@ pub(super) fn stack_block(stacks: &mut Stacks, textures: &HashMap<u32, wgpu::Tex
             staged.push([l.roughness, l.metal, strength, l.spread]);
             staged.push([place, pattern, l.scale, l.seed]);
             staged.extend(picture);
+            staged.push([widths, l.softness, l.height, 0.0]);
+            staged.push([l.to[0], l.to[1], 0.0, 0.0]);
         }
         debug_assert_eq!(staged.len() as u32 - at, 1 + (m.layers.len() * LAYER_VEC4S) as u32);
         (at, m.layers.len() as u32)

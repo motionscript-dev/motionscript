@@ -180,6 +180,8 @@ export interface MaterialPlacement3D {
     readonly rotation: number;
     readonly center: readonly [number, number];
     readonly sharpness: number;
+    /** How many places in a tile, across and up, a patch may be taken from to hide the repeat; `null` where nothing hides it. */
+    readonly breakup: readonly [number, number] | null;
 }
 
 /** A {@link LitMaterial3D} with everything it leaves out filled in, checked: what a backend draws. */
@@ -237,7 +239,7 @@ export function resolveLitMaterial3D(material: LitMaterial3D): ResolvedLitMateri
 
 /** The place of a picture alone, as a `fill` has it. */
 const OWN_PLACE = ["repeat", "offset", "rotation", "center"] as const;
-const SHARED_PLACE = ["size", "repeat", "offset", "rotation", "projection", "sharpness"] as const;
+const SHARED_PLACE = ["size", "repeat", "offset", "rotation", "projection", "sharpness", "breakup", "breakupGrid"] as const;
 /** What only a lit surface has. */
 const LIT_ONLY = ["coat", "sheen", "subsurface", "glass", "brushed", "film", "mirror", "layers", "roughness", "metalness", "environment", "ior", "maps.roughness", "maps.metalness"] as const;
 /** What a surface that isn't lit doesn't draw. */
@@ -396,7 +398,7 @@ function placementOf(maps: Bag, fill: Texture3D | undefined, read: (at: string, 
     const fields = MATERIAL_GROUPS.maps;
     if (!SHARED_PLACE.some((key) => maps[key] !== undefined)) {
         const own = (typeof fill === "object" ? fill : NONE) as Bag;
-        return { projection: "uv", size: null, repeat: pairOf(own.repeat, 1), offset: pairOf(own.offset, 0), rotation: (own.rotation as number | undefined) ?? 0, center: pairOf(own.center, 0), sharpness: 4 };
+        return { projection: "uv", size: null, repeat: pairOf(own.repeat, 1), offset: pairOf(own.offset, 0), rotation: (own.rotation as number | undefined) ?? 0, center: pairOf(own.center, 0), sharpness: 4, breakup: null };
     }
     const projection = read("maps.projection", fields.projection, maps.projection) as TextureProjection3D;
     let size = maps.size === undefined ? null : pairOf(read("maps.size", fields.size, maps.size), 1);
@@ -411,6 +413,9 @@ function placementOf(maps: Bag, fill: Texture3D | undefined, read: (at: string, 
         issue("maps.size", `\`maps.projection: "${projection}"\` needs to know how big the pictures are: add \`size\`, what one tile covers in metres. It is drawn 1 metre wide.`);
         size = [1, 1];
     }
+    const grid = pairOf(read("maps.breakupGrid", fields.breakupGrid, maps.breakupGrid), ANYWHERE).map((n) => Math.min(ANYWHERE, Math.max(1, Math.round(n))));
+    const breakup = read("maps.breakup", fields.breakup, maps.breakup) === true;
+    if (maps.breakupGrid !== undefined && !breakup) issue("maps.breakupGrid", "`maps.breakupGrid` is what `breakup` moves patches by, and that is off: add `breakup: true`, or leave it out.");
     return {
         projection,
         size,
@@ -419,8 +424,12 @@ function placementOf(maps: Bag, fill: Texture3D | undefined, read: (at: string, 
         rotation: read("maps.rotation", fields.rotation, maps.rotation) as number,
         center: [0, 0],
         sharpness: read("maps.sharpness", fields.sharpness, maps.sharpness) as number,
+        breakup: breakup ? [grid[0], grid[1]] : null,
     };
 }
+
+/** As good as any place in a tile. */
+const ANYWHERE = 1000;
 
 function textureOf(at: string, value: unknown, holds: "color" | "data", issue: (at: string, message: string) => void): Texture3D | undefined {
     if (value === undefined || value === null || value === "") return undefined;

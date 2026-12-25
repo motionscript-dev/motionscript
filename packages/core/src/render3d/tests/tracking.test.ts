@@ -308,7 +308,35 @@ describe('solids', () => {
         const storage = { loadModeler: vi.fn(async () => { }), prepareSolid: vi.fn() };
         for (const l of loaders) await l.load(storage as never);
         expect(storage.loadModeler).toHaveBeenCalled();
-        expect(storage.prepareSolid).toHaveBeenCalledWith(cut, '|0');
+        expect(storage.prepareSolid).toHaveBeenCalledWith(cut, '|0', null);
+    });
+
+    it('measures edges and creases ahead, and only for a material that asks', async () => {
+        const layers = (where: 'edges' | 'top') => ({ layers: [{ where, changes: [{ slot: 'metal' as const }] }] });
+        const of = (draw: (g3: Graphics3D) => unknown) => {
+            const { scope, recorded } = recordingScope();
+            const g3 = new Graphics3D();
+            draw(g3);
+            declare3DResources(g3, scope);
+            return recorded.loaders;
+        };
+        const model = (where: 'edges' | 'top') => of((g3) => g3.model({ src: 'a.glb', parts: { lid: layers(where) } }));
+        expect(of((g3) => g3.box({ material: layers('top') }))).toEqual([]);
+        expect(of((g3) => g3.shape(Solid.box(), { material: layers('top') }))).toEqual([]);
+        expect(model('top').map((l) => l.key)).toEqual(['3d:gltf:a.glb']);
+        expect(of((g3) => g3.mesh(Geo.buffer({ position: [0, 0, 0, 1, 0, 0, 0, 1, 0] }), layers('edges'))).map((l) => l.key)).toEqual(['3d:modeler']);
+
+        const wear = { edges: 0.02, creases: 0 };
+        const solid = of((g3) => g3.shape(Solid.box(), { material: { fill: 'red' }, parts: { box: layers('edges') } }));
+        expect(solid.map((l) => l.key)).toEqual(['3d:modeler', `3d:solid:|0:${Solid.box().key}:0.02,0`]);
+        const storage = { prepareSolid: vi.fn(), prepareWear: vi.fn(async () => { }) };
+        await solid[1].load(storage as never);
+        expect(storage.prepareSolid).toHaveBeenCalledWith(expect.anything(), '|0', wear);
+        const parts = model('edges');
+        expect(parts[1].key).toBe('3d:modeler');
+        await parts[2].load(storage as never);
+        expect(storage.prepareWear).toHaveBeenCalledWith('a.glb', { lid: layers('edges') });
+        expect(model('edges')[2].load).toBe(parts[2].load);
     });
 
     it('draws on without a modeler that does not load, and says so', async () => {

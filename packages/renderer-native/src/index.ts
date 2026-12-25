@@ -1,6 +1,6 @@
-import { native, type BuiltSolid, type NativeRendererHandle, type NativeText, type PassTime, type Pixels, type VideoEncoderChoice, type VideoExportAudio, type VideoExportOptions } from "./native.js";
+import { native, type BuiltSolid, type NativeRendererHandle, type NativeText, type PassTime, type Pixels, type VideoEncoderChoice, type VideoExportAudio, type VideoExportOptions, type WornMesh } from "./native.js";
 
-export type { BuiltSolid, PassTime, Pixels, VideoEncoderChoice, VideoExportAudio, VideoExportOptions } from "./native.js";
+export type { BuiltSolid, PassTime, Pixels, VideoEncoderChoice, VideoExportAudio, VideoExportOptions, WornMesh } from "./native.js";
 
 const INITIAL_DELTA_WORDS = 1 << 16;
 
@@ -286,6 +286,14 @@ export class MsText {
 /** What the solid modeler makes of a recipe (crates/model), as `@motionscript/renderer`'s host takes it. */
 export function buildSolid(recipe: string): BuiltSolid {
     return native.buildSolid(recipe);
+}
+
+/**
+ * Where a mesh has edges and creases within `radii` of a vertex, cut into finer triangles along them, `most` more at the
+ * most. `null` where it has too many to begin with.
+ */
+export function wearMesh(positions: Float32Array, normals: Float32Array, indices: Uint32Array, radii: readonly [number, number], most: number): WornMesh | null {
+    return native.wearMesh(positions, normals, indices, [...radii], most);
 }
 
 /**

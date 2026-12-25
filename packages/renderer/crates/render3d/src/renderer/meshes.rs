@@ -33,8 +33,12 @@ pub(super) struct GpuGeom {
     pub(super) closed: bool,
     /// Whether its vertices say how far its flat faces lie under the round shape they stand for, which only shadows ask.
     pub(super) bulges: bool,
-    /// How curved and thick it is at each vertex (`Within`), which only light inside it asks.
+    /// How curved and thick it is at each vertex, which only light inside it asks, and where it bends (`Within`).
     pub(super) inner: Option<wgpu::Buffer>,
+    /// `inner` has the first two.
+    pub(super) measured: bool,
+    /// How far from edges and creases it says so (`WearDesc::widths`).
+    pub(super) wear: Option<[f32; 2]>,
     pub(super) used: u64,
     /// Why there is nothing in it, or not all of it.
     pub(super) flaw: Option<String>,
@@ -82,6 +86,7 @@ impl Renderer3D {
                 b.indices.hash(h);
                 b.compute_normals.hash(h);
                 b.parts.iter().for_each(|g| (g.start, g.count, &g.part).hash(h));
+                b.wear.iter().for_each(|w| w.widths.iter().chain(w.bends.as_flattened()).for_each(|v| f(h, *v)));
             }
             GeometryDesc::SpriteQuad => 10u8.hash(h),
             GeometryDesc::Ref(id) => {
@@ -132,6 +137,7 @@ impl Renderer3D {
                     colors: b.colors.as_ref().map(|c| c.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect()),
                     indices: b.indices.clone(),
                     groups: b.parts.clone(),
+                    wear: b.wear.clone(),
                     ..Default::default()
                 };
                 if let Some(nn) = &b.normals {
@@ -272,10 +278,18 @@ impl Renderer3D {
             self.geoms.insert(key, g);
             built = Some(m);
         }
-        if inner && self.geoms[&key].inner.is_none() {
+        let g = &self.geoms[&key];
+        if inner && !g.measured || g.wear.is_some() && g.inner.is_none() {
             let m = built.get_or_insert_with(build);
-            let found = crate::within::measure(m);
-            self.geoms.get_mut(&key).unwrap().inner = Some(init_buffer(&self.device, &self.queue, "r3d-inner", bytemuck::cast_slice(&found), wgpu::BufferUsages::VERTEX));
+            let mut found = if inner { crate::within::measure(m) } else { vec![Within::UNKNOWN; m.positions.len()] };
+            if let Some(w) = &m.wear {
+                found.iter_mut().zip(&w.bends).for_each(|(v, bends)| v.near = bends.map(crate::within::near));
+            }
+            let buf = init_buffer(&self.device, &self.queue, "r3d-inner", bytemuck::cast_slice(&found), wgpu::BufferUsages::VERTEX);
+            let g = self.geoms.get_mut(&key).unwrap();
+            g.measured = inner;
+            // This frame may have drawn with the one before.
+            drop(g.inner.replace(buf));
         }
         self.shape_errors.extend(self.geoms[&key].flaw.as_ref().map(|e| (id.unwrap_or(0), e.clone())));
         let Some(unit) = unit else { return (key, None) };
@@ -365,6 +379,8 @@ impl Renderer3D {
             closed: m.closed(),
             bulges,
             inner: None,
+            measured: false,
+            wear: m.wear.as_ref().map(|w| w.widths).filter(|_| mode == Mode::Tri),
             used: self.frame_no,
             flaw: built.flaw.clone(),
             // Points are copied into quads, so their vertices are no longer the geometry's.

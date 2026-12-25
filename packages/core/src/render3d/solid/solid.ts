@@ -16,7 +16,7 @@ import type {
 type Fields = Readonly<Record<string, unknown>>;
 type Turned = "side" | "top" | "bottom" | "start" | "end";
 type Ends = "side" | "start" | "end";
-interface Whole { wear?: number; levels?: readonly number[] }
+interface Whole { levels?: readonly number[] }
 
 /** Below 0 these are 0, so that an ease which overshoots draws nothing for a moment and is no mistake. */
 const SIZES: ReadonlySet<string> = new Set(["width", "height", "radius", "innerRadius", "cornerRadius", "thickness"]);
@@ -27,7 +27,7 @@ const COUNTS: ReadonlySet<string> = new Set(["count", "octaves", "triangles"]);
 /** Where a step names others. */
 const USES = ["of", "from", "cut"] as const;
 const UNNAMED: Readonly<Record<string, string>> = {};
-const READ: ReadonlySet<string> = new Set(["type", "v", "root", "nodes", "wear", "levels"]);
+const READ: ReadonlySet<string> = new Set(["type", "v", "root", "nodes", "levels"]);
 
 /**
  * Something solid, said as the steps that make it: shapes, joined, cut, repeated and worked on. A value: every call
@@ -119,7 +119,7 @@ export class Solid {
         const right = data?.v === 1 && typeof data.nodes === "object" && data.nodes !== null && Object.keys(data).every((key) => READ.has(key));
         const root = right ? make(data.root) : null;
         if (!root) return new Solid(UNREAD, { data });
-        return new Solid(root.op, root.fields, root.label, { ...(data.wear !== undefined && { wear: data.wear }), ...(data.levels !== undefined && { levels: data.levels }) });
+        return new Solid(root.op, root.fields, root.label, data.levels !== undefined ? { levels: data.levels } : {});
     }
 
     // Combining
@@ -206,8 +206,6 @@ export class Solid {
 
     // The whole model
 
-    /** @internal Measures where edges wear and dirt gathers, within this radius. No material reads it yet. */
-    wear(radius: number): Solid { return new Solid(this.op, this.fields, this.label, { ...this.whole, wear: radius }); }
     /** @internal Simpler versions for farther away, as shares of the triangles. The renderer picks none of them yet. */
     levels(shares: readonly number[]): Solid { return new Solid(this.op, this.fields, this.label, { ...this.whole, levels: shares }); }
 
@@ -248,7 +246,7 @@ export class Solid {
     /** @internal The shape it is, where it is only one and nothing was done to it but placing and naming; else null. */
     plain(): PlainSolid3D | null { return this.simple !== undefined ? this.simple : (this.simple = this.asPlain()); }
     private asPlain(): PlainSolid3D | null {
-        if (this.whole.wear !== undefined || this.whole.levels !== undefined) return null;
+        if (this.whole.levels !== undefined) return null;
         const places: Fields[] = [];
         let part: string | undefined, s: Solid = this;
         for (;;) {

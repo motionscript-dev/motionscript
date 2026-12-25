@@ -64,7 +64,8 @@ fn fs_wide_lit(in: VsOut, @builtin(front_facing) front: bool) -> Wide {
         glow = glow * look(emission_tex, emission_sampler, S_EMISSION).rgb;
     }
     if (LAYERED && draw.feat.w > 0u) {
-        color = paint_stack(Painted(color, draw.pbr.x, draw.pbr.y), n, in.world_pos, in.local_pos, in.uv).color;
+        g_geometry_n = n;
+        color = paint_stack(Painted(color, draw.pbr.x, draw.pbr.y, n), in).color;
     }
     // @end
     var direct = vec3<f32>(0.0);
@@ -76,7 +77,7 @@ fn fs_wide_lit(in: VsOut, @builtin(front_facing) front: bool) -> Wide {
         direct = light.direct;
         // @maps
         if (SCATTER) {
-            enter_body(in.body, n, face);
+            enter_body(in.body.xy, n, face);
             direct = body_matt(direct, in.world_pos, frame.tone.z > 0.5 && has(F_RECEIVE_SHADOW));
         }
         // @end

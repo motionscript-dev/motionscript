@@ -309,6 +309,21 @@ export interface BuiltSolid {
     told: string;
 }
 
+/** Where a mesh bends: its own vertices as they are, and those it was cut at to say it, which come after them. */
+export interface WornMesh {
+    /** Where each new vertex is, the three of the mesh's own it lies between, and how much of it is each of theirs. */
+    added: Float32Array;
+    between: Uint32Array;
+    shares: Float32Array;
+    /** The mesh's triangles in their order, each as those it was cut into, and for each how many there are now up to its end. */
+    indices: Uint32Array;
+    ends: Uint32Array;
+    /** Per vertex, how sharply the surface bends out there and in. */
+    wear: Float32Array;
+    /** False where there was no room or time for triangles as fine as it wants. */
+    full: boolean;
+}
+
 /** Where a {@link HostRenderContext} draws: an object with the WASM `Renderer`'s methods, and the memory `delta_buffer` points into. */
 export interface HostSurface {
     renderer: object;
@@ -334,6 +349,8 @@ export interface HostRendererOptions {
     createShaper(): Shaper;
     /** The solid modeler (`@motionscript/renderer-native`'s `buildSolid`). */
     buildSolid(recipe: string): BuiltSolid;
+    /** Where a mesh has edges and creases (`@motionscript/renderer-native`'s `wearMesh`). */
+    wearMesh(positions: Float32Array, normals: Float32Array, indices: Uint32Array, radii: readonly [number, number], most: number): WornMesh | null;
     /** Image decoders returning premultiplied pixels. */
     images: ImageDecoder;
     /** Opens video clips for frame reads, yielding pixels. */

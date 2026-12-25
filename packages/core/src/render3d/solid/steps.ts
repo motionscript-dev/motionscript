@@ -408,8 +408,6 @@ export interface SolidRecipe {
     readonly v: 1;
     readonly root: string;
     readonly nodes: Readonly<Record<string, SolidStepData>>;
-    /** The radius in which each corner's wear and dirt are measured. */
-    readonly wear?: number;
     /** Shares of the triangles for simpler versions farther away. */
     readonly levels?: readonly number[];
 }

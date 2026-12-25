@@ -11,7 +11,7 @@ use ms_model::math::Affine;
 use ms_model::shapes::{Bevel, Outline, Shape, Turn};
 
 pub const MAGIC: u32 = 0x5233_4431; // "R3D1"
-pub const VERSION: u32 = 20;
+pub const VERSION: u32 = 23;
 
 /// No program, or no resource.
 pub const NONE: u32 = u32::MAX;
@@ -66,6 +66,19 @@ pub struct BufferDesc {
     pub joints: Vec<u32>,
     pub weights: Vec<f32>,
     pub morphs: Vec<MorphDesc>,
+    pub wear: Option<WearDesc>,
+}
+
+/// Where a mesh bends, for the material layers that lie there, and the vertices it got to say so.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct WearDesc {
+    /// How far from an edge and from a crease it was looked at, in the mesh's own units.
+    pub widths: [f32; 2],
+    /// Per vertex how sharply it bends out and in (`ms_model::detail::wear`).
+    pub bends: Vec<[f32; 2]>,
+    /// How many vertices it had, and per triangle it had how many there are now up to its end.
+    pub own: u32,
+    pub ends: Vec<u32>,
 }
 
 /// What a morph target adds, empty where it adds nothing.
@@ -930,6 +943,10 @@ fn read_geometry(r: &mut Reader) -> Result<GeometryDesc, String> {
             }
             if flags & 128 != 0 {
                 b.parts = r.list(|r| Ok(Group { start: r.u()?, count: r.u()?, part: r.text()? }))?;
+            }
+            // v23: where it bends.
+            if flags & 256 != 0 {
+                b.wear = Some(WearDesc { widths: [r.f()?, r.f()?], bends: r.floats(n * 2)?.as_chunks().0.to_vec(), own: r.u()?, ends: r.list(|r| r.u())? });
             }
             GeometryDesc::Buffer(b)
         }

@@ -169,6 +169,10 @@ export interface MaterialMaps3D {
     projection?: TextureProjection3D;
     /** How sharply the three sides hand over: higher is a narrower seam. Default 4. */
     sharpness?: number;
+    /** **Structural.** Hides that the pictures repeat, on a surface many tiles wide: each patch of it shows them from another place, and patches run into each other. Reads every picture twice. Default false. */
+    breakup?: boolean;
+    /** What {@link breakup} moves patches by, for pictures of something regular: how many times its pattern fits into a tile, across and up, so that joints meet. A tile of 5 bricks by 14 rows, every other one shifted, is `[5, 7]`. Unset: by any distance. */
+    breakupGrid?: number | readonly [number, number];
 }
 
 /** What a lit material has beside the six values a mesh takes itself: a group to each idea. A group that is there is on. */

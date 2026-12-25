@@ -15,11 +15,22 @@ pub struct Within {
     /// How far it is straight in from here to where it ends. -1 on a mesh that is open: a sheet, or the face of something solid.
     /// [`TWICE`] on a sheet that has each of its triangles both ways around, as a blade of grass.
     pub depth: f32,
+    /// How near an edge and a crease are: 1 on one, 0 as far from it as the mesh was looked at, less beyond.
+    pub near: [f32; 2],
 }
 
 impl Within {
     /// Of a mesh nobody measured.
-    pub const UNKNOWN: Within = Within { curved: 0.0, depth: -2.0 };
+    pub const UNKNOWN: Within = Within { curved: 0.0, depth: -2.0, near: [FAR; 2] };
+}
+
+/// Where nothing bends.
+const FAR: f32 = -0.6;
+
+/// What `ms_model::detail::wear` found, as a distance: from a clean edge of 90 degrees it falls in a straight line from 0.75 to 0.2
+/// at half the radius, and a line is what triangles say exactly, however large they are. A blunter edge begins lower.
+pub fn near(bend: f32) -> f32 {
+    if bend > 0.2 { (bend - 0.2) / 0.55 } else { 3.0 * bend + FAR }
 }
 
 const TWICE: f32 = -0.5;
@@ -125,7 +136,7 @@ pub fn measure(m: &MeshData) -> Vec<Within> {
         even_out(&mut curved, &tris);
         even_out(&mut depth, &tris);
     }
-    place.iter().map(|i| Within { curved: curved[*i as usize], depth: depth[*i as usize] }).collect()
+    place.iter().map(|i| Within { curved: curved[*i as usize], depth: depth[*i as usize], ..Within::UNKNOWN }).collect()
 }
 
 fn root(whole: &mut [u32], mut i: u32) -> u32 {
@@ -291,9 +302,9 @@ mod tests {
             indices: Some(vec![0, 1, 2, 0, 2, 3]),
             ..Default::default()
         };
-        assert!(measure(&sheet).iter().all(|w| *w == Within { curved: 0.0, depth: -1.0 }));
+        assert!(measure(&sheet).iter().all(|w| *w == Within { depth: -1.0, ..Within::UNKNOWN }));
         let both = MeshData { indices: Some(vec![0, 1, 2, 0, 2, 3, 2, 1, 0, 0, 3, 2]), ..sheet };
-        assert!(measure(&both).iter().all(|w| *w == Within { curved: 0.0, depth: TWICE }));
+        assert!(measure(&both).iter().all(|w| *w == Within { depth: TWICE, ..Within::UNKNOWN }));
         assert!(measure(&MeshData::default()).is_empty());
     }
 }
