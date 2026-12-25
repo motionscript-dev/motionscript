@@ -1,6 +1,7 @@
 //! The passes that draw the scene's own geometry: shadow maps, the mirror, depth and normals, then the scene itself, once
 //! where nothing reads it and in two where something does.
 
+use super::copies::View;
 use super::targets::ShadowMaps;
 use super::*;
 
@@ -60,6 +61,11 @@ impl Renderer3D {
                 let mesh = c.mesh.map(|m| &f.draws.meshes[m]);
                 let vbuf = mesh.map_or(&g.vbuf, |m| &m.vertices);
                 let inst = if c.shape.shared_instance { c.first_instance as u64 * std::mem::size_of::<InstanceU>() as u64 } else { 0 };
+                let field = c.field.map(|i| &f.draws.fields[i]);
+                let copies = field.and_then(|x| self.set_of(x)).map(|s| &s.buf);
+                if field.is_some_and(|x| x.runs(View::Shadow(k)).is_empty()) {
+                    continue;
+                }
                 match c.user {
                     Some((u, engine)) => {
                         let Some(d) = &f.users[u] else { continue };
@@ -70,7 +76,7 @@ impl Renderer3D {
                         pass.set_bind_group(3, &d.group, &[d.params, engine + k as u32 * UNIFORM_STRIDE as u32]);
                         pass.set_vertex_buffer(0, vbuf.slice(..));
                         pass.set_vertex_buffer(1, if mesh.is_some_and(|m| !m.colored) { self.shared.white_color.slice(..) } else { g.cbuf.slice(..) });
-                        pass.set_vertex_buffer(2, self.inst_buf.slice(inst..));
+                        pass.set_vertex_buffer(2, copies.unwrap_or(&self.inst_buf).slice(inst..));
                         pass.set_vertex_buffer(3, c.laid.as_ref().unwrap_or(&self.shared.no_lay).slice(..));
                     }
                     None if c.dressed.is_some() => {
@@ -82,7 +88,7 @@ impl Renderer3D {
                         pass.set_bind_group(3, &self.shadow_group, &[(k as u64 * UNIFORM_STRIDE) as u32]);
                         pass.set_vertex_buffer(0, vbuf.slice(..));
                         pass.set_vertex_buffer(1, if mesh.is_some_and(|m| !m.colored) { self.shared.white_color.slice(..) } else { g.cbuf.slice(..) });
-                        pass.set_vertex_buffer(2, self.inst_buf.slice(inst..));
+                        pass.set_vertex_buffer(2, copies.unwrap_or(&self.inst_buf).slice(inst..));
                         pass.set_vertex_buffer(3, c.laid.as_ref().unwrap_or(&self.shared.no_lay).slice(..));
                     }
                     None => {
@@ -91,6 +97,10 @@ impl Renderer3D {
                         pass.set_vertex_buffer(0, vbuf.slice(..));
                         pass.set_vertex_buffer(1, self.inst_buf.slice(inst..));
                     }
+                }
+                if let Some(field) = field {
+                    self.draw_copies(&mut pass, field, g, c.range, View::Shadow(k));
+                    continue;
                 }
                 for (first, copies) in c.copies(map.light) {
                     draw_geometry(&mut pass, g, mesh, c.range, first + if c.shape.shared_instance { 0 } else { c.first_instance }, copies, c.indirect.as_ref());
@@ -227,6 +237,14 @@ impl Renderer3D {
     }
 
     fn draw_item(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item, how: How, reflections: bool) {
+        let view = match how.into {
+            Into::Wide | Into::WideLit => View::Wide,
+            _ if how.flip => View::Mirror,
+            _ => View::Picture,
+        };
+        if it.field.is_some_and(|x| f.draws.fields[x].runs(view).is_empty()) {
+            return;
+        }
         let lit = !matches!(how.into, Into::Prepass | Into::Wide | Into::FarSides);
         let key = PipeKey {
             into: how.into,
@@ -255,11 +273,11 @@ impl Renderer3D {
                 pass.set_bind_group(2, &self.map_groups[&it.maps], &[]);
             }
         }
-        self.draw_mesh(pass, f, it);
+        self.draw_mesh(pass, f, it, view);
     }
 
-    /// Draws `it` with the pipeline that is set.
-    pub(super) fn draw_mesh(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item) {
+    /// Draws `it` with the pipeline that is set, as `view` sees it.
+    pub(super) fn draw_mesh(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item, view: View) {
         pass.set_bind_group(1, &self.draw_group, &[(it.uniform as u64 * DRAW_STRIDE) as u32]);
         if it.pipe.background {
             pass.draw(0..3, 0..1);
@@ -269,9 +287,14 @@ impl Renderer3D {
         let mesh = it.mesh.map(|m| &f.draws.meshes[m]);
         pass.set_vertex_buffer(0, mesh.map_or(&g.vbuf, |m| &m.vertices).slice(..));
         pass.set_vertex_buffer(1, if mesh.is_some_and(|m| !m.colored) { self.shared.white_color.slice(..) } else { g.cbuf.slice(..) });
+        let field = it.field.map(|i| &f.draws.fields[i]);
+        let copies = field.and_then(|x| self.set_of(x)).map(|s| &s.buf);
         let shared = it.pipe.shape.shared_instance;
-        pass.set_vertex_buffer(2, self.inst_buf.slice(if shared { it.first_instance as u64 * std::mem::size_of::<InstanceU>() as u64 } else { 0 }..));
+        pass.set_vertex_buffer(2, copies.unwrap_or(&self.inst_buf).slice(if shared { it.first_instance as u64 * std::mem::size_of::<InstanceU>() as u64 } else { 0 }..));
         pass.set_vertex_buffer(3, it.laid.as_ref().unwrap_or(&self.shared.no_lay).slice(..));
+        if let Some(field) = field {
+            return self.draw_copies(pass, field, g, it.range, view);
+        }
         draw_geometry(pass, g, mesh, it.range, if shared { 0 } else { it.first_instance }, it.instances, it.indirect.as_ref());
     }
 }

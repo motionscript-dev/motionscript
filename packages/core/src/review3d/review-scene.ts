@@ -131,6 +131,21 @@ function inLook(op: Exclude<Scene3DOp, { kind: "push" | "pop" | "light" | "camer
                 ...(op.kind === "instances" && { colors: undefined }),
             }));
         }
+        case "scatter":
+            return lookMaterials(look, index).map((make) => ({
+                ...op,
+                options: { ...op.options, colors: undefined, colorVariation: 0 },
+                things: op.things.map((thing) => ({
+                    ...thing,
+                    colors: undefined,
+                    colorVariation: 0,
+                    material: make(thing.material),
+                    parts: Object.fromEntries((thing.src !== undefined
+                        ? Object.entries(models?.(thing.src)?.materials ?? {})
+                        : Object.entries(thing.parts ?? {}).map(([name, part]) => [name, partMaterial3D(thing.material, part)] as const)
+                    ).map(([name, material]) => [name, make(material)])),
+                })),
+            }));
         case "model": {
             const materials = Object.entries(models?.(op.src)?.materials ?? {});
             return lookMaterials(look, index).map((make) => ({ ...op, parts: Object.fromEntries(materials.map(([name, material]) => [name, make(material)])) }));

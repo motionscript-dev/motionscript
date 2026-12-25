@@ -124,6 +124,11 @@ struct DrawU {
     noise_hi: vec4<f32>,
     // how many metres a unit of the mesh's own space is, along each axis; 1 where it is shaded round, 0 where flat
     unit: vec4<f32>,
+    // Of scattered copies, `Field::uniform` (renderer/copies.rs): rows of what puts their set in the world; then
+    // (3) the mesh's lowest point, how high it reaches, how far they have grown, whether they are tall; (4) how wide the finest
+    // of it is and how high it is in the world, the time, the lines of a shadow map; (5) the wind's way, its strength, how many gusts have
+    // gone by, how long one is
+    copies: array<vec4<f32>, 6>,
 };
 
 const F_VERTEX_COLORS: u32 = 1u;
@@ -189,6 +194,8 @@ override MAPPED: bool = true;
 override LAYERED: bool = true;
 // A cutout, dashes, or a mirror's clip plane. A shader that may discard keeps a GPU from telling what is in front before it shades.
 override CUTS: bool = true;
+// It is drawn for scattered copies: `VsIn` holds a set's (`stood`).
+override COPIES: bool = false;
 
 @group(0) @binding(0) var<uniform> frame: FrameU;
 @group(0) @binding(1) var dfg_tex: texture_2d<f32>;

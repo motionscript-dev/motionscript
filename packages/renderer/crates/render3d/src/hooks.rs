@@ -81,13 +81,15 @@ fn hooked_in(mesh: &str, fragment: Fragment) -> String {
     );
     edit(
         "fn vs_main(v: VsIn) -> VsOut {\n",
-        "fn vs_main(raw: VsIn, @builtin(instance_index) ii: u32, @builtin(vertex_index) vi: u32) -> VsOut {\n    let v = user_vertex(raw, ii, vi);\n",
+        "fn vs_main(raw: VsIn, @builtin(instance_index) ii: u32, @builtin(vertex_index) vi: u32) -> VsOut {\n    let v = user_vertex(stood(raw), ii, vi);\n",
     );
     edit(
         "    return seen_vertex(v);",
         "    var out = seen_vertex(v);\n    out.user_local = raw.position;\n    \
          out.user_instance = user_instance_of(ii);\n    out.user_n0 = v.n0.xyz;\n    out.user_n1 = v.n1.xyz;\n    out.user_n2 = v.n2.xyz;\n    return out;",
     );
+    // They stand already.
+    edit("    let v = stood(raw);\n", "    let v = raw;\n");
     let view_n = "    let view_n = (frame.view * vec4<f32>(n, 0.0)).xyz;";
     // The depth and normal pass sees the surface the author made, with what it cuts away.
     let facing = "    var facing = geometry_normal(in, front);\n";
@@ -112,7 +114,7 @@ fn hooked_in(mesh: &str, fragment: Fragment) -> String {
     // The shadow pass draws through the same vertex stage, so a displaced surface casts its own shadow.
     s.push_str(
         "\n@vertex\nfn vs_shadow(raw: VsIn, @builtin(instance_index) ii: u32, @builtin(vertex_index) vi: u32) -> @builtin(position) vec4<f32> {\n    \
-         let v = user_vertex(raw, ii, vi);\n    let model = mat4x4<f32>(v.m0, v.m1, v.m2, v.m3);\n    return onto_map(engine.shadow_vp, model * vec4<f32>(v.position, 1.0));\n}\n",
+         let v = user_vertex(stood_in(raw, engine.shadow_vp, draw.copies[4].w), ii, vi);\n    let model = mat4x4<f32>(v.m0, v.m1, v.m2, v.m3);\n    return onto_map(engine.shadow_vp, model * vec4<f32>(v.position, 1.0));\n}\n",
     );
     s
 }
@@ -150,7 +152,7 @@ mod tests {
         assert!(identified().contains("out.object ="));
         for f in [Fragment::Surface, Fragment::Shade] {
             let s = hooked(f);
-            assert!(s.contains("let v = user_vertex(raw, ii, vi);"));
+            assert!(s.contains("let v = user_vertex(stood(raw), ii, vi);"));
         }
         let lit = hooked(Fragment::Surface);
         assert!(lit.contains("base_emission = us.emission"));

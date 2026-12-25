@@ -9,6 +9,7 @@ import type { Transform3D } from "@/render3d/transform";
 import {
     geometryBounds3D, transformBox3, unionBox3, centeredBox3, corners3, type Box3,
 } from "@/render3d/bounds3d";
+import { scatterBounds3D, scatterReach3D } from "@/render3d/scatter";
 import {
     applyMatrix4, identity4, invert4, lookAtRotation4, multiply4, orthographic4,
     perspective4, transformMatrix4, translation4, type Matrix4,
@@ -364,9 +365,10 @@ function walkScene3D(scene: Scene3D, boundsKey?: string): WalkedScene3D {
                 break;
             default: {
                 if (!scope.visible) break;
-                const drawn = drawableBox3(op, scope.matrix);
+                const around = op.kind === "scatter" ? stack.reduce<Box3 | null>((near, s) => s.box ?? near, null) : undefined;
+                const drawn = drawableBox3(op, scope.matrix, undefined, around);
                 if (drawn) scope.box = unionBox3(scope.box, drawn);
-                if (target) localBounds = unionBox3(localBounds, drawableBox3(op, scope.matrix, target.inverse));
+                if (target) localBounds = unionBox3(localBounds, drawableBox3(op, scope.matrix, target.inverse, around));
                 break;
             }
         }
@@ -386,8 +388,8 @@ function scopeMatrix(parent: Matrix4, transform: Transform3D | undefined): Matri
     return multiply4(parent, transformMatrix4(transform, parent));
 }
 
-/** In world space, or in the frame `into` maps world space to. */
-function drawableBox3(op: Scene3DOp, parent: Matrix4, into?: Matrix4): Box3 | null {
+/** In world space, or in the frame `into` maps world space to. `around`: what was drawn around it, in world space, for a scatter over just that. */
+function drawableBox3(op: Scene3DOp, parent: Matrix4, into?: Matrix4, around?: Box3 | null): Box3 | null {
     // A model's extent arrives with the file; particles are placed on the GPU.
     if (op.kind === "model" || op.kind === "particles") return null;
     if (!("transform" in op)) return null;
@@ -406,6 +408,15 @@ function drawableBox3(op: Scene3DOp, parent: Matrix4, into?: Matrix4): Box3 | nu
 
     if (op.kind === "volume") return transformBox3(centeredBox3(op.width / 2, op.height / 2, op.depth / 2), matrix);
 
+    if (op.kind === "scatter") {
+        const box = scatterBounds3D(op);
+        if (box) return transformBox3(box, into ? multiply4(into, parent) : parent);
+        if (!around || op.on) return null;
+        const reach = scatterReach3D(op) * Math.max(...[0, 4, 8].map((c) => Math.hypot(parent[c], parent[c + 1], parent[c + 2])));
+        const { min, max } = around;
+        const all = { min: { x: min.x - reach, y: min.y - reach, z: min.z - reach }, max: { x: max.x + reach, y: max.y + reach, z: max.z + reach } };
+        return into ? transformBox3(all, into) : all;
+    }
     if (!("geometry" in op)) return null;
     const local = geometryBounds3D(op.geometry);
     if (!local) return null;

@@ -11,7 +11,7 @@ use ms_model::math::Affine;
 use ms_model::shapes::{Bevel, Outline, Shape, Turn};
 
 pub const MAGIC: u32 = 0x5233_4431; // "R3D1"
-pub const VERSION: u32 = 18;
+pub const VERSION: u32 = 19;
 
 /// No program, or no resource.
 pub const NONE: u32 = u32::MAX;
@@ -317,6 +317,56 @@ pub struct Draw {
     pub deform: Option<DeformDesc>,
     /// The first draw of the model this is a part of: an outline goes around it whole.
     pub model: Option<u32>,
+    /// It is drawn once for each copy of a set.
+    pub copies: Option<CopiesDesc>,
+}
+
+/// Scattered copies: twelve numbers each (position, size, a quaternion, a linear colour, a rank from 0 to 1), those that
+/// stand together one after another and by rank.
+#[derive(Clone, Debug, Default)]
+pub struct CopySetDesc {
+    pub data: Vec<f32>,
+    pub cells: Vec<CopyCell>,
+}
+
+/// Copies of a set that stand together, and the box they are inside, each whole.
+#[derive(Clone, Copy, Debug)]
+pub struct CopyCell {
+    pub first: u32,
+    pub count: u32,
+    pub lo: Vec3,
+    pub hi: Vec3,
+}
+
+/// How a draw's copies stand (`web/src/r3d/scatter.ts`). Lengths are in its set's space, those of the mesh in the mesh's own.
+#[derive(Clone, Debug)]
+pub struct CopiesDesc {
+    pub set: u32,
+    /// How far this mesh is off the one it stands for, 0 for that one; and the next simpler one, 0 where there is none.
+    pub error: f32,
+    pub simpler: f32,
+    /// The mesh's lowest point, which goes on the surface, and how high it reaches over that.
+    pub base: f32,
+    pub height: f32,
+    /// The same height, and the width of the finest thing in it, at the copies' mean size.
+    pub high: f32,
+    pub fine: f32,
+    /// Far taller than its finest part is wide: only wider where few of many are left.
+    pub tall: bool,
+    /// How far they have all grown, 0 to 1.
+    pub grow: f32,
+    pub wind: WindDesc,
+}
+
+/// Wind over copies: the way it blows (degrees around y, from +x to -z), how far it bends them (0 to 1), how fast its gusts
+/// go and how long they are, and the time.
+#[derive(Clone, Copy, Debug)]
+pub struct WindDesc {
+    pub way: f32,
+    pub strength: f32,
+    pub speed: f32,
+    pub gust: f32,
+    pub time: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -520,6 +570,9 @@ pub struct Scene {
     /// stream refers to (hidden draws included): what the renderer keeps.
     pub geometry_defs: Vec<(u32, GeometryDesc)>,
     pub geometry_refs: Vec<u32>,
+    /// The same for sets of copies (v18).
+    pub copy_sets: Vec<(u32, CopySetDesc)>,
+    pub copy_refs: Vec<u32>,
     /// Textures the host will not draw with again.
     pub dropped_textures: Vec<u32>,
     /// What the scene's GPU programs keep (v5).
@@ -1034,6 +1087,8 @@ pub(crate) fn read_looks(words: &[u32], each: &mut dyn FnMut(&[u32], DrawKind, M
             2 => DrawKind::Line(0),
             3 => DrawKind::Sprite,
             4 => DrawKind::Particles,
+            // Copies of a mesh, as the shape they come in says.
+            5 => DrawKind::Mesh,
             k => return Err(format!("look {k}")),
         };
         let material = read_material(&mut r)?;
@@ -1265,6 +1320,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     indirect,
                     deform: None,
                     model: None,
+                    copies: None,
                 });
                 order += 1;
             }
@@ -1302,6 +1358,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     size: Vec3::ONE,
                     deform: None,
                     model: None,
+                    copies: None,
                 });
                 order += 1;
             }
@@ -1330,6 +1387,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     indirect: None,
                     deform: None,
                     model: None,
+                    copies: None,
                 });
                 order += 1;
             }
@@ -1387,9 +1445,70 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                         indirect: None,
                         deform: (flags != 0).then_some(deform),
                         model: Some(first),
+                        copies: None,
                     });
                     order += 1;
                 }
+            }
+            // v18: copies of a mesh, by a set of them.
+            13 => {
+                let copies = CopiesDesc {
+                    set: r.u()?,
+                    error: r.f()?,
+                    simpler: r.f()?,
+                    base: r.f()?,
+                    height: r.f()?,
+                    high: r.f()?,
+                    fine: r.f()?,
+                    tall: r.u()? != 0,
+                    grow: r.f()?,
+                    wind: WindDesc { way: r.f()?, strength: r.f()?, speed: r.f()?, gust: r.f()?, time: r.f()? },
+                };
+                scene.copy_refs.push(copies.set);
+                // The first draw of a set the renderer hasn't got brings it.
+                if r.u()? != 0 {
+                    let n = r.u()? as usize;
+                    let data = r.floats(n * 12)?;
+                    let cells = r.list(|r| Ok(CopyCell { first: r.u()?, count: r.u()?, lo: r.v3()?, hi: r.v3()? }))?;
+                    if cells.iter().any(|c| c.first as usize + c.count as usize > n) {
+                        return Err("a set of copies has a cell past its end".into());
+                    }
+                    scene.copy_sets.push((copies.set, CopySetDesc { data, cells }));
+                }
+                let unit = r.v3()?;
+                let geometry = read_geometry(&mut r)?;
+                let mut materials = vec![read_material(&mut r)?];
+                let mut parts = Vec::new();
+                for _ in 0..r.u()? {
+                    parts.push(r.text()?);
+                    materials.push(read_material(&mut r)?);
+                }
+                let t = Transform::read(&mut r)?;
+                if !(top.1 && !t.hidden) || !(copies.grow > 0.0) {
+                    continue;
+                }
+                let (cast, receive) = t.shadows();
+                scene.draws.push(Draw {
+                    kind: DrawKind::Mesh,
+                    geometry,
+                    materials,
+                    parts,
+                    world: top.0 * t.local(&top.0, false),
+                    unit: if unit.is_finite() && unit.min_element() > 0.0 { unit } else { Vec3::ONE },
+                    instances: Vec::new(),
+                    instance_colors: Vec::new(),
+                    cast_shadow: cast,
+                    receive_shadow: receive,
+                    render_order: t.render_order.unwrap_or(0.0),
+                    order,
+                    particles: None,
+                    size: Vec3::ONE,
+                    indirect: None,
+                    deform: None,
+                    model: None,
+                    copies: Some(copies),
+                });
+                order += 1;
             }
             other => return Err(format!("unknown scene op {other}")),
         }
