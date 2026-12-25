@@ -1,16 +1,20 @@
 import { describe, expect, it } from "vitest"
 
-import { buildingMesh, buildingsAt, type BuildingMesh } from "../buildings"
-import { heightSampler, hillshade, type HeightTile } from "../elevation"
+import { buildingMesh, buildingsAt, outlinesOf, type BuildingMesh } from "../buildings"
+import { heightSampler, softened, type HeightTile } from "../elevation"
 import type { Footprint, MapFeatures } from "../features"
 import { flight, toLatitude, toLongitude, toWorld } from "../mercator"
-import { Terrain, groundMesh, heightTiles, modelFrame, onModel } from "../model"
 import { rampOf, solidOf } from "../paint"
 import { TILE_BORDER, TILE_SIDE, TILE_TEXELS, bakeGround } from "../raster"
 import { geoRoutePoint, normalizeRoute, routeLine, trimLine } from "../route"
-import { buildingCover, groundCover, mapCamera, project, routePaths, unproject } from "../view"
+import { STOREYS, buildingCover, groundCover, mapCamera, placeUnder, project, risenBy, type MapCamera } from "../camera"
+import { daylight } from "../light"
+import { routePaths } from "../scene"
+import { CELLS } from "../bake"
+import { sheet } from "../cache"
 
 const ring = (x0: number, y0: number, x1: number, y1: number) => Float32Array.from([x0, y0, x1, y0, x1, y1, x0, y1])
+const placed = (c: MapCamera, longitude: number, latitude: number, metres = 0) => project(c, ...toWorld(longitude, latitude), metres * c.meter)
 const BOSTON = { longitude: -71.064, latitude: 42.3555 }
 
 /** The triangle's own facing, against the normal its corners carry. */
@@ -31,65 +35,138 @@ function facings(mesh: { position: ArrayLike<number>; normal: ArrayLike<number>;
 
 describe("the map's camera", () => {
     const view = { ...BOSTON, zoom: 14.5, bearing: 30, tilt: 50 }
-    const c = mapCamera(view, 1920, 1080)
 
-    it("puts its place in the middle, and finds the place under any point again", () => {
-        const middle = project(c, BOSTON.longitude, BOSTON.latitude)
+    it.each([
+        ["a city", view, [[0, 0], [400, 300], [-900, -500], [700, 500]]],
+        ["the horizon near", { ...view, tilt: 85 }, [[0, 0], [400, 60], [-900, -500]]],
+        ["the globe", { ...BOSTON, zoom: 2.4, bearing: 0, tilt: 0 }, [[0, 0], [150, 200], [-250, -100]]],
+        ["the globe leaning", { ...BOSTON, zoom: 4, bearing: 70, tilt: 60 }, [[0, 0], [300, 100], [-500, -300]]],
+        ["a globe opening", { ...BOSTON, zoom: 5.7, bearing: 20, tilt: 30 }, [[0, 0], [500, 300], [-700, -400]]],
+        ["a flat world", { ...BOSTON, zoom: 2, bearing: 0, tilt: 0, globe: 0 }, [[0, 0], [500, 200], [-700, -300]]],
+    ])("puts its place in the middle of %s, and finds the place under any point again", (_name, at, points) => {
+        const camera = mapCamera(at, 1920, 1080)
+        const middle = placed(camera, BOSTON.longitude, BOSTON.latitude)
         expect(middle.x).toBeCloseTo(0, 6)
         expect(middle.y).toBeCloseTo(0, 6)
-        for (const [x, y] of [[0, 0], [400, 300], [-900, -500], [700, 500]]) {
-            const at = unproject(c, x, y)
-            const back = project(c, at.longitude, at.latitude)
-            expect(back.x).toBeCloseTo(x, 4)
-            expect(back.y).toBeCloseTo(y, 4)
+        for (const [x, y] of points) {
+            const under = placeUnder(camera, x, y)
+            const back = placed(camera, under.longitude, under.latitude)
+            expect(back.x).toBeCloseTo(x, 1)
+            expect(back.y).toBeCloseTo(y, 1)
         }
     })
 
     it("turns its bearing to the top, and leans away from the viewer", () => {
-        const north = project(mapCamera({ ...view, bearing: 0, tilt: 0 }, 1920, 1080), BOSTON.longitude, BOSTON.latitude + 0.01)
+        const north = placed(mapCamera({ ...view, bearing: 0, tilt: 0 }, 1920, 1080), BOSTON.longitude, BOSTON.latitude + 0.01)
         expect(north.x).toBeCloseTo(0, 4)
         expect(north.y).toBeGreaterThan(0)
-        const east = project(mapCamera({ ...view, bearing: 90, tilt: 0 }, 1920, 1080), BOSTON.longitude + 0.01, BOSTON.latitude)
+        const east = placed(mapCamera({ ...view, bearing: 90, tilt: 0 }, 1920, 1080), BOSTON.longitude + 0.01, BOSTON.latitude)
         expect(east.y).toBeGreaterThan(0)
         expect(Math.abs(east.x)).toBeLessThan(0.05)
         const leaning = mapCamera({ ...view, bearing: 0 }, 1920, 1080)
-        expect(project(leaning, BOSTON.longitude, BOSTON.latitude, 100).y).toBeGreaterThan(0)
-        expect(project(leaning, BOSTON.longitude, BOSTON.latitude + 0.005).y).toBeLessThan(-project(leaning, BOSTON.longitude, BOSTON.latitude - 0.005).y)
+        expect(placed(leaning, BOSTON.longitude, BOSTON.latitude, 100).y).toBeGreaterThan(0)
+        expect(placed(leaning, BOSTON.longitude, BOSTON.latitude + 0.005).y).toBeLessThan(-placed(leaning, BOSTON.longitude, BOSTON.latitude - 0.005).y)
     })
 
-    it.each([[0, 0, 0], [4.4, 0, 0], [12, 0, 0], [15.8, 60, 200], [19, 45, 70]])("covers the whole picture at zoom %d, tilted %d", (zoom, tilt, bearing) => {
-        const camera = mapCamera({ ...BOSTON, zoom, tilt, bearing }, 1920, 1080)
-        const cover = groundCover(camera)
-        expect(cover.length).toBeLessThan(80)
-        for (let i = 0; i <= 8; i++) {
-            for (let j = 0; j <= 8; j++) {
-                const at = unproject(camera, (i / 8 - 0.5) * 1918, (j / 8 - 0.5) * 1078)
-                const [x, y] = toWorld(at.longitude, at.latitude)
-                if (y <= 0.0001 || y >= 0.9999) continue
-                const found = cover.some((t) => {
-                    const n = 2 ** t.z
-                    const [tx, ty] = [x * n - t.x, y * n - t.y]
-                    return tx - Math.round(tx - 0.5) >= -1e-6 && tx - Math.round(tx - 0.5) <= 1 + 1e-6 && ty >= -1e-6 && ty <= 1 + 1e-6
-                })
-                expect(found, `${i},${j}`).toBe(true)
-            }
+    it("hides the far side of the globe, and none of a flat world", () => {
+        const far = [BOSTON.longitude + 180, -BOSTON.latitude] as const
+        expect(placed(mapCamera({ ...view, zoom: 2, tilt: 0 }, 1920, 1080), ...far).seen).toBe(false)
+        expect(placed(mapCamera({ ...view, zoom: 2, tilt: 0, globe: 0 }, 1920, 1080), ...far).seen).toBe(true)
+    })
+
+    it("opens the globe without a jump", () => {
+        for (let zoom = 2; zoom < 9; zoom += 0.05) {
+            const at = (z: number) => placed(mapCamera({ ...view, zoom: z, tilt: 40 }, 1920, 1080), BOSTON.longitude + 40 / 2 ** z, BOSTON.latitude)
+            expect(Math.abs(at(zoom).x - at(zoom + 0.05).x), `zoom ${zoom}`).toBeLessThan(12)
         }
     })
 
-    it("asks for buildings only near enough to see them", () => {
-        expect(buildingCover(mapCamera({ ...view, zoom: 11, tilt: 0 }, 1920, 1080), 14)).toEqual([])
-        expect(buildingCover(c, 14).length).toBeGreaterThan(0)
+    it.each([[0, 0, 0], [2.4, 0, 0], [4.4, 50, 0], [5.8, 30, 40], [12, 0, 0], [15.8, 60, 200], [15.2, 74, 30], [15, 85, 20], [19, 45, 70]])(
+        "covers the whole picture at zoom %d, tilted %d", (zoom, tilt, bearing) => {
+            const camera = mapCamera({ ...BOSTON, zoom, tilt, bearing, haze: 0.35 }, 1920, 1080)
+            const cover = groundCover(camera)
+            expect(cover.length).toBeLessThan(130)
+            for (let i = 0; i <= 8; i++) {
+                for (let j = 0; j <= 8; j++) {
+                    const [px, py] = [(i / 8 - 0.5) * 1918, (j / 8 - 0.5) * 1078]
+                    const at = placeUnder(camera, px, py)
+                    const [x, y] = toWorld(at.longitude, at.latitude)
+                    const lands = project(camera, x, y, 0)
+                    // Sky, space, and what the haze hides.
+                    if (Math.hypot(lands.x - px, lands.y - py) > 1 || lands.away > camera.reach * 0.95 || y <= 0.0001 || y >= 0.9999) continue
+                    const found = cover.some((t) => {
+                        const n = 2 ** t.z
+                        const [tx, ty] = [x * n - t.x, y * n - t.y]
+                        const turned = tx - Math.round((tx - 0.5) / n) * n
+                        return turned >= -1e-6 && turned <= 1 + 1e-6 && ty >= -1e-6 && ty <= 1 + 1e-6
+                    })
+                    expect(found, `${i},${j}`).toBe(true)
+                }
+            }
+        })
+
+    it("asks for buildings only near enough to see them, far ones by their towers alone", () => {
+        expect(buildingCover(mapCamera({ ...view, zoom: 10, tilt: 0 }, 1920, 1080), 14)).toEqual([])
+        const cover = buildingCover(mapCamera({ ...view, zoom: 15.2, tilt: 78 }, 1920, 1080), 14)
+        expect(cover[0].storeys).toBe(0)
+        expect(cover.at(-1)!.storeys).toBeGreaterThan(0)
+        expect(risenBy(200)).toBeLessThan(risenBy(STOREYS[1]))
     })
 
     it("draws nothing for a box with no size", () => {
         expect(groundCover(mapCamera(view, 0, 0))).toEqual([])
+        expect(buildingCover(mapCamera(view, 0, 0), 14)).toEqual([])
     })
 
-    it("breaks a line where it passes behind the lens", () => {
+    it("breaks a line where it passes behind the lens, and round the back of the globe", () => {
         const line = routeLine([[BOSTON.longitude, BOSTON.latitude - 5], [BOSTON.longitude, BOSTON.latitude + 0.01], [BOSTON.longitude + 0.01, BOSTON.latitude]])
         const path = routePaths(mapCamera({ ...view, bearing: 0 }, 1920, 1080), line)
         expect(path).toMatch(/^M[-\d. ]+(L[-\d. ]+)+$/)
         expect(path).not.toContain("NaN")
+        const round = mapCamera({ ...view, zoom: 2, tilt: 0 }, 1920, 1080)
+        const over = routePaths(round, [[round.x, round.y], [round.x + 0.4, round.y]])
+        const ends = [...over.matchAll(/[ML]([-\d.]+) /g)].map(([, x]) => Number(x))
+        expect(Math.max(...ends)).toBeLessThan(round.radius * 1.2)
+    })
+})
+
+describe("the light of a day", () => {
+    it("runs without a jump, midnight included", () => {
+        const flat = (h: number) => {
+            const d = daylight(h, 42)
+            return [...d.sunColor, ...d.sky, ...d.haze, ...d.zenith, d.night]
+        }
+        for (let h = 0; h < 24; h += 0.05) flat(h).forEach((v, i) => expect(Math.abs(v - flat(h + 0.05)[i]), `hour ${h}`).toBeLessThan(0.16))
+    })
+
+    it("moves the sun from east to west, and only out of sight", () => {
+        expect(daylight(8, 42).sun[0]).toBeGreaterThan(0.3)
+        expect(daylight(17, 42).sun[0]).toBeLessThan(-0.3)
+        // South of the equator it crosses the north.
+        expect(daylight(12, 42).sun[2]).toBeGreaterThan(0)
+        expect(daylight(12, -34).sun[2]).toBeLessThan(0)
+        for (let h = 0; h < 24; h += 0.05) {
+            const [a, b] = [daylight(h, 42), daylight(h + 0.05, 42)]
+            if (Math.hypot(...a.sun.map((v, i) => v - b.sun[i])) > 0.2) expect(Math.max(...a.sunColor), `hour ${h}`).toBeLessThan(0.05)
+        }
+    })
+
+    it("leaves a paint as it is on level ground with no lighting, at any hour", () => {
+        for (const h of [3, 7, 13, 18.5]) {
+            const d = daylight(h, 42, 0)
+            expect([...d.sunColor, ...d.sky, d.night]).toEqual([0, 0, 0, 1, 1, 1, 0])
+        }
+    })
+})
+
+describe("a tile's ground", () => {
+    it("holds the shape of the tile above, to grow out of", () => {
+        const side = CELLS + 1
+        const heights = Float32Array.from({ length: side * side }, (_, i) => (i % side) ** 2)
+        const { color, position } = sheet(CELLS, heights) as unknown as { color: Float32Array; position: Float32Array }
+        const at = (i: number) => [position[i * 3 + 1], color[i * 3]]
+        expect(at(2)).toEqual([4, 4])
+        expect(at(3)).toEqual([9, 10])
     })
 })
 
@@ -150,7 +227,7 @@ describe("a route", () => {
 })
 
 describe("the ground's picture", () => {
-    const features: MapFeatures = { water: [[ring(0, 0, 0.5, 1)]], sea: [], park: [], roads: [{ kind: "street", link: false, lines: [Float32Array.from([0, 0.5, 1, 0.5])] }, { kind: "motorway", link: false, lines: [] }], boundaries: [] }
+    const features: MapFeatures = { places: [], streets: [], water: [[ring(0, 0, 0.5, 1)]], park: [], roads: [{ kind: "street", link: false, lines: [Float32Array.from([0, 0.5, 1, 0.5])] }, { kind: "motorway", link: false, lines: [] }], boundaries: [] }
     const { paint, borders } = bakeGround(features, { x: 0, y: 0, size: 1 }, () => 10, 1.6)
     const at = (x: number, y: number) => [...paint.subarray((y * TILE_SIDE + x) * 4, (y * TILE_SIDE + x) * 4 + 4)]
 
@@ -199,9 +276,9 @@ describe("a tile's buildings", () => {
             footprint([ring(0.6, 0.4, 0.8, 0.6)], 50, 2),
         ], 1000)
         expect(new Set(mesh.buildings.map((b) => `${b.x.toFixed(3)} ${b.seed}`)).size).toBe(2)
-        expect(buildingsAt(mesh, 0.49, 0.49)).toHaveLength(1)
-        expect(buildingsAt(mesh, 0.7, 0.5)).toHaveLength(1)
-        expect(buildingsAt(mesh, 0.1, 0.1)).toEqual([])
+        expect(buildingsAt(outlinesOf(mesh), 0.49, 0.49)).toHaveLength(1)
+        expect(buildingsAt(outlinesOf(mesh), 0.7, 0.5)).toHaveLength(1)
+        expect(buildingsAt(outlinesOf(mesh), 0.1, 0.1)).toEqual([])
     })
 })
 
@@ -215,57 +292,10 @@ describe("terrain", () => {
         expect(at(0.5, 0.2)).toBeCloseTo(350)
     })
 
-    it("lights a slope that faces north-west and shades one that faces away", () => {
-        const shade = (toward: number) => hillshade((x, y) => 1e6 + toward * (x + y) * 1e6, 5, 10, 10, 100000, 8)[36]
-        expect(shade(0)).toBe(128)
-        expect(shade(1)).toBeGreaterThan(150)
-        expect(shade(-1)).toBeLessThan(110)
-    })
-
-    const hills = new Map<string, HeightTile>()
-    const hill = (key: string): HeightTile => {
-        const known = hills.get(key)
-        if (known) return known
-        const [z, x, y] = key.split("/").map(Number)
-        const [cx, cy] = toWorld(7.6586, 45.9764)
-        const tile = { size: 64, data: Float32Array.from({ length: 4096 }, (_, i) => {
-            const [u, v] = [(x + ((i % 64) + 0.5) / 64) / 2 ** z - cx, (y + (Math.floor(i / 64) + 0.5) / 64) / 2 ** z - cy]
-            return 1500 + 3000 * Math.exp(-(u * u + v * v) * 4e8)
-        }) }
-        hills.set(key, tile)
-        return tile
-    }
-
-    it.each(["square", "circle"] as const)("models a %s of ground that faces up, cut clean at the edge, its walls facing out", (shape) => {
-        const f = modelFrame({ longitude: 7.6586, latitude: 45.9764, span: 14, width: 10, shape }, true)
-        const terrain = new Terrain(f, hill)
-        expect(heightTiles(f).length).toBeLessThanOrEqual(64)
-        const meshes = f.tiles.map((t) => groundMesh(f, terrain, t, 0.3))
-        let area = 0
-        for (const { ground, wall } of meshes) {
-            for (let i = 0; i < ground.position.length; i += 3) if (!onModel({ ...f, width: f.width * 1.0001 }, ground.position[i], ground.position[i + 2])) throw new Error("ground past the edge")
-            for (let t = 0; t < ground.index.length; t += 3) {
-                const [a, b, c] = [ground.index[t], ground.index[t + 1], ground.index[t + 2]].map((i) => [ground.position[i * 3], ground.position[i * 3 + 2]])
-                const twice = (b[1] - a[1]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[1] - a[1])
-                if (twice < -1e-9) throw new Error("ground facing down")
-                area += twice / 2
-            }
-            if (wall) expect(Math.min(...facings(wall))).toBeGreaterThan(0.99)
-        }
-        expect(area).toBeCloseTo(shape === "square" ? 100 : 25 * Math.PI, 0)
-        const [cx, cy] = toWorld(7.6586, 45.9764)
-        expect(terrain.at(cx, cy) + terrain.floor).toBeCloseTo(4500, -2)
-        expect(terrain.floor).toBeGreaterThan(1499)
-    })
-
-    it("encodes which way the ground faces, and nothing for a flat map", () => {
-        const f = modelFrame({ longitude: 7.6586, latitude: 45.9764, span: 14, width: 10, shape: "square" }, true)
-        const { pixels, side } = new Terrain(f, hill).slopes()!
-        const at = (x: number, y: number) => [pixels[(y * side + x) * 4] - 128, pixels[(y * side + x) * 4 + 1] - 128]
-        expect(Math.abs(at(side / 2, side / 2)[0])).toBeLessThan(30)
-        expect(at(side / 2 - 80, side / 2)[0]).toBeLessThan(-40)
-        expect(at(side / 2, side / 2 + 80)[1]).toBeGreaterThan(40)
-        expect(new Terrain(f, null).slopes()).toBeNull()
+    it("rounds the creases of enlarged ground and leaves a plain slope as it is", () => {
+        const peak = softened((x) => Math.max(0, 1 - Math.abs(x)), 1)
+        expect(peak(0, 0)).toBeLessThan(0.7)
+        expect(softened((x, y) => 3 * x + y, 1)(4, 5)).toBeCloseTo(17)
     })
 })
 

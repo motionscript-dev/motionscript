@@ -34,10 +34,13 @@ const MAX_SHADER_RESOURCES_3D = 8;
 const MAX_SHADER_BUFFERS_3D = 7;
 
 const NAME = /^[a-z][a-zA-Z0-9]*$/;
+/** Names already checked: every mesh of every frame names its uniforms. */
+const good = new Set<string>();
 
 /** Throws unless `name` can become WGSL names. */
 function assertShaderName(where: string, kind: string, name: string): void {
-    if (NAME.test(name)) return;
+    if (good.has(name)) return;
+    if (NAME.test(name)) return void good.add(name);
     throw new TypeError(
         `${where}: ${kind} "${name}" is not a name a shader can read. Start it with a lowercase letter and use letters and digits only.`,
     );

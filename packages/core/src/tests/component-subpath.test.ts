@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import * as component from "../component";
+import { arrived } from "../runtime/arrivals";
 import * as textDefaults from "../components/builtins/text/text-defaults";
 import * as metrics from "../util/metrics";
 import * as numberFormat from "../components/builtins/text/number-format";
@@ -30,6 +31,9 @@ const MODULES = {
     "@/components/builtins/geometry/shape-outline": shapeOutline,
 } as const;
 
+/** What it passes through by name, the rest of its module being the engine's own. */
+const NAMED = { arrived } as const;
+
 /** The file with its comments removed, so what is left is code. */
 function code(text: string): string {
     return text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
@@ -46,14 +50,14 @@ describe("the component subpath", () => {
         for (const line of lines) expect(line).toMatch(/^export\s+(type\s+)?(\*|\{[^}]*\})\s*from\s*["'][^"']+["'];?$/);
     });
 
-    it("carries exactly the names those modules export, no more and no fewer", () => {
-        const expected = new Set(Object.values(MODULES).flatMap((module) => Object.keys(module)));
+    it("carries exactly the names those modules export and the ones it names, no more and no fewer", () => {
+        const expected = new Set([...Object.values(MODULES), NAMED].flatMap((module) => Object.keys(module)));
         expect(new Set(Object.keys(component))).toEqual(expected);
         expect(expected.size).toBeGreaterThan(20);
     });
 
     it("passes each name through as the very same value", () => {
-        for (const module of Object.values(MODULES)) {
+        for (const module of [...Object.values(MODULES), NAMED]) {
             for (const [name, value] of Object.entries(module)) {
                 if (name in component) expect((component as Record<string, unknown>)[name], name).toBe(value);
             }

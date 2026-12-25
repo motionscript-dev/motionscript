@@ -5,6 +5,8 @@ import { tileKey } from "./mercator"
 export interface HeightTile {
     readonly size: number
     readonly data: Float32Array
+    /** The zoom it was measured at, when it is a part of a shallower tile. */
+    readonly from?: number
 }
 
 /** Reads Terrarium elevation (AWS Terrain Tiles, Mapterhorn): `red * 256 + green + blue / 256 - 32768` metres. */
@@ -39,17 +41,33 @@ export function heightSampler(z: number, tileAt: (key: string) => HeightTile | n
         return from ? from.data[(row - ty * size) * size + (ix - tx * size)] : 0
     }
     return (x, y) => {
-        if (!tile(Math.floor(x * n), Math.floor(y * n))) return 0
+        const own = tile(Math.floor(x * n), Math.floor(y * n))
+        if (!own) return 0
         const px = x * n * size - 0.5
         const py = y * n * size - 0.5
         const ix = Math.floor(px)
         const iy = Math.floor(py)
         const fx = px - ix
         const fy = py - iy
+        const [u, v] = [ix - lastX * size, iy - lastY * size]
+        if (u >= 0 && v >= 0 && u < size - 1 && v < size - 1) {
+            const { data } = own
+            const at = v * size + u
+            return (data[at] * (1 - fx) + data[at + 1] * fx) * (1 - fy) + (data[at + size] * (1 - fx) + data[at + size + 1] * fx) * fy
+        }
         const top = texel(ix, iy) * (1 - fx) + texel(ix + 1, iy) * fx
         const bottom = texel(ix, iy + 1) * (1 - fx) + texel(ix + 1, iy + 1) * fx
         return top * (1 - fy) + bottom * fy
     }
+}
+
+/** The same ground without the creases between samples, which light shows once they are drawn large; `step` worlds apart. */
+export function softened(sample: (x: number, y: number) => number, step: number): (x: number, y: number) => number {
+    const d = step * 0.75
+    return (x, y) =>
+        sample(x, y) / 4
+        + (sample(x - d, y) + sample(x + d, y) + sample(x, y - d) + sample(x, y + d)) / 8
+        + (sample(x - d, y - d) + sample(x + d, y - d) + sample(x - d, y + d) + sample(x + d, y + d)) / 16
 }
 
 /**
@@ -66,28 +84,6 @@ export function smoothHeights(sample: (x: number, y: number) => number, x: numbe
         for (let i = 0; i < side + 2; i++) {
             const at = (j + 1) * wide + i + 1
             out[j * (side + 2) + i] = (row(at - wide) + 2 * row(at) + row(at + wide)) / 16
-        }
-    }
-    return out
-}
-
-/**
- * A tile's relief as light from the north-west, `side` squared: 128 is level ground, less is shade, more is light.
- * `meters` is how far the tile runs. Slopes flatten as a map zooms out, so far zooms are drawn steeper.
- */
-export function hillshade(sample: (x: number, y: number) => number, z: number, x: number, y: number, meters: number, side: number): Uint8Array {
-    const n = 2 ** z
-    const heights = smoothHeights(sample, x / n, y / n, 1 / (n * side), side)
-    const steep = 1.2 ** Math.max(0, 14 - z) / ((2 * meters) / side)
-    const out = new Uint8Array(side * side)
-    for (let j = 0; j < side; j++) {
-        for (let i = 0; i < side; i++) {
-            const at = (j + 1) * (side + 2) + i + 1
-            const nx = (heights[at - 1] - heights[at + 1]) * steep
-            const ny = (heights[at - side - 2] - heights[at + side + 2]) * steep
-            // The sun stands 45 degrees up in the north-west; level ground takes sin 45 of it.
-            const lit = (-nx * 0.5 - ny * 0.5 + Math.SQRT1_2) / Math.hypot(nx, ny, 1)
-            out[j * side + i] = Math.max(0, Math.min(255, Math.round(128 + (lit - Math.SQRT1_2) * 180)))
         }
     }
     return out

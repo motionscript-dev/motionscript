@@ -48,7 +48,7 @@ describe("the ground in a tile", () => {
                 { type: 2, parts: [[[0, 0], [9, 9]]], properties: { admin_level: 4 } },
             ],
         }))
-        expect([f.water.length, f.sea.length, f.park.length]).toEqual([2, 1, 1])
+        expect([f.water.length, f.park.length]).toEqual([2, 1])
         expect(f.roads.map(({ kind, link, lines }) => [kind, link, lines.length])).toEqual([["motorway", true, 1], ["street", false, 1]])
         expect(f.boundaries.map(({ level, lines }) => [level, lines.length])).toEqual([["country", 1], ["state", 1]])
     })

@@ -174,9 +174,52 @@ export function buildingMesh(footprints: readonly Footprint[], meters: number): 
     }
 }
 
+/** Where a tile's buildings stand, in a few arrays rather than thousands: `[x, z]` of each one's middle, and its rings. */
+export interface Outlines {
+    readonly middles: Float32Array
+    /** Every ring's points, one after another. */
+    readonly points: Float32Array
+    /** Where each ring starts in `points`, and the end. */
+    readonly rings: Uint32Array
+    /** Where each building's rings start in `rings`, and the end. */
+    readonly first: Uint32Array
+}
+
+export function outlinesOf({ buildings }: BuildingMesh): Outlines {
+    const all = buildings.flatMap((b) => b.rings)
+    const points = new Float32Array(all.reduce((sum, ring) => sum + ring.length, 0))
+    const rings = new Uint32Array(all.length + 1)
+    const first = new Uint32Array(buildings.length + 1)
+    all.forEach((ring, i) => {
+        points.set(ring, rings[i])
+        rings[i + 1] = rings[i] + ring.length
+    })
+    buildings.forEach((b, i) => (first[i + 1] = first[i] + b.rings.length))
+    return { middles: Float32Array.from(buildings.flatMap((b) => [b.x, b.z])), points, rings, first }
+}
+
 /** The middles of the buildings over a point of the tile. */
-export function buildingsAt(mesh: BuildingMesh, x: number, z: number): [x: number, z: number][] {
-    const found = new Map<number, [number, number]>()
-    for (const b of mesh.buildings) if (inside(b.rings, x, z)) found.set(b.x + b.z * 4096, [b.x, b.z])
+export function buildingsAt({ middles, points, rings, first }: Outlines, x: number, z: number): [x: number, z: number][] {
+    const found = new Map<string, [number, number]>()
+    for (let b = 0; b + 1 < first.length; b++) {
+        const own: Float32Array[] = []
+        for (let r = first[b]; r < first[b + 1]; r++) own.push(points.subarray(rings[r], rings[r + 1]))
+        const middle: [number, number] = [middles[b * 2], middles[b * 2 + 1]]
+        if (inside(own, x, z)) found.set(middle.join(), middle)
+    }
     return [...found.values()]
+}
+
+/** What a building's shader needs beside its shape: the ground it stands on, its height and its seed, a corner each. */
+export function buildingColors(mesh: BuildingMesh, ground: ((b: Building) => number) | null): Float32Array {
+    const out = new Float32Array((mesh.position.length / 3) * 3)
+    for (const b of mesh.buildings) {
+        const g = ground ? ground(b) : 0
+        for (let i = b.corners[0]; i < b.corners[1]; i++) {
+            out[i * 3] = g
+            out[i * 3 + 1] = b.height
+            out[i * 3 + 2] = b.seed
+        }
+    }
+    return out
 }

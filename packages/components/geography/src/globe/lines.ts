@@ -1,7 +1,7 @@
 import { Paint3D, type Material3D, type StrokeResolved, type Transform3D } from "@motionscript/sdk"
 import { geoGraticule } from "d3-geo"
 
-import type { GeoContour } from "../border/geometry"
+import type { GeoContour } from "../region/geometry"
 
 type LonLat = readonly [number, number]
 type Vec3 = readonly [number, number, number]

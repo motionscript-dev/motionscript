@@ -10,9 +10,8 @@ import {
 } from "@motionscript/sdk"
 import { snapValue } from "@motionscript/sdk/component"
 
-import { buildingsAt } from "./buildings"
-import { buildings } from "./cache"
-import { tileKey, toWorld, type TileAddress } from "./mercator"
+import { buildingsAt, type Outlines } from "./buildings"
+import { toWorld, type TileAddress } from "./mercator"
 import { normalizeRoute, type GeoRoute } from "./route"
 
 const SOLID = { types: ["solid"] as FillType[], blend: false } as const
@@ -21,7 +20,7 @@ export const FRACTION = { min: 0, max: 1, step: 0.01, scale: 100, unit: "%" } as
 // Kept as written, unfinished places too: a host's panel shows this over what it stored. The drawing skips them.
 const PLACES = { resolve: (v: GeoRoute | null | undefined): GeoRoute => v ?? [], lerp: snapValue }
 
-/** What both maps draw, and where. An empty paint leaves its part of the map out. */
+/** What a map draws, and where. An empty paint leaves its part of the map out. */
 export const mapPaints = {
     water: Types.fill("#b5cfd2", SOLID),
     park: Types.fill("#c9dab8", SOLID),
@@ -58,7 +57,7 @@ export const mapCommands = {
 const MOST_MARKS = 8
 
 /** The highlighted buildings of one tile, as its shader finds them: eight `vec4f` of each one's centre. */
-export function marksOf(places: GeoRoute, t: TileAddress): number[] {
+export function marksOf(places: GeoRoute, t: TileAddress, outlines: Outlines | null | undefined): number[] {
     const out = new Array<number>(MOST_MARKS * 4).fill(0)
     const n = 2 ** t.z
     let count = 0
@@ -68,8 +67,7 @@ export function marksOf(places: GeoRoute, t: TileAddress): number[] {
         const x = wx * n - (((t.x % n) + n) % n)
         const z = wy * n - t.y
         if (x < -0.05 || z < -0.05 || x > 1.05 || z > 1.05) continue
-        const mesh = buildings.peek(tileKey(t.z, t.x, t.y))
-        for (const [bx, bz] of mesh ? buildingsAt(mesh, x, z) : []) {
+        for (const [bx, bz] of outlines ? buildingsAt(outlines, x, z) : []) {
             if (count >= MOST_MARKS) return out
             out.splice(count * 4, 3, bx, bz, 1)
             count++

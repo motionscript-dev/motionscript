@@ -177,7 +177,7 @@ class GeoRegistry {
      */
     async resolve(key: string): Promise<GeoFileData | GeoIndex | null> {
         if (this._sources.length === 0) {
-            throw new Error("No geo source registered — call geoRegistry.use(geoUrlSource(…)) before rendering GeoBorder")
+            throw new Error("No geo source registered — call geoRegistry.use(geoUrlSource(…)) before rendering GeoRegion")
         }
         let failure: unknown = null
         for (const source of [...this._sources]) {

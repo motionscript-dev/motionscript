@@ -2,11 +2,11 @@ import { beforeAll, describe, expect, it } from "vitest"
 import { Canvas2D, ContextMap, Registry, type CommandSpec, type CompositionDocument, type NodeConstructor } from "@motionscript/sdk"
 import { ClipTimeline, ManifestAssetCatalog, NullRenderContext, sampleTree } from "@motionscript/core"
 
-import { clearGeoGeometry, geoOutlines, geoWorldMap, type GeoOutlines } from "../../border/geometry"
-import { countryFileKey, loadGeoFile } from "../../border/loader"
-import { geoRegistry } from "../../border/registry"
-import { selectGeoFeatures } from "../../border/selection"
-import { fixtureSource } from "../../border/tests/fixture-source"
+import { clearGeoGeometry, geoOutlines, geoWorldMap, type GeoOutlines } from "../../region/geometry"
+import { countryFileKey, loadGeoFile } from "../../region/loader"
+import { geoRegistry } from "../../region/registry"
+import { selectGeoFeatures } from "../../region/selection"
+import { fixtureSource } from "../../region/tests/fixture-source"
 import { NODES } from "../../nodes"
 import type { GeoGlobe } from "../geo-globe"
 import { globeLineSet, globePoint, globeSegments, graticuleLineSet, landMask } from "../lines"
@@ -166,15 +166,9 @@ describe("a selection's key", () => {
 
 const VIEWPORT = { width: 800, height: 800 }
 
-function clip(type: string, props: Record<string, unknown>, commands: CommandSpec[]) {
+function clip(props: Record<string, unknown>, commands: CommandSpec[]) {
     const registry = new Registry({ nodes: NODES as unknown as NodeConstructor[] })
-    const globe =
-        type === "geoGlobe"
-            ? [{ id: "globe", type, parentId: "", layerOrder: 0, props: { width: 600, height: 600, ...props } }]
-            : [
-                  { id: "view", type: "canvas3d", parentId: "", layerOrder: 0, props: { width: 600, height: 600 } },
-                  { id: "globe", type, parentId: "view", layerOrder: 0, props },
-              ]
+    const globe = [{ id: "globe", type: "geoGlobe", parentId: "", layerOrder: 0, props: { width: 600, height: 600, ...props } }]
     const doc: CompositionDocument = {
         kind: "composition",
         nodes: [{ id: "", type: "canvas2d", parentId: null, layerOrder: 0, props: {} }, ...globe],
@@ -209,21 +203,21 @@ const LINEAR = { kind: "linear" } as const
 const step = (id: string, type: string, at: number, duration: number, args: Record<string, unknown>): CommandSpec =>
     ({ id, type, targetId: "globe", at, duration, args, easing: LINEAR }) as CommandSpec
 
-describe.each(["geoGlobe", "geoGlobe3d"])("turning a %s", (type) => {
+describe("turning the globe", () => {
     it("spins it the way the Earth turns, any number of degrees", () => {
-        const at = clip(type, { longitude: 10 }, [step("c0", "spin", 0, 2, { degrees: 720 })])
+        const at = clip({ longitude: 10 }, [step("c0", "spin", 0, 2, { degrees: 720 })])
         expect(at(1).longitude).toBeCloseTo(10 - 360)
         expect(at(2).longitude).toBeCloseTo(10 - 720)
     })
 
     it("turns to a longitude the shorter way, and keeps a latitude left out", () => {
-        const at = clip(type, { longitude: -170, latitude: 35 }, [step("c0", "turnTo", 0, 1, { longitude: 170 })])
+        const at = clip({ longitude: -170, latitude: 35 }, [step("c0", "turnTo", 0, 1, { longitude: 170 })])
         expect(at(1).longitude).toBeCloseTo(-190)
         expect(at(1).latitude).toBeCloseTo(35)
     })
 
     it("turns to a latitude, held to the poles", () => {
-        const at = clip(type, { latitude: 0 }, [step("c0", "turnTo", 0, 1, { latitude: 120 })])
+        const at = clip({ latitude: 0 }, [step("c0", "turnTo", 0, 1, { latitude: 120 })])
         expect(at(1).latitude).toBeCloseTo(90)
     })
 })

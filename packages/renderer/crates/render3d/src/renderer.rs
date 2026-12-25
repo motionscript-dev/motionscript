@@ -2731,6 +2731,26 @@ impl Shared3D {
 
 }
 
+/// RGBA8 rows at half the size, each texel the rounded mean of four; an odd
+/// last row or column is left out, as a box filter does.
+fn halved(src: &[u8], w: usize, h: usize) -> Vec<u8> {
+    let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
+    let mut out = vec![0u8; nw * nh * 4];
+    let across = if w > 1 { 4 } else { 0 };
+    for (y, row) in out.chunks_exact_mut(nw * 4).enumerate() {
+        let a = &src[y * 2 * w * 4..][..w * 4];
+        let b = &src[(y * 2 + 1).min(h - 1) * w * 4..][..w * 4];
+        for (x, texel) in row.chunks_exact_mut(4).enumerate() {
+            let i = x * 8;
+            for (c, v) in texel.iter_mut().enumerate() {
+                let (l, r) = (i + c, i + c + across);
+                *v = ((a[l] as u16 + a[r] as u16 + b[l] as u16 + b[r] as u16 + 2) / 4) as u8;
+            }
+        }
+    }
+    out
+}
+
 /// Creates an RGBA8 texture from straight-alpha rows, with a box-filtered mip
 /// chain when `mips` (in linear light when `srgb`, like WebGL's
 /// `generateMipmap` on an sRGB texture).
@@ -2747,10 +2767,11 @@ fn upload_rgba(device: &wgpu::Device, queue: &wgpu::Queue, rgba: &[u8], w: u32, 
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
     });
-    let to_lin = |c: u8| if srgb { srgb_to_linear(c as f32 / 255.0) } else { c as f32 / 255.0 };
+    let linear: [f32; 256] = std::array::from_fn(|c| srgb_to_linear(c as f32 / 255.0));
+    let to_lin = |c: u8| linear[c as usize];
     let to_byte = |v: f32| {
         let v = v.clamp(0.0, 1.0);
-        let e = if srgb { if v <= 0.0031308 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 } } else { v };
+        let e = if v <= 0.0031308 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 };
         (e * 255.0 + 0.5) as u8
     };
     let mut level: Vec<u8> = rgba[..(w * h * 4) as usize].to_vec();
@@ -2766,6 +2787,12 @@ fn upload_rgba(device: &wgpu::Device, queue: &wgpu::Queue, rgba: &[u8], w: u32, 
             break;
         }
         let (nw, nh) = ((lw / 2).max(1), (lh / 2).max(1));
+        if !srgb {
+            level = halved(&level, lw as usize, lh as usize);
+            lw = nw;
+            lh = nh;
+            continue;
+        }
         let mut next = vec![0u8; (nw * nh * 4) as usize];
         for y in 0..nh {
             for x in 0..nw {
@@ -2791,4 +2818,19 @@ fn upload_rgba(device: &wgpu::Device, queue: &wgpu::Queue, rgba: &[u8], w: u32, 
         lh = nh;
     }
     tex.create_view(&Default::default())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::halved;
+
+    #[test]
+    fn halves_a_picture_to_the_mean_of_each_four_texels() {
+        let texel = |v: u8| [v, v, 0, 255];
+        let src: Vec<u8> = [0, 1, 9, 2, 1, 9, 9, 9, 9].iter().flat_map(|&v| texel(v)).collect();
+        assert_eq!(halved(&src, 3, 3), [1, 1, 0, 255]);
+        assert_eq!(halved(&src[..24], 1, 6).len(), 12);
+        assert_eq!(halved(&src[..8], 2, 1), [1, 1, 0, 255]);
+        assert_eq!(halved(&src[..8], 1, 2), [1, 1, 0, 255]);
+    }
 }

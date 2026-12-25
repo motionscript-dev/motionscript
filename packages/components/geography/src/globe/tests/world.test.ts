@@ -4,7 +4,7 @@ import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
 
-import type { GeoIndex } from "../../border/format"
+import type { GeoIndex } from "../../region/format"
 import { GEO_WORLD } from "../world"
 
 // `data/` is generated, so this runs where it has been (a dev checkout, a pack), and skips elsewhere.

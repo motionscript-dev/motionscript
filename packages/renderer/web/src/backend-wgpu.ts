@@ -615,7 +615,7 @@ export class WgpuBackend {
         const fresh = new Set(table.pending.splice(0));
         for (const req of fresh) {
             const t = req.texture;
-            if ("data" in t) this.r.scene3d_pixels(img.id, req.id, Uint8Array.from(t.data as ArrayLike<number>), t.width, t.height, req.srgb);
+            if ("data" in t) this.r.scene3d_pixels(img.id, req.id, t.data instanceof Uint8Array ? t.data : Uint8Array.from(t.data as ArrayLike<number>), t.width, t.height, req.srgb);
         }
         for (const req of table.all.values()) {
             const t = req.texture;
@@ -649,6 +649,7 @@ export class WgpuBackend {
     /** The last sync's 3D encode (and signature) time and words. */
     private encode3dMs = 0;
     private words3d = 0;
+    private sent3d = 0;
     private effectIndex = new Map<string, number>();
     private auxIds = new Map<string, number>();
     /** Effect types with no WGSL port, as met. */
@@ -786,7 +787,8 @@ export class WgpuBackend {
                 this.issues3d.set(img.id, report.issues);
                 // A scene handed over again unchanged (every frame, when the
                 // caller rebuilds its document) keeps what is already drawn.
-                const sig = `${pw}x${ph}:${words.length}:${hashWords(words)}`;
+                // One that sends geometry has changed, and its words are many: they aren't read through.
+                const sig = geometries.sent > 0 ? `sent:${this.sent3d++}` : `${pw}x${ph}:${words.length}:${hashWords(words)}`;
                 this.encode3dMs += performance.now() - t0;
                 this.words3d += words.length;
                 if (this.scene3dSigs.get(img.id) !== sig) {

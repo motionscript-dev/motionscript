@@ -62,8 +62,8 @@ export function loadGeoFile(key: string): Promise<GeoFileEntry> {
                 warned.delete(key)
             } else if (!warned.has(key)) {
                 warned.add(key)
-                if (entry.status === "failed") console.warn(`[GeoBorder] could not load ${key}:`, entry.error)
-                else console.warn(`[GeoBorder] no geo source has ${key}`)
+                if (entry.status === "failed") console.warn(`[GeoRegion] could not load ${key}:`, entry.error)
+                else console.warn(`[GeoRegion] no geo source has ${key}`)
             }
             return entry
         })
