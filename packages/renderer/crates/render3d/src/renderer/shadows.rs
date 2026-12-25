@@ -39,6 +39,8 @@ pub(super) struct Body {
     pub(super) spares: u32,
     /// It fills that box, and nothing is seen through it: a wall, or a level floor.
     pub(super) solid: bool,
+    /// Light gets into it, and its own map says where.
+    pub(super) scatters: bool,
 }
 
 /// How the shader takes its samples.
@@ -285,7 +287,7 @@ fn shaded(bodies: &[Body], to_light: Vec3, flat: impl Fn(&[Vec3]) -> Option<(Vec
                 continue;
             }
             let slack = (b.hi - b.lo).max_element() * 1e-5;
-            for (_, o) in bodies.iter().enumerate().filter(|(j, o)| o.receives && !(solid && *j == i)) {
+            for (_, o) in bodies.iter().enumerate().filter(|(j, o)| o.receives && !(solid && !b.scatters && *j == i)) {
                 // It is before one of its faces: a ball on a floor.
                 if (0..3).any(|k| (to_light[k] > 0.0 && o.lo[k] >= b.hi[k] - slack) || (to_light[k] < 0.0 && o.hi[k] <= b.lo[k] + slack)) {
                     continue;
@@ -509,7 +511,7 @@ mod tests {
     use super::*;
 
     fn body(lo: [f32; 3], hi: [f32; 3]) -> Body {
-        Body { lo: lo.into(), hi: hi.into(), casts: true, receives: true, spares: 0, solid: true }
+        Body { lo: lo.into(), hi: hi.into(), casts: true, receives: true, spares: 0, solid: true, scatters: false }
     }
 
     #[test]
@@ -528,6 +530,9 @@ mod tests {
             // One that sinks a little into it is shaded by it there.
             assert!(small(shaded(&[ground, Body { lo: Vec3::new(-1.0, -0.05, -1.0), ..ball }], sun, flat)));
         }
+        // A block of wax asks its map how light gets through it.
+        assert_eq!(shaded(&[cube], sun, flat), None);
+        assert_eq!(shaded(&[Body { scatters: true, ..cube }], sun, flat), Some((Vec2::new(2.0, -1.0), Vec2::new(4.0, 1.0))));
         // The same floor over a cellar shades all of that, and one that may have hills itself.
         let cellar = body([-30.0, -5.0, -30.0], [30.0, -4.0, 30.0]);
         assert!(shaded(&[floor, ball, cellar], sun, flat).is_some_and(|(lo, hi)| (hi - lo).min_element() >= 60.0));

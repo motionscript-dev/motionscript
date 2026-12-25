@@ -267,7 +267,7 @@ impl Renderer3D {
             let Some((lo, hi)) = r.within.filter(|_| !r.lost) else { continue };
             let Some(own) = own else {
                 if d.copies.is_some() {
-                    out.push(Body { lo, hi, casts, receives, spares: 0, solid: false });
+                    out.push(Body { lo, hi, casts, receives, spares: 0, solid: false, scatters: false });
                 }
                 continue;
             };
@@ -303,12 +303,12 @@ impl Renderer3D {
                     Stops::Outside => m.scatters(false) && !glows(m) && !m.transparent && m.glass.amount == 0.0,
                     Stops::Nothing => false,
                 }) && self.fills(d, r.geom, &r.instances[0]);
-                out.push(Body { lo, hi, casts, receives, spares: 0, solid });
+                out.push(Body { lo, hi, casts, receives, spares: 0, solid, scatters: d.materials.iter().any(|m| m.scatters(m.wireframe)) });
                 continue;
             }
             for (k, w) in r.instances.iter().enumerate() {
                 if let Some((lo, hi)) = Some(boxed(own, w)).filter(|(lo, hi)| lo.is_finite() && hi.is_finite()) {
-                    out.push(Body { lo, hi, casts, receives, spares: r.spares.iter().find(|s| s.0 == k as u32).map_or(0, |s| s.1), solid: false });
+                    out.push(Body { lo, hi, casts, receives, spares: r.spares.iter().find(|s| s.0 == k as u32).map_or(0, |s| s.1), solid: false, scatters: false });
                 }
             }
         }
@@ -318,7 +318,7 @@ impl Renderer3D {
                 (Vec3::splat(-reach), Vec3::splat(reach))
             });
             let room = Vec3::splat((hi - lo).max_element() * 0.25);
-            out.extend(lost.into_iter().map(|(casts, receives)| Body { lo: lo - room, hi: hi + room, casts, receives, spares: 0, solid: false }));
+            out.extend(lost.into_iter().map(|(casts, receives)| Body { lo: lo - room, hi: hi + room, casts, receives, spares: 0, solid: false, scatters: false }));
         }
         out
     }
@@ -332,7 +332,7 @@ impl Renderer3D {
             .filter_map(|p| {
                 let d = &scene.draws[p.draw];
                 let solid = p.instances.len() == 1 && d.copies.is_none() && d.materials.iter().all(|m| stands(m) && !m.wireframe && m.glass.amount == 0.0) && self.fills(d, p.geom, &p.instances[0]);
-                p.within.map(|(lo, hi)| Body { lo, hi, casts: true, receives: true, spares: 0, solid })
+                p.within.map(|(lo, hi)| Body { lo, hi, casts: true, receives: true, spares: 0, solid, scatters: false })
             })
             .collect()
     }

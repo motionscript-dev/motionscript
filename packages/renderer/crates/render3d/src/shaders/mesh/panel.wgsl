@@ -227,6 +227,9 @@ fn panel_sample(light: LightU, n: vec3<f32>, frag: vec2<f32>, flux: f32, p: Pane
     return max(guess + (around.x - guess * around.y) * share, 0.0);
 }
 
+// How far the shadow is asked for from off the surface (`raise_face`, 0-1), where the pictures don't have it.
+var<private> raised: f32 = 0.0;
+
 // What the soft boxes' pictures say of one where `find_wide` was told: how much of its light comes, and how far that is all there is to
 // say. What draws a sharp edge is seen better by a pixel's own rays, and so is what isn't in the wide view.
 fn panel_picture(slot: i32) -> vec2<f32> {
@@ -238,7 +241,7 @@ fn panel_picture(slot: i32) -> vec2<f32> {
     let sharp = textureSampleLevel(wide_tex, lin_sampler, wide_at, layer + 1, 0.0)[slot];
     let blurs = (1.0 - seen) / max(sharp, 1e-6);
     let plain = min(seen, 1.0 - seen) < 0.002;
-    return vec2<f32>(seen, select(smoothstep(NARROW, 2.0 * NARROW, blurs), 1.0, plain) * smoothstep(0.1, 0.4, wide_same));
+    return vec2<f32>(seen, select(smoothstep(NARROW, 2.0 * NARROW, blurs), 1.0, plain) * smoothstep(0.1, 0.4, wide_same) * (1.0 - raised));
 }
 
 // How much of a soft box's light reaches the face `face_light` was told of, for where all four pixels drawn together come by, whether
