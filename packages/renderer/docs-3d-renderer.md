@@ -239,13 +239,14 @@ Every scene then goes through the same passes, in linear light until the last.
   - **What turns back past the edge of the shade** is shaded by the lights' own lookup, asked from a little off the surface and for a
     face turned to the light (`raise_face`), so that the body's round shape doesn't stand in its own way. `seen` means the same
     on both sides of the edge.
-  - **A lamp in or near a body** (`let_out`, `casters.rs`) is let out by its distance to the triangles, all of it to a `radius`
-    and none from two, times `amount`. A flame over its candle is let out whole by it, which costs nothing,
-    and by its drips too: meshes that touch and share `radius` and `amount` are one lump, as near as the nearest of them. For the part between, the lamp is split into two in the same place, one with the body
-    in its maps and one without; without a free map or light it is the nearer of the two. A mesh deformed on the GPU is asked as it
-    is at rest.
+  - **A lamp in or near a body** (`let_out`, `casters.rs`) is let out by its distance to the triangles, all of it to a `radius` and
+    none from two, times `amount`. Meshes that touch and share `radius` and `amount` are one lump, as near as the nearest of them,
+    so a flame is let out whole by its candle and the drips, which costs nothing. For the part between, the lamp is split into two
+    in the same place, one with the body in its maps and one without; without a free map or light it is the nearer of the two. A
+    mesh deformed on the GPU is asked as it is at rest.
   - **How much and in what hue** comes from `scripts/light-in-a-body.mjs`, which walks light through a ball, a ball behind a wall, a
-    nose, a candle and a plate. Plates agree with it but for hue: a warm fill would glow green in it, so no colour comes through more than the one that goes farthest (`come_through`). A thick round body sends 2 to 3 times more through than it says: the
+    nose, a candle and a plate. Plates agree with it but for hue: a warm fill would glow green in it, so no colour comes through
+    more than the one that goes farthest (`come_through`). A thick round body sends 2 to 3 times more through than it says: the
     engine keeps all of what goes in for one side or the other.
 
   `body_matt` does the same in the wide view, so what a body lets through also bounces. Scattered copies carry the measure of
