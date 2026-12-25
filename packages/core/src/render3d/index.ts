@@ -48,6 +48,7 @@ export { Solid, solidOf } from "./solid/solid";
 /** @internal */ export { SOLID_FACES } from "./solid/shapes";
 /** @internal */ export { placedMatrix } from "./solid/bounds";
 /** @internal */ export { solidTextOf } from "./solid/outline";
+/** @internal */ export { coarseForms } from "./solid/sculpt-fineness";
 /** @internal */ export type { PlainSolid3D } from "./solid/solid";
 /** @internal */ export type { PlainShape3D } from "./solid/shapes";
 /** @internal */ export type { SolidOutlineData } from "./solid/outline";
