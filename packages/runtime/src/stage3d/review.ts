@@ -1,13 +1,14 @@
 import { outlineOf, partsBounds3D, partsOutline3D, reviewCameras3D, REVIEW_ANGLES_3D, type Box3, type CameraData3D, type ReviewAngle3D, type ScenePart3D } from "@motionscript/core";
-import { blank, composeSheet, drawText, resizePicture, SHEET_GAP, type SheetCell } from "./sheet";
+import { blank, composeSheet, drawText, resizePicture, type SheetCell } from "./sheet";
 import type { Stage3D, StagePicture3D } from "./stage";
 import { describePart3D, round, sizeOf3D, stageSubject3D, subjectNotes3D, type StageSubjectOptions3D } from "./subject";
 
-const COLUMNS = 4;
-const SHEET_WIDTH = 1500;
+const COLUMNS = 3;
+/** Of a view, at a `scale` of 1. */
+const VIEW_WIDTH = 365;
 const OVERSAMPLE = 2;
 /** What each flat view faces, so a side is never taken for its mirror. */
-const LABELS: Record<ReviewAngle3D, string> = { front: "FRONT (FROM +Z)", back: "BACK (FROM -Z)", left: "LEFT (FROM -X)", right: "RIGHT (FROM +X)", top: "TOP (FRONT IS DOWN)", "three-quarter": "THREE-QUARTER" };
+const LABELS: Record<ReviewAngle3D, string> = { front: "FRONT (FROM +Z)", back: "BACK (FROM -Z)", left: "LEFT (FROM -X)", right: "RIGHT (FROM +X)", top: "TOP (FRONT IS DOWN)", bottom: "BOTTOM (FRONT IS UP)", "three-quarter": "THREE-QUARTER" };
 
 export interface StageReviewOptions3D extends StageSubjectOptions3D {
     /** `real` for the model's own materials and light in place of clay. */
@@ -15,7 +16,7 @@ export interface StageReviewOptions3D extends StageSubjectOptions3D {
     /** A point to look closely at, and how many units around it. */
     target?: readonly [number, number, number];
     span?: number;
-    /** Of the sheet, 1500 px wide at 1. */
+    /** Of the sheet, about 1130 px wide at 1. */
     scale?: number;
     /** On the card with the sizes; the stage's id unless given. */
     title?: string;
@@ -29,7 +30,7 @@ export interface StageReview3D {
         look: "clay" | "real";
         size: { width: number; height: number; depth: number };
         bounds: { min: number[]; max: number[] };
-        /** Of the five flat views. */
+        /** Of the six flat views. */
         pixelsPerUnit: number;
         views: ({ name: string; camera: CameraData3D } & SheetCell)[];
         nodes: { id: string; parts: number; size: number[] | null; centre: number[] | null }[];
@@ -42,7 +43,7 @@ export interface StageReview3D {
     omit: number[];
 }
 
-/** A model from six sides and as a wireframe, on one sheet with its sizes. */
+/** A model from all six sides, at an angle and as a wireframe, on one sheet with its sizes. */
 export async function reviewStage3D(stage: Stage3D, options: StageReviewOptions3D = {}): Promise<StageReview3D> {
     const { look = "clay", target, span, scale = 1, title = stage.id } = options;
     const subject = stageSubject3D(stage, options);
@@ -50,7 +51,7 @@ export async function reviewStage3D(stage: Stage3D, options: StageReviewOptions3
     const [w, h, d] = sizeOf3D(box);
     // As flat as it goes without the flat views losing size: they are as wide as the widest side either way.
     const aspect = Math.min(1.6, Math.max(1, Math.max(w, d) / Math.max(h, d, 1e-6)));
-    const width = Math.round(((SHEET_WIDTH - SHEET_GAP) / COLUMNS - SHEET_GAP) * scale);
+    const width = Math.round(VIEW_WIDTH * scale);
     const height = Math.round(width / aspect);
     const cameras = reviewCameras3D(box, width / height, partsBounds3D(subject.parts)!, target || span ? undefined : partsOutline3D(subject.parts));
     const picture = async (name: ReviewAngle3D, as: "real" | "clay" | "wireframe") => {

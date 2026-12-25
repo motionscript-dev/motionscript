@@ -41,15 +41,17 @@ export async function wrap(ctx: Context): Promise<Outcome> {
             write(path.join(dir, 'color.jpg'), jpeg(tiled.color));
             write(path.join(dir, 'map.png'), encodePng(tiled.map.data, tiled.map.width, tiled.map.height));
         }
+        const both = models.filter(({ node }) => report.meshes.some((mesh) => mesh.model && mesh.node === node)).map(({ node }) => `${node} needs both, \`src\` and \`parts\`: some of its meshes have UVs in which every spot has its own place, and some have not.`);
         for (const { src, node, pictures } of models) {
             const from = path.join(publicDir, src), file = `${path.basename(src, path.extname(src))}.glb`;
             if (/^[a-z]+:/.test(src) || !fs.existsSync(from)) throw new CliError(`${src} is not a file of this project.`, 'Put the model file into the public folder', 'FILE_NOT_FOUND');
-            write(path.join(dir, file), colourGlb(fs.readFileSync(from), new Map([...pictures].map(([part, picture]) => [part, jpeg(picture)]))));
+            const made = new Map([...new Set(pictures.values())].map((picture) => [picture, jpeg(picture)]));
+            write(path.join(dir, file), colourGlb(fs.readFileSync(from), new Map([...pictures].map(([key, picture]) => [key, made.get(picture)!]))));
             lines.push(`src: "${folder}/${file}"  // ${node}, in place of "${src}"`);
         }
         return drawn(ctx, session, {
-            json: { sheet: out, files: files.slice(1), lines, ...report, ...(moment && { time: moment.time, track: moment.track }) },
-            text: [...files, ...(moment ? [`${moment.text}${tried > 1 ? ` Of the last frames of ${tried} shots, this one's light is nearest the photos'.` : ''}`] : []), ...text, ...(report.dim && moment ? ['`--at` names the moment whose light counts: `--at 0.5s`.'] : []), ...(flags.component !== undefined && report.brightness !== 1 ? ['`brightness` was measured in the light this command shows a component in. Without --component it is measured in the light of the document.'] : []), 'In the model, in place of what it has there (keep a prop of the component where a number came from one):', ...lines.map((line) => `  ${line}`)].join('\n'),
+            json: { sheet: out, files: files.slice(1), lines, ...report, notes: [...report.notes, ...both], ...(moment && { time: moment.time, track: moment.track }) },
+            text: [...files, ...(moment ? [`${moment.text}${tried > 1 ? ` Of the last frames of ${tried} shots, this one's light is nearest the photos'.` : ''}`] : []), ...text, ...(report.dim && moment ? ['`--at` names the moment whose light counts: `--at 0.5s`.'] : []), ...(flags.component !== undefined && report.brightness !== 1 ? ['`brightness` was measured in the light this command shows a component in. Without --component it is measured in the light of the document.'] : []), 'In the model, in place of what it has there (keep a prop of the component where a number came from one):', ...lines.map((line) => `  ${line}`), ...both].join('\n'),
         });
     }, async () => {
         const nearest = await nearestShot(session, flags.stage, options);

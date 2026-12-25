@@ -66,7 +66,7 @@ subframes averaged for it (16 by default with --shutter; also on still)`,
     },
     review: {
         takes: '[file]',
-        does: `A 3D stage's model from six sides in plain clay, and its wireframe, on one sheet, with its size
+        does: `A 3D stage's model from all six sides and at an angle, in plain clay, and its wireframe, on one sheet, with its size
 (--stage <id> when there are several, --at last, --node a,b to see only those nodes, --hide a,b,
 --real for its own materials, --backdrop to keep its ground and backdrop, --target 0,1,0
 --span 2 for a close-up, --scale 1, --out file.png, --glb model.glb for the meshes too). --component <key> reviews one 3D component,

@@ -1,4 +1,4 @@
-import { isLitMaterial3D, Mat, multiply4, partMaterial3D, resolveLitMaterial3D, type BufferGeometry3D, type LitMaterial3D, type Material3D, type MaterialParts3D } from "@motionscript/core";
+import { isLitMaterial3D, Mat, multiply4, partMaterial3D, resolveLitMaterial3D, type BufferGeometry3D, type LitMaterial3D, type Material3D, type MaterialParts3D, type Matrix4 } from "@motionscript/core";
 import { comparedSize, maskAt, type StagePhoto3D } from "../stage3d/compare";
 import { Stage3DError } from "../stage3d/error";
 import { hiddenAt } from "../stage3d/mask-geometry";
@@ -9,8 +9,8 @@ import { describePart3D, round, stageSubject3D, subjectNotes3D } from "../stage3
 import type { StageBrightness3D, StageBrightnessOptions3D, StageWrap3D, StageWrapOptions3D } from "../stage3d/wrap";
 import { middleOf } from "./light";
 import { toLinear, toSrgb, type WrapPhoto } from "./look";
-import type { WrapPiece } from "./surface";
-import { wrapPhotos, type WrapPicture } from "./wrap";
+import { surfaceOf, type WrapPiece } from "./surface";
+import { flatArea, wrapPhotos, type WrapPicture } from "./wrap";
 
 /** A sheet's cells at a `scale` of 1. */
 const CELL = { width: 734, height: 734 };
@@ -27,30 +27,36 @@ interface Mesh {
     material: Material3D;
     parts: MaterialParts3D;
     model?: string;
+    /** Of a file, by the names in `take`: the keys of the meshes on each of its pictures. */
+    keys: Map<string, string[][]>;
 }
 
 /** The two pictures of what is looked up by place, and those of the parts of model files with places of their own. */
 interface Pictures {
     tiled: StagePicture3D | null;
-    flat: ReadonlyMap<number, StagePicture3D>;
+    flat: ReadonlyMap<number, readonly StagePicture3D[]>;
 }
 
 export async function wrapStage(stage: Stage3D, options: StageWrapOptions3D): Promise<StageWrap3D> {
     const { photos } = options, subject = stageSubject3D(stage, options), notes = subjectNotes3D(stage, subject);
     const { pieces, meshes } = piecesOf(stage, subject.parts, options, notes);
     const wrap = wrapPhotos({ pieces, photos: photos.map(photoOf), size: options.size, light: options.light });
-    const colours: Pictures = { tiled: wrap.tiled?.color ?? null, flat: new Map([...wrap.flat].map(([piece, { color }]) => [piece, color])) };
+    const colours: Pictures = { tiled: wrap.tiled?.color ?? null, flat: new Map([...wrap.flat].map(([piece, pictures]) => [piece, pictures.map(({ color }) => color)])) };
 
     let brightness = 1;
     const reliefOf = (piece: number) => (options.relief ?? 0) / scaleOf(pieces[piece]);
-    const made = (mesh: Mesh, name: string, { tiled, flat }: Pictures): Material3D => {
-        const piece = mesh.piece.get(name)!, own = mesh.take.get(name)!, color = flat.get(piece);
-        return color ? coloured(own, color) : Mat.wrapped({ color: tiled!, map: wrap.tiled!.map, piece, brightness, ...keptOf(own, reliefOf(piece)).look });
+    const made = (mesh: Mesh, name: string, { tiled }: Pictures): Material3D => {
+        const piece = mesh.piece.get(name)!, own = mesh.take.get(name)!;
+        return Mat.wrapped({ color: tiled!, map: wrap.tiled!.map, piece, brightness, ...keptOf(own, reliefOf(piece)).look });
     };
     const materials = (pictures: Pictures) => new Map(meshes.map((mesh) => {
         const parts: Record<string, Material3D> = { ...mesh.parts };
         if (!mesh.model) for (const name of mesh.left) parts[name] = mesh.parts[name] ? partMaterial3D(mesh.material, mesh.parts[name]) : mesh.material;
-        for (const name of mesh.take.keys()) if (name !== "") parts[name] = made(mesh, name, pictures);
+        for (const [name, own] of mesh.take) {
+            const flat = pictures.flat.get(mesh.piece.get(name)!);
+            if (flat) mesh.keys.get(name)!.forEach((keys, on) => { for (const key of keys) parts[key] = coloured(own, flat[on]); });
+            else if (name !== "") parts[name] = made(mesh, name, pictures);
+        }
         return [mesh.op, { material: mesh.take.has("") ? made(mesh, "", pictures) : mesh.material, parts }];
     }));
 
@@ -60,7 +66,7 @@ export async function wrapStage(stage: Stage3D, options: StageWrapOptions3D): Pr
     const dim = by !== null && by > DIM;
     brightness = by === null || dim || Math.abs(Math.log(by)) < 0.03 ? 1 : round(by, 2);
     if (dim) notes.push("This stage is much dimmer at this time than the photos, so the colours were left as they are and look dark in it. For a scene of the evening that is right; else set the lights, or lay the photos on at a brighter moment.");
-    if (brightness !== 1) for (const picture of colours.flat.values()) lighten(picture, brightness);
+    if (brightness !== 1) for (const picture of [...colours.flat.values()].flat()) lighten(picture, brightness);
 
     // The first photo, and the one from the side most unlike it.
     const scale = options.scale ?? 1;
@@ -81,9 +87,9 @@ export async function wrapStage(stage: Stage3D, options: StageWrapOptions3D): Pr
     const fit = Math.min(cell.width / all.width, cell.height / all.height), size = { width: Math.round(all.width * fit), height: Math.round(all.height * fit) };
     const side = (pictures: Pictures) => drawRegion(stage, view, all, size, { look: "real", plain: true, omit: subject.omit, materials: materials(pictures) });
     frames.push({ image: await side(colours), label: "THE SIDE PHOTOS SHOW LEAST" });
-    frames.push({ image: await side({ tiled: wrap.tiled && tinted(wrap.tiled), flat: new Map([...wrap.flat].map(([piece, picture]) => [piece, tinted(picture)])) }), label: `THERE PINK IS MADE UP: ${percent(wrap.unseen)} OF ALL` });
+    frames.push({ image: await side({ tiled: wrap.tiled && tinted(wrap.tiled), flat: new Map([...wrap.flat].map(([piece, picture]) => [piece, picture.map(tinted)])) }), label: `THERE PINK IS MADE UP: ${percent(wrap.unseen)} OF ALL` });
 
-    const largest = [...(wrap.tiled ? [wrap.tiled.color] : []), ...colours.flat.values()].reduce((a, b) => (b.width * b.height > a.width * a.height ? b : a));
+    const largest = [...(wrap.tiled ? [wrap.tiled.color] : []), ...[...colours.flat.values()].flat()].reduce((a, b) => (b.width * b.height > a.width * a.height ? b : a));
     const laid = meshes.map((mesh) => ({ mesh, names: [...mesh.take.keys()].filter((name) => !wrap.flat.has(mesh.piece.get(name)!)) })).filter(({ names }) => names.length > 0);
     const report = {
         stage: stage.id, frame: stage.frame, size: { width: largest.width, height: largest.height }, unseen: round(wrap.unseen), slanted: round(wrap.slanted),
@@ -103,7 +109,7 @@ export async function wrapStage(stage: Stage3D, options: StageWrapOptions3D): Pr
     if (open.length > 0) notes.push(`${open.join(", ")}: no mask, so where the model reaches past the subject it takes what is behind it.`);
     if (wrap.plain.length > 0) notes.push(`No photo shows a large enough patch of ${wrap.plain.join(", ")} to take its grain from: what is filled in there is plain.`);
     const models = meshes.flatMap((mesh) => {
-        const pictures = new Map([...mesh.take.keys()].flatMap((name) => { const color = colours.flat.get(mesh.piece.get(name)!); return color ? [[name, color] as const] : []; }));
+        const pictures = new Map([...mesh.take.keys()].flatMap((name) => { const flat = colours.flat.get(mesh.piece.get(name)!); return flat ? mesh.keys.get(name)!.flatMap((keys, on) => keys.map((key) => [key, flat[on]] as const)) : []; }));
         return mesh.model && pictures.size > 0 ? [{ src: mesh.model, node: mesh.name, pictures }] : [];
     });
     return { tiled: wrap.tiled && { color: wrap.tiled.color, map: wrap.tiled.map }, models, sheet: composeSheet(frames, 2).sheet, report, text: [...linesOf(report), ...notes] };
@@ -190,12 +196,12 @@ function piecesOf(stage: Stage3D, parts: Parts, { only = [], skip = [] }: StageW
             if (only.length === 0 && mirrors(material)) { shiny.push(key || name); return false; }
             return true;
         };
-        const mesh: Mesh = { op: part.op, name, take: new Map(), piece: new Map(), left: [], material: made.material, parts: made.parts, model: made.model };
+        const mesh: Mesh = { op: part.op, name, take: new Map(), piece: new Map(), left: [], material: made.material, parts: made.parts, model: made.model, keys: new Map() };
         const single = made.worlds.length === 1 && !(made.model && files.has(made.model));
         if (made.model) {
             const info = stage.model(made.model), runs = info?.meshes?.() ?? [];
             files.add(made.model);
-            if (runs.length === 0) moved.push(name);
+            if (runs.length === 0) moved.push(name); else moved.push(...(info?.moved ?? []));
             for (const [key, own] of Object.entries(info?.materials ?? {})) {
                 const all = runs.filter((run) => run.name === key);
                 if (all.length === 0) continue;
@@ -203,11 +209,14 @@ function piecesOf(stage: Stage3D, parts: Parts, { only = [], skip = [] }: StageW
                 const material = made.parts[key] ? partMaterial3D(own, made.parts[key]) : own, wanted = single && takes(key, material);
                 if (single && !wanted) mesh.left.push(key);
                 for (const world of made.worlds) {
-                    // One picture for all of a name, which is all a file's meshes can be told apart by.
-                    if (wanted && all.every((run) => run.world.every((v, i) => v === all[0].world[i]))) {
+                    const sheets = wanted ? sheetsOf(all.map((run) => run.mesh)) : null, together = all.every((run) => run.world.every((v, i) => v === all[0].world[i]));
+                    // Without places of their own, meshes of a name are told apart by where they are in the node, which must be one.
+                    if (wanted && (sheets || together)) {
+                        const { uv, ...mine } = joined(all.map((run) => (together ? run.mesh : placed(run.mesh, run.world))));
                         mesh.take.set(key, material);
                         mesh.piece.set(key, pieces.length);
-                        pieces.push({ ...joined(all.map((run) => run.mesh)), name: key.startsWith("review:") ? name : key, world: multiply4(world, all[0].world) });
+                        if (sheets) mesh.keys.set(key, sheets.length === 1 ? [all.map((run) => run.key)] : all.map((run) => [run.key]));
+                        pieces.push({ ...mine, ...(sheets && { uv, sheets }), name: key.startsWith("review:") ? name : key, world: together ? multiply4(world, all[0].world) : world });
                         continue;
                     }
                     if (wanted) several.push(key);
@@ -238,7 +247,7 @@ function piecesOf(stage: Stage3D, parts: Parts, { only = [], skip = [] }: StageW
     if (shiny.length > 0) notes.push(`Left as they are: ${[...new Set(shiny)].join(", ")}, which let light through or are so smooth that they mirror, so a photo of them shows what is around them. \`only\` lays the photos on them all the same.`);
     if (moved.length > 0) notes.push(`Left as they are: ${[...new Set(moved)].join(", ")}: what bones move, or what is copied in the file, has no one place to lay a photo on.`);
     if (plain.length > 0) notes.push(`${[...new Set(plain)].join(", ")} had the maps and relief of the whole model only because ${plain.length > 1 ? "they say" : "it says"} none of ${plain.length > 1 ? "their" : "its"} own, and ${plain.length > 1 ? "go" : "goes"} without. Add \`maps\` and \`relief\` where you want them.`);
-    if (several.length > 0) notes.push(`Left as they are: ${[...new Set(several)].join(", ")}, one mesh drawn in several places, which cannot each look different.`);
+    if (several.length > 0) notes.push(`Left as they are: ${[...new Set(several)].join(", ")}, drawn in several places under one name, which cannot each look different. Meshes of a model file can, with UVs in which every spot has its own place, or with names of their own.`);
     return { pieces, meshes };
 }
 
@@ -249,13 +258,36 @@ function withoutTheWholes(own: Material3D, said: Material3D | undefined): Materi
     return maps === undefined || saidMaps !== undefined || saidRelief !== undefined ? own : rest;
 }
 
+/** So many pictures of its own a name of a file may take. */
+const MOST_SHEETS = 16;
+
+/** The first triangle on each picture that meshes of one name need for every spot to have its own place: one for all, or one for each. `null` where that is not to be had. */
+function sheetsOf(meshes: readonly BufferGeometry3D[]): number[] | null {
+    if (!meshes.every((mesh) => mesh.uv?.length)) return null;
+    const { uv, index } = joined(meshes);
+    if (flatArea(uv!, index!) !== null) return [0];
+    if (meshes.length < 2 || meshes.length > MOST_SHEETS || !meshes.every((mesh) => flatArea(mesh.uv!, indexOf(mesh)) !== null)) return null;
+    let start = 0;
+    return meshes.map((mesh) => { const at = start; start += Math.floor(indexOf(mesh).length / 3); return at; });
+}
+
+/** `mesh` where `world` puts it. */
+function placed(mesh: BufferGeometry3D, world: Matrix4): BufferGeometry3D {
+    const { at, normal, index } = surfaceOf([{ name: "", position: mesh.position, normal: mesh.normal, index: indexOf(mesh), world }], Infinity);
+    // What mirrors a mesh turns its triangles inside out.
+    const [a, b, c, , d, e, f, , g, h, i] = world, mirrored = a * (e * i - f * h) - d * (b * i - c * h) + g * (b * f - c * e) < 0;
+    if (mirrored) for (let t = 0; t + 2 < index.length; t += 3) [index[t + 1], index[t + 2]] = [index[t + 2], index[t + 1]];
+    return { ...mesh, position: at, normal, index };
+}
+
+const indexOf = (mesh: BufferGeometry3D) => mesh.index ?? Uint32Array.from({ length: Math.floor(mesh.position.length / 3) }, (_, i) => i);
+
 /** Several meshes in one space as one; its uvs only where all have them. */
 function joined(meshes: readonly BufferGeometry3D[]): Pick<WrapPiece, "position" | "normal" | "index" | "uv"> {
-    const indexed = (mesh: BufferGeometry3D) => mesh.index ?? Uint32Array.from({ length: mesh.position.length / 3 }, (_, i) => i);
-    if (meshes.length === 1) return { position: meshes[0].position, normal: meshes[0].normal, index: meshes[0].index, uv: meshes[0].uv };
+    if (meshes.length === 1) return { position: meshes[0].position, normal: meshes[0].normal, index: indexOf(meshes[0]), uv: meshes[0].uv };
     const starts = meshes.map((_, i) => meshes.slice(0, i).reduce((sum, mesh) => sum + mesh.position.length / 3, 0));
     const all = (of: (mesh: BufferGeometry3D) => ArrayLike<number> | undefined) => (meshes.every((mesh) => of(mesh)?.length) ? Float32Array.from(meshes.flatMap((mesh) => Array.from(of(mesh)!))) : undefined);
-    return { position: all((mesh) => mesh.position)!, normal: all((mesh) => mesh.normal), uv: all((mesh) => mesh.uv), index: Uint32Array.from(meshes.flatMap((mesh, i) => Array.from(indexed(mesh), (v) => v + starts[i]))) };
+    return { position: all((mesh) => mesh.position)!, normal: all((mesh) => mesh.normal), uv: all((mesh) => mesh.uv), index: Uint32Array.from(meshes.flatMap((mesh, i) => Array.from(indexOf(mesh), (v) => v + starts[i]))) };
 }
 
 /** So smooth that it mirrors what is around it, painted or not. */

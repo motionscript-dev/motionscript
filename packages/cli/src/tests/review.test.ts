@@ -50,15 +50,14 @@ beforeAll(async () => {
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 describe('review', () => {
-    it('puts six angles and a wireframe on one sheet, framed by the model and not its ground', async (context) => {
+    it('puts seven angles and a wireframe on one sheet, framed by the model and not its ground', async (context) => {
         if (!canRender) context.skip();
         const { code, json } = await run('review', ...SOFTWARE);
         expect(code).toBe(0);
-        expect(json.views.map((v: { name: string }) => v.name)).toEqual(['front', 'back', 'left', 'right', 'top', 'three-quarter', 'wireframe']);
+        expect(json.views.map((v: { name: string }) => v.name)).toEqual(['front', 'back', 'left', 'right', 'top', 'bottom', 'three-quarter', 'wireframe']);
         expect(json.size).toEqual({ width: 3, height: 3, depth: 1 });
         expect(json.backdrops).toMatchObject([{ node: 'ground' }]);
-        expect(json.width).toBeGreaterThan(1450);
-        expect(json.width).toBeLessThanOrEqual(1500);
+        expect(json.width).toBe(1127);
         // The tower stands right of the middle from the front and left of it from behind; above the block there is only paper.
         const [front, back] = json.views;
         const up = (view: typeof front, x: number) => pixelOf(json.file, Math.round(view.x + view.w / 2 + x * json.pixelsPerUnit), Math.round(view.y + view.h / 2 - json.pixelsPerUnit));
@@ -543,6 +542,60 @@ export default component3d({ key: "slab", render: (ctx) => { ctx.draw(new Graphi
         expect(isBlue(pixelOf(file, 170, 150))).toBe(true);
         expect(isYellow(pixelOf(file, 230, 150))).toBe(true);
     }, 60_000);
+
+    /** Two spheres in a model file, its JSON changed by `change`, for `wrap` to lay the photo on. */
+    const pair = async (change: (json: any) => void) => {
+        photo();
+        const scene = alone({ type: 'sphere3d', props: { radius: 0.9, fill: '#888888', position: [-1, 0, 0] } }), nodes = scene.tracks[0].clip.nodes;
+        nodes.push({ ...nodes[1], id: 'other', props: { radius: 0.9, fill: '#888888', position: [1, 0, 0] } } as never);
+        write('pair.json', scene);
+        await run('review', 'pair.json', '--glb', 'public/pair.glb', ...SOFTWARE);
+        const file = path.join(dir, 'public', 'pair.glb'), bytes = fs.readFileSync(file), end = 20 + bytes.readUInt32LE(12), json = JSON.parse(bytes.subarray(20, end).toString());
+        change(json);
+        const text = Buffer.from(JSON.stringify(json)), padded = Buffer.concat([text, Buffer.alloc((4 - (text.length % 4)) % 4, 0x20)]), out = Buffer.concat([bytes.subarray(0, 20), padded, bytes.subarray(end)]);
+        out.writeUInt32LE(out.length, 8);
+        out.writeUInt32LE(padded.length, 12);
+        fs.writeFileSync(file, out);
+        write('model.json', alone({ type: 'model3d', props: { src: 'pair.glb' } }));
+        return ['wrap', 'model.json', '--camera', 'two.camera.json', '--light', '0', '--name', 'pair', ...SOFTWARE];
+    };
+    const spheres = (json: any) => json.nodes.filter((node: any) => node.mesh !== undefined);
+
+    it('colours every mesh of a file that shares its name and the places of its picture with others', async (context) => {
+        if (!canRender) context.skip();
+        const wrap = await pair((json) => {
+            expect(spheres(json)).toHaveLength(2);
+            for (const node of spheres(json)) node.name = 'stone';
+        });
+        expect((await run(...wrap)).json.lines).toEqual([expect.stringContaining('src: "wraps/pair/pair.glb"')]);
+        write('laid.json', alone({ type: 'model3d', props: { src: 'wraps/pair/pair.glb' } }));
+        const drawn = (await run('still', 'laid.json', '--at', '0s', '--scale', '1', ...SOFTWARE)).json.stills[0].file;
+        expect(isBlue(pixelOf(drawn, 155, 150))).toBe(true);
+        expect(isYellow(pixelOf(drawn, 245, 150))).toBe(true);
+    }, 60_000);
+
+    it('says when a model needs two lines, and names what bones move', async (context) => {
+        if (!canRender) context.skip();
+        const mixed = await pair((json) => {
+            for (const [i, node] of spheres(json).entries()) node.name = `stone${i}`;
+            const second = spheres(json)[1], bare = structuredClone(json.meshes[second.mesh]);
+            delete bare.primitives[0].attributes.TEXCOORD_0;
+            second.mesh = json.meshes.push(bare) - 1;
+        });
+        const both = await run(...mixed);
+        expect(both.json.lines).toEqual(expect.arrayContaining([expect.stringContaining('src: "wraps/pair/pair.glb"'), expect.stringContaining('parts:')]));
+        expect(both.json.notes).toEqual(expect.arrayContaining([expect.stringContaining('needs both, `src` and `parts`')]));
+
+        const boned = await pair((json) => {
+            const [first, second] = spheres(json);
+            first.name = second.name = 'stone';
+            json.nodes.push({ name: 'bone' });
+            json.scenes[0].nodes.push(json.nodes.length - 1);
+            json.skins = [{ joints: [json.nodes.length - 1] }];
+            second.skin = 0;
+        });
+        expect((await run(...boned)).json.notes).toEqual(expect.arrayContaining([expect.stringMatching(/^Left as they are: stone: what bones move/)]));
+    }, 90_000);
 
     it('says what it needs', async () => {
         expect((await run('wrap')).json.error).toMatchObject({ code: 'INVALID_OPTION', message: expect.stringContaining('cameras') });

@@ -40,14 +40,14 @@ export function poseModel(file: ModelFile, animations: readonly ModelAnimation3D
         return out;
     };
 
-    const parts: ModelPart[] = [];
+    const parts: ModelPart[] = [], apart = Object.keys(own).some((name) => name.startsWith(MESH_KEY));
     for (const i of file.order) {
         const node = file.nodes[i];
         if (node.mesh === undefined) continue;
         const mesh = file.meshes[node.mesh];
-        for (const primitive of mesh.primitives) {
+        for (const [j, primitive] of mesh.primitives.entries()) {
             const { name, material } = file.materials[primitive.material];
-            const named = ownMaterial(own, node.name, mesh.name, name);
+            const named = ownMaterial(own, apart ? meshKey(i, j) : undefined, node.name, mesh.name, name);
             const skinned = node.skin !== undefined && primitive.geometry.skin !== undefined;
             const joints = skinned ? jointsOf(node.skin!) : undefined;
             const placed = world.subarray(i * 16, i * 16 + 16);
@@ -117,6 +117,11 @@ function unitsOf(file: ModelFile): { nodes: Unit[]; skins: Unit[] } {
 function determinant(m: ArrayLike<number>): number {
     return m[0] * (m[5] * m[10] - m[6] * m[9]) - m[4] * (m[1] * m[10] - m[2] * m[9]) + m[8] * (m[1] * m[6] - m[2] * m[5]);
 }
+
+const MESH_KEY = "review:mesh:";
+
+/** What reaches one primitive of one node, whatever names it shares: `colourGlb` counts them the same. */
+export const meshKey = (node: number, primitive: number): string => `${MESH_KEY}${node}:${primitive}`;
 
 /** What `parts` say of a primitive, by its node's name, its mesh's or its material's. */
 export function ownMaterial(parts: MaterialParts3D, ...names: (string | undefined)[]): Material3D | undefined {

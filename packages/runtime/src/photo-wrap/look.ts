@@ -98,6 +98,12 @@ export class PhotoLook {
         return this.view.perUnit(l);
     }
 
+    /** The camera's right, its up and the way back from what it looks at. */
+    axes() {
+        const { right, up, forward: [x, y, z] } = this.view;
+        return [right, up, [-x, -y, -z]] as const;
+    }
+
     private trusted(shown: Uint16Array, mask: SubjectMask | null | undefined, hidden: SubjectMask | null | undefined): Uint8Array {
         const { width, height, depth } = this, count = width * height, long = Math.max(width, height) / 1600, step = this.slack * 1.6;
         // Beside what is not the subject; and, wider, behind the edge of what stands before it, which a form a little off draws elsewhere.

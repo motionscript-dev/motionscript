@@ -35,7 +35,7 @@ export interface StageWrapOptions3D extends StageSubjectOptions3D {
 export interface StageWrap3D {
     /** What `Mat.wrapped` takes, each to be written as a file: the map as it is, without loss. `null` where all went into {@link models}. */
     tiled: { color: StagePicture3D; map: StagePicture3D } | null;
-    /** Model files whose own UVs give every spot a place: the colour picture of each part by its name, for {@link colourGlb}. */
+    /** Model files whose own UVs give every spot a place: the colour picture of each mesh by its key in the file, for {@link colourGlb}. Meshes that share the places of one picture have the same one. */
     models: { src: string; node: string; pictures: ReadonlyMap<string, StagePicture3D> }[];
     /** Two of the photos beside the model from there, and the side they show least. */
     sheet: StagePicture3D;

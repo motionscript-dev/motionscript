@@ -79,10 +79,23 @@ export interface Invocation {
     cwd: string;
 }
 
+/** `argv` with each negative number tied to the option before it (`--target=-0.02,1,0`), or it would be read as an option itself. */
+function withNegatives(argv: readonly string[]): string[] {
+    const out: string[] = [];
+    let plain = false;
+    for (const arg of argv) {
+        const last = out[out.length - 1];
+        if (!plain && /^-\.?\d/.test(arg) && last?.startsWith('--') && (OPTIONS as Record<string, { type: string }>)[last.slice(2)]?.type === 'string') out[out.length - 1] = `${last}=${arg}`;
+        else out.push(arg);
+        plain ||= arg === '--';
+    }
+    return out;
+}
+
 export function parseInvocation(argv: readonly string[], cwd = process.cwd()): Invocation {
     let parsed;
     try {
-        parsed = parseArgs({ args: [...argv], options: OPTIONS, allowPositionals: true, strict: true });
+        parsed = parseArgs({ args: withNegatives(argv), options: OPTIONS, allowPositionals: true, strict: true });
     } catch (err) {
         const command = argv.find((a) => /^[a-z]+$/.test(a));
         throw new CliError((err as Error).message, `Run \`motionscript ${command ? `${command} ` : ''}--help\` for ${command ? 'its options' : 'the commands and their options'}.`, 'INVALID_OPTION');

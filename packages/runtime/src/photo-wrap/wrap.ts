@@ -41,8 +41,8 @@ export interface Dispute {
 export interface Wrap {
     /** What `Mat.wrapped` takes, for all pieces without places of their own in a picture. */
     tiled: (WrapPicture & { map: StagePicture3D }) | null;
-    /** Of each piece that has them, a picture to those: rows from the top, as a GLB file's `uv` counts. */
-    flat: ReadonlyMap<number, WrapPicture>;
+    /** Of each piece that has them, a picture to those, or one to each of its `sheets`: rows from the top, as a GLB file's `uv` counts. */
+    flat: ReadonlyMap<number, readonly WrapPicture[]>;
     /** World units to a pixel of the largest of them, and to one of the photo that looks closest. */
     texel: number;
     finest: number;
@@ -229,14 +229,15 @@ export function wrapPhotos({ pieces, photos, size, light }: WrapOptions): Wrap {
     const { disputed, shaded } = disputesOf(views, painter, (k) => kinds[k].part || pieces[kinds[k].piece].name), below = lowerColours(painter, area);
     const finest = Math.min(...looks.map((look, i) => finestOf(look, surface, painter, i)));
     const longest = Math.min(8192, Math.max(256, Math.round((size ?? 4096) / TILE) * TILE));
-    const fits = pieces.flatMap((piece, p) => (piece.uv && piece.take !== null ? [flatFit(surface, p)] : [])).filter((fit) => fit !== null), held = new Set(fits.map((fit) => fit.piece));
+    const fits = pieces.flatMap((piece, p) => (piece.uv && piece.take !== null ? (piece.sheets ?? [0]).map((_, on) => flatFit(surface, p, on, piece.sheets !== undefined)) : [])).filter((fit) => fit !== null), held = new Set(fits.map((fit) => fit.piece));
     // What has a picture of its own takes no room in the common one.
     const rest: WrapSurface = held.size === 0 ? surface : { ...surface, takes: takes.map((take, t) => (held.has(kinds[kind[t]].piece) ? 0 : take)) };
     const left = area.reduce((sum, a, t) => (rest.takes[t] ? sum + a : sum), 0);
     const layout = left > 0 ? bestLayout(rest, left, finest, (longest / TILE) ** 2) : null;
     const sizes = fits.map((fit) => Math.min(longest, Math.max(256, 2 ** Math.ceil(Math.log2(fit.span / finest - 1e-3))))), texels = fits.map((fit, i) => fit.span / sizes[i]);
     const texel = Math.max(...(layout ? [layout.texel] : []), ...texels);
-    const colour = colourer(painter, texel, grainsOf(painter, texel, kinds.length), below), flat = new Map(fits.map((fit, i) => [fit.piece, paintFlat(surface, fit.piece, sizes[i], colour)]));
+    const colour = colourer(painter, texel, grainsOf(painter, texel, kinds.length), below), flat = new Map<number, WrapPicture[]>();
+    fits.forEach((fit, i) => flat.set(fit.piece, [...(flat.get(fit.piece) ?? []), paintFlat(surface, fit, sizes[i], colour)]));
 
     let tiled: Wrap["tiled"] = null;
     if (layout) {
@@ -417,10 +418,13 @@ function lightOf(surface: WrapSurface, painter: Painter, views: Views, kinds: nu
     }])));
     const together = findLight(surface, painter.soft, samples(false), kinds);
     if (!together || painter.count < 2) return together && { ...together, each: false };
-    const apart = findLight(surface, painter.soft, samples(true), kinds);
-    // One light leaves a spot as bright in every photo. Where it is not, and lights of their own say why, the thing was turned.
-    const before = strife(views, null), after = apart ? strife(views, apart.falls) : before;
-    return apart && after < before * 0.8 ? { ...apart, each: true } : { ...together, each: false };
+    // One light leaves a spot as bright in every photo. Where it is not, and lights of their own say why, the thing was turned: before the lamps the camera stood among, or at least in some light.
+    const before = strife(views, null);
+    for (const turns of [painter.looks.map((look) => look.axes()), undefined]) {
+        const apart = findLight(surface, painter.soft, samples(true), kinds, turns);
+        if (apart && strife(views, apart.falls) < before * 0.8) return { ...apart, each: true };
+    }
+    return { ...together, each: false };
 }
 
 /** How much photos differ in how bright one spot is, beyond what each is brighter than the other as a whole: the middle one of their logarithms, with each photo's light divided out. */
@@ -603,16 +607,36 @@ function colourer(painter: Painter, texel: number, grains: Colourer["grains"], b
     };
 }
 
-/** How a piece lies in its own picture: how much of the world is across it. `null` where that cannot take a photo: it reaches out of it, or two spots share a pixel. */
-function flatFit({ uv, index, kind, kinds, takes, at }: WrapSurface, piece: number): { piece: number; span: number } | null {
+interface FlatFit {
+    piece: number;
+    sheet: number;
+    /** How much of the world is across the picture. */
+    span: number;
+}
+
+const onSheet = ({ kind, kinds, takes, sheet }: WrapSurface, piece: number, on: number) => (t: number) => takes[t] === 1 && kinds[kind[t]].piece === piece && sheet[t] === on;
+
+/** How a sheet of a piece lies in its picture; `null` where that cannot take a photo, unless that is `known`. */
+function flatFit(surface: WrapSurface, piece: number, sheet: number, known: boolean): FlatFit | null {
+    const { uv, index, at } = surface, on = onSheet(surface, piece, sheet), own: number[] = [];
+    let real = 0;
+    for (let t = 0; t < index.length / 3; t++) {
+        if (!on(t)) continue;
+        own.push(index[t * 3], index[t * 3 + 1], index[t * 3 + 2]);
+        real += Math.hypot(...faceNormal(at, index[t * 3], index[t * 3 + 1], index[t * 3 + 2])) / 2;
+    }
+    const flat = flatArea(uv, own);
+    return flat === null && !known ? null : { piece, sheet, span: Math.sqrt(real / (flat || 1)) };
+}
+
+/** How much of a picture triangles take up by their `uv`. `null` where a picture there cannot take a photo: they reach out of it, or two spots share a pixel. */
+export function flatArea(uv: ArrayLike<number>, index: ArrayLike<number>): number | null {
     const size = 512, used = new Uint8Array(size * size);
-    let twice = 0, once = 0, flat = 0, real = 0;
-    for (let t = 0; t < kind.length; t++) {
-        if (!takes[t] || kinds[kind[t]].piece !== piece) continue;
-        const [i, j, k] = [index[t * 3], index[t * 3 + 1], index[t * 3 + 2]], c = [uv[i * 2], uv[i * 2 + 1], uv[j * 2], uv[j * 2 + 1], uv[k * 2], uv[k * 2 + 1]];
+    let twice = 0, once = 0, flat = 0;
+    for (let t = 0; t + 2 < index.length; t += 3) {
+        const [i, j, k] = [index[t], index[t + 1], index[t + 2]], c = [uv[i * 2], uv[i * 2 + 1], uv[j * 2], uv[j * 2 + 1], uv[k * 2], uv[k * 2 + 1]];
         if (c.some((v) => !(v >= -0.001 && v <= 1.001))) return null;
         flat += Math.abs((c[2] - c[0]) * (c[5] - c[1]) - (c[3] - c[1]) * (c[4] - c[0])) / 2;
-        real += Math.hypot(...faceNormal(at, i, j, k)) / 2;
         const [ax, ay, bx, by, cx, cy] = c.map((v) => v * size);
         eachPixel(ax, ay, bx, by, cx, cy, 0, 0, size, size, (x, y, b, w) => {
             // Its edges it shares with the next.
@@ -620,13 +644,14 @@ function flatFit({ uv, index, kind, kinds, takes, at }: WrapSurface, piece: numb
             if (used[y * size + x]++) twice++; else once++;
         });
     }
-    return flat > 0 && twice <= 0.02 * (once + 1) ? { piece, span: Math.sqrt(real / flat) } : null;
+    return flat > 0 && twice <= 0.02 * (once + 1) ? flat : null;
 }
 
-function paintFlat({ uv, index, kind, kinds, takes }: WrapSurface, piece: number, size: number, colour: Colourer): WrapPicture {
+function paintFlat(surface: WrapSurface, { piece, sheet }: FlatFit, size: number, colour: Colourer): WrapPicture {
     const data = new Uint8Array(size * size * 4).fill(255), seen = new Uint8Array(size * size), full = new Uint8Array(size * size), rgb = new Float32Array(3);
-    for (let t = 0; t < kind.length; t++) {
-        if (!takes[t] || kinds[kind[t]].piece !== piece) continue;
+    const { uv, index } = surface, on = onSheet(surface, piece, sheet);
+    for (let t = 0; t < index.length / 3; t++) {
+        if (!on(t)) continue;
         const [i, j, k] = [index[t * 3] * 2, index[t * 3 + 1] * 2, index[t * 3 + 2] * 2];
         eachPixel(uv[i] * size, uv[i + 1] * size, uv[j] * size, uv[j + 1] * size, uv[k] * size, uv[k + 1] * size, 0, 0, size, size, (x, y, b, c) => {
             const to = y * size + x;
