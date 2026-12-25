@@ -4,6 +4,7 @@ import { reviewStage3D } from '@motionscript/runtime';
 import { encodePng } from '@motionscript/server';
 import { numberFlag } from '../args.js';
 import type { Context } from '../context.js';
+import { drawn } from '../drawn.js';
 import { CliError, type Outcome } from '../output.js';
 import { withEngine } from '../session.js';
 import { subjectFlags, withStage } from '../stage.js';
@@ -39,11 +40,10 @@ export async function review(ctx: Context): Promise<Outcome> {
             fs.writeFileSync(glb, model.bytes);
             if (model.left.length > 0) left.push(`Not in ${path.basename(glb)}: ${model.left.join(', ')}.`);
         }
-        for (const m of session.messages) ctx.io.err(`${m.type}: ${m.text}`);
-        return {
-            json: { file, ...(glb && { glb }), width: sheet.width, height: sheet.height, ...report, notes: [...report.notes, ...left], messages: session.messages },
+        return drawn(ctx, session, {
+            json: { file, ...(glb && { glb }), width: sheet.width, height: sheet.height, ...report, notes: [...report.notes, ...left] },
             text: [file, ...(glb ? [glb] : []), ...text, ...left].join('\n'),
-        };
+        });
     }), { withoutDocument: flags.component !== undefined });
 }
 

@@ -50,7 +50,7 @@ describe("SolidStore", () => {
         expect(store().mesh(wrong, "node", issues)).toBeNull();
         expect(issues).toHaveLength(1);
         expect(issues[0]).toMatchObject({ kind: "data", nodeId: "node", feature: "3d:solid:subtract > cut 1: ring (torus), segments" });
-        expect(issues[0].message).toMatch(/^A solid is left out: subtract > cut 1: ring \(torus\), segments: `segments` /);
+        expect(issues[0].message).toMatch(/^A solid is missing from the picture: subtract > cut 1: ring \(torus\), segments: `segments` /);
         // Known now, and told in every frame that draws it.
         const again: RenderIssue[] = [];
         store().mesh(wrong, "node", again);
@@ -221,6 +221,90 @@ describe("SolidStore", () => {
         expect(asked).toBe(2);
         expect(solidTextOf({ text: "I", fontFamily: "Inter" })).toEqual({ text: "I", fontFamily: "Inter", fontSize: 1 });
     });
+});
+
+describe("a solid with a wrong step", () => {
+    const draw = (solid: Solid) => {
+        const issues: RenderIssue[] = [];
+        const mesh = new SolidStore({ letters: () => null, playing: () => false, build }).mesh(solid, "it", issues);
+        return { mesh, issues, said: issues.map((i) => i.message), lacks: issues.map((i) => i.lacks) };
+    };
+    const wall = Solid.box({ width: 2, height: 1, depth: 0.4 });
+    const body = { op: "sphere", name: "body", radius: 0.5 } as const;
+    const onFront = (name: string, x: number) => ({ op: "crease", name, points: [[x - 0.2, 0.1, 0], [x, 0.1, 0]], radius: 0.05, depth: 0.02, onto: "front" }) as const;
+    const same = (a: Solid, b: Solid) => expect(draw(a).mesh?.position).toEqual(draw(b).mesh!.position);
+
+    it("is drawn without the step where that only finishes it", () => {
+        const wrong = wall.bevel({ width: 0.05, segmnts: 3, wide: 1 } as never).move([0, 1, 0]);
+        same(wrong, wall.move([0, 1, 0]));
+        const { said, lacks } = draw(wrong);
+        expect(said).toEqual([
+            "A solid is drawn without one step: bevel, segmnts: a bevel has no `segmnts`; did you mean `segments`?",
+            expect.stringMatching(/^A solid is drawn without one step: bevel, wide: a bevel has no `wide`/),
+        ]);
+        expect(lacks).toEqual(["detail", "detail"]);
+    });
+
+    it("is missing where the step is a form, a cut or a place, and all that is wrong is told", () => {
+        for (const wrong of [
+            wall.subtract(Solid.cylinder({ radius: 0.2, hight: 1 } as never)),
+            wall.bend({ angle: 20, axes: "x" } as never),
+            wall.shell({ thickness: "thin" } as never),
+            wall.bevel({ width: 0.05, position: "left" } as never),
+        ]) {
+            const { mesh, lacks, said } = draw(wrong);
+            expect(mesh).toBeNull();
+            expect(lacks).toContain("object");
+            expect(said[0]).toMatch(/^A solid is missing from the picture: /);
+        }
+        expect(draw(wall.bevel({ width: 0.05, segmnts: 3 } as never).subtract(Solid.box({ hight: 1 } as never))).said.join()).toMatch(/hight.*segmnts/);
+    });
+
+    it("keeps a sculpture without a touch or a detail laid on it that can't be made, also in a group", () => {
+        const edits = [body, onFront("mouth", 0.9), { op: "sphere", name: "eye", radius: 0.05, position: [0.8, 0, 0], onto: "front" } as const, onFront("lip", 0.2)];
+        const { said, lacks } = draw(Solid.sculpt({ edits }));
+        expect(said).toEqual([
+            expect.stringMatching(/^A solid is drawn without one step: sculpt: edit 2 `mouth`: `onto` "front" finds nothing at x 0.9/),
+            expect.stringMatching(/^A solid is drawn without one step: sculpt: edit 3 `eye`: `onto` "front" finds nothing/),
+        ]);
+        expect(lacks).toEqual(["detail", "detail"]);
+        same(Solid.sculpt({ edits }), Solid.sculpt({ edits: [body, onFront("lip", 0.2)] }));
+        const head = (of: readonly object[]) => Solid.sculpt({ edits: [body, { op: "group", name: "head", position: [0, 0.6, 0], edits: of as never }] });
+        expect(draw(head([body, onFront("mouth", 0.9)])).said).toEqual([expect.stringMatching(/sculpt: edit 2 `head`: edit 2 `mouth`: /)]);
+        same(head([body, onFront("mouth", 0.9)]), head([body]));
+    });
+
+    it("mends what a loop makes wrong many times over", () => {
+        const edits = [body, ...Array.from({ length: 50 }, (_, i) => ({ ...onFront(`fold ${i}`, 0.2), deep: 1 }))];
+        const { mesh, lacks } = draw(Solid.sculpt({ edits: edits as never }));
+        expect(mesh).not.toBeNull();
+        expect(lacks).toHaveLength(50);
+    });
+
+    it("is missing where one of a sculpture's own forms is wrong", () => {
+        expect(draw(Solid.sculpt({ edits: [body, { op: "tube", name: "leg", points: [[0, 0, 0], [0, -1, 0]], width: 0.1 } as never] })).lacks).toContain("object");
+        expect(draw(Solid.sculpt({ edits: [body, "ear" as never, onFront("mouth", 0.2)] })).mesh).toBeNull();
+    });
+
+    it("gets longer triangles where it asks for too much work, and says how long and how much too much", () => {
+        const fine = (detail: number) => Solid.sculpt({ detail, edits: [body, onFront("mouth", 0.2)] });
+        const { mesh, said, lacks, issues } = draw(fine(0.0015));
+        expect(mesh!.index!.length).toBeGreaterThan(300_000);
+        expect(lacks).toEqual(["detail"]);
+        const [, times, length, say] = /^A solid is drawn coarser than it asks for: sculpt, detail: with a `detail` of 0.0015 it takes up to ([\d.]+) times the work one solid may take.*; its triangles are ([\d.]+) long here\. Say `"detail": ([\d.]+)`/.exec(said[0])!;
+        expect(Number(times)).toBeGreaterThan(1.5);
+        expect(say).toBe(length);
+        // What it says to write is right.
+        expect(draw(fine(Number(say))).issues).toEqual([]);
+        expect(issues[0].feature).toBe("3d:solid:sculpt, detail:with a `detail` of # it takes up to # times the work one solid may take; its tri");
+    }, 60_000);
+
+    it("leaves out a smoothing that takes too much work, and says why", () => {
+        const soft = (z: number) => ({ op: "smooth", name: `soft ${z}`, position: [0, 0, z], radius: 0.7, amount: 0.05 }) as const;
+        const { mesh, said } = draw(Solid.sculpt({ detail: 0.002, edits: [body, onFront("mouth", 0.2), soft(0), soft(0.1)] }));
+        expect(mesh).not.toBeNull();
+        expect(said[0]).toMatch(/^A solid is drawn without one step: sculpt: edit 4 `soft 0.1`: with it the sculpture takes over 4 times the work one solid may take, since a `smooth` looks at all edits/);
+    }, 60_000);
 });
 
 describe("letters without a font", () => {

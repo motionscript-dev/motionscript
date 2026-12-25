@@ -648,7 +648,7 @@ export class WgpuBackend {
             const solid = table?.solids.get(Number(def));
             if (solid) {
                 const flat = solid.flattened();
-                return { ...stepIssue({ step: flat.recipe.root, message: flaw }, flat, "wrong"), ...at };
+                return { ...stepIssue({ step: flat.recipe.root, message: flaw }, flat, "gone"), ...at };
             }
             return { kind: "missing", feature: "mesh:geometry", message: `Something is wrong with this mesh's geometry: ${flaw}.`, ...at };
         });

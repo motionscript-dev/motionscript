@@ -558,7 +558,7 @@ function unknownGeometry(type: string, node: string): RenderIssue {
     const instead = SHAPES.has(type)
         ? `Write \`Solid.${type}(…)\` in code, or \`{ "type": "solid", "v": 1, "root": "a", "nodes": { "a": { "op": "${type}", … } } }\` in a document.`
         : "It can be a `Solid`, or one of those `Geo` makes.";
-    return { kind: "data", feature: `3d:geometry:${type}`, message: `Nothing is drawn for a geometry of type "${type}", as there is none. ${instead}`, ...(node && { nodeId: node }) };
+    return { kind: "data", feature: `3d:geometry:${type}`, lacks: "object", message: `Nothing is drawn for a geometry of type "${type}", as there is none. ${instead}`, ...(node && { nodeId: node }) };
 }
 
 /**
@@ -713,8 +713,11 @@ export function encodeScene3D(
     w.u(ground === null ? 0 : 1);
     if (ground !== null) {
         const rest = ground === "auto" && (shadows?.enabled === true || indirect) ? scene.atRest() : null;
+        // What there is to say of a geometry is said where it is drawn, with its node.
+        const said = report.issues?.length ?? 0;
         const there = (g: Geometry3D) => { const found = resolved(g); return found === NOTHING ? null : found; };
         w.f(ground !== "auto" ? ground : rest ? Math.min(lowestAtRest(rest, { geometry: there, model: (src) => host?.model?.(src) ?? null }) ?? 0, 0) : undefined);
+        if (report.issues) report.issues.length = said;
     }
     // v17: indirect light. v19: its reach, and how much of the renderer's own comes on top.
     w.u(indirect ? 1 : 0);
@@ -1003,7 +1006,7 @@ export function encodeScene3D(
                 drew(op, op.transform);
                 misfit(op.misfits);
                 const file = loaded(op.src);
-                if (!file && /\.obj(?:$|[?#])/i.test(op.src)) report.issues?.push({ kind: "data", feature: "3d:model:obj", message: `"${op.src}" is an OBJ file, and only glTF models load, as .glb or .gltf: convert it.`, ...(ctx().at.node && { nodeId: ctx().at.node }) });
+                if (!file && /\.obj(?:$|[?#])/i.test(op.src)) report.issues?.push({ kind: "data", feature: "3d:model:obj", lacks: "object", message: `"${op.src}" is an OBJ file, and only glTF models load, as .glb or .gltf: convert it.`, ...(ctx().at.node && { nodeId: ctx().at.node }) });
                 const parts = file ? poseModel(file, op.animation, op.parts) : [];
                 w.u(parts.length);
                 for (const p of parts) {

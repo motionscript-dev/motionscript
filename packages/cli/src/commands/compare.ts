@@ -4,6 +4,7 @@ import { checkCompareOptions3D, compareStage3D, type StageMask3D, type StagePhot
 import { encodePng } from '@motionscript/server';
 import { numberFlag, regionFlag } from '../args.js';
 import type { Context } from '../context.js';
+import { drawn } from '../drawn.js';
 import { CliError, type Outcome } from '../output.js';
 import { withEngine } from '../session.js';
 import { readCamera, readJson, readPicture, subjectFlags, withStage } from '../stage.js';
@@ -31,11 +32,10 @@ export async function compare(ctx: Context): Promise<Outcome> {
             fs.writeFileSync(file, encodePng(sheet.data, sheet.width, sheet.height));
             return { file, width: sheet.width, height: sheet.height };
         });
-        for (const m of session.messages) ctx.io.err(`${m.type}: ${m.text}`);
-        return {
-            json: { files: files.map(({ file }) => file), ...report, photos: report.photos.map((photo, i) => ({ ...files[i], ...photo })), messages: session.messages },
+        return drawn(ctx, session, {
+            json: { files: files.map(({ file }) => file), ...report, photos: report.photos.map((photo, i) => ({ ...files[i], ...photo })) },
             text: [...files.map(({ file }) => file), ...text].join('\n'),
-        };
+        });
     }), { withoutDocument: flags.component !== undefined });
 }
 

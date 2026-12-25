@@ -4,6 +4,7 @@ import { composeSheet } from '@motionscript/runtime';
 import { encodePng } from '@motionscript/server';
 import { numberFlag } from '../args.js';
 import type { Context } from '../context.js';
+import { drawn } from '../drawn.js';
 import { clipAt, issuePath, secondsLabel, settleFrames, timedClips } from '../frames.js';
 import { CliError, type Outcome } from '../output.js';
 import { decodePng } from '../png.js';
@@ -105,13 +106,12 @@ export async function filmstrip(ctx: Context): Promise<Outcome> {
                 })),
             });
         }
-        for (const m of session.messages) ctx.io.err(`${m.type}: ${m.text}`);
-        return {
-            json: { sheets, fps, totalFrames: timeline.totalFrames, scale, messages: session.messages },
+        return drawn(ctx, session, {
+            json: { sheets, fps, totalFrames: timeline.totalFrames, scale },
             text: [
                 ...sheets.map((s) => `${s.file}: ${s.cells.length} frames, ${s.cells.map((c) => c.frame).join(', ')}`),
                 `${frames.length} frames of ${timeline.totalFrames} at ${fps} fps.`,
             ].join('\n'),
-        };
+        });
     });
 }

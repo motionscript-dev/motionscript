@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { numberFlag, samplingFlags } from '../args.js';
 import type { Context } from '../context.js';
+import { drawn } from '../drawn.js';
 import { CliError, type Outcome } from '../output.js';
 import { withEngine } from '../session.js';
 import { checkDocument, formatCheck } from './check.js';
@@ -48,12 +49,11 @@ export async function render(ctx: Context): Promise<Outcome> {
                 }
             },
         });
-        for (const m of session.messages) ctx.io.err(`${m.type}: ${m.text}`);
         const bytes = fs.statSync(out).size;
         const seconds = (Date.now() - started) / 1000;
-        return {
-            json: { file: out, bytes, container, seconds, messages: session.messages },
+        return drawn(ctx, session, {
+            json: { file: out, bytes, container, seconds },
             text: `Rendered ${out} (${(bytes / 1e6).toFixed(1)} MB) in ${seconds.toFixed(1)} s.`,
-        };
+        });
     });
 }

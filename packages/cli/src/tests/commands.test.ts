@@ -558,7 +558,7 @@ describe('motionscript', () => {
             '    },',
             '});',
         ].join('\n');
-        writeFiles(path.join(dir, 'components'), { 'tower/node.tsx': tower('tower', ''), 'wrong/node.tsx': tower('wrong', '.bevel({ size: -1 })') });
+        writeFiles(path.join(dir, 'components'), { 'tower/node.tsx': tower('tower', ''), 'rough/node.tsx': tower('rough', '.bevel({ size: -1 })'), 'wrong/node.tsx': tower('wrong', '.shell({ wall: 0.1 })') });
         const stage = (type: string) => [
             { id: 'stage', type: 'canvas3d', parentId: null, layerOrder: 3, props: { width: 1920, height: 1080, fill: '#000000', orbit: 90, elevation: 0, distance: 12, fov: 45, target: [0, 1.5, 0] } },
             { id: 'it', type, parentId: 'stage', layerOrder: 0, props: { floors: 3 } },
@@ -568,8 +568,35 @@ describe('motionscript', () => {
         const stills = await run(['still', good, '--at', 'last', '--scale', '0.25', '--cwd', dir, ...SOFTWARE]);
         const { file } = (stills.json as { stills: Array<{ file: string }> }).stills[0];
         expect(pixelOf(file, 240, 135)[2]).toBeGreaterThan(150);
-        const issues = issuesOf(await run(['check', withNodes(dir, 'wrong.json', stage('wrong')), '--cwd', dir, ...SOFTWARE]));
-        expect(issues).toContainEqual(expect.objectContaining({ severity: 'warning', path: expect.stringMatching(/^tracks\[0\]\.clip\.nodes\[\d+\]$/), message: expect.stringMatching(/A solid is left out: bevel, size: a bevel has no `size`/) }));
+        const at = expect.stringMatching(/^tracks\[0\]\.clip\.nodes\[\d+\]$/);
+        const doc = JSON.parse(fs.readFileSync(path.join(dir, 'video.json'), 'utf8'));
+        fs.writeFileSync(path.join(dir, 'empty.json'), JSON.stringify(doc));
+        const project = (name: string, type: string) => {
+            fs.copyFileSync(path.join(dir, 'empty.json'), path.join(dir, 'video.json'));
+            return withNodes(dir, name, stage(type));
+        };
+
+        // A step that only finishes the solid: the rest is drawn, and it is told.
+        const rough = project('rough.json', 'rough');
+        const roughSays = /A solid is drawn without one step: bevel, size: a bevel has no `size`/;
+        const looked = await run(['check', rough, '--cwd', dir, ...SOFTWARE]);
+        expect(issuesOf(looked)).toContainEqual(expect.objectContaining({ severity: 'warning', path: at, message: expect.stringMatching(roughSays) }));
+        const roughStill = await run(['still', rough, '--at', 'last', '--scale', '0.25', '--cwd', dir, ...SOFTWARE]);
+        expect(roughStill).toMatchObject({ code: 0, json: { complete: false, notDrawn: [expect.objectContaining({ nodeId: 'it', lacks: 'detail' }), expect.objectContaining({ lacks: 'detail', message: expect.stringMatching(roughSays) })] } });
+        expect(pixelOf((roughStill.json as { stills: Array<{ file: string }> }).stills[0].file, 240, 135)[2]).toBeGreaterThan(150);
+
+        // Any other: the object is missing, which no command passes off as a success.
+        const wrong = project('wrong.json', 'wrong');
+        const said = [expect.objectContaining({ nodeId: 'it', lacks: 'object' }), expect.objectContaining({ lacks: 'object', message: expect.stringMatching(/^A solid is missing from the picture: shell, wall: a shell has no `wall`/) })];
+        const checked = await run(['check', wrong, '--cwd', dir, ...SOFTWARE]);
+        expect(checked.code).toBe(1);
+        expect(issuesOf(checked)).toContainEqual(expect.objectContaining({ severity: 'error', path: at, message: expect.stringMatching(/A solid is missing from the picture: shell/) }));
+        expect(await run(['still', wrong, '--at', 'mid', '--scale', '0.25', '--cwd', dir, ...SOFTWARE])).toMatchObject({ code: 3, json: { stills: [expect.anything()], complete: false, notDrawn: said } });
+        expect(await run(['filmstrip', wrong, '--every', '3', '--cwd', dir, ...SOFTWARE])).toMatchObject({ code: 3, json: { notDrawn: said } });
+        expect(await run(['compare', wrong, '--reference', file, '--cwd', dir, ...SOFTWARE])).toMatchObject({ code: 1, json: { error: { code: 'NOTHING_TO_SHOW', notDrawn: said } } });
+        let out = '';
+        await main(['still', wrong, '--at', 'last', '--scale', '0.25', '--cwd', dir, ...SOFTWARE], { out: (t) => (out += t), err: () => {} }, process.env);
+        expect(out).toMatch(/NOT COMPLETE: an object is missing from the picture:\n✗ it: A solid is missing from the picture: shell/);
     });
 
     it('reports every component that does not compile, load or link, by file and line, in one check', async () => {

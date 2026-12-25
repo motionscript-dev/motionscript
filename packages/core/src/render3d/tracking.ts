@@ -104,7 +104,7 @@ function declarePicture(src: string, assets: AssetScope): void {
             try {
                 await storage?.loadAsset(src, { type: "image", src, startFrame: 0, endFrame: 0 });
             } catch (cause) {
-                report?.({ feature: key, message: `The picture "${src}" could not be loaded (${because(cause)}), so what it is on is drawn without it.` });
+                report?.({ feature: key, lacks: "detail", message: `The picture "${src}" could not be loaded (${because(cause)}), so what it is on is drawn without it.` });
             }
         }));
     }
@@ -126,7 +126,7 @@ function declareLoader(kind: Canvas3DResourceKind, src: string, assets: AssetSco
             try {
                 return await storage?.loadResource3D(kind, src);
             } catch (cause) {
-                report?.({ feature: `3d:${what}:${src}`, message: `The ${what} "${src}" could not be loaded (${because(cause)}), so ${instead}.` });
+                report?.({ feature: `3d:${what}:${src}`, lacks: kind === "gltf" ? "object" : "detail", message: `The ${what} "${src}" could not be loaded (${because(cause)}), so ${instead}.` });
             }
         }));
     }
@@ -139,7 +139,7 @@ const loadModeler: LoaderFn = async (storage, report) => {
     try {
         await storage?.loadModeler?.();
     } catch (cause) {
-        report?.({ feature: "3d:modeler", message: `Solids that are more than a plain shape are left out: the modeler did not load (${because(cause)}).` });
+        report?.({ feature: "3d:modeler", lacks: "object", message: `Solids that are more than a plain shape are left out: the modeler did not load (${because(cause)}).` });
     }
 };
 // By key, so that a solid declared again hands the scope the same function.

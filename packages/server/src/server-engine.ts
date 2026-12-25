@@ -54,6 +54,8 @@ export interface ServerEngineOptions {
     ffmpegPath?: string;
     /** Called for every warning and error the engine logs while it renders. Failures are mostly **soft** (an undeclared font shapes against a fallback, an undeclared image draws nothing), so a pixel-comparing harness needs this to turn them back into failures. */
     onMessage?: (message: { type: string; text: string }) => void;
+    /** Called for what any render drew but not as the document says; `lacks` names a missing object or detail. Without it each is a console warning. A render's own `onIssue` comes first. */
+    onIssue?: (issue: RenderIssue) => void;
 }
 
 export interface ServerImageOptions {
@@ -250,7 +252,7 @@ export class MotionScriptServerEngine {
                     scale: options.scale,
                     format: options.format,
                     sampling: options.sampling,
-                    onIssue: warnIssue,
+                    onIssue: this.options.onIssue ?? warnIssue,
                 });
                 return { bytes: asBuffer(still.bytes), frame: still.frame, totalFrames: still.totalFrames };
             } finally {
@@ -268,7 +270,7 @@ export class MotionScriptServerEngine {
                 const images: ServerImage[] = [];
                 for (const frame of options.frames) {
                     this.assertOpen();
-                    const still = await session.image({ frame: { kind: 'frame', frame }, scale: options.scale, format: options.format, sampling: options.sampling, onIssue: warnIssue });
+                    const still = await session.image({ frame: { kind: 'frame', frame }, scale: options.scale, format: options.format, sampling: options.sampling, onIssue: this.options.onIssue ?? warnIssue });
                     images.push({ bytes: asBuffer(still.bytes), frame: still.frame, totalFrames: still.totalFrames });
                 }
                 return images;
@@ -364,7 +366,7 @@ export class MotionScriptServerEngine {
                 manifest: engine.manifest,
                 frame: frameSpecOf(options.frame ?? 'last'),
                 stage: options.stage,
-                onIssue: warnIssue,
+                onIssue: this.options.onIssue ?? warnIssue,
             }, async (stage) => {
                 try {
                     return await work(stage);
@@ -569,7 +571,7 @@ export class MotionScriptServerEngine {
     }
 
     private videoRequest(engine: Running['engine'], project: ProjectModule, options: ServerVideoOptions) {
-        const { document, scale, supersample, sampling, container, codec, quality, hardwareAcceleration, bitrate, includeAudio, frames, onProgress, onIssue = warnIssue } = options;
+        const { document, scale, supersample, sampling, container, codec, quality, hardwareAcceleration, bitrate, includeAudio, frames, onProgress, onIssue = this.options.onIssue ?? warnIssue } = options;
         const signal = options.signal ? AbortSignal.any([options.signal, this.stopping.signal]) : this.stopping.signal;
         return {
             project: resolveProjectDocument(documentOf(document, project) as never, {}, engine),

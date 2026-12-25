@@ -142,7 +142,7 @@ describe("a solid", () => {
         encodeScene3D(scene, into);
         expect([...into.unsupported]).toEqual([]);
         expect(into.issues).toEqual([{
-            kind: "data", feature: "3d:geometry:box", nodeId: "crate",
+            kind: "data", feature: "3d:geometry:box", lacks: "object", nodeId: "crate",
             message: 'Nothing is drawn for a geometry of type "box", as there is none. Write `Solid.box(…)` in code, or `{ "type": "solid", "v": 1, "root": "a", "nodes": { "a": { "op": "box", … } } }` in a document.',
         }]);
     });
