@@ -138,11 +138,11 @@ describe.runIf(adapter)("light inside a body", () => {
     it("works beside a picture, a coat, a sheen and layers, in the light of a sky", async () => {
         const of = (more: object): Material3D => ({ ...(wax(0.3) as LitMaterial3D), ...more }) as Material3D;
         const sky = { sky: flat([0.5, 0.25, 0.25]) };
-        for (const more of [{ coat: {} }, { sheen: {} }, { layers: [{ color: "#ff0000", amount: 0.5 }] }, { maps: { normal: { type: "noise", scale: 9 } } }]) {
+        for (const more of [{ coat: {} }, { sheen: {} }, { layers: [{ changes: [{ slot: "color", color: "#ff0000", amount: 0.5 }] }] }, { maps: { normal: { noise: "fbm", scale: 9 } } }]) {
             const px = await lit({ src: "sky" } as never, of(more), NORMALS, sky);
             px.forEach((c) => c.forEach((v) => expect(v).toBeGreaterThan(0.02)));
+            expect(issues()).toEqual([]);
         }
-        expect(issues()).toEqual([]);
     });
 
     it("falls from light to shade without a step or a stain", async () => {
