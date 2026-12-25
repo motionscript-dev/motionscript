@@ -2,15 +2,15 @@ import { angleBetween, resized, type Lens } from "./lens";
 import { corrected, rounded, skinOf } from "./body";
 import { bundle, type Bundled, type Spot } from "./bundle";
 import { checked, findDepths, type DepthMap } from "./depths";
-import { depthsNear, fitOnce, pullsOf, squareness, type DepthFit, type FitStep, type Sized } from "./fit";
+import { depthsNear, edgePulls, fitOnce, pullsOf, squareness, type DepthFit, type FitStep, type Sized } from "./fit";
 import { carve, carved, edgeDistances, hullOf, placeOf, spans } from "./hull";
 import { Loops } from "./loops";
 import { finer, normalsOf, ringOf, smoothed, type Mesh } from "./mesh";
 import { blurred, halved, pattern, type Plane } from "./plane";
-import { sightOf } from "./raster";
+import { seen, sightOf } from "./raster";
 import { relief, type Lit, type ReliefOptions } from "./shade";
 import { faired, knownAround } from "./solve";
-import { carried } from "./start";
+import { carried, placed } from "./start";
 import { findTracks } from "./tracks";
 import { boundsOf, filled, softened, surfaceOf, volumeOf, type Volume } from "./volume";
 
@@ -91,6 +91,8 @@ export interface FormOptions {
     marks?: readonly Spot[];
     /** A form to start with, closed or of closed parts, in the cameras' units: photos move it where they tell its place, and the rest goes along with what is around it. */
     start?: Mesh;
+    /** Only the body. */
+    body?: boolean;
     /** The cameras are exact, as those of a rendering are, and stay as given. */
     exact?: boolean;
     /** One lens took all photos. */
@@ -98,7 +100,15 @@ export interface FormOptions {
     tell?(what: string, now?: Mesh, lenses?: readonly Lens[]): void;
 }
 
-export interface Form { mesh: Mesh; lenses: Lens[]; cameras: Bundled | null }
+export interface Form {
+    mesh: Mesh;
+    lenses: Lens[];
+    cameras: (Bundled & { count: number }) | null;
+    /** How well two photos together tell each vertex' place, 0 to 1. */
+    sure: Float64Array;
+    /** Whether any two photos stand near enough to each other to be compared. */
+    matched: boolean;
+}
 
 const COARSE: Omit<FitStep, "stiff" | "edge"> = { reach: 8, step: 0.5, radius: 4, small: 0.03, large: 0.4, far: 4, even: 12 };
 
@@ -134,9 +144,13 @@ export function bodyOf(loops: Loops, list: readonly Sized[], tell: Tell): Mesh {
 
 /** A form given to start with, moved as a whole and in its large parts to where outlines and depths want it: what no photo shows goes along. */
 export function moved(loops: Loops, start: Mesh, list: readonly Sized[], tell: Tell): Mesh {
-    const { middle } = placeOf(list), unit = unitOf(list, middle), from = renewed({ mesh: start, cell: 3.3 * unit }), fit = { ...COARSE, strict: true };
-    const to = rounds(loops, from, list, middle, [{ ...fit, reach: 16, stiff: 400, edge: 24, far: 8 }, { ...fit, reach: 12, stiff: 150, edge: 16, far: 6 }, { ...fit, reach: 8, stiff: 60, edge: 10 }]);
-    const mesh = carried(start, from, to, 4 * unit);
+    const { middle, size } = placeOf(list), unit = unitOf(list, middle), cell = Math.min(3.3 * unit, size / 90), fit = { ...COARSE, strict: true };
+    start = placed(start, middle, size, 8, (mesh, normal) => {
+        const points = list.map((p) => seen(mesh.at, p.lens));
+        return edgePulls(mesh, normal, list, list.map((p, v) => sightOf(mesh, p.lens, points[v])), points, 24);
+    });
+    const from = renewed({ mesh: start, cell }), to = rounds(loops, from, list, middle, [{ ...fit, reach: 16, stiff: 400, edge: 24, far: 8 }, { ...fit, reach: 12, stiff: 150, edge: 16, far: 6 }, { ...fit, reach: 8, stiff: 60, edge: 10 }]);
+    const mesh = carried(start, from, to, 1.2 * cell);
     tell("start moved", mesh);
     return mesh;
 }
@@ -148,12 +162,12 @@ function cleared(loops: Loops, mesh: Mesh, list: readonly Sized[]): Mesh {
 }
 
 /** The cameras corrected by places of the body that several photos show; null when too few are found. */
-export function camerasOf(mesh: Mesh, photos: readonly FormPhoto[], marks: readonly Spot[], shared: boolean, tell: Tell): Bundled | null {
+export function camerasOf(mesh: Mesh, photos: readonly FormPhoto[], marks: readonly Spot[], shared: boolean, tell: Tell): Form["cameras"] {
     const half = all(photos, 2, 2.4), tracks = findTracks(mesh, half, { most: 1500, search: 8, unit: unitOf(half, placeOf(half).middle) });
     if (tracks.length <= 20) return null;
     const out = bundle(photos.map((p) => p.lens), [...tracks.map(({ at: place, pixels }) => ({ at: place, pixels: pixels.map((q) => q && ([q[0] * 2, q[1] * 2] as [number, number])), within: 0.8 })), ...marks], { shared });
     tell(`cameras: ${tracks.length} spots, half within ${out.before.toFixed(2)} px before, ${out.after.toFixed(2)} after; ${out.counts.join(" ")}; turned ${out.turned.map((t) => t.toFixed(2)).join(" ")}`);
-    return out;
+    return { ...out, count: tracks.length };
 }
 
 type ShadeOptions = Omit<ReliefOptions, "unit" | "pattern" | "calm" | "anchor"> & { times: number; even: number; depth?: DepthFit & { edge: number } };
@@ -209,7 +223,7 @@ function toldOf(loops: Loops, mesh: Mesh, list: readonly Sized[], reach = 4): Fl
 }
 
 /** The surface's fine relief, from how light and dark the photos are on it. */
-export function relieved(loops: Loops, mesh: Mesh, photos: readonly FormPhoto[], tell: Tell): Mesh {
+export function relieved(loops: Loops, mesh: Mesh, photos: readonly FormPhoto[], tell: Tell): { mesh: Mesh; sure: Float64Array } {
     const half = all(photos, 2, 2.4), shade = (sigma: number, options: ShadeOptions) => { mesh = shaded(loops, mesh, photos.map((p) => litOf(p, sigma)), half, options); };
     let sure = toldOf(loops, mesh, half);
     const steps = 16;
@@ -221,21 +235,27 @@ export function relieved(loops: Loops, mesh: Mesh, photos: readonly FormPhoto[],
     mesh = { ...mesh, at: smoothed(mesh.at, ringOf(mesh), 2) };
     shade(1, { times: 3, even: 0, broad: 130, stiff: 0.25, hold: 0.004, most: 3, told: { sure, steps: steps * 4 }, depth: { reach: 3, step: 0.5, radius: 5, small: 0.02, large: 0.35, edge: 3, strict: true } });
     tell("fine relief", mesh);
-    return mesh;
+    return { mesh, sure };
 }
 
-export async function formOf({ photos: given, marks = [], start, exact = false, shared = true, tell: say = () => {} }: FormOptions): Promise<Form> {
-    const loops = await Loops.load();
+export async function formOf({ photos: given, marks = [], start, body: only = false, exact = false, shared = true, tell: say = () => {} }: FormOptions): Promise<Form> {
+    const loops = await Loops.load(), { middle, size } = placeOf(given), matched = pairs(given.map((p) => p.lens), middle).some((list) => list.length > 0);
     let photos = given;
     const tell: Tell = (what, now) => say(what, now, photos.map((p) => p.lens));
-    const body = (from?: Mesh) => (from ? moved(loops, from, all(photos, 4, 1.8), tell) : bodyOf(loops, all(photos, 4, 1.8), tell));
-    let mesh = body(start && renewed({ mesh: start, cell: 6 * unitOf(photos, placeOf(photos).middle) }));
-    const cameras = photos.length > 1 && !exact ? camerasOf(mesh, photos, marks, shared, tell) : null;
+    // A quarter of the photos' size, unless the thing is small in them.
+    const across = size / unitOf(given, middle), coarse = across > 600 ? 4 : across > 300 ? 2 : 1;
+    const body = (from?: Mesh) => (from ? moved(loops, from, all(photos, coarse, 1.8), tell) : bodyOf(loops, all(photos, coarse, 1.8), tell));
+    let mesh = body(start && renewed({ mesh: start, cell: Math.min(6 * unitOf(photos, middle), size / 160) }));
+    const done = (cameras: Form["cameras"], sure: Float64Array = new Float64Array(mesh.at.length / 3)): Form => ({ mesh, lenses: photos.map((p) => p.lens), cameras, sure, matched });
+    if (only || !matched) return done(null);
+    const cameras = exact ? null : camerasOf(mesh, photos, marks, shared, tell);
     if (cameras) {
         photos = photos.map((p, v) => ({ ...p, lens: cameras.lenses[v] }));
         mesh = body(start && mesh);
     }
     mesh = surfaced(loops, mesh, photos, tell, start !== undefined);
-    if (photos.every((p) => p.rgba)) mesh = relieved(loops, mesh, photos, tell);
-    return { mesh, lenses: photos.map((p) => p.lens), cameras };
+    if (!photos.every((p) => p.rgba)) return done(cameras, toldOf(loops, mesh, all(photos, 2, 2.4)));
+    const { mesh: fine, sure } = relieved(loops, mesh, photos, tell);
+    mesh = fine;
+    return done(cameras, sure);
 }

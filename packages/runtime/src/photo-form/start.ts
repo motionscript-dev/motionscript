@@ -1,3 +1,4 @@
+import { solveLinear } from "../stage3d/mask-geometry";
 import { normalsOf, type Mesh } from "./mesh";
 
 /** `fine` moved as `before` was moved to become `after`: along `before`'s normals, a mean of what its vertices near by did. `reach` is about how far apart those are. */
@@ -24,4 +25,34 @@ export function carried(fine: Mesh, before: Mesh, after: Mesh, reach: number): M
         if (sum > 1e-6 && all !== 0) { at[p] += dx / sum; at[p + 1] += dy / sum; at[p + 2] += dz / sum; }
     }
     return { at, index: fine.index };
+}
+
+/** `mesh` shifted, turned and stretched as one to where the outlines are: `pulls` says how far each vertex on the rim is from them, along its normal. Bending is left to what comes after. */
+export function placed(mesh: Mesh, middle: readonly number[], size: number, times: number, pulls: (mesh: Mesh, normal: Float64Array) => { pull: Float64Array; weight: Float64Array }): Mesh {
+    const at = mesh.at.slice(), n = at.length / 3;
+    for (let round = 0; round < times; round++) {
+        const now = { at, index: mesh.index }, normal = normalsOf(now), { pull, weight } = pulls(now, normal), rows: { row: number[]; pull: number }[] = [];
+        for (let i = 0; i < n; i++) {
+            if (!weight[i]) continue;
+            const row: number[] = [];
+            for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) row.push(normal[i * 3 + r] * (c < 3 ? (at[i * 3 + c] - middle[c]) / size : 1));
+            rows.push({ row, pull: pull[i] / size });
+        }
+        if (rows.length < 40) break;
+        const middling = rows.map((r) => Math.abs(r.pull)).sort((a, b) => a - b)[rows.length >> 1] + 1e-3, A = Array.from({ length: 12 }, () => new Array<number>(12).fill(0)), b = new Array<number>(12).fill(0);
+        for (const { row, pull: by } of rows) {
+            // A part the start lacks or has too much is not to drag the rest along.
+            const w = 1 / (1 + (by / (3 * middling)) ** 2) / rows.length;
+            for (let r = 0; r < 12; r++) { for (let c = 0; c < 12; c++) A[r][c] += w * row[r] * row[c]; b[r] += w * row[r] * by; }
+        }
+        // What the outlines don't settle stays: a stretch or shear sooner than a shift.
+        for (let r = 0; r < 12; r++) A[r][r] += r % 4 === 3 ? 1e-5 : 1e-3;
+        const by = solveLinear(A, b);
+        if (!by) break;
+        for (let i = 0; i < n; i++) {
+            const p = [0, 1, 2].map((c) => (at[i * 3 + c] - middle[c]) / size);
+            for (let r = 0; r < 3; r++) at[i * 3 + r] += size * (by[r * 4] * p[0] + by[r * 4 + 1] * p[1] + by[r * 4 + 2] * p[2] + by[r * 4 + 3]);
+        }
+    }
+    return { at, index: mesh.index };
 }

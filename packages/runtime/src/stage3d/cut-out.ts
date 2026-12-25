@@ -197,6 +197,9 @@ function coloursTell(colours: Float32Array, width: number, height: number, windo
     return Float32Array.from(sum, (value, q) => (weight[q] > 0 ? value / weight[q] : 0));
 }
 
+/** A mask as closed lines, no more than `off` pixels from its edge. */
+export const linesOfMask = (mask: SubjectMask, off = 0.75): [number, number][][] => ringsOf(mask).map((ring) => simplified(ring, off));
+
 /** Closed lines along the edges of a mask's pixels, without specks. */
 function ringsOf({ width, height, data }: SubjectMask): [number, number][][] {
     const on = (x: number, y: number) => x >= 0 && y >= 0 && x < width && y < height && data[y * width + x] !== 0;

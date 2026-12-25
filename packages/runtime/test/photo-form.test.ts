@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { sourceHash } from "../../renderer/scripts/embed-photo-wasm.mjs";
 import { bundle } from "../src/photo-form/bundle";
-import { bodyOf, formOf, moved, sized } from "../src/photo-form/form";
+import { bodyOf, formOf, moved, renewed, sized } from "../src/photo-form/form";
 import { matrixOf, type Lens } from "../src/photo-form/lens";
 import { Loops } from "../src/photo-form/loops";
 import { SOURCE_HASH } from "../src/photo-form/loops.wasm";
 import { normalsOf, type Mesh } from "../src/photo-form/mesh";
-import { tightened } from "../src/photo-form/outline";
+import { tightened, unlikeWall } from "../src/photo-form/outline";
+import { sightOf } from "../src/photo-form/raster";
 import { boundsOf, filled, surfaceOf, volumeOf } from "../src/photo-form/volume";
 import { dice, lensAt, offBy, photosOf, reachOfHead, reachOfStone, shaped } from "./photo-form.fixtures";
 
@@ -65,18 +66,34 @@ describe("form from photos", () => {
         expect(rises(to)).toBeGreaterThan(rises(start) * 0.7);
     }, 30_000);
 
-    it("tightens an outline drawn too wide, and leaves open what is dark beside a dark wall", () => {
-        const width = 1000, height = 800, roll = dice(3), data = new Uint8Array(width * height * 4);
-        const dark = (x: number, y: number) => x >= 588 && x < 600 && y >= 300 && y < 380;
-        for (let i = 0; i < width * height; i++) {
-            const x = i % width, y = (i - x) / width, tone = dark(x, y) ? 32 : x >= 300 && x < 600 && y >= 200 && y < 600 ? 190 : 62;
-            data.fill(tone + 6 * roll(), i * 4, i * 4 + 3);
-            data[i * 4 + 3] = 255;
-        }
-        const { inside, hidden } = tightened({ width, height, data }, [[[294, 194], [606, 194], [606, 606], [294, 606]]]), at = (x: number, y: number) => y * width + x;
-        for (const y of [250, 450, 550]) { expect(inside.data[at(604, y)]).toBe(0); expect(hidden?.data[at(604, y)] ?? 0).toBe(0); expect(inside.data[at(596, y)]).toBe(1); }
-        expect(Math.max(inside.data[at(594, 340)], hidden?.data[at(594, 340)] ?? 0)).toBe(1);
+    it("tightens an outline drawn too wide, and leaves open what was cut off and is not like the wall beside it", () => {
+        const width = 1000, height = 800, roll = dice(3), data = new Uint8Array(width * height * 4), at = (x: number, y: number) => y * width + x;
+        const dark = (x: number, y: number) => x >= 590 && x < 600 && y >= 300 && y < 380, box = (right: number, out = 0) => Uint8Array.from({ length: width * height }, (_, i) => Number(i % width >= 300 - out && i % width < right + out && i >= (200 - out) * width && i < (600 + out) * width));
+        const body = box(600);
+        for (let i = 0; i < width * height; i++) data.set([0, 1, 2, 3].map((c) => (c === 3 ? 255 : (dark(i % width, Math.floor(i / width)) ? 38 : body[i] ? 190 : 62) + 3 * roll())), i * 4);
+        const { inside } = tightened({ width, height, data }, [[[294, 194], [606, 194], [606, 606], [294, 606]]]);
+        for (const y of [250, 450, 550]) { expect(inside.data[at(604, y)]).toBe(0); expect(inside.data[at(596, y)]).toBe(1); }
+        // As it comes out where the thing is as dark as the wall is further off.
+        const eaten = box(600).map((v, i) => (v && !dark(i % width, Math.floor(i / width)) ? 1 : 0)), open = unlikeWall({ width, height, data }, eaten, box(600, 6));
+        expect(open[at(596, 340)]).toBe(1);
+        for (const y of [250, 450, 550]) expect(open[at(604, y)]).toBe(0);
     });
+
+    it("moves a block that is off as a whole to the outlines, no further out on one side than on the other", async () => {
+        const photos = [0, 1].map((side) => {
+            const lens: Lens = { width: 400, height: 300, eye: side ? [12, 0, 0] : [0, 0, 12], forward: side ? [-1, 0, 0] : [0, 0, -1], right: side ? [0, 0, -1] : [1, 0, 0], up: [0, 1, 0], focal: 600, cx: 200, cy: 150 };
+            const data = Float32Array.from({ length: 400 * 300 }, (_, i) => Number(Math.abs((i % 400) - 199.5) < (side ? 25 : 50) && Math.abs(Math.floor(i / 400) - 149.5) < 50)), inside = { width: 400, height: 300, data };
+            return sized({ name: String(side), lens, inside, gray: inside, hidden: null }, 1, 1.8);
+        });
+        const fit = (mesh: Mesh) => photos.map(({ lens, inside }) => {
+            const { depth } = sightOf(mesh, lens), count = (is: (a: boolean, b: boolean) => boolean) => depth.reduce((s, d, i) => s + Number(is(d < Infinity, inside.data[i] > 0.5)), 0);
+            return count((a, b) => a && b) / count((a, b) => a || b);
+        });
+        const block = renewed({ mesh: shaped((x, y, z) => Math.hypot(x, y, z) * Math.min(0.75 / Math.abs(x), 0.75 / Math.abs(y), 0.4 / Math.abs(z)), 0.02), cell: 0.02 });
+        const start = { at: block.at.map((v, i) => v * 1.4 + (i % 3 === 0 ? 0.04 : 0)), index: block.index };
+        expect(Math.max(...fit(start))).toBeLessThan(0.93);
+        expect(Math.min(...fit(moved(await Loops.load(), start, photos, () => {})))).toBeGreaterThan(0.96);
+    }, 60_000);
 
     // MEASURE=1 vitest run test/photo-form.test.ts : minutes, and prints how far every step is from the truth.
     it.runIf(process.env.MEASURE)("is measured on known forms", async () => {

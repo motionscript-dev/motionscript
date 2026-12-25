@@ -39,7 +39,8 @@ A browser without WebGPU cannot draw: every entry that draws rejects with
   server's does. `reviewStage3D` and `compareStage3D` make the CLI's review and
   comparison sheets of it, `solveStagePhotos3D` finds the cameras of photos, and
   `closeUp` enlarges a part of one under a grid of its pixels, to mark points by,
-  and `wrapStage3D` lays them on the model.
+  `formOfPhotos3D` finds a thing's form in them, and `wrapStage3D` lays them on the
+  model.
 - **Concat**: `concatVideoSegments` joins separately encoded MP4 (or WebM)
   segments into one file of the same container without re-encoding, so an export can be split across workers. A segment is
   `exportVideo({ frames: { start, end } })` (or `session.export({ frames })`):

@@ -29,13 +29,14 @@ export function edgePulls(mesh: Mesh, normal: Float64Array, photos: readonly Siz
             if (long < 0.6) continue;
             u /= long; w /= long;
             const within = mask[i] > 0.5, way = within ? 1 : -1;
-            for (let s = 0; s < reach; s += 0.5) {
-                const a = Math.round(x + u * s * way), b = Math.round(y + w * s * way);
+            for (let s = 0.25; s < reach; s += 0.5) {
+                const a = Math.floor(x + 0.5 + u * s * way), b = Math.floor(y + 0.5 + w * s * way);
                 if (a < 1 || b < 1 || a >= W - 1 || b >= H - 1) break;
                 const j = b * W + a;
                 if (hidden && hidden.data[j] > 0) break;
                 if (mask[j] > 0.5 === within) continue;
-                votes[near] += ((s * way - 0.5 * way) * p[near * 3 + 2]) / lens.focal;
+                // The rim itself is half a pixel out from the middle of its last one.
+                votes[near] += (((s - 0.25) * way - 0.5) * p[near * 3 + 2]) / lens.focal;
                 weight[near]++;
                 break;
             }

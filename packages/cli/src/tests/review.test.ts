@@ -8,7 +8,7 @@ import { probeEnvironment } from '@motionscript/server/doctor';
 import { main } from '../cli.js';
 import { pixelOf } from './png.js';
 
-/** `review`, `camera`, `compare` and `wrap`, as an agent runs them. The pictures need a GPU adapter. */
+/** `review`, `camera`, `compare`, `form` and `wrap`, as an agent runs them. The pictures need a GPU adapter. */
 
 const SOFTWARE = process.platform !== 'darwin' ? ['--software'] : [];
 let dir: string;
@@ -325,6 +325,64 @@ describe('compare', () => {
         if (!canRender) context.skip();
         expect((await run('compare', '--reference', reference, '--hide', 'block,tower,ground', ...SOFTWARE)).json.error).toMatchObject({ code: 'NOTHING_TO_SHOW', message: expect.stringContaining('`hide`') });
         expect(await refusal('--reference', reference, '--at', '99s', ...SOFTWARE)).toBe('INVALID_OPTION');
+    });
+});
+
+describe('form', () => {
+    /** A block 2 wide, 2 high and 1 deep, dark on light, square-on from the front and from its right side. */
+    function photos(second = { x: 12, y: 0, z: 0 }): void {
+        const taken = (name: string, half: number, position: object) => {
+            const data = new Uint8Array(400 * 300 * 4);
+            for (let i = 0; i < 400 * 300; i++) data.set(Math.abs((i % 400) - 199.5) < half && Math.abs(Math.floor(i / 400) - 149.5) < 50 ? [90, 70, 60, 255] : [220, 220, 215, 255], i * 4);
+            fs.writeFileSync(path.join(dir, `${name}.png`), encodePng(data, 400, 300));
+            const edge = half + 3;
+            return { photo: { name, file: `${name}.png`, outline: [[[200 - edge, 97], [200 + edge, 97], [200 + edge, 203], [200 - edge, 203]]] }, camera: { photo: name, size: { width: 400, height: 300 }, camera: { type: 'perspective', position, lookAt: { x: 0, y: 0, z: 0 }, fov: 28 }, within: { direction: 0.1, distance: 0.01 }, stage: { distance: 12 } } };
+        };
+        const both = [taken('front', 50, { x: 0, y: 0, z: 12 }), taken('side', 25, second)];
+        write('block.camera.json', { photos: both.map((b) => b.photo), cameras: both.map((b) => b.camera) });
+    }
+
+    it('gives the body of what stands too far apart to measure, a model file and the cameras it belongs to', async (context) => {
+        photos();
+        const { json } = await run('form', '--camera', 'block.camera.json', '--triangles', '4000');
+        expect(json.error).toBeUndefined();
+        expect(json).toMatchObject({ compared: false, measured: 0, rest: 'guess', src: 'forms/block.glb', model: path.join(dir, 'public/forms/block.glb'), cameras: path.join(dir, 'block.form.camera.json') });
+        expect(json.bounds.max[0] - json.bounds.min[0]).toBeCloseTo(2, 0);
+        expect(json.bounds.max[2] - json.bounds.min[2]).toBeCloseTo(1, 0);
+        expect(fs.existsSync(json.sheet)).toBe(true);
+        const written = JSON.parse(fs.readFileSync(json.cameras, 'utf8'));
+        // Drawn 3 px too wide, and moved to the edge.
+        expect(Math.max(...written.photos[0].outline[0].map(([x]: number[]) => x))).toBeLessThan(252);
+        if (!canRender) context.skip();
+        // `wrap` takes both as they are.
+        write('formed.json', { ...stage(), tracks: [{ id: 't', duration: 1, clip: { kind: 'composition', duration: 1, commands: [], nodes: [
+            { id: 'stage', type: 'canvas3d', parentId: null, layerOrder: 0, props: { width: 400, height: 300, orbit: 90, elevation: 0, distance: 12, fov: 30 } },
+            { id: 'block', type: 'model3d', parentId: 'stage', layerOrder: 0, props: { src: json.src } },
+        ] } }] });
+        const wrapped = (await run('wrap', 'formed.json', '--camera', 'block.form.camera.json', '--name', 'formed', ...SOFTWARE)).json;
+        expect(wrapped.error).toBeUndefined();
+        expect(wrapped.lines).toEqual([expect.stringContaining('src: "wraps/formed/block.glb"')]);
+    }, 120_000);
+
+    it('begins with a component', async (context) => {
+        if (!canRender) context.skip();
+        photos();
+        fs.mkdirSync(path.join(dir, 'components', 'brick'), { recursive: true });
+        fs.writeFileSync(path.join(dir, 'components', 'brick', 'node.tsx'), `import { component3d, Graphics3D, Mat, Solid } from "@motionscript/sdk/v2";
+const brick = Solid.box({ width: 2.1, height: 2.1, depth: 1.1 });
+export default component3d({ key: "brick", render: (ctx) => { ctx.draw(new Graphics3D().shape(brick, { material: Mat.lit({ fill: "#ffffff" }) })); } });
+`);
+        const { json } = await run('form', '--camera', 'block.camera.json', '--start', 'brick', '--body', '--triangles', '4000', ...SOFTWARE);
+        expect(json.error).toBeUndefined();
+        expect(json.rest).toBe('start');
+        expect(json.photos.every((p: { overlap: number }) => p.overlap > 0.95)).toBe(true);
+    }, 120_000);
+
+    it('says what it needs', async () => {
+        expect((await run('form')).json.error).toMatchObject({ code: 'INVALID_OPTION', message: expect.stringContaining('cameras') });
+        photos();
+        expect((await run('form', '--camera', 'block.camera.json', '--start', 'gone.glb')).json.error.code).toBe('NO_FILE');
+        expect((await run('form', '--camera', 'block.camera.json', '--triangles', '3')).json.error.code).toBe('INVALID_OPTION');
     });
 });
 
