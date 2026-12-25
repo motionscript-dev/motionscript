@@ -18,6 +18,8 @@ export interface ReliefOptions {
     hold: number;
     /** Where depths and outlines put each vertex, which the relief may not leave as a whole: how much that counts, and from how many units off less. */
     anchor?: { pulls: readonly Pull[]; share: readonly number[]; far: number };
+    /** How well depths tell each vertex' place, 0 to 1, and over how many steps they do: what is broader than that stays as it was there. */
+    told?: { sure: Float64Array; steps: number };
     /** No relief higher than about this many units. */
     most: number;
     /** What a slope costs that light and dark ask for: more keeps streaks out where one photo sees a place, and flattens the rest a little. */
@@ -102,7 +104,7 @@ const rise = (a: number, b: number, x: number) => { const t = Math.min(1, Math.m
  * Bends the surface until its light and dark are the photos'. What several photos show alike though the light falls on it
  * differently is a pattern of the thing and no form, and so is what goes with its colour.
  */
-export function relief(loops: Loops, mesh: Mesh, ring: Ring, photos: readonly Lit[], { unit, broad, stiff, hold, anchor, most, calm, pattern }: ReliefOptions): Mesh {
+export function relief(loops: Loops, mesh: Mesh, ring: Ring, photos: readonly Lit[], { unit, broad, stiff, hold, anchor, told, most, calm, pattern }: ReliefOptions): Mesh {
     const n = mesh.at.length / 3, triangles = mesh.index.length / 3, normal = normalsOf(mesh), { at, index } = mesh;
     const views = lights(mesh, normal, photos, unit), b = new Float64Array(9);
     // How a triangle's slope goes with its corners' heights.
@@ -174,6 +176,10 @@ export function relief(loops: Loops, mesh: Mesh, ring: Ring, photos: readonly Li
             }
         });
         high = solved(loops, ring, keep, to, stiff, round ? 60 : 120, high, { index, cost: Q });
+    }
+    if (told) {
+        const { means: [low] } = knownAround(loops, ring, [high!], new Float64Array(n).fill(1), told.steps);
+        for (let i = 0; i < n; i++) high![i] -= told.sure[i] * low[i];
     }
     const out = at.slice(), along = units(eased(normal, 3, ring, 0.5));
     for (let i = 0; i < n; i++) { const h = most * Math.tanh(high![i] / most) * unit; for (let c = 0; c < 3; c++) out[i * 3 + c] += along[i * 3 + c] * h; }

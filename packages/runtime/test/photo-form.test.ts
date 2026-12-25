@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { sourceHash } from "../../renderer/scripts/embed-photo-wasm.mjs";
 import { bundle } from "../src/photo-form/bundle";
-import { bodyOf, formOf, sized } from "../src/photo-form/form";
+import { bodyOf, formOf, moved, sized } from "../src/photo-form/form";
 import { matrixOf, type Lens } from "../src/photo-form/lens";
 import { Loops } from "../src/photo-form/loops";
 import { SOURCE_HASH } from "../src/photo-form/loops.wasm";
-import { normalsOf } from "../src/photo-form/mesh";
+import { normalsOf, type Mesh } from "../src/photo-form/mesh";
+import { tightened } from "../src/photo-form/outline";
 import { boundsOf, filled, surfaceOf, volumeOf } from "../src/photo-form/volume";
 import { dice, lensAt, offBy, photosOf, reachOfHead, reachOfStone, shaped } from "./photo-form.fixtures";
 
@@ -51,6 +52,31 @@ describe("form from photos", () => {
         // A pixel of the photos as they are; the body is worked out at a quarter of that.
         expect(offBy(body, reachOfStone, 0.39, 0.00444).half).toBeLessThan(1.2);
     }, 30_000);
+
+    it("moves a form given to start with to the photos, and what none shows goes along as it is", async () => {
+        // Larger, without the stone's dents, and with a knob behind.
+        const knob = (x: number, y: number, z: number) => { const l = Math.hypot(x, y, z) || 1; return 0.12 * Math.exp((-z / l - 1) * 40); };
+        const start = shaped((x, y, z) => 0.66 + 0.18 * (y / (Math.hypot(x, y, z) || 1)) ** 2 + knob(x, y, z));
+        const photos = photosOf(shaped(reachOfStone), turned([0, 15, 30, 45])), to = moved(await Loops.load(), start, photos.map((p) => sized(p, 4, 1.8)), () => {});
+        expect(offBy(start, reachOfStone, 0.39, 0.00444).half).toBeGreaterThan(6);
+        expect(offBy(to, reachOfStone, 0.39, 0.00444).half).toBeLessThan(1.5);
+        const back = (mesh: Mesh, up: number) => { let far = 0; for (let i = 0; i < mesh.at.length; i += 3) { const [x, y, z] = mesh.at.subarray(i, i + 3); if (z < 0 && Math.hypot(x, y - up) < 0.06) far = Math.max(far, -z); } return far; };
+        const rises = (mesh: Mesh) => back(mesh, 0) - (back(mesh, 0.3) + back(mesh, -0.3)) / 2;
+        expect(rises(to)).toBeGreaterThan(rises(start) * 0.7);
+    }, 30_000);
+
+    it("tightens an outline drawn too wide, and leaves open what is dark beside a dark wall", () => {
+        const width = 1000, height = 800, roll = dice(3), data = new Uint8Array(width * height * 4);
+        const dark = (x: number, y: number) => x >= 588 && x < 600 && y >= 300 && y < 380;
+        for (let i = 0; i < width * height; i++) {
+            const x = i % width, y = (i - x) / width, tone = dark(x, y) ? 32 : x >= 300 && x < 600 && y >= 200 && y < 600 ? 190 : 62;
+            data.fill(tone + 6 * roll(), i * 4, i * 4 + 3);
+            data[i * 4 + 3] = 255;
+        }
+        const { inside, hidden } = tightened({ width, height, data }, [[[294, 194], [606, 194], [606, 606], [294, 606]]]), at = (x: number, y: number) => y * width + x;
+        for (const y of [250, 450, 550]) { expect(inside.data[at(604, y)]).toBe(0); expect(hidden?.data[at(604, y)] ?? 0).toBe(0); expect(inside.data[at(596, y)]).toBe(1); }
+        expect(Math.max(inside.data[at(594, 340)], hidden?.data[at(594, 340)] ?? 0)).toBe(1);
+    });
 
     // MEASURE=1 vitest run test/photo-form.test.ts : minutes, and prints how far every step is from the truth.
     it.runIf(process.env.MEASURE)("is measured on known forms", async () => {

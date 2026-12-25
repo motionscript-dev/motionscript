@@ -29,8 +29,8 @@ function turned(lens: Lens, r: readonly number[]): Lens {
 }
 
 /**
- * Cameras and spots moved together until every photo sees each spot where it was found. The cameras given hold where the
- * thing stands and how large it is: each may move, but it costs a little.
+ * Cameras and spots moved together until every photo sees each spot where it was found. Photos alone tell neither where a thing
+ * stands nor how large it is: the spots as given do.
  */
 export function bundle(given: readonly Lens[], spots: readonly Spot[], { shared, loose = 1 }: { shared: boolean; loose?: number }): Bundled {
     const n = given.length, size = n * 6 + (shared ? 1 : n), focalAt = (v: number) => n * 6 + (shared ? 0 : v);
@@ -111,7 +111,38 @@ export function bundle(given: readonly Lens[], spots: readonly Spot[], { shared,
         }
         if (!better) break;
     }
-    return { lenses, before, after: middling(lenses, at), counts: given.map((_, v) => spots.filter((s) => s.pixels[v] && s.within < 1).length), turned: lenses.map((l, v) => (Math.acos(Math.min(1, (dot(l.right, given[v].right) + dot(l.up, given[v].up) + dot(l.forward, given[v].forward) - 1) / 2)) * 180) / Math.PI) };
+    const after = middling(lenses, at);
+    lenses = settled(lenses, at, spots);
+    return { lenses, before, after, counts: given.map((_, v) => spots.filter((s) => s.pixels[v] && s.within < 1).length), turned: lenses.map((l, v) => (Math.acos(Math.min(1, (dot(l.right, given[v].right) + dot(l.up, given[v].up) + dot(l.forward, given[v].forward) - 1) / 2)) * 180) / Math.PI) };
+}
+
+/** The cameras turned, shifted and scaled as one, so that the spots they found lie on the places given. */
+function settled(lenses: readonly Lens[], at: readonly (readonly number[])[], spots: readonly Spot[]): Lens[] {
+    const middle = [0, 1, 2].map((c) => at.reduce((s, p) => s + p[c], 0) / at.length);
+    let axes = [[1, 0, 0], [0, 1, 0], [0, 0, 1]], size = 1, shift = [0, 0, 0];
+    const to = (p: readonly number[]) => { const d = p.map((v, c) => v - middle[c]); return [0, 1, 2].map((c) => middle[c] + shift[c] + size * dot(axes[c], d)); };
+    for (let round = 0; round < 20; round++) {
+        const now = at.map(to), off = now.map((p, i) => p.map((v, c) => spots[i].at[c] - v)), far = off.map((o) => Math.hypot(...o)), usual = 2 * [...far].sort((a, b) => a - b)[far.length >> 1] + 1e-9;
+        const A = new Float64Array(49), b = new Float64Array(7);
+        now.forEach((p, i) => {
+            const share = 1 / (1 + (far[i] / usual) ** 2) ** 2, d = p.map((v, c) => v - middle[c] - shift[c]);
+            for (let r = 0; r < 3; r++) {
+                const e = [0, 1, 2].map((c) => (c === r ? 1 : 0)), j = [...cross(d, e), ...e, d[r]];
+                for (let a = 0; a < 7; a++) { b[a] += share * j[a] * off[i][r]; for (let c = 0; c < 7; c++) A[a * 7 + c] += share * j[a] * j[c]; }
+            }
+        });
+        for (let i = 0; i < 7; i++) A[i * 8] += 1e-9;
+        const x = solved(A, b, 7);
+        if (!x) break;
+        const w = [...x.subarray(0, 3)], angle = Math.hypot(...w), k = w.map((v) => v / (angle || 1));
+        // The rows of the turn, each column of it turned further.
+        const columns = [0, 1, 2].map((c) => { const v = axes.map((row) => row[c]), s = cross(k, v), h = dot(k, v) * (1 - Math.cos(angle)); return v.map((q, i) => q * Math.cos(angle) + s[i] * Math.sin(angle) + k[i] * h); });
+        axes = [0, 1, 2].map((r) => columns.map((column) => column[r]));
+        size *= 1 + x[6];
+        shift = shift.map((v, c) => v + x[3 + c]);
+    }
+    const way = (v: readonly number[]) => axes.map((row) => dot(row, v)) as unknown as Triple;
+    return lenses.map((l) => ({ ...l, eye: to(l.eye) as unknown as Triple, right: way(l.right), up: way(l.up), forward: way(l.forward) }));
 }
 
 /** The place nearest to all its rays. */

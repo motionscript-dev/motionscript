@@ -9,7 +9,8 @@ import { finer, normalsOf, ringOf, smoothed, type Mesh } from "./mesh";
 import { blurred, halved, pattern, type Plane } from "./plane";
 import { sightOf } from "./raster";
 import { relief, type Lit, type ReliefOptions } from "./shade";
-import { faired } from "./solve";
+import { faired, knownAround } from "./solve";
+import { carried } from "./start";
 import { findTracks } from "./tracks";
 import { boundsOf, filled, softened, surfaceOf, volumeOf, type Volume } from "./volume";
 
@@ -88,8 +89,8 @@ export interface FormOptions {
     photos: readonly FormPhoto[];
     /** Places of the thing marked by hand, which hold the cameras beside what is matched. */
     marks?: readonly Spot[];
-    /** A closed form to start with, whole or in parts: what of it no photo shows stays, and it holds where photos leave doubt. */
-    rough?: Mesh;
+    /** A form to start with, closed or of closed parts, in the cameras' units: photos move it where they tell its place, and the rest goes along with what is around it. */
+    start?: Mesh;
     /** The cameras are exact, as those of a rendering are, and stay as given. */
     exact?: boolean;
     /** One lens took all photos. */
@@ -112,15 +113,14 @@ function rounds(loops: Loops, mesh: Mesh, list: readonly Sized[], middle: readon
 }
 
 /** The body: what the outlines and depths give, then the depths once more with what hides what known, and put together again. */
-export function bodyOf(loops: Loops, list: readonly Sized[], tell: Tell, rough?: Mesh): Mesh {
+export function bodyOf(loops: Loops, list: readonly Sized[], tell: Tell): Mesh {
     const { middle } = placeOf(list), first = firstDepths(loops, list), unit = unitOf(list, middle), pairing = near(list, middle), others = pairing.map((l) => l.map((o) => o.other)), thick = first.hull.cell * 4;
-    const given = rough ? filled(rough, { ...first.hull, data: new Float32Array(first.hull.data.length) }) : null;
-    let skin = skinOf(corrected(rounded(list, first.maps, first.sure, first.hull), first.hull, list, first.maps, first.sure, thick, given));
+    let skin = skinOf(corrected(rounded(list, first.maps, first.sure, first.hull), first.hull, list, first.maps, first.sure, thick));
     tell("body", skin);
     for (const reach of [16, 10]) {
         const maps = depthsNear(loops, list, pairing, list.map((p) => sightOf(skin, p.lens)), unit, { reach, step: 0.5, radius: 3, small: 0.02, large: 0.4 });
         const sure = checked(maps, list.map((p) => p.lens), others, unit * 4);
-        skin = skinOf(corrected(rounded(list, maps, sure, first.hull), first.hull, list, maps, sure, thick, given));
+        skin = skinOf(corrected(rounded(list, maps, sure, first.hull), first.hull, list, maps, sure, thick));
         tell("body again", skin);
     }
     // What no photo sees squarely keeps its broad form only.
@@ -130,6 +130,21 @@ export function bodyOf(loops: Loops, list: readonly Sized[], tell: Tell, rough?:
     skin = rounds(loops, skin, list, middle, [{ ...COARSE, stiff: 60, edge: 10 }, { ...COARSE, stiff: 30, edge: 8, reach: 5 }]);
     tell("coarse", skin);
     return skin;
+}
+
+/** A form given to start with, moved as a whole and in its large parts to where outlines and depths want it: what no photo shows goes along. */
+export function moved(loops: Loops, start: Mesh, list: readonly Sized[], tell: Tell): Mesh {
+    const { middle } = placeOf(list), unit = unitOf(list, middle), from = renewed({ mesh: start, cell: 3.3 * unit }), fit = { ...COARSE, strict: true };
+    const to = rounds(loops, from, list, middle, [{ ...fit, reach: 16, stiff: 400, edge: 24, far: 8 }, { ...fit, reach: 12, stiff: 150, edge: 16, far: 6 }, { ...fit, reach: 8, stiff: 60, edge: 10 }]);
+    const mesh = carried(start, from, to, 4 * unit);
+    tell("start moved", mesh);
+    return mesh;
+}
+
+/** The start's own small forms taken away where photos tell the surface well enough to put theirs: a face is not to keep another one's brows. */
+function cleared(loops: Loops, mesh: Mesh, list: readonly Sized[]): Mesh {
+    const sure = toldOf(loops, mesh, list, 14);
+    return { at: faired(loops, mesh.at, ringOf(mesh), sure.map((s) => 0.004 + 2 * (1 - Math.min(1, s)) ** 2), 200), index: mesh.index };
 }
 
 /** The cameras corrected by places of the body that several photos show; null when too few are found. */
@@ -154,18 +169,20 @@ function shaded(loops: Loops, mesh: Mesh, lit: readonly Lit[], list: readonly Si
     return mesh;
 }
 
-/** The body's surface moved to what the photos show of it, at half their size and then at all of it. */
-export function surfaced(loops: Loops, mesh: Mesh, photos: readonly FormPhoto[], tell: Tell, rough?: Mesh): Mesh {
+/** The body's surface moved to what the photos show of it, at half their size and then at all of it. A `whole` one keeps its parts and holes as they are. */
+export function surfaced(loops: Loops, mesh: Mesh, photos: readonly FormPhoto[], tell: Tell, whole = false): Mesh {
     const half = all(photos, 2, 2.4), { middle } = placeOf(half), unit = unitOf(half, middle), colored = photos.every((p) => p.rgba);
     /** Put together again from its own depths: parts come apart, and holes open, that moving it can't. */
     const again = (cell: number, step: DepthFit) => {
+        if (whole) return renewed({ mesh, cell: cell * 0.9 * unit });
         const pairing = near(half, middle), maps = depthsNear(loops, half, pairing, half.map((p) => sightOf(mesh, p.lens)), unit, step);
         const { min, max } = boundsOf(mesh.at), guess = softened(filled(mesh, volumeOf(min, max, cell * unit), 2), 1), hull = carved(half, { ...guess, data: new Float32Array(guess.data.length) }, half.map(edgeDistances));
-        return skinOf(corrected(guess, hull, half, maps, checked(maps, half.map((p) => p.lens), pairing.map((l) => l.map((o) => o.other)), unit * 3), unit * 14, rough ? filled(rough, { ...guess, data: new Float32Array(guess.data.length) }) : null), 0.8);
+        return skinOf(corrected(guess, hull, half, maps, checked(maps, half.map((p) => p.lens), pairing.map((l) => l.map((o) => o.other)), unit * 3), unit * 14), 0.8);
     };
     const lit = colored ? photos.map((p, v) => ({ ...litOf(p, 1.5, 2), lens: half[v].lens, inside: half[v].inside, hidden: half[v].hidden })) : null;
     const shade = (times: number, depth: DepthFit) => { if (lit) mesh = shaded(loops, mesh, lit, half, { times, even: 1, broad: 60, stiff: 0.6, hold: 0.0003, most: 8, depth: { ...depth, edge: 8 } }); };
-    mesh = again(3.9, { reach: 28, step: 1, radius: 4, small: 0.02, large: 0.4 });
+    if (whole) mesh = cleared(loops, mesh, half);
+    else mesh = again(3.9, { reach: 28, step: 1, radius: 4, small: 0.02, large: 0.4 });
     mesh = rounds(loops, mesh, half, middle, [{ reach: 14, step: 1, radius: 5, small: 0.03, large: 0.4, stiff: 30, far: 8, edge: 10, even: 8 }]);
     tell("half", mesh);
     shade(2, { reach: 12, step: 0.5, radius: 5, small: 0.02, large: 0.35, strict: true });
@@ -185,32 +202,40 @@ export function surfaced(loops: Loops, mesh: Mesh, photos: readonly FormPhoto[],
     return mesh;
 }
 
+/** How well two photos together tell each vertex' place, 0 to 1. */
+function toldOf(loops: Loops, mesh: Mesh, list: readonly Sized[], reach = 4): Float64Array {
+    const { middle } = placeOf(list), { depth: { weight } } = pullsOf(loops, mesh, normalsOf(mesh), list, near(list, middle), unitOf(list, middle), { reach, step: 0.5, radius: 5, small: 0.02, large: 0.35, edge: 0, strict: true });
+    return Float64Array.from(knownAround(loops, ringOf(mesh), [], weight.map((w) => Math.min(1, w * 1.5)), 10).weight);
+}
+
 /** The surface's fine relief, from how light and dark the photos are on it. */
 export function relieved(loops: Loops, mesh: Mesh, photos: readonly FormPhoto[], tell: Tell): Mesh {
     const half = all(photos, 2, 2.4), shade = (sigma: number, options: ShadeOptions) => { mesh = shaded(loops, mesh, photos.map((p) => litOf(p, sigma)), half, options); };
-    mesh = { ...mesh, at: smoothed(mesh.at, ringOf(mesh), 3) };
-    shade(3, { times: 2, even: 1, broad: 110, stiff: 0.6, hold: 0.0003, most: 12, depth: { reach: 8, step: 0.5, radius: 5, small: 0.02, large: 0.35, edge: 6, strict: true } });
+    let sure = toldOf(loops, mesh, half);
+    const steps = 16;
+    shade(3, { times: 2, even: 1, broad: 110, stiff: 0.6, hold: 0.0003, most: 12, told: { sure, steps }, depth: { reach: 8, step: 0.5, radius: 5, small: 0.02, large: 0.35, edge: 6, strict: true } });
     tell("broad relief", mesh);
-    shade(2, { times: 2, even: 1, broad: 60, stiff: 0.3, hold: 0.0003, most: 6, depth: { reach: 6, step: 0.5, radius: 5, small: 0.02, large: 0.35, edge: 5, strict: true } });
+    shade(2, { times: 2, even: 1, broad: 60, stiff: 0.3, hold: 0.0003, most: 6, told: { sure, steps }, depth: { reach: 6, step: 0.5, radius: 5, small: 0.02, large: 0.35, edge: 5, strict: true } });
     tell("relief", mesh);
-    mesh = finer(mesh).mesh;
+    ({ mesh, also: [sure] } = finer(mesh, sure));
     mesh = { ...mesh, at: smoothed(mesh.at, ringOf(mesh), 2) };
-    shade(1, { times: 3, even: 0, broad: 130, stiff: 0.25, hold: 0.004, most: 3 });
+    shade(1, { times: 3, even: 0, broad: 130, stiff: 0.25, hold: 0.004, most: 3, told: { sure, steps: steps * 4 }, depth: { reach: 3, step: 0.5, radius: 5, small: 0.02, large: 0.35, edge: 3, strict: true } });
     tell("fine relief", mesh);
     return mesh;
 }
 
-export async function formOf({ photos: given, marks = [], rough, exact = false, shared = true, tell: say = () => {} }: FormOptions): Promise<Form> {
+export async function formOf({ photos: given, marks = [], start, exact = false, shared = true, tell: say = () => {} }: FormOptions): Promise<Form> {
     const loops = await Loops.load();
     let photos = given;
     const tell: Tell = (what, now) => say(what, now, photos.map((p) => p.lens));
-    let mesh = bodyOf(loops, all(photos, 4, 1.8), tell, rough);
+    const body = (from?: Mesh) => (from ? moved(loops, from, all(photos, 4, 1.8), tell) : bodyOf(loops, all(photos, 4, 1.8), tell));
+    let mesh = body(start && renewed({ mesh: start, cell: 6 * unitOf(photos, placeOf(photos).middle) }));
     const cameras = photos.length > 1 && !exact ? camerasOf(mesh, photos, marks, shared, tell) : null;
     if (cameras) {
         photos = photos.map((p, v) => ({ ...p, lens: cameras.lenses[v] }));
-        mesh = bodyOf(loops, all(photos, 4, 1.8), tell, rough);
+        mesh = body(start && mesh);
     }
-    mesh = surfaced(loops, mesh, photos, tell, rough);
+    mesh = surfaced(loops, mesh, photos, tell, start !== undefined);
     if (photos.every((p) => p.rgba)) mesh = relieved(loops, mesh, photos, tell);
     return { mesh, lenses: photos.map((p) => p.lens), cameras };
 }

@@ -52,8 +52,11 @@ export function rounded(outlines: readonly Outline[], maps: readonly DepthMap[] 
     return out;
 }
 
-/** A guess of the body corrected by the depths found: nothing before them, something behind them, and nothing outside the outlines. What is `given` counts more than a photo alone. */
-export function corrected(guess: Volume, hull: Volume, outlines: readonly Outline[], maps: readonly DepthMap[], sure: readonly Float32Array[], thick: number, given: Volume | null = null): Volume {
+/** What the guess counts beside a photo's depth. */
+const TRUST = 0.35;
+
+/** A guess of the body corrected by the depths found: nothing before them, something behind them, and nothing outside the outlines. */
+export function corrected(guess: Volume, hull: Volume, outlines: readonly Outline[], maps: readonly DepthMap[], sure: readonly Float32Array[], thick: number): Volume {
     const { nx, ny, nz, origin, cell } = guess, data = new Float32Array(guess.data.length), all = data.slice();
     outlines.forEach(({ lens }, v) => {
         const m = matrixOf(lens), { depth, width, height } = maps[v], known = sure[v];
@@ -72,8 +75,7 @@ export function corrected(guess: Volume, hull: Volume, outlines: readonly Outlin
         }
     });
     for (let i = 0; i < data.length; i++) {
-        const own = given ? given.data[i] : 0, trust = 0.35 + 2 * own, full = Math.max(guess.data[i], own);
-        data[i] = Math.min(hull.data[i], 0.5 + (0.5 * (data[i] + trust * (2 * full - 1))) / (all[i] + trust));
+        data[i] = Math.min(hull.data[i], 0.5 + (0.5 * (data[i] + TRUST * (2 * guess.data[i] - 1))) / (all[i] + TRUST));
     }
     return { ...guess, data };
 }
