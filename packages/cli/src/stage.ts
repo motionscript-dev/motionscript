@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { givenCamera3D, Stage3DError, type GivenCamera3D, type StageHidden3D, type StageSubjectOptions3D } from '@motionscript/runtime';
+import { givenCamera3D, Stage3DError, type GivenCamera3D, type StageHidden3D, type Stage3D, type StageSubjectOptions3D } from '@motionscript/runtime';
 import { decodeImage, unpremultiply, type ServerStage3D, type StagePicture3D } from '@motionscript/server';
 import { checkDocument, formatCheck, tellLeftOut } from './commands/check.js';
 import { parseAt } from './commands/still.js';
@@ -8,8 +8,8 @@ import type { Context } from './context.js';
 import { CliError } from './output.js';
 import type { EngineSession } from './session.js';
 
-/** The 3D stage `--stage` (or `--component`) names at `--at`, open while `work` runs. */
-export async function withStage<T>(ctx: Context, session: EngineSession, work: (stage: ServerStage3D) => Promise<T>): Promise<T> {
+/** The 3D stage `--stage` (or `--component`) names at `--at`, open while `work` runs. `unsaid` picks the frame of a document where no `--at` does; the last else. */
+export async function withStage<T>(ctx: Context, session: EngineSession, work: (stage: ServerStage3D) => Promise<T>, unsaid?: () => Promise<number | null>): Promise<T> {
     const { flags } = ctx.inv;
     const { engine, document, project } = session;
     if (typeof engine.withStage3D !== 'function') {
@@ -21,7 +21,7 @@ export async function withStage<T>(ctx: Context, session: EngineSession, work: (
     }
     await tellLeftOut(session);
     const fps = flags.component !== undefined ? 30 : (await engine.timeline({ document })).fps;
-    const ats = parseAt(flags.at ?? 'last', fps);
+    const chosen = flags.at === undefined && flags.component === undefined ? await unsaid?.() : null, ats = parseAt(flags.at ?? String(chosen ?? 'last'), fps);
     if (ats.length !== 1) throw new CliError('--at takes one frame here: first, mid, last, a frame or a time like 2.5s.', undefined, 'INVALID_OPTION');
     let { frame } = ats[0];
     if (frame === 'mid') frame = flags.component !== undefined ? 15 : Math.floor((await engine.timeline({ document })).totalFrames / 2);
@@ -32,6 +32,17 @@ export async function withStage<T>(ctx: Context, session: EngineSession, work: (
         }
         return work(stage);
     });
+}
+
+/** Which moment of the clip was looked at, for a document whose last one shows something else. */
+export async function momentOf({ engine, document }: EngineSession, { frame }: Stage3D): Promise<{ time: number; track: string | null; text: string }> {
+    const { fps, totalFrames, tracks } = await engine.timeline({ document }), shown = tracks.filter(({ kind }) => kind !== 'audio');
+    const on = shown.filter(({ start, end }) => frame >= start && frame < end).map(({ id }) => id), others = shown.filter(({ id }) => !on.includes(id)).map(({ id }) => id);
+    const time = Number((frame / fps).toFixed(3)), quoted = (ids: readonly string[]) => ids.map((id) => `"${id}"`).join(', ');
+    return {
+        time, track: on[0] ?? null,
+        text: `Frame ${frame} of ${totalFrames}, at ${time} s${on.length > 0 ? `, in track ${quoted(on)}` : ''}.${others.length > 0 ? ` Not shown then: ${quoted(others)}; --at names another moment.` : ''}`,
+    };
 }
 
 /** `--node`, `--hide` and `--backdrop`. */

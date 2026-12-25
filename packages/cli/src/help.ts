@@ -115,7 +115,8 @@ in a copy of the file, its normal picture kept. A part keeps its own roughness, 
 emission. Glass, polished metal and what else is smooth enough to mirror are left out, as photos
 of them show the room; --only and --skip name parts or nodes. --size <longest side, 4096>,
 --relief <height of light over dark, for bark and stone>, --photo a,b; --stage, --component,
---at, --node, --hide, --scale as for review; --out sheet.png`,
+--node, --hide, --scale as for review; --at <moment> whose light the brightness is measured in, by
+itself the shot whose light is nearest the photos'; --out sheet.png`,
         examples: ['motionscript wrap --component stump --camera points.camera.json', 'motionscript wrap scene.json --camera points.camera.json --skip window,door'],
     },
     themes: {

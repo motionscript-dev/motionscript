@@ -1,14 +1,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { checkCompareOptions3D, compareStage3D, type Stage3D } from '@motionscript/runtime';
+import { checkCompareOptions3D, compareStage3D } from '@motionscript/runtime';
 import { encodePng } from '@motionscript/server';
 import { numberFlag, regionFlag } from '../args.js';
 import type { Context } from '../context.js';
 import { drawn } from '../drawn.js';
 import { CliError, type Outcome } from '../output.js';
 import { readPhotos } from '../photos.js';
-import { withEngine, type EngineSession } from '../session.js';
-import { subjectFlags, withStage } from '../stage.js';
+import { withEngine } from '../session.js';
+import { momentOf, subjectFlags, withStage } from '../stage.js';
 
 const USAGE = 'motionscript compare video.json --reference photo.jpg [--mask mask.png] [--camera points.camera.json]';
 
@@ -40,15 +40,4 @@ export async function compare(ctx: Context): Promise<Outcome> {
             text: [...files.map(({ file }) => file), ...(moment ? [moment.text] : []), ...text].join('\n'),
         });
     }), { withoutDocument: flags.component !== undefined });
-}
-
-/** Which moment of the clip was compared, for a document whose last one shows something else. */
-async function momentOf({ engine, document }: EngineSession, { frame }: Stage3D): Promise<{ time: number; track: string | null; text: string }> {
-    const { fps, totalFrames, tracks } = await engine.timeline({ document }), shown = tracks.filter(({ kind }) => kind !== 'audio');
-    const on = shown.filter(({ start, end }) => frame >= start && frame < end).map(({ id }) => id), others = shown.filter(({ id }) => !on.includes(id)).map(({ id }) => id);
-    const time = Number((frame / fps).toFixed(3)), quoted = (ids: readonly string[]) => ids.map((id) => `"${id}"`).join(', ');
-    return {
-        time, track: on[0] ?? null,
-        text: `Frame ${frame} of ${totalFrames}, at ${time} s${on.length > 0 ? `, in track ${quoted(on)}` : ''}.${others.length > 0 ? ` Not shown then: ${quoted(others)}; --at names another moment.` : ''}`,
-    };
 }

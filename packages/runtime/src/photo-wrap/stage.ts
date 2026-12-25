@@ -6,7 +6,7 @@ import { cutPicture, drawRegion, seenIn, viewOf, type Region3D } from "../stage3
 import { composeSheet, resizePicture } from "../stage3d/sheet";
 import type { Stage3D, StagePicture3D } from "../stage3d/stage";
 import { describePart3D, round, stageSubject3D, subjectNotes3D } from "../stage3d/subject";
-import type { StageWrap3D, StageWrapOptions3D } from "../stage3d/wrap";
+import type { StageBrightness3D, StageBrightnessOptions3D, StageWrap3D, StageWrapOptions3D } from "../stage3d/wrap";
 import { middleOf } from "./light";
 import { toLinear, toSrgb, type WrapPhoto } from "./look";
 import type { WrapPiece } from "./surface";
@@ -57,8 +57,9 @@ export async function wrapStage(stage: Stage3D, options: StageWrapOptions3D): Pr
     const views = photos.map((photo) => viewOf(photo.camera!, photo.reference));
     const by = await brightnessOf(stage, subject.omit, views, photos.map(photoOf), (factor) => { brightness = factor; return materials(colours); });
     // Two parts in a hundred nobody sees.
-    brightness = by === null || by > DIM || Math.abs(Math.log(by)) < 0.03 ? 1 : round(by, 2);
-    if (by !== null && by > DIM) notes.push("This stage is much dimmer at this time than the photos, so the colours were left as they are and look dark in it. For a scene of the evening that is right; else set the lights, or take a brighter time.");
+    const dim = by !== null && by > DIM;
+    brightness = by === null || dim || Math.abs(Math.log(by)) < 0.03 ? 1 : round(by, 2);
+    if (dim) notes.push("This stage is much dimmer at this time than the photos, so the colours were left as they are and look dark in it. For a scene of the evening that is right; else set the lights, or lay the photos on at a brighter moment.");
     if (brightness !== 1) for (const picture of colours.flat.values()) lighten(picture, brightness);
 
     // The first photo, and the one from the side most unlike it.
@@ -86,7 +87,7 @@ export async function wrapStage(stage: Stage3D, options: StageWrapOptions3D): Pr
     const laid = meshes.map((mesh) => ({ mesh, names: [...mesh.take.keys()].filter((name) => !wrap.flat.has(mesh.piece.get(name)!)) })).filter(({ names }) => names.length > 0);
     const report = {
         stage: stage.id, frame: stage.frame, size: { width: largest.width, height: largest.height }, unseen: round(wrap.unseen), slanted: round(wrap.slanted),
-        texel: round(wrap.texel, 6), finest: round(wrap.finest, 6), light: wrap.light && { taken: round(wrap.light.taken, 2), uneven: round(wrap.light.uneven), explained: round(wrap.light.explained), error: round(wrap.light.error), each: wrap.light.each }, brightness, disputed: { ...wrap.disputed, share: round(wrap.disputed.share) }, shaded: { ...wrap.shaded, share: round(wrap.shaded.share) },
+        texel: round(wrap.texel, 6), finest: round(wrap.finest, 6), light: wrap.light && { taken: round(wrap.light.taken, 2), uneven: round(wrap.light.uneven), explained: round(wrap.light.explained), error: round(wrap.light.error), each: wrap.light.each }, brightness, dim, disputed: { ...wrap.disputed, share: round(wrap.disputed.share) }, shaded: { ...wrap.shaded, share: round(wrap.shaded.share) },
         gains: wrap.gains.map(({ photo, gain }) => ({ photo, gain: gain.map((v) => round(v)) as [number, number, number] })),
         parts: wrap.parts.map((part) => ({ ...part, area: round(part.area, 6), unseen: round(part.unseen) })),
         meshes: laid.map(({ mesh, names }) => ({
@@ -117,19 +118,48 @@ async function brightnessOf(stage: Stage3D, omit: readonly number[], views: Retu
     // What differs between the two is only a number, so the pictures go to the GPU once.
     const looks = [materials(1), materials(STEP)];
     for (const [i, { picture, mask, hidden }] of photos.entries()) {
-        const region = around(stage, omit, views[i], picture), fit = Math.min(1, 320 / Math.max(region.width, region.height)), size = { width: Math.max(1, Math.round(region.width * fit)), height: Math.max(1, Math.round(region.height * fit)) };
+        const { region, size, photo, counts } = smallOf(stage, omit, views[i], { picture, mask, hidden });
         const drawn = (look: number) => drawRegion(stage, views[i], region, size, { look: "real", plain: true, omit, materials: looks[look] });
-        const photo = resizePicture(cutPicture(picture, region), size.width, size.height), one = await drawn(0), two = await drawn(1);
-        for (let y = 0; y < size.height; y++) for (let x = 0; x < size.width; x++) {
-            const at = Math.min(picture.height - 1, region.y + Math.floor((y + 0.5) / fit)) * picture.width + Math.min(picture.width - 1, region.x + Math.floor((x + 0.5) / fit)), o = (y * size.width + x) * 4;
-            if ((mask && !mask.data[at]) || hidden?.data[at]) continue;
-            const [is, brighter, shown] = [one, two, photo].map(({ data }) => Math.log(Math.max(0.002, luminance(data, o))));
+        const one = await drawn(0), two = await drawn(1);
+        for (let p = 0; p < size.width * size.height; p++) {
+            if (!counts(p)) continue;
+            const [is, brighter, shown] = [one, two, photo].map(({ data }) => Math.log(Math.max(0.002, luminance(data, p * 4))));
             // Only what the photos were laid on answers to it, and what the screen can still show brighter.
             const answer = (brighter - is) / Math.log(STEP);
             if (answer > 0.35) wanted.push((shown - is) / answer);
         }
     }
     return wanted.length < 400 ? null : Math.min(4, Math.max(0.25, Math.exp(middleOf(wanted))));
+}
+
+const GREY = "#a0a0a0", GREY_BYTES = [160, 160, 160];
+
+/** Seen on a plain grey model, as its own paint, which nobody knows to be right, would pass for light. */
+export async function stageDimness(stage: Stage3D, options: StageBrightnessOptions3D): Promise<StageBrightness3D | null> {
+    const subject = stageSubject3D(stage, options), seen: number[] = [];
+    const plain = new Map(subject.parts.map((part) => [part.op, { material: Mat.lit({ fill: GREY, roughness: 1 }), parts: {} }]));
+    for (const { picture, view, mask, hidden } of options.photos.map(photoOf)) {
+        const { region, size, counts } = smallOf(stage, subject.omit, view, { picture, mask, hidden });
+        const { data } = await drawRegion(stage, view, region, size, { look: "real", plain: true, omit: subject.omit, materials: plain });
+        for (let i = 0; i < size.width * size.height; i++) {
+            if (counts(i)) seen.push(luminance(data, i * 4));
+        }
+    }
+    if (seen.length < 400) return null;
+    // What is well lit, as `light.ts` takes it of a photo: the middle of the second fifth from the brightest.
+    const lit = seen.sort((a, b) => a - b)[Math.floor(seen.length * 0.7)];
+    return { brightness: round(luminance(GREY_BYTES, 0) / Math.max(0.002, lit)), bounds: subject.bounds };
+}
+
+/** What a photo shows of the model, small, and which of its pixels show the model. */
+function smallOf(stage: Stage3D, omit: readonly number[], view: ReturnType<typeof viewOf>, { picture, mask, hidden }: Pick<WrapPhoto, "picture" | "mask" | "hidden">) {
+    const region = around(stage, omit, view, picture), fit = Math.min(1, 320 / Math.max(region.width, region.height)), size = { width: Math.max(1, Math.round(region.width * fit)), height: Math.max(1, Math.round(region.height * fit)) };
+    const counts = (i: number) => {
+        const x = i % size.width, y = Math.floor(i / size.width);
+        const at = Math.min(picture.height - 1, region.y + Math.floor((y + 0.5) / fit)) * picture.width + Math.min(picture.width - 1, region.x + Math.floor((x + 0.5) / fit));
+        return !((mask && !mask.data[at]) || hidden?.data[at]);
+    };
+    return { region, size, counts, photo: resizePicture(cutPicture(picture, region), size.width, size.height) };
 }
 
 const luminance = (data: ArrayLike<number>, o: number) => 0.2126 * toLinear(data[o]) + 0.7152 * toLinear(data[o + 1]) + 0.0722 * toLinear(data[o + 2]);
@@ -149,7 +179,7 @@ const PHOTOGRAPHED = { fill: "#ffffff", vertexColors: false } as const;
 type Parts = ReturnType<typeof stageSubject3D>["parts"];
 
 function piecesOf(stage: Stage3D, parts: Parts, { only = [], skip = [] }: StageWrapOptions3D, notes: string[]): { pieces: WrapPiece[]; meshes: Mesh[] } {
-    const pieces: WrapPiece[] = [], meshes: Mesh[] = [], known = new Set<string>(), several: string[] = [], shiny: string[] = [], moved: string[] = [], files = new Set<string>();
+    const pieces: WrapPiece[] = [], meshes: Mesh[] = [], plain: string[] = [], known = new Set<string>(), several: string[] = [], shiny: string[] = [], moved: string[] = [], files = new Set<string>();
     for (const part of parts) {
         const made = stage.geometry(part.op), name = describePart3D(part).node;
         part.nodes.forEach((id) => known.add(id));
@@ -190,7 +220,11 @@ function piecesOf(stage: Stage3D, parts: Parts, { only = [], skip = [] }: StageW
             named.forEach((key) => known.add(key));
             if (single) for (const key of all) {
                 const own = made.parts[key] ? partMaterial3D(made.material, made.parts[key]) : made.material;
-                if (takes(key, own)) { mesh.take.set(key, own); mesh.piece.set(key, pieces.length); } else if (key !== "") mesh.left.push(key);
+                if (!takes(key, own)) { if (key !== "") mesh.left.push(key); continue; }
+                const without = withoutTheWholes(own, made.parts[key]);
+                if (without !== own) plain.push(key);
+                mesh.take.set(key, without);
+                mesh.piece.set(key, pieces.length);
             }
             for (const world of made.worlds) pieces.push({ name, position, normal, index, parts: runs, world, take: mesh.take.size > 0 ? new Set(mesh.take.keys()) : null });
         }
@@ -203,8 +237,16 @@ function piecesOf(stage: Stage3D, parts: Parts, { only = [], skip = [] }: StageW
     if (meshes.length === 0) throw new Stage3DError("Nothing of the model is left to lay the photos on.", "NOTHING_TO_SHOW", "Skip less. Solids, raw geometry and model files can take photos, but not what bones move, points or lines.");
     if (shiny.length > 0) notes.push(`Left as they are: ${[...new Set(shiny)].join(", ")}, which let light through or are so smooth that they mirror, so a photo of them shows what is around them. \`only\` lays the photos on them all the same.`);
     if (moved.length > 0) notes.push(`Left as they are: ${[...new Set(moved)].join(", ")}: what bones move, or what is copied in the file, has no one place to lay a photo on.`);
+    if (plain.length > 0) notes.push(`${[...new Set(plain)].join(", ")} had the maps and relief of the whole model only because ${plain.length > 1 ? "they say" : "it says"} none of ${plain.length > 1 ? "their" : "its"} own, and ${plain.length > 1 ? "go" : "goes"} without. Add \`maps\` and \`relief\` where you want them.`);
     if (several.length > 0) notes.push(`Left as they are: ${[...new Set(several)].join(", ")}, one mesh drawn in several places, which cannot each look different.`);
     return { pieces, meshes };
+}
+
+/** `own`, a part's material laid over the whole's, without the maps and relief it has from there: wrinkles of a skin are not those of its nails. */
+function withoutTheWholes(own: Material3D, said: Material3D | undefined): Material3D {
+    if (!said || !isLitMaterial3D(own) || said.type !== undefined) return own;
+    const { maps: saidMaps, relief: saidRelief } = said as LitMaterial3D, { maps, relief: _, ...rest } = own;
+    return maps === undefined || saidMaps !== undefined || saidRelief !== undefined ? own : rest;
 }
 
 /** Several meshes in one space as one; its uvs only where all have them. */
