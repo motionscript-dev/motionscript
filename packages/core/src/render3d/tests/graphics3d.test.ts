@@ -318,8 +318,7 @@ describe('Texture3D discrimination', () => {
     });
 
     // A surface has no manifest asset, so the tracking pass must see "nothing to
-    // request" — `getImageMeta` throws for an unknown src, so leaking `undefined`
-    // through here would break precomp outright.
+    // request", not a file called `undefined`.
     it('reports no asset source for data and surface textures', () => {
         expect(texture3DSource('/wood.png')).toBe('/wood.png');
         expect(texture3DSource(Tex.image('/wood.png'))).toBe('/wood.png');
@@ -341,9 +340,8 @@ describe('Texture3D discrimination', () => {
     it('declare3DResources skips a Graphics2D surface map and still finds image maps', () => {
         const requested: string[] = [];
         const assets = {
-            image: (src: string) => { requested.push(src); },
             subtree: () => { },
-            loader: () => { },
+            loader: (key: string) => { if (key.startsWith('3d:image:')) requested.push(key.slice('3d:image:'.length)); },
         } as unknown as AssetScope;
 
         const g3 = new Graphics3D()

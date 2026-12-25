@@ -40,6 +40,11 @@ export abstract class RenderContext3D {
 
     abstract end(): void;
 
+    /** Has `record` say what the node `id` draws. A context that can leaves nothing of one that throws, and tells of it, so the rest of the scene is drawn. @internal */
+    recorded(_id: string, record: () => void, _told: (error: unknown) => string): void {
+        record();
+    }
+
     abstract draw(graphics: Graphics3D): void;
 
     abstract light(light: LightData3D): void;

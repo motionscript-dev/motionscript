@@ -181,7 +181,7 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
     }
 
     override async prepare3D(look: Look3D): Promise<void> {
-        if (look.kind === "model") await this.loadFile3D("gltf", look.src).catch(() => {}); // Said by its own load.
+        if (look.kind === "model") await this.loadResource3D("gltf", look.src).catch(() => {}); // Said by its own load.
         const words = encodeLook3D(look, look.kind === "model" ? this.model(look.src) : null);
         this.looks3d.set(JSON.stringify(look), words);
         await Promise.all([...this.lookListeners].map((listener) => listener(words)));
@@ -219,16 +219,7 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
         this.images.set(key, { bitmap, bytes: new Uint8Array(0), width: bitmap.width, height: bitmap.height });
     }
 
-    /** A file that doesn't load leaves its scene without it, as a missing picture does: the renderer reports it where it would be drawn. */
     override async loadResource3D(kind: Canvas3DResourceKind, src: string): Promise<Disposer | void> {
-        try {
-            return await this.loadFile3D(kind, src);
-        } catch (cause) {
-            console.error(`[3D] ${src} did not load: ${cause instanceof Error ? cause.message : String(cause)}`);
-        }
-    }
-
-    private async loadFile3D(kind: Canvas3DResourceKind, src: string): Promise<Disposer | void> {
         const key = assetKey(src);
         if (kind === "gltf") {
             if (!this.models.has(key)) await once(this.imageLoads, `model:${key}`, () => this.readModel(src, key));

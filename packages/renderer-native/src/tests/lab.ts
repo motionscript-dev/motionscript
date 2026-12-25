@@ -10,7 +10,7 @@ process.env.MS_GPU_TIMERS = "1";
 const source = (path: string) => import(/* @vite-ignore */ new URL(`../../../renderer/web/src/${path}`, import.meta.url).href);
 const { WgpuBackend } = (await source("backend-wgpu.ts")) as { WgpuBackend: new () => { attach(renderer: unknown, memory: unknown, width: number, height: number): void; sync(doc: unknown): void; readPixels(): Promise<Uint8Array>; stats(): Record<string, number>; shaderIssues3d(): RenderIssue[] } };
 const { readGltf } = (await source("r3d/gltf.ts")) as { readGltf(file: Uint8Array, from: object): Promise<unknown> };
-const { WgpuRenderContext } = (await source("adapter/context.ts")) as { WgpuRenderContext: new (width: number, height: number, measure: () => { width: number; height: number }) => { readonly doc: unknown; execute(callback: () => void): void; draw(g: Graphics2D): void } };
+const { WgpuRenderContext } = (await source("adapter/context.ts")) as { WgpuRenderContext: new (width: number, height: number, measure: () => { width: number; height: number }) => { readonly doc: unknown; readonly images: Map<string, Loaded>; execute(callback: () => void): void; draw(g: Graphics2D): void } };
 
 export const adapter = (() => {
     try {
@@ -22,6 +22,8 @@ export const adapter = (() => {
 })();
 
 export type Rgb = [number, number, number];
+/** A picture file as a storage adapter holds it once it is decoded. */
+export interface Loaded { bitmap: { width: number; height: number; data: Uint8Array }; bytes: Uint8Array; width: number; height: number }
 export interface Panorama { width: number; height: number; data: Uint16Array; sun?: { direction: Rgb; color: Rgb } }
 
 export const SIZE = 96;
@@ -35,6 +37,11 @@ export const flat = (rgb: Rgb, sun?: Panorama["sun"]): Panorama => ({ width: 8, 
 export const picture = (size: number, of: (x: number, y: number) => readonly [number, number, number], more: Partial<DataTexture3D> = {}): DataTexture3D => ({
     width: size, height: size, wrapS: "repeat", wrapT: "repeat", ...more,
     data: Uint8Array.from(Array.from({ length: size * size }, (_, i) => [...of(i % size, Math.floor(i / size)), 255]).flat()),
+});
+
+/** A picture file of one colour (0-255). */
+export const loaded = (size: number, [r, g, b]: Rgb): Loaded => ({
+    bitmap: { width: size, height: size, data: Uint8Array.from({ length: size * size * 4 }, (_, i) => [r, g, b, 255][i % 4]!) }, bytes: new Uint8Array(0), width: size, height: size,
 });
 
 export const most = (a: Uint8Array, b: Uint8Array) => a.reduce((worst, v, i) => Math.max(worst, Math.abs(v - b[i]!)), 0);
@@ -105,7 +112,7 @@ export function lab(size = SIZE, page?: string) {
     };
     /** The passes the last frame ran; none where they can't be timed. */
     const passes = () => (ctx.doc as { images: Array<{ id: number; scene3d?: unknown }> }).images.flatMap((image) => (image.scene3d ? renderer.scene3d_times(image.id).map((p) => p.pass) : []));
-    return { draw, front, lit, passes, stats: () => backend.stats(), issues: () => backend.shaderIssues3d(), free: () => renderer.free() };
+    return { images: ctx.images, draw, front, lit, passes, stats: () => backend.stats(), issues: () => backend.shaderIssues3d(), free: () => renderer.free() };
 }
 
 /** Normals through pixel centres, over the side of the sphere that is seen. */

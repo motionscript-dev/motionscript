@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Graphics3D, Mat, Solid, type Geometry3D, type MaterialMaps3D } from "@motionscript/core";
-import { adapter, boards, lab, most, picture, SIZE } from "./lab.js";
+import { adapter, boards, lab, loaded, most, picture, SIZE, type Rgb } from "./lab.js";
 
 /** Pictures laid on a mesh by the size of a tile, however the mesh is made. */
 
@@ -170,6 +170,31 @@ describe.skipIf(!adapter)("a tile of half a metre", () => {
         const later: number[] = [];
         for (let i = 1; i <= 7; i++) later.push(await took(0.5 + i * 0.01));
         expect(later.sort((a, b) => a - b)[3]).toBeLessThan(first / 4);
+        one.free();
+    });
+});
+
+describe.skipIf(!adapter)("a picture file", () => {
+    const COLORS: Rgb[] = [[255, 0, 0], [0, 0, 255], [0, 255, 0]];
+    const mid = (px: Uint8Array) => [...px.subarray((SIZE / 2 * SIZE + SIZE / 2) * 4).subarray(0, 3)];
+    const card = (one: ReturnType<typeof lab>, src: string) => one.front(new Graphics3D().plane({ width: 2, height: 2, material: Mat.lit({ shading: "unlit", maps: { color: { src } } }) }));
+
+    // Image ids start over with each scene, so the next one's picture is uploaded as the last one's was.
+    it("is the scene's own, not the one a scene before it had, whatever their sizes", { timeout: 60_000 }, async () => {
+        for (const sizes of [[16, 32, 64], [32, 32, 32], [64, 32, 64]]) {
+            const one = lab();
+            sizes.forEach((size, i) => one.images.set(`${i}.png`, loaded(size, COLORS[i]!)));
+            for (const i of [0, 1, 2, 0]) expect(mid(await one.draw(card(one, `${i}.png`))), `${i} of ${sizes}`).toEqual(COLORS[i]);
+            one.free();
+        }
+    });
+
+    it("that is replaced by one of another size shows the new one", { timeout: 60_000 }, async () => {
+        const one = lab();
+        for (const [i, size] of [16, 32, 16].entries()) {
+            one.images.set("photo.png", loaded(size, COLORS[i]!));
+            expect(mid(await one.draw(card(one, "photo.png"))), `${size}`).toEqual(COLORS[i]);
+        }
         one.free();
     });
 });

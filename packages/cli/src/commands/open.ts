@@ -7,7 +7,7 @@ import { readLink, writeLink } from '../links.js';
 import { CliError, type Outcome } from '../output.js';
 import { editorsDir } from '../paths.js';
 import { withEngine } from '../session.js';
-import { checkDocument, formatCheck } from './check.js';
+import { checkDocument, formatCheck, type CheckIssue } from './check.js';
 
 /** What `--workspace` names: a workspace folder (by the id in its workspace.json), or a workspace's id or name. */
 export interface WantedWorkspace {
@@ -105,10 +105,13 @@ export async function open(ctx: Context): Promise<Outcome> {
     const { flags } = ctx.inv;
     if (flags.new && flags.into) throw new CliError('Pass --new or --into, not both.', undefined, 'INVALID_OPTION');
     let components = 0;
+    let warnings: CheckIssue[] = [];
     const documentPath = await withEngine(ctx, async (session) => {
         if (!session.project.documentPath) throw new CliError('There is no document to open.', 'Name one: `motionscript open path/to/video.json`.', 'NO_DOCUMENT');
         const result = await checkDocument(session);
         if (!result.ok) throw new CliError(formatCheck('The document', result), 'Fix the errors (`motionscript check`) first: an editor refuses what a render would.', 'INVALID_DOCUMENT');
+        warnings = result.issues;
+        if (warnings.length > 0) ctx.io.err(formatCheck('The document', result));
         if (session.project.mode === 'code') ctx.io.err('note: an editor builds only the node types it ships; this project\'s own types will be refused.');
         components = session.opened.components.found.length;
         return session.project.documentPath;
@@ -165,7 +168,7 @@ export async function open(ctx: Context): Promise<Outcome> {
 
     const verb = opened.updated ? 'Updated' : 'Opened';
     return {
-        json: { editor: { id: editor.id, name: editor.name }, launched, document: documentPath, updated: Boolean(opened.updated), ...opened },
+        json: { editor: { id: editor.id, name: editor.name }, launched, document: documentPath, updated: Boolean(opened.updated), ...opened, ...(warnings.length > 0 && { warnings }) },
         text: `${verb} ${documentPath} in ${editor.name}${opened.name ? ` as "${opened.name}"` : ''}${opened.updated ? '' : ' (a new project)'}.`,
     };
 }

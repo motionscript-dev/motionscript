@@ -37,7 +37,9 @@ export interface MaskComparison {
     reference: MaskBox | null;
     model: MaskBox | null;
     differences: OutlineDifference[];
-    /** What to change first, most important first. */
+    /** What is off about all of it: its size, its place. */
+    whole: string[];
+    /** What to change first, most important first: {@link whole}, then each of {@link differences}. */
     advice: string[];
 }
 
@@ -69,6 +71,7 @@ export function compareMasks(reference: SubjectMask, model: SubjectMask, { scale
         extra: wanted === 0 ? 0 : (drawn - both) / wanted,
         ...boxes,
         differences: [],
+        whole: [],
         advice: [],
     };
     if (!boxes.reference) return { ...result, advice: ["The reference mask is empty: nothing in it is marked as the subject."] };
@@ -79,7 +82,8 @@ export function compareMasks(reference: SubjectMask, model: SubjectMask, { scale
         ...farthest(model, reference, "extra", boxes.reference, size, scale),
         ...farthest(reference, model, "missing", boxes.reference, size, scale),
     ].sort((a, b) => b.distance - a.distance).slice(0, MAX_DIFFERENCES);
-    result.advice = [...placement(boxes.reference, boxes.model, size), ...result.differences.map((d) => d.text)];
+    result.whole = placement(boxes.reference, boxes.model, size);
+    result.advice = [...result.whole, ...result.differences.map((d) => d.text)];
     if (result.advice.length === 0) result.advice.push("The outlines agree to within 1% of the subject's size.");
     return result;
 }
@@ -235,7 +239,8 @@ export interface OutlinePictures {
 
 /** `outline[i]` is 2 on the subject's outer edge, 1 where one part meets another or a surface turns sharply, else 0; `mask` is where anything drew. */
 export function outlineOf({ width, height, parts, normals }: OutlinePictures): { outline: Uint8Array; mask: SubjectMask } {
-    const inside = (i: number) => parts[i * 4] + parts[i * 4 + 1] + parts[i * 4 + 2] > 0;
+    // Every part's colour is more than half blue, so a pixel at an edge counts where about half of it is covered.
+    const inside = (i: number) => parts[i * 4 + 2] > 96;
     const outline = new Uint8Array(width * height);
     const mask = new Uint8Array(width * height);
     for (let y = 0; y < height; y++) {

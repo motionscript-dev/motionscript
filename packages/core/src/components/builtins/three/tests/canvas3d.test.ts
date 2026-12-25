@@ -240,7 +240,7 @@ describe('Canvas3D render settings', () => {
         const images: string[] = [];
         // Any other declaration is none of this test's.
         const assets = new Proxy({}, {
-            get: (_, kind) => (kind === 'image' ? (src: string) => { images.push(src); }
+            get: (_, kind) => (kind === 'loader' ? (key: string) => { if (key.startsWith('3d:image:')) images.push(key.slice('3d:image:'.length)); }
                 : kind === 'fill' ? (fill: Canvas3DFillResolved) => { if (fill.type === 'canvas3D') canvas3DFill.declare!(fill, assets); } : () => { }),
         }) as AssetScope;
         new Canvas3D({ post }).declareAssets(assets);

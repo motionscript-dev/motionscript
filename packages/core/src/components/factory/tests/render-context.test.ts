@@ -4,6 +4,10 @@ import type { Node2D } from "@/components/trees/2d/node2d";
 import { laidOut, recorded } from "@/components/trees/tests/recording-context.fixtures";
 import type { RenderContext2D } from "@/components/factory/api";
 import { component2d } from "@/components/factory/component2d";
+import { component3d } from "@/components/factory/component3d";
+import { Box3D, Group3D } from "@/components/builtins/three/three";
+import { Graphics3D } from "@/render3d/graphics3d";
+import { Scene3D } from "@/render3d/scene3d";
 import { Camera, OrbitCamera } from "@/components/builtins/layout/layout";
 import { Rect } from "@/components/builtins/geometry/geometry";
 
@@ -33,6 +37,32 @@ describe("ctx.clip", () => {
         const ctx = recorded(laidOut(new Open({ id: "o" })));
         expect(ctx.events).not.toContain("beginClip");
         expect(ctx.events).toContain("draw:rect+fill");
+    });
+});
+
+describe("a 3D component whose render throws", () => {
+    const Broken = component3d({
+        key: "broken",
+        render: (ctx) => {
+            ctx.draw(new Graphics3D().box());
+            ctx.fog("#fff");
+            throw new Error("no such shape");
+        },
+    });
+    const told = '"broken" is left out, since its drawing failed: no such shape';
+
+    it("costs its scene that one node, and says which", () => {
+        const scene = new Scene3D();
+        new Group3D({ children: [new Broken({ id: "b", children: [new Box3D({ id: "in" })] }), new Box3D({ id: "after" })] }).render(scene);
+        scene.assertBalanced();
+        expect(scene.ops().filter((op) => op.kind === "mesh")).toHaveLength(2);
+        expect(scene.fogDescriptor()).toBeNull();
+        expect(scene.issues).toEqual([{ kind: "data", feature: "3d:component", message: told, nodeId: "b" }]);
+        expect(scene.isEmpty()).toBe(false);
+    });
+
+    it("says the same where its assets are looked for", () => {
+        expect(() => new Broken({ id: "b" }).declareAssets({} as never)).toThrow(told);
     });
 });
 

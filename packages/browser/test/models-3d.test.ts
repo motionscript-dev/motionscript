@@ -66,6 +66,17 @@ describe("a model", () => {
     });
 });
 
+describe("a file that can't be loaded", () => {
+    it("costs its scene no more than what needed it, and says why", async () => {
+        const scene = await open((ctx) => ctx.draw(new Graphics3D().box({ width: 2, height: 2, material: { fill: "#ffffff", maps: { color: "https://nowhere.test/wood.jpg" } } })), { environment: { type: "image", src: "https://nowhere.test/sky.hdr", background: true } });
+        const at = await scene.frame(0);
+        expect(Math.min(...at(48, 32))).toBeGreaterThan(60);
+        near(at(4, 4), BACKDROP);
+        expect(scene.issues.map((i) => i.message)).toEqual(expect.arrayContaining([expect.stringContaining("nowhere.test/wood.jpg"), expect.stringContaining("nowhere.test/sky.hdr")]));
+        expect(scene.issues).toHaveLength(2);
+    });
+});
+
 /** The textures environments made, less those destroyed since. */
 function count(): Set<GPUTexture> {
     const live = new Set<GPUTexture>();

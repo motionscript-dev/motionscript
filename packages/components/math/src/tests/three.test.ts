@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { evaluateParametric, Graphics3D, Registry, Scene3D, type Solid, type Geometry3D, type Node3D, type Scene3DOp, type Vector3 } from "@motionscript/sdk";
-import { AssetDeclaration, ManifestAssetCatalog } from "@motionscript/core";
+import { Canvas2D, evaluateParametric, Graphics3D, Registry, Scene3D, type Solid, type Geometry3D, type Node3D, type Scene3DOp, type Vector3 } from "@motionscript/sdk";
+import { AssetDeclaration, ClipTimeline, ManifestAssetCatalog } from "@motionscript/core";
 import { EQUATION_KINDS, parseSpaceCurve, parseSurface, spaceCurveError, surfaceError, surfaceParams } from "../kit/equation3d";
 import { NODES } from "../nodes";
 import { aim, graphSpace } from "../three/space";
@@ -60,11 +60,18 @@ const catalog = new ManifestAssetCatalog({ image: { "skin.png": image("skin.png"
 function imagesDeclared(node: Node3D): string[] {
     const scope = new AssetDeclaration(catalog);
     node.declareAssets(scope);
-    return [...scope.declarations.values()].filter((decl) => decl.type === "image").map((decl) => decl.src).sort();
+    return [...scope.declarations.values()].flatMap((decl) => (decl.type === "loader" && decl.key.startsWith("3d:image:") ? [decl.key.slice("3d:image:".length)] : [])).sort();
 }
 
 afterEach(() => {
     vi.restoreAllMocks();
+});
+
+it("says what a stage no longer takes on axes too", () => {
+    const axes = { ...AXES, props: { ...AXES.props, zoom: 2 } };
+    const timeline = new ClipTimeline(scene([axes]), registry, new Canvas2D({ id: "", width: 100, height: 100 } as never));
+    timeline.build();
+    expect(timeline.issues().map((i) => i.message)).toEqual([expect.stringContaining("`distance`")]);
 });
 
 function surfaceOf(own: Scene3DOp[]): ParametricGeometry3D {

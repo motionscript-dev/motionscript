@@ -145,7 +145,7 @@ export class HostRenderContext extends WgpuRenderContext {
             else for (const nodeId of nodes) add({ ...issue, nodeId });
         }
         for (const type of this.backend.missing) add({ kind: "missing", feature: `effect:${type}`, message: missingMessage(`effect:${type}`) });
-        for (const what of this.backend.missing3d) add({ kind: "missing", feature: `3d:${what}`, message: missingMessage(`3d:${what}`) });
+        for (const what of this.backend.missing3d) if (!TRANSIENT.test(what)) add({ kind: "missing", feature: `3d:${what}`, message: missingMessage(`3d:${what}`) });
         for (const issue of this.backend.shaderIssues3d() ?? []) add(issue);
         return [...out.values()];
     }

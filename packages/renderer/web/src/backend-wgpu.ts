@@ -631,7 +631,7 @@ export class WgpuBackend {
             if ("data" in t) continue;
             const source = "src" in t ? img.links3d?.images?.[t.src] : img.links3d?.surfaces?.get(t);
             if (source) this.r.scene3d_bind(img.id, req.id, source.id, req.kind);
-            else if (fresh.has(req)) this.missing3d.add("src" in t ? `image:${t.src}` : "surface");
+            else if (fresh.has(req)) this.missing3d.add("src" in t ? "image-not-loaded" : "surface");
         }
     }
     /** What the last frame's 3D scenes got wrong, and what the GPU could not do for them. */
@@ -814,7 +814,7 @@ export class WgpuBackend {
                 const solids = img.links3d?.solids;
                 const solid = solids && ((s: Solid, node: string) => solids.mesh(s, node, report.issues));
                 // Encoded at sync, after the frame was recorded: its colour names resolve against the theme it was recorded in.
-                const words = withTheme(img.theme3d, () => encodeScene3D(img.scene3d!, report, table, geometries, { host: this.shaders, table: programs }, { panorama, pixelRatio: pw / img.width, model: img.links3d?.model, solid }));
+                const words = withTheme(img.theme3d, () => encodeScene3D(img.scene3d!, report, table, geometries, { host: this.shaders, table: programs }, { panorama, pixelRatio: pw / img.width, model: img.links3d?.model, solid, picture: (src) => Boolean(img.links3d?.images?.[src]) }));
                 this.issues3d.set(img.id, report.issues);
                 // A scene handed over again unchanged (every frame, when the
                 // caller rebuilds its document) keeps what is already drawn.
