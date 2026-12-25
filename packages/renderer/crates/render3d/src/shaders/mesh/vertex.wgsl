@@ -16,6 +16,8 @@ struct VsIn {
     // go around once (0 open); the way u runs, and which side of it v is on
     @location(12) lay: vec4<f32>,
     @location(13) tangent: vec4<f32>,
+    // how curved the mesh is here, and how thick (`within::Within`), where light gets into it
+    @location(14) body: vec2<f32>,
 };
 
 struct VsOut {
@@ -37,6 +39,8 @@ struct VsOut {
     @location(14) place_uv: vec2<f32>,
     // the way u runs, in the world, and which side of it v is on
     @location(15) tangent: vec4<f32>,
+    // `VsIn.body`, in metres
+    @location(8) body: vec2<f32>,
     // @end
     // the model matrix's axis lengths (transmission thickness)
     @location(6) model_scale: vec3<f32>,
@@ -110,6 +114,10 @@ fn seen_vertex(v: VsIn) -> VsOut {
     out.tangent = vec4<f32>(axes * v.tangent.xyz, select(1.0, -1.0, dot(cross(n, axes * v.tangent.xyz), across) < 0.0));
     // @end
     out.model_scale = vec3<f32>(length(v.m0.xyz), length(v.m1.xyz), length(v.m2.xyz));
+    // @maps
+    let along = length(axes * v.normal);
+    out.body = vec2<f32>(v.body.x * 3.0 / max(out.model_scale.x + out.model_scale.y + out.model_scale.z, 1e-12), select(v.body.y * along, v.body.y, v.body.y < 0.0));
+    // @end
     // Line geometry carries its distance in normal.x (renderer.rs).
     out.off_true = draw.layer2.w * v.normal.x + draw.unit.w * v.color.w * max(out.model_scale.x, max(out.model_scale.y, out.model_scale.z));
     return out;
@@ -133,6 +141,7 @@ fn vs_background(@builtin(vertex_index) i: u32) -> VsOut {
     // @maps
     out.place_uv = vec2<f32>(0.0);
     out.tangent = vec4<f32>(0.0);
+    out.body = vec2<f32>(0.0);
     // @end
     out.model_scale = vec3<f32>(1.0);
     return out;

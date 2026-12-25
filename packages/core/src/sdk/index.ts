@@ -406,6 +406,7 @@ export type {
     Relief3D,
     Coat3D,
     Sheen3D,
+    Subsurface3D,
     Glass3D,
     Brushed3D,
     Film3D,

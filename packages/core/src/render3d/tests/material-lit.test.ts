@@ -10,15 +10,15 @@ describe("resolveLitMaterial3D", () => {
     it("fills in what a material leaves out", () => {
         expect(resolveLitMaterial3D({})).toMatchObject({
             shading: "lit", roughness: 1, metalness: 0, ior: 1.5, environment: 1, flat: false,
-            coat: { amount: 0 }, sheen: { amount: 0 }, glass: { amount: 0 }, brushed: { amount: 0 }, film: { amount: 0 }, mirror: { amount: 0 },
+            coat: { amount: 0 }, sheen: { amount: 0 }, subsurface: { amount: 0 }, glass: { amount: 0 }, brushed: { amount: 0 }, film: { amount: 0 }, mirror: { amount: 0 },
             relief: { normal: 1, occlusion: 1, height: 0, level: 0.5 }, layers: [], issues: [],
         });
     });
 
     it("turns a group on by its being there", () => {
-        const m = resolveLitMaterial3D({ coat: {}, sheen: {}, glass: { thickness: 0.2, tint: "green" }, brushed: {}, film: {}, mirror: {} });
-        expect([m.coat, m.sheen, m.glass, m.brushed.amount, m.film, m.mirror]).toEqual([
-            { amount: 1, roughness: 0 }, { amount: 1, color: "#ffffff", roughness: 1 }, { amount: 1, thickness: 0.2, tint: "green", tintDepth: 0.2 },
+        const m = resolveLitMaterial3D({ coat: {}, sheen: {}, subsurface: {}, glass: { thickness: 0.2, tint: "green" }, brushed: {}, film: {}, mirror: {} });
+        expect([m.coat, m.sheen, m.subsurface, m.glass, m.brushed.amount, m.film, m.mirror]).toEqual([
+            { amount: 1, roughness: 0 }, { amount: 1, color: "#ffffff", roughness: 1 }, { amount: 1, color: "#ffffff", radius: 0.1 }, { amount: 1, thickness: 0.2, tint: "green", tintDepth: 0.2 },
             1, { amount: 1, thickness: [400, 400], ior: 1.3, map: undefined }, { amount: 1, fade: 0 },
         ]);
         expect(m.issues).toEqual([]);
@@ -75,6 +75,8 @@ describe("resolveLitMaterial3D", () => {
         [{ relief: { occlusion: 0.5 } }, /^relief\.occlusion: .*add `maps: \{ occlusion: … \}`/],
         [{ emissionStrength: 5 }, /^emissionStrength: .*add `emission`/],
         [{ sheen: { color: "notacolor" } }, /^sheen\.color: `sheen\.color` is "notacolor", which is no colour: write one like/],
+        [{ subsurface: { radius: -1 } }, /^subsurface\.radius: /],
+        [{ metalness: 1, subsurface: {} }, /^subsurface: /],
         [{ emission: "notacolor" }, /^emission: .*no colour: write one like/],
         [{ glass: { tint: [1, 0] } }, /^glass\.tint: .*no colour/],
         [{ fill: "notacolor" }, /^fill: .*no colour.*picture's path/],
@@ -133,6 +135,7 @@ describe("tweening a material", () => {
     it("brings a group up from nothing, at the values it will have", () => {
         expect(lerpMaterial3D<LitMaterial3D | undefined>(undefined, { coat: { roughness: 0.2 } }, 0.25)).toEqual({ coat: { amount: 0.25, roughness: 0.2 } });
         expect(lerpMaterial3D<LitMaterial3D>({ sheen: { amount: 0.8, color: "red" } }, {}, 0.5)).toEqual({ sheen: { amount: 0.4, color: "red" } });
+        expect(lerpMaterial3D<LitMaterial3D>({}, { subsurface: { color: "red", radius: 0.02 } }, 0.5)).toEqual({ subsurface: { amount: 0.5, color: "red", radius: 0.02 } });
     });
 
     it("moves each number and colour from what it is unless said", () => {

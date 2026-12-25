@@ -7,6 +7,8 @@ pub(super) struct Item {
     pub(super) geom: u64,
     /// How its uvs lie on it, where its material asks.
     pub(super) laid: Option<wgpu::Buffer>,
+    /// How curved and thick it is, where light gets into it.
+    pub(super) inner: Option<wgpu::Buffer>,
     pub(super) pipe: PipeKey,
     pub(super) uniform: u32,
     pub(super) first_instance: u32,
@@ -45,6 +47,7 @@ pub(super) struct Item {
 pub(super) struct ShadowCaster {
     pub(super) geom: u64,
     pub(super) laid: Option<wgpu::Buffer>,
+    pub(super) inner: Option<wgpu::Buffer>,
     /// The box it is inside, where that is known.
     pub(super) within: Option<(Vec3, Vec3)>,
     pub(super) first_instance: u32,
@@ -131,6 +134,8 @@ pub(super) struct Placed {
     /// A picture painted around the scene, whatever its shadow.
     pub(super) sky: bool,
     pub(super) spares: Vec<(u32, u32)>,
+    /// How far the nearest lamp it lets through is from its box.
+    pub(super) lamp_off: f32,
 }
 
 pub(super) struct Draws<'a> {
@@ -215,7 +220,7 @@ impl Renderer3D {
             };
             // What a program makes can't be measured.
             let measured = mode == Mode::Tri && !matches!(d.geometry, GeometryDesc::Gpu { .. }) && d.materials.iter().any(MaterialDesc::reads_lay);
-            let (geom, laid) = self.ensure_geometry(&d.geometry, mode, measured.then_some(d.unit), scene.settings.shadows);
+            let (geom, laid) = self.ensure_geometry(&d.geometry, mode, measured.then_some(d.unit), scene.settings.shadows, d.kind == DrawKind::Mesh && d.materials.iter().any(|m| m.scatters(m.wireframe)));
             if let (Some(flaw), GeometryDesc::Ref(id)) = (laid.and_then(|l| self.laid[&l].flaw.clone()), &d.geometry)
                 && d.materials.iter().any(MaterialDesc::in_metres)
             {
@@ -249,7 +254,7 @@ impl Renderer3D {
             }
             // Particles stand where a buffer says.
             let lost = d.particles.is_some() || (own.is_none() && matches!(d.geometry, GeometryDesc::Gpu { .. }));
-            placed.push(Placed { draw: i, geom, laid, instances, own, within, sure, lost, stops: Vec::new(), sky: false, spares: Vec::new() });
+            placed.push(Placed { draw: i, geom, laid, instances, own, within, sure, lost, stops: Vec::new(), sky: false, spares: Vec::new(), lamp_off: 0.0 });
         }
         (placed, Extent { span: bounds.map(|(a, b)| (b - a).max_element()), inside: bounds.filter(|_| certain) })
     }
@@ -257,11 +262,11 @@ impl Renderer3D {
     /// The scene's last draw is its ground, which came after all else was placed.
     pub(super) fn place_ground(&mut self, scene: &Scene, placed: &mut Vec<Placed>, extent: &mut Extent) -> shadows::Body {
         let d = scene.draws.last().unwrap();
-        let (geom, laid) = self.ensure_geometry(&d.geometry, Mode::Tri, None, false);
+        let (geom, laid) = self.ensure_geometry(&d.geometry, Mode::Tri, None, false, false);
         let own = (Vec3::new(-0.5, -0.5, 0.0), Vec3::new(0.5, 0.5, 0.0));
         let (lo, hi) = boxed(own, &d.world);
         extent.inside = extent.inside.map(|(x, y)| (x.min(lo), y.max(hi)));
-        placed.push(Placed { draw: scene.draws.len() - 1, geom, laid, instances: vec![d.world], own: Some(own), within: Some((lo, hi)), sure: true, lost: false, stops: Vec::new(), sky: false, spares: Vec::new() });
+        placed.push(Placed { draw: scene.draws.len() - 1, geom, laid, instances: vec![d.world], own: Some(own), within: Some((lo, hi)), sure: true, lost: false, stops: Vec::new(), sky: false, spares: Vec::new(), lamp_off: 0.0 });
         shadows::Body { lo, hi, casts: false, receives: true, spares: 0 }
     }
 
@@ -285,6 +290,7 @@ impl Renderer3D {
                 maps: NO_MAPS,
                 geom: 0,
                 laid: None,
+                inner: None,
                 pipe: BACKGROUND,
                 uniform: 0,
                 first_instance: 0,
@@ -475,7 +481,8 @@ impl Renderer3D {
                     flags |= F_DASHED;
                 }
                 let reads_lay = laid.is_some() && m.reads_lay();
-                let shape = VertexShape { laid: reads_lay, ..shape };
+                let inner = g.inner.clone().filter(|_| m.scatters(lines) && shape.gpu.is_none());
+                let shape = VertexShape { laid: reads_lay, within: inner.is_some(), ..shape };
                 let look = Look::new(m, d.kind, lines, shape, user.map(|_| item_uses));
                 let wide = look.prepass || m.kind == MaterialKind::Shadow && m.metalness > 0.5;
                 if wide {
@@ -497,6 +504,12 @@ impl Renderer3D {
                     dressed.uniform.feat[2] = at;
                     dressed.uniform.feat[3] = count;
                 }
+                if m.scatters(lines) {
+                    let let_out = r.spares.iter().fold(0, |all, s| all | s.1);
+                    let casts = r.stops.get(mi).is_some_and(|s| *s != Stops::Nothing);
+                    dressed.uniform.feat[0] |= let_out * G_LETS_OUT | if casts { 0 } else { G_CASTS_NONE };
+                    dressed.uniform.through[3] = r.lamp_off;
+                }
                 for (side, side_flag) in look.sides {
                     let uniform = uniforms.len() as u32;
                     let mut u = dressed.uniform;
@@ -510,6 +523,7 @@ impl Renderer3D {
                         maps: dressed.keys,
                         geom: r.geom,
                         laid: laid.clone().filter(|_| reads_lay),
+                        inner: inner.clone(),
                         pipe: look.pipe(*side, cw),
                         uniform,
                         first_instance: first,
@@ -552,6 +566,7 @@ impl Renderer3D {
                     casters.push(ShadowCaster {
                         geom: r.geom,
                         laid: laid.clone().filter(|_| reads_lay),
+                        inner,
                         within: r.within.filter(|_| r.sure),
                         first_instance: first,
                         instances: copies,

@@ -71,6 +71,7 @@ impl Renderer3D {
                         pass.set_vertex_buffer(1, if mesh.is_some_and(|m| !m.colored) { self.shared.white_color.slice(..) } else { g.cbuf.slice(..) });
                         pass.set_vertex_buffer(2, self.inst_buf.slice(inst..));
                         pass.set_vertex_buffer(3, c.laid.as_ref().unwrap_or(&self.shared.no_lay).slice(..));
+                        pass.set_vertex_buffer(4, c.inner.as_ref().unwrap_or(&self.shared.solid).slice(..));
                     }
                     None if c.dressed.is_some() => {
                         let (uniform, maps, cut) = c.dressed.unwrap();
@@ -83,6 +84,7 @@ impl Renderer3D {
                         pass.set_vertex_buffer(1, if mesh.is_some_and(|m| !m.colored) { self.shared.white_color.slice(..) } else { g.cbuf.slice(..) });
                         pass.set_vertex_buffer(2, self.inst_buf.slice(inst..));
                         pass.set_vertex_buffer(3, c.laid.as_ref().unwrap_or(&self.shared.no_lay).slice(..));
+                        pass.set_vertex_buffer(4, c.inner.as_ref().unwrap_or(&self.shared.solid).slice(..));
                     }
                     None => {
                         pass.set_pipeline(&self.shared.shadow_pipeline(c.shape));
@@ -258,6 +260,7 @@ impl Renderer3D {
         let shared = it.pipe.shape.shared_instance;
         pass.set_vertex_buffer(2, self.inst_buf.slice(if shared { it.first_instance as u64 * std::mem::size_of::<InstanceU>() as u64 } else { 0 }..));
         pass.set_vertex_buffer(3, it.laid.as_ref().unwrap_or(&self.shared.no_lay).slice(..));
+        pass.set_vertex_buffer(4, it.inner.as_ref().unwrap_or(&self.shared.solid).slice(..));
         draw_geometry(pass, g, mesh, it.range, if shared { 0 } else { it.first_instance }, it.instances, it.indirect.as_ref());
     }
 }

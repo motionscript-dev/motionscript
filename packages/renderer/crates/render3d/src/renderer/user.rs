@@ -46,9 +46,11 @@ pub(super) struct VertexShape {
     pub gpu: Option<(u32, u32, u32, u32)>,
     /// How its uvs lie on it comes too (`charts::Lay`).
     pub laid: bool,
+    /// How curved and how thick it is comes too (`within::Within`).
+    pub within: bool,
 }
 
-pub(super) const MESH_SHAPE: VertexShape = VertexShape { shared_instance: false, gpu: None, laid: false };
+pub(super) const MESH_SHAPE: VertexShape = VertexShape { shared_instance: false, gpu: None, laid: false, within: false };
 
 /// A frame's uniforms for user shaders, staged.
 #[derive(Default)]
@@ -348,11 +350,11 @@ impl Renderer3D {
         };
         let n = ibuf.as_ref().map_or(count, |(_, n, _)| *n);
         let mesh = GpuMesh { vertices: vbuf, indices: ibuf.map(|b| b.0), indirect: indirect.and_then(|i| self.gpu.buffer(i)).map(|b| b.0), colored: false };
-        Some((mesh, VertexShape { shared_instance: false, gpu: Some((stride, position, normal, uv)), laid: false }, n))
+        Some((mesh, VertexShape { shared_instance: false, gpu: Some((stride, position, normal, uv)), laid: false, within: false }, n))
     }
 }
 
-pub(super) fn vertex_layouts(shape: VertexShape) -> [Option<wgpu::VertexBufferLayout<'static>>; 4] {
+pub(super) fn vertex_layouts(shape: VertexShape) -> [Option<wgpu::VertexBufferLayout<'static>>; 5] {
     const GEOM: [wgpu::VertexAttribute; 3] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2];
     const COLOR: [wgpu::VertexAttribute; 1] = wgpu::vertex_attr_array![3 => Float32x4];
     const INST: [wgpu::VertexAttribute; 8] = wgpu::vertex_attr_array![
@@ -360,6 +362,7 @@ pub(super) fn vertex_layouts(shape: VertexShape) -> [Option<wgpu::VertexBufferLa
         8 => Float32x4, 9 => Float32x4, 10 => Float32x4, 11 => Float32x4
     ];
     const LAY: [wgpu::VertexAttribute; 2] = wgpu::vertex_attr_array![12 => Float32x4, 13 => Snorm16x4];
+    const WITHIN: [wgpu::VertexAttribute; 1] = wgpu::vertex_attr_array![14 => Float32x2];
     let vertices = match shape.gpu {
         None => wgpu::VertexBufferLayout { array_stride: 32, step_mode: wgpu::VertexStepMode::Vertex, attributes: &GEOM },
         Some((stride, position, normal, uv)) => {
@@ -384,6 +387,11 @@ pub(super) fn vertex_layouts(shape: VertexShape) -> [Option<wgpu::VertexBufferLa
             array_stride: if shape.laid { std::mem::size_of::<charts::Lay>() as u64 } else { 0 },
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &LAY,
+        }),
+        Some(wgpu::VertexBufferLayout {
+            array_stride: if shape.within { std::mem::size_of::<Within>() as u64 } else { 0 },
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &WITHIN,
         }),
     ]
 }

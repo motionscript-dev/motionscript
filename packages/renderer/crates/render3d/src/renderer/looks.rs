@@ -76,6 +76,7 @@ impl Look {
                 areas: matches!(shading, 1 | 3 | 5),
                 mapped: m.mapped(lines),
                 layered: m.layered(lines),
+                scatter: m.scatters(lines),
                 cuts: m.cuts(),
             },
         }
@@ -109,6 +110,7 @@ pub(super) const BACKGROUND: PipeKey = PipeKey {
     areas: false,
     mapped: false,
     layered: false,
+    scatter: false,
     cuts: false,
 };
 
@@ -166,7 +168,7 @@ impl Ahead {
             .looks
             .iter()
             .map(|(kind, m)| {
-                let shape = VertexShape { shared_instance: *kind == DrawKind::Particles, laid: !m.wireframe && matches!(kind, DrawKind::Mesh | DrawKind::Sprite | DrawKind::Particles) && m.reads_lay(), ..MESH_SHAPE };
+                let shape = VertexShape { shared_instance: *kind == DrawKind::Particles, laid: !m.wireframe && matches!(kind, DrawKind::Mesh | DrawKind::Sprite | DrawKind::Particles) && m.reads_lay(), within: *kind == DrawKind::Mesh && m.scatters(m.wireframe), ..MESH_SHAPE };
                 (*kind, m, Look::new(m, *kind, m.wireframe || matches!(kind, DrawKind::Line(_)), shape, None))
             })
             .collect();

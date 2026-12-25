@@ -212,6 +212,14 @@ Every scene then goes through the same passes, in linear light until the last.
   (pcg3d hash, quintic, analytic gradient) or Worley F1 in the mesh's own space; as a normal it is a bump
   (Mikkelsen's surface gradient), as a height it also bends the vertex normal. Heights run in `vs_main` after
   `deform.wgsl`'s skin and morph, so along the posed normal; such a caster's shadow pass is `vs_displaced_shadow`.
+- **Subsurface** (`mesh/subsurface.wgsl`, bit 10, behind the `SCATTER` override and so free for all other pipelines): after
+  the lights' own loops, `inside` adds what a body sends back beyond a matt surface. The part that turns back is a wrapped
+  cosine over `(1 + wrap)²`, which adds up to the same around a ball whatever the wrap; the part that goes through comes out of
+  the far side, tinted. The two shares are those of a ball as thick, so they are never more than came in. `within.rs` measures
+  how bent and how thick a mesh is at each vertex when a scattering material first draws it, into a vertex buffer of its own
+  (slot 4). Under a shadow map the way through is the map's: two texels a pixel, eight over the four pixels drawn together, on a
+  disk as wide as light spreads. A lamp inside a scattering caster or within `radius` of it is not blocked by it
+  (`casters.rs`). `body_matt` does the same in the wide view, so what a body lets through also bounces.
 - **`CUTS`** compiles `discard` out of a pipeline whose material has no `alphaTest` or dashes and that isn't in a mirror.
   With a `discard` anywhere in a shader, a tile-based GPU shades every surface behind another before it can drop it:
   without, `real-product` takes 0.7 ms less at 1080p on an M4.
@@ -395,7 +403,7 @@ slot is `u has, f r, g, b, a` with core's gamma-encoded values. A segments slot
 is `u kind (0 unset, 1 scalar, 2 tuple), f, f, f`.
 
 ```
-header      u MAGIC 0x52334431 ("R3D1"), u VERSION 17
+header      u MAGIC 0x52334431 ("R3D1"), u VERSION 18
 settings    u tone (0 none 1 linear 2 reinhard 3 cineon 4 aces 5 agx 6 neutral), f exposure (a factor)
             u shadows on, u quality (0 low 1 medium 2 high)
             u fog (0 none 1 linear 2 exp2), colour fog, f near, f far, f density
@@ -459,7 +467,7 @@ lit         f roughness, f metalness, colour emission, f its strength, f environ
             0 maps | 1 f normal, f occlusion, f height, f level | 2 coat f amount, f roughness |
             3 sheen colour, f amount, f roughness | 4 glass f amount, f thickness, colour tint, f tintDepth |
             5 brushed f amount, f angle (deg), f 1 where its map's green points the way v runs, else -1 | 6 film f amount, f ior, f thickness*2 | 7 mirror f amount, f fade |
-            8 layers | 9 ramp picture
+            8 layers | 9 ramp picture | 10 subsurface f amount, colour, f radius (v18)
 maps        u projection (0 uv 1 object 2 world) | 16 where uvs are wanted in metres, f rows (a b c, d e f), f sharpness,
             u which pictures (bits: color normal emission height occlusion roughness metalness opacity brushed film),
             picture each, u which noises (bits: color roughness normal height), (f scale octaves seed kind

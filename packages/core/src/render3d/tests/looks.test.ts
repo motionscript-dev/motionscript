@@ -45,13 +45,14 @@ describe("what a renderer compiles for a scene", () => {
     it("is another where a group, a picture, a blend or a side first appears", () => {
         const base: LitMaterial3D = { fill: "red" };
         const all: LitMaterial3D[] = [
-            base, { ...base, coat: {} }, { ...base, maps: { normal: "n.png" } }, { ...base, maps: { normal: "n.png", size: 1 } }, { ...base, opacity: 0.5 },
+            base, { ...base, coat: {} }, { ...base, subsurface: {} }, { ...base, maps: { normal: "n.png" } }, { ...base, maps: { normal: "n.png", size: 1 } }, { ...base, opacity: 0.5 },
             { ...base, alphaTest: 0.5 }, { ...base, faces: "both" }, { ...base, glass: {} }, { ...base, shading: "toon" }, { ...base, blend: "additive" }, { ...base, toneMapped: false }, { ...base, maps: { height: "h.png" }, relief: { height: 0.1 } },
         ];
         expect(new Set(all.map(lit)).size).toBe(all.length);
         expect(lit({ ...base, coat: { amount: 0 } })).toBe(lit(base));
         expect(lit({ ...base, alphaTest: 0 })).toBe(lit(base));
         expect(lit({ ...base, alphaTest: 0.2 })).toBe(lit({ ...base, alphaTest: 0.9 }));
+        expect(lit({ ...base, subsurface: { amount: 0 } })).toBe(lit(base));
         // The renderer draws none.
         expect(lit({ ...base, sheen: { color: "black" } })).toBe(lit(base));
         expect(lit({ fill: "#ff000080" })).toBe(lit({ ...base, opacity: 0.5 }));

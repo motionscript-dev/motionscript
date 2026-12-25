@@ -9,7 +9,7 @@ use shadows::Body;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Stops {
     Nothing,
-    /// All but the light of a lamp inside it.
+    /// All but the light of a lamp inside it, or as near to it as light gets into it.
     Outside,
     All,
 }
@@ -20,6 +20,12 @@ fn own_colour(m: &MaterialDesc, programs: &Programs3D) -> bool {
         (Some(s), _) => programs.get(&s.shader.program).is_some_and(|p| p.source.uses & user_programs::IS_LIT == 0),
         (_, kind) => matches!(kind, MaterialKind::Unlit | MaterialKind::Normal | MaterialKind::Depth),
     }
+}
+
+/// How far a lamp at `p` is from the box as it stands, 0 inside.
+fn off(b: (Vec3, Vec3), world: &Mat4, p: Vec3) -> f32 {
+    let near = world.inverse().transform_point3(p).clamp(b.0, b.1);
+    world.transform_point3(near).distance(p)
 }
 
 fn holds(b: (Vec3, Vec3), world: &Mat4, p: Vec3) -> bool {
@@ -91,7 +97,7 @@ impl Renderer3D {
                     if sky(m) {
                         return Stops::Nothing;
                     }
-                    if glows(m) || m.transparent || m.glass.amount > 0.0 { Stops::Outside } else { Stops::All }
+                    if glows(m) || m.transparent || m.glass.amount > 0.0 || m.scatters(false) { Stops::Outside } else { Stops::All }
                 })
                 .collect();
             let casts = r.stops.iter().any(|s| *s != Stops::Nothing);
@@ -108,7 +114,9 @@ impl Renderer3D {
 
             r.spares.clear();
             if d.indirect.is_none() && d.particles.is_none() {
-                let within = |w: &Mat4| lamps.iter().filter(|(_, l)| holds(own, w, l.position) || shows(own, w, l)).fold(0, |all, (bit, _)| all | bit);
+                // A flame lights the wax under it from as good as within.
+                let deep = d.materials.iter().filter(|m| m.scatters(false)).map(|m| m.subsurface.radius).fold(0.0, f32::max);
+                let within = |w: &Mat4| lamps.iter().filter(|(_, l)| holds(own, w, l.position) || shows(own, w, l) || (l.kind != LightKind::Area && deep > 0.0 && off(own, w, l.position) < deep)).fold(0, |all, (bit, _)| all | bit);
                 if r.stops.contains(&Stops::Outside) {
                     r.spares = r.instances.iter().enumerate().map(|(k, w)| (k as u32, within(w))).filter(|s| s.1 != 0).collect();
                 }
@@ -130,6 +138,12 @@ impl Renderer3D {
                         self.issues.push("a light that casts shadows is inside a closed mesh, whose shadow falls on everything around: make the mesh unlit or give it `emission`, or set `shadow: 'receive'` on it".into());
                     }
                 }
+            }
+            if !r.spares.is_empty() && d.materials.iter().any(|m| m.scatters(false)) {
+                r.lamp_off = r.instances.iter().enumerate().filter_map(|(k, w)| {
+                    let let_out = r.spares.iter().find(|s| s.0 == k as u32)?.1;
+                    Some(lamps.iter().filter(|(bit, _)| let_out & bit != 0).map(|(_, l)| off(own, w, l.position)).fold(f32::INFINITY, f32::min))
+                }).fold(f32::INFINITY, f32::min);
             }
             if r.spares.is_empty() || r.stops.contains(&Stops::All) {
                 out.push(Body { lo, hi, casts, receives, spares: 0 });

@@ -32,6 +32,8 @@ pub(super) struct GpuGeom {
     pub(super) sphere: (Vec3, f32),
     /// Whether its vertices say how far its flat faces lie under the round shape they stand for, which only shadows ask.
     pub(super) bulges: bool,
+    /// How curved and thick it is at each vertex (`Within`), which only light inside it asks.
+    pub(super) inner: Option<wgpu::Buffer>,
     pub(super) used: u64,
     /// Why there is nothing in it, or not all of it.
     pub(super) flaw: Option<String>,
@@ -233,15 +235,15 @@ impl Renderer3D {
         out
     }
 
-    /// `desc` on the GPU, and where `unit` says how long its units are, how its uvs lie on it. `shadows`: some may fall on it.
-    pub(super) fn ensure_geometry(&mut self, desc: &GeometryDesc, mode: Mode, unit: Option<Vec3>, shadows: bool) -> (u64, Option<u64>) {
+    /// `desc` on the GPU, and where `unit` says how long its units are, how its uvs lie on it. `shadows`: some may fall on it; `inner`: light gets into it.
+    pub(super) fn ensure_geometry(&mut self, desc: &GeometryDesc, mode: Mode, unit: Option<Vec3>, shadows: bool, inner: bool) -> (u64, Option<u64>) {
         let defs = std::mem::take(&mut self.defs);
-        let keys = self.ensure_geometry_of(&defs, desc, mode, unit, shadows && mode == Mode::Tri);
+        let keys = self.ensure_geometry_of(&defs, desc, mode, unit, shadows && mode == Mode::Tri, inner && mode == Mode::Tri);
         self.defs = defs;
         keys
     }
 
-    fn ensure_geometry_of(&mut self, defs: &HashMap<u32, GeometryDesc>, desc: &GeometryDesc, mode: Mode, unit: Option<Vec3>, bulges: bool) -> (u64, Option<u64>) {
+    fn ensure_geometry_of(&mut self, defs: &HashMap<u32, GeometryDesc>, desc: &GeometryDesc, mode: Mode, unit: Option<Vec3>, bulges: bool, inner: bool) -> (u64, Option<u64>) {
         // A def is keyed by its id alone (its content never changes); one
         // that never arrived draws nothing under a key of its own.
         let id = match desc {
@@ -268,6 +270,11 @@ impl Renderer3D {
             let g = self.new_geometry(def.unwrap_or(desc), &m, mode, bulges);
             self.geoms.insert(key, g);
             built = Some(m);
+        }
+        if inner && self.geoms[&key].inner.is_none() {
+            let m = built.get_or_insert_with(build);
+            let found = crate::within::measure(m);
+            self.geoms.get_mut(&key).unwrap().inner = Some(init_buffer(&self.device, &self.queue, "r3d-inner", bytemuck::cast_slice(&found), wgpu::BufferUsages::VERTEX));
         }
         self.shape_errors.extend(self.geoms[&key].flaw.as_ref().map(|e| (id.unwrap_or(0), e.clone())));
         let Some(unit) = unit else { return (key, None) };
@@ -333,6 +340,7 @@ impl Renderer3D {
                 fill_buffer(&self.queue, &g.vbuf, vdata);
                 fill_buffer(&self.queue, &g.cbuf, cdata);
                 fill_buffer(&self.queue, &g.ibuf, idata);
+                g.inner.iter().for_each(wgpu::Buffer::destroy);
                 (g.vbuf, g.cbuf, g.ibuf)
             }
             None => {
@@ -354,6 +362,7 @@ impl Renderer3D {
             bounds: m.bounds(),
             sphere: m.bounding_sphere(),
             bulges,
+            inner: None,
             used: self.frame_no,
             flaw: built.flaw.clone(),
             // Points are copied into quads, so their vertices are no longer the geometry's.

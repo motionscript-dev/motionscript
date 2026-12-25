@@ -11,6 +11,8 @@ pub(super) const G_FILM_MAP: u32 = 16;
 pub(super) const G_HEIGHT: u32 = 32;
 /// Per source (colour 0, roughness 1, normal 2, height 3), shifted by its index.
 pub(super) const G_NOISE: u32 = 256;
+pub(super) const G_CASTS_NONE: u32 = 4096;
+pub(super) const G_LETS_OUT: u32 = 65536;
 
 /// How the shaders tell materials apart (`draw.flags.x`); 4 is the background.
 pub(super) fn shader_kind(kind: MaterialKind) -> u32 {
@@ -151,6 +153,8 @@ impl Renderer3D {
                 noise_lo: m.noise.colors[0].to_array(),
                 noise_hi: m.noise.colors[1].to_array(),
                 unit: [1.0, 1.0, 1.0, 0.0],
+                within: v4(m.subsurface.reach(), m.subsurface.amount),
+                through: v4(m.subsurface.color, 0.0),
             },
             keys,
         }

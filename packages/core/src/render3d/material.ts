@@ -64,6 +64,16 @@ export interface Sheen3D {
     roughness?: number;
 }
 
+/** Light goes in, spreads and comes out elsewhere: marble, wax, skin, milk, jade, leaves. The edge of the shade turns soft, and thin parts glow with the light behind them. */
+export interface Subsurface3D {
+    /** 0–1, how much of the light the surface doesn't mirror goes in. Default 1. */
+    amount?: number;
+    /** What the light that comes through is tinted, over the surface's own colour. Of its red, green and blue, the strongest goes as far as `radius` and the others less, so red is skin. Default white. */
+    color?: Color;
+    /** How far light gets inside, in metres: what is thinner glows, what is much thicker only looks softer. Default 0.1. */
+    radius?: number;
+}
+
 /** Light passes through: window glass, a bottle, water, clear plastic. Bent by {@link LitMaterial3D.ior}, blurred by `roughness`. */
 export interface Glass3D {
     /** 0–1, how much of the light that isn't reflected goes through. Default 1. */
@@ -167,6 +177,7 @@ export interface MaterialOptions3D extends MaterialCommon3D {
     relief?: Relief3D;
     coat?: Coat3D;
     sheen?: Sheen3D;
+    subsurface?: Subsurface3D;
     glass?: Glass3D;
     brushed?: Brushed3D;
     film?: Film3D;
