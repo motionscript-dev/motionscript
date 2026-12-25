@@ -5,6 +5,7 @@ import { eachPixel, faceNormal } from "../src/photo-wrap/raster";
 import type { WrapPhoto } from "../src/photo-wrap/look";
 import type { WrapPiece } from "../src/photo-wrap/surface";
 import { unwrap } from "../src/photo-wrap/unwrap";
+import { evenGrain } from "../src/photo-wrap/grain";
 import { wrapPhotos, type Wrap, type WrapOptions } from "../src/photo-wrap/wrap";
 import { viewOf } from "../src/stage3d/photo-view";
 
@@ -196,5 +197,19 @@ describe("colourGlb", () => {
     it("refuses a part it does not have, and what is no .glb", () => {
         expect(() => colourGlb(file, new Map([["wood", new Uint8Array(4)]]))).toThrow('"wood"');
         expect(() => colourGlb(new TextEncoder().encode('{ "asset": { "version": "2.0" } }'), new Map())).toThrow(".glb");
+    });
+});
+
+describe("evenGrain", () => {
+    it("keeps cracks that are everywhere, and lets go of the one crease", () => {
+        const size = 128, bark = new Float32Array(size * size * 3), marble = new Float32Array(size * size * 3);
+        for (let i = 0; i < size * size; i++) for (let c = 0; c < 3; c++) {
+            const x = i % size, y = Math.floor(i / size);
+            bark[i * 3 + c] = 0.4 * Math.sin((x * Math.PI) / 6);
+            marble[i * 3 + c] = 0.03 * Math.sin(x * 2.1) * Math.sin(y * 1.7) - 0.4 * Math.exp(-(((y - 64) / 5) ** 2));
+        }
+        const least = (data: Float32Array) => data.reduce((a, b) => Math.min(a, b), 0);
+        expect(least(evenGrain({ size, data: bark }).data)).toBeLessThan(-0.3);
+        expect(least(evenGrain({ size, data: marble }).data)).toBeGreaterThan(-0.12);
     });
 });

@@ -34,16 +34,29 @@ export function moreOf({ size, data }: Grain, x: number, y: number, seed: number
     });
 }
 
-/** `grain` without what is as large as its patches, which would show where each begins. */
+/** The mean of channel `c` within `reach` pixels of each. */
+function around({ size, data }: Grain, c: number, reach: number): Float32Array {
+    const row = size + 1, sums = new Float64Array(row * row), out = new Float32Array(size * size);
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) sums[(y + 1) * row + x + 1] = data[(y * size + x) * 3 + c] + sums[y * row + x + 1] + sums[(y + 1) * row + x] - sums[y * row + x];
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+        const x0 = Math.max(0, x - reach), x1 = Math.min(size, x + reach + 1), y0 = Math.max(0, y - reach), y1 = Math.min(size, y + reach + 1);
+        out[y * size + x] = (sums[y1 * row + x1] - sums[y0 * row + x1] - sums[y1 * row + x0] + sums[y0 * row + x0]) / ((x1 - x0) * (y1 - y0));
+    }
+    return out;
+}
+
+/**
+ * `grain` without what is as large as its patches, which would show where each begins, and without what is rare in it:
+ * a crease of the form comes back as dents all over, while the cracks of bark are what is usual there.
+ */
 export function evenGrain({ size, data }: Grain): Grain {
-    const reach = Math.max(2, Math.round(size * 0.09)), sums = new Float64Array((size + 1) * (size + 1)), out = new Float32Array(data.length);
+    const out = new Float32Array(data.length);
     for (let c = 0; c < 3; c++) {
-        for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) sums[(y + 1) * (size + 1) + x + 1] = data[(y * size + x) * 3 + c] + sums[y * (size + 1) + x + 1] + sums[(y + 1) * (size + 1) + x] - sums[y * (size + 1) + x];
-        for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-            const x0 = Math.max(0, x - reach), x1 = Math.min(size, x + reach + 1), y0 = Math.max(0, y - reach), y1 = Math.min(size, y + reach + 1);
-            const mean = (sums[y1 * (size + 1) + x1] - sums[y0 * (size + 1) + x1] - sums[y1 * (size + 1) + x0] + sums[y0 * (size + 1) + x0]) / ((x1 - x0) * (y1 - y0));
-            out[(y * size + x) * 3 + c] = data[(y * size + x) * 3 + c] - mean;
-        }
+        const mean = around({ size, data }, c, Math.max(2, Math.round(size * 0.09)));
+        for (let i = 0; i < mean.length; i++) out[i * 3 + c] = data[i * 3 + c] - mean[i];
+        const soft = around({ size, data: out }, c, Math.max(1, Math.round(size * 0.015)));
+        const most = 1.5 * (Array.from(soft, Math.abs).sort((a, b) => a - b)[soft.length >> 1] || 0);
+        for (let i = 0; i < soft.length; i++) out[i * 3 + c] += Math.sign(soft[i]) * Math.min(0, most - Math.abs(soft[i]));
     }
     return { size, data: out };
 }
