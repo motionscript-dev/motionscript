@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/renderer", "crates/text", "crates/render3d", "crates/model", "crates/solid"]
+members = ["crates/renderer", "crates/text", "crates/render3d", "crates/model", "crates/solid", "crates/photo"]
 
 [profile.release]
 opt-level = 3
