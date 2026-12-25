@@ -58,14 +58,14 @@ describe.runIf(adapter)("layers on edges and in creases", () => {
         const draw = async (geometry: BufferGeometry3D, on: MaterialLayer3D[]) => (await one.draw(seen(from, new Graphics3D().mesh(geometry, worn(on))))).slice();
         const plain = await draw(whole, []), told = await draw(whole, layers);
         let seed = 1;
-        const nearly = Geo.buffer({ position: whole.position.map((v) => v + ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5) * 4e-6), normal: whole.normal! });
+        const nearly = Geo.buffer({ position: Array.from(whole.position, (v) => v + ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5) * 4e-6), normal: whole.normal! });
         // Every other triangle in two, at the middle of its first side.
-        const position: number[] = [], normal: number[] = [];
+        const at = Array.from(whole.position), faces = Array.from(whole.normal!), position: number[] = [], normal: number[] = [];
         for (let t = 0; t < whole.position.length; t += 9) {
-            const [a, b, c] = [0, 3, 6].map((k) => [...whole.position.subarray(t + k, t + k + 3)]) as [number[], number[], number[]], mid = a.map((v, k) => (v + b[k]!) / 2);
+            const [a, b, c] = [0, 3, 6].map((k) => at.slice(t + k, t + k + 3)) as [number[], number[], number[]], mid = a.map((v, k) => (v + b[k]!) / 2);
             for (const corner of t % 2 ? [a, mid, c, mid, b, c] : [a, b, c]) {
                 position.push(...corner);
-                normal.push(...whole.normal!.subarray(t, t + 3));
+                normal.push(...faces.slice(t, t + 3));
             }
         }
         const cut = Geo.buffer({ position: Float32Array.from(position), normal: Float32Array.from(normal) });
