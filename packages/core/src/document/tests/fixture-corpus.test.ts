@@ -81,7 +81,9 @@ describe("the saved-document corpus", () => {
         const current = new Registry();
         const said = (name: string) => {
             const [type, prop] = name.split(".");
-            return migrateNodeProps(current, type, { [prop]: true }).removed.length > 0;
+            const { removed, props } = migrateNodeProps(current, type, { [prop]: true });
+            // Or it is still taken, as a field of another entry.
+            return removed.length > 0 || !(prop in props);
         };
         const unannounced = vocabularyBreaks(newest, registryVocabulary(current))
             .filter(({ name }) => !notes.includes(`\`${name}\``) && !said(name))

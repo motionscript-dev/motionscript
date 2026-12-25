@@ -3,7 +3,7 @@ import { alignmentOps } from '@motionscript/core';
 import { checkTheme, isAssetUrl, themeAssetFiles, type Theme } from '@motionscript/sdk/theme';
 import fs from 'node:fs';
 import type { MotionScriptServerEngine, ServerNodeType } from '@motionscript/server';
-import { componentIssues } from '../components.js';
+import { componentIssues, type ScannedComponent } from '../components.js';
 import type { Context } from '../context.js';
 import { findBioFile } from '../bio-data.js';
 import { geoDataDirs, tileSets } from '../geo-data.js';
@@ -56,12 +56,16 @@ export async function checkDocument(session: EngineSession, options: { layout?: 
         if (themed.found) issues.push(...themeAssetIssues(themed.found.theme, themed.found.base, session.project.publicDir));
         issues.push(...await componentIssues(opened.components, engine, new Set(clips.flatMap((c) => c.nodes.map((n) => n.type ?? '')))));
     }
-    if (document !== undefined && issues.every((i) => i.severity !== 'error')) issues.push(...await leftOutIssues(engine, document));
+    const leftOut = document !== undefined && issues.every((i) => i.severity !== 'error') ? await leftOutIssues(engine, document) : [];
+    issues.push(...leftOut);
     let sample: LayoutSample | undefined;
     if (options.layout && document !== undefined && issues.every((i) => i.severity !== 'error')) {
         try {
             sample = await sampleLayout(engine, document);
-            issues.push(...layoutIssues(sample, { safeArea: !rules.has('safeArea') }));
+            const missing = drawnAssetIssues(sample, opened.assets, opened.components.found);
+            const drawn = layoutIssues(sample, { safeArea: !rules.has('safeArea'), missing: new Set(missing.keys()) });
+            // What a material hasn't is told by the document and again by the frame.
+            issues.push(...missing.values(), ...drawn.filter((d) => !leftOut.some((l) => l.path === d.path && l.message.includes(d.message.replace(/^At [^:]*: /, '')))));
         } catch (err) {
             issues.push({ severity: 'warning', path: '', message: `The layout could not be measured: ${(err as Error).message}`, fix: 'Run `motionscript still` to see the error, or pass --no-layout.' });
         }
@@ -135,6 +139,12 @@ function clipsOf(document: unknown): Clip[] {
 const prefixed = (clip: Clip, rest: string) => (clip.at ? `${clip.at}.${rest}` : rest);
 
 /** What the engine leaves out of the document to draw the rest: an old or misspelled value, mostly. */
+/** Tells what a document states and nothing takes, for the commands that go on to draw it: but for what is in a material, which the picture tells. */
+export async function tellLeftOut({ engine, document, messages }: EngineSession): Promise<void> {
+    if (document === undefined) return;
+    for (const { path: at, message } of await leftOutIssues(engine, document)) if (!/\), `(material|parts)\./.test(message)) messages.push({ type: 'warning', text: at ? `${at}: ${message}` : message });
+}
+
 async function leftOutIssues(engine: MotionScriptServerEngine, document: unknown): Promise<CheckIssue[]> {
     const clips = clipsOf(document);
     const tracks = (document as { tracks?: Array<{ id?: string }> }).tracks;
@@ -171,28 +181,56 @@ function isLocalMedia(value: string): boolean {
     return MEDIA_EXTENSIONS.has(path.extname(value.split(/[?#]/)[0]).toLowerCase());
 }
 
-function assetIssues(clips: Clip[], assets: ScannedAssets): CheckIssue[] {
+/** What to say of a file that is named and can't be used, by where it is named; nothing for one that can. */
+function fileChecker(assets: ScannedAssets): (value: string, path: string) => CheckIssue | null {
     const declared = new Set<string>();
     for (const table of Object.values(assets.manifest)) for (const key of Object.keys(table)) declared.add(key.replace(/^\//, ''));
     const skipped = new Map(assets.skipped.map((s) => [s.file, s.reason]));
-    const issues: CheckIssue[] = [];
+    return (value, path) => {
+        if (!isLocalMedia(value)) return null;
+        const key = value.replace(/^\.?\//, '').split(/[?#]/)[0];
+        if (declared.has(key)) return null;
+        const why = skipped.get(key);
+        return {
+            severity: 'error',
+            path,
+            message: why ? `${value} is in public/ but cannot be used: ${why}.` : `${value} is not in public/.`,
+            fix: why ? 'Run `motionscript doctor`.' : `Put the file at public/${key}, or fix the path (it is relative to public/).`,
+        };
+    };
+}
+
+function assetIssues(clips: Clip[], assets: ScannedAssets): CheckIssue[] {
+    const check = fileChecker(assets), issues: CheckIssue[] = [];
     for (const clip of clips) {
-        clip.nodes.forEach((node, i) => {
-            walkStrings(node.props, `props`, (value, where) => {
-                if (!isLocalMedia(value)) return;
-                const key = value.replace(/^\.?\//, '').split(/[?#]/)[0];
-                if (declared.has(key)) return;
-                const why = skipped.get(key);
-                issues.push({
-                    severity: 'error',
-                    path: prefixed(clip, `nodes[${i}].${where}`),
-                    message: why ? `${value} is in public/ but cannot be used: ${why}.` : `${value} is not in public/.`,
-                    fix: why ? 'Run `motionscript doctor`.' : `Put the file at public/${key}, or fix the path (it is relative to public/).`,
-                });
-            });
-        });
+        clip.nodes.forEach((node, i) => walkStrings(node.props, 'props', (value, where) => {
+            const issue = check(value, prefixed(clip, `nodes[${i}].${where}`));
+            if (issue) issues.push(issue);
+        }));
     }
     return issues;
+}
+
+/** The missing files a document doesn't name itself: a component asks for them as it is drawn. */
+function drawnAssetIssues(sample: LayoutSample, assets: ScannedAssets, components: readonly ScannedComponent[]): Map<string, CheckIssue> {
+    const check = fileChecker(assets), issues = new Map<string, CheckIssue>();
+    for (const { src, trackId } of sample.frames.flatMap((frame) => frame.assets ?? [])) {
+        if (issues.has(src)) continue;
+        const issue = check(src, namedIn(src, components) ?? sample.clips.find((c) => c.id === trackId)?.at ?? '');
+        if (issue) issues.set(src, issue);
+    }
+    return issues;
+}
+
+/** `components/tree/node.tsx:12`, where the source says it as it is. */
+function namedIn(src: string, components: readonly ScannedComponent[]): string | null {
+    for (const { origin, files } of components) {
+        for (const [file, source] of Object.entries(files)) {
+            const at = source.indexOf(src);
+            if (at >= 0) return `${origin}/${file}:${source.slice(0, at).split('\n').length}`;
+        }
+    }
+    return null;
 }
 
 /** The largest absolute coordinate in path data, given as SVG text, commands or points. */

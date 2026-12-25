@@ -1,5 +1,6 @@
+import { didYouMean } from "@/util/nearest-word";
 import type { PropertyEditor } from "@/attributes/properties/decorator";
-import type { Brushed3D, Coat3D, Film3D, Glass3D, MaterialBasics3D, MaterialCommon3D, MaterialMaps3D, MaterialOptions3D, Mirror3D, Relief3D, Sheen3D, Subsurface3D } from "./material";
+import type { Brushed3D, Coat3D, Film3D, Glass3D, MaterialBasics3D, MaterialCommon3D, MaterialMaps3D, MaterialOptions3D, Material3D, Mirror3D, Relief3D, Sheen3D, Subsurface3D } from "./material";
 
 /** What one value of a material is: what it may be, what it is unless said, and what a host edits it with. The checks, the tween and the editor all read this table. */
 export type MaterialField =
@@ -195,15 +196,47 @@ export function movedOption(key: string): string | undefined {
 /** The entries a mesh had before engine 2, and what one might take for them, with what to write instead. A torus has a `thickness`. */
 export const MOVED_FROM_MESH: Readonly<Record<string, string>> = {
     ...Object.fromEntries(Object.entries(MOVED).filter(([key, path]) => path !== null && key !== "thickness").map(([key, path]) => [key, `it is now \`material: { ${written(path!)} }\`.`])),
-    ...Object.fromEntries(["wireframe", "faces", "vertexColors", "blend", "ior", "layers"].map((key) => [key, `it is now \`material: { ${key} }\`.`])),
     color: "a mesh's colour is its `fill`.",
     override: "it is now `parts`, by the same names.",
-    mirror: "it is now `material: { mirror: { amount } }`.",
-    sheen: "it is now `material: { sheen: { color } }`.",
-    shading: "write `material: { shading: \"unlit\" }` for exact colours that take no light, or \"toon\" for bands; facets are `material: { flat: true }`.",
     unlit: "write `material: { shading: \"unlit\" }`.",
     toon: "write `material: { shading: \"toon\" }`.",
 };
+
+/** Everything of a material that a mesh also takes beside its `fill`, as if it stood in its `material`: all but `visible`, which is the mesh's own. */
+export const BESIDE_FILL: ReadonlySet<string> = new Set([...GROUP_NAMES, ...Object.keys(OWN_FIELDS), ...Object.keys(COMMON_FIELDS).filter((key) => key !== "visible" && key !== "opacity")]);
+
+/** Whether `value` under `key` is the material's and not the shape's, which has `mirror: "x"` and names for its `faces`. */
+export function isBesideFill(key: string, value: unknown): boolean {
+    if (!BESIDE_FILL.has(key)) return false;
+    return key === "mirror" ? typeof value !== "string" : key === "faces" ? typeof value !== "object" : true;
+}
+
+/** What a mesh in a document has to say in a `to` or a `set`, which would take the place of its whole `material`. */
+export const NOT_IN_A_CHANGE: Readonly<Record<string, string>> = Object.fromEntries([...BESIDE_FILL].map((key) => [key, `change it with \`materialTo\`, or write the whole \`material: { ${key}: … }\`.`]));
+
+type OtherKind = Exclude<NonNullable<Material3D["type"]>, "lit">;
+type KeysOf<K extends OtherKind> = Exclude<keyof Extract<Material3D, { type: K }>, keyof MaterialCommon3D | "type">;
+const OF_KIND: { readonly [K in OtherKind]: Readonly<Record<KeysOf<K>, true>> } = {
+    normal: { flat: true },
+    depth: {},
+    points: { color: true, size: true, sizeAttenuation: true, map: true },
+    lineBasic: { color: true, width: true },
+    lineDashed: { color: true, width: true, dashSize: true, gapSize: true, scale: true },
+    sprite: { color: true, map: true, rotation: true },
+    shadow: { color: true },
+    surface: { source: true, language: true, contract: true, uniforms: true, textures: true, buffers: true, mirror: true, reach: true },
+};
+
+/** What a material of another kind than a lit one says that its kind doesn't have. */
+export function unknownOfKind(material: Material3D, issue: (at: string, message: string) => void): void {
+    const own = Object.hasOwn(OF_KIND, material.type ?? "") ? OF_KIND[material.type as OtherKind] : undefined;
+    if (!own) return;
+    for (const key in material) {
+        if (key === "type" || Object.hasOwn(own, key) || Object.hasOwn(COMMON_FIELDS, key) || (material as unknown as Record<string, unknown>)[key] === undefined) continue;
+        const words = [...Object.keys(own), ...Object.keys(COMMON_FIELDS)];
+        issue(key, `A "${material.type}" material has no \`${key}\`: ${didYouMean(key, words, `it has ${words.map((w) => `\`${w}\``).join(", ")}.`)}`);
+    }
+}
 
 /** The kinds of material there were before engine 2, with what to write instead. */
 export const MOVED_KINDS: Readonly<Record<string, string>> = {

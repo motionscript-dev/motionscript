@@ -107,8 +107,8 @@ export interface ScatteredThing3D extends ScatterStance3D {
     /** The model's materials are its own, but for `parts`. */
     parts?: MaterialParts3D;
     misfits?: Readonly<Record<string, unknown>>;
-    /** Keys it was given that a thing hasn't. */
-    unknown?: readonly string[];
+    /** What it was given that a thing hasn't, by name with what to write. */
+    strays?: Readonly<Record<string, string>>;
 }
 
 /** Copies one scatter draws at the most: a density that asks for more gets those that come first. */
@@ -259,7 +259,7 @@ export function resolveScatter3D(options: ScatterOptions3D, things: readonly Sca
         every: o.every,
         things: things.map((thing, i) => {
             const at = things.length > 1 ? `things[${i}].` : "things.";
-            for (const key of thing.unknown ?? []) say(`${at}${key}`, `A thing has no \`${key}\`. It takes a \`geometry\` or a \`src\`, what a mesh is painted with, ${Object.keys(THING).filter((k) => k !== "src").map((k) => `\`${k}\``).join(", ")}.`);
+            for (const key in thing.strays) say(`${at}${key}`, `${thing.strays[key]} It is left out.`);
             const t = { ...o, ...checked(THING, thing, at, say) } as ScatteredThing3D & ScatterStance3D;
             return {
                 share: t.share ?? 1,

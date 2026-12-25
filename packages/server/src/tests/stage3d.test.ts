@@ -186,7 +186,7 @@ describe('withStage3D', () => {
     it('says what is wrong with a solid where a frame is measured, once', async () => {
         const [first, second] = await engine.layout({ document: document(['view'], { type: 'arch', props: {} }), frames: [0, 1] });
         expect(first.issues).toHaveLength(1);
-        expect(first.issues[0]).toMatchObject({ kind: 'data', nodeId: 'view-model', message: expect.stringMatching(/^A solid is left out: subtract > cut 3: knob \(torus\), segments: `segments`/) });
+        expect(first.issues[0]).toMatchObject({ kind: 'data', nodeId: 'view-model', lacks: 'object', message: expect.stringMatching(/^A solid is missing from the picture: subtract > cut 3: knob \(torus\), segments: `segments`/) });
         expect(second.issues).toEqual([]);
     });
 

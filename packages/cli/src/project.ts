@@ -78,6 +78,8 @@ export interface EngineOptions {
     software?: boolean;
     ffmpegPath?: string;
     onMessage?: (message: { type: string; text: string }) => void;
+    /** An older engine of a code project logs them instead. */
+    onIssue?: ServerEngineOptions['onIssue'];
     /** Families from the machine's font cache to serve beside the project's own (`still --theme`). */
     fontCache?: CachedFamily[];
 }
@@ -103,6 +105,7 @@ export async function openEngine(project: Project, options: EngineOptions = {}):
         softwareRender: options.software,
         ffmpegPath: options.ffmpegPath,
         onMessage: options.onMessage,
+        onIssue: options.onIssue,
     };
     if (project.mode === 'document') {
         const [{ createServerEngine }, { setHostTextFamily }, { KIT_NODES }] = await Promise.all([

@@ -253,13 +253,13 @@ describe('a file that does not load', () => {
     } as never;
 
     it.each([
-        ['a picture', new Graphics3D().box({ material: { maps: { normal: '/n.png' } } }), '3d:image:/n.png', 'The picture "/n.png" could not be loaded (Failed to fetch), so what it is on is drawn without it.'],
-        ['a sky', new Scene3D().environment({ src: '/s.hdr' }), '3d:sky:/s.hdr', 'The sky "/s.hdr" could not be loaded (HTTP 404), so a studio lights the scene in its place.'],
-        ['a model', new Graphics3D().model({ src: '/m.glb' }), '3d:model:/m.glb', 'The model "/m.glb" could not be loaded (HTTP 404), so it is left out.'],
-    ])('leaves the frame without %s, and says why', async (_, drawn, feature, message) => {
+        ['a picture', new Graphics3D().box({ material: { maps: { normal: '/n.png' } } }), '3d:image:/n.png', 'The picture "/n.png" could not be loaded (Failed to fetch), so what it is on is drawn without it.', 'detail'],
+        ['a sky', new Scene3D().environment({ src: '/s.hdr' }), '3d:sky:/s.hdr', 'The sky "/s.hdr" could not be loaded (HTTP 404), so a studio lights the scene in its place.', 'detail'],
+        ['a model', new Graphics3D().model({ src: '/m.glb' }), '3d:model:/m.glb', 'The model "/m.glb" could not be loaded (HTTP 404), so it is left out.', 'object'],
+    ])('leaves the frame without %s, and says why', async (_, drawn, feature, message, lacks) => {
         const report = vi.fn();
         for (const load of scoped(drawn)) await load(offline, report);
-        expect(report.mock.calls).toEqual([[{ feature, message }]]);
+        expect(report.mock.calls).toEqual([[{ feature, lacks, message }]]);
     });
 });
 
@@ -315,7 +315,7 @@ describe('solids', () => {
         const { loaders } = declared(Solid.box().shell(0.1));
         const report = vi.fn();
         await loaders[0].load({ loadModeler: async () => { throw new Error('aborted'); } } as never, report);
-        expect(report).toHaveBeenCalledWith({ feature: '3d:modeler', message: expect.stringMatching(/left out.*aborted/) });
+        expect(report).toHaveBeenCalledWith({ feature: '3d:modeler', lacks: 'object', message: expect.stringMatching(/left out.*aborted/) });
     });
 
     it('loads the fonts its letters are cut from', () => {

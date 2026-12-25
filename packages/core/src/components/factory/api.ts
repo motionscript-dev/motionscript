@@ -32,7 +32,8 @@ import type { TypeDef } from "@/components/factory/type-def";
 import type { Color } from "@/attributes/shape/fill/color/parser";
 import type { ChildSpace3D, Node3D } from "@/components/trees/three/node3d";
 import type { CameraData3D } from "@/render3d/camera";
-import type { Graphics3D } from "@/render3d/graphics3d";
+import type { Graphics3D, MaterialBesideFill3D } from "@/render3d/graphics3d";
+import type { LitMaterial3D } from "@/render3d/material";
 import type { Scene3D } from "@/render3d/scene3d";
 import type { LightData3D } from "@/render3d/light";
 import type { Removed } from "@/document/prop-evolution";
@@ -531,7 +532,10 @@ export interface Placement3DProps {
     readonly scale?: Vector3Input | (() => Vector3Input);
 }
 
-export type CallProps3D<S, R = Node3D> = TreeCallProps<S, R> & Placement3DProps;
+export type CallProps3D<S, R = Node3D> = TreeCallProps<S, R> & Placement3DProps & BesideFillOf<S>;
+
+/** With a mesh's `material`, what of it may stand beside its `fill`. */
+type BesideFillOf<S> = S extends { readonly material: infer M } ? (LitMaterial3D extends InOf<M> ? Omit<MaterialBesideFill3D, keyof S> : unknown) : unknown;
 
 /** What a 3D `render` draws into: today's scene calls, with a camera standing where its node stands. */
 export interface RenderContext3D {

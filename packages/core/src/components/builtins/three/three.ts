@@ -4,7 +4,7 @@ import { lerpFill3D, type Fill3D } from "@/render3d/fill3d";
 import type { Geometry3D } from "@/render3d/geometry";
 import { Solid } from "@/render3d/solid/solid";
 import type { Bevel3D, BoxShape3D, CapsuleShape3D, CircleShape3D, ConeShape3D, CylinderShape3D, ExtrudeShape3D, LatheShape3D, PlaneShape3D, PolyhedronShape3D, RingShape3D, SphereShape3D, TorusKnotShape3D, TorusShape3D, TubeShape3D } from "@/render3d/solid/steps";
-import { Graphics3D, type LineStroke3D, type MaterialParts3D, type MaterialShorthand3D, type ModelAnimation3D } from "@/render3d/graphics3d";
+import { Graphics3D, type LineStroke3D, type MaterialBesideFill3D, type MaterialParts3D, type MaterialShorthand3D, type ModelAnimation3D } from "@/render3d/graphics3d";
 import type { Material3D } from "@/render3d/material";
 import { lerpParts3D } from "@/render3d/material-lit";
 import type { ScatterMask3D, ScatterOptions3D, ScatterRange3D, ScatterThing3D, ScatterWind3D } from "@/render3d/scatter";
@@ -161,10 +161,10 @@ export const Lathe3D = component3d({
 });
 export type Lathe3D = NodeOf<typeof Lathe3D>;
 
-/** A round cross-section `radius` wide swept along `points`. */
+/** A round line of `radius` through `points`; `[first, last]` makes it thinner toward one end. */
 export const Tube3D = component3d({
     key: "tube3d",
-    state: { ...mesh, points: optionalPoints<Vector3Input>("vector3"), radius: size(), segments: segments(), closed: optionalBoolean(), capped: optionalBoolean() },
+    state: { ...mesh, points: optionalPoints<Vector3Input>("vector3"), radius: optionalNumeric<number | readonly [number, number]>({ min: 0, step: 0.1 }), segments: segments(), closed: optionalBoolean(), capped: optionalBoolean() },
     commands: Material.commands,
     removed: Material.removed,
     render: (ctx, s) => {
@@ -361,7 +361,7 @@ function modelClip(clip: string): string | number | undefined {
 export type Group3DProps = Node3DProps;
 
 /** What a mesh is made of, as node props: what the `Graphics3D` methods take, each tweenable, so `Box3D({ fill: "red" })` and `g3.box({ fill: "red" })` describe the same mesh. */
-export interface Material3DProps extends Omit<Required<MaterialShorthand3D>, "emission" | "material" | "parts" | "surface"> {
+export interface Material3DProps extends Omit<Required<Omit<MaterialShorthand3D, keyof MaterialBesideFill3D>>, "emission" | "material" | "parts" | "surface"> {
     emission: MaterialShorthand3D["emission"];
     material: MaterialShorthand3D["material"];
     parts: MaterialShorthand3D["parts"];
@@ -369,7 +369,7 @@ export interface Material3DProps extends Omit<Required<MaterialShorthand3D>, "em
     surface: StageShader3D | undefined;
 }
 
-export interface Mesh3DProps extends Node3DProps, Partial<Material3DProps> {
+export interface Mesh3DProps extends Node3DProps, Partial<Material3DProps>, MaterialBesideFill3D {
     /** The geometry to draw. Set directly, or built from a geometry component's entries. */
     geometry: Geometry3D;
 }

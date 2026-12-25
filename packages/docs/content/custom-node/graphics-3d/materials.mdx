@@ -18,11 +18,11 @@ Box3D({ width: 1, height: 1, depth: 1, fill: '#7a1f12', roughness: 0.4 })
 | `opacity` | `1` | Fades the whole surface. Blending turns on by itself |
 | `emission`, `emissionStrength` | none, `1` | Light of its own. The [`bloom` pass](./scene#post-effects) makes it glow. With the stage's [`indirect`](./scene#indirect-light) it lights what is near it, as a sign or a screen does. Put a lamp in a bulb: something that small lights nothing by itself |
 
-Everything else goes in `material`, a group for each idea. A group that is there is on, and its `amount` is how much of it there is:
+Everything else is a group for each idea, beside them. A group that is there is on, and its `amount` is how much of it there is:
 
 ```ts
-Sphere3D({ radius: 1, fill: '#b3202a', roughness: 0.6, material: { coat: { roughness: 0.05 } } })
-Sphere3D({ radius: 1, fill: '#3a0a18', roughness: 0.9, material: { sheen: { color: '#ff9ab8' } } })
+Sphere3D({ radius: 1, fill: '#b3202a', roughness: 0.6, coat: { roughness: 0.05 } })
+Sphere3D({ radius: 1, fill: '#3a0a18', roughness: 0.9, sheen: { color: '#ff9ab8' } })
 ```
 
 | Group | For | Values |
@@ -40,7 +40,9 @@ Sphere3D({ radius: 1, fill: '#3a0a18', roughness: 0.9, material: { sheen: { colo
 
 Beside the groups it takes `ior` (how much the surface reflects head on: `1.33` water, `1.5` glass and most of what isn't metal, `2.42` diamond), `environment` (multiplies the light it takes from the [environment](./scene#environment)), and [`shading`](#drawn-surfaces).
 
-A value that is out of range, a group that needs something it wasn't given, or a name the material doesn't have is reported as an issue on the frame, with what to write instead.
+The groups can also stand in a `material`, a value to share between meshes: `material: { coat: { roughness: 0.05 } }` is the same. When both say the same field, `material` wins, a group as a whole. Another kind of material, such as `Mat.normal()`, wins over everything beside it.
+
+A value that is out of range, a group that needs something it wasn't given, or a name that a mesh, a material or a group doesn't have is reported as an issue on the frame, with what to write instead (`roughnes`: did you mean `roughness`?). The object is still drawn, without it.
 
 ## In a drawing
 
@@ -54,11 +56,13 @@ const steel = Mat.lit({ fill: '#c9ccd4', roughness: 0.35, metalness: 1, brushed:
 const g3 = new Graphics3D().mesh(Solid.cylinder({ radius: 1, height: 0.2 }), steel);
 ```
 
+All of a material goes beside the shape here too, as in a part: `.shape(solid, { fill: '#8f847b', maps: hide, relief: { normal: 2 } })`. On a shape such as `box`, `mirror: 'x'` and `faces: { top: 'lid' }` are the shape's own.
+
 Hoist and share materials. When a node has a `material` too, what the `material` states wins over the node's own values.
 
 ## Animating
 
-Numbers and colours tween, inside a group too, and a group that wasn't there comes up from nothing. `materialTo` changes only what it names:
+Numbers and colours tween, inside a group too, and a group that wasn't there comes up from nothing. `materialTo` changes only what it names (in a document, a `to` can't change a group):
 
 ```ts
 ball().materialTo({ coat: { amount: 1 } }, 1)
@@ -93,8 +97,8 @@ const oak = {
   size: 1.2,
 };
 
-Box3D({ width: 2, height: 0.05, depth: 1, material: { maps: oak } })
-Sphere3D({ radius: 0.4, material: { maps: oak } })
+Box3D({ width: 2, height: 0.05, depth: 1, maps: oak })
+Sphere3D({ radius: 0.4, maps: oak })
 ```
 
 The set is a value: hoist it and share it. With `size` it comes out at its real scale on any mesh, whatever the mesh's texture coordinates are. The scale a model file gives its own parts counts, so a file made in centimetres comes out right; a `scale` you give the node doesn't, and enlarges the pictures with it. Where a surface closes on itself, around a cylinder or a vase, the tiles are stretched a little along that way so that a whole number goes around and no seam shows (turned by anything but quarter turns, tiles do meet in a seam there); `projection: 'object'` never stretches them.
@@ -144,7 +148,7 @@ From far off, where a normal picture's detail is finer than a pixel, the surface
 A clear layer on top: lacquer, car paint, varnish, water. `roughness` is the coat's own, `0` unless you say so, so a matt paint can have a mirror-smooth lacquer.
 
 ```ts
-Sphere3D({ radius: 1, fill: '#1d3a66', roughness: 0.6, material: { coat: { roughness: 0.05 } } })
+Sphere3D({ radius: 1, fill: '#1d3a66', roughness: 0.6, coat: { roughness: 0.05 } })
 ```
 
 ## Sheen
@@ -152,7 +156,7 @@ Sphere3D({ radius: 1, fill: '#1d3a66', roughness: 0.6, material: { coat: { rough
 Fibres that catch light at grazing angles. `roughness` runs from a tight rim at `0` to a soft haze at `1`, the default.
 
 ```ts
-Sphere3D({ radius: 1, fill: '#3a0a18', roughness: 0.9, material: { sheen: { color: '#ff9ab8', roughness: 0.35 } } })
+Sphere3D({ radius: 1, fill: '#3a0a18', roughness: 0.9, sheen: { color: '#ff9ab8', roughness: 0.35 } })
 ```
 
 ## Subsurface
@@ -162,7 +166,7 @@ Light gets in, spreads and comes out somewhere else. The edge of the shade goes 
 What is strongest in `color` goes as far as `radius` and the rest less. In skin, where red goes much farther than green and blue, that turns the edge of the shade red. Marble and wax have a `color` close to white: they are softer than plaster and hardly change hue at the edge, and only turn warm where light comes through them.
 
 ```ts
-Sphere3D({ radius: 0.05, fill: '#e9e4da', roughness: 0.35, material: { subsurface: { color: '#fff0dc', radius: 0.02 } } })
+Sphere3D({ radius: 0.05, fill: '#e9e4da', roughness: 0.35, subsurface: { color: '#fff0dc', radius: 0.02 } })
 ```
 
 | At life size | `fill` | `roughness` | `subsurface` |
@@ -183,7 +187,7 @@ Bare metal lets no light in, so `subsurface` does nothing with `metalness: 1`.
 Light goes through, bent by `ior` and blurred by the surface's `roughness`. `glass: {}` is a thin clear pane, which bends nothing. `thickness` is how much of it light crosses, in the mesh's units: the wall of a bottle, the whole of a marble.
 
 ```ts
-Sphere3D({ radius: 0.5, roughness: 0.02, material: { glass: { thickness: 1, tint: '#8fd0c0' } } })
+Sphere3D({ radius: 0.5, roughness: 0.02, glass: { thickness: 1, tint: '#8fd0c0' } })
 ```
 
 `tint` is what white light has become after `tintDepth` of the material, one `thickness` unless you say so. A thin pane has the whole `tint`. A mesh behind glass is seen through it; other glass is not.
@@ -195,7 +199,7 @@ Where the scene has nothing behind the glass, a `fill` of the `Canvas3D` that is
 Fine parallel scratches that stretch a highlight across them. They run along the surface's texture `u` direction, which on a built-in round shape goes around it, turned by `angle` degrees, so it needs texture coordinates. `map` gives a direction per pixel, as glTF does: red and green the direction, blue the strength.
 
 ```ts
-Cylinder3D({ radius: 0.7, height: 1.7, fill: '#b9bec4', metalness: 1, roughness: 0.38, material: { brushed: { angle: 90 } } })
+Cylinder3D({ radius: 0.7, height: 1.7, fill: '#b9bec4', metalness: 1, roughness: 0.38, brushed: { angle: 90 } })
 ```
 
 ## Film
@@ -203,7 +207,7 @@ Cylinder3D({ radius: 0.7, height: 1.7, fill: '#b9bec4', metalness: 1, roughness:
 A film thin enough to split light into colours. `thickness` is in nanometres, `400` unless you say so. A pair is the film where the `map`'s green is black and where it is white.
 
 ```ts
-Sphere3D({ radius: 1, fill: '#15161a', roughness: 0.12, material: { film: { thickness: 450, ior: 1.35 } } })
+Sphere3D({ radius: 1, fill: '#15161a', roughness: 0.12, film: { thickness: 450, ior: 1.35 } })
 ```
 
 ## Drawn surfaces
@@ -217,7 +221,7 @@ Sphere3D({ radius: 1, fill: '#15161a', roughness: 0.12, material: { film: { thic
 | `'unlit'` | Its own colour, whatever the light. Screens, overlays, anything that is its own light source |
 
 ```ts
-Plane3D({ width: 1.6, height: 0.9, fill: 'screen.png', material: { shading: 'unlit' } })
+Plane3D({ width: 1.6, height: 0.9, fill: 'screen.png', shading: 'unlit' })
 ```
 
 `flat: true` shades each triangle by itself, as facets.
@@ -235,7 +239,7 @@ Plane3D({ width: 1.6, height: 0.9, fill: 'screen.png', material: { shading: 'unl
 
 ## Common fields
 
-Every material takes these; on a mesh they go in `material`:
+Every material takes these; a mesh takes them beside its `fill` too, but for `visible`, which hides the mesh:
 
 | Field | Type | Description |
 |---|---|---|
@@ -260,7 +264,7 @@ A bare string works anywhere a texture is expected, so `Tex.image` is only neede
 
 ```ts
 Plane3D({ width: 4, height: 4, fill: 'poster.jpg' })
-Plane3D({ width: 4, height: 4, material: { maps: { color: 'tiles.jpg', size: 0.6 } } })
+Plane3D({ width: 4, height: 4, maps: { color: 'tiles.jpg', size: 0.6 } })
 ```
 
 A string `fill` is an image path when it begins with `/` or `.` or ends in a known image extension, and a colour otherwise.
@@ -289,7 +293,7 @@ Tex.data(bytes, 256, 1, { magFilter: 'linear' })
 `fill` and `maps`' `color`, `roughness`, `normal` and `height` also take a noise, which needs no picture and no texture coordinates:
 
 ```ts
-Sphere3D({ radius: 1, fill: { noise: 'fbm', scale: 3, colors: ['#1d3b2a', '#c9b37a'] }, material: { maps: { normal: { noise: 'cells', scale: 4 } } } })
+Sphere3D({ radius: 1, fill: { noise: 'fbm', scale: 3, colors: ['#1d3b2a', '#c9b37a'] }, maps: { normal: { noise: 'cells', scale: 4 } } })
 ```
 
 It is computed on the GPU in the mesh's own space, so it stays on the surface as the mesh moves and has no seams. A placement doesn't move it: its `scale` does.
@@ -325,7 +329,7 @@ The environment is all a glossy surface reflects until you ask for more. Two way
 **A mirror plane.** Give a flat surface (a plane, a disc, a thin box) a `mirror`, and it reflects the scene itself. The surface's `roughness` blurs the reflection, Fresnel fades it head-on as for any reflection, and the mirror's `fade` fades it out over that many metres above the surface, as reflections on a polished floor do:
 
 ```ts
-Plane3D({ width: 20, height: 20, rotation: [-90, 0, 0], fill: '#111', roughness: 0.2, material: { mirror: { fade: 3 } } })
+Plane3D({ width: 20, height: 20, rotation: [-90, 0, 0], fill: '#111', roughness: 0.2, mirror: { fade: 3 } })
 ```
 
 The scene is drawn a second time, mirrored, for it, so a scene has one mirror plane: surfaces in another plane reflect the environment, and the scene reports it. A surface that is not flat reflects the environment too.

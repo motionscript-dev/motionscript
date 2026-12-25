@@ -405,14 +405,83 @@ export default component2d({
 `;
 }
 
+/** The same in 3D: one solid in metres, its materials by part, and a number a command moves. */
+export function component3dTemplate(key: string): string {
+    return `import { component3d, Graphics3D, Solid, Types } from "@motionscript/sdk/v2";
+
+// Metres: every other size is worked out from these.
+const HEIGHT = 0.1, RADIUS = 0.042, WALL = 0.004, FLOOR = 0.008;
+
+const handle = Solid.tube({
+    points: [[RADIUS - 0.002, 0.08, 0], [RADIUS + 0.03, 0.082, 0], [RADIUS + 0.032, 0.04, 0], [RADIUS - 0.004, 0.024, 0]],
+    radius: 0.0055, segments: 32,
+});
+const body = Solid.cylinder({ radius: [RADIUS, RADIUS - 0.004], height: HEIGHT, position: [0, HEIGHT / 2, 0], segments: 96 })
+    // What cuts reaches past the rim, so that no two faces share a plane.
+    .subtract(Solid.cylinder({ radius: [RADIUS - WALL, RADIUS - 0.004 - WALL], height: HEIGHT, position: [0, HEIGHT / 2 + FLOOR, 0], segments: 96 }))
+    // Real edges are never sharp.
+    .bevel({ width: 0.0014, segments: 3 });
+const cup = body.union(handle).part("glaze");
+
+/**
+ * One object, its foot at y 0 and its front to +z. Give each material a \`part\`, keep the props few, and give every
+ * change a named command a document calls: \`{ "type": "levelTo", "args": { "level": 0.55 } }\`.
+ */
+export default component3d({
+    key: "${key}",
+    state: {
+        /** How full it is, 0 to 1. */
+        level: Types.number(0.9, { min: 0, max: 1 }),
+    },
+    commands: {
+        levelTo: { args: ["level"] },
+    },
+    render: (ctx, { level }) => {
+        const deep = (HEIGHT - FLOOR - 0.004) * level;
+        const coffee = Solid.cylinder({ radius: RADIUS - WALL - 0.0015, height: deep, position: [0, FLOOR + deep / 2, 0], segments: 96, part: "coffee" });
+        ctx.draw(new Graphics3D().shape(Solid.group(cup, deep > 0.001 && coffee), {
+            parts: {
+                glaze: { fill: "#2f6f73", roughness: 0.28, coat: { amount: 0.6, roughness: 0.08 } },
+                coffee: { fill: "#24110a", roughness: 0.12 },
+            },
+        }));
+    },
+});
+`;
+}
+
+/** A scene of a 3D component's own: a stage lit for a small object, a table under it, and a camera that drifts. */
+export function component3dNodes(key: string): { nodes: object[]; commands: object[] } {
+    return {
+        nodes: [
+            {
+                id: 'stage', type: 'canvas3d', parentId: null, layerOrder: 1,
+                props: {
+                    fill: '#d3d5d8', target: [0.012, 0.045, 0], orbit: 60, elevation: 34, distance: 0.68, lens: 85, fStop: 11,
+                    environment: { type: 'studio', intensity: 1 },
+                    lights: [
+                        { type: 'softBox', intensity: 0.8, position: [-0.35, 0.3, 0.3], target: [0, 0.05, 0], width: 0.25, height: 0.4 },
+                        { type: 'softBox', intensity: 0.25, position: [0.4, 0.2, 0.1], target: [0, 0.05, 0], width: 0.1, height: 0.4 },
+                    ],
+                },
+            },
+            { id: key, type: key, parentId: 'stage', layerOrder: 0, props: {} },
+        ],
+        commands: [
+            { id: 'look-around', type: 'orbitTo', targetId: 'stage', at: 0, duration: 5, args: { orbit: 80 } },
+            { id: 'drink', type: 'levelTo', targetId: key, at: 1, duration: 3, args: { level: 0.55 } },
+        ],
+    };
+}
+
 /** Writes `components/<slug>/node.tsx`; refuses to replace one unless `force`. */
-export function scaffoldComponent(root: string, name: string, force = false): { slug: string; key: string; file: string; existed: boolean } {
+export function scaffoldComponent(root: string, name: string, { force = false, in3d = false } = {}): { slug: string; key: string; file: string; existed: boolean } {
     const { slug, key } = componentNames(name);
     const file = path.join(root, COMPONENTS_DIR, slug, NODE_ENTRY);
     const existed = fs.existsSync(file);
     if (!existed || force) {
         fs.mkdirSync(path.dirname(file), { recursive: true });
-        fs.writeFileSync(file, componentTemplate(key));
+        fs.writeFileSync(file, in3d ? component3dTemplate(key) : componentTemplate(key));
     }
     return { slug, key, file, existed };
 }

@@ -559,7 +559,7 @@ function unknownGeometry(type: string, node: string): RenderIssue {
     const instead = SHAPES.has(type)
         ? `Write \`Solid.${type}(…)\` in code, or \`{ "type": "solid", "v": 1, "root": "a", "nodes": { "a": { "op": "${type}", … } } }\` in a document.`
         : "It can be a `Solid`, or one of those `Geo` makes.";
-    return { kind: "data", feature: `3d:geometry:${type}`, message: `Nothing is drawn for a geometry of type "${type}", as there is none. ${instead}`, ...(node && { nodeId: node }) };
+    return { kind: "data", feature: `3d:geometry:${type}`, lacks: "object", message: `Nothing is drawn for a geometry of type "${type}", as there is none. ${instead}`, ...(node && { nodeId: node }) };
 }
 
 /**
@@ -667,7 +667,8 @@ export function encodeScene3D(
             writeMaterial(w, partMaterial3D(material, part), ctx(), { name, mesh: material });
         }
     };
-    const misfit = (parts: Readonly<Record<string, unknown>> = {}) => {
+    const misfit = ({ misfits: parts = {}, strays = {} }: { misfits?: Readonly<Record<string, unknown>>; strays?: Readonly<Record<string, string>> }) => {
+        for (const [name, message] of Object.entries(strays)) materialIssue(report, ctx().at.node, name, `${message} It is left out.`);
         for (const [name, given] of Object.entries(parts)) {
             const instead = typeof given === "string" ? ` Write \`{ fill: ${JSON.stringify(given)} }\` for a colour.` : given === false ? " Leave it `undefined` where there is none." : "";
             materialIssue(report, ctx().at.node, `parts.${name}`, `\`parts.${name}\` is ${JSON.stringify(given)}, which is no material, and is left out.${instead}`);
@@ -769,8 +770,11 @@ export function encodeScene3D(
     };
     const scatters = geometries?.scatters ?? new ScatterTable();
     if (ground === "auto" && rest) {
+        // What there is to say of a geometry is said where it is drawn, with its node.
+        const said = report.issues?.length ?? 0;
         const there = (g: Geometry3D) => { const found = resolved(g); return found === NOTHING ? null : found; };
         const lowest = lowestAtRest(rest, { geometry: there, model: (src) => host?.model?.(src) ?? null, scatter: (op, parent, around, n) => stand(scatters, `rest|${n}`, op, parent, around, reading, () => { }) });
+        if (report.issues) report.issues.length = said;
         w.setF(level, Math.min(lowest ?? 0, 0));
     }
     /** What the nearest node around this one draws, this one's own first, as seen from in here. */
@@ -844,7 +848,8 @@ export function encodeScene3D(
             }
         });
         scatters.sent(slot);
-        op.things.forEach((thing) => misfit(thing.misfits));
+        // Its strays are told with what else is wrong with the scatter.
+        op.things.forEach(({ misfits }) => misfit({ misfits }));
         return draws;
     };
     let nthScatter = 0;
@@ -878,7 +883,7 @@ export function encodeScene3D(
                 w.u(5);
                 const g = geometry(op.geometry, op.kind);
                 surface(g, op.material, op.parts);
-                misfit(op.misfits);
+                misfit(op);
                 if (op.about === undefined) { named(g, op.parts); drew(op.geometry, op.transform); }
                 else abouts.push({ name: op.about, node: ctx().at.node, of: within.above });
                 gpuArguments(op.geometry);
@@ -889,7 +894,7 @@ export function encodeScene3D(
                 w.u(6);
                 const g = geometry(op.geometry, op.kind);
                 surface(g, op.material, op.parts);
-                misfit(op.misfits);
+                misfit(op);
                 named(g, op.parts);
                 gpuArguments(op.geometry);
                 writeTransform(w, op.transform, report);
@@ -938,9 +943,9 @@ export function encodeScene3D(
             case "model": {
                 w.u(10); writeTransform(w, op.transform, report);
                 drew(op, op.transform);
-                misfit(op.misfits);
+                misfit(op);
                 const file = loaded(op.src);
-                if (!file && /\.obj(?:$|[?#])/i.test(op.src)) report.issues?.push({ kind: "data", feature: "3d:model:obj", message: `"${op.src}" is an OBJ file, and only glTF models load, as .glb or .gltf: convert it.`, ...(ctx().at.node && { nodeId: ctx().at.node }) });
+                if (!file && /\.obj(?:$|[?#])/i.test(op.src)) report.issues?.push({ kind: "data", feature: "3d:model:obj", lacks: "object", message: `"${op.src}" is an OBJ file, and only glTF models load, as .glb or .gltf: convert it.`, ...(ctx().at.node && { nodeId: ctx().at.node }) });
                 const parts = file ? poseModel(file, op.animation, op.parts) : [];
                 w.u(parts.length);
                 for (const p of parts) {

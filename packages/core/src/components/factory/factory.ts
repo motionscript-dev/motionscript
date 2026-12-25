@@ -5,7 +5,7 @@ import type { FillResolved } from "@/attributes/shape/fill/union";
 import type { ShadowResolved } from "@/attributes/shape/shadow/shadow";
 import { declareStroke, type StrokeResolved } from "@/attributes/shape/stroke/stroke";
 import { node } from "@/document/node-decorator";
-import { declarePropEvolution, whyRemoved, type Removed } from "@/document/prop-evolution";
+import { declarePropEvolution, foldWithin, whyRemoved, type Removed } from "@/document/prop-evolution";
 import type { Node } from "@/components/trees/node/node";
 import { settling, type Command, type CommandArgs } from "@/tween/command";
 import { command, type CommandArg } from "@/tween/command-decorator";
@@ -281,9 +281,16 @@ export function finishComponent(Generated: abstract new (...args: any[]) => Node
         command({ key, ...(args ? { args } : {}), ...(entrance ? { entrance } : {}) })(proto, method);
     }
 
+    const within: Record<string, string> = {};
+    for (const [entry, def] of entries) for (const key of def.fields ?? []) if (!entries.has(key) && !builtIn.has(key)) within[key] = entry;
+    const folds = Object.keys(within).length > 0;
     if (s.removed) refuseRemoved(proto, pascal(s.key), removed);
-    if (s.renamed || s.deprecated || s.removed || s.migrate) {
-        declarePropEvolution(Generated, { renamed: s.renamed ?? {}, deprecated: s.deprecated ?? {}, removed, migrate: s.migrate ?? {} });
+    if (folds) {
+        const { initProps } = proto as Record<string, (this: Node, props: never) => unknown>;
+        proto.initProps = function (this: Node, props: object | undefined) { return initProps.call(this, (props && foldWithin(within, props)) as never); };
+    }
+    if (s.renamed || s.deprecated || s.removed || s.migrate || folds) {
+        declarePropEvolution(Generated, { renamed: s.renamed ?? {}, deprecated: s.deprecated ?? {}, removed, migrate: s.migrate ?? {}, ...(folds && { within }) });
     }
     node({ key: s.key })(Generated as never);
     return componentValue(s.key, Generated as unknown as new (props?: Record<string, unknown>) => object);

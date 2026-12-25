@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { numberFlag, samplingFlags } from '../args.js';
 import type { Context } from '../context.js';
+import { drawn } from '../drawn.js';
 import { CliError, type Outcome } from '../output.js';
 import { withEngine, type EngineSession } from '../session.js';
 import { cacheFamilies, type CachedFamily } from '../font-cache.js';
@@ -9,7 +10,7 @@ import { scanAssets } from '../manifest.js';
 import { resolveProject } from '../project.js';
 import { mergeTheme, type Theme } from '@motionscript/sdk/theme';
 import { baseOf, loadThemes, resolveTheme, tokensFor, withTheme } from '../themes.js';
-import { checkDocument, formatCheck } from './check.js';
+import { checkDocument, formatCheck, tellLeftOut } from './check.js';
 
 type At = { label: string; frame: number | 'first' | 'last' | 'mid' };
 
@@ -42,6 +43,7 @@ export async function still(ctx: Context): Promise<Outcome> {
             const result = await checkDocument(session);
             if (!result.ok) throw new CliError(formatCheck('The document', result), 'Fix the errors (`motionscript check`), or pass --force to render anyway.', 'INVALID_DOCUMENT');
         }
+        await tellLeftOut(session);
         if (themed) return themeFrames(ctx, session, themed.picked);
         const fps = (document as { fps?: number } | undefined)?.fps ?? await engine.fps() ?? 30;
         const ats = parseAt(flags.at ?? 'first,mid,last', fps || 30);
@@ -49,7 +51,7 @@ export async function still(ctx: Context): Promise<Outcome> {
         const outDir = path.resolve(cwd, flags.out ?? path.join(project.root, 'out', 'stills'));
         fs.mkdirSync(outDir, { recursive: true });
         let totalFrames: number | null = null;
-        if (ats.some((a) => a.frame === 'mid')) totalFrames = (await engine.renderImage({ document, frame: 'last', scale: 0.05 })).totalFrames;
+        if (ats.some((a) => a.frame === 'mid')) totalFrames = (await engine.timeline({ document })).totalFrames;
         const stills: Array<{ at: string; frame: number; file: string }> = [];
         for (const at of ats) {
             const frame = at.frame === 'mid' ? Math.floor((totalFrames ?? 1) / 2) : at.frame;
@@ -59,11 +61,10 @@ export async function still(ctx: Context): Promise<Outcome> {
             fs.writeFileSync(file, image.bytes);
             stills.push({ at: at.label, frame: image.frame, file });
         }
-        for (const m of session.messages) ctx.io.err(`${m.type}: ${m.text}`);
-        return {
-            json: { stills, totalFrames, fps, scale, messages: session.messages },
+        return drawn(ctx, session, {
+            json: { stills, totalFrames, fps, scale },
             text: [...stills.map((s) => `${s.at} (frame ${s.frame}) → ${s.file}`), `${totalFrames} frames at ${fps} fps.`].join('\n'),
-        };
+        });
     }, { fontCache: themed?.cached });
 }
 
@@ -106,7 +107,7 @@ async function themeFrames(ctx: Context, session: EngineSession, picked: readonl
     const outDir = path.resolve(cwd, flags.out ?? path.join(project.root, 'out', 'theme-frames'));
     fs.mkdirSync(outDir, { recursive: true });
     const families = new Set(Object.values(opened.assets.manifest.font).map((f) => f.fontFamily));
-    const totalFrames = (await engine.renderImage({ document, frame: 'last', scale: 0.05 })).totalFrames;
+    const totalFrames = (await engine.timeline({ document })).totalFrames;
     const themes: Array<{ id: string; name: string; fallbacks: Array<{ family: string; used: string }>; stills: Array<{ at: string; frame: number; file: string }> }> = [];
     for (const { theme, base } of picked) {
         const { tokens, fallbacks } = tokensFor(theme, families, { base });
@@ -121,12 +122,11 @@ async function themeFrames(ctx: Context, session: EngineSession, picked: readonl
         }
         themes.push({ id: theme.id, name: theme.name, fallbacks, stills });
     }
-    for (const m of session.messages) ctx.io.err(`${m.type}: ${m.text}`);
-    return {
-        json: { themes, totalFrames, fps, scale, messages: session.messages },
+    return drawn(ctx, session, {
+        json: { themes, totalFrames, fps, scale },
         text: [
             ...themes.flatMap((t) => t.stills.map((still) => `${t.id} ${still.at} (frame ${still.frame}) → ${still.file}`)),
             'Colours written as hex stay as they are under every theme: name theme colours (`motionscript check` lists the literals).',
         ].join('\n'),
-    };
+    });
 }

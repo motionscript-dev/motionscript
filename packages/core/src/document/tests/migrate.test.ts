@@ -202,7 +202,7 @@ describe("format 3 to 4: the strengths of 3D lights", () => {
         const { document, changes } = migrateDocument(doc as never) as { document: { nodes: unknown }; changes: unknown[] };
         expect(document.nodes).toBe(doc.nodes);
         expect(changes).toEqual([{ from: 3, path: "nodes[0]", message: expect.stringContaining("`intensity` 1 is a well lit subject now"), nodeId: "view" }]);
-        expect(issues(doc)).toEqual([{ code: "older-format", type: "canvas3d", nodeId: "view", message: expect.stringContaining("may look far too bright") }]);
+        expect(issues(doc)).toEqual([{ code: "older-format", type: "canvas3d", nodeId: "view", message: expect.stringMatching(/may look far too bright\. Set them again, then write `"formatVersion": 4` at the top/) }]);
         expect(issues(project(stage(lit), { formatVersion: 1 }))).toHaveLength(1);
     });
 

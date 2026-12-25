@@ -1,6 +1,7 @@
 // The solid modeler (crates/model), which makes meshes out of recipes: a WASM file of its own, asked for by the first
 // frame that draws more than a plain shape. A Node host has it in its addon instead.
 
+import type { Lack } from "./solid-mend";
 import type { SolidMesh } from "./solids";
 
 /** What a build gives: no buffers where `told` has issues. */
@@ -29,6 +30,10 @@ export interface MadeSolid {
     mesh: SolidMesh | null;
     issues: readonly StepNote[];
     notes: readonly StepNote[];
+    /** What the mesh is without, or coarser than, since a step couldn't be done (`solid-mend.ts`). */
+    lacks?: readonly Lack[];
+    /** It came from the worker, which only says what is wrong. */
+    unmended?: boolean;
     /** What it took to build. */
     ms?: number;
 }

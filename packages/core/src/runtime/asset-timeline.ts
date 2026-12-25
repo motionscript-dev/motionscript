@@ -27,6 +27,8 @@ export interface BuildError {
     code?: TimelineIssue["code"];
     commandId?: string;
     issue?: RenderIssue;
+    /** The file the manifest doesn't have, where that is what is wrong. */
+    asset?: { kind: "image" | "video"; src: string };
 }
 
 /** In clip-local frames, so a pass survives its track moving; only `startFrame` depends on where it sits. */

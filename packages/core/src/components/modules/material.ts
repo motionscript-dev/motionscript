@@ -3,7 +3,7 @@ import type { Geometry3D } from "@/render3d/geometry";
 import { BASIC_KEYS, Graphics3D, resolveMaterialShorthand3D, type MaterialParts3D, type MaterialShorthand3D } from "@/render3d/graphics3d";
 import type { LitMaterial3D, Material3D } from "@/render3d/material";
 import { changeMaterial3D, isLitMaterial3D, lerpBasic3D, lerpMaterial3D, lerpParts3D } from "@/render3d/material-lit";
-import { GROUP_NAMES, materialProperties, MOVED_FROM_MESH, OWN_FIELDS, type MaterialGroup } from "@/render3d/material-table";
+import { GROUP_NAMES, materialProperties, BESIDE_FILL, MOVED_FROM_MESH, NOT_IN_A_CHANGE, OWN_FIELDS, type MaterialGroup } from "@/render3d/material-table";
 import type { FillLimits } from "@/attributes/shape/fill/registry";
 import type { Type, Values } from "@/components/factory/api";
 import { commandsFor } from "@/components/factory/commands-for";
@@ -24,7 +24,7 @@ export const state = {
     metalness: optionalNumber({ min: 0, max: 1, step: 0.01, lerp: lerpBasic3D("metalness") }),
     emission: optionalColor(lerpBasic3D("emission")),
     emissionStrength: optionalNumber({ min: 0, step: 0.1, lerp: lerpBasic3D("emissionStrength") }),
-    material: Types.custom<Material3D | undefined>(undefined, { lerp: (from, to, t, mesh) => lerpMaterial3D(from, to, t, mesh ? defined(mesh, BASIC_KEYS) : undefined), kind: "material3d", properties: materialProperties() }),
+    material: Types.custom<Material3D | undefined>(undefined, { lerp: (from, to, t, mesh) => lerpMaterial3D(from, to, t, mesh ? defined(mesh, BASIC_KEYS) : undefined), kind: "material3d", properties: materialProperties(), fields: BESIDE_FILL }),
     parts: Types.custom<MaterialParts3D | undefined>(undefined, { lerp: (from, to, t, mesh) => lerpParts3D(from, to, t, mesh ? meshMaterial(mesh) : undefined), kind: "materialParts3d" }),
     surface: surfaceEntry(),
 };
@@ -33,8 +33,8 @@ function meshMaterial(mesh: object): Material3D {
     return resolveMaterialShorthand3D(defined<MaterialShorthand3D>(mesh, SHORTHAND_KEYS));
 }
 
-/** What a component with this `state` had before engine 2: put it in the spec's `removed`. */
-export const removed = MOVED_FROM_MESH;
+/** What a component with this `state` had before engine 2, and what a `to` can't change of its `material`: put it in the spec's `removed`. */
+export const removed = { ...MOVED_FROM_MESH, ...NOT_IN_A_CHANGE };
 
 /** A WGSL surface, `fn surface(in: SurfaceIn) -> Surface` or `fn shade(in: SurfaceIn) -> vec4f`, unset until given; its uniforms tween. */
 function surfaceEntry(): Type<StageShader3D | undefined, StageShaderResolved3D | undefined> {

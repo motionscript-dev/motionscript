@@ -7,7 +7,7 @@ const lights = (props: unknown) => isObject(props) && Array.isArray(props.lights
 const exposes = (props: unknown) => isObject(props) && typeof props.exposure === "number";
 
 const MESSAGE = "The strengths of 3D lights have a new scale since this was written: `intensity` 1 is a well lit subject now (a key of 1 with a fill of 0.3), and an `exposure` counts stops, 0 as it is and 1 twice as bright. "
-    + "They are drawn as written, so it may look far too bright. Set them again, and save it in this format.";
+    + "They are drawn as written, so it may look far too bright. Set them again, then write `\"formatVersion\": 4` at the top of the document, which ends this message.";
 
 /** Format 3 to 4: what a 3D light's strength and an exposure mean has changed. Nothing is rewritten, since how a scene was lit is its author's; a document that says either is told, once. */
 export const lightScale: DocumentMigration = {

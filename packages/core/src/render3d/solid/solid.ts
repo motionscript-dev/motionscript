@@ -4,6 +4,7 @@ import type { Box3 } from "../bounds3d";
 import { pathField, pathList, solidTextOf } from "./outline";
 import { flatten, UNREAD, type FlatSolid } from "./flatten";
 import { sculptEdits, type SculptShape3D } from "./sculpt";
+import { isBesideFill } from "../material-table";
 import { bevelField, COMMON, facesOf, flatPoint, lineField, NO_LINE, plainShape, segmentsField, shapeRule, SHAPES, vectorField, type PlainShape3D } from "./shapes";
 import type {
     Bevel3D, BoxShape3D, CapsuleShape3D, CircleShape3D, ConeShape3D, CylinderShape3D, ExtrudeShape3D, LatheShape3D, LoftShape3D, PlaneShape3D,
@@ -111,8 +112,8 @@ export class Solid {
                 if (list.includes(null)) return null;
                 if (v !== undefined) fields[key] = Array.isArray(v) ? list : list[0];
             }
-            const { fields: own } = shapeRule(op) ? shape(op, fields) : step(op, fields);
-            const solid = new Solid(op, stray === undefined ? own : { ...own, name: stray }, name);
+            const { op: as, fields: own } = shapeRule(op) ? shape(op, fields) : step(op, fields);
+            const solid = new Solid(as, stray === undefined ? own : { ...own, name: stray }, name);
             made.set(name, solid);
             return solid;
         };
@@ -339,13 +340,13 @@ function stepField(key: string, v: unknown): unknown {
     return SIZES.has(key) && Array.isArray(v) ? v.map(notBelow0) : v;
 }
 
-/** @internal A shape by its name. `given` may hold more, whose keys are in `not`. In one pass, as a component makes all of its shapes each frame. */
-export function shape(op: string, given: object, not?: ReadonlySet<string>): Solid {
+/** @internal A shape by its name. `given` may hold more, which is not among the words it `takes`. In one pass, as a component makes all of its shapes each frame. */
+export function shape(op: string, given: object, takes?: ReadonlySet<string>): Solid {
     const rule = SHAPES[op], bag = given as Fields;
     const own: Record<string, unknown> = { ...rule.unset };
     for (const key in bag) {
         const v = bag[key];
-        if (v === undefined || key === "name" || not?.has(key)) continue;
+        if (v === undefined || key === "name" || (takes && (!takes.has(key) || isBesideFill(key, v)))) continue;
         if (key === "segments") {
             if (rule.segments) own.segments = segmentsField(rule.segments, v as number);
         } else if (key === "depth") own.depth = notBelow0(v);
@@ -359,8 +360,26 @@ export function shape(op: string, given: object, not?: ReadonlySet<string>): Sol
         } else own[key] = stepField(key, v);
     }
     nearest(op, own);
+    if (op === "tube" && Array.isArray(own.radius)) return tapered(own, bag.name as string | undefined);
     return new Solid(op, own, bag.name as string | undefined);
 }
+
+/** A tube with a radius at each end: a circle moved along the same line, whose size changes. */
+function tapered(tube: Record<string, unknown>, name: string | undefined): Solid {
+    const { radius, segments, ...own } = tube;
+    const [from, to, ...more] = radius as unknown[];
+    // The modeler has the words for what is wrong.
+    if (more.length > 0 || typeof from !== "number" || typeof to !== "number" || !(from >= 0 && to >= 0)) return new Solid("tube", tube, name);
+    const [along, around] = Array.isArray(segments) ? segments as (number | undefined)[] : [];
+    // A sweep starts at its full size, so a point there is only nearly one.
+    const start = Math.max(from, to / 1000);
+    return new Solid("sweep", {
+        ...own, smooth: true, path: { circle: start, segments: around ?? AROUND }, endScale: start === 0 ? 1 : to / start,
+        ...(along !== undefined && { segments: along }),
+    }, name ?? "tube");
+}
+/** As many as a tube of one radius has. */
+const AROUND = 8;
 
 /** Moves what an ease can bring past where a shape can be made to the nearest that can. */
 function nearest(op: string, own: Record<string, unknown>): void {

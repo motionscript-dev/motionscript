@@ -64,6 +64,14 @@ describe('Mesh3D', () => {
         expect(meshOf(new Mesh3D({ geometry: Solid.box(), material: normals, fill: 'red' })).material).toBe(normals);
     });
 
+    it('takes the groups of a material beside its fill', () => {
+        const op = meshOf(new Mesh3D({ geometry: Solid.box(), fill: 'red', coat: { amount: 0.5 }, relief: { normal: 2 }, material: { relief: { normal: 1 } } }));
+        expect(op.material).toEqual({ type: 'lit', fill: 'red', coat: { amount: 0.5 }, relief: { normal: 1 } });
+        // @ts-expect-error a misspelt field is no field
+        new Mesh3D({ geometry: Solid.box(), roughnes: 1 });
+        expect(() => new Mesh3D({}).set({ coat: {} } as never)).toThrow('change it with `materialTo`');
+    });
+
     it('stops at an entry engine 1 had, naming what to write', () => {
         const old = { geometry: Solid.box(), clearcoat: 1 } as never;
         expect(() => new Mesh3D(old)).toThrow('has no `clearcoat`: it is now `material: { coat: { amount } }`.');

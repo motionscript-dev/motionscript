@@ -87,7 +87,7 @@ export class Scene3D extends RenderContext3D {
             Object.assign(this, { _camera, _fog, _environment, _shadows, _ground, _tone });
             this._ops.length = ops;
             this._post.length = post;
-            this.issues.push({ kind: "data", feature: "3d:component", message: told(error), nodeId: id });
+            this.issues.push({ kind: "data", feature: "3d:component", lacks: "object", message: told(error), nodeId: id });
         }
     }
 

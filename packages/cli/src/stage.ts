@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { givenCamera3D, Stage3DError, type GivenCamera3D, type StageHidden3D, type StageSubjectOptions3D } from '@motionscript/runtime';
 import { decodeImage, unpremultiply, type ServerStage3D, type StagePicture3D } from '@motionscript/server';
-import { checkDocument, formatCheck } from './commands/check.js';
+import { checkDocument, formatCheck, tellLeftOut } from './commands/check.js';
 import { parseAt } from './commands/still.js';
 import type { Context } from './context.js';
 import { CliError } from './output.js';
@@ -19,6 +19,7 @@ export async function withStage<T>(ctx: Context, session: EngineSession, work: (
         const result = await checkDocument(session);
         if (!result.ok) throw new CliError(formatCheck('The document', result), 'Fix the errors (`motionscript check`), or pass --force to go on anyway.', 'INVALID_DOCUMENT');
     }
+    await tellLeftOut(session);
     const fps = flags.component !== undefined ? 30 : (await engine.timeline({ document })).fps;
     const ats = parseAt(flags.at ?? 'last', fps);
     if (ats.length !== 1) throw new CliError('--at takes one frame here: first, mid, last, a frame or a time like 2.5s.', undefined, 'INVALID_OPTION');
