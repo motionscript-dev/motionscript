@@ -32,7 +32,7 @@ const SDK_3D_VALUES = [
     'Canvas3D', 'Group3D', 'Mesh3D',
     'Box3D', 'Sphere3D', 'Plane3D', 'Cylinder3D', 'Cone3D', 'Torus3D', 'TorusKnot3D',
     'Circle3D', 'Ring3D', 'Capsule3D', 'Polyhedron3D', 'Extrude3D', 'Lathe3D', 'Tube3D',
-    'Instances3D', 'Points3D', 'Line3D', 'Sprite3D', 'Model3D',
+    'Instances3D', 'Scatter3D', 'Points3D', 'Line3D', 'Sprite3D', 'Model3D',
     'Graphics3D', 'Scene3D', 'RenderContext3D', 'Geo', 'Solid', 'Mat', 'Tex', 'Env', 'Fog', 'Post', 'Gpu', 'Buf',
     'lerpVector3', 'lerpEuler3', 'slerpQuaternion', 'quaternionFromEuler', 'normalizeQuaternion',
     'resolveVector3', 'evaluateParametric', 'resolveSurfaceSource',
@@ -103,13 +103,13 @@ describe('the built-in registry and the 3D classes', () => {
         cylinder3d: 'Cylinder3D', cone3d: 'Cone3D', capsule3d: 'Capsule3D', torus3d: 'Torus3D',
         'torus-knot3d': 'TorusKnot3D', tube3d: 'Tube3D', lathe3d: 'Lathe3D', extrude3d: 'Extrude3D',
         ring3d: 'Ring3D', polyhedron3d: 'Polyhedron3D', points3d: 'Points3D', line3d: 'Line3D',
-        sprite3d: 'Sprite3D', callout3d: 'Callout3D', instances3d: 'Instances3D', model3d: 'Model3D',
+        sprite3d: 'Sprite3D', callout3d: 'Callout3D', instances3d: 'Instances3D', scatter3d: 'Scatter3D', model3d: 'Model3D',
     };
 
-    it('registers exactly the 23 documented 3D keys', () => {
+    it('registers exactly the 24 documented 3D keys', () => {
         const registry = new Registry();
         const found = registry.nodeKeys().filter((key) => /3d$/.test(key));
-        expect(Object.keys(KEYS)).toHaveLength(23);
+        expect(Object.keys(KEYS)).toHaveLength(24);
         expect(found.sort()).toEqual(Object.keys(KEYS).sort());
     });
 

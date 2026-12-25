@@ -1,0 +1,134 @@
+import { describe, expect, it } from "vitest";
+import { Geo, Graphics3D, Mat, Scene3D, type ScatterOptions3D, type ScatterThing3D } from "@motionscript/core";
+import { adapter, boards, lab, linear } from "./lab.js";
+
+const SIZE = 192;
+const N = 24, WIDE = 12;
+/** Wavy ground, as one mesh. */
+const ground = (() => {
+    const position: number[] = [], index: number[] = [];
+    for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) { const x = (i / N - 0.5) * WIDE, z = (j / N - 0.5) * WIDE; position.push(x, 0.15 * Math.sin(x) * Math.cos(z), z); }
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const a = j * (N + 1) + i, b = a + 1, c = a + N + 1; index.push(a, c, b, b, c, c + 1); }
+    return Geo.buffer({ position, index, computeNormals: true, staticData: true });
+})();
+const grass: ScatterThing3D = { geometry: Geo.grass({ height: 0.25, width: 0.02 }), fill: "#5f8a3e", roughness: 0.9 };
+const soil = Mat.lit({ fill: "#8a6a4a", roughness: 1 });
+
+interface Shot { options?: ScatterOptions3D; things?: ScatterThing3D | ScatterThing3D[]; time?: number; from?: readonly [number, number, number]; shadows?: boolean }
+const lawn = ({ options, things = grass, time = 0, from = [0, 2, 7], shadows = true }: Shot = {}) => {
+    const g = new Graphics3D().mesh(ground, soil);
+    if (options) g.scatter({ on: ground, things, ...options });
+    return Object.assign(new Scene3D(), { elapsed: time }).perspective({ position: [...from], target: [0, 0, 0], fov: 40 }).tone({ mapping: "none" }).ground(false)
+        .light({ type: "sky", intensity: 0.4 }).light({ type: "sun", intensity: 0.8, orbit: 40, elevation: 45, shadow: true }).shadows(shadows).draw(g);
+};
+const apart = (a: Uint8Array, b: Uint8Array) => a.reduce((sum, v, i) => sum + Math.abs(v - b[i]!), 0) / a.length;
+/** The mean light of a picture, by channel. */
+const mean = (px: Uint8Array) => [0, 1, 2].map((c) => { let sum = 0; for (let i = c; i < px.length; i += 4) sum += linear(px[i]!); return sum / (px.length / 4); });
+const same = (a: Uint8Array, b: Uint8Array) => Buffer.compare(a, b) === 0;
+
+describe.skipIf(!adapter)("scattered copies", () => {
+    it("are the same whichever frames came before, and cost nothing more to keep", async () => {
+        const one = lab(SIZE), options = { density: 20, tilt: 10, wind: 0.5 };
+        const first = await one.draw(lawn({ options, time: 1.5 })), words = one.stats().scene3dWords!;
+        const again = await one.draw(lawn({ options, time: 1.5 }));
+        expect(same(again, first)).toBe(true);
+        expect(one.stats().scene3dWords).toBeLessThan(words / 20);
+        expect(same(await one.draw(lawn({ options, time: 2.1 })), first)).toBe(false);
+        await one.draw(lawn({ options: { density: 5 } }));
+        await one.draw(lawn());
+        expect(same(await one.draw(lawn({ options, time: 1.5 })), first)).toBe(true);
+        one.free();
+    });
+
+    it("take as much memory as they are, however long a slider moves, and give it back", async () => {
+        const one = lab(SIZE);
+        const held: number[] = [];
+        for (let i = 0; i < 40; i++) {
+            await one.draw(lawn({ options: { density: 5 + (i % 10) * 4 } }));
+            held.push(one.stats().copies3dMiB!);
+        }
+        for (let i = 10; i < 40; i++) expect(held[i]).toBe(held[i % 10]);
+        // 48 bytes each.
+        expect(held[9]! * 1024 * 1024 / 48).toBeCloseTo(41 * 144, -3);
+        await one.draw(lawn());
+        expect(one.stats().copies3dMiB).toBe(0);
+        one.free();
+    });
+
+    it("grow from nothing to all", async () => {
+        const one = lab(SIZE), bare = await one.draw(lawn());
+        const at = async (grow: number) => apart(await one.draw(lawn({ options: { density: 20, grow } })), bare);
+        const steps = [await at(0), await at(0.3), await at(0.6), await at(1)];
+        expect(steps[0]).toBe(0);
+        for (let i = 1; i < 4; i++) expect(steps[i]).toBeGreaterThan(steps[i - 1]!);
+        one.free();
+    });
+
+    it("cast shadows on what they stand on", async () => {
+        const one = lab(SIZE), things: ScatterThing3D = { geometry: Geo.grass({ blades: 1, height: 0.8, width: 0.12 }), fill: "#ffffff" };
+        const picture = async (shadows: boolean) => mean(await one.draw(lawn({ options: { count: 300 }, things, shadows })))[0]!;
+        expect(await picture(true)).toBeLessThan(await picture(false) * 0.985);
+        one.free();
+    });
+
+    it("look as light and as green from far off as all of them do", async () => {
+        const small = lab(48), large = lab(768);
+        for (const from of [[0, 6, 20], [0, 12, 45]] as const) {
+            const shot = { options: { density: 60, tilt: 10 }, from };
+            const few = await small.draw(lawn(shot)), drawn = small.stats().copies3d!;
+            const all = await large.draw(lawn(shot));
+            expect(drawn).toBeLessThan(large.stats().copies3d! * 0.6);
+            // Against the bare ground, which a small picture's edges darken too.
+            const [a, b, c, d] = [mean(few), mean(all), mean(await small.draw(lawn({ from }))), mean(await large.draw(lawn({ from })))];
+            for (const k of [0, 1, 2]) expect(a[k]! / c[k]! / (b[k]! / d[k]!), `channel ${k} from ${from}`).toBeGreaterThan(0.8);
+            for (const k of [0, 1, 2]) expect(a[k]! / c[k]! / (b[k]! / d[k]!), `channel ${k} from ${from}`).toBeLessThan(1.25);
+        }
+        small.free();
+        large.free();
+    });
+
+    it("don't jump while the camera moves away", async () => {
+        const one = lab(SIZE);
+        const path = async (step: number) => {
+            const steps: number[] = [];
+            let before: Uint8Array | null = null;
+            for (let i = 0; i < 24; i++) {
+                const d = 8 + i * step, now = await one.draw(lawn({ options: { density: 60 }, from: [0, d * 0.3, d] }));
+                if (before) steps.push(apart(now, before));
+                before = now;
+            }
+            return steps;
+        };
+        const steps = await path(0.12), sorted = [...steps].sort((a, b) => a - b);
+        expect(sorted.at(-1)!).toBeLessThan(sorted[Math.floor(sorted.length / 2)]! * 1.6);
+        one.free();
+    });
+
+    it("can be of a model's parts and have a surface written in WGSL", async () => {
+        const one = lab(SIZE), model = await boards({ name: "a", stored: 100 }, { name: "b" });
+        const bare = await one.draw(lawn());
+        const red = await one.draw(lawn({ options: { count: 200, size: 0.1, upright: 1 }, things: { src: "x.glb", parts: { a: { fill: "#ff0000", shading: "unlit" }, b: { fill: "#0000ff", shading: "unlit" } } } }), {}, model);
+        const count = (px: Uint8Array, is: (r: number, g: number, b: number) => boolean) => { let n = 0; for (let i = 0; i < px.length; i += 4) if (is(px[i]!, px[i + 1]!, px[i + 2]!)) n++; return n; };
+        const reds = count(red, (r, g, b) => r > 200 && g < 60 && b < 60), blues = count(red, (r, g, b) => b > 200 && g < 60 && r < 60);
+        expect(reds).toBeGreaterThan(100);
+        expect(blues / reds).toBeGreaterThan(0.5);
+        expect(count(bare, (r, g, b) => b > 200 && r < 60 && g < 60)).toBe(0);
+        const waves = Mat.shader("fn surface(in: SurfaceIn) -> Surface { var s = new_surface(in); s.color = vec3f(0.0); s.emission = vec3f(1.0, 0.0, 1.0); return s; }");
+        const custom = await one.draw(lawn({ options: { density: 20 }, things: { geometry: grass.geometry!, material: waves } }));
+        expect(one.issues()).toEqual([]);
+        expect(count(custom, (r, g, b) => r > 200 && g < 90 && b > 200)).toBeGreaterThan(100);
+        one.free();
+    });
+
+    it("say what is wrong with them", async () => {
+        const one = lab(SIZE);
+        const said = async (options: ScatterOptions3D, things: ScatterThing3D | ScatterThing3D[] = grass) => { await one.draw(lawn({ options, things })); return one.issues().map((i) => i.message).join("\n"); };
+        expect(await said({ density: 40 })).toBe("");
+        expect(await said({ density: 20_000 })).toMatch(/asks for about 2,8\d\d,\d{3} copies, and 200,000 are drawn/);
+        expect(await said({ density: 10, slope: [120, 180] })).toContain("No copy finds a place");
+        expect(await said({ count: 9000, spacing: 0.1 })).toMatch(/asks for 9,000 copies, and only [\d,]+ find a place that far apart/);
+        expect(await said({ density: "many" as never })).toContain("`density`");
+        expect(await said({ density: 10 }, [])).toContain("`things` has none");
+        one.free();
+    });
+});

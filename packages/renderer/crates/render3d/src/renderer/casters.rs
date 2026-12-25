@@ -66,7 +66,8 @@ impl Renderer3D {
         let mut lost = Vec::new();
         for (i, r) in placed.iter_mut().enumerate() {
             let d = &scene.draws[r.draw];
-            let own = r.own.filter(|_| !r.lost);
+            // Nothing is inside a lawn for being inside the box around it.
+            let own = r.own.filter(|_| !r.lost && d.copies.is_none());
             // A picture painted around the scene: the light comes from it, not through it.
             let around = |m: &MaterialDesc| {
                 own_colour(m, programs)
@@ -104,7 +105,12 @@ impl Renderer3D {
                 lost.push((casts, receives));
             }
             let Some((lo, hi)) = r.within.filter(|_| !r.lost) else { continue };
-            let Some(own) = own else { continue };
+            let Some(own) = own else {
+                if d.copies.is_some() {
+                    out.push(Body { lo, hi, casts, receives, spares: 0, solid: false });
+                }
+                continue;
+            };
 
             r.spares.clear();
             if d.indirect.is_none() && d.particles.is_none() {
@@ -151,6 +157,20 @@ impl Renderer3D {
             out.extend(lost.into_iter().map(|(casts, receives)| Body { lo: lo - room, hi: hi + room, casts, receives, spares: 0, solid: false }));
         }
         out
+    }
+
+    /// What stands on a ground where there are no shadows, and so nothing was asked what casts.
+    pub(super) fn standing(&self, scene: &Scene, placed: &[Placed]) -> Vec<Body> {
+        let stands = |m: &MaterialDesc| m.visible && m.side != Side::Back && !m.transparent;
+        placed
+            .iter()
+            .filter(|p| scene.draws[p.draw].materials.iter().any(stands))
+            .filter_map(|p| {
+                let d = &scene.draws[p.draw];
+                let solid = p.instances.len() == 1 && d.copies.is_none() && d.materials.iter().all(|m| stands(m) && !m.wireframe && m.glass.amount == 0.0) && self.fills(d, &p.instances[0]);
+                p.within.map(|(lo, hi)| Body { lo, hi, casts: true, receives: true, spares: 0, solid })
+            })
+            .collect()
     }
 
     /// Whether it is a box that stands straight, or a level or upright sheet: all of the box around it.

@@ -13,6 +13,12 @@ export type { Scene3DOp } from "./scene3d";
 export { RenderContext3D } from "./render-context3d";
 export type { Node3DRenderState } from "./render-context3d";
 
+export type {
+    GrassOptions3D, ScatterMask3D, ScatterOp3D, ScatterOptions3D, ScatterRange3D, ScatterStance3D, ScatterThing3D, ScatterWind3D, ScatteredThing3D,
+} from "./scatter";
+/** @internal */ export { hash3D, MOST_SCATTERED, resolveScatter3D, scatterBounds3D, scatterLevels3D, scatterReach3D, turned3D } from "./scatter";
+/** @internal */ export type { ScatterPlan3D, ScatterStancePlan3D } from "./scatter";
+
 export { Env, Fog, Geo, Mat, Post, Tex } from "./builders";
 export type { SurfaceOptions3D } from "./builders";
 
@@ -120,15 +126,15 @@ export { kelvin3D } from "./light";
 export { fieldOfView3D, isOrbitCamera3D, lensOf3D, resolveCameraPlacement } from "./camera";
 /** @internal */ export { LENS_DEFAULTS, sensorHeight3D } from "./camera";
 /** @internal */ export { cameraIssues3D, fitCamera3D } from "./camera";
-/** @internal */ export { NO_DOF, TWO_LENSES } from "./leftovers3d";
+/** @internal */ export { NO_PASS, TWO_LENSES } from "./leftovers3d";
 /** @internal */ export { fogLengths3D } from "./scene-settings";
 export type {
     CameraData3D, CameraCommon3D, Lens3D, PerspectiveCameraData3D, OrthographicCameraData3D,
 } from "./camera";
 
-export { resolveShadows3D } from "./scene-settings";
+export { resolveIndirect3D, resolveShadows3D } from "./scene-settings";
 export type {
-    FogData3D, EnvironmentData3D, ShadowSettings3D, Shadows3D,
+    FogData3D, EnvironmentData3D, Indirect3D, IndirectSettings3D, ShadowSettings3D, Shadows3D,
     ToneSettings3D, ToneMapping3D, PostEffect3D,
 } from "./scene-settings";
 

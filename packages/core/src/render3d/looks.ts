@@ -9,11 +9,11 @@ import { isNoiseTexture3D, type Texture3D } from "./texture";
 
 export type Look3D =
     /** A drawable, with a material that has every group and picture the real one has, and none of their values. */
-    | { readonly kind: "mesh" | "points" | "line" | "sprite" | "particles"; readonly material: Material3D }
-    /** A model's own materials, with what is different in them. */
-    | { readonly kind: "model"; readonly src: string; readonly parts?: MaterialParts3D }
+    | { readonly kind: "mesh" | "points" | "line" | "sprite" | "particles" | "copies"; readonly material: Material3D }
+    /** A model's own materials, with what is different in them; `copies` of it, for `scatter`. */
+    | { readonly kind: "model"; readonly src: string; readonly parts?: MaterialParts3D; readonly copies?: true }
     /** What a scene does with all it draws. */
-    | { readonly kind: "frame"; readonly fog?: boolean; readonly occlusion?: boolean; readonly reflections?: boolean; readonly background?: boolean; readonly shadows?: boolean; readonly lensBlur?: boolean; readonly bloom?: boolean; readonly softBoxes?: boolean };
+    | { readonly kind: "frame"; readonly fog?: boolean; readonly indirect?: boolean; readonly bounce?: boolean; readonly reflections?: boolean; readonly background?: boolean; readonly shadows?: boolean; readonly lensBlur?: boolean; readonly bloom?: boolean; readonly softBoxes?: boolean };
 
 const PICTURE = "picture";
 
@@ -43,6 +43,15 @@ export function looksOf3D(g3: Graphics3D | Scene3D): Look3D[] {
                 if (material) add({ kind: op.kind, material: blended ? { ...material, transparent: true } : material });
                 break;
             }
+            case "scatter":
+                for (const { src, material, parts } of op.things) {
+                    if (src !== undefined) add({ kind: "model", src, ...(parts && { parts: bareParts(parts) }), copies: true });
+                    else for (const m of [material, ...Object.values(parts ?? {}).map((part) => partMaterial3D(material, part))]) {
+                        const bare = bareMaterial3D(m);
+                        if (bare) add({ kind: "copies", material: bare });
+                    }
+                }
+                break;
             case "model":
                 add({ kind: "model", src: op.src, ...(op.parts && { parts: bareParts(op.parts) }) });
                 break;
@@ -52,9 +61,10 @@ export function looksOf3D(g3: Graphics3D | Scene3D): Look3D[] {
     if ("postEffects" in g3) {
         const post = new Set(g3.postEffects().map((p) => p.type));
         const lights = g3.ops().flatMap((op) => (op.kind === "light" ? [op.light.type] : []));
+        const indirect = g3.indirectSettings();
         const frame = {
             ...(g3.fogDescriptor() && { fog: true }),
-            ...(post.has("ssao") && { occlusion: true }),
+            ...(indirect && { indirect: true, bounce: (indirect.bounce ?? 1) > 0 }),
             ...(post.has("ssr") && { reflections: true }),
             ...(g3.environmentDescriptor()?.background && { background: true }),
             ...(post.has("bloom") && { bloom: true }),
@@ -65,7 +75,7 @@ export function looksOf3D(g3: Graphics3D | Scene3D): Look3D[] {
         };
         if (Object.keys(frame).length > 0) add({ kind: "frame", ...frame });
         // The renderer draws the ground, as a shadow catcher.
-        if (frame.shadows && g3.groundLevel() !== null) add({ kind: "mesh", material: bareMaterial3D({ type: "shadow", depthWrite: false })! });
+        if ((frame.shadows || indirect) && g3.groundLevel() !== null) add({ kind: "mesh", material: bareMaterial3D({ type: "shadow", depthWrite: false })! });
     }
     return [...looks.values()];
 }

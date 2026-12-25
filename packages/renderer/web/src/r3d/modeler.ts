@@ -29,6 +29,8 @@ export interface MadeSolid {
     mesh: SolidMesh | null;
     issues: readonly StepNote[];
     notes: readonly StepNote[];
+    /** What it took to build. */
+    ms?: number;
 }
 
 /** The WASM file's exports (crates/model/src/wasm.rs). */

@@ -3,6 +3,7 @@
 // crosses into WASM once.
 
 import { encodeScene3D, GeometryTable } from "./r3d/encode";
+import { grayOf } from "./r3d/mask-picture";
 import { texelBytes, TextureTable } from "./r3d/textures";
 import { Pipelines3D } from "./r3d/looks";
 import { ProgramTable } from "./r3d/programs";
@@ -631,7 +632,7 @@ export class WgpuBackend {
             if ("data" in t) continue;
             const source = "src" in t ? img.links3d?.images?.[t.src] : img.links3d?.surfaces?.get(t);
             if (source) this.r.scene3d_bind(img.id, req.id, source.id, req.kind);
-            else if (fresh.has(req)) this.missing3d.add("src" in t ? `image:${t.src}` : "surface");
+            else if (fresh.has(req)) this.missing3d.add("src" in t ? "image-not-loaded" : "surface");
         }
     }
     /** What the last frame's 3D scenes got wrong, and what the GPU could not do for them. */
@@ -814,7 +815,7 @@ export class WgpuBackend {
                 const solids = img.links3d?.solids;
                 const solid = solids && ((s: Solid, node: string) => solids.mesh(s, node, report.issues));
                 // Encoded at sync, after the frame was recorded: its colour names resolve against the theme it was recorded in.
-                const words = withTheme(img.theme3d, () => encodeScene3D(img.scene3d!, report, table, geometries, { host: this.shaders, table: programs }, { panorama, pixelRatio: pw / img.width, model: img.links3d?.model, solid }));
+                const words = withTheme(img.theme3d, () => encodeScene3D(img.scene3d!, report, table, geometries, { host: this.shaders, table: programs }, { panorama, pixelRatio: pw / img.width, model: img.links3d?.model, solid, picture: (src) => Boolean(img.links3d?.images?.[src]), mask: (src) => { const source = img.links3d?.images?.[src]?.source; return source ? grayOf(source) : null; } }));
                 this.issues3d.set(img.id, report.issues);
                 // A scene handed over again unchanged (every frame, when the
                 // caller rebuilds its document) keeps what is already drawn.
@@ -914,7 +915,7 @@ export class WgpuBackend {
             buildMs: s[0], encodeMs: s[1], applyMs: s[2], prims: s[3], ops: s[4], layers: s[5],
             passes: s[6], draws: s[7], culled: s[8], tessellated: s[9], poolTextures: s[10],
             poolMiB: s[11], geomVertices: s[12], reusedPrims: s[13], cleanPrims: s[14], deltaWords: this.lastDeltaWords,
-            scene3dEncodeMs: this.encode3dMs, scene3dWords: this.words3d, scene3dSetMs: s[15], scene3dDrawMs: s[16], scene3dMapsMs: s[17], surfacesDrawn: s[18], surfaces: s[19], banded: s[20], pipelines3d: s[21], pictures3d: s[22], packed3dMiB: s[23],
+            scene3dEncodeMs: this.encode3dMs, scene3dWords: this.words3d, scene3dSetMs: s[15], scene3dDrawMs: s[16], scene3dMapsMs: s[17], surfacesDrawn: s[18], surfaces: s[19], banded: s[20], pipelines3d: s[21], pictures3d: s[22], packed3dMiB: s[23], targets3dMiB: s[24], copies3d: s[25], copies3dMiB: s[26],
         };
     }
 

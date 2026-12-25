@@ -309,7 +309,7 @@ export {
     Mesh3D,
     Box3D, Sphere3D, Plane3D, Cylinder3D, Cone3D, Torus3D, TorusKnot3D,
     Circle3D, Ring3D, Capsule3D, Polyhedron3D, Extrude3D, Lathe3D, Tube3D,
-    Instances3D, Points3D, Line3D, Sprite3D, Model3D,
+    Instances3D, Scatter3D, Points3D, Line3D, Sprite3D, Model3D,
 } from '../components/builtins/three/three';
 export {
     Graphics3D,
@@ -336,6 +336,7 @@ export {
     resolveSurfaceSource,
     resolveFill3D,
     resolveCameraPlacement,
+    resolveIndirect3D,
     resolveShadows3D,
     shadowCasts,
     shadowReceives,
@@ -363,7 +364,7 @@ export type {
     Box3DProps, Sphere3DProps, Plane3DProps, Cylinder3DProps, Cone3DProps,
     Torus3DProps, TorusKnot3DProps, Circle3DProps, Ring3DProps, Capsule3DProps,
     Polyhedron3DProps, Extrude3DProps, Lathe3DProps, Tube3DProps,
-    Instances3DProps, Points3DProps, Line3DProps, Sprite3DProps, Model3DProps,
+    Instances3DProps, Scatter3DProps, Points3DProps, Line3DProps, Sprite3DProps, Model3DProps,
 } from '../components/builtins/three/three';
 export type {
     Node3DRenderState,
@@ -395,6 +396,13 @@ export type {
     Geometry3D,
     BufferGeometry3D,
     GpuGeometry3D,
+    GrassOptions3D,
+    ScatterMask3D,
+    ScatterOptions3D,
+    ScatterRange3D,
+    ScatterStance3D,
+    ScatterThing3D,
+    ScatterWind3D,
     Material3D,
     LitMaterial3D,
     MaterialParts3D,
@@ -445,6 +453,8 @@ export type {
     StudioPanel3D,
     Shadows3D,
     ShadowSettings3D,
+    Indirect3D,
+    IndirectSettings3D,
     ToneMapping3D,
     ToneSettings3D,
     PostEffect3D,

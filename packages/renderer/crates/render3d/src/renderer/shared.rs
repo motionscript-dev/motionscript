@@ -120,6 +120,7 @@ impl Shared3D {
                 texture_entry(7, vf, wgpu::TextureSampleType::Float { filterable: false }, d2),
                 texture_entry(8, vf, float, d2),
                 sampler_entry(9, vf, wgpu::SamplerBindingType::Filtering),
+                texture_entry(10, fs, float, wgpu::TextureViewDimension::D2Array),
             ],
         });
         let draw_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {

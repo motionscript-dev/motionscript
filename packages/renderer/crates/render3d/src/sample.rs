@@ -10,7 +10,7 @@ use glam::{Mat4, Vec3, Vec4};
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Sample3D {
     pub active: bool,
-    /// Only the soft boxes are sampled: all else is drawn as in a frame drawn once.
+    /// Only the soft boxes are sampled, and the grain of indirect light: all else is drawn as in a frame drawn once.
     pub boxes: bool,
     /// Shift of the picture in texels, x right and y down.
     pub jitter: [f32; 2],

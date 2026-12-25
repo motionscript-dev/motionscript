@@ -11,6 +11,7 @@ import { isLitMaterial3D, layMaterial3D, materialKindIssue3D } from "./material-
 import { MOVED_FROM_MESH } from "./material-table";
 import { shaderSource3D, type ShaderOptions3D } from "./shader";
 import { resolveFill3D, type Fill3D } from "./fill3d";
+import type { ScatteredThing3D, ScatterOp3D, ScatterOptions3D, ScatterStance3D, ScatterThing3D } from "./scatter";
 import type { Transform3D } from "./transform";
 import type { Vector3Input } from "./vector3";
 
@@ -104,12 +105,13 @@ export type Graphics3DOp =
         depth: number;
         material: VolumeMaterial3D;
         transform?: Transform3D;
-    };
+    }
+    | ScatterOp3D;
 
 /** Op kinds that put something in the scene; shared with `Scene3D` (this list plus `push`/`pop`/`light`/`camera`) so "is anything drawn here" has one definition. */
 /** @internal */
 export const DRAWABLE_KINDS: ReadonlySet<string> = new Set([
-    "mesh", "light", "instances", "points", "line", "sprite", "model", "particles", "volume",
+    "mesh", "light", "instances", "points", "line", "sprite", "model", "particles", "volume", "scatter",
 ]);
 
 /**
@@ -193,6 +195,16 @@ export function resolveMaterialShorthand3D(source: MaterialShorthand3D): Materia
     const out: Record<string, unknown> = { type: "lit" };
     for (const key of BASIC_KEYS) if (source[key] !== undefined) out[key] = source[key];
     return layMaterial3D(out as LitMaterial3D, (material ?? {}) as LitMaterial3D);
+}
+
+const STANCE_KEYS = ["size", "turn", "tilt", "upright", "sink", "colors", "colorVariation"] as const satisfies readonly (keyof ScatterStance3D)[];
+
+/** @internal What of a thing is recorded: its material as a mesh's, and how it stands. */
+export function scatteredThing(thing: ScatterThing3D): ScatteredThing3D {
+    refuseMoved(thing);
+    const own: Record<string, unknown> = {};
+    for (const key of ["geometry", "src", "share", ...STANCE_KEYS] as const) if (thing[key] !== undefined) own[key] = thing[key];
+    return { ...own, material: resolveMaterialShorthand3D(thing), ...checkedParts(thing.parts) };
 }
 
 /**
@@ -312,6 +324,35 @@ export class Graphics3D {
             instances,
             colors: options?.colors,
             transform: options?.transform,
+        });
+        return this;
+    }
+
+    /**
+     * Scatters copies of one thing or several over a surface: grass, pebbles, leaves, rivets, books. `on` is the surface (a
+     * solid, a mesh, `Geo.model(…)`), placed as a mesh of it would be; without one, what the node around this one draws.
+     *
+     *   g.scatter({ on: ground, things: { geometry: Geo.grass(), fill: "#5f7a3e" }, density: 60, size: [0.7, 1.2], wind: 0.3 })
+     *
+     * A scatter is worked out once and stays on the GPU: `grow`, `wind` and the camera cost nothing to change, and anything
+     * else only the working out.
+     */
+    scatter(options: ScatterOptions3D & {
+        on?: Geometry3D;
+        /** Only this part of the surface. */
+        part?: string;
+        things: ScatterThing3D | readonly ScatterThing3D[];
+    } & Transform3D): this {
+        const { on, part, things, ...rest } = options;
+        const own: Record<string, unknown> = {};
+        for (const key in rest) if (!(TRANSFORM_KEYS as readonly string[]).includes(key)) own[key] = rest[key as keyof typeof rest];
+        this.record({
+            kind: "scatter",
+            ...(on && { on }),
+            ...(part && { part }),
+            things: (Array.isArray(things) ? things : [things]).filter((t) => t !== undefined && t !== null).map(scatteredThing),
+            options: own as ScatterOptions3D,
+            transform: pickTransform(rest),
         });
         return this;
     }

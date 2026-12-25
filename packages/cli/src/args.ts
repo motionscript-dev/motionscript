@@ -1,4 +1,5 @@
 import { parseArgs } from 'node:util';
+import type { Region3D } from '@motionscript/runtime';
 import { CliError } from './output.js';
 
 const OPTIONS = {
@@ -50,6 +51,9 @@ const OPTIONS = {
     reference: { type: 'string' },
     mask: { type: 'string' },
     camera: { type: 'string' },
+    photo: { type: 'string' },
+    region: { type: 'string' },
+    'no-fit': { type: 'boolean' },
     fov: { type: 'string' },
     level: { type: 'boolean' },
     glb: { type: 'string' },
@@ -108,4 +112,12 @@ export function parseSize(value: string | undefined): { width: number; height: n
     const match = /^(\d+)\s*[x×]\s*(\d+)$/i.exec(value ?? '');
     if (!match) throw new CliError(`--size must be WIDTHxHEIGHT or one of ${Object.keys(SIZES).join(', ')} (got ${JSON.stringify(value)}).`, undefined, 'INVALID_OPTION');
     return { width: Number(match[1]), height: Number(match[2]) };
+}
+
+/** `--region`. */
+export function regionFlag(value: string | undefined): 'subject' | 'all' | Region3D | undefined {
+    if (value === undefined || value === 'subject' || value === 'all') return value;
+    const [x, y, width, height, ...rest] = value.split(',').map(Number);
+    if (rest.length > 0 || ![x, y, width, height].every(Number.isFinite)) throw new CliError(`--region: ${JSON.stringify(value)} is no part of a photo.`, 'Use subject, all or x,y,width,height in the photo\'s pixels.', 'INVALID_OPTION');
+    return { x, y, width, height };
 }

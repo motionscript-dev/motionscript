@@ -14,7 +14,8 @@
 | `layout/` | `flowOps` (`ops.ts`): every layout operation on one object, plain data in and boxes out. Freeform, runs (wrapped or not) and grid measure differently and share one placement rule. |
 | `render/` | Render descriptors and the abstract `RenderContext2D` and `MeasureContext2D` a backend implements; `CanvasRenderContext2D` is the base class every backend extends. |
 | `render3d/` | The 3D counterpart: `Graphics3D`, `Scene3D`, abstract `RenderContext3D`, the descriptor vocabulary. Imports no renderer. |
-| `review3d/` | Judging a 3D model against a reference: camera match, a scene drawn again in clay or wireframe, outline overlap ([3d.md](3d.md#reviewing-a-model)). |
+| `review3d/` | Judging a 3D model against a reference: a scene drawn again in clay or wireframe, outline overlap ([3d.md](3d.md#reviewing-a-model)). |
+| `photo3d/` | The cameras of photos and the places of what they show, solved together ([3d.md](3d.md#photos-their-cameras-and-what-they-show)). `@motionscript/core/photo3d`, not on the root. |
 | `runtime/` | What plays a project: `Engine`, `Session`, `PlaybackController`, `ClipInstance`, `ClipStore`, `StateEvaluator`, `AssetTimeline`, `placeTracks`. Spans are arithmetic over the document; a `ClipStore` holds one built `ClipInstance` per track, shared by asset discovery, the `StateEvaluator` and the exporter. |
 | `project/` | `ThemeTokens` (colour tokens and typography presets) a document carries (`config.ts`) and `TreeState` (`tree.ts`). |
 | `assets/` | Asset manifest, catalog, manager and `AssetIndex`. |
@@ -22,7 +23,7 @@
 | `util/` | Leaf helpers (`clamp01`, `Random`, ...). |
 | `sdk/` | Named re-exports that form `@motionscript/sdk` (`@motionscript/core/sdk`). |
 
-Entry points (`package.json` `exports`): `.` (`src/index.ts`), `./sdk`, `./component` (`src/component.ts`, what a component package needs beyond the sdk: number formatting, text defaults, shape outlines, the orbit-camera lerps).
+Entry points (`package.json` `exports`): `.` (`src/index.ts`), `./sdk`, `./component` (`src/component.ts`, what a component package needs beyond the sdk: number formatting, text defaults, shape outlines, the orbit-camera lerps), `./photo3d`.
 
 ### Document conventions
 

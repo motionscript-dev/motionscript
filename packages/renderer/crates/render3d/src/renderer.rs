@@ -30,6 +30,7 @@ use std::sync::{Arc, Mutex};
 
 mod camera;
 mod casters;
+mod copies;
 mod deform;
 mod draws;
 mod effects;
@@ -59,7 +60,7 @@ use deform::{DeformSource, Deformed};
 use draws::{Draws, Extent, Item, Redrawn};
 use effects::IdTarget;
 use environment::{EnvPasses, Environments, turned};
-use indirect::{IndirectPasses, Occlusion};
+use indirect::{Indirect, IndirectPasses};
 use lights::Lighting;
 use looks::{BACKGROUND, Look, does};
 use materials::*;
@@ -73,7 +74,7 @@ use scene_passes::Frame;
 pub use shared::Shared3D;
 use shared::upload_rgba;
 use stack::Stacks;
-use targets::{Layers, Pictures, Prepass, SceneTarget, Seen, mip_levels};
+use targets::{Layers, Pictures, Prepass, SceneTarget, Seen, Wide, mip_levels};
 pub(crate) use textures::sampler_key;
 pub use textures::TextureKind;
 use textures::*;
@@ -88,7 +89,6 @@ pub(crate) const FAR: f32 = 1e5;
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 pub(crate) const HDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 const MARKS_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg8Unorm;
-const NORMAL_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgb10a2Unorm;
 const DISTANCE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
 const MAX_LIGHTS: usize = 16;
 const MAX_SHADOWS: usize = 4;
@@ -119,6 +119,8 @@ pub struct Stats {
     pub instances: u32,
     pub triangles: u64,
     pub shadow_maps: u32,
+    /// Scattered copies drawn in the picture.
+    pub copies: u32,
     pub geometries: u32,
     pub pipelines: u32,
 }
@@ -139,8 +141,9 @@ pub struct Renderer3D {
     /// The same for user shaders: the first two maps.
     user_map_groups: HashMap<MapKey, wgpu::BindGroup>,
     frame_buf: wgpu::Buffer,
-    /// The same from the eye's reflection, and for the shaders that run over the lit scene.
+    /// The same from the eye's reflection, for the wide view, and for the shaders that run over the lit scene.
     mirror_frame_buf: wgpu::Buffer,
+    wide_frame_buf: wgpu::Buffer,
     post_frame_buf: wgpu::Buffer,
     draw_buf: wgpu::Buffer,
     draw_cap: u64,
@@ -153,6 +156,7 @@ pub struct Renderer3D {
     target: Option<SceneTarget>,
     layers: Option<Layers>,
     prepass: Option<Prepass>,
+    wide: Option<Wide>,
     seen: Option<Seen>,
     pictures: Option<Pictures>,
     scratch: Scratch,
@@ -181,6 +185,8 @@ pub struct Renderer3D {
     spare_laid: Vec<wgpu::Buffer>,
     /// Geometry defs by id (stream v3): immutable, kept while a frame refers to them.
     defs: HashMap<u32, GeometryDesc>,
+    /// Scattered copies by id (stream v18), as the defs.
+    sets: HashMap<u32, copies::GpuSet>,
     frame_no: u64,
     scene: Scene,
     pub stats: Stats,
@@ -195,7 +201,7 @@ pub struct Renderer3D {
 // its JS object, which a WASM heap rarely prompts: what a scene owns goes with it.
 impl Drop for Renderer3D {
     fn drop(&mut self) {
-        for b in [&self.frame_buf, &self.mirror_frame_buf, &self.post_frame_buf, &self.draw_buf, &self.inst_buf, &self.shadow_pass_buf, &self.user_buf, &self.no_order] {
+        for b in [&self.frame_buf, &self.mirror_frame_buf, &self.wide_frame_buf, &self.post_frame_buf, &self.draw_buf, &self.inst_buf, &self.shadow_pass_buf, &self.user_buf, &self.no_order] {
             b.destroy();
         }
         self.scratch.destroy();
@@ -207,9 +213,11 @@ impl Drop for Renderer3D {
             self.textures[id].texture().destroy();
         }
         self.orders.values().for_each(wgpu::Buffer::destroy);
+        self.sets.values().for_each(|s| s.buf.destroy());
         self.target.iter().for_each(SceneTarget::destroy);
         self.layers.iter().for_each(Layers::destroy);
         self.prepass.iter().for_each(Prepass::destroy);
+        self.wide.iter().for_each(Wide::destroy);
         self.seen.iter().for_each(Seen::destroy);
         self.pictures.iter().for_each(Pictures::destroy);
         self.environments.destroy();
@@ -251,6 +259,7 @@ impl Renderer3D {
         let frame_size = std::mem::size_of::<FrameU>() as u64;
         let frame_buf = buffer(device, "r3d-frame", frame_size, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
         let mirror_frame_buf = buffer(device, "r3d-frame-mirror", frame_size, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
+        let wide_frame_buf = buffer(device, "r3d-frame-wide", frame_size, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
         let post_frame_buf = buffer(device, "r3d-frame-post", frame_size, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
         let user_cap = 4 * UNIFORM_STRIDE;
         let user_buf = buffer(device, "r3d-user", user_cap, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
@@ -283,6 +292,7 @@ impl Renderer3D {
             user_map_groups: HashMap::new(),
             frame_buf,
             mirror_frame_buf,
+            wide_frame_buf,
             post_frame_buf,
             draw_buf,
             draw_cap,
@@ -295,6 +305,7 @@ impl Renderer3D {
             target: None,
             layers: None,
             prepass: None,
+            wide: None,
             seen: None,
             pictures: None,
             scratch: Scratch::new(device, &shared.queue),
@@ -314,6 +325,7 @@ impl Renderer3D {
             laid: HashMap::new(),
             spare_laid: Vec::new(),
             defs: HashMap::new(),
+            sets: HashMap::new(),
             frame_no: 0,
             scene: Scene::default(),
             stats: Stats::default(),
@@ -329,6 +341,7 @@ impl Renderer3D {
         self.defs.extend(scene.geometry_defs.drain(..));
         let live: std::collections::HashSet<u32> = scene.geometry_refs.iter().copied().collect();
         self.defs.retain(|id, _| live.contains(id));
+        self.take_sets(&mut scene);
         for id in std::mem::take(&mut scene.dropped_textures) {
             self.remove_texture(id);
         }
@@ -389,7 +402,11 @@ impl Renderer3D {
         let studio = lights::studio(&scene);
         let mut bodies = self.bodies(&scene, programs, &mut placed, &shot);
         let drawn = scene.draws.len();
-        if let Some(ground) = ground::draw(&scene, extent.span, &placed, &bodies, &lights::casting(&scene, &studio), drawn as u32) {
+        let far = |span: Option<f32>| scene.camera.as_ref().map(|c| c.distance).filter(|d| *d > 0.0).unwrap_or(span.unwrap_or(5.0));
+        let near = scene.settings.indirect.as_ref().and_then(|i| Indirect::reach(i, &shot, far(extent.span))).map(|r| r.0);
+        let standing = if scene.settings.shadows || near.is_none() { Vec::new() } else { self.standing(&scene, &placed) };
+        let on_ground = if scene.settings.shadows { &bodies } else { &standing };
+        if let Some(ground) = ground::draw(&scene, extent.span, &placed, on_ground, &lights::casting(&scene, &studio), near, drawn as u32) {
             scene.draws.push(ground);
             bodies.push(self.place_ground(&scene, &mut placed, &mut extent));
         }
@@ -424,7 +441,7 @@ impl Renderer3D {
         let area = inside.filter(|_| !background).and_then(|b| eye.area(b, width, height));
         let users = self.user_draws(&mut draws);
         let mirror = Mirror::choose(&mut draws, &mut self.issues);
-        let looks = scene.camera.as_ref().map(|c| c.distance).filter(|d| *d > 0.0).unwrap_or(span.unwrap_or(5.0));
+        let looks = far(span);
         let plan = Plan::new(settings, &draws, mirror, programs, self.sample.whole(), scene.lights.iter().any(|l| l.kind == LightKind::Area), span, &eye, looks, (width, height));
 
         self.shared.learn(plan.does(background));
@@ -433,6 +450,11 @@ impl Renderer3D {
         self.ensure_layers(width, height, plan.layers);
         if plan.prepass || plan.late_depth {
             self.ensure_prepass(width, height);
+        }
+        if let Some(i) = &plan.indirect {
+            self.ensure_wide(i.size);
+        } else {
+            self.wide.take().iter().for_each(Wide::destroy);
         }
         if plan.effects {
             self.ensure_pictures(width, height);
@@ -454,33 +476,47 @@ impl Renderer3D {
         if let Some([reach, thickness, strength]) = plan.ssr {
             frame.reflections = [reach, thickness, strength, 0.0];
         }
+        let wide = plan.indirect.as_ref().map(|i| i.frames(&mut frame, &eye, width, height));
+        if let Some(wide) = &wide {
+            self.queue.write_buffer(&self.wide_frame_buf, 0, bytemuck::bytes_of(wide));
+        }
+        let mirrored = plan.mirror.as_ref().filter(|_| plan.mirrored.is_some()).map(|m| m.frame(&frame, &eye));
+        self.cull(&mut draws, &eye, wide.as_ref(), mirrored.as_ref(), &lighting.layers, settings.shadow_map_size, height);
+        stats.copies = draws.opaque.iter().chain(&draws.readers).chain(&draws.transparent).filter_map(|it| Some((it, it.field?))).map(|(it, f)| {
+            let n: u32 = draws.fields[f].runs(copies::View::Picture).iter().map(|r| r.count).sum();
+            stats.triangles += (it.range.1 / 3) as u64 * n as u64;
+            n
+        }).sum();
         self.queue.write_buffer(&self.frame_buf, 0, bytemuck::bytes_of(&frame));
-        for buf in [&self.frame_buf, &self.mirror_frame_buf, &self.post_frame_buf] {
+        for buf in [&self.frame_buf, &self.mirror_frame_buf, &self.wide_frame_buf, &self.post_frame_buf] {
             around.iter().for_each(|a| a.light(encoder, buf));
         }
         let sky = around.map_or_else(|| self.shared.white.clone(), |a| a.view);
         let shadow = self.shadow_maps.as_ref().unwrap().view.clone();
         let sh = self.shared.clone();
-        let standins = self.frame_group_for(&self.frame_buf, &sh.no_shadow, &sh.no_layers, &sh.far, &sky);
+        let standins = self.frame_group_for(&self.frame_buf, &sh.no_shadow, &sh.no_layers, &sh.far, &sky, &sh.no_layers);
         let f = Frame { draws: &draws, users: &users, standins, shadows: plan.shadows, areas: plan.areas };
 
         self.draw_shadow_maps(encoder, &f, &lighting.layers, &mut stats);
         if let (Some(m), Some(layer)) = (&plan.mirror, plan.mirrored) {
             self.queue.write_buffer(&self.mirror_frame_buf, 0, bytemuck::bytes_of(&m.frame(&frame, &eye)));
-            let group = self.frame_group_for(&self.mirror_frame_buf, &shadow, &sh.no_layers, &sh.far, &sky);
+            let group = self.frame_group_for(&self.mirror_frame_buf, &shadow, &sh.no_layers, &sh.far, &sky, &sh.no_layers);
             self.draw_mirror(encoder, &f, &group, m, layer);
         }
         if plan.prepass {
             self.draw_prepass(encoder, &f);
         }
-        if let (Some(o), Some(layer)) = (plan.occlusion, plan.indirect) {
-            self.draw_indirect_layer(encoder, layer, &eye, width, height, o);
+        if let Some(i) = &plan.indirect {
+            let group = self.frame_group_for(&self.wide_frame_buf, &shadow, &sh.no_layers, &sh.far, &sky, &sh.no_layers);
+            self.draw_wide(encoder, &f, &group, i.bounce > 0.0);
+            self.draw_indirect(encoder, &frame, i);
         }
         let groups = {
             let distance = self.prepass.as_ref().filter(|_| plan.prepass).map_or(&sh.far, |p| &p.distance);
+            let wide = self.wide.as_ref().filter(|_| plan.indirect.is_some()).map_or(&sh.no_layers, |w| &w.view);
             let group = |count: u32| {
                 let layers = self.layers.as_ref().filter(|_| count > 0).map_or_else(|| sh.no_layers.clone(), |l| l.first(count));
-                self.frame_group_for(&self.frame_buf, &shadow, &layers, distance, &sky)
+                self.frame_group_for(&self.frame_buf, &shadow, &layers, distance, &sky, wide)
             };
             SceneGroups { before_capture: group(plan.capture.unwrap_or(plan.layers)), all: group(plan.layers) }
         };

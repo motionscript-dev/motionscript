@@ -116,6 +116,7 @@ impl Mirror {
             camera_dir: v4(across.transform_vector3(eye.world.z_axis.truncate()).normalize_or_zero(), frame.camera_dir[3]),
             clip_plane: [x * side, y * side, z * side, d * side],
             places: [-1.0; 4],
+            wide: [-1.0, 0.0, 1.0, 1.0],
             reflections: [0.0, 0.0, 0.0, self.fade],
             ..*frame
         }

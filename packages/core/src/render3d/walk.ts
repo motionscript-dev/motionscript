@@ -3,6 +3,7 @@
 import type { Geometry3D } from "./geometry";
 import { isGpuBufferRef3D, isGpuTextureRef3D, type GpuBufferRef3D, type GpuProgram3D } from "./gpu";
 import type { Graphics3D, MaterialParts3D } from "./graphics3d";
+import type { ScatterMask3D } from "./scatter";
 import type { Scene3D } from "./scene3d";
 import type { Material3D, VolumeMaterial3D } from "./material";
 import { texturesOfLit3D } from "./material-lit";
@@ -115,6 +116,16 @@ function walk(
                 break;
             case "model":
                 parts(op.parts);
+                break;
+            case "scatter":
+                for (const thing of op.things) {
+                    parts(thing.parts);
+                    if (thing.src === undefined) material(thing.material);
+                }
+                [op.options.mask ?? []].flat().forEach(function picture(mask: ScatterMask3D): void {
+                    if (mask && "any" in mask) mask.any?.forEach?.(picture);
+                    else if (mask && "picture" in mask && typeof mask.picture === "string" && mask.picture !== "") texture(mask.picture);
+                });
                 break;
             // light/camera reference neither.
         }

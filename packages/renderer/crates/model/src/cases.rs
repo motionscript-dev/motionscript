@@ -785,6 +785,7 @@ const KINDS: [Kind; 36] = [
             r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"pinch","points":[[0.5,0.4,-0.4],[0.5,0.4,0.4]],"radius":0.2,"soft":0.7,"closed":false,"amount":-0.5}]"#,
             r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"groove","points":[[-0.4,0.4,0],[0.4,0.4,0]],"radius":0.1,"depth":0.05}]"#,
             r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"groove","points":[[-0.4,0,-0.3],[0.4,0,-0.3],[0,0,0.3]],"radius":0.1,"depth":-0.05,"closed":true,"onto":"top"}]"#,
+            r#""edits":[{"op":"sphere","name":"belly","radius":0.5},{"op":"box","width":0.4,"height":0.2,"depth":0.2,"position":[0.1,0,0.7]},{"op":"groove","points":[[-0.3,0,0],[0.3,0,0]],"radius":0.05,"depth":-0.03,"onto":"front","of":"belly"}]"#,
             r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"crease","points":[[-0.4,0.4,0],[0.4,0.4,0]],"radius":0.1,"depth":0.05}]"#,
             r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"crease","points":[[-0.3,0.4,-0.3],[0.3,0.4,-0.3],[0,0.4,0.3]],"radius":0.1,"depth":0.05,"closed":true}]"#,
             r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"box","width":0.6,"height":0.6,"depth":0.5,"position":[0.5,0.4,0]},{"op":"smooth","amount":0.2,"position":[0.5,0.3,0.1],"radius":0.4}]"#,
@@ -866,7 +867,7 @@ pub fn hash(family: u32, seed: u64) -> u64 {
 }
 
 /// Kinds of random sculptures, each aimed at one way a mesh of a field breaks.
-pub const SCULPTED: [&str; 8] = ["forms", "blends", "carved", "surface work", "mirrored and grouped", "small and thin", "laid on", "on the grid"];
+pub const SCULPTED: [&str; 9] = ["forms", "blends", "carved", "surface work", "mirrored and grouped", "small and thin", "laid on", "on the grid", "smoothed"];
 
 /// A recipe with one `sculpt` of so many edits.
 pub fn sculpted(kind: usize, seed: u64, count: u32, detail: f64) -> String {
@@ -888,9 +889,9 @@ fn random_edit(r: &mut Rng, kind: usize, i: u32, detail: f64, deep: u32) -> Stri
     let mut o = String::new();
     let n = |r: &mut Rng, a: f64, b: f64| if grid { ((r.range(a, b) / detail).round().max(1.0)) * detail } else { (r.range(a, b) * 1e4).round() / 1e4 };
     let (small, large) = if kind == 5 && !first { (0.3 * detail, 0.15) } else { (0.08, 0.35) };
-    let work = !first && (kind == 3 && r.below(5) > 0 || kind == 6 && r.below(2) == 0 || kind != 7 && r.below(8) == 0);
+    let work = !first && (kind == 3 && r.below(5) > 0 || kind == 6 && r.below(2) == 0 || kind != 7 && r.below(8) == 0 || kind == 8 && r.below(2) == 0);
     let spread = if first { 0.05 } else { 0.4 };
-    if kind == 4 && !first && deep < 2 && r.below(3) == 0 {
+    if (kind == 4 || kind == 8) && !first && deep < 2 && r.below(3) == 0 {
         let inner: Vec<String> = (0..2 + r.below(3)).map(|i| random_edit(r, kind, i, detail, deep + 1)).collect();
         write!(o, r#"{{"op":"group","edits":[{}]"#, inner.join(",")).unwrap();
         if r.below(2) == 0 {
@@ -909,7 +910,9 @@ fn random_edit(r: &mut Rng, kind: usize, i: u32, detail: f64, deep: u32) -> Stri
         let line = r.below(3) == 0;
         let at = spot(r, line);
         let soft = n(r, 0.1, 1.0);
-        match r.below(9) {
+        match if kind == 8 && r.below(2) == 0 { 9 } else { r.below(9) } {
+            9 if r.below(4) == 0 => write!(o, r#"{{"op":"smooth","amount":{}"#, n(r, 0.02, 0.2)),
+            9 => write!(o, r#"{{"op":"smooth",{at},"soft":{soft},"amount":{}"#, n(r, 0.02, 0.2)),
             0 => write!(o, r#"{{"op":"pull",{at},"soft":{},"by":{}"#, soft.max(0.4), v3(r, 0.1)),
             1 => write!(o, r#"{{"op":"inflate",{at},"soft":{soft},"amount":{}"#, r.range(-0.06, 0.08)),
             2 => write!(o, r#"{{"op":"flatten",{at},"soft":{soft},"facing":{}"#, v3(r, 1.0)),
@@ -929,6 +932,7 @@ fn random_edit(r: &mut Rng, kind: usize, i: u32, detail: f64, deep: u32) -> Stri
         .unwrap();
         if kind == 6 && r.below(2) == 0 {
             write!(o, r#","onto":"{}""#, ["front", "left", "top", "nearest"][r.below(4) as usize]).unwrap();
+            o += if r.below(3) == 0 { r#","of":"first""# } else { "" };
         }
     } else {
         match r.below(if grid { 3 } else { 8 }) {
@@ -968,10 +972,14 @@ fn random_edit(r: &mut Rng, kind: usize, i: u32, detail: f64, deep: u32) -> Stri
         }
         if kind == 6 && !first && r.below(2) == 0 {
             write!(o, r#","onto":"{}""#, ["front", "left", "top", "nearest"][r.below(4) as usize]).unwrap();
+            o += if r.below(3) == 0 { r#","of":"first""# } else { "" };
         }
         if r.below(4) == 0 {
             write!(o, r#","part":"p{}""#, r.below(3)).unwrap();
         }
+    }
+    if kind == 6 && first {
+        o += r#","name":"first""#;
     }
     if r.below(6) == 0 {
         o += r#","once":true"#;

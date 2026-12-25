@@ -10,7 +10,7 @@ process.env.MS_GPU_TIMERS = "1";
 const source = (path: string) => import(/* @vite-ignore */ new URL(`../../../renderer/web/src/${path}`, import.meta.url).href);
 const { WgpuBackend } = (await source("backend-wgpu.ts")) as { WgpuBackend: new () => { attach(renderer: unknown, memory: unknown, width: number, height: number): void; sync(doc: unknown): void; readPixels(): Promise<Uint8Array>; stats(): Record<string, number>; shaderIssues3d(): RenderIssue[] } };
 const { readGltf } = (await source("r3d/gltf.ts")) as { readGltf(file: Uint8Array, from: object): Promise<unknown> };
-const { WgpuRenderContext } = (await source("adapter/context.ts")) as { WgpuRenderContext: new (width: number, height: number, measure: () => { width: number; height: number }) => { readonly doc: unknown; execute(callback: () => void): void; draw(g: Graphics2D): void } };
+const { WgpuRenderContext } = (await source("adapter/context.ts")) as { WgpuRenderContext: new (width: number, height: number, measure: () => { width: number; height: number }) => { readonly doc: unknown; readonly images: Map<string, Loaded>; execute(callback: () => void): void; draw(g: Graphics2D): void } };
 
 export const adapter = (() => {
     try {
@@ -22,6 +22,8 @@ export const adapter = (() => {
 })();
 
 export type Rgb = [number, number, number];
+/** A picture file as a storage adapter holds it once it is decoded. */
+export interface Loaded { bitmap: { width: number; height: number; data: Uint8Array }; bytes: Uint8Array; width: number; height: number }
 export interface Panorama { width: number; height: number; data: Uint16Array; sun?: { direction: Rgb; color: Rgb } }
 
 export const SIZE = 96;
@@ -35,6 +37,11 @@ export const flat = (rgb: Rgb, sun?: Panorama["sun"]): Panorama => ({ width: 8, 
 export const picture = (size: number, of: (x: number, y: number) => readonly [number, number, number], more: Partial<DataTexture3D> = {}): DataTexture3D => ({
     width: size, height: size, wrapS: "repeat", wrapT: "repeat", ...more,
     data: Uint8Array.from(Array.from({ length: size * size }, (_, i) => [...of(i % size, Math.floor(i / size)), 255]).flat()),
+});
+
+/** A picture file of one colour (0-255). */
+export const loaded = (size: number, [r, g, b]: Rgb): Loaded => ({
+    bitmap: { width: size, height: size, data: Uint8Array.from({ length: size * size * 4 }, (_, i) => [r, g, b, 255][i % 4]!) }, bytes: new Uint8Array(0), width: size, height: size,
 });
 
 export const most = (a: Uint8Array, b: Uint8Array) => a.reduce((worst, v, i) => Math.max(worst, Math.abs(v - b[i]!)), 0);
@@ -71,15 +78,18 @@ export function boards(...all: { name: string; stored?: number; uv?: boolean; mo
     return readGltf(new TextEncoder().encode(JSON.stringify(file)), {});
 }
 
-/** `size`: how many pixels its square canvas is on a side. */
-export function lab(size = SIZE) {
+/** `size`: how many pixels its square canvas is on a side. `page`: what is painted under the scene. */
+export function lab(size = SIZE, page?: string) {
     const renderer = NativeRenderer.create(size, size);
     const backend = new WgpuBackend();
     backend.attach(renderer, renderer.memory, size, size);
     const ctx = new WgpuRenderContext(size, size, () => ({ width: 0, height: 0 }));
     /** `scene`'s pixels, first row at the top, and what the renderer holds after. `sample`: as one subframe of a sampled frame of `of` draws it. */
     const draw = async (scene: Scene3D, pictures: Record<string, Panorama> = {}, model?: unknown, sample?: Subframe, of = 64): Promise<Uint8Array> => {
-        ctx.execute(() => ctx.draw(new Graphics2D().rect({ width: size, height: size }).fill(scene)));
+        ctx.execute(() => {
+            if (page) ctx.draw(new Graphics2D().rect({ width: size, height: size }).fill(page));
+            ctx.draw(new Graphics2D().rect({ width: size, height: size }).fill(scene));
+        });
         for (const image of (ctx.doc as { images: Array<{ scene3d?: unknown; links3d?: unknown; sample3d?: number[] }> }).images) {
             if (image.scene3d && sample) image.sample3d = [sample.jitterX, sample.jitterY, sample.lensX, sample.lensY, sample.lightX, sample.lightY, 1 / Math.sqrt(of)];
             if (image.scene3d) image.links3d = { ...(image.links3d as object), panorama: (e: EnvironmentData3D) => pictures[String(e.src)] ?? null, model: () => model ?? null };
@@ -102,7 +112,7 @@ export function lab(size = SIZE) {
     };
     /** The passes the last frame ran; none where they can't be timed. */
     const passes = () => (ctx.doc as { images: Array<{ id: number; scene3d?: unknown }> }).images.flatMap((image) => (image.scene3d ? renderer.scene3d_times(image.id).map((p) => p.pass) : []));
-    return { draw, front, lit, passes, stats: () => backend.stats(), issues: () => backend.shaderIssues3d(), free: () => renderer.free() };
+    return { images: ctx.images, draw, front, lit, passes, stats: () => backend.stats(), issues: () => backend.shaderIssues3d(), free: () => renderer.free() };
 }
 
 /** Normals through pixel centres, over the side of the sphere that is seen. */

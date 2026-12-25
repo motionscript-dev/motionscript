@@ -30,6 +30,7 @@ pub(super) struct GpuGeom {
     pub(super) has_color: bool,
     pub(super) bounds: Option<(Vec3, Vec3)>,
     pub(super) sphere: (Vec3, f32),
+    pub(super) closed: bool,
     /// Whether its vertices say how far its flat faces lie under the round shape they stand for, which only shadows ask.
     pub(super) bulges: bool,
     pub(super) used: u64,
@@ -353,6 +354,7 @@ impl Renderer3D {
             has_color: m.colors.is_some(),
             bounds: m.bounds(),
             sphere: m.bounding_sphere(),
+            closed: m.closed(),
             bulges,
             used: self.frame_no,
             flaw: built.flaw.clone(),

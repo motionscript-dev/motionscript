@@ -10,7 +10,8 @@ export default scene((stage) => {
     stage.add(el(Canvas3D, {
         width: 960, height: 540, orbit: '=[orbit]', elevation: 14, distance: 9, fov: 33, target: [-0.3, 0.95, 0],
         shadows: 'high',
-        post: [Post.ssao({ radius: 0.25, intensity: 1 }), Post.bloom({ threshold: 1.2, strength: 0.6, radius: 0.5 })],
+        indirect: true,
+        post: [Post.bloom({ threshold: 1.2, strength: 0.6, radius: 0.5 })],
         lights: [
             { type: 'lamp', color: '#ff9a3c', intensity: 5, position: [-0.56, 2.15, -0.2] },
             { type: 'spot', color: '#fff3dc', intensity: 2.5, position: [3, 3.6, -2.8], target: [1.7, 1.4, -0.5], angle: 28, penumbra: 0.5 },

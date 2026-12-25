@@ -46,9 +46,18 @@ pub(super) struct VertexShape {
     pub gpu: Option<(u32, u32, u32, u32)>,
     /// How its uvs lie on it comes too (`charts::Lay`).
     pub laid: bool,
+    /// Its copies are a set's (`copies.rs`), not the frame's.
+    pub copies: bool,
 }
 
-pub(super) const MESH_SHAPE: VertexShape = VertexShape { shared_instance: false, gpu: None, laid: false };
+pub(super) const MESH_SHAPE: VertexShape = VertexShape { shared_instance: false, gpu: None, laid: false, copies: false };
+
+impl VertexShape {
+    /// What a vertex stage of the mesh module, or one made of it, is told of it.
+    pub(super) fn constants(self, prefix: &str) -> [(String, f64); 1] {
+        [(format!("{prefix}COPIES"), self.copies as u32 as f64)]
+    }
+}
 
 /// A frame's uniforms for user shaders, staged.
 #[derive(Default)]
@@ -134,7 +143,7 @@ impl Renderer3D {
     }
 
     /// A frame group: its uniforms, and the images its passes read.
-    pub(super) fn frame_group_for(&self, buf: &wgpu::Buffer, shadow: &wgpu::TextureView, layers: &wgpu::TextureView, depth: &wgpu::TextureView, sky: &wgpu::TextureView) -> wgpu::BindGroup {
+    pub(super) fn frame_group_for(&self, buf: &wgpu::Buffer, shadow: &wgpu::TextureView, layers: &wgpu::TextureView, depth: &wgpu::TextureView, sky: &wgpu::TextureView, wide: &wgpu::TextureView) -> wgpu::BindGroup {
         let sh = &self.shared;
         let view = |binding, v| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(v) };
         self.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -151,6 +160,7 @@ impl Renderer3D {
                 view(7, depth),
                 view(8, sky),
                 wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::Sampler(&sh.sky_sampler) },
+                view(10, wide),
             ],
         })
     }
@@ -180,10 +190,12 @@ impl Renderer3D {
             .or_insert_with(|| {
                 let layout = self.user_pipe_layout(program);
                 let layouts = vertex_layouts(shape);
+                let told = shape.constants("ms_");
+                let told = told.each_ref().map(|(name, v)| (name.as_str(), *v));
                 self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                     label: Some("user-shadow"),
                     layout: Some(&layout),
-                    vertex: wgpu::VertexState { module: &program.module, entry_point: Some("ms_vs_shadow"), compilation_options: Default::default(), buffers: &layouts },
+                    vertex: wgpu::VertexState { module: &program.module, entry_point: Some("ms_vs_shadow"), compilation_options: wgpu::PipelineCompilationOptions { constants: &told, ..Default::default() }, buffers: &layouts },
                     primitive: Default::default(),
                     depth_stencil: Some(wgpu::DepthStencilState {
                         format: DEPTH_FORMAT,
@@ -347,7 +359,7 @@ impl Renderer3D {
         };
         let n = ibuf.as_ref().map_or(count, |(_, n, _)| *n);
         let mesh = GpuMesh { vertices: vbuf, indices: ibuf.map(|b| b.0), indirect: indirect.and_then(|i| self.gpu.buffer(i)).map(|b| b.0), colored: false };
-        Some((mesh, VertexShape { shared_instance: false, gpu: Some((stride, position, normal, uv)), laid: false }, n))
+        Some((mesh, VertexShape { shared_instance: false, gpu: Some((stride, position, normal, uv)), laid: false, copies: false }, n))
     }
 }
 
@@ -358,6 +370,13 @@ pub(super) fn vertex_layouts(shape: VertexShape) -> [Option<wgpu::VertexBufferLa
         4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4,
         8 => Float32x4, 9 => Float32x4, 10 => Float32x4, 11 => Float32x4
     ];
+    // The stage declares all of an instance's, so what a copy hasn't is given its place again.
+    const COPY: [wgpu::VertexAttribute; 8] = {
+        const fn at(offset: u64, shader_location: u32) -> wgpu::VertexAttribute {
+            wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset, shader_location }
+        }
+        [at(0, 4), at(16, 5), at(32, 6), at(0, 7), at(0, 8), at(0, 9), at(0, 10), at(0, 11)]
+    };
     const LAY: [wgpu::VertexAttribute; 2] = wgpu::vertex_attr_array![12 => Float32x4, 13 => Snorm16x4];
     let vertices = match shape.gpu {
         None => wgpu::VertexBufferLayout { array_stride: 32, step_mode: wgpu::VertexStepMode::Vertex, attributes: &GEOM },
@@ -375,9 +394,9 @@ pub(super) fn vertex_layouts(shape: VertexShape) -> [Option<wgpu::VertexBufferLa
         Some(vertices),
         Some(wgpu::VertexBufferLayout { array_stride: if shape.gpu.is_some() { 0 } else { 16 }, step_mode: wgpu::VertexStepMode::Vertex, attributes: &COLOR }),
         Some(wgpu::VertexBufferLayout {
-            array_stride: if shape.shared_instance { 0 } else { std::mem::size_of::<InstanceU>() as u64 },
+            array_stride: if shape.copies { copies::COPY_SIZE } else if shape.shared_instance { 0 } else { std::mem::size_of::<InstanceU>() as u64 },
             step_mode: wgpu::VertexStepMode::Instance,
-            attributes: &INST,
+            attributes: if shape.copies { &COPY } else { &INST },
         }),
         Some(wgpu::VertexBufferLayout {
             array_stride: if shape.laid { std::mem::size_of::<charts::Lay>() as u64 } else { 0 },

@@ -1,4 +1,5 @@
-import { MOVED_SHAPES, NO_DOF } from "./leftovers3d";
+import { MOVED_SHAPES, NO_PASS } from "./leftovers3d";
+import { grassGeometry3D, type GrassOptions3D } from "./scatter";
 import { studioData3D, type StudioOptions3D } from "./studio";
 import type {
     BufferGeometry3D, EdgesGeometry3D, Geometry3D, GpuGeometry3D, ModelGeometry3D, ParametricGeometry3D, WireframeGeometry3D,
@@ -34,7 +35,10 @@ export const Geo = {
     model: (src: string, o?: Omit<ParamsOf<ModelGeometry3D>, "src">): ModelGeometry3D =>
         ({ type: "modelGeometry", src, ...o }),
 
-    /** Triangles a GPU program computed: marching cubes, hair, grass. */
+    /** A tuft of grass, or with `blades: 1` a blade, for `scatter` to cover a lawn with. */
+    grass: (o?: GrassOptions3D): BufferGeometry3D => grassGeometry3D(o),
+
+    /** Triangles a GPU program computed: marching cubes, hair. */
     gpu: (o: ParamsOf<GpuGeometry3D>): GpuGeometry3D => ({ type: "gpu", ...o }),
 } as const;
 
@@ -131,8 +135,6 @@ export const Fog = {
 export const Post = {
     /** Light bleeding from what is brighter than `threshold`. */
     bloom: (o?: { threshold?: number; strength?: number; radius?: number }): Extract<PostEffect3D, { type: "bloom" }> => ({ type: "bloom", ...o }),
-    /** Contact shadows in creases, `radius` metres deep. */
-    ssao: (o?: { radius?: number; intensity?: number }): Extract<PostEffect3D, { type: "ssao" }> => ({ type: "ssao", ...o }),
     /** A line around each object. */
     outline: (o?: { color?: Color; thickness?: number }): Extract<PostEffect3D, { type: "outline" }> => ({ type: "outline", ...o }),
     /** Screen-space reflections on glossy surfaces, `reach` metres long. */
@@ -142,7 +144,7 @@ export const Post = {
         ({ type: "shader", ...shaderSource3D("Post.shader", source, o) }),
 } as const;
 
-Object.defineProperty(Post, "dof", { value: () => { throw new TypeError(NO_DOF); } });
+for (const [name, message] of Object.entries(NO_PASS)) Object.defineProperty(Post, name, { value: () => { throw new TypeError(message); } });
 
 /** Texture descriptors. {@link Tex.image} takes a manifest path loaded through the ordinary image pipeline (pixels resident before the frame draws); a bare string works anywhere a texture is expected, so it is only needed for sampler options. */
 export const Tex = {

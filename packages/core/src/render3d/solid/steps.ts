@@ -114,7 +114,7 @@ export interface TorusKnotShape3D {
 export interface CapsuleShape3D {
     /** Default 0.5. */
     radius?: number;
-    /** Without the round ends. */
+    /** Without the round ends: from end to end it is twice the radius longer. */
     height?: number;
     /** `[around, down an end]`. Default `[16, 8]`. */
     segments?: Segments3D;
@@ -165,6 +165,7 @@ export interface LatheShape3D extends Sweep3D, Capped {
 /** A round line through points in space. */
 export interface TubeShape3D extends Capped {
     points: readonly Vector3Input[];
+    /** One all the way along. What gets thinner is a `loft` over outlines, or a sculpture's tube. */
     radius?: number;
     closed?: boolean;
     /** `[from one point to the next, around]`. Default `[8, 8]`. */

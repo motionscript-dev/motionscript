@@ -104,6 +104,78 @@ describe("SolidStore", () => {
         expect(issues).toEqual([]);
     });
 
+    describe("while an edited solid takes long", () => {
+        let live = true, end: () => void;
+        const asked: string[] = [];
+        const ahead = {
+            ask: () => {},
+            want: (key: string) => {
+                asked.push(key);
+                return new Promise<void>((resolve) => (end = resolve));
+            },
+        };
+        const frame = (s: SolidStore, solid: Solid) => {
+            s.begin();
+            return s.mesh(solid, "a", []);
+        };
+        beforeEach(() => ([asked.length, live, took] = [0, true, 100]));
+
+        it("shows the one before in a preview, and the right one once it is there", async () => {
+            const s = store({ live: () => live, ahead });
+            const before = frame(s, wall(0.301));
+            expect(s.pending()).toBeNull();
+            expect(frame(s, wall(0.302))).toBe(before);
+            expect([calls, asked]).toEqual([1, [wall(0.302).key]]);
+            const pending = s.pending();
+            expect(pending).not.toBeNull();
+            // As the worker does, by way of the cache.
+            store().mesh(wall(0.302), "elsewhere", []);
+            end();
+            await pending;
+            const after = frame(s, wall(0.302));
+            expect(after).not.toBe(before);
+            expect(after!.solid).toBe(wall(0.302).key);
+            expect(s.pending()).toBeNull();
+        });
+
+        it("builds it at once for an export, a scene that is read, and what was quick", () => {
+            const s = store({ live: () => live, ahead });
+            frame(s, wall(0.311));
+            live = false;
+            expect(frame(s, wall(0.312))!.solid).toBe(wall(0.312).key);
+            live = true;
+            expect(s.mesh(wall(0.313), "", [])!.solid).toBe(wall(0.313).key);
+            took = 2;
+            const quick = store({ live: () => live, ahead });
+            frame(quick, wall(0.314));
+            expect(frame(quick, wall(0.315))!.solid).toBe(wall(0.315).key);
+            expect(asked).toEqual([]);
+        });
+
+        it("takes an edit for one in playback too, but not a tween", () => {
+            playing = true;
+            const s = store({ live: () => live, ahead });
+            for (let i = 0; i < 5; i++) frame(s, wall(0.321));
+            expect(frame(s, wall(0.322))!.solid).toBe(wall(0.321).key);
+            expect(frame(s, wall(0.322))!.solid).toBe(wall(0.321).key);
+            for (const at of [0.323, 0.324, 0.325]) expect(frame(s, wall(at))!.solid).toBe(wall(at).key);
+        });
+    });
+
+    it("tells all that is said about the edits of a sculpture, and each once in a tween", () => {
+        const s = store();
+        const told = (width: number) => {
+            const issues: RenderIssue[] = [];
+            const edits = [{ op: "sphere", radius: 1 }, ...[1, 2].map((i) => ({ op: "crease", name: `line ${i}`, points: [[-0.5, i / 9, 0], [0.5, i / 9, 0]], radius: width * i, depth: 0.01, onto: "front" }))];
+            s.mesh(Solid.sculpt({ detail: 0.3, edits: edits as never }), "a", issues);
+            return issues.map((i) => i.feature);
+        };
+        const first = told(0.02);
+        expect(first.length).toBeGreaterThan(0);
+        expect(new Set(first).size).toBe(first.length);
+        expect(told(0.021)).toEqual(first);
+    });
+
     it("leaves out a solid whose modeler is not there, with an issue", async () => {
         const issues: RenderIssue[] = [];
         const fetched = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 404 }));
@@ -328,6 +400,23 @@ describe("AheadOfTime", () => {
         a.again();
         await settle();
         expect(started).toBe(3);
+    });
+
+    it("builds what a preview waits for before the rest, and only the last of a drag", async () => {
+        const a = ahead(), ended: number[] = [];
+        for (let i = 1; i <= 3; i++) a.ask(box(i), `${i}`);
+        await vi.advanceTimersByTimeAsync(0);
+        for (let i = 11; i <= 15; i++) void a.want(box(i), "dragged")!.then(() => ended.push(i));
+        await settle();
+        expect(asked).toEqual([1, 15, 2, 3].map(box));
+        expect(ended).toEqual([11, 12, 13, 14, 15]);
+        // One that can't be built there is left to the page.
+        dies = (recipe) => recipe === box(20);
+        const done = a.want(box(20), "dragged");
+        await settle();
+        await done;
+        expect(made.has(box(20))).toBe(false);
+        expect(a.want(box(20), "dragged")).toBeNull();
     });
 
     it("may be stopped in the middle, and asked again at once", async () => {

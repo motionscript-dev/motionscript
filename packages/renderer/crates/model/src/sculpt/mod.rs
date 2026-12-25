@@ -9,6 +9,8 @@ mod place;
 
 #[cfg(feature = "boolean")]
 pub use ms_solid::sculpt::stitch::Kept;
+#[cfg(feature = "boolean")]
+pub use place::shared;
 
 use crate::boolean::Limits;
 use crate::fields::{Fields, Is, LEAST, list, nearest};
@@ -21,7 +23,7 @@ use ms_solid::noise::Noise;
 use ms_solid::sculpt::field::{Mode, Picture};
 use ms_solid::sculpt::form::Form;
 #[cfg(feature = "boolean")]
-use ms_solid::sculpt::stitch::{Made, USUAL, mesh};
+use ms_solid::sculpt::stitch::{Made, USUAL, mesh, steps};
 
 #[derive(Clone, Debug)]
 pub struct Sculpt {
@@ -36,9 +38,12 @@ pub struct Sculpt {
 struct Edit {
     /// For messages, such as "edit 3 `nose`".
     said: String,
+    name: Option<String>,
     what: What,
     place: Affine,
     onto: Option<Onto>,
+    /// The name of the form it is laid on, whatever stands in front of that.
+    of: Option<String>,
     align: bool,
     once: bool,
     part: Option<String>,
@@ -192,13 +197,17 @@ fn edit(f: &mut Fields, said: String, around: Option<f64>, deep: usize, left: &m
     f.r.hash.text(op);
     // Only for people, and in no hash.
     let hash = f.r.hash.clone();
-    f.name("name");
+    let name = f.name("name");
     f.r.hash = hash;
     let part = f.name("part");
     let detail = f.maybe("detail", Is::Length);
     let once = f.flag("once", false);
     let place = placing(f);
     let onto = f.get("onto").is_some().then(|| f.choice("onto", &SIDES, None)).map(|s| if s == 6 { Onto::Nearest } else { Onto::Side(s / 2, if s % 2 == 0 { 1.0 } else { -1.0 }) });
+    let of = f.name("of");
+    if of.is_some() && onto.is_none() {
+        f.fail("`of` names the form that `onto` lays it on; say from which side too, such as `\"onto\": \"front\"`".into());
+    }
     let align = f.flag("align", *op == "stamp");
     let mut nothing = place.is_none();
     let what = if FORMS.contains(op) {
@@ -260,9 +269,9 @@ fn edit(f: &mut Fields, said: String, around: Option<f64>, deep: usize, left: &m
     if nothing {
         // It is read as strictly, but does nothing.
         let everywhere = Spot { at: None, soft: 1.0 };
-        return Some(Edit { said, what: What::Inflate { at: everywhere, amount: 0.0 }, place: Affine::HOME, onto: None, align, once, part, detail, hash: 0 });
+        return Some(Edit { said, name, what: What::Inflate { at: everywhere, amount: 0.0 }, place: Affine::HOME, onto: None, of: None, align, once, part, detail, hash: 0 });
     }
-    Some(Edit { said, what, place: place.unwrap_or(Affine::HOME), onto, align, once, part, detail, hash: 0 })
+    Some(Edit { said, name, what, place: place.unwrap_or(Affine::HOME), onto, of, align, once, part, detail, hash: 0 })
 }
 
 fn facing(f: &mut Fields) -> Option<D3> {
@@ -310,7 +319,7 @@ fn drawn(f: &mut Fields) -> Drawn {
 }
 
 fn spot(op: &str, f: &mut Fields) -> Spot {
-    let everywhere = op == "noise" || op == "inflate";
+    let everywhere = matches!(op, "noise" | "inflate" | "smooth");
     let line = f.get("points").is_some();
     let at = if line {
         if f.has("position") {
@@ -438,11 +447,17 @@ fn is_nothing(s: &Solid) -> bool {
         Solid::Form(Form::Flat { half, .. }) => *half == 0.0,
         Solid::Form(_) => false,
         Solid::Line(l) => l.points.iter().all(|p| p[3] == 0.0 || p[4] == 0.0),
-        Solid::Group { edits, .. } => edits.is_empty(),
+        Solid::Group { .. } => false,
     }
 }
 
 impl Sculpt {
+    /// About how much surface it has, if nobody says how fine that is.
+    #[cfg(feature = "boolean")]
+    pub fn open_area(&self) -> Option<f64> {
+        self.detail.is_none().then(|| place::area(self))
+    }
+
     pub fn is_nothing(&self) -> bool {
         self.edits.is_empty()
     }
@@ -474,19 +489,42 @@ pub struct Sculpted {
     pub short: bool,
 }
 
+/// How much larger triangles may get than suits the size of a figure, for it to be made at all.
+#[cfg(feature = "boolean")]
+const MOST_LARGER: f64 = 6.0;
+
 /// Makes it, but for what is kept of an earlier one.
 #[cfg(feature = "boolean")]
 pub fn sculpt(s: &Sculpt, kept: &mut Kept, limits: &mut Limits) -> Result<Sculpted, String> {
+    sculpt_among(s, 0.0, kept, limits)
+}
+
+/// One of many in a model, which needn't have triangles shorter than `least`.
+#[cfg(feature = "boolean")]
+pub fn sculpt_among(s: &Sculpt, least: f64, kept: &mut Kept, limits: &mut Limits) -> Result<Sculpted, String> {
     kept.turn += 1;
-    let mut cell = s.detail.unwrap_or_else(|| place::usual(s));
-    let mut left = if s.detail.is_some() { 0 } else { 12 };
-    let Made { mesh: m, parts, notes, short } = loop {
-        match mesh(place::place(s, cell, kept)?, kept, limits, if left > 0 { USUAL } else { u64::MAX }) {
-            // Nobody asked for it to be so fine.
-            Err(_) if left > 0 => (cell, left) = (place::coarser(cell), left - 1),
-            made => break made?,
+    let first = s.detail.unwrap_or_else(|| place::among(place::usual(s), least));
+    let mut cell = first;
+    // What there is may have to do for more than this one.
+    let share = steps(limits) / 3 * 2;
+    let usual = USUAL.min(share);
+    let mut laying = place::Laying::new(cell, share);
+    let mut placed = place::place(s, cell, &mut laying, kept)?;
+    // Triangles get larger for as long as nothing is lost by that, and where that isn't enough, some more.
+    let mut lost = placed.lost;
+    let Made { mesh: m, parts, mut notes, short, most } = loop {
+        let larger = place::coarser(cell);
+        let next = if s.detail.is_some() || larger > MOST_LARGER * first { None } else { Some(place::place(s, larger, &mut laying, kept)?) };
+        let usual = usual.max(laying.cost() + usual / 2);
+        let fine = next.as_ref().is_some_and(|n| n.lost <= lost);
+        match (mesh(placed, kept, limits, (usual, if fine { usual } else { u64::MAX })), next) {
+            (Err(_), Some(n)) => (cell, lost, placed) = (larger, lost.max(n.lost), n),
+            (made, _) => break made?,
         }
     };
+    if cell > first {
+        notes.push(format!("its triangles are {cell} long, where its size asks for {first}: that would take too much work{most}"));
+    }
     Ok(Sculpted { source: Source { positions: m.positions, normals: m.normals, uvs: m.uvs, indices: m.indices, faces: m.faces }, parts, notes, short })
 }
 

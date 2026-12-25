@@ -158,7 +158,7 @@ describe("a value a 3D stage can't use", () => {
         const shader = { source: "fn f() {}", language: "wgsl", contract: 1, uniforms: { k: 1 }, textures: [], buffers: {} };
         const good = { ...panel, position: { x: 0, y: 3, z: 1 }, color: [1, 0.5, 0, 1], width: 0, intensity: 0, softness: 1 };
         for (const props of [
-            { environment: { type: "studio", intensity: 1.2 }, post: [{ type: "bloom", strength: 0.8 }, { type: "ssao", radius: 4 }], fog: { type: "thick", density: 0.1 }, lights: [{ type: "sun", temperature: 5600 }], lens: 85, fStop: 2 },
+            { environment: { type: "studio", intensity: 1.2 }, post: [{ type: "bloom", strength: 0.8 }, { type: "ssr", reach: 4 }], indirect: { reach: 0.5 }, fog: { type: "thick", density: 0.1 }, lights: [{ type: "sun", temperature: 5600 }], lens: 85, fStop: 2 },
             { environment: { type: "studio", layout: "rim", panels: [good, { ...panel, color: undefined }], floor: "red", background: true } },
             { environment: { type: "shader", ...shader }, post: [{ type: "shader", ...shader }] },
             { shadows: false, ground: -2, tone: "agx", target: [0, 1, 0], focus: [0, 1, 0], projection: "orthographic", fov: null, exposure: -1 },

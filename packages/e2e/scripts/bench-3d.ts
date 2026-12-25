@@ -2,6 +2,7 @@
 //
 //     tsx scripts/bench-3d.ts [scene ...] [--samples 40] [--rounds 3] [--json out/bench-3d.json]
 //         [--shadows off|low|medium|high]   # in place of the scene's own
+//         [--indirect 'false']              # the same, as JSON: true, or '{"bounce":0}' for occlusion alone
 //         [--sizes 1080,2160]
 //
 // GPU: the 3D scene's own passes, by the timestamps the GPU writes around each (this script turns them on with
@@ -36,6 +37,7 @@ interface Renderer {
     set_scene3d(id: number, width: number, height: number, words: Uint32Array | number[]): void;
     read_pixels(): Promise<Uint8Array>;
     adapter_info(): string;
+    stats(): Float64Array;
     scene3d_times(id: number): Array<{ pass: string; startMs: number; endMs: number }>;
 }
 
@@ -52,6 +54,7 @@ const samples = Number(option('--samples', '40'));
 const rounds = Number(option('--rounds', '3'));
 const json = option('--json', '');
 const shadows = option('--shadows', '');
+const indirect = option('--indirect', '');
 const SIZES = option('--sizes', '1080,2160').split(',').map((lines) => ({ label: `${(Number(lines) * 16) / 9}×${lines}`, scale: Number(lines) / 540 }));
 const scenes = argv.length > 0 ? argv : ['view3d-basic', 'real-product', 'real-room', 'real-outdoor', 'real-organic'];
 
@@ -62,7 +65,7 @@ const drawn = new Map<number, Parameters<Renderer['set_scene3d']>>();
 type Passes = Array<Map<string, { ms: number; count: number }>>;
 /** What holds the clock up. */
 let heavy: { renderer: Renderer; scenes: Array<Parameters<Renderer['set_scene3d']>> } | undefined;
-let timed: { full: number[]; cached: number[]; passes: Passes; buffers: string; adapter: string } | undefined;
+let timed: { full: number[]; cached: number[]; passes: Passes; buffers: string; adapter: string; targets: number } | undefined;
 
 NativeRenderer.prototype.set_scene3d = function (this: Renderer, id, width, height, words) {
     const copy = Uint32Array.from(words);
@@ -95,6 +98,8 @@ NativeRenderer.prototype.read_pixels = async function (this: Renderer) {
         timed.full.push(fullMs);
         timed.cached.push(performance.now() - cached);
         timed.passes.push(passes);
+        // `targets3dMiB`; an older build has none.
+        timed.targets = this.stats()[24] ?? NaN;
     }
     return pixels;
 };
@@ -136,6 +141,7 @@ function uncapped(clip: CompositionDocument): CompositionDocument {
     for (const node of copy.nodes) if (node.type === 'canvas3d') {
         node.props.maxPixelRatio = 4;
         if (shadows) node.props.shadows = shadows === 'off' ? false : shadows;
+        if (indirect) node.props.indirect = JSON.parse(indirect) as unknown;
     }
     return copy as unknown as CompositionDocument;
 }
@@ -155,7 +161,7 @@ try {
             const document = await documentOf(id);
             for (const size of SIZES) {
                 drawn.clear();
-                timed = { full: [], cached: [], passes: [], buffers: '', adapter: '' };
+                timed = { full: [], cached: [], passes: [], buffers: '', adapter: '', targets: NaN };
                 await engine.renderImage({ document, frame: FRAME, scale: size.scale, format: 'png', sampling: { samples: 1 } });
                 const key = `${id} ${size.label}`;
                 const total = results.get(key) ?? { full: [], cached: [], passes: [], buffers: timed.buffers, adapter: timed.adapter };
@@ -163,7 +169,7 @@ try {
                 total.cached.push(timed.cached);
                 total.passes.push(timed.passes);
                 results.set(key, total);
-                console.log(`round ${round + 1} ${key}: GPU ${median(timed.passes.map(whole)).toFixed(2)} ms, wall ${median(timed.full).toFixed(1)} ms`);
+                console.log(`round ${round + 1} ${key}: GPU ${median(timed.passes.map(whole)).toFixed(2)} ms, wall ${median(timed.full).toFixed(1)} ms, targets ${timed.targets.toFixed(0)} MiB`);
                 timed = undefined;
             }
         }

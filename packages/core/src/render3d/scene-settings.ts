@@ -80,6 +80,35 @@ export function resolveShadows3D(value: Shadows3D | undefined): ShadowSettings3D
     return { enabled: true, ...value };
 }
 
+/**
+ * The light that reaches a surface from all around: how much of it what stands near keeps away, so that creases and
+ * corners darken, and what comes back off those things in their own colours. Lights themselves are not dimmed; their
+ * shadows are theirs.
+ */
+export interface IndirectSettings3D {
+    /** How dark a crease gets: 0 not at all, 1 as it would be. Default 1. */
+    strength?: number;
+    /** How far off a surface something still counts, in metres. Default a fifth of what the picture is high where the camera looks. */
+    reach?: number;
+    /** How much of the light on what stands near comes back off it: 0 none, which is cheaper, 1 as it would be. Default 1. */
+    bounce?: number;
+}
+
+/** The same on its way between a reach that is written and the renderer's own, which only it can put in metres. */
+export interface MovingIndirect3D extends IndirectSettings3D {
+    /** How much of the renderer's own reach there is on top of `reach`. */
+    ownReach?: number;
+}
+
+/** Indirect light as written on a viewport: a switch, or its settings. */
+export type Indirect3D = boolean | IndirectSettings3D;
+
+/** Normalize a viewport's `indirect` prop. */
+export function resolveIndirect3D(value: Indirect3D | null | undefined): MovingIndirect3D | null {
+    if (value === undefined || value === null || value === false) return null;
+    return value === true ? {} : value;
+}
+
 /** How light brighter than a screen is brought onto one: `"neutral"` (the default) keeps colours as they are written and lets only what is near white and over it fade to white; `"agx"` is softer and paler all through, as film is; `"aces"` has more contrast and stronger colours; `"none"` shows light as it is and clips what is brighter. Materials opt out with `toneMapped: false`. */
 export type ToneMapping3D =
     | "none"
@@ -100,19 +129,17 @@ export interface ToneSettings3D {
 /**
  * A full-frame post-processing pass after the scene renders. Short on purpose: a `Canvas3D` is a `Node2D`, so its
  * `effects` chain (vignette, grain, grading, blur, chromatic aberration) already runs over the composited result, and
- * viewport `antialias` does MSAA. What remains needs the 3D pass: `ssao` reads depth, `outline` reads object
+ * viewport `antialias` does MSAA. What remains needs the 3D pass: `outline` reads object
  * ids, `bloom` reads **HDR radiance before tone mapping** (an emissive surface blooms here and merely brightens in 2D),
  * `ssr` reads the scene's own picture, and `shader` is a pass of your own. Each costs its own passes, and
  * `bloom` and `shader` work on the scene's averaged samples, which takes one more.
  *
  * They run in the order given, except `outline`, which is drawn over the tone-mapped picture so its colour is exact,
- * and `ssao` and `ssr`, which are shaded with the surfaces themselves. `Post` builds each. Blur out of focus is the camera's (`fStop`), and comes before them.
+ * and `ssr`, which is shaded with the surfaces themselves. `Post` builds each. Blur out of focus is the camera's (`fStop`), and comes before them.
  */
 export type PostEffect3D =
     /** Bleeds light from bright pixels, in HDR. What makes `emission` actually glow. */
     | { type: "bloom"; strength?: number; radius?: number; threshold?: number }
-    /** Contact shadows in creases, from the depth of what is drawn: they darken ambient, sky and environment light, not a lamp's or the sun's. `radius` is how far a crease reaches, in metres (default a twentieth of what the picture is high where the camera looks); `intensity` how dark (default 1). */
-    | { type: "ssao"; radius?: number; intensity?: number }
     /** A line around each object, where one ends and another (or nothing) begins. `thickness` in pixels of the viewport (default 2), black by default. */
     | { type: "outline"; color?: Color; thickness?: number }
     /**

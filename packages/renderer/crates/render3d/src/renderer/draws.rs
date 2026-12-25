@@ -1,6 +1,7 @@
 //! What a scene draws: every material of every draw as an [`Item`], with its uniforms and instances, sorted.
 
 use super::*;
+use copies::Field;
 
 pub(super) struct Item {
     pub(super) maps: MapKey,
@@ -17,6 +18,8 @@ pub(super) struct Item {
     pub(super) order: u32,
     /// A user shader, by place in the frame's list.
     pub(super) user: Option<usize>,
+    /// The scattered copies it is drawn for, by place in the frame's list.
+    pub(super) field: Option<usize>,
     /// A GPU program's mesh, by place in the frame's list.
     pub(super) mesh: Option<usize>,
     /// Draw arguments from a buffer (particles).
@@ -34,6 +37,10 @@ pub(super) struct Item {
     pub(super) marked: bool,
     /// In the depth and normal pass.
     pub(super) prepass: bool,
+    /// In the wide view: the ground is too.
+    pub(super) wide: bool,
+    /// There, and something with a far side.
+    pub(super) closed: bool,
     /// Leaves no depth, though a lens blur may have to go by it.
     pub(super) through: bool,
     /// Something an outline goes around.
@@ -53,6 +60,7 @@ pub(super) struct ShadowCaster {
     /// A built-in material whose heights move it, or that is cut out: its draw uniform and maps, and whether it is cut out.
     pub(super) dressed: Option<(u32, MapKey, bool)>,
     pub(super) shape: VertexShape,
+    pub(super) field: Option<usize>,
     pub(super) indirect: Option<wgpu::Buffer>,
     pub(super) mesh: Option<usize>,
     /// Copies that let lamps inside them through: which one, and the lights as bits.
@@ -144,6 +152,7 @@ pub(super) struct Draws<'a> {
     pub(super) staged: UserUniforms,
     pub(super) pending: Vec<Pending<'a>>,
     pub(super) meshes: Vec<GpuMesh>,
+    pub(super) fields: Vec<Field>,
     /// What any item reads of the frame (`programs::USES_*`).
     pub(super) uses: u32,
 }
@@ -230,7 +239,10 @@ impl Renderer3D {
                 GeometryDesc::Gpu { bounds, .. } => *bounds,
                 _ => None,
             };
-            let own = moved.or(stated).or(self.geoms[&geom].bounds).map(|(lo, hi)| (lo - reach, hi + reach));
+            let own = match &d.copies {
+                Some(c) => self.sets.get(&c.set).and_then(|s| s.bounds),
+                None => moved.or(stated).or(self.geoms[&geom].bounds).map(|(lo, hi)| (lo - reach, hi + reach)),
+            };
             let mut within: Option<(Vec3, Vec3)> = None;
             if let Some(own) = own {
                 for m in &instances {
@@ -275,6 +287,7 @@ impl Renderer3D {
         let mut staged = UserUniforms::default();
         let mut pending: Vec<Pending> = Vec::new();
         let mut meshes: Vec<GpuMesh> = Vec::new();
+        let mut fields: Vec<Field> = Vec::new();
         let mut uses = 0u32;
 
         if background {
@@ -292,6 +305,7 @@ impl Renderer3D {
                 render_order: f32::NEG_INFINITY,
                 order: 0,
                 user: None,
+                field: None,
                 mesh: None,
                 indirect: None,
                 uses: 0,
@@ -301,6 +315,8 @@ impl Renderer3D {
                 glossy: false,
                 marked: false,
                 prepass: false,
+                wide: false,
+                closed: false,
                 through: false,
                 solid: false,
             });
@@ -312,8 +328,8 @@ impl Renderer3D {
             let g = &self.geoms[&r.geom];
             let first = instances.len() as u32;
             // A model's parts are one object: its first part's place in the frame, from 1.
-            let object = d.model.map_or(0, |m| *models.entry(m).or_insert(first + 1));
-            let colored = !d.instance_colors.is_empty();
+            let object = d.model.map_or(if d.copies.is_some() { first + 1 } else { 0 }, |m| *models.entry(m).or_insert(first + 1));
+            let colored = !d.instance_colors.is_empty() || d.copies.is_some();
             for (k, m) in r.instances.iter().enumerate() {
                 let nm = Mat3::from_mat4(*m).inverse().transpose();
                 let c = d.instance_colors.get(k).copied().unwrap_or(Vec3::ONE);
@@ -325,7 +341,7 @@ impl Renderer3D {
             }
             let n_inst = r.instances.len() as u32;
             stats.instances += n_inst;
-            let center = d.world.transform_point3(g.sphere.0);
+            let center = d.world.transform_point3(r.own.filter(|_| d.copies.is_some()).map_or(g.sphere.0, |(lo, hi)| (lo + hi) * 0.5));
             let clip = eye.proj * eye.view * center.extend(1.0);
             // Standard-Z NDC depth (reversed flipped back), the key three sorts by.
             let z = if clip.w != 0.0 { 1.0 - clip.z / clip.w } else { 0.0 };
@@ -362,6 +378,12 @@ impl Renderer3D {
             let g = &self.geoms[&r.geom];
             let mut copies = n_inst;
             let mut indirect = None;
+            let mut field = None;
+            if let Some(c) = &d.copies {
+                shape.copies = true;
+                field = Some(fields.len());
+                fields.push(Field::new(c, d.world));
+            }
             if let Some(p) = &d.particles {
                 shape.shared_instance = true;
                 copies = p.count;
@@ -381,7 +403,7 @@ impl Renderer3D {
             }
 
             let stand = match (&r.instances[..], g.bounds) {
-                ([world], Some(b)) if !lines && d.kind == DrawKind::Mesh => Some(Rc::new(Stand::new(*world, b, eye.position()))),
+                ([world], Some(b)) if !lines && d.kind == DrawKind::Mesh && d.copies.is_none() => Some(Rc::new(Stand::new(*world, b, eye.position()))),
                 _ => None,
             };
             for (mi, range) in parts {
@@ -412,7 +434,7 @@ impl Renderer3D {
                         inv_model: mat(d.world.inverse()),
                         time: surface.shader.time,
                         soft,
-                        first_instance: if shape.shared_instance { 0 } else { first },
+                        first_instance: if shape.shared_instance || shape.copies { 0 } else { first },
                         steps: surface.steps,
                         size: [d.size.x, d.size.y, d.size.z, if sorted.is_some() { 1.0 } else { 0.0 }],
                     };
@@ -428,7 +450,7 @@ impl Renderer3D {
                 }
                 // A lit surface that mirrors the scene, in the plane its flat mesh lies in.
                 let mut mirror_strength = 0.0;
-                if m.surface.is_none() && m.mirror.amount > 0.0 && kind == 1 && !lines && d.kind == DrawKind::Mesh && r.instances.len() == 1 {
+                if m.surface.is_none() && m.mirror.amount > 0.0 && kind == 1 && !lines && d.kind == DrawKind::Mesh && r.instances.len() == 1 && d.copies.is_none() {
                     match flat_plane(r.instances[0], g.bounds, eye.position()) {
                         Some(plane) => {
                             mirror = Some(plane);
@@ -474,8 +496,13 @@ impl Renderer3D {
                 let reads_lay = laid.is_some() && m.reads_lay();
                 let shape = VertexShape { laid: reads_lay, ..shape };
                 let look = Look::new(m, d.kind, lines, shape, user.map(|_| item_uses));
-                if look.prepass {
+                let wide = look.prepass || m.kind == MaterialKind::Shadow && m.metalness > 0.5;
+                if wide {
                     flags |= F_INDIRECT;
+                }
+                let closed = wide && g.closed && d.kind == DrawKind::Mesh && !lines && m.side != Side::Back;
+                if !closed {
+                    flags |= F_OPEN;
                 }
                 if look.blend > 2 {
                     flags |= F_STRAIGHT;
@@ -487,6 +514,9 @@ impl Renderer3D {
                     flags |= F_METRES;
                 }
                 let mut dressed = self.dress(m, d.kind, lines);
+                if let Some(f) = field {
+                    dressed.uniform.copies = fields[f].uniform(scene.settings.shadow_map_size);
+                }
                 dressed.uniform.unit = v4(d.unit, if m.flat { 0.0 } else { 1.0 });
                 if kind == 1 && user.is_none() && !lines {
                     let (at, count) = stack::stack_block(&mut self.stacks, &self.textures, m, g.bounds.map(|(lo, hi)| (lo * d.unit, hi * d.unit)), &mut dressed.keys);
@@ -515,6 +545,7 @@ impl Renderer3D {
                         render_order: d.render_order,
                         order: d.order,
                         user,
+                        field,
                         mesh,
                         indirect: indirect.clone(),
                         uses: item_uses,
@@ -524,12 +555,14 @@ impl Renderer3D {
                         glossy: look.glossy,
                         marked: look.marked,
                         prepass: look.prepass,
+                        wide,
+                        closed,
                         // A shadow is on nothing but the page, unless there is a picture behind the scene.
                         through: look.through && !(background && m.kind == MaterialKind::Shadow),
                         solid: !lines && m.kind != MaterialKind::Shadow && matches!(d.kind, DrawKind::Mesh | DrawKind::Sprite),
                     };
                     stats.draws += 1;
-                    if !lines {
+                    if !lines && field.is_none() {
                         stats.triangles += (range.1 / 3) as u64 * copies as u64;
                     }
                     if look.reads {
@@ -543,7 +576,7 @@ impl Renderer3D {
                 let stops = r.stops.get(mi).copied().unwrap_or(Stops::Nothing);
                 if !lighting.layers.is_empty() && !lines && stops != Stops::Nothing {
                     let cut = user.is_none() && m.cut_out();
-                    let moves = user.filter(|u| pending[*u].program.uses(user_programs::HAS_VERTEX) || d.particles.is_some());
+                    let moves = user.filter(|u| pending[*u].program.uses(user_programs::HAS_VERTEX) || d.particles.is_some() || field.is_some());
                     casters.push(ShadowCaster {
                         geom: r.geom,
                         laid: laid.clone().filter(|_| reads_lay),
@@ -552,8 +585,9 @@ impl Renderer3D {
                         instances: copies,
                         range,
                         user: moves.map(|u| (u, pending[u].engine + UNIFORM_STRIDE as u32)),
-                        dressed: (moves.is_none() && (cut || d.kind == DrawKind::Mesh && m.moves(lines))).then(|| (uniforms.len() as u32 - 1, dressed.keys, cut)),
+                        dressed: (moves.is_none() && (cut || field.is_some() || d.kind == DrawKind::Mesh && m.moves(lines))).then(|| (uniforms.len() as u32 - 1, dressed.keys, cut)),
                         shape,
+                        field,
                         indirect: indirect.clone(),
                         mesh,
                         spares: if stops == Stops::Outside { r.spares.clone() } else { Vec::new() },
@@ -566,7 +600,7 @@ impl Renderer3D {
         let back_to_front = |a: &Item, b: &Item| cmp(&a.render_order, &b.render_order).then(cmp(&b.z, &a.z)).then(a.order.cmp(&b.order));
         transparent.sort_by(back_to_front);
         readers.sort_by(back_to_front);
-        Draws { instances, uniforms, opaque, readers, transparent, casters, staged, pending, meshes, uses }
+        Draws { instances, uniforms, opaque, readers, transparent, casters, staged, pending, meshes, fields, uses }
     }
 }
 

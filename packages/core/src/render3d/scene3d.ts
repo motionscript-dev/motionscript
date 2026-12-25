@@ -3,12 +3,15 @@ import { RenderContext3D, type Node3DRenderState } from "./render-context3d";
 import type { CameraData3D, OrthographicCameraData3D, PerspectiveCameraData3D } from "./camera";
 import { fitLight3D, LIGHT_DEFAULTS, type LightData3D } from "./light";
 import {
+    resolveIndirect3D,
     resolveShadows3D,
-    type EnvironmentData3D, type FogData3D, type PostEffect3D,
+    type EnvironmentData3D, type FogData3D, type Indirect3D, type MovingIndirect3D, type PostEffect3D,
     type ShadowSettings3D, type Shadows3D, type ToneSettings3D,
 } from "./scene-settings";
 import { recordedSims3D, type Sim3D, type SimPast3D } from "./sims";
 import type { Shadow3D, Transform3D } from "./transform";
+import { AssetNotLoadedError } from "@/assets/errors";
+import type { RenderIssue } from "@/render/render-issue";
 import type { Color } from "@/attributes/shape/fill/color/parser";
 import type { Node } from "@/components/trees/node/node";
 
@@ -49,6 +52,7 @@ export class Scene3D extends RenderContext3D {
     private _environment: EnvironmentData3D | null = null;
     private _shadows: ShadowSettings3D | null = null;
     private _ground: number | "auto" | null = null;
+    private _indirect: MovingIndirect3D | null = null;
     private _tone: ToneSettings3D | null = null;
     private _post: PostEffect3D[] = [];
     /** Open `push` count, so {@link assertBalanced} can report a leak. */
@@ -67,6 +71,24 @@ export class Scene3D extends RenderContext3D {
         this._ops.push({ kind: "pop" });
         this._shadowScopes.pop();
         this._depth--;
+    }
+
+    /** What a node's drawing said when it threw. @internal */
+    readonly issues: RenderIssue[] = [];
+
+    override recorded(id: string, record: () => void, told: (error: unknown) => string): void {
+        const { _camera, _fog, _environment, _shadows, _ground, _tone } = this;
+        const [ops, post] = [this._ops.length, this._post.length];
+        try {
+            record();
+        } catch (error) {
+            // The runtime loads what a picture that isn't here names, and draws again.
+            if (error instanceof AssetNotLoadedError) throw error;
+            Object.assign(this, { _camera, _fog, _environment, _shadows, _ground, _tone });
+            this._ops.length = ops;
+            this._post.length = post;
+            this.issues.push({ kind: "data", feature: "3d:component", message: told(error), nodeId: id });
+        }
     }
 
     /** Splices what a node draws into the scene at the current scope. Ops are copied: a `Graphics3D` is rebuilt every frame and the renderer walks a flat list. A drawable stating no `shadow` takes its node scope's, since a renderer reads casting/receiving off the mesh, never a group; a `shadow` on the op wins. */
@@ -134,6 +156,12 @@ export class Scene3D extends RenderContext3D {
         return this;
     }
 
+    /** What stands near keeps off a surface of the light from all around, and sends back of its own. None unless asked. */
+    indirect(settings: Indirect3D | null): this {
+        this._indirect = resolveIndirect3D(settings);
+        return this;
+    }
+
     override tone(settings: ToneSettings3D): this {
         this._tone = settings;
         return this;
@@ -173,6 +201,9 @@ export class Scene3D extends RenderContext3D {
             return shadow && intensity > 0;
         });
     }
+    indirectSettings(): MovingIndirect3D | null {
+        return this._indirect;
+    }
     toneSettings(): ToneSettings3D | null {
         return this._tone;
     }
@@ -206,7 +237,7 @@ export class Scene3D extends RenderContext3D {
 
     /** True when nothing would be drawn (no mesh, light or other drawable, and no environment behind them); the node then skips the whole 3D pass. */
     isEmpty(): boolean {
-        return !this._environment?.background && !this._ops.some((op) => DRAWABLE_KINDS.has(op.kind));
+        return this.issues.length === 0 && !this._environment?.background && !this._ops.some((op) => DRAWABLE_KINDS.has(op.kind));
     }
 
     /** Throws if `push` and `pop` are unbalanced, so a mismatched scope fails loudly rather than silently reparenting everything after it. A `Node3D` walk brackets `begin`/`end` itself, so this catches hand-built scenes. */

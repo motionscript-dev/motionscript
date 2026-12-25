@@ -1,3 +1,5 @@
+import { AssetNotLoadedError } from "@/assets/errors";
+import { getNodeDescriptor } from "@/document/node-decorator";
 import { declareMembers, property } from "@/attributes/properties/decorator";
 import { optionalVector3Property, quaternionProperty } from "@/attributes/properties/typed";
 import {
@@ -309,7 +311,7 @@ export class Node3D<P extends Node3DProps = Node3DProps> extends Node<P> {
             return;
         }
         ctx.begin({ id: this.id, transform: this.groupTransform(), time: this._recordedTime() });
-        this.renderSelf(ctx);
+        ctx.recorded(this.id, () => this.renderSelf(ctx), (error) => this._leftOut(error));
         for (const child of this._children) {
             if (child instanceof Node3D) child.render(ctx);
         }
@@ -325,8 +327,18 @@ export class Node3D<P extends Node3DProps = Node3DProps> extends Node<P> {
     /** @internal What {@link renderSelf} records, in a scene of its own. */
     _recordSelf(): Scene3D {
         const scene = new Scene3D();
-        this.renderSelf(scene);
+        try {
+            this.renderSelf(scene);
+        } catch (error) {
+            if (error instanceof AssetNotLoadedError) throw error;
+            throw new Error(this._leftOut(error), { cause: error });
+        }
         return scene;
+    }
+
+    /** What to say of a drawing that threw. A component's author wrote it, so it has to say which. */
+    private _leftOut(error: unknown): string {
+        return `"${getNodeDescriptor(this.constructor as never)?.key ?? this.constructor.name}" is left out, since its drawing failed: ${error instanceof Error ? error.message : String(error)}`;
     }
 
     /** The extent entries of this node's type, by the axis each runs along; set on the prototype by its factory. */

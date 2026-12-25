@@ -4,7 +4,7 @@
 // host's `loadBytes` (a plain fetch by default), so a local store is honoured;
 // images through its `ImageDecoder` (the browser's by default).
 
-import { type AssetCatalog, type Canvas3DResourceKind, type Disposer, type EnvironmentData3D, type Look3D, type Size2D, type Solid, StorageAdapter } from "@motionscript/core";
+import { type AssetCatalog, type Canvas3DResourceKind, type DecodePolicy, type Disposer, type EnvironmentData3D, type Look3D, type Size2D, type Solid, StorageAdapter } from "@motionscript/core";
 import type { VideoFrames } from "../adapter/context";
 import { assetKey, type Decoded } from "../adapter/driver";
 import type { Panorama } from "../doc";
@@ -125,6 +125,7 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
     private pending = new Map<string, Map<string, number>>();
     private pass = 0;
     private playing = false;
+    private exact = false;
     /** SVGs by asset key, kept to rasterize again at the edge a draw needs. */
     private vectors = new Map<string, { vector: VectorImage; edge: number }>();
     /** Vector keys a draw wants sharper, and the long edge (px) it wants. */
@@ -156,7 +157,7 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
         this.decoder = options.images ?? browserImages;
         this.opener = options.videos;
         this.createShaper = options.createShaper;
-        this.solids = new SolidStore({ letters: () => this.letters, playing: () => this.playing, build: options.buildSolid });
+        this.solids = new SolidStore({ letters: () => this.letters, playing: () => this.playing, live: () => !this.exact, build: options.buildSolid });
     }
 
     /** The session's viewport, in scene units. */
@@ -181,7 +182,7 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
     }
 
     override async prepare3D(look: Look3D): Promise<void> {
-        if (look.kind === "model") await this.loadFile3D("gltf", look.src).catch(() => {}); // Said by its own load.
+        if (look.kind === "model") await this.loadResource3D("gltf", look.src).catch(() => {}); // Said by its own load.
         const words = encodeLook3D(look, look.kind === "model" ? this.model(look.src) : null);
         this.looks3d.set(JSON.stringify(look), words);
         await Promise.all([...this.lookListeners].map((listener) => listener(words)));
@@ -219,16 +220,7 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
         this.images.set(key, { bitmap, bytes: new Uint8Array(0), width: bitmap.width, height: bitmap.height });
     }
 
-    /** A file that doesn't load leaves its scene without it, as a missing picture does: the renderer reports it where it would be drawn. */
     override async loadResource3D(kind: Canvas3DResourceKind, src: string): Promise<Disposer | void> {
-        try {
-            return await this.loadFile3D(kind, src);
-        } catch (cause) {
-            console.error(`[3D] ${src} did not load: ${cause instanceof Error ? cause.message : String(cause)}`);
-        }
-    }
-
-    private async loadFile3D(kind: Canvas3DResourceKind, src: string): Promise<Disposer | void> {
         const key = assetKey(src);
         if (kind === "gltf") {
             if (!this.models.has(key)) await once(this.imageLoads, `model:${key}`, () => this.readModel(src, key));
@@ -357,6 +349,10 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
         this.pending.clear();
     }
 
+    override setDecodePolicy(policy: DecodePolicy): void {
+        this.exact = policy === "exact";
+    }
+
     override setPlaying(playing: boolean): void {
         this.playing = playing;
         for (const video of this.videos.values()) video.reader.setPlaying(playing);
@@ -400,11 +396,11 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
     }
 
     override hasPendingDecodes(): boolean {
-        return this.pending.size > 0;
+        return this.pending.size > 0 || this.solids.pending() !== null;
     }
 
     override async warmPendingDecodes(): Promise<boolean> {
-        const other = [...this.settlers].map((s) => s()).filter((p) => p !== null);
+        const other = [...[...this.settlers].map((s) => s()), this.solids.pending()].filter((p) => p !== null);
         if (this.pending.size === 0 && other.length === 0) return false;
         const jobs = [...this.pending];
         this.pending.clear();

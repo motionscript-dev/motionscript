@@ -187,7 +187,7 @@ impl EnvPasses {
                 label: Some("r3d-environment-light"),
                 entries: &[entry(1, wgpu::ShaderStages::COMPUTE, picture), entry(5, wgpu::ShaderStages::COMPUTE, storage(false))],
             });
-            let draw = |l: &wgpu::BindGroupLayout, entry| fullscreen(device, l, &module, entry, HDR_FORMAT, None);
+            let draw = |l: &wgpu::BindGroupLayout, entry| fullscreen(device, l, &module, entry, HDR_FORMAT, None, &[]);
             let uniform = wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None };
             let add = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("r3d-environment-add"),

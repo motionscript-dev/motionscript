@@ -76,7 +76,7 @@ export async function reviewStage3D(stage: Stage3D, options: StageReviewOptions3
         "",
         `W ${size[0]}  (X)`, `H ${size[1]}  (Y)`, `D ${size[2]}  (Z)`,
         "",
-        `${parts.length} PART${parts.length === 1 ? "" : "S"}`,
+        `${parts.length} OBJECT${parts.length === 1 ? "" : "S"}`,
         ...(backdrops.length > 0 ? [`${backdrops.length} BACKDROP${backdrops.length === 1 ? "" : "S"} HIDDEN`] : []),
         ...(target || span ? ["CLOSE-UP"] : []),
     ];
@@ -99,7 +99,7 @@ export async function reviewStage3D(stage: Stage3D, options: StageReviewOptions3
             backdrops: backdrops.map(describePart3D),
             notes,
         },
-        text: [`${size[0]} wide (x), ${size[1]} high (y), ${size[2]} deep (z), ${parts.length} part${parts.length === 1 ? "" : "s"}, frame ${stage.frame}.`, ...notes],
+        text: [`${size[0]} wide (x), ${size[1]} high (y), ${size[2]} deep (z), ${parts.length} object${parts.length === 1 ? "" : "s"}, frame ${stage.frame}.`, ...notes],
     };
 }
 

@@ -1,4 +1,4 @@
-import { Canvas3D, Post } from '@motionscript/sdk';
+import { Canvas3D } from '@motionscript/sdk';
 import { RealRoom } from '@/components/realism-room';
 import { easeInOut, el, scene, variableTo } from '../doc';
 import { holdTail } from './_lib';
@@ -10,7 +10,7 @@ export default scene((stage) => {
     stage.add(el(Canvas3D, {
         width: 960, height: 540, orbit: '=[orbit]', elevation: 11, distance: 7.4, fov: 52, target: [0, 1.15, -0.9],
         shadows: 'high', fill: '#b9d3ee',
-        post: [Post.ssao({ radius: 0.4, intensity: 1 })],
+        indirect: true,
         lights: [
             { type: 'ambient', intensity: 0.095 },
             { type: 'sun', color: '#fff0d8', intensity: 1.3, orbit: 4, elevation: 31 },

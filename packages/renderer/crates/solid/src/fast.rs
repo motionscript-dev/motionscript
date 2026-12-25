@@ -52,6 +52,31 @@ struct Table {
 }
 
 impl Table {
+    /// The slot of the item with that hash that is the `same`, and whether there is one. If not, where it would go.
+    fn find(&self, hash: u32, same: &mut dyn FnMut(usize) -> bool) -> (usize, bool) {
+        if self.slots.is_empty() {
+            return (0, false);
+        }
+        let mut slot = self.seek(self.first(hash), hash);
+        while self.slots[slot].1 != 0 {
+            if same(self.slots[slot].1 as usize - 1) {
+                return (slot, true);
+            }
+            slot = self.seek(self.next(slot), hash);
+        }
+        (slot, false)
+    }
+
+    /// The next item, where there are `items`, at a slot that `find` gave.
+    fn add(&mut self, hash: u32, slot: usize, items: usize) {
+        if items * 2 + 2 > self.slots.len() {
+            self.grow(items + 1);
+            self.put(hash, items as u32);
+        } else {
+            self.slots[slot] = (hash, items as u32 + 1);
+        }
+    }
+
     /// Every later slot that may hold this hash follows, round the end, up to an empty one.
     #[inline(always)]
     fn first(&self, hash: u32) -> usize {
@@ -139,17 +164,7 @@ impl<K: Hash + Eq, V> FastMap<K, V> {
     where
         K: Borrow<Q>,
     {
-        if self.table.slots.is_empty() {
-            return (0, false);
-        }
-        let mut slot = self.table.seek(self.table.first(hash), hash);
-        while self.table.slots[slot].1 != 0 {
-            if self.items[self.table.slots[slot].1 as usize - 1].0.borrow() == key {
-                return (slot, true);
-            }
-            slot = self.table.seek(self.table.next(slot), hash);
-        }
-        (slot, false)
+        self.table.find(hash, &mut |i| self.items[i].0.borrow() == key)
     }
 
     fn place<Q: Hash + Eq + ?Sized>(&self, key: &Q) -> Option<usize>
@@ -162,12 +177,7 @@ impl<K: Hash + Eq, V> FastMap<K, V> {
 
     /// `slot` as `find` gave it.
     fn add(&mut self, key: K, value: V, hash: u32, slot: usize) -> &mut V {
-        if self.items.len() * 2 + 2 > self.table.slots.len() {
-            self.table.grow(self.items.len() + 1);
-            self.table.put(hash, self.items.len() as u32);
-        } else {
-            self.table.slots[slot] = (hash, self.items.len() as u32 + 1);
-        }
+        self.table.add(hash, slot, self.items.len());
         self.items.push((key, value));
         &mut self.items.last_mut().unwrap().1
     }

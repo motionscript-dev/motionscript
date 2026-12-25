@@ -499,3 +499,10 @@ fn air_shadow(slot: i32, world: vec3<f32>) -> f32 {
     let z = c.z / c.w - frame.shadow_layers[layer].blend.w / c.w;
     return textureSampleCompareLevel(shadow_tex, shadow_sampler, c.xy / c.w / size, layer, saturate(z));
 }
+
+// The same on a face, from far enough off it that it is not in its own shadow.
+fn rough_shadow(slot: i32, world: vec3<f32>, n: vec3<f32>) -> f32 {
+    let info = frame.shadows[slot].info;
+    let wide = frame.shadow_layers[i32(info.y)].reach.w * select(length(frame.shadows[slot].at.xyz - world), 1.0, info.x < 0.5);
+    return air_shadow(slot, world + n * (2.0 * wide));
+}

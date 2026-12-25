@@ -25,8 +25,10 @@ a browser and a render on a server match:
 - **3D stages**: `openStage3D` measures a 3D stage of a live frame and draws it
   from any camera, given a surface and the renderer's lookups (`StageHost3D`).
   `reviewStage3D` and `compareStage3D` make the pictures a model is judged by,
-  with their numbers and a few lines of text; `matchStageCamera3D` reads marked
-  points. The CLI and a page answer alike because both answer with these.
+  with their numbers and a few lines of text; `solveStagePhotos3D` reads points
+  marked in photos, and loads its solver only when called; `closeUp` enlarges a
+  part of a picture under a grid of its pixels, to mark them by. The CLI and a
+  page answer alike because both answer with these.
 - `stillFrameSpec` and the dynamic-node transform (`DYNAMIC_NODE_TRANSFORM`,
   `dynamicNodeConfig`).
 

@@ -267,7 +267,7 @@ A plain scene was tone mapped and encoded in each material's shader, blended and
 
 - One path: shadow maps, mirror, depth and normals, indirect light, the opaque scene in HDR, its capture, what reads it, air, effects, and one present pass that tone maps. A frame records only the passes it needs. The former direct path is gone, not kept behind a switch.
 - Fog and blending are linear everywhere. Matching three.js is no longer a goal; its formulas stay where they are right.
-- The indirect light, the mirror's picture and the opaque capture are layers of one texture, so they take one of a stage's 16 texture bindings.
+- The mirror's picture and the opaque capture are layers of one texture, so they take one of a stage's 16 texture bindings.
 - Present maps each of the four samples before averaging. Not taken: a hardware resolve before the curve. It is cheaper and leaves jagged edges around everything bright.
 - Exact colours are marked in a second target rather than run through the curve's inverse: the inverse of white is a radiance of about 25, which bloom would light up.
 
@@ -276,6 +276,29 @@ A plain scene was tone mapped and encoded in each material's shader, blended and
 - Half-transparent things over dark ones look lighter than they did, fog reads stronger on dark objects, and clear glass over an empty canvas is clear.
 - Occlusion no longer dirties sunlit surfaces.
 - The smallest scenes pay for storing and presenting HDR samples: about 0.1 ms at 1080p and 0.3 ms at 4K on an M4.
+
+## Indirect light is gathered at half size, from a view of its own
+
+Status: accepted (2026-12-24).
+
+### Context
+
+Light from all around fell on every surface alike, so corners and the ground under things looked flat. The `ssao` pass before took its light from a hemisphere of points and blurred it over depth edges: grey smears beside thin things, and no colour. A frame depends on its document and time only, so nothing can be collected over frames, which is what most such techniques lean on.
+
+### Decision
+
+- Occlusion and one bounce come from one search, over sectors of the hemisphere (after Therrien, Levesque and Gilet, "Screen space indirect lighting with visibility bitmask"). A horizon alone can't let light through behind a thin thing.
+- It reads a view of its own: half size and at most 540 lines, one sample, a little wider than the picture, with the unseen ground in it. Finer than that it cost 9 ms at 4K, and thin things looked no better for it. The scene's own depth has four samples, no ground, and ends where the picture does.
+- **The light to bounce is drawn with that view, not worked out where a step lands.** Drawing it costs 0.3 ms in a room at 1080p on an M4. One more lighting of a texel costs 0.25 ms, shadow map and all, and a texel has up to eight places that send it light, besides a layer for their colours.
+- **It knows how thick things are.** One view says where a thing begins, not where it ends, and a guess is wrong for walls or for poles: niches came out half as dark as rays say. The far faces of closed meshes, drawn once more, take 0.02 ms in a room at 1080p on an M4. Guessing it from how wide a thing looks along the slice changed next to nothing.
+- Direct light is never dimmed. A surface's own shadows have their maps.
+- A stage has it unless it says no: someone who doesn't know the switch should get a picture that looks right. Where colours stay as written, or nothing is lit, it is off. In a full room at 1080p on an M4 the darkening takes 1.8 ms and the bounce 0.6 more, a quarter of the frame; a third of that is each surface reading the result. A few things on a ground take 0.3 ms.
+
+### Consequences
+
+- What the picture doesn't show can't darken or tint. A surface that is hidden, or seen only by its edge, can't either.
+- Reflections of what stands near are as blurred as matt light. That is right for rough metal and a hint for polished; `ssr` and `mirror` are sharp.
+- Things thinner than two pixels are seen now and then by the half-size view: they give no light back and take their neighbour's.
 
 ## A sampled export averages finished pictures
 

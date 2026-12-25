@@ -16,8 +16,8 @@ fn level(asked: f32, lowest: Option<f32>, span: f32) -> f32 {
     at - span * 2e-4
 }
 
-/// All the shadows of `bodies` at `level`, from these lights.
-fn reach(bodies: &[shadows::Body], lights: &[(usize, &Light)], level: f32) -> Option<(Vec3, Vec3)> {
+/// All the shadows of `bodies` at `level`, from these lights, and what they keep of the indirect light over as much as `near`.
+fn reach(bodies: &[shadows::Body], lights: &[(usize, &Light)], level: f32, near: f32) -> Option<(Vec3, Vec3)> {
     let mut all: Option<(Vec3, Vec3)> = None;
     for b in bodies.iter().filter(|b| b.casts && b.hi.y > level) {
         let high = (b.hi.y - level).max(1e-6);
@@ -27,7 +27,7 @@ fn reach(bodies: &[shadows::Body], lights: &[(usize, &Light)], level: f32) -> Op
         };
         for corner in shadows::corners(b.lo, b.hi) {
             let up = (corner.y - level).max(0.0);
-            add(corner, 0.0);
+            add(corner, near.min(high * 2.0));
             for (_, l) in lights {
                 let sun = matches!(l.kind, LightKind::Directional | LightKind::Studio);
                 let way = if sun { l.position - l.target } else { l.position - corner };
@@ -55,16 +55,19 @@ fn floored(bodies: &[shadows::Body], level: f32) -> bool {
     (0..121).all(|k| under(lo + (hi - lo) * (0.04 + 0.92 * Vec3::new((k % 11) as f32, 0.0, (k / 11) as f32) / 10.0)))
 }
 
-/// The ground as something to draw, or nothing where it would show nothing.
-pub(super) fn draw(scene: &Scene, span: Option<f32>, placed: &[Placed], bodies: &[shadows::Body], casting: &[(usize, &Light)], order: u32) -> Option<Draw> {
-    let asked = scene.settings.ground.filter(|_| !casting.is_empty())?;
+/// The ground as something to draw, or nothing where it would show nothing. `near`: how far off a thing dims the indirect light.
+pub(super) fn draw(scene: &Scene, span: Option<f32>, placed: &[Placed], bodies: &[shadows::Body], casting: &[(usize, &Light)], near: Option<f32>, order: u32) -> Option<Draw> {
+    let asked = scene.settings.ground?;
+    if casting.is_empty() && near.is_none() {
+        return None;
+    }
     let span = span?;
     let lowest = placed.iter().filter(|p| !p.sky).filter_map(|p| Some(p.within?.0.y)).reduce(f32::min);
     let level = level(asked, lowest, span);
     if floored(bodies, level) {
         return None;
     }
-    let (lo, hi) = reach(bodies, casting, level)?;
+    let (lo, hi) = reach(bodies, casting, level, near.unwrap_or(0.0))?;
     let mut material = MaterialDesc { kind: MaterialKind::Shadow, color: Vec3::ZERO, transparent: true, depth_write: false, ..Default::default() };
     // Its shadows are as dark as the light they are missing (`shade.wgsl`), where a shadow material's own are black.
     material.metalness = 1.0;
@@ -88,6 +91,7 @@ pub(super) fn draw(scene: &Scene, span: Option<f32>, placed: &[Placed], bodies: 
         indirect: None,
         deform: None,
         model: None,
+        copies: None,
     })
 }
 

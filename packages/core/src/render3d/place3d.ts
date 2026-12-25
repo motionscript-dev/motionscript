@@ -1,6 +1,7 @@
 import { geometryBounds3D, transformBox3, unionBox3, type Box3 } from "./bounds3d";
 import type { Geometry3D } from "./geometry";
 import { identity4, multiply4, transformMatrix4, type Matrix4 } from "./matrix4";
+import { scatterBounds3D } from "./scatter";
 import type { Scene3D, Scene3DOp } from "./scene3d";
 import type { Vector3 } from "./vector3";
 
@@ -24,6 +25,10 @@ export function forEachPlaced3D(scene: Scene3D, visit: (op: Exclude<Scene3DOp, {
 
 /** The box around what `op` draws, `null` where it can't be measured. `measure` is what says how large a geometry is. */
 export function drawnBox3D(op: Scene3DOp, world: Matrix4, measure: (geometry: Geometry3D) => Box3 | null = geometryBounds3D): Box3 | null {
+    if (op.kind === "scatter") {
+        const box = scatterBounds3D(op, measure);
+        return box && transformBox3(box, world);
+    }
     if (!("geometry" in op)) return null;
     const own = measure(op.geometry);
     if (!own) return null;

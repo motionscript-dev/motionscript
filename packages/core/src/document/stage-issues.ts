@@ -2,7 +2,7 @@ import {
     PANEL_FITS, STAGE_ENVIRONMENT_FIELDS, STAGE_FIELD_FITS, STAGE_FOG_FIELDS, STAGE_POST_FIELDS, STAGE_POST_TYPES,
 } from "@/components/modules/stage-kinds3d";
 import { isComputed3D, misfit3D, shown3D, type Fit3D } from "@/render3d/fits3d";
-import { NO_DOF, TWO_LENSES } from "@/render3d/leftovers3d";
+import { NO_PASS, TWO_LENSES } from "@/render3d/leftovers3d";
 import { lightIssues3D } from "@/render3d/light";
 import { expressionOps } from "./expression/ops";
 import type { ValidationIssue } from "./validate";
@@ -22,8 +22,8 @@ function checkStageItem(
     fields: Readonly<Record<string, readonly string[]>>,
     issues: ValidationIssue[],
 ): void {
-    if (isPlainObject(item) && item.type === "dof") {
-        issues.push({ path, message: NO_DOF });
+    if (isPlainObject(item) && typeof item.type === "string" && Object.hasOwn(NO_PASS, item.type)) {
+        issues.push({ path, message: NO_PASS[item.type] });
         return;
     }
     if (!isPlainObject(item) || typeof item.type !== "string") {

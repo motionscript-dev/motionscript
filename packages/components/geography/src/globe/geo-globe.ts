@@ -70,7 +70,7 @@ export const GeoGlobe = component2d({
     state: { ...paintState, ...Flow.state, ...globeState },
     defaults: { fill: "#1f4e79" },
     load: (loader, state) => {
-        View3D.load(loader)
+        View3D.load(loader, undefined, { indirect: false })
         loadGlobe(loader, state)
     },
     commands: {

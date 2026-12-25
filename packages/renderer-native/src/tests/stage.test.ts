@@ -173,7 +173,7 @@ describe.skipIf(!adapter)("a scene with nothing said of its size", { timeout: 60
         const one = lab(240);
         const scene = (k: number, camera: Partial<CameraData3D> = {}) => new Scene3D()
             .camera({ type: "perspective", orbit: 30, elevation: 20, distance: 6 * k, target: [0, 0.6 * k, 0], ...camera } as CameraData3D)
-            .environment(Env.studio()).shadows("medium").ground(true).post([Post.ssao()]).fog({ color: "#ffffff" })
+            .environment(Env.studio()).shadows("medium").ground(true).indirect(true).fog({ color: "#ffffff" })
             .draw(new Graphics3D()
                 .sphere({ radius: 0.6 * k, position: [0, 0.6 * k, 0], fill: "#c04030" })
                 .box({ width: k, height: 0.4 * k, depth: k, position: [1.1 * k, 0.2 * k, 0], fill: "#ffffff" })

@@ -103,13 +103,14 @@ export const Axes3d = component2d({
     key: "axes3d",
     state: { ...Paint.state, ...Flow.state, ...Shapes.corners, ...View3D.state, ...own },
     // A graph fills the picture, stands on nothing, and its colours mean something: none is bent to look like a photograph.
-    defaults: { width: "fill", height: "fill", distance: 20, ground: false, tone: "none" },
+    defaults: { width: "fill", height: "fill", distance: 20, ground: false, tone: "none", indirect: false },
     commands: {
         ...Paint.commands,
         ...View3D.commands,
         /** Animate the window of values the axes show; everything drawn in them follows. */
         rangeTo: { args: ["xRange", "yRange", "zRange"] },
     },
+    removed: View3D.removed,
     allowedChildren: ["2d", "3d"],
     load: (loader, s) => {
         View3D.load(loader, furnish(s), s);

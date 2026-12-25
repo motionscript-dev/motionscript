@@ -175,10 +175,10 @@ describe("environments", () => {
         expect(into.issues).toMatchObject([{ kind: "missing", feature: "environment:sun:/grey.hdr", message: expect.stringContaining("no clear sun") }]);
     });
 
-    it("leave out a picture that isn't there, and say so", () => {
+    it("light a scene with a studio, out of sight, where a picture isn't loaded", () => {
         const into = report();
-        expect(encoded(Env.image("/sky.hdr"), undefined, into)).toEqual(encoded({}));
-        expect([...into.unsupported]).toEqual(["environment:/sky.hdr"]);
+        expect(encoded(Env.image("/sky.hdr", { background: true, intensity: 2 }), undefined, into)).toEqual(encoded(Env.studio({ intensity: 2 })));
+        expect([...into.unsupported]).toEqual(["environment-not-loaded"]);
     });
 
     it("write both of two that give way to one another, each with its share", () => {
@@ -186,6 +186,19 @@ describe("environments", () => {
         const first = words.indexOf(bits(3));
         expect(words.slice(first - 2, first + 2)).toEqual([2, 1, bits(3), bits(0.75)]);
         expect(words).toContain(bits(0.25));
+    });
+});
+
+describe("a picture that isn't loaded", () => {
+    it("is asked of nobody, and its material is drawn without it", () => {
+        const asked = (loaded: string[]) => {
+            const textures = new TextureTable();
+            const maps = { color: "/oak.jpg", normal: "/oak-n.jpg" };
+            encodeScene3D(new Scene3D().draw(new Graphics3D().box({ material: { maps } })), { unsupported: new Set() }, textures, new GeometryTable(), undefined, { picture: (src) => loaded.includes(src) });
+            return [...textures.all.values()].map((r) => (r.texture as { src: string }).src);
+        };
+        expect(asked([])).toEqual([]);
+        expect(asked(["/oak.jpg"])).toEqual(["/oak.jpg"]);
     });
 });
 

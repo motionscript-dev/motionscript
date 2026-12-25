@@ -5,6 +5,7 @@ import { Box3D, Model3D } from "@/components/builtins/three/three";
 import { environmentData, environmentToFrame, lerpEnvironment, resolveEnvironment, type EnvironmentEntryValue3D } from "@/components/modules/environment3d";
 import { STUDIO_LAYOUTS } from "@/render3d/studio";
 import { fogToFrame, type FogEntryValue3D } from "@/components/modules/fog3d";
+import { indirectToFrame } from "@/components/modules/indirect3d";
 import { postToFrame } from "@/components/modules/post3d";
 import { parseColor } from '@/attributes/shape/fill/color/parser';
 import { Post } from '@/render3d/builders';
@@ -47,6 +48,40 @@ describe('fog', () => {
         const fog: FogEntryValue3D = { type: 'distance', near: 0, far: 10 };
         expect(fogToFrame(fog, { far: 30, density: 4 }, 0.5)).toMatchObject({ type: 'distance', near: 0, far: 20 });
         expect(fogToFrame({ type: 'none' }, { far: 30 }, 0.5)).toEqual({ type: 'none' });
+    });
+});
+
+describe('indirect light', () => {
+    it('is on unless turned off, or where colours are to stay as written', () => {
+        expect(scene({}).indirectSettings()).toEqual({});
+        expect(scene({ indirect: false }).indirectSettings()).toBeNull();
+        expect(scene({ tone: 'none' }).indirectSettings()).toBeNull();
+        expect(scene({ tone: 'none', indirect: true }).indirectSettings()).not.toBeNull();
+        for (const shading of ['toon', 'unlit'] as const) {
+            const flat = () => new Box3D({ material: { shading } } as never);
+            expect(scene({}, [flat()]).indirectSettings(), shading).toBeNull();
+            expect(scene({}, [flat(), new Box3D()]).indirectSettings(), shading).not.toBeNull();
+        }
+    });
+
+    it('takes its settings', () => {
+        expect(scene({ indirect: { reach: 0.4, bounce: 0 } }).indirectSettings()).toMatchObject({ reach: 0.4, bounce: 0 });
+    });
+
+    it('moves only the fields given, and comes up from nothing', () => {
+        expect(indirectToFrame({ strength: 1, reach: 0.4, bounce: 1 }, { reach: 0.8 }, 0.5)).toEqual({ strength: 1, reach: expect.closeTo(0.6, 9), bounce: 1 });
+        expect(indirectToFrame(false, { strength: 1 }, 0.5)).toMatchObject({ strength: 0.5 });
+        expect(indirectToFrame(true, { bounce: 0 }, 1)).toMatchObject({ bounce: 0 });
+    });
+
+    it('goes evenly from the reach it has by itself to one that is written, and to none', () => {
+        const from = scene({ indirect: true }).indirectSettings()!;
+        expect(indirectToFrame(from, { reach: 0.4 }, 0.25)).toMatchObject({ reach: expect.closeTo(0.1, 9), ownReach: expect.closeTo(0.75, 9) });
+        // Whatever else moves on from there leaves it at that.
+        const between = { reach: 0.1, ownReach: 0.75 };
+        expect(indirectToFrame(between, { bounce: 0 }, 1)).toMatchObject({ reach: 0.1, ownReach: 0.75, bounce: 0 });
+        expect(scene({ indirect: indirectToFrame(from, { reach: 0 }, 0.5) }).indirectSettings()).toMatchObject({ reach: 0, ownReach: 0.5 });
+        expect(scene({ indirect: { reach: 0 } }).indirectSettings()).toMatchObject({ reach: 0 });
     });
 });
 
@@ -141,9 +176,9 @@ describe('post', () => {
     });
 
     it('moves one pass, from the renderer’s own value where it states none', () => {
-        const list: PostEffect3D[] = [{ type: 'bloom' }, { type: 'ssao', intensity: 0.4 }];
-        expect(postToFrame(list, 0, { strength: 1.6, intensity: 9 }, 0.5)).toEqual([{ type: 'bloom', strength: 1.1, threshold: 1, radius: 0.6 }, list[1]]);
-        expect(postToFrame(list, 1, { intensity: 0.8 }, 0.5)).toMatchObject([list[0], { type: 'ssao', intensity: expect.closeTo(0.6, 9) }]);
+        const list: PostEffect3D[] = [{ type: 'bloom' }, { type: 'ssr', strength: 0.4 }];
+        expect(postToFrame(list, 0, { strength: 1.6, reach: 9 }, 0.5)).toEqual([{ type: 'bloom', strength: 1.1, threshold: 1, radius: 0.6 }, list[1]]);
+        expect(postToFrame(list, 1, { strength: 0.8 }, 0.5)).toMatchObject([list[0], { type: 'ssr', strength: expect.closeTo(0.6, 9) }]);
     });
 
     it('records reflections as a pass, and fades them in by their strength', () => {
