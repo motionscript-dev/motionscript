@@ -64,6 +64,13 @@ describe("the components", () => {
         }
     })
 
+    it("casts the shadow of its shape, not of the outline around it", () => {
+        const { ops } = drawn({ id: "m", type: "macroMolecule", props: { structure: "one", shadow: true } })
+        const lines = ops.map((op) => ("transform" in op ? op.transform?.shadow : undefined))
+        expect(lines).toEqual([true, false, true, false])
+        for (const op of ops) expect("material" in op && op.material).not.toHaveProperty("castShadow")
+    })
+
     it("draws nothing for a structure that is not there", () => {
         expect(drawn({ id: "m", type: "macroMolecule", props: { structure: "nope" } }).ops).toHaveLength(0)
     })

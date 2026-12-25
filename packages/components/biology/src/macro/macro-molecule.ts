@@ -122,13 +122,13 @@ function drawModel(g3: Graphics3D, s: MoleculeValues, model: Model, shape: numbe
     const balls = s.atoms > 0 ? model.balls : model.carried
     if (balls > 0) {
         const options = { uniforms: { ...uniforms, count: balls }, buffers: { atoms: store.buffers.atoms, chains: store.buffers.chains, copies: store.buffers.copies }, reach }
-        for (const material of inkPasses(BALLS_WGSL, options, weight)) {
-            g3.particles({ count: balls * copies, geometry: s.atoms > 0 ? model.ball : model.carriedBall, material })
+        for (const pass of inkPasses(BALLS_WGSL, options, weight)) {
+            g3.particles({ count: balls * copies, geometry: s.atoms > 0 ? model.ball : model.carriedBall, ...pass })
         }
     }
     if (model.ribbon && s.atoms < 1) {
         const options = { uniforms: { ...uniforms, count: 1 }, buffers: { ribbon: store.buffers.ribbon, chains: store.buffers.chains, copies: store.buffers.copies }, reach }
-        for (const material of inkPasses(RIBBON_WGSL, options, weight)) g3.particles({ count: copies, geometry: model.ribbon, material })
+        for (const pass of inkPasses(RIBBON_WGSL, options, weight)) g3.particles({ count: copies, geometry: model.ribbon, ...pass })
     }
 }
 
