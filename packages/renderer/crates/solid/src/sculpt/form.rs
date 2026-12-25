@@ -427,7 +427,25 @@ impl Line {
             }
             (one, span) = (Some(near), new);
         }
-        self.flat(one.unwrap_or_else(|| self.about(p, from as usize, 0.0)), p, (from as usize, to as usize), side)
+        let range = (from as usize, to as usize);
+        let first = one.unwrap_or_else(|| self.about(p, range.0, 0.0));
+        let (d, i) = (self.far(&first, side).0, first.at.0);
+        let mut best = self.flat(first, p, range, side);
+        let mut far = self.far(&best, side).0;
+        if d - far > 0.03 * best.radius {
+            // It came much nearer on the way, and so may the others.
+            for j in (range.0..range.1).filter(|j| *j != i) {
+                let (least, guess) = self.pieces[j].least(p);
+                if least < far {
+                    let near = self.flat(self.about(p, j, self.pieces[j].nearest(p, guess).1), p, range, side);
+                    let new = self.far(&near, side).0;
+                    if new < far {
+                        (best, far) = (near, new);
+                    }
+                }
+            }
+        }
+        best
     }
 
     /// The place on a line that is so far on from another, by the length of its piece.
@@ -458,7 +476,8 @@ impl Line {
             let wheel = (far.0 + near.radius * near.radius / (dot(near.away, n) - far.0).max(1e-9)).max(1e-9);
             let round = (dot(near.along, near.along) - along * along).max(1e-300) / wheel;
             let bend = ((a - 2.0 * b + c) / (H * H) + round).max(0.3 * round);
-            let mut by = -rise / bend;
+            // Not so far that it would leap a valley, or that it matters which pieces are left out.
+            let mut by = (-rise / bend).max(-0.5).min(0.5);
             let mut to = self.onward((i, t), by, range);
             if to == (i, t) {
                 break;
