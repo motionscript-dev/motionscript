@@ -51,13 +51,15 @@ const SAME_PLACE = 0.08;
 
 /**
  * How well a model's outline covers the reference's, and where it does not. Both masks are of one size; every pixel
- * and distance in the answer is multiplied by `scale`, for masks smaller than the picture it speaks of.
+ * and distance in the answer is multiplied by `scale`, for masks smaller than the picture it speaks of. What `ignore` marks
+ * counts for neither side; there `reference` has to be the same as `model`, or it is measured from.
  */
-export function compareMasks(reference: SubjectMask, model: SubjectMask, { scale = 1 }: { scale?: number } = {}): MaskComparison {
+export function compareMasks(reference: SubjectMask, model: SubjectMask, { scale = 1, ignore }: { scale?: number; ignore?: SubjectMask | null } = {}): MaskComparison {
     const { width, height } = reference;
     if (model.width !== width || model.height !== height) throw new Error(`The masks differ in size: ${width}x${height} and ${model.width}x${model.height}.`);
     let both = 0, either = 0, wanted = 0, drawn = 0;
     for (let i = 0; i < width * height; i++) {
+        if (ignore?.data[i]) continue;
         const a = reference.data[i] !== 0, b = model.data[i] !== 0;
         if (a && b) both++;
         if (a || b) either++;

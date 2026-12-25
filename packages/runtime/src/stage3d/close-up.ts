@@ -1,8 +1,9 @@
 import { GLYPH_ADVANCE, GLYPH_HEIGHT } from "./bitmap-font";
 import type { PictureSize3D } from "./camera";
 import { Stage3DError } from "./error";
+import type { Outline3D } from "./cut-out";
 import type { Region3D } from "./photo-view";
-import { blank, drawText, fillRect, resizePicture, type Colour } from "./sheet";
+import { bestColumns, blank, composeSheet, drawText, fillRect, resizePicture, type Colour, type SheetCell } from "./sheet";
 import type { StagePicture3D } from "./stage";
 
 export interface CloseUpOptions {
@@ -10,6 +11,9 @@ export interface CloseUpOptions {
     region?: Region3D;
     /** Points already marked there, drawn as crosses with their names. */
     marks?: readonly { name: string; pixel: readonly [number, number] }[];
+    /** The subject's outline, and the rough one it was made from. */
+    outline?: Outline3D;
+    rough?: Outline3D;
     /** The longest side of the answer without its margins, in pixels. Default 1200. */
     size?: number;
 }
@@ -25,7 +29,7 @@ export interface CloseUp {
 }
 
 const MARGIN: PictureSize3D = { width: 5 * GLYPH_ADVANCE * 2 + 6, height: GLYPH_HEIGHT * 2 + 8 };
-const GROUND: Colour = [24, 24, 27], MARK: Colour = [255, 0, 170], DARK: Colour = [0, 0, 0];
+const GROUND: Colour = [24, 24, 27], MARK: Colour = [255, 0, 170], DARK: Colour = [0, 0, 0], ROUGH: Colour = [255, 225, 0];
 /** Pixels of the answer between two lines, at least. */
 const APART = 64;
 
@@ -33,7 +37,7 @@ const APART = 64;
  * Part of a picture enlarged under a grid that is labelled with the picture's own pixels, to read off exactly where
  * something is. A point is written down as the numbers on the lines, not as where it is in the answer.
  */
-export function closeUp(image: StagePicture3D, { region, marks = [], size = 1200 }: CloseUpOptions = {}): CloseUp {
+export function closeUp(image: StagePicture3D, { region, marks = [], outline, rough, size = 1200 }: CloseUpOptions = {}): CloseUp {
     const { x = 0, y = 0, width = image.width, height = image.height } = region ?? {};
     const left = Math.max(0, Math.floor(x)), top = Math.max(0, Math.floor(y));
     const shown: Region3D = { x: left, y: top, width: Math.min(image.width, Math.ceil(x + width)) - left, height: Math.min(image.height, Math.ceil(y + height)) - top };
@@ -61,6 +65,13 @@ export function closeUp(image: StagePicture3D, { region, marks = [], size = 1200
         veil(picture, MARGIN.width, down(at), w, 1);
         drawText(picture, String(at), MARGIN.width - 4 - textWidth(String(at)), Math.min(picture.height - GLYPH_HEIGHT * 2, Math.max(MARGIN.height, down(at) - GLYPH_HEIGHT)));
     }
+    for (const [rings, colour, thick] of [[rough, ROUGH, 1], [outline, MARK, 2]] as const) for (const ring of rings ?? []) ring.forEach(([ax, ay], i) => {
+        const [bx, by] = ring[(i + 1) % ring.length], steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) * zoom));
+        for (let k = 0; k < steps; k++) {
+            const x = ax + ((bx - ax) * k) / steps, y = ay + ((by - ay) * k) / steps;
+            if (x >= left && y >= top && x <= left + shown.width && y <= top + shown.height) fillRect(picture, across(x), down(y), thick, thick, colour);
+        }
+    });
     for (const { name, pixel: [px, py] } of marks) {
         if (px < left || py < top || px > left + shown.width || py > top + shown.height) continue;
         const u = across(px), v = down(py);
@@ -74,6 +85,24 @@ export function closeUp(image: StagePicture3D, { region, marks = [], size = 1200
         drawText(picture, label, at, v - GLYPH_HEIGHT, { colour: [255, 190, 230] });
     }
     return { picture, region: shown, step, zoom };
+}
+
+/** A part of a picture to look at, by name. */
+export type NamedRegion3D = Region3D & { name?: string };
+
+/** The sheet {@link closeUps} lay out in, at most. */
+const SHEET: PictureSize3D = { width: 1500, height: 1600 };
+const MOST = 12;
+
+/** Several parts of one picture on one sheet, each as {@link closeUp} draws it, over its name. */
+export function closeUps(image: StagePicture3D, regions: readonly NamedRegion3D[], over: Pick<CloseUpOptions, "marks" | "outline" | "rough"> = {}): { sheet: StagePicture3D; parts: (Omit<CloseUp, "picture"> & SheetCell & { name: string })[] } {
+    if (regions.length > MOST) throw new Stage3DError(`${regions.length} parts are too many for one sheet to read numbers off.`, "INVALID_REGION", `Look at ${MOST} at a time at most.`);
+    const name = (i: number) => regions[i].name ?? String(i + 1);
+    const aspect = regions.reduce((sum, { width, height }) => sum + Math.log(width / height), 0) / regions.length;
+    const { cell } = bestColumns(regions.length, Math.exp(aspect), SHEET), tall = Math.max(cell / Math.exp(aspect), 1);
+    const parts = regions.map((region) => closeUp(image, { ...over, region, size: Math.max(120, Math.min(cell - MARGIN.width, (tall - MARGIN.height) * Math.max(1, region.width / region.height))) }));
+    const { sheet, cells } = composeSheet(parts.map(({ picture }, i) => ({ image: picture, label: name(i).toUpperCase() })), bestColumns(regions.length, Math.exp(aspect), SHEET).columns);
+    return { sheet, parts: parts.map(({ region, step, zoom }, i) => ({ name: name(i), region, step, zoom, ...cells[i] })) };
 }
 
 const textWidth = (text: string) => text.length * GLYPH_ADVANCE * 2;

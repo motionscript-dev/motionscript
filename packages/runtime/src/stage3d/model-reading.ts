@@ -12,7 +12,9 @@ export interface SeenDifferences {
     /** The `parts` look. */
     parts: StagePicture3D;
     model: SubjectMask;
+    /** Where the subject is hidden it is the model's own, so that nothing differs there. */
     wanted: SubjectMask;
+    hidden: SubjectMask | null;
     comparison: MaskComparison;
     /** How far off the camera may be, in degrees, where marks gave it; `null` of one given by hand. */
     trusted: number | null;
@@ -80,7 +82,7 @@ export function readModel(stage: Stage3D, omit: readonly number[]): (seen: SeenD
     };
 
     return (seen) => {
-        const { view, size, parts, model, wanted } = seen, scale = parts.width / size.width;
+        const { view, size, parts, model, wanted, hidden } = seen, scale = parts.width / size.width;
         const depths = depthsOf(view, scale, parts, shown.map(({ op, bounds }) => ({ op, bounds, geometry: geometryOf(op) })));
         const at = (x: number, y: number) => {
             const whose = colourNear(colours, parts, x, y);
@@ -90,7 +92,7 @@ export function readModel(stage: Stage3D, omit: readonly number[]): (seen: SeenD
             return { owner: ownerAt(whose.op, whose.part, world, place), place };
         };
         const field = signedDistances(model);
-        const spots = edgeOf(model, SPOTS).flatMap(([x, y]): OutlineSpot[] => {
+        const spots = edgeOf(model, SPOTS, hidden).flatMap(([x, y]): OutlineSpot[] => {
             const found = at(x, y);
             return found ? [{ seen, x, y, place: found.place, out: field.out(x, y), owner: found.owner }] : [];
         });

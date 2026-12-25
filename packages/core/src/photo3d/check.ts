@@ -1,5 +1,5 @@
 import { focalSaid, refuse } from "./problem";
-import type { PhotoInput3D, PhotoRelation3D } from "./types";
+import type { PhotoInput3D, PhotoOn3D, PhotoRelation3D } from "./types";
 
 const finite = (list: readonly unknown[]) => list.every((v) => typeof v === "number" && Number.isFinite(v));
 const quoted = (names: readonly string[]) => names.map((name) => `"${name}"`).join(", ");
@@ -73,6 +73,19 @@ export function checkInput(input: PhotoInput3D): void {
             if (shown.length > 0) refuse("INVALID_RELATION", `\`nearer\` names ${quoted(shown)}, which photo "${photo ?? photos[0].name}" does not show.`);
         }
     }
+    for (const spot of input.places ?? []) {
+        if (names.has(spot.name)) refuse("INVALID_POINT", `Two places are named "${spot.name}".`);
+        if ("at" in spot) {
+            if (!Array.isArray(spot.at) || spot.at.length !== 3 || !finite(spot.at)) refuse("INVALID_POINT", `The place "${spot.name}" needs \`at\` as three numbers.`);
+        } else {
+            const photo = photos.find((one) => one.name === spot.photo) ?? (spot.photo === undefined && photos.length === 1 ? photos[0] : undefined);
+            if (!photo) refuse("INVALID_PHOTO", `The place "${spot.name}" needs the \`photo\` its pixel is in: one of ${quoted([...known])}.`);
+            const [x, y] = spot.pixel;
+            if (!finite([x, y]) || x < 0 || y < 0 || x > photo.width || y > photo.height) refuse("INVALID_POINT", `The place "${spot.name}" is at ${x}, ${y}, outside photo "${photo.name}", which is ${photo.width} x ${photo.height}.`);
+            check(namesOn(spot.on, spot.name), `What the place "${spot.name}" lies \`on\``);
+        }
+        names.add(spot.name);
+    }
     for (const pair of measure) check(pair, "`measure`");
     for (const photo of photos) for (const circle of photo.circles ?? []) if (circle.center !== undefined) check([circle.center], "A circle's `center`");
 
@@ -91,6 +104,17 @@ export function checkInput(input: PhotoInput3D): void {
         const count = points.filter((point) => point.pixels[photo.name]).length;
         if (count < 3) refuse("TOO_FEW_POINTS", count === 0 ? `No point is marked in photo "${photo.name}": mark 3 at least, 6 or more are better, or leave the photo out.` : `Photo "${photo.name}" shows ${count} of the points; 3 are needed, and 6 or more are better.`);
     }
+}
+
+/** The places that what a spot lies on is told by. */
+function namesOn(on: PhotoOn3D, name: string): readonly string[] {
+    const said: Record<string, unknown> = typeof on === "object" ? { ...on } : {}, axis = said.x ?? said.y ?? said.z;
+    if (on === "ground" || on === "middle" || (typeof axis === "number" && Number.isFinite(axis))) return [];
+    if (typeof axis === "string") return [axis];
+    if (typeof said.beside === "string") return [said.beside];
+    if (Array.isArray(said.plane) && new Set(said.plane).size > 2) return said.plane as string[];
+    if (typeof said.from === "string" && (said.distance as number) > 0) return [said.from];
+    return refuse("INVALID_POINT", `The place "${name}" needs what it lies \`on\`: "ground", "middle", { "y": 0.9 } or { "z": "a named point" }, { "plane": ["a", "b", "c"] }, { "beside": "a named point" } (as far from the camera), or { "distance": 0.3, "from": "a named point" }.`);
 }
 
 function checkOne({ photos: [photo], points, relations = [] }: PhotoInput3D): void {

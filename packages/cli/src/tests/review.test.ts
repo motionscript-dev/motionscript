@@ -148,11 +148,33 @@ describe('camera', () => {
         expect(bare.json).toMatchObject({ file: path.join(dir, 'out', 'look', 'plain.png'), region: { x: 40, y: 30, width: 60, height: 40 } });
         expect(bare.json.zoom).toBeGreaterThan(5);
         const before = fs.readFileSync(bare.json.file);
+        const several = await run('camera', 'plain.png', '--region', 'left ear:40,30,60,40 0,0,20,20; tail:100,50,30,40', '--out', 'parts.png');
+        expect(several.json.parts.map(({ name, region: { x, y } }: { name: string; region: { x: number; y: number } }) => [name, x, y])).toEqual([['left ear', 40, 30], ['2', 0, 0], ['tail', 100, 50]]);
+        for (const wrong of ['1,2,3', 'ear:1,2,3,4 tail', '1,2,3,4,5']) expect((await run('camera', 'plain.png', '--region', wrong)).json.error.code).toBe('INVALID_OPTION');
 
         write('marks.json', { photos: [{ name: 'front', file: 'plain.png' }, { name: 'side', file: 'plain.png' }], points: [{ name: 'ear', pixels: { front: [70, 50] } }] });
         const marked = await run('camera', 'marks.json', '--photo', 'front', '--region', '40,30,60,40');
         expect(fs.readFileSync(marked.json.file).equals(before)).toBe(false);
         expect((await run('camera', 'marks.json', '--photo', 'back')).json.error.code).toBe('INVALID_OPTION');
+    });
+
+    it('refines a rough outline on the photo, and draws it over it', async () => {
+        // A light square of 60 on dark, traced 4 px too large.
+        const data = new Uint8Array(160 * 120 * 4).fill(255);
+        for (let i = 0; i < 160 * 120; i++) { const x = i % 160, y = Math.floor(i / 160), v = x >= 50 && x < 110 && y >= 30 && y < 90 ? 210 : 60; data.set([v, v, v], i * 4); }
+        fs.writeFileSync(path.join(dir, 'square.png'), encodePng(data, 160, 120));
+        const rough = [[[46, 26], [114, 26], [114, 94], [46, 94]]];
+        const file = { file: 'square.png', within: 0, rough, points: points.map((point) => ({ ...point, pixel: point.pixel.map((v) => v / 10) })) };
+        write('rough.json', file);
+        const { json } = await run('camera', 'rough.json');
+        const [{ outline: [ring], rough: left }] = json.photos;
+        const ends = (axis: number) => [Math.min(...ring.map((p: number[]) => p[axis])), Math.max(...ring.map((p: number[]) => p[axis]))];
+        [...ends(0), ...ends(1)].forEach((v, i) => expect(Math.abs(v - [50, 110, 30, 90][i])).toBeLessThan(1.5));
+        expect(left).toBeUndefined();
+        const seen = await run('camera', 'rough.json', '--region', '40,20,80,80'), bare = await run('camera', 'square.png', '--region', '40,20,80,80', '--out', 'bare.png');
+        expect(fs.readFileSync(seen.json.file).equals(fs.readFileSync(bare.json.file))).toBe(false);
+        write('both.json', { ...file, outline: rough });
+        expect((await run('camera', 'both.json')).json.error.code).toBe('INVALID_MASK');
     });
 
     it('refuses a file that is a list', async () => {
@@ -198,6 +220,7 @@ describe('compare', () => {
         expect(same.code).toBe(0);
         const [photo] = same.json.photos;
         expect(photo.comparison.overlap).toBeGreaterThan(0.97);
+        expect(same.json).toMatchObject({ files: [path.join(dir, 'out', 'compare', 'mask-3.png')], frame: 29, track: 't' });
         expect(photo.panels.map((p: { name: string }) => p.name)).toEqual(['reference', 'render', 'outline', 'difference']);
         // The camera sees the block's top, which the mask leaves out: 2 of 142 px.
         expect(same.json.differences.every((d: { distance: number }) => d.distance < 0.06)).toBe(true);
@@ -243,7 +266,7 @@ describe('compare', () => {
         const { code, json } = await run('compare', 'short.json', '--camera', 'two.camera.json', '--region', 'all', ...SOFTWARE);
         expect(json.error).toBeUndefined();
         expect(code).toBe(0);
-        expect(json.files.map((file: string) => path.basename(file))).toEqual(['compare-one.png', 'compare-two.png']);
+        expect(json.files.map((file: string) => path.basename(file))).toEqual(['one.png', 'two.png']);
         expect(json.photos[0].region).toEqual({ x: 0, y: 0, width: 400, height: 300 });
         expect(json.differences[0].photos.map((p: { photo: string }) => p.photo)).toEqual(['one', 'two']);
         const one = await run('compare', 'short.json', '--camera', 'two.camera.json', '--photo', 'two', ...SOFTWARE);
@@ -267,6 +290,22 @@ describe('compare', () => {
         expect(json.photos[0].comparison.overlap).toBeGreaterThan(0.97);
         write('open.json', { outline: [[1, 2], [3, 4]] });
         expect((await run('compare', '--reference', mask(3), '--mask', 'open.json')).json.error.code).toBe('INVALID_MASK');
+    });
+
+    it('judges nothing where a photo says that something hides the subject', async (context) => {
+        if (!canRender) context.skip();
+        const reference = mask(3), unit = 150 / (11.5 * Math.tan(Math.PI / 12)), top = 150 - 1.6 * unit;
+        const right = [200, top, 1.2 * unit, 1.1 * unit];
+        write('hidden.camera.json', { photos: [{ name: 'one', file: 'mask-3.png', mask: 'mask-3.png', hidden: [right] }], cameras: [{ photo: 'one', size: { width: 400, height: 300 }, camera: { type: 'perspective', position: { x: 0, y: 1.5, z: 12 }, target: { x: 0, y: 1.5, z: 0 }, fov: 30 }, within: { direction: 2, distance: 0.5 }, stage: { distance: 12 } }] });
+        // The tower that is a unit short is short where nobody can see.
+        const short = await run('compare', 'short.json', '--camera', 'hidden.camera.json', '--out', 'behind', ...SOFTWARE);
+        expect(short.json.files).toEqual([path.join(dir, 'behind', 'one.png')]);
+        expect(short.json.photos[0].comparison.overlap).toBeGreaterThan(0.95);
+        expect(short.json.differences.filter((d: { distance: number }) => d.distance > 0.1)).toEqual([]);
+        const refusal = async (...args: string[]) => (await run('compare', '--reference', reference, ...args)).json.error;
+        write('in-front.json', { outline: [[[1, 2], [3, 4], [5, 9]]], hidden: [[1, 2, 3]] });
+        expect(await refusal('--mask', 'in-front.json')).toMatchObject({ code: 'INVALID_MASK', message: expect.stringContaining('`hidden`') });
+        expect(await refusal('--out', 'sheet.png')).toMatchObject({ code: 'INVALID_OPTION', fix: expect.stringContaining('folder') });
     });
 
     it('refuses what cannot be right', async (context) => {

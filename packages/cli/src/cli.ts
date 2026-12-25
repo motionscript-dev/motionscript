@@ -62,18 +62,23 @@ Usage: motionscript <command> [options]   (add --json to any command for machine
                       One photo: { "size": [1600, 1200], "points": [{ "name", "pixel": [x, y], "at": [x, y, z] }],
                       "relations": [{ "mirrored": ["left ear", "right ear"] }, { "ground": ["left paw"] }] }, "at" being
                       a guess ("within": 0 if exact). Several: "photos": [{ "name", "file" }] and "pixels": { photo:
-                      [x, y] } per point, "at" not needed, one { "distance", "between" } for the size. Says how far off
+                      [x, y] } per point, "at" not needed, one { "distance", "between" } for the size. "places": [{ "name",
+                      "photo", "pixel", "on": "ground" or { "z": "a point" } }] or { "name", "at" } reads more off the
+                      photos, and "measure": [[a, b]] sizes between any two. Says how far off
                       each answer may be, what does not fit, and what to add (--size or --reference <photo> for the
                       only photo's size, --fov, --level for a camera held level, --out).
                       camera <photo> [--region x,y,w,h] instead writes that part enlarged under a grid of the photo's
-                      pixels, to mark points by; camera <points> --photo front [--region …] with its marks drawn in
+                      pixels, to mark points by, or several on one sheet (--region "door:x,y,w,h sill:x,y,w,h"); camera <points> --photo front [--region …] with its marks and outline drawn in.
+                      A photo's "rough": [[[x, y], …]], 20 to 60 points round the subject and its holes, is moved
+                      to the edges near it and written as its "outline"
   compare [file]      --reference <photo> beside the 3D stage's render and the model's outline over the photo
                       (--camera <what camera wrote>, else the stage's own; --mask <the subject white on black, or its outline
                       as JSON> scores the overlap and says which part or step to change, how far and which way;
                       a camera from marked points stays where they put it, one written by hand moves a little to fit,
-                      --no-fit leaves it too). Without --reference, every photo that
+                      --no-fit leaves it too). A photo's "hidden": [[x, y, w, h] or a closed line] is where something
+                      stands in front, and is not judged. Without --reference, every photo that
                       the --camera file names, or --photo a,b. --region all or x,y,w,h for a closer look; --stage,
-                      --component, --at, --node, --hide, --backdrop, --cols, --scale, --out as for review
+                      --component, --at, --node, --hide, --backdrop, --cols, --scale as for review; --out dir
   themes [id]         The built-in themes (--tag calm|punchy|finance|…): colours, text styles and motion; with
                       an id, the theme file whole.
                       \`themes import <file>\` writes a .theme.json from DTCG tokens, Figma variables or a design-system
