@@ -450,7 +450,8 @@ fragment reads eleven textures of the sixteen a stage may: **five are free**. (T
   `web/src/r3d/looks.ts`): once for the descriptors, which go to `createRenderPipelineAsync`, and once with what came of
   them. What only a frame knows (its pass, fog, whether it reflects something) is taken from the frame before; what a
   prepared look misses, a frame compiles for itself. The passes over a whole picture (`passes.rs`, `Over`) are among
-  what is made ahead and counted: a lens blur's, bloom's, and those that end a frame. User WGSL has its own preparation.
+  what is made ahead and counted: a lens blur's, bloom's, and those that end a frame. So are indirect light's, only of the
+  kind the frames ask for (with a bounce or without). User WGSL has its own preparation.
 - **What a texel is** (`TextureKind`, `TEXELS` in `textures.ts`) says how a picture's smaller levels are made: a measurement
   is averaged as it is, a colour in linear light, a normal as a direction. A normal map's level keeps in alpha the root of
   how much the normals under a texel differ (`1 - |mean|²`, twice the variance of their slope, added up from level to
