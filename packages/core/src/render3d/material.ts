@@ -70,7 +70,7 @@ export interface Subsurface3D {
     amount?: number;
     /** What the light that comes through is tinted, over the surface's own colour. Of its red, green and blue, the strongest goes as far as `radius` and the others less, so red is skin. Default white. */
     color?: Color;
-    /** How far light gets inside, in metres: what is thinner glows, what is much thicker only looks softer. Default 0.1. */
+    /** How far light gets inside, in metres: what is thinner glows, what is much thicker only looks softer. Default 0.02. */
     radius?: number;
 }
 

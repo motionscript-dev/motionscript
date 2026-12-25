@@ -50,7 +50,7 @@ const sheen: Fields<Sheen3D> = { amount: share(1), color: { kind: "color", defau
 const subsurface: Fields<Subsurface3D> = {
     amount: share(1),
     color: { kind: "color", default: "#ffffff" },
-    radius: { kind: "number", default: 0.1, min: 0, step: 0.005, unit: "m" },
+    radius: { kind: "number", default: 0.02, min: 0, step: 0.001, unit: "m" },
 };
 const glass: Fields<Glass3D> = {
     amount: share(1),
