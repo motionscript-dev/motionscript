@@ -23,6 +23,7 @@ import { RealRoom } from '@/components/realism-room';
 import { ScatteredBooks, ScatteredLawn, ScatteredRivets, ScatteredRock } from '@/components/scattered';
 import { SculptedBoulder, SculptedCat } from '@/components/sculptures';
 import { SolidBottle, SolidBuilding, SolidChair, SolidFlask, SolidGear, SolidNamePlate, SolidPhone } from '@/components/solids';
+import { WornThings } from '@/components/worn';
 
 /**
  * Node types the scenes name beyond core's own, by document key. Handed to the
@@ -72,6 +73,7 @@ export const NODES: Record<string, unknown> = {
     scatteredRivets: ScatteredRivets,
     scatteredBooks: ScatteredBooks,
     solidNamePlate: SolidNamePlate,
+    wornThings: WornThings,
     themedRect: ThemedRect,
     numberLine: NumberLine,
     axes2d: Axes2d,

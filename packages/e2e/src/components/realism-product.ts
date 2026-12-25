@@ -1,13 +1,21 @@
-import { component3d, Env, Solid, Graphics3D, Mat } from '@motionscript/sdk';
+import { component3d, Env, Solid, Graphics3D, Mat, type MaterialLayer3D, Types } from '@motionscript/sdk';
 import { curvedProfile, profile, rod } from './realism-parts';
+
+const WEAR: MaterialLayer3D[] = [
+    { where: 'creases', width: 0.06, changes: [{ slot: 'color', color: '#3d342b', amount: 0.8 }, { slot: 'roughness', to: 0.95 }] },
+    { where: 'edges', width: 0.03, spread: 0.4, height: -0.0004, changes: [{ slot: 'color', color: '#a3a29e' }, { slot: 'metal' }, { slot: 'roughness', to: 0.4 }] },
+];
 
 /** Polished metal, brushed metal, glass and glossy plastic on a table. */
 export const RealProduct = component3d({
     key: 'realProduct',
-    render: (ctx) => {
+    /** Edges that show the metal and dirt in the creases of the table, the canister and the speaker. */
+    state: { worn: Types.boolean(false) },
+    render: (ctx, { worn }) => {
         const g3 = new Graphics3D();
+        const wear = worn ? { layers: WEAR } : {};
 
-        g3.box({ width: 18, height: 0.4, depth: 9, cornerRadius: 0.06, position: [0, -0.2, 0], fill: '#4a3628', roughness: 0.3, material: { maps: { roughness: { noise: 'fbm', scale: 2 } } } });
+        g3.box({ width: 18, height: 0.4, depth: 9, cornerRadius: 0.06, position: [0, -0.2, 0], fill: '#4a3628', roughness: 0.3, material: { maps: { roughness: { noise: 'fbm', scale: 2 } }, ...wear } });
         g3.plane({ width: 30, height: 14, position: [0, 5, -4.6], fill: '#3a3f47', roughness: 0.9 });
 
         // Polished metal: a turned chrome vase, a chrome ball and a gold ring.
@@ -21,7 +29,8 @@ export const RealProduct = component3d({
 
         // Brushed metal: a canister with a knurled lid, and a flat plate; the grain runs around, so the light stands up in stripes.
         const brushed = Mat.lit({ fill: '#b9bec4', metalness: 1, roughness: 0.38, brushed: { amount: 0.9, angle: 90 } });
-        g3.cylinder({ radius: 0.72, height: 1.7, segments: [96, 1], position: [-1.2, 0.85, -0.7], material: brushed });
+        const canister = { ...brushed, ...wear };
+        g3.cylinder({ radius: 0.72, height: 1.7, segments: [96, 1], position: [-1.2, 0.85, -0.7], material: canister });
         g3.cylinder({ radius: 0.75, height: 0.28, segments: [96, 1], position: [-1.2, 1.84, -0.7], material: brushed });
         g3.sphere({ radius: 0.14, position: [-1.2, 2.04, -0.7], material: chrome });
         g3.instances(
@@ -51,7 +60,7 @@ export const RealProduct = component3d({
         );
 
         // Glossy plastic: a speaker block, a ring and a capsule.
-        const red = Mat.lit({ fill: '#c3202a', roughness: 0.22, coat: { roughness: 0.04 } });
+        const red = Mat.lit({ fill: '#c3202a', roughness: 0.22, coat: { roughness: 0.04 }, ...wear });
         g3.box({ width: 1.3, height: 1.3, depth: 1, cornerRadius: 0.28, position: [3.9, 0.65, -0.2], rotation: [0, -24, 0], material: red });
         g3.cylinder({ radius: 0.36, height: 0.08, segments: [64, 1], position: [3.69, 0.65, 0.29], rotation: [90, 0, 24], fill: '#111214', roughness: 0.2 });
         g3.torus({ radius: 0.48, thickness: 0.3, segments: [32, 96], position: [3.0, 0.15, 1.6], rotation: [90, 0, 0], fill: '#1d5fd1', roughness: 0.12 });

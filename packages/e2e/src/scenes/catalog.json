@@ -1950,6 +1950,12 @@
     "description": "Light inside marble, skin, jade, a leaf and a candle beside plaster, with a sun going round behind them"
   },
   {
+    "id": "view3d-worn",
+    "name": "View3dWorn",
+    "section": "3D",
+    "description": "Paint that chips along edges, dirt in creases and dust on top of four shapes, before a brick wall that hides its repeat (wgpu lane)"
+  },
+  {
     "id": "view3d-stage-entries",
     "name": "View3dStageEntries",
     "section": "3D",
@@ -2002,6 +2008,12 @@
     "name": "RealProduct",
     "section": "3D",
     "description": "Polished and brushed metal, glass and glossy plastic on a table, lit by soft boxes: the realism baseline for materials"
+  },
+  {
+    "id": "real-product-worn",
+    "name": "RealProductWorn",
+    "section": "3D",
+    "description": "The same with worn edges and dirt on three of its things, to time what they cost"
   },
   {
     "id": "real-room",
