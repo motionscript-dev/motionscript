@@ -21,7 +21,7 @@ import * as Paint from "@/components/modules/paint";
 import { environmentData, environmentEntry, environmentTo, environmentToFrame } from "@/components/modules/environment3d";
 import { fogData, fogEntry, fogTo, fogToFrame } from "@/components/modules/fog3d";
 import { howLit, lightsEntry, lightStage, lightTo, lightToFrame } from "@/components/modules/lights3d";
-import { indirectEntry, indirectTo, indirectToFrame } from "@/components/modules/indirect3d";
+import { indirectEntry, indirectOf, indirectTo, indirectToFrame } from "@/components/modules/indirect3d";
 import { postData, postEntry, postTo, postToFrame } from "@/components/modules/post3d";
 
 export { STAGE_ENVIRONMENT_DEFAULTS, STAGE_ENVIRONMENT_TYPES } from "@/components/modules/environment3d";
@@ -94,7 +94,7 @@ export const state = {
     antialias: Types.custom(true),
     shadows: choice<Shadows3D>("medium", ["off", "low", "medium", "high"], namedShadows),
     /** What stands near takes from the light all around, and what comes back off it. */
-    indirect: indirectEntry(false),
+    indirect: indirectEntry(),
     tone: choice<ToneMapping3D | undefined>(undefined, ["neutral", "agx", "aces", "reinhard", "cineon", "linear", "none"]),
     /** In stops: +1 is twice as bright. */
     exposure: Types.number(0, { min: -10, max: 10, step: 0.25 }),
@@ -150,7 +150,7 @@ export const commands = commandsFor(state, {
     indirectTo: {
         args: indirectTo.args,
         run: (timeline, s) => {
-            const from = s.indirect;
+            const from = indirectOf(s.indirect, s.tone);
             const fields = { ...timeline.args };
             return timeline.animate((t) => ({ indirect: indirectToFrame(from, fields, t) }));
         },
@@ -174,7 +174,7 @@ type ViewState = Values<typeof state> & { readonly fill: FillResolved[] };
  * post passes, a lens blur), what its `environment` and `fog` read, and what `extend` draws.
  * Pass the `extend` your render hands {@link draw}.
  */
-export function load(loader: Loader, extend?: (scene: Scene3D) => void, s: Partial<Pick<ViewState, "post" | "environment" | "fog" | "shadows" | "indirect" | "ground" | "fStop">> = {}): void {
+export function load(loader: Loader, extend?: (scene: Scene3D) => void, s: Partial<Pick<ViewState, "post" | "environment" | "fog" | "shadows" | "indirect" | "tone" | "ground" | "fStop">> = {}): void {
     const sky = environmentData(s.environment);
     const air = s.fog && fogData(s.fog, 1);
     const scene = new Scene3D();
@@ -190,12 +190,12 @@ export function load(loader: Loader, extend?: (scene: Scene3D) => void, s: Parti
 }
 
 /** What a scene stands on and is shaded with, which its look says before a frame needs it. */
-function standOn(scene: Scene3D, s: Partial<Pick<ViewState, "post" | "shadows" | "indirect" | "ground">>): void {
+function standOn(scene: Scene3D, s: Partial<Pick<ViewState, "post" | "shadows" | "indirect" | "tone" | "ground">>): void {
     const post = postData(s.post);
     if (post.length > 0) scene.post(post);
     const shadows = resolveShadows3D(s.shadows ?? "medium");
     if (shadows) scene.shadows(shadows);
-    scene.indirect(s.indirect ?? false);
+    scene.indirect(indirectOf(s.indirect, s.tone, scene.isEmpty() ? undefined : scene));
     scene.ground(s.ground ?? true);
 }
 

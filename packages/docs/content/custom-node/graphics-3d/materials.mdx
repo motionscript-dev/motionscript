@@ -16,7 +16,7 @@ Box3D({ width: 1, height: 1, depth: 1, fill: '#7a1f12', roughness: 0.4 })
 | `roughness` | `1` | `0` mirror-smooth to `1` fully matt |
 | `metalness` | `0` | `1` is bare metal, which tints what it reflects by `fill` |
 | `opacity` | `1` | Fades the whole surface. Blending turns on by itself |
-| `emission`, `emissionStrength` | none, `1` | Light of its own. The [`bloom` pass](./scene#post-effects) makes it glow; it does not light other things |
+| `emission`, `emissionStrength` | none, `1` | Light of its own. The [`bloom` pass](./scene#post-effects) makes it glow. With the stage's [`indirect`](./scene#indirect-light) it lights what is near it, as a sign or a screen does. Put a lamp in a bulb: something that small lights nothing by itself |
 
 Everything else goes in `material`, a group for each idea. A group that is there is on, and its `amount` is how much of it there is:
 
@@ -282,7 +282,7 @@ As a `roughness` the noise multiplies `roughness`; as a `normal` it is a bump wh
 
 ## Metals need something to reflect
 
-A surface with high `metalness` shows what is around it, and without an environment it is black. A stage has the [photo studio](./scene#the-studio) unless you give it something else; a dim one, beside `lights` of your own, takes an `intensity`:
+A surface with high `metalness` shows what is around it, and without an environment it is black. A stage has the [photo studio](./scene#the-studio) unless you give it something else; beside `lights` of your own it is dim, and lights alone, soft boxes too, leave metal black around their highlights, so give it an `intensity`:
 
 ```ts
 import { Canvas3D, Sphere3D } from '@motionscript/sdk/v2';

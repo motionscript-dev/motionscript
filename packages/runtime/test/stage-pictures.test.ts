@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkCompareOptions3D, composeSheet, describePhotos3D, givenCamera3D, resizePicture, solveStagePhotos3D, Stage3DError } from "../src";
+import { checkCompareOptions3D, closeUp, composeSheet, describePhotos3D, givenCamera3D, photoMarks3D, resizePicture, solveStagePhotos3D, Stage3DError } from "../src";
 import { eachDot } from "../src/stage3d/bitmap-font";
 import { fitCamera } from "../src/stage3d/camera-fit";
 import { placeAt, seenIn, viewOf, type PhotoView } from "../src/stage3d/photo-view";
@@ -126,6 +126,28 @@ describe("the label face", () => {
     });
 });
 
+describe("closeUp", () => {
+    const dotted = picture(400, 300, (x, y) => (x === 210 && y === 120 ? [255, 0, 0, 255] : [40, 40, 40, 255]));
+
+    it("enlarges a part under lines that carry the picture's own pixels", () => {
+        const { picture: shown, region, step, zoom } = closeUp(dotted, { region: { x: 200, y: 100, width: 40, height: 40 }, size: 400 });
+        expect({ region, step, zoom }).toEqual({ region: { x: 200, y: 100, width: 40, height: 40 }, step: 10, zoom: 10 });
+        const left = shown.width - 400, top = shown.height - 400, at = (x: number, y: number) => [...shown.data.subarray((y * shown.width + x) * 4, (y * shown.width + x) * 4 + 3)];
+        // The pixel 210, 120 begins at the lines called 210 and 120.
+        expect(at(left + 105, top + 205)).toEqual([255, 0, 0]);
+        expect(at(left + 95, top + 205)).toEqual([40, 40, 40]);
+        expect(at(left + 100, top + 195)).not.toEqual([40, 40, 40]);
+    });
+
+    it("draws the marks that are in the part, and refuses a part outside", () => {
+        const pink = (marks: { name: string; pixel: [number, number] }[]) => closeUp(dotted, { region: { x: 200, y: 100, width: 40, height: 40 }, size: 400, marks }).picture.data.reduce((sum, v, i, data) => sum + Number(i % 4 === 0 && v === 255 && data[i + 1] === 0 && data[i + 2] === 170), 0);
+        expect(pink([{ name: "ear", pixel: [220, 120] }])).toBeGreaterThan(30);
+        expect(pink([{ name: "ear", pixel: [20, 120] }])).toBe(0);
+        expect(() => closeUp(dotted, { region: { x: 500, y: 0, width: 10, height: 10 } })).toThrow("outside the picture, which is 400 x 300");
+        expect(closeUp(dotted, { region: { x: 380, y: 290, width: 90, height: 90 } }).region).toEqual({ x: 380, y: 290, width: 20, height: 10 });
+    });
+});
+
 describe("a camera from outside", () => {
     it("is a match, an engine camera or a stage's props", () => {
         const camera = { type: "perspective", position: { x: 0, y: 1, z: 5 }, fov: 40 };
@@ -168,5 +190,24 @@ describe("photos from outside", () => {
         expect(await refused({ size: [10, 10] })).toMatchObject({ code: "INVALID_POINT", fix: expect.stringContaining('"at"') as string });
         expect(await refused({ size: [10, 10], points: [{ name: "ear", pixel: [1] }] })).toMatchObject({ code: "INVALID_POINT", message: expect.stringContaining('"ear" needs `pixel` as two numbers') as string });
         expect(await refused({ size: [800, 600], points: [...points, { name: "ear", pixel: [2000, 2] }] })).toMatchObject({ code: "INVALID_POINT", message: expect.stringContaining("which is 800 x 600") as string });
+        expect(await refused([{ points }] as never)).toMatchObject({ code: "INVALID_POINT", message: expect.stringContaining("is a list") as string });
+    });
+
+    it("name what is written and not read, and what it could have been", async () => {
+        const { warnings } = await solveStagePhotos3D({ size: [800, 600], within: 0, turnTable: true, note: "by eye", points: [{ ...points[0], side: "left" }, ...points.slice(1)] });
+        expect(warnings.filter((line) => line.includes("is not read"))).toEqual([expect.stringMatching(/^`turnTable` in the file is not read\. What is: .*`turntable`/), expect.stringMatching(/^`side` of a point is not read/)]);
+    });
+
+    it("give the marks of one photo back, from what was written and from the answer", async () => {
+        const written = { size: [800, 600], within: 0, points }, answer = await solveStagePhotos3D(written);
+        expect(photoMarks3D(written)[1]).toEqual({ name: "b", pixel: points[1].pixel });
+        expect(photoMarks3D(JSON.parse(JSON.stringify(answer)) as Record<string, unknown>, "photo")).toEqual(photoMarks3D(written).map(({ name, pixel }) => ({ name, pixel: pixel.map((v) => expect.closeTo(v, 6) as number) })));
+        expect(photoMarks3D({ photos: [{ name: "one" }], points: [{ name: "a", pixels: { one: [1, 2] } }, { name: "b", pixels: { two: [1, 2] } }] }, "one")).toEqual([{ name: "a", pixel: [1, 2] }]);
+    });
+
+    it("say of the camera of a flipped photo what to do first", () => {
+        const camera = { photo: "a", camera: { type: "perspective" }, size: { width: 4, height: 3 }, within: { direction: 1, distance: 0.1 }, stage: { distance: 2 }, marks: 9, error: { mean: 1 } };
+        expect(givenCamera3D({ cameras: [camera], flipped: ["a"] }).notes).toEqual([expect.stringContaining("Flip the picture and its mask")]);
+        expect(givenCamera3D({ cameras: [camera], flipped: [] })).toMatchObject({ within: { direction: 1, distance: 0.05 }, marks: { count: 9, error: 1 } });
     });
 });

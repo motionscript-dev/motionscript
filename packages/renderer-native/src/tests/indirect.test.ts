@@ -1,7 +1,7 @@
-import { Env, Graphics3D, Mat, Scene3D, type Subframe } from "@motionscript/core";
+import { Env, Graphics3D, Mat, Scene3D, type Material3D, type Subframe } from "@motionscript/core";
 import { afterAll, describe, expect, it } from "vitest";
 import { NativeRenderer } from "../index.js";
-import { adapter, grey, lab, linear, most, sunAt, type Rgb } from "./lab.js";
+import { adapter, grey, lab, linear, most, picture, sunAt, type Rgb } from "./lab.js";
 
 /** What stands near a surface takes from its light and sends back, against rays traced through the same boxes. */
 
@@ -144,8 +144,23 @@ describe.skipIf(!adapter)("light from what stands near", { timeout: 120_000 }, (
         one.free();
     });
 
-    it("lays no wide band behind a pole", async () => {
+    it("closes a niche in a wall, and lays no wide band behind a pole", async () => {
         const one = lab(N);
+        const niche: Box[] = [
+            { lo: [-3, -1, -1.7], hi: [-0.5, 3, 0] }, { lo: [0.5, -1, -1.7], hi: [3, 3, 0] }, { lo: [-0.5, 1.6, -1.7], hi: [0.5, 3, 0] },
+            { lo: [-0.5, -1, -1.7], hi: [0.5, 0, 0] }, { lo: [-0.5, 0, -1.7], hi: [0.5, 1.6, -0.7] },
+        ];
+        const front: View = { position: [0.93, 1.43, 4.05], target: [0, 0.8, -0.3], fov: 30 };
+        const bare = await one.draw(all(shown(niche, front))), inside = await one.draw(all(shown(niche, front)).indirect({ reach: 1, bounce: 0 }));
+        let [off, count] = [0, 0];
+        for (let y = 6; y < N; y += 12) for (let x = 6; x < N; x += 12) {
+            const truth = hidden(niche, front, N, x, y, 1);
+            if (!truth || truth.all < 0.03) continue;
+            off += Math.abs(linear(inside[(y * N + x) * 4]!) / linear(bare[(y * N + x) * 4]!) - 1 + truth.all);
+            count++;
+        }
+        expect(count).toBeGreaterThan(200);
+        expect(off / count).toBeLessThan(0.1);
         const boxes: Box[] = [{ lo: [-6, -6, -2], hi: [6, 6, -1] }, { lo: [-0.05, -6, 0], hi: [0.05, 6, 0.1] }];
         const view: View = { position: [1, 0, 6], target: [0, 0, 0], fov: 40 };
         const open = await one.draw(all(shown(boxes, view))), px = await one.draw(all(shown(boxes, view)).indirect({ reach: 2, bounce: 0 }));
@@ -157,6 +172,101 @@ describe.skipIf(!adapter)("light from what stands near", { timeout: 120_000 }, (
         }
         expect(least).toBeGreaterThan(0.85);
         expect(sum / N).toBeLessThan(0.02);
+        one.free();
+    });
+
+    it("keeps to a thing's own thickness, however far it looks", async () => {
+        const one = lab(N);
+        const boxes: Box[] = [{ lo: [-9, -9, -2], hi: [9, 9, -1.5] }, { lo: [-0.4, -0.4, -0.4], hi: [0.4, 0.4, 0.4] }];
+        const view: View = { position: [1, 1, 6], target: [0, 0, 0], fov: 40 };
+        const open = await one.draw(all(shown(boxes, view)));
+        for (const [reach, by] of [[0.7, 0.01], [50, 0.05]] as const) {
+            const px = await one.draw(all(shown(boxes, view)).indirect({ reach, bounce: 0 }));
+            let [off, count] = [0, 0];
+            for (let y = 6; y < N; y += 12) for (let x = 6; x < N; x += 12) {
+                const truth = hidden(boxes, view, N, x, y, reach);
+                if (!truth || truth.at[2] > -1.4) continue;
+                off += Math.abs(linear(px[(y * N + x) * 4]!) / linear(open[(y * N + x) * 4]!) - 1 + truth.all);
+                count++;
+            }
+            expect(off / count, `reach ${reach}`).toBeLessThan(by);
+        }
+        one.free();
+    });
+
+    it("leaves a room's corner the light its walls send each other", async () => {
+        const one = lab(900);
+        const [W, H, D] = [2.5, 2.6, 2];
+        const walls: Box[] = [
+            { lo: [-W, -0.1, -D], hi: [W, 0, D] }, { lo: [-W, H, -D], hi: [W, H + 0.1, D] }, { lo: [-W, -0.1, -D - 0.1], hi: [W, H + 0.1, -D] },
+            { lo: [-W - 0.1, -0.1, -D - 0.1], hi: [-W, H + 0.1, D] }, { lo: [W, -0.1, -D - 0.1], hi: [W + 0.1, H + 0.1, D] },
+        ];
+        // Traced with all bounces: what the back wall gets 5 cm from the side one, of what its middle gets.
+        for (const [color, traced] of [[0.5, 0.713], [0.8, 0.866], [0.95, 0.963]] as const) {
+            const fill = `#${Math.round(255 * (1.055 * color ** (1 / 2.4) - 0.055)).toString(16).repeat(3)}`;
+            const px = await one.draw(shown(walls, { position: [0, 1.3, 5], target: [0, 1.3, -D], fov: 45 }, () => matt(fill)).light({ type: "ambient", intensity: 0.9 }).indirect({ reach: 1 }));
+            const at = (x: number) => {
+                const column = Math.floor(450 + (x * 450) / Math.tan(Math.PI / 8) / 7);
+                return [440, 445, 450, 455].reduce((sum, row) => sum + linear(px[(row * 900 + column) * 4]!), 0);
+            };
+            expect(Math.abs(at(0.05 - W) / at(0) - traced), `walls of ${color}`).toBeLessThan(0.04);
+        }
+        one.free();
+    });
+
+    it("lights what is around a glowing thing, also behind it", async () => {
+        const one = lab(N);
+        const room: Box[] = [{ lo: [-3, -0.1, -3], hi: [3, 0, 3] }, { lo: [-3, 0, -1.6], hi: [3, 3, -1.5] }];
+        const scene = (material: Material3D) => shown(room, { position: [1.2, 2.25, 5.64], target: [0, 0.6, 0], fov: 27 }, () => matt("#e7e7e7"))
+            .draw(new Graphics3D().box({ width: 1.6, height: 0.5, depth: 0.06, position: [0, 1.2, -1.4], material }));
+        for (const [name, bright, material] of [
+            ["glowing", 3, Mat.lit({ fill: "#000000", emission: "#ffffff", emissionStrength: 3 })],
+            ["unlit", 1, Mat.lit({ fill: "#ffffff", shading: "unlit" })],
+            ["shaded in WGSL", 1, Mat.shader("fn shade(in: SurfaceIn) -> vec4f { return vec4f(1.0); }")],
+        ] as const) {
+            const off = await one.draw(scene(material)), on = await one.draw(scene(material).indirect({ reach: 0.58 }));
+            let [sum, count] = [0, 0];
+            for (let i = 0; i < on.length; i += 4) if (off[i]! < 8 && on[i + 3]! > 0) { sum += linear(on[i]!); count++; }
+            // Traced, one bounce as far as that: 0.026 for the sign of three times white.
+            expect(sum / count, name).toBeGreaterThan((0.026 / 3) * bright * 0.5);
+        }
+        one.free();
+    });
+
+    it("leaves no loose squares of light around a small bulb", async () => {
+        const one = lab(480);
+        const boxes: Box[] = [{ lo: [-3, -0.1, -3], hi: [3, 0, 3] }, { lo: [-3, 0, -1.6], hi: [3, 3, -1.5] }];
+        const jump = async (indirect: boolean) => {
+            const seen: number[][] = [];
+            for (let step = 0; step < 12; step++) {
+                const turn = (78 + step * 0.1) * (Math.PI / 180);
+                const px = await one.draw(shown(boxes, { position: [5.77 * Math.cos(turn), 2.25, 5.77 * Math.sin(turn)], target: [0, 0.6, 0], fov: 27 })
+                    .draw(new Graphics3D().sphere({ radius: 0.04, position: [0, 0.6, -1.2], material: Mat.lit({ fill: "#000000", emission: "#ffcc88", emissionStrength: 40 }) }))
+                    .light({ type: "ambient", intensity: 0.05 }).indirect(indirect));
+                const squares = new Array<number>(3600).fill(0);
+                for (let y = 0; y < 480; y++) for (let x = 0; x < 480; x++) squares[(y >> 3) * 60 + (x >> 3)]! += px[(y * 480 + x) * 4]! / 64;
+                seen.push(squares);
+            }
+            let most = 0;
+            for (let k = 1; k < 11; k++) seen[k]!.forEach((v, i) => { most = Math.max(most, Math.abs(seen[k + 1]![i]! - 2 * v + seen[k - 1]![i]!)); });
+            return most;
+        };
+        expect(await jump(true)).toBeLessThan(2 * (await jump(false)));
+        one.free();
+    });
+
+    it("moves evenly from its own reach to a written one", async () => {
+        const one = lab(240);
+        const sums: number[] = [];
+        for (let k = 0; k <= 10; k++) {
+            const t = k / 10, moving = { reach: 0.3 * t, ownReach: 1 - t };
+            const px = await one.draw(all(shown(ON_A_PLANE, { position: [2, 2.5, 4], target: [0, 0.3, 0], fov: 40 })).indirect(moving));
+            sums.push(px.reduce((sum, v) => sum + v, 0));
+        }
+        const steps = sums.slice(1).map((v, k) => Math.abs(v - sums[k]!)).sort((a, b) => a - b);
+        expect(steps[9]!).toBeLessThan(2 * steps[4]!);
+        const own = await one.draw(all(shown(ON_A_PLANE, { position: [2, 2.5, 4], target: [0, 0.3, 0], fov: 40 })).indirect(true));
+        expect(own.reduce((sum, v) => sum + v, 0)).toBe(sums[0]);
         one.free();
     });
 
@@ -208,9 +318,35 @@ describe.skipIf(!adapter)("light from what stands near", { timeout: 120_000 }, (
         one.free();
     });
 
+    it("leaves the empty page beside a row of bars clean", async () => {
+        const one = lab(600, "#ffffff");
+        const bars = () => ["#4f8ef7", "#f7b84f", "#e2556b", "#4fc79a", "#9a6bf0"].reduce((g, fill, i) => g.box({
+            width: 0.6, height: 0.6 + 0.4 * i, depth: 0.6, position: [-1.8 + i * 0.8, 0.3 + 0.2 * i, 0], material: matt(fill),
+        }), new Graphics3D());
+        const scene = () => all(new Scene3D().perspective({ position: [2.25, 3.4, 6.18], target: [0, 1, 0], fov: 40 }).tone({ mapping: "none" })).ground(0).draw(bars()).indirect(true);
+        const still = await one.draw(scene()), sum = new Float64Array(still.length);
+        for (let i = 0; i < 32; i++) {
+            const turn = (n: number) => ((i + 0.5) * n) % 1;
+            const sample = { jitterX: 0, jitterY: 0, lensX: 0, lensY: 0, lightX: turn(0.7549) * 2 - 1, lightY: turn(0.5698) * 2 - 1 } as Subframe;
+            (await one.draw(scene(), {}, undefined, sample)).forEach((v, k) => { sum[k]! += v / 32; });
+        }
+        let [worst, over, page] = [0, 0, 0];
+        for (let i = 0; i < still.length; i += 4) {
+            if (Math.min(sum[i]!, sum[i + 1]!, sum[i + 2]!) < 254) continue;
+            const off = Math.abs(still[i]! - sum[i]!);
+            worst = Math.max(worst, off);
+            if (off > 2) over++;
+            page++;
+        }
+        expect(page).toBeGreaterThan(100_000);
+        expect(worst).toBeLessThanOrEqual(4);
+        expect(over / page).toBeLessThan(1e-4);
+        one.free();
+    });
+
     it("costs nothing where it is off, and gives back what it held", async () => {
         const one = lab(240);
-        const INDIRECT = ["r3d-wide", "r3d-gather", "r3d-even"];
+        const INDIRECT = ["r3d-wide", "r3d-far-sides", "r3d-gather", "r3d-even"];
         await one.draw(room().indirect(false));
         const bare = one.stats();
         expect(one.passes().filter((p) => INDIRECT.includes(p))).toEqual([]);
@@ -241,6 +377,21 @@ describe.skipIf(!adapter)("light from what stands near", { timeout: 120_000 }, (
         one.free();
     });
 
+    it("leaves dark what an occlusion picture hides, whatever stands near", async () => {
+        const one = lab(240);
+        const hides = picture(4, () => [0, 0, 0]);
+        // A wall of metal, and a bright board that stands out of it.
+        const scene = (indirect: boolean, occlusion?: typeof hides) => all(new Scene3D().perspective({ position: [0.6, 0.4, 5], target: [0, 0, 0], fov: 30 }).tone({ mapping: "none" }))
+            .indirect(indirect)
+            .draw(new Graphics3D().box({ width: 6, height: 4, depth: 0.2, position: [0, 0, -0.1], material: Mat.lit({ fill: "#d9b36a", metalness: 1, roughness: 0.6, maps: { occlusion } }) })
+                .box({ width: 4, height: 0.1, depth: 1, position: [0, 0, 0.5], material: Mat.lit({ fill: "#ffffff", shading: "unlit" }) }));
+        const above = (100 * 240 + 120) * 4;
+        const added = async (occlusion?: typeof hides) => (await one.draw(scene(true, occlusion)))[above]! - (await one.draw(scene(false, occlusion)))[above]!;
+        expect(await added()).toBeGreaterThan(20);
+        expect(Math.abs(await added(hides))).toBeLessThanOrEqual(1);
+        one.free();
+    });
+
     it("adds nothing to a mirror, which shows what stands on it", async () => {
         const one = lab(240);
         const scene = (indirect: boolean) => all(new Scene3D().perspective({ position: [0, 2, 5], target: [0, 0.4, 0], fov: 40 }).tone({ mapping: "none" }))
@@ -252,6 +403,18 @@ describe.skipIf(!adapter)("light from what stands near", { timeout: 120_000 }, (
         for (const x of [40, 60, 180, 200]) {
             const i = (150 * 240 + x) * 4;
             expect(Math.abs(on[i]! - off[i]!), `at ${x}`).toBeLessThanOrEqual(1);
+        }
+        one.free();
+    });
+
+    it("takes a floor of the scene's own for the ground, whether or not a light casts", async () => {
+        const one = lab(240, "#ffffff");
+        const scene = (ground: boolean, floor: number) => all(shown([{ lo: [-floor, -0.04, -floor], hi: [floor, 0, floor] }, { lo: [-0.9, 0, -0.9], hi: [0.9, 1, 0.9] }], { position: [0, 4, 7], target: [0, 0, 0], fov: 45 })).indirect({ reach: 2 }).ground(ground);
+        for (const shadows of [false, true]) {
+            const lit = (s: Scene3D) => one.draw(shadows ? s.shadows("medium").light({ type: "sun", intensity: 0.7, ...sunAt([2, 4, 1]), shadow: true }) : s);
+            expect(most(await lit(scene(true, 1)), await lit(scene(false, 1))), `shadows ${shadows}`).toBe(0);
+            // A plate that things stand out over is none.
+            expect(most(await lit(scene(true, 0.7)), await lit(scene(false, 0.7)))).toBeGreaterThan(10);
         }
         one.free();
     });

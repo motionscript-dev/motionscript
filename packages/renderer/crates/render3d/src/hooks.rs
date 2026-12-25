@@ -13,6 +13,7 @@ pub const MESH_WGSL: &str = concat!(
     include_str!("shaders/mesh/indirect.wgsl"),
     include_str!("shaders/mesh/reflection.wgsl"),
     include_str!("shaders/mesh/shadow.wgsl"),
+    include_str!("shaders/mesh/panel.wgsl"),
     include_str!("shaders/mesh/light.wgsl"),
     include_str!("shaders/mesh/tone.wgsl"),
     include_str!("shaders/mesh/layers.wgsl"),

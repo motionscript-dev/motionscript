@@ -25,7 +25,8 @@ struct LightU {
 struct ShadowU {
     // kind (0 a sun, 1 a cone, 2 all round), first layer, how many (a sun's: the finest first), filter (0 soft, 1 sharp, 2 few samples)
     info: vec4<f32>,
-    // the way to the sun, or where the lamp is
+    // the way to the sun, or where the lamp is; of a soft box, whose map is seen from there, how much of its width and height the
+    // map stands for: all in a preview, an export's sample a part
     at: vec4<f32>,
 };
 
@@ -35,8 +36,9 @@ struct ShadowLayerU {
     // texels of blur for the whole depth between what blocks the light and what it falls on; the sharpest filter's width
     // and the most a blur reaches, in texels; a texel's own width, for a lamp at a distance of one
     reach: vec4<f32>,
-    // how far from its middle a wider map begins to take over, and has; how much of this one there is (a panel's: which way it is
-    // longer, and one more than how many times); how deep a texel is wide
+    // how far from its middle a wider map begins to take over, and has; how much of this one there is; how deep a texel is wide. A soft
+    // box's: how many times its share of an export's samples lies around there, the level its map was drawn into, and whether
+    // something casts that is too far aside for it
     blend: vec4<f32>,
 };
 
@@ -70,8 +72,9 @@ struct FrameU {
     reflections: vec4<f32>,
     // what is painted under the scene (linear, over the exposure); w = how much of it there is
     under: vec4<f32>,
-    // the wide view (`prepass.wgsl`): how many texels it reaches past the picture to each side, x below 0 where there is
-    // none to read; how large the picture is in it, while it is drawn
+    // the wide view (`prepass.wgsl`): how many texels it reaches past the picture to each side, and how many a pixel is; x
+    // below 0 where there is none to read. While it is drawn: less that many and one, how many pixels a texel is, and how
+    // large the picture is in it
     wide: vec4<f32>,
     // from its texels to view space at a distance of one: scale, offset
     wide_rays: vec4<f32>,
@@ -160,6 +163,8 @@ const F_INDIRECT: u32 = 8388608u;
 const F_STRAIGHT: u32 = 16777216u;
 // Added to what is behind it, which it covers only as far as it is bright.
 const F_LIGHT: u32 = 67108864u;
+// Nobody can say how thick it is: it shuts nothing in.
+const F_OPEN: u32 = 134217728u;
 // Its pictures lie by metres on its surface.
 const F_METRES: u32 = 33554432u;
 
@@ -204,7 +209,7 @@ override COPIES: bool = false;
 @group(0) @binding(7) var depth_tex: texture_2d<f32>;
 @group(0) @binding(8) var sky_tex: texture_2d<f32>;
 @group(0) @binding(9) var sky_sampler: sampler;
-// The wide view at half size: `packed_shape`, then the indirect light there.
+// The wide view: `packed_shape`, then the indirect light there.
 @group(0) @binding(10) var wide_tex: texture_2d_array<f32>;
 @group(1) @binding(0) var<uniform> draw: DrawU;
 @group(2) @binding(0) var map_tex: texture_2d<f32>;

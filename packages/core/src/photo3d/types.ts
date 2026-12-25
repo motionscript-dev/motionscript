@@ -64,12 +64,17 @@ export type PhotoRelation3D =
     | { line: readonly string[] }
     | { plane: readonly string[] }
     /** Two points this far apart, in the model's units. */
-    | { distance: number; between: readonly [string, string] };
+    | { distance: number; between: readonly [string, string] }
+    /** The first is nearer the camera than the second, in that photo (or the only one). It tells a left from a right, which one photo's marks alone hardly do. */
+    | { nearer: readonly [string, string]; photo?: string };
+
+/** A relation, with only the names it is about, or that the photos are a turntable's. */
+export type PhotoSaying3D = PhotoRelation3D | "turntable";
 
 export interface PhotoSolveOptions3D {
     /** Cameras held level: no roll. */
     level?: boolean;
-    /** One camera with one lens took them all. */
+    /** One camera with one lens took them all. Of a photo that was cut, say `crop`. */
     sameLens?: boolean;
     /** One camera that stood still while the thing turned about an upright axis. Implies {@link sameLens}. */
     turntable?: boolean;
@@ -164,11 +169,18 @@ export interface PhotoSolution3D {
     swapped: { photo: string; names: [string, string] }[];
     /** The photo whose left and right look exchanged. The answer was solved with them exchanged back: of one photo, with every point's x turned round. */
     mirrored: string | null;
+    /**
+     * The photo that looks flipped left to right as a picture. Of two photos it can be either, so both are named. The answer
+     * was solved with the first of them flipped back: its camera is of the picture flipped, its marks are as they were given.
+     */
+    flipped: string[];
+    /** What was said and the photos speak against. The answer was solved without it. `or`: what could be the false one instead. */
+    leftOut: { said: PhotoSaying3D; or: PhotoSaying3D[] }[];
     /** Relations the answer does not keep, and by how much. */
     broken: { relation: PhotoRelation3D; by: number }[];
-    /** A clearly different answer that fits about as well. */
-    alternative: { cameras: { photo: string; orbit: number; elevation: number; fov: number }[]; error: number } | null;
-    /** The answer is too loose to build on: a view may be off by more than 8° (of several photos, against the others), or there is an {@link alternative}. */
+    /** A clearly different answer that fits about as well. `exchanged`: the one with left and right marked the other way round. */
+    alternative: { exchanged?: true; cameras: { photo: string; orbit: number; elevation: number; fov: number }[]; error: number } | null;
+    /** The answer is too loose to build on: a view may be off by more than 8° (of several photos, against the others), a camera came out under the floor, or there is an {@link alternative}. */
     unsure: boolean;
     /** What to doubt, in words. */
     warnings: string[];

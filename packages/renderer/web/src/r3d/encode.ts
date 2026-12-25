@@ -717,9 +717,12 @@ export function encodeScene3D(
     if (ground !== null) {
         w.f(ground !== "auto" ? ground : undefined);
     }
-    // v17: indirect light.
+    // v17: indirect light. v19: its reach, and how much of the renderer's own comes on top.
     w.u(indirect ? 1 : 0);
-    if (indirect) for (const v of [indirect.reach, indirect.strength, indirect.bounce]) w.f(v);
+    if (indirect) {
+        const { reach, ownReach = reach === undefined ? 1 : 0, strength, bounce } = indirect;
+        for (const v of [reach ?? 0, ownReach, strength, bounce]) w.f(v);
+    }
     // v5: volumetric fog, post.
     w.u(fog?.shader ? 1 : 0);
     if (fog?.shader) {

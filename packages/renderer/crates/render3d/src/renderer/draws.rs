@@ -39,6 +39,8 @@ pub(super) struct Item {
     pub(super) prepass: bool,
     /// In the wide view: the ground is too.
     pub(super) wide: bool,
+    /// There, and something with a far side.
+    pub(super) closed: bool,
     /// Leaves no depth, though a lens blur may have to go by it.
     pub(super) through: bool,
     /// Something an outline goes around.
@@ -270,7 +272,7 @@ impl Renderer3D {
         let (lo, hi) = boxed(own, &d.world);
         extent.inside = extent.inside.map(|(x, y)| (x.min(lo), y.max(hi)));
         placed.push(Placed { draw: scene.draws.len() - 1, geom, laid, instances: vec![d.world], own: Some(own), within: Some((lo, hi)), sure: true, lost: false, stops: Vec::new(), sky: false, spares: Vec::new() });
-        shadows::Body { lo, hi, casts: false, receives: true, spares: 0 }
+        shadows::Body { lo, hi, casts: false, receives: true, spares: 0, solid: false }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -314,6 +316,7 @@ impl Renderer3D {
                 marked: false,
                 prepass: false,
                 wide: false,
+                closed: false,
                 through: false,
                 solid: false,
             });
@@ -497,6 +500,10 @@ impl Renderer3D {
                 if wide {
                     flags |= F_INDIRECT;
                 }
+                let closed = wide && g.closed && d.kind == DrawKind::Mesh && !lines && m.side != Side::Back;
+                if !closed {
+                    flags |= F_OPEN;
+                }
                 if look.blend > 2 {
                     flags |= F_STRAIGHT;
                 }
@@ -549,6 +556,7 @@ impl Renderer3D {
                         marked: look.marked,
                         prepass: look.prepass,
                         wide,
+                        closed,
                         // A shadow is on nothing but the page, unless there is a picture behind the scene.
                         through: look.through && !(background && m.kind == MaterialKind::Shadow),
                         solid: !lines && m.kind != MaterialKind::Shadow && matches!(d.kind, DrawKind::Mesh | DrawKind::Sprite),

@@ -1,4 +1,4 @@
-//! Indirect light: the opaque scene at half size and a little past the picture's edges, and what each point of it sees of its
+//! Indirect light: the opaque scene at half size or less and a little past the picture's edges, and what each point of it sees of its
 //! surroundings and is lit by from what stands near, before anything is lit.
 
 use super::*;
@@ -16,6 +16,8 @@ pub(super) struct IndirectPasses {
 const REACH: f32 = 0.2;
 /// How thick things are taken to be, of the reach.
 const THICKNESS: f32 = 0.25;
+/// The largest wide view, in texels of the picture alone: half of 1080p. A larger picture's is no finer.
+const LARGEST: f32 = 960.0 * 540.0;
 /// How far the wide view goes on past the picture's edges, of its height.
 const MARGIN: f32 = 0.08;
 
@@ -23,8 +25,11 @@ const MARGIN: f32 = 0.08;
 #[derive(Clone, Copy)]
 pub(super) struct Indirect {
     reach: f32,
+    thickness: f32,
     strength: f32,
     pub(super) bounce: f32,
+    /// How many of the picture's pixels a texel is wide.
+    texel: f32,
     /// The wide view's texels, and how many of them lie past the picture to each side.
     pub(super) size: (u32, u32),
     margin: u32,
@@ -33,24 +38,33 @@ pub(super) struct Indirect {
 impl Indirect {
     /// `looks`: how far off the camera looks.
     pub(super) fn new(asked: &IndirectDesc, eye: &Eye, looks: f32, (w, h): (u32, u32)) -> Option<Indirect> {
-        if !(asked.strength > 0.0) || asked.reach <= 0.0 {
-            return None;
-        }
-        let high = 2.0 / eye.proj.y_axis.y.abs() * if eye.ortho { 1.0 } else { looks };
-        let margin = (h as f32 * 0.5 * MARGIN).ceil() as u32;
+        let (reach, own) = Self::reach(asked, eye, looks)?;
+        let (w, h) = (w as f32, h as f32);
+        let texel = (w * h / LARGEST).sqrt().max(2.0);
+        let margin = (h / texel * MARGIN).ceil() as u32;
         Some(Indirect {
-            reach: if asked.reach.is_nan() { high * REACH } else { asked.reach },
+            reach,
+            // A long look makes nothing thicker.
+            thickness: reach.min(own) * THICKNESS,
             strength: asked.strength,
             bounce: asked.bounce.max(0.0),
-            size: (w.div_ceil(2) + 2 * margin, h.div_ceil(2) + 2 * margin),
+            texel,
+            size: ((w / texel).ceil() as u32 + 2 * margin, (h / texel).ceil() as u32 + 2 * margin),
             margin,
         })
     }
 
-    /// How the picture's projection becomes the wide view's: (scale, offset). A texel is two by two of the picture's pixels.
+    /// How far off things are looked for, and how far the renderer would by itself; nothing where there is no indirect light.
+    pub(super) fn reach(asked: &IndirectDesc, eye: &Eye, looks: f32) -> Option<(f32, f32)> {
+        let own = 2.0 / eye.proj.y_axis.y.abs() * if eye.ortho { 1.0 } else { looks } * REACH;
+        let reach = asked.reach + asked.own_reach * own;
+        (asked.strength > 0.0 && reach > 0.0).then_some((reach, own))
+    }
+
+    /// How the picture's projection becomes the wide view's: (scale, offset).
     fn onto(&self, w: u32, h: u32) -> (Vec2, Vec2) {
         let size = Vec2::new(self.size.0 as f32, self.size.1 as f32);
-        let scale = Vec2::new(w as f32, h as f32) / (2.0 * size);
+        let scale = Vec2::new(w as f32, h as f32) / (self.texel * size);
         let offset = scale + 2.0 * self.margin as f32 / size - 1.0;
         (scale, Vec2::new(offset.x, -offset.y))
     }
@@ -66,10 +80,10 @@ impl Indirect {
             proj: mat(wide.proj),
             places: [-1.0, -1.0, -1.0, frame.places[3]],
             reflections: [0.0; 4],
-            wide: [-1.0, margin, scale.x, scale.y],
+            wide: [-1.0 - margin, self.texel, scale.x, scale.y],
             ..*frame
         };
-        frame.wide = [margin, margin, 1.0, 1.0];
+        frame.wide = [margin, 1.0 / self.texel, 1.0, 1.0];
         drawn
     }
 }
@@ -86,7 +100,7 @@ impl Eye {
 impl Shared3D {
     fn indirect(&self) -> &IndirectPasses {
         self.indirect.get_or_init(|| {
-            let l = layout(&self.device, "r3d-indirect", &[Some(Slot::Uniform), Some(Slot::Picture), Some(Slot::Picture), Some(Slot::Sampler)]);
+            let l = layout(&self.device, "r3d-indirect", &[Some(Slot::Uniform), Some(Slot::Picture), Some(Slot::Picture), Some(Slot::Sampler), Some(Slot::Texels)]);
             let m = module(&self.device, "r3d-indirect", include_str!("../shaders/indirect.wgsl"));
             let make = |entry, constants: &[(&str, f64)]| fullscreen(&self.device, &l, &m, entry, HDR_FORMAT, None, constants);
             let set = |bounce| [make("fs_gather", &[("BOUNCE", bounce)]), make("fs_even", &[("BOUNCE", bounce)]), make("fs_wider", &[])];
@@ -105,7 +119,7 @@ impl Renderer3D {
         let u = self.scratch.push(bytemuck::cast_slice(&[
             frame.wide_rays,
             [o.size.0 as f32, o.size.1 as f32, frame.camera[3], o.margin as f32],
-            [o.reach, o.reach * THICKNESS, o.strength, o.bounce],
+            [o.reach, o.thickness, o.strength, o.bounce],
             [x, y, (x + y).fract(), 0.0],
         ]));
         // What lies past the picture is looked at, not from: no further than evening out and the picture's own edge reach.
@@ -115,7 +129,7 @@ impl Renderer3D {
         let [shape, light, found] = &wide.layers;
         let [gather, even, wider] = &passes.pipelines[(o.bounce > 0.0) as usize];
         for (label, pipeline, from, into) in [("r3d-gather", gather, light, found), ("r3d-even", even, found, light), ("r3d-even", wider, light, found)] {
-            let bindings = [(0, u.binding()), (1, TextureView(shape)), (2, TextureView(from)), (3, Sampler(&self.shared.passes.linear))];
+            let bindings = [(0, u.binding()), (1, TextureView(shape)), (2, TextureView(from)), (3, Sampler(&self.shared.passes.linear)), (4, TextureView(&wide.far_sides))];
             cover_area(&self.device, encoder, label, into, false, &passes.layout, pipeline, &bindings, area);
         }
     }

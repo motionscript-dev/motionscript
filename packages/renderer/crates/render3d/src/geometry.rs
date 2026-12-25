@@ -128,6 +128,23 @@ impl MeshData {
         Some((lo, hi))
     }
 
+    /// Whether it shuts something in, as far as its faces tell: what they span to one side they span to the other.
+    pub fn closed(&self) -> bool {
+        let mut sum = Vec3::ZERO;
+        let mut all = 0.0;
+        let mut triangle = |t: [usize; 3]| {
+            let p = t.map(|i| Vec3::from(self.positions[i]));
+            let face = (p[1] - p[0]).cross(p[2] - p[0]);
+            sum += face;
+            all += face.length();
+        };
+        match &self.indices {
+            Some(ix) => ix.chunks_exact(3).for_each(|t| triangle([t[0] as usize, t[1] as usize, t[2] as usize])),
+            None => (0..self.positions.len() / 3).for_each(|t| triangle([t * 3, t * 3 + 1, t * 3 + 2])),
+        }
+        sum.length() < 1e-2 * all
+    }
+
     /// three's `computeBoundingSphere`: the box centre, and the farthest
     /// vertex from it.
     pub fn bounding_sphere(&self) -> (Vec3, f32) {
@@ -339,6 +356,16 @@ mod tests {
         let mut m = quad();
         assert_eq!(m.sound(), None);
         assert_eq!((m.positions, m.indices), (quad().positions, quad().indices));
+    }
+
+    #[test]
+    fn a_solid_is_closed_and_a_sheet_is_not() {
+        let mut m = quad();
+        assert!(!m.closed());
+        // With its back it is one of no thickness.
+        m.indices = Some(vec![0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2]);
+        assert!(m.closed());
+        assert!(!MeshData::default().closed());
     }
 
     #[test]

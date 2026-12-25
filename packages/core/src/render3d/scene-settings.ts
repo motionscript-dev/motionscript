@@ -94,11 +94,17 @@ export interface IndirectSettings3D {
     bounce?: number;
 }
 
+/** The same on its way between a reach that is written and the renderer's own, which only it can put in metres. */
+export interface MovingIndirect3D extends IndirectSettings3D {
+    /** How much of the renderer's own reach there is on top of `reach`. */
+    ownReach?: number;
+}
+
 /** Indirect light as written on a viewport: a switch, or its settings. */
 export type Indirect3D = boolean | IndirectSettings3D;
 
 /** Normalize a viewport's `indirect` prop. */
-export function resolveIndirect3D(value: Indirect3D | null | undefined): IndirectSettings3D | null {
+export function resolveIndirect3D(value: Indirect3D | null | undefined): MovingIndirect3D | null {
     if (value === undefined || value === null || value === false) return null;
     return value === true ? {} : value;
 }

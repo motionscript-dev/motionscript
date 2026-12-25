@@ -31,7 +31,7 @@ These are settings of the thing doing the rendering rather than objects in the s
 | `maxPixelRatio` | `number` | `2` | Ceiling on the 3D buffer's device-pixel ratio |
 | `antialias` | `boolean` | `true` | Multisample the 3D pass |
 | `shadows` | `boolean \| 'off' \| 'low' \| 'medium' \| 'high' \| { quality }` | `'medium'` | Shadows, at a quality. `true` is `'medium'` |
-| `indirect` | `boolean \| { strength, reach, bounce }` | `false` | Corners and creases darken, and things lend their colour to what is near them. See [Indirect light](./scene#indirect-light) |
+| `indirect` | `boolean \| { strength, reach, bounce }` | on | Corners and creases darken, and things lend their colour to what is near them. `false` for none, as with `tone: 'none'`. See [Indirect light](./scene#indirect-light) |
 | `tone` | `ToneMapping3D` | `'neutral'` | How HDR colour is compressed to what the screen shows. `'none'` for [exact colours](./scene#exact-colours) |
 | `exposure` | `number` | `0` | Brighter or darker before tone mapping, in stops: `1` is twice as bright |
 | `post` | `PostEffect3D \| PostEffect3D[]` | none | Passes over the 3D frame: `Post.bloom`, `Post.outline`, `Post.ssr` and `Post.shader`. See [Post effects](./scene#post-effects) |
@@ -55,7 +55,7 @@ The camera, the lights, the air and the sky are props of the viewport, so a scen
 | `target` | `Vector3Input` | origin | What the camera looks at and orbits |
 | `lights` | `StageLight3D[]` | empty | The lights, as a list of typed items |
 | `environment` | `StageEnvironment3D` | a product studio | The surroundings that light the scene and may show behind it: a photo studio, a panorama or a sky written in WGSL. Dims to a fill beside `lights`; `{ type: 'none' }` is none |
-| `ground` | `boolean \| number` | `true` | An unseen ground that shows only the shadows on it: at `0` or under what reaches lower at rest, at a height, or none |
+| `ground` | `boolean \| number` | `true` | An unseen ground that shows only the shadows on it: at `0` or under what reaches lower at rest, at a height, or none. A scene with a floor of its own under all that casts, of boxes or planes, has none |
 | `fog` | `StageFog3D` | `{ type: 'none' }` | The air: distance or thick fog, or a volume written in WGSL |
 
 [Scene setup](./scene) covers each of them. Four things to know:

@@ -36,7 +36,7 @@ function scene(on: boolean): CompositionDocument {
     return comp(
         [
             node("bg", "rect", { width: "fill", height: "fill", fill: "#101418" }),
-            node("view", "canvas3d", { shadows: "off",
+            node("view", "canvas3d", { shadows: "off", indirect: false,
                 width: "fill", height: "fill", fill: [], orbit: 90, elevation: 0, distance: 10, fov: 40,
                 lights: [{ type: "sun", intensity: 0.64, orbit: 120, elevation: 40 }], environment: { type: "studio" },
             }, null, 1),

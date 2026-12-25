@@ -233,6 +233,9 @@ impl Ahead {
                 if look.prepass && on(does::INDIRECT) {
                     let lit = on(does::BOUNCE);
                     out.extend(with(pipe).map(|pipe| Program::Draw(pipe.wide(lit))));
+                    if matches!(kind, DrawKind::Mesh) && !look.pipe.lines && *side != Side::Back {
+                        out.push(Program::Draw(pipe.far_sides()));
+                    }
                 }
                 if let Some(fades) = mirror.filter(|_| !own) {
                     out.extend(with(pipe).map(|pipe| Program::Draw(PipeKey { cw: true, reflections: fades, cuts: true, ..pipe })));

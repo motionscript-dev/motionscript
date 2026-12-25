@@ -57,7 +57,7 @@ export function readJson(file: string): Record<string, unknown> {
     }
     try {
         const json = JSON.parse(text) as unknown;
-        if (typeof json === 'object' && json !== null) return json as Record<string, unknown>;
+        if (typeof json === 'object' && json !== null && !Array.isArray(json)) return json as Record<string, unknown>;
     } catch (error) {
         throw new CliError(`${path.basename(file)} is not JSON: ${(error as Error).message}`, undefined, 'INVALID_FILE');
     }

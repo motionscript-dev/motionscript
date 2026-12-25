@@ -120,13 +120,21 @@ impl Lighting {
             let to_light = (l.position - l.target).normalize_or_zero();
             // A sampled frame moves the light across itself instead of blurring one sharp shadow.
             let soft = stage.filter == Filter::Soft;
+            let mut part = 0.0;
             let (kind, from, maps) = if matches!(l.kind, LightKind::Directional | LightKind::Studio) {
                 let spread = (l.size * 0.5).to_radians().clamp(0.0, 0.7);
                 let to_light = sample.sun(to_light, spread);
                 (0.0, to_light, if to_light == Vec3::ZERO { Vec::new() } else { shadows::sun(stage, i, to_light, if soft { spread } else { 0.0 }) })
             } else if l.kind == LightKind::Area {
-                let at = sample.panel(l.position, l.half_width, l.half_height);
-                let maps = shadows::panel(stage, i, at, if soft { [l.half_width, l.half_height] } else { [l.half_width, l.half_height].map(|v| v * 1e-6) }, to_light);
+                let walls = shadows::walls(stage, l.position, l.half_width, l.half_height);
+                let hidden = |p: Vec3| walls.iter().any(|w| w.dot(p.extend(1.0)) < 0.0);
+                let grid = (0..64).map(|k| l.position + l.half_width * ((k % 8) as f32 / 3.5 - 1.0) + l.half_height * ((k / 8) as f32 / 3.5 - 1.0));
+                if grid.filter(|p| hidden(*p)).count() > 24 {
+                    issues.push("much of a soft box is inside a wall or under the floor, which takes its light: move it out, or make it smaller".into());
+                }
+                let (at, dense) = sample.panel(l.position, l.half_width, l.half_height, hidden);
+                part = if soft { 1.0 } else { sample.part };
+                let maps = shadows::panel(stage, i, l, at, to_light, part, dense);
                 (1.0, at, maps)
             } else {
                 let cone = (l.kind == LightKind::Spot).then_some((to_light, l.angle));
@@ -143,7 +151,7 @@ impl Lighting {
                 without += 1;
                 continue;
             }
-            shadows[taken] = ShadowU { info: [kind, layers.len() as f32, maps.len() as f32, stage.filter as u32 as f32], from: v4(from, 0.0) };
+            shadows[taken] = ShadowU { info: [kind, layers.len() as f32, maps.len() as f32, stage.filter as u32 as f32], from: v4(from, part) };
             slots[i] = Some(taken);
             taken += 1;
             layers.extend(maps);

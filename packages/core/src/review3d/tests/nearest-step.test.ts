@@ -17,6 +17,15 @@ describe("nearestStep3D", () => {
         expect(nearestStep3D(kettle, at(9.5, 0, 0))).toEqual({ op: "cylinder", step: "body" });
     });
 
+    it("asks only the steps that have the material that shows", () => {
+        const cab = Solid.box({ width: 1, height: 1, depth: 1 }).named("cab");
+        const frame = Solid.box({ width: 1.02, height: 0.1, depth: 1.02, position: [0, 0.4, 0], part: "frame" }).named("rim");
+        const truck = cab.union(frame), spot = at(0.5, 0.47, 0);
+        expect(nearestStep3D(truck, spot, { name: "frame", names: ["frame"] })?.step).toBe("rim");
+        expect(nearestStep3D(truck, at(0.51, 0.4, 0), { name: undefined, names: ["frame"] })?.step).toBe("cab");
+        expect(nearestStep3D(truck, spot, { name: "glass", names: ["glass"] })).toEqual(nearestStep3D(truck, spot));
+    });
+
     it("tells what is cut out from what it is cut out of", () => {
         const wall = Solid.box({ width: 4, height: 3, depth: 0.2 }).named("wall").subtract(Solid.box({ width: 1, height: 2, depth: 1, position: [0, -0.5, 0] }).named("door"));
         expect(nearestStep3D(wall, at(0.5, 0, 0))?.step).toBe("door");

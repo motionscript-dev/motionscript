@@ -133,22 +133,26 @@ All but the sky also take `color` (white) and `temperature`, the white of a lamp
 * **A spot and a soft box are as strong as they say at their `target`**, however far away they stand and however large they are. A soft box twice as large is as bright there and softer. Nearer than the target they are brighter, farther away darker, by the square of the distance.
 * **A lamp is measured a metre away**, since it has no target. Multiply what you want it to light a thing to by the square of the distance in metres: a lamp two metres above a table needs `4` to light it to `1`, and one half a metre from a wall only `0.25`. Go by the nearest thing it shines on, or that burns white.
 * **Positions are points in the stage's space.** A sun has only a direction: it shines from where the camera would stand at its `orbit` and `elevation`, so the default sun comes from the direction of `[4, 6, 3]`.
-* **A soft box shows in what it lights** as a rectangle: crisp in polished metal, glass and lacquer, wide and soft as the surface gets rougher, a long strip down a bottle. Place it where you want to see it mirrored: what stands upright, seen a little from above, mirrors what is low, so for a bottle or a tin let the box reach down to the table (`position: [-0.75, 0.25, 0.35]`, `width: 0.5`, `height: 0.9` beside things 20 cm high). Nothing behind it is lit, and the camera doesn't see the panel itself: draw a plane with `emission` in its place where it should.
+* **A soft box shows in what it lights** as a rectangle: crisp in polished metal, glass and lacquer, wide and soft as the surface gets rougher, a long strip down a bottle. Place it where you want to see it mirrored: what stands upright, seen a little from above, mirrors what is low, so for a bottle or a tin let the box reach down to the table (`position: [-0.75, 0.25, 0.35]`, `width: 0.5`, `height: 0.9` beside things 20 cm high). Nothing behind it is lit, and what of it is inside a wall or under the floor sends nothing: where that is much of it, the scene reports an issue. The camera doesn't see the panel itself: draw a plane with `emission` in its place where it should.
 * **`size`** is how wide a light is, and softens [its shadow](#shadows). A soft box's is its `width` and `height`. `distance` ends a lamp's or a spot's light; `0` is never.
 
 **Unset, `lights` is empty** and the [studio](#environment) lights the scene. With lights of your own the studio gives way: it dims by as much as they light the subject, and is a fill of about a third beside lights that add up to `1` or more. So one key light is already enough, and a light that comes up from `0` brings no step. State an `intensity` on the environment to have it at that strength beside them, or `{ type: 'none' }` for none, where what no light reaches is black. Bare metal shows its surroundings and little else, so give it all of the studio: `environment: { type: 'studio', intensity: 1 }`.
 
 | Scene | A place to start |
 |---|---|
-| A product | Nothing: the studio is made for it. Or the three lights above, with the studio at `1` if it is metal or glass |
+| A product | Nothing: the studio is made for it. Or the three lights above |
+| Chrome, polished metal | `environment: { type: 'studio', intensity: 1 }`, and a tall `softBox` of `0.9` to one side and of `0.3` to the other. Metal shows only what is around it: two soft boxes alone, however large, leave it black |
+| Glass | Something bright behind it: a light wall or `fill`, or a plane with `emission` as wide as the picture. Glass is as dark as what is seen through it, and a soft box isn't seen, only the floor it lights. A tall `softBox` on each side then draws the edges |
 | A face | Nothing. For a face with a dark side, `environment: { type: 'studio', layout: 'portrait' }` and `exposure: 0.5` |
 | Outdoors | `lights: [{ type: 'sun', intensity: 0.9, temperature: 5000 }, { type: 'sky', sky: '#bcd6f5', ground: '#8a8072', intensity: 0.35 }]`, and `environment: { type: 'none' }` or a picture of a sky |
 | Dusk | `lights: [{ type: 'sky', sky: '#7f98cf', ground: '#5a4a44', intensity: 0.35 }, { type: 'sun', intensity: 0.25, elevation: 6, temperature: 2500 }]`, `environment: { type: 'none' }`, `exposure: 1`, `fill: '#3b4a70'`, a lamp at `2700` where one burns, and `post: [{ type: 'bloom', strength: 0.4 }]` |
 | Night | Dusk with the sky at `0.06`, the sun a moon (`intensity: 0.1`, `elevation: 40`, `temperature: 9000`) and `fill: '#0e1526'` |
-| A room by day | A `sun` of `2` through the window, and in the window a `softBox` of its size at `0.5` and `7500`, facing into the room, which is the light of the sky. A lamp that is on is `3000`, by its distance |
-| A room at night | A lamp at `3000`, by its distance, `environment: { type: 'studio', intensity: 0.15 }`, `exposure: 0.5` and the bloom of dusk |
+| A room by day | A `sun` of `2` through the window, and in the window a `softBox` of its size at `0.5` and `7500`, which is the light of the sky. Put it a few centimetres inside the wall, not in it, with its `target` straight across the room at the height of its `position`, so that it stands upright. A lamp that is on is `3000`, by its distance. `indirect: { reach: 1.5 }`, so that the walls light each other |
+| A room at night | A lamp at `3000`, by its distance, `environment: { type: 'studio', intensity: 0.15 }`, `exposure: 0.5`, `indirect: { reach: 1.5 }` and the bloom of dusk |
+| A statue in a niche, a carved wall | One `sun` from the side at `0.8`, and `indirect: { reach: 1 }`, or as far as the niche is deep |
+| A chart, a map, a diagram | `tone: 'none'`, which keeps colours as written and leaves indirect light out |
 
-Light doesn't bounce from wall to wall yet, so a room needs the fill that the studio or a soft box gives. A lamp lights nothing outside a closed lit mesh: give the bulb around it `emission`, which also makes it glow.
+Light comes back off things only as far as [`indirect`](#indirect-light) reaches, so a room still needs the fill that the studio or a soft box gives. A bulb takes both: a lamp in it for the light, which a closed lit mesh would keep in, and `emission` on it, which lets the lamp out and makes it glow.
 
 `lightTo` moves one light, by its place in the list (counting from `0`): only the `color`, `temperature`, `intensity`, `orbit`, `elevation`, `position`, `target`, `size`, `width` or `height` it is given move, each from where the light stands.
 
@@ -304,17 +308,17 @@ Canvas3D({ shadows: 'off' })
 | `'medium'` (the default) | 2048 | As soft as the light's `size` makes them | 21 MB |
 | `'high'` | 4096 | The same, with finer detail | 85 MB |
 
-A `sun`, a `lamp` and a `spot` cast unless they say `shadow: false`. Where they bring little light or none, the studio panel that lights the ground most casts too.
+A `sun`, a `lamp`, a `spot` and a `softBox` cast unless they say `shadow: false`. Where they bring little light, less than `0.25` in all, the studio panel that lights the ground most casts too.
 
 **`size` is how soft a shadow is.** A shadow is sharp where a thing touches the ground and softer the farther it falls, and a wider light softens it sooner. A sun's `size` is how wide it looks, in degrees: `0.53` is the real sun, `2` the default, and `10` a sun behind thin cloud. A lamp's or a spot's is the width of the bulb in metres (`0.1`). `0` keeps every edge sharp.
 
-There is nothing else to tune. A sun's map is fitted to what the shot's camera sees and everything that can cast into it, however far away, and a large scene gets up to three maps, finer near the camera. A lamp uses six maps and a spot one, or six when its `angle` is over 60.
+There is nothing else to tune. A sun's map is fitted to what the shot's camera sees and everything that can cast into it, however far away, and a large scene gets up to three maps, finer near the camera. A lamp uses six maps, a soft box one, and a spot one, or six when its `angle` is over 60.
 
 **Four lights can cast at once.** A light that states `shadow: true` comes before a [sky's sun](#a-skys-sun), which casts by default, and then the strongest come first, by their `intensity`. When more than four ask, the weakest cast none and the scene reports an issue.
 
 ### The ground
 
-A stage has a ground that cannot be seen: it shows the shadows that fall on it, and with [`indirect`](#indirect-light) the darkening under things, so things stand somewhere instead of hanging in front of the background. It lies at height `0`, or under what reaches lower while the clip has moved nothing yet. It stays there, so a ball that drops below it goes through it: give the ground a height then.
+A stage has a ground that cannot be seen: it shows the shadows that fall on it, and the darkening of [indirect light](#indirect-light) under things, so things stand somewhere instead of hanging in front of the background. It lies at height `0`, or under what reaches lower while the clip has moved nothing yet. It stays there, so a ball that drops below it goes through it: give the ground a height then.
 
 ```ts
 Canvas3D({ ground: -1.2 })    // at a height of your own
@@ -351,23 +355,26 @@ export const Crate = component3d({
 
 ## Indirect light
 
-Light from all around (the environment, a sky, an ambient light) falls evenly on everything by itself, which leaves corners, creases and the foot of a thing too bright. `indirect` lets what stands near keep that light off, and send back its own: a corner darkens, a cup sits on its table, and a red wall tints the floor beside it.
+Light from all around (the environment, a sky, an ambient light) falls evenly on everything by itself, which would leave corners, creases and the foot of a thing too bright. So a stage lets what stands near keep that light off, and send back its own: a corner darkens, a cup sits on its table, and a red wall tints the floor beside it. It does so unasked. `indirect` sets how much, or turns it off.
 
 ```ts
-Canvas3D({ indirect: true })
-Canvas3D({ indirect: { strength: 1.3, reach: 0.4 } })
-Canvas3D({ indirect: { bounce: 0 } })   // only the darkening, for a quarter less time
+Canvas3D({ indirect: { reach: 1.5 } })   // a room: its walls light each other
+Canvas3D({ indirect: { strength: 1.3 } })
+Canvas3D({ indirect: { bounce: 0 } })    // only the darkening
+Canvas3D({ indirect: false })
 ```
 
 | Field | Default | Description |
 |---|---|---|
 | `strength` | `1` | How dark a crease gets: `1` as it would be, `0` not at all |
 | `reach` | a fifth of what the picture is high at `target` | How far off a surface something still counts, in metres |
-| `bounce` | `1` | How much of the light on what stands near comes back off it, in its colour |
+| `bounce` | `1` | How much of the light on what stands near comes back off it, in its colour. What glows (`emission`, an unlit surface) lights what is near it as well |
 
-It is off unless you ask, since it takes time in every frame, much or little to see: a room, a product on a table or a carved surface gains most, and a chart nothing. `indirectTo` moves the three numbers.
+The default reach suits things on a table and a street alike. Raise it where walls are what you look at. `indirectTo` moves the three numbers.
 
-What a lamp or the sun sends is never dimmed: that is a [shadow's](#shadows) work. Reflections are: metal and gloss show what stands near them, roughly, in place of a sky they can't see. For a clear picture of the scene in a floor use [`mirror`](./materials#reflections) or `Post.ssr`. [The ground](#the-ground) shows the darkening too.
+It is off by itself with `tone: 'none'`, and where nothing in the scene takes real light: only [`toon` and `unlit`](./materials) surfaces, lines or points. Turn it off where a colour has to stay the same all over a surface that is lit, as in a diagram with a legend, and where a heavy scene has to play smoothly: it takes about a quarter of the time of a full room, and little of a few things on a ground.
+
+What a lamp or the sun sends is never dimmed: that is a [shadow's](#shadows) work. Reflections are: metal and gloss show what stands near them, roughly, in place of a sky they can't see. For a clear picture of the scene in a floor use [`mirror`](./materials#reflections) or `Post.ssr`. [The ground](#the-ground) shows the darkening too. Things more than 60 km from the camera get none of it: build a planet smaller.
 
 It sees what the picture shows and a little past its edges. What is hidden behind something else, or far outside, neither darkens nor tints. Light comes back once: it doesn't bounce on from there.
 

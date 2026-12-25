@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { cameraOrbit } from "@/attributes/render3d/orbit";
 import { solvePhotos3D } from "@/photo3d/photos";
-import { PhotoSolveError, type PhotoInput3D, type PhotoPoint3D, type PhotoSolution3D } from "@/photo3d/types";
+import { PhotoSolveError, type PhotoInput3D, type PhotoPoint3D, type PhotoRelation3D, type PhotoSolution3D } from "@/photo3d/types";
 import { awayFrom, cloud, creature, guess, HEIGHT, marked, median, random, shapeError, view, WIDTH, type Random, type Spot } from "./trials";
 
 const TRIALS = 60;
@@ -168,6 +168,28 @@ describe("solvePhotos3D", { timeout: 120_000 }, () => {
         expect(once.points.find((point) => point.name === "tag")!.marks[0].unchecked).toBe(true);
     });
 
+    it("blames the one mark that is far off, and neither a right one nor a word", () => {
+        for (const [i, name] of ["foot left", "foot right", "heel left", "top left"].entries()) {
+            const r = random(4000 + i), thing = creature(r);
+            const { input, points } = marked(r, thing, Object.fromEntries([0, 30, 45].map((azimuth, k) => ["abc"[k], view({ azimuth, elevation: 5, fov: 25, roll: 0, middle: [0, 0.4, 0] })])), { px: 2 });
+            const far = points.map((point) => (point.name !== name ? point : { ...point, pixels: { ...point.pixels, b: [point.pixels.b[0] - 350, point.pixels.b[1] - 300] as const } }));
+            const answer = solvePhotos3D({ ...input, points: far });
+            expect(answer.points.flatMap((point) => point.marks.filter((mark) => mark.wrong).map((mark) => `${point.name} in ${mark.photo}`))).toEqual([`${name} in b`]);
+            expect([answer.leftOut, answer.flipped]).toEqual([[], []]);
+        }
+    });
+
+    it("exchanges two marks of one photo back where the other three agree", () => {
+        for (const [i, [a, b]] of ([["heel left", "side right"], ["foot left", "heel right"], ["nose", "side left"]] as const).entries()) {
+            const r = random(4200 + i), { input, points } = marked(r, creature(r), around(r, 4), { px: 2 });
+            const at = (name: string) => points.find((point) => point.name === name)!.pixels["photo 1"];
+            const wrong = points.map((point) => (point.name !== a && point.name !== b ? point : { ...point, pixels: { ...point.pixels, "photo 1": at(point.name === a ? b : a) } }));
+            const answer = solvePhotos3D({ ...input, points: wrong });
+            expect(answer.swapped.map(({ photo, names }) => [photo, ...[...names].sort()])).toEqual([["photo 1", a, b]]);
+            expect(answer.points.some((point) => point.marks.some((mark) => mark.wrong)) || answer.leftOut.length > 0).toBe(false);
+        }
+    });
+
     it("uses upright edges, a level rim and the whole picture of a crop", () => {
         const r = random(41), photo = view({ azimuth: 40, elevation: 22, fov: 34, roll: 3, middle: [0, 0.4, 0] }), thing = creature(r);
         const guesses = guess(r, thing.spots, 0.08);
@@ -227,15 +249,121 @@ describe("solvePhotos3D", { timeout: 120_000 }, () => {
         expect(unsure).toBe(true);
     });
 
+    /** A turned thing, the marks a pixel or two off, as one that is marked by eye is. */
+    const turned = (seed: number, thing = creature(random(seed)), angles = [0, 30, 45, 60]) => {
+        const views = Object.fromEntries(angles.map((azimuth, i) => ["abcdef"[i], view({ azimuth, elevation: 9, fov: 25, middle: [0, 0.4, 0] })]));
+        return { thing, views, ...marked(random(seed + 1), thing, views, { px: 1.5 }) };
+    };
+    const worst = (views: ReturnType<typeof turned>["views"], { cameras }: PhotoSolution3D) => Math.max(...cameras.map((camera) => awayFrom(views[camera.photo], camera)));
+
+    it("takes a known lens from any of the photos that share it", () => {
+        const { input } = turned(71);
+        for (const known of ["a", "b", "d"]) {
+            const answer = solvePhotos3D({ ...input, turntable: true, photos: input.photos.map((photo) => (photo.name === known ? { ...photo, fov: 25 } : photo)) });
+            for (const { fov } of answer.cameras) expect(fov).toBeCloseTo(25, 3);
+        }
+        expect(code({ ...input, sameLens: true, photos: input.photos.map((photo, i) => ({ ...photo, fov: 25 + i })) })).toMatch(/INVALID_PHOTO/);
+    });
+
+    it("solves crops of a turntable, said to be crops or not", () => {
+        const { input, points, views } = turned(73), cut = { x: 210, y: 60, width: 640, height: 800 };
+        const over = points.map((point): PhotoPoint3D => ({ ...point, pixels: { ...point.pixels, c: [point.pixels.c[0] - cut.x, point.pixels.c[1] - cut.y] } }));
+        const solved = (crop: PhotoInput3D["photos"][number]["crop"]) => solvePhotos3D({ ...input, points: over, turntable: true, photos: input.photos.map((photo) => (photo.name === "c" ? { ...photo, width: cut.width, height: cut.height, crop } : photo)) });
+        expect(worst(views, solved({ width: WIDTH, height: HEIGHT, x: cut.x, y: cut.y }))).toBeLessThan(2);
+        for (const answer of [solved(true), solved(undefined)]) expect(worst(views, answer) < 5 || answer.unsure).toBe(true);
+        expect(warned(solved(undefined))).toMatch(/"c" .*another shape/);
+    });
+
+    it("names a false word instead of the marks that are right", () => {
+        const { input, thing, points, views } = turned(75), relations = thing.relations;
+        const lies: PhotoRelation3D[] = [{ ground: ["top left"] }, { level: ["foot left", "crown"] }, { above: ["foot left", "crown"] }, { mirrored: ["nose", "crown"] }];
+        for (const lie of lies) {
+            const answer = solvePhotos3D({ ...input, points, relations: [...relations, lie] });
+            expect(answer.leftOut.length, JSON.stringify(lie)).toBeGreaterThan(0);
+            expect([answer.leftOut[0].said, ...answer.leftOut[0].or]).toContainEqual(lie);
+            expect(answer.points.flatMap((point) => point.marks).filter((mark) => mark.wrong)).toEqual([]);
+            expect(worst(views, answer)).toBeLessThan(5);
+        }
+        expect(solvePhotos3D(input).leftOut).toEqual([]);
+    });
+
+    it("says that it was no turntable", () => {
+        const { input, views } = (() => {
+            const thing = creature(random(77)), views = Object.fromEntries([[0, 5], [40, 15], [80, 35], [120, 8]].map(([azimuth, elevation], i) => ["abcd"[i], view({ azimuth, elevation, fov: 30, middle: [0, 0.4, 0] })]));
+            return { views, ...marked(random(78), thing, views, { px: 1.5 }) };
+        })();
+        const answer = solvePhotos3D({ ...input, turntable: true });
+        expect(answer.leftOut[0]?.said).toBe("turntable");
+        expect(worst(views, answer)).toBeLessThan(5);
+    });
+
+    it("flips a photo back that was flipped as a picture, and names it", () => {
+        const { input, points, views } = turned(81, cloud(random(81), 12));
+        for (const name of ["a", "c"]) {
+            const over = points.map((point): PhotoPoint3D => ({ ...point, pixels: { ...point.pixels, [name]: [WIDTH - point.pixels[name][0], point.pixels[name][1]] } }));
+            const answer = solvePhotos3D({ ...input, points: over, turntable: true });
+            expect(answer.flipped).toEqual([name]);
+            // Marks and errors are told in the picture as it was given.
+            expect(answer.cameras.every((camera) => camera.error.mean < 5)).toBe(true);
+            expect(shapeError({ spots: Object.fromEntries(points.map(({ name: spot }, i) => [spot, Object.values(cloud(random(81), 12).spots)[i]])), relations: [] }, answer)).toBeLessThan(0.05);
+        }
+        expect(worst(views, solvePhotos3D({ ...input, turntable: true }))).toBeLessThan(180);
+        expect(solvePhotos3D({ ...input, turntable: true }).flipped).toEqual([]);
+    });
+
+    it("is unsure of a camera under the floor, and offers the other way round", () => {
+        let under = 0, offered = 0, right = 0, settled = 0;
+        for (let i = 0; i < 40; i++) {
+            const r = random(1500 + i), thing = creature(r), photo = view({ azimuth: r.next() * 360, elevation: 12 + r.next() * 15, fov: 25 + r.next() * 20, middle: [0, 0.4, 0] });
+            const { input, points } = marked(r, thing, { photo }, { px: 2, guesses: guess(r, thing.spots, 0.06) });
+            const twin = (name: string) => (name.endsWith("left") ? name.replace("left", "right") : name.replace("right", "left"));
+            const exchanged = { ...input, points: points.map((point) => ({ ...point, pixels: points.find((p) => p.name === twin(point.name))?.pixels ?? point.pixels })) };
+            const answer = solvePhotos3D(exchanged);
+            if (answer.cameras[0].stage.elevation > -2) continue;
+            under++;
+            expect(answer.unsure).toBe(true);
+            if (!answer.alternative?.exchanged) continue;
+            offered++;
+            const [there] = answer.alternative.cameras;
+            if (Math.abs(there.elevation - photo.elevation) < 12) right++;
+            // What the photo shows of one pair settles it: the names as they were given, so the other of the two.
+            const far = (name: string) => Math.hypot(...thing.spots[twin(name)].map((v, k) => v - photo.matrix[12 + k]));
+            const pairs = [["foot left", "foot right"], ["foot left", "heel left"]].map((pair) => pair.sort((a, b) => far(a) - far(b)) as [string, string]);
+            const [nearer] = pairs.sort(([a, b], [c, d]) => far(d) - far(c) - far(b) + far(a));
+            if (solvePhotos3D({ ...exchanged, relations: [...thing.relations, { nearer }] }).cameras[0].stage.elevation > 0) settled++;
+        }
+        expect(under).toBeGreaterThan(2);
+        expect(offered).toBeGreaterThanOrEqual(under - 1);
+        expect(right).toBeGreaterThanOrEqual(offered - 1);
+        expect(settled).toBeGreaterThanOrEqual(offered - 1);
+    });
+
+    it("takes which of two is nearer", () => {
+        const r = random(1601), thing = creature(r), photo = view({ azimuth: 35, elevation: 20, fov: 30, middle: [0, 0.4, 0] }), { input } = marked(r, thing, { photo }, { px: 1.5 });
+        const nearer: PhotoRelation3D = { nearer: ["foot right", "foot left"] };
+        const answer = solvePhotos3D({ ...input, relations: [...thing.relations, nearer] });
+        expect(answer.leftOut).toEqual([]);
+        expect(awayFrom(photo, answer.cameras[0])).toBeLessThan(answer.cameras[0].within.direction!);
+        expect(code({ ...input, relations: [{ nearer: ["foot right", "tail"] }] })).toMatch(/INVALID_RELATION .*"tail"/);
+    });
+
+    it("advises two photos to become three, or to say how they were taken", () => {
+        const { input } = turned(91, cloud(random(91)), [0, 25]);
+        const { improve } = solvePhotos3D(input);
+        expect(improve[0]).toMatch(/third photo/);
+        expect(improve.join("\n")).toMatch(/turntable/);
+    });
+
     it("refuses what cannot be right, by name", () => {
         const points = ([[-0.5, 0, 0], [0.5, 0, 0], [0, 1, 0], [0, 0.5, 0.5]] as Spot[]).map((at, i): PhotoPoint3D => ({ name: `p${i}`, at, pixels: { a: [100 + i * 50, 100 + (i % 3) * 60] } }));
         const photos = [{ name: "a", width: 400, height: 300 }];
         expect(code({ photos, points: [...points, { name: "ear", pixels: { a: [4000, 100] } }] })).toMatch(/INVALID_POINT "ear" is marked at 4000, 100, outside photo "a", which is 400 x 300/);
+        expect(code({ photos: Array.from({ length: 7 }, (_, i) => ({ ...photos[0], name: `${i}` })), points })).toMatch(/INVALID_PHOTO There are 7 photos, and 6 are the most/);
         expect(code({ photos, points: points.slice(0, 3) })).toMatch(/TOO_FEW_POINTS/);
         expect(code({ photos, points: points.map(({ name, pixels }) => ({ name, pixels })) })).toMatch(/TOO_FEW_POINTS One photo says nothing of depth/);
         expect(code({ photos, points, relations: [{ mirrored: ["p0", "tail"] }] })).toMatch(/INVALID_RELATION .*"tail"/);
         expect(code({ photos, points, relations: [{ beside: ["p0", "p1"] } as never] })).toMatch(/INVALID_RELATION .*is no relation/);
         expect(code({ photos, points: [0, 1, 2, 3, 4].map((x) => ({ name: `q${x}`, at: [x, x, 0], pixels: { a: [x * 10, x * 10] } })) })).toMatch(/POINTS_ON_A_LINE/);
-        expect(code({ photos: [...photos, { name: "b", width: 400, height: 300 }], points })).toMatch(/TOO_FEW_POINTS Photo "b" shows 0/);
+        expect(code({ photos: [...photos, { name: "b", width: 400, height: 300 }], points })).toMatch(/TOO_FEW_POINTS No point is marked in photo "b"/);
     });
 });

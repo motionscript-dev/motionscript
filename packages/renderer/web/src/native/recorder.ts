@@ -6,7 +6,7 @@
 import { validate_shader } from "../../pkg/ms_renderer.js";
 
 export const STREAM_MAGIC = 0x3158_534d; // "MSX1"
-export const STREAM_VERSION = 2;
+export const STREAM_VERSION = 3;
 
 export const REC = {
     BEGIN: 1, APPLY: 2, FONT: 3, IMAGE: 4, SURFACE: 5, SCENE3D: 6, SCENE3D_BIND: 7, SCENE3D_PIXELS: 8,
@@ -206,8 +206,8 @@ export class RecordingRenderer {
         this.out.record(REC.SCENE3D_ENV, [scene, id, width, height], half);
     }
 
-    scene3d_sample(id: number, active: boolean, jx: number, jy: number, lx: number, ly: number, gx: number, gy: number) {
-        this.out.record(REC.SCENE3D_SAMPLE, [id, active ? 1 : 0, bits(jx), bits(jy), bits(lx), bits(ly), bits(gx), bits(gy)]);
+    scene3d_sample(id: number, active: boolean, jx: number, jy: number, lx: number, ly: number, gx: number, gy: number, part: number) {
+        this.out.record(REC.SCENE3D_SAMPLE, [id, active ? 1 : 0, bits(jx), bits(jy), bits(lx), bits(ly), bits(gx), bits(gy), bits(part)]);
     }
 
     /** The host decides whether its target fits; one that doesn't draws each frame's last sample. */

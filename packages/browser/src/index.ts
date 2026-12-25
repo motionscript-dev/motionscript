@@ -54,9 +54,9 @@ export type {
 // A 3D stage of a still renderer's frame, drawn from any side: what the review sheet and the comparison with a photo are made on.
 export { withStage3D, type WithStage3DOptions } from "./stage3d";
 export {
-    checkCompareOptions3D, compareStage3D, describePhotos3D, givenCamera3D, reviewStage3D, solveStagePhotos3D, Stage3DError,
-    type CameraMove3D, type GivenCamera3D, type PartDifference3D, type PictureSize3D, type Region3D, type Stage3D, type StageCompareOptions3D, type StageComparison3D, type StageMask3D, type StagePhoto3D, type StagePhotoComparison3D, type StagePhotoEntry3D, type StagePhotoOptions3D, type StagePhotoSolution3D,
-    type StagePicture3D, type StageRender3D, type StageReview3D, type StageReviewOptions3D,
+    checkCompareOptions3D, closeUp, compareStage3D, describePhotos3D, givenCamera3D, photoMarks3D, reviewStage3D, solveStagePhotos3D, Stage3DError,
+    type CameraMove3D, type CloseUp, type CloseUpOptions, type GivenCamera3D, type PartDifference3D, type PictureSize3D, type Region3D, type Stage3D, type StageCompareOptions3D, type StageComparison3D, type StageMask3D, type StagePhoto3D, type StagePhotoComparison3D, type StagePhotoEntry3D, type StagePhotoOptions3D, type StagePhotoSolution3D,
+    type StagePicture3D, type StageRender3D, type StageReview3D, type StageReviewOptions3D, type WholeDifference3D,
 } from "@motionscript/runtime";
 export { WebAudioSink as WebAudioPlayer } from "./audio/player";
 // The page's audio for runtime's `mixAudio`. Also on the `@motionscript/browser/audio` subpath, which is the import to
