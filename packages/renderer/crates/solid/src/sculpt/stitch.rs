@@ -256,7 +256,7 @@ const SAMPLES: u64 = 5_500;
 
 /// Of all that a block is made from. Of a group that is what is near of it, not all that it holds.
 fn key(acts: &[Act], list: &List, h: &mut Fnv) {
-    h.word(list.solid as u32);
+    h.word(list.solid.map_or(0, |p| p as u32 + 1));
     h.word(list.live.len() as u32);
     h.number(list.steep);
     for Live { act, range, inner, .. } in &list.live {

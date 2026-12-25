@@ -289,7 +289,12 @@ impl Placer<'_> {
             Said::Flatten { .. } => 0.2,
             _ => 0.1,
         };
-        let size = wide * soft * (0.2 / steep.max(1e-9).sqrt()).clamp(0.25, 0.5);
+        // A swelling or a dent bends most at its rim, by how steep it is; a furrow has its edge at the bottom.
+        let share = match &e.what {
+            Said::Inflate { .. } => (0.06 / steep.max(1e-9)).clamp(0.2, 0.5),
+            _ => (0.2 / steep.max(1e-9).sqrt()).clamp(0.25, 0.5),
+        };
+        let size = wide * soft * share;
         // Below a quarter only to be whole: nobody sees more of it without going close.
         let size = size.max((self.cell / 4.0).min(wide * soft / 2.0));
         self.level(size).unwrap_or_else(|| {
@@ -564,7 +569,14 @@ impl Placer<'_> {
             }
         };
         h.word(level as u32);
-        Ok(Some(Act { what, part, hash: h.0, own: own_hash.unwrap_or(h.0), edit: self.now as u32, level, around }))
+        let seam = match (&e.what, &what) {
+            // To a whole power of two, so that not every change in a group is one of all of it.
+            (Said::Solid { solid, .. }, What::Form { .. } | What::Group { .. }) => f64::from_bits((self.reach_of(solid, &e.place) / 4.0).to_bits() & !((1 << 52) - 1)),
+            _ => 0.0,
+        };
+        h.number(seam);
+        let own = own_hash.map_or(h.0, |own| on(own, seam.to_bits() as u128));
+        Ok(Some(Act { what, part, hash: h.0, own, edit: self.now as u32, level, around, seam }))
     }
 
     /// The level at which something so thin is still whole. Says so if there is none.

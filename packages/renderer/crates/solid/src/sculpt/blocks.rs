@@ -553,7 +553,7 @@ fn tried(acts: &[Act], list: &List, grid: &Grid, lo: I3, level: u8, finer: Finer
         acts: Acts(acts),
         lists: vec![list.clone(); 8],
         stages: Stages::default(),
-        val: vec![Val { d: 0.0, g: [0.0; 3], part: 0 }; CORNERS],
+        val: vec![Val { d: 0.0, g: [0.0; 3], way: [0.0; 3], part: 0 }; CORNERS],
         known: vec![false; CORNERS],
         lo: grid.at(lo),
         size,

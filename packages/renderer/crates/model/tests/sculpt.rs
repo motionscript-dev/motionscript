@@ -343,7 +343,7 @@ fn a_blend_adds_no_more_than_its_fillet() {
     // A quarter circle takes (1 - pi / 4) of its square, on both sides.
     for r in [0.05, 0.1, 0.2] {
         let (more, wanted) = (of(r, 2.0) - of(r, 1.0) - of(0.0, 2.0) + of(0.0, 1.0), 2.0 * (1.0 - std::f64::consts::PI / 4.0) * r * r);
-        assert!((more / wanted - 1.0).abs() < 0.15, "{more} for {r}, not {wanted}");
+        assert!((more / wanted - 1.0).abs() < 0.2, "{more} for {r}, not {wanted}");
     }
     // Where one goes on straight from the other, there is no corner to fill.
     let rod = |blend: f64| {

@@ -90,16 +90,14 @@ fn cuboid(p: D3, half: D3, round: f64) -> Far {
 }
 
 /// To rings in the plane, where one inside another is a hole.
-fn rings<'a>(p: D2, all: impl Iterator<Item = &'a [D2]> + Clone) -> (f64, D2) {
+fn rings(p: D2, all: &[Vec<D2>]) -> (f64, D2) {
     let (mut best, mut way, mut inside) = (f64::MAX, [0.0, 1.0], false);
     let mut on = None;
-    for ring in all.clone() {
+    for ring in all {
         let mut a = ring[ring.len() - 1];
         for &b in ring {
             let (e, w) = ([a[0] - b[0], a[1] - b[1]], [p[0] - b[0], p[1] - b[1]]);
-            let long = e[0] * e[0] + e[1] * e[1];
-            let t = if long > 0.0 { ((w[0] * e[0] + w[1] * e[1]) / long).clamp(0.0, 1.0) } else { 0.0 };
-            let v = [w[0] - e[0] * t, w[1] - e[1] * t];
+            let (v, long) = to_side(e, w);
             let d = v[0] * v[0] + v[1] * v[1];
             if d < best {
                 (best, way) = (d, v);
@@ -117,6 +115,41 @@ fn rings<'a>(p: D2, all: impl Iterator<Item = &'a [D2]> + Clone) -> (f64, D2) {
     let l = (way[0] * way[0] + way[1] * way[1]).sqrt().max(f64::MIN_POSITIVE);
     let s = if inside { -1.0 } else { 1.0 };
     (best.sqrt() * s, [way[0] / l * s, way[1] / l * s])
+}
+
+/// The way there from the nearest place on a side that goes along `e`, and how long that is, squared.
+#[inline(always)]
+fn to_side(e: D2, w: D2) -> (D2, f64) {
+    let long = e[0] * e[0] + e[1] * e[1];
+    let t = if long > 0.0 { ((w[0] * e[0] + w[1] * e[1]) / long).clamp(0.0, 1.0) } else { 0.0 };
+    ([w[0] - e[0] * t, w[1] - e[1] * t], long)
+}
+
+/// Which way out of rings it is, by all their sides that are nearly as near as the nearest.
+fn ring_faces(p: D2, all: &[Vec<D2>], turn: f64, (d, n): (f64, D2)) -> D2 {
+    let s = if d < 0.0 { -1.0 } else { 1.0 };
+    let (mut sum, mut share) = ([0.0; 2], 0.0);
+    let most = d.abs() + turn;
+    for ring in all {
+        let mut a = ring[ring.len() - 1];
+        for &b in ring {
+            let (v, long) = to_side([a[0] - b[0], a[1] - b[1]], [p[0] - b[0], p[1] - b[1]]);
+            a = b;
+            let far = v[0] * v[0] + v[1] * v[1];
+            if far > most * most {
+                continue;
+            }
+            let far = far.sqrt();
+            let by = 1.0 - (far - d.abs()) / turn;
+            if by > 0.0 && far > 1e-8 * long.sqrt() {
+                // On the outline itself only the side it is on has a say, as there the others turn around.
+                let by = by * by * d.abs() / far;
+                sum = [sum[0] + v[0] / far * s * by, sum[1] + v[1] / far * s * by];
+                share += by;
+            }
+        }
+    }
+    if share > 1e-9 { [sum[0] / share, sum[1] / share] } else { n }
 }
 
 /// What there is to know about the nearest place on a line.
@@ -328,13 +361,45 @@ impl Line {
                 best = if f < best.0 { (f, i, t) } else { best };
             }
         }
-        let piece = &self.pieces[from as usize + best.1];
-        let t = best.2;
+        self.about(p, from as usize + best.1, best.2)
+    }
+
+    /// Of that place on it.
+    fn about(&self, p: D3, i: usize, t: f64) -> Near {
+        let piece = &self.pieces[i];
         let away = sub(p, piece.at(t));
         let along = piece.along(t);
         // Past an end it stays as wide as it is there.
         let grows = |k: usize| if t > 0.0 && t < 1.0 { mul(along, (piece.b[k] + 2.0 * t * piece.c[k]) / dot(along, along).max(1e-300)) } else { [0.0; 3] };
-        Near { away, long: len(away), radius: piece.wide(t, 3), widens: grows(3), thickens: grows(4), thickness: piece.wide(t, 4), along, at: (from as usize + best.1, t) }
+        Near { away, long: len(away), radius: piece.wide(t, 3), widens: grows(3), thickens: grows(4), thickness: piece.wide(t, 4), along, at: (i, t) }
+    }
+
+    /// How far apart two of its places are at most, on both sides of a bend, that share in which way it faces. 0 if
+    /// it hardly bends.
+    pub fn turn(&self) -> f64 {
+        let ways: Vec<D3> = self.pieces.iter().flat_map(|q| [0.0, 1.0].map(|t| unit_or(q.along(t), [0.0; 3]))).collect();
+        let bend: f64 = ways.windows(2).map(|w| len(sub(w[1], w[0]))).sum();
+        if bend > 1.5 { 0.25 * self.most_radius() } else { 0.0 }
+    }
+
+    /// Which way it faces, by all its places that are nearly as near as the nearest: inside of a bend that one leaps
+    /// from one side to the other.
+    pub fn faces(&self, p: D3, (from, to): (u16, u16), best: &Near, n: D3, side: usize, turn: f64) -> D3 {
+        let least = best.long - best.radius;
+        let (mut sum, mut all) = (n, 1.0);
+        for i in (from as usize..to as usize).filter(|i| *i != best.at.0) {
+            let (low, guess) = self.pieces[i].least(p);
+            if low >= least + turn {
+                continue;
+            }
+            let (f, t) = self.pieces[i].nearest(p, guess);
+            let w = (1.0 - (f - least).max(0.0) / turn).max(0.0);
+            if w > 0.0 {
+                sum = add(sum, mul(self.far(&self.about(p, i, t), side).1, w * w));
+                all += w * w;
+            }
+        }
+        mul(sum, 1.0 / all)
     }
 
     /// `side` 1 is the mirror image.
@@ -417,7 +482,13 @@ impl Form {
 
     /// With edges at least so round, for those that have a formula for it. It is nowhere more than 0.75 of that farther.
     pub fn eased(&self, p: D3, soft: f64) -> Far {
-        match self {
+        self.ringed(p, soft).0
+    }
+
+    /// And how far its outline is, which `faces` asks for.
+    pub fn ringed(&self, p: D3, soft: f64) -> (Far, (f64, D2)) {
+        let mut outline = (0.0, [0.0; 2]);
+        let far = match self {
             Form::Ball(r) => ellipsoid(p, *r),
             Form::Box(half, round) => cuboid(p, *half, round.max(soft.min(half[0]).min(half[1]).min(half[2]))),
             Form::Torus(radius, thick) => {
@@ -429,27 +500,81 @@ impl Form {
             }
             Form::Turned(points, grown) => {
                 let out = (p[0] * p[0] + p[2] * p[2]).sqrt();
-                let (d, n) = rings([out, p[1]], std::iter::once(&points[..]));
+                outline = rings([out, p[1]], std::slice::from_ref(points));
+                let (d, n) = outline;
                 let k = if out > 0.0 { n[0] / out } else { 0.0 };
                 (d - grown, [p[0] * k, n[1], p[2] * k])
             }
             Form::Flat { rings: all, half, round } => {
                 let round = [round[0].max(soft), round[1].max(soft.min(*half))];
-                let (d, n) = rings([p[0], p[1]], all.iter().map(|r| &r[..]));
+                outline = rings([p[0], p[1]], all);
+                let (d, n) = outline;
                 let sign = if p[2] < 0.0 { -1.0 } else { 1.0 };
                 let (x, z) = (d + round[0], p[2].abs() - (half - round[1]));
                 if round[0] > 0.0 && x > 0.0 && z > 0.0 {
                     let (d, m) = ellipsoid([x, z, 0.0], [round[0], round[1], round[0]]);
-                    return (d, [n[0] * m[0], n[1] * m[0], sign * m[1]]);
+                    return ((d, [n[0] * m[0], n[1] * m[0], sign * m[1]]), outline);
                 }
                 let z = p[2].abs() - half;
                 if d > 0.0 && z > 0.0 {
                     let l = (d * d + z * z).sqrt();
-                    return (l, [n[0] * d / l, n[1] * d / l, sign * z / l]);
+                    return ((l, [n[0] * d / l, n[1] * d / l, sign * z / l]), outline);
                 }
                 if d > z { (d, [n[0], n[1], 0.0]) } else { (z, [0.0, 0.0, sign]) }
             }
             Form::Line(l) => l.far(&l.nearest(p, l.all()), 0),
+        };
+        (far, outline)
+    }
+
+    /// Which way it faces as seen from there, without a leap: where two of its sides are as near, both have a say.
+    /// `turn` is by how much nearer one is that is alone.
+    pub fn faces(&self, p: D3, soft: f64, turn: f64, n: D3, outline: (f64, D2)) -> D3 {
+        let sign = p.map(|v| if v < 0.0 { -1.0 } else { 1.0 });
+        // So that nothing leaps across the middle either.
+        let from_middle = |out: f64| (out / turn).min(1.0);
+        match self {
+            Form::Box(half, round) => {
+                let round = round.max(soft.min(half[0]).min(half[1]).min(half[2]));
+                let deep: D3 = std::array::from_fn(|i| half[i] - round - p[i].abs());
+                if deep[0].min(deep[1]).min(deep[2]) <= 0.0 {
+                    return n;
+                }
+                let w = deep.map(|a| 1.0 / (a * a));
+                std::array::from_fn(|i| sign[i] * from_middle(p[i].abs()) * w[i] / (w[0] + w[1] + w[2]))
+            }
+            Form::Torus(..) => {
+                let k = from_middle((p[0] * p[0] + p[1] * p[1]).sqrt());
+                [n[0] * k, n[1] * k, n[2]]
+            }
+            Form::Turned(points, _) => {
+                let out = (p[0] * p[0] + p[2] * p[2]).sqrt();
+                let m = ring_faces([out, p[1]], std::slice::from_ref(points), turn, outline);
+                let k = if out > 0.0 { m[0] / out * from_middle(out) } else { 0.0 };
+                [p[0] * k, m[1], p[2] * k]
+            }
+            Form::Flat { rings: all, half, round } => {
+                let round = [round[0].max(soft), round[1].max(soft.min(*half))];
+                let m = ring_faces([p[0], p[1]], all, turn, outline);
+                let (x, z) = (outline.0 + round[0], p[2].abs() - (half - round[1]));
+                // How much of it is up or down, and how much is across.
+                let (up, across) = match (x > 0.0, z > 0.0) {
+                    (true, true) => {
+                        // As on the rim itself: inside of one that isn't round the nearest place leaps.
+                        let [a, b] = if round[0] > 0.0 { [x / (round[0] * round[0]), z / (round[1] * round[1]).max(1e-300)] } else { [x, z] };
+                        let l = (a * a + b * b).sqrt();
+                        (b / l, a / l)
+                    }
+                    (true, false) => (0.0, 1.0),
+                    (false, true) => (1.0, 0.0),
+                    _ => {
+                        let (a, b) = (x * x, z * z);
+                        (a / (a + b).max(1e-300), b / (a + b).max(1e-300))
+                    }
+                };
+                [m[0] * across, m[1] * across, sign[2] * up * from_middle(p[2].abs())]
+            }
+            _ => n,
         }
     }
 
