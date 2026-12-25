@@ -817,6 +817,52 @@ fn a_bevel_carries_the_uvs_of_a_side_that_is_one_triangle() {
     }
 }
 
+/// Where a round side closes, its UVs start again. A bevel's must run up to that place from both sides.
+#[test]
+fn a_bevel_runs_up_to_a_seam() {
+    let mut told = Vec::new();
+    for n in [8, 12, 24, 33, 48, 96, 256, 1024] {
+        let shapes = [
+            ("cylinder", format!(r#"{{"op":"cylinder","radius":0.21,"height":0.26,"segments":[{n},1],"faces":{{"side":"wall"}}}}"#), ""),
+            ("rows", format!(r#"{{"op":"cylinder","radius":0.21,"height":0.26,"segments":[{n},9],"faces":{{"side":"wall"}}}}"#), ""),
+            ("cone", format!(r#"{{"op":"cylinder","radius":[0.12,0.21],"height":0.26,"segments":{n},"faces":{{"side":"wall"}}}}"#), ""),
+            ("tube", format!(r#"{{"op":"tube","points":[[0,0,0],[0,0.3,0],[0.3,0.5,0]],"radius":0.1,"segments":[12,{}],"faces":{{"side":"wall"}}}}"#, n.min(256)), ""),
+            ("turned", format!(r#"{{"op":"lathe","points":[[0,0],[0.2,0],[0.2,0.1],[0.12,0.3],[0,0.3]],"segments":{n},"part":"wall"}}"#), ""),
+            ("hole", format!(r#"{{"op":"cylinder","radius":0.21,"height":1,"segments":{n},"faces":{{"side":"wall"}}}}"#), r#""w":{"op":"box","width":1,"height":0.3,"depth":1},"c":{"op":"subtract","from":"w","cut":["a"]},"#),
+        ];
+        for (name, a, more) in shapes {
+            for how in [r#""width":0.02,"segments":1,"profile":0"#, r#""width":0.02,"segments":1"#, r#""width":0.02"#, r#""width":0.05,"segments":4"#] {
+                let of = if more.is_empty() { "a" } else { "c" };
+                let m = ms_model::build(&format!(r#"{{"v":1,"root":"r","nodes":{{"a":{a},{more}"r":{{"op":"bevel","of":"{of}",{how},"faces":{{"bevel":"rim"}}}}}}}}"#)).unwrap().mesh;
+                let who = format!("{name} of {n}, {how}");
+                assert_eq!(open_edges(&m.positions, &m.indices), 0, "{who}: open");
+                let wide = |v: [f32; 3]| v.map(|v| v as f64);
+                assert!(m.normals.iter().all(|v| (len(wide(*v)) - 1.0).abs() < 1e-3), "{who}: a normal of no length");
+                for g in &m.groups {
+                    for t in m.indices[g.start as usize..(g.start + g.count) as usize].as_chunks::<3>().0 {
+                        let p = t.map(|i| wide(m.positions[i as usize]));
+                        let plane = cross(sub(p[1], p[0]), sub(p[2], p[0]));
+                        // Too thin to be seen, and which way it faces is only rounding.
+                        if len(plane) < 1e-6 * (0..3).map(|k| len(sub(p[(k + 1) % 3], p[k]))).fold(0.0, f64::max) {
+                            continue;
+                        }
+                        if t.iter().any(|i| dot(plane, wide(m.normals[*i as usize])) <= 0.0) {
+                            told.push(format!("{who}: turned at {:?}", p[0]));
+                        }
+                        let u = t.map(|i| m.uvs[i as usize][0]);
+                        let across = u.iter().copied().fold(f32::MIN, f32::max) - u.iter().copied().fold(f32::MAX, f32::min);
+                        // Not the edges of the box round the hole. One step on a small lid is up to 0.46 of it.
+                        if m.parts[g.part as usize] != "" && p[0][0].hypot(p[0][2]) < 0.45 && across > 0.5 {
+                            told.push(format!("{who}: its picture runs back over {across} at {:?}", p[0]));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(told.is_empty(), "{} wrong, such as {:#?}", told.len(), &told[..told.len().min(12)]);
+}
+
 /// The walls of an inset are the size and the way round of the face they belong to, sunk or raised.
 #[test]
 fn an_inset_s_walls_carry_the_uvs_of_its_face() {
