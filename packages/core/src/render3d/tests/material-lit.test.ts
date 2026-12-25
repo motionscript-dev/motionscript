@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Mat } from "@/render3d/builders";
+import { bareMaterial3D } from "@/render3d/looks";
 import type { LitMaterial3D } from "@/render3d/material";
 import { changeMaterial3D, lerpMaterial3D, lerpParts3D, materialKindIssue3D, partMaterial3D, resolveLitMaterial3D } from "@/render3d/material-lit";
 import { GROUP_NAMES, MATERIAL_GROUPS, materialProperties, movedOption } from "@/render3d/material-table";
@@ -42,6 +43,18 @@ describe("resolveLitMaterial3D", () => {
     it("draws the height picture only with a height", () => {
         expect(resolveLitMaterial3D({ maps: { height: "h.png" } }).maps.height).toBeUndefined();
         expect(resolveLitMaterial3D({ maps: { height: "h.png" }, relief: { height: 0.01 } }).maps.height).toBe("h.png");
+    });
+
+    it("multiplies a picture by a noise, whichever of them is the fill", () => {
+        const noise = { noise: "fbm", scale: 3 } as const;
+        for (const material of [{ fill: noise, maps: { color: "c.png" } }, { fill: "c.png", maps: { color: noise } }]) {
+            const { maps, issues } = resolveLitMaterial3D(material);
+            expect([maps.color, maps.tint, issues]).toEqual(["c.png", noise, []]);
+        }
+        expect(resolveLitMaterial3D({ fill: noise, maps: { color: "c.png" } }).wrap).toBe("repeat");
+        expect(resolveLitMaterial3D({ fill: "c.png", maps: { color: noise } }).wrap).toBe("clamp");
+        expect(said({ fill: noise, maps: { color: noise } })[0]).toMatch(/^fill: .*both noises: only `fill` is drawn/);
+        expect(bareMaterial3D(Mat.lit({ fill: noise, maps: { color: "c.png" } }))).toMatchObject({ fill: { noise: "fbm" }, maps: { color: expect.anything() } });
     });
 
     it("says what is not drawn as written, and what to write", () => {

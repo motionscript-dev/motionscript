@@ -198,6 +198,8 @@ export interface ResolvedLitMaterial3D {
     readonly environment: number;
     readonly maps: {
         readonly color?: Texture3D;
+        /** A noise beside the picture in `color`, multiplied with it. */
+        readonly tint?: NoiseTexture3D;
         readonly normal?: Texture3D;
         readonly emission?: Texture3D;
         readonly height?: Texture3D;
@@ -278,10 +280,14 @@ function resolve(material: LitMaterial3D): ResolvedLitMaterial3D {
 
     const fill = fillOf(m.fill, issue);
     const color3 = (at: string, value: unknown): Color | undefined => colorOf(at, value, issue);
-    let color = map("color", "color");
+    let color = map("color", "color"), tint: NoiseTexture3D | undefined;
     if (fill.map !== undefined) {
-        if (color !== undefined) issue("fill", "`fill` and `maps.color` are both pictures: only `fill` is drawn. Keep one, and tint `maps.color` with a colour in `fill`.");
-        color = fill.map;
+        const [filled, laid] = [isNoiseTexture3D(fill.map), color !== undefined && isNoiseTexture3D(color)];
+        if (color !== undefined && filled !== laid) [color, tint] = filled ? [color, fill.map as NoiseTexture3D] : [fill.map, color as NoiseTexture3D];
+        else {
+            if (color !== undefined) issue("fill", `\`fill\` and \`maps.color\` are both ${filled ? "noises" : "pictures"}: only \`fill\` is drawn. Keep one, and tint \`maps.color\` with a colour or a ${filled ? "picture" : "noise"} in \`fill\`.`);
+            color = fill.map;
+        }
     }
     const orm = map("orm");
     const packed = {
@@ -344,9 +350,9 @@ function resolve(material: LitMaterial3D): ResolvedLitMaterial3D {
         emissionStrength: own("emissionStrength") as number,
         ior: own("ior") as number,
         environment: own("environment") as number,
-        maps: { color, normal, emission, height: relief.height !== 0 ? height : undefined, ...packed },
-        placement: placementOf(maps, fill.map, read, issue),
-        wrap: fill.map !== undefined && !SHARED_PLACE.some((key) => maps[key] !== undefined) ? "clamp" : "repeat",
+        maps: { color, tint, normal, emission, height: relief.height !== 0 ? height : undefined, ...packed },
+        placement: placementOf(maps, tint === undefined ? fill.map : color, read, issue),
+        wrap: fill.map !== undefined && fill.map !== tint && !SHARED_PLACE.some((key) => maps[key] !== undefined) ? "clamp" : "repeat",
         relief,
         coat: { amount: coats ? number("coat", coats, "amount") : 0, roughness: coats ? number("coat", coats, "roughness") : 0 },
         sheen: { amount: sheens ? number("sheen", sheens, "amount") : 0, color: color3("sheen.color", sheens?.color) ?? "#ffffff", roughness: sheens ? number("sheen", sheens, "roughness") : 1 },

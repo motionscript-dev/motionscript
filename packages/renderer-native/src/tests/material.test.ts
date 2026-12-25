@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { Env, Graphics2D, Graphics3D, Mat, Solid, Tex, type DataTexture3D, type LitMaterial3D, type MaterialOptions3D } from "@motionscript/core";
-import { adapter, grey, lab, most, NORMALS, picture, type Rgb } from "./lab.js";
+import { Env, Graphics2D, Graphics3D, Mat, Scene3D, Solid, Tex, type DataTexture3D, type LitMaterial3D, type MaterialOptions3D } from "@motionscript/core";
+import { adapter, grey, lab, most, NORMALS, picture, sunAt, type Rgb } from "./lab.js";
 
 /** One surface in every finish: the light it gives back, its pictures however they come, and what is left of them. */
 
@@ -106,6 +106,36 @@ describe.skipIf(!adapter)("a brushed surface", () => {
 describe.skipIf(!adapter)("pictures", () => {
     const draw = (one: ReturnType<typeof lab>, maps: MaterialOptions3D["maps"]) =>
         one.draw(one.front(new Graphics3D().sphere({ radius: 1, segments: 96, material: Mat.lit({ fill: "#d0a060", maps: { repeat: 3, ...maps } }) }), grey(0.4)).light({ type: "lamp", intensity: 28, position: [3, 4, 6] }));
+
+    it("are tinted by a noise in the fill", { timeout: 60_000 }, async () => {
+        const one = lab(), noise = { noise: "fbm", scale: 3, colors: ["#404040", "#ffffff"] } as const;
+        const seen = (material: Partial<LitMaterial3D>) => one.draw(one.front(new Graphics3D().sphere({ radius: 1, segments: 96, material: Mat.lit({ shading: "unlit", ...material }) })));
+        const red = picture(8, () => [255, 0, 0]);
+        const tinted = await seen({ fill: noise, maps: { color: red } }), alone = await seen({ fill: noise });
+        expect(most(alone, await seen({ fill: "#ffffff" }))).toBeGreaterThan(60);
+        for (let i = 0; i < tinted.length; i += 4) {
+            expect(Math.abs(tinted[i]! - alone[i]!)).toBeLessThanOrEqual(1);
+            expect(tinted[i + 1]).toBe(0);
+        }
+        expect(one.issues()).toEqual([]);
+        one.free();
+    });
+
+    it("bump a thing alike however large the group it is in", { timeout: 60_000 }, async () => {
+        const one = lab();
+        for (const more of [{}, { subsurface: { radius: 0.05 } }]) {
+            const seen = (by: number, normal: number) => one.draw(new Scene3D().orthographic({ position: [0, 0, 10], target: [0, 0, 0], frustumHeight: 2 * by }).tone({ mapping: "none" }).light({ type: "sun", ...sunAt([1, 1, 1]) })
+                .draw(new Graphics3D().mesh(Solid.sphere({ radius: 0.9, segments: 96 }), Mat.lit({ fill: "#cccccc", maps: { normal: { noise: "fbm", scale: 6 } }, relief: { normal }, ...("subsurface" in more && { subsurface: { radius: 0.05 * by } }) }), { scale: by })));
+            const own = await seen(1, 1);
+            expect(most(own, await seen(1, 0))).toBeGreaterThan(40);
+            for (const by of [0.25, 3]) {
+                const seenBy = await seen(by, 1);
+                // But for a pixel or two at its rim.
+                expect(own.filter((v, i) => Math.abs(v - seenBy[i]!) > 1).length, `${by}`).toBeLessThan(10);
+            }
+        }
+        one.free();
+    });
 
     it("are the same packed in one and given apart", { timeout: 60_000 }, async () => {
         const one = lab();

@@ -148,7 +148,7 @@ fn look_${name}(s: Spots) -> ${name === "normal" ? "array<vec4f, 3>" : "vec4f"} 
         noise("bump", maps.normal as NoiseTexture3D);
         uniform("tilt", "f32", relief.normal * NOISE_BUMP);
         body.push(`let slope = pattern(u.bump, in.local).yzw * u.tilt;
-  let steepness = length(slope) * length(dpdx(in.local)) / max(length(dpdx(in.world)), 1e-12);
+  let steepness = length(slope);
   if (steepness > 1e-6) { let g = world_normal(slope) * steepness; s.normal = normalize(s.normal - (g - s.normal * dot(s.normal, g))); }`);
     }
     if (has("occlusion")) {

@@ -113,7 +113,8 @@ function bareLit(material: LitMaterial3D): LitMaterial3D {
     }
     const m = resolveLitMaterial3D(material);
     const maps: Record<string, unknown> = {};
-    for (const [key, map] of Object.entries(m.maps)) if (map !== undefined) maps[key] = bareTexture(map);
+    const { tint, ...laid } = m.maps;
+    for (const [key, map] of Object.entries(laid)) if (map !== undefined) maps[key] = bareTexture(map);
     // `maps` lays these too.
     const brush = m.brushed.amount !== 0 && m.brushed.map, film = m.film.amount > 0 && m.film.map;
     if (Object.keys(maps).length > 0 || brush || film) {
@@ -128,6 +129,7 @@ function bareLit(material: LitMaterial3D): LitMaterial3D {
         ...(m.roughness < ROUGHEST_MIRRORING && SMOOTH),
         ...(m.shading !== "lit" && { shading: m.shading }),
         ...((below1(m.opacity) || seesThrough(m.color)) && { opacity: 0.5 }),
+        ...(tint && { fill: bareTexture(tint) }),
         ...(Object.keys(maps).length > 0 && { maps: maps as MaterialMaps3D }),
         ...(m.relief.height !== 0 && m.maps.height !== undefined && { relief: { height: 1 } }),
         ...(m.coat.amount > 0 && { coat: {} }),

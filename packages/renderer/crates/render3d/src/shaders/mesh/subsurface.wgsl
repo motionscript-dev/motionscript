@@ -305,8 +305,9 @@ fn soft_normal(n: vec3<f32>, in: VsOut) -> vec3<f32> {
         let uv = flipped(S_NORMAL, spot.uv);
         return tilted(n, p, uv, blurred_tilt(uv, 0u, p, reach) * strength);
     }
-    let bump = draw.noise[2].x * reach * 3.0;
-    let g = pattern(2u, in.local_pos).yzw * (draw.map0.w * NOISE_BUMP / (1.0 + bump * bump));
+    let high = rise(in);
+    let bump = draw.noise[2].x * reach * 3.0 / high;
+    let g = pattern(2u, in.local_pos).yzw * (draw.map0.w * NOISE_BUMP * high / (1.0 + bump * bump));
     return bumped(n, in.world_pos, dot(g, dpdx(in.local_pos)), dot(g, dpdy(in.local_pos)));
 }
 

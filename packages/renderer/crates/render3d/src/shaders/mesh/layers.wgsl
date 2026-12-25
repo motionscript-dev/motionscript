@@ -6,6 +6,11 @@
 // A noise bump's height, in mesh units per unit of normalScale and per feature.
 const NOISE_BUMP: f32 = 0.25;
 
+// How high a metre of the mesh's own space stands on it in the scene, by its own scale and those of the groups it is in.
+fn rise(in: VsOut) -> f32 {
+    return 1.0 / max(length(normalize(in.local_normal) * draw.unit.xyz / max(in.model_scale, vec3<f32>(1e-9))), 1e-9);
+}
+
 var<private> g_geometry_n: vec3<f32>;
 var<private> g_sheen_light: vec3<f32>;
 var<private> g_sheen_ambient: vec3<f32>;

@@ -154,7 +154,7 @@ export function uvsOf(material: AnyMaterial): { readonly read: boolean; readonly
 
 /** The pictures of a material, in the renderer's order. */
 const PICTURES = ["color", "normal", "emission", "height", "occlusion", "roughness", "metalness", "opacity", "brushed", "film"] as const;
-type Pictures = { readonly [K in (typeof PICTURES)[number]]?: Texture3D };
+type Pictures = { readonly [K in (typeof PICTURES)[number]]?: Texture3D } & { readonly tint?: NoiseTexture3D };
 /** What may be noise, in the renderer's order. */
 const NOISY = ["color", "roughness", "normal", "height"] as const;
 
@@ -175,7 +175,7 @@ function writeMaps(w: MaterialWriter, maps: Pictures, place: MaterialPlacement3D
     if (!textures && given.some(Boolean)) report.unsupported.add("texture:map");
     w.u(textures ? bits(...given.map(Boolean)) : 0);
     if (textures) for (const p of given) if (p) writePicture(w, p.texture, texelsOf(p.key, p.texture), textures, wrap);
-    const noises = NOISY.map((key) => (isNoiseTexture3D(maps[key]) ? maps[key] : undefined));
+    const noises = NOISY.map((key) => (isNoiseTexture3D(maps[key]) ? maps[key] : key === "color" ? maps.tint : undefined));
     w.u(bits(...noises.map(Boolean)));
     for (const n of noises) if (n) { w.f(n.scale ?? 4); w.f(n.octaves ?? 4); w.f(n.seed ?? 0); w.f(NOISE_KIND[n.noise] ?? 0); }
     if (noises[0]) { w.color(noises[0].colors?.[0]); w.color(noises[0].colors?.[1]); }

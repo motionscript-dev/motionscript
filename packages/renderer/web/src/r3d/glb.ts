@@ -309,7 +309,7 @@ class Glb {
     /** The pictures of a material that glTF has a place for, and where they all lie. */
     private maps(m: ResolvedLitMaterial3D, left: Set<string>, hasUvs: boolean): Pictures {
         const lit = m.shading !== "unlit";
-        const all: Record<string, Texture3D | undefined> = lit ? { ...m.maps, brushed: m.brushed.amount !== 0 ? m.brushed.map : undefined, film: m.film.amount > 0 ? m.film.map : undefined } : { color: m.maps.color, opacity: m.maps.opacity };
+        const all: Record<string, Texture3D | undefined> = lit ? { ...m.maps, brushed: m.brushed.amount !== 0 ? m.brushed.map : undefined, film: m.film.amount > 0 ? m.film.map : undefined } : { color: m.maps.color, tint: m.maps.tint, opacity: m.maps.opacity };
         const given = Object.entries(all).filter((e): e is [string, Texture3D] => e[1] !== undefined);
         const none = { place: null };
         if (given.length === 0) return none;

@@ -320,7 +320,7 @@ It is computed on the GPU in the mesh's own space, so it stays on the surface as
 | `seed` | Shifts the pattern. Continuous, so it animates |
 | `colors` | The two colours a colour noise runs between. Default black to white |
 
-As a `roughness` the noise multiplies `roughness`; as a `normal` it is a bump whose depth is `relief.normal`; as a `height` it is the height.
+In `fill` beside a picture in `maps.color` it tints the picture, as a colour does: `fill: { noise: 'fbm', scale: 0.5, colors: ['#8a7f6a', '#ffffff'] }` keeps a tiled floor from being even. As a `roughness` the noise multiplies `roughness`; as a `normal` it is a bump whose depth is `relief.normal`, in the mesh's own size, so a thing or a group with a `scale` keeps its look; as a `height` it is the height.
 
 ## Metals need something to reflect
 
