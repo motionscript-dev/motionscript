@@ -126,6 +126,9 @@ pub(super) struct DrawU {
     pub(super) noise_hi: [f32; 4],
     /// How long a unit of the mesh's own space is along each axis (`DrawDesc::unit`); 1 where it is shaded round, 0 where flat.
     pub(super) unit: [f32; 4],
+    /// Light inside it: how far each colour goes, how much gets in; the tint of what comes through, and how far off a lamp it lets out is.
+    pub(super) within: [f32; 4],
+    pub(super) through: [f32; 4],
     /// Of scattered copies (`Field::uniform`).
     pub(super) copies: [[f32; 4]; 6],
 }

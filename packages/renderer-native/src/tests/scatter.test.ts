@@ -14,12 +14,12 @@ const ground = (() => {
 const grass: ScatterThing3D = { geometry: Geo.grass({ height: 0.25, width: 0.02 }), fill: "#5f8a3e", roughness: 0.9 };
 const soil = Mat.lit({ fill: "#8a6a4a", roughness: 1 });
 
-interface Shot { options?: ScatterOptions3D; things?: ScatterThing3D | ScatterThing3D[]; time?: number; from?: readonly [number, number, number]; shadows?: boolean }
-const lawn = ({ options, things = grass, time = 0, from = [0, 2, 7], shadows = true }: Shot = {}) => {
+interface Shot { options?: ScatterOptions3D; things?: ScatterThing3D | ScatterThing3D[]; time?: number; from?: readonly [number, number, number]; shadows?: boolean; sun?: { orbit: number; elevation: number } }
+const lawn = ({ options, things = grass, time = 0, from = [0, 2, 7], shadows = true, sun = { orbit: 40, elevation: 45 } }: Shot = {}) => {
     const g = new Graphics3D().mesh(ground, soil);
     if (options) g.scatter({ on: ground, things, ...options });
     return Object.assign(new Scene3D(), { elapsed: time }).perspective({ position: [...from], target: [0, 0, 0], fov: 40 }).tone({ mapping: "none" }).ground(false)
-        .light({ type: "sky", intensity: 0.4 }).light({ type: "sun", intensity: 0.8, orbit: 40, elevation: 45, shadow: true }).shadows(shadows).draw(g);
+        .light({ type: "sky", intensity: 0.4 }).light({ type: "sun", intensity: 0.8, ...sun, shadow: true }).shadows(shadows).draw(g);
 };
 const apart = (a: Uint8Array, b: Uint8Array) => a.reduce((sum, v, i) => sum + Math.abs(v - b[i]!), 0) / a.length;
 /** The mean light of a picture, by channel. */
@@ -69,6 +69,24 @@ describe.skipIf(!adapter)("scattered copies", () => {
         const picture = async (shadows: boolean) => mean(await one.draw(lawn({ options: { count: 300 }, things, shadows })))[0]!;
         expect(await picture(true)).toBeLessThan(await picture(false) * 0.985);
         one.free();
+    });
+
+    it("let as much light through far off as near", async () => {
+        const small = lab(48), large = lab(1536);
+        const all: [string, ScatterThing3D, number][] = [["grass", { ...grass, geometry: Geo.grass({ height: 0.25, width: 0.04 }) }, 0.002], ["jade", { geometry: Solid.sphere({ radius: 0.06 }), fill: "#5f8a3e" }, 0.03]];
+        for (const [name, thing, radius] of all) {
+            // What comes through alone, of a low sun behind them: nothing does that is tinted black.
+            const through = async (one: ReturnType<typeof lab>) => {
+                const lit = async (color: string) => mean(await one.draw(lawn({ options: { density: 30 }, shadows: false, from: [0, 6, 20], sun: { orbit: -90, elevation: 15 }, things: { ...thing, material: { subsurface: { color, radius } } } })))[1]!;
+                return await lit("#ffffff") - await lit("#000000");
+            };
+            const [far, near] = [await through(small), await through(large)];
+            expect(near, name).toBeGreaterThan(0.0003);
+            expect(far / near, name).toBeGreaterThan(0.88);
+            expect(far / near, name).toBeLessThan(1.12);
+        }
+        small.free();
+        large.free();
     });
 
     it("cast a shadow each, and no shadow is without one, however many are left out far off", async () => {

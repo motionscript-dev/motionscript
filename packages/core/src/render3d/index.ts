@@ -104,7 +104,7 @@ export type {
 } from "./material-layers";
 export type {
     Material3D, MaterialCommon3D, MaterialBasics3D, MaterialOptions3D, LitMaterial3D, Uniform3D, Shading3D,
-    MaterialMaps3D, Relief3D, Coat3D, Sheen3D, Glass3D, Brushed3D, Film3D, Mirror3D,
+    MaterialMaps3D, Relief3D, Coat3D, Sheen3D, Subsurface3D, Glass3D, Brushed3D, Film3D, Mirror3D,
     NormalMaterial3D, DepthMaterial3D, PointsMaterial3D, LineBasicMaterial3D, LineDashedMaterial3D,
     SpriteMaterial3D, ShadowMaterial3D, SurfaceMaterial3D, VolumeMaterial3D,
 } from "./material";

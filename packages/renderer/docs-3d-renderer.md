@@ -222,6 +222,20 @@ Every scene then goes through the same passes, in linear light until the last.
   (pcg3d hash, quintic, analytic gradient) or Worley F1 in the mesh's own space; as a normal it is a bump
   (Mikkelsen's surface gradient), as a height it also bends the vertex normal. Heights run in `vs_main` after
   `deform.wgsl`'s skin and morph, so along the posed normal; such a caster's shadow pass is `vs_displaced_shadow`.
+- **Subsurface** (`mesh/subsurface.wgsl`, bit 10, behind the `SCATTER` override and so free for all other pipelines): after
+  the lights' own loops, `inside` adds what a body sends back beyond a matt surface. The part that turns back is a matt
+  face's cosine blurred to either side, which adds up to the same around a ball whatever the blur; the part that goes through comes out of
+  the far side, tinted. The two shares are those of a ball as thick, so they are never more than came in. `within.rs` measures
+  how bent and how thick a mesh is at each vertex when a scattering material first draws it, into a vertex buffer of its own
+  (slot 4). Under a shadow map the way through is the map's, read by `textureGather` with bilinear weights at `SPOTS` places on a disk
+  as wide as light spreads, the same ones for every pixel: shared between pixels they show as a grid. Where a face turns from the
+  light, depth falls off within a texel by more than light gets through, so the map is believed only as far as the body's own shape
+  can't explain it (`doubt`). `seen` of the lights' loops isn't used there: some edge-on pixels count as lit, which a matt face
+  multiplies by nothing. A lamp inside a scattering caster or within `radius` of it is not blocked by it
+  (`casters.rs`). `body_matt` does the same in the wide view, so what a body lets through also bounces. A soft box's map may lie in
+  a smaller level of its layer, which `textureGather` can't read: it is loaded texel by texel. Scattered copies carry the measure of
+  their mesh. One with each triangle both ways around (`Geo.grass`) is a sheet whose normals don't tell its sides apart, so there the
+  triangle's own face says which side of it the light is on.
 - **`CUTS`** compiles `discard` out of a pipeline whose material has no `alphaTest` or dashes and that isn't in a mirror.
   With a `discard` anywhere in a shader, a tile-based GPU shades every surface behind another before it can drop it:
   without, `real-product` takes 0.7 ms less at 1080p on an M4.
@@ -487,7 +501,7 @@ lit         f roughness, f metalness, colour emission, f its strength, f environ
             0 maps | 1 f normal, f occlusion, f height, f level | 2 coat f amount, f roughness |
             3 sheen colour, f amount, f roughness | 4 glass f amount, f thickness, colour tint, f tintDepth |
             5 brushed f amount, f angle (deg), f 1 where its map's green points the way v runs, else -1 | 6 film f amount, f ior, f thickness*2 | 7 mirror f amount, f fade |
-            8 layers | 9 ramp picture
+            8 layers | 9 ramp picture | 10 subsurface f amount, colour, f radius (v20)
 maps        u projection (0 uv 1 object 2 world) | 16 where uvs are wanted in metres, f rows (a b c, d e f), f sharpness,
             u which pictures (bits: color normal emission height occlusion roughness metalness opacity brushed film),
             picture each, u which noises (bits: color roughness normal height), (f scale octaves seed kind
@@ -520,7 +534,7 @@ material fields after `map`. Version 3 added geometry defs and references;
 version 4 the `polygonOffset` flag and fields; version 6 the material layers;
 version 7 a lit material's `mirror` and `mirrorFade` and the `ssr` pass; version 8 a standard or physical
 material's layer stack, behind a flag bit, so a material without one writes the words 1.11 wrote; version 9 the photo studio, two environments
-that give way to one another and a sky's sun; version 10 plain shapes as the modeler takes them and materials by the name of a part; version 11 the one lit material, whose groups are written only where there are any, and dropped textures; version 12 the scale a file gives a model's part; version 13 a light's `size` for its shadow's softness and extent, the shot's aspect ratio, which way a brushed map's green points, and what is painted under a scene with glass; version 14 the box a GPU program's mesh stays in; version 15 the lights on one scale, the camera's lens and the ground; version 16 how much of a studio's own shadow is left; version 17 indirect light; version 18 scattered copies; version 19 how far indirect light reaches by itself; version 22 the box around a set of copies, and how wide a blade of grass is. Encoder and decoder ship
+that give way to one another and a sky's sun; version 10 plain shapes as the modeler takes them and materials by the name of a part; version 11 the one lit material, whose groups are written only where there are any, and dropped textures; version 12 the scale a file gives a model's part; version 13 a light's `size` for its shadow's softness and extent, the shot's aspect ratio, which way a brushed map's green points, and what is painted under a scene with glass; version 14 the box a GPU program's mesh stays in; version 15 the lights on one scale, the camera's lens and the ground; version 16 how much of a studio's own shadow is left; version 17 indirect light; version 18 scattered copies; version 19 how far indirect light reaches by itself; version 20 light inside a material; version 22 the box around a set of copies, and how wide a blade of grass is. Encoder and decoder ship
 together, so the decoder reads only the current version.
 
 ### Retained geometry (v3)
@@ -696,6 +710,8 @@ one op 13 for each thing, primitive and level of detail, and `renderer/copies.rs
   tufts seen from above stay tufts. At the least 1 in 16 of tall and 1 in 64 of round things are left, until they are a sixteenth of a pixel high.
   A shadow map goes by the picture's pixels too (`Pixels`, `pixels_at`), not by its own
   texels: a tuft left in one and out of the other would stand without a shadow. Beside and behind the eye they count by distance.
+  Light inside a copy (`VsOut.body`) goes by how thick, how round and which way it was before it was made wider, or far jade would
+  shut out nearly all of it and far blades, turned to the eye, let through too much.
 - A copy casts through the dressed shadow pass, whose vertices are the picture's. Its box is no obstacle for a lamp inside it.
 
 ## Environments

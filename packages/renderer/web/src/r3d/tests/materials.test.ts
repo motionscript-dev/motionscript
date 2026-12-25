@@ -41,6 +41,7 @@ describe("a lit material", () => {
         expect(groupsOf({ brushed: { angle: 30 } })).toEqual([1 << 5, 1, 30, 1]);
         expect(groupsOf({ film: { thickness: [100, 300] } })).toEqual([1 << 6, 1, 1.3, 100, 300]);
         expect(groupsOf({ mirror: { amount: 0.75, fade: 2 } })).toEqual([1 << 7, 0.75, 2]);
+        expect(groupsOf({ subsurface: { color: "#f00", radius: 0.02 } })).toEqual([1 << 10, 1, "#f00", 0.02]);
         expect(groupsOf({ coat: {}, mirror: {} })).toEqual([(1 << 2) | (1 << 7), 1, 0, 1, 0]);
     });
 

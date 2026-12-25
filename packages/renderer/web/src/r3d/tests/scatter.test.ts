@@ -37,6 +37,13 @@ const up = ({ q: [x, y, z, w] }: Copy) => [2 * (x * y - w * z), 1 - 2 * (x * x +
 const apart = (a: Copy, b: Copy) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 const hash = (s: Scattered) => s.sets.flatMap(({ data }) => [...new Uint32Array(data.buffer)]).reduce((h, v) => Math.imul(h ^ v, 0x01000193) >>> 0, 0x811c9dc5).toString(16);
 
+/** The least time `work` takes, in up to ten goes until one is `within`: what else a machine does only ever adds to it. */
+const quickest = <T>(within: number, work: () => T): { made: T; took: number } => {
+    let made!: T, took = Infinity;
+    for (let i = 0; i < 10 && took >= within; i++) { const from = performance.now(); made = work(); took = Math.min(took, performance.now() - from); }
+    return { made, took };
+};
+
 describe("where scattered copies stand", () => {
     it("is as dense as asked, on flat, curved and scaled surfaces", () => {
         const near = (s: Scattered, n: number) => expect(Math.abs(s.count - n)).toBeLessThan(4 * Math.sqrt(n));
@@ -159,11 +166,11 @@ describe("where scattered copies stand", () => {
 
     it("puts the same copies into a small patch of any ground, in no time", () => {
         const grounds = [20, 100, 1000].map((w) => {
-            const surface = on(floor(w)), from = performance.now(), s = scatter(surface, { density: 200, mask: { circle: [0, 0], radius: 5 } });
-            return { s, took: performance.now() - from };
+            const surface = on(floor(w));
+            return quickest(400, () => scatter(surface, { density: 200, mask: { circle: [0, 0], radius: 5 } }));
         });
-        const first = names(grounds[0].s);
-        for (const { s, took } of grounds) {
+        const first = names(grounds[0].made);
+        for (const { made: s, took } of grounds) {
             expect([s.count, s.over]).toEqual([first.size, undefined]);
             expect(took).toBeLessThan(400);
         }
@@ -173,9 +180,10 @@ describe("where scattered copies stand", () => {
         // What would stand there if there were no most, not on all of the ground.
         const over = scatter(on(floor(400)), { density: 20_000, mask: { circle: [0, 0], radius: 5 } }).over!;
         expect(over / (20_000 * Math.PI * 25)).toBeCloseTo(1, 1);
-        const cable = on(floor(20, 0.02), transformMatrix4({ rotation: [0, 45, 0] }, null)), from = performance.now();
-        expect(scatter(cable, { count: 5000 }).count).toBe(5000);
-        expect(performance.now() - from).toBeLessThan(600);
+        const cable = on(floor(20, 0.02), transformMatrix4({ rotation: [0, 45, 0] }, null));
+        const { made, took } = quickest(600, () => scatter(cable, { count: 5000 }));
+        expect(made.count).toBe(5000);
+        expect(took).toBeLessThan(600);
     });
 
     it("carries copies along with a surface that moves and turns", () => {
@@ -261,13 +269,10 @@ describe("where scattered copies stand", () => {
         }
     });
 
-    it("places twenty thousand in well under a tenth of a second", () => {
+    it("places twenty thousand in no time", () => {
         const surface = on(floor(20, 20, 60, (x, z) => 0.1 * Math.sin(x) * Math.cos(z)));
-        scatter(surface, { density: 10 });
-        const from = performance.now(), s = scatter(surface, { density: 50, size: [0.7, 1.3], tilt: 10, clumps: 0.5 });
-        const took = performance.now() - from;
-        console.log(`${s.count} copies in ${took.toFixed(0)} ms`);
-        expect(s.count).toBeGreaterThan(9000);
-        expect(took).toBeLessThan(400);
+        const { made, took } = quickest(250, () => scatter(surface, { density: 50, size: [0.7, 1.3], tilt: 10, clumps: 0.5 }));
+        expect(made.count).toBeGreaterThan(9000);
+        expect(took).toBeLessThan(250);
     });
 });

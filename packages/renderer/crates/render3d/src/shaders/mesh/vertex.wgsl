@@ -16,6 +16,8 @@ struct VsIn {
     // go around once (0 open); the way u runs, and which side of it v is on
     @location(12) lay: vec4<f32>,
     @location(13) tangent: vec4<f32>,
+    // how curved the mesh is here, and how thick (`within::Within`), where light gets into it
+    @location(14) body: vec2<f32>,
 };
 
 struct VsOut {
@@ -37,6 +39,8 @@ struct VsOut {
     @location(14) place_uv: vec2<f32>,
     // the way u runs, in the world, and which side of it v is on
     @location(15) tangent: vec4<f32>,
+    // `VsIn.body`, in metres, and how far across the view it was moved to be wider (`stood_aside`)
+    @location(8) body: vec3<f32>,
     // @end
     // the model matrix's axis lengths (transmission thickness)
     @location(6) model_scale: vec3<f32>,
@@ -111,6 +115,10 @@ fn seen_vertex(raw: VsIn) -> VsOut {
     out.tangent = vec4<f32>(axes * v.tangent.xyz, select(1.0, -1.0, dot(cross(n, axes * v.tangent.xyz), across) < 0.0));
     // @end
     out.model_scale = vec3<f32>(length(v.m0.xyz), length(v.m1.xyz), length(v.m2.xyz));
+    // @maps
+    let along = length(axes * v.normal);
+    out.body = vec3<f32>(v.body.x * 3.0 / max(out.model_scale.x + out.model_scale.y + out.model_scale.z, 1e-12), select(v.body.y * along, v.body.y, v.body.y < 0.0), stood_aside);
+    // @end
     // Line geometry carries its distance in normal.x (renderer.rs).
     out.off_true = draw.layer2.w * v.normal.x + draw.unit.w * v.color.w * max(out.model_scale.x, max(out.model_scale.y, out.model_scale.z));
     return out;
@@ -134,6 +142,7 @@ fn vs_background(@builtin(vertex_index) i: u32) -> VsOut {
     // @maps
     out.place_uv = vec2<f32>(0.0);
     out.tangent = vec4<f32>(0.0);
+    out.body = vec3<f32>(0.0);
     // @end
     out.model_scale = vec3<f32>(1.0);
     return out;
@@ -159,6 +168,9 @@ fn stood(raw: VsIn) -> VsIn {
     }
     return stood_in(raw, frame.proj * frame.view);
 }
+
+// How far across the view a vertex of a copy far off was moved.
+var<private> stood_aside: f32 = 0.0;
 
 // How many pixels a metre is at `foot` (`Pixels` in renderer/copies.rs). A shadow map goes by the picture's, not its own texels, or
 // there would be copies without a shadow and shadows without a copy. The wide view's own lines aside too. Beside and behind the
@@ -254,6 +266,19 @@ fn stood_in(raw: VsIn, view: mat4x4<f32>) -> VsIn {
         let way = select(-1.0, 1.0, along >= 0.0);
         out.m3 += vec4<f32>(aside * (way * (raw.uv.x - 0.5) * foot_width * (1.0 - 0.7 * raw.uv.y * raw.uv.y) * SHOWN * (pow(1.0 / fine, BLADES_WIDER) - spread)), 0.0);
     }
+    // @maps
+    // As thick and as round as it was before it was made larger or wider, or less light would come through it far off.
+    let p = out.position;
+    let moved = out.m0.xyz * p.x + out.m1.xyz * p.y + out.m2.xyz * p.z + out.m3.xyz - (x * p.x + y * (p.y - base) + z * p.z + foot);
+    stood_aside = dot(moved, aside);
+    let own = select(fine, 1.0, tall);
+    let lengths = length(x) + length(y) + length(z);
+    let n = raw.normal;
+    out.body.x *= (length(out.m0.xyz) + length(out.m1.xyz) + length(out.m2.xyz)) / max(lengths * own, 1e-12);
+    if (raw.body.y > 0.0) {
+        out.body.y *= length(x * n.x + y * n.y + z * n.z) * own / max(length(out.m0.xyz * n.x + out.m1.xyz * n.y + out.m2.xyz * n.z), 1e-12);
+    }
+    // @end
     // The inverse, transposed, but for its length: lit as it was before it was made wider.
     let room = dot(x, cross(y, z));
     let by = select(0.0, 1.0 / room, abs(room) > 1e-30) * scale;

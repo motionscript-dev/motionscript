@@ -298,7 +298,7 @@ impl Renderer3D {
                     layout: &self.shared.reduce_layout,
                     entries: &[
                         wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&one(layer, level - 1)) },
-                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.shared.reduce_sampler) },
+                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.shared.depth_sampler) },
                     ],
                 });
                 (from, one(layer, level))

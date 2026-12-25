@@ -128,6 +128,7 @@ function bareLit(material: LitMaterial3D): LitMaterial3D {
         ...(m.relief.height !== 0 && m.maps.height !== undefined && { relief: { height: 1 } }),
         ...(m.coat.amount > 0 && { coat: {} }),
         ...(m.sheen.amount > 0 && !isBlack(m.sheen.color) && { sheen: {} }),
+        ...(m.subsurface.amount > 0 && m.subsurface.radius > 0 && { subsurface: {} }),
         ...(m.glass.amount > 0 && { glass: {} }),
         ...(m.brushed.amount !== 0 && { brushed: brush ? { map: bareTexture(brush) } : {} }),
         ...(m.film.amount > 0 && { film: film ? { map: bareTexture(film) } : {} }),
@@ -145,7 +146,7 @@ function bareParts(parts: MaterialParts3D): MaterialParts3D {
         if (!material) continue;
         // What it doesn't state is the file's, so what it turns off has to be said.
         const off = isLitMaterial3D(part)
-            ? Object.fromEntries((["coat", "sheen", "glass", "brushed", "film", "mirror"] as const).filter((g) => part[g] && !(g in material)).map((g) => [g, { amount: 0 }]))
+            ? Object.fromEntries((["coat", "sheen", "subsurface", "glass", "brushed", "film", "mirror"] as const).filter((g) => part[g] && !(g in material)).map((g) => [g, { amount: 0 }]))
             : {};
         const rough = isLitMaterial3D(part) && part.roughness !== undefined && !("roughness" in material) ? { roughness: 1 } : {};
         const whole = part.alphaTest !== undefined && !("alphaTest" in material) ? { alphaTest: 0 } : {};
