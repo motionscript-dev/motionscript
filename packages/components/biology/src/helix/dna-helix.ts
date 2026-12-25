@@ -255,9 +255,9 @@ function drawHelix(s: Values<typeof state>): Graphics3D {
     }
     const weight = outlineWeight(s.stroke)
     const reach = (pairs * RISE) / 2 + s.gap + 3
-    for (const material of inkPasses(STRANDS, { uniforms, buffers: { strands: store.buffers.strands }, reach }, weight)) g3.mesh(geometry, material)
-    for (const material of inkPasses(BASES, { uniforms, buffers: { bases: store.buffers.bases }, reach }, weight)) {
-        g3.particles({ count: pairs * 2, geometry: BAR, material })
+    for (const { material, transform } of inkPasses(STRANDS, { uniforms, buffers: { strands: store.buffers.strands }, reach }, weight)) g3.mesh(geometry, material, transform)
+    for (const pass of inkPasses(BASES, { uniforms, buffers: { bases: store.buffers.bases }, reach }, weight)) {
+        g3.particles({ count: pairs * 2, geometry: BAR, ...pass })
     }
     return g3
 }

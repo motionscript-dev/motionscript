@@ -137,11 +137,11 @@ function drawModel(g3: Graphics3D, s: Values<typeof state>, model: CompoundModel
     const { store, radius } = model
     const weight = outlineWeight(s.stroke)
     const reach = radius * 2
-    for (const material of inkPasses(ATOMS, { uniforms, buffers: { atoms: store.buffers.atoms }, reach }, weight)) {
-        g3.particles({ count: model.atoms, geometry: ballFor(model.atoms), material })
+    for (const pass of inkPasses(ATOMS, { uniforms, buffers: { atoms: store.buffers.atoms }, reach }, weight)) {
+        g3.particles({ count: model.atoms, geometry: ballFor(model.atoms), ...pass })
     }
     if (model.sticks === 0) return
-    for (const material of inkPasses(STICKS, { uniforms, buffers: { atoms: store.buffers.atoms, sticks: store.buffers.sticks }, reach }, weight)) {
-        g3.particles({ count: model.sticks, geometry: ROD, material })
+    for (const pass of inkPasses(STICKS, { uniforms, buffers: { atoms: store.buffers.atoms, sticks: store.buffers.sticks }, reach }, weight)) {
+        g3.particles({ count: model.sticks, geometry: ROD, ...pass })
     }
 }

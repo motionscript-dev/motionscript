@@ -1,5 +1,5 @@
 import {
-    Mat, seriesColor, Types, themeColor, type FillResolved, type Material3D, type ShaderOptions3D, type StrokeResolved,
+    Mat, seriesColor, Types, themeColor, type FillResolved, type Material3D, type Transform3D, type ShaderOptions3D, type StrokeResolved,
     // Named so the emitted type reaches it through the sdk, not core.
     type Stroke as _Stroke,
 } from "@motionscript/sdk"
@@ -44,15 +44,19 @@ export function outlineWeight(stroke: readonly StrokeResolved[]): number {
     return layer && flatColor(layer.fill as readonly FillResolved[])[3] > 0 ? Math.max(0, layer.weight) : 0
 }
 
+export type InkPass = { readonly material: Material3D; readonly transform?: Transform3D }
+
 /**
  * The passes of one shape: itself, then its outline, which is the shape again, a little larger, seen from behind. The
  * shader reads `u.line`, the outline's weight, and adds `edge(…)` to what it draws.
+ * Only the shape casts a shadow, not the larger one behind it.
  */
 export function inkPasses(
     source: string, options: Omit<ShaderOptions3D, "uniforms"> & { readonly uniforms: Readonly<Record<string, unknown>>; readonly reach: number }, weight: number,
-): Material3D[] {
+): InkPass[] {
     const paint = (line: number, more: object) => Mat.shader(source, { ...options, uniforms: { ...options.uniforms, line }, toneMapped: false, ...more } as never) as Material3D
-    return weight > 0 ? [paint(0, {}), paint(weight, { faces: "back", castShadow: false })] : [paint(0, {})]
+    const shape: InkPass = { material: paint(0, {}) }
+    return weight > 0 ? [shape, { material: paint(weight, { faces: "back" }), transform: { shadow: false } }] : [shape]
 }
 
 /** WGSL for a `Params` holding `ink: vec4f, shading: f32, line: f32`. */
