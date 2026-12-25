@@ -11,7 +11,9 @@ const Cut = component3d({
     key: "cut",
     render: (ctx) => ctx.draw(new Graphics3D().shape(Solid.box().subtract(Solid.sphere({ radius: 0.6 })), { fill: "red" })),
 });
-const document = comp([node("view", "canvas3d", { width: "fill", height: "fill" }, null, 1), node("it", "cut", {}, "view")] as never, [] as never);
+// A plain stage: this is about the solid, and a software adapter compiles all that light takes for most of a minute.
+const stage = { width: "fill", height: "fill", shadows: "off", indirect: false, lights: [{ type: "sun", intensity: 0.64, orbit: 120, elevation: 40 }] };
+const document = comp([node("view", "canvas3d", stage, null, 1), node("it", "cut", {}, "view")] as never, [] as never);
 
 const load = globalThis.fetch;
 afterEach(() => vi.unstubAllGlobals());
@@ -84,7 +86,7 @@ it("plays on when the worker that makes solids ahead dies", async () => {
     });
     const engine = await createBrowserEngine({ nodes: { late: Late } as never });
     const target = window.document.body.appendChild(window.document.createElement("canvas"));
-    const nodes = [node("view", "canvas3d", { width: "fill", height: "fill" }, null, 1), ...[0.61, 0.62, 0.63].map((hole, i) => ({ ...node(`it${i}`, "late", { hole }, "view"), startAt: 0.3 + i * 0.1 }))];
+    const nodes = [node("view", "canvas3d", stage, null, 1), ...[0.61, 0.62, 0.63].map((hole, i) => ({ ...node(`it${i}`, "late", { hole }, "view"), startAt: 0.3 + i * 0.1 }))];
     const session = engine.open({ document: comp(nodes as never, [] as never, 1), target, viewport: { width: 96, height: 96 }, fps: 10 });
     await session.seekFrame(0);
     const { controller } = session;
