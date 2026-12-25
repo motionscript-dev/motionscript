@@ -77,7 +77,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             base_emission = base_emission * look(emission_tex, emission_sampler, S_EMISSION).rgb;
         }
     }
-    if (LAYERED && draw.feat.w > 0u) {
+    if (STACKED && draw.feat.w > 0u) {
         let painted = paint_stack(Painted(diffuse.rgb, base_roughness, base_metalness, n), in);
         diffuse = vec4<f32>(painted.color, diffuse.a);
         base_roughness = painted.roughness;

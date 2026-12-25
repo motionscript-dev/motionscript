@@ -239,8 +239,8 @@ Every scene then goes through the same passes, in linear light until the last.
 - **`CUTS`** compiles `discard` out of a pipeline whose material has no `alphaTest` or dashes and that isn't in a mirror.
   With a `discard` anywhere in a shader, a tile-based GPU shades every surface behind another before it can drop it:
   without, `real-product` takes 0.7 ms less at 1080p on an M4.
-- **Four switches** beside `REFLECTIONS` compile out what no material of a pipeline has: `MAPPED` (pictures beyond the
-  colour's own, and noise), `LAYERED` (coat, sheen, glass, brushed, film, layers), `WORN` (a layer on top, edges or creases)
+- **Five switches** beside `REFLECTIONS` compile out what no material of a pipeline has: `MAPPED` (pictures beyond the
+  colour's own, and noise), `LAYERED` (coat, sheen, glass, brushed, film), `STACKED` (layers), `WORN` (a layer on top, edges or creases)
   and `BROKEN` (`maps.breakup`). `renderer/materials.rs` sets them
   per draw, so a plain surface pays for neither, and a scene has at most four of its other variants each.
 - A material's layer stack (`renderer/stack.rs`, `paint_stack` in `mesh/stack.wgsl`; lit surfaces only): after
@@ -691,12 +691,16 @@ mesh of triangles; `web/src/r3d/wear.ts` asks for it and `paint_stack` reads it.
   weighed by how far it lies under or over the plane there, within a radius of two widths. On a clean edge of 90 degrees that
   falls in a nearly straight line up to a width away. So `wear` cuts a mesh along its bends alone, into triangles about a width long: a face
   of two triangles gets a crisp border, and the same one as a face of 7,200, as an integral doesn't mind the triangulation.
+- **Then most of them go again** (`web/src/r3d/thin.ts`): a vertex whose wear lies within 0.06 of the straight line between those around it is
+  merged into one of them, so an edge takes long strips. An 18 m table goes from 82,000 triangles to 1,200, and drawing it from 2.5 ms
+  to a tenth. The modeler cuts for edges only where something falls away and for creases only where something rises, so a box asked for
+  creases stays 12 triangles. The function closes over nothing, as the worker gets its text.
 - **New vertices are mixes of three of the mesh's own** and come after them, so positions, normals, texture coordinates, colours,
   bones and morphs follow. What asks for the mesh as it was (its outline, the box, hardness of its bends) has `WearDesc.own` and `ends`.
 - **Widths are in steps of the square root of two**, the next above the widest layer's, so that a tween of `width` measures anew
   rarely; the shader narrows each layer to its own.
 - **In the shader** closeness to the edge (`Within::near` in `within.rs`: 1 on it, 0 a width away) is moved by a noise of six octaves (`ragged`), and
-  the layer lies where that is over the border. Its width on the screen comes from the closeness and the noise each on their own, so a
+  the layer lies where that is over the border. Where nothing is near, a material with no other layers is done before it looks at one. Its width on the screen comes from the closeness and the noise each on their own, so a
   border is about two pixels wide however thin the chip. Octaves finer than a pixel are left out. `height` tilts the normal by the
   slope of that border, never more than a pixel shows.
 - **Location 14** carries the two numbers, in a buffer of its own that only measured meshes have. No texture slot is used.

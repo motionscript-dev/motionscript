@@ -58,41 +58,49 @@ fn triangles(m: &Mesh) -> impl Iterator<Item = [u32; 3]> + '_ {
 }
 
 /// Which ways the surface faces where, sorted by those ways: a flat face needn't look at its own triangles then.
-struct Ways(Vec<(Near, Vec<D3>, Bounds)>);
+struct Ways(Vec<(Near, Vec<Face>, Bounds)>);
+
+/// Which way it faces, and the box around it.
+type Face = (D3, D3, D3);
 
 impl Ways {
     /// What is smaller than `size`, lies together and faces the same way counts once, or a fine mesh would be slow to ask.
     fn of(tris: &[[D3; 3]], normals: &[D3], size: f64) -> Ways {
         let mut cells: FastMap<[i32; 3], Vec<(u32, u32)>> = FastMap::default();
         let mut ways: FastMap<[i32; 3], u32> = FastMap::default();
-        let mut all: Vec<(Vec<[D3; 3]>, Vec<D3>)> = Vec::new();
+        let mut all: Vec<Vec<Face>> = Vec::new();
         for (t, n) in tris.iter().zip(normals) {
             let way = *ways.entry(n.map(|v| (v * 2.0).round() as i32)).or_insert_with(|| {
                 all.push(Default::default());
                 all.len() as u32 - 1
             });
-            let (boxes, faces) = &mut all[way as usize];
+            let faces = &mut all[way as usize];
             let b = Bounds::of(t);
             if b.size() < size {
                 let here = cells.entry(b.lo.map(|v| (v / size).floor() as i32)).or_default();
-                if let Some((_, i)) = here.iter().find(|(w, i)| *w == way && dot(faces[*i as usize], *n) > 0.9995) {
-                    let [lo, hi, _] = &mut boxes[*i as usize];
+                if let Some((_, i)) = here.iter().find(|(w, i)| *w == way && dot(faces[*i as usize].0, *n) > 0.9995) {
+                    let (_, lo, hi) = &mut faces[*i as usize];
                     (*lo, *hi) = (std::array::from_fn(|k| lo[k].min(b.lo[k])), std::array::from_fn(|k| hi[k].max(b.hi[k])));
                     continue;
                 }
-                here.push((way, boxes.len() as u32));
+                here.push((way, faces.len() as u32));
             }
-            boxes.push([b.lo, b.hi, b.lo]);
-            faces.push(*n);
+            faces.push((*n, b.lo, b.hi));
         }
-        Ways(all.into_iter().map(|(boxes, faces)| (Near::new(boxes), Bounds::of(&faces), faces)).map(|(near, around, faces)| (near, faces, around)).collect())
+        Ways(all.into_iter().map(|faces| (Near::new(faces.iter().map(|f| [f.1, f.2, f.1]).collect()), Bounds::of(faces.iter().map(|f| &f.0)), faces)).map(|(near, around, faces)| (near, faces, around)).collect())
     }
 
-    /// Whether something within `reach` of the box around these points faces another way than `own`.
-    fn bends(&mut self, c: &[D3], reach: f64, own: D3) -> bool {
+    /// Whether something within `reach` of the box around these points faces another way than `own`, and lies below them (`side` -1, an
+    /// edge) or above (1, a crease).
+    fn bends(&mut self, c: &[D3], reach: f64, own: D3, side: f64) -> bool {
         self.0.iter_mut().any(|(near, faces, around)| {
             let least: f64 = (0..3).map(|k| (around.lo[k] * own[k]).min(around.hi[k] * own[k])).sum();
-            least < BENDS && near.any(c, reach, |o| dot(faces[o as usize], own) < BENDS)
+            least < BENDS && near.any(c, reach, |o| {
+                let (n, lo, hi) = &faces[o as usize];
+                // The highest of its box on that side.
+                let high: f64 = (0..3).map(|k| ((lo[k] - c[0][k]) * own[k] * side).max((hi[k] - c[0][k]) * own[k] * side)).sum();
+                dot(*n, own) < BENDS && high > 1e-3 * reach
+            })
         })
     }
 
@@ -130,7 +138,7 @@ pub fn wear(positions: &[[f32; 3]], normals: &[[f32; 3]], indices: &[u32], radii
     // The work is shared out among the cuts and what comes after.
     let mut parts = 1 + 2 * radii.iter().filter(|r| **r > 0.0).count() as u64;
     for (i, radius) in radii.into_iter().enumerate().filter(|r| r.1 > 0.0) {
-        let mut asked = Asked { ways: Ways::of(&corners, &faces, 0.25 * radius), faces: &faces, long: 0.0, widest: 0.0, work };
+        let mut asked = Asked { ways: Ways::of(&corners, &faces, 0.25 * radius), faces: &faces, long: 0.0, widest: 0.0, work, side: 2.0 * i as f64 - 1.0 };
         asked.measure(&start);
         let ((p, tris, of), _) = asked.cut(&start, 0.4 * radius, 2.0 * radius, 2 * MOST, parts);
         places[i] = Some(Places::of(&p, &tris, &of, &faces, radius));
@@ -209,6 +217,8 @@ struct Asked<'a> {
     long: f64,
     widest: f64,
     work: u64,
+    /// Which bends it looks for, as `Ways::bends` has it.
+    side: f64,
 }
 
 impl Asked<'_> {
@@ -233,7 +243,7 @@ impl Asked<'_> {
         let fits = split(p, tris, of, before + most, &mut |c, t| {
             let long = (0..3).any(|k| len(sub(c[(k + 1) % 3], c[k])) > fine);
             asked += if long { ask } else { 0 };
-            long && asked < time && self.ways.bends(&c, reach, self.faces[t as usize])
+            long && asked < time && self.ways.bends(&c, reach, self.faces[t as usize], self.side)
         }) && asked < time;
         let work = self.ways.work() + 20 * tris.len() as u64;
         self.work = self.work.saturating_sub(work);
@@ -307,12 +317,17 @@ impl Places {
         // The way the whole place faces, so that both sides of an edge agree.
         let faces = seen.iter().fold([0.0; 3], |a, (_, w, n)| add(a, mul(*n, w * (0.2 + dot(*n, own)).clamp(0.0, 1.0))));
         let (n, mut out, mut into) = (unit(faces), 0.0, 0.0);
+        // Whether anything falls away here, and rises: elsewhere the triangles may be too coarse to tell.
+        let mut bends = [0.0; 2];
         for (q, w, o) in seen {
-            let h = dot(*q, n);
+            let (h, side) = (dot(*q, n), dot(*q, own));
+            if dot(*o, own) < BENDS && side.abs() > 0.01 {
+                bends[(side > 0.0) as usize] = 1.0;
+            }
             if h < 0.0 { out -= h * *w * (1.0 + dot(n, *o)) / 2.0 } else { into += h * *w }
         }
         // A small rest is the triangles', not the form's.
-        [out / SQUARE, into / GROOVE].map(|v| ((v - 0.02) / 0.98).clamp(0.0, 1.0) as f32)
+        [bends[0] * out / SQUARE, bends[1] * into / GROOVE].map(|v| ((v - 0.02) / 0.98).clamp(0.0, 1.0) as f32)
     }
 
     /// Each patch within reach from `p`, and how much it counts there: more the nearer it is.

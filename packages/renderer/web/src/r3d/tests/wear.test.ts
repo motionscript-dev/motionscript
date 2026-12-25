@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { type BufferGeometry3D, Graphics3D, type Material3D, type RenderIssue, Scene3D, Solid, type WearWidths3D } from "@motionscript/core";
 import { encodeScene3D } from "../encode";
 import type { ModelGeometry } from "../gltf";
@@ -14,6 +14,9 @@ beforeAll(async () => {
     const { build, wear } = connect(instance.exports as unknown as ModelerExports);
     modeler = { build, wear: (...of) => (measured++, wear(...of)) };
 });
+
+// Measuring takes a second or more where other tests run beside it.
+vi.setConfig({ testTimeout: 60_000 });
 
 type P = [number, number, number];
 const store = () => new SolidStore({ letters: () => null, playing: () => false, modeler });
@@ -74,26 +77,30 @@ function distances(points: { p: P; n: P }[], p: P, n: P): { out: number; into: n
     return { out, into };
 }
 
-/** The share of the triangles' middles where what was measured and brute force agree on what is an edge or a crease. */
+/** The share of places all over it where what was measured and brute force agree on what is an edge or a crease. */
 function agreement(s: Solid, width: number) {
     const plain = store().mesh(s.faced(), "a", [])!, g = wornOf(s, width);
     const points = cloud(plain, width / 3);
     const { index } = g, { values } = g.wear;
-    let [right, all, edges, creases] = [0, 0, 0, 0];
-    const every = Math.max(1, Math.floor(index!.length / 3 / 250));
-    for (let t = 0; t < index!.length; t += 3 * every) {
-        const c = [index![t], index![t + 1], index![t + 2]], [a, b, d] = c.map((i) => at(g, i));
-        const n = unit(cross(less(b, a), less(d, a)));
-        if (Math.hypot(...cross(less(b, a), less(d, a))) < width * width * 1e-3) continue;
-        const { out, into } = distances(points, [0, 1, 2].map((x) => (a[x] + b[x] + d[x]) / 3) as P, n);
-        ([[0, out], [1, into]] as const).forEach(([k, truth]) => {
-            const said = 1 - c.reduce((sum, i) => sum + near(values[i * 2 + k]), 0) / 3;
-            // Neither has to know which side of the border a point is on that lies on it.
-            if (truth > 0.6 * width && truth < 1.4 * width) return;
-            all++;
-            if (said < 0.85 === truth < width) right++;
-            if (truth < width) k ? creases++ : edges++;
-        });
+    const corners = (t: number) => [0, 1, 2].map((k) => at(g, index![t + k])), across = ([a, b, d]: P[]) => cross(less(b, a), less(d, a));
+    let whole = 0;
+    for (let t = 0; t < index!.length; t += 3) whole += Math.hypot(...across(corners(t)));
+    let [right, all, edges, creases, due] = [0, 0, 0, 0, 0];
+    for (let t = 0; t < index!.length; t += 3) {
+        const c = [index![t], index![t + 1], index![t + 2]], [a, b, d] = corners(t), n = across([a, b, d]);
+        // As many as its share of the whole.
+        for (due += Math.hypot(...n) / whole * 400; due >= 1; due--) {
+            const [x, y] = [(t * 0.618 + due * 0.755) % 1, (t * 0.569 + due * 0.324) % 1], share = x + y > 1 ? [x + y - 1, 1 - x, 1 - y] : [1 - x - y, x, y];
+            const { out, into } = distances(points, [0, 1, 2].map((k) => a[k] * share[0] + b[k] * share[1] + d[k] * share[2]) as P, unit(n));
+            ([[0, out], [1, into]] as const).forEach(([k, truth]) => {
+                const said = 1 - c.reduce((sum, i, j) => sum + near(values[i * 2 + k]) * share[j], 0);
+                // Neither has to know which side of the border a point is on that lies on it.
+                if (truth > 0.6 * width && truth < 1.4 * width) return;
+                all++;
+                if (said < 0.85 === truth < width) right++;
+                if (truth < width) k ? creases++ : edges++;
+            });
+        }
     }
     return { share: right / all, edges, creases };
 }
@@ -110,7 +117,7 @@ describe("where a mesh wears", () => {
         expect(share).toBeGreaterThan(0.97);
         expect(edges > 0).toBe(out);
         expect(creases > 0).toBe(into);
-    }, 20_000);
+    });
 
     it("falls in a straight line from an edge, across a face of two triangles", () => {
         const width = 0.05, g = wornOf(Solid.box({ width: 1, height: 1, depth: 1 }), width);
@@ -171,6 +178,15 @@ describe("where a mesh wears", () => {
             open.set(`${b}>${a}`, (open.get(`${b}>${a}`) ?? 0) - 1);
         }
         expect([...open.values()].filter((v) => v !== 0)).toHaveLength(0);
+    });
+
+    it("takes strips along a straight edge, not a row of small triangles", () => {
+        const long = wornOf(Solid.box({ width: 20, height: 1, depth: 1 }), 0.05), plain = wornOf(Solid.box({ width: 20, height: 1, depth: 1 }), 0);
+        expect(plain.index!.length / 3).toBe(12);
+        expect(long.index!.length / 3).toBeLessThan(3000);
+        // A box has no creases, and so nothing is cut for them.
+        const creases = store().mesh(Solid.box({ width: 20, height: 1, depth: 1 }).faced(), "a", [], { edges: 0, creases: 0.05 })!;
+        expect(creases.index!.length / 3).toBe(12);
     });
 
     it("carries what else a vertex has: a skin, a colour, a morph", () => {

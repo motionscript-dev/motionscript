@@ -2,6 +2,7 @@
 // or after an edit, while a preview still shows the one before. What the worker can't do is built where it is drawn.
 
 import { askedBy, connect, type Modeler, type ModelerExports, type RawSolid, type RawWorn } from "./modeler";
+import { thinned } from "./thin";
 import { MOST_WORN, radiiOf } from "./wear";
 
 /** The worker is let go when it had nothing to do for this long. */
@@ -18,8 +19,8 @@ export type Sent = RawSolid & { ms: number; worn?: RawWorn | null };
 /** So many workers that died before they made anything, and no more are started. */
 const SILENT = 3;
 
-/** Runs in the worker, with `connect` beside it. */
-function work(connectTo: typeof connect, mostMemory: number): void {
+/** Runs in the worker, with `connect` and `thinned` beside it. */
+function work(connectTo: typeof connect, thin: typeof thinned, mostMemory: number): void {
     let module: WebAssembly.Module, exports: ModelerExports | null = null, modeler: Modeler;
     onmessage = ({ data }: MessageEvent<{ module?: WebAssembly.Module; recipe?: string; wear?: { radii: [number, number]; most: number } }>) => {
         if (data.module) module = data.module;
@@ -27,7 +28,7 @@ function work(connectTo: typeof connect, mostMemory: number): void {
         if (!exports) modeler = connectTo((exports = new WebAssembly.Instance(module, {}).exports as unknown as ModelerExports));
         const from = performance.now();
         const solid = modeler.build(data.recipe);
-        const worn = data.wear && modeler.wear(solid, data.wear.radii, data.wear.most);
+        const raw = data.wear && modeler.wear(solid, data.wear.radii, data.wear.most), worn = raw && thin(solid, raw);
         const made = { ...solid, worn, ms: performance.now() - from };
         if (exports.memory.buffer.byteLength > mostMemory) exports = null;
         const of = [made.positions, made.normals, made.uvs, made.indices, made.groups, ...(worn ? [worn.added, worn.between, worn.shares, worn.indices, worn.ends, worn.wear] : [])].map((a) => a.buffer as ArrayBuffer);
@@ -37,7 +38,7 @@ function work(connectTo: typeof connect, mostMemory: number): void {
 
 function start(module: WebAssembly.Module): Worker {
     // `__name` is what esbuild's `keepNames` wraps functions in, out of the worker's sight.
-    const url = URL.createObjectURL(new Blob([`const __name = (f) => f; (${work.toString()})(${connect.toString()}, ${MOST_MEMORY});`], { type: "text/javascript" }));
+    const url = URL.createObjectURL(new Blob([`const __name = (f) => f; (${work.toString()})(${connect.toString()}, ${thinned.toString()}, ${MOST_MEMORY});`], { type: "text/javascript" }));
     try {
         const worker = new Worker(url);
         worker.postMessage({ module });

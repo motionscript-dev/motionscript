@@ -198,9 +198,11 @@ const S_HEIGHT: u32 = 6u;
 // What a pipeline's materials have. A pipeline without compiles their code out, so a plain surface pays nothing for it.
 // Pictures beyond the colour's own, projections and noise.
 override MAPPED: bool = true;
-// A coat, a sheen, glass, brushing, a film or layers.
+// A coat, a sheen, glass, brushing or a film.
 override LAYERED: bool = true;
-// Layers on its edges, in its creases or on top (`stack.wgsl`).
+// Layers over it (`stack.wgsl`).
+override STACKED: bool = true;
+// Those on its edges, in its creases or on top.
 override WORN: bool = true;
 // Its pictures' repeat is hidden (`pattern.wgsl`).
 override BROKEN: bool = true;

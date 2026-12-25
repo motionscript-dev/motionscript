@@ -63,7 +63,7 @@ fn fs_wide_lit(in: VsOut, @builtin(front_facing) front: bool) -> Wide {
     if (MAPPED && has(F_EMISSION_MAP)) {
         glow = glow * look(emission_tex, emission_sampler, S_EMISSION).rgb;
     }
-    if (LAYERED && draw.feat.w > 0u) {
+    if (STACKED && draw.feat.w > 0u) {
         g_geometry_n = n;
         color = paint_stack(Painted(color, draw.pbr.x, draw.pbr.y, n), in).color;
     }

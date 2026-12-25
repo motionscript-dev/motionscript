@@ -193,7 +193,8 @@ pub(super) fn stack_block(stacks: &mut Stacks, textures: &HashMap<u32, wgpu::Tex
         let staged = &mut stacks.staged;
         let at = staged.len() as u32;
         let (lo, hi) = bounds.unwrap_or((Vec3::splat(-0.5), Vec3::splat(0.5)));
-        staged.push([lo.y, hi.y, 0.0, 0.0]);
+        let bends = m.layers.iter().all(|l| matches!(l.place, LayerWhere::Edges | LayerWhere::Creases));
+        staged.push([lo.y, hi.y, bends as u32 as f32, 0.0]);
         let mut tile = 0;
         for l in &m.layers {
             let (color, amount) = l.color.unwrap_or((Vec3::ZERO, 0.0));

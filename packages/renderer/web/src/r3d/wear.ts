@@ -4,6 +4,7 @@
 import type { BufferGeometry3D, WearWidths3D } from "@motionscript/core";
 import type { ModelGeometry } from "./gltf";
 import type { MeshToWear, RawWorn, WearMesh } from "./modeler";
+import { thinned } from "./thin";
 
 /** The most triangles it adds to a mesh, and to one that is scattered, times how many there are of it, from near to far. */
 export const MOST_WORN = 150_000;
@@ -32,6 +33,16 @@ export const unitOf = (unit: readonly number[]) => Math.cbrt(Math.abs(unit[0] * 
 
 /** Within twice the width: from an edge to there, how much it bends falls in a straight line. */
 export const radiiOf = ({ edges, creases }: WearWidths3D): [number, number] => [2 * edges, 2 * creases];
+
+/** Where `mesh` bends, in at most so many triangles more than it has: measured in more, most of which aren't needed. */
+export function measured(mesh: MeshToWear, widths: WearWidths3D, most: number, wear: WearMesh): RawWorn | null {
+    const looked = (room: number) => {
+        const raw = wear(mesh, radiiOf(widths), room);
+        return raw && thinned(mesh, raw);
+    };
+    const raw = looked(Math.min(MOST_WORN, 16 * most));
+    return raw && (raw.indices.length - mesh.indices.length) / 3 > most ? looked(most) : raw;
+}
 
 const floats = (a: ArrayLike<number>) => (a instanceof Float32Array ? a : Float32Array.from(a));
 
@@ -144,7 +155,7 @@ export class WornMeshes {
         const vouched = g.staticData === true || (g as { revision?: number }).revision !== undefined;
         if (!vouched) {
             const mesh = toWear(g), key = `${how}|${contentOf(mesh)}`;
-            const known = this.moving.get(key) ?? { mesh, raw: wear(mesh, radiiOf(widths), most) };
+            const known = this.moving.get(key) ?? { mesh, raw: measured(mesh, widths, most, wear) };
             this.moving.delete(key);
             this.moving.set(key, known);
             if (this.moving.size > CHANGING) this.moving.delete(this.moving.keys().next().value!);
@@ -156,7 +167,7 @@ export class WornMeshes {
         let made = known.by.get(how);
         if (!made) {
             const mesh = toWear(g);
-            known.by.set(how, (made = make(mesh, wear(mesh, radiiOf(widths), most))));
+            known.by.set(how, (made = make(mesh, measured(mesh, widths, most, wear))));
         }
         return made;
     }

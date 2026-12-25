@@ -114,13 +114,15 @@ fn paint_stack(base: Painted, in: VsOut) -> Painted {
     }
     let first = draw.feat.z;
     let span = stack[first];
+    // Most of a thing is far from its edges and creases, and nothing else may be painted.
+    if (WORN && span.z > 0.0 && max(near.x, near.y) <= 0.0) {
+        return out;
+    }
     let height = saturate((in.local_pos.y - span.x) / max(span.y - span.x, 1e-6));
     for (var i = 0u; i < draw.feat.w; i = i + 1u) {
         let l = first + 1u + i * 8u;
-        let color = stack[l];
         let amounts = stack[l + 1u];
         let kinds = stack[l + 2u];
-        let to = stack[l + 7u];
         let place = u32(kinds.x);
         let pattern_kind = u32(kinds.y);
         var mask = amounts.z;
@@ -196,6 +198,11 @@ fn paint_stack(base: Painted, in: VsOut) -> Painted {
                 mask = mask * stack_picture(l, uv, duv_dx, duv_dy);
             }
         }
+        if (mask <= 0.0) {
+            continue;
+        }
+        let color = stack[l];
+        let to = stack[l + 7u];
         let metal = mix(out.metalness, to.y, mask * amounts.y);
         var tinted = mix(out.color, color.rgb, mask * color.w);
         if (WORN && metal < 1.0) {

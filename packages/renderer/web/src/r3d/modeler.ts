@@ -2,7 +2,7 @@
 // frame that draws more than a plain shape. A Node host has it in its addon instead.
 
 import type { SolidMesh } from "./solids";
-import { MOST_WORN, radiiOf, toWear, wearNote, wornGeometry } from "./wear";
+import { measured, MOST_WORN, toWear, wearNote, wornGeometry } from "./wear";
 import type { WearWidths3D } from "@motionscript/core";
 
 /** What a build gives: no buffers where `told` has issues. */
@@ -199,7 +199,7 @@ export function askedBy(key: string): { recipe: string; wear: WearWidths3D | nul
 export function wornSolid(key: string, made: MadeSolid, widths: WearWidths3D, wear: WearMesh | { raw: RawWorn | null }): MadeSolid {
     if (!made.mesh) return made;
     const mesh = toWear(made.mesh);
-    const raw = typeof wear === "function" ? wear(mesh, radiiOf(widths), MOST_WORN) : wear.raw;
+    const raw = typeof wear === "function" ? measured(mesh, widths, MOST_WORN, wear) : wear.raw;
     const note = wearNote(raw, mesh.indices.length / 3, widths);
     return {
         mesh: raw ? { ...wornGeometry(made.mesh, mesh, raw, widths), solid: key } : made.mesh,

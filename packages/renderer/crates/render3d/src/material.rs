@@ -345,17 +345,22 @@ impl MaterialDesc {
     pub fn layered(&self, lines: bool) -> bool {
         self.kind == MaterialKind::Lit
             && !lines
-            && (self.sheen.color != Vec3::ZERO || self.brushed.amount != 0.0 || self.film.amount > 0.0 || self.coat.amount > 0.0 || self.glass.amount > 0.0 || !self.layers.is_empty())
+            && (self.sheen.color != Vec3::ZERO || self.brushed.amount != 0.0 || self.film.amount > 0.0 || self.coat.amount > 0.0 || self.glass.amount > 0.0)
+    }
+
+    /// Whether anything is painted over it.
+    pub fn stacked(&self, lines: bool) -> bool {
+        self.kind == MaterialKind::Lit && !lines && !self.layers.is_empty()
     }
 
     /// Whether something lies on its edges, in its creases or on top.
     pub fn worn(&self, lines: bool) -> bool {
-        self.layered(lines) && self.layers.iter().any(|l| matches!(l.place, LayerWhere::Top | LayerWhere::Edges | LayerWhere::Creases))
+        self.stacked(lines) && self.layers.iter().any(|l| matches!(l.place, LayerWhere::Top | LayerWhere::Edges | LayerWhere::Creases))
     }
 
     /// Whether that takes a mesh whose edges and creases were found.
     pub fn bends(&self, lines: bool) -> bool {
-        self.layered(lines) && self.layers.iter().any(|l| matches!(l.place, LayerWhere::Edges | LayerWhere::Creases))
+        self.stacked(lines) && self.layers.iter().any(|l| matches!(l.place, LayerWhere::Edges | LayerWhere::Creases))
     }
 
     /// Whether its pictures hide that they repeat.
