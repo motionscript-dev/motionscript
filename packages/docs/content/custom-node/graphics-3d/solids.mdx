@@ -147,7 +147,7 @@ export const Shapes = component3d({
 | Makes | Shapes |
 |---|---|
 | Round and square things | `box` `sphere` `cylinder` `cone` `torus` `torusKnot` `capsule` `polyhedron` |
-| Something out of a drawing | `extrude` (pulled straight), `lathe` (turned), `sweep` (along a line), `loft` (over several outlines), `tube` (a round line) |
+| Something out of a drawing | `extrude` (pulled straight), `lathe` (turned), `sweep` (along a line), `loft` (over several outlines), `tube` (a round line; `radius: [0.06, 0.02]` gets thinner from its first point to its last, for legs, horns and branches) |
 | Flat things | `plane` `circle` `ring`. Make them solid with `.solidify(0.05)` before you cut them |
 
 They take what the nodes of the [same names](./objects#meshes) take. Every shape also takes `position`, `rotation`, `scale`, `mirror`, `part` and `uv`.

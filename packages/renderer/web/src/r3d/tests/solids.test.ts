@@ -223,6 +223,27 @@ describe("SolidStore", () => {
     });
 });
 
+describe("a tube with a radius at each end", () => {
+    const of = (radius: number | [number, number]) => {
+        const issues: RenderIssue[] = [];
+        const horn = Solid.tube({ points: [[0, 0, 0], [0.1, 0.5, 0], [0.4, 0.8, 0]], radius, segments: [12, 24] }).named("horn");
+        const mesh = new SolidStore({ letters: () => null, playing: () => false, build }).mesh(horn, "it", issues)!;
+        expect(issues).toEqual([]);
+        return mesh;
+    };
+
+    it("follows the same line as one of a single radius, and ends as thin as it says", () => {
+        const even = of(0.1), same = of([0.1, 0.1]), horn = of([0.1, 0.02]);
+        expect(same.index!.length).toBe(even.index!.length);
+        const box = (p: ArrayLike<number>) => [0, 1, 2].flatMap((k) => { const v = Array.from(p).filter((_, i) => i % 3 === k); return [Math.min(...v), Math.max(...v)]; });
+        box(same.position).forEach((v, i) => expect(v).toBeCloseTo(box(even.position)[i], 2));
+        const [, x, , y] = box(horn.position);
+        expect(x).toBeLessThan(0.43);
+        expect(y).toBeLessThan(0.83);
+        expect(of([0, 0.1]).index!.length).toBeGreaterThan(0);
+    });
+});
+
 describe("a solid with a wrong step", () => {
     const draw = (solid: Solid) => {
         const issues: RenderIssue[] = [];

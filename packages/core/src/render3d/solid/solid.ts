@@ -111,8 +111,8 @@ export class Solid {
                 if (list.includes(null)) return null;
                 if (v !== undefined) fields[key] = Array.isArray(v) ? list : list[0];
             }
-            const { fields: own } = shapeRule(op) ? shape(op, fields) : step(op, fields);
-            const solid = new Solid(op, stray === undefined ? own : { ...own, name: stray }, name);
+            const { op: as, fields: own } = shapeRule(op) ? shape(op, fields) : step(op, fields);
+            const solid = new Solid(as, stray === undefined ? own : { ...own, name: stray }, name);
             made.set(name, solid);
             return solid;
         };
@@ -359,8 +359,26 @@ export function shape(op: string, given: object, not?: ReadonlySet<string>): Sol
         } else own[key] = stepField(key, v);
     }
     nearest(op, own);
+    if (op === "tube" && Array.isArray(own.radius)) return tapered(own, bag.name as string | undefined);
     return new Solid(op, own, bag.name as string | undefined);
 }
+
+/** A tube with a radius at each end: a circle moved along the same line, whose size changes. */
+function tapered(tube: Record<string, unknown>, name: string | undefined): Solid {
+    const { radius, segments, ...own } = tube;
+    const [from, to, ...more] = radius as unknown[];
+    // The modeler has the words for what is wrong.
+    if (more.length > 0 || typeof from !== "number" || typeof to !== "number" || !(from >= 0 && to >= 0)) return new Solid("tube", tube, name);
+    const [along, around] = Array.isArray(segments) ? segments as (number | undefined)[] : [];
+    // A sweep starts at its full size, so a point there is only nearly one.
+    const start = Math.max(from, to / 1000);
+    return new Solid("sweep", {
+        ...own, smooth: true, path: { circle: start, segments: around ?? AROUND }, endScale: start === 0 ? 1 : to / start,
+        ...(along !== undefined && { segments: along }),
+    }, name ?? "tube");
+}
+/** As many as a tube of one radius has. */
+const AROUND = 8;
 
 /** Moves what an ease can bring past where a shape can be made to the nearest that can. */
 function nearest(op: string, own: Record<string, unknown>): void {

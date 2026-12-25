@@ -161,10 +161,10 @@ export const Lathe3D = component3d({
 });
 export type Lathe3D = NodeOf<typeof Lathe3D>;
 
-/** A round cross-section `radius` wide swept along `points`. */
+/** A round line of `radius` through `points`; `[first, last]` makes it thinner toward one end. */
 export const Tube3D = component3d({
     key: "tube3d",
-    state: { ...mesh, points: optionalPoints<Vector3Input>("vector3"), radius: size(), segments: segments(), closed: optionalBoolean(), capped: optionalBoolean() },
+    state: { ...mesh, points: optionalPoints<Vector3Input>("vector3"), radius: optionalNumeric<number | readonly [number, number]>({ min: 0, step: 0.1 }), segments: segments(), closed: optionalBoolean(), capped: optionalBoolean() },
     commands: Material.commands,
     removed: Material.removed,
     render: (ctx, s) => {

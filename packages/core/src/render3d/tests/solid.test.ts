@@ -98,6 +98,19 @@ describe("Solid.from", () => {
     });
 });
 
+describe("a tube with a radius at each end", () => {
+    it("is the line of a tube with a circle that changes size", () => {
+        const horn = Solid.tube({ points: line, radius: [0.2, 0.05], segments: [4, 12], part: "horn", position: [0, 1, 0] });
+        expect(horn.recipe.nodes[horn.recipe.root]).toEqual({
+            op: "sweep", smooth: true, points: line, path: { circle: 0.2, segments: 12 }, endScale: 0.25, segments: 4, part: "horn", position: [0, 1, 0],
+        });
+        // A document may say it too, and an ease may pass 0.
+        expect(Solid.from({ v: 1, root: "tube", nodes: { tube: { op: "tube", points: line, radius: [0.2, -0.05] } } } as never).recipe.nodes.tube).toMatchObject({ op: "sweep", endScale: 0 });
+        // From a point it starts at nearly one.
+        expect(Solid.tube({ points: line, radius: [0, 0.1] }).recipe.nodes.tube).toMatchObject({ path: { circle: 0.0001 }, endScale: 1000 });
+    });
+});
+
 describe("a solid with a mistake in it", () => {
     const wrong: Record<string, () => Solid> = {
         "a field no box has": () => Solid.box({ widht: 3 } as never),
@@ -109,6 +122,7 @@ describe("a solid with a mistake in it", () => {
         "a word for segments": () => Solid.sphere({ segments: "many" } as never),
         "a lathe of nothing": () => Solid.lathe({} as never),
         "a tube of nothing": () => Solid.tube({} as never),
+        "a tube of three radii": () => Solid.tube({ points: line, radius: [1, 2, 3] as never }),
         "null points": () => Solid.tube({ points: null } as never),
         "a point that is none": () => Solid.tube({ points: [[0, 0, 0], "up"] } as never),
         "an extrusion of nothing": () => Solid.extrude({} as never),
