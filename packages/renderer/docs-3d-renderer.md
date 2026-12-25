@@ -718,13 +718,20 @@ it too, though they ask before anything is presented.
 ## Worn edges
 
 `edges` and `creases` need to know how far a pixel is from where its mesh folds, and how sharply it folds there. `folds.rs` lists the
-folds, `near_folds` in `mesh/stack.wgsl` sums those near a pixel, and `paint_stack` lays the layers by it. The mesh keeps its vertices.
+folds, `near_folds` in `mesh/folds.wgsl` sums those near a pixel, and `paint_stack` lays the layers by it. The mesh keeps its vertices.
 
 - **Only for a material that asks** (`MaterialDesc::folds`). Without one nothing is listed, bound or compiled (`WORN`). What is listed is kept
   by mesh and width (`folded` in `renderer.rs`) for as long as something draws it.
 - **A fold is a side two triangles share at an angle.** Flat ones are left out, and straight runs of sharp ones are one fold, so a cut
-  finer changes nothing. Those shorter than 0.6 of the reach lie in heaps, by where they are and the way they face, each a fold as long and
-  as thick as what is in it. So a statue of 236,000 triangles has some ten thousand.
+  finer changes nothing. Those shorter than 0.15 of the reach lie in heaps, by where they are and the way they face, each a fold as long and
+  as thick as what is in it. Coarser heaps showed: they made other pictures of a statue at every step of the width. Where a cell would
+  have more than 400 folds the heaps grow and take long ones that run side by side too, as the fins of a heat sink do.
+- **Sides that are alone get a second look**: their ends within 3e-5 of the mesh's size are one point, and a side another ends on is cut
+  there. A closed mesh has none, so it costs nothing.
+- **A bevel is one edge** (`bevelled`): folds side by side, about evenly apart, with something flat on both sides and no farther than a
+  twenty-fifth of the mesh's middle side from first to last, each count as sharp as all, over the strip beside them. A round rod has nothing
+  flat beside it. For edges only, and not in meshes of more than 20,000 folds. One fold over the whole strip in place of them all was no faster
+  and drew upright bars on a drum's rim, whose strips are cut into short pieces.
 - **A grid in one storage buffer** (group 1, binding 2): cells as large as the reach, each with the folds a pixel in it may see, in blocks
   of 4 by 4 by 4 found by hash. `Fold`s are two vec4: middle and half length; direction, facing, angle and thickness, packed. Cells whose
   folds are too soft in all to paint anything are left out (`strength`), and so is a kind the mesh has none of: a pixel of a flat or evenly
@@ -732,16 +739,20 @@ folds, `near_folds` in `mesh/stack.wgsl` sums those near a pixel, and `paint_sta
 - **A pixel sums what each fold has of the ball around it**, weighed `(1 - d²)²`, in closed form. That and the same sum at the next power tell how
   far off the folds are, how sharp they are in all, and where they end, however many pieces they come in. Angles that go the other
   way take away: a thin rib is no crease. A fold counts only for a surface that faces as its sides do, so a wall's back has nothing of its front.
+- **A dense mesh asks at its vertices** (`renderer/felt.rs`, `felt.wgsl`): a compute pass sums the folds at each vertex, once for a mesh and a
+  width, and the vertex stage hands the sums on (group 1, binding 3). A pixel takes them where all three corners know: where the triangle is
+  no longer than the reach, or a fifth of it near a sharp fold, between whose two sides nothing is linear. Elsewhere it sums by itself. A bust of
+  152,000 triangles filling 1080p costs 4.2 ms more with three layers than with none, where it was 7.7.
 - **Corners**, where chips begin, are where folds run three ways: the length of the mean of their directions' squares tells.
 - **Widths are asked for in steps of the square root of two**, 1.25 widths far, and the shader narrows each layer to its own: a tween of `width`
-  lists anew rarely, and as the sums don't hang on the reach nothing jumps where it does. A layer without a width has a fiftieth of the
+  lists anew rarely, and as the sums hardly hang on the reach next to nothing jumps where it does. A layer without a width has a fiftieth of the
   mesh's middle side, from the box of the mesh at rest.
 - **In a body that moves its points** (bones, morphs) pixels are looked up where they were at rest: `still_pos` and `still_normal`, which the
   vertex stage passes on. Its mesh has the rest pose at locations 14 and 15 (`within.rs`).
 - **In the shader** closeness to the fold (1 on it, 0 a width away) is moved by a noise of six octaves (`ragged`), and the layer lies
   where that is over the border. Its width on the screen comes from the closeness and the noise each on their own, so a border is
   about two pixels wide however thin the chip. Octaves finer than a pixel are left out, and a layer thinner than a pixel covers as much of it as it
-  is wide. `height` tilts the normal by the slope of that border, never more than a pixel shows. Copies move the noise by their number.
+  is wide. `height` tilts the normal by the slope of that border, never more than a pixel shows. Copies move the noise by their number: they have no key, and by their place chips would swim on one that moves.
 - **The outline stays**, and so do shadows, a GLB and the picker's mesh: only the colour, roughness, metalness and normal change. No
   texture slot is used.
 

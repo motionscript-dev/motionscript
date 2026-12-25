@@ -34,6 +34,7 @@ pub struct Shared3D {
     pub(super) mip_sampler: wgpu::Sampler,
     pub(super) sky_sampler: wgpu::Sampler,
     pub(super) deform: std::cell::OnceCell<(wgpu::BindGroupLayout, wgpu::ComputePipeline)>,
+    pub(super) felt: std::cell::OnceCell<(wgpu::BindGroupLayout, wgpu::ComputePipeline)>,
     pub(super) indirect: std::cell::OnceCell<IndirectPasses>,
     pub(super) panels: std::cell::OnceCell<panels::PanelPasses>,
     pub(super) environment: EnvPasses,
@@ -130,9 +131,9 @@ impl Shared3D {
                 sampler_entry(11, fs, wgpu::SamplerBindingType::NonFiltering),
             ],
         });
-        let words = |binding| wgpu::BindGroupLayoutEntry {
+        let words = |binding, visibility| wgpu::BindGroupLayoutEntry {
             binding,
-            visibility: fs,
+            visibility,
             ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: None },
             count: None,
         };
@@ -140,9 +141,10 @@ impl Shared3D {
             label: Some("r3d-draw"),
             entries: &[
                 uniform(0, vf, true),
-                // The frame's material stacks (renderer/stack.rs), and the mesh's folds (folds.rs).
-                words(1),
-                words(2),
+                // The frame's material stacks (renderer/stack.rs), the mesh's folds (folds.rs), and what its vertices have of them (renderer/felt.rs).
+                words(1, fs),
+                words(2, fs),
+                words(3, wgpu::ShaderStages::VERTEX),
             ],
         });
         let shadow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -300,6 +302,7 @@ impl Shared3D {
             shadow_sampler,
             mip_sampler: linear("r3d-trilinear", true),
             deform: Default::default(),
+            felt: Default::default(),
             atlas: Default::default(),
             packs: Default::default(),
             indirect: Default::default(),

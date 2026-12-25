@@ -79,6 +79,11 @@ pub(super) fn asked(materials: &[MaterialDesc], bounds: Option<(Vec3, Vec3)>, un
     (reach != [0.0; 2]).then(|| crate::folds::Asked::new(reach, unit))
 }
 
+/// How far around edges and creases `m`'s layers look, in units that are even.
+pub(super) fn reaches(m: &MaterialDesc, bounds: Option<(Vec3, Vec3)>, unit: Vec3) -> [f32; 2] {
+    reach(m.layers.iter(), middle(bounds, unit)).map(|r| r / crate::folds::even(unit).max(1e-12))
+}
+
 /// Per picture: its texture and the sampler key of its wraps.
 type AtlasKey = Vec<(u32, u8)>;
 
@@ -145,7 +150,7 @@ fn storage(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
 }
 
 /// The draw group: the draw uniforms at a dynamic offset, the frame's stack blocks, and a mesh's folds.
-pub(super) fn draw_group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, draws: &wgpu::Buffer, stacks: &wgpu::Buffer, folds: &wgpu::Buffer) -> wgpu::BindGroup {
+pub(super) fn draw_group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, draws: &wgpu::Buffer, stacks: &wgpu::Buffer, folds: &wgpu::Buffer, felt: &wgpu::Buffer) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("r3d-draw"),
         layout,
@@ -160,6 +165,7 @@ pub(super) fn draw_group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, 
             },
             wgpu::BindGroupEntry { binding: 1, resource: stacks.as_entire_binding() },
             wgpu::BindGroupEntry { binding: 2, resource: folds.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 3, resource: felt.as_entire_binding() },
         ],
     })
 }
@@ -260,7 +266,7 @@ pub(super) fn stack_block(stacks: &mut Stacks, textures: &HashMap<u32, wgpu::Tex
         let middle = middle(bounds, unit);
         let one = crate::folds::even(unit).max(1e-12);
         let bends = m.layers.iter().all(|l| matches!(l.place, LayerWhere::Edges | LayerWhere::Creases));
-        let [edges, creases] = reach(m.layers.iter(), middle).map(|r| if folds { r / one } else { 0.0 });
+        let [edges, creases] = if folds { reaches(m, bounds, unit) } else { [0.0; 2] };
         staged.push([lo.y, hi.y, bends as u32 as f32, 1.0 / one]);
         staged.push([edges, creases, 0.0, 0.0]);
         let mut tile = 0;

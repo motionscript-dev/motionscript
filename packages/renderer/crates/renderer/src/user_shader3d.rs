@@ -236,7 +236,7 @@ fn ms_user_vertex(raw: ms_VsIn, ii: u32, vi: u32) -> ms_VsIn {
 fn ms_surface_in(in: ms_VsOut, n: vec3f, front: bool) -> SurfaceIn {
     ms_normal_matrix = mat3x3f(in.user_n0, in.user_n1, in.user_n2);
     let view = select(normalize(ms_frame.camera.xyz - in.world_pos), ms_frame.camera_dir.xyz, ms_frame.camera.w > 0.5);
-    return SurfaceIn(in.world_pos, in.user_local, n, view, in.uv, in.color, in.clip.xy * ms_frame.viewport.zw, in.clip.xy, in.fog_depth, ms_engine.time, in.user_instance, front);
+    return SurfaceIn(in.world_pos, in.user_local, n, view, in.uv, in.color, in.clip.xy * ms_frame.viewport.zw, in.clip.xy, in.depth_and_off.x, ms_engine.time, in.user_instance, front);
 }
 fn ms_soft(in: SurfaceIn) -> f32 {
     if (ms_engine.soft <= 0.0) {
