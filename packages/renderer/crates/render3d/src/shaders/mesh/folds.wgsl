@@ -51,7 +51,13 @@ fn near_folds(which: u32, p: vec3<f32>, n: vec3<f32>, r: f32, way: f32) -> vec3<
         let away = to - along * t;
         let size = unpack2x16float(look.w);
         let thick = size.y * bitcast<f32>(head.w);
-        let d2 = (dot(away, away) + thick * thick) / (r * r);
+        var d2 = dot(away, away);
+        if (thick < 0.0) {
+            d2 = pow2(max(sqrt(d2) + thick, 0.0));
+        } else {
+            d2 += thick * thick;
+        }
+        d2 /= r * r;
         if (d2 >= 1.0) {
             continue;
         }
@@ -64,7 +70,8 @@ fn near_folds(which: u32, p: vec3<f32>, n: vec3<f32>, r: f32, way: f32) -> vec3<
         let sums = u * (h2 * h2 - uu * (0.6666667 * h2 - 0.2 * uu));
         let next = u * (h2 * h2 * h2 - uu * (h2 * h2 - uu * (0.6 * h2 - 0.1428571 * uu)));
         let bend = size.x * way;
-        let square = 1.0 - bend * bend * (0.30843 - 0.0154 * bend * bend); // cos(45 degrees x bend)
+        let bend2 = min(bend * bend, 3.6);
+        let square = 1.0 - bend2 * (0.30843 - 0.0154 * bend2); // cos(45 degrees x bend)
         let seen = dot(n, faces) / square;
         let much = bend * 0.9375 * (sums.y - sums.x);
         let on = much * smoothstep(-0.1, 0.4, seen);
