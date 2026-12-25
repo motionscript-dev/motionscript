@@ -46,7 +46,8 @@ export { reviewStage3D, type StageReview3D, type StageReviewOptions3D } from "./
 export { checkCompareOptions3D, compareStage3D, type StageCompareOptions3D, type StageComparison3D, type StageMask3D, type StagePhoto3D, type StagePhotoComparison3D } from "./stage3d/compare";
 export type { CameraMove3D } from "./stage3d/camera-fit";
 export type { PartDifference3D, WholeDifference3D } from "./stage3d/part-differences";
+export { closeUp, type CloseUp, type CloseUpOptions } from "./stage3d/close-up";
 export type { Region3D } from "./stage3d/photo-view";
-export { describePhotos3D, givenCamera3D, solveStagePhotos3D, type GivenCamera3D, type PictureSize3D, type StagePhotoEntry3D, type StagePhotoOptions3D, type StagePhotoSolution3D } from "./stage3d/camera";
+export { describePhotos3D, givenCamera3D, photoMarks3D, solveStagePhotos3D, type GivenCamera3D, type PictureSize3D, type StagePhotoEntry3D, type StagePhotoOptions3D, type StagePhotoSolution3D } from "./stage3d/camera";
 export type { StageSubjectOptions3D } from "./stage3d/subject";
 export { composeSheet, resizePicture, type SheetCell } from "./stage3d/sheet";
