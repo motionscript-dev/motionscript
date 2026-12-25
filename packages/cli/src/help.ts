@@ -115,10 +115,12 @@ dents: model those by hand.
 --start <component, or file.glb> begins with a form of yours in the cameras' units, of closed
 parts: photos move it where they tell, and it stays as you made it where they don't, so model
 the back, thin parts and what lies in shadow. --body stops at the body, in seconds.
+--detail x0,y0,z0,x1,y1,z1 is a box around one part, such as a head, by two opposite corners in
+the cameras' units: it gets finer relief and more triangles, in the same closed form.
 Writes public/forms/<--name>.glb (--triangles 150000), the cameras as corrected for \`wrap\` and
 \`compare\`, and a sheet with photo, form and where it comes from. Takes 1 to 5 minutes; --photo a,b,
 --out sheet.png, --scale`,
-        examples: ['motionscript form --camera points.camera.json --body', 'motionscript form --camera points.camera.json --start bust'],
+        examples: ['motionscript form --camera points.camera.json --body', 'motionscript form --camera points.camera.json --start bust --detail -0.12,1.4,-0.2,0.12,1.7,0.1'],
     },
     wrap: {
         takes: '[file]',

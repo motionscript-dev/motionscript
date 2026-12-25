@@ -2,8 +2,10 @@ import { angleBetween, rayOf, resized, type Lens } from "./lens";
 import { corrected, rounded, skinOf } from "./body";
 import { bundle, type Bundled, type Spot } from "./bundle";
 import { checked, findDepths, type DepthMap } from "./depths";
+import { finerIn, shareIn, type Box } from "./detail";
 import { depthsNear, edgePulls, fitOnce, pullsOf, squareness, type DepthFit, type FitStep, type Sized } from "./fit";
 import { carve, carved, edgeDistances, hullOf, placeOf, spans, type Slab } from "./hull";
+import { Stage3DError } from "../stage3d/error";
 import { Loops } from "./loops";
 import { finer, normalsOf, ringOf, smoothed, type Mesh } from "./mesh";
 import { blurred, halved, pattern, type Plane } from "./plane";
@@ -118,6 +120,8 @@ export interface FormOptions {
     marks?: readonly Spot[];
     /** A form to start with, closed or of closed parts, in the cameras' units: photos move it where they tell its place, and the rest goes along with what is around it. */
     start?: Mesh;
+    /** The part to work out finer than the rest. */
+    detail?: Box;
     /** Only the body. */
     body?: boolean;
     /** The cameras are exact, as those of a rendering are, and stay as given. */
@@ -198,14 +202,14 @@ export function camerasOf(mesh: Mesh, photos: readonly FormPhoto[], marks: reado
     return { ...out, count: tracks.length };
 }
 
-type ShadeOptions = Omit<ReliefOptions, "unit" | "pattern" | "calm" | "anchor"> & { times: number; even: number; depth?: DepthFit & { edge: number } };
+type ShadeOptions = Omit<ReliefOptions, "unit" | "calm" | "anchor"> & { times: number; even: number; depth?: DepthFit & { edge: number } };
 
 /** Light and dark give the form of what is small, depths and outlines that of what is large. */
 function shaded(loops: Loops, mesh: Mesh, lit: readonly Lit[], list: readonly Sized[], { times, even, depth, ...options }: ShadeOptions): Mesh {
     const { middle } = placeOf(list), pairing = near(list, middle), unit = unitOf(lit, middle), ring = ringOf(mesh);
     for (let k = 0; k < times; k++) {
         const pulls = depth && pullsOf(loops, mesh, normalsOf(mesh), list, pairing, unitOf(list, middle), depth);
-        mesh = relief(loops, mesh, ring, lit, { ...options, unit, pattern: 0.03, calm: 0.1, anchor: pulls && { pulls: [pulls.depth, pulls.edge], share: [0.03, 0.05], far: 12 } });
+        mesh = relief(loops, mesh, ring, lit, { ...options, unit, calm: 0.1, anchor: pulls && { pulls: [pulls.depth, pulls.edge], share: [0.03, 0.05], far: 12 } });
         if (even) mesh = { ...mesh, at: smoothed(mesh.at, ring, even) };
     }
     return mesh;
@@ -251,10 +255,10 @@ function toldOf(loops: Loops, mesh: Mesh, list: readonly Sized[], reach = 4): Fl
 }
 
 /** The surface's fine relief, from how light and dark the photos are on it. */
-export function relieved(loops: Loops, mesh: Mesh, photos: readonly FormPhoto[], tell: Tell): { mesh: Mesh; sure: Float64Array } {
+export function relieved(loops: Loops, mesh: Mesh, photos: readonly FormPhoto[], tell: Tell, detail?: Box): { mesh: Mesh; sure: Float64Array } {
     const half = all(photos, 2, 2.4), shade = (sigma: number, options: ShadeOptions) => { mesh = shaded(loops, mesh, photos.map((p) => litOf(p, sigma)), half, options); };
     let sure = toldOf(loops, mesh, half);
-    const steps = 16;
+    const steps = 3;
     shade(3, { times: 2, even: 1, broad: 110, stiff: 0.6, hold: 0.0003, most: 12, told: { sure, steps }, depth: { reach: 8, step: 0.5, radius: 5, small: 0.02, large: 0.35, edge: 6, strict: true } });
     tell("broad relief", mesh);
     shade(2, { times: 2, even: 1, broad: 60, stiff: 0.3, hold: 0.0003, most: 6, told: { sure, steps }, depth: { reach: 6, step: 0.5, radius: 5, small: 0.02, large: 0.35, edge: 5, strict: true } });
@@ -263,10 +267,18 @@ export function relieved(loops: Loops, mesh: Mesh, photos: readonly FormPhoto[],
     mesh = { ...mesh, at: smoothed(mesh.at, ringOf(mesh), 2) };
     shade(1, { times: 3, even: 0, broad: 130, stiff: 0.25, hold: 0.004, most: 3, told: { sure, steps: steps * 4 }, depth: { reach: 3, step: 0.5, radius: 5, small: 0.02, large: 0.35, edge: 3, strict: true } });
     tell("fine relief", mesh);
+    if (detail) {
+        ({ mesh, also: [sure] } = finerIn(mesh, shareIn(detail, mesh.at), sure));
+        const where = shareIn(detail, mesh.at), calm = smoothed(mesh.at, ringOf(mesh), 2);
+        mesh = { ...mesh, at: mesh.at.map((v, i) => v + (calm[i] - v) * where[Math.floor(i / 3)]) };
+        // Only what is finer than the passes before could show.
+        shade(0.6, { times: 1, even: 0, broad: 40, stiff: 0.25, hold: 0.004, most: 1.5, where, told: { sure, steps: steps * 8 }, depth: { reach: 3, step: 0.5, radius: 5, small: 0.02, large: 0.35, edge: 3, strict: true } });
+        tell("detail", mesh);
+    }
     return { mesh, sure };
 }
 
-export async function formOf({ photos: given, marks = [], start, body: only = false, exact = false, shared = true, tell: say = () => {} }: FormOptions): Promise<Form> {
+export async function formOf({ photos: given, marks = [], start, detail, body: only = false, exact = false, shared = true, tell: say = () => {} }: FormOptions): Promise<Form> {
     const loops = await Loops.load(), { middle, size } = placeOf(given), matched = pairs(given.map((p) => p.lens), middle).some((list) => list.length > 0);
     let photos = given;
     const tell: Tell = (what, now) => say(what, now, photos.map((p) => p.lens));
@@ -274,6 +286,10 @@ export async function formOf({ photos: given, marks = [], start, body: only = fa
     const across = size / unitOf(given, middle), coarse = across > 600 ? 4 : across > 300 ? 2 : 1;
     const body = (from?: Mesh) => (from ? moved(loops, from, all(photos, coarse, 1.8), tell) : bodyOf(loops, all(photos, coarse, 1.8), tell));
     let mesh = body(start && renewed({ mesh: start, cell: Math.min(6 * unitOf(photos, middle), size / 160) }));
+    if (detail && !shareIn(detail, mesh.at).some((v) => v === 1)) {
+        const { min, max } = boundsOf(mesh.at), list = (v: readonly number[]) => v.map((n) => Number(n.toFixed(3))).join(", ");
+        throw new Stage3DError("Nothing of the thing is in the box that is to be finer.", "INVALID_OPTION", `The thing reaches from ${list(min)} to ${list(max)}.`);
+    }
     const done = (cameras: Form["cameras"], sure: Float64Array = new Float64Array(mesh.at.length / 3)): Form => ({ mesh, lenses: photos.map((p) => p.lens), cameras, sure, matched });
     if (only || !matched) return done(null);
     const cameras = exact ? null : camerasOf(mesh, photos, marks, shared, tell);
@@ -283,7 +299,7 @@ export async function formOf({ photos: given, marks = [], start, body: only = fa
     }
     mesh = surfaced(loops, mesh, photos, tell, start !== undefined);
     if (!photos.every((p) => p.rgba)) return done(cameras, toldOf(loops, mesh, all(photos, 2, 2.4)));
-    const { mesh: fine, sure } = relieved(loops, mesh, photos, tell);
+    const { mesh: fine, sure } = relieved(loops, mesh, photos, tell, detail);
     mesh = fine;
     return done(cameras, sure);
 }

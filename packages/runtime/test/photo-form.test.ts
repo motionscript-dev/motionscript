@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { sourceHash } from "../../renderer/scripts/embed-photo-wasm.mjs";
 import { bundle } from "../src/photo-form/bundle";
-import { bodyOf, formOf, moved, renewed, sized } from "../src/photo-form/form";
+import { bodyOf, formOf, moved, relieved, renewed, sized } from "../src/photo-form/form";
 import { matrixOf, type Lens } from "../src/photo-form/lens";
 import { Loops } from "../src/photo-form/loops";
 import { SOURCE_HASH } from "../src/photo-form/loops.wasm";
@@ -62,6 +62,19 @@ describe("form from photos", () => {
         expect(is.min[2]).toBeGreaterThan(should.min[2] - 0.1);
         expect(is.min[2]).toBeLessThan(0);
     }, 30_000);
+
+    it("does not take a thing's own pattern for form where depths tell the surface", async () => {
+        // The speckled stone as it is: light and dark have nothing to add.
+        const lenses = turned([-15, 0, 15]), truth = shaped(reachOfStone, 0.012), { mesh, sure } = relieved(await Loops.load(), truth, photosOf(shaped(reachOfStone), lenses), () => {}), is = normalsOf(mesh), off: number[] = [];
+        for (let i = 0; i < sure.length; i++) {
+            const [x, y, z] = mesh.at.subarray(i * 3, i * 3 + 3), e = 0.004, level = (a: number, b: number, c: number) => Math.hypot(a, b, c) - reachOfStone(a, b, c);
+            if (sure[i] < 0.6) continue;
+            const should = [level(x + e, y, z) - level(x - e, y, z), level(x, y + e, z) - level(x, y - e, z), level(x, y, z + e) - level(x, y, z - e)], long = Math.hypot(...should);
+            off.push((Math.acos(Math.min(1, should.reduce((s, v, c) => s + (v / long) * is[i * 3 + c], 0))) * 180) / Math.PI);
+        }
+        expect(off.length).toBeGreaterThan(5000);
+        expect(off.sort((a, b) => a - b)[off.length >> 1]).toBeLessThan(2.5);
+    }, 120_000);
 
     it("moves a form given to start with to the photos, and what none shows goes along as it is", async () => {
         // Larger, without the stone's dents, and with a knob behind.

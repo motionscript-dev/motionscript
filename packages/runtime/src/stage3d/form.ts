@@ -10,9 +10,11 @@ export interface PhotoFormOptions3D {
     marks?: readonly { at: { x: number; y: number; z: number }; pixels: Readonly<Record<string, readonly [number, number]>> }[];
     /** A .glb file with a first form in the cameras' units, of closed parts. Photos move it where they tell its place; what none shows stays as it is there. */
     start?: Uint8Array;
+    /** The part to work out finer than the rest, as a box around it in the cameras' units: it gets finer relief and half as many triangles again as the whole has. */
+    detail?: { min: [number, number, number]; max: [number, number, number] };
     /** Only the thing's body, in seconds. */
     body?: boolean;
-    /** Default 150,000. */
+    /** Default 150,000, without those that `detail` adds. */
     triangles?: number;
     /** Of the sheet, about 1500 px wide at 1. */
     scale?: number;

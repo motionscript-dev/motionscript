@@ -29,12 +29,12 @@ const CELL = { width: 494, height: 640 };
 /** What is told on the way, and about how much of the whole is done then. */
 const STEPS: Record<string, [string, number]> = {
     "start moved": ["the start form moved to the photos", 0.05], coarse: ["the body", 0.08], half: ["the surface, at half the photos' size", 0.2], "half done": ["the surface with its larger relief", 0.42],
-    full: ["the surface, at the photos' full size", 0.58], relief: ["the relief", 0.72], "fine relief": ["the fine relief", 0.93],
+    full: ["the surface, at the photos' full size", 0.58], relief: ["the relief", 0.72], "fine relief": ["the fine relief", 0.93], detail: ["the finer part", 0.96],
 };
 
 interface Given { photo: FormPhoto; name: string; source: StagePhoto3D; /** Where its outline was tightened and then left open. */ open: Uint8Array | null; scale: number }
 
-export async function formPhotos({ photos, marks = [], start, body = false, triangles = 150_000, scale = 1, onStep }: PhotoFormOptions3D): Promise<PhotoForm3D> {
+export async function formPhotos({ photos, marks = [], start, detail, body = false, triangles = 150_000, scale = 1, onStep }: PhotoFormOptions3D): Promise<PhotoForm3D> {
     if (photos.length < 2) throw new Stage3DError(photos.length ? "There is only one photo." : "There is no photo.", "INVALID_OPTION", "Give two to six, best 15 to 30 degrees apart, each with its camera and outline.");
     const from = start && meshOfGlb(start), given = photos.map(taken);
     onStep?.("the outlines", 0.02);
@@ -42,10 +42,10 @@ export async function formPhotos({ photos, marks = [], start, body = false, tria
         const all = given.map(({ name, scale: k }) => { const q = pixels[name]; return q ? ([q[0] * k, q[1] * k] as [number, number]) : null; });
         return all.filter(Boolean).length > 1 ? [{ at: [at.x, at.y, at.z], pixels: all, within: 3 }] : [];
     });
-    const form = await formOf({ photos: given.map((g) => g.photo), marks: spots, start: from, body, tell: (what) => { const step = STEPS[what]; if (step && !body) onStep?.(...step); } });
+    const form = await formOf({ photos: given.map((g) => g.photo), marks: spots, start: from, detail, body, tell: (what) => { const step = STEPS[what]; if (step && !body) onStep?.(...step); } });
     const { mesh, lenses, cameras, sure, matched } = form, { middle } = placeOf(given.map((g, v) => ({ ...g.photo, lens: lenses[v] }))), unit = unitOf(lenses.map((lens) => ({ lens })), middle);
     const square = squareness(mesh, normalsOf(mesh), lenses.map((lens) => ({ lens })), unit), source: Source = Uint8Array.from(square, (c, i) => (c < SHOWS ? 0 : sure[i] > 0.4 ? 2 : 1));
-    const model = modelOf(mesh, triangles);
+    const model = modelOf(mesh, triangles, detail);
     onStep?.("the light model", 1);
 
     const shares = sharesOf(mesh, source), bounds = boundsOf(mesh.at), name = (v: number) => given[v].name;

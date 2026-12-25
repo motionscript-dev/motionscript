@@ -64,6 +64,7 @@ const OPTIONS = {
     relief: { type: 'string' },
     start: { type: 'string' },
     body: { type: 'boolean' },
+    detail: { type: 'string' },
     triangles: { type: 'string' },
 } as const;
 
@@ -79,10 +80,13 @@ export interface Invocation {
     cwd: string;
 }
 
+/** `--detail -0.1,…` as `--detail=-0.1,…`: no option begins with a digit, so a value below 0 needs no sign of its own. */
+const joined = (argv: readonly string[]) => argv.reduce<string[]>((all, arg) => { if (/^-\.?\d/.test(arg) && /^--[a-z-]+$/.test(all.at(-1) ?? '')) all.push(`${all.pop()!}=${arg}`); else all.push(arg); return all; }, []);
+
 export function parseInvocation(argv: readonly string[], cwd = process.cwd()): Invocation {
     let parsed;
     try {
-        parsed = parseArgs({ args: [...argv], options: OPTIONS, allowPositionals: true, strict: true });
+        parsed = parseArgs({ args: joined(argv), options: OPTIONS, allowPositionals: true, strict: true });
     } catch (err) {
         const command = argv.find((a) => /^[a-z]+$/.test(a));
         throw new CliError((err as Error).message, `Run \`motionscript ${command ? `${command} ` : ''}--help\` for ${command ? 'its options' : 'the commands and their options'}.`, 'INVALID_OPTION');

@@ -91,6 +91,7 @@ describe('arguments', () => {
 
     it('takes --cwd over the process directory, and refuses an unknown flag with a fix', () => {
         expect(parseInvocation(['check', 'a.json', '--cwd', '/tmp/x']).cwd).toBe('/tmp/x');
+        expect(parseInvocation(['form', '--detail', '-0.1,1,2,0.1,2,3', '--body']).flags).toMatchObject({ detail: '-0.1,1,2,0.1,2,3', body: true });
         expect(() => parseInvocation(['check', '--nope'])).toThrow(expect.objectContaining({ code: 'INVALID_OPTION', fix: expect.stringMatching(/--help/) }));
     });
 

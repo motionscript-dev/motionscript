@@ -7,14 +7,14 @@ const EVEN = 2e-4;
 /** How much of the cheapest edges goes at once, before their costs are worked out again. */
 const SHARE = 0.3;
 
-/** The surface with about as many triangles as `wanted`, fewer where it is flat (quadric error metrics, Garland and Heckbert 1997). A closed one stays closed. */
-export function simplified(mesh: Mesh, wanted: number): Mesh {
+/** The surface with about as many triangles as `wanted`, fewer where it is flat (quadric error metrics, Garland and Heckbert 1997), and more where `heed`, one number a vertex, is higher. A closed one stays closed. */
+export function simplified(mesh: Mesh, wanted: number, heed?: Float64Array): Mesh {
     const at = mesh.at.slice(), n = at.length / 3, q = new Float64Array(n * TEN), touched = new Uint8Array(n), into = new Uint32Array(n), beside = new Int32Array(n).fill(-1);
     let index = mesh.index.slice();
     for (let t = 0; t < index.length; t += 3) {
         const [x, y, z] = facing(at, index[t], index[t + 1], index[t + 2]), l = Math.hypot(x, y, z);
         if (l === 0) continue;
-        const a = x / l, b = y / l, c = z / l, p = index[t] * 3, d = -(a * at[p] + b * at[p + 1] + c * at[p + 2]), w = l / 6, ten = [a * a, a * b, a * c, a * d, b * b, b * c, b * d, c * c, c * d, d * d];
+        const a = x / l, b = y / l, c = z / l, p = index[t] * 3, d = -(a * at[p] + b * at[p + 1] + c * at[p + 2]), w = (l / 6) * (heed ? (heed[index[t]] + heed[index[t + 1]] + heed[index[t + 2]]) / 3 : 1), ten = [a * a, a * b, a * c, a * d, b * b, b * c, b * d, c * c, c * d, d * d];
         for (let k = 0; k < 3; k++) for (let i = 0; i < TEN; i++) q[index[t + k] * TEN + i] += w * ten[i];
     }
     const best = new Float64Array(3);
