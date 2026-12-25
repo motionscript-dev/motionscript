@@ -15,9 +15,14 @@ export interface WrapPhoto {
 }
 
 const LINEAR = Float32Array.from({ length: 256 }, (_, i) => { const c = i / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
+/** Linear, of a byte of a picture. */
+export const toLinear = (byte: number) => LINEAR[byte];
 export const toSrgb = (c: number) => (c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055);
 /** So dark that its colour is mostly noise. */
 const DARK = 0.0015;
+
+/** Beside what is named as standing before the subject a photo fades out over so many pixels, of 1600: its shadow and its shine reach further than itself, and another photo goes on there. */
+const BESIDE = 40;
 
 /** One photo read as what it says of the surface. */
 export class PhotoLook {
@@ -96,17 +101,19 @@ export class PhotoLook {
     private trusted(shown: Uint16Array, mask: SubjectMask | null | undefined, hidden: SubjectMask | null | undefined): Uint8Array {
         const { width, height, depth } = this, count = width * height, long = Math.max(width, height) / 1600, step = this.slack * 1.6;
         // Beside what is not the subject; and, wider, behind the edge of what stands before it, which a form a little off draws elsewhere.
-        const rim = new Float32Array(count), far = new Float32Array(count);
+        const rim = new Float32Array(count), far = new Float32Array(count), before = hidden ? new Float32Array(count) : null;
         for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
             const i = y * width + x;
-            rim[i] = shown[i] === 0 || (mask && !mask.data[i]) || hidden?.data[i] ? 0 : 1e6;
+            rim[i] = shown[i] === 0 || (mask && !mask.data[i]) ? 0 : 1e6;
+            if (before) before[i] = hidden!.data[i] ? 0 : 1e6;
             far[i] = 1e6;
             for (const j of [x > 0 ? i - 1 : i, x < width - 1 ? i + 1 : i, y > 0 ? i - width : i, y < height - 1 ? i + width : i]) if (depth[i] - depth[j] > step) far[i] = 0;
         }
         grow(rim, width, height);
         grow(far, width, height);
+        if (before) grow(before, width, height);
         const out = new Uint8Array(count);
-        for (let i = 0; i < count; i++) out[i] = 255 * Math.min(1, Math.max(0, (rim[i] / long - 1.5) / 4), Math.max(0, (far[i] / long - 4) / 8));
+        for (let i = 0; i < count; i++) out[i] = 255 * Math.min(1, Math.max(0, (rim[i] / long - 1.5) / 4), Math.max(0, (far[i] / long - 4) / 8), before ? Math.max(0, (before[i] / long - 1.5) / BESIDE) : 1);
         return out;
     }
 

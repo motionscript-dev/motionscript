@@ -195,9 +195,15 @@ export function findLight(surface: WrapSurface, normal: Float32Array, samples: r
     };
 }
 
-export function middleOf(values: number[]): number {
-    const sorted = [...values].sort((a, b) => a - b);
-    return sorted[Math.floor(sorted.length / 2)] ?? 0;
+/** The middle one, or where half of the `weight` is below it. */
+export function middleOf(values: readonly number[], weight?: readonly number[]): number {
+    if (!weight) {
+        const sorted = [...values].sort((a, b) => a - b);
+        return sorted[Math.floor(sorted.length / 2)] ?? 0;
+    }
+    const order = [...values.keys()].sort((a, b) => values[a] - values[b]);
+    let left = weight.reduce((a, b) => a + b, 0) / 2;
+    return values[order.find((i) => (left -= weight[i]) <= 0) ?? -1] ?? 0;
 }
 
 /** The least squares of `A x = b` with no x below 0, one number after the other. */

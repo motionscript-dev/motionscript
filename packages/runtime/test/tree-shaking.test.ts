@@ -51,6 +51,13 @@ describe("a consumer bundled with rolldown", () => {
         expect(entry).not.toMatch(/wrapPhotos/);
     });
 
+    it("loads what finds a form in photos only when it is called", async () => {
+        const { code, entry } = await bundle(`export { formOfPhotos3D } from "@motionscript/runtime";`);
+
+        expect(code).toMatch(/formPhotos/);
+        expect(entry.length).toBeLessThan(2000);
+    });
+
     it("keeps only the scheduler when only the scheduler is imported", async () => {
         const { code } = await bundle(`export { planChunks } from "@motionscript/runtime";`);
 

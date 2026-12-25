@@ -62,6 +62,9 @@ const OPTIONS = {
     skip: { type: 'string' },
     light: { type: 'string' },
     relief: { type: 'string' },
+    start: { type: 'string' },
+    body: { type: 'boolean' },
+    triangles: { type: 'string' },
 } as const;
 
 export type Flags = {

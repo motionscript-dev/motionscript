@@ -94,7 +94,9 @@ export const Mat = {
     /**
      * Photos on a model, from every side: what `motionscript wrap` made of them for this mesh, as two pictures.
      *
-     *   Mat.wrapped({ color: "wraps/stump/color.jpg", map: "wraps/stump/map.png", relief: 0.004 })
+     *   Mat.wrapped({ color: "wraps/stump/color.jpg", map: "wraps/stump/map.png", relief: { photo: 0.004 } })
+     *
+     * What the photos do not show goes with them: `maps` for fine relief and roughness, `relief`, `emission`.
      */
     wrapped: wrapped3D,
     /** What fills a `volume`: `fn medium(in: VolumeIn) -> Medium`, marched, lit and shadowed for you. */

@@ -48,6 +48,7 @@ describe("the root barrel", () => {
             "exportVideo",
             "exportVideoNative",
             "exportVideoParallel",
+            "formOfPhotos3D",
             "givenCamera3D",
             "isWgpuSupported",
             "loadAssetBytes",

@@ -490,11 +490,22 @@ const wrap = { color: 'wraps/stump/color.jpg', map: 'wraps/stump/map.png' };
 new Graphics3D().shape(stump, { material: Mat.wrapped({ ...wrap, roughness: 0.9 }) });
 ```
 
-`Mat.wrapped` finds each spot by where it is on the mesh, so the solid needs no UVs. It takes `roughness`, `metalness`, `brightness` (multiplies the colour) and `relief`, how much higher a light spot stands than a dark one, in the mesh's units: a few millimetres for bark or stone, nothing for paint. `piece` says which mesh it is when the model has several; the printed lines have it filled in. Small changes to the form keep the pictures; after a larger one, run `wrap` again.
+`Mat.wrapped` finds each spot by where it is on the mesh, so the solid needs no UVs. The photos are its colour, and what they don't show goes with them as on any material: `roughness`, `metalness`, `emission`, and `maps` with `relief`. Photos for the colour and fine relief of your own is what most natural things want:
+
+```ts
+Mat.wrapped({
+    ...wrap,
+    roughness: 0.8,
+    maps: { normal: 'skin-normal.jpg', occlusion: 'skin-ao.jpg', size: 0.5 },
+    relief: { normal: 0.6, occlusion: 0.8 },
+})
+```
+
+With a `size` the maps are projected from three sides. `maps.color`, `opacity` and `height` aren't drawn, and it has no `coat`, `sheen` or `subsurface`. `relief.photo` lets light spots of the photos stand out over dark ones by that much, in the mesh's units: a few millimetres for bark or stone, nothing for paint. `brightness` multiplies the colour: how bright a thing is by itself no photo says, so `wrap` prints what makes the model as bright as the photos in the light of its stage, and you change it for another light. `piece` says which mesh it is when the model has several; the printed lines have it filled in. Small changes to the form keep the pictures; after a larger one, run `wrap` again.
 
 A `.glb` whose UVs give every spot a place of its own keeps them: `wrap` writes a copy of the file with the photos as its colour, and you change only the `src` of the `Model3D`.
 
-Give each photo its `mask` and name what stands in front of the subject as `hidden`, or it ends up on the model. Glass and polished metal keep their own material, because a photo of them shows the room. For plain painted things, a material of your own is often cleaner than a photo.
+Give each photo its `mask` and name what stands in front of the subject as `hidden`, or it ends up on the model. Glass, polished metal and anything with a `roughness` under 0.15 keep their own material, because a photo of them shows the room. For plain painted things, a material of your own is often cleaner than a photo.
 
 ## Escape hatches, in order
 

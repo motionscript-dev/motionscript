@@ -29,7 +29,9 @@ a browser and a render on a server match:
   marked in photos, and loads its solver only when called; `closeUp` enlarges a
   part of a picture under a grid of its pixels, to mark them by. `wrapStage3D`,
   loaded when called too, lays photos on the model, and `colourGlb` puts them into
-  a `.glb` with UVs. The CLI and a page answer alike because both answer with these.
+  a `.glb` with UVs. `formOfPhotos3D`, loaded when called, finds the form itself in
+  photos whose cameras are known, or moves one given to where they show it, and
+  says what it measured and what it guessed. The CLI and a page answer alike because both answer with these.
 - `stillFrameSpec` and the dynamic-node transform (`DYNAMIC_NODE_TRANSFORM`,
   `dynamicNodeConfig`).
 

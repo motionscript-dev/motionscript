@@ -1,0 +1,10 @@
+[package]
+name = "ms-photo"
+version = "0.0.1"
+edition = "2024"
+publish = false
+description = "The long loops of measuring a form in photos: comparing them at many depths."
+license = "Apache-2.0"
+
+[lib]
+crate-type = ["cdylib", "rlib"]

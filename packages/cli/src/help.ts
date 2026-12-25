@@ -102,6 +102,21 @@ the --camera file names, or --photo a,b. --region all or x,y,w,h for a closer lo
 --component, --at, --node, --hide, --backdrop, --cols, --scale as for review; --out dir`,
         examples: ['motionscript compare scene.json --reference front.jpg --camera points.camera.json --mask front-mask.png', 'motionscript compare --component elephant --camera points.camera.json --photo front'],
     },
+    form: {
+        takes: '',
+        does: `A thing's form out of 2 to 6 photos of it: --camera <what camera wrote>, whose photos name their
+"file", "outline" and "hidden" (what stands in front). Stand 15 to 30 degrees apart: what two
+photos show is measured, what one shows is shaped by light and outline, what none shows is
+guessed, and the answer says how much of each there is and where another photo helps. Further
+than 48 degrees apart nothing can be compared, and you get the body only.
+--start <component, or file.glb> begins with a form of yours in the cameras' units, of closed
+parts: photos move it where they tell, and it stays as you made it where they don't, so model
+the back, thin parts and what lies in shadow. --body stops at the body, in seconds.
+Writes public/forms/<--name>.glb (--triangles 150000), the cameras as corrected for \`wrap\` and
+\`compare\`, and a sheet with photo, form and where it comes from. Takes 1 to 5 minutes; --photo a,b,
+--out sheet.png, --scale`,
+        examples: ['motionscript form --camera points.camera.json --body', 'motionscript form --camera points.camera.json --start bust'],
+    },
     wrap: {
         takes: '[file]',
         does: `The photos laid on the finished model: --camera <what camera wrote>, whose photos name their
@@ -111,10 +126,12 @@ light they were taken in taken out as far as the form explains it (--light 0 lea
 insists); what no photo shows is made up from what is around it. Writes a picture into
 public/wraps/<--name> and prints the lines that show it, and a sheet with photo, model, the side
 photos show least and in pink what is made up. A model file with UVs of its own gets the picture
-in a copy of the file, its normal picture kept. Glass and polished metal are left out, as photos
+in a copy of the file, its normal picture kept. A part keeps its own roughness, maps, relief and
+emission. Glass, polished metal and what else is smooth enough to mirror are left out, as photos
 of them show the room; --only and --skip name parts or nodes. --size <longest side, 4096>,
 --relief <height of light over dark, for bark and stone>, --photo a,b; --stage, --component,
---at, --node, --hide, --scale as for review; --out sheet.png`,
+--node, --hide, --scale as for review; --at <moment> whose light the brightness is measured in, by
+itself the shot whose light is nearest the photos'; --out sheet.png`,
         examples: ['motionscript wrap --component stump --camera points.camera.json', 'motionscript wrap scene.json --camera points.camera.json --skip window,door'],
     },
     themes: {

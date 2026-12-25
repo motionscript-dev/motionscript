@@ -83,10 +83,10 @@ export function surfaceOf(pieces: readonly WrapPiece[], share = 1 / 160): WrapSu
         }
     });
     const size = Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]);
-    split({ at, normal, own, uv, index, kind }, size * share);
+    const cut = split({ at, normal, own, uv, index, kind }, size * share);
     return {
-        at: Float32Array.from(at), normal: Float32Array.from(normal), own: Float32Array.from(own), uv: Float32Array.from(uv), index: Uint32Array.from(index), kind: Uint16Array.from(kind),
-        takes: Uint8Array.from(kind, (k) => Number(takes[k])), kinds, scales, size, min, max,
+        at: Float32Array.from(at), normal: Float32Array.from(normal), own: Float32Array.from(own), uv: Float32Array.from(uv), index: Uint32Array.from(cut.index), kind: Uint16Array.from(cut.kind),
+        takes: Uint8Array.from(cut.kind, (k) => Number(takes[k])), kinds, scales, size, min, max,
     };
 }
 
@@ -105,9 +105,10 @@ function turn(normal: ArrayLike<number>, count: number, m: Matrix4): Float32Arra
     return out;
 }
 
-/** Halves every side longer than `longest`, on both of its triangles alike, until there is none. */
-function split(mesh: { at: number[]; normal: number[]; own: number[]; uv: number[]; index: number[]; kind: number[] }, longest: number): void {
-    const { at, normal, own, uv } = mesh, most = longest * longest;
+/** Halves every side longer than `longest`, on both of its triangles alike, until there is none: adds the vertices, and answers with the triangles. */
+function split({ at, normal, own, uv, ...given }: { at: number[]; normal: number[]; own: number[]; uv: number[]; index: number[]; kind: number[] }, longest: number): { index: number[]; kind: number[] } {
+    let mesh = given;
+    const most = longest * longest;
     for (let round = 0; round < 12; round++) {
         const middles = new Map<number, number>(), index: number[] = [], kind: number[] = [];
         const middle = (a: number, b: number): number => {
@@ -139,10 +140,10 @@ function split(mesh: { at: number[]; normal: number[]; own: number[]; uv: number
             }
         }
         const done = middles.size === 0;
-        mesh.index = index;
-        mesh.kind = kind;
-        if (done) return;
+        mesh = { index, kind };
+        if (done) break;
     }
+    return mesh;
 }
 
 /** Which vertices are beside each other on one smooth stretch of the surface: across no hard edge, and as one where the mesh has two in a place. */
