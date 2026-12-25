@@ -6,7 +6,7 @@ import { numberFlag, regionFlag } from '../args.js';
 import type { Context } from '../context.js';
 import { CliError, type Outcome } from '../output.js';
 import { withEngine, type EngineSession } from '../session.js';
-import { readCamera, readJson, readPicture, subjectFlags, withStage } from '../stage.js';
+import { hiddenIn, outlineIn, readCamera, readJson, readPicture, subjectFlags, withStage } from '../stage.js';
 
 const USAGE = 'motionscript compare video.json --reference photo.jpg [--mask mask.png] [--camera points.camera.json]';
 
@@ -86,20 +86,4 @@ function readPhotos({ inv: { flags, cwd } }: Context): StagePhoto3D[] {
 /** A picture, or `{ "outline": [[[x, y], …]] }` traced in the reference's pixels. */
 function readMask(file: string): StageMask3D {
     return path.extname(file).toLowerCase() === '.json' ? outlineIn(readJson(file), path.basename(file)) : readPicture(file);
-}
-
-/** Closed lines of pixels, or rectangles as `[x, y, width, height]`. */
-function hiddenIn(hidden: unknown): StageHidden3D | undefined {
-    if (hidden === undefined) return undefined;
-    const numbers = (list: unknown, count: number) => Array.isArray(list) && list.length === count && list.every(Number.isFinite);
-    if (!Array.isArray(hidden) || !hidden.every((part) => numbers(part, 4) || (Array.isArray(part) && part.length > 2 && part.every((p) => numbers(p, 2))))) {
-        throw new CliError('`hidden` is no list of what stands in front.', 'Give closed lines of pixels or rectangles: { "hidden": [[[412, 700], [640, 690], [655, 900]], [80, 600, 200, 300]] }, x, y, width and height.', 'INVALID_MASK');
-    }
-    return (hidden as (number[] | [number, number][])[]).map((part) => (typeof part[0] === 'number' ? { x: part[0], y: part[1] as number, width: part[2] as number, height: part[3] as number } : part as [number, number][]));
-}
-
-function outlineIn({ outline }: { outline?: unknown }, what: string): StageMask3D {
-    const closed = Array.isArray(outline) && outline.length > 0 && outline.every((ring) => Array.isArray(ring) && ring.length > 2 && ring.every((p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite)));
-    if (!closed) throw new CliError(`${what} holds no outline.`, 'Write closed lines of pixels in the reference: { "outline": [[[412, 288], [640, 290], [655, 900]]] }.', 'INVALID_MASK');
-    return { outline: outline as [number, number][][] };
 }

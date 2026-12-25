@@ -1,4 +1,9 @@
-import type { SubjectMask } from "@motionscript/core";
+import { maskFromOutline, type SubjectMask } from "@motionscript/core";
+import type { PictureSize3D } from "./camera";
+import type { Region3D } from "./photo-view";
+
+/** Parts of a photo where something else hides the subject: closed lines, or rectangles, in the photo's pixels. */
+export type StageHidden3D = readonly (Region3D | readonly (readonly [number, number])[])[];
 
 /** What a mask looks like from any pixel: how far outside it that is (below 0 inside), and which way out is. */
 export interface DistanceField {
@@ -80,4 +85,15 @@ export function solveLinear(A: number[][], b: number[]): number[] | null {
     const x = new Array<number>(n).fill(0);
     for (let i = n - 1; i >= 0; i--) x[i] = (m[i][n] - m[i].slice(i + 1, n).reduce((sum, v, k) => sum + v * x[i + 1 + k], 0)) / m[i][i];
     return x;
+}
+
+/** Of the `region` of a photo of that size, drawn at `size`. */
+export function hiddenAt(hidden: StageHidden3D | undefined, { width, height }: PictureSize3D, size: PictureSize3D, region: Region3D = { x: 0, y: 0, width, height }): SubjectMask | null {
+    if (!hidden?.length) return null;
+    const kx = size.width / region.width, ky = size.height / region.height, out: SubjectMask = { ...size, data: new Uint8Array(size.width * size.height) };
+    for (const part of hidden) {
+        const ring = "width" in part ? [[part.x, part.y], [part.x + part.width, part.y], [part.x + part.width, part.y + part.height], [part.x, part.y + part.height]] as const : part;
+        maskFromOutline(size.width, size.height, [ring.map(([x, y]) => [(x - region.x) * kx, (y - region.y) * ky] as const)]).data.forEach((v, i) => { if (v) out.data[i] = 1; });
+    }
+    return out;
 }

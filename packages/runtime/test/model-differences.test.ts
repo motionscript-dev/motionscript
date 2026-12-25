@@ -1,7 +1,8 @@
 import { applyMatrix4, outlineOf, type Matrix4 } from "@motionscript/core";
 import { describe, expect, it } from "vitest";
 import type { GivenCamera3D } from "../src/stage3d/camera";
-import { checkCompareOptions3D, compareStage3D, type StageHidden3D, type StagePhoto3D } from "../src/stage3d/compare";
+import { checkCompareOptions3D, compareStage3D, type StagePhoto3D } from "../src/stage3d/compare";
+import type { StageHidden3D } from "../src/stage3d/mask-geometry";
 import { seenIn, viewOf } from "../src/stage3d/photo-view";
 import type { Stage3D, StagePicture3D } from "../src/stage3d/stage";
 

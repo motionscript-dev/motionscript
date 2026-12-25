@@ -2,7 +2,7 @@ import { compareMasks, maskBox, maskFromOutline, maskFromPixels, outlineOf, type
 import type { GivenCamera3D, PictureSize3D } from "./camera";
 import { fitCamera, type CameraMove3D } from "./camera-fit";
 import { Stage3DError } from "./error";
-import { overlapOf } from "./mask-geometry";
+import { hiddenAt, overlapOf, type StageHidden3D } from "./mask-geometry";
 import type { SeenDifferences } from "./model-reading";
 import { modelDifferences3D, type PartDifference3D, type WholeDifference3D } from "./part-differences";
 import { cutPicture, drawRegion, viewOf, type PhotoView, type Region3D } from "./photo-view";
@@ -26,9 +26,6 @@ const HIDDEN: Colour = [225, 225, 230];
 
 /** The subject in the reference: a picture with it white on black or cut out, or closed lines traced around it in the reference's pixels. */
 export type StageMask3D = StagePicture3D | { outline: readonly (readonly (readonly [number, number])[])[] };
-
-/** Parts of a photo where something else hides the subject: closed lines, or rectangles, in the photo's pixels. */
-export type StageHidden3D = readonly (Region3D | readonly (readonly [number, number])[])[];
 
 /** A picture to compare the model with. */
 export interface StagePhoto3D {
@@ -327,16 +324,6 @@ function maskAt(from: StageMask3D, reference: PictureSize3D, size: PictureSize3D
         if (onBorder(mask) > 0.9) throw new Stage3DError("The mask marks the picture's whole border as the subject, so it looks inverted.", "INVALID_MASK", HOW);
     }
     return mask;
-}
-
-function hiddenAt(hidden: StageHidden3D | undefined, { width, height }: PictureSize3D, size: PictureSize3D, region: Region3D = { x: 0, y: 0, width, height }): SubjectMask | null {
-    if (!hidden?.length) return null;
-    const kx = size.width / region.width, ky = size.height / region.height, out: SubjectMask = { ...size, data: new Uint8Array(size.width * size.height) };
-    for (const part of hidden) {
-        const ring = "width" in part ? [[part.x, part.y], [part.x + part.width, part.y], [part.x + part.width, part.y + part.height], [part.x, part.y + part.height]] as const : part;
-        maskFromOutline(size.width, size.height, [ring.map(([x, y]) => [(x - region.x) * kx, (y - region.y) * ky] as const)]).data.forEach((v, i) => { if (v) out.data[i] = 1; });
-    }
-    return out;
 }
 
 /** The share of the picture's border a mask covers. */

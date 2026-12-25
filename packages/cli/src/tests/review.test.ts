@@ -148,11 +148,33 @@ describe('camera', () => {
         expect(bare.json).toMatchObject({ file: path.join(dir, 'out', 'look', 'plain.png'), region: { x: 40, y: 30, width: 60, height: 40 } });
         expect(bare.json.zoom).toBeGreaterThan(5);
         const before = fs.readFileSync(bare.json.file);
+        const several = await run('camera', 'plain.png', '--region', 'left ear:40,30,60,40 0,0,20,20; tail:100,50,30,40', '--out', 'parts.png');
+        expect(several.json.parts.map(({ name, region: { x, y } }: { name: string; region: { x: number; y: number } }) => [name, x, y])).toEqual([['left ear', 40, 30], ['2', 0, 0], ['tail', 100, 50]]);
+        for (const wrong of ['1,2,3', 'ear:1,2,3,4 tail', '1,2,3,4,5']) expect((await run('camera', 'plain.png', '--region', wrong)).json.error.code).toBe('INVALID_OPTION');
 
         write('marks.json', { photos: [{ name: 'front', file: 'plain.png' }, { name: 'side', file: 'plain.png' }], points: [{ name: 'ear', pixels: { front: [70, 50] } }] });
         const marked = await run('camera', 'marks.json', '--photo', 'front', '--region', '40,30,60,40');
         expect(fs.readFileSync(marked.json.file).equals(before)).toBe(false);
         expect((await run('camera', 'marks.json', '--photo', 'back')).json.error.code).toBe('INVALID_OPTION');
+    });
+
+    it('refines a rough outline on the photo, and draws it over it', async () => {
+        // A light square of 60 on dark, traced 4 px too large.
+        const data = new Uint8Array(160 * 120 * 4).fill(255);
+        for (let i = 0; i < 160 * 120; i++) { const x = i % 160, y = Math.floor(i / 160), v = x >= 50 && x < 110 && y >= 30 && y < 90 ? 210 : 60; data.set([v, v, v], i * 4); }
+        fs.writeFileSync(path.join(dir, 'square.png'), encodePng(data, 160, 120));
+        const rough = [[[46, 26], [114, 26], [114, 94], [46, 94]]];
+        const file = { file: 'square.png', within: 0, rough, points: points.map((point) => ({ ...point, pixel: point.pixel.map((v) => v / 10) })) };
+        write('rough.json', file);
+        const { json } = await run('camera', 'rough.json');
+        const [{ outline: [ring], rough: left }] = json.photos;
+        const ends = (axis: number) => [Math.min(...ring.map((p: number[]) => p[axis])), Math.max(...ring.map((p: number[]) => p[axis]))];
+        [...ends(0), ...ends(1)].forEach((v, i) => expect(Math.abs(v - [50, 110, 30, 90][i])).toBeLessThan(1.5));
+        expect(left).toBeUndefined();
+        const seen = await run('camera', 'rough.json', '--region', '40,20,80,80'), bare = await run('camera', 'square.png', '--region', '40,20,80,80', '--out', 'bare.png');
+        expect(fs.readFileSync(seen.json.file).equals(fs.readFileSync(bare.json.file))).toBe(false);
+        write('both.json', { ...file, outline: rough });
+        expect((await run('camera', 'both.json')).json.error.code).toBe('INVALID_MASK');
     });
 
     it('refuses a file that is a list', async () => {

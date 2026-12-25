@@ -43,10 +43,12 @@ export {
 export { componentStageDocument, openStage3D, type OpenStage3D, type Stage3D, type StageHost3D, type StagePicture3D, type StageRender3D } from "./stage3d/stage";
 export { Stage3DError } from "./stage3d/error";
 export { reviewStage3D, type StageReview3D, type StageReviewOptions3D } from "./stage3d/review";
-export { checkCompareOptions3D, compareStage3D, type StageCompareOptions3D, type StageComparison3D, type StageHidden3D, type StageMask3D, type StagePhoto3D, type StagePhotoComparison3D } from "./stage3d/compare";
+export { checkCompareOptions3D, compareStage3D, type StageCompareOptions3D, type StageComparison3D, type StageMask3D, type StagePhoto3D, type StagePhotoComparison3D } from "./stage3d/compare";
 export type { CameraMove3D } from "./stage3d/camera-fit";
 export type { PartDifference3D, WholeDifference3D } from "./stage3d/part-differences";
-export { closeUp, type CloseUp, type CloseUpOptions } from "./stage3d/close-up";
+export { type StageHidden3D } from "./stage3d/mask-geometry";
+export { cutOut, type CutOut, type CutOutOptions, type Outline3D } from "./stage3d/cut-out";
+export { closeUp, closeUps, type CloseUp, type CloseUpOptions, type NamedRegion3D } from "./stage3d/close-up";
 export type { Region3D } from "./stage3d/photo-view";
 export { describePhotos3D, givenCamera3D, photoMarks3D, solveStagePhotos3D, type GivenCamera3D, type PictureSize3D, type StagePhotoEntry3D, type StagePhotoOptions3D, type StagePhotoSolution3D } from "./stage3d/camera";
 export type { StageSubjectOptions3D } from "./stage3d/subject";

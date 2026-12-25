@@ -9,6 +9,8 @@
 
 `places` in the points file reads more off the solved photos: a pixel of one photo and what it lies on (the ground, the middle, a plane through named points, as far off as a named point, a distance from one) gives its place, and a place gives its pixel in every photo, hidden or not. Two of them in `measure` give a width or a thickness seen in one photo. Each comes with its error, large where the photo looks along what the spot lies on.
 
-`motionscript camera photo.jpg --region x,y,w,h` writes a part of a photo enlarged under lines labelled with the photo's own pixels, to mark points by, and `camera points.json --photo front` the same with the marks drawn in. It is `closeUp` of the runtime and browser packages.
+`motionscript camera photo.jpg --region x,y,w,h` writes a part of a photo enlarged under lines labelled with the photo's own pixels, to mark points by, and `camera points.json --photo front` the same with the marks drawn in. Several named regions go on one sheet (`--region "door:x,y,w,h sill:x,y,w,h"`). They are `closeUp` and `closeUps` of the runtime and browser packages.
+
+A photo's `rough`, 20 to 60 points round the subject and its holes, is moved to the edges near it and becomes the `outline` that `compare` reads (`cutOut`): a line 5 px off covers 98.9% of the true shape after it, 95.8% before. It names the stretches to look at.
 
 It is `solvePhotos3D` of the new entry `@motionscript/core/photo3d`, which no page loads that does not ask, and `solveStagePhotos3D` and `describePhotos3D` of `@motionscript/runtime` and `@motionscript/browser`.

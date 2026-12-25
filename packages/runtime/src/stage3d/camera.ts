@@ -75,7 +75,7 @@ export function photoMarks3D(json: Readonly<Record<string, unknown>>, photo?: st
     });
 }
 
-const PHOTO_KEYS = ["name", "file", "size", "width", "height", "fov", "crop", "from", "lines", "circles", "outline", "mask", "hidden"];
+const PHOTO_KEYS = ["name", "file", "size", "width", "height", "fov", "crop", "from", "lines", "circles", "outline", "rough", "mask", "hidden"];
 const KEYS = {
     file: ["photos", "points", "relations", "measure", "places", "within", "level", "sameLens", "turntable", ...PHOTO_KEYS],
     photo: PHOTO_KEYS,
@@ -98,7 +98,7 @@ function unreadKeys(json: Readonly<Record<string, unknown>>): string[] {
 
 function readPhotos(json: Readonly<Record<string, unknown>>, { sizeOf, fov, level }: StagePhotoOptions3D): { input: PhotoInput3D; entries: StagePhotoEntry3D[] } {
     const several = json.photos !== undefined;
-    const written = several ? json.photos : [Object.fromEntries(["file", "size", "fov", "crop", "from", "lines", "circles", "outline", "mask", "hidden"].flatMap((key) => (json[key] === undefined ? [] : [[key, json[key]]])))];
+    const written = several ? json.photos : [Object.fromEntries(["file", "size", "fov", "crop", "from", "lines", "circles", "outline", "rough", "mask", "hidden"].flatMap((key) => (json[key] === undefined ? [] : [[key, json[key]]])))];
     if (!Array.isArray(written) || !written.every(isRecord)) throw new Stage3DError("`photos` is no list of photos.", "INVALID_PHOTO", MANY);
     const photos = written.map((entry, i): Photo3D => {
         const name = typeof entry.name === "string" ? entry.name : several ? undefined : ONLY;

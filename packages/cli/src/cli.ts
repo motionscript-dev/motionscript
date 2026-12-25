@@ -68,7 +68,9 @@ Usage: motionscript <command> [options]   (add --json to any command for machine
                       each answer may be, what does not fit, and what to add (--size or --reference <photo> for the
                       only photo's size, --fov, --level for a camera held level, --out).
                       camera <photo> [--region x,y,w,h] instead writes that part enlarged under a grid of the photo's
-                      pixels, to mark points by; camera <points> --photo front [--region …] with its marks drawn in
+                      pixels, to mark points by, or several on one sheet (--region "door:x,y,w,h sill:x,y,w,h"); camera <points> --photo front [--region …] with its marks and outline drawn in.
+                      A photo's "rough": [[[x, y], …]], 20 to 60 points round the subject and its holes, is moved
+                      to the edges near it and written as its "outline"
   compare [file]      --reference <photo> beside the 3D stage's render and the model's outline over the photo
                       (--camera <what camera wrote>, else the stage's own; --mask <the subject white on black, or its outline
                       as JSON> scores the overlap and says which part or step to change, how far and which way;

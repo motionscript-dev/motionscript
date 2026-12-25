@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkCompareOptions3D, closeUp, composeSheet, describePhotos3D, givenCamera3D, photoMarks3D, resizePicture, solveStagePhotos3D, Stage3DError } from "../src";
+import { checkCompareOptions3D, closeUp, closeUps, composeSheet, describePhotos3D, givenCamera3D, photoMarks3D, resizePicture, solveStagePhotos3D, Stage3DError } from "../src";
 import { eachDot } from "../src/stage3d/bitmap-font";
 import { fitCamera } from "../src/stage3d/camera-fit";
 import { placeAt, seenIn, viewOf, type PhotoView } from "../src/stage3d/photo-view";
@@ -145,6 +145,20 @@ describe("closeUp", () => {
         expect(pink([{ name: "ear", pixel: [20, 120] }])).toBe(0);
         expect(() => closeUp(dotted, { region: { x: 500, y: 0, width: 10, height: 10 } })).toThrow("outside the picture, which is 400 x 300");
         expect(closeUp(dotted, { region: { x: 380, y: 290, width: 90, height: 90 } }).region).toEqual({ x: 380, y: 290, width: 20, height: 10 });
+    });
+
+    it("puts several parts on one sheet, each under lines of its own and over its name", () => {
+        const regions = [{ name: "door", x: 200, y: 100, width: 40, height: 60 }, { x: 0, y: 0, width: 80, height: 40 }, { name: "sill", x: 300, y: 200, width: 60, height: 60 }];
+        const { sheet, parts } = closeUps(dotted, regions);
+        expect(parts.map(({ name }) => name)).toEqual(["door", "2", "sill"]);
+        expect([sheet.width <= 1500, sheet.height <= 1600]).toEqual([true, true]);
+        parts.forEach(({ region, zoom, x, y, w, h }, i) => {
+            expect(region).toMatchObject({ x: regions[i].x, width: regions[i].width });
+            expect(zoom).toBeGreaterThan(4);
+            expect([x + w <= sheet.width, y + h <= sheet.height]).toEqual([true, true]);
+            expect(parts.slice(0, i).every((other) => other.x + other.w <= x || other.y + other.h <= y)).toBe(true);
+        });
+        expect(() => closeUps(dotted, Array.from({ length: 13 }, () => regions[0]))).toThrow("13 parts are too many");
     });
 });
 
