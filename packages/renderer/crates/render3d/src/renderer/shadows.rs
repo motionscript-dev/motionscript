@@ -49,6 +49,7 @@ pub(super) enum Filter {
 }
 
 /// What every light's maps are fitted to.
+#[derive(Clone, Copy)]
 pub(super) struct Stage<'a> {
     pub(super) bodies: &'a [Body],
     /// The shot's camera, without a sample's lens or jitter.

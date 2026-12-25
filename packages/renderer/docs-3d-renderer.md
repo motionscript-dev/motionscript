@@ -332,18 +332,20 @@ Every scene then goes through the same passes, in linear light until the last.
   read with `textureLoad`: no sampler, no texture slot. `low` takes five samples
   of one width, a sampled frame (`Sample3D`) one hard edge from a moved light.
 - **A soft box's rays** (`mesh/panel.wgsl`). A panel is wide and near, so its shadow is no blur of one picture of the scene: it is
-  looked for along eight rays to points all over the panel, over one map seen from its middle (`shadows::panel`). On that map a ray
+  looked for along six rays to points all over the panel, over one map seen from its middle (`shadows::panel`). On that map a ray
   is a line, and what is `w` texels of blur nearer to the light hides its point where the ray is there. What the last step finds,
   at any height, is looked for once more just behind it (`BEHIND`), or something narrow would shade too wide. So a low panel, whose
   middle is under a surface, lights it and is hidden by what stands on it as it should be. Five looks at five distances and one
   straight at the face come first and are shared by four pixels: where none finds anything it is lit, where all do it is dark, and
-  the rays go only as far as they found something. All pixels read nearly the same places of the map: points scattered by noise cost 2 ms
-  more at 1080p, and gave no less error. A preview's map is 2048 texels wide at most, in the second level of a larger texture.
+  the rays go only as far as they found something. The four pixels' rays share one lattice, and every four turn it by noise of their own:
+  without that, a shadow comes out combed into rows, or in blocks. The looks don't turn: they would find
+  the edge of a faint shadow here and there, as specks, and reading the map at places far apart is what costs. A preview's map is 2048 texels wide at most, in the second level of a larger texture.
 - **To a panel's side** the map reaches 74 degrees in a preview and 82 in an export. What casts farther out is looked for at the map's
   edge, moved along the panel's axis: roughly placed, but a wall there is a wall.
 - **A soft box in an export.** Each sample's map is seen from its own point of the panel, and what is around that point (`part`: one
   over the root of the number of samples) is what it knows best. It guesses at the whole panel, and takes back what is wrong with its
-  guess by what it sees of that part, so the sum comes to the truth without the discs that 64 hard shadows leave. Points inside a
+  guess by what it sees of that part, so the sum comes to the truth without the discs that 64 hard shadows leave. The rays of all samples together are what count, so a sample
+  casts two for each of the two parts when there are 16 or more, and at most six: eight each made a frame three times as slow. Points inside a
   wall or under a floor (`shadows::walls`: boxes and sheets that stand straight) go to the other side of the panel, and where they
   are many the scene reports an issue.
 - **No ground** (`ground.rs`, `floored`) where the scene has a floor of its own: it would show only outside the walls, and cost 1 ms or two.
@@ -434,7 +436,7 @@ slot is `u has, f r, g, b, a` with core's gamma-encoded values. A segments slot
 is `u kind (0 unset, 1 scalar, 2 tuple), f, f, f`.
 
 ```
-header      u MAGIC 0x52334431 ("R3D1"), u VERSION 18
+header      u MAGIC 0x52334431 ("R3D1"), u VERSION 22
 settings    u tone (0 none 1 linear 2 reinhard 3 cineon 4 aces 5 agx 6 neutral), f exposure (a factor)
             u shadows on, u quality (0 low 1 medium 2 high)
             u fog (0 none 1 linear 2 exp2), colour fog, f near, f far, f density
@@ -534,7 +536,7 @@ material fields after `map`. Version 3 added geometry defs and references;
 version 4 the `polygonOffset` flag and fields; version 6 the material layers;
 version 7 a lit material's `mirror` and `mirrorFade` and the `ssr` pass; version 8 a standard or physical
 material's layer stack, behind a flag bit, so a material without one writes the words 1.11 wrote; version 9 the photo studio, two environments
-that give way to one another and a sky's sun; version 10 plain shapes as the modeler takes them and materials by the name of a part; version 11 the one lit material, whose groups are written only where there are any, and dropped textures; version 12 the scale a file gives a model's part; version 13 a light's `size` for its shadow's softness and extent, the shot's aspect ratio, which way a brushed map's green points, and what is painted under a scene with glass; version 14 the box a GPU program's mesh stays in; version 15 the lights on one scale, the camera's lens and the ground; version 16 how much of a studio's own shadow is left; version 17 indirect light; version 18 scattered copies; version 19 how far indirect light reaches by itself; version 20 light inside a material. Encoder and decoder ship
+that give way to one another and a sky's sun; version 10 plain shapes as the modeler takes them and materials by the name of a part; version 11 the one lit material, whose groups are written only where there are any, and dropped textures; version 12 the scale a file gives a model's part; version 13 a light's `size` for its shadow's softness and extent, the shot's aspect ratio, which way a brushed map's green points, and what is painted under a scene with glass; version 14 the box a GPU program's mesh stays in; version 15 the lights on one scale, the camera's lens and the ground; version 16 how much of a studio's own shadow is left; version 17 indirect light; version 18 scattered copies; version 19 how far indirect light reaches by itself; version 20 light inside a material; version 22 the box around a set of copies, and how wide a blade of grass is. Encoder and decoder ship
 together, so the decoder reads only the current version.
 
 ### Retained geometry (v3)
@@ -678,7 +680,7 @@ it too, though they ask before anything is presented.
 
 ## Scattered copies
 
-`web/src/r3d/scatter.ts` works out where they stand, `scattered.ts` keeps what was worked out from frame to frame, `encode.ts` writes
+`web/src/r3d/scatter.ts` works out where they stand, `scatter-surface.ts` what they stand on and its edges, `scattered.ts` keeps what was worked out from frame to frame, `encode.ts` writes
 one op 13 for each thing, primitive and level of detail, and `renderer/copies.rs` with `stood` in `mesh/vertex.wgsl` draws them.
 
 - **The places are made in TypeScript**, the same code in a page and on a server, out of sums, products, square roots and
@@ -688,15 +690,32 @@ one op 13 for each thing, primitive and level of detail, and `renderer/copies.rs
   jittered point in every cell, and finer lattices between, each with the density from which on its points are there. A triangle
   takes those of the way it faces most, as many more as it is steep. So more density only adds, a surface that moves a little
   carries its copies along, and its triangulation doesn't matter. A mask, a clump or a slope weighs that density, and `count` takes
-  the points that come first. `spacing` lets them in in that order.
+  the points that come first. `spacing` lets them in in that order, each with the circle its farthest corner turns in (upright
+  things across the way that is up).
+- **The surface's own space** is where all that happens, its scale and shear applied: `framed` splits off how the first mesh is
+  turned and moved, which becomes part of the draw's matrix, so a surface that moves places nothing anew unless a slope, a height
+  or a mask stands around it. Those are asked through the frame.
+- **Only where a mask can let something through** are points looked for: a cell of a triangle is halved while the masks may say
+  different things of it, so a small patch of a large ground costs what the patch does.
+- **Edges** (`edgesOf`) are open, sharp, on the border of `part` or `slope`, or eased: the surface turns by a sharp edge's angle within half
+  of `edge` ahead, and by less than half of that behind. A ball turns as much behind.
 - **A set of copies** (48 bytes each: position and size, a quaternion, a linear colour, a rank) goes in the stream once, with the first
   draw of it, and stays while a frame refers to it, as geometry defs do. `grow`, `wind` and the camera are uniforms.
+- **Two boxes.** A set's own, tight around the copies as they stand, is what the scene's extent, the ground's height and the shadows' fit read.
+  A cell's is loose, a copy's reach whichever way it leans, and only tells what a view may see.
 - **Cells** of 64 copies or more that stand together, sorted by rank, are what is culled, on the CPU, for the picture, the wide view
   of indirect light, a mirror and each shadow map. A cell is drawn with the simplest mesh less than 0.6 pixels off.
 - **Far off** (`Field::kept` and `stood_in` must agree), where the finest part of a thing is under a pixel, those with the highest
   ranks shrink away, and the ones left are as much wider: tall ones across the view only, so that they cover as much from above as
-  from the side. At the least 1 in 16 of tall and 1 in 64 of round things are left, until they are a sixteenth of a pixel high.
-  A shadow map counts its own texels, so it has its own copies.
+  from the side. Of `Geo.grass` with room between its blades (`bladeFoot3D`) it is each blade about its own middle that gets wider, by
+  the power 1.3 of how many it stands for, since they come to lie over each other, and the tuft by the cube root of it. So sparse
+  tufts seen from above stay tufts. At the least 1 in 16 of tall and 1 in 64 of round things are left, until they are a sixteenth of a pixel high.
+  A shadow map goes by the picture's pixels too (`Pixels`, `pixels_at`), not by its own
+  texels: a tuft left in one and out of the other would stand without a shadow. Beside and behind the eye they count by distance.
+  Which mesh a map draws goes by its own texels. Of a sun's, cells whose shadow falls where no view of the frame looks are left out
+  (`Map::shades_nothing`): on a lawn that is most of them.
+  Light inside a copy (`VsOut.body`) goes by how thick, how round and which way it was before it was made wider, or far jade would
+  shut out nearly all of it and far blades, turned to the eye, let through too much.
 - A copy casts through the dressed shadow pass, whose vertices are the picture's. Its box is no obstacle for a lamp inside it.
 
 ## Environments

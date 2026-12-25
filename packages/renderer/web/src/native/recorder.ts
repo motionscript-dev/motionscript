@@ -206,8 +206,8 @@ export class RecordingRenderer {
         this.out.record(REC.SCENE3D_ENV, [scene, id, width, height], half);
     }
 
-    scene3d_sample(id: number, active: boolean, jx: number, jy: number, lx: number, ly: number, gx: number, gy: number, part: number) {
-        this.out.record(REC.SCENE3D_SAMPLE, [id, active ? 1 : 0, bits(jx), bits(jy), bits(lx), bits(ly), bits(gx), bits(gy), bits(part)]);
+    scene3d_sample(id: number, of: number, jx: number, jy: number, lx: number, ly: number, gx: number, gy: number, part: number) {
+        this.out.record(REC.SCENE3D_SAMPLE, [id, of, bits(jx), bits(jy), bits(lx), bits(ly), bits(gx), bits(gy), bits(part)]);
     }
 
     /** The host decides whether its target fits; one that doesn't draws each frame's last sample. */

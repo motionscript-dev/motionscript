@@ -28,6 +28,8 @@ export interface RenderSample {
     /** A point across a light's area, −1…1: where a 3D light casting soft shadows shines from. */
     lightX: number;
     lightY: number;
+    /** Only the shadows of soft boxes are sampled: all else draws as it does without samples. */
+    softBoxes?: boolean;
 }
 
 /** The base every {@link RenderContext2D} backend extends. Owns what is the same whatever is rasterized (text-default stack, node scope stack, disposal) plus the host-facing half (`execute`, `screenshot`, `unmount`) the interface leaves out. **`draw` is final by convention**: it resolves ambient text defaults onto the op list and hands it to {@link drawGraphics}; owning that step here keeps the real renderer and the precomp asset walk agreeing on which font an under-specified `text` op uses. */
@@ -104,6 +106,10 @@ export abstract class CanvasRenderContext2D implements RenderPass2D {
     }
     /** What the next draws shift by and sample from, or `null` for none. */
     setSample(sample: RenderSample | null): void { }
+    /** Whether the frame last drawn has a soft box that casts a shadow, which averaging makes smooth. */
+    drewSoftBoxShadows(): boolean {
+        return false;
+    }
     /** Adds the frame last drawn to the average. */
     addSample(): void { }
     /** Puts the average on the surface and stops averaging. */

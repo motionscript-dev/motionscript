@@ -45,10 +45,12 @@ Sphere3D({
 | Prop | Type | Default | Description |
 |---|---|---|---|
 | `things` | one or a list | – | Each has a `geometry` or a model's `src`, the material of any mesh (`fill`, `roughness`, `parts`, …), and a `share` against the others. How it stands (below) can be said for each |
-| `on` | `Geometry3D` | what the node around draws | A solid, a sculpted one, a buffer or `Geo.model(…)`. `g.scatter` places it as it would a mesh, and its scale is the surface's, not the copies' |
-| `part` | `string` | all of it | Only a named part of the surface |
+| `on` | `Geometry3D` | what the node around draws | A solid, a sculpted one or a buffer. `g.scatter` places it as it would a mesh, and its scale is the surface's, not the copies' |
+| `part` | `string` | all of it | Only a named part of the surface, or a plain shape's own face, as `top` of a box |
 
 A thing stands on its lowest point, its own y pointing away from the surface. `Geo.grass({ height, width, blades, spread, bend })` is a tuft of grass, 12 blades unless you say. Make its fill white and give the scatter `colors`, which are laid over the fill. For grass, leaves and petals that light up with the sun behind them, add `material: { subsurface: { color: '#d8f06a', radius: 0.002 } }`; a sheet of your own also needs `faces: 'both'` there.
+
+To scatter on a model, draw it and leave `on` out: `g.model({ src }).scatter({ things })`. `Geo.model(…)` as `on` is the bare mesh out of the file, without the size and place the file gives it.
 
 ## How many
 
@@ -57,10 +59,12 @@ A thing stands on its lowest point, its own y pointing away from the surface. `G
 | `density` | `number` | – | Copies per square metre. More of it adds copies and moves none |
 | `count` | `number` | `100` | So many in all, in place of a density |
 | `seed` | `number` | `1` | Another number is another arrangement |
-| `spacing` | `number` | may overlap | How far apart copies are kept, from side to side, in metres. 0 lets them touch |
+| `spacing` | `number` | may overlap | How far apart copies are kept, in metres, whichever way they are turned and before any `tilt`. 0 lets them touch |
 | `clumps` | `number` or `{ amount, size }` | none | How much they gather, 0 to 1, and how far a clump reaches |
 
-A lawn seen from standing height takes about 200 tufts a square metre near by. One scatter draws up to 200,000 copies; one that asks for more draws the first of them and reports an issue.
+A lawn seen from standing height takes about 200 tufts a square metre near by. One scatter draws up to 200,000 copies; one that asks for more, where its `mask` lets them, draws the first of them and reports an issue.
+
+Two scatters make no room for each other: grass grows through pebbles. Give both a mask, one with `outside: true`, to keep them apart.
 
 ## How each stands
 
@@ -80,7 +84,7 @@ A lawn seen from standing height takes about 200 tufts a square metre near by. O
 |---|---|---|
 | `slope` | degrees or `[from, to]` | Only where the surface is no steeper: 0 is level, 90 a wall, 180 its underside |
 | `height` | `[from, to]` | Only between these heights |
-| `edge` | metres | How far to stay from the surface's edges, open or sharp |
+| `edge` | metres | How far the middle of a copy stays from the surface's edges: open ones, those it turns at, and the border of what `slope` and `part` leave. Give at least half a copy's width, or it hangs over |
 | `mask` | one or a list | Where copies may stand. Of a list, where each lets them |
 
 A mask is one of these. All but the picture and `any` take `soft`, how far it takes from none to all, and each takes `outside: true`, which turns it around.
@@ -96,9 +100,11 @@ A mask is one of these. All but the picture and `any` take `soft`, how far it ta
 { any: [ … ] }                      // where one of them does
 ```
 
+An edge that is rounded or beveled counts where it turns within half of `edge`. What is round all over, as a ball or a smooth rock, has none.
+
 ## Along a line
 
-`along` puts copies on a line in place of a whole surface: `every` so many metres, `count` of them spread over it, or with neither side by side, `spacing` apart. With `on` they are put on the surface nearest to the line. Each has its x along the line.
+`along` puts copies on a line in place of a whole surface: `every` so many metres, `count` of them spread over it, or with neither side by side, `spacing` apart. With `on` they are put on the surface nearest to the line. The line is in the scatter's own space, so its `position`, `rotation` and `scale` move it along with `on`. Each copy has its x along the line.
 
 ```ts
 g.scatter({ on: tank, along: seam, every: 0.08, things: { geometry: rivet, fill: '#5c6f7a', metalness: 0.7 } })
@@ -108,13 +114,13 @@ g.scatter({ along: [[-0.8, 0, 0], [0.8, 0, 0]], spacing: 0.002, things: books, s
 ## Moving
 
 - `grow` goes from 0 to 1 and grows them, each in its own time. It costs nothing to tween.
-- `wind` bends them, the higher up the more: a strength (0.3 is a breeze, 1 a storm) or `{ strength, direction, speed, gust }`. It is a function of the time alone, so a seek shows what playback does.
+- `wind` bends them, the higher up the more: a strength (0.3 is a breeze, 1 a storm and the most) or `{ strength, direction, speed, gust }`. It is a function of the time alone, so a seek shows what playback does.
 - `density` and `count` can be tweened too: copies appear one by one in their places. They, and anything else that changes where copies are, are worked out again on every frame they change: about 100 ms for 20,000 copies, so tween `grow` for a large field.
 
-A surface that changes shape a little carries its copies along. On a model that moves by its own clip they stay where it is at rest.
+A surface that moves or turns takes its copies with it, noise and clumps too, and so does one that changes shape a little. One that is scaled has them placed anew, as many to a square metre as before. The other masks, `height`, `slope` and `upright` stay as they are around the node, so a ball that rolls under a `slope` has copies come and go at its border. Where a node draws several surfaces, they have to move as one. On a model that moves by its own clip copies stay where it is at rest.
 
 ## Far away
 
-Copies outside the picture are not drawn, in the picture or in each shadow. Farther off, solids and `Geo.grass` are drawn with fewer triangles, where the difference is under a pixel. Where the finest part of a thing is thinner than a pixel, fewer copies are drawn and each is wider, so that they cover as much: down to one in 16 of what is tall and thin, and one in 64 of what is round. Below a sixteenth of a pixel in height they are gone. Give the ground under a far lawn a colour near the grass's, and nothing is seen to go.
+Copies outside the picture are not drawn, in the picture or in each shadow. Farther off, solids and `Geo.grass` are drawn with fewer triangles, where the difference is under a pixel. Where the finest part of a thing is thinner than a pixel, fewer copies are drawn and each is wider, a tuft of grass mostly by its blades, so that they cover as much: down to one in 16 of what is tall and thin, and one in 64 of what is round. Below a sixteenth of a pixel in height they are gone. Give the ground under a far lawn a colour near the grass's, and nothing is seen to go.
 
 A buffer or a model as a thing has no simpler versions, so keep its triangles few.

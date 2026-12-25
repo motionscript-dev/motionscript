@@ -268,7 +268,8 @@ function inProcessEngine(projectRoot: string): ShootEngine {
                 document: target.document,
                 frame: at,
                 scale,
-                sampling,
+                // A soft box's shadow would be averaged over 16 draws, too many for a software adapter.
+                sampling: sampling ?? { samples: 1 },
                 format: 'png',
             });
             if (softFailures.length > 0) {

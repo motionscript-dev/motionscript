@@ -321,6 +321,25 @@ describe("solvePhotos3D", { timeout: 120_000 }, () => {
         expect(worst(views, answer)).toBeLessThan(5);
     });
 
+    it("blames a false middle before the one true pair that speaks against it, and names both", () => {
+        let first = 0, found = 0;
+        for (let i = 0; i < 8; i++) {
+            const r = random(8100 + i), thing = creature(r), turn = r.next() * 360;
+            thing.spots.tag = [0.12 + r.next() * 0.2, thing.spots.crown[1] * 0.5, (r.next() - 0.5) * 0.5];
+            const pair: PhotoRelation3D = { mirrored: ["foot left", "foot right"] }, lie: PhotoRelation3D = { middle: ["tag"] };
+            const photos = Object.fromEntries([0, 90, 180, 270].map((by) => [`from ${by}`, anyView(r, turn + by)]));
+            const { input } = marked(r, thing, photos, { px: 2 });
+            const { leftOut, warnings } = solvePhotos3D({ ...input, relations: [pair, { ground: ["foot left", "foot right", "heel left", "heel right"] }, lie] });
+            if (leftOut.length === 0) continue;
+            found++;
+            if ("middle" in (leftOut[0].said as object)) first++;
+            expect([leftOut[0].said, ...leftOut[0].or]).toEqual(expect.arrayContaining([pair, lie]));
+            expect(warnings.join("\n")).toMatch(/One of these is false: that "tag" is in the middle; that "foot left" and "foot right" mirror each other/);
+        }
+        expect(found).toBeGreaterThan(4);
+        expect(first).toBe(found);
+    });
+
     it("flips a photo back that was flipped as a picture, and names it", () => {
         const { input, points, views } = turned(81, cloud(random(81), 12));
         for (const name of ["a", "c"]) {
@@ -389,5 +408,96 @@ describe("solvePhotos3D", { timeout: 120_000 }, () => {
         expect(code({ photos, points, relations: [{ beside: ["p0", "p1"] } as never] })).toMatch(/INVALID_RELATION .*is no relation/);
         expect(code({ photos, points: [0, 1, 2, 3, 4].map((x) => ({ name: `q${x}`, at: [x, x, 0], pixels: { a: [x * 10, x * 10] } })) })).toMatch(/POINTS_ON_A_LINE/);
         expect(code({ photos: [...photos, { name: "b", width: 400, height: 300 }], points })).toMatch(/TOO_FEW_POINTS No point is marked in photo "b"/);
+    });
+});
+
+/** Three photos of a creature whose crown is held, and something to read off one of them. */
+describe("places read off one photo", { timeout: 120_000 }, () => {
+    const setup = (seed: number, px = 2) => {
+        const r = random(seed), thing = creature(r), first = r.next() * 360;
+        const photos = Object.fromEntries([0, 50, 100].map((turn, i) => [`photo ${i + 1}`, anyView(r, first + turn)]));
+        const { input } = marked(r, thing, photos, { px });
+        const points = input.points.map((point) => (point.name === "crown" ? { ...point, at: [null, null, thing.spots.crown[2]] as const, within: 0 } : point));
+        const relations: PhotoRelation3D[] = [...thing.relations, { distance: distance(thing.spots.crown, thing.spots["foot left"]), between: ["crown", "foot left"] }];
+        const mark = (photo: string, spot: Spot): [number, number] => { const [x, y] = photos[photo].see(spot); return [x + r.normal() * px, y + r.normal() * px]; };
+        return { r, thing, photos, mark, input: { ...input, points, relations } as PhotoInput3D };
+    };
+    const distance = (a: Spot, b: Spot) => Math.hypot(...a.map((v, i) => v - b[i]));
+    /** Where the photo looks from, level. */
+    const across = ({ azimuth }: { azimuth: number }): Spot => [Math.cos((azimuth * Math.PI) / 180), 0, -Math.sin((azimuth * Math.PI) / 180)];
+    const plus = (a: Spot, b: Spot, by: number) => a.map((v, i) => v + b[i] * by) as Spot;
+
+    it("finds a pixel on whatever it is said to lie on, and holds what it says", () => {
+        const off: Record<string, number[]> = {}, held: Record<string, number> = {};
+        const note = (what: string, by: number, within: number | null) => { (off[what] ??= []).push(by); held[what] = (held[what] ?? 0) + Number(by <= within!); };
+        for (let i = 0; i < 30; i++) {
+            const { r, thing: { spots }, photos, mark, input } = setup(9000 + i), photo = "photo 2", side = across(photos[photo]), some = () => (r.next() - 0.5) * 0.4;
+            const [a, b, c] = [spots["side left"], spots.crown, spots.nose], turn = (photos[photo].azimuth * Math.PI) / 180, near = plus(plus(b, [Math.sin(turn), 0, Math.cos(turn)], 0.24), side, 0.18);
+            const truth: Record<string, Spot> = {
+                ground: [some(), 0, some()], middle: [0, 0.3, some()], height: [some(), b[1] * 0.6, some()], level: [some(), 0.3, c[2]],
+                plane: a.map((v, axis) => v + 0.3 * (b[axis] - v) + 0.3 * (c[axis] - v)) as Spot, "one side": plus(a, side, 0.1), "other side": plus(a, side, -0.05), reach: near,
+            };
+            const on = {
+                ground: "ground", middle: "middle", height: { y: b[1] * 0.6 }, level: { z: "nose" }, plane: { plane: ["side left", "crown", "nose"] },
+                "one side": { beside: "side left" }, "other side": { beside: "side left" }, reach: { distance: 0.3, from: "crown" },
+            } as const;
+            const answer = solvePhotos3D({ ...input, measure: [["one side", "other side"], ["ground", "crown"]], places: Object.entries(on).map(([name, lies]) => ({ name, photo, pixel: mark(photo, truth[name]), on: lies })) });
+            for (const { name, at, within, slant } of answer.places) if (slant! > 12) note(name, distance([at.x, at.y, at.z], truth[name]), within);
+            const [wide, high] = answer.sizes;
+            note("width", Math.abs(wide.distance - 0.15), wide.within);
+            note("from the ground", Math.abs(high.distance - distance(truth.ground, spots.crown)), high.within);
+        }
+        expect(Object.keys(off).length).toBe(10);
+        for (const [what, list] of Object.entries(off)) {
+            expect(held[what] / list.length, what).toBeGreaterThan(0.8);
+            expect(median(list), what).toBeLessThan(0.03);
+        }
+    });
+
+    it("says where every photo has a place, and a point it is not marked in", () => {
+        const { thing, photos, input } = setup(9100), spot: Spot = [0.1, 0.2, 0.1];
+        const points = input.points.map((point) => (point.name === "nose" ? { ...point, pixels: { "photo 1": point.pixels["photo 1"], "photo 2": point.pixels["photo 2"] } } : point));
+        const answer = solvePhotos3D({ ...input, points, places: [{ name: "inside", at: spot }] });
+        const [{ seen }] = answer.places, { elsewhere } = answer.points.find(({ name }) => name === "nose")!;
+        for (const { photo, pixel, within } of seen) expect(Math.hypot(...photos[photo].see(spot).map((v, i) => v - pixel[i]))).toBeLessThan(within!);
+        expect(elsewhere.map(({ photo }) => photo)).toEqual(["photo 3"]);
+        expect(Math.hypot(...photos["photo 3"].see(thing.spots.nose).map((v, i) => v - elsewhere[0].pixel[i]))).toBeLessThan(10);
+    });
+
+    it("says of a line of sight along what it should meet how little it holds, and of one that misses that it does", () => {
+        const { photos, mark, input } = setup(9200), photo = "photo 1", { azimuth } = photos[photo], turn = (azimuth * Math.PI) / 180;
+        const far: Spot = [-Math.sin(turn) * 6, 0, -Math.cos(turn) * 6];
+        const answer = solvePhotos3D({ ...input, places: [
+            { name: "near", photo, pixel: mark(photo, [0, 0, 0]), on: "ground" }, { name: "far", photo, pixel: mark(photo, far), on: "ground" },
+            { name: "sky", photo, pixel: mark(photo, [0, 1, 0]), on: { distance: 0.01, from: "nose" } }, { name: "after it", photo, pixel: [600, 450], on: { beside: "sky" } },
+        ] });
+        const [near, off] = answer.places;
+        expect(answer.places.map(({ name }) => name)).toEqual(["near", "far"]);
+        expect(off.within!).toBeGreaterThan(5 * near.within!);
+        expect(off.slant!).toBeLessThan(near.slant!);
+        expect(warned(answer)).toContain('"sky" has no place: from its pixel in photo "photo 1" the line of sight does not meet what it is said to lie on.');
+        expect(warned(answer)).toContain('"after it" has no place, because what it lies on has none.');
+    });
+
+    it("moves nothing in the answer, and is no surer of the middle for a point that one photo sees", () => {
+        const { input, mark, thing } = setup(9300), bare = solvePhotos3D(input);
+        const { places, ...rest } = solvePhotos3D({ ...input, places: [{ name: "one", photo: "photo 1", pixel: mark("photo 1", thing.spots.nose), on: "middle" }] });
+        expect(places.length).toBe(1);
+        expect(rest.points).toEqual(bare.points);
+        // No z is said of anything: it counts from the middle of what two photos see.
+        const loose = input.points.map(({ at: _, within: __, ...point }) => point), nose = loose.find(({ name }) => name === "nose")!;
+        const crown = (points: PhotoPoint3D[]) => solvePhotos3D({ ...input, points }).points.find(({ name }) => name === "crown")!.within!;
+        expect(crown([...loose, { ...nose, name: "lone", pixels: { "photo 1": [300, 200] } }])).toBeLessThan(1.5 * crown(loose));
+    });
+
+    it("refuses a place it cannot work out", () => {
+        const { input } = setup(9400), refusal = (...places: unknown[]) => code({ ...input, places: places as PhotoInput3D["places"] }), pixel = [600, 450], photo = "photo 1";
+        expect(refusal({ name: "a", photo, pixel })).toContain('INVALID_POINT The place "a" needs what it lies `on`');
+        expect(refusal({ name: "a", photo, pixel, on: { plane: ["nose", "crown"] } })).toContain("needs what it lies `on`");
+        expect(refusal({ name: "a", photo, pixel, on: { z: "tail" } })).toContain('"tail"');
+        expect(refusal({ name: "a", pixel, on: "ground" })).toContain('INVALID_PHOTO The place "a" needs the `photo` its pixel is in');
+        expect(refusal({ name: "a", photo, pixel: [1300, 450], on: "ground" })).toContain("outside photo");
+        expect(refusal({ name: "nose", photo, pixel, on: "ground" })).toContain('Two places are named "nose"');
+        expect(refusal({ name: "a", at: [1, 2] })).toContain("three numbers");
     });
 });
