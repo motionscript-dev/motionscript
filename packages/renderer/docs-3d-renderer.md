@@ -445,13 +445,17 @@ fragment reads eleven textures of the sixteen a stage may: **five are free**. (T
   a corner that isn't finite) draws without them, and one without uvs a flat colour; `scene3d_issues` says so.
 - **Compiled ahead** (`core render3d/looks.ts`, `renderer/looks.rs`). Core declares each drawable's *look*, its
   material without its values, as a resource of the clip, so it is loaded ahead as a picture is. `encodeLook3D` writes
-  it as a scene of one mesh, and `prepare3d` works out its pipelines with the code a frame uses (`Look`). Native
+  it as a list of materials, and `prepare3d` works out its pipelines with the code a frame uses (`Look`). Native
   compiles them there and then; a browser, whose own call would block, is asked twice (`Pipelines3D` in
   `web/src/r3d/looks.ts`): once for the descriptors, which go to `createRenderPipelineAsync`, and once with what came of
   them. What only a frame knows (its pass, fog, whether it reflects something) is taken from the frame before; what a
   prepared look misses, a frame compiles for itself. The passes over a whole picture (`passes.rs`, `Over`) are among
   what is made ahead and counted: a lens blur's, bloom's, and those that end a frame. So are indirect light's, only of the
-  kind the frames ask for (with a bounce or without). User WGSL has its own preparation.
+  kind the frames ask for (with a bounce or without). A surface written in WGSL is a look by its source and the kinds of
+  what it reads (`bareSurface`): each renderer adds the program to its own shaders, waits for the browser to have looked at it, and then its
+  pipelines (`Program::User`) are made with the rest and kept in the program. A frame that comes sooner builds what it needs
+  itself (`UserShaders.now`), so none is shown without its surfaces. Volumes, skies, post passes, GPU programs and meshes a program fills
+  are still compiled by the first frame that draws them.
 - **What a texel is** (`TextureKind`, `TEXELS` in `textures.ts`) says how a picture's smaller levels are made: a measurement
   is averaged as it is, a colour in linear light, a normal as a direction. A normal map's level keeps in alpha the root of
   how much the normals under a texel differ (`1 - |mean|²`, twice the variance of their slope, added up from level to

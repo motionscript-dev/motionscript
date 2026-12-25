@@ -139,6 +139,8 @@ export class UserShaders {
     private programs = new Map<string, UserProgram>();
     private nextId = 0;
     private pending = new Set<Promise<void>>();
+    /** Drawn with before the browser had looked at them. */
+    private early = new WeakSet<UserProgram>();
 
     /** `onReady` runs when a program becomes drawable, so its host can draw again. */
     constructor(private readonly r: Renderer, private readonly onReady: () => void) {}
@@ -170,6 +172,19 @@ export class UserShaders {
         return p;
     }
 
+    /**
+     * The program for a 3D `source` a frame draws with. One nobody asked for ahead is built there and then: the frame
+     * waits, where it would be shown without what the shader draws.
+     */
+    now(scope: ShaderScope, source: string): UserProgram {
+        const p = this.program(scope, source);
+        if (p.state === "compiling" && !this.early.has(p) && this.r.gpu_device()) {
+            this.early.add(p);
+            this.r.shader_build(p.id);
+        }
+        return p;
+    }
+
     /** Whether a program is still compiling. */
     hasPending(): boolean {
         return this.pending.size > 0;
@@ -197,12 +212,15 @@ export class UserShaders {
                 if (info.messages.some((m: { type: string }) => m.type === "error")) {
                     p.state = "failed";
                     this.r.shader_remove(p.id);
+                    // The frame that drew with it is drawn again without.
+                    if (this.early.has(p)) this.onReady();
                     return;
                 }
                 // A 3D program's pipelines depend on what draws with it, so the renderer makes each at its first use.
                 const formats = isFlat(p.scope) ? this.r.shader_formats(KIND[p.scope]) : [];
                 await withinTimeout(Promise.all(formats.map((f, k) => device.createRenderPipelineAsync(pipelineDesc(device, module, p.scope as FlatScope, f, p.scope === "brush" && k === formats.length - 1)))), "build its pipelines");
-                this.r.shader_build(p.id);
+                // Built again, it would lose the pipelines a frame has made with it.
+                if (!this.early.has(p)) this.r.shader_build(p.id);
             } else {
                 this.r.shader_build(p.id);
             }

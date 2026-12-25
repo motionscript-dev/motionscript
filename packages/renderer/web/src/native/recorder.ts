@@ -184,7 +184,6 @@ export class RecordingRenderer {
     }
 
     /** An export has no playback to hold up: the host compiles each pipeline as it draws with it. */
-    prepare3d(_words: Uint32Array) {}
     missing3d(): number {
         return 0;
     }

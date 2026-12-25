@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { ManifestAssetCatalog } from "@/assets/catalog";
 import { AssetManager } from "@/assets/manager";
 import { Env, Fog, Mat, Post } from "@/render3d/builders";
+import { Gpu } from "@/render3d/gpu";
 import { Graphics3D } from "@/render3d/graphics3d";
 import { depthNudge3D, looksOf3D } from "@/render3d/looks";
 import type { LitMaterial3D, Material3D } from "@/render3d/material";
@@ -74,11 +75,25 @@ describe("what a renderer compiles for a scene", () => {
         }
     });
 
-    it("covers a mesh's parts, and leaves out what is hidden or written in WGSL", () => {
+    it("covers a mesh's parts, and leaves out what is hidden", () => {
         const g3 = new Graphics3D().box({ fill: "red", parts: { top: { glass: {} }, left: { fill: "blue" } } });
         expect(looksOf3D(g3).map((l) => l.kind === "mesh" && l.material)).toEqual([{}, { glass: {} }]);
         expect(lookOf({ visible: false })).toEqual([]);
-        expect(lookOf(Mat.shader("fn surface(in: SurfaceIn) -> Surface { return surface_default(in); }"))).toEqual([]);
+    });
+
+    it("has a surface written in WGSL by its source and what that reads, without a value", () => {
+        const WGSL = "struct Params { t: f32 } fn surface(in: SurfaceIn) -> Surface { return surface_default(in); }";
+        const at = (t: number, more: object = {}) => {
+            const drops = Gpu.program({ buffers: { drops: Gpu.buffer({ type: "f32", count: 4 + t }) }, passes: [Gpu.kernel("@compute @workgroup_size(4) fn fill(@builtin(global_invocation_id) id: vec3u) { drops[id.x] = u.t; }", { over: "drops", uniforms: { t } })] });
+            return lookOf(Mat.shader(WGSL, { uniforms: { t }, textures: { foam: `f${t}.png` }, buffers: { drops: drops.buffers.drops }, ...more }));
+        };
+        expect(at(0)).toMatchObject([{ kind: "mesh", material: { type: "surface", source: WGSL, textures: { foam: "picture" } } }]);
+        expect(JSON.stringify(at(0))).not.toContain("uniforms\":{\"t");
+        // The same object, so that a clip's many meshes are told apart at no cost.
+        expect(at(1)[0]).toEqual(at(0)[0]);
+        expect((at(1)[0] as { material: unknown }).material).toBe((at(0)[0] as { material: unknown }).material);
+        expect(at(0, { faces: "both" })).not.toEqual(at(0));
+        expect(at(0, { textures: {} })).not.toEqual(at(0));
     });
 
     it("says what a scene does with all of it", () => {

@@ -1,4 +1,4 @@
-import { Env, Graphics2D, Graphics3D, Scene3D, type DataTexture3D, type EnvironmentData3D, type Material3D, type RenderIssue, type Subframe } from "@motionscript/core";
+import { Env, Graphics2D, Graphics3D, looksOf3D, Scene3D, type DataTexture3D, type EnvironmentData3D, type Material3D, type RenderIssue, type Subframe } from "@motionscript/core";
 import { buildSolid, NativeRenderer } from "../index.js";
 
 /** One 3D scene drawn by this renderer from the page's side of it, to measure light on. */
@@ -8,7 +8,8 @@ process.env.MS_GPU_TIMERS = "1";
 
 /** The page's side, from the renderer's source; see gpu.test.ts. */
 const source = (path: string) => import(/* @vite-ignore */ new URL(`../../../renderer/web/src/${path}`, import.meta.url).href);
-const { WgpuBackend } = (await source("backend-wgpu.ts")) as { WgpuBackend: new () => { attach(renderer: unknown, memory: unknown, width: number, height: number): void; sync(doc: unknown): void; readPixels(): Promise<Uint8Array>; stats(): Record<string, number>; shaderIssues3d(): RenderIssue[] } };
+const { WgpuBackend } = (await source("backend-wgpu.ts")) as { WgpuBackend: new () => { attach(renderer: unknown, memory: unknown, width: number, height: number): void; sync(doc: unknown): void; prepare3d(look: object): Promise<void>; readPixels(): Promise<Uint8Array>; stats(): Record<string, number>; shaderIssues3d(): RenderIssue[] } };
+const { readLook3D } = (await source("r3d/looks.ts")) as { readLook3D(look: object): object };
 const { SolidStore } = (await source("r3d/solid-store.ts")) as { SolidStore: new (host: object) => { begin(): void } };
 const { readGltf } = (await source("r3d/gltf.ts")) as { readGltf(file: Uint8Array, from: object): Promise<unknown> };
 const { WgpuRenderContext } = (await source("adapter/context.ts")) as { WgpuRenderContext: new (width: number, height: number, measure: () => { width: number; height: number }) => { readonly doc: unknown; readonly images: Map<string, Loaded>; execute(callback: () => void): void; draw(g: Graphics2D): void } };
@@ -103,6 +104,8 @@ export function lab(size = SIZE, page?: string) {
         backend.sync(ctx.doc);
         return backend.readPixels();
     };
+    /** Compiles what `scene` draws, as a clip does ahead of it. */
+    const ahead = async (scene: Scene3D) => { for (const look of looksOf3D(scene)) await backend.prepare3d(readLook3D(look)); };
     /** `g` filling the canvas, seen straight on without perspective, in plain colours. */
     const front = (g: Graphics3D, environment?: EnvironmentData3D, distance = 10): Scene3D => {
         const scene = new Scene3D().orthographic({ position: [0, 0, distance], target: [0, 0, 0], frustumHeight: 2 }).tone({ mapping: "none" });
@@ -118,7 +121,7 @@ export function lab(size = SIZE, page?: string) {
     };
     /** The passes the last frame ran; none where they can't be timed. */
     const passes = () => (ctx.doc as { images: Array<{ id: number; scene3d?: unknown }> }).images.flatMap((image) => (image.scene3d ? renderer.scene3d_times(image.id).map((p) => p.pass) : []));
-    return { images: ctx.images, draw, front, lit, passes, stats: () => backend.stats(), issues: () => backend.shaderIssues3d(), free: () => renderer.free() };
+    return { images: ctx.images, draw, ahead, front, lit, passes, stats: () => backend.stats(), issues: () => backend.shaderIssues3d(), free: () => renderer.free() };
 }
 
 /** Normals through pixel centres, over the side of the sphere that is seen. */

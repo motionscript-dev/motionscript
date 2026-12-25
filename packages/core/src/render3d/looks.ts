@@ -2,7 +2,8 @@
 
 import { parseColor, type Color } from "@/attributes/shape/fill/color/parser";
 import type { Graphics3D, MaterialParts3D } from "./graphics3d";
-import type { LitMaterial3D, Material3D, MaterialCommon3D, MaterialMaps3D } from "./material";
+import { isGpuTextureRef3D, type GpuBufferRef3D, type GpuPass3D, type GpuProgram3D, type GpuTextureRef3D } from "./gpu";
+import type { LitMaterial3D, Material3D, MaterialCommon3D, MaterialMaps3D, SurfaceMaterial3D } from "./material";
 import { onFolds3D } from "./material-layers";
 import { isBasicLit, isLitMaterial3D, partMaterial3D, resolveLitMaterial3D } from "./material-lit";
 import type { Scene3D } from "./scene3d";
@@ -18,7 +19,7 @@ export type Look3D =
 
 const PICTURE = "picture";
 
-/** The distinct looks of a drawable list or a scene. What is written in WGSL compiles by itself, from its source. */
+/** The distinct looks of a drawable list or a scene. */
 export function looksOf3D(g3: Graphics3D | Scene3D): Look3D[] {
     const looks = new Map<string, Look3D>();
     const add = (look: Look3D) => looks.set(JSON.stringify(look), look);
@@ -29,7 +30,8 @@ export function looksOf3D(g3: Graphics3D | Scene3D): Look3D[] {
             case "instances": {
                 const all = [op.material, ...Object.values(op.parts ?? {}).map((part) => partMaterial3D(op.material, part))];
                 for (const m of all) {
-                    const material = bareMaterial3D(m);
+                    // How the vertices of a program's mesh come in is only known once it runs.
+                    const material = m?.type === "surface" && op.geometry.type === "gpu" ? null : bareMaterial3D(m);
                     if (material && !meshes.has(material)) add({ kind: "mesh", material });
                     if (material) meshes.add(material);
                 }
@@ -86,13 +88,49 @@ function lensBlurs(scene: Scene3D): boolean {
     return camera !== null && camera.type !== "orthographic" && (camera.fStop ?? 0) > 0;
 }
 
-/** `material` without its values, or `null` for one that is hidden or written in WGSL. */
+/** `material` without its values, or `null` for one that is hidden. */
 export function bareMaterial3D(material: Material3D): Material3D | null {
-    if (material === null || typeof material !== "object" || material.visible === false || material.type === "surface") return null;
+    if (material === null || typeof material !== "object" || material.visible === false) return null;
     if (isLitMaterial3D(material)) return bareLit(material);
     const { type } = material;
+    if (type === "surface") return bareSurface(material);
     const seeThrough = below1(material.opacity) || ("color" in material && seesThrough(material.color));
     return { type, ...common(material), ...(seeThrough && { opacity: 0.5 }), ...("map" in material && material.map && { map: PICTURE }) } as Material3D;
+}
+
+// By source, then by all else that tells: a mesh asks every frame, and a source is long.
+const surfaces = new Map<string, Map<string, SurfaceMaterial3D>>();
+const MOST_SURFACES = 256;
+
+/** What a surface's program is made from: its source, and the kind of each thing it names. */
+function bareSurface(material: SurfaceMaterial3D): SurfaceMaterial3D {
+    const { source, language, contract, textures, buffers, mirror } = material;
+    const rest = {
+        ...common(material), ...(below1(material.opacity) && { opacity: 0.5 }), ...(mirror === true && { mirror }),
+        ...(textures && { textures: Object.fromEntries(Object.entries(textures).map(([name, t]) => [name, isGpuTextureRef3D(t) ? bareRef(t) : PICTURE])) }),
+        ...(buffers && { buffers: Object.fromEntries(Object.entries(buffers).map(([name, b]) => [name, bareRef(b)])) }),
+    };
+    let of = surfaces.get(source);
+    if (!of) {
+        if (surfaces.size >= MOST_SURFACES) surfaces.clear();
+        surfaces.set(source, (of = new Map()));
+    }
+    const key = JSON.stringify(rest);
+    let bare = of.get(key);
+    if (!bare) of.set(key, (bare = { type: "surface", language, contract, source, ...rest }));
+    return bare;
+}
+
+/** A program's resource as a shader's source names it: by its type, and the structs that is made of. */
+function bareRef<R extends GpuTextureRef3D | GpuBufferRef3D>(ref: R): R {
+    const { gpu, types, bufferSpecs, textureSpecs, passes, init } = ref.program;
+    const sources = (all: readonly GpuPass3D[]) => all.map(({ kind, source }) => ({ kind, source }));
+    const program = {
+        gpu, types, inputs: {}, uniforms: {}, buffers: {}, textures: {},
+        bufferSpecs: Object.fromEntries(Object.entries(bufferSpecs).map(([name, { type }]) => [name, { type, count: 1 }])),
+        textureSpecs, passes: sources(passes), ...(init && { init: sources(init) }),
+    } as unknown as GpuProgram3D;
+    return ("buffer" in ref ? { program, buffer: ref.buffer } : { program, texture: ref.texture }) as unknown as R;
 }
 
 function isBlack(color: Color): boolean {

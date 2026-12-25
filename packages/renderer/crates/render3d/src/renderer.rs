@@ -561,7 +561,7 @@ impl Renderer3D {
         self.issues.append(self.refusals.get_mut());
         self.sweep();
         stats.geometries = self.geoms.len() as u32;
-        stats.pipelines = self.shared.compiled() as u32;
+        stats.pipelines = (self.shared.compiled() + programs.values().map(|p| p.compiled()).sum::<usize>()) as u32;
         self.stats = stats;
         scene.draws.truncate(drawn);
         scene.lights = lights;

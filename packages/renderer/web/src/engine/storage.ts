@@ -12,7 +12,7 @@ import { modelDecoders } from "../r3d/decoders";
 import { decodeExr } from "../r3d/exr";
 import { type ModelFile, readGltf } from "../r3d/gltf";
 import { decodeHdr, type FloatImage, floatKind, lightOnly, linearOf, panoramaOf } from "../r3d/hdr";
-import { encodeLook3D } from "../r3d/looks";
+import { readLook3D, type ReadLook3D } from "../r3d/looks";
 import type { BuildSolid } from "../r3d/modeler";
 import { type LetterShaper, SolidStore } from "../r3d/solid-store";
 import { Sky } from "../r3d/sun";
@@ -171,21 +171,21 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
         return () => this.settlers.delete(settler);
     }
 
-    /** What the clip is going to draw in 3D (`encodeLook3D`), each once; renderers replay them. */
-    readonly looks3d = new Map<string, Uint32Array>();
-    private lookListeners = new Set<(words: Uint32Array) => Promise<void> | undefined>();
+    /** What the clip is going to draw in 3D , each once; renderers replay them. */
+    readonly looks3d = new Map<string, ReadLook3D>();
+    private lookListeners = new Set<(look: ReadLook3D) => Promise<void> | undefined>();
 
     /** Calls `listener` for each 3D look asked for from now on; the asking waits for what it gives back. */
-    onLook3D(listener: (words: Uint32Array) => Promise<void> | undefined): () => void {
+    onLook3D(listener: (look: ReadLook3D) => Promise<void> | undefined): () => void {
         this.lookListeners.add(listener);
         return () => this.lookListeners.delete(listener);
     }
 
     override async prepare3D(look: Look3D): Promise<void> {
         if (look.kind === "model") await this.loadResource3D("gltf", look.src).catch(() => {}); // Said by its own load.
-        const words = encodeLook3D(look, look.kind === "model" ? this.model(look.src) : null);
-        this.looks3d.set(JSON.stringify(look), words);
-        await Promise.all([...this.lookListeners].map((listener) => listener(words)));
+        const read = readLook3D(look, look.kind === "model" ? this.model(look.src) : null);
+        this.looks3d.set(JSON.stringify(look), read);
+        await Promise.all([...this.lookListeners].map((listener) => listener(read)));
     }
 
     /** Calls `listener` for each font registered from now on. */

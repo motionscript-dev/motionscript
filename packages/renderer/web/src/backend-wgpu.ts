@@ -5,7 +5,7 @@
 import { encodeScene3D, GeometryTable } from "./r3d/encode";
 import { grayOf } from "./r3d/mask-picture";
 import { texelBytes, TextureTable } from "./r3d/textures";
-import { Pipelines3D } from "./r3d/looks";
+import { Pipelines3D, type ReadLook3D } from "./r3d/looks";
 import { ProgramTable, shaderLacks } from "./r3d/programs";
 import { stepIssue } from "./r3d/solid-store";
 import init, { Renderer } from "../pkg/ms_renderer.js";
@@ -157,15 +157,15 @@ export class WgpuBackend {
         this.effectIndex = new Map(this.r.effect_names().map((n, i) => [n, i]));
         this.viewport = { w: width, h: height };
         this.shaders = new UserShaders(this.r, () => this.onShaderReady?.());
-        this.pipelines3d = new Pipelines3D(this.r);
+        this.pipelines3d = new Pipelines3D(this.r, this.shaders);
     }
 
     /** User WGSL programs on this device. */
     shaders!: UserShaders;
     private pipelines3d!: Pipelines3D;
-    /** Compiles what is going to be drawn in 3D (`encodeLook3D`), settling once it can be. */
-    prepare3d(words: Uint32Array): Promise<void> {
-        return this.pipelines3d.prepare(words);
+    /** Compiles what is going to be drawn in 3D, settling once it can be. */
+    prepare3d(look: ReadLook3D): Promise<void> {
+        return this.pipelines3d.prepare(look);
     }
     /** Called when a user shader finishes compiling, so the host can draw again. */
     onShaderReady?: () => void;
@@ -818,7 +818,7 @@ export class WgpuBackend {
                 const solids = img.links3d?.solids;
                 const solid = solids && ((s: Solid, node: string) => solids.mesh(s, node, report.issues));
                 // Encoded at sync, after the frame was recorded: its colour names resolve against the theme it was recorded in.
-                const words = withTheme(img.theme3d, () => encodeScene3D(img.scene3d!, report, table, geometries, { host: this.shaders, table: programs }, { panorama, pixelRatio: pw / img.width, model: img.links3d?.model, solid, picture: (src) => Boolean(img.links3d?.images?.[src]), mask: (src) => { const source = img.links3d?.images?.[src]?.source; return source ? grayOf(source) : null; } }));
+                const words = withTheme(img.theme3d, () => encodeScene3D(img.scene3d!, report, table, geometries, { host: { program: (scope, packed) => this.shaders.now(scope, packed) }, table: programs }, { panorama, pixelRatio: pw / img.width, model: img.links3d?.model, solid, picture: (src) => Boolean(img.links3d?.images?.[src]), mask: (src) => { const source = img.links3d?.images?.[src]?.source; return source ? grayOf(source) : null; } }));
                 this.issues3d.set(img.id, report.issues);
                 // A scene handed over again unchanged (every frame, when the
                 // caller rebuilds its document) keeps what is already drawn.

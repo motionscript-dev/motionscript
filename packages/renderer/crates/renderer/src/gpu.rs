@@ -1491,6 +1491,17 @@ impl Gpu {
         self.shared3d.get_or_insert_with(|| self.kept.three(&self.device, &self.queue))
     }
 
+    /// Takes in what is going to be drawn in 3D (`Shared3D::prepare`).
+    pub fn prepare_looks(&mut self, words: &[u32]) -> Result<(), String> {
+        self.shared3d();
+        self.known3d().map_or(Ok(()), |s| s.prepare(words, &self.programs3d))
+    }
+
+    /// How many pipelines there are for 3D: the device's, and those of this canvas's own shaders.
+    pub fn compiled3d(&self) -> usize {
+        self.known3d().map_or(0, |s| s.compiled()) + self.programs3d.values().map(|p| p.compiled()).sum::<usize>()
+    }
+
     /// The same, if there has been any 3D.
     pub fn known3d(&self) -> Option<&ms_render3d::Shared3D> {
         self.shared3d.as_deref()

@@ -835,7 +835,8 @@ the program) and the pipelines with `createRenderPipelineAsync` from
 descriptors mirroring gpu.rs's, after which `shader_build` creates wgpu's own
 pipelines from the same descriptors — served from the browser's pipeline
 cache — and the program draws from the next frame. A frame never waits:
-until then a fill's prims are skipped and an effect's layer passes through.
+until then a fill's prims are skipped and an effect's layer passes through. (A 3D scene's
+shaders are the exception: asked for ahead, and else built by the frame, `UserShaders.now`.)
 `whenShadersReady()` settles once nothing is compiling; the engine surface
 registers it with the storage adapter's `warmPendingDecodes`, so
 `renderSettled` (export, settled seeks) draws again once compiles finish.

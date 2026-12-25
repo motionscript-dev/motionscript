@@ -147,7 +147,7 @@ impl Renderer3D {
                 match it.user {
                     Some(u) => {
                         let Some(d) = &f.users[u] else { continue };
-                        let made = self.accepted(&d.program, ("ids", it.pipe), || self.shared.make_id_pipeline(it.pipe, &self.user_pipe_layout(&d.program), Ok(&d.program)));
+                        let made = self.accepted(&d.program, ("ids", it.pipe), || self.shared.make_id_pipeline(it.pipe, &self.shared.user_pipe_layout(&d.program), Ok(&d.program)));
                         let Some(pipeline) = made else { continue };
                         pass.set_pipeline(&pipeline);
                         pass.set_bind_group(3, &d.group, &[d.params, d.engine]);

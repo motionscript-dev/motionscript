@@ -219,6 +219,16 @@ impl Program3D {
             .clone()
     }
 
+    /// Whether the pipeline kept under `key` was made, or refused.
+    pub(crate) fn has(&self, key: u64) -> bool {
+        self.pipelines.borrow().contains_key(&key)
+    }
+
+    /// How many pipelines scenes are drawn with.
+    pub fn compiled(&self) -> usize {
+        self.pipelines.borrow().len()
+    }
+
     pub fn uses(&self, bit: u32) -> bool {
         self.source.uses & bit != 0
     }
