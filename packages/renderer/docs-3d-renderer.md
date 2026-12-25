@@ -710,6 +710,8 @@ one op 13 for each thing, primitive and level of detail, and `renderer/copies.rs
   tufts seen from above stay tufts. At the least 1 in 16 of tall and 1 in 64 of round things are left, until they are a sixteenth of a pixel high.
   A shadow map goes by the picture's pixels too (`Pixels`, `pixels_at`), not by its own
   texels: a tuft left in one and out of the other would stand without a shadow. Beside and behind the eye they count by distance.
+  Which mesh a map draws goes by its own texels. Of a sun's, cells whose shadow falls where no view of the frame looks are left out
+  (`Map::shades_nothing`): on a lawn that is most of them.
   Light inside a copy (`VsOut.body`) goes by how thick, how round and which way it was before it was made wider, or far jade would
   shut out nearly all of it and far blades, turned to the eye, let through too much.
 - A copy casts through the dressed shadow pass, whose vertices are the picture's. Its box is no obstacle for a lamp inside it.
