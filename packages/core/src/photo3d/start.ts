@@ -26,9 +26,9 @@ export function sumOf(problem: Problem, facts: readonly Fact[], free: readonly n
     return { terms: facts, weights, free, settle: settle(problem.cameras) };
 }
 
-/** Each way the photos may lie in the model's space, best first, all of it taken into account. */
-export function beginnings(problem: Problem): Fit[] {
-    const starts = seeds(problem);
+/** Each way the photos may lie in the model's space, best first, all of it taken into account; and where that was looked for from. */
+export function beginnings(problem: Problem): { fits: Fit[]; seeds: Float64Array[] } {
+    const starts = seeds(problem), found = starts.slice(0, 3).map((p) => p.slice());
     const sum = sumOf(problem, problem.facts, problem.free, SOLVING);
     const looking = sumOf(problem, problem.facts, problem.free, LOOKING);
     const fits = starts.flatMap((p) => {
@@ -36,7 +36,7 @@ export function beginnings(problem: Problem): Fit[] {
         const cost = descend(sum, p, 12);
         return Number.isFinite(cost) ? [{ p, cost }] : [];
     });
-    return distinct(problem, fits, KEPT).map(({ p }) => ({ p, cost: descend(sum, p, 60) })).sort((a, b) => a.cost - b.cost);
+    return { fits: distinct(problem, fits, KEPT).map(({ p }) => ({ p, cost: descend(sum, p, 60) })).sort((a, b) => a.cost - b.cost), seeds: found };
 }
 
 export function distinct(problem: Problem, fits: readonly Fit[], most: number): Fit[] {
@@ -59,7 +59,7 @@ function seeds(problem: Problem): Float64Array[] {
     const held = photos.map((_, k) => marks.filter((mark) => mark.photo === k && placed[mark.point]));
     const counts = held.map((list) => new Set(list.map((mark) => mark.point)).size);
     const first = counts.indexOf(Math.max(...counts));
-    if (counts[first] >= 4) return extend(problem, posesOf(problem, problem.start, first, placed).slice(0, KEPT).map((p) => ({ p, cost: 0 })), [first], placed).map((fit) => fit.p);
+    if (counts[first] >= 4) return extend(problem, posesOf(problem, problem.start, first, placed, true).slice(0, KEPT).map((p) => ({ p, cost: 0 })), [first], placed).map((fit) => fit.p);
     if (photos.length > 1) {
         const loose = fromPairs(problem);
         if (loose.length > 0) return loose;
@@ -67,13 +67,13 @@ function seeds(problem: Problem): Float64Array[] {
     return fromNothing(problem);
 }
 
-/** Every view of photo `k` that fits the places in `p` of the points it shows, best first. */
-function posesOf(problem: Problem, p: Float64Array, k: number, placed: readonly boolean[]): Float64Array[] {
+/** Every view of photo `k` that fits the places in `p` of the points it shows, best first. A lens it shares is its to find only as the `first`. */
+function posesOf(problem: Problem, p: Float64Array, k: number, placed: readonly boolean[], first = false): Float64Array[] {
     const c = problem.cameras[k], lens = problem.lenses[k];
-    const facts = problem.facts.filter((fact) => fact.photo === k && (fact.about === "camera" || (fact.about === "mark" && placed[fact.points[0]])));
+    const facts = problem.facts.filter((fact) => (fact.about === "camera" && (fact.photo === k || fact.photo < 0)) || (fact.about === "mark" && fact.photo === k && placed[fact.points[0]]));
     const marks = problem.marks.filter((mark) => mark.photo === k && placed[mark.point]);
     const free = [0, 1, 2, 3, 4, 5].map((i) => c + i);
-    if (lens === c + LOG_F && problem.free.includes(lens)) free.push(lens);
+    if ((first || lens === c + LOG_F) && problem.free.includes(lens)) free.push(lens);
     const sum = sumOf(problem, facts, free, LOOKING);
     const places = marks.map((mark): Row => { const at = problem.points[mark.point]; return [p[at], p[at + 1], p[at + 2]]; });
     const tried = (views: readonly Axes[]) => {
@@ -253,7 +253,7 @@ function fromPair(problem: Problem, bare: Problem, shows: readonly ReadonlySet<n
     const nobody = problem.points.map(() => false);
     const facts = bare.facts.filter((fact) => fact.photo < 0 || pair.includes(fact.photo));
     const both = new Set([...shows[a]].filter((i) => shows[b].has(i)));
-    const free = bare.free.filter((slot) => pair.some((k) => slot >= bare.cameras[k] && slot < bare.cameras[k] + 9) || [...both].some((i) => slot >= bare.points[i] && slot < bare.points[i] + 3) || pair.some((k) => slot === bare.lenses[k]));
+    const free = bare.free.filter((slot) => pair.some((k) => slot >= bare.cameras[k] && slot < bare.cameras[k] + 9) || [...both].some((i) => slot >= bare.points[i] && slot < bare.points[i] + 3) || slot === bare.lens);
     const sum = sumOf(bare, facts.filter((fact) => fact.about !== "mark" || both.has(fact.points[0])), free, LOOKING);
     const starts: Fit[] = [];
     for (const orbit of [20, 45, 75, 105, 140, 180, -140, -105, -75, -45, -20]) {
@@ -342,6 +342,7 @@ function aligned(problem: Problem, bare: Problem, from: Float64Array): Float64Ar
             return -turned.reduce((sum, x) => sum + x[axis], 0) / turned.length;
         }) as Row;
         const p = problem.start.slice();
+        if (problem.lens >= 0) p[problem.lens] = from[bare.lens];
         problem.photos.forEach((_, k) => {
             const c = problem.cameras[k], lens = problem.lenses[k];
             const s = Math.exp(from[c + LOG_S]), w = s / Math.exp(from[bare.lenses[k]]);

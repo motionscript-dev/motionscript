@@ -1,4 +1,4 @@
-import { refuse } from "./problem";
+import { focalSaid, refuse } from "./problem";
 import type { PhotoInput3D, PhotoRelation3D } from "./types";
 
 const finite = (list: readonly unknown[]) => list.every((v) => typeof v === "number" && Number.isFinite(v));
@@ -11,7 +11,7 @@ export function namesIn(relation: PhotoRelation3D): readonly string[] {
     return [];
 }
 
-const LEAST = { mirrored: 2, middle: 1, ground: 1, above: 2, level: 2, line: 3, plane: 4 };
+const LEAST = { mirrored: 2, middle: 1, ground: 1, above: 2, level: 2, line: 3, plane: 4, nearer: 2 };
 
 /** Refuses what cannot be read or cannot be right, naming it. */
 export function checkInput(input: PhotoInput3D): void {
@@ -34,7 +34,8 @@ export function checkInput(input: PhotoInput3D): void {
         for (const line of photo.lines ?? []) {
             inside(line.from, "A line");
             inside(line.to, "A line");
-            if (Math.hypot(line.from[0] - line.to[0], line.from[1] - line.to[1]) < 0.02 * Math.max(width, height)) refuse("INVALID_POINT", `A line along ${line.along} in photo "${name}" is too short to say a direction.`);
+            const length = Math.hypot(line.from[0] - line.to[0], line.from[1] - line.to[1]), least = 0.02 * Math.max(width, height);
+            if (length < least) refuse("INVALID_POINT", `A line along ${line.along} in photo "${name}" is ${length.toFixed(0)} px long, too short to say a direction: it takes ${Math.ceil(least)} px, and more is better.`);
         }
         for (const circle of photo.circles ?? []) {
             if (circle.pixels.length < 5) refuse("INVALID_POINT", `A circle in photo "${name}" needs 5 spots on it at least, spread over what shows.`);
@@ -54,24 +55,40 @@ export function checkInput(input: PhotoInput3D): void {
     }
     const check = (list: readonly string[], what: string) => {
         const gone = list.filter((name) => !names.has(name));
-        if (gone.length > 0) refuse("INVALID_RELATION", `${what} names ${quoted(gone)}, which no point is called. There are ${quoted([...names])}.`);
+        if (gone.length > 0) refuse("INVALID_RELATION", `${what} names ${quoted(gone)}, which no point is called. ${names.size === 0 ? "There are no points." : `There are ${quoted([...names])}.`}`);
     };
     for (const relation of relations) {
         const key = Object.keys(relation).find((name) => name in LEAST || name === "distance");
-        if (!key) refuse("INVALID_RELATION", `${JSON.stringify(relation)} is no relation. There are mirrored, middle, ground, above, level, line, plane and distance.`);
+        if (!key) refuse("INVALID_RELATION", `${JSON.stringify(relation)} is no relation. There are mirrored, middle, ground, above, level, line, plane, nearer and distance.`);
         const list = namesIn(relation);
         const least = key === "distance" ? 2 : LEAST[key as keyof typeof LEAST];
-        if (!Array.isArray(list) || new Set(list).size < least || ((key === "distance" || key === "mirrored") && list.length !== 2)) refuse("INVALID_RELATION", `\`${key}\` takes ${key === "distance" ? "`between` with two points" : key === "mirrored" ? "two points" : `${least} points or more`}.`);
+        if (!Array.isArray(list) || new Set(list).size < least || (["distance", "mirrored", "nearer"].includes(key) && list.length !== 2)) refuse("INVALID_RELATION", `\`${key}\` takes ${key === "distance" ? "`between` with two points" : key === "mirrored" || key === "nearer" ? "two points" : `${least} points or more`}.`);
         if (key === "distance" && !((relation as { distance: number }).distance > 0)) refuse("INVALID_RELATION", "A distance must be above 0.");
         check(list, `\`${key}\``);
+        if ("nearer" in relation) {
+            const { photo, nearer } = relation;
+            if (photo === undefined ? photos.length > 1 : !known.has(photo)) refuse("INVALID_RELATION", `\`nearer\` needs the \`photo\` it is seen in: one of ${quoted([...known])}.`);
+            const shown = nearer.filter((name) => !points.find((point) => point.name === name)!.pixels[photo ?? photos[0].name]);
+            if (shown.length > 0) refuse("INVALID_RELATION", `\`nearer\` names ${quoted(shown)}, which photo "${photo ?? photos[0].name}" does not show.`);
+        }
     }
     for (const pair of measure) check(pair, "`measure`");
     for (const photo of photos) for (const circle of photo.circles ?? []) if (circle.center !== undefined) check([circle.center], "A circle's `center`");
 
+    if (input.sameLens || input.turntable) {
+        const [first, ...rest] = photos.filter((photo) => photo.fov !== undefined);
+        const other = rest.find((photo) => Math.abs(focalSaid(photo) - focalSaid(first)) > 0.02);
+        if (other) refuse("INVALID_PHOTO", `The photos "${first.name}" and "${other.name}" are said to be taken through one lens, and their \`fov\` are of two. Give one, or leave out \`${input.turntable ? "turntable" : "sameLens"}\`.`);
+    }
+    for (const photo of photos) {
+        const marks = points.flatMap((point) => (point.pixels[photo.name] ? [point.pixels[photo.name]] : [])), long = Math.max(photo.width, photo.height);
+        const wide = Math.max(0, ...[0, 1].map((i) => Math.max(...marks.map((mark) => mark[i])) - Math.min(...marks.map((mark) => mark[i]))));
+        if (marks.length > 2 && wide < 0.01 * long) refuse("INVALID_POINT", `All marks in photo "${photo.name}" are within ${wide.toFixed(0)} px of each other: that says nothing of where it was taken from.`);
+    }
     if (photos.length === 1) checkOne(input);
     else for (const photo of photos) {
         const count = points.filter((point) => point.pixels[photo.name]).length;
-        if (count < 3) refuse("TOO_FEW_POINTS", `Photo "${photo.name}" shows ${count} of the points; 3 are needed, and 6 or more are better.`);
+        if (count < 3) refuse("TOO_FEW_POINTS", count === 0 ? `No point is marked in photo "${photo.name}": mark 3 at least, 6 or more are better, or leave the photo out.` : `Photo "${photo.name}" shows ${count} of the points; 3 are needed, and 6 or more are better.`);
     }
 }
 

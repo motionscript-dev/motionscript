@@ -1,8 +1,8 @@
 import { costOf, descend, hatOf, leverageOf, spreadAt, type Spread, type Sum } from "./least-squares";
-import { FIRM, GUESSES, markFact, MARKS, problemOf, type Fact, type Mark, type Problem } from "./problem";
+import { axesOf, eyeAt, FIRM, GUESSES, markFact, MARKS, problemOf, type Fact, type Mark, type Problem } from "./problem";
 import { apart, beginnings, distinct, SOLVING, sumOf, trimmedPoses, type Fit } from "./start";
 import type { PhotoInput3D } from "./types";
-import { DEG } from "./view";
+import { DEG, elevationOf } from "./view";
 
 export interface Solved {
     problem: Problem;
@@ -10,6 +10,8 @@ export interface Solved {
     /** Every fact the answer was made from. */
     sum: Sum;
     spread: Spread | null;
+    /** As they were used: those of an exchanged pair have each other's pixels. */
+    marks: readonly Mark[];
     /** Marks left out, by their place in `problem.marks`. */
     wrong: ReadonlySet<number>;
     /** Marks exchanged back, by their places. */
@@ -23,16 +25,32 @@ export interface Solved {
 const PRIOR = [8, 4];
 /** What leaving out one of so many marks has to win, about one false alarm in a hundred, and what exchanging two has to. */
 export const dropping = (marks: number) => 14 + 3 * Math.log(marks);
+/** Beside one wrong mark a right one looks a little wrong too, so a second has to win far more. */
+const droppingAll = (wrong: number, marks: number) => dropping(marks) * (wrong < 2 ? wrong : 2 * wrong - 1);
 export const SWAP = 13;
+
+/** A problem, and the answers it may have, best first. */
+export interface Begun {
+    problem: Problem;
+    fits: readonly Fit[];
+    /** Of points nobody placed: how the photos lie by their marks alone, whatever else is said. */
+    seeds: readonly Float64Array[];
+}
+
+export function begin(input: PhotoInput3D): Begun | null {
+    const problem = problemOf(input), { fits, seeds } = beginnings(problem);
+    return fits.length === 0 ? null : { problem, fits, seeds };
+}
 
 /** `doubting` off takes every mark at its word. */
 export function solve(input: PhotoInput3D, doubting = true): Solved | null {
-    const problem = problemOf(input);
-    const fits = beginnings(problem);
-    if (fits.length === 0) return null;
-    const told: Story = { p: fits[0].p, marks: problem.marks, wrong: new Set(), swapped: [] };
-    const story = doubting ? doubted(problem, told, fits) : told;
+    const begun = begin(input);
+    return begun && finish(begun, doubting ? doubted(begun) : told(begun));
+}
 
+const told = ({ problem, fits }: Pick<Begun, "problem" | "fits">): Story => ({ p: fits[0].p.slice(), marks: problem.marks, wrong: new Set(), swapped: [] });
+
+export function finish({ problem, fits }: Begun, story: Story): Solved {
     const facts = factsWith(problem, story);
     let weights: readonly number[] = SOLVING;
     let sum = sumOf(problem, facts, problem.free, weights);
@@ -53,11 +71,11 @@ export function solve(input: PhotoInput3D, doubting = true): Solved | null {
         return { p: q, cost: descend(sum, q, 25) };
     });
     const other = distinct(problem, others, 6).find((fit) => fit.cost < cost + 6 && apart(problem, fit.p, story.p) > 10 * DEG) ?? null;
-    return { problem, p: story.p, sum, spread, wrong: story.wrong, swapped: story.swapped, scales: { mark: 1 / weights[MARKS], guess: 1 / weights[GUESSES] }, other };
+    return { problem, p: story.p, sum, spread, marks: story.marks, wrong: story.wrong, swapped: story.swapped, scales: { mark: 1 / weights[MARKS], guess: 1 / weights[GUESSES] }, other };
 }
 
 /** One account of the marks: which are wrong, which are exchanged. */
-interface Story {
+export interface Story {
     p: Float64Array;
     marks: readonly Mark[];
     wrong: ReadonlySet<number>;
@@ -86,9 +104,20 @@ function usedBy(sum: Sum, p: Float64Array, spread: Spread | null): number[] {
     return [MARKS, GUESSES].map((group) => (spread ? sum.terms.reduce((total, term) => total + (term.group === group ? leverageOf(sum, p, term, spread) : 0), 0) : 0));
 }
 
+/** How bad an answer is with only what it can show for it, its leverage taken into account: to compare answers that take different things for true. */
+export function badness(problem: Problem, facts: readonly Fact[], p: Float64Array): number {
+    const sum = sumOf(problem, facts, problem.free, SOLVING);
+    return badnessOf(problem, facts, p, usedBy(sum, p, spreadAt(sum, p)));
+}
+
+/** {@link badness} of a story, what it explained away counted. */
+export function badnessIn(problem: Problem, story: Story): number {
+    return badness(problem, factsWith(problem, story), story.p) + droppingAll(story.wrong.size, story.marks.length) + story.swapped.length * SWAP;
+}
+
 /** Leaves out or exchanges back marks the others speak against, one after another, at most two. */
-function doubted(problem: Problem, first: Story, fits: readonly Fit[]): Story {
-    let story = first;
+export function doubted({ problem, fits }: Begun): Story {
+    let story = told({ problem, fits });
     for (let round = 0; round < 2; round++) {
         const sum = sumOf(problem, factsWith(problem, story), problem.free, SOLVING);
         // A good fit has nothing to explain.
@@ -122,7 +151,7 @@ interface Suspicion {
 /** Each mark that may be wrong and each two that may be exchanged. Of several photos, only those a linear look finds worth solving for. */
 function suspicions(problem: Problem, story: Story, sum: Sum, spread: Spread | null, trimmed: readonly { p: Float64Array; out: [number, number] }[]): Suspicion[] {
     const left = story.marks.flatMap((_, i) => (story.wrong.has(i) ? [] : [i]));
-    const drop = (i: number): Suspicion => ({ change: { ...story, wrong: new Set([...story.wrong, i]) }, needed: dropping(story.marks.length) });
+    const drop = (i: number): Suspicion => ({ change: { ...story, wrong: new Set([...story.wrong, i]) }, needed: droppingAll(story.wrong.size + 1, story.marks.length) - droppingAll(story.wrong.size, story.marks.length) });
     const swap = (i: number, j: number): Suspicion => {
         const marks = [...story.marks], [a, b] = [marks[i], marks[j]];
         marks[i] = { ...a, u: b.u, v: b.v };
@@ -164,4 +193,14 @@ function weighed(sum: Sum, p: Float64Array, spread: Spread): number[] {
         const squares = costOf({ terms, weights: SOLVING }, p);
         return SOLVING[group] / Math.sqrt((PRIOR[group] + squares) / (PRIOR[group] + Math.max(0, count - used[group])));
     });
+}
+
+/** Whether a photo came out as taken from under the floor, up through it, and nothing said it was. */
+export function underFloor({ problem, p }: Solved, k: number): boolean {
+    const { photos, cameras, lenses, points, settled, origin, scale, input } = problem, { name, from } = photos[k];
+    if (!settled.y || elevationOf(axesOf(p, cameras[k])) > -2 * DEG) return false;
+    if (typeof from === "object" && (from.elevation ?? 0) < 0) return false;
+    if (input.relations?.some((relation) => "nearer" in relation && (relation.photo ?? name) === name)) return false;
+    const height = eyeAt(p, cameras[k], lenses[k])[1];
+    return height < -origin[1] / scale && !points.some((at) => p[at + 1] < height);
 }
