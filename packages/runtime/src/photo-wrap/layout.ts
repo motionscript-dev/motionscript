@@ -112,6 +112,8 @@ function eachInColumn({ own, index }: WrapSurface, { origin, cell }: Grid, axis:
 }
 
 const COARSE = 14;
+/** So far past its cells, in cells, a tile still takes a sheet as if it were in them, as the next one is. */
+const PAST = 0.06;
 
 /** The cells along a column the shader may ask for, put together as far as no two sheets of surface lie one behind the other in them. */
 function runsOf(surface: WrapSurface, grid: Grid, axis: number, up: boolean, i: number, j: number, bins: Bins): [number, number][] {
@@ -135,7 +137,7 @@ function runsOf(surface: WrapSurface, grid: Grid, axis: number, up: boolean, i: 
         for (const depths of sheets) {
             if (!depths || depths.length < 2) continue;
             let least = Infinity, most = -Infinity;
-            for (const d of depths) if (d >= from && d < to + 1) { if (d < least) least = d; if (d > most) most = d; }
+            for (const d of depths) if (d >= from - PAST && d < to + 1 + PAST) { if (d < least) least = d; if (d > most) most = d; }
             if (most - least > 0.12) twice++;
         }
         return twice < 3;
@@ -157,8 +159,8 @@ export interface TileFaces {
 export function facesOf(surface: WrapSurface, { grids, columns }: WrapLayout, { grid, axis, up, i, j, from, to }: WrapTile, into: TileFaces): void {
     const depths = new Float32Array(TILE * TILE), way = up ? 1 : -1;
     into.triangle.fill(-1);
-    /** Beside the run's cells a sheet still belongs to what runs on from it, and a pixel past them as if it were in them: the next one is. */
-    const outside = (d: number) => Math.max(from - d - 0.06, d - to - 1.06, 0);
+    /** Beside the run's cells a sheet still belongs to what runs on from it. */
+    const outside = (d: number) => Math.max(from - PAST - d, d - to - 1 - PAST, 0);
     eachInColumn(surface, grids[grid], axis, i, j, columns.get(keyOf(grid, axis, up))!, INNER, RIM, (at, depth, t, b, c) => {
         const far = outside(depth);
         if (far > 0.6) return;

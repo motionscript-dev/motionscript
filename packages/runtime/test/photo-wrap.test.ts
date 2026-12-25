@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { colourGlb } from "../src/photo-wrap/glb";
 import { eachPixel, faceNormal } from "../src/photo-wrap/raster";
 import type { WrapPhoto } from "../src/photo-wrap/look";
+import { facesOf, layOut } from "../src/photo-wrap/layout";
 import { surfaceOf, type WrapPiece } from "../src/photo-wrap/surface";
 import { unwrap } from "../src/photo-wrap/unwrap";
 import { evenGrain } from "../src/photo-wrap/grain";
@@ -196,6 +197,21 @@ describe("surfaceOf", () => {
         expect(longest).toBeLessThanOrEqual(size / 160 + 1e-6);
         expect(kind).toHaveLength(index.length / 3);
         expect(area).toBeCloseTo(12, 3);
+    });
+});
+
+describe("layOut", () => {
+    it("never puts what stands before a wall into the wall's tile, wherever the borders of the cells lie", () => {
+        const plate = (x0: number, x1: number, high: number, z: number) => [x0, 0, z, x1, 0, z, x1, high, z, x0, high, z];
+        for (const far of [1.4, 1.5, 1.6, 1.7]) {
+            const surface = surfaceOf([{ name: "house", position: [...plate(-3, 6, 4, 0), ...plate(1.1, 1.25, 3, far)], index: [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7], parts: [{ name: "wall", start: 0, count: 6 }, { name: "post", start: 6, count: 6 }], world: IDENTITY }]);
+            const faces = { triangle: new Int32Array(WRAP_TILE.size ** 2), b: new Float32Array(WRAP_TILE.size ** 2), c: new Float32Array(WRAP_TILE.size ** 2) }, layout = layOut(surface, 0.0108, 4096)!;
+            for (const tile of layout.tiles) {
+                facesOf(surface, layout, tile, faces);
+                const inIt = new Set([...faces.triangle].filter((t) => t >= 0).map((t) => surface.kind[t]));
+                expect(inIt.size, `a post ${far} before it`).toBeLessThan(2);
+            }
+        }
     });
 });
 
