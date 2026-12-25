@@ -141,7 +141,9 @@ describe("where a mesh wears", () => {
         const coarse = profile(wornOf(Solid.box({ width: 1, height: 1, depth: 1 }), 0.05), 1);
         const { mesh } = new WornMeshes().of(gridBox(41), { edges: 0.05, creases: 0.05 }, MOST_WORN, modeler.wear);
         const fine = profile(mesh as WornGeometry, 1);
-        coarse.forEach((v, i) => expect(Math.abs(v - fine[i])).toBeLessThan(0.12));
+        // The last is past the width, where there is nothing to see.
+        coarse.slice(0, -1).forEach((v, i) => expect(Math.abs(v - fine[i])).toBeLessThan(0.05));
+        expect(Math.max(coarse.at(-1)!, fine.at(-1)!)).toBeLessThan(-0.3);
     });
 
     it("is the same on a thing a hundred times as large, with a width as much larger", () => {

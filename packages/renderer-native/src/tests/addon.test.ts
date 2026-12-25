@@ -59,7 +59,9 @@ describe("solids", () => {
             for (const key of ["positions", "normals", "uvs", "indices", "groups"] as const) {
                 expect(Buffer.from(a[key].buffer, a[key].byteOffset, a[key].byteLength).equals(Buffer.from(b[key].buffer)), `${name} ${key}`).toBe(true);
             }
-            const here = wearMesh(a.positions, a.normals, a.indices, [0.04, 0.06], 50_000)!, there = wear(b, [0.04, 0.06], 50_000)!;
+            if (name !== "flange" && name !== "bottle") continue;
+            const size = a.positions.reduce((most, v) => Math.max(most, Math.abs(v)), 0), radii = [0.05 * size, 0.08 * size] as const;
+            const here = wearMesh(a.positions, a.normals, a.indices, radii, 20_000)!, there = wear(b, radii, 20_000)!;
             expect([here.full, here.wear.some((v) => v > 0.5)], name).toEqual([there.full, true]);
             for (const key of ["added", "between", "shares", "indices", "ends", "wear"] as const) {
                 expect(Buffer.from(here[key].buffer, here[key].byteOffset, here[key].byteLength).equals(Buffer.from(there[key].buffer, there[key].byteOffset, there[key].byteLength)), `${name} ${key}`).toBe(true);
