@@ -59,7 +59,7 @@ export const STAGE_FIELD_FITS: Fits3D = {
 };
 
 /** What each field of a stage's indirect light has to be. */
-export const INDIRECT_FITS: Fits3D = { strength: AMOUNT, reach: STAGE_FIELD_FITS.reach, bounce: AMOUNT };
+export const INDIRECT_FITS: Fits3D = { strength: AMOUNT, reach: AMOUNT, bounce: AMOUNT, ownReach: AMOUNT };
 
 /** What each field of a studio's panel has to be. */
 export const PANEL_FITS: Fits3D = {
@@ -97,7 +97,7 @@ const ENTRY_FITS: Fits3D = {
     ground: { takes: (v) => typeof v === "boolean" || Number.isFinite(v), says: "true, false or the height it lies at, in metres" },
     indirect: {
         takes: (v) => typeof v === "boolean" || (typeof v === "object" && v !== null && Object.entries(v).every(([key, own]) => Object.hasOwn(INDIRECT_FITS, key) && misfit3D(INDIRECT_FITS[key], own) === undefined)),
-        says: "true, false or `{ strength, reach, bounce }`: a strength and a bounce of 0 or more, 1 as it would be, and a reach in metres",
+        says: "true, false or `{ strength, reach, bounce }`: a strength and a bounce of 0 or more, 1 as it would be, and a reach of 0 or more, in metres",
     },
     tone: namedFit(["neutral", "agx", "aces", "reinhard", "cineon", "linear", "none"]),
     exposure: numberFit({ least: -10, most: 10 }, "stops, 1 twice as bright"),

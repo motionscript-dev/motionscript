@@ -165,7 +165,7 @@ impl Renderer3D {
                         pass.set_bind_group(2, &self.map_groups[&it.maps], &[]);
                     }
                 }
-                self.draw_mesh(&mut pass, f, it);
+                self.draw_mesh(&mut pass, f, it, copies::View::Picture);
             }
         }
         let u = [[width as f32, height as f32, 0.0, 0.0], [thickness * 0.5 * k as f32, k as f32, 0.0, 0.0], color.to_array()];

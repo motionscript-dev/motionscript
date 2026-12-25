@@ -43,21 +43,31 @@ fn reach(bodies: &[shadows::Body], lights: &[(usize, &Light)], level: f32, near:
     all.map(|(lo, hi)| (lo.with_y(level), hi.with_y(level)))
 }
 
-/// The ground as something to draw, or nothing where it would show nothing.
-pub(super) fn draw(scene: &Scene, span: Option<f32>, placed: &[Placed], bodies: &[shadows::Body], casting: &[(usize, &Light)], order: u32) -> Option<Draw> {
+/// Whether the scene has a floor of its own over `level` and under all that casts: a ground would show only outside its walls.
+fn floored(bodies: &[shadows::Body], level: f32) -> bool {
+    let all = bodies.iter().filter(|b| b.casts).fold(None, |all: Option<(Vec3, Vec3)>, b| Some(all.map_or((b.lo, b.hi), |(lo, hi)| (lo.min(b.lo), hi.max(b.hi)))));
+    let Some((lo, hi)) = all else { return false };
+    let wide = (hi - lo).with_y(0.0).max_element();
+    // Low and flat: not a table, or what something is shown on.
+    let floors: Vec<&shadows::Body> = bodies.iter().filter(|b| b.solid && b.receives && b.hi.y >= level && b.hi.y - lo.y <= wide * 0.03).collect();
+    let under = |p: Vec3| floors.iter().any(|b| (b.lo - wide * 0.01).cmple(p).x && (b.lo - wide * 0.01).cmple(p).z && (b.hi + wide * 0.01).cmpge(p).x && (b.hi + wide * 0.01).cmpge(p).z);
+    // Boards make one too. Walls may stand around it.
+    (0..121).all(|k| under(lo + (hi - lo) * (0.04 + 0.92 * Vec3::new((k % 11) as f32, 0.0, (k / 11) as f32) / 10.0)))
+}
+
+/// The ground as something to draw, or nothing where it would show nothing. `near`: how far off a thing dims the indirect light.
+pub(super) fn draw(scene: &Scene, span: Option<f32>, placed: &[Placed], bodies: &[shadows::Body], casting: &[(usize, &Light)], near: Option<f32>, order: u32) -> Option<Draw> {
     let asked = scene.settings.ground?;
-    // How far off a thing dims the indirect light, where that is asked for (not a number: as far as is looked).
-    let near = scene.settings.indirect.as_ref().filter(|i| i.strength > 0.0).map(|i| if i.reach.is_nan() { f32::INFINITY } else { i.reach });
     if casting.is_empty() && near.is_none() {
         return None;
     }
     let span = span?;
-    // Without shadows nothing was asked what casts.
-    let plain: Vec<_> = placed.iter().filter(|p| !scene.settings.shadows && scene.draws[p.draw].materials.iter().any(|m| m.visible && m.side != Side::Back && !m.transparent)).filter_map(|p| p.within).collect();
-    let plain: Vec<_> = plain.into_iter().map(|(lo, hi)| shadows::Body { lo, hi, casts: true, receives: false, spares: 0 }).collect();
-    let bodies = if scene.settings.shadows { bodies } else { &plain };
     let lowest = placed.iter().filter(|p| !p.sky).filter_map(|p| Some(p.within?.0.y)).reduce(f32::min);
-    let (lo, hi) = reach(bodies, casting, level(asked, lowest, span), near.unwrap_or(0.0))?;
+    let level = level(asked, lowest, span);
+    if floored(bodies, level) {
+        return None;
+    }
+    let (lo, hi) = reach(bodies, casting, level, near.unwrap_or(0.0))?;
     let mut material = MaterialDesc { kind: MaterialKind::Shadow, color: Vec3::ZERO, transparent: true, depth_write: false, ..Default::default() };
     // Its shadows are as dark as the light they are missing (`shade.wgsl`), where a shadow material's own are black.
     material.metalness = 1.0;
@@ -81,5 +91,27 @@ pub(super) fn draw(scene: &Scene, span: Option<f32>, placed: &[Placed], bodies: 
         indirect: None,
         deform: None,
         model: None,
+        copies: None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_floor_under_all_that_casts_is_ground_enough() {
+        let body = |lo: [f32; 3], hi: [f32; 3], solid| shadows::Body { lo: lo.into(), hi: hi.into(), casts: true, receives: true, spares: 0, solid };
+        let ball = body([-1.0, 0.0, -1.0], [1.0, 2.0, 1.0], false);
+        let floor = body([-3.0, -0.1, -3.0], [3.0, 0.0, 3.0], true);
+        assert!(floored(&[floor, ball], -0.1));
+        // Boards, and walls around them.
+        let boards = [-3.0, -1.0, 1.0].map(|x| body([x, -0.1, -3.0], [x + 1.99, 0.0, 3.0], true));
+        assert!(floored(&[boards[0], boards[1], boards[2], ball, body([-3.1, -0.1, -3.0], [-3.0, 2.5, 3.0], true)], -0.1));
+        // Not something that stands beside it, a floor with a hole, one that isn't solid, or a table.
+        assert!(!floored(&[floor, body([5.0, -0.1, 0.0], [6.0, 1.0, 1.0], false)], -0.1));
+        assert!(!floored(&[boards[0], boards[2], ball], -0.1));
+        assert!(!floored(&[shadows::Body { solid: false, ..floor }, ball], -0.1));
+        assert!(!floored(&[body([-3.0, 0.7, -3.0], [3.0, 0.8, 3.0], true), body([-2.9, 0.0, -2.9], [-2.8, 0.7, -2.8], true)], 0.0));
+    }
 }

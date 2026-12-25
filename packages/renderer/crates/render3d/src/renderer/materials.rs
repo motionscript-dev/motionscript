@@ -155,6 +155,7 @@ impl Renderer3D {
                 unit: [1.0, 1.0, 1.0, 0.0],
                 within: v4(m.subsurface.reach(), m.subsurface.amount),
                 through: v4(m.subsurface.color, 0.0),
+                copies: [[0.0; 4]; 6],
             },
             keys,
         }
@@ -177,10 +178,13 @@ impl Shared3D {
             })
         });
         let layouts = user::vertex_layouts(shape);
+        let told = shape.constants("");
+        let told = told.each_ref().map(|(name, v)| (name.as_str(), *v));
+        let told = wgpu::PipelineCompilationOptions { constants: &told, ..Default::default() };
         self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("r3d-dressed-shadow"),
             layout: Some(layout),
-            vertex: wgpu::VertexState { module: &self.module, entry_point: Some("vs_dressed_shadow"), compilation_options: Default::default(), buffers: &layouts },
+            vertex: wgpu::VertexState { module: &self.module, entry_point: Some("vs_dressed_shadow"), compilation_options: told, buffers: &layouts },
             primitive: Default::default(),
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: DEPTH_FORMAT,

@@ -3,6 +3,7 @@ import type { CameraData3D, PerspectiveCameraData3D } from "@/render3d/camera";
 import { evaluateParametric, type Geometry3D } from "@/render3d/geometry";
 import type { Material3D } from "@/render3d/material";
 import { applyMatrix4, identity4, multiply4, transformMatrix4, type Matrix4 } from "@/render3d/matrix4";
+import { drawnBox3D } from "@/render3d/place3d";
 import type { Scene3D, Scene3DOp } from "@/render3d/scene3d";
 import { solidOf, type Solid } from "@/render3d/solid/solid";
 import type { Vector3 } from "@/render3d/vector3";
@@ -38,7 +39,7 @@ export interface ScenePart3D {
 /** Every drawable that would show, with its world bounds. Lights, shadow catchers and hidden scopes are left out. */
 export function sceneParts3D(scene: Scene3D, lookups: SceneLookups3D = {}): ScenePart3D[] {
     const parts: ScenePart3D[] = [];
-    walk(scene, (op, index, nodes, world) => parts.push({ op: index, kind: op.kind, nodes, bounds: boundsOf(op, world, lookups) }));
+    walk(scene, (op, index, nodes, world, scope) => parts.push({ op: index, kind: op.kind, nodes, bounds: op.kind === "scatter" ? drawnBox3D(op, scope) : boundsOf(op, world, lookups) }));
     return parts;
 }
 
@@ -66,7 +67,7 @@ export function partGeometry3D(scene: Scene3D, op: number, { solids }: SceneLook
     return out;
 }
 
-function walk(scene: Scene3D, visit: (op: Drawn3D, index: number, nodes: readonly string[], world: Matrix4) => void): void {
+function walk(scene: Scene3D, visit: (op: Drawn3D, index: number, nodes: readonly string[], world: Matrix4, scope: Matrix4) => void): void {
     const scopes: { matrix: Matrix4; visible: boolean; id: string | undefined }[] = [{ matrix: identity4(), visible: true, id: undefined }];
     scene.ops().forEach((op, index) => {
         const scope = scopes[scopes.length - 1];
@@ -81,7 +82,7 @@ function walk(scene: Scene3D, visit: (op: Drawn3D, index: number, nodes: readonl
         } else if (op.kind !== "light" && op.kind !== "camera") {
             if (!scope.visible || op.transform?.visible === false || !shows(op)) return;
             const nodes = scopes.flatMap((s) => s.id ?? []);
-            visit(op, index, nodes, multiply4(scope.matrix, transformMatrix4(op.transform, scope.matrix)));
+            visit(op, index, nodes, multiply4(scope.matrix, transformMatrix4(op.transform, scope.matrix)), scope.matrix);
         }
     });
 }

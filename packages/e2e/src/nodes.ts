@@ -20,6 +20,7 @@ import { RealOrganic } from '@/components/realism-organic';
 import { RealOutdoor } from '@/components/realism-outdoor';
 import { RealProduct } from '@/components/realism-product';
 import { RealRoom } from '@/components/realism-room';
+import { ScatteredBooks, ScatteredLawn, ScatteredRivets, ScatteredRock } from '@/components/scattered';
 import { SculptedBoulder, SculptedCat } from '@/components/sculptures';
 import { SolidBottle, SolidBuilding, SolidChair, SolidFlask, SolidGear, SolidNamePlate, SolidPhone } from '@/components/solids';
 
@@ -66,6 +67,10 @@ export const NODES: Record<string, unknown> = {
     solidGear: SolidGear,
     sculptedBoulder: SculptedBoulder,
     sculptedCat: SculptedCat,
+    scatteredLawn: ScatteredLawn,
+    scatteredRock: ScatteredRock,
+    scatteredRivets: ScatteredRivets,
+    scatteredBooks: ScatteredBooks,
     solidNamePlate: SolidNamePlate,
     themedRect: ThemedRect,
     numberLine: NumberLine,

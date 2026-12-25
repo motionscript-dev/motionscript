@@ -2022,6 +2022,24 @@
     "description": "A candle, a backlit leaf, a stone and fruit: the realism baseline for soft and thin materials"
   },
   {
+    "id": "scatter-lawn",
+    "name": "ScatterLawn",
+    "section": "3D",
+    "description": "The house of real-outdoor with 20,000 scattered tufts of grass, 500 pebbles and leaves: the budget of scattering"
+  },
+  {
+    "id": "scatter-meadow",
+    "name": "ScatterMeadow",
+    "section": "3D",
+    "description": "A lawn at eye level that grows in under a light wind, with pebbles and leaves"
+  },
+  {
+    "id": "scatter-things",
+    "name": "ScatterThings",
+    "section": "3D",
+    "description": "Grass and stones on a sculpted rock by its slopes, rivets along a tank's seams, books side by side on shelves"
+  },
+  {
     "id": "space3d-parallax",
     "name": "Space3dParallax",
     "section": "2.5D Space",

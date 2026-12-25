@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from "vitest";
-import { Graphics3D, Scene3D, type LitMaterial3D, type Material3D } from "@motionscript/core";
+import { Geo, Graphics3D, Scene3D, type LitMaterial3D, type Material3D } from "@motionscript/core";
 import { NORMALS, SIZE, adapter, flat, grey, lab, linear, most, sunAt, type Rgb } from "./lab.js";
 
 describe.runIf(adapter)("light inside a body", () => {
@@ -38,6 +38,15 @@ describe.runIf(adapter)("light inside a body", () => {
         }
     });
 
+    it("sends no more where indirect light is on, with nothing near to light", async () => {
+        for (const radius of [0.1, 1.5]) {
+            const without = sent(await draw(ball(wax(radius), { shadows: true })));
+            const share = sent(await draw(ball(wax(radius), { shadows: true }).indirect({}))) / without;
+            expect(share, `${radius}`).toBeLessThan(1.02);
+            expect(share, `${radius}`).toBeGreaterThan(0.95);
+        }
+    });
+
     it("sends back as much of even light, and none where there is none", async () => {
         const env = grey(0.5);
         const without = await lit(env, plain, NORMALS);
@@ -65,6 +74,31 @@ describe.runIf(adapter)("light inside a body", () => {
             // Not in a map, it goes by how thick it is.
             expect(at(await draw(ball(thin, { shadows, from: [0, 0, -1], mesh: { shadow: "receive" } })), 0)).toBeCloseTo(glow, 1);
         }
+    });
+
+    it("lets light through leaves and grass, alone and scattered", async () => {
+        const quad = Geo.buffer({ position: [-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0], normal: [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], index: [0, 1, 2, 0, 2, 3] });
+        // Has its triangles both ways around, and normals that point up.
+        const grass = Geo.grass({ blades: 24, height: 1, width: 0.25, spread: 0.5, bend: 0.2 });
+        const leaf = { fill: "#ffffff", roughness: 1, faces: "both", subsurface: { color: "#ff2000", radius: 0.02 } } as const;
+        for (const [name, geometry] of [["leaf", quad], ["grass", grass]] as const) for (const shadows of [false, true]) {
+            const picture = async (copies: boolean, z: number) => {
+                const g = new Graphics3D();
+                if (copies) g.scatter({ along: [[0, 0, 0], [0.001, 0, 0]], count: 1, turn: 0, things: { geometry, material: leaf } });
+                else g.mesh(geometry, leaf);
+                const scene = new Scene3D().orthographic({ position: [0, 0.5, 5], target: [0, 0.5, 0], frustumHeight: 1.4, near: 0.1, far: 20 }).tone({ mapping: "none" }).indirect(null).light({ type: "sun", ...sunAt([0, 0.3, z]), intensity: 2 });
+                if (shadows) scene.shadows();
+                const px = await draw(scene.draw(g));
+                return [0, 2].map((c) => { let sum = 0; for (let i = c; i < px.length; i += 4) sum += linear(px[i]!); return sum / (SIZE * SIZE); }) as [number, number];
+            };
+            const what = `${name} ${shadows}`;
+            const [behind, before] = [await picture(true, -1), await picture(true, 1)];
+            expect(behind[0], what).toBeGreaterThan(0.02);
+            expect(behind[0] / behind[1], what).toBeGreaterThan(2);
+            expect(before[0] / before[1], what).toBeLessThan(1.6);
+            for (const [z, scattered] of [[-1, behind], [1, before]] as const) (await picture(false, z)).forEach((v, k) => expect(Math.abs(v - scattered[k]!), what).toBeLessThan(0.1 * scattered[0]));
+        }
+        expect(issues()).toEqual([]);
     });
 
     it("looks the same ten times as big or small, as its radius is", async () => {

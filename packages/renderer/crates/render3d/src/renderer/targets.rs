@@ -40,8 +40,10 @@ pub(super) struct Wide {
     pub(super) layers: [wgpu::TextureView; 3],
     /// All of them, as the meshes read them.
     pub(super) view: wgpu::TextureView,
+    /// How far back what is there goes.
+    pub(super) far_sides: wgpu::TextureView,
     pub(super) depth: wgpu::TextureView,
-    textures: [wgpu::Texture; 2],
+    textures: [wgpu::Texture; 3],
 }
 
 /// The distances a lens blur goes by, where they are not the ones all else reads.
@@ -176,8 +178,9 @@ impl Renderer3D {
             view_formats: &[],
         });
         let depth = self.image("r3d-wide-depth", size, 1, DEPTH_FORMAT, DRAWN);
+        let far_sides = self.image("r3d-far-sides", size, 1, DISTANCE_FORMAT, READ);
         let layer = |i| texture.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2), base_array_layer: i, array_layer_count: Some(1), ..Default::default() });
-        self.wide = Some(Wide { size, layers: [0, 1, 2].map(layer), view: texture.create_view(&Default::default()), depth: depth.create_view(&Default::default()), textures: [texture, depth] });
+        self.wide = Some(Wide { size, layers: [0, 1, 2].map(layer), view: texture.create_view(&Default::default()), far_sides: far_sides.create_view(&Default::default()), depth: depth.create_view(&Default::default()), textures: [texture, far_sides, depth] });
     }
 
     pub(super) fn ensure_seen(&mut self, w: u32, h: u32) {

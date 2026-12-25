@@ -45,6 +45,8 @@ pub(super) enum Into {
     /// The wide view's shapes (`Indirect`), and with the light they send; one sample.
     Wide,
     WideLit,
+    /// How far back the wide view's solids go: the distances of the faces turned away.
+    FarSides,
     /// Depth alone, multisampled: of what left none.
     Through,
 }
@@ -74,6 +76,11 @@ impl PipeKey {
     pub(super) fn wide(self, lit: bool) -> PipeKey {
         let into = if lit { Into::WideLit } else { Into::Wide };
         PipeKey { into, blend: 0, depth_write: true, reflections: false, shadows: self.shadows && lit, areas: self.areas && lit, layered: self.layered && lit, scatter: self.scatter && lit, ..self }
+    }
+
+    /// What draws the side of it that is turned away from the wide view.
+    pub(super) fn far_sides(self) -> PipeKey {
+        PipeKey { into: Into::FarSides, cull: 2, blend: 0, depth_write: true, reflections: false, shadows: false, areas: false, layered: false, bias: (0, 0), ..self }
     }
 
     /// What draws it in the pass of what is seen though it left no depth.
@@ -108,12 +115,14 @@ impl Shared3D {
         let (entry, targets) = match key.into {
             Into::Scene => ("fs_main", vec![color]),
             Into::Marked => ("fs_marked", vec![color, target(MARKS_FORMAT, marks_blend(key.blend))]),
-            Into::Prepass => ("fs_prepass", vec![target(DISTANCE_FORMAT, None)]),
+            Into::Prepass | Into::FarSides => ("fs_prepass", vec![target(DISTANCE_FORMAT, None)]),
             Into::Wide => ("fs_wide", vec![target(HDR_FORMAT, None)]),
             Into::WideLit => ("fs_wide_lit", vec![target(HDR_FORMAT, None); 2]),
             Into::Through => ("fs_through", Vec::new()),
         };
         let switches = [("REFLECTIONS", key.reflections), ("SHADOWS", key.shadows), ("AREA", key.areas), ("MAPPED", key.mapped), ("LAYERED", key.layered), ("SCATTER", key.scatter), ("CUTS", key.cuts)].map(|(name, on)| (format!("{prefix}{name}"), on as u32 as f64));
+        let told = key.shape.constants(prefix);
+        let told = told.each_ref().map(|(name, v)| (name.as_str(), *v));
         let constants = switches.each_ref().map(|(name, on)| (name.as_str(), *on));
         self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("r3d-mesh"),
@@ -121,7 +130,7 @@ impl Shared3D {
             vertex: wgpu::VertexState {
                 module,
                 entry_point: Some(&format!("{prefix}{}", if key.background { "vs_background" } else { "vs_main" })),
-                compilation_options: Default::default(),
+                compilation_options: wgpu::PipelineCompilationOptions { constants: &told, ..Default::default() },
                 buffers,
             },
             primitive: wgpu::PrimitiveState {
@@ -143,7 +152,7 @@ impl Shared3D {
                 stencil: Default::default(),
                 bias: wgpu::DepthBiasState { constant: key.bias.0, slope_scale: f32::from_bits(key.bias.1), clamp: 0.0 },
             }),
-            multisample: wgpu::MultisampleState { count: if matches!(key.into, Into::Prepass | Into::Wide | Into::WideLit) { 1 } else { SAMPLE_COUNT }, mask: !0, alpha_to_coverage_enabled: false },
+            multisample: wgpu::MultisampleState { count: if matches!(key.into, Into::Prepass | Into::Wide | Into::WideLit | Into::FarSides) { 1 } else { SAMPLE_COUNT }, mask: !0, alpha_to_coverage_enabled: false },
             fragment: Some(wgpu::FragmentState {
                 module,
                 entry_point: Some(&format!("{prefix}{entry}")),
@@ -158,10 +167,12 @@ impl Shared3D {
     /// What draws `key` into the object ids: opaque, unsampled.
     pub(super) fn make_id_pipeline(&self, key: PipeKey, layout: &wgpu::PipelineLayout, module: &wgpu::ShaderModule, vs: &str, fs: &str) -> wgpu::RenderPipeline {
         let layouts = user::vertex_layouts(key.shape);
+        let told = key.shape.constants(vs.strip_suffix("vs_main").unwrap_or(""));
+        let told = told.each_ref().map(|(name, v)| (name.as_str(), *v));
         self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("r3d-ids"),
             layout: Some(layout),
-            vertex: wgpu::VertexState { module, entry_point: Some(vs), compilation_options: Default::default(), buffers: &layouts },
+            vertex: wgpu::VertexState { module, entry_point: Some(vs), compilation_options: wgpu::PipelineCompilationOptions { constants: &told, ..Default::default() }, buffers: &layouts },
             primitive: wgpu::PrimitiveState {
                 front_face: if key.cw { wgpu::FrontFace::Cw } else { wgpu::FrontFace::Ccw },
                 cull_mode: match key.cull {

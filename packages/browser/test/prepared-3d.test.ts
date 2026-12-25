@@ -32,7 +32,12 @@ describe("a clip's 3D looks", () => {
                 // Shadows, and what is cut out of one, only come with this.
                 { ...node("shaded", "canvas3d", { width: "fill", height: "fill", distance: 5, shadows: true, lights: [{ type: "sun", shadow: true }] }, null, 1), startAt: 0.8 },
                 node("box", "box3d", { width: 0.5, height: 0.5, depth: 0.5 }, "shaded"),
-                node("leaf", "box3d", { width: 0.5, height: 0.5, depth: 0.1, x: 1, material: { alphaTest: 0.5 } }, "shaded", 1),
+// A few of each: tall, round and cut out, in the wind.
+                node("grass", "scatter3d", {
+                    things: [{ geometry: { type: "solid", v: 1, root: "a", nodes: { a: { op: "sphere", radius: 0.02 } } } }, { geometry: { type: "solid", v: 1, root: "a", nodes: { a: { op: "box", width: 0.01, height: 0.2, depth: 0.01 } } }, opacity: 0.9, material: { alphaTest: 0.5 } }],
+                    density: 60, wind: 0.5, tilt: 20,
+                }, "box"),
+                                node("leaf", "box3d", { width: 0.5, height: 0.5, depth: 0.1, x: 1, material: { alphaTest: 0.5 } }, "shaded", 1),
             ] as never, [], 1.5),
             commands: changes.map((args, i) => ({ id: `c${i}`, type: "materialTo", targetId: `ball${i}`, at: 0.5 + i * 0.2, duration: 0.2, args })),
         })]);

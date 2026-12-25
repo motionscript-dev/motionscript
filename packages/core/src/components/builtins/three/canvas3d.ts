@@ -41,7 +41,7 @@ export interface Canvas3DProps extends RectProps {
     antialias: boolean;
     /** Soft shadows from every light that casts them, at a quality: `"medium"` by default, `"off"` or `false` for none. */
     shadows: Shadows3D;
-    /** What stands near takes from the light all around, so that corners and creases darken, and what comes back off it in its own colour: a switch, or its `strength`, `reach` in metres and `bounce`. Default `false`. */
+    /** What stands near takes from the light all around, so that corners and creases darken, and what comes back off it in its own colour: a switch, or its `strength`, `reach` in metres and `bounce`. On by default, but off with `tone: "none"` and where nothing is drawn in real light. */
     indirect: Indirect3D;
     /** How light brighter than a screen is brought onto one. Default `"neutral"`; `"none"` shows colours as they are written and lit. */
     tone: ToneMapping3D;

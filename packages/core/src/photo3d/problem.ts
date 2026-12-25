@@ -40,7 +40,12 @@ export interface Fact extends Term {
     relation?: PhotoRelation3D;
     /** Of a relation: the length one of its numbers stands for. */
     length?: number;
+    /** Which of {@link Problem.said} it comes from. */
+    said?: number;
 }
+
+/** One thing said of the points or of the photos that may be false by itself. */
+export type Saying = { relation: PhotoRelation3D; name?: string } | "turntable";
 
 export interface Mark {
     photo: number;
@@ -62,6 +67,8 @@ export interface Problem {
     /** Where each photo's camera begins among the unknowns, and where its `log F` is. */
     cameras: readonly number[];
     lenses: readonly number[];
+    /** Of the lens that took them all, or −1. */
+    lens: number;
     /** Where each point's x is; y and z follow. */
     points: readonly number[];
     /** Which coordinates of each point were given. */
@@ -70,6 +77,7 @@ export interface Problem {
     marks: readonly Mark[];
     circles: readonly { photo: number; center: number; radius: number }[];
     facts: readonly Fact[];
+    said: readonly Saying[];
     free: readonly number[];
     settled: { size: boolean; turn: boolean; x: boolean; y: boolean; z: boolean };
 }
@@ -121,6 +129,12 @@ function look(p: Float64Array, c: number, lens: number, x: number, y: number, z:
     return true;
 }
 
+/** Where the camera at `c` stands. */
+export function eyeAt(p: Float64Array, c: number, lens: number): Row {
+    const [right, up, forward] = axesOf(p, c), s = Math.exp(p[c + LOG_S]);
+    return [0, 1, 2].map((i) => -(right[i] * p[c + ACROSS] + up[i] * p[c + ACROSS + 1] + forward[i] * Math.exp(p[lens])) / s) as Row;
+}
+
 export function project(p: Float64Array, c: number, lens: number, x: ArrayLike<number>): { u: number; v: number; depth: number } | null {
     return look(p, c, lens, x[0], x[1], x[2]) ? { u: seen[0], v: seen[1], depth: seen[2] } : null;
 }
@@ -143,16 +157,25 @@ const SIDES: Record<PhotoSide3D, number> = { front: 0, right: 90, back: 180, lef
 const slotRange = (from: number, count: number) => Array.from({ length: count }, (_, i) => from + i);
 const largest = (list: readonly number[]) => list.reduce((a, b) => Math.max(a, b), 0);
 
+/** The picture the lens drew, as far as a crop says, and where in it the photo is. */
+export const wholeOf = (photo: Photo3D) => (typeof photo.crop === "object" ? photo.crop : { width: photo.width, height: photo.height, x: 0, y: 0 });
+
+/** What a photo is measured in: the long side of the whole picture, so that one lens is one number however each photo was cut. */
+export const longOf = (photo: Photo3D) => { const { width, height } = wholeOf(photo); return Math.max(width, height); };
+
 /** A photo's pixel in long sides from the lens's middle (the photo's own where a crop does not say), y up. */
 export function toPicture(photo: Photo3D, [x, y]: readonly [number, number]): [number, number] {
-    const long = Math.max(photo.width, photo.height), whole = typeof photo.crop === "object" ? photo.crop : { width: photo.width, height: photo.height, x: 0, y: 0 };
+    const long = longOf(photo), whole = wholeOf(photo);
     return [(x + whole.x - whole.width / 2) / long, (whole.height / 2 - y - whole.y) / long];
 }
 
 export function fromPicture(photo: Photo3D, u: number, v: number): [number, number] {
-    const long = Math.max(photo.width, photo.height), whole = typeof photo.crop === "object" ? photo.crop : { width: photo.width, height: photo.height, x: 0, y: 0 };
+    const long = longOf(photo), whole = wholeOf(photo);
     return [u * long + whole.width / 2 - whole.x, whole.height / 2 - v * long - whole.y];
 }
+
+/** `log F` of a field of view that was said. */
+export const focalSaid = (photo: Photo3D) => Math.log(wholeOf(photo).height / longOf(photo) / 2 / Math.tan((photo.fov! * DEG) / 2));
 
 /** The sum of squares for `input`, whose names and numbers have been checked. */
 export function problemOf(input: PhotoInput3D): Problem {
@@ -175,7 +198,9 @@ export function problemOf(input: PhotoInput3D): Problem {
     const take = (count: number) => (slots += count) - count;
     const cameras = photos.map(() => take(CAMERA_SLOTS));
     const shared = Boolean(input.sameLens || input.turntable);
-    const lenses = cameras.map((c) => (shared ? cameras[0] : c) + LOG_F);
+    const lens = shared ? take(1) : -1;
+    // Of a photo cut out of who knows what, nobody knows how long the lens is in the photo's own lengths.
+    const lenses = cameras.map((c, k) => (shared && photos[k].crop !== true ? lens : c + LOG_F));
     const points = list.map(() => take(3));
     const circles = circlesGiven.map(({ photo, circle }) => ({ photo, center: circle.center === undefined ? take(3) : points[indexOf(circle.center)], radius: take(1) }));
     const words = [...new Set(photos.flatMap((photo) => (photo.lines ?? []).map((line) => line.along)))].filter((word) => !(word in AXIS));
@@ -184,6 +209,7 @@ export function problemOf(input: PhotoInput3D): Problem {
     const start = new Float64Array(slots);
     const free: number[] = [];
     const facts: Fact[] = [];
+    const said: Saying[] = [];
     const say = (about: Subject, group: number, photo: number, reads: readonly number[], count: number, write: Fact["write"], more: Partial<Fact> = {}) =>
         facts.push({ about, group, photo, reads, count, write, points: [], ...more });
 
@@ -213,16 +239,22 @@ export function problemOf(input: PhotoInput3D): Problem {
     });
 
     // Cameras.
+    const lensAt = (slot: number, photo: number, known: Photo3D | undefined) => {
+        start[slot] = known ? focalSaid(known) : USUAL_LENS.log;
+        if (known) return;
+        free.push(slot);
+        say("camera", FIRM, photo, [slot], 1, (p, out) => { out[0] = gentle((p[slot] - USUAL_LENS.log) / USUAL_LENS.spread); return true; });
+    };
+    if (shared) lensAt(lens, -1, photos.find((photo) => photo.fov !== undefined));
     photos.forEach((photo, k) => {
-        const c = cameras[k], lens = lenses[k];
-        const long = Math.max(photo.width, photo.height);
+        const c = cameras[k], own = c + LOG_F;
         free.push(...slotRange(c, 6));
-        start[lens] = USUAL_LENS.log;
-        const whole = typeof photo.crop === "object" ? photo.crop.height : photo.height;
-        if (photo.fov !== undefined) start[lens] = Math.log(whole / long / 2 / Math.tan((photo.fov * DEG) / 2));
-        else if (lens === c + LOG_F && !(shared && photos.some((other) => other.fov !== undefined))) {
-            free.push(lens);
-            say("camera", FIRM, k, [lens], 1, (p, out) => { out[0] = gentle((p[lens] - USUAL_LENS.log) / USUAL_LENS.spread); return true; });
+        if (!shared) lensAt(own, k, photo.fov === undefined ? undefined : photo);
+        else if (lenses[k] === own) {
+            start[own] = start[lens];
+            free.push(own);
+            // A part of the picture is seen through as long a lens or a longer one.
+            say("camera", FIRM, k, [own, lens], 1, (p, out) => { const longer = p[own] - p[lens]; out[0] = longer < 0 ? longer / 0.03 : gentle(longer / 0.3); return true; });
         }
         const turns = slotRange(c, 3);
         const held = input.level;
@@ -250,7 +282,7 @@ export function problemOf(input: PhotoInput3D): Problem {
         if (photo.crop === true) {
             for (const slot of [c + MIDDLE, c + MIDDLE + 1]) {
                 free.push(slot);
-                say("camera", FIRM, k, [slot], 1, (p, out) => { out[0] = p[slot] / 0.08; return true; });
+                say("camera", FIRM, k, [slot], 1, (p, out) => { out[0] = gentle(p[slot] / 0.08); return true; });
             }
         }
     });
@@ -270,8 +302,11 @@ export function problemOf(input: PhotoInput3D): Problem {
     const at = (name: string) => points[indexOf(name)];
     const zero = origin.map((v) => -v / scale);
     for (const relation of relations) {
-        const about = (named: readonly string[], length: number, count: number, write: Fact["write"]) =>
-            say("relation", FIRM, -1, named.flatMap((name) => slotRange(at(name), 3)), count, write, { relation, length, points: named.map(indexOf) });
+        /** `name`: whose part of it this is, where a list says it of each. */
+        const about = (named: readonly string[], length: number, count: number, write: Fact["write"], name?: string) => {
+            said.push({ relation, name });
+            say("relation", FIRM, -1, named.flatMap((name) => slotRange(at(name), 3)), count, write, { relation, length, points: named.map(indexOf), said: said.length - 1 });
+        };
         if ("mirrored" in relation) {
             const [a, b] = relation.mirrored.map(at), across = relation.across === "z" ? 2 : 0;
             about(relation.mirrored, firm * 1.5, 3, (p, out) => {
@@ -280,25 +315,35 @@ export function problemOf(input: PhotoInput3D): Problem {
             });
             // Front and back of a like-sided thing look alike to every other fact: the first of a pair is at the smaller x.
             if (photos.every((photo) => photo.from === undefined) && !relation.mirrored.some((name) => given[indexOf(name)][across])) {
-                say("frame", FIRM, -1, [a + across, b + across], 1, (p, out) => { out[0] = Math.max(0, p[a + across] - p[b + across]) * 3; return true; });
+                say("frame", FIRM, -1, [a + across, b + across], 1, (p, out) => { out[0] = Math.max(0, p[a + across] - p[b + across]) * 3; return true; }, { said: said.length - 1 });
             }
         } else if ("middle" in relation) {
             const across = relation.across === "z" ? 2 : 0;
-            for (const name of relation.middle) { const a = at(name) + across; about([name], firm, 1, (p, out) => { out[0] = (p[a] - zero[across]) / firm; return true; }); }
+            for (const name of relation.middle) { const a = at(name) + across; about([name], firm, 1, (p, out) => { out[0] = (p[a] - zero[across]) / firm; return true; }, name); }
         } else if ("ground" in relation) {
-            for (const name of relation.ground) { const a = at(name) + 1; about([name], firm, 1, (p, out) => { out[0] = (p[a] - zero[1]) / firm; return true; }); }
+            for (const name of relation.ground) { const a = at(name) + 1; about([name], firm, 1, (p, out) => { out[0] = (p[a] - zero[1]) / firm; return true; }, name); }
         } else if ("above" in relation || "level" in relation) {
             const list = "above" in relation ? relation.above : relation.level, axes = "above" in relation ? [0, 2] : [1];
             for (const name of list.slice(1)) {
                 const a = at(list[0]), b = at(name);
-                about([list[0], name], firm * 1.5, axes.length, (p, out) => { axes.forEach((axis, i) => { out[i] = (p[a + axis] - p[b + axis]) / (firm * 1.5); }); return true; });
+                about([list[0], name], firm * 1.5, axes.length, (p, out) => { axes.forEach((axis, i) => { out[i] = (p[a + axis] - p[b + axis]) / (firm * 1.5); }); return true; }, name);
             }
         } else if ("line" in relation) {
             const [first, second, ...rest] = relation.line, a = at(first), b = at(second);
-            for (const name of rest) { const c = at(name); about([first, second, name], firm * 1.5, 3, (p, out) => offLine(p, a, b, c, firm * 1.5, out)); }
+            for (const name of rest) { const c = at(name); about([first, second, name], firm * 1.5, 3, (p, out) => offLine(p, a, b, c, firm * 1.5, out), name); }
         } else if ("plane" in relation) {
             const [first, second, third, ...rest] = relation.plane, a = at(first), b = at(second), c = at(third);
-            for (const name of rest) { const d = at(name); about([first, second, third, name], firm * 2, 1, (p, out) => offPlane(p, a, b, c, d, firm * 2, out)); }
+            for (const name of rest) { const d = at(name); about([first, second, third, name], firm * 2, 1, (p, out) => offPlane(p, a, b, c, d, firm * 2, out), name); }
+        } else if ("nearer" in relation) {
+            const [near, far] = relation.nearer.map(at), k = Math.max(0, photos.findIndex((photo) => photo.name === relation.photo)), c = cameras[k];
+            // By a little at least: two as near as each other would not have been told apart.
+            const least = 0.02 * guessedSize;
+            say("relation", FIRM, k, [c, c + 1, c + 2, ...slotRange(near, 3), ...slotRange(far, 3)], 1, (p, out) => {
+                readAxes(p, c);
+                const deeper = A[6] * (p[far] - p[near]) + A[7] * (p[far + 1] - p[near + 1]) + A[8] * (p[far + 2] - p[near + 2]);
+                out[0] = Math.min(0, deeper - least) / least;
+                return true;
+            }, { relation, length: least, points: relation.nearer.map(indexOf) });
         } else {
             const [a, b] = relation.between.map(at), length = relation.distance / scale, off = Math.max(RELATION_ERROR * length, 1e-4);
             about(relation.between, off, 1, (p, out) => { out[0] = (Math.hypot(p[a] - p[b], p[a + 1] - p[b + 1], p[a + 2] - p[b + 2]) - length) / off; return true; });
@@ -334,14 +379,15 @@ export function problemOf(input: PhotoInput3D): Problem {
 
     if (input.turntable) {
         free.push(axle, axle + 1);
+        said.push("turntable");
         for (const slot of [axle, axle + 1]) say("turntable", FIRM, -1, [slot], 1, (p, out) => { out[0] = p[slot] / 30; return true; });
         for (let k = 1; k < photos.length; k++) {
             const [a, b] = [cameras[0], cameras[k]];
-            say("turntable", FIRM, k, [...slotRange(a, 6), ...slotRange(b, 6), lenses[0], axle, axle + 1], 5, (p, out) => {
-                const first = stand(p, a, lenses[0], axle), other = stand(p, b, lenses[0], axle);
+            say("turntable", FIRM, k, [...slotRange(a, 6), ...slotRange(b, 6), ...new Set([lenses[0], lenses[k]]), axle, axle + 1], 5, (p, out) => {
+                const first = stand(p, a, lenses[0], axle), other = stand(p, b, lenses[k], axle);
                 for (let i = 0; i < 5; i++) out[i] = (first[i] - other[i]) / 0.002;
                 return true;
-            });
+            }, { said: said.length - 1 });
         }
     }
 
@@ -374,7 +420,7 @@ export function problemOf(input: PhotoInput3D): Problem {
             return true;
         });
     }
-    return { input, photos, names, origin, scale, size: guessedSize, start, cameras, lenses, points, given, exact, marks, circles, facts, free, settled };
+    return { input, photos, names, origin, scale, size: guessedSize, start, cameras, lenses, lens, points, given, exact, marks, circles, facts, said, free, settled };
 }
 
 /** Guesses that only repeat what a relation says (the other of a mirrored pair, a foot at 0): counted, they would make one guess look like two that agree. */
@@ -488,11 +534,11 @@ function stand(p: Float64Array, c: number, lens: number, axle: number): number[]
     const axes = axesOf(p, c), x = p[axle], z = p[axle + 1];
     const s = Math.exp(p[c + LOG_S]);
     const along = (row: Row) => row[0] * x + row[2] * z;
-    // The depth of the origin is 1 over `w`, and the lens is shared: lengths over it are lengths.
+    // The origin is F / S deep.
     return [
         elevationOf(axes), rollOf(axes),
         along(axes[0]) + p[c + ACROSS] / s, along(axes[1]) + p[c + ACROSS + 1] / s,
-        Math.log(1 / s + along(axes[2]) / Math.exp(p[lens])),
+        Math.log(Math.exp(p[lens]) / s + along(axes[2])),
     ];
 }
 

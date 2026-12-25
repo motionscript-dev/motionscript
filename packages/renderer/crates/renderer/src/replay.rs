@@ -16,7 +16,7 @@ use std::time::Instant;
 use crate::native::NativeRenderer;
 
 pub const MAGIC: u32 = 0x3158_534d; // "MSX1"
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 
 pub mod op {
     /// out w, out h, fps × 1000, total frames, bits per second, codec (0 avc, 1 hevc, 2 av1), flags
@@ -284,9 +284,9 @@ impl Replay {
             op::ACCUM_END => r.accum_end(),
             op::ACCUM_CLEAR => r.accum_clear(),
             op::SCENE3D_SAMPLE => {
-                rec.need(8)?;
+                rec.need(9)?;
                 let f = |i: usize| f32::from_bits(rec.u32(i));
-                r.scene3d_sample(rec.u32(0), rec.u32(1) != 0, [f(2), f(3)], [f(4), f(5)], [f(6), f(7)]);
+                r.scene3d_sample(rec.u32(0), rec.u32(1) != 0, [f(2), f(3)], [f(4), f(5)], [f(6), f(7)], f(8));
             }
             other => return Err(format!("unknown record {other}")),
         }
@@ -356,7 +356,7 @@ mod tests {
     fn refuses_another_stream_or_version() {
         let mut bytes = stream(&[]);
         bytes[4] = 2;
-        assert!(Reader::new(bytes.as_slice()).err().unwrap().contains("version 2"));
+        assert!(Reader::new(bytes.as_slice()).err().unwrap().contains("reads 3"));
         bytes[0] = 0;
         assert!(Reader::new(bytes.as_slice()).err().unwrap().contains("bad magic"));
     }

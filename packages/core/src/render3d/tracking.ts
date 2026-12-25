@@ -9,6 +9,7 @@ import type { EnvironmentData3D } from "./scene-settings";
 import { isSurfaceTexture3D, resolveSurfaceSource, texture3DSource } from "./texture";
 import { canvas3DResourceKey, type Canvas3DResourceKind } from "./resources";
 import { looksOf3D, type Look3D } from "./looks";
+import { scatterLevels3D } from "./scatter";
 import { forEachTexture3D } from "./walk";
 import { fillOps } from "@/attributes/shape/fill/registry";
 import { strokeOps } from "@/attributes/shape/stroke/stroke";
@@ -40,6 +41,14 @@ export function declare3DResources(g3: Graphics3D | Scene3D, assets: AssetScope,
         }
     };
 
+    // Copies are put on a mesh, and by one, so that of a plain shape is asked for too.
+    const scattered = (value: Geometry3D | undefined): void => {
+        if (value?.type === "solid") declareSolid(solidOf(value), assets, `${owner}|${nth++}`, true);
+        else geometry(value);
+    };
+
+    // What the node around draws may be what this one is scattered on, and only the frame knows.
+    if (g3.ops().some((op) => op.kind === "scatter")) assets.loader(MODELER, loadModeler);
     for (const op of g3.ops()) {
         switch (op.kind) {
             case "mesh":
@@ -51,6 +60,16 @@ export function declare3DResources(g3: Graphics3D | Scene3D, assets: AssetScope,
                 break;
             case "model":
                 declareLoader("gltf", op.src, assets);
+                break;
+            case "scatter":
+                scattered(op.on);
+                for (const thing of op.things) {
+                    if (thing.src !== undefined) declareLoader("gltf", thing.src, assets);
+                    else if (thing.geometry) {
+                        scattered(thing.geometry);
+                        for (const level of scatterLevels3D(thing.geometry)) scattered(level.geometry);
+                    }
+                }
                 break;
         }
     }
@@ -127,8 +146,8 @@ const loadModeler: LoaderFn = async (storage, report) => {
 const preparations = new Map<string, LoaderFn>();
 const MOST_PREPARATIONS = 512;
 
-function declareSolid(solid: Solid, assets: AssetScope, slot: string): void {
-    if (solid.plain()) return;
+function declareSolid(solid: Solid, assets: AssetScope, slot: string, meshed = false): void {
+    if (!meshed && solid.plain()) return;
     assets.loader(MODELER, loadModeler);
     for (const text of solid.texts) assets.font(text.fontFamily, text.fontWeight);
     const key = `3d:solid:${slot}:${solid.key}`;

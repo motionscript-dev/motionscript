@@ -72,7 +72,8 @@ impl Renderer3D {
         let mut lost = Vec::new();
         for (i, r) in placed.iter_mut().enumerate() {
             let d = &scene.draws[r.draw];
-            let own = r.own.filter(|_| !r.lost);
+            // Nothing is inside a lawn for being inside the box around it.
+            let own = r.own.filter(|_| !r.lost && d.copies.is_none());
             // A picture painted around the scene: the light comes from it, not through it.
             let around = |m: &MaterialDesc| {
                 own_colour(m, programs)
@@ -110,7 +111,12 @@ impl Renderer3D {
                 lost.push((casts, receives));
             }
             let Some((lo, hi)) = r.within.filter(|_| !r.lost) else { continue };
-            let Some(own) = own else { continue };
+            let Some(own) = own else {
+                if d.copies.is_some() {
+                    out.push(Body { lo, hi, casts, receives, spares: 0, solid: false });
+                }
+                continue;
+            };
 
             r.spares.clear();
             if d.indirect.is_none() && d.particles.is_none() {
@@ -146,12 +152,18 @@ impl Renderer3D {
                 }).fold(f32::INFINITY, f32::min);
             }
             if r.spares.is_empty() || r.stops.contains(&Stops::All) {
-                out.push(Body { lo, hi, casts, receives, spares: 0 });
+                let solid = r.instances.len() == 1 && r.stops.iter().zip(&d.materials).all(|(s, m)| match s {
+                    Stops::All => true,
+                    // Light comes through it, but nothing is seen there.
+                    Stops::Outside => m.scatters(false) && !glows(m) && !m.transparent && m.glass.amount == 0.0,
+                    Stops::Nothing => false,
+                }) && self.fills(d, &r.instances[0]);
+                out.push(Body { lo, hi, casts, receives, spares: 0, solid });
                 continue;
             }
             for (k, w) in r.instances.iter().enumerate() {
                 if let Some((lo, hi)) = Some(boxed(own, w)).filter(|(lo, hi)| lo.is_finite() && hi.is_finite()) {
-                    out.push(Body { lo, hi, casts, receives, spares: r.spares.iter().find(|s| s.0 == k as u32).map_or(0, |s| s.1) });
+                    out.push(Body { lo, hi, casts, receives, spares: r.spares.iter().find(|s| s.0 == k as u32).map_or(0, |s| s.1), solid: false });
                 }
             }
         }
@@ -161,9 +173,36 @@ impl Renderer3D {
                 (Vec3::splat(-reach), Vec3::splat(reach))
             });
             let room = Vec3::splat((hi - lo).max_element() * 0.25);
-            out.extend(lost.into_iter().map(|(casts, receives)| Body { lo: lo - room, hi: hi + room, casts, receives, spares: 0 }));
+            out.extend(lost.into_iter().map(|(casts, receives)| Body { lo: lo - room, hi: hi + room, casts, receives, spares: 0, solid: false }));
         }
         out
+    }
+
+    /// What stands on a ground where there are no shadows, and so nothing was asked what casts.
+    pub(super) fn standing(&self, scene: &Scene, placed: &[Placed]) -> Vec<Body> {
+        let stands = |m: &MaterialDesc| m.visible && m.side != Side::Back && !m.transparent;
+        placed
+            .iter()
+            .filter(|p| scene.draws[p.draw].materials.iter().any(stands))
+            .filter_map(|p| {
+                let d = &scene.draws[p.draw];
+                let solid = p.instances.len() == 1 && d.copies.is_none() && d.materials.iter().all(|m| stands(m) && !m.wireframe && m.glass.amount == 0.0) && self.fills(d, &p.instances[0]);
+                p.within.map(|(lo, hi)| Body { lo, hi, casts: true, receives: true, spares: 0, solid })
+            })
+            .collect()
+    }
+
+    /// Whether it is a box that stands straight, or a level or upright sheet: all of the box around it.
+    fn fills(&self, d: &Draw, world: &Mat4) -> bool {
+        let shape = match &d.geometry {
+            GeometryDesc::Ref(id) => self.defs.get(id),
+            g => Some(g),
+        };
+        let straight = |v: Vec4| v.truncate().abs().max_element() >= v.truncate().length() * 0.99999;
+        matches!(shape, Some(GeometryDesc::Shape(s)) if s.place.is_none() && matches!(s.shape, Shape::Box { .. } | Shape::Plane { .. }))
+            && d.deform.is_none()
+            && !d.materials.iter().any(MaterialDesc::cut_out)
+            && [world.x_axis, world.y_axis, world.z_axis].into_iter().all(straight)
     }
 }
 

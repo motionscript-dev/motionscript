@@ -18,7 +18,7 @@ pub(super) struct LightU {
 pub(super) struct ShadowU {
     /// Kind (0 a sun, 1 a cone, 2 all round), first layer, how many, the filter (`shadows::Filter`).
     pub(super) info: [f32; 4],
-    /// The way to the sun, or where the lamp is.
+    /// The way to the sun, or where the lamp is; how much of a soft box's width and height is around there.
     pub(super) from: [f32; 4],
 }
 
@@ -129,6 +129,8 @@ pub(super) struct DrawU {
     /// Light inside it: how far each colour goes, how much gets in; the tint of what comes through, and how far off a lamp it lets out is.
     pub(super) within: [f32; 4],
     pub(super) through: [f32; 4],
+    /// Of scattered copies (`Field::uniform`).
+    pub(super) copies: [[f32; 4]; 6],
 }
 
 /// Per instance: model matrix, normal matrix (3 columns), colour.
@@ -171,6 +173,7 @@ pub(super) const F_STRAIGHT: u32 = 1 << 24;
 pub(super) const F_METRES: u32 = 1 << 25;
 /// Added to what is behind it.
 pub(super) const F_LIGHT: u32 = 1 << 26;
+pub(super) const F_OPEN: u32 = 1 << 27;
 
 pub(super) fn mat(m: Mat4) -> [[f32; 4]; 4] {
     m.to_cols_array_2d()

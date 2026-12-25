@@ -151,9 +151,9 @@ export class Renderer {
      */
     scene3d_pixels(scene: number, tex: number, rgba: Uint8Array | number[], width: number, height: number, kind: number): void;
     /**
-     * What 3D scene `id` draws as this subframe: a shift in texels, a lens point and a light point; `active` false for none.
+     * What 3D scene `id` draws as this subframe: a shift in texels, a lens point, a light point and how much of a light's width the subframe stands for; `active` false for none.
      */
-    scene3d_sample(id: number, active: boolean, jx: number, jy: number, lx: number, ly: number, gx: number, gy: number): void;
+    scene3d_sample(id: number, active: boolean, jx: number, jy: number, lx: number, ly: number, gx: number, gy: number, part: number): void;
     /**
      * What the last 3D scenes recorded that `ms-render3d` doesn't draw.
      */
@@ -286,7 +286,7 @@ export interface InitOutput {
     readonly renderer_scene3d_env: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
     readonly renderer_scene3d_issues: (a: number) => [number, number];
     readonly renderer_scene3d_pixels: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
-    readonly renderer_scene3d_sample: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
+    readonly renderer_scene3d_sample: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => void;
     readonly renderer_scene3d_skipped: (a: number, b: number) => [number, number];
     readonly renderer_set_options: (a: number, b: number, c: number) => void;
     readonly renderer_set_scene3d: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];

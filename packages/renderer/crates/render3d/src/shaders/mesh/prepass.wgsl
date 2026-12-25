@@ -28,19 +28,19 @@ fn fs_prepass(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec
 }
 
 // ─── The wide view ──────────────────────────────────────────────────────────
-// The opaque scene at half size and a little past the picture's edges, for indirect light (indirect.wgsl).
+// The opaque scene at half size or less and a little past the picture's edges, for indirect light (indirect.wgsl).
 
 struct Wide {
     // `packed_shape`
     @location(0) shape: vec4<f32>,
-    // What it sends back of the light that falls on it, and of its own, to anywhere; how much of that comes from all around.
+    // What it sends back of the light that falls on it, and of its own, to anywhere; `packed_kinds`.
     @location(1) light: vec4<f32>,
 };
 
 // A fragment of it as one of the picture's pixels, for what a shader reads of its place.
 fn in_picture(in: VsOut) -> VsOut {
     var out = in;
-    out.clip = vec4<f32>((in.clip.xy - frame.wide.y) * 2.0, in.clip.zw);
+    out.clip = vec4<f32>((in.clip.xy + frame.wide.x + 1.0) * frame.wide.y, in.clip.zw);
     return out;
 }
 
@@ -55,6 +55,9 @@ fn fs_wide_lit(in: VsOut, @builtin(front_facing) front: bool) -> Wide {
     let n = seen.facing;
     let kind = draw.flags.x;
     var color = seen.diffuse.rgb;
+    // @maps
+    let face = -normalize(cross(dpdx(in.world_pos), dpdy(in.world_pos)));
+    // @end
     var glow = seen.glow;
     // @maps
     if (MAPPED && has(F_EMISSION_MAP)) {
@@ -66,32 +69,43 @@ fn fs_wide_lit(in: VsOut, @builtin(front_facing) front: bool) -> Wide {
     // @end
     var direct = vec3<f32>(0.0);
     var around = vec3<f32>(0.0);
+    var own = vec3<f32>(0.0);
     if (seen.matt) {
         // A metal's mirrored light goes back to the scene as well: as if it were matt.
         let light = matt_light(in.world_pos, n, frame.tone.z > 0.5 && has(F_RECEIVE_SHADOW));
         direct = light.direct;
         // @maps
         if (SCATTER) {
-            enter_body(in.body, n);
+            enter_body(in.body, n, face);
             direct = body_matt(direct, in.world_pos, frame.tone.z > 0.5 && has(F_RECEIVE_SHADOW));
         }
         // @end
-        direct = direct * color + glow;
+        direct = direct * color;
+        own = glow;
         around = light.around * color * draw.emissive.w;
     } else if (kind == 0u) {
-        direct = color;
+        own = color;
     } else if (kind == 1u) {
-        direct = glow;
+        own = glow;
     } else if (kind == 3u) {
         // The ground: the page, in the light on it.
         let light = matt_light(in.world_pos, n, true);
         around = mix(vec3<f32>(0.5), frame.under.rgb, frame.under.a) * (luminance(light.direct + light.around) / max(light.open, 1e-6));
     }
-    let sent = clamp(direct + around, vec3<f32>(0.0), vec3<f32>(WIDE_BRIGHTEST));
+    let sent = direct + around + own;
+    let shares = vec2<f32>(luminance(around), luminance(own)) / max(luminance(sent), 1e-6);
     return Wide(
         packed_shape(normalize((frame.view * vec4<f32>(n, 0.0)).xyz), in.fog_depth),
-        vec4<f32>(sent, saturate(luminance(around) / max(luminance(direct + around), 1e-6))),
+        vec4<f32>(clamp(sent, vec3<f32>(0.0), vec3<f32>(WIDE_BRIGHTEST)), packed_kinds(max(color.r, max(color.g, color.b)), saturate(shares))),
     );
+}
+
+// How bright a surface's colour is, and how much of what it sends comes from all around it and is light of its own: 64 by 21
+// by 22 steps, counted in the numbers a half float has, from 2^-14 up.
+const KINDS_FROM: u32 = 115712u;
+fn packed_kinds(color: f32, shares: vec2<f32>) -> f32 {
+    let steps = vec3<u32>(vec3<f32>(saturate(color), shares) * vec3<f32>(63.0, 20.0, 21.0) + 0.5);
+    return bitcast<f32>((KINDS_FROM + steps.x + 64u * (steps.y + 21u * steps.z)) << 13u);
 }
 
 // A small thing brighter than this is met by too few samples to light what is around it evenly.

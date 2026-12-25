@@ -52,9 +52,19 @@ describe('fog', () => {
 });
 
 describe('indirect light', () => {
-    it('is off unless asked for', () => {
-        expect(scene({}).indirectSettings()).toBeNull();
-        expect(scene({ indirect: true }).indirectSettings()).not.toBeNull();
+    it('is on unless turned off, or where colours are to stay as written', () => {
+        expect(scene({}).indirectSettings()).toEqual({});
+        expect(scene({ indirect: false }).indirectSettings()).toBeNull();
+        expect(scene({ tone: 'none' }).indirectSettings()).toBeNull();
+        expect(scene({ tone: 'none', indirect: true }).indirectSettings()).not.toBeNull();
+        for (const shading of ['toon', 'unlit'] as const) {
+            const flat = () => new Box3D({ material: { shading } } as never);
+            expect(scene({}, [flat()]).indirectSettings(), shading).toBeNull();
+            expect(scene({}, [flat(), new Box3D()]).indirectSettings(), shading).not.toBeNull();
+        }
+    });
+
+    it('takes its settings', () => {
         expect(scene({ indirect: { reach: 0.4, bounce: 0 } }).indirectSettings()).toMatchObject({ reach: 0.4, bounce: 0 });
     });
 
@@ -62,6 +72,16 @@ describe('indirect light', () => {
         expect(indirectToFrame({ strength: 1, reach: 0.4, bounce: 1 }, { reach: 0.8 }, 0.5)).toEqual({ strength: 1, reach: expect.closeTo(0.6, 9), bounce: 1 });
         expect(indirectToFrame(false, { strength: 1 }, 0.5)).toMatchObject({ strength: 0.5 });
         expect(indirectToFrame(true, { bounce: 0 }, 1)).toMatchObject({ bounce: 0 });
+    });
+
+    it('goes evenly from the reach it has by itself to one that is written, and to none', () => {
+        const from = scene({ indirect: true }).indirectSettings()!;
+        expect(indirectToFrame(from, { reach: 0.4 }, 0.25)).toMatchObject({ reach: expect.closeTo(0.1, 9), ownReach: expect.closeTo(0.75, 9) });
+        // Whatever else moves on from there leaves it at that.
+        const between = { reach: 0.1, ownReach: 0.75 };
+        expect(indirectToFrame(between, { bounce: 0 }, 1)).toMatchObject({ reach: 0.1, ownReach: 0.75, bounce: 0 });
+        expect(scene({ indirect: indirectToFrame(from, { reach: 0 }, 0.5) }).indirectSettings()).toMatchObject({ reach: 0, ownReach: 0.5 });
+        expect(scene({ indirect: { reach: 0 } }).indirectSettings()).toMatchObject({ reach: 0 });
     });
 });
 
@@ -78,23 +98,23 @@ describe('environment', () => {
         expect(() => scene({ environment: [{ type: 'image', src: 'sky.hdr' }] })).toThrow(/`environment`: it is an object with a `type`/);
     });
 
-    it('gives way by as much as the scene\'s own lights bring, and its shadow twice as fast', () => {
+    it('gives way by as much as the scene\'s own lights bring, and its shadow four times as fast', () => {
         const left = (...lights: object[]) => {
             const { intensity, shadow = 1 } = scene({ lights }).environmentDescriptor()!;
             return [(1 - intensity!) / 0.65, 1 - shadow];
         };
         const close = (seen: number[], want: number[]) => seen.forEach((v, i) => expect(v).toBeCloseTo(want[i]!, 6));
         close(left({ type: 'sun', intensity: 0 }), [0, 0]);
-        close(left({ type: 'sun', intensity: 0.1 }), [0.1, 0.2]);
-        close(left({ type: 'sun', intensity: 0.2 }, { type: 'spot', intensity: 0.1 }), [0.3, 0.6]);
-        close(left({ type: 'sun', intensity: 0.5 }), [0.5, 1]);
+        close(left({ type: 'sun', intensity: 0.1 }), [0.1, 0.4]);
+        close(left({ type: 'sun', intensity: 0.1 }, { type: 'spot', intensity: 0.05 }), [0.15, 0.6]);
+        close(left({ type: 'sun', intensity: 0.25 }), [0.25, 1]);
         close(left({ type: 'sun', intensity: 4 }), [1, 1]);
         // What casts nothing leaves the studio's shadow.
         close(left({ type: 'ambient', intensity: 0.4 }), [0.4, 0]);
-        close(left({ type: 'softBox', intensity: 0.4 }), [0.4, 0.8]);
+        close(left({ type: 'softBox', intensity: 0.2 }), [0.2, 0.8]);
         close(left({ type: 'sun', intensity: 0.4, shadow: false }), [0.4, 0]);
         // A lamp is measured at what the stage is of, and a dark light brings little.
-        close(left({ type: 'lamp', intensity: 0.4, position: [0, 0, 2] }), [0.1, 0.2]);
+        close(left({ type: 'lamp', intensity: 0.4, position: [0, 0, 2] }), [0.1, 0.4]);
         expect(left({ type: 'sun', color: '#0000ff' })[0]).toBeLessThan(0.1);
     });
 

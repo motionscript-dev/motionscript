@@ -4,7 +4,7 @@
 use crate::geometry::MeshData;
 use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// A vertex's share, as `mesh/vertex.wgsl` reads it.
 #[repr(C)]
@@ -13,6 +13,7 @@ pub struct Within {
     /// One over the radius it is curved by, in the mesh's own units.
     pub curved: f32,
     /// How far it is straight in from here to where it ends. -1 on a mesh that is open: a sheet, or the face of something solid.
+    /// [`TWICE`] on a sheet that has each of its triangles both ways around, as a blade of grass.
     pub depth: f32,
 }
 
@@ -20,6 +21,8 @@ impl Within {
     /// Of a mesh nobody measured.
     pub const UNKNOWN: Within = Within { curved: 0.0, depth: -2.0 };
 }
+
+const TWICE: f32 = -0.5;
 
 /// How often what the vertices found is evened out among neighbours: one way in says little of the light that takes all of them.
 const EVENED: usize = 4;
@@ -87,6 +90,16 @@ pub fn measure(m: &MeshData) -> Vec<Within> {
             tree.out(points[i], into, i as u32, size * 1e-5)
         })
         .collect();
+    let from_least = |t: &[u32; 3]| {
+        let first = (0..3).min_by_key(|i| t[*i]).unwrap();
+        [t[first], t[(first + 1) % 3], t[(first + 2) % 3]]
+    };
+    let known: HashSet<[u32; 3]> = tris.iter().map(from_least).collect();
+    let once: HashSet<u32> = tris
+        .iter()
+        .filter(|t| !known.contains(&from_least(&[t[0], t[2], t[1]])))
+        .map(|t| root(&mut whole, t[0]))
+        .collect();
     // A piece most ways in never come out of is open.
     let mut pieces: HashMap<u32, (u32, u32, f32)> = HashMap::new();
     for (i, d) in depth.iter().enumerate() {
@@ -99,7 +112,9 @@ pub fn measure(m: &MeshData) -> Vec<Within> {
     }
     for i in 0..points.len() {
         let (all, found, sum) = pieces[&root(&mut whole, i as u32)];
-        if found * 2 < all || found == 0 {
+        if !once.contains(&root(&mut whole, i as u32)) {
+            depth[i] = Some(TWICE);
+        } else if found * 2 < all || found == 0 {
             depth[i] = None;
         } else if depth[i].is_none() {
             depth[i] = Some(sum / found as f32);
@@ -277,6 +292,8 @@ mod tests {
             ..Default::default()
         };
         assert!(measure(&sheet).iter().all(|w| *w == Within { curved: 0.0, depth: -1.0 }));
+        let both = MeshData { indices: Some(vec![0, 1, 2, 0, 2, 3, 2, 1, 0, 0, 3, 2]), ..sheet };
+        assert!(measure(&both).iter().all(|w| *w == Within { curved: 0.0, depth: TWICE }));
         assert!(measure(&MeshData::default()).is_empty());
     }
 }

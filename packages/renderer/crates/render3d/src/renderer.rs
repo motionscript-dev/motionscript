@@ -31,6 +31,7 @@ use std::sync::{Arc, Mutex};
 
 mod camera;
 mod casters;
+mod copies;
 mod deform;
 mod draws;
 mod effects;
@@ -119,6 +120,8 @@ pub struct Stats {
     pub instances: u32,
     pub triangles: u64,
     pub shadow_maps: u32,
+    /// Scattered copies drawn in the picture.
+    pub copies: u32,
     pub geometries: u32,
     pub pipelines: u32,
 }
@@ -183,6 +186,8 @@ pub struct Renderer3D {
     spare_laid: Vec<wgpu::Buffer>,
     /// Geometry defs by id (stream v3): immutable, kept while a frame refers to them.
     defs: HashMap<u32, GeometryDesc>,
+    /// Scattered copies by id (stream v18), as the defs.
+    sets: HashMap<u32, copies::GpuSet>,
     frame_no: u64,
     scene: Scene,
     pub stats: Stats,
@@ -209,6 +214,7 @@ impl Drop for Renderer3D {
             self.textures[id].texture().destroy();
         }
         self.orders.values().for_each(wgpu::Buffer::destroy);
+        self.sets.values().for_each(|s| s.buf.destroy());
         self.target.iter().for_each(SceneTarget::destroy);
         self.layers.iter().for_each(Layers::destroy);
         self.prepass.iter().for_each(Prepass::destroy);
@@ -321,6 +327,7 @@ impl Renderer3D {
             laid: HashMap::new(),
             spare_laid: Vec::new(),
             defs: HashMap::new(),
+            sets: HashMap::new(),
             frame_no: 0,
             scene: Scene::default(),
             stats: Stats::default(),
@@ -336,6 +343,7 @@ impl Renderer3D {
         self.defs.extend(scene.geometry_defs.drain(..));
         let live: std::collections::HashSet<u32> = scene.geometry_refs.iter().copied().collect();
         self.defs.retain(|id, _| live.contains(id));
+        self.take_sets(&mut scene);
         for id in std::mem::take(&mut scene.dropped_textures) {
             self.remove_texture(id);
         }
@@ -396,7 +404,11 @@ impl Renderer3D {
         let studio = lights::studio(&scene);
         let mut bodies = self.bodies(&scene, programs, &mut placed, &shot);
         let drawn = scene.draws.len();
-        if let Some(ground) = ground::draw(&scene, extent.span, &placed, &bodies, &lights::casting(&scene, &studio), drawn as u32) {
+        let far = |span: Option<f32>| scene.camera.as_ref().map(|c| c.distance).filter(|d| *d > 0.0).unwrap_or(span.unwrap_or(5.0));
+        let near = scene.settings.indirect.as_ref().and_then(|i| Indirect::reach(i, &shot, far(extent.span))).map(|r| r.0);
+        let standing = if scene.settings.shadows || near.is_none() { Vec::new() } else { self.standing(&scene, &placed) };
+        let on_ground = if scene.settings.shadows { &bodies } else { &standing };
+        if let Some(ground) = ground::draw(&scene, extent.span, &placed, on_ground, &lights::casting(&scene, &studio), near, drawn as u32) {
             scene.draws.push(ground);
             bodies.push(self.place_ground(&scene, &mut placed, &mut extent));
         }
@@ -418,7 +430,12 @@ impl Renderer3D {
         });
         self.issues.append(&mut lighting.issues);
         let maps = lighting.layers.len();
-        self.ensure_shadow_maps(maps as u32, if maps == 0 { 1 } else { settings.shadow_map_size }, maps > 0 && filter == shadows::Filter::Soft);
+        // Where no light needs more, the texture is only as wide as a soft box's map.
+        let halved = maps > 0 && lighting.layers.iter().all(|l| l.halved);
+        if halved {
+            lighting.layers.iter_mut().for_each(|l| (l.halved, l.uniform.blend[1]) = (false, 0.0));
+        }
+        self.ensure_shadow_maps(maps as u32, if maps == 0 { 1 } else { settings.shadow_map_size >> halved as u32 }, maps > 0 && filter == shadows::Filter::Soft);
         let around = self.surroundings(encoder, &settings.environments, programs);
         let background = settings.env_background && around.is_some();
         let mut draws = self.collect(encoder, &scene, programs, &placed, &eye, &lighting, background, &mut stats);
@@ -426,7 +443,7 @@ impl Renderer3D {
         let area = inside.filter(|_| !background).and_then(|b| eye.area(b, width, height));
         let users = self.user_draws(&mut draws);
         let mirror = Mirror::choose(&mut draws, &mut self.issues);
-        let looks = scene.camera.as_ref().map(|c| c.distance).filter(|d| *d > 0.0).unwrap_or(span.unwrap_or(5.0));
+        let looks = far(span);
         let plan = Plan::new(settings, &draws, mirror, programs, self.sample.active, scene.lights.iter().any(|l| l.kind == LightKind::Area), span, &eye, looks, (width, height));
 
         self.shared.learn(plan.does(background));
@@ -461,10 +478,17 @@ impl Renderer3D {
         if let Some([reach, thickness, strength]) = plan.ssr {
             frame.reflections = [reach, thickness, strength, 0.0];
         }
-        if let Some(i) = &plan.indirect {
-            let wide = i.frames(&mut frame, &eye, width, height);
-            self.queue.write_buffer(&self.wide_frame_buf, 0, bytemuck::bytes_of(&wide));
+        let wide = plan.indirect.as_ref().map(|i| i.frames(&mut frame, &eye, width, height));
+        if let Some(wide) = &wide {
+            self.queue.write_buffer(&self.wide_frame_buf, 0, bytemuck::bytes_of(wide));
         }
+        let mirrored = plan.mirror.as_ref().filter(|_| plan.mirrored.is_some()).map(|m| m.frame(&frame, &eye));
+        self.cull(&mut draws, &eye, wide.as_ref(), mirrored.as_ref(), &lighting.layers, settings.shadow_map_size, height);
+        stats.copies = draws.opaque.iter().chain(&draws.readers).chain(&draws.transparent).filter_map(|it| Some((it, it.field?))).map(|(it, f)| {
+            let n: u32 = draws.fields[f].runs(copies::View::Picture).iter().map(|r| r.count).sum();
+            stats.triangles += (it.range.1 / 3) as u64 * n as u64;
+            n
+        }).sum();
         self.queue.write_buffer(&self.frame_buf, 0, bytemuck::bytes_of(&frame));
         for buf in [&self.frame_buf, &self.mirror_frame_buf, &self.wide_frame_buf, &self.post_frame_buf] {
             around.iter().for_each(|a| a.light(encoder, buf));

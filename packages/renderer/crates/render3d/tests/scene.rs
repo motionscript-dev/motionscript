@@ -245,7 +245,7 @@ fn decodes_a_panorama_and_the_built_in_post_passes() {
     // its sun, along +X of the picture
     w.u(1).f(1.0).f(0.0).f(0.0).f(2.0).f(1.0).f(0.0);
     // no ground; indirect light, as strong as by default; no air
-    w.u(0).u(1).f(0.8).f(f32::NAN).f(0.5).u(0);
+    w.u(0).u(1).f(0.8).f(0.25).f(f32::NAN).f(0.5).u(0);
     w.u(2);
     w.u(4).color(Some([1.0, 0.0, 0.0, 0.5])).f(3.0);
     w.u(5).f(f32::NAN).f(6.0).f(f32::NAN);
@@ -258,7 +258,7 @@ fn decodes_a_panorama_and_the_built_in_post_passes() {
     // The sun turns and brightens with its sky, and casts a shadow.
     assert!(lights[0].shadow == scene::Casts::Default && lights[0].kind == LightKind::Directional);
     assert!(lights[0].position.abs_diff_eq(-Vec3::Z, 1e-6) && lights[0].color.abs_diff_eq(Vec3::new(3.0, 1.5, 0.0), 1e-6));
-    assert_eq!(s.indirect, Some(scene::IndirectDesc { reach: 0.8, strength: 1.0, bounce: 0.5 }));
+    assert_eq!(s.indirect, Some(scene::IndirectDesc { reach: 0.8, own_reach: 0.25, strength: 1.0, bounce: 0.5 }));
     assert_eq!(s.post[0], PostDesc::Outline { color: Vec4::new(1.0, 0.0, 0.0, 0.5), thickness: 3.0 });
     assert!(matches!(s.post[1], PostDesc::Ssr { strength, reach, thickness } if strength == 1.0 && reach == 6.0 && thickness.is_nan()));
 }
@@ -427,4 +427,37 @@ fn a_lens_sees_and_blurs_as_a_thin_one() {
     // 50 / 2.8 × 50 / 1950 mm across at infinity.
     let across = camera.blur(wide, 2.0).unwrap() * 2.0 * 20.25;
     assert!((across - 0.457_875).abs() < 1e-4, "{across}");
+}
+
+#[test]
+fn copies_come_with_the_first_draw_of_their_set() {
+    let mut w = W(Vec::new());
+    w.u(scene::MAGIC).u(scene::VERSION);
+    w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).bare();
+    let copies = |w: &mut W, brings: bool, grown: f32| {
+        w.u(13).u(3).f(0.0).f(0.02).f(-0.5).f(1.0).f(1.1).f(0.3).u(0).f(grown);
+        for v in [30.0, 0.4, 2.0, 6.0, 1.5] {
+            w.f(v);
+        }
+        w.u(brings as u32);
+        if brings {
+            w.u(2);
+            (0..24).for_each(|i| { w.f(i as f32); });
+            w.u(1).u(0).u(2).f(-1.0).f(-1.0).f(-1.0).f(1.0).f(1.0).f(1.0);
+        }
+        w.f(1.0).f(1.0).f(1.0).cube();
+        w.material(0, [1.0; 4]).u(0).u(0);
+    };
+    w.u(3);
+    copies(&mut w, true, 1.0);
+    copies(&mut w, false, 1.0);
+    // Not grown at all: nothing to draw, and still kept.
+    copies(&mut w, false, 0.0);
+    w.u(0).u(0).u(0);
+    let s = scene::decode(&w.0).expect("decodes");
+    assert_eq!((s.draws.len(), s.copy_refs.as_slice()), (2, &[3, 3, 3][..]));
+    let [(3, set)] = &s.copy_sets[..] else { panic!("{} sets", s.copy_sets.len()) };
+    assert_eq!((set.data.len(), set.cells[0].count, set.cells[0].hi), (24, 2, Vec3::ONE));
+    let c = s.draws[1].copies.as_ref().unwrap();
+    assert_eq!((c.simpler, c.base, c.height, c.wind.gust, c.wind.time), (0.02, -0.5, 1.0, 6.0, 1.5));
 }

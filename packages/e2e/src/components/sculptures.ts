@@ -41,7 +41,7 @@ export const SculptedCat = component3d({
     },
 });
 
-const boulder = Solid.sculpt({
+export const boulder = Solid.sculpt({
     edits: [
         { op: 'sphere', name: 'mass', radius: [0.54, 0.38, 0.42], position: [0, 0.24, 0] },
         { op: 'sphere', name: 'shoulder', radius: [0.32, 0.32, 0.3], position: [0.24, 0.38, -0.06], blend: 0.15 },

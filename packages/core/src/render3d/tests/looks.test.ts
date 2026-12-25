@@ -116,8 +116,8 @@ async function preparedAt(frame: number): Promise<unknown[]> {
 
 describe("a clip's looks", () => {
     it("are asked for ahead of the frame that shows them, once each through a tween", async () => {
-        // The stage's own: its shadows, and the ground they fall on.
-        const stage = [{ kind: "frame", shadows: true }, { kind: "mesh", material: { type: "shadow", depthWrite: false } }];
+        // The stage's own: its indirect light, its shadows, and the ground both fall on.
+        const stage = [{ kind: "frame", indirect: true, bounce: true, shadows: true }, { kind: "mesh", material: { type: "shadow", depthWrite: false } }];
         const asked = await preparedAt(0);
         expect(asked.slice(0, 2)).toEqual(stage);
         expect(asked.slice(2)).toEqual([

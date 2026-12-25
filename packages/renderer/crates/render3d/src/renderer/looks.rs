@@ -148,7 +148,8 @@ enum Program {
 /// What is known to be drawn before it is.
 #[derive(Default)]
 pub(super) struct Ahead {
-    looks: Vec<(DrawKind, MaterialDesc)>,
+    /// Whether they are scattered copies, too.
+    looks: Vec<(DrawKind, MaterialDesc, bool)>,
     said: std::collections::HashSet<Vec<u32>>,
     does: u32,
     /// Something new is known since `making` was worked out.
@@ -167,8 +168,8 @@ impl Ahead {
         let looks: Vec<(DrawKind, &MaterialDesc, Look)> = self
             .looks
             .iter()
-            .map(|(kind, m)| {
-                let shape = VertexShape { shared_instance: *kind == DrawKind::Particles, laid: !m.wireframe && matches!(kind, DrawKind::Mesh | DrawKind::Sprite | DrawKind::Particles) && m.reads_lay(), within: *kind == DrawKind::Mesh && m.scatters(m.wireframe), ..MESH_SHAPE };
+            .map(|(kind, m, copies)| {
+                let shape = VertexShape { shared_instance: *kind == DrawKind::Particles, laid: !m.wireframe && matches!(kind, DrawKind::Mesh | DrawKind::Sprite | DrawKind::Particles) && m.reads_lay(), within: *kind == DrawKind::Mesh && m.scatters(m.wireframe), copies: *copies, ..MESH_SHAPE };
                 (*kind, m, Look::new(m, *kind, m.wireframe || matches!(kind, DrawKind::Line(_)), shape, None))
             })
             .collect();
@@ -234,6 +235,9 @@ impl Ahead {
                 if look.prepass && on(does::INDIRECT) {
                     let lit = on(does::BOUNCE);
                     out.extend(with(pipe).map(|pipe| Program::Draw(pipe.wide(lit))));
+                    if matches!(kind, DrawKind::Mesh) && !look.pipe.lines && *side != Side::Back {
+                        out.push(Program::Draw(pipe.far_sides()));
+                    }
                 }
                 if let Some(fades) = mirror.filter(|_| !own) {
                     out.extend(with(pipe).map(|pipe| Program::Draw(PipeKey { cw: true, reflections: fades, cuts: true, ..pipe })));
@@ -241,7 +245,7 @@ impl Ahead {
             }
             if on(does::SHADOWS) && matches!(kind, DrawKind::Mesh | DrawKind::Particles) && !look.pipe.lines {
                 let shape = look.pipe.shape;
-                out.push(if m.cut_out() || *kind == DrawKind::Mesh && m.moves(false) { Program::DressedShadow(m.cut_out(), shape) } else { Program::Shadow(shape) });
+                out.push(if m.cut_out() || shape.copies || *kind == DrawKind::Mesh && m.moves(false) { Program::DressedShadow(m.cut_out(), shape) } else { Program::Shadow(shape) });
             }
         }
         out
@@ -254,7 +258,7 @@ impl Shared3D {
         let mut ahead = self.ahead.borrow_mut();
         let does = read_looks(words, &mut |words, kind, m| {
             if ahead.said.insert(words.to_vec()) {
-                ahead.looks.push((kind, m));
+                ahead.looks.push((kind, m, words.first() == Some(&5)));
                 ahead.news = true;
             }
         })?;

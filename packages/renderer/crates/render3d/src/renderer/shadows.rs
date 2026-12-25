@@ -15,13 +15,14 @@ const COARSE: [f32; 2] = [3.0, 4.5];
 const FRONT: f32 = 0.05;
 /// How far a lamp's blur may reach, of its map's width.
 const LAMP_REACH: f32 = 0.06;
-/// The same for a soft box that lights all it does from one map.
-const PANEL_REACH: f32 = 0.2;
 /// The widest cone one map holds, as half an angle; a wider one takes the maps of a lamp that shines all round.
 const WIDEST_CONE: f32 = 60.0;
-/// The same for a soft box, as how far to a side at a distance of one. It shines a quarter as bright there as straight ahead, and
-/// what is farther to its side than that casts no shadow of its.
-const WIDEST_PANEL: f32 = 3.5;
+/// The same for a soft box, as how far to a side at a distance of one (`mesh/panel.wgsl`): in a preview, and in an export, whose maps
+/// are seen from all over it and finer. Something farther to its side than that is looked for at the map's edge.
+const WIDEST_PANEL: [f32; 2] = [3.5, 7.0];
+
+/// The widest map of a soft box in a preview, in texels.
+const WIDEST_MAP: u32 = 2048;
 
 /// Something drawn, as shadows see it: the box it is inside.
 #[derive(Clone, Copy, Debug)]
@@ -32,6 +33,8 @@ pub(super) struct Body {
     pub(super) receives: bool,
     /// The lights it casts none for, as bits: lamps inside it that it lets through.
     pub(super) spares: u32,
+    /// It fills that box, and nothing is seen through it: a wall, or a level floor.
+    pub(super) solid: bool,
 }
 
 /// How the shader takes its samples.
@@ -61,11 +64,18 @@ pub(super) struct Layer {
     pub(super) uniform: ShadowLayerU,
     /// Whose it is, by place among the scene's lights.
     pub(super) light: usize,
+    /// A soft box's: rays step through it (`mesh/panel.wgsl`).
+    pub(super) panel: bool,
+    /// Drawn half as wide as the others are, into the second level of its texture.
+    pub(super) halved: bool,
 }
 
 impl Layer {
-    /// How many of its reductions the shader reads: up to where one holds as far as anything blurs.
+    /// How many of its reductions the shader reads: up to where one holds as far as anything blurs, and none for the rays of a panel.
     pub(super) fn reductions(&self) -> usize {
+        if self.panel {
+            return 0;
+        }
         (self.uniform.reach[2] + 2.0).log2().ceil().max(2.0) as usize
     }
 
@@ -290,6 +300,8 @@ fn sun_layer(stage: &Stage, light: usize, axes: Mat3, ground: (Vec3, Vec3), cast
             blend: [inner * 0.85, inner, share, texel / range],
         },
         light,
+        panel: false,
+        halved: false,
     }
 }
 
@@ -320,76 +332,109 @@ pub(super) fn lamp(stage: &Stage, light: usize, position: Vec3, radius: f32, cut
         return Vec::new();
     }
     // Wide enough that a blur at the edge of what it lights stays on it.
-    match cone {
-        Some((back, angle)) if !all_round(angle) => maps(stage, light, position, radius, far, Some(Way { to: -back, tan: angle.max(0.01).tan() / (1.0 - 2.0 * LAMP_REACH), reach: LAMP_REACH, along: None })),
-        _ => maps(stage, light, position, radius, far, None),
-    }
+    let (to, tan) = match cone {
+        Some((back, angle)) if !all_round(angle) => (Some((-back, if back.y.abs() > 0.99 { Vec3::Z } else { Vec3::Y })), angle.max(0.01).tan() / (1.0 - 2.0 * LAMP_REACH)),
+        _ => (None, 1.0 / (1.0 - 2.0 * 1.74 * LAMP_REACH)),
+    };
+    maps(stage, light, position, radius, far, Way { to, tan, reach: LAMP_REACH, panel: false })
 }
 
-/// A soft box's map from the point `position` of it, over all that stands in its light. `half` is half its width and height, and `back`
-/// the way from what it lights to it.
-pub(super) fn panel(stage: &Stage, light: usize, position: Vec3, half: [Vec3; 2], back: Vec3) -> Vec<Layer> {
-    // It blurs as the ellipse inside it does: a wider one would find a floor in the way that the panel ends above.
-    let radii = half.map(Vec3::length);
-    let deep = |p: Vec3| (position - p).dot(back);
-    let ends = |b: &Body| corners(b.lo, b.hi).into_iter().fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), c| (lo.min(deep(c)), hi.max(deep(c))));
-    // A flat thing, a floor, hides nothing where all else is before it.
-    let screens = |b: &Body| {
-        let size = b.hi - b.lo;
-        let thin = (0..3).find(|i| size[*i] <= size.max_element() * 1e-3);
-        thin.is_none_or(|i| {
-            let side = (position[i] - b.lo[i]).signum();
-            stage.bodies.iter().any(|o| o.receives && side * (if side > 0.0 { o.lo[i] - b.lo[i] } else { o.hi[i] - b.hi[i] }) < -1e-3 * size.max_element())
-        })
+/// The faces of the walls and floors a soft box goes through that its middle is before: planes, positive on its side.
+pub(super) fn walls(stage: &Stage, position: Vec3, half_width: Vec3, half_height: Vec3) -> Vec<Vec4> {
+    let half = half_width.abs() + half_height.abs();
+    let (lo, hi) = (position - half, position + half);
+    let through = |b: &&Body| b.casts && b.solid && b.lo.cmplt(hi).all() && b.hi.cmpgt(lo).all();
+    let before = |b: &Body| {
+        let sides = (0..3).flat_map(|i| [(i, 1.0, position[i] - b.hi[i], b.hi[i]), (i, -1.0, b.lo[i] - position[i], b.lo[i])]);
+        let (i, way, off, at) = sides.max_by(|a, b| a.2.total_cmp(&b.2)).unwrap();
+        (off > 0.0).then(|| (Vec3::AXES[i] * way).extend(-way * at))
     };
-    let casters: Vec<&Body> = stage.bodies.iter().filter(|b| b.casts && b.spares & (1 << light) == 0 && ends(b).1 > 0.0 && screens(b)).collect();
-    let far = stage.bodies.iter().filter(|b| b.receives).map(|b| ends(b).1).fold(0.0, f32::max);
-    let near = casters.iter().map(|b| ends(b).0).fold(f32::INFINITY, f32::min);
-    if casters.is_empty() || near >= far {
+    stage.bodies.iter().filter(through).filter_map(before).collect()
+}
+
+/// What of a body a soft box's rays to all that receives may meet. A flat thing, a floor, hides nothing from what is before it: of that
+/// it is only where the rays to what lies behind go through, from `lights`, the panel's middle and corners.
+fn screens(bodies: &[Body], b: &Body, lights: &[Vec3; 5]) -> Vec<Vec3> {
+    let size = b.hi - b.lo;
+    let Some(i) = (0..3).find(|i| size[*i] <= size.max_element() * 1e-3) else { return corners(b.lo, b.hi).to_vec() };
+    let side = (lights[0][i] - b.lo[i]).signum();
+    let face = if side > 0.0 { b.hi[i] } else { b.lo[i] };
+    let mut out = Vec::new();
+    for o in bodies.iter().filter(|o| o.receives) {
+        let (mut lo, mut hi) = (o.lo, o.hi);
+        if side > 0.0 { hi[i] = hi[i].min(face) } else { lo[i] = lo[i].max(face) }
+        let behind = side * (face - if side > 0.0 { lo[i] } else { hi[i] });
+        if behind <= size.max_element() * 1e-3 {
+            continue;
+        }
+        for q in corners(lo, hi) {
+            for l in lights.iter().filter(|l| side * (l[i] - face) > 0.0) {
+                out.push((q + (*l - q) * ((face - q[i]) / (l[i] - q[i]))).clamp(b.lo, b.hi));
+            }
+        }
+    }
+    out
+}
+
+/// A soft box's map from the point `position` of it, over all that stands in its light. `back` is the way from what it lights to it;
+/// `part` how much of its width and height the map stands for, and `dense` how many times its even share of a frame's samples is seen
+/// from about there.
+pub(super) fn panel(stage: &Stage, light: usize, l: &Light, position: Vec3, back: Vec3, part: f32, dense: f32) -> Vec<Layer> {
+    let deep = |p: Vec3| (position - p).dot(back);
+    let (x, y) = (l.half_width, l.half_height);
+    let from = [Vec3::ZERO, x + y, x - y, y - x, -x - y].map(|o| l.position + o);
+    let casters: Vec<Vec3> = stage
+        .bodies
+        .iter()
+        .filter(|b| b.casts && b.spares & (1 << light) == 0)
+        .map(|b| screens(stage.bodies, b, &from))
+        .filter(|points| points.iter().any(|p| deep(*p) > 0.0))
+        .flatten()
+        .collect();
+    let far = stage.bodies.iter().filter(|b| b.receives).flat_map(|b| corners(b.lo, b.hi)).map(deep).fold(0.0, f32::max);
+    if casters.iter().all(|p| deep(*p) >= far) {
         return Vec::new();
     }
-    let tan = casters.iter().flat_map(|b| corners(b.lo, b.hi)).map(|c| (position - c - back * deep(c)).length() / deep(c).max(1e-6 * far)).fold(0.0, f32::max);
-    // How wide what is nearest to it blurs on what is farthest, of the map's width.
-    let blur = radii[0].max(radii[1]) * (1.0 / near.max(1e-6 * far) - 1.0 / far);
-    let reach = (blur / (2.0 * (tan + blur))).clamp(LAMP_REACH, PANEL_REACH);
-    let wide = tan.max(0.01) / (1.0 - 2.0 * reach);
+    let tan = casters.iter().map(|c| (position - *c - back * deep(*c)).length() / deep(*c).max(1e-6 * far)).fold(0.0, f32::max);
+    // Only what casts has to be on it: a ray that leaves the map there meets nothing.
+    let wide = tan.max(0.01) * 1.02;
     // A width out of a fixed list, so that the same texels lie on the same places while things move a little.
-    let wide = 2f32.powf((wide.log2() * 4.0).ceil() / 4.0).min(WIDEST_PANEL);
-    // The map stands as the panel does, so that the blur is longer along one of its sides.
-    let along = Some((half[1], radii[0] / radii[1].max(1e-12)));
-    maps(stage, light, position, radii[0].min(radii[1]), far * 1.01, Some(Way { to: -back, tan: wide, reach, along }))
+    let wide = 2f32.powf((wide.log2() * 4.0).ceil() / 4.0);
+    let widest = WIDEST_PANEL[(stage.filter == Filter::Sharp) as usize];
+    // It stands as the panel does, and says how wide things blur along its shorter side.
+    let radius = x.length().min(y.length()) * part;
+    let mut layers = maps(stage, light, position, radius, far * 1.01, Way { to: Some((-back, y)), tan: wide.min(widest), reach: 0.0, panel: true });
+    layers.iter_mut().for_each(|l| (l.uniform.blend[0], l.uniform.blend[2]) = (dense, (wide > widest) as u32 as f32));
+    layers
 }
 
-/// Where one map looks.
+/// Where a light's maps look.
 struct Way {
-    to: Vec3,
+    /// Which way one map does, and what is up in it; none for the six of a lamp that shines all round.
+    to: Option<(Vec3, Vec3)>,
     /// How far to each side, at a distance of one.
     tan: f32,
     /// How much of its width a blur has room for.
     reach: f32,
-    /// What is up in it, and how many times as wide as high the light is: a panel, that faces along the map.
-    along: Option<(Vec3, f32)>,
+    /// A soft box's, that faces along the map.
+    panel: bool,
 }
 
-/// The maps of a light at `position`, as far as `far`: six all round, or one. `radius` is half of how wide the light is, the
-/// short way.
-fn maps(stage: &Stage, light: usize, position: Vec3, radius: f32, far: f32, way: Option<Way>) -> Vec<Layer> {
-    let size = stage.size as f32;
+/// The maps of a light at `position`, as far as `far`. `radius` is half of how wide the light is, the short way.
+fn maps(stage: &Stage, light: usize, position: Vec3, radius: f32, far: f32, Way { to, tan, reach, panel }: Way) -> Vec<Layer> {
+    // A soft box has no shadow sharp enough for more, and its rays read all over the map.
+    let halved = panel && stage.filter == Filter::Soft && stage.size > WIDEST_MAP;
+    let size = (stage.size >> halved as u32) as f32;
     // Seen from the lamp, depth is along its axis: up to √3 less than the distance, and more in the corners of a soft box's map.
     // What has the lamp in its box may begin anywhere in there.
-    let least = way.as_ref().filter(|w| w.along.is_some()).map_or(0.55, |w| (0.95 / (1.0 + 2.0 * w.tan * w.tan).sqrt()).min(0.55));
+    let least = if panel { (0.95 / (1.0 + 2.0 * tan * tan).sqrt()).min(0.55) } else { 0.55 };
     let near_of = |b: &Body| (position.clamp(b.lo, b.hi).distance(position) * least).max(if holds(b, position) { (b.hi - b.lo).max_element() * 1e-3 } else { 0.0 });
     // However far the light goes: depth is as fine near by, and only what is far off is told apart less well.
     let near = stage.bodies.iter().filter(|b| b.casts && b.spares & (1 << light) == 0).map(near_of).fold(far, f32::min).clamp(far * 1e-6, far * 0.5);
-    // What the shader reads of a panel's shape: along which side of the map it is longer, and one more than how many times.
-    let shape = way.as_ref().and_then(|w| w.along).map_or([0.0; 3], |(_, wide)| if wide > 1.0 { [1.0, 0.0, 1.0 + wide] } else { [0.0, 1.0, 1.0 + 1.0 / wide.max(1e-3)] });
-    let (tan, reach, ways) = match way {
-        Some(Way { to, tan, reach, along }) => (tan, reach, vec![(to, along.map_or(if to.y.abs() > 0.99 { Vec3::Z } else { Vec3::Y }, |(up, _)| up))]),
-        None => (1.0 / (1.0 - 2.0 * 1.74 * LAMP_REACH), LAMP_REACH, CUBE_FACES.to_vec()),
-    };
     let proj = Mat4::perspective_rh(2.0 * tan.atan(), 1.0, near, far);
     let per_way = far * near / (far - near);
-    ways.into_iter()
+    to.map_or(CUBE_FACES.to_vec(), |one| vec![one])
+        .into_iter()
         .map(|(way, up)| {
             let view_proj = proj * Mat4::look_to_rh(position, way, up);
             let texel = 2.0 * tan / size;
@@ -398,10 +443,34 @@ fn maps(stage: &Stage, light: usize, position: Vec3, radius: f32, far: f32, way:
                 uniform: ShadowLayerU {
                     matrix: mat(to_texels(size) * view_proj),
                     reach: [radius / (per_way * texel), 2.0, size * reach, texel],
-                    blend: [shape[0], shape[1], shape[2], texel * per_way],
+                    blend: [0.0, halved as u32 as f32, 0.0, texel * per_way],
                 },
                 light,
+                panel,
+                halved,
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn body(lo: [f32; 3], hi: [f32; 3]) -> Body {
+        Body { lo: lo.into(), hi: hi.into(), casts: true, receives: true, spares: 0, solid: true }
+    }
+
+    #[test]
+    fn a_floor_hides_only_what_is_under_it() {
+        let lights = [Vec3::new(0.0, 2.0, 0.0); 5];
+        let floor = body([-4.0, 0.0, -4.0], [4.0, 0.0, 4.0]);
+        assert!(screens(&[floor, body([-1.0, 0.0, -1.0], [1.0, 1.0, 1.0])], &floor, &lights).is_empty());
+        // A ball that sinks a little through it: only where the rays to that go through.
+        let points = screens(&[floor, body([-1.0, -0.1, -1.0], [1.0, 1.0, 1.0])], &floor, &lights);
+        assert!(!points.is_empty() && points.iter().all(|p| p.y == 0.0 && p.x.abs() <= 1.0 && p.z.abs() <= 1.0));
+        // What isn't flat counts whole.
+        let ball = body([-1.0, 0.0, -1.0], [1.0, 1.0, 1.0]);
+        assert_eq!(screens(&[floor, ball], &ball, &lights).len(), 8);
+    }
 }

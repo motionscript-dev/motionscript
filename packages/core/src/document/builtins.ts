@@ -23,7 +23,7 @@ import { DefaultTextStyle, NumberNode, Text } from "@/components/builtins/text/t
 import { Callout3D } from "@/components/builtins/three/callout3d";
 import { Canvas3D } from "@/components/builtins/three/canvas3d";
 import {
-    Box3D, Capsule3D, Circle3D, Cone3D, Cylinder3D, Extrude3D, Group3D, Instances3D, Lathe3D, Line3D, Mesh3D, Model3D,
+    Box3D, Capsule3D, Circle3D, Cone3D, Cylinder3D, Extrude3D, Group3D, Instances3D, Lathe3D, Line3D, Mesh3D, Model3D, Scatter3D,
     Plane3D, Points3D, Polyhedron3D, Ring3D, Sphere3D, Sprite3D, Torus3D, TorusKnot3D, Tube3D,
 } from "@/components/builtins/three/three";
 
@@ -105,6 +105,7 @@ const NODE_TYPES: Record<string, NodeConstructor> = {
     callout3d: Callout3D as unknown as NodeConstructor,
     sprite3d: Sprite3D as unknown as NodeConstructor,
     instances3d: Instances3D as unknown as NodeConstructor,
+    scatter3d: Scatter3D as unknown as NodeConstructor,
     model3d: Model3D as unknown as NodeConstructor,
 };
 

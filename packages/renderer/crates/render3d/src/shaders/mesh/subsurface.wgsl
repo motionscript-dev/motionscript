@@ -16,23 +16,39 @@ var<private> body_depth: f32;
 // The normal without the relief that light blurs inside.
 var<private> body_n: vec3<f32>;
 
+// A sheet whose sides share a normal, which says nothing of the side seen (`within::TWICE`), and the way that side faces.
+var<private> body_twice: bool;
+var<private> body_face: vec3<f32>;
+
 // Thicker than any light gets through.
 const SOLID: f32 = 1e6;
 // How many spots of a map a pixel asks what is before it. All ask the same: shared between pixels, they show as a grid.
 const SPOTS: f32 = 6.0;
 
-fn enter_body(curved: vec2<f32>, n: vec3<f32>) {
+// `face`: the way the triangle faces, to the eye.
+fn enter_body(curved: vec2<f32>, n: vec3<f32>, face: vec3<f32>) {
+    body_twice = curved.y > -0.75 && curved.y < -0.25;
+    body_face = face;
     body_reach = draw.within.xyz;
     body_bend = abs(curved.x);
     // The colours part less at the edge of the shade than through the depth: light that turns back early is of all of them.
     let bend = body_bend * sqrt(body_reach * max3(body_reach));
     body_wrap = bend / (1.0 + bend);
     // An open mesh seen from both sides is a sheet; from one, the face of something solid.
-    body_depth = select(curved.y, 0.0, has(F_DOUBLE_SIDED) && curved.y > -1.5 && curved.y < 0.0);
+    body_depth = select(curved.y, 0.0, body_twice || (has(F_DOUBLE_SIDED) && curved.y > -1.5 && curved.y < 0.0));
     body_n = n;
     let thick = max(body_depth, 0.0) / body_reach;
     let through = select((1.0 - (1.0 + thick) * exp(-thick)) / max(thick * thick, vec3<f32>(1e-6)), 0.5 - thick / 3.0, thick < vec3<f32>(0.02));
     body_front = 1.0 - select(through, vec3<f32>(0.0), body_depth < 0.0);
+}
+
+// How far the side seen is turned to a light from `l`.
+fn turned_to(l: vec3<f32>) -> f32 {
+    let x = dot(body_n, l);
+    let face = dot(body_face, l);
+    // Its normal is how a field of them is lit, its face how much light gets into this one.
+    let most = max(abs(x), abs(face));
+    return select(x, select(-most, most, face > 0.0), body_twice);
 }
 
 // What the face turned to the light by `x` sends back of it: a matt face's `max(x, 0)` blurred over `wrap` on either side. All
@@ -47,9 +63,12 @@ fn wrapped(x: f32, wrap: vec3<f32>) -> vec3<f32> {
 // is before, whose own way in is `own` by its shape. Where a round body turns from the light its depth falls off within a texel by
 // more than light gets through, so there a texel is only believed as far as the shape can't explain it. `spots`: how
 // many to ask.
-fn left_on_map(slot: i32, p: vec3<f32>, own: f32, apart: bool, spots: f32) -> vec4<f32> {
+fn left_on_map(light: LightU, p: vec3<f32>, own: f32, apart: bool, spots: f32) -> vec4<f32> {
+    let slot = i32(light.info.y);
     let info = frame.shadows[slot].info;
-    let size = f32(textureDimensions(shadow_tex).x);
+    // A soft box's map may be drawn into a smaller level, which can't be gathered from.
+    let base = select(0, i32(frame.shadow_layers[i32(info.y)].blend.y), light.info.x == 5.0);
+    let size = f32(textureDimensions(shadow_tex).x >> u32(base));
     var layer = i32(info.y);
     var c: vec4<f32>;
     if (info.x > 1.5) {
@@ -86,7 +105,17 @@ fn left_on_map(slot: i32, p: vec3<f32>, own: f32, apart: bool, spots: f32) -> ve
         let at = clamp(c.xy / c.w + aside, vec2<f32>(0.5), vec2<f32>(size - 1.5)) - 0.5;
         let corner = floor(at);
         let part = at - corner;
-        var before = (c.z / c.w - textureGather(shadow_tex, depth_sampler, (corner + 1.0) / size, layer)) * deep;
+        var there: vec4<f32>;
+        if (base == 0) {
+            there = textureGather(shadow_tex, depth_sampler, (corner + 1.0) / size, layer);
+        } else {
+            let first = vec2<i32>(corner);
+            there = vec4<f32>(
+                textureLoad(shadow_tex, first + vec2<i32>(0, 1), layer, base), textureLoad(shadow_tex, first + vec2<i32>(1, 1), layer, base),
+                textureLoad(shadow_tex, first + vec2<i32>(1, 0), layer, base), textureLoad(shadow_tex, first, layer, base),
+            );
+        }
+        var before = (c.z / c.w - there) * deep;
         // Depth goes with the distance to a sun, and with one over it to a lamp.
         if (info.x > 0.5) {
             before = far * (1.0 - 1.0 / max(1.0 + before * c.w, vec4<f32>(1e-3)));
@@ -103,7 +132,7 @@ fn left_on_map(slot: i32, p: vec3<f32>, own: f32, apart: bool, spots: f32) -> ve
 // What a white body sends back of a light that shines `color` on what faces it, from `l`: `seen` of it comes straight, and `left` through
 // what is before it (`left_of`). `mapped`: a shadow map said so.
 fn body_light(l: vec3<f32>, color: vec3<f32>, seen: f32, left: vec4<f32>, mapped: bool) -> vec3<f32> {
-    let x = dot(body_n, l);
+    let x = turned_to(l);
     // Where light spreads past the edge of the shade the body's own shadow is no shade, but another thing's is. There `seen` is
     // no use: a face edge-on to the light has pixels that count as lit.
     let come = select(seen, mix(left.a, seen, smoothstep(0.0, edge_of_shade(), x)), mapped);
@@ -138,7 +167,7 @@ fn left_of(i: u32, p: vec3<f32>, l: vec3<f32>, mapped: bool, spots: f32) -> vec4
         own = max(length(frame.lights[i].position.xyz - p) - draw.through.w, 0.0);
     }
     let apart = let_out || feat(G_CASTS_NONE);
-    return left_on_map(i32(frame.lights[i].info.y), p, own, apart, spots);
+    return left_on_map(frame.lights[i], p, own, apart, spots);
 }
 
 // How much of each map's light comes straight, by its slot: the lights' own loops leave it here.
@@ -167,7 +196,7 @@ fn inside(n: vec3<f32>, p: vec3<f32>, shadows_on: bool) -> Inside {
         }
         // `body_light` asks nothing of a face that looks well at the light.
         var left = vec4<f32>(0.0, 0.0, 0.0, 1.0);
-        if (any(incident.color > vec3<f32>(0.0)) && (!mapped || dot(body_n, incident.direction) < edge_of_shade())) {
+        if (any(incident.color > vec3<f32>(0.0)) && (!mapped || turned_to(incident.direction) < edge_of_shade())) {
             left = left_of(i, p, incident.direction, mapped, SPOTS);
         }
         out.direct = out.direct + body_light(incident.direction, incident.color, seen, left, mapped) - incident.color * (saturate(dot(n, incident.direction)) * seen);
@@ -240,7 +269,7 @@ fn body_matt(direct: vec3<f32>, p: vec3<f32>, shadows_on: bool) -> vec3<f32> {
         if (frame.lights[i].info.x > 1.0) {
             let incident = incident_light(frame.lights[i], p);
             let mapped = SHADOWS && shadows_on && frame.lights[i].info.y >= 0.0;
-            let behind = 0.5 * faces_away(dot(body_n, incident.direction));
+            let behind = 0.5 * faces_away(turned_to(incident.direction));
             if (behind > 0.0 && any(incident.color > vec3<f32>(0.0))) {
                 through = through + incident.color * behind * left_of(i, p, incident.direction, mapped, 1.0).rgb * draw.through.rgb;
             }
