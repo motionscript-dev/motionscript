@@ -42,6 +42,10 @@ import {
     type StrokeResolved as _StrokeResolved,
     type ToneMapping3D as _ToneMapping3D,
     type Vector2 as _Vector2,
+    type Finish as _Finish,
+    type FinishResolved as _FinishResolved,
+    type StageEnvironment3D as _StageEnvironment3D,
+    type StageFog3D as _StageFog3D,
 } from "@motionscript/sdk";
 import type { Interval } from "../kit/coords";
 import { AXIS_COLOR, intervalEntry } from "../kit/furniture";

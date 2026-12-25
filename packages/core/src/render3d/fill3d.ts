@@ -115,6 +115,15 @@ export function lerpFill3D(from: Fill3D, to: Fill3D, t: number): Fill3D {
     return t < 1 ? from : to;
 }
 
+/** The colour of a resolved fill of one flat layer, its opacity in the alpha; `null` for any other. A component's own `fill` arrives this way, where a node's is still what the author wrote. */
+export function flatColor3D(fill: unknown): NormalizedColor | null {
+    if (!Array.isArray(fill) || fill.length !== 1 || typeof fill[0] !== "object" || fill[0] === null) return null;
+    const layer = fill[0] as { type?: string; color?: Color; opacity?: number; blend?: unknown };
+    if (layer.type !== "solid" || layer.color === undefined || layer.blend !== undefined) return null;
+    const [r, g, b, a = 1] = normalize(layer.color);
+    return [r, g, b, a * (layer.opacity ?? 1)];
+}
+
 /** The colour a fill *is*, or `null` when it is anything richer. No allocation. */
 function asPlainColor(fill: Fill3D | undefined): Color | null {
     if (fill === undefined || fill === null) return null;

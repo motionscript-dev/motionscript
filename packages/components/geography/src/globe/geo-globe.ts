@@ -24,9 +24,11 @@ import {
     type Stroke as _Stroke,
     type StrokeResolved as _StrokeResolved,
     type Vector2 as _Vector2,
+    type Finish as _Finish,
+    type FinishResolved as _FinishResolved,
 } from "@motionscript/sdk"
 
-import { drawGlobe, globeCommands, globeState, hinted, loadGlobe, wrapDegrees, type GlobeValues } from "./scene"
+import { drawGlobe, globeCommands, globeFinish, globeState, hinted, loadGlobe, wrapDegrees, type GlobeValues } from "./scene"
 
 const { overlay: _overlay, ...paintState } = Paint.state
 const { overlayTo: _overlayTo, ...paintCommands } = Paint.commands
@@ -35,18 +37,29 @@ const { overlayTo: _overlayTo, ...paintCommands } = Paint.commands
 const CAMERA_DISTANCE = 3
 const GAP = 0.002
 
+/** Where a sun stands that shines from `light` degrees round the picture, half towards the viewer. */
+function sunAt(light: number): { orbit: number; elevation: number } {
+    const a = (light * Math.PI) / 180
+    const [x, y] = [Math.cos(a), Math.sin(a)]
+    return { orbit: (Math.atan2(1, x) * 180) / Math.PI, elevation: (Math.atan2(y, Math.hypot(x, 1)) * 180) / Math.PI }
+}
+
 /** The globe as a 3D scene seen square-on through a camera with no perspective, so the sphere is the box's inscribed circle. */
 function sceneOf(s: GlobeValues, diameter: number): Scene3D | null {
     const g3 = new Graphics3D()
     // A px of a stroke or a fill is a px on screen at the middle of the globe.
-    drawGlobe(g3, s, { radius: 1, unit: 2 / diameter, gap: GAP })
+    drawGlobe(g3, s, { radius: 1, unit: 2 / diameter, gap: GAP, stage: diameter })
     if (g3.ops().length === 0) return null
     const scene = new Scene3D().orthographic({ frustumHeight: 2, position: [0, 0, CAMERA_DISTANCE], lookAt: [0, 0, 0] })
+    const finish = globeFinish(s)
     if (s.shading === "lit") {
         // Together 1, and no tone mapping, so a colour is the one it says where the light falls straight on it.
         scene.tone({ mapping: "none" })
             .light({ type: "ambient", intensity: 0.35 })
             .light({ type: "sun", intensity: 0.65, orbit: 121, elevation: 34, shadow: false })
+    } else if (finish) {
+        // It stands to the light at the angle a 2D shape in the finish does.
+        scene.tone({ mapping: "none" }).light({ type: "sun", intensity: 1, shadow: false, ...sunAt(finish.light) })
     }
     return scene.draw(g3)
 }

@@ -120,6 +120,7 @@ export function fillPaint(f: FillResolved, bounds: Bounds, missing: Set<string>,
             return {
                 kind: "shader", source: packFill(any.source, any.textures), uniforms: any.uniforms ?? {}, time: assets?.time?.() ?? 0,
                 box: [bounds[0], bounds[1], bounds[2] - bounds[0], bounds[3] - bounds[1]], ...(texture ? { texture } : {}), ...(more.length ? { more } : {}),
+                ...(any.fallback ? { fallback: { kind: "solid", color: [any.fallback[0], any.fallback[1], any.fallback[2], any.fallback[3]] } } : {}),
             };
         }
         case "dotGrid": case "grid": case "stripe": case "noise": case "fractalNoise":

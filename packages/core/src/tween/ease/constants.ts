@@ -41,14 +41,13 @@ const inMath: Record<StandardEase, (t: number, config: EaseConfig) => number> = 
     cubic: (t) => t * t * t,
     quart: (t) => t * t * t * t,
     quint: (t) => t * t * t * t * t,
-    expo: (t) => (t === 0 ? 0 : Math.pow(2, 10 * (t - 1))),
+    expo: (t) => Math.pow(2, 10 * (t - 1)),
     circ: (t) => 1 - Math.sqrt(1 - t * t),
     back: (t, config) => {
         const s = config.overshoot ?? 1.70158;
         return t * t * ((s + 1) * t - s);
     },
     elastic: (t, config) => {
-        if (t === 0 || t === 1) return t;
         const a = config.amplitude ?? 1;
         const p = config.period ?? 0.3;
         const s = (p / (2 * PI)) * Math.asin(1 / a);
@@ -67,6 +66,9 @@ const inMath: Record<StandardEase, (t: number, config: EaseConfig) => number> = 
     },
 };
 
+/** Exact at both ends, where rounding would leave a finished fade at 1e-16 and the node still drawn. */
+const easedIn = (t: number, config: ResolvedConfig): number => (t === 0 || t === 1 ? t : inMath[config.type](t, config));
+
 /** A key-ready description of a standard ease: its direction, family and every tuning value. */
 const describeConfig = (direction: 'in' | 'out' | 'inOut', config: ResolvedConfig): string =>
     `${direction}:${config.type}:${config.overshoot ?? '_'}:${config.amplitude ?? '_'}:${config.period ?? '_'}`;
@@ -75,12 +77,12 @@ export const linear = (): EasingFunction => describeEase((t) => clamp01(t), 'lin
 
 export const easeIn = (params?: EaseParams): EasingFunction => {
     const config = parseConfig(params);
-    return describeEase((t) => inMath[config.type](clamp01(t), config), describeConfig('in', config));
+    return describeEase((t) => easedIn(clamp01(t), config), describeConfig('in', config));
 };
 
 export const easeOut = (params?: EaseParams): EasingFunction => {
     const config = parseConfig(params);
-    return describeEase((t) => 1 - inMath[config.type](1 - clamp01(t), config), describeConfig('out', config));
+    return describeEase((t) => 1 - easedIn(1 - clamp01(t), config), describeConfig('out', config));
 };
 
 export const easeInOut = (params?: EaseParams): EasingFunction => {
@@ -97,7 +99,7 @@ export const easeInOut = (params?: EaseParams): EasingFunction => {
     return describeEase((t) => {
         t = clamp01(t);
         return t < 0.5
-            ? inMath[inOutConfig.type](2 * t, inOutConfig) / 2
-            : 1 - inMath[inOutConfig.type](2 * (1 - t), inOutConfig) / 2;
+            ? easedIn(2 * t, inOutConfig) / 2
+            : 1 - easedIn(2 * (1 - t), inOutConfig) / 2;
     }, describeConfig('inOut', config));
 };

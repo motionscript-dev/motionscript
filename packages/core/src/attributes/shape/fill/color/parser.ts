@@ -81,21 +81,31 @@ type ColorTokenInput = Color | { [key: string]: ColorTokenInput };
 interface ThemeInput {
     colors?: Record<string, ColorTokenInput>;
     typography?: Record<string, object>;
+    finishes?: Record<string, object>;
+    styles?: Record<string, ScopedStyle>;
+}
+
+/** A theme's named style: props for any node, and those only one type takes. */
+export interface ScopedStyle {
+    readonly props: Readonly<Record<string, unknown>>;
+    readonly types?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
 }
 
 /**
  * A theme ready to resolve against: its colours flattened (`blue-500`) and parsed, its typography presets by
- * lowercase name. Made by {@link themeScope}; entered with {@link withTheme}.
+ * lowercase name, and its finishes and node styles the same way. Made by {@link themeScope}; entered with {@link withTheme}.
  */
 export interface ThemeScope {
     readonly colors: ReadonlyMap<string, NormalizedColor>;
     readonly typography: ReadonlyMap<string, Readonly<Record<string, unknown>>>;
+    readonly finishes: ReadonlyMap<string, object>;
+    readonly styles: ReadonlyMap<string, ScopedStyle>;
     /** @internal Colours already parsed against this scope, by the string as given: a scene repeats its strings every frame. */
     readonly _parsed: Map<string, NormalizedColor>;
 }
 
 function emptyScope(): ThemeScope {
-    return { colors: new Map(), typography: new Map(), _parsed: new Map() };
+    return { colors: new Map(), typography: new Map(), finishes: new Map(), styles: new Map(), _parsed: new Map() };
 }
 
 if (!_g.__msNoTheme) _g.__msNoTheme = emptyScope();
@@ -125,7 +135,9 @@ export function themeScope(tokens: ThemeInput | null | undefined): ThemeScope {
         // Stored opaquely; widened to the readable record shape at this boundary only.
         typography.set(name.toLowerCase(), preset as Record<string, unknown>);
     }
-    const out = colors.size === 0 && typography.size === 0 ? NO_THEME : scope;
+    for (const [name, finish] of Object.entries(tokens.finishes ?? {})) (scope.finishes as Map<string, object>).set(name.toLowerCase(), finish);
+    for (const [name, style] of Object.entries(tokens.styles ?? {})) (scope.styles as Map<string, ScopedStyle>).set(name.toLowerCase(), style);
+    const out = [colors, typography, scope.finishes, scope.styles].every((map) => map.size === 0) ? NO_THEME : scope;
     SCOPES.set(tokens, out);
     return out;
 }

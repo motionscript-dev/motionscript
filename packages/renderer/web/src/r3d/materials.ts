@@ -45,6 +45,7 @@ function isWhite(color: Color | undefined): boolean {
 
 /** `part`: which part of a mesh it is what of. */
 export function writeMaterial(w: MaterialWriter, material: AnyMaterial, ctx: MaterialContext, part?: { name: string; mesh: Material3D }): void {
+    if (material.type === "surface" && material.fallback && !ctx.shaders.compiles("surface", material, ctx.at)) return writeMaterial(w, material.fallback, ctx, part);
     // A part is made of what its mesh is, mistakes and all, and those are the mesh's.
     const known = part && isLitMaterial3D(part.mesh) ? resolveLitMaterial3D(part.mesh).issues : [];
     const issue = (at: string, message: string) => {

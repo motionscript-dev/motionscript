@@ -5,12 +5,15 @@ import {
     Shapes,
     Types,
     component2d,
+    finishFill,
     type EntryOptions,
     type FillResolved,
     type NodeOf,
     // Named so this component's emitted type reaches the shape surface it spreads through the sdk, not core.
     type Alignment as _Alignment,
     type Fill as _Fill,
+    type Finish as _Finish,
+    type FinishResolved as _FinishResolved,
     type FlowMode as _FlowMode,
     type FlowResolved as _FlowResolved,
     type GapSize as _GapSize,
@@ -175,7 +178,7 @@ export const GeoBorder = component2d({
             if (!shape || shape.fills.length === 0 || fill.length === 0) return
             const g = land(shape, size)
             if (shadow.length > 0) g.shadow(shadow)
-            ctx.draw(g.fill(fill))
+            ctx.draw(g.fill(finishFill(fill, state.finish) as FillResolved[]))
         })
 
         // The box, not the outline, confines the children and is what picking

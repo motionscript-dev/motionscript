@@ -11,4 +11,5 @@ export const wgpuScenes: Array<{ id: string; name: string; section: string; desc
     { id: 'wgsl-effect-custom', name: 'WgslEffectCustom', section: 'WGSL', description: 'A WGSL shader effect, screen-blended, with reach', load: () => import('./scenes/wgsl-effect-custom.ts') },
     { id: 'wgsl-effect-named', name: 'WgslEffectNamed', section: 'WGSL', description: 'A WGSL backdrop effect whose uniforms bind by name', load: () => import('./scenes/wgsl-effect-named.ts') },
     { id: 'wgsl-effect-backdrop', name: 'WgslEffectBackdrop', section: 'WGSL', description: 'A WGSL backdrop effect', load: () => import('./scenes/wgsl-effect-backdrop.ts') },
+    { id: 'finishes', name: 'Finishes', section: 'WGSL', description: 'The default themes\' finishes on flat shapes and on turning solids', load: () => import('./scenes/finishes.ts') },
 ];

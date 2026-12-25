@@ -14,6 +14,8 @@ import {
   type Node2DProps as _Node2DProps,
   type Fill as _Fill,
   type FillResolved as _FillResolved,
+  type Finish as _Finish,
+  type FinishResolved as _FinishResolved,
   type TextStyle,
   type Vector2,
 } from "@motionscript/sdk"
@@ -21,7 +23,7 @@ import {
 import { asParts, fresh } from "../kit/entries"
 import { CHART_FOREGROUND, CHART_MUTED, CHART_RULE } from "../kit/style"
 import { frameEase } from "../kit/motion"
-import { loadPaints } from "../kit/paints"
+import { loadPaints, marked } from "../kit/paints"
 import { DEG, ringFills, ringPoint, selectionFade, type CenterConfig } from "../kit/polar"
 import { radialFractions, type RadialMarks, type RadialRow } from "./shared"
 
@@ -262,6 +264,8 @@ export const RadialRings = component2d({
   key: "radialRings",
   state: {
     rows: fresh<RadialRow[]>(() => []),
+    /** What the rings are laid on in; the empty track stays flat. */
+    finish: Types.finish,
     max: 0,
     marks: Types.custom<RadialMarks>(DEFAULT_MARKS),
     label: Types.custom<TextStyle>(DEFAULT_LABEL),
@@ -321,7 +325,7 @@ export const RadialRings = component2d({
         }
         const span = g.sweepRad * fractions[i] * g.progress(i, state.growth)
         if (span <= 1e-4) continue
-        ctx.draw(new Graphics2D().path(bandPath(a0, a0 + span, rIn, rOut, round).toPathState(frame)).fill(fills[i] ?? []).opacity(opacity))
+        ctx.draw(marked(new Graphics2D().path(bandPath(a0, a0 + span, rIn, rOut, round).toPathState(frame)), fills[i] ?? [], state.finish).opacity(opacity))
       }
     }
     ctx.children()

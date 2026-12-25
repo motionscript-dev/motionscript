@@ -28,13 +28,15 @@ import {
     type Shadow as _Shadow,
     type Stroke as _Stroke,
     type Vector2 as _Vector2,
+    type Finish as _Finish,
+    type FinishResolved as _FinishResolved,
 } from "@motionscript/sdk";
 import { ACCENT_COLOR } from "../kit/furniture";
 // From each module, never the `../engine` barrel: it re-exports this file.
 import { blankLatex, buildLatexPath, findLatexParts, latexLoaderKey, LatexNotLoaded, loadLatex, loadMathJax, MATHJAX_LOADER, type LatexPart, type LatexPathResult, type LatexToken } from "./geometry";
 import { defaultLatexMorph, type AnimatedToken, type LatexMorphStrategy } from "./tween";
 import { createBoundedCache } from "../kit/cache";
-import { omit } from "../kit/component";
+import { filled, omit } from "../kit/component";
 import { lerpPartFills, partPaint, readPartFills, withPartFill, type PartFill, type PartFillResolved } from "../kit/part-fills";
 
 // Mid-morph an entry holds both ends (Morph), so a seek draws the morph from the node's own state.
@@ -247,16 +249,10 @@ function drawGlyphs(ctx: RenderContext, s: TypesetValues, frame: FormulaFrame): 
         const fill = partPaint(fills, partOf(index, token));
         const pen = writing?.(index);
         if (!pen) {
-            return graphics
-                .shadow(scaleShadowOpacity(shadows, opacity))
-                .fill(scaleFillopacity(fill, opacity))
-                .stroke(stroke);
+            return filled(graphics.shadow(scaleShadowOpacity(shadows, opacity)), scaleFillopacity(fill, opacity), s.finish).stroke(stroke);
         }
         if (pen.filled <= 0) return null;
-        return graphics
-            .shadow(scaleShadowOpacity(shadows, opacity * pen.filled))
-            .fill(scaleFillopacity(fill, opacity * pen.filled))
-            .stroke(stroke);
+        return filled(graphics.shadow(scaleShadowOpacity(shadows, opacity * pen.filled)), scaleFillopacity(fill, opacity * pen.filled), s.finish).stroke(stroke);
     });
     if (!writing) return;
     // The pen's line: each glyph's outline, in its own colour, ahead of its fill.

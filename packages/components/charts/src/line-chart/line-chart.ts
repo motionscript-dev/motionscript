@@ -21,6 +21,8 @@ import {
   type StyleInput as _StyleInput,
   type StyleValues as _StyleValues,
   type Vector2,
+  type Finish as _Finish,
+  type FinishResolved as _FinishResolved,
 } from "@motionscript/sdk"
 import { formatNumber } from "@motionscript/sdk/component"
 
@@ -337,6 +339,8 @@ export const LineChart = component2d({
     stack: Types.oneOf(["none", "stacked", "percent"] as const),
     xAxis: Types.custom<AxisDomainConfig>({}, { resolve: resolveAxisDomain, lerp: lerpAxisEntry }),
     yAxis: Types.custom<AxisDomainConfig>({}, { resolve: resolveAxisDomain, lerp: lerpAxisEntry }),
+    /** What the chart's areas are laid on in, in place of flat colour. Its lines, dots, plot and text stay as they are. */
+    finish: Types.finish,
     style: LINE_STYLE,
     /** The spotlit slice in data units, or `null`. The box snaps; {@link regionReveal} animates it. */
     region: Types.custom<PlotRegion | null>(null),
@@ -436,6 +440,7 @@ export const LineChart = component2d({
         curve: () => style().curve,
         area: () => style().area,
         fill: () => seriesFill(style(), s, i),
+        finish: () => state.finish,
         areaOpacity: () => style().areaOpacity,
         // The line's own trace, switch and fade, so the two arrive, leave and dim as one.
         progress: () => lines[i].progress,

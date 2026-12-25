@@ -3,6 +3,8 @@ import {
     // Named so the emitted type reaches these through the sdk, not core.
     type Fill as _Fill,
     type FillResolved as _FillResolved,
+    type Finish as _Finish,
+    type FinishResolved as _FinishResolved,
     type Node3D as _Node3D,
     type Node3DProps as _Node3DProps,
     type Stroke as _Stroke,
@@ -11,7 +13,7 @@ import {
 
 import { FRACTION, SPAN } from "../draw/entries"
 import { tables } from "../draw/geometry"
-import { CHAIN_FILLS, FLAT, flatColor, INK_WGSL, inkEntries, inkPasses, inkUniforms, outlineWeight } from "../draw/ink"
+import { CHAIN_FILLS, FLAT, flatColor, inkEntries, inkPasses, inkProgram, inkUniforms, outlineWeight } from "../draw/ink"
 import { skin } from "../model/cartoon"
 
 /** Nanometres from one pair to the next. */
@@ -66,12 +68,12 @@ export const DnaHelix = component3d({
 
 export type DnaHelix = NodeOf<typeof DnaHelix>
 
-const SHARED = `
+const shared = (ink: string, functions: string) => `
 struct Params {
-  colors: array<vec4f, 7>, ink: vec4f,
-  shading: f32, line: f32, twist: f32, openStart: f32, openEnd: f32, cut: f32, gap: f32, start: f32, end: f32, pairs: f32, paired: f32,
+  colors: array<vec4f, 7>, ${ink},
+  twist: f32, openStart: f32, openEnd: f32, cut: f32, gap: f32, start: f32, end: f32, pairs: f32, paired: f32,
 }
-${INK_WGSL}
+${functions}
 /** Pairs the strands take to part over. */
 const FORK: f32 = 4.0;
 const TURN: f32 = 0.5984;
@@ -97,12 +99,14 @@ fn angle_at(s: f32) -> f32 {
   return 1.5708 + (wound(s) - wound(middle)) * TURN * u.twist;
 }
 fn cut_at() -> f32 { return floor(u.cut * (u.pairs - 1.0)) + 0.5; }
+/** How far along x the cut has moved a part. */
+fn cut_shift(s: f32) -> f32 { return sign(s - cut_at()) * u.gap * 0.5; }
 fn strand_at(s: f32, strand: f32) -> vec3f {
   let open = smoothstep(0.0, 1.0, parted(s));
   // Wound strands stand 220 degrees apart, which is what makes one groove wide and the other narrow.
   let angle = angle_at(s) + strand * mix(3.1416, 3.84, u.twist * (1.0 - open));
   let out = 1.0 + 1.1 * open;
-  let x = (s - (u.pairs - 1.0) * 0.5) * ${RISE} + sign(s - cut_at()) * u.gap * 0.5;
+  let x = (s - (u.pairs - 1.0) * 0.5) * ${RISE} + cut_shift(s);
   return vec3f(x, sin(angle) * out, -cos(angle) * out);
 }
 fn between(s: f32) -> f32 {
@@ -121,7 +125,7 @@ fn there(strand: f32) -> f32 { return select(1.0, u.paired, strand > 0.5); }
 `
 
 /** One row a vertex: how far along in pairs, round the strand, and which strand. */
-const STRANDS = `${SHARED}
+const strandsWgsl = inkProgram((ink, functions) => `${shared(ink, functions)}
 fn vertex(in: VertexIn) -> Vertex {
   var v = new_vertex(in);
   let row = strands[in.vertex];
@@ -141,13 +145,14 @@ fn vertex(in: VertexIn) -> Vertex {
   let past = max(-${(TAIL - DOME).toFixed(2)} - min(s, u.pairs - 1.0 - s), 0.0) / ${DOME};
   v.normal = normalize(normal + along * past * 2.0 * sign(s - u.pairs * 0.5));
   v.uv = vec2f(strand, 0.0);
+  v.color = v.position - vec3f(cut_shift(s), 0.0, 0.0);
   return v;
 }
 fn shade(in: SurfaceIn) -> vec4f { return inked(to_linear(u.colors[u32(in.uv.x + 0.5)].rgb), in.normal, 0.0, in); }
-`
+`)
 
 /** One row an instance: which pair, which strand, and the base. */
-const BASES = `${SHARED}
+const basesWgsl = inkProgram((ink, functions) => `${shared(ink, functions)}
 fn vertex(in: VertexIn) -> Vertex {
   var v = new_vertex(in);
   let row = bases[in.instance];
@@ -165,10 +170,11 @@ fn vertex(in: VertexIn) -> Vertex {
   v.position = at + side * in.position.x * half.x + up * in.position.y * half.y + normal * select(0.0, edge(at, 0.1 * size), size > 0.02);
   v.normal = normal;
   v.uv = vec2f(row.z, 0.0);
+  v.color = v.position - vec3f(cut_shift(row.x), 0.0, 0.0);
   return v;
 }
 fn shade(in: SurfaceIn) -> vec4f { return inked(to_linear(u.colors[u32(in.uv.x + 0.5)].rgb), in.normal, 0.0, in); }
-`
+`)
 
 /** A bar of radius 1 from 0 to 1 along z, its ends rounded shut. */
 const BAR: Geometry3D = (() => {
@@ -248,15 +254,15 @@ function drawHelix(s: Values<typeof state>): Graphics3D {
     const pair = flatColor(s.pairFill)
     const bases = [0, 1, 2, 3].map((i) => (s.baseFills.length > 0 ? flatColor(s.baseFills[i % s.baseFills.length]) : flatColor(s.fill)))
     const uniforms = {
-        ...inkUniforms(s.stroke, s.shading),
+        ...inkUniforms(s.stroke, s.shading, s.finish),
         colors: [flatColor(s.fill), pair, ...bases, [0.62, 0.62, 0.62, 1]].flat(),
         twist: s.twist, openStart: Math.min(s.openStart, s.openEnd), openEnd: s.openEnd, cut: s.cut, gap: s.gap, start: s.start, end: s.end,
         pairs, paired: pair[3] > 0,
     }
     const weight = outlineWeight(s.stroke)
     const reach = (pairs * RISE) / 2 + s.gap + 3
-    for (const { material, transform } of inkPasses(STRANDS, { uniforms, buffers: { strands: store.buffers.strands }, reach }, weight)) g3.mesh(geometry, material, transform)
-    for (const pass of inkPasses(BASES, { uniforms, buffers: { bases: store.buffers.bases }, reach }, weight)) {
+    for (const { material, transform } of inkPasses(strandsWgsl(s.finish), { uniforms, buffers: { strands: store.buffers.strands }, reach }, weight)) g3.mesh(geometry, material, transform)
+    for (const pass of inkPasses(basesWgsl(s.finish), { uniforms, buffers: { bases: store.buffers.bases }, reach }, weight)) {
         g3.particles({ count: pairs * 2, geometry: BAR, ...pass })
     }
     return g3

@@ -20,9 +20,11 @@ import {
     type Node2D as _Node2D,
     type Node2DProps as _Node2DProps,
     type Shadow as _Shadow,
+    type Finish as _Finish,
+    type FinishResolved as _FinishResolved,
 } from "@motionscript/sdk";
 import { createBoundedCache } from "../kit/cache";
-import { listed, PAINT, PAINT_COMMANDS, painted } from "../kit/component";
+import { filled, listed, PAINT, PAINT_COMMANDS, painted } from "../kit/component";
 import { ACCENT_COLOR, drawLabels, loadFormulas, type Label } from "../kit/furniture";
 import { lerpPartFills, partPaint, readPartFills, withPartFill, type PartFill, type PartFillResolved } from "../kit/part-fills";
 import { GRAPH_LAYOUTS, layOut, type GraphEdge, type GraphLayout } from "./graph-layout";
@@ -211,7 +213,7 @@ function drawVertices(ctx: RenderContext, graph: GraphValues, points: Map<string
         if (r > 0) {
             const paint = partPaint(fill, parts.get(name));
             const disc = new Graphics2D().ellipse({ x: p.x, y: p.y, width: r * 2, height: r * 2 });
-            ctx.draw(disc.shadow(graph.shadow as ShadowResolved[]).fill(paint));
+            ctx.draw(filled(disc.shadow(graph.shadow as ShadowResolved[]), paint, graph.finish));
             if (outline.length > 0) ctx.draw(new Graphics2D().ellipse({ x: p.x, y: p.y, width: r * 2, height: r * 2 }).stroke(outline));
         }
         if (graph.labels) labels.push({ text: name, at: { x: p.x, y: p.y }, align: "center" });

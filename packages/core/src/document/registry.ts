@@ -1,3 +1,4 @@
+import { withVariant } from "@/components/factory/variant";
 import type { Node, NodeDimension } from "@/components/trees/node/node";
 import type { Command, CommandArgs } from "@/tween/command";
 import type { EasingFunction } from "@/tween/ease/type";
@@ -315,8 +316,9 @@ export class Registry {
         }
         const evolution = propEvolutionOf(record.ctor);
         const given = props ?? spec.props;
+        const own = evolution ? applyPropEvolution(evolution, given).props : given;
         const node = new record.ctor({
-            ...(evolution ? applyPropEvolution(evolution, given).props : given),
+            ...withVariant(record.key, record.ctor.prototype as object, own as Record<string, unknown>),
             id: spec.id,
             ...(spec.key !== undefined && { key: spec.key }),
         });

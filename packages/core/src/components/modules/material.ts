@@ -1,8 +1,11 @@
-import { lerpFill3D, resolveFill3D, type Fill3D } from "@/render3d/fill3d";
+import { colorOps } from "@/attributes/shape/fill/lerp";
+import type { FinishResolved } from "@/attributes/shape/finish/finish";
+import { finishMaterial } from "@/render3d/finish3d";
+import { flatColor3D, lerpFill3D, resolveFill3D, type Fill3D } from "@/render3d/fill3d";
 import type { Geometry3D } from "@/render3d/geometry";
 import { BASIC_KEYS, Graphics3D, resolveMaterialShorthand3D, type MaterialParts3D, type MaterialShorthand3D } from "@/render3d/graphics3d";
 import type { LitMaterial3D, Material3D } from "@/render3d/material";
-import { changeMaterial3D, isLitMaterial3D, lerpBasic3D, lerpMaterial3D, lerpParts3D } from "@/render3d/material-lit";
+import { changeMaterial3D, isLitMaterial3D, lerpBasic3D, lerpMaterial3D, lerpParts3D, partMaterial3D } from "@/render3d/material-lit";
 import { GROUP_NAMES, materialProperties, BESIDE_FILL, MOVED_FROM_MESH, NOT_IN_A_CHANGE, OWN_FIELDS, type MaterialGroup } from "@/render3d/material-table";
 import type { FillLimits } from "@/attributes/shape/fill/registry";
 import type { Type, Values } from "@/components/factory/api";
@@ -27,6 +30,8 @@ export const state = {
     material: Types.custom<Material3D | undefined>(undefined, { lerp: (from, to, t, mesh) => lerpMaterial3D(from, to, t, mesh ? defined(mesh, BASIC_KEYS) : undefined), kind: "material3d", properties: materialProperties(), fields: BESIDE_FILL }),
     parts: Types.custom<MaterialParts3D | undefined>(undefined, { lerp: (from, to, t, mesh) => lerpParts3D(from, to, t, mesh ? meshMaterial(mesh) : undefined), kind: "materialParts3d" }),
     surface: surfaceEntry(),
+    /** How the flat `fill` is laid on under the scene's light, in place of a lit material: the theme's print, wash, hatching… A `material`, a `surface` and a picture stay as they are. */
+    finish: Types.finish,
 };
 
 function meshMaterial(mesh: object): Material3D {
@@ -100,21 +105,59 @@ function beneath(s: MaterialState, part: string, changes: LitMaterial3D): Materi
     return out as LitMaterial3D;
 }
 
-type MaterialState = Values<typeof state>;
+type MaterialState = Omit<Values<typeof state>, "finish"> & { readonly finish?: FinishResolved | null };
 
 /** The entries that are set, as a material shorthand. */
 export function shorthand(s: MaterialState): MaterialShorthand3D {
     return defined<MaterialShorthand3D>(s, SHORTHAND_KEYS);
 }
 
+/** What of a `material` says how a surface is drawn and not what it is made of: a finish keeps it. */
+const UNDER_A_FINISH: ReadonlySet<string> = new Set(["faces", "blend", "wireframe", "vertexColors"]);
+
+type Coloured = Pick<MaterialState, "fill" | "opacity" | "material" | "surface">;
+
+/** The passes a flat fill is drawn in under `finish`; `undefined` where something else decides the surface. */
+function finished(s: Coloured, finish: FinishResolved | null | undefined, geometry: Geometry3D | undefined): readonly Material3D[] | undefined {
+    if (!finish || s.surface !== undefined) return undefined;
+    const own = (s.material ?? {}) as Readonly<Record<string, unknown>>;
+    for (const key in own) if (own[key] !== undefined && !UNDER_A_FINISH.has(key)) return undefined;
+    const flat = flatColor3D(s.fill);
+    const fill = flat ? { color: flat } : resolveFill3D(s.fill);
+    if (fill.map !== undefined) return undefined;
+    const material = { ...own, ...(s.opacity !== undefined && { opacity: s.opacity }) };
+    return finishMaterial({ color: colorOps.resolve(fill.color ?? "white"), finish, geometry, material, fallback: meshMaterial(flat ? { ...s, fill: flat } : s) });
+}
+
+/** The named parts of a mesh in a finish: one that only has a colour of its own is laid on in it too, any other is what it says. */
+function finishedParts(s: MaterialState, geometry: Geometry3D): MaterialParts3D | undefined {
+    if (!s.parts) return undefined;
+    const mesh = whole(s);
+    return Object.fromEntries(Object.entries(s.parts).map(([name, part]) => {
+        const { fill = s.fill, opacity = s.opacity, ...rest } = part as LitMaterial3D;
+        const passes = rest.type === undefined ? finished({ fill, opacity, material: rest } as Coloured, s.finish, geometry) : undefined;
+        return [name, passes?.[0] ?? partMaterial3D(mesh, part)];
+    }));
+}
+
+/** What a mesh of `geometry` is made of: its material and its parts', in the finish when it has one, and the outline that goes round it. */
+export function laid(s: MaterialState, geometry: Geometry3D): { readonly material: Material3D; readonly parts?: MaterialParts3D; readonly outline?: Material3D } {
+    const passes = finished(s, s.finish, geometry);
+    return passes ? { material: passes[0], parts: finishedParts(s, geometry), outline: passes[1] } : { material: whole(s), parts: s.parts };
+}
+
 /** `geometry` with this surface; nothing without one. */
 export function mesh(s: MaterialState, geometry: Geometry3D | undefined): Graphics3D {
     const g3 = new Graphics3D();
-    if (geometry) g3.mesh(geometry, whole(s), undefined, s.parts);
+    if (!geometry) return g3;
+    const { material, parts, outline } = laid(s, geometry);
+    g3.mesh(geometry, material, undefined, parts);
+    // It stands outside the form: its shadow would fall on it.
+    if (outline) g3.mesh(geometry, outline, { shadow: false });
     return g3;
 }
 
-/** The mesh's own material, without its parts'. */
+/** The mesh's own material, without its parts' and its finish. */
 export function whole(s: MaterialState): Material3D {
     return meshMaterial(s);
 }

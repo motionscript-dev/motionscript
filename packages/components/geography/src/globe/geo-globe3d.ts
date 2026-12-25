@@ -11,6 +11,8 @@ import {
     type Node3DProps as _Node3DProps,
     type Stroke as _Stroke,
     type StrokeResolved as _StrokeResolved,
+    type Finish as _Finish,
+    type FinishResolved as _FinishResolved,
 } from "@motionscript/sdk"
 
 import { drawGlobe, globeCommands, globeState, hinted, loadGlobe, wrapDegrees } from "./scene"

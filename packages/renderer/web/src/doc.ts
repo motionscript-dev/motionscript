@@ -101,7 +101,7 @@ export type Paint =
     /** A user WGSL fill (DESIGN.md §6.1) over `box` (x, y, w, h, local units):
      *  its source, `Params` values by name, the node's elapsed seconds, and the
      *  image `sample_texture` reads. */
-    | { kind: "shader"; source: string; uniforms: Record<string, number | number[]>; box: [number, number, number, number]; time: number; texture?: ImageAsset; more?: ImageAsset[] };
+    | { kind: "shader"; source: string; uniforms: Record<string, number | number[]>; box: [number, number, number, number]; time: number; texture?: ImageAsset; more?: ImageAsset[]; /** Drawn instead when the source does not compile. */ fallback?: Paint };
 
 export type ProceduralFill =
     | DotGridFillResolved | GridFillResolved | StripeFillResolved | NoiseFillResolved | FractalNoiseFillResolved;

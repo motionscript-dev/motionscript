@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fetchStatus, isAlive, launchEditor, postOpen, readEditorFiles, readyEditors, waitForReady, workspaceLabel, type EditorFile, type EditorWorkspace, type OpenCandidate, type OpenResult } from '../editors.js';
 import { readLink, writeLink } from '../links.js';
 import { CliError, type Outcome } from '../output.js';
+import { readDocument } from '../project.js';
 import { editorsDir } from '../paths.js';
 import { withEngine } from '../session.js';
 import { checkDocument, formatCheck, type CheckIssue } from './check.js';
@@ -113,6 +114,11 @@ export async function open(ctx: Context): Promise<Outcome> {
         warnings = result.issues;
         if (warnings.length > 0) ctx.io.err(formatCheck('The document', result));
         if (session.project.mode === 'code') ctx.io.err('note: an editor builds only the node types it ships; this project\'s own types will be refused.');
+        // The editor reads the file itself, so a document that only names its theme gets it written in first.
+        const written = readDocument(session.project.documentPath) as { theme?: unknown };
+        if (written.theme === undefined && (session.document as { theme?: unknown }).theme !== undefined) {
+            fs.writeFileSync(session.project.documentPath, `${JSON.stringify(session.document, null, 2)}\n`);
+        }
         components = session.opened.components.found.length;
         return session.project.documentPath;
     });

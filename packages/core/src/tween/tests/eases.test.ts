@@ -236,3 +236,12 @@ describe('what an ease does not guard against', () => {
     // not when it is made, so a typo fails on the first frame of a build.
     it.todo('refuses an unknown family when the ease is created');
 });
+
+describe('every standard ease', () => {
+    const families: StandardEase[] = ['sine', 'quad', 'cubic', 'quart', 'quint', 'expo', 'circ', 'back', 'elastic', 'bounce'];
+    it('starts at exactly 0 and ends at exactly 1, so a fade to nothing reaches it', () => {
+        for (const make of [easeIn, easeOut, easeInOut]) {
+            for (const family of families) expect([family, make(family)(0), make(family)(1)]).toEqual([family, 0, 1]);
+        }
+    });
+});

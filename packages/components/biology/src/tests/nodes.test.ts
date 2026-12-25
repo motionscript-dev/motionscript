@@ -93,4 +93,19 @@ describe("the components", () => {
         expect(drawn({ id: "h", type: "dnaHelix", props: { sequence: "A" } }).ops).toHaveLength(0)
         expect(readSequence(" atg-c 10\nNNu")).toBe("ATGCNNU")
     })
+
+    it.each([
+        ["macroMolecule", { structure: "one" }],
+        ["smallMolecule", { molecule: "form" }],
+        ["dnaHelix", { sequence: "ATGC" }],
+    ])("lays a finish on all of %s", (type, props) => {
+        const finish = { source: "fn finish(f: Finish) -> vec4f { return vec4f(f.color, 1.0); }" }
+        const programs = (more: object) =>
+            drawn({ id: "n", type, props: { ...props, ...more } }).ops.map((op) => (op as unknown as { material: { source: string } }).material.source)
+        const plain = programs({})
+        const laid = programs({ finish })
+        expect(plain.some((source) => source.includes("fn finish("))).toBe(false)
+        expect(laid).toHaveLength(plain.length)
+        expect(laid.every((source) => source.includes("fn finish("))).toBe(true)
+    })
 })

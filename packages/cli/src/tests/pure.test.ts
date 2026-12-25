@@ -16,14 +16,14 @@ import { stillStretches, tileMeans } from '../motion.js';
 import { baseOf, baseSets, ownPart } from '../commands/nodes.js';
 import { tileSets, useGeoData } from '../geo-data.js';
 import { baseFamily, faceOf, imageSize, readFontFace, scanAssets } from '../manifest.js';
-import { FONTS_DIR } from '../paths.js';
+import { FONTS_DIR, THEMES_DIR } from '../paths.js';
 import { CliError } from '../output.js';
 import { openEngine, resolveProject } from '../project.js';
 import { cacheFamilies, copyFamily, fontCacheDir } from '../font-cache.js';
 import { geoTiles } from '@motionscript/geography';
-import { compileTheme, type Theme } from '@motionscript/sdk/theme';
+import { compileTheme, THEME_STYLE_NAMES, type Theme } from '@motionscript/sdk/theme';
 import {
-    baseOf as themeBase, COLOR_TOKENS, ENERGIES, ENTRANCES, loadThemes, matchesTag, pickAuto, resolveTheme, sourceOf, TEXT_STYLES, themeGuide, tokensFor, withTheme,
+    baseOf as themeBase, COLOR_TOKENS, ENERGIES, ENTRANCES, loadThemes, themeFiles, matchesTag, pickAuto, resolveTheme, sourceOf, TEXT_STYLES, themeGuide, tokensFor, withTheme,
 } from '../themes.js';
 
 const scratch: string[] = [];
@@ -408,8 +408,8 @@ describe('the built-in themes', () => {
     const energy = (t: Theme) => t.tags?.energy as string;
     const words = (t: Theme, key: string) => (t.tags?.[key] ?? []) as string[];
 
-    it('holds about twenty themes, each over the same colours and text styles', () => {
-        expect(library.length).toBeGreaterThanOrEqual(20);
+    it('holds six themes, each over the same colours, text styles and node styles, with a finish, a guide and five plates', () => {
+        expect(library.length).toBe(6);
         expect(new Set(library.map((t) => t.id)).size).toBe(library.length);
         for (const theme of library) {
             expect(theme.id).toMatch(/^[a-z0-9-]+$/);
@@ -417,7 +417,16 @@ describe('the built-in themes', () => {
             expect(theme.extends).toBeUndefined();
             expect(theme.colors.map((c) => c.id)).toEqual(expect.arrayContaining([...COLOR_TOKENS]));
             const extra = theme.colors.filter((c) => !(COLOR_TOKENS as readonly string[]).includes(c.id));
-            for (const color of extra) expect(color.group, `${theme.id}: ${color.id} beyond the conventional colours is a base colour`).toBe('Base');
+            for (const color of extra) expect(color.usage, `${theme.id} says what ${color.id} is for`).toBeTruthy();
+            expect(theme.styles!.map((s) => s.id)).toEqual(expect.arrayContaining([...THEME_STYLE_NAMES]));
+            for (const style of theme.styles!) expect(style.usage, `${theme.id} says what ${style.id} is for`).toBeTruthy();
+            expect(theme.finishes!.length).toBeGreaterThan(0);
+            expect(theme.guide!.length).toBeGreaterThan(400);
+            expect(theme.rules).toContainEqual({ kind: 'namedStyles' });
+            const files = themeFiles(theme, THEMES_DIR);
+            expect(files.sheet, `${theme.id} has its picture sheet`).toBeDefined();
+            expect(files.plates.map((p) => p.id)).toEqual(['object', 'place', 'data', 'diagram', 'motion']);
+            for (const plate of files.plates) expect(plate.document && plate.picture, `${theme.id}: ${plate.id} has its document and picture`).toBeTruthy();
             for (const color of theme.colors) {
                 expect(color.value).toMatch(/^(#[0-9A-F]{6}|\{[a-z0-9-]+\})$/);
             }
@@ -433,7 +442,7 @@ describe('the built-in themes', () => {
             }
             expect(theme.roles).toMatchObject({ background: 'background', text: 'body' });
             expect(Object.keys(tokens.get(theme.id)!.typography!).sort()).toEqual(['default', ...TEXT_STYLES].sort());
-            expect(colorsOf(theme)['series-1']).toBe(colorsOf(theme).primary);
+            expect(colorsOf(theme)['series-3'], theme.id).toMatch(/^#/);
             expect(ENTRANCES).toContain(theme.motion?.entrance?.kind);
             expect(ENERGIES).toContain(energy(theme));
             expect(theme.motion?.stagger).toBeGreaterThan(0);
@@ -441,34 +450,10 @@ describe('the built-in themes', () => {
         }
     });
 
-    it('moves snappily: short entrances, tight staggers, slower only for a calm theme or a line drawn on', () => {
-        for (const theme of library) {
-            const { entrance, stagger } = theme.motion as { entrance: { kind: string; seconds: number }; stagger: number };
-            const at = `${theme.id}: ${entrance.kind} ${entrance.seconds}s, stagger ${stagger}s`;
-            if (entrance.kind === 'draw' || entrance.kind === 'type') {
-                expect(entrance.seconds, at).toBeLessThanOrEqual(1);
-            } else {
-                expect(entrance.seconds, at).toBeGreaterThanOrEqual(energy(theme) === 'calm' ? 0.45 : 0.25);
-                expect(entrance.seconds, at).toBeLessThanOrEqual(0.5);
-            }
-            expect(stagger, at).toBeGreaterThanOrEqual(0.05);
-            expect(stagger, at).toBeLessThanOrEqual(0.12);
-        }
-    });
-
-    it('has at least one theme over aliased base colours', () => {
-        const graphite = library.find((t) => t.id === 'graphite')!;
-        expect(graphite.colors.find((c) => c.id === 'background')!.value).toBe('{graphite-50}');
-        expect(colorsOf(graphite).background).toBe('#F7F7F5');
-    });
-
     it('looks different from one theme to the next', () => {
         const looks = library.map((t) => `${colorsOf(t).background} ${colorsOf(t).primary} ${tokens.get(t.id)!.typography!.title.fontFamily}`);
         expect(new Set(looks).size).toBe(library.length);
-        const dark = library.filter((t) => parseInt(colorsOf(t).background.slice(1, 3), 16) < 0x40);
-        expect(dark.length).toBeGreaterThanOrEqual(6);
-        expect(library.length - dark.length).toBeGreaterThanOrEqual(6);
-        for (const e of ENERGIES) expect(library.filter((t) => energy(t) === e).length).toBeGreaterThanOrEqual(4);
+        expect(new Set(library.map((t) => t.finishes![0].source)).size).toBe(library.length);
     });
 
     it('picks the least recently used theme for auto, never the same twice in a row while others are left', () => {
@@ -488,14 +473,15 @@ describe('the built-in themes', () => {
     });
 
     it('sets a family the project cannot render in its fallback, and themes every clip that has its own', () => {
-        const theme = library.find((t) => t.id === 'terminal-green')!;
+        const theme = library.find((t) => t.id === 'field-notebook')!;
         const { tokens: compiled, fallbacks } = tokensFor(theme, new Set(['Inter', 'JetBrains Mono']));
-        expect(fallbacks).toEqual([{ family: 'IBM Plex Mono', used: 'JetBrains Mono' }]);
-        expect(new Set(Object.values(compiled.typography!).map((p) => p.fontFamily))).toEqual(new Set(['JetBrains Mono']));
-        expect(tokensFor(theme, new Set(['IBM Plex Mono'])).fallbacks).toEqual([]);
+        expect(fallbacks).toEqual([{ family: 'EB Garamond', used: 'Inter' }]);
+        expect(new Set(Object.values(compiled.typography!).map((p) => p.fontFamily))).toEqual(new Set(['Inter']));
+        expect(compiled.styles).toHaveProperty('shape');
+        expect(tokensFor(theme, new Set(['EB Garamond'])).fallbacks).toEqual([]);
 
         const source = sourceOf(theme);
-        expect(source).toEqual({ id: 'terminal-green', revision: 1 });
+        expect(source).toEqual({ id: 'field-notebook', revision: 1 });
         const doc = { kind: 'project', tracks: [{ clip: { theme: { colors: {} } } }, { clip: {} }] };
         const themed = withTheme(doc, compiled, source) as { theme: unknown; themeSource: unknown; tracks: Array<{ clip: { theme?: unknown } }> };
         expect(themed.theme).toBe(compiled);
@@ -517,31 +503,33 @@ describe('the built-in themes', () => {
 
     it('reads a theme from a path, and finds the theme it extends beside it or built in', () => {
         const dir = tempDir();
-        const child: Theme = { format: 1, id: 'ours', name: 'Ours', extends: 'coral-dot', colors: [{ id: 'accent', name: 'Accent', value: '#00AAFF' }], text: [] };
+        const child: Theme = { format: 1, id: 'ours', name: 'Ours', extends: 'engraving', colors: [{ id: 'accent', name: 'Accent', value: '#00AAFF' }], text: [] };
         fs.writeFileSync(path.join(dir, 'ours.theme.json'), JSON.stringify(child));
         const { theme, file } = resolveTheme(library, 'ours.theme.json', dir);
         expect(theme.id).toBe('ours');
         expect(file).toBe(path.join(dir, 'ours.theme.json'));
         const base = themeBase(theme, library, [dir])!;
-        expect(base.id).toBe('coral-dot');
-        expect(tokensFor(theme, new Set(), { base }).tokens.colors).toMatchObject({ accent: '#00AAFF', ink: '#16161C' });
+        expect(base.id).toBe('engraving');
+        expect(tokensFor(theme, new Set(), { base }).tokens.colors).toMatchObject({ accent: '#00AAFF', ink: '#1D4A3C' });
         expect(() => themeBase({ ...child, extends: 'nowhere' }, library, [dir])).toThrow(/neither beside it nor built in/);
         expect(() => resolveTheme(library, 'nope', dir)).toThrow(/No theme "nope"/);
     });
 
     it('writes THEME.md with the guide, every colour and text style and their usage, fonts, motion and avoid', () => {
         const theme: Theme = {
-            ...library.find((t) => t.id === 'green-chalkboard')!,
+            ...library.find((t) => t.id === 'chalkboard')!,
             guide: '## Intent\nChalk, one line at a time.',
             rules: [{ kind: 'maxPerFrame', color: 'accent', max: 1 }, { kind: 'textLength', style: 'title', maxWords: 5 }],
         };
         const md = themeGuide(theme, compileTheme(theme), sourceOf(theme));
-        expect(md).toMatch(/^# Green Chalkboard\n/);
-        expect(md).toContain('Theme `green-chalkboard`, revision 1.');
+        expect(md).toMatch(/^# Chalkboard\n/);
+        expect(md).toContain('Theme `chalkboard`, revision 1.');
         expect(md).toContain('## Intent\nChalk, one line at a time.');
-        expect(md).toContain('| `background` | #2B3B33 | Scene ground, with a fine grain over it. |');
-        expect(md).toMatch(/\| `title` \| Nunito \| \d+ \| \d+ \| `ink` \|/);
-        expect(md).toContain('`series-1` to `series-3` are `primary`, `secondary`, `accent`');
+        expect(md).toMatch(/\| `background` \| #264238 \| .+ \|/);
+        expect(md).toMatch(/\| `solid` \| .+ \| .*sphere3d.* \|/);
+        expect(md).toContain('## Finishes');
+        expect(md).toMatch(/\| `title` \| Caveat Brush \| \d+ \| \d+ \| `ink` \|/);
+        expect(md).toContain('`series-1` to `series-');
         expect(md).toContain('## Motion');
         expect(md).toContain('## Avoid');
         expect(md).toContain('- At most 1 visible node paints with `accent` in any frame.');

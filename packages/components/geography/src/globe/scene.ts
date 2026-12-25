@@ -1,10 +1,17 @@
 import {
+    FINISH_PARAMS,
+    Mat,
     Paint3D,
     Solid,
     Types,
+    finishMaterial,
+    finishUniforms,
+    finishWgsl,
+    PLAIN_FINISH,
     themeColor,
     type Graphics3D,
     type FillResolved,
+    type FinishResolved,
     type Loader,
     type Material3D,
     type Quaternion,
@@ -13,6 +20,7 @@ import {
     type Values,
     // Named so the emitted types reach these through the sdk, not core.
     type Fill as _Fill,
+    type Finish as _Finish,
     type Stroke as _Stroke,
 } from "@motionscript/sdk"
 import { snapValue } from "@motionscript/sdk/component"
@@ -52,6 +60,8 @@ export const globeState = {
     highlightFill: Types.fill(themeColor("accent", "#e4572e")),
     /** `lit` shades the ball under a light; `flat` shows every colour exactly as set. */
     shading: geoChoice(["flat", "lit"], "flat"),
+    /** What the sea, land and highlights are laid on in, in place of `shading`. A globe painted with a picture keeps it. */
+    finish: Types.finish,
     /** `shown` sees through a translucent ocean to the far side, a glass globe. */
     farSide: geoChoice(["hidden", "shown"], "hidden"),
 }
@@ -81,6 +91,8 @@ export interface GlobeView {
     readonly unit: number
     /** How far inside the surface the horizon's depth-only sphere sits, and how far above it the lines run. */
     readonly gap: number
+    /** The picture's height in px, where the globe is a picture of its own. */
+    readonly stage?: number
 }
 
 interface Kept {
@@ -181,6 +193,51 @@ function drawLines(
     })
 }
 
+const finishedMaps = new Map<string, string>()
+
+/** The painted map laid on in a finish. The sea is told from the land by its colour, and stands in more shade: in some finishes only that tells them apart. */
+function finishedMap(finish: Pick<FinishResolved, "source">): string {
+    let program = finishedMaps.get(finish.source)
+    if (!program) {
+        program = `struct Params { sea: vec4f, ${FINISH_PARAMS} }\n${finishWgsl(finish)}
+fn shade(in: SurfaceIn) -> vec4f {
+  // A picture painted by the renderer lies the other way up from a mesh's own.
+  let c = sample_map(vec2f(in.uv.x, 1.0 - in.uv.y));
+  let wet = u.sea.a * (1.0 - smoothstep(0.02, 0.08, distance(to_srgb(c.rgb), u.sea.rgb)));
+  let o = finished(c.rgb, normalize(in.normal), wet * 0.55, in);
+  return vec4f(o.rgb, o.a * c.a);
+}`
+        finishedMaps.set(finish.source, program)
+    }
+    return program
+}
+
+const PICTURES: ReadonlySet<string> = new Set(["image", "video", "shader", "canvas3D"])
+
+/** The finish a globe is laid on in: none over a picture of the world. */
+export function globeFinish(s: GlobeValues): FinishResolved | null {
+    const pictured = [s.fill, s.land, s.highlightFill].some((fill) => (fill as readonly FillResolved[]).some((layer) => PICTURES.has(layer.type)))
+    return pictured ? null : (s.finish ?? null)
+}
+
+/** What the sphere is made of: its map in the finish, or shaded as `shading` says. */
+export function globeSurface(s: GlobeValues, view: GlobeView, map: SurfaceTexture3D): Material3D {
+    const finish = globeFinish(s)
+    if (finish) {
+        const top = covers(s.fill) ? s.fill[s.fill.length - 1] : undefined
+        const [r, g, b] = top?.type === "solid" ? top.color : [0, 0, 0]
+        const shader = (laid: Pick<FinishResolved, "source">) => Mat.shader(finishedMap(laid), {
+            uniforms: { ...finishUniforms(finish), ...(view.stage && { fxStage: view.stage }), sea: [r, g, b, top?.type === "solid" ? 1 : 0] },
+            textures: { map },
+            toneMapped: false,
+        })
+        return { ...shader(finish), fallback: shader(PLAIN_FINISH) }
+    }
+    return s.shading === "flat"
+        ? { shading: "unlit", fill: map, toneMapped: false }
+        : { fill: map, roughness: 0.85 }
+}
+
 /** The globe drawn into `g3` in its own space, or nothing while its data loads. */
 export function drawGlobe(g3: Graphics3D, s: GlobeValues, view: GlobeView): void {
     const own = keptBy(s)
@@ -188,13 +245,10 @@ export function drawGlobe(g3: Graphics3D, s: GlobeValues, view: GlobeView): void
     if (!land) return
     const highlight = s.highlight.length > 0 ? outlinesOf(s.highlight, "outline", s.detail, own) : null
     const turn = globeTurn(s.longitude, s.latitude)
-    const flat = s.shading === "flat"
     const glass = s.farSide === "shown"
     const solid = covers(s.fill)
     const map = mapOf(s, view, land, highlight, own)
-    const surface: Material3D = flat
-        ? { shading: "unlit", fill: map, toneMapped: false }
-        : { fill: map, roughness: 0.85 }
+    const surface = globeSurface(s, view, map)
     const segments = [360, 180] as const
     const blended = !solid
     g3.mesh(
@@ -206,6 +260,12 @@ export function drawGlobe(g3: Graphics3D, s: GlobeValues, view: GlobeView): void
         } as Material3D,
         { quaternion: turn, renderOrder: 1 },
     )
+    // A globe that is its own picture has a rim, its stroke.
+    const finish = view.stage ? null : globeFinish(s)
+    if (finish && finish.outline > 0 && solid) {
+        const [, outline] = finishMaterial({ color: [0, 0, 0, 1], finish })
+        g3.mesh(Solid.sphere({ radius: view.radius, segments }), outline, { renderOrder: 0, shadow: false })
+    }
     if (blended && !glass) {
         // Depth only: hides the far side's lines behind an ocean that shows the background.
         g3.mesh(

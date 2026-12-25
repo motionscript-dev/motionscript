@@ -108,6 +108,10 @@ centre figures) in `figure`; a field the chart sets itself (size, weight, paint)
 literal: an inside label's ink (black or white for contrast on its wedge or bar), a line chart's region (it follows
 `valueText`), and every preset (a preset is a chosen look, so it overrides the theme).
 
+`finish` lays the bars, slices, rings and areas on in a theme's finish (hatching, wash, print dots). It outlines a bar, slice
+or ring in the finish's ink unless `barStroke` does, and prints a figure inside one in ink cleared with paper. Lines, dots,
+the plot, the legend and the axes stay flat.
+
 A chart takes only the fields it draws. A style is a partial laid over the chart's
 previous style, and a key the chart does not have is dropped, so one style dresses
 every chart in the family.

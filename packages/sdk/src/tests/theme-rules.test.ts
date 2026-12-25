@@ -90,6 +90,16 @@ describe("checkThemeRules", () => {
         expect(result.issues[0].fix).toMatch(/^Set it in "paper" \(\d+\.\d:1 on this ground\)/);
     });
 
+    it("contrast: a text fading in is read once it is in, and one held faint is reported", () => {
+        const fading = (opacities: number[]) => checkThemeRules({
+            theme: withRules({ kind: "contrast", text: ["body"], min: 4.5 }),
+            nodes: [{ ref: "t", text: "Hello", variant: "body" }],
+            frames: opacities.map((opacity, frame) => ({ frame, width: 100, height: 100, nodes: [{ ref: "t", bounds: { x: 10, y: 10, width: 30, height: 10 }, opacity }] })),
+        }).issues;
+        expect(fading([0.1, 0.4, 1])).toEqual([]);
+        expect(fading([0.1, 0.2, 0.2])).toHaveLength(1);
+    });
+
     it("contrast: the ground is the scene's when nothing is under the text, and the text's own fill wins over its style", () => {
         const { issues } = checkThemeRules({
             theme: withRules({ kind: "contrast", text: ["label"], min: 3 }),

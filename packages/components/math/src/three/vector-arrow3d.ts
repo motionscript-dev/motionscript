@@ -1,8 +1,8 @@
 import {
     component3d,
+    Solid,
     Graphics3D,
     lerpVector3,
-    Material,
     resolveVector3,
     Types,
     type NodeOf,
@@ -21,8 +21,12 @@ import {
     type NormalizedColor as _NormalizedColor,
     type Shading3D as _Shading3D,
     type Texture3D as _Texture3D,
+    type Finish as _Finish,
+    type FinishResolved as _FinishResolved,
+    type MaterialLayer3D as _MaterialLayer3D,
+    type StageShader3D as _StageShader3D,
 } from "@motionscript/sdk";
-import { meshEntries } from "./entries";
+import { drawPart, meshEntries } from "./entries";
 import { aim, graphEntry, graphOf } from "./space";
 
 function point(initial: Vector3) {
@@ -63,7 +67,6 @@ function drawArrow(s: Values<typeof state>): Graphics3D {
     const length = Math.hypot(along.x, along.y, along.z);
     if (!(length > 0)) return g3;
 
-    const paint = Material.shorthand(s);
     const quaternion = aim(along);
     const tipLength = s.tip ? Math.min(thickness * 8, length) : 0;
     const shaft = length - tipLength;
@@ -72,9 +75,9 @@ function drawArrow(s: Values<typeof state>): Graphics3D {
         y: from.y + (along.y * distance) / length,
         z: from.z + (along.z * distance) / length,
     });
-    if (shaft > 0) g3.cylinder({ ...paint, radius: thickness, height: shaft, segments: [12, 1], position: at(shaft / 2), quaternion });
+    if (shaft > 0) drawPart(g3, s, Solid.cylinder({ radius: thickness, height: shaft, segments: [12, 1] }), { position: at(shaft / 2), quaternion });
     if (tipLength > 0) {
-        g3.cone({ ...paint, radius: thickness * 2.8, height: tipLength, segments: [20, 1], position: at(shaft + tipLength / 2), quaternion });
+        drawPart(g3, s, Solid.cone({ radius: thickness * 2.8, height: tipLength, segments: [20, 1] }), { position: at(shaft + tipLength / 2), quaternion });
     }
     return g3;
 }

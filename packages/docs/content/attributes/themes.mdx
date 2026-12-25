@@ -1,0 +1,75 @@
+---
+sidebar_position: 12
+---
+
+# Themes and styles
+
+A theme is one JSON file that holds a whole look: colours, text styles, finishes, styles for shapes and 3D, motion, and a guide that explains them. A document written on its names changes look when the theme does.
+
+```ts
+Text({ variant: 'title', text: 'The pawn moves first' })
+Rect({ variant: 'panel', width: 600, height: 300 })
+Canvas3D({ variant: 'stage', width: 900, height: 900 }, [
+  Sphere3D({ variant: 'solid', fill: 'accent' }),
+])
+```
+
+## Styles
+
+`variant` on a node takes one of the theme's styles, as it takes a text style on a `Text`. A style is a set of props that lie under the node's own: what you set always wins. A node takes only the props it has, so one style serves a bar chart, a globe and a rectangle.
+
+Every built-in theme has the same six, so a document takes any of them:
+
+| Style | For |
+|---|---|
+| `shape` | Every filled shape and every chart |
+| `panel` | A ground for text |
+| `line` | Arrows, plots, rules and leaders |
+| `highlight` | The one shape a scene is about |
+| `stage` | Every 3D stage: its lens, lights and shadow |
+| `solid` | Every 3D object: meshes, molecules, globes |
+
+A theme may add its own. `"none"` marks a node that is meant to have no style.
+
+## The built-in themes
+
+`@motionscript/sdk` ships six: **Printed Atlas**, **Drafting Table**, **Chalkboard**, **Engraving**, **Woodblock** and **Field Notebook**. Each comes with a picture sheet and five plates: finished scenes of an object, a place, some data, a diagram and a motion.
+
+```ts
+import engraving from '@motionscript/sdk/themes/engraving.theme.json' with { type: 'json' };
+import { compileTheme } from '@motionscript/sdk/theme';
+
+export default createProject({
+  theme: compileTheme(engraving),
+  // …
+});
+```
+
+With the command line, `motionscript themes` lists them with their pictures, `motionscript init --theme engraving` starts a project in one, and `motionscript check` reports what leaves the look.
+
+## A theme of your own
+
+Start from a built-in theme with `extends` and change what you need. The format's JSON Schema is `@motionscript/sdk/theme/schema.json`.
+
+```json
+{
+    "format": 1,
+    "id": "harbour",
+    "name": "Harbour",
+    "extends": "engraving",
+    "colors": [{ "id": "ink", "name": "Ink", "value": "#14304A" }],
+    "text": [],
+    "finishes": [{ "id": "swell", "name": "Swell", "file": "finishes/swell.wgsl", "ink": "ink", "paper": "background" }],
+    "styles": [{ "id": "shape", "name": "Shape", "props": { "fill": "primary", "finish": "swell", "cornerRadius": 12 } }],
+    "components": { "barChart": "shape" },
+    "rules": [{ "kind": "namedStyles" }]
+}
+```
+
+- `finishes` name the [finishes](./finishes). `file` is read by the command line; anywhere else, put the WGSL in `source`.
+- `styles` hold `props`, and `types` for what one node type alone gets.
+- `components` says which style each node type starts in.
+- `plates` name finished scenes, kept beside the file in `<id>/<plate>.json`.
+- The rule `namedStyles` warns about a shape or solid with no style, and about corners, line weights, shadows, finishes and materials set by hand over one.
+
+`motionscript themes sheet harbour.theme.json` draws its picture sheet.

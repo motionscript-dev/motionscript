@@ -1,5 +1,6 @@
 import { resolveColors } from "./colors";
 import { mergeTheme } from "./merge";
+import { paintColor } from "./paint";
 import { slugPattern } from "./slug";
 import {
     THEME_ASSET_KINDS,
@@ -68,7 +69,7 @@ function shapeIssues(theme: Theme, prefix: string, error: Report, warn: Report):
     if (typeof theme.name !== "string" || theme.name === "") error(at("name"), "A theme needs a `name`.");
     if (theme.revision !== undefined && !(Number.isInteger(theme.revision) && theme.revision >= 0)) error(at("revision"), "`revision` is a whole number.");
 
-    const list = (key: "colors" | "fonts" | "text" | "assets", required: boolean) => {
+    const list = (key: "colors" | "fonts" | "text" | "finishes" | "styles" | "plates" | "assets", required: boolean) => {
         const value = theme[key] as unknown;
         if (value === undefined) {
             if (required) fatal(at(key), `A theme needs \`${key}\`, a list.`);
@@ -86,6 +87,9 @@ function shapeIssues(theme: Theme, prefix: string, error: Report, warn: Report):
     list("colors", true);
     list("fonts", false);
     list("text", true);
+    list("finishes", false);
+    list("styles", false);
+    list("plates", false);
     list("assets", false);
     for (const key of ["tags", "roles", "motion", "components"] as const) {
         if (theme[key] !== undefined && !isObject(theme[key])) fatal(at(key), `\`${key}\` is an object.`);
@@ -101,6 +105,8 @@ function referenceIssues(theme: Theme, error: Report, warn: Report): void {
     const colorIds = new Set(theme.colors.map((c) => c.id));
     const fontIds = new Set((theme.fonts ?? []).map((f) => f.id));
     const textIds = new Set(theme.text.map((t) => t.id));
+    const finishIds = new Set((theme.finishes ?? []).map((f) => f.id));
+    const styleIds = new Set((theme.styles ?? []).map((s) => s.id));
     const assetIds = new Set((theme.assets ?? []).map((a) => a.id));
 
     theme.colors.forEach((color, i) => {
@@ -124,6 +130,28 @@ function referenceIssues(theme: Theme, error: Report, warn: Report): void {
         const own = style as Record<string, unknown>;
         if ("fontFamily" in own) error(`text[${i}].fontFamily`, "A text style names its font by `font` (a font id), not `fontFamily`.");
         if ("fill" in own) error(`text[${i}].fill`, "A text style names its colour by `color` (a colour id), not `fill`.");
+    });
+
+    (theme.finishes ?? []).forEach((finish, i) => {
+        if (typeof finish.source !== "string" || !/\bfn\s+finish\s*\(/.test(finish.source)) error(`finishes[${i}].source`, `The finish "${finish.id}" needs its WGSL \`source\`, defining \`fn finish(f: Finish) -> vec4f\`.`);
+        for (const key of ["size", "strength", "light", "outline"] as const) if (finish[key] !== undefined && !isNumber(finish[key])) error(`finishes[${i}].${key}`, `\`${key}\` is a number.`);
+        for (const key of ["ink", "paper"] as const) {
+            const value = finish[key];
+            if (typeof value === "string" && !colorIds.has(value) && !paintColor(value, {})) error(`finishes[${i}].${key}`, `"${value}" is neither in \`colors\` nor a colour.`);
+        }
+    });
+
+    (theme.styles ?? []).forEach((style, i) => {
+        if (typeof style.name !== "string") error(`styles[${i}].name`, `"${style.id}" needs a \`name\`.`);
+        if (!isObject(style.props)) return error(`styles[${i}].props`, `The style "${style.id}" needs \`props\`: what a node naming it takes.`);
+        if (style.types !== undefined && !isObject(style.types)) return error(`styles[${i}].types`, "`types` is an object of props by node type.");
+        const bags: [string, unknown][] = [[`styles[${i}].props`, style.props], ...Object.entries(style.types ?? {}).map(([type, props]): [string, unknown] => [`styles[${i}].types.${type}`, props])];
+        for (const [at, props] of bags) {
+            if (!isObject(props)) { error(at, "Props are an object."); continue; }
+            const finish = isObject(props.finish) ? props.finish.name : props.finish;
+            if (typeof finish === "string" && finish !== "none" && !finishIds.has(finish)) error(`${at}.finish`, `"${finish}" is not in \`finishes\`.`);
+            if (props.variant !== undefined) error(`${at}.variant`, "A style builds on no other style.");
+        }
     });
 
     for (const [role, value] of Object.entries(theme.roles ?? {})) {
@@ -150,7 +178,7 @@ function referenceIssues(theme: Theme, error: Report, warn: Report): void {
     for (const [type, style] of Object.entries(theme.components ?? {})) {
         if (type.trim() === "") error("components", "A component type is a non-empty key, such as \"charts.bar\".");
         if (typeof style !== "string" || style.trim() === "") error(`components.${type}`, `The default style for "${type}" is a saved style's id, a non-empty string.`);
-        else if (!slugPattern.test(style)) warn(`components.${type}`, `"${style}" is not a lowercase slug (such as "minimal-bars").`);
+        else if (!styleIds.has(style) && !slugPattern.test(style)) warn(`components.${type}`, `"${style}" is not a lowercase slug (such as "minimal-bars").`);
     }
 
     (theme.rules ?? []).forEach((rule, i) => ruleIssues(rule, `rules[${i}]`, { colorIds, textIds }, error, warn));
@@ -183,6 +211,7 @@ function ruleIssues(rule: ThemeRule, path: string, ids: { colorIds: Set<string>;
             number("min", rule.min);
             break;
         case "safeArea": number("inset", rule.inset); break;
+        case "namedStyles": break;
         case "textLength": text("style", rule.style); number("maxWords", rule.maxWords); break;
     }
 }

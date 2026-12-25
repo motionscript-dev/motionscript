@@ -7,6 +7,7 @@ const RULE_TEXT: { [K in ThemeRuleKind]: (rule: Extract<ThemeRule, { kind: K }>)
     contrast: (r) => `Text in ${r.text.map((t) => `\`${t}\``).join(", ")} reaches a contrast of ${r.min}:1 against its ground.`,
     safeArea: (r) => `Text and the accent stay ${Math.round(r.inset * 100)}% of the frame inside its edges.`,
     textLength: (r) => `A \`${r.style}\` text has at most ${r.maxWords} words.`,
+    namedStyles: () => "Every shape, stage and solid takes a theme style by `variant` (`none` when it is meant to have no style), and leaves its corners, line weights, shadows, finish, lights and materials to it.",
 };
 
 /** A rule as one sentence (Markdown, ids in backticks); `undefined` for a kind this format does not know. */

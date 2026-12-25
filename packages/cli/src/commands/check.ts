@@ -71,7 +71,9 @@ export async function checkDocument(session: EngineSession, options: { layout?: 
         }
     }
     if (themed.found && rules.size > 0 && document !== undefined && issues.every((i) => i.severity !== 'error')) {
-        issues.push(...themeRuleIssues(document, themed.found.theme, themed.found.base, sample));
+        const styled = rules.has('namedStyles') ? await styledTypes(document, engine) : undefined;
+        issues.push(...await unreachedStyles(clipsOf(document), new Set(opened.components.keys.values()), themed.found, engine));
+        issues.push(...themeRuleIssues(document, themed.found.theme, themed.found.base, sample, styled));
     }
     if (options.motion && document !== undefined && issues.every((i) => i.severity !== 'error')) {
         try {
@@ -110,7 +112,8 @@ export function formatCheck(name: string, result: CheckResult): string {
 }
 
 function fixFor(message: string): { fix?: string } {
-    if (/node type .* not registered|unknown node type/i.test(message)) return { fix: '`motionscript nodes` lists every type this project can name.' };
+    if (/node type .* not registered|unknown node type/i.test(message)) return { fix: '`motionscript nodes` lists every type this project can name. A component is found in components/ beside the document.' };
+    if (message === 'commands must be an array.') return { fix: 'Add `"commands": []`; a clip where nothing moves can be a `still` instead.' };
     if (/command/i.test(message) && /not registered|unknown|does not take|cannot/i.test(message)) return { fix: '`motionscript nodes <type>` lists the commands a type takes and their arguments.' };
     return {};
 }
@@ -381,6 +384,43 @@ function documentTheme(document: unknown, projectRoot: string): { found?: { them
         issues.push({ severity: 'warning', path: 'themeSource.revision', message: `The theme "${theme.id}" is at revision ${theme.revision}; this document was compiled from revision ${source.revision}.`, fix: 'Recompile the theme into the document to take its changes.' });
     }
     return { found: { theme, base }, issues };
+}
+
+/** Types that show something of their own rather than a look of the theme's. */
+const OWN_LOOK = new Set(['canvas2d', 'text', 'image', 'video', 'svg']);
+
+/** The document's node types a theme's styles are for: those that take a finish, and 3D stages. */
+async function styledTypes(document: unknown, engine: MotionScriptServerEngine): Promise<Set<string>> {
+    const styled = new Set<string>();
+    const types = new Set(clipsOf(document).flatMap((clip) => clip.nodes.map((node) => node.type ?? '')));
+    await Promise.all([...types].filter((type) => type && !OWN_LOOK.has(type)).map(async (type) => {
+        const properties = (await engine.nodeType(type))?.properties;
+        if (properties && ('finish' in properties || type === 'canvas3d')) styled.add(type);
+    }));
+    return styled;
+}
+
+/** A component wearing a style whose finish it has no prop for: it would be the one thing drawn flat. */
+async function unreachedStyles(clips: readonly Clip[], components: ReadonlySet<string>, { theme, base }: { theme: Theme; base?: Theme }, engine: MotionScriptServerEngine): Promise<CheckIssue[]> {
+    const styles = new Map([...(base?.styles ?? []), ...(theme.styles ?? [])].map((style) => [style.id, style]));
+    const issues: CheckIssue[] = [];
+    const told = new Set<string>();
+    for (const clip of clips) {
+        for (const [i, node] of clip.nodes.entries()) {
+            const type = node.type ?? '';
+            const style = styles.get(String(node.props?.variant));
+            if (!style || !components.has(type) || told.has(type)) continue;
+            if ((style.types?.[type]?.finish ?? style.props?.finish) === undefined || 'finish' in ((await engine.nodeType(type))?.properties ?? {})) continue;
+            told.add(type);
+            issues.push({
+                severity: 'warning',
+                path: `${clip.at ? `${clip.at}.` : ''}nodes[${i}]`,
+                message: `The style "${style.id}" gives "${type}" a finish, but the component has no \`finish\`, so it is drawn flat.`,
+                fix: 'Add `finish: Types.finish()` to its state and hand it on: `finish: () => state.finish` on each mesh, or `Paint.state` with `Paint.draw` in 2D.',
+            });
+        }
+    }
+    return issues;
 }
 
 /** Each file the theme's assets name that `init` would have copied into public/ and that is not there. */

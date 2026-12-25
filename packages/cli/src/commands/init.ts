@@ -12,7 +12,7 @@ import { cacheFamilies, copyFamily } from '../font-cache.js';
 import { DEFAULT_DOCUMENT } from '../project.js';
 import type { Theme, ThemeSource, ThemeTokens } from '@motionscript/sdk/theme';
 import { mergeTheme } from '@motionscript/sdk/theme';
-import { baseOf, compile, copyThemeAssets, loadThemes, pickAuto, PROJECT_THEMES, readRecent, recordPick, resolveTheme, sourceOf, themeGuide, tokensFor } from '../themes.js';
+import { baseOf, compile, copyThemeAssets, copyThemeFiles, loadThemes, pickAuto, PROJECT_THEMES, readRecent, recordPick, resolveTheme, sourceOf, themeFiles, themeGuide, tokensFor } from '../themes.js';
 import { cliVersion, THEMES_DIR } from '../paths.js';
 
 /** The starter scene; with a theme, its colours and type are the theme's tokens and presets instead of literals. */
@@ -89,7 +89,13 @@ export async function init(ctx: Context): Promise<Outcome> {
         // A theme from a file travels with the project (with a base from a file), so `check` can still read it; a
         // built-in is found by id.
         for (const own of themed.files) write(path.join(dir, PROJECT_THEMES, `${own.id}.theme.json`), `${JSON.stringify(own, null, 2)}\n`);
-        write(path.join(dir, 'THEME.md'), themeGuide(themed.merged, themed.tokens, themed.source));
+        written.push(...copyThemeFiles(themed.merged, themed.dir, dir));
+        const { sheet, plates } = themeFiles(themed.merged, path.join(dir, PROJECT_THEMES));
+        const local = (file: string | undefined) => file && path.relative(dir, file).split(path.sep).join('/');
+        write(path.join(dir, 'THEME.md'), themeGuide(themed.merged, themed.tokens, themed.source, {
+            sheet: local(sheet),
+            plates: plates.map((plate) => ({ ...plate, document: local(plate.document), picture: local(plate.picture) })),
+        }));
     }
     if (themed) {
         for (const asset of themed.assets) {
@@ -140,7 +146,7 @@ export async function init(ctx: Context): Promise<Outcome> {
             ...(themed ? [`  in the theme ${themed.theme.name} (${themed.theme.id})${themed.fallbacks.length ? `; ${themed.fallbacks.map((f) => `${f.family} set in ${f.used}`).join(', ')} until \`motionscript fonts add\` can fetch it` : ''}`] : []),
             ...written.map((f) => `  ${f}`),
             '',
-            themed ? 'Next: read THEME.md, edit video.json, then `motionscript check` and `motionscript still --at 1s`.' : 'Next: edit video.json, then `motionscript check` and `motionscript still --at 1s`.',
+            themed ? 'Next: read THEME.md and look at the pictures it names, copy the closest plate into video.json, then `motionscript check` and `motionscript still --at 1s`.' : 'Next: edit video.json, then `motionscript check` and `motionscript still --at 1s`.',
         ].join('\n'),
     };
 }
@@ -154,6 +160,8 @@ async function themeProject(ctx: Context, publicDir: string): Promise<{
     theme: Theme;
     merged: Theme;
     files: Theme[];
+    /** The folder the theme file is in. */
+    dir: string;
     tokens: ThemeTokens;
     source: ThemeSource;
     fonts: string[];
@@ -180,7 +188,7 @@ async function themeProject(ctx: Context, publicDir: string): Promise<{
     const baseDir = base && !library.includes(base) ? themeDir : THEMES_DIR;
     const own = new Set((theme.assets ?? []).map((a) => a.id));
     const assets = copyThemeAssets(merged, (id) => (own.has(id) ? themeDir : baseDir), publicDir);
-    return { theme, merged, files, tokens, source: sourceOf(merged), fonts: cached.map((c) => c.family), fallbacks, assets };
+    return { theme, merged, files, dir: themeDir, tokens, source: sourceOf(merged), fonts: cached.map((c) => c.family), fallbacks, assets };
 }
 
 /**

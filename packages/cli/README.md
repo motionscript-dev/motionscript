@@ -34,7 +34,7 @@ missing it says so and exits with 0. `motionscript --help` lists every command a
 | `compare [file] --reference <photo>` | The photo, the 3D stage's render, and the model's outline over the photo, cut to the subject (`--region all`, or `x,y,width,height` in the photo's pixels for a closer look). `--camera <file>` takes what `camera` wrote (or a stage's props as JSON); without it the stage's own camera is used. When that file names its photos' `file` and `mask` or `outline`, `--reference` can be left out: every photo gets a sheet and all of them one list of changes; `--photo <name,name>` picks some. `--mask <picture>` (the subject white on black, or cut out; or a `.json` with it traced in the photo's pixels, `{ "outline": [[[412, 288], [640, 290], …]] }`) adds a fourth panel, the overlap score (intersection over union) and what to change about the model, biggest first: the node, the step or sculpture edit, how far and which way, with its number on the sheet. Where something else stands in front of the subject, a photo's `hidden` (closed lines in its pixels, or `[x, y, width, height]`; also beside `outline` in the `--mask` file) says so, and nothing is judged there. What is off about all of the model (too high, too large, turned) comes before its parts (`whole`), and a part or a hole the model lacks is said to be missing (`lacks`). A camera that `camera` solved stays where its marks put it. One written by hand is first moved a little to where the model fits best, and the answer says how much and the overlap before and after (`--no-fit` leaves it); a model that is wrong as a whole can hide in that. `--stage`, `--component`, `--at`, `--node`, `--hide`, `--backdrop` and `--scale` as for `review`; the answer says which frame, time and track that was. `--out` is a folder (default `out/compare`), with a sheet named like each photo; `--cols` sets the panels per row. |
 | `form --camera <file>` | Finds a thing's form in 2 to 6 photos of it. `--camera` is what `camera` wrote, its photos with their `file`, their `outline` (or `mask`) and their `hidden`. What two photos or more show 15 to 30 degrees apart is measured; what is seen without being measured takes its form from light, outlines and what is around it; what no photo shows is guessed. The answer gives the share of each, the error against each outline, how far the cameras were corrected, and where another photo would bring most. Photos further than 48 degrees apart can't be compared: it says so and gives the body their outlines allow. Where all photos were taken from about one side, how deep it is stays open: without `--start` it is held to about its width, and the answer says so (`depthOpen`). It suits uneven surfaces with a grain, such as skin, bark and stone, best with `--start`; flat faces, clean curves and gloss it dents, so model those by hand. `--start <component or file.glb>` begins with a form of yours in the cameras' units, of closed parts: it is moved to the outlines, yields where photos measure and stays as you made it where they don't. `--body` stops at the body. `--detail x0,y0,z0,x1,y1,z1` is a box around one part, such as a head, given by two opposite corners in the cameras' units: it gets finer relief and half as many triangles again as the whole has, in the same closed form, without a seam. It writes `public/forms/<name>.glb` (`--triangles`, 150,000, with UVs and a normal picture for finer relief), `<name>.form.camera.json` beside the input, with the corrected cameras and outlines that `compare` and `wrap` need from then on, and a sheet (`--out`, default `out/form/<name>.png`) with photo, form, and in colour what is measured, only seen and guessed. Four photos of 3000 px take about 5 minutes and up to 2.5 GB, the body half a minute; progress goes to stderr. `--photo`, `--name` and `--scale` as for `compare`. |
 | `wrap [file] --camera <file>` | Lays photos on the finished model: a component, a solid, a sculpture or a model file. `--camera` is what `camera` wrote, its photos with their `file`, their `mask` or `outline`, and their `hidden` (whatever stands in front of the subject and isn't named there lands on the model). Every spot takes its colour from the photos that see it, by how straight and how sharp, with a soft change between them and differences in brightness and tint evened out, also along the edge of what is `hidden`. Where photos disagree the answer says whether one is only darker there (shade: nothing to do) or shows something else, and on which parts. What no photo shows is made up from what is around it, and the answer says how much that is. The light the photos were taken in is taken out as far as the form explains it, which is about half of what is uneven; shine and small shadows stay. `--light 0` leaves it in, `--light 1` takes it out even where the form explains little. How bright a thing is by itself no photo says, so the model is made as bright in the light of its stage as in the photos: `brightness` in the printed lines, to change in another light. With `--component` that is the light the command shows a component in, without it the document's; a stage over twice as dim as the photos changes nothing. Of a document with several shots it takes the one whose last frame lights the model nearest as the photos do, and says which; `--at` names another moment. A part keeps its own roughness, `maps` (without their colour), `relief` and `emission`, and a part of `parts` that says no maps of its own goes without the whole model's (nails need not wrinkle as the skin does), and the answer names what cannot go under photos (`coat`, `sheen`, `subsurface`, …). What lets light through or is so smooth that it mirrors (`roughness` under 0.15) is left as it is, since a photo of it shows the room; `--only` and `--skip` name parts or nodes. `--relief <height>` lets light spots stand out over dark ones by that much, for bark, stone or plaster. It writes `public/wraps/<name>/color.jpg` (up to `--size`, 4096) and `map.png` and prints the lines that show them (`Mat.wrapped`), or, for a `.glb` with UVs in which every spot has its own place, a copy of the file with the picture in it. The sheet (`--out`, default `out/wrap/<name>.png`) shows two photos, the model from there, the side the photos show least, and in pink what is made up. Photos and cameras are not needed afterwards. `--photo`, `--stage`, `--component`, `--at`, `--node`, `--hide`, `--backdrop` and `--scale` as for `compare`. |
-| `themes [id]` | The built-in themes, `--tag` filtering by mood, energy or use (`calm`, `punchy`, `finance`, …); with an id, the theme file whole. `themes import <file>` writes a `.theme.json` (`<id>.theme.json` here, or `--out`; `--name` renames it, `--force` replaces a file) from W3C DTCG tokens, Figma variables (the REST API's local variables, or a plugin export of the same) or a design-system `tokens.json`, the format detected unless `--from dtcg\|figma\|design-system` says it. `themes export <id\|path> --to dtcg\|figma\|design-system\|sheet\|frame` writes the theme in that format (`--out <file\|dir>`, `--out -` to print it): `sheet` is a printable one-page HTML theme sheet, `frame` a HyperFrames-style `frame.md`. |
+| `themes [id]` | The built-in themes with their picture sheets, `--tag` filtering by mood, energy or use (`calm`, `finance`, …). With an id or a path: the guide and every name with its use (`--all`: the theme file whole; `--plate <plate>`: one of its finished scenes). `themes sheet <id\|path>` draws the picture sheet of any theme (`--out <file>`). `themes import <file>` writes a `.theme.json` (`<id>.theme.json` here, or `--out`; `--name` renames it, `--force` replaces a file) from W3C DTCG tokens, Figma variables (the REST API's local variables, or a plugin export of the same) or a design-system `tokens.json`, the format detected unless `--from dtcg\|figma\|design-system` says it. `themes export <id\|path> --to dtcg\|figma\|design-system\|sheet\|frame` writes the theme in that format (`--out <file\|dir>`, `--out -` to print it): `sheet` is a printable one-page HTML theme sheet, `frame` a HyperFrames-style `frame.md`. |
 | `fonts` | The font faces a render can use. `fonts add "<Family>"…` downloads a Google Fonts family, every weight and italic, into `public/fonts/`. |
 | `editors` | Editors registered on this machine, whether they run and can take a document, and the workspace each has open. Check this (or `doctor`) before building something meant for the app. |
 | `open [file]` | Hands the document to an editor, starting an installed one when none runs. The first time it imports a new project and records it in `.motionscript/editor.json` beside the document, one link per editor and workspace; after that it updates that project in place. `--into <projectId>` names the project to update (a document id works too), `--new` imports a copy. `--workspace <folder|id|name>` imports only into an editor that has that workspace open: a workspace folder is matched by the id in its `workspace.json`, anything else by id or name; another open workspace answers `WRONG_WORKSPACE` (with the `workspace` that is open) and imports nothing. It never imports a copy on its own: when the linked project is gone it answers `LINK_GONE` (with its `projectId`), and when the editor already has a project named like an unlinked document it answers `NOT_LINKED` (with the `candidates`); both import nothing, and `--into` or `--new` goes on. A project with `components/` opens only in an editor that imports them; another refuses it (`NOT_SUPPORTED`) and imports nothing. |
@@ -51,30 +51,37 @@ defines (its JSON Schema is `@motionscript/sdk/theme/schema.json`): colours and
 text styles, each with a note on its use, the fonts they are set in (with a
 fallback for each when it cannot be fetched), roles, motion (entrance,
 stagger, eases, overshoot), what breaks the look (`avoid`), rules and a guide.
-The built-in themes live in this package's `themes/`, and all of them name the
-same colours (`background`, `surface`, `ink`, `muted`, `primary`,
-`secondary`, `accent`, `rule`, plus `series-1` to `series-3`) and text styles
-(`title`, `heading`, `body`, `label`, `figure`, chosen with a text's
-`variant`; `default` is `body`), so a document that writes `"fill": "primary"`
-and `"variant": "title"` takes any of them.
+It also holds finishes (how a colour is laid on a shape or a solid) and styles
+(the props a node takes by `variant`: `shape`, `panel`, `line`, `highlight`,
+`stage`, `solid`).
+The built-in themes ship with `@motionscript/sdk`: Printed Atlas, Drafting
+Table, Chalkboard, Engraving, Woodblock and Field Notebook. All of them name
+the same colours (`background`, `surface`, `ink`, `muted`, `primary`,
+`secondary`, `accent`, `rule`, plus `series-1` to `series-3`), text styles
+(`title`, `heading`, `body`, `label`, `figure`; `default` is `body`) and node
+styles, so a document that writes `"fill": "primary"` and `"variant": "shape"`
+takes any of them.
 
-`init --theme` writes three things: the compiled colours and text styles into
-`video.json`'s `theme`, which is all a render reads; `themeSource` beside it
-(`{ id, revision }`), the theme it came from; and `THEME.md`, the theme as
-a reader needs it (guide, every colour and text style with its use, fonts,
-roles, motion, `avoid`, rules), which an agent reads before writing the
-document. A theme given by path is copied into the project's `themes/`, and one
-that `extends` another finds it beside it or among the built-ins. Its file
-assets are copied into `public/themes/<id>/` and listed in `THEME.md` with
-their kind, role and usage; its `components` (the saved style each component
-type starts in) are listed too, though the CLI has no style library to apply
-them. `check` warns on a colour written as hex in a themed document, since
-another theme leaves it as it is.
+`init --theme` writes the compiled theme into `video.json`'s `theme`, which is
+all a render reads; `themeSource` beside it (`{ id, revision }`), the theme it
+came from; `THEME.md`, the theme as a reader needs it (guide, plates, every
+style, finish, colour and text style with its use, fonts, motion, `avoid`,
+rules); and `themes/<id>/`, its picture sheet and its plates, finished scenes
+to look at and copy from. A plate names its theme without carrying it, and any
+command compiles it in: `still themes/engraving/data.json` renders with the
+project's fonts. A theme given by path is copied into the project's `themes/`,
+and one that `extends` another finds it beside it or among the built-ins. Its
+file assets are copied into `public/themes/<id>/` and listed in `THEME.md` with
+their kind, role and usage. A finish may name its WGSL by `file`, a path beside
+the theme.
+
+`themes sheet <id|path>` draws a theme's picture sheet: a frame that shows
+everything it names, then each of its plates. For a theme of your own it is
+written into `themes/<id>/` with a picture of each plate.
 
 A theme has one set of colours, with no light or dark modes: a video mixes
 light and dark grounds scene by scene, naming the colours it wants. A colour
-may alias another (`"{coral-500}"`, as `graphite` builds its roles over base
-greys). Its `rules` are warnings
+may alias another (`"{coral-500}"`). Its `rules` are warnings
 `check` gives, each with a fix, never a reason to refuse a render:
 `maxPerFrame` (no more than `max` visible nodes painting a colour in a sampled
 frame), `onlyFonts` (a `fontFamily` outside the theme's fonts), `noRawColors`
@@ -82,7 +89,9 @@ frame), `onlyFonts` (a `fontFamily` outside the theme's fonts), `noRawColors`
 fix, replacing the hex warning above), `contrast` (WCAG ratio of a text in the
 listed styles against the fills under it), `safeArea` (text or a
 node painted the `accent` role crossing the inset, replacing the 5% title-safe
-warning) and `textLength` (words per text in a style). The frame rules read the
+warning), `textLength` (words per text in a style) and `namedStyles` (a shape,
+stage, solid or chart with no style of the theme's, or with corners, line
+weights, shadows, a finish or materials set by hand over one). The frame rules read the
 frames `check` measures for its layout warnings, so `--no-layout` skips them. A
 rule kind this version does not know is skipped with a warning. The evaluation
 is `checkThemeRules` from `@motionscript/sdk/theme`. `init --theme` records each built-in pick in

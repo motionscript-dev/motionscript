@@ -22,6 +22,12 @@ export interface ThemeRuleNode {
     text?: string;
     /** Its text style (`variant`); none is the style `roles.text` names. */
     variant?: string;
+    /** Its node type, for `namedStyles`. */
+    type?: string;
+    /** Whether the theme's styles are for it: a shape, a stage, a solid or a component; not a text, a group or a sound. */
+    styled?: boolean;
+    /** Its props as written, for `namedStyles`. */
+    props?: Readonly<Record<string, unknown>>;
     /** A family set on the node itself. */
     fontFamily?: string;
     /** Its fill as written (a text's colour); a string colour only. */
@@ -93,6 +99,12 @@ interface Ctx {
     colors: Record<string, string>;
     report: (key: string, issue: Omit<ThemeRuleIssue, "severity" | "rule" | "ruleIndex">) => void;
 }
+
+/** Props that are the theme's to decide: a node setting one by hand has left the look. */
+const LOOK_KEYS = [
+    "cornerRadius", "cornerStyle", "shadow", "effects", "finish", "shading", "roughness", "metalness", "material", "surface",
+    "lights", "environment", "tone", "post",
+] as const;
 
 const FRAME_RULES = new Set<ThemeRuleKind>(["maxPerFrame", "contrast", "safeArea"]);
 const DEFAULT_TOLERANCE = 0.05;
@@ -201,8 +213,12 @@ const RULES: { [K in ThemeRuleKind]: (ctx: Ctx, rule: RuleOf<K>) => void } = {
 
     contrast(ctx, rule) {
         const styles = new Set(rule.text);
+        // A text is read once it is in: halfway through a fade it is meant to be faint.
+        const settled = new Map<string, number>();
+        for (const { nodes } of ctx.input.frames!) for (const { ref, opacity } of nodes) settled.set(ref, Math.max(settled.get(ref) ?? 0, opacity));
         for (const frame of ctx.input.frames!) {
             frame.nodes.forEach((drawn, i) => {
+                if (drawn.opacity < settled.get(drawn.ref)! - 0.01) return;
                 const node = ctx.nodes.get(drawn.ref);
                 if (node?.text === undefined || !visible(drawn, frame)) return;
                 const style = node.variant ?? ctx.theme.roles?.text;
@@ -257,6 +273,42 @@ const RULES: { [K in ThemeRuleKind]: (ctx: Ctx, rule: RuleOf<K>) => void } = {
         }
     },
 
+    namedStyles(ctx) {
+        const styles = new Map((ctx.theme.styles ?? []).map((s) => [s.id, s]));
+        if (styles.size === 0) return;
+        const weights = new Set(collectWeights([...styles.values()].map((s) => [s.props, s.types])));
+        const names = [...styles.keys()].map((id) => `"${id}"`).join(", ");
+        for (const node of ctx.input.nodes) {
+            if (!node.styled || node.variant === "none") continue;
+            const style = node.variant === undefined ? undefined : styles.get(node.variant);
+            if (!style) {
+                const start = node.type === undefined ? undefined : ctx.theme.components?.[node.type];
+                ctx.report(node.ref, {
+                    path: `${node.ref}.props.variant`,
+                    message: node.variant === undefined ? `${cap(label(ctx, node.ref))} names none of the theme's styles.` : `${cap(label(ctx, node.ref))} names the style "${node.variant}", which the theme has not.`,
+                    fix: start && styles.has(start) ? `Set "variant": "${start}".` : `Set "variant" to one of ${names}, or "none" for a node meant to have no style.`,
+                });
+                continue;
+            }
+            const own = { ...style.props, ...(node.type === undefined ? undefined : style.types?.[node.type]) };
+            const raw = LOOK_KEYS.filter((key) => node.props?.[key] !== undefined && JSON.stringify(node.props[key]) !== JSON.stringify(own[key]));
+            for (const weight of collectWeights(node.props?.stroke)) {
+                if (weight === 0 || weights.has(weight)) continue;
+                ctx.report(`${node.ref}\nweight`, {
+                    path: `${node.ref}.props.stroke`,
+                    message: `${cap(label(ctx, node.ref))} draws a line ${weight} px wide, a weight the theme doesn't use.`,
+                    fix: `Name a style for its line, or use one of the theme's weights (${[...weights].sort((a, b) => a - b).join(", ")}).`,
+                });
+            }
+            if (raw.length === 0) continue;
+            ctx.report(`${node.ref}\nraw`, {
+                path: `${node.ref}.props.${raw[0]}`,
+                message: `${cap(label(ctx, node.ref))} sets its own ${raw.join(", ")} over the style "${style.id}".`,
+                fix: `Drop ${raw.length === 1 ? "it" : "them"} and let "${style.id}" decide, or name another style (${names}).`,
+            });
+        }
+    },
+
     textLength(ctx, rule) {
         for (const node of ctx.input.nodes) {
             if (node.text === undefined || (node.variant ?? ctx.theme.roles?.text) !== rule.style) continue;
@@ -270,6 +322,13 @@ const RULES: { [K in ThemeRuleKind]: (ctx: Ctx, rule: RuleOf<K>) => void } = {
         }
     },
 };
+
+/** Every line weight in a value: a stroke's, a list of them, or those inside a style's props. */
+function collectWeights(value: unknown): number[] {
+    if (Array.isArray(value)) return value.flatMap(collectWeights);
+    if (value === null || typeof value !== "object") return [];
+    return Object.entries(value).flatMap(([key, inner]) => (key === "weight" && typeof inner === "number" ? [inner] : collectWeights(inner)));
+}
 
 function label(ctx: Ctx, ref: string): string {
     return ctx.nodes.get(ref)?.label ?? ref;

@@ -16,6 +16,7 @@ const OPTIONS = {
     '3d': { type: 'boolean' },
     theme: { type: 'string' },
     tag: { type: 'string' },
+    plate: { type: 'string' },
     force: { type: 'boolean' },
     'no-install': { type: 'boolean' },
     'no-layout': { type: 'boolean' },

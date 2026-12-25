@@ -27,13 +27,15 @@ export type { TrackSpan } from '../runtime/placement';
 export type {
     ThemeTokens,
     ThemeSource,
+    FinishTokens,
+    NodeStyle,
     ColorTokens,
     Typography,
     TypographyPreset,
 } from '../project';
 // The conventional token names kits' defaults name, and the `var(--name, fallback)` form they name them in.
-export { THEME_COLOR_NAMES, THEME_TEXT_NAMES, seriesColor, themeColor } from '../project';
-export type { ThemeColorName, ThemeTextName } from '../project';
+export { THEME_COLOR_NAMES, THEME_TEXT_NAMES, THEME_STYLE_NAMES, seriesColor, themeColor } from '../project';
+export type { ThemeColorName, ThemeTextName, ThemeStyleName } from '../project';
 export type { NodeTime, AttachScope } from '../components/trees';
 export type { BoxBounds, Extents } from '../layout';
 
@@ -248,6 +250,11 @@ export type {
     DefaultTextStyleProps,
 } from '../components/builtins/text/text';
 export { textOps, letterOps } from '../attributes';
+// How a flat colour becomes a surface, in 2D (`finishFill`) and on a mesh a component shades itself (`finishWgsl`).
+export { finishOps, finishFill } from '../attributes';
+export type { Finish, FinishDefinition, FinishResolved } from '../attributes';
+export { FINISH_PARAMS, finishMaterial, finishUniforms, finishWgsl, PLAIN_FINISH } from '../render3d/finish3d';
+export type { FinishMaterialOptions } from '../render3d/finish3d';
 export type { LetterGroup } from '../attributes';
 // When each piece of a staggered animation moves, as `staggerIn` and `staggerChildrenIn` play it.
 export { STAGGER_ORDERS, staggerProgress, staggerRanks, staggerSchedule } from '../components/modules/stagger';

@@ -17,6 +17,8 @@ import {
     type Stroke as _Stroke,
     type StrokeResolved as _StrokeResolved,
     type Vector2 as _Vector2,
+    type Finish as _Finish,
+    type FinishResolved as _FinishResolved,
 } from "@motionscript/sdk";
 import {
     drawFormula, formula, formulaFrame, layoutFormula, lerpMorph, loadFormula, measureFormula, morphOf, TYPESET, TYPESET_COMMANDS,

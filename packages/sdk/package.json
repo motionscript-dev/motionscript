@@ -46,6 +46,7 @@
       "default": "./dist/theme.js"
     },
     "./theme/schema.json": "./theme.schema.json",
+    "./themes/*": "./dist/themes/*",
     "./v1": {
       "types": "./dist/v1.d.ts",
       "default": "./dist/v1.js"
@@ -64,7 +65,7 @@
     }
   },
   "scripts": {
-    "build": "eslint . && tsc -p tsconfig.build.json && tsc-alias -p tsconfig.build.json --resolve-full-paths && node ../../scripts/build-browser.mjs",
+    "build": "eslint . && tsc -p tsconfig.build.json && tsc-alias -p tsconfig.build.json --resolve-full-paths && node ../../scripts/build-browser.mjs && node scripts/build-themes.mjs",
     "dev": "concurrently \"tsc -p tsconfig.build.json --watch\" \"tsc-alias -p tsconfig.build.json -w\"",
     "clean": "rimraf --glob dist .turbo *.tsbuildinfo",
     "test": "vitest",

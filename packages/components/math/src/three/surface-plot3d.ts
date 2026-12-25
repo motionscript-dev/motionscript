@@ -24,6 +24,10 @@ import {
     type NormalizedColor as _NormalizedColor,
     type Shading3D as _Shading3D,
     type Texture3D as _Texture3D,
+    type Finish as _Finish,
+    type FinishResolved as _FinishResolved,
+    type MaterialLayer3D as _MaterialLayer3D,
+    type StageShader3D as _StageShader3D,
 } from "@motionscript/sdk";
 import { parseSurface, surfaceParams, type SurfaceEquation } from "../kit/equation3d";
 import type { ExpressionScope } from "../kit/expression";
@@ -124,18 +128,16 @@ function drawSurface(s: SurfaceValues): Graphics3D {
     const space = graphOf(s);
     const lines = space ? meshLines(s, space) : [];
     const scaled = s.colorScale.length > 0;
-    const geometry = space ? surfaceGeometry(s, space) : undefined;
-    if (geometry) {
-        g3.mesh(geometry, {
-            // Seen from both sides, unless its material says otherwise.
-            faces: "both",
-            // A vertex colour multiplies the fill, so a scale is shown on white.
-            ...Material.whole(scaled ? { ...s, fill: "white" } : s),
-            ...(scaled ? { vertexColors: true } : {}),
+    // Seen from both sides, unless its material says otherwise; a vertex colour multiplies the fill, so a scale is shown on white.
+    const surface = { ...s, material: { faces: "both", ...s.material, ...(scaled ? { vertexColors: true } : {}) } as Material3D, ...(scaled ? { fill: "white" } : {}) };
+    for (const op of Material.mesh(surface, space ? surfaceGeometry(s, space) : undefined).ops()) {
+        if (op.kind !== "mesh") continue;
+        g3.mesh(op.geometry, {
+            ...op.material,
             // Pushed back a hair so the lines drawn on it are not fought for, and blended rather than a hole when faded.
             ...(lines.length > 0 ? { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 } : {}),
             ...((s.opacity ?? 1) < 1 ? { depthWrite: false } : {}),
-        } as Material3D, undefined, s.parts);
+        } as Material3D, op.transform, op.parts);
     }
     if (lines.length > 0) {
         const color = colorOps.resolve(s.meshColor);

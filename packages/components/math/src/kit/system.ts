@@ -13,10 +13,13 @@ import {
     type RenderContext,
     type Shadow,
     type Fill,
+    type FinishResolved,
     type Size2D,
     type StrokeResolved,
     type Vector2,
+    type Stroke as _Stroke,
 } from "@motionscript/sdk";
+import { filled } from "./component";
 import type { CoordinateMap } from "./coords";
 import { settle, SYSTEM, systemPlane } from "./graph";
 import { openPlane, placeOnMap } from "./place";
@@ -29,6 +32,7 @@ const CENTRE: Vector2 = { x: 0, y: 0 };
 export interface SystemState {
     readonly padding: InsetsResolved;
     readonly fill: Fill;
+    readonly finish?: FinishResolved | null;
     readonly shadow: Shadow;
     readonly clip: boolean;
     /** The backdrop's outline, where the system declares one ({@link BACKDROP}). */
@@ -96,7 +100,7 @@ export function drawSystem(ctx: RenderContext, state: SystemState, map: Coordina
     const { minX, minY, maxX, maxY } = map.area;
     const area = new Graphics2D().rect({ x: (minX + maxX) / 2, y: (minY + maxY) / 2, width: maxX - minX, height: maxY - minY });
     ctx.inFront(() => {
-        ctx.draw(new Graphics2D().rect({ x: 0, y: 0, width, height }).shadow(state.shadow).fill(state.fill));
+        ctx.draw(filled(new Graphics2D().rect({ x: 0, y: 0, width, height }).shadow(state.shadow), state.fill, state.finish));
         const parts = furniture(map);
         if (map.spills) ctx.clip(area, () => ctx.draw(parts));
         else ctx.draw(parts);

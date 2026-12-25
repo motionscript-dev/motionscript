@@ -9,6 +9,8 @@ import {
   type FillResolved,
   type NodeOf,
   // Named so this component's emitted type reaches `Node2D` and its props through the sdk, not core.
+  type Finish as _Finish,
+  type FinishResolved as _FinishResolved,
   type Node2D as _Node2D,
   type Node2DProps as _Node2DProps,
   type Stroke,
@@ -18,7 +20,7 @@ import {
 
 import { fresh } from "../kit/entries"
 import { frameEase } from "../kit/motion"
-import { loadPaints } from "../kit/paints"
+import { filled, loadPaints } from "../kit/paints"
 import { spokeDirection } from "./shared"
 
 /** The vertices of a series' polygon: spoke `i` at `fractions[i]` of the rim, scaled by `grow` about the centre. */
@@ -40,6 +42,8 @@ export const RadarSeries = component2d({
     radius: 0,
     fill: Types.custom<Fill, FillResolved[]>([], { resolve: fillOps.resolve, lerp: fillOps.lerp }),
     stroke: Types.custom<Stroke, StrokeResolved[]>([], { resolve: strokeOps.resolve, lerp: strokeOps.lerp }),
+    /** What the area is laid on in; the outline and its dots are ink. */
+    finish: Types.finish,
     areaOpacity: 0.25,
     dots: true,
     dotSize: 10,
@@ -73,7 +77,7 @@ export const RadarSeries = component2d({
 
     if (points.length >= 2) {
       const fill = new Graphics2D().line({ points, closed: true })
-      if (state.areaOpacity > 0 && state.fill.length > 0) ctx.draw(fill.fill(state.fill).opacity(clamp(state.areaOpacity, 0, 1)))
+      if (state.areaOpacity > 0 && state.fill.length > 0) ctx.draw(filled(fill, state.fill, state.finish).opacity(clamp(state.areaOpacity, 0, 1)))
       if (state.stroke.length > 0) ctx.draw(new Graphics2D().line({ points, closed: true }).stroke(state.stroke))
     }
 

@@ -1,14 +1,14 @@
-import { INK_WGSL } from "../draw/ink"
+import { inkProgram, type InkProgram } from "../draw/ink"
 import { ION_SLOT, LIGAND_SLOT, PICKED, RIBBON_ROWS, SHOWN } from "./model"
 
 /** What the balls and the ribbon share: where a part stands, what is cut away, what is drawn yet, and colour. */
-const SHARED = `
+const shared = (ink: string, functions: string) => `
 struct Params {
-  colors: array<vec4f, 16>, picked: vec4f, ink: vec4f,
-  shading: f32, line: f32, atoms: f32, apart: f32, open: f32, start: f32, end: f32, shape: f32, grow: f32, radius: f32, pieces: f32,
+  colors: array<vec4f, 16>, picked: vec4f, ${ink},
+  atoms: f32, apart: f32, open: f32, start: f32, end: f32, shape: f32, grow: f32, radius: f32, pieces: f32,
   count: u32,
 }
-${INK_WGSL}
+${functions}
 fn place(copy: u32, p: vec3f) -> vec3f {
   let at = vec4f(p, 1.0);
   return vec3f(dot(copies[copy * 3u], at), dot(copies[copy * 3u + 1u], at), dot(copies[copy * 3u + 2u], at));
@@ -61,7 +61,7 @@ fn color_of(slot: f32) -> vec3f {
 `
 
 /** Three rows to a ball: its place and size in the first shape, in the second, then order, chain, colour and burial. */
-export const BALLS_WGSL = `${SHARED}
+export const ballsWgsl: InkProgram = inkProgram((ink, functions) => `${shared(ink, functions)}
 fn vertex(in: VertexIn) -> Vertex {
   var v = new_vertex(in);
   let copy = in.instance / u.count;
@@ -70,7 +70,8 @@ fn vertex(in: VertexIn) -> Vertex {
   let chain = u32(says.y + 0.5);
   let hub = middle_of(copy, chain);
   let moved = part(hub, copy, chain);
-  let at = hub + moved.xyz + (place(copy, mix(a.xyz, b.xyz, u.shape)) - hub) * moved.w;
+  let rest = place(copy, mix(a.xyz, b.xyz, u.shape));
+  let at = hub + moved.xyz + (rest - hub) * moved.w;
   let slot = u32(says.z + 0.5) % ${PICKED}u;
   // What a chain carries is there in the ribbon too, and stays when the rest is cut away.
   let carried = slot == ${LIGAND_SLOT}u || slot == ${ION_SLOT}u;
@@ -79,13 +80,14 @@ fn vertex(in: VertexIn) -> Vertex {
   let size = mix(a.w, b.w, u.shape) * u.grow * moved.w * along(says.x) * select(swell * kept(at), 1.0, carried);
   v.position = at + in.position * select(0.0, size + edge(at, size), size > 0.004);
   v.uv = vec2f(says.z, says.w);
+  v.color = rest + in.position * size;
   return v;
 }
 fn shade(in: SurfaceIn) -> vec4f { return inked(color_of(in.uv.x), in.normal, in.uv.y, in); }
-`
+`)
 
 /** \`RIBBON_ROWS\` rows to a vertex: place, facing and the line it closes onto, for each shape. */
-export const RIBBON_WGSL = `${SHARED}
+export const ribbonWgsl: InkProgram = inkProgram((ink, functions) => `${shared(ink, functions)}
 fn vertex(in: VertexIn) -> Vertex {
   var v = new_vertex(in);
   let copy = in.instance;
@@ -103,6 +105,7 @@ fn vertex(in: VertexIn) -> Vertex {
   let at = middle + out * size;
   v.position = at + v.normal * select(0.0, edge(at, 0.09 * size), size > 0.02);
   v.uv = vec2f(a.w, b.w);
+  v.color = line + out * size;
   return v;
 }
 fn shade(in: SurfaceIn) -> vec4f {
@@ -110,4 +113,4 @@ fn shade(in: SurfaceIn) -> vec4f {
   // A base is its strand's colour, lighter.
   return inked(mix(own, vec3f(1.0), 0.45 * in.uv.y), in.normal, 0.0, in);
 }
-`
+`)

@@ -4,12 +4,13 @@ import type { Context } from './context.js';
 import { keepIssue, lackingText } from './drawn.js';
 import { CliError, errorJson } from './output.js';
 import { openEngine, readDocument, resolveProject, type EngineOptions, type OpenedEngine, type Project } from './project.js';
+import { withSourceTheme } from './themes.js';
 
 export interface EngineSession {
     project: Project;
     engine: MotionScriptServerEngine;
     opened: OpenedEngine;
-    /** The document as read from disk, or `undefined` when a code project renders its entry's default. */
+    /** The document as read from disk, with the theme it names compiled in if it carries none, or `undefined` when a code project renders its entry's default. */
     document: unknown;
     /** What the engine logged (undeclared fonts, missing images…): mostly soft failures a render does not throw for. */
     messages: Array<{ type: string; text: string }>;
@@ -34,7 +35,8 @@ export async function withEngine<T>(ctx: Context, work: (session: EngineSession)
     });
     if (opened.versionWarning) ctx.io.err(`warning: ${opened.versionWarning}`);
     try {
-        const document = project.documentPath ? readDocument(project.documentPath) : undefined;
+        const families = new Set(Object.values(opened.assets.manifest.font).map((f) => f.fontFamily));
+        const document = project.documentPath ? withSourceTheme(readDocument(project.documentPath), project.root, families) : undefined;
         if (ctx.inv.command !== 'check') issues.push(...await unknownNodes(opened, document));
         return await work({ project, engine: opened.engine, opened, document, messages, issues });
     } catch (error) {

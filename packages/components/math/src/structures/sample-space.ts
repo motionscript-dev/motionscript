@@ -22,9 +22,11 @@ import {
     type Node2DProps as _Node2DProps,
     type Shadow as _Shadow,
     type Stroke as _Stroke,
+    type Finish as _Finish,
+    type FinishResolved as _FinishResolved,
 } from "@motionscript/sdk";
 import { braceOutline } from "../kit/brace";
-import { omit, PAINT, PAINT_COMMANDS, painted } from "../kit/component";
+import { filled, omit, PAINT, PAINT_COMMANDS, painted } from "../kit/component";
 import { drawLabels, INK_COLOR, loadFormulas, type Label } from "../kit/furniture";
 import { lerpFillScale, readFillScale } from "../kit/scale";
 import { formatTick } from "../kit/ticks";
@@ -138,7 +140,7 @@ function drawSpace(ctx: RenderContext, space: SampleSpaceValues): void {
         const base = fills.length > 0 ? fills[part.column % fills.length] : fillOps.resolve(PALETTE[part.column % PALETTE.length]);
         const paint = part.upper ? base : base.map((layer) => ({ ...layer, opacity: (layer.opacity ?? 1) * LOWER }));
         const g = new Graphics2D().rect({ x: part.x, y: part.y, width: part.width, height: part.height });
-        ctx.draw(g.shadow(space.shadow as ShadowResolved[]).fill(paint));
+        ctx.draw(filled(g.shadow(space.shadow as ShadowResolved[]), paint, space.finish));
         if (stroke.length > 0) ctx.draw(new Graphics2D().rect({ x: part.x, y: part.y, width: part.width, height: part.height }).stroke(stroke));
         if (space.values && part.height > space.labelSize && part.width > space.labelSize) {
             labels.push({ text: formatTick(Math.round(part.probability * 1000) / 1000, 0.001), at: { x: part.x, y: part.y }, align: "center" });

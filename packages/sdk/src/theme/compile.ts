@@ -12,8 +12,8 @@ export interface CompileThemeOptions {
 /**
  * The {@link ThemeTokens} a document renders with: `extends` merged, each colour's aliases
  * followed, a typography preset per text style (`fontFamily` from its font, `fill` its colour's id, which the
- * engine resolves by name), `typography.default` the style `roles.text` names, and `series-1`…`series-n` the
- * colours of `roles.series`. Notes, motion, assets, rules and the guide stay behind. Throws a {@link ThemeError}
+ * engine resolves by name), its finishes and node styles, `typography.default` the style `roles.text` names, and `series-1`…`series-n` the
+ * colours of `roles.series`. Notes, motion, plates, assets, rules and the guide stay behind. Throws a {@link ThemeError}
  * listing every error {@link checkTheme} finds, so a broken alias never renders as black.
  */
 export function compileTheme(theme: Theme, options: CompileThemeOptions = {}): ThemeTokens {
@@ -33,8 +33,12 @@ export function compileTheme(theme: Theme, options: CompileThemeOptions = {}): T
         typography[id] = { fontFamily: families.get(font), ...fields, ...(color !== undefined && { fill: color }) };
     }
     const base = merged.roles?.text;
+    const finishes = Object.fromEntries((merged.finishes ?? []).map(({ id, name: _name, usage: _usage, ...finish }) => [id, finish]));
+    const styles = Object.fromEntries((merged.styles ?? []).map(({ id, props, types }) => [id, { props, ...(types && { types }) }]));
     return {
         colors,
+        ...(merged.finishes?.length && { finishes }),
+        ...(merged.styles?.length && { styles }),
         typography: base === undefined ? typography : { default: { ...typography[base] }, ...typography },
     };
 }

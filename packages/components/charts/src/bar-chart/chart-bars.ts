@@ -7,10 +7,12 @@ import {
   fillOps,
   type Fill,
   type FillResolved,
+  type FinishResolved,
   type NodeOf,
   // Named so this component's emitted type reaches `Node2D` and its props through the sdk, not core.
   type Stroke as _Stroke,
   type StrokeResolved as _StrokeResolved,
+  type Finish as _Finish,
   type Node2D,
   type Node2DProps as _Node2DProps,
   type RectCornerRadius as _RectCornerRadius,
@@ -23,7 +25,7 @@ import {
 import { boundText } from "../kit/cartesian"
 import { asParts, fresh } from "../kit/entries"
 import { frameEase } from "../kit/motion"
-import { loadPaints } from "../kit/paints"
+import { figureOn, loadPaints, marked } from "../kit/paints"
 import { formatMarker } from "../kit/shared"
 import { inkOn } from "./shared"
 
@@ -61,6 +63,7 @@ interface Bars {
   readonly enabled: boolean
   readonly values: "none" | "end" | "inside"
   readonly valueStyle: TextStyle
+  readonly finish?: FinishResolved | null
 }
 
 /** Bar `i`'s dimming: the category spotlight, then the series switch. */
@@ -114,6 +117,7 @@ export const ChartBars = component2d({
     /** Bars grow along x from a category column rather than along y from a row. */
     horizontal: false,
     fill: Types.custom<Fill, FillResolved[]>([], { resolve: fillOps.resolve, lerp: fillOps.lerp }),
+    finish: Types.finish,
     /** As for a bar standing up from the baseline: `topLeft`/`topRight` round its far end, the bottom pair its base. */
     cornerRadius: Types.cornerRadius(8),
     cornerStyle: Types.cornerStyle("rounded"),
@@ -140,7 +144,7 @@ export const ChartBars = component2d({
     if (state.values === "none") return []
     return asParts(state.bars.map((_, i) => {
       const caption: Node2D = new Text({
-        ...boundText(() => ({ ...state.valueStyle, ...(state.values === "inside" && { fill: inkOn(state.fill) }) }), "figure"),
+        ...boundText(() => ({ ...state.valueStyle, ...(state.values === "inside" && (state.finish ? figureOn(state.finish, sizeOf(state.valueStyle)) : { fill: inkOn(state.fill) })) }), "figure"),
         text: () => state.bars[i]?.caption ?? "",
         x: () => (state.horizontal ? captionAlong(state, i, caption.layoutBounds.width) : (state.bars[i]?.center ?? 0)),
         y: () => (state.horizontal ? (state.bars[i]?.center ?? 0) : captionAlong(state, i, caption.layoutBounds.height)),
@@ -181,9 +185,7 @@ export const ChartBars = component2d({
         const g = new Graphics2D().rect(state.horizontal
           ? { x: mid, y: bar.center, width: length, height: bar.thickness, ...corners }
           : { x: bar.center, y: mid, width: bar.thickness, height: length, ...corners })
-        g.fill(state.fill)
-        if (state.stroke.length > 0) g.stroke(state.stroke)
-        ctx.draw(g.opacity(dimAt(state, i)))
+        ctx.draw(marked(g, state.fill, state.finish, state.stroke).opacity(dimAt(state, i)))
       }
     }
     ctx.children()

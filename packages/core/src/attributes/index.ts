@@ -1,6 +1,7 @@
 export * from './shape/corners';
 export * from './shape/effects';
 export * from './shape/fill';
+export * from './shape/finish';
 export * from './shape/filters';
 export * from './shape/path';
 export * from './shape/shadow';

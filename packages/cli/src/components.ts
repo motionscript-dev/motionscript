@@ -357,7 +357,7 @@ export async function componentIssues(registered: RegisteredComponents, engine: 
             if (kind === 'boolean') {
                 issues.push({ severity: 'warning', path: at, message: `"${prop.name}" is a switch; an optional part is a fill or stroke left empty.`, fix: 'Spread `Paint.state` (fill, stroke) or give the part its own fill, empty by default.' });
             } else if (COLOUR_PROP.test(prop.name) || kind === 'color') {
-                issues.push({ severity: 'warning', path: at, message: `"${prop.name}" is a colour prop; a component paints with fills and strokes.`, fix: 'Use `fill`/`stroke` from `Paint.state`, or a Fill-typed prop for a second part.' });
+                issues.push({ severity: 'warning', path: at, message: `"${prop.name}" is a colour prop; a component paints with fills and strokes.`, fix: /\bcomponent3d\b/.test(main) ? 'Declare it `Types.fill("primary")` and give it to the mesh: `fill: () => state.fill`.' : 'Use `fill`/`stroke` from `Paint.state`, or a Fill-typed prop for a second part.' });
             } else if (WEIGHT_PROP.test(prop.name)) {
                 issues.push({ severity: 'warning', path: at, message: `"${prop.name}" sets a line weight or text size; a stroke carries its own weight, and text takes its style.`, fix: 'Use a stroke (`{ weight, fill }`) or a text style instead.' });
             }

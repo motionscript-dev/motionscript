@@ -17,6 +17,8 @@ import {
     type Shadow as _Shadow,
     type ShadowResolved as _ShadowResolved,
     type Stroke as _Stroke,
+    type Finish as _Finish,
+    type FinishResolved as _FinishResolved,
 } from "@motionscript/sdk";
 import { listed, PAINT, PAINT_COMMANDS } from "../kit/component";
 import { cartesianMap, resolveInterval, type CoordinateMap } from "../kit/coords";

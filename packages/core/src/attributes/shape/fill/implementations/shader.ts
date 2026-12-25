@@ -1,4 +1,6 @@
 import type { BlendMode } from '../blend';
+import type { Color, NormalizedColor } from '../color/parser';
+import { colorOps } from '../lerp';
 import type { FillData } from '../registry';
 import {
     lerpUniformRecord,
@@ -50,6 +52,8 @@ export interface ShaderFillProp {
     textures?: readonly ShaderTexture[];
     opacity?: number;
     blend?: BlendMode;
+    /** The colour drawn instead when the source does not compile (nothing is, without one). The error is still reported. */
+    fallback?: Color;
 }
 
 export interface ShaderFillResolved {
@@ -62,6 +66,7 @@ export interface ShaderFillResolved {
     textures?: ShaderTexture[];
     opacity?: number;
     blend?: BlendMode;
+    fallback?: NormalizedColor;
 }
 
 function resolveTextures(textures: readonly ShaderTexture[] | undefined): ShaderTexture[] | undefined {
@@ -103,6 +108,7 @@ export const shaderFill: FillData<ShaderFillResolved> = {
         textures: resolveTextures(prop.textures),
         opacity: prop.opacity,
         blend: prop.blend,
+        ...(prop.fallback !== undefined ? { fallback: colorOps.resolve(prop.fallback) } : {}),
     }),
 
     // `source` and `textures` snap; only uniform values and `opacity` interpolate (the source is the compile-cache key, so
@@ -114,6 +120,7 @@ export const shaderFill: FillData<ShaderFillResolved> = {
         ...withContract(t < 0.5 ? a : b),
         uniforms: lerpUniformRecord(a.uniforms, b.uniforms, t),
         textures: t < 0.5 ? a.textures : b.textures,
+        ...(a.fallback && b.fallback ? { fallback: colorOps.lerp(a.fallback, b.fallback, t) } : {}),
         opacity: (a.opacity ?? 1) + ((b.opacity ?? 1) - (a.opacity ?? 1)) * t,
     }),
 

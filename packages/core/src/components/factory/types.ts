@@ -1,3 +1,4 @@
+import { finishOps, type Finish, type FinishResolved } from "@/attributes/shape/finish/finish";
 import { alignmentOps, type Alignment } from "@/attributes/layout/alignment";
 import { insetsOps, type InsetsProps, type InsetsResolved } from "@/attributes/layout/insets";
 import { sizeInputOps, type SizeInput } from "@/attributes/layout/size";
@@ -141,6 +142,8 @@ export const Types = {
     fill: paintAttribute<Fill, FillResolved[]>("fills", fillOps.resolve, fillOps.lerp, limitFill),
     /** A stroke; the same options as `fill` say what the node draws of its paint. */
     stroke: paintAttribute<Stroke, StrokeResolved[]>("strokes", strokeOps.resolve, strokeOps.lerp, limitStrokes),
+    /** How the node's flat colours become a surface: one of the theme's finishes by name, or a WGSL one of its own; `null` is none. */
+    finish: attribute<Finish, FinishResolved | null>("finish", undefined, finishOps.resolve, finishOps.lerp),
     shadow: attribute<Shadow, ShadowResolved[]>("shadows", [], shadowOps.resolve, shadowOps.lerp),
     effects: attribute<Effect, NodeEffect[]>("effects", [], effectsOps.resolve, effectsOps.lerp),
     color: attribute<Color, NormalizedColor>("color", "black", colorOps.resolve, colorOps.lerp),

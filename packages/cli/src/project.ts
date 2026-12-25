@@ -35,7 +35,7 @@ export function resolveProject(cwd: string, file?: string, withoutDocument = fal
     const documentPath = file ? path.resolve(cwd, file) : null;
     const start = documentPath ? path.dirname(documentPath) : path.resolve(cwd);
     const codeRoot = findCodeRoot(start);
-    const root = codeRoot ?? start;
+    const root = codeRoot ?? plateRoot(start) ?? start;
     const mode: ProjectMode = codeRoot ? 'code' : 'document';
     let doc = documentPath;
     if (!doc) {
@@ -47,6 +47,12 @@ export function resolveProject(cwd: string, file?: string, withoutDocument = fal
     }
     if (doc && !fs.existsSync(doc)) throw new CliError(`${doc} does not exist.`, undefined, 'NO_DOCUMENT');
     return { root, mode, documentPath: doc, publicDir: path.join(root, 'public') };
+}
+
+/** The project a theme's plate stands in: a document in `themes/<id>/` renders with the fonts and assets of the project around it. */
+function plateRoot(start: string): string | null {
+    const themes = path.dirname(start);
+    return path.basename(themes) === 'themes' && fs.existsSync(path.join(themes, '..', 'public')) ? path.dirname(themes) : null;
 }
 
 /**

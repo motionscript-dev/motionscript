@@ -854,6 +854,11 @@ draws on rects, ellipses, paths, strokes, shadows and text alike. An effect is
 it like a built-in, its params being the blend (+1) and then the `Params`
 words, bound at group(1).
 
+**Fallbacks.** A shader paint may carry `fallback`, the paint drawn when its
+source does not compile (`backend-wgpu.ts` `paint`), and a surface material a
+`fallback` material (`r3d/encode.ts` `writeMaterial`). The issue is reported
+either way.
+
 **Other languages.** A fill or effect whose `language` is not `"wgsl"` is
 never compiled: the fill draws nothing, the effect is skipped, and the surface
 reports a `missing` render issue (`fill:shader:<language>`,

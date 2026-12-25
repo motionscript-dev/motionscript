@@ -17,6 +17,8 @@ import {
   type StrokeResolved as _StrokeResolved,
   type Size2D,
   type Vector2,
+  type Finish as _Finish,
+  type FinishResolved as _FinishResolved,
 } from "@motionscript/sdk"
 
 import { boundText, laidOutSize } from "../kit/cartesian"
@@ -123,6 +125,8 @@ export const RadarChart = component2d({
     min: 0,
     /** The value at the rim; 0 rounds the largest value up. */
     max: 0,
+    /** What the chart's areas are laid on in, in place of flat colour. Its outlines, dots, plot and text stay as they are. */
+    finish: Types.finish,
     style: Types.style(
       CHART_STYLE_FAMILY,
       {
@@ -162,6 +166,7 @@ export const RadarChart = component2d({
           fractions: () => radarFractions(state, i),
           radius,
           fill: () => seriesFill(style(), s, i),
+          finish: () => state.finish,
           stroke: () => {
             const weight = style().strokeWidth
             return weight > 0 ? { weight, fill: seriesFill(style(), s, i), align: "center", join: "round" } : []

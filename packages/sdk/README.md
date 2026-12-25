@@ -91,21 +91,27 @@ all supported. See the
   shape outlines and the orbit-camera lerps. It is a subpath because a scene
   author never needs it.
 - **Themes**: `@motionscript/sdk/theme`, the Theme format: a whole look in one
-  JSON file (`<id>.theme.json`) with colours, fonts, text styles, roles, modes,
-  aliases, motion, assets, rules and a Markdown guide, each entry with a usage
-  note. `compileTheme(theme, { mode, base })` turns one into the `ThemeTokens`
-  (`colors` and `typography`) a document's `theme` holds; `checkTheme` lists
+  JSON file (`<id>.theme.json`) with colours, fonts, text styles, finishes (how
+  a colour is laid on, a WGSL function), node styles, plates (finished example
+  scenes), roles, aliases, motion, assets, rules and a Markdown guide, each
+  entry with a usage note. `compileTheme(theme, { base })` turns one into the
+  `ThemeTokens` (`colors`, `typography`, `finishes`, `styles`) a document's
+  `theme` holds; `checkTheme` lists
   what is wrong with one without throwing; `slugId` makes an entry id from a
   name. The JSON Schema is `@motionscript/sdk/theme/schema.json`. A document
-  records the theme it was compiled from in `themeSource` (`{ id, revision,
-  mode }`), which the engine never reads. A colour's value may be one per mode
-  (`{ "light": "#fff", "dark": "#111" }`) or an alias (`"{coral-500}"`), and
-  an alias follows the mode compiled. `themeAssetFiles` lists the files a
-  theme's `assets` name (each `src` and per-mode variant); `components` maps a
-  component type to the saved style it starts in, which only a host applies.
-- **Theme rules**: `checkThemeRules({ theme, base?, mode?, nodes, frames? })`
+  records the theme it was compiled from in `themeSource` (`{ id, revision
+  }`), which the engine never reads. A colour's value may be an alias
+  (`"{coral-500}"`). `themeAssetFiles` lists the files a theme's `assets` name;
+  `components` maps a node type to the style it starts in, which only a host
+  applies.
+- **Default themes**: `@motionscript/sdk/themes/<id>.theme.json`, with
+  `<id>/<plate>.json` for each plate, a picture of it (`<id>/<plate>.jpg`) and
+  a sheet of them all (`<id>/sheet.jpg`); `index.json` lists the ids. They are
+  written in `themes/<id>/` and built by `scripts/build-themes.mjs`; after
+  changing one, redraw its pictures with `pnpm theme-pictures <id>` in the cli.
+- **Theme rules**: `checkThemeRules({ theme, base?, nodes, frames? })`
   checks a document against its theme's `rules` (`maxPerFrame`, `onlyFonts`,
-  `noRawColors`, `contrast`, `safeArea`, `textLength`) and answers warnings,
+  `noRawColors`, `namedStyles`, `contrast`, `safeArea`, `textLength`) and answers warnings,
   each with a `fix`, plus `notes` on what it skipped (a kind this format does
   not know, a frame rule given no frames). It reads no document format and does
   no I/O: a host passes each node as written (`ThemeRuleNode`: its document

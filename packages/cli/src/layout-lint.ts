@@ -4,6 +4,8 @@ import { clipAt, issuePath, secondsLabel, settleFrames, timedClips, type TimedCl
 
 /** How far past an edge a node may reach, as a share of the frame, before it reads as cut off. */
 const OFF_FRAME = 0.02;
+/** How much of a 3D solid's box, a side, is taken as empty. */
+const SOLID_SLACK = 0.12;
 /** Text inside this share of the frame from an edge is outside the title-safe area. */
 const SAFE_MARGIN = 0.05;
 /** Frames measured at most, so a long project stays quick to check. */
@@ -140,16 +142,30 @@ export function layoutIssues(sample: LayoutSample, options: { safeArea?: boolean
 
         const fullBleed = (b: ServerPixelBounds) => b.x <= 1 && b.y <= 1 && b.x + b.width >= W - 1 && b.y + b.height >= H - 1;
 
+        // A 3D stage's box is a window onto its scene, not something drawn.
+        const isStage = (at: number) => clip.nodes[at].type === 'canvas3d';
+        const inStage = (at: number) => {
+            for (let up = clip.nodes[at]?.parentId; up; ) {
+                const parent = index.get(up);
+                if (parent === undefined) return false;
+                if (isStage(parent)) return true;
+                up = clip.nodes[parent].parentId;
+            }
+            return false;
+        };
+
         for (const box of frame.nodes) {
             const at = index.get(box.id);
-            if (at === undefined || box.opacity === 0 || fullBleed(box)) continue;
+            if (at === undefined || box.opacity === 0 || fullBleed(box) || isStage(at)) continue;
             const visible = box.x < W && box.y < H && box.x + box.width > 0 && box.y + box.height > 0;
             if (!visible) continue;
             const spansX = box.x <= 0 && box.x + box.width >= W;
             const spansY = box.y <= 0 && box.y + box.height >= H;
+            // A solid is measured by the box round it, whose near corners show about this much larger than a ball in it.
+            const slack = inStage(at) ? SOLID_SLACK : 0;
             const past = Math.max(
-                spansX ? 0 : Math.max(-box.x, box.x + box.width - W) / W,
-                spansY ? 0 : Math.max(-box.y, box.y + box.height - H) / H,
+                spansX ? 0 : (Math.max(-box.x, box.x + box.width - W) - box.width * slack) / W,
+                spansY ? 0 : (Math.max(-box.y, box.y + box.height - H) - box.height * slack) / H,
             );
             // A ground, a wall behind and a street go on past the picture.
             const stage = stageOf(clip, at);
@@ -212,7 +228,7 @@ export function layoutIssues(sample: LayoutSample, options: { safeArea?: boolean
 
         const heroes = frame.nodes.filter((box) => {
             const at = index.get(box.id);
-            if (at === undefined || box.opacity === 0 || fullBleed(box)) return false;
+            if (at === undefined || box.opacity === 0 || fullBleed(box) || isStage(at)) return false;
             if (texts.some((t) => t.text.path === box.path)) return false;
             const share = area(box) / (W * H);
             return share >= 0.05 && share < 0.9;

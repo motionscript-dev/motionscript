@@ -1,0 +1,85 @@
+---
+sidebar_position: 11
+---
+
+# Finishes
+
+A fill says what colour something is. A **finish** says how that colour is put down: rubbed on with chalk, cut in lines that follow the form, printed in dots. One finish draws a flat bar and a 3D ball alike, so everything in a video can look made by the same hand.
+
+A theme names its finishes, and a node takes one by name:
+
+```ts
+Rect({ width: 400, height: 300, fill: 'primary', finish: 'engrave' })
+Sphere3D({ radius: 1, fill: 'accent', finish: 'engrave' })
+```
+
+Most nodes never set one, because the theme's [styles](./themes#styles) already do.
+
+## What it takes
+
+| Value | What it draws |
+|---|---|
+| `"engrave"` | The theme's finish of that name |
+| `{ name: "engrave", strength: 0.5 }` | That finish with some of its settings changed |
+| `{ source, … }` | A finish of your own |
+| `"none"` | The plain colour, also where a style would give one |
+
+| Setting | Default | What it does |
+|---|---|---|
+| `ink` | near black | The dark the finish draws with |
+| `paper` | white | What shows where nothing is laid |
+| `size` | `1` | Scales the texture |
+| `strength` | `1` | How strongly it shows |
+| `light` | `135` | Where the light on a flat shape comes from, in degrees counter-clockwise from the right. A solid takes its scene's light |
+| `outline` | `0` | The line drawn round a 3D solid, in pixels. A flat shape has its `stroke` |
+
+A finish applies to flat colours. A gradient, an image or a shader keeps its own look.
+
+`finish` can be animated: `node.to({ finish: { name: 'engrave', strength: 0 } }, 1)` fades the texture out. Between two different finishes it changes over halfway.
+
+## In a component of your own
+
+A component takes a finish through its state, and a theme's style fills it in like any other prop. In 2D, `Paint.state` holds it and `Paint.draw` draws it. In 3D, declare it and hand it to each mesh with the fill:
+
+```ts
+component3d({
+    key: 'pawn',
+    state: { fill: Types.fill('primary'), finish: Types.finish() },
+    children: (state) => [
+        Sphere3D({ radius: 0.5, y: 1, fill: () => state.fill, finish: () => state.finish }),
+        Cylinder3D({ radius: 0.7, height: 1.2, fill: () => state.fill, finish: () => state.finish }),
+    ],
+})
+```
+
+A mesh with a `material` of its own takes no finish.
+
+## Write one
+
+A finish is a WGSL function that returns the colour to draw:
+
+```ts
+const halftone = `
+fn finish(f: Finish) -> vec4f {
+    let shade = smoothstep(0.9, -0.4, f.light) * f.strength;
+    return vec4f(mix(f.color, f.ink, dots(f, 9.0, shade)), 1.0);
+}`;
+
+Rect({ width: 400, height: 300, fill: 'seagreen', finish: { source: halftone } })
+```
+
+It reads everything from `f`:
+
+| Field | What it holds |
+|---|---|
+| `color`, `ink`, `paper` | The paint's colour and the finish's two others |
+| `light` | `1` facing the light, `0` at the shade's edge, `-1` turned away |
+| `facing` | `1` seen head on, `0` at the rim of a round form |
+| `edge` | Pixels in from the drawn edge |
+| `at`, `normal` | Where this is on the object, and the direction it faces there, in the object's own units |
+| `px` | The object's units one pixel covers: what keeps a texture the same size on screen |
+| `page` | Where this is in the picture, in pixels |
+| `solid`, `plane` | `1` on a 3D solid; `1` where the surface is flat |
+| `size`, `strength`, `time` | The two settings, and seconds |
+
+Helpers save the usual work: `lumps` and `blotches` (soft noise), `grain`, `lines`, `dots`, `turned`, `upward` and `glaze`. Texture that reads `at` stays on the object as it turns; texture that reads `page` stays on the paper.

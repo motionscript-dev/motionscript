@@ -226,7 +226,7 @@ const OF_KIND: { readonly [K in OtherKind]: Readonly<Record<KeysOf<K>, true>> } 
     lineDashed: { color: true, width: true, dashSize: true, gapSize: true, scale: true },
     sprite: { color: true, map: true, rotation: true },
     shadow: { color: true },
-    surface: { source: true, language: true, contract: true, uniforms: true, textures: true, buffers: true, mirror: true, reach: true },
+    surface: { source: true, language: true, contract: true, uniforms: true, textures: true, buffers: true, mirror: true, reach: true, fallback: true },
 };
 
 /** What a material of another kind than a lit one says that its kind doesn't have. */

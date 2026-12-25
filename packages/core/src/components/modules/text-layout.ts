@@ -1,4 +1,7 @@
 import type { Size2D } from "@/attributes/layout/size";
+import { finishFill } from "@/attributes/shape/finish/finish-fill";
+import type { FinishResolved } from "@/attributes/shape/finish/finish";
+import type { FillResolved } from "@/attributes/shape/fill/union";
 import type { ShadowResolved } from "@/attributes/shape/shadow/shadow";
 import type { StrokeResolved } from "@/attributes/shape/stroke/stroke";
 import type { Node2D } from "@/components/trees/2d/node2d";
@@ -17,7 +20,7 @@ import { currentPass, internalsOf, markDecided } from "@/components/factory/view
 
 export type { TextSource, TextValues };
 
-type Painted = { readonly shadow: unknown; readonly fill: unknown; readonly stroke: unknown };
+type Painted = { readonly shadow: unknown; readonly fill: unknown; readonly stroke: unknown; readonly finish?: FinishResolved | null };
 
 /** The block's own size, which a filling text still reports, so a hugging ancestor sees its content. */
 export function measure(measurer: Measurer, s: TextValues, source: TextSource): Size2D {
@@ -38,7 +41,7 @@ export function draw(ctx: RenderContext2D, s: TextValues & Painted, source: Text
     const segmented = state.segments != null;
     c.inFront(() => {
         const g = new Graphics2D().text(state).shadow(s.shadow as ShadowResolved[]);
-        if (!segmented) g.fill(s.fill as never);
+        if (!segmented) g.fill((s.finish ? finishFill(s.fill as FillResolved[], s.finish) : s.fill) as never);
         out.draw(g);
     });
     ctx.children();

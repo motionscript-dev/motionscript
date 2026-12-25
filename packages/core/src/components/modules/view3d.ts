@@ -7,6 +7,7 @@ import type { BufferGeometry3D } from "@/render3d/geometry";
 import { Graphics3D } from "@/render3d/graphics3d";
 import { LENS_DEFAULTS, resolveCameraPlacement, type CameraData3D } from "@/render3d/camera";
 import { resolveShadows3D, type Shadows3D, type ToneMapping3D } from "@/render3d/scene-settings";
+import { withStage } from "@/render3d/stage";
 import { Scene3D } from "@/render3d/scene3d";
 import type { Canvas3DFillResolved } from "@/attributes/shape/fill/implementations/canvas3d";
 import { isSurfaceTexture3D, resolveSurfaceSource } from "@/render3d/texture";
@@ -216,6 +217,10 @@ const grids = new WeakMap<object, { readonly key: string; readonly geometry: Buf
  * `null` when there is nothing to show.
  */
 export function scene(ctx: RenderContext2D, s: ViewState, extend?: (scene: Scene3D) => void): Scene3D | null {
+    return withStage(ctx.size.height, () => build(ctx, s, extend));
+}
+
+function build(ctx: RenderContext2D, s: ViewState, extend?: (scene: Scene3D) => void): Scene3D | null {
     const scene = ctx.scene3D();
     const hasChildren = scene.ops().length > 0;
     standOn(scene, s);
