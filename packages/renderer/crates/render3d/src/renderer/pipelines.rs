@@ -79,7 +79,7 @@ impl PipeKey {
 
     /// What draws the side of it that is turned away from the wide view.
     pub(super) fn far_sides(self) -> PipeKey {
-        PipeKey { into: Into::FarSides, cull: 2, blend: 0, depth_write: true, reflections: false, shadows: false, areas: false, layered: false, ..self }
+        PipeKey { into: Into::FarSides, cull: 2, blend: 0, depth_write: true, reflections: false, shadows: false, areas: false, layered: false, bias: (0, 0), ..self }
     }
 
     /// What draws it in the pass of what is seen though it left no depth.

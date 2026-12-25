@@ -292,7 +292,7 @@ Light from all around fell on every surface alike, so corners and the ground und
 - **The light to bounce is drawn with that view, not worked out where a step lands.** Drawing it costs 0.3 ms in a room at 1080p on an M4. One more lighting of a texel costs 0.25 ms, shadow map and all, and a texel has up to eight places that send it light, besides a layer for their colours.
 - **It knows how thick things are.** One view says where a thing begins, not where it ends, and a guess is wrong for walls or for poles: niches came out half as dark as rays say. The far faces of closed meshes, drawn once more, take 0.02 ms in a room at 1080p on an M4. Guessing it from how wide a thing looks along the slice changed next to nothing.
 - Direct light is never dimmed. A surface's own shadows have their maps.
-- It is off unless a stage asks. In a full room at 1080p on an M4 the darkening takes 1.8 ms and the bounce 0.6 more, a quarter of the frame; a third of that is each surface reading the result. A few things on a ground take 0.3 ms. A chart or a title gains nothing for it.
+- A stage has it unless it says no: someone who doesn't know the switch should get a picture that looks right. Where colours stay as written, or nothing is lit, it is off. In a full room at 1080p on an M4 the darkening takes 1.8 ms and the bounce 0.6 more, a quarter of the frame; a third of that is each surface reading the result. A few things on a ground take 0.3 ms.
 
 ### Consequences
 

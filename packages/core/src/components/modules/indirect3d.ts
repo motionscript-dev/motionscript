@@ -2,17 +2,34 @@ import type { Type } from "@/components/factory/api";
 import { Types } from "@/components/factory/types";
 import { optionalNumber } from "@/components/modules/three-entries";
 import { fitting3D } from "@/render3d/fits3d";
-import { resolveIndirect3D, type Indirect3D, type MovingIndirect3D } from "@/render3d/scene-settings";
+import { isLitMaterial3D } from "@/render3d/material-lit";
+import type { Scene3D } from "@/render3d/scene3d";
+import { resolveIndirect3D, type Indirect3D, type MovingIndirect3D, type ToneMapping3D } from "@/render3d/scene-settings";
 import { INDIRECT_FITS } from "./stage-kinds3d";
 
 /** A 3D stage's indirect light: what stands near takes from the light all around, and what comes back off it. */
+
+/**
+ * A stage's `indirect` where it states none: on, but where colours are to stay as written (`tone: "none"`) or nothing in
+ * `scene` is drawn in real light.
+ */
+export function indirectOf(asked: Indirect3D | undefined, tone: ToneMapping3D | undefined, scene?: Scene3D): Indirect3D {
+    return asked ?? (tone !== "none" && (scene === undefined || scene.ops().some(inRealLight)));
+}
+
+function inRealLight(op: ReturnType<Scene3D["ops"]>[number]): boolean {
+    if (op.kind === "model") return true;
+    if (op.kind !== "mesh" && op.kind !== "instances") return false;
+    const { material } = op;
+    return isLitMaterial3D(material) ? (material.shading ?? "lit") === "lit" : material.type === "surface";
+}
 
 /** Its settings as numbers: none of it at 0. */
 function amounts(value: Indirect3D | undefined): MovingIndirect3D {
     return resolveIndirect3D(value) ?? { strength: 0 };
 }
 
-function lerpIndirect(from: Indirect3D | undefined, to: Indirect3D | undefined, t: number): Indirect3D | undefined {
+function lerpIndirect(from: Indirect3D = true, to: Indirect3D = true, t: number): Indirect3D | undefined {
     if (t <= 0) return from;
     if (t >= 1) return to;
     const a = amounts(from), b = amounts(to);
@@ -28,10 +45,10 @@ function lerpIndirect(from: Indirect3D | undefined, to: Indirect3D | undefined, 
 }
 
 /** The `indirect` entry. */
-export function indirectEntry(initial: Indirect3D): Type<Indirect3D> {
-    return Types.custom<Indirect3D>(initial, {
+export function indirectEntry(): Type<Indirect3D | undefined> {
+    return Types.custom<Indirect3D | undefined>(undefined, {
         resolve: (value) => (typeof value === "object" && value !== null ? fitting3D(INDIRECT_FITS, value) : value),
-        lerp: lerpIndirect as (from: Indirect3D, to: Indirect3D, t: number) => Indirect3D,
+        lerp: lerpIndirect,
         kind: "indirect3d",
     });
 }

@@ -52,9 +52,19 @@ describe('fog', () => {
 });
 
 describe('indirect light', () => {
-    it('is off unless asked for', () => {
-        expect(scene({}).indirectSettings()).toBeNull();
-        expect(scene({ indirect: true }).indirectSettings()).not.toBeNull();
+    it('is on unless turned off, or where colours are to stay as written', () => {
+        expect(scene({}).indirectSettings()).toEqual({});
+        expect(scene({ indirect: false }).indirectSettings()).toBeNull();
+        expect(scene({ tone: 'none' }).indirectSettings()).toBeNull();
+        expect(scene({ tone: 'none', indirect: true }).indirectSettings()).not.toBeNull();
+        for (const shading of ['toon', 'unlit'] as const) {
+            const flat = () => new Box3D({ material: { shading } } as never);
+            expect(scene({}, [flat()]).indirectSettings(), shading).toBeNull();
+            expect(scene({}, [flat(), new Box3D()]).indirectSettings(), shading).not.toBeNull();
+        }
+    });
+
+    it('takes its settings', () => {
         expect(scene({ indirect: { reach: 0.4, bounce: 0 } }).indirectSettings()).toMatchObject({ reach: 0.4, bounce: 0 });
     });
 
