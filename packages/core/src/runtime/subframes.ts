@@ -15,7 +15,10 @@ import { isViewport3D } from "./node-picking3d";
 
 /** How an export samples each frame, as a host asks for it. */
 export interface FrameSampling {
-    /** Samples averaged into each frame. Default 1, drawing each frame once as the preview does, or {@link DEFAULT_SHUTTER_SAMPLES} with {@link shutter} on. */
+    /**
+     * Samples averaged into each frame. Default 1, drawing each frame once as the preview does, or {@link DEFAULT_SHUTTER_SAMPLES} with {@link shutter} on.
+     * A still with a soft box that casts a shadow averages {@link SOFT_BOX_SAMPLES} of that shadow alone unless this says 1.
+     */
     samples?: number;
     /** Camera motion blur over the whole picture at {@link shutterAngle}. Off by default: nodes with a `motionBlur` effect and 3D viewports with a `shutter` blur on their own. */
     shutter?: boolean;
@@ -42,6 +45,8 @@ export const MAX_SAMPLES = 256;
 export const DEFAULT_SHUTTER_ANGLE = 180;
 /** Enough that a 180° shutter over a fast move reads as a smear, not as copies. */
 export const DEFAULT_SHUTTER_SAMPLES = 16;
+/** Draws of a soft box's shadow in a still that asks for no samples: the fewest that leave no steps in it. */
+export const SOFT_BOX_SAMPLES = 16;
 
 export function resolveSampling(sampling: FrameSampling | undefined): ResolvedSampling {
     const samples = Math.round(sampling?.samples ?? (sampling?.shutter ? DEFAULT_SHUTTER_SAMPLES : 1));

@@ -148,7 +148,7 @@ async function documentOf(id: string): Promise<ProjectDocument> {
 
 const results = new Map<string, { full: number[][]; cached: number[][]; passes: Passes[]; buffers: string; adapter: string }>();
 try {
-    await holder.renderImage({ document: await documentOf(HEAVY.id), frame: FRAME, scale: HEAVY.scale, format: 'png' });
+    await holder.renderImage({ document: await documentOf(HEAVY.id), frame: FRAME, scale: HEAVY.scale, format: 'png', sampling: { samples: 1 } });
     // Rounds go through every scene in turn, so heat and background load fall on all of them alike.
     for (let round = 0; round < rounds; round++) {
         for (const id of scenes) {
@@ -156,7 +156,7 @@ try {
             for (const size of SIZES) {
                 drawn.clear();
                 timed = { full: [], cached: [], passes: [], buffers: '', adapter: '' };
-                await engine.renderImage({ document, frame: FRAME, scale: size.scale, format: 'png' });
+                await engine.renderImage({ document, frame: FRAME, scale: size.scale, format: 'png', sampling: { samples: 1 } });
                 const key = `${id} ${size.label}`;
                 const total = results.get(key) ?? { full: [], cached: [], passes: [], buffers: timed.buffers, adapter: timed.adapter };
                 total.full.push(timed.full);

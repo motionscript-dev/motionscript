@@ -68,8 +68,8 @@ export interface ImageAsset {
     theme3d?: ThemeScope;
     /** Device px per logical px a 3D scene renders at (default: the viewport's). */
     scale3d?: number;
-    /** A sampled frame's subframe, for a 3D scene: shift x, y in its texels, lens point x, y, light point x, y, and how much of a light's width it stands for. */
-    sample3d?: [number, number, number, number, number, number, number];
+    /** A sampled frame's subframe, for a 3D scene: shift x, y in its texels, lens point x, y, light point x, y, and how much of a light's width it stands for; last, whether only soft boxes are sampled. */
+    sample3d?: [number, number, number, number, number, number, number, boolean?];
     /** A 3D scene whose node a subframe's capture replaced: nothing draws it, so it is not encoded. */
     dropped?: boolean;
     /** What the 3D scene's textures come from: images by their `src`, and

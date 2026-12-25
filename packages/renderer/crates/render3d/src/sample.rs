@@ -10,6 +10,8 @@ use glam::{Mat4, Vec3, Vec4};
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Sample3D {
     pub active: bool,
+    /// Only the soft boxes are sampled: all else is drawn as in a frame drawn once.
+    pub boxes: bool,
     /// Shift of the picture in texels, x right and y down.
     pub jitter: [f32; 2],
     /// A point on the unit lens disk.
@@ -34,9 +36,14 @@ fn disk(a: f32, b: f32) -> (f32, f32) {
 }
 
 impl Sample3D {
+    /// Whether the picture, the lens and every light are sampled.
+    pub fn whole(&self) -> bool {
+        self.active && !self.boxes
+    }
+
     /// `proj` moved by the jitter over a `width`×`height` target.
     pub fn jitter(&self, proj: Mat4, width: u32, height: u32) -> Mat4 {
-        if !self.active {
+        if !self.whole() {
             return proj;
         }
         let shift = Vec3::new(2.0 * self.jitter[0] / width as f32, -2.0 * self.jitter[1] / height as f32, 0.0);
@@ -46,7 +53,7 @@ impl Sample3D {
     /// `view` seen from the lens point, sheared so the plane `focus` away stays put. The lens radius matches the
     /// `dof` pass's blur (`aperture · |d − focus| / d` of the height) for a projection whose `proj.y_axis.y` is `scale`.
     pub fn lens(&self, view: Mat4, scale: f32, focus: f32, aperture: f32) -> Mat4 {
-        if !self.active || !(focus > 0.0) || !(aperture > 0.0) || !(scale.abs() > 0.0) {
+        if !self.whole() || !(focus > 0.0) || !(aperture > 0.0) || !(scale.abs() > 0.0) {
             return view;
         }
         let radius = 2.0 * aperture * focus / scale.abs();
@@ -64,7 +71,7 @@ impl Sample3D {
     /// The way to the part of a sun this sample's shadow is cast from: `to_light` is the way to its middle, `spread` half
     /// the angle it is wide.
     pub fn sun(&self, to_light: Vec3, spread: f32) -> Vec3 {
-        if !self.active || !(spread > 0.0) {
+        if !self.whole() || !(spread > 0.0) {
             return to_light;
         }
         (to_light + self.across(to_light) * spread.tan()).normalize_or_zero()
@@ -73,7 +80,7 @@ impl Sample3D {
     /// The part of a lamp at `position` this sample's shadow is cast from. A spot, `facing` the light's way back, is a disk; a bare
     /// lamp looks like one from every side.
     pub fn lamp(&self, position: Vec3, radius: f32, facing: Option<Vec3>) -> Vec3 {
-        if !self.active || !(radius > 0.0) {
+        if !self.whole() || !(radius > 0.0) {
             return position;
         }
         position + radius * facing.map_or_else(|| self.ball(), |way| self.across(way))
@@ -169,6 +176,15 @@ mod tests {
             }
         }
         assert!(within.iter().all(|w| (w - 0.25).abs() < 0.02), "{within:?}");
+    }
+
+    #[test]
+    fn soft_boxes_alone_move_nothing_else() {
+        let s = Sample3D { active: true, boxes: true, jitter: [0.5, 0.25], lens: [1.0, 0.0], light: [0.5, -0.5], part: 0.25 };
+        assert_eq!(s.jitter(Mat4::IDENTITY, 200, 100), Mat4::IDENTITY);
+        assert_eq!(s.lens(Mat4::IDENTITY, 1.0, 4.0, 0.05), Mat4::IDENTITY);
+        assert_eq!((s.sun(Vec3::Y, 0.1), s.lamp(Vec3::X, 1.0, None)), (Vec3::Y, Vec3::X));
+        assert_eq!(s.panel(Vec3::ZERO, Vec3::X, Vec3::Z, |_| false), (Vec3::new(0.5, 0.0, -0.5), 1.0));
     }
 
     #[test]

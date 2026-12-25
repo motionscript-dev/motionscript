@@ -176,12 +176,12 @@ impl Renderer {
         Ok(())
     }
 
-    /// What 3D scene `id` draws as this subframe: a shift in texels, a lens point, a light point and how much of a light's width the subframe stands for; `active` false for none.
+    /// What 3D scene `id` draws as this subframe: a shift in texels, a lens point, a light point and how much of a light's width the subframe stands for. `of`: 0 for none, 2 for the soft boxes alone.
     #[napi]
     #[allow(clippy::too_many_arguments)]
-    pub fn scene3d_sample(&mut self, id: u32, active: bool, jx: f64, jy: f64, lx: f64, ly: f64, gx: f64, gy: f64, part: f64) -> Result<()> {
+    pub fn scene3d_sample(&mut self, id: u32, of: u32, jx: f64, jy: f64, lx: f64, ly: f64, gx: f64, gy: f64, part: f64) -> Result<()> {
         let f = |v: f64| v as f32;
-        self.r_mut()?.scene3d_sample(id, active, [f(jx), f(jy)], [f(lx), f(ly)], [f(gx), f(gy)], f(part));
+        self.r_mut()?.scene3d_sample(id, of, [f(jx), f(jy)], [f(lx), f(ly)], [f(gx), f(gy)], f(part));
         Ok(())
     }
 

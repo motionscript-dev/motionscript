@@ -118,6 +118,7 @@ impl Lighting {
                 break;
             }
             let to_light = (l.position - l.target).normalize_or_zero();
+            let stage = &Stage { filter: if l.kind == LightKind::Area && sample.active { Filter::Sharp } else { stage.filter }, ..*stage };
             // A sampled frame moves the light across itself instead of blurring one sharp shadow.
             let soft = stage.filter == Filter::Soft;
             let mut part = 0.0;

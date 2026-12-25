@@ -164,7 +164,7 @@ mod tests {
     /// The fullscreen passes go from a pixel back to the scene with `proj`, `offset` and `world` alone.
     #[test]
     fn a_pixel_leads_back_to_what_it_shows() {
-        let moved = Sample3D { active: true, jitter: [7.0, -11.5], lens: [0.8, -0.5], light: [0.0; 2], part: 0.25 };
+        let moved = Sample3D { active: true, jitter: [7.0, -11.5], lens: [0.8, -0.5], light: [0.0; 2], part: 0.25, boxes: false };
         for sample in [Sample3D::default(), moved] {
             for kind in [CameraKind::Perspective, CameraKind::Orthographic] {
                 let eye = eye(kind, &sample);
