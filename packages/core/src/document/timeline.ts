@@ -1359,7 +1359,7 @@ function fitOfArg3D({ kind, min }: { readonly kind?: string; readonly min?: numb
 
 const PROP_DIFF_COMMANDS: ReadonlySet<string> = new Set(["to", "set"]);
 /** What a node takes beside its entries and what places it. */
-const NO_ENTRY: ReadonlySet<string> = new Set(["children", "key", "ref"]);
+const NO_ENTRY: ReadonlySet<string> = new Set(["children", "key", "ref", "variant"]);
 
 type TouchedOwner = LiveNode | LiveVariable | PropSlot<unknown>;
 

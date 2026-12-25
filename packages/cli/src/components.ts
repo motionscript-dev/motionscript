@@ -407,7 +407,7 @@ export default component2d({
 
 /** The same in 3D: one solid in metres, its materials by part, and a number a command moves. */
 export function component3dTemplate(key: string): string {
-    return `import { component3d, Graphics3D, Solid, Types } from "@motionscript/sdk/v2";
+    return `import { component3d, Material, Solid, Types } from "@motionscript/sdk/v2";
 
 // Metres: every other size is worked out from these.
 const HEIGHT = 0.1, RADIUS = 0.042, WALL = 0.004, FLOOR = 0.008;
@@ -421,30 +421,34 @@ const body = Solid.cylinder({ radius: [RADIUS, RADIUS - 0.004], height: HEIGHT, 
     .subtract(Solid.cylinder({ radius: [RADIUS - WALL, RADIUS - 0.004 - WALL], height: HEIGHT, position: [0, HEIGHT / 2 + FLOOR, 0], segments: 96 }))
     // Real edges are never sharp.
     .bevel({ width: 0.0014, segments: 3 });
-const cup = body.union(handle).part("glaze");
+const cup = body.union(handle);
 
 /**
- * One object, its foot at y 0 and its front to +z. Give each material a \`part\`, keep the props few, and give every
- * change a named command a document calls: \`{ "type": "levelTo", "args": { "level": 0.55 } }\`.
+ * One object, its foot at y 0 and its front to +z. Give each material beside the main one a \`part\`, keep the props few,
+ * and give every change a named command a document calls: \`{ "type": "levelTo", "args": { "level": 0.55 } }\`.
+ * A theme's style (\`"variant": "solid"\`) fills in \`fill\` and \`finish\`, how the theme lays a colour on.
  */
 export default component3d({
     key: "${key}",
     state: {
+        fill: Types.fill("#2f6f73"),
+        finish: Types.finish,
         /** How full it is, 0 to 1. */
         level: Types.number(0.9, { min: 0, max: 1 }),
     },
     commands: {
         levelTo: { args: ["level"] },
     },
-    render: (ctx, { level }) => {
+    render: (ctx, { fill, finish, level }) => {
         const deep = (HEIGHT - FLOOR - 0.004) * level;
         const coffee = Solid.cylinder({ radius: RADIUS - WALL - 0.0015, height: deep, position: [0, FLOOR + deep / 2, 0], segments: 96, part: "coffee" });
-        ctx.draw(new Graphics3D().shape(Solid.group(cup, deep > 0.001 && coffee), {
-            parts: {
-                glaze: { fill: "#2f6f73", roughness: 0.28, coat: { amount: 0.6, roughness: 0.08 } },
-                coffee: { fill: "#24110a", roughness: 0.12 },
-            },
-        }));
+        ctx.draw(Material.mesh({
+            fill,
+            finish,
+            // A finish lays colours on flat, so the glaze and the wet coffee are only for a cup without one.
+            material: finish ? undefined : { roughness: 0.28, coat: { amount: 0.6, roughness: 0.08 } },
+            parts: { coffee: finish ? { fill: "#24110a" } : { fill: "#24110a", roughness: 0.12 } },
+        }, Solid.group(cup, deep > 0.001 && coffee)));
     },
 });
 `;

@@ -10,10 +10,12 @@ import { COVERAGE, OVER, RISE, TINTED, reader } from "./shaders"
 /** Fields every shader of the world starts its `Params` with; `airOf` (`scene.ts`) fills them in. */
 const AIR_FIELDS = `
   sun: vec4f, sunColor: vec4f, sky: vec4f, bounce: vec4f, haze: vec4f, zenith: vec4f, glow: vec4f,
-  eye: vec4f, planet: vec4f, scale: vec4f, origin: vec4f, unit: vec4f,`
+  eye: vec4f, planet: vec4f, scale: vec4f,`
+/** Where a mesh stands and its size, as the engine knows them for its shadows. */
+const STANDS = ` origin: vec4f, unit: vec4f,`
 // eye: where the lens is, and how far the haze lets it see. planet: the globe's radius, how round it is, how far into
 // space the lens is, where the haze starts. scale: px a metre, px a metre of ground height, px everything is lowered, a
-// shadow texel in px. origin, unit: where the mesh stands and its size, as the engine knows them for its shadows. glow's fourth is how much night it is, and zenith's how much of the light falls on the map.
+// shadow texel in px. glow's fourth is how much night it is, and zenith's how much of the light falls on the map.
 
 const AIR = `
 fn toward_sun(dir: vec3f) -> vec3f {
@@ -168,8 +170,10 @@ fn vertex(in: VertexIn) -> Vertex {
     let round = n * r - vec3f(0.0, u.planet.x + u.scale.z, 0.0);
     v.position = mix(v.position, round, u.planet.y);
     v.normal = normalize(mix(v.normal, n, u.planet.y));
+  } else {
+    // From where the engine stands the flat tile, for its shadows.
+    v.position = vec3f(in.position.x, up / max(u.scale.y, 1e-12), in.position.z);
   }
-  v.position = (v.position - u.origin.xyz) / u.unit.xyz;
   v.color = vec3f(metres, mix(u.lats.x, u.lats.y, in.position.z), 0.0);
   return v;
 }
@@ -270,7 +274,7 @@ const BLOCK_FIELDS = `
 
 /** A tile's buildings, their windows lit as it gets dark. */
 const mapBuildings = (fields: string) => `
-struct Params {${AIR_FIELDS}${BLOCK_FIELDS} highlight: vec4f, marks: array<vec4f, 8>, rise: f32, tallest: f32, ${fields} }
+struct Params {${AIR_FIELDS}${STANDS}${BLOCK_FIELDS} highlight: vec4f, marks: array<vec4f, 8>, rise: f32, tallest: f32, ${fields} }
 ` + AIR + SHADE + RISE + TINTED + NEARED + `
 fn vertex(in: VertexIn) -> Vertex {
   var v = new_vertex(in);
@@ -333,7 +337,7 @@ fn shade(in: SurfaceIn) -> vec4f {
 
 /** Trees of the parks, in round crowns. */
 const mapTrees = (fields: string) => `
-struct Params {${AIR_FIELDS}${BLOCK_FIELDS} tree: vec4f, rise: f32, ${fields} }
+struct Params {${AIR_FIELDS}${STANDS}${BLOCK_FIELDS} tree: vec4f, rise: f32, ${fields} }
 ` + AIR + SHADE + RISE + NEARED + `
 fn vertex(in: VertexIn) -> Vertex {
   var v = new_vertex(in);

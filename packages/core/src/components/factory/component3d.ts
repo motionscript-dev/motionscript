@@ -184,7 +184,7 @@ export function component3d<
 
 const NONE: readonly string[] = [];
 /** What any 3D node takes beside its entries. */
-const NO_ENTRY = ["position", "rotation", "scale", "id", "key", "ref", "children"];
+const NO_ENTRY = ["position", "rotation", "scale", "id", "key", "ref", "children", "variant"];
 const ORIGIN = Object.freeze({ x: 0, y: 0, z: 0 });
 
 /** Each extent entry's axis, said or read off its key, written back so a host sees it too. */
