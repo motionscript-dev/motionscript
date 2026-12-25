@@ -108,8 +108,9 @@ async function preparedAt(frame: number): Promise<unknown[]> {
     const behind: Promise<void>[] = [];
     const manager = new AssetManager(makeAssetTimelineResult({ assets, tracks: [] }), asStorage(storage), new FakeAudioSink());
     await manager.loadAt(frame, { behind: (job) => behind.push(job) });
-    // None of them holds a preview's paint.
-    expect(behind).toHaveLength(storage.prepare3DCalls.length);
+    // None of them holds a preview's paint, and those of a later frame are not waited for at all.
+    expect(behind.length).toBeGreaterThan(0);
+    expect(behind.length).toBeLessThan(storage.prepare3DCalls.length);
     store.dispose();
     return storage.prepare3DCalls;
 }

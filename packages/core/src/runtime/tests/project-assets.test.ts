@@ -269,10 +269,12 @@ describe('ProjectAssets.update', () => {
             expect(map.get('Inter')?.record).toMatchObject({ startFrame: 75, endFrame: 85 });
         });
 
-        it('leads a loader by 120 frames and keeps it 30 past its last use', () => {
+        it('leads a loader by 120 frames, or four seconds, and keeps it 30 past its last use', () => {
             const loader: AssetRecord = { type: 'loader', src: 'grammar', load: async () => { }, startFrame: 500, endFrame: 509 };
             const map = new ProjectAssets(FPS, catalog()).update([{ id: 'a', startFrame: 0, records: new Map([['grammar', loader]]) }]);
             expect(map.get('grammar')).toMatchObject({ cacheAt: 380, discardAt: 539 });
+            const smooth = new ProjectAssets(60, catalog()).update([{ id: 'a', startFrame: 0, records: new Map([['grammar', loader]]) }]);
+            expect(smooth.get('grammar')).toMatchObject({ cacheAt: 260, discardAt: 539 });
         });
 
         it('recomputes the lead for a key whose merged window grew', () => {
