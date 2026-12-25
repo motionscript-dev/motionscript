@@ -133,7 +133,7 @@ fn the_nearest_place_on_a_line_is_found() {
                     best = best.min(len(sub([on(0), on(1), on(2)], p)) - on(3).max(0.0));
                 }
             }
-            let near = line.nearest(p, line.all());
+            let near = line.nearest(p, line.all(), 0);
             let found = near.long - near.radius;
             n += 1;
             lost += (found >= 0.0 && best < -0.02 * one) as u32;

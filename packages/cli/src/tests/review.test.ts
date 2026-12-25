@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { applyMatrix4, invert4, transformMatrix4 } from '@motionscript/core';
 import { encodePng } from '@motionscript/server';
+import { decodePng } from '../png.js';
 import { probeEnvironment } from '@motionscript/server/doctor';
 import { main } from '../cli.js';
 import { pixelOf } from './png.js';
@@ -438,6 +439,92 @@ export default component3d({ key: "slab", render: (ctx) => { ctx.draw(new Graphi
         expect((await run('wrap', 'slab.json', '--camera', 'two.camera.json', '--skip', 'thing', ...SOFTWARE)).json.error.code).toBe('NOTHING_TO_SHOW');
         expect((await run('wrap', 'slab.json', '--camera', 'two.camera.json', '--only', 'knob', ...SOFTWARE)).json.error.code).toBe('UNKNOWN_NODE');
     }, 60_000);
+
+    it('keeps what the photos do not show of each part, and leaves out what mirrors', async (context) => {
+        if (!canRender) context.skip();
+        photo();
+        component(`const look = { material: { roughness: 0.7 }, parts: {
+    lamp: { emission: "#ff4000", emissionStrength: 2, maps: { normal: { noise: "fbm", scale: 20 } }, relief: { normal: 0.02 } },
+    pane: { fill: "#101418", roughness: 0.04 }, velvet: { sheen: 1 }, own: { maps: { normal: { width: 1, height: 1, data: new Uint8Array([128, 128, 255, 255]) }, size: 1 } },
+} };`);
+        const file = path.join(dir, 'components', 'slab', 'node.tsx');
+        const box = (part: string, x: number) => `Solid.box({ width: 0.6, height: 2, depth: 1, position: [${x}, 0, 0]${part && `, part: "${part}"`} })`;
+        fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/const slab = .*/, `const slab = Solid.group(${['', 'lamp', 'pane', 'velvet', 'own'].map((part, i) => box(part, i * 0.6 - 1.2)).join(', ')});`));
+        write('slab.json', { ...alone({ type: 'slab', props: {} }) });
+        const { json } = await run('wrap', 'slab.json', '--camera', 'two.camera.json', '--light', '0', ...SOFTWARE), text = json.lines.join('\n');
+        expect(json.error).toBeUndefined();
+        expect(text).toContain('lamp: Mat.wrapped({ ...wrap, roughness: 0.7, emission: "#ff4000", emissionStrength: 2, maps: { normal: { noise: "fbm", scale: 20 } }, relief: { normal: 0.02 } })');
+        expect(text).toMatch(/pane.* as they are/);
+        expect(text).toContain('add the `maps` that own had');
+        expect(json.notes.join('\n')).toMatch(/pane.*mirror/);
+        expect(json.notes.join('\n')).toMatch(/velvet had `sheen`/);
+    }, 60_000);
+
+    it('makes the model as bright in the light of its stage as in the photos', async (context) => {
+        if (!canRender) context.skip();
+        photo();
+        component('const look = { material: Mat.lit({ fill: "#ffffff", roughness: 1 }) };');
+        const brightness = async (intensity: number) => {
+            const scene = alone({ type: 'slab', props: {} });
+            Object.assign(scene.tracks[0].clip.nodes[0].props!, { environment: { type: 'none' }, lights: [{ type: 'ambient', intensity }] });
+            write('slab.json', scene);
+            return (await run('wrap', 'slab.json', '--camera', 'two.camera.json', '--light', '0', ...SOFTWARE)).json.brightness;
+        };
+        const [dim, bright] = [await brightness(0.8), await brightness(1.6)];
+        expect(dim / bright).toBeGreaterThan(1.8);
+        expect(dim / bright).toBeLessThan(2.2);
+        expect(await brightness(0.05)).toBe(1);
+    }, 90_000);
+
+    it('takes the shot whose light is nearest the photos, unless --at names one', async (context) => {
+        if (!canRender) context.skip();
+        photo();
+        component('const look = { material: Mat.lit({ fill: "#8080a0", roughness: 1 }) };');
+        const shot = (id: string, startAt: number, intensity: number) => {
+            const [track] = alone({ type: 'slab', props: {} }).tracks;
+            Object.assign(track.clip.nodes[0].props!, { environment: { type: 'none' }, lights: [{ type: 'ambient', intensity }] });
+            return { ...track, id, startAt };
+        };
+        write('slab.json', { ...alone({}), tracks: [shot('day', 0, 1), shot('evening', 1, 0.05)] });
+        const { json } = await run('wrap', 'slab.json', '--camera', 'two.camera.json', '--light', '0', ...SOFTWARE);
+        expect(json).toMatchObject({ track: 'day', frame: 29, dim: false });
+        const dusk = await run('wrap', 'slab.json', '--camera', 'two.camera.json', '--light', '0', '--at', 'last', ...SOFTWARE);
+        expect(dusk.json).toMatchObject({ track: 'evening', brightness: 1, dim: true });
+    }, 90_000);
+
+    it('leaves the relief of the whole off the parts that say none of their own', async (context) => {
+        if (!canRender) context.skip();
+        photo();
+        component('const look = { roughness: 0.8, maps: { normal: { noise: "fbm", scale: 20 } }, relief: { normal: 0.02 }, parts: { nail: { roughness: 0.5 }, sole: { roughness: 0.6, relief: { normal: 0.01 } } } };');
+        const file = path.join(dir, 'components', 'slab', 'node.tsx');
+        fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/const slab = .*/, 'const slab = Solid.group(...["skin", "nail", "sole"].map((part, i) => Solid.box({ width: 1, height: 2, depth: 1, position: [i - 1, 0, 0], part })));'));
+        write('slab.json', alone({ type: 'slab', props: {} }));
+        const { json } = await run('wrap', 'slab.json', '--camera', 'two.camera.json', '--light', '0', ...SOFTWARE), text = json.lines.join('\n');
+        expect(text).toMatch(/skin: Mat\.wrapped\(\{ \.\.\.wrap, roughness: 0\.8, maps: .*? relief: \{ normal: 0\.02 \} \}\)/);
+        expect(text).toContain('nail: Mat.wrapped({ ...wrap, roughness: 0.5 })');
+        expect(text).toMatch(/sole: Mat\.wrapped\(\{ \.\.\.wrap, roughness: 0\.6, maps: .*? relief: \{ normal: 0\.01 \} \}\)/);
+        expect(json.notes.join('\n')).toMatch(/^nail had the maps/m);
+    }, 60_000);
+
+    it('gives photos the relief a lit material has', async (context) => {
+        if (!canRender) context.skip();
+        const one = (rgb: string) => `{ width: 1, height: 1, data: new Uint8Array([${rgb}, 255]) }`;
+        const bump = '{ width: 2, height: 2, data: new Uint8Array([200, 128, 220, 255, 56, 128, 220, 255, 128, 200, 220, 255, 128, 56, 220, 255]) }';
+        const drawn = async (material: string) => {
+            component(`const look = { material: ${material} };`);
+            const scene = alone({ type: 'slab', props: { rotation: [20, 30, 0] } });
+            Object.assign(scene.tracks[0].clip.nodes[0].props!, { lights: [{ type: 'directional', intensity: 1, position: [3, 4, 5] }] });
+            write('slab.json', scene);
+            return decodePng(fs.readFileSync((await run('still', 'slab.json', '--at', '0s', '--scale', '1', ...SOFTWARE)).json.stills[0].file)).data;
+        };
+        const off = (a: ArrayLike<number>, b: ArrayLike<number>) => { let sum = 0; for (let i = 0; i < a.length; i++) sum += Math.abs(a[i] - b[i]); return sum / a.length; };
+        const plain = await drawn('Mat.lit({ fill: "#9a8e85", roughness: 0.6 })');
+        for (const maps of [`maps: { normal: ${bump}, size: [0.7, 0.5], rotation: 20, projection: "object" }`, 'maps: { normal: { noise: "ridged", scale: 5, octaves: 1 } }, relief: { normal: 0.1 }']) {
+            const lit = await drawn(`Mat.lit({ fill: "#9a8e85", roughness: 0.6, ${maps} })`), wrapped = await drawn(`Mat.wrapped({ color: ${one('154, 142, 133')}, map: ${one('0, 0, 0')}, roughness: 0.6, ${maps} })`);
+            expect(off(lit, plain)).toBeGreaterThan(0.3);
+            expect(off(wrapped, lit)).toBeLessThan(off(lit, plain) / 3);
+        }
+    }, 90_000);
 
     it('lays photos into the places a model file has of its own', async (context) => {
         if (!canRender) context.skip();

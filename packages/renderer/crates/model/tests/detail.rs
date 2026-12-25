@@ -512,43 +512,6 @@ fn inside_of_cuts() {
     mixed(8);
 }
 
-/// Along a line over a box's top, how much each corner near it wears.
-fn worn(segments: u32, radius: f64) -> Vec<(f64, [f32; 2])> {
-    let text = format!(r#"{{"v":1,"root":"a","wear":{radius},"nodes":{{"a":{{"op":"box","width":2,"height":1,"depth":2,"segments":{segments}}}}}}}"#);
-    let m = made(&text).unwrap().mesh;
-    sound(&m).unwrap();
-    assert_eq!(m.wear.len(), m.positions.len());
-    let on = |p: &[f32; 3], n: &[f32; 3]| n[1] > 0.9 && p[2].abs() < 0.5;
-    (0..m.wear.len()).filter(|i| on(&m.positions[*i], &m.normals[*i])).map(|i| (1.0 - m.positions[i][0].abs() as f64, m.wear[i])).collect()
-}
-
-#[test]
-fn wear_is_the_same_however_fine_the_triangles_are() {
-    let mean = |of: &[(f64, [f32; 2])], from: f64, to: f64| {
-        let v: Vec<f64> = of.iter().filter(|w| (from..to).contains(&w.0)).map(|w| w.1[0] as f64).collect();
-        assert!(!v.is_empty(), "no corners from {from} to {to}");
-        v.iter().sum::<f64>() / v.len() as f64
-    };
-    for radius in [0.1, 0.2] {
-        let all: Vec<_> = [1, 7, 60].map(|s| worn(s, radius)).into();
-        let edges: Vec<f64> = all.iter().map(|w| mean(w, -1e-9, 1e-6)).collect();
-        println!("radius {radius}: edges {edges:?}");
-        assert!(edges.iter().all(|e| (0.68..0.82).contains(e) && (e - edges[2]).abs() < 0.05));
-        assert!(all.iter().all(|w| w.iter().all(|(far, w)| w[1] < 0.02 && (*far < radius || w[0] == 0.0))));
-    }
-}
-
-#[test]
-fn wear_tells_edges_from_creases() {
-    let l = r#"{"v":1,"root":"a","wear":0.1,"nodes":{"a":{"op":"union","of":["b","c"]},"b":{"op":"box","width":2,"height":1,"depth":1},"c":{"op":"box","width":1,"height":2,"depth":1,"position":[-0.5,0.5,0]}}}"#;
-    let m = made(l).unwrap().mesh;
-    let near = |x: f32, y: f32| m.positions.iter().zip(&m.wear).filter(|(p, _)| (p[0] - x).abs() < 1e-3 && (p[1] - y).abs() < 1e-3 && p[2].abs() < 0.3).map(|w| *w.1).collect::<Vec<_>>();
-    let (edge, crease) = (near(1.0, 0.5), near(0.0, 0.5));
-    println!("edge {:?} crease {:?}", edge[0], crease[0]);
-    assert!(!edge.is_empty() && edge.iter().all(|w| w[0] > 0.65 && w[1] < 0.02), "{edge:?}");
-    assert!(!crease.is_empty() && crease.iter().all(|w| w[1] > 0.65 && w[0] < 0.02), "{crease:?}");
-}
-
 #[test]
 fn levels_get_simpler_and_say_how_far_they_are_off() {
     let mut text = include_str!("../examples/recipes/flange-bevel.json").to_string();
@@ -817,6 +780,52 @@ fn a_bevel_carries_the_uvs_of_a_side_that_is_one_triangle() {
     }
 }
 
+/// Where a round side closes, its UVs start again. A bevel's must run up to that place from both sides.
+#[test]
+fn a_bevel_runs_up_to_a_seam() {
+    let mut told = Vec::new();
+    for n in [8, 12, 24, 33, 48, 96, 256, 1024] {
+        let shapes = [
+            ("cylinder", format!(r#"{{"op":"cylinder","radius":0.21,"height":0.26,"segments":[{n},1],"faces":{{"side":"wall"}}}}"#), ""),
+            ("rows", format!(r#"{{"op":"cylinder","radius":0.21,"height":0.26,"segments":[{n},9],"faces":{{"side":"wall"}}}}"#), ""),
+            ("cone", format!(r#"{{"op":"cylinder","radius":[0.12,0.21],"height":0.26,"segments":{n},"faces":{{"side":"wall"}}}}"#), ""),
+            ("tube", format!(r#"{{"op":"tube","points":[[0,0,0],[0,0.3,0],[0.3,0.5,0]],"radius":0.1,"segments":[12,{}],"faces":{{"side":"wall"}}}}"#, n.min(256)), ""),
+            ("turned", format!(r#"{{"op":"lathe","points":[[0,0],[0.2,0],[0.2,0.1],[0.12,0.3],[0,0.3]],"segments":{n},"part":"wall"}}"#), ""),
+            ("hole", format!(r#"{{"op":"cylinder","radius":0.21,"height":1,"segments":{n},"faces":{{"side":"wall"}}}}"#), r#""w":{"op":"box","width":1,"height":0.3,"depth":1},"c":{"op":"subtract","from":"w","cut":["a"]},"#),
+        ];
+        for (name, a, more) in shapes {
+            for how in [r#""width":0.02,"segments":1,"profile":0"#, r#""width":0.02,"segments":1"#, r#""width":0.02"#, r#""width":0.05,"segments":4"#] {
+                let of = if more.is_empty() { "a" } else { "c" };
+                let m = ms_model::build(&format!(r#"{{"v":1,"root":"r","nodes":{{"a":{a},{more}"r":{{"op":"bevel","of":"{of}",{how},"faces":{{"bevel":"rim"}}}}}}}}"#)).unwrap().mesh;
+                let who = format!("{name} of {n}, {how}");
+                assert_eq!(open_edges(&m.positions, &m.indices), 0, "{who}: open");
+                let wide = |v: [f32; 3]| v.map(|v| v as f64);
+                assert!(m.normals.iter().all(|v| (len(wide(*v)) - 1.0).abs() < 1e-3), "{who}: a normal of no length");
+                for g in &m.groups {
+                    for t in m.indices[g.start as usize..(g.start + g.count) as usize].as_chunks::<3>().0 {
+                        let p = t.map(|i| wide(m.positions[i as usize]));
+                        let plane = cross(sub(p[1], p[0]), sub(p[2], p[0]));
+                        // Too thin to be seen, and which way it faces is only rounding.
+                        if len(plane) < 1e-6 * (0..3).map(|k| len(sub(p[(k + 1) % 3], p[k]))).fold(0.0, f64::max) {
+                            continue;
+                        }
+                        if t.iter().any(|i| dot(plane, wide(m.normals[*i as usize])) <= 0.0) {
+                            told.push(format!("{who}: turned at {:?}", p[0]));
+                        }
+                        let u = t.map(|i| m.uvs[i as usize][0]);
+                        let across = u.iter().copied().fold(f32::MIN, f32::max) - u.iter().copied().fold(f32::MAX, f32::min);
+                        // Not the edges of the box round the hole. One step on a small lid is up to 0.46 of it.
+                        if m.parts[g.part as usize] != "" && p[0][0].hypot(p[0][2]) < 0.45 && across > 0.5 {
+                            told.push(format!("{who}: its picture runs back over {across} at {:?}", p[0]));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(told.is_empty(), "{} wrong, such as {:#?}", told.len(), &told[..told.len().min(12)]);
+}
+
 /// The walls of an inset are the size and the way round of the face they belong to, sunk or raised.
 #[test]
 fn an_inset_s_walls_carry_the_uvs_of_its_face() {
@@ -930,14 +939,11 @@ fn many_edges_take_no_longer_than_the_budget() {
     };
     let cut = r#""op":"subtract","from":"p","cut":["g"]"#;
     let after = |how: &str| format!(r#""c":{{{cut}}},"q":{{{how},"of":"c"}}}}"#);
-    let wear = |r: f64| format!(r#""q":{{{cut}}}}},"wear":{r}"#);
     let rock = r#"{"v":1,"root":"q","nodes":{"b":{"op":"sphere","radius":1,"segments":[96,64]},"a":{"op":"displace","of":"b","noise":"ridged","size":0.15,"amount":0.1,"detail":0.03},"q":{"op":"shell","of":"a","thickness":0.08}}}"#;
     let cases = [
         (true, plate(15, &after(r#""op":"inset","width":0.004,"depth":0.01,"facing":[0,1,0]"#))),
         (false, plate(30, &after(r#""op":"inset","width":0.004,"depth":0.01,"facing":[0,1,0]"#))),
         (false, plate(45, &after(r#""op":"shell","thickness":0.01"#))),
-        (true, plate(30, &wear(0.0001))),
-        (true, plate(45, &wear(0.02))),
         (false, rock.into()),
     ];
     for (i, (fits, text)) in cases.iter().enumerate() {

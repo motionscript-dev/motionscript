@@ -255,9 +255,11 @@ Every scene then goes through the same passes, in linear light until the last.
 - **`CUTS`** compiles `discard` out of a pipeline whose material has no `alphaTest` or dashes and that isn't in a mirror.
   With a `discard` anywhere in a shader, a tile-based GPU shades every surface behind another before it can drop it:
   without, `real-product` takes 0.7 ms less at 1080p on an M4.
-- **Two switches** beside `REFLECTIONS` compile out what no material of a pipeline has: `MAPPED` (pictures beyond the
-  colour's own, and noise) and `LAYERED` (coat, sheen, glass, brushed, film, layers). `renderer/materials.rs` sets them
-  per draw, so a plain surface pays for neither, and a scene has at most four of its other variants each.
+- **Five switches** beside `REFLECTIONS` compile out what no material of a pipeline has: `MAPPED` (pictures beyond the
+  colour's own, and noise), `LAYERED` (coat, sheen, glass, brushed, film), `STACKED` (layers), `WORN` (a layer on top, edges or creases)
+  and `BROKEN` (`maps.breakup`). `renderer/materials.rs` sets them
+  per draw, so a plain surface pays for neither, and a scene has at most four of its other variants each. A switch has no
+  default in WGSL, and `Switches` in `renderer/pipelines.rs` names them all: a pipeline that leaves one out isn't made.
 - A material's layer stack (`renderer/stack.rs`, `paint_stack` in `mesh/stack.wgsl`; lit surfaces only): after
   the maps and before lighting, each layer bottom first moves the colour toward its colour, roughness and metalness
   toward 1, by `strength` × region × pattern × the change's amount. Regions: `rim` `reach(1 - N·V)`, `facing`
@@ -270,7 +272,7 @@ Every scene then goes through the same passes, in linear light until the last.
   into one `R8Unorm` atlas (luminance × alpha, 1024² tiles four to a row, a 32-texel gutter of the picture's own
   wrap, 6 mips) bound in the toon ramp's slot, which a lit material leaves empty; a lookup wraps its uv itself,
   samples with the unwrapped uv's gradients (no seam), and never coarser than the last mip, whose gutter is one
-  texel. An atlas is keyed by its pictures and wraps, redrawn when one of them is replaced, and freed 120 frames
+  texel. `top`, `edges` and `creases` are in [Worn edges](#worn-edges). An atlas is keyed by its pictures and wraps, redrawn when one of them is replaced, and freed 120 frames
   after its last draw. A picture not loaded yet changes nothing.
 - **One brightness scale** (`scene.rs`, where the lights are decoded). Core's `intensity` 1 lights a white card that faces
   the light to white where it is measured, and `Light.color` is that times what makes the shader's `radiance·N·L/π` come
@@ -448,7 +450,8 @@ fragment reads eleven textures of the sixteen a stage may: **five are free**. (T
   `web/src/r3d/looks.ts`): once for the descriptors, which go to `createRenderPipelineAsync`, and once with what came of
   them. What only a frame knows (its pass, fog, whether it reflects something) is taken from the frame before; what a
   prepared look misses, a frame compiles for itself. The passes over a whole picture (`passes.rs`, `Over`) are among
-  what is made ahead and counted: a lens blur's, bloom's, and those that end a frame. User WGSL has its own preparation.
+  what is made ahead and counted: a lens blur's, bloom's, and those that end a frame. So are indirect light's, only of the
+  kind the frames ask for (with a bounce or without). User WGSL has its own preparation.
 - **What a texel is** (`TextureKind`, `TEXELS` in `textures.ts`) says how a picture's smaller levels are made: a measurement
   is averaged as it is, a colour in linear light, a normal as a direction. A normal map's level keeps in alpha the root of
   how much the normals under a texel differ (`1 - |mean|²`, twice the variance of their slope, added up from level to
@@ -467,7 +470,7 @@ slot is `u has, f r, g, b, a` with core's gamma-encoded values. A segments slot
 is `u kind (0 unset, 1 scalar, 2 tuple), f, f, f`.
 
 ```
-header      u MAGIC 0x52334431 ("R3D1"), u VERSION 22
+header      u MAGIC 0x52334431 ("R3D1"), u VERSION 23
 settings    u tone (0 none 1 linear 2 reinhard 3 cineon 4 aces 5 agx 6 neutral), f exposure (a factor)
             u shadows on, u quality (0 low 1 medium 2 high)
             u fog (0 none 1 linear 2 exp2), colour fog, f near, f far, f density
@@ -535,13 +538,14 @@ lit         f roughness, f metalness, colour emission, f its strength, f environ
             3 sheen colour, f amount, f roughness | 4 glass f amount, f thickness, colour tint, f tintDepth |
             5 brushed f amount, f angle (deg), f 1 where its map's green points the way v runs, else -1 | 6 film f amount, f ior, f thickness*2 | 7 mirror f amount, f fade |
             8 layers | 9 ramp picture | 10 subsurface f amount, colour, f radius (v20)
-maps        u projection (0 uv 1 object 2 world) | 16 where uvs are wanted in metres, f rows (a b c, d e f), f sharpness,
+maps        u projection (0 uv 1 object 2 world) | 16 where uvs are wanted in metres | 32 breakup (v23), f rows (a b c, d e f), f sharpness, [32: f places in a tile across, f up],
             u which pictures (bits: color normal emission height occlusion roughness metalness opacity brushed film),
             picture each, u which noises (bits: color roughness normal height), (f scale octaves seed kind
             (0 fbm 1 ridged 2 turbulence 3 cells)) each, [a noise colour: colour low, colour high]
-layers      u n (at most 8), per layer bottom first: u where (0 all 1 rim 2 facing 3 bottom)
-            | pattern << 4 (0 even 1 noise 2 picture), f strength, f spread, f scale, f seed, u has, [picture, f rows*6],
-            colour change, f its amount, f roughness, f metal
+layers      u n (at most 8), per layer bottom first: u where (0 all 1 rim 2 facing 3 bottom 4 top 5 edges 6 creases)
+            | pattern << 4 (0 even 1 noise 2 picture), f strength, f spread, f scale (below 0: as large as it is wide), f seed, u has, [picture, f rows*6],
+            colour change, f its amount, f roughness, f metal,
+            f width, f how much of the width that suits the mesh there is besides, f softness, f height, f what roughness goes toward, f metal (v23)
 shader      u program (0xffffffff: none, draws nothing), f time, u n + u params*n,
             u n + texture*n (u kind: 0 none | 1 picture | 2 u program slot, u resource, u sampler),
             u n + buffer*n (u program slot, u resource; 0xffffffff none)
@@ -567,7 +571,7 @@ material fields after `map`. Version 3 added geometry defs and references;
 version 4 the `polygonOffset` flag and fields; version 6 the material layers;
 version 7 a lit material's `mirror` and `mirrorFade` and the `ssr` pass; version 8 a standard or physical
 material's layer stack, behind a flag bit, so a material without one writes the words 1.11 wrote; version 9 the photo studio, two environments
-that give way to one another and a sky's sun; version 10 plain shapes as the modeler takes them and materials by the name of a part; version 11 the one lit material, whose groups are written only where there are any, and dropped textures; version 12 the scale a file gives a model's part; version 13 a light's `size` for its shadow's softness and extent, the shot's aspect ratio, which way a brushed map's green points, and what is painted under a scene with glass; version 14 the box a GPU program's mesh stays in; version 15 the lights on one scale, the camera's lens and the ground; version 16 how much of a studio's own shadow is left; version 17 indirect light; version 18 scattered copies; version 19 how far indirect light reaches by itself; version 20 light inside a material; version 22 the box around a set of copies, and how wide a blade of grass is. Encoder and decoder ship
+that give way to one another and a sky's sun; version 10 plain shapes as the modeler takes them and materials by the name of a part; version 11 the one lit material, whose groups are written only where there are any, and dropped textures; version 12 the scale a file gives a model's part; version 13 a light's `size` for its shadow's softness and extent, the shot's aspect ratio, which way a brushed map's green points, and what is painted under a scene with glass; version 14 the box a GPU program's mesh stays in; version 15 the lights on one scale, the camera's lens and the ground; version 16 how much of a studio's own shadow is left; version 17 indirect light; version 18 scattered copies; version 19 how far indirect light reaches by itself; version 20 light inside a material; version 22 the box around a set of copies, and how wide a blade of grass is; version 23 where a mesh bends, layers there and on top, and pictures that hide their repeat. Encoder and decoder ship
 together, so the decoder reads only the current version.
 
 ### Retained geometry (v3)
@@ -710,6 +714,51 @@ frames in a row, at more than 16 ms each, is told once what changes and what to 
 
 What only the GPU's side finds (`scene3d_issues`) draws the scenes that wait first, so that a still and `layout()` have
 it too, though they ask before anything is presented.
+
+## Worn edges
+
+`edges` and `creases` need to know how far a pixel is from where its mesh folds, and how sharply it folds there. `folds.rs` lists the
+folds, `near_folds` in `mesh/folds.wgsl` sums those near a pixel, and `paint_stack` lays the layers by it. The mesh keeps its vertices.
+
+- **Only for a material that asks** (`MaterialDesc::folds`). Without one nothing is listed, bound or compiled (`WORN`). What is listed is kept
+  by mesh and width (`folded` in `renderer.rs`) for as long as something draws it.
+- **A fold is a side two triangles share at an angle.** Flat ones are left out, and straight runs of sharp ones are one fold, so a cut
+  finer changes nothing. Those shorter than 0.15 of the reach lie in heaps, by where they are and the way they face, each a fold as long and
+  as thick as what is in it. Coarser heaps showed: they made other pictures of a statue at every step of the width. Where a cell would
+  have more than 400 folds the heaps grow and take long ones that run side by side too, as the fins of a heat sink do.
+- **Sides that are alone get a second look**: their ends within 3e-5 of the mesh's size are one point, and a side another ends on is cut
+  there. A closed mesh has none, so it costs nothing.
+- **A bevel is one edge** (`bevelled`): folds side by side, about evenly apart, with something flat on both sides and no farther than a
+  twenty-fifth of the mesh's middle side from first to last, each count as sharp as all, over the strip beside them. A round rod has nothing
+  flat beside it. For edges only, and not in meshes of more than 20,000 folds. One fold over the whole strip in place of them all was no faster
+  and drew upright bars on a drum's rim, whose strips are cut into short pieces.
+- **A grid in one storage buffer** (group 1, binding 2): cells as large as the reach, each with the folds a pixel in it may see, in blocks
+  of 4 by 4 by 4 found by hash. `Fold`s are two vec4: middle and half length; direction, facing, angle and thickness, packed. Cells whose
+  folds are too soft in all to paint anything are left out (`strength`), and so is a kind the mesh has none of: a pixel of a flat or evenly
+  round face ends at one look into the table, which is most of what the whole thing costs. The coarse bounce-light view leaves both out.
+- **A pixel sums what each fold has of the ball around it**, weighed `(1 - d²)²`, in closed form. That and the same sum at the next power tell how
+  far off the folds are, how sharp they are in all, and where they end, however many pieces they come in. Angles that go the other
+  way take away: a thin rib is no crease. A fold counts only for a surface that faces as its sides do, so a wall's back has nothing of its front.
+- **A dense mesh asks at its vertices** (`renderer/felt.rs`, `felt.wgsl`): a compute pass sums the folds at each vertex, once for a mesh and a
+  width, and the vertex stage hands the sums on (group 1, binding 3). A pixel takes them where all three corners know: where the triangle is
+  no longer than the reach, or a fifth of it near a sharp fold, between whose two sides nothing is linear. Elsewhere it sums by itself. A bust of
+  152,000 triangles filling 1080p costs 4.2 ms more with three layers than with none, where it was 7.7.
+- **Corners**, where chips begin, are where folds run three ways: the length of the mean of their directions' squares tells.
+- **Widths are asked for in steps of the square root of two**, 1.25 widths far, and the shader narrows each layer to its own: a tween of `width`
+  lists anew rarely, and as the sums hardly hang on the reach next to nothing jumps where it does. A layer without a width has a fiftieth of the
+  mesh's middle side, from the box of the mesh at rest.
+- **In a body that moves its points** (bones, morphs) pixels are looked up where they were at rest: `still_pos` and `still_normal`, which the
+  vertex stage passes on. Its mesh has the rest pose at locations 14 and 15 (`within.rs`).
+- **In the shader** closeness to the fold (1 on it, 0 a width away) is moved by a noise of six octaves (`ragged`), and the layer lies
+  where that is over the border. Its width on the screen comes from the closeness and the noise each on their own, so a border is
+  about two pixels wide however thin the chip. Octaves finer than a pixel are left out, and a layer thinner than a pixel covers as much of it as it
+  is wide. `height` tilts the normal by the slope of that border, never more than a pixel shows. Copies move the noise by their number: they have no key, and by their place chips would swim on one that moves.
+- **The outline stays**, and so do shadows, a GLB and the picker's mesh: only the colour, roughness, metalness and normal change. No
+  texture slot is used.
+
+**A picture that hides its repeat** (`maps.breakup`, `broken_up` in `mesh/pattern.wgsl`): the surface is in patches of about a tile with ragged
+borders, each moved by its own number of `breakupGrid` steps, and where two meet both are read
+and mixed. Gradients are the unmoved ones', so no seam changes its mip.
 
 ## Scattered copies
 

@@ -92,8 +92,9 @@ describe.skipIf(!adapter)('what a clip will draw in 3D', () => {
     it('takes a few steps through a tween of polygonOffset', async () => {
         const after = await played(project([{ id: 'd', type: 'decal', props: {} }], [{ id: 'c', type: 'nudgeTo', targetId: 'd', at: 0, duration: 1, args: { nudge: 1.3 } }]));
         expect(after.at(-1)! - after[0]!).toBeLessThan(5);
-        // A step has one for the picture and one for the view that indirect light is found in.
-        expect(after.at(-1)).toBeLessThan(45);
+        // A step has one for the picture and one for the view that indirect light is found in, and the
+        // three that indirect light itself takes count too.
+        expect(after.at(-1)).toBeLessThan(48);
     }, 60_000);
 
     it('is compiled for a solid and each of its parts, also those a component makes from its props', async () => {

@@ -18,11 +18,20 @@ pub struct Within {
     /// How far it is straight in from here to where it ends. -1 on a mesh that is open: a sheet, or the face of something solid.
     /// [`TWICE`] on a sheet that has each of its triangles both ways around, as a blade of grass.
     pub depth: f32,
+    /// Of a body that moves, the way it faces (`octahedral`, 2 on one that doesn't) and where it is before it does.
+    pub facing: [f32; 2],
+    pub at: [f32; 3],
 }
 
 impl Within {
     /// Of a mesh nobody measured.
-    pub const UNKNOWN: Within = Within { curved: 0.0, depth: -2.0 };
+    pub const UNKNOWN: Within = Within { curved: 0.0, depth: -2.0, facing: [2.0; 2], at: [0.0; 3] };
+}
+
+/// A direction as two numbers from -1 to 1: laid out on an octahedron, unfolded.
+pub fn octahedral(n: Vec3) -> [f32; 2] {
+    let n = n / (n.x.abs() + n.y.abs() + n.z.abs()).max(1e-20);
+    if n.z >= 0.0 { [n.x, n.y] } else { [(1.0 - n.y.abs()).copysign(n.x), (1.0 - n.x.abs()).copysign(n.y)] }
 }
 
 const TWICE: f32 = -0.5;
@@ -272,7 +281,7 @@ pub fn measure(m: &MeshData, nets: &mut Nets, frame: u64) -> Vec<Within> {
             finer[i - 1].iter_mut().zip(&net.coarse[i - 1].0).for_each(|(v, g)| *v = coarser[0][*g as usize]);
         }
     }
-    corner.iter().map(|i| Within { curved: all[0][*i as usize][0], depth: all[0][*i as usize][1] }).collect()
+    corner.iter().map(|i| Within { curved: all[0][*i as usize][0], depth: all[0][*i as usize][1], ..Within::UNKNOWN }).collect()
 }
 
 impl Net {
@@ -589,9 +598,9 @@ mod tests {
             indices: Some(vec![0, 1, 2, 0, 2, 3]),
             ..Default::default()
         };
-        assert!(measured(&sheet).iter().all(|w| *w == Within { curved: 0.0, depth: -1.0 }));
+        assert!(measured(&sheet).iter().all(|w| *w == Within { depth: -1.0, ..Within::UNKNOWN }));
         let both = MeshData { indices: Some(vec![0, 1, 2, 0, 2, 3, 2, 1, 0, 0, 3, 2]), ..sheet };
-        assert!(measured(&both).iter().all(|w| *w == Within { curved: 0.0, depth: TWICE }));
+        assert!(measured(&both).iter().all(|w| *w == Within { depth: TWICE, ..Within::UNKNOWN }));
         assert!(measured(&MeshData::default()).is_empty());
     }
 

@@ -23,13 +23,13 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
     if (REFLECTIONS && frame.reflections.w > 0.0 && kind != 4u) {
         mirror_keep = pow2(saturate(1.0 - (dot(frame.clip_plane.xyz, in.world_pos) - frame.clip_plane.w) / frame.reflections.w));
     }
-    fog_here = fog_at(in.fog_depth);
+    fog_here = fog_at(in.depth_and_off.x);
     var diffuse = base_color(in);
     var n = geometry_normal(in, front);
     // Lacquer lies smooth over the grain under it.
     let coat_n = n;
     if (SHADOWS && frame.tone.z > 0.5) {
-        face_light(in.world_pos, n, in.off_true);
+        face_light(in.world_pos, n, in.depth_and_off.y);
     }
     let environment = draw.emissive.w;
     var base_roughness = draw.pbr.x;
@@ -43,7 +43,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
     let dxy = max(abs(dpdx(view_n)), abs(dpdy(view_n)));
     let geometry_roughness = max(max(dxy.x, dxy.y), dxy.z);
     if (kind == 1u || kind == 5u || kind == 3u) {
-        find_wide(in.clip.xy, in.fog_depth, view_n);
+        find_wide(in.clip.xy, in.depth_and_off.x, view_n);
     }
     if (CUTS && diffuse.a < draw.pbr.z) {
         discard;
@@ -80,11 +80,14 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             base_emission = base_emission * look(emission_tex, emission_sampler, S_EMISSION).rgb;
         }
     }
-    if (LAYERED && draw.feat.w > 0u) {
-        let painted = paint_stack(Painted(diffuse.rgb, base_roughness, base_metalness), n, in.world_pos, in.local_pos, in.uv);
+    if (STACKED && draw.feat.w > 0u) {
+        let painted = paint_stack(Painted(diffuse.rgb, base_roughness, base_metalness, n), in, true);
         diffuse = vec4<f32>(painted.color, diffuse.a);
         base_roughness = painted.roughness;
         base_metalness = painted.metalness;
+        if (WORN) {
+            n = painted.normal;
+        }
     }
     if (unseen > 0.0) {
         base_roughness = widened(base_roughness, unseen);

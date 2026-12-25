@@ -89,6 +89,8 @@ const maps: Fields<MaterialMaps3D> = {
     rotation: { kind: "number", default: 0, step: 1, unit: "°" },
     projection: { kind: "enum", options: ["uv", "object", "world"], default: "uv" },
     sharpness: { kind: "number", default: 4, min: 1, step: 0.5 },
+    breakup: { kind: "boolean" },
+    breakupGrid: { kind: "pair", min: 1, step: 1, unit: "×" },
 };
 
 export const MATERIAL_GROUPS = { maps, relief, coat, sheen, subsurface, glass, brushed, film, mirror } as const satisfies { readonly [group: string]: Readonly<Record<string, MaterialField>> };

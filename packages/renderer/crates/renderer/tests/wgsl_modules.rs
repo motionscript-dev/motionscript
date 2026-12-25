@@ -12,7 +12,8 @@ use ms_renderer::{brushes, effects, user_shader};
 
 fn validate(name: &str, src: &str) -> Result<naga::Module, String> {
     let module = naga::front::wgsl::parse_str(src).map_err(|e| format!("{name}: {}", e.emit_to_string(src)))?;
-    naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::default())
+    // Every WebGPU device has `unpack2x16float`.
+    naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::SHADER_FLOAT16_IN_FLOAT32)
         .validate(&module)
         .map_err(|e| format!("{name}: {}", e.emit_to_string(src)))?;
     Ok(module)
@@ -58,6 +59,11 @@ fn is_brush(path: &Path) -> bool {
 /// A part of the 3D mesh module, only valid joined (`hooks::MESH_WGSL`).
 fn is_mesh_part(path: &Path) -> bool {
     path.parent().is_some_and(|d| d.ends_with("shaders/mesh"))
+}
+
+/// Only valid joined (`hooks::FELT_WGSL`).
+fn is_felt(path: &Path) -> bool {
+    path.ends_with("shaders/felt.wgsl")
 }
 
 fn is_effect_part(path: &Path) -> bool {
@@ -127,7 +133,7 @@ fn standalone_and_inline_modules_validate() {
     for path in sources() {
         let label = path.strip_prefix(crates_dir()).unwrap_or(&path).display().to_string();
         match path.extension().and_then(|e| e.to_str()) {
-            Some("wgsl") if !is_effect_part(&path) && !is_effect_params(&path) && !is_brush(&path) && !is_mesh_part(&path) => {
+            Some("wgsl") if !is_effect_part(&path) && !is_effect_params(&path) && !is_brush(&path) && !is_mesh_part(&path) && !is_felt(&path) => {
                 seen += 1;
                 if let Err(e) = validate(&label, &fs::read_to_string(&path).unwrap()) {
                     failures.push(e);
@@ -157,6 +163,7 @@ fn the_mesh_module_is_every_part_and_validates() {
         assert!(module.contains(&fs::read_to_string(path).unwrap()), "{} is not in the module", path.display());
     }
     validate("present", ms_render3d::hooks::PRESENT_WGSL).unwrap();
+    validate("felt", ms_render3d::hooks::FELT_WGSL).unwrap();
 }
 
 #[test]

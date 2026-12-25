@@ -13,7 +13,7 @@ import {
     cameraIssues3D, fitCamera3D, fitLight3D, fogLengths3D, LENS_DEFAULTS, LIGHT_DEFAULTS, lightColor3D, lightIssues3D, NO_PASS, resolveCameraPlacement, sunPlace3D, TWO_LENSES,
     type Lens3D, type LightType3D, type BufferGeometry3D, type CameraData3D, type Color, type EnvironmentData3D, type Geometry3D,
     type LightData3D, type Material3D, type MaterialParts3D, type RenderIssue, type Scene3D, type Scene3DOp, type Solid,
-    identity4, invert4, multiply4, transformMatrix4,
+    identity4, invert4, multiply4, onFolds3D, transformMatrix4,
     type Matrix4, type ScatterOp3D,
     resolveTexture3D, studioData3D, studioPanel3D, type StudioData3D, type Transform3D,
 } from "@motionscript/core";
@@ -29,7 +29,7 @@ import type { SkySun } from "./sun";
 import { colorTexels, gpuSampler, isPicture3D, writePicture, type Picture3D, type TextureTable } from "./textures";
 
 export const MAGIC = 0x52334431;
-export const VERSION = 22;
+export const VERSION = 23;
 
 type Vec = { x: number; y: number; z: number };
 type VecIn = Vec | readonly number[] | number | undefined;
@@ -641,8 +641,11 @@ export function encodeScene3D(
         const file = loaded(g.src);
         return (file && modelGeometry(file, g.node)) ?? NOTHING;
     };
-    const geometry = (given: Geometry3D, kind: string): Geometry3D => {
+    /** Whether any of a mesh's materials lies on its edges or in its creases. */
+    const liesOnFolds = (material: Material3D, parts: MaterialParts3D = {}): boolean => [material, ...Object.values(parts).map((part) => partMaterial3D(material, part))].some((m) => !m?.wireframe && onFolds3D(m));
+    const geometry = (given: Geometry3D, kind: string, folds = false): Geometry3D => {
         const g = resolved(given);
+        if (folds && g.type === "gpu") materialIssue(report, ctx().at.node, "layers", "The triangles of a mesh that a GPU program makes can't be looked at, so nothing lies on its `\"edges\"` and `\"creases\"`: use another `where` for the layer.");
         if (g.type === "gpu") {
             w.u(GPU);
             shaders.ref(g.vertices, ctx().at);
@@ -881,7 +884,7 @@ export function encodeScene3D(
             case "camera": w.u(4); w.f(op.shot ?? 0); writeCamera(w, op.camera, ctx().at.node, report); break;
             case "mesh": {
                 w.u(5);
-                const g = geometry(op.geometry, op.kind);
+                const g = geometry(op.geometry, op.kind, liesOnFolds(op.material, op.parts));
                 surface(g, op.material, op.parts);
                 misfit(op);
                 if (op.about === undefined) { named(g, op.parts); drew(op.geometry, op.transform); }
@@ -892,7 +895,7 @@ export function encodeScene3D(
             }
             case "instances": {
                 w.u(6);
-                const g = geometry(op.geometry, op.kind);
+                const g = geometry(op.geometry, op.kind, liesOnFolds(op.material, op.parts));
                 surface(g, op.material, op.parts);
                 misfit(op);
                 named(g, op.parts);

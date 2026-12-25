@@ -25,11 +25,11 @@ mirrored halves: 1d4ea70c399adfbf d87e88c6245aac55 a23fb1ff18c2a682
 copies along a curve: 1ddffe015acd5dc1 c2c03f853d1b1a49 bcae68188e1e456d
 steps used twice: edc304ff86d059e6 f4a713922ad4be57 b0a09a9fdcd0e23b
 looks: deb8ffd27bce1795 829b66d50ec02672 e2832c4e8835bff3
-details one after another: d9cd59a8f33ea5b4 f86b79b9f6cff1eb 9ef44d430b3ea958
+details one after another: d9cd59a8f33ea5b4 1f5792346463b503 9ef44d430b3ea958
 details inside of cuts: dcee1020efcb38eb 62aeccbdf78f7ceb 3a19c408f08c77f3
-facade-bevel edd8a23b8b002371aedf9c1871c6f85e 8964bb97483bb80e7e5b6b9fe393f288
-window d148c460c662635ab62c02bee697d556 747a710fddaae21e556914a6d1580543
-machine-part 9c0fa895c16855076990db35d07433bd 227351dcf0638ebc093335652984a58f
+facade-bevel edd8a23b8b002371aedf9c1871c6f85e 73a6876675a7441dde26a91d7f20d9a6
+window d148c460c662635ab62c02bee697d556 aa4ef4a108fbd0fb8886acaa5a872b37
+machine-part 9c0fa895c16855076990db35d07433bd b7730f714c1bf5728ef75e34328c5b4e
 box: 7e17c5895a691d5d9b5a5a96eb369fea 94f934d9256b8b813bda342ccc615d89
 box "cornerRadius":0.2: 08cff5507cfd020a46469be5d0d6666a f103e80b50c1e918aa154671f7a31c98
 box "cornerRadius":0.2,"segments":3: 68e6ad9d3f3985c0151d663d982b98aa 1ab759b1bcbb913b76f5c5383d04dee4
@@ -162,15 +162,15 @@ along "closed":true: 3687f82c2f78d2d60ab13c492a00bc44 6fb0e8551be6e822f57dcb5926
 along "align":"path": f87bc1fe487975f2b05242142559df51 e7a932de29dacf954ccdd8b042dd08e9
 along "align":"none": 3d91b06f0e65bc6e6e34a0e851ac9421 353483c141fba37c30910e3f79a78b1d
 along "join":false: 9f5073771ff630c94c82f5b326ed7512 4a764cf4729e87f96565f6f9c9554b77
-bevel: dfde1292b3c19a4cc94e60cf75c05629 56aaeac07d0d7557d16caab67dfa62e8
-bevel "segments":1: 3ef345a5f1c169df623cae0fcd50f694 a90eda00ae7f5994b8848171ee00fe1f
-bevel "profile":0: 5131c9e958dfc91d0c5b80ad038bc1f8 c5bacadd290d566ed8896a502d57b288
-bevel "angle":60: 524e4ba7ffe6cc9e92abe645f8ef2274 051a054609fb1ba859939301b341e5c1
-bevel "edges":"concave": 7d293bac43c8a907e5959f6faa45faab 8bf8118aa8cade97093be9f733b196c5
+bevel: dfde1292b3c19a4cc94e60cf75c05629 d8806df340efa13a602c6c9dbb58b6f4
+bevel "segments":1: 3ef345a5f1c169df623cae0fcd50f694 54435b7ea0c7ba5b549ad8065c120818
+bevel "profile":0: 5131c9e958dfc91d0c5b80ad038bc1f8 1f604d61cd9a78279060073824ac9df2
+bevel "angle":60: 524e4ba7ffe6cc9e92abe645f8ef2274 d2b695ba2018541b9aa183a004616171
+bevel "edges":"concave": 7d293bac43c8a907e5959f6faa45faab 02f422c1f29f9a8d03de1d850de3731c
 bevel "edges":"convex": 293f0213c8c61e2f988c39eb5dcc3eac fb02e12834269e9d19fe15f1e76de150
 bevel "on":["ball"],"angle":100: 33b7553cff060dba1ddc2dfb6b843a89 3716e1500d8b3020803dd938e919cda5
-bevel "between":["wall","ball"],"width":0.04: 629d8b72bf0e393105b3540c20d56bf1 090f97099fcc7a2aba6218f9f6069860
-bevel "faces":{"bevel":"edge"}: f31eb7f72ec2209dc48c86711bacc9ea caeb99b345edce829aff24d06358c395
+bevel "between":["wall","ball"],"width":0.04: 629d8b72bf0e393105b3540c20d56bf1 479861d3c3a1ac22cef0d0bd18d7c60d
+bevel "faces":{"bevel":"edge"}: f31eb7f72ec2209dc48c86711bacc9ea 6142d573a15fbedf9fb50ecf33ddd3ed
 inset: 5024abb57370ba8f109bc499ebd3f638 2c98cb9d83a3e0dd5cd4a77bbfabcff2
 inset "depth":-0.05: 77ae32fa6ea44f00f53cb057ddb54020 246f9c348a23acba3fd7294635cfe62a
 inset "of":"two","on":["wall"]: c2fe91658e9a5549593d5e844cfc2fc7 b739064eee1db90c878eea503cc6601e
@@ -234,7 +234,7 @@ sculpt "edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"torus","r
 sculpt "edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"lathe","points":[[0,-0.6],[0.3,-0.5],[0.1,0.2],[0.2,0.7],[0,0.7]]}]: ed3509759309086c4a5ab44df5ceb35b ec7237b69d3202c920b77ae118c27996
 sculpt "edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"lathe","points":[[0,-0.6],[0.3,-0.5],[0.1,0.2],[0.2,0.7],[0,0.7]],"smooth":true}]: 1a350eb675589ecf5863dfc64c2bb4bb 69199acf133bd6e4539cf48f548a6c42
 sculpt "edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"tube","points":[[0,0.3,0],[0.3,0.7,0],[0.8,0.6,0.2]],"radius":[0.2,0.1,0.05],"blend":[0.2,0]}]: 47f58aa04d3ff060059c1ce440a856ee a35744422e69283a273b0e4798b9b50e
-sculpt "edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"tube","points":[[0,0.3,0],[0.3,0.7,0],[0.8,0.6,0.2]],"radius":0.2,"thickness":[0.1,0.08,0.05],"facing":[0,0,1]}]: 35dca1fb5a4c4bfb0a4b282a3f983828 7d32b81aaadd44e5af62e13ac8f34512
+sculpt "edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"tube","points":[[0,0.3,0],[0.3,0.7,0],[0.8,0.6,0.2]],"radius":0.2,"thickness":[0.1,0.08,0.05],"facing":[0,0,1]}]: 35dca1fb5a4c4bfb0a4b282a3f983828 1e861af6fe446edffa1e227d55c28427
 sculpt "edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"tube","points":[[0.7,0,0],[0,0.7,0],[-0.7,0,0],[0,-0.7,0]],"radius":0.08,"closed":true}]: d31226ae9b5064c65ffb9650e5bade58 21b8e01346bf54b445b43edb237c3029
 sculpt "edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"extrude","path":{"rect":[0.4,0.6]},"depth":1.2,"cornerRadius":0.1,"rotation":[0,0,20]}]: 0597c33e52f2edfa34f8fea1a609121d 254250974b507839417d70f6492aeb09
 sculpt "edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"extrude","path":{"circle":0.3},"depth":1.2}]: c5e4ebcb7cd178580ac3003033f5bf2a eccea31d4165948754553351c69669a7
@@ -267,5 +267,4 @@ sculpt "edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"stamp","p
 sculpt "edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"stamp","position":[0.1,0.1,0.45],"width":0.6,"height":0.5,"depth":-0.1,"soft":0.6,"align":false,"picture":[[0,0.5],[1,0.2]]}]: a004373f0e538e0958ae0290dfa3e3c6 6ee7f134a090a6bf6551c02a8588c41c
 sculpt "edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"paint","part":"spot","position":[0,0.4,0],"radius":0.3}]: 45da7a645c48fbd6a3b071ddbf00ae2b a38e1eccc762722c2d5c555239fd1710
 sculpt "edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"paint","part":"line","points":[[-0.4,0.4,0],[0.4,0.4,0]],"radius":0.1,"soft":0.5,"closed":false}]: a7bba4af1d96392b02c3b24b0f1296f4 5fe61b54592bfd0b400878fe1cd07a98
-"wear":0.1: 234080d2f5eb534a73be0bb7b571dc82 8f1085b01919cd88fafced486a45be94
 "levels":[0.5,0.2]: aaf337707f37231adc111590a694ca13 3544dc241d679d98b1da9a576d2b565d

@@ -6,7 +6,7 @@ import { encodeScene3D, GeometryTable } from "./r3d/encode";
 import { grayOf } from "./r3d/mask-picture";
 import { texelBytes, TextureTable } from "./r3d/textures";
 import { Pipelines3D } from "./r3d/looks";
-import { ProgramTable } from "./r3d/programs";
+import { ProgramTable, shaderLacks } from "./r3d/programs";
 import { stepIssue } from "./r3d/solid-store";
 import init, { Renderer } from "../pkg/ms_renderer.js";
 import { BLEND_MODES, type BrushProgram, D, Doc, type ImageAsset, type Panorama, type RgbaImage, imageMatrix, isProjective, KIND_CODE, letterWords, MASK_CODE, MEMBER_OP, memberOp, Node, type Paint, type PathData, pathBounds } from "./doc";
@@ -640,7 +640,10 @@ export class WgpuBackend {
         const gpu = this.r.scene3d_issues().map((message): RenderIssue => {
             // `draw_scenes3d`: the scene, the geometry, and what is wrong with it.
             const [, scene, def, flaw] = /^geometry (\d+) (\d+): (.*)$/s.exec(message) ?? [];
-            if (flaw === undefined) return { kind: "shader", feature: "3d:program", message: `In 3D, ${message}.` };
+            if (flaw === undefined) {
+                const refused = /^a (\w+) shader passes every check/.exec(message);
+                return { kind: "shader", feature: "3d:program", message: `In 3D, ${message}.`, ...(refused && { lacks: shaderLacks(refused[1]) }) };
+            }
             const table = this.geometries3d.get(Number(scene));
             const nodeId = table?.nodeOf(Number(def));
             const at = nodeId && { nodeId };

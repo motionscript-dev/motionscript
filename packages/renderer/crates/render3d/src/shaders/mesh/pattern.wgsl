@@ -9,6 +9,10 @@ struct Spot {
     y: vec2<f32>,
     z: vec2<f32>,
     w: vec3<f32>,
+    // Of each side, or of `uv` the first: two places the pictures are read from instead, away from their own, and how much of
+    // the second (`broken_up`).
+    moves: array<vec4<f32>, 3>,
+    mixed: vec3<f32>,
 };
 
 // This fragment's, set by `base_color`.
@@ -33,6 +37,63 @@ fn spot_at(uv: vec2<f32>, p: vec3<f32>, normal: vec3<f32>) -> Spot {
     s.y = tiled(vec2<f32>(p.x, -p.z * sg.y));
     s.z = tiled(vec2<f32>(p.x * sg.z, p.y));
     return s;
+}
+
+// ─── Hiding the repeat ──────────────────────────────────────────────────────
+
+// Patches a tile, and how many kinds of them there are between the lowest and the highest place of the noise.
+const PATCHES: f32 = 0.9;
+const KINDS: f32 = 9.0;
+// The share of the way from one kind to the next in which both show.
+const SEAM: f32 = 0.22;
+
+struct Patch {
+    moves: vec4<f32>,
+    mixed: f32,
+};
+
+// Smooth between a number, -1 to 1, at each whole place.
+fn lumps(p: vec2<f32>, seed: i32) -> f32 {
+    let i = vec2<i32>(floor(p));
+    let f = fract(p);
+    let u = f * f * (3.0 - 2.0 * f);
+    let low = mix(lattice(vec3<i32>(i, seed)).x, lattice(vec3<i32>(i + vec2<i32>(1, 0), seed)).x, u.x);
+    let high = mix(lattice(vec3<i32>(i + vec2<i32>(0, 1), seed)).x, lattice(vec3<i32>(i + vec2<i32>(1, 1), seed)).x, u.x);
+    return mix(low, high, u.y);
+}
+
+// Which two places a patch at `uv` reads, as moves from its own, and how much of the second.
+fn patch_at(uv: vec2<f32>, side: i32) -> Patch {
+    // Across the tiles' own rows, or a patch's border would follow them; and ragged, or it would be seen as a line.
+    let p = vec2<f32>(0.8 * uv.x - 0.6 * uv.y, 0.6 * uv.x + 0.8 * uv.y) * PATCHES;
+    let k = (lumps(p, side) * 0.5 + 0.5) * KINDS + 0.7 * lumps(p * 5.3, side + 3) + 0.35 * lumps(p * 17.0, side + 6);
+    let kind = i32(floor(k));
+    let grid = vec2<f32>(vec2<u32>(draw.flags.w & 0xffffu, draw.flags.w >> 16u));
+    let one = lattice(vec3<i32>(kind, 71, side)).xy * 0.5 + 0.5;
+    let two = lattice(vec3<i32>(kind + 1, 71, side)).xy * 0.5 + 0.5;
+    return Patch(vec4<f32>(floor(one * grid) / grid, floor(two * grid) / grid), smoothstep(0.5 - 0.5 * SEAM, 0.5 + 0.5 * SEAM, fract(k)));
+}
+
+fn broken_up(at: Spot) -> Spot {
+    var s = at;
+    if (has(F_PROJECTED)) {
+        let x = patch_at(s.x, 0);
+        let y = patch_at(s.y, 1);
+        let z = patch_at(s.z, 2);
+        s.moves = array<vec4<f32>, 3>(x.moves, y.moves, z.moves);
+        s.mixed = vec3<f32>(x.mixed, y.mixed, z.mixed);
+    } else {
+        let one = patch_at(s.uv, 0);
+        s.moves[0] = one.moves;
+        s.mixed.x = one.mixed;
+    }
+    return s;
+}
+
+// The moves of a side, for a picture whose rows may run down.
+fn moved(slot: u32, side: u32) -> vec4<f32> {
+    let down = select(1.0, -1.0, (draw.flags.z & (1u << slot)) != 0u);
+    return spot.moves[side] * vec4<f32>(1.0, down, 1.0, down);
 }
 
 // Where the picture in a slot has `uv`: its rows run down.
@@ -72,6 +133,18 @@ fn read_at(t: texture_2d<f32>, sm: sampler, uv: vec2<f32>, wraps: u32) -> vec4<f
     return textureSample(t, sm, uv);
 }
 
+// The picture in a slot as one side of the surface shows it.
+fn read_side(t: texture_2d<f32>, sm: sampler, slot: u32, at: vec2<f32>, side: u32, wraps: u32) -> vec4<f32> {
+    let uv = flipped(slot, at);
+    if (!BROKEN || draw.flags.w == 0u || wraps != 0u) {
+        return read_at(t, sm, uv, wraps);
+    }
+    let moves = moved(slot, side);
+    let dx = dpdx(uv);
+    let dy = dpdy(uv);
+    return mix(textureSampleGrad(t, sm, uv + moves.xy, dx, dy), textureSampleGrad(t, sm, uv + moves.zw, dx, dy), spot.mixed[side]);
+}
+
 // A picture of the material at this fragment.
 fn look(t: texture_2d<f32>, sm: sampler, slot: u32) -> vec4<f32> {
     var wraps = 0u;
@@ -81,10 +154,10 @@ fn look(t: texture_2d<f32>, sm: sampler, slot: u32) -> vec4<f32> {
         wraps = draw.feat.y >> 16u;
     }
     if (has(F_PROJECTED)) {
-        return read_at(t, sm, flipped(slot, spot.x), wraps) * spot.w.x + read_at(t, sm, flipped(slot, spot.y), wraps) * spot.w.y
-            + read_at(t, sm, flipped(slot, spot.z), wraps) * spot.w.z;
+        return read_side(t, sm, slot, spot.x, 0u, wraps) * spot.w.x + read_side(t, sm, slot, spot.y, 1u, wraps) * spot.w.y
+            + read_side(t, sm, slot, spot.z, 2u, wraps) * spot.w.z;
     }
-    return read_at(t, sm, flipped(slot, spot.uv), wraps);
+    return read_side(t, sm, slot, spot.uv, 0u, wraps);
 }
 
 // `n` tilted as a picture says at `uv`, whose rows run down: a tangent frame from the coordinates' own derivatives.
@@ -110,15 +183,15 @@ fn mapped_normal(n: vec3<f32>, p: vec3<f32>) -> vec4<f32> {
         let ux = flipped(S_NORMAL, spot.x);
         let uy = flipped(S_NORMAL, spot.y);
         let uz = flipped(S_NORMAL, spot.z);
-        let x = textureSample(normal_tex, normal_sampler, ux);
-        let y = textureSample(normal_tex, normal_sampler, uy);
-        let z = textureSample(normal_tex, normal_sampler, uz);
+        let x = read_side(normal_tex, normal_sampler, S_NORMAL, spot.x, 0u, 0u);
+        let y = read_side(normal_tex, normal_sampler, S_NORMAL, spot.y, 1u, 0u);
+        let z = read_side(normal_tex, normal_sampler, S_NORMAL, spot.z, 2u, 0u);
         let out = tilted(n, p, ux, (x.xyz * 2.0 - 1.0) * strength) * spot.w.x + tilted(n, p, uy, (y.xyz * 2.0 - 1.0) * strength) * spot.w.y
             + tilted(n, p, uz, (z.xyz * 2.0 - 1.0) * strength) * spot.w.z;
         return vec4<f32>(normalize(out), pow2(k * dot(vec3<f32>(x.a, y.a, z.a), spot.w)));
     }
     let uv = flipped(S_NORMAL, spot.uv);
-    let t = textureSample(normal_tex, normal_sampler, uv);
+    let t = read_side(normal_tex, normal_sampler, S_NORMAL, spot.uv, 0u, 0u);
     return vec4<f32>(tilted(n, p, uv, (t.xyz * 2.0 - 1.0) * strength), pow2(k * t.a));
 }
 
@@ -251,8 +324,11 @@ fn noise_at(c: vec4<f32>, p: vec3<f32>) -> vec4<f32> {
 
 // A height's slope across the screen (dhx, dhy) bent into n (Mikkelsen's surface gradient).
 fn bumped(n: vec3<f32>, p: vec3<f32>, dhx: f32, dhy: f32) -> vec3<f32> {
-    let sx = dpdx(p);
-    let sy = dpdy(p);
+    return bent(n, dpdx(p), dpdy(p), dhx, dhy);
+}
+
+// The same where the position goes by sx and sy from pixel to pixel.
+fn bent(n: vec3<f32>, sx: vec3<f32>, sy: vec3<f32>, dhx: f32, dhy: f32) -> vec3<f32> {
     let r1 = cross(sy, n);
     let r2 = cross(n, sx);
     let det = dot(sx, r1);

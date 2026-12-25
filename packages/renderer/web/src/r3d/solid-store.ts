@@ -1,6 +1,6 @@
 // The meshes of solids, made once per recipe and kept for the page, and what is told about them.
 
-import { type RenderIssue, type Solid, solidTextOf } from "@motionscript/core";
+import { coarseForms, type RenderIssue, type Solid, solidTextOf } from "@motionscript/core";
 import { polyline, type TextOutlines } from "../svg/text-outlines";
 import type { TextSpec } from "../doc";
 import { type BuildSolid, loadModeler, type MadeSolid, madeSolid, type StepNote } from "./modeler";
@@ -195,7 +195,7 @@ export class SolidStore {
         const flat = solid.flattened();
         for (const issue of made.issues) tell(stepIssue(issue, flat, "gone"));
         for (const lack of made.lacks ?? []) tell(stepIssue(lack, flat, lack.what));
-        if (unset.length === 0) for (const note of made.notes) tell(stepIssue(note, flat, "note"));
+        if (unset.length === 0 && made.mesh) for (const { of, ...note } of fineness(made.notes, flat.recipe.nodes, made.lacks)) tell(stepIssue(note, flat, of));
         const slow = this.watch(slot, solid, key, this.host.playing() ? ms : 0);
         if (slow) tell(slow);
         return made.mesh;
@@ -315,6 +315,28 @@ export function stepIssue({ step, message }: StepNote, flat: ReturnType<Solid["f
         message: `${SAID[of]}${where ? `${of === "note" ? "," : ":"} ${where}` : ""}: ${said}`,
     };
 }
+
+const LONGER = /^its triangles are ([\d.e-]+) long, where its size asks for ([\d.e-]+): that would take too much work(.*)$/;
+const TOO_THIN = /it is only \S+ thick|it is too small for the triangles there|with a `detail` of/;
+
+/** The notes of a build, with those on how long a sculpture's triangles are saying what that costs, and what to do. */
+function fineness(notes: readonly StepNote[], nodes: Readonly<Record<string, Readonly<Record<string, unknown>>>>, lacks: MadeSolid["lacks"] = []): (StepNote & { of: "note" | "fineness" })[] {
+    const longer = new Map(notes.flatMap((n) => { const m = LONGER.exec(n.message); return m && n.step !== null ? [[n.step, m] as const] : []; }));
+    const told = new Set([...notes, ...lacks].filter((n) => TOO_THIN.test(n.message)).map((n) => n.step));
+    const out: (StepNote & { of: "note" | "fineness" })[] = notes.filter((n) => longer.get(n.step ?? "")?.input !== n.message).map((n) => ({ ...n, of: "note" }));
+    for (const [step, f] of Object.entries(nodes)) {
+        const m = longer.get(step);
+        if (f.op !== "sculpt" || (!m && told.has(step))) continue;
+        const coarse = coarseForms(f, m ? Number(m[1]) : undefined);
+        const why = m ? `its triangles are ${m[1]} long, where its size asks for ${m[2]}: that would take too much work${m[3]}` : coarse && `its triangles are ${coarse.length} long`;
+        if (!why) continue;
+        const thin = coarse ? `. ${coarse.count === 1 ? "One of its forms gets" : `${coarse.count} of its forms get`} fewer than three of them across, the finest ${coarse.finest.said}, ${short(coarse.finest.wide)} wide; the smallest that is still drawn right is ${short(coarse.right)} wide` : "";
+        out.push({ step, of: m ? "fineness" : "note", message: `${why}${thin}. ${m || !coarse ? "Make" : `Give what is that small a \`detail\` of ${short(coarse.finest.wide / 4)}, or make`} several sculptures of it in a \`Solid.group\`, one for each region, and each gets triangles as fine as its own size asks for` });
+    }
+    return out;
+}
+
+const short = (v: number) => Number(v.toPrecision(2));
 
 function slowIssue(before: Solid, now: Solid, ms: number): RenderIssue {
     const a = before.recipe.nodes, flat = now.flattened(), b = flat.recipe.nodes;

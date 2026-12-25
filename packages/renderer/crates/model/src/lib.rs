@@ -17,7 +17,7 @@ pub mod shapes;
 #[cfg(feature = "wasm")]
 pub mod wasm;
 
-use ms_solid::fast;
+pub use ms_solid::fast;
 pub use ms_solid::{boolean, exact, int, math, solid};
 
 pub use fields::Issue;
@@ -92,13 +92,13 @@ fn quoted(s: &str) -> String {
 
 fn finished(recipe: &Recipe, #[cfg(feature = "boolean")] cache: Option<&mut cache::Cache>) -> Result<Built, Vec<Issue>> {
     #[cfg(not(feature = "boolean"))]
-    if recipe.wear.is_some() || !recipe.levels.is_empty() {
-        return Err(vec![Issue { step: None, message: "this build only has plain shapes, without `wear` and `levels`".into() }]);
+    if !recipe.levels.is_empty() {
+        return Err(vec![Issue { step: None, message: "this build only has plain shapes, without `levels`".into() }]);
     }
     let model = model::make_with(recipe, #[cfg(feature = "boolean")] cache).map_err(|e| vec![e])?;
     #[allow(unused_mut)]
-    let (mut mesh, mut notes) = (mesh::mesh(&model), model.notes);
+    let mut mesh = mesh::mesh(&model);
     #[cfg(feature = "boolean")]
-    notes.extend(mesh::finish(&mut mesh, recipe, &mut { model.limits }).map_err(|e| vec![e])?);
-    Ok(Built { mesh, hash: recipe.hash, report: model.report, notes })
+    mesh::finish(&mut mesh, recipe, &mut { model.limits }).map_err(|e| vec![e])?;
+    Ok(Built { mesh, hash: recipe.hash, report: model.report, notes: model.notes })
 }

@@ -24,6 +24,9 @@ export interface ProgramHost {
 
 export const NONE = 0xffffffff;
 
+/** What a picture lacks where a shader of this kind isn't drawn: without a sky, an air or a last pass over it the objects are still there. */
+export const shaderLacks = (scope: string): RenderIssue["lacks"] => (scope === "sky" || scope === "post" || scope === "air" ? "detail" : "object");
+
 type InputTexture = Texture3D | GpuTextureRef3D;
 
 /** A node's shader time, and who to name in an issue. */
@@ -226,8 +229,8 @@ export class ShaderWriter {
         private readonly report: { unsupported: Set<string>; issues?: RenderIssue[] },
     ) {}
 
-    private issue(kind: "shader" | "params", node: string, feature: string, message: string): void {
-        this.report.issues?.push({ kind, feature, message, ...(node && { nodeId: node }) });
+    private issue(kind: "shader" | "params", node: string, feature: string, message: string, lacks?: RenderIssue["lacks"]): void {
+        this.report.issues?.push({ kind, feature, message, ...(lacks && { lacks }), ...(node && { nodeId: node }) });
     }
 
     private compiled(scope: ShaderScope, packed: string, at: ShaderScope3D): UserProgram | null {
@@ -239,7 +242,7 @@ export class ShaderWriter {
         const d = p.report.diagnostics[0] ?? (p.state === "failed" ? p.browser.find((m) => m.message.startsWith("error")) ?? p.browser[0] : undefined);
         if (p.state === "failed") {
             const where = d?.line ? ` (line ${d.line}:${d.column})` : "";
-            this.issue("shader", at.node, `3d:${scope}`, `A 3D ${scope} shader does not compile${where}: ${d?.message ?? "the GPU refused it"}`);
+            this.issue("shader", at.node, `3d:${scope}`, `A 3D ${scope} shader does not compile${where}: ${d?.message ?? "the GPU refused it"}`, shaderLacks(scope));
             return null;
         }
         return p;

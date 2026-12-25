@@ -34,6 +34,7 @@ pub struct Shared3D {
     pub(super) mip_sampler: wgpu::Sampler,
     pub(super) sky_sampler: wgpu::Sampler,
     pub(super) deform: std::cell::OnceCell<(wgpu::BindGroupLayout, wgpu::ComputePipeline)>,
+    pub(super) felt: std::cell::OnceCell<(wgpu::BindGroupLayout, wgpu::ComputePipeline)>,
     pub(super) indirect: std::cell::OnceCell<IndirectPasses>,
     pub(super) panels: std::cell::OnceCell<panels::PanelPasses>,
     pub(super) environment: EnvPasses,
@@ -53,6 +54,8 @@ pub struct Shared3D {
     pub(super) white_color: wgpu::Buffer,
     /// A vertex's `charts::Lay` with nothing in it, for every one of a mesh.
     pub(super) no_lay: wgpu::Buffer,
+    /// Stands in for a mesh's own folds, and has none.
+    pub(super) no_folds: wgpu::Buffer,
     /// Stands in for a mesh's own `within::Within`.
     pub(super) solid: wgpu::Buffer,
     pub(super) passes: Passes,
@@ -128,17 +131,20 @@ impl Shared3D {
                 sampler_entry(11, fs, wgpu::SamplerBindingType::NonFiltering),
             ],
         });
+        let words = |binding, visibility| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility,
+            ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: None },
+            count: None,
+        };
         let draw_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("r3d-draw"),
             entries: &[
                 uniform(0, vf, true),
-                // The frame's material stacks (renderer/stack.rs).
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: fs,
-                    ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: None },
-                    count: None,
-                },
+                // The frame's material stacks (renderer/stack.rs), the mesh's folds (folds.rs), and what its vertices have of them (renderer/felt.rs).
+                words(1, fs),
+                words(2, fs),
+                words(3, wgpu::ShaderStages::VERTEX),
             ],
         });
         let shadow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -296,6 +302,7 @@ impl Shared3D {
             shadow_sampler,
             mip_sampler: linear("r3d-trilinear", true),
             deform: Default::default(),
+            felt: Default::default(),
             atlas: Default::default(),
             packs: Default::default(),
             indirect: Default::default(),
@@ -350,6 +357,7 @@ impl Shared3D {
                 })
                 .create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() }),
             no_lay: init_buffer(device, queue, "r3d-no-lay", bytemuck::bytes_of(&charts::Lay::default()), wgpu::BufferUsages::VERTEX),
+            no_folds: buffer(device, "r3d-no-folds", 48, wgpu::BufferUsages::STORAGE),
             solid: init_buffer(device, queue, "r3d-solid", bytemuck::bytes_of(&Within::UNKNOWN), wgpu::BufferUsages::VERTEX),
             white_color: init_buffer(device, queue, "r3d-white-color", bytemuck::cast_slice(&[1.0f32, 1.0, 1.0, 0.0]), wgpu::BufferUsages::VERTEX),
             passes: Passes::new(device),

@@ -16,8 +16,10 @@ struct VsIn {
     // go around once (0 open); the way u runs, and which side of it v is on
     @location(12) lay: vec4<f32>,
     @location(13) tangent: vec4<f32>,
-    // how curved the mesh is here, and how thick (`within::Within`), where light gets into it
-    @location(14) body: vec2<f32>,
+    // how curved the mesh is here, and how thick, where light gets into it; which way it faced and where it was before it moved
+    // (`within::Within`)
+    @location(14) body: vec4<f32>,
+    @location(15) still: vec3<f32>,
 };
 
 struct VsOut {
@@ -27,27 +29,39 @@ struct VsOut {
     @location(1) world_normal: vec3<f32>,
     @location(2) @interpolate(perspective, centroid) color: vec3<f32>,
     @location(3) uv: vec2<f32>,
-    // -mvPosition.z
-    @location(4) fog_depth: f32,
-    // of a line, scale * lineDistance (dashes); of a mesh, how far its flat triangles lie under the round shape they stand for
-    @location(5) off_true: f32,
+    // -mvPosition.z; of a line, scale * lineDistance (dashes), of a mesh, how far its flat triangles lie under the round shape they stand for
+    @location(4) depth_and_off: vec2<f32>,
     // the vertex in the mesh's own metres, and its normal (projections and noise)
     @location(12) local_pos: vec3<f32>,
     @location(13) local_normal: vec3<f32>,
     // @maps
-    // where its pictures lie: its uv, in metres where they have a size
-    @location(14) place_uv: vec2<f32>,
+    // where its pictures lie: its uv, in metres where they have a size; and how far across the view it was moved to be wider (`stood_aside`)
+    @location(14) place: vec3<f32>,
     // the way u runs, in the world, and which side of it v is on
     @location(15) tangent: vec4<f32>,
-    // `VsIn.body`, in metres, and how far across the view it was moved to be wider (`stood_aside`)
-    @location(8) body: vec3<f32>,
+    // the first two of `VsIn.body`, in metres; then what `felt` has first, of creases
+    @location(8) body: vec4<f32>,
+    // how sharply the mesh folds around here, out, how far off that is (`all_felt`) and how much a corner
+    @location(5) felt: vec3<f32>,
+    // in the mesh's own metres, where it was before anything moved it, and which way it faced; last, which of its copies it is
+    @location(9) still_pos: vec3<f32>,
+    @location(10) still_normal: vec4<f32>,
     // @end
     // the model matrix's axis lengths (transmission thickness)
     @location(6) model_scale: vec3<f32>,
 };
 
+// The direction `within::octahedral` wrote as two numbers.
+fn unfolded(e: vec2<f32>) -> vec3<f32> {
+    let n = vec3<f32>(e, 1.0 - abs(e.x) - abs(e.y));
+    return vec3<f32>(n.xy - select(vec2<f32>(-1.0), vec2<f32>(1.0), n.xy >= vec2<f32>(0.0)) * max(-n.z, 0.0), n.z);
+}
+
+var<private> vertex_here: u32;
+
 @vertex
-fn vs_main(v: VsIn) -> VsOut {
+fn vs_main(v: VsIn, @builtin(vertex_index) vi: u32) -> VsOut {
+    vertex_here = vi;
     return seen_vertex(v);
 }
 
@@ -105,11 +119,10 @@ fn seen_vertex(raw: VsIn) -> VsOut {
     }
     out.color = c;
     out.uv = v.uv;
-    out.fog_depth = -mv.z;
     out.local_pos = position * draw.unit.xyz;
     out.local_normal = v.normal;
     // @maps
-    out.place_uv = laid_uv(v.uv, v.lay);
+    out.place = vec3<f32>(laid_uv(v.uv, v.lay), stood_aside);
     let axes = mat3x3<f32>(v.m0.xyz, v.m1.xyz, v.m2.xyz);
     let across = axes * cross(v.normal, v.tangent.xyz) * v.tangent.w;
     out.tangent = vec4<f32>(axes * v.tangent.xyz, select(1.0, -1.0, dot(cross(n, axes * v.tangent.xyz), across) < 0.0));
@@ -117,10 +130,20 @@ fn seen_vertex(raw: VsIn) -> VsOut {
     out.model_scale = vec3<f32>(length(v.m0.xyz), length(v.m1.xyz), length(v.m2.xyz));
     // @maps
     let along = length(axes * v.normal);
-    out.body = vec3<f32>(v.body.x * 3.0 / max(out.model_scale.x + out.model_scale.y + out.model_scale.z, 1e-12), select(v.body.y * along, v.body.y, v.body.y < 0.0), stood_aside);
+    out.body = vec4<f32>(v.body.x * 3.0 / max(out.model_scale.x + out.model_scale.y + out.model_scale.z, 1e-12), select(v.body.y * along, v.body.y, v.body.y < 0.0), 0.0, 0.0);
+    let moves = v.body.z <= 1.5;
+    out.still_pos = select(raw.position, v.still, moves) * draw.unit.xyz;
+    out.still_normal = vec4<f32>(select(raw.normal, unfolded(v.body.zw), moves), select(v.n0.w, raw.m2.w * 977.0, COPIES));
+    if (WORN) {
+        // As one that doesn't know, where nobody asked.
+        let f = select(vec4<u32>(0u, UNKNOWN, 0u, UNKNOWN), felt[vertex_here + 1u], felt[0].x > 0u);
+        out.felt = vec3<f32>(unpack2x16float(f.x), bitcast<f32>(f.y)).xzy;
+        out.body.z = unpack2x16float(f.z).x;
+        out.body.w = bitcast<f32>(f.w);
+    }
     // @end
     // Line geometry carries its distance in normal.x (renderer.rs).
-    out.off_true = draw.layer2.w * v.normal.x + draw.unit.w * v.color.w * max(out.model_scale.x, max(out.model_scale.y, out.model_scale.z));
+    out.depth_and_off = vec2<f32>(-mv.z, draw.layer2.w * v.normal.x + draw.unit.w * v.color.w * max(out.model_scale.x, max(out.model_scale.y, out.model_scale.z)));
     return out;
 }
 
@@ -135,14 +158,16 @@ fn vs_background(@builtin(vertex_index) i: u32) -> VsOut {
     out.world_normal = vec3<f32>(0.0, 0.0, 1.0);
     out.color = vec3<f32>(1.0);
     out.uv = vec2<f32>(0.0);
-    out.fog_depth = 0.0;
-    out.off_true = 0.0;
+    out.depth_and_off = vec2<f32>(0.0);
     out.local_pos = vec3<f32>(0.0);
     out.local_normal = vec3<f32>(0.0, 0.0, 1.0);
     // @maps
-    out.place_uv = vec2<f32>(0.0);
+    out.place = vec3<f32>(0.0);
     out.tangent = vec4<f32>(0.0);
-    out.body = vec3<f32>(0.0);
+    out.body = vec4<f32>(0.0);
+    out.still_pos = vec3<f32>(0.0);
+    out.felt = vec3<f32>(0.0);
+    out.still_normal = vec4<f32>(0.0);
     // @end
     out.model_scale = vec3<f32>(1.0);
     return out;
@@ -332,18 +357,25 @@ fn displaced(p: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>, model: mat4x4<f32>)
         bent = select(normal, normalize(n - (g - n * dot(n, g))) * unit * len, len > 0.0);
     } else {
         let world = has(F_WORLD);
-        let q = spot_at(uv, select(p * unit, (model * vec4<f32>(p, 1.0)).xyz, world), select(normal, (model * vec4<f32>(normal, 0.0)).xyz, world));
+        var q = spot_at(uv, select(p * unit, (model * vec4<f32>(p, 1.0)).xyz, world), select(normal, (model * vec4<f32>(normal, 0.0)).xyz, world));
+        if (draw.flags.w != 0u) {
+            q = broken_up(q);
+        }
         if (has(F_PROJECTED)) {
-            h = height_at(q.x) * q.w.x + height_at(q.y) * q.w.y + height_at(q.z) * q.w.z;
+            h = height_at(q.x, q.moves[0], q.mixed.x) * q.w.x + height_at(q.y, q.moves[1], q.mixed.y) * q.w.y + height_at(q.z, q.moves[2], q.mixed.z) * q.w.z;
         } else {
-            h = height_at(q.uv);
+            h = height_at(q.uv, q.moves[0], q.mixed.x);
         }
     }
     return Displaced(p + n * (h * draw.disp.x + draw.disp.y) / unit, bent);
 }
 
-fn height_at(uv: vec2<f32>) -> f32 {
-    return textureSampleLevel(height_tex, height_sampler, flipped(S_HEIGHT, uv), 0.0).x;
+fn height_at(uv: vec2<f32>, moves: vec4<f32>, mixed: f32) -> f32 {
+    let h = textureSampleLevel(height_tex, height_sampler, flipped(S_HEIGHT, uv + moves.xy), 0.0).x;
+    if (mixed == 0.0) {
+        return h;
+    }
+    return mix(h, textureSampleLevel(height_tex, height_sampler, flipped(S_HEIGHT, uv + moves.zw), 0.0).x, mixed);
 }
 
 struct DressedShadowU {

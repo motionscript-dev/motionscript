@@ -320,6 +320,26 @@ describe("a solid with a wrong step", () => {
         expect(issues[0].feature).toBe("3d:solid:sculpt, detail:with a `detail` of # it takes up to # times the work one solid may take; its tri");
     }, 60_000);
 
+    it("says which forms its triangles are too long for, and what is still drawn right", () => {
+        const lock = (radius: number, more: object = {}) => ({ op: "tube", name: `lock ${radius}`, points: [[-0.1, 0.5, 0], [0.1, 0.5, 0]], radius, ...more }) as const;
+        const of = (...edits: object[]) => draw(Solid.sculpt({ edits: [body, ...edits] as never })).said;
+        expect(of(lock(0.02))).toEqual([]);
+        expect(of(lock(0.005))).toEqual([expect.stringMatching(/^In a solid, sculpt: its triangles are 0\.015 long\. One of its forms gets fewer than three of them across, the finest edit 2 `lock 0.005`, 0\.01 wide; the smallest that is still drawn right is 0\.011 wide\. Give what is that small a `detail` of 0\.0025, or make several sculptures of it in a `Solid\.group`/)]);
+        expect(of(lock(0.005, { detail: 0.0025 }))).toEqual([]);
+    });
+
+    it("says so of one that is too much work with triangles as its size asks for", () => {
+        const crowded: BuildSolid = (key) => {
+            const raw = build(key), told = JSON.parse(raw.told);
+            return { ...raw, told: JSON.stringify({ ...told, notes: [{ step: "sculpt", message: "its triangles are 0.03 long, where its size asks for 0.015: that would take too much work, spread over 237 edits" }] }) };
+        };
+        const issues: RenderIssue[] = [];
+        const locks = [0.01, 0.02].map((radius) => ({ op: "tube", points: [[-0.1, 0.5, 0], [0.1, 0.5, 0]], radius }) as const);
+        new SolidStore({ letters: () => null, playing: () => false, build: crowded }).mesh(Solid.sculpt({ edits: [body, ...locks] }), "hair", issues);
+        expect(issues.map((i) => i.lacks)).toEqual(["detail"]);
+        expect(issues[0].message).toBe("A solid is drawn coarser than it asks for: sculpt: its triangles are 0.03 long, where its size asks for 0.015: that would take too much work, spread over 237 edits. One of its forms gets fewer than three of them across, the finest edit 2, 0.02 wide; the smallest that is still drawn right is 0.022 wide. Make several sculptures of it in a `Solid.group`, one for each region, and each gets triangles as fine as its own size asks for.");
+    });
+
     it("leaves out a smoothing that takes too much work, and says why", () => {
         const soft = (z: number) => ({ op: "smooth", name: `soft ${z}`, position: [0, 0, z], radius: 0.7, amount: 0.05 }) as const;
         const { mesh, said } = draw(Solid.sculpt({ detail: 0.002, edits: [body, onFront("mouth", 0.2), soft(0), soft(0.1)] }));

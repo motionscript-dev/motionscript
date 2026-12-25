@@ -24,6 +24,8 @@ const PAST: f64 = 0.5;
 /// little between two corners of the strip.
 const SKIRT: f64 = 0.06;
 const OFF: f64 = 0.01;
+/// How far apart UVs of one place are, squared, for a seam to be there.
+const SEAM: f64 = 1e-4;
 /// How many widths from where it is narrow a bevel is as wide as it can be.
 const RAMP: f64 = 2.2;
 /// How much a side may turn under a bevel, in degrees.
@@ -181,6 +183,7 @@ fn pass(s: &Surface, asked: &Asked, hollow: bool, job: &mut Job) -> Result<Optio
         let net = Net::new(s, (asked.width * OFF).max(4.0 * unit_), asked.angle);
         let mut p = Pass { net, asked, hollow, rings: Vec::new(), out: if hollow { -1.0 } else { 1.0 }, net_of: Vec::new(), charts: Vec::new(), marks: FastMap::default(), holds: &holds };
         p.split_long();
+        p.charts = p.net.charts();
         p.find_rings();
         p.follow_chains(false);
         if !p.rings.iter().any(|r| r.kept) {
@@ -190,7 +193,6 @@ fn pass(s: &Surface, asked: &Asked, hollow: bool, job: &mut Job) -> Result<Optio
         p.net_of = p.networks();
         p.leave_out(&gone);
         p.touch_down();
-        p.charts = p.net.charts();
         let strips = p.strips(base);
         if strips.solids.is_empty() {
             let notes = p.tell(job, &[]);
@@ -620,6 +622,7 @@ impl Pass<'_, '_> {
             })
             .collect();
         let same = cos_deg(2.0);
+        let marked = |i: usize| self.rings[chain[i].0].mark.is_some() || self.at_seam(chain[i]);
         let mut keep = vec![0];
         let mut from = 0;
         for i in 1..n - 1 {
@@ -637,12 +640,11 @@ impl Pass<'_, '_> {
                 dot(x, y) < 0.95 || (from + 1..=i).any(|m| dot(sides[m][k], unit(lerp(x, y, len(sub(v(m), a)) / len(sub(b, a))))) < same)
             });
             let ring = closed && i + 1 - from > n / 3;
-            if self.rings[chain[i].0].mark.is_some() || off > if near { 0.05 } else { OFF } * w || (bent || ring) && !near {
+            if marked(i) || off > if near { 0.05 } else { OFF } * w || (bent || ring) && !near {
                 keep.push(i);
                 from = i;
             }
         }
-        let marked = |i: usize| self.rings[chain[i].0].mark.is_some();
         while keep.len() > if closed { 3 } else { 1 } && len(sub(v(keep[keep.len() - 1]), v(n - 1))) < 0.1 * w && !marked(keep[keep.len() - 1]) {
             keep.pop();
         }
@@ -669,6 +671,42 @@ impl Pass<'_, '_> {
             return vec![];
         }
         keep
+    }
+
+    /// Whether the UVs beside the edge close there, from their end to their start.
+    fn at_seam(&self, (r, i, back): (usize, usize, usize)) -> bool {
+        let r = &self.rings[r];
+        let [a, b] = [i, back].map(|i| r.sides[r.picked[i]] as usize);
+        [[a, self.net.twin[b] as usize], [self.net.twin[a] as usize, b]].iter().any(|h| {
+            let [t, o] = h.map(|h| h / 3);
+            self.charts[t] == self.charts[o] && dist2(self.uv(t, r.v), self.uv(o, r.v)) > SEAM
+        })
+    }
+
+    fn uv(&self, t: usize, p: D3) -> D2 {
+        self.net.s.look(self.net.of[t] as usize, p).uv
+    }
+
+    /// Triangle `t`, or where `p` on it is at a seam, the one there whose UVs run on from those of `by`.
+    fn this_side(&self, t: usize, p: D3, by: usize) -> usize {
+        let want = self.uv(by, p);
+        let off = |t: usize| dist2(self.uv(t, p), want);
+        let (mut best, mut seen, mut i) = ((off(t), t), vec![t], 0);
+        while best.0 > SEAM && i < seen.len() && seen.len() < 40 {
+            let t = seen[i];
+            i += 1;
+            for h in 3 * t..3 * t + 3 {
+                let o = self.net.twin[h] as usize / 3;
+                let into = cross(self.net.plane(t), unit(sub(self.net.end(h), self.net.start(h))));
+                if self.net.turn[h] == 0 && dot(sub(p, self.net.start(h)), into) < 2.0 * OFF * self.asked.width && !seen.contains(&o) {
+                    seen.push(o);
+                    if 4.0 * off(o) < best.0 {
+                        best = (off(o), o);
+                    }
+                }
+            }
+        }
+        best.1
     }
 
     fn settle_widths(&mut self) {
@@ -1262,17 +1300,23 @@ impl Pass<'_, '_> {
         let (ta, tb) = (ra.touching(i).map(|t| (&ra.touches[t.0], t.1)), rb.touching(j).map(|t| (&rb.touches[t.0], t.1)));
         let side = self.side(ta);
         // A touch can lie on a facet beyond the edge's own, with UVs that have nothing to do with it.
-        let edges = ta.map(|(t, k)| {
-            let h = ra.sides[ra.picked[i]] as usize;
-            let facing = |tri: usize| dot(self.net.normal(tri, ra.v), t.normals[k]);
+        let beside = |ring: &Ring, i: usize, (t, k): (&Touch, usize)| {
+            let h = ring.sides[ring.picked[i]] as usize;
+            let facing = |tri: usize| dot(self.net.normal(tri, ring.v), t.normals[k]);
             let [tri, o] = [h / 3, self.net.twin[h] as usize / 3];
             if facing(tri) >= facing(o) { tri } else { o }
-        });
-        let own = |(t, k): (&Touch, usize), side: usize| if self.charts[t.tris[k]] == self.charts[edges[side]] { t.tris[k] } else { edges[side] };
+        };
+        let own = |far: bool, side: usize| {
+            let edge = beside(ra, i, ta[side]);
+            let (t, k) = if far { tb[1 - side] } else { ta[side] };
+            let by = if far { beside(rb, j, (t, k)) } else { edge };
+            if self.charts[t.tris[k]] == self.charts[edge] { self.this_side(t.tris[k], t.at, by) } else { edge }
+        };
         // UVs along each end, as if the bevel were unrolled onto the plane of that side.
-        let laid = |spots: &[Spot], ring: &Ring, touch: (&Touch, usize), from_start: bool| -> (Vec<D2>, Style) {
+        let laid = |spots: &[Spot], ring: &Ring, touch: (&Touch, usize), far: bool| -> (Vec<D2>, Style) {
             let t = touch.0;
-            let tri = own(touch, side);
+            let tri = own(far, side);
+            let from_start = far == (side == 1);
             let mut d = 0.0;
             let mut uvs = Vec::with_capacity(steps + 1);
             let mut style = Style::default();
@@ -1292,8 +1336,8 @@ impl Pass<'_, '_> {
             }
             (uvs, style)
         };
-        let (ua, style) = laid(&a.0, ra, ta[side], side == 0);
-        let (mut ub, _) = laid(&b.0, rb, tb[1 - side], side == 1);
+        let (ua, style) = laid(&a.0, ra, ta[side], false);
+        let (mut ub, _) = laid(&b.0, rb, tb[1 - side], true);
         ub.reverse();
         let corner = |s: &Spot, uv: D2| Corner { at: s.at, normal: s.normal, uv };
         for n in 0..steps {
@@ -1316,11 +1360,12 @@ impl Pass<'_, '_> {
                 let mut surface = NONE;
                 if n == 0 || n == last {
                     // The skirt, on the left and on the right.
-                    let (p, q, side) = if n == 0 { (ta[1], tb[0], 1) } else { (ta[0], tb[1], 0) };
+                    let side = (n == 0) as usize;
                     let c = t.map(|v| {
-                        let t = if v == x[n] || v == x[n + 1] { p } else { q };
+                        let far = v != x[n] && v != x[n + 1];
+                        let t = if far { tb[1 - side] } else { ta[side] };
                         let at = out.points[v as usize];
-                        Corner { at, normal: t.0.normals[t.1], uv: self.look(own(t, side), at).0 }
+                        Corner { at, normal: t.0.normals[t.1], uv: self.look(own(far, side), at).0 }
                     });
                     let t = if n == 0 { ta[1] } else { ta[0] };
                     let style = self.net.s.style_of(self.net.facet(t.0.tris[t.1]));

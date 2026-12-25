@@ -1,4 +1,5 @@
 import { checkInput } from "./check";
+import { groundNames, heldLevel, unevenGround } from "./ground";
 import { costOf } from "./least-squares";
 import { axesOf, FIRM, longOf, MARK_ERROR, refuse, wholeOf } from "./problem";
 import { report, type Found } from "./report";
@@ -42,7 +43,12 @@ export function solvePhotos3D(given: PhotoInput3D): PhotoSolution3D {
         const other = exchangedIn(input, input.photos[0].name), answer = other && solve(other, false);
         if (answer && !underFloor(answer, 0)) found.exchanged = answer;
     }
-    return report(mirrored?.solved ?? solved, found);
+    const answer = report(mirrored?.solved ?? solved, found), stands = groundNames(input);
+    if (stands.length > 0 && !input.level && !mirrored && input.photos.length > 1) {
+        const level = solve(heldLevel(input), false), uneven = level && unevenGround(stands, answer, report(level, found));
+        if (uneven) answer.warnings.unshift(uneven);
+    }
+    return answer;
 }
 
 /** Photos of one lens that are of another shape than the rest, with nothing said of a crop: they must have been cut. */

@@ -35,6 +35,7 @@ const LOOP_COUNTER: &str = "var<private> ms_loop_spent: u32 = 0u;\n";
 /// already checked the author's own code, unguarded.
 const GUARDED_DIRECTIVE: &str = "diagnostic(off, derivative_uniformity);\n";
 
+const LIB: &str = include_str!("shaders/lib.wgsl");
 const PRIM: &str = include_str!("shaders/prim.wgsl");
 
 /// What the author's code can use in a fill (prepended, documented in
@@ -310,9 +311,10 @@ pub fn compile(kind: u32, packed: &str) -> Result<Compiled, Vec<Diagnostic>> {
     })?;
     let mut validator = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), capabilities(&requires));
     validator.validate(&module).map_err(|e| {
-        let message = chain(e.as_inner());
+        let message = wrong_call(&module, e.as_inner()).unwrap_or_else(|| chain(e.as_inner()));
         let mut out: Vec<Diagnostic> = e.spans().map(|(span, label)| at(&wgsl, user_at, *span, message_with(&message, label))).collect();
-        // The innermost span in the author's code is the one to show first.
+        // The innermost span in the author's code is the one to show first, and they come from the function inwards.
+        out.reverse();
         out.sort_by_key(|d| d.line == 0);
         if out.is_empty() {
             out.push(outside(message));
@@ -668,6 +670,23 @@ fn at(wgsl: &str, user_at: usize, span: naga::Span, message: String) -> Diagnost
     Diagnostic { line, column: col, length: (r.end - r.start) as u32, message }
 }
 
+/// What is wrong with what a function is called with, by its name.
+fn wrong_call(module: &naga::Module, e: &naga::valid::ValidationError) -> Option<String> {
+    use naga::valid::{CallError, FunctionError, ValidationError};
+    let ValidationError::Function { source: FunctionError::InvalidCall { function, error }, .. } = e else { return None };
+    let name = module.functions[*function].name.as_deref()?;
+    match error {
+        CallError::ArgumentType { index, required, .. } => {
+            let ty = type_name(module, *required);
+            let three = format!("{name}3");
+            let other = if LIB.contains(&format!("fn {three}(p: vec3f)")) { format!(", and `{three}` a vec3<f32>") } else { String::new() };
+            Some(format!("argument {} of this call of `{name}` has another type than the {ty} it takes{other}", index + 1))
+        }
+        CallError::ArgumentCount { required, seen } => Some(format!("`{name}` takes {required} arguments, and this call gives it {seen}")),
+        _ => None,
+    }
+}
+
 /// An error and its causes, outermost first.
 fn chain(e: &dyn std::error::Error) -> String {
     let mut s = e.to_string();
@@ -982,6 +1001,13 @@ fn brush(in: BrushIn) -> vec4f {
     #[test]
     fn an_unknown_kind_is_refused() {
         assert!(compile(99, FILL).unwrap_err()[0].message.contains("unknown shader kind"));
+    }
+
+    #[test]
+    fn a_call_with_the_wrong_type_is_named_where_it_stands() {
+        let d = compile(KIND_FILL, "fn fill(in: FillIn) -> vec4f {\n    let p = vec3f(in.uv, 1.0);\n    return vec4f(fbm(p * 9.0));\n}").unwrap_err();
+        assert_eq!(d[0].line, 3, "{d:?}");
+        assert!(d[0].message.contains("`fbm` has another type than the vec2<f32> it takes, and `fbm3` a vec3<f32>"), "{d:?}");
     }
 
     #[test]

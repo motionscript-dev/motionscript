@@ -223,6 +223,18 @@ describe("solvePhotos3D", { timeout: 120_000 }, () => {
         expect(stage.fov).toBeLessThan(39);
     });
 
+    it("says that spots on an uneven ground tilt the cameras, and how far they are from level", () => {
+        const solveOn = (rise: number, rolls: readonly number[] = [0, 0, 0, 0]) => {
+            const r = random(77), spots = { ...cloud(r, 12).spots, a: [-0.2, -0.6, 0.15], b: [0.2, -0.6 + rise, 0.1], c: [0, -0.6, -0.2] } as Record<string, Spot>;
+            const views = Object.fromEntries([0, 30, 60, 90].map((azimuth, i) => [`v${i}`, view({ azimuth, elevation: 3, fov: 25, roll: rolls[i] })]));
+            const { input } = marked(r, { spots, relations: [{ ground: ["a", "b", "c"] }] }, views, { px: 0.7 });
+            return solvePhotos3D(input).warnings.filter((text) => text.includes("tilt the cameras"));
+        };
+        expect(solveOn(0)).toEqual([]);
+        expect(solveOn(0, [4, -3, 5, -4])).toEqual([]);
+        expect(solveOn(0.03)).toEqual([expect.stringMatching(/^The 3 spots said to be on the ground tilt the cameras by up to [345]\.\d°\. .* up to 0\.0[23]\d* apart in height, over 0\.\d+\. .* leave only "a" under `ground` and solve `level`/)]);
+    });
+
     it("warns of a lens that collapses and a camera under the floor", () => {
         // A flat view, told to be so by exact places: no photo has this lens.
         const r = random(61), thing = creature(r);

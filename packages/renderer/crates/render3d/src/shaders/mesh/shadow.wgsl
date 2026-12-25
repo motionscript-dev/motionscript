@@ -42,7 +42,7 @@ fn onto_map(m: mat4x4<f32>, world: vec4<f32>) -> vec4<f32> {
 }
 
 // Off when the scene has no shadows: all of this is compiled out.
-override SHADOWS: bool = true;
+override SHADOWS: bool;
 
 // What the light falls on here: the plane of the triangle itself, the normal it is shaded with but for its pictures', how
 // far it lies under the round shape it stands for, and half of what the pixel covers.

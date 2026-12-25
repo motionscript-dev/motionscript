@@ -50,6 +50,7 @@ export { Solid, solidOf } from "./solid/solid";
 /** @internal */ export { SOLID_FACES } from "./solid/shapes";
 /** @internal */ export { placedMatrix } from "./solid/bounds";
 /** @internal */ export { solidTextOf } from "./solid/outline";
+/** @internal */ export { coarseForms } from "./solid/sculpt-fineness";
 /** @internal */ export type { PlainSolid3D } from "./solid/solid";
 /** @internal */ export type { PlainShape3D } from "./solid/shapes";
 /** @internal */ export type { SolidOutlineData } from "./solid/outline";
@@ -100,6 +101,7 @@ export type { MaterialIssue3D, MaterialPlacement3D, ResolvedLitMaterial3D } from
 /** @internal */ export { changeMaterial3D, lerpMaterial3D, lerpParts3D, materialKindIssue3D, unknownInMaterial3D } from "./material-lit";
 /** @internal */ export { BASIC_FIELDS, GROUP_NAMES, MATERIAL_GROUPS, MOVED_FROM_MESH, MOVED_KINDS, OWN_FIELDS, materialProperties } from "./material-table";
 export { MAX_MATERIAL_LAYERS, checkMaterialLayers3D, lerpMaterialLayers3D } from "./material-layers";
+/** @internal */ export { onFolds3D } from "./material-layers";
 export type {
     MaterialLayer3D, MaterialLayerChange3D, MaterialLayerWhere3D, MaterialLayerPattern3D,
     ResolvedMaterialLayer3D, CheckedMaterialLayers3D,

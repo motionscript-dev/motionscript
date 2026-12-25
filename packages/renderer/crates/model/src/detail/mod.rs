@@ -19,8 +19,6 @@ mod subdivide;
 #[cfg(feature = "boolean")]
 pub mod net;
 pub mod surface;
-#[cfg(feature = "boolean")]
-pub mod wear;
 
 use crate::fields::{Fields, Is, LEAST};
 use crate::math::*;

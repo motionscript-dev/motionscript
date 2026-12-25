@@ -96,7 +96,7 @@ struct DrawU {
     // roughness, metalness, alphaTest, point size
     pbr: vec4<f32>,
     // x kind (0 unlit, 1 lit, 2 normal, 3 shadow, 4 background, 5 toon, 6 depth), y the F_* bits, z which pictures are
-    // flipped by slot, and above bit 8 the object
+    // flipped by slot, and above bit 8 the object; w how many places in a tile, across and above bit 16 up, hide the repeat
     flags: vec4<u32>,
     // where all its pictures lie: rows of a 3x2, from uvs or a projection's metres to tiles; w how strong the normal
     // map is, and how dark the occlusion
@@ -196,17 +196,24 @@ const S_EMISSION: u32 = 4u;
 const S_FINISH: u32 = 5u;
 const S_HEIGHT: u32 = 6u;
 
-// What a pipeline's materials have. A pipeline without compiles their code out, so a plain surface pays nothing for it.
+// What a pipeline's materials have. A pipeline without compiles their code out, so a plain surface pays nothing for it. No
+// switch has a default: a pipeline that doesn't say (`Switches` in renderer/pipelines.rs) isn't made at all.
 // Pictures beyond the colour's own, projections and noise.
-override MAPPED: bool = true;
-// A coat, a sheen, glass, brushing, a film or layers.
-override LAYERED: bool = true;
+override MAPPED: bool;
+// A coat, a sheen, glass, brushing or a film.
+override LAYERED: bool;
+// Layers over it (`stack.wgsl`).
+override STACKED: bool;
+// Those on its edges, in its creases or on top.
+override WORN: bool;
+// Its pictures' repeat is hidden (`pattern.wgsl`).
+override BROKEN: bool;
 // Light inside it (`subsurface.wgsl`).
-override SCATTER: bool = true;
+override SCATTER: bool;
 // A cutout, dashes, or a mirror's clip plane. A shader that may discard keeps a GPU from telling what is in front before it shades.
-override CUTS: bool = true;
+override CUTS: bool;
 // It is drawn for scattered copies: `VsIn` holds a set's (`stood`).
-override COPIES: bool = false;
+override COPIES: bool;
 
 @group(0) @binding(0) var<uniform> frame: FrameU;
 @group(0) @binding(1) var dfg_tex: texture_2d<f32>;
@@ -245,6 +252,10 @@ override COPIES: bool = false;
 @group(2) @binding(13) var height_sampler: sampler;
 // The frame's material layers (paint_stack); their pictures are an atlas in the ramp's slot.
 @group(1) @binding(1) var<storage, read> stack: array<vec4<f32>>;
+// Where the mesh folds (`folds.rs`).
+@group(1) @binding(2) var<storage, read> folds: array<vec4<u32>>;
+// What `near_folds` says at each of its vertices, if anybody asked (`felt.wgsl`).
+@group(1) @binding(3) var<storage, read> felt: array<vec4<u32>>;
 
 // @end
 

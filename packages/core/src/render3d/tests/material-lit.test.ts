@@ -33,7 +33,7 @@ describe("resolveLitMaterial3D", () => {
     });
 
     it("places every picture by `maps`, or by the fill's own place", () => {
-        const place = { projection: "uv", size: null, offset: [0, 0], rotation: 0, center: [0, 0], sharpness: 4 };
+        const place = { projection: "uv", size: null, offset: [0, 0], rotation: 0, center: [0, 0], sharpness: 4, breakup: null };
         expect(resolveLitMaterial3D({ maps: { color: "c.png", repeat: 3 } })).toMatchObject({ placement: { ...place, repeat: [3, 3] }, wrap: "repeat" });
         expect(resolveLitMaterial3D({ fill: { src: "c.png", repeat: { x: 2, y: 1 }, rotation: 90 } })).toMatchObject({ placement: { ...place, repeat: [2, 1], rotation: 90 }, wrap: "clamp" });
         expect(resolveLitMaterial3D({ maps: { color: "c.png", size: 0.5, projection: "world" } }).placement).toMatchObject({ size: [0.5, 0.5], projection: "world" });
@@ -131,6 +131,17 @@ describe("resolveLitMaterial3D", () => {
         expect(materialKindIssue3D("wood")).toMatch(/the kinds are "lit", "normal"/);
         expect(materialKindIssue3D(undefined)).toBeUndefined();
         expect(movedOption("sparkle")).toBeUndefined();
+    });
+});
+
+describe("hiding a repeat", () => {
+    it("moves patches anywhere, or by whole steps of what is in the pictures", () => {
+        const breakup = (maps: object) => resolveLitMaterial3D({ maps: { color: "c.png", ...maps } } as LitMaterial3D).placement.breakup;
+        expect(breakup({ size: 1 })).toBeNull();
+        expect(breakup({ breakup: true })).toEqual([1000, 1000]);
+        expect(breakup({ breakup: true, breakupGrid: 4 })).toEqual([4, 4]);
+        expect(breakup({ breakup: true, breakupGrid: [5, 7.2] })).toEqual([5, 7]);
+        expect(said({ maps: { color: "c.png", breakupGrid: 4 } })).toEqual([expect.stringMatching(/^maps\.breakupGrid: .*add `breakup: true`/)]);
     });
 });
 

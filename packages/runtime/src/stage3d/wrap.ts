@@ -1,6 +1,19 @@
+import type { Box3 } from "@motionscript/core";
 import type { StagePhoto3D } from "./compare";
 import type { Stage3D, StagePicture3D } from "./stage";
 import type { StageSubjectOptions3D } from "./subject";
+
+export interface StageBrightnessOptions3D extends StageSubjectOptions3D {
+    /** Each with its `camera`, as for {@link wrapStage3D}. */
+    photos: readonly StagePhoto3D[];
+}
+
+export interface StageBrightness3D {
+    /** What the colours of photos have to be multiplied by, roughly, to look as bright in this stage as in the photos: over 1 where it is dim. */
+    brightness: number;
+    /** Where the model stands, to tell whether it does so at another moment too. */
+    bounds: Box3;
+}
 
 export interface StageWrapOptions3D extends StageSubjectOptions3D {
     /** Each with its `camera`. The subject's `mask` keeps what is behind it off the model. */
@@ -39,17 +52,28 @@ export interface StageWrap3D {
         finest: number;
         /** What was found of the light: how much of it was taken out, and how much of the photos' unevenness the form explains. `null` where it was to stay, or too little is seen to tell. */
         light: { taken: number; uneven: number; explained: number; error: number; each: boolean } | null;
-        /** Of what several photos show, the share they show very differently. */
-        disputed: number;
+        /** What the colour is multiplied by for the model to be as bright in this stage's light as in the photos: in `Mat.wrapped`, and already in the pictures of {@link StageWrap3D.models}. */
+        brightness: number;
+        /** Whether this stage is so much dimmer than the photos that `brightness` was left at 1. */
+        dim: boolean;
+        /** Of what several photos show, the share where they show different things, and the parts most of it is on; and the share where one is only darker, in the shade. */
+        disputed: { share: number; on: string[] };
+        shaded: { share: number; on: string[] };
         /** What each photo was multiplied by to agree with the others, red, green and blue. */
         gains: { photo: string; gain: [number, number, number] }[];
         parts: { piece: string; part: string; area: number; unseen: number }[];
-        /** What takes `Mat.wrapped({ piece, roughness, relief })`: each mesh's parts, `""` for the rest of it, and the parts that keep their own. */
-        meshes: { node: string; model?: string; parts: { name: string; piece: number; roughness: number; relief: number }[]; left: string[] }[];
+        /** What takes `Mat.wrapped({ piece, brightness, ...material })`: each mesh's parts, `""` for the rest of it, with what they keep of their own material but the `maps` that are `computed`; and the parts that keep all of it. */
+        meshes: { node: string; model?: string; parts: { name: string; piece: number; material: Record<string, unknown>; computed: string[] }[]; left: string[] }[];
         notes: string[];
     };
     /** The same in a few lines. */
     text: string[];
+}
+
+/** How bright a stage lights its model from where the photos were taken, in about a second, without laying them on: to take the moment of a document whose stage is nearest. `null` where the photos show too little of the model. */
+export async function stageBrightness3D(stage: Stage3D, options: StageBrightnessOptions3D): Promise<StageBrightness3D | null> {
+    const { stageDimness } = await import("../photo-wrap/stage");
+    return stageDimness(stage, options);
 }
 
 /** The photos laid on the model, as pictures of its own that show from every side alike. */

@@ -76,6 +76,9 @@ impl Look {
                 areas: matches!(shading, 1 | 3 | 5),
                 mapped: m.mapped(lines),
                 layered: m.layered(lines),
+                stacked: m.stacked(lines),
+                worn: m.worn(lines),
+                broken: m.broken(),
                 scatter: m.scatters(lines),
                 cuts: m.cuts(),
             },
@@ -110,6 +113,9 @@ pub(super) const BACKGROUND: PipeKey = PipeKey {
     areas: false,
     mapped: false,
     layered: false,
+    stacked: false,
+    worn: false,
+    broken: false,
     scatter: false,
     cuts: false,
 };
@@ -143,6 +149,8 @@ enum Program {
     /// Of a mesh its heights move, or one that is cut out (true).
     DressedShadow(bool, VertexShape),
     Over(Over),
+    /// One of indirect light's (`indirect::PASSES`).
+    Indirect(usize),
 }
 
 /// What is known to be drawn before it is.
@@ -192,6 +200,9 @@ impl Ahead {
         let mirrored = |kind: DrawKind, m: &MaterialDesc| kind == DrawKind::Mesh && m.kind == MaterialKind::Lit && m.mirror.amount > 0.0;
         let mirror = looks.iter().find(|(kind, m, _)| mirrored(*kind, m)).map(|(_, m, _)| m.mirror.fade > 0.0);
         let mut out = Vec::new();
+        if on(does::INDIRECT) {
+            out.extend(indirect::passes(on(does::BOUNCE)).into_iter().map(Program::Indirect));
+        }
         if on(does::BACKGROUND) {
             out.extend(passes.iter().map(|into| Program::Draw(PipeKey { into: *into, ..BACKGROUND })));
         }
@@ -273,7 +284,8 @@ impl Shared3D {
 
     /// How many pipelines there are for drawing scenes with, but for user shaders' own.
     pub fn compiled(&self) -> usize {
-        self.passes.count() + self.pipelines.lock().unwrap().len() + self.shadow_pipelines.lock().unwrap().len() + self.dressed_shadow_pipelines.borrow().len()
+        let indirect = self.indirect.get().map_or(0, |i| i.pipelines.iter().filter(|p| p.get().is_some()).count());
+        indirect + self.passes.count() + self.pipelines.lock().unwrap().len() + self.shadow_pipelines.lock().unwrap().len() + self.dressed_shadow_pipelines.borrow().len()
     }
 
     /// Works out what is missing for all that is known to be drawn, and how many pipelines that is; [`make`](Self::make) compiles them.
@@ -288,6 +300,7 @@ impl Shared3D {
                     Program::Shadow(shape) => self.shadow_pipelines.lock().unwrap().contains_key(shape),
                     Program::DressedShadow(cut, shape) => self.dressed_shadow_pipelines.borrow().contains_key(&(*cut, *shape)),
                     Program::Over(over) => self.passes.has(*over),
+                    Program::Indirect(i) => self.indirect().pipelines[*i].get().is_some(),
                 }
         });
         let making: Vec<Program> = programs.collect();
@@ -302,7 +315,7 @@ impl Shared3D {
         for program in making {
             match program {
                 Program::Draw(key) => {
-                    let made = self.make_pipeline(key, &self.pipe_layout, &self.module, "");
+                    let made = self.make_pipeline(key, &self.pipe_layout, None);
                     if keep {
                         self.pipelines.lock().unwrap().entry(key).or_insert(made);
                     }
@@ -323,6 +336,12 @@ impl Shared3D {
                     let made = self.passes.make(over);
                     if keep {
                         self.passes.keep(over, made);
+                    }
+                }
+                Program::Indirect(i) => {
+                    let made = self.make_indirect(i);
+                    if keep {
+                        self.indirect().pipelines[i].get_or_init(|| made);
                     }
                 }
             }
