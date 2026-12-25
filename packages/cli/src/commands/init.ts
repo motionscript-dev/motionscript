@@ -1,8 +1,9 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { numberFlag, parseSize } from '../args.js';
-import { scaffoldComponent } from '../components.js';
+import { DOCUMENT_FORMAT_VERSION } from '@motionscript/core';
+import { numberFlag, parseSize, type Flags } from '../args.js';
+import { component3dNodes, scaffoldComponent } from '../components.js';
 import type { Context } from '../context.js';
 import { KIT_PACKAGES } from '../kits.js';
 import { scanAssets } from '../manifest.js';
@@ -21,7 +22,7 @@ export function starterDocument(options: { name: string; width: number; height: 
         ? { text: name, variant: 'title', opacity: 0 }
         : { text: name, fontSize: Math.round(Math.min(width, height) / 10), fill: '#ffffff', opacity: 0 };
     return {
-        formatVersion: 1,
+        formatVersion: DOCUMENT_FORMAT_VERSION,
         kind: 'project',
         name,
         fps,
@@ -64,7 +65,8 @@ export const nodes = [${KIT_PACKAGES.map((_, i) => `...kit${i}`).join(', ')}];
 export async function init(ctx: Context): Promise<Outcome> {
     const { flags, positionals, cwd } = ctx.inv;
     const dir = path.resolve(cwd, positionals[0] ?? '.');
-    if (flags.component !== undefined) return initComponent(dir, flags.component, Boolean(flags.force));
+    if (flags.component !== undefined) return initComponent(dir, flags.component, flags);
+    if (flags['3d']) throw new CliError('--3d is for a component.', 'Name it: `motionscript init --component "Mug" --3d`.', 'INVALID_OPTION');
     const { width, height } = parseSize(flags.size);
     const fps = numberFlag(flags.fps, 'fps') ?? 30;
     const duration = numberFlag(flags.duration, 'duration') ?? 5;
@@ -181,18 +183,41 @@ async function themeProject(ctx: Context, publicDir: string): Promise<{
     return { theme, merged, files, tokens, source: sourceOf(merged), fonts: cached.map((c) => c.family), fallbacks, assets };
 }
 
-/** `init --component <name>`: `components/<slug>/node.tsx` in the project at `dir`, which a document names by its key. */
-function initComponent(dir: string, name: string, force: boolean): Outcome {
+/**
+ * `init --component <name>`: `components/<slug>/node.tsx` in the project at `dir`, which a document names by its key.
+ * With `--3d` also `<slug>.json`, a scene of its own with a stage and lights around it, since nothing 3D is seen without.
+ */
+function initComponent(dir: string, name: string, flags: Flags): Outcome {
     if (!name.trim()) throw new CliError('Name the component: `motionscript init --component "Fuel gauge"`.', undefined, 'INVALID_OPTION');
-    const { slug, key, file, existed } = scaffoldComponent(dir, name, force);
+    const in3d = Boolean(flags['3d']), force = Boolean(flags.force);
+    const { slug, key, file, existed } = scaffoldComponent(dir, name, { force, in3d });
     if (existed && !force) throw new CliError(`${file} already exists.`, 'Edit it, or pass --force to replace it with a new starter.', 'ALREADY_EXISTS');
+    const created = `Created components/${slug}/node.tsx (node type "${key}")`;
+    if (!in3d) {
+        return {
+            json: { dir, component: { slug, key, file } },
+            text: [
+                `${created}.`,
+                '',
+                `Next: add a node \`{ "type": "${key}", "props": { "width": 400, "height": 40, "fill": "#4f8cff" } }\` to the document,`,
+                `animate it with \`{ "type": "levelTo", "targetId": "…", "args": { "level": 1 } }\`, then \`motionscript check\`.`,
+                'For one in 3D pass --3d.',
+            ].join('\n'),
+        };
+    }
+    const scene = path.join(dir, `${slug}.json`), kept = fs.existsSync(scene) && !force;
+    if (!kept) {
+        const document = starterDocument({ name, ...parseSize(flags.size), fps: numberFlag(flags.fps, 'fps') ?? 30, duration: numberFlag(flags.duration, 'duration') ?? 5 });
+        document.tracks[0].clip = { kind: 'composition', ...component3dNodes(key) } as typeof document.tracks[0]['clip'];
+        fs.writeFileSync(scene, `${JSON.stringify(document, null, 2)}\n`);
+    }
     return {
-        json: { dir, component: { slug, key, file } },
+        json: { dir, component: { slug, key, file }, document: scene },
         text: [
-            `Created components/${slug}/node.tsx (node type "${key}").`,
+            `${created}${kept ? '' : ` and ${slug}.json, a stage with lights to see it in`}.`,
             '',
-            `Next: add a node \`{ "type": "${key}", "props": { "width": 400, "height": 40, "fill": "#4f8cff" } }\` to the document,`,
-            `animate it with \`{ "type": "levelTo", "targetId": "…", "args": { "level": 1 } }\`, then \`motionscript check\`.`,
+            `Next: \`motionscript still ${slug}.json\` for the picture, \`motionscript review --component ${key}\` for its form from six sides.`,
+            `To use it in another document, copy the stage and the node inside it (its \`parentId\` names the stage).`,
         ].join('\n'),
     };
 }

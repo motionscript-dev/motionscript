@@ -61,7 +61,8 @@ npx @motionscript/cli render                      # out/my-video.mp4
 the engine cannot build (it would draw nothing), a file missing from `public/`,
 a font that is not declared (text would fall back to another face), an italic
 with no italic face, `path` data written in pixels instead of its unit box, and
-map nodes with no map data. `still` and `render` run it first.
+map nodes with no map data. `still` and `render` run it first. When an object is
+missing from what they drew, they say which and exit with 3.
 
 ## Assets and fonts
 

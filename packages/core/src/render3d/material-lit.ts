@@ -1,10 +1,11 @@
 import { isColorString, type Color } from "@/attributes/shape/fill/color/parser";
 import { colorOps } from "@/attributes/shape/fill/lerp";
+import { didYouMean } from "@/util/nearest-word";
 import { lerpFill3D, resolveFill3D, type Fill3D, type ResolvedFill3D } from "./fill3d";
 import type { LitMaterial3D, Material3D, MaterialOptions3D } from "./material";
 import { checkMaterialLayers3D, lerpMaterialLayers3D, type ResolvedMaterialLayer3D } from "./material-layers";
-import { BASIC_FIELDS, COMMON_FIELDS, GROUP_NAMES, MATERIAL_GROUPS, movedOption, MOVED_KINDS, OWN_FIELDS, type MaterialField, type MaterialGroup } from "./material-table";
-import { isNoiseTexture3D, type Texture3D, type TextureProjection3D } from "./texture";
+import { BASIC_FIELDS, COMMON_FIELDS, GROUP_NAMES, MATERIAL_GROUPS, movedOption, MOVED_KINDS, OWN_FIELDS, unknownOfKind, type MaterialField, type MaterialGroup } from "./material-table";
+import { isNoiseTexture3D, type DataTexture3D, type ImageTexture3D, type NoiseTexture3D, type SurfaceTexture3D, type Texture3D, type TextureProjection3D } from "./texture";
 
 type Bag = Record<string, unknown>;
 
@@ -379,6 +380,7 @@ function fillOf(fill: unknown, issue: (at: string, message: string) => void): Re
         issue("fill", `\`fill\` is ${JSON.stringify(fill)}: write a colour like "#e0533d", a picture, a gradient, or anything else a 2D shape is filled with.`);
         return NO_FILL;
     }
+    if (isNoiseTexture3D(fill)) unknownInTexture("fill", fill, issue);
     let out = fills.get(fill);
     if (!out) fills.set(fill, (out = resolveFill3D(fill as Fill3D)));
     return out;
@@ -429,7 +431,8 @@ function textureOf(at: string, value: unknown, holds: "color" | "data", issue: (
         issue(at, `\`${at}\` is a picture: a path, or \`Tex.image(…)\`, not ${JSON.stringify(value)}.`);
         return undefined;
     }
-    const texture = value as unknown as Texture3D;
+    const texture = value as unknown as Exclude<Texture3D, string>;
+    unknownInTexture(at, texture, issue);
     if (isNoiseTexture3D(texture)) {
         if (NOISY.has(at)) return texture;
         issue(at, `\`${at}\` can't be a noise: ${list([...NOISY])} can, and \`fill\`.`);
@@ -443,6 +446,18 @@ function textureOf(at: string, value: unknown, holds: "color" | "data", issue: (
         issue(at, `\`${at}\` has ${list(placed)} of its own, and all pictures of a material are placed together: write \`maps: { size, offset, rotation, projection }\` once.`);
     }
     return texture;
+}
+
+const NOISE_WORDS = ["noise", "scale", "octaves", "seed", "colors"] as const satisfies readonly (keyof NoiseTexture3D)[];
+const PICTURE_WORDS = ["src", "data", "width", "height", "revision", "source", "static", "identity", "maxPixelRatio", "wrapS", "wrapT", "repeat", "offset", "rotation", "center", "magFilter", "minFilter", "anisotropy", "flipY", "colorSpace"] as const satisfies readonly (keyof ImageTexture3D | keyof DataTexture3D | keyof SurfaceTexture3D)[];
+
+function unknownInTexture(at: string, texture: Exclude<Texture3D, string>, issue: (at: string, message: string) => void): void {
+    const noise = isNoiseTexture3D(texture), words: readonly string[] = noise ? NOISE_WORDS : PICTURE_WORDS;
+    for (const key in texture) {
+        if (words.includes(key) || (texture as unknown as Bag)[key] === undefined) continue;
+        const instead = noise && key === "size" ? "`scale` is how many features go to a metre, so a size of 0.02 is `scale: 50`." : didYouMean(key, words, `it has ${list(words)}.`);
+        issue(`${at}.${key}`, `A ${noise ? "noise" : "picture"} has no \`${key}\`: ${instead}`);
+    }
 }
 
 const NOISY: ReadonlySet<string> = new Set(["maps.color", "maps.normal", "maps.roughness", "maps.height"]);
@@ -485,14 +500,14 @@ function checked(at: string, field: MaterialField, value: unknown, issue: (at: s
 function unknownKeys(m: Bag, issue: (at: string, message: string) => void): void {
     for (const key in m) {
         if (m[key] === undefined || key === "type" || Object.hasOwn(FIELDS, key) || isGroup(key)) continue;
-        issue(key, `A material has no \`${key}\`: ${movedOption(key) ?? `it has ${list([...GROUP_NAMES, ...Object.keys(OWN_FIELDS)])}, and what a mesh has itself.`}`);
+        issue(key, `A material has no \`${key}\`: ${movedOption(key) ?? didYouMean(key, [...GROUP_NAMES, ...Object.keys(FIELDS)], `it has ${list([...GROUP_NAMES, ...Object.keys(OWN_FIELDS)])}, and what a mesh has itself.`)}`);
     }
 }
 
 function unknownGroupKeys(name: MaterialGroup, given: Bag, issue: (at: string, message: string) => void): void {
     for (const key in given) {
         if (given[key] === undefined || Object.hasOwn(MATERIAL_GROUPS[name], key)) continue;
-        issue(`${name}.${key}`, `\`${name}\` has no \`${key}\`; it has ${list(Object.keys(MATERIAL_GROUPS[name]))}.`);
+        issue(`${name}.${key}`, `\`${name}\` has no \`${key}\`: ${didYouMean(key, Object.keys(MATERIAL_GROUPS[name]), `it has ${list(Object.keys(MATERIAL_GROUPS[name]))}.`)}`);
     }
 }
 
@@ -502,7 +517,10 @@ export function unknownInMaterial3D(material: Material3D): MaterialIssue3D[] {
     const issue = (at: string, message: string) => void issues.push({ at, message });
     const kind = materialKindIssue3D(material.type);
     if (kind !== undefined) issue("type", kind);
-    else if (!isLitMaterial3D(material)) return issues;
+    else if (!isLitMaterial3D(material)) {
+        unknownOfKind(material, issue);
+        return issues;
+    }
     const m = material as Bag;
     unknownKeys(m, issue);
     for (const name of GROUP_NAMES) if (isObject(m[name])) unknownGroupKeys(name, m[name], issue);

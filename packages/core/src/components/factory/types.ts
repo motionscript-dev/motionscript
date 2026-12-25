@@ -168,10 +168,12 @@ export const Types = {
         /** What the value is, when a host can't tell from the default (`"vector2"`), and its parts. */
         readonly kind?: string;
         readonly properties?: PropertyEditor["properties"];
+        /** @internal Fields of the value that may also be written beside it, as a mesh's `maps` beside its `material`. */
+        readonly fields?: Iterable<string>;
     }): Type<In, Out, PrivateOf<O>> {
-        const { resolve, lerp, private: _private, inherit: _inherit, ...rest } = options ?? ({} as NonNullable<typeof options>);
+        const { resolve, lerp, fields, private: _private, inherit: _inherit, ...rest } = options ?? ({} as NonNullable<typeof options>);
         // No kind of its own: a host reads one off the default, as for a bare `property`.
-        return make({ default: initial, mapper: resolve, tween: lerp, editor: rest as PropertyEditor, private: options?.private === true, inherit: options?.inherit });
+        return make({ default: initial, mapper: resolve, tween: lerp, editor: rest as PropertyEditor, private: options?.private === true, inherit: options?.inherit, ...(fields && { fields }) });
     },
     /** A colour per series or item, cycled by index. */
     palette: (initial: readonly Fill[] = []): Type<Fill[], FillResolved[][]> => make(paletteDef(initial)),

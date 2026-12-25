@@ -19,6 +19,11 @@ export interface RenderIssue {
     feature?: string;
     /** The node it was found on, when the backend knows. */
     nodeId?: string;
+    /**
+     * What the picture is without because of it: a whole `object` that isn't in it, or a `detail` of one that is
+     * (a bevel, a crease, triangles as fine as asked for). Unset where nothing is known to be missing.
+     */
+    lacks?: "object" | "detail";
 }
 
 /** One key per kind, feature and node: what an issue list is deduplicated by. */

@@ -1,14 +1,16 @@
+import { nearestWord } from "@/util/nearest-word";
 import type { Color } from "@/attributes/shape/fill/color/parser";
 import type { BufferGeometry3D, Geometry3D } from "./geometry";
 import { shape, Solid } from "./solid/solid";
+import { shapeWords } from "./solid/shapes";
 import type {
     BoxShape3D, CapsuleShape3D, CircleShape3D, ConeShape3D, CylinderShape3D, ExtrudeShape3D, LatheShape3D, PlaneShape3D, PolyhedronShape3D,
     RingShape3D, SphereShape3D, TorusKnotShape3D, TorusShape3D, TubeShape3D,
 } from "./solid/steps";
 import type { GpuBufferRef3D } from "./gpu";
-import type { LitMaterial3D, Material3D, MaterialBasics3D, VolumeMaterial3D } from "./material";
+import type { LitMaterial3D, Material3D, MaterialBasics3D, MaterialOptions3D, VolumeMaterial3D } from "./material";
 import { isLitMaterial3D, layMaterial3D, materialKindIssue3D } from "./material-lit";
-import { MOVED_FROM_MESH } from "./material-table";
+import { BESIDE_FILL, isBesideFill, MOVED_FROM_MESH } from "./material-table";
 import { shaderSource3D, type ShaderOptions3D } from "./shader";
 import { resolveFill3D, type Fill3D } from "./fill3d";
 import type { ScatteredThing3D, ScatterOp3D, ScatterOptions3D, ScatterStance3D, ScatterThing3D } from "./scatter";
@@ -49,10 +51,13 @@ function checkedParts(given: MaterialPartsInput3D | null | undefined): CheckedPa
     return { parts: Object.fromEntries(all.filter(fits)) as MaterialParts3D, ...(wrong.length > 0 && { misfits: Object.fromEntries(wrong) }) };
 }
 
+/** By name what was given that a mesh doesn't have, with what to write instead, for a backend to tell of. */
+type Strays = Readonly<Record<string, string>>;
+
 /** One recorded operation in a {@link Graphics3D} command list: what one node paints, like a `Graphics2D`. Hierarchy, lights and the camera are scene concerns recorded into a `Scene3D`. Geometry and material are inline sub-descriptors, not ops, since in a 3D graph they are properties of an object rather than children. */
 export type Graphics3DOp =
     /** `parts`: what is different where the geometry has a name for its triangles, by that name (`partMaterial3D`). `misfits`: what was given as one and isn't a material. `about`: a part of what the node around draws, which this is only there for. */
-    | { kind: "mesh"; geometry: Geometry3D; material: Material3D; parts?: MaterialParts3D; misfits?: Readonly<Record<string, unknown>>; about?: string; transform?: Transform3D }
+    | { kind: "mesh"; geometry: Geometry3D; material: Material3D; parts?: MaterialParts3D; misfits?: Readonly<Record<string, unknown>>; strays?: Strays; about?: string; transform?: Transform3D }
     | {
         kind: "instances";
         geometry: Geometry3D;
@@ -115,18 +120,21 @@ export const DRAWABLE_KINDS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * What a mesh is made of: the six everyday values beside its shape, and everything else in {@link material}.
+ * What a mesh is made of, beside its shape and in the same words as a {@link parts part}.
  *
- *   g3.box({ width: 2, fill: "red", roughness: 0.3, material: { coat: { roughness: 0.05 } } })
+ *   g3.box({ width: 2, fill: "red", roughness: 0.3, coat: { roughness: 0.05 } })
  */
-export interface MaterialShorthand3D extends MaterialBasics3D {
-    /** Everything else about the surface: pictures, a coat, glass. What it states wins over the six beside it; a material of another kind (`Mat.shader(…)`, `Mat.normal()`) over them all. */
+export interface MaterialShorthand3D extends MaterialBasics3D, MaterialBesideFill3D {
+    /** The same as a value of its own, to share or keep: `Mat.lit({ … })`. What it states wins over what is beside it, a group whole; a material of another kind (`Mat.shader(…)`, `Mat.normal()`) over them all. */
     material?: Material3D;
     /** What is different on a named part of the mesh: a box has `right`, `left`, `top`, `bottom`, `front` and `back`. */
     parts?: MaterialPartsInput3D;
     /** A surface written in WGSL. Wins over the six; a {@link material} of another kind wins over it. */
     surface?: MaterialSurface3D;
 }
+
+/** What of a material goes beside a mesh's `fill`. A mesh's `visible` is its own. */
+export type MaterialBesideFill3D = Omit<MaterialOptions3D, "opacity" | "visible">;
 
 /** A WGSL surface as a shorthand holds it: the program and what it reads. */
 export interface MaterialSurface3D extends Omit<ShaderOptions3D, "textures"> {
@@ -146,19 +154,33 @@ const TRANSFORM_KEYS = [
 export const BASIC_KEYS = ["fill", "roughness", "metalness", "opacity", "emission", "emissionStrength"] as const;
 
 /** Every key that is not a shape's own. */
-const SHORTHAND_KEYS: ReadonlySet<string> = new Set([...TRANSFORM_KEYS, ...BASIC_KEYS, "material", "parts", "surface"]);
+const MESH_KEYS: ReadonlySet<string> = new Set([...TRANSFORM_KEYS, ...BASIC_KEYS, "material", "parts", "surface"]);
 
 /** What a WGSL surface keeps of the shorthand: everything else is the program's. */
 const SURFACE_KEYS = ["wireframe", "faces", "blend", "vertexColors"] as const;
 
-/** An option a mesh had before is a mistake in code, which would only draw wrong. A box's own `faces` are names. */
-function refuseMoved(options: object): void {
+const NOTHING: ReadonlySet<string> = new Set();
+
+/** What of `options` neither a mesh nor what else `takes` words has: left out, and told by whoever draws it. */
+function straysOf(what: string, options: object, takes: ReadonlySet<string> = NOTHING): Strays | undefined {
+    let out: Record<string, string> | undefined;
     for (const key in options) {
-        if (!Object.hasOwn(MOVED_FROM_MESH, key)) continue;
-        const value = (options as Record<string, unknown>)[key];
-        if (value === undefined || (key === "faces" && typeof value === "object")) continue;
-        throw new TypeError(`Graphics3D: a mesh has no \`${key}\`: ${MOVED_FROM_MESH[key]}`);
+        if (MESH_KEYS.has(key) || BESIDE_FILL.has(key) || takes.has(key) || (options as Record<string, unknown>)[key] === undefined) continue;
+        (out ??= {})[key] = `${what} has no \`${key}\`: ${Object.hasOwn(MOVED_FROM_MESH, key) ? MOVED_FROM_MESH[key] : guess(key, takes)}`;
     }
+    return out;
+}
+
+const guesses = new WeakMap<ReadonlySet<string>, Map<string, string>>();
+function guess(key: string, takes: ReadonlySet<string>): string {
+    let known = guesses.get(takes);
+    if (!known) guesses.set(takes, (known = new Map()));
+    let out = known.get(key);
+    if (out === undefined) {
+        const near = nearestWord(key, [...MESH_KEYS, ...BESIDE_FILL, ...takes]);
+        known.set(key, (out = near === undefined ? "check its spelling." : `did you mean \`${near}\`?`));
+    }
+    return out;
 }
 
 /** Pulls the {@link Transform3D} fields out of a shorthand bag; `undefined` rather than `{}` when none, so the renderer can skip the matrix write. */
@@ -194,21 +216,24 @@ export function resolveMaterialShorthand3D(source: MaterialShorthand3D): Materia
 
     const out: Record<string, unknown> = { type: "lit" };
     for (const key of BASIC_KEYS) if (source[key] !== undefined) out[key] = source[key];
+    for (const key in source) {
+        const value = (source as Record<string, unknown>)[key];
+        if (value !== undefined && isBesideFill(key, value)) out[key] = value;
+    }
     return layMaterial3D(out as LitMaterial3D, (material ?? {}) as LitMaterial3D);
 }
 
 const STANCE_KEYS = ["size", "turn", "tilt", "upright", "sink", "colors", "colorVariation"] as const satisfies readonly (keyof ScatterStance3D)[];
 
 const THING_KEYS = ["geometry", "src", "share", ...STANCE_KEYS] as const;
-const PAINT_KEYS: ReadonlySet<string> = new Set([...BASIC_KEYS, "material", "parts", "surface"]);
+const THING_WORDS: ReadonlySet<string> = new Set(THING_KEYS);
+const strayed = (strays: Strays | undefined) => (strays ? { strays } : undefined);
 
 /** @internal What of a thing is recorded: its material as a mesh's, and how it stands. */
 export function scatteredThing(thing: ScatterThing3D): ScatteredThing3D {
-    refuseMoved(thing);
     const own: Record<string, unknown> = {};
     for (const key of THING_KEYS) if (thing[key] !== undefined) own[key] = thing[key];
-    const unknown = own.geometry || own.src ? Object.keys(thing).filter((key) => thing[key as keyof ScatterThing3D] !== undefined && !(THING_KEYS as readonly string[]).includes(key) && !PAINT_KEYS.has(key)) : [];
-    return { ...own, ...(unknown.length > 0 && { unknown }), material: resolveMaterialShorthand3D(thing), ...checkedParts(thing.parts) };
+    return { ...own, material: resolveMaterialShorthand3D(thing), ...checkedParts(thing.parts), ...strayed(straysOf("A thing to scatter", thing, THING_WORDS)) };
 }
 
 /**
@@ -259,51 +284,69 @@ export class Graphics3D {
 
     /** Records a mesh of any geometry from one flat bag: `.shape(solid, { fill: "red", parts: { lid: { fill: "white" } } })`. */
     shape(geometry: Geometry3D, options: MeshShorthand3D = {}): this {
-        refuseMoved(options);
-        return this.mesh(geometry, resolveMaterialShorthand3D(options), pickTransform(options), options.parts);
+        return this.shaped(geometry, options);
+    }
+
+    /** `takes` are the words `options` may have for the shape itself. */
+    private shaped(geometry: Geometry3D, options: MeshShorthand3D, takes: ReadonlySet<string> = NOTHING): this {
+        const strays = straysOf("A mesh", options, takes);
+        this.record({
+            kind: "mesh",
+            geometry,
+            material: resolveMaterialShorthand3D(options),
+            ...checkedParts(options.parts),
+            transform: pickTransform(options),
+            ...strayed(strays),
+        });
+        return this;
+    }
+
+    private made(op: string, options: object): this {
+        const takes = shapeWords(op);
+        return this.shaped(shape(op, options, takes), options, takes);
     }
 
     box(options: BoxShape3D & MeshShorthand3D = {}): this {
-        return this.shape(shape("box", options, SHORTHAND_KEYS), options);
+        return this.made("box", options);
     }
     sphere(options: SphereShape3D & MeshShorthand3D = {}): this {
-        return this.shape(shape("sphere", options, SHORTHAND_KEYS), options);
+        return this.made("sphere", options);
     }
     plane(options: PlaneShape3D & MeshShorthand3D = {}): this {
-        return this.shape(shape("plane", options, SHORTHAND_KEYS), options);
+        return this.made("plane", options);
     }
     cylinder(options: CylinderShape3D & MeshShorthand3D = {}): this {
-        return this.shape(shape("cylinder", options, SHORTHAND_KEYS), options);
+        return this.made("cylinder", options);
     }
     cone(options: ConeShape3D & MeshShorthand3D = {}): this {
-        return this.shape(shape("cone", options, SHORTHAND_KEYS), options);
+        return this.made("cone", options);
     }
     torus(options: TorusShape3D & MeshShorthand3D = {}): this {
-        return this.shape(shape("torus", options, SHORTHAND_KEYS), options);
+        return this.made("torus", options);
     }
     torusKnot(options: TorusKnotShape3D & MeshShorthand3D = {}): this {
-        return this.shape(shape("torusKnot", options, SHORTHAND_KEYS), options);
+        return this.made("torusKnot", options);
     }
     circle(options: CircleShape3D & MeshShorthand3D = {}): this {
-        return this.shape(shape("circle", options, SHORTHAND_KEYS), options);
+        return this.made("circle", options);
     }
     ring(options: RingShape3D & MeshShorthand3D = {}): this {
-        return this.shape(shape("ring", options, SHORTHAND_KEYS), options);
+        return this.made("ring", options);
     }
     capsule(options: CapsuleShape3D & MeshShorthand3D = {}): this {
-        return this.shape(shape("capsule", options, SHORTHAND_KEYS), options);
+        return this.made("capsule", options);
     }
     polyhedron(options: PolyhedronShape3D & MeshShorthand3D = {}): this {
-        return this.shape(shape("polyhedron", options, SHORTHAND_KEYS), options);
+        return this.made("polyhedron", options);
     }
     extrude(options: ExtrudeShape3D & MeshShorthand3D): this {
-        return this.shape(shape("extrude", options, SHORTHAND_KEYS), options);
+        return this.made("extrude", options);
     }
     lathe(options: LatheShape3D & MeshShorthand3D): this {
-        return this.shape(shape("lathe", options, SHORTHAND_KEYS), options);
+        return this.made("lathe", options);
     }
     tube(options: TubeShape3D & MeshShorthand3D): this {
-        return this.shape(shape("tube", options, SHORTHAND_KEYS), options);
+        return this.made("tube", options);
     }
 
     /** @internal Says that the mesh recorded last is there for a part of what the node around it draws, so that a part nothing has is told of. */

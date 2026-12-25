@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import path from 'node:path';
 import {
+    canvas3DResourceOf,
     isProjectDocument,
     migrateDocument,
     registryVocabulary,
@@ -54,6 +55,8 @@ export interface ServerEngineOptions {
     ffmpegPath?: string;
     /** Called for every warning and error the engine logs while it renders. Failures are mostly **soft** (an undeclared font shapes against a fallback, an undeclared image draws nothing), so a pixel-comparing harness needs this to turn them back into failures. */
     onMessage?: (message: { type: string; text: string }) => void;
+    /** Called for what any render drew but not as the document says; `lacks` names a missing object or detail. Without it each is a console warning. A render's own `onIssue` comes first. */
+    onIssue?: (issue: RenderIssue) => void;
 }
 
 export interface ServerImageOptions {
@@ -124,6 +127,15 @@ export interface ServerLayoutFrame {
     texts: ServerLayoutText[];
     /** What this frame drew not as the document says and no frame asked for before it did: a shader or a solid that is wrong, a file that would not load. */
     issues: RenderIssue[];
+    /** The files its tracks ask for and no frame before it did, whoever names them: a document, or a component in its code. */
+    assets: ServerAsset[];
+}
+
+/** A file a track draws with, as it was named. */
+export interface ServerAsset {
+    trackId: string;
+    kind: 'image' | 'video' | 'model' | 'sky';
+    src: string;
 }
 
 export interface ServerImage {
@@ -250,7 +262,7 @@ export class MotionScriptServerEngine {
                     scale: options.scale,
                     format: options.format,
                     sampling: options.sampling,
-                    onIssue: warnIssue,
+                    onIssue: this.options.onIssue ?? warnIssue,
                 });
                 return { bytes: asBuffer(still.bytes), frame: still.frame, totalFrames: still.totalFrames };
             } finally {
@@ -268,7 +280,7 @@ export class MotionScriptServerEngine {
                 const images: ServerImage[] = [];
                 for (const frame of options.frames) {
                     this.assertOpen();
-                    const still = await session.image({ frame: { kind: 'frame', frame }, scale: options.scale, format: options.format, sampling: options.sampling, onIssue: warnIssue });
+                    const still = await session.image({ frame: { kind: 'frame', frame }, scale: options.scale, format: options.format, sampling: options.sampling, onIssue: this.options.onIssue ?? warnIssue });
                     images.push({ bytes: asBuffer(still.bytes), frame: still.frame, totalFrames: still.totalFrames });
                 }
                 return images;
@@ -319,6 +331,7 @@ export class MotionScriptServerEngine {
                 const { width, height } = session.viewport;
                 const out: ServerLayoutFrame[] = [];
                 let told = 0;
+                const asked = new Set<string>();
                 for (const frame of options.frames) {
                     this.assertOpen();
                     await session.seekFrame(frame);
@@ -335,7 +348,7 @@ export class MotionScriptServerEngine {
                         }
                     }
                     const found = controller.buildErrors.flatMap(({ issue }) => issue ?? []);
-                    out.push({ frame, trackId: controller.currentTrackId, nodes, texts, issues: found.slice(told) });
+                    out.push({ frame, trackId: controller.currentTrackId, nodes, texts, issues: found.slice(told), assets: assetsOf(controller, asked) });
                     told = found.length;
                 }
                 return out;
@@ -364,7 +377,7 @@ export class MotionScriptServerEngine {
                 manifest: engine.manifest,
                 frame: frameSpecOf(options.frame ?? 'last'),
                 stage: options.stage,
-                onIssue: warnIssue,
+                onIssue: this.options.onIssue ?? warnIssue,
             }, async (stage) => {
                 try {
                     return await work(stage);
@@ -569,7 +582,7 @@ export class MotionScriptServerEngine {
     }
 
     private videoRequest(engine: Running['engine'], project: ProjectModule, options: ServerVideoOptions) {
-        const { document, scale, supersample, sampling, container, codec, quality, hardwareAcceleration, bitrate, includeAudio, frames, onProgress, onIssue = warnIssue } = options;
+        const { document, scale, supersample, sampling, container, codec, quality, hardwareAcceleration, bitrate, includeAudio, frames, onProgress, onIssue = this.options.onIssue ?? warnIssue } = options;
         const signal = options.signal ? AbortSignal.any([options.signal, this.stopping.signal]) : this.stopping.signal;
         return {
             project: resolveProjectDocument(documentOf(document, project) as never, {}, engine),
@@ -628,6 +641,29 @@ function textLayoutOf(controller: { getTextLayout(path: string): ReturnType<Play
 /** Scene space is centred, y up. */
 function toPixels(point: { x: number; y: number }, width: number, height: number): { x: number; y: number } {
     return { x: width / 2 + point.x, y: height / 2 - point.y };
+}
+
+const KINDS = { image: 'image', hdr: 'sky', exr: 'sky', gltf: 'model' } as const;
+
+/** The files the tracks discovered so far ask for, without those in `asked`, which it adds them to. */
+function assetsOf(controller: PlaybackController, asked: Set<string>): ServerAsset[] {
+    const out: ServerAsset[] = [];
+    const add = (asset: ServerAsset) => {
+        const key = `${asset.trackId}|${asset.kind}|${asset.src}`;
+        if (asked.has(key)) return;
+        asked.add(key);
+        out.push(asset);
+    };
+    for (const { id: trackId, assetRecords } of controller.precomp.tracks) {
+        for (const { type, src } of assetRecords.values()) {
+            const file = type === 'loader' ? canvas3DResourceOf(src) : null;
+            if (file) add({ trackId, kind: KINDS[file.kind], src: file.src });
+            else if (type === 'image' || type === 'video') add({ trackId, kind: type, src });
+        }
+    }
+    // What the manifest doesn't have is no record.
+    for (const { trackId, asset } of controller.precomp.buildErrors) if (asset) add({ trackId, ...asset });
+    return out;
 }
 
 function boundsOf(points: Array<{ x: number; y: number }>): ServerPixelBounds {

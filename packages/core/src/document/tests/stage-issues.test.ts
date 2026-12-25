@@ -56,7 +56,7 @@ describe("a 3D stage as engine 1 took it", () => {
         ["shadows by type", { shadows: { type: "pcfsoft", mapSize: 1024 } }, /^`shadows`: it is true, false or one of/],
         ["tone as settings", { tone: { mapping: "aces", exposure: 1.2 } }, /^`tone`: it is one of/],
         ["two lenses", { lens: 85, fov: 40 }, /`fov` wins/],
-        ["a name it never had", { exposre: 1 }, /^`exposre`: check its spelling/],
+        ["a name it never had", { exposre: 1 }, /^`exposre`: did you mean `exposure`/],
     ];
 
     it.each(gone)("opens with %s, and is told what to write", (_name, props, message) => {

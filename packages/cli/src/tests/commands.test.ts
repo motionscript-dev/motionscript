@@ -3,6 +3,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { DOCUMENT_FORMAT_VERSION } from '@motionscript/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { probeEnvironment } from '@motionscript/server/doctor';
 import { main } from '../cli.js';
@@ -98,6 +99,8 @@ describe('motionscript', () => {
     it('starts a project and finds nothing wrong with it', async () => {
         const made = await run(['init', path.join(root, 'demo'), '--name', 'Demo', '--size', 'short']);
         expect(made.code).toBe(0);
+        // An older one is told that its 3D lights have a new scale.
+        expect(JSON.parse(fs.readFileSync(path.join(root, 'demo', 'video.json'), 'utf8')).formatVersion).toBe(DOCUMENT_FORMAT_VERSION);
         expect(made.json).toMatchObject({ mode: 'document', size: { width: 1080, height: 1920 } });
         const checked = await run(['check', '--cwd', path.join(root, 'demo')]);
         expect(checked).toMatchObject({ code: 0, json: { ok: true, errors: 0 } });
@@ -132,9 +135,14 @@ describe('motionscript', () => {
         expect(issues.map((i) => [i.severity, i.path, i.message.replace(/command [^)]+/, 'command')])).toEqual([
             ['warning', at, '"sphere3d" (node ball) has no `clearcoat`: it is now `material: { coat: { amount } }`. It is left out.'],
             ['warning', at, '"sphere3d" (node ball), `material.color`: A material has no `color`: a surface\'s colour is `fill`. It is left out.'],
-            ['warning', at, '"sphere3d" (node ball), `material.coat.amout`: `coat` has no `amout`; it has `amount` and `roughness`. It is left out.'],
+            ['warning', at, '"sphere3d" (node ball), `material.coat.amout`: `coat` has no `amout`: did you mean `amount`? It is left out.'],
             ['warning', expect.stringMatching(/commands\[\d+\]$/), '"materialTo" (command) has no `clearcoat`: it is now `material: { coat: { amount } }`. It is left out.'],
         ]);
+        if (!canRender) return;
+        const still = await run(['still', file, '--cwd', dir, '--at', '0', '--scale', '0.1', ...SOFTWARE]);
+        expect(still.code).toBe(0);
+        const told = (still.json as { messages: Array<{ text: string }> }).messages.map((m) => m.text);
+        for (const word of ['clearcoat`: it is now', 'color`: a surface', 'amout`']) expect(told.filter((text) => text.includes(`no \`${word}`) && !text.includes('materialTo'))).toHaveLength(1);
     });
 
     it('warns that a map has no tiles until the project names some', async () => {
@@ -174,7 +182,7 @@ describe('motionscript', () => {
 
     it('warns of what a 3D stage leaves out, and says what it takes', async () => {
         const doc = {
-            formatVersion: 1, kind: 'project', name: 'Stage', fps: 30, viewport: { width: 640, height: 360 },
+            kind: 'project', name: 'Stage', fps: 30, viewport: { width: 640, height: 360 },
             tracks: [{ id: 's', duration: 1, clip: { kind: 'composition', commands: [], nodes: [
                 { id: '', type: 'canvas2d', parentId: null, layerOrder: 0, props: {} },
                 { id: 'stage', type: 'canvas3d', parentId: null, layerOrder: 1, props: { environment: { type: 'hdri' }, post: [{ type: 'bloom', intensity: 2 }, { type: 'vignette' }] } },
@@ -558,7 +566,7 @@ describe('motionscript', () => {
             '    },',
             '});',
         ].join('\n');
-        writeFiles(path.join(dir, 'components'), { 'tower/node.tsx': tower('tower', ''), 'wrong/node.tsx': tower('wrong', '.bevel({ size: -1 })') });
+        writeFiles(path.join(dir, 'components'), { 'tower/node.tsx': tower('tower', ''), 'rough/node.tsx': tower('rough', '.bevel({ size: -1 })'), 'wrong/node.tsx': tower('wrong', '.shell({ wall: 0.1 })') });
         const stage = (type: string) => [
             { id: 'stage', type: 'canvas3d', parentId: null, layerOrder: 3, props: { width: 1920, height: 1080, fill: '#000000', orbit: 90, elevation: 0, distance: 12, fov: 45, target: [0, 1.5, 0] } },
             { id: 'it', type, parentId: 'stage', layerOrder: 0, props: { floors: 3 } },
@@ -568,8 +576,97 @@ describe('motionscript', () => {
         const stills = await run(['still', good, '--at', 'last', '--scale', '0.25', '--cwd', dir, ...SOFTWARE]);
         const { file } = (stills.json as { stills: Array<{ file: string }> }).stills[0];
         expect(pixelOf(file, 240, 135)[2]).toBeGreaterThan(150);
-        const issues = issuesOf(await run(['check', withNodes(dir, 'wrong.json', stage('wrong')), '--cwd', dir, ...SOFTWARE]));
-        expect(issues).toContainEqual(expect.objectContaining({ severity: 'warning', path: expect.stringMatching(/^tracks\[0\]\.clip\.nodes\[\d+\]$/), message: expect.stringMatching(/A solid is left out: bevel, size: a bevel has no `size`/) }));
+        const at = expect.stringMatching(/^tracks\[0\]\.clip\.nodes\[\d+\]$/);
+        const doc = JSON.parse(fs.readFileSync(path.join(dir, 'video.json'), 'utf8'));
+        fs.writeFileSync(path.join(dir, 'empty.json'), JSON.stringify(doc));
+        const project = (name: string, type: string) => {
+            fs.copyFileSync(path.join(dir, 'empty.json'), path.join(dir, 'video.json'));
+            return withNodes(dir, name, stage(type));
+        };
+
+        // A step that only finishes the solid: the rest is drawn, and it is told.
+        const rough = project('rough.json', 'rough');
+        const roughSays = /A solid is drawn without one step: bevel, size: a bevel has no `size`/;
+        const looked = await run(['check', rough, '--cwd', dir, ...SOFTWARE]);
+        expect(issuesOf(looked)).toContainEqual(expect.objectContaining({ severity: 'warning', path: at, message: expect.stringMatching(roughSays) }));
+        const roughStill = await run(['still', rough, '--at', 'last', '--scale', '0.25', '--cwd', dir, ...SOFTWARE]);
+        expect(roughStill).toMatchObject({ code: 0, json: { complete: false, notDrawn: [expect.objectContaining({ nodeId: 'it', lacks: 'detail' }), expect.objectContaining({ lacks: 'detail', message: expect.stringMatching(roughSays) })] } });
+        expect(pixelOf((roughStill.json as { stills: Array<{ file: string }> }).stills[0].file, 240, 135)[2]).toBeGreaterThan(150);
+
+        // Any other: the object is missing, which no command passes off as a success.
+        const wrong = project('wrong.json', 'wrong');
+        const said = [expect.objectContaining({ nodeId: 'it', lacks: 'object' }), expect.objectContaining({ lacks: 'object', message: expect.stringMatching(/^A solid is missing from the picture: shell, wall: a shell has no `wall`/) })];
+        const checked = await run(['check', wrong, '--cwd', dir, ...SOFTWARE]);
+        expect(checked.code).toBe(1);
+        expect(issuesOf(checked)).toContainEqual(expect.objectContaining({ severity: 'error', path: at, message: expect.stringMatching(/A solid is missing from the picture: shell/) }));
+        expect(await run(['still', wrong, '--at', 'mid', '--scale', '0.25', '--cwd', dir, ...SOFTWARE])).toMatchObject({ code: 3, json: { stills: [expect.anything()], complete: false, notDrawn: said } });
+        expect(await run(['filmstrip', wrong, '--every', '3', '--cwd', dir, ...SOFTWARE])).toMatchObject({ code: 3, json: { notDrawn: said } });
+        expect(await run(['compare', wrong, '--reference', file, '--cwd', dir, ...SOFTWARE])).toMatchObject({ code: 1, json: { error: { code: 'NOTHING_TO_SHOW', notDrawn: said } } });
+        let out = '';
+        await main(['still', wrong, '--at', 'last', '--scale', '0.25', '--cwd', dir, ...SOFTWARE], { out: (t) => (out += t), err: () => {} }, process.env);
+        expect(out).toMatch(/NOT COMPLETE: an object is missing from the picture:\n✗ it: A solid is missing from the picture: shell/);
+
+        // Nor a component that doesn't load, nor a type there isn't.
+        writeFiles(path.join(dir, 'components'), { 'broken/node.tsx': 'import { x } from "./gone";\nimport { component3d } from "@motionscript/sdk/v2";\nexport default component3d({ key: "broken", render: () => x });' });
+        const still = async (type: string) => run(['still', project(`${type}.json`, type), '--at', 'first', '--scale', '0.25', '--force', '--cwd', dir, ...SOFTWARE]);
+        expect(await still('broken')).toMatchObject({ code: 3, json: { notDrawn: [{ nodeId: 'it', lacks: 'object', message: expect.stringMatching(/^The component "broken" does not load\. components\/broken\/node\.tsx:1:\d+: /) }] } });
+        expect(await still('towr')).toMatchObject({ code: 3, json: { notDrawn: [{ nodeId: 'it', lacks: 'object', message: 'There is no node type "towr": `motionscript nodes` lists them.' }] } });
+    });
+
+    it('starts a 3D component with a stage and lights around it, which draws as it is', async (context) => {
+        const dir = path.join(root, 'mug');
+        fs.mkdirSync(dir);
+        const made = await run(['init', '--component', 'Coffee mug', '--3d', '--size', '640x360', '--cwd', dir]);
+        expect(made).toMatchObject({ code: 0, json: { component: { slug: 'coffee-mug', key: 'coffeeMug' }, document: path.join(dir, 'coffee-mug.json') } });
+        expect(await run(['init', '--3d', '--cwd', dir])).toMatchObject({ code: 1, json: { error: { fix: expect.stringContaining('--component') } } });
+        if (!canRender) context.skip();
+        expect(issuesOf(await run(['check', 'coffee-mug.json', '--cwd', dir, ...SOFTWARE]))).toEqual([]);
+        const stills = await run(['still', 'coffee-mug.json', '--at', 'first', '--scale', '1', '--cwd', dir, ...SOFTWARE]);
+        expect(stills).toMatchObject({ code: 0, json: { complete: true, messages: [] } });
+        const { file } = (stills.json as { stills: Array<{ file: string }> }).stills[0];
+        // The glaze in the middle, the stage's grey beside it.
+        const [r, g, b] = pixelOf(file, 300, 220), corner = pixelOf(file, 20, 20);
+        expect(g - r).toBeGreaterThan(20);
+        expect(b - r).toBeGreaterThan(20);
+        expect(Math.max(...corner.slice(0, 3)) - Math.min(...corner.slice(0, 3))).toBeLessThan(12);
+    });
+
+    it('checks the files only a component names, and lets a 3D ground go on past the picture', async (context) => {
+        if (!canRender) context.skip();
+        const dir = path.join(root, 'named-inside');
+        await run(['init', dir, '--name', 'Inside']);
+        writeFiles(path.join(dir, 'components'), {
+            'badge/node.tsx': [
+                'import { component2d, Rect, Types } from "@motionscript/sdk/v2";',
+                'export default component2d({ key: "badge", state: { size: Types.number(300) }, children: (s) => [',
+                '    new Rect({ width: s.size, height: s.size, fill: { type: "image", src: "logo.png" } }),',
+                '] });',
+            ].join('\n'),
+            'crate/node.tsx': [
+                'import { component3d, Graphics3D, Solid, Types } from "@motionscript/sdk/v2";',
+                'export default component3d({ key: "crate", state: { size: Types.number(1) }, render: (ctx, { size }) => {',
+                '    ctx.draw(new Graphics3D().shape(Solid.box({ width: size, height: size, depth: size }), { fill: "#c33", material: { maps: { color: "wood.png" } } }));',
+                '    if (size > 1) ctx.draw(new Graphics3D().model({ src: `lid-${size}.glb` }));',
+                '} });',
+            ].join('\n'),
+        });
+        const file = withNodes(dir, 'inside.json', [
+            { id: 'badge', type: 'badge', parentId: null, layerOrder: 2, props: {} },
+            { id: 'stage', type: 'canvas3d', parentId: null, layerOrder: 3, props: { width: 1920, height: 1080, distance: 4 } },
+            { id: 'ground', type: 'plane3d', parentId: 'stage', layerOrder: 0, props: { width: 400, height: 400, rotation: [-90, 0, 0], position: [0, -0.5, 0] } },
+            { id: 'crate', type: 'crate', parentId: 'stage', layerOrder: 1, props: { size: 2 } },
+            { id: 'far', type: 'sphere3d', parentId: 'stage', layerOrder: 2, props: { radius: 0.5, position: [1.1, 0, 1.1] } },
+        ]);
+        const checked = await run(['check', file, '--cwd', dir, ...SOFTWARE]);
+        expect(checked.code).toBe(1);
+        const issues = issuesOf(checked);
+        expect(issues.filter((i) => /not in public/.test(i.message)).map(({ severity, path: at, message }) => [severity, at, message]).sort()).toEqual([
+            ['error', 'components/badge/node.tsx:3', 'logo.png is not in public/.'],
+            ['error', 'components/crate/node.tsx:3', 'wood.png is not in public/.'],
+            ['error', 'tracks[0].clip', 'lid-2.glb is not in public/.'],
+        ]);
+        expect(issues.filter((i) => /could not be loaded/.test(i.message))).toEqual([]);
+        expect(issues.filter((i) => /cut off/.test(i.message))).toEqual([expect.objectContaining({ path: 'tracks[0].clip.nodes[6]', fix: expect.stringMatching(/^Move the camera of stage back/) })]);
     });
 
     it('reports every component that does not compile, load or link, by file and line, in one check', async () => {

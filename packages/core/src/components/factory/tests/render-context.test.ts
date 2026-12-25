@@ -57,7 +57,7 @@ describe("a 3D component whose render throws", () => {
         scene.assertBalanced();
         expect(scene.ops().filter((op) => op.kind === "mesh")).toHaveLength(2);
         expect(scene.fogDescriptor()).toBeNull();
-        expect(scene.issues).toEqual([{ kind: "data", feature: "3d:component", message: told, nodeId: "b" }]);
+        expect(scene.issues).toEqual([{ kind: "data", feature: "3d:component", message: told, nodeId: "b", lacks: "object" }]);
         expect(scene.isEmpty()).toBe(false);
     });
 

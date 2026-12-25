@@ -74,15 +74,44 @@ describe('Graphics3D', () => {
             .toEqual({ type: 'lit', fill: 'blue', roughness: 0.4, coat: {} });
     });
 
-    it('stops at what engine 1 had, naming what to write', () => {
-        expect(() => new Graphics3D().box({ unlit: true } as never)).toThrow('material: { shading: "unlit" }');
-        expect(() => new Graphics3D().box({ width: 1, normalMap: 'n.png' } as never)).toThrow('material: { maps: { normal } }');
+    it('leaves out what engine 1 had, naming what to write', () => {
+        expect(new Graphics3D().box({ unlit: true, width: 2, normalMap: 'n.png' } as never).ops()[0]).toMatchObject({
+            geometry: Solid.box({ width: 2 }),
+            strays: { unlit: 'A mesh has no `unlit`: write `material: { shading: "unlit" }`.', normalMap: 'A mesh has no `normalMap`: it is now `material: { maps: { normal } }`.' },
+        });
         expect(() => (Mat as unknown as { physical(): void }).physical()).toThrow('Mat.lit(');
         expect(Object.keys(Mat)).not.toContain('physical');
-        expect(() => new Graphics3D().box({ shading: 'unlit' } as never)).toThrow("write `material: { shading: \"unlit\" }` for exact colours");
         // A document's is drawn as the mesh is.
         expect(resolveMaterialShorthand3D({ fill: 'red', material: { type: 'physical', roughness: 0.2 } as never })).toEqual({ type: 'physical', fill: 'red', roughness: 0.2 });
         expect(new Graphics3D().torus({ thickness: 0.3 }).ops()[0]).toMatchObject({ geometry: Solid.torus({ thickness: 0.3 }) });
+    });
+
+    it('takes all of a material beside `fill`, as a part does', () => {
+        const solid = Solid.box(), groups = { maps: { color: 'c.png' }, relief: { normal: 2 }, coat: { roughness: 0.1 }, layers: [], ior: 1.4, flat: true };
+        const [op] = new Graphics3D().shape(solid, { fill: 'red', ...groups }).ops();
+        expect(op).toMatchObject({ geometry: solid, material: { type: 'lit', fill: 'red', ...groups } });
+        expect(op).not.toHaveProperty('strays');
+        expect(new Graphics3D().box({ width: 2, fill: 'red', ...groups }).ops()[0]).toMatchObject({ geometry: Solid.box({ width: 2 }), material: groups });
+        expect(new Graphics3D().shape(solid, { coat: { amount: 0.2 }, relief: { normal: 2 }, material: { coat: { roughness: 0.3 } } }).ops()[0]).toHaveProperty('material', { type: 'lit', coat: { roughness: 0.3 }, relief: { normal: 2 } });
+    });
+
+    it('tells the mirror and the faces of a shape from those of a material', () => {
+        const [shape, material] = new Graphics3D().box({ mirror: 'x', faces: { top: 'lid' } } as never).box({ mirror: { amount: 1 }, faces: 'double' } as never).ops();
+        expect(shape).toMatchObject({ geometry: Solid.box({ mirror: 'x', faces: { top: 'lid' } }), material: { type: 'lit' } });
+        expect(material).toMatchObject({ geometry: Solid.box(), material: { mirror: { amount: 1 }, faces: 'double' } });
+    });
+
+    it('draws without a word it does not know, and names the nearest', () => {
+        const strays = (options: object) => (new Graphics3D().box({ width: 2, ...options }).ops()[0] as { strays?: object }).strays;
+        expect(strays({ roughnes: 1 })).toEqual({ roughnes: 'A mesh has no `roughnes`: did you mean `roughness`?' });
+        expect(strays({ widht: 1 })).toEqual({ widht: 'A mesh has no `widht`: did you mean `width`?' });
+        expect(strays({ xyzzy: 1 })).toEqual({ xyzzy: 'A mesh has no `xyzzy`: check its spelling.' });
+        expect(strays({ roughnes: undefined, segments: 2, name: 'lid' })).toBeUndefined();
+        expect(new Graphics3D().box({ width: 2, roughnes: 1 } as never).ops()[0]).toHaveProperty('geometry', Solid.box({ width: 2 }));
+        // @ts-expect-error a misspelt field is no field
+        new Graphics3D().shape(Solid.box(), { fill: 'red', roughnes: 1 });
+        // @ts-expect-error nor is one in a group
+        new Graphics3D().shape(Solid.box(), { coat: { rougness: 1 } });
     });
 
     it('records the material of each named part beside the mesh, and keeps it out of the geometry', () => {

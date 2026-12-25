@@ -165,8 +165,9 @@ export interface LatheShape3D extends Sweep3D, Capped {
 /** A round line through points in space. */
 export interface TubeShape3D extends Capped {
     points: readonly Vector3Input[];
-    /** One all the way along. What gets thinner is a `loft` over outlines, or a sculpture's tube. */
-    radius?: number;
+    /** A number, or `[at its first point, at its last]`: a leg, a horn, a branch; 0 is a point. One radius for each point is a sculpture's tube. */
+    radius?: number | Pair;
+    /** It then has one radius. */
     closed?: boolean;
     /** `[from one point to the next, around]`. Default `[8, 8]`. */
     segments?: Segments3D;

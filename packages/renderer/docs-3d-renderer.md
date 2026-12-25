@@ -682,7 +682,9 @@ not sent again and the others get a new one; without the file, or after three wo
 a modeler has loaded.
 
 What the modeler says of a step becomes a render issue with the step's path as its author built it
-(`subtract > cut 2: window (box), height: …`), on the node that draws it. While playing, a slot that is built anew five
+(`subtract > cut 2: window (box), height: …`), on the node that draws it. `web/src/r3d/solid-mend.ts` first builds the
+solid again without a wrong step that only finishes it, or coarser where a sculpture is too much work; the issue's
+`lacks` says whether the object or a detail is missing. While playing, a slot that is built anew five
 frames in a row, at more than 16 ms each, is told once what changes and what to animate instead.
 
 What only the GPU's side finds (`scene3d_issues`) draws the scenes that wait first, so that a still and `layout()` have

@@ -141,10 +141,17 @@ describe("a value a 3D node doesn't have", () => {
         expect(issues.map((issue) => [issue.code, issue.nodeId, issue.type])).toEqual(Array(4).fill(["unknown-prop", "ball", "sphere3d"]));
         expect(issues.map((issue) => issue.message.replace(/command [^)]+/, "command"))).toEqual([
             '"sphere3d" (node ball) has no `clearcoat`: it is now `material: { coat: { amount } }`. It is left out.',
-            '"sphere3d" (node ball) has no `roughnes`: check its spelling. It is left out.',
-            '"to" (command) has no `sheen`: it is now `material: { sheen: { color } }`. It is left out.',
+            '"sphere3d" (node ball) has no `roughnes`: did you mean `roughness`? It is left out.',
+            '"to" (command) has no `sheen`: change it with `materialTo`, or write the whole `material: { sheen: … }`. It is left out.',
             '"materialTo" (command) has no `clearcoat`: it is now `material: { coat: { amount } }`. It is left out.',
         ]);
+    });
+
+    it("takes a material's groups beside `fill`, as in its `material`", () => {
+        const doc = comp([row("view", "canvas3d"), row("ball", "sphere3d", { coat: { amount: 0.4 }, relief: { normal: 2 }, material: { relief: { normal: 1 } } }, "view")]);
+        const { timeline } = built(doc);
+        expect(timeline.issues()).toEqual([]);
+        expect((timeline.liveNode("ball") as unknown as { material: unknown }).material).toEqual({ coat: { amount: 0.4 }, relief: { normal: 1 } });
     });
 
     it("is found inside a material and a part's too", () => {

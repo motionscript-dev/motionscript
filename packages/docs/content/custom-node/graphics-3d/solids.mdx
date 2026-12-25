@@ -147,7 +147,7 @@ export const Shapes = component3d({
 | Makes | Shapes |
 |---|---|
 | Round and square things | `box` `sphere` `cylinder` `cone` `torus` `torusKnot` `capsule` `polyhedron` |
-| Something out of a drawing | `extrude` (pulled straight), `lathe` (turned), `sweep` (along a line), `loft` (over several outlines), `tube` (a round line) |
+| Something out of a drawing | `extrude` (pulled straight), `lathe` (turned), `sweep` (along a line), `loft` (over several outlines), `tube` (a round line; `radius: [0.06, 0.02]` gets thinner from its first point to its last, for legs, horns and branches) |
 | Flat things | `plane` `circle` `ring`. Make them solid with `.solidify(0.05)` before you cut them |
 
 They take what the nodes of the [same names](./objects#meshes) take. Every shape also takes `position`, `rotation`, `scale`, `mirror`, `part` and `uv`.
@@ -387,7 +387,13 @@ const nodes = [
 
 ## When something is wrong
 
-A step that can't be done is told with where it is, in your words: `subtract > cut 2: window (box), height: …`. The object is left out and the rest of the scene is drawn. `.named('window')` gives a step the name to use there. `motionscript check` lists these too, and `motionscript review` draws the model from several sides.
+A step that can't be done is told with where it is, in your words: `subtract > cut 2: window (box), height: …`. `.named('window')` gives a step the name to use there. What is drawn depends on the step:
+
+* **A finish is left out, and the rest is drawn**: `bevel`, `inset`, `displace`, `subdivide` and `simplify`, and in a sculpture `inflate`, `flatten`, `pinch`, `crease`, `groove`, `smooth`, `noise`, `stamp`, `paint` and any edit laid with `onto`.
+* **Any other step leaves the whole object out**: a form, a cut, a copy, a bend or a place. Without it the model would be another one.
+* **A sculpture that is too much work** is drawn with longer triangles, or without its last `smooth`. The message says by how much it is over and the `detail` to write.
+
+`motionscript still`, `render`, `review`, `filmstrip` and `compare` list what the picture lacks under `NOT COMPLETE`, and exit with 3 when an object is missing. `motionscript check` calls a missing object an error. In code, the issue's `lacks` is `'object'` or `'detail'`.
 
 Usual causes: an open or flat shape in a cut (`capped: false`, a `plane`), a part that `open` or `parts` names but the solid doesn't have, letters without a `fontFamily`, and a word where a number belongs.
 

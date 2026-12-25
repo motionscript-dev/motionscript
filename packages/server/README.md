@@ -147,7 +147,8 @@ extension.
   node sits (`{ id, path, opacity, x, y, width, height }` in output pixels,
   origin top left, y down, around a rotated node's corners) and the extent of
   each text's set lines (`{ path, text, lines, x, y, width, height }`), with
-  the topmost track's id. A text whose box is fixed can be smaller than its
+  the topmost track's id, and `assets`, the files its tracks ask for that no frame before
+  it did (`{ trackId, kind, src }`), those a component names in its code among them. A text whose box is fixed can be smaller than its
   set lines: that is how a lint finds overflow.
 - `encodePng(rgba, width, height)` encodes raw 8-bit RGBA as a PNG, for a host
   composing frames into one picture. `decodeImage(bytes)` reads a PNG, JPEG,
@@ -264,7 +265,8 @@ process's thread and GPU, so the gain is the encoders running side by side.
 | `softwareRender` | `false` | Draw on wgpu's software adapter instead of a GPU (lavapipe on Linux, WARP on Windows), asked for process-wide through `WGPU_FORCE_FALLBACK_ADAPTER=1`; macOS has none, so a render rejects there. |
 | `ffmpegPath` | `ffmpeg` on `PATH` | The ffmpeg that encodes video and decodes video clips and audio; ffprobe is taken from beside it. |
 | `cacheDir` | `<entry dir>/../node_modules/.cache/motionscript` | Where the built bundle is cached. |
-| `onMessage` | stderr | Receives every warning and error the engine logs while it renders (`console.warn` and `console.error` are captured for the duration, process-wide). Failures are mostly soft (an undeclared font warns and draws in a fallback face), so a caller that compares pixels uses this to turn them into failures. What the renderer drew but not as the document says arrives as a `[render issue] <kind> <feature> on <node>: …` warning. |
+| `onMessage` | stderr | Receives every warning and error the engine logs while it renders (`console.warn` and `console.error` are captured for the duration, process-wide). Failures are mostly soft (an undeclared font warns and draws in a fallback face), so a caller that compares pixels uses this to turn them into failures. What the renderer drew but not as the document says arrives as a `[render issue] <kind> <feature> on <node>: …` warning, unless `onIssue` takes it. |
+| `onIssue` | a warning to `onMessage` | Receives each `RenderIssue` of any render that has no `onIssue` of its own. `lacks` is `"object"` when something is missing from the picture and `"detail"` when it is drawn without all it asks for. |
 
 ## Errors
 
