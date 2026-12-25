@@ -58,15 +58,19 @@ Usage: motionscript <command> [options]   (add --json to any command for machine
                       --real for its own materials, --backdrop to keep its ground and backdrop, --target 0,1,0
                       --span 2 for a close-up, --scale 1, --out file.png, --glb model.glb for the meshes too). --component <key> reviews one 3D component,
                       with no document needed
-  camera <points>     The camera a photo was taken from, out of 6 or more pairs of a pixel in it and that point on the
-                      model (12 when they lie on one plane; 4 with --fov): position, target, roll, fov, and how far off
-                      each pair is. The file: { "size": [1600, 1200], "points": [{ "name", "pixel": [x, y],
-                      "at": [x, y, z] }] } (--size or --reference <photo> for the size, --level for a camera held
-                      level, --out)
+  camera <points>     The cameras 1 to 6 photos were taken from and the places of the points marked in them, together.
+                      One photo: { "size": [1600, 1200], "points": [{ "name", "pixel": [x, y], "at": [x, y, z] }],
+                      "relations": [{ "mirrored": ["left ear", "right ear"] }, { "ground": ["left paw"] }] }, "at" being
+                      a guess ("within": 0 if exact). Several: "photos": [{ "name", "file" }] and "pixels": { photo:
+                      [x, y] } per point, "at" not needed, one { "distance", "between" } for the size. Says how far off
+                      each answer may be, what does not fit, and what to add (--size or --reference <photo> for the
+                      only photo's size, --fov, --level for a camera held level, --out)
   compare [file]      --reference <photo> beside the 3D stage's render and the model's outline over the photo
                       (--camera <what camera wrote>, else the stage's own; --mask <the subject white on black, or its outline
-                      as JSON> scores the overlap and says where the outlines differ; --stage, --component, --at,
-                      --node, --hide, --backdrop, --cols, --scale, --out as for review)
+                      as JSON> scores the overlap and says which part or step to change, how far and which way;
+                      the camera then moves a little to fit, --no-fit leaves it). Without --reference, every photo that
+                      the --camera file names, or --photo a,b. --region all or x,y,w,h for a closer look; --stage,
+                      --component, --at, --node, --hide, --backdrop, --cols, --scale, --out as for review
   themes [id]         The built-in themes (--tag calm|punchy|finance|…): colours, text styles and motion; with
                       an id, the theme file whole.
                       \`themes import <file>\` writes a .theme.json from DTCG tokens, Figma variables or a design-system

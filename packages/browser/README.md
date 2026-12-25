@@ -37,7 +37,7 @@ A browser without WebGPU cannot draw: every entry that draws rejects with
 - **3D stages**: `withStage3D(renderer, source, options, work)` opens one 3D
   stage of a still renderer's frame, measured and drawn from any camera, as the
   server's does. `reviewStage3D` and `compareStage3D` make the CLI's review and
-  comparison sheets of it, and `matchStageCamera3D` finds a photo's camera.
+  comparison sheets of it, and `solveStagePhotos3D` finds the cameras of photos.
 - **Concat**: `concatVideoSegments` joins separately encoded MP4 (or WebM)
   segments into one file of the same container without re-encoding, so an export can be split across workers. A segment is
   `exportVideo({ frames: { start, end } })` (or `session.export({ frames })`):

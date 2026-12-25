@@ -6,7 +6,7 @@ import { isLitMaterial3D, partMaterial3D, resolveLitMaterial3D } from "@/render3
 import { applyMatrix4, transformMatrix4 } from "@/render3d/matrix4";
 import { Scene3D, type Scene3DOp } from "@/render3d/scene3d";
 import type { Vector3 } from "@/render3d/vector3";
-import { sceneParts3D, type ModelLookup3D } from "./scene-parts";
+import { sceneParts3D, type ModelLookup3D, type ScenePart3D } from "./scene-parts";
 
 /**
  * How a review draws a scene: `real` as its author made it; `clay`, one matte material under a light that follows the
@@ -70,7 +70,7 @@ export function reviewScene3D(source: Scene3D, options: ReviewSceneOptions3D): S
     if (look === "clay") for (const light of clayLights(camera)) out.light(light);
 
     const kept = new Map(sceneParts3D(source, { models }).map((part) => [part.op, part]));
-    let count = 0;
+    const numbers = numbersOf(source, [...kept.values()], options);
     source.ops().forEach((op, index) => {
         if (op.kind === "push") return out.begin({ id: op.transform?.key ?? "", transform: op.transform, time: op.transform?.time } as Parameters<Scene3D["begin"]>[0]);
         if (op.kind === "pop") return out.end();
@@ -83,12 +83,34 @@ export function reviewScene3D(source: Scene3D, options: ReviewSceneOptions3D): S
         // A shadow catcher is no part, and a real picture still wants its shadow.
         if (!part && !real) return;
         if (omit?.has(index) || (nodes && !(part && nodes.some((id) => part.nodes.includes(id))))) return;
-        count++;
-        const drawn = real ? [op] : inLook(op, look, count, models);
-        if ("parts" in op && op.parts) count += Object.keys(op.parts).length;
+        const drawn = real ? [op] : inLook(op, look, numbers.get(index)!, models);
         if (drawn.length > 0) out.draw(new Recorded(drawn));
     });
     return out;
+}
+
+/** Each part that is drawn has a number, and after it one for each of its named parts. */
+function numbersOf(source: Scene3D, parts: readonly ScenePart3D[], { nodes, omit }: Pick<ReviewSceneOptions3D, "nodes" | "omit">): Map<number, number> {
+    const out = new Map<number, number>(), ops = source.ops();
+    let count = 0;
+    for (const { op: index, nodes: inside } of parts) {
+        if (omit?.has(index) || (nodes && !nodes.some((id) => inside.includes(id)))) continue;
+        const op = ops[index];
+        out.set(index, ++count);
+        if ("parts" in op && op.parts) count += Object.keys(op.parts).length;
+    }
+    return out;
+}
+
+/** Whose a colour of the `parts` look is: the drawable's place in `scene.ops()`, and the named part of it. */
+export function partColors3D(source: Scene3D, options: Pick<ReviewSceneOptions3D, "nodes" | "omit" | "models"> = {}): { op: number; part?: string; color: readonly [number, number, number] }[] {
+    const ops = source.ops();
+    const rgb = (index: number) => { const hex = parseInt(partColor(index).slice(1), 16); return [hex >> 16, (hex >> 8) & 255, hex & 255] as const; };
+    return [...numbersOf(source, sceneParts3D(source, { models: options.models }), options)].flatMap(([op, first]) => {
+        const drawn = ops[op];
+        const names = "parts" in drawn && drawn.kind !== "model" && drawn.parts ? Object.keys(drawn.parts) : [];
+        return [{ op, color: rgb(first) }, ...names.map((part, i) => ({ op, part, color: rgb(first + 1 + i) }))];
+    });
 }
 
 /** The kinds a look other than `real` cannot show: they have no surface to shade. */

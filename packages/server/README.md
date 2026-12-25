@@ -163,7 +163,8 @@ extension.
   `outlineOf` finds outlines in. `component` stands one 3D node type on a stage
   of its own instead. The stage lives only while `work` runs, and stills wait
   for it. What `work` throws comes back unchanged. Core's `review3d` has the
-  rest of the tools: `reviewCameras3D`, `matchCamera`, `compareMasks`.
+  rest of the tools: `reviewCameras3D`, `compareMasks`; its
+  `photo3d` entry finds the cameras of photos.
 - `engine.renderVideo({ document?, scale?, supersample?, sampling?, container?, codec?, quality?, bitrate?, includeAudio?, frames?, concurrency?, manifest?, onProgress?, signal? })`
   returns the encoded bytes. The options are the browser exporter's:
   `supersample` defaults to 2 (frames drawn at twice the output and averaged

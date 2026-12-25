@@ -40,6 +40,10 @@
       "types": "./dist/component.d.ts",
       "default": "./dist/component.js"
     },
+    "./photo3d": {
+      "types": "./dist/photo3d/index.d.ts",
+      "default": "./dist/photo3d/index.js"
+    },
     "./sdk": {
       "types": "./dist/sdk/index.d.ts",
       "default": "./dist/sdk/index.js"
