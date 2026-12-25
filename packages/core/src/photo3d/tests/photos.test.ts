@@ -168,6 +168,17 @@ describe("solvePhotos3D", { timeout: 120_000 }, () => {
         expect(once.points.find((point) => point.name === "tag")!.marks[0].unchecked).toBe(true);
     });
 
+    it("blames the one mark that is far off, and neither a right one nor a word", () => {
+        for (const [i, name] of ["foot left", "foot right", "heel left", "top left"].entries()) {
+            const r = random(4000 + i), thing = creature(r);
+            const { input, points } = marked(r, thing, Object.fromEntries([0, 30, 45].map((azimuth, k) => ["abc"[k], view({ azimuth, elevation: 5, fov: 25, roll: 0, middle: [0, 0.4, 0] })])), { px: 2 });
+            const far = points.map((point) => (point.name !== name ? point : { ...point, pixels: { ...point.pixels, b: [point.pixels.b[0] - 350, point.pixels.b[1] - 300] as const } }));
+            const answer = solvePhotos3D({ ...input, points: far });
+            expect(answer.points.flatMap((point) => point.marks.filter((mark) => mark.wrong).map((mark) => `${point.name} in ${mark.photo}`))).toEqual([`${name} in b`]);
+            expect([answer.leftOut, answer.flipped]).toEqual([[], []]);
+        }
+    });
+
     it("uses upright edges, a level rim and the whole picture of a crop", () => {
         const r = random(41), photo = view({ azimuth: 40, elevation: 22, fov: 34, roll: 3, middle: [0, 0.4, 0] }), thing = creature(r);
         const guesses = guess(r, thing.spots, 0.08);
@@ -336,6 +347,7 @@ describe("solvePhotos3D", { timeout: 120_000 }, () => {
         const points = ([[-0.5, 0, 0], [0.5, 0, 0], [0, 1, 0], [0, 0.5, 0.5]] as Spot[]).map((at, i): PhotoPoint3D => ({ name: `p${i}`, at, pixels: { a: [100 + i * 50, 100 + (i % 3) * 60] } }));
         const photos = [{ name: "a", width: 400, height: 300 }];
         expect(code({ photos, points: [...points, { name: "ear", pixels: { a: [4000, 100] } }] })).toMatch(/INVALID_POINT "ear" is marked at 4000, 100, outside photo "a", which is 400 x 300/);
+        expect(code({ photos: Array.from({ length: 7 }, (_, i) => ({ ...photos[0], name: `${i}` })), points })).toMatch(/INVALID_PHOTO There are 7 photos, and 6 are the most/);
         expect(code({ photos, points: points.slice(0, 3) })).toMatch(/TOO_FEW_POINTS/);
         expect(code({ photos, points: points.map(({ name, pixels }) => ({ name, pixels })) })).toMatch(/TOO_FEW_POINTS One photo says nothing of depth/);
         expect(code({ photos, points, relations: [{ mirrored: ["p0", "tail"] }] })).toMatch(/INVALID_RELATION .*"tail"/);

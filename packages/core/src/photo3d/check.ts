@@ -17,6 +17,7 @@ const LEAST = { mirrored: 2, middle: 1, ground: 1, above: 2, level: 2, line: 3, 
 export function checkInput(input: PhotoInput3D): void {
     const { photos, points, relations = [], measure = [] } = input;
     if (photos.length === 0) refuse("INVALID_PHOTO", "There is no photo.");
+    if (photos.length > 6) refuse("INVALID_PHOTO", `There are ${photos.length} photos, and 6 are the most solved together. Take those that show the most points from the most different sides.`);
     const known = new Set(photos.map((photo) => photo.name));
     if (known.size < photos.length) refuse("INVALID_PHOTO", "Two photos have one name.");
     for (const photo of photos) {

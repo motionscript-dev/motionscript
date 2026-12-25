@@ -13,7 +13,7 @@ export interface Fit {
 }
 
 /** Marks and guesses at this error while the right valley is looked for, wide enough for what a wrong start puts them at. */
-const LOOKING = [1 / 0.01, 1, 1];
+export const LOOKING = [1 / 0.01, 1, 1];
 export const SOLVING = [1 / MARK_ERROR, 1, 1];
 const KEPT = 6;
 /** Views closer than this are one. */

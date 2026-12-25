@@ -1,6 +1,6 @@
 import { costOf, descend, hatOf, leverageOf, spreadAt, type Spread, type Sum } from "./least-squares";
 import { axesOf, eyeAt, FIRM, GUESSES, markFact, MARKS, problemOf, type Fact, type Mark, type Problem } from "./problem";
-import { apart, beginnings, distinct, SOLVING, sumOf, trimmedPoses, type Fit } from "./start";
+import { apart, beginnings, distinct, LOOKING, SOLVING, sumOf, trimmedPoses, type Fit } from "./start";
 import type { PhotoInput3D } from "./types";
 import { DEG, elevationOf } from "./view";
 
@@ -125,14 +125,15 @@ export function doubted(begun: Begun): Story {
 }
 
 /** Whether one or two marks that are wrong are all there is to explain. */
-export function explainsAll(problem: Problem, story: Story): boolean {
-    return story.wrong.size + story.swapped.length > 0 && costOf(sumOf(problem, factsWith(problem, story), problem.free, SOLVING), story.p) < GOOD * (story.marks.length - story.wrong.size);
+export function explainsAll(problem: Problem, story: Story, most = 2): boolean {
+    const many = story.wrong.size + story.swapped.length;
+    return many <= most && many > 0 && costOf(sumOf(problem, factsWith(problem, story), problem.free, SOLVING), story.p) < GOOD * (story.marks.length - story.wrong.size);
 }
 
 /** What a mark costs on average in a fit with nothing left to explain. */
 const GOOD = 1.6;
 
-function doubt({ problem, fits }: Begun): Story {
+function doubt({ problem, fits, seeds }: Begun): Story {
     let story = told({ problem, fits });
     for (let round = 0; round < 2; round++) {
         const sum = sumOf(problem, factsWith(problem, story), problem.free, SOLVING);
@@ -141,7 +142,8 @@ function doubt({ problem, fits }: Begun): Story {
         let best: Story | null = null, least = badnessOf(problem, sum.terms as readonly Fact[], story.p, used);
         // A wrong mark can have led to the wrong view as well.
         const usual = [story.p, ...fits.slice(1, 3).map((fit) => fit.p)];
-        for (const { change, needed, starts } of suspicions(problem, story, sum, spread, round === 0 ? trimmedPoses(problem) : [])) {
+        const without = round === 0 ? pointsWithout(problem, [...usual, ...seeds]) : [];
+        for (const { change, needed, starts } of suspicions(problem, story, sum, spread, round === 0 ? trimmedPoses(problem) : [], without)) {
             const facts = factsWith(problem, change);
             for (const from of starts ?? usual) {
                 const p = from.slice();
@@ -153,7 +155,40 @@ function doubt({ problem, fits }: Begun): Story {
         if (!best) break;
         story = best;
     }
-    return story;
+    return story.wrong.size > 1 ? cleared(problem, story) : story;
+}
+
+/** The points without which all the rest agrees, and how it then lies: a mark far off bends the view it would have to be seen from. */
+function pointsWithout(problem: Problem, starts: readonly Float64Array[]): { point: number; p: Float64Array }[] {
+    const { photos, points, marks, facts } = problem;
+    if (photos.length === 1) return [];
+    return points.flatMap((_, point) => {
+        const count = marks.filter((mark) => mark.point === point).length;
+        if (count < 2) return [];
+        const rest = facts.filter((fact) => fact.about !== "mark" || fact.points[0] !== point);
+        const looking = sumOf(problem, rest, problem.free, LOOKING), sum = sumOf(problem, rest, problem.free, SOLVING);
+        for (const start of starts) {
+            const p = start.slice();
+            descend(looking, p, 8);
+            const cost = descend(sum, p, 25);
+            if (cost < GOOD * (marks.length - count)) return [{ point, p, cost }];
+        }
+        return [];
+    }).sort((a, b) => a.cost - b.cost).slice(0, 2);
+}
+
+/** Takes back what was left out before the mark really wrong was found. */
+function cleared(problem: Problem, story: Story): Story {
+    let kept = story, least = badnessIn(problem, story);
+    for (const mark of story.wrong) {
+        const wrong = new Set(story.wrong);
+        wrong.delete(mark);
+        const p = story.p.slice(), back = { ...story, wrong, p };
+        if (!Number.isFinite(descend(sumOf(problem, factsWith(problem, back), problem.free, SOLVING), p, 12))) continue;
+        const badness = badnessIn(problem, back);
+        if (badness < least) { least = badness; kept = back; }
+    }
+    return kept;
 }
 
 interface Suspicion {
@@ -164,7 +199,7 @@ interface Suspicion {
 }
 
 /** Each mark that may be wrong and each two that may be exchanged. Of several photos, only those a linear look finds worth solving for. */
-function suspicions(problem: Problem, story: Story, sum: Sum, spread: Spread | null, trimmed: readonly { p: Float64Array; out: [number, number] }[]): Suspicion[] {
+function suspicions(problem: Problem, story: Story, sum: Sum, spread: Spread | null, trimmed: readonly { p: Float64Array; out: [number, number] }[], without: readonly { point: number; p: Float64Array }[]): Suspicion[] {
     const left = story.marks.flatMap((_, i) => (story.wrong.has(i) ? [] : [i]));
     const drop = (i: number): Suspicion => ({ change: { ...story, wrong: new Set([...story.wrong, i]) }, needed: droppingAll(story.wrong.size + 1, story.marks.length) - droppingAll(story.wrong.size, story.marks.length) });
     const swap = (i: number, j: number): Suspicion => {
@@ -178,7 +213,8 @@ function suspicions(problem: Problem, story: Story, sum: Sum, spread: Spread | n
         ...left.map(drop), ...pairs.map(([i, j]) => swap(i, j)),
         ...trimmed.flatMap(({ p, out: [i, j] }) => [drop(i), drop(j), swap(Math.min(i, j), Math.max(i, j))].map((suspicion) => ({ ...suspicion, starts: [p] }))),
     ];
-    if (!spread) return [];
+    const far = without.flatMap(({ point, p }) => left.filter((i) => story.marks[i].point === point).map((i) => ({ ...drop(i), starts: [p] })));
+    if (!spread) return far;
     const { residual: r, hat, width } = hatOf(sum, story.p, (sum.terms as readonly Fact[]).filter((fact) => fact.about === "mark"), spread);
     const h = (a: number, b: number) => hat[a * width + b];
     const won = left.map((mark, n) => {
@@ -193,6 +229,7 @@ function suspicions(problem: Problem, story: Story, sum: Sum, spread: Spread | n
         return { i, j, by: at.reduce((total, x, p) => total + 2 * by[p] * r[x] + at.reduce((sum, y, q) => sum + by[p] * by[q] * ((x === y ? 1 : 0) - h(x, y)), 0), 0) };
     });
     return [
+        ...far,
         ...won.sort((a, b) => b.by - a.by).slice(0, 5).map(({ mark }) => drop(mark)),
         ...lost.sort((a, b) => a.by - b.by).slice(0, 4).map(({ i, j }) => swap(i, j)),
     ];
