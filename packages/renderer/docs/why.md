@@ -291,7 +291,7 @@ Light from all around fell on every surface alike, so corners and the ground und
 - It reads a view of its own: half size, one sample, a little wider than the picture, with the unseen ground in it. The scene's own depth has four samples, no ground, and ends where the picture does.
 - **The light to bounce is drawn with that view, not worked out where a step lands.** Drawing it costs 0.3 ms in a room at 1080p on an M4. One more lighting of a texel costs 0.25 ms, shadow map and all, and a texel has up to eight places that send it light, besides a layer for their colours.
 - Direct light is never dimmed. A surface's own shadows have their maps.
-- It is off unless a stage asks. It takes 1.2 to 1.6 ms at 1080p whatever is in the picture, a fifth of the frame of a full room, and a chart or a title gains nothing.
+- It is off unless a stage asks. In a full room at 1080p on an M4 the darkening takes 1.8 ms and the bounce 0.6 more, a quarter of the frame; a third of that is each surface reading the result. A few things on a ground take 0.3 ms. A chart or a title gains nothing for it.
 
 ### Consequences
 
