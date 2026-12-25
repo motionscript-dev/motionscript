@@ -741,7 +741,7 @@ folds, `near_folds` in `mesh/folds.wgsl` sums those near a pixel, and `paint_sta
 - **A dense mesh asks at its vertices** (`renderer/felt.rs`, `felt.wgsl`): a compute pass sums the folds at each vertex, once for a mesh and a
   width, and the vertex stage hands the sums on (group 1, binding 3). A pixel takes them where all three corners know: where the triangle is
   no longer than the reach, or a fifth of it near a sharp fold, between whose two sides nothing is linear. Elsewhere it sums by itself. A bust of
-  152,000 triangles filling 1080p went from 8 to 11 ms more than without layers to 4 to 5.
+  152,000 triangles filling 1080p costs 4.2 ms more with three layers than with none, where it was 7.7.
 - **Corners**, where chips begin, are where folds run three ways: the length of the mean of their directions' squares tells.
 - **Widths are asked for in steps of the square root of two**, 1.25 widths far, and the shader narrows each layer to its own: a tween of `width`
   lists anew rarely, and as the sums hardly hang on the reach next to nothing jumps where it does. A layer without a width has a fiftieth of the
