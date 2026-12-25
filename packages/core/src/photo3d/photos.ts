@@ -87,20 +87,29 @@ interface FlippedPhoto {
 function flippedIn(input: PhotoInput3D, begun: Begun | null): FlippedPhoto | null {
     const { photos, points } = input;
     if (photos.length < 2) return null;
+    let order = photos.map((_, k) => k);
     if (begun) {
         const { problem: { cameras, facts, marks }, fits: [{ p }] } = begun;
         const shared = (a: number, b: number) => points.filter(({ pixels }) => pixels[photos[a].name] && pixels[photos[b].name]).length;
-        const through = (p: Float64Array) => cameras.some((a, i) => cameras.some((b, j) => i < j && shared(i, j) >= SHARED && dot(axesOf(p, a)[2], axesOf(p, b)[2]) < Math.cos(OPPOSITE)));
+        const facing = (p: Float64Array, a: number) => order.filter((b) => a !== b && shared(a, b) >= SHARED && dot(axesOf(p, cameras[a])[2], axesOf(p, cameras[b])[2]) < Math.cos(OPPOSITE)).length;
+        const through = (p: Float64Array) => order.some((a) => facing(p, a) > 0);
         const off = costOf({ terms: facts.filter((fact) => fact.about === "mark"), weights: SOLVING }, p);
         if (!through(p) && off < 2 * marks.length) return null;
         const story = doubted(begun);
         if (explainsAll(begun.problem, story) && !through(story.p)) return null;
+        order = order.map((k) => ({ k, by: facing(p, k) })).sort((a, b) => b.by - a.by).map(({ k }) => k);
     }
     const told = begun ? badness(begun.problem, begun.problem.facts, begun.fits[0].p) : Infinity;
-    const tried = photos.flatMap(({ name }) => {
-        const other = flip(input, name), again = begin(other);
-        return again ? [{ photos: [name], mirrored: null, input: other, begun: again, badness: dropping(again.problem.marks.length) + badness(again.problem, again.problem.facts, again.fits[0].p) }] : [];
-    }).filter((other) => other.badness < told).sort((a, b) => a.badness - b.badness);
+    const tried: FlippedPhoto[] = [];
+    for (const k of order) {
+        const { name } = photos[k], other = flip(input, name), again = begin(other);
+        if (!again) continue;
+        const left = badness(again.problem, again.problem.facts, again.fits[0].p) + dropping(again.problem.marks.length);
+        if (left < told) tried.push({ photos: [name], mirrored: null, input: other, begun: again, badness: left });
+        // Of three or more only the right one fits.
+        if (left < told && photos.length > 2 && again.fits[0].cost < again.problem.marks.length) break;
+    }
+    tried.sort((a, b) => a.badness - b.badness);
     // One mark far off strains a sum as much, and is the simpler answer where it explains as much.
     if (tried.length === 0 || (begun && badnessIn(begun.problem, doubted(begun)) < tried[0].badness)) return null;
     const [{ photos: [name] }] = tried, other = exchangedIn(input, name), again = other && begin(other);
