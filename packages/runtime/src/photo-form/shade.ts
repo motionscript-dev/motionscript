@@ -33,6 +33,9 @@ const PLAIN = 0.03;
 /** The share of a thing's pattern that is reckoned with where depths don't tell the surface: there light and dark are all there is to go by. */
 const UNTOLD = 0.35;
 
+/** From which cosine on a photo is asked about a spot, and over how much it comes to count in full. The last relief goes to the very rim; before it depths have the word there. */
+const RIM = { last: [0.12, 0.15, 0.3], first: [0.2, 0.32, 0.35] };
+
 /** How many times more a slope costs where no photo shows a place well: it stays as it was there and makes no spikes. */
 const LONE = 10;
 
@@ -58,7 +61,7 @@ function rims({ width, height, depth }: Sight, r: number, gap: number): Uint8Arr
 interface Seen { weight: Float64Array; cos: Float64Array; light: Float64Array; colors: [Float32Array, Float32Array, Float32Array] }
 
 /** What each photo shows of each vertex, and the light it was taken in. */
-export function lights(mesh: Mesh, normal: Float64Array, photos: readonly Lit[], unit: number): Seen[] {
+export function lights(mesh: Mesh, normal: Float64Array, photos: readonly Lit[], unit: number, least = RIM.first[0]): Seen[] {
     const n = mesh.at.length / 3, b = new Float64Array(9);
     return photos.map(({ lens, colors, inside, hidden }) => {
         const p = seen(mesh.at, lens), sight = sightOf(mesh, lens, p), rim = rims(sight, 3, 14 * unit), weight = new Float64Array(n), cos = new Float64Array(n), rgb = colors.map(() => new Float32Array(n)) as Seen["colors"];
@@ -66,7 +69,7 @@ export function lights(mesh: Mesh, normal: Float64Array, photos: readonly Lit[],
             const e = [lens.eye[0] - mesh.at[i * 3], lens.eye[1] - mesh.at[i * 3 + 1], lens.eye[2] - mesh.at[i * 3 + 2]];
             cos[i] = (e[0] * normal[i * 3] + e[1] * normal[i * 3 + 1] + e[2] * normal[i * 3 + 2]) / Math.hypot(e[0], e[1], e[2]);
             const x = Math.floor(p[i * 3]), y = Math.floor(p[i * 3 + 1]);
-            if (cos[i] < 0.12 || x < 2 || y < 2 || x >= lens.width - 2 || y >= lens.height - 2) continue;
+            if (cos[i] < least || x < 2 || y < 2 || x >= lens.width - 2 || y >= lens.height - 2) continue;
             const at = y * lens.width + x;
             if (inside.data[at] < 0.5 || (hidden && hidden.data[at] > 0) || rim[at] || p[i * 3 + 2] > sight.depth[at] + 6 * unit) continue;
             for (let c = 0; c < 3; c++) rgb[c][i] = Math.max(0.002, sampled(colors[c], p[i * 3], p[i * 3 + 1]));
@@ -111,7 +114,7 @@ const rise = (a: number, b: number, x: number) => { const t = Math.min(1, Math.m
  */
 export function relief(loops: Loops, mesh: Mesh, ring: Ring, photos: readonly Lit[], { unit, broad, stiff, hold, anchor, told, where, most, calm }: ReliefOptions): Mesh {
     const n = mesh.at.length / 3, triangles = mesh.index.length / 3, normal = normalsOf(mesh), { at, index } = mesh;
-    const views = lights(mesh, normal, photos, unit), b = new Float64Array(9);
+    const [least, from, over] = told ? RIM.last : RIM.first, views = lights(mesh, normal, photos, unit, least), b = new Float64Array(9);
     // How a triangle's slope goes with its corners' heights.
     const slope = new Float32Array(triangles * 9);
     for (let t = 0; t < triangles; t++) {
@@ -147,11 +150,11 @@ export function relief(loops: Loops, mesh: Mesh, ring: Ring, photos: readonly Li
         const { means: [wide] } = knownAround(loops, ring, [bright], weight, Math.max(4, Math.round(broad / 5)));
         for (let i = 0; i < n; i++) if (weight[i] > 0) {
             // Much darker over a wide stretch is a shadow that falls on it; much lighter in a spot is a gloss.
-            weight[i] *= (1 - rise(0.4, 0.75, -wide[i])) * Math.min(1, Math.max(0, (cos[i] - 0.15) / 0.3));
+            weight[i] *= (1 - rise(0.4, 0.75, -wide[i])) * Math.min(1, Math.max(0, (cos[i] - from) / over));
             bright[i] = Math.min(0.45, Math.max(-0.45, bright[i] - 0.8 * (kr * red[i] + kb * blue[i])));
         }
         // Where depths tell the surface, light and dark that it doesn't explain are the thing's own pattern: bark has much, plain stone little.
-        const unlike = anchor ? Array.from(weight.keys()).filter((i) => i % 3 === 0 && weight[i] > 0.5 && anchor.pulls[0].weight[i] > 0.5).map((i) => Math.abs(bright[i])).sort((p, q) => p - q) : [];
+        const unlike = anchor && told ? Array.from(weight.keys()).filter((i) => i % 3 === 0 && weight[i] > 0.5 && anchor.pulls[0].weight[i] > 0.5).map((i) => Math.abs(bright[i])).sort((p, q) => p - q) : [];
         if (unlike.length > 300) left.push(1.48 * unlike[unlike.length >> 1]);
         for (let t = 0; t < triangles; t++) {
             const i = index[t * 3], j = index[t * 3 + 1], k = index[t * 3 + 2], w = Math.min(weight[i], weight[j], weight[k]);
@@ -165,9 +168,9 @@ export function relief(loops: Loops, mesh: Mesh, ring: Ring, photos: readonly Li
         }
     }
     // Each triangle's own shade of the thing is worked out with it: what all photos agree on goes there, at a price.
-    const pattern = left.reduce((s, v) => s + v / left.length, 0), known = told?.sure ?? anchor?.pulls[0].weight, right = new Float64Array(n);
+    const pattern = left.reduce((s, v) => s + v / left.length, 0), right = new Float64Array(n);
     for (let t = 0; t < triangles; t++) {
-        const sure = known ? Math.min(1, (known[index[t * 3]] + known[index[t * 3 + 1]] + known[index[t * 3 + 2]]) / 3) : 0;
+        const sure = told ? Math.min(1, (told.sure[index[t * 3]] + told.sure[index[t * 3 + 1]] + told.sure[index[t * 3 + 2]]) / 3) : 0;
         const by = 1 / (W[t] + (PLAIN / Math.max(PLAIN, pattern * (sure + (1 - sure) * UNTOLD))) ** 2), a = C[t * 3], b0 = C[t * 3 + 1], c = C[t * 3 + 2];
         Q[t * 6] -= a * a * by; Q[t * 6 + 1] -= a * b0 * by; Q[t * 6 + 2] -= a * c * by; Q[t * 6 + 3] -= b0 * b0 * by; Q[t * 6 + 4] -= b0 * c * by; Q[t * 6 + 5] -= c * c * by;
         const g = t * 9, even = calm * (1 + LONE * Math.max(0, 1 - W[t])), dot = (p: number, q: number) => even * (slope[g + p] * slope[g + q] + slope[g + p + 1] * slope[g + q + 1] + slope[g + p + 2] * slope[g + q + 2]);
