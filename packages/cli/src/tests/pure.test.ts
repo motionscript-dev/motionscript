@@ -18,7 +18,7 @@ import { tileSets, useGeoData } from '../geo-data.js';
 import { baseFamily, faceOf, imageSize, readFontFace, scanAssets } from '../manifest.js';
 import { FONTS_DIR } from '../paths.js';
 import { CliError } from '../output.js';
-import { resolveProject } from '../project.js';
+import { openEngine, resolveProject } from '../project.js';
 import { cacheFamilies, copyFamily, fontCacheDir } from '../font-cache.js';
 import { geoTiles } from '@motionscript/geography';
 import { compileTheme, type Theme } from '@motionscript/sdk/theme';
@@ -344,12 +344,48 @@ describe('projects', () => {
         expect(resolveProject(dir)).toMatchObject({ root: dir, mode: 'document', documentPath: path.join(dir, 'video.json') });
     });
 
-    it('is a code project where a package.json above depends on the server', () => {
+    /** A folder with these files; a package.json that names the engine is written `engine`. */
+    const tree = (...files: string[]) => {
         const dir = tempDir();
-        fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ dependencies: { '@motionscript/server': '1.0.0' } }));
-        fs.mkdirSync(path.join(dir, 'scenes'));
-        fs.writeFileSync(path.join(dir, 'scenes', 'intro.json'), '{}');
-        expect(resolveProject(dir, 'scenes/intro.json')).toMatchObject({ root: dir, mode: 'code' });
+        for (const file of files) {
+            const [name, holds] = file.split('=');
+            fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+            fs.writeFileSync(path.join(dir, name), holds === 'engine' ? JSON.stringify({ dependencies: { '@motionscript/server': '1.0.0' } }) : '{}');
+        }
+        return dir;
+    };
+
+    it('is a code project from any folder of a package that names the engine and has an entry', () => {
+        const dir = tree('package.json=engine', 'src/project.ts', 'video.json', 'scenes/intro.json');
+        const code = { root: dir, mode: 'code' };
+        expect(resolveProject(dir)).toMatchObject({ ...code, documentPath: path.join(dir, 'video.json') });
+        expect(resolveProject(dir, 'scenes/intro.json')).toMatchObject(code);
+        expect(resolveProject(path.join(dir, 'scenes'))).toMatchObject({ ...code, documentPath: path.join(dir, 'video.json') });
+        expect(resolveProject(path.join(dir, 'scenes'), 'intro.json')).toMatchObject(code);
+    });
+
+    it('takes no part in a package around it that only uses the engine', () => {
+        const dir = tree('package.json=engine', 'film/scene.json');
+        expect(resolveProject(path.join(dir, 'film'), 'scene.json')).toMatchObject({ root: path.join(dir, 'film'), mode: 'document' });
+        expect(() => resolveProject(path.join(dir, 'film'))).toThrow(expect.objectContaining({ code: 'NO_DOCUMENT' }));
+    });
+
+    it('is the folder that has a video.json or a package.json of its own, and nothing above a repository', () => {
+        for (const own of ['film/video.json', 'film/package.json', 'film/.git']) {
+            const dir = tree('package.json=engine', 'src/project.ts', own, 'film/scene.json', 'film/more/scene.json');
+            expect(resolveProject(path.join(dir, 'film'), 'scene.json')).toMatchObject({ root: path.join(dir, 'film'), mode: 'document' });
+            expect(resolveProject(dir, 'film/more/scene.json')).toMatchObject({ mode: 'document' });
+        }
+        const repository = tree('package.json=engine', 'src/project.ts', '.git', 'scenes/intro.json');
+        expect(resolveProject(repository, 'scenes/intro.json')).toMatchObject({ root: repository, mode: 'code' });
+    });
+
+    it('says which folder it took when that one lacks the engine', async () => {
+        const dir = tree('package.json=engine', 'src/project.ts', 'scenes/intro.json');
+        // Nothing to load in it, as pnpm's NODE_PATH would find this repository's own where there is none.
+        fs.mkdirSync(path.join(dir, 'node_modules', '@motionscript', 'server'), { recursive: true });
+        fs.writeFileSync(path.join(dir, 'node_modules', '@motionscript', 'server', 'package.json'), '{ "name": "@motionscript/server", "exports": {} }');
+        await expect(openEngine(resolveProject(dir, 'scenes/intro.json'))).rejects.toMatchObject({ code: 'NOT_INSTALLED', message: expect.stringContaining(`The project is ${dir}, as its package.json names`), fix: expect.stringContaining(`in ${dir}`) });
     });
 
     it('starts with a document whose first scene fades its title in', () => {
