@@ -19,6 +19,7 @@ pub const MESH_WGSL: &str = concat!(
     include_str!("shaders/mesh/layers.wgsl"),
     include_str!("shaders/mesh/pattern.wgsl"),
     include_str!("shaders/mesh/stack.wgsl"),
+    include_str!("shaders/mesh/subsurface.wgsl"),
     include_str!("shaders/mesh/surface.wgsl"),
     include_str!("shaders/mesh/output.wgsl"),
     include_str!("shaders/mesh/shade.wgsl"),

@@ -156,14 +156,20 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
                     continue;
                 }
                 let shows = panel_shows(light, in.world_pos, n) || (LAYERED && coat > 0.0 && panel_shows(light, in.world_pos, coat_n));
-                var color = light.color.rgb;
+                var seen = 1.0;
                 var shares: Shares;
                 if (shows) {
                     shares = shares_of(light, in.world_pos, n, lobe.space);
                 }
                 if (SHADOWS && shadows_on && light.info.y >= 0.0) {
-                    color = color * panel_shadow(light, in.world_pos, n, in.clip.xy, dot(shares.flux, n), shows);
+                    seen = panel_shadow(light, in.world_pos, n, in.clip.xy, dot(shares.flux, n), shows);
                 }
+                let color = light.color.rgb * seen;
+                // @maps
+                if (SCATTER && light.info.y >= 0.0) {
+                    seen_by[u32(light.info.y)] = select(0.0, seen, shows);
+                }
+                // @end
                 if (shows) {
                     let l = direction_of(shares.flux);
                     var irr = color * (PI * saturate(dot(shares.flux, n)));
@@ -206,6 +212,11 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             if (SHADOWS && shadows_on && slot >= 0) {
                 seen = light_shadow(light, in.world_pos, n, in.clip.xy, kind == 5u, any(color != vec3<f32>(0.0)));
                 color = color * seen;
+                // @maps
+                if (SCATTER) {
+                    seen_by[u32(slot)] = seen;
+                }
+                // @end
             }
             let dot_nl = saturate(dot(n, l));
             var irr = dot_nl * color;
@@ -246,6 +257,22 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             return finish(outgoing, select(diffuse.a, 1.0, has(F_OPAQUE)), 1.0);
         }
 
+        // @maps
+        if (SCATTER) {
+            // By itself after the lights, which leave a GPU few registers to spare.
+            enter_body(in.body, g_geometry_n, -normalize(cross(dpdx(in.world_pos), dpdy(in.world_pos))));
+            if (MAPPED && (has(F_NORMAL_MAP) || feat(G_NOISE << 2u))) {
+                body_n = soft_normal(g_geometry_n, in);
+            }
+            let more = inside(n, in.world_pos, shadows_on);
+            var under = draw.within.w;
+            if (LAYERED && feat(G_SHEEN)) {
+                under = under * (1.0 - max3(draw.sheen.rgb) * ibl_sheen(n, v, draw.sheen.w));
+            }
+            direct_diffuse = max(direct_diffuse + more.direct * (under * RECIPROCAL_PI) * m.diffuse_contribution, vec3<f32>(0.0));
+            irradiance = max(irradiance + more.around * draw.within.w, vec3<f32>(0.0));
+        }
+        // @end
         let indirect_diffuse_amb = irradiance * RECIPROCAL_PI * sheenless;
         var around = env_diffuse(n);
         var dimmed = 1.0;
@@ -276,6 +303,12 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         let multi = mix(d.multi, mm.multi, metal);
         let total_d = d.single + d.multi;
         let cos_w = ibl_irradiance * RECIPROCAL_PI;
+        var matt_around = cos_w;
+        // @maps
+        if (SCATTER) {
+            matt_around = max(cos_w + (body_around() - env_diffuse(n)) * (draw.within.w * dimmed * environment), vec3<f32>(0.0));
+        }
+        // @end
         var reflection = vec4<f32>(0.0);
         if (REFLECTIONS) {
             let tilt = (frame.view * vec4<f32>(n, 0.0)).xy - view_n.xy;
@@ -292,7 +325,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         // What hides the rest is lit as what lights the surface from there is.
         let nearby = bounce / max(1.0 - visibility, 0.02);
         var indirect_specular = specular_surroundings(spec_radiance, reflection, specular_seen, nearby) * single + multi * mix(nearby, cos_w, specular_seen);
-        var indirect_diffuse = indirect_diffuse_amb + m.diffuse_contribution * (1.0 - total_d) * cos_w;
+        var indirect_diffuse = indirect_diffuse_amb + m.diffuse_contribution * (1.0 - total_d) * matt_around;
         // What a sheen leaves of the light for the layers under it.
         var under_sheen = 1.0;
         // @maps

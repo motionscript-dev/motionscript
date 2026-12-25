@@ -13,7 +13,7 @@ export default scene((stage) => {
         indirect: true,
         post: [Post.bloom({ threshold: 1.2, strength: 0.6, radius: 0.5 })],
         lights: [
-            { type: 'lamp', color: '#ff9a3c', intensity: 5, position: [-0.56, 2.15, -0.2] },
+            { type: 'lamp', color: '#ffb35c', intensity: 5, position: [-0.56, 2.15, -0.2] },
             { type: 'spot', color: '#fff3dc', intensity: 2.5, position: [3, 3.6, -2.8], target: [1.7, 1.4, -0.5], angle: 28, penumbra: 0.5 },
             { type: 'softBox', color: '#c9d8ff', intensity: 0.6, position: [-4, 3, 4], target: [0, 0.6, 0], width: 3, height: 2 },
         ],

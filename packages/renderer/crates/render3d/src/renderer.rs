@@ -20,6 +20,7 @@ use crate::record::{PassTime, Recorder, Timers};
 use crate::programs::{self as user_programs, GpuPrograms, Programs3D};
 use crate::scene::*;
 use crate::scratch::Scratch;
+use crate::within::Within;
 use bytemuck::{Pod, Zeroable};
 use glam::{BVec3, Mat3, Mat4, Vec2, Vec3, Vec4};
 use std::cell::RefCell;
@@ -234,6 +235,7 @@ impl Drop for Renderer3D {
             g.vbuf.destroy();
             g.cbuf.destroy();
             g.ibuf.destroy();
+            g.inner.iter().for_each(wgpu::Buffer::destroy);
             g.deform.iter().for_each(DeformSource::destroy);
         }
         if let Some(m) = &self.shadow_maps {
@@ -596,6 +598,7 @@ impl Renderer3D {
             g.vbuf.destroy();
             g.cbuf.destroy();
             g.ibuf.destroy();
+            g.inner.iter().for_each(wgpu::Buffer::destroy);
             g.deform.iter().for_each(DeformSource::destroy);
         }
         let frame_no = self.frame_no;

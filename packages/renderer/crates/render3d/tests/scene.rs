@@ -188,7 +188,7 @@ fn decodes_every_group_of_a_lit_material() {
     w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).bare();
     w.u(2);
     w.u(5).cube();
-    w.common(0, [1.0; 4], 0).lit(0x3FF);
+    w.common(0, [1.0; 4], 0).lit(0x7FF);
     // maps: along the mesh's axes; rows, sharpness; a normal and a roughness picture; colour, bump and height noise
     w.u(1).f(2.0).f(0.0).f(0.1).f(0.0).f(3.0).f(0.2).f(6.0);
     w.u(1 << 1 | 1 << 5).u(4).u(1 | 1 << 2 | 16).u(5).u(2 << 7);
@@ -202,8 +202,9 @@ fn decodes_every_group_of_a_lit_material() {
     w.f(0.8).f(90.0).f(-1.0);
     w.f(1.0).f(1.6).f(100.0).f(400.0);
     w.f(0.6).f(2.5);
-    // no layers, a ramp
+    // no layers, a ramp, subsurface
     w.u(0).u(9).u(0);
+    w.f(0.7).color(Some([1.0, 0.5, 0.0, 1.0])).f(0.2);
     w.u(0).u(0);
     w.u(5).cube().material(0, [1.0; 4]).u(0).u(0);
     w.u(0).u(0).u(0);
@@ -227,6 +228,9 @@ fn decodes_every_group_of_a_lit_material() {
     assert_eq!(m.film, scene::Film { amount: 1.0, ior: 1.6, thickness: [100.0, 400.0] });
     assert_eq!(m.mirror, scene::Reflect { amount: 0.6, fade: 2.5 });
     assert_eq!(m.ramp.map(|r| r.texture), Some(9));
+    assert_eq!((m.subsurface.amount, m.subsurface.radius), (0.7, 0.2));
+    // The colour that goes farthest goes `radius`, and none goes nowhere.
+    assert!((m.subsurface.reach().x - 0.2).abs() < 1e-6 && m.subsurface.reach().z > 0.0);
     let plain = &s.draws[1].materials[0];
     assert!(!plain.transparent && plain.reach() == 0.0 && plain.maps == Default::default());
 }

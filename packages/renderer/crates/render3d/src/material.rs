@@ -159,6 +159,23 @@ pub struct Sheen {
     pub roughness: f32,
 }
 
+/// Light that goes in and comes out elsewhere.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Subsurface {
+    pub amount: f32,
+    /// Linear: the tint of what comes through.
+    pub color: Vec3,
+    /// How far the farthest of red, green and blue goes, in metres.
+    pub radius: f32,
+}
+
+impl Subsurface {
+    /// How far each of red, green and blue goes.
+    pub fn reach(&self) -> Vec3 {
+        (self.color / self.color.max_element().max(1e-6)).max(Vec3::splat(0.05)) * self.radius.max(1e-6)
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Glass {
     pub amount: f32,
@@ -236,6 +253,7 @@ pub struct MaterialDesc {
     pub relief: Relief,
     pub coat: Coat,
     pub sheen: Sheen,
+    pub subsurface: Subsurface,
     pub glass: Glass,
     pub brushed: Brushed,
     pub film: Film,
@@ -281,6 +299,7 @@ impl Default for MaterialDesc {
             relief: Relief::default(),
             coat: Coat::default(),
             sheen: Sheen::default(),
+            subsurface: Subsurface::default(),
             glass: Glass::default(),
             brushed: Brushed::default(),
             film: Film::default(),
@@ -325,6 +344,11 @@ impl MaterialDesc {
         self.kind == MaterialKind::Lit
             && !lines
             && (self.sheen.color != Vec3::ZERO || self.brushed.amount != 0.0 || self.film.amount > 0.0 || self.coat.amount > 0.0 || self.glass.amount > 0.0 || !self.layers.is_empty())
+    }
+
+    /// Whether light gets into it.
+    pub fn scatters(&self, lines: bool) -> bool {
+        self.kind == MaterialKind::Lit && !lines && self.subsurface.amount > 0.0 && self.subsurface.radius > 0.0
     }
 
     /// Whether a picture, noise or layer makes it smoother in places than its own roughness says.
@@ -480,6 +504,9 @@ fn read_lit(r: &mut Reader, m: &mut MaterialDesc) -> Result<(), String> {
     }
     if has(9) {
         m.ramp = Some(read_picture(r)?);
+    }
+    if has(10) {
+        m.subsurface = Subsurface { amount: r.f()?.clamp(0.0, 1.0), color: r.color()?.map(linear_rgb).unwrap_or(Vec3::ONE).clamp(Vec3::ZERO, Vec3::ONE), radius: r.f()? };
     }
     Ok(())
 }

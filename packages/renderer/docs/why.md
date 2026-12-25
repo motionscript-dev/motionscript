@@ -300,6 +300,28 @@ Light from all around fell on every surface alike, so corners and the ground und
 - Reflections of what stands near are as blurred as matt light. That is right for rough metal and a hint for polished; `ssr` and `mirror` are sharp.
 - Things thinner than two pixels are seen now and then by the half-size view: they give no light back and take their neighbour's.
 
+## Light inside a body is worked out at each pixel, from its shadow
+
+Status: accepted (2026-12-24).
+
+### Context
+
+Skin, wax, marble and leaves looked like painted plaster: light stopped at the surface. The two usual ways are to blur the finished light over the picture, which wants more targets and passes and shows nothing of a light behind, and to widen the light's cosine, which is cheap but makes light out of nothing and lights thick things from behind.
+
+### Decision
+
+- A widened cosine that keeps its energy, and light through the body by how thick it is. The shares of the two are those of a ball, so together they send back no more than came in.
+- How thick comes from the light's shadow map, which has it for every shape and pose. Where there is none, a ray into the mesh at each vertex, measured once.
+- The blur over the picture stays out. It would sharpen close-up skin, where pores and the edge of a cast shadow should soften too.
+- At the edge of the shade the shape is believed before the map. Depth there falls off within a texel by more than light gets through, so the map alone stains marble brown and skin red.
+- Six places on the map a pixel, four texels each, the same places for all pixels. Fewer, or different ones shared between neighbours, show as steps or a grid.
+
+### Consequences
+
+- Only a material that has it pays: it is a pipeline switch, and the mesh's thickness is a buffer of its own. With it `real-organic` takes about 1.5 ms more at 1080p on an M4, over the 0.5 aimed at.
+- The edge of a shadow cast on such a body is as sharp as on any other.
+- A lamp inside a body lights what stands around as if the body weren't there.
+
 ## A sampled export averages finished pictures
 
 Status: accepted (2026-12-24).

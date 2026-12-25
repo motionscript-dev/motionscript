@@ -55,6 +55,9 @@ fn fs_wide_lit(in: VsOut, @builtin(front_facing) front: bool) -> Wide {
     let n = seen.facing;
     let kind = draw.flags.x;
     var color = seen.diffuse.rgb;
+    // @maps
+    let face = -normalize(cross(dpdx(in.world_pos), dpdy(in.world_pos)));
+    // @end
     var glow = seen.glow;
     // @maps
     if (MAPPED && has(F_EMISSION_MAP)) {
@@ -70,7 +73,14 @@ fn fs_wide_lit(in: VsOut, @builtin(front_facing) front: bool) -> Wide {
     if (seen.matt) {
         // A metal's mirrored light goes back to the scene as well: as if it were matt.
         let light = matt_light(in.world_pos, n, frame.tone.z > 0.5 && has(F_RECEIVE_SHADOW));
-        direct = light.direct * color;
+        direct = light.direct;
+        // @maps
+        if (SCATTER) {
+            enter_body(in.body, n, face);
+            direct = body_matt(direct, in.world_pos, frame.tone.z > 0.5 && has(F_RECEIVE_SHADOW));
+        }
+        // @end
+        direct = direct * color;
         own = glow;
         around = light.around * color * draw.emissive.w;
     } else if (kind == 0u) {

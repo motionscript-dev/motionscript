@@ -48,7 +48,7 @@ Sphere3D({
 | `on` | `Geometry3D` | what the node around draws | A solid, a sculpted one, a buffer or `Geo.model(…)`. `g.scatter` places it as it would a mesh, and its scale is the surface's, not the copies' |
 | `part` | `string` | all of it | Only a named part of the surface |
 
-A thing stands on its lowest point, its own y pointing away from the surface. `Geo.grass({ height, width, blades, spread, bend })` is a tuft of grass, 12 blades unless you say. Make its fill white and give the scatter `colors`, which are laid over the fill.
+A thing stands on its lowest point, its own y pointing away from the surface. `Geo.grass({ height, width, blades, spread, bend })` is a tuft of grass, 12 blades unless you say. Make its fill white and give the scatter `colors`, which are laid over the fill. For grass, leaves and petals that light up with the sun behind them, add `material: { subsurface: { color: '#d8f06a', radius: 0.002 } }`; a sheet of your own also needs `faces: 'both'` there.
 
 ## How many
 
