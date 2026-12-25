@@ -3,6 +3,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { DOCUMENT_FORMAT_VERSION } from '@motionscript/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { probeEnvironment } from '@motionscript/server/doctor';
 import { main } from '../cli.js';
@@ -98,6 +99,8 @@ describe('motionscript', () => {
     it('starts a project and finds nothing wrong with it', async () => {
         const made = await run(['init', path.join(root, 'demo'), '--name', 'Demo', '--size', 'short']);
         expect(made.code).toBe(0);
+        // An older one is told that its 3D lights have a new scale.
+        expect(JSON.parse(fs.readFileSync(path.join(root, 'demo', 'video.json'), 'utf8')).formatVersion).toBe(DOCUMENT_FORMAT_VERSION);
         expect(made.json).toMatchObject({ mode: 'document', size: { width: 1080, height: 1920 } });
         const checked = await run(['check', '--cwd', path.join(root, 'demo')]);
         expect(checked).toMatchObject({ code: 0, json: { ok: true, errors: 0 } });
@@ -174,7 +177,7 @@ describe('motionscript', () => {
 
     it('warns of what a 3D stage leaves out, and says what it takes', async () => {
         const doc = {
-            formatVersion: 1, kind: 'project', name: 'Stage', fps: 30, viewport: { width: 640, height: 360 },
+            kind: 'project', name: 'Stage', fps: 30, viewport: { width: 640, height: 360 },
             tracks: [{ id: 's', duration: 1, clip: { kind: 'composition', commands: [], nodes: [
                 { id: '', type: 'canvas2d', parentId: null, layerOrder: 0, props: {} },
                 { id: 'stage', type: 'canvas3d', parentId: null, layerOrder: 1, props: { environment: { type: 'hdri' }, post: [{ type: 'bloom', intensity: 2 }, { type: 'vignette' }] } },

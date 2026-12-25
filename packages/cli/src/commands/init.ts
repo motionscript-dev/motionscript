@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { DOCUMENT_FORMAT_VERSION } from '@motionscript/core';
 import { numberFlag, parseSize } from '../args.js';
 import { scaffoldComponent } from '../components.js';
 import type { Context } from '../context.js';
@@ -21,7 +22,7 @@ export function starterDocument(options: { name: string; width: number; height: 
         ? { text: name, variant: 'title', opacity: 0 }
         : { text: name, fontSize: Math.round(Math.min(width, height) / 10), fill: '#ffffff', opacity: 0 };
     return {
-        formatVersion: 1,
+        formatVersion: DOCUMENT_FORMAT_VERSION,
         kind: 'project',
         name,
         fps,
