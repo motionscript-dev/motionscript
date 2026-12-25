@@ -1,4 +1,4 @@
-import { Canvas3D, Post } from '@motionscript/sdk';
+import { Canvas3D } from '@motionscript/sdk';
 import { RealProduct } from '@/components/realism-product';
 import { easeInOut, el, scene, variableTo } from '../doc';
 import { holdTail } from './_lib';
@@ -10,7 +10,7 @@ export default scene((stage) => {
     stage.add(el(Canvas3D, {
         width: 960, height: 540, orbit: '=[orbit]', elevation: 17, distance: 13, fov: 33, target: [0.3, 0.9, 0],
         shadows: 'high',
-        post: [Post.ssao({ radius: 0.35, intensity: 1 })],
+        indirect: true,
         children: [el(RealProduct, {})],
     }));
 }, [() => variableTo('orbit', 84, 1.4, easeInOut('quad')), holdTail(1.4)]);

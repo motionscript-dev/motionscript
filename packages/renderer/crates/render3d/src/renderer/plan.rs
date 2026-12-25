@@ -4,8 +4,7 @@ use super::*;
 use crate::scene::AirDesc;
 
 pub(super) struct Plan<'a> {
-    /// What the opaque scene's occlusion darkens.
-    pub(super) occlusion: Option<Occlusion>,
+    pub(super) indirect: Option<Indirect>,
     /// Screen-space reflections: reach, thickness, strength.
     pub(super) ssr: Option<[f32; 3]>,
     pub(super) mirror: Option<Mirror>,
@@ -18,7 +17,7 @@ pub(super) struct Plan<'a> {
     pub(super) effects: bool,
     /// Something reads the depth the finished scene leaves.
     pub(super) late_depth: bool,
-    /// The opaque scene's depth and normals come first.
+    /// The opaque scene's distances come first.
     pub(super) prepass: bool,
     pub(super) shadows: bool,
     /// A soft box is among the lights.
@@ -26,7 +25,6 @@ pub(super) struct Plan<'a> {
     /// Some of the colour is a display colour already, and there is a tone curve to keep off it.
     pub(super) marks: bool,
     /// Where the layers array holds each picture. A pass draws into a later layer than any it reads.
-    pub(super) indirect: Option<u32>,
     pub(super) mirrored: Option<u32>,
     pub(super) capture: Option<u32>,
     pub(super) layers: u32,
@@ -34,14 +32,7 @@ pub(super) struct Plan<'a> {
 
 impl<'a> Plan<'a> {
     pub(super) fn new(settings: &'a Settings, draws: &Draws, mirror: Option<Mirror>, programs: &Programs3D, sampled: bool, areas: bool, span: Option<f32>, eye: &Eye, looks: f32, (w, h): (u32, u32)) -> Plan<'a> {
-        let occlusion = settings.post.iter().find_map(|p| match p {
-            PostDesc::Ssao { radius, intensity } if !(*radius <= 0.0) && *intensity > 0.0 && mip_levels(w, h) > 1 => {
-                // A twentieth of what the picture is high where the camera looks.
-                let high = 2.0 / eye.proj.y_axis.y.abs() * if eye.ortho { 1.0 } else { looks };
-                Some(Occlusion { radius: if radius.is_nan() { high * 0.05 } else { *radius }, intensity: *intensity })
-            }
-            _ => None,
-        });
+        let indirect = settings.indirect.as_ref().and_then(|asked| Indirect::new(asked, eye, looks, (w, h)));
         let ssr = settings.post.iter().find_map(|p| match p {
             PostDesc::Ssr { strength, reach, thickness } if *strength > 0.0 => {
                 let reach = if reach.is_nan() { span.unwrap_or(looks) } else { *reach };
@@ -63,7 +54,7 @@ impl<'a> Plan<'a> {
                     late_depth |= program.is_some_and(|p| p.uses(user_programs::USES_DEPTH));
                 }
                 PostDesc::Bloom { .. } => effects = true,
-                PostDesc::Ssao { .. } | PostDesc::Ssr { .. } | PostDesc::Outline { .. } => {}
+                PostDesc::Ssr { .. } | PostDesc::Outline { .. } => {}
             }
         }
         let captures = ssr.is_some() || draws.uses & user_programs::USES_COLOR != 0 || draws.refracts();
@@ -74,9 +65,9 @@ impl<'a> Plan<'a> {
                 layers - 1
             })
         };
-        let (indirect, mirrored, capture) = (layer(occlusion.is_some()), layer(mirror.is_some()), layer(captures));
+        let (mirrored, capture) = (layer(mirror.is_some()), layer(captures));
         Plan {
-            occlusion,
+            indirect,
             ssr,
             mirror,
             air,
@@ -84,11 +75,10 @@ impl<'a> Plan<'a> {
             through: blur.is_some() && draws.items().any(|it| it.through),
             effects,
             late_depth,
-            prepass: occlusion.is_some() || ssr.is_some() || draws.uses & user_programs::USES_DEPTH != 0,
+            prepass: ssr.is_some() || draws.uses & user_programs::USES_DEPTH != 0,
             shadows: settings.shadows,
             areas,
             marks: settings.tone as u32 != 0 && draws.marked(settings.fog > 0),
-            indirect,
             mirrored,
             capture,
             layers,
@@ -100,7 +90,8 @@ impl<'a> Plan<'a> {
         [
             (self.marks, does::MARKS),
             (!self.marks, does::PLAIN),
-            (self.occlusion.is_some() || self.prepass && self.ssr.is_none(), does::OCCLUSION),
+            (self.indirect.is_some(), does::INDIRECT),
+            (self.indirect.is_some_and(|i| i.bounce > 0.0), does::BOUNCE),
             (self.ssr.is_some(), does::REFLECTIONS),
             (background, does::BACKGROUND),
             (self.shadows, does::SHADOWS),
@@ -116,7 +107,7 @@ impl<'a> Plan<'a> {
     /// `FrameU.places`.
     pub(super) fn places(&self, studio: usize) -> [f32; 4] {
         let at = |l: Option<u32>| l.map_or(-1.0, |l| l as f32);
-        [at(self.indirect), at(self.mirrored), at(self.capture), studio as f32]
+        [-1.0, at(self.mirrored), at(self.capture), studio as f32]
     }
 }
 

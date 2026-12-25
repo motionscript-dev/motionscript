@@ -83,7 +83,7 @@ fn seen_vertex(v: VsIn) -> VsOut {
         if (has(F_SIZE_ATTENUATION) && frame.camera.w < 0.5) {
             size = size * (frame.viewport.y * 0.5) / -mv.z;
         }
-        out.clip = vec4<f32>(out.clip.xy + v.uv * size * 2.0 * frame.viewport.zw * out.clip.w, out.clip.zw);
+        out.clip = vec4<f32>(out.clip.xy + v.uv * size * 2.0 * frame.viewport.zw * frame.wide.zw * out.clip.w, out.clip.zw);
     }
     out.world_pos = world.xyz;
     var n = mat3x3<f32>(v.n0.xyz, v.n1.xyz, v.n2.xyz) * normal;

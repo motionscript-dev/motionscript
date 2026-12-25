@@ -1,26 +1,61 @@
 // ─── Indirect light ─────────────────────────────────────────────────────────
 
 struct Indirect {
-    // light bounced off the scene nearby
+    // light bounced off the scene nearby, as a white matt surface sends it back
     bounce: vec3<f32>,
     // how much of the environment the surface sees
     visibility: f32,
 };
 
-// What the indirect layer (indirect.wgsl) says of this pixel.
-fn indirect_light(pixel: vec2<f32>) -> Indirect {
-    if (frame.places.x < 0.0 || !has(F_INDIRECT)) {
+// Packs a point of the wide view (`prepass.wgsl`): its view normal, octahedral, and its distance in two halves, which half floats
+// have too few digits for in one.
+fn packed_shape(n: vec3<f32>, distance: f32) -> vec4<f32> {
+    let p = n.xy / (abs(n.x) + abs(n.y) + abs(n.z));
+    let folded = (1.0 - abs(p.yx)) * select(vec2<f32>(-1.0), vec2<f32>(1.0), p >= vec2<f32>(0.0));
+    let d = clamp(distance, 1e-6, WIDE_FAR);
+    let step = exp2(floor(log2(d)) - 9.0);
+    let coarse = floor(d / step) * step;
+    return vec4<f32>(select(folded, p, n.z >= 0.0), coarse, d - coarse);
+}
+
+// Past all the wide view holds.
+const WIDE_FAR: f32 = 60000.0;
+
+// What the wide view (indirect.wgsl) says of the point at `pixel`, `distance` along the view: its four nearest texels, by how near
+// each lies to the plane through the point. `normal` is in view space.
+fn indirect_light(pixel: vec2<f32>, distance: f32, normal: vec3<f32>) -> Indirect {
+    if (frame.wide.x < 0.0) {
         return Indirect(vec3<f32>(0.0), 1.0);
     }
-    let c = textureLoad(layers, vec2<i32>(pixel), i32(frame.places.x), 0);
+    let at = pixel * 0.5 + frame.wide.x;
+    let corner = floor(at - 0.5) + 1.0;
+    let texel = 1.0 / vec2<f32>(textureDimensions(wide_tex));
+    let there = textureGather(2, wide_tex, lin_sampler, corner * texel, 0);
+    let flat_view = frame.camera.w > 0.5;
+    // How far each texel's point is off the plane, as many times as two texels are wide there.
+    let x = (vec4<f32>(-0.5, 0.5, 0.5, -0.5) + corner.x) * frame.wide_rays.x + frame.wide_rays.z;
+    let y = (vec4<f32>(0.5, 0.5, -0.5, -0.5) + corner.y) * frame.wide_rays.y + frame.wide_rays.w;
+    let plane = dot(vec3<f32>((at * frame.wide_rays.xy + frame.wide_rays.zw) * select(distance, 1.0, flat_view), -distance), normal);
+    let off = select(there, vec4<f32>(1.0), flat_view) * (x * normal.x + y * normal.y) - there * normal.z - plane;
+    let near = max(1.0 - abs(off) / (2.0 * abs(frame.wide_rays.y) * select(distance, 1.0, flat_view) + 1e-3 * distance), vec4<f32>(0.0));
+    let part = at + 0.5 - corner;
+    let share = vec4<f32>(1.0 - part.x, part.x, part.x, 1.0 - part.x) * vec4<f32>(part.y, part.y, 1.0 - part.y, 1.0 - part.y);
+    // All of them alike where none is near. Then one look between the four, as far to each as it counts.
+    let w = share * (near + 1e-3);
+    let to = vec2<f32>(w.y + w.z, w.x + w.y) / dot(w, vec4<f32>(1.0));
+    var c = textureSampleLevel(wide_tex, lin_sampler, (corner - 0.5 + to) * texel, 2, 0.0);
+    if (!has(F_INDIRECT)) {
+        // Not in the wide view itself, it goes by what it lies on.
+        c = mix(vec4<f32>(0.0, 0.0, 0.0, 1.0), c, smoothstep(0.0, 0.05, dot(share, near)));
+    }
     return Indirect(c.rgb, c.a);
 }
 
 // What a surface reflects of its surroundings: the scene where `reflection` (premultiplied) found it, and the
-// environment `env` in the rest, as far as nothing hides it (`visibility`). Every source of indirect specular light
-// joins here, added up, so none can take away light another never gave.
-fn specular_surroundings(env: vec3<f32>, reflection: vec4<f32>, visibility: f32) -> vec3<f32> {
-    return reflection.rgb + env * ((1.0 - reflection.a) * visibility);
+// environment `env` in the rest, as far as nothing hides it (`visibility`). What hides it is lit as `bounce` says. Every
+// source of indirect specular light joins here, added up, so none can take away light another never gave.
+fn specular_surroundings(env: vec3<f32>, reflection: vec4<f32>, visibility: f32, bounce: vec3<f32>) -> vec3<f32> {
+    return reflection.rgb + (env * visibility + bounce * (1.0 - visibility)) * (1.0 - reflection.a);
 }
 
 // computeSpecularOcclusion: how much of a reflection the same visibility leaves.

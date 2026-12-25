@@ -25,14 +25,23 @@ pub(super) struct Layers {
     blits: Vec<Vec<wgpu::BindGroup>>,
 }
 
-/// The opaque scene's view distance, and its view normal where occlusion reads it.
+/// The opaque scene's view distance.
 pub(super) struct Prepass {
     w: u32,
     h: u32,
-    pub(super) normal: wgpu::TextureView,
     pub(super) distance: wgpu::TextureView,
     pub(super) depth: wgpu::TextureView,
-    textures: [wgpu::Texture; 3],
+    textures: [wgpu::Texture; 2],
+}
+
+/// The wide view (`Indirect`): what is there, the light it sends and then what light reaches it, and what is found on the way.
+pub(super) struct Wide {
+    size: (u32, u32),
+    pub(super) layers: [wgpu::TextureView; 3],
+    /// All of them, as the meshes read them.
+    pub(super) view: wgpu::TextureView,
+    pub(super) depth: wgpu::TextureView,
+    textures: [wgpu::Texture; 2],
 }
 
 /// The distances a lens blur goes by, where they are not the ones all else reads.
@@ -76,6 +85,12 @@ impl Prepass {
     }
 }
 
+impl Wide {
+    pub(super) fn destroy(&self) {
+        self.textures.iter().for_each(wgpu::Texture::destroy);
+    }
+}
+
 impl Seen {
     pub(super) fn destroy(&self) {
         self.texture.destroy();
@@ -91,7 +106,24 @@ impl Pictures {
 const DRAWN: wgpu::TextureUsages = wgpu::TextureUsages::RENDER_ATTACHMENT;
 const READ: wgpu::TextureUsages = wgpu::TextureUsages::RENDER_ATTACHMENT.union(wgpu::TextureUsages::TEXTURE_BINDING);
 
+/// How large a texture is, with its samples, layers and mips.
+fn bytes(t: &wgpu::Texture) -> u64 {
+    let texel = t.format().block_copy_size(None).or(t.format().block_copy_size(Some(wgpu::TextureAspect::DepthOnly))).unwrap_or(4) as u64;
+    (0..t.mip_level_count()).map(|m| (t.width() >> m).max(1) as u64 * (t.height() >> m).max(1) as u64).sum::<u64>() * t.depth_or_array_layers() as u64 * t.sample_count() as u64 * texel
+}
+
 impl Renderer3D {
+    /// What the images a frame is drawn into take.
+    pub fn target_bytes(&self) -> u64 {
+        let scene = self.target.iter().flat_map(|t| &t.textures);
+        let early = self.prepass.iter().flat_map(|t| &t.textures).chain(self.wide.iter().flat_map(|t| &t.textures));
+        let rest = self.pictures.iter().flat_map(|t| &t.textures).chain(self.seen.iter().map(|t| &t.texture));
+        let arrays = self.layers.iter().map(|t| &t.texture).chain(self.shadow_maps.iter().map(|t| &t.texture));
+        let glow = self.bloom.iter().flatten().flat_map(|(a, _, b, _)| [a, b]);
+        let ids = self.ids.iter().flat_map(|t| &t.textures);
+        scene.chain(early).chain(rest).chain(arrays).chain(glow).chain(ids).map(bytes).sum()
+    }
+
     fn image(&self, label: &str, (w, h): (u32, u32), samples: u32, format: wgpu::TextureFormat, usage: wgpu::TextureUsages) -> wgpu::Texture {
         self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some(label),
@@ -122,11 +154,30 @@ impl Renderer3D {
             return;
         }
         self.prepass.take().iter().for_each(Prepass::destroy);
-        let normal = self.image("r3d-normal", (w, h), 1, NORMAL_FORMAT, READ);
         let distance = self.image("r3d-distance", (w, h), 1, DISTANCE_FORMAT, READ);
         let depth = self.image("r3d-prepass-depth", (w, h), 1, DEPTH_FORMAT, DRAWN);
         let view = |t: &wgpu::Texture| t.create_view(&Default::default());
-        self.prepass = Some(Prepass { w, h, normal: view(&normal), distance: view(&distance), depth: view(&depth), textures: [normal, distance, depth] });
+        self.prepass = Some(Prepass { w, h, distance: view(&distance), depth: view(&depth), textures: [distance, depth] });
+    }
+
+    pub(super) fn ensure_wide(&mut self, size: (u32, u32)) {
+        if self.wide.as_ref().is_some_and(|t| t.size == size) {
+            return;
+        }
+        self.wide.take().iter().for_each(Wide::destroy);
+        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("r3d-wide"),
+            size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 3 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: HDR_FORMAT,
+            usage: READ,
+            view_formats: &[],
+        });
+        let depth = self.image("r3d-wide-depth", size, 1, DEPTH_FORMAT, DRAWN);
+        let layer = |i| texture.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2), base_array_layer: i, array_layer_count: Some(1), ..Default::default() });
+        self.wide = Some(Wide { size, layers: [0, 1, 2].map(layer), view: texture.create_view(&Default::default()), depth: depth.create_view(&Default::default()), textures: [texture, depth] });
     }
 
     pub(super) fn ensure_seen(&mut self, w: u32, h: u32) {

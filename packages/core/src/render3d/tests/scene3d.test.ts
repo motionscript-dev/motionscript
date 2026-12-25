@@ -146,9 +146,9 @@ describe('Scene3D', () => {
     it('post() appends passes in order', () => {
         const scene = new Scene3D()
             .post({ type: 'bloom', strength: 0.4 })
-            .post([{ type: 'ssao' }, { type: 'bloom' }]);
+            .post([{ type: 'ssr' }, { type: 'bloom' }]);
 
-        expect(scene.postEffects().map((e) => e.type)).toEqual(['bloom', 'ssao', 'bloom']);
+        expect(scene.postEffects().map((e) => e.type)).toEqual(['bloom', 'ssr', 'bloom']);
     });
 
     it('isEmpty is true until something drawable is recorded', () => {

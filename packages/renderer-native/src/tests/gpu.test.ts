@@ -166,7 +166,7 @@ describe.skipIf(!adapter)("NativeRenderer under the page's WgpuBackend", () => {
     it("reports its adapter and stats like the WASM renderer", () => {
         const r = NativeRenderer.create(8, 8);
         expect(r.adapter_info()).not.toBe("");
-        expect(r.stats().length).toBe(24);
+        expect(r.stats().length).toBe(25);
         expect(r.effect_names()).toContain("blur");
         r.free();
         expect(() => r.stats()).toThrow(/freed/);
@@ -216,7 +216,8 @@ describe.skipIf(!adapter)("a 3D scene through a camera that is not its document'
         .environment(Env.shader("fn sky(dir: vec3f) -> vec3f { return mix(vec3f(0.5, 0.35, 0.2), vec3f(0.1, 0.3, 0.8), smoothstep(-0.4, 0.8, dir.y)) + 0.15 * dir.x; }", { background: true }))
         .fog(Fog.volume("fn medium(in: VolumeIn) -> Medium { var m = new_medium(in); m.density = 0.05 * exp(-max(in.world.y, 0.0)); m.albedo = vec3f(0.9); return m; }", { reach: 20 }))
         .shadows(true)
-        .post([Post.ssao({ radius: 0.6 }), Post.ssr()])
+        .indirect({ reach: 0.6 })
+        .post(Post.ssr())
         .light({ type: "sun", intensity: 0.64, ...sunAt([3, 5, 2]), shadow: true })
         .draw(new Graphics3D()
             .plane({ width: 12, height: 12, rotation: [-90, 0, 0], position: [0, -0.7, 0], fill: "#8a8f96", roughness: 0.3 })
@@ -325,18 +326,18 @@ describe.skipIf(!adapter)("light a 3D surface gets from the scene around it", ()
 
     it("keeps what a mirror or a traced reflection shows out of the occlusion", { timeout: 60_000 }, async () => {
         const one = canvas();
-        const corner = (post: unknown[], mirror?: number) => new Scene3D()
+        const corner = (indirect: boolean, post: unknown[], mirror?: number) => new Scene3D()
             .camera({ type: "perspective", position: [0, 1.6, 6], target: [0, 0.4, 0], fov: 40 })
             .environment(Env.shader("fn sky(dir: vec3f) -> vec3f { return vec3f(1.2); }"))
             .tone({ mapping: "none" })
+            .indirect(indirect && { reach: 0.8, bounce: 0 })
             .post(post as never)
             .draw(new Graphics3D()
                 .plane({ width: 12, height: 12, rotation: [-90, 0, 0], material: Mat.lit({ fill: "#808080", metalness: 1, roughness: 0.15, mirror: mirror === undefined ? undefined : { amount: mirror } }) })
                 .box({ width: 1.6, height: 1.6, depth: 1.6, position: [0, 0.8, 0], material: Mat.lit({ fill: "#ff7a1a", roughness: 1 }) }));
-        const ssao = Post.ssao({ radius: 0.8 });
         for (const [name, post, mirror] of [["ssr", [Post.ssr()], undefined], ["mirror", [], 1]] as const) {
-            const open = await one.draw(corner([...post], mirror));
-            const occluded = await one.draw(corner([ssao, ...post], mirror));
+            const open = await one.draw(corner(false, [...post], mirror));
+            const occluded = await one.draw(corner(true, [...post], mirror));
             let least = 1;
             // The floor in front of the box, from where they touch.
             for (let y = 103; y < 150; y++) for (let x = 100; x < 156; x++) {

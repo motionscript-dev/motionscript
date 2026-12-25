@@ -227,8 +227,8 @@ describe('Canvas3D render settings', () => {
 
     it('records a single post pass or a chain, in order', () => {
         expect(scene({ post: { type: 'bloom' } }).postEffects().map((e) => e.type)).toEqual(['bloom']);
-        expect(scene({ post: [{ type: 'ssao' }, { type: 'bloom' }] }).postEffects().map((e) => e.type))
-            .toEqual(['ssao', 'bloom']);
+        expect(scene({ post: [{ type: 'ssr' }, { type: 'bloom' }] }).postEffects().map((e) => e.type))
+            .toEqual(['ssr', 'bloom']);
         expect(warn).not.toHaveBeenCalled();
     });
 

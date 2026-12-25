@@ -76,7 +76,7 @@ function sideBySide(shown: Array<"left" | "right">): CompositionDocument {
     return comp(
         [
             node("bg3", "rect", { width: "fill", height: "fill", fill: "#181018" }),
-            ...canvas("left", -24, { post: [Post.ssao(), Post.bloom({ strength: 0.6 })] }, { fill: "#ffffff", material: { glass: { thickness: 0 } }, roughness: 0.1 }),
+            ...canvas("left", -24, { indirect: true, post: Post.bloom({ strength: 0.6 }) }, { fill: "#ffffff", material: { glass: { thickness: 0 } }, roughness: 0.1 }),
             ...canvas("right", 24, { tone: "none" }, { fill: "#ff8800" }),
         ] as never,
         [],

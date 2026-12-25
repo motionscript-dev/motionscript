@@ -134,7 +134,7 @@ impl Renderer3D {
     }
 
     /// A frame group: its uniforms, and the images its passes read.
-    pub(super) fn frame_group_for(&self, buf: &wgpu::Buffer, shadow: &wgpu::TextureView, layers: &wgpu::TextureView, depth: &wgpu::TextureView, sky: &wgpu::TextureView) -> wgpu::BindGroup {
+    pub(super) fn frame_group_for(&self, buf: &wgpu::Buffer, shadow: &wgpu::TextureView, layers: &wgpu::TextureView, depth: &wgpu::TextureView, sky: &wgpu::TextureView, wide: &wgpu::TextureView) -> wgpu::BindGroup {
         let sh = &self.shared;
         let view = |binding, v| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(v) };
         self.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -151,6 +151,7 @@ impl Renderer3D {
                 view(7, depth),
                 view(8, sky),
                 wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::Sampler(&sh.sky_sampler) },
+                view(10, wide),
             ],
         })
     }

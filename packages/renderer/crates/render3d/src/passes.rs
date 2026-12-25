@@ -46,7 +46,7 @@ pub fn layout(device: &wgpu::Device, label: &str, slots: &[Option<Slot>]) -> wgp
 }
 
 /// A pipeline that draws `entry` over the whole of a target.
-pub fn fullscreen(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, module: &wgpu::ShaderModule, entry: &str, format: wgpu::TextureFormat, blend: Option<wgpu::BlendState>) -> wgpu::RenderPipeline {
+pub fn fullscreen(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, module: &wgpu::ShaderModule, entry: &str, format: wgpu::TextureFormat, blend: Option<wgpu::BlendState>, constants: &[(&str, f64)]) -> wgpu::RenderPipeline {
     let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some(entry), bind_group_layouts: &[Some(layout)], immediate_size: 0 });
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(entry),
@@ -58,7 +58,7 @@ pub fn fullscreen(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, module:
         fragment: Some(wgpu::FragmentState {
             module,
             entry_point: Some(entry),
-            compilation_options: Default::default(),
+            compilation_options: wgpu::PipelineCompilationOptions { constants, ..Default::default() },
             targets: &[Some(wgpu::ColorTargetState { format, blend, write_mask: wgpu::ColorWrites::ALL })],
         }),
         multiview_mask: None,
@@ -77,7 +77,7 @@ pub fn cover(device: &wgpu::Device, enc: &mut Recorder, label: &str, target: &wg
 
 /// [`cover`], over a part of the target (x, y, width, height).
 #[allow(clippy::too_many_arguments)]
-fn cover_area(device: &wgpu::Device, enc: &mut Recorder, label: &str, target: &wgpu::TextureView, keep: bool, layout: &wgpu::BindGroupLayout, pipeline: &wgpu::RenderPipeline, bindings: &[(u32, wgpu::BindingResource)], area: Option<[u32; 4]>) {
+pub fn cover_area(device: &wgpu::Device, enc: &mut Recorder, label: &str, target: &wgpu::TextureView, keep: bool, layout: &wgpu::BindGroupLayout, pipeline: &wgpu::RenderPipeline, bindings: &[(u32, wgpu::BindingResource)], area: Option<[u32; 4]>) {
     let entries: Vec<_> = bindings.iter().map(|(binding, resource)| wgpu::BindGroupEntry { binding: *binding, resource: resource.clone() }).collect();
     let group = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(label), layout, entries: &entries });
     let mut pass = enc.over(label, target, keep);
@@ -208,7 +208,7 @@ impl Passes {
             }
         };
         let l = layout(device, entry, &slots);
-        let p = fullscreen(device, &l, module, entry, format, blend);
+        let p = fullscreen(device, &l, module, entry, format, blend, &[]);
         (l, p)
     }
 

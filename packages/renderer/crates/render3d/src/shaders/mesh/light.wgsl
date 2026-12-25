@@ -56,25 +56,77 @@ fn luminance(c: vec3<f32>) -> f32 {
     return dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
 }
 
+struct MattLight {
+    direct: vec3<f32>,
+    around: vec3<f32>,
+    // how bright it all is without a shadow
+    open: f32,
+};
+
+// What a white matt surface at `p` sends back: of the lights, and of what comes from all around it. For light that comes back
+// off it, so with as little of each shadow as tells what is in it.
+fn matt_light(p: vec3<f32>, n: vec3<f32>, shadows_on: bool) -> MattLight {
+    let env = env_diffuse(n);
+    var direct = vec3<f32>(0.0);
+    var around = frame.ambient.rgb * RECIPROCAL_PI + env;
+    var open = luminance(around);
+    var gone = vec3<f32>(0.0);
+    let count = u32(frame.tone.w);
+    for (var i = 0u; i < count + u32(max(frame.places.w, 0.0)); i = i + 1u) {
+        let light = frame.lights[i];
+        if (i < count && light.info.x == 1.0) {
+            let own = mix(light.ground.rgb, light.color.rgb, 0.5 * dot(n, light.position.xyz) + 0.5) * RECIPROCAL_PI;
+            around = around + own;
+            open = open + luminance(own);
+            continue;
+        }
+        // Past the lights, a studio's panels, which are in the environment.
+        var incident = Incident(light.position.xyz, light.color.rgb * PI);
+        if (i < count) {
+            incident = incident_light(light, p);
+        }
+        let own = incident.color * (saturate(dot(n, incident.direction)) * RECIPROCAL_PI);
+        var lit = 1.0;
+        let slot = i32(light.info.y);
+        if (SHADOWS && shadows_on && slot >= 0 && any(own > vec3<f32>(0.0))) {
+            lit = rough_shadow(slot, p, n);
+        }
+        if (i < count) {
+            direct = direct + own * lit;
+            open = open + luminance(own);
+        } else {
+            gone = gone + own * (1.0 - lit);
+        }
+    }
+    return MattLight(direct, max(around - gone, around * 0.1), open);
+}
+
 // What is left of the light on level ground at `p`, as a share of all there would be.
-fn ground_light(p: vec3<f32>, n: vec3<f32>, pixel: vec2<f32>) -> f32 {
+fn ground_light(p: vec3<f32>, n: vec3<f32>, pixel: vec2<f32>, indirect: Indirect) -> f32 {
     var all = luminance(frame.ambient.rgb) * RECIPROCAL_PI + luminance(env_diffuse(n));
     var here = all - luminance(studio_shade(p, n, pixel, false, true));
     here = max(here, all * 0.1);
     for (var i = 0u; i < u32(frame.tone.w); i = i + 1u) {
         let light = frame.lights[i];
+        if (light.info.x == 1.0) {
+            let own = luminance(mix(light.ground.rgb, light.color.rgb, 0.5 * dot(n, light.position.xyz) + 0.5)) * RECIPROCAL_PI;
+            all = all + own;
+            here = here + own;
+        }
+    }
+    here = here * indirect.visibility + luminance(indirect.bounce);
+    for (var i = 0u; i < u32(frame.tone.w); i = i + 1u) {
+        let light = frame.lights[i];
         let kind = u32(light.info.x);
-        var own = 0.0;
-        var seen = 1.0;
         if (kind == 1u) {
-            own = luminance(mix(light.ground.rgb, light.color.rgb, 0.5 * dot(n, light.position.xyz) + 0.5)) * RECIPROCAL_PI;
-        } else {
-            let incident = incident_light(light, p);
-            own = luminance(incident.color) * saturate(dot(n, incident.direction)) * RECIPROCAL_PI;
-            let slot = i32(light.info.y);
-            if (SHADOWS && slot >= 0) {
-                seen = pixel_shadow(slot, p, n, pixel, kind == 5u, own > 0.0);
-            }
+            continue;
+        }
+        let incident = incident_light(light, p);
+        let own = luminance(incident.color) * saturate(dot(n, incident.direction)) * RECIPROCAL_PI;
+        var seen = 1.0;
+        let slot = i32(light.info.y);
+        if (SHADOWS && slot >= 0) {
+            seen = pixel_shadow(slot, p, n, pixel, kind == 5u, own > 0.0);
         }
         all = all + own;
         here = here + own * seen;

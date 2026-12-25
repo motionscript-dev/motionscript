@@ -4,7 +4,7 @@ import * as Corners from "@/components/modules/corners";
 import * as Flow from "@/components/modules/flow";
 import * as Paint from "@/components/modules/paint";
 import * as View3D from "@/components/modules/view3d";
-import type { PostEffect3D, Shadows3D, ToneMapping3D } from "@/render3d/scene-settings";
+import type { Indirect3D, PostEffect3D, Shadows3D, ToneMapping3D } from "@/render3d/scene-settings";
 import type { RectProps } from "@/components/builtins/geometry/geometry";
 import type { Color } from "@/attributes/shape/fill/color/parser";
 import type { StageEnvironment3D } from "@/components/modules/environment3d";
@@ -41,11 +41,13 @@ export interface Canvas3DProps extends RectProps {
     antialias: boolean;
     /** Soft shadows from every light that casts them, at a quality: `"medium"` by default, `"off"` or `false` for none. */
     shadows: Shadows3D;
+    /** What stands near takes from the light all around, so that corners and creases darken, and what comes back off it in its own colour: a switch, or its `strength`, `reach` in metres and `bounce`. Default `false`. */
+    indirect: Indirect3D;
     /** How light brighter than a screen is brought onto one. Default `"neutral"`; `"none"` shows colours as they are written and lit. */
     tone: ToneMapping3D;
     /** In stops: +1 is twice as bright, −1 half. Default 0. */
     exposure: number;
-    /** Passes over the 3D frame in linear HDR, before tone mapping: `Post.bloom`, `Post.ssao`, `Post.shader`, `Post.ssr` (reflections, shaded with the surfaces), and `Post.outline` over the finished picture. Short by design: the 2D `effects` chain already runs over the composited result. */
+    /** Passes over the 3D frame in linear HDR, before tone mapping: `Post.bloom`, `Post.shader`, `Post.ssr` (reflections, shaded with the surfaces), and `Post.outline` over the finished picture. Short by design: the 2D `effects` chain already runs over the composited result. */
     post: PostEffect3D | readonly PostEffect3D[];
     /** Motion blur of everything in the scene, the camera's moves included, on an export that samples each frame (`sampling.samples` > 1): degrees the shutter stays open per frame, centred on it. 180 is a film camera's; 0 (the default) is none. */
     shutter: number;

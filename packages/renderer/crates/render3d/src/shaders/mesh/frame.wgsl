@@ -61,7 +61,7 @@ struct FrameU {
     tone: vec4<f32>,
     // width, height, 1/width, 1/height
     viewport: vec4<f32>,
-    // where `layers` holds the indirect light, the mirror's picture and the opaque scene, -1 when this frame has none;
+    // where `layers` holds the mirror's picture (y) and the opaque scene (z), -1 when this frame has none;
     // w: how many of a studio's panels follow the lights
     places: vec4<f32>,
     // a mirror pass's plane (normal, offset): what is under it is cut
@@ -70,6 +70,11 @@ struct FrameU {
     reflections: vec4<f32>,
     // what is painted under the scene (linear, over the exposure); w = how much of it there is
     under: vec4<f32>,
+    // the wide view (`prepass.wgsl`): how many texels it reaches past the picture to each side, x below 0 where there is
+    // none to read; how large the picture is in it, while it is drawn
+    wide: vec4<f32>,
+    // from its texels to view space at a distance of one: scale, offset
+    wide_rays: vec4<f32>,
     // world to panorama directions, columns
     env_turn: array<vec4<f32>, 3>,
     // its light on matt surfaces (`environment.wgsl`'s `basis`)
@@ -144,7 +149,7 @@ const F_OPACITY: u32 = 1048576u;
 // The pictures are projected from three sides, along the mesh's own axes, or the world's.
 const F_PROJECTED: u32 = 2097152u;
 const F_WORLD: u32 = 4194304u;
-// In the depth and normal pass, so the indirect layer is about this surface.
+// In the wide view.
 const F_INDIRECT: u32 = 8388608u;
 // Blended by its colour alone (subtractive, multiply): not premultiplied.
 const F_STRAIGHT: u32 = 16777216u;
@@ -192,6 +197,8 @@ override CUTS: bool = true;
 @group(0) @binding(7) var depth_tex: texture_2d<f32>;
 @group(0) @binding(8) var sky_tex: texture_2d<f32>;
 @group(0) @binding(9) var sky_sampler: sampler;
+// The wide view at half size: `packed_shape`, then the indirect light there.
+@group(0) @binding(10) var wide_tex: texture_2d_array<f32>;
 @group(1) @binding(0) var<uniform> draw: DrawU;
 @group(2) @binding(0) var map_tex: texture_2d<f32>;
 @group(2) @binding(1) var map_sampler: sampler;

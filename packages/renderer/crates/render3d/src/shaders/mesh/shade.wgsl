@@ -234,7 +234,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
                 direct_diffuse = direct_diffuse + step * color * RECIPROCAL_PI * diffuse.rgb;
             }
         }
-        let indirect = indirect_light(in.clip.xy);
+        let indirect = indirect_light(in.clip.xy, in.fog_depth, view_n);
         let visibility = occlusion * indirect.visibility;
         if (kind == 5u) {
             // The environment has no direction to make bands of, but for a studio's panels.
@@ -280,8 +280,14 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         var specular_seen = 1.0;
         if (visibility < 1.0) {
             specular_seen = specular_visibility(saturate(dot(n, v)), visibility, m.roughness);
+            if (REFLECTIONS) {
+                // A mirror of its own shows what is there, and where it shows nothing, nothing is.
+                specular_seen = mix(specular_seen, 1.0, saturate(draw.layer1.z));
+            }
         }
-        var indirect_specular = specular_surroundings(spec_radiance, reflection, specular_seen) * single + multi * cos_w * specular_seen;
+        // What hides the rest is lit as what lights the surface from there is.
+        let nearby = indirect.bounce / max(1.0 - indirect.visibility, 0.02);
+        var indirect_specular = specular_surroundings(spec_radiance, reflection, specular_seen, nearby) * single + multi * mix(nearby, cos_w, specular_seen);
         var indirect_diffuse = indirect_diffuse_amb + m.diffuse_contribution * (1.0 - total_d) * cos_w;
         // What a sheen leaves of the light for the layers under it.
         var under_sheen = 1.0;
@@ -294,9 +300,11 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             indirect_specular = indirect_specular * under_sheen;
         }
         // @end
-        indirect_diffuse = indirect_diffuse * visibility + indirect.bounce * m.diffuse_contribution;
+        indirect_diffuse = indirect_diffuse * visibility + indirect.bounce * m.diffuse_contribution * (1.0 - total_d) * under_sheen;
         // @maps
-        g_sheen_ambient = g_sheen_ambient * visibility;
+        if (LAYERED && feat(G_SHEEN)) {
+            g_sheen_ambient = g_sheen_ambient * visibility + indirect.bounce * draw.sheen.rgb * ibl_sheen(n, v, draw.sheen.w);
+        }
         // @end
 
         var total_diffuse = direct_diffuse + indirect_diffuse;
@@ -343,7 +351,9 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         if (LAYERED && coat > 0.0) {
             // What the coat sends back is not there for what lies under it.
             let sent = coat * environment_brdf(coat_n, v, vec3<f32>(0.04), 1.0, coat_roughness);
-            outgoing = outgoing * (1.0 - sent) + env_radiance(reflect(-v, coat_n), coat_roughness) * environment * sent + coat_direct * coat;
+            let coat_seen = specular_visibility(saturate(dot(coat_n, v)), visibility, coat_roughness);
+            let mirrored = specular_surroundings(env_radiance(reflect(-v, coat_n), coat_roughness) * environment, vec4<f32>(0.0), coat_seen, nearby);
+            outgoing = outgoing * (1.0 - sent) + mirrored * sent + coat_direct * coat;
         }
         if (alpha_t < 1.0) {
             // With nothing behind, a reflection is light of its own: it covers as much as it is bright.
@@ -357,11 +367,11 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         }
         return finish_raw(normalize(view_n) * 0.5 + 0.5, a);
     } else if (kind == 3u) {
-        if (SHADOWS && draw.pbr.y > 0.5) {
+        if (draw.pbr.y > 0.5) {
             // The ground's: over what is painted under the scene, in the page's own colours.
             // Past all the shadows it is made for (`ground.rs`), so that one cut off there has no edge.
             let edge = smoothstep(vec2<f32>(0.0), vec2<f32>(GROUND_FADE), min(in.uv, 1.0 - in.uv));
-            shadow_mask = mix(1.0, pow(ground_light(in.world_pos, n, in.clip.xy), frame.fog_params.w), edge.x * edge.y);
+            shadow_mask = mix(1.0, pow(ground_light(in.world_pos, n, in.clip.xy, indirect_light(in.clip.xy, in.fog_depth, view_n)), frame.fog_params.w), edge.x * edge.y);
         } else if (frame.tone.z > 0.5 && has(F_RECEIVE_SHADOW)) {
             for (var i = 0u; i < MAX_LIGHTS; i = i + 1u) {
                 if (i >= light_count) {

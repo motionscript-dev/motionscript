@@ -5,6 +5,7 @@ import { Box3D, Model3D } from "@/components/builtins/three/three";
 import { environmentData, environmentToFrame, lerpEnvironment, resolveEnvironment, type EnvironmentEntryValue3D } from "@/components/modules/environment3d";
 import { STUDIO_LAYOUTS } from "@/render3d/studio";
 import { fogToFrame, type FogEntryValue3D } from "@/components/modules/fog3d";
+import { indirectToFrame } from "@/components/modules/indirect3d";
 import { postToFrame } from "@/components/modules/post3d";
 import { parseColor } from '@/attributes/shape/fill/color/parser';
 import { Post } from '@/render3d/builders';
@@ -47,6 +48,20 @@ describe('fog', () => {
         const fog: FogEntryValue3D = { type: 'distance', near: 0, far: 10 };
         expect(fogToFrame(fog, { far: 30, density: 4 }, 0.5)).toMatchObject({ type: 'distance', near: 0, far: 20 });
         expect(fogToFrame({ type: 'none' }, { far: 30 }, 0.5)).toEqual({ type: 'none' });
+    });
+});
+
+describe('indirect light', () => {
+    it('is off unless asked for', () => {
+        expect(scene({}).indirectSettings()).toBeNull();
+        expect(scene({ indirect: true }).indirectSettings()).not.toBeNull();
+        expect(scene({ indirect: { reach: 0.4, bounce: 0 } }).indirectSettings()).toMatchObject({ reach: 0.4, bounce: 0 });
+    });
+
+    it('moves only the fields given, and comes up from nothing', () => {
+        expect(indirectToFrame({ strength: 1, reach: 0.4, bounce: 1 }, { reach: 0.8 }, 0.5)).toEqual({ strength: 1, reach: expect.closeTo(0.6, 9), bounce: 1 });
+        expect(indirectToFrame(false, { strength: 1 }, 0.5)).toMatchObject({ strength: 0.5 });
+        expect(indirectToFrame(true, { bounce: 0 }, 1)).toMatchObject({ bounce: 0 });
     });
 });
 
@@ -141,9 +156,9 @@ describe('post', () => {
     });
 
     it('moves one pass, from the renderer’s own value where it states none', () => {
-        const list: PostEffect3D[] = [{ type: 'bloom' }, { type: 'ssao', intensity: 0.4 }];
-        expect(postToFrame(list, 0, { strength: 1.6, intensity: 9 }, 0.5)).toEqual([{ type: 'bloom', strength: 1.1, threshold: 1, radius: 0.6 }, list[1]]);
-        expect(postToFrame(list, 1, { intensity: 0.8 }, 0.5)).toMatchObject([list[0], { type: 'ssao', intensity: expect.closeTo(0.6, 9) }]);
+        const list: PostEffect3D[] = [{ type: 'bloom' }, { type: 'ssr', strength: 0.4 }];
+        expect(postToFrame(list, 0, { strength: 1.6, reach: 9 }, 0.5)).toEqual([{ type: 'bloom', strength: 1.1, threshold: 1, radius: 0.6 }, list[1]]);
+        expect(postToFrame(list, 1, { strength: 0.8 }, 0.5)).toMatchObject([list[0], { type: 'ssr', strength: expect.closeTo(0.6, 9) }]);
     });
 
     it('records reflections as a pass, and fades them in by their strength', () => {

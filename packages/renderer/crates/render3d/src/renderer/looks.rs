@@ -116,7 +116,7 @@ pub(super) const BACKGROUND: PipeKey = PipeKey {
 pub(super) mod does {
     /// The bits `web/src/r3d/looks.ts` writes, below `PLAIN` and from `UNSHADOWED` on.
     pub const FOG: u32 = 1;
-    pub const OCCLUSION: u32 = 2;
+    pub const INDIRECT: u32 = 2;
     pub const REFLECTIONS: u32 = 4;
     pub const BACKGROUND: u32 = 8;
     pub const SHADOWS: u32 = 16;
@@ -130,6 +130,8 @@ pub(super) mod does {
     /// Lights with a soft box, and without one.
     pub const AREAS: u32 = 1024;
     pub const NO_AREAS: u32 = 2048;
+    /// Indirect light with a bounce.
+    pub const BOUNCE: u32 = 4096;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -224,8 +226,12 @@ impl Ahead {
                 if look.through && on(does::LENS_BLUR) {
                     out.push(Program::Draw(pipe.through()));
                 }
-                if look.prepass && on(does::REFLECTIONS | does::OCCLUSION) {
+                if look.prepass && on(does::REFLECTIONS) {
                     out.push(Program::Draw(PipeKey { into: Into::Prepass, shadows: false, areas: false, ..pipe }));
+                }
+                if look.prepass && on(does::INDIRECT) {
+                    let lit = on(does::BOUNCE);
+                    out.extend(with(pipe).map(|pipe| Program::Draw(pipe.wide(lit))));
                 }
                 if let Some(fades) = mirror.filter(|_| !own) {
                     out.extend(with(pipe).map(|pipe| Program::Draw(PipeKey { cw: true, reflections: fades, cuts: true, ..pipe })));

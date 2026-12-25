@@ -71,15 +71,18 @@ export function boards(...all: { name: string; stored?: number; uv?: boolean; mo
     return readGltf(new TextEncoder().encode(JSON.stringify(file)), {});
 }
 
-/** `size`: how many pixels its square canvas is on a side. */
-export function lab(size = SIZE) {
+/** `size`: how many pixels its square canvas is on a side. `page`: what is painted under the scene. */
+export function lab(size = SIZE, page?: string) {
     const renderer = NativeRenderer.create(size, size);
     const backend = new WgpuBackend();
     backend.attach(renderer, renderer.memory, size, size);
     const ctx = new WgpuRenderContext(size, size, () => ({ width: 0, height: 0 }));
     /** `scene`'s pixels, first row at the top, and what the renderer holds after. `sample`: as one subframe of a sampled frame draws it. */
     const draw = async (scene: Scene3D, pictures: Record<string, Panorama> = {}, model?: unknown, sample?: Subframe): Promise<Uint8Array> => {
-        ctx.execute(() => ctx.draw(new Graphics2D().rect({ width: size, height: size }).fill(scene)));
+        ctx.execute(() => {
+            if (page) ctx.draw(new Graphics2D().rect({ width: size, height: size }).fill(page));
+            ctx.draw(new Graphics2D().rect({ width: size, height: size }).fill(scene));
+        });
         for (const image of (ctx.doc as { images: Array<{ scene3d?: unknown; links3d?: unknown; sample3d?: number[] }> }).images) {
             if (image.scene3d && sample) image.sample3d = [sample.jitterX, sample.jitterY, sample.lensX, sample.lensY, sample.lightX, sample.lightY];
             if (image.scene3d) image.links3d = { ...(image.links3d as object), panorama: (e: EnvironmentData3D) => pictures[String(e.src)] ?? null, model: () => model ?? null };

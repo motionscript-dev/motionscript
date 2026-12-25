@@ -39,8 +39,11 @@ pub(super) enum Into {
     Scene,
     /// The same, with what of it the tone curve leaves alone in a second target.
     Marked,
-    /// View normal and distance, one sample.
+    /// Distance, one sample.
     Prepass,
+    /// The wide view's shapes (`Indirect`), and with the light they send; one sample.
+    Wide,
+    WideLit,
     /// Depth alone, multisampled: of what left none.
     Through,
 }
@@ -66,6 +69,12 @@ fn marks_blend(blend: u8) -> Option<wgpu::BlendState> {
 }
 
 impl PipeKey {
+    /// What draws it in the wide view, where all is opaque.
+    pub(super) fn wide(self, lit: bool) -> PipeKey {
+        let into = if lit { Into::WideLit } else { Into::Wide };
+        PipeKey { into, blend: 0, depth_write: true, reflections: false, shadows: self.shadows && lit, areas: self.areas && lit, layered: self.layered && lit, ..self }
+    }
+
     /// What draws it in the pass of what is seen though it left no depth.
     pub(super) fn through(self) -> PipeKey {
         PipeKey { into: Into::Through, blend: 0, depth_write: true, reflections: false, shadows: false, areas: false, layered: false, ..self }
@@ -98,7 +107,9 @@ impl Shared3D {
         let (entry, targets) = match key.into {
             Into::Scene => ("fs_main", vec![color]),
             Into::Marked => ("fs_marked", vec![color, target(MARKS_FORMAT, marks_blend(key.blend))]),
-            Into::Prepass => ("fs_prepass", vec![target(NORMAL_FORMAT, None), target(DISTANCE_FORMAT, None)]),
+            Into::Prepass => ("fs_prepass", vec![target(DISTANCE_FORMAT, None)]),
+            Into::Wide => ("fs_wide", vec![target(HDR_FORMAT, None)]),
+            Into::WideLit => ("fs_wide_lit", vec![target(HDR_FORMAT, None); 2]),
             Into::Through => ("fs_through", Vec::new()),
         };
         let switches = [("REFLECTIONS", key.reflections), ("SHADOWS", key.shadows), ("AREA", key.areas), ("MAPPED", key.mapped), ("LAYERED", key.layered), ("CUTS", key.cuts)].map(|(name, on)| (format!("{prefix}{name}"), on as u32 as f64));
@@ -131,7 +142,7 @@ impl Shared3D {
                 stencil: Default::default(),
                 bias: wgpu::DepthBiasState { constant: key.bias.0, slope_scale: f32::from_bits(key.bias.1), clamp: 0.0 },
             }),
-            multisample: wgpu::MultisampleState { count: if key.into == Into::Prepass { 1 } else { SAMPLE_COUNT }, mask: !0, alpha_to_coverage_enabled: false },
+            multisample: wgpu::MultisampleState { count: if matches!(key.into, Into::Prepass | Into::Wide | Into::WideLit) { 1 } else { SAMPLE_COUNT }, mask: !0, alpha_to_coverage_enabled: false },
             fragment: Some(wgpu::FragmentState {
                 module,
                 entry_point: Some(&format!("{prefix}{entry}")),

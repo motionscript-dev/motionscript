@@ -37,7 +37,7 @@ function drawnOf(file: ModelFile, parts: Extract<Look3D, { kind: "model" }>["par
 /** `look` in the renderer's words; a model's is its file's, or nothing while there is none. */
 export function encodeLook3D(look: Look3D, file?: ModelFile | null): Uint32Array {
     const w = new Writer();
-    w.u(look.kind === "frame" ? (look.fog ? 1 : 0) | (look.occlusion ? 2 : 0) | (look.reflections ? 4 : 0) | (look.background ? 8 : 0) | (look.shadows ? 16 : look.shadows === false ? 128 : 0) | (look.lensBlur ? 256 : 0) | (look.bloom ? 512 : 0) | (look.softBoxes ? 1024 : look.softBoxes === false ? 2048 : 0) : 0);
+    w.u(look.kind === "frame" ? (look.fog ? 1 : 0) | (look.indirect ? 2 : 0) | (look.reflections ? 4 : 0) | (look.background ? 8 : 0) | (look.shadows ? 16 : look.shadows === false ? 128 : 0) | (look.lensBlur ? 256 : 0) | (look.bloom ? 512 : 0) | (look.softBoxes ? 1024 : look.softBoxes === false ? 2048 : 0) | (look.bounce ? 4096 : 0) : 0);
     const drawn = look.kind === "frame" ? [] : look.kind === "model" ? (file ? drawnOf(file, look.parts) : []) : [look];
     w.u(drawn.length);
     // Nothing is loaded for these, and what is wrong with a material is said where it is drawn.

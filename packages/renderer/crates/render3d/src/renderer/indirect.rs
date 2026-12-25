@@ -1,50 +1,122 @@
-//! The indirect layer: what each opaque point sees of its surroundings, before anything is lit.
+//! Indirect light: the opaque scene at half size and a little past the picture's edges, and what each point of it sees of its
+//! surroundings and is lit by from what stands near, before anything is lit.
 
 use super::*;
-use crate::passes::{Slot, cover, fullscreen, layout, module};
+use crate::passes::{Slot, cover_area, fullscreen, layout, module};
+use crate::scene::IndirectDesc;
 
-/// Its two passes, on one layout.
+/// Its passes, on one layout.
 pub(super) struct IndirectPasses {
     layout: wgpu::BindGroupLayout,
-    occlusion: wgpu::RenderPipeline,
-    upsample: wgpu::RenderPipeline,
+    /// Gathering, and evening out twice, of occlusion alone and with a bounce.
+    pipelines: [[wgpu::RenderPipeline; 3]; 2],
 }
 
+/// How far, by default, what stands near is looked for: a part of what the picture is high where the camera looks.
+const REACH: f32 = 0.2;
+/// How thick things are taken to be, of the reach.
+const THICKNESS: f32 = 0.25;
+/// How far the wide view goes on past the picture's edges, of its height.
+const MARGIN: f32 = 0.08;
+
+/// What a frame's indirect light takes.
 #[derive(Clone, Copy)]
-pub(super) struct Occlusion {
-    pub(super) radius: f32,
-    pub(super) intensity: f32,
+pub(super) struct Indirect {
+    reach: f32,
+    strength: f32,
+    pub(super) bounce: f32,
+    /// The wide view's texels, and how many of them lie past the picture to each side.
+    pub(super) size: (u32, u32),
+    margin: u32,
+}
+
+impl Indirect {
+    /// `looks`: how far off the camera looks.
+    pub(super) fn new(asked: &IndirectDesc, eye: &Eye, looks: f32, (w, h): (u32, u32)) -> Option<Indirect> {
+        if !(asked.strength > 0.0) || asked.reach <= 0.0 {
+            return None;
+        }
+        let high = 2.0 / eye.proj.y_axis.y.abs() * if eye.ortho { 1.0 } else { looks };
+        let margin = (h as f32 * 0.5 * MARGIN).ceil() as u32;
+        Some(Indirect {
+            reach: if asked.reach.is_nan() { high * REACH } else { asked.reach },
+            strength: asked.strength,
+            bounce: asked.bounce.max(0.0),
+            size: (w.div_ceil(2) + 2 * margin, h.div_ceil(2) + 2 * margin),
+            margin,
+        })
+    }
+
+    /// How the picture's projection becomes the wide view's: (scale, offset). A texel is two by two of the picture's pixels.
+    fn onto(&self, w: u32, h: u32) -> (Vec2, Vec2) {
+        let size = Vec2::new(self.size.0 as f32, self.size.1 as f32);
+        let scale = Vec2::new(w as f32, h as f32) / (2.0 * size);
+        let offset = scale + 2.0 * self.margin as f32 / size - 1.0;
+        (scale, Vec2::new(offset.x, -offset.y))
+    }
+
+    /// `frame` as it says where the wide view is, and the one the wide view is drawn with.
+    pub(super) fn frames(&self, frame: &mut FrameU, eye: &Eye, w: u32, h: u32) -> FrameU {
+        let (scale, offset) = self.onto(w, h);
+        let to = Mat4::from_translation(offset.extend(0.0)) * Mat4::from_scale(scale.extend(1.0));
+        let wide = Eye { world: eye.world, view: eye.view, proj: to * eye.proj, ortho: eye.ortho, blur: None };
+        frame.wide_rays = wide.rays(self.size);
+        let margin = self.margin as f32;
+        let drawn = FrameU {
+            proj: mat(wide.proj),
+            places: [-1.0, -1.0, -1.0, frame.places[3]],
+            reflections: [0.0; 4],
+            wide: [-1.0, margin, scale.x, scale.y],
+            ..*frame
+        };
+        frame.wide = [margin, margin, 1.0, 1.0];
+        drawn
+    }
+}
+
+impl Eye {
+    /// From a texel's place in a picture of that size to view space at a distance of one: scale, offset.
+    fn rays(&self, (w, h): (u32, u32)) -> [f32; 4] {
+        let [ox, oy] = self.offset();
+        let (x, y) = (self.proj.x_axis.x, self.proj.y_axis.y);
+        [2.0 / w as f32 / x, -2.0 / h as f32 / y, (ox - 1.0) / x, (oy + 1.0) / y]
+    }
 }
 
 impl Shared3D {
     fn indirect(&self) -> &IndirectPasses {
         self.indirect.get_or_init(|| {
-            let l = layout(&self.device, "r3d-indirect", &[Some(Slot::Uniform), Some(Slot::Texels), Some(Slot::Picture), Some(Slot::Sampler)]);
+            let l = layout(&self.device, "r3d-indirect", &[Some(Slot::Uniform), Some(Slot::Picture), Some(Slot::Picture), Some(Slot::Sampler)]);
             let m = module(&self.device, "r3d-indirect", include_str!("../shaders/indirect.wgsl"));
-            let make = |entry| fullscreen(&self.device, &l, &m, entry, HDR_FORMAT, None);
-            IndirectPasses { occlusion: make("fs_occlusion"), upsample: make("fs_upsample"), layout: l }
+            let make = |entry, constants: &[(&str, f64)]| fullscreen(&self.device, &l, &m, entry, HDR_FORMAT, None, constants);
+            let set = |bounce| [make("fs_gather", &[("BOUNCE", bounce)]), make("fs_even", &[("BOUNCE", bounce)]), make("fs_wider", &[])];
+            IndirectPasses { pipelines: [set(0.0), set(1.0)], layout: l }
         })
     }
 }
 
 impl Renderer3D {
-    /// Fills `layer` from the depth and normal pass.
-    pub(super) fn draw_indirect_layer(&self, encoder: &mut Recorder, layer: u32, eye: &Eye, width: u32, height: u32, o: Occlusion) {
+    /// What reaches each point of the wide view, from its shapes and the light they send.
+    pub(super) fn draw_indirect(&self, encoder: &mut Recorder, frame: &FrameU, o: &Indirect) {
         let passes = self.shared.indirect();
-        let from = self.prepass.as_ref().unwrap();
-        let levels = &self.layers.as_ref().unwrap().levels[layer as usize];
-        let [ox, oy] = eye.offset();
+        let wide = self.wide.as_ref().unwrap();
+        // A sampled frame's samples each look other ways.
+        let [x, y] = if self.sample.active { self.sample.light.map(|l| l * 0.5 + 0.5) } else { [0.0; 2] };
         let u = self.scratch.push(bytemuck::cast_slice(&[
-            [eye.proj.x_axis.x, eye.proj.y_axis.y, if eye.ortho { 1.0 } else { 0.0 }, FAR],
-            [width as f32, height as f32, ox, oy],
-            [o.radius, o.intensity, 0.0, 0.0],
+            frame.wide_rays,
+            [o.size.0 as f32, o.size.1 as f32, frame.camera[3], o.margin as f32],
+            [o.reach, o.reach * THICKNESS, o.strength, o.bounce],
+            [x, y, (x + y).fract(), 0.0],
         ]));
+        // What lies past the picture is looked at, not from: no further than evening out and the picture's own edge reach.
+        let past = o.margin.saturating_sub(5);
+        let area = Some([past, past, o.size.0 - 2 * past, o.size.1 - 2 * past]);
         use wgpu::BindingResource::{Sampler, TextureView};
-        let mut draw = |label, target, pipeline, second| {
-            let bindings = [(0, u.binding()), (1, TextureView(&from.distance)), (2, TextureView(second)), (3, Sampler(&self.shared.passes.linear))];
-            cover(&self.device, encoder, label, target, false, &passes.layout, pipeline, &bindings);
-        };
-        draw("r3d-occlusion", &levels[1], &passes.occlusion, &from.normal);
-        draw("r3d-indirect", &levels[0], &passes.upsample, &levels[1]);
+        let [shape, light, found] = &wide.layers;
+        let [gather, even, wider] = &passes.pipelines[(o.bounce > 0.0) as usize];
+        for (label, pipeline, from, into) in [("r3d-gather", gather, light, found), ("r3d-even", even, found, light), ("r3d-even", wider, light, found)] {
+            let bindings = [(0, u.binding()), (1, TextureView(shape)), (2, TextureView(from)), (3, Sampler(&self.shared.passes.linear))];
+            cover_area(&self.device, encoder, label, into, false, &passes.layout, pipeline, &bindings, area);
+        }
     }
 }

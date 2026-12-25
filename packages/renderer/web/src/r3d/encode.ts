@@ -10,7 +10,7 @@
 
 import {
     partMaterial3D, evaluateParametric, parseColor, solidOf,
-    cameraIssues3D, fitCamera3D, fitLight3D, fogLengths3D, LENS_DEFAULTS, LIGHT_DEFAULTS, lightColor3D, lightIssues3D, NO_DOF, resolveCameraPlacement, sunPlace3D, TWO_LENSES,
+    cameraIssues3D, fitCamera3D, fitLight3D, fogLengths3D, LENS_DEFAULTS, LIGHT_DEFAULTS, lightColor3D, lightIssues3D, NO_PASS, resolveCameraPlacement, sunPlace3D, TWO_LENSES,
     type Lens3D, type LightType3D, type BufferGeometry3D, type CameraData3D, type Color, type EnvironmentData3D, type Geometry3D,
     type LightData3D, type Material3D, type MaterialParts3D, type RenderIssue, type Scene3D, type Solid,
     studioData3D, studioPanel3D, type StudioData3D, type Transform3D,
@@ -25,7 +25,7 @@ import type { SkySun } from "./sun";
 import { colorTexels, gpuSampler, isPicture3D, writePicture, type TextureTable } from "./textures";
 
 export const MAGIC = 0x52334431;
-export const VERSION = 16;
+export const VERSION = 17;
 
 type Vec = { x: number; y: number; z: number };
 type VecIn = Vec | readonly number[] | number | undefined;
@@ -41,7 +41,7 @@ function vec(v: VecIn): Vec {
 const EULER: Record<string, number> = { XYZ: 0, YXZ: 1, ZXY: 2, ZYX: 3, YZX: 4, XZY: 5 };
 const TONE: Record<string, number> = { none: 0, linear: 1, reinhard: 2, cineon: 3, aces: 4, agx: 5, neutral: 6 };
 const BUFFER = 9, EDGES = 14, WIREFRAME = 15, REF = 16, GPU = 17;
-const POST_TYPES: ReadonlySet<string> = new Set(["shader", "bloom", "ssao", "outline", "ssr"]);
+const POST_TYPES: ReadonlySet<string> = new Set(["shader", "bloom", "outline", "ssr"]);
 const LIGHT: Record<LightType3D, number> = { ambient: 0, sky: 1, sun: 2, lamp: 3, spot: 4, softBox: 5 };
 
 /** What a scene recorded that this encoder or the renderer does not draw yet. */
@@ -681,13 +681,16 @@ export function encodeScene3D(
         } else writeStudio(w, studioData3D(of.studio));
     }
     // v14: something to stand on. Under all there is: what the renderer sees, unless that moves.
-    const ground = scene.groundLevel();
+    const ground = scene.groundLevel(), indirect = scene.indirectSettings();
     w.u(ground === null ? 0 : 1);
     if (ground !== null) {
-        const rest = ground === "auto" && shadows?.enabled === true ? scene.atRest() : null;
+        const rest = ground === "auto" && (shadows?.enabled === true || indirect) ? scene.atRest() : null;
         const there = (g: Geometry3D) => { const found = resolved(g); return found === NOTHING ? null : found; };
         w.f(ground !== "auto" ? ground : rest ? Math.min(lowestAtRest(rest, { geometry: there, model: (src) => host?.model?.(src) ?? null }) ?? 0, 0) : undefined);
     }
+    // v17: indirect light.
+    w.u(indirect ? 1 : 0);
+    if (indirect) for (const v of [indirect.reach, indirect.strength, indirect.bounce]) w.f(v);
     // v5: volumetric fog, post.
     w.u(fog?.shader ? 1 : 0);
     if (fog?.shader) {
@@ -698,7 +701,8 @@ export function encodeScene3D(
     // A stored pass of a type this renderer has no code for would otherwise leave the count and the words disagreeing.
     const post = scene.postEffects().filter((p) => {
         if (POST_TYPES.has(p.type)) return true;
-        if ((p as { type?: string }).type === "dof") report.issues?.push({ kind: "data", feature: "3d:post:dof", message: NO_DOF });
+        const gone = NO_PASS[(p as { type: string }).type];
+        if (gone) report.issues?.push({ kind: "data", feature: `3d:post:${(p as { type: string }).type}`, message: gone });
         else report.unsupported.add(`post:${p.type}`);
         return false;
     });
@@ -706,7 +710,6 @@ export function encodeScene3D(
     for (const p of post) {
         if (p.type === "shader") { w.u(0); shaders.shader("post", p, root); }
         else if (p.type === "bloom") { w.u(1); w.f(p.threshold); w.f(p.strength); w.f(p.radius); }
-        else if (p.type === "ssao") { w.u(2); w.f(p.radius); w.f(p.intensity); }
         else if (p.type === "outline") { w.u(4); w.color(p.color); w.f((p.thickness ?? 2) * (host?.pixelRatio ?? 1)); }
         else if (p.type === "ssr") { w.u(5); w.f(p.strength); w.f(p.reach); w.f(p.thickness); }
     }
@@ -835,7 +838,7 @@ export function encodeScene3D(
     w.u(gone.length);
     w.words(gone);
     const { under } = scene;
-    if (glass.any && under) {
+    if ((glass.any || indirect) && under) {
         if (under.color !== undefined) {
             const [r, g, b, a = 1] = typeof under.color === "string" ? parseColor(under.color) : under.color;
             w.color([r, g, b, a * under.opacity]);

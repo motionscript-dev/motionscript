@@ -36,7 +36,7 @@ impl Renderer3D {
             _ => &self.shared.far,
         };
         // A shader over the picture reads it where the opaque scene would be.
-        self.queue.write_buffer(&self.post_frame_buf, 0, bytemuck::bytes_of(&FrameU { places: [-1.0, -1.0, 0.0, -1.0], reflections: [plan.blur.map_or(0.0, |b| b.focus), 0.0, 0.0, 0.0], ..*frame }));
+        self.queue.write_buffer(&self.post_frame_buf, 0, bytemuck::bytes_of(&FrameU { places: [-1.0, -1.0, 0.0, -1.0], wide: [-1.0, 0.0, 1.0, 1.0], reflections: [plan.blur.map_or(0.0, |b| b.focus), 0.0, 0.0, 0.0], ..*frame }));
         let mut cur = 0;
         let full = |enc: &mut Recorder, label: &str, shader: &ShaderUse, steps: u32, reach: f32, cur: &mut usize| {
             let Some(program) = programs.get(&shader.program) else { return };
@@ -52,7 +52,7 @@ impl Renderer3D {
             };
             let (buf, at) = self.full_uniforms(program, shader, engine_bytes(&engine));
             let Some(group) = self.user_group(program, shader, &buf, ENGINE_SIZE, &self.no_order) else { return };
-            let read = self.frame_group_for(&self.post_frame_buf, shadow, &p.arrays[*cur], distance, sky);
+            let read = self.frame_group_for(&self.post_frame_buf, shadow, &p.arrays[*cur], distance, sky, &self.shared.no_layers);
             let mut pass = enc.over(label, &p.views[1 - *cur], false);
             pass.set_pipeline(&self.full_pipeline(program, "ms_fs_post", false));
             pass.set_bind_group(0, &read, &[]);
@@ -70,7 +70,7 @@ impl Renderer3D {
         if let Some(blur) = plan.blur {
             let distance = match &self.seen {
                 Some(seen) if plan.through => {
-                    self.draw_through(enc, f, &self.frame_group_for(&self.post_frame_buf, &self.shared.no_shadow, &self.shared.no_layers, distance, sky));
+                    self.draw_through(enc, f, &self.frame_group_for(&self.post_frame_buf, &self.shared.no_shadow, &self.shared.no_layers, distance, sky, &self.shared.no_layers));
                     passes.copy_depth(&self.scratch, enc, &t.depth, &seen.distance, terms, true);
                     &seen.distance
                 }
@@ -90,7 +90,7 @@ impl Renderer3D {
                     cur = 1 - cur;
                 }
                 // Shaded with the surfaces, or drawn over the finished picture.
-                PostDesc::Ssao { .. } | PostDesc::Outline { .. } | PostDesc::Ssr { .. } => {}
+                PostDesc::Outline { .. } | PostDesc::Ssr { .. } => {}
             }
         }
         passes.present(&self.scratch, enc, target, self.format, &Present { picture: Some(&p.views[cur]), area: None, ..present });

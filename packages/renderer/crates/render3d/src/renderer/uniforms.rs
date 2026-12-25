@@ -48,7 +48,7 @@ pub(super) struct FrameU {
     pub(super) fog_params: [f32; 4],
     pub(super) tone: [f32; 4],
     pub(super) viewport: [f32; 4],
-    /// Where the layers array holds the indirect light, the mirror's picture and the opaque scene, -1 for none; how many
+    /// -1, then where the layers array holds the mirror's picture and the opaque scene, -1 for none; how many
     /// of a studio's panels follow the lights.
     pub(super) places: [f32; 4],
     /// A mirror pass cuts what is under this plane (normal, offset).
@@ -57,6 +57,9 @@ pub(super) struct FrameU {
     pub(super) reflections: [f32; 4],
     /// What is painted under the scene, linear, over the exposure (it takes none); w how much of it there is.
     pub(super) under: [f32; 4],
+    /// Where the wide view lies (`Indirect::frames`).
+    pub(super) wide: [f32; 4],
+    pub(super) wide_rays: [f32; 4],
     pub(super) env_turn: [[f32; 4]; 3],
     /// Filled on the GPU (`Surroundings::light`).
     pub(super) env_light: [[f32; 4]; 9],
@@ -85,6 +88,8 @@ impl FrameU {
             clip_plane: [0.0; 4],
             reflections: [0.0; 4],
             under: settings.under.map_or([0.0; 4], |c| v4(Vec3::from_array(c.truncate().to_array().map(srgb_to_linear)) / exposed, c.w)),
+            wide: [-1.0, 0.0, 1.0, 1.0],
+            wide_rays: [0.0; 4],
             env_turn: turned(around.map_or(Mat3::IDENTITY, |a| a.rotation), 0.0),
             env_light: [[0.0; 4]; 9],
             lights: lighting.lights,
@@ -155,7 +160,7 @@ pub(super) const F_METALNESS: u32 = 524288;
 pub(super) const F_OPACITY: u32 = 1048576;
 pub(super) const F_PROJECTED: u32 = 2097152;
 pub(super) const F_WORLD: u32 = 4194304;
-/// In the depth and normal pass, so the indirect layer is about this surface.
+/// In the wide view, so it knows of this surface.
 pub(super) const F_INDIRECT: u32 = 1 << 23;
 /// Blended by its colour alone: not premultiplied.
 pub(super) const F_STRAIGHT: u32 = 1 << 24;

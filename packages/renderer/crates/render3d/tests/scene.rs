@@ -68,8 +68,8 @@ impl W {
     }
     fn ball(&mut self, r: f32) -> &mut Self { self.u(1).u(0).f(r).f(r).f(r).u(32).u(16).f(0.0).f(360.0).f(0.0).f(180.0).u(1) }
     fn cube(&mut self) -> &mut Self { self.u(0).u(0).f(1.0).f(1.0).f(1.0).f(0.0).u(1).u(1).u(1) }
-    /// v14: nothing around the scene, no ground, and neither air nor effects.
-    fn bare(&mut self) -> &mut Self { self.u(0).f(f32::NAN).u(0).u(0).u(0).u(0) }
+    /// v14: nothing around the scene, no ground, and neither indirect light, air nor effects.
+    fn bare(&mut self) -> &mut Self { self.u(0).f(f32::NAN).u(0).u(0).u(0).u(0).u(0) }
     /// A lit (0), unlit (1) or toon (2) material with nothing but a colour and roughness.
     fn material(&mut self, ty: u32, color: [f32; 4]) -> &mut Self {
         self.common(ty, color, 0).lit(0)
@@ -92,7 +92,7 @@ fn decodes_a_scene_stream() {
     // one environment, not a background: a studio at 0.5 with a white floor and one panel; neither air nor effects
     w.u(0).f(f32::NAN).u(1).u(0).f(0.5).f(f32::NAN).f(0.0).f(0.0).f(0.0).f(f32::NAN).color(Some([1.0; 4])).color(None);
     w.u(1).f(0.0).f(3.0).f(1.0).f(2.0).f(1.0).f(f32::NAN).color(Some([1.0, 0.0, 0.0, 1.0])).f(12.0);
-    w.u(1).f(f32::NAN).u(0).u(0); // a ground under all there is
+    w.u(1).f(f32::NAN).u(0).u(0).u(0); // a ground under all there is, no indirect light
     w.u(5); // ops
     // push: position (0, 2, 0), hidden=false
     w.u(1).u(1).f(0.0).f(2.0).f(0.0);
@@ -240,9 +240,9 @@ fn decodes_a_panorama_and_the_built_in_post_passes() {
     w.u(1).u(1).f(1.5).f(f32::NAN).f(0.0).f(90.0).f(0.0).f(f32::NAN).u(7);
     // its sun, along +X of the picture
     w.u(1).f(1.0).f(0.0).f(0.0).f(2.0).f(1.0).f(0.0);
-    w.u(0).u(0);
-    w.u(3);
-    w.u(2).f(0.8).f(f32::NAN);
+    // no ground; indirect light, as strong as by default; no air
+    w.u(0).u(1).f(0.8).f(f32::NAN).f(0.5).u(0);
+    w.u(2);
     w.u(4).color(Some([1.0, 0.0, 0.0, 0.5])).f(3.0);
     w.u(5).f(f32::NAN).f(6.0).f(f32::NAN);
     w.u(0).u(0).u(0).u(0);
@@ -254,9 +254,9 @@ fn decodes_a_panorama_and_the_built_in_post_passes() {
     // The sun turns and brightens with its sky, and casts a shadow.
     assert!(lights[0].shadow == scene::Casts::Default && lights[0].kind == LightKind::Directional);
     assert!(lights[0].position.abs_diff_eq(-Vec3::Z, 1e-6) && lights[0].color.abs_diff_eq(Vec3::new(3.0, 1.5, 0.0), 1e-6));
-    assert_eq!(s.post[0], PostDesc::Ssao { radius: 0.8, intensity: 1.0 });
-    assert_eq!(s.post[1], PostDesc::Outline { color: Vec4::new(1.0, 0.0, 0.0, 0.5), thickness: 3.0 });
-    assert!(matches!(s.post[2], PostDesc::Ssr { strength, reach, thickness } if strength == 1.0 && reach == 6.0 && thickness.is_nan()));
+    assert_eq!(s.indirect, Some(scene::IndirectDesc { reach: 0.8, strength: 1.0, bounce: 0.5 }));
+    assert_eq!(s.post[0], PostDesc::Outline { color: Vec4::new(1.0, 0.0, 0.0, 0.5), thickness: 3.0 });
+    assert!(matches!(s.post[1], PostDesc::Ssr { strength, reach, thickness } if strength == 1.0 && reach == 6.0 && thickness.is_nan()));
 }
 
 #[test]

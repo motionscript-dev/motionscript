@@ -13,7 +13,7 @@ export const STAGE_ENVIRONMENT_TYPES = ["studio", "image", "shader"] as const;
 export const STAGE_FOG_TYPES = ["distance", "thick", "volume"] as const;
 
 /** The passes a stage can run, in the order a host offers them. */
-export const STAGE_POST_TYPES = ["bloom", "ssao", "outline", "ssr", "shader"] as const;
+export const STAGE_POST_TYPES = ["bloom", "outline", "ssr", "shader"] as const;
 
 /** The fields every shader descriptor carries (`shaderSource3D`), plus a host's `shaderId`. */
 const SHADER_FIELDS = ["source", "language", "contract", "uniforms", "textures", "buffers", "shaderId"] as const;
@@ -37,7 +37,6 @@ export const STAGE_FOG_FIELDS: Readonly<Record<(typeof STAGE_FOG_TYPES)[number] 
 /** Each pass's own fields besides `type`. A shader pass takes a shader's. */
 export const STAGE_POST_FIELDS: Readonly<Record<(typeof STAGE_POST_TYPES)[number], readonly string[]>> = {
     bloom: ["strength", "radius", "threshold"],
-    ssao: ["radius", "intensity"],
     outline: ["color", "thickness"],
     ssr: ["strength", "reach", "thickness"],
     shader: SHADER_FIELDS,
@@ -58,6 +57,9 @@ export const STAGE_FIELD_FITS: Fits3D = {
     layout: namedFit(STUDIO_LAYOUT_NAMES),
     src: TEXT, source: TEXT,
 };
+
+/** What each field of a stage's indirect light has to be. */
+export const INDIRECT_FITS: Fits3D = { strength: AMOUNT, reach: STAGE_FIELD_FITS.reach, bounce: AMOUNT };
 
 /** What each field of a studio's panel has to be. */
 export const PANEL_FITS: Fits3D = {
@@ -93,6 +95,10 @@ const ENTRY_FITS: Fits3D = {
         says: `true, false or ${namedFit(SHADOWS).says}`,
     },
     ground: { takes: (v) => typeof v === "boolean" || Number.isFinite(v), says: "true, false or the height it lies at, in metres" },
+    indirect: {
+        takes: (v) => typeof v === "boolean" || (typeof v === "object" && v !== null && Object.entries(v).every(([key, own]) => Object.hasOwn(INDIRECT_FITS, key) && misfit3D(INDIRECT_FITS[key], own) === undefined)),
+        says: "true, false or `{ strength, reach, bounce }`: a strength and a bounce of 0 or more, 1 as it would be, and a reach in metres",
+    },
     tone: namedFit(["neutral", "agx", "aces", "reinhard", "cineon", "linear", "none"]),
     exposure: numberFit({ least: -10, most: 10 }, "stops, 1 twice as bright"),
     shutter: numberFit({ least: 0, most: 720 }, "degrees, 180 a film camera's"),

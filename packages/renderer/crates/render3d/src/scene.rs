@@ -11,7 +11,7 @@ use ms_model::math::Affine;
 use ms_model::shapes::{Bevel, Outline, Shape, Turn};
 
 pub const MAGIC: u32 = 0x5233_4431; // "R3D1"
-pub const VERSION: u32 = 16;
+pub const VERSION: u32 = 17;
 
 /// No program, or no resource.
 pub const NONE: u32 = u32::MAX;
@@ -164,12 +164,20 @@ pub struct SurfaceDesc {
     pub volume: bool,
 }
 
+/// What of the light from all around stands in its own way, and what comes back off it instead.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct IndirectDesc {
+    /// How far off things are looked for; NaN for the renderer's own.
+    pub reach: f32,
+    pub strength: f32,
+    /// How much of the light that falls on them comes back, 0 for none.
+    pub bounce: f32,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum PostDesc {
     Shader(ShaderUse),
     Bloom { threshold: f32, strength: f32, radius: f32 },
-    /// `radius` is NaN for one that follows the picture.
-    Ssao { radius: f32, intensity: f32 },
     /// Screen-space reflections, shaded with the surfaces: `reach` and `thickness` NaN for the renderer's own.
     Ssr { strength: f32, reach: f32, thickness: f32 },
     /// The colour as the screen shows it; `thickness` in pixels.
@@ -463,6 +471,7 @@ pub struct Settings {
     pub env_blur: f32,
     /// Something invisible to stand on that shows the shadows on it: how high, or NaN for under all there is.
     pub ground: Option<f32>,
+    pub indirect: Option<IndirectDesc>,
     /// Volumetric fog (v5).
     pub air: Option<AirDesc>,
     pub post: Vec<PostDesc>,
@@ -486,6 +495,7 @@ impl Default for Settings {
             env_background: false,
             env_blur: 0.0,
             ground: None,
+            indirect: None,
             air: None,
             post: Vec::new(),
             under: None,
@@ -1073,6 +1083,10 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
         scene.lights.extend(sun);
     }
     s.ground = if r.u()? != 0 { Some(r.f()?) } else { None };
+    // v17: indirect light from what stands near.
+    if r.u()? != 0 {
+        s.indirect = Some(IndirectDesc { reach: r.f()?, strength: or(r.f()?, 1.0), bounce: or(r.f()?, 1.0) });
+    }
     // v5: volumetric fog, post.
     if r.u()? != 0 {
         s.air = Some(AirDesc { shader: read_shader(&mut r)?, steps: r.u()?, reach: r.f()? });
@@ -1081,7 +1095,6 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
         Ok(match r.u()? {
             0 => PostDesc::Shader(read_shader(r)?),
             1 => PostDesc::Bloom { threshold: or(r.f()?, 1.0), strength: or(r.f()?, 0.6), radius: or(r.f()?, 0.6) },
-            2 => PostDesc::Ssao { radius: r.f()?, intensity: or(r.f()?, 1.0) },
             4 => PostDesc::Outline { color: r.color()?.unwrap_or(Vec4::W), thickness: r.f()? },
             _ => PostDesc::Ssr { strength: or(r.f()?, 1.0), reach: r.f()?, thickness: r.f()? },
         })

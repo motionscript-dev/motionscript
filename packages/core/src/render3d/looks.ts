@@ -13,7 +13,7 @@ export type Look3D =
     /** A model's own materials, with what is different in them. */
     | { readonly kind: "model"; readonly src: string; readonly parts?: MaterialParts3D }
     /** What a scene does with all it draws. */
-    | { readonly kind: "frame"; readonly fog?: boolean; readonly occlusion?: boolean; readonly reflections?: boolean; readonly background?: boolean; readonly shadows?: boolean; readonly lensBlur?: boolean; readonly bloom?: boolean; readonly softBoxes?: boolean };
+    | { readonly kind: "frame"; readonly fog?: boolean; readonly indirect?: boolean; readonly bounce?: boolean; readonly reflections?: boolean; readonly background?: boolean; readonly shadows?: boolean; readonly lensBlur?: boolean; readonly bloom?: boolean; readonly softBoxes?: boolean };
 
 const PICTURE = "picture";
 
@@ -52,9 +52,10 @@ export function looksOf3D(g3: Graphics3D | Scene3D): Look3D[] {
     if ("postEffects" in g3) {
         const post = new Set(g3.postEffects().map((p) => p.type));
         const lights = g3.ops().flatMap((op) => (op.kind === "light" ? [op.light.type] : []));
+        const indirect = g3.indirectSettings();
         const frame = {
             ...(g3.fogDescriptor() && { fog: true }),
-            ...(post.has("ssao") && { occlusion: true }),
+            ...(indirect && { indirect: true, bounce: (indirect.bounce ?? 1) > 0 }),
             ...(post.has("ssr") && { reflections: true }),
             ...(g3.environmentDescriptor()?.background && { background: true }),
             ...(post.has("bloom") && { bloom: true }),
@@ -65,7 +66,7 @@ export function looksOf3D(g3: Graphics3D | Scene3D): Look3D[] {
         };
         if (Object.keys(frame).length > 0) add({ kind: "frame", ...frame });
         // The renderer draws the ground, as a shadow catcher.
-        if (frame.shadows && g3.groundLevel() !== null) add({ kind: "mesh", material: bareMaterial3D({ type: "shadow", depthWrite: false })! });
+        if ((frame.shadows || indirect) && g3.groundLevel() !== null) add({ kind: "mesh", material: bareMaterial3D({ type: "shadow", depthWrite: false })! });
     }
     return [...looks.values()];
 }

@@ -519,6 +519,7 @@ impl CoreRenderer {
             self.gpu.known3d().map_or(0.0, |s| s.compiled() as f64),
             self.gpu.scenes3d().map(|s| s.texture_count() as f64).sum(),
             self.gpu.scenes3d().map(|s| s.packed_bytes() as f64).sum::<f64>() / (1024.0 * 1024.0),
+            self.gpu.scenes3d().map(|s| s.target_bytes() as f64).sum::<f64>() / (1024.0 * 1024.0),
         ]
     }
 }

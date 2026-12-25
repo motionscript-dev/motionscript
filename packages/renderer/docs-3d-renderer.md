@@ -61,8 +61,8 @@ Every scene then goes through the same passes, in linear light until the last.
 |---|---|---|
 | Shadow maps | a light casts | a `Depth32Float` array, a layer per map or cube face, and in its mips the nearest depth of each square of texels |
 | Mirror | a surface mirrors | layer `mirror` and its mips |
-| Depth and normals | occlusion, `ssr`, `scene_depth`, soft particles | view normal, view distance; one sample |
-| Indirect light | occlusion | layer `indirect`: level 1 at half size, level 0 brought up along depth edges |
+| Distances | `ssr`, `scene_depth`, soft particles, a lens blur | view distance; one sample |
+| Wide view, gather, even twice | `indirect` | the three layers of `wide`, at half size: see [Indirect light](#indirect-light) |
 | Opaque scene | always | `Rgba16Float` and depth, 4 samples |
 | Capture | glass, `ssr`, `scene_color` | layer `capture`, the resolve of the pass before, and its mips |
 | What reads the capture, glass, transparent | always; the same pass as the opaque scene when nothing reads the capture | the same targets |
@@ -71,10 +71,10 @@ Every scene then goes through the same passes, in linear light until the last.
 | Outlines | asked for | over the target |
 
 - **`layers`** is one `Rgba16Float` array with mips holding, in this order,
-  the indirect light, the mirror's picture and the opaque capture, whichever a
+  the mirror's picture and the opaque capture, whichever a
   frame has; `frame.places` says where each is, or -1. A pass writes a later
   layer than those it reads, so it can bind the earlier ones. One binding for
-  three pictures leaves a fragment stage 15 of WebGPU's 16 textures.
+  both, and one for `wide`, leave a lit fragment stage at 12 of WebGPU's 16 textures.
 - **Opaque objects are shaded once.** Glass reads the scene pass's own
   resolve. Only a surface `ssr` can show in (roughness under 0.7) is drawn
   again, over itself, since it reads a picture it is in. `Draws::redrawn`
@@ -85,7 +85,7 @@ Every scene then goes through the same passes, in linear light until the last.
   the whole opaque list is drawn over an empty canvas instead. A new kind of
   draw belongs in that rule. Copies in an instanced draw aren't compared for
   shared sides.
-- **Occlusion darkens indirect light only** (`mesh/indirect.wgsl`): what a
+- **What stands near darkens indirect light only** (`mesh/indirect.wgsl`): what a
   lamp or the sun sends is the shadow map's business.
 - **Edges are mapped before they are averaged.** Present reads the four
   samples, tone maps and encodes each, then averages: averaged first, an edge
@@ -130,6 +130,37 @@ Every scene then goes through the same passes, in linear light until the last.
 `MS_GPU_TIMERS=1` times each pass (`record.rs`, `scene3d_times`), and
 `packages/e2e/scripts/bench-3d.ts` prints them per scene.
 
+### Indirect light
+
+`renderer/indirect.rs`, `shaders/indirect.wgsl`; read by `mesh/indirect.wgsl`. Four passes at half size, before the scene:
+
+| Pass | Writes |
+|---|---|
+| `r3d-wide` | every opaque thing and the unseen ground, once more, and 8% of the picture's height past each edge: layer 0 its view normal (octahedral) and distance (in two halves, which half floats have too few digits for in one), layer 1 the light it sends back as if it were matt (`matt_light`) and its own, with the share that comes from all around |
+| `r3d-gather` | layer 2: what each point sees. One slice of the hemisphere, turned over 8x8 texels, 4 steps to each side |
+| `r3d-even`, twice | the pattern averaged over 4x4 texels and then 8x8, along the same face; the result lands in layer 2 |
+
+- **A slice** is the plane of the eye's way and one across it, cut in 32 sectors of equal light on a matt surface. What
+  a step meets marks its sectors, so a pole before a wall hides only itself: the wall behind shows past its thickness, a
+  quarter of `reach`. Between two steps nothing shows where they are one thing, one face, or two faces that go on until
+  they meet, which one more look on the way tells (`meets`). Without that a corner seen at a slant is blotched.
+- Slices along the way a surface leans count for more. They are looked at more often instead of weighed, or the ground
+  in the distance would be noise.
+- **The pattern stands still** in the picture and comes from nothing but the texel's place; a sample of an export turns
+  it. Nothing is kept from frame to frame.
+- **Upsampling** is in the mesh's shader: of the four texels around, one gather of distances says how near each lies to
+  the plane of the point, and one bilinear look goes between those that do. There is no full-size picture of it.
+- **Where the view ends** what a step meets counts less, over half the margin, and less over the last two fifths of
+  `reach`. Nothing pops when it leaves.
+- The light layer has no occlusion of its own. Where a point looks at another, its own plane fills `(1 - m·n) / 2` of what
+  that one sees, and in that part the other gets no more than the point itself sends. So a chrome ball doesn't light the
+  dark table it stands on with a sky the table hides from it, and in a white room under even light what is hidden and what
+  comes back still add up to one, and nothing dims. A bright small thing is averaged as `light / (1 + light)`: a little dark, not speckled.
+- What does not write depth (glass, blended things, lines) is not in the wide view. It takes the light of what it lies on,
+  and otherwise is lit as if nothing stood near.
+- A mirror's picture has none, and a surface with a `mirror` takes none in what it reflects: the mirror shows what is
+  there. With `ssr` a missed ray may be one to something hidden, so there the rough guess stays.
+
 ### Shading
 
 - **One lit material** (`kind` 1), GGX with three's `BRDF_GGX_Multiscatter` for direct light
@@ -156,7 +187,7 @@ Every scene then goes through the same passes, in linear light until the last.
   the indirect specular term, through the same DFG `single` term, so Fresnel
   applies as for the sky. `specular_surroundings` (`mesh/indirect.wgsl`) is
   the one place they join: the scene where a reflection found it, plus the
-  environment in the rest, and occlusion darkens only that rest. A new source
+  environment in the rest. Of that rest, what something near hides shows the light that comes back off it. A new source
   of indirect specular light is added there. A
   `mirror` surface samples the mirror pass bicubically at lod
   `log2(max(w, h))·roughness`, offset by the normal map's tilt, with the
@@ -364,12 +395,13 @@ slot is `u has, f r, g, b, a` with core's gamma-encoded values. A segments slot
 is `u kind (0 unset, 1 scalar, 2 tuple), f, f, f`.
 
 ```
-header      u MAGIC 0x52334431 ("R3D1"), u VERSION 16
+header      u MAGIC 0x52334431 ("R3D1"), u VERSION 17
 settings    u tone (0 none 1 linear 2 reinhard 3 cineon 4 aces 5 agx 6 neutral), f exposure (a factor)
             u shadows on, u quality (0 low 1 medium 2 high)
             u fog (0 none 1 linear 2 exp2), colour fog, f near, f far, f density
             u background, f blur, u n (at most 2) + environment*n (v9)
             u ground, [f its height, NaN under all there is] (v14)
+            u indirect, [f reach (NaN: a fifth of the picture's height where the camera looks), f strength, f bounce] (v17)
 environment u kind (0 studio 1 image 2 shader), f intensity, f weight, f rotation xyz in degrees, f shadow: how much of a studio's own is left (v16), then
             0: colour floor, colour backdrop, u n + (f position xyz, f width, f height, f softness, colour, f intensity)*n
             1: u panorama id, u has + (f direction xyz, f irradiance rgb) of the sun taken out of it
@@ -442,7 +474,7 @@ picture     u texture id, u sampler (wrap s 0-1, wrap t 2-3, 16 flipY, 32 mag ne
 ```
 
 then, after the ops (and, v5, after the settings' environments: u has + shader air, u steps, f reach; u n + post*n (0 shader | 1 bloom f threshold
-strength radius | 2 ssao f radius intensity | 4 outline colour, f thickness in px | 5 ssr f strength reach thickness (v7))):
+strength radius | 4 outline colour, f thickness in px | 5 ssr f strength reach thickness (v7))):
 
 ```
 defs        u count, then per def: u id, geometry      (v3)
@@ -628,7 +660,7 @@ environment runs none of this and builds none of its pipelines.
 so a pose is a function of the time asked for and nothing is kept between frames. A skinned part's bounds are its
 joints' own boxes, moved, since the vertices where the mesh was bound say nothing of where it is now.
 
-**Post passes of the renderer's own** (`post.wgsl`). `ssao` is not one of them: it is the indirect layer; `dof`
+**Post passes of the renderer's own** (`post.wgsl`). `dof`
 gathers over a disc in HDR; `outline` draws the opaque and blended meshes again into object ids at twice the size (the
 same vertex stage, `hooks::identified`, so what a shader displaces is outlined where it is) and lays a line over the
 tone-mapped picture. An object is a draw, an instance of one, or a whole model.

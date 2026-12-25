@@ -34,6 +34,13 @@ struct Begin<'a> {
     store_depth: wgpu::StoreOp,
 }
 
+/// `r3d-wide`'s distance where there is nothing (`WIDE_FAR` in mesh/indirect.wgsl).
+const WIDE_FAR: f64 = 60000.0;
+
+fn cleared(view: &wgpu::TextureView, clear: wgpu::Color) -> Option<wgpu::RenderPassColorAttachment<'_>> {
+    Some(wgpu::RenderPassColorAttachment { view, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(clear), store: wgpu::StoreOp::Store } })
+}
+
 impl Renderer3D {
     pub(super) fn draw_shadow_maps(&self, encoder: &mut Recorder, f: &Frame, maps: &[shadows::Layer], stats: &mut Stats) {
         let Some(ShadowMaps { layers, .. }) = &self.shadow_maps else { return };
@@ -116,20 +123,37 @@ impl Renderer3D {
         self.draw_mips(encoder, layer);
     }
 
-    /// The opaque scene's depth and normals, for what is worked out before it is lit or reads it later.
+    /// The opaque scene's distances, for what reads them while it is lit.
     pub(super) fn draw_prepass(&self, encoder: &mut Recorder, f: &Frame) {
         let t = self.prepass.as_ref().unwrap();
-        let into = |view, clear| Some(wgpu::RenderPassColorAttachment { view, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(clear), store: wgpu::StoreOp::Store } });
         let far = wgpu::Color { r: FAR as f64, g: 0.0, b: 0.0, a: 1.0 };
         let depth = wgpu::RenderPassDepthStencilAttachment {
             view: &t.depth,
             depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0.0), store: wgpu::StoreOp::Discard }),
             stencil_ops: None,
         };
-        let mut pass = encoder.render("r3d-prepass", &[into(&t.normal, wgpu::Color::TRANSPARENT), into(&t.distance, far)], Some(depth));
+        let mut pass = encoder.render("r3d-prepass", &[cleared(&t.distance, far)], Some(depth));
         pass.set_bind_group(0, &f.standins, &[]);
         for it in f.draws.opaque.iter().filter(|it| it.prepass) {
             self.draw_item(&mut pass, f, it, How { into: Into::Prepass, flip: false }, false);
+        }
+    }
+
+    /// The wide view: what is there, and with a bounce the light it sends.
+    pub(super) fn draw_wide(&self, encoder: &mut Recorder, f: &Frame, group: &wgpu::BindGroup, lit: bool) {
+        let t = self.wide.as_ref().unwrap();
+        let far = wgpu::Color { r: 0.0, g: 0.0, b: WIDE_FAR, a: 0.0 };
+        let depth = wgpu::RenderPassDepthStencilAttachment {
+            view: &t.depth,
+            depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0.0), store: wgpu::StoreOp::Discard }),
+            stencil_ops: None,
+        };
+        let into = [cleared(&t.layers[0], far), cleared(&t.layers[1], wgpu::Color::TRANSPARENT)];
+        let mut pass = encoder.render("r3d-wide", &into[..if lit { 2 } else { 1 }], Some(depth));
+        pass.set_bind_group(0, group, &[]);
+        let how = How { into: if lit { Into::WideLit } else { Into::Wide }, flip: false };
+        for it in f.draws.items().filter(|it| it.wide) {
+            self.draw_item(&mut pass, f, it, how, false);
         }
     }
 
@@ -190,7 +214,7 @@ impl Renderer3D {
     }
 
     fn draw_item(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item, how: How, reflections: bool) {
-        let lit = how.into != Into::Prepass;
+        let lit = !matches!(how.into, Into::Prepass | Into::Wide);
         let key = PipeKey {
             into: how.into,
             cw: it.pipe.cw != how.flip,
@@ -200,7 +224,11 @@ impl Renderer3D {
             cuts: it.pipe.cuts || how.flip,
             ..it.pipe
         };
-        let key = if how.into == Into::Through { key.through() } else { key };
+        let key = match how.into {
+            Into::Through => key.through(),
+            Into::Wide | Into::WideLit => key.wide(how.into == Into::WideLit),
+            _ => key,
+        };
         match it.user {
             Some(u) => {
                 let Some(d) = &f.users[u] else { return };

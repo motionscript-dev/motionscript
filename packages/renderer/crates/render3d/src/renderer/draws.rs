@@ -34,6 +34,8 @@ pub(super) struct Item {
     pub(super) marked: bool,
     /// In the depth and normal pass.
     pub(super) prepass: bool,
+    /// In the wide view: the ground is too.
+    pub(super) wide: bool,
     /// Leaves no depth, though a lens blur may have to go by it.
     pub(super) through: bool,
     /// Something an outline goes around.
@@ -301,6 +303,7 @@ impl Renderer3D {
                 glossy: false,
                 marked: false,
                 prepass: false,
+                wide: false,
                 through: false,
                 solid: false,
             });
@@ -474,7 +477,8 @@ impl Renderer3D {
                 let reads_lay = laid.is_some() && m.reads_lay();
                 let shape = VertexShape { laid: reads_lay, ..shape };
                 let look = Look::new(m, d.kind, lines, shape, user.map(|_| item_uses));
-                if look.prepass {
+                let wide = look.prepass || m.kind == MaterialKind::Shadow && m.metalness > 0.5;
+                if wide {
                     flags |= F_INDIRECT;
                 }
                 if look.blend > 2 {
@@ -524,6 +528,7 @@ impl Renderer3D {
                         glossy: look.glossy,
                         marked: look.marked,
                         prepass: look.prepass,
+                        wide,
                         // A shadow is on nothing but the page, unless there is a picture behind the scene.
                         through: look.through && !(background && m.kind == MaterialKind::Shadow),
                         solid: !lines && m.kind != MaterialKind::Shadow && matches!(d.kind, DrawKind::Mesh | DrawKind::Sprite),
