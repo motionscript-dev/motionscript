@@ -2,6 +2,7 @@ import { cameraOrbit } from "@/attributes/render3d/orbit";
 import { namesIn } from "./check";
 import { deviationOf, leverageOf, spreadAt, type Spread, type Term } from "./least-squares";
 import { axesOf, eyeAt, FIRM, fromPicture, LOG_S, longOf, markFact, MIDDLE, project, toPicture, wholeOf, type Fact } from "./problem";
+import { placesOn, type Units } from "./places";
 import { underFloor, type Solved } from "./solve";
 import type { PhotoCamera3D, PhotoFrame3D, PhotoMark3D, PhotoPlace3D, PhotoRelation3D, PhotoSaying3D, PhotoSize3D, PhotoSolution3D } from "./types";
 import { DEG, elevationOf, orbitOf, quaternionOf, rollOf, type Row } from "./view";
@@ -11,7 +12,6 @@ const NINE_IN_TEN = [0, 1.85, 1.9, 1.85];
 /** Past these an answer is no answer, in degrees. */
 const UNSURE = 8, UNKNOWN = 45;
 const vector = ([x, y, z]: Row) => ({ x, y, z });
-const range = (from: number, count: number) => Array.from({ length: count }, (_, i) => from + i);
 const list = (names: readonly string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
 const short = (n: number) => String(Number(n.toPrecision(3)));
 
@@ -63,6 +63,11 @@ export function report(solved: Solved, found: Found): PhotoSolution3D {
             given: given ? [given[0], given[1], given[2]] : null,
             moved: given ? places[i].map((v, axis) => (given[axis] === null ? 0 : v - given[axis]!)) as Row : null,
             marks: problem.marks.flatMap((mark, index) => (mark.point === i ? [markOf(index)] : [])),
+            elsewhere: photos.flatMap((photo, k) => {
+                const seen = problem.marks.some((mark) => mark.point === i && mark.photo === k) ? null : project(p, cameras[k], lenses[k], [p[at], p[at + 1], p[at + 2]]);
+                const [x, y] = seen ? fromPicture(photo, seen.u, seen.v) : [-1, -1];
+                return x < 0 || y < 0 || x > photo.width || y > photo.height ? [] : [{ photo: photo.name, pixel: [photo.name === found.flipped[0] ? photo.width - x : x, y] as [number, number] }];
+            }),
         };
     });
 
@@ -111,13 +116,14 @@ export function report(solved: Solved, found: Found): PhotoSolution3D {
         return (NINE_IN_TEN[2] * Math.hypot(...off)) / DEG;
     };
 
+    const spots = placesOn(solved, input.places ?? [], units, found.flipped[0]);
     const sizeOf = ([a, b]: readonly [string, string]): PhotoSize3D => {
-        const [i, j] = [points[names.indexOf(a)], points[names.indexOf(b)]];
-        const length = (q: Float64Array) => Math.hypot(q[i] - q[j], q[i + 1] - q[j + 1], q[i + 2] - q[j + 2]) * units.scale;
-        const distance = length(p), off = within([...range(i, 3), ...range(j, 3)], length);
+        const [from, to] = [spots.known(a), spots.known(b)];
+        const length = (q: Float64Array) => { const [x, y] = [from.at(q), to.at(q)]; return x && y ? Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]) * units.scale : 0; };
+        const distance = length(spots.p), off = spots.spread ? NINE_IN_TEN[1] * deviationOf(spots.p, spots.spread, [...new Set([...from.reads, ...to.reads])], length) : Infinity;
         return { between: [a, b], distance, within: off < distance ? off : null };
     };
-    const pairs = [...(input.measure ?? []), ...(input.relations ?? []).flatMap((relation): (readonly [string, string])[] => {
+    const pairs = [...(input.measure ?? []).filter((pair) => pair.every((name) => spots.known(name).at(spots.p))), ...(input.relations ?? []).flatMap((relation): (readonly [string, string])[] => {
         if ("mirrored" in relation) return [relation.mirrored];
         return "above" in relation ? relation.above.slice(1).map((name) => [relation.above[0], name] as const) : [];
     })];
@@ -125,7 +131,7 @@ export function report(solved: Solved, found: Found): PhotoSolution3D {
     const used = solvedPoints.flatMap((point) => point.marks.filter((mark) => !mark.wrong && mark.off).map((mark) => Math.hypot(...mark.off!)));
     const other = solved.other;
     const answer: PhotoSolution3D = {
-        cameras: solvedCameras, points: solvedPoints,
+        cameras: solvedCameras, points: solvedPoints, places: spots.places,
         sizes: pairs.filter((pair, i) => pairs.findIndex((o) => o[0] === pair[0] && o[1] === pair[1]) === i).map(sizeOf),
         circles: problem.circles.map(({ photo, center, radius }) => {
             const length = Math.exp(p[radius]) * units.scale, share = within([radius], (q) => q[radius]);
@@ -140,7 +146,7 @@ export function report(solved: Solved, found: Found): PhotoSolution3D {
         unsure: other !== null || photos.some((_, k) => underFloor(solved, k)) || solvedCameras.some(({ within: { direction } }, k) => (direction === null || direction > UNSURE) && !(besides(k) <= UNSURE)),
         warnings: [], improve: [],
     };
-    answer.warnings = warningsOf(solved, answer, found);
+    answer.warnings = [...warningsOf(solved, answer, found), ...spots.warnings];
     const lean = Math.max(...solvedCameras.map(({ within: { direction } }) => direction ?? UNKNOWN));
     if (!answer.unsure && lean > UNSURE) answer.warnings.push(`The photos agree with each other, but all of it together may lean or be turned by ${lean.toFixed(0)}°. Say what stands on the ground, what is straight above what, or mark an upright edge.`);
     answer.improve = improvementsOf(solved, answer);
@@ -148,7 +154,7 @@ export function report(solved: Solved, found: Found): PhotoSolution3D {
 }
 
 /** From the problem's lengths to the model's. Where nothing gave a size the thing's largest side is 1, and where nothing gave a ground it stands on 0. */
-function unitsOf({ problem, p }: Solved): { scale: number; place(x: Row): Row; back(x: Row): Row } {
+function unitsOf({ problem, p }: Solved): Units {
     const { origin, scale, settled, points } = problem;
     const side = (axis: number) => { const all = points.map((at) => p[at + axis]); return [Math.min(...all), Math.max(...all)]; };
     const k = settled.size ? scale : 1 / Math.max(...[0, 1, 2].map((axis) => { const [low, high] = side(axis); return high - low; }), 1e-9);

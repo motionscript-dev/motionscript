@@ -1,5 +1,5 @@
 import { stageCamera3D, type CameraData3D } from "@motionscript/core";
-import type { Photo3D, PhotoFrame3D, PhotoInput3D, PhotoPoint3D, PhotoSolution3D } from "@motionscript/core/photo3d";
+import type { Photo3D, PhotoFrame3D, PhotoInput3D, PhotoOn3D, PhotoPoint3D, PhotoSolution3D, PhotoSpot3D } from "@motionscript/core/photo3d";
 import { Stage3DError } from "./error";
 import { round } from "./subject";
 
@@ -44,6 +44,8 @@ const ONLY = "photo";
 const ONE = '{ "size": [1600, 1200], "points": [{ "name": "left ear", "pixel": [412, 288], "at": [-0.04, 0.22, 0] }, …], "relations": [{ "mirrored": ["left ear", "right ear"] }, { "ground": ["left paw"] }] }';
 const MANY = '{ "photos": [{ "name": "front", "file": "front.jpg" }, { "name": "side", "file": "side.jpg" }], "points": [{ "name": "left ear", "pixels": { "front": [412, 288], "side": [301, 240] } }, …], "relations": [{ "distance": 0.24, "between": ["left ear", "left paw"] }] }';
 
+const PLACES = '"places": [{ "name": "sill left", "photo": "front", "pixel": [612, 540], "on": { "z": "wall front left" } }, { "name": "hidden corner", "at": [1.2, 0, -0.8] }].';
+
 /**
  * The cameras photos were taken from and the places of the points marked in them, found together, from the JSON the CLI's
  * `camera` reads: one photo (`size`, and `points` with a `pixel` each) or several (`photos`, and `points` with `pixels`
@@ -73,11 +75,12 @@ export function photoMarks3D(json: Readonly<Record<string, unknown>>, photo?: st
     });
 }
 
-const PHOTO_KEYS = ["name", "file", "size", "width", "height", "fov", "crop", "from", "lines", "circles", "outline", "mask"];
+const PHOTO_KEYS = ["name", "file", "size", "width", "height", "fov", "crop", "from", "lines", "circles", "outline", "mask", "hidden"];
 const KEYS = {
-    file: ["photos", "points", "relations", "measure", "within", "level", "sameLens", "turntable", ...PHOTO_KEYS],
+    file: ["photos", "points", "relations", "measure", "places", "within", "level", "sameLens", "turntable", ...PHOTO_KEYS],
     photo: PHOTO_KEYS,
     point: ["name", "pixel", "pixels", "at", "within"],
+    place: ["name", "photo", "pixel", "on", "at"],
 };
 
 /** What was written under a name nothing reads, which would else be left out without a word. */
@@ -89,12 +92,13 @@ function unreadKeys(json: Readonly<Record<string, unknown>>): string[] {
     look(json, KEYS.file, "in the file");
     if (Array.isArray(json.photos)) json.photos.forEach((photo) => look(photo, KEYS.photo, "of a photo"));
     if (Array.isArray(json.points)) json.points.forEach((point) => look(point, KEYS.point, "of a point"));
+    if (Array.isArray(json.places)) json.places.forEach((place) => look(place, KEYS.place, "of a place"));
     return [...found].map(([key, known]) => `${key} is not read. What is: ${known.map((name) => `\`${name}\``).join(", ")}.`);
 }
 
 function readPhotos(json: Readonly<Record<string, unknown>>, { sizeOf, fov, level }: StagePhotoOptions3D): { input: PhotoInput3D; entries: StagePhotoEntry3D[] } {
     const several = json.photos !== undefined;
-    const written = several ? json.photos : [Object.fromEntries(["file", "size", "fov", "crop", "from", "lines", "circles", "outline", "mask"].flatMap((key) => (json[key] === undefined ? [] : [[key, json[key]]])))];
+    const written = several ? json.photos : [Object.fromEntries(["file", "size", "fov", "crop", "from", "lines", "circles", "outline", "mask", "hidden"].flatMap((key) => (json[key] === undefined ? [] : [[key, json[key]]])))];
     if (!Array.isArray(written) || !written.every(isRecord)) throw new Stage3DError("`photos` is no list of photos.", "INVALID_PHOTO", MANY);
     const photos = written.map((entry, i): Photo3D => {
         const name = typeof entry.name === "string" ? entry.name : several ? undefined : ONLY;
@@ -123,10 +127,17 @@ function readPhotos(json: Readonly<Record<string, unknown>>, { sizeOf, fov, leve
         if (at === null) throw new Stage3DError(`${how} \`at\` as three numbers, or null for one that is not known.`, "INVALID_POINT", several ? MANY : ONE);
         return { name, pixels, at, within: (entry.within ?? json.within) as PhotoPoint3D["within"] };
     });
+    if (json.places !== undefined && !(Array.isArray(json.places) && json.places.every(isRecord))) throw new Stage3DError("`places` is no list of places.", "INVALID_POINT", PLACES);
+    const places = (json.places as Record<string, unknown>[] | undefined)?.map((entry, i): PhotoSpot3D => {
+        if (typeof entry.name !== "string") throw new Stage3DError(`places[${i}] needs a \`name\`.`, "INVALID_POINT", PLACES);
+        const { name } = entry;
+        if (entry.pixel === undefined) return { name, at: (Array.isArray(entry.at) ? entry.at : isRecord(entry.at) ? ["x", "y", "z"].map((key) => (entry.at as Record<string, unknown>)[key]) : []) as unknown as readonly [number, number, number] };
+        return { name, photo: entry.photo as string | undefined, pixel: pair(entry.pixel, `The place "${name}" needs \`pixel\``), on: entry.on as PhotoOn3D };
+    });
     const flag = (key: string) => json[key] === true;
     return {
         input: {
-            photos, points, relations: (json.relations ?? []) as PhotoInput3D["relations"], measure: json.measure as PhotoInput3D["measure"],
+            photos, points, relations: (json.relations ?? []) as PhotoInput3D["relations"], measure: json.measure as PhotoInput3D["measure"], places,
             level: level || flag("level"), sameLens: flag("sameLens"), turntable: flag("turntable"),
         },
         entries: photos.map(({ name, width, height }, i) => ({ ...written[i], name, size: undefined, width, height })),
@@ -146,11 +157,13 @@ export function describePhotos3D(solution: StagePhotoSolution3D): string[] {
         ]),
         "The ± hold 9 times in 10 if each mark is on the spot its name says.",
         "Places (x, y, z), and how far each mark is from where the answer sees it:",
-        ...solution.points.map(({ name, at, within, moved, marks }) => {
+        ...solution.points.map(({ name, at, within, moved, marks, elsewhere = [] }) => {
             const step = moved && Math.hypot(...moved);
             const seen = marks.map((mark) => `${several ? `${mark.photo} ` : ""}${mark.off ? `${round(Math.hypot(...mark.off), 1)} px` : "behind the camera"}${mark.wrong ? " <- does not fit, left out" : mark.unchecked ? " (unchecked)" : ""}`);
-            return `  ${name}: ${xyz(at)}${plus(within)}${step && step > 5e-4 ? `, moved ${moved.map((v) => round(v)).join(", ")}` : ""}; ${seen.join(", ")}`;
+            return `  ${name}: ${xyz(at)}${plus(within)}${step && step > 5e-4 ? `, moved ${moved.map((v) => round(v)).join(", ")}` : ""}; ${seen.join(", ")}${elsewhere.map(({ photo, pixel }) => `; ${photo} has it at ${pixel.map((v) => round(v, 0)).join(", ")}, not marked`).join("")}`;
         }),
+        ...(solution.places?.length ? ["Read off the photos, if each lies on what it was said to, and where each photo has it, hidden or not:"] : []),
+        ...(solution.places ?? []).map(({ name, at, within, seen }) => `  ${name}: ${xyz(at)}${plus(within)}; ${seen.map(({ photo, pixel, within: off, inside }) => (inside ? `${several ? `${photo} ` : ""}${pixel.map((v) => round(v, 0)).join(", ")}${plus(off, " px", 1)}` : `outside ${several ? photo : "the photo"}`)).join("; ")}`),
         ...(solution.sizes.length + solution.circles.length > 0 ? ["Sizes:"] : []),
         ...solution.sizes.map(({ between: [a, b], distance, within }) => `  ${a} to ${b}: ${round(distance)}${plus(within)}`),
         ...solution.circles.map(({ photo, radius, within }) => `  circle${several ? ` in ${photo}` : ""}: radius ${round(radius)}${plus(within)}`),
