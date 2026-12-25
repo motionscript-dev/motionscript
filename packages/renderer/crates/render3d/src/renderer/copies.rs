@@ -109,29 +109,82 @@ struct Map<'a> {
     views: &'a [Mat4],
     /// Nothing is lower, for a shadow to fall on.
     lowest: f32,
+    shines: Shines,
+}
+
+/// Which way a light's shadows fall.
+#[derive(Clone, Copy)]
+enum Shines {
+    /// Alike everywhere, a sun's.
+    Along(Vec3),
+    /// Away from a lamp there. Its shadows blur by at most this much of how far off they fall.
+    From(Vec3, f32),
+    /// From all over a panel: what its map holds says too little of where they fall.
+    Around,
+}
+
+impl Shines {
+    fn of(map: &shadows::Layer) -> Shines {
+        let rows = map.view_proj.transpose();
+        if map.panel {
+            return Shines::Around;
+        }
+        if rows.w_axis.truncate() == Vec3::ZERO {
+            return Shines::Along(rows.z_axis.truncate().normalize_or_zero());
+        }
+        // Where all lines through its map meet.
+        let at = map.view_proj.inverse().z_axis;
+        Shines::From(at.truncate() / at.w, (map.uniform.reach[2] + 32.0) * map.uniform.reach[3])
+    }
 }
 
 impl Map<'_> {
-    /// Whether no view sees a sun's shadow of any copy in `c`, each up to `more` wider than its cell knows: a lawn is mostly beside
+    /// Whether no view sees a shadow of any copy in `c`, each up to `more` wider than its cell knows: a lawn is mostly beside
     /// and behind the eye.
-    fn shades_nothing(&self, sun: Mat4, world: &Mat4, c: &Cell, more: f32) -> bool {
-        let rows = sun.transpose();
-        let deep = rows.z_axis.truncate();
-        let way = deep.normalize_or_zero();
+    fn shades_nothing(&self, light: Mat4, world: &Mat4, c: &Cell, more: f32) -> bool {
+        let rows = light.transpose();
         let at = world.transform_point3(c.middle);
         let axes = Mat3::from_mat4(*world);
         let half = axes.x_axis.abs() * c.half.x + axes.y_axis.abs() * c.half.y + axes.z_axis.abs() * c.half.z + more;
+        // Which way its shadows fall, in a cone about `way`.
+        let (way, off, cone) = match self.shines {
+            Shines::Along(way) => (way, 0.0, (1.0, 0.0)),
+            Shines::From(lamp, _) => {
+                let (way, off) = ((at - lamp).normalize_or_zero(), at.distance(lamp));
+                let wide = half.length() / off;
+                // The lamp is among them.
+                if !(wide < 0.9) {
+                    return false;
+                }
+                (way, off, ((1.0 - wide * wide).sqrt(), wide))
+            }
+            Shines::Around => return false,
+        };
+        // The most of the way along `n` that any of them goes.
+        let along = |n: Vec3| {
+            let (long, cos) = (n.length(), n.dot(way));
+            if cos >= long * cone.0 { long } else { cos * cone.0 + (long * long - cos * cos).max(0.0).sqrt() * cone.1 }
+        };
         // As far as its map goes, or as the lowest thing it can fall on.
-        let to_end = (1.0 - rows.z_axis.dot(at.extend(1.0))) / deep.length().max(1e-9) + half.dot(way.abs());
-        let to_ground = if way.y < -1e-3 { (at.y + half.y - self.lowest) / -way.y } else { f32::INFINITY };
+        let end = rows.w_axis - rows.z_axis;
+        let leaves = -along(end.truncate());
+        let to_end = if leaves > 0.0 { (end.dot(at.extend(1.0)) + end.truncate().abs().dot(half)) / leaves } else { f32::INFINITY };
+        let down = -along(Vec3::Y);
+        let to_ground = if down > 1e-3 { (at.y + half.y - self.lowest) / down } else { f32::INFINITY };
         let falls = to_end.min(to_ground).max(0.0);
-        // It blurs by no more than it falls, and a filter's few texels.
-        let blur = falls + 32.0 / (rows.y_axis.truncate().length() * self.size as f32).max(1e-9);
+        let blur = match self.shines {
+            Shines::From(_, share) => (off + half.length() + falls) * share,
+            // It blurs by no more than it falls, and a filter's few texels.
+            _ => falls + 32.0 / (rows.y_axis.truncate().length() * self.size as f32).max(1e-9),
+        };
+        if !falls.is_finite() {
+            return false;
+        }
         self.views.iter().all(|v| {
             let r = v.transpose();
             [r.w_axis, r.w_axis + r.x_axis, r.w_axis - r.x_axis, r.w_axis + r.y_axis, r.w_axis - r.y_axis].iter().any(|p| {
                 let n = p.truncate();
-                p.dot(at.extend(1.0)) + n.abs().dot(half) + n.dot(way).max(0.0) * falls + n.length() * blur < 0.0
+                p.dot(at.extend(1.0)) + n.abs().dot(half) + along(n).max(0.0) * falls + n.length() * blur < 0.0
             })
         })
     }
@@ -188,7 +241,6 @@ impl Field {
         // What of a view's sides a cell must be inside, as planes in the set's own space.
         let sides = [r.w_axis + r.x_axis, r.w_axis - r.x_axis, r.w_axis + r.y_axis, r.w_axis - r.y_axis];
         let texel = map.map(|m| view_proj.transpose().y_axis.truncate().length() * m.size as f32 * 0.5);
-        let sun = map.filter(|_| view_proj.transpose().w_axis.truncate() == Vec3::ZERO);
         for c in &set.all {
             let reach = |p: &Vec4| (p.dot(c.middle.extend(1.0)), p.truncate().abs().dot(c.half));
             let (w, by) = reach(&r.w_axis);
@@ -204,7 +256,7 @@ impl Field {
                 continue;
             }
             let finest = texel.map_or(metre, |t| t / (w - by).max(1e-4));
-            if sun.is_some_and(|m| m.shades_nothing(view_proj, &self.world, c, wider * self.scale)) {
+            if map.is_some_and(|m| m.shades_nothing(view_proj, &self.world, c, wider * self.scale)) {
                 continue;
             }
             let off = |error: f32| error * self.scale * finest;
@@ -288,7 +340,7 @@ impl Renderer3D {
             }
             for (k, map) in maps.iter().enumerate() {
                 // What the picture shows casts its shadow, and nothing else does.
-                f.runs[3 + k] = f.seen(set, map.view_proj, &picture, Some(&Map { size: size >> map.halved as u32, views: &views, lowest }));
+                f.runs[3 + k] = f.seen(set, map.view_proj, &picture, Some(&Map { size: size >> map.halved as u32, views: &views, lowest, shines: Shines::of(map) }));
             }
         }
         draws.fields = fields;
@@ -351,7 +403,8 @@ mod tests {
         let picture = Pixels::new(Mat4::IDENTITY, proj, Some(Vec3::ZERO), 1080.0);
         let sun = Mat4::orthographic_rh(-100.0, 100.0, -100.0, 100.0, 0.0, 200.0) * Mat4::look_at_rh(Vec3::new(0.0, 100.0, -50.0), Vec3::new(0.0, 0.0, -50.0), Vec3::Z);
         let views = [proj];
-        let map = |size: u32| Map { size, views: &views, lowest: -1.0 };
+        let shines = |light: Mat4| Shines::Along(light.transpose().z_axis.truncate().normalize());
+        let map = |size: u32| Map { size, views: &views, lowest: -1.0, shines: shines(sun) };
         let whole = field(0.0, 0.0);
         assert_eq!(whole.seen(&set, sun, &picture, Some(&map(4096))), whole.seen(&set, proj, &picture, None));
         // As many of them whichever mesh its texels ask for.
@@ -364,9 +417,41 @@ mod tests {
         let back = Mat4::from_rotation_y(std::f32::consts::PI);
         let behind = Pixels::new(back, proj, Some(Vec3::ZERO), 1080.0);
         let views = [proj * back];
-        let left = |sun: Mat4, lowest: f32| whole.seen(&set, sun, &behind, Some(&Map { size: 4096, views: &views, lowest })).iter().map(|r| r.count).sum::<u32>();
+        let left = |sun: Mat4, lowest: f32| whole.seen(&set, sun, &behind, Some(&Map { size: 4096, views: &views, lowest, shines: shines(sun) })).iter().map(|r| r.count).sum::<u32>();
         assert!(left(sun, -1.0) <= 10);
         let low = Mat4::orthographic_rh(-100.0, 100.0, -100.0, 100.0, 0.0, 400.0) * Mat4::look_at_rh(Vec3::new(0.0, 20.0, -200.0), Vec3::ZERO, Vec3::Y);
         assert!(left(low, -1.0) > 10 && left(low, -1.0) < left(low, -10.0));
+    }
+
+    /// Of a row before the eye and the same behind it.
+    #[test]
+    fn a_lamp_leaves_out_copies_whose_shadow_nobody_sees() {
+        let set = row();
+        let proj = perspective_reversed(0.6, 1.0, 0.01, f32::INFINITY);
+        let left = |lamp: Vec3, turned: bool, panel: bool| {
+            let eye = Mat4::from_rotation_y(if turned { std::f32::consts::PI } else { 0.0 });
+            let picture = Pixels::new(eye, proj, Some(Vec3::ZERO), 1080.0);
+            let views = [proj * eye];
+            let map = Mat4::perspective_rh(3.0, 1.0, 0.1, 400.0) * Mat4::look_at_rh(lamp, lamp - Vec3::Y, Vec3::Z);
+            let shines = if panel { Shines::Around } else { Shines::From(lamp, 0.01) };
+            field(0.0, 0.0).seen(&set, map, &picture, Some(&Map { size: 1024, views: &views, lowest: -1.0, shines })).iter().map(|r| r.count).sum::<u32>()
+        };
+        let over = Vec3::new(0.0, 10.0, -50.0);
+        assert_eq!(left(over, false, false), left(over, false, true));
+        // Only the nearest, a metre behind the eye, has a shadow long enough to come before it.
+        let seen = (left(over, true, false), left(over, true, true));
+        assert!(seen.0 <= 10 && seen.1 > 10, "{seen:?}");
+        // Low behind them, it throws their shadows past the eye.
+        let low = Vec3::new(0.0, 0.3, -100.0);
+        assert!(left(low, true, false) > 0);
+    }
+
+    #[test]
+    fn a_lamp_is_where_the_lines_through_its_map_meet() {
+        let lamp = Vec3::new(3.0, 4.0, -5.0);
+        let view_proj = Mat4::perspective_rh(1.0, 1.0, 0.1, 40.0) * Mat4::look_at_rh(lamp, Vec3::ZERO, Vec3::Y);
+        let uniform = ShadowLayerU { reach: [0.0, 0.0, 28.0, 0.001], ..Zeroable::zeroed() };
+        let Shines::From(at, share) = Shines::of(&shadows::Layer { view_proj, uniform, light: 0, panel: false, halved: false }) else { panic!() };
+        assert!(at.distance(lamp) < 1e-3 && (share - 0.06).abs() < 1e-6);
     }
 }
