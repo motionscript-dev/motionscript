@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import { colourGlb } from "../src/photo-wrap/glb";
 import { eachPixel, faceNormal } from "../src/photo-wrap/raster";
 import type { WrapPhoto } from "../src/photo-wrap/look";
-import type { WrapPiece } from "../src/photo-wrap/surface";
+import { facesOf, layOut } from "../src/photo-wrap/layout";
+import { surfaceOf, type WrapPiece } from "../src/photo-wrap/surface";
 import { unwrap } from "../src/photo-wrap/unwrap";
 import { evenGrain } from "../src/photo-wrap/grain";
 import { wrapPhotos, type Wrap, type WrapOptions } from "../src/photo-wrap/wrap";
@@ -41,9 +42,9 @@ const srgb = (c: number) => Math.round(255 * Math.min(1, c <= 0.0031308 ? c * 12
 const linear = (c: number) => (c / 255 <= 0.04045 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4);
 
 const SUN: V3 = [0.48, 0.8, 0.36];
-interface Shot { lit?: boolean; turned?: boolean; gain?: number; before?: boolean; hide?: boolean }
+interface Shot { lit?: boolean; turned?: boolean; gain?: number; before?: boolean; hide?: boolean; /** A shadow over a square of it; a softer one, all round what stands before it. */ shade?: boolean; dusk?: boolean }
 
-function photo(orbit: number, { lit = false, turned = false, gain = 1, before = false, hide = false }: Shot = {}): WrapPhoto {
+function photo(orbit: number, { lit = false, turned = false, gain = 1, before = false, hide = false, shade = false, dusk = false }: Shot = {}): WrapPhoto {
     const view = viewOf({ camera: { type: "perspective", fov: 30, target: { x: 0, y: 0, z: 0 }, orbit, elevation: 12, distance: 5 } }, SIZE), { width, height } = SIZE;
     const data = new Uint8Array(width * height * 4).fill(255), mask = new Uint8Array(width * height), depth = new Float32Array(width * height).fill(Infinity), { position, normal, index } = form;
     const seen = (v: number) => {
@@ -60,7 +61,8 @@ function photo(orbit: number, { lit = false, turned = false, gain = 1, before = 
             mask[i] = 1;
             const at = (from: number[]) => [0, 1, 2].map((k) => from[v[0] * 3 + k] * (1 - b - c) + from[v[1] * 3 + k] * b + from[v[2] * 3 + k] * c) as V3, n = at(normal);
             const light = lit ? 0.35 + 1.1 * Math.max(0, n[0] * sun[0] + n[1] * sun[1] + n[2] * sun[2]) : 1;
-            paint(at(position)).forEach((v, k) => { data[i * 4 + k] = srgb(v * light * gain); });
+            const dim = (shade && x > 150 && x < 270 && y > 150 && y < 270 ? 0.35 : 1) * (dusk ? 1 - 0.4 * Math.exp(-(((x - 215) / 90) ** 2) - ((y - 215) / 90) ** 2) : 1);
+            paint(at(position)).forEach((v, k) => { data[i * 4 + k] = srgb(v * light * gain * dim); });
         });
     }
     // Something red and square in front of it.
@@ -134,6 +136,29 @@ describe("wrapPhotos", { timeout: 60_000 }, () => {
         expect(red(true)).toBeLessThan(0.3);
     });
 
+    it("goes on without an edge where another photo has something in front", () => {
+        const wrap = wrapOf([photo(0, { before: true, hide: true, dusk: true }), photo(25)]);
+        // Along the middle, from beside the square into it.
+        const line = Array.from({ length: 60 }, (_, i) => {
+            const v = form.position.length / 3 / 96, x = -0.6 + i * 0.02, at = [...Array(Math.floor(v) * 96).keys()].reduce((best, w) => {
+                const off = (q: number) => Math.hypot(form.position[q * 3] - x, form.position[q * 3 + 1] - 0.1, form.position[q * 3 + 2] < 0 ? 9 : 0);
+                return off(w) < off(best) ? w : best;
+            }, 0), p = form.position.slice(at * 3, at * 3 + 3) as V3;
+            return Math.log(looked(wrap.tiled!, p, form.normal.slice(at * 3, at * 3 + 3) as V3)![1] / paint(p)[1]);
+        });
+        // 0.25 where the photos only stop there, and most of what is left is the soft shade of the first.
+        expect(Math.max(...line.slice(4).map((v, i) => Math.abs(v - line[i])))).toBeLessThan(0.19);
+    });
+
+    it("tells a shadow from something that stands in front", () => {
+        const shadow = wrapOf([photo(0, { shade: true }), photo(30)]), thing = wrapOf([photo(0, { before: true }), photo(30)]);
+        expect(shadow.shaded.share).toBeGreaterThan(0.05);
+        expect(shadow.shaded.on).toEqual(["ball"]);
+        expect(shadow.disputed.share).toBeLessThan(shadow.shaded.share / 5);
+        expect(thing.disputed.share).toBeGreaterThan(0.02);
+        expect(thing.shaded.share).toBeLessThan(thing.disputed.share / 5);
+    });
+
     it("takes the light out, and tells a thing turned before the camera from a camera that went round it", () => {
         const shot = (options: Shot) => [0, 45, 90, 180, 270].map((orbit) => photo(orbit, { lit: true, ...options }));
         const stood = shot({}), left = at(offBy(wrapOf(stood)), 0.8), out = wrapOf(stood, { light: undefined });
@@ -157,6 +182,36 @@ describe("wrapPhotos", { timeout: 60_000 }, () => {
         const twice = wrapOf([photo(0)], {}, { ...piece, uv: uv.map((v) => (v * 2) % 1) });
         expect(twice.flat.size).toBe(0);
         expect(twice.tiled).not.toBeNull();
+    });
+});
+
+describe("surfaceOf", () => {
+    it("cuts large flat sides, so that light and shade have places to differ", () => {
+        const { at, index, kind, size } = surfaceOf([{ name: "wall", position: [0, 0, 0, 4, 0, 0, 4, 3, 0, 0, 3, 0], index: [0, 1, 2, 0, 2, 3], world: IDENTITY }]);
+        let area = 0, longest = 0;
+        for (let t = 0; t < index.length; t += 3) {
+            const v = [index[t], index[t + 1], index[t + 2]];
+            area += Math.hypot(...faceNormal(at, v[0], v[1], v[2])) / 2;
+            v.forEach((a, i) => { const b = v[(i + 1) % 3]; longest = Math.max(longest, Math.hypot(at[a * 3] - at[b * 3], at[a * 3 + 1] - at[b * 3 + 1])); });
+        }
+        expect(longest).toBeLessThanOrEqual(size / 160 + 1e-6);
+        expect(kind).toHaveLength(index.length / 3);
+        expect(area).toBeCloseTo(12, 3);
+    });
+});
+
+describe("layOut", () => {
+    it("never puts what stands before a wall into the wall's tile, wherever the borders of the cells lie", () => {
+        const plate = (x0: number, x1: number, high: number, z: number) => [x0, 0, z, x1, 0, z, x1, high, z, x0, high, z];
+        for (const far of [1.4, 1.5, 1.6, 1.7]) {
+            const surface = surfaceOf([{ name: "house", position: [...plate(-3, 6, 4, 0), ...plate(1.1, 1.25, 3, far)], index: [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7], parts: [{ name: "wall", start: 0, count: 6 }, { name: "post", start: 6, count: 6 }], world: IDENTITY }]);
+            const faces = { triangle: new Int32Array(WRAP_TILE.size ** 2), b: new Float32Array(WRAP_TILE.size ** 2), c: new Float32Array(WRAP_TILE.size ** 2) }, layout = layOut(surface, 0.0108, 4096)!;
+            for (const tile of layout.tiles) {
+                facesOf(surface, layout, tile, faces);
+                const inIt = new Set([...faces.triangle].filter((t) => t >= 0).map((t) => surface.kind[t]));
+                expect(inIt.size, `a post ${far} before it`).toBeLessThan(2);
+            }
+        }
     });
 });
 

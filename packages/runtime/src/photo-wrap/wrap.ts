@@ -31,6 +31,13 @@ export interface WrapPart {
     unseen: number;
 }
 
+/** Of what several photos show, the share they show very differently: something stands before the model in one, or its form is off there. */
+export interface Dispute {
+    share: number;
+    /** The parts most of it is on, the first the most. */
+    on: string[];
+}
+
 export interface Wrap {
     /** What `Mat.wrapped` takes, for all pieces without places of their own in a picture. */
     tiled: (WrapPicture & { map: StagePicture3D }) | null;
@@ -46,8 +53,9 @@ export interface Wrap {
     /** By photo: what it was multiplied by to agree with the others, red, green and blue. */
     gains: { photo: string; gain: [number, number, number] }[];
     light: (Pick<FoundLight, "uneven" | "explained" | "error"> & { taken: number; each: boolean }) | null;
-    /** Of what several photos show, the share they show very differently: something stands before the model in one, or its form is off there. */
-    disputed: number;
+    disputed: Dispute;
+    /** The same where one is only darker: a shadow. */
+    shaded: Dispute;
     /** The way to look from to see most of what no photo shows. */
     blind: [number, number, number];
     /** Parts with no piece well enough seen to take their grain from: what no photo shows of them is plain. */
@@ -71,6 +79,10 @@ class Painter {
     /** What the light is divided out by, by photo and vertex. */
     even: (Float32Array | null)[];
     gains: [number, number, number][];
+    /** By kind, the logarithm of how bright its lightest spots are: what comes out lighter was in more light than was found, as where a nook is not as deep as in the model. */
+    lightest: number[] | null = null;
+    /** By vertex and photo, what is added to the logarithms of its red, green and blue for it to run into the others without an edge. */
+    level: Float32Array | null = null;
     private readonly one = new Float64Array(6);
     private readonly sure: Float64Array;
     private readonly crisp: Float64Array;
@@ -117,9 +129,10 @@ class Painter {
             if (shown <= 0) { sure[i] = 0; continue; }
             crisp[i] = (fine[i0 * n + i] * a + fine[i1 * n + i] * b + fine[i2 * n + i] * c) * shown;
             const even = this.even[i], gain = this.gains[i];
-            const light = even ? even[i0] * a + even[i1] * b + even[i2] * c : 0;
+            const light = even ? this.within(even[i0] * a + even[i1] * b + even[i2] * c, gain, kind[t]) : 0;
+            const level = this.level, l0 = (i0 * n + i) * 3, l1 = (i1 * n + i) * 3, l2 = (i2 * n + i) * 3;
             for (let k = 0; k < 3; k++) {
-                found[i * 6 + k] = Math.log(one[k] * gain[k]) - light;
+                found[i * 6 + k] = Math.log(one[k] * gain[k]) - light + (level ? level[l0 + k] * a + level[l1 + k] * b + level[l2 + k] * c : 0);
                 found[i * 6 + 3 + k] = one[3 + k];
             }
             seen++;
@@ -141,6 +154,24 @@ class Painter {
         }
         out[6] = finest;
         return most;
+    }
+
+    /** What photo `i` shows at a vertex, as {@link see} counts it: puts the logarithms of its soft colour into `out`, and answers how surely it shows it. */
+    at(v: number, i: number, kind: number, out: Float32Array, to: number): number {
+        const { surface: { at }, looks, count, one, angle, gains } = this, good = angle[v * count + i];
+        const shown = good > 0.004 ? looks[i].see(at[v * 3], at[v * 3 + 1], at[v * 3 + 2], kind, one) : 0;
+        if (shown > 0) {
+            const even = this.even[i], light = even ? this.within(even[v], gains[i], kind) : 0;
+            for (let k = 0; k < 3; k++) out[to + k] = Math.log(one[k] * gains[i][k]) - light;
+        }
+        return good * shown;
+    }
+
+    /** `light`, or as much of a dim one as leaves what was just seen no lighter than its kind is. */
+    private within(light: number, gain: readonly number[], kind: number): number {
+        const { one, lightest } = this;
+        if (!lightest || light >= 0) return light;
+        return Math.min(0, Math.max(light, Math.log(0.2126 * one[0] * gain[0] + 0.7152 * one[1] * gain[1] + 0.0722 * one[2] * gain[2]) - lightest[kind]));
     }
 
     /** Of three and more that see a place, one that shows something else there has something standing before it. */
@@ -191,9 +222,11 @@ export function wrapPhotos({ pieces, photos, size, light }: WrapOptions): Wrap {
         painter.even = looks.map((_, i) => found.falls[found.each ? i : 0].map((v) => Math.log(Math.max(v, DIMMEST)) * taken));
         // Each light was put right by itself, so only the tints are left to even out.
         if (found.each) painter.gains = painter.gains.map((gain) => { const all = 0.2126 * gain[0] + 0.7152 * gain[1] + 0.0722 * gain[2]; return [gain[0] / all, gain[1] / all, gain[2] / all]; });
+        painter.lightest = lightestOf(views, painter, kinds.length);
     }
 
-    const disputed = disputeOf(views, painter.gains), below = lowerColours(painter, area);
+    painter.level = levelled(painter);
+    const { disputed, shaded } = disputesOf(views, painter, (k) => kinds[k].part || pieces[kinds[k].piece].name), below = lowerColours(painter, area);
     const finest = Math.min(...looks.map((look, i) => finestOf(look, surface, painter, i)));
     const longest = Math.min(8192, Math.max(256, Math.round((size ?? 4096) / TILE) * TILE));
     const fits = pieces.flatMap((piece, p) => (piece.uv && piece.take !== null ? [flatFit(surface, p)] : [])).filter((fit) => fit !== null), held = new Set(fits.map((fit) => fit.piece));
@@ -231,7 +264,7 @@ export function wrapPhotos({ pieces, photos, size, light }: WrapOptions): Wrap {
         blind: sides[blind.indexOf(Math.max(...blind))],
         gains: photos.map(({ name }, i) => ({ photo: name, gain: painter.gains[i] })),
         light: found && { taken, uneven: found.uneven, explained: found.explained, error: found.error, each: found.each },
-        disputed,
+        disputed, shaded,
         plain: parts.filter((part) => !colour.grains.has(part.kind) && part.unseen > 0.02 * part.area).map(({ piece, part }) => part || piece),
     };
 }
@@ -255,7 +288,9 @@ function evened(views: Views): [number, number, number][] {
     for (let c = 0; c < 3; c++) {
         const pairs: { i: number; j: number; off: number; weight: number }[] = [];
         for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
-            const offs = views.filter((view) => view[i].weight > 0.15 && view[j].weight > 0.15).map((view) => Math.log(view[j].colour[c] / view[i].colour[c])), off = middleOf(offs);
+            const both = views.filter((view) => view[i].weight > 0.15 && view[j].weight > 0.15), offs = both.map((view) => Math.log(view[j].colour[c] / view[i].colour[c]));
+            // Shine comes on top, and differs from photo to photo: it hardly shows on what is light, and on what is dark it is most of it.
+            const off = middleOf(offs, both.map((view) => Math.min(view[i].colour[c], view[j].colour[c]) ** 2));
             // Where they do not even agree by how much they differ, something stands before one of them.
             if (offs.length > 12) pairs.push({ i, j, off, weight: Math.min(1, offs.length / 200) / (1 + (middleOf(offs.map((v) => Math.abs(v - off))) / 0.12) ** 2) });
         }
@@ -274,15 +309,105 @@ function evened(views: Views): [number, number, number][] {
     return gains;
 }
 
-function disputeOf(views: Views, gains: readonly [number, number, number][]): number {
-    let all = 0, off = 0;
+/** So much darker, as logarithms, is a shadow at most; what is darker is a dark thing. */
+const DEEPEST = 1.7;
+/** So much the shine of a painted thing adds, linear. */
+const SHINE = 0.05;
+
+/** Where photos show one spot very differently, and where one is only darker there. */
+function disputesOf(views: Views, { gains, even }: Painter, nameOf: (kind: number) => string): { disputed: Dispute; shaded: Dispute } {
+    const things = new Map<string, number>(), shades = new Map<string, number>();
+    let all = 0;
     for (const view of views) {
-        const seen = view.flatMap(({ weight, colour }, i) => (weight > 0.12 ? [Math.log(colour[1] * gains[i][1])] : []));
+        const seen = view.flatMap(({ weight, colour, vertex }, i) => (weight > 0.12 ? [colour.map((v, k) => Math.log(v * gains[i][k]) - (even[i]?.[vertex] ?? 0))] : []));
         if (seen.length < 2) continue;
         all++;
-        if (Math.max(...seen) - Math.min(...seen) > 0.6) off++;
+        const light = (of: number[]) => (of[0] + of[1] + of[2]) / 3, [dark, bright] = [seen.reduce((a, b) => (light(b) < light(a) ? b : a)), seen.reduce((a, b) => (light(b) > light(a) ? b : a))];
+        // On what is dark a little shine is a large share, and it moves with the lens.
+        const off = bright.map((v, k) => Math.log((Math.exp(v) + SHINE) / (Math.exp(dark[k]) + SHINE))), by = light(off), hue = Math.max(...off) - Math.min(...off);
+        if (Math.max(by, hue) < 0.6) continue;
+        // The sky still lights a shadow, so it is a little bluer than what the sun is on.
+        const list = by < DEEPEST && hue < by * 0.4 ? shades : things, name = nameOf(view[0].kind);
+        list.set(name, (list.get(name) ?? 0) + 1);
     }
-    return all > 0 ? off / all : 0;
+    const dispute = (list: Map<string, number>): Dispute => {
+        const sum = [...list.values()].reduce((a, b) => a + b, 0);
+        return { share: all > 0 ? sum / all : 0, on: [...list].filter(([, n]) => n > sum * 0.15).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([name]) => name) };
+    };
+    return { disputed: dispute(things), shaded: dispute(shades) };
+}
+
+/**
+ * What to add to each photo's soft colour, vertex by vertex, so that it meets the others where they see the same, and
+ * keeps to that where they do not: a photo that goes on where another has something in front would show its edge. The
+ * further from where two meet, the less is added.
+ */
+function levelled(painter: Painter): Float32Array | null {
+    const { surface: { at, index, kind, takes, size }, near, count: n } = painter, vertices = at.length / 3;
+    if (n < 2) return null;
+    const kindAt = new Int32Array(vertices).fill(-1), offs = Array.from({ length: n }, () => new Float32Array(vertices * 3)), sure = Array.from({ length: n }, () => new Float32Array(vertices));
+    for (let i = 0; i < index.length; i++) if (takes[Math.floor(i / 3)]) kindAt[near.same[index[i]]] = kind[Math.floor(i / 3)];
+    const seen = new Float32Array(n * 3), weight = new Float64Array(n);
+    for (const v of near.own) {
+        if (kindAt[v] < 0) continue;
+        let all = 0, most = 0;
+        for (let i = 0; i < n; i++) { weight[i] = painter.at(v, i, kindAt[v], seen, i * 3) ** 2; all += weight[i]; most = Math.max(most, weight[i]); }
+        if (all - most < 1e-4) continue;
+        for (let i = 0; i < n; i++) {
+            if (!(weight[i] > 0)) continue;
+            let far = 0;
+            for (let k = 0; k < 3; k++) {
+                let middle = 0;
+                for (let j = 0; j < n; j++) if (weight[j] > 0) middle += (seen[j * 3 + k] * weight[j]) / all;
+                offs[i][v * 3 + k] = middle - seen[i * 3 + k];
+                far = Math.max(far, Math.abs(offs[i][v * 3 + k]));
+            }
+            // What stands before one of them is no difference in brightness.
+            sure[i][v] = Math.min(1, Math.sqrt(weight[i]) * 10) * Math.min(1, Math.sqrt(all - weight[i]) * 10) / (1 + (far / 0.45) ** 6);
+        }
+    }
+    const out = new Float32Array(vertices * n * 3), fade = Math.exp(-(size / 160) / (size * FAR));
+    offs.forEach((off, i) => {
+        const known = sure[i], level = new Float32Array(vertices * 3), done = new Uint8Array(vertices), order: number[] = [];
+        let front: number[] = [];
+        for (const v of near.own) if (known[v] > 0.02) { for (let k = 0; k < 3; k++) level[v * 3 + k] = off[v * 3 + k]; done[v] = 1; front.push(v); order.push(v); }
+        while (front.length > 0) {
+            const next: number[] = [];
+            for (const v of front) for (let e = near.start[v]; e < near.start[v + 1]; e++) {
+                const w = near.list[e];
+                if (done[w]) continue;
+                done[w] = 1;
+                for (let k = 0; k < 3; k++) level[w * 3 + k] = level[v * 3 + k] * fade;
+                next.push(w);
+            }
+            order.push(...next);
+            front = next;
+        }
+        for (let round = 0; round < 40; round++) for (const v of round % 2 ? order : [...order].reverse()) {
+            const a = near.start[v], b = near.start[v + 1], hold = known[v] * 0.3;
+            if (b === a) continue;
+            for (let k = 0; k < 3; k++) {
+                let sum = 0;
+                for (let e = a; e < b; e++) sum += level[near.list[e] * 3 + k];
+                level[v * 3 + k] = ((sum / (b - a)) * HELD + off[v * 3 + k] * hold) / (1 + hold);
+            }
+        }
+        for (let v = 0; v < vertices; v++) for (let k = 0; k < 3; k++) out[(v * n + i) * 3 + k] = level[near.same[v] * 3 + k];
+    });
+    return out;
+}
+/** As far, as a share of the model, a photo keeps to what it was made to meet. */
+const FAR = 0.15;
+const HELD = 0.998;
+
+function lightestOf(views: Views, { gains, even }: Painter, kinds: number): number[] {
+    const all: number[][] = Array.from({ length: kinds }, () => []);
+    for (const view of views) view.forEach(({ vertex, kind, weight, colour }, i) => {
+        // Out of a nook comes what is too light.
+        const light = even[i]?.[vertex] ?? 0;
+        if (weight > 0.12 && light > -0.5) all[kind].push(Math.log(0.2126 * colour[0] * gains[i][0] + 0.7152 * colour[1] * gains[i][1] + 0.0722 * colour[2] * gains[i][2]) - light);
+    });
+    return all.map((of) => (of.length < 8 ? Infinity : of.sort((a, b) => a - b)[Math.floor(of.length * 0.95)]));
 }
 
 /** One light for all photos, or one for each where the thing was turned before the camera and not the camera walked around it. */
@@ -300,13 +425,16 @@ function lightOf(surface: WrapSurface, painter: Painter, views: Views, kinds: nu
 
 /** How much photos differ in how bright one spot is, beyond what each is brighter than the other as a whole: the middle one of their logarithms, with each photo's light divided out. */
 function strife(views: Views, falls: readonly Float32Array[] | null): number {
-    const pairs = new Map<number, number[]>();
+    const pairs = new Map<number, [off: number, weight: number][]>();
     for (const view of views) for (let i = 0; i < view.length; i++) for (let j = i + 1; j < view.length; j++) {
         if (view[i].weight < 0.15 || view[j].weight < 0.15) continue;
         const said = (k: number) => Math.log(view[k].colour[1]) - (falls ? Math.log(Math.max(falls[k][view[k].vertex], DIMMEST)) : 0), key = i * view.length + j, list = pairs.get(key);
-        if (list) list.push(said(j) - said(i)); else pairs.set(key, [said(j) - said(i)]);
+        // As in `evened`: shine hardly shows on what is light.
+        const one: [number, number] = [said(j) - said(i), Math.min(view[i].colour[1], view[j].colour[1]) ** 2];
+        if (list) list.push(one); else pairs.set(key, [one]);
     }
-    return middleOf([...pairs.values()].flatMap((list) => { const middle = middleOf(list); return list.map((v) => Math.abs(v - middle)); }));
+    const all = [...pairs.values()].flatMap((list) => { const middle = middleOf(list.map(([v]) => v), list.map(([, w]) => w)); return list.map(([v, w]) => [Math.abs(v - middle), w]); });
+    return middleOf(all.map(([v]) => v), all.map(([, w]) => w));
 }
 
 /** The soft colour of every vertex, as logarithms: the photos' where they show it, and elsewhere what is around flows in. */

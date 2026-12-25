@@ -1,6 +1,7 @@
 import type { MaterialCommon3D, SurfaceMaterial3D } from "./material";
 import { shaderSource3D } from "./shader";
 import type { Texture3D } from "./texture";
+import { wrappedLook3D, type WrappedLook3D } from "./wrapped-maps";
 
 /** How the picture of a wrap is cut up: square tiles, each with a rim that repeats what lies beside it, so that it may be drawn smaller. */
 export const WRAP_TILE = { size: 64, rim: 4, inner: 56 } as const;
@@ -8,15 +9,21 @@ export const WRAP_TILE = { size: 64, rim: 4, inner: 56 } as const;
 export const WRAP_MAP = { width: 1024, piece: 8 } as const;
 
 /** What {@link wrapped3D} takes. */
-export interface WrappedOptions3D extends Omit<MaterialCommon3D, "type"> {
+export interface WrappedOptions3D extends Omit<MaterialCommon3D, "type" | "vertexColors">, Pick<WrappedLook3D, "emission" | "emissionStrength"> {
     /** The two pictures the CLI's `wrap` writes. */
     color: Texture3D;
     map: Texture3D;
     /** Which mesh of the model this is, where it has several. Default 0. */
     piece?: number;
-    /** How much higher, in the mesh's own units, a light spot of the picture stands than a dark one: bark, stone, plaster. Default 0. */
-    relief?: number;
-    /** Default 0.85. */
+    /**
+     * The surface's own relief under the photos' colour: `normal`, a picture or a noise, `orm`, `occlusion`,
+     * `roughness`, `metalness` and `emission`, and how they lie, as a lit material has them. With a `size` they are
+     * projected from three sides, so the mesh needs no UVs. `color`, `opacity` and `height` are not drawn.
+     */
+    maps?: WrappedLook3D["maps"];
+    /** How strongly `maps.normal` and `maps.occlusion` count. `photo` is how much higher, in the mesh's own units, a light spot of the photos stands than a dark one: bark, stone, plaster. Default 0. */
+    relief?: { normal?: number; occlusion?: number; photo?: number };
+    /** Default 0.85, or 1 where `maps` has a picture of it. */
     roughness?: number;
     metalness?: number;
     /** Multiplies the colour. Default 1. */
@@ -27,8 +34,8 @@ export interface WrappedOptions3D extends Omit<MaterialCommon3D, "type"> {
  * A place on the mesh is looked up by where it is and which of six ways it faces, so the mesh needs no UVs. The map
  * says in which tile of the picture that is; neighbouring tiles hold the same colours along their seam.
  */
-const SOURCE = `
-struct Params { piece: f32, relief: f32, roughness: f32, metalness: f32, brightness: f32 }
+const sourceOf = ({ functions, body, params }: ReturnType<typeof wrappedLook3D>) => `
+struct Params { piece: f32, relief: f32, roughness: f32, metalness: f32, brightness: f32${params.map((param) => `, ${param}`).join("")} }${functions}
 const TILE = ${WRAP_TILE.size}.0;
 const RIM = ${WRAP_TILE.rim}.0;
 const INNER = ${WRAP_TILE.inner}.0;
@@ -86,21 +93,33 @@ fn surface(in: SurfaceIn) -> Surface {
     let slope = select(select(vec3f(d, 0.0), vec3f(d.x, 0.0, d.y), axis == 1), vec3f(0.0, d.y, d.x), axis == 0);
     let steep = length(slope);
     if (steep > 0.0001) { s.normal = normalize(in.normal - world_normal(slope) * steep); }
-  }
+  }${body}
   return s;
 }
 fn height(c: vec3f) -> f32 { return sqrt(max(dot(c, vec3f(0.2126, 0.7152, 0.0722)), 0.0)); }`;
 
-export function wrapped3D({ color, map, piece = 0, relief = 0, roughness = 0.85, metalness = 0, brightness = 1, ...common }: WrappedOptions3D): SurfaceMaterial3D {
-    // Read from the top, as they were written: the places in the map count from there.
-    const own = (texture: Texture3D) => ({ ...(typeof texture === "string" ? { src: texture } : texture), flipY: false });
+export function wrapped3D({ color, map, piece = 0, maps, relief: { photo = 0, ...relief } = {}, roughness, metalness, brightness = 1, emission, emissionStrength, ...common }: WrappedOptions3D): SurfaceMaterial3D {
+    const look = wrappedLook3D({ maps, relief, emission, emissionStrength });
     return {
         type: "surface", ...common,
-        ...shaderSource3D("Mat.wrapped", SOURCE, {
-            uniforms: { piece, relief, roughness, metalness, brightness },
-            textures: { color: own(color) as Texture3D, map: { ...own(map), colorSpace: "linear", magFilter: "nearest", minFilter: "nearest" } as Texture3D },
+        ...shaderSource3D("Mat.wrapped", sourceOf(look), {
+            uniforms: { piece, relief: photo, roughness: roughness ?? (maps?.orm ?? maps?.roughness ? 1 : 0.85), metalness: metalness ?? (maps?.orm ?? maps?.metalness ? 1 : 0), brightness, ...look.uniforms },
+            textures: { color: asWritten(color, COLOR), map: asWritten(map, MAP), ...look.textures },
         }),
     };
+}
+
+// Read from the top, as they were written: the places in the map count from there.
+const COLOR = { flipY: false } as const, MAP = { flipY: false, colorSpace: "linear", magFilter: "nearest", minFilter: "nearest" } as const;
+const written = new Map<object, WeakMap<object, Texture3D>>([COLOR, MAP].map((as) => [as, new WeakMap()]));
+
+/** One object for one picture: a picture given as data is sent to the GPU once for each object that holds it. */
+function asWritten(texture: Texture3D, as: typeof COLOR | typeof MAP): Texture3D {
+    if (typeof texture === "string") return { src: texture, ...as };
+    const known = written.get(as)!;
+    let made = known.get(texture);
+    if (!made) known.set(texture, (made = { ...texture, ...as } as Texture3D));
+    return made;
 }
 
 /** A number as the red, green and blue the shader reads it from, to 1 in 65,000. */
