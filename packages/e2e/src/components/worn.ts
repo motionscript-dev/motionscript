@@ -30,7 +30,7 @@ export const WornThings = component3d({
         const layers: MaterialLayer3D[] = [
             { name: 'Dust', where: 'top', spread: 0.4, softness: 0.8, strength: 0.6 * age, changes: [{ slot: 'color', color: '#b8b0a3' }, { slot: 'roughness' }] },
             { name: 'Grime', where: 'creases', width: 0.08, spread: 0.8, strength: age, changes: [{ slot: 'color', color: '#3d342b', amount: 0.85 }, { slot: 'roughness', to: 0.95 }] },
-            { name: 'Bare steel', where: 'edges', width: 0.04, spread: 0.6 * age, height: -0.0005, changes: [{ slot: 'color', color: '#a3a29e' }, { slot: 'metal' }, { slot: 'roughness', to: 0.35 }] },
+            { name: 'Bare steel', where: 'edges', width: 0.04, spread: 0.5 * age, height: -0.0005, changes: [{ slot: 'color', color: '#a3a29e' }, { slot: 'metal' }, { slot: 'roughness', to: 0.35 }] },
         ];
         const g3 = new Graphics3D()
             .plane({ width: 24, height: 10, rotation: [-90, 0, 0], fill: '#77797c', roughness: 0.9 })
