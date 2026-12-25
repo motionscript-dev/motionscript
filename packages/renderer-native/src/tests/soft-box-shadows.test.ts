@@ -138,6 +138,44 @@ describe.skipIf(!adapter)("a soft box's shadow", { timeout: 600_000 }, () => {
         one.free();
     });
 
+    // A plate over a floor, which it shades wide and softly, and a post that stands on it.
+    const plate = (x = 0, box: Partial<SoftBoxLight3D> = {}) => new Scene3D()
+        .orthographic({ position: [0, 5, 3], target: [0, 0, 0], frustumHeight: 2.4 }).tone({ mapping: "none" }).shadows({ quality: "medium" })
+        .light({ type: "softBox", intensity: 0.6, position: [-0.8, 1.4, 0.5], target: [0, 0.1, 0], width: 1, height: 1, ...box })
+        .draw(new Graphics3D().plane({ width: 8, height: 8, rotation: flat, material: matt("#ffffff") }).box({ width: 0.5, height: 0.03, depth: 0.5, position: [x, 0.5, -0.3], material: matt("#000000") }).box({ width: 0.1, height: 0.3, depth: 0.1, position: [0.6, 0.15, 0.6], material: matt("#000000") }));
+
+    it("has no grain in one draw", async () => {
+        const one = lab(N);
+        const real = await exported(one, () => plate(), 64), px = light(await one.draw(plate()));
+        // How far each point of the floor is from the middle of its neighbours, where they all lie on the floor and none at an edge.
+        const rough = (from: Float32Array) => {
+            const off: number[] = [];
+            for (let y = 1; y < N - 1; y++) for (let x = 1; x < N - 1; x++) {
+                const i = y * N + x, about = [i - 1, i + 1, i - N, i + N];
+                if ([i, ...about].every((k) => real[k]! > 0.02) && about.every((k) => Math.abs(real[k]! - real[i]!) < 0.03)) off.push(Math.abs(from[i]! - mean(about.map((k) => from[k]!))));
+            }
+            return mean(off);
+        };
+        expect(rough(px) - rough(real)).toBeLessThan(7e-4);
+        one.free();
+    });
+
+    it("comes out the same whatever was drawn before", async () => {
+        const one = lab(N);
+        const first = (await one.draw(plate())).slice();
+        for (const x of [0.1, 0.2, -0.4]) await one.draw(plate(x));
+        expect(await one.draw(plate())).toEqual(first);
+        one.free();
+    });
+
+    it("has a picture of its own only where one casts", async () => {
+        const one = lab(N);
+        const passes = async (scene: Scene3D) => { await one.draw(scene); return one.passes().filter((name) => name.startsWith("r3d-panels")); };
+        expect(await passes(plate())).not.toEqual([]);
+        expect(await passes(plate(0, { shadow: false }))).toEqual([]);
+        one.free();
+    });
+
     it("reaches a surface of your own", async () => {
         const one = lab(N);
         const own = Mat.shader("fn surface(in: SurfaceIn) -> Surface { var s = new_surface(in); let l = main_light(in); s.color = vec3f(0.0); s.emission = vec3f(l.shadow); return s; }");

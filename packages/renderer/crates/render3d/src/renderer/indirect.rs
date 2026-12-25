@@ -28,29 +28,28 @@ pub(super) struct Indirect {
     thickness: f32,
     strength: f32,
     pub(super) bounce: f32,
+}
+
+/// The wide view.
+#[derive(Clone, Copy)]
+pub(super) struct WideView {
     /// How many of the picture's pixels a texel is wide.
     texel: f32,
-    /// The wide view's texels, and how many of them lie past the picture to each side.
+    /// Its texels, and how many of them lie past the picture to each side.
     pub(super) size: (u32, u32),
     margin: u32,
 }
 
 impl Indirect {
     /// `looks`: how far off the camera looks.
-    pub(super) fn new(asked: &IndirectDesc, eye: &Eye, looks: f32, (w, h): (u32, u32)) -> Option<Indirect> {
+    pub(super) fn new(asked: &IndirectDesc, eye: &Eye, looks: f32) -> Option<Indirect> {
         let (reach, own) = Self::reach(asked, eye, looks)?;
-        let (w, h) = (w as f32, h as f32);
-        let texel = (w * h / LARGEST).sqrt().max(2.0);
-        let margin = (h / texel * MARGIN).ceil() as u32;
         Some(Indirect {
             reach,
             // A long look makes nothing thicker.
             thickness: reach.min(own) * THICKNESS,
             strength: asked.strength,
             bounce: asked.bounce.max(0.0),
-            texel,
-            size: ((w / texel).ceil() as u32 + 2 * margin, (h / texel).ceil() as u32 + 2 * margin),
-            margin,
         })
     }
 
@@ -59,6 +58,21 @@ impl Indirect {
         let own = 2.0 / eye.proj.y_axis.y.abs() * if eye.ortho { 1.0 } else { looks } * REACH;
         let reach = asked.reach + asked.own_reach * own;
         (asked.strength > 0.0 && reach > 0.0).then_some((reach, own))
+    }
+}
+
+impl WideView {
+    pub(super) fn new(w: u32, h: u32) -> WideView {
+        let (w, h) = (w as f32, h as f32);
+        let texel = (w * h / LARGEST).sqrt().max(2.0);
+        let margin = (h / texel * MARGIN).ceil() as u32;
+        WideView { texel, size: ((w / texel).ceil() as u32 + 2 * margin, (h / texel).ceil() as u32 + 2 * margin), margin }
+    }
+
+    /// The part of it that is looked from, and not only at: no further past the picture than evening out and its own edge reach.
+    pub(super) fn inner(&self) -> [u32; 4] {
+        let past = self.margin.saturating_sub(5);
+        [past, past, self.size.0 - 2 * past, self.size.1 - 2 * past]
     }
 
     /// How the picture's projection becomes the wide view's: (scale, offset).
@@ -111,22 +125,20 @@ impl Shared3D {
 
 impl Renderer3D {
     /// What reaches each point of the wide view, from its shapes and the light they send.
-    pub(super) fn draw_indirect(&self, encoder: &mut Recorder, frame: &FrameU, o: &Indirect) {
+    pub(super) fn draw_indirect(&self, encoder: &mut Recorder, frame: &FrameU, o: &Indirect, view: &WideView) {
         let passes = self.shared.indirect();
         let wide = self.wide.as_ref().unwrap();
         // A sampled frame's samples each look other ways.
         let [x, y] = if self.sample.active { self.sample.light.map(|l| l * 0.5 + 0.5) } else { [0.0; 2] };
         let u = self.scratch.push(bytemuck::cast_slice(&[
             frame.wide_rays,
-            [o.size.0 as f32, o.size.1 as f32, frame.camera[3], o.margin as f32],
+            [view.size.0 as f32, view.size.1 as f32, frame.camera[3], view.margin as f32],
             [o.reach, o.thickness, o.strength, o.bounce],
             [x, y, (x + y).fract(), 0.0],
         ]));
-        // What lies past the picture is looked at, not from: no further than evening out and the picture's own edge reach.
-        let past = o.margin.saturating_sub(5);
-        let area = Some([past, past, o.size.0 - 2 * past, o.size.1 - 2 * past]);
+        let area = Some(view.inner());
         use wgpu::BindingResource::{Sampler, TextureView};
-        let [shape, light, found] = &wide.layers;
+        let (shape, light, found) = (&wide.layers[0], &wide.layers[1], &wide.layers[2]);
         let [gather, even, wider] = &passes.pipelines[(o.bounce > 0.0) as usize];
         for (label, pipeline, from, into) in [("r3d-gather", gather, light, found), ("r3d-even", even, found, light), ("r3d-even", wider, light, found)] {
             let bindings = [(0, u.binding()), (1, TextureView(shape)), (2, TextureView(from)), (3, Sampler(&self.shared.passes.linear)), (4, TextureView(&wide.far_sides))];

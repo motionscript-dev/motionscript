@@ -63,7 +63,8 @@ struct FrameU {
     tone: vec4<f32>,
     // width, height, 1/width, 1/height
     viewport: vec4<f32>,
-    // where `layers` holds the mirror's picture (y) and the opaque scene (z), -1 when this frame has none;
+    // which of `wide_tex` holds how much of the soft boxes is seen, and in the next how sharply it ends (x; `panels.wgsl`), and where
+    // `layers` holds the mirror's picture (y) and the opaque scene (z), -1 when this frame has none;
     // w: how many of a studio's panels follow the lights
     places: vec4<f32>,
     // a mirror pass's plane (normal, offset): what is under it is cut
@@ -226,7 +227,7 @@ override COPIES: bool;
 @group(0) @binding(7) var depth_tex: texture_2d<f32>;
 @group(0) @binding(8) var sky_tex: texture_2d<f32>;
 @group(0) @binding(9) var sky_sampler: sampler;
-// The wide view: `packed_shape`, then the indirect light there.
+// The wide view: `packed_shape`, then (2) the indirect light there, and (3, 4) the soft boxes' pictures.
 @group(0) @binding(10) var wide_tex: texture_2d_array<f32>;
 // Depths as they are.
 @group(0) @binding(11) var depth_sampler: sampler;

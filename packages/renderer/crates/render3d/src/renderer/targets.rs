@@ -34,10 +34,11 @@ pub(super) struct Prepass {
     textures: [wgpu::Texture; 2],
 }
 
-/// The wide view (`Indirect`): what is there, the light it sends and then what light reaches it, and what is found on the way.
+/// The wide view (`WideView`): what is there, the light it sends, and what light reaches it; then what the soft boxes' pictures take
+/// (`panels.rs`), in a frame that has them.
 pub(super) struct Wide {
     size: (u32, u32),
-    pub(super) layers: [wgpu::TextureView; 3],
+    pub(super) layers: Vec<wgpu::TextureView>,
     /// All of them, as the meshes read them.
     pub(super) view: wgpu::TextureView,
     /// How far back what is there goes.
@@ -88,6 +89,11 @@ impl Prepass {
 }
 
 impl Wide {
+    /// `count` layers from `base` on, for a pass that draws into others.
+    pub(super) fn some(&self, base: u32, count: u32) -> wgpu::TextureView {
+        self.textures[0].create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), base_array_layer: base, array_layer_count: Some(count), ..Default::default() })
+    }
+
     pub(super) fn destroy(&self) {
         self.textures.iter().for_each(wgpu::Texture::destroy);
     }
@@ -162,14 +168,14 @@ impl Renderer3D {
         self.prepass = Some(Prepass { w, h, distance: view(&distance), depth: view(&depth), textures: [distance, depth] });
     }
 
-    pub(super) fn ensure_wide(&mut self, size: (u32, u32)) {
-        if self.wide.as_ref().is_some_and(|t| t.size == size) {
+    pub(super) fn ensure_wide(&mut self, size: (u32, u32), layers: u32) {
+        if self.wide.as_ref().is_some_and(|t| t.size == size && t.layers.len() as u32 >= layers) {
             return;
         }
         self.wide.take().iter().for_each(Wide::destroy);
         let texture = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("r3d-wide"),
-            size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 3 },
+            size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: layers },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -180,7 +186,7 @@ impl Renderer3D {
         let depth = self.image("r3d-wide-depth", size, 1, DEPTH_FORMAT, DRAWN);
         let far_sides = self.image("r3d-far-sides", size, 1, DISTANCE_FORMAT, READ);
         let layer = |i| texture.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2), base_array_layer: i, array_layer_count: Some(1), ..Default::default() });
-        self.wide = Some(Wide { size, layers: [0, 1, 2].map(layer), view: texture.create_view(&Default::default()), far_sides: far_sides.create_view(&Default::default()), depth: depth.create_view(&Default::default()), textures: [texture, far_sides, depth] });
+        self.wide = Some(Wide { size, layers: (0..layers).map(layer).collect(), view: texture.create_view(&Default::default()), far_sides: far_sides.create_view(&Default::default()), depth: depth.create_view(&Default::default()), textures: [texture, far_sides, depth] });
     }
 
     pub(super) fn ensure_seen(&mut self, w: u32, h: u32) {

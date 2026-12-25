@@ -176,12 +176,14 @@ fn raise_face(n: vec3<f32>, face: vec3<f32>, pixel: f32, l: vec3<f32>) -> f32 {
     let x = dot(n, l);
     let wrap = max3(body_wrap);
     let low = 0.3 * wrap - x;
+    raised = 0.0;
     if (body_twice || low <= 0.0 || x < -wrap) {
         return 0.0;
     }
+    raised = smoothstep(0.0, 0.3 * wrap, low);
     lit_normal = normalize(n + l * (2.0 * low));
     // Bit by bit, or a line shows where this begins.
-    lit_face = normalize(mix(face, lit_normal, smoothstep(0.0, 0.3 * wrap, low)));
+    lit_face = normalize(mix(face, lit_normal, raised));
     // Light that comes from the side has gone some way inside: another thing's shadow has no sharp edge there. No wider than
     // the round shape is flat, or a fold would lose its own.
     let blur = min(0.25 * max3(body_reach), 0.06 / max(body_bend, 1e-6)) * min(low / wrap, 1.0);

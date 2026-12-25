@@ -219,7 +219,7 @@ export class WgpuSurfaceContext extends WgpuRenderContext {
     }
 
     override addSample(): void {
-        if (this.averaging && !this.halted) this.backend?.accumAdd();
+        if (this.averaging && !this.halted) this.backend?.accumAdd(this.sample?.jitterX ?? 0, this.sample?.jitterY ?? 0);
     }
 
     override endSamples(): void {

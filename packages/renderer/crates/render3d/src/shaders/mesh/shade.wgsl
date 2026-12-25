@@ -42,6 +42,9 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
     let view_n = (frame.view * vec4<f32>(n, 0.0)).xyz;
     let dxy = max(abs(dpdx(view_n)), abs(dpdy(view_n)));
     let geometry_roughness = max(max(dxy.x, dxy.y), dxy.z);
+    if (kind == 1u || kind == 5u || kind == 3u) {
+        find_wide(in.clip.xy, in.fog_depth, view_n);
+    }
     if (CUTS && diffuse.a < draw.pbr.z) {
         discard;
     }
@@ -285,7 +288,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
                 direct_diffuse = direct_diffuse + step * color * RECIPROCAL_PI * diffuse.rgb;
             }
         }
-        let indirect = indirect_light(in.clip.xy, in.fog_depth, view_n);
+        let indirect = indirect_light();
         let visibility = occlusion * indirect.visibility;
         // What a picture hides is hidden by the surface itself, and nothing near lights it there.
         let bounce = indirect.bounce * occlusion;
@@ -448,7 +451,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             // The ground's: over what is painted under the scene, in the page's own colours.
             // Past all the shadows it is made for (`ground.rs`), so that one cut off there has no edge.
             let edge = smoothstep(vec2<f32>(0.0), vec2<f32>(GROUND_FADE), min(in.uv, 1.0 - in.uv));
-            shadow_mask = mix(1.0, pow(ground_light(in.world_pos, n, in.clip.xy, indirect_light(in.clip.xy, in.fog_depth, view_n)), frame.fog_params.w), edge.x * edge.y);
+            shadow_mask = mix(1.0, pow(ground_light(in.world_pos, n, in.clip.xy, indirect_light()), frame.fog_params.w), edge.x * edge.y);
         } else if (frame.tone.z > 0.5 && has(F_RECEIVE_SHADOW)) {
             for (var i = 0u; i < MAX_LIGHTS; i = i + 1u) {
                 if (i >= light_count) {

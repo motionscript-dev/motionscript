@@ -24,6 +24,7 @@ pub const MESH_WGSL: &str = concat!(
     include_str!("shaders/mesh/output.wgsl"),
     include_str!("shaders/mesh/shade.wgsl"),
     include_str!("shaders/mesh/prepass.wgsl"),
+    include_str!("shaders/mesh/panels.wgsl"),
 );
 
 /// The tone curves the mesh module has, and what puts a frame on its canvas with them.

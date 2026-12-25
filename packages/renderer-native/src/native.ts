@@ -41,7 +41,7 @@ export interface NativeRendererHandle {
     shaderFormats(kind: number): string[];
     invalidate(): void;
     accumBegin(): boolean;
-    accumAdd(): void;
+    accumAdd(x: number, y: number): void;
     accumEnd(): void;
     accumClear(): void;
     scene3DSample(id: number, of: number, jx: number, jy: number, lx: number, ly: number, gx: number, gy: number, part: number): void;
