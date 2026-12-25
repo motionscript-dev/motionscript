@@ -298,6 +298,9 @@ struct Maker<'a> {
     /// What a detail step made of a piece, by step, space and piece: a shape, and where it goes.
     #[cfg(feature = "boolean")]
     worked: FastMap<(usize, usize, usize), (usize, Affine)>,
+    /// How long triangles of sculptures are at least, and by step how large it is in the model.
+    #[cfg(feature = "boolean")]
+    sculptures: Option<(f64, Vec<f64>)>,
     #[cfg(feature = "boolean")]
     limits: crate::boolean::Limits,
     /// Triangles that finished pieces may still have.
@@ -340,6 +343,8 @@ pub fn make_with<'a>(recipe: &'a Recipe, #[cfg(feature = "boolean")] cache: Opti
         made: FastMap::default(),
         #[cfg(feature = "boolean")]
         worked: FastMap::default(),
+        #[cfg(feature = "boolean")]
+        sculptures: None,
         #[cfg(feature = "boolean")]
         limits: Default::default(),
         #[cfg(feature = "boolean")]
@@ -454,7 +459,7 @@ impl<'a> Maker<'a> {
     }
 
     fn issue(&self, step: usize, message: impl Into<String>) -> Issue {
-        Issue { step: Some(self.recipe.steps[step].name.clone()), message: message.into() }
+        Issue { step: Some(self.recipe.steps[step].name.clone()), message: self.recipe.advise(Some(step), message.into()) }
     }
 
     fn take(&mut self, step: usize, cost: usize) -> Result<(), Issue> {
@@ -1128,8 +1133,32 @@ mod cutting {
             names
         }
 
+        /// How long the triangles of a sculpture are at least, by how much there is of all of them in the model.
+        fn least(&mut self, step: usize) -> f64 {
+            let recipe = self.recipe;
+            let all = self.sculptures.get_or_insert_with(|| {
+                // How often each step is there, and how much its area counts for in all.
+                let mut times = vec![[0.0f64; 2]; recipe.steps.len()];
+                *times.last_mut().unwrap() = [1.0, 1.0];
+                let (mut area, mut largest) = (0.0, vec![0.0; recipe.steps.len()]);
+                for (i, s) in recipe.steps.iter().enumerate().rev() {
+                    let size = (0..3).map(|k| len(s.place.column(k))).sum::<f64>() / 3.0;
+                    let [n, a] = [times[i][0], times[i][1] * size * size];
+                    let copies = if let Op::Copies { at, .. } = &s.op { at.count as f64 } else { 1.0 };
+                    s.op.uses().iter().for_each(|u| times[*u] = [times[*u][0] + n * copies, times[*u][1] + a * copies]);
+                    if let Op::Sculpt(s) = &s.op {
+                        area += a * s.open_area().unwrap_or(0.0);
+                        largest[i] = (a / n.max(1.0)).sqrt();
+                    }
+                }
+                (crate::sculpt::shared(area), largest)
+            });
+            all.0 / all.1[step].max(1e-9)
+        }
+
         pub(super) fn sculpted(&mut self, step: usize, s: &crate::sculpt::Sculpt) -> Result<usize, Issue> {
-            let key = (self.recipe.steps[step].hash, 0, usize::MAX, 0);
+            let least = s.open_area().map_or(0.0, |_| self.least(step));
+            let key = (self.recipe.steps[step].hash, 0, usize::MAX, least.to_bits());
             if let Some(Made::Worked(shaped, parts, _)) = self.kept(key) {
                 let now: Vec<Option<u32>> = parts.iter().map(|p| p.as_ref().map(|p| self.part(p))).collect();
                 self.push_with(shaped, &now);
@@ -1139,7 +1168,7 @@ mod cutting {
             let before = self.taken();
             let mut own = crate::sculpt::Kept::default();
             let kept = self.cache.as_mut().map_or(&mut own, |c| &mut c.sculpts);
-            let made = crate::sculpt::sculpt(s, kept, &mut self.limits).map_err(|e| self.issue(step, e))?;
+            let made = crate::sculpt::sculpt_among(s, least, kept, &mut self.limits).map_err(|e| self.issue(step, e))?;
             let styles = made.parts.iter().map(|p| Style { part: p.as_ref().map(|p| self.part(p)), ..Style::default() }).collect();
             let bounds = Bounds::of(&made.source.positions);
             let shaped = Rc::new(Shaped { source: made.source, bounds, open: None, whole: true, styles, body: OnceCell::new(), drawn: OnceCell::new() });

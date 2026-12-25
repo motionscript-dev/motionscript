@@ -159,6 +159,26 @@ const OPS: [&str; 10] = ["sculpt", "union", "subtract", "intersect", "group", "a
 const AXES: [&str; 3] = ["x", "y", "z"];
 
 impl Recipe {
+    /// A message in words that suit what a step is made of: a sculpture has no `segments`.
+    pub fn advise(&self, step: Option<usize>, message: String) -> String {
+        const FEWER: &str = "fewer `segments`";
+        if !message.contains(FEWER) {
+            return message;
+        }
+        let mut next = vec![step.unwrap_or(self.steps.len() - 1)];
+        let mut seen = vec![false; self.steps.len()];
+        while let Some(i) = next.pop() {
+            if matches!(self.steps[i].op, Op::Sculpt(_)) {
+                let coarser = "a larger `detail` in the `sculpt`";
+                return message.replace(&format!("{FEWER} or a larger `detail`"), coarser).replace(FEWER, coarser);
+            }
+            if !std::mem::replace(&mut seen[i], true) {
+                next.extend(self.steps[i].op.uses());
+            }
+        }
+        message
+    }
+
     /// All that is wrong with it, not only the first thing.
     pub fn read(text: &str) -> Result<Recipe, Vec<Issue>> {
         let top = |message: &str| vec![Issue { step: None, message: message.into() }];

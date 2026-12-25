@@ -82,8 +82,11 @@ impl Ways {
     }
 }
 
-/// False if there was no room for triangles as fine as it wants. None if it is too much work.
-pub fn wear(m: &mut Mesh, radius: f64, limits: &mut Limits) -> Option<bool> {
+/// What there is for it in any case, some second, however much the steps before it took.
+pub const OWN: u64 = 150_000_000;
+
+/// False if there was no room or time for triangles as fine as it wants.
+pub fn wear(m: &mut Mesh, radius: f64, limits: &mut Limits) -> bool {
     let (points, point) = weld(m);
     let old: Vec<[u32; 3]> = triangles(m).collect();
     let at = |t: &[u32; 3], points: &[D3]| t.map(|c| points[point[c as usize] as usize]);
@@ -105,23 +108,26 @@ pub fn wear(m: &mut Mesh, radius: f64, limits: &mut Limits) -> Option<bool> {
     }
     let widest = corners.iter().flatten().fold(0.0f64, |m, p| m.max(len(*p)));
     // Cut where it bends within `reach`, to sides of `fine` or as much longer as there is room for.
-    let mut cut = |fine: f64, reach: f64, most: usize| {
+    let mut cut = |fine: f64, reach: f64, most: usize, share: u64| {
+        let enough = limits.work / share;
         let mut to = |fine: f64, (p, tris, of): &mut (Vec<D3>, Vec<[u32; 3]>, Vec<u32>)| {
+            let (mut asked, ask) = (0, 4 * (1 + ways.0.len() as u64));
+            let time = limits.work.saturating_sub(enough);
             let fits = split(p, tris, of, old.len() + most, &mut |c, t| {
                 let long = (0..3).any(|k| len(sub(c[(k + 1) % 3], c[k])) > fine);
-                long && ways.bends(&c, reach, normals[t as usize])
-            });
+                asked += if long { ask } else { 0 };
+                long && asked < time && ways.bends(&c, reach, normals[t as usize])
+            }) && asked < time;
             let work = ways.work() + 20 * tris.len() as u64;
-            let left = work <= limits.work;
             limits.work = limits.work.saturating_sub(work);
-            left.then_some(fits)
+            fits && limits.work >= enough
         };
         let whole = (points.clone(), old.iter().map(|t| t.map(|c| point[c as usize])).collect::<Vec<_>>(), (0..old.len() as u32).collect::<Vec<_>>());
         // Along the bends alone there are so many, and some more: what surely is too many needn't be tried.
         if long / fine * (reach / fine).max(1.0) < 2.0 * most as f64 {
             let mut all = whole.clone();
-            if to(fine, &mut all)? {
-                return Some((all, true));
+            if to(fine, &mut all) {
+                return (all, true);
             }
         }
         // Finer and finer from what is coarse, up to the last that fits.
@@ -129,18 +135,18 @@ pub fn wear(m: &mut Mesh, radius: f64, limits: &mut Limits) -> Option<bool> {
         let steps = (1..).take_while(|k| fine * (1..*k).fold(1.0, |f, _| f * 1.6) < 2.0 * widest).count();
         for k in (1..=steps).rev() {
             let mut next = best.clone();
-            if !to(fine * (0..k).fold(1.0, |f, _| f * 1.6), &mut next)? {
+            if !to(fine * (0..k).fold(1.0, |f, _| f * 1.6), &mut next) {
                 break;
             }
             best = next;
         }
-        Some((best, false))
+        (best, false)
     };
     let places = {
-        let ((p, tris, of), _) = cut(0.4 * radius, 2.0 * radius, 2 * MOST)?;
+        let ((p, tris, of), _) = cut(0.4 * radius, 2.0 * radius, 2 * MOST, 2);
         Places::of(&p, &tris, &of, &normals, radius)
     };
-    let ((p, tris, of), full) = cut(0.5 * radius, radius, MOST)?;
+    let ((p, tris, of), full) = cut(0.5 * radius, radius, MOST, 4);
     if tris.len() > old.len() {
         let mut corners = Corners::new(p.len());
         let mut parts: Vec<Vec<u32>> = vec![Vec::new(); m.groups.len()];
@@ -194,7 +200,7 @@ pub fn wear(m: &mut Mesh, radius: f64, limits: &mut Limits) -> Option<bool> {
             [out / SQUARE, into / GROOVE].map(|v| ((v - 0.02) / 0.98).clamp(0.0, 1.0) as f32)
         })
         .collect();
-    Some(full)
+    full
 }
 
 /// A surface as patches much smaller than the radius: where, how large, and facing where. The radius is their 1.

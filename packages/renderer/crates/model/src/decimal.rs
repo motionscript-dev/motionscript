@@ -21,7 +21,9 @@ pub fn decimal(digits: u64, exponent: i32) -> f64 {
 
 /// Four digits of it, for messages.
 pub fn short(v: f64) -> f64 {
-    let most = (-300..=300).find(|k| v.abs() < decimal(1, *k)).unwrap_or(300);
+    // Smaller ones take long division, each longer than the next.
+    let first = if v.abs() < decimal(1, -27) { -300 } else { -27 };
+    let most = (first..=300).find(|k| v.abs() < decimal(1, *k)).unwrap_or(300);
     let digits = (v.abs() / decimal(1, most - 4) + 0.5).floor();
     decimal(digits as u64, most - 4).copysign(v)
 }
@@ -154,6 +156,13 @@ mod tests {
     fn same(word: &str) {
         let (ours, theirs) = (read(word), word.parse::<f64>().ok());
         assert_eq!(ours.map(f64::to_bits), theirs.map(f64::to_bits), "{word}: {ours:?} is not {theirs:?}");
+    }
+
+    #[test]
+    fn four_digits_are_kept() {
+        for (v, wanted) in [(0.0, 0.0), (-0.0292048, -0.0292), (12345.6, 12350.0), (9.99996e-28, 1e-27), (1.23456e-28, 1.235e-28), (-9.8765e-200, -9.877e-200), (1.0, 1.0)] {
+            assert_eq!(short(v), wanted);
+        }
     }
 
     #[test]

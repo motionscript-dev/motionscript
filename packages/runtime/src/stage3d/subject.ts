@@ -43,7 +43,7 @@ export function subjectNotes3D(stage: Stage3D, { parts, backdrops }: StageSubjec
     const notes: string[] = [];
     if (backdrops.length > 0) notes.push(`Left out as ground or backdrop: ${backdrops.map((part) => `${describePart3D(part).node} ${part.kind} ${sizeOf3D(part.bounds!).join(" x ")}`).join("; ")}. The \`backdrop\` option keeps them.`);
     const unmeasured = parts.filter((part) => !part.bounds);
-    if (unmeasured.length > 0) notes.push(`${unmeasured.length} part${unmeasured.length === 1 ? " has" : "s have"} no known size (${[...new Set(unmeasured.map((part) => part.kind))].join(", ")}), so the framing ignores ${unmeasured.length === 1 ? "it" : "them"}.`);
+    if (unmeasured.length > 0) notes.push(`${unmeasured.length} object${unmeasured.length === 1 ? " has" : "s have"} no known size (${[...new Set(unmeasured.map((part) => part.kind))].join(", ")}), so the framing ignores ${unmeasured.length === 1 ? "it" : "them"}.`);
     if (stage.unshaped.length > 0) notes.push(`Clay, wireframe and outlines leave out ${stage.unshaped.join(", ")}.`);
     return notes;
 }
