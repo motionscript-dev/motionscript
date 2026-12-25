@@ -146,7 +146,8 @@ extension.
   node sits (`{ id, path, opacity, x, y, width, height }` in output pixels,
   origin top left, y down, around a rotated node's corners) and the extent of
   each text's set lines (`{ path, text, lines, x, y, width, height }`), with
-  the topmost track's id. A text whose box is fixed can be smaller than its
+  the topmost track's id, and `assets`, the files its tracks ask for that no frame before
+  it did (`{ trackId, kind, src }`), those a component names in its code among them. A text whose box is fixed can be smaller than its
   set lines: that is how a lint finds overflow.
 - `encodePng(rgba, width, height)` encodes raw 8-bit RGBA as a PNG, for a host
   composing frames into one picture. `decodeImage(bytes)` reads a PNG, JPEG,

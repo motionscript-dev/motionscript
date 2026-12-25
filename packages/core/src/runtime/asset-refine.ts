@@ -1,5 +1,5 @@
 import type { AssetSegment } from "@/assets/asset-index";
-import type { AssetCatalog } from "@/assets/catalog";
+import { type AssetCatalog, AssetNotDeclaredError } from "@/assets/catalog";
 import { AssetDeclaration, type AssetDecl } from "@/assets/scope";
 import type { NodeSpan } from "@/document/types";
 import { Node as NodeClass, type Node } from "@/components/trees/node/node";
@@ -76,7 +76,7 @@ export interface OwnerResult {
     segments: AssetSegment[];
     deps: ReadonlySet<PropSlot<unknown>>;
     /** A throwing declaration: the owner keeps no segments, and `prop` names the last slot it read. */
-    error?: { message: string; stack?: string; prop?: string };
+    error?: { message: string; stack?: string; prop?: string; asset?: { kind: "image" | "video"; src: string } };
 }
 
 export interface RefineResult {
@@ -394,7 +394,7 @@ class Sweep {
             }, () => declareNode(node, declaration));
         } catch (err) {
             const e = err instanceof Error ? err : new Error(String(err));
-            owner.error = { message: e.message, stack: e.stack, ...(lastRead && { prop: slotLabel(lastRead) }) };
+            owner.error = { message: e.message, stack: e.stack, ...(lastRead && { prop: slotLabel(lastRead) }), ...(e instanceof AssetNotDeclaredError && { asset: { kind: e.kind, src: e.src } }) };
             return;
         }
 

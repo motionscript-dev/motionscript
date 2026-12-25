@@ -809,6 +809,7 @@ export class ClipStore {
             ...(error.stack !== undefined && { stack: error.stack }),
             ...(owner.nodeId !== undefined && { nodeId: owner.nodeId }),
             ...(error.prop !== undefined && { prop: error.prop }),
+            ...(error.asset && { asset: error.asset }),
         };
     }
 

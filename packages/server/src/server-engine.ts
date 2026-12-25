@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import path from 'node:path';
 import {
+    canvas3DResourceOf,
     isProjectDocument,
     migrateDocument,
     registryVocabulary,
@@ -126,6 +127,15 @@ export interface ServerLayoutFrame {
     texts: ServerLayoutText[];
     /** What this frame drew not as the document says and no frame asked for before it did: a shader or a solid that is wrong, a file that would not load. */
     issues: RenderIssue[];
+    /** The files its tracks ask for and no frame before it did, whoever names them: a document, or a component in its code. */
+    assets: ServerAsset[];
+}
+
+/** A file a track draws with, as it was named. */
+export interface ServerAsset {
+    trackId: string;
+    kind: 'image' | 'video' | 'model' | 'sky';
+    src: string;
 }
 
 export interface ServerImage {
@@ -321,6 +331,7 @@ export class MotionScriptServerEngine {
                 const { width, height } = session.viewport;
                 const out: ServerLayoutFrame[] = [];
                 let told = 0;
+                const asked = new Set<string>();
                 for (const frame of options.frames) {
                     this.assertOpen();
                     await session.seekFrame(frame);
@@ -337,7 +348,7 @@ export class MotionScriptServerEngine {
                         }
                     }
                     const found = controller.buildErrors.flatMap(({ issue }) => issue ?? []);
-                    out.push({ frame, trackId: controller.currentTrackId, nodes, texts, issues: found.slice(told) });
+                    out.push({ frame, trackId: controller.currentTrackId, nodes, texts, issues: found.slice(told), assets: assetsOf(controller, asked) });
                     told = found.length;
                 }
                 return out;
@@ -630,6 +641,29 @@ function textLayoutOf(controller: { getTextLayout(path: string): ReturnType<Play
 /** Scene space is centred, y up. */
 function toPixels(point: { x: number; y: number }, width: number, height: number): { x: number; y: number } {
     return { x: width / 2 + point.x, y: height / 2 - point.y };
+}
+
+const KINDS = { image: 'image', hdr: 'sky', exr: 'sky', gltf: 'model' } as const;
+
+/** The files the tracks discovered so far ask for, without those in `asked`, which it adds them to. */
+function assetsOf(controller: PlaybackController, asked: Set<string>): ServerAsset[] {
+    const out: ServerAsset[] = [];
+    const add = (asset: ServerAsset) => {
+        const key = `${asset.trackId}|${asset.kind}|${asset.src}`;
+        if (asked.has(key)) return;
+        asked.add(key);
+        out.push(asset);
+    };
+    for (const { id: trackId, assetRecords } of controller.precomp.tracks) {
+        for (const { type, src } of assetRecords.values()) {
+            const file = type === 'loader' ? canvas3DResourceOf(src) : null;
+            if (file) add({ trackId, kind: KINDS[file.kind], src: file.src });
+            else if (type === 'image' || type === 'video') add({ trackId, kind: type, src });
+        }
+    }
+    // What the manifest doesn't have is no record.
+    for (const { trackId, asset } of controller.precomp.buildErrors) if (asset) add({ trackId, ...asset });
+    return out;
 }
 
 function boundsOf(points: Array<{ x: number; y: number }>): ServerPixelBounds {

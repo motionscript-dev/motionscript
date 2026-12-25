@@ -602,6 +602,44 @@ describe('motionscript', () => {
         expect(out).toMatch(/NOT COMPLETE: an object is missing from the picture:\n✗ it: A solid is missing from the picture: shell/);
     });
 
+    it('checks the files only a component names, and lets a 3D ground go on past the picture', async (context) => {
+        if (!canRender) context.skip();
+        const dir = path.join(root, 'named-inside');
+        await run(['init', dir, '--name', 'Inside']);
+        writeFiles(path.join(dir, 'components'), {
+            'badge/node.tsx': [
+                'import { component2d, Rect, Types } from "@motionscript/sdk/v2";',
+                'export default component2d({ key: "badge", state: { size: Types.number(300) }, children: (s) => [',
+                '    new Rect({ width: s.size, height: s.size, fill: { type: "image", src: "logo.png" } }),',
+                '] });',
+            ].join('\n'),
+            'crate/node.tsx': [
+                'import { component3d, Graphics3D, Solid, Types } from "@motionscript/sdk/v2";',
+                'export default component3d({ key: "crate", state: { size: Types.number(1) }, render: (ctx, { size }) => {',
+                '    ctx.draw(new Graphics3D().shape(Solid.box({ width: size, height: size, depth: size }), { fill: "#c33", material: { maps: { color: "wood.png" } } }));',
+                '    if (size > 1) ctx.draw(new Graphics3D().model({ src: `lid-${size}.glb` }));',
+                '} });',
+            ].join('\n'),
+        });
+        const file = withNodes(dir, 'inside.json', [
+            { id: 'badge', type: 'badge', parentId: null, layerOrder: 2, props: {} },
+            { id: 'stage', type: 'canvas3d', parentId: null, layerOrder: 3, props: { width: 1920, height: 1080, distance: 4 } },
+            { id: 'ground', type: 'plane3d', parentId: 'stage', layerOrder: 0, props: { width: 400, height: 400, rotation: [-90, 0, 0], position: [0, -0.5, 0] } },
+            { id: 'crate', type: 'crate', parentId: 'stage', layerOrder: 1, props: { size: 2 } },
+            { id: 'far', type: 'sphere3d', parentId: 'stage', layerOrder: 2, props: { radius: 0.5, position: [1.1, 0, 1.1] } },
+        ]);
+        const checked = await run(['check', file, '--cwd', dir, ...SOFTWARE]);
+        expect(checked.code).toBe(1);
+        const issues = issuesOf(checked);
+        expect(issues.filter((i) => /not in public/.test(i.message)).map(({ severity, path: at, message }) => [severity, at, message]).sort()).toEqual([
+            ['error', 'components/badge/node.tsx:3', 'logo.png is not in public/.'],
+            ['error', 'components/crate/node.tsx:3', 'wood.png is not in public/.'],
+            ['error', 'tracks[0].clip', 'lid-2.glb is not in public/.'],
+        ]);
+        expect(issues.filter((i) => /could not be loaded/.test(i.message))).toEqual([]);
+        expect(issues.filter((i) => /cut off/.test(i.message))).toEqual([expect.objectContaining({ path: 'tracks[0].clip.nodes[6]', fix: expect.stringMatching(/^Move the camera of stage back/) })]);
+    });
+
     it('reports every component that does not compile, load or link, by file and line, in one check', async () => {
         const dir = path.join(root, 'broken-parts');
         await run(['init', dir, '--name', 'Broken']);

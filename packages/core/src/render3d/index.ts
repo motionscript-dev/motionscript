@@ -143,5 +143,5 @@ export type { Look3D } from "./looks";
 
 /** @internal */ export { forEachProgram3D, forEachTexture3D, isTextureLike } from "./walk";
 
-export { canvas3DResourceKey } from "./resources";
+export { canvas3DResourceKey, canvas3DResourceOf } from "./resources";
 export type { Canvas3DResourceKind } from "./resources";

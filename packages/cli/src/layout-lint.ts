@@ -100,8 +100,9 @@ export async function sampleLayout(engine: MotionScriptServerEngine, document: u
  * own `safeArea` rule checks it: `safeArea: false`), text on top of text or across the edge of a large node, text
  * that overflows its own box, a track where nothing moves, and whatever a frame says it could not draw
  * as written. Warnings only, as a layout can be deliberate, but for an object that is missing from the picture.
+ * What `missing` files leave undrawn is told with the file.
  */
-export function layoutIssues(sample: LayoutSample, options: { safeArea?: boolean } = {}): CheckIssue[] {
+export function layoutIssues(sample: LayoutSample, options: { safeArea?: boolean; missing?: ReadonlySet<string> } = {}): CheckIssue[] {
     const { timeline, clips, frames: measured } = sample;
     const dead = deadStretches(clips, timeline.fps);
     const { width: W, height: H, fps } = timeline;
@@ -127,6 +128,8 @@ export function layoutIssues(sample: LayoutSample, options: { safeArea?: boolean
         const where = (at: number) => issuePath(clip, `nodes[${at}]`);
         const named = (at: number) => describe(clip, at);
         for (const { kind, feature, nodeId, message, lacks } of frame.issues ?? []) {
+            const file = /^3d:(?:image|model|sky):(.*)$/s.exec(feature ?? '')?.[1];
+            if (file !== undefined && options.missing?.has(file)) continue;
             const at = nodeId === undefined ? undefined : index.get(nodeId);
             report(`${kind}|${feature ?? message}|${nodeId ?? clip.id}`, {
                 severity: lacks === 'object' ? 'error' : 'warning',
@@ -148,12 +151,17 @@ export function layoutIssues(sample: LayoutSample, options: { safeArea?: boolean
                 spansX ? 0 : Math.max(-box.x, box.x + box.width - W) / W,
                 spansY ? 0 : Math.max(-box.y, box.y + box.height - H) / H,
             );
+            // A ground, a wall behind and a street go on past the picture.
+            const stage = stageOf(clip, at);
+            if (stage && (spansX || spansY || clip.nodes[at]?.type === 'plane3d')) continue;
             if (past > OFF_FRAME) {
                 report(`off:${where(at)}`, {
                     severity: 'warning',
                     path: where(at),
                     message: `${when}, ${named(at)} runs ${Math.round(past * 100)}% of the frame past its edge, so part of it is cut off.`,
-                    fix: `Bring it inside the ${W}×${H} frame (x and y are from the centre, y up), or make it smaller.`,
+                    fix: stage
+                        ? `Move the camera of ${stage} back (\`distance\`), aim it (\`target\`) or shorten its \`lens\`. A close look at a part is fine as it is.`
+                        : `Bring it inside the ${W}×${H} frame (x and y are from the centre, y up), or make it smaller.`,
                 });
             }
         }
@@ -234,6 +242,16 @@ function describe(clip: TimedClip, at: number): string {
     const node = clip.nodes[at];
     const text = typeof node?.props?.text === 'string' ? ` "${node.props.text.length > 24 ? `${node.props.text.slice(0, 24)}…` : node.props.text}"` : '';
     return `the ${node?.type ?? 'node'}${node?.id ? ` ${node.id}` : ''}${text}`;
+}
+
+/** The 3D stage a node stands in, by its id. */
+function stageOf(clip: TimedClip, at: number): string | null {
+    const seen = new Set<string>();
+    for (let id = clip.nodes[at]?.parentId; id && !seen.has(id); id = clip.nodes.find((n) => n.id === id)?.parentId) {
+        seen.add(id);
+        if (clip.nodes.find((n) => n.id === id)?.type === 'canvas3d') return id;
+    }
+    return null;
 }
 
 /** One inside the other in the tree: a caption inside its card is placed there on purpose. */
