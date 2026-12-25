@@ -74,15 +74,22 @@ describe("a form of photos", () => {
 
     it("gives the body and says why where photos stand too far apart", async () => {
         const { report, text } = await formOfPhotos3D({ photos: given([0, 90]), triangles: 5000 });
-        expect(report).toMatchObject({ compared: false, measured: 0 });
+        expect(report).toMatchObject({ compared: false, measured: 0, depthOpen: false });
         expect(text.join("\n")).toMatch(/too far apart to compare \(p0 to p1: (89|90) degrees\)/);
         expect(report.photos.every((p) => p.overlap > 0.95)).toBe(true);
     }, 120_000);
 
+    it("says that the depth is open where all photos are from one side", async () => {
+        const { report, text } = await formOfPhotos3D({ photos: given([0, 16]), body: true, triangles: 5000 });
+        expect(report.depthOpen).toBe(true);
+        expect(text.join("\n")).toMatch(/How deep it is was not measured/);
+    }, 120_000);
+
     it("says what a photo lacks", async () => {
-        const [photo] = given([0]);
-        await expect(formOfPhotos3D({ photos: [{ ...photo, mask: undefined }] })).rejects.toMatchObject({ code: "INVALID_MASK" });
-        await expect(formOfPhotos3D({ photos: [{ ...photo, camera: undefined }] })).rejects.toMatchObject({ code: "INVALID_CAMERA" });
-        await expect(formOfPhotos3D({ photos: [photo], start: new Uint8Array(30) })).rejects.toMatchObject({ code: "INVALID_OPTION" });
+        const [photo, other] = given([0, 20]);
+        await expect(formOfPhotos3D({ photos: [{ ...photo, mask: undefined }, other] })).rejects.toMatchObject({ code: "INVALID_MASK" });
+        await expect(formOfPhotos3D({ photos: [{ ...photo, camera: undefined }, other] })).rejects.toMatchObject({ code: "INVALID_CAMERA" });
+        await expect(formOfPhotos3D({ photos: [photo, other], start: new Uint8Array(30) })).rejects.toMatchObject({ code: "INVALID_OPTION", message: expect.not.stringContaining("one photo") });
+        await expect(formOfPhotos3D({ photos: [photo] })).rejects.toMatchObject({ code: "INVALID_OPTION", message: "There is only one photo." });
     });
 });

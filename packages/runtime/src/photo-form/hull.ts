@@ -54,18 +54,29 @@ export function carve({ nx, ny, nz, origin, cell, data }: Volume, { lens, hidden
     }
 }
 
-/** Everything the outlines leave, `cells` cubes along its longest side. */
-export function hullOf(outlines: readonly Outline[], cells: number): Volume {
+/** What lies between two planes across `way`, which stand at `from` and `to` along it from `middle`. */
+export interface Slab { way: readonly number[]; middle: readonly number[]; from: number; to: number }
+
+function cut({ nx, ny, nz, origin, cell, data }: Volume, { way, middle, from, to }: Slab): void {
+    for (let k = 0, i = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let l = 0; l < nx; l++, i++) {
+        const at = (origin[0] + l * cell - middle[0]) * way[0] + (origin[1] + j * cell - middle[1]) * way[1] + (origin[2] + k * cell - middle[2]) * way[2];
+        data[i] = Math.min(data[i], Math.max(0, 0.5 + Math.min(at - from, to - at) / cell));
+    }
+}
+
+/** Everything the outlines leave, `cells` cubes along its longest side; of that only what is in the `slab`, if there is one. */
+export function hullOf(outlines: readonly Outline[], cells: number, slab?: Slab): Volume {
+    const within = (into: Volume) => { carved(outlines, into, distances); if (slab) cut(into, slab); return into; };
     const distances = outlines.map(edgeDistances), { middle, size } = placeOf(outlines);
     let min = middle.map((v) => v - size * 1.1), max = middle.map((v) => v + size * 1.1);
     for (const count of [72, 144]) {
-        const cell = Math.max(...max.map((v, c) => v - min[c])) / count, hull = carved(outlines, volumeOf(min, max, cell, 1), distances);
+        const cell = Math.max(...max.map((v, c) => v - min[c])) / count, hull = within(volumeOf(min, max, cell, 1));
         const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];
         for (let k = 0, i = 0; k < hull.nz; k++) for (let j = 0; j < hull.ny; j++) for (let l = 0; l < hull.nx; l++, i++) if (hull.data[i] > 0) [l, j, k].forEach((v, c) => { const at = hull.origin[c] + v * cell; low[c] = Math.min(low[c], at - cell); high[c] = Math.max(high[c], at + cell); });
         min = low; max = high;
     }
     if (!(max[0] > min[0])) throw new Error("no hull");
-    return carved(outlines, volumeOf(min, max, Math.max(...max.map((v, c) => v - min[c])) / cells, 3), distances);
+    return within(volumeOf(min, max, Math.max(...max.map((v, c) => v - min[c])) / cells, 3));
 }
 
 /** Along every pixel's ray, where it goes into the body first and leaves it last; in depth before the lens, `Infinity` and 0 where it misses it. */

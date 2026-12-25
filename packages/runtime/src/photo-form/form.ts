@@ -1,9 +1,9 @@
-import { angleBetween, resized, type Lens } from "./lens";
+import { angleBetween, rayOf, resized, type Lens } from "./lens";
 import { corrected, rounded, skinOf } from "./body";
 import { bundle, type Bundled, type Spot } from "./bundle";
 import { checked, findDepths, type DepthMap } from "./depths";
 import { depthsNear, edgePulls, fitOnce, pullsOf, squareness, type DepthFit, type FitStep, type Sized } from "./fit";
-import { carve, carved, edgeDistances, hullOf, placeOf, spans } from "./hull";
+import { carve, carved, edgeDistances, hullOf, placeOf, spans, type Slab } from "./hull";
 import { Loops } from "./loops";
 import { finer, normalsOf, ringOf, smoothed, type Mesh } from "./mesh";
 import { blurred, halved, pattern, type Plane } from "./plane";
@@ -52,8 +52,8 @@ export function litOf({ lens, rgba, inside, hidden }: FormPhoto, sigma: number, 
 export interface FirstDepths { hull: Volume; maps: DepthMap[]; sure: Float32Array[]; step: number }
 
 /** Depths with nothing to start from but the outlines. */
-export function firstDepths(loops: Loops, photos: readonly Sized[]): FirstDepths {
-    const { middle } = placeOf(photos), hull = hullOf(photos, 200), near = pairs(photos.map((p) => p.lens), middle);
+export function firstDepths(loops: Loops, photos: readonly Sized[], slab?: Slab): FirstDepths {
+    const { middle } = placeOf(photos), hull = hullOf(photos, 200, slab), near = pairs(photos.map((p) => p.lens), middle);
     const reach = photos.map(({ lens }) => spans(hull, lens));
     const depthOf = (lens: Lens) => lens.forward.reduce((s, f, c) => s + f * (middle[c] - lens.eye[c]), 0);
     let widest = 0;
@@ -71,6 +71,33 @@ export function firstDepths(loops: Loops, photos: readonly Sized[]): FirstDepths
     });
     const sure = checked(maps, photos.map((p) => p.lens), near.map((l) => l.map((n) => n.other)), widest * 2.5);
     return { hull, maps, sure, step: widest };
+}
+
+/** Which way photos look that were all taken from about one side, so that their outlines leave open how deep the thing is; `null` for others. */
+export function sideOf(lenses: readonly Lens[]): number[] | null {
+    const sum = [0, 1, 2].map((c) => lenses.reduce((s, { forward }) => s + forward[c], 0)), long = Math.hypot(...sum), way = sum.map((v) => v / long);
+    return lenses.every(({ forward }) => forward.reduce((s, f, c) => s + f * way[c], 0) > Math.cos((22 * Math.PI) / 180)) ? way : null;
+}
+
+/** Where a thing may be that was photographed from one side: about where its depths are, and not much deeper than wide. */
+function slabOf(way: readonly number[], photos: readonly Sized[], { maps, sure }: FirstDepths): Slab {
+    const { middle } = placeOf(photos), at: number[] = [];
+    const across = unitOf(photos, middle) * Math.max(...photos.map(({ lens, inside: { width, data } }, v) => {
+        let x0 = Infinity, x1 = 0, y0 = Infinity, y1 = 0;
+        for (let i = 0; i < data.length; i++) {
+            if (data[i] < 0.5) continue;
+            const x = i % width, y = (i - x) / width;
+            x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+            if (sure[v][i] < 0.3) continue;
+            const ray = rayOf(lens, x + 0.5, y + 0.5);
+            at.push(way.reduce((s, d, c) => s + d * (lens.eye[c] + ray[c] * maps[v].depth[i] - middle[c]), 0));
+        }
+        return Math.min(x1 - x0, y1 - y0);
+    }));
+    if (at.length < 100) return { way, middle, from: -0.5 * across, to: 0.5 * across };
+    at.sort((a, b) => a - b);
+    const part = (share: number) => at[Math.floor(share * at.length)];
+    return { way, middle, from: part(0.1) - 0.35 * across, to: Math.max(part(0.95) + 0.35 * across, part(0.5) + 0.9 * across) };
 }
 
 /** How large a pixel is, in units, at `middle`. */
@@ -124,7 +151,8 @@ function rounds(loops: Loops, mesh: Mesh, list: readonly Sized[], middle: readon
 
 /** The body: what the outlines and depths give, then the depths once more with what hides what known, and put together again. */
 export function bodyOf(loops: Loops, list: readonly Sized[], tell: Tell): Mesh {
-    const { middle } = placeOf(list), first = firstDepths(loops, list), unit = unitOf(list, middle), pairing = near(list, middle), others = pairing.map((l) => l.map((o) => o.other)), thick = first.hull.cell * 4;
+    const way = sideOf(list.map((p) => p.lens)), open = firstDepths(loops, list), first = way ? firstDepths(loops, list, slabOf(way, list, open)) : open;
+    const { middle } = placeOf(list), unit = unitOf(list, middle), pairing = near(list, middle), others = pairing.map((l) => l.map((o) => o.other)), thick = first.hull.cell * 4;
     let skin = skinOf(corrected(rounded(list, first.maps, first.sure, first.hull), first.hull, list, first.maps, first.sure, thick));
     tell("body", skin);
     for (const reach of [16, 10]) {

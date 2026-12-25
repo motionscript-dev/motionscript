@@ -54,6 +54,15 @@ describe("form from photos", () => {
         expect(offBy(body, reachOfStone, 0.39, 0.00444).half).toBeLessThan(1.2);
     }, 30_000);
 
+    it("puts the body where the thing is, and no deeper than it, though two photos leave its depth open", async () => {
+        const truth = shaped(reachOfStone), photos = photosOf(truth, turned([-8, 8])), body = bodyOf(await Loops.load(), photos.map((p) => sized(p, 4, 1.8)), () => {});
+        const is = boundsOf(body.at), should = boundsOf(truth.at);
+        expect(Math.abs(is.max[2] - should.max[2])).toBeLessThan(0.05);
+        expect(is.max[0] - is.min[0]).toBeGreaterThan(0.9 * (should.max[0] - should.min[0]));
+        expect(is.min[2]).toBeGreaterThan(should.min[2] - 0.1);
+        expect(is.min[2]).toBeLessThan(0);
+    }, 30_000);
+
     it("moves a form given to start with to the photos, and what none shows goes along as it is", async () => {
         // Larger, without the stone's dents, and with a knob behind.
         const knob = (x: number, y: number, z: number) => { const l = Math.hypot(x, y, z) || 1; return 0.12 * Math.exp((-z / l - 1) * 40); };

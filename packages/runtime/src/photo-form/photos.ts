@@ -9,7 +9,7 @@ import { composeSheet, resizePicture } from "../stage3d/sheet";
 import type { StagePicture3D } from "../stage3d/stage";
 import type { Spot } from "./bundle";
 import { squareness } from "./fit";
-import { formOf, unitOf, type FormPhoto } from "./form";
+import { formOf, sideOf, unitOf, type FormPhoto } from "./form";
 import { formGlb, meshOfGlb } from "./glb";
 import { placeOf } from "./hull";
 import { angleBetween, resized, type Lens } from "./lens";
@@ -35,7 +35,7 @@ const STEPS: Record<string, [string, number]> = {
 interface Given { photo: FormPhoto; name: string; source: StagePhoto3D; /** Where its outline was tightened and then left open. */ open: Uint8Array | null; scale: number }
 
 export async function formPhotos({ photos, marks = [], start, body = false, triangles = 150_000, scale = 1, onStep }: PhotoFormOptions3D): Promise<PhotoForm3D> {
-    if (photos.length === 0) throw new Stage3DError("There is no photo.", "INVALID_OPTION", "Give one or more, each with its camera and outline.");
+    if (photos.length < 2) throw new Stage3DError(photos.length ? "There is only one photo." : "There is no photo.", "INVALID_OPTION", "Give two to six, best 15 to 30 degrees apart, each with its camera and outline.");
     const from = start && meshOfGlb(start), given = photos.map(taken);
     onStep?.("the outlines", 0.02);
     const spots = marks.flatMap(({ at, pixels }): Spot[] => {
@@ -50,7 +50,7 @@ export async function formPhotos({ photos, marks = [], start, body = false, tria
 
     const shares = sharesOf(mesh, source), bounds = boundsOf(mesh.at), name = (v: number) => given[v].name;
     const report: PhotoForm3D["report"] = {
-        measured: round(shares[2]), shaped: round(shares[1]), unseen: round(shares[0]), rest: start ? "start" : "guess", compared: matched,
+        measured: round(shares[2]), shaped: round(shares[1]), unseen: round(shares[0]), rest: start ? "start" : "guess", compared: matched, depthOpen: !start && sideOf(lenses) !== null,
         photos: given.map((g, v) => {
             const nearest = lenses.map((_, o) => o).filter((o) => o !== v).map((o) => ({ o, angle: angleBetween(lenses[v], lenses[o], middle) })).sort((a, b) => a.angle - b.angle)[0];
             return { photo: g.name, nearest: nearest ? name(nearest.o) : null, angle: nearest ? round(nearest.angle, 1) : null, overlap: round(overlapOf(mesh, lenses[v], g.photo), 4), turned: round(cameras?.turned[v] ?? 0, 2) };
@@ -186,16 +186,17 @@ function sheetOf(mesh: Mesh, source: Source, given: readonly Given[], lenses: re
     return composeSheet(frames, 3).sheet;
 }
 
-function linesOf({ measured, shaped, unseen, rest, compared, photos, spots, next, bounds: { min, max }, triangles }: PhotoForm3D["report"], body: boolean): string[] {
+function linesOf({ measured, shaped, unseen, rest, compared, depthOpen, photos, spots, next, bounds: { min, max }, triangles }: PhotoForm3D["report"], body: boolean): string[] {
     const share = (v: number) => `${Math.round(v * 100)}%`, size = max.map((v, c) => round(v - min[c]));
     const lone = photos.filter((p) => p.angle !== null && p.angle > 48);
     return [
         `${size.join(" x ")} units, ${triangles.toLocaleString("en")} triangles.`,
         ...(body ? ["The body only, as asked: its size and where its parts are."] : !compared ? [
-            photos.length === 1 ? "There is one photo, so nothing can be measured: this is the body its outline allows, and how deep it is was guessed." : `The photos stand too far apart to compare (${[...new Set(photos.map((p) => `${[p.photo, p.nearest].sort().join(" to ")}: ${Math.round(p.angle!)} degrees`))].slice(0, 3).join(", ")}): this is the body their outlines allow${rest === "start" ? ", with the start form's own shapes" : ""}. Photos 15 to 30 degrees apart measure the surface.`,
+            `The photos stand too far apart to compare (${[...new Set(photos.map((p) => `${[p.photo, p.nearest].sort().join(" to ")}: ${Math.round(p.angle!)} degrees`))].slice(0, 3).join(", ")}): this is the body their outlines allow${rest === "start" ? ", with the start form's own shapes" : ""}. Photos 15 to 30 degrees apart measure the surface.`,
         ] : [
             `Of the surface, ${share(measured)} was measured in two photos or more, ${share(shaped)} is shown by photos but took its depth from light, outlines and what is around it, and ${share(unseen)} no photo shows: ${rest === "start" ? "there it is the start form, moved to fit" : "there it is guessed"}.`,
         ]),
+        ...(depthOpen ? [`How deep it is was not measured, as all photos were taken from about one side. It was held to about its width; a start form, or a photo from the side, tells it.`] : []),
         `The outlines are the photos' to ${photos.map((p) => `${p.photo} ${(p.overlap * 100).toFixed(1)}%`).join(", ")}.`,
         ...(spots ? [`The cameras were corrected by ${spots.count} spots found in several photos: half lay within ${spots.before} px before, within ${spots.after} px now.`] : []),
         ...(compared && lone.length > 0 ? [`${lone.map((p) => p.photo).join(", ")}: further than 48 degrees from every other photo, so only the outline was used.`] : []),
