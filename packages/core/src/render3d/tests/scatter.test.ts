@@ -3,6 +3,8 @@ import { Geo } from "@/render3d/builders";
 import { Graphics3D } from "@/render3d/graphics3d";
 import { looksOf3D } from "@/render3d/looks";
 import { hash3D, resolveScatter3D, scatterBounds3D, scatterLevels3D, turned3D, type ScatterOp3D, type ScatterOptions3D } from "@/render3d/scatter";
+import { Scene3D } from "@/render3d/scene3d";
+import { forEachTexture3D } from "@/render3d/walk";
 import { Solid } from "@/render3d/solid/solid";
 import { Scatter3D } from "@/components/builtins/three/three";
 
@@ -30,6 +32,38 @@ describe("what a scatter is asked for", () => {
         expect(all.sort()).toEqual(["density", "mask[0].radius", "mask[1]", "mask[3].any[1]", "size", "tilt", "wind.gust"]);
         expect(plan.masks).toEqual([{ noise: 2 }, { any: [{ box: [0, 0], size: 1 }] }]);
         expect(plan.count).toBe(100);
+    });
+
+    it("names what it doesn't know, and what does nothing", () => {
+        const of = (options: object, things?: object[]) => said(options as never, things).all;
+        expect(of({ amount: 3, random: 1, mask: { circle: [0, 0], radius: 1, softness: 2 }, clumps: { amt: 1 }, wind: { force: 1 } }).sort()).toEqual(["amount", "clumps.amt", "mask.softness", "random", "wind.force"]);
+        expect(of({}, new Graphics3D().scatter({ things: { geometry: Solid.box(), fill: "red", spread: 2 } as never }).ops().flatMap((o) => (o as ScatterOp3D).things))).toEqual(["things.spread"]);
+        expect(of({ count: 3, density: 4 })).toEqual(["count"]);
+        expect(of({ along: [[0, 0, 0], [1, 0, 0]], density: 4 })).toEqual(["density"]);
+        expect(of({ along: [[0, 0, 0]] })).toEqual(["along"]);
+        expect(of({ size: 1, density: 4, mask: [], colors: undefined })).toEqual([]);
+        expect(said({ wind: 5 }).plan.wind.strength).toBe(1);
+    });
+
+    it("takes a mask that is no object for none", () => {
+        for (const mask of ["noise", true, { any: ["x"] }, null]) {
+            const g = new Graphics3D().scatter({ on: Solid.box(), things: { geometry: Solid.box() }, mask: mask as never });
+            const pictures: string[] = [];
+            forEachTexture3D(new Scene3D().draw(g), (t) => pictures.push(String(t)));
+            expect(pictures).toEqual([]);
+            expect(said({ mask: mask as never }).all.length).toBe(mask === null ? 0 : 1);
+        }
+    });
+
+    it("is as large as what its masks, heights and line leave of the surface", () => {
+        const size = (options: ScatterOptions3D) => { const b = scatterBounds3D(op(new Graphics3D().scatter({ on: Solid.box({ width: 100, height: 2, depth: 100 }), things: { geometry: Solid.sphere({ radius: 0.1 }) }, ...options })))!; return [b.max.x - b.min.x, b.min.y]; };
+        expect(size({ mask: { circle: [3, 0], radius: 1 } })[0]).toBeLessThan(2.6);
+        expect(size({ mask: { any: [{ circle: [3, 0], radius: 1 }, { box: [0, 0], size: 2 }] } })[0]).toBeLessThan(5.6);
+        expect(size({ mask: { circle: [3, 0], radius: 1, outside: true } })[0]).toBeGreaterThan(100);
+        expect(size({ height: [0.5, 2] })[1]).toBeGreaterThan(0);
+        // Trees stand on it and reach no lower.
+        expect(size({ upright: 1 })[1]).toBeCloseTo(-1);
+        expect(size({ along: [[0, 1, 0], [1, 1, 0]] })[0]).toBeLessThan(1.6);
     });
 
     it("is recorded with its things' materials, and knows its looks and its box", () => {

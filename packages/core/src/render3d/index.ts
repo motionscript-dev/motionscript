@@ -16,7 +16,7 @@ export type { Node3DRenderState } from "./render-context3d";
 export type {
     GrassOptions3D, ScatterMask3D, ScatterOp3D, ScatterOptions3D, ScatterRange3D, ScatterStance3D, ScatterThing3D, ScatterWind3D, ScatteredThing3D,
 } from "./scatter";
-/** @internal */ export { hash3D, MOST_SCATTERED, resolveScatter3D, scatterBounds3D, scatterLevels3D, scatterReach3D, turned3D } from "./scatter";
+/** @internal */ export { bladeFoot3D, hash3D, MOST_SCATTERED, resolveScatter3D, scatterBounds3D, scatterLevels3D, turned3D } from "./scatter";
 /** @internal */ export type { ScatterPlan3D, ScatterStancePlan3D } from "./scatter";
 
 export { Env, Fog, Geo, Mat, Post, Tex } from "./builders";

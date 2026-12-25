@@ -482,8 +482,9 @@ impl Renderer3D {
         if let Some(wide) = &wide {
             self.queue.write_buffer(&self.wide_frame_buf, 0, bytemuck::bytes_of(wide));
         }
+        let lowest = bodies.iter().map(|b| b.lo.y).fold(f32::INFINITY, f32::min);
         let mirrored = plan.mirror.as_ref().filter(|_| plan.mirrored.is_some()).map(|m| m.frame(&frame, &eye));
-        self.cull(&mut draws, &eye, wide.as_ref(), mirrored.as_ref(), &lighting.layers, settings.shadow_map_size, height);
+        self.cull(&mut draws, &eye, wide.as_ref(), mirrored.as_ref(), &lighting.layers, settings.shadow_map_size, lowest, height);
         stats.copies = draws.opaque.iter().chain(&draws.readers).chain(&draws.transparent).filter_map(|it| Some((it, it.field?))).map(|(it, f)| {
             let n: u32 = draws.fields[f].runs(copies::View::Picture).iter().map(|r| r.count).sum();
             stats.triangles += (it.range.1 / 3) as u64 * n as u64;

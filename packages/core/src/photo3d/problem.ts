@@ -406,15 +406,17 @@ export function problemOf(input: PhotoInput3D): Problem {
         y: known[1].length > 0 || names3("ground"),
         z: known[2].length > 0 || crosses("z"),
     };
-    const all = points.flatMap((slot) => slotRange(slot, 3));
-    const count = points.length;
+    // By the points that two photos see: one that only a photo sees may lie anywhere along its line of sight, and would take the middle with it.
+    const twice = points.filter((_, i) => marks.filter((mark) => mark.point === i).length > 1), firmly = twice.length > 2 ? twice : points;
+    const all = firmly.flatMap((slot) => slotRange(slot, 3));
+    const count = firmly.length;
     (["x", "y", "z"] as const).forEach((axis, i) => {
         if (settled[axis]) return;
-        const reads = points.map((slot) => slot + i);
+        const reads = firmly.map((slot) => slot + i);
         say("frame", FIRM, -1, reads, 1, (p, out) => { out[0] = reads.reduce((sum, slot) => sum + p[slot], 0) / count / DEFINED; return true; });
     });
     if (!settled.size) {
-        say("frame", FIRM, -1, all, 1, (p, out) => { out[0] = Math.log(spreadOf(p, points)) / DEFINED; return true; });
+        say("frame", FIRM, -1, all, 1, (p, out) => { out[0] = Math.log(spreadOf(p, firmly)) / DEFINED; return true; });
     }
     if (!settled.turn) {
         const k = Math.max(0, photos.findIndex((photo) => photo.from !== undefined)), c = cameras[k];

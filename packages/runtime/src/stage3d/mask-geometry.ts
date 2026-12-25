@@ -1,4 +1,9 @@
-import type { SubjectMask } from "@motionscript/core";
+import { maskFromOutline, type SubjectMask } from "@motionscript/core";
+import type { PictureSize3D } from "./camera";
+import type { Region3D } from "./photo-view";
+
+/** Parts of a photo where something else hides the subject: closed lines, or rectangles, in the photo's pixels. */
+export type StageHidden3D = readonly (Region3D | readonly (readonly [number, number])[])[];
 
 /** What a mask looks like from any pixel: how far outside it that is (below 0 inside), and which way out is. */
 export interface DistanceField {
@@ -9,13 +14,14 @@ export interface DistanceField {
     out(x: number, y: number): [number, number];
 }
 
-/** Pixels on the edge of a mask, about `most` spread along it; where the picture cuts the subject off is no edge of it. */
-export function edgeOf({ width, height, data }: SubjectMask, most: number): [number, number][] {
+/** Pixels on the edge of a mask, about `most` spread along it; where the picture or what is `hidden` cuts the subject off is no edge of it. */
+export function edgeOf({ width, height, data }: SubjectMask, most: number, hidden?: SubjectMask | null): [number, number][] {
+    const cut = (x: number, y: number) => hidden && [-2, 0, 2].some((v) => [-2, 0, 2].some((u) => hidden.data[Math.min(height - 1, Math.max(0, y + v)) * width + Math.min(width - 1, Math.max(0, x + u))]));
     const all: [number, number][] = [];
     for (let y = 1; y < height - 1; y++) {
         for (let x = 1; x < width - 1; x++) {
             const i = y * width + x;
-            if (data[i] && (!data[i - 1] || !data[i + 1] || !data[i - width] || !data[i + width])) all.push([x, y]);
+            if (data[i] && (!data[i - 1] || !data[i + 1] || !data[i - width] || !data[i + width]) && !cut(x, y)) all.push([x, y]);
         }
     }
     const step = Math.max(1, Math.floor(all.length / most));
@@ -55,9 +61,10 @@ export function signedDistances({ width, height, data }: SubjectMask): DistanceF
     };
 }
 
-export function overlapOf(a: SubjectMask, b: SubjectMask): number {
+export function overlapOf(a: SubjectMask, b: SubjectMask, ignore?: SubjectMask | null): number {
     let both = 0, either = 0;
     for (let i = 0; i < a.data.length; i++) {
+        if (ignore?.data[i]) continue;
         if (a.data[i] && b.data[i]) both++;
         if (a.data[i] || b.data[i]) either++;
     }
@@ -78,4 +85,15 @@ export function solveLinear(A: number[][], b: number[]): number[] | null {
     const x = new Array<number>(n).fill(0);
     for (let i = n - 1; i >= 0; i--) x[i] = (m[i][n] - m[i].slice(i + 1, n).reduce((sum, v, k) => sum + v * x[i + 1 + k], 0)) / m[i][i];
     return x;
+}
+
+/** Of the `region` of a photo of that size, drawn at `size`. */
+export function hiddenAt(hidden: StageHidden3D | undefined, { width, height }: PictureSize3D, size: PictureSize3D, region: Region3D = { x: 0, y: 0, width, height }): SubjectMask | null {
+    if (!hidden?.length) return null;
+    const kx = size.width / region.width, ky = size.height / region.height, out: SubjectMask = { ...size, data: new Uint8Array(size.width * size.height) };
+    for (const part of hidden) {
+        const ring = "width" in part ? [[part.x, part.y], [part.x + part.width, part.y], [part.x + part.width, part.y + part.height], [part.x, part.y + part.height]] as const : part;
+        maskFromOutline(size.width, size.height, [ring.map(([x, y]) => [(x - region.x) * kx, (y - region.y) * ky] as const)]).data.forEach((v, i) => { if (v) out.data[i] = 1; });
+    }
+    return out;
 }

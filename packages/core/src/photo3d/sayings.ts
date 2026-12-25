@@ -1,6 +1,6 @@
 import { namesIn } from "./check";
 import { descend } from "./least-squares";
-import type { Fact, Saying } from "./problem";
+import type { Fact, Problem, Saying } from "./problem";
 import { badness, badnessIn, begin, doubted, dropping, type Begun } from "./solve";
 import { SOLVING, sumOf } from "./start";
 import type { PhotoInput3D, PhotoRelation3D } from "./types";
@@ -15,6 +15,8 @@ export interface FalseSaying {
     badness: number;
 }
 
+/** What it costs that something false holds by chance: a pair that is not mirrored, and yet as high and as far forward on both sides. */
+const LUCK = 5;
 /** Two accounts this near in badness are as good as each other. */
 const AS_GOOD = 12;
 
@@ -45,8 +47,8 @@ export function falseSaying(input: PhotoInput3D, begun: Begun): FalseSaying | nu
         return found ? [{ list, p: found.p, more: needed * (list.length > 1 || said[list[0]] === "turntable" ? 1.5 : 1), badness: found.badness }] : [];
     }).sort((a, b) => a.badness + a.more - b.badness - b.more).slice(0, 6).flatMap(({ list, p, more }) => {
         const found = from(without(new Set(list)), [p], 120);
-        return found ? [{ list, badness: found.badness + more }] : [];
-    }).sort((a, b) => a.badness - b.badness);
+        return found ? [{ list, badness: found.badness + more, luck: LUCK * heldAnyway(problem, new Set(list), found.p) }] : [];
+    }).sort((a, b) => a.badness + a.luck - b.badness - b.luck);
     // Without the only distance errors shrink a little even where guesses or a rim hold the size, so it loses a tie.
     const asGood = (one: { badness: number }) => tried.filter((other) => other !== one && other.badness < one.badness + AS_GOOD);
     const best = tried[0] && distances.length === 1 && tried[0].list[0] === distances[0] ? asGood(tried[0])[0] ?? tried[0] : tried[0];
@@ -56,6 +58,12 @@ export function falseSaying(input: PhotoInput3D, begun: Begun): FalseSaying | nu
         input: rest, begun: again, said: left, badness: best.badness,
         or: asGood(best).filter((other) => !other.list.some((i) => best.list.includes(i))).flatMap((other) => (other.list.length > 1 ? [] : [said[other.list[0]]])),
     };
+}
+
+/** How many of the numbers of what was left out come out as said without it. */
+function heldAnyway({ facts }: Problem, left: ReadonlySet<number>, p: Float64Array): number {
+    const out = new Float64Array(6);
+    return facts.filter((fact) => left.has(fact.said ?? -1) && fact.relation !== undefined).reduce((sum, fact) => sum + (fact.write(p, out) ? out.subarray(0, fact.count).filter((off) => Math.abs(off) < 4).length : 0), 0);
 }
 
 function withoutSaid(input: PhotoInput3D, left: readonly Saying[]): PhotoInput3D {
