@@ -139,6 +139,12 @@ describe("framing a 3D scene", () => {
         }
     });
 
+    it("takes the camera to a whole new view in one move", () => {
+        const { view } = after([command("orbitTo", "view", { orbit: 135, distance: 6, target: [0, 2, 4], frustumHeight: 4 })], 0.5);
+        expect([view.orbit, view.distance, view.frustumHeight]).toEqual([85, 7, 7]);
+        expect(view.target).toEqual({ x: 0, y: 1, z: 2 });
+    });
+
     it("turns the viewport's camera toward another point", () => {
         const { view } = after([command("lookTo", "view", { target: [0, 2, 4] })], 0.5);
         expect(view.target).toEqual({ x: 0, y: 1, z: 2 });

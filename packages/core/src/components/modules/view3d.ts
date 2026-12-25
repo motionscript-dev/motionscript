@@ -105,8 +105,8 @@ export const state = {
 };
 
 export const commands = commandsFor(state, {
-    /** Swing the default camera: only the angles given move. */
-    orbitTo: { args: ["orbit", "elevation", "distance"] },
+    /** Move the default camera: only what is given moves. */
+    orbitTo: { args: ["orbit", "elevation", "distance", "target", "frustumHeight"] },
     lookTo: { args: ["target"] },
     /** Zoom, or open and close the aperture. */
     lensTo: {

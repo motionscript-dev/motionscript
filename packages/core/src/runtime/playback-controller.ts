@@ -26,8 +26,10 @@ import type { NodeEditorStates } from "@/components/trees/node/node-editor-state
 import type { ProjectDocument } from "@/document/project";
 import type { Registry } from "@/document/registry";
 import { Vector2 } from "@/attributes/layout/vector2";
-import { NodeBox, childFramePointAt, childPlanePointAt, collectBoxes, handleValueAt, nodeAt, nodeBoxAt, nodeHandlesAt, parentPlanePointAt, pickNode, projectNode3DAt, reparentPlacementAt, type ReparentPlacement } from "./node-picking";
-import type { Node3DFrame } from "./node-picking3d";
+import { NodeBox, childFramePointAt, childPlanePointAt, collectBoxes, handleValueAt, nodeAt, nodeBoxAt, nodeHandlesAt, parentPlanePointAt, pickNode, pickSceneView, projectNode3DAt, projectScene3DAt, reparentPlacementAt, type ReparentPlacement } from "./node-picking";
+import { isViewport3D, type Node3DFrame, type Viewport3D } from "./node-picking3d";
+import { sceneViewCamera, sceneViewGrid, solidFillOf, type SceneView, type SceneViewDraw } from "./scene-view";
+import type { Composite } from "@/components/factory/views";
 import type { Vector3 } from "@/render3d/vector3";
 import { NodeTextLayout, nodeTextLayout } from "./text-geometry";
 import { spanFrames, spansCovering, trackFrameCount, type TrackSpan } from "./placement";
@@ -515,7 +517,9 @@ export class PlaybackController {
             this.applyOverrides();
             this.stateEvaluator.layout(this.measurer);
             this.renderContext.execute(() => {
-                this.stateEvaluator.render(this.renderContext);
+                const draw = () => this.stateEvaluator.render(this.renderContext);
+                const view = this.capturing ? null : this.sceneViewDraw();
+                if (!view || !this.renderContext.drawSceneView(view, draw)) draw();
             });
             for (const issue of [...this.renderContext.takeRenderIssues(), ...this.assetManager.loadIssues(Math.floor(frame))]) {
                 this.captureRenderError(new Error(issue.message), undefined, issue);
@@ -663,14 +667,20 @@ export class PlaybackController {
         const frame = this.stateEvaluator.currentFrame;
         const gen = ++this.seekGeneration;
         this.paintInFlight = gen;
+        let seen = false;
         try {
             await this.loadFrame(frame);
             if (!this.isCurrent(gen)) return undefined;
+            // The frame, never a host's view of a scene in it.
+            seen = true;
+            this.capturing++;
             // A capture is kept, not glanced at, so it waits for the upgrades a preview paints behind.
             if (await this.settle(() => this.renderAt(frame), gen, true) === "superseded") return undefined;
             return take();
         } finally {
+            if (seen) this.capturing--;
             this.paintLanded(gen);
+            if (seen && this.sceneView) this.repaint();
         }
     }
 
@@ -816,7 +826,10 @@ export class PlaybackController {
 
     /** `tolerance` is grab-slop in scene units: the host's pixel slop divided by its preview zoom. */
     pickNode(point: Vector2, tolerance = 0): NodeBox | null {
-        return this.onCurrent((canvas) => pickNode(canvas, point, tolerance), null);
+        return this.onCurrent((canvas) => {
+            const seen = this.lookThrough(canvas);
+            return seen ? pickSceneView(seen.node, seen.path, point, tolerance) : pickNode(canvas, point, tolerance);
+        }, null);
     }
 
     /**
@@ -845,6 +858,53 @@ export class PlaybackController {
         this.stateEvaluator.rebuild();
         // Through `repaint` for both of its guards — see there.
         this.repaint();
+    }
+
+    /**
+     * Look round one 3D viewport's scene, or back at the frame (`null`), and repaint. Until then every read of the
+     * viewport's 3D nodes (their boxes, {@link projectNode3D}, {@link pickNode}) answers for the view.
+     */
+    setSceneView(view: SceneView | null): void {
+        if (!view && !this.sceneView) return;
+        this.sceneView = view;
+        this.readCurrent((canvas) => this.lookThrough(canvas), null);
+        this.repaint();
+    }
+
+    /** Points of the scene in the viewport at `path`, on screen; `null` entries are behind the camera. */
+    projectScene3D(path: string, points: readonly Vector3[]): (Vector2 | null)[] | null {
+        return this.onCurrent((canvas) => projectScene3DAt(canvas, path, points), null);
+    }
+
+    private sceneView: SceneView | null = null;
+    /** Captures under way, which draw the frame whatever the view. */
+    private capturing = 0;
+    private viewed: Viewport3D | null = null;
+
+    /** Hands the view to the viewport it names in the tree showing now, and takes it from the last. */
+    private lookThrough(canvas: Canvas2D): { node: Viewport3D; path: string } | null {
+        const found = this.sceneView && findViewport(canvas, "", this.sceneView.nodeId);
+        if (this.viewed && this.viewed !== found?.node) this.viewed._sceneView = null;
+        this.viewed = found?.node ?? null;
+        if (found) found.node._sceneView = this.sceneView;
+        return found;
+    }
+
+    private sceneViewDraw(): SceneViewDraw | null {
+        const view = this.sceneView;
+        const node = view && this.viewed;
+        if (!view || !node) return null;
+        const background = solidFillOf((node as unknown as { fill?: unknown }).fill) ?? view.background;
+        return {
+            rect: view.rect,
+            inset: view.inset,
+            background,
+            scene: (extent) => {
+                // What the frame just drew, or a fresh one where it did not get to it.
+                const drawn = (node as unknown as { _record?: Composite | null })._record?.scene ?? node._scene3D();
+                return drawn && drawn._seenBy(sceneViewCamera(view, drawn.cameraDescriptor(), extent)).draw(sceneViewGrid(view, background));
+            },
+        };
     }
 
     /** Not authored, so it rides beside the document. */
@@ -908,6 +968,7 @@ export class PlaybackController {
     }
 
     private applyOverrides(): void {
+        if (this.sceneView) this.readCurrent((canvas) => this.lookThrough(canvas), null);
         if (this.overrides.size === 0) return;
         this.readCurrent((canvas) => {
             for (const [path, props] of this.overrides) {
@@ -1050,6 +1111,15 @@ function findNodeByPath(root: Node2D, path: string): Node | null {
         node = next;
     }
     return node;
+}
+
+function findViewport(node: Node, path: string, id: string): { node: Viewport3D; path: string } | null {
+    if (node.id === id) return isViewport3D(node) ? { node, path } : null;
+    for (const [i, child] of node._allChildren.entries()) {
+        const found = findViewport(child, nodePath(path, i), id);
+        if (found) return found;
+    }
+    return null;
 }
 
 function findNode(root: Node, id: string): Node | null {

@@ -17,6 +17,7 @@ import {
 import type { Vector3 } from "@/render3d/vector3";
 import { nodePath } from "@/project/tree";
 import type { NodeBox } from "./node-picking";
+import { sceneViewCamera, type SceneView } from "./scene-view";
 
 /**
  * Where a `Node3D`'s pixels landed: the 3D half of `node-picking.ts`.
@@ -43,6 +44,8 @@ import type { NodeBox } from "./node-picking";
 export interface Viewport3D extends Node2D {
     _isViewport3D(): boolean;
     _scene3D(): Scene3D | null;
+    /** The host's own view of the scene, while it has one: what its 3D children are projected through. */
+    _sceneView?: SceneView | null;
 }
 
 export function isViewport3D(node: unknown): node is Viewport3D {
@@ -156,6 +159,13 @@ export function projectNode3D(
     };
 }
 
+/** Where points of the scene itself land on screen, whatever is in it; `null` for one behind the camera. */
+/** @internal */
+export function projectScene3D(canvas: Viewport3D, frame: Canvas3DFrame, points: readonly Vector3[]): (Vector2 | null)[] | null {
+    const projection = canvas3DProjection(canvas);
+    return projection && points.map((point) => projectPoint3(identity4(), point, projection, frame));
+}
+
 /**
  * `null` when it lands behind the camera. The single-point sibling of {@link projectBox3}: no edges to clip.
  */
@@ -265,7 +275,8 @@ function canvas3DProjection(canvas: Viewport3D, boundsKey?: string): Canvas3DPro
     const walked = walkScene3D(scene, boundsKey);
     if (walked.boxes.size === 0) return null;
 
-    const view = invert4(walked.camera);
+    const seen = canvas._sceneView ? sceneViewCamera(canvas._sceneView, walked.descriptor) : null;
+    const view = invert4(seen ? cameraMatrix4(seen, identity4()) : walked.camera);
     if (!view) return null;
 
     const aspect = bounds.width / bounds.height;
@@ -273,7 +284,7 @@ function canvas3DProjection(canvas: Viewport3D, boundsKey?: string): Canvas3DPro
         boxes: walked.boxes,
         matrices: walked.matrices,
         parentMatrices: walked.parentMatrices,
-        clip: multiply4(projectionMatrix(walked.descriptor, aspect), view),
+        clip: multiply4(projectionMatrix(seen ?? walked.descriptor, aspect), view),
         view,
         width: bounds.width,
         height: bounds.height,
