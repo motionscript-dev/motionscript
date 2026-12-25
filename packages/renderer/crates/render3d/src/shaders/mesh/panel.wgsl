@@ -211,7 +211,7 @@ fn panel_sample(light: LightU, n: vec3<f32>, frag: vec2<f32>, flux: f32, p: Pane
     let guess = all.x / max(all.y, 1e-20);
     // What is around that point sends more or less than the rest. Over all samples that evens out, and only how they differ from this
     // one's guess is left to them.
-    let around = panel_rays(p, light, n, frag, part, vec2<f32>(0.0), off, 1.0, max(p.most, 1.0), rays, turn);
+    let around = panel_rays(p, light, n, frag, part, vec2<f32>(0.0), off, min(1.0 / part, max(p.most, 1.0)), max(p.most, 1.0), rays, turn);
     let area = 4.0 * length(cross(light.direction.xyz, light.ground.xyz));
     let share = area / (f32(rays) * PI * max(flux, 1e-6) * frame.shadow_layers[p.layer].blend.x);
     return max(guess + (around.x - guess * around.y) * share, 0.0);
