@@ -52,9 +52,10 @@ impl Renderer3D {
             };
             let (buf, at) = self.full_uniforms(program, shader, engine_bytes(&engine));
             let Some(group) = self.user_group(program, shader, &buf, ENGINE_SIZE, &self.no_order) else { return };
+            let Some(pipeline) = self.full_pipeline(program, "ms_fs_post", false) else { return };
             let read = self.frame_group_for(&self.post_frame_buf, shadow, &p.arrays[*cur], distance, sky, &self.shared.no_layers);
             let mut pass = enc.over(label, &p.views[1 - *cur], false);
-            pass.set_pipeline(&self.full_pipeline(program, "ms_fs_post", false));
+            pass.set_pipeline(&pipeline);
             pass.set_bind_group(0, &read, &[]);
             pass.set_bind_group(1, &self.draw_group, &[0]);
             pass.set_bind_group(2, &self.user_map_groups[&NO_MAPS], &[]);
@@ -146,16 +147,8 @@ impl Renderer3D {
                 match it.user {
                     Some(u) => {
                         let Some(d) = &f.users[u] else { continue };
-                        let pipeline = {
-                            let mut hash = std::collections::hash_map::DefaultHasher::new();
-                            ("ids", it.pipe).hash(&mut hash);
-                            d.program
-                                .pipelines
-                                .borrow_mut()
-                                .entry(hash.finish())
-                                .or_insert_with(|| self.shared.make_id_pipeline(it.pipe, &self.user_pipe_layout(&d.program), &d.program.module, "ms_vs_main", "ms_fs_id"))
-                                .clone()
-                        };
+                        let made = self.accepted(&d.program, ("ids", it.pipe), || self.shared.make_id_pipeline(it.pipe, &self.user_pipe_layout(&d.program), Ok(&d.program)));
+                        let Some(pipeline) = made else { continue };
                         pass.set_pipeline(&pipeline);
                         pass.set_bind_group(3, &d.group, &[d.params, d.engine]);
                         pass.set_bind_group(2, &self.user_map_groups[&it.maps], &[]);

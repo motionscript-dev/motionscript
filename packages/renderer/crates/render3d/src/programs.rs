@@ -101,12 +101,13 @@ impl ProgramSource {
 /// A shader on one device: its module, the layout of its inputs, and the pipelines made from it.
 pub struct Program3D {
     pub source: ProgramSource,
-    pub module: wgpu::ShaderModule,
+    /// Its module by what its overrides are told (`told`).
+    modules: RefCell<HashMap<String, wgpu::ShaderModule>>,
     /// `Params` and the engine block, then the inputs.
     pub layout: wgpu::BindGroupLayout,
     compute: RefCell<Option<Rc<wgpu::ComputePipeline>>>,
     /// Render pipelines by the renderer's own key (its `u64`).
-    pub pipelines: RefCell<HashMap<u64, wgpu::RenderPipeline>>,
+    pipelines: RefCell<HashMap<u64, Result<wgpu::RenderPipeline, String>>>,
 }
 
 /// The programs a device's scenes draw with, by the id the host gave them.
@@ -114,10 +115,6 @@ pub type Programs3D = HashMap<u32, Rc<Program3D>>;
 
 impl Program3D {
     pub fn new(device: &wgpu::Device, source: ProgramSource) -> Program3D {
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("user-3d"),
-            source: wgpu::ShaderSource::Wgsl(source.wgsl.as_str().into()),
-        });
         let compute = matches!(source.kind, KIND_TEXEL | KIND_ELEMENT | KIND_KERNEL);
         let visibility = if compute { wgpu::ShaderStages::COMPUTE } else { wgpu::ShaderStages::VERTEX_FRAGMENT };
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry { binding, visibility, ty, count: None };
@@ -169,7 +166,57 @@ impl Program3D {
             });
         }
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("user-3d"), entries: &entries });
-        Program3D { source, module, layout, compute: RefCell::new(None), pipelines: RefCell::new(HashMap::new()) }
+        let made = Program3D { source, modules: Default::default(), layout, compute: RefCell::new(None), pipelines: Default::default() };
+        made.told(device, &[]);
+        made
+    }
+
+    /// Its module for a stage told `constants`, and what the pipeline still has to be told. Natively they are written
+    /// into the source: naga works a stage's overrides out itself there, and loses what a call is given when a constant
+    /// behind a `let` is part of it (`InvalidCall … NotInScope`).
+    pub fn told<'a>(&self, device: &wgpu::Device, constants: &'a [(&'a str, f64)]) -> (wgpu::ShaderModule, &'a [(&'a str, f64)]) {
+        let inlined = !cfg!(target_arch = "wasm32") && !self.source.wgsl.contains("@id(");
+        let told = if inlined { constants } else { &[] };
+        let module = self
+            .modules
+            .borrow_mut()
+            .entry(format!("{told:?}"))
+            .or_insert_with(|| {
+                let wgsl = if inlined { without_overrides(&self.source.wgsl, told).into() } else { self.source.wgsl.as_str().into() };
+                device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("user-3d"), source: wgpu::ShaderSource::Wgsl(wgsl) })
+            })
+            .clone();
+        (module, if inlined { &[] } else { constants })
+    }
+
+    /// The pipeline kept under `key`, made on first use, or why the GPU refuses it. Only natively can that be waited for:
+    /// a page hears of it as an error of its device.
+    pub fn pipeline(&self, device: &wgpu::Device, key: u64, make: impl FnOnce() -> wgpu::RenderPipeline) -> Result<wgpu::RenderPipeline, String> {
+        self.pipelines
+            .borrow_mut()
+            .entry(key)
+            .or_insert_with(|| {
+                if cfg!(target_arch = "wasm32") {
+                    return Ok(make());
+                }
+                let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
+                let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+                let made = make();
+                let (invalid, internal) = (now(validation.pop()).flatten(), now(internal.pop()).flatten());
+                invalid.or(internal).map_or(Ok(made), |e| {
+                    let kind = match self.source.kind {
+                        KIND_SKY => "sky",
+                        KIND_POST => "post",
+                        KIND_DRAW => "draw",
+                        KIND_VOLUME => "volume",
+                        KIND_AIR => "air",
+                        _ => "surface",
+                    };
+                    let why = e.to_string().split_whitespace().collect::<Vec<_>>().join(" ");
+                    Err(format!("a {kind} shader passes every check and yet the GPU refuses it, so what it draws is left out: take parts of it away to find the one it can't make. It says: {why}"))
+                })
+            })
+            .clone()
     }
 
     pub fn uses(&self, bit: u32) -> bool {
@@ -177,6 +224,7 @@ impl Program3D {
     }
 
     fn compute_pipeline(&self, device: &wgpu::Device) -> Rc<wgpu::ComputePipeline> {
+        let (module, _) = self.told(device, &[]);
         self.compute
             .borrow_mut()
             .get_or_insert_with(|| {
@@ -188,7 +236,7 @@ impl Program3D {
                 Rc::new(device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                     label: Some("user-compute"),
                     layout: Some(&layout),
-                    module: &self.module,
+                    module: &module,
                     entry_point: Some(self.source.compute.as_deref().unwrap_or("ms_main")),
                     compilation_options: Default::default(),
                     cache: None,
@@ -202,6 +250,29 @@ impl Program3D {
         if matches!(self.source.kind, KIND_TEXEL | KIND_ELEMENT | KIND_KERNEL) {
             self.compute_pipeline(device);
         }
+    }
+}
+
+/// `wgsl` with each override a constant: what `told` says, else what it says itself.
+fn without_overrides(wgsl: &str, told: &[(&str, f64)]) -> String {
+    let mut parts = wgsl.split("override ");
+    let mut out = parts.next().unwrap_or("").to_string();
+    for part in parts {
+        out.push_str(if out.ends_with(|c: char| c.is_alphanumeric() || c == '_') { "override " } else { "const " });
+        let value = told.iter().find(|(name, _)| part.strip_prefix(name).is_some_and(|rest| rest.starts_with(": bool = ")));
+        match (value, part.split_once(';')) {
+            (Some((name, v)), Some((_, rest))) => out.push_str(&format!("{name}: bool = {};{rest}", *v != 0.0)),
+            _ => out.push_str(part),
+        }
+    }
+    out
+}
+
+/// What a future that waits for nothing gives.
+fn now<T>(future: impl std::future::Future<Output = T>) -> Option<T> {
+    match std::pin::pin!(future).poll(&mut std::task::Context::from_waker(std::task::Waker::noop())) {
+        std::task::Poll::Ready(v) => Some(v),
+        std::task::Poll::Pending => None,
     }
 }
 
@@ -841,50 +912,46 @@ impl State {
         }
         let formats: Vec<wgpu::TextureFormat> = grids.iter().map(|g| texture_format(g.format)).collect();
         let key = (d.blend as u64) | ((d.depth as u64) << 4) | ((d.topology as u64) << 8) | formats.iter().enumerate().map(|(i, _)| (grids[i].format as u64 + 1) << (16 + i * 4)).sum::<u64>();
-        let pipeline = program
-            .pipelines
-            .borrow_mut()
-            .entry(key)
-            .or_insert_with(|| {
-                let layout = run.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("user-draw"), bind_group_layouts: &[Some(&program.layout)], immediate_size: 0 });
-                use wgpu::{BlendComponent as C, BlendFactor as F, BlendOperation as Op};
-                let c = |s, dst| C { src_factor: s, dst_factor: dst, operation: Op::Add };
-                let blend = match d.blend {
-                    1 => Some(wgpu::BlendState { color: c(F::SrcAlpha, F::OneMinusSrcAlpha), alpha: c(F::One, F::OneMinusSrcAlpha) }),
-                    2 => Some(wgpu::BlendState { color: c(F::SrcAlpha, F::One), alpha: c(F::One, F::One) }),
-                    3 => Some(wgpu::BlendState { color: c(F::Zero, F::Src), alpha: c(F::Zero, F::SrcAlpha) }),
-                    4 => Some(wgpu::BlendState { color: c(F::Zero, F::OneMinusSrc), alpha: c(F::Zero, F::One) }),
-                    _ => None,
-                };
-                let targets: Vec<_> = formats.iter().map(|f| Some(wgpu::ColorTargetState { format: *f, blend, write_mask: wgpu::ColorWrites::ALL })).collect();
-                run.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                    label: Some("user-draw"),
-                    layout: Some(&layout),
-                    vertex: wgpu::VertexState { module: &program.module, entry_point: program.source.vertex.as_deref(), compilation_options: Default::default(), buffers: &[] },
-                    primitive: wgpu::PrimitiveState {
-                        topology: match d.topology {
-                            1 => wgpu::PrimitiveTopology::PointList,
-                            2 => wgpu::PrimitiveTopology::LineList,
-                            3 => wgpu::PrimitiveTopology::TriangleStrip,
-                            4 => wgpu::PrimitiveTopology::LineStrip,
-                            _ => wgpu::PrimitiveTopology::TriangleList,
-                        },
-                        ..Default::default()
+        let pipeline = program.pipeline(run.device, key, || {
+            let (module, _) = program.told(run.device, &[]);
+            let layout = run.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("user-draw"), bind_group_layouts: &[Some(&program.layout)], immediate_size: 0 });
+            use wgpu::{BlendComponent as C, BlendFactor as F, BlendOperation as Op};
+            let c = |s, dst| C { src_factor: s, dst_factor: dst, operation: Op::Add };
+            let blend = match d.blend {
+                1 => Some(wgpu::BlendState { color: c(F::SrcAlpha, F::OneMinusSrcAlpha), alpha: c(F::One, F::OneMinusSrcAlpha) }),
+                2 => Some(wgpu::BlendState { color: c(F::SrcAlpha, F::One), alpha: c(F::One, F::One) }),
+                3 => Some(wgpu::BlendState { color: c(F::Zero, F::Src), alpha: c(F::Zero, F::SrcAlpha) }),
+                4 => Some(wgpu::BlendState { color: c(F::Zero, F::OneMinusSrc), alpha: c(F::Zero, F::One) }),
+                _ => None,
+            };
+            let targets: Vec<_> = formats.iter().map(|f| Some(wgpu::ColorTargetState { format: *f, blend, write_mask: wgpu::ColorWrites::ALL })).collect();
+            run.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("user-draw"),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState { module: &module, entry_point: program.source.vertex.as_deref(), compilation_options: Default::default(), buffers: &[] },
+                primitive: wgpu::PrimitiveState {
+                    topology: match d.topology {
+                        1 => wgpu::PrimitiveTopology::PointList,
+                        2 => wgpu::PrimitiveTopology::LineList,
+                        3 => wgpu::PrimitiveTopology::TriangleStrip,
+                        4 => wgpu::PrimitiveTopology::LineStrip,
+                        _ => wgpu::PrimitiveTopology::TriangleList,
                     },
-                    depth_stencil: d.depth.then(|| wgpu::DepthStencilState {
-                        format: wgpu::TextureFormat::Depth32Float,
-                        depth_write_enabled: Some(true),
-                        depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                        stencil: Default::default(),
-                        bias: Default::default(),
-                    }),
-                    multisample: Default::default(),
-                    fragment: Some(wgpu::FragmentState { module: &program.module, entry_point: program.source.fragment.as_deref(), compilation_options: Default::default(), targets: &targets }),
-                    multiview_mask: None,
-                    cache: None,
-                })
+                    ..Default::default()
+                },
+                depth_stencil: d.depth.then(|| wgpu::DepthStencilState {
+                    format: wgpu::TextureFormat::Depth32Float,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: Default::default(),
+                fragment: Some(wgpu::FragmentState { module: &module, entry_point: program.source.fragment.as_deref(), compilation_options: Default::default(), targets: &targets }),
+                multiview_mask: None,
+                cache: None,
             })
-            .clone();
+        })?;
         let depth = d.depth.then(|| {
             run.device
                 .create_texture(&wgpu::TextureDescriptor {
@@ -1050,5 +1117,17 @@ impl<'a> Recorder<'a> {
 
     fn submit(mut self) {
         self.flush();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn overrides_become_constants() {
+        let wgsl = "override A: bool = true;\noverride AB: bool = true;\noverride size: f32 = 2.0;\nfn no_override (x: f32) {}";
+        let told = without_overrides(wgsl, &[("A", 0.0)]);
+        assert_eq!(told, "const A: bool = false;\nconst AB: bool = true;\nconst size: f32 = 2.0;\nfn no_override (x: f32) {}");
     }
 }

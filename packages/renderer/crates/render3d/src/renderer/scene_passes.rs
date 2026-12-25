@@ -73,7 +73,8 @@ impl Renderer3D {
                 match c.user {
                     Some((u, engine)) => {
                         let Some(d) = &f.users[u] else { continue };
-                        pass.set_pipeline(&self.user_shadow_pipeline(&d.program, c.shape));
+                        let Some(pipeline) = self.user_shadow_pipeline(&d.program, c.shape) else { continue };
+                        pass.set_pipeline(&pipeline);
                         pass.set_bind_group(0, &f.standins, &[]);
                         pass.set_bind_group(1, &self.draw_group, &[0]);
                         pass.set_bind_group(2, &self.user_map_groups[&NO_MAPS], &[]);
@@ -270,7 +271,8 @@ impl Renderer3D {
         match it.user {
             Some(u) => {
                 let Some(d) = &f.users[u] else { return };
-                pass.set_pipeline(&self.user_pipeline(&d.program, key));
+                let Some(pipeline) = self.user_pipeline(&d.program, key) else { return };
+                pass.set_pipeline(&pipeline);
                 pass.set_bind_group(3, &d.group, &[d.params, d.engine]);
                 pass.set_bind_group(2, &self.user_map_groups[&it.maps], &[]);
             }

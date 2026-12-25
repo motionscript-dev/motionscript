@@ -57,6 +57,14 @@ describe("encoding user shaders", () => {
         encodeScene3D(scene, r as never, undefined, undefined, { host: host([], true) as never, table: new ProgramTable() });
         expect(r.issues.map((i) => [i.kind, i.nodeId])).toEqual([["shader", "water"]]);
         expect(r.issues[0].message).toContain("line 2:5");
+        expect(r.issues[0]).toHaveProperty("lacks", "object");
+    });
+
+    it("says that a picture without its sky still has its objects", () => {
+        const r = report();
+        const scene = new Scene3D().environment(Env.shader("fn sky(dir: vec3f) -> vec3f { return nope; }"));
+        encodeScene3D(scene, r as never, undefined, undefined, { host: host([], true) as never, table: new ProgramTable() });
+        expect(r.issues[0]).toHaveProperty("lacks", "detail");
     });
 
     it("says which of Params is given no value", () => {
