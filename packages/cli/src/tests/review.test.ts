@@ -169,27 +169,72 @@ describe('compare', () => {
         return file;
     }
 
-    it('scores a model against its own outline as nearly whole, and a shorter one by what it lacks', async (context) => {
+    it('scores a model against its own outline as nearly whole, and says of a shorter one which part to change', async (context) => {
         if (!canRender) context.skip();
         const reference = mask(3);
         const same = await run('compare', '--reference', reference, '--mask', reference, ...SOFTWARE);
         expect(same.code).toBe(0);
-        expect(same.json.comparison.overlap).toBeGreaterThan(0.97);
-        expect(same.json.panels.map((p: { name: string }) => p.name)).toEqual(['reference', 'render', 'outline', 'difference']);
+        const [photo] = same.json.photos;
+        expect(photo.comparison.overlap).toBeGreaterThan(0.97);
+        expect(photo.panels.map((p: { name: string }) => p.name)).toEqual(['reference', 'render', 'outline', 'difference']);
+        // The camera sees the block's top, which the mask leaves out: 2 of 142 px.
+        expect(same.json.differences.every((d: { distance: number }) => d.distance < 0.06)).toBe(true);
+        // The sheet shows the subject and a margin, and not the empty rest.
+        expect(photo.region.width).toBeLessThan(250);
         const short = await run('compare', 'short.json', '--reference', reference, '--mask', reference, ...SOFTWARE);
         // 4 of the 5 square units.
-        expect(short.json.comparison.overlap).toBeGreaterThan(0.76);
-        expect(short.json.comparison.overlap).toBeLessThan(0.82);
-        expect(short.json.comparison.differences[0]).toMatchObject({ kind: 'missing', where: expect.stringContaining('top') });
+        expect(short.json.photos[0].comparison.overlap).toBeGreaterThan(0.76);
+        expect(short.json.photos[0].comparison.overlap).toBeLessThan(0.82);
+        const [first] = short.json.differences;
+        expect(first).toMatchObject({ node: 'tower', kind: 'missing', photos: [{ number: 1 }] });
+        expect(first.distance).toBeGreaterThan(0.8);
+        expect(first.distance).toBeLessThan(1.15);
+        expect(first.by[1]).toBeGreaterThan(0.8);
+        expect(first.text).toContain('too low');
     });
+
+    it('moves a camera that is a little off to where the model fits, and leaves a wrong model wrong', async (context) => {
+        if (!canRender) context.skip();
+        const reference = mask(3);
+        write('off.json', { orbit: 93, elevation: 1.5, distance: 12.5, target: [0.12, 1.42, 0], fov: 30 });
+        const { json } = await run('compare', '--reference', reference, '--mask', reference, '--camera', 'off.json', ...SOFTWARE);
+        const { moved, comparison } = json.photos[0];
+        expect(moved.before).toBeLessThan(0.9);
+        expect(moved.after).toBeGreaterThan(0.93);
+        expect(comparison.overlap).toBe(moved.after);
+        const kept = await run('compare', '--reference', reference, '--mask', reference, '--camera', 'off.json', '--no-fit', ...SOFTWARE);
+        expect(kept.json.photos[0]).toMatchObject({ moved: null, comparison: { overlap: moved.before } });
+        const short = await run('compare', 'short.json', '--reference', reference, '--mask', reference, '--camera', 'off.json', ...SOFTWARE);
+        expect(short.json.photos[0].comparison.overlap).toBeLessThan(0.85);
+        expect(short.json.differences[0]).toMatchObject({ node: 'tower', kind: 'missing' });
+    }, 30_000);
+
+    it('takes the photos of a camera file, and makes one list of them', async (context) => {
+        if (!canRender) context.skip();
+        mask(3);
+        const camera = { type: 'perspective', position: { x: 0, y: 1.5, z: 12 }, target: { x: 0, y: 1.5, z: 0 }, fov: 30 };
+        const names = ['one', 'two'];
+        write('two.camera.json', {
+            photos: names.map((name) => ({ name, file: 'mask-3.png', mask: 'mask-3.png' })),
+            cameras: names.map((photo) => ({ photo, size: { width: 400, height: 300 }, camera, within: { direction: 2, distance: 0.5 }, stage: { distance: 12 } })),
+        });
+        const { code, json } = await run('compare', 'short.json', '--camera', 'two.camera.json', '--region', 'all', ...SOFTWARE);
+        expect(json.error).toBeUndefined();
+        expect(code).toBe(0);
+        expect(json.files.map((file: string) => path.basename(file))).toEqual(['compare-one.png', 'compare-two.png']);
+        expect(json.photos[0].region).toEqual({ x: 0, y: 0, width: 400, height: 300 });
+        expect(json.differences[0].photos.map((p: { photo: string }) => p.photo)).toEqual(['one', 'two']);
+        const one = await run('compare', 'short.json', '--camera', 'two.camera.json', '--photo', 'two', ...SOFTWARE);
+        expect(one.json.photos.map((p: { name: string }) => p.name)).toEqual(['two']);
+    }, 30_000);
 
     it('takes a camera by a stage\'s props, and shows no score without a mask', async (context) => {
         if (!canRender) context.skip();
         write('front.json', { orbit: 60, elevation: 10, distance: 14, target: [0, 1, 0], fov: 30 });
         const { json } = await run('compare', '--reference', mask(3), '--camera', 'front.json', '--node', 'tower', ...SOFTWARE);
-        expect(json.comparison).toBeNull();
-        expect(json.camera).toMatchObject({ type: 'perspective', distance: 14 });
-        expect(json.panels).toHaveLength(3);
+        expect(json.photos[0].comparison).toBeNull();
+        expect(json.photos[0].camera).toMatchObject({ type: 'perspective', distance: 14 });
+        expect(json.photos[0].panels).toHaveLength(3);
     });
 
     it('takes the subject traced as an outline', async (context) => {
@@ -197,16 +242,27 @@ describe('compare', () => {
         const unit = 150 / (11.5 * Math.tan(Math.PI / 12)), at = (x: number, y: number) => [200 + x * unit, 150 - (y - 1.5) * unit];
         write('outline.json', { outline: [[at(-2, 0), at(1, 0), at(1, 3), at(0, 3), at(0, 1), at(-2, 1)]] });
         const { json } = await run('compare', '--reference', mask(3), '--mask', 'outline.json', ...SOFTWARE);
-        expect(json.comparison.overlap).toBeGreaterThan(0.97);
+        expect(json.photos[0].comparison.overlap).toBeGreaterThan(0.97);
         write('open.json', { outline: [[1, 2], [3, 4]] });
         expect((await run('compare', '--reference', mask(3), '--mask', 'open.json')).json.error.code).toBe('INVALID_MASK');
     });
 
-    it('refuses a camera matched to a picture of another shape', async () => {
+    it('refuses what cannot be right', async (context) => {
         write('wide.camera.json', { size: { width: 1600, height: 900 }, camera: { type: 'perspective', position: { x: 0, y: 0, z: 5 }, fov: 40 } });
-        const { json } = await run('compare', '--reference', mask(3), '--camera', 'wide.camera.json');
+        const reference = mask(3), { json } = await run('compare', '--reference', reference, '--camera', 'wide.camera.json');
         expect(json.error.code).toBe('WRONG_SHAPE');
-        expect((await run('compare')).json.error.code).toBe('INVALID_OPTION');
-        expect((await run('compare', '--reference', 'gone.png')).json.error.code).toBe('NO_FILE');
+        const refusal = async (...args: string[]) => (await run('compare', ...args)).json.error.code;
+        expect(await refusal()).toBe('INVALID_OPTION');
+        expect(await refusal('--reference', 'gone.png')).toBe('NO_FILE');
+        expect(await refusal('--reference', reference, '--region', '900,900,20,20')).toBe('INVALID_OPTION');
+        fs.writeFileSync(path.join(dir, 'dot.png'), encodePng(new Uint8Array([255, 255, 255, 255]), 1, 1));
+        expect(await refusal('--reference', 'dot.png')).toBe('INVALID_PICTURE');
+        const flipped = new Uint8Array(400 * 300 * 4);
+        for (let i = 0; i < 400 * 300; i++) { const v = i % 400 > 107 && i % 400 < 247 && i > 400 * 80 && i < 400 * 220 ? 0 : 255; flipped.set([v, v, v, 255], i * 4); }
+        fs.writeFileSync(path.join(dir, 'flipped.png'), encodePng(flipped, 400, 300));
+        expect(await refusal('--reference', reference, '--mask', 'flipped.png')).toBe('INVALID_MASK');
+        if (!canRender) context.skip();
+        expect((await run('compare', '--reference', reference, '--hide', 'block,tower,ground', ...SOFTWARE)).json.error).toMatchObject({ code: 'NOTHING_TO_SHOW', message: expect.stringContaining('`hide`') });
+        expect(await refusal('--reference', reference, '--at', '99s', ...SOFTWARE)).toBe('INVALID_OPTION');
     });
 });

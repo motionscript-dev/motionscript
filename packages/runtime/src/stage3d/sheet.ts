@@ -34,6 +34,16 @@ export function composeSheet(frames: ReadonlyArray<{ image: StagePicture3D; labe
     return { sheet, cells };
 }
 
+/** How many of `count` frames of a shape go in a row of a sheet of at most `most`, so that each is as large as it can be, and how wide that is. */
+export function bestColumns(count: number, aspect: number, most: { width: number; height: number }, wanted?: number): { columns: number; cell: number } {
+    const wide = (columns: number) => {
+        const rows = Math.ceil(count / columns);
+        return Math.min((most.width - SHEET_GAP) / columns - SHEET_GAP, ((most.height - SHEET_GAP) / rows - LABEL - SHEET_GAP) * aspect);
+    };
+    const columns = wanted !== undefined ? Math.max(1, Math.min(count, wanted)) : Array.from({ length: count }, (_, i) => i + 1).reduce((best, n) => (wide(n) > wide(best) + 1 ? n : best), 1);
+    return { columns, cell: Math.max(16, Math.floor(wide(columns))) };
+}
+
 export function blank(width: number, height: number, [r, g, b]: Colour): StagePicture3D {
     const data = new Uint8Array(width * height * 4);
     for (let i = 0; i < data.length; i += 4) {

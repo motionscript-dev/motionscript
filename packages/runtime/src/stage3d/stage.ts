@@ -1,6 +1,6 @@
 import {
-    backdropParts3D, Fills, Graphics2D, isViewport3D, partsBounds3D, reviewScene3D, sceneParts3D, unshapedKinds3D,
-    type Box3, type CameraData3D, type Canvas2D, type ModelInfo3D, type Registry, type Scene3D, type SceneLook3D, type ScenePart3D, type SceneLookups3D,
+    backdropParts3D, Fills, Graphics2D, isViewport3D, partColors3D, partGeometry3D, partsBounds3D, reviewScene3D, sceneParts3D, unshapedKinds3D,
+    type Box3, type CameraData3D, type Canvas2D, type ModelInfo3D, type PartGeometry3D, type Registry, type Scene3D, type SceneLook3D, type ScenePart3D, type SceneLookups3D,
     type Viewport3D,
 } from "@motionscript/core";
 import type { LiveFrame } from "../frame-loop";
@@ -57,6 +57,10 @@ export interface Stage3D {
     unshaped: readonly string[];
     /** Pictures are drawn one at a time: await each. `parts` and `normals` are drawn on black, which no part is. */
     render(options: StageRender3D): Promise<StagePicture3D>;
+    /** Whose each colour of the `parts` look is, drawn with the same `omit`. */
+    colours(omit?: readonly number[]): ReturnType<typeof partColors3D>;
+    /** What the part at `op` is made of and where it stands; `null` for a model file and what has no surface. */
+    geometry(op: number): PartGeometry3D | null;
 }
 
 /** A stage with what a platform needs to read more of it. */
@@ -121,6 +125,8 @@ export function openStage3D(live: LiveFrame, host: StageHost3D, wanted?: string)
             }));
             return host.read();
         },
+        colours: (omit = []) => partColors3D(scene, { models, omit: new Set([...omit, ...own]) }),
+        geometry: (op) => partGeometry3D(scene, op, { solids: host.solid }),
     };
     return { stage, scene, own, themed: (body) => live.themed(canvas, body) };
 }

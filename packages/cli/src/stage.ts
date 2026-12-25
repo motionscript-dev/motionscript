@@ -24,7 +24,13 @@ export async function withStage<T>(ctx: Context, session: EngineSession, work: (
     if (ats.length !== 1) throw new CliError('--at takes one frame here: first, mid, last, a frame or a time like 2.5s.', undefined, 'INVALID_OPTION');
     let { frame } = ats[0];
     if (frame === 'mid') frame = flags.component !== undefined ? 15 : Math.floor((await engine.timeline({ document })).totalFrames / 2);
-    return engine.withStage3D({ document, component: flags.component, stage: flags.stage, frame }, work);
+    return engine.withStage3D({ document, component: flags.component, stage: flags.stage, frame }, (stage) => {
+        // The engine holds a frame past the end at the last one, which is not what was asked for.
+        if (typeof frame === 'number' && frame >= stage.totalFrames) {
+            throw new CliError(`--at ${ats[0].label} is past the end: there are ${stage.totalFrames} frames, ${Number((stage.totalFrames / fps).toFixed(3))} seconds.`, 'Name an earlier one, or last.', 'INVALID_OPTION');
+        }
+        return work(stage);
+    });
 }
 
 /** `--node`, `--hide` and `--backdrop`. */
@@ -33,11 +39,12 @@ export function subjectFlags({ inv: { flags } }: Context): StageSubjectOptions3D
     return { nodes: ids(flags.node), hide: ids(flags.hide), backdrop: Boolean(flags.backdrop) };
 }
 
-export function readCamera(file: string): GivenCamera3D {
+/** The camera in a file; of a file with those of several photos, the one of `photo`. */
+export function readCamera(file: string, photo?: string): GivenCamera3D {
     try {
-        return givenCamera3D(readJson(file));
+        return givenCamera3D(readJson(file), photo);
     } catch (error) {
-        throw error instanceof Stage3DError ? new CliError(`${path.basename(file)} holds no camera.`, error.fix, error.code) : error;
+        throw error instanceof Stage3DError ? new CliError(`${path.basename(file)} holds no camera to use: ${error.message}`, error.fix, error.code) : error;
     }
 }
 

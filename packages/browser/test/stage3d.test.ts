@@ -70,9 +70,9 @@ describe("withStage3D in a page", () => {
         expect(solved.error.max).toBeLessThan(0.5);
         const reference = { width: 600, height: 400, data: new Uint8Array(600 * 400 * 4).fill(255) };
         const outline = [[[165, 110], [435, 110], [435, 290], [345, 290], [345, 155], [255, 155], [255, 290], [165, 290]]] as [number, number][][];
-        const { report: compared } = await withStage3D(still, scene, {}, (stage) => compareStage3D(stage, { reference, camera, mask: { outline } }));
-        expect(compared.comparison!.overlap).toBeGreaterThan(0.95);
-        expect(compared.panels.map((p) => p.name)).toEqual(["reference", "render", "outline", "difference"]);
+        const { report: compared } = await withStage3D(still, scene, {}, (stage) => compareStage3D(stage, { photos: [{ reference, camera, mask: { outline } }] }));
+        expect(compared.photos[0].comparison!.overlap).toBeGreaterThan(0.95);
+        expect(compared.photos[0].panels.map((p) => p.name)).toEqual(["reference", "render", "outline", "difference"]);
     }, SLOW);
 
     it("tells which step of a solid is wrong, and refuses a stage that is not there", async () => {

@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { composeSheet, describePhotos3D, givenCamera3D, resizePicture, solveStagePhotos3D, Stage3DError } from "../src";
+import { checkCompareOptions3D, composeSheet, describePhotos3D, givenCamera3D, resizePicture, solveStagePhotos3D, Stage3DError } from "../src";
 import { eachDot } from "../src/stage3d/bitmap-font";
+import { fitCamera } from "../src/stage3d/camera-fit";
+import { placeAt, seenIn, viewOf, type PhotoView } from "../src/stage3d/photo-view";
+import { bestColumns } from "../src/stage3d/sheet";
 
 /** The parts of a review and a comparison that take no renderer; `@motionscript/server` and `cli` draw whole ones. */
 
@@ -29,6 +32,83 @@ describe("composeSheet", () => {
         expect(cells.map(({ x, y }) => [x, y])).toEqual([[8, 8], [26, 8], [8, 44]]);
         const at = (cells[1].y * sheet.width + cells[1].x) * 4;
         expect([...sheet.data.slice(at, at + 4)]).toEqual([255, 0, 0, 255]);
+    });
+});
+
+describe("bestColumns", () => {
+    it("shows each panel as large as it can be", () => {
+        const most = { width: 1500, height: 1600 };
+        expect(bestColumns(4, 0.7, most).columns).toBe(2);
+        expect(bestColumns(4, 0.3, most).columns).toBe(4);
+        expect(bestColumns(3, 4, most).columns).toBe(1);
+        expect(bestColumns(4, 1, most, 9).columns).toBe(4);
+    });
+});
+
+describe("a photo's view", () => {
+    it("sees a place where it puts it, off centre in a larger picture too", () => {
+        const camera = { type: "perspective" as const, orbit: 30, elevation: 20, distance: 4, target: [0, 1, 0] as [number, number, number], fov: 30 };
+        for (const frame of [undefined, { x: 300, y: 50, width: 1000, height: 700 }]) {
+            const view = viewOf({ camera, frame }, { width: 600, height: 400 });
+            const seen = seenIn(view, { x: 0.3, y: 1.2, z: -0.1 })!;
+            const back = placeAt(view, seen.x, seen.y, seen.depth);
+            expect([back.x, back.y, back.z].map((v) => Number(v.toFixed(6)))).toEqual([0.3, 1.2, -0.1]);
+        }
+        expect(seenIn(viewOf({ camera }, { width: 600, height: 400 }), { x: 0, y: 1, z: 0 })).toMatchObject({ x: 300, y: 200 });
+    });
+});
+
+describe("fitCamera", () => {
+    const photo = { width: 320, height: 240 };
+    /** Balls, as the discs they nearly are. */
+    const draw = (balls: readonly number[][]) => (view: PhotoView) => {
+        const data = new Uint8Array(photo.width * photo.height);
+        for (const [x, y, z, r] of balls) {
+            const seen = seenIn(view, { x, y, z });
+            if (!seen) continue;
+            const reach = r * view.perUnit(seen.depth);
+            for (let v = 0; v < photo.height; v++) for (let u = 0; u < photo.width; u++) if (Math.hypot(u + 0.5 - seen.x, v + 0.5 - seen.y) < reach) data[v * photo.width + u] = 1;
+        }
+        return Promise.resolve({ ...photo, data });
+    };
+    const camera = (orbit: number, elevation: number, distance: number) => ({ size: photo, camera: { type: "perspective" as const, orbit, elevation, distance, target: [0, 0.5, 0] as [number, number, number], fov: 30 } });
+    const model = [[0, 0.5, 0, 0.45], [0.7, 0.6, 0, 0.2], [1, 0.8, 0.1, 0.12], [0, 1.1, 0, 0.18], [-0.3, 0.1, 0.6, 0.15], [0.4, 0.1, 0.6, 0.15]];
+    const truth = camera(20, 15, 5);
+
+    it("brings a camera a few degrees off back to the outline", async () => {
+        const wanted = await draw(model)(viewOf(truth, photo));
+        const { camera: fitted, move } = (await fitCamera(camera(23, 13, 5.2), photo, wanted, [0, 0.5, 0], draw(model)))!;
+        expect(move.after).toBeGreaterThan(0.96);
+        expect(move.after).toBeGreaterThan(move.before + 0.05);
+        const [a, b] = [viewOf(fitted, photo).forward, viewOf(truth, photo).forward];
+        expect((Math.acos(a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) * 180) / Math.PI).toBeLessThan(1.8);
+    });
+
+    it("does not bend the view to hide a wrong part", async () => {
+        const wanted = await draw(model)(viewOf(truth, photo));
+        const short = model.filter((_, i) => i !== 2);
+        const { move } = (await fitCamera(truth, photo, wanted, [0, 0.5, 0], draw(short)))!;
+        expect(move.turned).toBeLessThan(1);
+        expect(Math.abs(move.farther)).toBeLessThan(0.02);
+        expect(move.after).toBeLessThan(0.98);
+    });
+});
+
+describe("checkCompareOptions3D", () => {
+    const reference = picture(64, 64, () => [200, 200, 200, 255]);
+    const square = [[[20, 20], [40, 20], [40, 40], [20, 40]]] as [number, number][][];
+    const code = (options: Parameters<typeof checkCompareOptions3D>[0]) => {
+        try { checkCompareOptions3D(options); return null; } catch (error) { return (error as Stage3DError).code; }
+    };
+
+    it("refuses what cannot be right before a stage is opened", () => {
+        expect(code({ photos: [{ reference, mask: { outline: square } }] })).toBeNull();
+        expect(code({ photos: [] })).toBe("INVALID_OPTION");
+        expect(code({ photos: [{ reference: picture(1, 1, () => [0, 0, 0, 255]) }] })).toBe("INVALID_PICTURE");
+        expect(code({ photos: [{ reference, mask: { ...reference, outline: square } }] })).toBe("INVALID_MASK");
+        expect(code({ photos: [{ reference, mask: picture(64, 64, (x) => { const v = x > 20 && x < 40 ? 0 : 255; return [v, v, v, 255]; }) }] })).toBe(null);
+        expect(code({ photos: [{ reference, mask: picture(64, 64, (x, y) => { const v = x > 20 && x < 40 && y > 20 && y < 40 ? 0 : 255; return [v, v, v, 255]; }) }] })).toBe("INVALID_MASK");
+        expect(code({ photos: [{ reference }], region: { x: 70, y: 0, width: 10, height: 10 } })).toBe("INVALID_OPTION");
     });
 });
 

@@ -67,8 +67,10 @@ Usage: motionscript <command> [options]   (add --json to any command for machine
                       only photo's size, --fov, --level for a camera held level, --out)
   compare [file]      --reference <photo> beside the 3D stage's render and the model's outline over the photo
                       (--camera <what camera wrote>, else the stage's own; --mask <the subject white on black, or its outline
-                      as JSON> scores the overlap and says where the outlines differ; --stage, --component, --at,
-                      --node, --hide, --backdrop, --cols, --scale, --out as for review)
+                      as JSON> scores the overlap and says which part or step to change, how far and which way;
+                      the camera then moves a little to fit, --no-fit leaves it). Without --reference, every photo that
+                      the --camera file names, or --photo a,b. --region all or x,y,w,h for a closer look; --stage,
+                      --component, --at, --node, --hide, --backdrop, --cols, --scale, --out as for review
   themes [id]         The built-in themes (--tag calm|punchy|finance|…): colours, text styles and motion; with
                       an id, the theme file whole.
                       \`themes import <file>\` writes a .theme.json from DTCG tokens, Figma variables or a design-system

@@ -29,6 +29,10 @@ export function stageSubject3D(stage: Stage3D, { nodes = [], hide = [], backdrop
     const shown = stage.parts.filter((part) => (nodes.length === 0 || nodes.some((id) => part.nodes.includes(id))) && !hide.some((id) => part.nodes.includes(id)));
     const backdrops = backdrop ? [] : backdropParts3D(shown);
     const parts = shown.filter((part) => !backdrops.includes(part));
+    if (parts.length === 0) {
+        const why = stage.parts.length === 0 ? "draws nothing at this frame" : shown.length === 0 ? "has nothing left to show: `hide` takes all of it away" : "has nothing left to show: all of it looks like a ground or a backdrop";
+        throw new Stage3DError(`The 3D stage "${stage.id}" ${why}.`, "NOTHING_TO_SHOW", stage.parts.length === 0 ? "Look at another frame." : `Hide less, or keep the \`backdrop\`. Its nodes: ${[...known].join(", ")}.`);
+    }
     const bounds = partsBounds3D(parts);
     if (!bounds) throw new Stage3DError(`Nothing left in the 3D stage "${stage.id}" can be measured.`, "NOTHING_TO_SHOW", "Particles and geometry made on the GPU have no known size. Name another node, or hide less.");
     return { parts, omit: stage.parts.filter((part) => !parts.includes(part)).map((part) => part.op), backdrops, bounds };
