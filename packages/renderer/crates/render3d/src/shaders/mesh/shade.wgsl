@@ -136,11 +136,11 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         var direct_specular = vec3<f32>(0.0);
         var irradiance = frame.ambient.rgb;
         // @maps
-        let own_normal = lit_normal;
-        let own_face = lit_face;
-        let own_pixel = lit_pixel;
+        let kept_normal = lit_normal;
+        let kept_face = lit_face;
+        let kept_pixel = lit_pixel;
         if (SCATTER) {
-            enter_body(in.body, g_geometry_n, -normalize(cross(dpdx(in.world_pos), dpdy(in.world_pos))), m.diffuse_contribution);
+            enter_body(in.body.xy, g_geometry_n, own_face(in), m.diffuse_contribution);
         }
         // @end
         let coat = draw.layer0.x;
@@ -177,9 +177,9 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
                     // @maps
                     if (SCATTER) {
                         let toward = panel_light(light, in.world_pos);
-                        let off = raise_face(own_normal, own_face, own_pixel, toward.xyz);
+                        let off = raise_face(kept_normal, kept_face, kept_pixel, toward.xyz);
                         if (off > 0.0) {
-                            place = place + own_normal * off;
+                            place = place + kept_normal * off;
                             faces = lit_normal;
                             flux = dot(toward.xyz, faces) * toward.w;
                             asks = true;
@@ -238,9 +238,9 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
                 var faces = n;
                 // @maps
                 if (SCATTER) {
-                    let off = raise_face(own_normal, own_face, own_pixel, l);
+                    let off = raise_face(kept_normal, kept_face, kept_pixel, l);
                     if (off > 0.0) {
-                        place = place + own_normal * off;
+                        place = place + kept_normal * off;
                         faces = lit_normal;
                     }
                 }
@@ -295,9 +295,9 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         // @maps
         if (SCATTER) {
             // By itself after the lights, which leave a GPU few registers to spare.
-            lit_normal = own_normal;
-            lit_face = own_face;
-            lit_pixel = own_pixel;
+            lit_normal = kept_normal;
+            lit_face = kept_face;
+            lit_pixel = kept_pixel;
             if (MAPPED && (has(F_NORMAL_MAP) || feat(G_NOISE << 2u))) {
                 body_n = soft_normal(g_geometry_n, in);
             }

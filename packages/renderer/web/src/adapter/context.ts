@@ -7,7 +7,7 @@ import {
     activeTheme, alignmentOps, AUTOFIT_PROBE_SIZE, resolveEffectColors, forEachTexture3D, isStrokeMarker, isSurfaceTexture3D, resolveSurfaceSource, resolveVideoTimestamp,
     type Alignment, type BooleanOperation, CanvasRenderContext2D, type Clip, type FillResolved, fillOps, type FontStyle, type Graphics2D,
     type MaskOptions, type NodeRenderState, type RenderContext2D, type RenderIssue, type ShadowResolved, shadowOps, type Size2D, type StrokeResolved, strokeOps,
-    type TextSegment, type TileRect, type TransformState, type Vector2, type EnvironmentData3D, type RenderSample, motionBlurShutter,
+    type TextSegment, type TileRect, type TransformState, type Vector2, type EnvironmentData3D, type RenderSample, motionBlurShutter, type Scene3D,
 } from "@motionscript/core";
 import { capturedParts, type CapturedNode, invertXform, spliceCaptured } from "./captured";
 import { BLEND_MODES, type BlendMode, Doc, type ImageAsset, type RgbaImage, isAxisAligned, isProjective, type Mat, type Member, type MemberOp, mulX, type Node, type Paint, type Panorama, PathBuilder, type PathData, pathBounds, type Shadow, type TextRunSpec, type TextSpec, transformPath, type Xform } from "../doc";
@@ -184,11 +184,12 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
             const a = this.doc.addScene3D(scene as never, w, h, { images, surfaces, panorama: (e) => storage?.panorama?.(e) ?? null, model: (src) => storage?.model?.(src) ?? null, solids: storage?.solids });
             a.theme3d = activeTheme();
             a.scale3d = ratio;
+            this.softBoxShadows ||= (scene as Scene3D).softBoxCasts();
             const sample = this.sampleShift();
             if (sample) {
                 const s = this.sample!;
                 // The picture moves under the pixel grid in the scene's own texels; `sampleShift` holds its quad still.
-                a.sample3d = [sample[0] * ratio, sample[1] * ratio, s.lensX, s.lensY, s.lightX, s.lightY, 1 / Math.sqrt(s.count)];
+                a.sample3d = [sample[0] * ratio, sample[1] * ratio, s.lensX, s.lensY, s.lightX, s.lightY, 1 / Math.sqrt(s.count), s.softBoxes];
             }
             // A scene is redrawn whenever it is handed over (it may animate).
             a.version = ++sceneVersion;
@@ -266,6 +267,10 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
         this.sample = sample && sample.count > 1 ? sample : null;
     }
 
+    override drewSoftBoxShadows(): boolean {
+        return this.softBoxShadows;
+    }
+
     override captureNodes(nodeIds: readonly string[], draw: () => void): boolean {
         this.record(draw);
         this.captures = true;
@@ -275,6 +280,7 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
 
     /** What a subframe draws differently, while a frame is sampled. */
     protected sample: RenderSample | null = null;
+    private softBoxShadows = false;
     /** Nodes captured since the last execute, by id (see `captured.ts`). */
     private readonly captured = new Map<string, CapturedNode>();
     /** A capture began this pass: what it found is the pass's, as are its decodes. */
@@ -295,6 +301,7 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
             // Only the settled pass counts (earlier passes wait on decodes).
             this.missing.clear();
             this.shaderIssues.length = 0;
+            this.softBoxShadows = false;
         }
         const transform = this.rootTransform();
         if (this.sample) {
@@ -537,7 +544,7 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
             const r = rs ? resolveMotionBlur(e as never, rs.velocity, rs.dt) : null;
             if (!r) return [];
             // Sampled through its shutter, each subframe streaks over its own slice of it, closing the gaps between them.
-            if (sample && motionBlurShutter(e as never)) {
+            if (sample && !sample.softBoxes && motionBlurShutter(e as never)) {
                 const radius = r.radius / sample.count;
                 return radius < 0.01 ? [] : [{ type: "directionalBlur", radius, angle: r.angle } as unknown as E];
             }

@@ -244,7 +244,7 @@ impl Renderer3D {
 
     fn draw_item(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item, how: How, reflections: bool) {
         let view = match how.into {
-            Into::Wide | Into::WideLit => View::Wide,
+            Into::Wide | Into::WideLit | Into::FarSides => View::Wide,
             _ if how.flip => View::Mirror,
             _ => View::Picture,
         };

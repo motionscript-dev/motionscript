@@ -6,7 +6,7 @@ import type { Scene3D, Scene3DOp } from "./scene3d";
 import type { Vector3 } from "./vector3";
 
 /** Every op of a recorded scene but its scopes', with where the space it is in stands. `inside` is the ids of the nodes around it, outermost first. */
-export function forEachPlaced3D(scene: Scene3D, visit: (op: Exclude<Scene3DOp, { kind: "push" | "pop" }>, world: Matrix4, inside: readonly (string | undefined)[]) => void, enter?: (id: string | undefined, world: Matrix4) => void): void {
+export function forEachPlaced3D(scene: Scene3D, visit: (op: Exclude<Scene3DOp, { kind: "push" | "pop" }>, world: Matrix4, inside: readonly (string | undefined)[]) => void, enter?: (id: string | undefined, world: Matrix4, inside: readonly (string | undefined)[]) => void): void {
     const stack: Matrix4[] = [identity4()];
     const inside: (string | undefined)[] = [];
     for (const op of scene.ops()) {
@@ -15,7 +15,7 @@ export function forEachPlaced3D(scene: Scene3D, visit: (op: Exclude<Scene3DOp, {
             const world = multiply4(parent, transformMatrix4(op.transform, parent));
             stack.push(world);
             inside.push(op.transform?.key as string | undefined);
-            enter?.(op.transform?.key as string | undefined, world);
+            enter?.(op.transform?.key as string | undefined, world, inside);
         } else if (op.kind === "pop") {
             if (stack.length > 1) stack.pop();
             inside.pop();

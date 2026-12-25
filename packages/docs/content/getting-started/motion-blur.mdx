@@ -43,6 +43,8 @@ npx @motionscript/cli still --at 1.5s --shutter 180
 
 An export with `samples: N` draws each frame N times, so it takes roughly N times as long to draw. From four samples the export stops drawing at twice the size and scaling down (`supersample` defaults to `1`), because the subframes already smooth the edges, which pays back most of what the first four cost. A move faster than about `samples` pixels per frame shows its subframes as separate copies rather than one smear; raise `samples` for it.
 
+A still with a `softBox` that casts a shadow averages that shadow by itself, without being asked, and changes nothing else in the picture. `samples: 1` draws it once, faster and grainy. A video draws it once unless you give `samples`: `16` make it smooth, and text a little softer.
+
 The preview never samples: it shows each frame once, with the [Motion Blur effect](../effects/implementations/motion-blur)'s velocity smear standing in.
 
 ## Blur on some nodes only

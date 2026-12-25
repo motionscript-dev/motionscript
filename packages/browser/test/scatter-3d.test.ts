@@ -10,15 +10,16 @@ const glow = (fill: string) => ({ fill, material: { shading: "unlit" } });
 
 describe("scattered copies in a page", () => {
     it("stand in the places the renderer's own test pins in Node", async () => {
-        const { place, surfaceOf } = await import(/* @vite-ignore */ new URL("../../renderer/web/src/r3d/scatter.ts", import.meta.url).href) as {
-            surfaceOf(meshes: unknown[]): unknown;
+        const source = (file: string) => import(/* @vite-ignore */ new URL(`../../renderer/web/src/r3d/${file}`, import.meta.url).href);
+        const { place } = await source("scatter.ts") as {
             place(plan: unknown, feet: unknown[], surface: unknown): { sets: { data: Float32Array }[] };
         };
+        const { surfaceOf } = await source("scatter-surface.ts") as { surfaceOf(meshes: unknown[]): unknown };
         const cube = Array.from({ length: 6 }, (_, side) => { const axis = side >> 1, sign = side & 1 ? 1 : -1; return [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]].flatMap(([a, b]) => { const p = [0, 0, 0]; p[axis] = sign; p[(axis + 1) % 3] = a! * sign; p[(axis + 2) % 3] = b!; return p; }); }).flat();
         const plan = resolveScatter3D({ density: 60, size: [0.5, 1.5], tilt: 20, clumps: 0.7, spacing: 0, slope: 80, colorVariation: 0.3, colors: ["#4a6b2f", "#7d8f3e"], mask: { noise: 1 } }, [{}] as never);
         const { sets } = place(plan, [{ min: [-0.1, 0, -0.1], max: [0.1, 0.2, 0.1] }], surfaceOf([{ mesh: { type: "buffer", position: cube, computeNormals: true }, at: null }]));
         const hash = sets.flatMap(({ data }) => [...new Uint32Array(data.buffer)]).reduce((h, v) => Math.imul(h ^ v, 0x01000193) >>> 0, 0x811c9dc5);
-        expect(hash.toString(16)).toBe("582ff671");
+        expect(hash.toString(16)).toBe("6713197f");
     });
 
     it("stand on what is around them, alike on every seek", { timeout: 300_000 }, async () => {

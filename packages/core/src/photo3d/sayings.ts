@@ -1,6 +1,6 @@
 import { namesIn } from "./check";
 import { descend } from "./least-squares";
-import type { Fact, Saying } from "./problem";
+import type { Fact, Problem, Saying } from "./problem";
 import { badness, badnessIn, begin, doubted, dropping, type Begun } from "./solve";
 import { SOLVING, sumOf } from "./start";
 import type { PhotoInput3D, PhotoRelation3D } from "./types";
@@ -15,6 +15,8 @@ export interface FalseSaying {
     badness: number;
 }
 
+/** What it costs that something false holds by chance: a pair that is not mirrored, and yet as high and as far forward on both sides. */
+const LUCK = 5;
 /** Two accounts this near in badness are as good as each other. */
 const AS_GOOD = 12;
 
@@ -31,8 +33,11 @@ export function falseSaying(input: PhotoInput3D, begun: Begun): FalseSaying | nu
         const ends = starts.map((start) => { const p = start.slice(); return { p, cost: descend(sum, p, steps) }; }).sort((a, b) => a.cost - b.cost);
         return Number.isFinite(ends[0].cost) ? { p: ends[0].p, badness: badness(problem, facts, ends[0].p) } : null;
     };
-    const all = said.map((_, i) => i), needed = dropping(marks.length), told = badness(problem, problem.facts, fits[0].p);
-    const none = from(without(new Set(all)), [fits[0].p, ...seeds], 30);
+    // A distance that alone says how large it is contradicts nothing. Without it all would shrink, and every error in units with it.
+    const distances = said.flatMap((one, i) => (one !== "turntable" && "distance" in one.relation ? [i] : []));
+    const size = problem.sized ? undefined : distances[0];
+    const all = said.map((_, i) => i).filter((i) => i !== size || distances.length > 1), needed = dropping(marks.length), told = badness(problem, problem.facts, fits[0].p);
+    const none = from(without(new Set(all.filter((i) => i !== size))), [fits[0].p, ...seeds], 30);
     if (!none || none.badness + needed > told) return null;
 
     const lists = [...new Set(said.map((one) => (one === "turntable" ? one : one.relation)))].map((relation) => all.filter((i) => { const one = said[i]; return one === relation || (one !== "turntable" && one.relation === relation); }));
@@ -42,15 +47,23 @@ export function falseSaying(input: PhotoInput3D, begun: Begun): FalseSaying | nu
         return found ? [{ list, p: found.p, more: needed * (list.length > 1 || said[list[0]] === "turntable" ? 1.5 : 1), badness: found.badness }] : [];
     }).sort((a, b) => a.badness + a.more - b.badness - b.more).slice(0, 6).flatMap(({ list, p, more }) => {
         const found = from(without(new Set(list)), [p], 120);
-        return found ? [{ list, badness: found.badness + more }] : [];
-    }).sort((a, b) => a.badness - b.badness);
-    const [best] = tried;
+        return found ? [{ list, badness: found.badness + more, luck: LUCK * heldAnyway(problem, new Set(list), found.p) }] : [];
+    }).sort((a, b) => a.badness + a.luck - b.badness - b.luck);
+    // Without the only distance errors shrink a little even where guesses or a rim hold the size, so it loses a tie.
+    const asGood = (one: { badness: number }) => tried.filter((other) => other !== one && other.badness < one.badness + AS_GOOD);
+    const best = tried[0] && distances.length === 1 && tried[0].list[0] === distances[0] ? asGood(tried[0])[0] ?? tried[0] : tried[0];
     if (!best || best.badness > told || badnessIn(problem, doubted(begun)) < best.badness) return null;
     const left = best.list.map((i) => said[i]), rest = withoutSaid(input, left), again = begin(rest);
     return again && {
         input: rest, begun: again, said: left, badness: best.badness,
-        or: tried.slice(1).filter((other) => other.badness < best.badness + AS_GOOD && !other.list.some((i) => best.list.includes(i))).flatMap((other) => (other.list.length > 1 ? [] : [said[other.list[0]]])),
+        or: asGood(best).filter((other) => !other.list.some((i) => best.list.includes(i))).flatMap((other) => (other.list.length > 1 ? [] : [said[other.list[0]]])),
     };
+}
+
+/** How many of the numbers of what was left out come out as said without it. */
+function heldAnyway({ facts }: Problem, left: ReadonlySet<number>, p: Float64Array): number {
+    const out = new Float64Array(6);
+    return facts.filter((fact) => left.has(fact.said ?? -1) && fact.relation !== undefined).reduce((sum, fact) => sum + (fact.write(p, out) ? out.subarray(0, fact.count).filter((off) => Math.abs(off) < 4).length : 0), 0);
 }
 
 function withoutSaid(input: PhotoInput3D, left: readonly Saying[]): PhotoInput3D {

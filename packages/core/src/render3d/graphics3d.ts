@@ -199,12 +199,16 @@ export function resolveMaterialShorthand3D(source: MaterialShorthand3D): Materia
 
 const STANCE_KEYS = ["size", "turn", "tilt", "upright", "sink", "colors", "colorVariation"] as const satisfies readonly (keyof ScatterStance3D)[];
 
+const THING_KEYS = ["geometry", "src", "share", ...STANCE_KEYS] as const;
+const PAINT_KEYS: ReadonlySet<string> = new Set([...BASIC_KEYS, "material", "parts", "surface"]);
+
 /** @internal What of a thing is recorded: its material as a mesh's, and how it stands. */
 export function scatteredThing(thing: ScatterThing3D): ScatteredThing3D {
     refuseMoved(thing);
     const own: Record<string, unknown> = {};
-    for (const key of ["geometry", "src", "share", ...STANCE_KEYS] as const) if (thing[key] !== undefined) own[key] = thing[key];
-    return { ...own, material: resolveMaterialShorthand3D(thing), ...checkedParts(thing.parts) };
+    for (const key of THING_KEYS) if (thing[key] !== undefined) own[key] = thing[key];
+    const unknown = own.geometry || own.src ? Object.keys(thing).filter((key) => thing[key as keyof ScatterThing3D] !== undefined && !(THING_KEYS as readonly string[]).includes(key) && !PAINT_KEYS.has(key)) : [];
+    return { ...own, ...(unknown.length > 0 && { unknown }), material: resolveMaterialShorthand3D(thing), ...checkedParts(thing.parts) };
 }
 
 /**

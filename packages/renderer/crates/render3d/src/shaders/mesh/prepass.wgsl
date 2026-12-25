@@ -56,7 +56,7 @@ fn fs_wide_lit(in: VsOut, @builtin(front_facing) front: bool) -> Wide {
     let kind = draw.flags.x;
     var color = seen.diffuse.rgb;
     // @maps
-    let face = -normalize(cross(dpdx(in.world_pos), dpdy(in.world_pos)));
+    let face = own_face(in);
     // @end
     var glow = seen.glow;
     // @maps
@@ -76,7 +76,7 @@ fn fs_wide_lit(in: VsOut, @builtin(front_facing) front: bool) -> Wide {
         direct = light.direct;
         // @maps
         if (SCATTER) {
-            enter_body(in.body, n, face, color);
+            enter_body(in.body.xy, n, face, color);
             direct = body_matt(direct, in.world_pos, frame.tone.z > 0.5 && has(F_RECEIVE_SHADOW));
         }
         // @end

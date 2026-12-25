@@ -11,7 +11,7 @@ use ms_model::math::Affine;
 use ms_model::shapes::{Bevel, Outline, Shape, Turn};
 
 pub const MAGIC: u32 = 0x5233_4431; // "R3D1"
-pub const VERSION: u32 = 20;
+pub const VERSION: u32 = 22;
 
 /// No program, or no resource.
 pub const NONE: u32 = u32::MAX;
@@ -327,6 +327,8 @@ pub struct Draw {
 pub struct CopySetDesc {
     pub data: Vec<f32>,
     pub cells: Vec<CopyCell>,
+    /// The box around them all as they stand, where the cells' have room to spare.
+    pub bounds: (Vec3, Vec3),
 }
 
 /// Copies of a set that stand together, and the box they are inside, each whole.
@@ -353,6 +355,8 @@ pub struct CopiesDesc {
     pub fine: f32,
     /// Far taller than its finest part is wide: only wider where few of many are left.
     pub tall: bool,
+    /// Of a tuft of grass, how wide a blade is at its foot against how high the tuft is; 0 for anything else.
+    pub blades: f32,
     /// How far they have all grown, 0 to 1.
     pub grow: f32,
     pub wind: WindDesc,
@@ -1452,7 +1456,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
             }
             // v18: copies of a mesh, by a set of them.
             13 => {
-                let copies = CopiesDesc {
+                let mut copies = CopiesDesc {
                     set: r.u()?,
                     error: r.f()?,
                     simpler: r.f()?,
@@ -1460,20 +1464,25 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     height: r.f()?,
                     high: r.f()?,
                     fine: r.f()?,
-                    tall: r.u()? != 0,
+                    tall: false,
+                    blades: r.f()?,
                     grow: r.f()?,
                     wind: WindDesc { way: r.f()?, strength: r.f()?, speed: r.f()?, gust: r.f()?, time: r.f()? },
                 };
+                // v19: 0 for what is round, 1 for what is tall, and more for grass.
+                copies.tall = copies.blades >= 1.0;
+                copies.blades = (copies.blades - 1.0).max(0.0);
                 scene.copy_refs.push(copies.set);
                 // The first draw of a set the renderer hasn't got brings it.
                 if r.u()? != 0 {
+                    let bounds = (r.v3()?, r.v3()?);
                     let n = r.u()? as usize;
                     let data = r.floats(n * 12)?;
                     let cells = r.list(|r| Ok(CopyCell { first: r.u()?, count: r.u()?, lo: r.v3()?, hi: r.v3()? }))?;
                     if cells.iter().any(|c| c.first as usize + c.count as usize > n) {
                         return Err("a set of copies has a cell past its end".into());
                     }
-                    scene.copy_sets.push((copies.set, CopySetDesc { data, cells }));
+                    scene.copy_sets.push((copies.set, CopySetDesc { data, cells, bounds }));
                 }
                 let unit = r.v3()?;
                 let geometry = read_geometry(&mut r)?;

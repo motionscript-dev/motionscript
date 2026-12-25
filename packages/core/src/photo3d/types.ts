@@ -82,10 +82,30 @@ export interface PhotoSolveOptions3D {
     measure?: readonly (readonly [string, string])[];
 }
 
+/**
+ * What a spot seen in one photo lies on: the ground (y = 0), the thing's middle (x = 0, where mirrored pairs mirror), a plane
+ * across an axis, at a number or level with a named place (`{ z: "wall front left" }`), the plane through three named places or
+ * more, as far from the camera as a named place, or so far from one.
+ */
+export type PhotoOn3D =
+    | "ground" | "middle"
+    | { x: number | string } | { y: number | string } | { z: number | string }
+    | { plane: readonly string[] }
+    | { beside: string }
+    | { distance: number; from: string };
+
+/**
+ * Something to read off the solved photos, which moves nothing in the answer: where in space the `pixel` of one photo is, given
+ * what it lies `on`, or where the photos have the place `at`. `on` may name points, and places listed before this one.
+ */
+export type PhotoSpot3D = { name: string; at: readonly [number, number, number] } | { name: string; photo?: string; pixel: PhotoPixel3D; on: PhotoOn3D };
+
 export interface PhotoInput3D extends PhotoSolveOptions3D {
     photos: readonly Photo3D[];
     points: readonly PhotoPoint3D[];
     relations?: readonly PhotoRelation3D[];
+    /** Names of these may stand in `measure`. */
+    places?: readonly PhotoSpot3D[];
 }
 
 /** The camera that sees more than the photo holds, and which part of its picture the photo is. In pixels of the photo's scale. */
@@ -147,6 +167,29 @@ export interface PhotoPlace3D {
     given: [number | null, number | null, number | null] | null;
     moved: [number, number, number] | null;
     marks: PhotoMark3D[];
+    /** Where the photos in which it is not marked have it, hidden or not: those whose picture it falls into. */
+    elsewhere: { photo: string; pixel: [number, number] }[];
+}
+
+/** Where a photo has a place, hidden or not. */
+export interface PhotoSeen3D {
+    photo: string;
+    pixel: [number, number];
+    /** In pixels. */
+    within: Within3D;
+    inside: boolean;
+}
+
+/** One of {@link PhotoInput3D.places}, worked out. */
+export interface PhotoSpotPlace3D {
+    name: string;
+    at: Vector3;
+    /** How far off it may be, 9 times in 10, if it lies on what was said: the pixel, the camera and what it lies on taken together. */
+    within: Within3D;
+    /** Of one read off a photo: which, and the angle in degrees between the line of sight and what it lies on. Near 0 nothing holds it. */
+    photo?: string;
+    slant?: number;
+    seen: PhotoSeen3D[];
 }
 
 export interface PhotoSize3D {
@@ -158,6 +201,8 @@ export interface PhotoSize3D {
 export interface PhotoSolution3D {
     cameras: PhotoCamera3D[];
     points: PhotoPlace3D[];
+    /** Those that could be worked out; `warnings` says of the rest why not. */
+    places: PhotoSpotPlace3D[];
     sizes: PhotoSize3D[];
     /** Radii of the circles, in the order given. */
     circles: { photo: string; center: Vector3; radius: number; within: Within3D }[];
