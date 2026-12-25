@@ -4,7 +4,7 @@ import { encodeScene3D } from "../encode";
 import type { ModelGeometry } from "../gltf";
 import { connect, type Modeler, type ModelerExports } from "../modeler";
 import { SolidStore } from "../solid-store";
-import { MOST_WORN, radiiOf, toWear, wearAt, WornMeshes, type WornGeometry } from "../wear";
+import { MOST_WORN, radiiFor, toWear, wearAt, WornMeshes, type WornGeometry } from "../wear";
 
 const { readFileSync } = await import("node:fs" as string);
 let modeler: Modeler;
@@ -221,7 +221,13 @@ describe("where a mesh wears", () => {
             expect(edges).toBeLessThan(width / 0.01 * 1.42);
             expect(creases).toBe(0);
         }
-        expect(radiiOf({ edges: 1, creases: 0 })).toEqual([2, 0]);
+    });
+
+    it("is no wider on an edge than a twentieth of the thing's middle side, in a crease as wide as asked", () => {
+        const box = Float32Array.from([0, 0, 0, 3, 1, 0.1, 1, 0.5, 0]);
+        expect(radiiFor(box, { edges: 0.02, creases: 0.2 })).toEqual([0.04, 0.4]);
+        expect(radiiFor(box, { edges: 0.2, creases: 0.2 })).toEqual([0.1, 0.4]);
+        expect(radiiFor(box.map((v) => v * 100), { edges: 0.2, creases: 0 })).toEqual([0.4, 0]);
     });
 });
 

@@ -6,7 +6,7 @@ import { isNoiseTexture3D, type Texture3D } from "./texture";
 /**
  * Where on the surface a layer lands: everywhere, the rim the camera sees edge-on, what faces the camera, the lower part
  * of the mesh, what faces up in the scene (dust, snow), the edges and corners that stick out (where paint chips), or the
- * creases and corners that go in (where dirt gathers).
+ * creases and corners that go in (where dirt gathers, more on what faces the thing's own up than on its walls).
  */
 export type MaterialLayerWhere3D = "all" | "rim" | "facing" | "bottom" | "top" | "edges" | "creases";
 
@@ -43,7 +43,7 @@ export interface MaterialLayer3D {
     where?: MaterialLayerWhere3D;
     /** 0–1: how far the region reaches (the rim's width, how much faces the camera, how high up the mesh, how steep a side `"top"` still covers), softly. On `"edges"` and `"creases"`, how much of the `width` is covered. Default 0.5. */
     spread?: number;
-    /** `"edges"`, `"creases"`: how far from the edge it reaches at most, in metres of the thing's own size. Default 0.02. A curve rounder than about five times that is no edge. */
+    /** `"edges"`, `"creases"`: how far from the edge it reaches at most, in metres of the thing's own size. Default 0.02, and on `"edges"` never more than a twentieth of the thing's middle side. A curve rounder than about five times that is no edge. */
     width?: number;
     /** `"edges"`, `"creases"`, `"top"`: 0–1, from a sharp border, as chipped paint has, to one as wide as the region. Default 0.05 on edges, 0.6 in creases, where it is thickest in the crease itself, 0.3 on top. */
     softness?: number;

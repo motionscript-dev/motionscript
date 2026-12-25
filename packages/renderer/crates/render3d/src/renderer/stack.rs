@@ -16,6 +16,9 @@ const ATLAS_IDS: u32 = 0xF000_0000;
 /// Vec4s of one layer in the stack buffer, after the stack's own one (the mesh's height range).
 const LAYER_VEC4S: usize = 8;
 
+/// The widest a layer on edges is, of the thing's middle side (`radiiFor` in web/src/r3d/wear.ts).
+const MOST_EDGE: f32 = 0.05;
+
 /// Per picture: its texture and the sampler key of its wraps.
 type AtlasKey = Vec<(u32, u8)>;
 
@@ -193,6 +196,9 @@ pub(super) fn stack_block(stacks: &mut Stacks, textures: &HashMap<u32, wgpu::Tex
         let staged = &mut stacks.staged;
         let at = staged.len() as u32;
         let (lo, hi) = bounds.unwrap_or((Vec3::splat(-0.5), Vec3::splat(0.5)));
+        let mut sides = (hi - lo).abs().to_array();
+        sides.sort_by(f32::total_cmp);
+        let middle = sides[1];
         let bends = m.layers.iter().all(|l| matches!(l.place, LayerWhere::Edges | LayerWhere::Creases));
         staged.push([lo.y, hi.y, bends as u32 as f32, 0.0]);
         let mut tile = 0;
@@ -223,16 +229,18 @@ pub(super) fn stack_block(stacks: &mut Stacks, textures: &HashMap<u32, wgpu::Tex
                 LayerWhere::Edges => 5.0,
                 LayerWhere::Creases => 6.0,
             };
-            // How many of its widths it was looked at.
-            let widths = match l.place {
+            // How many of its widths it was looked at, and what share of its width it has: a small thing has small chips.
+            let (widths, share) = match l.place {
                 LayerWhere::Edges | LayerWhere::Creases => {
                     let far = wear.map_or(0.0, |w| w[(l.place == LayerWhere::Creases) as usize]);
+                    let most = if l.place == LayerWhere::Edges { far.min(MOST_EDGE * middle) } else { far };
+                    let width = l.width.min(most).max(1e-9);
                     if far <= 0.0 || l.width <= 0.0 {
                         strength = 0.0;
                     }
-                    far / l.width.max(1e-9)
+                    (far / width, width / l.width.max(1e-9))
                 }
-                _ => 0.0,
+                _ => (0.0, 1.0),
             };
             let pattern = match l.pattern {
                 LayerPattern::Even => 0.0,
@@ -241,9 +249,9 @@ pub(super) fn stack_block(stacks: &mut Stacks, textures: &HashMap<u32, wgpu::Tex
             };
             staged.push(v4(color, amount));
             staged.push([l.roughness, l.metal, strength, l.spread]);
-            staged.push([place, pattern, l.scale, l.seed]);
+            staged.push([place, pattern, if l.pattern == LayerPattern::Picture { l.scale } else { l.scale / share.max(1e-6) }, l.seed]);
             staged.extend(picture);
-            staged.push([widths, l.softness, l.height, 0.0]);
+            staged.push([widths, l.softness, l.height * share, 0.0]);
             staged.push([l.to[0], l.to[1], 0.0, 0.0]);
         }
         debug_assert_eq!(staged.len() as u32 - at, 1 + (m.layers.len() * LAYER_VEC4S) as u32);

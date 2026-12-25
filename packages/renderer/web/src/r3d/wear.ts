@@ -31,13 +31,29 @@ export function wearAt({ edges, creases }: WearWidths3D, unit = 1): WearWidths3D
 /** How long a unit is on the whole that isn't as long along each axis. */
 export const unitOf = (unit: readonly number[]) => Math.cbrt(Math.abs(unit[0] * unit[1] * unit[2])) || 1;
 
-/** Within twice the width: from an edge to there, how much it bends falls in a straight line. */
-export const radiiOf = ({ edges, creases }: WearWidths3D): [number, number] => [2 * edges, 2 * creases];
+/**
+ * How far around each point of a mesh to look: twice the width, as from an edge to there how much it bends falls in a straight line.
+ * No edge is wider than a twentieth of the mesh's middle side (`MOST_EDGE` in renderer/stack.rs). Self-contained, as the worker gets it as text.
+ */
+export function radiiFor(positions: Float32Array, { edges, creases }: WearWidths3D): [number, number] {
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < positions.length; i++) {
+        lo[i % 3] = Math.min(lo[i % 3], positions[i]);
+        hi[i % 3] = Math.max(hi[i % 3], positions[i]);
+    }
+    const middle = hi.map((v, k) => v - lo[k]).sort((a, b) => a - b)[1];
+    return [2 * (middle >= 0 ? Math.min(edges, 0.05 * middle) : edges), 2 * creases];
+}
+
+export const fitted = (positions: Float32Array, widths: WearWidths3D): WearWidths3D => {
+    const [edges, creases] = radiiFor(positions, widths);
+    return { edges: edges / 2, creases: creases / 2 };
+};
 
 /** Where `mesh` bends, in at most so many triangles more than it has: measured in more, most of which aren't needed. */
 export function measured(mesh: MeshToWear, widths: WearWidths3D, most: number, wear: WearMesh): RawWorn | null {
     const looked = (room: number) => {
-        const raw = wear(mesh, radiiOf(widths), room);
+        const raw = wear(mesh, radiiFor(mesh.positions, widths), room);
         return raw && thinned(mesh, raw);
     };
     const raw = looked(Math.min(MOST_WORN, 16 * most));
@@ -102,7 +118,7 @@ export function wornGeometry(g: ModelGeometry, { normals }: MeshToWear, raw: Raw
         ...(g.parts && { parts: g.parts.map((p) => ({ ...p, start: end(p.start), count: end(p.start + p.count) - end(p.start) })) }),
         ...(g.skin && { skin: skinOf(g.skin, own, raw) }),
         ...(g.morphs && { morphs: g.morphs.map((m) => ({ position: m.position && mixed(m.position, 3), normal: m.normal && mixed(m.normal, 3) })) }),
-        wear: { widths, values: raw.wear, own, ends: raw.ends },
+        wear: { widths: fitted(position.subarray(0, own * 3), widths), values: raw.wear, own, ends: raw.ends },
     };
 }
 
@@ -150,7 +166,7 @@ export class WornMeshes {
         const how = `${widths.edges},${widths.creases},${most}`;
         const make = (mesh: MeshToWear, raw: RawWorn | null): Made => ({
             mesh: raw ? wornGeometry(g, mesh, raw, widths) : g,
-            note: wearNote(raw, mesh.indices.length / 3, widths),
+            note: wearNote(raw, mesh.indices.length / 3, fitted(mesh.positions, widths)),
         });
         const vouched = g.staticData === true || (g as { revision?: number }).revision !== undefined;
         if (!vouched) {

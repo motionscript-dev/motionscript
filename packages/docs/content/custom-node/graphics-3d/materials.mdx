@@ -386,11 +386,11 @@ They take three more fields:
 
 | Field | Default | |
 |---|---|---|
-| `width` | `0.02` | `'edges'` and `'creases'`: how far from the edge the layer reaches at most, in metres. `spread` says how much of that is covered |
+| `width` | `0.02` | `'edges'` and `'creases'`: how far from the edge the layer reaches at most, in metres. `spread` says how much of that is covered. On `'edges'` it is never more than a twentieth of the thing's middle side, so one material does for a crate and a matchbox |
 | `softness` | `0.05`, `0.6` in creases, `0.3` on top | From a sharp border, as chipped paint has, at `0`, to one as wide as the region at `1` |
 | `height` | `0` | Metres the layer stands above the surface: a little below `0` for paint that is chipped away, above it for moss or snow. The light sees it, the outline doesn't |
 
-Their `pattern` is `'noise'` unless you say otherwise, and it moves the border instead of making holes, so an edge has bites of all sizes and bare stretches between. `scale` follows `width`. Use `pattern: 'even'` for an even line.
+Their `pattern` is `'noise'` unless you say otherwise, and it moves the border instead of making holes. Chips begin at the corners and leave long stretches of an edge whole, more of them the smaller the `spread`. Dirt lies in a corner more than it hangs there: less of it is on a wall than on a floor, and less the higher up. `scale` follows `width`. Use `pattern: 'even'` for an even line.
 
 This one material does for a box, a drum, a gear or a model from a file:
 
@@ -420,7 +420,7 @@ Dust on a shelf and all that stands on it. Put it first in the `layers` of each 
 ```ts
 const dust = [
   { name: 'Dust', where: 'top', spread: 0.6, scale: 5, softness: 1, strength: 0.7, changes: [{ slot: 'color', color: '#b8b0a3', amount: 0.75 }, { slot: 'roughness' }] },
-  { name: 'Dust in corners', where: 'creases', width: 0.05, changes: [{ slot: 'color', color: '#a59c8d', amount: 0.8 }, { slot: 'roughness' }] },
+  { name: 'Dust in corners', where: 'creases', width: 0.05, spread: 0.35, softness: 0.9, changes: [{ slot: 'color', color: '#a59c8d', amount: 0.8 }, { slot: 'roughness' }] },
 ];
 ```
 
@@ -438,6 +438,7 @@ Things to know:
 
 - **Dirt is matter, not shade.** [Indirect light](./scene#indirect-light) darkens a corner by itself, so give dirt a mid brown or grey (`#3d342b`, not `#0a0806`) and an `amount` under `1`, or corners turn black.
 - **Widths are in the thing's own metres.** A `scale` you give the node scales its wear too, as it does its pictures. The scale a model file gives its own parts counts.
+- **Dirt goes by the thing's own up**, so it stays where it is when the thing turns. Dust on `'top'` goes by the scene's. Give a layer `pattern: 'even'` to have it the same on all sides.
 - **A curve rounder than about five widths is no edge.** On a bevel or a statue with soft folds, take a larger `width`, but none much wider than a fold, or the ridges beside it outweigh it.
 - **Edges are measured on the triangles, once, when a material asks.** They come out the same however many triangles there are, and a mesh gets more of them along its edges, 150,000 at most. A shape with very many edges and a tiny `width` gets a coarser border, with an issue that says so. A mesh that changes its shape each frame is measured each frame: move, turn or bend it with bones instead. So is a tween of `width`, in steps.
 - It works on a `Solid`, `Geo.buffer`, models, instances and [scattered](./scattering) things, whose copies all have the same chips. It doesn't on a mesh a GPU program makes (`'top'` does), nor where two separate meshes of a model touch.

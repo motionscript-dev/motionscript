@@ -52,11 +52,11 @@ fn stack_picture(l: u32, uv: vec2<f32>, duv_dx: vec2<f32>, duv_dy: vec2<f32>) ->
 }
 
 // How far a layer's border is moved here, 0.5 on the whole and mostly within 0 to 1, and how that changes across the mesh. Whole
-// stretches of it have much or nothing, the more so the more `uneven`, and its outline is bites of all sizes. What is finer than
-// `pixel` is left out.
-fn ragged(p: vec3<f32>, scale: f32, seed: f32, pixel: f32, uneven: f32) -> vec4<f32> {
+// stretches of it, `1 / long` features long, have much or nothing, the more so the more `uneven`, and its outline is `bites` of
+// all sizes. What is finer than `pixel` is left out.
+fn ragged(p: vec3<f32>, scale: f32, seed: f32, pixel: f32, long: f32, uneven: f32, bites: f32) -> vec4<f32> {
     var sum = vec4<f32>(0.0);
-    var freq = 0.16 * scale;
+    var freq = long * scale;
     var amp = 1.0;
     for (var o = 0u; o < 6u; o = o + 1u) {
         let clear = saturate(2.0 - 3.0 * freq * pixel);
@@ -68,13 +68,18 @@ fn ragged(p: vec3<f32>, scale: f32, seed: f32, pixel: f32, uneven: f32) -> vec4<
             // Round on the outside, with sharp corners between.
             n = vec4<f32>(abs(n.x) - 0.2, sign(n.x) * n.yzw);
         }
-        sum = sum + select(1.5 * amp, uneven, o == 0u) * clear * vec4<f32>(n.x, n.yzw * freq);
+        sum = sum + select(bites * amp, uneven, o == 0u) * clear * vec4<f32>(n.x, n.yzw * freq);
         amp = amp * 0.58;
         freq = freq * 2.15;
     }
     return vec4<f32>(0.5 + sum.x, sum.yzw);
 }
 
+// How much more of its width a layer covers at a corner than along an edge, and less on an edge, the smaller its `spread`.
+const CORNERS: f32 = 0.8;
+const WHOLE: f32 = 0.55;
+// How much less dirt covers at the foot of a wall than on a floor, and again under a ceiling, the smaller its `spread`.
+const HANGS: f32 = 0.6;
 // How steep a layer's border may be.
 const STEEPEST: f32 = 0.7;
 
@@ -150,7 +155,20 @@ fn paint_stack(base: Painted, in: VsOut) -> Painted {
             }
             var far = 2.0 * amounts.w - 0.5;
             if (pattern_kind == 1u) {
-                let r = ragged(in.local_pos, kinds.z, kinds.w, pixel, select(1.5, 0.7, place == 6u));
+                var r: vec4<f32>;
+                if (place == 6u) {
+                    // The softer, the less of an outline it has.
+                    r = ragged(in.local_pos, kinds.z, kinds.w, pixel, 0.09, 1.0, mix(1.5, 0.3, border.y));
+                    // It lies more than it hangs, and washes down. By the thing's own up, or it would move as that turns.
+                    let up = in.local_normal.y / max(length(in.local_normal), 1e-6);
+                    r.x -= HANGS * (1.0 - amounts.w) * (1.0 - up + 2.0 * (1.0 - abs(up)) * sqrt(height));
+                } else {
+                    r = ragged(in.local_pos, kinds.z, kinds.w, pixel, select(0.16, 0.1, place == 5u), 1.5, 1.5);
+                    if (place == 5u) {
+                        // Corners first: a rounded edge comes to 1.2, a corner to more. Whole stretches of an edge not at all.
+                        r.x += CORNERS * saturate(4.0 * near.x - 4.8) - WHOLE * (1.0 - amounts.w);
+                    }
+                }
                 far = 2.0 * amounts.w - 1.0 + r.x;
                 if (far < 1.0 - 0.5 * border.y || place == 4u) {
                     slope = slope + vec2<f32>(dot(r.yzw, local_dx), dot(r.yzw, local_dy));
@@ -165,15 +183,17 @@ fn paint_stack(base: Painted, in: VsOut) -> Painted {
             let start = 0.5 * wide;
             if (place == 6u) {
                 // The softer, the more it goes on getting thicker up to the crease itself.
-                wide = mix(wide, max(wide, far + start), border.y);
+                wide = mix(wide, max(wide, far + start), saturate(2.0 * border.y));
             }
             let t = saturate((x + start) / wide);
             // What gathers in a crease is thickest there and thins out, where a chip is all or nothing.
             var covers = t * t * (3.0 - 2.0 * t);
             var falls = 6.0 * t * (1.0 - t);
             if (place == 6u) {
-                covers = t * t;
-                falls = select(2.0 * t, 0.0, t >= 1.0);
+                // Where it reaches less far there is less of it.
+                let thick = mix(1.0, smoothstep(-0.4, 0.8, far), border.y);
+                covers = thick * mix(t * t, t * t * t, border.y);
+                falls = select(thick * mix(2.0 * t, 3.0 * t * t, border.y), 0.0, t >= 1.0);
             }
             mask = mask * covers;
             if (border.z != 0.0) {

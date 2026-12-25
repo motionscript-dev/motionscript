@@ -3,7 +3,7 @@
 
 import type { Lack } from "./solid-mend";
 import type { SolidMesh } from "./solids";
-import { measured, MOST_WORN, toWear, wearNote, wornGeometry } from "./wear";
+import { fitted, measured, MOST_WORN, toWear, wearNote, wornGeometry } from "./wear";
 import type { WearWidths3D } from "@motionscript/core";
 
 /** What a build gives: no buffers where `told` has issues. */
@@ -205,7 +205,7 @@ export function wornSolid(key: string, made: MadeSolid, widths: WearWidths3D, we
     if (!made.mesh) return made;
     const mesh = toWear(made.mesh);
     const raw = typeof wear === "function" ? measured(mesh, widths, MOST_WORN, wear) : wear.raw;
-    const note = wearNote(raw, mesh.indices.length / 3, widths);
+    const note = wearNote(raw, mesh.indices.length / 3, fitted(mesh.positions, widths));
     return {
         mesh: raw ? { ...wornGeometry(made.mesh, mesh, raw, widths), solid: key } : made.mesh,
         issues: made.issues,
