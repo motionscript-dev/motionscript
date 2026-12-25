@@ -248,7 +248,8 @@ fn panel_shadow(light: LightU, world: vec3<f32>, n: vec3<f32>, frag: vec2<f32>, 
     let picture = panel_picture(slot);
     // The four pixels drawn together share their looks: where one needs rays of its own, all look.
     let to_middle = 0.5 - vec2<f32>(vec2<i32>(frag) & vec2<i32>(1));
-    let wanted = shows && pooled(vec4<f32>(select(0.0, 1.0, picture.y < 1.0)), to_middle).x > 0.0;
+    let lacking = pooled(vec4<f32>(select(0.0, 1.0, picture.y < 1.0)), to_middle).x;
+    let wanted = shows && lacking > 0.0;
     // With a picture few pixels come by here, and it says how much more there is to look for.
     let thorough = frame.places.x >= 0.0;
     let off = panel_off(slot, light);
