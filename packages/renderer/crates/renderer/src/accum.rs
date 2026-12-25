@@ -3,6 +3,8 @@
 //! Each sample renders into an RGBA8 target like a readback, a compute pass
 //! adds it to an f32 sum, and the output draws the sum's average instead of
 //! the scene until the next frame begins.
+//!
+//! A sample's shift moves what ends at the frame's edge off the outermost pixels of one side, so those leave that sample out.
 
 use std::collections::HashMap;
 
@@ -17,6 +19,8 @@ pub(crate) struct Accum {
     resolve: HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
     /// Samples added since the frame began.
     pub count: u32,
+    /// How many of them count: in the first, the inner and the last column, for the first, the inner and the last row.
+    weights: [[f32; 3]; 3],
     /// The output shows the average rather than the scene.
     pub showing: bool,
     /// This frame's sum fits on the device; when not, samples are drawn and dropped.
@@ -35,6 +39,7 @@ impl Default for Accum {
             resolve_layout: None,
             resolve: HashMap::new(),
             count: 0,
+            weights: Default::default(),
             showing: false,
             enabled: false,
         }
@@ -57,6 +62,13 @@ fn storage_entry(binding: u32, visibility: wgpu::ShaderStages, read_only: bool) 
         ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only }, has_dynamic_offset: false, min_binding_size: None },
         count: None,
     }
+}
+
+/// What a sample counts for in the first, the inner and the last of `n` pixels across, `shift` of a pixel along: next to nothing where the
+/// shift leaves a part of one bare, and not nothing, for a corner that every sample leaves bare.
+fn counts(shift: f32, n: u32) -> [f32; 3] {
+    let bare = |b: bool| if b && n > 1 { 1e-3 } else { 1.0 };
+    [bare(shift > 0.0), 1.0, bare(shift < 0.0)]
 }
 
 impl Accum {
@@ -107,8 +119,9 @@ impl Accum {
         self.sample.as_ref().unwrap().1.clone()
     }
 
-    /// Records adding the sample target to the sum; the first sample of a frame replaces it.
-    pub fn record_add(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) -> Box<dyn FnOnce(&mut wgpu::CommandEncoder)> {
+    /// Records adding the sample target to the sum; the first sample of a frame replaces it. `shift`: how far right and down the
+    /// sample moved the picture.
+    pub fn record_add(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, shift: [f32; 2]) -> Box<dyn FnOnce(&mut wgpu::CommandEncoder)> {
         let (layout, pipeline) = self.add.get_or_insert_with(|| {
             let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("accum-add"),
@@ -149,14 +162,28 @@ impl Accum {
         let uniform = self.add_uniform.get_or_insert_with(|| {
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("accum-add"),
-                size: 16,
+                size: 48,
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             })
         });
         let (w, h) = self.size;
         let first = u32::from(self.count == 0);
-        queue.write_buffer(uniform, 0, bytemuck::cast_slice(&[w, h, first, 0u32]));
+        let [columns, rows] = [counts(shift[0], w), counts(shift[1], h)];
+        let mut words = [w, h, first, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        for i in 0..3 {
+            words[4 + i] = columns[i].to_bits();
+            words[8 + i] = rows[i].to_bits();
+        }
+        if first == 1 {
+            self.weights = Default::default();
+        }
+        for (all, row) in self.weights.iter_mut().zip(rows) {
+            for (one, column) in all.iter_mut().zip(columns) {
+                *one += row * column;
+            }
+        }
+        queue.write_buffer(uniform, 0, bytemuck::cast_slice(&words));
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("accum-add"),
             layout,
@@ -215,17 +242,20 @@ impl Accum {
         let uniform = self.resolve_uniform.get_or_insert_with(|| {
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("accum-resolve"),
-                size: 32,
+                size: 64,
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             })
         });
         let (w, h) = self.size;
-        let scale = 1.0 / self.count.max(1) as f32;
         let encode = u32::from(!format.is_srgb());
-        let mut words = [0u32; 8];
-        words[..4].copy_from_slice(&[w, h, encode, 0]);
-        words[4] = scale.to_bits();
+        let mut words = [0u32; 16];
+        words[..3].copy_from_slice(&[w, h, encode]);
+        for (row, weights) in self.weights.iter().enumerate() {
+            for (column, weight) in weights.iter().enumerate() {
+                words[4 + 4 * row + column] = (1.0 / weight).to_bits();
+            }
+        }
         queue.write_buffer(uniform, 0, bytemuck::cast_slice(&words));
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("accum-resolve"),

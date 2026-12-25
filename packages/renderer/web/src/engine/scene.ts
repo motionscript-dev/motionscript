@@ -81,7 +81,15 @@ export function modelInfo3D(src: string, storage: WgpuStorageAdapter): ModelInfo
             for (const at of copies) bounds = unionBox3(bounds, transformBox3(box, at));
         }
     }
-    return { bounds, materials };
+    const meshes = () => file.order.flatMap((i) => {
+        const node = file.nodes[i];
+        if (node.mesh === undefined || node.skin !== undefined || node.instances) return [];
+        return file.meshes[node.mesh].primitives.flatMap(({ geometry, kind, material }) => {
+            const name = [node.name, file.meshes[node.mesh!].name, file.materials[material].name].find((n) => n !== undefined && Object.hasOwn(materials, n));
+            return kind === "mesh" && name !== undefined ? [{ name, mesh: geometry, world: world[i] }] : [];
+        });
+    });
+    return { bounds, materials, meshes };
 }
 
 const matrixAt = (list: Float32Array, index: number) => [...list.subarray(index * 16, index * 16 + 16)] as unknown as Matrix4;

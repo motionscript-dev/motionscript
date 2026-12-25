@@ -44,6 +44,7 @@ mod materials;
 mod meshes;
 mod mirror;
 mod packs;
+mod panels;
 mod pipelines;
 mod plan;
 mod scene_passes;
@@ -61,7 +62,7 @@ use deform::{DeformSource, Deformed};
 use draws::{Draws, Extent, Item, Redrawn};
 use effects::IdTarget;
 use environment::{EnvPasses, Environments, turned};
-use indirect::{Indirect, IndirectPasses};
+use indirect::{Indirect, IndirectPasses, WideView};
 use lights::Lighting;
 use looks::{BACKGROUND, Look, does};
 use materials::*;
@@ -189,6 +190,10 @@ pub struct Renderer3D {
     /// Scattered copies by id (stream v18), as the defs.
     sets: HashMap<u32, copies::GpuSet>,
     frame_no: u64,
+    /// What of a mesh light gets into hangs on its triangles alone.
+    nets: crate::within::Nets,
+    /// How far a lamp is from such a mesh, by the mesh and where the lamp is on it, and the frame that was last asked.
+    lamps_off: HashMap<(u64, [u32; 16], [u32; 3]), (f32, u64)>,
     scene: Scene,
     pub stats: Stats,
     /// The subframe the next draw is (see `sample.rs`).
@@ -329,6 +334,8 @@ impl Renderer3D {
             defs: HashMap::new(),
             sets: HashMap::new(),
             frame_no: 0,
+            nets: Default::default(),
+            lamps_off: Default::default(),
             scene: Scene::default(),
             stats: Stats::default(),
             sample: Default::default(),
@@ -402,6 +409,9 @@ impl Renderer3D {
         let shot = scene.shot.as_ref().map_or((scene.camera.as_ref(), width as f32 / height as f32), |(camera, shape)| (Some(camera), *shape));
         let shot = Eye::of(shot.0, extent.span, shot.1);
         let studio = lights::studio(&scene);
+        let lights = scene.lights.clone();
+        self.too_deep(&scene, &placed);
+        self.let_out(&mut scene, programs, &mut placed, studio.len());
         let mut bodies = self.bodies(&scene, programs, &mut placed, &shot);
         let drawn = scene.draws.len();
         let far = |span: Option<f32>| scene.camera.as_ref().map(|c| c.distance).filter(|d| *d > 0.0).unwrap_or(span.unwrap_or(5.0));
@@ -435,7 +445,9 @@ impl Renderer3D {
         if halved {
             lighting.layers.iter_mut().for_each(|l| (l.halved, l.uniform.blend[1]) = (false, 0.0));
         }
-        self.ensure_shadow_maps(maps as u32, if maps == 0 { 1 } else { settings.shadow_map_size >> halved as u32 }, maps > 0 && filter == shadows::Filter::Soft);
+        // What light gets into is on maps of its own behind the others, which tell where it gets in.
+        let twice = maps > 0 && scene.draws.iter().any(|d| d.kind == DrawKind::Mesh && d.materials.iter().any(|m| m.visible && m.scatters(m.wireframe)));
+        self.ensure_shadow_maps(maps as u32 * (1 + twice as u32), if maps == 0 { 1 } else { settings.shadow_map_size >> halved as u32 }, maps > 0 && filter == shadows::Filter::Soft);
         let around = self.surroundings(encoder, &settings.environments, programs);
         let background = settings.env_background && around.is_some();
         let mut draws = self.collect(encoder, &scene, programs, &placed, &eye, &lighting, background, &mut stats);
@@ -444,7 +456,7 @@ impl Renderer3D {
         let users = self.user_draws(&mut draws);
         let mirror = Mirror::choose(&mut draws, &mut self.issues);
         let looks = far(span);
-        let plan = Plan::new(settings, &draws, mirror, programs, self.sample.whole(), scene.lights.iter().any(|l| l.kind == LightKind::Area), span, &eye, looks, (width, height));
+        let plan = Plan::new(settings, &draws, mirror, programs, self.sample.whole(), (scene.lights.iter().any(|l| l.kind == LightKind::Area), lighting.panels), span, &eye, looks, (width, height));
 
         self.shared.learn(plan.does(background));
 
@@ -453,8 +465,8 @@ impl Renderer3D {
         if plan.prepass || plan.late_depth {
             self.ensure_prepass(width, height);
         }
-        if let Some(i) = &plan.indirect {
-            self.ensure_wide(i.size);
+        if let Some(view) = &plan.wide {
+            self.ensure_wide(view.size, if plan.panels { panels::LAYERS } else { 3 });
         } else {
             self.wide.take().iter().for_each(Wide::destroy);
         }
@@ -478,7 +490,7 @@ impl Renderer3D {
         if let Some([reach, thickness, strength]) = plan.ssr {
             frame.reflections = [reach, thickness, strength, 0.0];
         }
-        let wide = plan.indirect.as_ref().map(|i| i.frames(&mut frame, &eye, width, height));
+        let wide = plan.wide.as_ref().map(|v| v.frames(&mut frame, &eye, width, height));
         if let Some(wide) = &wide {
             self.queue.write_buffer(&self.wide_frame_buf, 0, bytemuck::bytes_of(wide));
         }
@@ -500,7 +512,7 @@ impl Renderer3D {
         let standins = self.frame_group_for(&self.frame_buf, &sh.no_shadow, &sh.no_layers, &sh.far, &sky, &sh.no_layers);
         let f = Frame { draws: &draws, users: &users, standins, shadows: plan.shadows, areas: plan.areas };
 
-        self.draw_shadow_maps(encoder, &f, &lighting.layers, &mut stats);
+        self.draw_shadow_maps(encoder, &f, &lighting.layers, lighting.count, &mut stats);
         if let (Some(m), Some(layer)) = (&plan.mirror, plan.mirrored) {
             self.queue.write_buffer(&self.mirror_frame_buf, 0, bytemuck::bytes_of(&m.frame(&frame, &eye)));
             let group = self.frame_group_for(&self.mirror_frame_buf, &shadow, &sh.no_layers, &sh.far, &sky, &sh.no_layers);
@@ -509,14 +521,19 @@ impl Renderer3D {
         if plan.prepass {
             self.draw_prepass(encoder, &f);
         }
-        if let Some(i) = &plan.indirect {
+        if let Some(view) = &plan.wide {
             let group = self.frame_group_for(&self.wide_frame_buf, &shadow, &sh.no_layers, &sh.far, &sky, &sh.no_layers);
-            self.draw_wide(encoder, &f, &group, i.bounce > 0.0);
-            self.draw_indirect(encoder, &frame, i);
+            self.draw_wide(encoder, &f, &group, plan.indirect.as_ref().map(|i| i.bounce > 0.0));
+            if let Some(i) = &plan.indirect {
+                self.draw_indirect(encoder, &frame, i, view);
+            }
+            if plan.panels {
+                self.draw_panels(encoder, &shadow, &sky, view);
+            }
         }
         let groups = {
             let distance = self.prepass.as_ref().filter(|_| plan.prepass).map_or(&sh.far, |p| &p.distance);
-            let wide = self.wide.as_ref().filter(|_| plan.indirect.is_some()).map_or(&sh.no_layers, |w| &w.view);
+            let wide = self.wide.as_ref().filter(|_| plan.wide.is_some()).map_or(&sh.no_layers, |w| &w.view);
             let group = |count: u32| {
                 let layers = self.layers.as_ref().filter(|_| count > 0).map_or_else(|| sh.no_layers.clone(), |l| l.first(count));
                 self.frame_group_for(&self.frame_buf, &shadow, &layers, distance, &sky, wide)
@@ -535,6 +552,7 @@ impl Renderer3D {
         stats.pipelines = self.shared.compiled() as u32;
         self.stats = stats;
         scene.draws.truncate(drawn);
+        scene.lights = lights;
         self.scene = scene;
     }
 
@@ -618,5 +636,7 @@ impl Renderer3D {
             }
         }
         self.sweep_deformed();
+        self.nets.retire(frame_no);
+        self.lamps_off.retain(|_, l| l.1 == frame_no);
     }
 }

@@ -55,7 +55,161 @@ fn closes(shape: &ShapeDesc, q: Vec3) -> bool {
         }
 }
 
+/// How much of the light of a lamp `away` from a body light goes `radius` far into comes out of it on the other side as if the
+/// body weren't there: a flame lights the wax under it from as good as within.
+fn let_through(away: f32, radius: f32) -> f32 {
+    let x = (away / radius - 1.0).clamp(0.0, 1.0);
+    1.0 - x * x * (3.0 - 2.0 * x)
+}
+
+/// A mesh light gets into, as it stands once.
+struct Piece {
+    of: usize,
+    copy: u32,
+    own: (Vec3, Vec3),
+    around: (Vec3, Vec3),
+    radius: f32,
+    amount: f32,
+}
+
+/// What of `left` is one lump with `start`, which touches it or what touches it and is of the same stuff, taken out of `left`: a
+/// candle lets a flame's light out with its drips.
+fn lump_of(pieces: &[Piece], left: &mut [bool], start: usize) -> Vec<usize> {
+    let mut lump = vec![start];
+    left[start] = false;
+    let mut next = 0;
+    while next < lump.len() {
+        let a = &pieces[lump[next]];
+        for (k, b) in pieces.iter().enumerate().filter(|(_, b)| b.radius == a.radius && b.amount == a.amount) {
+            if left[k] && a.around.0.cmple(b.around.1).all() && b.around.0.cmple(a.around.1).all() {
+                left[k] = false;
+                lump.push(k);
+            }
+        }
+        next += 1;
+    }
+    lump
+}
+
 impl Renderer3D {
+    /// How far a lamp at `p` is from the mesh itself, 0 inside. Kept while neither moves.
+    fn lamp_off(&mut self, geometry: &GeometryDesc, geom: u64, world: &Mat4, p: Vec3) -> f32 {
+        let key = (geom, world.to_cols_array().map(f32::to_bits), p.to_array().map(f32::to_bits));
+        let away = self.lamps_off.get(&key).map(|a| a.0).unwrap_or_else(|| {
+            let desc = match geometry {
+                GeometryDesc::Ref(id) => self.defs.get(id).unwrap_or(geometry),
+                g => g,
+            };
+            crate::within::away(&Self::build_mesh(desc, true), world, p)
+        });
+        self.lamps_off.insert(key, (away, self.frame_no));
+        away
+    }
+
+    /// Says so where light goes farther than the body it gets into is long: most likely a radius in other units.
+    pub(super) fn too_deep(&mut self, scene: &Scene, placed: &[Placed]) {
+        for r in placed {
+            let d = &scene.draws[r.draw];
+            let radius = d.materials.iter().filter(|m| m.visible && m.scatters(m.wireframe)).map(|m| m.subsurface.radius).fold(0.0, f32::max);
+            let Some((lo, hi)) = r.own.filter(|_| radius > 0.0 && d.copies.is_none() && d.kind == DrawKind::Mesh) else { continue };
+            let long = r.instances.iter().map(|w| [w.x_axis, w.y_axis, w.z_axis].iter().zip((hi - lo).to_array()).map(|(a, side)| a.truncate().length() * side).fold(0.0, f32::max)).fold(0.0, f32::max);
+            if long > 0.0 && radius > long {
+                let short = |v: f32| format!("{}", (v * 1000.0).round() / 1000.0);
+                self.issues.push(format!("`subsurface.radius` is {} m on a mesh that is {} m long, so light goes all through it: it is how far light gets into the material, in metres, 0.008 in skin at life size", short(radius), short(long)));
+            }
+        }
+    }
+
+    /// Notes in `placed` which lamps are in what light gets into, or as good as in it. The nearer, the more of their light it lets
+    /// out: such a lamp becomes two in the same place, one the body stands in the way of and one it doesn't. `studio`: how many
+    /// lights a studio adds.
+    pub(super) fn let_out(&mut self, scene: &mut Scene, programs: &Programs3D, placed: &mut [Placed], studio: usize) {
+        if !scene.settings.shadows {
+            return;
+        }
+        let mut found: Vec<(usize, u32, usize, f32)> = Vec::new();
+        let mut casting = lights::casting(scene, &[]).len() + studio;
+        let lamps: Vec<(usize, Light)> = scene.lights.iter().filter(|l| l.kind != LightKind::Ambient).take(MAX_LIGHTS).enumerate().filter(|(_, l)| lights::casts(l) && l.kind != LightKind::Directional).map(|(i, l)| (i, l.clone())).collect();
+        let mut pieces: Vec<Piece> = Vec::new();
+        for (i, r) in placed.iter_mut().enumerate() {
+            let d = &scene.draws[r.draw];
+            let body = |m: &MaterialDesc| m.scatters(m.wireframe) && !own_colour(m, programs) && m.emission.max_element() <= 0.0 && !m.transparent && m.glass.amount <= 0.0;
+            let own = r.own.filter(|_| !r.lost && d.copies.is_none() && d.kind == DrawKind::Mesh && d.indirect.is_none());
+            // With glass or a flame beside it, those say.
+            let whole = d.materials.iter().filter(|m| m.visible && !own_colour(m, programs) && m.emission.max_element() <= 0.0).all(|m| !m.transparent && m.glass.amount <= 0.0);
+            let (radius, amount) = d.materials.iter().filter(|m| m.visible && body(m)).fold((0.0f32, 0.0f32), |(r, a), m| (r.max(m.subsurface.radius), a.max(m.subsurface.amount)));
+            let Some(own) = own.filter(|_| radius > 0.0 && whole) else { continue };
+            r.inside = true;
+            pieces.extend(r.instances.iter().enumerate().map(|(k, world)| Piece { of: i, copy: k as u32, own, around: boxed(own, world), radius, amount: amount.min(1.0) }));
+        }
+        let mut nearest = vec![f32::INFINITY; placed.len()];
+        for (at, l) in &lamps {
+            let mut left = vec![true; pieces.len()];
+            let near = |p: &Piece| off(p.own, &placed[p.of].instances[p.copy as usize], l.position) < 2.0 * p.radius;
+            for start in 0..pieces.len() {
+                let p = &pieces[start];
+                if shows(p.own, &placed[p.of].instances[p.copy as usize], l) {
+                    found.push((p.of, p.copy, *at, p.amount));
+                    left[start] = false;
+                    continue;
+                }
+                if !left[start] || !near(p) {
+                    continue;
+                }
+                let lump = lump_of(&pieces, &mut left, start);
+                let mut away = f32::INFINITY;
+                for k in &lump {
+                    let p = &pieces[*k];
+                    let r = &placed[p.of];
+                    let d = self.lamp_off(&scene.draws[r.draw].geometry, r.geom, &r.instances[p.copy as usize], l.position);
+                    nearest[p.of] = nearest[p.of].min(d);
+                    away = away.min(d);
+                }
+                // A panel lights from all over itself: it is inside or it isn't.
+                let share = if l.kind == LightKind::Area && away > 0.0 { 0.0 } else { let_through(away, p.radius) * p.amount };
+                if share > 0.0 {
+                    found.extend(lump.iter().map(|k| (pieces[*k].of, pieces[*k].copy, *at, share)));
+                }
+            }
+        }
+        for (r, off) in placed.iter_mut().zip(nearest) {
+            r.lamp_off = if off.is_finite() { off } else { 0.0 };
+        }
+        let mut count = scene.lights.iter().filter(|l| l.kind != LightKind::Ambient).count();
+        for (at, _) in &lamps {
+            let mut levels: Vec<f32> = found.iter().filter(|f| f.2 == *at).map(|f| f.3).filter(|s| *s < 1.0).collect();
+            levels.sort_by(f32::total_cmp);
+            levels.dedup();
+            // From the first level up to the next a light of its own, which all that let out as much are out of the way of.
+            let room = MAX_SHADOWS.saturating_sub(casting).min(MAX_LIGHTS.saturating_sub(count + studio));
+            let kept: Vec<f32> = if levels.len() > room { levels.split_off(levels.len() - room) } else { levels };
+            let bits: Vec<(u32, f32)> = kept.iter().enumerate().map(|(n, level)| (1u32 << (count + n), *level)).chain([(1u32 << at, 1.0)]).collect();
+            for (i, k, _, share) in found.iter().filter(|f| f.2 == *at) {
+                // Without room for that it is whichever is nearer.
+                let mask = bits.iter().filter(|(_, level)| share >= level || (kept.is_empty() && *share > 0.5)).fold(0, |all, b| all | b.0);
+                if mask != 0 {
+                    let spares = &mut placed[*i].spares;
+                    match spares.iter_mut().find(|s| s.0 == *k) {
+                        Some(s) => s.1 |= mask,
+                        None => spares.push((*k, mask)),
+                    }
+                }
+            }
+            let Some(last) = kept.last().copied() else { continue };
+            let whole = scene.lights.iter().enumerate().filter(|(_, l)| l.kind != LightKind::Ambient).nth(*at).unwrap().0;
+            let light = scene.lights[whole].clone();
+            let mut before = 0.0;
+            for level in &kept {
+                scene.lights.push(Light { color: light.color * (level - before), ..light.clone() });
+                before = *level;
+            }
+            scene.lights[whole].color *= 1.0 - last;
+            count += kept.len();
+            casting += kept.len();
+        }
+        placed.iter_mut().for_each(|r| r.spares.sort_unstable());
+    }
+
     /// Everything that casts shadows or has them fall on it, as `shot` sees it. Notes in `placed` what casts, and what is a sky.
     pub(super) fn bodies(&mut self, scene: &Scene, programs: &Programs3D, placed: &mut [Placed], shot: &Eye) -> Vec<Body> {
         if !scene.settings.shadows {
@@ -113,17 +267,14 @@ impl Renderer3D {
             let Some((lo, hi)) = r.within.filter(|_| !r.lost) else { continue };
             let Some(own) = own else {
                 if d.copies.is_some() {
-                    out.push(Body { lo, hi, casts, receives, spares: 0, solid: false });
+                    out.push(Body { lo, hi, casts, receives, spares: 0, solid: false, scatters: false });
                 }
                 continue;
             };
 
-            r.spares.clear();
             if d.indirect.is_none() && d.particles.is_none() {
-                // A flame lights the wax under it from as good as within.
-                let deep = d.materials.iter().filter(|m| m.scatters(false)).map(|m| m.subsurface.radius).fold(0.0, f32::max);
-                let within = |w: &Mat4| lamps.iter().filter(|(_, l)| holds(own, w, l.position) || shows(own, w, l) || (l.kind != LightKind::Area && deep > 0.0 && off(own, w, l.position) < deep)).fold(0, |all, (bit, _)| all | bit);
-                if r.stops.contains(&Stops::Outside) {
+                if r.stops.contains(&Stops::Outside) && !r.inside {
+                    let within = |w: &Mat4| lamps.iter().filter(|(_, l)| holds(own, w, l.position) || shows(own, w, l)).fold(0, |all, (bit, _)| all | bit);
                     r.spares = r.instances.iter().enumerate().map(|(k, w)| (k as u32, within(w))).filter(|s| s.1 != 0).collect();
                 }
                 let shape = match &d.geometry {
@@ -145,25 +296,19 @@ impl Renderer3D {
                     }
                 }
             }
-            if !r.spares.is_empty() && d.materials.iter().any(|m| m.scatters(false)) {
-                r.lamp_off = r.instances.iter().enumerate().filter_map(|(k, w)| {
-                    let let_out = r.spares.iter().find(|s| s.0 == k as u32)?.1;
-                    Some(lamps.iter().filter(|(bit, _)| let_out & bit != 0).map(|(_, l)| off(own, w, l.position)).fold(f32::INFINITY, f32::min))
-                }).fold(f32::INFINITY, f32::min);
-            }
             if r.spares.is_empty() || r.stops.contains(&Stops::All) {
                 let solid = r.instances.len() == 1 && r.stops.iter().zip(&d.materials).all(|(s, m)| match s {
                     Stops::All => true,
                     // Light comes through it, but nothing is seen there.
                     Stops::Outside => m.scatters(false) && !glows(m) && !m.transparent && m.glass.amount == 0.0,
                     Stops::Nothing => false,
-                }) && self.fills(d, &r.instances[0]);
-                out.push(Body { lo, hi, casts, receives, spares: 0, solid });
+                }) && self.fills(d, r.geom, &r.instances[0]);
+                out.push(Body { lo, hi, casts, receives, spares: 0, solid, scatters: d.materials.iter().any(|m| m.scatters(m.wireframe)) });
                 continue;
             }
             for (k, w) in r.instances.iter().enumerate() {
                 if let Some((lo, hi)) = Some(boxed(own, w)).filter(|(lo, hi)| lo.is_finite() && hi.is_finite()) {
-                    out.push(Body { lo, hi, casts, receives, spares: r.spares.iter().find(|s| s.0 == k as u32).map_or(0, |s| s.1), solid: false });
+                    out.push(Body { lo, hi, casts, receives, spares: r.spares.iter().find(|s| s.0 == k as u32).map_or(0, |s| s.1), solid: false, scatters: false });
                 }
             }
         }
@@ -173,7 +318,7 @@ impl Renderer3D {
                 (Vec3::splat(-reach), Vec3::splat(reach))
             });
             let room = Vec3::splat((hi - lo).max_element() * 0.25);
-            out.extend(lost.into_iter().map(|(casts, receives)| Body { lo: lo - room, hi: hi + room, casts, receives, spares: 0, solid: false }));
+            out.extend(lost.into_iter().map(|(casts, receives)| Body { lo: lo - room, hi: hi + room, casts, receives, spares: 0, solid: false, scatters: false }));
         }
         out
     }
@@ -186,20 +331,20 @@ impl Renderer3D {
             .filter(|p| scene.draws[p.draw].materials.iter().any(stands))
             .filter_map(|p| {
                 let d = &scene.draws[p.draw];
-                let solid = p.instances.len() == 1 && d.copies.is_none() && d.materials.iter().all(|m| stands(m) && !m.wireframe && m.glass.amount == 0.0) && self.fills(d, &p.instances[0]);
-                p.within.map(|(lo, hi)| Body { lo, hi, casts: true, receives: true, spares: 0, solid })
+                let solid = p.instances.len() == 1 && d.copies.is_none() && d.materials.iter().all(|m| stands(m) && !m.wireframe && m.glass.amount == 0.0) && self.fills(d, p.geom, &p.instances[0]);
+                p.within.map(|(lo, hi)| Body { lo, hi, casts: true, receives: true, spares: 0, solid, scatters: false })
             })
             .collect()
     }
 
     /// Whether it is a box that stands straight, or a level or upright sheet: all of the box around it.
-    fn fills(&self, d: &Draw, world: &Mat4) -> bool {
+    fn fills(&self, d: &Draw, geom: u64, world: &Mat4) -> bool {
         let shape = match &d.geometry {
             GeometryDesc::Ref(id) => self.defs.get(id),
             g => Some(g),
         };
         let straight = |v: Vec4| v.truncate().abs().max_element() >= v.truncate().length() * 0.99999;
-        matches!(shape, Some(GeometryDesc::Shape(s)) if s.place.is_none() && matches!(s.shape, Shape::Box { .. } | Shape::Plane { .. }))
+        (self.geoms.get(&geom).is_some_and(|g| g.is_box) || matches!(shape, Some(GeometryDesc::Shape(s)) if s.place.is_none() && matches!(s.shape, Shape::Box { .. } | Shape::Plane { .. })))
             && d.deform.is_none()
             && !d.materials.iter().any(MaterialDesc::cut_out)
             && [world.x_axis, world.y_axis, world.z_axis].into_iter().all(straight)
@@ -209,4 +354,22 @@ impl Renderer3D {
 /// The box a box is inside once `world` has moved it.
 pub(super) fn boxed((lo, hi): (Vec3, Vec3), world: &Mat4) -> (Vec3, Vec3) {
     shadows::corners(lo, hi).map(|c| world.transform_point3(c)).iter().fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(a, b), p| (a.min(*p), b.max(*p)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_touches_and_is_of_the_same_stuff_is_one_lump() {
+        let piece = |x: f32, radius: f32| {
+            let around = (Vec3::new(x, 0.0, 0.0), Vec3::new(x + 1.0, 1.0, 1.0));
+            Piece { of: 0, copy: 0, own: around, around, radius, amount: 1.0 }
+        };
+        // The first and third touch through the last; another wax and one apart don't belong.
+        let pieces = [piece(0.0, 0.1), piece(0.5, 0.2), piece(1.6, 0.1), piece(9.0, 0.1), piece(0.8, 0.1)];
+        let mut left = [true; 5];
+        assert_eq!(lump_of(&pieces, &mut left, 0), [0, 4, 2]);
+        assert_eq!(left, [false, true, false, true, false]);
+    }
 }

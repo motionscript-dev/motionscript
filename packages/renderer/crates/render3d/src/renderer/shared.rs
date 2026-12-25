@@ -35,6 +35,7 @@ pub struct Shared3D {
     pub(super) sky_sampler: wgpu::Sampler,
     pub(super) deform: std::cell::OnceCell<(wgpu::BindGroupLayout, wgpu::ComputePipeline)>,
     pub(super) indirect: std::cell::OnceCell<IndirectPasses>,
+    pub(super) panels: std::cell::OnceCell<panels::PanelPasses>,
     pub(super) environment: EnvPasses,
     pub(super) dressed_shadow_layout: std::cell::OnceCell<wgpu::PipelineLayout>,
     /// A layer stack's atlas: a picture into its tile, a level from the one above.
@@ -298,6 +299,7 @@ impl Shared3D {
             atlas: Default::default(),
             packs: Default::default(),
             indirect: Default::default(),
+            panels: Default::default(),
             environment: Default::default(),
             dressed_shadow_layout: Default::default(),
             dressed_shadow_pipelines: Default::default(),

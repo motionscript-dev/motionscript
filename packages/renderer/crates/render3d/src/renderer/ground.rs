@@ -101,7 +101,7 @@ mod tests {
 
     #[test]
     fn a_floor_under_all_that_casts_is_ground_enough() {
-        let body = |lo: [f32; 3], hi: [f32; 3], solid| shadows::Body { lo: lo.into(), hi: hi.into(), casts: true, receives: true, spares: 0, solid };
+        let body = |lo: [f32; 3], hi: [f32; 3], solid| shadows::Body { lo: lo.into(), hi: hi.into(), casts: true, receives: true, spares: 0, solid, scatters: false };
         let ball = body([-1.0, 0.0, -1.0], [1.0, 2.0, 1.0], false);
         let floor = body([-3.0, -0.1, -3.0], [3.0, 0.0, 3.0], true);
         assert!(floored(&[floor, ball], -0.1));

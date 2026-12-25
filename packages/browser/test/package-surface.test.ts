@@ -35,6 +35,7 @@ describe("the root barrel", () => {
             "checkCompareOptions3D",
             "closeUp",
             "closeUps",
+            "colourGlb",
             "compareStage3D",
             "concatVideoSegments",
             "createBrowserEngine",
@@ -61,6 +62,7 @@ describe("the root barrel", () => {
             "validateShader",
             "webAudioPlatform",
             "withStage3D",
+            "wrapStage3D",
         ]);
     });
 

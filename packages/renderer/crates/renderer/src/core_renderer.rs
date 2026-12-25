@@ -444,8 +444,8 @@ impl CoreRenderer {
         fits
     }
 
-    /// Draws the scene as synced (3D scenes included), undithered, and adds it to the average.
-    pub fn accum_add(&mut self) {
+    /// Draws the scene as synced (3D scenes included), undithered, and adds it to the average. `shift`: how far right and down this sample moved the picture.
+    pub fn accum_add(&mut self, shift: [f32; 2]) {
         if !self.accum.enabled {
             return;
         }
@@ -453,7 +453,7 @@ impl CoreRenderer {
         let (w, h) = self.gpu.size();
         let device = self.gpu.device.clone();
         let view = self.accum.target(&device, w, h);
-        let add = self.accum.record_add(&device, &self.gpu.queue);
+        let add = self.accum.record_add(&device, &self.gpu.queue, shift);
         let clear = self.clear_color();
         let dither = self.gpu.dither;
         self.gpu.dither = false;

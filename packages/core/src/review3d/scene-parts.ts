@@ -1,7 +1,8 @@
 import { geometryBounds3D, centeredBox3, corners3, transformBox3, unionBox3, type Box3 } from "@/render3d/bounds3d";
 import type { CameraData3D, PerspectiveCameraData3D } from "@/render3d/camera";
-import { evaluateParametric, type Geometry3D } from "@/render3d/geometry";
+import { evaluateParametric, type BufferGeometry3D, type Geometry3D } from "@/render3d/geometry";
 import type { Material3D } from "@/render3d/material";
+import type { MaterialParts3D } from "@/render3d/graphics3d";
 import { applyMatrix4, identity4, multiply4, transformMatrix4, type Matrix4 } from "@/render3d/matrix4";
 import { drawnBox3D } from "@/render3d/place3d";
 import type { Scene3D, Scene3DOp } from "@/render3d/scene3d";
@@ -14,6 +15,8 @@ export interface ModelInfo3D {
     bounds: Box3 | null;
     /** Every name a model op's `parts` need to repaint all of it, with the material each now has. */
     materials: Readonly<Record<string, Material3D>>;
+    /** Its triangles at rest, without what bones or copies of it move: where each stands in the model, and the name of {@link materials} it has. */
+    meshes?(): { name: string; mesh: BufferGeometry3D; world: Matrix4 }[];
 }
 
 export type ModelLookup3D = (src: string) => ModelInfo3D | null | undefined;
@@ -50,18 +53,30 @@ export interface PartGeometry3D {
     solid: Solid | null;
     /** Its vertices in its own space, as far as they are known. */
     position: ArrayLike<number> | null;
+    /** Its triangles, where they are known: a stage knows those of a {@link solid} too. */
+    mesh: BufferGeometry3D | null;
+    material: Material3D;
+    /** What its named parts are made of. */
+    parts: MaterialParts3D;
+    /** The file, of a model's: it has no geometry here. */
+    model?: string;
 }
 
-/** What the drawable at `op` of `scene.ops()` is made of; `null` where that has no geometry core knows. */
+/** What the drawable at `op` of `scene.ops()` is made of; `null` where that has no surface. */
 export function partGeometry3D(scene: Scene3D, op: number, { solids }: SceneLookups3D = {}): PartGeometry3D | null {
     let out: PartGeometry3D | null = null;
     walk(scene, (drawn, index, _, world) => {
-        if (index !== op || !("geometry" in drawn)) return;
+        if (index !== op) return;
+        if (drawn.kind === "model") out = { worlds: [world], solid: null, position: null, mesh: null, material: {}, parts: drawn.parts ?? {}, model: drawn.src };
+        if (!("geometry" in drawn)) return;
         const source = sourceOf(drawn.geometry);
         out = {
             worlds: drawn.kind === "instances" ? drawn.instances.map((instance) => multiply4(world, transformMatrix4(instance, null))) : [world],
             solid: source.type === "solid" ? solidOf(source) : null,
             position: positionsOf(source, solids),
+            mesh: source.type === "buffer" ? source : source.type === "parametric" ? evaluateParametric(source) : null,
+            material: "material" in drawn ? drawn.material as Material3D : {},
+            parts: "parts" in drawn ? drawn.parts ?? {} : {},
         };
     });
     return out;

@@ -11,6 +11,8 @@ pub(super) struct Lighting {
     pub(super) shadows: [ShadowU; MAX_SHADOWS],
     /// The shadow maps, in the order of the texture's layers.
     pub(super) layers: Vec<Layer>,
+    /// A soft box casts, and its light point stays where it is: its shadow is smoothed in a picture of its own.
+    pub(super) panels: bool,
     pub(super) ambient: Vec3,
     /// The light a shader means by the main one: the strongest sun, else the strongest lamp, spot or soft box.
     pub(super) main: Option<usize>,
@@ -27,7 +29,7 @@ fn strength(l: &Light) -> f32 {
     luminance(l.color) / l.measured
 }
 
-fn casts(l: &Light) -> bool {
+pub(super) fn casts(l: &Light) -> bool {
     l.shadow != Casts::No && strength(l) > 0.0 && !matches!(l.kind, LightKind::Ambient | LightKind::Hemisphere)
 }
 
@@ -193,6 +195,7 @@ impl Lighting {
             u.info[1] = slots[i].map_or(-1.0, |s| s as f32);
             lights[i] = u;
         }
-        Lighting { lights, count, studio: lit.len() - count, shadows, layers, ambient, main, issues }
+        let panels = !sample.active && lit.iter().zip(&slots).any(|(l, slot)| l.kind == LightKind::Area && slot.is_some());
+        Lighting { lights, count, studio: lit.len() - count, shadows, layers, panels, ambient, main, issues }
     }
 }

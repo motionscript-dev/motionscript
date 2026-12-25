@@ -31,6 +31,8 @@ pub(super) struct GpuGeom {
     pub(super) bounds: Option<(Vec3, Vec3)>,
     pub(super) sphere: (Vec3, f32),
     pub(super) closed: bool,
+    /// It fills the box around it.
+    pub(super) is_box: bool,
     /// Whether its vertices say how far its flat faces lie under the round shape they stand for, which only shadows ask.
     pub(super) bulges: bool,
     /// How curved and thick it is at each vertex (`Within`), which only light inside it asks.
@@ -274,7 +276,7 @@ impl Renderer3D {
         }
         if inner && self.geoms[&key].inner.is_none() {
             let m = built.get_or_insert_with(build);
-            let found = crate::within::measure(m);
+            let found = crate::within::measure(m, &mut self.nets, self.frame_no);
             self.geoms.get_mut(&key).unwrap().inner = Some(init_buffer(&self.device, &self.queue, "r3d-inner", bytemuck::cast_slice(&found), wgpu::BufferUsages::VERTEX));
         }
         self.shape_errors.extend(self.geoms[&key].flaw.as_ref().map(|e| (id.unwrap_or(0), e.clone())));
@@ -363,6 +365,7 @@ impl Renderer3D {
             bounds: m.bounds(),
             sphere: m.bounding_sphere(),
             closed: m.closed(),
+            is_box: m.is_box(),
             bulges,
             inner: None,
             used: self.frame_no,

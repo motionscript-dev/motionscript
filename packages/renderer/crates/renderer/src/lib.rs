@@ -300,9 +300,9 @@ mod api {
             self.core.accum_begin()
         }
 
-        /// Adds the scene as synced to the average.
-        pub fn accum_add(&mut self) {
-            self.core.accum_add();
+        /// Adds the scene as synced to the average, which this sample moved `x` right and `y` down.
+        pub fn accum_add(&mut self, x: f32, y: f32) {
+            self.core.accum_add([x, y]);
         }
 
         /// Puts the average on the canvas, and keeps drawing it until `accum_begin` or `accum_clear`.

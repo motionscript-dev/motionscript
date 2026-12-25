@@ -1,7 +1,7 @@
 import {
     backdropParts3D, Fills, Graphics2D, isViewport3D, partColors3D, partGeometry3D, partsBounds3D, reviewScene3D, sceneParts3D, unshapedKinds3D,
-    type Box3, type CameraData3D, type Canvas2D, type ModelInfo3D, type PartGeometry3D, type Registry, type Scene3D, type SceneLook3D, type ScenePart3D, type SceneLookups3D,
-    type Viewport3D,
+    type Box3, type BufferGeometry3D, type CameraData3D, type Canvas2D, type Material3D, type MaterialParts3D, type ModelInfo3D, type PartGeometry3D, type Registry, type Scene3D, type SceneLook3D, type ScenePart3D,
+    type SceneLookups3D, type Solid, type Viewport3D,
 } from "@motionscript/core";
 import type { LiveFrame } from "../frame-loop";
 import { Stage3DError } from "./error";
@@ -20,7 +20,7 @@ export interface StageHost3D {
     /** The frame last drawn. */
     read(): StagePicture3D | Promise<StagePicture3D>;
     model(src: string): ModelInfo3D | null;
-    solid: NonNullable<SceneLookups3D["solids"]>;
+    solid(solid: Solid): BufferGeometry3D | null;
 }
 
 export interface StageRender3D {
@@ -35,6 +35,8 @@ export interface StageRender3D {
     omit?: readonly number[];
     /** `real` only: no fog, lens blur, sky or fill behind the model. */
     plain?: boolean;
+    /** `real` only: what the part at an `op` is drawn in instead of its own. */
+    materials?: ReadonlyMap<number, { material: Material3D; parts?: MaterialParts3D }>;
     /** Default `true`. Off for a picture whose exact colours are read back. */
     antialias?: boolean;
 }
@@ -59,8 +61,10 @@ export interface Stage3D {
     render(options: StageRender3D): Promise<StagePicture3D>;
     /** Whose each colour of the `parts` look is, drawn with the same `omit`. */
     colours(omit?: readonly number[]): ReturnType<typeof partColors3D>;
-    /** What the part at `op` is made of and where it stands; `null` for a model file and what has no surface. */
+    /** What the part at `op` is made of and where it stands; `null` for what has no surface. */
     geometry(op: number): PartGeometry3D | null;
+    /** What is known of a model file by its descriptor's `src`. */
+    model(src: string): ModelInfo3D | null;
 }
 
 /** A stage with what a platform needs to read more of it. */
@@ -96,7 +100,8 @@ export function openStage3D(live: LiveFrame, host: StageHost3D, wanted?: string)
     const scene = live.themed(canvas, () => node._scene3D());
     if (!scene) throw new Stage3DError(`The 3D stage "${node.id}" is empty at frame ${live.frame}.`, "INVALID_OPTION");
     const models = memo((src) => host.model(src));
-    const all = sceneParts3D(scene, { models, solids: host.solid });
+    const solids: SceneLookups3D["solids"] = (solid) => host.solid(solid)?.position;
+    const all = sceneParts3D(scene, { models, solids });
     const parts = all.filter((part) => part.nodes.length > 0);
     const own = all.filter((part) => part.nodes.length === 0).map((part) => part.op);
     const backdrops = backdropParts3D(parts);
@@ -112,8 +117,8 @@ export function openStage3D(live: LiveFrame, host: StageHost3D, wanted?: string)
         backdrops: backdrops.map((part) => parts.indexOf(part)),
         bounds: partsBounds3D(parts.filter((part) => !backdrops.includes(part))),
         unshaped: unshapedKinds3D(scene),
-        async render({ look, width, height, camera, nodes, omit = [], plain, antialias = true }) {
-            const drawn = reviewScene3D(scene, { look, camera, nodes, plain, models, omit: new Set(look === "real" && !plain ? omit : [...omit, ...own]) });
+        async render({ look, width, height, camera, nodes, omit = [], plain, materials, antialias = true }) {
+            const drawn = reviewScene3D(scene, { look, camera, nodes, plain, models, materials, omit: new Set(look === "real" && !plain ? omit : [...omit, ...own]) });
             drawn._recordedBy(node, node._simPast());
             const behind = look !== "real" ? [] : plain ? ["#ffffff"] : [...fillOf(live.canvases[live.canvases.length - 1]), ...fillOf(node)];
             const ground = look === "clay" || look === "wireframe" ? ["#ffffff"] : behind;
@@ -126,7 +131,11 @@ export function openStage3D(live: LiveFrame, host: StageHost3D, wanted?: string)
             return host.read();
         },
         colours: (omit = []) => partColors3D(scene, { models, omit: new Set([...omit, ...own]) }),
-        geometry: (op) => partGeometry3D(scene, op, { solids: host.solid }),
+        model: models,
+        geometry: (op) => {
+            const part = partGeometry3D(scene, op, { solids });
+            return part?.solid ? { ...part, mesh: host.solid(part.solid) } : part;
+        },
     };
     return { stage, scene, own, themed: (body) => live.themed(canvas, body) };
 }

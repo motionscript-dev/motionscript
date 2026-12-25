@@ -42,6 +42,9 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
     let view_n = (frame.view * vec4<f32>(n, 0.0)).xyz;
     let dxy = max(abs(dpdx(view_n)), abs(dpdy(view_n)));
     let geometry_roughness = max(max(dxy.x, dxy.y), dxy.z);
+    if (kind == 1u || kind == 5u || kind == 3u) {
+        find_wide(in.clip.xy, in.fog_depth, view_n);
+    }
     if (CUTS && diffuse.a < draw.pbr.z) {
         discard;
     }
@@ -135,6 +138,14 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         var direct_diffuse = vec3<f32>(0.0);
         var direct_specular = vec3<f32>(0.0);
         var irradiance = frame.ambient.rgb;
+        // @maps
+        let kept_normal = lit_normal;
+        let kept_face = lit_face;
+        let kept_pixel = lit_pixel;
+        if (SCATTER) {
+            enter_body(in.body.xy, g_geometry_n, own_face(in), m.diffuse_contribution);
+        }
+        // @end
         let coat = draw.layer0.x;
         let coat_roughness = min(max(draw.layer0.y, 0.0525) + geometry_roughness, 1.0);
         var coat_direct = vec3<f32>(0.0);
@@ -162,14 +173,30 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
                     shares = shares_of(light, in.world_pos, n, lobe.space);
                 }
                 if (SHADOWS && shadows_on && light.info.y >= 0.0) {
-                    seen = panel_shadow(light, in.world_pos, n, in.clip.xy, dot(shares.flux, n), shows);
+                    var place = in.world_pos;
+                    var faces = n;
+                    var flux = dot(shares.flux, n);
+                    var asks = shows;
+                    // @maps
+                    if (SCATTER) {
+                        let toward = panel_light(light, in.world_pos);
+                        let off = raise_face(kept_normal, kept_face, kept_pixel, toward.xyz);
+                        if (off > 0.0) {
+                            place = place + kept_normal * off;
+                            faces = lit_normal;
+                            flux = dot(toward.xyz, faces) * toward.w;
+                            asks = true;
+                        }
+                    }
+                    // @end
+                    seen = panel_shadow(light, place, faces, in.clip.xy, flux, asks);
+                    // @maps
+                    if (SCATTER) {
+                        seen_by[u32(light.info.y)] = select(0.0, seen, asks);
+                    }
+                    // @end
                 }
                 let color = light.color.rgb * seen;
-                // @maps
-                if (SCATTER && light.info.y >= 0.0) {
-                    seen_by[u32(light.info.y)] = select(0.0, seen, shows);
-                }
-                // @end
                 if (shows) {
                     let l = direction_of(shares.flux);
                     var irr = color * (PI * saturate(dot(shares.flux, n)));
@@ -210,7 +237,18 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             var color = incident.color;
             var seen = 1.0;
             if (SHADOWS && shadows_on && slot >= 0) {
-                seen = light_shadow(light, in.world_pos, n, in.clip.xy, kind == 5u, any(color != vec3<f32>(0.0)));
+                var place = in.world_pos;
+                var faces = n;
+                // @maps
+                if (SCATTER) {
+                    let off = raise_face(kept_normal, kept_face, kept_pixel, l);
+                    if (off > 0.0) {
+                        place = place + kept_normal * off;
+                        faces = lit_normal;
+                    }
+                }
+                // @end
+                seen = light_shadow(light, place, faces, in.clip.xy, kind == 5u, any(color != vec3<f32>(0.0)));
                 color = color * seen;
                 // @maps
                 if (SCATTER) {
@@ -247,7 +285,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
                 direct_diffuse = direct_diffuse + step * color * RECIPROCAL_PI * diffuse.rgb;
             }
         }
-        let indirect = indirect_light(in.clip.xy, in.fog_depth, view_n);
+        let indirect = indirect_light();
         let visibility = occlusion * indirect.visibility;
         // What a picture hides is hidden by the surface itself, and nothing near lights it there.
         let bounce = indirect.bounce * occlusion;
@@ -260,7 +298,9 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         // @maps
         if (SCATTER) {
             // By itself after the lights, which leave a GPU few registers to spare.
-            enter_body(in.body.xy, g_geometry_n, own_face(in));
+            lit_normal = kept_normal;
+            lit_face = kept_face;
+            lit_pixel = kept_pixel;
             if (MAPPED && (has(F_NORMAL_MAP) || feat(G_NOISE << 2u))) {
                 body_n = soft_normal(g_geometry_n, in);
             }
@@ -408,7 +448,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             // The ground's: over what is painted under the scene, in the page's own colours.
             // Past all the shadows it is made for (`ground.rs`), so that one cut off there has no edge.
             let edge = smoothstep(vec2<f32>(0.0), vec2<f32>(GROUND_FADE), min(in.uv, 1.0 - in.uv));
-            shadow_mask = mix(1.0, pow(ground_light(in.world_pos, n, in.clip.xy, indirect_light(in.clip.xy, in.fog_depth, view_n)), frame.fog_params.w), edge.x * edge.y);
+            shadow_mask = mix(1.0, pow(ground_light(in.world_pos, n, in.clip.xy, indirect_light()), frame.fog_params.w), edge.x * edge.y);
         } else if (frame.tone.z > 0.5 && has(F_RECEIVE_SHADOW)) {
             for (var i = 0u; i < MAX_LIGHTS; i = i + 1u) {
                 if (i >= light_count) {

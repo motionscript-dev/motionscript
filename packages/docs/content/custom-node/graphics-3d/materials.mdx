@@ -161,7 +161,9 @@ Sphere3D({ radius: 1, fill: '#3a0a18', roughness: 0.9, sheen: { color: '#ff9ab8'
 
 ## Subsurface
 
-Light gets in, spreads and comes out somewhere else. The edge of the shade goes soft and takes on `color`, fine relief blurs, and thin parts glow with a light behind them. `radius` is how far light gets, in metres, so it is the one value to change with the size of the thing: a bust three times life size wants three times the radius. A `color` that is not grey goes far in what is strongest in it, as red does in skin.
+Light gets in, spreads and comes out somewhere else. The edge of the shade goes soft, fine relief blurs, and thin parts glow with a light behind them. `radius` is how far light gets, in metres, 0.02 if you leave it out, so it is the one value to change with the size of the thing: a bust three times life size wants three times the radius. A `radius` larger than the thing itself is reported as an issue, as it is most often in other units.
+
+What is strongest in `color` goes as far as `radius` and the rest less. In skin, where red goes much farther than green and blue, that turns the edge of the shade red. Marble and wax have a `color` close to white: they are softer than plaster and hardly change hue at the edge, and only turn warm where light comes through them.
 
 ```ts
 Sphere3D({ radius: 0.05, fill: '#e9e4da', roughness: 0.35, subsurface: { color: '#fff0dc', radius: 0.02 } })
@@ -176,7 +178,7 @@ Sphere3D({ radius: 0.05, fill: '#e9e4da', roughness: 0.35, subsurface: { color: 
 | Milk | `#fbf8f0` | `0.2` | `{ color: '#fff1dc', radius: 0.015 }` |
 | A leaf, with `faces: 'both'` | `#4f8f3a` | `0.55` | `{ color: '#d8f06a', radius: 0.002 }` |
 
-A mesh with `faces: 'both'` that isn't closed is a sheet: a leaf, a page, a lampshade. All others are taken as solid. How thick a part is comes from the light's shadow, so it glows best with `shadows` on; without, the shape's own thickness is used. A lamp inside such a material, or within a `radius` of it, shines out of it and lights what stands around: a flame in a candle.
+A mesh with `faces: 'both'` that isn't closed is a sheet: a leaf, a page, a lampshade. All others are taken as solid. How thick a part is comes from the light's shadow, so it glows best with `shadows` on; without, the shape's own thickness is used. Where another thing stands between the light and the body, no light comes through. A lamp inside such a material shines out of it and lights what stands around: a flame in a candle. So does one closer to it than a `radius`; from there to twice as far its shadow comes back. A lower `amount` lets less out.
 
 Bare metal lets no light in, so `subsurface` does nothing with `metalness: 1`.
 
@@ -229,6 +231,7 @@ Plane3D({ width: 1.6, height: 0.9, fill: 'screen.png', shading: 'unlit' })
 | Builder | Use for |
 |---|---|
 | `Mat.shader` | A surface of your own, in WGSL. See [Shaders](./shaders) |
+| `Mat.wrapped` | Photos laid on a model. See [Photos of the thing itself](#photos-of-the-thing-itself) |
 | `Mat.points` | Point clouds |
 | `Mat.lineBasic` / `Mat.lineDashed` | Lines |
 | `Mat.sprite` | Camera-facing quads |
@@ -382,6 +385,28 @@ new Graphics3D().sphere({ radius: 1, material: Mat.shader(RUST, { uniforms: { am
 ```
 
 Uniform values are free to animate. A change to the source recompiles, so keep it in a constant and drive it through uniforms. [Shaders](./shaders) has the rest: your own colour, moving vertices, textures, buffers, skies and particles.
+
+## Photos of the thing itself
+
+When you have photos of what you modelled, and `motionscript camera` has found where they were taken from, `motionscript wrap` lays them on the finished model:
+
+```bash
+npx motionscript wrap --component stump --camera points.camera.json
+```
+
+It writes two pictures into `public/wraps/stump/` and prints the lines to put in place of the material:
+
+```ts
+const wrap = { color: 'wraps/stump/color.jpg', map: 'wraps/stump/map.png' };
+
+new Graphics3D().shape(stump, { material: Mat.wrapped({ ...wrap, roughness: 0.9 }) });
+```
+
+`Mat.wrapped` finds each spot by where it is on the mesh, so the solid needs no UVs. It takes `roughness`, `metalness`, `brightness` (multiplies the colour) and `relief`, how much higher a light spot stands than a dark one, in the mesh's units: a few millimetres for bark or stone, nothing for paint. `piece` says which mesh it is when the model has several; the printed lines have it filled in. Small changes to the form keep the pictures; after a larger one, run `wrap` again.
+
+A `.glb` whose UVs give every spot a place of its own keeps them: `wrap` writes a copy of the file with the photos as its colour, and you change only the `src` of the `Model3D`.
+
+Give each photo its `mask` and name what stands in front of the subject as `hidden`, or it ends up on the model. Glass and polished metal keep their own material, because a photo of them shows the room. For plain painted things, a material of your own is often cleaner than a photo.
 
 ## Escape hatches, in order
 

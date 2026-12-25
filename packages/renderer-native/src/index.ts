@@ -162,8 +162,8 @@ export class NativeRenderer {
         return this.r.accumBegin();
     }
 
-    accum_add(): void {
-        this.r.accumAdd();
+    accum_add(x: number, y: number): void {
+        this.r.accumAdd(x, y);
     }
 
     accum_end(): void {

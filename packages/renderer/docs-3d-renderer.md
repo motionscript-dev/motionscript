@@ -20,7 +20,7 @@ core Scene3D ──encode.ts──▶ u32 word stream ──scene::decode──�
 | Materials | `web/src/r3d/materials.ts`, `web/src/r3d/textures.ts` → `crates/render3d/src/material.rs` → `renderer/materials.rs` | a material into words, and out of them; its pictures, and which the scene has stopped drawing; what a draw binds for it |
 | Decoder | `crates/render3d/src/scene.rs` | the stream into a flat `Scene`: draws with world matrices, lights in world space, camera, settings. Resolves the hierarchy with these rules (three's `Object3D`): `lookAt` > `quaternion` > `rotation` (Euler orders), objects aim +Z and cameras/lights -Z, inherited `visible`, three's defaults for every unset field, colour linearization (`setRGB(.., SRGBColorSpace)`), point/spot ×4π |
 | Geometry | `src/geometry.rs` | plain shapes, made by the modeler's own generators (`ms-model` without its `boolean` feature, so that a shape is the same mesh alone and as a step of a solid), placed and with their faces named; `EdgesGeometry`, `WireframeGeometry`, `computeVertexNormals`, `computeLineDistances`, bounds and bounding sphere |
-| Renderer | `src/renderer.rs`, `src/renderer/` | `Shared3D` (per device: shader modules, layouts, pipelines, DFG LUT, samplers) and `Renderer3D`, whose `record` is the frame's sequence. Its parts: `plan` (which passes a frame needs), `camera`, `lights` (and which cast), `shadows` (where their maps lie), `draws` (items and their order), `mirror`, `indirect`, `scene_passes`, `effects`, `environment`, `targets` (every texture a frame draws into, with its owner), `meshes`, `deform`, `layers`, `stack`, `textures`, `uniforms`, `user` |
+| Renderer | `src/renderer.rs`, `src/renderer/` | `Shared3D` (per device: shader modules, layouts, pipelines, DFG LUT, samplers) and `Renderer3D`, whose `record` is the frame's sequence. Its parts: `plan` (which passes a frame needs), `camera`, `lights` (and which cast), `shadows` (where their maps lie), `draws` (items and their order), `mirror`, `indirect`, `panels` (soft boxes' shadows), `scene_passes`, `effects`, `environment`, `targets` (every texture a frame draws into, with its owner), `meshes`, `deform`, `layers`, `stack`, `textures`, `uniforms`, `user` |
 | Small passes | `src/passes.rs`, `src/scratch.rs` | fullscreen passes (present, resolve, blur) and the one buffer their uniforms go through |
 | Shaders | `src/shaders/mesh/*.wgsl` (one module, joined in `hooks.rs`), `present.part.txt` (joined after `mesh/tone.wgsl`), `environment.wgsl`, `indirect.wgsl`, `post.wgsl`, `shadow.wgsl`, `reduce.wgsl`, `mip.wgsl` | every material in one module, a file per question: `light` (what each light sends), `shadow`, `panel` (a soft box's), `area`, `environment`, `reflection`, `indirect` (what the indirect layer says), `capture`, `surface`, `shade`, `output` (fog and what leaves the shader), `tone`. The DFG LUT is a 16x16 table (`src/dfg.rs`), in one texture with the soft boxes' |
 | Test entry | `src/wasm.rs` (feature `wasm`) | `R3d.create(canvas, w, h)`, `set_scene(Uint32Array)`, `resize`, `render`, `read_pixels`, `wait_gpu`, `stats`, `skipped`. Owns the device and the canvas; the renderer never does |
@@ -226,14 +226,30 @@ Every scene then goes through the same passes, in linear light until the last.
   the lights' own loops, `inside` adds what a body sends back beyond a matt surface. The part that turns back is a matt
   face's cosine blurred to either side, which adds up to the same around a ball whatever the blur; the part that goes through comes out of
   the far side, tinted. The two shares are those of a ball as thick, so they are never more than came in. `within.rs` measures
-  how bent and how thick a mesh is at each vertex when a scattering material first draws it, into a vertex buffer of its own
-  (slot 4). Under a shadow map the way through is the map's, read by `textureGather` with bilinear weights at `SPOTS` places on a disk
-  as wide as light spreads, the same ones for every pixel: shared between pixels they show as a grid. Where a face turns from the
-  light, depth falls off within a texel by more than light gets through, so the map is believed only as far as the body's own shape
-  can't explain it (`doubt`). `seen` of the lights' loops isn't used there: some edge-on pixels count as lit, which a matt face
-  multiplies by nothing. A lamp inside a scattering caster or within `radius` of it is not blocked by it
-  (`casters.rs`). `body_matt` does the same in the wide view, so what a body lets through also bounces. A soft box's map may lie in
-  a smaller level of its layer, which `textureGather` can't read: it is loaded texel by texel. Scattered copies carry the measure of
+  how bent and how thick a mesh is at each vertex when a scattering material draws it, into a vertex buffer of its own
+  (slot 4). What hangs on the triangles alone (`Nets`: which corners are one, their neighbours, the order of the tree) is kept, so a mesh
+  that moves each frame is only refitted, and rays go from at most about 4,000 places.
+  - **What a light sends through** has one rule: it gets in where the body is what is nearest to the light. So a scene with a
+    scattering material has each shadow map twice, the second half with only what light gets into (`draw_shadow_maps`; none for a
+    studio's panels, which send nothing through, nor where no such body is). Where the first is nearer than the second another thing is in the way, and nothing comes; the way through is the second's. Both are read
+    with bilinear weights at `SPOTS` places on a disk as wide as light spreads, the same ones for every pixel: shared between pixels
+    they show as a grid. Where a face turns from the light, depth falls off within a texel by more than light gets through, so the
+    map is believed only as far as the body's own shape can't explain it (`doubt`). It is loaded texel by texel, as a soft box's map
+    may lie in a smaller level of its layer.
+  - **What turns back past the edge of the shade** is shaded by the lights' own lookup, asked from a little off the surface and for a
+    face turned to the light (`raise_face`), so that the body's round shape doesn't stand in its own way. `seen` means the same
+    on both sides of the edge.
+  - **A lamp in or near a body** (`let_out`, `casters.rs`) is let out by its distance to the triangles, all of it to a `radius` and
+    none from two, times `amount`. Meshes that touch and share `radius` and `amount` are one lump, as near as the nearest of them,
+    so a flame is let out whole by its candle and the drips, which costs nothing. For the part between, the lamp is split into two
+    in the same place, one with the body in its maps and one without; without a free map or light it is the nearer of the two. A
+    mesh deformed on the GPU is asked as it is at rest.
+  - **How much and in what hue** comes from `scripts/light-in-a-body.mjs`, which walks light through a ball, a ball behind a wall, a
+    nose, a candle and a plate. Plates agree with it but for hue: a warm fill would glow green in it, so no colour comes through
+    more than the one that goes farthest (`come_through`). A thick round body sends 2 to 3 times more through than it says: the
+    engine keeps all of what goes in for one side or the other.
+
+  `body_matt` does the same in the wide view, so what a body lets through also bounces. Scattered copies carry the measure of
   their mesh. One with each triangle both ways around (`Geo.grass`) is a sheet whose normals don't tell its sides apart, so there the
   triangle's own face says which side of it the light is on.
 - **`CUTS`** compiles `discard` out of a pipeline whose material has no `alphaTest` or dashes and that isn't in a mirror.
@@ -305,7 +321,7 @@ Every scene then goes through the same passes, in linear light until the last.
 
 ### Shadows
 
-`renderer/shadows.rs` fits the maps, `mesh/shadow.wgsl` reads them, and `mesh/panel.wgsl` a soft box's.
+`renderer/shadows.rs` fits the maps, `mesh/shadow.wgsl` reads them, and `mesh/panel.wgsl` a soft box's, with `mesh/panels.wgsl`.
 
 - **A sun's maps** cover what the shot's camera sees of what takes a shadow, plus
   the widest blur, and reach toward the light as far as anything that casts into
@@ -314,7 +330,12 @@ Every scene then goes through the same passes, in linear light until the last.
   three, and fades in with that width, so none appears at once. How near the picture
   begins is taken over its nearest twentieth (`Frustum::front`), so a leaf by the
   camera moves nobody else's shadow. A mirror or a
-  host's view adds one over the whole scene.
+  host's view adds one over the whole scene. None reaches past where something can
+  shade something (`shaded`): all is lit there without a map, so a floor that goes on
+  takes no texels from what stands on it. A box or a level sheet (`Body::solid`)
+  only shades what is behind it; anything else may shade itself, all over. Nor is a
+  texel ever finer than a pixel. What shades less than a twentieth of the way across
+  the largest (`SMALL`) is left to a wider map, or a bird would move everybody's shadow.
 - **A lamp's maps** begin just before the nearest thing that casts into them,
   however far its light goes, and end at the farthest that takes a shadow. What is
   nearer than that is cut off by the hardware: only a sun's vertices are moved to
@@ -340,6 +361,16 @@ Every scene then goes through the same passes, in linear light until the last.
   the rays go only as far as they found something. The four pixels' rays share one lattice, and every four turn it by noise of their own:
   without that, a shadow comes out combed into rows, or in blocks. The looks don't turn: they would find
   the edge of a faint shadow here and there, as specks, and reading the map at places far apart is what costs. A preview's map is 2048 texels wide at most, in the second level of a larger texture.
+- **A soft box's picture** (`renderer/panels.rs`, `mesh/panels.wgsl`). In one draw six rays a pixel are grain, so where a shadow is wide
+  the scene reads it from the [wide view](#indirect-light)'s layers 3 and 4: the share of each box's light that comes, by shadow
+  slot, and one over the width of the blur, in texels. Every 8 by 8 texels share one lattice of 256 rays and cast four of them each, which are averaged over
+  4 by 4 texels and, where the shadow blurs wider than that, over 8 by 8, along the surface: by the plane, and by which way it faces.
+  The lattice stands still in the picture and nothing is kept from the frame before, so a frame is the same whenever it is drawn. A pass at a quarter of
+  that size looks first how near and far there is anything to find, which makes the rays three times as cheap.
+- **Where the picture isn't read.** Where a shadow blurs less than two texels, at a contact, and where the wide view shows some other face, as in
+  a groove, a pixel casts its own rays, and so does what the wide view doesn't hold: glass, blended things, a mirror's picture.
+  Two rays do where the looks found nothing. A frame whose shadow is averaged (`Sample3D`) has no such picture, nor has one where no soft box casts. Without indirect light
+  the wide view is drawn for it all the same, unlit. All of it adds about 2 ms at 1080p to a room with one box, and three to seven layers of half floats.
 - **To a panel's side** the map reaches 74 degrees in a preview and 82 in an export. What casts farther out is looked for at the map's
   edge, moved along the panel's axis: roughly placed, but a wall there is a wall.
 - **A soft box in an export.** Each sample's map is seen from its own point of the panel, and what is around that point (`part`: one

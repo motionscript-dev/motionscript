@@ -66,6 +66,8 @@ pub(super) struct ShadowCaster {
     pub(super) field: Option<usize>,
     pub(super) indirect: Option<wgpu::Buffer>,
     pub(super) mesh: Option<usize>,
+    /// Light gets into it: it is on the second of each map's layers, too.
+    pub(super) scatters: bool,
     /// Copies that let lamps inside them through: which one, and the lights as bits.
     pub(super) spares: Vec<(u32, u32)>,
 }
@@ -125,7 +127,7 @@ pub(super) struct Extent {
 /// One draw's geometry and where its copies stand.
 pub(super) struct Placed {
     pub(super) draw: usize,
-    geom: u64,
+    pub(super) geom: u64,
     laid: Option<u64>,
     pub(super) instances: Vec<Mat4>,
     /// The box one copy is inside, in its own space, and the one all are inside.
@@ -140,8 +142,10 @@ pub(super) struct Placed {
     /// A picture painted around the scene, whatever its shadow.
     pub(super) sky: bool,
     pub(super) spares: Vec<(u32, u32)>,
-    /// How far the nearest lamp it lets through is from its box.
+    /// How far the nearest lamp it lets through is from it.
     pub(super) lamp_off: f32,
+    /// Its material says by itself which lamps are inside it (`let_out`).
+    pub(super) inside: bool,
 }
 
 pub(super) struct Draws<'a> {
@@ -264,7 +268,7 @@ impl Renderer3D {
             }
             // Particles stand where a buffer says.
             let lost = d.particles.is_some() || (own.is_none() && matches!(d.geometry, GeometryDesc::Gpu { .. }));
-            placed.push(Placed { draw: i, geom, laid, instances, own, within, sure, lost, stops: Vec::new(), sky: false, spares: Vec::new(), lamp_off: 0.0 });
+            placed.push(Placed { draw: i, geom, laid, instances, own, within, sure, lost, stops: Vec::new(), sky: false, spares: Vec::new(), lamp_off: 0.0, inside: false });
         }
         (placed, Extent { span: bounds.map(|(a, b)| (b - a).max_element()), inside: bounds.filter(|_| certain) })
     }
@@ -276,8 +280,8 @@ impl Renderer3D {
         let own = (Vec3::new(-0.5, -0.5, 0.0), Vec3::new(0.5, 0.5, 0.0));
         let (lo, hi) = boxed(own, &d.world);
         extent.inside = extent.inside.map(|(x, y)| (x.min(lo), y.max(hi)));
-        placed.push(Placed { draw: scene.draws.len() - 1, geom, laid, instances: vec![d.world], own: Some(own), within: Some((lo, hi)), sure: true, lost: false, stops: Vec::new(), sky: false, spares: Vec::new(), lamp_off: 0.0 });
-        shadows::Body { lo, hi, casts: false, receives: true, spares: 0, solid: false }
+        placed.push(Placed { draw: scene.draws.len() - 1, geom, laid, instances: vec![d.world], own: Some(own), within: Some((lo, hi)), sure: true, lost: false, stops: Vec::new(), sky: false, spares: Vec::new(), lamp_off: 0.0, inside: false });
+        shadows::Body { lo, hi, casts: false, receives: true, spares: 0, solid: false, scatters: false }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -605,6 +609,7 @@ impl Renderer3D {
                         field,
                         indirect: indirect.clone(),
                         mesh,
+                        scatters: m.scatters(lines),
                         spares: if stops == Stops::Outside { r.spares.clone() } else { Vec::new() },
                     });
                 }
